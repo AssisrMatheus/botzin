@@ -1,0 +1,180 @@
+// The renderer side of the shell: boots three.js on WebGPU, owns the frame loop and the demo scene, and talks to
+// the HUD only through the bus. It is imported dynamically after mount, so three.js stays out of the first chunk.
+import { createLogger } from '@botzin/log/logger';
+import { RenderTarget, SRGBColorSpace, UnsignedByteType } from 'three/webgpu';
+
+import type { GameBus } from '../shell/game-bus.ts';
+
+import { lapAt, positionAt } from './demo-motion.ts';
+import { createDemoScene } from './demo-scene.ts';
+import { probeFrame } from './frame-probe.ts';
+import { bindRenderer } from './renderer-binding.ts';
+import { createWebGpuRenderer } from './webgpu.ts';
+
+const log = createLogger().scope('engine');
+
+/**
+ * Creates the engine on a canvas the shell owns. `manualClock` freezes scene time until `setTime` moves it,
+ * which is how the browser test places the object exactly.
+ */
+export const createEngine = async ({
+  bus,
+  canvas,
+  manualClock
+}: {
+  readonly bus: GameBus;
+  readonly canvas: HTMLCanvasElement;
+  readonly manualClock: boolean;
+}) => {
+  const renderer = await createWebGpuRenderer(canvas);
+
+  if (renderer instanceof Error) {
+    return renderer;
+  }
+
+  const backend = 'webgpu';
+
+  bus.dispatch({ status: 'loading', type: 'renderer/loading' });
+
+  // The terrain exists only in dev: the branch and its import vanish from production builds.
+  const terrain = import.meta.env.DEV
+    ? await (await import('./demo-terrain.ts')).loadDemoTerrain()
+    : undefined;
+
+  if (terrain instanceof Error) {
+    void renderer.dispose();
+
+    return terrain;
+  }
+
+  const demo = createDemoScene(terrain);
+  let sceneSeconds = 0;
+  let lastMs: number | undefined;
+  let lap = 0;
+  let paused = false;
+  let viewport = bus.getState().viewport;
+
+  /** Resizes the backing store and camera to the device size the viewport tracker measured. */
+  const applyViewport = () => {
+    viewport = bus.getState().viewport;
+
+    if (viewport.deviceWidth === 0 || viewport.deviceHeight === 0) {
+      return;
+    }
+
+    // updateStyle is false: CSS sizes the canvas, the renderer only owns the backing store.
+    renderer.setSize(viewport.deviceWidth, viewport.deviceHeight, false);
+    demo.camera.aspect = viewport.deviceWidth / viewport.deviceHeight;
+    demo.camera.updateProjectionMatrix();
+    demo.labels.setPixelRatio(viewport.dpr);
+  };
+
+  /** Moves the object to where the scene clock says it is and keeps the label layer's pixel scale. */
+  const updateScene = () => {
+    demo.object.position.set(...positionAt(sceneSeconds, demo.objectHeight));
+    demo.labels.update(demo.camera, viewport.deviceHeight);
+
+    const nextLap = lapAt(sceneSeconds);
+
+    if (nextLap !== lap) {
+      lap = nextLap;
+      bus.emit({ lap, type: 'object/lap' });
+    }
+  };
+
+  /** One animation frame: advances scene time unless paused or manual, then draws. */
+  const frame = (milliseconds: number) => {
+    const delta = lastMs === undefined ? 0 : (milliseconds - lastMs) / 1000;
+
+    lastMs = milliseconds;
+
+    if (!manualClock && !paused) {
+      sceneSeconds += delta;
+    }
+
+    updateScene();
+    renderer.render(demo.scene, demo.camera);
+  };
+
+  const detach = bindRenderer(bus, {
+    /** Restarts scene time and the lap count. */
+    reset: () => {
+      sceneSeconds = 0;
+      lap = 0;
+    },
+    setLabelsVisible: demo.labels.setVisible,
+    /** Freezes or resumes scene time. */
+    setPaused: (next) => {
+      paused = next;
+    }
+  });
+  const stopResize = bus.subscribe(() => {
+    if (bus.getState().viewport !== viewport) {
+      applyViewport();
+    }
+  });
+
+  applyViewport();
+  void renderer.setAnimationLoop(frame);
+  bus.dispatch({
+    backend,
+    sceneTerrain: terrain !== undefined,
+    type: 'renderer/ready'
+  });
+  log.debug('engine ready', { backend, terrain: terrain !== undefined });
+
+  /** Renders the current state offscreen and reads it back, which works where screenshots of WebGPU do not. */
+  const readFrame = async () => {
+    const { deviceHeight, deviceWidth } = viewport;
+    const target = new RenderTarget(deviceWidth, deviceHeight, {
+      type: UnsignedByteType
+    });
+
+    target.texture.colorSpace = SRGBColorSpace;
+    updateScene();
+    renderer.setRenderTarget(target);
+    renderer.render(demo.scene, demo.camera);
+    renderer.setRenderTarget(null);
+
+    const pixels = await renderer.readRenderTargetPixelsAsync(
+      target,
+      0,
+      0,
+      deviceWidth,
+      deviceHeight
+    );
+
+    target.dispose();
+
+    return {
+      height: deviceHeight,
+      pixels: Uint8Array.from(pixels),
+      width: deviceWidth
+    };
+  };
+
+  return {
+    backend,
+    /** Releases the loop, the bus bindings, the label textures and the GPU device. */
+    dispose: () => {
+      void renderer.setAnimationLoop(null);
+      stopResize();
+      detach();
+      demo.labels.dispose();
+      void renderer.dispose();
+    },
+    /** Test seam behind `?debug`: scene time, and a probe of where the label and object are on screen. */
+    probe: async () => {
+      const { height, pixels, width } = await readFrame();
+
+      return probeFrame(pixels, width, height);
+    },
+    /** Sets scene time; the test seam for placing the object exactly. */
+    setTime: (seconds: number) => {
+      sceneSeconds = seconds;
+    }
+  };
+};
+
+/** A running engine: the success value of {@link createEngine}. */
+export type Engine = Exclude<Awaited<ReturnType<typeof createEngine>>, Error>;

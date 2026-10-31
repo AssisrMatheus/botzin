@@ -1,0 +1,1321 @@
+{
+  "$id": "https://botzin.local/schema/content.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "ContentPack",
+  "description": "One content pack: everything a match reads but never writes. A match pins it by `contentVersion`.",
+  "type": "object",
+  "properties": {
+    "bots": {
+      "description": "Bot definitions keyed by the original datablock name (`Bot01Shape`).",
+      "type": "object",
+      "additionalProperties": {
+        "$ref": "#/$defs/BotDef"
+      }
+    },
+    "contentVersion": {
+      "description": "Identifies these exact values; a match state names the pack it runs against.",
+      "type": "string"
+    },
+    "maps": {
+      "description": "Map definitions keyed by mission file stem (`world_1`).",
+      "type": "object",
+      "additionalProperties": {
+        "$ref": "#/$defs/MapDef"
+      }
+    },
+    "ruleset": {
+      "description": "Match rules shared by every map, bot and weapon.",
+      "$ref": "#/$defs/Ruleset"
+    },
+    "schemaVersion": {
+      "description": "Version of this schema; bumped on any incompatible change.",
+      "type": "integer",
+      "format": "uint32",
+      "minimum": 0
+    },
+    "weapons": {
+      "description": "Weapon definitions keyed by the original item name (`SingleCannon`).",
+      "type": "object",
+      "additionalProperties": {
+        "$ref": "#/$defs/WeaponDef"
+      }
+    }
+  },
+  "additionalProperties": false,
+  "required": [
+    "schemaVersion",
+    "contentVersion",
+    "ruleset",
+    "bots",
+    "weapons",
+    "maps"
+  ],
+  "$defs": {
+    "AimRules": {
+      "description": "Trajectory-aid ceiling: `clamp(baseTraj + IQMod − 1, baseTraj, 1)`, a client aid, not a shot rule.",
+      "type": "object",
+      "properties": {
+        "baseTrajectoryByMissionType": {
+          "description": "`baseTraj` for mission types 1, 2 and 3 (index `type − 1`); 0 for any other type.",
+          "type": "array",
+          "items": {
+            "type": "number",
+            "format": "float"
+          }
+        }
+      },
+      "additionalProperties": false,
+      "required": ["baseTrajectoryByMissionType"]
+    },
+    "AmmoDef": {
+      "description": "Ammunition given at spawn and its inventory cap.",
+      "type": "object",
+      "properties": {
+        "initial": {
+          "description": "Count `equipPlayer` sets; the inventory clamps it to `max`.",
+          "type": "integer",
+          "format": "uint16",
+          "maximum": 65535,
+          "minimum": 0
+        },
+        "max": {
+          "description": "`maxInv` of the ammo item.",
+          "type": "integer",
+          "format": "uint16",
+          "maximum": 65535,
+          "minimum": 0
+        }
+      },
+      "additionalProperties": false,
+      "required": ["initial", "max"]
+    },
+    "ArmorDef": {
+      "description": "`PlayerData` values the movement and impact rules read.",
+      "type": "object",
+      "properties": {
+        "boundingBox": {
+          "description": "Collision box size.",
+          "type": "array",
+          "items": {
+            "type": "number",
+            "format": "float"
+          },
+          "maxItems": 3,
+          "minItems": 3
+        },
+        "drag": {
+          "description": "Drag.",
+          "type": "number",
+          "format": "float"
+        },
+        "jumpForce": {
+          "description": "Jump force (`8.3 × 80`).",
+          "type": "number",
+          "format": "float"
+        },
+        "mass": {
+          "description": "Mass.",
+          "type": "number",
+          "format": "float"
+        },
+        "maxBackwardSpeed": {
+          "description": "Maximum backward speed.",
+          "type": "number",
+          "format": "float"
+        },
+        "maxForwardSpeed": {
+          "description": "Maximum forward speed.",
+          "type": "number",
+          "format": "float"
+        },
+        "maxSideSpeed": {
+          "description": "Maximum side speed.",
+          "type": "number",
+          "format": "float"
+        },
+        "minImpactSpeed": {
+          "description": "Lowest speed whose impact deals damage.",
+          "type": "number",
+          "format": "float"
+        },
+        "runForce": {
+          "description": "Run force (`48 × 80`).",
+          "type": "number",
+          "format": "float"
+        },
+        "speedDamageScale": {
+          "description": "Impact damage per unit of speed.",
+          "type": "number",
+          "format": "float"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "mass",
+        "drag",
+        "runForce",
+        "jumpForce",
+        "maxForwardSpeed",
+        "maxBackwardSpeed",
+        "maxSideSpeed",
+        "minImpactSpeed",
+        "speedDamageScale",
+        "boundingBox"
+      ]
+    },
+    "Attributes": {
+      "description": "The four bot attributes the original registers per item and per account (`ST`, `DX`, `IQ`, `HT`).",
+      "type": "object",
+      "properties": {
+        "dx": {
+          "description": "Dexterity; read by no MVP rule.",
+          "type": "integer",
+          "format": "uint16",
+          "maximum": 65535,
+          "minimum": 0
+        },
+        "ht": {
+          "description": "Health: divides the damage the bot receives (`HTMod = HT / statScale`).",
+          "type": "integer",
+          "format": "uint16",
+          "maximum": 65535,
+          "minimum": 0
+        },
+        "iq": {
+          "description": "Intelligence: raises the trajectory-aid ceiling (`IQMod − 1`).",
+          "type": "integer",
+          "format": "uint16",
+          "maximum": 65535,
+          "minimum": 0
+        },
+        "st": {
+          "description": "Strength: scales the damage the owner's projectiles deal (`STMod = ST / statScale`).",
+          "type": "integer",
+          "format": "uint16",
+          "maximum": 65535,
+          "minimum": 0
+        }
+      },
+      "additionalProperties": false,
+      "required": ["st", "dx", "iq", "ht"]
+    },
+    "BotDef": {
+      "description": "A bot type (`registerItem(..., $ItemType::Bot, ...)` plus the `PlayerData` datablock).",
+      "type": "object",
+      "properties": {
+        "armor": {
+          "description": "`PlayerData` movement values. Their use is engine code (`HYPOTHESIS` until a player-physics task).",
+          "$ref": "#/$defs/ArmorDef"
+        },
+        "attributes": {
+          "description": "Attributes added to the account's base attributes.",
+          "$ref": "#/$defs/Attributes"
+        },
+        "generation": {
+          "description": "Generation; a server offers only items of its generation.",
+          "type": "integer",
+          "format": "uint8",
+          "maximum": 255,
+          "minimum": 0
+        },
+        "itemId": {
+          "description": "Item id in the original's item table.",
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "maxDamage": {
+          "description": "Damage level at which the bot is disabled (hit points).",
+          "type": "number",
+          "format": "float"
+        },
+        "name": {
+          "description": "Display name.",
+          "type": "string"
+        },
+        "payloadCapacity": {
+          "description": "Highest total payload of enabled items.",
+          "type": "integer",
+          "format": "uint8",
+          "maximum": 255,
+          "minimum": 0
+        },
+        "shapePath": {
+          "description": "Shape directory of the bot's model.",
+          "type": "string"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "itemId",
+        "name",
+        "generation",
+        "payloadCapacity",
+        "attributes",
+        "maxDamage",
+        "shapePath",
+        "armor"
+      ]
+    },
+    "Delays": {
+      "description": "The four fixed delays of the turn loop.",
+      "type": "object",
+      "properties": {
+        "end": {
+          "description": "From the verdict to returning to the lobby (`$Game::EndDelay`).",
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "start": {
+          "description": "From mission start to the first turn (`$Game::StartDelay`).",
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "turnEnd": {
+          "description": "From a shot ending, or the clock expiring, to the next turn (`$Game::TurnEndDelay`).",
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "turnStart": {
+          "description": "From `nextTurn` to `startTurn`, bots locked (`$Game::TurnStartDelay`).",
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        }
+      },
+      "additionalProperties": false,
+      "required": ["start", "turnStart", "turnEnd", "end"]
+    },
+    "GameType": {
+      "description": "Match types. Only `deathMatch` has a setter in the scripts.",
+      "oneOf": [
+        {
+          "description": "Two teams, score and round limits.",
+          "type": "string",
+          "const": "deathMatch"
+        }
+      ]
+    },
+    "HazardRules": {
+      "description": "Environmental damage.",
+      "type": "object",
+      "properties": {
+        "killVolumeDamage": {
+          "description": "Dealt by a kill volume to any shape that enters it.",
+          "type": "number",
+          "format": "float"
+        },
+        "outOfAreaDamage": {
+          "description": "Dealt at the end of the turn to a bot of the active client outside the mission area.",
+          "type": "number",
+          "format": "float"
+        }
+      },
+      "additionalProperties": false,
+      "required": ["outOfAreaDamage", "killVolumeDamage"]
+    },
+    "ImageDef": {
+      "description": "`ShapeBaseImageData` fields the turn and charge read.",
+      "type": "object",
+      "properties": {
+        "activateMs": {
+          "description": "`Activate` state timeout.",
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "fireMs": {
+          "description": "`Fire` state timeout.",
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "itemType": {
+          "description": "Item animation type used by `Player::setItemAnim`.",
+          "type": "string",
+          "default": ""
+        },
+        "numProjectiles": {
+          "description": "Projectiles per shot.",
+          "type": "integer",
+          "format": "uint8",
+          "maximum": 255,
+          "minimum": 0
+        },
+        "powerRate": {
+          "description": "Power gained per second in the `Power` state (`HYPOTHESIS` mapping, T-037).",
+          "type": "number",
+          "format": "float"
+        },
+        "reloadMs": {
+          "description": "`Reload` state timeout.",
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "shotIntervalMs": {
+          "description": "Time between the projectiles of one shot.",
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "startFireMs": {
+          "description": "`StartFire` state timeout: from trigger release to `onFire`.",
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "numProjectiles",
+        "shotIntervalMs",
+        "powerRate",
+        "activateMs",
+        "startFireMs",
+        "fireMs",
+        "reloadMs"
+      ]
+    },
+    "KillVolume": {
+      "description": "A kill `Trigger`: an oriented box given by Torque's polyhedron (origin and three edges) times `scale`.",
+      "type": "object",
+      "properties": {
+        "damageType": {
+          "description": "Damage type dealt.",
+          "type": "string"
+        },
+        "polyhedron": {
+          "description": "`polyhedron`: origin, then three edge vectors, in object space.",
+          "type": "array",
+          "items": {
+            "type": "array",
+            "items": {
+              "type": "number",
+              "format": "float"
+            },
+            "maxItems": 3,
+            "minItems": 3
+          },
+          "maxItems": 4,
+          "minItems": 4
+        },
+        "position": {
+          "description": "Trigger position.",
+          "type": "array",
+          "items": {
+            "type": "number",
+            "format": "float"
+          },
+          "maxItems": 3,
+          "minItems": 3
+        },
+        "scale": {
+          "description": "Trigger scale.",
+          "type": "array",
+          "items": {
+            "type": "number",
+            "format": "float"
+          },
+          "maxItems": 3,
+          "minItems": 3
+        }
+      },
+      "additionalProperties": false,
+      "required": ["position", "scale", "polyhedron", "damageType"]
+    },
+    "LimitRules": {
+      "description": "Score and round limits, computed once the mission loads.",
+      "type": "object",
+      "properties": {
+        "roundLimit": {
+          "description": "Round-limit formula.",
+          "$ref": "#/$defs/RoundLimitRule"
+        },
+        "scoreLimitByClients": {
+          "description": "Score limit for 1 to 10 clients (index `N − 1`).",
+          "type": "array",
+          "items": {
+            "type": "integer",
+            "format": "int32"
+          }
+        },
+        "scoreLimitDefault": {
+          "description": "Score limit for any other client count.",
+          "type": "integer",
+          "format": "int32"
+        }
+      },
+      "additionalProperties": false,
+      "required": ["scoreLimitByClients", "scoreLimitDefault", "roundLimit"]
+    },
+    "MapDef": {
+      "description": "A map: the mission file's facts the rules read.",
+      "type": "object",
+      "properties": {
+        "dbIndex": {
+          "description": "`MissionInfo.dbIndex`.",
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "generation": {
+          "description": "Generation.",
+          "type": "integer",
+          "format": "uint8",
+          "maximum": 255,
+          "minimum": 0
+        },
+        "killVolumes": {
+          "description": "Kill triggers.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/KillVolume"
+          }
+        },
+        "listIndex": {
+          "description": "Index in `MissionList`.",
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "missionArea": {
+          "description": "The play area.",
+          "$ref": "#/$defs/MissionArea"
+        },
+        "missionType": {
+          "description": "Mission type (`$Server::MissionType`); `null` until recovered.",
+          "type": ["integer", "null"],
+          "format": "uint8",
+          "maximum": 255,
+          "minimum": 0
+        },
+        "nameKey": {
+          "description": "Localised name key (`$Str::Map_BraveRiver_name`).",
+          "type": "string"
+        },
+        "noWind": {
+          "description": "The sky disables wind (`Sky.noWind`).",
+          "type": "boolean"
+        },
+        "skyWind": {
+          "description": "The sky's wind before the server overwrites it.",
+          "type": "array",
+          "items": {
+            "type": "number",
+            "format": "float"
+          },
+          "maxItems": 3,
+          "minItems": 3
+        },
+        "spawns": {
+          "description": "Spawn spheres under `PlayerDropPoints`, in file order.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/SpawnSphere"
+          }
+        },
+        "statics": {
+          "description": "`TSStatic` scenery shapes in file order (schema v2). They collide and render; the mission's\nlighting fields on them are renderer concerns and are not imported.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/TsStatic"
+          }
+        },
+        "terrain": {
+          "description": "How the terrain block sits in the world (schema v3).",
+          "$ref": "#/$defs/TerrainDef"
+        },
+        "terrainFile": {
+          "description": "Terrain file, relative to the mission.",
+          "type": "string"
+        },
+        "useCataclysm": {
+          "description": "The water-rise mode (`useCataclism`).",
+          "type": "boolean"
+        },
+        "water": {
+          "description": "Water blocks.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/WaterBlock"
+          }
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "listIndex",
+        "dbIndex",
+        "nameKey",
+        "generation",
+        "missionArea",
+        "terrainFile",
+        "terrain",
+        "skyWind",
+        "noWind",
+        "useCataclysm",
+        "spawns",
+        "killVolumes",
+        "water",
+        "statics"
+      ]
+    },
+    "MissionArea": {
+      "description": "`MissionArea`.",
+      "type": "object",
+      "properties": {
+        "area": {
+          "description": "`Area` as `x y width height`.",
+          "type": "array",
+          "items": {
+            "type": "number",
+            "format": "float"
+          },
+          "maxItems": 4,
+          "minItems": 4
+        },
+        "bottom": {
+          "description": "Floor (`bottom`).",
+          "type": "number",
+          "format": "float"
+        },
+        "flightCeiling": {
+          "description": "Flight ceiling.",
+          "type": "number",
+          "format": "float"
+        },
+        "flightCeilingRange": {
+          "description": "Flight ceiling range.",
+          "type": "number",
+          "format": "float"
+        },
+        "hardCeiling": {
+          "description": "Hard ceiling.",
+          "type": "number",
+          "format": "float"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "area",
+        "hardCeiling",
+        "bottom",
+        "flightCeiling",
+        "flightCeilingRange"
+      ]
+    },
+    "PlayersPerClientRule": {
+      "description": "The bots-per-client option.",
+      "type": "object",
+      "properties": {
+        "default": {
+          "description": "Default (`$Game::PlayersPerClient = 1`).",
+          "type": "integer",
+          "format": "uint8",
+          "maximum": 255,
+          "minimum": 0
+        },
+        "max": {
+          "description": "Highest value the admin may set.",
+          "type": "integer",
+          "format": "uint8",
+          "maximum": 255,
+          "minimum": 0
+        }
+      },
+      "additionalProperties": false,
+      "required": ["default", "max"]
+    },
+    "ProjectileDef": {
+      "description": "`ProjectileData` fields.",
+      "type": "object",
+      "properties": {
+        "armingDelayMs": {
+          "description": "Time before the projectile can explode.",
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "bounceElasticity": {
+          "description": "Bounce elasticity.",
+          "type": "number",
+          "format": "float"
+        },
+        "bounceFriction": {
+          "description": "Bounce friction.",
+          "type": "number",
+          "format": "float"
+        },
+        "damageRadius": {
+          "description": "Explosion radius.",
+          "type": "number",
+          "format": "float"
+        },
+        "damageType": {
+          "description": "Damage type reported with every hit.",
+          "type": "string"
+        },
+        "directDamage": {
+          "description": "Damage to a shape the projectile touches.",
+          "type": "number",
+          "format": "float"
+        },
+        "gravityMod": {
+          "description": "Gravity multiplier.",
+          "type": "number",
+          "format": "float"
+        },
+        "isBallistic": {
+          "description": "Gravity applies.",
+          "type": "boolean"
+        },
+        "lifetimeMs": {
+          "description": "Lifetime (`HYPOTHESIS`: milliseconds, T-037).",
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "muzzleVelocity": {
+          "description": "Launch speed at full power.",
+          "type": "number",
+          "format": "float"
+        },
+        "radiusDamage": {
+          "description": "Damage at the centre of the explosion.",
+          "type": "number",
+          "format": "float"
+        },
+        "radiusImpulse": {
+          "description": "Impulse at the centre of the explosion.",
+          "type": "number",
+          "format": "float"
+        },
+        "velInheritFactor": {
+          "description": "Share of the shooter's velocity added at launch.",
+          "type": "number",
+          "format": "float"
+        },
+        "windMod": {
+          "description": "Wind multiplier.",
+          "type": "number",
+          "format": "float"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "directDamage",
+        "radiusDamage",
+        "damageRadius",
+        "radiusImpulse",
+        "damageType",
+        "muzzleVelocity",
+        "velInheritFactor",
+        "armingDelayMs",
+        "lifetimeMs",
+        "bounceElasticity",
+        "bounceFriction",
+        "isBallistic",
+        "gravityMod",
+        "windMod"
+      ]
+    },
+    "RadiusDamageRules": {
+      "description": "Explosion falloff: `scale = 1` below `minRadius`, else `1 − (dist − minRadius) / radius`.",
+      "type": "object",
+      "properties": {
+        "assumedCoverage": {
+          "description": "Coverage used until `calcExplosionCoverage` is recovered (`HYPOTHESIS`, T-038).",
+          "type": "number",
+          "format": "float"
+        },
+        "minRadius": {
+          "description": "Distance under which damage is not reduced.",
+          "type": "number",
+          "format": "float"
+        }
+      },
+      "additionalProperties": false,
+      "required": ["minRadius", "assumedCoverage"]
+    },
+    "RespawnMode": {
+      "description": "Respawn modes. Only `hide` is set.",
+      "oneOf": [
+        {
+          "description": "Park the dead bot and `reset()` it on respawn.",
+          "type": "string",
+          "const": "hide"
+        }
+      ]
+    },
+    "RespawnRules": {
+      "description": "Death, removal and respawn timing.",
+      "type": "object",
+      "properties": {
+        "destroyedAfterMs": {
+          "description": "From death to the `Destroyed` damage state.",
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "fadeInMs": {
+          "description": "Fade-in of a respawned bot.",
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "mode": {
+          "description": "Dead bots are parked for reuse (`Hide`), not deleted.",
+          "$ref": "#/$defs/RespawnMode"
+        },
+        "removeAfterMs": {
+          "description": "From death to removal from the client.",
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        }
+      },
+      "additionalProperties": false,
+      "required": ["mode", "destroyedAfterMs", "removeAfterMs", "fadeInMs"]
+    },
+    "RoundLimitRule": {
+      "description": "`RoundLimit = floor(matchMs / 1000 / (avg × N))`, with\n`avg = ((baseDelayMs + turnEnd) × baseDelayScale + T × turnTimeScale + turnStart + turnEnd) / 1000`.",
+      "type": "object",
+      "properties": {
+        "baseDelayMs": {
+          "description": "The literal 4000 in the average-turn formula.",
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "baseDelayScale": {
+          "description": "Weight of the first term (0.8).",
+          "type": "number",
+          "format": "float"
+        },
+        "matchMs": {
+          "description": "Target match length (21 minutes).",
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "turnTimeScale": {
+          "description": "Weight of the turn clock (0.9).",
+          "type": "number",
+          "format": "float"
+        }
+      },
+      "additionalProperties": false,
+      "required": ["matchMs", "baseDelayMs", "baseDelayScale", "turnTimeScale"]
+    },
+    "Ruleset": {
+      "description": "Match rules (`base/server/game.cs`, `gamelobby.cs`, `player.cs`, `radiusDamage.cs`).",
+      "type": "object",
+      "properties": {
+        "aim": {
+          "description": "Trajectory-aid ceiling.",
+          "$ref": "#/$defs/AimRules"
+        },
+        "clockWarningLeadMs": {
+          "description": "How long before the turn clock ends the clients are warned (`sendClockEnding`).",
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "delaysMs": {
+          "description": "Fixed delays of the turn loop.",
+          "$ref": "#/$defs/Delays"
+        },
+        "gameType": {
+          "description": "The match type; the original sets only `DeathMatch`.",
+          "$ref": "#/$defs/GameType"
+        },
+        "gravity": {
+          "description": "Downward acceleration used by the projectile tick, in units per second squared.",
+          "type": "number",
+          "format": "float"
+        },
+        "hazards": {
+          "description": "Damage dealt by the environment.",
+          "$ref": "#/$defs/HazardRules"
+        },
+        "limits": {
+          "description": "Score and round limits.",
+          "$ref": "#/$defs/LimitRules"
+        },
+        "playersPerClient": {
+          "description": "Bots-per-client lobby option.",
+          "$ref": "#/$defs/PlayersPerClientRule"
+        },
+        "radiusDamage": {
+          "description": "Explosion damage falloff.",
+          "$ref": "#/$defs/RadiusDamageRules"
+        },
+        "respawn": {
+          "description": "Death, removal and respawn timing.",
+          "$ref": "#/$defs/RespawnRules"
+        },
+        "score": {
+          "description": "Score changes on a death.",
+          "$ref": "#/$defs/ScoreRules"
+        },
+        "shot": {
+          "description": "Shot hand-off timing.",
+          "$ref": "#/$defs/ShotRules"
+        },
+        "spawn": {
+          "description": "Spawn-point choice.",
+          "$ref": "#/$defs/SpawnRules"
+        },
+        "statScale": {
+          "description": "Divisor that turns an attribute into its modifier (`STMod = ST / 100`).",
+          "type": "number",
+          "format": "float"
+        },
+        "teams": {
+          "description": "Team rules.",
+          "$ref": "#/$defs/TeamRules"
+        },
+        "tickMs": {
+          "description": "Fixed simulation tick in milliseconds (projectile and image tick `dt` 0.032 s).",
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "turnTime": {
+          "description": "Turn-clock lobby option.",
+          "$ref": "#/$defs/TurnTimeRule"
+        },
+        "wind": {
+          "description": "Wind rolls.",
+          "$ref": "#/$defs/WindRules"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "tickMs",
+        "gravity",
+        "gameType",
+        "delaysMs",
+        "clockWarningLeadMs",
+        "turnTime",
+        "playersPerClient",
+        "teams",
+        "score",
+        "limits",
+        "statScale",
+        "respawn",
+        "spawn",
+        "hazards",
+        "radiusDamage",
+        "wind",
+        "aim",
+        "shot"
+      ]
+    },
+    "ScoreRules": {
+      "description": "Score deltas applied in `GameConnection::onDeath`.",
+      "type": "object",
+      "properties": {
+        "killEnemy": {
+          "description": "Killer of an enemy bot.",
+          "type": "integer",
+          "format": "int32"
+        },
+        "killedByEnemy": {
+          "description": "Victim's client when an enemy killed its bot.",
+          "type": "integer",
+          "format": "int32"
+        },
+        "selfKill": {
+          "description": "Victim's client when its bot died with no enemy killer.",
+          "type": "integer",
+          "format": "int32"
+        },
+        "teamKill": {
+          "description": "Killer of a teammate's bot.",
+          "type": "integer",
+          "format": "int32"
+        }
+      },
+      "additionalProperties": false,
+      "required": ["killEnemy", "killedByEnemy", "teamKill", "selfKill"]
+    },
+    "ShotRules": {
+      "description": "Shot hand-off timing.",
+      "type": "object",
+      "properties": {
+        "cameraFollowDelayMs": {
+          "description": "Delay before the camera is handed to the followed projectile.",
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        }
+      },
+      "additionalProperties": false,
+      "required": ["cameraFollowDelayMs"]
+    },
+    "SpawnRules": {
+      "description": "Spawn-point scoring and placement (`pickSpawnPoint`).",
+      "type": "object",
+      "properties": {
+        "clearanceRadius": {
+          "description": "A candidate is rejected when another shape is this close.",
+          "type": "number",
+          "format": "float"
+        },
+        "clientWeight": {
+          "description": "Weight of `1 − timesThisClientSpawnedHere / thisClientSpawns`.",
+          "type": "number",
+          "format": "float"
+        },
+        "fallbackPosition": {
+          "description": "Position used when no spawn is valid.",
+          "type": "array",
+          "items": {
+            "type": "number",
+            "format": "float"
+          },
+          "maxItems": 3,
+          "minItems": 3
+        },
+        "globalWeight": {
+          "description": "Weight of `1 − timesSpawnUsed / totalSpawns`.",
+          "type": "number",
+          "format": "float"
+        },
+        "maxRetries": {
+          "description": "Placement attempts per spawn sphere.",
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "teamMixThreshold": {
+          "description": "Team mix is on when `getRandom(0, 100)` exceeds this.",
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "tieBreakThreshold": {
+          "description": "A spawn-score tie is broken when `getRandom(100)` exceeds this.",
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "clientWeight",
+        "globalWeight",
+        "maxRetries",
+        "clearanceRadius",
+        "fallbackPosition",
+        "teamMixThreshold",
+        "tieBreakThreshold"
+      ]
+    },
+    "SpawnSphere": {
+      "description": "A `SpawnSphere`.",
+      "type": "object",
+      "properties": {
+        "name": {
+          "description": "Object name in the mission.",
+          "type": "string"
+        },
+        "position": {
+          "description": "Centre.",
+          "type": "array",
+          "items": {
+            "type": "number",
+            "format": "float"
+          },
+          "maxItems": 3,
+          "minItems": 3
+        },
+        "radius": {
+          "description": "Jitter radius.",
+          "type": "number",
+          "format": "float"
+        },
+        "team": {
+          "description": "Team (1 or 2).",
+          "type": "integer",
+          "format": "uint8",
+          "maximum": 255,
+          "minimum": 0
+        }
+      },
+      "additionalProperties": false,
+      "required": ["name", "position", "radius", "team"]
+    },
+    "TeamRules": {
+      "description": "Team rules.",
+      "type": "object",
+      "properties": {
+        "count": {
+          "description": "Number of teams (1 and 2).",
+          "type": "integer",
+          "format": "uint8",
+          "maximum": 255,
+          "minimum": 0
+        },
+        "maxClientsPerTeam": {
+          "description": "A team refuses a client when it already has this many.",
+          "type": "integer",
+          "format": "uint8",
+          "maximum": 255,
+          "minimum": 0
+        },
+        "requireEqualSize": {
+          "description": "A shipping build starts a match only with equal team sizes.",
+          "type": "boolean"
+        }
+      },
+      "additionalProperties": false,
+      "required": ["count", "maxClientsPerTeam", "requireEqualSize"]
+    },
+    "TerrainDef": {
+      "description": "The mission's `TerrainBlock` placement: the fields of the object that the `.ter` file does not hold (schema v3).",
+      "type": "object",
+      "properties": {
+        "emptySquares": {
+          "description": "`emptySquares`: hole runs as `(run << 16) | offset` over the row-major square index\n(`TerrainBlock::unpackEmptySquares`).",
+          "type": "array",
+          "items": {
+            "type": "integer",
+            "format": "uint32",
+            "minimum": 0
+          }
+        },
+        "position": {
+          "description": "`position`: the block's world origin; the object-to-world transform is this translation only.",
+          "type": "array",
+          "items": {
+            "type": "number",
+            "format": "float"
+          },
+          "maxItems": 3,
+          "minItems": 3
+        },
+        "squareSize": {
+          "description": "`squareSize`: world units per grid square (the engine keeps an integer).",
+          "type": "integer",
+          "format": "uint16",
+          "maximum": 65535,
+          "minimum": 0
+        }
+      },
+      "additionalProperties": false,
+      "required": ["squareSize", "position", "emptySquares"]
+    },
+    "TsStatic": {
+      "description": "A `TSStatic`: a placed, immovable shape (a bridge, a tree, a statue) of the mission file (schema v2).",
+      "type": "object",
+      "properties": {
+        "name": {
+          "description": "Object name, when the mission names it (`Platform_1`).",
+          "type": ["string", "null"]
+        },
+        "position": {
+          "description": "Position in world units.",
+          "type": "array",
+          "items": {
+            "type": "number",
+            "format": "float"
+          },
+          "maxItems": 3,
+          "minItems": 3
+        },
+        "rotation": {
+          "description": "Rotation as Torque's axis and angle: `x y z` of the axis, then the angle in degrees.",
+          "type": "array",
+          "items": {
+            "type": "number",
+            "format": "float"
+          },
+          "maxItems": 4,
+          "minItems": 4
+        },
+        "scale": {
+          "description": "Scale per axis.",
+          "type": "array",
+          "items": {
+            "type": "number",
+            "format": "float"
+          },
+          "maxItems": 3,
+          "minItems": 3
+        },
+        "shape": {
+          "description": "`shapeName` without its `~/data/shapes/` prefix (`scene/woodbridge2.dts`).",
+          "type": "string"
+        }
+      },
+      "additionalProperties": false,
+      "required": ["shape", "position", "rotation", "scale"]
+    },
+    "TurnTimeRule": {
+      "description": "The turn-clock option: `(pos + 5) × 3` seconds for lobby positions 0 to 2.",
+      "type": "object",
+      "properties": {
+        "defaultMs": {
+          "description": "Default turn clock.",
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "optionsMs": {
+          "description": "Every value the lobby offers.",
+          "type": "array",
+          "items": {
+            "type": "integer",
+            "format": "uint32",
+            "minimum": 0
+          }
+        }
+      },
+      "additionalProperties": false,
+      "required": ["defaultMs", "optionsMs"]
+    },
+    "WaterBlock": {
+      "description": "A `WaterBlock`.",
+      "type": "object",
+      "properties": {
+        "liquidType": {
+          "description": "Liquid type.",
+          "type": "string"
+        },
+        "name": {
+          "description": "Object name.",
+          "type": "string"
+        },
+        "position": {
+          "description": "Position.",
+          "type": "array",
+          "items": {
+            "type": "number",
+            "format": "float"
+          },
+          "maxItems": 3,
+          "minItems": 3
+        },
+        "scale": {
+          "description": "Scale.",
+          "type": "array",
+          "items": {
+            "type": "number",
+            "format": "float"
+          },
+          "maxItems": 3,
+          "minItems": 3
+        }
+      },
+      "additionalProperties": false,
+      "required": ["name", "position", "scale", "liquidType"]
+    },
+    "WeaponDef": {
+      "description": "A weapon (`registerItem(..., $ItemType::Weapon, ...)`, its `ProjectileData` and `ShapeBaseImageData`).",
+      "type": "object",
+      "properties": {
+        "ammo": {
+          "description": "Ammunition.",
+          "$ref": "#/$defs/AmmoDef"
+        },
+        "disableEndTurn": {
+          "description": "Engineering tools never end the turn (`disableEndTurn`).",
+          "type": "boolean"
+        },
+        "endTurnTimeMs": {
+          "description": "Delay from the followed projectile's removal to `endTurn`; `null` uses `delaysMs.turnEnd`.",
+          "type": ["integer", "null"],
+          "format": "uint32",
+          "minimum": 0
+        },
+        "generation": {
+          "description": "Generation.",
+          "type": "integer",
+          "format": "uint8",
+          "maximum": 255,
+          "minimum": 0
+        },
+        "image": {
+          "description": "The weapon image (state machine) datablock.",
+          "$ref": "#/$defs/ImageDef"
+        },
+        "itemId": {
+          "description": "Item id in the original's item table.",
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "payload": {
+          "description": "Payload the weapon takes from the bot's capacity.",
+          "type": "integer",
+          "format": "uint8",
+          "maximum": 255,
+          "minimum": 0
+        },
+        "projectile": {
+          "description": "The projectile datablock.",
+          "$ref": "#/$defs/ProjectileDef"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "itemId",
+        "generation",
+        "payload",
+        "disableEndTurn",
+        "projectile",
+        "image",
+        "ammo"
+      ]
+    },
+    "WindRules": {
+      "description": "Wind rolls (`updateWind`).",
+      "type": "object",
+      "properties": {
+        "changeMaxMs": {
+          "description": "Longest time to the next roll.",
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "changeMinMs": {
+          "description": "Shortest time to the next roll.",
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "enabledDefault": {
+          "description": "Wind is on by default in the lobby (`$Game::Wind = 1`).",
+          "type": "boolean"
+        },
+        "maxSpeed": {
+          "description": "Highest integer speed rolled.",
+          "type": "integer",
+          "format": "uint8",
+          "maximum": 255,
+          "minimum": 0
+        },
+        "minSpeed": {
+          "description": "Lowest integer speed rolled.",
+          "type": "integer",
+          "format": "uint8",
+          "maximum": 255,
+          "minimum": 0
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "enabledDefault",
+        "minSpeed",
+        "maxSpeed",
+        "changeMinMs",
+        "changeMaxMs"
+      ]
+    }
+  }
+}

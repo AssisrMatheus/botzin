@@ -1,0 +1,311 @@
+//! Server action-thread selection and sequence position (T-101).
+//!
+//! The selector is `bin:0x4a4ff0` -> `bin:0x4a57e0`; sequence changes go through
+//! `bin:0x4a4de0` or `bin:0x4a1bb0`. The shape's sequence durations are from the Bot01 DSQs.
+
+use botzin_game_schema::state::{ActionPlayback, ActionPose, ActionThread};
+
+/// Root sequence index for the active weapon pose (`script:base/data/shapes/player/bot01/player.cs`).
+const fn root_sequence(pose: ActionPose) -> u16 {
+    match pose {
+        ActionPose::Root => 0,
+        ActionPose::ShotRifle => 10,
+    }
+}
+
+/// Duration of a supported player sequence, in seconds (Bot01's DSQs).
+const fn duration(sequence: u16) -> Option<f32> {
+    Some(match sequence {
+        0 => 10.033_335,
+        1 => 0.966_667_65,
+        2 => 1.400_001,
+        3 => 2.633_334_4,
+        4 | 5 => 0.833_334_4,
+        6 | 8 | 9 => 0.500_001,
+        7 => 0.400_001,
+        10 => 10.000_002,
+        _ => return None,
+    })
+}
+
+/// Whether the sequence is cyclic, as stored in the Bot01 DSQs.
+const fn cyclic(sequence: u16) -> bool {
+    matches!(sequence, 0 | 2..=5 | 10)
+}
+
+/// Advances a thread once on the server (`bin:0x4b054a`, `bin:0x651650`).
+pub fn advance(action: &mut ActionThread, playback: &mut ActionPlayback) {
+    if !playback.animate {
+        return;
+    }
+    let Some(duration) = duration(playback.sequence) else {
+        return;
+    };
+    let delta = (0.032_f32 * playback.time_scale) / duration;
+    if playback.transitioning {
+        playback.transition_position +=
+            (0.032_f32 * playback.time_scale / playback.transition_duration).abs();
+        if playback.transition_position >= 1.0 {
+            playback.transitioning = false;
+        }
+    }
+    playback.position += delta;
+    if cyclic(playback.sequence) {
+        if playback.position >= 1.0 {
+            playback.position -= 1.0;
+        }
+        if playback.position < 0.0 {
+            playback.position += 1.0;
+        }
+    } else {
+        playback.position = playback.position.clamp(0.0, 1.0);
+    }
+    action.ticks = action.ticks.saturating_add(1);
+}
+
+/// Changes the configured root sequence; an unchanged sequence does nothing (`bin:0x4a1bb0`).
+pub fn set_root(action: &mut ActionThread, playback: &mut ActionPlayback, pose: ActionPose) {
+    if action.pose == pose {
+        return;
+    }
+    action.pose = pose;
+    if playback.action == 0 {
+        playback.sequence = root_sequence(pose);
+        playback.position = f32::from_bits(0x3f7f_f972);
+        playback.transitioning = false;
+        action.ticks = 0;
+    }
+}
+
+/// Selects an action if it changed (`bin:0x4a4de0`); returns whether the thread changed.
+#[expect(
+    clippy::fn_params_excessive_bools,
+    reason = "these are independent original setter flags"
+)]
+pub fn set_action(
+    action: &mut ActionThread,
+    playback: &mut ActionPlayback,
+    next: u16,
+    forward: bool,
+    wait: bool,
+    hold: bool,
+    force: bool,
+) -> bool {
+    if next > 8 || (playback.action == next && !force) {
+        return false;
+    }
+    let previous = playback.action;
+    playback.action = next;
+    playback.sequence = match next {
+        0 => root_sequence(action.pose),
+        1..=5 => next + 1,
+        6 => 8,
+        7 => 9,
+        8 => 7,
+        _ => return false,
+    };
+    playback.position = if forward { 0.0 } else { 1.0 };
+    playback.transition_position = 0.0;
+    playback.transition_duration = if matches!(next, 6 | 7) { 0.15 } else { 0.25 };
+    playback.transitioning = true;
+    playback.time_scale = if forward { 1.0 } else { -1.0 };
+    playback.delay = 4;
+    playback.animate = true;
+    playback.forward = forward;
+    playback.wait = wait || hold;
+    playback.hold = hold;
+    action.ticks = 0;
+    // The tail of `Player::setActionThread` (`bin:0x4a4f52..0x4a4f74`): leaving the root action starts the moving
+    // callback, returning to it starts the idle countdown. A change from the null action (511) does neither.
+    if next == 0 {
+        if previous != 0 {
+            stop_moving(playback);
+        }
+    } else if previous == 0 {
+        start_moving(playback);
+    }
+    true
+}
+
+/// Updates the idle countdown lasts after the action returns to root (`mov [ecx+0x82c], 4`, `bin:0x4a2e60`).
+const IDLE_UPDATES: u32 = 4;
+
+/// The start-moving callback (`bin:0x4a2df0`, reached through `bin:0x401203`): clears the idle countdown and, for an enabled
+/// player, sets the moving flag of the image slots. Also called by the jump launch (`bin:0x4ad348`).
+pub const fn start_moving(playback: &mut ActionPlayback) {
+    playback.idle_countdown = 0;
+    playback.pending_moving = Some(true);
+}
+
+/// The stop-moving callback (`bin:0x4a2e60`, reached through `bin:0x40dcf1`): only starts the idle countdown.
+const fn stop_moving(playback: &mut ActionPlayback) {
+    playback.idle_countdown = IDLE_UPDATES;
+}
+
+/// The idle countdown of `Player::processTick` (`bin:0x4b0712..0x4b0746`): while it is above zero it drops by one per
+/// update, and the update that takes it to zero clears the moving flag of an enabled player (`cmp [ebx+0x6f4], 0`,
+/// `bin:0x4b0727`; `bin:0x4b0730..0x4b0741` call `bin:0x40341d` with `false` for slots 0 and 1). Runs after
+/// `updateAnimation` and before the action selector.
+pub const fn tick_idle(playback: &mut ActionPlayback, enabled: bool) {
+    if playback.idle_countdown == 0 {
+        return;
+    }
+    playback.idle_countdown -= 1;
+    if playback.idle_countdown == 0 && enabled {
+        playback.pending_moving = Some(false);
+    }
+}
+
+/// Applies the moving flag a bot's update set to its mounted image: `setImageMovingState` (`bin:0x4d1e10`) writes the
+/// slot only when an image datablock is mounted in it (`cmp [slot], 0; je` at `bin:0x4d1e1f..0x4d1e2f`). An enabled
+/// player only (see [`start_moving`] and [`tick_idle`]).
+pub fn apply_moving(bot: &mut botzin_game_schema::state::BotState) {
+    if let Some(flag) = bot.action_playback.pending_moving.take()
+        && bot.mounted_weapon.is_some()
+        && bot.life == botzin_game_schema::state::Life::Alive
+    {
+        bot.image.moving = flag;
+    }
+}
+
+/// State after movement that the action picker reads (`bin:0x4a57e0`).
+#[derive(Clone, Copy, Debug)]
+pub struct Motion {
+    /// World velocity.
+    pub velocity: [f32; 3],
+    /// Player heading in radians.
+    pub yaw: f32,
+    /// The player is in normal move state and enabled.
+    pub can_pick: bool,
+}
+
+/// Updates the action after movement, including its four-update selection delay.
+#[expect(
+    clippy::float_cmp,
+    reason = "the original compares the clamped endpoint exactly"
+)]
+pub fn pick(action: &mut ActionThread, playback: &mut ActionPlayback, motion: Motion) {
+    if playback.action != 511 {
+        let position = if playback.transitioning {
+            playback.transition_position
+        } else {
+            playback.position
+        };
+        if playback.hold || (playback.wait && position != if playback.forward { 1.0 } else { 0.0 })
+        {
+            return;
+        }
+        playback.delay = playback.delay.saturating_sub(1);
+        if playback.delay > 0 {
+            return;
+        }
+    }
+    if !motion.can_pick {
+        return;
+    }
+    let [vx, vy, vz] = motion.velocity;
+    let next = if playback.falling {
+        5
+    } else if playback.jumping {
+        if vx.mul_add(vx, vy.mul_add(vy, vz * vz)) < 0.25 {
+            7
+        } else {
+            6
+        }
+    } else if playback.contact_ticks >= 15 {
+        5
+    } else {
+        let (sin, cos) = motion.yaw.sin_cos();
+        let side = cos.mul_add(vx, sin * vy);
+        let forward = (-sin).mul_add(vx, cos * vy);
+        let values = [forward, -forward, -side, side];
+        let mut best = 0.1_f32;
+        let mut chosen = 0_u16;
+        for (index, value) in values.into_iter().enumerate() {
+            if value > best {
+                best = value;
+                chosen = u16::try_from(index + 1).unwrap_or(0);
+            }
+        }
+        chosen
+    };
+    let _ = set_action(action, playback, next, true, false, false, false);
+}
+
+/// Applies `EquipItem` commands for the MVP's one controlled bot per client after object updates.
+///
+/// `Player::equipItem` resolves the tray slot, sets its item animation and uses the item
+/// (`script:base/server/player.cs:1436 "function Player::equipItem"`). The MVP supports one controlled bot per client;
+/// cycling among several bots is not modelled.
+///
+/// # Errors
+///
+/// Returns an error if content requests an animation pose outside the MVP rig.
+pub fn equip_inputs(
+    state: &mut botzin_game_schema::state::MatchState,
+    content: &botzin_game_schema::content::ContentPack,
+    inputs: &botzin_game_schema::input::TickInputs,
+    now: u32,
+) -> Result<(), crate::error::SimError> {
+    use crate::access::turn_client_id;
+    use botzin_game_schema::state::{ImageStateName, Life, TurnPhase};
+    for input in &inputs.inputs {
+        let Some(slot) = input.equip_slot else {
+            continue;
+        };
+        if turn_client_id(state) != Some(input.client_id)
+            || !matches!(state.turn.phase, TurnPhase::Starting | TurnPhase::Active)
+        {
+            continue;
+        }
+        let Some(id) = state
+            .clients
+            .iter()
+            .find(|client| client.id == input.client_id)
+            .and_then(|client| client.bots.first())
+            .copied()
+        else {
+            continue;
+        };
+        let Some(bot) = state
+            .bots
+            .iter()
+            .find(|bot| bot.id == id && bot.life == Life::Alive)
+        else {
+            continue;
+        };
+        let weapon_id = bot
+            .inventory
+            .iter()
+            .filter(|entry| entry.count > 0 && content.weapons.contains_key(&entry.item))
+            .nth(usize::from(slot))
+            .map(|entry| entry.item.clone());
+        let pose = if let Some(id) = &weapon_id {
+            let weapon = content
+                .weapons
+                .get(id)
+                .ok_or_else(|| crate::error::SimError::UnknownWeapon(id.clone()))?;
+            match weapon.image.item_type.as_str() {
+                "" => ActionPose::Root,
+                "rifle" => ActionPose::ShotRifle,
+                _ => return Err(crate::error::SimError::Unsupported("weapon animation type")),
+            }
+        } else {
+            ActionPose::Root
+        };
+        let Some(bot) = state.bots.iter_mut().find(|bot| bot.id == id) else {
+            continue;
+        };
+        set_root(&mut bot.action, &mut bot.action_playback, pose);
+        if bot.mounted_weapon != weapon_id {
+            bot.mounted_weapon.clone_from(&weapon_id);
+            if let Some(weapon) = weapon_id.as_ref().and_then(|id| content.weapons.get(id)) {
+                bot.image.state = ImageStateName::Activate;
+                bot.image.timeout_at_ms = crate::image::activate_timeout(content, weapon, now);
+                bot.image.charging = false;
+                bot.image.trigger_down = false;
+            }
+        }
+    }
+    Ok(())
+}

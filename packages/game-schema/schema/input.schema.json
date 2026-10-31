@@ -1,0 +1,76 @@
+{
+  "$id": "https://botzin.local/schema/input.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "TickInputs",
+  "description": "Every client's input for one tick, in client-id order.",
+  "type": "object",
+  "properties": {
+    "inputs": {
+      "description": "One entry per client that has a bot; a missing client is neutral input.",
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/ClientInput"
+      }
+    },
+    "tick": {
+      "description": "Tick the inputs apply to.",
+      "type": "integer",
+      "format": "uint32",
+      "minimum": 0
+    }
+  },
+  "additionalProperties": false,
+  "required": ["tick", "inputs"],
+  "$defs": {
+    "ClientInput": {
+      "description": "One client's input for one tick, shaped like Torque's `Move` plus game actions.\n\nT-005 (f), read from the original's move pack and unpack (`bin:0x48ced0`, `bin:0x48c9f0`;\n`docs/research/sim-core.md`, \"Client `Move` layout\"): `axes` are the 6-bit `x y z` quantised to 1/16\n(`(p - 16) / 16`), `yaw` and `pitch` are per-tick deltas of 16 bits (`2 pi / 65536`), `fire` is `trigger[0]`\nand `jump` is `trigger[2]`. `equip_slot` is not in the `Move`: it is the `EquipItem` network command\n(`script:base/client/inventory.cs:3`). Botzin's `Move` also carries `roll`, `freeLook`, `mvFP` and `mvBlimp` and\ntriggers 1 and 3 to 5, which this type does not represent.",
+      "type": "object",
+      "properties": {
+        "axes": {
+          "description": "Move axes `x` (strafe), `y` (forward), `z` (up), each `-1..=1`.",
+          "type": "array",
+          "items": {
+            "type": "number",
+            "format": "float"
+          },
+          "maxItems": 3,
+          "minItems": 3
+        },
+        "clientId": {
+          "description": "Client id.",
+          "type": "integer",
+          "format": "uint8",
+          "maximum": 255,
+          "minimum": 0
+        },
+        "equipSlot": {
+          "description": "Tray slot to equip this tick (`equipItem`), if any.",
+          "type": ["integer", "null"],
+          "format": "uint8",
+          "maximum": 255,
+          "minimum": 0
+        },
+        "fire": {
+          "description": "Fire trigger held.",
+          "type": "boolean"
+        },
+        "jump": {
+          "description": "Jump trigger held.",
+          "type": "boolean"
+        },
+        "pitch": {
+          "description": "Elevation change, radians.",
+          "type": "number",
+          "format": "float"
+        },
+        "yaw": {
+          "description": "Heading change, radians.",
+          "type": "number",
+          "format": "float"
+        }
+      },
+      "additionalProperties": false,
+      "required": ["clientId", "axes", "yaw", "pitch", "fire", "jump"]
+    }
+  }
+}

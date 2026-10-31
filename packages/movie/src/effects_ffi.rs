@@ -1,0 +1,513 @@
+//! C-ABI exports for the particle emitters and the sun flare, read by the TypeScript shell (`movie-wasm.ts`).
+//!
+//! Same scheme as [`crate::ffi`]: the shell allocates an input buffer with `botzin_movie_alloc`, copies the encoded
+//! datablocks in and calls a `create`; every other call passes scalars and the shell reads or writes a small float
+//! block in linear memory through a pointer the handle returns. All words are little-endian, floats are `f32`.
+//!
+//! Particles, `botzin_particles_create`: `u32` slots, `u32` pool cap; the emitter (`f32` offset, `i32` period ms, `f32`
+//! velocity, `i32` lifetime ms, `i32` lifetime variance ms, `u32` override-advance, `i32` period variance ms, `f32` phi
+//! reference velocity, `f32` phi variance, `f32` theta max, `f32` theta min, `f32` velocity variance); then the particle
+//! datablock (16 colour floats, 4 sizes, 4 times, then `f32` constant acceleration, drag, gravity, inherited velocity
+//! factor, `i32` lifetime ms, `i32` lifetime variance ms, `f32` spin max, spin min, spin speed, wind).
+//!
+//! Flare, `botzin_flare_create`: three `u32` flags (lock to real sun, link size, single colour keys); `f32` static
+//! colour (3), brightness, size, fade time, sun azimuth, sun elevation, minimum colour (3), maximum colour (3); the six
+//! channels (colour, brightness, rotation, size, azimuth, elevation) each as `u32` animate, `u32` interpolate, `f32`
+//! cycle seconds, minimum, maximum, `u32` key count and 16 key bytes; then the green and blue key strings, each a `u32`
+//! count and 16 bytes.
+
+use core::ffi::c_void;
+
+use crate::flare::{Channel, Flare, FlareConfig, MAX_KEYS};
+use crate::particles::{Effects, EmitterData, ParticleData, RENDER_FLOATS};
+
+/// Floats the shell writes before a particle emission: point (3), axis (3) and velocity (3).
+const EMIT_FLOATS: usize = 9;
+
+/// Floats the shell writes before a flare frame: `dt`, the light direction (3), and the line-of-sight flag.
+const FLARE_INPUT_FLOATS: usize = 5;
+
+/// Floats a flare frame returns: colour (3), direction (3), local scale, rotation degrees and size.
+const FLARE_FRAME_FLOATS: usize = 9;
+
+/// A cursor over the shell's encoded bytes.
+struct Reader<'a> {
+    /// What is left.
+    bytes: &'a [u8],
+}
+
+impl Reader<'_> {
+    /// The next four bytes.
+    fn word(&mut self) -> Option<[u8; 4]> {
+        let (head, tail) = self.bytes.split_at_checked(4)?;
+        self.bytes = tail;
+        head.try_into().ok()
+    }
+
+    /// The next `u32`.
+    fn u32(&mut self) -> Option<u32> {
+        self.word().map(u32::from_le_bytes)
+    }
+
+    /// The next `i32`.
+    fn i32(&mut self) -> Option<i32> {
+        self.word().map(i32::from_le_bytes)
+    }
+
+    /// The next `f32`.
+    fn f32(&mut self) -> Option<f32> {
+        self.word().map(f32::from_le_bytes)
+    }
+
+    /// The next flag (0 or 1).
+    fn flag(&mut self) -> Option<bool> {
+        match self.u32()? {
+            0 => Some(false),
+            1 => Some(true),
+            _ => None,
+        }
+    }
+
+    /// `N` floats.
+    fn floats<const N: usize>(&mut self) -> Option<[f32; N]> {
+        let mut out = [0.0; N];
+        for slot in &mut out {
+            *slot = self.f32()?;
+        }
+        Some(out)
+    }
+
+    /// A key string: a count and [`MAX_KEYS`] bytes.
+    fn keys(&mut self) -> Option<Vec<u8>> {
+        let count = usize::try_from(self.u32()?).ok()?;
+        let (head, tail) = self.bytes.split_at_checked(MAX_KEYS)?;
+        self.bytes = tail;
+        head.get(..count).map(<[u8]>::to_vec)
+    }
+
+    /// Whether every byte was read.
+    const fn done(&self) -> bool {
+        self.bytes.is_empty()
+    }
+}
+
+/// Decodes the emitter datablock, its particle datablock and the pool settings.
+fn decode_particles(bytes: &[u8]) -> Option<Effects> {
+    let mut reader = Reader { bytes };
+    let slots = usize::try_from(reader.u32()?).ok()?;
+    let cap = usize::try_from(reader.u32()?).ok()?;
+    let ejection_offset = reader.f32()?;
+    let ejection_period_ms = reader.i32()?;
+    let ejection_velocity = reader.f32()?;
+    let lifetime_ms = reader.i32()?;
+    let lifetime_variance_ms = reader.i32()?;
+    let override_advance = reader.flag()?;
+    let period_variance_ms = reader.i32()?;
+    let [
+        phi_reference_vel,
+        phi_variance,
+        theta_max,
+        theta_min,
+        velocity_variance,
+    ] = reader.floats()?;
+    let [c0, c1, c2, c3] = [
+        reader.floats()?,
+        reader.floats()?,
+        reader.floats()?,
+        reader.floats()?,
+    ];
+    let sizes = reader.floats()?;
+    let times = reader.floats()?;
+    let [
+        constant_acceleration,
+        drag_coefficient,
+        gravity_coefficient,
+        inherited_vel_factor,
+    ] = reader.floats()?;
+    let particle_lifetime_ms = reader.i32()?;
+    let particle_lifetime_variance_ms = reader.i32()?;
+    let [
+        spin_random_max,
+        spin_random_min,
+        spin_speed,
+        wind_coefficient,
+    ] = reader.floats()?;
+
+    if !reader.done() || slots == 0 || slots > 16 || cap == 0 {
+        return None;
+    }
+    let data = EmitterData {
+        ejection_offset,
+        ejection_period_ms,
+        ejection_velocity,
+        lifetime_ms,
+        lifetime_variance_ms,
+        override_advance,
+        particle: ParticleData {
+            colors: [c0, c1, c2, c3],
+            constant_acceleration,
+            drag_coefficient,
+            gravity_coefficient,
+            inherited_vel_factor,
+            lifetime_ms: particle_lifetime_ms,
+            lifetime_variance_ms: particle_lifetime_variance_ms,
+            sizes,
+            spin_random_max,
+            spin_random_min,
+            spin_speed,
+            times,
+            wind_coefficient,
+        },
+        period_variance_ms,
+        phi_reference_vel,
+        phi_variance,
+        theta_max,
+        theta_min,
+        velocity_variance,
+    }
+    .validated()
+    .ok()?;
+
+    Some(Effects::new(data, slots, cap))
+}
+
+/// Decodes one flare channel.
+fn decode_channel(reader: &mut Reader<'_>) -> Option<Channel> {
+    let animate = reader.flag()?;
+    let interpolate = reader.flag()?;
+    let [cycle_seconds, min, max] = reader.floats()?;
+    let keys = reader.keys()?;
+
+    Some(Channel {
+        animate,
+        cycle_seconds,
+        interpolate,
+        keys,
+        max,
+        min,
+    })
+}
+
+/// Decodes the flare datablock.
+fn decode_flare(bytes: &[u8]) -> Option<Flare> {
+    let mut reader = Reader { bytes };
+    let lock_to_real_sun = reader.flag()?;
+    let link_flare_size = reader.flag()?;
+    let single_colour_keys = reader.flag()?;
+    let colour_static = reader.floats()?;
+    let [
+        brightness_static,
+        flare_size,
+        fade_time,
+        sun_azimuth,
+        sun_elevation,
+    ] = reader.floats()?;
+    let min_colour = reader.floats()?;
+    let max_colour = reader.floats()?;
+    let colour = decode_channel(&mut reader)?;
+    let brightness = decode_channel(&mut reader)?;
+    let rotation = decode_channel(&mut reader)?;
+    let size = decode_channel(&mut reader)?;
+    let azimuth = decode_channel(&mut reader)?;
+    let elevation = decode_channel(&mut reader)?;
+    let green_keys = reader.keys()?;
+    let blue_keys = reader.keys()?;
+
+    reader.done().then(|| {
+        Flare::new(FlareConfig {
+            azimuth,
+            blue_keys,
+            brightness,
+            brightness_static,
+            colour,
+            colour_static,
+            elevation,
+            fade_time,
+            flare_size,
+            green_keys,
+            link_flare_size,
+            lock_to_real_sun,
+            max_colour,
+            min_colour,
+            rotation,
+            single_colour_keys,
+            size,
+            sun_azimuth,
+            sun_elevation,
+        })
+    })
+}
+
+/// A built particle effect with the shell's scratch blocks.
+struct ParticleHandle {
+    /// The emitters.
+    effects: Effects,
+    /// Where the shell writes an emission's point, axis and velocity.
+    input: [f32; EMIT_FLOATS],
+    /// The records of the last [`botzin_particles_render`].
+    output: Vec<f32>,
+}
+
+/// A built flare with the shell's scratch blocks.
+struct FlareHandle {
+    /// The flare.
+    flare: Flare,
+    /// Where the shell writes a frame's inputs.
+    input: [f32; FLARE_INPUT_FLOATS],
+    /// The last frame's values.
+    output: [f32; FLARE_FRAME_FLOATS],
+}
+
+/// Decodes the encoded particle datablocks and returns a handle, or null when they are malformed. Release it with
+/// [`botzin_particles_free`].
+///
+/// # Safety
+/// `ptr` must point to `len` readable bytes (a `botzin_movie_alloc` buffer the shell filled).
+#[expect(
+    unsafe_code,
+    reason = "stable export and validated input at the FFI boundary"
+)]
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn botzin_particles_create(ptr: *const u8, len: usize) -> *mut c_void {
+    // SAFETY: forwarded from this function's contract.
+    let bytes = unsafe { crate::ffi::input(ptr, len) };
+
+    decode_particles(bytes).map_or(core::ptr::null_mut(), |effects| {
+        Box::into_raw(Box::new(ParticleHandle {
+            effects,
+            input: [0.0; EMIT_FLOATS],
+            output: Vec::new(),
+        }))
+        .cast::<c_void>()
+    })
+}
+
+/// Returns the block of nine floats (point, axis, velocity) the shell fills before [`botzin_particles_emit`]; null for a
+/// null handle. The pointer stays valid until [`botzin_particles_free`].
+///
+/// # Safety
+/// `handle` must be null or a live pointer from [`botzin_particles_create`].
+#[expect(
+    unsafe_code,
+    reason = "stable export and handle access at the FFI boundary"
+)]
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn botzin_particles_input(handle: *mut c_void) -> *mut f32 {
+    // SAFETY: forwarded from this function's contract.
+    unsafe { handle.cast::<ParticleHandle>().as_mut() }
+        .map_or(core::ptr::null_mut(), |handle| handle.input.as_mut_ptr())
+}
+
+/// Emits from `slot` over `ms` milliseconds using the point, axis and velocity in the input block.
+///
+/// # Safety
+/// `handle` must be null or a live pointer from [`botzin_particles_create`] not used on another thread.
+#[expect(
+    unsafe_code,
+    reason = "stable export and handle access at the FFI boundary"
+)]
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn botzin_particles_emit(handle: *mut c_void, slot: u32, ms: u32) {
+    // SAFETY: forwarded from this function's contract.
+    if let Some(handle) = unsafe { handle.cast::<ParticleHandle>().as_mut() } {
+        let [px, py, pz, ax, ay, az, vx, vy, vz] = handle.input;
+
+        handle.effects.emit(
+            usize::try_from(slot).unwrap_or(usize::MAX),
+            [px, py, pz],
+            [ax, ay, az],
+            [vx, vy, vz],
+            ms,
+        );
+    }
+}
+
+/// Ages and moves every particle by `ms` milliseconds (`ParticleEmitter::advanceTime`).
+///
+/// # Safety
+/// `handle` must be null or a live pointer from [`botzin_particles_create`] not used on another thread.
+#[expect(
+    unsafe_code,
+    reason = "stable export and handle access at the FFI boundary"
+)]
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn botzin_particles_advance(handle: *mut c_void, ms: u32) {
+    // SAFETY: forwarded from this function's contract.
+    if let Some(handle) = unsafe { handle.cast::<ParticleHandle>().as_mut() } {
+        handle.effects.advance(ms);
+    }
+}
+
+/// Forgets every particle and restarts the emitters and the generator.
+///
+/// # Safety
+/// `handle` must be null or a live pointer from [`botzin_particles_create`] not used on another thread.
+#[expect(
+    unsafe_code,
+    reason = "stable export and handle access at the FFI boundary"
+)]
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn botzin_particles_reset(handle: *mut c_void) {
+    // SAFETY: forwarded from this function's contract.
+    if let Some(handle) = unsafe { handle.cast::<ParticleHandle>().as_mut() } {
+        handle.effects.reset();
+    }
+}
+
+/// Writes the live particles to the output block and returns how many records it holds (each is nine floats: position,
+/// size, colour, spin radians). Zero for a null handle.
+///
+/// # Safety
+/// `handle` must be null or a live pointer from [`botzin_particles_create`] not used on another thread.
+#[expect(
+    unsafe_code,
+    reason = "stable export and handle access at the FFI boundary"
+)]
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn botzin_particles_render(handle: *mut c_void) -> u32 {
+    // SAFETY: forwarded from this function's contract.
+    let Some(handle) = (unsafe { handle.cast::<ParticleHandle>().as_mut() }) else {
+        return 0;
+    };
+    handle.effects.render_into(&mut handle.output);
+
+    u32::try_from(handle.output.len() / RENDER_FLOATS).unwrap_or(0)
+}
+
+/// The pointer to the records [`botzin_particles_render`] wrote, valid until the next render or free; null for a null
+/// handle.
+///
+/// # Safety
+/// `handle` must be null or a live pointer from [`botzin_particles_create`].
+#[expect(
+    unsafe_code,
+    reason = "stable export and handle access at the FFI boundary"
+)]
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn botzin_particles_output(handle: *const c_void) -> *const f32 {
+    // SAFETY: forwarded from this function's contract.
+    unsafe { handle.cast::<ParticleHandle>().as_ref() }
+        .map_or(core::ptr::null(), |handle| handle.output.as_ptr())
+}
+
+/// Releases a handle from [`botzin_particles_create`].
+///
+/// # Safety
+/// `handle` must be null or a live handle that is not used afterwards.
+#[expect(
+    unsafe_code,
+    reason = "stable export and handle release at the FFI boundary"
+)]
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn botzin_particles_free(handle: *mut c_void) {
+    if !handle.is_null() {
+        // SAFETY: the caller passes a handle made by `botzin_particles_create`, which is a boxed `ParticleHandle`.
+        drop(unsafe { Box::from_raw(handle.cast::<ParticleHandle>()) });
+    }
+}
+
+/// Decodes the encoded flare datablock and returns a handle, or null when it is malformed. Release it with
+/// [`botzin_flare_free`].
+///
+/// # Safety
+/// `ptr` must point to `len` readable bytes (a `botzin_movie_alloc` buffer the shell filled).
+#[expect(
+    unsafe_code,
+    reason = "stable export and validated input at the FFI boundary"
+)]
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn botzin_flare_create(ptr: *const u8, len: usize) -> *mut c_void {
+    // SAFETY: forwarded from this function's contract.
+    let bytes = unsafe { crate::ffi::input(ptr, len) };
+
+    decode_flare(bytes).map_or(core::ptr::null_mut(), |flare| {
+        Box::into_raw(Box::new(FlareHandle {
+            flare,
+            input: [0.0; FLARE_INPUT_FLOATS],
+            output: [0.0; FLARE_FRAME_FLOATS],
+        }))
+        .cast::<c_void>()
+    })
+}
+
+/// The block of five floats the shell fills before [`botzin_flare_frame`]: the seconds since the last frame, the sun
+/// light's direction (3, the way light travels, Torque axes) and the line-of-sight flag (0 or 1); null for a null handle.
+///
+/// # Safety
+/// `handle` must be null or a live pointer from [`botzin_flare_create`].
+#[expect(
+    unsafe_code,
+    reason = "stable export and handle access at the FFI boundary"
+)]
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn botzin_flare_input(handle: *mut c_void) -> *mut f32 {
+    // SAFETY: forwarded from this function's contract.
+    unsafe { handle.cast::<FlareHandle>().as_mut() }
+        .map_or(core::ptr::null_mut(), |handle| handle.input.as_mut_ptr())
+}
+
+/// Runs one frame and returns the pointer to its nine floats (colour, direction, local scale, rotation degrees, size);
+/// null for a null handle.
+///
+/// # Safety
+/// `handle` must be null or a live pointer from [`botzin_flare_create`] not used on another thread.
+#[expect(
+    unsafe_code,
+    reason = "stable export and handle access at the FFI boundary"
+)]
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn botzin_flare_frame(handle: *mut c_void) -> *const f32 {
+    // SAFETY: forwarded from this function's contract.
+    let Some(handle) = (unsafe { handle.cast::<FlareHandle>().as_mut() }) else {
+        return core::ptr::null();
+    };
+    let [dt, lx, ly, lz, sight] = handle.input;
+    let frame = handle.flare.frame(dt, [lx, ly, lz], sight > 0.5);
+    let [cr, cg, cb] = frame.colour;
+    let [dx, dy, dz] = frame.direction;
+
+    handle.output = [
+        cr,
+        cg,
+        cb,
+        dx,
+        dy,
+        dz,
+        frame.local_scale,
+        frame.rotation_degrees,
+        frame.size,
+    ];
+    handle.output.as_ptr()
+}
+
+/// Starts the flare's animation over.
+///
+/// # Safety
+/// `handle` must be null or a live pointer from [`botzin_flare_create`] not used on another thread.
+#[expect(
+    unsafe_code,
+    reason = "stable export and handle access at the FFI boundary"
+)]
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn botzin_flare_reset(handle: *mut c_void) {
+    // SAFETY: forwarded from this function's contract.
+    if let Some(handle) = unsafe { handle.cast::<FlareHandle>().as_mut() } {
+        handle.flare.reset();
+    }
+}
+
+/// Releases a handle from [`botzin_flare_create`].
+///
+/// # Safety
+/// `handle` must be null or a live handle that is not used afterwards.
+#[expect(
+    unsafe_code,
+    reason = "stable export and handle release at the FFI boundary"
+)]
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn botzin_flare_free(handle: *mut c_void) {
+    if !handle.is_null() {
+        // SAFETY: the caller passes a handle made by `botzin_flare_create`, which is a boxed `FlareHandle`.
+        drop(unsafe { Box::from_raw(handle.cast::<FlareHandle>()) });
+    }
+}

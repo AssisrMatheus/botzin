@@ -1,0 +1,294 @@
+// T-084 oracle, browser part: every material in the loaded world_1 scene is a node material whose colour is a TSL
+// node graph (dev server only, like `match.ts`: the world loads from work/, INV-ORIGINALS-002). The audit is read
+// from the actual scene through the `?debug` seam `match.materialAudit()`, at tick zero and again while a live
+// projectile is in flight, so terrain, bots, the weapon, statics, labels and the projectile are all covered.
+//
+//   1. no material in the scene is a non-node material (at tick zero and with a projectile in flight)
+//   2. every material's colour is a TSL node (`isNode`), so no shading is a fixed-function colour
+//   3. the custom effect, the terrain blend, is a TSL graph other than the default `materialColor`
+//   4. the projectile's material is among them while a projectile entity exists
+//   5. (T-087) the sky (`sky:box`, `sky:bans`) and the river (`water:River`) are in the scene, each a node material
+//      with a custom TSL colour graph, at tick zero and with a projectile in flight
+//   6. (T-091, ADR 0015) the render pipeline exposes its seams with no effect enabled: the slot order, the scene and
+//      output stages on and every optional stage off, a half-float MSAA scene target, no tone mapping, sRGB output,
+//      the shared fog installed, one sun with shadows off; and a stage toggled on and off rebuilds on the real renderer
+import type { Browser } from './browser.ts';
+
+/** One check's verdict. */
+export type MaterialCheck = {
+  readonly detail: string;
+  readonly name: string;
+  readonly ok: boolean;
+};
+
+type Audit = {
+  colorNode: null | string;
+  custom: boolean;
+  fogged: boolean;
+  isNode: boolean;
+  isTslNode: boolean;
+  owner: string;
+  type: string;
+}[];
+
+type Observation = {
+  audit: Audit;
+  projectiles: number;
+  statics: number;
+  weaponLoaded: boolean;
+};
+
+/** What `match.pipeline()` reports (`renderer/pipeline.ts` `describe`). */
+type PipelineReport = {
+  fog: boolean;
+  lighting: {
+    registered: number;
+    shadows: { enabled: boolean; rendererEnabled: boolean };
+    sun: { castShadow: boolean };
+  };
+  output: {
+    bufferType: string;
+    colorSpace: string;
+    exposure: number;
+    toneMapping: string;
+  };
+  sceneTarget: {
+    colorSpace: string;
+    depth: boolean;
+    samples: number;
+    type: string;
+  };
+  slots: string[];
+  stages: { enabled: boolean; id: string; required: boolean; slot: string }[];
+};
+
+const BOOT_TIMEOUT_MS = 60_000;
+const POLL_MS = 150;
+/** Statics the loaded world_1 places (`match-statics.ts`). */
+const WORLD_1_STATICS = 34;
+const READY =
+  "window.botzin?.match !== undefined && document.querySelector('[data-testid=hud-status]')?.textContent === 'ready'";
+/** The page expression that reads the audit plus what is in the match right now. */
+const OBSERVE = `(() => {
+  const m = window.botzin.match;
+  return {
+    audit: m.materialAudit(),
+    projectiles: m.snapshot().entities.filter((e) => e.kind === 'projectile').length,
+    statics: m.performance().statics,
+    weaponLoaded: m.clips().some((c) => c.weaponLoaded)
+  };
+})()`;
+
+/** Polls a page expression until it is truthy. */
+const waitFor = async (browser: Browser, expression: string, what: string) => {
+  const deadline = Date.now() + BOOT_TIMEOUT_MS;
+
+  while (Date.now() < deadline) {
+    if (await browser.evaluate<unknown>(expression)) {
+      return;
+    }
+
+    await Bun.sleep(POLL_MS);
+  }
+
+  throw new Error(`timed out waiting for ${what}`);
+};
+
+/**
+ * The owners of the sky and water meshes (`sky.ts`, `water.ts`), each of which has its own TSL graph, and of the two
+ * effects the original draws unfogged and blended (T-110: the sun flare `fxSunLight::renderObject` and the dirigible's
+ * smoke `ParticleEmitter::renderObject` set no fog, `sun-flare.ts`, `smoke-trail.ts`). Each must still exist as a node
+ * material with a TSL colour graph; none is a fogged world material or the terrain blend.
+ */
+const ENVIRONMENT_OWNERS = [
+  'sky:box',
+  'sky:bans',
+  'water:River',
+  'sunFlare',
+  'smokeTrail'
+];
+
+/** Entries that break the rule: not a node material, or a colour that is not a TSL node. */
+const offenders = (audit: Audit) =>
+  audit.filter((entry) => !entry.isNode || !entry.isTslNode);
+
+/** All the material checks. */
+export const materialChecks = async (browser: Browser, url: string) => {
+  const checks: MaterialCheck[] = [];
+  /** Records one check. */
+  const add = (name: string, ok: boolean, detail: string) => {
+    checks.push({ detail, name, ok });
+  };
+
+  await browser.run(['set', 'viewport', '1280', '720']);
+  await browser.run(['open', `${url}?match&debug&clock=manual&script=fire`]);
+  await waitFor(browser, READY, 'the match to be ready');
+  await waitFor(
+    browser,
+    'window.botzin.match.performance().frameNumber > 1',
+    'a first frame'
+  );
+
+  const start = await browser.evaluate<Observation>(OBSERVE);
+
+  // One tick per step until the scripted shot has a projectile in flight; the animation loop then draws it.
+  const flying = await browser.evaluate<null | Observation>(`(() => {
+    const m = window.botzin.match;
+    for (let i = 0; i < 4000; i += 1) {
+      m.advance(32);
+      if (m.snapshot().entities.some((e) => e.kind === 'projectile')) {
+        return ${OBSERVE};
+      }
+    }
+    return null;
+  })()`);
+
+  // The projectile is added to the scene when the next snapshot is placed; one more frame draws it.
+  await waitFor(
+    browser,
+    'window.botzin.match.materialAudit().some((e) => e.type === "MeshBasicNodeMaterial")',
+    'the projectile material to be in the scene'
+  );
+  const live = await browser.evaluate<Observation>(OBSERVE);
+  const startAudit = start?.audit ?? [];
+  const liveAudit = live?.audit ?? [];
+
+  add(
+    'materials: the loaded world_1 scene has its statics and materials at tick zero',
+    start?.statics === WORLD_1_STATICS && startAudit.length > 0,
+    `${String(start?.statics)} statics, ${String(startAudit.length)} materials`
+  );
+  add(
+    'materials: no material in the loaded scene is a non-node material, at tick zero and with a projectile in flight',
+    startAudit.length > 0 &&
+      liveAudit.length > 0 &&
+      [...startAudit, ...liveAudit].every((entry) => entry.isNode),
+    `non-node: ${JSON.stringify([...startAudit, ...liveAudit].filter((entry) => !entry.isNode).slice(0, 4))}`
+  );
+  add(
+    'materials: every material colour is a TSL node graph',
+    liveAudit.length > 0 &&
+      offenders(startAudit).length === 0 &&
+      offenders(liveAudit).length === 0,
+    `${String(liveAudit.length)} materials, offenders: ${JSON.stringify(offenders(liveAudit).slice(0, 4))}`
+  );
+
+  const custom = liveAudit.filter(
+    (entry) => entry.custom && !ENVIRONMENT_OWNERS.includes(entry.owner)
+  );
+
+  const world = liveAudit.filter(
+    (entry) => !ENVIRONMENT_OWNERS.includes(entry.owner)
+  );
+  add(
+    'materials: world materials use the scene fog node',
+    world.length > 0 && world.every((entry) => entry.fogged),
+    `unfogged: ${JSON.stringify(world.filter((entry) => !entry.fogged).slice(0, 4))}`
+  );
+
+  add(
+    'materials: the custom effect (the terrain blend) is a TSL graph beyond the default materialColor',
+    custom.length === 1 &&
+      custom[0]?.isTslNode === true &&
+      custom[0].type === 'MeshStandardNodeMaterial',
+    `custom: ${JSON.stringify(custom)}`
+  );
+
+  for (const owner of ENVIRONMENT_OWNERS) {
+    const atStart = startAudit.filter((entry) => entry.owner === owner);
+    const inFlight = liveAudit.filter((entry) => entry.owner === owner);
+
+    add(
+      `materials: ${owner} exists in the loaded scene and is a node material with its own TSL colour graph`,
+      atStart.length === 1 &&
+        inFlight.length === 1 &&
+        [...atStart, ...inFlight].every(
+          (entry) =>
+            entry.isNode &&
+            entry.isTslNode &&
+            entry.custom &&
+            entry.type === 'MeshBasicNodeMaterial'
+        ),
+      `at tick zero: ${JSON.stringify(atStart)}, in flight: ${JSON.stringify(inFlight)}`
+    );
+  }
+  add(
+    'materials: a live projectile is in the scene and its material is a node material with a TSL colour',
+    (flying?.projectiles ?? 0) >= 1 &&
+      liveAudit.some(
+        (entry) =>
+          entry.type === 'MeshBasicNodeMaterial' &&
+          entry.isNode &&
+          entry.isTslNode
+      ),
+    `${String(flying?.projectiles ?? 0)} projectile entities, ${String(liveAudit.length)} materials: ${[...new Set(liveAudit.map((entry) => entry.type))].join(', ')}`
+  );
+  add(
+    'materials: the weapon shape is in the scene (its materials are covered by the audit)',
+    start?.weaponLoaded === true || live?.weaponLoaded === true,
+    `weaponLoaded at tick zero: ${String(start?.weaponLoaded)}, in flight: ${String(live?.weaponLoaded)}`
+  );
+
+  const pipeline = await browser.evaluate<PipelineReport>(
+    'window.botzin.match.pipeline()'
+  );
+  const probe = await browser.evaluate<{
+    added: boolean;
+    observed: boolean[];
+  }>('window.botzin.match.pipelineProbe()');
+  const after = await browser.evaluate<PipelineReport>(
+    'window.botzin.match.pipeline()'
+  );
+  const optional = pipeline?.stages.filter((stage) => !stage.required) ?? [];
+
+  add(
+    'pipeline: the slots run scene, volumetrics, godrays, bloom, output, display',
+    JSON.stringify(pipeline?.slots) ===
+      JSON.stringify([
+        'scene',
+        'volumetrics',
+        'godrays',
+        'bloom',
+        'output',
+        'display'
+      ]),
+    `slots: ${JSON.stringify(pipeline?.slots)}`
+  );
+  add(
+    'pipeline: the scene and output stages are on and required, and no optional stage is enabled',
+    pipeline?.stages.map((stage) => stage.id).join() === 'scene,output' &&
+      pipeline.stages.every((stage) => stage.enabled && stage.required) &&
+      optional.every((stage) => !stage.enabled),
+    `stages: ${JSON.stringify(pipeline?.stages)}`
+  );
+  add(
+    'pipeline: the scene target is a half-float MSAA target with depth, and the output is explicit: no tone mapping, exposure 1, sRGB',
+    pipeline?.sceneTarget.type === 'HalfFloatType' &&
+      pipeline.sceneTarget.samples > 1 &&
+      pipeline.sceneTarget.depth &&
+      pipeline.output.bufferType === 'HalfFloatType' &&
+      pipeline.output.toneMapping === 'NoToneMapping' &&
+      pipeline.output.exposure === 1 &&
+      pipeline.output.colorSpace === 'srgb',
+    `sceneTarget: ${JSON.stringify(pipeline?.sceneTarget)}, output: ${JSON.stringify(pipeline?.output)}`
+  );
+  add(
+    'pipeline: the shared fog is installed, and one sun exists with shadows off and the casters registered',
+    pipeline?.fog === true &&
+      !pipeline.lighting.shadows.enabled &&
+      !pipeline.lighting.shadows.rendererEnabled &&
+      !pipeline.lighting.sun.castShadow &&
+      pipeline.lighting.registered >= 3,
+    `fog: ${String(pipeline?.fog)}, lighting: ${JSON.stringify(pipeline?.lighting)}`
+  );
+  add(
+    'pipeline: a stage toggled on and off rebuilds the output node on the real renderer and leaves the list as it was',
+    probe?.added === true &&
+      probe.observed.length === 2 &&
+      probe.observed.every(Boolean) &&
+      after?.stages.filter((stage) => stage.enabled).length === 2,
+    `probe: ${JSON.stringify(probe)}`
+  );
+
+  return checks;
+};

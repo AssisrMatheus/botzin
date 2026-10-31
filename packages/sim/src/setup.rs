@@ -1,0 +1,464 @@
+//! Starting a match: `baseOnMissionLoaded`, `initSpawning` and `onGameRunning`
+//! (`script:base/server/game.cs:405 "function baseOnMissionLoaded"`, `:500 "function initSpawning"`, `:384 "function onGameRunning"`).
+
+use std::cmp::Ordering;
+
+use botzin_game_schema::common::Attributes;
+use botzin_game_schema::content::ContentPack;
+use botzin_game_schema::state::{
+    ClientState, MatchLimits, MatchSettings, MatchState, RngState, RunStage, Schedules, TurnPhase,
+    TurnState, WindState,
+};
+use botzin_log::Value;
+
+use crate::error::SimError;
+use crate::events::TickEvent;
+use crate::respawn::add_player;
+use crate::rng::{self, Stream};
+use crate::score::{check_game_state, round_limit, score_limit};
+use crate::tick::Ctx;
+use crate::trace;
+use crate::turn::{deadline, update_wind};
+use crate::world::WorldQuery;
+
+/// The schema version this crate writes into new states.
+pub const SCHEMA_VERSION: u32 = 1;
+
+/// The name a client plays under until a lobby supplies one: `$Pref::Player::Name = $Str::MsgPlayerName`
+/// (`script:base/client/defaults.cs:5`), sent as the connect argument (`script:base/main.cs:474
+/// "%conn.setConnectArgs($LocalClientGUID, $Pref::Player::Name, getVersionNumber())"`) and, offline, used as the
+/// avatar's name (`script:base/server/clientConnection.cs:50` and `:74`, where the avatar line carries `%name` as field 2).
+/// `MsgPlayerName=Player` (`lang/en-us.lng:247`; `lang/pt-br.lng` has the same value). `HYPOTHESIS`:
+/// `strToPlayerName`, an engine function not analysed, leaves it unchanged (it is six plain letters).
+pub const DEFAULT_PLAYER_NAME: &str = "Player";
+
+/// `GameConnection::setPlayerName`'s uniqueness rule (`script:base/server/clientConnection.cs:215` to `:223`):
+/// a name another client has already takes the suffix `.1`, `.2`, ... until `isNameUnique` accepts it
+/// (`:228`, a scan of `ClientGroup`, in connection order). `taken` holds the names of the earlier clients.
+#[must_use]
+pub fn unique_player_name(taken: &[String], name: &str) -> String {
+    if !taken.iter().any(|other| other == name) {
+        return name.to_owned();
+    }
+
+    // At most `taken.len()` suffixes are taken, so one of the first `taken.len() + 1` is free.
+    (1..=taken.len() + 1)
+        .map(|suffix| format!("{name}.{suffix}"))
+        .find(|candidate| !taken.contains(candidate))
+        .unwrap_or_else(|| name.to_owned())
+}
+
+/// A client joining the match, in connection order (`ClientGroup` order).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ClientSetup {
+    /// Client id, unique in the match.
+    pub id: u8,
+    /// Team, 1 or 2.
+    pub team: u8,
+    /// The first client, who started the match.
+    pub is_admin: bool,
+    /// Account attributes added to the bot's.
+    pub base_attributes: Attributes,
+    /// Selected bot, a key in `ContentPack.bots`.
+    pub bot_def: String,
+    /// Enabled items, keys in `ContentPack.weapons`.
+    pub items: Vec<String>,
+}
+
+/// What the lobby decided.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct MatchConfig {
+    /// Map key in `ContentPack.maps`.
+    pub map_id: String,
+    /// Lobby options.
+    pub settings: MatchSettings,
+    /// The match seed, agreed by the peers before tick 0.
+    pub seed: [u32; 2],
+}
+
+/// `SimSet::shuffle` (T-005 (e)): not a Fisher–Yates. The engine method (`bin:0x44f910`, registered `bin:0x70581e`
+/// as `"shuffle"`, called by `script:base/server/game.cs:437 "%teamSet[\"1\"].shuffle()"`) walks the live list from
+/// the front, one `gRandGen.randI() % 3` draw per element (`bin:0x44f930..0x44f939`): `0` moves the element to the
+/// back (`reOrder(obj, NULL)`), `2` moves it before the current first element (`reOrder(obj, list[0])`), `1` leaves
+/// it. The walking position then advances by one in the *changed* list, so an element moved to the back can be
+/// visited again and the one that slid into its place is skipped. `reOrder` is stock (`SimSet::reOrder`,
+/// `vendor/Torque-Marble-Blast-Gold/engine/console/simBase.cc:1159`: no move when `obj` is already last or is the
+/// target). `docs/research/sim-core.md`, "`SimSet::shuffle`".
+///
+/// `draw` returns the value of `randI() % 3`; the sim supplies it from the `turnOrder` stream (`HYPOTHESIS`: the
+/// original draws from the one global `gRandGen`, which the sim's counter-based streams do not model, so only the
+/// distribution of the result matches, not the sequence).
+fn shuffle_with<T>(items: &mut Vec<T>, mut draw: impl FnMut() -> u8) {
+    let mut at = 0;
+
+    while at < items.len() {
+        shuffle_step(items, at, draw());
+        at += 1;
+    }
+}
+
+/// One visit of [`shuffle_with`]: the element at `at` with the draw `0..=2` (`reOrder(obj, NULL)` for `0`,
+/// `reOrder(obj, list[0])` for `2`, nothing for `1`; `reOrder` does not move an element that is already last, or
+/// already the target).
+fn shuffle_step<T>(items: &mut Vec<T>, at: usize, draw: u8) {
+    match draw {
+        0 if at + 1 != items.len() => {
+            let moved = items.remove(at);
+
+            items.push(moved);
+        }
+        2 if at != 0 => {
+            let moved = items.remove(at);
+
+            items.insert(0, moved);
+        }
+        _ => {}
+    }
+}
+
+/// [`shuffle_with`] over the `turnOrder` stream: `randI() % 3` as a draw of `0..=2`.
+fn shuffle<T>(rng_state: &mut RngState, items: &mut Vec<T>) {
+    shuffle_with(items, || {
+        u8::try_from(rng::range(rng_state, Stream::TurnOrder, 0, 2)).unwrap_or(1)
+    });
+}
+
+/// `getBestTeam` (`script:base/server/gamelobby.cs:303`): the team with fewer clients, a coin flip when equal.
+fn best_team(rng_state: &mut RngState, counts: [usize; 2]) -> u8 {
+    let [first, second] = counts;
+
+    match first.cmp(&second) {
+        Ordering::Greater => 2,
+        Ordering::Less => 1,
+        Ordering::Equal => {
+            u8::try_from(rng::range(rng_state, Stream::TurnOrder, 1, 2)).unwrap_or(1)
+        }
+    }
+}
+
+/// `baseOnMissionLoaded`: splits the clients by team, shuffles each team, then alternates teams starting from
+/// the better-balanced one (`script:base/server/game.cs:437` to `:456`).
+fn build_playing_order(rng_state: &mut RngState, clients: &[ClientSetup]) -> Vec<u8> {
+    let mut team_sets: [Vec<u8>; 2] = [Vec::new(), Vec::new()];
+
+    for client in clients {
+        if let Some(set) = team_sets.get_mut(usize::from(client.team).saturating_sub(1)) {
+            set.push(client.id);
+        }
+    }
+    let counts = [
+        team_sets.first().map_or(0, Vec::len),
+        team_sets.get(1).map_or(0, Vec::len),
+    ];
+
+    for set in &mut team_sets {
+        shuffle(rng_state, set);
+    }
+    let mut current = best_team(rng_state, counts);
+    let mut taken = [0_usize; 2];
+    let mut playing_order = Vec::with_capacity(clients.len());
+
+    while playing_order.len() < clients.len() {
+        let slot = usize::from(current).saturating_sub(1);
+        let used = taken.get(slot).copied().unwrap_or(0);
+        let next = team_sets.get(slot).and_then(|set| set.get(used));
+
+        if let Some(id) = next {
+            playing_order.push(*id);
+            if let Some(count) = taken.get_mut(slot) {
+                *count += 1;
+            }
+        }
+        current = if current == 1 { 2 } else { 1 };
+    }
+    playing_order
+}
+
+/// Checks the lobby rules a match start depends on.
+fn validate(
+    content: &ContentPack,
+    config: &MatchConfig,
+    clients: &[ClientSetup],
+) -> Result<(), SimError> {
+    let rules = &content.ruleset;
+
+    if !content.maps.contains_key(&config.map_id) {
+        return Err(SimError::UnknownMap(config.map_id.clone()));
+    }
+    if clients.is_empty() {
+        return Err(SimError::Setup("a match needs at least one client"));
+    }
+    if config.settings.players_per_client != 1 {
+        return Err(SimError::Unsupported(
+            "playersPerClient other than 1 (the state has no `playerNum`; ADR 0011 keeps the MVP at 1)",
+        ));
+    }
+    if !rules
+        .turn_time
+        .options_ms
+        .contains(&config.settings.turn_time_ms)
+    {
+        return Err(SimError::Setup("turnTimeMs is not a lobby option"));
+    }
+    if rules.tick_ms == 0 {
+        return Err(SimError::Setup("tickMs must be positive"));
+    }
+    for (index, client) in clients.iter().enumerate() {
+        if client.team < 1 || client.team > rules.teams.count {
+            return Err(SimError::Setup("a client's team is out of range"));
+        }
+        if clients
+            .iter()
+            .take(index)
+            .any(|other| other.id == client.id)
+        {
+            return Err(SimError::Setup("client ids must be unique"));
+        }
+        if !content.bots.contains_key(&client.bot_def) {
+            return Err(SimError::UnknownBot(client.bot_def.clone()));
+        }
+        for item in &client.items {
+            if !content.weapons.contains_key(item) {
+                return Err(SimError::UnknownWeapon(item.clone()));
+            }
+        }
+    }
+    for team in 1..=rules.teams.count {
+        let size = clients.iter().filter(|client| client.team == team).count();
+
+        if size > usize::from(rules.teams.max_clients_per_team) {
+            return Err(SimError::Setup(
+                "a team has more clients than the lobby allows",
+            ));
+        }
+    }
+    Ok(())
+}
+
+/// The state at mission load: lobby stage, no bots yet, limits computed from the client count
+/// (`script:base/server/game.cs:471` to `:491`).
+fn initial_state(
+    content: &ContentPack,
+    config: &MatchConfig,
+    clients: &[ClientSetup],
+    rng_state: RngState,
+    playing_order: Vec<u8>,
+) -> Result<MatchState, SimError> {
+    let rules = &content.ruleset;
+    let map = content
+        .maps
+        .get(&config.map_id)
+        .ok_or_else(|| SimError::UnknownMap(config.map_id.clone()))?;
+    let initial_num_clients =
+        u8::try_from(clients.len()).map_err(|_| SimError::Setup("too many clients"))?;
+    let spheres = map.spawns.len();
+    let mut names: Vec<String> = Vec::with_capacity(clients.len());
+
+    for _ in clients {
+        names.push(unique_player_name(&names, DEFAULT_PLAYER_NAME));
+    }
+    Ok(MatchState {
+        schema_version: SCHEMA_VERSION,
+        content_version: content.content_version.clone(),
+        map_id: config.map_id.clone(),
+        tick: 0,
+        rng: rng_state,
+        settings: config.settings,
+        run_stage: RunStage::Lobby,
+        turn: TurnState {
+            phase: TurnPhase::Pending,
+            turn_num: 0,
+            round_num: 0,
+            turn_client: None,
+            fire_client: None,
+            followed_projectile: None,
+            clock_warning_sent: false,
+        },
+        schedules: Schedules {
+            start_turn: None,
+            end_turn: None,
+            misc: None,
+            next_turn: None,
+            wind_change: None,
+            end_mission: None,
+        },
+        limits: MatchLimits {
+            initial_num_clients,
+            score_limit: score_limit(&rules.limits, clients.len()),
+            round_limit: round_limit(content, config.settings.turn_time_ms, clients.len()),
+        },
+        team_mix: false,
+        winner_team: None,
+        wind: WindState {
+            direction: [0.0; 3],
+            speed: 0,
+        },
+        playing_order,
+        clients: clients
+            .iter()
+            .zip(names)
+            .map(|(setup, name_base)| ClientState {
+                id: setup.id,
+                name_base,
+                team: setup.team,
+                is_admin: setup.is_admin,
+                connected: true,
+                ready: true,
+                base_attributes: setup.base_attributes,
+                bot_def: setup.bot_def.clone(),
+                items: setup.items.clone(),
+                score: 0,
+                kills: 0,
+                num_spawns: 0,
+                spawn_history: vec![0; spheres],
+                bots: Vec::new(),
+                parked_bots: Vec::new(),
+            })
+            .collect(),
+        spawn_use: vec![0; spheres],
+        bots: Vec::new(),
+        projectiles: Vec::new(),
+        next_entity_id: 1,
+    })
+}
+
+/// Starts a match at tick 0: builds `PlayingClients`, the limits and the team mix, spawns every client's bot,
+/// rolls the wind and arms the first `nextTurn` after `delaysMs.start` (phase `Pending`).
+///
+/// # Errors
+///
+/// [`SimError`] when the setup breaks a lobby rule or names content that does not exist.
+pub fn start_match(
+    content: &ContentPack,
+    world: &dyn WorldQuery,
+    config: &MatchConfig,
+    clients: &[ClientSetup],
+) -> Result<(MatchState, Vec<TickEvent>), SimError> {
+    validate(content, config, clients)?;
+    let rules = &content.ruleset;
+    let mut rng_state = RngState {
+        seed: config.seed,
+        wind: 0,
+        spawn: 0,
+        turn_order: 0,
+        team_mix: 0,
+        verdict: 0,
+    };
+
+    let playing_order = build_playing_order(&mut rng_state, clients);
+    let mut state = initial_state(content, config, clients, rng_state, playing_order)?;
+    let mut ctx = Ctx::new(content, world, 0);
+
+    // `initSpawning`: roll the team mix, then spawn each playing client's bots
+    // (`script:base/server/game.cs:508 "$Game::TeamMix = getRandom(\"0\", \"100\") > 50.0"`).
+    let roll = rng::range(&mut state.rng, Stream::TeamMix, 0, 100);
+
+    state.team_mix = roll > i64::from(rules.spawn.team_mix_threshold);
+    for id in state.playing_order.clone() {
+        add_player(&mut state, &mut ctx, 0, id)?;
+    }
+    // `checkAllReady` then `onGameRunning`: the stage becomes running, the wind is rolled, the counters are
+    // zeroed, `TurnClient` is the last client and `nextTurn` is armed (`game.cs:389` to `:396`).
+    state.run_stage = RunStage::Running;
+    update_wind(&mut state, &mut ctx, 0)?;
+    state.turn.turn_client = u8::try_from(state.playing_order.len().saturating_sub(1)).ok();
+    state.schedules.next_turn = Some(deadline(0, rules.delays_ms.start)?);
+    check_game_state(&mut state, &mut ctx, 0)?;
+    trace::info("sim.match", 0, "started", || {
+        vec![
+            (
+                "clients",
+                Value::from(u32::from(state.limits.initial_num_clients)),
+            ),
+            ("scoreLimit", Value::from(state.limits.score_limit)),
+            ("roundLimit", Value::from(state.limits.round_limit)),
+        ]
+    });
+    Ok((state, ctx.into_events()))
+}
+
+#[cfg(test)]
+mod tests {
+    use std::collections::BTreeMap;
+
+    use super::{shuffle_step, shuffle_with};
+
+    /// Every order the walk can produce for `0..n`, with the number of the `3^n` equally likely draw sequences (one
+    /// draw per visited position, the walk visits exactly `n` positions) that give it.
+    fn outcomes(n: u8) -> BTreeMap<Vec<u8>, u64> {
+        fn walk(items: Vec<u8>, at: usize, counts: &mut BTreeMap<Vec<u8>, u64>) {
+            if at >= items.len() {
+                *counts.entry(items).or_insert(0) += 1;
+                return;
+            }
+            for draw in 0..3_u8 {
+                let mut next = items.clone();
+
+                shuffle_step(&mut next, at, draw);
+                walk(next, at + 1, counts);
+            }
+        }
+        let mut counts = BTreeMap::new();
+
+        walk((0..n).collect(), 0, &mut counts);
+        counts
+    }
+
+    /// `SimSet::shuffle` is not uniform (T-005 (e), `bin:0x44f910`): two elements give `[0, 1]` 5/9 and `[1, 0]`
+    /// 4/9, three give 5/27, 5/27, 8/27, 2/27, 2/27, 5/27, four reach 21 of 24 orders; the loop draws once per
+    /// position and agrees with the per-position enumeration for every draw sequence.
+    #[test]
+    fn engine_shuffle_distribution() {
+        let two = outcomes(2);
+
+        assert_eq!(two.values().sum::<u64>(), 9);
+        assert_eq!(two.get(&vec![0, 1]), Some(&5));
+        assert_eq!(two.get(&vec![1, 0]), Some(&4));
+        let three = outcomes(3);
+
+        assert_eq!(three.values().sum::<u64>(), 27);
+        let expected = [
+            (vec![0, 1, 2], 5),
+            (vec![0, 2, 1], 5),
+            (vec![1, 0, 2], 8),
+            (vec![1, 2, 0], 2),
+            (vec![2, 0, 1], 2),
+            (vec![2, 1, 0], 5),
+        ];
+
+        for (order, weight) in expected {
+            assert_eq!(three.get(&order), Some(&weight), "{order:?}");
+        }
+        assert_eq!(outcomes(4).len(), 21);
+        let mut from_loop: BTreeMap<Vec<u8>, u64> = BTreeMap::new();
+
+        for code in 0..27_u8 {
+            let draws = [code % 3, code / 3 % 3, code / 9];
+            let mut used = 0;
+            let mut items = vec![0_u8, 1, 2];
+
+            shuffle_with(&mut items, || {
+                let draw = draws.get(used).copied().unwrap_or(1);
+
+                used += 1;
+                draw
+            });
+            assert_eq!(used, 3, "one draw per position");
+            *from_loop.entry(items).or_insert(0) += 1;
+        }
+        assert_eq!(from_loop, three);
+    }
+
+    /// One element: one draw, no change (the engine draws once even for `n = 1`).
+    #[test]
+    fn single_element_draws_once() {
+        let mut items = vec![7_u8];
+        let mut draws = 0;
+
+        shuffle_with(&mut items, || {
+            draws += 1;
+            0
+        });
+        assert_eq!((items, draws), (vec![7], 1));
+    }
+}

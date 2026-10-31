@@ -1,0 +1,27 @@
+[package]
+name = "botzin-cite-check"
+version = "0.1.0"
+description = "Checks that every script: citation in docs/research resolves to a line containing its quoted token (T-035)."
+edition.workspace = true
+publish.workspace = true
+rust-version.workspace = true
+
+[lib]
+name = "cite_check"
+
+[[bin]]
+name = "cite-check"
+path = "src/main.rs"
+# The binary only parses arguments and prints; its logic and tests live in the library, which also runs under
+# WebAssembly (`rust-gate test`).
+test = false
+
+[dependencies]
+botzin_log = { package = "botzin-log-rs", path = "../../packages/log-rs" }
+thiserror = "2.0.18"
+
+[target.'cfg(target_arch = "wasm32")'.dev-dependencies]
+wasm-bindgen-test = "=0.3.80"
+
+[lints]
+workspace = true

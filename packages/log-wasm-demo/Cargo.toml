@@ -1,0 +1,19 @@
+[package]
+name = "botzin-log-wasm-demo"
+version = "0.1.0"
+description = "Rust and C++ Emscripten module that logs through botzin-log-rs (T-040)."
+edition.workspace = true
+publish.workspace = true
+rust-version.workspace = true
+
+[lib]
+crate-type = ["staticlib", "rlib"]
+
+[dependencies]
+botzin_log = { package = "botzin-log-rs", path = "../log-rs" }
+
+[target.'cfg(target_arch = "wasm32")'.dev-dependencies]
+wasm-bindgen-test = "=0.3.80"
+
+[lints]
+workspace = true

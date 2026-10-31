@@ -1,0 +1,26 @@
+[package]
+name = "botzin-snapshot"
+version = "0.1.0"
+description = "Writer and reference reader of the render-snapshot byte layout (ADR 0011, schema v3), built native and to WebAssembly."
+edition.workspace = true
+publish.workspace = true
+rust-version.workspace = true
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[lints]
+workspace = true
+
+[dependencies]
+botzin-codec-rs = { path = "../codec-rs" }
+botzin-game-schema = { path = "../game-schema" }
+# Same version as botzin-codec-rs: the MessagePack value type its `Value::Plain` holds.
+rmpv = "1.3.1"
+serde = { version = "1.0.229", features = ["derive"] }
+serde_json = "1.0.154"
+thiserror = "2.0.21"
+
+# Runs the unit tests inside WebAssembly; native `cargo test` does not need it.
+[target.'cfg(target_arch = "wasm32")'.dev-dependencies]
+wasm-bindgen-test = "=0.3.80"

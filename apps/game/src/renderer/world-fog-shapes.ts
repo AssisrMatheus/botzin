@@ -1,0 +1,99 @@
+// Per-object fog of shapes (T-105). The original does not fog a static, a bot, its weapon or a projectile per fragment:
+// each render function takes the distance from the camera to the object's origin once, asks the scene state for the
+// haze of that one distance (`SceneState::getHazeAndFog`, `bin:0x5df920`) and passes the result to
+// `TSShapeInstance::setupFog` (`bin:0x644e40`), which draws the whole shape with that constant amount, and with no fog
+// at all when the amount is at most 1/64. Shell code: it picks which distance a material fogs by (INV-STRUCTURE-005).
+//
+// Botzin call sites (`work/unpacked/botzin.patch.exe`, stock `vendor/tge14/$HWNDPARENT/engine/`):
+//  - `TSStatic::renderObject` `bin:0x4e11d0` (stock `tsStatic.cc:264-280`): the origin is the object transform's
+//    translation (`this[0x2a], [0x2e], [0x32]` minus the camera at `SceneState+0x118`), `bin:0x4e145d` takes the length,
+//    `bin:0x4e1490` calls `getHazeAndFog` and `bin:0x4e14e7` calls `setupFog` with the scene's fog colour (`+0x148`).
+//  - `Projectile::renderObject` `bin:0x4b3be0` (stock `projectile.cc:1193-1201`): the same, then a fade value that is 1
+//    uses `setupFog(fog)`, otherwise `setupFog(0)` and an alpha of `(1 - fog) * fade`.
+//  - `Player::renderObject` `bin:0x4a77b0` ("PlayerRenderPrimary", stock `player.cc:3914-3923`): the render transform's
+//    translation; no fog when the camera's own player is the object and its first-person flag is set, or when a fade
+//    value above 0 is active.
+//  - `Player::renderMountedImage` `bin:0x4a7250` ("PlayerRenderMounted", stock `player.cc:3793-3834`): the weapon image
+//    takes the amount of the player's origin, not of the weapon's.
+// All four reach `TSShapeInstance::setupFog` (`bin:0x644e40`): `DAT_009bd30c = fogAmount > 1/64`
+// (`bin:0x747f50` holds `0x3c800000`), an 8 by 8 fog bitmap whose alpha is `255 * fogAmount` and whose colour is the
+// scene's fog colour.
+import { cameraPosition, float, select, uniform } from 'three/tsl';
+import { type Node, type Object3D, Vector3, Vector4 } from 'three/webgpu';
+
+/** Fog below this amount is off (`TSShapeInstance::setupFog`: `fogOn = fogAmount > 1.0 / 64.0f`, `bin:0x644e40`). */
+export const SHAPE_FOG_CUTOFF = 1 / 64;
+
+/**
+ * The fog amount a shape is drawn with: `haze` (the scene's `getHazeAndFog`, `worldFogFactor`) of the distance from the
+ * camera to the shape's origin, or 0 when that is at most {@link SHAPE_FOG_CUTOFF}. The fog volume's terms are 0 in
+ * world_1 (`research/sky-water.md`, "Sky").
+ */
+export const shapeFogAmount = (
+  originDistance: number,
+  haze: (distance: number) => number
+) => {
+  const amount = haze(originDistance);
+
+  return amount > SHAPE_FOG_CUTOFF ? amount : 0;
+};
+
+/** Marks the object whose origin fogs everything below it: a static's holder, a bot's holder, a projectile's holder. */
+export const markFogOrigin = (object: Object3D) => {
+  object.userData.fogOrigin = true;
+};
+
+/** The nearest object, from `object` upward, marked by {@link markFogOrigin}; a weapon mounted on a bot finds the bot. */
+export const fogOriginOf = (object: Object3D) => {
+  let node: null | Object3D = object;
+
+  while (node !== null) {
+    if (node.userData.fogOrigin === true) {
+      return node;
+    }
+
+    node = node.parent;
+  }
+
+  return undefined;
+};
+
+/**
+ * The per-object uniform of a fog origin: `xyz` is the origin in scene axes and `w` is 1 for an object that fogs per
+ * object and 0 for any other (the terrain, the foliage, the water), which keep the per-fragment distance.
+ */
+export const createFogOriginNode = () => {
+  const scratch = new Vector3();
+  const node = uniform(new Vector4(0, 0, 0, 0)).onObjectUpdate(({ object }) => {
+    const root = object === null ? undefined : fogOriginOf(object);
+
+    if (root === undefined) {
+      node.value.set(0, 0, 0, 0);
+    } else {
+      root.getWorldPosition(scratch);
+      node.value.set(scratch.x, scratch.y, scratch.z, 1);
+    }
+  });
+
+  return node;
+};
+
+/**
+ * The distance and cut-off a fog node uses: for a marked object the origin's distance and the 1/64 cut-off, for any
+ * other the per-fragment distance given. `haze` maps a distance node to a haze node.
+ */
+export const objectFogHaze = (
+  origin: ReturnType<typeof createFogOriginNode>,
+  fragmentDistance: Node<'float'>,
+  haze: (distance: Node<'float'>) => Node<'float'>
+) => {
+  const perObject = origin.w.greaterThan(0.5);
+  const originDistance = origin.xyz.sub(cameraPosition).length();
+  const amount = haze(select(perObject, originDistance, fragmentDistance));
+
+  return select(
+    perObject.and(amount.lessThanEqual(float(SHAPE_FOG_CUTOFF))),
+    float(0),
+    amount
+  );
+};

@@ -1,0 +1,30 @@
+{
+  "description": "Hello-world Rust crate built to WebAssembly and called from the TypeScript shell (T-023, ADR 0007)",
+  "devDependencies": {
+    "@botzin/eslint-config": "workspace:*",
+    "@botzin/rust-gate": "workspace:*",
+    "@types/bun": "^1.3.14",
+    "agent-browser": "0.41.0",
+    "eslint": "^9.39.5",
+    "typescript": "^5.9.3"
+  },
+  "exports": {
+    "./*": {
+      "import": "./src/*.ts",
+      "types": "./src/*.ts"
+    }
+  },
+  "name": "@botzin/hello-wasm",
+  "private": true,
+  "scripts": {
+    "build": "rust-gate build-wasm",
+    "lint": "rust-gate lint && eslint . --max-warnings 0 --cache --cache-strategy content",
+    "lint:fix": "rust-gate format && eslint . --fix --max-warnings 0 --cache --cache-strategy content",
+    "setup:browsers": "agent-browser install",
+    "test": "rust-gate test && bun test src",
+    "test:e2e": "bun run e2e/run.ts",
+    "typecheck": "rust-gate typecheck && tsc --noEmit"
+  },
+  "sideEffects": false,
+  "type": "module"
+}

@@ -1,0 +1,49 @@
+// The lobby's decisions for the local slice (T-059): two bots on opposite teams in one browser, `Bot01Shape` with
+// `SingleCannon`, the default turn clock. These are choices the lobby makes before a match, not rules; the
+// simulation validates them against the content (`packages/sim/src/setup.rs`).
+
+/** Matches `Setup` in `packages/sim/src/ffi.rs` (camelCase, no unknown keys). */
+export type MatchSetup = {
+  readonly clients: readonly {
+    readonly botDef: string;
+    readonly id: number;
+    readonly isAdmin: boolean;
+    readonly items: readonly string[];
+    readonly team: number;
+  }[];
+  readonly mapId: string;
+  readonly seed: readonly [number, number];
+  readonly settings: {
+    readonly playersPerClient: number;
+    readonly turnTimeMs: number;
+    readonly windEnabled: boolean;
+  };
+};
+
+/** The client ids of a setup, in connection order. */
+export const clientIdsOf = (setup: MatchSetup) =>
+  setup.clients.map((client) => client.id);
+
+/** The hot-seat setup on `mapId` with the match `seed` (agreed before tick 0; any `u32` pair). */
+export const hotSeatSetup = (mapId: string, seed: readonly [number, number]) =>
+  ({
+    clients: [
+      {
+        botDef: 'Bot01Shape',
+        id: 0,
+        isAdmin: true,
+        items: ['SingleCannon'],
+        team: 1
+      },
+      {
+        botDef: 'Bot01Shape',
+        id: 1,
+        isAdmin: false,
+        items: ['SingleCannon'],
+        team: 2
+      }
+    ],
+    mapId,
+    seed,
+    settings: { playersPerClient: 1, turnTimeMs: 15_000, windEnabled: true }
+  }) satisfies MatchSetup;

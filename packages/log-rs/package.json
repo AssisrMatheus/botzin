@@ -1,0 +1,13 @@
+{
+  "description": "Rust logger with the same line format as @botzin/log (T-040)",
+  "devDependencies": {
+    "@botzin/rust-gate": "workspace:*"
+  },
+  "name": "@botzin/log-rs",
+  "private": true,
+  "scripts": {
+    "lint": "rust-gate lint",
+    "test": "rust-gate test",
+    "typecheck": "rust-gate typecheck"
+  }
+}

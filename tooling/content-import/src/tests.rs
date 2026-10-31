@@ -1,0 +1,174 @@
+//! Oracle tests for T-046: the importer's output equals the committed fixture, every value has a recorded
+//! origin, and a broken or missing source fails the import instead of yielding a default.
+//!
+//! The sources live under `work/` (git-ignored, INV-ORIGINALS-001), so the tests that read them skip with a
+//! warning on a machine without them, unless `BOTZIN_REQUIRE_SOURCES` is set.
+
+use botzin_game_schema::content::ContentPack;
+use botzin_game_schema::validate::validate_content;
+
+use crate::diff;
+
+/// The committed fixture the output must equal.
+const FIXTURE: &str = include_str!("../../../packages/game-schema/fixtures/content.mvp.json");
+
+#[cfg(not(target_arch = "wasm32"))]
+mod native {
+    //! Tests that read `work/` and therefore run natively only.
+
+    use serde_json::Value;
+
+    use botzin_game_schema::validate::validate_content;
+
+    use super::FIXTURE;
+    use crate::{Sources, diff, import};
+
+    /// The decompiled scripts and the executable, or `None` (with a warning) when `work/` is not populated.
+    fn sources() -> Option<Sources> {
+        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+        let loaded = Sources::load(
+            &root.join("work/scripts/decompiled"),
+            &root.join("work/unpacked/botzin.patch.exe"),
+        );
+        match loaded {
+            Ok(sources) => Some(sources),
+            Err(error) => {
+                assert!(
+                    std::env::var_os("BOTZIN_REQUIRE_SOURCES").is_none(),
+                    "BOTZIN_REQUIRE_SOURCES is set but the sources are not loadable: {error}"
+                );
+                botzin_log::logger::warn(
+                    "content-import",
+                    "skipping: sources not available",
+                    &[error.to_string().as_str().into()],
+                );
+                None
+            }
+        }
+    }
+
+    /// T-046 oracle: the importer's output equals the committed fixture and validates.
+    #[test]
+    fn generated_content_equals_the_committed_fixture() {
+        let Some(sources) = sources() else { return };
+        let imported = import(&sources).unwrap();
+        assert_eq!(validate_content(&imported.content), Ok(()));
+        let differences = diff::against_fixture(&imported.content, FIXTURE).unwrap();
+        assert!(
+            differences.is_empty(),
+            "the fixture drifted from the importer (regenerate with `pnpm --filter @botzin/content-import start generate`, then `pnpm format`):\n{}",
+            differences.join("\n")
+        );
+    }
+
+    /// Every non-default leaf of the generated content has a recorded origin: nothing is typed in.
+    #[test]
+    fn every_value_has_an_origin() {
+        let Some(sources) = sources() else { return };
+        let imported = import(&sources).unwrap();
+        let json: Value =
+            serde_json::from_str(&serde_json::to_string(&imported.content).unwrap()).unwrap();
+        let mut leaves = Vec::new();
+        collect_leaves("", &json, &mut leaves);
+        let missing: Vec<&String> = leaves
+            .iter()
+            .filter(|(pointer, value)| !has_origin(pointer, value, &imported.facts))
+            .map(|(pointer, _)| pointer)
+            .collect();
+        assert!(
+            missing.is_empty(),
+            "values with no recorded origin: {missing:?}"
+        );
+    }
+
+    /// Whether the leaf at `pointer` is declared, a default of an absent field, or recorded in `facts`.
+    fn has_origin(pointer: &str, value: &Value, facts: &[crate::Fact]) -> bool {
+        /// Values that are declared in the crate, not read.
+        const DECLARED: [&str; 2] = ["/schemaVersion", "/contentVersion"];
+        /// Fields whose absence in the source means false.
+        const DEFAULTS: [&str; 3] = ["/noWind", "/useCataclysm", "/disableEndTurn"];
+        let absent_default =
+            *value == Value::Bool(false) && DEFAULTS.iter().any(|d| pointer.ends_with(d));
+        value.is_null()
+            || DECLARED.contains(&pointer)
+            || absent_default
+            || facts
+                .iter()
+                .any(|f| pointer == f.pointer || pointer.starts_with(&format!("{}/", f.pointer)))
+    }
+
+    /// The leaves of `value` as `(pointer, value)`; an array or object of numbers is walked to its numbers.
+    fn collect_leaves(pointer: &str, value: &Value, out: &mut Vec<(String, Value)>) {
+        match value {
+            Value::Object(map) => {
+                for (key, inner) in map {
+                    collect_leaves(&format!("{pointer}/{key}"), inner, out);
+                }
+            }
+            Value::Array(items) => {
+                for (index, inner) in items.iter().enumerate() {
+                    collect_leaves(&format!("{pointer}/{index}"), inner, out);
+                }
+            }
+            leaf => out.push((pointer.to_owned(), leaf.clone())),
+        }
+    }
+
+    /// A source that loses the code around a value makes the import fail, never fall back to a default.
+    #[test]
+    fn a_missing_anchor_fails_the_import() {
+        let Some(sources) = sources() else { return };
+        for (path, anchor) in [
+            ("base/server/game.cs", "%dmgClient.incScore("),
+            ("base/server/player.cs", "datablock PlayerData(Bot01Shape"),
+            ("base/data/missions/world_1.mis", "shapeName"),
+            ("base/main.cs", "\"Bot01Shape\""),
+        ] {
+            let mut broken = sources.clone();
+            let text = broken.files.get_mut(path).unwrap();
+            *text = text.replace(anchor, "REMOVED");
+            assert!(
+                import(&broken).is_err(),
+                "removing `{anchor}` from {path} should fail"
+            );
+        }
+        let mut no_exe = sources.clone();
+        no_exe.exe.truncate(64);
+        assert!(
+            import(&no_exe).is_err(),
+            "a truncated executable should fail"
+        );
+    }
+
+    /// The 34 `TSStatic` shapes of `world_1` are imported, in file order, with the five unnamed ones kept.
+    #[test]
+    fn world_1_has_its_34_statics() {
+        let Some(sources) = sources() else { return };
+        let imported = import(&sources).unwrap();
+        let map = &imported.content.maps["world_1"];
+        assert_eq!(map.statics.len(), 34);
+        assert_eq!(
+            map.statics.first().unwrap().name.as_deref(),
+            Some("Platform_1")
+        );
+        assert_eq!(map.statics.first().unwrap().shape, "scene/woodbridge2.dts");
+        assert_eq!(map.statics.iter().filter(|s| s.name.is_none()).count(), 5);
+    }
+}
+
+/// The committed fixture is a valid content pack of the current schema version (3).
+#[test]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn the_committed_fixture_is_schema_v3() {
+    let content: ContentPack = serde_json::from_str(FIXTURE).unwrap();
+    assert_eq!(content.schema_version, crate::SCHEMA_VERSION);
+    assert_eq!(validate_content(&content), Ok(()));
+    let differences = diff::against_fixture(&content, FIXTURE).unwrap();
+    assert_eq!(differences, Vec::<String>::new());
+    let mut drifted = content.clone();
+    drifted.ruleset.score.kill_enemy += 1;
+    assert_eq!(
+        diff::against_fixture(&drifted, FIXTURE).unwrap(),
+        ["/ruleset/score/killEnemy: 3 vs 2"]
+    );
+}

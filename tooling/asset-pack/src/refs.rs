@@ -1,0 +1,381 @@
+//! The reference graph: from a root (a mission or a datablock), every file and datablock it names.
+//!
+//! A datablock names a file in a `key = "~/data/..."` property, and names another datablock in a `key = Name;`
+//! property (`Projectile = SingleCannonProjectile;`). The engine also runs script functions in the namespaces of
+//! a datablock, its parents and its `className` (`SingleCannon::equipPlayer`, `Armor::onDisabled`), and those
+//! bodies name datablocks and files too, so they are scanned the same way. Every reference keeps the file and line
+//! it was read from.
+
+use std::collections::{BTreeMap, BTreeSet, HashMap, VecDeque};
+use std::fs;
+use std::path::Path;
+
+use crate::error::PackError;
+use crate::paths::{Kind, expand, is_file_reference};
+use crate::script::{Block, Function, Keyword, Parsed, Prop, parse};
+
+/// Property keys whose value is a label, not a reference (`damageType = "SingleCannonProjectile"`).
+const LABEL_KEYS: [&str; 6] = [
+    "classname",
+    "category",
+    "damagetype",
+    "cmdcategory",
+    "pickupname",
+    "itemtype",
+];
+
+/// Everything parsed from the decompiled scripts and missions.
+#[derive(Debug, Default)]
+pub struct Scripts {
+    /// Every block of every file, in the order read.
+    blocks: Vec<Block>,
+    /// Datablock name (lower case) to its index in `blocks`; the first definition wins.
+    datablocks: HashMap<String, usize>,
+    /// Every function.
+    functions: Vec<Function>,
+    /// Function namespace (lower case) to indices in `functions`.
+    namespaces: HashMap<String, Vec<usize>>,
+}
+
+/// A file named by the scripts, with where it was named.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct FileRef {
+    /// The path as written (`~/data/shapes/x.dts`).
+    pub raw: String,
+    /// The install-root path it expands to (`base/data/shapes/x.dts`).
+    pub install_path: String,
+    /// What the extension says it is.
+    pub kind: Kind,
+    /// Script or mission, relative to the scripts root.
+    pub file: String,
+    /// 1-based line.
+    pub line: usize,
+    /// The datablocks the reference was reached through, root first.
+    pub via: Vec<String>,
+}
+
+/// What a walk from one root found.
+#[derive(Debug, Default)]
+pub struct Walk {
+    /// Files named, in discovery order, repeats included.
+    pub files: Vec<FileRef>,
+    /// Datablock names visited, in discovery order.
+    pub datablocks: Vec<String>,
+}
+
+impl Scripts {
+    /// Reads every `.cs` and `.mis` under `root` (the decompiled scripts), recursively.
+    ///
+    /// # Errors
+    ///
+    /// If a directory or file cannot be read.
+    pub fn load(root: &Path) -> Result<Self, PackError> {
+        let mut files = Vec::new();
+        collect(root, root, &mut files)?;
+        files.sort();
+        let mut texts = Vec::new();
+        for relative in files {
+            let path = root.join(&relative);
+            let text = fs::read_to_string(&path).map_err(|e| PackError::io(&path, e))?;
+            texts.push((relative, text));
+        }
+        Ok(Self::from_texts(
+            texts.iter().map(|(f, t)| (f.as_str(), t.as_str())),
+        ))
+    }
+
+    /// Builds the index from `(path, text)` pairs; paths are relative to the scripts root.
+    pub fn from_texts<'a>(texts: impl IntoIterator<Item = (&'a str, &'a str)>) -> Self {
+        let mut scripts = Self::default();
+        for (file, text) in texts {
+            let Parsed { blocks, functions } = parse(file, text);
+            for block in blocks {
+                if block.keyword == Keyword::Datablock && !block.name.is_empty() {
+                    let _ = scripts
+                        .datablocks
+                        .entry(block.name.to_ascii_lowercase())
+                        .or_insert(scripts.blocks.len());
+                }
+                scripts.blocks.push(block);
+            }
+            for function in functions {
+                if let Some((namespace, _)) = function.name.split_once("::") {
+                    scripts
+                        .namespaces
+                        .entry(namespace.to_ascii_lowercase())
+                        .or_default()
+                        .push(scripts.functions.len());
+                }
+                scripts.functions.push(function);
+            }
+        }
+        scripts
+    }
+
+    /// The first definition of a datablock, by name.
+    #[must_use]
+    pub fn datablock(&self, name: &str) -> Option<&Block> {
+        self.datablocks
+            .get(&name.to_ascii_lowercase())
+            .and_then(|&index| self.blocks.get(index))
+    }
+
+    /// Every block defined in `file`.
+    pub fn blocks_in<'a>(&'a self, file: &'a str) -> impl Iterator<Item = &'a Block> {
+        self.blocks.iter().filter(move |block| block.file == file)
+    }
+
+    /// Every `TSShapeConstructor` datablock: the sequences a shape loads from `.dsq` files.
+    pub fn constructors(&self) -> impl Iterator<Item = &Block> {
+        self.blocks
+            .iter()
+            .filter(|block| block.class.eq_ignore_ascii_case("TSShapeConstructor"))
+    }
+
+    /// The properties a datablock ends up with: its parents' first, each overridden by the child's own value for
+    /// the same key.
+    fn effective_props<'a>(&'a self, block: &'a Block) -> Vec<(&'a Block, &'a Prop)> {
+        let mut chain = vec![block];
+        let mut seen = BTreeSet::from([block.name.to_ascii_lowercase()]);
+        let mut current = block;
+        while let Some(parent) = current
+            .parent
+            .as_deref()
+            .and_then(|name| self.datablock(name))
+        {
+            if !seen.insert(parent.name.to_ascii_lowercase()) {
+                break;
+            }
+            chain.push(parent);
+            current = parent;
+        }
+        let mut by_key: BTreeMap<String, (&Block, &Prop)> = BTreeMap::new();
+        for ancestor in chain.iter().rev() {
+            for prop in &ancestor.props {
+                let _ = by_key.insert(prop.key.to_ascii_lowercase(), (*ancestor, prop));
+            }
+        }
+        let mut props: Vec<_> = by_key.into_values().collect();
+        props.sort_by_key(|(block, prop)| (block.file.clone(), prop.line));
+        props
+    }
+
+    /// The function namespaces the engine runs for a datablock: its name, its parents', its `className` and its
+    /// class.
+    fn namespaces_of(&self, block: &Block) -> BTreeSet<String> {
+        let mut names = BTreeSet::new();
+        let mut current = Some(block);
+        while let Some(found) = current {
+            let _ = names.insert(found.name.to_ascii_lowercase());
+            let _ = names.insert(found.class.to_ascii_lowercase());
+            for prop in &found.props {
+                if prop.key.eq_ignore_ascii_case("className") {
+                    let _ = names.insert(prop.value.to_ascii_lowercase());
+                }
+            }
+            current = found
+                .parent
+                .as_deref()
+                .and_then(|parent| self.datablock(parent))
+                .filter(|parent| !names.contains(&parent.name.to_ascii_lowercase()));
+        }
+        names
+    }
+
+    /// Walks from the datablock `root`, following datablock names and collecting every file named.
+    ///
+    /// # Errors
+    ///
+    /// [`PackError::MissingRoot`] if `root` is not defined.
+    pub fn walk_datablock(&self, root: &str) -> Result<Walk, PackError> {
+        let block = self
+            .datablock(root)
+            .ok_or_else(|| PackError::MissingRoot(root.to_owned()))?;
+        let mut walk = Walk::default();
+        let mut queue = VecDeque::from([(block, vec![block.name.clone()])]);
+        let mut visited = BTreeSet::from([block.name.to_ascii_lowercase()]);
+        self.drain(&mut queue, &mut visited, &mut walk);
+        Ok(walk)
+    }
+
+    /// Walks a mission file: every property of every object, then the datablocks they name.
+    ///
+    /// # Errors
+    ///
+    /// [`PackError::Parse`] if the file holds no object.
+    pub fn walk_file(&self, file: &str, root_name: &str) -> Result<Walk, PackError> {
+        let mut walk = Walk::default();
+        let mut queue = VecDeque::new();
+        let mut visited = BTreeSet::new();
+        let via = vec![root_name.to_owned()];
+        let mut any = false;
+        for block in self.blocks_in(file) {
+            any = true;
+            for prop in &block.props {
+                if !is_label(&prop.key) {
+                    self.take(
+                        &prop.value,
+                        file,
+                        prop.line,
+                        &via,
+                        &mut walk,
+                        &mut queue,
+                        &mut visited,
+                    );
+                }
+            }
+        }
+        if !any {
+            return Err(PackError::Parse {
+                path: file.to_owned(),
+                line: 0,
+                what: "no objects found".to_owned(),
+            });
+        }
+        self.drain(&mut queue, &mut visited, &mut walk);
+        Ok(walk)
+    }
+
+    /// Visits queued datablocks until none are left: their properties, then the functions of their namespaces.
+    fn drain<'s>(
+        &'s self,
+        queue: &mut VecDeque<(&'s Block, Vec<String>)>,
+        visited: &mut BTreeSet<String>,
+        walk: &mut Walk,
+    ) {
+        while let Some((block, via)) = queue.pop_front() {
+            walk.datablocks.push(block.name.clone());
+            let mut named: Vec<(String, String, usize)> = Vec::new();
+            for (owner, prop) in self.effective_props(block) {
+                if !is_label(&prop.key) {
+                    named.push((prop.value.clone(), owner.file.clone(), prop.line));
+                }
+            }
+            for namespace in self.namespaces_of(block) {
+                for &index in self.namespaces.get(&namespace).into_iter().flatten() {
+                    if let Some(function) = self.functions.get(index) {
+                        for (line, text) in &function.body {
+                            for token in tokens(text) {
+                                named.push((token, function.file.clone(), *line));
+                            }
+                        }
+                    }
+                }
+            }
+            for (value, file, line) in named {
+                self.take(&value, &file, line, &via, walk, queue, visited);
+            }
+        }
+    }
+
+    /// Records what one value names: a file, or a datablock to visit.
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "one walk step; the state is the walk itself"
+    )]
+    fn take<'s>(
+        &'s self,
+        value: &str,
+        file: &str,
+        line: usize,
+        via: &[String],
+        walk: &mut Walk,
+        queue: &mut VecDeque<(&'s Block, Vec<String>)>,
+        visited: &mut BTreeSet<String>,
+    ) {
+        if is_file_reference(value) {
+            if let Some(kind) = Kind::of(value) {
+                walk.files.push(FileRef {
+                    raw: value.to_owned(),
+                    install_path: expand(value, file),
+                    kind,
+                    file: file.to_owned(),
+                    line,
+                    via: via.to_vec(),
+                });
+            }
+        } else if let Some(block) = self.datablock(value)
+            && visited.insert(block.name.to_ascii_lowercase())
+        {
+            let mut chain = via.to_vec();
+            chain.push(block.name.clone());
+            queue.push_back((block, chain));
+        }
+    }
+}
+
+/// Whether a property key holds a label, not a reference.
+fn is_label(key: &str) -> bool {
+    LABEL_KEYS.contains(&base_key(key).to_ascii_lowercase().as_str())
+}
+
+/// The key without its index: `emitter["0"]` is `emitter`.
+fn base_key(key: &str) -> &str {
+    key.split('[').next().unwrap_or(key)
+}
+
+/// The words of a script line that can name something: string literals (paths), and identifiers outside strings
+/// that are not variables, members, namespaces or calls.
+fn tokens(line: &str) -> Vec<String> {
+    let mut out = Vec::new();
+    let chars: Vec<char> = line.chars().collect();
+    let mut at = 0;
+    while let Some(&c) = chars.get(at) {
+        if c == '"' {
+            let start = at + 1;
+            at = start;
+            while chars.get(at).is_some_and(|&d| d != '"') {
+                at += if chars.get(at) == Some(&'\\') { 2 } else { 1 };
+            }
+            out.push(
+                chars
+                    .iter()
+                    .skip(start)
+                    .take(at.saturating_sub(start))
+                    .collect(),
+            );
+            at += 1;
+        } else if c.is_ascii_alphabetic() || c == '_' {
+            let start = at;
+            while chars
+                .get(at)
+                .is_some_and(|d| d.is_ascii_alphanumeric() || *d == '_')
+            {
+                at += 1;
+            }
+            let before = start.checked_sub(1).and_then(|i| chars.get(i));
+            let after = chars.get(at);
+            let member_or_variable = matches!(before, Some('%' | '$' | '.' | ':'));
+            let call_or_namespace = matches!(after, Some('(' | ':'));
+            if !member_or_variable && !call_or_namespace {
+                out.push(chars.iter().skip(start).take(at - start).collect());
+            }
+        } else {
+            at += 1;
+        }
+    }
+    out
+}
+
+/// Collects `.cs` and `.mis` paths under `dir`, relative to `root`, with `/` separators.
+fn collect(root: &Path, dir: &Path, out: &mut Vec<String>) -> Result<(), PackError> {
+    for entry in fs::read_dir(dir).map_err(|e| PackError::io(dir, e))? {
+        let path = entry.map_err(|e| PackError::io(dir, e))?.path();
+        if path.is_dir() {
+            collect(root, &path, out)?;
+        } else if path
+            .extension()
+            .is_some_and(|e| e.eq_ignore_ascii_case("cs") || e.eq_ignore_ascii_case("mis"))
+            && let Ok(relative) = path.strip_prefix(root)
+        {
+            out.push(
+                relative
+                    .components()
+                    .map(|c| c.as_os_str().to_string_lossy().into_owned())
+                    .collect::<Vec<_>>()
+                    .join("/"),
+            );
+        }
+    }
+    Ok(())
+}

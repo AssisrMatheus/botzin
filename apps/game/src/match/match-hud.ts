@@ -1,0 +1,29 @@
+// Projects one tick's report onto what the HUD shows (`MatchHud` in the game bus). Pure: it copies simulation
+// values (each bot's health from the snapshot entity, schema v3) and derives nothing (INV-STRUCTURE-005).
+import type { MatchHud } from '../shell/game-bus.ts';
+import type { TickReport } from './match-driver.ts';
+
+/** The match HUD of a tick report; `previous` supplies the last event when this tick reported none. */
+export const toMatchHud = (
+  { events, snapshot }: TickReport,
+  previous: MatchHud | null
+) =>
+  ({
+    ammo: snapshot.hud.ammo,
+    clockRemainingMs: snapshot.hud.clockRemainingMs,
+    health: snapshot.entities
+      .filter((entity) => entity.kind === 'bot')
+      .map((bot) => ({
+        botId: bot.id,
+        max: bot.maxHealth,
+        remaining: bot.health
+      })),
+    lastEvent: events.at(-1)?.event.kind ?? previous?.lastEvent ?? null,
+    phase: snapshot.hud.phase,
+    power: snapshot.hud.power,
+    roundNum: snapshot.hud.roundNum,
+    simMs: snapshot.simMs,
+    tick: snapshot.tick,
+    turnClient: snapshot.hud.turnClient,
+    turnNum: snapshot.hud.turnNum
+  }) satisfies MatchHud;

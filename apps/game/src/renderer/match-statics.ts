@@ -1,0 +1,299 @@
+import type { KTX2Loader } from 'three/addons/loaders/KTX2Loader.js';
+
+// Dev-only rendering of mission TSStatic shapes. Converted meshes use (-x, z, y); the terrain uses (x, z, -y).
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import {
+  Group,
+  MathUtils,
+  type Object3D,
+  type PerspectiveCamera,
+  Vector3
+} from 'three/webgpu';
+
+import type { SceneLighting } from './scene-lighting.ts';
+
+import { fetchDevBytes } from './dev-assets.ts';
+import { convertNodeMaterials } from './node-materials.ts';
+import {
+  detailScale,
+  FOG_CULL,
+  readShapeHeader,
+  selectDetailSize,
+  type ShapeHeader,
+  staticPixelSize
+} from './static-detail.ts';
+import { markFogOrigin } from './world-fog-shapes.ts';
+import { worldFogFactor } from './world-fog.ts';
+
+/** One mission `TSStatic` as the content pack holds it (`tooling/content-import` `statics`). */
+export type StaticEntry = {
+  readonly name: string | undefined;
+  readonly position: readonly number[];
+  readonly rotation: readonly number[];
+  readonly scale: readonly number[];
+  readonly shape: string;
+};
+
+/** Where a static sits in the scene: three.js axes `(x, z, -y)` of the Torque placement. */
+export type StaticPlacement = {
+  /** Rotation angle in radians, already negated for three.js (see `placeStatic`). */
+  readonly angle: number;
+  readonly axis: readonly [number, number, number];
+  readonly position: readonly [number, number, number];
+  readonly scale: readonly [number, number, number];
+};
+
+/** Indicates that the static placement data is invalid. */
+class MatchStaticsError extends Error {
+  readonly name = 'MatchStaticsError';
+}
+
+/** The shapes the dev server serves and the converter produced. */
+const SHAPE_FILE =
+  /^scene\/(alientree|moai|ribon|skull|woodbridge|woodbridge2)\.dts$/;
+
+/** Reads a finite vector of the expected length from content. */
+const vector = (value: unknown, length: number) => {
+  if (!Array.isArray(value) || value.length !== length) {
+    return undefined;
+  }
+  const result: number[] = [];
+  for (const item of value) {
+    if (typeof item !== 'number' || !Number.isFinite(item)) {
+      return undefined;
+    }
+    result.push(item);
+  }
+  return result;
+};
+
+/** The URL of a shape's converted model. */
+export const staticModelUrl = (shape: string) =>
+  `/__dev/${shape.replace('scene/', '').replace('.dts', '.ktx2.glb')}`;
+
+/** The URL of a shape's original file, whose header the detail choice reads. */
+const staticShapeUrl = (shape: string) =>
+  `/shapes/${shape.replace('scene/', '')}`;
+
+/**
+ * Converts a Torque placement into the scene's. Torque's matrices turn a positive angle clockwise
+ * (`QuatF::setMatrix`, `docs/research/physics.md` "Static collision"), so the angle is negated for three.js's
+ * right-handed rotation. The tilted `bridge_2` meeting `Platform_2` fixes the sign (`packages/sim/tests/statics.rs`).
+ * Scale applies in the object's own axes, which swap `y` and `z` like the position does.
+ */
+export const placeStatic = (entry: StaticEntry) => {
+  const [x = 0, y = 0, z = 0] = entry.position;
+  const [rx = 0, ry = 0, rz = 0, degrees = 0] = entry.rotation;
+  const [sx = 1, sy = 1, sz = 1] = entry.scale;
+
+  return {
+    angle: -MathUtils.degToRad(degrees),
+    axis: [rx, rz, -ry],
+    position: [x, z, -y],
+    scale: [sx, sz, sy]
+  } as const satisfies StaticPlacement;
+};
+
+/** Reads a map's static entries from the content, or reports malformed content. */
+export const readStaticEntries = (content: unknown, mapId: string) => {
+  const maps =
+    typeof content === 'object' && content !== null && 'maps' in content
+      ? content.maps
+      : undefined;
+  const map: unknown =
+    typeof maps === 'object' && maps !== null
+      ? Reflect.get(maps, mapId)
+      : undefined;
+  const statics =
+    typeof map === 'object' && map !== null && 'statics' in map
+      ? map.statics
+      : undefined;
+  if (!Array.isArray(statics))
+    return new MatchStaticsError('missing static shapes');
+  const entries: StaticEntry[] = [];
+  for (const raw of statics) {
+    const entry: unknown = raw;
+    if (
+      typeof entry !== 'object' ||
+      entry === null ||
+      !('shape' in entry) ||
+      typeof entry.shape !== 'string' ||
+      !SHAPE_FILE.test(entry.shape)
+    )
+      return new MatchStaticsError('invalid static shape');
+    const position = vector(Reflect.get(entry, 'position'), 3);
+    const rotation = vector(Reflect.get(entry, 'rotation'), 4);
+    const scale = vector(Reflect.get(entry, 'scale'), 3);
+    if (!position || !rotation || !scale)
+      return new MatchStaticsError('invalid static transform');
+    const name: unknown = Reflect.get(entry, 'name');
+    entries.push({
+      name: typeof name === 'string' ? name : undefined,
+      position,
+      rotation,
+      scale,
+      shape: entry.shape
+    });
+  }
+  return entries;
+};
+
+/** A converted shape ready to clone: its model, and what the detail choice needs. */
+export type StaticShape = {
+  readonly header: ShapeHeader;
+  readonly model: Object3D;
+  /** The renderable detail sizes, largest first (`TSShape::details`, without the utility levels). */
+  readonly sizes: readonly number[];
+};
+
+/** What a visual node of a model is: its DTS detail size, or nothing when the node is not a visual mesh. */
+const detailSizeOf = (node: Object3D) => {
+  const { dtsDetailSize, role } = node.userData as Record<string, unknown>;
+
+  return role === 'visual' && typeof dtsDetailSize === 'number'
+    ? dtsDetailSize
+    : undefined;
+};
+
+/** The renderable detail sizes of a model, largest first. */
+export const detailSizesOf = (model: Object3D) => {
+  const sizes = new Set<number>();
+
+  model.traverse((node) => {
+    const size = detailSizeOf(node);
+
+    if (size !== undefined && size > 0) {
+      sizes.add(size);
+    }
+  });
+
+  return [...sizes].toSorted((a, b) => b - a);
+};
+
+/**
+ * Builds the scene objects of a map's statics from entries and prepared shapes: one holder per mission object, in
+ * file order, each with a clone of its shape (geometry and materials are shared). A static draws only the visual
+ * meshes of the detail level `update` selects for it.
+ */
+export const createMatchStatics = (
+  entries: readonly StaticEntry[],
+  shapes: ReadonlyMap<string, StaticShape>
+) => {
+  const group = new Group();
+  const items: {
+    detail: number | undefined;
+    readonly entry: StaticEntry;
+    readonly holder: Group;
+    readonly largestScale: number;
+    readonly shape: StaticShape;
+    readonly visuals: { readonly node: Object3D; readonly size: number }[];
+  }[] = [];
+
+  for (const entry of entries) {
+    const shape = shapes.get(entry.shape);
+    if (!shape) return new MatchStaticsError('missing static model');
+    const model = shape.model.clone();
+    const placement = placeStatic(entry);
+    const holder = new Group();
+    holder.name = entry.name ?? '';
+    holder.userData = { shape: entry.shape };
+    // `TSStatic::renderObject` fogs the whole shape by its origin's distance (`bin:0x4e11d0`, `world-fog-shapes.ts`).
+    markFogOrigin(holder);
+    holder.position.set(...placement.position);
+    const axis = new Vector3(...placement.axis);
+    if (axis.lengthSq() > 0)
+      holder.quaternion.setFromAxisAngle(axis.normalize(), placement.angle);
+    holder.scale.set(...placement.scale);
+    model.rotation.y = Math.PI;
+    holder.add(model);
+    group.add(holder);
+
+    const visuals: { node: Object3D; size: number }[] = [];
+    model.traverse((node) => {
+      const size = detailSizeOf(node);
+      if (size !== undefined) visuals.push({ node, size });
+      else if (typeof node.userData.role === 'string') node.visible = false;
+    });
+    items.push({
+      detail: undefined,
+      entry,
+      holder,
+      largestScale: Math.max(...entry.scale),
+      shape,
+      visuals
+    });
+  }
+
+  /** Selects each static's detail level for a camera, as the engine does every frame (`tsStatic.cc:127-153`). */
+  const update = (
+    camera: PerspectiveCamera,
+    deviceWidth: number,
+    deviceHeight: number
+  ) => {
+    const pixelsPerUnit = detailScale(deviceWidth, deviceHeight, camera.fov);
+
+    for (const item of items) {
+      const distance = camera.position.distanceTo(item.holder.position);
+      const size = selectDetailSize(
+        item.shape.sizes,
+        staticPixelSize(
+          item.shape.header,
+          distance,
+          item.largestScale,
+          pixelsPerUnit
+        )
+      );
+      // A static whose fog is all but opaque is skipped before its detail is chosen.
+      const drawn = worldFogFactor(distance) <= FOG_CULL;
+
+      item.holder.visible = drawn;
+      if (size !== item.detail) {
+        item.detail = size;
+        for (const { node, size: nodeSize } of item.visuals)
+          node.visible = nodeSize === size;
+      }
+    }
+  };
+
+  /** The mission objects as the scene built them, for the placement test and the debug seam. */
+  const describe = () =>
+    items.map(({ detail, entry, holder }) => ({
+      detail,
+      name: entry.name,
+      position: holder.position.toArray(),
+      quaternion: holder.quaternion.toArray(),
+      scale: holder.scale.toArray(),
+      shape: String(holder.userData.shape)
+    }));
+
+  return { describe, group, update };
+};
+
+/** Loads the map's static models and shape headers, and builds its statics, or reports why it cannot. */
+export const loadMatchStatics = async (
+  content: unknown,
+  mapId: string,
+  ktx: KTX2Loader,
+  lighting: SceneLighting
+) => {
+  const entries = readStaticEntries(content, mapId);
+  if (entries instanceof Error) return entries;
+  const loader = new GLTFLoader().setKTX2Loader(ktx);
+  const shapes = new Map<string, StaticShape>();
+  for (const shape of new Set(entries.map((entry) => entry.shape))) {
+    const [gltf, bytes] = await Promise.all([
+      loader.loadAsync(staticModelUrl(shape)),
+      fetchDevBytes(staticShapeUrl(shape))
+    ]);
+    if (bytes instanceof Error) return bytes;
+    const header = readShapeHeader(bytes);
+    if (header instanceof Error) return header;
+    convertNodeMaterials(gltf.scene, lighting);
+    shapes.set(shape, {
+      header,
+      model: gltf.scene,
+      sizes: detailSizesOf(gltf.scene)
+    });
+  }
+  return createMatchStatics(entries, shapes);
+};

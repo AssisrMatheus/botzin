@@ -1,0 +1,3 @@
+# Findings that a follow-up task already owns (T-025). One entry per line: <path> <kind> <task>.
+# An entry matches by path and kind, not line. When a task lands, delete its entries: an entry that matches no
+# open finding fails the scan, so this file cannot rot. Empty since T-076 fixed F1 to F4.

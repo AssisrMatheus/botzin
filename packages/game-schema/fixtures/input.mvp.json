@@ -1,0 +1,23 @@
+{
+  "tick": 1501,
+  "inputs": [
+    {
+      "clientId": 0,
+      "axes": [0, 0, 0],
+      "yaw": 0,
+      "pitch": 0,
+      "fire": false,
+      "jump": false,
+      "equipSlot": null
+    },
+    {
+      "clientId": 1,
+      "axes": [0, 1, 0],
+      "yaw": 0.01,
+      "pitch": 0,
+      "fire": false,
+      "jump": false,
+      "equipSlot": 1
+    }
+  ]
+}

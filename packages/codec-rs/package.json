@@ -1,0 +1,13 @@
+{
+  "name": "@botzin/codec-rs",
+  "private": true,
+  "description": "Rust MessagePack extension codec",
+  "devDependencies": {
+    "@botzin/rust-gate": "workspace:*"
+  },
+  "scripts": {
+    "lint": "rust-gate lint",
+    "typecheck": "rust-gate typecheck",
+    "test": "rust-gate test"
+  }
+}

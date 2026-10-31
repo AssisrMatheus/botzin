@@ -1,0 +1,35 @@
+{
+  "devDependencies": {
+    "@botzin/eslint-config": "workspace:*",
+    "@botzin/rust-gate": "workspace:*",
+    "@commitlint/cli": "^21.2.1",
+    "@commitlint/config-conventional": "^21.2.0",
+    "eslint": "^9.39.5",
+    "husky": "^9.1.7",
+    "lint-staged": "^17.0.8",
+    "prettier": "^3.9.5",
+    "prettier-plugin-astro": "^0.14.1",
+    "prettier-plugin-organize-imports": "^4.3.0",
+    "turbo": "^2.10.5",
+    "typescript": "^5.9.3"
+  },
+  "engines": {
+    "node": ">=24.0.0"
+  },
+  "name": "botzin",
+  "packageManager": "pnpm@12.10.1",
+  "private": true,
+  "scripts": {
+    "build": "turbo run build",
+    "dev": "turbo run dev",
+    "format": "prettier . --write --ignore-unknown --cache && rust-gate format",
+    "format:check": "prettier . --check --ignore-unknown --cache && rust-gate format-check",
+    "lint": "turbo run lint && pnpm lint:root",
+    "lint:fix": "turbo run lint:fix && pnpm lint:root --fix",
+    "lint:root": "eslint . --max-warnings 0 --cache --cache-strategy content",
+    "prepare": "husky",
+    "test": "turbo run test",
+    "typecheck": "turbo run typecheck"
+  },
+  "type": "module"
+}

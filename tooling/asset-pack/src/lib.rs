@@ -1,0 +1,127 @@
+//! `asset-pack`: the MVP's asset pack (T-060).
+//!
+//! The MVP is the mission `world_1`, the bot `Bot01Shape` and the weapon `SingleCannon`
+//! (`docs/research/game-rules.md#mvp-content`). [`Scripts`] indexes the original's decompiled scripts and mission
+//! files; [`plan::build`] lists every file those three roots name, each with the script line that names it;
+//! `produce` (native only) converts what a renderer cannot load into the formats of INV-ASSETS-001 under
+//! `work/converted` and checks each output; [`report`] prints the verdict.
+
+pub mod check;
+#[cfg(not(target_arch = "wasm32"))]
+pub mod compare;
+#[cfg(not(target_arch = "wasm32"))]
+pub mod encode;
+#[cfg(not(target_arch = "wasm32"))]
+pub mod encode_ktx2;
+pub mod error;
+#[cfg(not(target_arch = "wasm32"))]
+pub mod ktx_pack;
+pub mod lighting;
+pub mod outcome;
+pub mod paths;
+pub mod plan;
+#[cfg(not(target_arch = "wasm32"))]
+pub mod produce;
+pub mod refs;
+pub mod report;
+pub mod script;
+
+use std::fs;
+use std::path::{Path, PathBuf};
+
+pub use error::PackError;
+pub use plan::{Asset, Plan};
+pub use refs::Scripts;
+pub use report::Summary;
+
+/// The MVP mission: its name and its file in the decompiled scripts.
+pub const MISSION: (&str, &str) = ("world_1", "base/data/missions/world_1.mis");
+/// The MVP datablock roots: the bot and the weapon item.
+pub const DATABLOCKS: [&str; 2] = ["Bot01Shape", "SingleCannon"];
+/// The content pack whose statics the mission must match, relative to the repository root.
+pub const FIXTURE: &str = "packages/game-schema/fixtures/content.mvp.json";
+
+/// Where the inputs and outputs are.
+#[derive(Clone, Debug)]
+pub struct Layout {
+    /// The repository root.
+    pub root: PathBuf,
+    /// The decompiled scripts (`work/scripts/decompiled`).
+    pub scripts: PathBuf,
+    /// The install's `base/` copy (`work/assets`).
+    pub assets: PathBuf,
+    /// The output root (`work/converted`).
+    pub out: PathBuf,
+}
+
+impl Layout {
+    /// The default layout under a repository root, with an optional output override.
+    ///
+    /// # Errors
+    ///
+    /// [`PackError::Refused`] if the output is outside `work/` (INV-ORIGINALS-002).
+    pub fn new(root: &Path, out: Option<&Path>) -> Result<Self, PackError> {
+        let out = out.map_or_else(|| root.join("work").join("converted"), Path::to_path_buf);
+        if !out.starts_with(root.join("work")) {
+            return Err(PackError::Refused(format!(
+                "the output {} is outside work/ (INV-ORIGINALS-002)",
+                out.display()
+            )));
+        }
+        Ok(Self {
+            root: root.to_path_buf(),
+            scripts: root.join("work").join("scripts").join("decompiled"),
+            assets: root.join("work").join("assets"),
+            out,
+        })
+    }
+}
+
+/// The asset list and the mission's static count.
+#[derive(Debug)]
+pub struct Resolved {
+    /// Every file the MVP names.
+    pub plan: Plan,
+    /// `TSStatic` objects in the mission.
+    pub statics: usize,
+    /// `statics` in the content pack fixture, when it can be read.
+    pub fixture_statics: Option<usize>,
+}
+
+/// Resolves every asset reference of the MVP's three roots.
+///
+/// # Errors
+///
+/// If a script, mission or asset directory cannot be read, or a root is not defined.
+pub fn resolve(layout: &Layout) -> Result<Resolved, PackError> {
+    let scripts = Scripts::load(&layout.scripts)?;
+    let mut walks = vec![(
+        MISSION.0.to_owned(),
+        scripts.walk_file(MISSION.1, MISSION.0)?.files,
+    )];
+    for name in DATABLOCKS {
+        walks.push((name.to_owned(), scripts.walk_datablock(name)?.files));
+    }
+    let plan = plan::build(&scripts, &layout.assets, &walks)?;
+    let statics = scripts
+        .blocks_in(MISSION.1)
+        .filter(|block| block.class.eq_ignore_ascii_case("TSStatic"))
+        .count();
+    Ok(Resolved {
+        plan,
+        statics,
+        fixture_statics: fixture_statics(&layout.root),
+    })
+}
+
+/// The number of `statics` of `world_1` in the content pack fixture.
+fn fixture_statics(root: &Path) -> Option<usize> {
+    let text = fs::read_to_string(root.join(FIXTURE)).ok()?;
+    let json: serde_json::Value = serde_json::from_str(&text).ok()?;
+    json.pointer("/maps/world_1/statics")?
+        .as_array()
+        .map(Vec::len)
+}
+
+#[cfg(test)]
+mod tests;

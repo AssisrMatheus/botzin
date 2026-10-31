@@ -1,0 +1,22 @@
+{
+  "devDependencies": {
+    "@botzin/eslint-config": "workspace:*",
+    "@botzin/rust-gate": "workspace:*",
+    "@types/bun": "^1.4.4",
+    "agent-browser": "0.41.0",
+    "eslint": "^9.39.5",
+    "typescript": "^5.9.3"
+  },
+  "name": "@botzin/determinism-spike",
+  "private": true,
+  "scripts": {
+    "build": "bun run build.ts",
+    "lint": "rust-gate lint && eslint . --max-warnings 0 --cache --cache-strategy content",
+    "lint:fix": "rust-gate format && eslint . --fix --max-warnings 0 --cache --cache-strategy content",
+    "setup:browsers": "agent-browser install",
+    "test": "rust-gate test",
+    "test:e2e": "bun run e2e/run.ts",
+    "typecheck": "rust-gate typecheck && tsc --noEmit"
+  },
+  "type": "module"
+}

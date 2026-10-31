@@ -1,0 +1,345 @@
+//! A map: the `MissionList` entry and the mission file's objects.
+//!
+//! The mission file is a tree of `new Class(Name) { ... };` blocks. The importer collects the objects the
+//! rules read (play area, sky wind, terrain, spawn spheres, kill triggers, water) and the `TSStatic` scenery
+//! shapes. Torque's own fields that the file leaves out (`Sky.noWind`, `useCataclism`) take the engine's
+//! default, which is false.
+
+use botzin_game_schema::content::{
+    KillVolume, MapDef, MissionArea, SpawnSphere, TerrainDef, TsStatic, WaterBlock,
+};
+
+use crate::Importer;
+use crate::block::{Block, parse};
+use crate::convert::{flag, int, to_f32};
+use crate::error::ImportError;
+use crate::script::Found;
+
+/// `base/missionList.cs`: the mission table.
+const LIST: &str = "base/missionList.cs";
+/// Where shapes named `~/data/shapes/...` live, as the schema writes them.
+const SHAPES: &str = "~/data/shapes/";
+
+/// A three-number field as the schema's vector.
+fn vec3(found: &Found<Vec<f64>>) -> Result<[f32; 3], ImportError> {
+    match found.value.as_slice() {
+        [x, y, z] => Ok([to_f32(*x), to_f32(*y), to_f32(*z)]),
+        _ => Err(ImportError::BadValue {
+            path: found.path.clone(),
+            line: found.line,
+            expected: "three numbers".to_owned(),
+        }),
+    }
+}
+
+/// The first descendant of `root` of class `class`.
+fn first<'a>(root: &'a Block, class: &str) -> Result<&'a Block, ImportError> {
+    root.descendants()
+        .into_iter()
+        .find(|b| b.class == class)
+        .ok_or_else(|| ImportError::Inconsistent(format!("{} has no {class}", root.path)))
+}
+
+/// Reads the map whose mission file is `base/data/missions/<stem>.mis`.
+///
+/// # Errors
+///
+/// If the mission list or the mission file lacks a value.
+pub fn map(imp: &mut Importer<'_>, stem: &'static str) -> Result<MapDef, ImportError> {
+    let base = format!("/maps/{stem}");
+    let list_text = imp.sources.text(LIST)?;
+    let lists = parse(LIST, list_text)?;
+    let group = lists
+        .iter()
+        .find(|b| b.name.as_deref() == Some("MissionList"))
+        .ok_or_else(|| ImportError::Inconsistent("missionList.cs has no MissionList".to_owned()))?;
+    let file = format!("base/data/missions/{stem}.mis");
+    let (index, entry) = group
+        .children
+        .iter()
+        .enumerate()
+        .find(|(_, b)| b.field("file").is_some_and(|f| f.value == file))
+        .ok_or_else(|| ImportError::Inconsistent(format!("MissionList has no entry for {file}")))?;
+    let num = entry.number("num")?;
+    if int::<usize>(&num)? != index {
+        return Err(ImportError::Inconsistent(format!(
+            "{stem}: num {} is not its position {index} in MissionList",
+            num.value
+        )));
+    }
+    let list_index = Found {
+        value: f64::from(u32::try_from(index).map_err(|_| {
+            ImportError::Inconsistent("MissionList position out of range".to_owned())
+        })?),
+        path: LIST.to_owned(),
+        line: entry.line,
+    };
+    imp.record(&format!("{base}/listIndex"), &list_index);
+    let db_index = entry.number("dbIndex")?;
+    imp.record(&format!("{base}/dbIndex"), &db_index);
+    let generation = entry.number("generation")?;
+    imp.record(&format!("{base}/generation"), &generation);
+    let name = entry.text("name")?;
+    imp.record(&format!("{base}/nameKey"), &name);
+    let name_key = name
+        .value
+        .strip_prefix("\\(")
+        .or_else(|| name.value.strip_prefix('('))
+        .and_then(|rest| rest.strip_prefix("$Str::"))
+        .and_then(|rest| rest.strip_suffix(')'))
+        .ok_or_else(|| ImportError::BadValue {
+            path: LIST.to_owned(),
+            line: entry.line,
+            expected: format!(
+                "name to be a `\\($Str::...)` reference, not `{}`",
+                name.value
+            ),
+        })?
+        .to_owned();
+    let cataclysm = entry
+        .field("useCataclism")
+        .map(|_| entry.number("useCataclism"))
+        .transpose()?;
+
+    let mission_path: &'static str = mission_path(stem)?;
+    let mission = parse(mission_path, imp.sources.text(mission_path)?)?;
+    let root = mission
+        .iter()
+        .find(|b| b.name.as_deref() == Some("MissionGroup"))
+        .ok_or_else(|| ImportError::Inconsistent(format!("{file} has no MissionGroup")))?;
+    let area = mission_area(imp, &base, first(root, "MissionArea")?)?;
+    let sky = first(root, "Sky")?;
+    let wind = sky.numbers("windVelocity", 3)?;
+    imp.record(&format!("{base}/skyWind"), &wind);
+    let no_wind = sky
+        .field("noWind")
+        .map(|_| sky.number("noWind"))
+        .transpose()?;
+    let block = first(root, "TerrainBlock")?;
+    let terrain = block.text("terrainFile")?;
+    imp.record(&format!("{base}/terrainFile"), &terrain);
+    let placement = terrain_def(imp, &base, block)?;
+    Ok(MapDef {
+        list_index: int(&list_index)?,
+        db_index: int(&db_index)?,
+        name_key,
+        generation: int(&generation)?,
+        mission_type: None,
+        mission_area: area,
+        terrain_file: terrain.value.trim_start_matches("./").to_owned(),
+        terrain: placement,
+        sky_wind: vec3(&wind)?,
+        no_wind: no_wind.is_some_and(|f| flag(f.value)),
+        use_cataclysm: cataclysm.is_some_and(|f| flag(f.value)),
+        spawns: spawns(imp, &base, root)?,
+        kill_volumes: kill_volumes(imp, &base, root)?,
+        water: water(imp, &base, root)?,
+        statics: statics(imp, &base, root)?,
+    })
+}
+
+/// The mission file's path for a map stem.
+fn mission_path(stem: &str) -> Result<&'static str, ImportError> {
+    match stem {
+        "world_1" => Ok("base/data/missions/world_1.mis"),
+        other => Err(ImportError::Inconsistent(format!(
+            "no mission file is loaded for {other}"
+        ))),
+    }
+}
+
+/// The `TerrainBlock`'s `squareSize`, `position` and `emptySquares`: the placement the `.ter` file does not
+/// hold (its header has the height field, flags and texture names only, `packages/terrain`).
+fn terrain_def(
+    imp: &mut Importer<'_>,
+    base: &str,
+    block: &Block,
+) -> Result<TerrainDef, ImportError> {
+    let square_size = block.number("squareSize")?;
+    let position = block.numbers("position", 3)?;
+    let empty = block.number_list("emptySquares")?;
+    imp.record(&format!("{base}/terrain/squareSize"), &square_size);
+    imp.record(&format!("{base}/terrain/position"), &position);
+    imp.record(&format!("{base}/terrain/emptySquares"), &empty);
+    let empty_squares = empty
+        .value
+        .iter()
+        .map(|value| {
+            int(&Found {
+                value: *value,
+                path: empty.path.clone(),
+                line: empty.line,
+            })
+        })
+        .collect::<Result<Vec<u32>, _>>()?;
+    Ok(TerrainDef {
+        square_size: int(&square_size)?,
+        position: vec3(&position)?,
+        empty_squares,
+    })
+}
+
+/// The play area.
+fn mission_area(
+    imp: &mut Importer<'_>,
+    base: &str,
+    block: &Block,
+) -> Result<MissionArea, ImportError> {
+    let area = block.numbers("Area", 4)?;
+    imp.record(&format!("{base}/missionArea/area"), &area);
+    let mut read = |key: &str, pointer: &str| -> Result<f32, ImportError> {
+        let found = block.number(key)?;
+        imp.record(&format!("{base}/missionArea/{pointer}"), &found);
+        Ok(to_f32(found.value))
+    };
+    let hard_ceiling = read("hardCeiling", "hardCeiling")?;
+    let bottom = read("bottom", "bottom")?;
+    let flight_ceiling = read("flightCeiling", "flightCeiling")?;
+    let flight_ceiling_range = read("flightCeilingRange", "flightCeilingRange")?;
+    let corners = <[f32; 4]>::try_from(area.value.iter().copied().map(to_f32).collect::<Vec<_>>())
+        .map_err(|_| ImportError::Inconsistent("Area is not four numbers".to_owned()))?;
+    Ok(MissionArea {
+        area: corners,
+        hard_ceiling,
+        bottom,
+        flight_ceiling,
+        flight_ceiling_range,
+    })
+}
+
+/// The spawn spheres under `PlayerDropPoints`, in file order.
+fn spawns(
+    imp: &mut Importer<'_>,
+    base: &str,
+    root: &Block,
+) -> Result<Vec<SpawnSphere>, ImportError> {
+    let group = root
+        .descendants()
+        .into_iter()
+        .find(|b| b.name.as_deref() == Some("PlayerDropPoints"))
+        .ok_or_else(|| ImportError::Inconsistent("no PlayerDropPoints group".to_owned()))?;
+    let mut spawns = Vec::new();
+    for block in group.children.iter().filter(|b| b.class == "SpawnSphere") {
+        let at = format!("{base}/spawns/{}", spawns.len());
+        imp.record_line(&format!("{at}/name"), &block.path, block.line);
+        let position = block.numbers("position", 3)?;
+        let radius = block.number("Radius")?;
+        let team = block.number("team")?;
+        imp.record(&format!("{at}/position"), &position);
+        imp.record(&format!("{at}/radius"), &radius);
+        imp.record(&format!("{at}/team"), &team);
+        spawns.push(SpawnSphere {
+            name: block.label(),
+            position: vec3(&position)?,
+            radius: to_f32(radius.value),
+            team: int(&team)?,
+        });
+    }
+    Ok(spawns)
+}
+
+/// The triggers whose datablock is `KillTrigger`.
+fn kill_volumes(
+    imp: &mut Importer<'_>,
+    base: &str,
+    root: &Block,
+) -> Result<Vec<KillVolume>, ImportError> {
+    let mut volumes = Vec::new();
+    for block in root.descendants().into_iter().filter(|b| {
+        b.class == "Trigger"
+            && b.field("dataBlock")
+                .is_some_and(|f| f.value == "KillTrigger")
+    }) {
+        let at = format!("{base}/killVolumes/{}", volumes.len());
+        let position = block.numbers("position", 3)?;
+        let scale = block.numbers("scale", 3)?;
+        let polyhedron = block.numbers("polyhedron", 12)?;
+        let damage_type = block.text("damageType")?;
+        imp.record(&format!("{at}/position"), &position);
+        imp.record(&format!("{at}/scale"), &scale);
+        imp.record(&format!("{at}/polyhedron"), &polyhedron);
+        imp.record(&format!("{at}/damageType"), &damage_type);
+        let corner = |i: usize| -> Result<[f32; 3], ImportError> {
+            let part = polyhedron.value.get(i * 3..i * 3 + 3).unwrap_or_default();
+            vec3(&Found {
+                value: part.to_vec(),
+                path: polyhedron.path.clone(),
+                line: polyhedron.line,
+            })
+        };
+        volumes.push(KillVolume {
+            position: vec3(&position)?,
+            scale: vec3(&scale)?,
+            polyhedron: [corner(0)?, corner(1)?, corner(2)?, corner(3)?],
+            damage_type: damage_type.value,
+        });
+    }
+    Ok(volumes)
+}
+
+/// The water blocks.
+fn water(imp: &mut Importer<'_>, base: &str, root: &Block) -> Result<Vec<WaterBlock>, ImportError> {
+    let mut blocks = Vec::new();
+    for block in root
+        .descendants()
+        .into_iter()
+        .filter(|b| b.class == "WaterBlock")
+    {
+        let at = format!("{base}/water/{}", blocks.len());
+        imp.record_line(&format!("{at}/name"), &block.path, block.line);
+        let position = block.numbers("position", 3)?;
+        let scale = block.numbers("scale", 3)?;
+        let liquid = block.text("liquidType")?;
+        imp.record(&format!("{at}/position"), &position);
+        imp.record(&format!("{at}/scale"), &scale);
+        imp.record(&format!("{at}/liquidType"), &liquid);
+        blocks.push(WaterBlock {
+            name: block.label(),
+            position: vec3(&position)?,
+            scale: vec3(&scale)?,
+            liquid_type: liquid.value,
+        });
+    }
+    Ok(blocks)
+}
+
+/// The `TSStatic` scenery shapes, in file order.
+fn statics(imp: &mut Importer<'_>, base: &str, root: &Block) -> Result<Vec<TsStatic>, ImportError> {
+    let mut shapes = Vec::new();
+    for block in root
+        .descendants()
+        .into_iter()
+        .filter(|b| b.class == "TSStatic")
+    {
+        let at = format!("{base}/statics/{}", shapes.len());
+        if block.name.is_some() {
+            imp.record_line(&format!("{at}/name"), &block.path, block.line);
+        }
+        let shape = block.text("shapeName")?;
+        let position = block.numbers("position", 3)?;
+        let rotation = block.numbers("rotation", 4)?;
+        let scale = block.numbers("scale", 3)?;
+        imp.record(&format!("{at}/shape"), &shape);
+        imp.record(&format!("{at}/position"), &position);
+        imp.record(&format!("{at}/rotation"), &rotation);
+        imp.record(&format!("{at}/scale"), &scale);
+        let relative = shape
+            .value
+            .strip_prefix(SHAPES)
+            .ok_or_else(|| ImportError::BadValue {
+                path: shape.path.clone(),
+                line: shape.line,
+                expected: format!("shapeName under `{SHAPES}`, not `{}`", shape.value),
+            })?;
+        let [rx, ry, rz, angle] = <[f64; 4]>::try_from(rotation.value.as_slice())
+            .map_err(|_| ImportError::Inconsistent("rotation is not four numbers".to_owned()))?;
+        shapes.push(TsStatic {
+            name: block.name.clone(),
+            shape: relative.to_owned(),
+            position: vec3(&position)?,
+            rotation: [to_f32(rx), to_f32(ry), to_f32(rz), to_f32(angle)],
+            scale: vec3(&scale)?,
+        });
+    }
+    Ok(shapes)
+}

@@ -1,0 +1,589 @@
+// The mission objects that are neither statics, foliage, terrain, sky nor water (T-110): world_1's ambient dirigible
+// `Movie` (the `BOTZIN` blimp) and its two `outdoorflash` `StaticShape`s. The blimp's pose comes from the Rust movie
+// module (`@botzin/movie`: the engine's `Actor::advanceTime` rule); this file places and draws.
+import type { KTX2Loader } from 'three/addons/loaders/KTX2Loader.js';
+
+import { loadMovieWasm, type MoviePose } from '@botzin/movie/movie-wasm';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { materialColor } from 'three/tsl';
+import {
+  AdditiveBlending,
+  type AnimationClip,
+  AnimationMixer,
+  Group,
+  type Material,
+  Matrix4,
+  Mesh,
+  MeshBasicMaterial,
+  MeshBasicNodeMaterial,
+  type Object3D,
+  type PerspectiveCamera,
+  type Texture,
+  Vector3
+} from 'three/webgpu';
+
+import type { SceneLighting } from './scene-lighting.ts';
+
+import { fetchDevBytes, fetchDevText } from './dev-assets.ts';
+import { loadPackTexture } from './ktx-textures.ts';
+import { placeStatic } from './match-statics.ts';
+import { movieMatrix } from './movie-pose.ts';
+import { convertNodeMaterials } from './node-materials.ts';
+import {
+  createSmokeMesh,
+  createTrailDriver,
+  type EngineNode,
+  type ParticleRule
+} from './smoke-trail.ts';
+import { createSunFlare, type FlareRule } from './sun-flare.ts';
+import {
+  DIRIGIBLE_EMITTER_ENABLE_TICKS,
+  DIRIGIBLE_EMITTER_NODES,
+  DIRIGIBLE_PARTICLE_TEXTURE,
+  DIRIGIBLE_PARTICLES,
+  MOVIE_TICK_MS,
+  WORLD_1_SUN_FLARE
+} from './world-effects.ts';
+import { WORLD_1_SKY, WORLD_1_SUN } from './world-environment.ts';
+import {
+  STATIC_SHAPE_AMBIENT,
+  WORLD_1_MOVIE,
+  WORLD_1_STATIC_SHAPES
+} from './world-scene-objects.ts';
+
+/** Something that gives the blimp's pose a given time after playback began (the Rust movie, or a stand-in). */
+export type MoviePlayer = {
+  readonly pose: (elapsedMs: number) => Error | MoviePose;
+};
+
+/** The effects of the scene objects: the sun flare and the blimp's smoke trail (each is left out when its assets are not loaded). */
+export type SceneEffects = {
+  readonly flare?: {
+    /** The sun light's direction in Torque axes (the way the light travels). */
+    readonly lightDirection: readonly [number, number, number];
+    readonly map: Texture;
+    readonly rule: FlareRule;
+    readonly visibleDistance: number;
+  };
+  readonly smoke?: {
+    readonly map: Texture;
+    readonly rule: ParticleRule;
+  };
+};
+
+/** The assets the scene objects are built from. */
+export type SceneObjectAssets = {
+  readonly blimp: SceneShape;
+  readonly effects?: SceneEffects;
+  readonly movie: MoviePlayer;
+  readonly outdoor: SceneShape;
+};
+
+/** What a frame is drawn with: the camera and the drawing buffer's width (the flare's size depends on both). */
+export type SceneView = {
+  readonly camera: PerspectiveCamera;
+  readonly drawingWidth: number;
+};
+
+/** `(x, y, z) -> (-x, z, y)` of the converter, and its own inverse: Torque shape axes and a converted shape's axes. */
+const CONVERTER = new Matrix4().set(
+  -1,
+  0,
+  0,
+  0,
+  0,
+  0,
+  1,
+  0,
+  0,
+  1,
+  0,
+  0,
+  0,
+  0,
+  0,
+  1
+);
+
+/**
+ * A shape node's transform in Torque shape axes: the node's transform inside its model, conjugated by the converter's
+ * axis map. `null` when the model has no node of that name.
+ */
+export const torqueNode = (
+  model: Object3D,
+  name: string
+): EngineNode | null => {
+  const node = model.getObjectByName(name);
+
+  if (node === undefined) {
+    return null;
+  }
+
+  model.updateWorldMatrix(true, true);
+
+  const inside = new Matrix4()
+    .copy(model.matrixWorld)
+    .invert()
+    .multiply(node.matrixWorld);
+  const torque = new Matrix4()
+    .copy(CONVERTER)
+    .multiply(inside)
+    .multiply(CONVERTER);
+  const e = torque.elements;
+
+  return {
+    position: [e[12], e[13], e[14]],
+    // Three's elements are column major: row r, column c is `e[c * 4 + r]`.
+    rotation: [e[0], e[4], e[8], e[1], e[5], e[9], e[2], e[6], e[10]]
+  };
+};
+
+/** A converted shape: its model and the clips its glTF carries. */
+export type SceneShape = {
+  readonly clips: readonly AnimationClip[];
+  readonly model: Object3D;
+};
+
+/** Indicates that the scene objects could not be loaded or built. */
+class SceneObjectsError extends Error {
+  readonly name = 'SceneObjectsError';
+}
+
+/** What a model's nodes are: the visual meshes stay, every other role (collision, detail markers) is hidden. */
+const hideNonVisual = (model: Object3D) => {
+  model.traverse((node) => {
+    const { role } = node.userData as Record<string, unknown>;
+
+    if (typeof role === 'string' && role !== 'visual') {
+      node.visible = false;
+    }
+  });
+};
+
+/**
+ * Builds the scene objects from prepared assets: the blimp under its own holder (moved each frame), and one holder
+ * per mission `StaticShape` with the shape's `ambient` clip looping (`StaticShapeData::onAdd` plays it at time scale
+ * 1, `script:base/server/fxdata.cs:2436 "ambient"`).
+ */
+export const createMatchSceneObjects = (assets: SceneObjectAssets) => {
+  const group = new Group();
+  group.name = 'sceneObjects';
+
+  const blimp = new Group();
+  blimp.name = WORLD_1_MOVIE.name;
+  blimp.userData = {
+    class: 'Actor',
+    movie: WORLD_1_MOVIE.name,
+    shape: WORLD_1_MOVIE.actor.shape
+  };
+  // The movie sets the whole transform every frame, as `Actor::advanceTime` does with the actor's.
+  blimp.matrixAutoUpdate = false;
+  const blimpModel = assets.blimp.model.clone();
+  hideNonVisual(blimpModel);
+  // Converted meshes face -Z where the engine's face +Y; statics turn their model half a turn (`match-statics.ts`).
+  blimpModel.rotation.y = Math.PI;
+  blimp.add(blimpModel);
+  group.add(blimp);
+
+  const mixers: AnimationMixer[] = [];
+  const shapes = WORLD_1_STATIC_SHAPES.map((entry) => {
+    const holder = new Group();
+    const placement = placeStatic({ ...entry, name: undefined });
+    const model = assets.outdoor.model.clone();
+    const axis = new Vector3(...placement.axis);
+
+    holder.name = entry.dataBlock;
+    holder.userData = {
+      class: 'StaticShape',
+      dataBlock: entry.dataBlock,
+      line: entry.line,
+      shape: entry.shape
+    };
+    holder.position.set(...placement.position);
+    if (axis.lengthSq() > 0) {
+      holder.quaternion.setFromAxisAngle(axis.normalize(), placement.angle);
+    }
+    holder.scale.set(...placement.scale);
+    hideNonVisual(model);
+    model.rotation.y = Math.PI;
+    holder.add(model);
+    group.add(holder);
+
+    const clip = assets.outdoor.clips.find(
+      (candidate) => candidate.name === STATIC_SHAPE_AMBIENT
+    );
+
+    if (clip !== undefined) {
+      const mixer = new AnimationMixer(model);
+
+      mixer.clipAction(clip).play();
+      mixers.push(mixer);
+    }
+
+    return holder;
+  });
+
+  // The smoke trail: three emitters on the engine nodes (`DirigibleActorData`, `script:base/server/fxdata.cs:68-73`).
+  const nodes = DIRIGIBLE_EMITTER_NODES.map((name) =>
+    torqueNode(blimpModel, name)
+  );
+  const engineNodes = nodes.filter((node): node is EngineNode => node !== null);
+  const smoke =
+    assets.effects?.smoke !== undefined && engineNodes.length === nodes.length
+      ? {
+          driver: createTrailDriver({
+            enabledAtMs: DIRIGIBLE_EMITTER_ENABLE_TICKS.map(
+              (tick) => tick * MOVIE_TICK_MS
+            ),
+            nodes: engineNodes,
+            /** The actor's pose at a movie time (`assets.movie`, the Rust rule). */
+            pose: (ms) => assets.movie.pose(ms),
+            rule: assets.effects.smoke.rule
+          }),
+          mesh: createSmokeMesh({
+            capacity: DIRIGIBLE_PARTICLES.cap,
+            map: assets.effects.smoke.map,
+            useInverseAlpha: DIRIGIBLE_PARTICLES.useInverseAlpha
+          }),
+          rule: assets.effects.smoke.rule
+        }
+      : undefined;
+
+  if (smoke !== undefined) {
+    group.add(smoke.mesh.mesh);
+  }
+
+  // The sun flare: `fxSunLight` of the mission (`script:base/data/missions/world_1.mis:808`).
+  const flare =
+    assets.effects?.flare !== undefined
+      ? createSunFlare(assets.effects.flare)
+      : undefined;
+
+  if (flare !== undefined) {
+    group.add(flare.mesh);
+  }
+
+  const scratch = new Matrix4();
+  /** The last pose error, so a failing movie is visible to a test instead of silently freezing the blimp. */
+  let failure: Error | undefined;
+  /** The clock reading at the first draw: the movie starts playing when the match is running (`Movie::play`). */
+  let origin: number | undefined;
+  /** A time a test or capture holds the objects at, in seconds since playback began; `undefined` follows the clock. */
+  let held: number | undefined;
+
+  /**
+   * Moves the blimp along its path and runs the shapes' ambient clips. `clockSeconds` is the renderer's free-running
+   * clock; the first one seen is the start of playback (HYPOTHESIS: the original starts both when the game is
+   * running, `onGameRunning` -> `processMissionObjects`, `script:base/server/game.cs:390`, while the port starts
+   * them at its first draw).
+   */
+  const update = (clockSeconds: number, view?: SceneView) => {
+    origin ??= clockSeconds;
+
+    const elapsed = held ?? clockSeconds - origin;
+    const pose = assets.movie.pose(elapsed * 1000);
+
+    if (pose instanceof Error) {
+      failure = pose;
+    } else {
+      blimp.matrix.copy(movieMatrix(pose, scratch));
+      blimp.matrixWorldNeedsUpdate = true;
+    }
+    for (const mixer of mixers) {
+      mixer.setTime(elapsed);
+    }
+    if (smoke !== undefined) {
+      smoke.driver.advanceTo(elapsed * 1000);
+      smoke.mesh.upload(smoke.rule.records());
+    }
+    if (flare !== undefined && view !== undefined) {
+      flare.update(elapsed, view);
+    }
+  };
+
+  /** Holds the objects at `seconds` since playback began (or releases them with `undefined`), for captures. */
+  const hold = (seconds: number | undefined) => {
+    held = seconds;
+  };
+
+  /** The objects as the scene built them, for the list test and the debug seam. */
+  const describe = () => [
+    {
+      class: 'Actor',
+      name: blimp.name,
+      position: blimp.position.toArray(),
+      shape: WORLD_1_MOVIE.actor.shape,
+      worldPosition: new Vector3().setFromMatrixPosition(blimp.matrix).toArray()
+    },
+    ...shapes.map((holder) => ({
+      class: 'StaticShape',
+      name: holder.name,
+      position: holder.position.toArray(),
+      shape: String(holder.userData.shape),
+      worldPosition: holder.position.toArray()
+    }))
+  ];
+
+  /** Frees the GPU resources of the clones and the effects and stops the clips; the assets belong to the loader. */
+  const dispose = () => {
+    for (const mixer of mixers) {
+      mixer.stopAllAction();
+      mixer.uncacheRoot(mixer.getRoot());
+    }
+    smoke?.mesh.dispose();
+    smoke?.rule.dispose();
+    flare?.dispose();
+  };
+
+  /** The blimp's Torque position now (what the engine sound follows); `undefined` before the first pose. */
+  const blimpPosition = (): [number, number, number] | undefined => {
+    if (origin === undefined) {
+      return undefined;
+    }
+
+    const { elements } = blimp.matrix;
+
+    // The holder's matrix is in scene axes: Torque `(x, y, z)` is `(x, z, -y)`.
+    return [elements[12], -elements[14], elements[13]];
+  };
+
+  /** What the effects drew: the sun flare and the trail's particle count, for the debug seam. */
+  const describeEffects = () => ({
+    flare: flare?.describe() ?? null,
+    smoke:
+      smoke === undefined
+        ? null
+        : { particles: smoke.mesh.mesh.geometry.instanceCount }
+  });
+
+  /** The last movie error, or `undefined` while the pose has been fine. */
+  const lastFailure = () => failure;
+
+  return {
+    blimpPosition,
+    describe,
+    describeEffects,
+    dispose,
+    failure: lastFailure,
+    group,
+    hold,
+    update
+  };
+};
+
+/** The URL of a scene object's converted model. */
+const modelUrl = (name: string) => `/__dev/${name}.ktx2.glb`;
+
+/** Whether a converted DTS material carries a flag (`extras.dts.dtsFlagNames`, which glTF keeps in `userData`). */
+const hasDtsFlag = (material: Material, flag: string) => {
+  const { dts } = material.userData as { dts?: { dtsFlagNames?: unknown } };
+
+  return Array.isArray(dts?.dtsFlagNames) && dts.dtsFlagNames.includes(flag);
+};
+
+/**
+ * Gives a converted shape's materials the match lighting, then the two things the shape materials of the outdoor
+ * panel need: the self-illuminated ones arrive as unlit `MeshBasicMaterial` (`KHR_materials_unlit`) and become node
+ * materials, and an additive one blends `GL_SRC_ALPHA, GL_ONE` (`vendor/tge14/$HWNDPARENT/engine/ts/tsMesh.cc:849`;
+ * a translucent one already stops writing depth, `tsMesh.cc:826`).
+ */
+const prepareMaterials = (root: Object3D, lighting: SceneLighting) => {
+  convertNodeMaterials(root, lighting);
+
+  const converted = new Map<Material, Material>();
+  /** Returns the node-material form of a material, once per shared material. */
+  const prepare = (material: Material) => {
+    let result = converted.get(material);
+
+    if (result === undefined) {
+      result =
+        material instanceof MeshBasicMaterial &&
+        !(material instanceof MeshBasicNodeMaterial)
+          ? Object.assign(new MeshBasicNodeMaterial(), material)
+          : material;
+      if (result instanceof MeshBasicNodeMaterial) {
+        result.colorNode = materialColor;
+      }
+      if (hasDtsFlag(result, 'additive')) {
+        result.blending = AdditiveBlending;
+        result.depthWrite = false;
+      }
+      converted.set(material, result);
+    }
+
+    return result;
+  };
+
+  root.traverse((node) => {
+    if (node instanceof Mesh) {
+      const mesh = node as Mesh;
+
+      mesh.material = Array.isArray(mesh.material)
+        ? mesh.material.map((item: Material) => prepare(item))
+        : prepare(mesh.material);
+    }
+  });
+};
+
+/** Loads one converted shape with its clips and gives its materials the match lighting. */
+const loadShape = async (
+  loader: GLTFLoader,
+  name: string,
+  lighting: SceneLighting
+) => {
+  const gltf = await loader.loadAsync(modelUrl(name));
+
+  prepareMaterials(gltf.scene, lighting);
+
+  return { clips: gltf.animations, model: gltf.scene } satisfies SceneShape;
+};
+
+/** Whether decoded movie JSON is the shape this module reads: one actor record per slot, keys with ticks. */
+const readMovieJson = (text: string) => {
+  const parsed: unknown = JSON.parse(text);
+  const actors: unknown =
+    typeof parsed === 'object' && parsed !== null && 'actors' in parsed
+      ? parsed.actors
+      : undefined;
+
+  if (!Array.isArray(actors)) {
+    return new SceneObjectsError('the movie JSON has no actors');
+  }
+
+  const record: unknown = actors.find(
+    (actor: unknown) =>
+      typeof actor === 'object' &&
+      actor !== null &&
+      'slot' in actor &&
+      actor.slot === WORLD_1_MOVIE.actor.id
+  );
+  const keys: unknown =
+    typeof record === 'object' && record !== null && 'keys' in record
+      ? record.keys
+      : undefined;
+
+  if (!Array.isArray(keys)) {
+    return new SceneObjectsError('the movie JSON has no keys for the actor');
+  }
+
+  const transforms = [];
+
+  for (const key of keys as unknown[]) {
+    if (
+      typeof key === 'object' &&
+      key !== null &&
+      'kind' in key &&
+      key.kind === 'transform' &&
+      'tick' in key &&
+      typeof key.tick === 'number' &&
+      'interpolation' in key &&
+      typeof key.interpolation === 'number' &&
+      'position' in key &&
+      Array.isArray(key.position) &&
+      key.position.length === 3 &&
+      'rotation' in key &&
+      Array.isArray(key.rotation) &&
+      key.rotation.length === 4
+    ) {
+      transforms.push({
+        interpolation: key.interpolation,
+        position: key.position as [number, number, number],
+        rotation: key.rotation as [number, number, number, number],
+        tick: key.tick
+      });
+    }
+  }
+
+  return transforms;
+};
+
+/** Loads the movie, the Rust module and the models, and builds the scene objects, or reports why it cannot. */
+export const loadMatchSceneObjects = async (
+  ktx: KTX2Loader,
+  lighting: SceneLighting
+) => {
+  const [wasmBytes, movieText] = await Promise.all([
+    fetchDevBytes('/movie.wasm'),
+    fetchDevText('/movies/dirigible2.json')
+  ]);
+
+  if (wasmBytes instanceof Error) return wasmBytes;
+  if (movieText instanceof Error) return movieText;
+
+  const keys = readMovieJson(movieText);
+
+  if (keys instanceof Error) return keys;
+
+  const wasm = await loadMovieWasm(wasmBytes);
+
+  if (wasm instanceof Error) return wasm;
+
+  const movie = wasm.createMovie({
+    cyclic: WORLD_1_MOVIE.actor.cyclic,
+    keys,
+    lengthTicks: WORLD_1_MOVIE.actor.lengthTicks,
+    pivot: {
+      axis: [
+        WORLD_1_MOVIE.pivot.rotation[0],
+        WORLD_1_MOVIE.pivot.rotation[1],
+        WORLD_1_MOVIE.pivot.rotation[2]
+      ],
+      degrees: WORLD_1_MOVIE.pivot.rotation[3],
+      position: WORLD_1_MOVIE.pivot.position
+    }
+  });
+
+  if (movie instanceof Error) return movie;
+
+  // The sun flare and the blimp's smoke trail: the Rust rules and the two textures (`corona`, `smoke2`).
+  const flareRule = wasm.createFlare(WORLD_1_SUN_FLARE.input);
+
+  if (flareRule instanceof Error) return flareRule;
+
+  const particleRule = wasm.createParticles({
+    cap: DIRIGIBLE_PARTICLES.cap,
+    emitter: DIRIGIBLE_PARTICLES.emitter,
+    slots: DIRIGIBLE_PARTICLES.slots
+  });
+
+  if (particleRule instanceof Error) return particleRule;
+
+  const loader = new GLTFLoader().setKTX2Loader(ktx);
+  const [blimp, outdoor, coronaMap, smokeMap] = await Promise.all([
+    loadShape(loader, 'dirigible', lighting),
+    loadShape(loader, 'outdoor', lighting),
+    loadPackTexture(
+      ktx,
+      `/__dev/environment/${WORLD_1_SUN_FLARE.bitmap.split('/').pop() ?? ''}.webp`
+    ),
+    loadPackTexture(
+      ktx,
+      `/__dev/environment/${DIRIGIBLE_PARTICLE_TEXTURE.split('/').pop() ?? ''}.webp`
+    )
+  ]);
+  const objects = createMatchSceneObjects({
+    blimp,
+    effects: {
+      flare: {
+        lightDirection: WORLD_1_SUN.direction,
+        map: coronaMap,
+        rule: flareRule,
+        visibleDistance: WORLD_1_SKY.visibleDistance
+      },
+      smoke: { map: smokeMap, rule: particleRule }
+    },
+    movie,
+    outdoor
+  });
+
+  return {
+    ...objects,
+    /** Frees the Rust movie and the clips. */
+    dispose: () => {
+      objects.dispose();
+      movie.dispose();
+    },
+    /** The movie's loop length in milliseconds. */
+    durationMs: movie.durationMs
+  };
+};

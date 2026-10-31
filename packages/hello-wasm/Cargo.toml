@@ -1,0 +1,18 @@
+[package]
+name = "botzin-hello-wasm"
+version = "0.1.0"
+description = "Hello-world crate proving the Rust to WebAssembly pipeline (T-023, ADR 0007)."
+edition.workspace = true
+publish.workspace = true
+rust-version.workspace = true
+
+[lib]
+# cdylib is the .wasm the TypeScript shell loads; rlib lets native `cargo test` link the crate.
+crate-type = ["cdylib", "rlib"]
+
+# Runs the unit tests inside WebAssembly; native `cargo test` does not need it.
+[target.'cfg(target_arch = "wasm32")'.dev-dependencies]
+wasm-bindgen-test = "=0.3.80"
+
+[lints]
+workspace = true

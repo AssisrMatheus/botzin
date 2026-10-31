@@ -1,0 +1,35 @@
+[package]
+name = "botzin-asset-pack"
+version = "0.1.0"
+description = "Resolves the MVP's asset references from the original's scripts and mission, converts what the renderer cannot load, and checks every output (T-060)."
+edition.workspace = true
+publish.workspace = true
+rust-version.workspace = true
+
+[lib]
+name = "asset_pack"
+
+[[bin]]
+name = "asset-pack"
+path = "src/main.rs"
+# The binary only parses arguments and prints; its logic and tests live in the library, which also builds for
+# WebAssembly (`rust-gate test`), except the libwebp encoder, which is native only (see README).
+test = false
+
+[dependencies]
+botzin_log = { package = "botzin-log-rs", path = "../../packages/log-rs" }
+botzin_terrain = { package = "botzin-terrain", path = "../../packages/terrain" }
+image = { version = "0.25", default-features = false, features = ["png", "jpeg", "gif", "bmp", "webp"] }
+lewton = "0.10"
+ogg = "0.8"
+serde_json = "1.0.154"
+thiserror = "2.0.21"
+
+[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+webp = { version = "0.3", default-features = false }
+
+[target.'cfg(target_arch = "wasm32")'.dev-dependencies]
+wasm-bindgen-test = "=0.3.80"
+
+[lints]
+workspace = true

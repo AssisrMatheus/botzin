@@ -1,0 +1,15 @@
+{
+  "description": "Checks that every script: citation in docs/research resolves to a line containing its quoted token (T-035)",
+  "devDependencies": {
+    "@botzin/rust-gate": "workspace:*"
+  },
+  "name": "@botzin/cite-check",
+  "private": true,
+  "scripts": {
+    "lint": "rust-gate lint",
+    "start": "rust-gate cargo run --locked --quiet --package botzin-cite-check --",
+    "test": "rust-gate test",
+    "typecheck": "rust-gate typecheck"
+  },
+  "type": "module"
+}

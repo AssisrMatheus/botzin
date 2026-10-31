@@ -1,0 +1,295 @@
+# Sky and water
+
+> **Status:** Partial. Parameters and the render rules are cited and ported (T-087); fog on shapes and water measured (T-105); the visual comparison with the
+> original and the points marked `HYPOTHESIS` are open.
+
+What world_1's `Sky` and `WaterBlock` are and how the port draws them. Code: `apps/game/src/renderer/world-environment.ts`
+(parameters, each cited), `sky-state.ts`, `sky.ts`, `water-depth.ts`, `water.ts`, `environment.ts`. The constants are
+re-read from the mission file by `world-environment.test.ts`, so a citation cannot drift.
+
+## Stock check
+
+Both classes are stock TGE 1.4: `vendor/tge14/$HWNDPARENT/engine/terrain/sky.cc` and `waterBlock.cc` (with
+`fluid.h`, `fluidRender.cc`, `fluidQuadTree.cc`, `fluidSupport.cc`). Botzin's unpacked executable
+(`work/unpacked/botzin.patch.exe`) carries the same persistent-field tables: `Sky` (`SkySolidColor` at file offset
+`0x345a08` through `cloudHeightPer` `0x345b40`, console variables `pref::SkyOn`, `pref::NumCloudLayers`,
+`pref::CloudsOn` `0x345b78`-`0x345ba4`) and `WaterBlock` (`TessSurface` `0x346a48`, `SurfaceParallax` `0x346a28`,
+`specularMaskTex` `0x346ac0`, `envMapUnderTexture` `0x346ae8`, `envMapOverTexture` `0x346b00`, `UseDepthMask`
+`0x346b3c`, `toggleWireFrame` `0x346bf0`). The 1.4 `WaterBlock` is the Melv May depth-map version (`vendor/Torque-Marble-Blast-Gold/engine/terrain/waterBlock.cc:758` has the same `UseDepthMask` field). That the render functions themselves are unmodified is `HYPOTHESIS`:
+nothing here decompiled `Sky::render` or `fluid::Render` in the binary.
+
+## Sky
+
+- **Parameters** (`script:base/data/missions/world_1.mis:18 "new Sky(Sky)"`): material list `sky_day.dml` (line 22),
+  `visibleDistance` 500 (29), `fogDistance` 300 (30), `fogColor` 0.82 grey (31), `fogVolume1` = `300 0 71` (35),
+  `fogStorm1` 1 (32), `useSkyTextures` 1, `renderBottomTexture` 0, `noRenderBans` 0 (44-46), cloud fields (23-28),
+  `windVelocity` (41; wind is the sim's, not drawn). `$pref::visibleDistanceMod = 1.0`
+  (`script:base/client/defaults.cs:47 "$pref::visibleDistanceMod"`).
+- **Material list** (`sky_day.dml`, converted to `work/converted/data/skies/sky_day.json`): `sky_01` to `sky_05`,
+  `cloud1`, `cloud1`. `Sky::loadDml` (`sky.cc:1214`) takes entries 0 to 5 as the six box faces, entry 6 as the
+  environment map and every entry from the eighth on as a cloud layer (`sky.h:176` `CloudMaterialOffset = 7`). Seven
+  entries, so no cloud layer: `cloudHeightPer` and `cloudSpeed` are inert, and with `renderBottomTexture = 0` only
+  `sky_01` to `sky_05` are drawn (four sides and the top; `cloud1` as face 5 is never drawn). Every other `.dml`
+  in `work/assets/data/skies` has at most seven entries too.
+- **Box.** `calcPoints` (`sky.cc:1162`): radius `visibleDistance * 0.95` = 475, corners at radius over root three
+  (274.2), centred on the camera. Sides run `P[i]`, `P[i+1]` and the matching bottom corners; the top is
+  `P[3], P[2], P[1], P[0]`; `u` runs 0.5/d to 1 - 0.5/d with d the width of face 0 (`sky.cc:1198-1203`). A side's
+  texture is clipped at the lower ban height and its `v` there is `(top - z) / floor(2 * half)` (`sky.cc:865`).
+- **Clear colour.** The sky first fills the viewport with `mRealFogColor`, the fog colour rounded up to 8 bits
+  (`sky.cc:174`, `renderObject` `sky.cc:619`): 210/255, not 0.82.
+- **Fog bans.** `Sky::render` (`sky.cc:682`) with no fog volume around the camera uses heights 0 and 60 and alphas 0
+  (`HORIZON`, `OFFSET_HEIGHT`, `sky.cc:21-22`); a camera under the fog line (the highest volume top, 71) goes through
+  `calcAlphas_Heights` (`sky.cc:777`). `fogStorm1 = 1` makes volume 1 a storm volume, which `Sky::onAdd` starts at
+  percentage 0 (`sky.cc:132`) and nothing changes (no script calls `stormFog`; the only sky calls in
+  `work/scripts/decompiled` are `setWindVelocity`), so the final heights scale to 0 and 60 whatever the camera height
+  and the scene's fog bands add nothing (`factor = ... * percentage`, `sceneState.cc:788`). A ban is a strip from the lower
+  ring (fog colour, alpha 1) to the upper ring (alpha `alphaBan[0]`), a fan on top and four corner fillers
+  (`calcBans` `sky.cc:942`, `renderBans` `sky.cc:981`, filler rotations 0, 90, 270, 180 from the cumulative
+  `glRotatef`). `sky-state.ts` ports it as pure functions with tests.
+- **Seen in the match:** the camera sits about 5 above a bot (z 79 to 88 in world_1), above the fog line, so the
+  default 0/60 bans apply.
+
+## Water
+
+- **Parameters** (`script:base/data/missions/world_1.mis:865 "new WaterBlock(River)"`): position
+  `-112 -592 -6.7925`, scale `512 512 50` (866-868), `UseDepthMask` 1 (869), `water2` as surface and shore texture
+  (870-871), `TessSurface` 50, `TessShore` 60, `SurfaceParallax` 0.5, `FlowRate` 0, `DistortGridScale` 0.1,
+  `DistortMag` 0.05, `DistortTime` 0.5, `ShoreDepth` 20, `DepthGradient` 1, `MinAlpha` 0.03, `MaxAlpha` 1,
+  `specularPower` 6, `envMapIntensity` 0.4 (873-892).
+- **Region.** `fluid::SetInfo` (`fluidSupport.cc:365`): fluid space is the world plus 1024; the block covers fluid x
+  912 to 1424, y 432 to 944 (64 by 64 squares, high-resolution mode) at height `position.z + scale.z` = 43.2075
+  (`waterBlock.cc:123`). The kill volume's top is 43.06
+  (`script:base/data/missions/world_1.mis:903 "new Trigger(KillTrigger)"`: z 23.06 + 20).
+- **Depth maps.** `GenerateDepthTextures` (`waterBlock.cc:180`) samples the terrain at 512 by 512 points over the block and
+  writes an alpha byte per texel: `minAlpha` at or below the water line, a linear ramp to `maxAlpha` at `ShoreDepth`
+  (`DepthGradient` is the exponent's divisor), 255 beyond it; the shore map follows the same ramp and then falls to
+  `minAlpha` by twice the shore depth; a texel over an empty square is 0. None of world_1's empty squares
+  (`script:base/data/missions/world_1.mis:66 "emptySquares"`: runs at squares (32, 134) and (2, 195-197)) lies under the
+  block. The port builds the same maps from the heightfield in `water-depth.ts` (`TerrainBlock::getHeight`, `terrData.cc:421`).
+- **Passes** (`fluid::Render`, `fluidRender.cc:139`, the multi-texture path because `UseDepthMask` is 1): surface
+  texture at `local * TessSurface + distortion`; the same texture rotated 30 degrees; the shore texture at
+  `TessShore`; specular; environment; fog. Each textured pass multiplies its alpha by the depth map's; fog does not. `m_Opacity` is forced
+  to 1 inside this path (`fluidRender.cc:144`), so `surfaceOpacity = 0.75` is not used. `FlowRate` is 0, so the
+  surface does not scroll; the waves, the distortion and the environment swing do move with the clock. Waves lift
+  vertices by `(sin(0.05 X + t) + sin(0.05 Y + t)) * waveMagnitude / 4` (`fluidQuadTree.cc:840`).
+- **Opaque where deep.** The second surface layer has alpha 1 where the depth map is 1 (water2 has no alpha channel:
+  `work/assets/data/textures/water2.png` is RGB), so it replaces the first there: deep water is `water2` rotated 30
+  degrees plus the specular and environment terms plus fog.
+- **The environment map.** The mission sets `envMapTexture = "fps/data/skies/sunset_0007"`
+  (`script:base/data/missions/world_1.mis:893 "envMapTexture"`), a file outside `base/` that no install file matches.
+  The engine's `WaterBlock` has no field of that name: its fields are `envMapOverTexture` and `envMapUnderTexture`
+  (`waterBlock.cc:706-720`; Botzin's table `0x346ae8`, `0x346b00`). `envMapTexture`, `extent`, `floodFill`,
+  `params0` to `params3`, `seedPoints` and `textureSize` (lines 893-901) appear in the executable only inside the
+  editor's default-water template (`0x3922e6`, `0x3a8a45`), which is where an older or editor-only water declared
+  them; the engine ignores them. So the over-water map is unset, and the specular mask (`specularMaskTex`) is unset
+  too. `HYPOTHESIS`: an unset `TextureHandle` binds GL texture 0 (`gTexManager.h:414`, `getGLName` returns 0 for a null
+  handle), which is incomplete and draws as plain white under `GL_MODULATE`, so the environment and specular passes sample white. The port retains this hypothesis and fetches no environment
+  texture; the source-over correction below makes the capture much closer, but does not prove the null texture contents.
+- **Blend state correction (T-087 attempt 2).** `bin:0x607e20` matches the stock dual-texture pass sequence:
+  the specular pass calls `glBlendFunc(0x302, 1)` at `bin:0x60899e`, then the depth texture setup calls
+  `glBlendFunc(0x302, 0x303)` at `bin:0x608ad4` before drawing; the environment pass repeats this at
+  `bin:0x608c62` and `bin:0x608d59`. `bin:0x5b9b49..0x5b9b6a` identifies the function pointer as
+  `glBlendFunc`. Blend state is global, so both draws use source-over, not additive blending. The prior port added
+  these contributions and produced too much blue and brightness. With source-over and the existing null-texture
+  white hypothesis, the matched camera's 9x9 RGB means changed from (154.6,194.0,214.1) to (137.0,167.6,183.4)
+  at (20,520), original (136.4,166.8,181.7); the other samples and capture are in the task attempt log.
+  `bin:0x46a820` returns null for an empty texture name; what GL texture 0 contains remains unverified.
+- **Fog.** Botzin's fog texture builder at `bin:0x5cd890` calls `bin:0x5cd630`, which returns 0 up to the fog
+  distance, 1 beyond the visible distance, and `1 - ((d - fogDistance) * fogScale - 1)^2` between. It calls
+  `bin:0x5df840` for the volume bands, summing each fog band's distance times its factor. The two stock references
+  agree (`Torque-Marble-Blast-Gold/engine/sceneGraph/sceneState.cc:915`, `tge14` `sceneState.cc:934`); in world_1
+  the distances are 300 and 500 and the storm volume has percentage 0 (Sky above). The terrain's stock renderer
+  measures eye-to-vertex distance (`terrRender.cc:306`). The port evaluates this haze per fragment in
+  `world-fog.ts`; the original terrain uses a sampled fog texture and interpolated vertex coordinates. The visible
+  difference was measured in T-089 attempt 2 (next section).
+
+### Fog, held-camera measurement (T-089 attempt 2, 2026-10-31)
+
+- **The formula is unchanged.** `world-fog.ts` already had the cited haze `1 - (1 - clamp((d - 300) / 200))^2`, zero
+  storm volume; it needed only the encoded-space blend above. Evidence that the formula is what the engine runs: the
+  original's 64-float cache at `0x9b25e8` read back as `0.9996, 0.9966, 0.9905, ...` (first sample at d = 496.1 gives
+  `1 - (0.02)^2`) and 0 below 300, and the 64x64 fog bitmap row was `254, 254, 252, 250, 247, ...` down to 0 (alpha =
+  `(haze + volume) * 255`, `bin:0x5cd890`); the rows of the bitmap were all equal (volume term 0 at the camera's height).
+- **A clean fog-off switch, no code patch.** `bin:0x5cd890` is `SceneGraph::buildFogTexture` (stock `sceneGraph.cc:216`):
+  it rebuilds the cache only while `this+9` (`mHazeArrayDirty`, stock `sceneGraph.cc:1051`) is set, then clears it. The
+  per-frame `SceneState` takes its fog distance from the graph's `mFogDistance` (`this+0xa0`; `mVisibleDistance` at
+  `+0xa4`, read as `in_ECX[0x29]` in the decompilation). Writing `mFogDistance := mVisibleDistance` (500.0) and setting
+  the dirty byte makes the game's own code recompute the cache as 0 for every distance up to 500 and rebuild the
+  bitmap alpha as 0; the dirty byte cleared within 5 to 10 ms in all four toggles, the cache and bitmap changed as
+  stated, and writing 300.0 back restored the cache byte for byte. Provenance: `work/t-089/run3/provenance.md`.
+- **Result.** Camera held (400-read mode, eye (-147.07, -254.09, 81.34), forward (0.958, -0.269, -0.100), best pair moved
+  0.03), port at the same camera, f = (fogged - unfogged) / (210 - unfogged):
+
+  | Where (pixel column, rows)                       | original f                | port f                                       |
+  | ------------------------------------------------ | ------------------------- | -------------------------------------------- |
+  | far ridge, x 380, y 336/342/348/354              | 0.81 / 0.67 / 0.33 / 0.14 | 0.78 / 0.66 / 0.33 / 0.15                    |
+  | horizon ridge, x 700, y 354/360/366/372          | 1.00 / 0.93 / 0.75 / 0.56 | 0.99 / 0.94 / 0.75 / 0.57                    |
+  | far terrain and water, x 960, y 372 to 396       | 0.95 to 0.70              | 0.91 to 0.68                                 |
+  | band sums, mid ridge (x 600-760) port / original |                           | 1.02 (four pairs 0.99 to 1.05)               |
+  | band sums, left ridge (x 340-480)                |                           | 1.11 (four pairs 0.60 to 1.11, camera drift) |
+
+  With the first, linear-space blend the same sums read 1.04 and 1.33, and the ramp points were 0.42, 0.22, 0.65. The
+  encoded blend removes that excess (`work/t-089/run3/blend-check.py`).
+
+- **Water and statics are not settled.** On the water at distance 280 to 350 the original reads about 0.1 to 0.2 above
+  the port (x 960, y 414 to 426: 0.29, 0.22, 0.13 against 0.19, 0.01, 0.00), but the on/off frames differ in wave
+  animation by about +-0.1 in f (on/on and off/off pairs, same columns), so this is not proven. `HYPOTHESIS`: the
+  original's water fog is per vertex on its quadtree and a linear interpolation across a tile that spans the 300
+  start rises before the true haze does. No static is farther than 300 in this view (the far tower is nearer, f 0 in both),
+  so the original's static fog (`bin:0x5df920`, per object) is not measured; the port fogs statics through the same node.
+
+### Fog on shapes and water (T-105, 2026-10-31)
+
+Stock checked first: `tsStatic.cc:264-280`, `shapeBase.cc:2412-2435`, `player.cc:3793-3834` and `:3914-3923`,
+`projectile.cc:1193-1201`, `tsShapeInstance.cc:1067-1069`, `fluidQuadTree.cc:897-900`, `fluidRender.cc:763-780`,
+`waterBlock.cc:36-39`. Botzin runs the same code (`work/unpacked/botzin.patch.exe`, all by Ghidra decompilation):
+
+- **Haze function.** `bin:0x5df920` is `SceneState::getHazeAndFog(dist, deltaZ)` (quadratic ramp between `+0x158` and
+  `+0x15c`, scale `+0x160`, then the fog bands), so `bin:0x5df920` is the per-distance haze, not "per object" by itself;
+  the thunk `bin:0x40cc57` is what the render functions call.
+- **Per object, four call sites.** `TSStatic::renderObject` `bin:0x4e11d0` (origin = object transform translation, length at
+  `bin:0x4e145d`, haze `bin:0x4e1490`, `setupFog` with the fog colour at `SceneState+0x148` at `bin:0x4e14e7`);
+  `Projectile::renderObject` `bin:0x4b3be0` (fade 1: `setupFog(fog)`; else `setupFog(0)` and alpha `(1 - fog) * fade`);
+  `Player::renderObject` `bin:0x4a77b0` (string "PlayerRenderPrimary"; zero fog for the controlling player when its
+  first-person flag is set and while a fade value is above 0); `Player::renderMountedImage` `bin:0x4a7250` ("PlayerRenderMounted";
+  the weapon takes the player's amount). Bots in Botzin are `Player`. `TSShapeInstance::setupFog` is `bin:0x644e40`:
+  `fogOn = fogAmount > _DAT_00747f50`, and `bin:0x747f50` holds `0x3c800000` = 1/64; the 8x8 fog bitmap alpha is
+  `255 * fogAmount` (`bin:0x644e40`, 0xff stored via `(int)ROUND(x * 255.0)`; stock truncates, a one-level `HYPOTHESIS` difference).
+  Four more callers of the thunk (`bin:0x480d20`, `0x4c72c0`, `0x4ca840`, `0x4ce0a0`) are not analysed (debris, items, vehicles
+  or `ShapeBase`; not in the match's shapes).
+- **Terrain fog is a texture environment, not a framebuffer blend.** `TerrainRender::renderBlock` is `bin:0x625350`: the
+  multitexture branch sets unit 1 to `GL_DECAL` (`glTexEnvi(0x2300, 0x2200, 0x2101)` at `bin:0x625f79`) with the 64x64 fog
+  texture and per-vertex coordinates (stock `terrRender.cc:1915-1930`, `getFogCoordPair`, `sceneGraph.h:249`); the
+  `glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA)` at `bin:0x626049` (stock `terrRender.cc:1943`, after `glDisable(GL_BLEND)` at
+  `bin:0x626039`) is the setup for the following passes and the non-multitexture fog pass (`bin:0x62697e-0x626a27`); the
+  other `glBlendFunc` calls are `bin:0x625f1d` (`GL_ONE, GL_ZERO`, stock `:1909`), `0x626750`, `0x6267ea`, `0x626ba9`, `0x626c08`,
+  `0x626d70`, `0x626e58`. Both fog paths blend 8-bit encoded values, so the encoded-domain blend of T-089 stands.
+- **Water fog is per vertex, from code.** `fluid::Render` `bin:0x607e20`: the last pass enables the colour array and points it at
+  the vertex struct (`glColorPointer(4, GL_FLOAT, 0x5c, base + 0x34)` at `bin:0x608e5b`), enables blending,
+  `glBlendFunc(0x302, 0x303)` at `bin:0x608e76`, `glDrawElements(GL_TRIANGLES, ...)` at `bin:0x608e90`. The alpha written by
+  `SetupVert` is `getHazeAndFog(eye-to-vertex distance at the flat surface height, surfaceZ - eyeZ)` (stock
+  `fluidQuadTree.cc:897-900`; the `SetupVert` and `FogFunction` bodies themselves are `HYPOTHESIS` from stock: Ghidra lists no
+  water caller of the thunk). A 32-unit block (`m_Step[4]`) wholly beyond 150 units has level of detail 0 and is four triangles
+  over its corners and centre (`fluidQuadTree.cc:35-42, 781-804`), and any block with haze is such a block, so the fog alpha is
+  that five-vertex interpolation (`world-fog-water.ts`).
+- **Port.** `world-fog-shapes.ts` gives each marked holder (statics, bots with their weapon, projectiles) a per-object uniform of its
+  origin; `installFog` uses the origin's distance and the 1/64 cut-off for them and the per-fragment distance for everything else
+  (terrain, foliage). The water's pass 6 uses `waterBlockHazeNode`. Tests: `world-fog.test.ts` (cut-off at 1/64 and the haze values,
+  fog origin lookup, block interpolation on vertices, edges and the centre).
+
+**Held-camera measurement** (two Proton launches, `work/t-105/run1`, `run2`; provenance `work/t-105/provenance.md`). The world_1
+spawns are all within 300 units of every `TSStatic` (computed from the mission), so no static is farther than 300 from any
+camera that a match offers; the equivalent test writes the fog start instead (`mFogDistance := 0`, then 180) and compares with
+the port at `?debug&fogstart=`. f = (fogged - unfogged) / (210 - unfogged), 7x7 means.
+
+| Object (fog start 0, run1; static pixels, 7x7) | original f (std over pixels) | port f (std)  |
+| ---------------------------------------------- | ---------------------------- | ------------- |
+| moai, interior 10x20 px                        | 0.454 (0.012)                | 0.449 (0.013) |
+| near bridge deck, 20x7 px                      | 0.421 (0.005)                | 0.418 (0.005) |
+| moai, lower 12x12 px                           | 0.443 (0.005)                | 0.439 (0.005) |
+| far platforms, 13x5 px (edge pixels included)  | 0.411 / 0.398 (0.084)        | 0.421 (0.073) |
+
+**Correction (2026-10-31, T-105 independent review):** the object labels in this table don't match the patches
+measured. At fog start 0 (run1) the moai (63.9 units) reads 0.238 original / 0.238 port and the woodbridge deck (56.0
+units) 0.209–0.211 / 0.210, both equal to the haze at the object origin's distance within 0.002. The conclusion
+(per-object fog, port within 0.005) stands; see `docs/mail/T-105.md`.
+
+The original's f is constant across a static's pixels (std 0.005 on interior patches), which a per-fragment fog would not be, and the
+port's per-object amount matches it within 0.005 on three statics (two original frames each). Terrain in the same pair agrees
+within 0.01 on every cell of a 15x15 grid where f > 0.5 (rows y 320 to 380: 0.99/0.98 ... 0.79/0.79).
+
+Water (run2, fog start 180, camera held, water at 170 to 231 units; 17 fog-free frames against 5 start-180 frames, because each
+frame is another wave phase and the pairs are not phase-matched): original / port f by distance bin 150-180 0.034/0.040,
+180-195 0.109/0.095, 195-210 0.184/0.177, 210-225 0.247/0.250, 225-240 0.311/0.302; leave-one-out spread of the original 0.02
+to 0.05. Single pairs scatter from -0.16 to +0.36, so a pair needs a held water clock, which the original does not offer
+(`SECONDS` is `Sim::getCurrentTime()`, `fluid.h:74`; a phase match by shot timestamps was tried and did not separate matched from
+unmatched pairs, mean |difference| 7 against 10). The water's per-vertex interpolation and the per-fragment haze differ by at
+most 0.03 anywhere in these views (and by 0.03 to 0.02 at the T-089 water pixels, from the model), so the measurement cannot tell
+them apart; the code evidence above is what settles per vertex. T-089's "original 0.1 to 0.2 above the port" at 280 to 350 is
+inside this phase noise and is not explained by block interpolation (model values 0.0 to 0.03 there).
+
+**Water at 280 to 353 units, phase-averaged (T-105 attempt 2, `work/t-105/run3`).** A spawn that sees far water: eye
+(-157.99, -273.94, 79.57), forward (0.933, -0.345, -0.105), game spawn "Brave River", yaw 110 and pitch -6 by mouse steering. The
+water reaches 353 units at most in this view (heightfield march of every spawn and yaw: no view of world_1 has more than about 1% of
+its rays on water beyond 280, and none beyond 353 here), so 280 to 450 is covered up to 353 only. The original's wave clock cannot be
+held (`SECONDS` is `Sim::getCurrentTime()`, `fluid.h:74`), and single on/off pairs scatter from -0.8 to +0.56 per bin. So the original is
+phase-averaged (12 fog-start-300 frames against 13 fog-off frames, camera held to 0.3, drift of each frame at most 0.1) and the port is
+phase-matched (8 fed-time phases, each with the same phase fog on and off, `?debug&fogstart=500` for off; the water clock is now the
+match clock, below). f = Σ(on - off) / Σ(210 - off), 7x7 means, median over water pixels of the bin that are in both
+images' water masks (denominator above 45):
+
+| distance bin | original f (split halves) | port f (phase range) | per fragment | per vertex (model) | pixels |
+| ------------ | ------------------------- | -------------------- | ------------ | ------------------ | ------ |
+| 280 to 300   | 0.017 (0.033, 0.004)      | 0.018 (0.013-0.024)  | 0.000        | 0.011              | 949    |
+| 300 to 320   | 0.094 (0.110, 0.081)      | 0.113 (0.104-0.121)  | 0.091        | 0.094              | 786    |
+| 320 to 340   | 0.254 (0.266, 0.243)      | 0.271 (0.265-0.278)  | 0.270        | 0.270              | 566    |
+| 340 to 360   | 0.398 (0.404, 0.393)      | 0.388 (0.368-0.409)  | 0.396        | 0.393              | 181    |
+
+The port is within 0.019 of the original in every bin (the original's own half-to-half spread is up to 0.03). The first bin is where
+per vertex and per fragment differ (haze 0.011 against 0.000, because the 300-unit start lies inside a 32-unit block): the original
+reads 0.017, on the per-vertex side, which agrees with the code evidence (`bin:0x607e20` colour array) without proving it.
+
+**High-haze terrain residual (T-089 review, 0.03 to 0.06 low where f > 0.75): explained from code, half modelled.** Botzin's terrain is the
+stock level-of-detail renderer. Evidence: `pref::Terrain::screenError` is registered in `bin:0x61f800` (`TerrainRender::init`) on
+`DAT_009ba48c` with default `_DAT_00722820` = `0x40800000` = 4.0 (stock `terrRender.cc:152`, also `$pref::Terrain::screenError = "4"` in the
+prefs); `bin:0x6258dd..0x62591e` in `renderBlock` computes `mPixelError = 1 / dglProjectRadius(mScreenError, 1)` (stock `terrRender.cc:1788`,
+1e-6 below 0.001, `bin:0x72165c`) into `DAT_009b4f00`; `bin:0x620010` (read of that cell at `bin:0x620152`) is
+`TerrainRender::emitTerrChunk` with the stock subdivision loop (`heightDeviance[sub] * 1/32 / mPixelError`, clamp 0.75
+`_DAT_00722ea8`, grow factor divisor 0.25, level -1 below distance 1; stock `terrRender.cc:426-458`). `mPixelError` is 1/128 at a
+1024-wide viewport and 90 degree horizontal FOV, so the allowed height error is 0.0078 per unit of distance, 3.5 units at 450. Every
+chunk of 4 by 4 squares is drawn at level 2 (one fan around the centre) when its deviation is below that: of the block's 4096 chunks
+(those beyond the visible distance included) 3921 are level 2, 55 level 1, 31 level 0 and 89 full resolution from the T-089 camera. A lowered ridge moves a grazing ray's hit away from the camera.
+`work/t-105/lod/lodmodel.py` rebuilds the chunk levels from `world_1.ter` (stock `terrData.cc:1388-1433` deviations), builds the
+fan surface per level, and ray-marches both it and the full mesh the port draws from the T-089 camera for every patch of the
+original/port f map: where f > 0.6 and the port is not fogged by a static, the full-mesh model matches the port within 0.01 (median), and the LOD
+model's f shift against the original-minus-port residual has correlation 0.88 over the 13 patches at x >= 900 (distance 380 to 420; the model moves the hit
+2 to 5 units farther, +0.008 in f on average against a measured +0.016, rms residual 0.009 against 0.017) and none at x < 900 (15 patches,
+measured +0.002, model -0.003). Not modelled: the chunk edge points between different levels and the grow-factor morph (stock
+`terrRender.cc:718-836`), the original's eye jitter of 0.2 units. Every patch with f > 0.75 in this analysis is within 0.03 of the original after
+the invalid ones (static, no terrain hit) are excluded; the rows `x 380, y 336-354` and `x 700, y 354-372` of the T-089 table are within
+0.03. The port draws the full mesh and does not port the chunk levels: that is a per-frame chunk selection, edge fixing and morph (a
+terrain-renderer task), for a gain of about 0.01 in f at 400 to 450 units. Recorded; not ported here.
+
+**T-087 water point (560, 420).** The 6.5-step "drift" was the port's wave phase: six identical captures of the port gave R
+143.6, 136.1, 136.9, 129.9, 130.8 and 141.9 (mean (136.5, 167.8, 183.5) against the original (135.0, 165.5, 180.8)); the haze
+there is 0 (drawn as colour) and the terrain changes of T-102 to T-104 play no part. The cause was `match-engine.ts` feeding the water the frame
+loop's wall-clock seconds even with `clock=manual`. **Fixed (T-105 attempt 2):** `water-clock.ts` `animationSeconds` takes the match driver's
+fed milliseconds under `clock=manual` (and the frame timestamp otherwise); three loads of the same camera at `clock=manual` now render pixel-identical
+(`work/t-105/clock/c0..c2.png`, no differing pixel; (560, 420) = (137, 168, 183) every time, original (135.0, 165.5, 180.8)). `match.advance(ms)` moves
+the water phase on purpose; `match.capture(seconds)` still sets it. See `docs/mail/T-105.md`.
+
+## How the port differs, on purpose
+
+- **Framebuffer space.** The original blends each pass into an 8-bit sRGB-encoded framebuffer. three.js composites in a
+  linear half-float target and encodes at the end (`Renderer.needsFrameBufferTarget`, three r186). The water
+  composes its six passes in the encoded domain in the shader and converts once, as a premultiplied blend; opaque water
+  preserves the pass blend domain, while translucent shallows approximate it. The fog bans blend in linear space.
+- **Per fragment, not per vertex, except fog.** UVs, specular and environment are per vertex in the original on a quadtree
+  of up to 5 levels of detail (`fluidQuadTree.cc`); the port draws a regular 128 by 128 grid (4-unit vertices, the
+  original's finest step) and evaluates them per fragment. The fog alone follows the original's vertices (32-unit blocks,
+  corners and centre, `world-fog-water.ts`).
+- **World fog blending.** Fixed in T-089 attempt 2: the world fog node now encodes the lit colour, mixes it with the
+  encoded fog colour by the haze and decodes (`installFog`, `renderer/world-fog.ts`), as the original's framebuffer blend
+  does. The first version mixed in linear light and measured too much haze in the middle of the ramp (see "Fog, held-camera
+  measurement"). The per-fragment curve still does not reproduce the original's 64-by-64 fog texture sampling and vertex
+  interpolation (`bin:0x5cd890`, stock `terrRender.cc:306`).
+- **No eye warp.** The original flattens the surface near the camera (`SetupVert`, `fluidQuadTree.cc:845-887`); the
+  match camera in world_1 stays far above the surface (camera z 79 to 88 against 43.2; `HYPOTHESIS` for the whole match), and the port
+  does not draw the underside (the original culls by `EyeSubmerged`, `fluidRender.cc:133`).
+- **Sky clip seam.** The sky's side texture `v` after the lower-ban clip differs from the original's by under 0.002.
+- **World fog.** The world materials use the same scene fog node (marked statics, bots, weapons and projectiles by their
+  origin's distance, T-105); the sky retains its own fog passes and the water its per-vertex pass.
+
+- **Water clock.** Under `clock=manual` the water, its distortion and the sky objects' clips read the fed match time (`water-clock.ts`), not the page's
+  wall clock; in play they follow the frame timestamp. The original's water runs on `Sim::getCurrentTime()` and cannot be held for a capture.
+- **Terrain level of detail.** The original draws chunk levels (stock `emitTerrChunk`, `bin:0x620010`, screen error 4); the port draws the full mesh. The
+  difference is a 2 to 5 unit hit-distance shift on far ridges, about 0.01 in fog f (above).
+
+## Open
+
+- `HYPOTHESIS`: the render functions in the binary match stock 1.4 (not decompiled).
+- `HYPOTHESIS`: null-texture binding draws white (see above).
+- The orientation of the box faces follows the engine code (`P[i]` to `P[i+1]`, `u` increasing). The sun disc in
+  `sky_01.png` (right of centre) lies on the south-east side of the box by that mapping while the `Sun` object's
+  direction (`script:base/data/missions/world_1.mis:54 "direction"`) points the light from the south-west; a capture
+  of the original settles which is right.

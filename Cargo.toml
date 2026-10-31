@@ -1,0 +1,79 @@
+# Cargo workspace for every Rust crate in the repository (ADR 0007). Each crate also has a package.json, so pnpm
+# and Turbo run its gates like any other workspace. Lints live here once, in [workspace.lints]: the Rust
+# counterpart of @botzin/eslint-config. Every crate opts in with `[lints] workspace = true`.
+[workspace]
+members = ["packages/rollback-gate", "packages/terrain", "packages/movie", "packages/ballistics-ref", "packages/damage-ref", "packages/determinism-spike", "packages/hello-wasm", "packages/one-module-spike", "packages/codec-rs", "packages/rollback-snapshot-spike", "tooling/asset-pack", "tooling/cite-check", "tooling/content-import", "tooling/trace-capture", "packages/log-rs", "packages/log-wasm-demo", "packages/game-schema", "packages/snapshot", "packages/sim", "packages/input-codec", "packages/dts-collision", "tooling/portability-scan", "apps/relay"]
+# Bare `cargo` at the root (the pre-commit `rust-gate lint`, which also checks wasm32) skips apps/relay: it is a
+# host-only tokio server with its own host-only gates (docs/architecture/workspaces.md, Deviations).
+default-members = ["packages/rollback-gate", "packages/terrain", "packages/movie", "packages/ballistics-ref", "packages/damage-ref", "packages/determinism-spike", "packages/hello-wasm", "packages/one-module-spike", "packages/codec-rs", "packages/rollback-snapshot-spike", "tooling/asset-pack", "tooling/cite-check", "tooling/content-import", "tooling/trace-capture", "packages/log-rs", "packages/log-wasm-demo", "packages/game-schema", "packages/snapshot", "packages/sim", "packages/input-codec", "packages/dts-collision", "tooling/portability-scan"]
+resolver = "3"
+
+[workspace.package]
+edition = "2024"
+publish = false
+rust-version = "1.99"
+
+[workspace.lints.rust]
+# Documentation is mandatory, as JSDoc is in TypeScript.
+missing_docs = "deny"
+# `unsafe` only at FFI boundaries, opted into per item with #[expect(unsafe_code, reason = "...")].
+unsafe_code = "deny"
+unsafe_op_in_unsafe_fn = "deny"
+unreachable_pub = "deny"
+unused_qualifications = "deny"
+unused_results = "deny"
+# Added in the independent review (T-023): the rustc counterparts of no-unused-vars and no-useless casts, and the
+# edition-idiom group (elided lifetimes in paths). Like ESLint's unused-code rules, they catch dead code early.
+redundant_lifetimes = "deny"
+rust_2018_idioms = { level = "deny", priority = -1 }
+trivial_casts = "deny"
+trivial_numeric_casts = "deny"
+unused_lifetimes = "deny"
+unused_macro_rules = "deny"
+
+[workspace.lints.rustdoc]
+bare_urls = "deny"
+broken_intra_doc_links = "deny"
+invalid_codeblock_attributes = "deny"
+invalid_html_tags = "deny"
+invalid_rust_codeblocks = "deny"
+missing_crate_level_docs = "deny"
+private_intra_doc_links = "deny"
+redundant_explicit_links = "deny"
+unescaped_backticks = "deny"
+
+[workspace.lints.clippy]
+all = { level = "deny", priority = -1 }
+pedantic = { level = "deny", priority = -1 }
+# Chosen `restriction` lints. Each one closes a gap that review alone would have to catch.
+allow_attributes = "deny"
+allow_attributes_without_reason = "deny"
+dbg_macro = "deny"
+exit = "deny"
+expect_used = "deny"
+get_unwrap = "deny"
+indexing_slicing = "deny"
+missing_docs_in_private_items = "deny"
+multiple_unsafe_ops_per_block = "deny"
+panic = "deny"
+panic_in_result_fn = "deny"
+print_stderr = "deny"
+print_stdout = "deny"
+string_slice = "deny"
+todo = "deny"
+undocumented_unsafe_blocks = "deny"
+unimplemented = "deny"
+unnecessary_safety_comment = "deny"
+unnecessary_safety_doc = "deny"
+unreachable = "deny"
+unwrap_in_result = "deny"
+unwrap_used = "deny"
+
+[profile.release]
+# T-026 (ADR 0007, H2): Rust panics abort. rustc enables legacy wasm exceptions on wasm32-unknown-emscripten
+# unless the crate builds with panic=abort; abort keeps the module free of Rust unwinding and independent of
+# Torque's C++ exception flags (the engine uses none). See docs/research/wasm-linkage.md.
+panic = "abort"
+codegen-units = 1
+lto = true
+opt-level = "s"

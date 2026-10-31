@@ -1,0 +1,608 @@
+//! The real projectile stepper (T-047): launch, per-tick flight, impact, explosion and removal.
+//!
+//! [`BallisticFlight`] implements [`ProjectileStep`] over the verified references ported into this crate:
+//! [`crate::ballistics`] (charge, launch velocity, the `MissionArea` counter clamp and the flight tick of
+//! `bin:0x4b5a90`, T-037/T-071) and [`crate::damage_model`] (radius search, coverage, falloff, armour step and the
+//! dead threshold, T-038). The stepper holds nothing: a projectile's position, velocity, counter and
+//! explosion time live in [`ProjectileState`], so a rollback of [`MatchState`] restores everything
+//! (INV-NET-002, INV-DATA-001).
+//!
+//! What a shot does, in the original's order:
+//!
+//! 1. `WeaponImage::onFire` (`script:base/server/weapon.cs:95`) takes the muzzle point and vector, and
+//!    `shootFrom` (`:148`) launches `front x (muzzleVelocity x lastPower) + shooterVelocity x velInheritFactor` from
+//!    `base - 0.05 x front` (`:127 "VectorScale(%front, -0.05)"`, `:155`).
+//! 2. Each tick: counter up, `MissionArea` clamp, lifetime check, gravity, wind and drag, and a segment cast
+//!    (`bin:0x4b5a90`). An armed hit moves the shell to `hit + 0.1 x normal`, zeroes its velocity and explodes
+//!    (`Projectile::onCollision` then `explode`; `onExplode` runs `radiusDamage`,
+//!    `script:base/server/weapon.cs:237`).
+//! 3. The exploded shell stays hidden and is deleted [`DELETE_WAIT_MS`] later; the deletion runs
+//!    `ProjectileData::onRemove`, which ends the turn (`:206`).
+//!
+//! Not modelled (each `HYPOTHESIS` or open task): a bounce before arming (`SingleCannon` has `armingTicks 0`),
+//! spread for volleys, `DoubleDamage`, shield drones and decoys.
+
+use std::cell::Cell;
+
+use botzin_game_schema::common::{SimMs, Vec3};
+use botzin_game_schema::content::MissionArea;
+use botzin_game_schema::snapshot::GameEvent;
+use botzin_game_schema::state::{
+    ActionPlayback, ActionThread, Life, MatchState, ProjectileState, WindState,
+};
+use botzin_log::Value;
+
+use crate::access::{alloc_entity_id, bot, bot_mut, client};
+use crate::ballistics::{
+    FlightTick, MissionBounds, ProjectileState as FlightState, TickEnvironment, ballistic_tick,
+    flight_tick, launch_velocity, next_counter,
+};
+use crate::damage::{DamageKind, apply_damage};
+use crate::damage_model::{
+    Explosion, WorldBox, explosion_coverage, radius_damage, script_f32, velocity_after_impulse,
+};
+use crate::error::SimError;
+use crate::events::TickEventKind;
+use crate::muzzle_rig;
+use crate::projectile::{ProjectileStep, RemovedProjectile, Shot};
+use crate::tick::Ctx;
+use crate::trace;
+use crate::world::{WorldHit, WorldQuery};
+
+/// How long an exploded projectile stays before it is deleted, in milliseconds. Recovered (T-086 (b)):
+/// `Projectile::explode` (`bin:0x4b5360`) posts an `ObjectDeleteEvent` (class vtable `bin:0x727b0c`, object size `0x14`)
+/// for `Sim::getCurrentTime() + 0x1f4` (`bin:0x4b548f add eax,0x1f4`, `Sim::postEvent` `bin:0x450020`), the same 500 ms
+/// as stock `DeleteWaitTime` (`vendor/tge14/.../projectile.cc:664`, `projectile.h:128`). The event's `process` is
+/// `deleteObject`, which runs `Projectile::onRemove` (`bin:0x4b1cf0`) and, through it, `ProjectileData::onRemove`. The
+/// golden trace `work/traces/t-005-run3/events.txt` has the five deletions: each `event_post` of that class is
+/// 500 ms after the sim time of the frame the shell exploded in, and the shell is removed from the process list in
+/// the tick the event runs.
+pub const DELETE_WAIT_MS: u32 = 500;
+
+/// The projectile object's velocity drag coefficient (object `+0x68c`). `HYPOTHESIS` for its source: it reads
+/// `0.1` in all 8 golden shots, including the 215-tick arc, so it is taken as a constant.
+const DRAG: f32 = 0.1;
+/// Object `+0x690`, subtracted from the gravity term; reads `0` in all 8 golden shots.
+const GRAVITY_REDUCTION: f32 = 0.0;
+/// Object `+0x6ac`, the gravity scale; reads `1` in all 8 golden shots.
+const GRAVITY_SCALE: f32 = 1.0;
+
+/// How far behind the muzzle point a projectile starts (`script:base/server/weapon.cs:127 "VectorScale(%front,
+/// -0.05)"`).
+const START_BACK: f32 = 0.05;
+
+/// The muzzle vector for a body heading `yaw` and aim elevation `pitch` (radians): Torque's yaw 0 faces +Y and
+/// turns counter-clockwise; the golden aims `(0, cos p, sin p)` at yaw 0 (`work/traces/t-054-golden-2`, aim
+/// `0 0.6967 -0.7173` for pitch -45.8 degrees).
+#[must_use]
+pub fn aim_vector(yaw: f32, pitch: f32) -> Vec3 {
+    let (sin_yaw, cos_yaw) = yaw.sin_cos();
+    let (sin_pitch, cos_pitch) = pitch.sin_cos();
+
+    [-sin_yaw * cos_pitch, cos_yaw * cos_pitch, sin_pitch]
+}
+
+/// The muzzle point (`%obj.muzzlePoint`) of a bot at `position` with body heading `yaw` and aim elevation `pitch`
+/// (positive up): the model-space position of the cannon's `muzzlepoint` node, `bin:0x4a5e30` through
+/// `bin:0x4d1fe0` and `bin:0x4d29c0` (T-086 (a), `muzzle_rig`), turned with the heading. The bot's head pitch
+/// is the negative of the elevation. This is the pose of a bot that plays `root`/`look`, as in every golden capture
+/// (`equipPlayer` and `mountImage` do not touch the animation); see [`muzzle_point_after_equip_item`] for the other.
+#[must_use]
+pub fn muzzle_point(position: Vec3, yaw: f32, pitch: f32) -> Vec3 {
+    place_muzzle(position, yaw, muzzle_rig::muzzle_offset(-pitch))
+}
+
+/// The muzzle point of a bot from its own action thread (T-086 (a)): `root` at the position `ticks` server ticks after the thread was
+/// last set to 0, or the static `shotrifleroot` pose. `Player::updateAnimation` advances the thread by `TickSec` on every server
+/// tick (`bin:0x4b054a`), so the position is `ticks x 0.032 / 10.0333` (`muzzle_rig::root_thread_position`). The original reads the muzzle
+/// during `Power -> StartFire` after the current player update's `updateAnimation` (`bin:0x4c53c9`, `bin:0x4b054a`; T-101 capture). The sim
+/// retains that sample in `ImageState` until the later `onFire` callback (T-101).
+#[must_use]
+pub fn muzzle_point_for_thread(
+    position: Vec3,
+    yaw: f32,
+    pitch: f32,
+    action: &ActionThread,
+) -> Vec3 {
+    place_muzzle(
+        position,
+        yaw,
+        muzzle_rig::muzzle_offset_for(
+            action.pose,
+            -pitch,
+            muzzle_rig::root_thread_position(action.ticks),
+        ),
+    )
+}
+
+/// The muzzle at the engine's stored action-thread position, including the cyclic clamp after a root switch.
+#[must_use]
+pub fn muzzle_point_for_playback(
+    position: Vec3,
+    yaw: f32,
+    pitch: f32,
+    action: &ActionThread,
+    playback: &ActionPlayback,
+) -> Vec3 {
+    place_muzzle(
+        position,
+        yaw,
+        muzzle_rig::muzzle_offset_for(action.pose, -pitch, f64::from(playback.position)),
+    )
+}
+
+/// [`muzzle_point`] for a bot whose player pressed the weapon key: `serverCmdEquipItem` (`script:base/server/game.cs:1190`)
+/// runs `Player::equipItem` (`script:base/server/player.cs:1445`), which switches the action thread to `shotrifleroot` and
+/// the arm thread to `shotriflelook` (`player.cs:1511-1512`; `SingleCannon`'s `itemType` is `rifle`,
+/// `script:base/server/weapons/singlecannon.cs:250`). That pose has no idle motion, so the point follows from the shapes alone;
+/// it sits about 0.65 units higher than the `root` pose at level aim. No golden capture covers it, so it is checked only
+/// against an independent forward kinematics in numpy (`work/t-086/cmp3.py`); the sim does not track whether a bot
+/// pressed the key and keeps [`muzzle_point`]. Checked against a capture of the original since attempt 3
+/// (`tests/muzzle_phase_golden.rs`, two shots at 0.0003 units, and `t-005-run3` shot 1).
+#[must_use]
+pub fn muzzle_point_after_equip_item(position: Vec3, yaw: f32, pitch: f32) -> Vec3 {
+    place_muzzle(
+        position,
+        yaw,
+        muzzle_rig::muzzle_offset_for(muzzle_rig::ActionPose::ShotRifle, -pitch, 0.0),
+    )
+}
+
+/// An offset in the bot's own axes (x right, y forward, z up) turned with the heading and added to its position.
+fn place_muzzle(position: Vec3, yaw: f32, offset: Vec3) -> Vec3 {
+    let (sin_yaw, cos_yaw) = yaw.sin_cos();
+    let [right, forward, up] = offset;
+    let [x, y, z] = position;
+
+    [
+        x + right * cos_yaw - forward * sin_yaw,
+        y + right * sin_yaw + forward * cos_yaw,
+        z + up,
+    ]
+}
+
+/// The projectile stepper of the MVP: ballistic flight, terrain and static collision through `WorldQuery`,
+/// radius damage and push on impact. A unit value; everything it needs is in the arguments.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct BallisticFlight;
+
+/// The wind vector a projectile feels: `Sky.setWindVelocity(VectorScale(%dir, %ST))` (`script:base/server/game.cs:1498
+/// "%wind = VectorScale(%dir, %ST)"`). `VectorScale` multiplies in `f32` and returns a `"%g"` string, which the engine
+/// parses into the sky's vector (`bin:0x60b100`, sky `+0xed8`); the golden traces' winds are exactly such values
+/// (T-086 (d)).
+fn wind_vector(wind: &WindState) -> Vec3 {
+    let speed = f32::from(wind.speed);
+
+    wind.direction
+        .map(|component| script_f32(component * speed))
+}
+
+/// The `MissionArea` as the projectile tick reads it: signed integer rectangle plus the lower z plane
+/// (`bin:0x497b60`). The mission file stores whole numbers (`Area = "-232 -480 384 384"`).
+fn mission_bounds(area: &MissionArea) -> MissionBounds {
+    /// A mission-file whole number as the engine's `i32`.
+    #[expect(
+        clippy::cast_possible_truncation,
+        reason = "the area rectangle holds whole numbers within a few thousand units"
+    )]
+    const fn whole(value: f32) -> i32 {
+        value as i32
+    }
+    let [x, y, width, height] = area.area;
+
+    MissionBounds {
+        rect: [whole(x), whole(y), whole(width), whole(height)],
+        bottom: area.bottom,
+    }
+}
+
+impl ProjectileStep for BallisticFlight {
+    /// Launches the volley of `shot` from the shooter's muzzle: every projectile gets the launch velocity of
+    /// `shootFrom` at the charge the trigger release recorded; one launches every `shot_interval_ms`
+    /// (`schedule(%i * %shotInterval, "shootFrom", ...)`), so a later one is pending until its time. The
+    /// shooter's velocity at the fire tick stands in for its velocity at each later launch. Spread
+    /// (`spreadPitch`, `spreadYaw`) is not modelled.
+    fn fire(
+        &self,
+        ctx: &mut Ctx<'_>,
+        state: &mut MatchState,
+        shot: &Shot,
+        now: SimMs,
+    ) -> Result<(), SimError> {
+        let weapon = ctx
+            .content
+            .weapons
+            .get(&shot.weapon_id)
+            .ok_or_else(|| SimError::UnknownWeapon(shot.weapon_id.clone()))?;
+        let shooter = bot(state, shot.bot_id).ok_or(SimError::Dangling {
+            kind: "bot",
+            id: shot.bot_id,
+        })?;
+        let sample = shot.muzzle_sample.ok_or(SimError::Dangling {
+            kind: "muzzle sample",
+            id: shot.bot_id,
+        })?;
+        let front = sample.vector;
+        let base = sample.point;
+        let [bx, by, bz] = base;
+        let [fx, fy, fz] = front;
+        let position = [
+            bx + fx * -START_BACK,
+            by + fy * -START_BACK,
+            bz + fz * -START_BACK,
+        ];
+        let velocity = launch_velocity(
+            front,
+            shot.last_power,
+            shooter.velocity,
+            weapon.projectile.muzzle_velocity,
+            weapon.projectile.vel_inherit_factor,
+        );
+
+        for index in 0..shot.projectiles {
+            let id = alloc_entity_id(state);
+            let delay = u32::from(index).saturating_mul(shot.shot_interval_ms);
+
+            state.projectiles.push(ProjectileState {
+                id,
+                weapon_id: shot.weapon_id.clone(),
+                owner_client: shot.client_id,
+                owner_bot: shot.bot_id,
+                position,
+                velocity,
+                spawned_at_ms: now.saturating_add(delay),
+                counter: 0,
+                exploded_at_ms: None,
+                follow: shot.follows && index + 1 == shot.projectiles,
+            });
+        }
+        Ok(())
+    }
+
+    /// Advances every launched projectile by one tick, in state order: flight, impact, the radius damage of an
+    /// explosion, and the deletion of an exploded or expired shell. Returns the removed projectiles.
+    fn step(
+        &self,
+        ctx: &mut Ctx<'_>,
+        state: &mut MatchState,
+        now: SimMs,
+    ) -> Result<Vec<RemovedProjectile>, SimError> {
+        let content = ctx.content;
+        let map = content
+            .maps
+            .get(&state.map_id)
+            .ok_or_else(|| SimError::UnknownMap(state.map_id.clone()))?;
+        let shared = TickContext {
+            now,
+            area: Some(mission_bounds(&map.mission_area)),
+            wind: wind_vector(&state.wind),
+        };
+        let ids: Vec<u32> = state
+            .projectiles
+            .iter()
+            .map(|projectile| projectile.id)
+            .collect();
+        let mut removed = Vec::new();
+
+        for id in ids {
+            let Some(current) = state
+                .projectiles
+                .iter()
+                .find(|projectile| projectile.id == id)
+                .cloned()
+            else {
+                continue;
+            };
+
+            if current.spawned_at_ms > now {
+                continue;
+            }
+            let (advance, direct) = tick_projectile(ctx, state, &current, &shared)?;
+
+            match advance {
+                Advance::Gone => {
+                    state.projectiles.retain(|projectile| projectile.id != id);
+                    removed.push(RemovedProjectile {
+                        id,
+                        follow: current.follow,
+                        weapon_id: current.weapon_id.clone(),
+                        owner_client: current.owner_client,
+                        owner_bot: current.owner_bot,
+                    });
+                }
+                Advance::Moved(next) => store(state, next),
+                Advance::Exploded(next) => {
+                    store(state, next.clone());
+                    if let Some(bot_id) = direct {
+                        let def = &ctx
+                            .content
+                            .weapons
+                            .get(&next.weapon_id)
+                            .ok_or_else(|| SimError::UnknownWeapon(next.weapon_id.clone()))?
+                            .projectile;
+                        let source = client(state, next.owner_client).map(|owner| owner.id);
+                        apply_damage(
+                            state,
+                            ctx,
+                            now,
+                            bot_id,
+                            source,
+                            f64::from(def.direct_damage),
+                            &def.damage_type,
+                            DamageKind::Direct,
+                        )?;
+                    }
+                    explode(ctx, state, now, &next)?;
+                }
+            }
+        }
+        Ok(removed)
+    }
+}
+
+/// What every projectile of one tick shares.
+#[derive(Clone, Copy)]
+struct TickContext {
+    /// The tick's simulation time.
+    now: SimMs,
+    /// The `MissionArea` the counter clamp reads.
+    area: Option<MissionBounds>,
+    /// The wind vector.
+    wind: Vec3,
+}
+
+/// One tick of one launched projectile (`Projectile::processTick`, `bin:0x4b5a90`): the counter, the
+/// `MissionArea` clamp and the lifetime check come first; an exploded shell only waits for its delete event; a
+/// flying one integrates and casts (`ballistics::flight_tick`).
+fn tick_projectile(
+    ctx: &Ctx<'_>,
+    state: &MatchState,
+    current: &ProjectileState,
+    shared: &TickContext,
+) -> Result<(Advance, Option<u32>), SimError> {
+    let def = &ctx
+        .content
+        .weapons
+        .get(&current.weapon_id)
+        .ok_or_else(|| SimError::UnknownWeapon(current.weapon_id.clone()))?
+        .projectile;
+    // `lifetime` and `armingDelay` are milliseconds in the datablock and ticks in the object
+    // (`bin:0x4b5a90+0x368`, `+0x36c`; 15000 ms is 468 ticks in the golden traces).
+    let tick_ms = ctx.content.ruleset.tick_ms;
+    let lifetime = def.lifetime_ms / tick_ms;
+    let arming = def.arming_delay_ms / tick_ms;
+    let TickContext { now, area, wind } = *shared;
+
+    if let Some(at) = current.exploded_at_ms {
+        let counter = next_counter(current.counter, lifetime, area, current.position);
+
+        return Ok((
+            if now >= at.saturating_add(DELETE_WAIT_MS) || counter >= lifetime {
+                Advance::Gone
+            } else {
+                Advance::Moved(ProjectileState {
+                    counter,
+                    ..current.clone()
+                })
+            },
+            None,
+        ));
+    }
+    let ballistic = def.is_ballistic;
+    let env = TickEnvironment {
+        gravity_modifier: if ballistic { def.gravity_mod } else { 0.0 },
+        gravity_scale: GRAVITY_SCALE,
+        gravity_reduction: GRAVITY_REDUCTION,
+        wind_modifier: if ballistic { def.wind_mod } else { 0.0 },
+        wind,
+        drag: if ballistic { DRAG } else { 0.0 },
+    };
+    let flying = FlightState {
+        position: current.position,
+        velocity: current.velocity,
+    };
+    let moved = |to: FlightState, counter: u32| {
+        Advance::Moved(ProjectileState {
+            position: to.position,
+            velocity: to.velocity,
+            counter,
+            ..current.clone()
+        })
+    };
+
+    let world = ProjectileWorld {
+        world: ctx.world,
+        state,
+        content: ctx.content,
+        owner: (current.counter < 7).then_some(current.owner_bot),
+        hit: Cell::new(None),
+    };
+    let advance = match flight_tick(&world, flying, env, current.counter, lifetime, arming, area) {
+        FlightTick::Flying { state: to, counter } => moved(to, counter),
+        FlightTick::Expired { .. } => Advance::Gone,
+        FlightTick::Impact { point, counter, .. } => Advance::Exploded(ProjectileState {
+            position: point,
+            velocity: [0.0; 3],
+            counter,
+            exploded_at_ms: Some(now),
+            ..current.clone()
+        }),
+        // A collision before arming bounces in the original (`bin:0x4b5a90`); not modelled
+        // (`SingleCannon` has `armingTicks 0`), so the shell passes through.
+        FlightTick::UnarmedCollision { counter, .. } => moved(ballistic_tick(flying, env), counter),
+    };
+    Ok((advance, world.hit.get()))
+}
+
+/// The transient projectile cast combines static world geometry and enabled player boxes.
+struct ProjectileWorld<'a> {
+    /// Static geometry.
+    world: &'a dyn WorldQuery,
+    /// Match state for player positions.
+    state: &'a MatchState,
+    /// Player definitions.
+    content: &'a botzin_game_schema::content::ContentPack,
+    /// Source is disabled during casts until the original clears it at tick 8 (`bin:0x4b5a90`).
+    owner: Option<u32>,
+    /// Player selected by the latest cast.
+    hit: Cell<Option<u32>>,
+}
+
+impl WorldQuery for ProjectileWorld<'_> {
+    /// Selects the closest static or player hit.
+    fn cast_hit(&self, from: Vec3, to: Vec3) -> Option<WorldHit> {
+        self.hit.set(None);
+        let mut closest = self.world.cast_hit(from, to);
+        for player in &self.state.bots {
+            if Some(player.id) == self.owner || player.life != Life::Alive {
+                continue;
+            }
+            let Some(def) = self.content.bots.get(&player.def_id) else {
+                continue;
+            };
+            if let Some(hit) = crate::player_cast::cast(player, def.armor.bounding_box, from, to)
+                && closest.is_none_or(|old| hit.t < old.t)
+            {
+                closest = Some(hit);
+                self.hit.set(Some(player.id));
+            }
+        }
+        closest
+    }
+    /// Delegates mission bounds.
+    fn inside_mission_area(&self, position: Vec3) -> bool {
+        self.world.inside_mission_area(position)
+    }
+    /// Delegates ground height.
+    fn ground_height(&self, x: f32, y: f32) -> Option<f32> {
+        self.world.ground_height(x, y)
+    }
+}
+
+/// What one tick did to one projectile.
+enum Advance {
+    /// Still there, with its new position, velocity and counter.
+    Moved(ProjectileState),
+    /// It hit something this tick and exploded.
+    Exploded(ProjectileState),
+    /// It was deleted: lifetime reached, or the delete event of an exploded shell came due.
+    Gone,
+}
+
+/// Writes `next` back over the projectile with the same id.
+fn store(state: &mut MatchState, next: ProjectileState) {
+    if let Some(slot) = state
+        .projectiles
+        .iter_mut()
+        .find(|projectile| projectile.id == next.id)
+    {
+        *slot = next;
+    }
+}
+
+/// `ProjectileData::onExplode` (`script:base/server/weapon.cs:237 "radiusDamage(%obj, %pos"`) for a shell that just
+/// exploded at `projectile.position`: `radiusDamage` (`script:base/server/radiusDamage.cs`) over the bots on the
+/// field, each hit through `Armor::Damage` ([`apply_damage`]) and pushed by `applyImpulse` (`:47..:52`), in the
+/// order the container search yields them (T-038).
+///
+/// The search lists every `ShapeBase` in the radius, dead bots included (`Armor::Damage` ignores the dead; the
+/// push still applies, `HYPOTHESIS`, T-038). Coverage uses the terrain, interior, static-shape and vehicle ray test of
+/// `calcExplosionCoverage`; a bot is not an occluder because the mask excludes players.
+fn explode(
+    ctx: &mut Ctx<'_>,
+    state: &mut MatchState,
+    now: SimMs,
+    projectile: &ProjectileState,
+) -> Result<(), SimError> {
+    let content = ctx.content;
+    let def = &content
+        .weapons
+        .get(&projectile.weapon_id)
+        .ok_or_else(|| SimError::UnknownWeapon(projectile.weapon_id.clone()))?
+        .projectile;
+    let position = projectile.position;
+    let mut targets: Vec<(u32, WorldBox)> = Vec::new();
+
+    for candidate in &state.bots {
+        if candidate.life == Life::Parked {
+            continue;
+        }
+        let size = content
+            .bots
+            .get(&candidate.def_id)
+            .ok_or_else(|| SimError::UnknownBot(candidate.def_id.clone()))?
+            .armor
+            .bounding_box;
+
+        targets.push((
+            candidate.id,
+            WorldBox::player_yawed(candidate.position, size, candidate.yaw),
+        ));
+    }
+    let boxes: Vec<WorldBox> = targets.iter().map(|(_, found)| *found).collect();
+    let world = ctx.world;
+    let hits = radius_damage(
+        &Explosion {
+            position,
+            radius: f64::from(def.damage_radius),
+            damage: f64::from(def.radius_damage),
+            impulse: f64::from(def.radius_impulse),
+        },
+        &boxes,
+        |index| {
+            boxes.get(index).map_or(0.0, |found| {
+                explosion_coverage(position, found.center(), |from, to| {
+                    world.cast_coverage(from, to).is_some()
+                })
+            })
+        },
+    );
+    // `%sourceObject.client`: the shooter's client, when it is still known.
+    let source = client(state, projectile.owner_client).map(|owner| owner.id);
+
+    ctx.emit(
+        now,
+        TickEventKind::Game(GameEvent::Explosion {
+            position,
+            weapon_id: projectile.weapon_id.clone(),
+        }),
+    );
+    trace::debug("sim.flight", now, "explosion", || {
+        vec![
+            ("projectile", Value::from(projectile.id)),
+            (
+                "hits",
+                Value::from(u32::try_from(hits.len()).unwrap_or(u32::MAX)),
+            ),
+        ]
+    });
+    for hit in hits {
+        let Some((bot_id, _)) = targets.get(hit.index).copied() else {
+            continue;
+        };
+
+        apply_damage(
+            state,
+            ctx,
+            now,
+            bot_id,
+            source,
+            hit.damage_argument,
+            &def.damage_type,
+            DamageKind::Radius,
+        )?;
+        if let Some(impulse) = hit.impulse {
+            // `Player::applyImpulse` (`script:base/server/player.cs:1529`) records the pusher, then the engine adds
+            // `impulse / mass` to the velocity (`bin:0x4a1f30`).
+            let mass = bot(state, bot_id)
+                .and_then(|target| content.bots.get(&target.def_id))
+                .map_or(1.0, |bot_def| bot_def.armor.mass);
+
+            if let Some(target) = bot_mut(state, bot_id) {
+                target.velocity = velocity_after_impulse(target.velocity, impulse, mass);
+                target.last_impulse_client = source;
+            }
+        }
+    }
+    Ok(())
+}

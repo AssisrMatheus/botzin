@@ -1,0 +1,127 @@
+{
+  "schemaVersion": 4,
+  "tick": 1500,
+  "simMs": 48000,
+  "alpha": 0.4,
+  "confirmedTick": 1497,
+  "entities": [
+    {
+      "id": 1,
+      "kind": "bot",
+      "defId": "Bot01Shape",
+      "prev": {
+        "position": [-46.2, -293.6, 68.3],
+        "yaw": 2.27,
+        "pitch": 0.6
+      },
+      "curr": {
+        "position": [-46.2, -293.6, 68.3],
+        "yaw": 2.27,
+        "pitch": 0.6
+      },
+      "corrected": false,
+      "life": "alive",
+      "opacity": 1,
+      "team": 1,
+      "mountedWeapon": "SingleCannon",
+      "imageState": "reload",
+      "health": 60,
+      "maxHealth": 100,
+      "name": "Player (1)"
+    },
+    {
+      "id": 2,
+      "kind": "bot",
+      "defId": "Bot01Shape",
+      "prev": {
+        "position": [-111.8, -349.0, 66.9],
+        "yaw": -0.9,
+        "pitch": 0.4
+      },
+      "curr": {
+        "position": [-111.8, -349.0, 66.9],
+        "yaw": -0.9,
+        "pitch": 0.4
+      },
+      "corrected": false,
+      "life": "alive",
+      "opacity": 1,
+      "team": 2,
+      "mountedWeapon": "SingleCannon",
+      "imageState": "ready",
+      "health": 100,
+      "maxHealth": 100,
+      "name": "Player.1 (1)"
+    },
+    {
+      "id": 3,
+      "kind": "projectile",
+      "defId": "SingleCannon",
+      "prev": {
+        "position": [-59.86, -304.64, 79.8],
+        "yaw": -2.43,
+        "pitch": 0.33
+      },
+      "curr": {
+        "position": [-60.5, -305.2, 80.1],
+        "yaw": -2.43,
+        "pitch": 0.32
+      },
+      "corrected": true,
+      "life": "alive",
+      "opacity": 1,
+      "team": null,
+      "mountedWeapon": null,
+      "imageState": null,
+      "health": 0,
+      "maxHealth": 0,
+      "name": ""
+    }
+  ],
+  "camera": {
+    "follow": 3
+  },
+  "hud": {
+    "phase": "flying",
+    "turnNum": 3,
+    "roundNum": 2,
+    "roundLimit": 28,
+    "scoreLimit": 3,
+    "turnClient": 0,
+    "clockRemainingMs": null,
+    "windSpeed": 4,
+    "windDirection": [0.6, 0.8, 0],
+    "power": 0,
+    "maxTrajectory": 0,
+    "ammo": 4,
+    "clients": [
+      {
+        "id": 0,
+        "team": 1,
+        "score": 2,
+        "kills": 1
+      },
+      {
+        "id": 1,
+        "team": 2,
+        "score": -1,
+        "kills": 0
+      }
+    ],
+    "teamScores": [2, -1],
+    "winnerTeam": null
+  },
+  "events": [
+    {
+      "id": 41,
+      "tick": 1484,
+      "confirmed": true,
+      "event": {
+        "kind": "shotFired",
+        "botId": 1,
+        "weaponId": "SingleCannon"
+      }
+    }
+  ],
+  "cancelledEvents": [40]
+}

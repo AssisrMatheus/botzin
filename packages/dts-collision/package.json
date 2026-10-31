@@ -1,0 +1,14 @@
+{
+  "name": "@botzin/dts-collision",
+  "private": true,
+  "description": "Rust reader of the collision details of Torque DTS shapes and the TSStatic ray cast over them (T-064)",
+  "devDependencies": {
+    "@botzin/rust-gate": "workspace:*"
+  },
+  "scripts": {
+    "lint": "rust-gate lint",
+    "lint:fix": "rust-gate format",
+    "test": "rust-gate test",
+    "typecheck": "rust-gate typecheck"
+  }
+}

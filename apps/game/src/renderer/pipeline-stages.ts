@@ -1,0 +1,92 @@
+// The ordered, toggleable stage list of the match render pipeline (ADR 0015, decision 3). Pure data and ordering:
+// it imports no three.js, so Bun tests run it without a GPU. `pipeline.ts` gives the stages their TSL nodes.
+
+/** The fixed slots, in the order they run. */
+export const STAGE_SLOTS = [
+  'scene',
+  'volumetrics',
+  'godrays',
+  'bloom',
+  'output',
+  'display'
+] as const;
+
+/** One stage: it turns the previous stage's value into the next one. A disabled stage is left out, not run. */
+export type Stage<Value, Context> = {
+  readonly build: (previous: Value, context: Context) => Value;
+  readonly enabled: boolean;
+  readonly id: string;
+  /** A required stage (the scene pass, the output transform) can't be disabled. */
+  readonly required?: boolean;
+  readonly slot: StageSlot;
+};
+
+/** What a test or the debug seam sees of a stage. */
+export type StageInfo = {
+  readonly enabled: boolean;
+  readonly id: string;
+  readonly required: boolean;
+  readonly slot: StageSlot;
+};
+
+/** One slot of the pipeline: the domain a stage works in is a property of its slot. */
+export type StageSlot = (typeof STAGE_SLOTS)[number];
+
+/** Creates the stage list. Stages run slot by slot; inside a slot, in the order they were added. */
+export const createStageList = <Value, Context>() => {
+  let stages: readonly Stage<Value, Context>[] = [];
+
+  /** The stages in run order: by slot, then by insertion (the sort is stable). */
+  const ordered = () =>
+    stages.toSorted(
+      (left, right) =>
+        STAGE_SLOTS.indexOf(left.slot) - STAGE_SLOTS.indexOf(right.slot)
+    );
+
+  /** Adds a stage; a duplicate id is an error, not a replacement. */
+  const add = (stage: Stage<Value, Context>) => {
+    if (stages.some((known) => known.id === stage.id)) {
+      return new Error(`stage "${stage.id}" is already in the pipeline`);
+    }
+
+    stages = [...stages, stage];
+
+    return undefined;
+  };
+
+  /** Turns a stage on or off; an unknown id or a required stage is an error. */
+  const setEnabled = (id: string, enabled: boolean) => {
+    const found = stages.find((stage) => stage.id === id);
+
+    if (found === undefined) {
+      return new Error(`no stage "${id}" in the pipeline`);
+    }
+
+    if (found.required === true && !enabled) {
+      return new Error(`stage "${id}" is required and stays on`);
+    }
+
+    stages = stages.map((stage) =>
+      stage.id === id ? { ...stage, enabled } : stage
+    );
+
+    return undefined;
+  };
+
+  /** Folds the enabled stages, in order, over `seed`. */
+  const compose = (seed: Value, context: Context) =>
+    ordered()
+      .filter((stage) => stage.enabled)
+      .reduce((value, stage) => stage.build(value, context), seed);
+
+  /** The stages in run order, as plain data. */
+  const list = (): readonly StageInfo[] =>
+    ordered().map(({ enabled, id, required, slot }) => ({
+      enabled,
+      id,
+      required: required === true,
+      slot
+    }));
+
+  return { add, compose, list, setEnabled };
+};

@@ -1,0 +1,13 @@
+{
+  "name": "@botzin/ballistics-ref",
+  "private": true,
+  "devDependencies": {
+    "@botzin/rust-gate": "workspace:*"
+  },
+  "scripts": {
+    "lint": "rust-gate lint",
+    "lint:fix": "rust-gate format",
+    "test": "rust-gate test",
+    "typecheck": "rust-gate typecheck"
+  }
+}

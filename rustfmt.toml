@@ -1,0 +1,7 @@
+# One Rust style for the repository, the counterpart of .prettierrc. Stable options only, so the pinned stable
+# toolchain (rust-toolchain.toml) formats the same on Windows, Linux and macOS.
+edition = "2024"
+max_width = 100
+newline_style = "Unix"
+use_field_init_shorthand = true
+use_try_shorthand = true

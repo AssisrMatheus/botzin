@@ -1,0 +1,18 @@
+---
+import { Game } from '../shell/Game.tsx';
+import '../shell/shell.css';
+---
+
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <!-- An empty icon stops the browser requesting /favicon.ico, which would log a 404. -->
+    <link rel="icon" href="data:," />
+    <title>Botzin</title>
+  </head>
+  <body>
+    <Game client:only="react" />
+  </body>
+</html>

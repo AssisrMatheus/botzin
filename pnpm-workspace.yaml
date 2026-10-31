@@ -1,0 +1,21 @@
+packages:
+  - 'apps/*'
+  - 'packages/*'
+  - 'tooling/*'
+
+# Scripts set environment variables inline, which is POSIX syntax the native
+# Windows command shell does not understand. pnpm's bash-like emulator runs
+# every script the same way on every platform.
+shellEmulator: true
+
+# Dependencies allowed (true) or explicitly denied (false) to run install scripts. Every dependency that has an
+# install script is listed, so `pnpm install` exits 0 instead of failing on an unreviewed script
+# (ERR_PNPM_IGNORED_BUILDS).
+# - agent-browser: its postinstall downloads the native binary only when the package does not ship one for the
+#   platform; browser automation needs it (INV-PLATFORM-006).
+# - msgpackr-extract: an optional native speed-up; msgpackr falls back to its JavaScript decoder without it.
+# - unrs-resolver ships prebuilt binaries; its script is only a fallback.
+allowBuilds:
+  agent-browser: true
+  msgpackr-extract: false
+  unrs-resolver: false

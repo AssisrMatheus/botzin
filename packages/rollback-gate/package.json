@@ -1,0 +1,17 @@
+{
+  "devDependencies": {
+    "@botzin/eslint-config": "workspace:*",
+    "@botzin/rust-gate": "workspace:*",
+    "agent-browser": "0.41.0",
+    "eslint": "^9.39.5"
+  },
+  "name": "@botzin/rollback-gate",
+  "private": true,
+  "scripts": {
+    "gate": "bun run gate.js",
+    "lint": "rust-gate lint && eslint . --max-warnings 0",
+    "test": "CARGO_TARGET_DIR=../../target/rollback-gate rust-gate test",
+    "typecheck": "rust-gate typecheck"
+  },
+  "type": "module"
+}

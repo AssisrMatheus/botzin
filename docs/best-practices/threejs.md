@@ -1,0 +1,237 @@
+# three.js game code
+
+> **Status:** Built
+
+How the renderer and other three.js code in `apps/game` is written. Read it with [`typescript.md`](typescript.md)
+before touching `apps/game/src/renderer/`, and [`game-loop.md`](game-loop.md) for the loop, input, timing and
+profiling. It targets the installed three.js (`three/webgpu`, r186) with TSL shaders and the WebGPU backend only
+(ADR 0002). The renderer is shell code (INV-STRUCTURE-005): it draws the snapshots the Rust simulation produces and
+owns no game rules.
+
+Every API name on this page was checked against `apps/game/node_modules/three` (r186). When three.js is upgraded,
+re-check the names in the release notes: the WebGPU renderer still renames things between releases.
+
+**References:** use the three.js GitHub repository at the installed tag instead of threejs.org: TSL in
+[`docs/pages/TSL.html.md`](https://github.com/mrdoob/three.js/blob/r186/docs/pages/TSL.html.md), the API docs in
+[`docs/pages/`](https://github.com/mrdoob/three.js/tree/r186/docs/pages), and the examples in
+[`examples/`](https://github.com/mrdoob/three.js/tree/r186/examples). See AGENTS.md, "three.js references".
+
+## Renderer setup
+
+1. **One renderer, created once.** `createWebGpuRenderer` in `src/renderer/webgpu.ts` checks for an adapter, builds
+   `WebGPURenderer` with `forceWebGL: false`, awaits `renderer.init()` and refuses any backend that is not WebGPU
+   (INV-PLATFORM-001). Never construct another one.
+2. **Await `init()` before any synchronous call.** `render`, `clear`, `hasFeature` and `initTexture` are
+   synchronous since r181 and need an initialised renderer. Their `*Async` forms are deprecated.
+3. **Drive frames with `renderer.setAnimationLoop(frame)`**, not your own `requestAnimationFrame`, and stop it with
+   `setAnimationLoop(null)` on dispose. The manual recommends it; it also waits for initialisation.
+4. **Cap the pixel ratio.** Phones report a `devicePixelRatio` of 2 to 3. The app renders at ratio 1 today; raise it
+   only behind a quality setting that the frame budget allows (ADR 0012).
+5. **Choose output precision on purpose.** `outputBufferType` defaults to `HalfFloatType`, which HDR and bloom need.
+   `UnsignedByteType` halves the bandwidth at a quality cost; switch only with a measurement.
+6. **MSAA is not free.** `antialias: true` means 4 samples. On a phone, compare it with a post-process AA pass
+   (`fxaa`, `smaa`) under the GPU budget before adding post-processing.
+7. **Handle device loss.** Set `renderer.onDeviceLost` to show a clear message and offer a reload. The match state
+   lives in WASM, not on the GPU, so nothing of the game is lost with the device. Test it with `about:gpucrash` in
+   Chrome.
+
+Sources: [three.js manual: WebGPURenderer](https://github.com/mrdoob/three.js/blob/r186/manual/pages/webgpurenderer.html),
+[WebGPURenderer API (r186)](https://github.com/mrdoob/three.js/blob/r186/docs/pages/WebGPURenderer.html.md),
+[Toji: WebGPU device loss](https://toji.dev/webgpu-best-practices/device-loss).
+
+## Memory leaks and object pools
+
+The GPU memory behind a geometry, material, texture or render target is freed only when you call `dispose()`.
+Garbage collection frees the JavaScript object and leaves the GPU buffers behind. Removing a mesh from the scene frees
+nothing.
+
+**Rules:**
+
+1. **Every creator has a matching `dispose`.** A `create*` factory that allocates GPU resources returns a `dispose()`
+   that frees each of them: geometries, materials, textures, render targets, skeletons, `RenderPipeline` and its
+   effect nodes, and `AnimationMixer` state (`mixer.stopAllAction()`, then `mixer.uncacheRoot(root)`).
+2. **Know what `dispose` does not free.** `material.dispose()` leaves its textures alive (a texture may be shared).
+   `InstancedMesh.dispose()` and `BatchedMesh.dispose()` free the instance data, not the geometry or material you
+   passed in. A texture whose image is an `ImageBitmap` (what `GLTFLoader` produces) also needs
+   `bitmap.close()` to free the CPU copy.
+3. **Track ownership, not the scene graph.** Shared resources (a material used by many meshes, a texture from the
+   asset cache) are disposed by their owner, once, when the last user is gone. Never traverse a subtree and dispose
+   everything you find: that destroys shared resources.
+4. **Dispose on every exit path.** That includes match end, hot reload, route change, a failed load and React
+   unmount. Prefer `using` / `Symbol.dispose` where a resource has a clear scope.
+5. **Pool short-lived objects.** Projectiles, explosions, decals, damage numbers and particles are taken from a
+   fixed-size pool and returned to it, never created and dropped per event. A pool preallocates its meshes (or
+   instance slots) at load, hides a returned item (`visible = false`, or a zero-scale instance matrix) and never
+   grows past its cap. When the pool is empty, reuse the oldest item; don't allocate.
+6. **No allocation in the frame loop.** No `new Vector3()`, `new Matrix4()`, array literals, closures or `.clone()`
+   per frame or per tick. Keep module-level scratch objects (`const scratch = new Vector3()`) and write into them;
+   this is the hot-path exception to immutability in `typescript.md`. See [`game-loop.md`](game-loop.md#no-garbage-in-the-loop).
+7. **Remove listeners and observers** (`resize`, `ResizeObserver`, bus subscriptions, the animation loop) in the same
+   `dispose`.
+
+**Checking it:** a leak test runs N match start/stop cycles and asserts that `renderer.info.memory` returns to its
+baseline: the counts (`geometries`, `textures`, `renderTargets`, `programs`) and the byte sizes (`texturesSize`,
+`attributesSize`, `total`), plus the JS heap. Treat a steady rise across cycles as a bug. For a leak the counters
+cannot explain, take two heap snapshots in Chrome DevTools and compare retained `Texture` and `BufferGeometry` objects.
+
+Sources: [three.js manual: How to dispose of objects](https://github.com/mrdoob/three.js/blob/r186/manual/pages/how-to-dispose-of-objects.html),
+[three.js manual: Cleanup](https://github.com/mrdoob/three.js/blob/r186/manual/pages/cleanup.html),
+`three/src/renderers/common/Info.js` (r186).
+
+## Draw calls, instancing and animation
+
+Draw calls and pipeline switches cost more than triangles. Many copies of one mesh must cost one draw.
+
+- **Same geometry and material, many copies:** `InstancedMesh`. Allocate `count` for the maximum at load, write
+  transforms with `setMatrixAt` and colours with `setColorAt`, lower `mesh.count` to draw fewer, and set
+  `instanceMatrix.needsUpdate = true` only when something moved. To upload part of the buffer, call
+  `instanceMatrix.addUpdateRange(start, count)`. `setUsage(DynamicDrawUsage)` is a WebGL hint; the WebGPU backend
+  ignores it.
+- **Culling instanced meshes:** the whole `InstancedMesh` is culled as one object against a bounding sphere that is
+  computed once, lazily, and then cached. If instances move, call `computeBoundingSphere()` after moving them or set
+  `frustumCulled = false`; otherwise the mesh vanishes when its first-frame sphere leaves the view.
+- **Different geometries, one material:** `BatchedMesh` (`addGeometry`, `addInstance`, `setMatrixAt`). It culls and
+  sorts per instance (`perObjectFrustumCulled`, `sortObjects`), so it suits the map's `TSStatic` props.
+- **Static scenery that never moves:** merge it at load into as few meshes as the material set allows, or put it in
+  a `BundleGroup` (a WebGPU render bundle; set `needsUpdate` when its contents change). Bundles cut JavaScript
+  overhead per draw, not the number of draws, so batch first.
+- **Variants through data, not materials.** Each new material and render state is a new pipeline. Express per-object
+  differences as TSL uniforms, instance attributes or storage buffers (`instancedArray`, `storage`, read with
+  `instanceIndex`), so one material serves every variant.
+- **GPU-only systems on compute.** Particles and other effects with no gameplay result can live in storage buffers
+  updated by a compute node (`Fn(...)().compute(n)`, run with `renderer.compute`). Nothing the simulation needs is
+  read back from the GPU.
+- **Skinned animation:** one `AnimationMixer` per animated model, clips loaded once from glTF and shared, actions
+  created once and reused (`clipAction` is cached per root). Drive mixer time from the render loop's interpolated
+  time, not from the simulation tick. Animation is presentation only: it never feeds back into the simulation.
+- **Many animated copies:** don't clone a skeleton per copy. Bake clips into a vertex animation texture or a bone
+  matrix texture and sample it in TSL from `instanceIndex`, with a per-instance clip and phase, so N bots cost one
+  draw. TSL's `computeSkinning` can skin into a storage buffer in a compute pass. Pick the method with a measurement
+  once more than a few bots are on screen (`HYPOTHESIS` which is faster on phones).
+- **Level of detail:** use `LOD` (`addLevel(object, distance, hysteresis)`; the renderer updates it each frame) for
+  meshes that are often far from the camera. Fewer vertices also means less skinning work.
+- **Shadows cost a draw per caster per shadow map.** Set `castShadow` only on objects that need it, and keep shadow
+  casters instanced or batched like the main pass.
+
+Sources: [InstancedMesh](https://github.com/mrdoob/three.js/blob/r186/docs/pages/InstancedMesh.html.md),
+[BatchedMesh](https://github.com/mrdoob/three.js/blob/r186/docs/pages/BatchedMesh.html.md),
+[BundleGroup](https://github.com/mrdoob/three.js/blob/r186/docs/pages/BundleGroup.html.md),
+[render bundles PR discussion](https://github.com/mrdoob/three.js/pull/28347),
+[GPU Gems 3, ch. 2: animated crowd rendering](https://developer.nvidia.com/gpugems/GPUGems3/gpugems3_ch02.html),
+[Babylon.js: vertex animation textures](https://doc.babylonjs.com/lite/architecture/15-vertex-animation-texture),
+`three/src/math/Frustum.js` and `three/src/renderers/webgpu/utils/WebGPUAttributeUtils.js` (r186).
+
+## Not filling up memory
+
+- **Budget GPU memory, not file size.** A 2048² RGBA8 texture is 16 MiB on the GPU, about 21 MiB with mipmaps,
+  whatever its WebP size was. Size textures to their on-screen use; 2048 is the ceiling, 1024 or less the norm on
+  mobile.
+- **Know the phone's budget.** A browser tab that uses too much memory on a phone is killed, not slowed. Until T-078
+  measures a device, keep total GPU memory (`renderer.info.memory.total`) under 256 MB (`HYPOTHESIS`: a working
+  number for a mid-range phone, not a measured limit).
+- **Share everything shareable.** One geometry, material and texture per asset, held by the asset cache and
+  reference-counted. Variants differ through TSL uniforms or instance attributes, not copies.
+- **Free CPU copies after upload** when nothing reads them again: close image bitmaps and drop large typed arrays
+  once the GPU has them, unless picking needs the data (collision lives in WASM).
+- **Pack render targets.** Post-processing attachments are RGBA16F by default. Set an attachment's `type` to
+  `UnsignedByteType` when its data fits in 8 bits (colours, packed normals), and render half-resolution effects
+  (bloom, volumetrics) at half resolution.
+- **Cap every pool, cache and history buffer.** Rollback history, log ring buffers, sound pools and the asset cache
+  each have a fixed maximum and evict when full.
+- **Watch the numbers.** The debug HUD shows `renderer.info.memory.total`, `renderer.info.render.drawCalls` and
+  `triangles` (per frame; `calls` is the running total) and the JS heap. A change that raises any of them after load
+  is reviewed like a behaviour change. If you drive several renders per frame, set `renderer.info.autoReset = false`
+  and call `renderer.info.reset()` once per frame.
+
+Sources: [three.js manual: WebGPU post-processing (MRT packing)](https://github.com/mrdoob/three.js/blob/r186/manual/pages/webgpu-postprocessing.html),
+`three/src/renderers/common/Info.js` (r186).
+
+## Asset loading and streaming
+
+Formats follow INV-ASSETS-001: glTF for models and animation, WebP or AVIF for textures, Ogg for sound, or an
+original format the renderer loads directly.
+
+1. **Load what the first frame needs, then stream the rest.** The match starts once the map, the bots and the weapon
+   are loaded; ambient sound, music and distant detail load after the first frame.
+2. **Fetch in parallel, decode off the main thread.** `GLTFLoader` already decodes images with `ImageBitmapLoader`
+   (`createImageBitmap`); do the same for loose textures, and parse anything heavy (original Torque formats) in a
+   worker or in WASM. Never block the frame loop on a fetch or a decode.
+3. **One cache keyed by asset URL.** Two requests for the same file share one promise and one GPU resource.
+4. **Upload and compile before the match shows.** `renderer.initTexture(texture)` uploads a texture ahead of its
+   first draw. `await renderer.compileAsync(scene, camera)` builds every pipeline the scene needs; for an object
+   added later, pass it with its target scene (`compileAsync(object, camera, scene)`). Set lights, environment, fog
+   and output settings first: a pipeline compiled under other settings is compiled again on first draw.
+5. **Spread late uploads.** Assets that arrive mid-match are uploaded and compiled a few per frame, hidden until
+   ready, so one frame never stalls on many uploads.
+6. **Prefer smaller encodings.** For large glTF meshes and animation, prefer meshopt (`EXT_meshopt_compression`,
+   `GLTFLoader.setMeshoptDecoder`): it decodes fast and also packs animation. Draco (`setDRACOLoader`) compresses
+   static geometry harder but decodes slower and in a worker.
+7. **Prefer GPU-compressed textures.** KTX2/Basis (`KTX2Loader`, which detects ASTC, ETC2 and BC support through
+   `renderer.hasFeature`) stays compressed on the GPU: ASTC 4×4 and BC7 use 8 bits per texel against 32 for RGBA8.
+   The owner approved KTX2 on 2026-10-30 (INV-ASSETS-001); the pipeline is chosen in T-094's ADR. Use WebP/AVIF where
+   KTX2 doesn't help, such as DOM/UI images.
+8. **Cache across sessions** with HTTP caching (content-hashed file names, `Cache-Control: max-age=31536000,
+immutable`) rather than a custom store.
+
+Sources: [GLTFLoader (r186 source)](https://github.com/mrdoob/three.js/blob/r186/examples/jsm/loaders/GLTFLoader.js),
+[KTX2Loader](https://github.com/mrdoob/three.js/blob/r186/docs/pages/KTX2Loader.html.md),
+[Khronos: KTX 2.0](https://www.khronos.org/ktx/), [meshoptimizer / gltfpack](https://github.com/zeux/meshoptimizer),
+[MDN: Cache-Control](https://developer.mozilla.org/en-US/docs/Web/HTTP/Headers/Cache-Control),
+[forum: compileAsync and first-render lag](https://discourse.threejs.org/t/reduce-first-render-lag-renderer-compileasync-is-not-doing-anything/86191).
+
+## WebGPU and TSL
+
+- **Shaders are TSL.** No `ShaderMaterial`, `RawShaderMaterial` or `onBeforeCompile`; the WebGPU renderer does not
+  support them. Node materials (`MeshStandardNodeMaterial` and friends) with `colorNode`, `positionNode` and similar
+  slots replace them.
+- **Uniforms through nodes.** Create a `uniform(value)` once and set `.value` each frame; never rebuild a node graph
+  to change a number, because that compiles a new pipeline. Use `uniformArray` for small fixed arrays and storage
+  buffers for anything per instance or large.
+- **Few pipelines.** Every distinct material and render state combination is a pipeline. Count `info.memory.programs`
+  after load; it should stop growing once the match starts.
+- **Post-processing is a `RenderPipeline`** (renamed from `PostProcessing` in r183; the old name is deprecated). Build
+  it once: `pass(scene, camera)` for the scene, effect nodes from `three/addons/tsl/display/*`, the result in
+  `renderPipeline.outputNode`, and call `renderPipeline.render()` instead of `renderer.render`. The renderer merges
+  effects into as few passes as it can.
+- **One scene pass, many outputs.** Get extra per-pixel data (emissive, normals, velocity) from the same pass with
+  `scenePass.setMRT(mrt({ output, emissive }))` and `getTextureNode(name)`; depth comes free. Don't render the scene
+  twice for an effect.
+- **Keep the frame HDR until the end.** Tone mapping and colour-space conversion run once, at the end of the chain.
+  To put an effect after them (FXAA must see sRGB), set `outputColorTransform = false` and place `renderOutput()`
+  yourself.
+
+**Preparing for the G1 effects** (shadows, god rays, bloom and HDR, fog and volumetrics, `docs/requirements.md`):
+
+| Effect      | r186 building block                                                                                            | Keep in mind now                                                          |
+| ----------- | -------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------- |
+| Shadows     | `light.castShadow`, `renderer.shadowMap`, `CSMShadowNode` (`three/addons/csm/`) for the sun                    | Few casters; one directional sun; cascades only where the view needs them |
+| Bloom, HDR  | `bloom()` (`BloomNode`) on an `emissive` MRT output; half-float output buffer                                  | Bright things set `emissive`; materials stay in linear HDR                |
+| God rays    | `godrays(depthNode, camera, light)` (`GodraysNode`)                                                            | Needs the scene depth and a shadow-casting light                          |
+| Fog         | `scene.fogNode = fog(color, rangeFogFactor(near, far))`; also `densityFogFactor`, `exponentialHeightFogFactor` | Already used for the world fog; keep it a node, not a material copy       |
+| Volumetrics | `VolumeNodeMaterial`, `texture3D`, ray-marching in TSL                                                         | Render at reduced resolution and upsample                                 |
+
+Each one adds GPU time. Add it behind a quality setting, measure it against the ADR 0012 budget, and keep the MVP look
+(the original's) as the low setting.
+
+Sources: [three.js manual: WebGPU post-processing](https://github.com/mrdoob/three.js/blob/r186/manual/pages/webgpu-postprocessing.html),
+[RenderPipeline](https://github.com/mrdoob/three.js/blob/r186/docs/pages/RenderPipeline.html.md),
+[BloomNode](https://threejs.org/docs/pages/BloomNode.html), [TSL](https://github.com/mrdoob/three.js/blob/r186/docs/pages/TSL.html.md),
+[Toji: WebGPU buffer uploads](https://toji.dev/webgpu-best-practices/buffer-uploads).
+
+## Data-driven, deterministic, pure
+
+Game logic is data plus pure functions (INV-DATA-001, ADR 0011). The simulation is Rust in WASM; the renderer only
+reads its snapshots. [`game-loop.md`](game-loop.md#determinism) has the rules for the simulation side.
+
+- **Content is stateless JSON** (what a bot, weapon or map is). **State is separate JSON** (health, position, ammo,
+  round, score) that refers to content by id. Neither holds three.js objects.
+- **The renderer is a view.** It maps snapshot entities to pooled scene objects by entity id each frame: take from
+  the pool when an id appears, update transforms from the snapshot, return to the pool when the id disappears. No
+  game rule (damage, turn, physics) is computed in TypeScript.
+- **Interpolate, never extrapolate state.** Draw each entity between the last two snapshots with the loop's leftover
+  fraction. Rendering never writes simulation state.
+- **Presentation-only effects** (particles, camera shake, animation blending) may use their own non-deterministic
+  time and randomness, because nothing reads them back. Anything that can change the outcome of a match goes
+  through the simulation.
+- **Test the pure parts without a GPU.** Snapshot-to-scene mapping, interpolation and pool bookkeeping are plain
+  functions with unit tests; only the final draw needs a browser.

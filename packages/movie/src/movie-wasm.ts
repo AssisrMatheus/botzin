@@ -1,0 +1,571 @@
+// TypeScript shell side of the movie crate (T-110, ADR 0007): it instantiates the module, copies a decoded movie into
+// linear memory and reads poses back. The pose rule (key lookup, spline, slerp, pivot, loop) is Rust; the shell only
+// moves numbers. No wasm-bindgen glue is involved.
+
+/** The `ParticleEmitterData` fields the Rust emitter reads, with the one particle datablock it names. */
+export type EmitterDataInput = {
+  readonly ejectionOffset: number;
+  readonly ejectionPeriodMs: number;
+  readonly ejectionVelocity: number;
+  readonly lifetimeMs: number;
+  readonly lifetimeVarianceMs: number;
+  readonly overrideAdvance: boolean;
+  readonly particle: ParticleDataInput;
+  readonly periodVarianceMs: number;
+  readonly phiReferenceVel: number;
+  readonly phiVariance: number;
+  readonly thetaMax: number;
+  readonly thetaMin: number;
+  readonly velocityVariance: number;
+};
+
+/** One `fxSunLight` animation channel (`Anim*`, `Lerp*`, `Min*`, `Max*`, `*Keys`, `*Time`). */
+export type FlareChannelInput = {
+  readonly animate: boolean;
+  readonly cycleSeconds: number;
+  readonly interpolate: boolean;
+  /** Upper-case letters `A`..`Z`, at most 16. */
+  readonly keys: string;
+  readonly max: number;
+  readonly min: number;
+};
+
+/** What a flare frame returns (`fxSunLight::renderObject`'s inputs): all in Torque axes where a vector. */
+export type FlareFrame = {
+  /** The colour times the brightness (`glColor3f`). */
+  readonly colour: readonly [number, number, number];
+  /** The unit vector from the eye toward the sun. */
+  readonly direction: readonly [number, number, number];
+  /** The local flare's fade scale, 0 to 1. */
+  readonly localScale: number;
+  readonly rotationDegrees: number;
+  /** The factor of the billboard's half-size. */
+  readonly size: number;
+};
+
+/** The `fxSunLight` fields the Rust flare reads. */
+export type FlareInput = {
+  readonly azimuth: FlareChannelInput;
+  readonly blueKeys: string;
+  readonly brightness: FlareChannelInput;
+  readonly brightnessStatic: number;
+  readonly colour: FlareChannelInput;
+  readonly colourStatic: readonly [number, number, number];
+  readonly elevation: FlareChannelInput;
+  readonly fadeTime: number;
+  readonly flareSize: number;
+  readonly greenKeys: string;
+  readonly linkFlareSize: boolean;
+  readonly lockToRealSun: boolean;
+  readonly maxColour: readonly [number, number, number];
+  readonly minColour: readonly [number, number, number];
+  readonly rotation: FlareChannelInput;
+  readonly singleColourKeys: boolean;
+  readonly size: FlareChannelInput;
+  readonly sunAzimuth: number;
+  readonly sunElevation: number;
+};
+
+/** A movie to play: the path and the settings of the mission's `Movie`, `MoviePivot` and `Actor`. */
+export type MovieInput = {
+  /** The mission `Actor`'s `cyclic`. */
+  readonly cyclic: boolean;
+  readonly keys: readonly MovieKey[];
+  /** The mission `Actor`'s `length`, in ticks. */
+  readonly lengthTicks: number;
+  /** The `MoviePivot`'s mission transform: position, axis and angle in degrees. */
+  readonly pivot: {
+    readonly axis: readonly [number, number, number];
+    readonly degrees: number;
+    readonly position: readonly [number, number, number];
+  };
+};
+
+/** One transform key of an actor path, as `tooling/asset-headers` writes it (ticks of 32 ms, Torque axes). */
+export type MovieKey = {
+  readonly interpolation: number;
+  readonly position: readonly [number, number, number];
+  /** Quaternion `x, y, z, w`. */
+  readonly rotation: readonly [number, number, number, number];
+  readonly tick: number;
+};
+
+/** A pose in Torque axes: position and the rotation matrix, row by row. */
+export type MoviePose = {
+  readonly position: readonly [number, number, number];
+  /** `m[row * 3 + column]`; Torque's convention (a positive angle turns clockwise). */
+  readonly rotation: readonly number[];
+};
+
+/** The `ParticleData` fields the Rust emitter reads (`script:base/server/fxdata.cs:34 "datablock ParticleData"`). */
+export type ParticleDataInput = {
+  /** Four colour keys, `colors[0..3]`, each red, green, blue, alpha. */
+  readonly colors: readonly (readonly [number, number, number, number])[];
+  readonly constantAcceleration: number;
+  readonly dragCoefficient: number;
+  readonly gravityCoefficient: number;
+  readonly inheritedVelFactor: number;
+  readonly lifetimeMs: number;
+  readonly lifetimeVarianceMs: number;
+  /** Four size keys. */
+  readonly sizes: readonly number[];
+  readonly spinRandomMax: number;
+  readonly spinRandomMin: number;
+  readonly spinSpeed: number;
+  /** Four key times, fractions of the lifetime. */
+  readonly times: readonly number[];
+  readonly windCoefficient: number;
+};
+
+/** An effect: `slots` emitters of one datablock, and the cap on live particles across them (a port-only pool rule). */
+export type ParticlesInput = {
+  readonly cap: number;
+  readonly emitter: EmitterDataInput;
+  readonly slots: number;
+};
+
+/** Floats of one particle record: position (3), size, colour (4), spin radians. */
+export const PARTICLE_RECORD_FLOATS = 9;
+
+/** Bytes of one flare key string in the encoded datablock: a count word and sixteen bytes. */
+const FLARE_KEYS_BYTES = 20;
+
+/** Floats a flare frame returns. */
+const FLARE_FRAME_FLOATS = 9;
+
+/** Indicates that the module lacks an export the shell needs, or that it returned the wrong kind. */
+export class MovieWasmError extends Error {
+  readonly code = 'movie-wasm' as const;
+  readonly name = 'MovieWasmError';
+}
+
+/** Bytes of the header and of one key in the encoded movie (`ffi.rs`). */
+const HEADER_BYTES = 40;
+const KEY_BYTES = 36;
+
+/** Floats of one pose record. */
+const POSE_FLOATS = 12;
+
+/** Narrows an export to a callable. */
+const isWasmFunction = (
+  value: unknown
+): value is (...args: number[]) => unknown => typeof value === 'function';
+
+/** Encodes a movie in the layout `botzin_movie_create` reads. */
+const encode = (movie: MovieInput) => {
+  const buffer = new ArrayBuffer(HEADER_BYTES + movie.keys.length * KEY_BYTES);
+  const view = new DataView(buffer);
+  let cursor = 0;
+  /** Writes a little-endian word. */
+  const word = (value: number) => {
+    view.setUint32(cursor, value, true);
+    cursor += 4;
+  };
+  /** Writes a little-endian float. */
+  const float = (value: number) => {
+    view.setFloat32(cursor, value, true);
+    cursor += 4;
+  };
+
+  word(movie.keys.length);
+  word(movie.lengthTicks);
+  word(movie.cyclic ? 1 : 0);
+  movie.pivot.position.forEach(float);
+  movie.pivot.axis.forEach(float);
+  float(movie.pivot.degrees);
+  for (const key of movie.keys) {
+    word(key.tick);
+    word(key.interpolation);
+    key.position.forEach(float);
+    key.rotation.forEach(float);
+  }
+
+  return new Uint8Array(buffer);
+};
+
+/** Encodes particle datablocks in the layout `botzin_particles_create` reads (`effects_ffi.rs`). */
+const encodeParticles = (input: ParticlesInput) => {
+  const { emitter } = input;
+  const { particle } = emitter;
+  const buffer = new ArrayBuffer(48 * 4);
+  const view = new DataView(buffer);
+  let cursor = 0;
+  /** Writes an unsigned word. */
+  const word = (value: number) => {
+    view.setUint32(cursor, value, true);
+    cursor += 4;
+  };
+  /** Writes a signed word. */
+  const int = (value: number) => {
+    view.setInt32(cursor, value, true);
+    cursor += 4;
+  };
+  /** Writes a float. */
+  const float = (value: number) => {
+    view.setFloat32(cursor, value, true);
+    cursor += 4;
+  };
+
+  word(input.slots);
+  word(input.cap);
+  float(emitter.ejectionOffset);
+  int(emitter.ejectionPeriodMs);
+  float(emitter.ejectionVelocity);
+  int(emitter.lifetimeMs);
+  int(emitter.lifetimeVarianceMs);
+  word(emitter.overrideAdvance ? 1 : 0);
+  int(emitter.periodVarianceMs);
+  float(emitter.phiReferenceVel);
+  float(emitter.phiVariance);
+  float(emitter.thetaMax);
+  float(emitter.thetaMin);
+  float(emitter.velocityVariance);
+  for (const color of particle.colors) {
+    color.forEach(float);
+  }
+  particle.sizes.forEach(float);
+  particle.times.forEach(float);
+  float(particle.constantAcceleration);
+  float(particle.dragCoefficient);
+  float(particle.gravityCoefficient);
+  float(particle.inheritedVelFactor);
+  int(particle.lifetimeMs);
+  int(particle.lifetimeVarianceMs);
+  float(particle.spinRandomMax);
+  float(particle.spinRandomMin);
+  float(particle.spinSpeed);
+  float(particle.windCoefficient);
+
+  return new Uint8Array(buffer);
+};
+
+/** Encodes the flare datablock in the layout `botzin_flare_create` reads (`effects_ffi.rs`). */
+const encodeFlare = (input: FlareInput) => {
+  const channels = [
+    input.colour,
+    input.brightness,
+    input.rotation,
+    input.size,
+    input.azimuth,
+    input.elevation
+  ];
+  const buffer = new ArrayBuffer(
+    (3 + 3 + 5 + 3 + 3) * 4 +
+      channels.length * (5 * 4 + FLARE_KEYS_BYTES) +
+      2 * FLARE_KEYS_BYTES
+  );
+  const view = new DataView(buffer);
+  let cursor = 0;
+  /** Writes an unsigned word. */
+  const word = (value: number) => {
+    view.setUint32(cursor, value, true);
+    cursor += 4;
+  };
+  /** Writes a float. */
+  const float = (value: number) => {
+    view.setFloat32(cursor, value, true);
+    cursor += 4;
+  };
+  /** Writes a key string: its length and sixteen bytes, zero padded. */
+  const keys = (letters: string) => {
+    word(letters.length);
+    for (let index = 0; index < 16; index += 1) {
+      view.setUint8(cursor + index, letters.charCodeAt(index) || 0);
+    }
+    cursor += 16;
+  };
+
+  word(input.lockToRealSun ? 1 : 0);
+  word(input.linkFlareSize ? 1 : 0);
+  word(input.singleColourKeys ? 1 : 0);
+  input.colourStatic.forEach(float);
+  float(input.brightnessStatic);
+  float(input.flareSize);
+  float(input.fadeTime);
+  float(input.sunAzimuth);
+  float(input.sunElevation);
+  input.minColour.forEach(float);
+  input.maxColour.forEach(float);
+  for (const channel of channels) {
+    word(channel.animate ? 1 : 0);
+    word(channel.interpolate ? 1 : 0);
+    float(channel.cycleSeconds);
+    float(channel.min);
+    float(channel.max);
+    keys(channel.keys);
+  }
+  keys(input.greenKeys);
+  keys(input.blueKeys);
+
+  return new Uint8Array(buffer);
+};
+
+/** Instantiates the movie module from its bytes and returns its API, or the reason it cannot. */
+export const loadMovieWasm = async (bytes: BufferSource) => {
+  const instance = await WebAssembly.instantiate(
+    await WebAssembly.compile(bytes)
+  );
+  const { exports } = instance;
+  const { memory } = exports;
+
+  if (!(memory instanceof WebAssembly.Memory)) {
+    return new MovieWasmError('export memory is missing');
+  }
+
+  /** Calls an export; a missing export is a bug in the module and fails the whole load. */
+  const call = (name: string, args: number[]) => {
+    const exported = exports[name];
+
+    if (!isWasmFunction(exported)) {
+      throw new MovieWasmError(`export ${name} is missing`);
+    }
+
+    return exported(...args);
+  };
+
+  /** Calls a numeric export. */
+  const must = (name: string, ...args: number[]) => {
+    const result = call(name, args);
+
+    if (typeof result !== 'number') {
+      throw new MovieWasmError(`export ${name} did not return a number`);
+    }
+
+    return result;
+  };
+
+  /** Calls an export that returns nothing. */
+  const run = (name: string, ...args: number[]) => {
+    call(name, args);
+  };
+
+  /** Builds a movie in Rust from decoded keys, or reports why it was refused. */
+  const createMovie = (movie: MovieInput) => {
+    try {
+      const encoded = encode(movie);
+      const input = must('botzin_movie_alloc', encoded.length);
+
+      new Uint8Array(memory.buffer, input, encoded.length).set(encoded);
+
+      const handle = must('botzin_movie_create', input, encoded.length);
+
+      run('botzin_movie_dealloc', input, encoded.length);
+
+      if (handle === 0) {
+        return new MovieWasmError('the movie was refused as malformed');
+      }
+
+      let freed = false;
+
+      return {
+        /** Releases the Rust movie. */
+        dispose: () => {
+          if (!freed) {
+            freed = true;
+            run('botzin_movie_free', handle);
+          }
+        },
+        /** The loop length in milliseconds (`length << 5`). */
+        durationMs: must('botzin_movie_duration_ms', handle),
+        /** The pose `elapsedMs` after playback began, at time scale 1. */
+        pose: (elapsedMs: number): MoviePose | MovieWasmError => {
+          const pointer = must('botzin_movie_pose', handle, elapsedMs);
+
+          if (pointer === 0) {
+            return new MovieWasmError('the pose time is not finite');
+          }
+
+          const [x = 0, y = 0, z = 0, ...rotation] = new Float32Array(
+            memory.buffer.slice(
+              pointer,
+              pointer + POSE_FLOATS * Float32Array.BYTES_PER_ELEMENT
+            )
+          );
+
+          return { position: [x, y, z], rotation };
+        }
+      };
+    } catch (error: unknown) {
+      return error instanceof MovieWasmError
+        ? error
+        : new MovieWasmError(String(error));
+    }
+  };
+
+  /** Copies encoded bytes into the module and returns the pointer, run through `create`, then frees the copy. */
+  const createFrom = (name: string, encoded: Uint8Array) => {
+    const input = must('botzin_movie_alloc', encoded.length);
+
+    new Uint8Array(memory.buffer, input, encoded.length).set(encoded);
+
+    const handle = must(name, input, encoded.length);
+
+    run('botzin_movie_dealloc', input, encoded.length);
+
+    return handle;
+  };
+
+  /** Makes a reader of one float block of linear memory; the view is re-made only when memory grew or the block moved. */
+  const floatViewer = () => {
+    let cached: Float32Array | undefined;
+
+    return (pointer: number, count: number) => {
+      if (
+        cached?.buffer === memory.buffer &&
+        cached.byteOffset === pointer &&
+        cached.length === count
+      ) {
+        return cached;
+      }
+
+      cached = new Float32Array(memory.buffer, pointer, count);
+
+      return cached;
+    };
+  };
+
+  /** Builds the particle emitters in Rust, or reports why they were refused. */
+  const createParticles = (input: ParticlesInput) => {
+    try {
+      const handle = createFrom(
+        'botzin_particles_create',
+        encodeParticles(input)
+      );
+
+      if (handle === 0) {
+        return new MovieWasmError('the particle datablocks were refused');
+      }
+
+      let freed = false;
+      const emitInput = must('botzin_particles_input', handle);
+      const emitView = floatViewer();
+      const outputView = floatViewer();
+
+      return {
+        /** Ages and moves every particle by `ms` whole milliseconds (`ParticleEmitter::advanceTime`). */
+        advance: (ms: number) => {
+          run('botzin_particles_advance', handle, ms);
+        },
+        /** Releases the Rust emitters. */
+        dispose: () => {
+          if (!freed) {
+            freed = true;
+            run('botzin_particles_free', handle);
+          }
+        },
+        /** Emits from `slot` over `ms` ms at `point` along `axis` (Torque axes). */
+        emit: (
+          slot: number,
+          point: readonly [number, number, number],
+          axis: readonly [number, number, number],
+          velocity: readonly [number, number, number],
+          ms: number
+        ) => {
+          const block = emitView(emitInput, 9);
+
+          block.set(point, 0);
+          block.set(axis, 3);
+          block.set(velocity, 6);
+          run('botzin_particles_emit', handle, slot, ms);
+        },
+        /**
+         * The live particles as records of {@link PARTICLE_RECORD_FLOATS} floats, valid until the next call: a view into
+         * the module's memory, so nothing is copied.
+         */
+        records: () => {
+          const count = must('botzin_particles_render', handle);
+
+          return outputView(
+            must('botzin_particles_output', handle),
+            count * PARTICLE_RECORD_FLOATS
+          );
+        },
+        /** Forgets every particle and restarts the emitters and the generator. */
+        reset: () => {
+          run('botzin_particles_reset', handle);
+        }
+      };
+    } catch (error: unknown) {
+      return error instanceof MovieWasmError
+        ? error
+        : new MovieWasmError(String(error));
+    }
+  };
+
+  /** Builds the sun flare in Rust, or reports why it was refused. */
+  const createFlare = (input: FlareInput) => {
+    try {
+      const handle = createFrom('botzin_flare_create', encodeFlare(input));
+
+      if (handle === 0) {
+        return new MovieWasmError('the flare datablock was refused');
+      }
+
+      let freed = false;
+      const frameInput = must('botzin_flare_input', handle);
+      const inputView = floatViewer();
+      const outputView = floatViewer();
+      const colour: [number, number, number] = [0, 0, 0];
+      const direction: [number, number, number] = [0, 0, 0];
+      const frame = {
+        colour,
+        direction,
+        localScale: 0,
+        rotationDegrees: 0,
+        size: 0
+      };
+
+      return {
+        /** Releases the Rust flare. */
+        dispose: () => {
+          if (!freed) {
+            freed = true;
+            run('botzin_flare_free', handle);
+          }
+        },
+        /**
+         * Runs one frame: `dt` seconds since the last, the sun light's direction (the way light travels, Torque axes) and
+         * whether the local flare has line of sight. The returned object is reused by the next call.
+         */
+        frame: (
+          dt: number,
+          lightDirection: readonly [number, number, number],
+          lineOfSight: boolean
+        ): FlareFrame => {
+          const block = inputView(frameInput, 5);
+
+          block[0] = dt;
+          block.set(lightDirection, 1);
+          block[4] = lineOfSight ? 1 : 0;
+
+          const out = outputView(
+            must('botzin_flare_frame', handle),
+            FLARE_FRAME_FLOATS
+          );
+
+          colour[0] = out[0] ?? 0;
+          colour[1] = out[1] ?? 0;
+          colour[2] = out[2] ?? 0;
+          direction[0] = out[3] ?? 0;
+          direction[1] = out[4] ?? 0;
+          direction[2] = out[5] ?? 0;
+          frame.localScale = out[6] ?? 0;
+          frame.rotationDegrees = out[7] ?? 0;
+          frame.size = out[8] ?? 0;
+
+          return frame;
+        },
+        /** Starts the animation over, as a new flare would. */
+        reset: () => {
+          run('botzin_flare_reset', handle);
+        }
+      };
+    } catch (error: unknown) {
+      return error instanceof MovieWasmError
+        ? error
+        : new MovieWasmError(String(error));
+    }
+  };
+
+  return { createFlare, createMovie, createParticles };
+};

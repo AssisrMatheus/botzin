@@ -1,0 +1,392 @@
+//! The C-ABI session of T-059: a whole match driven through the surface the shell uses, with the snapshots read
+//! back by the reference reader of `botzin-snapshot`. Scenario times are the exact simulation milliseconds of
+//! `research/game-rules.md`; the projectile is the real [`crate::flight::BallisticFlight`] (T-047).
+
+use botzin_game_schema::input::{ClientInput, TickInputs};
+use botzin_game_schema::snapshot::{EntityKind, RenderSnapshot};
+use botzin_game_schema::state::{ImageStateName, TurnPhase};
+use botzin_input_codec::encode_tick_inputs;
+use botzin_snapshot::{ContentIndex, read};
+use botzin_terrain::CELLS;
+
+use super::harness::TICK_MS;
+use crate::ffi::{
+    Session, botzin_sim_alloc, botzin_sim_create, botzin_sim_dealloc, botzin_sim_error,
+    botzin_sim_free, botzin_sim_snapshot, botzin_sim_snapshot_len, botzin_sim_snapshot_ptr,
+    botzin_sim_step, botzin_sim_tick, botzin_sim_tick_ms,
+};
+
+/// The MVP content document.
+const CONTENT: &str = include_str!("../../../game-schema/fixtures/content.mvp.json");
+
+/// Two clients on opposite teams, `Bot01Shape` with `SingleCannon`, the default 15 s clock.
+const SETUP: &str = r#"{"mapId":"world_1","seed":[1,2],"settings":{"turnTimeMs":15000,"playersPerClient":1,"windEnabled":true},"clients":[{"id":0,"team":1,"isAdmin":true,"botDef":"Bot01Shape","items":["SingleCannon"]},{"id":1,"team":2,"isAdmin":false,"botDef":"Bot01Shape","items":["SingleCannon"]}]}"#;
+
+/// A flat `.ter` v3 file, the same synthetic one as `botzin-terrain`'s tests: every height 0, one material.
+fn flat_terrain() -> Vec<u8> {
+    let mut bytes = vec![3];
+
+    bytes.extend(std::iter::repeat_n(0_u8, CELLS * 2));
+    bytes.extend(std::iter::repeat_n(0x80, CELLS));
+    bytes.extend_from_slice(&[3, b'r', b'o', b'c', 0, 0, 0, 0, 0, 0, 0]);
+    bytes.extend(std::iter::repeat_n(255, CELLS));
+    bytes.extend_from_slice(&[0; 8]);
+    bytes
+}
+
+/// A session over the fixture content and the flat terrain.
+fn session() -> Session {
+    let created = Session::create(CONTENT.as_bytes(), &flat_terrain(), SETUP.as_bytes());
+
+    assert_eq!(created.error(), 0);
+    created
+}
+
+/// A session and the reader state that follows its snapshots.
+struct Drive {
+    /// The match.
+    session: Session,
+    /// Content key positions.
+    index: ContentIndex,
+    /// The last decoded snapshot.
+    last: Option<RenderSnapshot>,
+}
+
+impl Drive {
+    /// A fresh drive.
+    fn new() -> Self {
+        Self {
+            session: session(),
+            index: ContentIndex::from_content_json(CONTENT).unwrap(),
+            last: None,
+        }
+    }
+
+    /// Writes and decodes the snapshot of the current tick.
+    fn snapshot(&mut self, alpha: f32) -> RenderSnapshot {
+        assert_eq!(self.session.snapshot(alpha), 0);
+        let decoded = read(
+            self.session.snapshot_bytes(),
+            &self.index,
+            self.last.as_ref(),
+        )
+        .unwrap();
+
+        self.last = Some(decoded.clone());
+        decoded
+    }
+
+    /// Steps one tick with `fire` held by every client (the simulation counts only the active client's).
+    fn step(&mut self, fire: bool) {
+        let tick = self.session.state().unwrap().tick + 1;
+        let inputs = TickInputs {
+            tick,
+            inputs: (0..2)
+                .map(|client_id| ClientInput {
+                    client_id,
+                    axes: [0.0; 3],
+                    yaw: 0.0,
+                    pitch: 0.0,
+                    fire,
+                    jump: false,
+                    equip_slot: None,
+                })
+                .collect(),
+        };
+
+        assert_eq!(self.session.step(&encode_tick_inputs(&inputs).unwrap()), 0);
+    }
+}
+
+#[test]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+/// A match through the session: `Pending` at tick 0, `Starting` when `nextTurn` runs at 4000 ms
+/// (`script:base/server/game.cs:396`), `Active` at 6000 ms (`game.cs:273`), the clock counting down from the
+/// turn time, and the first snapshot carrying two bots on the ground of the terrain.
+fn session_reaches_the_active_phase_at_the_exact_milliseconds() {
+    let mut drive = Drive::new();
+    let first = drive.snapshot(0.0);
+
+    assert_eq!((first.tick, first.sim_ms), (0, 0));
+    assert_eq!(first.hud.phase, TurnPhase::Pending);
+    assert_eq!(first.entities.len(), 2);
+    assert!(first.entities.iter().all(|entity| {
+        entity.kind == EntityKind::Bot
+            && entity.def_id == "Bot01Shape"
+            && entity.mounted_weapon.as_deref() == Some("SingleCannon")
+    }));
+    let mut starting = None;
+    let mut active = None;
+
+    for _ in 0..400 {
+        drive.step(false);
+        let snapshot = drive.snapshot(0.0);
+
+        if snapshot.hud.phase == TurnPhase::Starting && starting.is_none() {
+            starting = Some(snapshot.sim_ms);
+        }
+        if snapshot.hud.phase == TurnPhase::Active && active.is_none() {
+            active = Some(snapshot.clone());
+        }
+    }
+    let active = active.unwrap();
+
+    assert_eq!(starting, Some(4000));
+    assert_eq!(active.sim_ms, 6016, "first tick at or after 6000 ms");
+    assert_eq!(active.hud.turn_num, 1);
+    assert_eq!(active.hud.round_num, 1);
+    assert!(active.hud.turn_client.is_some());
+    // The turn clock ends at 4000 + 15000 + 2000 (`game.cs:234`), so 14 984 ms are left at 6016 ms.
+    assert_eq!(active.hud.clock_remaining_ms, Some(21_000 - 6016));
+}
+
+#[test]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+/// One `SingleCannon` shot, scripted: hold the trigger in `Active`, release it. The image goes
+/// `Ready` -> `Power` -> `StartFire`; the turn leaves `Active` for `Releasing` (`onStartFire`), `Flying`
+/// (`onFire`) with the projectile entity in the snapshot and the ammunition down by one, then `Ending`, and the
+/// next `Starting` belongs to the other client (`game.cs:338`). The shell falls to the flat ground and explodes there.
+fn one_scripted_shot_advances_the_turn() {
+    let mut drive = Drive::new();
+    let mut phases = Vec::new();
+    let mut shooter = None;
+    let mut held = 0;
+    let mut projectile_seen = false;
+    let mut states = Vec::new();
+
+    for _ in 0..1200 {
+        let fire = held < 10
+            && drive
+                .last
+                .as_ref()
+                .is_some_and(|snapshot| snapshot.hud.phase == TurnPhase::Active);
+
+        if fire {
+            held += 1;
+        }
+        drive.step(fire);
+        let snapshot = drive.snapshot(0.25);
+
+        if phases.last() != Some(&snapshot.hud.phase) {
+            phases.push(snapshot.hud.phase);
+        }
+        if shooter.is_none() && snapshot.hud.phase == TurnPhase::Active {
+            shooter = snapshot.hud.turn_client;
+            assert_eq!(snapshot.hud.ammo, Some(5));
+        }
+        if let Some(bot) = snapshot
+            .entities
+            .iter()
+            .find(|entity| entity.kind == EntityKind::Bot && entity.team.is_some())
+            && states.last() != Some(&bot.image_state)
+        {
+            states.push(bot.image_state);
+        }
+        if snapshot
+            .entities
+            .iter()
+            .any(|entity| entity.kind == EntityKind::Projectile)
+        {
+            projectile_seen = true;
+            assert_eq!(snapshot.hud.phase, TurnPhase::Flying);
+        }
+        if phases.len() >= 7 {
+            let second = snapshot;
+
+            assert_eq!(second.hud.turn_num, 2);
+            assert_ne!(second.hud.turn_client, shooter);
+            assert_eq!(second.hud.ammo, Some(5), "the other bot has not fired");
+            break;
+        }
+    }
+    assert_eq!(
+        phases,
+        [
+            TurnPhase::Pending,
+            TurnPhase::Starting,
+            TurnPhase::Active,
+            TurnPhase::Releasing,
+            TurnPhase::Flying,
+            TurnPhase::Ending,
+            TurnPhase::Starting,
+        ]
+    );
+    assert!(projectile_seen, "the shot is in the snapshot");
+    assert!(
+        states.contains(&Some(ImageStateName::Power))
+            && states.contains(&Some(ImageStateName::StartFire))
+            && states.contains(&Some(ImageStateName::Fire)),
+        "image states seen: {states:?}"
+    );
+}
+
+#[test]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+/// The snapshot is the interpolation input of ADR 0006/0010: `curr` is the latest tick and `prev` the tick
+/// before it, `alpha` is the shell's value, and a second snapshot of the same tick carries no tail (the reader
+/// keeps the HUD and events) and is otherwise equal.
+fn snapshots_carry_prev_curr_alpha_and_skip_the_repeated_tail() {
+    let mut drive = Drive::new();
+
+    for _ in 0..3 {
+        drive.step(false);
+    }
+    let first = drive.snapshot(0.0);
+    let full = drive.session.snapshot_bytes().len();
+    let second = drive.snapshot(0.5);
+    let skipped = drive.session.snapshot_bytes().len();
+
+    assert!(skipped < full, "{skipped} < {full}");
+    assert_eq!((first.tick, second.tick), (3, 3));
+    assert!((second.alpha - 0.5).abs() < f32::EPSILON);
+    assert_eq!(first.entities, second.entities);
+    assert_eq!(first.hud, second.hud);
+    assert_eq!(first.events, second.events);
+    // The bots spawn above the flat terrain and fall (T-049): prev and curr differ, and the fall is downward.
+    assert!(
+        first
+            .entities
+            .iter()
+            .all(|e| e.curr.position[2] < e.prev.position[2])
+    );
+}
+
+#[test]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+/// A neutral step (length 0) and an encoded empty `TickInputs` give the same match; two sessions with the same
+/// inputs write identical bytes (INV-NET-002).
+fn same_inputs_give_the_same_bytes() {
+    let mut a = session();
+    let mut b = session();
+
+    for tick in 1..=200_u32 {
+        let bytes = encode_tick_inputs(&TickInputs {
+            tick,
+            inputs: Vec::new(),
+        })
+        .unwrap();
+
+        assert_eq!(a.step(&bytes), 0);
+        assert_eq!(b.step(&[]), 0);
+    }
+    assert_eq!(a.snapshot(0.0), 0);
+    assert_eq!(b.snapshot(0.0), 0);
+    assert_eq!(a.snapshot_bytes(), b.snapshot_bytes());
+}
+
+#[test]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+/// Every failure has its code and none panics: damaged documents, a refused setup, damaged inputs, inputs for
+/// the wrong tick, and a step on a session that never started.
+fn failures_report_their_codes() {
+    let terrain = flat_terrain();
+
+    assert_eq!(Session::create(b"{", &terrain, SETUP.as_bytes()).error(), 1);
+    assert_eq!(
+        Session::create(CONTENT.as_bytes(), b"nope", SETUP.as_bytes()).error(),
+        3
+    );
+    assert_eq!(
+        Session::create(CONTENT.as_bytes(), &terrain, b"[]").error(),
+        4
+    );
+    let unknown = SETUP.replace("world_1", "nowhere");
+
+    assert_eq!(
+        Session::create(CONTENT.as_bytes(), &terrain, unknown.as_bytes()).error(),
+        5
+    );
+    let mut dead = Session::create(b"{", &terrain, SETUP.as_bytes());
+
+    assert_eq!(dead.step(&[]), 9);
+    assert_eq!(dead.snapshot(0.0), 9);
+    assert_eq!(dead.tick_ms(), 0);
+    let mut live = session();
+
+    assert_eq!(live.step(&[0xc1]), 6, "0xc1 is not MessagePack");
+    let late = encode_tick_inputs(&TickInputs {
+        tick: 5,
+        inputs: Vec::new(),
+    })
+    .unwrap();
+
+    assert_eq!(live.step(&late), 7);
+    assert_eq!(
+        live.state().unwrap().tick,
+        0,
+        "a failed step changes nothing"
+    );
+}
+
+#[test]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+#[expect(
+    unsafe_code,
+    reason = "the test drives the unsafe C ABI the way the shell does"
+)]
+/// The exports themselves: buffers through `botzin_sim_alloc`, a handle that is never null, the snapshot and
+/// health read through pointers, and the handle released.
+fn the_c_abi_round_trips() {
+    let terrain = flat_terrain();
+    let copy = |bytes: &[u8]| {
+        let buffer = botzin_sim_alloc(bytes.len());
+
+        // SAFETY: `buffer` has `bytes.len()` bytes from `botzin_sim_alloc`.
+        unsafe { core::ptr::copy_nonoverlapping(bytes.as_ptr(), buffer, bytes.len()) };
+        buffer
+    };
+    let content = copy(CONTENT.as_bytes());
+    let ter = copy(&terrain);
+    let setup = copy(SETUP.as_bytes());
+    // SAFETY: each pointer addresses its length of initialised bytes.
+    let handle = unsafe {
+        botzin_sim_create(
+            content,
+            CONTENT.len(),
+            ter,
+            terrain.len(),
+            setup,
+            SETUP.len(),
+        )
+    };
+
+    // SAFETY: the buffer came from `botzin_sim_alloc` with that length and is not used again.
+    unsafe { botzin_sim_dealloc(content, CONTENT.len()) };
+    // SAFETY: as above.
+    unsafe { botzin_sim_dealloc(ter, terrain.len()) };
+    // SAFETY: as above.
+    unsafe { botzin_sim_dealloc(setup, SETUP.len()) };
+    assert!(!handle.is_null());
+    // SAFETY: `handle` is live until `botzin_sim_free` below.
+    assert_eq!(unsafe { botzin_sim_error(handle) }, 0);
+    // SAFETY: as above.
+    assert_eq!(unsafe { botzin_sim_tick_ms(handle) }, TICK_MS);
+    // SAFETY: a null pointer with length 0 is the neutral step.
+    assert_eq!(unsafe { botzin_sim_step(handle, core::ptr::null(), 0) }, 0);
+    // SAFETY: as above.
+    assert_eq!(unsafe { botzin_sim_tick(handle) }, 1);
+    // SAFETY: as above.
+    assert_eq!(unsafe { botzin_sim_snapshot(handle, 0.5) }, 0);
+    // SAFETY: as above.
+    let ptr = unsafe { botzin_sim_snapshot_ptr(handle) };
+    // SAFETY: as above.
+    let len = unsafe { botzin_sim_snapshot_len(handle) };
+
+    assert!(!ptr.is_null() && len > 48);
+    // SAFETY: `ptr` addresses `len` bytes owned by the live session.
+    let bytes = unsafe { core::slice::from_raw_parts(ptr, len) };
+    let index = ContentIndex::from_content_json(CONTENT).unwrap();
+    let decoded = read(bytes, &index, None).unwrap();
+
+    assert_eq!((decoded.tick, decoded.entities.len()), (1, 2));
+    assert!(
+        decoded
+            .entities
+            .iter()
+            .all(|entity| (entity.health - 100.0).abs() < f32::EPSILON
+                && (entity.max_health - 100.0).abs() < f32::EPSILON),
+        "both bots start at full health in the snapshot"
+    );
+    // SAFETY: `handle` is live and not used afterwards.
+    unsafe { botzin_sim_free(handle) };
+}

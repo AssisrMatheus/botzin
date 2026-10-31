@@ -1,0 +1,1191 @@
+//! C-ABI exports of the simulation, read by the TypeScript shell (`apps/game/src/match/sim-wasm.ts`).
+//!
+//! The shell hands the module three byte buffers (made with [`botzin_sim_alloc`]): the content pack as JSON, the
+//! terrain as a `.ter` file and the match setup as JSON. [`botzin_sim_create`] returns an opaque session handle
+//! that is never null; ask [`botzin_sim_error`] whether it is usable. Then, on the fixed tick, the shell calls
+//! [`botzin_sim_step`] with one `MessagePack` `TickInputs` (`botzin-input-codec`; length 0 means neutral inputs),
+//! and each frame [`botzin_sim_snapshot`] with the tick fraction `alpha` it measured, and reads the snapshot bytes
+//! (`botzin-snapshot`, layout v3) at [`botzin_sim_snapshot_ptr`]. Every export is a plain `extern "C"` function
+//! with scalar arguments (ADR 0007). The module holds the whole match: no rule, tick count or random number lives
+//! in the caller (INV-STRUCTURE-005), and WebAssembly never renders (INV-PLATFORM-003).
+//!
+//! A session made with [`botzin_net_create`] is a rollback session (T-066, ADR 0006, ADR 0010): the shell calls
+//! [`botzin_net_step`] once per tick it wants to run (with the local player's input), [`botzin_net_receive`] with
+//! every message the other peer sent, and [`botzin_net_outgoing`] to get the message to send; the module decides
+//! the rest (prediction, rollback, delay, confirmed hashes). The snapshot and tick exports work on both kinds.
+//!
+//! Projectiles are [`BallisticFlight`] (T-047): a shot launches from the muzzle, flies under gravity, wind and drag
+//! over the terrain and statics, explodes on impact and deals radius damage and push.
+
+use core::ffi::c_void;
+
+use botzin_game_schema::content::ContentPack;
+use botzin_game_schema::input::TickInputs;
+use botzin_game_schema::state::{MatchSettings, MatchState};
+use botzin_game_schema::validate::validate_content;
+use botzin_input_codec::decode_tick_inputs;
+use botzin_log::Value;
+use botzin_snapshot::{ContentIndex, TailMode, write};
+use botzin_terrain::parse;
+use serde::Deserialize;
+
+use crate::events::TickEventKind;
+use crate::flight::BallisticFlight;
+use crate::net::message::{decode_message, encode_message};
+use crate::net::{Env, NetSession, StepOutcome};
+use crate::render::{View, event_view, render_snapshot};
+use crate::setup::{ClientSetup, MatchConfig, start_match};
+use crate::statics_world::{ShapeLibrary, StaticsWorld};
+use crate::terrain_world::TerrainWorld;
+use crate::tick::tick_with;
+
+/// Error code: the content pack is not JSON of the `ContentPack` shape.
+const CONTENT_JSON: u32 = 1;
+/// Error code: the content pack parses but fails its own validation.
+const CONTENT_INVALID: u32 = 2;
+/// Error code: the terrain is not a valid `.ter`, or does not fit the map's placement.
+const TERRAIN: u32 = 3;
+/// Error code: the setup is not JSON of the `Setup` shape.
+const SETUP_JSON: u32 = 4;
+/// Error code: the setup breaks a lobby rule (`start_match` refused it).
+const SETUP_RULE: u32 = 5;
+/// Error code: the inputs do not decode.
+const INPUTS: u32 = 6;
+/// Error code: a tick failed (wrong tick number, or an inconsistent state).
+const TICK: u32 = 7;
+/// Error code: the snapshot could not be written.
+const SNAPSHOT: u32 = 8;
+/// Error code: the session never started, so it cannot step.
+const NO_SESSION: u32 = 9;
+/// Not an error: the rollback session cannot advance yet (the window is full, or the tick limit was reached).
+const STALLED: u32 = 10;
+/// Error code: the peer's message did not parse; it was dropped.
+const NET_MESSAGE: u32 = 11;
+/// Error code: the call is for the other kind of session (a local match or a rollback session).
+const WRONG_KIND: u32 = 12;
+/// Error code: the setup cannot run a rollback session (two clients, one of them the local id).
+const NET_SETUP: u32 = 13;
+/// Error code: the shape files are not a map of names to DTS bytes, one does not parse, or a static of the map
+/// has no shape or a transform that cannot be placed (T-064).
+const STATICS: u32 = 14;
+
+/// One client of the setup document.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
+struct ClientDocument {
+    /// Client id.
+    id: u8,
+    /// Team, 1 or 2.
+    team: u8,
+    /// The client that started the match.
+    is_admin: bool,
+    /// Bot definition key.
+    bot_def: String,
+    /// Item keys.
+    items: Vec<String>,
+}
+
+/// The match setup document: what the lobby decided (`MatchConfig` plus the clients).
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
+struct Setup {
+    /// Map key.
+    map_id: String,
+    /// Match seed.
+    seed: [u32; 2],
+    /// Lobby options.
+    settings: MatchSettings,
+    /// The clients, in connection order.
+    clients: Vec<ClientDocument>,
+}
+
+/// A running match and everything the exports hand out.
+struct Run {
+    /// The content pack.
+    content: ContentPack,
+    /// The static world: the terrain and the mission's statics.
+    world: StaticsWorld,
+    /// The content key positions the snapshot writer needs.
+    index: ContentIndex,
+    /// The latest state.
+    state: MatchState,
+    /// The state one tick earlier.
+    prev: MatchState,
+    /// Events produced since the last snapshot with a tail.
+    pending: Vec<botzin_game_schema::snapshot::EventView>,
+    /// The next event id.
+    next_event_id: u32,
+    /// The tick of the last snapshot whose tail was written.
+    tail_tick: Option<u32>,
+    /// A rollback changed the latest state after its tail was written, so the tail must be written again.
+    tail_stale: bool,
+    /// The last snapshot bytes.
+    snapshot: Vec<u8>,
+    /// The rollback session, for a match played against another peer.
+    net: Option<Box<NetSession>>,
+    /// The last message [`botzin_net_outgoing`] wrote (empty when there was nothing to send).
+    outgoing: Vec<u8>,
+    /// The counters as `u32` words, written by [`botzin_net_stats`].
+    stats_words: Vec<u32>,
+    /// `(tick, hash low, hash high)` words, written by [`botzin_net_hashes`].
+    hash_words: Vec<u32>,
+}
+
+/// The handle the shell holds: a failure code, and the match when it started.
+pub struct Session {
+    /// 0 when the session is usable, else the creation failure.
+    error: u32,
+    /// The match.
+    run: Option<Box<Run>>,
+}
+
+/// Logs a failure at `warn` in scope `sim.ffi`.
+fn warn(title: &str, detail: &str) {
+    botzin_log::logger::warn("sim.ffi", title, &[Value::from(detail)]);
+}
+
+/// Builds the match from the documents; the failure is the code to report. `shapes` is the optional blob of
+/// original DTS files ([`ShapeLibrary::from_blob`]): empty means the map's statics are not collided with.
+fn build(content: &[u8], terrain: &[u8], setup: &[u8], shapes: &[u8]) -> Result<Run, u32> {
+    let pack: ContentPack = serde_json::from_slice(content).map_err(|error| {
+        warn("content is not a ContentPack", &error.to_string());
+        CONTENT_JSON
+    })?;
+
+    if let Err(errors) = validate_content(&pack) {
+        warn(
+            "content failed validation",
+            &format!("{} errors", errors.len()),
+        );
+        return Err(CONTENT_INVALID);
+    }
+    let document: Setup = serde_json::from_slice(setup).map_err(|error| {
+        warn("setup is not a Setup", &error.to_string());
+        SETUP_JSON
+    })?;
+    let map = pack.maps.get(&document.map_id).ok_or_else(|| {
+        warn("unknown map", &document.map_id);
+        SETUP_RULE
+    })?;
+    let parsed = parse(terrain).map_err(|error| {
+        warn("terrain rejected", &error.to_string());
+        TERRAIN
+    })?;
+    let world = TerrainWorld::from_content(&parsed, map).map_err(|error| {
+        warn("terrain does not fit the map", &error.to_string());
+        TERRAIN
+    })?;
+    let world = if shapes.is_empty() {
+        StaticsWorld::terrain_only(world)
+    } else {
+        let library = ShapeLibrary::from_blob(shapes).map_err(|error| {
+            warn("shape files rejected", &error.to_string());
+            STATICS
+        })?;
+
+        StaticsWorld::from_content(world, map, &library).map_err(|error| {
+            warn("statics rejected", &error.to_string());
+            STATICS
+        })?
+    };
+    let config = MatchConfig {
+        map_id: document.map_id,
+        settings: document.settings,
+        seed: document.seed,
+    };
+    let clients: Vec<ClientSetup> = document
+        .clients
+        .into_iter()
+        .map(|client| ClientSetup {
+            id: client.id,
+            team: client.team,
+            is_admin: client.is_admin,
+            // Offline: no account attributes are added to the bot's (`ClientState.baseAttributes` is 0).
+            base_attributes: botzin_game_schema::common::Attributes {
+                st: 0,
+                dx: 0,
+                iq: 0,
+                ht: 0,
+            },
+            bot_def: client.bot_def,
+            items: client.items,
+        })
+        .collect();
+    let (state, events) = start_match(&pack, &world, &config, &clients).map_err(|error| {
+        warn("match did not start", &error.to_string());
+        SETUP_RULE
+    })?;
+    let mut run = Run {
+        index: ContentIndex::from_pack(&pack),
+        prev: state.clone(),
+        state,
+        content: pack,
+        world,
+        pending: Vec::new(),
+        next_event_id: 1,
+        tail_tick: None,
+        tail_stale: false,
+        snapshot: Vec::new(),
+        net: None,
+        outgoing: Vec::new(),
+        stats_words: Vec::new(),
+        hash_words: Vec::new(),
+    };
+
+    run.collect(&events);
+    Ok(run)
+}
+
+impl Run {
+    /// Keeps the game events of a tick for the next snapshot tail.
+    fn collect(&mut self, events: &[crate::events::TickEvent]) {
+        for event in events {
+            if let TickEventKind::Game(game) = &event.kind {
+                let id = self.next_event_id;
+
+                self.next_event_id = id.wrapping_add(1);
+                self.pending.push(event_view(id, event.tick, game.clone()));
+            }
+        }
+    }
+
+    /// Copies the rollback session's state into what the snapshot writer reads, and takes the events of the
+    /// ticks it confirmed since the last call (a speculative tick's events could still change).
+    fn sync_net(&mut self) {
+        let events = self.net.as_mut().map(|net| {
+            // A rollback can change the latest tick's state without moving the tick: the tail (HUD) is then stale.
+            self.tail_stale |= self.state != *net.state();
+            self.state.clone_from(net.state());
+            self.prev.clone_from(net.prev());
+            net.take_events()
+        });
+
+        if let Some(events) = events {
+            self.collect(&events);
+        }
+    }
+
+    /// One rollback step with the local player's encoded input (empty: neutral).
+    fn net_step(&mut self, now_ms: u32, encoded: &[u8]) -> u32 {
+        let Some(net) = self.net.as_mut() else {
+            return WRONG_KIND;
+        };
+        let local = net.local();
+        let neutral = botzin_game_schema::input::ClientInput {
+            client_id: local,
+            axes: [0.0; 3],
+            yaw: 0.0,
+            pitch: 0.0,
+            fire: false,
+            jump: false,
+            equip_slot: None,
+        };
+        let sample = if encoded.is_empty() {
+            neutral
+        } else {
+            match decode_tick_inputs(encoded) {
+                // The tick label is the shell's guess; the session stamps its own (ADR 0010).
+                Ok(decoded) => decoded
+                    .inputs
+                    .into_iter()
+                    .find(|input| input.client_id == local)
+                    .unwrap_or(neutral),
+                Err(_) => return INPUTS,
+            }
+        };
+        let stepper = BallisticFlight;
+        let env = Env {
+            content: &self.content,
+            world: &self.world,
+            projectiles: &stepper,
+        };
+
+        match net.step(&env, now_ms, sample) {
+            Ok(StepOutcome::Advanced) => {
+                self.sync_net();
+                0
+            }
+            Ok(StepOutcome::Stalled(_)) => STALLED,
+            Err(error) => {
+                warn("net step failed", &error.to_string());
+                TICK
+            }
+        }
+    }
+
+    /// Hands the peer's message to the rollback session.
+    fn net_receive(&mut self, now_ms: u32, bytes: &[u8]) -> u32 {
+        let Some(net) = self.net.as_mut() else {
+            return WRONG_KIND;
+        };
+        let message = match decode_message(bytes) {
+            Ok(message) => message,
+            Err(error) => {
+                warn("peer message rejected", &error.to_string());
+                return NET_MESSAGE;
+            }
+        };
+        let stepper = BallisticFlight;
+        let env = Env {
+            content: &self.content,
+            world: &self.world,
+            projectiles: &stepper,
+        };
+
+        match net.receive(&env, now_ms, &message) {
+            Ok(()) => {
+                self.sync_net();
+                0
+            }
+            Err(error) => {
+                warn("net receive failed", &error.to_string());
+                TICK
+            }
+        }
+    }
+
+    /// Writes the message to send now into [`Run::outgoing`] (empty when there is nothing to send).
+    fn net_outgoing(&mut self, now_ms: u32) -> u32 {
+        let Some(net) = self.net.as_mut() else {
+            return WRONG_KIND;
+        };
+
+        self.outgoing = net
+            .outgoing(now_ms)
+            .and_then(|message| encode_message(&message).ok())
+            .unwrap_or_default();
+        0
+    }
+
+    /// Advances one tick with the encoded inputs (empty: neutral).
+    fn step(&mut self, encoded: &[u8]) -> u32 {
+        if self.net.is_some() {
+            return WRONG_KIND;
+        }
+        let inputs = if encoded.is_empty() {
+            TickInputs {
+                tick: self.state.tick.saturating_add(1),
+                inputs: Vec::new(),
+            }
+        } else {
+            match decode_tick_inputs(encoded) {
+                Ok(decoded) => decoded,
+                Err(_) => return INPUTS,
+            }
+        };
+        let mut next = self.state.clone();
+        let stepper = BallisticFlight;
+
+        match tick_with(&self.content, &mut next, &inputs, &self.world, &stepper) {
+            Ok(events) => {
+                self.prev = core::mem::replace(&mut self.state, next);
+                self.collect(&events);
+                0
+            }
+            Err(error) => {
+                warn("tick failed", &error.to_string());
+                TICK
+            }
+        }
+    }
+
+    /// Writes the snapshot for the current state; the tail is written once per tick.
+    fn write_snapshot(&mut self, alpha: f32) -> u32 {
+        let fresh =
+            self.tail_stale || self.tail_tick != Some(self.state.tick) || !self.pending.is_empty();
+        let events = if fresh {
+            core::mem::take(&mut self.pending)
+        } else {
+            Vec::new()
+        };
+        let snapshot = render_snapshot(View {
+            content: &self.content,
+            curr: &self.state,
+            prev: &self.prev,
+            alpha: alpha.clamp(0.0, 1.0),
+            events,
+        });
+        let mode = if fresh {
+            TailMode::Include
+        } else {
+            TailMode::Skip
+        };
+
+        match write(&snapshot, &self.index, mode) {
+            Ok(bytes) => {
+                self.snapshot = bytes;
+                if fresh {
+                    self.tail_tick = Some(self.state.tick);
+                    self.tail_stale = false;
+                }
+                0
+            }
+            Err(error) => {
+                warn("snapshot write failed", &error.to_string());
+                SNAPSHOT
+            }
+        }
+    }
+}
+
+impl Session {
+    /// Creates a session from the three documents, with no static shapes (the map's statics are not collided
+    /// with; see [`Session::create_with_shapes`]).
+    #[must_use]
+    pub fn create(content: &[u8], terrain: &[u8], setup: &[u8]) -> Self {
+        Self::create_with_shapes(content, terrain, setup, &[])
+    }
+
+    /// Creates a session from the three documents and the blob of the original DTS files of the map's statics
+    /// ([`ShapeLibrary::from_blob`]); an empty blob leaves the statics out of the world.
+    #[must_use]
+    pub fn create_with_shapes(content: &[u8], terrain: &[u8], setup: &[u8], shapes: &[u8]) -> Self {
+        match build(content, terrain, setup, shapes) {
+            Ok(run) => Self {
+                error: 0,
+                run: Some(Box::new(run)),
+            },
+            Err(error) => Self { error, run: None },
+        }
+    }
+
+    /// Creates a rollback session for `local` (see [`botzin_net_create`]).
+    #[must_use]
+    pub fn create_net(content: &[u8], terrain: &[u8], setup: &[u8], local: u8) -> Self {
+        Self::create_net_with_shapes(content, terrain, setup, &[], local)
+    }
+
+    /// Creates a rollback session for `local` with the static shapes (see [`Session::create_with_shapes`]).
+    /// Both peers must pass the same shapes: the world is part of what they agree on.
+    #[must_use]
+    pub fn create_net_with_shapes(
+        content: &[u8],
+        terrain: &[u8],
+        setup: &[u8],
+        shapes: &[u8],
+        local: u8,
+    ) -> Self {
+        let mut session = Self::create_with_shapes(content, terrain, setup, shapes);
+        let failure = session.run.as_mut().and_then(|run| {
+            match NetSession::new(&run.state, local, run.content.ruleset.tick_ms) {
+                Ok(net) => {
+                    run.net = Some(Box::new(net));
+                    None
+                }
+                Err(error) => {
+                    warn("rollback session refused", &error.to_string());
+                    Some(NET_SETUP)
+                }
+            }
+        });
+
+        if let Some(code) = failure {
+            session.error = code;
+            session.run = None;
+        }
+        session
+    }
+
+    /// One rollback step with the local input (see [`botzin_net_step`]); 0, 10 (stalled) or an error code.
+    pub fn net_step(&mut self, now_ms: u32, encoded: &[u8]) -> u32 {
+        self.run
+            .as_mut()
+            .map_or(NO_SESSION, |run| run.net_step(now_ms, encoded))
+    }
+
+    /// Whether the next [`Self::net_step`] would run a tick (false: the window is full or the limit is reached). A
+    /// full window is recorded as a stall for the delay controller.
+    pub fn net_ready(&mut self) -> bool {
+        self.run
+            .as_mut()
+            .and_then(|run| run.net.as_mut())
+            .is_some_and(|net| net.poll_stall().is_none())
+    }
+
+    /// Hands over the peer's message (see [`botzin_net_receive`]); 0 or an error code.
+    pub fn net_receive(&mut self, now_ms: u32, bytes: &[u8]) -> u32 {
+        self.run
+            .as_mut()
+            .map_or(NO_SESSION, |run| run.net_receive(now_ms, bytes))
+    }
+
+    /// Prepares the message to send now (see [`botzin_net_outgoing`]); 0 or an error code.
+    pub fn net_outgoing(&mut self, now_ms: u32) -> u32 {
+        self.run
+            .as_mut()
+            .map_or(NO_SESSION, |run| run.net_outgoing(now_ms))
+    }
+
+    /// The bytes [`Self::net_outgoing`] prepared; empty when there is nothing to send.
+    #[must_use]
+    pub fn outgoing_bytes(&self) -> &[u8] {
+        self.run.as_ref().map_or(&[], |run| run.outgoing.as_slice())
+    }
+
+    /// The rollback session, when this is one.
+    #[must_use]
+    pub fn net(&self) -> Option<&NetSession> {
+        self.run.as_ref().and_then(|run| run.net.as_deref())
+    }
+
+    /// Fills and returns the counters as words: `tick`, `confirmedTick`, `delay`, `rollbacks`, `resimulated`,
+    /// `maxDepth`, `stalls`, `predicted`, `received`, `rejected`, `delayChanges`, `maxDelay`, `desyncTick`
+    /// (0 when none).
+    pub fn net_stats(&mut self) -> &[u32] {
+        let Some(run) = self.run.as_mut() else {
+            return &[];
+        };
+        let Some(net) = run.net.as_ref() else {
+            return &[];
+        };
+        let stats = net.stats();
+
+        run.stats_words = vec![
+            net.state().tick,
+            net.confirmed_tick(),
+            u32::from(net.delay()),
+            stats.rollbacks,
+            stats.resimulated,
+            stats.max_depth,
+            stats.stalls,
+            stats.predicted,
+            stats.received,
+            stats.rejected,
+            stats.delay_changes,
+            u32::from(stats.max_delay),
+            net.desync().map_or(0, |desync| desync.tick),
+        ];
+        run.stats_words.as_slice()
+    }
+
+    /// Fills and returns the confirmed hashes from `from_tick` on as words: `tick`, hash low, hash high.
+    pub fn net_hashes(&mut self, from_tick: u32) -> &[u32] {
+        let Some(run) = self.run.as_mut() else {
+            return &[];
+        };
+        let Some(net) = run.net.as_ref() else {
+            return &[];
+        };
+
+        run.hash_words = net
+            .hashes()
+            .iter()
+            .filter(|(tick, _)| *tick >= from_tick)
+            .flat_map(|(tick, hash)| {
+                [
+                    *tick,
+                    u32::try_from(hash & 0xffff_ffff).unwrap_or(0),
+                    u32::try_from(hash >> 32).unwrap_or(0),
+                ]
+            })
+            .collect();
+        run.hash_words.as_slice()
+    }
+
+    /// Stops the rollback session beyond `tick` (0 lifts the limit).
+    pub fn net_set_limit(&mut self, tick: u32) -> u32 {
+        match self.run.as_mut().and_then(|run| run.net.as_mut()) {
+            Some(net) => {
+                net.set_limit((tick != 0).then_some(tick));
+                0
+            }
+            None => WRONG_KIND,
+        }
+    }
+
+    /// Tells the rollback session the other peer left.
+    pub fn net_peer_left(&mut self) -> u32 {
+        let Some(run) = self.run.as_mut() else {
+            return NO_SESSION;
+        };
+        let Some(net) = run.net.as_mut() else {
+            return WRONG_KIND;
+        };
+        let stepper = BallisticFlight;
+        let env = Env {
+            content: &run.content,
+            world: &run.world,
+            projectiles: &stepper,
+        };
+
+        match net.peer_left(&env) {
+            Ok(()) => {
+                run.sync_net();
+                0
+            }
+            Err(error) => {
+                warn("peer departure failed", &error.to_string());
+                TICK
+            }
+        }
+    }
+
+    /// Advances one tick (see [`botzin_sim_step`]); 0 or an error code.
+    pub fn step(&mut self, encoded: &[u8]) -> u32 {
+        self.run
+            .as_mut()
+            .map_or(NO_SESSION, |run| run.step(encoded))
+    }
+
+    /// Writes the snapshot (see [`botzin_sim_snapshot`]); 0 or an error code.
+    pub fn snapshot(&mut self, alpha: f32) -> u32 {
+        self.run
+            .as_mut()
+            .map_or(NO_SESSION, |run| run.write_snapshot(alpha))
+    }
+
+    /// The failure code of creation, 0 when usable.
+    #[must_use]
+    pub const fn error(&self) -> u32 {
+        self.error
+    }
+
+    /// The latest state, when the session runs.
+    #[must_use]
+    pub fn state(&self) -> Option<&MatchState> {
+        self.run.as_ref().map(|run| &run.state)
+    }
+
+    /// The last snapshot bytes.
+    #[must_use]
+    pub fn snapshot_bytes(&self) -> &[u8] {
+        self.run.as_ref().map_or(&[], |run| run.snapshot.as_slice())
+    }
+
+    /// Milliseconds per tick of the content, 0 for a failed session.
+    #[must_use]
+    pub fn tick_ms(&self) -> u32 {
+        self.run
+            .as_ref()
+            .map_or(0, |run| run.content.ruleset.tick_ms)
+    }
+}
+
+/// Rebuilds the input slice the shell wrote into a buffer from [`botzin_sim_alloc`].
+///
+/// # Safety
+/// `ptr` must point to `len` readable bytes, or `len` must be zero.
+#[expect(
+    unsafe_code,
+    reason = "unsafe helper at the FFI boundary: it rebuilds references from the shell's pointers"
+)]
+unsafe fn input<'a>(ptr: *const u8, len: usize) -> &'a [u8] {
+    if ptr.is_null() || len == 0 {
+        return &[];
+    }
+    // SAFETY: the caller guarantees `ptr` addresses `len` readable bytes and it is non-null here.
+    unsafe { core::slice::from_raw_parts(ptr, len) }
+}
+
+/// Borrows the session behind a handle, or `None` for a null handle.
+///
+/// # Safety
+/// `handle` must be null or a live pointer returned by [`botzin_sim_create`], not used elsewhere meanwhile.
+#[expect(
+    unsafe_code,
+    reason = "unsafe helper at the FFI boundary: it rebuilds references from the shell's pointers"
+)]
+unsafe fn session<'a>(handle: *mut c_void) -> Option<&'a mut Session> {
+    // SAFETY: the caller guarantees the handle is null or a live `Session` from `botzin_sim_create`.
+    unsafe { handle.cast::<Session>().as_mut() }
+}
+
+/// Allocates a zeroed buffer of `len` bytes for the shell to fill; release it with [`botzin_sim_dealloc`].
+#[expect(
+    unsafe_code,
+    reason = "`no_mangle` keeps the export name stable for the shell (FFI boundary)"
+)]
+#[unsafe(no_mangle)]
+pub extern "C" fn botzin_sim_alloc(len: usize) -> *mut u8 {
+    Box::into_raw(vec![0_u8; len].into_boxed_slice()).cast::<u8>()
+}
+
+/// Releases a buffer from [`botzin_sim_alloc`].
+///
+/// # Safety
+/// `ptr` and `len` must be exactly the pointer and length of one live [`botzin_sim_alloc`] buffer, and the
+/// buffer must not be used afterwards.
+#[expect(
+    unsafe_code,
+    reason = "`no_mangle` keeps the export name stable for the shell (FFI boundary)"
+)]
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn botzin_sim_dealloc(ptr: *mut u8, len: usize) {
+    if ptr.is_null() {
+        return;
+    }
+    // SAFETY: the caller passes the pointer and length of a boxed slice made by `botzin_sim_alloc`.
+    drop(unsafe { Box::from_raw(core::ptr::slice_from_raw_parts_mut(ptr, len)) });
+}
+
+/// Starts a match from the content JSON, the `.ter` bytes and the setup JSON, and returns the session handle
+/// (never null). Release it with [`botzin_sim_free`]; check [`botzin_sim_error`] first.
+///
+/// # Safety
+/// Each pointer must address its length of readable bytes (buffers from [`botzin_sim_alloc`] the shell filled),
+/// or the length must be zero.
+#[expect(
+    unsafe_code,
+    reason = "`no_mangle` keeps the export name stable for the shell (FFI boundary)"
+)]
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn botzin_sim_create(
+    content_ptr: *const u8,
+    content_len: usize,
+    terrain_ptr: *const u8,
+    terrain_len: usize,
+    setup_ptr: *const u8,
+    setup_len: usize,
+) -> *mut c_void {
+    // SAFETY: forwarded from this function's contract.
+    let content = unsafe { input(content_ptr, content_len) };
+    // SAFETY: forwarded from this function's contract.
+    let terrain = unsafe { input(terrain_ptr, terrain_len) };
+    // SAFETY: forwarded from this function's contract.
+    let setup = unsafe { input(setup_ptr, setup_len) };
+
+    Box::into_raw(Box::new(Session::create(content, terrain, setup))).cast::<c_void>()
+}
+
+/// [`botzin_sim_create`] with the blob of the original DTS files of the map's statics: one `MessagePack` map from
+/// shape key (`scene/woodbridge2.dts`) to the file's bytes. Statics are collided with only when a blob is given;
+/// an empty one leaves them out, as [`botzin_sim_create`] does. Error code 14 when the blob is refused.
+///
+/// # Safety
+/// Each pointer must address its length of readable bytes (buffers from [`botzin_sim_alloc`] the shell filled),
+/// or the length must be zero.
+#[expect(
+    unsafe_code,
+    reason = "`no_mangle` keeps the export name stable for the shell (FFI boundary)"
+)]
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn botzin_sim_create_with_shapes(
+    content_ptr: *const u8,
+    content_len: usize,
+    terrain_ptr: *const u8,
+    terrain_len: usize,
+    setup_ptr: *const u8,
+    setup_len: usize,
+    shapes_ptr: *const u8,
+    shapes_len: usize,
+) -> *mut c_void {
+    // SAFETY: forwarded from this function's contract.
+    let content = unsafe { input(content_ptr, content_len) };
+    // SAFETY: forwarded from this function's contract.
+    let terrain = unsafe { input(terrain_ptr, terrain_len) };
+    // SAFETY: forwarded from this function's contract.
+    let setup = unsafe { input(setup_ptr, setup_len) };
+    // SAFETY: forwarded from this function's contract.
+    let shapes = unsafe { input(shapes_ptr, shapes_len) };
+
+    Box::into_raw(Box::new(Session::create_with_shapes(
+        content, terrain, setup, shapes,
+    )))
+    .cast::<c_void>()
+}
+
+/// Returns 0 when the session runs, else the code: 1 content JSON, 2 content invalid, 3 terrain, 4 setup JSON,
+/// 5 setup rule, 9 a null handle.
+///
+/// # Safety
+/// `handle` must be null or a live handle from [`botzin_sim_create`].
+#[expect(
+    unsafe_code,
+    reason = "`no_mangle` keeps the export name stable for the shell (FFI boundary)"
+)]
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn botzin_sim_error(handle: *mut c_void) -> u32 {
+    // SAFETY: forwarded from this function's contract.
+    unsafe { session(handle) }.map_or(NO_SESSION, |found| found.error())
+}
+
+/// Advances the match one tick. `inputs_len` 0 steps with neutral inputs; otherwise the bytes are one
+/// `MessagePack` `TickInputs` for tick `botzin_sim_tick + 1`. Returns 0, or 6 inputs, 7 tick, 9 no session.
+///
+/// # Safety
+/// `handle` must be null or a live handle from [`botzin_sim_create`]; the pointer must address `inputs_len`
+/// readable bytes, or the length must be zero.
+#[expect(
+    unsafe_code,
+    reason = "`no_mangle` keeps the export name stable for the shell (FFI boundary)"
+)]
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn botzin_sim_step(
+    handle: *mut c_void,
+    inputs_ptr: *const u8,
+    inputs_len: usize,
+) -> u32 {
+    // SAFETY: forwarded from this function's contract.
+    let found = unsafe { session(handle) };
+    // SAFETY: forwarded from this function's contract.
+    let bytes = unsafe { input(inputs_ptr, inputs_len) };
+
+    found.map_or(NO_SESSION, |active| active.step(bytes))
+}
+
+/// Writes the snapshot of the latest tick with the tick fraction `alpha` (`0..1`, clamped), to be read through
+/// [`botzin_sim_snapshot_ptr`] and [`botzin_sim_snapshot_len`] before the next call that allocates. The tail
+/// (HUD and events) is written once per tick; later snapshots of the same tick carry a tail length of 0.
+/// Returns 0, or 8 write, 9 no session.
+///
+/// # Safety
+/// `handle` must be null or a live handle from [`botzin_sim_create`].
+#[expect(
+    unsafe_code,
+    reason = "`no_mangle` keeps the export name stable for the shell (FFI boundary)"
+)]
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn botzin_sim_snapshot(handle: *mut c_void, alpha: f32) -> u32 {
+    // SAFETY: forwarded from this function's contract.
+    unsafe { session(handle) }.map_or(NO_SESSION, |active| active.snapshot(alpha))
+}
+
+/// Returns the address of the last snapshot's bytes, or null for a null handle.
+///
+/// # Safety
+/// `handle` must be null or a live handle from [`botzin_sim_create`].
+#[expect(
+    unsafe_code,
+    reason = "`no_mangle` keeps the export name stable for the shell (FFI boundary)"
+)]
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn botzin_sim_snapshot_ptr(handle: *mut c_void) -> *const u8 {
+    // SAFETY: forwarded from this function's contract.
+    unsafe { session(handle) }.map_or(core::ptr::null(), |found| found.snapshot_bytes().as_ptr())
+}
+
+/// Returns the length of the last snapshot's bytes, or 0 for a null handle.
+///
+/// # Safety
+/// `handle` must be null or a live handle from [`botzin_sim_create`].
+#[expect(
+    unsafe_code,
+    reason = "`no_mangle` keeps the export name stable for the shell (FFI boundary)"
+)]
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn botzin_sim_snapshot_len(handle: *mut c_void) -> usize {
+    // SAFETY: forwarded from this function's contract.
+    unsafe { session(handle) }.map_or(0, |found| found.snapshot_bytes().len())
+}
+
+/// Returns the latest simulated tick, or 0 for a null or failed session.
+///
+/// # Safety
+/// `handle` must be null or a live handle from [`botzin_sim_create`].
+#[expect(
+    unsafe_code,
+    reason = "`no_mangle` keeps the export name stable for the shell (FFI boundary)"
+)]
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn botzin_sim_tick(handle: *mut c_void) -> u32 {
+    // SAFETY: forwarded from this function's contract.
+    unsafe { session(handle) }.map_or(0, |found| found.state().map_or(0, |state| state.tick))
+}
+
+/// Returns the milliseconds per tick of the content (`ruleset.tickMs`), or 0 for a failed session.
+///
+/// # Safety
+/// `handle` must be null or a live handle from [`botzin_sim_create`].
+#[expect(
+    unsafe_code,
+    reason = "`no_mangle` keeps the export name stable for the shell (FFI boundary)"
+)]
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn botzin_sim_tick_ms(handle: *mut c_void) -> u32 {
+    // SAFETY: forwarded from this function's contract.
+    unsafe { session(handle) }.map_or(0, |found| found.tick_ms())
+}
+
+/// Starts a rollback session: [`botzin_sim_create`]'s three documents plus the client id this peer plays. The
+/// setup must have exactly two clients. Returns the handle (never null); check [`botzin_sim_error`] (13: the setup
+/// cannot run a rollback session).
+///
+/// # Safety
+/// Each pointer must address its length of readable bytes (buffers from [`botzin_sim_alloc`] the shell filled),
+/// or the length must be zero.
+#[expect(
+    unsafe_code,
+    reason = "`no_mangle` keeps the export name stable for the shell (FFI boundary)"
+)]
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn botzin_net_create(
+    content_ptr: *const u8,
+    content_len: usize,
+    terrain_ptr: *const u8,
+    terrain_len: usize,
+    setup_ptr: *const u8,
+    setup_len: usize,
+    local_client: u32,
+) -> *mut c_void {
+    // SAFETY: forwarded from this function's contract.
+    let content = unsafe { input(content_ptr, content_len) };
+    // SAFETY: forwarded from this function's contract.
+    let terrain = unsafe { input(terrain_ptr, terrain_len) };
+    // SAFETY: forwarded from this function's contract.
+    let setup = unsafe { input(setup_ptr, setup_len) };
+    let created = match u8::try_from(local_client) {
+        Ok(local) => Session::create_net(content, terrain, setup, local),
+        Err(_) => Session {
+            error: NET_SETUP,
+            run: None,
+        },
+    };
+
+    Box::into_raw(Box::new(created)).cast::<c_void>()
+}
+
+/// [`botzin_net_create`] with the blob of the original DTS files of the map's statics
+/// ([`botzin_sim_create_with_shapes`]). Both peers must pass the same shapes. Error code 14 when the blob is
+/// refused.
+///
+/// # Safety
+/// Each pointer must address its length of readable bytes (buffers from [`botzin_sim_alloc`] the shell filled),
+/// or the length must be zero.
+#[expect(
+    unsafe_code,
+    reason = "`no_mangle` keeps the export name stable for the shell (FFI boundary)"
+)]
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn botzin_net_create_with_shapes(
+    content_ptr: *const u8,
+    content_len: usize,
+    terrain_ptr: *const u8,
+    terrain_len: usize,
+    setup_ptr: *const u8,
+    setup_len: usize,
+    shapes_ptr: *const u8,
+    shapes_len: usize,
+    local_client: u32,
+) -> *mut c_void {
+    // SAFETY: forwarded from this function's contract.
+    let content = unsafe { input(content_ptr, content_len) };
+    // SAFETY: forwarded from this function's contract.
+    let terrain = unsafe { input(terrain_ptr, terrain_len) };
+    // SAFETY: forwarded from this function's contract.
+    let setup = unsafe { input(setup_ptr, setup_len) };
+    // SAFETY: forwarded from this function's contract.
+    let shapes = unsafe { input(shapes_ptr, shapes_len) };
+    let created = match u8::try_from(local_client) {
+        Ok(local) => Session::create_net_with_shapes(content, terrain, setup, shapes, local),
+        Err(_) => Session {
+            error: NET_SETUP,
+            run: None,
+        },
+    };
+
+    Box::into_raw(Box::new(created)).cast::<c_void>()
+}
+
+/// Simulates one tick of a rollback session. `inputs_len` 0 means neutral input; otherwise the bytes are one
+/// `MessagePack` `TickInputs` holding the local client's input (its tick label is ignored: the session stamps the
+/// tick itself). `now_ms` is the shell's monotonic clock, used only by the delay controller. Returns 0 when a tick
+/// ran, 10 when the session cannot advance yet (call again after more messages), or 6 inputs, 7 tick, 9 no session,
+/// 12 not a rollback session.
+///
+/// # Safety
+/// `handle` must be null or a live handle from [`botzin_net_create`]; the pointer must address `inputs_len`
+/// readable bytes, or the length must be zero.
+#[expect(
+    unsafe_code,
+    reason = "`no_mangle` keeps the export name stable for the shell (FFI boundary)"
+)]
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn botzin_net_step(
+    handle: *mut c_void,
+    now_ms: u32,
+    inputs_ptr: *const u8,
+    inputs_len: usize,
+) -> u32 {
+    // SAFETY: forwarded from this function's contract.
+    let found = unsafe { session(handle) };
+    // SAFETY: forwarded from this function's contract.
+    let bytes = unsafe { input(inputs_ptr, inputs_len) };
+
+    found.map_or(NO_SESSION, |active| active.net_step(now_ms, bytes))
+}
+
+/// Returns 1 when the next [`botzin_net_step`] would run a tick, 0 when it would stall (the rollback window is
+/// full, or the limit is reached) or the handle is not a rollback session. The shell asks
+/// before it samples input. A full window is noted as a stall for the delay controller (ADR 0010).
+///
+/// # Safety
+/// `handle` must be null or a live handle from [`botzin_net_create`].
+#[expect(
+    unsafe_code,
+    reason = "`no_mangle` keeps the export name stable for the shell (FFI boundary)"
+)]
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn botzin_net_ready(handle: *mut c_void) -> u32 {
+    // SAFETY: forwarded from this function's contract.
+    unsafe { session(handle) }.map_or(0, |found| u32::from(found.net_ready()))
+}
+
+/// Hands the session one message the other peer sent (the bytes [`botzin_net_outgoing`] wrote on its side).
+/// Returns 0, or 11 when the message was malformed and dropped, 7 on a failed rollback, 9 no session, 12 not a
+/// rollback session.
+///
+/// # Safety
+/// `handle` must be null or a live handle from [`botzin_net_create`]; the pointer must address `len` readable
+/// bytes, or the length must be zero.
+#[expect(
+    unsafe_code,
+    reason = "`no_mangle` keeps the export name stable for the shell (FFI boundary)"
+)]
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn botzin_net_receive(
+    handle: *mut c_void,
+    now_ms: u32,
+    ptr: *const u8,
+    len: usize,
+) -> u32 {
+    // SAFETY: forwarded from this function's contract.
+    let found = unsafe { session(handle) };
+    // SAFETY: forwarded from this function's contract.
+    let bytes = unsafe { input(ptr, len) };
+
+    found.map_or(NO_SESSION, |active| active.net_receive(now_ms, bytes))
+}
+
+/// Prepares the message to send to the other peer now, to be read through [`botzin_net_outgoing_ptr`] and
+/// [`botzin_net_outgoing_len`] (length 0: nothing to send). Call it after every step, and at least every few
+/// milliseconds while stalled. Returns 0, or 9 no session, 12 not a rollback session.
+///
+/// # Safety
+/// `handle` must be null or a live handle from [`botzin_net_create`].
+#[expect(
+    unsafe_code,
+    reason = "`no_mangle` keeps the export name stable for the shell (FFI boundary)"
+)]
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn botzin_net_outgoing(handle: *mut c_void, now_ms: u32) -> u32 {
+    // SAFETY: forwarded from this function's contract.
+    unsafe { session(handle) }.map_or(NO_SESSION, |active| active.net_outgoing(now_ms))
+}
+
+/// Returns the address of the prepared message, or null for a null handle.
+///
+/// # Safety
+/// `handle` must be null or a live handle from [`botzin_net_create`].
+#[expect(
+    unsafe_code,
+    reason = "`no_mangle` keeps the export name stable for the shell (FFI boundary)"
+)]
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn botzin_net_outgoing_ptr(handle: *mut c_void) -> *const u8 {
+    // SAFETY: forwarded from this function's contract.
+    unsafe { session(handle) }.map_or(core::ptr::null(), |found| found.outgoing_bytes().as_ptr())
+}
+
+/// Returns the length of the prepared message, 0 when there is nothing to send.
+///
+/// # Safety
+/// `handle` must be null or a live handle from [`botzin_net_create`].
+#[expect(
+    unsafe_code,
+    reason = "`no_mangle` keeps the export name stable for the shell (FFI boundary)"
+)]
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn botzin_net_outgoing_len(handle: *mut c_void) -> usize {
+    // SAFETY: forwarded from this function's contract.
+    unsafe { session(handle) }.map_or(0, |found| found.outgoing_bytes().len())
+}
+
+/// Writes the counters and returns their number of `u32` words, readable at [`botzin_net_words_ptr`]: `tick`,
+/// `confirmedTick`, `delay`, `rollbacks`, `resimulated`, `maxDepth`, `stalls`, `predicted`, `received`, `rejected`,
+/// `delayChanges`, `maxDelay`, `desyncTick` (0 when the peers never disagreed).
+///
+/// # Safety
+/// `handle` must be null or a live handle from [`botzin_net_create`].
+#[expect(
+    unsafe_code,
+    reason = "`no_mangle` keeps the export name stable for the shell (FFI boundary)"
+)]
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn botzin_net_stats(handle: *mut c_void) -> usize {
+    // SAFETY: forwarded from this function's contract.
+    unsafe { session(handle) }.map_or(0, |found| found.net_stats().len())
+}
+
+/// Writes the confirmed-tick hashes from `from_tick` on and returns their number of `u32` words (three per tick:
+/// tick, hash low half, hash high half), readable at [`botzin_net_words_ptr`].
+///
+/// # Safety
+/// `handle` must be null or a live handle from [`botzin_net_create`].
+#[expect(
+    unsafe_code,
+    reason = "`no_mangle` keeps the export name stable for the shell (FFI boundary)"
+)]
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn botzin_net_hashes(handle: *mut c_void, from_tick: u32) -> usize {
+    // SAFETY: forwarded from this function's contract.
+    unsafe { session(handle) }.map_or(0, |found| found.net_hashes(from_tick).len())
+}
+
+/// Returns the address of the words the last [`botzin_net_stats`] or [`botzin_net_hashes`] call wrote.
+///
+/// # Safety
+/// `handle` must be null or a live handle from [`botzin_net_create`]; `which` is 0 for the counters and 1 for the
+/// hashes.
+#[expect(
+    unsafe_code,
+    reason = "`no_mangle` keeps the export name stable for the shell (FFI boundary)"
+)]
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn botzin_net_words_ptr(handle: *mut c_void, which: u32) -> *const u32 {
+    // SAFETY: forwarded from this function's contract.
+    unsafe { session(handle) }.map_or(core::ptr::null(), |found| {
+        found.run.as_ref().map_or(core::ptr::null(), |run| {
+            if which == 0 {
+                run.stats_words.as_ptr()
+            } else {
+                run.hash_words.as_ptr()
+            }
+        })
+    })
+}
+
+/// Stops the rollback session from simulating beyond `tick` (0 lifts the limit): a pause that keeps messages
+/// flowing, so both peers can settle on the same confirmed tick. Returns 0, or 12 not a rollback session.
+///
+/// # Safety
+/// `handle` must be null or a live handle from [`botzin_net_create`].
+#[expect(
+    unsafe_code,
+    reason = "`no_mangle` keeps the export name stable for the shell (FFI boundary)"
+)]
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn botzin_net_set_limit(handle: *mut c_void, tick: u32) -> u32 {
+    // SAFETY: forwarded from this function's contract.
+    unsafe { session(handle) }.map_or(NO_SESSION, |active| active.net_set_limit(tick))
+}
+
+/// Tells the session the other peer left; its missing inputs are neutral from now on. Returns 0, or 7, 9, 12.
+///
+/// # Safety
+/// `handle` must be null or a live handle from [`botzin_net_create`].
+#[expect(
+    unsafe_code,
+    reason = "`no_mangle` keeps the export name stable for the shell (FFI boundary)"
+)]
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn botzin_net_peer_left(handle: *mut c_void) -> u32 {
+    // SAFETY: forwarded from this function's contract.
+    unsafe { session(handle) }.map_or(NO_SESSION, Session::net_peer_left)
+}
+
+/// Releases a handle from [`botzin_sim_create`].
+///
+/// # Safety
+/// `handle` must be null or a live handle that is not used afterwards.
+#[expect(
+    unsafe_code,
+    reason = "`no_mangle` keeps the export name stable for the shell (FFI boundary)"
+)]
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn botzin_sim_free(handle: *mut c_void) {
+    if handle.is_null() {
+        return;
+    }
+    // SAFETY: the caller passes a handle made by `botzin_sim_create`, which is a boxed `Session`.
+    drop(unsafe { Box::from_raw(handle.cast::<Session>()) });
+}

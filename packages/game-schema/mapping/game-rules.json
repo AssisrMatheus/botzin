@@ -1,0 +1,3216 @@
+{
+  "source": "docs/research/game-rules.md",
+  "sections": [
+    {
+      "heading": "Reading the citations",
+      "scope": "example",
+      "note": "Explains the citation format."
+    },
+    {
+      "heading": "Where the rules run (Q5)",
+      "scope": "mvp",
+      "note": "Where the original ran its rules; each citation is mapped or excluded one by one."
+    },
+    {
+      "heading": "MVP content",
+      "scope": "mvp",
+      "note": "The MVP map, bot and weapons."
+    },
+    {
+      "heading": "Lobby options",
+      "scope": "mvp",
+      "note": "Match options."
+    },
+    {
+      "heading": "Turn and timer model (Q6)",
+      "scope": "mvp",
+      "note": "Turn-loop constants."
+    },
+    {
+      "heading": "Who is next",
+      "scope": "mvp",
+      "note": "Turn order and rounds."
+    },
+    {
+      "heading": "One turn as phases and transitions",
+      "scope": "mvp",
+      "note": "Turn phases."
+    },
+    {
+      "heading": "Aiming limits and wind",
+      "scope": "mvp",
+      "note": "Trajectory aid and wind."
+    },
+    {
+      "heading": "Sources",
+      "scope": "mvp",
+      "note": "Damage sources."
+    },
+    {
+      "heading": "The armour step",
+      "scope": "mvp",
+      "note": "Damage pipeline."
+    },
+    {
+      "heading": "Worked example, MVP weapon",
+      "scope": "mvp",
+      "note": "Rifle (fallback weapon) damage values."
+    },
+    {
+      "heading": "Death and respawn",
+      "scope": "mvp",
+      "note": "Death, removal, respawn, kill credit."
+    },
+    {
+      "heading": "Score",
+      "scope": "mvp",
+      "note": "Score deltas."
+    },
+    {
+      "heading": "Limits",
+      "scope": "mvp",
+      "note": "Score and round limits."
+    },
+    {
+      "heading": "Verdict (DeathMatch)",
+      "scope": "mvp",
+      "note": "End of match."
+    },
+    {
+      "heading": "Round and match reset",
+      "scope": "mvp",
+      "note": "Match end and lobby reset."
+    },
+    {
+      "heading": "Items on the field",
+      "scope": "postMvp",
+      "note": "research/game-rules.md: field items are out of the MVP."
+    },
+    {
+      "heading": "Not recovered",
+      "scope": "mvp",
+      "note": "Engine gaps: mapped to the fields they will fill, as hypotheses."
+    },
+    {
+      "heading": "Per-weapon values",
+      "scope": "postMvp",
+      "note": "Every other weapon is post-MVP; the SingleCannon (MVP) and AssaultRifle (fallback) rows are in scope.",
+      "includeLinesContaining": ["SingleCannon (5, 1)", "AssaultRifle (1, 1)"]
+    }
+  ],
+  "entries": [
+    {
+      "cite": "script:base/main.cs:442 \"createServer(\\\"Multiplayer\\\")\"",
+      "excluded": "replaced",
+      "note": "The original hosted a Torque server and listed it with a master server; the port runs every peer's simulation in WebAssembly and connects peers with its own transport (ADR 0006, ADR 0008)."
+    },
+    {
+      "cite": "script:base/main.cs:446 \"joinGame(\\\"local\\\")\"",
+      "excluded": "replaced",
+      "note": "The original hosted a Torque server and listed it with a master server; the port runs every peer's simulation in WebAssembly and connects peers with its own transport (ADR 0006, ADR 0008)."
+    },
+    {
+      "cite": "script:base/main.cs:303 \"$Server::Dedicated = 1\"",
+      "excluded": "replaced",
+      "note": "The original hosted a Torque server and listed it with a master server; the port runs every peer's simulation in WebAssembly and connects peers with its own transport (ADR 0006, ADR 0008)."
+    },
+    {
+      "cite": "script:base/server/clientConnection.cs:17 \"CR_WRONGVERSION\"",
+      "excluded": "replaced",
+      "note": "The original hosted a Torque server and listed it with a master server; the port runs every peer's simulation in WebAssembly and connects peers with its own transport (ADR 0006, ADR 0008)."
+    },
+    {
+      "cite": "script:base/server/clientConnection.cs:20 \"CR_SERVERFULL\"",
+      "excluded": "replaced",
+      "note": "The original hosted a Torque server and listed it with a master server; the port runs every peer's simulation in WebAssembly and connects peers with its own transport (ADR 0006, ADR 0008)."
+    },
+    {
+      "cite": "script:base/server/server.cs:71 \"startHeartbeat\"",
+      "excluded": "replaced",
+      "note": "The original hosted a Torque server and listed it with a master server; the port runs every peer's simulation in WebAssembly and connects peers with its own transport (ADR 0006, ADR 0008)."
+    },
+    {
+      "cite": "script:base/server/game.cs:1307 \"MASERequestScore\"",
+      "excluded": "replaced",
+      "note": "MASE results reporting; the MVP has no meta-server (offline rules, ADR 0006)."
+    },
+    {
+      "cite": "script:base/server/game.cs:1345 \"if ($OfflineMode || $SinglePlayer)\"",
+      "excluded": "replaced",
+      "note": "Skips MASE reporting offline; the MVP has no meta-server."
+    },
+    {
+      "cite": "script:base/client/game.cs:1 \"clientCmdStartTurn\"",
+      "excluded": "provenance",
+      "note": "Shows clients only display state; the snapshot carries what they display."
+    },
+    {
+      "cite": "script:main.cs:173 \"$OfflineMode = 1\"",
+      "excluded": "provenance",
+      "note": "Evidence for how the offline MVP content was chosen (research/game-rules.md, MVP content); no runtime value."
+    },
+    {
+      "cite": "script:base/main.cs:25 \"$OfflineMode || $SinglePlayer\"",
+      "excluded": "provenance",
+      "note": "Evidence for how the offline MVP content was chosen (research/game-rules.md, MVP content); no runtime value."
+    },
+    {
+      "cite": "script:base/main.cs:26 \"$botName[$NumBotTypes] = \\\"01\\\"\"",
+      "excluded": "provenance",
+      "note": "Offline bot list entry name; the MVP bot is identified by its datablock key."
+    },
+    {
+      "cite": "script:base/main.cs:27 \"$botType[$NumBotTypes] = 17\"",
+      "fields": [
+        {
+          "doc": "content",
+          "pointer": "/bots/Bot01Shape/itemId",
+          "value": 17
+        }
+      ],
+      "status": "recovered"
+    },
+    {
+      "cite": "script:base/server/clientConnection.cs:50 \"if ($OfflineMode || $SinglePlayer)\"",
+      "excluded": "provenance",
+      "note": "Evidence for how the offline MVP content was chosen (research/game-rules.md, MVP content); no runtime value."
+    },
+    {
+      "cite": "script:base/server/clientConnection.cs:60 \"SCR_PackInt(%i < 1.0)\"",
+      "excluded": "provenance",
+      "note": "Evidence for how the offline MVP content was chosen (research/game-rules.md, MVP content); no runtime value."
+    },
+    {
+      "cite": "script:base/server/clientConnection.cs:142 \"if (%client.selBotNum == -1.0)\"",
+      "fields": [
+        {
+          "doc": "state",
+          "pointer": "/clients/0/botDef",
+          "value": "Bot01Shape"
+        }
+      ],
+      "status": "recovered"
+    },
+    {
+      "cite": "script:base/server/clientConnection.cs:146 \"%client.selBotNum = \\\"0\\\"\"",
+      "fields": [
+        {
+          "doc": "state",
+          "pointer": "/clients/0/botDef",
+          "value": "Bot01Shape"
+        }
+      ],
+      "status": "recovered"
+    },
+    {
+      "cite": "script:base/server/clientConnection.cs:120 \"%client.botTypes[%client.numBotTypes] = %item\"",
+      "fields": [
+        {
+          "doc": "state",
+          "pointer": "/clients/0/botDef",
+          "value": "Bot01Shape"
+        }
+      ],
+      "status": "recovered"
+    },
+    {
+      "cite": "script:base/main.cs:672 \"\\\"Bot01Shape\\\"\"",
+      "fields": [
+        {
+          "doc": "content",
+          "pointer": "/bots/Bot01Shape/itemId",
+          "value": 17
+        }
+      ],
+      "status": "recovered"
+    },
+    {
+      "cite": "script:base/main.cs:672 \"G1 BABYBOY\"",
+      "fields": [
+        {
+          "doc": "content",
+          "pointer": "/bots/Bot01Shape/name",
+          "value": "G1 BABYBOY"
+        },
+        {
+          "doc": "content",
+          "pointer": "/bots/Bot01Shape/payloadCapacity",
+          "value": 10
+        },
+        {
+          "doc": "content",
+          "pointer": "/bots/Bot01Shape/attributes/st",
+          "value": 100
+        },
+        {
+          "doc": "content",
+          "pointer": "/bots/Bot01Shape/attributes/dx",
+          "value": 100
+        },
+        {
+          "doc": "content",
+          "pointer": "/bots/Bot01Shape/attributes/iq",
+          "value": 100
+        },
+        {
+          "doc": "content",
+          "pointer": "/bots/Bot01Shape/attributes/ht",
+          "value": 100
+        }
+      ],
+      "status": "recovered"
+    },
+    {
+      "cite": "script:base/server/clientConnection.cs:74 \"SCR_PackInt(\\\"0\\\")\"",
+      "fields": [
+        {
+          "doc": "state",
+          "pointer": "/clients/0/baseAttributes/st",
+          "value": 0
+        },
+        {
+          "doc": "state",
+          "pointer": "/clients/0/baseAttributes/ht",
+          "value": 0
+        }
+      ],
+      "status": "recovered"
+    },
+    {
+      "cite": "script:base/server/clientConnection.cs:189 \"%client.ST = %client.BaseST + %botType.ST\"",
+      "fields": [
+        {
+          "doc": "state",
+          "pointer": "/clients/0/baseAttributes/st"
+        },
+        {
+          "doc": "content",
+          "pointer": "/bots/Bot01Shape/attributes/st"
+        }
+      ],
+      "status": "recovered"
+    },
+    {
+      "cite": "script:base/server/clientConnection.cs:194 \"%client.STMod = %client.ST / 100.0\"",
+      "fields": [
+        {
+          "doc": "content",
+          "pointer": "/ruleset/statScale",
+          "value": 100
+        }
+      ],
+      "status": "recovered"
+    },
+    {
+      "cite": "script:base/main.cs:672 \"player/bot01/\"",
+      "fields": [
+        {
+          "doc": "content",
+          "pointer": "/bots/Bot01Shape/shapePath",
+          "value": "player/bot01/"
+        },
+        {
+          "doc": "content",
+          "pointer": "/bots/Bot01Shape/generation",
+          "value": 1
+        }
+      ],
+      "status": "recovered"
+    },
+    {
+      "cite": "script:base/server/clientConnection.cs:116 \"$Server::Generation == 0.0 || %item.generation == $Server::Generation\"",
+      "fields": [
+        {
+          "doc": "content",
+          "pointer": "/bots/Bot01Shape/generation",
+          "value": 1
+        },
+        {
+          "doc": "content",
+          "pointer": "/weapons/SingleCannon/generation",
+          "value": 1
+        },
+        {
+          "doc": "content",
+          "pointer": "/maps/world_1/generation",
+          "value": 1
+        }
+      ],
+      "status": "recovered"
+    },
+    {
+      "cite": "script:base/main.cs:633 \"\\\"AssaultRifle\\\"\"",
+      "fields": [
+        {
+          "doc": "content",
+          "pointer": "/weapons/AssaultRifle/itemId",
+          "value": 1
+        },
+        {
+          "doc": "content",
+          "pointer": "/weapons/AssaultRifle/payload",
+          "value": 1
+        }
+      ],
+      "status": "recovered"
+    },
+    {
+      "cite": "script:base/main.cs:625 \"$ItemType::Bot = 2\"",
+      "excluded": "provenance",
+      "note": "Evidence for how the offline MVP content was chosen (research/game-rules.md, MVP content); no runtime value."
+    },
+    {
+      "cite": "script:base/server/game.cs:680 \"%this.items[%j].type != $ItemType::Bot && %this.itemsEnabled[%j]\"",
+      "fields": [
+        {
+          "doc": "state",
+          "pointer": "/clients/0/items"
+        }
+      ],
+      "status": "recovered"
+    },
+    {
+      "cite": "script:base/server/game.cs:684 \"%class.equipPlayer(%player)\"",
+      "fields": [
+        {
+          "doc": "state",
+          "pointer": "/bots/0/inventory"
+        }
+      ],
+      "status": "recovered"
+    },
+    {
+      "cite": "script:base/server/weapons/assaultrifle.cs:242 \"%obj.setInventory(AssaultRifle, \\\"1\\\")\"",
+      "fields": [
+        {
+          "doc": "state",
+          "pointer": "/bots/0/inventory/0/count",
+          "value": 1
+        }
+      ],
+      "status": "recovered"
+    },
+    {
+      "cite": "script:base/server/weapons/assaultrifle.cs:243 \"setInventory(AssaultRifleAmmo, \\\"999\\\")\"",
+      "fields": [
+        {
+          "doc": "content",
+          "pointer": "/weapons/AssaultRifle/ammo/initial",
+          "value": 999
+        }
+      ],
+      "status": "recovered"
+    },
+    {
+      "cite": "script:base/server/player.cs:675 \"maxInv[AssaultRifleAmmo] = \\\"100\\\"\"",
+      "fields": [
+        {
+          "doc": "content",
+          "pointer": "/weapons/AssaultRifle/ammo/max",
+          "value": 100
+        }
+      ],
+      "status": "recovered"
+    },
+    {
+      "cite": "script:base/server/inventory.cs:165 \"%value = %max\"",
+      "fields": [
+        {
+          "doc": "content",
+          "pointer": "/weapons/AssaultRifle/ammo/max"
+        },
+        {
+          "doc": "state",
+          "pointer": "/bots/0/inventory/1/count"
+        }
+      ],
+      "status": "recovered"
+    },
+    {
+      "cite": "script:base/missionList.cs:6 \"file = \\\"base/data/missions/world_1.mis\\\"\"",
+      "fields": [
+        {
+          "doc": "content",
+          "pointer": "/maps/world_1/listIndex",
+          "value": 0
+        }
+      ],
+      "status": "recovered"
+    },
+    {
+      "cite": "script:base/server/gamelobby.cs:3 \"MissionList.getObject(\\\"0\\\")\"",
+      "fields": [
+        {
+          "doc": "content",
+          "pointer": "/maps/world_1/listIndex",
+          "value": 0
+        }
+      ],
+      "status": "recovered"
+    },
+    {
+      "cite": "script:base/server/gamelobby.cs:9 \"$Game::Mission.generation != $Server::Generation\"",
+      "fields": [
+        {
+          "doc": "content",
+          "pointer": "/maps/world_1/generation",
+          "value": 1
+        }
+      ],
+      "status": "recovered"
+    },
+    {
+      "cite": "script:base/missionList.cs:7 \"generation = \\\"1\\\"\"",
+      "fields": [
+        {
+          "doc": "content",
+          "pointer": "/maps/world_1/generation",
+          "value": 1
+        }
+      ],
+      "status": "recovered"
+    },
+    {
+      "cite": "script:base/data/missions/world_1.mis:10 \"Area = \\\"-232 -480 384 384\\\"\"",
+      "fields": [
+        {
+          "doc": "content",
+          "pointer": "/maps/world_1/missionArea/area",
+          "value": [-232, -480, 384, 384]
+        }
+      ],
+      "status": "recovered"
+    },
+    {
+      "cite": "script:base/data/missions/world_1.mis:13 \"hardCeiling = \\\"150\\\"\"",
+      "fields": [
+        {
+          "doc": "content",
+          "pointer": "/maps/world_1/missionArea/hardCeiling",
+          "value": 150
+        },
+        {
+          "doc": "content",
+          "pointer": "/maps/world_1/missionArea/bottom",
+          "value": 17
+        }
+      ],
+      "status": "recovered"
+    },
+    {
+      "cite": "script:base/data/missions/world_1.mis:87 \"team = \\\"1\\\"\"",
+      "fields": [
+        {
+          "doc": "content",
+          "pointer": "/maps/world_1/spawns/0/team",
+          "value": 1
+        }
+      ],
+      "status": "recovered"
+    },
+    {
+      "cite": "script:base/data/missions/world_1.mis:73 \"PlayerDropPoints\"",
+      "fields": [
+        {
+          "doc": "content",
+          "pointer": "/maps/world_1/spawns"
+        }
+      ],
+      "status": "recovered"
+    },
+    {
+      "cite": "script:base/data/missions/world_1.mis:865 \"WaterBlock(River)\"",
+      "fields": [
+        {
+          "doc": "content",
+          "pointer": "/maps/world_1/water/0/name",
+          "value": "River"
+        }
+      ],
+      "status": "recovered",
+      "note": "T-083: the block is a surface (z = position.z + scale.z = 43.2075) over a snapped rectangle with no floor, not a box and not the killing volume; `OceanWater` never hurts (`Armor::onEnterLiquid` is empty for it). Code: `botzin_sim::hazard::water_surface_z`, `water_rectangle`, `point_in_water_region`, `water_coverage`; `spawn::point_valid` uses it for Lava and Acid blocks (`research/sim-core.md`, \"Water and kill volumes\")."
+    },
+    {
+      "cite": "script:base/data/missions/world_1.mis:909 \"damageType = \\\"DeepWater\\\"\"",
+      "fields": [
+        {
+          "doc": "content",
+          "pointer": "/maps/world_1/killVolumes/0/damageType",
+          "value": "DeepWater"
+        },
+        {
+          "doc": "content",
+          "pointer": "/maps/world_1/killVolumes/0/scale",
+          "value": [600, 600, 20]
+        }
+      ],
+      "status": "recovered",
+      "note": "T-083: the volume is the polyhedron box scaled to 600 x 600 x 20 at the position, so z 23.0627 to 43.0627; a bot is in it when a face of its box reaches it. Code: `botzin_sim::hazard::kill_volume_box`, `box_in_volume`, `killing_volume`, applied by `player_move::step_players` (`research/sim-core.md`, \"Water and kill volumes\")."
+    },
+    {
+      "cite": "script:base/data/missions/world_1.mis:64 \"terrainFile = \\\"./world_1.ter\\\"\"",
+      "fields": [
+        {
+          "doc": "content",
+          "pointer": "/maps/world_1/terrainFile",
+          "value": "world_1.ter"
+        }
+      ],
+      "status": "recovered"
+    },
+    {
+      "cite": "script:base/data/missions/world_1.mis:65 \"squareSize = \\\"8\\\"\"",
+      "fields": [
+        {
+          "doc": "content",
+          "pointer": "/maps/world_1/terrain/squareSize",
+          "value": 8
+        }
+      ],
+      "status": "recovered"
+    },
+    {
+      "cite": "script:base/data/missions/world_1.mis:66 \"emptySquares = \\\"99744 443522 443778 444034\\\"\"",
+      "fields": [
+        {
+          "doc": "content",
+          "pointer": "/maps/world_1/terrain/emptySquares",
+          "value": [99744, 443522, 443778, 444034]
+        }
+      ],
+      "status": "recovered"
+    },
+    {
+      "cite": "script:base/data/missions/world_1.mis:71 \"position = \\\"-1024 -1024 0\\\"\"",
+      "fields": [
+        {
+          "doc": "content",
+          "pointer": "/maps/world_1/terrain/position",
+          "value": [-1024, -1024, 0]
+        }
+      ],
+      "status": "recovered"
+    },
+    {
+      "cite": "script:base/data/missions/world_1.mis:41 \"windVelocity\"",
+      "fields": [
+        {
+          "doc": "content",
+          "pointer": "/maps/world_1/skyWind",
+          "value": [6.10326, 3.42787, 0]
+        }
+      ],
+      "status": "recovered"
+    },
+    {
+      "cite": "script:base/client/ui/ServerListMenuGui.gui:291 \"queryLanServers\"",
+      "excluded": "provenance",
+      "note": "Evidence for how the offline MVP content was chosen (research/game-rules.md, MVP content); no runtime value."
+    },
+    {
+      "cite": "script:base/server/gamelobby.cs:336 \"isSecureBuild() && $Game::TeamClients[\\\"1\\\"] != $Game::TeamClients[\\\"2\\\"]\"",
+      "fields": [
+        {
+          "doc": "content",
+          "pointer": "/ruleset/teams/requireEqualSize",
+          "value": true
+        },
+        {
+          "doc": "content",
+          "pointer": "/ruleset/teams/count",
+          "value": 2
+        }
+      ],
+      "status": "recovered"
+    },
+    {
+      "cite": "script:base/server/clientConnection.cs:159 \"%client.isAdmin = \\\"1\\\"\"",
+      "fields": [
+        {
+          "doc": "state",
+          "pointer": "/clients/0/isAdmin",
+          "value": true
+        }
+      ],
+      "status": "recovered"
+    },
+    {
+      "cite": "script:base/server/gamelobby.cs:26 \"$Game::TurnTime = 15.0 * 1000.0\"",
+      "fields": [
+        {
+          "doc": "content",
+          "pointer": "/ruleset/turnTime/defaultMs",
+          "value": 15000
+        },
+        {
+          "doc": "state",
+          "pointer": "/settings/turnTimeMs"
+        }
+      ],
+      "status": "recovered"
+    },
+    {
+      "cite": "script:base/server/gamelobby.cs:166 \"return (%pos + 5.0) * 3.0\"",
+      "fields": [
+        {
+          "doc": "content",
+          "pointer": "/ruleset/turnTime/optionsMs",
+          "value": [15000, 18000, 21000]
+        }
+      ],
+      "status": "recovered"
+    },
+    {
+      "cite": "script:base/server/gamelobby.cs:25 \"$Game::PlayersPerClient = 1\"",
+      "fields": [
+        {
+          "doc": "content",
+          "pointer": "/ruleset/playersPerClient/default",
+          "value": 1
+        }
+      ],
+      "status": "recovered"
+    },
+    {
+      "cite": "script:base/server/gamelobby.cs:181 \"$Game::PlayersPerClient = %value\"",
+      "fields": [
+        {
+          "doc": "content",
+          "pointer": "/ruleset/playersPerClient/max",
+          "value": 2
+        },
+        {
+          "doc": "state",
+          "pointer": "/settings/playersPerClient"
+        }
+      ],
+      "status": "recovered"
+    },
+    {
+      "cite": "script:base/server/gamelobby.cs:32 \"$Game::Wind = 1\"",
+      "fields": [
+        {
+          "doc": "content",
+          "pointer": "/ruleset/wind/enabledDefault",
+          "value": true
+        }
+      ],
+      "status": "recovered"
+    },
+    {
+      "cite": "script:base/server/gamelobby.cs:379 \"$Game::Wind = !$Game::Wind\"",
+      "fields": [
+        {
+          "doc": "state",
+          "pointer": "/settings/windEnabled"
+        }
+      ],
+      "status": "recovered"
+    },
+    {
+      "cite": "script:base/server/gamelobby.cs:67 \"%client.team = getBestTeam()\"",
+      "fields": [
+        {
+          "doc": "state",
+          "pointer": "/clients/0/team"
+        }
+      ],
+      "status": "recovered"
+    },
+    {
+      "cite": "script:base/server/gamelobby.cs:194 \"$Game::TeamClients[%newTeam] >= 5.0\"",
+      "fields": [
+        {
+          "doc": "content",
+          "pointer": "/ruleset/teams/maxClientsPerTeam",
+          "value": 5
+        }
+      ],
+      "status": "recovered"
+    },
+    {
+      "cite": "bin:0x495d60",
+      "fields": [
+        {
+          "doc": "content",
+          "pointer": "/ruleset/teams/requireEqualSize",
+          "value": true
+        }
+      ],
+      "status": "recovered"
+    },
+    {
+      "cite": "script:base/server/gamelobby.cs:364 \"!%client.isAdmin || !$Server::onLobby || !isLobbyAllReady()\"",
+      "fields": [
+        {
+          "doc": "state",
+          "pointer": "/clients/0/isAdmin"
+        },
+        {
+          "doc": "state",
+          "pointer": "/clients/0/ready"
+        }
+      ],
+      "status": "recovered"
+    },
+    {
+      "cite": "script:base/server/missionDownload.cs:156 \"$Game::RunStage = 1\"",
+      "fields": [
+        {
+          "doc": "state",
+          "pointer": "/runStage",
+          "value": "running"
+        }
+      ],
+      "status": "recovered"
+    },
+    {
+      "cite": "script:base/server/game.cs:2 \"$Game::TurnStartDelay = 2.0 * 1000.0\"",
+      "fields": [
+        {
+          "doc": "content",
+          "pointer": "/ruleset/delaysMs/turnStart",
+          "value": 2000
+        }
+      ],
+      "status": "recovered"
+    },
+    {
+      "cite": "script:base/server/game.cs:3 \"$Game::TurnEndDelay = 2.0 * 1000.0\"",
+      "fields": [
+        {
+          "doc": "content",
+          "pointer": "/ruleset/delaysMs/turnEnd",
+          "value": 2000
+        }
+      ],
+      "status": "recovered"
+    },
+    {
+      "cite": "script:base/server/game.cs:4 \"$Game::StartDelay = 4.0 * 1000.0\"",
+      "fields": [
+        {
+          "doc": "content",
+          "pointer": "/ruleset/delaysMs/start",
+          "value": 4000
+        }
+      ],
+      "status": "recovered"
+    },
+    {
+      "cite": "script:base/server/game.cs:5 \"$Game::EndDelay = 10.0 * 1000.0\"",
+      "fields": [
+        {
+          "doc": "content",
+          "pointer": "/ruleset/delaysMs/end",
+          "value": 10000
+        }
+      ],
+      "status": "recovered"
+    },
+    {
+      "cite": "script:base/server/game.cs:437 \"%teamSet[\\\"1\\\"].shuffle()\"",
+      "fields": [
+        {
+          "doc": "state",
+          "pointer": "/playingOrder"
+        },
+        {
+          "doc": "state",
+          "pointer": "/rng/turnOrder"
+        }
+      ],
+      "status": "recovered"
+    },
+    {
+      "cite": "script:base/server/game.cs:441 \"%curTeam = getBestTeam()\"",
+      "fields": [
+        {
+          "doc": "state",
+          "pointer": "/playingOrder"
+        }
+      ],
+      "status": "recovered"
+    },
+    {
+      "cite": "script:base/server/game.cs:456 \"%curTeam = %curTeam == 1.0 ? 2 : 1\"",
+      "fields": [
+        {
+          "doc": "state",
+          "pointer": "/playingOrder"
+        }
+      ],
+      "status": "recovered"
+    },
+    {
+      "cite": "script:base/server/game.cs:177 \"%cl = 0\"",
+      "fields": [
+        {
+          "doc": "state",
+          "pointer": "/turn/turnClient"
+        }
+      ],
+      "status": "recovered"
+    },
+    {
+      "cite": "script:base/server/game.cs:178 \"$Game::RoundNum++\"",
+      "fields": [
+        {
+          "doc": "state",
+          "pointer": "/turn/roundNum"
+        }
+      ],
+      "status": "recovered"
+    },
+    {
+      "cite": "script:base/server/game.cs:183 \"$Game::GameType $= \\\"DeathMatch\\\"\"",
+      "fields": [
+        {
+          "doc": "content",
+          "pointer": "/ruleset/gameType",
+          "value": "deathMatch"
+        }
+      ],
+      "status": "recovered"
+    },
+    {
+      "cite": "script:base/server/game.cs:7 \"$Game::GameType = \\\"DeathMatch\\\"\"",
+      "fields": [
+        {
+          "doc": "content",
+          "pointer": "/ruleset/gameType",
+          "value": "deathMatch"
+        }
+      ],
+      "status": "recovered"
+    },
+    {
+      "cite": "script:base/server/game.cs:389 \"updateWind()\"",
+      "fields": [
+        {
+          "doc": "state",
+          "pointer": "/wind"
+        },
+        {
+          "doc": "state",
+          "pointer": "/schedules/windChange"
+        }
+      ],
+      "status": "recovered"
+    },
+    {
+      "cite": "script:base/server/game.cs:392 \"$Game::TurnNum = 0\"",
+      "fields": [
+        {
+          "doc": "state",
+          "pointer": "/turn/turnNum"
+        },
+        {
+          "doc": "state",
+          "pointer": "/turn/phase"
+        }
+      ],
+      "status": "recovered"
+    },
+    {
+      "cite": "script:base/server/game.cs:395 \"$Game::TurnClient = PlayingClients.getObject(PlayingClients.getCount() - 1.0)\"",
+      "fields": [
+        {
+          "doc": "state",
+          "pointer": "/turn/turnClient"
+        }
+      ],
+      "status": "recovered"
+    },
+    {
+      "cite": "script:base/server/game.cs:396 \"schedule($Game::StartDelay, \\\"0\\\", \\\"nextTurn\\\")\"",
+      "fields": [
+        {
+          "doc": "state",
+          "pointer": "/schedules/nextTurn"
+        },
+        {
+          "doc": "content",
+          "pointer": "/ruleset/delaysMs/start"
+        }
+      ],
+      "status": "recovered"
+    },
+    {
+      "cite": "script:base/server/game.cs:199 \"if ($Game::RunStage != 1.0)\"",
+      "fields": [
+        {
+          "doc": "state",
+          "pointer": "/runStage"
+        }
+      ],
+      "status": "recovered"
+    },
+    {
+      "cite": "script:base/server/game.cs:203 \"$Game::TurnNum++\"",
+      "fields": [
+        {
+          "doc": "state",
+          "pointer": "/turn/turnNum"
+        },
+        {
+          "doc": "state",
+          "pointer": "/turn/phase"
+        }
+      ],
+      "status": "recovered"
+    },
+    {
+      "cite": "script:base/server/game.cs:208 \"tabClients()\"",
+      "fields": [
+        {
+          "doc": "state",
+          "pointer": "/turn/turnClient"
+        }
+      ],
+      "status": "recovered"
+    },
+    {
+      "cite": "script:base/server/game.cs:213 \"checkGameState()\"",
+      "fields": [
+        {
+          "doc": "state",
+          "pointer": "/winnerTeam"
+        }
+      ],
+      "status": "recovered"
+    },
+    {
+      "cite": "script:base/server/game.cs:217 \"$Game::TurnClient.numPlayers < $Game::PlayersPerClient\"",
+      "fields": [
+        {
+          "doc": "state",
+          "pointer": "/clients/0/bots"
+        },
+        {
+          "doc": "state",
+          "pointer": "/settings/playersPerClient"
+        }
+      ],
+      "status": "recovered"
+    },
+    {
+      "cite": "script:base/server/game.cs:227 \"$Game::TurnClient.lockPlayers(\\\"1\\\")\"",
+      "fields": [
+        {
+          "doc": "state",
+          "pointer": "/bots/0/moveLocked"
+        }
+      ],
+      "status": "recovered"
+    },
+    {
+      "cite": "script:base/server/game.cs:231 \"$Game::StartSchedule = schedule($Game::TurnStartDelay\"",
+      "fields": [
+        {
+          "doc": "state",
+          "pointer": "/schedules/startTurn"
+        },
+        {
+          "doc": "content",
+          "pointer": "/ruleset/delaysMs/turnStart"
+        }
+      ],
+      "status": "recovered"
+    },
+    {
+      "cite": "script:base/server/game.cs:234 \"%delay = $Game::TurnTime + $Game::TurnStartDelay\"",
+      "fields": [
+        {
+          "doc": "state",
+          "pointer": "/schedules/endTurn"
+        },
+        {
+          "doc": "state",
+          "pointer": "/settings/turnTimeMs"
+        }
+      ],
+      "status": "recovered"
+    },
+    {
+      "cite": "script:base/server/game.cs:235 \"$Game::TurnSchedule = schedule(%delay, \\\"0\\\", \\\"endTurn\\\")\"",
+      "fields": [
+        {
+          "doc": "state",
+          "pointer": "/schedules/endTurn"
+        }
+      ],
+      "status": "recovered"
+    },
+    {
+      "cite": "script:base/server/game.cs:236 \"sendClockEnding\"",
+      "fields": [
+        {
+          "doc": "state",
+          "pointer": "/schedules/misc"
+        },
+        {
+          "doc": "content",
+          "pointer": "/ruleset/clockWarningLeadMs",
+          "value": 5000
+        },
+        {
+          "doc": "state",
+          "pointer": "/turn/clockWarningSent"
+        }
+      ],
+      "status": "recovered"
+    },
+    {
+      "cite": "script:base/server/game.cs:273 \"commandToAll('StartTurn', $Game::TurnNum, $Game::TurnTime)\"",
+      "fields": [
+        {
+          "doc": "state",
+          "pointer": "/turn/turnNum"
+        },
+        {
+          "doc": "snapshot",
+          "pointer": "/hud/turnNum"
+        },
+        {
+          "doc": "snapshot",
+          "pointer": "/hud/clockRemainingMs"
+        }
+      ],
+      "status": "recovered"
+    },
+    {
+      "cite": "script:base/server/game.cs:274 \"$Game::TurnClient.lockPlayers(\\\"0\\\")\"",
+      "fields": [
+        {
+          "doc": "state",
+          "pointer": "/bots/0/moveLocked"
+        }
+      ],
+      "status": "recovered"
+    },
+    {
+      "cite": "script:base/server/game.cs:1172 \"%player.disableMove = %locked\"",
+      "fields": [
+        {
+          "doc": "state",
+          "pointer": "/bots/0/moveLocked"
+        }
+      ],
+      "status": "recovered"
+    },
+    {
+      "cite": "script:base/server/game.cs:359 \"isEventPending($Game::TurnSchedule) && $Game::TurnClient == %client\"",
+      "fields": [
+        {
+          "doc": "state",
+          "pointer": "/schedules/endTurn"
+        },
+        {
+          "doc": "state",
+          "pointer": "/turn/turnClient"
+        }
+      ],
+      "status": "recovered"
+    },
+    {
+      "cite": "script:base/server/weapon.cs:85 \"if (!isClientTurn(%obj.client))\"",
+      "fields": [
+        {
+          "doc": "state",
+          "pointer": "/turn/turnClient"
+        },
+        {
+          "doc": "state",
+          "pointer": "/bots/0/image/state"
+        }
+      ],
+      "status": "recovered"
+    },
+    {
+      "cite": "script:base/server/weapons/assaultrifle.cs:266 \"stateTransitionOnTriggerDown[\\\"2\\\"] = \\\"Power\\\"\"",
+      "fields": [
+        {
+          "doc": "state",
+          "pointer": "/bots/0/image/state"
+        },
+        {
+          "doc": "state",
+          "pointer": "/bots/0/image/triggerDown"
+        },
+        {
+          "doc": "input",
+          "pointer": "/inputs/0/fire"
+        }
+      ],
+      "status": "recovered"
+    },
+    {
+      "cite": "script:base/server/weapons/assaultrifle.cs:271 \"statePowerRate[\\\"3\\\"] = \\\"0.3333\\\"\"",
+      "fields": [
+        {
+          "doc": "content",
+          "pointer": "/weapons/AssaultRifle/image/powerRate",
+          "value": 0.3333
+        },
+        {
+          "doc": "state",
+          "pointer": "/bots/0/image/power"
+        }
+      ],
+      "status": "recovered",
+      "note": "Recovered (T-086): the accumulator `bin:0x4d51f0` adds the state's `statePowerRate` times 0.032 per tick and clamps to 1; every released power in the golden traces is bit-exact (research/physics.md \"Rifle launch and charge\", `flight_golden`). The rifle shares the engine code; the MVP weapon is the cannon."
+    },
+    {
+      "cite": "script:base/server/weapons/assaultrifle.cs:273 \"stateTransitionOnTriggerUp[\\\"3\\\"] = \\\"StartFire\\\"\"",
+      "fields": [
+        {
+          "doc": "state",
+          "pointer": "/bots/0/image/state"
+        },
+        {
+          "doc": "state",
+          "pointer": "/bots/0/image/charging"
+        }
+      ],
+      "status": "recovered"
+    },
+    {
+      "cite": "script:base/server/weapons/assaultrifle.cs:306 \"stateTimeoutValue[\\\"10\\\"] = \\\"1\\\"\"",
+      "fields": [
+        {
+          "doc": "content",
+          "pointer": "/weapons/AssaultRifle/image/startFireMs",
+          "value": 1000
+        },
+        {
+          "doc": "state",
+          "pointer": "/bots/0/image/timeoutAtMs"
+        }
+      ],
+      "status": "recovered"
+    },
+    {
+      "cite": "script:base/server/weapons/assaultrifle.cs:307 \"stateScript[\\\"10\\\"] = \\\"onStartFire\\\"\"",
+      "fields": [
+        {
+          "doc": "state",
+          "pointer": "/turn/phase"
+        }
+      ],
+      "status": "recovered"
+    },
+    {
+      "cite": "script:base/server/weapons/assaultrifle.cs:275 \"stateScript[\\\"4\\\"] = \\\"onFire\\\"\"",
+      "fields": [
+        {
+          "doc": "state",
+          "pointer": "/turn/phase"
+        }
+      ],
+      "status": "recovered"
+    },
+    {
+      "cite": "script:base/server/game.cs:367 \"processStageEnd()\"",
+      "fields": [
+        {
+          "doc": "state",
+          "pointer": "/turn/phase"
+        }
+      ],
+      "status": "recovered"
+    },
+    {
+      "cite": "script:base/server/game.cs:368 \"$Game::FireClient = $Game::TurnClient\"",
+      "fields": [
+        {
+          "doc": "state",
+          "pointer": "/turn/fireClient"
+        }
+      ],
+      "status": "recovered"
+    },
+    {
+      "cite": "script:base/server/game.cs:369 \"schedule($Game::TurnEndDelay, \\\"0\\\", \\\"nextTurn\\\")\"",
+      "fields": [
+        {
+          "doc": "state",
+          "pointer": "/schedules/misc"
+        }
+      ],
+      "status": "recovered"
+    },
+    {
+      "cite": "script:base/server/game.cs:380 \"cancel($Game::TurnSchedule)\"",
+      "fields": [
+        {
+          "doc": "state",
+          "pointer": "/schedules/endTurn"
+        }
+      ],
+      "status": "recovered"
+    },
+    {
+      "cite": "script:base/server/game.cs:350 \"$Game::TurnClient.lockPlayers(\\\"1\\\")\"",
+      "fields": [
+        {
+          "doc": "state",
+          "pointer": "/bots/0/moveLocked"
+        }
+      ],
+      "status": "recovered"
+    },
+    {
+      "cite": "script:base/server/game.cs:374 \"cancel($Game::MiscSchedule)\"",
+      "fields": [
+        {
+          "doc": "state",
+          "pointer": "/schedules/misc"
+        }
+      ],
+      "status": "recovered"
+    },
+    {
+      "cite": "script:base/server/weapon.cs:143 \"shootFrom\"",
+      "fields": [
+        {
+          "doc": "state",
+          "pointer": "/projectiles"
+        },
+        {
+          "doc": "state",
+          "pointer": "/nextEntityId"
+        }
+      ],
+      "status": "recovered"
+    },
+    {
+      "cite": "script:base/server/weapon.cs:134 \"%follow = %i == %nshots - 1.0 && !%this.disableEndTurn\"",
+      "fields": [
+        {
+          "doc": "state",
+          "pointer": "/projectiles/0/follow"
+        },
+        {
+          "doc": "state",
+          "pointer": "/turn/followedProjectile"
+        },
+        {
+          "doc": "content",
+          "pointer": "/weapons/SingleCannon/image/numProjectiles"
+        }
+      ],
+      "status": "recovered"
+    },
+    {
+      "cite": "script:base/server/weapon.cs:172 \"%p.client.schedule(\\\"800\\\", \\\"controlObject\\\", %p)\"",
+      "fields": [
+        {
+          "doc": "content",
+          "pointer": "/ruleset/shot/cameraFollowDelayMs",
+          "value": 800
+        },
+        {
+          "doc": "snapshot",
+          "pointer": "/camera/follow"
+        }
+      ],
+      "status": "recovered"
+    },
+    {
+      "cite": "script:base/server/weapon.cs:215 \"%endwait = %this.endTurnTime ? %this.endTurnTime : $Game::TurnEndDelay\"",
+      "fields": [
+        {
+          "doc": "content",
+          "pointer": "/weapons/SingleCannon/endTurnTimeMs"
+        },
+        {
+          "doc": "content",
+          "pointer": "/ruleset/delaysMs/turnEnd"
+        }
+      ],
+      "status": "recovered"
+    },
+    {
+      "cite": "script:base/server/weapon.cs:217 \"schedule(%endwait, \\\"0\\\", \\\"endTurn\\\")\"",
+      "fields": [
+        {
+          "doc": "state",
+          "pointer": "/schedules/endTurn"
+        }
+      ],
+      "status": "recovered"
+    },
+    {
+      "cite": "script:base/server/game.cs:332 \"!%player.isInMissionArea()\"",
+      "fields": [
+        {
+          "doc": "content",
+          "pointer": "/maps/world_1/missionArea"
+        }
+      ],
+      "status": "recovered"
+    },
+    {
+      "cite": "script:base/server/game.cs:333 \"%player.Damage(\\\"0\\\", \\\"0 0 -1\\\", \\\"9999\\\", \\\"MissionArea\\\")\"",
+      "fields": [
+        {
+          "doc": "content",
+          "pointer": "/ruleset/hazards/outOfAreaDamage",
+          "value": 9999
+        }
+      ],
+      "status": "recovered"
+    },
+    {
+      "cite": "script:base/server/game.cs:338 \"schedule($Game::TurnEndDelay, \\\"0\\\", \\\"nextTurn\\\")\"",
+      "fields": [
+        {
+          "doc": "state",
+          "pointer": "/schedules/nextTurn"
+        }
+      ],
+      "status": "recovered"
+    },
+    {
+      "cite": "script:base/server/game.cs:339 \"respawnItems()\"",
+      "excluded": "postMvp",
+      "note": "Field items are out of the MVP (research/game-rules.md, Items on the field)."
+    },
+    {
+      "cite": "script:base/server/game.cs:1304 \"schedule($Game::EndDelay, \\\"0\\\", \\\"endMission\\\")\"",
+      "fields": [
+        {
+          "doc": "state",
+          "pointer": "/schedules/endMission"
+        }
+      ],
+      "status": "recovered"
+    },
+    {
+      "cite": "script:base/server/game.cs:1311 \"$Game::RunStage = 2\"",
+      "fields": [
+        {
+          "doc": "state",
+          "pointer": "/runStage"
+        },
+        {
+          "doc": "state",
+          "pointer": "/turn/phase"
+        }
+      ],
+      "status": "recovered"
+    },
+    {
+      "cite": "script:base/server/weapon.cs:92 \"if (!%this.disableEndTurn)\"",
+      "fields": [
+        {
+          "doc": "content",
+          "pointer": "/weapons/SingleCannon/disableEndTurn",
+          "value": false
+        }
+      ],
+      "status": "recovered"
+    },
+    {
+      "cite": "script:base/server/weapons/wallpistol.cs:342 \"disableEndTurn = \\\"1\\\"\"",
+      "excluded": "postMvp",
+      "note": "WallPistol is post-MVP; the flag itself is content field disableEndTurn."
+    },
+    {
+      "cite": "script:base/server/weapons/assaultrifle.cs:98 \"lifetime = \\\"15000\\\"\"",
+      "fields": [
+        {
+          "doc": "content",
+          "pointer": "/weapons/AssaultRifle/projectile/lifetimeMs",
+          "value": 15000
+        }
+      ],
+      "status": "recovered",
+      "note": "Recovered (T-086): the datablock holds milliseconds and the projectile object ticks = lifetime / tickMs (468 ticks for 15000 ms, `bin:0x4b5a90+0x368`; research/physics.md \"Golden traces\"); `flight::tick_projectile` divides by `ruleset.tickMs`."
+    },
+    {
+      "cite": "script:base/server/game.cs:414 \"if ($Server::MissionType == 1.0) %baseTraj = 1.0\"",
+      "fields": [
+        {
+          "doc": "content",
+          "pointer": "/ruleset/aim/baseTrajectoryByMissionType/0",
+          "value": 1
+        },
+        {
+          "doc": "content",
+          "pointer": "/maps/world_1/missionType"
+        }
+      ],
+      "status": "recovered"
+    },
+    {
+      "cite": "script:base/server/game.cs:425 \"%traj = %baseTraj + (%client.IQMod - 1.0)\"",
+      "fields": [
+        {
+          "doc": "content",
+          "pointer": "/ruleset/aim/baseTrajectoryByMissionType"
+        },
+        {
+          "doc": "content",
+          "pointer": "/bots/Bot01Shape/attributes/iq"
+        }
+      ],
+      "status": "recovered"
+    },
+    {
+      "cite": "script:base/server/game.cs:432 \"commandToClient(%client, 'SetMaxTrajectory', %traj)\"",
+      "fields": [
+        {
+          "doc": "snapshot",
+          "pointer": "/hud/maxTrajectory"
+        }
+      ],
+      "status": "recovered"
+    },
+    {
+      "cite": "script:base/client/game.cs:74 \"TrajectoryHud.maxpercent = %traj\"",
+      "fields": [
+        {
+          "doc": "snapshot",
+          "pointer": "/hud/maxTrajectory"
+        }
+      ],
+      "status": "recovered"
+    },
+    {
+      "cite": "script:base/server/game.cs:1486 \"if (Sky.noWind == 1.0 || !$Game::Wind)\"",
+      "fields": [
+        {
+          "doc": "content",
+          "pointer": "/maps/world_1/noWind",
+          "value": false
+        },
+        {
+          "doc": "state",
+          "pointer": "/settings/windEnabled"
+        }
+      ],
+      "status": "recovered"
+    },
+    {
+      "cite": "script:base/server/game.cs:1493 \"%dir = VectorNormalize(\"",
+      "fields": [
+        {
+          "doc": "state",
+          "pointer": "/wind/direction"
+        },
+        {
+          "doc": "state",
+          "pointer": "/rng/wind"
+        }
+      ],
+      "status": "recovered"
+    },
+    {
+      "cite": "script:base/server/game.cs:1497 \"%ST = getRandom(\\\"1\\\", \\\"7\\\")\"",
+      "fields": [
+        {
+          "doc": "content",
+          "pointer": "/ruleset/wind/minSpeed",
+          "value": 1
+        },
+        {
+          "doc": "content",
+          "pointer": "/ruleset/wind/maxSpeed",
+          "value": 7
+        },
+        {
+          "doc": "state",
+          "pointer": "/wind/speed"
+        }
+      ],
+      "status": "recovered"
+    },
+    {
+      "cite": "script:base/server/game.cs:1498 \"%wind = VectorScale(%dir, %ST)\"",
+      "fields": [
+        {
+          "doc": "state",
+          "pointer": "/wind/direction"
+        },
+        {
+          "doc": "state",
+          "pointer": "/wind/speed"
+        }
+      ],
+      "status": "recovered"
+    },
+    {
+      "cite": "script:base/server/game.cs:1507 \"$Game::WindMinChangeTime * 60000.0\"",
+      "fields": [
+        {
+          "doc": "content",
+          "pointer": "/ruleset/wind/changeMinMs",
+          "value": 120000
+        },
+        {
+          "doc": "content",
+          "pointer": "/ruleset/wind/changeMaxMs",
+          "value": 300000
+        },
+        {
+          "doc": "state",
+          "pointer": "/schedules/windChange"
+        }
+      ],
+      "status": "recovered"
+    },
+    {
+      "cite": "script:base/server/weapons/assaultrifle.cs:112 \"windMod = \\\"1\\\"\"",
+      "fields": [
+        {
+          "doc": "content",
+          "pointer": "/weapons/AssaultRifle/projectile/windMod",
+          "value": 1
+        }
+      ],
+      "status": "recovered",
+      "note": "Recovered (T-086): the projectile tick adds windMod times the sky's wind vector times dt to the velocity (`bin:0x4b5a90`, research/physics.md \"Ballistic tick\"); the eight golden shots replay with every sampled position error 0 (T-047, `flight_golden`)."
+    },
+    {
+      "cite": "script:base/server/game.cs:1488 \"Sky.setWindVelocity(\\\"0 0 0\\\")\"",
+      "fields": [
+        {
+          "doc": "state",
+          "pointer": "/wind/speed"
+        }
+      ],
+      "status": "recovered"
+    },
+    {
+      "cite": "script:base/server/weapon.cs:231 \"if (%col.getType() & $TypeMasks::ShapeBaseObjectType)\"",
+      "fields": [
+        {
+          "doc": "content",
+          "pointer": "/weapons/SingleCannon/projectile/directDamage"
+        }
+      ],
+      "status": "recovered"
+    },
+    {
+      "cite": "script:base/server/weapon.cs:232 \"%col.Damage(%obj, %pos, %this.directDamage, %this.damageType TAB \\\"Direct\\\")\"",
+      "fields": [
+        {
+          "doc": "content",
+          "pointer": "/weapons/SingleCannon/projectile/directDamage",
+          "value": 15
+        },
+        {
+          "doc": "content",
+          "pointer": "/weapons/SingleCannon/projectile/damageType",
+          "value": "SingleCannonProjectile"
+        },
+        {
+          "doc": "state",
+          "pointer": "/bots/1/lastDamage/kind"
+        }
+      ],
+      "status": "recovered"
+    },
+    {
+      "cite": "script:base/server/weapon.cs:237 \"radiusDamage(%obj, %pos, %this.damageRadius, %this.radiusDamage, %this.damageType TAB \\\"Radius\\\", %this.radiusImpulse)\"",
+      "fields": [
+        {
+          "doc": "content",
+          "pointer": "/weapons/SingleCannon/projectile/radiusDamage",
+          "value": 35
+        },
+        {
+          "doc": "content",
+          "pointer": "/weapons/SingleCannon/projectile/damageRadius",
+          "value": 20
+        },
+        {
+          "doc": "content",
+          "pointer": "/weapons/SingleCannon/projectile/radiusImpulse",
+          "value": 1440
+        }
+      ],
+      "status": "recovered"
+    },
+    {
+      "cite": "script:base/server/radiusDamage.cs:16 \"initContainerRadiusSearch\"",
+      "fields": [
+        {
+          "doc": "content",
+          "pointer": "/weapons/SingleCannon/projectile/damageRadius"
+        }
+      ],
+      "status": "recovered"
+    },
+    {
+      "cite": "script:base/server/radiusDamage.cs:27 \"calcExplosionCoverage\"",
+      "fields": [
+        {
+          "doc": "content",
+          "pointer": "/ruleset/radiusDamage/assumedCoverage",
+          "value": 1
+        }
+      ],
+      "status": "recovered",
+      "note": "Recovered (T-086): `calcExplosionCoverage` is ported (`damage_model::explosion_coverage`), not assumed; `/ruleset/radiusDamage/assumedCoverage` is the importer's legacy field and the sim does not read it. Fourteen recorded `applyDamage` amounts replay bit for bit (T-038, T-072)."
+    },
+    {
+      "cite": "script:base/server/radiusDamage.cs:28 \"if (%coverage == 0.0)\"",
+      "fields": [
+        {
+          "doc": "content",
+          "pointer": "/ruleset/radiusDamage/assumedCoverage"
+        }
+      ],
+      "status": "recovered",
+      "note": "Recovered (T-086): a zero coverage skips the object (`damage_model::radius_damage`); coverage itself is `explosion_coverage` (see the entry for line 27)."
+    },
+    {
+      "cite": "script:base/server/radiusDamage.cs:18 \"%minRadius = 1\"",
+      "fields": [
+        {
+          "doc": "content",
+          "pointer": "/ruleset/radiusDamage/minRadius",
+          "value": 1
+        }
+      ],
+      "status": "recovered"
+    },
+    {
+      "cite": "script:base/server/radiusDamage.cs:40 \"%distScale = %dist < %minRadius ? 1.0 : 1.0 - (%dist - %minRadius) / %radius\"",
+      "fields": [
+        {
+          "doc": "content",
+          "pointer": "/ruleset/radiusDamage/minRadius"
+        },
+        {
+          "doc": "content",
+          "pointer": "/weapons/SingleCannon/projectile/damageRadius"
+        }
+      ],
+      "status": "recovered"
+    },
+    {
+      "cite": "script:base/server/radiusDamage.cs:44 \"%damage * %coverage * %distScale\"",
+      "fields": [
+        {
+          "doc": "content",
+          "pointer": "/weapons/SingleCannon/projectile/radiusDamage"
+        },
+        {
+          "doc": "content",
+          "pointer": "/ruleset/radiusDamage/assumedCoverage"
+        }
+      ],
+      "status": "recovered"
+    },
+    {
+      "cite": "script:base/server/radiusDamage.cs:50 \"VectorScale(%impulseVec, %impulse * %distScale)\"",
+      "fields": [
+        {
+          "doc": "content",
+          "pointer": "/weapons/SingleCannon/projectile/radiusImpulse"
+        },
+        {
+          "doc": "state",
+          "pointer": "/bots/1/velocity"
+        }
+      ],
+      "status": "recovered",
+      "note": "Recovered (T-086, from T-072 and T-049): `Player::applyImpulse` (`bin:0x4a1f30`) adds impulse / mass (`+0x684`, 80) to the velocity (`+0x850`) with no clamp; the five golden-3 pushes replay bit for bit (research/physics.md \"Push (impulse)\"). The impulse vector is built from `%g` strings."
+    },
+    {
+      "cite": "script:base/server/player.cs:1331 \"%vecLen * %this.speedDamageScale\"",
+      "fields": [
+        {
+          "doc": "content",
+          "pointer": "/bots/Bot01Shape/armor/speedDamageScale"
+        }
+      ],
+      "status": "recovered",
+      "note": "Recovered (T-086, from T-049): the landing impact runs in the ported player movement (`player_move.rs`: minimum impact speed 45, `speedDamageScale` applied to the impact length) and the two golden falls replay (`movement_walk_fall`, research/physics.md \"Player movement\")."
+    },
+    {
+      "cite": "script:base/server/player.cs:622 \"speedDamageScale = \\\"0.4\\\"\"",
+      "fields": [
+        {
+          "doc": "content",
+          "pointer": "/bots/Bot01Shape/armor/speedDamageScale",
+          "value": 0.4
+        }
+      ],
+      "status": "recovered"
+    },
+    {
+      "cite": "script:base/server/player.cs:621 \"minImpactSpeed = \\\"45\\\"\"",
+      "fields": [
+        {
+          "doc": "content",
+          "pointer": "/bots/Bot01Shape/armor/minImpactSpeed",
+          "value": 45
+        }
+      ],
+      "status": "recovered"
+    },
+    {
+      "cite": "script:base/server/fxdata.cs:2446 \"%obj.Damage(\\\"0\\\", \\\"0 0 0\\\", \\\"9999\\\", %trigger.damageType)\"",
+      "fields": [
+        {
+          "doc": "content",
+          "pointer": "/ruleset/hazards/killVolumeDamage",
+          "value": 9999
+        },
+        {
+          "doc": "content",
+          "pointer": "/maps/world_1/killVolumes/0/damageType"
+        }
+      ],
+      "status": "recovered",
+      "note": "T-083: `onEnterTrigger` is called from `Player::findContact` every tick (`bin:0x4aa7c0` calling `bin:0x4df8e0`); the damage is the ordinary `Armor::Damage` with no source. Code: `player_move::step_players` calls `damage::apply_damage` with `ruleset.hazards.killVolumeDamage`, type `maps.world_1.killVolumes[0].damageType`, kind `environment`."
+    },
+    {
+      "cite": "script:base/server/item.cs:234 \"radiusDamage(%obj, %obj.getTransform(), \\\"2\\\", \\\"40\\\"\"",
+      "excluded": "postMvp",
+      "note": "Booby-trap item; field items are out of the MVP."
+    },
+    {
+      "cite": "script:base/server/player.cs:108 \"$DamageLava = 200\"",
+      "excluded": "postMvp",
+      "note": "Lava; world_1 has no lava or acid block (no match in world_1.mis)."
+    },
+    {
+      "cite": "script:base/server/shapeBase.cs:36 \"setDamageDt\"",
+      "excluded": "postMvp",
+      "note": "Damage over time for lava; not on world_1."
+    },
+    {
+      "cite": "script:base/server/shapeBase.cs:22 \"%this.getDataBlock().Damage(\"",
+      "fields": [
+        {
+          "doc": "state",
+          "pointer": "/bots/0/damage"
+        }
+      ],
+      "status": "recovered"
+    },
+    {
+      "cite": "script:base/server/player.cs:1238 \"%obj.getState() $= \\\"Dead\\\" || %damage <= 0.0\"",
+      "fields": [
+        {
+          "doc": "state",
+          "pointer": "/bots/0/life"
+        },
+        {
+          "doc": "state",
+          "pointer": "/bots/0/damage"
+        }
+      ],
+      "status": "recovered"
+    },
+    {
+      "cite": "script:base/server/player.cs:1246 \"%damage *= 2.0\"",
+      "excluded": "postMvp",
+      "note": "DoubleDamage is a field item; out of the MVP."
+    },
+    {
+      "cite": "script:base/server/player.cs:1249 \"%damage *= %sourceObject.client.STMod\"",
+      "fields": [
+        {
+          "doc": "content",
+          "pointer": "/bots/Bot01Shape/attributes/st"
+        },
+        {
+          "doc": "state",
+          "pointer": "/clients/0/baseAttributes/st"
+        },
+        {
+          "doc": "content",
+          "pointer": "/ruleset/statScale"
+        }
+      ],
+      "status": "recovered"
+    },
+    {
+      "cite": "script:base/server/player.cs:1253 \"%damage /= %obj.client.HTMod\"",
+      "fields": [
+        {
+          "doc": "content",
+          "pointer": "/bots/Bot01Shape/attributes/ht"
+        },
+        {
+          "doc": "state",
+          "pointer": "/clients/0/baseAttributes/ht"
+        },
+        {
+          "doc": "content",
+          "pointer": "/ruleset/statScale"
+        }
+      ],
+      "status": "recovered"
+    },
+    {
+      "cite": "script:base/server/player.cs:1258 \"%damage -= 2.0\"",
+      "excluded": "postMvp",
+      "note": "Shield drone; drones are out of the MVP."
+    },
+    {
+      "cite": "script:base/server/player.cs:1264 \"%damage -= 4.0\"",
+      "excluded": "postMvp",
+      "note": "Shield drone G2; drones are out of the MVP."
+    },
+    {
+      "cite": "script:base/server/player.cs:1270 \"%damage = 100\"",
+      "excluded": "postMvp",
+      "note": "Decoy (DecoyProducer); out of the MVP."
+    },
+    {
+      "cite": "script:base/server/player.cs:1272 \"%obj.lastDmg[amount] = %damage\"",
+      "fields": [
+        {
+          "doc": "state",
+          "pointer": "/bots/1/lastDamage/amount"
+        },
+        {
+          "doc": "state",
+          "pointer": "/bots/1/lastDamage/sourceClient"
+        },
+        {
+          "doc": "state",
+          "pointer": "/bots/1/lastDamage/damageType"
+        }
+      ],
+      "status": "recovered"
+    },
+    {
+      "cite": "script:base/server/player.cs:1279 \"%obj.applyDamage(%damage)\"",
+      "fields": [
+        {
+          "doc": "state",
+          "pointer": "/bots/0/damage"
+        }
+      ],
+      "status": "recovered"
+    },
+    {
+      "cite": "script:base/server/player.cs:1282 \"%obj.client.onDeath(%obj)\"",
+      "fields": [
+        {
+          "doc": "state",
+          "pointer": "/bots/0/life"
+        },
+        {
+          "doc": "state",
+          "pointer": "/clients/0/score"
+        }
+      ],
+      "status": "recovered"
+    },
+    {
+      "cite": "script:base/server/player.cs:601 \"maxDamage = \\\"100\\\"\"",
+      "fields": [
+        {
+          "doc": "content",
+          "pointer": "/bots/Bot01Shape/maxDamage",
+          "value": 100
+        }
+      ],
+      "status": "recovered"
+    },
+    {
+      "cite": "bin:0x729cd8",
+      "fields": [
+        {
+          "doc": "state",
+          "pointer": "/bots/0/damage"
+        }
+      ],
+      "status": "recovered",
+      "note": "Recovered (T-086, from T-038 and T-047): `applyDamage` `bin:0x4c2ec0` adds a positive amount and clamps to [0, max] through `bin:0x4c29e0` (research/physics.md \"Damage level and the dead threshold\"); the eight recorded calls are bit-exact."
+    },
+    {
+      "cite": "bin:0x729c48",
+      "fields": [
+        {
+          "doc": "state",
+          "pointer": "/bots/0/damage"
+        },
+        {
+          "doc": "state",
+          "pointer": "/bots/0/life"
+        }
+      ],
+      "status": "recovered",
+      "note": "Recovered (T-086, from T-038): `Player::updateDamageLevel` `bin:0x4a16e0` marks a player dead when level >= maxDamage (research/physics.md \"Damage level and the dead threshold\")."
+    },
+    {
+      "cite": "bin:0x729ce8",
+      "excluded": "postMvp",
+      "note": "applyRepair: repair items and drones are out of the MVP."
+    },
+    {
+      "cite": "script:base/server/weapons/assaultrifle.cs:85 \"directDamage = \\\"10\\\"\"",
+      "fields": [
+        {
+          "doc": "content",
+          "pointer": "/weapons/AssaultRifle/projectile/directDamage",
+          "value": 10
+        }
+      ],
+      "status": "recovered"
+    },
+    {
+      "cite": "script:base/server/weapons/assaultrifle.cs:86 \"radiusDamage = \\\"20\\\"\"",
+      "fields": [
+        {
+          "doc": "content",
+          "pointer": "/weapons/AssaultRifle/projectile/radiusDamage",
+          "value": 20
+        }
+      ],
+      "status": "recovered"
+    },
+    {
+      "cite": "script:base/server/weapons/assaultrifle.cs:87 \"damageRadius = \\\"25\\\"\"",
+      "fields": [
+        {
+          "doc": "content",
+          "pointer": "/weapons/AssaultRifle/projectile/damageRadius",
+          "value": 25
+        }
+      ],
+      "status": "recovered"
+    },
+    {
+      "cite": "script:base/server/weapons/assaultrifle.cs:88 \"radiusImpulse = \\\"80\\\"\"",
+      "fields": [
+        {
+          "doc": "content",
+          "pointer": "/weapons/AssaultRifle/projectile/radiusImpulse",
+          "value": 80
+        }
+      ],
+      "status": "recovered"
+    },
+    {
+      "cite": "script:base/server/player.cs:1353 \"%obj.playDeathCry()\"",
+      "fields": [
+        {
+          "doc": "state",
+          "pointer": "/bots/0/life"
+        },
+        {
+          "doc": "snapshot",
+          "pointer": "/entities/0/life"
+        }
+      ],
+      "status": "recovered"
+    },
+    {
+      "cite": "script:base/server/player.cs:1361 \"%obj.schedule(\\\"1000\\\", \\\"setDamageState\\\", \\\"Destroyed\\\")\"",
+      "fields": [
+        {
+          "doc": "content",
+          "pointer": "/ruleset/respawn/destroyedAfterMs",
+          "value": 1000
+        },
+        {
+          "doc": "state",
+          "pointer": "/bots/0/destroyAtMs"
+        }
+      ],
+      "status": "recovered"
+    },
+    {
+      "cite": "script:base/server/player.cs:1370 \"%obj.setImageTrigger(\\\"0\\\", \\\"0\\\")\"",
+      "fields": [
+        {
+          "doc": "state",
+          "pointer": "/bots/0/image/triggerDown"
+        }
+      ],
+      "status": "recovered"
+    },
+    {
+      "cite": "script:base/server/player.cs:1376 \"%this.schedule(\\\"5000\\\", \\\"onRemove\\\", %obj)\"",
+      "fields": [
+        {
+          "doc": "content",
+          "pointer": "/ruleset/respawn/removeAfterMs",
+          "value": 5000
+        },
+        {
+          "doc": "state",
+          "pointer": "/bots/0/removeAtMs"
+        }
+      ],
+      "status": "recovered"
+    },
+    {
+      "cite": "script:base/server/player.cs:1232 \"%obj.client.removePlayer(%obj)\"",
+      "fields": [
+        {
+          "doc": "state",
+          "pointer": "/clients/0/bots"
+        }
+      ],
+      "status": "recovered"
+    },
+    {
+      "cite": "script:base/server/game.cs:8 \"$Game::RespawnMode = \\\"Hide\\\"\"",
+      "fields": [
+        {
+          "doc": "content",
+          "pointer": "/ruleset/respawn/mode",
+          "value": "hide"
+        }
+      ],
+      "status": "recovered"
+    },
+    {
+      "cite": "script:base/server/game.cs:762 \"if ($Game::RespawnMode $= \\\"Hide\\\")\"",
+      "fields": [
+        {
+          "doc": "content",
+          "pointer": "/ruleset/respawn/mode"
+        }
+      ],
+      "status": "recovered"
+    },
+    {
+      "cite": "script:base/server/game.cs:763 \"%this.removedPlayers[%i] = %player\"",
+      "fields": [
+        {
+          "doc": "state",
+          "pointer": "/clients/0/parkedBots"
+        },
+        {
+          "doc": "state",
+          "pointer": "/bots/0/life"
+        }
+      ],
+      "status": "recovered"
+    },
+    {
+      "cite": "script:base/server/game.cs:774 \"if (!%this.tabPlayers() && $Game::TurnClient == %this)\"",
+      "fields": [
+        {
+          "doc": "state",
+          "pointer": "/turn/turnClient"
+        },
+        {
+          "doc": "state",
+          "pointer": "/clients/0/bots"
+        }
+      ],
+      "status": "recovered"
+    },
+    {
+      "cite": "script:base/server/game.cs:778 \"%this.addPlayer()\"",
+      "fields": [
+        {
+          "doc": "state",
+          "pointer": "/clients/0/bots"
+        }
+      ],
+      "status": "recovered"
+    },
+    {
+      "cite": "script:base/server/game.cs:669 \"%player.reset()\"",
+      "fields": [
+        {
+          "doc": "state",
+          "pointer": "/bots/0/damage"
+        },
+        {
+          "doc": "state",
+          "pointer": "/bots/0/life"
+        }
+      ],
+      "status": "recovered"
+    },
+    {
+      "cite": "script:base/server/game.cs:670 \"%player.startFade(\\\"500\\\", \\\"100\\\", \\\"0\\\")\"",
+      "fields": [
+        {
+          "doc": "content",
+          "pointer": "/ruleset/respawn/fadeInMs",
+          "value": 500
+        },
+        {
+          "doc": "state",
+          "pointer": "/bots/1/fadeUntilMs"
+        },
+        {
+          "doc": "snapshot",
+          "pointer": "/entities/1/opacity"
+        }
+      ],
+      "status": "recovered"
+    },
+    {
+      "cite": "script:base/server/game.cs:706 \"%spawnPoint = %this.pickSpawnPoint()\"",
+      "fields": [
+        {
+          "doc": "state",
+          "pointer": "/spawnUse"
+        },
+        {
+          "doc": "state",
+          "pointer": "/clients/0/spawnHistory"
+        }
+      ],
+      "status": "recovered"
+    },
+    {
+      "cite": "script:base/server/game.cs:708 \"spawnTeleportEffect(%spawnPoint)\"",
+      "fields": [
+        {
+          "doc": "state",
+          "pointer": "/bots/0/position"
+        },
+        {
+          "doc": "content",
+          "pointer": "/maps/world_1/spawns/0/position"
+        }
+      ],
+      "status": "recovered"
+    },
+    {
+      "cite": "script:base/server/game.cs:508 \"$Game::TeamMix = getRandom(\\\"0\\\", \\\"100\\\") > 50.0\"",
+      "fields": [
+        {
+          "doc": "state",
+          "pointer": "/teamMix"
+        },
+        {
+          "doc": "content",
+          "pointer": "/ruleset/spawn/teamMixThreshold",
+          "value": 50
+        },
+        {
+          "doc": "state",
+          "pointer": "/rng/teamMix"
+        }
+      ],
+      "status": "recovered"
+    },
+    {
+      "cite": "script:base/server/game.cs:1092 \"%score += (1.0 - %spawn.tmpNumCLSpawns[%this] / %this.numSpawns) * 2.0\"",
+      "fields": [
+        {
+          "doc": "content",
+          "pointer": "/ruleset/spawn/clientWeight",
+          "value": 2
+        },
+        {
+          "doc": "state",
+          "pointer": "/clients/0/spawnHistory"
+        },
+        {
+          "doc": "state",
+          "pointer": "/clients/0/numSpawns"
+        }
+      ],
+      "status": "recovered"
+    },
+    {
+      "cite": "script:base/server/game.cs:1096 \"%score += (1.0 - %spawn.tmpSpawnCount / $Game::NumSpawns) * 1.0\"",
+      "fields": [
+        {
+          "doc": "content",
+          "pointer": "/ruleset/spawn/globalWeight",
+          "value": 1
+        },
+        {
+          "doc": "state",
+          "pointer": "/spawnUse"
+        }
+      ],
+      "status": "recovered"
+    },
+    {
+      "cite": "script:base/server/game.cs:1107 \"if (getRandom(\\\"100\\\") > 50.0)\"",
+      "fields": [
+        {
+          "doc": "content",
+          "pointer": "/ruleset/spawn/tieBreakThreshold",
+          "value": 50
+        },
+        {
+          "doc": "state",
+          "pointer": "/rng/spawn"
+        }
+      ],
+      "status": "recovered"
+    },
+    {
+      "cite": "script:base/server/game.cs:611 \"while (%retries < 20.0)\"",
+      "fields": [
+        {
+          "doc": "content",
+          "pointer": "/ruleset/spawn/maxRetries",
+          "value": 20
+        },
+        {
+          "doc": "content",
+          "pointer": "/maps/world_1/spawns/0/radius"
+        }
+      ],
+      "status": "recovered"
+    },
+    {
+      "cite": "script:base/server/game.cs:628 \"%chkrad = 1.2\"",
+      "fields": [
+        {
+          "doc": "content",
+          "pointer": "/ruleset/spawn/clearanceRadius",
+          "value": 1.2
+        }
+      ],
+      "status": "recovered"
+    },
+    {
+      "cite": "script:base/server/game.cs:1163 \"return \\\"0 0 300 1 0 0 0\\\"\"",
+      "fields": [
+        {
+          "doc": "content",
+          "pointer": "/ruleset/spawn/fallbackPosition",
+          "value": [0, 0, 300]
+        }
+      ],
+      "status": "recovered"
+    },
+    {
+      "cite": "script:base/server/game.cs:881 \"%impulseClient = %obj.lastImpulse[client]\"",
+      "fields": [
+        {
+          "doc": "state",
+          "pointer": "/bots/1/lastImpulseClient"
+        }
+      ],
+      "status": "recovered"
+    },
+    {
+      "cite": "script:base/server/game.cs:882 \"%dmgClient = %obj.lastDmg[client]\"",
+      "fields": [
+        {
+          "doc": "state",
+          "pointer": "/bots/1/lastDamage/sourceClient"
+        }
+      ],
+      "status": "recovered"
+    },
+    {
+      "cite": "script:base/server/player.cs:1533 \"%this.lastImpulse[client] = %sourceObject ? %sourceObject.client : \\\"0\\\"\"",
+      "fields": [
+        {
+          "doc": "state",
+          "pointer": "/bots/1/lastImpulseClient"
+        }
+      ],
+      "status": "recovered"
+    },
+    {
+      "cite": "script:base/server/game.cs:921 \"%obj.lastDmg[amount] < 20.0\"",
+      "fields": [
+        {
+          "doc": "state",
+          "pointer": "/bots/1/lastDamage/amount"
+        }
+      ],
+      "status": "recovered"
+    },
+    {
+      "cite": "script:base/server/clientConnection.cs:351 \"%this.score += %delta\"",
+      "fields": [
+        {
+          "doc": "state",
+          "pointer": "/clients/0/score"
+        }
+      ],
+      "status": "recovered"
+    },
+    {
+      "cite": "script:base/server/game.cs:958 \"%dmgClient.incScore(\\\"2\\\")\"",
+      "fields": [
+        {
+          "doc": "content",
+          "pointer": "/ruleset/score/killEnemy",
+          "value": 2
+        }
+      ],
+      "status": "recovered"
+    },
+    {
+      "cite": "script:base/server/game.cs:959 \"%dmgClient.numKills++\"",
+      "fields": [
+        {
+          "doc": "state",
+          "pointer": "/clients/0/kills"
+        }
+      ],
+      "status": "recovered"
+    },
+    {
+      "cite": "script:base/server/game.cs:960 \"%this.incScore(-1.0)\"",
+      "fields": [
+        {
+          "doc": "content",
+          "pointer": "/ruleset/score/killedByEnemy",
+          "value": -1
+        }
+      ],
+      "status": "recovered"
+    },
+    {
+      "cite": "script:base/server/game.cs:954 \"if (%dmgClient.team == %this.team)\"",
+      "fields": [
+        {
+          "doc": "state",
+          "pointer": "/clients/0/team"
+        }
+      ],
+      "status": "recovered"
+    },
+    {
+      "cite": "script:base/server/game.cs:955 \"%dmgClient.incScore(-2.0)\"",
+      "fields": [
+        {
+          "doc": "content",
+          "pointer": "/ruleset/score/teamKill",
+          "value": -2
+        }
+      ],
+      "status": "recovered"
+    },
+    {
+      "cite": "script:base/server/game.cs:963 \"else if (isObject(%impulseClient) && %impulseClient != %this)\"",
+      "fields": [
+        {
+          "doc": "state",
+          "pointer": "/bots/1/lastImpulseClient"
+        }
+      ],
+      "status": "recovered"
+    },
+    {
+      "cite": "script:base/server/game.cs:979 \"%this.incScore(-2.0)\"",
+      "fields": [
+        {
+          "doc": "content",
+          "pointer": "/ruleset/score/selfKill",
+          "value": -2
+        }
+      ],
+      "status": "recovered"
+    },
+    {
+      "cite": "script:base/server/game.cs:1227 \"%teamscore[%client.team] += %client.score\"",
+      "fields": [
+        {
+          "doc": "state",
+          "pointer": "/clients/0/score"
+        },
+        {
+          "doc": "state",
+          "pointer": "/clients/0/team"
+        },
+        {
+          "doc": "snapshot",
+          "pointer": "/hud/teamScores"
+        }
+      ],
+      "status": "recovered"
+    },
+    {
+      "cite": "script:base/server/game.cs:1239 \"%teamscore[%client.team] += %client.score\"",
+      "fields": [
+        {
+          "doc": "state",
+          "pointer": "/clients/1/connected"
+        },
+        {
+          "doc": "snapshot",
+          "pointer": "/hud/teamScores"
+        }
+      ],
+      "status": "recovered"
+    },
+    {
+      "cite": "script:base/server/game.cs:1387 \"SCR_PackInt(%client.numKills)\"",
+      "excluded": "replaced",
+      "note": "MASE score packet; the MVP has no meta-server."
+    },
+    {
+      "cite": "script:base/server/game.cs:471 \"$Game::ScoreLimit = 3\"",
+      "fields": [
+        {
+          "doc": "content",
+          "pointer": "/ruleset/limits/scoreLimitByClients/0",
+          "value": 3
+        },
+        {
+          "doc": "content",
+          "pointer": "/ruleset/limits/scoreLimitByClients/1",
+          "value": 3
+        },
+        {
+          "doc": "content",
+          "pointer": "/ruleset/limits/scoreLimitDefault",
+          "value": 3
+        },
+        {
+          "doc": "state",
+          "pointer": "/limits/scoreLimit"
+        }
+      ],
+      "status": "recovered"
+    },
+    {
+      "cite": "script:base/server/game.cs:473 \"$Game::ScoreLimit = 4\"",
+      "fields": [
+        {
+          "doc": "content",
+          "pointer": "/ruleset/limits/scoreLimitByClients/2",
+          "value": 4
+        },
+        {
+          "doc": "content",
+          "pointer": "/ruleset/limits/scoreLimitByClients/3",
+          "value": 4
+        }
+      ],
+      "status": "recovered"
+    },
+    {
+      "cite": "script:base/server/game.cs:475 \"$Game::ScoreLimit = 5\"",
+      "fields": [
+        {
+          "doc": "content",
+          "pointer": "/ruleset/limits/scoreLimitByClients/4",
+          "value": 5
+        },
+        {
+          "doc": "content",
+          "pointer": "/ruleset/limits/scoreLimitByClients/5",
+          "value": 5
+        }
+      ],
+      "status": "recovered"
+    },
+    {
+      "cite": "script:base/server/game.cs:477 \"$Game::ScoreLimit = 7\"",
+      "fields": [
+        {
+          "doc": "content",
+          "pointer": "/ruleset/limits/scoreLimitByClients/6",
+          "value": 7
+        },
+        {
+          "doc": "content",
+          "pointer": "/ruleset/limits/scoreLimitByClients/7",
+          "value": 7
+        }
+      ],
+      "status": "recovered"
+    },
+    {
+      "cite": "script:base/server/game.cs:479 \"$Game::ScoreLimit = 9\"",
+      "fields": [
+        {
+          "doc": "content",
+          "pointer": "/ruleset/limits/scoreLimitByClients/8",
+          "value": 9
+        },
+        {
+          "doc": "content",
+          "pointer": "/ruleset/limits/scoreLimitByClients/9",
+          "value": 9
+        }
+      ],
+      "status": "recovered"
+    },
+    {
+      "cite": "script:base/server/game.cs:486 \"%avgTurnDelay = (4000.0 + $Game::TurnEndDelay) * 0.8\"",
+      "fields": [
+        {
+          "doc": "content",
+          "pointer": "/ruleset/limits/roundLimit/baseDelayMs",
+          "value": 4000
+        },
+        {
+          "doc": "content",
+          "pointer": "/ruleset/limits/roundLimit/baseDelayScale",
+          "value": 0.8
+        }
+      ],
+      "status": "recovered"
+    },
+    {
+      "cite": "script:base/server/game.cs:487 \"%avgTurnDelay += $Game::TurnTime * 0.9\"",
+      "fields": [
+        {
+          "doc": "content",
+          "pointer": "/ruleset/limits/roundLimit/turnTimeScale",
+          "value": 0.9
+        }
+      ],
+      "status": "recovered"
+    },
+    {
+      "cite": "script:base/server/game.cs:491 \"$Game::RoundLimit = mFloor(21.0 * 60.0 / (%avgTurnDelay * $Game::InitialNumClients))\"",
+      "fields": [
+        {
+          "doc": "content",
+          "pointer": "/ruleset/limits/roundLimit/matchMs",
+          "value": 1260000
+        },
+        {
+          "doc": "state",
+          "pointer": "/limits/roundLimit",
+          "value": 28
+        },
+        {
+          "doc": "state",
+          "pointer": "/limits/initialNumClients",
+          "value": 2
+        }
+      ],
+      "status": "recovered"
+    },
+    {
+      "cite": "script:base/server/game.cs:982 \"checkGameState()\"",
+      "fields": [
+        {
+          "doc": "state",
+          "pointer": "/winnerTeam"
+        },
+        {
+          "doc": "state",
+          "pointer": "/runStage"
+        }
+      ],
+      "status": "recovered"
+    },
+    {
+      "cite": "script:base/server/game.cs:787 \"checkGameState()\"",
+      "fields": [
+        {
+          "doc": "state",
+          "pointer": "/winnerTeam"
+        },
+        {
+          "doc": "state",
+          "pointer": "/runStage"
+        }
+      ],
+      "status": "recovered"
+    },
+    {
+      "cite": "script:base/server/game.cs:835 \"checkGameState()\"",
+      "fields": [
+        {
+          "doc": "state",
+          "pointer": "/winnerTeam"
+        },
+        {
+          "doc": "state",
+          "pointer": "/runStage"
+        }
+      ],
+      "status": "recovered"
+    },
+    {
+      "cite": "script:base/server/game.cs:1255 \"$Game::RoundNum > $Game::RoundLimit\"",
+      "fields": [
+        {
+          "doc": "state",
+          "pointer": "/turn/roundNum"
+        },
+        {
+          "doc": "state",
+          "pointer": "/limits/roundLimit"
+        }
+      ],
+      "status": "recovered"
+    },
+    {
+      "cite": "script:base/server/game.cs:1258 \"%teamscore[\\\"1\\\"] >= $Game::ScoreLimit || %teamscore[\\\"2\\\"] >= $Game::ScoreLimit\"",
+      "fields": [
+        {
+          "doc": "state",
+          "pointer": "/limits/scoreLimit"
+        },
+        {
+          "doc": "state",
+          "pointer": "/clients/0/score"
+        }
+      ],
+      "status": "recovered"
+    },
+    {
+      "cite": "script:base/server/game.cs:1261 \"mAbs(%teamscore[\\\"1\\\"] - %teamscore[\\\"2\\\"]) > $Game::ScoreLimit\"",
+      "fields": [
+        {
+          "doc": "state",
+          "pointer": "/limits/scoreLimit"
+        }
+      ],
+      "status": "recovered"
+    },
+    {
+      "cite": "script:base/server/game.cs:1266 \"%teamsize[\\\"1\\\"] == 0.0 || %teamsize[\\\"2\\\"] == 0.0\"",
+      "fields": [
+        {
+          "doc": "state",
+          "pointer": "/clients/0/connected"
+        }
+      ],
+      "status": "recovered"
+    },
+    {
+      "cite": "script:base/server/game.cs:1264 \"if ($Game::InitialNumClients > 1.0)\"",
+      "fields": [
+        {
+          "doc": "state",
+          "pointer": "/limits/initialNumClients"
+        }
+      ],
+      "status": "recovered"
+    },
+    {
+      "cite": "script:base/server/game.cs:1271 \"} else if (%total == 0.0)\"",
+      "fields": [
+        {
+          "doc": "state",
+          "pointer": "/clients/0/bots"
+        }
+      ],
+      "status": "recovered"
+    },
+    {
+      "cite": "script:base/server/game.cs:1277 \"if (%teamscore[\\\"1\\\"] == %teamscore[\\\"2\\\"])\"",
+      "fields": [
+        {
+          "doc": "state",
+          "pointer": "/winnerTeam"
+        }
+      ],
+      "status": "recovered"
+    },
+    {
+      "cite": "script:base/server/game.cs:1282 \"$Game::WinnerTeam = getRandom(\\\"1\\\", \\\"2\\\")\"",
+      "fields": [
+        {
+          "doc": "state",
+          "pointer": "/winnerTeam"
+        },
+        {
+          "doc": "state",
+          "pointer": "/rng/verdict"
+        }
+      ],
+      "status": "recovered"
+    },
+    {
+      "cite": "script:base/server/game.cs:1287 \"$Game::WinnerTeam = %teamkills[\\\"1\\\"] > %teamkills[\\\"2\\\"] ? 1 : 2\"",
+      "fields": [
+        {
+          "doc": "state",
+          "pointer": "/clients/0/kills"
+        },
+        {
+          "doc": "state",
+          "pointer": "/winnerTeam"
+        }
+      ],
+      "status": "recovered"
+    },
+    {
+      "cite": "script:base/server/game.cs:1290 \"$Game::WinnerTeam = %teamscore[\\\"1\\\"] > %teamscore[\\\"2\\\"] ? 1 : 2\"",
+      "fields": [
+        {
+          "doc": "state",
+          "pointer": "/winnerTeam"
+        }
+      ],
+      "status": "recovered"
+    },
+    {
+      "cite": "script:base/server/game.cs:1309 \"Fim de jogo\"",
+      "fields": [
+        {
+          "doc": "snapshot",
+          "pointer": "/hud/winnerTeam"
+        }
+      ],
+      "status": "recovered"
+    },
+    {
+      "cite": "script:base/server/game.cs:154 \"cancelClock()\"",
+      "fields": [
+        {
+          "doc": "state",
+          "pointer": "/schedules/endTurn"
+        }
+      ],
+      "status": "recovered"
+    },
+    {
+      "cite": "script:base/server/game.cs:156 \"cancel($Game::ItemSchedule)\"",
+      "excluded": "postMvp",
+      "note": "Field-item timer; field items are out of the MVP."
+    },
+    {
+      "cite": "script:base/server/game.cs:498 \"$Game::RunStage = 0\"",
+      "fields": [
+        {
+          "doc": "state",
+          "pointer": "/runStage"
+        }
+      ],
+      "status": "recovered"
+    },
+    {
+      "cite": "script:base/server/missionLoad.cs:110 \"MissionGroup.delete()\"",
+      "fields": [
+        {
+          "doc": "state",
+          "pointer": "/runStage"
+        }
+      ],
+      "status": "recovered"
+    },
+    {
+      "cite": "script:base/server/missionLoad.cs:111 \"MissionCleanup.delete()\"",
+      "fields": [
+        {
+          "doc": "state",
+          "pointer": "/bots"
+        },
+        {
+          "doc": "state",
+          "pointer": "/projectiles"
+        }
+      ],
+      "status": "recovered"
+    },
+    {
+      "cite": "script:base/server/missionLoad.cs:116 \"startServerGameLobby()\"",
+      "fields": [
+        {
+          "doc": "state",
+          "pointer": "/runStage"
+        }
+      ],
+      "status": "recovered"
+    },
+    {
+      "cite": "script:base/server/gamelobby.cs:54 \"%client.lobbyReady = \\\"0\\\"\"",
+      "fields": [
+        {
+          "doc": "state",
+          "pointer": "/clients/0/ready"
+        }
+      ],
+      "status": "recovered"
+    },
+    {
+      "cite": "script:base/server/gamelobby.cs:57 \"%client.score = \\\"0\\\"\"",
+      "fields": [
+        {
+          "doc": "state",
+          "pointer": "/clients/0/score"
+        }
+      ],
+      "status": "recovered"
+    },
+    {
+      "cite": "script:base/server/gamelobby.cs:58 \"%client.numKills = \\\"0\\\"\"",
+      "fields": [
+        {
+          "doc": "state",
+          "pointer": "/clients/0/kills"
+        }
+      ],
+      "status": "recovered"
+    },
+    {
+      "cite": "script:base/server/missionLoad.cs:118 \"function resetMission()\"",
+      "excluded": "provenance",
+      "note": "Dead code: defined but never called by any script."
+    },
+    {
+      "cite": "script:base/server/weapon.cs:149 \"getImageLastPower\"",
+      "fields": [
+        {
+          "doc": "state",
+          "pointer": "/bots/0/image/lastPower"
+        }
+      ],
+      "status": "recovered",
+      "note": "Recovered (T-086): `getImageLastPower` `bin:0x4c8130` returns the float at `+0x344 + slot * 0xcc` (`bin:0x4d1940`); power grows by 0.3333 * 0.032 per tick (research/physics.md \"Rifle launch and charge\")."
+    },
+    {
+      "cite": "script:base/server/weapon.cs:155 \"%projectile.muzzleVelocity * %perc\"",
+      "fields": [
+        {
+          "doc": "content",
+          "pointer": "/weapons/SingleCannon/projectile/muzzleVelocity",
+          "value": 60
+        },
+        {
+          "doc": "state",
+          "pointer": "/bots/0/image/lastPower"
+        }
+      ],
+      "status": "recovered",
+      "note": "Recovered (T-086): the launch velocity is front * (muzzleVelocity * lastPower) + shooter velocity * velInheritFactor; the launch velocity error is under 7e-5 in the eight golden shots (`flight_golden`), the muzzle point is not part of this entry: its rig and the root-thread rate are recovered; T-101 validates the observed action-thread position on every captured server tick and the old and new root launches without a fitted phase (research/physics.md \"Flight, explosion and wind (T-086)\", (a))."
+    },
+    {
+      "cite": "bin:0x72a0e8",
+      "fields": [
+        {
+          "doc": "content",
+          "pointer": "/weapons/SingleCannon/image/powerRate",
+          "value": 0.3333
+        },
+        {
+          "doc": "state",
+          "pointer": "/bots/0/image/power"
+        }
+      ],
+      "status": "recovered",
+      "note": "Recovered (T-086): the Power state's rate (0.3333) is accumulated by `bin:0x4d51f0` (`state[0x40] * 0.032` per tick, clamped to 1) and every released power in the golden traces is bit-exact (research/physics.md \"Rifle launch and charge\")."
+    },
+    {
+      "cite": "bin:0x729a78",
+      "fields": [
+        {
+          "doc": "content",
+          "pointer": "/weapons/SingleCannon/image/powerRate",
+          "value": 0.3333
+        },
+        {
+          "doc": "state",
+          "pointer": "/bots/0/image/power"
+        }
+      ],
+      "status": "recovered",
+      "note": "Recovered (T-086): the Power state's rate (0.3333) is accumulated by `bin:0x4d51f0` (`state[0x40] * 0.032` per tick, clamped to 1) and every released power in the golden traces is bit-exact (research/physics.md \"Rifle launch and charge\")."
+    },
+    {
+      "cite": "bin:0x70939e",
+      "fields": [
+        {
+          "doc": "content",
+          "pointer": "/weapons/SingleCannon/image/powerRate",
+          "value": 0.3333
+        },
+        {
+          "doc": "state",
+          "pointer": "/bots/0/image/power"
+        }
+      ],
+      "status": "recovered",
+      "note": "Recovered (T-086): the Power state's rate (0.3333) is accumulated by `bin:0x4d51f0` (`state[0x40] * 0.032` per tick, clamped to 1) and every released power in the golden traces is bit-exact (research/physics.md \"Rifle launch and charge\")."
+    },
+    {
+      "cite": "bin:0x4c8130",
+      "fields": [
+        {
+          "doc": "content",
+          "pointer": "/weapons/SingleCannon/image/powerRate",
+          "value": 0.3333
+        },
+        {
+          "doc": "state",
+          "pointer": "/bots/0/image/power"
+        }
+      ],
+      "status": "recovered",
+      "note": "Recovered (T-086): the Power state's rate (0.3333) is accumulated by `bin:0x4d51f0` (`state[0x40] * 0.032` per tick, clamped to 1) and every released power in the golden traces is bit-exact (research/physics.md \"Rifle launch and charge\")."
+    },
+    {
+      "cite": "bin:0x727a14",
+      "fields": [
+        {
+          "doc": "content",
+          "pointer": "/maps/world_1/missionArea"
+        }
+      ],
+      "status": "recovered",
+      "note": "Recovered for the rectangle (T-086, from T-054 and T-071): `isInMissionArea` `bin:0x497b60` tests `x <= p.x <= x + w` and `y <= p.y <= y + h` from the integer Area, and `bottom <= p.z`; 610 sampled counters follow the rule (research/physics.md \"MissionArea lifetime clamp\"). That `+0x68` is `bottom` stays a value-based reading."
+    },
+    {
+      "cite": "script:base/server/player.cs:609 \"maxForwardSpeed = \\\"5.6\\\"\"",
+      "fields": [
+        {
+          "doc": "content",
+          "pointer": "/bots/Bot01Shape/armor/maxForwardSpeed",
+          "value": 5.6
+        }
+      ],
+      "status": "recovered"
+    },
+    {
+      "cite": "script:base/server/inventory.cs:146 \"%this.setSlot(%slot, %data)\"",
+      "fields": [
+        {
+          "doc": "state",
+          "pointer": "/bots/0/mountedWeapon"
+        },
+        {
+          "doc": "input",
+          "pointer": "/inputs/1/equipSlot"
+        }
+      ],
+      "status": "recovered",
+      "note": "T-005 (a): no weapon is mounted at spawn. `setInventory` only stores the datablock name in `trayInv[slot]` (`setSlot`); `/bots/0/mountedWeapon` stays empty until an `EquipItem` command mounts it (`research/sim-core.md`, \"First weapon mount\")."
+    },
+    {
+      "cite": "script:base/server/inventory.cs:53 \"return %data.onUse(%this)\"",
+      "fields": [
+        {
+          "doc": "state",
+          "pointer": "/bots/0/mountedWeapon"
+        },
+        {
+          "doc": "input",
+          "pointer": "/inputs/1/equipSlot"
+        }
+      ],
+      "status": "recovered",
+      "note": "T-005 (a): `use` runs `onUse` only for an equip; `Weapon::onUse` (`script:base/server/weapon.cs:53 \"%obj.mountImage(%data.image, \\\"0\\\")\"`) is the only script that mounts slot 0 (`research/sim-core.md`, \"First weapon mount\")."
+    },
+    {
+      "cite": "script:base/server/game.cs:1190 \"%control.equipItem(%num)\"",
+      "fields": [
+        {
+          "doc": "state",
+          "pointer": "/bots/0/mountedWeapon"
+        },
+        {
+          "doc": "input",
+          "pointer": "/inputs/1/equipSlot"
+        }
+      ],
+      "status": "recovered",
+      "note": "T-005 (a): `serverCmdEquipItem` is the only path from the client to the mount; `equipSlot` of the input is that command (`EquipItem`), not a `Move` bit (`research/sim-core.md`, \"First weapon mount\", \"Client Move layout\")."
+    },
+    {
+      "cite": "script:base/server/weapons/assaultrifle.cs:312 \"numProjectiles = \\\"1\\\"\"",
+      "fields": [
+        {
+          "doc": "content",
+          "pointer": "/weapons/AssaultRifle/image/numProjectiles",
+          "value": 1
+        }
+      ],
+      "status": "recovered"
+    },
+    {
+      "cite": "script:base/server/weapons/singlecannon.cs:86 \"directDamage = \\\"15\\\"\"",
+      "fields": [
+        {
+          "doc": "content",
+          "pointer": "/weapons/SingleCannon/projectile/directDamage",
+          "value": 15
+        }
+      ],
+      "status": "recovered"
+    },
+    {
+      "cite": "script:base/server/weapons/singlecannon.cs:87 \"radiusDamage = \\\"35\\\"\"",
+      "fields": [
+        {
+          "doc": "content",
+          "pointer": "/weapons/SingleCannon/projectile/radiusDamage",
+          "value": 35
+        }
+      ],
+      "status": "recovered"
+    },
+    {
+      "cite": "script:base/server/weapons/singlecannon.cs:88 \"damageRadius = \\\"20\\\"\"",
+      "fields": [
+        {
+          "doc": "content",
+          "pointer": "/weapons/SingleCannon/projectile/damageRadius",
+          "value": 20
+        }
+      ],
+      "status": "recovered"
+    },
+    {
+      "cite": "script:base/main.cs:636 \"\\\"SingleCannon\\\"\"",
+      "fields": [
+        {
+          "doc": "content",
+          "pointer": "/weapons/SingleCannon/itemId",
+          "value": 5
+        },
+        {
+          "doc": "content",
+          "pointer": "/weapons/SingleCannon/payload",
+          "value": 1
+        }
+      ],
+      "status": "recovered"
+    },
+    {
+      "cite": "script:base/server/weapons/singlecannon.cs:311 \"numProjectiles = \\\"1\\\"\"",
+      "fields": [
+        {
+          "doc": "content",
+          "pointer": "/weapons/SingleCannon/image/numProjectiles",
+          "value": 1
+        }
+      ],
+      "status": "recovered"
+    },
+    {
+      "cite": "script:base/server/player.cs:755 \"Bot01Shape : DefaultShape\"",
+      "fields": [
+        {
+          "doc": "content",
+          "pointer": "/bots/Bot01Shape/armor/mass"
+        }
+      ],
+      "status": "recovered"
+    },
+    {
+      "cite": "script:base/server/player.cs:757 \"boundingBox = \\\"0.935 0.656 1.532\\\"\"",
+      "fields": [
+        {
+          "doc": "content",
+          "pointer": "/bots/Bot01Shape/armor/boundingBox",
+          "value": [0.935, 0.656, 1.532]
+        }
+      ],
+      "status": "recovered"
+    },
+    {
+      "cite": "script:base/server/player.cs:597 \"mass = \\\"80\\\"\"",
+      "fields": [
+        {
+          "doc": "content",
+          "pointer": "/bots/Bot01Shape/armor/mass",
+          "value": 80
+        }
+      ],
+      "status": "recovered"
+    },
+    {
+      "cite": "script:base/server/player.cs:598 \"drag = \\\"0.3\\\"\"",
+      "fields": [
+        {
+          "doc": "content",
+          "pointer": "/bots/Bot01Shape/armor/drag",
+          "value": 0.3
+        }
+      ],
+      "status": "recovered"
+    },
+    {
+      "cite": "script:base/server/player.cs:606 \"runForce = 48.0 * 80.0\"",
+      "fields": [
+        {
+          "doc": "content",
+          "pointer": "/bots/Bot01Shape/armor/runForce",
+          "value": 3840
+        }
+      ],
+      "status": "recovered"
+    },
+    {
+      "cite": "script:base/server/player.cs:615 \"jumpForce = 8.3 * 80.0\"",
+      "fields": [
+        {
+          "doc": "content",
+          "pointer": "/bots/Bot01Shape/armor/jumpForce",
+          "value": 664
+        }
+      ],
+      "status": "recovered"
+    },
+    {
+      "cite": "script:base/server/player.cs:610 \"maxBackwardSpeed = \\\"1.8\\\"\"",
+      "fields": [
+        {
+          "doc": "content",
+          "pointer": "/bots/Bot01Shape/armor/maxBackwardSpeed",
+          "value": 1.8
+        }
+      ],
+      "status": "recovered"
+    },
+    {
+      "cite": "script:base/server/player.cs:611 \"maxSideSpeed = \\\"2\\\"\"",
+      "fields": [
+        {
+          "doc": "content",
+          "pointer": "/bots/Bot01Shape/armor/maxSideSpeed",
+          "value": 2
+        }
+      ],
+      "status": "recovered"
+    },
+    {
+      "cite": "bin:0x72132c",
+      "fields": [
+        {
+          "doc": "content",
+          "pointer": "/ruleset/tickMs",
+          "value": 32
+        }
+      ],
+      "status": "recovered"
+    },
+    {
+      "cite": "bin:0x721020",
+      "fields": [
+        {
+          "doc": "content",
+          "pointer": "/ruleset/tickMs",
+          "value": 32
+        }
+      ],
+      "status": "recovered"
+    },
+    {
+      "cite": "bin:0x7228a8",
+      "fields": [
+        {
+          "doc": "content",
+          "pointer": "/ruleset/gravity",
+          "value": -9.81
+        }
+      ],
+      "status": "recovered"
+    },
+    {
+      "cite": "script:base/data/missions/world_1.mis:369 \"new SimGroup(StaticShapes)\"",
+      "fields": [
+        {
+          "doc": "content",
+          "pointer": "/maps/world_1/statics"
+        }
+      ],
+      "status": "recovered"
+    },
+    {
+      "cite": "script:base/data/missions/world_1.mis:374 \"shapeName = \\\"~/data/shapes/scene/woodbridge2.dts\\\"\"",
+      "fields": [
+        {
+          "doc": "content",
+          "pointer": "/maps/world_1/statics/0/shape",
+          "value": "scene/woodbridge2.dts"
+        }
+      ],
+      "status": "recovered"
+    }
+  ]
+}

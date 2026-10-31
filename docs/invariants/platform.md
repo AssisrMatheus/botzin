@@ -1,0 +1,57 @@
+# Invariants: platform
+
+> **Status:** Built
+
+## INV-PLATFORM-001: Rendering is three.js on WebGPU, never WebGL
+
+> **Status:** Active · **Decided:** 2026-10-30, project goals
+
+The game renders through three.js on the WebGPU backend. There is no WebGL path, including three.js's automatic
+WebGL2 fallback. A browser without WebGPU gets an "unsupported browser" message.
+
+## INV-PLATFORM-002: The engine and game logic run as WebAssembly
+
+> **Status:** Active · **Decided:** 2026-10-30, project goals
+
+The Torque engine and the recovered game code are compiled to WebAssembly and run in the browser.
+
+Owner clarification (2026-10-30, T-044): recovered game logic and engine behaviour may be re-implemented in Rust and
+compiled to WebAssembly; that satisfies this rule. Torque's own C++ is compiled in only where a piece cannot be
+reproduced (ADR 0011).
+
+## INV-PLATFORM-003: WebAssembly never renders
+
+> **Status:** Active · **Decided:** 2026-10-30, project goals (ADR 0003)
+
+The WebAssembly side produces game state; the JavaScript side renders it with three.js. WebAssembly code never
+calls a graphics API.
+
+## INV-PLATFORM-004: Hosting is CDN plus serverless; gameplay is peer-to-peer
+
+> **Status:** Active · **Decided:** 2026-10-30, project goals
+
+The client is served from a CDN. Gameplay traffic goes between players peer-to-peer. Any server-side piece
+(signaling, relay, accounts) is serverless or managed. No long-running game server we operate is required to play.
+
+## INV-PLATFORM-005: Every binary, tool and server runs on Windows, Linux and macOS
+
+> **Status:** Active · **Decided:** 2026-10-30, owner rule
+
+Everything the project builds or uses to build, check and serve the port runs on Windows, Linux and macOS: built
+binaries, tools under `tooling/`, scripts, hooks, dev servers and any server-side piece. No piece may depend on one
+operating system's shell, paths or utilities. Where a piece needs a platform-specific dependency, it supports all
+three, or it is replaced.
+
+Scope (owner, 2026-10-30): the app and what produces it (`apps/`, `packages/`, `tooling/`, built binaries,
+servers, project hooks and package scripts). The agents' own orchestration (`.claude/`, `.codex/`, such as
+`.claude/scripts/codex-agent.sh`) is how the owner builds the port, not part of it, and is exempt.
+
+## INV-PLATFORM-006: Browser automation uses agent-browser
+
+> **Status:** Active · **Decided:** 2026-10-30, owner rule
+
+Every browser automation the project writes (end-to-end tests, oracles, captures, screenshots) drives the browser
+with [agent-browser](https://github.com/vercel-labs/agent-browser). Browser tests written before this rule with
+Playwright move to agent-browser in T-039, which the orchestrator schedules once the tasks running on 2026-10-30
+finish; new ones never use Playwright, Puppeteer or Selenium. Cross-engine checks
+use the engines agent-browser supports (Chrome now; Safari through its WebDriver backend on macOS later).

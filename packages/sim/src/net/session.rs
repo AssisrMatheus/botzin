@@ -1,0 +1,766 @@
+//! The rollback session of ADR 0006 for two peers: local inputs apply at once (plus the adaptive delay of
+//! ADR 0010), a remote input that has not arrived is predicted by repeating that client's last input, and a
+//! late input rolls the state back to the first tick it changes and re-simulates.
+//!
+//! The rollback state is [`MatchState`] and nothing else, saved into the [`SnapshotRing`] after every tick. A tick
+//! is *confirmed* once every client's real input for it is known; the state hash of a confirmed tick can no
+//! longer change, and is what the peers compare. The session never reads a clock: the caller passes a monotonic
+//! `now_ms`, which only the delay controller uses (INV-NET-005).
+
+use std::collections::{BTreeMap, VecDeque};
+
+use botzin_game_schema::input::{ClientInput, TickInputs};
+use botzin_game_schema::state::MatchState;
+use botzin_log::Value;
+
+use super::delay::{DelayController, WINDOW};
+use super::error::NetError;
+use super::message::{MAX_FRAMES, MAX_HASHES, NetMessage};
+use crate::events::TickEvent;
+use crate::hash::state_hash;
+use crate::rollback::SnapshotRing;
+use crate::tick::tick_with;
+
+/// Checkpoint hashes are exchanged for ticks that are a multiple of this (ADR 0006: every 30 ticks).
+pub const HASH_EVERY: u32 = 30;
+/// A message is sent at least this often (ms), so acknowledgements and echoes flow while nothing else changes.
+const HEARTBEAT_MS: u32 = 50;
+/// The hash log keeps this many confirmed ticks (about 35 minutes at 32 ms).
+const HASH_LOG_CAP: usize = 65_536;
+/// A frame this far ahead of the confirmed tick is refused, so a peer cannot make us hold unbounded inputs.
+const MAX_AHEAD: u32 = 256;
+/// Remote checkpoint hashes held until our own tick is confirmed.
+const MAX_PENDING_HASHES: usize = 16;
+
+/// What the simulation needs besides the state: the content, the static world and the projectile stepper.
+pub struct Env<'a> {
+    /// The content pack.
+    pub content: &'a botzin_game_schema::content::ContentPack,
+    /// The static world.
+    pub world: &'a dyn crate::world::WorldQuery,
+    /// The projectile stepper.
+    pub projectiles: &'a dyn crate::projectile::ProjectileStep,
+}
+
+/// Why a step did not advance.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Stall {
+    /// The oldest unconfirmed tick would leave the rollback window: wait for the other peer's inputs.
+    Window,
+    /// The tick limit was reached (a pause the shell asked for).
+    Limit,
+}
+
+/// The result of one step call.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum StepOutcome {
+    /// One tick was simulated.
+    Advanced,
+    /// Nothing changed; try again after more inputs arrive.
+    Stalled(Stall),
+}
+
+/// Counters for diagnostics and the browser test.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct NetStats {
+    /// Rollbacks performed.
+    pub rollbacks: u32,
+    /// Ticks re-simulated, summed over every rollback.
+    pub resimulated: u32,
+    /// The deepest rollback, in ticks.
+    pub max_depth: u32,
+    /// Steps refused because the window was full.
+    pub stalls: u32,
+    /// Ticks first simulated with a predicted remote input.
+    pub predicted: u32,
+    /// Messages accepted.
+    pub received: u32,
+    /// Messages or frames refused.
+    pub rejected: u32,
+    /// Delay rises and falls applied.
+    pub delay_changes: u32,
+    /// The highest delay reached.
+    pub max_delay: u8,
+}
+
+/// A checkpoint hash the peers disagree on.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Desync {
+    /// The tick.
+    pub tick: u32,
+    /// Our hash.
+    pub local: u64,
+    /// The peer's hash.
+    pub remote: u64,
+}
+
+/// One simulated tick that is not confirmed yet.
+#[derive(Clone, Debug)]
+struct Record {
+    /// The tick.
+    tick: u32,
+    /// The state hash after it.
+    hash: u64,
+    /// The events it produced.
+    events: Vec<TickEvent>,
+    /// The inputs it was simulated with, in client order.
+    used: Vec<ClientInput>,
+}
+
+/// The held state of an input with every edge action removed (ADR 0010: a filler is not a new press).
+const fn held(input: ClientInput) -> ClientInput {
+    ClientInput {
+        equip_slot: None,
+        ..input
+    }
+}
+
+/// A filler for a skipped tick: the held state (axes, buttons), no edges and no look deltas.
+const fn filler(last: ClientInput) -> ClientInput {
+    ClientInput {
+        yaw: 0.0,
+        pitch: 0.0,
+        ..held(last)
+    }
+}
+
+/// Folds an input that has no tick of its own into the next stamp: the newer held state wins and edge actions
+/// accumulate, newest first (ADR 0010: a fall merges instead of dropping the press).
+const fn merge(carried: Option<ClientInput>, newer: ClientInput) -> ClientInput {
+    ClientInput {
+        equip_slot: match (newer.equip_slot, carried) {
+            (Some(slot), _) => Some(slot),
+            (None, Some(old)) => old.equip_slot,
+            (None, None) => None,
+        },
+        ..newer
+    }
+}
+
+/// A neutral input for `client_id`.
+const fn neutral(client_id: u8) -> ClientInput {
+    ClientInput {
+        client_id,
+        axes: [0.0; 3],
+        yaw: 0.0,
+        pitch: 0.0,
+        fire: false,
+        jump: false,
+        equip_slot: None,
+    }
+}
+
+/// A rollback session between a local and a remote client.
+#[derive(Debug)]
+pub struct NetSession {
+    /// The client this peer plays.
+    local: u8,
+    /// The other peer's client.
+    remote: u8,
+    /// Both client ids, ascending: the order of `TickInputs.inputs`.
+    order: Vec<u8>,
+    /// The latest (possibly speculative) state.
+    state: MatchState,
+    /// The state one tick earlier, for interpolation.
+    prev: MatchState,
+    /// The last `WINDOW + 1` states.
+    ring: SnapshotRing,
+    /// This peer's stamped inputs by tick, kept until the peer acknowledged them.
+    local_inputs: BTreeMap<u32, ClientInput>,
+    /// The peer's inputs by tick, kept until confirmed.
+    remote_inputs: BTreeMap<u32, ClientInput>,
+    /// Unconfirmed ticks, oldest first.
+    records: VecDeque<Record>,
+    /// Every tick up to here has real inputs for both clients.
+    confirmed: u32,
+    /// Every remote input up to here is held, without gaps.
+    remote_contiguous: u32,
+    /// The highest tick of ours the peer has acknowledged.
+    remote_ack: u32,
+    /// The highest tick we stamped an input for.
+    stamped_through: u32,
+    /// The delay the stamps currently follow.
+    applied_delay: u8,
+    /// The last stamped input, the source of fillers.
+    last_stamped: ClientInput,
+    /// Samples folded into the next stamp after a delay fall.
+    carried: Option<ClientInput>,
+    /// The adaptive delay controller.
+    controller: DelayController,
+    /// `(tick, hash)` of every confirmed tick, oldest first.
+    hash_log: Vec<(u32, u64)>,
+    /// Checkpoints (multiples of [`HASH_EVERY`]) to send, newest last.
+    checkpoints: VecDeque<(u32, u64)>,
+    /// The peer's checkpoints that arrived before our tick was confirmed.
+    pending_hashes: BTreeMap<u32, u64>,
+    /// Events of confirmed ticks, not yet taken by the caller.
+    confirmed_events: Vec<TickEvent>,
+    /// The first checkpoint mismatch.
+    desync: Option<Desync>,
+    /// The previous poll found the window full.
+    stalling: bool,
+    /// The peer left: its missing inputs are neutral.
+    left: bool,
+    /// Do not simulate beyond this tick.
+    limit: Option<u32>,
+    /// Counter for outgoing messages.
+    seq: u32,
+    /// What the last outgoing message held, to know whether there is news.
+    last_sent: Option<SentMark>,
+    /// Counters.
+    stats: NetStats,
+    /// Every confirmed tick's inputs, for the reference replay in tests.
+    #[cfg(test)]
+    pub(crate) confirmed_log: Vec<TickInputs>,
+    /// Every stamped local input in stamping order, for the stream checks in tests.
+    #[cfg(test)]
+    pub(crate) stamp_log: Vec<(u32, ClientInput)>,
+}
+
+/// What an outgoing message already told the peer.
+#[derive(Clone, Copy, Debug)]
+struct SentMark {
+    /// The monotonic time it left.
+    at_ms: u32,
+    /// The highest stamped tick it carried.
+    stamped: u32,
+    /// The acknowledgement it carried.
+    ack: u32,
+}
+
+impl NetSession {
+    /// A session for the match at `initial` (tick 0), played by `local` against the other client.
+    ///
+    /// # Errors
+    ///
+    /// [`NetError::Setup`] unless the state has exactly two clients and `local` is one of them.
+    pub fn new(initial: &MatchState, local: u8, tick_ms: u32) -> Result<Self, NetError> {
+        let mut order: Vec<u8> = initial.clients.iter().map(|client| client.id).collect();
+
+        order.sort_unstable();
+        let [first, second] = order.as_slice() else {
+            return Err(NetError::Setup(
+                "a rollback session needs exactly two clients",
+            ));
+        };
+        let remote = if *first == local {
+            *second
+        } else if *second == local {
+            *first
+        } else {
+            return Err(NetError::Setup("the local client is not in the match"));
+        };
+        let window = usize::try_from(WINDOW).unwrap_or(8);
+
+        Ok(Self {
+            local,
+            remote,
+            order,
+            state: initial.clone(),
+            prev: initial.clone(),
+            ring: SnapshotRing::new(window, initial),
+            local_inputs: BTreeMap::new(),
+            remote_inputs: BTreeMap::new(),
+            records: VecDeque::new(),
+            confirmed: initial.tick,
+            remote_contiguous: initial.tick,
+            remote_ack: initial.tick,
+            stamped_through: initial.tick,
+            applied_delay: 0,
+            last_stamped: neutral(local),
+            carried: None,
+            controller: DelayController::new(tick_ms),
+            hash_log: Vec::new(),
+            checkpoints: VecDeque::new(),
+            pending_hashes: BTreeMap::new(),
+            confirmed_events: Vec::new(),
+            desync: None,
+            stalling: false,
+            left: false,
+            limit: None,
+            seq: 0,
+            last_sent: None,
+            stats: NetStats::default(),
+            #[cfg(test)]
+            confirmed_log: Vec::new(),
+            #[cfg(test)]
+            stamp_log: Vec::new(),
+        })
+    }
+
+    /// The client this peer plays.
+    #[must_use]
+    pub const fn local(&self) -> u8 {
+        self.local
+    }
+
+    /// The latest state, speculative past [`Self::confirmed_tick`].
+    #[must_use]
+    pub const fn state(&self) -> &MatchState {
+        &self.state
+    }
+
+    /// The state one tick before [`Self::state`].
+    #[must_use]
+    pub const fn prev(&self) -> &MatchState {
+        &self.prev
+    }
+
+    /// The highest tick whose inputs are all real.
+    #[must_use]
+    pub const fn confirmed_tick(&self) -> u32 {
+        self.confirmed
+    }
+
+    /// The input delay in force, in ticks.
+    #[must_use]
+    pub const fn delay(&self) -> u8 {
+        self.applied_delay
+    }
+
+    /// The counters.
+    #[must_use]
+    pub const fn stats(&self) -> NetStats {
+        self.stats
+    }
+
+    /// The first checkpoint the peers disagreed on, if any.
+    #[must_use]
+    pub const fn desync(&self) -> Option<Desync> {
+        self.desync
+    }
+
+    /// `(tick, hash)` of every confirmed tick still in the log, oldest first.
+    #[must_use]
+    pub fn hashes(&self) -> &[(u32, u64)] {
+        &self.hash_log
+    }
+
+    /// The controller, for tests that pin the delay.
+    #[cfg(test)]
+    pub(crate) const fn controller_mut(&mut self) -> &mut DelayController {
+        &mut self.controller
+    }
+
+    /// Takes the events of ticks confirmed since the last call.
+    pub fn take_events(&mut self) -> Vec<TickEvent> {
+        core::mem::take(&mut self.confirmed_events)
+    }
+
+    /// Stops simulating beyond `tick` (`None` lifts it): a pause that keeps messages flowing.
+    pub const fn set_limit(&mut self, tick: Option<u32>) {
+        self.limit = tick;
+    }
+
+    /// The peer left: from now its missing inputs are neutral, and its signals are dropped.
+    ///
+    /// # Errors
+    ///
+    /// Any error of re-simulating ticks that were predicted.
+    pub fn peer_left(&mut self, env: &Env<'_>) -> Result<(), NetError> {
+        if self.left {
+            return Ok(());
+        }
+        self.left = true;
+        self.controller.drop_peer(self.remote);
+        self.reconcile(env)?;
+        self.advance_confirmed();
+
+        Ok(())
+    }
+
+    /// Whether the real input of the remote client for `tick` is held.
+    fn remote_known(&self, tick: u32) -> bool {
+        self.left || self.remote_inputs.contains_key(&tick)
+    }
+
+    /// The remote client's input for `tick`: the real one, neutral after it left, else the prediction (its last
+    /// input before `tick` with the edge actions removed).
+    pub(crate) fn remote_for(&self, tick: u32) -> ClientInput {
+        if let Some(input) = self.remote_inputs.get(&tick) {
+            return *input;
+        }
+        if self.left {
+            return neutral(self.remote);
+        }
+
+        self.remote_inputs
+            .range(..tick)
+            .next_back()
+            .map_or_else(|| neutral(self.remote), |(_, last)| held(*last))
+    }
+
+    /// The local client's input for `tick`: stamped inputs always cover the ticks being simulated.
+    fn local_for(&self, tick: u32) -> ClientInput {
+        self.local_inputs
+            .get(&tick)
+            .copied()
+            .unwrap_or_else(|| neutral(self.local))
+    }
+
+    /// The inputs the simulation should use for `tick`, in client order.
+    fn desired(&self, tick: u32) -> Vec<ClientInput> {
+        self.order
+            .iter()
+            .map(|id| {
+                if *id == self.local {
+                    self.local_for(tick)
+                } else {
+                    self.remote_for(tick)
+                }
+            })
+            .collect()
+    }
+
+    /// Stamps a local sample for the delay in force: the input of tick `n` is stamped for `n + D` (ADR 0010, rule 4).
+    fn stamp_local(&mut self, tick: u32, sample: ClientInput) {
+        let want = self.controller.delay();
+
+        while self.applied_delay < want {
+            // Rise: the tick that would be skipped is written as a copy of the held state.
+            let skipped = self.stamped_through + 1;
+
+            self.put_local(skipped, filler(self.last_stamped));
+            self.applied_delay += 1;
+            self.stats.delay_changes += 1;
+        }
+        while self.applied_delay > want {
+            self.applied_delay -= 1;
+            self.stats.delay_changes += 1;
+        }
+        self.stats.max_delay = self.stats.max_delay.max(self.applied_delay);
+        let target = tick + u32::from(self.applied_delay);
+
+        if target <= self.stamped_through {
+            // Fall: that tick was stamped already, so the sample joins the next stamp.
+            self.carried = Some(merge(self.carried, sample));
+        } else {
+            let input = merge(self.carried.take(), sample);
+
+            self.put_local(target, input);
+        }
+    }
+
+    /// Records a stamped local input.
+    fn put_local(&mut self, tick: u32, input: ClientInput) {
+        let stamped = ClientInput {
+            client_id: self.local,
+            ..input
+        };
+
+        #[cfg(test)]
+        self.stamp_log.push((tick, stamped));
+        let _ = self.local_inputs.insert(tick, stamped);
+        self.stamped_through = tick;
+        self.last_stamped = stamped;
+    }
+
+    /// Why the next step would not advance, if it would not: the tick limit, or the rollback window being full
+    /// (the oldest unconfirmed tick would leave it, ADR 0006). Asking changes nothing, so the shell can check
+    /// before it samples input.
+    #[must_use]
+    pub const fn stall(&self) -> Option<Stall> {
+        let next = self.state.tick.saturating_add(1);
+
+        if matches!(self.limit, Some(limit) if next > limit) {
+            Some(Stall::Limit)
+        } else if next - self.confirmed > WINDOW {
+            Some(Stall::Window)
+        } else {
+            None
+        }
+    }
+
+    /// Like [`Self::stall`], and records a window stall for the delay controller (ADR 0010: a stall is the strongest
+    /// health signal). The stall counter counts episodes, not polls: the shell asks again every few milliseconds.
+    pub fn poll_stall(&mut self) -> Option<Stall> {
+        let stall = self.stall();
+
+        if stall == Some(Stall::Window) {
+            if !self.stalling {
+                self.stats.stalls += 1;
+            }
+            self.stalling = true;
+            self.controller.note_stall();
+        } else {
+            self.stalling = false;
+        }
+
+        stall
+    }
+
+    /// Simulates one tick with the local `sample` (the held buttons and axes the player has now).
+    ///
+    /// # Errors
+    ///
+    /// A [`NetError::Sim`] when the simulation fails; the session must be discarded afterwards.
+    pub fn step(
+        &mut self,
+        env: &Env<'_>,
+        now_ms: u32,
+        sample: ClientInput,
+    ) -> Result<StepOutcome, NetError> {
+        let next = self
+            .state
+            .tick
+            .checked_add(1)
+            .ok_or(crate::SimError::TimeOverflow)?;
+
+        if let Some(stall) = self.poll_stall() {
+            return Ok(StepOutcome::Stalled(stall));
+        }
+        self.stamp_local(next, sample);
+        let used = self.desired(next);
+
+        if !self.remote_known(next) {
+            self.stats.predicted += 1;
+        }
+        self.prev.clone_from(&self.state);
+        let events = tick_with(
+            env.content,
+            &mut self.state,
+            &TickInputs {
+                tick: next,
+                inputs: used.clone(),
+            },
+            env.world,
+            env.projectiles,
+        )?;
+
+        self.ring.save(&self.state);
+        self.records.push_back(Record {
+            tick: next,
+            hash: state_hash(&self.state),
+            events,
+            used,
+        });
+        self.advance_confirmed();
+        if self.controller.due(next) {
+            self.controller.evaluate(now_ms, next);
+        }
+
+        Ok(StepOutcome::Advanced)
+    }
+
+    /// Takes the peer's message: its inputs, its acknowledgement, its hashes and its delay signals.
+    ///
+    /// # Errors
+    ///
+    /// A [`NetError::Sim`] when a rollback fails; the session must be discarded afterwards.
+    pub fn receive(
+        &mut self,
+        env: &Env<'_>,
+        now_ms: u32,
+        message: &NetMessage,
+    ) -> Result<(), NetError> {
+        if self.left {
+            return Ok(());
+        }
+        self.stats.received += 1;
+        self.controller.on_message(self.remote, now_ms, message);
+        self.remote_ack = self.remote_ack.max(message.ack.min(self.stamped_through));
+        for frame in &message.frames {
+            let valid = frame.tick > self.confirmed
+                && frame.tick <= self.confirmed.saturating_add(MAX_AHEAD)
+                && matches!(frame.inputs.as_slice(), [only] if only.client_id == self.remote);
+
+            match (valid, frame.inputs.first()) {
+                (true, Some(input)) => {
+                    let _ = self.remote_inputs.entry(frame.tick).or_insert(*input);
+                }
+                (false, _) if frame.tick > self.confirmed => self.stats.rejected += 1,
+                _ => {}
+            }
+        }
+        while self
+            .remote_inputs
+            .contains_key(&(self.remote_contiguous + 1))
+        {
+            self.remote_contiguous += 1;
+        }
+        self.reconcile(env)?;
+        self.advance_confirmed();
+        for (tick, hash) in &message.hashes {
+            self.check_hash(*tick, *hash);
+        }
+
+        Ok(())
+    }
+
+    /// Re-simulates from the first unconfirmed tick whose inputs are no longer the best known.
+    fn reconcile(&mut self, env: &Env<'_>) -> Result<(), NetError> {
+        let first = self
+            .records
+            .iter()
+            .find(|record| record.used != self.desired(record.tick))
+            .map(|record| record.tick);
+
+        if let Some(tick) = first {
+            self.resimulate(env, tick)?;
+        }
+
+        Ok(())
+    }
+
+    /// Restores the state before `from` and runs every tick up to the latest again with the best known inputs.
+    fn resimulate(&mut self, env: &Env<'_>, from: u32) -> Result<(), NetError> {
+        let latest = self.state.tick;
+        let depth = latest - from + 1;
+        let before = from - 1;
+
+        self.ring.restore(before, &mut self.state)?;
+        for tick in from..=latest {
+            let used = self.desired(tick);
+            let events = tick_with(
+                env.content,
+                &mut self.state,
+                &TickInputs {
+                    tick,
+                    inputs: used.clone(),
+                },
+                env.world,
+                env.projectiles,
+            )?;
+            let hash = state_hash(&self.state);
+            let base = self.records.front().map_or(tick, |record| record.tick);
+            let index = usize::try_from(tick - base).unwrap_or(usize::MAX);
+
+            self.ring.save(&self.state);
+            if let Some(record) = self.records.get_mut(index) {
+                *record = Record {
+                    tick,
+                    hash,
+                    events,
+                    used,
+                };
+            }
+        }
+        self.ring.restore(latest - 1, &mut self.prev)?;
+        self.stats.rollbacks += 1;
+        self.stats.resimulated += depth;
+        self.stats.max_depth = self.stats.max_depth.max(depth);
+        self.controller.note_rollback(depth);
+
+        Ok(())
+    }
+
+    /// Confirms every leading tick whose inputs are all real, then drops what is no longer needed.
+    fn advance_confirmed(&mut self) {
+        while self.confirmed < self.state.tick && self.remote_known(self.confirmed + 1) {
+            let Some(record) = self.records.pop_front() else {
+                break;
+            };
+
+            self.confirmed = record.tick;
+            self.hash_log.push((record.tick, record.hash));
+            if self.hash_log.len() > HASH_LOG_CAP {
+                drop(self.hash_log.drain(..HASH_LOG_CAP / 2));
+            }
+            self.confirmed_events.extend(record.events);
+            #[cfg(test)]
+            self.confirmed_log.push(TickInputs {
+                tick: record.tick,
+                inputs: record.used,
+            });
+            if record.tick % HASH_EVERY == 0 {
+                self.checkpoints.push_back((record.tick, record.hash));
+                while self.checkpoints.len() > MAX_HASHES {
+                    let _ = self.checkpoints.pop_front();
+                }
+                if let Some(remote) = self.pending_hashes.remove(&record.tick) {
+                    self.compare(record.tick, record.hash, remote);
+                }
+            }
+        }
+        self.remote_contiguous = self.remote_contiguous.max(self.confirmed);
+        self.remote_inputs = self.remote_inputs.split_off(&self.confirmed);
+        let floor = self.confirmed.min(self.remote_ack);
+
+        self.local_inputs = self.local_inputs.split_off(&floor);
+    }
+
+    /// Checks the peer's checkpoint hash against ours, or keeps it until our tick is confirmed.
+    fn check_hash(&mut self, tick: u32, remote: u64) {
+        match self
+            .hash_log
+            .binary_search_by_key(&tick, |(logged, _)| *logged)
+        {
+            Ok(index) => {
+                if let Some((_, local)) = self.hash_log.get(index).copied() {
+                    self.compare(tick, local, remote);
+                }
+            }
+            Err(_) if tick > self.confirmed && self.pending_hashes.len() < MAX_PENDING_HASHES => {
+                let _ = self.pending_hashes.insert(tick, remote);
+            }
+            Err(_) => {}
+        }
+    }
+
+    /// Records a checkpoint mismatch.
+    fn compare(&mut self, tick: u32, local: u64, remote: u64) {
+        if local != remote && self.desync.is_none() {
+            self.desync = Some(Desync {
+                tick,
+                local,
+                remote,
+            });
+            botzin_log::logger::error(
+                "sim.net",
+                "desync",
+                &[Value::Map(vec![
+                    ("tick".to_owned(), Value::Int(i64::from(tick))),
+                    ("local".to_owned(), Value::Str(format!("{local:016x}"))),
+                    ("remote".to_owned(), Value::Str(format!("{remote:016x}"))),
+                ])],
+            );
+        }
+    }
+
+    /// The message to send now, or `None` when there is nothing new and the heartbeat is not due.
+    pub fn outgoing(&mut self, now_ms: u32) -> Option<NetMessage> {
+        let ack = self.remote_contiguous;
+        let due = self.last_sent.is_none_or(|sent| {
+            sent.stamped != self.stamped_through
+                || sent.ack != ack
+                || now_ms.saturating_sub(sent.at_ms) >= HEARTBEAT_MS
+        });
+
+        if !due {
+            return None;
+        }
+        let first = self.remote_ack + 1;
+        let last = self.stamped_through.min(
+            self.remote_ack
+                .saturating_add(u32::try_from(MAX_FRAMES).unwrap_or(100)),
+        );
+        let frames = (first..=last)
+            .filter_map(|tick| {
+                self.local_inputs.get(&tick).map(|input| TickInputs {
+                    tick,
+                    inputs: vec![*input],
+                })
+            })
+            .collect();
+        let targets = self.controller.own_targets();
+
+        self.seq = self.seq.wrapping_add(1);
+        self.last_sent = Some(SentMark {
+            at_ms: now_ms,
+            stamped: self.stamped_through,
+            ack,
+        });
+
+        Some(NetMessage {
+            seq: self.seq,
+            sent: now_ms,
+            echo: self.controller.echo_for(self.remote, now_ms),
+            delay: self.applied_delay,
+            rise: targets.rise,
+            fall: targets.fall,
+            ack,
+            hashes: self.checkpoints.iter().copied().collect(),
+            frames,
+        })
+    }
+}

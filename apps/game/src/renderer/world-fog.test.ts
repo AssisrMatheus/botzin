@@ -1,0 +1,96 @@
+import { expect, test } from 'bun:test';
+import { Group } from 'three/webgpu';
+
+import {
+  fogOriginOf,
+  markFogOrigin,
+  SHAPE_FOG_CUTOFF,
+  shapeFogAmount
+} from './world-fog-shapes.ts';
+import { waterBlockHaze } from './world-fog-water.ts';
+import {
+  blendFogEncoded,
+  parseDevFogStart,
+  worldFogFactor
+} from './world-fog.ts';
+
+test('world_1 haze follows the binary quadratic and its zero storm volume', () => {
+  expect([0, 300, 350, 400, 450, 500, 600].map(worldFogFactor)).toEqual([
+    0, 0, 0.4375, 0.75, 0.9375, 1, 1
+  ]);
+});
+
+test('the dev fog-off seam reads only a finite fogstart', () => {
+  expect(parseDevFogStart('?debug&fogstart=500')).toBe(500);
+  expect(parseDevFogStart('?debug&fogstart=')).toBeUndefined();
+  expect(parseDevFogStart('?debug&fogstart=far')).toBeUndefined();
+  expect(parseDevFogStart('?debug')).toBeUndefined();
+});
+
+test('fog blends the encoded values, as the original framebuffer does', () => {
+  /** Linear to sRGB-encoded. */
+  const encode = (value: number) => 1.055 * value ** (1 / 2.4) - 0.055;
+  const lit = 0.127; // linear value of an encoded 100 / 255
+  const fogEncoded = 210 / 255;
+
+  expect(blendFogEncoded(lit, fogEncoded, 0)).toBeCloseTo(lit, 12);
+  expect(encode(blendFogEncoded(lit, fogEncoded, 1))).toBeCloseTo(
+    fogEncoded,
+    12
+  );
+  // haze 0.3: the encoded result is the plain mix of the encoded numbers
+  const mixed = encode(blendFogEncoded(lit, fogEncoded, 0.3));
+  expect(mixed).toBeCloseTo(encode(lit) * 0.7 + fogEncoded * 0.3, 12);
+});
+
+test('T-105: a shape fogs by one amount from its origin, off at or below 1/64 (bin:0x644e40, bin:0x747f50)', () => {
+  // 1/64 = 0x3c800000 (bin:0x747f50); the haze reaches it where 1 - (1 - (d - 300) / 200)^2 = 1/64.
+  const edge = 300 + 200 * (1 - Math.sqrt(1 - 1 / 64));
+
+  expect(SHAPE_FOG_CUTOFF).toBe(0.015625);
+  expect(shapeFogAmount(250, worldFogFactor)).toBe(0);
+  expect(shapeFogAmount(edge - 0.01, worldFogFactor)).toBe(0);
+  expect(shapeFogAmount(edge + 0.01, worldFogFactor)).toBeCloseTo(1 / 64, 3);
+  expect(shapeFogAmount(350, worldFogFactor)).toBe(0.4375);
+  expect(shapeFogAmount(500, worldFogFactor)).toBe(1);
+});
+
+test('T-105: a mounted weapon takes the fog origin of the bot it hangs from', () => {
+  const bot = new Group();
+  const weapon = new Group();
+  const stray = new Group();
+
+  markFogOrigin(bot);
+  bot.add(weapon);
+
+  expect(fogOriginOf(weapon)).toBe(bot);
+  expect(fogOriginOf(bot)).toBe(bot);
+  expect(fogOriginOf(stray)).toBeUndefined();
+});
+
+test('T-105: water fog is the haze of the five block vertices, interpolated (fluidQuadTree.cc:781-804)', () => {
+  const base = { origin: [0, 0], surfaceZ: 0 } as const;
+  const eye = [-400, 16, 0] as const;
+  /** The interpolated fog alpha at (x, y). */
+  const at = (x: number, y: number) =>
+    waterBlockHaze({ ...base, eye, x, y }, worldFogFactor);
+  /** The haze of the vertex at (x, y), flat on the surface. */
+  const vertex = (x: number, y: number) =>
+    worldFogFactor(Math.hypot(x - eye[0], y - eye[1]));
+
+  // On a vertex the interpolation returns that vertex's haze: corners (0,0), (32,0), (0,32), (32,32) and the centre.
+  expect(at(0, 0)).toBeCloseTo(vertex(0, 0), 12);
+  expect(at(32, 0)).toBeCloseTo(vertex(32, 0), 12);
+  expect(at(0, 32)).toBeCloseTo(vertex(0, 32), 12);
+  expect(at(32, 32)).toBeCloseTo(vertex(32, 32), 12);
+  expect(at(16, 16)).toBeCloseTo(vertex(16, 16), 12);
+  // Half way along an edge it is the mean of the two corners (the triangle's edge), not the haze of that point.
+  expect(at(16, 0)).toBeCloseTo((vertex(0, 0) + vertex(32, 0)) / 2, 12);
+  expect(at(16, 0)).not.toBeCloseTo(vertex(16, 0), 4);
+  // Half way to the centre it is the mean of the corner and the centre.
+  expect(at(8, 8)).toBeCloseTo((vertex(0, 0) + vertex(16, 16)) / 2, 12);
+  // A block wholly inside the fog distance has no haze, whichever triangle the point is in.
+  expect(
+    waterBlockHaze({ ...base, eye: [0, 0, 100], x: 10, y: 20 }, worldFogFactor)
+  ).toBe(0);
+});

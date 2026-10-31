@@ -1,0 +1,15 @@
+{
+  "description": "Resolves the MVP's asset references from the original's scripts and mission, converts what the renderer cannot load, and checks every output (T-060)",
+  "devDependencies": {
+    "@botzin/rust-gate": "workspace:*"
+  },
+  "name": "@botzin/asset-pack",
+  "private": true,
+  "scripts": {
+    "lint": "rust-gate lint",
+    "start": "rust-gate cargo run --locked --release --quiet --package botzin-asset-pack --",
+    "test": "rust-gate test",
+    "typecheck": "rust-gate typecheck"
+  },
+  "type": "module"
+}

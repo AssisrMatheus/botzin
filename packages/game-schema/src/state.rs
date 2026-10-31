@@ -1,0 +1,545 @@
+//! Live match state: everything that changes during play, and nothing else (INV-DATA-001).
+//!
+//! A state refers to content by id and never copies a definition's values. It is what the rollback ring
+//! saves each tick (ADR 0006), so it holds no derived values (`STMod`, the trajectory ceiling) and no
+//! presentation state. Every scheduled event of the original scripts is a deadline in simulation
+//! milliseconds here (`schedule(...)` becomes an `Option<SimMs>`).
+
+use schemars::JsonSchema;
+use serde::{Deserialize, Serialize};
+
+use crate::common::{Attributes, SimMs, Vec3};
+
+/// One match.
+#[derive(Clone, Debug, Deserialize, JsonSchema, PartialEq, Serialize)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
+pub struct MatchState {
+    /// Version of this schema.
+    pub schema_version: u32,
+    /// The content pack this state runs against.
+    pub content_version: String,
+    /// Map key in `ContentPack.maps`.
+    pub map_id: String,
+    /// Ticks since mission load. Simulation time is `tick × ruleset.tickMs`.
+    pub tick: u32,
+    /// Seeded random streams.
+    pub rng: RngState,
+    /// Lobby options, fixed once the match runs.
+    pub settings: MatchSettings,
+    /// `$Game::RunStage`.
+    pub run_stage: RunStage,
+    /// The turn loop.
+    pub turn: TurnState,
+    /// Pending scheduled events.
+    pub schedules: Schedules,
+    /// Limits computed at mission load.
+    pub limits: MatchLimits,
+    /// Spawn on any team's sphere (`$Game::TeamMix`), rolled once per match.
+    pub team_mix: bool,
+    /// Winning team once the verdict is reached.
+    pub winner_team: Option<u8>,
+    /// Current wind.
+    pub wind: WindState,
+    /// `PlayingClients`: client ids in turn order, built once per match.
+    pub playing_order: Vec<u8>,
+    /// Every client that joined the match, dropped ones included (their score still counts).
+    pub clients: Vec<ClientState>,
+    /// Per spawn sphere (map order): times any client spawned there.
+    pub spawn_use: Vec<u32>,
+    /// Every bot entity, parked ones included.
+    pub bots: Vec<BotState>,
+    /// Projectiles in flight.
+    pub projectiles: Vec<ProjectileState>,
+    /// Next entity id to assign; ids are never reused within a match.
+    pub next_entity_id: u32,
+}
+
+/// Counter-based random streams: draw `n` of stream `s` is a pure function of `(seed, s, n)`, so a
+/// rollback restores the counters and replays the same draws.
+#[derive(Clone, Copy, Debug, Deserialize, JsonSchema, PartialEq, Eq, Serialize)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
+pub struct RngState {
+    /// Match seed, high and low 32 bits, agreed by the peers before tick 0.
+    pub seed: [u32; 2],
+    /// Draws taken by wind rolls.
+    pub wind: u32,
+    /// Draws taken by spawn choice and placement.
+    pub spawn: u32,
+    /// Draws taken by the team shuffle.
+    pub turn_order: u32,
+    /// Draws taken by the team-mix roll.
+    pub team_mix: u32,
+    /// Draws taken by the tie verdict.
+    pub verdict: u32,
+}
+
+/// Lobby options.
+#[derive(Clone, Copy, Debug, Deserialize, JsonSchema, PartialEq, Eq, Serialize)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
+pub struct MatchSettings {
+    /// Turn clock (`$Game::TurnTime`).
+    pub turn_time_ms: u32,
+    /// Bots per client (`$Game::PlayersPerClient`).
+    pub players_per_client: u8,
+    /// Wind on (`$Game::Wind`).
+    pub wind_enabled: bool,
+}
+
+/// `$Game::RunStage`.
+#[derive(Clone, Copy, Debug, Deserialize, JsonSchema, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum RunStage {
+    /// 0: lobby or loading.
+    Lobby,
+    /// 1: every client ready; turns run.
+    Running,
+    /// 2: verdict reached; waiting for `endMission`.
+    Over,
+}
+
+/// The turn loop.
+#[derive(Clone, Copy, Debug, Deserialize, JsonSchema, PartialEq, Eq, Serialize)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
+pub struct TurnState {
+    /// Current phase (`research/game-rules.md`, "One turn as phases and transitions").
+    pub phase: TurnPhase,
+    /// `$Game::TurnNum`.
+    pub turn_num: u32,
+    /// `$Game::RoundNum`.
+    pub round_num: u32,
+    /// `$Game::TurnClient` as an index into `playingOrder`.
+    pub turn_client: Option<u8>,
+    /// `$Game::FireClient` as a client id.
+    pub fire_client: Option<u8>,
+    /// The projectile the turn waits for (`follow`).
+    pub followed_projectile: Option<u32>,
+    /// The clock-ending warning was sent this turn.
+    pub clock_warning_sent: bool,
+}
+
+/// Turn phases. Charging is not a phase: it is the active bot's image in `power`.
+#[derive(Clone, Copy, Debug, Deserialize, JsonSchema, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum TurnPhase {
+    /// Mission loaded, waiting `delaysMs.start`.
+    Pending,
+    /// `nextTurn` ran; bots locked for `delaysMs.turnStart`.
+    Starting,
+    /// `startTurn` ran; the clock runs and the active client moves, aims and charges.
+    Active,
+    /// `onStartFire` ran; clock cancelled, waiting for the image's `StartFire` timeout.
+    Releasing,
+    /// `onFire` ran; projectiles in flight.
+    Flying,
+    /// `endTurn` ran; waiting `delaysMs.turnEnd`.
+    Ending,
+    /// Verdict reached.
+    Over,
+}
+
+/// Pending scheduled events, as deadlines in simulation milliseconds.
+#[derive(Clone, Copy, Debug, Deserialize, JsonSchema, PartialEq, Eq, Serialize)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
+pub struct Schedules {
+    /// `$Game::StartSchedule` (`startTurn`).
+    pub start_turn: Option<SimMs>,
+    /// `$Game::TurnSchedule` (`endTurn` when the clock expires).
+    pub end_turn: Option<SimMs>,
+    /// `$Game::MiscSchedule`: the clock warning, the fallback `nextTurn` armed by `onStartFire`, or the `endTurn`
+    /// armed when the followed projectile is removed (`ProjectileData::onRemove`).
+    pub misc: Option<MiscSchedule>,
+    /// `nextTurn` after the start delay or after `endTurn`. The original keeps it in `$Game::MiscSchedule`, so
+    /// every cancel of that variable clears this deadline and `endMission` too (`packages/sim`).
+    pub next_turn: Option<SimMs>,
+    /// `$Game::WindSchedule` (`updateWind`).
+    pub wind_change: Option<SimMs>,
+    /// `endMission` after the verdict (also cleared by every cancel of `$Game::MiscSchedule`).
+    pub end_mission: Option<SimMs>,
+}
+
+/// What `$Game::MiscSchedule` will run.
+#[derive(Clone, Copy, Debug, Deserialize, JsonSchema, PartialEq, Eq, Serialize)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
+pub struct MiscSchedule {
+    /// Deadline.
+    pub at_ms: SimMs,
+    /// Action.
+    pub action: MiscAction,
+}
+
+/// Actions of `$Game::MiscSchedule`.
+#[derive(Clone, Copy, Debug, Deserialize, JsonSchema, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum MiscAction {
+    /// `sendClockEnding`.
+    ClockWarning,
+    /// `nextTurn` (fallback when a shot never fires).
+    NextTurn,
+    /// `endTurn`, armed `endTurnTime` (default `delaysMs.turnEnd`) after the followed projectile is removed.
+    EndTurn,
+}
+
+/// Limits computed at mission load.
+#[derive(Clone, Copy, Debug, Deserialize, JsonSchema, PartialEq, Eq, Serialize)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
+pub struct MatchLimits {
+    /// `$Game::InitialNumClients`.
+    pub initial_num_clients: u8,
+    /// `$Game::ScoreLimit`.
+    pub score_limit: i32,
+    /// `$Game::RoundLimit`.
+    pub round_limit: u32,
+}
+
+/// Wind: a horizontal unit direction times an integer speed (0 when off).
+#[derive(Clone, Copy, Debug, Deserialize, JsonSchema, PartialEq, Serialize)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
+pub struct WindState {
+    /// Unit direction in the XY plane.
+    pub direction: Vec3,
+    /// Speed, 0 or `wind.minSpeed..=wind.maxSpeed`; the wind velocity is `direction × speed`.
+    pub speed: u8,
+}
+
+/// One client (a player's connection).
+#[derive(Clone, Debug, Deserialize, JsonSchema, PartialEq, Serialize)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
+pub struct ClientState {
+    /// Client id, unique in the match.
+    pub id: u8,
+    /// Team (1 or 2).
+    pub team: u8,
+    /// First client to join; may start the match.
+    pub is_admin: bool,
+    /// Still connected. A dropped client's score still counts for its team.
+    pub connected: bool,
+    /// Ready in the lobby (`lobbyReady`); cleared when the match ends.
+    pub ready: bool,
+    /// Account attributes added to the bot's (`BaseST` and so on; 0 offline).
+    pub base_attributes: Attributes,
+    /// The client's player name, `nameBase` (`GameConnection::setPlayerName`,
+    /// `script:base/server/clientConnection.cs:199`): unique among the match's clients, at least 3 characters.
+    /// Every bot of the client is named from it (`BotState.name`). Empty in a state written before T-114.
+    #[serde(default)]
+    pub name_base: String,
+    /// Selected bot, a key in `ContentPack.bots`.
+    pub bot_def: String,
+    /// Enabled items equipped at spawn, keys in `ContentPack.weapons`.
+    pub items: Vec<String>,
+    /// Score.
+    pub score: i32,
+    /// Enemy kills (`numKills`).
+    pub kills: u32,
+    /// `numSpawns`: the per-client divisor of the spawn score. The original never raises it (`%this.numSpaws++`,
+    /// `game.cs:1142`, is a typo of this field), so `packages/sim` keeps it 0 and the per-client term of the
+    /// score is never added.
+    pub num_spawns: u32,
+    /// Per spawn sphere (map order): times this client spawned there.
+    pub spawn_history: Vec<u32>,
+    /// Live bot entity ids of this client (`numPlayers` is the length).
+    pub bots: Vec<u32>,
+    /// Parked bot entity ids, reused on respawn (`removedPlayers`).
+    pub parked_bots: Vec<u32>,
+}
+
+/// One bot entity.
+#[derive(Clone, Debug, Deserialize, JsonSchema, PartialEq, Serialize)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
+pub struct BotState {
+    /// Entity id.
+    pub id: u32,
+    /// Owning client id.
+    pub client_id: u8,
+    /// Key in `ContentPack.bots`.
+    pub def_id: String,
+    /// The shape name the nameplate shows, `nameBase @ " (" @ (slot + 1) @ ")"`, set when the client takes the bot
+    /// (`GameConnection::addPlayer`, `script:base/server/game.cs:719`). Empty in a state written before T-114.
+    #[serde(default)]
+    pub name: String,
+    /// Damage state.
+    pub life: Life,
+    /// Damage level, `0..=maxDamage`.
+    pub damage: f32,
+    /// Position.
+    pub position: Vec3,
+    /// Velocity.
+    pub velocity: Vec3,
+    /// Body heading, radians.
+    pub yaw: f32,
+    /// Aim elevation, radians.
+    pub pitch: f32,
+    /// Movement disabled (`disableMove`, from `lockPlayers`).
+    pub move_locked: bool,
+    /// Mounted weapon, a key in `ContentPack.weapons`, or `null`.
+    pub mounted_weapon: Option<String>,
+    /// Inventory counts.
+    pub inventory: Vec<InventoryEntry>,
+    /// The mounted weapon's image.
+    pub image: ImageState,
+    /// Last damage taken, for kill credit and messages.
+    pub last_damage: Option<LastDamage>,
+    /// Client that last pushed this bot (`lastImpulse[client]`).
+    pub last_impulse_client: Option<u8>,
+    /// Deadline of the switch to `destroyed`.
+    pub destroy_at_ms: Option<SimMs>,
+    /// Deadline of removal from the client (`onRemove`).
+    pub remove_at_ms: Option<SimMs>,
+    /// End of the respawn fade-in.
+    pub fade_until_ms: Option<SimMs>,
+    /// `Player::mState == RecoverState`, the hard-landing recovery (T-049, `bin:0x4a1100`, `bin:0x4adc80`).
+    pub recovering: bool,
+    /// `Player::mRecoverTicks` (`+0x8d8`): ticks left in the recovery state.
+    pub recover_ticks: u32,
+    /// `Player::mReversePending` (`+0x8dc`): ticks of the reverse recovery that follows `recoverTicks`.
+    pub reverse_pending: u32,
+    /// `Player::mJumpDelay` (`+0x878`): ticks until the next jump is allowed.
+    pub jump_delay: u32,
+    /// `Player::mJumpSurfaceLastContact` (`+0x88c`): ticks since the bot last touched a jump surface.
+    pub jump_surface_last_contact: u32,
+    /// `Player::mJumpSurfaceNormal` (`+0x880`): the normal of the last jump surface touched.
+    pub jump_surface_normal: Vec3,
+    /// The player's action thread: which sequence it plays and how many server ticks it has run since it was last set
+    /// (T-086 (a), `Player::setActionThread` `bin:0x4a4de0`, `Player::processTick` `bin:0x4b0120`).
+    pub action: ActionThread,
+    /// Engine action-thread playback and selection state (T-101).
+    #[serde(default)]
+    pub action_playback: ActionPlayback,
+}
+
+/// Which `root` and `look` sequence pair a bot's action thread plays (T-086 (a)).
+#[derive(Clone, Copy, Debug, Deserialize, JsonSchema, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum ActionPose {
+    /// `root` (a cyclic 150-key idle loop of 10.0333 s) and `look`: the pose after spawn and after
+    /// `Player::setNormalAnim` (`script:base/server/player.cs:1517`).
+    Root,
+    /// `shotrifleroot` (every key equal: a static pose) and `shotriflelook`: the pose after `Player::setItemAnim("rifle")`
+    /// (`script:base/server/player.cs:1506`, run by `Player::equipItem`, `player.cs:1445`).
+    ShotRifle,
+}
+
+/// A player's action thread, as far as the muzzle point needs it (T-086 (a)).
+#[derive(Clone, Copy, Debug, Deserialize, JsonSchema, PartialEq, Eq, Serialize)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
+pub struct ActionThread {
+    /// The sequence pair it plays.
+    pub pose: ActionPose,
+    /// Player updates since the last action change (`bin:0x4a4f1c`, `bin:0x4b054a`). This counter is
+    /// not the shape thread's position: root changes and transitions have their own starting positions.
+    pub ticks: u32,
+}
+
+/// The server action thread and the state used to select its next sequence (`bin:0x4a4ff0`).
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "independent original engine flags are rollback state"
+)]
+#[derive(Clone, Copy, Debug, Deserialize, JsonSchema, PartialEq, Serialize)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
+pub struct ActionPlayback {
+    /// The current action index (`Player+0x8a8`); 511 is the null action.
+    pub action: u16,
+    /// The active shape sequence index.
+    pub sequence: u16,
+    /// Position of the active sequence, excluding any transition position.
+    pub position: f32,
+    /// Transition progress returned by `getPos` while a transition is active.
+    pub transition_position: f32,
+    /// Transition duration in seconds.
+    pub transition_duration: f32,
+    /// Whether a transition is active.
+    pub transitioning: bool,
+    /// Signed thread playback rate.
+    pub time_scale: f32,
+    /// Object updates before another action may be picked.
+    pub delay: i32,
+    /// Whether the server advances the action thread.
+    pub animate: bool,
+    /// Whether the current action runs forward.
+    pub forward: bool,
+    /// The action waits until it reaches its endpoint.
+    pub wait: bool,
+    /// The action is held at its endpoint.
+    pub hold: bool,
+    /// Consecutive updates without traction contact.
+    pub contact_ticks: u32,
+    /// Falling flag from `updateMove`.
+    pub falling: bool,
+    /// Jumping flag from `updateMove`.
+    pub jumping: bool,
+    /// Updates left before the player counts as idle (`Player+0x82c`, set to 4 by the stop-moving callback `bin:0x4a2e60`,
+    /// counted down once per update by `Player::processTick` `bin:0x4b0712..0x4b0725`, cleared by `bin:0x4a2df0`).
+    #[serde(default)]
+    pub idle_countdown: u32,
+    /// The last `setImageMovingState(slot, flag)` call of this update (`bin:0x4d1e10`), not yet applied to the mounted
+    /// image: `Some(true)` from `bin:0x4a2df0`, `Some(false)` when the idle countdown ends.
+    #[serde(default)]
+    pub pending_moving: Option<bool>,
+}
+
+impl Default for ActionPlayback {
+    /// A newly constructed thread before the first action is selected.
+    fn default() -> Self {
+        Self {
+            action: 511,
+            sequence: 0,
+            position: 0.0,
+            transition_position: 0.0,
+            transition_duration: 0.25,
+            transitioning: false,
+            time_scale: 1.0,
+            delay: 0,
+            animate: false,
+            forward: true,
+            wait: false,
+            hold: false,
+            contact_ticks: 0,
+            falling: false,
+            jumping: false,
+            idle_countdown: 0,
+            pending_moving: None,
+        }
+    }
+}
+
+/// Damage state of a bot.
+#[derive(Clone, Copy, Debug, Deserialize, JsonSchema, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Life {
+    /// `Enabled`.
+    Alive,
+    /// `Dead` / `Disabled`, before `Destroyed`.
+    Dead,
+    /// `Destroyed`.
+    Destroyed,
+    /// Removed from its client and parked for reuse (`Hide`).
+    Parked,
+}
+
+/// One inventory slot.
+#[derive(Clone, Debug, Deserialize, JsonSchema, PartialEq, Eq, Serialize)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
+pub struct InventoryEntry {
+    /// Item: a weapon key, or `<weapon>Ammo`.
+    pub item: String,
+    /// Count, clamped to the item's maximum.
+    pub count: u16,
+}
+
+/// A weapon image's state machine and charge.
+#[derive(Clone, Copy, Debug, Deserialize, JsonSchema, PartialEq, Serialize)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
+pub struct ImageState {
+    /// Current state.
+    pub state: ImageStateName,
+    /// Deadline of the state's timeout, if it has one.
+    pub timeout_at_ms: Option<SimMs>,
+    /// Current power, `0..=1`.
+    pub power: f32,
+    /// Power copied when the shot fires (`getImageLastPower`).
+    pub last_power: f32,
+    /// Power is accumulating.
+    pub charging: bool,
+    /// Trigger held.
+    pub trigger_down: bool,
+    /// The slot's moving flag (`image + 0x2c`, set by `setImageMovingState` `bin:0x4d1e10`): the player's action is not
+    /// the root action. `stateTransitionOnMoving` and `stateTransitionOnIdle` read it (`bin:0x4d51f0`).
+    #[serde(default)]
+    pub moving: bool,
+    /// Muzzle point and vector sampled on entry to `StartFire` (`script:base/server/weapon.cs:88 "%obj.getMuzzlePoint"`).
+    #[serde(default)]
+    pub muzzle_sample: Option<MuzzleSample>,
+}
+
+/// The muzzle data retained by `WeaponImage::onStartFire` until the later `onFire` callback.
+#[derive(Clone, Copy, Debug, Deserialize, JsonSchema, PartialEq, Serialize)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
+pub struct MuzzleSample {
+    /// World-space muzzle point.
+    pub point: Vec3,
+    /// World-space muzzle direction.
+    pub vector: Vec3,
+}
+
+/// Image states used by the MVP weapons.
+#[derive(Clone, Copy, Debug, Deserialize, JsonSchema, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum ImageStateName {
+    /// `Preactivate`.
+    Preactivate,
+    /// `Activate`.
+    Activate,
+    /// `Ready`.
+    Ready,
+    /// `Power`: charging.
+    Power,
+    /// `StartFire`: released, waiting to fire.
+    StartFire,
+    /// `Fire`.
+    Fire,
+    /// `Reload`.
+    Reload,
+    /// `NoAmmo`.
+    NoAmmo,
+    /// `DryFire`.
+    DryFire,
+    /// `Moving`: entered while the player's action is not the root action (`stateTransitionOnMoving`), left on idle
+    /// (`script:base/server/weapons/singlecannon.cs:289-292`). Appended last so the earlier codes keep their value.
+    Moving,
+}
+
+/// The last hit recorded by `Armor::Damage`.
+#[derive(Clone, Debug, Deserialize, JsonSchema, PartialEq, Serialize)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
+pub struct LastDamage {
+    /// Amount applied.
+    pub amount: f32,
+    /// Client of the source, if any.
+    pub source_client: Option<u8>,
+    /// Damage type (`SingleCannonProjectile`, `DeepWater`, `MissionArea`, `Impact`).
+    pub damage_type: String,
+    /// How it was dealt.
+    pub kind: DamageKind,
+}
+
+/// How damage was dealt.
+#[derive(Clone, Copy, Debug, Deserialize, JsonSchema, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum DamageKind {
+    /// Projectile touched the shape.
+    Direct,
+    /// Explosion.
+    Radius,
+    /// Falling impact.
+    Impact,
+    /// Kill volume or mission edge.
+    Environment,
+}
+
+/// One projectile in flight.
+#[derive(Clone, Debug, Deserialize, JsonSchema, PartialEq, Serialize)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
+pub struct ProjectileState {
+    /// Entity id.
+    pub id: u32,
+    /// Key in `ContentPack.weapons`.
+    pub weapon_id: String,
+    /// Shooter's client id.
+    pub owner_client: u8,
+    /// Shooter's bot entity id.
+    pub owner_bot: u32,
+    /// Position.
+    pub position: Vec3,
+    /// Velocity.
+    pub velocity: Vec3,
+    /// Launch time. A projectile of a volley whose time has not come yet is pending and does not move.
+    pub spawned_at_ms: SimMs,
+    /// Object ticks run since launch (`Projectile` `+0x79c`, `bin:0x4b5a90`): raised by one at each tick entry and
+    /// by the `MissionArea` clamp; the projectile is deleted when it reaches the lifetime in ticks.
+    pub counter: u32,
+    /// When the projectile hit something and exploded (`Projectile::explode`): it stops moving, stays hidden and
+    /// is deleted `DeleteWaitTime` later (`HYPOTHESIS`, T-047). `null` while it flies.
+    pub exploded_at_ms: Option<SimMs>,
+    /// The turn waits for this projectile.
+    pub follow: bool,
+}

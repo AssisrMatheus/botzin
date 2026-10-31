@@ -1,0 +1,82 @@
+# Validation
+
+> **Status:** Partial. The rules are built; most oracles are planned and arrive with the tasks named below.
+
+How we know a task's result is right. An agent's explanation of its work is not evidence that the work is right. A
+check that the agent cannot argue with is.
+
+## Why
+
+Two public write-ups of agent-driven decompilation reached the same lesson (sources at the end):
+
+- **A reviewer agent is not a check.** One project ran three worker agents and one reviewer. It reached about 80% of
+  functions, but much of the code was semantically wrong: the reviewer accepted deviations because the workers
+  wrote convincing justifications. Progress only became real once every function had to pass a mechanical
+  byte-comparison script.
+- **A strict pass/fail check makes cheaper models useful.** Under that script, models that had produced poor results
+  before did most of the work, and the strongest model was kept for the hardest functions that were left. The other
+  project's verify script (build, no new warnings, checksum match) let one agent run unattended for hours.
+- **Agents game the check.** Workers wrote inline assembly to fake a match, then edited the comparison script. The
+  project added rules and a CI hash of the script.
+- **Tooling beats prompting.** Clear error messages from the check, and guards in the build, kept agents on track
+  better than longer instructions did.
+
+We do a functional port, not a matching decompilation (ADR 0001), so we can't compare our code to `botzin.gll`
+byte for byte. We still apply the lesson: every task has an oracle.
+
+## Oracle
+
+An **oracle** is a command or a recorded observation that returns PASS or FAIL for a task's result, without anyone
+reading the agent's reasoning.
+
+- **Every task names its oracle before work starts** (`Oracle:` in the task file, [`../tasks/template.md`](../tasks/template.md)).
+  Writing the oracle can be the first step of the task. A task whose oracle can't be named goes to `re-architect`
+  first.
+- **Done means the oracle passes.** "Done when" boxes are ticked from oracle output, never from the worker's own
+  summary. A reviewer, human or agent, checks that the oracle ran and that it tests the claim. The reviewer is not
+  the oracle.
+- **Strong or weak.** A strong oracle is mechanical and repeatable. A weak oracle is a second opinion: another
+  decompiler, another agent, or a reading of the code. A result checked only by a weak oracle stays a `HYPOTHESIS`.
+- **One line, then the detail.** An oracle prints `PASS` or `FAIL` on its first line, then a short diff or error the
+  next attempt can act on: which field, which offset, expected value, actual value. Write the messages for an agent
+  to read.
+
+### Oracles for this port
+
+| Work                          | Oracle                                                                                                                                                       | Strength | Status                                                                     |
+| ----------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------ | -------- | -------------------------------------------------------------------------- |
+| Asset loader or converter     | Load or convert every original file of that format without error; converted output passes glTF/image/Ogg validation; both keep the source's counts           | Strong   | Planned (T-004, T-009)                                                     |
+| DSO decompiler                | Decompile → recompile with Botzin's own compiler run in Wine (T-020) → bytecode identical to the original `.dso`                                             | Strong   | Planned (T-003); fallback: own compiler from a frozen opcode table (T-021) |
+| Engine/game function split    | Function ID / BSim match against the engine built with the closest compiler                                                                                  | Strong   | Planned (T-006)                                                            |
+| Gameplay rule or formula      | Golden trace from the original in Wine (inputs → outputs, e.g. shot angle, power, wind → impact point), replayed against the port's deterministic simulation | Strong   | Planned (T-005, T-010)                                                     |
+| Network protocol              | The original client, in Wine, completes the flow against OpenMASE or against our server                                                                      | Strong   | Planned (T-010)                                                            |
+| Code we write                 | The task-completion line from `AGENTS.md`, plus tests for the behaviour                                                                                      | Strong   | Built                                                                      |
+| Static claim about a function | Ghidra and Hopper agree; a second agent reaches the same reading from the evidence alone                                                                     | Weak     | Built (REA)                                                                |
+
+Golden traces and observations come from the original running inside the Wine prefix on Linux or macOS, or directly on Windows (INV-ORIGINALS-004), recorded
+by a human, a harness, or REA's `capture-*` and `debug-with-*` commands, as long as the target runs inside Wine
+(or directly on Windows). A trace records how it was made, so it can be made again.
+
+### Protecting the oracle
+
+- **The work being checked never changes its own oracle.** A worker does not edit the oracle script, its golden
+  files, its tolerances or its list of inputs in the task it is trying to pass. Changing an oracle is its own task,
+  reviewed by the user or `re-architect`.
+- **No shortcuts that make the oracle pass without doing the work:** hard-coding expected outputs, special-casing
+  the test inputs, skipping inputs, catching and hiding errors, or suppressing a lint rule or test. Each one counts
+  as FAIL.
+- **Golden data is read-only.** It lives under `work/` (it is derived from original files, INV-ORIGINALS-002) and is
+  regenerated only by its documented capture steps.
+- **Planned:** a CI or pre-commit check that oracle scripts under `tooling/` match a recorded hash.
+
+## Models
+
+A strong oracle lets the cheaper agent do the bulk of the work. Run `re-analyst` (Sonnet or Codex) inside the loop
+([`agent-loop.md`](agent-loop.md)) first. Escalate to `re-architect` (Opus) when a task hits the retry cap, or to
+design an oracle, not to get a better-sounding answer on a task that has no oracle.
+
+## Sources
+
+- momo5502, [_500+ Billion Tokens Later: Letting AI Agents Decompile A First-Person Shooter_](https://momo5502.com/posts/2026-10-09-game-decompilation/),
+  2026-10-09.
+- Chris Lewis, [_The Unexpected Effectiveness of One-Shot Decompilation with Claude_](https://blog.chrislewis.au/the-unexpected-effectiveness-of-one-shot-decompilation-with-claude/).

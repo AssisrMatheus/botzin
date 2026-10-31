@@ -1,0 +1,17 @@
+{
+  "description": "Room relay server for the browser transport (T-085, ADR 0013): forwards opaque end-to-end encrypted frames over WebSocket",
+  "devDependencies": {
+    "@botzin/rust-gate": "workspace:*"
+  },
+  "name": "@botzin/relay",
+  "private": true,
+  "scripts": {
+    "build": "rust-gate cargo build --locked -p botzin-relay",
+    "lint": "rust-gate cargo machete && rust-gate licences && rust-gate cargo deny --log-level error check advisories bans sources && rust-gate cargo clippy --all-targets --locked -- -D warnings",
+    "lint:fix": "rust-gate format",
+    "start": "rust-gate cargo run --locked -p botzin-relay --",
+    "test": "rust-gate cargo test --locked",
+    "typecheck": "rust-gate cargo check --all-targets --locked && RUSTDOCFLAGS='-D warnings' rust-gate cargo doc --no-deps --document-private-items --locked"
+  },
+  "sideEffects": false
+}

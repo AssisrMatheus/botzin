@@ -1,0 +1,564 @@
+{
+  "binary": "work/unpacked/botzin.patch.exe",
+  "binarySha256": "18a1eb2e67ffddffa8e3a70b68331c98cbb6c4d93c4f26dbdb7c14ecd393e46b",
+  "dispatch": {
+    "bound": "0x436210",
+    "entries": 83,
+    "indirectJump": "0x436219",
+    "jumpTable": "0x437790"
+  },
+  "evidence": {
+    "dispatch": [
+      "ev_3dea1af6059cc2e8d4871a0a7b10b88b70d7f40e2f15fbe52ca6e4d076cb64ca",
+      "ev_061bf51b291dac8d2ee559de19d0e2d89384f3ae6adf77f9a1a61ab7189716e3"
+    ],
+    "interpreterAssembly": "ev_52e55c6b7e935fc0ab94bf198565f19f3e885698fd0e593180951a19f8e6c1ab"
+  },
+  "interpreter": "0x435f70",
+  "opcodes": [
+    {
+      "handler": "0x436264",
+      "jumpTakenAt": "0x4362b8",
+      "name": "OP_FUNC_DECL",
+      "note": "runtime jumps to code[ip+4] (mov esi,[code+esi*4+0x10] at 0x4362b8); body starts at ip+6+argc (lea esi,[edx+edi+6] at 0x4361a2, argc=code[ip+5] read at 0x435f9e)",
+      "opcode": 0,
+      "operands": ["ident", "ident", "ident", "flag", "jump", "argc"],
+      "tail": "ident*argc"
+    },
+    {
+      "advanceAt": ["0x436369", "0x436507"],
+      "handler": "0x4362c1",
+      "name": "OP_CREATE_OBJECT",
+      "note": "parent=code[ip] (0x4362d4), isDatablock=code[ip+1] (0x4362d7), failJump=code[ip+2] (0x4362dc, restored into esi at 0x436359)",
+      "opcode": 1,
+      "operands": ["ident", "flag", "jump"]
+    },
+    {
+      "handler": "0x4361f0",
+      "name": "OP_CREATE_DATABLOCK",
+      "opcode": 2,
+      "operands": []
+    },
+    {
+      "handler": "0x4361f0",
+      "name": "OP_NAME_OBJECT",
+      "opcode": 3,
+      "operands": []
+    },
+    {
+      "advanceAt": ["0x436515"],
+      "handler": "0x43650f",
+      "name": "OP_ADD_OBJECT",
+      "opcode": 4,
+      "operands": ["flag"]
+    },
+    {
+      "advanceAt": ["0x4366c5"],
+      "handler": "0x4366bf",
+      "name": "OP_END_OBJECT",
+      "opcode": 5,
+      "operands": ["flag"]
+    },
+    {
+      "advanceAt": ["0x4366f8"],
+      "handler": "0x4366da",
+      "jumpTakenAt": "0x436702",
+      "name": "OP_JMPIFFNOT",
+      "opcode": 6,
+      "operands": ["jump"]
+    },
+    {
+      "advanceAt": ["0x436721"],
+      "handler": "0x43670a",
+      "jumpTakenAt": "0x4366ff",
+      "name": "OP_JMPIFNOT",
+      "opcode": 7,
+      "operands": ["jump"]
+    },
+    {
+      "advanceAt": ["0x436746"],
+      "handler": "0x436728",
+      "jumpTakenAt": "0x436750",
+      "name": "OP_JMPIFF",
+      "opcode": 8,
+      "operands": ["jump"]
+    },
+    {
+      "advanceAt": ["0x43676f"],
+      "handler": "0x436758",
+      "jumpTakenAt": "0x4366ff",
+      "name": "OP_JMPIF",
+      "opcode": 9,
+      "operands": ["jump"]
+    },
+    {
+      "advanceAt": ["0x43678b"],
+      "handler": "0x436776",
+      "jumpTakenAt": "0x436795",
+      "name": "OP_JMPIFNOT_NP",
+      "opcode": 10,
+      "operands": ["jump"]
+    },
+    {
+      "advanceAt": ["0x4367b3"],
+      "handler": "0x43679d",
+      "jumpTakenAt": "0x43674d",
+      "name": "OP_JMPIF_NP",
+      "opcode": 11,
+      "operands": ["jump"]
+    },
+    {
+      "handler": "0x436792",
+      "jumpTakenAt": "0x436795",
+      "name": "OP_JMP",
+      "opcode": 12,
+      "operands": ["jump"]
+    },
+    {
+      "handler": "0x437607",
+      "name": "OP_RETURN",
+      "opcode": 13,
+      "operands": []
+    },
+    {
+      "handler": "0x4367ba",
+      "name": "OP_CMPEQ",
+      "opcode": 14,
+      "operands": []
+    },
+    {
+      "handler": "0x4367ff",
+      "name": "OP_CMPGR",
+      "opcode": 15,
+      "operands": []
+    },
+    {
+      "handler": "0x43681e",
+      "name": "OP_CMPGE",
+      "opcode": 16,
+      "operands": []
+    },
+    {
+      "handler": "0x43683d",
+      "name": "OP_CMPLT",
+      "opcode": 17,
+      "operands": []
+    },
+    {
+      "handler": "0x43685f",
+      "name": "OP_CMPLE",
+      "opcode": 18,
+      "operands": []
+    },
+    {
+      "handler": "0x436885",
+      "name": "OP_CMPNE",
+      "opcode": 19,
+      "operands": []
+    },
+    {
+      "handler": "0x4368ab",
+      "name": "OP_XOR",
+      "opcode": 20,
+      "operands": []
+    },
+    {
+      "handler": "0x4368ca",
+      "name": "OP_MOD",
+      "opcode": 21,
+      "operands": []
+    },
+    {
+      "handler": "0x4368f4",
+      "name": "OP_BITAND",
+      "opcode": 22,
+      "operands": []
+    },
+    {
+      "handler": "0x436913",
+      "name": "OP_BITOR",
+      "opcode": 23,
+      "operands": []
+    },
+    {
+      "handler": "0x436932",
+      "name": "OP_NOT",
+      "opcode": 24,
+      "operands": []
+    },
+    {
+      "handler": "0x43694f",
+      "name": "OP_NOTF",
+      "opcode": 25,
+      "operands": []
+    },
+    {
+      "handler": "0x436988",
+      "name": "OP_ONESCOMPLEMENT",
+      "opcode": 26,
+      "operands": []
+    },
+    {
+      "handler": "0x4369a2",
+      "name": "OP_SHR",
+      "opcode": 27,
+      "operands": []
+    },
+    {
+      "handler": "0x4369ca",
+      "name": "OP_SHL",
+      "opcode": 28,
+      "operands": []
+    },
+    {
+      "handler": "0x4369f2",
+      "name": "OP_AND",
+      "opcode": 29,
+      "operands": []
+    },
+    {
+      "handler": "0x436a35",
+      "name": "OP_OR",
+      "opcode": 30,
+      "operands": []
+    },
+    {
+      "handler": "0x436a78",
+      "name": "OP_ADD",
+      "opcode": 31,
+      "operands": []
+    },
+    {
+      "handler": "0x436a9e",
+      "name": "OP_SUB",
+      "opcode": 32,
+      "operands": []
+    },
+    {
+      "handler": "0x436ac4",
+      "name": "OP_MUL",
+      "opcode": 33,
+      "operands": []
+    },
+    {
+      "handler": "0x436aea",
+      "name": "OP_DIV",
+      "opcode": 34,
+      "operands": []
+    },
+    {
+      "handler": "0x436b10",
+      "name": "OP_NEG",
+      "opcode": 35,
+      "operands": []
+    },
+    {
+      "advanceAt": ["0x436b36"],
+      "handler": "0x436b2a",
+      "name": "OP_SETCURVAR",
+      "opcode": 36,
+      "operands": ["ident"]
+    },
+    {
+      "advanceAt": ["0x436b4e"],
+      "handler": "0x436b42",
+      "name": "OP_SETCURVAR_CREATE",
+      "opcode": 37,
+      "operands": ["ident"]
+    },
+    {
+      "handler": "0x436b5a",
+      "name": "OP_SETCURVAR_ARRAY",
+      "opcode": 38,
+      "operands": []
+    },
+    {
+      "handler": "0x436b85",
+      "name": "OP_SETCURVAR_ARRAY_CREATE",
+      "opcode": 39,
+      "operands": []
+    },
+    {
+      "handler": "0x436bb1",
+      "name": "OP_LOADVAR_UINT",
+      "opcode": 40,
+      "operands": []
+    },
+    {
+      "handler": "0x436bd5",
+      "name": "OP_LOADVAR_FLT",
+      "opcode": 41,
+      "operands": []
+    },
+    {
+      "handler": "0x436bf7",
+      "name": "OP_LOADVAR_STR",
+      "opcode": 42,
+      "operands": []
+    },
+    {
+      "handler": "0x436c2b",
+      "name": "OP_SAVEVAR_UINT",
+      "opcode": 43,
+      "operands": []
+    },
+    {
+      "handler": "0x436c48",
+      "name": "OP_SAVEVAR_FLT",
+      "opcode": 44,
+      "operands": []
+    },
+    {
+      "handler": "0x436c71",
+      "name": "OP_SAVEVAR_STR",
+      "opcode": 45,
+      "operands": []
+    },
+    {
+      "handler": "0x436c8f",
+      "name": "OP_SETCUROBJECT",
+      "opcode": 46,
+      "operands": []
+    },
+    {
+      "handler": "0x436cae",
+      "name": "OP_SETCUROBJECT_NEW",
+      "opcode": 47,
+      "operands": []
+    },
+    {
+      "advanceAt": ["0x436ccc"],
+      "handler": "0x436cbb",
+      "name": "OP_SETCURFIELD",
+      "opcode": 48,
+      "operands": ["ident"]
+    },
+    {
+      "handler": "0x436cd3",
+      "name": "OP_SETCURFIELD_ARRAY",
+      "opcode": 49,
+      "operands": []
+    },
+    {
+      "handler": "0x436cf4",
+      "name": "OP_LOADFIELD_UINT",
+      "opcode": 50,
+      "operands": []
+    },
+    {
+      "handler": "0x436d48",
+      "name": "OP_LOADFIELD_FLT",
+      "opcode": 51,
+      "operands": []
+    },
+    {
+      "handler": "0x436d9a",
+      "name": "OP_LOADFIELD_STR",
+      "opcode": 52,
+      "operands": []
+    },
+    {
+      "handler": "0x436dc5",
+      "name": "OP_SAVEFIELD_UINT",
+      "opcode": 53,
+      "operands": []
+    },
+    {
+      "handler": "0x436e0b",
+      "name": "OP_SAVEFIELD_FLT",
+      "opcode": 54,
+      "operands": []
+    },
+    {
+      "handler": "0x436ddd",
+      "name": "OP_SAVEFIELD_STR",
+      "opcode": 55,
+      "operands": []
+    },
+    {
+      "handler": "0x436e56",
+      "name": "OP_STR_TO_UINT",
+      "opcode": 56,
+      "operands": []
+    },
+    {
+      "handler": "0x436e72",
+      "name": "OP_STR_TO_FLT",
+      "opcode": 57,
+      "operands": []
+    },
+    {
+      "handler": "0x4361f0",
+      "name": "OP_STR_TO_NONE",
+      "opcode": 58,
+      "operands": []
+    },
+    {
+      "handler": "0x436e8d",
+      "name": "OP_FLT_TO_UINT",
+      "opcode": 59,
+      "operands": []
+    },
+    {
+      "handler": "0x436edc",
+      "name": "OP_FLT_TO_STR",
+      "opcode": 60,
+      "operands": []
+    },
+    {
+      "handler": "0x436ef8",
+      "name": "OP_FLT_TO_NONE",
+      "opcode": 61,
+      "operands": []
+    },
+    {
+      "handler": "0x436f03",
+      "name": "OP_UINT_TO_FLT",
+      "opcode": 62,
+      "operands": []
+    },
+    {
+      "handler": "0x436f41",
+      "name": "OP_UINT_TO_STR",
+      "opcode": 63,
+      "operands": []
+    },
+    {
+      "handler": "0x4366cf",
+      "name": "OP_UINT_TO_NONE",
+      "opcode": 64,
+      "operands": []
+    },
+    {
+      "advanceAt": ["0x436f76"],
+      "handler": "0x436f64",
+      "name": "OP_LOADIMMED_UINT",
+      "opcode": 65,
+      "operands": ["uint"]
+    },
+    {
+      "advanceAt": ["0x436f91"],
+      "handler": "0x436f84",
+      "name": "OP_LOADIMMED_FLT",
+      "note": "index into the float table: fld qword [table+idx*8] at 0x436f8e",
+      "opcode": 66,
+      "operands": ["float"]
+    },
+    {
+      "advanceAt": ["0x436ff8"],
+      "handler": "0x436f98",
+      "name": "OP_TAG_TO_STR",
+      "note": "rewrites code[ip-1]=0x44 (LOADIMMED_STR) at 0x436f9f, then shares 0x436fa7",
+      "opcode": 67,
+      "operands": ["string"]
+    },
+    {
+      "advanceAt": ["0x436ff8"],
+      "handler": "0x436fe1",
+      "name": "OP_LOADIMMED_STR",
+      "opcode": 68,
+      "operands": ["string"]
+    },
+    {
+      "advanceAt": ["0x437010"],
+      "handler": "0x436fff",
+      "name": "OP_LOADIMMED_IDENT",
+      "opcode": 69,
+      "operands": ["ident"]
+    },
+    {
+      "advanceAt": ["0x43703b", "0x4370eb"],
+      "handler": "0x437017",
+      "name": "OP_CALLFUNC_RESOLVE",
+      "note": "fnName=code[ip] (0x43701e), ns=code[ip+1] (0x43701a), callType=code[ip+2] (0x4370d3); on first success rewrites code[ip+1] with the resolved entry (0x43708b) and code[ip-1]=0x47 (0x437092)",
+      "opcode": 70,
+      "operands": ["ident", "ident", "uint"]
+    },
+    {
+      "advanceAt": ["0x4370eb"],
+      "handler": "0x43709a",
+      "name": "OP_CALLFUNC",
+      "note": "fnName=code[ip] (0x4370a4), ns=code[ip+1] (resolved entry, 0x43708b), callType=code[ip+2] (0x4370d3)",
+      "opcode": 71,
+      "operands": ["ident", "ident", "uint"]
+    },
+    {
+      "handler": "0x4361f0",
+      "name": "OP_PROCESS_ARGS",
+      "opcode": 72,
+      "operands": []
+    },
+    {
+      "handler": "0x437517",
+      "name": "OP_ADVANCE_STR",
+      "opcode": 73,
+      "operands": []
+    },
+    {
+      "advanceAt": ["0x43755c"],
+      "handler": "0x43754a",
+      "name": "OP_ADVANCE_STR_APPENDCHAR",
+      "opcode": 74,
+      "operands": ["char"]
+    },
+    {
+      "handler": "0x437563",
+      "name": "OP_ADVANCE_STR_COMMA",
+      "opcode": 75,
+      "operands": []
+    },
+    {
+      "handler": "0x437574",
+      "name": "OP_ADVANCE_STR_NUL",
+      "opcode": 76,
+      "operands": []
+    },
+    {
+      "handler": "0x437585",
+      "name": "OP_REWIND_STR",
+      "opcode": 77,
+      "operands": []
+    },
+    {
+      "handler": "0x4375b8",
+      "name": "OP_TERMINATE_REWIND_STR",
+      "opcode": 78,
+      "operands": []
+    },
+    {
+      "handler": "0x4375c7",
+      "name": "OP_COMPARE_STR",
+      "opcode": 79,
+      "operands": []
+    },
+    {
+      "handler": "0x4375e9",
+      "name": "OP_PUSH",
+      "opcode": 80,
+      "operands": []
+    },
+    {
+      "handler": "0x4375f8",
+      "name": "OP_PUSH_FRAME",
+      "opcode": 81,
+      "operands": []
+    },
+    {
+      "handler": "0x436220",
+      "name": "OP_BREAK",
+      "opcode": 82,
+      "operands": []
+    }
+  ],
+  "operandKinds": {
+    "argc": "count of ident words that follow",
+    "char": "plain byte value",
+    "flag": "plain 0 or 1",
+    "float": "index into the global float table, or the function float table inside a function body",
+    "ident": "identifier slot: 0 in the file, patched from the ident table (offset into the global string table)",
+    "jump": "code index of an instruction boundary (or the end of the code)",
+    "string": "offset into the global string table, or the function string table inside a function body",
+    "uint": "plain integer"
+  },
+  "version": 33
+}

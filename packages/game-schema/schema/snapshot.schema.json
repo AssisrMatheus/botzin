@@ -1,0 +1,744 @@
+{
+  "$id": "https://botzin.local/schema/snapshot.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "RenderSnapshot",
+  "description": "One frame's snapshot.",
+  "type": "object",
+  "properties": {
+    "alpha": {
+      "description": "Fraction of a tick elapsed since `tick`, `0..1`; draw `lerp(prev, curr, alpha)`.",
+      "type": "number",
+      "format": "float"
+    },
+    "camera": {
+      "description": "Camera target.",
+      "$ref": "#/$defs/CameraView"
+    },
+    "cancelledEvents": {
+      "description": "Ids of speculative events a rollback withdrew.",
+      "type": "array",
+      "items": {
+        "type": "integer",
+        "format": "uint32",
+        "minimum": 0
+      }
+    },
+    "confirmedTick": {
+      "description": "The latest tick every peer has confirmed.",
+      "type": "integer",
+      "format": "uint32",
+      "minimum": 0
+    },
+    "entities": {
+      "description": "Every visible entity.",
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/EntityView"
+      }
+    },
+    "events": {
+      "description": "Effects and messages produced since the last snapshot.",
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/EventView"
+      }
+    },
+    "hud": {
+      "description": "Heads-up display.",
+      "$ref": "#/$defs/HudView"
+    },
+    "schemaVersion": {
+      "description": "Version of this schema and of the byte layout (2: bots carry their mounted weapon and image state; 3: and their\nremaining health; 4: and their shape name).",
+      "type": "integer",
+      "format": "uint32",
+      "minimum": 0
+    },
+    "simMs": {
+      "description": "Simulation time of `tick`.",
+      "type": "integer",
+      "format": "uint32",
+      "minimum": 0
+    },
+    "tick": {
+      "description": "The latest simulated tick (predicted in rollback mode).",
+      "type": "integer",
+      "format": "uint32",
+      "minimum": 0
+    }
+  },
+  "additionalProperties": false,
+  "required": [
+    "schemaVersion",
+    "tick",
+    "simMs",
+    "alpha",
+    "confirmedTick",
+    "entities",
+    "camera",
+    "hud",
+    "events",
+    "cancelledEvents"
+  ],
+  "$defs": {
+    "CameraView": {
+      "description": "What the camera follows.",
+      "type": "object",
+      "properties": {
+        "follow": {
+          "description": "Entity the camera follows: the active bot, then the followed projectile after the hand-off delay.",
+          "type": ["integer", "null"],
+          "format": "uint32",
+          "minimum": 0
+        }
+      },
+      "additionalProperties": false
+    },
+    "ClientScoreView": {
+      "description": "One client's line on the scoreboard.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "description": "Client id.",
+          "type": "integer",
+          "format": "uint8",
+          "maximum": 255,
+          "minimum": 0
+        },
+        "kills": {
+          "description": "Kills.",
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "score": {
+          "description": "Score.",
+          "type": "integer",
+          "format": "int32"
+        },
+        "team": {
+          "description": "Team.",
+          "type": "integer",
+          "format": "uint8",
+          "maximum": 255,
+          "minimum": 0
+        }
+      },
+      "additionalProperties": false,
+      "required": ["id", "team", "score", "kills"]
+    },
+    "EntityKind": {
+      "description": "Entity kinds the MVP draws.",
+      "oneOf": [
+        {
+          "description": "A bot.",
+          "type": "string",
+          "const": "bot"
+        },
+        {
+          "description": "A projectile.",
+          "type": "string",
+          "const": "projectile"
+        }
+      ]
+    },
+    "EntityView": {
+      "description": "One entity's transforms at the previous and the latest tick.",
+      "type": "object",
+      "properties": {
+        "corrected": {
+          "description": "A rollback moved this entity this frame; the renderer smooths the jump.",
+          "type": "boolean"
+        },
+        "curr": {
+          "description": "Transform at `tick`.",
+          "$ref": "#/$defs/Pose"
+        },
+        "defId": {
+          "description": "Content key: a bot key for bots, a weapon key for projectiles.",
+          "type": "string"
+        },
+        "health": {
+          "description": "Schema v3: the bot's remaining health, `maxDamage - damage` clamped to `0..=maxHealth` (the original's\n`getDamageLevel` counts damage up to `maxDamage`); `0` for projectiles.",
+          "type": "number",
+          "format": "float"
+        },
+        "id": {
+          "description": "Entity id (stable for the match).",
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "imageState": {
+          "description": "Schema v2: the state of the mounted weapon's image state machine, from which the renderer picks the\nweapon's animation sequence; `null` for projectiles and for a bot with no mounted weapon.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ImageStateName"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "kind": {
+          "description": "What it is.",
+          "$ref": "#/$defs/EntityKind"
+        },
+        "life": {
+          "description": "Damage state (bots); `alive` for projectiles.",
+          "$ref": "#/$defs/Life"
+        },
+        "maxHealth": {
+          "description": "Schema v3: the bot definition's `maxDamage`, so a reader shows `health / maxHealth` without the content;\n`0` for projectiles.",
+          "type": "number",
+          "format": "float"
+        },
+        "mountedWeapon": {
+          "description": "Schema v2: the bot's mounted weapon, a key in `ContentPack.weapons`; `null` for an unarmed bot and for\nprojectiles. The renderer mounts that weapon's model on the shape.",
+          "type": ["string", "null"]
+        },
+        "name": {
+          "description": "Schema v4: the bot's shape name, the text of its nameplate (`BotState.name`); empty for projectiles.",
+          "type": "string"
+        },
+        "opacity": {
+          "description": "Opacity, `0..=1` (respawn fade).",
+          "type": "number",
+          "format": "float"
+        },
+        "prev": {
+          "description": "Transform at `tick − 1`.",
+          "$ref": "#/$defs/Pose"
+        },
+        "team": {
+          "description": "Team, for bots.",
+          "type": ["integer", "null"],
+          "format": "uint8",
+          "maximum": 255,
+          "minimum": 0
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "kind",
+        "defId",
+        "prev",
+        "curr",
+        "corrected",
+        "life",
+        "opacity",
+        "health",
+        "maxHealth",
+        "name"
+      ]
+    },
+    "EventView": {
+      "description": "One effect or message, tagged with its tick.",
+      "type": "object",
+      "properties": {
+        "confirmed": {
+          "description": "The tick is confirmed; otherwise a rollback may cancel it.",
+          "type": "boolean"
+        },
+        "event": {
+          "description": "What happened.",
+          "$ref": "#/$defs/GameEvent"
+        },
+        "id": {
+          "description": "Event id, unique in the match; `cancelledEvents` refers to it.",
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "tick": {
+          "description": "Tick that produced it.",
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        }
+      },
+      "additionalProperties": false,
+      "required": ["id", "tick", "confirmed", "event"]
+    },
+    "GameEvent": {
+      "description": "Effects and messages.",
+      "oneOf": [
+        {
+          "description": "`StartTurn`: a turn's clock starts.",
+          "type": "object",
+          "properties": {
+            "clientId": {
+              "description": "Active client.",
+              "type": "integer",
+              "format": "uint8",
+              "maximum": 255,
+              "minimum": 0
+            },
+            "kind": {
+              "type": "string",
+              "const": "turnStarted"
+            },
+            "turnNum": {
+              "description": "Turn number.",
+              "type": "integer",
+              "format": "uint32",
+              "minimum": 0
+            },
+            "turnTimeMs": {
+              "description": "Clock length.",
+              "type": "integer",
+              "format": "uint32",
+              "minimum": 0
+            }
+          },
+          "additionalProperties": false,
+          "required": ["kind", "turnNum", "turnTimeMs", "clientId"]
+        },
+        {
+          "description": "`sendClockEnding`.",
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "clockWarning"
+            }
+          },
+          "additionalProperties": false,
+          "required": ["kind"]
+        },
+        {
+          "description": "A shot left the muzzle.",
+          "type": "object",
+          "properties": {
+            "botId": {
+              "description": "Shooting bot.",
+              "type": "integer",
+              "format": "uint32",
+              "minimum": 0
+            },
+            "kind": {
+              "type": "string",
+              "const": "shotFired"
+            },
+            "weaponId": {
+              "description": "Weapon key.",
+              "type": "string"
+            }
+          },
+          "additionalProperties": false,
+          "required": ["kind", "botId", "weaponId"]
+        },
+        {
+          "description": "A projectile exploded.",
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "explosion"
+            },
+            "position": {
+              "description": "Where.",
+              "type": "array",
+              "items": {
+                "type": "number",
+                "format": "float"
+              },
+              "maxItems": 3,
+              "minItems": 3
+            },
+            "weaponId": {
+              "description": "Weapon key (selects the explosion effect).",
+              "type": "string"
+            }
+          },
+          "additionalProperties": false,
+          "required": ["kind", "position", "weaponId"]
+        },
+        {
+          "description": "A bot took damage.",
+          "type": "object",
+          "properties": {
+            "amount": {
+              "description": "Amount applied.",
+              "type": "number",
+              "format": "float"
+            },
+            "botId": {
+              "description": "Bot.",
+              "type": "integer",
+              "format": "uint32",
+              "minimum": 0
+            },
+            "damageType": {
+              "description": "Damage type.",
+              "type": "string"
+            },
+            "kind": {
+              "type": "string",
+              "const": "damaged"
+            }
+          },
+          "additionalProperties": false,
+          "required": ["kind", "botId", "amount", "damageType"]
+        },
+        {
+          "description": "A bot died.",
+          "type": "object",
+          "properties": {
+            "botId": {
+              "description": "Bot.",
+              "type": "integer",
+              "format": "uint32",
+              "minimum": 0
+            },
+            "killerClient": {
+              "description": "Credited client, if any.",
+              "type": ["integer", "null"],
+              "format": "uint8",
+              "maximum": 255,
+              "minimum": 0
+            },
+            "kind": {
+              "type": "string",
+              "const": "killed"
+            }
+          },
+          "additionalProperties": false,
+          "required": ["kind", "botId"]
+        },
+        {
+          "description": "A bot (re)spawned.",
+          "type": "object",
+          "properties": {
+            "botId": {
+              "description": "Bot.",
+              "type": "integer",
+              "format": "uint32",
+              "minimum": 0
+            },
+            "kind": {
+              "type": "string",
+              "const": "spawned"
+            },
+            "position": {
+              "description": "Where (teleport effect).",
+              "type": "array",
+              "items": {
+                "type": "number",
+                "format": "float"
+              },
+              "maxItems": 3,
+              "minItems": 3
+            }
+          },
+          "additionalProperties": false,
+          "required": ["kind", "botId", "position"]
+        },
+        {
+          "description": "Wind changed (`SetWind`).",
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "windChanged"
+            },
+            "speed": {
+              "description": "New speed.",
+              "type": "integer",
+              "format": "uint8",
+              "maximum": 255,
+              "minimum": 0
+            }
+          },
+          "additionalProperties": false,
+          "required": ["kind", "speed"]
+        },
+        {
+          "description": "The verdict (`Fim de jogo`).",
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "gameOver"
+            },
+            "winnerTeam": {
+              "description": "Winning team.",
+              "type": "integer",
+              "format": "uint8",
+              "maximum": 255,
+              "minimum": 0
+            }
+          },
+          "additionalProperties": false,
+          "required": ["kind", "winnerTeam"]
+        }
+      ]
+    },
+    "HudView": {
+      "description": "Heads-up display values.",
+      "type": "object",
+      "properties": {
+        "ammo": {
+          "description": "Ammo of the active bot's mounted weapon.",
+          "type": ["integer", "null"],
+          "format": "uint16",
+          "maximum": 65535,
+          "minimum": 0
+        },
+        "clients": {
+          "description": "Per-client scores.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/ClientScoreView"
+          }
+        },
+        "clockRemainingMs": {
+          "description": "Time left on the turn clock, if it runs.",
+          "type": ["integer", "null"],
+          "format": "uint32",
+          "minimum": 0
+        },
+        "maxTrajectory": {
+          "description": "Trajectory-aid ceiling of the local client (`SetMaxTrajectory`).",
+          "type": "number",
+          "format": "float"
+        },
+        "phase": {
+          "description": "Turn phase.",
+          "$ref": "#/$defs/TurnPhase"
+        },
+        "power": {
+          "description": "Charge of the active bot's weapon, `0..=1`.",
+          "type": "number",
+          "format": "float"
+        },
+        "roundLimit": {
+          "description": "Round limit.",
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "roundNum": {
+          "description": "Round number.",
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "scoreLimit": {
+          "description": "Score limit.",
+          "type": "integer",
+          "format": "int32"
+        },
+        "teamScores": {
+          "description": "Team scores (sum of their clients').",
+          "type": "array",
+          "items": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "maxItems": 2,
+          "minItems": 2
+        },
+        "turnClient": {
+          "description": "Client whose turn it is.",
+          "type": ["integer", "null"],
+          "format": "uint8",
+          "maximum": 255,
+          "minimum": 0
+        },
+        "turnNum": {
+          "description": "Turn number.",
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "windDirection": {
+          "description": "Wind direction.",
+          "type": "array",
+          "items": {
+            "type": "number",
+            "format": "float"
+          },
+          "maxItems": 3,
+          "minItems": 3
+        },
+        "windSpeed": {
+          "description": "Wind speed shown (`SetWind`).",
+          "type": "integer",
+          "format": "uint8",
+          "maximum": 255,
+          "minimum": 0
+        },
+        "winnerTeam": {
+          "description": "Winner once the match is over.",
+          "type": ["integer", "null"],
+          "format": "uint8",
+          "maximum": 255,
+          "minimum": 0
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "phase",
+        "turnNum",
+        "roundNum",
+        "roundLimit",
+        "scoreLimit",
+        "windSpeed",
+        "windDirection",
+        "power",
+        "maxTrajectory",
+        "clients",
+        "teamScores"
+      ]
+    },
+    "ImageStateName": {
+      "description": "Image states used by the MVP weapons.",
+      "oneOf": [
+        {
+          "description": "`Preactivate`.",
+          "type": "string",
+          "const": "preactivate"
+        },
+        {
+          "description": "`Activate`.",
+          "type": "string",
+          "const": "activate"
+        },
+        {
+          "description": "`Ready`.",
+          "type": "string",
+          "const": "ready"
+        },
+        {
+          "description": "`Power`: charging.",
+          "type": "string",
+          "const": "power"
+        },
+        {
+          "description": "`StartFire`: released, waiting to fire.",
+          "type": "string",
+          "const": "startFire"
+        },
+        {
+          "description": "`Fire`.",
+          "type": "string",
+          "const": "fire"
+        },
+        {
+          "description": "`Reload`.",
+          "type": "string",
+          "const": "reload"
+        },
+        {
+          "description": "`NoAmmo`.",
+          "type": "string",
+          "const": "noAmmo"
+        },
+        {
+          "description": "`DryFire`.",
+          "type": "string",
+          "const": "dryFire"
+        },
+        {
+          "description": "`Moving`: entered while the player's action is not the root action (`stateTransitionOnMoving`), left on idle\n(`script:base/server/weapons/singlecannon.cs:289-292`). Appended last so the earlier codes keep their value.",
+          "type": "string",
+          "const": "moving"
+        }
+      ]
+    },
+    "Life": {
+      "description": "Damage state of a bot.",
+      "oneOf": [
+        {
+          "description": "`Enabled`.",
+          "type": "string",
+          "const": "alive"
+        },
+        {
+          "description": "`Dead` / `Disabled`, before `Destroyed`.",
+          "type": "string",
+          "const": "dead"
+        },
+        {
+          "description": "`Destroyed`.",
+          "type": "string",
+          "const": "destroyed"
+        },
+        {
+          "description": "Removed from its client and parked for reuse (`Hide`).",
+          "type": "string",
+          "const": "parked"
+        }
+      ]
+    },
+    "Pose": {
+      "description": "Position and orientation.",
+      "type": "object",
+      "properties": {
+        "pitch": {
+          "description": "Elevation, radians (bots: aim; projectiles: of their velocity).",
+          "type": "number",
+          "format": "float"
+        },
+        "position": {
+          "description": "Position.",
+          "type": "array",
+          "items": {
+            "type": "number",
+            "format": "float"
+          },
+          "maxItems": 3,
+          "minItems": 3
+        },
+        "yaw": {
+          "description": "Heading, radians (projectiles: of their velocity).",
+          "type": "number",
+          "format": "float"
+        }
+      },
+      "additionalProperties": false,
+      "required": ["position", "yaw", "pitch"]
+    },
+    "TurnPhase": {
+      "description": "Turn phases. Charging is not a phase: it is the active bot's image in `power`.",
+      "oneOf": [
+        {
+          "description": "Mission loaded, waiting `delaysMs.start`.",
+          "type": "string",
+          "const": "pending"
+        },
+        {
+          "description": "`nextTurn` ran; bots locked for `delaysMs.turnStart`.",
+          "type": "string",
+          "const": "starting"
+        },
+        {
+          "description": "`startTurn` ran; the clock runs and the active client moves, aims and charges.",
+          "type": "string",
+          "const": "active"
+        },
+        {
+          "description": "`onStartFire` ran; clock cancelled, waiting for the image's `StartFire` timeout.",
+          "type": "string",
+          "const": "releasing"
+        },
+        {
+          "description": "`onFire` ran; projectiles in flight.",
+          "type": "string",
+          "const": "flying"
+        },
+        {
+          "description": "`endTurn` ran; waiting `delaysMs.turnEnd`.",
+          "type": "string",
+          "const": "ending"
+        },
+        {
+          "description": "Verdict reached.",
+          "type": "string",
+          "const": "over"
+        }
+      ]
+    }
+  }
+}

@@ -1,0 +1,239 @@
+//! The render snapshot: what the WebAssembly side hands the three.js renderer each frame (ADR 0003, 0011).
+//!
+//! It is a projection of the match state plus presentation-only data (interpolation fraction, correction
+//! flags, events). The renderer never writes it back. ADR 0011 fixes the byte layout the bridge uses; this
+//! type is the logical contract, and its JSON form is what tests and the debug view use.
+
+use schemars::JsonSchema;
+use serde::{Deserialize, Serialize};
+
+use crate::common::{SimMs, Vec3};
+use crate::state::{ImageStateName, Life, TurnPhase};
+
+/// One frame's snapshot.
+#[derive(Clone, Debug, Deserialize, JsonSchema, PartialEq, Serialize)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
+pub struct RenderSnapshot {
+    /// Version of this schema and of the byte layout (2: bots carry their mounted weapon and image state; 3: and their
+    /// remaining health; 4: and their shape name).
+    pub schema_version: u32,
+    /// The latest simulated tick (predicted in rollback mode).
+    pub tick: u32,
+    /// Simulation time of `tick`.
+    pub sim_ms: SimMs,
+    /// Fraction of a tick elapsed since `tick`, `0..1`; draw `lerp(prev, curr, alpha)`.
+    pub alpha: f32,
+    /// The latest tick every peer has confirmed.
+    pub confirmed_tick: u32,
+    /// Every visible entity.
+    pub entities: Vec<EntityView>,
+    /// Camera target.
+    pub camera: CameraView,
+    /// Heads-up display.
+    pub hud: HudView,
+    /// Effects and messages produced since the last snapshot.
+    pub events: Vec<EventView>,
+    /// Ids of speculative events a rollback withdrew.
+    pub cancelled_events: Vec<u32>,
+}
+
+/// One entity's transforms at the previous and the latest tick.
+#[derive(Clone, Debug, Deserialize, JsonSchema, PartialEq, Serialize)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
+pub struct EntityView {
+    /// Entity id (stable for the match).
+    pub id: u32,
+    /// What it is.
+    pub kind: EntityKind,
+    /// Content key: a bot key for bots, a weapon key for projectiles.
+    pub def_id: String,
+    /// Transform at `tick − 1`.
+    pub prev: Pose,
+    /// Transform at `tick`.
+    pub curr: Pose,
+    /// A rollback moved this entity this frame; the renderer smooths the jump.
+    pub corrected: bool,
+    /// Damage state (bots); `alive` for projectiles.
+    pub life: Life,
+    /// Opacity, `0..=1` (respawn fade).
+    pub opacity: f32,
+    /// Team, for bots.
+    pub team: Option<u8>,
+    /// Schema v2: the bot's mounted weapon, a key in `ContentPack.weapons`; `null` for an unarmed bot and for
+    /// projectiles. The renderer mounts that weapon's model on the shape.
+    pub mounted_weapon: Option<String>,
+    /// Schema v2: the state of the mounted weapon's image state machine, from which the renderer picks the
+    /// weapon's animation sequence; `null` for projectiles and for a bot with no mounted weapon.
+    pub image_state: Option<ImageStateName>,
+    /// Schema v3: the bot's remaining health, `maxDamage - damage` clamped to `0..=maxHealth` (the original's
+    /// `getDamageLevel` counts damage up to `maxDamage`); `0` for projectiles.
+    pub health: f32,
+    /// Schema v3: the bot definition's `maxDamage`, so a reader shows `health / maxHealth` without the content;
+    /// `0` for projectiles.
+    pub max_health: f32,
+    /// Schema v4: the bot's shape name, the text of its nameplate (`BotState.name`); empty for projectiles.
+    pub name: String,
+}
+
+/// Entity kinds the MVP draws.
+#[derive(Clone, Copy, Debug, Deserialize, JsonSchema, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum EntityKind {
+    /// A bot.
+    Bot,
+    /// A projectile.
+    Projectile,
+}
+
+/// Position and orientation.
+#[derive(Clone, Copy, Debug, Deserialize, JsonSchema, PartialEq, Serialize)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
+pub struct Pose {
+    /// Position.
+    pub position: Vec3,
+    /// Heading, radians (projectiles: of their velocity).
+    pub yaw: f32,
+    /// Elevation, radians (bots: aim; projectiles: of their velocity).
+    pub pitch: f32,
+}
+
+/// What the camera follows.
+#[derive(Clone, Copy, Debug, Deserialize, JsonSchema, PartialEq, Eq, Serialize)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
+pub struct CameraView {
+    /// Entity the camera follows: the active bot, then the followed projectile after the hand-off delay.
+    pub follow: Option<u32>,
+}
+
+/// Heads-up display values.
+#[derive(Clone, Debug, Deserialize, JsonSchema, PartialEq, Serialize)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
+pub struct HudView {
+    /// Turn phase.
+    pub phase: TurnPhase,
+    /// Turn number.
+    pub turn_num: u32,
+    /// Round number.
+    pub round_num: u32,
+    /// Round limit.
+    pub round_limit: u32,
+    /// Score limit.
+    pub score_limit: i32,
+    /// Client whose turn it is.
+    pub turn_client: Option<u8>,
+    /// Time left on the turn clock, if it runs.
+    pub clock_remaining_ms: Option<u32>,
+    /// Wind speed shown (`SetWind`).
+    pub wind_speed: u8,
+    /// Wind direction.
+    pub wind_direction: Vec3,
+    /// Charge of the active bot's weapon, `0..=1`.
+    pub power: f32,
+    /// Trajectory-aid ceiling of the local client (`SetMaxTrajectory`).
+    pub max_trajectory: f32,
+    /// Ammo of the active bot's mounted weapon.
+    pub ammo: Option<u16>,
+    /// Per-client scores.
+    pub clients: Vec<ClientScoreView>,
+    /// Team scores (sum of their clients').
+    pub team_scores: [i32; 2],
+    /// Winner once the match is over.
+    pub winner_team: Option<u8>,
+}
+
+/// One client's line on the scoreboard.
+#[derive(Clone, Copy, Debug, Deserialize, JsonSchema, PartialEq, Eq, Serialize)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
+pub struct ClientScoreView {
+    /// Client id.
+    pub id: u8,
+    /// Team.
+    pub team: u8,
+    /// Score.
+    pub score: i32,
+    /// Kills.
+    pub kills: u32,
+}
+
+/// One effect or message, tagged with its tick.
+#[derive(Clone, Debug, Deserialize, JsonSchema, PartialEq, Serialize)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
+pub struct EventView {
+    /// Event id, unique in the match; `cancelledEvents` refers to it.
+    pub id: u32,
+    /// Tick that produced it.
+    pub tick: u32,
+    /// The tick is confirmed; otherwise a rollback may cancel it.
+    pub confirmed: bool,
+    /// What happened.
+    pub event: GameEvent,
+}
+
+/// Effects and messages.
+#[derive(Clone, Debug, Deserialize, JsonSchema, PartialEq, Serialize)]
+#[serde(
+    tag = "kind",
+    rename_all = "camelCase",
+    rename_all_fields = "camelCase",
+    deny_unknown_fields
+)]
+pub enum GameEvent {
+    /// `StartTurn`: a turn's clock starts.
+    TurnStarted {
+        /// Turn number.
+        turn_num: u32,
+        /// Clock length.
+        turn_time_ms: u32,
+        /// Active client.
+        client_id: u8,
+    },
+    /// `sendClockEnding`.
+    ClockWarning,
+    /// A shot left the muzzle.
+    ShotFired {
+        /// Shooting bot.
+        bot_id: u32,
+        /// Weapon key.
+        weapon_id: String,
+    },
+    /// A projectile exploded.
+    Explosion {
+        /// Where.
+        position: Vec3,
+        /// Weapon key (selects the explosion effect).
+        weapon_id: String,
+    },
+    /// A bot took damage.
+    Damaged {
+        /// Bot.
+        bot_id: u32,
+        /// Amount applied.
+        amount: f32,
+        /// Damage type.
+        damage_type: String,
+    },
+    /// A bot died.
+    Killed {
+        /// Bot.
+        bot_id: u32,
+        /// Credited client, if any.
+        killer_client: Option<u8>,
+    },
+    /// A bot (re)spawned.
+    Spawned {
+        /// Bot.
+        bot_id: u32,
+        /// Where (teleport effect).
+        position: Vec3,
+    },
+    /// Wind changed (`SetWind`).
+    WindChanged {
+        /// New speed.
+        speed: u8,
+    },
+    /// The verdict (`Fim de jogo`).
+    GameOver {
+        /// Winning team.
+        winner_team: u8,
+    },
+}

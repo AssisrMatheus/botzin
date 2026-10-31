@@ -1,0 +1,43 @@
+// Run from odinlite: bun --eval "$(cat ../botzin/packages/codec/fixtures/generate.txt)"
+// Stub unrelated imports; serialization runs in odinlite's actual module.
+import { plugin } from 'bun';
+plugin({ name: 'reference-stubs', /**
+ *
+ * @param build
+ */
+setup(build) {
+  build.module('@odinlite/localization/messages', () => ({ exports: {
+    /**
+     *
+     */
+    backend_binary_input_required: () => 'binary', /**
+     *
+     */
+    backend_expected_content_type: () => 'content',
+    /**
+     *
+     */
+    backend_invalid_response_envelope: () => 'invalid', /**
+     *
+     */
+    backend_no_content_type: () => 'missing',
+    /**
+     *
+     */
+    backend_request_transport_operations: () => 'operation'
+  }, loader: 'object' }));
+  build.module('@odinlite/shared/log', () => ({ exports: { /**
+   *
+   */
+  describeLogFailure: () => '', logger: {} }, loader: 'object' }));
+}});
+const { msgpackTransformer } = await import(`${process.cwd()}/packages/backend/src/msgpack.ts`);
+const cases = [
+  ['null', null], ['primitives', { ok: true, text: 'olá', count: -33, fraction: 1.5 }],
+  ['bigint-zero', 0n], ['bigint-large', 123456789012345678901234567890n],
+  ['bigint-negative', -987654321098765432109876543210n], ['empty-map', new Map()],
+  ['empty-set', new Set()], ['empty-buffer', new ArrayBuffer(0)],
+  ['buffer', Uint8Array.from([0, 1, 128, 255]).buffer],
+  ['nested', new Map([['items', new Set([1n, 'x'])], [7, new Map([['data', Uint8Array.from([9, 8]).buffer]])]])]
+];
+console.log(JSON.stringify(cases.map(([name, value]) => ({ hex: Buffer.from(msgpackTransformer.serialize(value)).toString('hex'), name })), null, 2));

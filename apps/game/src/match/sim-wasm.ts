@@ -1,0 +1,426 @@
+// TypeScript side of the simulation module (T-059, ADR 0007): instantiates `packages/sim`'s WebAssembly, hands it
+// the content, the terrain and the match setup as bytes, and then only moves bytes: inputs in, snapshot bytes out.
+// No rule lives here (INV-STRUCTURE-005). No wasm-bindgen glue is involved.
+
+/** One confirmed tick's state hash, as 16 lower-case hex digits. */
+export type ConfirmedHash = { readonly hash: string; readonly tick: number };
+
+/** What a rollback session reports about itself. `desyncTick` is 0 while the peers agree on every checkpoint. */
+export type NetStats = {
+  readonly confirmedTick: number;
+  readonly delay: number;
+  readonly delayChanges: number;
+  readonly desyncTick: number;
+  readonly maxDelay: number;
+  readonly maxDepth: number;
+  readonly predicted: number;
+  readonly received: number;
+  readonly rejected: number;
+  readonly resimulated: number;
+  readonly rollbacks: number;
+  readonly stalls: number;
+  readonly tick: number;
+};
+
+/** The step code that means "cannot advance yet", which is not a failure. */
+const STALLED = 10;
+
+/** What the lobby hands the module: documents it parses itself. */
+export type SimDocuments = {
+  /** The content pack JSON. */
+  readonly content: string;
+  /** The match setup JSON (`mapId`, `seed`, `settings`, `clients`). */
+  readonly setup: string;
+  /**
+   * The original DTS files of the map's statics as one MessagePack map (`encodeShapeBlob`); without it the statics
+   * are not collided with (T-064).
+   */
+  readonly shapes?: Uint8Array;
+  /** The `.ter` file. */
+  readonly terrain: Uint8Array;
+};
+
+/** Indicates that the module refused to start the match; `reason` is `botzin_sim_error`'s code. */
+export class SimCreateError extends Error {
+  readonly code = 'sim-create' as const;
+  readonly name = 'SimCreateError';
+
+  /** Creates the failure from the Rust code (1 content, 2 content invalid, 3 terrain, 4 setup, 5 setup rule). */
+  constructor(readonly reason: number) {
+    super(`the simulation refused to start (code ${String(reason)})`);
+  }
+}
+
+/** Indicates that the module lacks an export, or an export returned something that is not a number. */
+export class SimExportError extends Error {
+  readonly code = 'sim-export' as const;
+  readonly name = 'SimExportError';
+
+  /** Creates the failure for one export name. */
+  constructor(readonly exportName: string) {
+    super(
+      `WebAssembly export ${exportName} is missing or returned a non-number`
+    );
+  }
+}
+
+/**
+ * Indicates that a step, a received message or a snapshot failed; `reason` is the Rust code (6 inputs, 7 tick,
+ * 8 snapshot, 9 none, 11 peer message, 12 wrong kind of session).
+ */
+export class SimStepError extends Error {
+  readonly code = 'sim-step' as const;
+  readonly name = 'SimStepError';
+
+  /** Creates the failure from the Rust code. */
+  constructor(
+    readonly what: 'receive' | 'snapshot' | 'step',
+    readonly reason: number
+  ) {
+    super(`the simulation ${what} failed (code ${String(reason)})`);
+  }
+}
+
+/** Narrows an export to a callable over numbers. */
+const isWasmFunction = (
+  value: unknown
+): value is (...args: number[]) => unknown => typeof value === 'function';
+
+/** Instantiates the simulation module from its bytes and returns its API. */
+export const loadSimWasm = async (bytes: BufferSource) => {
+  const { exports } = await WebAssembly.instantiate(
+    await WebAssembly.compile(bytes)
+  );
+  const { memory } = exports;
+
+  if (!(memory instanceof WebAssembly.Memory)) {
+    return new SimExportError('memory');
+  }
+
+  /** Calls an export and returns whatever it returns; a missing export throws for the enclosing `try`. */
+  const invoke = (name: string, ...args: number[]) => {
+    const exported = exports[name];
+
+    if (!isWasmFunction(exported)) {
+      throw new SimExportError(name);
+    }
+
+    return exported(...args);
+  };
+
+  /** Calls a numeric export; a non-number result throws for the enclosing `try`. */
+  const must = (name: string, ...args: number[]) => {
+    const result = invoke(name, ...args);
+
+    if (typeof result !== 'number') {
+      throw new SimExportError(name);
+    }
+
+    return result;
+  };
+
+  /** Copies bytes into a fresh module buffer; the caller frees it with `botzin_sim_dealloc`. */
+  const put = (data: Uint8Array) => {
+    const pointer = must('botzin_sim_alloc', data.length);
+
+    new Uint8Array(memory.buffer, pointer, data.length).set(data);
+
+    return { length: data.length, pointer };
+  };
+
+  /** Frees a buffer made by `put`. */
+  const release = (buffer: { length: number; pointer: number }) => {
+    invoke('botzin_sim_dealloc', buffer.pointer, buffer.length);
+  };
+
+  /**
+   * Creates a session with the export `creator` (`botzin_sim_create`, or `botzin_net_create` with the local client id
+   * as `extra`) and returns its handle, or the failure. With `shapes`, the `_with_shapes` export of the same name
+   * takes the blob after the setup.
+   */
+  const open = (
+    creator: string,
+    { content, setup, shapes, terrain }: SimDocuments,
+    extra: readonly number[]
+  ) => {
+    const encoder = new TextEncoder();
+    const buffers = [
+      put(encoder.encode(content)),
+      put(terrain),
+      put(encoder.encode(setup)),
+      ...(shapes === undefined ? [] : [put(shapes)])
+    ];
+
+    try {
+      const handle = must(
+        shapes === undefined ? creator : `${creator}_with_shapes`,
+        ...buffers.flatMap((buffer) => [buffer.pointer, buffer.length]),
+        ...extra
+      );
+      const reason = must('botzin_sim_error', handle);
+
+      if (reason !== 0) {
+        invoke('botzin_sim_free', handle);
+
+        return new SimCreateError(reason);
+      }
+
+      return handle;
+    } catch (error) {
+      return error instanceof Error ? error : new Error(String(error));
+    } finally {
+      for (const buffer of buffers) {
+        release(buffer);
+      }
+    }
+  };
+
+  /** What both kinds of session offer: the tick, the snapshot and the release. */
+  const common = (handle: number) => {
+    const tickMs = must('botzin_sim_tick_ms', handle);
+
+    /** The latest simulated tick. */
+    const tick = () => must('botzin_sim_tick', handle);
+
+    /**
+     * Writes the snapshot of the latest tick with the tick fraction `alpha` and returns a copy of its bytes (a
+     * copy, so a later growth of linear memory cannot invalidate them).
+     */
+    const snapshot = (alpha: number) => {
+      const reason = must('botzin_sim_snapshot', handle, alpha);
+
+      if (reason !== 0) {
+        return new SimStepError('snapshot', reason);
+      }
+
+      const pointer = must('botzin_sim_snapshot_ptr', handle);
+      const length = must('botzin_sim_snapshot_len', handle);
+
+      return new Uint8Array(memory.buffer.slice(pointer, pointer + length));
+    };
+
+    /** Releases the match. The session must not be used afterwards. */
+    const free = () => {
+      invoke('botzin_sim_free', handle);
+    };
+
+    return { free, snapshot, tick, tickMs };
+  };
+
+  /** Starts a local match; the session it returns owns the module's handle until `free`. */
+  const createSession = (documents: SimDocuments) => {
+    const handle = open('botzin_sim_create', documents, []);
+
+    if (handle instanceof Error) {
+      return handle;
+    }
+
+    /**
+     * Advances one tick. `inputs` is one MessagePack `TickInputs` for `tick() + 1`; without it the module steps with
+     * neutral inputs.
+     */
+    const step = (inputs?: Uint8Array) => {
+      const buffer = inputs === undefined ? undefined : put(inputs);
+
+      try {
+        const reason = must(
+          'botzin_sim_step',
+          handle,
+          buffer?.pointer ?? 0,
+          buffer?.length ?? 0
+        );
+
+        return reason === 0 ? undefined : new SimStepError('step', reason);
+      } finally {
+        if (buffer !== undefined) {
+          release(buffer);
+        }
+      }
+    };
+
+    return { ...common(handle), step };
+  };
+
+  /** Reads `count` `u32` words the module wrote (`botzin_net_stats` or `botzin_net_hashes`), as a copy. */
+  const words = (handle: number, which: number, count: number) => {
+    const pointer = must('botzin_net_words_ptr', handle, which);
+
+    return new Uint32Array(memory.buffer.slice(pointer, pointer + count * 4));
+  };
+
+  /**
+   * Starts a rollback session for the client `localClient` of a two-client setup (ADR 0006, ADR 0010). The shell
+   * calls `step` with the local input, `receive` with each message the other peer sent and `outgoing` for what to
+   * send; prediction, rollback, delay and the confirmed hashes are the module's. `nowMs` is a monotonic clock in
+   * whole milliseconds, which only the module's delay controller reads.
+   */
+  const createNetSession = (documents: SimDocuments, localClient: number) => {
+    const handle = open('botzin_net_create', documents, [localClient]);
+
+    if (handle instanceof Error) {
+      return handle;
+    }
+
+    /** Whole milliseconds as the unsigned 32-bit number the module takes. */
+    const clock = (nowMs: number) => Math.trunc(nowMs) >>> 0;
+
+    /** Whether the next `step` would run a tick; false while the window is full or the limit is reached. */
+    const ready = () => must('botzin_net_ready', handle) === 1;
+
+    /**
+     * Runs one tick with the local player's input (one MessagePack `TickInputs`; its tick label is ignored), or
+     * reports `'stalled'` when the module cannot advance yet.
+     */
+    const step = (nowMs: number, inputs?: Uint8Array) => {
+      const buffer = inputs === undefined ? undefined : put(inputs);
+
+      try {
+        const reason = must(
+          'botzin_net_step',
+          handle,
+          clock(nowMs),
+          buffer?.pointer ?? 0,
+          buffer?.length ?? 0
+        );
+
+        if (reason === STALLED) {
+          return 'stalled' as const;
+        }
+
+        return reason === 0
+          ? ('advanced' as const)
+          : new SimStepError('step', reason);
+      } finally {
+        if (buffer !== undefined) {
+          release(buffer);
+        }
+      }
+    };
+
+    /** Hands over one message from the other peer; a damaged message is dropped and returned as the failure. */
+    const receive = (nowMs: number, message: Uint8Array) => {
+      const buffer = put(message);
+
+      try {
+        const reason = must(
+          'botzin_net_receive',
+          handle,
+          clock(nowMs),
+          buffer.pointer,
+          buffer.length
+        );
+
+        return reason === 0 ? undefined : new SimStepError('receive', reason);
+      } finally {
+        release(buffer);
+      }
+    };
+
+    /** The message to send to the other peer now, or undefined when there is nothing to say. */
+    const outgoing = (nowMs: number) => {
+      const reason = must('botzin_net_outgoing', handle, clock(nowMs));
+
+      if (reason !== 0) {
+        return new SimStepError('step', reason);
+      }
+
+      const length = must('botzin_net_outgoing_len', handle);
+
+      if (length === 0) {
+        return undefined;
+      }
+
+      const pointer = must('botzin_net_outgoing_ptr', handle);
+
+      return new Uint8Array(memory.buffer.slice(pointer, pointer + length));
+    };
+
+    /** The session's counters, read from the words `botzin_net_stats` writes (its doc comment gives the order). */
+    const stats = (): NetStats => {
+      const [
+        tick = 0,
+        confirmedTick = 0,
+        delay = 0,
+        rollbacks = 0,
+        resimulated = 0,
+        maxDepth = 0,
+        stalls = 0,
+        predicted = 0,
+        received = 0,
+        rejected = 0,
+        delayChanges = 0,
+        maxDelay = 0,
+        desyncTick = 0
+      ] = words(handle, 0, must('botzin_net_stats', handle));
+
+      return {
+        confirmedTick,
+        delay,
+        delayChanges,
+        desyncTick,
+        maxDelay,
+        maxDepth,
+        predicted,
+        received,
+        rejected,
+        resimulated,
+        rollbacks,
+        stalls,
+        tick
+      };
+    };
+
+    /** The state hash of every confirmed tick from `fromTick` on, oldest first. */
+    const hashes = (fromTick = 0): readonly ConfirmedHash[] => {
+      const count = must('botzin_net_hashes', handle, fromTick);
+      const values = words(handle, 1, count);
+
+      return Array.from({ length: Math.floor(count / 3) }, (_, row) => ({
+        hash: `${(values[row * 3 + 2] ?? 0).toString(16).padStart(8, '0')}${(
+          values[row * 3 + 1] ?? 0
+        )
+          .toString(16)
+          .padStart(8, '0')}`,
+        tick: values[row * 3] ?? 0
+      }));
+    };
+
+    /** Stops the module from simulating beyond `tick` (0 lifts the limit). */
+    const limit = (tick: number) => {
+      must('botzin_net_set_limit', handle, tick);
+    };
+
+    /** Tells the module the other peer left. */
+    const peerLeft = () => {
+      const reason = must('botzin_net_peer_left', handle);
+
+      return reason === 0 ? undefined : new SimStepError('step', reason);
+    };
+
+    return {
+      ...common(handle),
+      hashes,
+      limit,
+      outgoing,
+      peerLeft,
+      ready,
+      receive,
+      stats,
+      step
+    };
+  };
+
+  return { createNetSession, createSession, ok: true as const };
+};
+
+/** A rollback session: the success value of `createNetSession`. */
+export type NetSession = Exclude<
+  ReturnType<SimModule['createNetSession']>,
+  Error
+>;
+
+/** The loaded module: the success value of `loadSimWasm`. */
+export type SimModule = Exclude<Awaited<ReturnType<typeof loadSimWasm>>, Error>;
+
+/** A running match session: the success value of `createSession`. */
+export type SimSession = Exclude<ReturnType<SimModule['createSession']>, Error>;

@@ -1,0 +1,14 @@
+{
+  "name": "@botzin/game-schema",
+  "private": true,
+  "description": "MVP content, state, input and render-snapshot schemas generated from Rust types (T-044, ADR 0011)",
+  "devDependencies": {
+    "@botzin/rust-gate": "workspace:*"
+  },
+  "scripts": {
+    "lint": "rust-gate lint",
+    "lint:fix": "rust-gate format",
+    "test": "rust-gate test",
+    "typecheck": "rust-gate typecheck"
+  }
+}

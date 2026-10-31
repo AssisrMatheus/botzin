@@ -1,0 +1,15 @@
+{
+  "description": "Scans package scripts, git hooks, lint-staged and tool sources for POSIX-only constructs (T-025)",
+  "devDependencies": {
+    "@botzin/rust-gate": "workspace:*"
+  },
+  "name": "@botzin/portability-scan",
+  "private": true,
+  "scripts": {
+    "lint": "rust-gate lint",
+    "start": "rust-gate cargo run --locked --quiet --package botzin-portability-scan --",
+    "test": "rust-gate test",
+    "typecheck": "rust-gate typecheck"
+  },
+  "type": "module"
+}

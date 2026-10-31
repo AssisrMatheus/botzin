@@ -1,0 +1,408 @@
+//! The command line of `asset-pack`: parses arguments, runs the pack, prints one report.
+//!
+//! All logic lives in the `asset_pack` library so it is unit-tested natively.
+
+use std::io::{self, Write};
+use std::path::{Path, PathBuf};
+use std::process::ExitCode;
+
+use asset_pack::outcome::{Entry, Outcome};
+use asset_pack::plan::Citation;
+use asset_pack::produce::{AssetHeaders, Context, DtsToGltf, produce};
+use asset_pack::report::{Summary, render};
+use asset_pack::{Layout, Resolved, compare, encode_ktx2, ktx_pack, resolve};
+use botzin_log::{Value, logger};
+
+/// Usage text printed for `--help` and after an argument error.
+const HELP: &str = "\
+# asset-pack: the MVP asset pack (T-060)
+
+synopsis: asset-pack [build|list|encoders|lighting] [--root <repo>] [--out <path>] [--input <file>] [--ktx <path>]
+
+- build           (default) resolve every asset the MVP names, convert what the renderer cannot load, check each
+                  output, print the table and one PASS or FAIL line
+- encoders        compare the candidate image and audio encoders over the pack's files (README: Encoder choice);
+                  external ones (ffmpeg, avifenc) are used when on PATH; scratch is under the output root
+- list            resolve only: print every asset with its citation, write nothing
+- lighting        decode a world_1 mission-lighting cache's 5-bit terrain PNG; requires --input and --out
+- --root <repo>   repository root (default: found from the current directory)
+- --out <dir>     output root (default: work/converted); refused outside work/
+- --ktx <path>    KTX-Software 4.4.2 executable (default: ktx on PATH)
+
+Roots: mission world_1, datablocks Bot01Shape and SingleCannon. Reads work/scripts/decompiled and work/assets.
+Shapes are converted by tooling/dts-to-gltf through pnpm (needs `pnpm install` done); images become WebP, Ogg is
+copied, MV is decoded by tooling/asset-headers (T-013), DIF waits on T-012. Last line of output is PASS or FAIL.
+Exit code 0 on PASS, 1 on FAIL, 2 on a usage or I/O error.
+Diagnostics go to stderr through botzin-log (docs/architecture/logging.md): BOTZIN_LOG=info or =debug shows them.
+";
+
+/// What the command line asked for.
+enum Request {
+    /// Print the usage text.
+    Help,
+    /// Run a command.
+    Run {
+        /// `build` or `list`.
+        command: String,
+        /// Repository root override.
+        root: Option<PathBuf>,
+        /// Output root override.
+        out: Option<PathBuf>,
+        /// KTX-Software executable override.
+        ktx: Option<PathBuf>,
+        /// Input mission-lighting cache for `lighting`.
+        input: Option<PathBuf>,
+    },
+}
+
+/// Parses the arguments after the program name; `Err` carries the message to print.
+fn parse_args(args: impl Iterator<Item = String>) -> Result<Request, String> {
+    let (mut command, mut root, mut out, mut ktx, mut input) = (None, None, None, None, None);
+    let mut args = args;
+    while let Some(arg) = args.next() {
+        match arg.as_str() {
+            "--help" | "-h" => return Ok(Request::Help),
+            "--root" => root = Some(args.next().ok_or("--root needs a directory")?.into()),
+            "--out" => out = Some(args.next().ok_or("--out needs a directory")?.into()),
+            "--ktx" => ktx = Some(args.next().ok_or("--ktx needs an executable path")?.into()),
+            "--input" => input = Some(args.next().ok_or("--input needs a file")?.into()),
+            "build" | "list" | "encoders" | "lighting" if command.is_none() => command = Some(arg),
+            other => return Err(format!("unknown argument: {other}")),
+        }
+    }
+    Ok(Request::Run {
+        command: command.unwrap_or_else(|| "build".to_owned()),
+        root,
+        out,
+        ktx,
+        input,
+    })
+}
+
+/// The repository root: the nearest ancestor of `start` that holds `pnpm-workspace.yaml`.
+fn find_repo_root(start: &Path) -> Option<PathBuf> {
+    start
+        .ancestors()
+        .find(|directory| directory.join("pnpm-workspace.yaml").is_file())
+        .map(Path::to_path_buf)
+}
+
+/// Runs the tool and returns its exit code, or an I/O error from writing the report.
+fn run() -> io::Result<ExitCode> {
+    let mut out = io::stdout().lock();
+    let (command, root, output, ktx, input) = match parse_args(std::env::args().skip(1)) {
+        Ok(Request::Help) => {
+            write!(out, "{HELP}")?;
+            return Ok(ExitCode::SUCCESS);
+        }
+        Ok(Request::Run {
+            command,
+            root,
+            out,
+            ktx,
+            input,
+        }) => (command, root, out, ktx, input),
+        Err(message) => {
+            logger::error("asset-pack", "bad arguments", &[message.as_str().into()]);
+            writeln!(io::stderr().lock(), "{message}\n\n{HELP}")?;
+            return Ok(ExitCode::from(2));
+        }
+    };
+    let cwd = std::env::current_dir()?;
+    let root = root.map_or_else(
+        || find_repo_root(&cwd).unwrap_or_else(|| cwd.clone()),
+        |r| cwd.join(r),
+    );
+    if command == "lighting" {
+        let result = lighting(&root, input.as_deref(), output.as_deref());
+        return match result {
+            Ok(message) => {
+                writeln!(out, "# asset-pack lighting\n\n{message}\n\nPASS lighting")?;
+                Ok(ExitCode::SUCCESS)
+            }
+            Err(message) => {
+                writeln!(out, "# asset-pack lighting\n\nFAIL lighting: {message}")?;
+                Ok(ExitCode::from(1))
+            }
+        };
+    }
+    let layout = match Layout::new(&root, output.map(|path| cwd.join(path)).as_deref()) {
+        Ok(layout) => layout,
+        Err(error) => {
+            writeln!(out, "FAIL asset-pack: {error}")?;
+            return Ok(ExitCode::from(2));
+        }
+    };
+    logger::info(
+        "asset-pack",
+        "resolving",
+        &[Value::Map(vec![
+            ("command".to_owned(), command.as_str().into()),
+            (
+                "scripts".to_owned(),
+                layout.scripts.display().to_string().into(),
+            ),
+            (
+                "assets".to_owned(),
+                layout.assets.display().to_string().into(),
+            ),
+        ])],
+    );
+    let resolved = match resolve(&layout) {
+        Ok(resolved) => resolved,
+        Err(error) => {
+            logger::error(
+                "asset-pack",
+                "resolve failed",
+                &[error.to_string().as_str().into()],
+            );
+            writeln!(out, "FAIL asset-pack: {error}")?;
+            return Ok(ExitCode::from(2));
+        }
+    };
+    if command == "list" {
+        return list(&mut out, &resolved);
+    }
+    let ktx = ktx.unwrap_or_else(|| PathBuf::from(if cfg!(windows) { "ktx.exe" } else { "ktx" }));
+    if let Err(error) = encode_ktx2::check_version(&ktx) {
+        writeln!(
+            out,
+            "FAIL asset-pack: KTX-Software 4.4.2 required; install the official release or pass --ktx: {error}"
+        )?;
+        return Ok(ExitCode::from(2));
+    }
+    if command == "encoders" {
+        return encoders(&mut out, &layout, &resolved, &ktx);
+    }
+    build(&mut out, &layout, &resolved, &ktx)
+}
+
+/// Decode the cache to a PNG under work; the pixels remain raw five-bit lumels.
+fn lighting(root: &Path, input: Option<&Path>, output: Option<&Path>) -> Result<String, String> {
+    let input = input.ok_or("lighting requires --input")?;
+    let output = output.ok_or("lighting requires --out")?;
+    let work = root
+        .join("work")
+        .canonicalize()
+        .map_err(|error| error.to_string())?;
+    let parent = output
+        .parent()
+        .ok_or("output needs a parent directory")?
+        .canonicalize()
+        .map_err(|error| error.to_string())?;
+    if !parent.starts_with(&work) {
+        return Err("output must be under work/".into());
+    }
+    let input = input.canonicalize().map_err(|error| error.to_string())?;
+    if !input.starts_with(&work) {
+        return Err("input must be a copy under work/".into());
+    }
+    if output
+        .symlink_metadata()
+        .is_ok_and(|metadata| metadata.file_type().is_symlink())
+    {
+        return Err("output must not be a symlink".into());
+    }
+    let data = std::fs::read(&input).map_err(|error| error.to_string())?;
+    let image = asset_pack::lighting::terrain_lumels(&data)?;
+    if output
+        .extension()
+        .is_some_and(|extension| extension == "rgb5551")
+    {
+        std::fs::write(output, asset_pack::lighting::terrain_rgb5551(&image))
+            .map_err(|error| error.to_string())?;
+    } else if output
+        .extension()
+        .is_some_and(|extension| extension == "webp")
+    {
+        image
+            .save_with_format(output, image::ImageFormat::WebP)
+            .map_err(|error| error.to_string())?;
+    } else {
+        image
+            .save_with_format(output, image::ImageFormat::Png)
+            .map_err(|error| error.to_string())?;
+    }
+    if output
+        .extension()
+        .is_some_and(|extension| extension == "webp")
+    {
+        let check = image::open(output)
+            .map_err(|error| error.to_string())?
+            .into_rgb8();
+        if check != image {
+            return Err("encoded lightmap did not round-trip losslessly".into());
+        }
+    }
+    Ok(format!(
+        "input: {}\noutput: {}\nterrain: 512×512 RGB, five-bit channels",
+        input.display(),
+        output.display()
+    ))
+}
+
+/// Prints every asset with its citation and the chain of datablocks it was reached through.
+fn list(out: &mut impl Write, resolved: &Resolved) -> io::Result<ExitCode> {
+    for asset in &resolved.plan.assets {
+        writeln!(
+            out,
+            "{} {} <- {} via {}",
+            asset.kind.label(),
+            asset.source.as_deref().unwrap_or(&asset.install_path),
+            asset
+                .cites
+                .first()
+                .map(Citation::render)
+                .unwrap_or_default(),
+            asset.via.join(" > ")
+        )?;
+    }
+    writeln!(
+        out,
+        "PASS asset-pack: listed {} assets",
+        resolved.plan.assets.len()
+    )?;
+    Ok(ExitCode::SUCCESS)
+}
+
+/// Prints the encoder comparison tables for the pack's images and sounds.
+fn encoders(
+    out: &mut impl Write,
+    layout: &Layout,
+    resolved: &Resolved,
+    ktx: &Path,
+) -> io::Result<ExitCode> {
+    let scratch = layout.out.join(".asset-pack-encoder-scratch");
+    std::fs::create_dir_all(&scratch)?;
+    let entries: Vec<Entry> = resolved
+        .plan
+        .assets
+        .iter()
+        .map(|asset| Entry {
+            asset: asset.clone(),
+            outcome: Outcome::Absent,
+        })
+        .collect();
+    writeln!(
+        out,
+        "## Images (bytes)\n\n{}",
+        compare::images(&layout.assets, &scratch, &entries)
+    )?;
+    writeln!(out, "## KTX2 images (bytes)\n")?;
+    for asset in resolved
+        .plan
+        .assets
+        .iter()
+        .filter(|asset| asset.kind == asset_pack::paths::Kind::Image)
+    {
+        let Some(source) = asset.source.as_deref() else {
+            continue;
+        };
+        let path = asset_pack::paths::os_path(&layout.assets, source);
+        let bytes = std::fs::read(&path)?;
+        let raw = Path::new(source)
+            .file_stem()
+            .is_some_and(|name| name.eq_ignore_ascii_case("water2"));
+        let repeat = !source.to_ascii_lowercase().contains("/skies/");
+        match encode_ktx2::encode(
+            ktx,
+            &bytes,
+            encode_ktx2::Settings { raw, repeat },
+            &scratch.join("ktx"),
+        ) {
+            Ok(Some((encoded, psnr))) => {
+                writeln!(out, "{source}: {} bytes, PSNR {psnr:.2} dB", encoded.len())?;
+            }
+            Ok(None) => {
+                let reason =
+                    encode_ktx2::fallback_reason(&bytes).unwrap_or("source cannot be decoded");
+                writeln!(out, "{source}: WebP fallback ({reason})")?;
+            }
+            Err(error) => {
+                writeln!(out, "FAIL asset-pack: {source}: {error}")?;
+                return Ok(ExitCode::FAILURE);
+            }
+        }
+    }
+    writeln!(
+        out,
+        "## Sounds (bytes)\n\n{}",
+        compare::sounds(&layout.assets, &scratch, &entries)
+    )?;
+    std::fs::remove_dir_all(&scratch)?;
+    writeln!(
+        out,
+        "PASS asset-pack: compared encoders on {} assets",
+        entries.len()
+    )?;
+    Ok(ExitCode::SUCCESS)
+}
+
+/// Produces and checks every asset, prints the report, and maps the verdict to an exit code.
+fn build(
+    out: &mut impl Write,
+    layout: &Layout,
+    resolved: &Resolved,
+    ktx: &Path,
+) -> io::Result<ExitCode> {
+    let tool = DtsToGltf {
+        root: layout.root.clone(),
+    };
+    let movies = AssetHeaders {
+        root: layout.root.clone(),
+    };
+    let context = Context {
+        root: &layout.root,
+        assets: &layout.assets,
+        out: &layout.out,
+        shapes: &tool,
+        movies: &movies,
+    };
+    match produce(&context, &resolved.plan) {
+        Ok(entries) => {
+            let summary = Summary::of(&entries, resolved.statics, resolved.fixture_statics);
+            let ktx_report = match ktx_pack::build(
+                ktx,
+                &layout.assets,
+                &layout.out,
+                &layout.out.join(".asset-pack-ktx-scratch"),
+                &entries,
+            ) {
+                Ok(report) => report,
+                Err(error) => {
+                    writeln!(out, "FAIL asset-pack: KTX2: {error}")?;
+                    return Ok(ExitCode::FAILURE);
+                }
+            };
+            writeln!(out, "## KTX2: {} image bytes\n", ktx_report.bytes)?;
+            for line in ktx_report.lines {
+                writeln!(out, "- {line}")?;
+            }
+            write!(out, "{}", render(&entries, &summary))?;
+            logger::info(
+                "asset-pack",
+                if summary.passed() { "passed" } else { "failed" },
+                &[],
+            );
+            Ok(if summary.passed() {
+                ExitCode::SUCCESS
+            } else {
+                ExitCode::FAILURE
+            })
+        }
+        Err(error) => {
+            logger::error(
+                "asset-pack",
+                "run failed",
+                &[error.to_string().as_str().into()],
+            );
+            writeln!(out, "FAIL asset-pack: {error}")?;
+            Ok(ExitCode::from(2))
+        }
+    }
+}
+
+/// Runs the command line: maps a failure to write the report onto exit code 2.
+pub(crate) fn main() -> ExitCode {
+    run().unwrap_or(ExitCode::from(2))
+}

@@ -1,0 +1,6 @@
+# Let nested tools rediscover this linked worktree instead of inheriting
+# repository-local paths exported by the parent Git hook.
+unset $(git rev-parse --local-env-vars)
+
+pnpm typecheck
+pnpm exec lint-staged

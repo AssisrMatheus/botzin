@@ -1,0 +1,33 @@
+[package]
+name = "botzin-trace-capture"
+default-run = "trace-capture"
+version = "0.1.0"
+description = "Debugger-based original projectile trace capture"
+edition.workspace = true
+publish.workspace = true
+rust-version.workspace = true
+
+[lib]
+name = "trace_capture"
+
+[[bin]]
+name = "trace-capture"
+path = "src/main.rs"
+test = false
+
+[[bin]]
+name = "trace-events"
+path = "src/events_main.rs"
+test = false
+
+[[bin]]
+name = "trace-moves"
+path = "src/moves_main.rs"
+test = false
+
+[dependencies]
+sha2 = "0.10.9"
+thiserror = "2.0.18"
+
+[lints]
+workspace = true

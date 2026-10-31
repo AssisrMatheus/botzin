@@ -1,0 +1,1272 @@
+{
+  "$id": "https://botzin.local/schema/state.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "MatchState",
+  "description": "One match.",
+  "type": "object",
+  "properties": {
+    "bots": {
+      "description": "Every bot entity, parked ones included.",
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/BotState"
+      }
+    },
+    "clients": {
+      "description": "Every client that joined the match, dropped ones included (their score still counts).",
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/ClientState"
+      }
+    },
+    "contentVersion": {
+      "description": "The content pack this state runs against.",
+      "type": "string"
+    },
+    "limits": {
+      "description": "Limits computed at mission load.",
+      "$ref": "#/$defs/MatchLimits"
+    },
+    "mapId": {
+      "description": "Map key in `ContentPack.maps`.",
+      "type": "string"
+    },
+    "nextEntityId": {
+      "description": "Next entity id to assign; ids are never reused within a match.",
+      "type": "integer",
+      "format": "uint32",
+      "minimum": 0
+    },
+    "playingOrder": {
+      "description": "`PlayingClients`: client ids in turn order, built once per match.",
+      "type": "array",
+      "items": {
+        "type": "integer",
+        "format": "uint8",
+        "maximum": 255,
+        "minimum": 0
+      }
+    },
+    "projectiles": {
+      "description": "Projectiles in flight.",
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/ProjectileState"
+      }
+    },
+    "rng": {
+      "description": "Seeded random streams.",
+      "$ref": "#/$defs/RngState"
+    },
+    "runStage": {
+      "description": "`$Game::RunStage`.",
+      "$ref": "#/$defs/RunStage"
+    },
+    "schedules": {
+      "description": "Pending scheduled events.",
+      "$ref": "#/$defs/Schedules"
+    },
+    "schemaVersion": {
+      "description": "Version of this schema.",
+      "type": "integer",
+      "format": "uint32",
+      "minimum": 0
+    },
+    "settings": {
+      "description": "Lobby options, fixed once the match runs.",
+      "$ref": "#/$defs/MatchSettings"
+    },
+    "spawnUse": {
+      "description": "Per spawn sphere (map order): times any client spawned there.",
+      "type": "array",
+      "items": {
+        "type": "integer",
+        "format": "uint32",
+        "minimum": 0
+      }
+    },
+    "teamMix": {
+      "description": "Spawn on any team's sphere (`$Game::TeamMix`), rolled once per match.",
+      "type": "boolean"
+    },
+    "tick": {
+      "description": "Ticks since mission load. Simulation time is `tick × ruleset.tickMs`.",
+      "type": "integer",
+      "format": "uint32",
+      "minimum": 0
+    },
+    "turn": {
+      "description": "The turn loop.",
+      "$ref": "#/$defs/TurnState"
+    },
+    "wind": {
+      "description": "Current wind.",
+      "$ref": "#/$defs/WindState"
+    },
+    "winnerTeam": {
+      "description": "Winning team once the verdict is reached.",
+      "type": ["integer", "null"],
+      "format": "uint8",
+      "maximum": 255,
+      "minimum": 0
+    }
+  },
+  "additionalProperties": false,
+  "required": [
+    "schemaVersion",
+    "contentVersion",
+    "mapId",
+    "tick",
+    "rng",
+    "settings",
+    "runStage",
+    "turn",
+    "schedules",
+    "limits",
+    "teamMix",
+    "wind",
+    "playingOrder",
+    "clients",
+    "spawnUse",
+    "bots",
+    "projectiles",
+    "nextEntityId"
+  ],
+  "$defs": {
+    "ActionPlayback": {
+      "description": "The server action thread and the state used to select its next sequence (`bin:0x4a4ff0`).",
+      "type": "object",
+      "properties": {
+        "action": {
+          "description": "The current action index (`Player+0x8a8`); 511 is the null action.",
+          "type": "integer",
+          "format": "uint16",
+          "maximum": 65535,
+          "minimum": 0
+        },
+        "animate": {
+          "description": "Whether the server advances the action thread.",
+          "type": "boolean"
+        },
+        "contactTicks": {
+          "description": "Consecutive updates without traction contact.",
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "delay": {
+          "description": "Object updates before another action may be picked.",
+          "type": "integer",
+          "format": "int32"
+        },
+        "falling": {
+          "description": "Falling flag from `updateMove`.",
+          "type": "boolean"
+        },
+        "forward": {
+          "description": "Whether the current action runs forward.",
+          "type": "boolean"
+        },
+        "hold": {
+          "description": "The action is held at its endpoint.",
+          "type": "boolean"
+        },
+        "idleCountdown": {
+          "description": "Updates left before the player counts as idle (`Player+0x82c`, set to 4 by the stop-moving callback `bin:0x4a2e60`,\ncounted down once per update by `Player::processTick` `bin:0x4b0712..0x4b0725`, cleared by `bin:0x4a2df0`).",
+          "type": "integer",
+          "format": "uint32",
+          "default": 0,
+          "minimum": 0
+        },
+        "jumping": {
+          "description": "Jumping flag from `updateMove`.",
+          "type": "boolean"
+        },
+        "pendingMoving": {
+          "description": "The last `setImageMovingState(slot, flag)` call of this update (`bin:0x4d1e10`), not yet applied to the mounted\nimage: `Some(true)` from `bin:0x4a2df0`, `Some(false)` when the idle countdown ends.",
+          "type": ["boolean", "null"],
+          "default": null
+        },
+        "position": {
+          "description": "Position of the active sequence, excluding any transition position.",
+          "type": "number",
+          "format": "float"
+        },
+        "sequence": {
+          "description": "The active shape sequence index.",
+          "type": "integer",
+          "format": "uint16",
+          "maximum": 65535,
+          "minimum": 0
+        },
+        "timeScale": {
+          "description": "Signed thread playback rate.",
+          "type": "number",
+          "format": "float"
+        },
+        "transitionDuration": {
+          "description": "Transition duration in seconds.",
+          "type": "number",
+          "format": "float"
+        },
+        "transitionPosition": {
+          "description": "Transition progress returned by `getPos` while a transition is active.",
+          "type": "number",
+          "format": "float"
+        },
+        "transitioning": {
+          "description": "Whether a transition is active.",
+          "type": "boolean"
+        },
+        "wait": {
+          "description": "The action waits until it reaches its endpoint.",
+          "type": "boolean"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "action",
+        "sequence",
+        "position",
+        "transitionPosition",
+        "transitionDuration",
+        "transitioning",
+        "timeScale",
+        "delay",
+        "animate",
+        "forward",
+        "wait",
+        "hold",
+        "contactTicks",
+        "falling",
+        "jumping"
+      ]
+    },
+    "ActionPose": {
+      "description": "Which `root` and `look` sequence pair a bot's action thread plays (T-086 (a)).",
+      "oneOf": [
+        {
+          "description": "`root` (a cyclic 150-key idle loop of 10.0333 s) and `look`: the pose after spawn and after\n`Player::setNormalAnim` (`script:base/server/player.cs:1517`).",
+          "type": "string",
+          "const": "root"
+        },
+        {
+          "description": "`shotrifleroot` (every key equal: a static pose) and `shotriflelook`: the pose after `Player::setItemAnim(\"rifle\")`\n(`script:base/server/player.cs:1506`, run by `Player::equipItem`, `player.cs:1445`).",
+          "type": "string",
+          "const": "shotRifle"
+        }
+      ]
+    },
+    "ActionThread": {
+      "description": "A player's action thread, as far as the muzzle point needs it (T-086 (a)).",
+      "type": "object",
+      "properties": {
+        "pose": {
+          "description": "The sequence pair it plays.",
+          "$ref": "#/$defs/ActionPose"
+        },
+        "ticks": {
+          "description": "Player updates since the last action change (`bin:0x4a4f1c`, `bin:0x4b054a`). This counter is\nnot the shape thread's position: root changes and transitions have their own starting positions.",
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        }
+      },
+      "additionalProperties": false,
+      "required": ["pose", "ticks"]
+    },
+    "Attributes": {
+      "description": "The four bot attributes the original registers per item and per account (`ST`, `DX`, `IQ`, `HT`).",
+      "type": "object",
+      "properties": {
+        "dx": {
+          "description": "Dexterity; read by no MVP rule.",
+          "type": "integer",
+          "format": "uint16",
+          "maximum": 65535,
+          "minimum": 0
+        },
+        "ht": {
+          "description": "Health: divides the damage the bot receives (`HTMod = HT / statScale`).",
+          "type": "integer",
+          "format": "uint16",
+          "maximum": 65535,
+          "minimum": 0
+        },
+        "iq": {
+          "description": "Intelligence: raises the trajectory-aid ceiling (`IQMod − 1`).",
+          "type": "integer",
+          "format": "uint16",
+          "maximum": 65535,
+          "minimum": 0
+        },
+        "st": {
+          "description": "Strength: scales the damage the owner's projectiles deal (`STMod = ST / statScale`).",
+          "type": "integer",
+          "format": "uint16",
+          "maximum": 65535,
+          "minimum": 0
+        }
+      },
+      "additionalProperties": false,
+      "required": ["st", "dx", "iq", "ht"]
+    },
+    "BotState": {
+      "description": "One bot entity.",
+      "type": "object",
+      "properties": {
+        "action": {
+          "description": "The player's action thread: which sequence it plays and how many server ticks it has run since it was last set\n(T-086 (a), `Player::setActionThread` `bin:0x4a4de0`, `Player::processTick` `bin:0x4b0120`).",
+          "$ref": "#/$defs/ActionThread"
+        },
+        "actionPlayback": {
+          "description": "Engine action-thread playback and selection state (T-101).",
+          "$ref": "#/$defs/ActionPlayback",
+          "default": {
+            "action": 511,
+            "animate": false,
+            "contactTicks": 0,
+            "delay": 0,
+            "falling": false,
+            "forward": true,
+            "hold": false,
+            "idleCountdown": 0,
+            "jumping": false,
+            "pendingMoving": null,
+            "position": 0.0,
+            "sequence": 0,
+            "timeScale": 1.0,
+            "transitionDuration": 0.25,
+            "transitionPosition": 0.0,
+            "transitioning": false,
+            "wait": false
+          }
+        },
+        "clientId": {
+          "description": "Owning client id.",
+          "type": "integer",
+          "format": "uint8",
+          "maximum": 255,
+          "minimum": 0
+        },
+        "damage": {
+          "description": "Damage level, `0..=maxDamage`.",
+          "type": "number",
+          "format": "float"
+        },
+        "defId": {
+          "description": "Key in `ContentPack.bots`.",
+          "type": "string"
+        },
+        "destroyAtMs": {
+          "description": "Deadline of the switch to `destroyed`.",
+          "type": ["integer", "null"],
+          "format": "uint32",
+          "minimum": 0
+        },
+        "fadeUntilMs": {
+          "description": "End of the respawn fade-in.",
+          "type": ["integer", "null"],
+          "format": "uint32",
+          "minimum": 0
+        },
+        "id": {
+          "description": "Entity id.",
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "image": {
+          "description": "The mounted weapon's image.",
+          "$ref": "#/$defs/ImageState"
+        },
+        "inventory": {
+          "description": "Inventory counts.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/InventoryEntry"
+          }
+        },
+        "jumpDelay": {
+          "description": "`Player::mJumpDelay` (`+0x878`): ticks until the next jump is allowed.",
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "jumpSurfaceLastContact": {
+          "description": "`Player::mJumpSurfaceLastContact` (`+0x88c`): ticks since the bot last touched a jump surface.",
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "jumpSurfaceNormal": {
+          "description": "`Player::mJumpSurfaceNormal` (`+0x880`): the normal of the last jump surface touched.",
+          "type": "array",
+          "items": {
+            "type": "number",
+            "format": "float"
+          },
+          "maxItems": 3,
+          "minItems": 3
+        },
+        "lastDamage": {
+          "description": "Last damage taken, for kill credit and messages.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/LastDamage"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "lastImpulseClient": {
+          "description": "Client that last pushed this bot (`lastImpulse[client]`).",
+          "type": ["integer", "null"],
+          "format": "uint8",
+          "maximum": 255,
+          "minimum": 0
+        },
+        "life": {
+          "description": "Damage state.",
+          "$ref": "#/$defs/Life"
+        },
+        "mountedWeapon": {
+          "description": "Mounted weapon, a key in `ContentPack.weapons`, or `null`.",
+          "type": ["string", "null"]
+        },
+        "moveLocked": {
+          "description": "Movement disabled (`disableMove`, from `lockPlayers`).",
+          "type": "boolean"
+        },
+        "name": {
+          "description": "The shape name the nameplate shows, `nameBase @ \" (\" @ (slot + 1) @ \")\"`, set when the client takes the bot\n(`GameConnection::addPlayer`, `script:base/server/game.cs:719`). Empty in a state written before T-114.",
+          "type": "string",
+          "default": ""
+        },
+        "pitch": {
+          "description": "Aim elevation, radians.",
+          "type": "number",
+          "format": "float"
+        },
+        "position": {
+          "description": "Position.",
+          "type": "array",
+          "items": {
+            "type": "number",
+            "format": "float"
+          },
+          "maxItems": 3,
+          "minItems": 3
+        },
+        "recoverTicks": {
+          "description": "`Player::mRecoverTicks` (`+0x8d8`): ticks left in the recovery state.",
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "recovering": {
+          "description": "`Player::mState == RecoverState`, the hard-landing recovery (T-049, `bin:0x4a1100`, `bin:0x4adc80`).",
+          "type": "boolean"
+        },
+        "removeAtMs": {
+          "description": "Deadline of removal from the client (`onRemove`).",
+          "type": ["integer", "null"],
+          "format": "uint32",
+          "minimum": 0
+        },
+        "reversePending": {
+          "description": "`Player::mReversePending` (`+0x8dc`): ticks of the reverse recovery that follows `recoverTicks`.",
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "velocity": {
+          "description": "Velocity.",
+          "type": "array",
+          "items": {
+            "type": "number",
+            "format": "float"
+          },
+          "maxItems": 3,
+          "minItems": 3
+        },
+        "yaw": {
+          "description": "Body heading, radians.",
+          "type": "number",
+          "format": "float"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "clientId",
+        "defId",
+        "life",
+        "damage",
+        "position",
+        "velocity",
+        "yaw",
+        "pitch",
+        "moveLocked",
+        "inventory",
+        "image",
+        "recovering",
+        "recoverTicks",
+        "reversePending",
+        "jumpDelay",
+        "jumpSurfaceLastContact",
+        "jumpSurfaceNormal",
+        "action"
+      ]
+    },
+    "ClientState": {
+      "description": "One client (a player's connection).",
+      "type": "object",
+      "properties": {
+        "baseAttributes": {
+          "description": "Account attributes added to the bot's (`BaseST` and so on; 0 offline).",
+          "$ref": "#/$defs/Attributes"
+        },
+        "botDef": {
+          "description": "Selected bot, a key in `ContentPack.bots`.",
+          "type": "string"
+        },
+        "bots": {
+          "description": "Live bot entity ids of this client (`numPlayers` is the length).",
+          "type": "array",
+          "items": {
+            "type": "integer",
+            "format": "uint32",
+            "minimum": 0
+          }
+        },
+        "connected": {
+          "description": "Still connected. A dropped client's score still counts for its team.",
+          "type": "boolean"
+        },
+        "id": {
+          "description": "Client id, unique in the match.",
+          "type": "integer",
+          "format": "uint8",
+          "maximum": 255,
+          "minimum": 0
+        },
+        "isAdmin": {
+          "description": "First client to join; may start the match.",
+          "type": "boolean"
+        },
+        "items": {
+          "description": "Enabled items equipped at spawn, keys in `ContentPack.weapons`.",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "kills": {
+          "description": "Enemy kills (`numKills`).",
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "nameBase": {
+          "description": "The client's player name, `nameBase` (`GameConnection::setPlayerName`,\n`script:base/server/clientConnection.cs:199`): unique among the match's clients, at least 3 characters.\nEvery bot of the client is named from it (`BotState.name`). Empty in a state written before T-114.",
+          "type": "string",
+          "default": ""
+        },
+        "numSpawns": {
+          "description": "`numSpawns`: the per-client divisor of the spawn score. The original never raises it (`%this.numSpaws++`,\n`game.cs:1142`, is a typo of this field), so `packages/sim` keeps it 0 and the per-client term of the\nscore is never added.",
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "parkedBots": {
+          "description": "Parked bot entity ids, reused on respawn (`removedPlayers`).",
+          "type": "array",
+          "items": {
+            "type": "integer",
+            "format": "uint32",
+            "minimum": 0
+          }
+        },
+        "ready": {
+          "description": "Ready in the lobby (`lobbyReady`); cleared when the match ends.",
+          "type": "boolean"
+        },
+        "score": {
+          "description": "Score.",
+          "type": "integer",
+          "format": "int32"
+        },
+        "spawnHistory": {
+          "description": "Per spawn sphere (map order): times this client spawned there.",
+          "type": "array",
+          "items": {
+            "type": "integer",
+            "format": "uint32",
+            "minimum": 0
+          }
+        },
+        "team": {
+          "description": "Team (1 or 2).",
+          "type": "integer",
+          "format": "uint8",
+          "maximum": 255,
+          "minimum": 0
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "team",
+        "isAdmin",
+        "connected",
+        "ready",
+        "baseAttributes",
+        "botDef",
+        "items",
+        "score",
+        "kills",
+        "numSpawns",
+        "spawnHistory",
+        "bots",
+        "parkedBots"
+      ]
+    },
+    "DamageKind": {
+      "description": "How damage was dealt.",
+      "oneOf": [
+        {
+          "description": "Projectile touched the shape.",
+          "type": "string",
+          "const": "direct"
+        },
+        {
+          "description": "Explosion.",
+          "type": "string",
+          "const": "radius"
+        },
+        {
+          "description": "Falling impact.",
+          "type": "string",
+          "const": "impact"
+        },
+        {
+          "description": "Kill volume or mission edge.",
+          "type": "string",
+          "const": "environment"
+        }
+      ]
+    },
+    "ImageState": {
+      "description": "A weapon image's state machine and charge.",
+      "type": "object",
+      "properties": {
+        "charging": {
+          "description": "Power is accumulating.",
+          "type": "boolean"
+        },
+        "lastPower": {
+          "description": "Power copied when the shot fires (`getImageLastPower`).",
+          "type": "number",
+          "format": "float"
+        },
+        "moving": {
+          "description": "The slot's moving flag (`image + 0x2c`, set by `setImageMovingState` `bin:0x4d1e10`): the player's action is not\nthe root action. `stateTransitionOnMoving` and `stateTransitionOnIdle` read it (`bin:0x4d51f0`).",
+          "type": "boolean",
+          "default": false
+        },
+        "muzzleSample": {
+          "description": "Muzzle point and vector sampled on entry to `StartFire` (`script:base/server/weapon.cs:88 \"%obj.getMuzzlePoint\"`).",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/MuzzleSample"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "power": {
+          "description": "Current power, `0..=1`.",
+          "type": "number",
+          "format": "float"
+        },
+        "state": {
+          "description": "Current state.",
+          "$ref": "#/$defs/ImageStateName"
+        },
+        "timeoutAtMs": {
+          "description": "Deadline of the state's timeout, if it has one.",
+          "type": ["integer", "null"],
+          "format": "uint32",
+          "minimum": 0
+        },
+        "triggerDown": {
+          "description": "Trigger held.",
+          "type": "boolean"
+        }
+      },
+      "additionalProperties": false,
+      "required": ["state", "power", "lastPower", "charging", "triggerDown"]
+    },
+    "ImageStateName": {
+      "description": "Image states used by the MVP weapons.",
+      "oneOf": [
+        {
+          "description": "`Preactivate`.",
+          "type": "string",
+          "const": "preactivate"
+        },
+        {
+          "description": "`Activate`.",
+          "type": "string",
+          "const": "activate"
+        },
+        {
+          "description": "`Ready`.",
+          "type": "string",
+          "const": "ready"
+        },
+        {
+          "description": "`Power`: charging.",
+          "type": "string",
+          "const": "power"
+        },
+        {
+          "description": "`StartFire`: released, waiting to fire.",
+          "type": "string",
+          "const": "startFire"
+        },
+        {
+          "description": "`Fire`.",
+          "type": "string",
+          "const": "fire"
+        },
+        {
+          "description": "`Reload`.",
+          "type": "string",
+          "const": "reload"
+        },
+        {
+          "description": "`NoAmmo`.",
+          "type": "string",
+          "const": "noAmmo"
+        },
+        {
+          "description": "`DryFire`.",
+          "type": "string",
+          "const": "dryFire"
+        },
+        {
+          "description": "`Moving`: entered while the player's action is not the root action (`stateTransitionOnMoving`), left on idle\n(`script:base/server/weapons/singlecannon.cs:289-292`). Appended last so the earlier codes keep their value.",
+          "type": "string",
+          "const": "moving"
+        }
+      ]
+    },
+    "InventoryEntry": {
+      "description": "One inventory slot.",
+      "type": "object",
+      "properties": {
+        "count": {
+          "description": "Count, clamped to the item's maximum.",
+          "type": "integer",
+          "format": "uint16",
+          "maximum": 65535,
+          "minimum": 0
+        },
+        "item": {
+          "description": "Item: a weapon key, or `<weapon>Ammo`.",
+          "type": "string"
+        }
+      },
+      "additionalProperties": false,
+      "required": ["item", "count"]
+    },
+    "LastDamage": {
+      "description": "The last hit recorded by `Armor::Damage`.",
+      "type": "object",
+      "properties": {
+        "amount": {
+          "description": "Amount applied.",
+          "type": "number",
+          "format": "float"
+        },
+        "damageType": {
+          "description": "Damage type (`SingleCannonProjectile`, `DeepWater`, `MissionArea`, `Impact`).",
+          "type": "string"
+        },
+        "kind": {
+          "description": "How it was dealt.",
+          "$ref": "#/$defs/DamageKind"
+        },
+        "sourceClient": {
+          "description": "Client of the source, if any.",
+          "type": ["integer", "null"],
+          "format": "uint8",
+          "maximum": 255,
+          "minimum": 0
+        }
+      },
+      "additionalProperties": false,
+      "required": ["amount", "damageType", "kind"]
+    },
+    "Life": {
+      "description": "Damage state of a bot.",
+      "oneOf": [
+        {
+          "description": "`Enabled`.",
+          "type": "string",
+          "const": "alive"
+        },
+        {
+          "description": "`Dead` / `Disabled`, before `Destroyed`.",
+          "type": "string",
+          "const": "dead"
+        },
+        {
+          "description": "`Destroyed`.",
+          "type": "string",
+          "const": "destroyed"
+        },
+        {
+          "description": "Removed from its client and parked for reuse (`Hide`).",
+          "type": "string",
+          "const": "parked"
+        }
+      ]
+    },
+    "MatchLimits": {
+      "description": "Limits computed at mission load.",
+      "type": "object",
+      "properties": {
+        "initialNumClients": {
+          "description": "`$Game::InitialNumClients`.",
+          "type": "integer",
+          "format": "uint8",
+          "maximum": 255,
+          "minimum": 0
+        },
+        "roundLimit": {
+          "description": "`$Game::RoundLimit`.",
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "scoreLimit": {
+          "description": "`$Game::ScoreLimit`.",
+          "type": "integer",
+          "format": "int32"
+        }
+      },
+      "additionalProperties": false,
+      "required": ["initialNumClients", "scoreLimit", "roundLimit"]
+    },
+    "MatchSettings": {
+      "description": "Lobby options.",
+      "type": "object",
+      "properties": {
+        "playersPerClient": {
+          "description": "Bots per client (`$Game::PlayersPerClient`).",
+          "type": "integer",
+          "format": "uint8",
+          "maximum": 255,
+          "minimum": 0
+        },
+        "turnTimeMs": {
+          "description": "Turn clock (`$Game::TurnTime`).",
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "windEnabled": {
+          "description": "Wind on (`$Game::Wind`).",
+          "type": "boolean"
+        }
+      },
+      "additionalProperties": false,
+      "required": ["turnTimeMs", "playersPerClient", "windEnabled"]
+    },
+    "MiscAction": {
+      "description": "Actions of `$Game::MiscSchedule`.",
+      "oneOf": [
+        {
+          "description": "`sendClockEnding`.",
+          "type": "string",
+          "const": "clockWarning"
+        },
+        {
+          "description": "`nextTurn` (fallback when a shot never fires).",
+          "type": "string",
+          "const": "nextTurn"
+        },
+        {
+          "description": "`endTurn`, armed `endTurnTime` (default `delaysMs.turnEnd`) after the followed projectile is removed.",
+          "type": "string",
+          "const": "endTurn"
+        }
+      ]
+    },
+    "MiscSchedule": {
+      "description": "What `$Game::MiscSchedule` will run.",
+      "type": "object",
+      "properties": {
+        "action": {
+          "description": "Action.",
+          "$ref": "#/$defs/MiscAction"
+        },
+        "atMs": {
+          "description": "Deadline.",
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        }
+      },
+      "additionalProperties": false,
+      "required": ["atMs", "action"]
+    },
+    "MuzzleSample": {
+      "description": "The muzzle data retained by `WeaponImage::onStartFire` until the later `onFire` callback.",
+      "type": "object",
+      "properties": {
+        "point": {
+          "description": "World-space muzzle point.",
+          "type": "array",
+          "items": {
+            "type": "number",
+            "format": "float"
+          },
+          "maxItems": 3,
+          "minItems": 3
+        },
+        "vector": {
+          "description": "World-space muzzle direction.",
+          "type": "array",
+          "items": {
+            "type": "number",
+            "format": "float"
+          },
+          "maxItems": 3,
+          "minItems": 3
+        }
+      },
+      "additionalProperties": false,
+      "required": ["point", "vector"]
+    },
+    "ProjectileState": {
+      "description": "One projectile in flight.",
+      "type": "object",
+      "properties": {
+        "counter": {
+          "description": "Object ticks run since launch (`Projectile` `+0x79c`, `bin:0x4b5a90`): raised by one at each tick entry and\nby the `MissionArea` clamp; the projectile is deleted when it reaches the lifetime in ticks.",
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "explodedAtMs": {
+          "description": "When the projectile hit something and exploded (`Projectile::explode`): it stops moving, stays hidden and\nis deleted `DeleteWaitTime` later (`HYPOTHESIS`, T-047). `null` while it flies.",
+          "type": ["integer", "null"],
+          "format": "uint32",
+          "minimum": 0
+        },
+        "follow": {
+          "description": "The turn waits for this projectile.",
+          "type": "boolean"
+        },
+        "id": {
+          "description": "Entity id.",
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "ownerBot": {
+          "description": "Shooter's bot entity id.",
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "ownerClient": {
+          "description": "Shooter's client id.",
+          "type": "integer",
+          "format": "uint8",
+          "maximum": 255,
+          "minimum": 0
+        },
+        "position": {
+          "description": "Position.",
+          "type": "array",
+          "items": {
+            "type": "number",
+            "format": "float"
+          },
+          "maxItems": 3,
+          "minItems": 3
+        },
+        "spawnedAtMs": {
+          "description": "Launch time. A projectile of a volley whose time has not come yet is pending and does not move.",
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "velocity": {
+          "description": "Velocity.",
+          "type": "array",
+          "items": {
+            "type": "number",
+            "format": "float"
+          },
+          "maxItems": 3,
+          "minItems": 3
+        },
+        "weaponId": {
+          "description": "Key in `ContentPack.weapons`.",
+          "type": "string"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "weaponId",
+        "ownerClient",
+        "ownerBot",
+        "position",
+        "velocity",
+        "spawnedAtMs",
+        "counter",
+        "follow"
+      ]
+    },
+    "RngState": {
+      "description": "Counter-based random streams: draw `n` of stream `s` is a pure function of `(seed, s, n)`, so a\nrollback restores the counters and replays the same draws.",
+      "type": "object",
+      "properties": {
+        "seed": {
+          "description": "Match seed, high and low 32 bits, agreed by the peers before tick 0.",
+          "type": "array",
+          "items": {
+            "type": "integer",
+            "format": "uint32",
+            "minimum": 0
+          },
+          "maxItems": 2,
+          "minItems": 2
+        },
+        "spawn": {
+          "description": "Draws taken by spawn choice and placement.",
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "teamMix": {
+          "description": "Draws taken by the team-mix roll.",
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "turnOrder": {
+          "description": "Draws taken by the team shuffle.",
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "verdict": {
+          "description": "Draws taken by the tie verdict.",
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "wind": {
+          "description": "Draws taken by wind rolls.",
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        }
+      },
+      "additionalProperties": false,
+      "required": ["seed", "wind", "spawn", "turnOrder", "teamMix", "verdict"]
+    },
+    "RunStage": {
+      "description": "`$Game::RunStage`.",
+      "oneOf": [
+        {
+          "description": "0: lobby or loading.",
+          "type": "string",
+          "const": "lobby"
+        },
+        {
+          "description": "1: every client ready; turns run.",
+          "type": "string",
+          "const": "running"
+        },
+        {
+          "description": "2: verdict reached; waiting for `endMission`.",
+          "type": "string",
+          "const": "over"
+        }
+      ]
+    },
+    "Schedules": {
+      "description": "Pending scheduled events, as deadlines in simulation milliseconds.",
+      "type": "object",
+      "properties": {
+        "endMission": {
+          "description": "`endMission` after the verdict (also cleared by every cancel of `$Game::MiscSchedule`).",
+          "type": ["integer", "null"],
+          "format": "uint32",
+          "minimum": 0
+        },
+        "endTurn": {
+          "description": "`$Game::TurnSchedule` (`endTurn` when the clock expires).",
+          "type": ["integer", "null"],
+          "format": "uint32",
+          "minimum": 0
+        },
+        "misc": {
+          "description": "`$Game::MiscSchedule`: the clock warning, the fallback `nextTurn` armed by `onStartFire`, or the `endTurn`\narmed when the followed projectile is removed (`ProjectileData::onRemove`).",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/MiscSchedule"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "nextTurn": {
+          "description": "`nextTurn` after the start delay or after `endTurn`. The original keeps it in `$Game::MiscSchedule`, so\nevery cancel of that variable clears this deadline and `endMission` too (`packages/sim`).",
+          "type": ["integer", "null"],
+          "format": "uint32",
+          "minimum": 0
+        },
+        "startTurn": {
+          "description": "`$Game::StartSchedule` (`startTurn`).",
+          "type": ["integer", "null"],
+          "format": "uint32",
+          "minimum": 0
+        },
+        "windChange": {
+          "description": "`$Game::WindSchedule` (`updateWind`).",
+          "type": ["integer", "null"],
+          "format": "uint32",
+          "minimum": 0
+        }
+      },
+      "additionalProperties": false
+    },
+    "TurnPhase": {
+      "description": "Turn phases. Charging is not a phase: it is the active bot's image in `power`.",
+      "oneOf": [
+        {
+          "description": "Mission loaded, waiting `delaysMs.start`.",
+          "type": "string",
+          "const": "pending"
+        },
+        {
+          "description": "`nextTurn` ran; bots locked for `delaysMs.turnStart`.",
+          "type": "string",
+          "const": "starting"
+        },
+        {
+          "description": "`startTurn` ran; the clock runs and the active client moves, aims and charges.",
+          "type": "string",
+          "const": "active"
+        },
+        {
+          "description": "`onStartFire` ran; clock cancelled, waiting for the image's `StartFire` timeout.",
+          "type": "string",
+          "const": "releasing"
+        },
+        {
+          "description": "`onFire` ran; projectiles in flight.",
+          "type": "string",
+          "const": "flying"
+        },
+        {
+          "description": "`endTurn` ran; waiting `delaysMs.turnEnd`.",
+          "type": "string",
+          "const": "ending"
+        },
+        {
+          "description": "Verdict reached.",
+          "type": "string",
+          "const": "over"
+        }
+      ]
+    },
+    "TurnState": {
+      "description": "The turn loop.",
+      "type": "object",
+      "properties": {
+        "clockWarningSent": {
+          "description": "The clock-ending warning was sent this turn.",
+          "type": "boolean"
+        },
+        "fireClient": {
+          "description": "`$Game::FireClient` as a client id.",
+          "type": ["integer", "null"],
+          "format": "uint8",
+          "maximum": 255,
+          "minimum": 0
+        },
+        "followedProjectile": {
+          "description": "The projectile the turn waits for (`follow`).",
+          "type": ["integer", "null"],
+          "format": "uint32",
+          "minimum": 0
+        },
+        "phase": {
+          "description": "Current phase (`research/game-rules.md`, \"One turn as phases and transitions\").",
+          "$ref": "#/$defs/TurnPhase"
+        },
+        "roundNum": {
+          "description": "`$Game::RoundNum`.",
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "turnClient": {
+          "description": "`$Game::TurnClient` as an index into `playingOrder`.",
+          "type": ["integer", "null"],
+          "format": "uint8",
+          "maximum": 255,
+          "minimum": 0
+        },
+        "turnNum": {
+          "description": "`$Game::TurnNum`.",
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        }
+      },
+      "additionalProperties": false,
+      "required": ["phase", "turnNum", "roundNum", "clockWarningSent"]
+    },
+    "WindState": {
+      "description": "Wind: a horizontal unit direction times an integer speed (0 when off).",
+      "type": "object",
+      "properties": {
+        "direction": {
+          "description": "Unit direction in the XY plane.",
+          "type": "array",
+          "items": {
+            "type": "number",
+            "format": "float"
+          },
+          "maxItems": 3,
+          "minItems": 3
+        },
+        "speed": {
+          "description": "Speed, 0 or `wind.minSpeed..=wind.maxSpeed`; the wind velocity is `direction × speed`.",
+          "type": "integer",
+          "format": "uint8",
+          "maximum": 255,
+          "minimum": 0
+        }
+      },
+      "additionalProperties": false,
+      "required": ["direction", "speed"]
+    }
+  }
+}

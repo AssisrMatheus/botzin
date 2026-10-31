@@ -1,0 +1,16 @@
+{
+  "name": "@botzin/rollback-snapshot-spike",
+  "private": true,
+  "scripts": {
+    "lint": "rust-gate lint",
+    "typecheck": "rust-gate typecheck",
+    "test": "rust-gate test",
+    "build": "rust-gate cargo run --bin build-spike",
+    "test:e2e": "bun e2e/run.js",
+    "setup:browsers": "agent-browser install"
+  },
+  "devDependencies": {
+    "@botzin/rust-gate": "workspace:*",
+    "agent-browser": "0.41.0"
+  }
+}

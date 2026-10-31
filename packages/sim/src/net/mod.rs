@@ -1,0 +1,22 @@
+//! Rollback netcode for two peers (T-066; ADR 0006, ADR 0010, ADR 0011).
+//!
+//! - [`session`]: [`NetSession`], the rollback session: stamps local inputs, predicts the remote client's by
+//!   repeating its last input, re-simulates when a late input differs, confirms ticks and hashes them.
+//! - [`delay`]: the adaptive input-delay controller of ADR 0010.
+//! - [`message`]: the `MessagePack` envelope peers exchange; each frame in it is a `TickInputs` from
+//!   `botzin-input-codec`.
+//!
+//! The session is pure Rust over plain data. It never reads a clock (the caller passes `now_ms`, used only by
+//! the delay controller), never touches a socket (the shell moves the bytes, INV-STRUCTURE-005), and shares no
+//! state with the simulation except [`botzin_game_schema::state::MatchState`].
+
+pub mod delay;
+pub mod error;
+pub mod message;
+pub mod session;
+
+pub use error::NetError;
+pub use session::{Env, NetSession, NetStats, Stall, StepOutcome};
+
+#[cfg(test)]
+mod tests;

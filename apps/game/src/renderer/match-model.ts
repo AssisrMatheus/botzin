@@ -1,0 +1,245 @@
+import type { KTX2Loader } from 'three/addons/loaders/KTX2Loader.js';
+// The converted bot model (`work/converted/.../player.glb`, dev only): loaded once as a template, then cloned per bot.
+// The detail levels the converter kept all in one file stay when the shape's header facts are known (`shape-detail.ts`,
+// T-108) and the engine's level choice shows one per frame; any other shape is reduced to the largest level per object. Torque's axes
+// are glTF's `(x, y, z) -> (-x, z, y)` (T-041, the model faces +Z); the scene uses `(x, z, -y)` like the terrain, so
+// a bot's model is turned half a turn about the vertical to face the scene's -Z, where Torque's +Y points. The same
+// loader reads a weapon shape (`weapon.glb`), which a bot mounts on its `Mount0` node (T-065).
+import type { AnimationClip, Object3D } from 'three/webgpu';
+
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { clone } from 'three/addons/utils/SkeletonUtils.js';
+import {
+  AnimationMixer,
+  Group,
+  Mesh,
+  Quaternion,
+  SkinnedMesh
+} from 'three/webgpu';
+
+import type { SceneLighting } from './scene-lighting.ts';
+
+import { convertNodeMaterials } from './node-materials.ts';
+import {
+  createShapeDetail,
+  SHAPE_OWNER_KEY,
+  shapeFactsOf
+} from './shape-detail.ts';
+
+/** The mount node of the player shape the first image (`mountPoint = "0"`, `singlecannon.cs`) sits on. */
+const MOUNT_NODE = 'Mount0';
+
+/**
+ * The converter's axis map `(x, y, z) -> (-x, z, y)` as a rotation (`tooling/dts-to-gltf/src/axes.ts` `Z_UP_TO_Y_UP`):
+ * a half turn about `(0, 1, 1) / sqrt(2)`. It is a pure rotation, so it is its own inverse.
+ */
+const Z_UP_TO_Y_UP = new Quaternion(0, Math.SQRT1_2, Math.SQRT1_2, 0);
+
+/** The converter writes the DTS facts of each node into glTF `extras`; three.js keeps them in `userData`. */
+const detailOf = (node: Object3D) => {
+  const { dtsDetailSize, dtsObject, role } = node.userData as Record<
+    string,
+    unknown
+  >;
+
+  return typeof dtsObject === 'number' &&
+    typeof dtsDetailSize === 'number' &&
+    role === 'visual'
+    ? { object: dtsObject, size: dtsDetailSize }
+    : undefined;
+};
+
+/**
+ * Loads one shape. A shape with known header facts keeps every visual detail level (the level choice shows one per
+ * frame); any other keeps, for every DTS object, only its largest level.
+ */
+const loadShape = async (
+  url: string,
+  ktx: KTX2Loader,
+  lighting: SceneLighting
+) => {
+  const gltf = await new GLTFLoader().setKTX2Loader(ktx).loadAsync(url);
+  const header = shapeFactsOf(url);
+
+  convertNodeMaterials(gltf.scene, lighting, 'dynamic');
+  const largest = new Map<number, number>();
+
+  gltf.scene.traverse((node) => {
+    const detail = detailOf(node);
+
+    if (detail !== undefined) {
+      largest.set(
+        detail.object,
+        Math.max(largest.get(detail.object) ?? 0, detail.size)
+      );
+    }
+  });
+
+  const dropped: Object3D[] = [];
+
+  gltf.scene.traverse((node) => {
+    const detail = detailOf(node);
+
+    if (
+      header === undefined &&
+      detail !== undefined &&
+      detail.size !== largest.get(detail.object)
+    ) {
+      dropped.push(node);
+    }
+
+    if (node instanceof SkinnedMesh) {
+      // The bind-pose bounds do not follow the animated skeleton.
+      node.frustumCulled = false;
+    }
+  });
+
+  // Collision and line-of-sight details are not drawn: they carry a negative size, and the engine selects a detail to
+  // render among the visible ones only (`mSmallestVisibleSize` and `mSmallestVisibleDL`, `ts/tsShape.cc:650-651`;
+  // `TSShapeInstance::selectCurrentDetail`, `ts/tsShapeInstance.cc:1399`). T-028: `weapon.glb`'s `Col-Collision-1`
+  // box was drawn as a plain white block around the cannon.
+  gltf.scene.traverse((node) => {
+    const { role } = node.userData as { role?: unknown };
+
+    if (role !== undefined && role !== 'visual') {
+      dropped.push(node);
+    }
+  });
+
+  for (const node of dropped) {
+    node.removeFromParent();
+  }
+
+  // Sequence names are looked up without case, first one wins (`TSShape::findSequence`; `player.glb` holds two `root`).
+  const clips = new Map<string, AnimationClip>();
+
+  for (const clip of gltf.animations) {
+    const name = clip.name.toLowerCase();
+
+    if (!clips.has(name)) {
+      clips.set(name, clip);
+    }
+  }
+
+  /** The clip of a sequence name, or `undefined` when the shape has no such sequence. */
+  const clip = (name: string) => clips.get(name.toLowerCase());
+
+  /** The number of meshes the shape is drawn with, for the log and the test. */
+  const meshCount = () => {
+    let count = 0;
+
+    gltf.scene.traverse((node) => {
+      count += node instanceof Mesh ? 1 : 0;
+    });
+
+    return count;
+  };
+
+  return { clip, header, meshCount, scene: gltf.scene };
+};
+
+/** Loads the bot model: a template cloned per bot. */
+export const loadBotModel = async (
+  url: string,
+  ktx: KTX2Loader,
+  lighting: SceneLighting
+) => {
+  const shape = await loadShape(url, ktx, lighting);
+
+  /** Makes one bot: a holder the shell moves and turns, around a turned copy of the model with its mixer. */
+  const create = () => {
+    const holder = new Group();
+    const pivot = new Group();
+    const model = clone(shape.scene);
+    const mixer = new AnimationMixer(model);
+
+    pivot.rotation.y = Math.PI;
+    pivot.add(model);
+    holder.add(pivot);
+
+    // The level choice of the bot, and of the image mounted on it, uses the holder's distance and scale (T-108).
+    const detail =
+      shape.header === undefined
+        ? undefined
+        : createShapeDetail(model, shape.header);
+
+    holder.userData[SHAPE_OWNER_KEY] = true;
+
+    if (detail !== undefined) {
+      holder.add(detail.lod);
+    }
+
+    return {
+      clip: shape.clip,
+      detail,
+      holder,
+      mixer,
+      model,
+      mount: model.getObjectByName(MOUNT_NODE)
+    };
+  };
+
+  return {
+    create,
+    hasIdle: shape.clip('root') !== undefined,
+    meshCount: shape.meshCount
+  };
+};
+
+/** Loads a weapon shape: a template cloned per mounted weapon, with its own mixer for the image thread. */
+export const loadWeaponModel = async (
+  url: string,
+  ktx: KTX2Loader,
+  lighting: SceneLighting
+) => {
+  const shape = await loadShape(url, ktx, lighting);
+
+  /**
+   * Makes one mounted weapon: the model and the mixer that plays its state sequences.
+   *
+   * The weapon's own root nodes carry the converter's axis map (`animation.ts:145`, `gltf.ts` root nodes), and the bot's
+   * `Mount0` node already has it in its world transform, so mounted as it is the weapon is turned twice (T-028: the
+   * cannon stood on end as a white slab). The engine puts the weapon shape's origin on the mount node
+   * (`ShapeBase::getRenderImageTransform`, `game/shapeImage.cc:1109`: node transform times `mountTransform`, which is the
+   * image's `mountOffset`, identity for `SingleCannonImage`, since the shape has no `mountPoint` node,
+   * `shapeImage.cc:269-283`), so the weapon's Torque-space vertices must meet the mount node unmapped: a holder that
+   * undoes the map once.
+   */
+  const create = () => {
+    const model = clone(shape.scene);
+    const root = new Group();
+
+    root.quaternion.copy(Z_UP_TO_Y_UP).invert();
+    // Marks where another shape's nodes begin, so a bot's node list does not take the weapon's (`torque-nodes.ts`).
+    root.userData.mountedShape = true;
+    root.add(model);
+
+    // Sized at the bot's distance, not its own (`shapeBase.cc:2178`; the live read of T-108 agrees).
+    const detail =
+      shape.header === undefined
+        ? undefined
+        : createShapeDetail(model, shape.header);
+
+    if (detail !== undefined) {
+      root.add(detail.lod);
+    }
+
+    return {
+      clip: shape.clip,
+      detail,
+      mixer: new AnimationMixer(model),
+      model,
+      root
+    };
+  };
+
+  return { create, meshCount: shape.meshCount };
+};
+
+/** A bot made by {@link loadBotModel}. */
+export type BotInstance = ReturnType<
+  Awaited<ReturnType<typeof loadBotModel>>['create']
+>;
+
+/** A weapon shape loaded by {@link loadWeaponModel}. */
+export type WeaponModel = Awaited<ReturnType<typeof loadWeaponModel>>;

@@ -1,0 +1,32 @@
+{
+  "dependencies": {
+    "@eslint/js": "^9.39.4",
+    "@eslint/json": "^1.2.0",
+    "@eslint/markdown": "^8.0.2",
+    "eslint-config-prettier": "^10.1.8",
+    "eslint-import-resolver-typescript": "^4.4.5",
+    "eslint-plugin-astro": "^1.7.0",
+    "eslint-plugin-import-x": "^4.16.2",
+    "eslint-plugin-jsdoc": "^61.7.1",
+    "eslint-plugin-jsonc": "^3.2.0",
+    "eslint-plugin-perfectionist": "^5.9.0",
+    "typescript-eslint": "^8.60.1"
+  },
+  "exports": {
+    "./*": {
+      "import": "./*.mjs",
+      "types": "./*.d.mts"
+    }
+  },
+  "name": "@botzin/eslint-config",
+  "peerDependencies": {
+    "eslint": ">=9"
+  },
+  "private": true,
+  "scripts": {
+    "lint": "eslint . --max-warnings 0 --cache --cache-strategy content",
+    "lint:fix": "eslint . --fix --max-warnings 0 --cache --cache-strategy content"
+  },
+  "sideEffects": false,
+  "type": "module"
+}

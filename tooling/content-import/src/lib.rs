@@ -1,0 +1,224 @@
+//! Builds the MVP content pack from the original's own files (T-046, ADR 0011).
+//!
+//! The committed fixture `packages/game-schema/fixtures/content.mvp.json` is this crate's output, not a
+//! hand-written file. Each value is read from where the original keeps it:
+//!
+//! - rules, items, datablocks: the decompiled server scripts under `work/scripts/decompiled` ([`script`],
+//!   [`block`]), found by anchors in the code, so no value is typed in here;
+//! - the map: `base/data/missions/world_1.mis` and its `MissionList` entry ([`mission`]);
+//! - the fixed tick and gravity: constants of the unpacked executable, by virtual address ([`exe`]).
+//!
+//! Three kinds of value have no source and are declared, not read: the selection of MVP content
+//! ([`MVP_BOTS`], [`MVP_WEAPONS`], [`MVP_MAPS`]), values the code leaves out (an absent field takes the
+//! default the engine gives it), and values the engine computes that are not recovered yet, which are
+//! `HYPOTHESIS` constants naming the task that recovers them ([`rules`]). Every value's origin is listed in
+//! [`Imported::facts`].
+//!
+//! `research/gameplay-owner.md` is never read (owner rule, 2026-10-30).
+
+pub mod block;
+pub mod convert;
+pub mod diff;
+pub mod error;
+pub mod exe;
+pub mod items;
+pub mod mission;
+pub mod rules;
+pub mod script;
+pub mod sources;
+
+use std::collections::BTreeMap;
+use std::fmt::Write as _;
+
+use botzin_game_schema::content::ContentPack;
+
+pub use error::ImportError;
+use script::{Cursor, Found};
+pub use sources::Sources;
+
+/// Version of the content schema these values are written for (v2 added `maps.*.statics`, v3 `maps.*.terrain`).
+pub const SCHEMA_VERSION: u32 = 3;
+/// Identifies this content pack; a match state names the pack it runs against.
+pub const CONTENT_VERSION: &str = "mvp-1";
+/// Bots in the MVP pack, by original datablock name (`research/game-rules.md`, "MVP content").
+pub const MVP_BOTS: [&str; 1] = ["Bot01Shape"];
+/// Weapons in the MVP pack, by original item name.
+pub const MVP_WEAPONS: [&str; 2] = ["AssaultRifle", "SingleCannon"];
+/// Maps in the MVP pack, by mission file stem.
+pub const MVP_MAPS: [&str; 1] = ["world_1"];
+
+/// Where a value came from.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub enum Origin {
+    /// A line of a decompiled script or mission file.
+    Script {
+        /// Path relative to the scripts root.
+        path: String,
+        /// 1-based line.
+        line: usize,
+    },
+    /// A constant at a virtual address of the unpacked executable.
+    Binary {
+        /// The address (`bin:0x...`).
+        address: u32,
+    },
+    /// A declared constant; the text says why and, for a `HYPOTHESIS`, which task recovers it.
+    Constant(&'static str),
+}
+
+/// One imported value's pointer into the content pack and its origin.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct Fact {
+    /// JSON pointer into the content pack.
+    pub pointer: String,
+    /// Where the value was read.
+    pub origin: Origin,
+}
+
+/// The result of an import.
+#[derive(Clone, Debug)]
+pub struct Imported {
+    /// The content pack.
+    pub content: ContentPack,
+    /// The origin of every value read from the sources, in the order they were read.
+    pub facts: Vec<Fact>,
+}
+
+/// Reading state: the sources and the facts recorded so far.
+pub struct Importer<'a> {
+    /// The loaded files.
+    pub(crate) sources: &'a Sources,
+    /// Origins recorded so far.
+    facts: Vec<Fact>,
+}
+
+impl<'a> Importer<'a> {
+    /// A cursor at the start of the script `path`.
+    pub(crate) fn file(&self, path: &'static str) -> Result<Cursor<'a>, ImportError> {
+        Ok(Cursor::file(path, self.sources.text(path)?))
+    }
+
+    /// A cursor at the start of function `name` in the script `path`.
+    pub(crate) fn function(
+        &self,
+        path: &'static str,
+        name: &str,
+    ) -> Result<Cursor<'a>, ImportError> {
+        Cursor::function(path, self.sources.text(path)?, name)
+    }
+
+    /// Records that the value at `pointer` was read at `found`.
+    pub(crate) fn record<T>(&mut self, pointer: &str, found: &Found<T>) {
+        self.facts.push(Fact {
+            pointer: pointer.to_owned(),
+            origin: Origin::Script {
+                path: found.path.clone(),
+                line: found.line,
+            },
+        });
+    }
+
+    /// Records a value read at `line` of `path` (a block's own name, which is not a field).
+    pub(crate) fn record_line(&mut self, pointer: &str, path: &str, line: usize) {
+        self.record(
+            pointer,
+            &Found {
+                value: (),
+                path: path.to_owned(),
+                line,
+            },
+        );
+    }
+
+    /// Records a value read from the executable.
+    pub(crate) fn record_binary(&mut self, pointer: &str, address: u32) {
+        self.facts.push(Fact {
+            pointer: pointer.to_owned(),
+            origin: Origin::Binary { address },
+        });
+    }
+
+    /// Records a declared constant.
+    pub(crate) fn record_constant(&mut self, pointer: &str, why: &'static str) {
+        self.facts.push(Fact {
+            pointer: pointer.to_owned(),
+            origin: Origin::Constant(why),
+        });
+    }
+
+    /// Reads the number at `cursor` and records it at `pointer`.
+    pub(crate) fn number(
+        &mut self,
+        pointer: &str,
+        cursor: Cursor<'_>,
+    ) -> Result<Found<f64>, ImportError> {
+        let found = cursor.number()?;
+        self.record(pointer, &found);
+        Ok(found)
+    }
+
+    /// Reads the quoted string at `cursor` and records it at `pointer`.
+    pub(crate) fn quoted(
+        &mut self,
+        pointer: &str,
+        cursor: Cursor<'_>,
+    ) -> Result<Found<String>, ImportError> {
+        let found = cursor.quoted()?;
+        self.record(pointer, &found);
+        Ok(found)
+    }
+}
+
+/// Imports the MVP content pack from `sources`.
+///
+/// # Errors
+///
+/// If any value cannot be read where the original keeps it.
+pub fn import(sources: &Sources) -> Result<Imported, ImportError> {
+    let mut importer = Importer {
+        sources,
+        facts: Vec::new(),
+    };
+    let ruleset = rules::ruleset(&mut importer)?;
+    let mut bots = BTreeMap::new();
+    for name in MVP_BOTS {
+        let _previous = bots.insert(name.to_owned(), items::bot(&mut importer, name)?);
+    }
+    let mut weapons = BTreeMap::new();
+    for name in MVP_WEAPONS {
+        let _previous = weapons.insert(name.to_owned(), items::weapon(&mut importer, name)?);
+    }
+    let mut maps = BTreeMap::new();
+    for stem in MVP_MAPS {
+        let _previous = maps.insert(stem.to_owned(), mission::map(&mut importer, stem)?);
+    }
+    Ok(Imported {
+        content: ContentPack {
+            schema_version: SCHEMA_VERSION,
+            content_version: CONTENT_VERSION.to_owned(),
+            ruleset,
+            bots,
+            weapons,
+            maps,
+        },
+        facts: importer.facts,
+    })
+}
+
+/// The import as markdown-like text: one line per value with the place it was read.
+#[must_use]
+pub fn render_facts(imported: &Imported) -> String {
+    let mut text = String::new();
+    for fact in &imported.facts {
+        let origin = match &fact.origin {
+            Origin::Script { path, line } => format!("script:{path}:{line}"),
+            Origin::Binary { address } => format!("bin:{address:#x}"),
+            Origin::Constant(why) => format!("constant: {why}"),
+        };
+        let _ = writeln!(text, "- `{}` <- {origin}", fact.pointer);
+    }
+    text
+}
+
+#[cfg(test)]
+mod tests;

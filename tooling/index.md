@@ -1,0 +1,482 @@
+# Tooling
+
+> **Status:** Built
+
+Every reusable script, CLI and mini app under `tooling/`. Check here before writing a one-off command; add or update
+a row and a usage block in the same commit as the tool. Rules and the output contract:
+[`docs/best-practices/tooling-scripts.md`](../docs/best-practices/tooling-scripts.md).
+
+Every tool logs through the shared loggers (`@botzin/log` in TypeScript, `botzin-log` in Rust); format and
+levels: [`docs/architecture/logging.md`](../docs/architecture/logging.md). `cite-check` already does.
+
+## Tools
+
+| Tool                                  | Package                    | Language         | Does                                                                                                                                                                                                                                                                                                                                                                                       |
+| ------------------------------------- | -------------------------- | ---------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| [asset-headers](#asset-headers)       | `@botzin/asset-headers`    | TypeScript (Bun) | Reads and validates the headers of DTS, DSQ, DIF, TER and `.fnf` files, decodes `.mv` movie paths to the last byte, and prints versions per file                                                                                                                                                                                                                                           |
+| [dts-to-gltf](#dts-to-gltf)           | `@botzin/dts-to-gltf`      | TypeScript (Bun) | Converts DTS shapes and the DSQ animations beside them to `.glb` (skeleton, skin, materials, WebP textures, one glTF animation per sequence), and verifies the result (T-011 oracle)                                                                                                                                                                                                       |
+| [dso-compile](#dso-compile)           | `@botzin/dso-compile`      | TypeScript (Bun) | Runs Botzin's engine in Wine (direct on Windows) to see whether it writes a `.dso` for a `.cs`, and checks the binary statically (T-020 oracle: PASS, NO-DSO or FAIL)                                                                                                                                                                                                                      |
+| [dso-disasm](#dso-disasm)             | `@botzin/dso-disasm`       | TypeScript (Bun) | Reads Torque DSO version 33 files and disassembles them with the frozen opcode table recovered from Botzin's interpreter; checks every operand in range (T-021 oracle: PASS or FAIL)                                                                                                                                                                                                       |
+| [dso-decompile](#dso-decompile)       | `@botzin/dso-decompile`    | TypeScript (Bun) | Decompiles DSO version 33 to `.cs`, and compiles `.cs` back to DSO version 33 with our own compiler (the T-003 fallback oracle: decompile, recompile, byte-identical to the original; PASS or FAIL per file)                                                                                                                                                                               |
+| [rust-gate](#rust-gate)               | `@botzin/rust-gate`        | TypeScript (Bun) | Runs the Rust gates for every crate (`lint`, `typecheck`, `test`, `format`, `build-wasm`), installs the pinned cargo tools, and proves each gate bites on an injected fault (T-023 oracle)                                                                                                                                                                                                 |
+| [cite-check](#cite-check)             | `@botzin/cite-check`       | Rust             | Scans `docs/research/*.md` for `script:<path>:<line> "<token>"` citations and checks each resolves to a line of `work/scripts/decompiled` containing its token; prints failures, then one PASS or FAIL line (T-035 oracle)                                                                                                                                                                 |
+| [content-import](#content-import)     | `@botzin/content-import`   | Rust             | Builds `packages/game-schema/fixtures/content.mvp.json` (the MVP content pack) from the decompiled scripts, `world_1.mis` and the unpacked executable: ruleset, `Bot01Shape` and its `PlayerData`, `AssaultRifle` and `SingleCannon`, the map with its 34 `TSStatic` shapes; `check` compares it with the committed fixture, `facts` lists the file and line of every value (T-046 oracle) |
+| [asset-pack](#asset-pack)             | `@botzin/asset-pack`       | Rust             | Lists every asset that the MVP (`world_1`, `Bot01Shape`, `SingleCannon`) names, each with its `script:` citation; converts shapes (through `dts-to-gltf`), images (WebP) and sounds (Ogg copied) into `work/converted`; checks every output; prints one PASS or FAIL line with counts (T-060 oracle)                                                                                       |
+| [trace-capture](trace-capture)        | `@botzin/trace-capture`    | Rust             | Captures golden traces from the original under Proton by breakpoints on the WineDbg GDB proxy (`capture`) checks a stored run (`verify`: the T-042 conditions, hardened in T-053, plus `--scenario`), and rebuilds an older run's missing records from its `gdb.log` (`amend`).                                                                                                            |
+| [portability-scan](#portability-scan) | `@botzin/portability-scan` | Rust             | Scans package scripts, `.husky` hooks, `lint-staged.config.mjs` and the sources of every workspace for constructs that run on one OS only (POSIX utilities, `VAR=x cmd`, `cargo` by name, `/tmp`, `/proc`, `setsid`, `sha256sum`, slash-joined paths, `HOME`, `.cmd` shims) and prints each with `file:line`; one PASS or FAIL line (T-025 oracle)                                         |
+
+## Usage
+
+### asset-headers
+
+`pnpm --filter @botzin/asset-headers start <scan|file|movie> <path> [options]`
+
+Bounds-checked readers that return errors as values. DTS (v19+), DSQ and TER are parsed to the last byte and fail on any
+unread byte; DIF reads the resource header and first detail-level header; `.mv` is decoded to the last byte (T-013: records of `Actor` position/rotation keys and Huffman-coded script strings; the library exports `decodeMv`, `MvTrack`, `MvKey`, `MS_PER_TICK`; the string table is read from the unpacked executable); `.fnf` parses the
+text format. Other extensions are counted, not inspected. Exit code 1 when any inspected file fails. Findings:
+[`docs/research/asset-formats.md`](../docs/research/asset-formats.md). Paths are resolved from the directory you ran
+`pnpm` in and printed repository-relative.
+
+| Argument / option | Default                          | Meaning                                                                                                                                  |
+| ----------------- | -------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------- |
+| `scan <dir>`      | n/a                              | Inspect every file under `<dir>`; print summary, version table, files                                                                    |
+| `file <path>`     | n/a                              | Inspect one file and print every field the reader found                                                                                  |
+| `movie <file.mv>` | n/a                              | Decode a movie path and write it as JSON for the port to `--out` (T-110: `work/converted/data/movies/dirigible2.json`)                   |
+| `--limit <n>`     | `50`                             | Rows of the per-file table to print (scan)                                                                                               |
+| `--all`           | off                              | Print every row of the per-file table (scan)                                                                                             |
+| `--out <file>`    | none                             | Also write the full per-file table to `<file>` (scan); the JSON file to write (movie, required)                                          |
+| `--exe <path>`    | `work/unpacked/botzin.patch.exe` | Game executable that holds the Huffman table the `.mv` script strings need; without it a `.mv` with script keys fails with a clear error |
+
+Example: `pnpm --filter @botzin/asset-headers start scan work/assets --out work/t-004/headers.md`
+
+T-110: `pnpm --filter @botzin/asset-headers start movie work/assets/data/movies/dirigible2.mv --out work/converted/data/movies/dirigible2.json` writes the decoded keys (ticks, positions, quaternions, script strings) that `packages/movie` plays; the JSON is under `work/` and never committed.
+
+T-013 oracle: `pnpm --filter @botzin/asset-headers start scan work/assets/data/movies --all` prints `result: PASS ... mv 11/11 files parsed`; the same check runs in `bun test` (`src/mv.test.ts`, skipped when `work/` is absent).
+
+### dts-to-gltf
+
+`pnpm --filter @botzin/dts-to-gltf start <convert|verify> <input> [options]`
+
+Parses DTS v17 to v24 and DSQ v22 to v24 from stock TSShape behaviour (no code copied), writes glTF with
+`@gltf-transform/core`, encodes textures with `sharp`. Every DTS node becomes a glTF node (`extras.dtsNode`), skinned
+meshes sit at the scene root, Torque axes (+X right, +Y forward, +Z up) are rotated to glTF (+Y up, facing +Z) at the root nodes as `(x, y, z) -> (-x, z, y)` (a blend sequence's root-node rotation deltas are not mapped: the engine post-multiplies a blend delta, so it needs no map, T-028), texture V is not flipped, each DSQ whose node names all exist in
+a DTS in the same directory is added as animations (stock `importSequences` rule), and a DSQ that the shape's `TSShapeConstructor` lists (read from the decompiled scripts) takes the name written there (T-067). `verify` is the T-011 oracle: it
+runs the Khronos validator on every `.glb`, then compares node count, mesh count (including recorded null meshes) and
+sequence durations with `@botzin/asset-headers`, and checks facing (T-041: DTS root nodes are proper rotations, `Eye` nodes look along +Z with +Y up); the first line is `PASS` or `FAIL`. Exit code 1 on any failure.
+Format notes and findings: [`docs/research/asset-formats.md`](../docs/research/asset-formats.md#dts-and-dsq-to-glb-converter-t-011).
+Runs on Windows, Linux and macOS (INV-PLATFORM-005): `node:path` only, output paths printed with `/`; `sharp` ships
+prebuilt binaries for all three.
+
+| Argument / option           | Default                   | Meaning                                                                                              |
+| --------------------------- | ------------------------- | ---------------------------------------------------------------------------------------------------- |
+| `convert <file.dts \| dir>` | n/a                       | Convert one DTS, or every DTS under a directory, mirroring the input layout under `--out`            |
+| `verify <dir>`              | n/a                       | Check every DTS under `<dir>` against its `.glb` in `--out`                                          |
+| `--out <dir>`               | `work/converted`          | Output root; refused unless inside `work/` (INV-ORIGINALS-002)                                       |
+| `--format <webp\|avif>`     | `webp`                    | Texture format; `avif` is written but the validator cannot check `EXT_texture_avif`                  |
+| `--scripts <dir>`           | `work/scripts/decompiled` | Scripts whose `TSShapeConstructor` blocks name the sequences; a missing directory skips the renaming |
+| `--limit <n>`               | `20`                      | Rows of failures and notes to print (verify)                                                         |
+
+Example: `pnpm --filter @botzin/dts-to-gltf start convert work/assets && pnpm --filter @botzin/dts-to-gltf start verify work/assets`
+
+### dso-compile
+
+`pnpm --filter @botzin/dso-compile start <compile|static> [file.cs] [options]`
+
+Copies the patched install to `work/t-020/game` once, then runs `botzin.patch.exe -mase none -prefs <probe>` twice (Wine
+plus Xvfb on Linux when `xvfb-run` exists, Wine on macOS, direct on Windows, INV-ORIGINALS-004), waits for the engine to
+reach server initialisation, kills the Wine session, and collects any `.dso`. The first output line is `PASS` (identical
+version-33 DSOs), `NO-DSO` (the engine ran the probe, wrote nothing, and the static checks show `exec` has no compile branch
+and `FUN_0043bb40` has no caller) or `FAIL`. Exit code 1 on `FAIL`. Findings, including why it is `NO-DSO` today:
+[`docs/research/scripts.md`](../docs/research/scripts.md#compile-harness-t-020-2026-10-30). Needs Wine on Linux and macOS.
+Never writes under `vendor/`; each run takes about 8 s once the Wine prefix exists (the first run builds it, allow 2 min).
+
+| Argument / option   | Default | Meaning                                                  |
+| ------------------- | ------- | -------------------------------------------------------- |
+| `compile <file.cs>` | n/a     | Run the harness on one probe script                      |
+| `static`            | n/a     | Print only the static findings on the game copy (no run) |
+| `--runs <n>`        | `2`     | Engine runs to compare                                   |
+| `--timeout <s>`     | `150`   | Per-run limit before the engine is killed                |
+
+Example: `pnpm --filter @botzin/dso-compile start compile work/t-020/probe.cs`
+
+### dso-disasm
+
+`pnpm --filter @botzin/dso-disasm start <check|dump|table> [path] [options]`
+
+Reads a `.dso` to its last byte (version `0x21`, four string and float tables, compact code words, line pairs, ident
+table) and decodes the code with `src/opcode-table.json`: the 83 handlers of Botzin's `CodeBlock::exec` (`0x435f70`, jump
+table `0x437790`), each with its handler address and operand kinds. `FUN_00435f70` evidence and the per-opcode operand
+derivation: [`docs/research/scripts.md`](../docs/research/scripts.md#opcode-table). `check` is the T-021 oracle: the first line
+is `PASS` or `FAIL`; a file passes when decoding ends exactly at the last code word and every string and float index is in its
+(global or function) table, every jump target and line-pair ip is an instruction boundary, function bodies end at their end
+ip with `OP_RETURN`, and the ident table points exactly at the ident operand slots. Exit code 1 on `FAIL`. Pure TypeScript,
+reads files only (INV-PLATFORM-005, INV-ORIGINALS-001); input DSOs stay under `work/` (INV-ORIGINALS-002).
+
+| Argument / option | Default | Meaning                                                                          |
+| ----------------- | ------- | -------------------------------------------------------------------------------- |
+| `check <dir>`     | n/a     | Decode every `.dso` under `<dir>`; print PASS or FAIL, failures, per-opcode uses |
+| `dump <file>`     | n/a     | Print table sizes, the disassembly of one file, then any problems                |
+| `table`           | n/a     | Print the frozen opcode table (opcode, name, handler, operands)                  |
+| `--limit <n>`     | `20`    | Failing files and problems per file to print (check)                             |
+
+Example: `pnpm --filter @botzin/dso-disasm start check work/scripts/embedded`
+
+### dso-decompile
+
+`pnpm --filter @botzin/dso-decompile start roundtrip <dso-dir> [options]`
+
+The T-003 fallback oracle, labelled `round-trip (own compiler)`. For every `.dso` under `<dir>` it decompiles the file to a
+`.cs` under `--out` (same relative path, without `.dso`), then reads that `.cs` back from disk, compiles the text with our
+own compiler (`src/compiler.ts`: a lexer, parser and the stock precompile/emit structure, opcode numbers from
+`tooling/dso-disasm/src/opcode-table.json`) and compares the result with the original file byte for byte, line table
+included. The compiler's only input is script text; `src/compiler.ts`, `parser.ts`, `lexer.ts` and `ast.ts` import neither the
+DSO reader nor the decompiler (a test enforces it). The first output line is `PASS` or `FAIL` plus the summary
+(`N/160 files byte-identical; server/ and weapons/ M/72`), then the failure classes, then one line per file with the stage
+(`decompile`, `print`, `compile`, `compare`) and, for a mismatch, the first differing section and offset. A file that does not
+decode to EOF is a `decompile` failure. Exit code 1 when any file fails. Findings and the compiler facts the round trip
+established: [`docs/research/scripts.md`](../docs/research/scripts.md#decompiler-and-own-compiler-t-003-attempt-2). Pure
+TypeScript, reads and writes files only (INV-PLATFORM-005); `--out` and `--report` are refused outside `work/`
+(INV-ORIGINALS-002).
+
+| Argument / option | Default                   | Meaning                                                         |
+| ----------------- | ------------------------- | --------------------------------------------------------------- |
+| `roundtrip <dir>` | n/a                       | Run the oracle over every `.dso` under `<dir>`                  |
+| `--out <dir>`     | `work/scripts/decompiled` | Where the decompiled scripts go                                 |
+| `--report <file>` | none                      | Also write the full report (failure classes and per-file table) |
+
+Example: `pnpm --filter @botzin/dso-decompile start roundtrip work/scripts/embedded --report work/t-003/roundtrip.md`
+
+### rust-gate
+
+`pnpm exec rust-gate <command>` from a crate directory (crate scripts call it), or
+`pnpm --filter @botzin/rust-gate start <command> [crate-dir]`
+
+The Rust half of each root command (ADR 0007, [`docs/best-practices/rust.md`](../docs/best-practices/rust.md)).
+Gates run cargo in the current directory and stop at the first failing step; cargo's output goes to stderr. If
+`cargo` is not on `PATH`, it is taken from `$CARGO_HOME/bin` (default `~/.cargo/bin`). Runs on Windows, Linux and
+macOS: `node:path` and `spawnSync` only, no shell.
+
+| Command                   | Default               | Meaning                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
+| ------------------------- | --------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `lint`                    | n/a                   | `cargo machete`, `licences`, `cargo deny check advisories bans sources`, clippy (`-D warnings`) on the host and `wasm32-unknown-unknown`                                                                                                                                                                                                                                                                                                                                                                |
+| `typecheck`               | n/a                   | `cargo check --all-targets` on both targets, `cargo doc --document-private-items` with `RUSTDOCFLAGS=-D warnings`                                                                                                                                                                                                                                                                                                                                                                                       |
+| `test`                    | n/a                   | `cargo test`, then `cargo test --target wasm32-unknown-unknown` through `wasm-bindgen-test-runner` (Node)                                                                                                                                                                                                                                                                                                                                                                                               |
+| `format` / `format-check` | n/a                   | `cargo fmt --all` (`--check`)                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
+| `build-wasm`              | n/a                   | Release build to `wasm32-unknown-unknown`, copies the cdylib `.wasm` to `./dist/`, prints size and SHA-256                                                                                                                                                                                                                                                                                                                                                                                              |
+| `licences`                | n/a                   | Fails when any dependency declares neither `license` nor `license-file` (any licence is allowed; `publish = false` crates skipped)                                                                                                                                                                                                                                                                                                                                                                      |
+| `cargo <args>`            | n/a                   | Runs `cargo <args>` in the current directory, finding it in `$CARGO_HOME/bin` when it is not on `PATH`; package scripts call this, never bare `cargo` (T-025)                                                                                                                                                                                                                                                                                                                                           |
+| `tools` / `setup`         | n/a                   | Lists / installs (`cargo install --locked`) the pinned `cargo-deny`, `cargo-machete`, `wasm-bindgen-cli`                                                                                                                                                                                                                                                                                                                                                                                                |
+| `negative [crate-dir]`    | `packages/hello-wasm` | Copies repository inputs to a temp dir (excluding build outputs, agent state and external data), updates its one-crate lockfile offline, and injects independent generic faults; the clean copy must pass every gate; then each fault (undocumented public or private item, misformatted file, clippy warning, `unsafe` without `// SAFETY:`, dependency with no declared licence, unused dependency, `#[allow]` attribute) must make its gate fail with the rule's marker. First line `PASS` or `FAIL` |
+
+Example: `pnpm --filter @botzin/rust-gate start negative packages/hello-wasm`
+
+### portability-scan
+
+`pnpm --filter @botzin/portability-scan start [--root <dir>] [--known <file>] [--limit <n> | --all]`
+
+Reads every `package.json` script (split into simple commands at `&&`, `||`, `;`, `|`), every `.husky/` hook, the root
+configuration files and the sources (`.ts`, `.js`, `.mjs`, `.rs`, `.sh`, `.py`) of each workspace under `apps/`,
+`packages/` and `tooling/` (not `node_modules`, `target`, `dist`; not its own directory). Findings carry
+`<path>:<line>` and one kind: `bashism`, `shell-spawn`, `shell-script`, `shell-builtin`, `posix-utility`,
+`direct-toolchain`, `env-assign`, `shell-expansion`, `tilde-path`, `path-command`, `hardcoded-path`, `tmp-path`,
+`linux-binary`, `home-env`, `path-delimiter`, `cmd-shim`, `path-join`, `posix-quoting`. Each finding is **open**
+(fails the scan), **covered** (pnpm's `shellEmulator: true` makes `VAR=x cmd` portable; a platform check in the file
+or within three lines covers Wine, `xvfb-run` and similar; a `USERPROFILE` read covers `HOME`), **allowed** (a
+`portability-ok: <kind> -- <reason>` comment on the line or the line above; the reason is required) or **tracked**
+(listed in `tooling/portability-scan/known-findings.txt` as `<path> <kind> <task>`; entries match by path and kind, and
+an entry that matches nothing fails the scan so the file cannot rot). Rules are text heuristics, not a parser:
+hooks are read as POSIX `sh` (Git runs them with the `sh` that Git for Windows bundles), so only bash-only syntax and
+non-portable programs or paths are flagged there. Output: counts, one table per disposition, counts by kind, then
+`PASS portability-scan: ...` or `FAIL portability-scan: ...`. Exit code 0 on PASS, 1 on FAIL, 2 on a usage or I/O
+error. Gates: `pnpm --filter @botzin/portability-scan lint|typecheck|test` (the logic is a library; its tests also run
+under WebAssembly).
+
+| Argument / option | Default                                       | Meaning                      |
+| ----------------- | --------------------------------------------- | ---------------------------- |
+| `--root <dir>`    | nearest parent holding `pnpm-workspace.yaml`  | Repository to scan           |
+| `--known <file>`  | `tooling/portability-scan/known-findings.txt` | Findings a task already owns |
+| `--limit <n>`     | `100`                                         | Rows per table               |
+| `--all`           | off                                           | Every row                    |
+
+Example: `pnpm --filter @botzin/portability-scan start`
+
+### cite-check
+
+`pnpm --filter @botzin/cite-check start [--docs <dir>] [--scripts <dir>]`
+
+Reads every `*.md` directly under the notes directory (not recursive), finds each `script:<path>:<line> "<token>"`
+citation, loads `<path>` under the scripts root and requires line `<line>` (1-based) to contain `<token>`. The token ends
+at the first unescaped quote; `\"` stands for a quote and `\\` for a backslash. `script:<path>` in prose is skipped; a mention
+with a path but no line or token is reported as malformed; `..` or an absolute path fails. `bin:0x<hex>` citations are
+counted, not resolved. Zero citations is a FAIL, not a pass. Failures print first as
+`FAIL <note>:<line> script:<path>:<line> "<token>": <reason>`, the last line is
+`PASS cite-check: <n> script citations in <m> notes resolve, 0 failures (<b> bin: citations not checked)` or a `FAIL` line.
+Exit code 0 on PASS, 1 on FAIL, 2 on a usage error or a missing directory. Cross-platform (`std::path` only); the logic is
+a library, so its tests also run under WebAssembly. Gates: `pnpm --filter @botzin/cite-check lint|typecheck|test`.
+
+| Argument / option | Default                          | Meaning                                 |
+| ----------------- | -------------------------------- | --------------------------------------- |
+| `--docs <dir>`    | `<repo>/docs/research`           | Notes to scan                           |
+| `--scripts <dir>` | `<repo>/work/scripts/decompiled` | Root the citation paths are relative to |
+
+Example: `pnpm --filter @botzin/cite-check start`
+
+### content-import
+
+`pnpm --filter @botzin/content-import start <generate|check|facts> [--root <repo>] [--out <file>]`
+
+The committed fixture is this tool's output, not a hand-written file (ADR 0011, review item 2). It reads
+`work/scripts/decompiled` (`base/main.cs`, `missionList.cs`, `server/*.cs`, `weapons/{assaultrifle,singlecannon}.cs`,
+`data/missions/world_1.mis`) and `work/unpacked/botzin.patch.exe`. Each value is found by a chain of anchors in the
+function that holds it (no value text is typed into the tool); `registerItem` rows and `PlayerData`, `ProjectileData` and
+`ShapeBaseImageData` datablocks, including each image's `itemType` for action animation, are parsed with their inheritance; the mission file is parsed as a tree of `new` blocks;
+the tick (`bin:0x72132c`, `0x721020`) and gravity (`bin:0x7228a8`) are read from the executable's sections. Three things
+are declared, not read: the MVP selection (`Bot01Shape`, `AssaultRifle`, `SingleCannon`, `world_1`), a field the source
+leaves out (it takes the engine's default), and `HYPOTHESIS` constants naming their task (`assumedCoverage`, T-038).
+`generate` writes the pack (default: the fixture; `--out` is refused outside `work/` unless it is the fixture, INV-ORIGINALS-002),
+then run `pnpm format`. `check` compares generated and committed JSON by value and lists every difference; `facts` prints one line per
+value with its `script:<path>:<line>`, `bin:0x<address>` or declared-constant origin. The last line is `PASS` or `FAIL`; exit code 1 on
+`FAIL`, 2 on a usage or I/O error. Tests (`pnpm --filter @botzin/content-import test`) fail when the fixture drifts, when a value has
+no recorded origin, or when a missing anchor does not fail the import; they skip with a warning when `work/` is absent, unless
+`BOTZIN_REQUIRE_SOURCES=1`. Logs through `botzin-log`.
+
+| Argument / option | Default                                          | Meaning                            |
+| ----------------- | ------------------------------------------------ | ---------------------------------- |
+| `generate`        | n/a                                              | Write the content pack JSON        |
+| `check`           | n/a                                              | Compare with the committed fixture |
+| `facts`           | n/a                                              | Print the origin of every value    |
+| `--root <repo>`   | found from the working directory                 | Repository root                    |
+| `--out <file>`    | `packages/game-schema/fixtures/content.mvp.json` | Output of `generate`               |
+
+Example: `pnpm --filter @botzin/content-import start check`
+
+### asset-pack
+
+`pnpm --filter @botzin/asset-pack start [build|list|encoders] [--root <repo>] [--out <dir>] [--ktx <path>]`
+
+`pnpm --filter @botzin/asset-pack start lighting --input <cache.ml> --out <work/output.webp>` decodes the
+world_1 version 16 mission-plus-terrain cache into a 512×512 lossless WebP containing the original five-bit lumel channels in display order (red = bits 5-1, green = bits 10-6, blue = bits 15-11; `bin:0x603e02`).
+The output is restricted to `work/` and is not a display-colour image. Other cache layouts are refused.
+Use an `.rgb5551` output suffix to write the packed little-endian bitmap for comparison with an original memory dump.
+
+Roots: the mission `world_1` (every property of every object), the datablocks `Bot01Shape` and `SingleCannon`. It follows
+datablock names, parents and the functions of a datablock's namespaces, expands `~/`, `./` and `base/` paths the way the engine
+does (extension-less textures try `.jpg`, `.png`, `.gif`, `.bmp`; names match ignoring case), and adds the textures a `.ter` and a `.dml`
+name and the `.dsq` files a `TSShapeConstructor` names. `build` writes under `work/converted` (refused outside `work/`,
+INV-ORIGINALS-002): `.glb` through `dts-to-gltf` (run when missing, then its `verify` per directory), lossless WebP (lossy for JPEG)
+compared with the source after decoding, KTX2 textures and `.ktx2.glb` copies checked as described in the README, Ogg copied unchanged and decoded to the end, a JSON manifest for the `.dml`; the `.ter` is
+read directly (`packages/terrain`), the `.mv` is read directly once `asset-headers file` (`decodeMv`, T-013, through `pnpm`; needs Bun and the unpacked exe) decodes it to the last byte, and DIF waits on T-012. A reference with no file in the install is `absent`, not
+missing. The last line is `PASS` (0 missing and the mission's 34 `TSStatic` objects equal the content pack's) or `FAIL`; exit code 1 on `FAIL`,
+2 on a usage or I/O error. `start` is a release build, and needs `pnpm install` once. Encoder comparison and choices:
+[`tooling/asset-pack/README.md`](asset-pack/README.md). Logs through `botzin-log`.
+
+| Argument / option | Default                          | Meaning                                                                          |
+| ----------------- | -------------------------------- | -------------------------------------------------------------------------------- |
+| `build`           | n/a (the default command)        | Resolve, convert, check, print the table and the verdict                         |
+| `list`            | n/a                              | Resolve only: every asset with its citation and datablock chain, nothing written |
+| `encoders`        | n/a                              | Size table of candidate image and audio encoders; scratch under the output root  |
+| `--root <repo>`   | found from the working directory | Repository root                                                                  |
+| `--out <dir>`     | `work/converted`                 | Output root                                                                      |
+| `--ktx <path>`    | `ktx` on `PATH`                  | KTX-Software 4.4.2 executable; wrong or missing version exits 2                  |
+
+Example: `pnpm --filter @botzin/asset-pack start`
+
+For T-094, install [KTX-Software 4.4.2](https://github.com/KhronosGroup/KTX-Software/releases/tag/v4.4.2)
+for the host OS. On Linux x86-64, extract the official `KTX-Software-4.4.2-Linux-x86_64.tar.bz2` to a user-local
+directory and add its `bin` directory to `PATH`; `ktx --version` must print `ktx version: v4.4.2`. Windows and macOS
+installers are on the same release page. The `build` command encodes twice and fails if a KTX2 file or GLB differs.
+
+<!--
+One block per tool, in the order of the table above:
+
+### trace-capture
+
+`pnpm --filter @botzin/trace-capture start verify <run-dir> [--scenario <golden-2 | file>] [--scripts <dir>]`
+`pnpm --filter @botzin/trace-capture start amend <src-run-dir> <dst-run-dir> [--scripts <dir>]`
+`pnpm --filter @botzin/trace-capture start capture <game-exe> <out-dir> --port <n> [options] -- <launcher> [args...]`
+
+Relative paths resolve against the directory you ran the command from (pnpm's `INIT_CWD`), so
+`pnpm --filter @botzin/trace-capture start verify work/traces/t-042-golden-1a` works from the repository root.
+
+`capture` starts the proxy (`<launcher>`, for example `umu-run .../winedbg.exe --gdb --no-start --port <n>`, then the
+game copy under `work/` and `-mase none`), waits for the proxy to listen (it tries to bind the port on loopback, so no connection is made and the proxy keeps its one GDB client; any OS), and
+drives GDB over pipes. Breakpoints: projectile tick `bin:0x4b5a90`, end of `Projectile::onAdd` `0x4b33b7` (the launch,
+read from the `+0x784` fields the engine just wrote), collision dispatch `0x4b2390`, `getImageLastPower` `0x4c8130`,
+muzzle vector `0x4c53c9`, `applyDamage` `0x4c2ec0`, the `MissionArea` lookup `0x4b5baf` (T-062: `EAX` is the object; read 1
+at the shot's first server tick, filed before `launch`, read 2 of the same object before `impact`, as `mission_area
+<object> <x> <y> <w> <h> <bottom>`, a null object as `0x00000000 - - - - -`), plus one-shot breakpoints for the player tick and return addresses.
+Every projectile ticked in a shot window is read (`+0x40` flags, counter) and listed as `object` and `ticked`; the
+datablock's `muzzleVelocity` and `velInheritFactor` are read; the bots are read after the previous shot closed when
+possible (`bots_read turn-start`), else after the fire path. Memory is only read, except the optional `--equip-script`,
+which runs TorqueScript through `Con::evaluate` when `--equip-flag` appears: its write is listed in `run.txt` with the
+numeric server tick (a count of tick sweeps at the heartbeat breakpoint) and one `effect` record per declared
+`--equip-effect` and server player (a script that changes state must declare its effects). `wineserver -k` runs on every
+exit path. Linux and Proton only; other hosts get an error (INV-PLATFORM-005). The run directory holds `run.txt`
+(provenance), `shot-N.txt` (canonical text, every line cites a `bin:0x` address), `gdb.log` and `progress.txt`.
+Addresses and evidence: `work/t-042/attempt3-static.json`, `work/t-053/static.json`. Record syntax:
+`tooling/trace-capture/tests/fixtures/review/MANIFEST.md`.
+
+T-072 added three explosion records and one fire-path record (`tooling/trace-capture/src/explosion.rs`, citations in
+`src/addr.rs`). While a shot is `Closing` (from the collision dispatch to the first player tick after it) the recorder
+stops at `calcExplosionCoverage` (`bin:0x4ed7cf` entry, `ECX - 0x9c` is the target; `bin:0x4ed800` first container cast
+hit; `bin:0x4ed843` the cast up by 1.0 missed; `bin:0x4ed886` returns 1.0; `bin:0x4ed898` returns 0.0) and writes
+`coverage <target> <x> <y> <z> <path> <result>` per target of the radius search, `path` one of `clear`, `up-blocked`,
+`over-blocked`, `over-clear` (a stop sequence the decompiled function does not have is written `odd-...` and fails
+`verify`). It stops at `Player::applyImpulse` (`bin:0x4a1f30`, entry and return) and writes `push <bot> <position x3>
+<impulse x3> <mass> <velocity before x3> <velocity after x3>`, then holds the shot open and writes
+`motion <bot> <index> <position x3> <velocity x3>` at each of that bot's next 30 player ticks (`bin:0x40b55f`,
+velocity at `+0x850`), up to 400 player-tick stops. The fire path also writes `shooter_velocity <x> <y> <z>` (shooter
+`+0x850`), which removes the "no shooter_velocity" caveat. `verify` checks the syntax and sequence of these records in
+check 1 (a `coverage` result must follow its path, a `push` velocity must equal `before + impulse / mass` within
+2e-6 relative, `motion` indexes count 0, 1, 2, ... after a `push` of the same bot). A script that calls `getImageLastPower`
+or `getMuzzleVector` from the injected input hits the fire-path breakpoints and starts a bogus shot (no `aim`,
+`after-fire` bots): never call either from an action (T-072 launch 1).
+
+Check 3 (`trajectory`) applies the MissionArea counter clamp (T-054 Notes "Counter clamp rule", `bin:0x4b5bde`): each shot
+needs two equal `mission_area` records (cited `bin:0x4b5baf` and `bin:0x497b60+0x4c/0x50/0x54/0x58/0x68`, read 1 before
+`launch`, read 2 before `impact`); with `L` = `field lifetimeTicks` and `T = L - 32`, the counter after a tick sample is
+`T` when the area is non-null, the sample position is outside it and `counter + 1 < T`, else `counter + 1`; the impact
+counter follows the same rule from the last tick sample, and a tick counter `>= L` fails (`lifetime`). A missing
+`mission_area` fails; traces captured before T-062 (`t-042-golden-1a`, `t-054-golden-2` attempt 2) therefore FAIL check 3.
+
+Check 3 also accepts a flight of exactly one `tick` record (T-069, Rule A, `bin:0x4b5a90` first-tick collision, arming
+`+0x36c`) only when the `impact` counter is the clamp rule applied to that tick, `field armingTicks` is present and below
+the impact counter, and the impact point is within `1.05 x |v| x 0.032` of the tick position (`|v|` from the tick); the
+messages name `armingTicks` or `reach`. Zero ticks still fail. Check 4 accepts a `damage` whose `before` differs from the
+bot's last recorded level (Rule B, respawn reset `bin:0x708a5e` -> `0x4a8920` -> `0x4a2ec0` -> `setDamageLevel`
+`0x4c29e0`) only when `before` is 0.0, the last level equals that record's `max` (a kill) and the record's position is
+more than 1 unit from the bot's last recorded position (the `bot` record or the previous `damage`); the chain then
+continues from 0. Neither rule prints a `caveat`.
+
+`verify` prints one `PASS`/`FAIL` line per check (provenance, shots, trajectory, damage, `scenario` when
+`--scenario` is given, and `events` when the run has an `events.txt`), naming the shot, tick and field that failed, then one `caveat` line per limit of the evidence it
+accepted (a dump instead of a retail executable, a ghost classified only by stack frame, bots not read at the turn start,
+a launch check that assumes a shooter at rest, `caveat` records declared in `run.txt`), then `PASS` or `FAIL`. Exit 0 on
+PASS, 1 on FAIL, 2 on an error. `--scenario` takes the preset `golden-2` (a flight of 45 or more ticks, 3 distinct aim
+pitches within 0.01 rad, damage to a bot other than the shooter, a kill) or a file of `key value` lines
+(`min_flight_ticks`, `min_pitches`, `pitch_tolerance`, `other_target_damage`, `kill`, and, since T-072,
+`blocked_coverage` (a `coverage` whose first container cast hit), `direct_hit` (an impact on a bot that is damaged at least
+twice), `push_ticks <n>` (a `push` followed by `n` `motion` samples of that bot) and `leaves_area` (a counter clamped after
+a sample outside the `MissionArea`); `#` comments).
+
+T-005 adds a run-wide record file, `events.txt` (`src/events.rs`: the record grammar and the table of the engine
+addresses each record is read from; `src/event_checks.rs`: the checks). Its records carry `<order> <tick>` first
+(`order` counts 1, 2, 3 without gaps and is the only value the recorder writes itself; `tick` is the engine's raw server
+`lastTick` at `bin:0x93c828` (`ProcessList+0x270`), never decreasing) and cover `frame`, `event_post`, `event`, `proj_tick`,
+`move_in`, `move_used`, `process_add`, `process_remove`, `process_after`, `process_list`, `command_in`, `command_out`,
+`mount_state`, `mount_call`, `mount_names`, `action`, `image_tick`, `image_state`, `set_image_ammo` and `fire`; every field but `order` is a raw read at the cited address. `verify` reads `events.txt` when
+it exists and adds a sixth check, `events`: record syntax and order, each `action` linked to its `write` and `effect` in
+`run.txt`, and the scenario's event keys, each asserting a cited outcome (a contradicting run FAILs): `bots_min <n>`,
+`mounted_at_first_tick yes|no`, `equip_mounts yes` (every bot equipped after its first unlock edge; each `serverCmdEquipItem`
+dispatch, bracketed by `command_in`/`command_out`, follows an unused equip action of the bot it controls; every equip action is
+dispatched; each slot-0 mount lies inside such a dispatch), `image_state_names <script>` (the 31 names decoded from the datablock equal
+that script's `stateName[0..n]`), `shots_before_dry_fire <n>`, `turn_unlocks <n>`, `refill yes|no`,
+`locked_trigger_ignored` (needs a locked `Power` attempt and an unlocked `Power`), `frames_min <n>`, `frame_order`,
+`tick_order`, `projectile_order` (the recorded process lists equal a model of snapshot, `onAdd` appends, `processAfter` calls and the stock sort; each engine
+tick's bot and projectile records follow the list; a projectile named by a `processAfter` is stepped with a timed image advance before and after it), `event_lifo` (ties must come from a
+declared `schedule` action), `image_timeouts <seconds>...`. A goal that needs a situation fails when the run lacks it.
+`finding` lines show what was measured and settle nothing. `--scripts <dir>` (default `work/scripts/decompiled`) is the
+script tree `image_state_names` reads. A scenario with event goals fails when the run has no `events.txt`. State tokens
+of `image_tick`/`image_state` match the script's names ignoring ASCII case (the engine's `StateData.name` is the
+case-insensitive StringTable entry, for example `activate` from the DTS sequence names; T-005 blocked review); the 31
+`mount_names` must match exactly.
+
+#### trace-events (T-005 capture side, second binary of the crate)
+
+`cargo run --locked --package botzin-trace-capture --bin trace-events -- capture <game-exe> <out-dir> --port <n> --action-dir <dir> [options] -- <launcher> [args...]`
+
+Records the run-wide `events.txt` (the records above, every field but `order` a raw read at its cited address, `tick`
+from `bin:0x93c828`) and, in the same run, the per-shot `shot-N.txt`; also writes `run.txt` (provenance: every
+`Con::evaluate` write with its raw tick and declared `effect` lines), `progress.txt` and `gdb.log`. Sources:
+`src/events_main.rs` (CLI), `src/evcapture.rs` (driver, action files), `src/evrec.rs` (stop script and record writer).
+The crate's `default-run` stays `trace-capture`, so the `start` script is unchanged. Linux and Proton only, like
+`capture`. Check the run with `pnpm --filter @botzin/trace-capture start verify <out-dir> --scenario <file>`.
+
+| Option (`trace-events capture`) | Default | Meaning |
+| --- | --- | --- |
+| `--port <n>` | required | Port of the WineDbg GDB proxy |
+| `--action-dir <dir>` | required | `action-N.txt` files and `finish.txt`. Optional first line `when <cond> <n> ...` (`bots`, `edges`, `equips`, `fires`, `dryfires`, `after`, `dry_after`, `fire_after`), then `<selector>:<call>@script:<path>:<line>` effects (`botN`, `all`), then TorqueScript. `finish.txt` holds one `when` line that ends the capture |
+| `--shots <n>` | `5` | Shots the per-shot recorder expects |
+| `--gdb <path>` | `gdb` | GDB executable |
+| `--idle-secs <n>` | `900` | Give up after this long without a stop |
+| `--notes <file>` | none | Input notes copied into `run.txt` |
+| `--exe-origin <retail-sha256> <how>` | none | The retail file a dumped executable derives from |
+| `--wineserver <path>` | none | `wineserver` run with `-k` on every exit path |
+
+Example run: `work/traces/t-005-run3` (T-005 attempt 3).
+
+#### trace-moves (T-082, third binary of the crate)
+
+`cargo run --locked --package botzin-trace-capture --bin trace-moves -- capture <game-exe> <out-dir> --port <n> --action-dir <dir> [options] -- <launcher> [args...]`
+`cargo run --locked --package botzin-trace-capture --bin trace-moves -- verify <run-dir> --scenario <file>`
+
+Records the move pipeline of the original, stamped with move ids, in `moves.txt` (grammar and the `bin:` address of every
+read in `src/moves.rs`; recorder `src/moverec.rs`; driver `src/mvcapture.rs`; checks `src/move_checks.rs`; CLI
+`src/moves_main.rs`). Every field but `order` is a raw read in the stop that stopped at the cited address; `tick` is the raw
+server `lastTick` (`bin:0x93c828`). Records: `frame`; `collect` (`GameConnection::pushMove` `bin:0x48d660`, the client's
+`Move`, the client tick `0x93caa8`, queue `first` and `size`, so the id is `first + size`); `send` and `rate`
+(`moveWritePacket` `0x48d270`: `+0x500` next id, queue ids with send counts, the packet rate and delay words `0x904148`,
+`0x90414c`); `recv_in` and `recv` (`moveReadPacket` `0x48d480`, and its two returns `0x48d57b`/`0x48d596` where `EBX` is
+still the connection); `getmoves` (`getMoveList` `0x48d3b0`) and `credit` (`incMoveCredit` `0x48d1a0`) on the server
+connection, each with the control object `+0x348`; `gate` and `gate_pass` (`NetConnection::checkPacketSend` `0x5edbc0`: `curTime`,
+`+0xfc`, `+0x134`, force, the rate and delay words; a packet built after the `windowFull` test); `ptick` (`Player::processTick` `0x4b0120`: the move id at `+0x30`, position, velocity and the six `canJump`
+words); `place` (`Player::setTransform` `0x4a5d90`, the matrix position); `jump_gate` (`updateMove`, after `canJump`
+`0x4ad171`); `action`. `capture` writes `moves.txt`, `run.txt` (provenance as `trace-events`, plus `prefs_file`: whether
+`base/prefs.cs` existed at launch, with its SHA-256), `progress.txt`, `gdb.log`. The action files are as for `trace-events` with
+the conditions `players`, `collects`, `sends`, `places`, `moves`, `actions`, `jumps`, `frames` and `after <ticks>`.
+`moves N` counts server `ptick` records with a move, which happen only once the player is the control object
+(`bin:0x48de3c`). `actions N` counts the actions run so far (set by the driver), so `finish.txt` can wait for all of
+them. `after` counts ticks since the previous action. `places N` counts only `place` records made after the first
+`ptick` with a move: the game's spawn placement comes earlier and is not counted. Every `place` is still recorded,
+and the `place` goal check of `verify` is unchanged. An action runs at a server
+frame stop, and a `setTransform` must come from a scheduled event, because breakpoints are disabled inside an injected
+evaluate. Linux and Proton only, like `capture`.
+
+`verify` prints one `PASS`/`FAIL` line per check, then one `finding` line per measurement (these settle nothing), then `PASS`
+or `FAIL` (exit 0, 1; 2 on error). Checks: `syntax`, `provenance` (always), then those the scenario asks for with
+`<name> yes`: `client_cadence`, `packet_model`, `send_gate` (the gate `curTime >= last - credit + delay`, the credit update, `delay = 1024 / clamp(rate, 8, 32)`, each `send` after one passing check), `queue_model` (each `getmoves` consumes `min(queue, credit)` moves in queue
+order at one tick; credit is refilled by the frame's tick count and capped at 30; only a control object that is a player produces ticks, and a missing one zeroes the queue; no tick window anywhere), `idle_gap`,
+`move_integrity`, `jump_rule` (`canJump` re-derived from the recorded words), and from the goal lines `place <x> <y> <z>` (each
+teleport: no player tick before the next frame, the next tick is at the first later `getmoves` with `min(queue, credit) >= 1` and starts at the placed position) and `frames_min`, `moves_min`, `jumps_min`, `denied_jumps_min`.
+Scenario and actions of T-082: `work/t-082/scenario.txt`, `work/t-082/actions/`, launcher `work/t-082/run.sh`; the replay that consumes `moves.txt`: `packages/sim/tests/move_delay_golden.rs` (ignored until the capture exists; `BOTZIN_T082_TRACE` names the run directory).
+
+`amend` replays `<src>/gdb.log` against `<src>/run.txt` and `shot-N.txt` and writes a new `<dst>` with the records the
+older capture lacked: numeric write tick, `effect`, `exe_origin`, `shooter`, `object`/`ticked`, `launch` from the
+`+0x784` fields, tick citations of the flags read, `muzzleVelocity`/`velInheritFactor` (from the decompiled scripts under
+`--scripts`, default `work/scripts/decompiled`), the `disabled` byte width, and `caveat` records. It fails when a read in
+the transcript is not at the address the decompilation gives or an old record differs from the transcript; it never
+writes into `<src>`. Example: `trace-capture amend work/traces/t-042-golden-1 work/traces/t-042-golden-1a`.
+
+| Option (`capture`) | Default | Meaning |
+| --- | --- | --- |
+| `--port <n>` | required | Port of the WineDbg GDB proxy |
+| `--shots <n>` | `3` | Shots to record at least; one must damage a bot |
+| `--gdb <path>` | `gdb` | GDB executable |
+| `--idle-secs <n>` | `900` | Give up after this long without a breakpoint |
+| `--notes <file>` | none | Input notes copied into `run.txt` |
+| `--equip-flag <file>` / `--equip-script <text>` | none | Run the script in the game once the file exists |
+| `--equip-effect <call>@<script:path:line>` | none | One state change of the equip script, repeatable; required with `--equip-script` |
+| `--action-dir <dir>` | none | Read `action-1.txt`, `action-2.txt`, ... at player-tick stops. First line lists space-separated `<selector>:<call>@<script:path:line>` effects; selector is `all`, `shooter`, or `other` (relative to the first recorded shooter). Remaining text is evaluated as TorqueScript. A `done-N` file acknowledges each action. Script bytes, tick and declared effects are recorded in `run.txt`. |
+| `--exe-origin <retail-sha256> <how>` | none | The retail file a dumped executable derives from; required when it is not a retail hash |
+| `--weapon-fallback <why>` | none | Required reason when the weapon is not `SingleCannon` |
+| `--wineserver <path>` | none | `wineserver` run with `-k` on exit |
+
+The action queue's player-tick polling was exercised live in T-054 attempt 3. Publish each complete action by an atomic
+rename: an incomplete `action-N.txt` can terminate the capture. The heartbeat breakpoint remains persistent; its clock
+counts visits by the first observed player object, not simulation time. Player deletion and address reuse limit its
+interpretation as a server-tick count. Effects associate declared selectors with players observed in completed shots;
+they do not prove each script's actual targets or the pre- and post-write state. Check those against the live evidence.
+
+Example: `work/traces/t-042-golden-1/scripts/launch.sh` (run from the repository root, with Xvfb on `:94`).
+
+### <tool>
+
+`pnpm --filter @botzin/<name> start <subcommand> [options] <args>`
+
+| Argument / option | Default | Meaning |
+| ----------------- | ------- | ------- |
+| `<input>`         | —       | …       |
+| `--limit <n>`     | `50`    | …       |
+
+Example: `pnpm --filter @botzin/<name> start list work/file.bin --limit 20`
+-->

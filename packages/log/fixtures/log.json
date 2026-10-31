@@ -1,0 +1,894 @@
+{
+  "about": "Shared by packages/log (bun test) and packages/log-rs (cargo test). Generated once by work/t-040/gen_fixture.py, an independent implementation of docs/architecture/logging.md; edit only through a new task.",
+  "filters": [
+    {
+      "cases": [
+        {
+          "enabled": false,
+          "level": "debug"
+        },
+        {
+          "enabled": false,
+          "level": "info",
+          "scope": "net"
+        },
+        {
+          "enabled": false,
+          "level": "warn",
+          "scope": "net"
+        },
+        {
+          "enabled": true,
+          "level": "error"
+        },
+        {
+          "enabled": true,
+          "level": "error",
+          "scope": "net.rtc"
+        }
+      ],
+      "spec": ""
+    },
+    {
+      "cases": [
+        {
+          "enabled": false,
+          "level": "warn",
+          "scope": "net"
+        },
+        {
+          "enabled": true,
+          "level": "error",
+          "scope": "net"
+        }
+      ],
+      "spec": "error"
+    },
+    {
+      "cases": [
+        {
+          "enabled": false,
+          "level": "info"
+        },
+        {
+          "enabled": true,
+          "level": "warn"
+        },
+        {
+          "enabled": true,
+          "level": "warn",
+          "scope": "net"
+        },
+        {
+          "enabled": true,
+          "level": "error",
+          "scope": "x"
+        }
+      ],
+      "spec": "warn"
+    },
+    {
+      "cases": [
+        {
+          "enabled": false,
+          "level": "debug",
+          "scope": "net"
+        },
+        {
+          "enabled": true,
+          "level": "info",
+          "scope": "net"
+        },
+        {
+          "enabled": true,
+          "level": "info"
+        }
+      ],
+      "spec": "INFO"
+    },
+    {
+      "cases": [
+        {
+          "enabled": true,
+          "level": "debug"
+        },
+        {
+          "enabled": true,
+          "level": "debug",
+          "scope": "a.b"
+        }
+      ],
+      "spec": "debug"
+    },
+    {
+      "cases": [
+        {
+          "enabled": true,
+          "level": "debug",
+          "scope": "anything"
+        },
+        {
+          "enabled": true,
+          "level": "debug"
+        }
+      ],
+      "spec": "*"
+    },
+    {
+      "cases": [
+        {
+          "enabled": true,
+          "level": "debug",
+          "scope": "net"
+        },
+        {
+          "enabled": true,
+          "level": "debug",
+          "scope": "net.rtc"
+        },
+        {
+          "enabled": false,
+          "level": "debug",
+          "scope": "network"
+        },
+        {
+          "enabled": false,
+          "level": "info",
+          "scope": "other"
+        },
+        {
+          "enabled": true,
+          "level": "error",
+          "scope": "other"
+        },
+        {
+          "enabled": false,
+          "level": "debug"
+        }
+      ],
+      "spec": "error,net"
+    },
+    {
+      "cases": [
+        {
+          "enabled": true,
+          "level": "debug",
+          "scope": "net.rtc"
+        },
+        {
+          "enabled": false,
+          "level": "info",
+          "scope": "sim"
+        },
+        {
+          "enabled": true,
+          "level": "error",
+          "scope": "sim"
+        }
+      ],
+      "spec": "net"
+    },
+    {
+      "cases": [
+        {
+          "enabled": true,
+          "level": "debug",
+          "scope": "net.rtc"
+        },
+        {
+          "enabled": false,
+          "level": "debug",
+          "scope": "net"
+        },
+        {
+          "enabled": false,
+          "level": "info",
+          "scope": "net"
+        },
+        {
+          "enabled": true,
+          "level": "warn",
+          "scope": "net"
+        },
+        {
+          "enabled": true,
+          "level": "info",
+          "scope": "physics.step"
+        },
+        {
+          "enabled": false,
+          "level": "debug",
+          "scope": "physics"
+        },
+        {
+          "enabled": false,
+          "level": "debug",
+          "scope": "net.rtcx"
+        }
+      ],
+      "spec": "warn, net.rtc:debug , physics:info"
+    },
+    {
+      "cases": [
+        {
+          "enabled": false,
+          "level": "info",
+          "scope": "net.rtc"
+        },
+        {
+          "enabled": true,
+          "level": "warn",
+          "scope": "net.rtc"
+        },
+        {
+          "enabled": false,
+          "level": "warn",
+          "scope": "sim"
+        },
+        {
+          "enabled": true,
+          "level": "error",
+          "scope": "sim"
+        }
+      ],
+      "spec": "net:warn,error"
+    },
+    {
+      "cases": [
+        {
+          "enabled": true,
+          "level": "info",
+          "scope": "x"
+        },
+        {
+          "enabled": false,
+          "level": "debug",
+          "scope": "x"
+        }
+      ],
+      "spec": "info,warn,debug:bogus,,  ,net:nope"
+    },
+    {
+      "cases": [
+        {
+          "enabled": true,
+          "level": "debug",
+          "scope": "Net.Child"
+        },
+        {
+          "enabled": false,
+          "level": "debug",
+          "scope": "netx"
+        }
+      ],
+      "spec": "NET:DEBUG,error"
+    },
+    {
+      "cases": [
+        {
+          "enabled": false,
+          "level": "warn",
+          "scope": "x"
+        },
+        {
+          "enabled": true,
+          "level": "error",
+          "scope": "x"
+        }
+      ],
+      "spec": "bogus"
+    }
+  ],
+  "records": [
+    {
+      "ansi": "\u001b[2m2026-10-30T12:34:56.789Z\u001b[0m \u001b[1;97;44m[info]\u001b[0m hello",
+      "css": {
+        "args": [
+          "color: #6b7280",
+          "",
+          "background-color: #3b82f6; color: white; padding: 2px 4px; border-radius: 2px",
+          "",
+          "hello"
+        ],
+        "format": "%c2026-10-30T12:34:56.789Z%c %c[info]%c %s"
+      },
+      "data": [],
+      "level": "info",
+      "name": "plain info",
+      "none": "2026-10-30T12:34:56.789Z [info] hello",
+      "title": "hello",
+      "ts": 1793363696789
+    },
+    {
+      "ansi": "\u001b[2m2026-10-30T12:34:56.789Z\u001b[0m \u001b[1;97;44m[info]\u001b[0m \u001b[1;38;5;208m[net.rtc]\u001b[0m peer joined {id: \"ab12\", rtt: 12.5}",
+      "css": {
+        "args": [
+          "color: #6b7280",
+          "",
+          "background-color: #3b82f6; color: white; padding: 2px 4px; border-radius: 2px",
+          "",
+          "color: #f76b15; font-weight: bold",
+          "",
+          "peer joined {id: \"ab12\", rtt: 12.5}"
+        ],
+        "format": "%c2026-10-30T12:34:56.789Z%c %c[info]%c %c[net.rtc]%c %s"
+      },
+      "data": [
+        {
+          "id": "ab12",
+          "rtt": 12.5
+        }
+      ],
+      "level": "info",
+      "name": "scoped info",
+      "none": "2026-10-30T12:34:56.789Z [info] [net.rtc] peer joined {id: \"ab12\", rtt: 12.5}",
+      "scope": "net.rtc",
+      "title": "peer joined",
+      "ts": 1793363696789
+    },
+    {
+      "ansi": "\u001b[2m2026-10-30T12:34:56.789Z\u001b[0m \u001b[1;30;43m[warn]\u001b[0m \u001b[1;38;5;37m[net_rtc__s]\u001b[0m odd scope",
+      "css": {
+        "args": [
+          "color: #6b7280",
+          "",
+          "background-color: #e0a530; color: #111827; padding: 2px 4px; border-radius: 2px",
+          "",
+          "color: #12a594; font-weight: bold",
+          "",
+          "odd scope"
+        ],
+        "format": "%c2026-10-30T12:34:56.789Z%c %c[warn]%c %c[net_rtc__s]%c %s"
+      },
+      "data": [],
+      "level": "warn",
+      "name": "scope sanitised",
+      "none": "2026-10-30T12:34:56.789Z [warn] [net_rtc__s] odd scope",
+      "scope": "Net/RTC %s",
+      "title": "odd scope",
+      "ts": 1793363696789
+    },
+    {
+      "ansi": "\u001b[2m2026-10-30T12:34:56.789Z\u001b[0m \u001b[1;97;41m[error]\u001b[0m \u001b[1;38;5;205m[sim]\u001b[0m boom",
+      "css": {
+        "args": [
+          "color: #6b7280",
+          "",
+          "background-color: #e5484d; color: white; padding: 2px 4px; border-radius: 2px",
+          "",
+          "color: #ec4899; font-weight: bold",
+          "",
+          "boom"
+        ],
+        "format": "%c2026-10-30T12:34:56.789Z%c %c[error]%c %c[sim]%c %s"
+      },
+      "data": ["boom"],
+      "level": "error",
+      "name": "error no title",
+      "none": "2026-10-30T12:34:56.789Z [error] [sim] boom",
+      "scope": "sim",
+      "title": "",
+      "ts": 1793363696789
+    },
+    {
+      "ansi": "\u001b[2m2026-10-30T12:34:56.789Z\u001b[0m \u001b[1;97;41m[error]\u001b[0m \u001b[1;38;5;45m[log]\u001b[0m a\\nb\\tc\\u001b[31m line1\\nline2\\r\\u0000end",
+      "css": {
+        "args": [
+          "color: #6b7280",
+          "",
+          "background-color: #e5484d; color: white; padding: 2px 4px; border-radius: 2px",
+          "",
+          "color: #3fb0d8; font-weight: bold",
+          "",
+          "a\\nb\\tc\\u001b[31m line1\\nline2\\r\\u0000end"
+        ],
+        "format": "%c2026-10-30T12:34:56.789Z%c %c[error]%c %c[log]%c %s"
+      },
+      "data": ["line1\nline2\r\u0000end"],
+      "level": "error",
+      "name": "control characters",
+      "none": "2026-10-30T12:34:56.789Z [error] [log] a\\nb\\tc\\u001b[31m line1\\nline2\\r\\u0000end",
+      "scope": "log",
+      "title": "a\nb\tc\u001b[31m",
+      "ts": 1793363696789
+    },
+    {
+      "ansi": "\u001b[2m2026-10-30T12:34:56.789Z\u001b[0m \u001b[1;97;48;5;93m[debug]\u001b[0m \u001b[1;38;5;205m[sim.step]\u001b[0m state {a: \"x\", m: {b: [[]], c: {}}, z: [1, 2.5, {k: null, t: true}]}",
+      "css": {
+        "args": [
+          "color: #6b7280",
+          "",
+          "background-color: #8e4ec6; color: white; padding: 2px 4px; border-radius: 2px",
+          "",
+          "color: #ec4899; font-weight: bold",
+          "",
+          "state {a: \"x\", m: {b: [[]], c: {}}, z: [1, 2.5, {k: null, t: true}]}"
+        ],
+        "format": "%c2026-10-30T12:34:56.789Z%c %c[debug]%c %c[sim.step]%c %s"
+      },
+      "data": [
+        {
+          "a": "x",
+          "m": {
+            "b": [[]],
+            "c": {}
+          },
+          "z": [
+            1,
+            2.5,
+            {
+              "k": null,
+              "t": true
+            }
+          ]
+        }
+      ],
+      "level": "debug",
+      "name": "nested dump",
+      "none": "2026-10-30T12:34:56.789Z [debug] [sim.step] state {a: \"x\", m: {b: [[]], c: {}}, z: [1, 2.5, {k: null, t: true}]}",
+      "scope": "sim.step",
+      "title": "state",
+      "ts": 1793363696789
+    },
+    {
+      "ansi": "\u001b[2m2026-10-30T12:34:56.789Z\u001b[0m \u001b[1;97;44m[info]\u001b[0m \u001b[1;38;5;45m[dump]\u001b[0m keys {\"9z\": 4, B: 6, \"a b\": 2, b: 1, x.y: 3, \"é\": 5}",
+      "css": {
+        "args": [
+          "color: #6b7280",
+          "",
+          "background-color: #3b82f6; color: white; padding: 2px 4px; border-radius: 2px",
+          "",
+          "color: #3fb0d8; font-weight: bold",
+          "",
+          "keys {\"9z\": 4, B: 6, \"a b\": 2, b: 1, x.y: 3, \"é\": 5}"
+        ],
+        "format": "%c2026-10-30T12:34:56.789Z%c %c[info]%c %c[dump]%c %s"
+      },
+      "data": [
+        {
+          "9z": 4,
+          "B": 6,
+          "a b": 2,
+          "b": 1,
+          "x.y": 3,
+          "é": 5
+        }
+      ],
+      "level": "info",
+      "name": "sorted and quoted keys",
+      "none": "2026-10-30T12:34:56.789Z [info] [dump] keys {\"9z\": 4, B: 6, \"a b\": 2, b: 1, x.y: 3, \"é\": 5}",
+      "scope": "dump",
+      "title": "keys",
+      "ts": 1793363696789
+    },
+    {
+      "ansi": "\u001b[2m2026-10-30T12:34:56.789Z\u001b[0m \u001b[1;97;44m[info]\u001b[0m \u001b[1;38;5;45m[dump]\u001b[0m strings {s: \"say \\\"hi\\\"\\\\ \\n\\t\\u0001\", u: \"héllo ✓ 😀\"} top \"raw\" \\ stays",
+      "css": {
+        "args": [
+          "color: #6b7280",
+          "",
+          "background-color: #3b82f6; color: white; padding: 2px 4px; border-radius: 2px",
+          "",
+          "color: #3fb0d8; font-weight: bold",
+          "",
+          "strings {s: \"say \\\"hi\\\"\\\\ \\n\\t\\u0001\", u: \"héllo ✓ 😀\"} top \"raw\" \\ stays"
+        ],
+        "format": "%c2026-10-30T12:34:56.789Z%c %c[info]%c %c[dump]%c %s"
+      },
+      "data": [
+        {
+          "s": "say \"hi\"\\ \n\t\u0001",
+          "u": "héllo ✓ 😀"
+        },
+        "top \"raw\" \\ stays"
+      ],
+      "level": "info",
+      "name": "string escapes",
+      "none": "2026-10-30T12:34:56.789Z [info] [dump] strings {s: \"say \\\"hi\\\"\\\\ \\n\\t\\u0001\", u: \"héllo ✓ 😀\"} top \"raw\" \\ stays",
+      "scope": "dump",
+      "title": "strings",
+      "ts": 1793363696789
+    },
+    {
+      "ansi": "\u001b[2m2026-10-30T12:34:56.789Z\u001b[0m \u001b[1;97;44m[info]\u001b[0m \u001b[1;38;5;45m[dump]\u001b[0m numbers [0, 0, 0.1, 2.5, -3, 9007199254740991, 1e21, 1.5e-7, 0.000001, 123456789.123, 0.000001234, 1e300]",
+      "css": {
+        "args": [
+          "color: #6b7280",
+          "",
+          "background-color: #3b82f6; color: white; padding: 2px 4px; border-radius: 2px",
+          "",
+          "color: #3fb0d8; font-weight: bold",
+          "",
+          "numbers [0, 0, 0.1, 2.5, -3, 9007199254740991, 1e21, 1.5e-7, 0.000001, 123456789.123, 0.000001234, 1e300]"
+        ],
+        "format": "%c2026-10-30T12:34:56.789Z%c %c[info]%c %c[dump]%c %s"
+      },
+      "data": [
+        [
+          0, -0.0, 0.1, 2.5, -3, 9007199254740991, 1e21, 1.5e-7, 1e-6,
+          123456789.123, 1.234e-6, 1e300
+        ]
+      ],
+      "level": "info",
+      "name": "numbers",
+      "none": "2026-10-30T12:34:56.789Z [info] [dump] numbers [0, 0, 0.1, 2.5, -3, 9007199254740991, 1e21, 1.5e-7, 0.000001, 123456789.123, 0.000001234, 1e300]",
+      "scope": "dump",
+      "title": "numbers",
+      "ts": 1793363696789
+    },
+    {
+      "ansi": "\u001b[2m2026-10-30T12:34:56.789Z\u001b[0m \u001b[1;97;44m[info]\u001b[0m \u001b[1;38;5;208m[net]\u001b[0m frame {n: 2, payload: bytes(16)}",
+      "css": {
+        "args": [
+          "color: #6b7280",
+          "",
+          "background-color: #3b82f6; color: white; padding: 2px 4px; border-radius: 2px",
+          "",
+          "color: #f76b15; font-weight: bold",
+          "",
+          "frame {n: 2, payload: bytes(16)}"
+        ],
+        "format": "%c2026-10-30T12:34:56.789Z%c %c[info]%c %c[net]%c %s"
+      },
+      "data": [
+        {
+          "n": 2,
+          "payload": {
+            "$bytes": 16
+          }
+        }
+      ],
+      "level": "info",
+      "name": "bytes",
+      "none": "2026-10-30T12:34:56.789Z [info] [net] frame {n: 2, payload: bytes(16)}",
+      "scope": "net",
+      "title": "frame",
+      "ts": 1793363696789
+    },
+    {
+      "ansi": "\u001b[2m2026-10-30T12:34:56.789Z\u001b[0m \u001b[1;97;44m[info]\u001b[0m \u001b[1;38;5;208m[net]\u001b[0m join {Password: [redacted], api_key: [redacted], auth: {token: [redacted]}, name: \"ok\", roomId: \"r1\", roomSecret: [redacted], tokenCount: [redacted], turn: {credential: [redacted], urls: \"turn:x\"}}",
+      "css": {
+        "args": [
+          "color: #6b7280",
+          "",
+          "background-color: #3b82f6; color: white; padding: 2px 4px; border-radius: 2px",
+          "",
+          "color: #f76b15; font-weight: bold",
+          "",
+          "join {Password: [redacted], api_key: [redacted], auth: {token: [redacted]}, name: \"ok\", roomId: \"r1\", roomSecret: [redacted], tokenCount: [redacted], turn: {credential: [redacted], urls: \"turn:x\"}}"
+        ],
+        "format": "%c2026-10-30T12:34:56.789Z%c %c[info]%c %c[net]%c %s"
+      },
+      "data": [
+        {
+          "Password": "hunter2",
+          "api_key": 7,
+          "auth": {
+            "token": [1, 2]
+          },
+          "name": "ok",
+          "roomId": "r1",
+          "roomSecret": "abc",
+          "tokenCount": 3,
+          "turn": {
+            "credential": {
+              "u": 1
+            },
+            "urls": "turn:x"
+          }
+        }
+      ],
+      "level": "info",
+      "name": "sensitive keys",
+      "none": "2026-10-30T12:34:56.789Z [info] [net] join {Password: [redacted], api_key: [redacted], auth: {token: [redacted]}, name: \"ok\", roomId: \"r1\", roomSecret: [redacted], tokenCount: [redacted], turn: {credential: [redacted], urls: \"turn:x\"}}",
+      "scope": "net",
+      "title": "join",
+      "ts": 1793363696789
+    },
+    {
+      "ansi": "\u001b[2m2026-10-30T12:34:56.789Z\u001b[0m \u001b[1;97;44m[info]\u001b[0m \u001b[1;38;5;208m[net]\u001b[0m open #[redacted] now https://x/?token=[redacted]&a=1 password=[redacted]; ok #1 is not a fragment k=v s=1",
+      "css": {
+        "args": [
+          "color: #6b7280",
+          "",
+          "background-color: #3b82f6; color: white; padding: 2px 4px; border-radius: 2px",
+          "",
+          "color: #f76b15; font-weight: bold",
+          "",
+          "open #[redacted] now https://x/?token=[redacted]&a=1 password=[redacted]; ok #1 is not a fragment k=v s=1"
+        ],
+        "format": "%c2026-10-30T12:34:56.789Z%c %c[info]%c %c[net]%c %s"
+      },
+      "data": [
+        "https://x/?token=abc&a=1 password=hunter2; ok",
+        "#1 is not a fragment",
+        "k=v s=1"
+      ],
+      "level": "info",
+      "name": "sensitive text",
+      "none": "2026-10-30T12:34:56.789Z [info] [net] open #[redacted] now https://x/?token=[redacted]&a=1 password=[redacted]; ok #1 is not a fragment k=v s=1",
+      "scope": "net",
+      "title": "open #r=roomid&s=SECRETVALUE now",
+      "ts": 1793363696789
+    },
+    {
+      "ansi": "\u001b[2m2026-10-30T12:34:56.789Z\u001b[0m \u001b[1;97;44m[info]\u001b[0m \u001b[1;38;5;45m[dump]\u001b[0m deep {a: {b: {c: {d: {…}, f: […]}}}} [[[[[…]]]]]",
+      "css": {
+        "args": [
+          "color: #6b7280",
+          "",
+          "background-color: #3b82f6; color: white; padding: 2px 4px; border-radius: 2px",
+          "",
+          "color: #3fb0d8; font-weight: bold",
+          "",
+          "deep {a: {b: {c: {d: {…}, f: […]}}}} [[[[[…]]]]]"
+        ],
+        "format": "%c2026-10-30T12:34:56.789Z%c %c[info]%c %c[dump]%c %s"
+      },
+      "data": [
+        {
+          "a": {
+            "b": {
+              "c": {
+                "d": {
+                  "e": 1
+                },
+                "f": [1]
+              }
+            }
+          }
+        },
+        [[[[[1]]]]]
+      ],
+      "level": "info",
+      "name": "depth limit",
+      "none": "2026-10-30T12:34:56.789Z [info] [dump] deep {a: {b: {c: {d: {…}, f: […]}}}} [[[[[…]]]]]",
+      "scope": "dump",
+      "title": "deep",
+      "ts": 1793363696789
+    },
+    {
+      "ansi": "\u001b[2m2026-10-30T12:34:56.789Z\u001b[0m \u001b[1;97;44m[info]\u001b[0m \u001b[1;38;5;45m[dump]\u001b[0m [] {}  null",
+      "css": {
+        "args": [
+          "color: #6b7280",
+          "",
+          "background-color: #3b82f6; color: white; padding: 2px 4px; border-radius: 2px",
+          "",
+          "color: #3fb0d8; font-weight: bold",
+          "",
+          "[] {}  null"
+        ],
+        "format": "%c2026-10-30T12:34:56.789Z%c %c[info]%c %c[dump]%c %s"
+      },
+      "data": [[], {}, "", null],
+      "level": "info",
+      "name": "empty containers",
+      "none": "2026-10-30T12:34:56.789Z [info] [dump] [] {}  null",
+      "scope": "dump",
+      "title": "",
+      "ts": 1793363696789
+    },
+    {
+      "ansi": "\u001b[2m1970-01-01T00:00:00.000Z\u001b[0m \u001b[1;97;44m[info]\u001b[0m \u001b[1;38;5;205m[time]\u001b[0m zero",
+      "css": {
+        "args": [
+          "color: #6b7280",
+          "",
+          "background-color: #3b82f6; color: white; padding: 2px 4px; border-radius: 2px",
+          "",
+          "color: #ec4899; font-weight: bold",
+          "",
+          "zero"
+        ],
+        "format": "%c1970-01-01T00:00:00.000Z%c %c[info]%c %c[time]%c %s"
+      },
+      "data": [],
+      "level": "info",
+      "name": "epoch",
+      "none": "1970-01-01T00:00:00.000Z [info] [time] zero",
+      "scope": "time",
+      "title": "zero",
+      "ts": 0
+    },
+    {
+      "ansi": "\u001b[2m2028-02-29T23:59:59.999Z\u001b[0m \u001b[1;97;44m[info]\u001b[0m \u001b[1;38;5;205m[time]\u001b[0m leap",
+      "css": {
+        "args": [
+          "color: #6b7280",
+          "",
+          "background-color: #3b82f6; color: white; padding: 2px 4px; border-radius: 2px",
+          "",
+          "color: #ec4899; font-weight: bold",
+          "",
+          "leap"
+        ],
+        "format": "%c2028-02-29T23:59:59.999Z%c %c[info]%c %c[time]%c %s"
+      },
+      "data": [],
+      "level": "info",
+      "name": "leap day",
+      "none": "2028-02-29T23:59:59.999Z [info] [time] leap",
+      "scope": "time",
+      "title": "leap",
+      "ts": 1835481599999
+    },
+    {
+      "ansi": "\u001b[2m2026-12-31T23:59:59.001Z\u001b[0m \u001b[1;30;43m[warn]\u001b[0m \u001b[1;38;5;205m[time]\u001b[0m new year",
+      "css": {
+        "args": [
+          "color: #6b7280",
+          "",
+          "background-color: #e0a530; color: #111827; padding: 2px 4px; border-radius: 2px",
+          "",
+          "color: #ec4899; font-weight: bold",
+          "",
+          "new year"
+        ],
+        "format": "%c2026-12-31T23:59:59.001Z%c %c[warn]%c %c[time]%c %s"
+      },
+      "data": [],
+      "level": "warn",
+      "name": "end of year",
+      "none": "2026-12-31T23:59:59.001Z [warn] [time] new year",
+      "scope": "time",
+      "title": "new year",
+      "ts": 1798761599001
+    },
+    {
+      "ansi": "\u001b[2m2026-10-30T12:34:56.789Z\u001b[0m \u001b[1;97;48;5;93m[debug]\u001b[0m \u001b[1;38;5;45m[f.child]\u001b[0m colour 0",
+      "css": {
+        "args": [
+          "color: #6b7280",
+          "",
+          "background-color: #8e4ec6; color: white; padding: 2px 4px; border-radius: 2px",
+          "",
+          "color: #3fb0d8; font-weight: bold",
+          "",
+          "colour 0"
+        ],
+        "format": "%c2026-10-30T12:34:56.789Z%c %c[debug]%c %c[f.child]%c %s"
+      },
+      "data": [],
+      "level": "debug",
+      "name": "palette 0",
+      "none": "2026-10-30T12:34:56.789Z [debug] [f.child] colour 0",
+      "scope": "f.child",
+      "title": "colour 0",
+      "ts": 1793363696789
+    },
+    {
+      "ansi": "\u001b[2m2026-10-30T12:34:56.789Z\u001b[0m \u001b[1;97;44m[info]\u001b[0m \u001b[1;38;5;41m[c.child]\u001b[0m colour 1",
+      "css": {
+        "args": [
+          "color: #6b7280",
+          "",
+          "background-color: #3b82f6; color: white; padding: 2px 4px; border-radius: 2px",
+          "",
+          "color: #30a46c; font-weight: bold",
+          "",
+          "colour 1"
+        ],
+        "format": "%c2026-10-30T12:34:56.789Z%c %c[info]%c %c[c.child]%c %s"
+      },
+      "data": [],
+      "level": "info",
+      "name": "palette 1",
+      "none": "2026-10-30T12:34:56.789Z [info] [c.child] colour 1",
+      "scope": "c.child",
+      "title": "colour 1",
+      "ts": 1793363696789
+    },
+    {
+      "ansi": "\u001b[2m2026-10-30T12:34:56.789Z\u001b[0m \u001b[1;30;43m[warn]\u001b[0m \u001b[1;38;5;169m[g.child]\u001b[0m colour 2",
+      "css": {
+        "args": [
+          "color: #6b7280",
+          "",
+          "background-color: #e0a530; color: #111827; padding: 2px 4px; border-radius: 2px",
+          "",
+          "color: #d6409f; font-weight: bold",
+          "",
+          "colour 2"
+        ],
+        "format": "%c2026-10-30T12:34:56.789Z%c %c[warn]%c %c[g.child]%c %s"
+      },
+      "data": [],
+      "level": "warn",
+      "name": "palette 2",
+      "none": "2026-10-30T12:34:56.789Z [warn] [g.child] colour 2",
+      "scope": "g.child",
+      "title": "colour 2",
+      "ts": 1793363696789
+    },
+    {
+      "ansi": "\u001b[2m2026-10-30T12:34:56.789Z\u001b[0m \u001b[1;97;41m[error]\u001b[0m \u001b[1;38;5;208m[i.child]\u001b[0m colour 3",
+      "css": {
+        "args": [
+          "color: #6b7280",
+          "",
+          "background-color: #e5484d; color: white; padding: 2px 4px; border-radius: 2px",
+          "",
+          "color: #f76b15; font-weight: bold",
+          "",
+          "colour 3"
+        ],
+        "format": "%c2026-10-30T12:34:56.789Z%c %c[error]%c %c[i.child]%c %s"
+      },
+      "data": [],
+      "level": "error",
+      "name": "palette 3",
+      "none": "2026-10-30T12:34:56.789Z [error] [i.child] colour 3",
+      "scope": "i.child",
+      "title": "colour 3",
+      "ts": 1793363696789
+    },
+    {
+      "ansi": "\u001b[2m2026-10-30T12:34:56.789Z\u001b[0m \u001b[1;97;48;5;93m[debug]\u001b[0m \u001b[1;38;5;205m[d.child]\u001b[0m colour 4",
+      "css": {
+        "args": [
+          "color: #6b7280",
+          "",
+          "background-color: #8e4ec6; color: white; padding: 2px 4px; border-radius: 2px",
+          "",
+          "color: #ec4899; font-weight: bold",
+          "",
+          "colour 4"
+        ],
+        "format": "%c2026-10-30T12:34:56.789Z%c %c[debug]%c %c[d.child]%c %s"
+      },
+      "data": [],
+      "level": "debug",
+      "name": "palette 4",
+      "none": "2026-10-30T12:34:56.789Z [debug] [d.child] colour 4",
+      "scope": "d.child",
+      "title": "colour 4",
+      "ts": 1793363696789
+    },
+    {
+      "ansi": "\u001b[2m2026-10-30T12:34:56.789Z\u001b[0m \u001b[1;97;44m[info]\u001b[0m \u001b[1;38;5;37m[a.child]\u001b[0m colour 5",
+      "css": {
+        "args": [
+          "color: #6b7280",
+          "",
+          "background-color: #3b82f6; color: white; padding: 2px 4px; border-radius: 2px",
+          "",
+          "color: #12a594; font-weight: bold",
+          "",
+          "colour 5"
+        ],
+        "format": "%c2026-10-30T12:34:56.789Z%c %c[info]%c %c[a.child]%c %s"
+      },
+      "data": [],
+      "level": "info",
+      "name": "palette 5",
+      "none": "2026-10-30T12:34:56.789Z [info] [a.child] colour 5",
+      "scope": "a.child",
+      "title": "colour 5",
+      "ts": 1793363696789
+    },
+    {
+      "ansi": "\u001b[2m2026-10-30T12:34:56.789Z\u001b[0m \u001b[1;30;43m[warn]\u001b[0m \u001b[1;38;5;154m[b.child]\u001b[0m colour 6",
+      "css": {
+        "args": [
+          "color: #6b7280",
+          "",
+          "background-color: #e0a530; color: #111827; padding: 2px 4px; border-radius: 2px",
+          "",
+          "color: #bdee63; font-weight: bold",
+          "",
+          "colour 6"
+        ],
+        "format": "%c2026-10-30T12:34:56.789Z%c %c[warn]%c %c[b.child]%c %s"
+      },
+      "data": [],
+      "level": "warn",
+      "name": "palette 6",
+      "none": "2026-10-30T12:34:56.789Z [warn] [b.child] colour 6",
+      "scope": "b.child",
+      "title": "colour 6",
+      "ts": 1793363696789
+    }
+  ],
+  "version": 1
+}

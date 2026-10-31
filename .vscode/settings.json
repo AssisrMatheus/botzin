@@ -1,0 +1,52 @@
+{
+  "[astro]": {
+    "editor.defaultFormatter": "astro-build.astro-vscode"
+  },
+  "editor.codeActionsOnSave": {
+    "source.fixAll.eslint": "explicit"
+  },
+  "editor.formatOnSave": true,
+  "eslint.codeActionsOnSave.mode": "problems",
+  "eslint.packageManager": "pnpm",
+  "eslint.run": "onType",
+  "eslint.workingDirectories": [
+    "./",
+    { "pattern": "./apps/*/" },
+    { "pattern": "./packages/*/" },
+    { "pattern": "./tooling/*/" }
+  ],
+  "files.exclude": {
+    "**/.astro/**": true,
+    "**/.turbo/**": true,
+    "**/dist/**": true,
+    "**/node_modules/**": true,
+    "vendor/**": true,
+    "work/**": true
+  },
+  "files.watcherExclude": {
+    "**/.astro/**": true,
+    "**/.turbo/**": true,
+    "**/dist/**": true,
+    "**/node_modules/**": true,
+    "vendor/**": true,
+    "work/**": true
+  },
+  "search.exclude": {
+    "**/.astro/**": true,
+    "**/.turbo/**": true,
+    "**/dist/**": true,
+    "**/node_modules/**": true,
+    "vendor/**": true,
+    "work/**": true
+  },
+  "typescript.enablePromptUseWorkspaceTsdk": true,
+  "typescript.preferences.autoImportFileExcludePatterns": [
+    "**/.astro/**",
+    "**/.turbo/**",
+    "**/dist/**",
+    "**/node_modules/**",
+    "vendor/**",
+    "work/**"
+  ],
+  "typescript.tsdk": "node_modules/typescript/lib"
+}

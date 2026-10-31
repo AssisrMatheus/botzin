@@ -1,0 +1,19 @@
+{
+  "name": "@botzin/sim",
+  "private": true,
+  "description": "MVP match simulation in Rust: tick loop, turn phases, score, limits, verdict, respawn (T-045, ADR 0011), and its C-ABI WebAssembly build (T-059)",
+  "devDependencies": {
+    "@botzin/rust-gate": "workspace:*"
+  },
+  "scripts": {
+    "build": "rust-gate build-wasm",
+    "lint": "rust-gate lint",
+    "lint:fix": "rust-gate format",
+    "test": "rust-gate test",
+    "typecheck": "rust-gate typecheck"
+  },
+  "exports": {
+    "./botzin_sim.wasm": "./dist/botzin_sim.wasm"
+  },
+  "sideEffects": false
+}

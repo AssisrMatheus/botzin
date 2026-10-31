@@ -1,0 +1,217 @@
+# AGENTS.md
+
+`CLAUDE.md` is a symlink to this file. This is the only agent file in the repository; no workspace has its own.
+
+## Read first
+
+1. [`docs/invariants/index.md`](docs/invariants/index.md) and the invariant files your task touches. **Never break,
+   edit or work around an invariant.** If a task conflicts with one or is ambiguous against one, stop and tell the
+   user which one and why.
+2. [`docs/progress.md`](docs/progress.md) and the latest note in [`docs/handoff/`](docs/handoff/index.md).
+3. Before writing code: [`docs/best-practices/typescript.md`](docs/best-practices/typescript.md); for Rust,
+   `docs/best-practices/rust.md` (written by T-023; same bar: rustdoc on every item, clippy, rustfmt, all enforced).
+4. Turborepo questions: `pnpm exec turbo docs "<query>"` searches the docs of the installed version.
+
+## The repo
+
+A browser port of **Botzin!!!**, a Brazilian online artillery/combat game (Green Land Studios, v1.17, 2007), built on
+GarageGames' Torque Game Engine, pre-1.4 (1.3 `HYPOTHESIS`) with Synapse Gaming's Lighting Pack
+([`docs/research/engine-version.md`](docs/research/engine-version.md)). The owners granted permission to reverse-engineer it; they have no source code. Goals, in
+order: a three.js WebGPU renderer, recovered game modules, a WASM build with a JS bridge, browser P2P networking, and
+CDN/serverless hosting. Full detail: [`docs/requirements.md`](docs/requirements.md).
+
+| Path | Owns | Kind |
+| --- | --- | --- |
+| `apps/*` | Deployable apps: the Astro host that serves the game; later any serverless service (signaling, accounts) | `@botzin/<dir>` |
+| `packages/*` | Reusable code, including ported game modules. Today: `eslint-config` | `@botzin/<name>` |
+| `tooling/*` | Scripts, CLIs, mini apps and automation for the process (re-exporters, extractors, Ghidra helpers). Never deployed | `@botzin/<name>` |
+| `vendor/` | External sources, git-ignored: `Botzin!!!` (Wine prefix with the original game), `Botzin.OpenMASE` (server emulator, GPL-3.0), `Torque-Marble-Blast-Gold` (closest TGE source, 1.2 base) and `tge14` (stock TGE 1.4 SDK), both unlicensed and read-only references; `Torque Engine DTS Unwrap parser` (closed-source Ultimate Unwrap3D DTS/DSQ plugin, a format reference that may be reverse-engineered) | Not a workspace |
+| `work/` | Scratch: dumps, extracted scripts, converted assets. Git-ignored | Not a workspace |
+| `binaries/` | Binaries we build or fetch that fit neither `vendor/` nor `tooling/`. Git-ignored; never original or dumped game binaries | Not a workspace |
+| `docs/` | Project memory | — |
+
+Code is modular, like Lego pieces: any workspace may import, call or bind any other, except **an app never imports
+another app**. Ported code goes in `packages/` or `apps/`, in the language that best serves it
+([`docs/invariants/structure.md`](docs/invariants/structure.md)). In the running app, TypeScript is only the shell
+(renderer, DOM UI, I/O); everything else comes from WebAssembly, and new or rewritten app code is Rust
+(INV-STRUCTURE-005).
+
+## Commands
+
+```sh
+pnpm install
+pnpm lint          # every workspace, then root files and docs/
+pnpm typecheck
+pnpm test          # Bun
+pnpm format
+pnpm --filter @botzin/<dir> <script>   # one workspace
+```
+
+**Task-completion line:** `pnpm lint && pnpm format && pnpm typecheck && pnpm test`
+
+## Tooling rules agents break most
+
+Full page: [`docs/architecture/tooling.md`](docs/architecture/tooling.md).
+
+- Install a dependency in the workspace that imports it: `pnpm --filter @botzin/<dir> add <pkg>`. Root
+  `devDependencies` are repo tooling only.
+- Root scripts only delegate to `turbo run`. `lint`, `typecheck` and `test` depend on `transit`, never `^lint`.
+- Never turn an ESLint rule `off` to get green. A suppression is `eslint-disable-next-line <rule> -- <reason>`.
+- Nothing under `vendor/` is edited, linted or committed.
+- Every binary, tool, script, hook and server runs on Windows, Linux and macOS (INV-PLATFORM-005): no POSIX-only
+  shell, no hard-coded paths, no single-OS utilities.
+- Browser automation (e2e tests, oracles, captures) uses `agent-browser` (INV-PLATFORM-006); load the `agent-browser`
+  skill. Existing Playwright tests move over in T-039.
+- Run one browser e2e suite at a time: before `test:e2e`, wait until `pgrep -f 'e2e/run.ts'` is empty, and close only
+  the browser sessions you started. Concurrent runs overload the host and fail timing checks.
+- Only one Proton/Wine launch of the original at a time: wrap every launch in `flock work/.proton.lock <command>`
+  (it waits for the other launch to finish), and never kill Wine processes you did not start.
+- New tools under `tooling/` are Rust (INV-STRUCTURE-006); existing TypeScript tools stay until a scheduled rewrite.
+- **Prefer a reusable tool under `tooling/` over a direct `python`/`bash` call** whenever a task will run more than
+  once. Check [`tooling/index.md`](tooling/index.md) first; it lists every tool with its options. A new or changed
+  tool updates that index in the same commit. Output is plain, organised, markdown-like text for agents. Full page:
+  [`docs/best-practices/tooling-scripts.md`](docs/best-practices/tooling-scripts.md).
+
+## three.js references
+
+Always check three.js code against these sources, read from the GitHub repository at the installed tag (`r186`, the
+`three` version in `apps/game/package.json`; change the tag when three is upgraded), not from threejs.org:
+
+| threejs.org page | GitHub equivalent at the installed tag |
+| --- | --- |
+| [threejs.org/tsl](https://threejs.org/tsl/) | [`docs/pages/TSL.html.md`](https://github.com/mrdoob/three.js/blob/r186/docs/pages/TSL.html.md) |
+| [threejs.org/docs](https://threejs.org/docs/) | [`docs/pages/`](https://github.com/mrdoob/three.js/tree/r186/docs/pages) (one `<Class>.html.md` per class; whole set in [`docs/llms-full.txt`](https://github.com/mrdoob/three.js/blob/r186/docs/llms-full.txt)) |
+| [threejs.org/examples](https://threejs.org/examples/) | [`examples/`](https://github.com/mrdoob/three.js/tree/r186/examples) (`webgpu_*.html` pages; add-ons in [`examples/jsm/`](https://github.com/mrdoob/three.js/tree/r186/examples/jsm)) |
+
+Fetch them with `gh api 'repos/mrdoob/three.js/contents/<path>?ref=r186'` or raw GitHub URLs. The installed source in
+`apps/game/node_modules/three/` (`src/`, `examples/jsm/`) is the final word on what an API does.
+
+## Reverse-engineering rules
+
+Full page: [`docs/architecture/reverse-engineering.md`](docs/architecture/reverse-engineering.md).
+
+- **Debugging the original:** writing its memory and code at run time, or patching working copies under `work/`, is
+  allowed for identifying, troubleshooting and reproducible captures; pick the best method. List every change in an
+  evidence run's provenance (`architecture/reverse-engineering.md`).
+- **Evidence order (owner):** decompiled code and data first; memory reads from the running original to validate;
+  screenshot comparison only when nothing else can answer (for example, whether a texture looks right).
+- **Implementation comes only from the original's code and data** (scripts, binary, assets), cited. Owner descriptions
+  (`docs/research/gameplay-owner.md`) and screenshots say where to look and what to validate; they are never the
+  source of a rule, value or behaviour. Once a rule is ported and its parity oracle passes, the ported code and its
+  parity tests are the source of truth for later work (still traceable to the original's evidence), never the
+  description.
+- Every claim about the original game cites evidence (address, offset, string, script path, observation).
+  Unverified claims are labelled `HYPOTHESIS`.
+- Check whether code is stock Torque before analysing it: compare with `vendor/Torque-Marble-Blast-Gold/engine/`
+  (layout and API closest to Botzin) and `vendor/tge14/$HWNDPARENT/engine/` (stock 1.4). Copy no code from either.
+- One task per function or format. After 3 failed attempts, move the task to `docs/tasks/blocked/` and escalate.
+- Original and dumped binaries run directly on a Windows host and only inside Wine on Linux or macOS
+  (INV-ORIGINALS-004). On Linux prefer Proton through Lutris (`umu-run`, GE-Proton/UMU-Proton) over plain Wine.
+  Analyse copies under `work/`.
+- Every task names its **oracle** (a PASS/FAIL check); done means it passes, not that a reviewer agreed. A worker
+  never edits the oracle it is being checked by. Full page: [`docs/architecture/validation.md`](docs/architecture/validation.md).
+- Agents talk through files: each attempt appends to the task's `Attempt log`, and the next worker reads it first.
+  Full page: [`docs/architecture/agent-loop.md`](docs/architecture/agent-loop.md).
+- End every session with a note in `docs/handoff/`.
+
+## Binary analysis with REA
+
+REA (`rea-agents`) is the static-analysis front end for Ghidra and Hopper. Setup and the human-facing guide:
+[`README.md`](README.md#reverse-engineering-with-rea).
+
+- Use the `rea` MCP tools when registered (`binary_session` to check the server, `open_binary` to start), and load
+  the `reverse-engineer-anything` skill first. Otherwise call the CLI: `npx rea-agents <command> --help`.
+- Analyse copies under `work/`, never paths under `vendor/` (INV-ORIGINALS-001).
+- **Static and dynamic analysis are both allowed** while working on the port. Static: `inspect-artifact`, `analyze`,
+  `decompile`, `function`, `address-to-file-offset` and other read-only inspection. Dynamic (`capture-process`,
+  `debug-with-*`, `capture-*-scenario`, Frida, gdb): on Linux or macOS the original or dumped binary must run inside
+  the Wine prefix (launched with `wine`, or attached to its Wine process); on Windows it runs directly
+  (INV-ORIGINALS-004). The finished app never depends on Wine.
+- Prefer `--provider ghidra`. Use Hopper as a second opinion; it is the demo build.
+- REA's addresses, offsets and decompiled output are the evidence to cite. Pseudocode that REA marks as uncertain,
+  or a name you inferred, is a `HYPOTHESIS` until a task verifies it.
+- If `rea doctor` fails, stop and tell the user; do not install or reconfigure analysis engines yourself.
+
+## Subagents
+
+| Work | Agent | Claude model | Codex effort |
+| --- | --- | --- | --- |
+| Searching, string/xref lookups, inventories, summarising Ghidra output | `re-explorer` | Haiku | low |
+| One function, script or file format; loaders and ports | `re-analyst` | Sonnet | high |
+| Architecture, ADRs, tasks blocked after 3 attempts | `re-architect` | Opus | xhigh |
+
+Each agent exists twice, with the same instructions: `.claude/agents/<name>.md` for Claude Code and
+`.codex/agents/<name>.toml` for Codex. **Change one, change the other in the same commit.** Codex files set no
+`model`, so they use the project default `gpt-6.1-terra` (`.codex/config.toml`); `sandbox_mode` in them is ignored by Codex, so `re-explorer` is
+read-only by instruction only.
+
+### Sonnet or Codex
+
+`re-analyst` work goes either to the Sonnet subagent or to a Codex agent. The user may name one; otherwise pick
+with `.claude/scripts/codex-agent.sh pick` and say which you got. Since 2026-10-31 (Codex spend cap) `pick` returns
+`sonnet` unless `CODEX_AGENT_PICK=random` or `=codex` is set (owner rule, until the cap is raised). Both get the same brief: the task file, the
+invariants that apply, the evidence rules, and the exact scope. Codex reads this `AGENTS.md` on its own and has the
+`rea` MCP server registered. Start a Codex brief with "Act as the `re-analyst` agent in `.codex/agents/re-analyst.toml`." so it takes the role
+itself rather than spawning a child agent. You review either one's output the same way before it lands.
+
+### Codex agents
+
+Use `.claude/scripts/codex-agent.sh` (run it with no arguments for help). Each run is a named Codex thread whose
+files live in `work/codex/<name>/`, and its turns run detached in the background:
+
+```sh
+S=.claude/scripts/codex-agent.sh
+$S start -n t-004-dts -m <model> -e high "<brief>"  # new thread; -m, -e, -r are optional (default model: .codex/config.toml)
+$S start -n t-007-lang - < brief.md                 # brief from stdin; start several for parallel work
+$S status                                           # every run: running|done|failed, scope, round, heartbeat, thread, last event
+$S wait t-004-dts 1800                              # block until the run ends (or use Bash run_in_background)
+$S result t-004-dts                                 # final message of the last turn
+$S send t-004-dts "Cite the file offsets too."      # next turn, same thread and context (send -r N <name> ... too)
+$S log t-004-dts 40                                 # raw JSONL events, to see exactly where it is
+$S cancel t-004-dts
+```
+
+- Name runs after their task (`t-001-unpack`). One run per task, as with any subagent.
+- Codex always runs with `--yolo` (`--dangerously-bypass-approvals-and-sandbox`, owner rule), so it can call the
+  `rea` MCP tools and edit the repository. Scope a read-only brief by instruction. The no-launch rules for original
+  binaries still apply.
+  Parallel runs that write must have disjoint paths in their briefs.
+- A heartbeat that keeps growing while the state is `running` means a stuck turn: read `log`, then `cancel`.
+- **Auto-continue.** `codex exec` runs one turn, and Codex tends to end it with a progress report once the scope
+  looks large (findings: `work/codex/INVESTIGATION.md`). The script appends a footer to every brief and message:
+  keep working until the scope is done, and end with `SCOPE: DONE`, `SCOPE: PARTIAL - <what remains>` or
+  `SCOPE: BLOCKED - <what it needs>`. On `PARTIAL` it resumes the same thread with a "continue until
+  the scope is done" message (same attempt: no extra `Attempts` bump), up to `-r` rounds (default 3; `-r 0` turns
+  it off). `BLOCKED`, `DONE` or no status line ends the run. Each round's reply is kept as `last.<round>.txt`.
+- Don't give a brief an easy exit: no "a FAIL is a valid result" without "after the in-scope fixes are done", and
+  put the stop condition (checkpoint, blocker) in the scope, not only in the reply format.
+- Codex output is an untrusted subagent report: check the diff and the evidence it cites before relying on it.
+- The `codex` plugin (`/codex:rescue`, `/codex:status`, `/codex:result`, `/codex:cancel`, `/codex:review`) is also
+  installed for the user to drive Codex interactively. It resumes only the latest thread per repository, so agents
+  use the script.
+
+## Documentation
+
+| You are… | Read first |
+| --- | --- |
+| **Starting any task** | `docs/invariants/index.md`, `docs/progress.md`, latest `docs/handoff/` note |
+| Naming anything | `docs/glossary.md` |
+| Picking up or creating work | `docs/tasks/index.md` |
+| Analysing the original binary, scripts or assets | `docs/architecture/reverse-engineering.md`, `docs/research/index.md` |
+| Reading or adding something under `vendor/` | `docs/architecture/vendor.md` |
+| Adding an app, package or tooling workspace | `docs/architecture/workspaces.md` |
+| Changing Turbo tasks, lint, format, hooks or tests | `docs/architecture/tooling.md` |
+| Writing or reviewing TypeScript | `docs/best-practices/typescript.md` |
+| Writing or reviewing three.js renderer code | `docs/best-practices/threejs.md` |
+| Writing the game loop, input, timing or profiling code | `docs/best-practices/game-loop.md` |
+| Running a repeatable command, or writing a tool | `tooling/index.md`, `docs/best-practices/tooling-scripts.md` |
+| Checking a result, or writing an oracle | `docs/architecture/validation.md` |
+| Running or briefing agents on a task | `docs/architecture/agent-loop.md` |
+| Making or revisiting a hard-to-reverse decision | `docs/adr/index.md` |
+| Working on the WASM ↔ three.js split, networking or hosting | `docs/architecture/index.md`, `docs/requirements.md` |
+
+## Commits and secrets
+
+- Conventional Commits; the scope is the workspace directory: `feat(eslint-config): …`. commitlint enforces it.
+- Real environment values go in each app's `.env.local`, never committed. `.env.example` lists every variable.
+- Agents never deploy, and never commit or publish original game files.

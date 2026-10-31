@@ -1,0 +1,72 @@
+# Tooling
+
+> **Status:** Built
+
+Who owns what in the repository's tooling.
+
+## Commands
+
+| Command                                | Does                                                                         |
+| -------------------------------------- | ---------------------------------------------------------------------------- |
+| `pnpm install`                         | Installs every workspace                                                     |
+| `pnpm lint`                            | `turbo run lint` in every workspace, then ESLint over root files and `docs/` |
+| `pnpm lint:fix`                        | The same, with `--fix`                                                       |
+| `pnpm typecheck`                       | `turbo run typecheck`                                                        |
+| `pnpm test`                            | `turbo run test` (Bun; `cargo test` natively and in WebAssembly for crates)  |
+| `pnpm format` / `pnpm format:check`    | Prettier over the repository, then `cargo fmt --all` (`rust-gate format`)    |
+| `pnpm --filter @botzin/<dir> <script>` | One workspace while iterating                                                |
+
+**Task-completion line**, run before saying work is done:
+
+```sh
+pnpm lint && pnpm format && pnpm typecheck && pnpm test
+```
+
+## Ownership
+
+| Tool        | Configured in                                                                                                                                  | Rules                                                                                                                                                                                                                                                                                           |
+| ----------- | ---------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| pnpm        | `package.json` (`packageManager`), `pnpm-workspace.yaml`                                                                                       | pnpm only. Workspaces: `apps/*`, `packages/*`, `tooling/*`. Install scripts must be allowed or denied explicitly in `allowBuilds`                                                                                                                                                               |
+| Turborepo   | `turbo.json`, workspace `turbo.json` files                                                                                                     | Root scripts only delegate to `turbo run`. `lint`, `typecheck` and `test` depend on `transit`, never on `^lint` or `^typecheck`. Codegen is a cached `generate` task. Every env variable a task reads is in its `env` list                                                                      |
+| ESLint      | `packages/eslint-config`, one `eslint.config.mjs` per workspace, root `eslint.config.mjs` for root files and `docs/`                           | Never turn a rule `off` to get green. A suppression is `eslint-disable-next-line <rule> -- <reason>`                                                                                                                                                                                            |
+| Prettier    | `.prettierrc`, `.prettierignore` (root only)                                                                                                   | One style for the repository                                                                                                                                                                                                                                                                    |
+| Git hooks   | `.husky/`                                                                                                                                      | `pre-commit`: `pnpm typecheck` (includes `cargo check` and `cargo doc`), then lint-staged. `commit-msg`: commitlint (Conventional Commits)                                                                                                                                                      |
+| lint-staged | `lint-staged.config.mjs` (root only)                                                                                                           | ESLint runs once from the root and resolves each file's nearest config; Prettier runs last. Symlinks (`CLAUDE.md`) are skipped. A staged `.rs` file or Rust config first runs `rust-gate format` and `rust-gate lint` on the Cargo workspace                                                    |
+| Tests       | Bun, per workspace                                                                                                                             | Test APIs come from `bun:test`; tests sit beside the file they test                                                                                                                                                                                                                             |
+| Rust        | Root `Cargo.toml` (`[workspace.lints]`), `rustfmt.toml`, `clippy.toml`, `deny.toml`, `rust-toolchain.toml`; `tooling/rust-gate` runs the gates | ADR 0007 and [`../best-practices/rust.md`](../best-practices/rust.md). One Cargo workspace, one `Cargo.lock`. Crate scripts call `rust-gate` (`lint`, `typecheck`, `test`, `build-wasm`); never `#[allow]`, use `#[expect(lint, reason)]`. Build output in `/target/` (git- and ESLint-ignored) |
+| Editor      | `.editorconfig`, `.vscode/`                                                                                                                    | LF, 2 spaces, final newline                                                                                                                                                                                                                                                                     |
+
+## Reverse-engineering tools
+
+Tools from outside the repository that the process uses. Installed on the developer's machine, not in the repository.
+
+| Tool                     | Used for                                                                                                                    |
+| ------------------------ | --------------------------------------------------------------------------------------------------------------------------- |
+| Wine / Lutris (umu-run)  | Running the original game (`vendor/Botzin!!!` prefix). Lutris launches `botzin.gll` directly                                |
+| Ghidra, Hopper (via REA) | Static analysis of unpacked binaries. Setup and usage: `README.md`                                                          |
+| x64dbg under Wine        | Unpacking and runtime inspection                                                                                            |
+| Blender                  | Checking converted assets                                                                                                   |
+| rustup                   | The Rust toolchain, pinned by `rust-toolchain.toml`; then `pnpm --filter @botzin/rust-gate start setup` for the cargo tools |
+
+## Cross-platform inventory
+
+INV-PLATFORM-005: every piece runs on Windows, Linux and macOS. Status as of T-025 (2026-10-30): verified on Linux
+from a clean environment (`env -i HOME=$HOME PATH=/usr/bin:/bin`, plus Node, pnpm, Bun and rustup as the README
+lists); Windows and macOS are verified after the MVP (T-036). `pnpm --filter @botzin/portability-scan start` lists
+the constructs that would break a platform; its known-findings file names the task for each one left.
+
+| Piece                                                                         | OS dependencies                                                                                                                                                                                  | Status                                                                                                       |
+| ----------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------ |
+| Root and package scripts                                                      | pnpm runs them in its shell emulator (`shellEmulator: true`), so `VAR=x cmd` works everywhere; no POSIX utilities, no bare `cargo`                                                               | Scan clean. Cargo goes through `rust-gate cargo`, which finds `$CARGO_HOME/bin`                              |
+| `pnpm install`                                                                | `allowBuilds` in `pnpm-workspace.yaml` decides every install script: `agent-browser` allowed (downloads its binary only if the package lacks one), `msgpackr-extract` and `unrs-resolver` denied | Exits 0 on Linux                                                                                             |
+| Turbo                                                                         | `globalPassThroughEnv` passes `CARGO_HOME`, `RUSTUP_HOME`, `RUSTUP_TOOLCHAIN` into tasks (strict env mode drops them otherwise); WASM builds also list `EMSDK`, `EMSDK_PYTHON`                   | `RUSTUP_TOOLCHAIN=nonexistent ... turbo run typecheck --filter @botzin/hello-wasm --force` fails, as it must |
+| `.husky/` hooks                                                               | Git runs them with `sh`, which Git for Windows bundles; they call only `git` and `pnpm`                                                                                                          | Scan clean (no bash-only syntax, no external utilities)                                                      |
+| `lint-staged.config.mjs`                                                      | None: lint-staged starts programs without a shell; paths are quoted with the quote mark they lack, not the POSIX `'\''` idiom                                                                    | Fixed in T-025                                                                                               |
+| `rust-gate` (TypeScript, Bun)                                                 | Bun, rustup; `node:path` and `spawnSync` with argument lists                                                                                                                                     | Scan clean; `rust-gate cargo` added                                                                          |
+| Rust tools (`cite-check`, `content-import`, `asset-pack`, `portability-scan`) | `std::path`; launched through `rust-gate cargo`; `asset-pack` and `content-import` read `work/`                                                                                                  | Scan clean apart from `asset-pack` virtual paths (F3, `/` by design)                                         |
+| TypeScript tools (`asset-headers`, `dts-to-gltf`, `dso-*`)                    | Bun, `node:path`; `dso-compile` runs the original through Wine on Linux and macOS and directly on Windows (INV-ORIGINALS-004), `xvfb-run` on Linux only, guarded by a platform check             | One slash-joined path (F2)                                                                                   |
+| `trace-capture`                                                               | Linux today: `sha256sum`, `/proc/net/tcp`; the debugger proxy runs under Wine or Proton                                                                                                          | Tracked as F1                                                                                                |
+| WASM spike builds (`build.ts`, `build-spike.rs`)                              | emsdk at `$EMSDK` or `~/.emsdk`, pinned 6.0.13; `python` on Windows, `python3` elsewhere; `HOME` or `USERPROFILE`; cargo from `$CARGO_HOME/bin`                                                  | Scan clean                                                                                                   |
+| Bun tests that start `cargo` (`packages/snapshot`, `packages/terrain`)        | `cargo` on `PATH`; they fail from a clean environment, pass with the rustup PATH                                                                                                                 | Tracked as F4                                                                                                |
+| Browser tests (`e2e/`, agent-browser)                                         | `agent-browser` ships native binaries for Windows, Linux and macOS; `Bun.spawn(['pnpm', ...])` relies on Bun resolving `pnpm.cmd` (`HYPOTHESIS`, check in T-036)                                 | Linux verified                                                                                               |
+| Agent orchestration (`.claude/`, `.codex/`)                                   | POSIX shell; exempt by the owner's decision (2026-10-30)                                                                                                                                         | Exempt                                                                                                       |

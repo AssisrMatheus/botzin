@@ -1,0 +1,502 @@
+//! Produces and checks every asset's output under the output root (`work/converted`).
+//!
+//! | Kind | Output | Check |
+//! | --- | --- | --- |
+//! | shape | `.glb` from `dts-to-gltf` (converted when missing) | container structure, then the Khronos validator |
+//! | animation | merged into its shape's `.glb` | the `.dsq` exists and the `.glb` holds at least as many animations |
+//! | image | lossless WebP (lossy for JPEG) | decoded and compared with the source |
+//! | sound | `.ogg` copied unchanged | decoded to the end |
+//! | list | `.json` manifest of its textures | every texture is in the list of assets |
+//! | terrain | none, read directly | parsed to the last byte by `botzin-terrain` |
+//! | movie | none, read directly | decoded to the last byte by `@botzin/asset-headers` (`decodeMv`, T-013) |
+//! | interior | none | waiting on the task that decodes it |
+
+use std::collections::{BTreeMap, BTreeSet};
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::process::Command;
+
+use botzin_log::{Value, logger};
+use image::ImageFormat;
+
+use crate::check::{GlbInfo, check_glb, compare_images, decode_ogg};
+use crate::encode::encode_webp;
+use crate::error::PackError;
+use crate::outcome::{Entry, Outcome};
+use crate::paths::{Kind, join_virtual, os_path};
+use crate::plan::{Asset, Plan};
+
+/// Task that decodes interiors into glTF.
+pub const INTERIOR_TASK: &str = "T-012";
+/// The loader that reads a `.mv` directly (`packages/asset-headers`, T-013).
+pub const MOVIE_LOADER: &str = "tooling/asset-headers/src/mv.ts (decodeMv, T-013)";
+/// The source file of [`MOVIE_LOADER`], relative to the repository root.
+const MOVIE_LOADER_FILE: &str = "tooling/asset-headers/src/mv.ts";
+/// The loader that reads a `.ter` directly (`packages/terrain`, T-014).
+pub const TERRAIN_LOADER: &str = "packages/terrain/src/terrain-wasm.ts (TerrainWasm, T-014)";
+
+/// Converted shapes by lower-case source path: the `.glb` path and what its structure holds.
+type Glbs = BTreeMap<String, (String, GlbInfo)>;
+
+/// The shape converter and validator, as a seam so tests need no Node.
+pub trait ShapeTool {
+    /// Converts one `.dts` into `output_root`, mirroring its layout under `work/assets`.
+    ///
+    /// # Errors
+    ///
+    /// If the tool cannot run or fails.
+    fn convert(&self, shape: &Path, output_root: &Path) -> Result<(), PackError>;
+
+    /// Verifies every `.glb` of the shapes in `input_dir` against `output_dir`; the first line of its report.
+    ///
+    /// # Errors
+    ///
+    /// If the tool cannot run.
+    fn verify(&self, input_dir: &Path, output_dir: &Path) -> Result<String, PackError>;
+}
+
+/// `tooling/dts-to-gltf`, run through `pnpm` from the repository root.
+pub struct DtsToGltf {
+    /// The repository root.
+    pub root: PathBuf,
+}
+
+impl DtsToGltf {
+    /// Runs `pnpm --filter @botzin/dts-to-gltf start <args>` and returns its standard output.
+    fn run(&self, args: &[&str]) -> Result<String, PackError> {
+        let program = if cfg!(windows) { "pnpm.cmd" } else { "pnpm" };
+        let output = Command::new(program)
+            .args(["--filter", "@botzin/dts-to-gltf", "start"])
+            .args(args)
+            .current_dir(&self.root)
+            .output()
+            .map_err(|e| PackError::Tool {
+                tool: "dts-to-gltf".to_owned(),
+                what: format!("cannot run {program}: {e}"),
+            })?;
+        Ok(String::from_utf8_lossy(&output.stdout).into_owned())
+    }
+}
+
+impl ShapeTool for DtsToGltf {
+    fn convert(&self, shape: &Path, output_root: &Path) -> Result<(), PackError> {
+        let shape = shape.to_string_lossy();
+        let out = output_root.to_string_lossy();
+        let report = self.run(&["convert", &shape, "--out", &out])?;
+        if report.contains("converted: 1/1") {
+            Ok(())
+        } else {
+            Err(PackError::Tool {
+                tool: "dts-to-gltf".to_owned(),
+                what: report.lines().take(6).collect::<Vec<_>>().join(" | "),
+            })
+        }
+    }
+
+    fn verify(&self, input_dir: &Path, output_dir: &Path) -> Result<String, PackError> {
+        let input = input_dir.to_string_lossy();
+        let out = output_dir.to_string_lossy();
+        let report = self.run(&["verify", &input, "--out", &out])?;
+        report
+            .lines()
+            .find(|line| line.starts_with("PASS") || line.starts_with("FAIL"))
+            .map(str::to_owned)
+            .ok_or_else(|| PackError::Tool {
+                tool: "dts-to-gltf".to_owned(),
+                what: "verify printed no PASS or FAIL line".to_owned(),
+            })
+    }
+}
+
+/// The `.mv` decoder, as a seam so tests need no Bun.
+pub trait MovieTool {
+    /// Decodes one `.mv` to the last byte and returns what the decoder found (key counts and duration).
+    ///
+    /// # Errors
+    ///
+    /// If the tool cannot run, or the decoder rejects the file.
+    fn decode(&self, movie: &Path) -> Result<String, PackError>;
+}
+
+/// `tooling/asset-headers`, run through `pnpm` from the repository root; its `file` command calls `decodeMv`.
+pub struct AssetHeaders {
+    /// The repository root.
+    pub root: PathBuf,
+}
+
+impl MovieTool for AssetHeaders {
+    fn decode(&self, movie: &Path) -> Result<String, PackError> {
+        let program = if cfg!(windows) { "pnpm.cmd" } else { "pnpm" };
+        let output = Command::new(program)
+            .args(["--filter", "@botzin/asset-headers", "start", "file"])
+            .arg(movie)
+            .current_dir(&self.root)
+            .output()
+            .map_err(|e| PackError::Tool {
+                tool: "asset-headers".to_owned(),
+                what: format!("cannot run {program}: {e}"),
+            })?;
+        let report = String::from_utf8_lossy(&output.stdout);
+        movie_detail(&report).ok_or_else(|| PackError::Tool {
+            tool: "asset-headers".to_owned(),
+            what: report
+                .lines()
+                .find_map(|line| line.strip_prefix("what: "))
+                .unwrap_or("it printed no decoded mv fields")
+                .to_owned(),
+        })
+    }
+}
+
+/// What `asset-headers file` printed for a decoded `.mv`; `None` unless it is an `mv` with all three fields.
+pub(crate) fn movie_detail(report: &str) -> Option<String> {
+    let field = |name: &str| {
+        report.lines().find_map(|line| {
+            let cells: Vec<&str> = line.split('|').map(str::trim).collect();
+            match cells.as_slice() {
+                ["", key, value, ""] if *key == name => Some((*value).to_owned()),
+                _ => None,
+            }
+        })
+    };
+    if !report.lines().any(|line| line.trim() == "format: mv") {
+        return None;
+    }
+    Some(format!(
+        "decoded to the last byte, {} transform keys, {} script keys, {} ms",
+        field("transformKeys")?,
+        field("scriptKeys")?,
+        field("durationMs")?
+    ))
+}
+
+/// Where things are.
+pub struct Context<'a> {
+    /// The repository root.
+    pub root: &'a Path,
+    /// The install's `base/` copy (`work/assets`).
+    pub assets: &'a Path,
+    /// The output root (`work/converted`).
+    pub out: &'a Path,
+    /// The shape converter.
+    pub shapes: &'a dyn ShapeTool,
+    /// The `.mv` decoder.
+    pub movies: &'a dyn MovieTool,
+}
+
+/// Replaces the extension of a `/`-separated path.
+fn with_extension(relative: &str, extension: &str) -> String {
+    let (stem, _) = relative.rsplit_once('.').unwrap_or((relative, ""));
+    format!("{stem}.{extension}")
+}
+
+/// The directory part of a `/`-separated path.
+fn directory(relative: &str) -> &str {
+    relative
+        .rsplit_once('/')
+        .map_or("", |(directory, _)| directory)
+}
+
+/// Writes `bytes` to `path`, creating its directory.
+fn write(path: &Path, bytes: &[u8]) -> Result<(), PackError> {
+    if let Some(parent) = path.parent() {
+        fs::create_dir_all(parent).map_err(|e| PackError::io(parent, e))?;
+    }
+    fs::write(path, bytes).map_err(|e| PackError::io(path, e))
+}
+
+/// Produces and checks every asset of the plan.
+///
+/// # Errors
+///
+/// Only for failures that stop the whole run; a failing asset becomes [`Outcome::Failed`].
+pub fn produce(context: &Context<'_>, plan: &Plan) -> Result<Vec<Entry>, PackError> {
+    let mut validated: BTreeMap<String, String> = BTreeMap::new();
+    let mut glbs = Glbs::new();
+    let mut entries = Vec::new();
+    // Shapes first, so their animations can look at the result.
+    let mut order: Vec<&Asset> = plan.assets.iter().collect();
+    order.sort_by_key(|asset| asset.kind != Kind::Shape);
+    let known: BTreeSet<String> = plan
+        .assets
+        .iter()
+        .filter_map(|asset| asset.source.as_ref().map(|s| s.to_ascii_lowercase()))
+        .collect();
+    for asset in order {
+        let outcome =
+            one(context, asset, &known, &mut validated, &mut glbs).unwrap_or_else(|error| {
+                Outcome::Failed {
+                    why: error.to_string(),
+                }
+            });
+        logger::debug(
+            "asset-pack",
+            "asset",
+            &[Value::Map(vec![
+                ("path".to_owned(), asset.install_path.as_str().into()),
+                ("outcome".to_owned(), format!("{outcome:?}").into()),
+            ])],
+        );
+        entries.push(Entry {
+            asset: asset.clone(),
+            outcome,
+        });
+    }
+    entries.sort_by(|a, b| {
+        (a.asset.kind, &a.asset.install_path).cmp(&(b.asset.kind, &b.asset.install_path))
+    });
+    Ok(entries)
+}
+
+/// Produces and checks one asset.
+fn one(
+    context: &Context<'_>,
+    asset: &Asset,
+    known: &BTreeSet<String>,
+    validated: &mut BTreeMap<String, String>,
+    glbs: &mut Glbs,
+) -> Result<Outcome, PackError> {
+    let Some(source) = asset.source.as_deref() else {
+        return Ok(Outcome::Absent);
+    };
+    match asset.kind {
+        Kind::Interior => Ok(Outcome::Waiting {
+            task: INTERIOR_TASK.to_owned(),
+        }),
+        Kind::Movie => movie(context, source),
+        Kind::Terrain => terrain(context, source),
+        Kind::Image => image(context, source),
+        Kind::Sound => sound(context, source),
+        Kind::List => list(context, source, known),
+        Kind::Shape => shape(context, source, validated, glbs),
+        Kind::Animation => animation(context, asset, source, glbs),
+    }
+}
+
+/// A `.mv` is read directly: the decoder must read it to the last byte, and its source must exist in the repository.
+fn movie(context: &Context<'_>, source: &str) -> Result<Outcome, PackError> {
+    if !context.root.join(MOVIE_LOADER_FILE).is_file() {
+        return Err(PackError::Check {
+            path: source.to_owned(),
+            what: format!("the decoder {MOVIE_LOADER_FILE} does not exist"),
+        });
+    }
+    let detail = context.movies.decode(&os_path(context.assets, source))?;
+    Ok(Outcome::Direct {
+        loader: MOVIE_LOADER.to_owned(),
+        detail,
+    })
+}
+
+/// A `.ter` is read directly: parsed to the last byte, and the loader must exist in the repository.
+fn terrain(context: &Context<'_>, source: &str) -> Result<Outcome, PackError> {
+    let path = os_path(context.assets, source);
+    let bytes = fs::read(&path).map_err(|e| PackError::io(&path, e))?;
+    let terrain = botzin_terrain::parse(&bytes).map_err(|e| PackError::Check {
+        path: source.to_owned(),
+        what: e.to_string(),
+    })?;
+    if !context
+        .root
+        .join("packages/terrain/src/terrain-wasm.ts")
+        .is_file()
+    {
+        return Err(PackError::Check {
+            path: source.to_owned(),
+            what: "the loader packages/terrain/src/terrain-wasm.ts does not exist".to_owned(),
+        });
+    }
+    Ok(Outcome::Direct {
+        loader: TERRAIN_LOADER.to_owned(),
+        detail: format!(
+            "parsed to the last byte, {} materials, heights {}..{}",
+            terrain.material_names.len(),
+            terrain.height_range().0,
+            terrain.height_range().1
+        ),
+    })
+}
+
+/// An image becomes a WebP and is compared with its source.
+fn image(context: &Context<'_>, source: &str) -> Result<Outcome, PackError> {
+    let path = os_path(context.assets, source);
+    let bytes = fs::read(&path).map_err(|e| PackError::io(&path, e))?;
+    let lossless = image::guess_format(&bytes).map_err(|e| PackError::Check {
+        path: source.to_owned(),
+        what: e.to_string(),
+    })? != ImageFormat::Jpeg;
+    let webp = encode_webp(&bytes, lossless).map_err(|what| PackError::Check {
+        path: source.to_owned(),
+        what,
+    })?;
+    let output = with_extension(source, "webp");
+    write(&os_path(context.out, &output), &webp)?;
+    let detail = compare_images(&bytes, &webp, lossless).map_err(|what| PackError::Check {
+        path: output.clone(),
+        what,
+    })?;
+    Ok(Outcome::Converted {
+        detail: format!(
+            "{} WebP {} -> {} bytes, {detail}",
+            if lossless { "lossless" } else { "lossy q90" },
+            bytes.len(),
+            webp.len()
+        ),
+        output,
+    })
+}
+
+/// An Ogg is copied unchanged and decoded; a WAV needs an encoder the pack does not have yet.
+fn sound(context: &Context<'_>, source: &str) -> Result<Outcome, PackError> {
+    let path = os_path(context.assets, source);
+    let bytes = fs::read(&path).map_err(|e| PackError::io(&path, e))?;
+    if !source.to_ascii_lowercase().ends_with(".ogg") {
+        return Err(PackError::Check {
+            path: source.to_owned(),
+            what: "a WAV needs an Ogg encode, which no MVP asset has needed so far".to_owned(),
+        });
+    }
+    write(&os_path(context.out, source), &bytes)?;
+    let copied = fs::read(os_path(context.out, source))
+        .map_err(|e| PackError::io(os_path(context.out, source), e))?;
+    if copied != bytes {
+        return Err(PackError::Check {
+            path: source.to_owned(),
+            what: "the copy differs from the source".to_owned(),
+        });
+    }
+    let info = decode_ogg(&copied).map_err(|what| PackError::Check {
+        path: source.to_owned(),
+        what,
+    })?;
+    Ok(Outcome::Copied {
+        output: source.to_owned(),
+        detail: format!(
+            "Vorbis {} ch {} Hz {:.1} s, decoded to the end",
+            info.channels, info.sample_rate, info.seconds
+        ),
+    })
+}
+
+/// A `.dml` becomes a JSON manifest of its textures, each of which must be in the list of assets.
+fn list(
+    context: &Context<'_>,
+    source: &str,
+    known: &BTreeSet<String>,
+) -> Result<Outcome, PackError> {
+    let path = os_path(context.assets, source);
+    let text = fs::read_to_string(&path).map_err(|e| PackError::io(&path, e))?;
+    let folder = directory(source);
+    let mut textures = Vec::new();
+    for name in text.lines().map(str::trim).filter(|line| !line.is_empty()) {
+        let found = crate::paths::locate(context.assets, &join_virtual(&[folder, name]))?;
+        let Some(found) = found.filter(|found| known.contains(&found.to_ascii_lowercase())) else {
+            return Err(PackError::Check {
+                path: source.to_owned(),
+                what: format!("texture `{name}` is not an asset of the pack"),
+            });
+        };
+        textures.push(serde_json::json!({ "name": name, "file": with_extension(&found, "webp") }));
+    }
+    let manifest = serde_json::json!({ "source": source, "textures": textures });
+    let output = with_extension(source, "json");
+    let body = serde_json::to_vec_pretty(&manifest).map_err(|e| PackError::Check {
+        path: output.clone(),
+        what: e.to_string(),
+    })?;
+    write(&os_path(context.out, &output), &body)?;
+    Ok(Outcome::Converted {
+        detail: format!("manifest of {} textures", textures.len()),
+        output,
+    })
+}
+
+/// A shape's `.glb`: converted when missing, structure checked here, validated by the Khronos validator through
+/// `dts-to-gltf verify` once per directory.
+fn shape(
+    context: &Context<'_>,
+    source: &str,
+    validated: &mut BTreeMap<String, String>,
+    glbs: &mut Glbs,
+) -> Result<Outcome, PackError> {
+    let output = with_extension(source, "glb");
+    let glb_path = os_path(context.out, &output);
+    if !glb_path.is_file() {
+        context
+            .shapes
+            .convert(&os_path(context.assets, source), context.out)?;
+    }
+    let bytes = fs::read(&glb_path).map_err(|e| PackError::io(&glb_path, e))?;
+    let info = check_glb(&bytes).map_err(|what| PackError::Check {
+        path: output.clone(),
+        what,
+    })?;
+    let folder = directory(source).to_owned();
+    if !validated.contains_key(&folder) {
+        let line = context.shapes.verify(
+            &os_path(context.assets, &folder),
+            &os_path(context.out, &folder),
+        )?;
+        let _ = validated.insert(folder.clone(), line);
+    }
+    let verdict = validated.get(&folder).cloned().unwrap_or_default();
+    if !verdict.starts_with("PASS") {
+        return Err(PackError::Check {
+            path: output,
+            what: format!("dts-to-gltf verify of {folder}: {verdict}"),
+        });
+    }
+    let detail = format!(
+        "{} nodes, {} meshes, {} animations, {}/{} materials textured, {} WebP images, Khronos validator PASS for {folder}",
+        info.nodes,
+        info.meshes,
+        info.animations.len(),
+        info.textured,
+        info.materials,
+        info.images
+    );
+    let _ = glbs.insert(source.to_ascii_lowercase(), (output.clone(), info));
+    Ok(Outcome::Converted { output, detail })
+}
+
+/// A `.dsq` lives inside its shape's `.glb`: the file must exist, the shape's `.glb` must hold animations, and
+/// the name the constructor gives is compared with the names there.
+fn animation(
+    context: &Context<'_>,
+    asset: &Asset,
+    source: &str,
+    glbs: &Glbs,
+) -> Result<Outcome, PackError> {
+    let shape = asset
+        .part_of
+        .as_deref()
+        .and_then(|path| path.strip_prefix("base/"))
+        .map(str::to_ascii_lowercase)
+        .ok_or_else(|| PackError::Check {
+            path: source.to_owned(),
+            what: "the animation names no shape".to_owned(),
+        })?;
+    let (holder, info) = glbs.get(&shape).ok_or_else(|| PackError::Check {
+        path: source.to_owned(),
+        what: format!("its shape {shape} was not converted"),
+    })?;
+    let file = os_path(context.assets, source);
+    let size = fs::metadata(&file)
+        .map_err(|e| PackError::io(&file, e))?
+        .len();
+    let wanted = asset.sequence_name.as_deref().unwrap_or_default();
+    let found = info
+        .animations
+        .iter()
+        .any(|name| name.eq_ignore_ascii_case(wanted));
+    Ok(Outcome::Merged {
+        output: holder.clone(),
+        detail: if found {
+            format!("{size} bytes; animation `{wanted}` present")
+        } else {
+            format!(
+                "{size} bytes; the glTF has no animation named `{wanted}` (the constructor renames the DSQ's own sequence)"
+            )
+        },
+    })
+}

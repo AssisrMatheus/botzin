@@ -1,0 +1,209 @@
+// T-109: the nameplate rules of `GuiShapeNameHud::onRender` (`bin:0x4e61f0`, `bin:0x4e5ae0`, `bin:0x4e5410`), checked
+// against the values the original recorded in `work/t-028/run/stop-6.png` (docs/research/nameplate-hud.md).
+import { expect, test } from 'bun:test';
+import { PerspectiveCamera, Vector3 } from 'three';
+
+import {
+  coneThreshold,
+  DAMAGE_RECT,
+  glyphLayout,
+  GUI_FONT,
+  healthBar,
+  plateAnchorPixel,
+  plateFields,
+  plateOpacity,
+  plateVisibility,
+  teamTextRgb,
+  terrainBlocks,
+  terrainHeight,
+  textOrigin,
+  WORLD_1_VISIBLE_DISTANCE
+} from './nameplate-rules.ts';
+
+/** A camera with the horizontal field of view the original reported (`work/t-028/original.json`: 90 degrees). */
+const originalCamera = () => {
+  const aspect = 1024 / 768;
+  const camera = new PerspectiveCamera(
+    (2 * Math.atan(Math.tan(Math.PI / 4) / aspect) * 180) / Math.PI,
+    aspect,
+    0.1,
+    500
+  );
+
+  // Torque (14.595, -328.421, 62.961) looking along +Y is scene (14.595, 62.961, 328.421) looking along -Z.
+  camera.position.set(14.595293, 62.960739, 328.420621);
+  camera.updateMatrixWorld();
+
+  return camera;
+};
+
+test('placement: the point 4.8 m ahead and 0.6 m above the camera lands on the original bar pixel (512, 320)', () => {
+  const camera = originalCamera();
+  // Torque (x, y + 4.8, z + 0.6) in scene axes.
+  const projected = new Vector3(
+    14.595293,
+    62.960739 + 0.6,
+    328.420621 - 4.8
+  ).project(camera);
+
+  expect(plateAnchorPixel(projected.x, projected.y, 1024, 768)).toEqual({
+    x: 512,
+    y: 320
+  });
+});
+
+test('placement: the pixel is the truncated projection, not the rounded one', () => {
+  expect(plateAnchorPixel(0.0009, -0.0009, 1024, 768)).toEqual({
+    x: 512,
+    y: 384
+  });
+  expect(plateAnchorPixel(-0.0009, 0.0009, 1024, 768)).toEqual({
+    x: 511,
+    y: 383
+  });
+});
+
+test('bar: damageRect 32 x 4 gives a 32 x 4 outline and a 30 x 2 fill at full health, as the 800x600 frame shows', () => {
+  const bar = healthBar(DAMAGE_RECT, 1);
+
+  expect(DAMAGE_RECT).toEqual({ height: 4, width: 32 });
+  expect(bar.frame).toEqual({ height: 4, width: 32, x: -16, y: 0 });
+  expect(bar.fill).toEqual({ height: 2, width: 30, x: -15, y: 1 });
+  // stop-6.png resampled to 800x600: outline x 384..415 and rows 250..253 around the point (400, 250); fill x 385..414.
+  expect(400 + bar.frame.x).toBe(384);
+  expect(400 + bar.frame.x + bar.frame.width - 1).toBe(415);
+  expect(400 + (bar.fill?.x ?? Number.NaN)).toBe(385);
+  expect(400 + (bar.fill?.x ?? 0) + (bar.fill?.width ?? 0) - 1).toBe(414);
+});
+
+test('bar: the fill is trunc((width - 2) * health), at least one pixel while health is left, none at zero', () => {
+  expect(healthBar(DAMAGE_RECT, 0.5).fill?.width).toBe(15);
+  expect(healthBar(DAMAGE_RECT, 0.999).fill?.width).toBe(29);
+  expect(healthBar(DAMAGE_RECT, 0.001).fill?.width).toBe(1);
+  expect(healthBar(DAMAGE_RECT, 0).fill).toBeNull();
+  expect(healthBar(DAMAGE_RECT, 7).fill?.width).toBe(30);
+});
+
+test('colour: team 1 reads fontColors[6] (red), team 2 fontColors[7] (white); an unset entry falls back to white', () => {
+  expect(teamTextRgb(1)).toEqual([255, 0, 0]);
+  expect(teamTextRgb(2)).toEqual([255, 255, 255]);
+  expect(teamTextRgb(null)).toEqual([255, 255, 255]);
+  expect(teamTextRgb(0)).toEqual([255, 255, 255]);
+});
+
+test('fade: opaque inside 1% of the visible distance, then a linear ramp to nothing at 500', () => {
+  expect(plateOpacity(4.8)).toBe(1);
+  expect(plateOpacity(4.99)).toBe(1);
+  expect(plateOpacity(5)).toBe(1);
+  expect(plateOpacity(WORLD_1_VISIBLE_DISTANCE)).toBeCloseTo(0, 12);
+  expect(plateOpacity(252.5)).toBeCloseTo(0.5, 12);
+});
+
+test('visibility: in range, inside the view cone, in the open', () => {
+  const open = {
+    distance: 4.8,
+    dot: 1,
+    horizontalFovDegrees: 90,
+    occluded: false
+  };
+
+  expect(plateVisibility(open)).toBe(1);
+  // Past the visible distance, or exactly on the camera: no plate.
+  expect(plateVisibility({ ...open, distance: 500.1 })).toBe(0);
+  expect(plateVisibility({ ...open, distance: 0 })).toBe(0);
+  // Behind terrain: no plate.
+  expect(plateVisibility({ ...open, occluded: true })).toBe(0);
+  // The cone is `radians(fov) / 2 - 0.2`, which for 90 degrees is 0.5854.
+  expect(coneThreshold(90)).toBeCloseTo(0.585398, 5);
+  expect(plateVisibility({ ...open, dot: 0.59 })).toBe(1);
+  expect(plateVisibility({ ...open, dot: 0.58 })).toBe(0);
+  expect(plateVisibility({ ...open, dot: -1 })).toBe(0);
+});
+
+test('visibility: a far plate is faint and fades out as the distance reaches the limit', () => {
+  const far = {
+    dot: 1,
+    horizontalFovDegrees: 90,
+    occluded: false
+  };
+
+  expect(plateVisibility({ ...far, distance: 100 })).toBeCloseTo(
+    1 - 95 / 495,
+    12
+  );
+  expect(plateVisibility({ ...far, distance: 499 })).toBeLessThan(0.01);
+});
+
+/** A 256 x 256 flat field at `height` world units with a wall of `wall` units across x grid 10. */
+const field = (height: number, wall = height) => {
+  const heights = new Uint16Array(256 * 256);
+
+  for (let y = 0; y < 256; y += 1) {
+    for (let x = 0; x < 256; x += 1) {
+      heights[y * 256 + x] =
+        ((x >= 9 && x <= 11 ? wall : height) / 0.03125) | 0;
+    }
+  }
+
+  return { heights, origin: [0, 0] as const, squareSize: 8 };
+};
+
+test('terrain: heights are bilinear over the 11.5 fixed-point grid', () => {
+  const flat = field(10);
+
+  expect(terrainHeight(flat, 100, 100)).toBeCloseTo(10, 6);
+  expect(terrainHeight(flat, 4, 4)).toBeCloseTo(10, 6);
+});
+
+test('occlusion: a ridge between the camera and the plate hides it; the ground under the plate does not', () => {
+  const ridge = field(10, 40);
+
+  // Camera at x = 0 and the eye at x = 160, both 12 m up: the 40 m wall across x = 72..88 is in the way.
+  expect(terrainBlocks(ridge, [0, 100, 22], [160, 100, 22])).toBe(true);
+  // Both above the wall: clear.
+  expect(terrainBlocks(ridge, [0, 100, 60], [160, 100, 60])).toBe(false);
+  // Flat ground with the eye 1 m above it: the line to it is clear.
+  expect(terrainBlocks(field(10), [0, 100, 12], [60, 100, 11])).toBe(false);
+});
+
+test('text: Arial_14.gft advances are whole pixels; `Player (1)` is 47 wide', () => {
+  // `xIncrement` of P l a y e r space ( 1 ) read from base/client/ui/cache/Arial_14.gft (work/t-109/v2/gft.py).
+  const layout = glyphLayout('Player (1)');
+
+  expect(layout.width).toBe(47);
+  expect(layout.xs).toEqual([0, 6, 8, 14, 20, 26, 30, 33, 37, 43]);
+  expect(glyphLayout('').width).toBe(0);
+  // A character outside the table advances by the width of a digit.
+  expect(glyphLayout('\u00e9').width).toBe(6);
+});
+
+test('text: the black copy sits at (x - width / 2, y - 14), the colour copy one pixel up and left', () => {
+  const origin = textOrigin(47);
+
+  expect(GUI_FONT.height).toBe(14);
+  expect(origin.shadow).toEqual({ x: -23, y: -14 });
+  expect(origin.colour).toEqual({ x: -24, y: -15 });
+});
+
+test('T-114: two bots of one snapshot show different names, and the text is the snapshot name', () => {
+  /** A snapshot bot with the fields a plate reads. */
+  const bot = (name: string, team: number) => ({
+    health: 60,
+    maxHealth: 100,
+    name,
+    opacity: 1,
+    team
+  });
+  const first = plateFields(bot('Player (1)', 1));
+  const second = plateFields(bot('Player.1 (1)', 2));
+
+  expect(first.text).toBe('Player (1)');
+  expect(second.text).toBe('Player.1 (1)');
+  expect(first.text).not.toBe(second.text);
+  expect(first.health).toBeCloseTo(0.6);
+  expect(plateFields({ ...bot('x', 1), maxHealth: 0 }).health).toBe(1);
+  // The text drives the layout, so the longer name is wider.
+  expect(glyphLayout(second.text).width).toBeGreaterThan(
+    glyphLayout(first.text).width
+  );
+});

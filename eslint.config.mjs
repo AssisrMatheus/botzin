@@ -1,0 +1,19 @@
+import baseConfig from '@botzin/eslint-config/base';
+import { defineConfig, globalIgnores } from 'eslint/config';
+
+/**
+ * Root ESLint configuration. It lints root files and `docs/` only: every
+ * workspace owns its own `eslint.config.mjs`, which lint-staged and the
+ * workspace `lint` script resolve per file.
+ */
+export default defineConfig([
+  globalIgnores([
+    'apps/**',
+    'packages/**',
+    'tooling/**',
+    'vendor/**',
+    'binaries/**',
+    'target/**'
+  ]),
+  ...baseConfig
+]);

@@ -1,0 +1,5 @@
+# Clippy settings shared by every crate (lint levels live in Cargo.toml [workspace.lints]).
+allow-expect-in-tests = true
+allow-indexing-slicing-in-tests = true
+allow-panic-in-tests = true
+allow-unwrap-in-tests = true

@@ -1,0 +1,198 @@
+import react from '@astrojs/react';
+import { defineConfig } from 'astro/config';
+import { createReadStream, existsSync, readFileSync } from 'node:fs';
+import { fileURLToPath, URL } from 'node:url';
+
+const ROOT = fileURLToPath(new URL('../../', import.meta.url));
+const TERRAIN_WASM = `${ROOT}packages/terrain/dist/botzin_terrain.wasm`;
+const MISSION = `${ROOT}work/assets/data/missions/world_1.ter`;
+const SIM_WASM = `${ROOT}packages/sim/dist/botzin_sim.wasm`;
+const CONTENT = `${ROOT}packages/game-schema/fixtures/content.mvp.json`;
+const BOT_MODEL = `${ROOT}work/converted/data/shapes/player/bot01/player.ktx2.glb`;
+const KTX_MANIFEST = `${ROOT}work/converted/ktx2-manifest.json`;
+const STATIC_MODELS = `${ROOT}work/converted/data/shapes/scene`;
+const STATIC_SHAPES = `${ROOT}work/assets/data/shapes/scene`;
+const STATIC_SHAPE_URL =
+  /^\/shapes\/(alientree|moai|ribon|skull|woodbridge|woodbridge2)\.dts$/;
+// T-110: the dirigible actor and the `outdoorflash` static shape are scene objects beside the statics.
+const STATIC_URL =
+  /^\/(alientree|dirigible|moai|outdoor|ribon|skull|woodbridge|woodbridge2)\.ktx2\.glb$/;
+// T-110: the Rust movie module and the decoded `dirigible2.mv` (`asset-headers movie`).
+const MOVIE_WASM = `${ROOT}packages/movie/dist/botzin_movie.wasm`;
+const MOVIE_JSON = `${ROOT}work/converted/data/movies/dirigible2.json`;
+const WEAPON_MODELS = `${ROOT}work/converted/data/shapes/weapons`;
+const WEAPON_URL = /^\/weapons\/(\w+)\/weapon\.ktx2\.glb$/;
+const SOUNDS = [
+  `${ROOT}work/converted/data/sound`,
+  `${ROOT}work/assets/data/sound`
+];
+const SOUND_URL = /^\/sound\/(bgm|gui|levels|player|weapons)\/(\w+\.ogg)$/;
+const ENVIRONMENT = {
+  // T-110: the sun flare's `corona` and the dirigible smoke's `smoke2`.
+  '/environment/corona.webp': `${ROOT}work/converted/data/lighting/corona.webp`,
+  // T-097: world_1's `fxFoliageReplicator` texture.
+  '/environment/foliage3.webp': `${ROOT}work/converted/data/textures/foliage3.webp`,
+  '/environment/sky_01.webp': `${ROOT}work/converted/data/skies/sky_01.webp`,
+  '/environment/sky_02.webp': `${ROOT}work/converted/data/skies/sky_02.webp`,
+  '/environment/sky_03.webp': `${ROOT}work/converted/data/skies/sky_03.webp`,
+  '/environment/sky_04.webp': `${ROOT}work/converted/data/skies/sky_04.webp`,
+  '/environment/sky_05.webp': `${ROOT}work/converted/data/skies/sky_05.webp`,
+  '/environment/sky_day.json': `${ROOT}work/converted/data/skies/sky_day.json`,
+  '/environment/smoke2.webp': `${ROOT}work/converted/data/shapes/particles/smoke2.webp`,
+  '/environment/water2.webp': `${ROOT}work/converted/data/textures/water2.webp`
+};
+const TEXTURES = `${ROOT}work/converted/data/terrains`;
+const TEXTURE_URL = /^\/textures\/(\w+)\.(ktx2|webp|png)$/;
+
+/**
+ * Serves the demo scene's and the match's inputs from `work/` and the built packages, in the dev server only. Original and
+ * converted game files are never committed or deployed (INV-ORIGINALS-002), so `apply: 'serve'` keeps this
+ * plugin out of `astro build`, and every route is an allow-list entry rather than a path join.
+ * @returns {import('vite').Plugin} the plugin
+ */
+const devAssets = () => ({
+  apply: 'serve',
+  /**
+   * Registers the allow-listed `/__dev/*` routes.
+   * @param {import('vite').ViteDevServer} server the dev server
+   */
+  configureServer(server) {
+    server.middlewares.use('/__dev', (request, response, next) => {
+      const { pathname } = new URL(request.url ?? '/', 'http://localhost');
+      const texture = TEXTURE_URL.exec(pathname);
+      const staticModel = STATIC_URL.exec(pathname)?.[1];
+      const staticShape = STATIC_SHAPE_URL.exec(pathname)?.[1];
+      const weapon = WEAPON_URL.exec(pathname)?.[1];
+      const sound = SOUND_URL.exec(pathname);
+      const files = {
+        '/bot01.ktx2.glb': BOT_MODEL,
+        '/content.json': CONTENT,
+        '/ktx2-manifest.json': KTX_MANIFEST,
+        '/movie.wasm': MOVIE_WASM,
+        '/movies/dirigible2.json': MOVIE_JSON,
+        '/sim.wasm': SIM_WASM,
+        '/terrain.wasm': TERRAIN_WASM,
+        '/world_1.ter': MISSION,
+        ...ENVIRONMENT,
+        ...Object.fromEntries(
+          Object.entries(ENVIRONMENT)
+            .filter(([key]) => key.endsWith('.webp'))
+            .map(([key, path]) => [
+              key.replace('.webp', '.ktx2'),
+              path.replace('.webp', '.ktx2')
+            ])
+        )
+      };
+      const file =
+        files[pathname] ??
+        (weapon === undefined
+          ? undefined
+          : `${WEAPON_MODELS}/${weapon}/weapon.ktx2.glb`) ??
+        (sound === null
+          ? undefined
+          : SOUNDS.map((root) => `${root}/${sound[1]}/${sound[2]}`).find(
+              (path) => existsSync(path)
+            )) ??
+        (texture === null
+          ? undefined
+          : texture[2] === 'png'
+            ? `${ROOT}work/assets/data/terrains/${texture[1]}.png`
+            : `${TEXTURES}/${texture[1]}.${texture[2]}`) ??
+        (staticModel === undefined
+          ? undefined
+          : `${STATIC_MODELS}/${staticModel}.ktx2.glb`) ??
+        (staticShape === undefined
+          ? undefined
+          : `${STATIC_SHAPES}/${staticShape}.dts`);
+
+      if (pathname === '/manifest.json') {
+        response.setHeader('content-type', 'application/json');
+        response.end(
+          JSON.stringify({
+            environment: Object.values(ENVIRONMENT).every((path) =>
+              existsSync(path)
+            ),
+            match: [
+              TERRAIN_WASM,
+              MISSION,
+              SIM_WASM,
+              CONTENT,
+              BOT_MODEL,
+              KTX_MANIFEST,
+              MOVIE_WASM,
+              MOVIE_JSON
+            ].every((path) => existsSync(path)),
+            terrain: [TERRAIN_WASM, MISSION].every((path) => existsSync(path)),
+            weapons: existsSync(WEAPON_MODELS)
+          })
+        );
+
+        return;
+      }
+
+      if (file === undefined || !existsSync(file)) {
+        next();
+
+        return;
+      }
+
+      createReadStream(file).pipe(response);
+    });
+  },
+  name: 'botzin-dev-assets'
+});
+
+/**
+ * Serves and emits three's Basis transcoder and its Apache-2.0 licence.
+ * @returns {import('vite').Plugin} the transcoder plugin
+ */
+const basisAssets = () => {
+  const root = fileURLToPath(
+    new URL('./node_modules/three/examples/jsm/libs/basis/', import.meta.url)
+  );
+  const files = {
+    'basis_transcoder.js': `${root}basis_transcoder.js`,
+    'basis_transcoder.wasm': `${root}basis_transcoder.wasm`,
+    'LICENSE.txt': `${ROOT}apps/game/licenses/BASIS-LICENSE.txt`
+  };
+  return {
+    /**
+     * Serves transcoder files in development.
+     * @param {import('vite').ViteDevServer} server the dev server
+     */
+    configureServer(server) {
+      server.middlewares.use('/basis', (request, response, next) => {
+        const name = (request.url ?? '').split('?')[0]?.replace(/^\//, '');
+        const file =
+          name === undefined || !Object.hasOwn(files, name)
+            ? undefined
+            : files[name];
+        if (file === undefined) {
+          next();
+          return;
+        }
+        response.setHeader(
+          'content-type',
+          name.endsWith('.wasm') ? 'application/wasm' : 'text/plain'
+        );
+        createReadStream(file).pipe(response);
+      });
+    },
+    /** Emits the installed transcoder and licence into production output. */
+    generateBundle() {
+      for (const [name, path] of Object.entries(files)) {
+        this.emitFile({
+          fileName: `basis/${name}`,
+          source: readFileSync(path),
+          type: 'asset'
+        });
+      }
+    },
+    name: 'botzin-basis-assets'
+  };
+};
+
+export default defineConfig({
+  integrations: [react()],
+  vite: { plugins: [devAssets(), basisAssets()] }
+});

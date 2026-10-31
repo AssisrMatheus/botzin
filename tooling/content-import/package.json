@@ -1,0 +1,16 @@
+{
+  "description": "Builds packages/game-schema/fixtures/content.mvp.json from the decompiled scripts, world_1.mis and the unpacked executable (T-046)",
+  "devDependencies": {
+    "@botzin/rust-gate": "workspace:*"
+  },
+  "name": "@botzin/content-import",
+  "private": true,
+  "scripts": {
+    "check": "rust-gate cargo run --locked --quiet --package botzin-content-import -- check",
+    "lint": "rust-gate lint",
+    "start": "rust-gate cargo run --locked --quiet --package botzin-content-import --",
+    "test": "rust-gate test",
+    "typecheck": "rust-gate typecheck"
+  },
+  "type": "module"
+}

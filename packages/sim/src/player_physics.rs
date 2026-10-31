@@ -1,0 +1,330 @@
+//! `Player::updateMove` (`bin:0x4ac670`, T-049): the look update, gravity, the run acceleration on a run
+//! surface, the jump, the speed caps and the drag, and `Player::findContact` (`bin:0x4aa7c0`).
+//!
+//! See [`crate::player_move`] for the evidence, the constants and what is not modelled.
+
+use botzin_game_schema::common::Vec3;
+
+use crate::collide::{box_planes, flattest_normal, store};
+use crate::fmath::{add_scaled, clamp, dot, length, scale};
+use crate::player_move::{
+    Body, GRAVITY, HORIZ_MAX_SPEED, HORIZ_RESIST_FACTOR, HORIZ_RESIST_SPEED, JUMP_DELAY,
+    JUMP_SKIP_CONTACTS_MAX, LOOK_LIMIT, MAX_JUMP_SPEED, MIN_JUMP_SPEED, Move, Params,
+    RECOVER_RUN_FORCE_SCALE, SCALE_Z, TICK_SEC, TRACTION_DISTANCE, UP_MAX_SPEED, UP_RESIST_FACTOR,
+    UP_RESIST_SPEED, scaled_box,
+};
+use crate::world::WorldQuery;
+
+/// `M_PI` as the `f32` the comparison reads (`bin:0x71fae8`).
+const PI: f32 = core::f32::consts::PI;
+/// `M_2PI` as the `f32` the subtraction reads (`bin:0x71faf8`).
+const TWO_PI: f32 = core::f32::consts::TAU;
+
+/// What `findContact` found under the bot's feet.
+#[derive(Clone, Copy, Debug)]
+struct Contact {
+    /// The flattest polygon is a run surface.
+    run: bool,
+    /// The flattest polygon is a jump surface.
+    jump: bool,
+    /// Its normal.
+    normal: Vec3,
+}
+
+/// `Player::findContact` (`bin:0x4aa7c0`): the polygons that reach into the traction box under the feet (the
+/// box's bottom face and `sTractionDistance` above and below it) and the flattest of them. `None` when the
+/// world has no collision model.
+fn find_contact(world: &dyn WorldQuery, params: &Params, position: Vec3) -> Option<Contact> {
+    let (box_min, box_max) = scaled_box(params.armor.bounding_box);
+    let min = [
+        position[0] + box_min[0],
+        position[1] + box_min[1],
+        position[2] + box_min[2] - TRACTION_DISTANCE,
+    ];
+    let max = [
+        position[0] + box_max[0],
+        position[1] + box_max[1],
+        position[2] + box_min[2] + TRACTION_DISTANCE,
+    ];
+    let polys = world.collision_polygons(min, max)?;
+
+    Some(flattest_normal(&polys, &box_planes(min, max)).map_or(
+        Contact {
+            run: false,
+            jump: false,
+            normal: [0.0; 3],
+        },
+        |normal| Contact {
+            run: normal[2] > params.run_cos,
+            jump: normal[2] > params.jump_cos,
+            normal,
+        },
+    ))
+}
+
+/// The look part of `updateMove` for an enabled bot: pitch clamped to the look limits, heading wrapped into
+/// `0..=2 pi` (`bin:0x4ac670`, stock `player.cc:1392`).
+fn look(body: &mut Body, input: Move) {
+    let wrap = |angle: f32| if PI < angle { angle - TWO_PI } else { angle };
+
+    body.pitch = clamp(body.pitch + wrap(input.pitch), -LOOK_LIMIT, LOOK_LIMIT);
+    body.yaw += wrap(input.yaw);
+    while body.yaw < 0.0 {
+        body.yaw += TWO_PI;
+    }
+    while TWO_PI < body.yaw {
+        body.yaw -= TWO_PI;
+    }
+}
+
+/// `maxSpeed * axis * speedMod`, one extended expression stored as `f32` (`bin:0x4acb0e`).
+fn axis_speed(max_speed: f32, axis: f32, speed_mod: f32) -> f32 {
+    store(f64::from(max_speed) * f64::from(axis) * f64::from(speed_mod))
+}
+
+/// The requested move direction and speed: forward and strafe axes rotated by the heading, and the larger of
+/// the two axis speeds (`bin:0x4ac670`; the underwater speeds are not used, the bot is never in water).
+fn desired_move(body: &Body, params: &Params, input: Move) -> (Vec3, f32) {
+    if body.recovering || !body.enabled {
+        return ([0.0; 3], 0.0);
+    }
+    let armor = &params.armor;
+    let (sin, cos) = f64::from(body.yaw).sin_cos();
+    let (right, forward) = ([store(cos), store(sin)], [store(-sin), store(cos)]);
+    let vector = [
+        store(
+            f64::from(forward[0]) * f64::from(input.y) + f64::from(right[0]) * f64::from(input.x),
+        ),
+        store(
+            f64::from(forward[1]) * f64::from(input.y) + f64::from(right[1]) * f64::from(input.x),
+        ),
+        0.0,
+    ];
+    let along = if input.y > 0.0 {
+        axis_speed(armor.max_forward_speed, input.y, params.speed_mod)
+    } else {
+        axis_speed(armor.max_backward_speed, input.y.abs(), params.speed_mod)
+    };
+    let side = axis_speed(armor.max_side_speed, input.x.abs(), params.speed_mod);
+
+    (vector, f32::max(along, side))
+}
+
+/// The acceleration on a run surface (`bin:0x4ac670`, stock `player.cc:1480`): gravity into the surface is
+/// removed, the requested velocity is projected onto the surface, and the difference to the current velocity is
+/// limited to `runForce / mass * TickSec`. `acc` is gravity on entry and the total on return.
+fn run_acceleration(
+    params: &Params,
+    body: &Body,
+    desired: (Vec3, f32),
+    normal: Vec3,
+    mut acc: Vec3,
+) -> Vec3 {
+    let (move_vec, move_speed) = desired;
+    let into = store(-(f64::from(acc[2]) * f64::from(normal[2])));
+
+    if 0.0 < into {
+        let push = store(f64::from(into) + 0.002);
+        let dv = scale(normal, push);
+
+        acc = [dv[0] + 0.0, dv[1] + 0.0, acc[2] + dv[2]];
+        if length(acc) < 0.0001_f32 {
+            acc = [0.0; 3];
+        }
+    }
+    let mut pv = move_vec;
+    let mut pvl = length(pv);
+
+    if pvl != 0.0 {
+        let inverse = f64::from(1.0 / pvl);
+        let across = [
+            store(inverse * f64::from(pv[1])),
+            store(-f64::from(pv[0]) * inverse),
+            0.0,
+        ];
+        let cv = add_scaled(normal, across, -dot(across, normal));
+
+        pv = add_scaled(pv, cv, -dot(pv, cv));
+        pvl = length(pv);
+        if pvl != 0.0 {
+            pv = scale(pv, store(f64::from(move_speed) / f64::from(pvl)));
+        }
+    }
+    let wanted = [
+        store(f64::from(acc[0]) + f64::from(body.velocity[0])),
+        store(f64::from(acc[1]) + f64::from(body.velocity[1])),
+        store(f64::from(acc[2]) + f64::from(body.velocity[2])),
+    ];
+    let mut run_acc = [pv[0] - wanted[0], pv[1] - wanted[1], pv[2] - wanted[2]];
+    let run_speed = length(run_acc);
+    let mut max_acc = store(f64::from(params.armor.run_force / params.armor.mass) * TICK_SEC);
+
+    if body.recovering {
+        max_acc = store(f64::from(RECOVER_RUN_FORCE_SCALE) * f64::from(max_acc));
+    }
+    if max_acc < run_speed {
+        run_acc = scale(run_acc, store(f64::from(max_acc) / f64::from(run_speed)));
+    }
+    [
+        acc[0] + run_acc[0],
+        acc[1] + run_acc[1],
+        acc[2] + run_acc[2],
+    ]
+}
+
+/// The acceleration a jump adds (`bin:0x4ac670`, stock `player.cc:1523`): away from the jump surface, scaled
+/// down as the upward speed approaches `maxJumpSpeed`, and forward along the move when facing out of the
+/// surface. Sets the jump delay and the contact counter.
+fn jump_acceleration(params: &Params, body: &mut Body, move_vec: Vec3, mut acc: Vec3) -> Vec3 {
+    let z_speed = body.velocity[2];
+
+    if z_speed > MAX_JUMP_SPEED {
+        return acc;
+    }
+    let z_scale = if z_speed <= MIN_JUMP_SPEED {
+        1.0
+    } else {
+        store(
+            1.0 - f64::from(z_speed - MIN_JUMP_SPEED) / f64::from(MAX_JUMP_SPEED - MIN_JUMP_SPEED),
+        )
+    };
+    let mut direction = move_vec;
+    let len = length(direction);
+
+    if 0.0 < len {
+        direction = scale(direction, 1.0 / len);
+    }
+    let scale_z = store(f64::from(SCALE_Z) * 0.25 + 0.75);
+    let facing = dot(direction, body.jump_surface_normal);
+    let impulse = params.armor.jump_force / params.armor.mass;
+
+    if facing > 0.0 {
+        for axis in 0..2 {
+            if let (Some(slot), Some(component)) = (acc.get_mut(axis), direction.get(axis)) {
+                *slot = store(
+                    f64::from(facing) * f64::from(impulse) * f64::from(*component)
+                        + f64::from(*slot),
+                );
+            }
+        }
+    }
+    acc[2] = store(
+        f64::from(body.jump_surface_normal[2])
+            * f64::from(scale_z)
+            * f64::from(impulse)
+            * f64::from(z_scale)
+            + f64::from(acc[2]),
+    );
+    body.jump_delay = JUMP_DELAY;
+    body.jump_surface_last_contact = JUMP_SKIP_CONTACTS_MAX;
+    acc
+}
+
+/// The speed caps and the drag after the velocity step (`bin:0x4ac670`, stock `player.cc:1609`): horizontal and
+/// upward resistance above their thresholds, then `mVelocity -= mVelocity * mDrag * TickSec`.
+fn resist(body: &mut Body, drag: f32) {
+    let horizontal = store(
+        (f64::from(body.velocity[0]) * f64::from(body.velocity[0])
+            + f64::from(body.velocity[1]) * f64::from(body.velocity[1]))
+        .sqrt(),
+    );
+
+    if HORIZ_RESIST_SPEED < horizontal {
+        let cap = horizontal.min(HORIZ_MAX_SPEED);
+        let capped = store(
+            f64::from(cap)
+                - f64::from(cap - HORIZ_RESIST_SPEED) * f64::from(HORIZ_RESIST_FACTOR) * TICK_SEC,
+        );
+        let factor = store(f64::from(capped) / f64::from(horizontal));
+
+        body.velocity[0] = store(f64::from(factor) * f64::from(body.velocity[0]));
+        body.velocity[1] = store(f64::from(factor) * f64::from(body.velocity[1]));
+    }
+    if UP_RESIST_SPEED < body.velocity[2] {
+        if UP_MAX_SPEED < body.velocity[2] {
+            body.velocity[2] = UP_MAX_SPEED;
+        }
+        body.velocity[2] = store(
+            f64::from(body.velocity[2])
+                - f64::from(UP_RESIST_FACTOR)
+                    * TICK_SEC
+                    * f64::from(body.velocity[2] - UP_RESIST_SPEED),
+        );
+    }
+    for component in &mut body.velocity {
+        let product = store(f64::from(drag) * f64::from(*component));
+        let step = store(f64::from(product) * TICK_SEC);
+
+        *component = store(f64::from(*component) - f64::from(step));
+    }
+}
+
+/// `Player::updateMove` (`bin:0x4ac670`). Returns `None` when the world has no collision model.
+pub(crate) fn update_move(
+    world: &dyn WorldQuery,
+    params: &Params,
+    body: &mut Body,
+    input: Move,
+) -> Option<()> {
+    if body.enabled {
+        look(body, input);
+    }
+    let desired = desired_move(body, params, input);
+    let gravity = [0.0, 0.0, store(f64::from(GRAVITY) * 1.0 * TICK_SEC)];
+    let contact = find_contact(world, params, body.position)?;
+
+    // `findContact` enters a kill volume the box is in; `Armor::Damage` disables the bot on the spot, so the jump
+    // test below no longer finds it enabled (`Player::canJump`; the damage itself is applied by the caller).
+    if params.kill_on_contact {
+        body.enabled = false;
+    }
+
+    if contact.jump {
+        body.jump_surface_normal = contact.normal;
+    }
+    let mut acc = gravity;
+
+    if contact.run {
+        body.action_playback.contact_ticks = 0;
+        if matches!(body.action_playback.action, 6 | 7) {
+            body.action_playback.action = 511;
+        }
+        acc = run_acceleration(params, body, desired, contact.normal, gravity);
+    } else {
+        body.action_playback.contact_ticks = body.action_playback.contact_ticks.saturating_add(1);
+    }
+    let can_jump = !body.recovering
+        && body.enabled
+        && body.jump_delay == 0
+        && body.jump_surface_last_contact < JUMP_SKIP_CONTACTS_MAX;
+
+    if input.jump && can_jump {
+        let speed_squared: f32 = body.velocity.iter().map(|v| v * v).sum();
+        let selected = if speed_squared < 0.25 { 7 } else { 6 };
+        let _ = crate::action::set_action(
+            &mut body.action,
+            &mut body.action_playback,
+            selected,
+            true,
+            true,
+            false,
+            false,
+        );
+        body.action_playback.jumping = true;
+        // The jump launch calls the start-moving callback itself after `setActionThread` (`bin:0x4ad348`).
+        crate::action::start_moving(&mut body.action_playback);
+        acc = jump_acceleration(params, body, desired.0, acc);
+    } else if contact.jump {
+        body.jump_delay = body.jump_delay.saturating_sub(1);
+        body.jump_surface_last_contact = 0;
+    } else {
+        body.jump_surface_last_contact = body.jump_surface_last_contact.saturating_add(1);
+    }
+    // `acc += (mAppliedForce / mMass) * TickSec` adds zero without physical zones.
+    for (component, change) in body.velocity.iter_mut().zip(acc) {
+        *component = store(f64::from(*component) + f64::from(change));
+    }
+    resist(body, params.armor.drag);
+    body.action_playback.falling = !contact.run && body.velocity[2] <= -8.0;
+    Some(())
+}

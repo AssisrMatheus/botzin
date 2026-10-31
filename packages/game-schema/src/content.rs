@@ -1,0 +1,521 @@
+//! Content: stateless definitions of the ruleset, bots, weapons and maps (INV-DATA-001).
+//!
+//! Every value is recovered from the original's scripts or binary; the citation of each one is in
+//! `mapping/game-rules.json` or in ADR 0011. Content never holds live match state.
+
+use std::collections::BTreeMap;
+
+use schemars::JsonSchema;
+use serde::{Deserialize, Serialize};
+
+use crate::common::{Attributes, Vec3};
+
+/// One content pack: everything a match reads but never writes. A match pins it by `contentVersion`.
+#[derive(Clone, Debug, Deserialize, JsonSchema, PartialEq, Serialize)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
+pub struct ContentPack {
+    /// Version of this schema; bumped on any incompatible change.
+    pub schema_version: u32,
+    /// Identifies these exact values; a match state names the pack it runs against.
+    pub content_version: String,
+    /// Match rules shared by every map, bot and weapon.
+    pub ruleset: Ruleset,
+    /// Bot definitions keyed by the original datablock name (`Bot01Shape`).
+    pub bots: BTreeMap<String, BotDef>,
+    /// Weapon definitions keyed by the original item name (`SingleCannon`).
+    pub weapons: BTreeMap<String, WeaponDef>,
+    /// Map definitions keyed by mission file stem (`world_1`).
+    pub maps: BTreeMap<String, MapDef>,
+}
+
+/// Match rules (`base/server/game.cs`, `gamelobby.cs`, `player.cs`, `radiusDamage.cs`).
+#[derive(Clone, Debug, Deserialize, JsonSchema, PartialEq, Serialize)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
+pub struct Ruleset {
+    /// Fixed simulation tick in milliseconds (projectile and image tick `dt` 0.032 s).
+    pub tick_ms: u32,
+    /// Downward acceleration used by the projectile tick, in units per second squared.
+    pub gravity: f32,
+    /// The match type; the original sets only `DeathMatch`.
+    pub game_type: GameType,
+    /// Fixed delays of the turn loop.
+    pub delays_ms: Delays,
+    /// How long before the turn clock ends the clients are warned (`sendClockEnding`).
+    pub clock_warning_lead_ms: u32,
+    /// Turn-clock lobby option.
+    pub turn_time: TurnTimeRule,
+    /// Bots-per-client lobby option.
+    pub players_per_client: PlayersPerClientRule,
+    /// Team rules.
+    pub teams: TeamRules,
+    /// Score changes on a death.
+    pub score: ScoreRules,
+    /// Score and round limits.
+    pub limits: LimitRules,
+    /// Divisor that turns an attribute into its modifier (`STMod = ST / 100`).
+    pub stat_scale: f32,
+    /// Death, removal and respawn timing.
+    pub respawn: RespawnRules,
+    /// Spawn-point choice.
+    pub spawn: SpawnRules,
+    /// Damage dealt by the environment.
+    pub hazards: HazardRules,
+    /// Explosion damage falloff.
+    pub radius_damage: RadiusDamageRules,
+    /// Wind rolls.
+    pub wind: WindRules,
+    /// Trajectory-aid ceiling.
+    pub aim: AimRules,
+    /// Shot hand-off timing.
+    pub shot: ShotRules,
+}
+
+/// Match types. Only `deathMatch` has a setter in the scripts.
+#[derive(Clone, Copy, Debug, Deserialize, JsonSchema, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum GameType {
+    /// Two teams, score and round limits.
+    DeathMatch,
+}
+
+/// The four fixed delays of the turn loop.
+#[derive(Clone, Copy, Debug, Deserialize, JsonSchema, PartialEq, Eq, Serialize)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
+pub struct Delays {
+    /// From mission start to the first turn (`$Game::StartDelay`).
+    pub start: u32,
+    /// From `nextTurn` to `startTurn`, bots locked (`$Game::TurnStartDelay`).
+    pub turn_start: u32,
+    /// From a shot ending, or the clock expiring, to the next turn (`$Game::TurnEndDelay`).
+    pub turn_end: u32,
+    /// From the verdict to returning to the lobby (`$Game::EndDelay`).
+    pub end: u32,
+}
+
+/// The turn-clock option: `(pos + 5) × 3` seconds for lobby positions 0 to 2.
+#[derive(Clone, Debug, Deserialize, JsonSchema, PartialEq, Eq, Serialize)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
+pub struct TurnTimeRule {
+    /// Default turn clock.
+    pub default_ms: u32,
+    /// Every value the lobby offers.
+    pub options_ms: Vec<u32>,
+}
+
+/// The bots-per-client option.
+#[derive(Clone, Copy, Debug, Deserialize, JsonSchema, PartialEq, Eq, Serialize)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
+pub struct PlayersPerClientRule {
+    /// Default (`$Game::PlayersPerClient = 1`).
+    pub default: u8,
+    /// Highest value the admin may set.
+    pub max: u8,
+}
+
+/// Team rules.
+#[derive(Clone, Copy, Debug, Deserialize, JsonSchema, PartialEq, Eq, Serialize)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
+pub struct TeamRules {
+    /// Number of teams (1 and 2).
+    pub count: u8,
+    /// A team refuses a client when it already has this many.
+    pub max_clients_per_team: u8,
+    /// A shipping build starts a match only with equal team sizes.
+    pub require_equal_size: bool,
+}
+
+/// Score deltas applied in `GameConnection::onDeath`.
+#[derive(Clone, Copy, Debug, Deserialize, JsonSchema, PartialEq, Eq, Serialize)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
+pub struct ScoreRules {
+    /// Killer of an enemy bot.
+    pub kill_enemy: i32,
+    /// Victim's client when an enemy killed its bot.
+    pub killed_by_enemy: i32,
+    /// Killer of a teammate's bot.
+    pub team_kill: i32,
+    /// Victim's client when its bot died with no enemy killer.
+    pub self_kill: i32,
+}
+
+/// Score and round limits, computed once the mission loads.
+#[derive(Clone, Debug, Deserialize, JsonSchema, PartialEq, Serialize)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
+pub struct LimitRules {
+    /// Score limit for 1 to 10 clients (index `N − 1`).
+    pub score_limit_by_clients: Vec<i32>,
+    /// Score limit for any other client count.
+    pub score_limit_default: i32,
+    /// Round-limit formula.
+    pub round_limit: RoundLimitRule,
+}
+
+/// `RoundLimit = floor(matchMs / 1000 / (avg × N))`, with
+/// `avg = ((baseDelayMs + turnEnd) × baseDelayScale + T × turnTimeScale + turnStart + turnEnd) / 1000`.
+#[derive(Clone, Copy, Debug, Deserialize, JsonSchema, PartialEq, Serialize)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
+pub struct RoundLimitRule {
+    /// Target match length (21 minutes).
+    pub match_ms: u32,
+    /// The literal 4000 in the average-turn formula.
+    pub base_delay_ms: u32,
+    /// Weight of the first term (0.8).
+    pub base_delay_scale: f32,
+    /// Weight of the turn clock (0.9).
+    pub turn_time_scale: f32,
+}
+
+/// Death, removal and respawn timing.
+#[derive(Clone, Copy, Debug, Deserialize, JsonSchema, PartialEq, Eq, Serialize)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
+pub struct RespawnRules {
+    /// Dead bots are parked for reuse (`Hide`), not deleted.
+    pub mode: RespawnMode,
+    /// From death to the `Destroyed` damage state.
+    pub destroyed_after_ms: u32,
+    /// From death to removal from the client.
+    pub remove_after_ms: u32,
+    /// Fade-in of a respawned bot.
+    pub fade_in_ms: u32,
+}
+
+/// Respawn modes. Only `hide` is set.
+#[derive(Clone, Copy, Debug, Deserialize, JsonSchema, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum RespawnMode {
+    /// Park the dead bot and `reset()` it on respawn.
+    Hide,
+}
+
+/// Spawn-point scoring and placement (`pickSpawnPoint`).
+#[derive(Clone, Copy, Debug, Deserialize, JsonSchema, PartialEq, Serialize)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
+pub struct SpawnRules {
+    /// Weight of `1 − timesThisClientSpawnedHere / thisClientSpawns`.
+    pub client_weight: f32,
+    /// Weight of `1 − timesSpawnUsed / totalSpawns`.
+    pub global_weight: f32,
+    /// Placement attempts per spawn sphere.
+    pub max_retries: u32,
+    /// A candidate is rejected when another shape is this close.
+    pub clearance_radius: f32,
+    /// Position used when no spawn is valid.
+    pub fallback_position: Vec3,
+    /// Team mix is on when `getRandom(0, 100)` exceeds this.
+    pub team_mix_threshold: u32,
+    /// A spawn-score tie is broken when `getRandom(100)` exceeds this.
+    pub tie_break_threshold: u32,
+}
+
+/// Environmental damage.
+#[derive(Clone, Copy, Debug, Deserialize, JsonSchema, PartialEq, Serialize)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
+pub struct HazardRules {
+    /// Dealt at the end of the turn to a bot of the active client outside the mission area.
+    pub out_of_area_damage: f32,
+    /// Dealt by a kill volume to any shape that enters it.
+    pub kill_volume_damage: f32,
+}
+
+/// Explosion falloff: `scale = 1` below `minRadius`, else `1 − (dist − minRadius) / radius`.
+#[derive(Clone, Copy, Debug, Deserialize, JsonSchema, PartialEq, Serialize)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
+pub struct RadiusDamageRules {
+    /// Distance under which damage is not reduced.
+    pub min_radius: f32,
+    /// Coverage used until `calcExplosionCoverage` is recovered (`HYPOTHESIS`, T-038).
+    pub assumed_coverage: f32,
+}
+
+/// Wind rolls (`updateWind`).
+#[derive(Clone, Copy, Debug, Deserialize, JsonSchema, PartialEq, Eq, Serialize)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
+pub struct WindRules {
+    /// Wind is on by default in the lobby (`$Game::Wind = 1`).
+    pub enabled_default: bool,
+    /// Lowest integer speed rolled.
+    pub min_speed: u8,
+    /// Highest integer speed rolled.
+    pub max_speed: u8,
+    /// Shortest time to the next roll.
+    pub change_min_ms: u32,
+    /// Longest time to the next roll.
+    pub change_max_ms: u32,
+}
+
+/// Trajectory-aid ceiling: `clamp(baseTraj + IQMod − 1, baseTraj, 1)`, a client aid, not a shot rule.
+#[derive(Clone, Debug, Deserialize, JsonSchema, PartialEq, Serialize)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
+pub struct AimRules {
+    /// `baseTraj` for mission types 1, 2 and 3 (index `type − 1`); 0 for any other type.
+    pub base_trajectory_by_mission_type: Vec<f32>,
+}
+
+/// Shot hand-off timing.
+#[derive(Clone, Copy, Debug, Deserialize, JsonSchema, PartialEq, Eq, Serialize)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
+pub struct ShotRules {
+    /// Delay before the camera is handed to the followed projectile.
+    pub camera_follow_delay_ms: u32,
+}
+
+/// A bot type (`registerItem(..., $ItemType::Bot, ...)` plus the `PlayerData` datablock).
+#[derive(Clone, Debug, Deserialize, JsonSchema, PartialEq, Serialize)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
+pub struct BotDef {
+    /// Item id in the original's item table.
+    pub item_id: u32,
+    /// Display name.
+    pub name: String,
+    /// Generation; a server offers only items of its generation.
+    pub generation: u8,
+    /// Highest total payload of enabled items.
+    pub payload_capacity: u8,
+    /// Attributes added to the account's base attributes.
+    pub attributes: Attributes,
+    /// Damage level at which the bot is disabled (hit points).
+    pub max_damage: f32,
+    /// Shape directory of the bot's model.
+    pub shape_path: String,
+    /// `PlayerData` movement values. Their use is engine code (`HYPOTHESIS` until a player-physics task).
+    pub armor: ArmorDef,
+}
+
+/// `PlayerData` values the movement and impact rules read.
+#[derive(Clone, Copy, Debug, Deserialize, JsonSchema, PartialEq, Serialize)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
+pub struct ArmorDef {
+    /// Mass.
+    pub mass: f32,
+    /// Drag.
+    pub drag: f32,
+    /// Run force (`48 × 80`).
+    pub run_force: f32,
+    /// Jump force (`8.3 × 80`).
+    pub jump_force: f32,
+    /// Maximum forward speed.
+    pub max_forward_speed: f32,
+    /// Maximum backward speed.
+    pub max_backward_speed: f32,
+    /// Maximum side speed.
+    pub max_side_speed: f32,
+    /// Lowest speed whose impact deals damage.
+    pub min_impact_speed: f32,
+    /// Impact damage per unit of speed.
+    pub speed_damage_scale: f32,
+    /// Collision box size.
+    pub bounding_box: Vec3,
+}
+
+/// A weapon (`registerItem(..., $ItemType::Weapon, ...)`, its `ProjectileData` and `ShapeBaseImageData`).
+#[derive(Clone, Debug, Deserialize, JsonSchema, PartialEq, Serialize)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
+pub struct WeaponDef {
+    /// Item id in the original's item table.
+    pub item_id: u32,
+    /// Generation.
+    pub generation: u8,
+    /// Payload the weapon takes from the bot's capacity.
+    pub payload: u8,
+    /// Engineering tools never end the turn (`disableEndTurn`).
+    pub disable_end_turn: bool,
+    /// Delay from the followed projectile's removal to `endTurn`; `null` uses `delaysMs.turnEnd`.
+    pub end_turn_time_ms: Option<u32>,
+    /// The projectile datablock.
+    pub projectile: ProjectileDef,
+    /// The weapon image (state machine) datablock.
+    pub image: ImageDef,
+    /// Ammunition.
+    pub ammo: AmmoDef,
+}
+
+/// `ProjectileData` fields.
+#[derive(Clone, Debug, Deserialize, JsonSchema, PartialEq, Serialize)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
+pub struct ProjectileDef {
+    /// Damage to a shape the projectile touches.
+    pub direct_damage: f32,
+    /// Damage at the centre of the explosion.
+    pub radius_damage: f32,
+    /// Explosion radius.
+    pub damage_radius: f32,
+    /// Impulse at the centre of the explosion.
+    pub radius_impulse: f32,
+    /// Damage type reported with every hit.
+    pub damage_type: String,
+    /// Launch speed at full power.
+    pub muzzle_velocity: f32,
+    /// Share of the shooter's velocity added at launch.
+    pub vel_inherit_factor: f32,
+    /// Time before the projectile can explode.
+    pub arming_delay_ms: u32,
+    /// Lifetime (`HYPOTHESIS`: milliseconds, T-037).
+    pub lifetime_ms: u32,
+    /// Bounce elasticity.
+    pub bounce_elasticity: f32,
+    /// Bounce friction.
+    pub bounce_friction: f32,
+    /// Gravity applies.
+    pub is_ballistic: bool,
+    /// Gravity multiplier.
+    pub gravity_mod: f32,
+    /// Wind multiplier.
+    pub wind_mod: f32,
+}
+
+/// `ShapeBaseImageData` fields the turn and charge read.
+#[derive(Clone, Debug, Deserialize, JsonSchema, PartialEq, Serialize)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
+pub struct ImageDef {
+    /// Item animation type used by `Player::setItemAnim`.
+    #[serde(default)]
+    pub item_type: String,
+    /// Projectiles per shot.
+    pub num_projectiles: u8,
+    /// Time between the projectiles of one shot.
+    pub shot_interval_ms: u32,
+    /// Power gained per second in the `Power` state (`HYPOTHESIS` mapping, T-037).
+    pub power_rate: f32,
+    /// `Activate` state timeout.
+    pub activate_ms: u32,
+    /// `StartFire` state timeout: from trigger release to `onFire`.
+    pub start_fire_ms: u32,
+    /// `Fire` state timeout.
+    pub fire_ms: u32,
+    /// `Reload` state timeout.
+    pub reload_ms: u32,
+}
+
+/// Ammunition given at spawn and its inventory cap.
+#[derive(Clone, Copy, Debug, Deserialize, JsonSchema, PartialEq, Eq, Serialize)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
+pub struct AmmoDef {
+    /// Count `equipPlayer` sets; the inventory clamps it to `max`.
+    pub initial: u16,
+    /// `maxInv` of the ammo item.
+    pub max: u16,
+}
+
+/// A map: the mission file's facts the rules read.
+#[derive(Clone, Debug, Deserialize, JsonSchema, PartialEq, Serialize)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
+pub struct MapDef {
+    /// Index in `MissionList`.
+    pub list_index: u32,
+    /// `MissionInfo.dbIndex`.
+    pub db_index: u32,
+    /// Localised name key (`$Str::Map_BraveRiver_name`).
+    pub name_key: String,
+    /// Generation.
+    pub generation: u8,
+    /// Mission type (`$Server::MissionType`); `null` until recovered.
+    pub mission_type: Option<u8>,
+    /// The play area.
+    pub mission_area: MissionArea,
+    /// Terrain file, relative to the mission.
+    pub terrain_file: String,
+    /// How the terrain block sits in the world (schema v3).
+    pub terrain: TerrainDef,
+    /// The sky's wind before the server overwrites it.
+    pub sky_wind: Vec3,
+    /// The sky disables wind (`Sky.noWind`).
+    pub no_wind: bool,
+    /// The water-rise mode (`useCataclism`).
+    pub use_cataclysm: bool,
+    /// Spawn spheres under `PlayerDropPoints`, in file order.
+    pub spawns: Vec<SpawnSphere>,
+    /// Kill triggers.
+    pub kill_volumes: Vec<KillVolume>,
+    /// Water blocks.
+    pub water: Vec<WaterBlock>,
+    /// `TSStatic` scenery shapes in file order (schema v2). They collide and render; the mission's
+    /// lighting fields on them are renderer concerns and are not imported.
+    pub statics: Vec<TsStatic>,
+}
+
+/// The mission's `TerrainBlock` placement: the fields of the object that the `.ter` file does not hold (schema v3).
+#[derive(Clone, Debug, Deserialize, JsonSchema, PartialEq, Serialize)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
+pub struct TerrainDef {
+    /// `squareSize`: world units per grid square (the engine keeps an integer).
+    pub square_size: u16,
+    /// `position`: the block's world origin; the object-to-world transform is this translation only.
+    pub position: Vec3,
+    /// `emptySquares`: hole runs as `(run << 16) | offset` over the row-major square index
+    /// (`TerrainBlock::unpackEmptySquares`).
+    pub empty_squares: Vec<u32>,
+}
+
+/// `MissionArea`.
+#[derive(Clone, Copy, Debug, Deserialize, JsonSchema, PartialEq, Serialize)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
+pub struct MissionArea {
+    /// `Area` as `x y width height`.
+    pub area: [f32; 4],
+    /// Hard ceiling.
+    pub hard_ceiling: f32,
+    /// Floor (`bottom`).
+    pub bottom: f32,
+    /// Flight ceiling.
+    pub flight_ceiling: f32,
+    /// Flight ceiling range.
+    pub flight_ceiling_range: f32,
+}
+
+/// A `SpawnSphere`.
+#[derive(Clone, Debug, Deserialize, JsonSchema, PartialEq, Serialize)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
+pub struct SpawnSphere {
+    /// Object name in the mission.
+    pub name: String,
+    /// Centre.
+    pub position: Vec3,
+    /// Jitter radius.
+    pub radius: f32,
+    /// Team (1 or 2).
+    pub team: u8,
+}
+
+/// A kill `Trigger`: an oriented box given by Torque's polyhedron (origin and three edges) times `scale`.
+#[derive(Clone, Debug, Deserialize, JsonSchema, PartialEq, Serialize)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
+pub struct KillVolume {
+    /// Trigger position.
+    pub position: Vec3,
+    /// Trigger scale.
+    pub scale: Vec3,
+    /// `polyhedron`: origin, then three edge vectors, in object space.
+    pub polyhedron: [Vec3; 4],
+    /// Damage type dealt.
+    pub damage_type: String,
+}
+
+/// A `WaterBlock`.
+#[derive(Clone, Debug, Deserialize, JsonSchema, PartialEq, Serialize)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
+pub struct WaterBlock {
+    /// Object name.
+    pub name: String,
+    /// Position.
+    pub position: Vec3,
+    /// Scale.
+    pub scale: Vec3,
+    /// Liquid type.
+    pub liquid_type: String,
+}
+
+/// A `TSStatic`: a placed, immovable shape (a bridge, a tree, a statue) of the mission file (schema v2).
+#[derive(Clone, Debug, Deserialize, JsonSchema, PartialEq, Serialize)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
+pub struct TsStatic {
+    /// Object name, when the mission names it (`Platform_1`).
+    pub name: Option<String>,
+    /// `shapeName` without its `~/data/shapes/` prefix (`scene/woodbridge2.dts`).
+    pub shape: String,
+    /// Position in world units.
+    pub position: Vec3,
+    /// Rotation as Torque's axis and angle: `x y z` of the axis, then the angle in degrees.
+    pub rotation: [f32; 4],
+    /// Scale per axis.
+    pub scale: Vec3,
+}

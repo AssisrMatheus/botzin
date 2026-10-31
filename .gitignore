@@ -1,0 +1,23 @@
+.turbo/
+**/.eslintcache
+node_modules/
+**/node_modules/
+**/.astro/
+**/dist/
+**/.env
+**/.env.*
+!**/.env.example
+.DS_Store
+
+# External sources and the original game. The original game is proprietary and
+# is never committed; cloned repositories keep their own history.
+/vendor/*
+
+# Scratch space for unpacked binaries, extracted scripts and downloaded tools.
+/work/
+
+# Binaries we build or fetch that fit neither vendor/ nor tooling/.
+/binaries/
+
+# Cargo build output for the root workspace (Cargo.toml).
+/target/

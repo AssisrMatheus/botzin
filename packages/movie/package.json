@@ -1,0 +1,29 @@
+{
+  "description": "Rust rules for scene objects (recorded .mv actor paths, particle emitters, the sun flare) and their WebAssembly shell",
+  "devDependencies": {
+    "@botzin/eslint-config": "workspace:*",
+    "@botzin/rust-gate": "workspace:*",
+    "@types/bun": "^1.3.14",
+    "eslint": "^9.39.5",
+    "typescript": "^5.9.3"
+  },
+  "exports": {
+    "./*": {
+      "import": "./src/*.ts",
+      "types": "./src/*.ts"
+    },
+    "./botzin_movie.wasm": "./dist/botzin_movie.wasm"
+  },
+  "name": "@botzin/movie",
+  "private": true,
+  "scripts": {
+    "build": "rust-gate build-wasm",
+    "lint": "rust-gate lint && eslint . --max-warnings 0 --cache --cache-strategy content",
+    "lint:fix": "rust-gate format && eslint . --fix --max-warnings 0 --cache --cache-strategy content",
+    "test": "rust-gate test && bun test src",
+    "typecheck": "rust-gate typecheck && tsc --noEmit"
+  },
+  "sideEffects": false,
+  "type": "module",
+  "version": "0.1.0"
+}

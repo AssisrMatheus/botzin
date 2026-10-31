@@ -1,0 +1,20 @@
+[package]
+name = "botzin-terrain"
+version = "0.1.0"
+description = "Torque TER v3 terrain data loader"
+edition.workspace = true
+publish.workspace = true
+rust-version.workspace = true
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+thiserror = "2"
+
+[lints]
+workspace = true
+
+# Runs the unit tests inside WebAssembly; native `cargo test` does not need it.
+[target.'cfg(target_arch = "wasm32")'.dev-dependencies]
+wasm-bindgen-test = "=0.3.80"

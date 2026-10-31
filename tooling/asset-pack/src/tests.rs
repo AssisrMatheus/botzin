@@ -1,0 +1,564 @@
+//! Tests of the asset pack: the script parser, path expansion, the reference walk, the checks and, natively, the
+//! production of outputs in a scratch directory. The run on the real install is the T-060 oracle
+//! (`pnpm --filter @botzin/asset-pack start`), which needs `work/` and so is not a unit test.
+
+use crate::outcome::{Entry, Outcome};
+use crate::paths::{Kind, expand, is_file_reference, normalize};
+use crate::plan::Asset;
+use crate::refs::Scripts;
+use crate::report::Summary;
+use crate::script::{Keyword, parse};
+
+/// A small script in the decompiler's style: datablocks with a parent, an array key, a function, and a mission.
+const SCRIPT: &str = "\
+datablock ItemData(Cannon) {
+  shapeFile = \"~/data/shapes/cannon.dts\";
+  image = CannonImage;
+  className = \"Weapon\";
+  damageType = \"Shell\";
+};
+datablock ShapeBaseImageData(CannonImage) {
+  Projectile = Shell;
+  stateSound[\"4\"] = FireSound;
+};
+datablock ProjectileData(Shell : BaseShell) {
+  particleEmitter = Smoke;
+};
+datablock ProjectileData(BaseShell) {
+  projectileShapeName = \"~/data/shapes/base.dts\";
+  Explosion = Boom;
+};
+datablock ExplosionData(Boom) {
+  soundProfile = FireSound;
+};
+datablock AudioProfile(FireSound) {
+  fileName = \"~/data/sound/fire.ogg\";
+};
+datablock ParticleData(Smoke) {
+  textureName = \"~/data/particles/smoke\";
+};
+datablock ItemData(Shell2) {
+  damageType = \"Cannon\";
+};
+function Weapon::onUse(%data, %obj) {
+  %obj.play(Boom, \"~/data/sound/use.ogg\");
+  exec(\"~/server/other.cs\");
+}
+";
+
+/// A mission file with nested objects.
+const MISSION: &str = "\
+new SimGroup(MissionGroup) {
+  new Sky(Sky) {
+    materialList = \"~/data/skies/day.dml\";
+  };
+  new SimGroup(Statics) {
+    new TSStatic(One) {
+      shapeName = \"~/data/shapes/tree.dts\";
+    };
+    new TSStatic(Two) {
+      shapeName = \"~/data/shapes/tree.dts\";
+    };
+  };
+  new AudioEmitter(Wind) {
+    profile = \"FireSound\";
+  };
+};
+";
+
+/// The scripts index of [`SCRIPT`] and [`MISSION`].
+fn scripts() -> Scripts {
+    Scripts::from_texts([
+        ("base/server/a.cs", SCRIPT),
+        ("base/data/missions/m.mis", MISSION),
+    ])
+}
+
+/// The raw paths of a walk, sorted.
+fn raw_paths(walk: &crate::refs::Walk) -> Vec<String> {
+    let mut raw: Vec<String> = walk.files.iter().map(|f| f.raw.clone()).collect();
+    raw.sort();
+    raw.dedup();
+    raw
+}
+
+#[test]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn parser_reads_blocks_parents_nesting_and_functions() {
+    let parsed = parse("base/server/a.cs", SCRIPT);
+    let shell = parsed.blocks.iter().find(|b| b.name == "Shell");
+    assert_eq!(shell.and_then(|b| b.parent.as_deref()), Some("BaseShell"));
+    assert_eq!(shell.map(|b| b.keyword), Some(Keyword::Datablock));
+    let image = parsed.blocks.iter().find(|b| b.name == "CannonImage");
+    let key = image.and_then(|b| b.props.get(1)).map(|p| p.key.as_str());
+    assert_eq!(key, Some("stateSound[\"4\"]"));
+    assert_eq!(parsed.functions.len(), 1);
+    assert_eq!(parsed.functions.first().map(|f| f.body.len()), Some(2));
+
+    let mission = parse("base/data/missions/m.mis", MISSION);
+    let statics = mission
+        .blocks
+        .iter()
+        .filter(|b| b.class == "TSStatic")
+        .count();
+    assert_eq!(statics, 2);
+    let line = mission
+        .blocks
+        .iter()
+        .find(|b| b.name == "One")
+        .map(|b| b.line);
+    assert_eq!(line, Some(6));
+}
+
+#[test]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn paths_expand_like_the_engine() {
+    assert_eq!(
+        expand("~/data/x.dts", "base/server/a.cs"),
+        "base/data/x.dts"
+    );
+    assert_eq!(
+        expand("./player_root.dsq", "base/data/shapes/p/player.cs"),
+        "base/data/shapes/p/player_root.dsq"
+    );
+    assert_eq!(
+        expand("base/data/x.png", "base/server/a.cs"),
+        "base/data/x.png"
+    );
+    assert_eq!(
+        expand("fps/data/s", "base/data/missions/m.mis"),
+        "fps/data/s"
+    );
+    assert_eq!(normalize("a/./b/../c"), "a/c");
+    assert_eq!(Kind::of("a/b.DTS"), Some(Kind::Shape));
+    assert_eq!(Kind::of("a/b/water2"), Some(Kind::Image));
+    assert_eq!(Kind::of("a/b.cs"), None);
+}
+
+#[test]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn only_asset_paths_are_file_references() {
+    assert!(is_file_reference("~/data/shapes/x.dts"));
+    assert!(is_file_reference("~/data/textures/water2"));
+    assert!(is_file_reference("./world_1.ter"));
+    assert!(!is_file_reference("~/server/other.cs"));
+    assert!(!is_file_reference("~/server/other"));
+    assert!(!is_file_reference("data/x.dts"));
+    assert!(!is_file_reference("two words.png"));
+}
+
+#[test]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn a_walk_follows_datablocks_parents_and_class_functions() {
+    let walk = scripts().walk_datablock("Cannon");
+    let walk = walk.unwrap_or_default();
+    assert_eq!(
+        raw_paths(&walk),
+        [
+            "~/data/particles/smoke",
+            "~/data/shapes/base.dts",
+            "~/data/shapes/cannon.dts",
+            "~/data/sound/fire.ogg",
+            "~/data/sound/use.ogg",
+        ]
+    );
+    // The label key `damageType = "Cannon"` and the script path `~/server/other.cs` are not followed.
+    assert!(!walk.datablocks.contains(&"Shell2".to_owned()));
+    let sound = walk.files.iter().find(|f| f.raw.ends_with("fire.ogg"));
+    assert_eq!(
+        sound.map(|f| f.via.join(">")),
+        Some("Cannon>CannonImage>FireSound".to_owned())
+    );
+}
+
+#[test]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn a_child_overrides_the_parents_value_for_a_key() {
+    let text = "\
+datablock PlayerData(Base) {
+  shapeFile = \"~/data/a.dts\";
+};
+datablock PlayerData(Child : Base) {
+  shapeFile = \"~/data/b.dts\";
+};
+";
+    let scripts = Scripts::from_texts([("base/x.cs", text)]);
+    let walk = scripts.walk_datablock("Child").unwrap_or_default();
+    assert_eq!(raw_paths(&walk), ["~/data/b.dts"]);
+}
+
+#[test]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn a_mission_walk_reads_every_object_and_follows_profiles() {
+    let walk = scripts()
+        .walk_file("base/data/missions/m.mis", "m")
+        .unwrap_or_default();
+    assert_eq!(
+        raw_paths(&walk),
+        [
+            "~/data/shapes/tree.dts",
+            "~/data/skies/day.dml",
+            "~/data/sound/fire.ogg"
+        ]
+    );
+    assert_eq!(
+        walk.files
+            .iter()
+            .filter(|f| f.raw.ends_with("tree.dts"))
+            .count(),
+        2
+    );
+}
+
+#[test]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn an_undefined_root_is_an_error_not_an_empty_walk() {
+    assert!(scripts().walk_datablock("Nothing").is_err());
+    assert!(scripts().walk_file("base/none.mis", "none").is_err());
+}
+
+/// An asset with a source, for outcome tests.
+fn asset(kind: Kind, path: &str) -> Asset {
+    Asset {
+        kind,
+        install_path: format!("base/{path}"),
+        source: Some(path.to_owned()),
+        cites: Vec::new(),
+        roots: vec!["root".to_owned()],
+        via: Vec::new(),
+        sequence_name: None,
+        part_of: None,
+    }
+}
+
+#[test]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn the_verdict_fails_on_a_missing_asset_or_a_statics_mismatch() {
+    let done = |kind, path| Entry {
+        asset: asset(kind, path),
+        outcome: Outcome::Copied {
+            output: path.to_owned(),
+            detail: String::new(),
+        },
+    };
+    let mut entries = vec![
+        done(Kind::Sound, "a.ogg"),
+        Entry {
+            asset: asset(Kind::Interior, "b.dif"),
+            outcome: Outcome::Waiting {
+                task: "T-012".to_owned(),
+            },
+        },
+        Entry {
+            asset: asset(Kind::Image, "c"),
+            outcome: Outcome::Absent,
+        },
+    ];
+    let summary = Summary::of(&entries, 34, Some(34));
+    assert!(summary.passed());
+    assert!(summary.line().starts_with("PASS asset-pack: 3 assets"));
+    assert!(summary.line().contains("1 waiting (1 for T-012)"));
+    assert!(summary.line().contains("1 absent"));
+    assert!(!Summary::of(&entries, 34, Some(33)).passed());
+    entries.push(Entry {
+        asset: asset(Kind::Image, "d.png"),
+        outcome: Outcome::Failed {
+            why: "broken".to_owned(),
+        },
+    });
+    let failed = Summary::of(&entries, 34, Some(34));
+    assert!(!failed.passed());
+    assert!(failed.line().starts_with("FAIL asset-pack:"));
+    assert!(failed.line().contains("1 missing"));
+}
+
+#[test]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn glb_structure_is_checked() {
+    /// Pads a chunk to four bytes with `pad`.
+    fn chunk(kind: [u8; 4], body: &[u8], pad: u8) -> Vec<u8> {
+        let mut body = body.to_vec();
+        while !body.len().is_multiple_of(4) {
+            body.push(pad);
+        }
+        let mut out = u32::try_from(body.len())
+            .unwrap_or_default()
+            .to_le_bytes()
+            .to_vec();
+        out.extend_from_slice(&kind);
+        out.extend(body);
+        out
+    }
+    /// Wraps a JSON text and a binary payload as a `.glb`.
+    fn glb(json: &str, binary: &[u8]) -> Vec<u8> {
+        let mut body = chunk(*b"JSON", json.as_bytes(), b' ');
+        body.extend(chunk(*b"BIN\0", binary, 0));
+        let mut out = b"glTF".to_vec();
+        out.extend(2_u32.to_le_bytes());
+        out.extend(
+            u32::try_from(12 + body.len())
+                .unwrap_or_default()
+                .to_le_bytes(),
+        );
+        out.extend(body);
+        out
+    }
+    let good = glb(
+        r#"{"asset":{"version":"2.0"},"nodes":[{}],"meshes":[{}],"animations":[{"name":"run"}],"bufferViews":[{"byteOffset":0,"byteLength":8}]}"#,
+        &[0; 8],
+    );
+    let info = crate::check::check_glb(&good).unwrap_or_default();
+    assert_eq!(
+        (info.nodes, info.meshes, info.animations),
+        (1, 1, vec!["run".to_owned()])
+    );
+    let outside = glb(
+        r#"{"asset":{"version":"2.0"},"bufferViews":[{"byteOffset":4,"byteLength":8}]}"#,
+        &[0; 8],
+    );
+    assert!(crate::check::check_glb(&outside).is_err());
+    let mut bad_magic = b"gltf".to_vec();
+    bad_magic.extend(good.iter().skip(4));
+    assert!(crate::check::check_glb(&bad_magic).is_err());
+    assert!(crate::check::check_glb(good.get(..good.len() - 1).unwrap_or_default()).is_err());
+    let wrong_version = glb(r#"{"asset":{"version":"1.0"}}"#, &[]);
+    assert!(crate::check::check_glb(&wrong_version).is_err());
+}
+
+#[test]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn ogg_decoding_rejects_what_is_not_vorbis() {
+    assert!(crate::check::decode_ogg(b"RIFF....WAVE").is_err());
+    assert!(crate::check::decode_ogg(&[]).is_err());
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+mod native {
+    //! Tests that write files or run the encoder, so they run natively only.
+
+    use std::fs;
+    use std::path::{Path, PathBuf};
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    use image::{ImageBuffer, ImageFormat, Rgba};
+
+    use super::asset;
+    use crate::check::{compare_images, decode_ogg};
+    use crate::encode::encode_webp;
+    use crate::error::PackError;
+    use crate::outcome::Outcome;
+    use crate::paths::{Kind, find_case_insensitive, locate};
+    use crate::plan::Plan;
+    use crate::produce::{Context, MovieTool, ShapeTool, movie_detail, produce};
+
+    /// A shape tool that must not be called: no test here converts a shape.
+    struct NoShapes;
+
+    impl ShapeTool for NoShapes {
+        fn convert(&self, _shape: &Path, _output_root: &Path) -> Result<(), PackError> {
+            Err(PackError::Tool {
+                tool: "none".to_owned(),
+                what: "not expected".to_owned(),
+            })
+        }
+
+        fn verify(&self, _input_dir: &Path, _output_dir: &Path) -> Result<String, PackError> {
+            Err(PackError::Tool {
+                tool: "none".to_owned(),
+                what: "not expected".to_owned(),
+            })
+        }
+    }
+
+    /// A movie decoder that accepts `good.mv` and rejects every other file, as the real one rejects a bad file.
+    struct FakeMovies;
+
+    impl MovieTool for FakeMovies {
+        fn decode(&self, movie: &Path) -> Result<String, PackError> {
+            if movie.ends_with("data/clip.mv") {
+                Ok("decoded".to_owned())
+            } else {
+                Err(PackError::Tool {
+                    tool: "asset-headers".to_owned(),
+                    what: "bad-structure".to_owned(),
+                })
+            }
+        }
+    }
+
+    /// A scratch directory under the system temp directory, removed on drop.
+    struct Scratch(PathBuf);
+
+    impl Scratch {
+        /// Makes a fresh empty directory.
+        fn new() -> Self {
+            static COUNTER: AtomicUsize = AtomicUsize::new(0);
+            let path = std::env::temp_dir().join(format!(
+                "botzin-asset-pack-{}-{}",
+                std::process::id(),
+                COUNTER.fetch_add(1, Ordering::Relaxed)
+            ));
+            let _ = fs::remove_dir_all(&path);
+            fs::create_dir_all(&path).unwrap_or_default();
+            Self(path)
+        }
+    }
+
+    impl Drop for Scratch {
+        fn drop(&mut self) {
+            let _ = fs::remove_dir_all(&self.0);
+        }
+    }
+
+    /// A 16x16 RGBA PNG with a gradient and a transparent corner whose colour is not black.
+    fn png() -> Vec<u8> {
+        let image = ImageBuffer::from_fn(16, 16, |x, y| {
+            let alpha = if x < 2 && y < 2 { 0 } else { 255 };
+            Rgba([
+                u8::try_from(x * 16).unwrap_or(255),
+                u8::try_from(y * 16).unwrap_or(255),
+                77,
+                alpha,
+            ])
+        });
+        let mut bytes = std::io::Cursor::new(Vec::new());
+        image
+            .write_to(&mut bytes, ImageFormat::Png)
+            .unwrap_or_default();
+        bytes.into_inner()
+    }
+
+    #[test]
+    fn lossless_webp_equals_the_source_and_a_wrong_one_is_caught() {
+        let source = png();
+        let webp = encode_webp(&source, true).unwrap_or_default();
+        assert!(compare_images(&source, &webp, true).is_ok());
+        let other = {
+            let mut copy = source.clone();
+            // Re-encode a different image: change one pixel by building a new PNG.
+            let image = ImageBuffer::from_pixel(16, 16, Rgba([1_u8, 2, 3, 255]));
+            let mut bytes = std::io::Cursor::new(Vec::new());
+            image
+                .write_to(&mut bytes, ImageFormat::Png)
+                .unwrap_or_default();
+            copy.clear();
+            copy.extend(bytes.into_inner());
+            copy
+        };
+        assert!(compare_images(&other, &webp, true).is_err());
+    }
+
+    #[test]
+    fn production_covers_every_outcome_without_panicking() {
+        let scratch = Scratch::new();
+        let assets = scratch.0.join("assets");
+        let out = scratch.0.join("out");
+        fs::create_dir_all(assets.join("data")).unwrap_or_default();
+        fs::write(assets.join("data/tex.png"), png()).unwrap_or_default();
+        fs::write(assets.join("data/broken.png"), b"not a png").unwrap_or_default();
+        fs::write(assets.join("data/sound.wav"), b"RIFF").unwrap_or_default();
+        fs::write(assets.join("data/bad.ogg"), b"OggS nope").unwrap_or_default();
+        fs::create_dir_all(scratch.0.join("tooling/asset-headers/src")).unwrap_or_default();
+        fs::write(scratch.0.join("tooling/asset-headers/src/mv.ts"), b"").unwrap_or_default();
+        let mut missing = asset(Kind::Image, "data/gone");
+        missing.source = None;
+        let plan = Plan {
+            assets: vec![
+                asset(Kind::Image, "data/tex.png"),
+                asset(Kind::Image, "data/broken.png"),
+                asset(Kind::Sound, "data/sound.wav"),
+                asset(Kind::Sound, "data/bad.ogg"),
+                asset(Kind::Interior, "data/house.dif"),
+                asset(Kind::Movie, "data/clip.mv"),
+                asset(Kind::Movie, "data/bad.mv"),
+                missing,
+            ],
+        };
+        let context = Context {
+            root: &scratch.0,
+            assets: &assets,
+            out: &out,
+            shapes: &NoShapes,
+            movies: &FakeMovies,
+        };
+        let entries = produce(&context, &plan).unwrap_or_default();
+        let outcome = |path: &str| {
+            entries
+                .iter()
+                .find(|e| e.asset.install_path.ends_with(path))
+                .map(|e| e.outcome.clone())
+        };
+        assert!(matches!(
+            outcome("tex.png"),
+            Some(Outcome::Converted { .. })
+        ));
+        assert!(out.join("data/tex.webp").is_file());
+        assert!(matches!(
+            outcome("broken.png"),
+            Some(Outcome::Failed { .. })
+        ));
+        assert!(matches!(outcome("sound.wav"), Some(Outcome::Failed { .. })));
+        assert!(matches!(outcome("bad.ogg"), Some(Outcome::Failed { .. })));
+        assert_eq!(
+            outcome("house.dif"),
+            Some(Outcome::Waiting {
+                task: "T-012".to_owned()
+            })
+        );
+        assert!(matches!(outcome("clip.mv"), Some(Outcome::Direct { .. })));
+        assert!(matches!(outcome("bad.mv"), Some(Outcome::Failed { .. })));
+        assert_eq!(outcome("gone"), Some(Outcome::Absent));
+    }
+
+    #[test]
+    fn movie_detail_needs_an_mv_with_its_three_fields() {
+        let report = "format: mv\n| Field | Value |\n| transformKeys | 9 |\n| scriptKeys | 5 |\n| durationMs | 38400 |\n";
+        assert_eq!(
+            movie_detail(report).as_deref(),
+            Some("decoded to the last byte, 9 transform keys, 5 script keys, 38400 ms")
+        );
+        assert_eq!(movie_detail(&report.replace("mv", "ter")), None);
+        assert_eq!(movie_detail("## Error\n\nwhat: bad"), None);
+    }
+
+    #[test]
+    fn lookups_ignore_case_and_try_the_texture_extensions_in_engine_order() {
+        let scratch = Scratch::new();
+        fs::create_dir_all(scratch.0.join("Data")).unwrap_or_default();
+        fs::write(scratch.0.join("Data/Detail1.png"), b"").unwrap_or_default();
+        fs::write(scratch.0.join("Data/Detail1.jpg"), b"").unwrap_or_default();
+        fs::write(scratch.0.join("Data/Player_SideL.dsq"), b"").unwrap_or_default();
+        let found = find_case_insensitive(&scratch.0, "data/player_sidel.dsq").unwrap_or_default();
+        assert_eq!(found.as_deref(), Some("Data/Player_SideL.dsq"));
+        // `gTexManager.cc:74` tries `.jpg` before `.png`.
+        assert_eq!(
+            locate(&scratch.0, "data/detail1")
+                .unwrap_or_default()
+                .as_deref(),
+            Some("Data/Detail1.jpg")
+        );
+        assert_eq!(locate(&scratch.0, "data/nothing").unwrap_or_default(), None);
+    }
+
+    #[test]
+    fn real_ogg_files_decode_when_the_install_copy_exists() {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+        let file = root.join("work/assets/data/sound/weapons/singlecannon_firing.ogg");
+        let Ok(bytes) = fs::read(&file) else {
+            assert!(
+                std::env::var_os("BOTZIN_REQUIRE_SOURCES").is_none(),
+                "BOTZIN_REQUIRE_SOURCES is set but {} is missing",
+                file.display()
+            );
+            return;
+        };
+        let info = decode_ogg(&bytes).unwrap_or_else(|e| panic!("{e}"));
+        assert_eq!((info.channels, info.sample_rate), (1, 22050));
+        let mut truncated = bytes.clone();
+        truncated.truncate(bytes.len() / 2);
+        assert!(
+            decode_ogg(&truncated).is_err()
+                || decode_ogg(&truncated).is_ok_and(|i| i.seconds < info.seconds)
+        );
+    }
+}

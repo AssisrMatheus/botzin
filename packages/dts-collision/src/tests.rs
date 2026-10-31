@@ -1,0 +1,300 @@
+//! Unit tests over synthetic DTS files (no original asset). Real-file checks are `tests/assets.rs`.
+
+use std::sync::Arc;
+
+use crate::fixture::BoxShape;
+use crate::math::{Vec3, mul_point, quat_matrix};
+use crate::{CollisionShape, ShapeError, StaticObject};
+
+/// `|a - b| <= tolerance`.
+fn near(a: f32, b: f32) -> bool {
+    (a - b).abs() <= 1e-4
+}
+
+/// Parses a spec, panicking with the error.
+fn shape(spec: &BoxShape) -> CollisionShape {
+    CollisionShape::parse(&spec.bytes()).unwrap()
+}
+
+/// A box from `(-1, -1, 0)` to `(1, 1, 2)` on an identity node.
+fn unit(strips: bool) -> BoxShape {
+    BoxShape {
+        strips,
+        ..BoxShape::new([-1.0, -1.0, 0.0], [1.0, 1.0, 2.0])
+    }
+}
+
+/// The synthetic file round-trips: one `Collision-1` hull of six planes, found case-insensitively, with the
+/// shape bounds the header holds.
+#[test]
+fn parses_the_collision_detail() {
+    for strips in [true, false] {
+        for name in ["Collision-1", "collision-1", "COLLISION-1"] {
+            let mut spec = unit(strips);
+
+            spec.detail = name;
+            let parsed = shape(&spec);
+
+            assert_eq!(parsed.slots(), vec![1]);
+            assert_eq!(parsed.plane_count(), 6, "a box has six planes");
+            assert_eq!(parsed.bounds(), [[-1.0, -1.0, 0.0], [1.0, 1.0, 2.0]]);
+            assert_eq!(parsed.hull_extent(), Some(parsed.bounds()));
+        }
+    }
+}
+
+/// A detail with another name is not a collision detail.
+#[test]
+fn other_details_do_not_collide() {
+    let mut spec = unit(true);
+
+    spec.detail = "Detail-1";
+    assert!(shape(&spec).slots().is_empty(), "no hull for another name");
+    assert!(
+        shape(&spec)
+            .cast_ray([0.0, 0.0, 5.0], [0.0, 0.0, -5.0])
+            .is_none()
+    );
+}
+
+/// A segment straight down through the box top hits it at the top plane with the top normal.
+#[test]
+fn segment_through_the_top_hits() {
+    for strips in [true, false] {
+        let parsed = shape(&unit(strips));
+        let hit = parsed
+            .cast_ray([0.25, -0.5, 6.0], [0.25, -0.5, -4.0])
+            .unwrap();
+
+        assert!(near(hit.t, 0.4), "t = {}", hit.t);
+        assert!(near(hit.point[2], 2.0));
+        assert!(near(hit.point[0], 0.25) && near(hit.point[1], -0.5));
+        assert!(near(hit.normal[2], 1.0) && near(hit.normal[0], 0.0));
+    }
+}
+
+/// Misses: beside the box, ending short of it, starting inside it (stock reports only entering planes), and
+/// pointing away.
+#[test]
+fn segments_that_do_not_enter_miss() {
+    let parsed = shape(&unit(true));
+
+    assert!(parsed.cast_ray([3.0, 0.0, 6.0], [3.0, 0.0, -4.0]).is_none());
+    assert!(parsed.cast_ray([0.0, 0.0, 6.0], [0.0, 0.0, 3.0]).is_none());
+    assert!(parsed.cast_ray([0.0, 0.0, 1.0], [0.0, 0.0, -4.0]).is_none());
+    assert!(parsed.cast_ray([0.0, 0.0, 3.0], [0.0, 0.0, 9.0]).is_none());
+}
+
+/// The node's default transform moves the hull: translation and a quarter turn about z.
+#[test]
+fn node_transform_places_the_hull() {
+    let mut spec = unit(true);
+
+    spec.low = [-3.0, -1.0, 0.0];
+    spec.high = [3.0, 1.0, 2.0];
+    spec.translation = [10.0, 0.0, 0.0];
+    // `Quat16` of 90 degrees about +z: (0, 0, sin 45, cos 45) * 32767.
+    spec.rotation = [0, 0, 23170, 23170];
+    let parsed = shape(&spec);
+    // The matrix of that quaternion is Torque's, so +x goes to -y: the long axis lies along y after the node.
+    let along_y = parsed.cast_ray([10.0, -2.5, 5.0], [10.0, -2.5, -5.0]);
+    let along_x = parsed.cast_ray([12.5, 0.0, 5.0], [12.5, 0.0, -5.0]);
+
+    assert!(along_y.is_some(), "the rotated hull is long in y");
+    assert!(along_x.is_none(), "and short in x");
+    assert!(near(along_y.unwrap().point[2], 2.0));
+}
+
+/// Torque's quaternion matrix is the transpose of the column-vector rotation: a positive angle about +z turns
+/// clockwise seen from above (`QuatF::setMatrix`, `m_quatF_set_matF_C`).
+#[test]
+fn quaternion_matrix_is_torques() {
+    let half = core::f32::consts::FRAC_1_SQRT_2;
+    let turned = mul_point(&quat_matrix(0.0, 0.0, half, half), [1.0, 0.0, 0.0]);
+
+    assert!(
+        near(turned[0], 0.0) && near(turned[1], -1.0) && near(turned[2], 0.0),
+        "{turned:?}"
+    );
+}
+
+/// A placed static takes the world segment through the mission transform: position, axis-angle rotation in
+/// degrees (clockwise-positive) and scale.
+#[test]
+fn placed_static_transforms_the_segment() {
+    let parsed = Arc::new(shape(&unit(true)));
+    let at = StaticObject::new(
+        parsed.clone(),
+        [100.0, 50.0, 10.0],
+        [0.0, 0.0, 1.0, 0.0],
+        [1.0; 3],
+    )
+    .unwrap();
+    let hit = at
+        .cast_ray([100.5, 50.0, 20.0], [100.5, 50.0, 5.0])
+        .unwrap();
+
+    assert!(near(hit.point[2], 12.0) && near(hit.t, 8.0 / 15.0));
+
+    // Scaled 2x in z the top is at 10 + 4.
+    let tall = StaticObject::new(
+        parsed.clone(),
+        [100.0, 50.0, 10.0],
+        [0.0, 0.0, 1.0, 0.0],
+        [1.0, 1.0, 2.0],
+    )
+    .unwrap();
+
+    assert!(near(
+        tall.cast_ray([100.0, 50.0, 20.0], [100.0, 50.0, 5.0])
+            .unwrap()
+            .point[2],
+        14.0
+    ));
+
+    // A 90 degree clockwise turn about z puts the box's +x face on -y: a long box lies along y.
+    let mut spec = unit(true);
+
+    spec.low = [-3.0, -1.0, 0.0];
+    spec.high = [3.0, 1.0, 2.0];
+    let long = Arc::new(shape(&spec));
+    let turned = StaticObject::new(long, [0.0; 3], [0.0, 0.0, 1.0, 90.0], [1.0; 3]).unwrap();
+
+    assert!(
+        turned
+            .cast_ray([0.0, -2.5, 5.0], [0.0, -2.5, -5.0])
+            .is_some()
+    );
+    assert!(turned.cast_ray([2.5, 0.0, 5.0], [2.5, 0.0, -5.0]).is_none());
+
+    // A zero scale is refused.
+    assert!(StaticObject::new(parsed, [0.0; 3], [0.0, 0.0, 1.0, 0.0], [1.0, 0.0, 1.0]).is_none());
+}
+
+/// Random segments from outside the box agree with the slab test: same hit or miss, same entry time.
+#[test]
+fn casts_agree_with_the_slab_test() {
+    let parsed = shape(&unit(true));
+    let (low, high) = ([-1.0_f32, -1.0, 0.0], [1.0_f32, 1.0, 2.0]);
+    let mut seed = 0x1234_5678_u32;
+    let mut next = move || {
+        seed = seed.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+        f32::from(u16::try_from(seed >> 16).unwrap()) / 65_535.0
+    };
+    let (mut hits, mut misses) = (0, 0);
+
+    for _ in 0..2000 {
+        let from = [
+            next() * 10.0 - 5.0,
+            next() * 10.0 - 5.0,
+            next() * 10.0 - 4.0,
+        ];
+        let to = [
+            next() * 10.0 - 5.0,
+            next() * 10.0 - 5.0,
+            next() * 10.0 - 4.0,
+        ];
+        let inside = |p: Vec3| (0..3).all(|a| p[a] >= low[a] && p[a] <= high[a]);
+
+        if inside(from) {
+            continue;
+        }
+        // Slab entry time.
+        let (mut enter, mut leave) = (0.0_f32, 1.0_f32);
+        let mut crossing = true;
+
+        for axis in 0..3 {
+            let delta = to[axis] - from[axis];
+
+            if delta.abs() < 1e-9 {
+                crossing &= from[axis] >= low[axis] && from[axis] <= high[axis];
+            } else {
+                let (a, b) = (
+                    (low[axis] - from[axis]) / delta,
+                    (high[axis] - from[axis]) / delta,
+                );
+
+                enter = enter.max(a.min(b));
+                leave = leave.min(a.max(b));
+            }
+        }
+        let expected = (crossing && enter <= leave).then_some(enter);
+        let found = parsed.cast_ray(from, to).map(|hit| hit.t);
+
+        match (expected, found) {
+            (Some(want), Some(got)) => {
+                hits += 1;
+                assert!(
+                    (want - got).abs() < 1e-3,
+                    "{from:?} -> {to:?}: {want} vs {got}"
+                );
+            }
+            (None, None) => misses += 1,
+            // A grazing segment may land either side of a face within rounding.
+            (Some(want), None) if (leave - enter).abs() < 1e-3 || want < 1e-3 => {}
+            (want, got) => panic!("{from:?} -> {to:?}: slab {want:?}, cast {got:?}"),
+        }
+    }
+    assert!(hits > 100 && misses > 100, "{hits} hits, {misses} misses");
+}
+
+/// Bad input is refused, never a panic: a wrong version, every truncation, and a broken guard.
+#[test]
+fn refuses_bad_input() {
+    let good = unit(true).bytes();
+    let mut old = unit(true);
+
+    old.version = 18;
+    assert_eq!(
+        CollisionShape::parse(&old.bytes()).unwrap_err(),
+        ShapeError::Version(18)
+    );
+    assert_eq!(
+        CollisionShape::parse(&[]).unwrap_err(),
+        ShapeError::Truncated
+    );
+    for cut in 0..good.len() {
+        assert!(CollisionShape::parse(&good[..cut]).is_err(), "cut {cut}");
+    }
+    // Break the first guard (the word after the 13 counts: 11 + 6 + 2 words, offset 16 + 4 * 19).
+    let mut broken = good.clone();
+
+    broken[16 + 4 * 19] ^= 0xff;
+    assert_eq!(
+        CollisionShape::parse(&broken).unwrap_err(),
+        ShapeError::Guard(0)
+    );
+}
+
+/// The centroid of a box hull is its centre, and `to_world` applies scale then the placement.
+#[test]
+fn centroid_and_world_points() {
+    let parsed = Arc::new(shape(&unit(true)));
+    let centre = parsed.hull_centroid().unwrap();
+
+    assert!(
+        near(centre[0], 0.0) && near(centre[1], 0.0) && near(centre[2], 1.0),
+        "{centre:?}"
+    );
+    let placed = StaticObject::new(
+        parsed,
+        [10.0, 20.0, 30.0],
+        [0.0, 0.0, 1.0, 90.0],
+        [2.0, 2.0, 3.0],
+    )
+    .unwrap();
+    // Scale (0, 0, 1) to (0, 0, 3), a turn about z leaves it, then the translation.
+    let up = placed.to_world([0.0, 0.0, 1.0]);
+
+    assert!(
+        near(up[0], 10.0) && near(up[1], 20.0) && near(up[2], 33.0),
+        "{up:?}"
+    );
+    // (1, 0, 0) scales to (2, 0, 0), and the clockwise quarter turn sends +x to -y.
+    let side = placed.to_world([1.0, 0.0, 0.0]);
+
+    assert!(
+        near(side[0], 10.0) && near(side[1], 18.0) && near(side[2], 30.0),
+        "{side:?}"
+    );
+}

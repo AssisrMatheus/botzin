@@ -1,0 +1,25 @@
+# cargo-deny: advisories, bans and sources for every crate in the Cargo workspace (ADR 0007).
+
+[graph]
+all-features = true
+
+[advisories]
+# Every RustSec advisory (vulnerability, unmaintained, unsound, yanked) fails the check unless listed here with a
+# reason.
+ignore = []
+unmaintained = "all"
+yanked = "deny"
+
+# Licences: any licence is allowed (owner, 2026-10-30), but every dependency must declare one. cargo-deny cannot
+# express "allow any", so its licence check is not run; `rust-gate licences` (part of `rust-gate lint`) fails any
+# dependency without `license` or `license-file`. Our own crates are `publish = false` and are skipped.
+
+[bans]
+multiple-versions = "warn"
+wildcards = "deny"
+allow-wildcard-paths = true
+
+[sources]
+unknown-git = "deny"
+unknown-registry = "deny"
+allow-registry = ["https://github.com/rust-lang/crates.io-index"]

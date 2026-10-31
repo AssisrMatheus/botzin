@@ -1,0 +1,236 @@
+// The sky as three/tsl node materials (T-087), after the stock `Sky::render` (`vendor/tge14/$HWNDPARENT/engine/terrain/sky.cc:682`):
+// the viewport clears to the fog colour, five textured faces of a camera-centred box (sides clipped at the lower ban
+// height) draw with the depth test off, then the fog bans blend over them. world_1's material list has no cloud
+// layer (`work/converted/data/skies/sky_day.json`: seven entries, clouds start at the eighth, `sky.cc:1242`).
+import {
+  attribute,
+  Discard,
+  Fn,
+  If,
+  positionLocal,
+  texture as textureNode,
+  uniform,
+  uv,
+  vec4
+} from 'three/tsl';
+import {
+  BufferAttribute,
+  BufferGeometry,
+  Color,
+  CustomBlending,
+  DoubleSide,
+  DynamicDrawUsage,
+  Group,
+  Mesh,
+  MeshBasicNodeMaterial,
+  OneMinusSrcAlphaFactor,
+  SrcAlphaFactor,
+  SRGBColorSpace,
+  type Texture
+} from 'three/webgpu';
+
+import {
+  BAN_VERTEX_CAPACITY,
+  skyBanMesh,
+  skyBans,
+  skyBox,
+  skyFaces,
+  type SkyParams
+} from './sky-state.ts';
+
+/** Sky meshes draw before everything else: the opaque list sorts by `renderOrder` first. */
+const SKY_RENDER_ORDER = -1000;
+const BAN_RENDER_ORDER = -990;
+
+/** The fog colour in three.js's working space, from the sRGB-encoded values the mission and `glColor3ub` use. */
+export const fogColor = (rgb: readonly [number, number, number]) =>
+  new Color().setRGB(rgb[0], rgb[1], rgb[2], SRGBColorSpace);
+
+/**
+ * `mRealFogColor` (`sky.cc:174`): the fog colour rounded up to 8 bits, which is what the viewport clears to and the
+ * bans blend with.
+ */
+export const realFogColor = (rgb: readonly [number, number, number]) =>
+  fogColor([
+    Math.ceil(rgb[0] * 255) / 255,
+    Math.ceil(rgb[1] * 255) / 255,
+    Math.ceil(rgb[2] * 255) / 255
+  ]);
+
+/** Converts a Torque position (x, y, z up) to three.js (x, z, -y). */
+const toScene = (positions: ArrayLike<number>) => {
+  const out = new Float32Array(positions.length);
+
+  for (let index = 0; index < positions.length; index += 3) {
+    out[index] = positions[index] ?? 0;
+    out[index + 1] = positions[index + 2] ?? 0;
+    out[index + 2] = -(positions[index + 1] ?? 0);
+  }
+
+  return out;
+};
+
+/** What the sky is built from. */
+export type SkyOptions = {
+  /** The five face textures, sides 0 to 3 then the top, already loaded (clamped, not flipped). */
+  readonly faces: readonly [Texture, Texture, Texture, Texture, Texture];
+  readonly fog: readonly [number, number, number];
+  readonly params: SkyParams;
+  /** The face textures' width, which sets the clamp border of the texture coordinates (`sky.cc:1198`). */
+  readonly textureSize: number;
+};
+
+/** Creates the sky: a group at the camera that `follow` keeps centred and re-fogs for the camera's height. */
+export const createSky = ({ faces, fog, params, textureSize }: SkyOptions) => {
+  const { half } = skyBox(params.visibleDistance);
+  const [first] = faces;
+  const boxData = skyFaces(half, textureSize);
+  const geometry = new BufferGeometry();
+
+  geometry.setAttribute(
+    'position',
+    new BufferAttribute(toScene(boxData.positions), 3)
+  );
+  geometry.setAttribute('uv', new BufferAttribute(boxData.uvs, 2));
+  geometry.setAttribute('face', new BufferAttribute(boxData.faces, 1));
+
+  const lower = uniform(0);
+  const face = attribute('face', 'float');
+  /** Samples one face texture at the interpolated coordinates. */
+  const sample = (index: number) => textureNode(faces[index] ?? first, uv());
+  const boxMaterial = new MeshBasicNodeMaterial();
+
+  // One draw for the five faces: every branch samples, the face id picks (uniform control flow for the derivatives).
+  boxMaterial.colorNode = Fn(() => {
+    // A side face (id below 4) is clipped under the lower ban (`sgUtil_clipToPlane`, `sky.cc:899`).
+    If(face.lessThan(3.5).and(positionLocal.y.lessThan(lower)), () => {
+      Discard();
+    });
+
+    const picked = face
+      .lessThan(0.5)
+      .select(
+        sample(0),
+        face
+          .lessThan(1.5)
+          .select(
+            sample(1),
+            face
+              .lessThan(2.5)
+              .select(
+                sample(2),
+                face.lessThan(3.5).select(sample(3), sample(4))
+              )
+          )
+      );
+
+    return vec4(picked.rgb, 1);
+  })();
+  boxMaterial.depthTest = false;
+  boxMaterial.depthWrite = false;
+  boxMaterial.fog = false;
+  boxMaterial.side = DoubleSide;
+  boxMaterial.toneMapped = false;
+
+  const box = new Mesh(geometry, boxMaterial);
+
+  box.name = 'sky:box';
+  box.renderOrder = SKY_RENDER_ORDER;
+  box.frustumCulled = false;
+
+  // The bans: fog colour with a per-vertex alpha, `GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA` (`sky.cc:733`).
+  const banGeometry = new BufferGeometry();
+  const banPositions = new BufferAttribute(
+    new Float32Array(BAN_VERTEX_CAPACITY * 3),
+    3
+  );
+  const banAlphas = new BufferAttribute(
+    new Float32Array(BAN_VERTEX_CAPACITY),
+    1
+  );
+
+  banPositions.setUsage(DynamicDrawUsage);
+  banAlphas.setUsage(DynamicDrawUsage);
+  banGeometry.setAttribute('position', banPositions);
+  banGeometry.setAttribute('alpha', banAlphas);
+
+  const banMaterial = new MeshBasicNodeMaterial();
+  const color = uniform(realFogColor(fog));
+
+  banMaterial.colorNode = vec4(color, attribute('alpha', 'float'));
+  banMaterial.blending = CustomBlending;
+  banMaterial.blendSrc = SrcAlphaFactor;
+  banMaterial.blendDst = OneMinusSrcAlphaFactor;
+  banMaterial.depthTest = false;
+  banMaterial.depthWrite = false;
+  banMaterial.fog = false;
+  banMaterial.side = DoubleSide;
+  banMaterial.toneMapped = false;
+
+  const bans = new Mesh(banGeometry, banMaterial);
+
+  bans.name = 'sky:bans';
+  bans.renderOrder = BAN_RENDER_ORDER;
+  bans.frustumCulled = false;
+
+  // Dev inspector switches: a layer the inspector hides stays hidden whatever the camera height says.
+  const layers = { bans: true, box: true };
+  const group = new Group();
+
+  group.name = 'sky';
+  group.add(box, bans);
+
+  let lastKey = '';
+
+  /**
+   * Applies the state for a camera at Torque height `torqueZ` and rebuilds the ban triangles when it changed their
+   * heights or alphas. The ban buffers are mutated in place: this runs every frame and holds a few hundred floats.
+   */
+  const setCameraHeight = (torqueZ: number) => {
+    const state = skyBans(params, torqueZ);
+    const key = `${String(state.lower)}|${String(state.upper)}|${String(state.alphaLower)}|${String(state.alphaUpper)}`;
+
+    box.visible = state.drawBox && layers.box;
+    bans.visible = state.drawBans && layers.bans;
+    lower.value = state.lower;
+
+    if (key === lastKey) {
+      return;
+    }
+
+    lastKey = key;
+
+    const mesh = skyBanMesh(params, state);
+
+    banPositions.array.set(toScene(mesh.positions));
+    banAlphas.array.set(mesh.alphas);
+    banPositions.needsUpdate = true;
+    banAlphas.needsUpdate = true;
+    banGeometry.setDrawRange(0, mesh.alphas.length);
+  };
+
+  // Above every fog volume until the first frame names the camera.
+  setCameraHeight(Number.MAX_SAFE_INTEGER);
+
+  return {
+    /** The fog-coloured bans' colour uniform (a `Color`); the inspector moves it with the fog colour. */
+    banColor: color,
+    /** Releases the geometry and materials; the textures belong to the caller. */
+    dispose: () => {
+      geometry.dispose();
+      banGeometry.dispose();
+      boxMaterial.dispose();
+      banMaterial.dispose();
+    },
+    /** Centres the sky on the camera (three.js coordinates, so the Torque height is `y`) and re-fogs for its height. */
+    follow: (position: { x: number; y: number; z: number }) => {
+      group.position.set(position.x, position.y, position.z);
+      setCameraHeight(position.y);
+    },
+    group,
+    /** Dev inspector switches for the sky box and the bans. */
+    layers,
+    /** The lower and upper limits the last `follow` computed, for read-outs. */
+    state: () => ({ lower: lower.value })
+  };
+};

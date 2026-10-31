@@ -1,0 +1,2 @@
+# Project defaults for Codex in this repository. Overrides ~/.codex/config.toml.
+model = "gpt-6.1-terra"

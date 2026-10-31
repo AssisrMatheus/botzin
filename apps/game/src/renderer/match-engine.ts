@@ -1,0 +1,1821 @@
+// The match side of the shell (T-059): boots three.js on WebGPU, runs the simulation on the fixed tick, and each
+// frame draws the latest snapshot interpolated between its last two ticks. It decides no rule: positions, phases
+// and health come out of the WebAssembly simulation, and reach the HUD only through the bus (INV-STRUCTURE-005,
+// INV-DATA-001). Dev only: it loads the original terrain and the converted bot from `work/` (INV-ORIGINALS-002).
+import type { ContentKeys } from '@botzin/snapshot/snapshot';
+import type { EntityView, RenderSnapshot } from '@botzin/snapshot/types';
+
+import { createLogger } from '@botzin/log/logger';
+import { contentKeys } from '@botzin/snapshot/snapshot';
+import { createTerrainMesh } from '@botzin/terrain-view/terrain-factory';
+import { materialColor } from 'three/tsl';
+import {
+  Group,
+  Mesh,
+  MeshBasicNodeMaterial,
+  NoColorSpace,
+  type Object3D,
+  PerspectiveCamera,
+  Raycaster,
+  RenderTarget,
+  Scene,
+  SphereGeometry,
+  type Texture,
+  UnsignedByteType,
+  Vector3
+} from 'three/webgpu';
+
+import type { InputSource, TickReport } from '../match/match-driver.ts';
+import type { GameBus } from '../shell/game-bus.ts';
+
+import { createMatchAudio } from '../audio/match-audio.ts';
+import { createInputSource } from '../match/input-source.ts';
+import { blendPose, toScene } from '../match/interpolation.ts';
+import { createMatchDriver } from '../match/match-driver.ts';
+import { toMatchHud } from '../match/match-hud.ts';
+import { clientIdsOf, hotSeatSetup } from '../match/match-setup.ts';
+import { createNetDriver } from '../match/net-driver.ts';
+import { createNetLink } from '../match/net-link.ts';
+import { chooseRoom, shareUrl } from '../match/room.ts';
+import { createFireScript } from '../match/scripted-inputs.ts';
+import { encodeShapeBlob, staticShapeKeys } from '../match/shape-blob.ts';
+import {
+  loadSimWasm,
+  type NetSession,
+  type SimSession
+} from '../match/sim-wasm.ts';
+import { planTransport } from '../net/select-transport.ts';
+import { createBotAnimator } from './bot-animator.ts';
+import {
+  devManifest,
+  fetchDevBytes,
+  fetchDevText,
+  loadTerrainData
+} from './dev-assets.ts';
+import {
+  applyDevCamera,
+  DEV_CAMERA_MARKER,
+  type DevCamera,
+  parseDevCamera,
+  sceneToTorque
+} from './dev-camera.ts';
+import {
+  DEV_POSE_MARKER,
+  type DevPose,
+  parseDevPose,
+  torqueMatrix
+} from './dev-pose.ts';
+import { loadEnvironment } from './environment.ts';
+import { createFoliage } from './foliage.ts';
+import { changedPixels } from './frame-diff.ts';
+import { weaponImageOf } from './image-animation.ts';
+import {
+  createKtxLoader,
+  loadPackTexture,
+  loadTextureSelections,
+  selectedTexture
+} from './ktx-textures.ts';
+import { loadBotModel, loadWeaponModel } from './match-model.ts';
+import { loadMatchSceneObjects } from './match-scene-objects.ts';
+import { loadMatchStatics } from './match-statics.ts';
+import { plateFields, terrainBlocks } from './nameplate-rules.ts';
+import { createNameplates } from './nameplate.ts';
+import { createMatchPipeline } from './pipeline.ts';
+import { bindRenderer } from './renderer-binding.ts';
+import { createSceneLighting, MATCH_LIGHTING } from './scene-lighting.ts';
+import { DETAIL_VIEWPORT_WIDTH } from './static-detail.ts';
+import { animationSeconds } from './water-clock.ts';
+import { createWebGpuRenderer } from './webgpu.ts';
+import { DIRIGIBLE_SOUND_TICK, MOVIE_TICK_MS } from './world-effects.ts';
+import { markFogOrigin } from './world-fog-shapes.ts';
+import { createWorldFogModel, installFog } from './world-fog.ts';
+import { WORLD_1_FOLIAGE } from './world-foliage.ts';
+import { createWorldLabels } from './world-labels.ts';
+
+const log = createLogger().scope('match');
+
+const PROJECTILE_COLOUR = 0xff7a00;
+/** Camera offset from the followed entity, in scene units: behind (+Z), above, and the point it looks at. */
+const CAMERA_OFFSET = new Vector3(0, 5, 14);
+const LOOK_HEIGHT = 1;
+/** Half the size, in device pixels, of the window around a bot where the with/without comparison counts. */
+const INSPECT_HALF = 70;
+/** How many recent frame alphas the debug seam keeps. */
+const ALPHA_TRAIL = 64;
+/** The most wall-clock time one frame feeds the loop, in milliseconds; a longer gap is a stall, not play time. */
+const MAX_FRAME_MS = 250;
+/** Limit fill cost on high-density displays while preserving the CSS viewport aspect ratio. */
+const MAX_RENDER_DPR = 1.75;
+/**
+ * How often a rollback match runs its loop and moves its messages, in milliseconds. The loop is not tied to the draw
+ * rate: a slow frame must not delay inputs the other peer is waiting for (ADR 0006).
+ */
+const PUMP_MS = 8;
+/** How often the network panel is refreshed from the module's counters. */
+const NET_HUD_MS = 250;
+/** How many events the test seam keeps. */
+const EVENT_TRAIL = 500;
+
+/** What the page's query string asks of the match. */
+export type MatchOptions = {
+  readonly bus: GameBus;
+  readonly canvas: HTMLCanvasElement;
+  readonly lagMs: number;
+  /** The page location: `hash` carries the room id and secret, `host` asks for a fresh room. */
+  readonly location: {
+    readonly hash: string;
+    readonly host: boolean;
+    readonly href: string;
+  };
+  readonly manualClock: boolean;
+  /** Fire one shot by script instead of waiting for the keyboard (the browser test). */
+  readonly script: boolean;
+  readonly seed: readonly [number, number];
+};
+
+/** Indicates that the match could not start: missing dev assets, a refused setup or a bad model. */
+export class MatchStartError extends Error {
+  readonly code = 'match-start' as const;
+  readonly name = 'MatchStartError';
+}
+
+/** Reads the setup's `maps.world_1.terrain` placement from the content, or undefined when it is not there. */
+const placementOf = (content: unknown, mapId: string) => {
+  const maps: unknown =
+    typeof content === 'object' && content !== null && 'maps' in content
+      ? content.maps
+      : undefined;
+  const map: unknown =
+    typeof maps === 'object' && maps !== null
+      ? Reflect.get(maps, mapId)
+      : undefined;
+  const terrain: unknown =
+    typeof map === 'object' && map !== null && 'terrain' in map
+      ? map.terrain
+      : undefined;
+
+  if (
+    typeof terrain === 'object' &&
+    terrain !== null &&
+    'position' in terrain &&
+    Array.isArray(terrain.position) &&
+    'squareSize' in terrain &&
+    typeof terrain.squareSize === 'number'
+  ) {
+    const [x, y] = terrain.position as unknown[];
+
+    if (typeof x === 'number' && typeof y === 'number') {
+      return { position: [x, y] as const, squareSize: terrain.squareSize };
+    }
+  }
+
+  return undefined;
+};
+
+/** Creates the match engine; resolves to the failure when anything it needs is missing. */
+export const createMatchEngine = async ({
+  bus,
+  canvas,
+  lagMs,
+  location: page,
+  manualClock,
+  script,
+  seed
+}: MatchOptions) => {
+  const room = chooseRoom({ hash: page.hash, host: page.host });
+
+  if (room instanceof Error) {
+    return room;
+  }
+
+  // Local hot-seat matches need no network configuration.
+  const transportPlan =
+    room.kind === 'local' ? undefined : planTransport(page.href);
+
+  if (transportPlan instanceof Error) {
+    return transportPlan;
+  }
+
+  const debugPerformance =
+    import.meta.env.DEV && new URL(page.href).searchParams.has('debug');
+  const renderer = await createWebGpuRenderer(canvas, debugPerformance);
+
+  if (renderer instanceof Error) {
+    return renderer;
+  }
+
+  // The three.js Inspector, dev only (T-095): `?debug&inspector`. The import sits behind `import.meta.env.DEV`, so a
+  // production build never contains the module or the addon.
+  const inspector =
+    debugPerformance && new URL(page.href).searchParams.has('inspector')
+      ? (await import('./dev-inspector.ts')).attachInspector(renderer)
+      : undefined;
+
+  const ktx = createKtxLoader(renderer);
+  bus.dispatch({ status: 'loading', type: 'renderer/loading' });
+
+  /** Disposes the renderer and returns the failure that stopped the boot. */
+  const fail = (error: Error) => {
+    inspector?.dispose();
+    ktx.dispose();
+    void renderer.dispose();
+
+    return error;
+  };
+
+  const manifest = await devManifest();
+
+  if (!manifest.match || !manifest.environment) {
+    return fail(
+      new MatchStartError(
+        'the dev server has no match assets (work/assets, work/converted incl. the sky and water textures, packages/sim/dist); run pnpm --filter @botzin/asset-pack and pnpm --filter @botzin/sim build'
+      )
+    );
+  }
+
+  const [contentText, terrainFile, simBytes, terrainData] = await Promise.all([
+    fetchDevText('/content.json'),
+    fetchDevBytes('/world_1.ter'),
+    fetchDevBytes('/sim.wasm'),
+    loadTerrainData()
+  ]);
+
+  for (const part of [contentText, terrainFile, simBytes, terrainData]) {
+    if (part instanceof Error) {
+      return fail(part);
+    }
+  }
+
+  if (
+    typeof contentText !== 'string' ||
+    !(terrainFile instanceof Uint8Array) ||
+    !(simBytes instanceof Uint8Array) ||
+    terrainData instanceof Error ||
+    terrainData instanceof Uint8Array ||
+    typeof terrainData === 'string'
+  ) {
+    return fail(new MatchStartError('a dev asset had an unexpected type'));
+  }
+
+  const content: unknown = JSON.parse(contentText);
+  const keys: ContentKeys = contentKeys(
+    content as { bots: object; weapons: object }
+  );
+  const setup = hotSeatSetup('world_1', seed);
+  const placement = placementOf(content, setup.mapId);
+
+  if (placement === undefined) {
+    return fail(
+      new MatchStartError('the content has no terrain placement for the map')
+    );
+  }
+
+  const sim = await loadSimWasm(simBytes);
+
+  if (sim instanceof Error) {
+    return fail(sim);
+  }
+
+  const selections = await loadTextureSelections().catch((error: unknown) =>
+    error instanceof Error ? error : new MatchStartError(String(error))
+  );
+  if (selections instanceof Error) return fail(selections);
+  /** Loads a selected texture through the engine's shared loader. */
+  const loadTexture = (url: string) => loadPackTexture(ktx, url);
+  const terrainTextures = new Map<string, Texture>();
+  /** Maps a terrain layer name to the chosen local asset. */
+  const terrainTextureUrl = (material: string) => {
+    const path = selectedTexture(
+      selections,
+      `data/terrains/${material.split('/').pop() ?? material}.webp`
+    );
+    return `/__dev/textures/${path.split('/').pop() ?? path}`;
+  };
+  const terrain = await createTerrainMesh({
+    data: terrainData,
+    /** Loads and retains each selected layer for the lighting graph. */
+    loadTexture: async (url) => {
+      const texture = await loadTexture(url);
+      terrainTextures.set(url, texture);
+      return texture;
+    },
+    position: placement.position,
+    squareSize: placement.squareSize,
+    /** Selects the terrain texture chosen by the pack. */
+    textureUrl: terrainTextureUrl
+  }).catch((error: unknown) =>
+    error instanceof Error ? error : new MatchStartError(String(error))
+  );
+  if (terrain instanceof Error) return fail(terrain);
+  const lighting = createSceneLighting(renderer, MATCH_LIGHTING);
+  const terrainLightmap = await loadTexture(
+    '/__dev/textures/world_1_light.webp'
+  ).catch((error: unknown) =>
+    error instanceof Error ? error : new MatchStartError(String(error))
+  );
+  if (terrainLightmap instanceof Error) return fail(terrainLightmap);
+  const layers = terrainData.materials.map((name) =>
+    terrainTextures.get(terrainTextureUrl(name))
+  );
+  if (layers.some((layer) => layer === undefined))
+    return fail(new MatchStartError('a terrain texture is missing'));
+  // `TerrainBlock.detailTexture = ~/data/terrains/detail1` (`world_1.mis:63`); the engine loads the `.jpg` (T-099).
+  const detailTexture = await loadTexture(terrainTextureUrl('detail1')).catch(
+    (error: unknown) =>
+      error instanceof Error ? error : new MatchStartError(String(error))
+  );
+  if (detailTexture instanceof Error) return fail(detailTexture);
+  const fogModel = createWorldFogModel();
+  lighting.applyTerrainLightmap(
+    terrain.mesh,
+    terrainLightmap,
+    terrainData.alphaMaps,
+    layers as Texture[],
+    { fog: fogModel, squareSize: placement.squareSize, texture: detailTexture }
+  );
+  // The sky and the river (T-087): TSL node materials, textures from the local asset pack.
+  const environment = await loadEnvironment({
+    fog: fogModel,
+    heights: terrainData.heights,
+    loadTexture,
+    selections,
+    sunDirection: lighting.sunDirection
+  }).catch((error: unknown) =>
+    error instanceof Error ? error : new MatchStartError(String(error))
+  );
+
+  if (environment instanceof Error) {
+    return fail(environment);
+  }
+
+  const botModel = await loadBotModel(
+    '/__dev/bot01.ktx2.glb',
+    ktx,
+    lighting
+  ).catch((error: unknown) =>
+    error instanceof Error ? error : new MatchStartError(String(error))
+  );
+  if (botModel instanceof Error) return fail(botModel);
+  const statics = await loadMatchStatics(
+    content,
+    setup.mapId,
+    ktx,
+    lighting
+  ).catch((error: unknown) =>
+    error instanceof Error ? error : new MatchStartError(String(error))
+  );
+
+  if (statics instanceof Error) {
+    return fail(statics);
+  }
+
+  // The ambient dirigible movie and the `outdoorflash` static shapes (T-110).
+  const sceneObjects = await loadMatchSceneObjects(ktx, lighting).catch(
+    (error: unknown) =>
+      error instanceof Error ? error : new MatchStartError(String(error))
+  );
+
+  if (sceneObjects instanceof Error) {
+    return fail(sceneObjects);
+  }
+
+  // world_1's foliage replicator (T-097): billboards of `foliage3`, placed on the terrain around the statics.
+  const foliageFile = selectedTexture(
+    selections,
+    `${WORLD_1_FOLIAGE.foliageFile}.webp`
+  );
+  const foliageTexture = await loadTexture(
+    `/__dev/environment/${foliageFile.split('/').pop() ?? foliageFile}`
+  ).catch((error: unknown) =>
+    error instanceof Error ? error : new MatchStartError(String(error))
+  );
+
+  if (foliageTexture instanceof Error) {
+    return fail(foliageTexture);
+  }
+
+  const foliage = await createFoliage(
+    {
+      heights: terrainData.heights,
+      origin: placement.position,
+      squareSize: placement.squareSize
+    },
+    statics.group,
+    foliageTexture
+  );
+
+  if (foliage instanceof Error) {
+    return fail(foliage);
+  }
+
+  // The statics collide in the simulation: it gets the original DTS files of the shapes the map places.
+  const shapeKeys = staticShapeKeys(content, setup.mapId);
+
+  if (shapeKeys === undefined) {
+    return fail(new MatchStartError('the content has no statics for the map'));
+  }
+
+  const shapeFiles = await Promise.all(
+    shapeKeys.map(async (key) => ({
+      bytes: await fetchDevBytes(`/shapes/${key.replace('scene/', '')}`),
+      key
+    }))
+  );
+  const shapes = new Map<string, Uint8Array>();
+
+  for (const { bytes, key } of shapeFiles) {
+    if (bytes instanceof Error) {
+      return fail(bytes);
+    }
+
+    shapes.set(key, bytes);
+  }
+
+  const shapeBlob = encodeShapeBlob(shapes);
+
+  // The scene: sky, light, the terrain mesh and one holder per entity.
+  const scene = new Scene();
+  installFog(scene, fogModel);
+  const camera = new PerspectiveCamera(55, 16 / 9, 0.1, 6000);
+  const pipeline = createMatchPipeline({ camera, lighting, renderer, scene });
+  const labels = createWorldLabels();
+  // The original's name and health plate (T-109): the terrain the camera's line of sight can hit is its height field.
+  const plates = createNameplates((from, to) =>
+    terrainBlocks(
+      {
+        heights: terrainData.heights,
+        origin: placement.position,
+        squareSize: placement.squareSize
+      },
+      from,
+      to
+    )
+  );
+  // The `Bot n` debug label stays only for `?debug&labels`, where it marks entity ids and teams.
+  const debugLabels =
+    debugPerformance && new URL(page.href).searchParams.has('labels');
+  const entities = new Map<
+    number,
+    { animator?: ReturnType<typeof createBotAnimator>; holder: Group }
+  >();
+  // Weapon shapes, loaded on first use: a model, or null once the dev server had no file for it.
+  const weaponModels = new Map<
+    string,
+    Awaited<ReturnType<typeof loadWeaponModel>> | null | Promise<void>
+  >();
+  const projectileGeometry = new SphereGeometry(0.5, 12, 8);
+  const projectileMaterial = new MeshBasicNodeMaterial({
+    color: PROJECTILE_COLOUR
+  });
+  projectileMaterial.colorNode = materialColor;
+
+  // The original clears the viewport to the fog colour before the sky box (`Sky::renderObject`, `sky.cc:619`).
+  scene.background = environment.background;
+  scene.add(
+    ...lighting.objects,
+    terrain.mesh,
+    statics.group,
+    sceneObjects.group,
+    foliage.mesh,
+    ...environment.objects
+  );
+  // Shadows are off (`lighting.setShadows(false)` is the state it starts in); the roles are what they will do when on.
+  lighting.register(terrain.mesh, { cast: true, receive: true });
+  lighting.register(statics.group, { cast: true, receive: true });
+
+  // Presentation settings the dev inspector may change (none is simulation state); the defaults are the shipped look.
+  const presentation = {
+    alpha: 0,
+    interpolate: true,
+    maxRenderDpr: MAX_RENDER_DPR
+  };
+
+  /** Hides or shows every bot's holder, for the with/without comparison. */
+  let botsVisible = true;
+  let focus: null | number = null;
+  /** The camera `?debug&camera=` or `match.camera()` froze (T-096), in Torque coordinates; `null` follows the match. */
+  let devCamera: DevCamera | null = null;
+  /** The bot pose `?debug&pose=` or `match.pose()` holds (T-028), in Torque coordinates; `null` follows the match. */
+  let devPose: DevPose | null = null;
+  let viewport = bus.getState().viewport;
+  let fireHeld = false;
+  let paused = false;
+  let lastMs: number | undefined;
+  /** The animation clock the water reads, in seconds: set once per frame so two draws in a test see the same water. */
+  let clockSeconds = 0;
+  const alphas: number[] = [];
+
+  /** Entities by id, as the debug seam and the camera need them. */
+  const holderOf = (id: number): Object3D | undefined =>
+    entities.get(id)?.holder;
+
+  // The match: a session, its driver and the input source. `restart` builds new ones.
+  let session: SimSession | undefined;
+  let driver:
+    | Pick<ReturnType<typeof createMatchDriver>, 'advance' | 'latest' | 'stats'>
+    | undefined;
+  let latest: RenderSnapshot | undefined;
+  let failure: Error | undefined;
+  // A match over the network: the rollback session and its driver exist once the opponent has joined.
+  let netSession: NetSession | undefined;
+  let netDriver: ReturnType<typeof createNetDriver> | undefined;
+  let netLink: ReturnType<typeof createNetLink> | undefined;
+  let netStatus: 'failed' | 'left' | 'local' | 'playing' | 'waiting' =
+    room.kind === 'local' ? 'local' : 'waiting';
+  let localClient: null | number = null;
+  let opponent: string | undefined;
+  const netEvents: {
+    botId: null | number;
+    id: number;
+    kind: string;
+    tick: number;
+  }[] = [];
+
+  /** The byte length of the newest snapshot the module wrote, for the dev inspector; the bytes pass through unchanged. */
+  let snapshotBytes = 0;
+  /** Wraps a session so its snapshot length is noted; the snapshot itself is not touched. */
+  const metered = <Session extends { snapshot: (alpha: number) => unknown }>(
+    inner: Session
+  ): Session => ({
+    ...inner,
+    /** Takes the snapshot from the module and notes its size. */
+    snapshot: (alpha: number) => {
+      const bytes = inner.snapshot(alpha);
+
+      if (bytes instanceof Uint8Array) {
+        snapshotBytes = bytes.byteLength;
+      }
+
+      return bytes;
+    }
+  });
+
+  /** Whether the keyboard trigger is down. */
+  const isFireHeld = () => fireHeld;
+
+  /** The match's sound (T-079): starts the sounds of the snapshot's events; the dev route serves the files. */
+  const sound = createMatchAudio();
+
+  // The blimp's engine loop: `PlayAudio(0, SFX_Dirigible)` at the movie's fifth key, a 3D sound that follows the actor
+  // (`dirigible2.mv`, `script:base/server/audioProfiles.cs:132`, T-110).
+  sound.trackLoop({
+    delayMs: DIRIGIBLE_SOUND_TICK * MOVIE_TICK_MS,
+    /** The blimp's place now, which the engine loop follows. */
+    position: () => sceneObjects.blimpPosition(),
+    profile: 'SFX_Dirigible'
+  });
+
+  /** Sends a tick's report to the HUD through the bus, and its events to the log and the test seam. */
+  const onTick = (report: TickReport) => {
+    sound.handleTick(report);
+    bus.dispatch({
+      match: toMatchHud(report, bus.getState().match),
+      type: 'match/update'
+    });
+
+    for (const { event, id, tick } of report.events) {
+      log.debug('game event', { event: event.kind, id, tick });
+      inspector?.log('info', `botzin: tick ${String(tick)} ${event.kind}`);
+      netEvents.push({
+        botId: 'botId' in event ? event.botId : null,
+        id,
+        kind: event.kind,
+        tick
+      });
+
+      if (netEvents.length > EVENT_TRAIL) {
+        netEvents.shift();
+      }
+    }
+  };
+
+  /** Publishes the rollback session's status and counters to the network panel. */
+  const publishNet = () => {
+    if (netStatus === 'local') {
+      return;
+    }
+
+    const stats = netSession?.stats();
+
+    bus.dispatch({
+      net: {
+        client: localClient,
+        confirmedTick: stats?.confirmedTick ?? 0,
+        delay: stats?.delay ?? 0,
+        desync: (stats?.desyncTick ?? 0) > 0,
+        predicted: stats?.predicted ?? 0,
+        rollbacks: stats?.rollbacks ?? 0,
+        stalls: stats?.stalls ?? 0,
+        status: netStatus
+      },
+      type: 'net/update'
+    });
+  };
+
+  /** Frees the previous session and every entity object. */
+  const stopMatch = () => {
+    session?.free();
+    session = undefined;
+    driver = undefined;
+
+    for (const { holder } of entities.values()) {
+      holder.removeFromParent();
+    }
+
+    entities.clear();
+    labels.dispose();
+    plates.dispose();
+  };
+
+  /** Starts a match: a new session over the same content, a driver, and the first snapshot. */
+  const startMatch = () => {
+    const created = sim.createSession({
+      content: contentText,
+      setup: JSON.stringify(setup),
+      shapes: shapeBlob,
+      terrain: terrainFile
+    });
+
+    if (created instanceof Error) {
+      return created;
+    }
+
+    session = created;
+
+    const inputs: InputSource = createInputSource({
+      clientIds: clientIdsOf(setup),
+      fireHeld: isFireHeld,
+      script: script ? createFireScript({ holdTicks: 10, shots: 1 }) : undefined
+    });
+
+    driver = createMatchDriver({
+      inputs,
+      keys,
+      onTick,
+      session: metered(created)
+    });
+
+    const first = driver.latest();
+
+    if (first instanceof Error) {
+      return first;
+    }
+
+    latest = first;
+
+    return undefined;
+  };
+
+  const started = room.kind === 'local' ? startMatch() : undefined;
+
+  if (started !== undefined) {
+    return fail(started);
+  }
+
+  /** Makes the object for an entity the snapshot introduces: a bot model with a label, or a projectile ball. */
+  const createEntity = (entity: EntityView) => {
+    if (entity.kind === 'projectile') {
+      const holder = new Group();
+
+      holder.add(new Mesh(projectileGeometry, projectileMaterial));
+      // `Projectile::renderObject` fogs the shape by its origin's distance (`bin:0x4b3be0`, `world-fog-shapes.ts`).
+      markFogOrigin(holder);
+      scene.add(holder);
+      lighting.register(holder, { cast: true, receive: false });
+
+      return { holder };
+    }
+
+    const bot = botModel.create();
+    const { holder } = bot;
+
+    // `Player::renderObject` and `renderMountedImage` fog the player and its weapon by the player origin's distance
+    // (`bin:0x4a77b0`, `bin:0x4a7250`, `world-fog-shapes.ts`).
+    markFogOrigin(holder);
+    scene.add(holder);
+    lighting.register(holder, { cast: true, receive: true });
+
+    if (debugLabels) {
+      labels.add(
+        `bot-${String(entity.id)}`,
+        `Bot ${String(entity.team ?? '?')}`,
+        holder
+      );
+    }
+
+    return { animator: createBotAnimator(bot, content), holder };
+  };
+
+  /** The weapon shape an entity mounts once it is loaded; the first request starts the load. */
+  const weaponModelOf = (entity: EntityView) => {
+    const image = weaponImageOf(entity.mountedWeapon);
+
+    if (
+      !manifest.weapons ||
+      entity.mountedWeapon === null ||
+      image === undefined
+    ) {
+      return undefined;
+    }
+
+    const known = weaponModels.get(entity.mountedWeapon);
+
+    if (known === undefined) {
+      weaponModels.set(
+        entity.mountedWeapon,
+        loadWeaponModel(
+          `/__dev/${image.shape}/weapon.ktx2.glb`,
+          ktx,
+          lighting
+        ).then(
+          (model) => {
+            weaponModels.set(entity.mountedWeapon ?? '', model);
+          },
+          () => {
+            weaponModels.set(entity.mountedWeapon ?? '', null);
+          }
+        )
+      );
+    }
+
+    return known instanceof Promise || known === null ? undefined : known;
+  };
+
+  /** Moves every entity object to `lerp(prev, curr, alpha)` of the snapshot, and drops the ones that left it. */
+  const place = (snapshot: RenderSnapshot) => {
+    const present = new Set<number>();
+
+    for (const entity of snapshot.entities) {
+      present.add(entity.id);
+
+      const object = entities.get(entity.id) ?? createEntity(entity);
+
+      entities.set(entity.id, object);
+
+      presentation.alpha = snapshot.alpha;
+
+      const pose = blendPose(
+        entity.prev,
+        entity.curr,
+        presentation.interpolate ? snapshot.alpha : 1
+      );
+      const [x, y, z] = toScene(pose.position);
+
+      object.holder.position.set(x, y, z);
+      object.holder.rotation.y = pose.yaw;
+      object.animator?.sync(entity, pose.pitch, weaponModelOf(entity));
+
+      if (devPose?.bot === entity.id) {
+        applyDevPose(object, devPose);
+      } else {
+        object.animator?.pin(undefined);
+      }
+
+      object.holder.visible =
+        entity.life === 'alive' &&
+        (entity.kind === 'projectile' || botsVisible);
+
+      if (entity.kind === 'bot') {
+        // The plate text is the snapshot's shape name (T-114), not a renderer constant.
+        plates.set(`bot-${String(entity.id)}`, {
+          anchor: object.holder,
+          ...plateFields(entity)
+        });
+      }
+    }
+
+    for (const [id, object] of entities) {
+      if (!present.has(id)) {
+        object.holder.removeFromParent();
+        labels.remove(`bot-${String(id)}`);
+        plates.remove(`bot-${String(id)}`);
+        entities.delete(id);
+      }
+    }
+  };
+
+  /** Holds a bot at a dev pose: its place, its heading and the positions of its root and image threads (T-028). */
+  const applyDevPose = (
+    object: { animator?: ReturnType<typeof createBotAnimator>; holder: Group },
+    placed: DevPose
+  ) => {
+    const [x, y, z] = toScene(placed.position);
+
+    object.holder.position.set(x, y, z);
+    object.holder.rotation.y = placed.yaw;
+    object.animator?.pin({
+      imagePosition: placed.imagePosition,
+      ...(placed.imageScale === undefined
+        ? {}
+        : { imageScale: placed.imageScale }),
+      ...(placed.imageSequence === undefined
+        ? {}
+        : { imageSequence: placed.imageSequence }),
+      ...(placed.imageState === undefined
+        ? {}
+        : { imageState: placed.imageState }),
+      ...(placed.pitch === undefined ? {} : { pitch: placed.pitch }),
+      rootPosition: placed.rootPosition,
+      rootSequence: placed.rootSequence
+    });
+  };
+
+  /** Points the camera at the followed entity (or the debug focus) from behind and above. */
+  const frameCamera = (snapshot: RenderSnapshot) => {
+    if (devCamera !== null) {
+      applyDevCamera(camera, devCamera);
+
+      return;
+    }
+
+    const holder = holderOf(focus ?? snapshot.camera.follow ?? -1);
+
+    if (holder === undefined) {
+      return;
+    }
+
+    camera.position.copy(holder.position).add(CAMERA_OFFSET);
+    camera.lookAt(
+      holder.position.x,
+      holder.position.y + LOOK_HEIGHT,
+      holder.position.z
+    );
+  };
+
+  /** Sets or clears the frozen dev camera from its parameter text; a bad text is returned and changes nothing. */
+  const setDevCamera = (value: null | string) => {
+    if (value === null) {
+      devCamera = null;
+
+      return null;
+    }
+
+    const parsed = parseDevCamera(value);
+
+    if (parsed instanceof Error) {
+      return parsed;
+    }
+
+    devCamera = parsed;
+
+    return null;
+  };
+
+  if (debugPerformance) {
+    const requested = new URL(page.href).searchParams.get('camera');
+    const refused = requested === null ? null : setDevCamera(requested);
+
+    if (refused !== null) {
+      log.warn('camera parameter ignored', { reason: refused.message });
+    }
+  }
+
+  /** Sets or clears the held bot pose from its parameter text; a bad text is returned and changes nothing. */
+  const setDevPose = (value: null | string) => {
+    if (value === null) {
+      devPose = null;
+
+      return null;
+    }
+
+    const parsed = parseDevPose(value);
+
+    if (parsed instanceof Error) {
+      return parsed;
+    }
+
+    devPose = parsed;
+
+    return null;
+  };
+
+  if (debugPerformance) {
+    const requested = new URL(page.href).searchParams.get('pose');
+    const refused = requested === null ? null : setDevPose(requested);
+
+    if (refused !== null) {
+      log.warn('pose parameter ignored', { reason: refused.message });
+    }
+  }
+
+  /** Resizes the backing store and camera to the device size the viewport tracker measured. */
+  const applyViewport = () => {
+    viewport = bus.getState().viewport;
+
+    if (viewport.deviceWidth === 0 || viewport.deviceHeight === 0) {
+      return;
+    }
+
+    const renderScale = Math.min(1, presentation.maxRenderDpr / viewport.dpr);
+    renderer.setSize(
+      Math.round(viewport.deviceWidth * renderScale),
+      Math.round(viewport.deviceHeight * renderScale),
+      false
+    );
+    camera.aspect = viewport.deviceWidth / viewport.deviceHeight;
+    camera.updateProjectionMatrix();
+    labels.setPixelRatio(viewport.dpr);
+  };
+
+  /** The camera and drawing width the scene objects' sun flare is sized from (`dglGetPixelScale`, T-110). */
+  const sceneView = () => ({
+    camera,
+    drawingWidth: Math.round(
+      viewport.deviceWidth *
+        Math.min(1, presentation.maxRenderDpr / viewport.dpr)
+    )
+  });
+
+  /** Draws the latest snapshot: place the objects, frame the camera, scale the labels, render. */
+  const draw = (snapshot: RenderSnapshot) => {
+    place(snapshot);
+    frameCamera(snapshot);
+    const detailHeight =
+      viewport.deviceWidth > 0
+        ? (DETAIL_VIEWPORT_WIDTH * viewport.deviceHeight) / viewport.deviceWidth
+        : 600;
+    statics.update(camera, DETAIL_VIEWPORT_WIDTH, detailHeight);
+    sceneObjects.update(clockSeconds, sceneView());
+    environment.follow(camera.position, clockSeconds);
+    labels.update(camera, viewport.deviceHeight);
+    plates.update(camera, viewport.deviceWidth, viewport.deviceHeight);
+    pipeline.render();
+  };
+
+  /** Stops the match with the failure: the HUD shows it and nothing advances. */
+  const stop = (error: Error) => {
+    failure = error;
+    log.error('simulation stopped', { message: error.message });
+    bus.dispatch({
+      message: error.message,
+      status: 'error',
+      type: 'renderer/failed'
+    });
+  };
+
+  /** Feeds wall-clock time to the driver and keeps the snapshot it returns. */
+  const advance = (deltaMs: number) => {
+    if (driver === undefined || failure !== undefined) {
+      return;
+    }
+
+    const result = driver.advance(deltaMs);
+
+    if (result instanceof Error) {
+      stop(result);
+
+      return;
+    }
+
+    latest = result;
+  };
+
+  const timestamps: { frame: number; value: number }[] = [];
+  let frameNumber = 0;
+  let resolving = false;
+  let overlaps = 0;
+  let pendingFrames = false;
+  // The WebGPU backend owns the device; its queue supplies a conservative fallback when timestamps are absent.
+  const device = Reflect.get(renderer.backend, 'device') as
+    | undefined
+    | {
+        features: { has: (name: string) => boolean };
+        queue: { onSubmittedWorkDone: () => Promise<void> };
+      };
+  const timestampSupported =
+    debugPerformance && device?.features.has('timestamp-query') === true;
+
+  /** Records one GPU result; overlapping query resolves cannot be assigned to individual frames. */
+  const recordGpu = async (frameId: number, start: number) => {
+    resolving = true;
+    const combined = pendingFrames;
+    pendingFrames = false;
+    try {
+      if (device === undefined) return;
+      const value = timestampSupported
+        ? await renderer.resolveTimestampsAsync('render')
+        : (await device.queue.onSubmittedWorkDone(), performance.now() - start);
+      if (value !== undefined && !combined && frameNumber === frameId) {
+        timestamps.push({ frame: frameId, value });
+        if (timestamps.length > 2000) timestamps.shift();
+      }
+    } finally {
+      resolving = false;
+    }
+  };
+
+  /** One animation frame: real time into the fixed loop unless paused or manual, then draw. */
+  const frame = (milliseconds: number) => {
+    const delta =
+      lastMs === undefined ? 0 : Math.min(milliseconds - lastMs, MAX_FRAME_MS);
+
+    lastMs = milliseconds;
+    clockSeconds = animationSeconds({
+      fedMs: driver?.stats().fedMs ?? 0,
+      manualClock,
+      wallMs: milliseconds
+    });
+
+    if (debugPerformance) performance.mark('botzin:sim:start');
+    if (!manualClock && !paused) {
+      // A rollback match runs on its own timer (`pump`), not on the draw rate.
+      if (room.kind === 'local') {
+        advance(delta);
+      }
+
+      for (const { animator } of entities.values()) {
+        animator?.update(delta / 1000);
+      }
+    }
+
+    if (debugPerformance) {
+      performance.mark('botzin:sim:end');
+      performance.measure('botzin:sim', 'botzin:sim:start', 'botzin:sim:end');
+      performance.clearMarks('botzin:sim:start');
+      performance.clearMarks('botzin:sim:end');
+    }
+    if (latest !== undefined) {
+      alphas.push(latest.alpha);
+
+      if (alphas.length > ALPHA_TRAIL) {
+        alphas.shift();
+      }
+
+      const submitStart = debugPerformance ? performance.now() : 0;
+      if (debugPerformance) performance.mark('botzin:render:start');
+      draw(latest);
+      if (debugPerformance) {
+        performance.mark('botzin:render:end');
+        performance.measure(
+          'botzin:render',
+          'botzin:render:start',
+          'botzin:render:end'
+        );
+        performance.clearMarks('botzin:render:start');
+        performance.clearMarks('botzin:render:end');
+        frameNumber += 1;
+        // The Inspector resolves the GPU timestamps itself; a second resolver would take its results.
+        if (inspector !== undefined) {
+          // Counted, not resolved.
+        } else if (resolving) {
+          overlaps += 1;
+          pendingFrames = true;
+        } else void recordGpu(frameNumber, submitStart);
+      }
+    }
+  };
+
+  let lastNetStats: ReturnType<NetSession['stats']> | undefined;
+  let lastNetStatsAt = 0;
+
+  /** The simulation values the dev inspector shows. Reads only: a copy of counters, never a write (INV-DATA-001). */
+  const readSim = () => {
+    const nowMs = performance.now();
+
+    // The module's counters are read at most four times a second, like the network panel.
+    if (netSession !== undefined && nowMs - lastNetStatsAt >= NET_HUD_MS) {
+      lastNetStatsAt = nowMs;
+      lastNetStats = netSession.stats();
+    }
+
+    const stats = netSession === undefined ? undefined : lastNetStats;
+
+    return {
+      confirmedTick: stats?.confirmedTick ?? latest?.confirmedTick ?? 0,
+      inputDelay: stats?.delay ?? 0,
+      maxInputDelay: stats?.maxDelay ?? 0,
+      maxRollbackDepth: stats?.maxDepth ?? 0,
+      netStatus,
+      rollbackDepth:
+        stats === undefined ? 0 : Math.max(0, stats.tick - stats.confirmedTick),
+      rollbacks: stats?.rollbacks ?? 0,
+      rttConfiguredMs: lagMs * 2,
+      snapshotBytes,
+      snapshotEntities: latest?.entities.length ?? 0,
+      snapshotEvents: latest?.events.length ?? 0,
+      tick: latest?.tick ?? 0,
+      ticksRun: driver?.stats().ticksRun ?? 0
+    };
+  };
+
+  const detach = bindRenderer(bus, {
+    /** Restarts the match from tick 0. */
+    reset: () => {
+      // A match over the network has no restart: the other peer would not follow.
+      if (room.kind !== 'local') {
+        return;
+      }
+
+      stopMatch();
+
+      const restarted = startMatch();
+
+      if (restarted !== undefined) {
+        failure = restarted;
+      }
+    },
+    /** Shows or hides the debug labels and the nameplates together (the HUD's label toggle). */
+    setLabelsVisible: (visible) => {
+      labels.setVisible(visible);
+      plates.setVisible(visible);
+    },
+    /** Freezes or resumes the simulation clock. */
+    setPaused: (next) => {
+      paused = next;
+    }
+  });
+  const stopResize = bus.subscribe(() => {
+    if (bus.getState().viewport !== viewport) {
+      applyViewport();
+    }
+  });
+  /** The trigger is the space bar, for both hot-seat players; the simulation picks the active one. */
+  const onKey = (event: KeyboardEvent) => {
+    if (event.code === 'Space') {
+      fireHeld = event.type === 'keydown';
+      event.preventDefault();
+    }
+  };
+
+  /** The opponent is reachable: start the rollback session as the client the two transport ids decide. */
+  const joined = ({
+    clientId,
+    peer
+  }: {
+    readonly clientId: number;
+    readonly peer: string;
+  }) => {
+    // A peer that leaves and comes back does not restart the match.
+    if (netSession !== undefined) {
+      return;
+    }
+
+    const created = sim.createNetSession(
+      {
+        content: contentText,
+        setup: JSON.stringify(setup),
+        shapes: shapeBlob,
+        terrain: terrainFile
+      },
+      clientId
+    );
+
+    if (created instanceof Error) {
+      stop(created);
+
+      return;
+    }
+
+    netSession = created;
+    session = undefined;
+    opponent = peer;
+    localClient = clientId;
+    netDriver = createNetDriver({
+      inputs: createInputSource({
+        clientIds: [clientId],
+        fireHeld: isFireHeld,
+        script: script
+          ? createFireScript({ client: clientId, holdTicks: 10, shots: 1 })
+          : undefined
+      }),
+      keys,
+      /** The monotonic clock the delay controller reads. */
+      now: () => performance.now(),
+      onTick,
+      /** Moves one message to the opponent. */
+      send: (bytes) => {
+        netLink?.send(bytes);
+      },
+      session: metered(created)
+    });
+    driver = netDriver;
+
+    const first = netDriver.latest();
+
+    if (first instanceof Error) {
+      stop(first);
+
+      return;
+    }
+
+    latest = first;
+    lastPump = undefined;
+    netStatus = 'playing';
+    publishNet();
+    log.debug('opponent joined', { client: clientId });
+  };
+
+  /** The opponent's frames go straight to the module; a rollback they cause shows in the next draw. */
+  const received = (bytes: Uint8Array) => {
+    if (netDriver === undefined || failure !== undefined) {
+      return;
+    }
+
+    const dropped = netDriver.receive(bytes);
+
+    if (dropped !== undefined) {
+      log.warn('peer message dropped', { message: dropped.message });
+    }
+
+    const current = netDriver.latest();
+
+    if (current instanceof Error) {
+      stop(current);
+
+      return;
+    }
+
+    latest = current;
+  };
+
+  /** The opponent left: its missing inputs are neutral from now on. */
+  const left = () => {
+    opponent = undefined;
+
+    if (netSession === undefined || netStatus !== 'playing') {
+      return;
+    }
+
+    const failed = netSession.peerLeft();
+
+    if (failed !== undefined) {
+      stop(failed);
+
+      return;
+    }
+
+    netStatus = 'left';
+    publishNet();
+  };
+
+  let lastPump: number | undefined;
+  let lastNetPublish = 0;
+  let pumpTimer: ReturnType<typeof setInterval> | undefined;
+
+  /** The rollback match's loop: real time into the fixed loop, messages out, counters to the panel. */
+  const pumpWork = () => {
+    const nowMs = performance.now();
+    const delta =
+      lastPump === undefined ? 0 : Math.min(nowMs - lastPump, MAX_FRAME_MS);
+
+    lastPump = nowMs;
+
+    if (netDriver === undefined || manualClock || paused) {
+      return;
+    }
+
+    advance(delta);
+
+    if (nowMs - lastNetPublish >= NET_HUD_MS) {
+      lastNetPublish = nowMs;
+      publishNet();
+    }
+  };
+
+  /** Measures the separate rollback pump only for debug sessions. */
+  const pump = () => {
+    if (debugPerformance) performance.mark('botzin:sim:pump:start');
+    pumpWork();
+    if (debugPerformance) {
+      performance.mark('botzin:sim:pump:end');
+      performance.measure(
+        'botzin:sim',
+        'botzin:sim:pump:start',
+        'botzin:sim:pump:end'
+      );
+      performance.clearMarks('botzin:sim:pump:start');
+      performance.clearMarks('botzin:sim:pump:end');
+    }
+  };
+
+  if (room.kind !== 'local' && transportPlan !== undefined) {
+    if (room.kind === 'host') {
+      // The credentials go in the address bar's fragment, which the browser never sends anywhere (INV-NET-003).
+      history.replaceState(null, '', shareUrl(page.href, room));
+    }
+
+    netLink = createNetLink({
+      lagMs,
+      /** Publishes an unsuccessful connection attempt while still waiting for an opponent. */
+      onFailure: () => {
+        if (netStatus === 'waiting') {
+          netStatus = 'failed';
+          publishNet();
+        }
+      },
+      onJoin: joined,
+      onLeave: left,
+      onMessage: received,
+      transport: transportPlan.connect({
+        roomId: room.roomId,
+        secret: room.secret
+      })
+    });
+    pumpTimer = setInterval(pump, PUMP_MS);
+    publishNet();
+  }
+
+  /** Releases the loop, the bus bindings, the key listeners, the match and the GPU device (idempotent). */
+  const dispose = () => {
+    clearInterval(pumpTimer);
+    void netLink?.dispose();
+    netSession?.free();
+    netSession = undefined;
+    void renderer.setAnimationLoop(null);
+    window.removeEventListener('keydown', onKey);
+    window.removeEventListener('keyup', onKey);
+    window.removeEventListener('pagehide', dispose);
+    stopResize();
+    detach();
+    stopMatch();
+    sound.dispose();
+    inspector?.dispose();
+    pipeline.dispose();
+    environment.dispose();
+    sceneObjects.dispose();
+    terrainLightmap.dispose();
+    detailTexture.dispose();
+    ktx.dispose();
+    void renderer.dispose();
+  };
+
+  inspector?.populate({
+    applyViewport,
+    background: environment.background,
+    camera,
+    /** Whether `?camera=` froze the camera. */
+    cameraFrozen: () => devCamera !== null,
+    cameraOffset: CAMERA_OFFSET,
+    /** The match clock in seconds. */
+    clockSeconds: () => clockSeconds,
+    environment: environment.tuning,
+    fog: fogModel,
+    layers: [
+      { name: 'terrain', object: terrain.mesh },
+      { name: 'statics', object: statics.group },
+      { name: 'sceneObjects', object: sceneObjects.group },
+      { name: 'foliage', object: foliage.mesh }
+    ],
+    lighting,
+    pipeline,
+    presentation,
+    sim: readSim,
+    /** The viewport the tracker measured. */
+    viewport: () => viewport
+  });
+  window.addEventListener('keydown', onKey);
+  window.addEventListener('keyup', onKey);
+  // A page that is closed or navigated away drops its GPU device now, instead of letting the browser destroy it
+  // under a running loop (which logs "Device Lost").
+  window.addEventListener('pagehide', dispose);
+  applyViewport();
+  void renderer.setAnimationLoop(frame);
+  bus.dispatch({
+    backend: 'webgpu',
+    sceneTerrain: true,
+    type: 'renderer/ready'
+  });
+  log.debug('match ready', {
+    hasIdle: botModel.hasIdle,
+    meshes: botModel.meshCount(),
+    tickMs: session?.tickMs
+  });
+
+  /**
+   * Renders the pipeline offscreen at the current camera and reads the pixels back (screenshots of WebGPU are
+   * unreliable). The target is 8-bit and not `SRGBColorSpace`: the pipeline's `output` stage already encodes in the
+   * shader, so an sRGB target would encode a second time (ADR 0015, review). It is device-sized, while the scene pass
+   * follows the canvas, so above the 1.75 render DPR cap the pass is stretched to it.
+   */
+  const readFrame = async () => {
+    const { deviceHeight, deviceWidth } = viewport;
+    const target = new RenderTarget(deviceWidth, deviceHeight, {
+      type: UnsignedByteType
+    });
+
+    target.texture.colorSpace = NoColorSpace;
+    renderer.setRenderTarget(target);
+    pipeline.render();
+    renderer.setRenderTarget(null);
+
+    const pixels = await renderer.readRenderTargetPixelsAsync(
+      target,
+      0,
+      0,
+      deviceWidth,
+      deviceHeight
+    );
+
+    target.dispose();
+
+    return Uint8Array.from(pixels);
+  };
+
+  /**
+   * For each bot: where its object is in the scene next to the snapshot's position, how far it floats above the
+   * ground (the terrain mesh or a static's collision hull), where it lands on the screen, and how many pixels change in a window around it when the bots are
+   * hidden (proof that the converted model is drawn there).
+   */
+  const inspect = async () => {
+    if (latest === undefined) {
+      return [];
+    }
+
+    const snapshot = latest;
+
+    draw(snapshot);
+
+    const withBots = await readFrame();
+
+    botsVisible = false;
+    draw(snapshot);
+
+    const withoutBots = await readFrame();
+
+    botsVisible = true;
+    draw(snapshot);
+    camera.updateMatrixWorld();
+
+    return snapshot.entities
+      .filter((entity) => entity.kind === 'bot')
+      .map((entity) => {
+        const holder = holderOf(entity.id);
+        const pose = blendPose(entity.prev, entity.curr, snapshot.alpha);
+        const expected = toScene(pose.position);
+        const position = holder?.position ?? new Vector3(Number.NaN);
+        const ray = new Raycaster(
+          new Vector3(position.x, position.y + 50, position.z),
+          new Vector3(0, -1, 0)
+        );
+        // The ground is what the simulation collides with: the terrain and the statics' collision hulls (the
+        // `role: 'collision'` nodes of the converted shapes). The highest surface at or below the bot is its ground.
+        const hulls: Object3D[] = [];
+
+        statics.group.traverse((node) => {
+          if (node.userData.role === 'collision') {
+            hulls.push(node);
+          }
+        });
+        const hits = ray
+          .intersectObjects([terrain.mesh, ...hulls], true)
+          .filter((hit) => hit.point.y <= position.y + 0.01)
+          .sort((a, b) => b.point.y - a.point.y);
+        const ground = hits[0];
+        const ndc = position
+          .clone()
+          .add(new Vector3(0, 0.75, 0))
+          .project(camera);
+        const centreX = ((ndc.x + 1) / 2) * viewport.deviceWidth;
+        const centreY = ((1 - ndc.y) / 2) * viewport.deviceHeight;
+
+        return {
+          changed: changedPixels(withBots, withoutBots, viewport.deviceWidth, {
+            centreX,
+            centreY,
+            half: INSPECT_HALF
+          }),
+          clientTeam: entity.team,
+          groundGap: ground === undefined ? null : position.y - ground.point.y,
+          groundHits: hits.map((hit) => hit.point.y),
+          id: entity.id,
+          model: holder?.children.length ?? 0,
+          onScreen: Math.abs(ndc.x) <= 1 && Math.abs(ndc.y) <= 1 && ndc.z < 1,
+          scene: [position.x, position.y, position.z],
+          snapshot: [...expected],
+          snapshotSim: pose.position
+        };
+      });
+  };
+
+  return {
+    backend: 'webgpu',
+    dispose,
+    /** Test seam behind `?debug`: drive and inspect the match. */
+    match: {
+      /** Feeds `milliseconds` of wall-clock time to the fixed loop, as that much real time would. */
+      advance: (milliseconds: number) => {
+        // In slices the loop accepts, as that many frames would: one frame never runs more than a few ticks.
+        for (let left = milliseconds; left > 0; left -= MAX_FRAME_MS) {
+          advance(Math.min(left, MAX_FRAME_MS));
+        }
+
+        // No draw here: the animation loop draws the latest snapshot on the next frame (a test that steps thousands of
+        // ticks would otherwise queue thousands of renders on the GPU).
+        return {
+          failure: failure?.message ?? null,
+          ticks: driver?.stats().ticksRun ?? 0
+        };
+      },
+      /**
+       * Places and freezes the camera at `x,y,z;tx,ty,tz;fov` in Torque world coordinates (T-096), or releases it with
+       * `null`. Returns the refusal message, or `null` when it took.
+       */
+      camera: (value: null | string) => setDevCamera(value)?.message ?? null,
+      /** The camera as drawn: scene and Torque position and aim, the vertical FOV, aspect and the frozen flag. */
+      cameraState: () => {
+        camera.updateMatrixWorld();
+        const forward = camera.getWorldDirection(new Vector3());
+
+        return {
+          aspect: camera.aspect,
+          forwardTorque: sceneToTorque([forward.x, forward.y, forward.z]),
+          frozen: devCamera !== null,
+          horizontalFovDegrees:
+            (2 *
+              Math.atan(
+                Math.tan((camera.fov * Math.PI) / 360) * camera.aspect
+              ) *
+              180) /
+            Math.PI,
+          marker: DEV_CAMERA_MARKER,
+          positionScene: camera.position.toArray(),
+          positionTorque: sceneToTorque([
+            camera.position.x,
+            camera.position.y,
+            camera.position.z
+          ]),
+          verticalFovDegrees: camera.fov
+        };
+      },
+      /**
+       * The latest snapshot drawn at a fixed water clock and read back (T-091 look check): the same state gives the
+       * same pixels, so two captures compare. Returns the frame size and its RGBA bytes.
+       */
+      capture: async (seconds: number) => {
+        if (latest === undefined) {
+          return undefined;
+        }
+
+        clockSeconds = seconds;
+        place(latest);
+        frameCamera(latest);
+        // The blimp and the panels' clips are functions of the clock too (T-110), so the same clock gives the same frame.
+        sceneObjects.update(clockSeconds, sceneView());
+        environment.follow(camera.position, clockSeconds);
+        labels.update(camera, viewport.deviceHeight);
+        plates.update(camera, viewport.deviceWidth, viewport.deviceHeight);
+
+        return {
+          height: viewport.deviceHeight,
+          pixels: await readFrame(),
+          width: viewport.deviceWidth
+        };
+      },
+      /**
+       * Per bot: the clips its threads are on after the latest snapshot (T-065): the body's root and arm sequences, the
+       * mounted weapon and the image thread's sequence and clip.
+       */
+      clips: () => {
+        if (latest !== undefined) {
+          place(latest);
+        }
+
+        return [...entities]
+          .filter(([, object]) => object.animator !== undefined)
+          .map(([id, object]) => ({ id, ...object.animator?.active() }));
+      },
+      /** Points the camera at one entity until cleared with `null`. */
+      focus: (id: null | number) => {
+        focus = id;
+      },
+      /** The placed foliage billboards (T-097): `[x, y, z, width, height, flipped]` in Torque axes. */
+      foliage: () =>
+        foliage.items.map((item) => [
+          item.x,
+          item.y,
+          item.z,
+          item.width,
+          item.height,
+          item.flipped
+        ]),
+      /** Recent frame alphas (real-time mode) and counters of the loop. */
+      frames: () => ({ ...driver?.stats(), alphas: [...alphas] }),
+      inspect,
+      /**
+       * Every material in the loaded scene, with its owner, whether it is a node material, and the class of its colour
+       * graph (T-084: a TSL node, never a fixed-function colour); `custom` marks graphs other than the default
+       * `materialColor`, that is the terrain blend.
+       */
+      materialAudit: () => {
+        const audit: {
+          colorNode: null | string;
+          custom: boolean;
+          fogged: boolean;
+          isNode: boolean;
+          isTslNode: boolean;
+          owner: string;
+          type: string;
+        }[] = [];
+
+        scene.traverse((node) => {
+          if (!('material' in node)) {
+            return;
+          }
+
+          const material: unknown = node.material;
+
+          for (const item of Array.isArray(material)
+            ? (material as unknown[])
+            : [material]) {
+            const record = item as {
+              colorNode?: { constructor: { name: string }; isNode?: boolean };
+              fog?: boolean;
+              isNodeMaterial?: boolean;
+              type?: string;
+            };
+            const colorNode = record.colorNode;
+
+            audit.push({
+              colorNode: colorNode?.constructor.name ?? null,
+              custom: colorNode !== undefined && colorNode !== materialColor,
+              fogged: record.fog === true && scene.fogNode?.isNode === true,
+              isNode: record.isNodeMaterial === true,
+              isTslNode: colorNode?.isNode === true,
+              owner: node.name || node.type,
+              type: record.type ?? 'unknown'
+            });
+          }
+        });
+
+        return audit;
+      },
+      /** Reports actual scene materials and renderer counters for the performance oracle. */
+      performance: () => {
+        const nonNode: string[] = [];
+        const withoutColorNode: string[] = [];
+        let materials = 0;
+
+        scene.traverse((node) => {
+          if ('material' in node) {
+            const material: unknown = node.material;
+            for (const item of Array.isArray(material)
+              ? (material as unknown[])
+              : [material]) {
+              materials += 1;
+              if (
+                typeof item === 'object' &&
+                item !== null &&
+                (!('isNodeMaterial' in item) || item.isNodeMaterial !== true)
+              ) {
+                nonNode.push(
+                  `${node.name || node.type}: ${'type' in item ? String(item.type) : 'unknown'}`
+                );
+              }
+              if (
+                typeof item === 'object' &&
+                item !== null &&
+                (!('colorNode' in item) ||
+                  item.colorNode === null ||
+                  item.colorNode === undefined)
+              ) {
+                withoutColorNode.push(node.name || node.type);
+              }
+            }
+          }
+        });
+
+        return {
+          calls: renderer.info.render.drawCalls,
+          frameNumber,
+          gpuSource: timestampSupported
+            ? 'timestamp-query'
+            : 'queue upper bound',
+          materials,
+          nonNode,
+          overlaps,
+          statics: statics.group.children.length,
+          textureBytes: renderer.info.memory.texturesSize,
+          timestamps: [...timestamps],
+          triangles: renderer.info.render.triangles,
+          withoutColorNode
+        };
+      },
+      /** Current debug render frame, without traversing the scene. */
+      performanceFrame: () => frameNumber,
+      /** Number of attributed GPU samples at or after `from`, without copying them. */
+      performanceGpuCount: (from: number) => {
+        let count = 0;
+        for (const sample of timestamps) if (sample.frame >= from) count += 1;
+        return count;
+      },
+      /** The render pipeline's stages, target, output settings, fog and lighting (T-091; ADR 0015, decision 7). */
+      pipeline: () => pipeline.describe(),
+      /**
+       * Adds an identity stage in the `display` slot, turns it on and off again, and draws a frame each time (T-091):
+       * proof that toggling a stage rebuilds the output node on the real renderer. Returns what `describe` said.
+       */
+      pipelineProbe: () => {
+        const added = pipeline.addStage({
+          /** The probe stage changes nothing: it hands back the colour it was given. */
+          build: (previous) => previous,
+          enabled: false,
+          id: 'probe',
+          slot: 'display'
+        });
+        const observed: boolean[] = [];
+
+        for (const enabled of [true, false]) {
+          const failure = pipeline.setStage('probe', enabled);
+
+          pipeline.render();
+          observed.push(
+            failure === undefined &&
+              pipeline
+                .describe()
+                .stages.some(
+                  (stage) => stage.id === 'probe' && stage.enabled === enabled
+                )
+          );
+        }
+
+        return { added: added === undefined, observed };
+      },
+      /**
+       * Holds one bot at `bot;x,y,z;yaw;sequence;rootPos;imagePos` in Torque coordinates, with its root and image
+       * threads at fixed positions (T-028), or releases it with `null`. Returns the refusal message, or `null`.
+       */
+      pose: (value: null | string) => setDevPose(value)?.message ?? null,
+      /**
+       * The bot the pose holds (or the one given), as Torque would print it: entity id, its world matrix, the position
+       * and heading, and the clips and positions of its threads; `null` when no such bot is drawn (T-028).
+       */
+      poseState: (id?: number) => {
+        const target = id ?? devPose?.bot;
+        const object = target === undefined ? undefined : entities.get(target);
+
+        if (target === undefined || object === undefined) {
+          return null;
+        }
+
+        const torque = sceneToTorque([
+          object.holder.position.x,
+          object.holder.position.y,
+          object.holder.position.z
+        ]);
+        const yaw = object.holder.rotation.y;
+        // Where the animated head sits above the bot's feet: negative when the pose turned the body upside down.
+        object.holder.updateMatrixWorld(true);
+        const head = object.holder.getObjectByName('Bip01_Head');
+
+        return {
+          ...object.animator?.active(),
+          headAboveFeet:
+            head === undefined
+              ? null
+              : head.getWorldPosition(new Vector3()).y -
+                object.holder.position.y,
+          held: devPose?.bot === target,
+          id: target,
+          marker: DEV_POSE_MARKER,
+          matrixTorque: torqueMatrix(torque, yaw),
+          nodesTorque: object.animator?.nodes() ?? null,
+          positionTorque: torque,
+          yaw
+        };
+      },
+      /** The dirigible movie actor and the `outdoorflash` shapes as the scene built them, and the movie's loop (T-110). */
+      sceneObjects: () => ({
+        durationMs: sceneObjects.durationMs,
+        effects: sceneObjects.describeEffects(),
+        failure: sceneObjects.failure()?.message ?? null,
+        items: sceneObjects.describe()
+      }),
+      /** Holds the dirigible and the ambient clips at `seconds` since playback began; `null` releases them (T-110). */
+      sceneTime: (seconds: null | number) => {
+        sceneObjects.hold(seconds ?? undefined);
+      },
+      /** The latest snapshot the renderer drew from. */
+      snapshot: () => latest,
+      /** The mission statics as the scene built them: shape, placement and the detail level drawn now (T-097). */
+      statics: () => statics.describe()
+    },
+    /** Test seam behind `?debug` for a match over the network: the module's counters and confirmed hashes. */
+    net: {
+      /** Events the module reported (confirmed ticks only), oldest first. */
+      events: () => [...netEvents],
+      /** The state hash of every confirmed tick from `fromTick` on. */
+      hashes: (fromTick = 0) => netSession?.hashes(fromTick) ?? [],
+      /** What the page configured, so a test can see which transport ran and that no TURN server was used. */
+      info: () => ({
+        client: localClient,
+        ...transportPlan?.info,
+        opponent: opponent !== undefined,
+        ...netLink?.stats()
+      }),
+      /** Stops the module from simulating beyond `tick` (0 lifts the limit). */
+      limit: (tick: number) => {
+        netSession?.limit(tick);
+      },
+      /** The module's counters, or undefined before the opponent joined. */
+      stats: () => netSession?.stats(),
+      /** `local`, `waiting`, `playing` or `left`. */
+      status: () => netStatus
+    }
+  };
+};
+
+/** A running match engine: the success value of {@link createMatchEngine}. */
+export type MatchEngine = Exclude<
+  Awaited<ReturnType<typeof createMatchEngine>>,
+  Error
+>;

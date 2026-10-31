@@ -1,0 +1,13 @@
+exe_sha256 18a1eb2e67ffddffa8e3a70b68331c98cbb6c4d93c4f26dbdb7c14ecd393e46b @run
+exe_origin 9f62dda0004756af469d4845883f779e76ce02de3954ff72cfd1b5deaa40a329 T-001-static-unpack-of-botzin.gll @run
+command trace-capture capture synthetic-fixture @run
+environment DISPLAY=:0 @run
+proton GE-Proton10-34 @run
+input_notes synthetic fixture: no game was run; values are invented @run
+weapon_fallback none @run
+writes 1 @run
+write 0x01d44080 53696e676c6543616e6e6f6e2e6571756970506c61796572282470293b24702e6d6f756e74496d6167652853696e676c6543616e6e6f6e496d6167652c30293b 12 Con::evaluate equip SingleCannon and mount its image on every bot @run
+effect 1 0x04297c50 SingleCannon.equipPlayer @script:base/server/weapons/singlecannon.cs:84
+effect 1 0x04297c50 mountImage(SingleCannonImage,0) @script:base/server/weapons/singlecannon.cs:84
+effect 1 0x0429a1b0 SingleCannon.equipPlayer @script:base/server/weapons/singlecannon.cs:84
+effect 1 0x0429a1b0 mountImage(SingleCannonImage,0) @script:base/server/weapons/singlecannon.cs:84

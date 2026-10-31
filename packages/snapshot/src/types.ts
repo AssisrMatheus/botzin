@@ -1,0 +1,151 @@
+// TypeScript form of the render snapshot, the same document `packages/game-schema` generates
+// `schema/snapshot.schema.json` from (`RenderSnapshot`, schema v3). Numbers are f32 values held in doubles.
+
+/** One client's line on the scoreboard. */
+export type ClientScoreView = {
+  readonly id: number;
+  readonly kills: number;
+  readonly score: number;
+  readonly team: number;
+};
+
+/** Entity kinds the MVP draws. */
+export type EntityKind = 'bot' | 'projectile';
+
+/** One entity's transforms at the previous and the latest tick. */
+export type EntityView = {
+  readonly corrected: boolean;
+  readonly curr: Pose;
+  readonly defId: string;
+  /** Schema v3: a bot's remaining health (`maxDamage - damage`); 0 for a projectile. */
+  readonly health: number;
+  readonly id: number;
+  /** Schema v2: the state of the mounted weapon's image, or null. */
+  readonly imageState: ImageStateName | null;
+  readonly kind: EntityKind;
+  readonly life: Life;
+  /** Schema v3: the bot definition's `maxDamage`; 0 for a projectile. */
+  readonly maxHealth: number;
+  /** Schema v2: the mounted weapon's content key, or null. */
+  readonly mountedWeapon: null | string;
+  /** Schema v4: a bot's shape name, the text of its nameplate (`nameBase (slot + 1)`); empty for a projectile. */
+  readonly name: string;
+  readonly opacity: number;
+  readonly prev: Pose;
+  readonly team: null | number;
+};
+
+/** One effect or message, tagged with its tick. */
+export type EventView = {
+  readonly confirmed: boolean;
+  readonly event: GameEvent;
+  readonly id: number;
+  readonly tick: number;
+};
+
+/** Effects and messages, tagged by `kind`. */
+export type GameEvent =
+  | {
+      readonly amount: number;
+      readonly botId: number;
+      readonly damageType: string;
+      readonly kind: 'damaged';
+    }
+  | {
+      readonly botId: number;
+      readonly killerClient: null | number;
+      readonly kind: 'killed';
+    }
+  | {
+      readonly botId: number;
+      readonly kind: 'shotFired';
+      readonly weaponId: string;
+    }
+  | {
+      readonly botId: number;
+      readonly kind: 'spawned';
+      readonly position: Vec3;
+    }
+  | {
+      readonly clientId: number;
+      readonly kind: 'turnStarted';
+      readonly turnNum: number;
+      readonly turnTimeMs: number;
+    }
+  | { readonly kind: 'clockWarning' }
+  | {
+      readonly kind: 'explosion';
+      readonly position: Vec3;
+      readonly weaponId: string;
+    }
+  | { readonly kind: 'gameOver'; readonly winnerTeam: number }
+  | { readonly kind: 'windChanged'; readonly speed: number };
+
+/** Heads-up display values. */
+export type HudView = {
+  readonly ammo: null | number;
+  readonly clients: readonly ClientScoreView[];
+  readonly clockRemainingMs: null | number;
+  readonly maxTrajectory: number;
+  readonly phase: TurnPhase;
+  readonly power: number;
+  readonly roundLimit: number;
+  readonly roundNum: number;
+  readonly scoreLimit: number;
+  readonly teamScores: readonly [number, number];
+  readonly turnClient: null | number;
+  readonly turnNum: number;
+  readonly windDirection: Vec3;
+  readonly windSpeed: number;
+  readonly winnerTeam: null | number;
+};
+
+/** States of a weapon image's state machine. */
+export type ImageStateName =
+  | 'activate'
+  | 'dryFire'
+  | 'fire'
+  | 'moving'
+  | 'noAmmo'
+  | 'power'
+  | 'preactivate'
+  | 'ready'
+  | 'reload'
+  | 'startFire';
+
+/** Damage state of a bot. */
+export type Life = 'alive' | 'dead' | 'destroyed' | 'parked';
+
+/** Position and orientation. */
+export type Pose = {
+  readonly pitch: number;
+  readonly position: Vec3;
+  readonly yaw: number;
+};
+
+/** One frame's snapshot. */
+export type RenderSnapshot = {
+  readonly alpha: number;
+  readonly camera: { readonly follow: null | number };
+  readonly cancelledEvents: readonly number[];
+  readonly confirmedTick: number;
+  readonly entities: readonly EntityView[];
+  readonly events: readonly EventView[];
+  readonly hud: HudView;
+  readonly schemaVersion: number;
+  readonly simMs: number;
+  readonly tick: number;
+};
+
+/** Turn phases. */
+export type TurnPhase =
+  | 'active'
+  | 'ending'
+  | 'flying'
+  | 'over'
+  | 'pending'
+  | 'releasing'
+  | 'starting';
+
+/** A point or vector in Torque world units. */
+export type Vec3 = readonly [number, number, number];

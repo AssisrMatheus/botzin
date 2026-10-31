@@ -1,0 +1,71 @@
+//! The original's files the importer reads, loaded once into memory.
+
+use std::collections::BTreeMap;
+use std::fs;
+use std::path::Path;
+
+use crate::error::ImportError;
+
+/// Decompiled scripts and the mission file, relative to `work/scripts/decompiled`.
+pub const SCRIPT_PATHS: [&str; 12] = [
+    "base/main.cs",
+    "base/missionList.cs",
+    "base/server/clientConnection.cs",
+    "base/server/fxdata.cs",
+    "base/server/game.cs",
+    "base/server/gamelobby.cs",
+    "base/server/player.cs",
+    "base/server/radiusDamage.cs",
+    "base/server/weapon.cs",
+    "base/server/weapons/assaultrifle.cs",
+    "base/server/weapons/singlecannon.cs",
+    "base/data/missions/world_1.mis",
+];
+
+/// Everything the importer reads: script texts by path and the unpacked executable's bytes.
+#[derive(Clone, Debug, Default)]
+pub struct Sources {
+    /// Script and mission texts by path relative to the scripts root.
+    pub files: BTreeMap<String, String>,
+    /// `work/unpacked/botzin.patch.exe`.
+    pub exe: Vec<u8>,
+}
+
+impl Sources {
+    /// The text of `path`.
+    ///
+    /// # Errors
+    ///
+    /// If it was not loaded.
+    pub fn text(&self, path: &str) -> Result<&str, ImportError> {
+        self.files
+            .get(path)
+            .map(String::as_str)
+            .ok_or_else(|| ImportError::MissingSource(path.to_owned()))
+    }
+
+    /// Reads the scripts under `scripts_root` and the executable at `exe_path`.
+    ///
+    /// # Errors
+    ///
+    /// If a file is missing or unreadable.
+    pub fn load(scripts_root: &Path, exe_path: &Path) -> Result<Self, ImportError> {
+        let mut files = BTreeMap::new();
+        for path in SCRIPT_PATHS {
+            let full = scripts_root.join(path);
+            let bytes = fs::read(&full).map_err(|source| ImportError::Io {
+                path: full.display().to_string(),
+                source,
+            })?;
+            let _previous = files.insert(
+                path.to_owned(),
+                String::from_utf8_lossy(&bytes).into_owned(),
+            );
+        }
+        let exe = fs::read(exe_path).map_err(|source| ImportError::Io {
+            path: exe_path.display().to_string(),
+            source,
+        })?;
+        Ok(Self { files, exe })
+    }
+}
