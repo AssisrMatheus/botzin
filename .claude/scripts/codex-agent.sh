@@ -189,13 +189,13 @@ cmd_cancel() {
   echo "cancelled $1"
 }
 
-# Owner, 2026-10-31: Codex hit the workspace spend cap, so pick returns sonnet only. Set CODEX_AGENT_PICK=random to
-# restore the coin flip (or =codex to force Codex) once the cap is raised.
+# Coin flip between Codex and Sonnet. CODEX_AGENT_PICK=codex or =sonnet forces one (for example while Codex is
+# over its spend cap).
 cmd_pick() {
-  case "${CODEX_AGENT_PICK:-sonnet}" in
-    random) ((RANDOM % 2)) && echo codex || echo sonnet ;;
+  case "${CODEX_AGENT_PICK:-random}" in
     codex) echo codex ;;
-    *) echo sonnet ;;
+    sonnet) echo sonnet ;;
+    *) ((RANDOM % 2)) && echo codex || echo sonnet ;;
   esac
 }
 
@@ -210,7 +210,7 @@ codex-agent.sh wait <name> [timeout-s]                                         b
 codex-agent.sh result <name>                                                   final message of the last turn
 codex-agent.sh log <name> [lines]                                              raw JSONL events
 codex-agent.sh cancel <name>                                                   stop a running turn
-codex-agent.sh pick                                                            sonnet (CODEX_AGENT_PICK=random|codex to change)
+codex-agent.sh pick                                                            codex or sonnet, at random (CODEX_AGENT_PICK=codex|sonnet forces one)
 
 Codex always runs with --dangerously-bypass-approvals-and-sandbox (--yolo).
 Every brief and message gets a footer asking Codex to keep working until the scope is done and to end with

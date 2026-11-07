@@ -148,8 +148,8 @@ read-only by instruction only.
 ### Sonnet or Codex
 
 `re-analyst` work goes either to the Sonnet subagent or to a Codex agent. The user may name one; otherwise pick
-with `.claude/scripts/codex-agent.sh pick` and say which you got. Since 2026-10-31 (Codex spend cap) `pick` returns
-`sonnet` unless `CODEX_AGENT_PICK=random` or `=codex` is set (owner rule, until the cap is raised). Both get the same brief: the task file, the
+with `.claude/scripts/codex-agent.sh pick` (a coin flip; `CODEX_AGENT_PICK=codex` or `=sonnet` forces one) and say
+which you got. Both get the same brief: the task file, the
 invariants that apply, the evidence rules, and the exact scope. Codex reads this `AGENTS.md` on its own and has the
 `rea` MCP server registered. Start a Codex brief with "Act as the `re-analyst` agent in `.codex/agents/re-analyst.toml`." so it takes the role
 itself rather than spawning a child agent. You review either one's output the same way before it lands.
