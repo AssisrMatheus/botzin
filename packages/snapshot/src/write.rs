@@ -53,6 +53,7 @@ fn put_entity(
     let content = match entity.kind {
         EntityKind::Bot => index.bot(&entity.def_id),
         EntityKind::Projectile => index.weapon(&entity.def_id),
+        EntityKind::Item => index.item(&entity.def_id),
     }
     .ok_or_else(|| WriteError::UnknownKey(entity.def_id.clone()))?;
     let weapon = match &entity.mounted_weapon {

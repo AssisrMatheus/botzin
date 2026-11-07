@@ -54,7 +54,7 @@ pub(crate) fn speed_modifier(content: &ContentPack, state: &MatchState, client_i
 ///
 /// Steps in order, each through the verified reference [`crate::damage_model`] (T-038):
 /// 1. a bot that is not alive, or an amount of 0 or less, is ignored (`:1238`);
-/// 2. with a source client, `x STMod` of the source (`:1249`; `DoubleDamage` is out of the MVP);
+/// 2. with a source client, `x STMod` of the source (`:1249`; `DoubleDamage` is [`apply_damage_double`]);
 /// 3. `/ HTMod` of the target's client (`:1253`; shield drones are out of the MVP);
 /// 4. the result passes `"%g"` (six digits) on its way to the engine call, is recorded as the last hit
 ///    (`:1272 "%obj.lastDmg[amount] = %damage"`) and applied (`:1279 "%obj.applyDamage(%damage)"`);
@@ -78,6 +78,42 @@ pub fn apply_damage(
     damage_type: &str,
     kind: DamageKind,
 ) -> Result<(), SimError> {
+    apply_damage_double(
+        state,
+        ctx,
+        now,
+        bot_id,
+        source_client,
+        false,
+        amount,
+        damage_type,
+        kind,
+    )
+}
+
+/// [`apply_damage`] for a source whose `Player` holds `DoubleDamage` (`script:base/server/player.cs:1245
+/// "if (%player.getInventory(\"DoubleDamage\") > 0.0)"`, `:1246 "%damage *= 2.0"`): `double_damage` is that test,
+/// made by the caller from the shooter's inventory ([`crate::field_items::has_double_damage`]). Only a source with
+/// a `Player` and a `client` (a projectile) can have it; the booby trap's source is an `Item`, which has neither.
+///
+/// # Errors
+///
+/// [`SimError`] when the bot, its client or its definition is not in the state or content.
+#[expect(
+    clippy::too_many_arguments,
+    reason = "one cited script call: (obj, source, amount, type) plus the simulation context and the source's inventory test"
+)]
+pub fn apply_damage_double(
+    state: &mut MatchState,
+    ctx: &mut Ctx<'_>,
+    now: SimMs,
+    bot_id: u32,
+    source_client: Option<u8>,
+    double_damage: bool,
+    amount: f64,
+    damage_type: &str,
+    kind: DamageKind,
+) -> Result<(), SimError> {
     let content = ctx.content;
     let target = bot(state, bot_id).ok_or(SimError::Dangling {
         kind: "bot",
@@ -91,7 +127,7 @@ pub fn apply_damage(
     let armour = Armour {
         source_st_mod: source_client
             .map(|source| modifier(content, state, source, |attributes| attributes.st)),
-        double_damage: false,
+        double_damage,
         target_ht_mod: modifier(content, state, target.client_id, |attributes| attributes.ht),
         shield: Shield::None,
         decoy: false,

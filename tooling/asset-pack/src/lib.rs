@@ -37,7 +37,13 @@ pub use report::Summary;
 /// The MVP mission: its name and its file in the decompiled scripts.
 pub const MISSION: (&str, &str) = ("world_1", "base/data/missions/world_1.mis");
 /// The MVP datablock roots: the bot and the weapon item.
-pub const DATABLOCKS: [&str; 2] = ["Bot01Shape", "SingleCannon"];
+pub const DATABLOCKS: [&str; 5] = [
+    "Bot01Shape",
+    "SingleCannon",
+    "BoobyTrap",
+    "DoubleDamage",
+    "HealthPack",
+];
 /// The content pack whose statics the mission must match, relative to the repository root.
 pub const FIXTURE: &str = "packages/game-schema/fixtures/content.mvp.json";
 

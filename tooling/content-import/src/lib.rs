@@ -21,6 +21,7 @@ pub mod convert;
 pub mod diff;
 pub mod error;
 pub mod exe;
+pub mod field_items;
 pub mod items;
 pub mod mission;
 pub mod rules;
@@ -192,6 +193,7 @@ pub fn import(sources: &Sources) -> Result<Imported, ImportError> {
     for stem in MVP_MAPS {
         let _previous = maps.insert(stem.to_owned(), mission::map(&mut importer, stem)?);
     }
+    let field_items = field_items::field_items(&mut importer)?;
     Ok(Imported {
         content: ContentPack {
             schema_version: SCHEMA_VERSION,
@@ -200,6 +202,7 @@ pub fn import(sources: &Sources) -> Result<Imported, ImportError> {
             bots,
             weapons,
             maps,
+            field_items,
         },
         facts: importer.facts,
     })

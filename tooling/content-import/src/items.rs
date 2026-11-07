@@ -162,6 +162,7 @@ pub fn bot(imp: &mut Importer<'_>, class: &str) -> Result<BotDef, ImportError> {
         max_side_speed: to_f32(read("maxSideSpeed")?),
         min_impact_speed: to_f32(read("minImpactSpeed")?),
         speed_damage_scale: to_f32(read("speedDamageScale")?),
+        repair_rate: to_f32(read("repairRate")?),
         bounding_box: vec3(&bounding_box)?,
     };
     let max_damage = inherited(&chain, "maxDamage")?.number("maxDamage")?;

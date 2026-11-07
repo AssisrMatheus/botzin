@@ -10,6 +10,7 @@
         "maxForwardSpeed": 5.6,
         "maxSideSpeed": 2,
         "minImpactSpeed": 45,
+        "repairRate": 100,
         "runForce": 3840,
         "speedDamageScale": 0.4
       },
@@ -28,6 +29,65 @@
     }
   },
   "contentVersion": "mvp-1",
+  "fieldItems": {
+    "boobyTrap": {
+      "damage": 40,
+      "deleteAfterMs": 500,
+      "impulse": 2400,
+      "radius": 2
+    },
+    "defs": {
+      "BoobyTrap": {
+        "boxMax": [0.5826461, 0.55413, 1.9661068],
+        "boxMin": [-0.5826461, -0.55412996, 5.1695423e-8],
+        "effect": "boobyTrap",
+        "elasticity": 0.2,
+        "friction": 0.6,
+        "shapePath": "~/data/shapes/scene/itempack_g2.dts"
+      },
+      "DoubleDamage": {
+        "boxMax": [0.5826461, 0.55413, 1.9661068],
+        "boxMin": [-0.5826461, -0.55412996, 5.1695423e-8],
+        "effect": "doubleDamage",
+        "elasticity": 0.2,
+        "friction": 0.6,
+        "shapePath": "~/data/shapes/scene/itempack_g2.dts"
+      },
+      "HealthPack": {
+        "boxMax": [0.5826461, 0.55413, 1.9661068],
+        "boxMin": [-0.5826461, -0.55412996, 5.1695423e-8],
+        "effect": "healthPack",
+        "elasticity": 0.2,
+        "friction": 0.6,
+        "shapePath": "~/data/shapes/scene/itempack_g2.dts"
+      }
+    },
+    "doubleDamageMax": 10,
+    "healthPackRepair": 25,
+    "maxItems": 4,
+    "odds": [
+      {
+        "item": "BoobyTrap",
+        "probability": 0.2
+      },
+      {
+        "item": "DoubleDamage",
+        "probability": 0.2
+      },
+      {
+        "item": "HealthPack",
+        "probability": 0.6
+      }
+    ],
+    "physics": {
+      "atRestTicks": 64,
+      "atRestVelocity": 0.15,
+      "drag": 0.5,
+      "gravity": -20
+    },
+    "spawnOffset": 1.5,
+    "spawnRetries": 4
+  },
   "maps": {
     "world_1": {
       "dbIndex": 1,

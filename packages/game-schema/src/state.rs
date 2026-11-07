@@ -50,6 +50,9 @@ pub struct MatchState {
     pub bots: Vec<BotState>,
     /// Projectiles in flight.
     pub projectiles: Vec<ProjectileState>,
+    /// Field items on the map; `$Game::NumItems` is the length (T-145).
+    #[serde(default)]
+    pub items: Vec<FieldItemState>,
     /// Next entity id to assign; ids are never reused within a match.
     pub next_entity_id: u32,
 }
@@ -71,6 +74,9 @@ pub struct RngState {
     pub team_mix: u32,
     /// Draws taken by the tie verdict.
     pub verdict: u32,
+    /// Draws taken by `respawnItems` and `getItemSpawnPoint` (T-145).
+    #[serde(default)]
+    pub items: u32,
 }
 
 /// Lobby options.
@@ -309,6 +315,9 @@ pub struct BotState {
     pub recover_ticks: u32,
     /// `Player::mReversePending` (`+0x8dc`): ticks of the reverse recovery that follows `recoverTicks`.
     pub reverse_pending: u32,
+    /// `ShapeBase::mRepairReserve`: damage `applyRepair` queued and `processTick` has not yet taken off (T-145).
+    #[serde(default)]
+    pub repair_reserve: f32,
     /// `Player::mJumpDelay` (`+0x878`): ticks until the next jump is allowed.
     pub jump_delay: u32,
     /// `Player::mJumpSurfaceLastContact` (`+0x88c`): ticks since the bot last touched a jump surface.
@@ -559,4 +568,29 @@ pub struct ProjectileState {
     pub exploded_at_ms: Option<SimMs>,
     /// The turn waits for this projectile.
     pub follow: bool,
+}
+
+/// A field item: an `Item` object created by `respawnItems` (`script:base/server/game.cs:1564`), non-static, so it
+/// falls to the ground and is deleted when picked up (T-145).
+#[derive(Clone, Debug, Deserialize, JsonSchema, PartialEq, Serialize)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
+pub struct FieldItemState {
+    /// Entity id.
+    pub id: u32,
+    /// When `respawnItems` made it: its fade-in (`startFade("500", "100", "0")`) counts from here.
+    pub created_at_ms: SimMs,
+    /// Key in `ContentPack.field_items.defs`.
+    pub item: String,
+    /// Position of the shape's origin (the bottom of its box).
+    pub position: Vec3,
+    /// Velocity.
+    pub velocity: Vec3,
+    /// `Item::mAtRest`: the engine skips resting items.
+    pub at_rest: bool,
+    /// `Item::mAtRestCounter`.
+    pub at_rest_counter: u32,
+    /// `%obj.picked` of a `BoobyTrap`: it has gone off and cannot be picked again.
+    pub picked: bool,
+    /// When the item is deleted (`%obj.schedule("500", delete)`), or `null`.
+    pub delete_at_ms: Option<SimMs>,
 }

@@ -143,6 +143,37 @@ fn entities(view: &View<'_>) -> Vec<EntityView> {
             name: String::new(),
         });
     }
+    // Field items (T-145): still, so `prev` is the item's own earlier position when it fell this tick.
+    for current in &view.curr.items {
+        let before = view
+            .prev
+            .items
+            .iter()
+            .find(|candidate| candidate.id == current.id)
+            .unwrap_or(current);
+        let pose = |item: &botzin_game_schema::state::FieldItemState| Pose {
+            position: item.position,
+            yaw: 0.0,
+            pitch: 0.0,
+        };
+
+        out.push(EntityView {
+            id: current.id,
+            kind: EntityKind::Item,
+            def_id: current.item.clone(),
+            prev: pose(before),
+            curr: pose(current),
+            corrected: false,
+            life: Life::Alive,
+            opacity: crate::field_items::item_opacity(current, now_ms),
+            team: None,
+            mounted_weapon: None,
+            image_state: None,
+            health: 0.0,
+            max_health: 0.0,
+            name: String::new(),
+        });
+    }
     out
 }
 

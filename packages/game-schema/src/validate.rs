@@ -78,6 +78,18 @@ pub fn validate_content(content: &ContentPack) -> Result<(), Vec<ValidationError
         "/ruleset/aim",
         "needs 3 mission types",
     );
+    for (i, odds) in content.field_items.odds.iter().enumerate() {
+        c.check(
+            content.field_items.defs.contains_key(&odds.item),
+            &format!("/fieldItems/odds/{i}/item"),
+            "unknown field item",
+        );
+    }
+    c.check(
+        !content.field_items.odds.is_empty(),
+        "/fieldItems/odds",
+        "needs at least one entry",
+    );
     c.check(
         rules.wind.min_speed <= rules.wind.max_speed,
         "/ruleset/wind",
@@ -295,6 +307,29 @@ fn check_entities(
             "id used by a bot",
         );
     }
+    for (i, item) in state.items.iter().enumerate() {
+        let at = format!("/items/{i}");
+        c.check(
+            content.field_items.defs.contains_key(&item.item),
+            &format!("{at}/item"),
+            "unknown field item",
+        );
+        c.check(
+            item.id < state.next_entity_id,
+            &format!("{at}/id"),
+            "not below nextEntityId",
+        );
+        c.check(
+            !bot_ids.contains(&item.id) && !state.projectiles.iter().any(|p| p.id == item.id),
+            &format!("{at}/id"),
+            "id used by a bot or projectile",
+        );
+    }
+    c.check(
+        u32::try_from(state.items.len()).is_ok_and(|count| count <= content.field_items.max_items),
+        "/items",
+        "more than maxItems",
+    );
     if let Some(followed) = state.turn.followed_projectile {
         c.check(
             state.projectiles.iter().any(|p| p.id == followed),
@@ -328,6 +363,7 @@ pub fn validate_snapshot(
         let known = match entity.kind {
             EntityKind::Bot => content.bots.contains_key(&entity.def_id),
             EntityKind::Projectile => content.weapons.contains_key(&entity.def_id),
+            EntityKind::Item => content.field_items.defs.contains_key(&entity.def_id),
         };
         c.check(
             known,

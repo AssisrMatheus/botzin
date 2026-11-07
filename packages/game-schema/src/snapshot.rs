@@ -45,7 +45,7 @@ pub struct EntityView {
     pub id: u32,
     /// What it is.
     pub kind: EntityKind,
-    /// Content key: a bot key for bots, a weapon key for projectiles.
+    /// Content key: a bot key for bots, a weapon key for projectiles, a field-item key for items.
     pub def_id: String,
     /// Transform at `tick − 1`.
     pub prev: Pose,
@@ -83,6 +83,8 @@ pub enum EntityKind {
     Bot,
     /// A projectile.
     Projectile,
+    /// A field item (T-145); `defId` is a key of `field_items.defs`.
+    Item,
 }
 
 /// Position and orientation.

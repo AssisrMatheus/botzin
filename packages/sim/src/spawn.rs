@@ -141,13 +141,41 @@ pub(crate) fn terrain_level(
     offset: f32,
     check_empty: bool,
 ) -> Option<Vec3> {
+    terrain_level_on(
+        state,
+        ctx,
+        map,
+        centre,
+        radius,
+        offset,
+        check_empty,
+        Stream::Spawn,
+    )
+}
+
+/// [`terrain_level`] drawing from `stream`: the script is the same function whoever calls it, and the sim keeps one
+/// random stream per rule that draws (ADR 0011), so `getItemSpawnPoint` uses [`Stream::Items`].
+#[expect(
+    clippy::too_many_arguments,
+    reason = "the script function's four arguments plus the state, context, map and stream"
+)]
+pub(crate) fn terrain_level_on(
+    state: &mut MatchState,
+    ctx: &Ctx<'_>,
+    map: &MapDef,
+    centre: Vec3,
+    radius: f32,
+    offset: f32,
+    check_empty: bool,
+    stream: Stream,
+) -> Option<Vec3> {
     let rules = &ctx.content.ruleset.spawn;
     let [cx, cy, cz] = centre;
 
     for _ in 0..rules.max_retries {
         let span = truncated(radius * 2.0);
-        let dx = rng::range(&mut state.rng, Stream::Spawn, 0, span);
-        let dy = rng::range(&mut state.rng, Stream::Spawn, 0, span);
+        let dx = rng::range(&mut state.rng, stream, 0, span);
+        let dy = rng::range(&mut state.rng, stream, 0, span);
         // `getRandom(%rad * 2.0)` is an integer draw; minus the radius, floored.
         let x = cx + floor_f32(f64::from(i32::try_from(dx).unwrap_or(0)) - f64::from(radius));
         let y = cy + floor_f32(f64::from(i32::try_from(dy).unwrap_or(0)) - f64::from(radius));

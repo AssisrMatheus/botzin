@@ -138,6 +138,11 @@
           "description": "A projectile.",
           "type": "string",
           "const": "projectile"
+        },
+        {
+          "description": "A field item (T-145); `defId` is a key of `field_items.defs`.",
+          "type": "string",
+          "const": "item"
         }
       ]
     },
@@ -154,7 +159,7 @@
           "$ref": "#/$defs/Pose"
         },
         "defId": {
-          "description": "Content key: a bot key for bots, a weapon key for projectiles.",
+          "description": "Content key: a bot key for bots, a weapon key for projectiles, a field-item key for items.",
           "type": "string"
         },
         "health": {

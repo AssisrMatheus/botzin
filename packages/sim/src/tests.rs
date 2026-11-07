@@ -4,6 +4,7 @@
 mod action_thread;
 mod delete;
 mod ffi;
+mod field_items;
 mod harness;
 mod hazards;
 mod image_moving;

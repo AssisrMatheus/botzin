@@ -21,6 +21,8 @@ pub enum Stream {
     TeamMix,
     /// The winner coin flip when score, kills and team size tie.
     Verdict,
+    /// `respawnItems` and `getItemSpawnPoint`: the drop sphere, the jitter and the kind roll (T-145).
+    Items,
 }
 
 /// A distinct constant per stream, mixed into the key so streams never share draws.
@@ -31,6 +33,7 @@ const fn stream_id(stream: Stream) -> u64 {
         Stream::TurnOrder => 3,
         Stream::TeamMix => 4,
         Stream::Verdict => 5,
+        Stream::Items => 6,
     }
 }
 
@@ -58,6 +61,7 @@ const fn counter_mut(rng: &mut RngState, stream: Stream) -> &mut u32 {
         Stream::TurnOrder => &mut rng.turn_order,
         Stream::TeamMix => &mut rng.team_mix,
         Stream::Verdict => &mut rng.verdict,
+        Stream::Items => &mut rng.items,
     }
 }
 
@@ -103,6 +107,7 @@ mod tests {
             turn_order: 0,
             team_mix: 0,
             verdict: 0,
+            items: 0,
         }
     }
 

@@ -14,9 +14,10 @@ const STATIC_MODELS = `${ROOT}work/converted/data/shapes/scene`;
 const STATIC_SHAPES = `${ROOT}work/assets/data/shapes/scene`;
 const STATIC_SHAPE_URL =
   /^\/shapes\/(alientree|moai|ribon|skull|woodbridge|woodbridge2)\.dts$/;
+// T-145: `itempack_g2` is the shape of the field items (`BoobyTrap`, `DoubleDamage`, `HealthPack`).
 // T-110: the dirigible actor and the `outdoorflash` static shape are scene objects beside the statics.
 const STATIC_URL =
-  /^\/(alientree|dirigible|moai|outdoor|ribon|skull|woodbridge|woodbridge2)\.ktx2\.glb$/;
+  /^\/(alientree|dirigible|itempack_g2|moai|outdoor|ribon|skull|woodbridge|woodbridge2)\.ktx2\.glb$/;
 // T-110: the Rust movie module and the decoded `dirigible2.mv` (`asset-headers movie`).
 const MOVIE_WASM = `${ROOT}packages/movie/dist/botzin_movie.wasm`;
 const MOVIE_JSON = `${ROOT}work/converted/data/movies/dirigible2.json`;

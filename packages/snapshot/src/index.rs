@@ -14,6 +14,8 @@ pub struct ContentIndex {
     pub(crate) bots: Vec<String>,
     /// Sorted keys of `ContentPack.weapons`.
     pub(crate) weapons: Vec<String>,
+    /// Sorted keys of `ContentPack.field_items.defs`.
+    pub(crate) items: Vec<String>,
 }
 
 /// The two maps of a content document whose keys the index needs; every other field is ignored.
@@ -23,6 +25,16 @@ struct Keys {
     bots: BTreeMap<String, Value>,
     /// `weapons`, values unused.
     weapons: BTreeMap<String, Value>,
+    /// `fieldItems`, of which only `defs` is read.
+    #[serde(rename = "fieldItems")]
+    field_items: FieldItemKeys,
+}
+
+/// The `defs` map of a content document's `fieldItems`.
+#[derive(Deserialize)]
+struct FieldItemKeys {
+    /// `fieldItems.defs`, values unused.
+    defs: BTreeMap<String, Value>,
 }
 
 impl ContentIndex {
@@ -32,6 +44,7 @@ impl ContentIndex {
         Self {
             bots: pack.bots.keys().cloned().collect(),
             weapons: pack.weapons.keys().cloned().collect(),
+            items: pack.field_items.defs.keys().cloned().collect(),
         }
     }
 
@@ -45,12 +58,20 @@ impl ContentIndex {
         Ok(Self {
             bots: keys.bots.into_keys().collect(),
             weapons: keys.weapons.into_keys().collect(),
+            items: keys.field_items.defs.into_keys().collect(),
         })
     }
 
     /// Position of a bot key.
     pub(crate) fn bot(&self, key: &str) -> Option<usize> {
         self.bots
+            .binary_search_by(|probe| probe.as_str().cmp(key))
+            .ok()
+    }
+
+    /// Position of a field-item key.
+    pub(crate) fn item(&self, key: &str) -> Option<usize> {
+        self.items
             .binary_search_by(|probe| probe.as_str().cmp(key))
             .ok()
     }

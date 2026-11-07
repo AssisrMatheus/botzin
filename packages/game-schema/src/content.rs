@@ -26,6 +26,8 @@ pub struct ContentPack {
     pub weapons: BTreeMap<String, WeaponDef>,
     /// Map definitions keyed by mission file stem (`world_1`).
     pub maps: BTreeMap<String, MapDef>,
+    /// Items that spawn on the field between turns (`respawnItems`, `item.cs`; T-145).
+    pub field_items: FieldItems,
 }
 
 /// Match rules (`base/server/game.cs`, `gamelobby.cs`, `player.cs`, `radiusDamage.cs`).
@@ -303,6 +305,8 @@ pub struct ArmorDef {
     pub min_impact_speed: f32,
     /// Impact damage per unit of speed.
     pub speed_damage_scale: f32,
+    /// `repairRate`: most damage `ShapeBase::processTick` takes off per tick from the repair reserve (T-145).
+    pub repair_rate: f32,
     /// Collision box size.
     pub bounding_box: Vec3,
 }
@@ -518,4 +522,102 @@ pub struct TsStatic {
     pub rotation: [f32; 4],
     /// Scale per axis.
     pub scale: Vec3,
+}
+
+/// The field items of `base/server/item.cs` and their spawner `respawnItems` (T-145).
+///
+/// Drones and the decoy producer are not here: they exist only for a client that enabled `RepairDrone`,
+/// `ShieldDrone`, `RepairDroneG2`, `ShieldDroneG2` or `DecoyProducer` in the lobby, which the MVP has no screen
+/// for (`docs/research/match-rules.md`, "Field items, drones and decoys (T-145)").
+#[derive(Clone, Debug, Deserialize, JsonSchema, PartialEq, Serialize)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
+pub struct FieldItems {
+    /// `$Game::MaxItems`: `respawnItems` adds nothing while this many exist.
+    pub max_items: u32,
+    /// Tries of `getItemSpawnPoint` to find a point in a drop sphere.
+    pub spawn_retries: u32,
+    /// `getTerrainLevel`'s `%offset` for an item: how high above the ground the item starts.
+    pub spawn_offset: f32,
+    /// The kind roll of `respawnItems`, in script order: the first entry whose probability is at least the
+    /// remaining roll wins, and each miss subtracts its probability.
+    pub odds: Vec<FieldItemOdds>,
+    /// `Item::updateVelocity` and `updatePos` constants of the engine.
+    pub physics: FieldItemPhysics,
+    /// `HealthPack::onPickup`: `applyRepair` amount.
+    pub health_pack_repair: f32,
+    /// `BoobyTrap::onPickup`: the `radiusDamage` call and the delete delay.
+    pub booby_trap: BoobyTrapRules,
+    /// `maxInv[DoubleDamage]` of the bot's `PlayerData`: pickups stop at this count.
+    pub double_damage_max: u16,
+    /// The datablocks, keyed by item name.
+    pub defs: BTreeMap<String, FieldItemDef>,
+}
+
+/// One entry of the kind roll of `respawnItems`.
+#[derive(Clone, Debug, Deserialize, JsonSchema, PartialEq, Serialize)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
+pub struct FieldItemOdds {
+    /// Key in [`FieldItems::defs`].
+    pub item: String,
+    /// `%itemProb`.
+    pub probability: f32,
+}
+
+/// Rigid-body constants of a non-static `Item` (`vendor/tge14` `item.cc`; `HYPOTHESIS`: the shipped engine matches
+/// stock).
+#[derive(Clone, Copy, Debug, Deserialize, JsonSchema, PartialEq, Serialize)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
+pub struct FieldItemPhysics {
+    /// `Item::mGravity`, units per second squared.
+    pub gravity: f32,
+    /// `ItemData::drag`.
+    pub drag: f32,
+    /// `sAtRestVelocity`: the speed under which a touching item rests.
+    pub at_rest_velocity: f32,
+    /// `Item::csmAtRestTimer`: ticks a resting item sleeps before it is simulated again.
+    pub at_rest_ticks: u32,
+}
+
+/// `BoobyTrap::onPickup`.
+#[derive(Clone, Copy, Debug, Deserialize, JsonSchema, PartialEq, Serialize)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
+pub struct BoobyTrapRules {
+    /// `radiusDamage` radius.
+    pub radius: f32,
+    /// `radiusDamage` damage.
+    pub damage: f32,
+    /// `radiusDamage` impulse.
+    pub impulse: f32,
+    /// `%obj.schedule("500", delete)`: the item stays (counted, not pickable) this long.
+    pub delete_after_ms: u32,
+}
+
+/// What an item does when a bot touches it (the script function `<Name>::onPickup`).
+#[derive(Clone, Copy, Debug, Deserialize, JsonSchema, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum FieldItemEffect {
+    /// `BoobyTrap::onPickup`: explodes.
+    BoobyTrap,
+    /// `DoubleDamage::onPickup`: `incInventory`.
+    DoubleDamage,
+    /// `HealthPack::onPickup`: `applyRepair`.
+    HealthPack,
+}
+
+/// An `ItemData` datablock of a field item.
+#[derive(Clone, Debug, Deserialize, JsonSchema, PartialEq, Serialize)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
+pub struct FieldItemDef {
+    /// The script function the engine calls on pickup.
+    pub effect: FieldItemEffect,
+    /// `shapeFile`.
+    pub shape_path: String,
+    /// `elasticity`.
+    pub elasticity: f32,
+    /// `friction`.
+    pub friction: f32,
+    /// The shape's bounding box, minimum corner (DTS header), which is the item's object box.
+    pub box_min: Vec3,
+    /// The shape's bounding box, maximum corner.
+    pub box_max: Vec3,
 }

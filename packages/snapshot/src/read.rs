@@ -80,6 +80,7 @@ fn entity(
     let def_id = match kind {
         botzin_game_schema::snapshot::EntityKind::Bot => index.bots.get(content),
         botzin_game_schema::snapshot::EntityKind::Projectile => index.weapons.get(content),
+        botzin_game_schema::snapshot::EntityKind::Item => index.items.get(content),
     }
     .ok_or(ReadError::Code("content index"))?
     .clone();

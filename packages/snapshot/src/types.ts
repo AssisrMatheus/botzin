@@ -10,7 +10,7 @@ export type ClientScoreView = {
 };
 
 /** Entity kinds the MVP draws. */
-export type EntityKind = 'bot' | 'projectile';
+export type EntityKind = 'bot' | 'item' | 'projectile';
 
 /** One entity's transforms at the previous and the latest tick. */
 export type EntityView = {

@@ -224,6 +224,8 @@ pub fn end_turn(state: &mut MatchState, ctx: &mut Ctx<'_>, now: SimMs) -> Result
     }
     process_stage_end(state);
     state.schedules.next_turn = Some(deadline(now, rules.delays_ms.turn_end)?);
+    // `respawnItems()` is the last statement of `endTurn` (`script:base/server/game.cs:339`).
+    crate::field_items::respawn_items(state, ctx, now)?;
     if state.run_stage == RunStage::Running {
         set_phase(state, ctx, now, TurnPhase::Ending);
     }
@@ -372,6 +374,9 @@ pub fn on_projectile_removed(
             action: MiscAction::EndTurn,
         });
     }
+    // `%obj.Player.setInventory("DoubleDamage", "0")` (`script:base/server/weapon.cs:221`): the shot that ends the
+    // turn uses the doubling up.
+    crate::field_items::clear_double_damage(state, removed.owner_bot);
     Ok(())
 }
 
@@ -387,6 +392,11 @@ pub fn end_mission(state: &mut MatchState, ctx: &mut Ctx<'_>, now: SimMs) -> Res
     state.schedules.wind_change = None;
     for projectile in state.projectiles.drain(..) {
         ctx.recycle_text(projectile.weapon_id);
+    }
+    // The mission group is deleted with its items, and `NumItems` restarts at 0 (`script:base/server/game.cs:506
+    // "$Game::NumItems = 0"`).
+    for item in state.items.drain(..) {
+        ctx.recycle_text(item.item);
     }
     state.spawn_use.fill(0);
     for client in &mut state.clients {
@@ -485,6 +495,8 @@ fn restart_bot(
     bot.recovering = false;
     bot.recover_ticks = 0;
     bot.reverse_pending = 0;
+    bot.repair_reserve = 0.0;
+    crate::field_items::clear_double_damage_of(bot);
     bot.jump_delay = 0;
     bot.jump_surface_last_contact = 0;
     bot.jump_surface_normal = [0.0, 0.0, 1.0];

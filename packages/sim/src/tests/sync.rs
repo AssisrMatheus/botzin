@@ -44,7 +44,11 @@ use crate::world::{FlatWorld, MissionAreaWorld, WorldQuery};
 /// Repinned by T-144: `ClientState.player` and `playerNum`, `BotState.slot`, `inLiquid` and `liquidDamageAtMs` are hashed,
 /// and a bot is unarmed at spawn: the scripted clients press tray key 1 (`equip_slot` 0) while their turn is starting,
 /// so the weapon mounts (and its `Activate` timer starts) at turn start instead of tick 0.
-const GOLDEN_HASH_10000: u64 = 0x9458_8ea4_9e97_6bc6;
+/// Repinned by T-145: `MatchState.items`, `RngState.items` and `BotState.repairReserve` are hashed (the same match
+/// with `fieldItems.maxItems` 0, so no item spawns, gives `0xd2c8_f244_0573_b2b6`, not the T-144 hash: the new fields alone move
+/// it), and `respawnItems` now adds an item at the end of every turn until four exist, so the final state holds items
+/// too. No bot touches an item in this match (they never move), so no damage or score changed.
+const GOLDEN_HASH_10000: u64 = 0x9fda_a816_110a_a2fe;
 
 /// A stepper that, on chosen turns, kills the other client's bot when the shot lands: the stand-in for T-047's
 /// damage, deterministic and stateless.
@@ -626,6 +630,7 @@ fn golden_match_tick_allocations() {
     let mut state = reference.initial.clone();
     let mut buffers = crate::tick::TickBuffers::new(256, 256, 128);
     state.projectiles.reserve(32);
+    state.items.reserve(4);
     for client in &mut state.clients {
         client.parked_bots.reserve(client.bots.len());
     }
@@ -734,6 +739,7 @@ fn ballistic_match_tick_allocations() {
     let reference = recorded_match(&content, &world, &BallisticFlight, 10_000, [31, 32]);
     let mut state = reference.initial.clone();
     state.projectiles.reserve(256);
+    state.items.reserve(4);
     for client in &mut state.clients {
         client.parked_bots.reserve(client.bots.len());
     }

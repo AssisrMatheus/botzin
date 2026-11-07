@@ -375,6 +375,9 @@ fn initial_state(
         spawn_use: vec![0; spheres],
         bots: Vec::new(),
         projectiles: Vec::new(),
+        items: Vec::with_capacity(
+            usize::try_from(content.field_items.max_items).unwrap_or_default(),
+        ),
         next_entity_id: 1,
     })
 }
@@ -400,6 +403,7 @@ pub fn start_match(
         turn_order: 0,
         team_mix: 0,
         verdict: 0,
+        items: 0,
     };
 
     let playing_order = build_playing_order(&mut rng_state, clients);

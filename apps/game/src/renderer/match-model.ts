@@ -14,7 +14,8 @@ import {
   Group,
   Mesh,
   Quaternion,
-  SkinnedMesh
+  SkinnedMesh,
+  Texture
 } from 'three/webgpu';
 
 import type { SceneLighting } from './scene-lighting.ts';
@@ -234,6 +235,68 @@ export const loadWeaponModel = async (
   };
 
   return { create, meshCount: shape.meshCount };
+};
+
+/**
+ * Loads the field-item shape (`itempack_g2.dts`, T-145): a template cloned per item. An `Item` is never turned
+ * (`rotate = 0`, `Item::setTransform` keeps a yaw of 0), so its model stands as a bot's does (the same half turn from
+ * the converter's axes to the scene's). `playThread("0", "ambient")` (`item.cs` `onAdd`) loops the shape's `ambient`
+ * sequence.
+ *
+ * The template owns its geometry, materials and textures: `dispose` frees them, and every clone shares them.
+ */
+export const loadItemModel = async (
+  url: string,
+  ktx: KTX2Loader,
+  lighting: SceneLighting
+) => {
+  const shape = await loadShape(url, ktx, lighting);
+
+  /** Makes one item: a holder the shell moves, around a turned copy of the model, with its looping mixer. */
+  const create = () => {
+    const holder = new Group();
+    const pivot = new Group();
+    const model = clone(shape.scene);
+    const mixer = new AnimationMixer(model);
+    const ambient = shape.clip('ambient');
+
+    pivot.rotation.y = Math.PI;
+    pivot.add(model);
+    holder.add(pivot);
+
+    if (ambient !== undefined) {
+      mixer.clipAction(ambient).play();
+    }
+
+    return { holder, mixer };
+  };
+
+  /** Frees the template's GPU resources. */
+  const dispose = () => {
+    shape.scene.traverse((node) => {
+      if (!(node instanceof Mesh)) {
+        return;
+      }
+
+      const mesh = node as Mesh;
+
+      mesh.geometry.dispose();
+
+      for (const material of Array.isArray(mesh.material)
+        ? mesh.material
+        : [mesh.material]) {
+        for (const value of Object.values(material)) {
+          if (value instanceof Texture) {
+            value.dispose();
+          }
+        }
+
+        material.dispose();
+      }
+    });
+  };
+
+  return { create, dispose, meshCount: shape.meshCount };
 };
 
 /** A bot made by {@link loadBotModel}. */

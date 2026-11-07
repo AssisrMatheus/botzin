@@ -23,6 +23,14 @@
       "description": "The content pack this state runs against.",
       "type": "string"
     },
+    "items": {
+      "description": "Field items on the map; `$Game::NumItems` is the length (T-145).",
+      "type": "array",
+      "default": [],
+      "items": {
+        "$ref": "#/$defs/FieldItemState"
+      }
+    },
     "limits": {
       "description": "Limits computed at mission load.",
       "$ref": "#/$defs/MatchLimits"
@@ -487,6 +495,12 @@
           "format": "uint32",
           "minimum": 0
         },
+        "repairReserve": {
+          "description": "`ShapeBase::mRepairReserve`: damage `applyRepair` queued and `processTick` has not yet taken off (T-145).",
+          "type": "number",
+          "format": "float",
+          "default": 0.0
+        },
         "reversePending": {
           "description": "`Player::mReversePending` (`+0x8dc`): ticks of the reverse recovery that follows `recoverTicks`.",
           "type": "integer",
@@ -691,6 +705,79 @@
           "type": "string",
           "const": "environment"
         }
+      ]
+    },
+    "FieldItemState": {
+      "description": "A field item: an `Item` object created by `respawnItems` (`script:base/server/game.cs:1564`), non-static, so it\nfalls to the ground and is deleted when picked up (T-145).",
+      "type": "object",
+      "properties": {
+        "atRest": {
+          "description": "`Item::mAtRest`: the engine skips resting items.",
+          "type": "boolean"
+        },
+        "atRestCounter": {
+          "description": "`Item::mAtRestCounter`.",
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "createdAtMs": {
+          "description": "When `respawnItems` made it: its fade-in (`startFade(\"500\", \"100\", \"0\")`) counts from here.",
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "deleteAtMs": {
+          "description": "When the item is deleted (`%obj.schedule(\"500\", delete)`), or `null`.",
+          "type": ["integer", "null"],
+          "format": "uint32",
+          "minimum": 0
+        },
+        "id": {
+          "description": "Entity id.",
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "item": {
+          "description": "Key in `ContentPack.field_items.defs`.",
+          "type": "string"
+        },
+        "picked": {
+          "description": "`%obj.picked` of a `BoobyTrap`: it has gone off and cannot be picked again.",
+          "type": "boolean"
+        },
+        "position": {
+          "description": "Position of the shape's origin (the bottom of its box).",
+          "type": "array",
+          "items": {
+            "type": "number",
+            "format": "float"
+          },
+          "maxItems": 3,
+          "minItems": 3
+        },
+        "velocity": {
+          "description": "Velocity.",
+          "type": "array",
+          "items": {
+            "type": "number",
+            "format": "float"
+          },
+          "maxItems": 3,
+          "minItems": 3
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "createdAtMs",
+        "item",
+        "position",
+        "velocity",
+        "atRest",
+        "atRestCounter",
+        "picked"
       ]
     },
     "ImageState": {
@@ -1077,6 +1164,13 @@
       "description": "Counter-based random streams: draw `n` of stream `s` is a pure function of `(seed, s, n)`, so a\nrollback restores the counters and replays the same draws.",
       "type": "object",
       "properties": {
+        "items": {
+          "description": "Draws taken by `respawnItems` and `getItemSpawnPoint` (T-145).",
+          "type": "integer",
+          "format": "uint32",
+          "default": 0,
+          "minimum": 0
+        },
         "seed": {
           "description": "Match seed, high and low 32 bits, agreed by the peers before tick 0.",
           "type": "array",

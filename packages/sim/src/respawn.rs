@@ -41,7 +41,8 @@ fn create_bot(
     })?;
     let def_id = owner.bot_def.clone();
     let items = owner.items.clone();
-    let mut inventory = Vec::new();
+    // One more entry than the weapons and their ammo: a picked-up `DoubleDamage` (T-145) joins without allocating.
+    let mut inventory = Vec::with_capacity(items.len() * 2 + 1);
 
     for item in &items {
         let weapon = content
@@ -96,6 +97,7 @@ fn create_bot(
         recovering: false,
         recover_ticks: 0,
         reverse_pending: 0,
+        repair_reserve: 0.0,
         jump_delay: 0,
         jump_surface_last_contact: 0,
         jump_surface_normal: [0.0, 0.0, 1.0],

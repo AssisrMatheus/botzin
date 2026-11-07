@@ -240,6 +240,8 @@ enum Due {
     Remove(u32),
     /// `ShapeBase::setDamageDt` of a bot in lava.
     LiquidDamage(u32),
+    /// `%obj.schedule("500", delete)` of a booby trap that went off.
+    ItemDelete(u32),
 }
 
 impl Due {
@@ -256,13 +258,17 @@ impl Due {
             Self::Destroy(_) => 6,
             Self::Remove(_) => 7,
             Self::LiquidDamage(_) => 8,
+            Self::ItemDelete(_) => 9,
         }
     }
 
     /// The bot an event belongs to, for the last tie-break.
     const fn bot(self) -> u32 {
         match self {
-            Self::Destroy(id) | Self::Remove(id) | Self::LiquidDamage(id) => id,
+            Self::Destroy(id)
+            | Self::Remove(id)
+            | Self::LiquidDamage(id)
+            | Self::ItemDelete(id) => id,
             _ => 0,
         }
     }
@@ -294,6 +300,12 @@ fn earliest(state: &MatchState, limit: SimMs) -> Option<(SimMs, Due)> {
             .into_iter()
             .flatten()
         }))
+        .chain(
+            state
+                .items
+                .iter()
+                .filter_map(|item| item.delete_at_ms.map(|at| (at, Due::ItemDelete(item.id)))),
+        )
         .filter(|(at, _)| *at <= limit)
         .min_by_key(|(at, due)| (*at, due.order(), due.bot()))
 }
@@ -352,6 +364,10 @@ fn run(state: &mut MatchState, ctx: &mut Ctx<'_>, at: SimMs, due: Due) -> Result
             remove_player(state, ctx, at, id)
         }
         Due::LiquidDamage(id) => crate::liquid::damage_dt(state, ctx, at, id),
+        Due::ItemDelete(id) => {
+            crate::field_items::delete_item(state, ctx, id);
+            Ok(())
+        }
     }
 }
 
@@ -495,9 +511,13 @@ pub fn tick_with(
             );
         }
     }
+    // `ShapeBase::processTick` repairs before the image and the movement of the same object (T-145).
+    crate::field_items::repair_bots(state, &ctx);
     update_images(state, &mut ctx, inputs, now, shots)?;
 
     step_players(state, &mut ctx, inputs, now)?;
+    crate::field_items::pickup_items(state, &mut ctx, now)?;
+    crate::field_items::step_items(state, &ctx);
 
     for shot in shots.iter() {
         projectiles.fire(&mut ctx, state, shot, now)?;

@@ -15,6 +15,7 @@ import { contentKeys } from '@botzin/snapshot/snapshot';
 import { createTerrainMesh } from '@botzin/terrain-view/terrain-factory';
 import { materialColor } from 'three/tsl';
 import {
+  type AnimationMixer,
   Group,
   Mesh,
   MeshBasicNodeMaterial,
@@ -86,7 +87,7 @@ import {
   loadTextureSelections,
   selectedTexture
 } from './ktx-textures.ts';
-import { loadBotModel, loadWeaponModel } from './match-model.ts';
+import { loadBotModel, loadItemModel, loadWeaponModel } from './match-model.ts';
 import { loadMatchSceneObjects } from './match-scene-objects.ts';
 import { loadMatchStatics } from './match-statics.ts';
 import { plateFields, terrainBlocks } from './nameplate-rules.ts';
@@ -307,7 +308,11 @@ export const createMatchEngine = async ({
 
   const content: unknown = JSON.parse(contentText);
   const keys: ContentKeys = contentKeys(
-    content as { bots: object; weapons: object }
+    content as {
+      bots: object;
+      fieldItems: { defs: object };
+      weapons: object;
+    }
   );
   const setup = hotSeatSetup('world_1', seed);
   const placement = placementOf(content, setup.mapId);
@@ -523,10 +528,19 @@ export const createMatchEngine = async ({
   // The `Bot n` debug label stays only for `?debug&labels`, where it marks entity ids and teams.
   const debugLabels =
     debugPerformance && new URL(page.href).searchParams.has('labels');
-  const entities = new Map<
-    number,
-    { animator?: ReturnType<typeof createBotAnimator>; holder: Group }
-  >();
+  type EntityObject = {
+    animator?: ReturnType<typeof createBotAnimator>;
+    holder: Group;
+    /** A field item's `ambient` thread (T-145), set once its shape has loaded. */
+    mixer?: AnimationMixer;
+  };
+  const entities = new Map<number, EntityObject>();
+  // The field-item shape (T-145), loaded on the first item: a model, or null once the dev server had no file for it.
+  let itemShape:
+    | Awaited<ReturnType<typeof loadItemModel>>
+    | null
+    | Promise<void>
+    | undefined;
   // Weapon shapes, loaded on first use: a model, or null once the dev server had no file for it.
   const weaponModels = new Map<
     string,
@@ -744,8 +758,58 @@ export const createMatchEngine = async ({
     return fail(started);
   }
 
-  /** Makes the object for an entity the snapshot introduces: a bot model with a label, or a projectile ball. */
-  const createEntity = (entity: EntityView) => {
+  /** Gives a field item its model, now or when the first load ends (a failed load leaves the holder empty). */
+  const dressItem = (object: { holder: Group; mixer?: AnimationMixer }) => {
+    if (itemShape === undefined) {
+      itemShape = loadItemModel(
+        '/__dev/itempack_g2.ktx2.glb',
+        ktx,
+        lighting
+      ).then(
+        (model) => {
+          itemShape = model;
+
+          for (const found of entities.values()) {
+            if (found.holder.userData.fieldItem === true) {
+              dressItem(found);
+            }
+          }
+        },
+        () => {
+          itemShape = null;
+        }
+      );
+    }
+
+    if (
+      itemShape === null ||
+      itemShape instanceof Promise ||
+      object.mixer !== undefined
+    ) {
+      return;
+    }
+
+    const made = itemShape.create();
+
+    object.holder.add(made.holder);
+    object.mixer = made.mixer;
+  };
+
+  /** Makes the object for an entity the snapshot introduces: a bot model with a label, a projectile ball or an item. */
+  const createEntity = (entity: EntityView): EntityObject => {
+    if (entity.kind === 'item') {
+      const holder = new Group();
+      const object: EntityObject = { holder };
+
+      holder.userData.fieldItem = true;
+      markFogOrigin(holder);
+      scene.add(holder);
+      lighting.register(holder, { cast: true, receive: true });
+      dressItem(object);
+
+      return object;
+    }
+
     if (entity.kind === 'projectile') {
       const holder = new Group();
 
@@ -843,9 +907,14 @@ export const createMatchEngine = async ({
         object.animator?.pin(undefined);
       }
 
+      // A field item is drawn once its fade-in has begun (`startFade`, T-145); the fade itself is not drawn.
       object.holder.visible =
         entity.life === 'alive' &&
-        (entity.kind === 'projectile' || botsVisible);
+        (entity.kind === 'bot'
+          ? botsVisible
+          : entity.kind === 'item'
+            ? entity.opacity > 0
+            : true);
 
       if (entity.kind === 'bot') {
         // The plate text is the snapshot's shape name (T-114), not a renderer constant.
@@ -1101,8 +1170,9 @@ export const createMatchEngine = async ({
         advance(delta);
       }
 
-      for (const { animator } of entities.values()) {
+      for (const { animator, mixer } of entities.values()) {
         animator?.update(delta / 1000);
+        mixer?.update(delta / 1000);
       }
     }
 
@@ -1403,6 +1473,15 @@ export const createMatchEngine = async ({
     stopResize();
     detach();
     stopMatch();
+
+    if (
+      itemShape !== undefined &&
+      itemShape !== null &&
+      !(itemShape instanceof Promise)
+    ) {
+      itemShape.dispose();
+    }
+
     guiFont.dispose();
     sound.dispose();
     inspector?.dispose();

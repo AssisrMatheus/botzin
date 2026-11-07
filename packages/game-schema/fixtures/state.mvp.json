@@ -1,264 +1,268 @@
 {
-  "schemaVersion": 1,
+  "bots": [
+    {
+      "action": {
+        "pose": "root",
+        "ticks": 0
+      },
+      "actionPlayback": {
+        "action": 511,
+        "animate": false,
+        "contactTicks": 0,
+        "delay": 0,
+        "falling": false,
+        "forward": true,
+        "hold": false,
+        "idleCountdown": 0,
+        "jumping": false,
+        "pendingMoving": null,
+        "position": 0.0,
+        "sequence": 0,
+        "timeScale": 1.0,
+        "transitionDuration": 0.25,
+        "transitionPosition": 0.0,
+        "transitioning": false,
+        "wait": false
+      },
+      "clientId": 0,
+      "damage": 20.5,
+      "defId": "Bot01Shape",
+      "destroyAtMs": null,
+      "fadeUntilMs": null,
+      "id": 1,
+      "image": {
+        "charging": false,
+        "lastPower": 0.75,
+        "moving": false,
+        "muzzleSample": null,
+        "power": 0,
+        "state": "reload",
+        "timeoutAtMs": 48300,
+        "triggerDown": false
+      },
+      "inLiquid": false,
+      "inventory": [
+        {
+          "count": 1,
+          "item": "SingleCannon"
+        },
+        {
+          "count": 4,
+          "item": "SingleCannonAmmo"
+        }
+      ],
+      "jumpDelay": 0,
+      "jumpSurfaceLastContact": 0,
+      "jumpSurfaceNormal": [0, 0, 1],
+      "lastDamage": null,
+      "lastImpulseClient": null,
+      "life": "alive",
+      "liquidDamageAtMs": null,
+      "mountedWeapon": "SingleCannon",
+      "moveLocked": true,
+      "name": "Player (1)",
+      "pitch": 0.6,
+      "position": [-46.2, -293.6, 68.3],
+      "recoverTicks": 0,
+      "recovering": false,
+      "removeAtMs": null,
+      "repairReserve": 0,
+      "reversePending": 0,
+      "slot": 0,
+      "velocity": [0, 0, 0],
+      "yaw": 2.27
+    },
+    {
+      "action": {
+        "pose": "root",
+        "ticks": 0
+      },
+      "actionPlayback": {
+        "action": 511,
+        "animate": false,
+        "contactTicks": 0,
+        "delay": 0,
+        "falling": false,
+        "forward": true,
+        "hold": false,
+        "idleCountdown": 0,
+        "jumping": false,
+        "pendingMoving": null,
+        "position": 0.0,
+        "sequence": 0,
+        "timeScale": 1.0,
+        "transitionDuration": 0.25,
+        "transitionPosition": 0.0,
+        "transitioning": false,
+        "wait": false
+      },
+      "clientId": 1,
+      "damage": 0,
+      "defId": "Bot01Shape",
+      "destroyAtMs": null,
+      "fadeUntilMs": 46500,
+      "id": 2,
+      "image": {
+        "charging": false,
+        "lastPower": 0,
+        "moving": false,
+        "muzzleSample": null,
+        "power": 0,
+        "state": "ready",
+        "timeoutAtMs": null,
+        "triggerDown": false
+      },
+      "inLiquid": false,
+      "inventory": [
+        {
+          "count": 1,
+          "item": "SingleCannon"
+        },
+        {
+          "count": 5,
+          "item": "SingleCannonAmmo"
+        }
+      ],
+      "jumpDelay": 0,
+      "jumpSurfaceLastContact": 0,
+      "jumpSurfaceNormal": [0, 0, 1],
+      "lastDamage": {
+        "amount": 30.2,
+        "damageType": "SingleCannonProjectile",
+        "kind": "radius",
+        "sourceClient": 0
+      },
+      "lastImpulseClient": 0,
+      "life": "alive",
+      "liquidDamageAtMs": null,
+      "mountedWeapon": "SingleCannon",
+      "moveLocked": true,
+      "name": "Player.1 (1)",
+      "pitch": 0.4,
+      "position": [-111.8, -349.0, 66.9],
+      "recoverTicks": 0,
+      "recovering": false,
+      "removeAtMs": null,
+      "repairReserve": 0,
+      "reversePending": 0,
+      "slot": 0,
+      "velocity": [0, 0, 0],
+      "yaw": -0.9
+    }
+  ],
+  "clients": [
+    {
+      "baseAttributes": {
+        "dx": 0,
+        "ht": 0,
+        "iq": 0,
+        "st": 0
+      },
+      "botDef": "Bot01Shape",
+      "bots": [1],
+      "connected": true,
+      "id": 0,
+      "isAdmin": true,
+      "items": ["SingleCannon"],
+      "kills": 1,
+      "nameBase": "Player",
+      "numSpawns": 0,
+      "parkedBots": [],
+      "player": 1,
+      "playerNum": 0,
+      "ready": true,
+      "score": 2,
+      "spawnHistory": [1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
+      "team": 1
+    },
+    {
+      "baseAttributes": {
+        "dx": 0,
+        "ht": 0,
+        "iq": 0,
+        "st": 0
+      },
+      "botDef": "Bot01Shape",
+      "bots": [2],
+      "connected": true,
+      "id": 1,
+      "isAdmin": false,
+      "items": ["SingleCannon"],
+      "kills": 0,
+      "nameBase": "Player.1",
+      "numSpawns": 0,
+      "parkedBots": [],
+      "player": 2,
+      "playerNum": 0,
+      "ready": true,
+      "score": -1,
+      "spawnHistory": [0, 1, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
+      "team": 2
+    }
+  ],
   "contentVersion": "mvp-1",
-  "mapId": "world_1",
-  "tick": 1500,
-  "rng": {
-    "seed": [2654435769, 1013904223],
-    "wind": 3,
-    "spawn": 9,
-    "turnOrder": 2,
-    "teamMix": 1,
-    "verdict": 0
+  "items": [],
+  "limits": {
+    "initialNumClients": 2,
+    "roundLimit": 28,
+    "scoreLimit": 3
   },
-  "settings": {
-    "turnTimeMs": 15000,
-    "playersPerClient": 1,
-    "windEnabled": true
+  "mapId": "world_1",
+  "nextEntityId": 4,
+  "playingOrder": [0, 1],
+  "projectiles": [
+    {
+      "counter": 12,
+      "explodedAtMs": null,
+      "follow": true,
+      "id": 3,
+      "ownerBot": 1,
+      "ownerClient": 0,
+      "position": [-60.5, -305.2, 80.1],
+      "spawnedAtMs": 47500,
+      "velocity": [-20.1, -17.4, 9.2],
+      "weaponId": "SingleCannon"
+    }
+  ],
+  "rng": {
+    "items": 0,
+    "seed": [2654435769, 1013904223],
+    "spawn": 9,
+    "teamMix": 1,
+    "turnOrder": 2,
+    "verdict": 0,
+    "wind": 3
   },
   "runStage": "running",
-  "turn": {
-    "phase": "flying",
-    "turnNum": 3,
-    "roundNum": 2,
-    "turnClient": 0,
-    "fireClient": 0,
-    "followedProjectile": 3,
-    "clockWarningSent": false
-  },
   "schedules": {
-    "startTurn": null,
+    "endMission": null,
     "endTurn": null,
     "misc": null,
     "nextTurn": null,
-    "windChange": 150000,
-    "endMission": null
+    "startTurn": null,
+    "windChange": 150000
   },
-  "limits": {
-    "initialNumClients": 2,
-    "scoreLimit": 3,
-    "roundLimit": 28
+  "schemaVersion": 1,
+  "settings": {
+    "playersPerClient": 1,
+    "turnTimeMs": 15000,
+    "windEnabled": true
   },
+  "spawnUse": [1, 1, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
   "teamMix": false,
-  "winnerTeam": null,
+  "tick": 1500,
+  "turn": {
+    "clockWarningSent": false,
+    "fireClient": 0,
+    "followedProjectile": 3,
+    "phase": "flying",
+    "roundNum": 2,
+    "turnClient": 0,
+    "turnNum": 3
+  },
   "wind": {
     "direction": [0.6, 0.8, 0],
     "speed": 4
   },
-  "playingOrder": [0, 1],
-  "clients": [
-    {
-      "id": 0,
-      "team": 1,
-      "isAdmin": true,
-      "connected": true,
-      "ready": true,
-      "baseAttributes": {
-        "st": 0,
-        "dx": 0,
-        "iq": 0,
-        "ht": 0
-      },
-      "nameBase": "Player",
-      "botDef": "Bot01Shape",
-      "items": ["SingleCannon"],
-      "score": 2,
-      "kills": 1,
-      "numSpawns": 0,
-      "spawnHistory": [1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
-      "bots": [1],
-      "parkedBots": [],
-      "player": 1,
-      "playerNum": 0
-    },
-    {
-      "id": 1,
-      "team": 2,
-      "isAdmin": false,
-      "connected": true,
-      "ready": true,
-      "baseAttributes": {
-        "st": 0,
-        "dx": 0,
-        "iq": 0,
-        "ht": 0
-      },
-      "nameBase": "Player.1",
-      "botDef": "Bot01Shape",
-      "items": ["SingleCannon"],
-      "score": -1,
-      "kills": 0,
-      "numSpawns": 0,
-      "spawnHistory": [0, 1, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
-      "bots": [2],
-      "parkedBots": [],
-      "player": 2,
-      "playerNum": 0
-    }
-  ],
-  "spawnUse": [1, 1, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
-  "bots": [
-    {
-      "id": 1,
-      "clientId": 0,
-      "slot": 0,
-      "defId": "Bot01Shape",
-      "name": "Player (1)",
-      "life": "alive",
-      "damage": 20.5,
-      "position": [-46.2, -293.6, 68.3],
-      "velocity": [0, 0, 0],
-      "yaw": 2.27,
-      "pitch": 0.6,
-      "moveLocked": true,
-      "mountedWeapon": "SingleCannon",
-      "inventory": [
-        {
-          "item": "SingleCannon",
-          "count": 1
-        },
-        {
-          "item": "SingleCannonAmmo",
-          "count": 4
-        }
-      ],
-      "image": {
-        "state": "reload",
-        "timeoutAtMs": 48300,
-        "power": 0,
-        "lastPower": 0.75,
-        "charging": false,
-        "triggerDown": false,
-        "moving": false,
-        "muzzleSample": null
-      },
-      "lastDamage": null,
-      "lastImpulseClient": null,
-      "destroyAtMs": null,
-      "removeAtMs": null,
-      "fadeUntilMs": null,
-      "inLiquid": false,
-      "liquidDamageAtMs": null,
-      "recovering": false,
-      "recoverTicks": 0,
-      "reversePending": 0,
-      "jumpDelay": 0,
-      "jumpSurfaceLastContact": 0,
-      "jumpSurfaceNormal": [0, 0, 1],
-      "action": {
-        "pose": "root",
-        "ticks": 0
-      },
-      "actionPlayback": {
-        "action": 511,
-        "sequence": 0,
-        "position": 0.0,
-        "transitionPosition": 0.0,
-        "transitionDuration": 0.25,
-        "transitioning": false,
-        "timeScale": 1.0,
-        "delay": 0,
-        "animate": false,
-        "forward": true,
-        "wait": false,
-        "hold": false,
-        "contactTicks": 0,
-        "falling": false,
-        "jumping": false,
-        "idleCountdown": 0,
-        "pendingMoving": null
-      }
-    },
-    {
-      "id": 2,
-      "clientId": 1,
-      "slot": 0,
-      "defId": "Bot01Shape",
-      "name": "Player.1 (1)",
-      "life": "alive",
-      "damage": 0,
-      "position": [-111.8, -349.0, 66.9],
-      "velocity": [0, 0, 0],
-      "yaw": -0.9,
-      "pitch": 0.4,
-      "moveLocked": true,
-      "mountedWeapon": "SingleCannon",
-      "inventory": [
-        {
-          "item": "SingleCannon",
-          "count": 1
-        },
-        {
-          "item": "SingleCannonAmmo",
-          "count": 5
-        }
-      ],
-      "image": {
-        "state": "ready",
-        "timeoutAtMs": null,
-        "power": 0,
-        "lastPower": 0,
-        "charging": false,
-        "triggerDown": false,
-        "moving": false,
-        "muzzleSample": null
-      },
-      "lastDamage": {
-        "amount": 30.2,
-        "sourceClient": 0,
-        "damageType": "SingleCannonProjectile",
-        "kind": "radius"
-      },
-      "lastImpulseClient": 0,
-      "destroyAtMs": null,
-      "removeAtMs": null,
-      "fadeUntilMs": 46500,
-      "inLiquid": false,
-      "liquidDamageAtMs": null,
-      "recovering": false,
-      "recoverTicks": 0,
-      "reversePending": 0,
-      "jumpDelay": 0,
-      "jumpSurfaceLastContact": 0,
-      "jumpSurfaceNormal": [0, 0, 1],
-      "action": {
-        "pose": "root",
-        "ticks": 0
-      },
-      "actionPlayback": {
-        "action": 511,
-        "sequence": 0,
-        "position": 0.0,
-        "transitionPosition": 0.0,
-        "transitionDuration": 0.25,
-        "transitioning": false,
-        "timeScale": 1.0,
-        "delay": 0,
-        "animate": false,
-        "forward": true,
-        "wait": false,
-        "hold": false,
-        "contactTicks": 0,
-        "falling": false,
-        "jumping": false,
-        "idleCountdown": 0,
-        "pendingMoving": null
-      }
-    }
-  ],
-  "projectiles": [
-    {
-      "id": 3,
-      "weaponId": "SingleCannon",
-      "ownerClient": 0,
-      "ownerBot": 1,
-      "position": [-60.5, -305.2, 80.1],
-      "velocity": [-20.1, -17.4, 9.2],
-      "spawnedAtMs": 47500,
-      "counter": 12,
-      "explodedAtMs": null,
-      "follow": true
-    }
-  ],
-  "nextEntityId": 4
+  "winnerTeam": null
 }

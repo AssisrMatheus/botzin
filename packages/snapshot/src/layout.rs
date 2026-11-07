@@ -26,11 +26,11 @@
 //! | Offset | Type      | Field |
 //! | -----: | --------- | ----- |
 //! |      0 | `u32`     | `id` |
-//! |      4 | `u8`      | `kind` (0 bot, 1 projectile) |
+//! |      4 | `u8`      | `kind` (0 bot, 1 projectile, 2 field item) |
 //! |      5 | `u8`      | `life` (0 alive, 1 dead, 2 destroyed, 3 parked) |
 //! |      6 | `u8`      | flags (bit 0 `corrected`) |
 //! |      7 | `u8`      | `team` (0 none) |
-//! |      8 | `u16`     | content index: position of `defId` in the sorted keys of `bots` or `weapons` |
+//! |      8 | `u16`     | content index: position of `defId` in the sorted keys of `bots`, `weapons` or `fieldItems.defs` |
 //! |     10 | `u8`      | **v2** mounted weapon: position in the sorted `weapons` keys, [`NONE`] for none |
 //! |     11 | `u8`      | **v2** image state ([`IMAGE_STATES`] position), [`NONE`] for none |
 //! |     12 | `f32`     | `opacity` |
@@ -77,7 +77,7 @@ pub const NONE: u8 = 0xFF;
 pub const FLAG_CORRECTED: u8 = 1;
 
 /// Entity kinds in code order.
-pub const KINDS: [EntityKind; 2] = [EntityKind::Bot, EntityKind::Projectile];
+pub const KINDS: [EntityKind; 3] = [EntityKind::Bot, EntityKind::Projectile, EntityKind::Item];
 /// Life states in code order.
 pub const LIVES: [Life; 4] = [Life::Alive, Life::Dead, Life::Destroyed, Life::Parked];
 /// Image states in code order (the declaration order of [`ImageStateName`]).

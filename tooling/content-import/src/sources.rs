@@ -7,13 +7,14 @@ use std::path::Path;
 use crate::error::ImportError;
 
 /// Decompiled scripts and the mission file, relative to `work/scripts/decompiled`.
-pub const SCRIPT_PATHS: [&str; 12] = [
+pub const SCRIPT_PATHS: [&str; 13] = [
     "base/main.cs",
     "base/missionList.cs",
     "base/server/clientConnection.cs",
     "base/server/fxdata.cs",
     "base/server/game.cs",
     "base/server/gamelobby.cs",
+    "base/server/item.cs",
     "base/server/player.cs",
     "base/server/radiusDamage.cs",
     "base/server/weapon.cs",
@@ -29,6 +30,8 @@ pub struct Sources {
     pub files: BTreeMap<String, String>,
     /// `work/unpacked/botzin.patch.exe`.
     pub exe: Vec<u8>,
+    /// `work/assets/data/shapes/scene/itempack_g2.dts`, the shape of every field item (its bounds, T-145).
+    pub item_shape: Vec<u8>,
 }
 
 impl Sources {
@@ -66,6 +69,23 @@ impl Sources {
             path: exe_path.display().to_string(),
             source,
         })?;
-        Ok(Self { files, exe })
+        // `work/scripts/decompiled` and `work/assets` are siblings under `work/`.
+        let shape_path = scripts_root
+            .join("..")
+            .join("..")
+            .join("assets")
+            .join("data")
+            .join("shapes")
+            .join("scene")
+            .join("itempack_g2.dts");
+        let item_shape = fs::read(&shape_path).map_err(|source| ImportError::Io {
+            path: shape_path.display().to_string(),
+            source,
+        })?;
+        Ok(Self {
+            files,
+            exe,
+            item_shape,
+        })
     }
 }

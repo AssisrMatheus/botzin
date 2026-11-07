@@ -37,7 +37,7 @@ use crate::ballistics::{
     FlightTick, MissionBounds, ProjectileState as FlightState, TickEnvironment, ballistic_tick,
     flight_tick, launch_velocity, next_counter,
 };
-use crate::damage::{DamageKind, apply_damage};
+use crate::damage::{DamageKind, apply_damage_double};
 use crate::damage_model::{
     Explosion, Hit, WorldBox, explosion_coverage, radius_damage_into, script_f32,
     velocity_after_impulse,
@@ -325,12 +325,15 @@ impl ProjectileStep for BallisticFlight {
                             .ok_or_else(|| SimError::UnknownWeapon(snapshot.weapon_id.clone()))?
                             .projectile;
                         let source = client(state, snapshot.owner_client).map(|owner| owner.id);
-                        apply_damage(
+                        let double =
+                            crate::field_items::has_double_damage(state, snapshot.owner_bot);
+                        apply_damage_double(
                             state,
                             ctx,
                             now,
                             bot_id,
                             source,
+                            double,
                             f64::from(def.direct_damage),
                             &def.damage_type,
                             DamageKind::Direct,
@@ -533,7 +536,7 @@ impl ExplosionScratch {
 
 /// `ProjectileData::onExplode` (`script:base/server/weapon.cs:237 "radiusDamage(%obj, %pos"`) for a shell that just
 /// exploded at `projectile.position`: `radiusDamage` (`script:base/server/radiusDamage.cs`) over the bots on the
-/// field, each hit through `Armor::Damage` ([`apply_damage`]) and pushed by `applyImpulse` (`:47..:52`), in the
+/// field, each hit through `Armor::Damage` ([`apply_damage_double`]) and pushed by `applyImpulse` (`:47..:52`), in the
 /// order the container search yields them (T-038).
 ///
 /// The search lists every `ShapeBase` in the radius, dead bots included (`Armor::Damage` ignores the dead; the
@@ -596,6 +599,8 @@ fn explode(
     );
     // `%sourceObject.client`: the shooter's client, when it is still known.
     let source = client(state, projectile.owner_client).map(|owner| owner.id);
+    // `%sourceObject.Player.getInventory("DoubleDamage") > 0` (`script:base/server/player.cs:1245`).
+    let double = crate::field_items::has_double_damage(state, projectile.owner_bot);
 
     let weapon_id = ctx.copy_text(&projectile.weapon_id);
     ctx.emit(
@@ -619,12 +624,13 @@ fn explode(
             continue;
         };
 
-        apply_damage(
+        apply_damage_double(
             state,
             ctx,
             now,
             bot_id,
             source,
+            double,
             hit.damage_argument,
             &def.damage_type,
             DamageKind::Radius,
@@ -639,6 +645,88 @@ fn explode(
             if let Some(target) = bot_mut(state, bot_id) {
                 target.velocity = velocity_after_impulse(target.velocity, impulse, mass);
                 target.last_impulse_client = source;
+            }
+        }
+    }
+    ctx.return_explosion(scratch);
+    Ok(())
+}
+
+/// `radiusDamage(%sourceObject, %position, %radius, %damage, %damageType, %impulse)` for a source that is not a
+/// projectile (`script:base/server/radiusDamage.cs`; the booby trap's call, `script:base/server/item.cs:231`): the
+/// same search, coverage, falloff, `Armor::Damage` and `applyImpulse` as [`explode`], with no source client (an
+/// `Item` has no `client`, so `Armor::Damage` neither scales by `STMod` nor doubles, and the push records no pusher).
+pub(crate) fn radius_damage_at(
+    ctx: &mut Ctx<'_>,
+    state: &mut MatchState,
+    now: SimMs,
+    explosion: &Explosion,
+    damage_type: &str,
+) -> Result<(), SimError> {
+    let content = ctx.content;
+    let mut scratch = ctx.take_explosion();
+    scratch.targets.clear();
+    scratch.boxes.clear();
+
+    for candidate in &state.bots {
+        if candidate.life == Life::Parked {
+            continue;
+        }
+        let size = content
+            .bots
+            .get(&candidate.def_id)
+            .ok_or_else(|| SimError::UnknownBot(candidate.def_id.clone()))?
+            .armor
+            .bounding_box;
+
+        scratch.targets.push(candidate.id);
+        scratch.boxes.push(WorldBox::player_yawed(
+            candidate.position,
+            size,
+            candidate.yaw,
+        ));
+    }
+    let boxes = &scratch.boxes;
+    let world = ctx.world;
+    let position = explosion.position;
+
+    radius_damage_into(
+        explosion,
+        boxes,
+        |index| {
+            boxes.get(index).map_or(0.0, |found| {
+                explosion_coverage(position, found.center(), |from, to| {
+                    world.cast_coverage(from, to).is_some()
+                })
+            })
+        },
+        &mut scratch.order,
+        &mut scratch.hits,
+    );
+    for hit in &scratch.hits {
+        let Some(bot_id) = scratch.targets.get(hit.index).copied() else {
+            continue;
+        };
+
+        apply_damage_double(
+            state,
+            ctx,
+            now,
+            bot_id,
+            None,
+            false,
+            hit.damage_argument,
+            damage_type,
+            DamageKind::Radius,
+        )?;
+        if let Some(impulse) = hit.impulse {
+            let mass = bot(state, bot_id)
+                .and_then(|target| content.bots.get(&target.def_id))
+                .map_or(1.0, |bot_def| bot_def.armor.mass);
+
+            if let Some(target) = bot_mut(state, bot_id) {
+                target.velocity = velocity_after_impulse(target.velocity, impulse, mass);
+                target.last_impulse_client = None;
             }
         }
     }

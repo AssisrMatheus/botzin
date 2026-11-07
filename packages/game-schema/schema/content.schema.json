@@ -16,6 +16,10 @@
       "description": "Identifies these exact values; a match state names the pack it runs against.",
       "type": "string"
     },
+    "fieldItems": {
+      "description": "Items that spawn on the field between turns (`respawnItems`, `item.cs`; T-145).",
+      "$ref": "#/$defs/FieldItems"
+    },
     "maps": {
       "description": "Map definitions keyed by mission file stem (`world_1`).",
       "type": "object",
@@ -48,7 +52,8 @@
     "ruleset",
     "bots",
     "weapons",
-    "maps"
+    "maps",
+    "fieldItems"
   ],
   "$defs": {
     "AimRules": {
@@ -138,6 +143,11 @@
           "type": "number",
           "format": "float"
         },
+        "repairRate": {
+          "description": "`repairRate`: most damage `ShapeBase::processTick` takes off per tick from the repair reserve (T-145).",
+          "type": "number",
+          "format": "float"
+        },
         "runForce": {
           "description": "Run force (`48 × 80`).",
           "type": "number",
@@ -160,6 +170,7 @@
         "maxSideSpeed",
         "minImpactSpeed",
         "speedDamageScale",
+        "repairRate",
         "boundingBox"
       ]
     },
@@ -198,6 +209,35 @@
       },
       "additionalProperties": false,
       "required": ["st", "dx", "iq", "ht"]
+    },
+    "BoobyTrapRules": {
+      "description": "`BoobyTrap::onPickup`.",
+      "type": "object",
+      "properties": {
+        "damage": {
+          "description": "`radiusDamage` damage.",
+          "type": "number",
+          "format": "float"
+        },
+        "deleteAfterMs": {
+          "description": "`%obj.schedule(\"500\", delete)`: the item stays (counted, not pickable) this long.",
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "impulse": {
+          "description": "`radiusDamage` impulse.",
+          "type": "number",
+          "format": "float"
+        },
+        "radius": {
+          "description": "`radiusDamage` radius.",
+          "type": "number",
+          "format": "float"
+        }
+      },
+      "additionalProperties": false,
+      "required": ["radius", "damage", "impulse", "deleteAfterMs"]
     },
     "BotDef": {
       "description": "A bot type (`registerItem(..., $ItemType::Bot, ...)` plus the `PlayerData` datablock).",
@@ -288,6 +328,194 @@
       },
       "additionalProperties": false,
       "required": ["start", "turnStart", "turnEnd", "end"]
+    },
+    "FieldItemDef": {
+      "description": "An `ItemData` datablock of a field item.",
+      "type": "object",
+      "properties": {
+        "boxMax": {
+          "description": "The shape's bounding box, maximum corner.",
+          "type": "array",
+          "items": {
+            "type": "number",
+            "format": "float"
+          },
+          "maxItems": 3,
+          "minItems": 3
+        },
+        "boxMin": {
+          "description": "The shape's bounding box, minimum corner (DTS header), which is the item's object box.",
+          "type": "array",
+          "items": {
+            "type": "number",
+            "format": "float"
+          },
+          "maxItems": 3,
+          "minItems": 3
+        },
+        "effect": {
+          "description": "The script function the engine calls on pickup.",
+          "$ref": "#/$defs/FieldItemEffect"
+        },
+        "elasticity": {
+          "description": "`elasticity`.",
+          "type": "number",
+          "format": "float"
+        },
+        "friction": {
+          "description": "`friction`.",
+          "type": "number",
+          "format": "float"
+        },
+        "shapePath": {
+          "description": "`shapeFile`.",
+          "type": "string"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "effect",
+        "shapePath",
+        "elasticity",
+        "friction",
+        "boxMin",
+        "boxMax"
+      ]
+    },
+    "FieldItemEffect": {
+      "description": "What an item does when a bot touches it (the script function `<Name>::onPickup`).",
+      "oneOf": [
+        {
+          "description": "`BoobyTrap::onPickup`: explodes.",
+          "type": "string",
+          "const": "boobyTrap"
+        },
+        {
+          "description": "`DoubleDamage::onPickup`: `incInventory`.",
+          "type": "string",
+          "const": "doubleDamage"
+        },
+        {
+          "description": "`HealthPack::onPickup`: `applyRepair`.",
+          "type": "string",
+          "const": "healthPack"
+        }
+      ]
+    },
+    "FieldItemOdds": {
+      "description": "One entry of the kind roll of `respawnItems`.",
+      "type": "object",
+      "properties": {
+        "item": {
+          "description": "Key in [`FieldItems::defs`].",
+          "type": "string"
+        },
+        "probability": {
+          "description": "`%itemProb`.",
+          "type": "number",
+          "format": "float"
+        }
+      },
+      "additionalProperties": false,
+      "required": ["item", "probability"]
+    },
+    "FieldItemPhysics": {
+      "description": "Rigid-body constants of a non-static `Item` (`vendor/tge14` `item.cc`; `HYPOTHESIS`: the shipped engine matches\nstock).",
+      "type": "object",
+      "properties": {
+        "atRestTicks": {
+          "description": "`Item::csmAtRestTimer`: ticks a resting item sleeps before it is simulated again.",
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "atRestVelocity": {
+          "description": "`sAtRestVelocity`: the speed under which a touching item rests.",
+          "type": "number",
+          "format": "float"
+        },
+        "drag": {
+          "description": "`ItemData::drag`.",
+          "type": "number",
+          "format": "float"
+        },
+        "gravity": {
+          "description": "`Item::mGravity`, units per second squared.",
+          "type": "number",
+          "format": "float"
+        }
+      },
+      "additionalProperties": false,
+      "required": ["gravity", "drag", "atRestVelocity", "atRestTicks"]
+    },
+    "FieldItems": {
+      "description": "The field items of `base/server/item.cs` and their spawner `respawnItems` (T-145).\n\nDrones and the decoy producer are not here: they exist only for a client that enabled `RepairDrone`,\n`ShieldDrone`, `RepairDroneG2`, `ShieldDroneG2` or `DecoyProducer` in the lobby, which the MVP has no screen\nfor (`docs/research/match-rules.md`, \"Field items, drones and decoys (T-145)\").",
+      "type": "object",
+      "properties": {
+        "boobyTrap": {
+          "description": "`BoobyTrap::onPickup`: the `radiusDamage` call and the delete delay.",
+          "$ref": "#/$defs/BoobyTrapRules"
+        },
+        "defs": {
+          "description": "The datablocks, keyed by item name.",
+          "type": "object",
+          "additionalProperties": {
+            "$ref": "#/$defs/FieldItemDef"
+          }
+        },
+        "doubleDamageMax": {
+          "description": "`maxInv[DoubleDamage]` of the bot's `PlayerData`: pickups stop at this count.",
+          "type": "integer",
+          "format": "uint16",
+          "maximum": 65535,
+          "minimum": 0
+        },
+        "healthPackRepair": {
+          "description": "`HealthPack::onPickup`: `applyRepair` amount.",
+          "type": "number",
+          "format": "float"
+        },
+        "maxItems": {
+          "description": "`$Game::MaxItems`: `respawnItems` adds nothing while this many exist.",
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "odds": {
+          "description": "The kind roll of `respawnItems`, in script order: the first entry whose probability is at least the\nremaining roll wins, and each miss subtracts its probability.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/FieldItemOdds"
+          }
+        },
+        "physics": {
+          "description": "`Item::updateVelocity` and `updatePos` constants of the engine.",
+          "$ref": "#/$defs/FieldItemPhysics"
+        },
+        "spawnOffset": {
+          "description": "`getTerrainLevel`'s `%offset` for an item: how high above the ground the item starts.",
+          "type": "number",
+          "format": "float"
+        },
+        "spawnRetries": {
+          "description": "Tries of `getItemSpawnPoint` to find a point in a drop sphere.",
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "maxItems",
+        "spawnRetries",
+        "spawnOffset",
+        "odds",
+        "physics",
+        "healthPackRepair",
+        "boobyTrap",
+        "doubleDamageMax",
+        "defs"
+      ]
     },
     "GameType": {
       "description": "Match types. Only `deathMatch` has a setter in the scripts.",

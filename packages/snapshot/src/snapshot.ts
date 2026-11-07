@@ -29,7 +29,11 @@ const FLAG_CORRECTED = 1;
 /** Decodes the UTF-8 names of the name pool. */
 const NAMES = new TextDecoder('utf-8');
 
-const KINDS = ['bot', 'projectile'] as const satisfies readonly EntityKind[];
+const KINDS = [
+  'bot',
+  'projectile',
+  'item'
+] as const satisfies readonly EntityKind[];
 const LIVES = [
   'alive',
   'dead',
@@ -61,6 +65,8 @@ const TURN_PHASES = [
 /** The sorted content keys an entity's content index points into (`Object.keys` of the content's maps, sorted). */
 export type ContentKeys = {
   readonly bots: readonly string[];
+  /** Keys of `fieldItems.defs` (schema content with field items, T-145). */
+  readonly items: readonly string[];
   readonly weapons: readonly string[];
 };
 
@@ -251,7 +257,9 @@ export const readSnapshot = (
     const kind = codeOf(KINDS, view.getUint8(at + 4));
     const life = codeOf(LIVES, view.getUint8(at + 5));
     const content = view.getUint16(at + 8, true);
-    const defId = (kind === 'bot' ? keys.bots : keys.weapons)[content];
+    const defId = (
+      kind === 'bot' ? keys.bots : kind === 'item' ? keys.items : keys.weapons
+    )[content];
     const weaponCode = view.getUint8(at + 10);
     const mountedWeapon =
       weaponCode === NONE ? null : (keys.weapons[weaponCode] ?? undefined);
@@ -342,8 +350,10 @@ export const createSnapshotReader = (keys: ContentKeys) => {
 /** Sorted content keys from a content document: the order the writer's content index uses (ASCII keys). */
 export const contentKeys = (content: {
   readonly bots: object;
+  readonly fieldItems: { readonly defs: object };
   readonly weapons: object;
 }): ContentKeys => ({
   bots: Object.keys(content.bots).toSorted(),
+  items: Object.keys(content.fieldItems.defs).toSorted(),
   weapons: Object.keys(content.weapons).toSorted()
 });

@@ -23,6 +23,7 @@ pub mod dmath;
 pub mod error;
 pub mod events;
 pub mod ffi;
+pub mod field_items;
 pub mod flight;
 mod fmath;
 pub mod hash;
