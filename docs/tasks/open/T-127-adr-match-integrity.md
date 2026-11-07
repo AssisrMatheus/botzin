@@ -51,6 +51,9 @@ The ADR must answer:
 The sim is already deterministic across peers: `GOLDEN_HASH_10000` and MVP oracle step 6 (equal per-tick hashes on
 both pages over the relay).
 
+Owner, 2026-11-07: the multiplayer need not be server-authoritative; keep the current peer-to-peer rollback strategy
+(INV-NET-002). Integrity is designed for P2P and the relay first; a hosted server is only a later option (point 5).
+
 ## Questions
 
 ## Attempt log
