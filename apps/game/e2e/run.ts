@@ -25,8 +25,10 @@ import { createSocket } from 'node:dgram';
 // full `dev` pass includes them too.
 // `--mode mvp` runs the T-117 MVP oracle (`mvp.ts`): two browsers play one match over the Rust relay, one PASS/FAIL line
 // per MVP step 1 to 7 and a summary (`--strict` exits 1 when a step FAILs).
-// Usage: bun run e2e/run.ts [--mode preview|dev|both|net|relay|inspector|mvp] [--browser PATH] [--shot DIR]
+// T-136: `preview` is the production build (no handle); `debug` is the `build:debug` output, which runs the handle checks.
+// Usage: bun run e2e/run.ts [--mode preview|debug|dev|both|net|relay|inspector|mvp] [--browser PATH] [--shot DIR]
 import { existsSync } from 'node:fs';
+import { resolve as resolvePath } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import type { Browser } from './browser.ts';
@@ -87,9 +89,12 @@ const TOLERANCE_PX = 3;
 /** Banners the dev tooling prints on its own: Vite's connection lines and React's DevTools hint. */
 const FRAMEWORK_BANNER =
   /\[vite\] (connecting|connected)|Download the React DevTools/;
-/** The page expression that is true once the engine runs and the HUD shows it. */
+/** The page expression that is true once the engine runs and the HUD shows it (needs the debug handle). */
 const READY =
   "window.botzin !== undefined && document.querySelector('[data-testid=hud-status]')?.textContent === 'ready'";
+/** The same without the handle: the production build has none (T-136, ADR 0019 Decision 4). */
+const READY_NO_HANDLE =
+  "document.querySelector('[data-testid=hud-status]')?.textContent === 'ready'";
 
 type Blob = {
   count: number;
@@ -201,6 +206,40 @@ const startServer = async (
 
   child.kill();
   throw new Error(`astro ${mode} did not answer on ${url}`);
+};
+
+/**
+ * Serves `dist-debug/` (the `astro build --mode debug` output) on a free port. `astro preview` takes no output
+ * directory flag, so this is a plain static file server over that directory (T-136).
+ */
+const startDebugServer = () => {
+  const root = resolvePath(APP, 'dist-debug');
+  const server = Bun.serve({
+    /** Answers one request with the file under `dist-debug/`, or a 404. */
+    fetch: (request) => {
+      const { pathname } = new URL(request.url);
+      const relative = pathname.endsWith('/')
+        ? `${pathname}index.html`
+        : pathname;
+      const file = resolvePath(root, `.${relative}`);
+
+      if (!file.startsWith(root) || !existsSync(file)) {
+        return new Response('not found', { status: 404 });
+      }
+
+      return new Response(Bun.file(file));
+    },
+    hostname: '127.0.0.1',
+    port: 0
+  });
+
+  return {
+    /** Stops the server. */
+    stop: () => {
+      void server.stop(true);
+    },
+    url: `http://127.0.0.1:${String(server.port)}/`
+  };
 };
 
 /** Polls a page expression until it is truthy, or throws with the last value. */
@@ -587,6 +626,36 @@ const unsupportedCheck = async (url: string): Promise<Check> => {
   }
 };
 
+/** The production page's own checks, none of which need a handle: backend from the HUD, no handle at `?debug`. */
+const productionPageChecks = async (
+  browser: Browser,
+  url: string
+): Promise<Check[]> => {
+  await browser.run(['open', `${url}?debug&clock=manual`]);
+  await waitFor(browser, READY_NO_HANDLE, 'the renderer to be ready');
+
+  const seen = await browser.evaluate<{
+    backend: string;
+    canvases: number;
+    handle: string;
+  }>(`({
+    backend: document.querySelector('[data-testid=hud-backend]').textContent,
+    canvases: document.querySelectorAll('canvas').length,
+    handle: typeof window.botzin
+  })`);
+
+  return [
+    {
+      detail: JSON.stringify(seen),
+      name: 'production build exposes no window.botzin at ?debug (WebGPU backend from the HUD)',
+      ok:
+        seen?.handle === 'undefined' &&
+        seen.backend === 'webgpu' &&
+        seen.canvases === 1
+    }
+  ];
+};
+
 /** The production build ignores `?match`: no match panel, no simulation seam, the flat demo scene (INV-ORIGINALS-002). */
 const productionGateCheck = async (
   browser: Browser,
@@ -596,14 +665,14 @@ const productionGateCheck = async (
     'production build ignores ?match (no original or converted file can be reached)';
 
   await browser.run(['open', `${url}?match&debug&clock=manual`]);
-  await waitFor(browser, READY, 'the renderer to be ready');
+  await waitFor(browser, READY_NO_HANDLE, 'the renderer to be ready');
 
   const seen = await browser.evaluate<{
     match: boolean;
     panel: boolean;
     terrain: string;
   }>(`({
-    match: window.botzin.match !== undefined,
+    match: window.botzin?.match !== undefined,
     panel: document.querySelector('[data-testid=hud-match]') !== null,
     terrain: document.querySelector('[data-testid=hud-terrain]').textContent
   })`);
@@ -631,12 +700,13 @@ const ensureWasm = async () => {
 };
 
 /** One full pass against one served mode, retried because WebGPU adapters are flaky in a reused Chrome. */
-const runMode = async (mode: 'dev' | 'preview') => {
+const runMode = async (mode: 'debug' | 'dev' | 'preview') => {
   const terrainExpected =
     mode === 'dev' && TERRAIN_INPUTS.every((path) => existsSync(path));
   const matchExpected =
     mode === 'dev' && MATCH_INPUTS.every((path) => existsSync(path));
-  const server = await startServer(mode);
+  const server =
+    mode === 'debug' ? startDebugServer() : await startServer(mode);
   const executablePath = arg('browser') ?? process.env.BOTZIN_CHROMIUM;
   let failure = '';
 
@@ -650,7 +720,11 @@ const runMode = async (mode: 'dev' | 'preview') => {
       });
 
       try {
-        const checks = await webgpuChecks(browser, server.url, terrainExpected);
+        // The production page has no handle, so its own checks differ; the handle checks run on the debug build.
+        const checks =
+          mode === 'preview'
+            ? await productionPageChecks(browser, server.url)
+            : await webgpuChecks(browser, server.url, terrainExpected);
         const shot = arg('shot');
 
         if (shot !== undefined) {
@@ -1060,9 +1134,16 @@ const main = async () => {
     return { lines: [build.text.slice(-600)], ok: false };
   }
 
+  // T-136: the debug build (`astro build --mode debug`) carries the handle the T-057 checks need.
+  const debugBuild = await runScript(['build:debug']);
+
+  if (debugBuild.code !== 0) {
+    return { lines: [debugBuild.text.slice(-600)], ok: false };
+  }
+
   const results = new Map<string, Check[]>();
 
-  for (const mode of ['preview', 'dev'] as const) {
+  for (const mode of ['preview', 'debug', 'dev'] as const) {
     if (requested === 'both' || requested === mode) {
       results.set(mode, await runMode(mode));
     }

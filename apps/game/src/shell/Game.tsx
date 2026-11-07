@@ -8,6 +8,7 @@ import type { Engine } from '../renderer/engine.ts';
 import type { MatchEngine } from '../renderer/match-engine.ts';
 
 import { WebGpuUnavailableError } from '../renderer/webgpu-error.ts';
+import { DEBUG_BUILD } from './debug-build.ts';
 import { createGameBus } from './game-bus.ts';
 import { Hud } from './Hud.tsx';
 import { trackViewport } from './viewport.ts';
@@ -99,7 +100,7 @@ export const Game = () => {
 
         stopEngine = engine.dispose;
 
-        if (params.has('debug')) {
+        if (DEBUG_BUILD && params.has('debug')) {
           window.botzin =
             'match' in engine
               ? {
@@ -128,7 +129,9 @@ export const Game = () => {
       disposed = true;
       stopTracking();
       stopEngine?.();
-      delete window.botzin;
+      if (DEBUG_BUILD) {
+        delete window.botzin;
+      }
     };
   }, [bus]);
 

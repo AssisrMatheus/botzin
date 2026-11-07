@@ -222,11 +222,11 @@ export const cameraProductionChecks = async (browser: Browser, url: string) => {
   ]);
   await waitFor(
     browser,
-    "window.botzin !== undefined && document.querySelector('[data-testid=hud-status]')?.textContent === 'ready'",
+    "document.querySelector('[data-testid=hud-status]')?.textContent === 'ready'",
     'the renderer to be ready'
   );
   const seam = await browser.evaluate<{ camera: boolean; match: boolean }>(
-    `({ camera: window.botzin.match?.camera !== undefined, match: window.botzin.match !== undefined })`
+    `({ camera: window.botzin?.match?.camera !== undefined, match: window.botzin?.match !== undefined })`
   );
   const built = existsSync(DIST)
     ? filesUnder(DIST).filter((file) => /\.(?:js|html|css)$/u.test(file))

@@ -430,11 +430,11 @@ export const poseProductionChecks = async (browser: Browser, url: string) => {
   ]);
   await waitFor(
     browser,
-    "window.botzin !== undefined && document.querySelector('[data-testid=hud-status]')?.textContent === 'ready'",
+    "document.querySelector('[data-testid=hud-status]')?.textContent === 'ready'",
     'the renderer to be ready'
   );
   const seam = await browser.evaluate<{ match: boolean; pose: boolean }>(
-    `({ match: window.botzin.match !== undefined, pose: window.botzin.match?.pose !== undefined })`
+    `({ match: window.botzin?.match !== undefined, pose: window.botzin?.match?.pose !== undefined })`
   );
   const built = existsSync(DIST)
     ? filesUnder(DIST).filter((file) => /\.(?:js|html|css)$/u.test(file))

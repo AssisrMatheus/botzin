@@ -22,8 +22,8 @@ once, and copy the chosen value back into source. Two families, both dev and deb
    it needs a code change and a reason.
 4. **Copy-to-source path.** Panel → copy JSON → the values become the schema defaults. Panel state is never persisted
    as the source of truth.
-5. **Debug-build gate.** Loaded only in a development or debug build (`import.meta.env.DEV` or a build-time debug
-   flag), code-split so production bundles carry none of it. A URL flag such as `?debug` may open the panels inside a
+5. **Debug-build gate.** Loaded only in a development or debug build (`DEBUG_BUILD` in
+   `apps/game/src/shell/debug-build.ts`: `import.meta.env.DEV` or `MODE === 'debug'`, built by `build:debug`), code-split so production bundles carry none of it. A URL flag such as `?debug` may open the panels inside a
    debug build, but never enables anything in a production build (INV-LEVERS-002).
 6. **Agent-readable state.** Every lever's value can be read (for example `window.botzin.levers.toJSON()` behind
    `?debug`, or the URL), so an agent sees what a human chose.

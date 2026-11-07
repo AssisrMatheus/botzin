@@ -697,12 +697,12 @@ export const inspectorProductionChecks = async (
   await browser.run(['open', `${url}?match&debug&inspector&clock=manual`]);
   await waitFor(
     browser,
-    "window.botzin !== undefined && document.querySelector('[data-testid=hud-status]')?.textContent === 'ready'",
+    "document.querySelector('[data-testid=hud-status]')?.textContent === 'ready'",
     'the renderer to be ready'
   );
 
   const seen = await browser.evaluate<{ match: boolean; panel: boolean }>(
-    `({ match: window.botzin.match !== undefined, panel: ${ROOT} !== null || document.querySelector('.profiler-toggle') !== null })`
+    `({ match: window.botzin?.match !== undefined, panel: ${ROOT} !== null || document.querySelector('.profiler-toggle') !== null })`
   );
   const { built, leaking } = builtInspectorLeaks();
 
