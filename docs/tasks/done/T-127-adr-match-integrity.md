@@ -7,7 +7,7 @@
   throwaway spike under `work/t-127/` re-simulates a recorded MVP match headless (no browser, no renderer) from its
   seed and input log and reproduces its per-tick state hashes faster than real time (state the speed-up), and the
   orchestrator's review against this list finds no gap; `pnpm lint && pnpm format` exit 0.
-- **Attempts:** 0/3
+- **Attempts:** 1/3
 - **Depends on:** T-117 (MVP oracle), T-121
 
 ## Objective
@@ -45,7 +45,7 @@ The ADR must answer:
 
 ## Done when
 
-- [ ] ADR 0020 answers 1-8 with citations; spike result recorded; index updated
+- [x] ADR 0020 answers 1-8 with citations; spike result recorded; index updated
 
 ## Notes / evidence
 
@@ -61,3 +61,35 @@ dedicated server.
 ## Questions
 
 ## Attempt log
+
+### Attempt 1 (2026-11-07, re-architect)
+
+- **Approach:** Read the inputs the brief named. A research subagent verified each outside source; two came back
+  weaker than expected: TrackMania replay validation has only a community source, and GGPO's P2P backend has no
+  checksum exchange. Then ran a throwaway spike in `work/t-127/`: its own Cargo workspace over a `git archive` copy of
+  the sim crates at `HEAD` `ea62f75`, which isolates it from the concurrent `packages/sim` work. Wrote ADR 0020 and
+  added it to the ADR index.
+- **Spike:**
+  - **Live run:** two `ffi::Session::create_net_with_shapes` peers with the real MVP documents (content fixture,
+    `world_1.ter`, six static DTS files), over a simulated 60 ms ±20 ms link with 2 % loss, played 18 750 ticks. Every
+    tick's confirmed hash was equal on both peers.
+  - **Re-simulation:** the recorded seed and input log, replayed through `Session::create_with_shapes` and `step`,
+    reproduced all 18 750 hashes. Natively that took 0.236 s, **2 543× real time**. The `wasm32` build under Bun took
+    0.400 s, **1 501×**.
+  - **Tampering:** a changed input, a changed hash and a changed document are each caught at the exact tick or document.
+  - **Input range:** a forward axis of 5.0 moves a bot 3.29× as far as 1.0, and nothing rejects it. The original clamps
+    and quantises axes (`bin:0x48c870`, `bin:0x48c790`).
+  - **Ed25519 sign plus verify:** 137 µs with WebCrypto, 291 µs with ed25519-dalek in WebAssembly, 66-71 µs native.
+- **Output:** `docs/adr/0020-match-integrity.md`, `docs/adr/index.md`, `work/t-127/out-run.txt`,
+  `work/t-127/out-wasm.txt`.
+- **Oracle:** ADR written; spike reproduces per-tick hashes headless faster than real time (2 543× native, 1 501× WebAssembly); orchestrator review pending. `pnpm lint && pnpm format` result in the mail entry.
+- **Next:** owner review of proposals P1-P6, and of whether the validator may hold the original terrain and DTS files
+  (INV-ORIGINALS-002). The orchestrator creates follow-ups A-H from ADR 0020 Decision 7; A (input legality) first.
+
+### 2026-11-07 orchestrator: closed
+
+PASS. ADR 0020 answers points 1-8 with citations and sources; the spike re-simulated 18 750 ticks of a two-peer MVP
+match from seed and input log, reproducing every per-tick hash at 2 543x real time native and 1 501x as WebAssembly
+under Bun, and caught a single changed input, hash or byte at its exact tick; index updated; eslint and prettier
+clean. Owner answers recorded in the ADR (INV-NET-006 to 010; no originals on the validator). Follow-ups: T-133 (A),
+T-134 (B), T-135 (C); D-H stay in the ADR until scheduled.
