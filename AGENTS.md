@@ -62,7 +62,7 @@ Full page: [`docs/architecture/tooling.md`](docs/architecture/tooling.md).
   shell, no hard-coded paths, no single-OS utilities.
 - Browser automation (e2e tests, oracles, captures) uses `agent-browser` (INV-PLATFORM-006); load the `agent-browser`
   skill. Existing Playwright tests move over in T-039.
-- Run one browser e2e suite at a time: before `test:e2e`, wait until `pgrep -f 'e2e/run.ts'` is empty, and close only
+- Run one browser e2e suite at a time: before `test:e2e`, wait until `pgrep -f '^\S*bun (run )?e2e/run\.ts'` finds nothing (anchored, so a waiting shell whose own command line holds the pattern does not match itself), and run the suite under `flock work/.e2e.lock <command>` so two waiting workers cannot start together, and close only
   the browser sessions you started. Concurrent runs overload the host and fail timing checks.
 - Only one Proton/Wine launch of the original at a time: wrap every launch in `flock work/.proton.lock <command>`
   (it waits for the other launch to finish), and never kill Wine processes you did not start.
