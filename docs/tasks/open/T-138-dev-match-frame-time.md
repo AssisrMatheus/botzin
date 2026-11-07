@@ -23,3 +23,7 @@ Find why the dev match draws at about 3 fps in the e2e browser even at HEAD, and
 ## Questions
 
 ## Attempt log
+
+### 2026-11-07 orchestrator: on hold
+
+On hold during the MVP push (owner, 2026-11-07).

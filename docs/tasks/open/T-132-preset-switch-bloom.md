@@ -19,3 +19,7 @@ Prove a Classic to Modern to Classic switch returns every resource to its baseli
 ## Questions
 
 ## Attempt log
+
+### 2026-11-07 orchestrator: on hold
+
+On hold during the MVP push (owner, 2026-11-07).
