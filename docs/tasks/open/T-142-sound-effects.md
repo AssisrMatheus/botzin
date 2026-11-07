@@ -16,6 +16,8 @@ Every sound effect the original plays for the MVP's map, bot, weapon, HUD and ma
 
 ## Notes / evidence
 
+- **Scope split (orchestrator, 2026-11-07):** SingleCannon's own sounds (fire, explosion, `weapon_switch` on equip) are implemented by T-150. This task still lists them in `sounds.md`, cites T-150 for their implementation, and covers every other MVP sound.
+
 MVP push (owner, 2026-11-07): one map, one bot, one weapon, Classic preset, plays and sounds like the original,
 roughly similar UI, no lobby. Validate from the code (AGENTS.md); a played browser match only as the final milestone.
 
