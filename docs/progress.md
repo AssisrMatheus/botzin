@@ -18,20 +18,21 @@ _Last updated: 2026-11-07_
 
 | State   | Count |
 | ------- | ----- |
-| Open    | 22    |
+| Open    | 24    |
 | Blocked | 0     |
-| Done    | 110   |
+| Done    | 111   |
 
 ## Queued
 
-Ready after T-115: T-131 (Classic camera FOV, MVP parity), T-128 (preset schema), then T-129 (Classic HUD frame) and T-122 (HUD score). Ready: T-130 (test:classic), T-124 (ADR 0019 levers). Waiting: T-119 (parked by ADR 0017). T-117 app seam (match-engine.ts, Game.tsx) commits with T-115. Later: T-125, T-126, T-132, after the MVP. Parked: T-078, T-104, T-112. Deferred: T-002, T-008, T-010, T-012, T-033, T-036, T-098.
+Ready after T-115: T-131 (Classic camera FOV, MVP parity), T-128 (preset schema), then T-129 (Classic HUD frame) and T-122 (HUD score). Ready: T-130 (test:classic). Waiting: T-119 (parked by ADR 0017). T-117 app seam (match-engine.ts, Game.tsx) commits with T-115. Later: T-125, T-126, T-132, T-134, T-135, after the MVP. Parked: T-078, T-104, T-112. Deferred: T-002, T-008, T-010, T-012, T-033, T-036, T-098.
 
 ## Running
 
-| Task  | Worker                                                         | Started    |
-| ----- | -------------------------------------------------------------- | ---------- |
-| T-115 | Codex `t-115-font-2`, attempt 2 (name in capture, text shadow) | 2026-11-07 |
-| T-127 | Opus `re-architect`, attempt 1 (ADR 0020 match integrity)      | 2026-11-07 |
+| Task  | Worker                                                             | Started    |
+| ----- | ------------------------------------------------------------------ | ---------- |
+| T-115 | Codex `t-115-font-3`, attempt 3 (name override, text shadow blend) | 2026-11-07 |
+| T-133 | Codex `t-133-input-legality`, attempt 1 (Move clamp, INV-NET-008)  | 2026-11-07 |
+| T-124 | Opus `re-architect`, attempt 1 (ADR 0019 levers)                   | 2026-11-07 |
 
 ## Milestones
 
