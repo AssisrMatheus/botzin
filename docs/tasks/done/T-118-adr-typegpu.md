@@ -6,7 +6,7 @@
   `docs/best-practices/threejs.md`, and the ADR answers every point
   below with a citation (TypeGPU docs page, npm metadata from `npm view`, three.js r186 source path, or a spike result
   under `work/t-118/`); reviewed by the orchestrator against this list; `pnpm lint && pnpm format` exit 0.
-- **Attempts:** 0/3
+- **Attempts:** 1/3
 - **Depends on:** T-091 (ADR 0015 seams), T-095 (Inspector)
 
 ## Objective
@@ -41,8 +41,8 @@ The ADR must answer:
 
 ## Done when
 
-- [ ] ADR 0017 answers 1-8 with citations; index updated
-- [ ] `docs/best-practices/threejs.md` has the "GPU compute and timing" section (point 8)
+- [x] ADR 0017 answers 1-8 with citations; index updated
+- [x] `docs/best-practices/threejs.md` has the "GPU compute and timing" section (point 8)
 
 ## Notes / evidence
 
@@ -51,3 +51,30 @@ A spike under `work/t-118/` (not committed) is allowed to prove device sharing.
 ## Questions
 
 ## Attempt log
+
+### Attempt 1: 2026-11-07, re-architect (Opus)
+
+- **Tried:** read the TypeGPU getting-started, compute-shaders, timestamp-queries and examples pages, the repository
+  (`gh api`), the 2025 proof of concept, and `npm view` for `typegpu`, `@typegpu/three` and `unplugin-typegpu`.
+  Unpacked `typegpu` 0.12.10 and `@typegpu/three` 0.12.2 into `work/t-118/pkg` and read their sources. Read three
+  r186's `WebGPUBackend` (device, timestamps, dispose), `ComputeNode`, `Bindings`, `Geometries`, `Info`,
+  `TimestampQueryPool` and the Inspector. Spike in `work/t-118/spike` (agent-browser): TypeGPU `toTSL` kernels run
+  through three, `initFromDevice(renderer.backend.device)` shares the device and three's buffers, the two timestamp
+  pools coexist, and `root.destroy()` leaves three's device alive. The spike ran once (about 20 s) without
+  `flock work/.e2e.lock`, because the lock rule arrived after the run, so it may have overlapped another browser run.
+  An earlier waiter was stuck on the self-matching `pgrep` guard, and the orchestrator stopped it.
+- **Result:** ADR 0017 (Proposed). TypeGPU is not adopted for the MVP: owner priority is three.js first, the MVP has
+  no compute pass, and three r186 covers compute and per-pass timing. It lists the reopen triggers and T-119's
+  oracle. Point 8: the "GPU compute and timing" section in `docs/best-practices/threejs.md`. Finding: in r186,
+  compute-only storage buffers are not freed by `computeNode.dispose()` (`Bindings.js:285-310`), only by
+  `renderer.dispose()`, so the match engine owns them across restarts.
+- **Oracle:** `pnpm lint && pnpm format` exit 0 (2026-11-07; format re-padded the `adr/index.md` table). The review against points 1-8 is the orchestrator's.
+- **Next:** independent `re-architect` review of ADR 0017. T-119 stays parked until an ADR 0017 item 7 trigger fires.
+
+### 2026-11-07 orchestrator: closed
+
+PASS. ADR 0017 answers points 1-8 with citations (TypeGPU docs and repo, npm metadata, three.js r186 source paths,
+the `work/t-118/spike/` device-sharing run); `docs/best-practices/threejs.md` has "GPU compute and timing"; index
+updated; prettier and eslint clean. Caveat: the spike ran once before the `flock work/.e2e.lock` rule; it could only
+have skewed timing, not the device-sharing result. Owner questions routed: the smoke-trail loop became T-126; the
+`@typegpu/gl` peer dependency waits under T-119's Questions until a trigger reopens it.

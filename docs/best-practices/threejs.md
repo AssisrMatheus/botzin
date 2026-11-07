@@ -238,6 +238,89 @@ Sources: [three.js manual: WebGPU post-processing](https://github.com/mrdoob/thr
 [BloomNode](https://threejs.org/docs/pages/BloomNode.html), [TSL](https://github.com/mrdoob/three.js/blob/r186/docs/pages/TSL.html.md),
 [Toji: WebGPU buffer uploads](https://toji.dev/webgpu-best-practices/buffer-uploads).
 
+## GPU compute and timing
+
+Owner rule (2026-11-07): TypeGPU's performance ideas are the reference for our GPU code, and three.js r186 does the
+work ([ADR 0017](../adr/0017-typegpu.md): TypeGPU is not adopted for the MVP). Each idea below comes from TypeGPU's
+[compute shaders](https://docs.swmansion.com/TypeGPU/fundamentals/compute-shaders/) and
+[timestamp queries](https://docs.swmansion.com/TypeGPU/advanced/timestamp-queries/) pages, mapped to the installed
+source (`apps/game/node_modules/three/src`, 0.186.1). A kernel's output is presentation only. Nothing it computes
+feeds the simulation (INV-STRUCTURE-005).
+
+**Parallelism (TypeGPU: guarded pipelines, `dispatchThreads(n)`, `dispatchWorkgroups`).**
+
+- `Fn(() => { … })().compute(count, workgroupSize)` (`nodes/gpgpu/ComputeNode.js:294`) is the guarded pipeline: with a
+  numeric `count`, three adds `if (instanceIndex >= count) return;` (`ComputeNode.js:216-222`) and dispatches
+  `ceil(count / workgroupSize)` workgroups, splitting into Y past `maxComputeWorkgroupsPerDimension`
+  (`renderers/webgpu/WebGPUBackend.js:1935-1974`). `instanceIndex` is the thread id (`nodes/core/IndexNode.js:155`).
+- The workgroup size defaults to `[64]`. It must have 1 to 3 positive integers (`ComputeNode.js:251-280`, `computeKernel`).
+  Keep 64 unless a measurement says otherwise. Use a multiple of 32 and at most 256 threads per group: that is the
+  WebGPU default `maxComputeInvocationsPerWorkgroup`, and phones don't raise it.
+- Update `computeNode.count` to change how many threads run. Never build a new node for that: it is read through a
+  uniform (`ComputeNode.js:181-183`), so the pipeline is reused.
+- Share data inside a group with `workgroupArray(type, n)` (`nodes/gpgpu/WorkgroupInfoNode.js:271`) and
+  `workgroupBarrier()` (`nodes/gpgpu/BarrierNode.js:84`). Accumulate across groups with atomics (`atomicAdd`,
+  `nodes/gpgpu/AtomicFunctionNode.js:259`).
+
+**Multi-dimensional compute (TypeGPU: `dispatchThreads(x, y, z)`, 2D/3D workgroups).**
+
+- For a grid (a heightmap, a texture, a 3D volume), use a 2D or 3D workgroup, `computeKernel([8, 8])` or `[4, 4, 4]`,
+  and an explicit dispatch: `.compute([gx, gy, gz])`, which sets `dispatchSize` (`ComputeNode.js:294-306`), or
+  `renderer.compute(node, [gx, gy, gz])` (`renderers/common/Renderer.js:2877`). Here `gx = ceil(width / 8)` and so on.
+- Read the coordinate from `globalId` (`nodes/gpgpu/ComputeBuiltinNode.js:211`), the in-group one from `localId`
+  (`:218`), and the group from `workgroupId` and `numWorkgroups` (`:203, :176`). With an explicit dispatch there is
+  no automatic guard, so bounds-check `globalId.xy` against the grid size yourself.
+- When the GPU decides the dispatch size, pass an `IndirectStorageBufferAttribute` (`Three.WebGPU.js:26`). The backend
+  calls `dispatchWorkgroupsIndirect` (`WebGPUBackend.js:1923-1929`).
+
+**Resource swap and management (TypeGPU: typed buffers, `.$usage`, immutable bind groups cached per combination,
+`root.destroy()`).**
+
+- **Create once, reuse.** Storage comes from `instancedArray(count, type)` (`nodes/accessors/Arrays.js:47`) or
+  `storage(new StorageBufferAttribute(…), type, count)` (`nodes/accessors/StorageBufferNode.js:405`). Create it at
+  engine or match setup and size it for the largest case. Never create a buffer, node or compute node in a frame or
+  tick. Writing `attribute.array` and setting `needsUpdate` re-uploads into the same buffer.
+- **Ping-pong.** For state that reads the last step and writes the next, use two buffers and two compute nodes built
+  once (A to B, B to A), and alternate which one you dispatch. This is TypeGPU's "one bind group per combination,
+  cached" rule. Don't swap buffers by changing a storage node's `value`: r186 caches buffer data by `value`
+  (`StorageBufferNode.js:175-183`), and no documented path rebinds it (`HYPOTHESIS` that it would rebuild or go
+  stale). Mark inputs
+  `.toReadOnly()` (`StorageBufferNode.js:267`).
+- **Read in materials without a copy.** `positions.toAttribute()` or `storage(...).element(instanceIndex)` in a
+  `positionNode` reads the compute output in the same frame on the GPU.
+- **Disposal owner.** In r186, `computeNode.dispose()` frees its pipeline and bindings (`Renderer.js:2930-2940`,
+  `Bindings.js:194-201`). It does **not** free storage buffers: `_destroyBindings` frees uniform buffers and samplers
+  only (`Bindings.js:285-310`). A storage attribute's GPU buffer is freed when a rendered geometry that uses it is
+  disposed, its node attributes included (`Geometries.js:184-230`), or when the renderer is disposed. A storage buffer
+  used only by compute therefore lives until `renderer.dispose()`. Give such buffers to the match engine, not to a
+  match, and reset their contents at a restart (a clear pass or an upload) instead of creating new ones. The restart
+  check then holds. `renderer.info.memory.storageAttributes` and `storageAttributesSize`
+  (`renderers/common/Info.js:109-131`) are the counters to add to `window.botzin.resources()`.
+
+**Timings (TypeGPU: `withPerformanceCallback`, `createQuerySet('timestamp', n)`, `resolve()` then `read()`, the
+`available` flag).**
+
+- **Per pass.** With `trackTimestamp: true` (`createWebGpuRenderer` in `webgpu.ts`), the backend writes begin and end
+  timestamps for every render pass and every compute group (`WebGPUBackend.js:943, 1866`, `initTimestampQuery`
+  `:2585`), keyed by uid (`renderers/common/TimestampQueryPool.js:86-131`). Name compute nodes with `.setName()`
+  (`ComputeNode.js:119`) so that the Inspector and the logs say which kernel cost what.
+- **Reading.** `renderer.resolveTimestampsAsync('render' | 'compute')` (`Renderer.js:3018`) returns the total.
+  `renderer.backend.getTimestamp(uid)` (`renderers/common/Backend.js:552`) returns one pass, which is what the
+  Inspector shows (`examples/jsm/inspector/RendererInspector.js:324, 359`). There is one resolver per pool. While the
+  Inspector is attached it resolves, and `recordGpu` in `match-engine.ts` stands down (T-095).
+- **Never stall the frame.** Resolves are asynchronous and coalesced: a second call while one is pending returns the
+  same promise (`renderers/webgpu/utils/WebGPUTimestampQueryPool.js:96-119`), the same as TypeGPU's `available`
+  check. Never `await` a resolve or a readback inside the frame. Fire it, keep the frame id, and drop results that
+  overlap (`recordGpu` does this). For compute results the CPU needs (debug and tests only), use
+  `renderer.getArrayBufferAsync(attribute, readbackBuffer)` with a `ReadbackBuffer` created once
+  (`Renderer.js:2097`, `renderers/common/ReadbackBuffer.js`). Release it after reading and dispose it at teardown.
+- **Fallback when the adapter lacks `timestamp-query`.** three requests every feature the adapter has
+  (`WebGPUBackend.js:240-250`) and quietly turns `trackTimestamp` off when the feature is missing (`:298`). The
+  Inspector logs "GPU Timestamp Queries not available" (`examples/jsm/inspector/Inspector.js:313-317`). Check
+  `renderer.hasFeature('timestamp-query')` (`Renderer.js:3033`) once after `init()`. When it is false, report
+  `device.queue.onSubmittedWorkDone()` wall time, labelled approximate (`recordGpu`). ADR 0012 budget gates read only
+  real timestamps.
+
 ## Data-driven, deterministic, pure
 
 Game logic is data plus pure functions (INV-DATA-001, ADR 0011). The simulation is Rust in WASM; the renderer only
