@@ -24,15 +24,13 @@ _Last updated: 2026-11-07_
 
 ## Queued
 
-MVP push (owner, 2026-11-07; `requirements.md` "MVP definition"). Running: T-128 (preset schema, attempt 3), T-140 (controls), T-141 (Classic HUD). Next: T-144 (match rules: bots per player and cycling, mounting, partial rules), T-145 (field items, drones, decoys), T-142 (all sound effects), T-143 (terrain damage, if the original has it), then the milestone `test:e2e:mvp` run. On hold until the MVP: T-132, T-138. Waiting: T-119 (parked by ADR 0017). Parked: T-078, T-104, T-112. Deferred: T-002, T-008, T-010, T-012, T-033, T-036, T-098. Workers run on Sonnet while Codex is out of credits.
+MVP push (owner, 2026-11-07; `requirements.md` "MVP definition"). One worker at a time (owner, after the host ran out of RAM). Running: T-140 (controls). Interrupted, to resume in turn: T-141 (Classic HUD), T-128 (preset schema, attempt 3). Next: T-144 (match rules: bots per player and cycling, mounting, partial rules), T-145 (field items, drones, decoys), T-142 (all sound effects), T-143 (terrain damage, if the original has it), then the milestone `test:e2e:mvp` run. On hold until the MVP: T-132, T-138. Waiting: T-119 (parked by ADR 0017). Parked: T-078, T-104, T-112. Deferred: T-002, T-008, T-010, T-012, T-033, T-036, T-098. Workers run on Sonnet while Codex is out of credits.
 
 ## Running
 
-| Task  | Worker                                                                  | Started    |
-| ----- | ----------------------------------------------------------------------- | ---------- |
-| T-128 | Sonnet `re-analyst`, attempt 3 (graphics preset schema)                 | 2026-11-07 |
-| T-140 | Sonnet `re-analyst`, attempt 1 (controls as the original binds them)    | 2026-11-07 |
-| T-141 | Sonnet `re-analyst`, attempt 1 (Classic HUD from the original's images) | 2026-11-07 |
+| Task  | Worker                                                                                       | Started    |
+| ----- | -------------------------------------------------------------------------------------------- | ---------- |
+| T-140 | Sonnet `re-analyst`, attempt 1, resumed after the host ran out of RAM (key-press check, e2e) | 2026-11-07 |
 
 ## Milestones
 
