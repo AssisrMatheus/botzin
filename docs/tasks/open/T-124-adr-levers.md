@@ -15,10 +15,12 @@ Choose how levers (INV-LEVERS-001/002, `docs/architecture/levers.md`) are built 
 
 The ADR must answer:
 
-1. Candidates compared (licence, last release, adoption, React 19 / Astro fit, WebGPU-renderer fit, bundle size,
-   grouping, colour/spring/curve editors, JSON export): Leva (pmndrs, first candidate per the pmndrs rule in
-   AGENTS.md), the three.js r186 Inspector's parameter panels (check `examples/jsm/inspector/`), dialkit, tweakit,
-   Tweakpane, lil-gui. Name the pick and why the others lose.
+1. **Owner rule (2026-11-07): prefer the three.js Inspector's existing options and settings panels over any third
+   party.** Start from the r186 Inspector (`examples/jsm/inspector/`): list what it offers (parameter panels, folders,
+   control types, value read/write from code). A third-party tool is chosen only for a need the Inspector cannot meet,
+   each with evidence; the pmndrs preference does not override this rule. Then: candidates compared (licence, last release, adoption, React 19 / Astro fit, WebGPU-renderer fit, bundle size,
+   grouping, colour/spring/curve editors, JSON export): the Inspector, Leva, dialkit, tweakit, Tweakpane,
+   lil-gui, as fallbacks for any gap.
 2. The lever schema: where a module declares its group (`[default, min, max, step]` or equivalent), so defaults stay
    in source and the panel is a view of it.
 3. Agent access: the `window.botzin.levers` (or equivalent) read/set/setMany/toJSON API behind `?debug`, URL
@@ -38,9 +40,8 @@ The ADR must answer:
 
 ## Notes / evidence
 
-The owner's concept notes (2026-11-07) recommended dialkit for React motion tuning and tweakit when an agent drives
-the panel, and Leva only where it already exists; the pmndrs rule (same day) makes Leva the first candidate. The ADR
-weighs both with evidence; flag a tie to the owner under Questions.
+Owner, 2026-11-07: always prefer the existing three.js Inspector options and settings panel over third-party tools.
+The earlier concept notes (dialkit, tweakit, Leva) apply only to gaps the Inspector cannot fill.
 
 ## Questions
 

@@ -1,6 +1,6 @@
 # Levers: tweakable parameters for developers and agents
 
-> **Status:** Proposed (the panel library is chosen in ADR 0019, T-124)
+> **Status:** Proposed (three.js Inspector panels first; gaps decided in ADR 0019, T-124)
 
 Rules: [INV-LEVERS-001 and INV-LEVERS-002](../invariants/levers.md). Owner concept, 2026-11-07.
 
@@ -38,8 +38,9 @@ once, and copy the chosen value back into source. Two families, both dev and deb
   them when the group closes or the value changes.
 - Performance levers sit beside the three.js Inspector (T-095) so a value change and its cost are read together.
 
-## Candidate tools (decided in ADR 0019)
+## Tool: the three.js Inspector first (owner rule, 2026-11-07)
 
-Leva (`pmndrs/leva`, first candidate per the pmndrs preference), the three.js r186 Inspector's own parameter panels,
-dialkit, tweakit (ships an `AGENTS.md` for agents), Tweakpane and lil-gui. The ADR compares licence, last release,
-adoption, WebGPU/React fit, grouping, agent read/write and the production gate.
+Levers use the three.js r186 Inspector's own parameter and settings panels (already in dev, T-095) by default, for
+every group, rendering or not. A third-party panel (Leva, dialkit, tweakit, Tweakpane, lil-gui) is used only for a
+need the Inspector cannot meet, named in ADR 0019 (T-124) with the evidence. This rule outranks the pmndrs preference
+for levers.
