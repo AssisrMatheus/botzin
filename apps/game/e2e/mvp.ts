@@ -8,8 +8,8 @@
 //   2. turns alternate; a turn nobody fires in is passed on by the clock after `turnTime + turnEnd + turnStart`
 //   3. a shot from each side flies, explodes, damages by the event's amount, and the hit bot is pushed
 //   4. a death is scored as `score.rs` `on_death` says, the same on both pages
-//   5. the match verdict follows `score.rs` `verdict`; the round resets (bots respawn at full health), the score
-//      carries over, and the HUD shows the snapshot's score
+//   5. the match verdict follows `score.rs` `verdict`; the game restarts on the same map (bots at full health), scores
+//      and kills are cleared (`docs/research/match-flow.md`), and the HUD shows the snapshot's score
 //   6. the state hashes of every tick are equal on both pages
 //   7. after a match restart, `renderer.info` memory counts and the pool sizes return to their first-start values
 //
@@ -84,6 +84,8 @@ type Trace = {
     number
   ])[];
   readonly c: readonly (readonly [number, number, number])[];
+  /** The HUD score elements' text at the sample, read from the DOM beside the snapshot. */
+  readonly d?: readonly string[];
   readonly l: number;
   readonly p: number;
   readonly ph: string;
@@ -139,7 +141,8 @@ const RECORDER = `(() => {
       l: s.hud.roundLimit,
       r: s.hud.roundNum,
       t: s.hud.turnNum,
-      w: s.hud.winnerTeam
+      w: s.hud.winnerTeam,
+      d: [...document.querySelectorAll('[data-testid]')].filter((e) => /score/i.test(e.getAttribute('data-testid'))).map((e) => e.textContent)
     }]);
   };
   setInterval(sample, 20);
@@ -599,10 +602,75 @@ const playMatch = async (
       over !== undefined &&
       (finalEntry?.b.length ?? 0) === 2 &&
       finalEntry?.b.every((bot) => bot[2] === 'alive' && bot[1] >= 100);
-    const carried =
-      over !== undefined && scoreVector(finalEntry) === scoreVector(beforeOver);
+    // Cleared, not carried: `endMission` resets every client's score and kills (`docs/research/match-flow.md`).
+    const cleared =
+      over !== undefined &&
+      (finalEntry?.c ?? []).every(
+        ([, score, kills_]) => score === 0 && kills_ === 0
+      );
     const dom = await readDom(a);
-    const scoreShown = (dom?.scoreTexts.length ?? 0) > 0;
+    // HUD against snapshot: settled scoreboards (unchanged for 10 ticks) before `gameOver`, read from the
+    // DOM and the snapshot in the same sample, on both pages.
+    const hudPairs =
+      over === undefined
+        ? []
+        : [pa, pb].flatMap((page, pageIndex) => {
+            const ticks = [...page.trace.keys()]
+              .filter((t) => t < over.tick)
+              .sort((x, y) => x - y);
+            const pairs: {
+              hud: number[];
+              page: number;
+              shown: boolean;
+              snapshot: number[];
+              tick: number;
+            }[] = [];
+            let runStart = 0;
+
+            for (let i = 1; i <= ticks.length; i += 1) {
+              const cur = page.trace.get(ticks[i] ?? -1);
+              const first = page.trace.get(ticks[runStart] ?? -1);
+
+              if (
+                cur !== undefined &&
+                scoreVector(cur) === scoreVector(first)
+              ) {
+                continue;
+              }
+              const lastTick = ticks[i - 1] ?? 0;
+              const entry = page.trace.get(lastTick);
+
+              if (i - runStart >= 10 && entry !== undefined) {
+                const texts = entry.d ?? [];
+
+                pairs.push({
+                  hud: texts.flatMap((text) =>
+                    (text.match(/-?\d+/g) ?? []).map(Number)
+                  ),
+                  page: pageIndex,
+                  shown: texts.length > 0,
+                  snapshot: [...entry.c]
+                    .sort((x, y) => x[0] - y[0])
+                    .map(([, score]) => score),
+                  tick: lastTick
+                });
+              }
+              runStart = i;
+            }
+
+            return pairs;
+          });
+    const scoreShown = hudPairs.length > 0 && hudPairs.every((p) => p.shown);
+    const hudEqual =
+      scoreShown &&
+      hudPairs.every(
+        (p) => JSON.stringify(p.hud) === JSON.stringify(p.snapshot)
+      );
+    const hudVerdict = !scoreShown
+      ? 'no HUD score element'
+      : hudEqual
+        ? 'HUD score equals the snapshot'
+        : 'HUD score differs from the snapshot';
 
     const respawnReport = kills.map((kill) => {
       const bot = kill.event.botId as number;
@@ -623,13 +691,13 @@ const playMatch = async (
 
     add(
       5,
-      'the match ends per score.rs, the round resets with the score carried, and the HUD shows the score',
+      'the match ends per score.rs, the new game clears scores and kills, and the HUD shows the score',
       over !== undefined &&
         over.event.winnerTeam === winnerWant &&
         respawned === true &&
-        carried &&
-        scoreShown,
-      `after ${String(finalStats[0]?.tick)} ticks the round counter is ${String(last?.r)} of limit ${String(last?.l)}; respawns after deaths ${JSON.stringify(respawnReport)}; gameOver ${JSON.stringify(over?.event)} at tick ${String(over?.tick)} (team scores before: ${String(teamScore(beforeOver, 1))}/${String(teamScore(beforeOver, 2))}, expected winner ${String(winnerWant)}), after the end delay: bots ${JSON.stringify(finalEntry?.b)}, scores before ${scoreVector(beforeOver)} after ${scoreVector(finalEntry)}, HUD score elements ${JSON.stringify(dom?.scoreTexts)} of test ids ${JSON.stringify(dom?.ids)}`
+        cleared &&
+        hudEqual,
+      `after ${String(finalStats[0]?.tick)} ticks the round counter is ${String(last?.r)} of limit ${String(last?.l)}; respawns after deaths ${JSON.stringify(respawnReport)}; gameOver ${JSON.stringify(over?.event)} at tick ${String(over?.tick)} (team scores before: ${String(teamScore(beforeOver, 1))}/${String(teamScore(beforeOver, 2))}, expected winner ${String(winnerWant)}), after the end delay: bots ${JSON.stringify(finalEntry?.b)}, scores before ${scoreVector(beforeOver)} after ${scoreVector(finalEntry)}, ${hudVerdict}: pairs ${JSON.stringify(hudPairs)}, HUD score elements after the end delay ${JSON.stringify(dom?.scoreTexts)} of test ids ${JSON.stringify(dom?.ids)}`
     );
 
     // Step 6.

@@ -7,6 +7,7 @@ mod ffi;
 mod harness;
 mod hazards;
 mod image_moving;
+mod match_end;
 mod movement;
 mod naming;
 mod rules;

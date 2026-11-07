@@ -18,9 +18,9 @@ _Last updated: 2026-11-07_
 
 | State   | Count |
 | ------- | ----- |
-| Open    | 23    |
+| Open    | 22    |
 | Blocked | 0     |
-| Done    | 109   |
+| Done    | 110   |
 
 ## Queued
 
@@ -28,11 +28,10 @@ Ready after T-115: T-131 (Classic camera FOV, MVP parity), T-128 (preset schema)
 
 ## Running
 
-| Task  | Worker                                                                     | Started    |
-| ----- | -------------------------------------------------------------------------- | ---------- |
-| T-115 | Codex `t-115-font-2`, attempt 2 (name in capture, text shadow)             | 2026-11-07 |
-| T-127 | Opus `re-architect`, attempt 1 (ADR 0020 match integrity)                  | 2026-11-07 |
-| T-123 | Sonnet `re-analyst`, attempt 1 (headless match-end test, step 5 alignment) | 2026-11-07 |
+| Task  | Worker                                                         | Started    |
+| ----- | -------------------------------------------------------------- | ---------- |
+| T-115 | Codex `t-115-font-2`, attempt 2 (name in capture, text shadow) | 2026-11-07 |
+| T-127 | Opus `re-architect`, attempt 1 (ADR 0020 match integrity)      | 2026-11-07 |
 
 ## Milestones
 
