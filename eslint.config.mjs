@@ -13,7 +13,9 @@ export default defineConfig([
     'tooling/**',
     'vendor/**',
     'binaries/**',
-    'target/**'
+    'target/**',
+    // Written by the skills installer (`.agents/skills/`); generated, so its key order is not ours.
+    'skills-lock.json'
   ]),
   ...baseConfig
 ]);
