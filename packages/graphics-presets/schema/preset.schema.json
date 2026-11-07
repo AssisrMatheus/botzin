@@ -1,0 +1,144 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "additionalProperties": false,
+  "allOf": [
+    {
+      "else": {
+        "not": {
+          "required": ["base"]
+        }
+      },
+      "if": {
+        "properties": {
+          "id": {
+            "const": "custom"
+          }
+        },
+        "required": ["id"]
+      },
+      "then": {
+        "required": ["base"]
+      }
+    }
+  ],
+  "properties": {
+    "base": {
+      "enum": ["classic", "modern"]
+    },
+    "cite": {
+      "additionalProperties": {
+        "minLength": 1,
+        "type": "string"
+      },
+      "type": "object"
+    },
+    "features": {
+      "additionalProperties": false,
+      "properties": {
+        "aa": {
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
+              "enum": ["msaa", "smaa", "fxaa", "traa"]
+            }
+          },
+          "required": ["kind"],
+          "type": "object"
+        }
+      },
+      "type": "object"
+    },
+    "fog": {
+      "additionalProperties": false,
+      "properties": {
+        "model": {
+          "enum": ["original", "height"]
+        }
+      },
+      "required": ["model"],
+      "type": "object"
+    },
+    "hud": {
+      "additionalProperties": false,
+      "properties": {
+        "frame": {
+          "enum": ["classic-4x3", "modern"]
+        }
+      },
+      "required": ["frame"],
+      "type": "object"
+    },
+    "id": {
+      "enum": ["classic", "modern", "custom"]
+    },
+    "lighting": {
+      "additionalProperties": false,
+      "properties": {
+        "model": {
+          "enum": ["baked", "realtime"]
+        },
+        "shadows": {
+          "oneOf": [
+            {
+              "const": "off"
+            },
+            {
+              "additionalProperties": false,
+              "properties": {
+                "cascades": {
+                  "minimum": 1,
+                  "type": "integer"
+                },
+                "mapSize": {
+                  "minimum": 1,
+                  "type": "integer"
+                }
+              },
+              "required": ["mapSize", "cascades"],
+              "type": "object"
+            }
+          ]
+        }
+      },
+      "required": ["model", "shadows"],
+      "type": "object"
+    },
+    "output": {
+      "additionalProperties": false,
+      "properties": {
+        "toneMapping": {
+          "const": "none"
+        }
+      },
+      "required": ["toneMapping"],
+      "type": "object"
+    },
+    "render": {
+      "additionalProperties": false,
+      "properties": {
+        "maxRenderDpr": {
+          "exclusiveMinimum": 0,
+          "type": "number"
+        },
+        "msaaSamples": {
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": ["maxRenderDpr", "msaaSamples"],
+      "type": "object"
+    }
+  },
+  "required": [
+    "id",
+    "render",
+    "output",
+    "lighting",
+    "fog",
+    "features",
+    "hud",
+    "cite"
+  ],
+  "title": "GraphicsPreset",
+  "type": "object"
+}

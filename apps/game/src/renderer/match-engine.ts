@@ -9,6 +9,7 @@ import type {
   RenderSnapshot
 } from '@botzin/snapshot/types';
 
+import { classic, resolve } from '@botzin/graphics-presets/preset';
 import { createLogger } from '@botzin/log/logger';
 import { contentKeys } from '@botzin/snapshot/snapshot';
 import { createTerrainMesh } from '@botzin/terrain-view/terrain-factory';
@@ -33,6 +34,8 @@ import type { InputSource, TickReport } from '../match/match-driver.ts';
 import type { GameBus } from '../shell/game-bus.ts';
 
 import { createMatchAudio } from '../audio/match-audio.ts';
+import { DEBUG_BUILD } from '../debug/debug-build.ts';
+import { createControls } from '../match/controls.ts';
 import { createInputSource } from '../match/input-source.ts';
 import { blendPose, toScene } from '../match/interpolation.ts';
 import { createMatchDriver } from '../match/match-driver.ts';
@@ -71,6 +74,7 @@ import {
   torqueMatrix
 } from './dev-pose.ts';
 import { loadEnvironment } from './environment.ts';
+import { FEATURES } from './features/index.ts';
 import { createFoliage } from './foliage.ts';
 import { changedPixels } from './frame-diff.ts';
 import { type GuiFont, loadGuiFont } from './gui-font.ts';
@@ -88,13 +92,11 @@ import { plateFields, terrainBlocks } from './nameplate-rules.ts';
 import { createNameplates } from './nameplate.ts';
 import { createMatchPipeline } from './pipeline.ts';
 import { bindRenderer } from './renderer-binding.ts';
-import { createSceneLighting, MATCH_LIGHTING } from './scene-lighting.ts';
 import { DETAIL_VIEWPORT_WIDTH } from './static-detail.ts';
 import { animationSeconds } from './water-clock.ts';
 import { createWebGpuRenderer } from './webgpu.ts';
 import { DIRIGIBLE_SOUND_TICK, MOVIE_TICK_MS } from './world-effects.ts';
 import { markFogOrigin } from './world-fog-shapes.ts';
-import { createWorldFogModel, installFog } from './world-fog.ts';
 import { WORLD_1_FOLIAGE } from './world-foliage.ts';
 import { createWorldLabels } from './world-labels.ts';
 
@@ -110,8 +112,6 @@ const INSPECT_HALF = 70;
 const ALPHA_TRAIL = 64;
 /** The most wall-clock time one frame feeds the loop, in milliseconds; a longer gap is a stall, not play time. */
 const MAX_FRAME_MS = 250;
-/** Limit fill cost on high-density displays while preserving the CSS viewport aspect ratio. */
-const MAX_RENDER_DPR = 1.75;
 /**
  * How often a rollback match runs its loop and moves its messages, in milliseconds. The loop is not tied to the draw
  * rate: a slow frame must not delay inputs the other peer is waiting for (ADR 0006).
@@ -194,6 +194,19 @@ export const createMatchEngine = async ({
   seed,
   shots = 1
 }: MatchOptions) => {
+  const preset = resolve({ base: 'classic' }, {});
+  if (preset instanceof Error) return preset;
+  if (DEBUG_BUILD) {
+    const requested = new URL(page.href).searchParams.get('preset');
+    if (requested !== null && requested !== 'classic')
+      console.warn('preset parameter ignored', { requested });
+  }
+  if (
+    preset.lighting.model !== 'baked' ||
+    preset.lighting.shadows !== 'off' ||
+    preset.fog.model !== 'original'
+  )
+    return new Error('unsupported Classic features');
   const room = chooseRoom({ hash: page.hash, host: page.host });
 
   if (room instanceof Error) {
@@ -227,11 +240,19 @@ export const createMatchEngine = async ({
   bus.dispatch({ status: 'loading', type: 'renderer/loading' });
 
   // The GUI font (T-115) is owned here: freed by `fail` on a failed boot and by `dispose` at teardown.
-  const owned: { font?: GuiFont } = {};
+  const owned: {
+    fog?: ReturnType<typeof FEATURES.fog.create>;
+    font?: GuiFont;
+    lighting?: ReturnType<typeof FEATURES.lighting.create>;
+    pipeline?: ReturnType<typeof createMatchPipeline>;
+  } = {};
 
   /** Disposes the renderer and returns the failure that stopped the boot. */
   const fail = (error: Error) => {
     owned.font?.dispose();
+    owned.pipeline?.dispose();
+    owned.fog?.dispose();
+    owned.lighting?.dispose();
     inspector?.dispose();
     ktx.dispose();
     void renderer.dispose();
@@ -323,7 +344,8 @@ export const createMatchEngine = async ({
     error instanceof Error ? error : new MatchStartError(String(error))
   );
   if (terrain instanceof Error) return fail(terrain);
-  const lighting = createSceneLighting(renderer, MATCH_LIGHTING);
+  const lighting = FEATURES.lighting.create(renderer);
+  owned.lighting = lighting;
   const terrainLightmap = await loadTexture(
     '/__dev/textures/world_1_light.webp'
   ).catch((error: unknown) =>
@@ -341,7 +363,9 @@ export const createMatchEngine = async ({
       error instanceof Error ? error : new MatchStartError(String(error))
   );
   if (detailTexture instanceof Error) return fail(detailTexture);
-  const fogModel = createWorldFogModel();
+  const fog = FEATURES.fog.create();
+  owned.fog = fog;
+  const fogModel = fog.model;
   lighting.applyTerrainLightmap(
     terrain.mesh,
     terrainLightmap,
@@ -451,12 +475,19 @@ export const createMatchEngine = async ({
 
   // The scene: sky, light, the terrain mesh and one holder per entity.
   const scene = new Scene();
-  installFog(scene, fogModel);
+  fog.install(scene);
   const camera = new PerspectiveCamera(55, 16 / 9, 0.1, 6000);
 
   // The original's 90 degrees horizontal at every aspect (T-131, ADR 0018 Decision 7 d).
   applyMatchFov(camera);
-  const pipeline = createMatchPipeline({ camera, lighting, renderer, scene });
+  const pipeline = createMatchPipeline({
+    camera,
+    lighting,
+    preset,
+    renderer,
+    scene
+  });
+  owned.pipeline = pipeline;
   const labels = createWorldLabels();
   // The original's name and health plate (T-109): the terrain the camera's line of sight can hit is its height field.
   const guiFont = await loadGuiFont();
@@ -514,7 +545,7 @@ export const createMatchEngine = async ({
   const presentation = {
     alpha: 0,
     interpolate: true,
-    maxRenderDpr: MAX_RENDER_DPR
+    maxRenderDpr: preset.render.maxRenderDpr
   };
 
   /** Hides or shows every bot's holder, for the with/without comparison. */
@@ -526,7 +557,8 @@ export const createMatchEngine = async ({
   /** The bot pose `?debug&pose=` or `match.pose()` holds (T-028), in Torque coordinates; `null` follows the match. */
   let devPose: DevPose | null = null;
   let viewport = bus.getState().viewport;
-  let fireHeld = false;
+  /** The original's keyboard and mouse bindings (T-140). */
+  const controls = createControls();
   let paused = false;
   let lastMs: number | undefined;
   /** The animation clock the water reads, in seconds: set once per frame so two draws in a test see the same water. */
@@ -578,9 +610,6 @@ export const createMatchEngine = async ({
       return bytes;
     }
   });
-
-  /** Whether the keyboard trigger is down. */
-  const isFireHeld = () => fireHeld;
 
   /** The match's sound (T-079): starts the sounds of the snapshot's events; the dev route serves the files. */
   const sound = createMatchAudio();
@@ -674,7 +703,7 @@ export const createMatchEngine = async ({
 
     const inputs: InputSource = createInputSource({
       clientIds: clientIdsOf(setup),
-      fireHeld: isFireHeld,
+      controls,
       script: script
         ? createFireScript({ holdTicks: 10, idleTurns: idle, shots })
         : undefined
@@ -1167,13 +1196,6 @@ export const createMatchEngine = async ({
       applyViewport();
     }
   });
-  /** The trigger is the space bar, for both hot-seat players; the simulation picks the active one. */
-  const onKey = (event: KeyboardEvent) => {
-    if (event.code === 'Space') {
-      fireHeld = event.type === 'keydown';
-      event.preventDefault();
-    }
-  };
 
   /** The opponent is reachable: start the rollback session as the client the two transport ids decide. */
   const joined = ({
@@ -1211,7 +1233,7 @@ export const createMatchEngine = async ({
     netDriver = createNetDriver({
       inputs: createInputSource({
         clientIds: [clientId],
-        fireHeld: isFireHeld,
+        controls,
         script: script
           ? createFireScript({
               client: clientId,
@@ -1365,8 +1387,7 @@ export const createMatchEngine = async ({
     netSession?.free();
     netSession = undefined;
     void renderer.setAnimationLoop(null);
-    window.removeEventListener('keydown', onKey);
-    window.removeEventListener('keyup', onKey);
+    detachControls();
     window.removeEventListener('pagehide', dispose);
     stopResize();
     detach();
@@ -1375,6 +1396,8 @@ export const createMatchEngine = async ({
     sound.dispose();
     inspector?.dispose();
     pipeline.dispose();
+    fog.dispose();
+    lighting.dispose();
     environment.dispose();
     sceneObjects.dispose();
     terrainLightmap.dispose();
@@ -1407,8 +1430,7 @@ export const createMatchEngine = async ({
     /** The viewport the tracker measured. */
     viewport: () => viewport
   });
-  window.addEventListener('keydown', onKey);
-  window.addEventListener('keyup', onKey);
+  const detachControls = controls.attach(window);
   // A page that is closed or navigated away drops its GPU device now, instead of letting the browser destroy it
   // under a running loop (which logs "Device Lost").
   window.addEventListener('pagehide', dispose);
@@ -1537,6 +1559,16 @@ export const createMatchEngine = async ({
     dispose,
     /** Test seam behind `?debug`: drive and inspect the match. */
     match: {
+      ...(DEBUG_BUILD
+        ? {
+            /** Returns Classic and refuses unavailable variants. */
+            preset: (id?: string) => {
+              if (id !== undefined && id !== 'classic')
+                console.warn('preset ignored', { requested: id });
+              return classic.id;
+            }
+          }
+        : {}),
       ...(import.meta.env.DEV
         ? {
             /** Overrides a plate label for captures without changing the simulation. */

@@ -133,9 +133,14 @@ export const createSceneLighting = (
   const registered = new Map<Object3D, ShadowRole>();
   const terrainMaterials = new Map<
     Mesh,
-    { baked: MeshStandardNodeMaterial; dynamic: MeshStandardNodeMaterial }
+    {
+      alphas: DataTexture[];
+      baked: MeshStandardNodeMaterial;
+      dynamic: MeshStandardNodeMaterial;
+    }
   >();
   let shadows = false;
+  let disposed = false;
   /** The terrain's lightmap for the ground colour under dynamic shapes; set by `applyTerrainLightmap`. */
   let ground: GroundLightmap | undefined;
 
@@ -216,6 +221,13 @@ export const createSceneLighting = (
     layers: readonly Texture[],
     detail?: TerrainDetailInput
   ) => {
+    const previous = terrainMaterials.get(mesh);
+    if (previous !== undefined) {
+      if (mesh.material === previous.baked) mesh.material = previous.dynamic;
+      previous.baked.dispose();
+      for (const alpha of previous.alphas) alpha.dispose();
+      terrainMaterials.delete(mesh);
+    }
     const source = mesh.material;
     if (
       !(source instanceof MeshStandardNodeMaterial) ||
@@ -244,6 +256,7 @@ export const createSceneLighting = (
     map.minFilter = LinearFilter;
     map.generateMipmaps = false;
     map.needsUpdate = true;
+    const alphaTextures: DataTexture[] = [];
     const material = new MeshStandardNodeMaterial();
     material.lights = false;
     const coords = uv()
@@ -266,6 +279,7 @@ export const createSceneLighting = (
         RedFormat,
         UnsignedByteType
       );
+      alphaTextures.push(alphaMap);
       alphaMap.wrapS = RepeatWrapping;
       alphaMap.wrapT = RepeatWrapping;
       alphaMap.magFilter = LinearFilter;
@@ -299,7 +313,11 @@ export const createSceneLighting = (
         sourceEncoded.mul(factor).clamp(0, 1)
       ) as Node<'vec3'>;
     }
-    terrainMaterials.set(mesh, { baked: material, dynamic: source });
+    terrainMaterials.set(mesh, {
+      alphas: alphaTextures,
+      baked: material,
+      dynamic: source
+    });
     mesh.material = shadows ? source : material;
   };
 
@@ -356,9 +374,32 @@ export const createSceneLighting = (
   return {
     applyTerrainLightmap,
     describe,
+    /** Releases the materials and alpha textures created by the lighting seam. */
+    dispose: () => {
+      if (disposed) return;
+      disposed = true;
+      for (const [mesh, entry] of terrainMaterials) {
+        if (mesh.material === entry.baked) mesh.material = entry.dynamic;
+        entry.baked.dispose();
+        for (const alpha of entry.alphas) alpha.dispose();
+      }
+      terrainMaterials.clear();
+      registered.clear();
+      ground = undefined;
+      ambient.removeFromParent();
+      sun.removeFromParent();
+      sun.dispose();
+    },
     dynamicShapeColor,
     /** The lights to add to the scene: the ambient light and the sun. */
     objects: [ambient, sun] satisfies Object3D[],
+    /** Counts the lights and disposable terrain resources owned by this lighting seam. */
+    ownedResources: () => {
+      let count = disposed ? 0 : 2;
+      for (const entry of terrainMaterials.values())
+        count += 1 + entry.alphas.length;
+      return count;
+    },
     register,
     setShadows,
     /**
