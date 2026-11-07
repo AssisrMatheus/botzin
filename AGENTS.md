@@ -103,8 +103,7 @@ and per-frame CPU loops. A CPU path needs a measured reason ([`docs/best-practic
 
 ## Levers (dev and debug)
 
-Tunable parameters are exposed as grouped levers in dev and `?debug` builds only, readable and settable by agents as
-well as developers (INV-LEVERS-001, INV-LEVERS-002; [`docs/architecture/levers.md`](docs/architecture/levers.md)).
+Tunable parameters are exposed as grouped levers in development and debug builds only, which agents read and set through debug console commands (never by clicking panels), and which a production build does not contain (INV-LEVERS-001, INV-LEVERS-002; [`docs/architecture/levers.md`](docs/architecture/levers.md)).
 A task that adds a tunable value adds it to its module's lever group; use the levers to sweep values and read the
 Inspector instead of editing and reloading, then write the chosen value back into source. Build levers with the three.js Inspector's own parameter and settings panels; a
 third-party panel only where ADR 0019 names a need the Inspector cannot meet (owner rule).

@@ -18,10 +18,15 @@ defaults are the values in source, and a chosen value becomes permanent only by 
 A lever never changes what the deterministic simulation reads during a networked match. Values recovered from the
 original keep the original's value as their default, and the Classic preset's values stay fixed by evidence.
 
-## INV-LEVERS-002: Levers are readable and drivable by agents as well as humans
+## INV-LEVERS-002: Agents drive levers through debug console commands, never by clicking
 
-> **Status:** Active · **Decided:** 2026-11-07, owner rule
+> **Status:** Active · **Decided:** 2026-11-07, owner rule; refined the same day by the owner: console commands, not
+> clicks, and only in debug mode
 
-An agent can read every lever's current value and set it without a human, from the browser automation tool
-(INV-PLATFORM-006) or the URL, and can export the current values as JSON to copy back into source. A lever that only
-a human can operate does not meet this rule.
+An agent reads, sets and exports levers by calling console commands directly (from the browser automation tool,
+INV-PLATFORM-006), never by clicking or dragging panel controls. Every lever a panel shows is reachable through those
+commands, and the current values can be exported as JSON to copy back into source.
+
+The commands, like the panels, exist only in debug mode: a development or debug build. A production build players
+use contains neither the commands nor the panels, and no URL parameter, storage value or console call can turn them
+on there. Live players cannot tweak what they should not have access to.

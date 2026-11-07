@@ -22,12 +22,14 @@ once, and copy the chosen value back into source. Two families, both dev and deb
    it needs a code change and a reason.
 4. **Copy-to-source path.** Panel → copy JSON → the values become the schema defaults. Panel state is never persisted
    as the source of truth.
-5. **Dev-only gate.** Loaded only under `import.meta.env.DEV` or the app's `?debug` mode, and code-split so production
-   bundles carry none of it.
+5. **Debug-build gate.** Loaded only in a development or debug build (`import.meta.env.DEV` or a build-time debug
+   flag), code-split so production bundles carry none of it. A URL flag such as `?debug` may open the panels inside a
+   debug build, but never enables anything in a production build (INV-LEVERS-002).
 6. **Agent-readable state.** Every lever's value can be read (for example `window.botzin.levers.toJSON()` behind
    `?debug`, or the URL), so an agent sees what a human chose.
-7. **Drivable by the agent.** `set('fog.density', 0.006)` / `setMany` through `agent-browser eval`, or URL parameters,
-   then a screenshot or an Inspector dump: a panel becomes a parameter sweep.
+7. **Drivable by the agent through console commands, never clicks.** `set('fog.density', 0.006)` / `setMany` called
+   directly through `agent-browser eval`, then a screenshot or an Inspector dump: a panel becomes a parameter sweep.
+   Agents never click or drag panel controls (INV-LEVERS-002).
 
 ## Boundaries
 

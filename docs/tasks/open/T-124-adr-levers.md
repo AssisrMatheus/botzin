@@ -4,7 +4,8 @@
 - **Agent:** re-architect
 - **Oracle:** PASS when `docs/adr/0019-levers.md` exists, is listed in `docs/adr/index.md`, answers every point below
   with citations (package metadata from `npm view`/GitHub, three.js r186 source paths, repo paths), a throwaway spike
-  under `work/t-124/` shows the chosen tool read and set by `agent-browser eval` on the dev app, and the orchestrator's
+  under `work/t-124/` shows levers read and set by console commands through `agent-browser eval` (no clicks) on the dev
+  app, and the orchestrator's
   review against this list finds no gap; `pnpm lint && pnpm format` exit 0.
 - **Attempts:** 0/3
 - **Depends on:** T-095 (Inspector), T-120 (presets: the first variant switcher)
@@ -23,10 +24,12 @@ The ADR must answer:
    lil-gui, as fallbacks for any gap.
 2. The lever schema: where a module declares its group (`[default, min, max, step]` or equivalent), so defaults stay
    in source and the panel is a view of it.
-3. Agent access: the `window.botzin.levers` (or equivalent) read/set/setMany/toJSON API behind `?debug`, URL
+3. Agent access (owner rule 2026-11-07, INV-LEVERS-002): agents use console commands, never clicks. Design the `window.botzin.levers` (or equivalent) read/set/setMany/toJSON API behind `?debug`, URL
    parameters for variant switchers, and the copy-to-source path.
-4. Gates: dev and `?debug` only, code-split out of production bundles (how it is verified, for example a bundle
-   check in `pnpm build`).
+4. Gates: debug mode means a development or debug build, never a URL flag alone. Commands and panels are code-split
+   out of production bundles, and the ADR names the check that proves it (for example a `pnpm build` bundle grep).
+   Today `apps/game/src/shell/Game.tsx:102` exposes the demo engine's `window.botzin` on `?debug` without a build
+   check; the ADR proposes the fix as a follow-up task.
 5. Boundaries: presentation levers vs simulation-content levers (local debug match only, never networked;
    INV-LEVERS-001), and how a lever that changes GPU resources follows the MEMORY rules.
 6. Coexistence with the three.js Inspector (T-095) and the graphics presets (ADR 0018): the preset is the first
