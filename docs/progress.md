@@ -20,19 +20,19 @@ _Last updated: 2026-11-07_
 | ------- | ----- |
 | Open    | 19    |
 | Blocked | 0     |
-| Done    | 106   |
+| Done    | 107   |
 
 ## Queued
 
-Ready: T-120 (ADR 0018 graphics presets, next free slot), T-124 (ADR 0019 levers; after T-120), T-123 (scripted aimer for the MVP oracle). Waiting: T-122 (HUD score; needs T-120), T-119 (needs T-118). T-117 code commit waits for T-115 (shared renderer files). Later: T-125 (tick without allocation, after the MVP). Parked: T-078, T-104, T-112. Deferred: T-002, T-008, T-010, T-012, T-033, T-036, T-098.
+Ready: T-124 (ADR 0019 levers; after T-120), T-123 (scripted aimer for the MVP oracle). Waiting: T-122 (HUD score; needs T-120), T-119 (parked by ADR 0017 until a trigger). T-117 code commit waits for T-115 (shared renderer files). Later: T-125 (tick without allocation), T-126 (smoke trail on the GPU), after the MVP. Parked: T-078, T-104, T-112. Deferred: T-002, T-008, T-010, T-012, T-033, T-036, T-098.
 
 ## Running
 
-| Task  | Worker                                                                     | Started    |
-| ----- | -------------------------------------------------------------------------- | ---------- |
-| T-115 | Sonnet `re-analyst`, attempt 1 (`.gft` font)                               | 2026-11-07 |
-| T-118 | Opus `re-architect`, attempt 1 (ADR 0017 TypeGPU; T-119 setup waits on it) | 2026-11-07 |
-| T-121 | Codex `t-121-match-flow`, attempt 1 (match end, round reset, score)        | 2026-11-07 |
+| Task  | Worker                                                              | Started    |
+| ----- | ------------------------------------------------------------------- | ---------- |
+| T-115 | Sonnet `re-analyst`, attempt 1 (`.gft` font)                        | 2026-11-07 |
+| T-120 | Opus `re-architect`, attempt 1 (ADR 0018 graphics presets)          | 2026-11-07 |
+| T-121 | Codex `t-121-match-flow`, attempt 1 (match end, round reset, score) | 2026-11-07 |
 
 ## Milestones
 
