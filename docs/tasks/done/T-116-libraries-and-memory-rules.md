@@ -38,7 +38,7 @@ Owner rules, verbatim intent:
 
 ## Done when
 
-- [ ] Oracle items 1-4
+- [x] Oracle items 1-4
 
 ## Notes / evidence
 
@@ -66,3 +66,8 @@ fail only on T-115's in-progress `tooling/gft-convert`; rerun after T-115 lands,
 
 Owner: "Any pmndrs library is HIGHLY recommended when applicable." Added as a bullet in `AGENTS.md` (library rules)
 and a paragraph after "Library selection" in `docs/best-practices/threejs.md`. Same lint/format rerun closes it.
+
+### 2026-11-07 orchestrator: closed
+
+Item 4 PASS: `pnpm lint && pnpm format && pnpm typecheck && pnpm test` exit 0 (after the root ESLint config ignores the
+generated `skills-lock.json`). All four oracle items PASS; moved to `done/`.
