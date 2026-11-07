@@ -64,6 +64,13 @@ export type GameStatus =
  */
 export type MatchHud = {
   readonly ammo: null | number;
+  /** Each client's score line (`HudView.clients`): the in-game score element shows these (T-141). */
+  readonly clients: readonly {
+    readonly id: number;
+    readonly kills: number;
+    readonly score: number;
+    readonly team: number;
+  }[];
   readonly clockRemainingMs: null | number;
   readonly health: readonly {
     readonly botId: number;
@@ -73,12 +80,21 @@ export type MatchHud = {
   /** The `kind` of the latest game event the simulation reported, if any. */
   readonly lastEvent: null | string;
   readonly phase: TurnPhase;
+  /** The active bot's pitch and yaw in radians (the `GuiAngleHud` values, T-141); held while a shot is followed. */
+  readonly pitch: number;
   readonly power: number;
   readonly roundNum: number;
   readonly simMs: number;
+  /** Team 1 and team 2 totals (`HudView.teamScores`). */
+  readonly teamScores: readonly [number, number];
   readonly tick: number;
   readonly turnClient: null | number;
   readonly turnNum: number;
+  /** The active bot's mounted weapon key (its inventory icon), or null. */
+  readonly weapon: null | string;
+  readonly windDirection: readonly [number, number, number];
+  readonly windSpeed: number;
+  readonly yaw: number;
 };
 
 /**

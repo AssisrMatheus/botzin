@@ -187,6 +187,7 @@ describe('PureHud', () => {
     bus.dispatch({
       match: {
         ammo: 5,
+        clients: [{ id: 1, kills: 0, score: 0, team: 1 }],
         clockRemainingMs: 14_984,
         health: [
           { botId: 1, max: 100, remaining: 100 },
@@ -194,12 +195,18 @@ describe('PureHud', () => {
         ],
         lastEvent: 'turnStarted',
         phase: 'active',
+        pitch: 0,
         power: 0.25,
         roundNum: 1,
         simMs: 6016,
+        teamScores: [0, 0],
         tick: 188,
         turnClient: 1,
-        turnNum: 1
+        turnNum: 1,
+        weapon: null,
+        windDirection: [0, 0, 0],
+        windSpeed: 0,
+        yaw: 0
       },
       type: 'match/update'
     });
@@ -235,16 +242,23 @@ describe('PureHud', () => {
     const bus = createGameBus();
     const match = {
       ammo: null,
+      clients: [],
       clockRemainingMs: null,
       health: [],
       lastEvent: null,
       phase: 'pending',
+      pitch: 0,
       power: 0,
       roundNum: 0,
       simMs: 0,
+      teamScores: [0, 0],
       tick: 0,
       turnClient: null,
-      turnNum: 0
+      turnNum: 0,
+      weapon: null,
+      windDirection: [0, 0, 0],
+      windSpeed: 0,
+      yaw: 0
     } as const;
 
     bus.dispatch({ match, type: 'match/update' });

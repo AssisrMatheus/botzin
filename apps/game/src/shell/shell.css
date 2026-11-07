@@ -126,3 +126,50 @@ body {
 .panel .row {
   display: contents;
 }
+
+/* The Classic frame (T-141): a centred 4:3 box over the canvas, one authored pixel per CSS pixel at 800x600. */
+.classic-hud {
+  position: fixed;
+  z-index: 1;
+  overflow: hidden;
+  pointer-events: none;
+  image-rendering: pixelated;
+}
+
+.classic-image,
+.classic-slot,
+.classic-wind,
+.gui-text {
+  position: absolute;
+}
+
+.classic-image,
+.classic-slot {
+  background-repeat: no-repeat;
+  background-size: 100% 100%;
+}
+
+.classic-wind {
+  overflow: visible;
+}
+
+.gui-text {
+  overflow: visible;
+  white-space: nowrap;
+}
+
+/* The text stays for readers and tests; the glyph spans draw it. */
+.gui-text-plain {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+
+.gui-glyph {
+  position: absolute;
+  mask-mode: luminance;
+  mask-repeat: no-repeat;
+  image-rendering: pixelated;
+}

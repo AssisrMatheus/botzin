@@ -3,6 +3,7 @@
 import type { GameBus } from './game-bus.ts';
 
 import { selectHudScale } from './game-bus.ts';
+import { ClassicHud } from './hud/ClassicHud.tsx';
 import { PureHud } from './PureHud.tsx';
 import { useEventCount, useGameState } from './use-game-state.ts';
 
@@ -25,30 +26,33 @@ export const Hud = ({ bus }: { readonly bus: GameBus }) => {
   const laps = useEventCount(bus, 'object/lap');
 
   return (
-    <PureHud
-      backend={backend}
-      device={device}
-      labels={labels}
-      laps={laps}
-      match={match}
-      message={message}
-      net={net}
-      onReset={() => {
-        bus.emit({ type: 'scene/reset' });
-      }}
-      onStepScale={(direction) => {
-        bus.dispatch({ direction, type: 'hud/step-scale' });
-      }}
-      onToggleLabels={() => {
-        bus.dispatch({ type: 'hud/toggle-labels' });
-      }}
-      onTogglePaused={() => {
-        bus.dispatch({ type: 'hud/toggle-paused' });
-      }}
-      paused={paused}
-      scale={scale}
-      status={status}
-      terrain={terrain}
-    />
+    <>
+      <PureHud
+        backend={backend}
+        device={device}
+        labels={labels}
+        laps={laps}
+        match={match}
+        message={message}
+        net={net}
+        onReset={() => {
+          bus.emit({ type: 'scene/reset' });
+        }}
+        onStepScale={(direction) => {
+          bus.dispatch({ direction, type: 'hud/step-scale' });
+        }}
+        onToggleLabels={() => {
+          bus.dispatch({ type: 'hud/toggle-labels' });
+        }}
+        onTogglePaused={() => {
+          bus.dispatch({ type: 'hud/toggle-paused' });
+        }}
+        paused={paused}
+        scale={scale}
+        status={status}
+        terrain={terrain}
+      />
+      <ClassicHud bus={bus} />
+    </>
   );
 };

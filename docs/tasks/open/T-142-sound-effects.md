@@ -19,6 +19,10 @@ Every sound effect the original plays for the MVP's map, bot, weapon, HUD and ma
 MVP push (owner, 2026-11-07): one map, one bot, one weapon, Classic preset, plays and sounds like the original,
 roughly similar UI, no lobby. Validate from the code (AGENTS.md); a played browser match only as the final milestone.
 
+Also (orchestrator, 2026-11-07, from T-141): T-141 copied the HUD images by hand (commands in its Attempt log). The
+repeatable asset tool this task uses or extends (`tooling/asset-pack` if it fits) must also produce those HUD images,
+per INV-ASSETS-001, and the dev route must serve its output.
+
 ## Questions
 
 ## Attempt log

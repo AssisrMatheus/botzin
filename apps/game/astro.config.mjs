@@ -21,7 +21,13 @@ const STATIC_URL =
 const MOVIE_WASM = `${ROOT}packages/movie/dist/botzin_movie.wasm`;
 const MOVIE_JSON = `${ROOT}work/converted/data/movies/dirigible2.json`;
 // T-115: the Arial 14 GUI font converted by `gft-convert` (`work/converted/client/ui/cache`).
-const GUI_FONT_URL = /^\/gui-font\/(Arial_14\.(?:json|png))$/;
+// T-141: the HUD's fonts too (`playGui.gui` profiles: Ozone 14/24/38, Pixel Ex New 10/19, 04B_03 8).
+const GUI_FONT_URL =
+  /^\/gui-font\/((?:Arial_14|Ozone_(?:14|24|38)|Pixel_Ex_New_(?:10|19)|04B_03_8)(?:\.\d)?\.(?:json|png))$/;
+// T-141: the HUD's original images (`work/converted/client/ui/hud`, copied from the install; local only).
+const HUD_IMAGE_URL =
+  /^\/hud\/((?:top|bottom|powerbar|equilibrioprogress|radar_base|compass)\.png|weapons\/[a-z0-9]+_d\.png)$/;
+const HUD_IMAGE_DIR = `${ROOT}work/converted/client/ui/hud`;
 const GUI_FONT_DIR = `${ROOT}work/converted/client/ui/cache`;
 const WEAPON_MODELS = `${ROOT}work/converted/data/shapes/weapons`;
 const WEAPON_URL = /^\/weapons\/(\w+)\/weapon\.ktx2\.glb$/;
@@ -67,6 +73,7 @@ const devAssets = () => ({
       const staticShape = STATIC_SHAPE_URL.exec(pathname)?.[1];
       const weapon = WEAPON_URL.exec(pathname)?.[1];
       const guiFont = GUI_FONT_URL.exec(pathname)?.[1];
+      const hudImage = HUD_IMAGE_URL.exec(pathname)?.[1];
       const sound = SOUND_URL.exec(pathname);
       const files = {
         '/bot01.ktx2.glb': BOT_MODEL,
@@ -93,6 +100,7 @@ const devAssets = () => ({
           ? undefined
           : `${WEAPON_MODELS}/${weapon}/weapon.ktx2.glb`) ??
         (guiFont === undefined ? undefined : `${GUI_FONT_DIR}/${guiFont}`) ??
+        (hudImage === undefined ? undefined : `${HUD_IMAGE_DIR}/${hudImage}`) ??
         (sound === null
           ? undefined
           : SOUNDS.map((root) => `${root}/${sound[1]}/${sound[2]}`).find(
