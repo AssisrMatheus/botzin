@@ -15,15 +15,18 @@ import { PARTICLE_RECORD_FLOATS } from '@botzin/movie/movie-wasm';
 // blended `GL_SRC_ALPHA, GL_ONE` when `useInvAlpha` is 0 (`:972`), no depth write, the depth test on, no fog. The engine
 // sorts particles back to front; an additive blend does not depend on the order, so the port does not sort.
 import {
-  attribute,
   cameraWorldMatrix,
   cos,
+  instanceIndex,
   positionGeometry,
   sin,
   sRGBTransferEOTF,
+  storage,
   texture,
   uv,
+  varying,
   vec2,
+  vec3,
   vec4
 } from 'three/tsl';
 import {
@@ -31,7 +34,6 @@ import {
   BufferAttribute,
   CustomBlending,
   DoubleSide,
-  InstancedBufferAttribute,
   InstancedBufferGeometry,
   Mesh,
   MeshBasicNodeMaterial,
@@ -39,6 +41,7 @@ import {
   type Node,
   OneMinusSrcAlphaFactor,
   SrcAlphaFactor,
+  StorageBufferAttribute,
   type Texture
 } from 'three/webgpu';
 
@@ -213,31 +216,41 @@ export const createSmokeMesh = ({
   );
   geometry.setIndex([0, 1, 2, 0, 2, 3]);
 
-  const centers = new InstancedBufferAttribute(
-    new Float32Array(capacity * 3),
-    3
-  );
-  const shapes = new InstancedBufferAttribute(
-    new Float32Array(capacity * 2),
-    2
-  );
-  const colours = new InstancedBufferAttribute(
-    new Float32Array(capacity * 4),
-    4
-  );
+  // Scene objects (and this buffer) are owned by the match engine across match restarts. Register it on the
+  // geometry so r186's geometry disposer also releases the storage attribute when the engine is disposed.
+  const recordArray = new Float32Array(capacity * PARTICLE_RECORD_FLOATS);
+  const recordsBuffer = new StorageBufferAttribute(recordArray, 1);
 
-  geometry.setAttribute('particleCenter', centers);
-  geometry.setAttribute('particleShape', shapes);
-  geometry.setAttribute('particleColor', colours);
+  geometry.setAttribute('particleRecords', recordsBuffer);
   geometry.instanceCount = 0;
 
   map.flipY = false;
   map.colorSpace = NoColorSpace;
 
   const material = new MeshBasicNodeMaterial();
-  const center = attribute('particleCenter', 'vec3');
-  const shape = attribute('particleShape', 'vec2');
-  const tint = attribute('particleColor', 'vec4');
+  const recordsNode = storage(
+    recordsBuffer,
+    'float',
+    recordArray.length
+  ).toReadOnly();
+  const offset = instanceIndex.mul(PARTICLE_RECORD_FLOATS);
+  const center = vec3(
+    recordsNode.element(offset),
+    recordsNode.element(offset.add(2)),
+    recordsNode.element(offset.add(1)).negate()
+  );
+  const shape = vec2(
+    recordsNode.element(offset.add(3)).mul(0.5),
+    recordsNode.element(offset.add(8))
+  );
+  const tint = varying(
+    vec4(
+      recordsNode.element(offset.add(4)),
+      recordsNode.element(offset.add(5)),
+      recordsNode.element(offset.add(6)),
+      recordsNode.element(offset.add(7))
+    )
+  );
   const sample = texture(map, uv());
   // The camera's right and up axes in the world: its world matrix applied to (1, 0, 0) and (0, 1, 0).
   const right = cameraWorldMatrix.mul(vec4(1, 0, 0, 0)).xyz;
@@ -275,33 +288,20 @@ export const createSmokeMesh = ({
   // The positions are computed on the GPU from the instance centres.
   mesh.frustumCulled = false;
 
-  /** Copies the Rust records into the instance buffers: Torque `(x, y, z)` is the scene's `(x, z, -y)`. */
+  /** Copies the Rust records once; the vertex shader maps Torque `(x, y, z)` to scene `(x, z, -y)`. */
   const upload = (records: Float32Array) => {
     const count = Math.min(
       capacity,
       Math.floor(records.length / PARTICLE_RECORD_FLOATS)
     );
-    const centerArray = centers.array as Float32Array;
-    const shapeArray = shapes.array as Float32Array;
-    const colourArray = colours.array as Float32Array;
-
-    for (let index = 0; index < count; index += 1) {
-      const from = index * PARTICLE_RECORD_FLOATS;
-
-      centerArray[index * 3] = records[from] ?? 0;
-      centerArray[index * 3 + 1] = records[from + 2] ?? 0;
-      centerArray[index * 3 + 2] = -(records[from + 1] ?? 0);
-      shapeArray[index * 2] = (records[from + 3] ?? 0) * 0.5;
-      shapeArray[index * 2 + 1] = records[from + 8] ?? 0;
-      colourArray[index * 4] = records[from + 4] ?? 0;
-      colourArray[index * 4 + 1] = records[from + 5] ?? 0;
-      colourArray[index * 4 + 2] = records[from + 6] ?? 0;
-      colourArray[index * 4 + 3] = records[from + 7] ?? 0;
-    }
+    // Normal Rust records are already capped; an oversized external input is clipped to preserve the API.
+    recordArray.set(
+      records.length <= recordArray.length
+        ? records
+        : records.subarray(0, recordArray.length)
+    );
     geometry.instanceCount = count;
-    centers.needsUpdate = true;
-    shapes.needsUpdate = true;
-    colours.needsUpdate = true;
+    recordsBuffer.needsUpdate = true;
 
     return count;
   };

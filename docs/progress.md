@@ -18,13 +18,13 @@ _Last updated: 2026-11-07_
 
 | State   | Count |
 | ------- | ----- |
-| Open    | 17    |
+| Open    | 16    |
 | Blocked | 0     |
-| Done    | 122   |
+| Done    | 123   |
 
 ## Queued
 
-Running: T-128 (preset schema). Next for the MVP: T-129 (Classic 4:3 HUD frame, after T-128), then T-122 (HUD score), then a milestone `test:e2e:mvp` run. Later: T-138 (dev frame time), T-126 (smoke trail on the GPU), T-132 (preset switching with bloom). Waiting: T-119 (parked by ADR 0017). Parked: T-078, T-104, T-112. Deferred: T-002, T-008, T-010, T-012, T-033, T-036, T-098.
+Running: T-128 (preset schema). Next for the MVP: T-129 (Classic 4:3 HUD frame, after T-128), then T-122 (HUD score), then a milestone `test:e2e:mvp` run. Later: T-138 (dev frame time), T-132 (preset switching with bloom). Waiting: T-119 (parked by ADR 0017). Parked: T-078, T-104, T-112. Deferred: T-002, T-008, T-010, T-012, T-033, T-036, T-098.
 
 ## Running
 
