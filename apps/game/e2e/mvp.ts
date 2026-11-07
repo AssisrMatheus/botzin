@@ -728,7 +728,7 @@ const playMatch = async (
 };
 
 /** Step 7: the local match's restart (`scene/reset`, the HUD button) returns the renderer's resources. */
-const memoryStep = async (
+export const memoryStep = async (
   url: string,
   launchArgs: string[],
   add: (n: number, name: string, ok: boolean, detail: string) => void

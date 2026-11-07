@@ -18,9 +18,9 @@ _Last updated: 2026-11-07_
 
 | State   | Count |
 | ------- | ----- |
-| Open    | 24    |
+| Open    | 23    |
 | Blocked | 0     |
-| Done    | 113   |
+| Done    | 114   |
 
 ## Queued
 
@@ -30,8 +30,7 @@ Ready after T-115: T-136 (debug-build gate, a live INV-LEVERS-002 leak, first), 
 
 | Task  | Worker                                                                | Started    |
 | ----- | --------------------------------------------------------------------- | ---------- |
-| T-115 | Codex `t-115-font-3`, attempt 3 (name override, text shadow blend)    | 2026-11-07 |
-| T-130 | Sonnet `re-analyst`, attempt 1 (test:classic suite)                   | 2026-11-07 |
+| T-115 | Items 1-3 PASS; item 4 waits for T-125 to land                        | 2026-11-07 |
 | T-125 | Codex `t-125-no-alloc`, attempt 1 (allocation-free tick, clamp event) | 2026-11-07 |
 
 ## Milestones
