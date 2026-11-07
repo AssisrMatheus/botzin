@@ -16,6 +16,10 @@ Port Torque's GUI sizing, import `playGui.gui` rects as content, and build `Clas
 
 ## Notes / evidence
 
+Owner, 2026-11-07 (ADR 0018 answers): one GUI pixel is one CSS pixel, so the HUD and the nameplate (T-109, T-115,
+which use device pixels today) keep the original's physical size at DPR 2; apply it to both and add DPR 2 checks in
+CSS pixels. The 3D view fills the side margins; no pillarbox bars.
+
 ## Questions
 
 ## Attempt log

@@ -370,3 +370,11 @@ compare` of a baseline captured before the change and one after shows at most 1 
    DPR 1 monitor)? Both give identical results in the DPR 1 parity oracles.
 3. **Classic HUD margins.** On a wide canvas the 4:3 HUD box leaves the 3D view visible at the sides (Decision 4.2).
    Confirm this over drawing side bars.
+
+### Owner answers (2026-11-07)
+
+1. **Render DPR cap:** keep it. Classic renders at `min(dpr, 1.75)`; the cap becomes a preset value
+   (`render.maxRenderDpr`) that Custom can change.
+2. **GUI pixels:** one GUI pixel is one **CSS pixel**, so HUD text and bars (including the nameplate) keep the
+   original's physical size on high-DPI displays. DPR 1 parity is unchanged.
+3. **Margins:** the 3D view fills the whole canvas; only the HUD sits in the centred 4:3 box. No side bars.
