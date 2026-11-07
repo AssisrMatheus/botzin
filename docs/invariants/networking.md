@@ -121,4 +121,5 @@ A ranked match's seed comes from a commit-reveal between the players.
 
 Each released sim build and content set is identified by its hash and kept available to the validator for as long as
 its ranked replays can be challenged. The validator holds only data derived for the simulation (for example terrain
-heights and collision hulls), never original or converted game files.
+heights, collision hulls, and the content pack: the stateless JSON definitions the sim reads, such as weapon and
+bot values), never original or converted game files. (Content pack added by the owner, 2026-11-07, T-135.)
