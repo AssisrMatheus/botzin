@@ -13,7 +13,12 @@ const browserEnvironment = (adapter: boolean) => {
     delete env.WAYLAND_DISPLAY;
     env.XDG_SESSION_TYPE = 'x11';
     // Without the x11 ozone flag Chrome here exposes `navigator.gpu` but finds no adapter: the refusal path.
-    env.AGENT_BROWSER_ARGS = adapter ? '--ozone-platform=x11' : '';
+    env.AGENT_BROWSER_ARGS = adapter
+      ? '--ozone-platform=x11\n--mute-audio'
+      : '--mute-audio';
+  } else {
+    // Test browsers never play sound on the host (owner, 2026-11-07); audio checks read the Web Audio graph.
+    env.AGENT_BROWSER_ARGS ??= '--mute-audio';
   }
 
   return env;
