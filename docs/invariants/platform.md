@@ -61,10 +61,15 @@ servers, project hooks and package scripts). The agents' own orchestration (`.cl
 
 ## INV-PLATFORM-006: Browser automation uses agent-browser
 
-> **Status:** Active · **Decided:** 2026-10-30, owner rule
+> **Status:** Active · **Decided:** 2026-10-30, owner rule · **Amended:** 2026-11-07, owner: Claude in Chrome for real-GPU
+> timing
 
 Every browser automation the project writes (end-to-end tests, oracles, captures, screenshots) drives the browser
 with [agent-browser](https://github.com/vercel-labs/agent-browser). Browser tests written before this rule with
 Playwright move to agent-browser in T-039, which the orchestrator schedules once the tasks running on 2026-10-30
 finish; new ones never use Playwright, Puppeteer or Selenium. Cross-engine checks
 use the engines agent-browser supports (Chrome now; Safari through its WebDriver backend on macOS later).
+
+Exception (owner, 2026-11-07): GPU timing measurements that need the host's real GPU use Claude in Chrome (the
+owner's Chrome with its hardware adapter), because the agent-browser test browser renders on SwiftShader, a software
+adapter (T-138). Tests, oracles and captures stay on agent-browser.
