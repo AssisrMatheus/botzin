@@ -53,7 +53,7 @@ pub use error::SimError;
 pub use events::{TickEvent, TickEventKind};
 pub use hash::state_hash;
 pub use setup::{ClientSetup, MatchConfig, start_match};
-pub use tick::{tick, tick_with};
+pub use tick::{TickBuffers, tick, tick_with};
 
 #[cfg(test)]
 mod tests;

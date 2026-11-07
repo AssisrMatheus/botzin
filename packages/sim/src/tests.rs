@@ -17,3 +17,27 @@ mod sync;
 mod turns;
 mod wind;
 mod world;
+
+/// Adapts event-owning legacy assertions to the caller-buffer tick API.
+pub(crate) fn tick_with_compat(
+    content: &botzin_game_schema::content::ContentPack,
+    state: &mut botzin_game_schema::state::MatchState,
+    inputs: &botzin_game_schema::input::TickInputs,
+    world: &dyn crate::world::WorldQuery,
+    projectiles: &dyn crate::projectile::ProjectileStep,
+) -> Result<Vec<crate::events::TickEvent>, crate::SimError> {
+    let mut buffers = crate::tick::TickBuffers::new(0, 0, 0);
+    crate::tick::tick_with(content, state, inputs, world, projectiles, &mut buffers)?;
+    Ok(buffers.events)
+}
+
+/// Adapts the simple tick to event-owning legacy assertions.
+pub(crate) fn tick_compat(
+    content: &botzin_game_schema::content::ContentPack,
+    state: &mut botzin_game_schema::state::MatchState,
+    inputs: &botzin_game_schema::input::TickInputs,
+) -> Result<Vec<crate::events::TickEvent>, crate::SimError> {
+    let mut buffers = crate::tick::TickBuffers::new(0, 0, 0);
+    crate::tick::tick(content, state, inputs, &mut buffers)?;
+    Ok(buffers.events)
+}

@@ -142,13 +142,21 @@ fn free_slot(state: &MatchState, client_id: u8) -> Option<usize> {
     let owner = client(state, client_id)?;
 
     (0..MAX_PLAYERS_PER_CLIENT).find(|slot| {
-        let name = shape_name(&owner.name_base, *slot);
-
+        const SLOT_NAMES: [&str; 10] = ["1", "2", "3", "4", "5", "6", "7", "8", "9", "10"];
+        let Some(number) = SLOT_NAMES.get(*slot) else {
+            return false;
+        };
         !owner
             .bots
             .iter()
             .filter_map(|id| bot(state, *id))
-            .any(|live| live.name == name)
+            .any(|live| {
+                live.name
+                    .strip_prefix(&owner.name_base)
+                    .and_then(|name| name.strip_prefix(" ("))
+                    .and_then(|name| name.strip_suffix(')'))
+                    == Some(*number)
+            })
     })
 }
 
@@ -186,8 +194,25 @@ pub fn add_player(
         create_bot(state, ctx, client_id, now_tick_ms)?
     };
     let position = pick_spawn_point(state, ctx, client_id)?;
-    let name = client(state, client_id).map(|owner| shape_name(&owner.name_base, slot));
-
+    let existing_name = client(state, client_id)
+        .and_then(|owner| {
+            bot(state, id).map(|bot| {
+                let number = ["1", "2", "3", "4", "5", "6", "7", "8", "9", "10"]
+                    .get(slot)
+                    .copied();
+                bot.name
+                    .strip_prefix(&owner.name_base)
+                    .and_then(|name| name.strip_prefix(" ("))
+                    .and_then(|name| name.strip_suffix(')'))
+                    == number
+            })
+        })
+        .unwrap_or(false);
+    let name = if existing_name {
+        None
+    } else {
+        client(state, client_id).map(|owner| shape_name(&owner.name_base, slot))
+    };
     if let Some(bot) = bot_mut(state, id) {
         place(bot, position);
         if let Some(name) = name {

@@ -284,6 +284,27 @@ impl WorldQuery for StaticsWorld {
         Some(polys)
     }
 
+    /// Visits terrain and static faces without copying their vertices.
+    fn visit_collision_faces(
+        &self,
+        min: Vec3,
+        max: Vec3,
+        visit: &mut dyn FnMut(crate::world::CollisionFace<'_>),
+    ) -> Option<()> {
+        self.terrain.visit_collision_polys(min, max, visit);
+        for faces in &self.faces {
+            let apart = (0..3).any(|axis| {
+                faces.min.get(axis) > max.get(axis) || faces.max.get(axis) < min.get(axis)
+            });
+            if !apart {
+                for poly in &faces.polys {
+                    visit(poly.face());
+                }
+            }
+        }
+        Some(())
+    }
+
     /// The first terrain or static surface the segment meets.
     fn cast_hit(&self, from: Vec3, to: Vec3) -> Option<WorldHit> {
         self.cast(from, to)

@@ -5,7 +5,7 @@
 
 use botzin_game_schema::common::Vec3;
 
-use crate::collide::{box_planes, flattest_normal, store};
+use crate::collide::{CollisionScratch, box_planes, store};
 use crate::fmath::{add_scaled, clamp, dot, length, scale};
 use crate::player_move::{
     Body, GRAVITY, HORIZ_MAX_SPEED, HORIZ_RESIST_FACTOR, HORIZ_RESIST_SPEED, JUMP_DELAY,
@@ -34,7 +34,12 @@ struct Contact {
 /// `Player::findContact` (`bin:0x4aa7c0`): the polygons that reach into the traction box under the feet (the
 /// box's bottom face and `sTractionDistance` above and below it) and the flattest of them. `None` when the
 /// world has no collision model.
-fn find_contact(world: &dyn WorldQuery, params: &Params, position: Vec3) -> Option<Contact> {
+fn find_contact(
+    world: &dyn WorldQuery,
+    params: &Params,
+    position: Vec3,
+    scratch: &mut CollisionScratch,
+) -> Option<Contact> {
     let (box_min, box_max) = scaled_box(params.armor.bounding_box);
     let min = [
         position[0] + box_min[0],
@@ -46,20 +51,28 @@ fn find_contact(world: &dyn WorldQuery, params: &Params, position: Vec3) -> Opti
         position[1] + box_max[1],
         position[2] + box_min[2] + TRACTION_DISTANCE,
     ];
-    let polys = world.collision_polygons(min, max)?;
-
-    Some(flattest_normal(&polys, &box_planes(min, max)).map_or(
-        Contact {
-            run: false,
-            jump: false,
-            normal: [0.0; 3],
-        },
-        |normal| Contact {
-            run: normal[2] > params.run_cos,
-            jump: normal[2] > params.jump_cos,
-            normal,
-        },
-    ))
+    let planes = box_planes(min, max);
+    let mut best: Option<(f32, Vec3)> = None;
+    let mut any = false;
+    world.visit_collision_faces(min, max, &mut |face| {
+        if !scratch.clip_face(face, &planes) {
+            return;
+        }
+        any = true;
+        if face.normal[2] > best.map_or(-1.0, |(z, _)| z) {
+            best = Some((face.normal[2], face.normal));
+        }
+    })?;
+    let normal = if any {
+        best.map_or([0.0; 3], |(_, normal)| normal)
+    } else {
+        [0.0; 3]
+    };
+    Some(Contact {
+        run: any && normal[2] > params.run_cos,
+        jump: any && normal[2] > params.jump_cos,
+        normal,
+    })
 }
 
 /// The look part of `updateMove` for an enabled bot: pitch clamped to the look limits, heading wrapped into
@@ -265,13 +278,14 @@ pub(crate) fn update_move(
     params: &Params,
     body: &mut Body,
     input: Move,
+    scratch: &mut CollisionScratch,
 ) -> Option<()> {
     if body.enabled {
         look(body, input);
     }
     let desired = desired_move(body, params, input);
     let gravity = [0.0, 0.0, store(f64::from(GRAVITY) * 1.0 * TICK_SEC)];
-    let contact = find_contact(world, params, body.position)?;
+    let contact = find_contact(world, params, body.position, scratch)?;
 
     // `findContact` enters a kill volume the box is in; `Armor::Damage` disables the bot on the spot, so the jump
     // test below no longer finds it enabled (`Player::canJump`; the damage itself is applied by the caller).

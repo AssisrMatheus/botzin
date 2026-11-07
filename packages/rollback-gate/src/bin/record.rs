@@ -9,6 +9,7 @@ mod native {
     use botzin_rollback_gate::{Fixture, World};
     use botzin_sim::world::{WorldHit, WorldQuery};
     use botzin_sim::{
+        TickBuffers,
         access::turn_client_id,
         flight::BallisticFlight,
         net::{Env, NetSession, StepOutcome, message::NetMessage},
@@ -122,6 +123,16 @@ mod native {
         hits: RefCell<Vec<(WorldHit, bool)>>,
     }
     impl WorldQuery for TracedWorld<'_> {
+        /// The recorded world has no movement collision model.
+        fn visit_collision_faces(
+            &self,
+            _min: [f32; 3],
+            _max: [f32; 3],
+            _visit: &mut dyn FnMut(botzin_sim::world::CollisionFace<'_>),
+        ) -> Option<()> {
+            None
+        }
+
         fn cast_hit(&self, from: [f32; 3], to: [f32; 3]) -> Option<WorldHit> {
             let hit = self.inner.cast_hit(from, to)?;
             let is_static = match self.inner {
@@ -161,6 +172,7 @@ mod native {
         };
         let mut terrain_hits = 0;
         let mut static_hits = 0;
+        let mut tick_buffers = TickBuffers::new(256, 256, 256);
         for tick in 1..=10_000 {
             let inputs: Vec<ClientInput> = frames
                 .get(&tick)
@@ -174,12 +186,13 @@ mod native {
             let entry = TickInputs { tick, inputs };
             world.hits.borrow_mut().clear();
             let before = state.projectiles.clone();
-            let _ = tick_with(
+            tick_with(
                 &fixture.content,
                 &mut state,
                 &entry,
                 &world,
                 &BallisticFlight,
+                &mut tick_buffers,
             )?;
             for projectile in &state.projectiles {
                 if projectile.exploded_at_ms.is_some()

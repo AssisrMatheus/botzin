@@ -155,7 +155,7 @@ fn equipping_the_rifle_changes_the_root_pose_without_restarting_it_twice() {
         .find(|input| input.client_id == client)
         .unwrap();
     input.equip_slot = Some(0);
-    let _events = crate::tick::tick_with(
+    let _events = crate::tests::tick_with_compat(
         &sim.content,
         &mut sim.state,
         &inputs,
@@ -176,7 +176,7 @@ fn equipping_the_rifle_changes_the_root_pose_without_restarting_it_twice() {
         .find(|input| input.client_id == client)
         .unwrap()
         .equip_slot = Some(0);
-    let _events = crate::tick::tick_with(
+    let _events = crate::tests::tick_with_compat(
         &sim.content,
         &mut sim.state,
         &inputs,
@@ -219,7 +219,7 @@ fn empty_equip_slot_unequips_the_weapon() {
                 .find(|input| input.client_id == client)
                 .unwrap()
                 .equip_slot = Some(selected);
-            let _events = crate::tick::tick_with(
+            let _events = crate::tests::tick_with_compat(
                 &sim.content,
                 &mut sim.state,
                 &inputs,

@@ -37,7 +37,7 @@ use crate::render::{View, event_view, render_snapshot};
 use crate::setup::{ClientSetup, MatchConfig, start_match};
 use crate::statics_world::{ShapeLibrary, StaticsWorld};
 use crate::terrain_world::TerrainWorld;
-use crate::tick::tick_with;
+use crate::tick::{TickBuffers, tick_with};
 
 /// Error code: the content pack is not JSON of the `ContentPack` shape.
 const CONTENT_JSON: u32 = 1;
@@ -111,6 +111,8 @@ struct Run {
     state: MatchState,
     /// The state one tick earlier.
     prev: MatchState,
+    /// Reusable tick scratch and events.
+    tick_buffers: TickBuffers,
     /// Events produced since the last snapshot with a tail.
     pending: Vec<botzin_game_schema::snapshot::EventView>,
     /// The next event id.
@@ -221,6 +223,7 @@ fn build(content: &[u8], terrain: &[u8], setup: &[u8], shapes: &[u8]) -> Result<
         state,
         content: pack,
         world,
+        tick_buffers: TickBuffers::new(256, 256, 256),
         pending: Vec::new(),
         next_event_id: 1,
         tail_tick: None,
@@ -376,10 +379,19 @@ impl Run {
         let mut next = self.state.clone();
         let stepper = BallisticFlight;
 
-        match tick_with(&self.content, &mut next, &inputs, &self.world, &stepper) {
-            Ok(events) => {
+        match tick_with(
+            &self.content,
+            &mut next,
+            &inputs,
+            &self.world,
+            &stepper,
+            &mut self.tick_buffers,
+        ) {
+            Ok(()) => {
                 self.prev = core::mem::replace(&mut self.state, next);
+                let events = std::mem::take(&mut self.tick_buffers.events);
                 self.collect(&events);
+                self.tick_buffers.events = events;
                 0
             }
             Err(error) => {

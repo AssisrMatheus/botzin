@@ -8,7 +8,8 @@ use botzin_game_schema::state::{MatchSettings, MatchState, TurnPhase};
 use crate::events::{TickEvent, TickEventKind};
 use crate::projectile::{FixedFlight, ProjectileStep};
 use crate::setup::{ClientSetup, MatchConfig, start_match};
-use crate::tick::{Ctx, tick_with};
+use crate::tests::tick_with_compat as tick_with;
+use crate::tick::Ctx;
 use crate::world::MissionAreaWorld;
 
 /// The MVP content fixture (`world_1`, `Bot01Shape`, `SingleCannon`).

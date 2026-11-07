@@ -11,7 +11,7 @@ use botzin_game_schema::state::{Life, MatchState};
 use super::harness::{config, content, setups};
 use crate::flight::BallisticFlight;
 use crate::setup::start_match;
-use crate::tick::tick_with;
+use crate::tests::tick_with_compat as tick_with;
 use crate::world::{CollisionPoly, WorldHit, WorldQuery};
 
 /// The height of the synthetic ground.
@@ -21,6 +21,33 @@ const GROUND: f32 = 50.0;
 struct Slab;
 
 impl WorldQuery for Slab {
+    /// Visits the two synthetic ground triangles without allocation.
+    fn visit_collision_faces(
+        &self,
+        min: Vec3,
+        max: Vec3,
+        visit: &mut dyn FnMut(crate::world::CollisionFace<'_>),
+    ) -> Option<()> {
+        let ground = GROUND;
+        if min[2] > ground + 50.0 || max[2] < ground - 50.0 {
+            return Some(());
+        }
+        let (x0, y0, x1, y1) = (min[0] - 10.0, min[1] - 10.0, max[0] + 10.0, max[1] + 10.0);
+        let c = |x, y| [x, y, ground];
+        for vertices in [
+            [c(x0, y0), c(x0, y1), c(x1, y1)],
+            [c(x0, y0), c(x1, y1), c(x1, y0)],
+        ] {
+            visit(crate::world::CollisionFace {
+                vertices: &vertices,
+                normal: [0.0, 0.0, 1.0],
+                d: -ground,
+                is_static: false,
+            });
+        }
+        Some(())
+    }
+
     fn cast_hit(&self, _from: Vec3, _to: Vec3) -> Option<WorldHit> {
         None
     }

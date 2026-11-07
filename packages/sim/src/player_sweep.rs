@@ -5,7 +5,7 @@
 
 use botzin_game_schema::common::Vec3;
 
-use crate::collide::{Collision, Extruded, any_inside, box_planes, clipped_corners, store};
+use crate::collide::{Collision, CollisionScratch, Extruded, box_planes, store};
 use crate::fmath::{add, add_scaled, dot, length, scale, sub};
 use crate::player_move::{
     Body, FACE_DISTANCE, Impact, MAX_STEP_HEIGHT, MOVE_RETRY_COUNT, Params, RECOVER_DELAY, SCALE_Z,
@@ -22,6 +22,7 @@ fn step_up(
     time: f32,
     position: &mut Vec3,
     max_step: &mut f32,
+    scratch: &mut CollisionScratch,
 ) -> bool {
     let (box_min, box_max) = scaled_box(params.armor.bounding_box);
     let offset = scale(velocity, time);
@@ -30,16 +31,19 @@ fn step_up(
     let mut max = add(box_max, moved);
 
     max[2] += store(f64::from(MAX_STEP_HEIGHT) * f64::from(SCALE_Z) + f64::from(FACE_DISTANCE));
-    let Some(polys) = world.collision_polygons(min, max) else {
-        return false;
-    };
     let planes = box_planes(min, max);
     let mut step_height = position[2] - FACE_DISTANCE;
-
-    for poly in polys.iter().filter(|poly| poly.is_static) {
-        for corner in clipped_corners(poly, &planes).unwrap_or_default() {
-            step_height = step_height.max(corner[2] + FACE_DISTANCE);
-        }
+    if world
+        .visit_collision_faces(min, max, &mut |face| {
+            if face.is_static && scratch.clip_face(face, &planes) {
+                for corner in scratch.points() {
+                    step_height = step_height.max(corner[2] + FACE_DISTANCE);
+                }
+            }
+        })
+        .is_none()
+    {
+        return false;
     }
     let step = step_height - position[2];
 
@@ -141,14 +145,15 @@ pub(crate) fn update_pos(
     params: &Params,
     body: &mut Body,
     time: f32,
-) -> Option<Vec<Impact>> {
+    scratch: &mut CollisionScratch,
+) -> Option<[Option<Impact>; 5]> {
     let (box_min, box_max) = scaled_box(params.armor.bounding_box);
     let initial = body.position;
     let mut start = body.position;
     let mut time = time;
     let mut max_step = MAX_STEP_HEIGHT;
     let mut first_normal = [0.0_f32; 3];
-    let mut impacts = Vec::new();
+    let mut impacts = [None; 5];
     let mut count = 0;
 
     while count < MOVE_RETRY_COUNT {
@@ -164,9 +169,14 @@ pub(crate) fn update_pos(
             && distance[2].abs() < box_max[2] - box_min[2]
         {
             let (low, high) = box_at(params, end);
-            let polys = world.collision_polygons(low, high)?;
-
-            if !any_inside(&polys, &box_planes(low, high)) {
+            let mut inside = false;
+            let planes = box_planes(low, high);
+            world.visit_collision_faces(low, high, &mut |face| {
+                if !inside && scratch.clip_face(face, &planes) {
+                    inside = true;
+                }
+            })?;
+            if !inside {
                 start = end;
                 break;
             }
@@ -184,23 +194,22 @@ pub(crate) fn update_pos(
             high[1].max(high[1] + moved[1] + 0.1),
             high[2].max(high[2] + moved[2] + 0.1),
         ];
-        let polys = world.collision_polygons(query_min, query_max)?;
-        let mut sweep = Extruded::new(low, high, distance, body.velocity);
-
-        for poly in &polys {
-            sweep.add(poly);
+        let mut sweep = Extruded::new(low, high, distance, body.velocity, scratch);
+        let visited =
+            world.visit_collision_faces(query_min, query_max, &mut |face| sweep.add(face, scratch));
+        if visited.is_none() {
+            sweep.finish(scratch);
+            return None;
         }
         if sweep.list.collisions.is_empty() || sweep.list.t >= 1.0 {
+            sweep.finish(scratch);
             start = end;
             break;
         }
-        // `updatePos` clears both falling and jumping when a sweep collides (`bin:0x4adc80`).
         body.action_playback.falling = false;
         body.action_playback.jumping = false;
-        // Move to the collision and back off a little.
         let velocity_length = length(body.velocity);
         let delta = store(f64::from(time) * f64::from(sweep.list.t.min(1.0)));
-
         start = add_scaled(start, body.velocity, delta);
         time = store(f64::from(time) - f64::from(delta));
         if velocity_length > 0.0 {
@@ -210,14 +219,16 @@ pub(crate) fn update_pos(
                 -(FACE_DISTANCE / velocity_length).min(delta),
             );
         }
-        // Try stepping if there is a vertical surface.
-        if sweep.list.max_height
+        let can_step = sweep.list.max_height
             < store(f64::from(MAX_STEP_HEIGHT) * f64::from(SCALE_Z) + f64::from(start[2]))
             && sweep
                 .list
                 .collisions
                 .iter()
-                .any(|collision| collision.normal[2].abs() < VERTICAL_STEP_DOT)
+                .any(|collision| collision.normal[2].abs() < VERTICAL_STEP_DOT);
+        let hit = best_collision(&sweep.list.collisions);
+        sweep.finish(scratch);
+        if can_step
             && step_up(
                 world,
                 params,
@@ -225,15 +236,21 @@ pub(crate) fn update_pos(
                 time,
                 &mut start,
                 &mut max_step,
+                scratch,
             )
         {
             count += 1;
             continue;
         }
-        let hit = best_collision(&sweep.list.collisions)?;
+        let hit = hit?;
         let speed_into = store(-(f64::from(dot(body.velocity, hit.normal))));
 
-        impacts.extend(landing(params, speed_into, hit.normal));
+        if let Some(slot) = usize::try_from(count)
+            .ok()
+            .and_then(|index| impacts.get_mut(index))
+        {
+            *slot = landing(params, speed_into, hit.normal);
+        }
         // Subtract out the velocity into the surface.
         let push = store(f64::from(speed_into) + f64::from(FACE_DISTANCE));
 

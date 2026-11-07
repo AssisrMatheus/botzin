@@ -13,7 +13,7 @@ use crate::hazard::{
     MIN_WATER_COVERAGE, box_in_volume, kill_volume_box, killing_volume, point_in_water_region,
     water_coverage, water_rectangle, water_surface_z,
 };
-use crate::tick::tick_with;
+use crate::tests::tick_with_compat as tick_with;
 use crate::world::{CollisionPoly, WorldHit, WorldQuery};
 
 /// The top of the kill volume: `position.z + 1 x scale.z` of
@@ -24,6 +24,33 @@ const KILL_TOP: f32 = 23.0627 + 20.0;
 struct Ground(f32);
 
 impl WorldQuery for Ground {
+    /// Visits the two synthetic ground triangles without allocation.
+    fn visit_collision_faces(
+        &self,
+        min: Vec3,
+        max: Vec3,
+        visit: &mut dyn FnMut(crate::world::CollisionFace<'_>),
+    ) -> Option<()> {
+        let ground = self.0;
+        if min[2] > ground + 50.0 || max[2] < ground - 50.0 {
+            return Some(());
+        }
+        let (x0, y0, x1, y1) = (min[0] - 10.0, min[1] - 10.0, max[0] + 10.0, max[1] + 10.0);
+        let c = |x, y| [x, y, ground];
+        for vertices in [
+            [c(x0, y0), c(x0, y1), c(x1, y1)],
+            [c(x0, y0), c(x1, y1), c(x1, y0)],
+        ] {
+            visit(crate::world::CollisionFace {
+                vertices: &vertices,
+                normal: [0.0, 0.0, 1.0],
+                d: -ground,
+                is_static: false,
+            });
+        }
+        Some(())
+    }
+
     fn cast_hit(&self, _from: Vec3, _to: Vec3) -> Option<WorldHit> {
         None
     }

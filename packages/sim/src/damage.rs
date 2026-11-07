@@ -112,10 +112,15 @@ pub fn apply_damage(
         return Ok(());
     };
 
+    let state_damage_type = ctx.copy_text(damage_type);
+    let event_damage_type = ctx.copy_text(damage_type);
+    if let Some(old) = target.last_damage.take() {
+        ctx.recycle_text(old.damage_type);
+    }
     target.last_damage = Some(LastDamage {
         amount,
         source_client,
-        damage_type: damage_type.to_owned(),
+        damage_type: state_damage_type,
         kind,
     });
     target.damage = outcome.health.level;
@@ -124,7 +129,7 @@ pub fn apply_damage(
         TickEventKind::Game(GameEvent::Damaged {
             bot_id,
             amount,
-            damage_type: damage_type.to_owned(),
+            damage_type: event_damage_type,
         }),
     );
     if outcome.became_disabled {

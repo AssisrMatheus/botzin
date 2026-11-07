@@ -13,7 +13,7 @@
 use botzin_game_schema::common::Vec3;
 
 use crate::fmath::{add, dot, scale, sub};
-use crate::world::CollisionPoly;
+use crate::world::CollisionFace;
 
 /// Narrows an x87 register to the `f32` a store writes.
 #[expect(
@@ -123,26 +123,78 @@ fn bit(index: usize) -> u32 {
         .unwrap_or(0)
 }
 
-/// The clipping step shared by `ClippedPolyList::end`, `EarlyOutPolyList::end` and `ExtrudedPolyList::testPoly`:
-/// cut the loop against every plane in `enabled` that it crosses. `None` when the polygon is wholly outside a
-/// plane or degenerates to fewer than three corners.
-fn clip(mut corners: Vec<Corner>, planes: &[Plane], enabled: u32) -> Option<Vec<Corner>> {
+/// Reusable workspace for the player's collision queries.
+#[derive(Default, Debug)]
+pub(crate) struct CollisionScratch {
+    /// Original masked corners of a polygon.
+    source: Vec<Corner>,
+    /// Current clipped polygon.
+    corners: Vec<Corner>,
+    /// Alternating clipping buffer.
+    next: Vec<Corner>,
+    /// Sweep planes.
+    planes: Vec<Plane>,
+    /// Earliest sweep collisions.
+    collisions: Vec<Collision>,
+    /// The candidate sweep faces.
+    hits: Vec<(usize, bool)>,
+}
+
+impl CollisionScratch {
+    /// Preallocates scratch buffers for movement.
+    pub(crate) fn new(capacity: usize) -> Self {
+        Self {
+            source: Vec::with_capacity(capacity),
+            corners: Vec::with_capacity(capacity),
+            next: Vec::with_capacity(capacity),
+            planes: Vec::with_capacity(36),
+            collisions: Vec::with_capacity(MAX_COLLISIONS),
+            hits: Vec::with_capacity(6),
+        }
+    }
+
+    /// Clips a face to planes and retains the resulting corners.
+    pub(crate) fn clip_face(&mut self, face: CollisionFace<'_>, planes: &[Plane]) -> bool {
+        self.corners.clear();
+        self.corners.extend(face.vertices.iter().map(|point| {
+            let mut mask = 0;
+            for (index, plane) in planes.iter().enumerate() {
+                if plane.dist(*point) > 0.0 {
+                    mask |= bit(index);
+                }
+            }
+            Corner {
+                point: *point,
+                mask,
+            }
+        }));
+        clip(&mut self.corners, &mut self.next, planes, u32::MAX)
+    }
+
+    /// Visits the points kept by the last clipping operation.
+    pub(crate) fn points(&self) -> impl Iterator<Item = Vec3> + '_ {
+        self.corners.iter().map(|corner| corner.point)
+    }
+}
+
+/// Clips a polygon in the caller's two alternating buffers.
+fn clip(corners: &mut Vec<Corner>, next: &mut Vec<Corner>, planes: &[Plane], enabled: u32) -> bool {
     let (mut front, mut back) = (0_u32, 0_u32);
 
-    for corner in &corners {
+    for corner in corners.iter() {
         let mask = corner.mask & enabled;
 
         front |= mask;
         back |= !mask;
     }
     if front == 0 {
-        return Some(corners);
+        return true;
     }
     let cross = front & back;
 
     // Trivial reject: a plane that is not crossed has every corner on its outer side.
     if !cross & front != 0 {
-        return None;
+        return false;
     }
     for (index, plane) in planes.iter().enumerate() {
         let plane_bit = bit(index);
@@ -150,10 +202,12 @@ fn clip(mut corners: Vec<Corner>, planes: &[Plane], enabled: u32) -> Option<Vec<
         if enabled & cross & plane_bit == 0 {
             continue;
         }
-        let mut next = Vec::with_capacity(corners.len() + 2);
-        let mut previous = *corners.last()?;
+        next.clear();
+        let Some(mut previous) = corners.last().copied() else {
+            return false;
+        };
 
-        for current in &corners {
+        for current in corners.iter() {
             if (previous.mask ^ current.mask) & plane_bit != 0 {
                 let vv = [
                     current.point[0] - previous.point[0],
@@ -187,68 +241,11 @@ fn clip(mut corners: Vec<Corner>, planes: &[Plane], enabled: u32) -> Option<Vec<
             previous = *current;
         }
         if next.len() < 3 {
-            return None;
+            return false;
         }
-        corners = next;
+        std::mem::swap(corners, next);
     }
-    Some(corners)
-}
-
-/// The corners of `poly` with their masks against `planes`, each plane's mask bit set when the corner is at a
-/// positive distance (`ClippedPolyList::addPoint`).
-fn outer_corners(poly: &CollisionPoly, planes: &[Plane]) -> Vec<Corner> {
-    poly.vertices
-        .iter()
-        .map(|point| {
-            let mut mask = 0;
-
-            for (index, plane) in planes.iter().enumerate() {
-                if plane.dist(*point) > 0.0 {
-                    mask |= bit(index);
-                }
-            }
-            Corner {
-                point: *point,
-                mask,
-            }
-        })
-        .collect()
-}
-
-/// The part of `poly` that lies inside `planes`, as `ClippedPolyList::end` keeps it, or `None` when it is
-/// rejected. The player's lists have a zero `mNormal` (`bin:0x4aa7c0`), so no polygon is dropped for facing.
-pub(crate) fn clipped_corners(poly: &CollisionPoly, planes: &[Plane]) -> Option<Vec<Vec3>> {
-    clip(outer_corners(poly, planes), planes, u32::MAX)
-        .map(|corners| corners.into_iter().map(|corner| corner.point).collect())
-}
-
-/// `EarlyOutPolyList`: whether any polygon reaches inside the box bounded by `planes`.
-pub(crate) fn any_inside(polys: &[CollisionPoly], planes: &[Plane]) -> bool {
-    polys
-        .iter()
-        .any(|poly| clip(outer_corners(poly, planes), planes, u32::MAX).is_some())
-}
-
-/// `Player::findContact`'s pick (`bin:0x4aa7c0`): the normal with the greatest `z` among the polygons that reach
-/// inside `planes` (the first wins a tie), starting from `-1`. `None` when no polygon reaches inside.
-pub(crate) fn flattest_normal(polys: &[CollisionPoly], planes: &[Plane]) -> Option<Vec3> {
-    let mut best: Option<(f32, Vec3)> = None;
-    let mut any = false;
-
-    for poly in polys {
-        if clip(outer_corners(poly, planes), planes, u32::MAX).is_none() {
-            continue;
-        }
-        any = true;
-        if poly.normal[2] > best.map_or(-1.0, |(z, _)| z) {
-            best = Some((poly.normal[2], poly.normal));
-        }
-    }
-    if any {
-        Some(best.map_or([0.0; 3], |(_, normal)| normal))
-    } else {
-        None
-    }
+    true
 }
 
 /// `sgFrontEpsilon` (`extrudedPolyList.cc`): a corner at least this far in front of a face plane pair counts as
@@ -347,7 +344,13 @@ impl Extruded {
     /// `Polyhedron::buildBox` over the axis-aligned box `min..max` (the player's scaled box at its start
     /// position) and `ExtrudedPolyList::extrude` along `vector`, with the move's `velocity`
     /// (`setVelocity`, `setCollisionList`).
-    pub(crate) fn new(min: Vec3, max: Vec3, vector: Vec3, velocity: Vec3) -> Self {
+    pub(crate) fn new(
+        min: Vec3,
+        max: Vec3,
+        vector: Vec3,
+        velocity: Vec3,
+        scratch: &mut CollisionScratch,
+    ) -> Self {
         let size = [max[0] - min[0], max[1] - min[1], max[2] - min[2]];
         let (x, y, z) = (
             [size[0], 0.0, 0.0],
@@ -373,7 +376,8 @@ impl Extruded {
             Plane::axis(at(0), [0.0, 0.0, 1.0]).inverted(),
             Plane::axis(at(4), [0.0, 0.0, 1.0]),
         ];
-        let mut planes = Vec::new();
+        let mut planes = std::mem::take(&mut scratch.planes);
+        planes.clear();
         let mut faces = unit_planes.map(|plane| Face {
             active: false,
             max_distance: 0.0,
@@ -430,7 +434,7 @@ impl Extruded {
                 [0.0; 3]
             },
             list: CollisionList {
-                collisions: Vec::new(),
+                collisions: std::mem::take(&mut scratch.collisions),
                 t: 2.0,
                 max_height: 0.0,
             },
@@ -439,7 +443,7 @@ impl Extruded {
 
     /// `ExtrudedPolyList::addPoint` and `end` for one polygon: its corners' masks against the extruded planes,
     /// then the face tests and the collision list update.
-    pub(crate) fn add(&mut self, poly: &CollisionPoly) {
+    pub(crate) fn add(&mut self, poly: CollisionFace<'_>, scratch: &mut CollisionScratch) {
         let normal = poly.normal;
         let facing = f64::from(normal[0]) * f64::from(self.normal_velocity[0])
             + f64::from(normal[1]) * f64::from(self.normal_velocity[1])
@@ -448,26 +452,23 @@ impl Extruded {
         if self.list.collisions.len() >= MAX_COLLISIONS || store(facing) > 0.0 {
             return;
         }
-        let corners: Vec<Corner> = poly
-            .vertices
-            .iter()
-            .map(|point| {
-                let mut mask = 0;
+        scratch.source.clear();
+        scratch.source.extend(poly.vertices.iter().map(|point| {
+            let mut mask = 0;
 
-                for (index, plane) in self.planes.iter().enumerate().step_by(2) {
-                    if plane.dist(*point) >= FRONT_EPSILON {
-                        mask |= bit(index);
-                    } else {
-                        mask |= bit(index + 1);
-                    }
+            for (index, plane) in self.planes.iter().enumerate().step_by(2) {
+                if plane.dist(*point) >= FRONT_EPSILON {
+                    mask |= bit(index);
+                } else {
+                    mask |= bit(index + 1);
                 }
-                Corner {
-                    point: *point,
-                    mask,
-                }
-            })
-            .collect();
-        let mut hits: Vec<(usize, bool)> = Vec::new();
+            }
+            Corner {
+                point: *point,
+                mask,
+            }
+        }));
+        scratch.hits.clear();
 
         for pass_edges in [false, true] {
             for index in 0..self.faces.len() {
@@ -486,20 +487,20 @@ impl Extruded {
                 if (face.against > 0.0) != pass_edges {
                     let face = *face;
 
-                    if let Some(found) = test_poly(&face, &self.planes, &corners)
+                    if let Some(found) = test_poly(&face, &self.planes, scratch)
                         && let Some(slot) = self.faces.get_mut(index)
                     {
                         slot.time = found.time;
                         slot.height = found.height;
-                        hits.push((index, pass_edges));
+                        scratch.hits.push((index, pass_edges));
                     }
                 }
             }
-            if !hits.is_empty() {
+            if !scratch.hits.is_empty() {
                 break;
             }
         }
-        let Some((best, _)) = hits.iter().copied().reduce(|best, next| {
+        let Some((best, _)) = scratch.hits.iter().copied().reduce(|best, next| {
             let dot = |index: usize| self.faces.get(index).map_or(0.0, |face| face.against);
 
             if dot(next.0) > dot(best.0) {
@@ -538,13 +539,31 @@ struct Found {
     height: f32,
 }
 
+impl Extruded {
+    /// Returns the sweep's preallocated vectors to the caller.
+    pub(crate) fn finish(self, scratch: &mut CollisionScratch) {
+        scratch.planes = self.planes;
+        scratch.collisions = self.list.collisions;
+        scratch.collisions.clear();
+    }
+}
+
 /// `ExtrudedPolyList::testPoly`: clip the polygon to the sweep of `face` and measure the closest corner.
-fn test_poly(face: &Face, planes: &[Plane], corners: &[Corner]) -> Option<Found> {
-    let clipped = clip(corners.to_vec(), planes, face.plane_mask)?;
+fn test_poly(face: &Face, planes: &[Plane], scratch: &mut CollisionScratch) -> Option<Found> {
+    scratch.corners.clear();
+    scratch.corners.extend_from_slice(&scratch.source);
+    if !clip(
+        &mut scratch.corners,
+        &mut scratch.next,
+        planes,
+        face.plane_mask,
+    ) {
+        return None;
+    }
     let mut best_distance = 1.0e30_f32;
     let mut height = -1.0e30_f32;
 
-    for corner in &clipped {
+    for corner in &scratch.corners {
         let dist = face.plane.dist(corner.point);
 
         if dist <= best_distance {

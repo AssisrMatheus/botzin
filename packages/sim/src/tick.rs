@@ -10,12 +10,13 @@ use botzin_game_schema::input::TickInputs;
 use botzin_game_schema::state::{MatchState, MiscAction};
 
 use crate::access::{bot_mut, turn_client_id};
+use crate::collide::CollisionScratch;
 use crate::error::SimError;
 use crate::events::{TickEvent, TickEventKind};
-use crate::flight::BallisticFlight;
+use crate::flight::{BallisticFlight, ExplosionScratch};
 use crate::image::update_images;
 use crate::player_move::step_players;
-use crate::projectile::ProjectileStep;
+use crate::projectile::{ProjectileStep, RemovedProjectile, Shot};
 use crate::respawn::{remove_player, set_destroyed};
 use crate::turn::{
     end_mission, end_turn, next_turn, on_projectile_removed, start_turn, update_wind,
@@ -25,6 +26,13 @@ use crate::world::{MissionAreaWorld, WorldQuery};
 /// The most scheduled events one tick may run; more means events keep scheduling each other with a zero
 /// delay.
 const MAX_EVENTS_PER_TICK: u32 = 10_000;
+
+/// Keeps a reusable string without growing a full pool.
+fn recycle_string(pool: &mut Vec<String>, value: String) {
+    if pool.len() < pool.capacity() {
+        pool.push(value);
+    }
+}
 
 /// What the rules read and write during one tick besides the state: the content, the static world, the
 /// events being reported and the tick being simulated.
@@ -36,7 +44,25 @@ pub struct Ctx<'a> {
     /// The tick being simulated.
     pub tick: u32,
     /// Events reported so far this tick.
-    events: Vec<TickEvent>,
+    events: EventStorage<'a>,
+    /// Reusable text buffers supplied by the tick caller.
+    strings: Option<&'a mut Vec<String>>,
+    /// Reusable removed-projectile buffer.
+    removed: Option<&'a mut Vec<RemovedProjectile>>,
+    /// Scratch flags for spawn selection.
+    blocked: Option<&'a mut Vec<bool>>,
+    /// Explosion query storage.
+    explosion: Option<&'a mut ExplosionScratch>,
+    /// Collision query workspace.
+    collision: Option<&'a mut CollisionScratch>,
+}
+
+/// Storage for events, either owned by setup or supplied by a tick caller.
+enum EventStorage<'a> {
+    /// Setup and direct callers own this buffer.
+    Owned(Vec<TickEvent>),
+    /// A tick borrows its caller's buffer.
+    Borrowed(&'a mut Vec<TickEvent>),
 }
 
 impl<'a> Ctx<'a> {
@@ -47,13 +73,130 @@ impl<'a> Ctx<'a> {
             content,
             world,
             tick,
-            events: Vec::new(),
+            events: EventStorage::Owned(Vec::new()),
+            strings: None,
+            removed: None,
+            blocked: None,
+            explosion: None,
+            collision: None,
+        }
+    }
+
+    /// Creates a context that writes into a caller-owned event buffer.
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "the context borrows distinct caller-owned buffers"
+    )]
+    fn with_events(
+        content: &'a ContentPack,
+        world: &'a dyn WorldQuery,
+        tick: u32,
+        events: &'a mut Vec<TickEvent>,
+        strings: &'a mut Vec<String>,
+        removed: &'a mut Vec<RemovedProjectile>,
+        blocked: &'a mut Vec<bool>,
+        explosion: &'a mut ExplosionScratch,
+        collision: &'a mut CollisionScratch,
+    ) -> Self {
+        Self {
+            content,
+            world,
+            tick,
+            events: EventStorage::Borrowed(events),
+            strings: Some(strings),
+            removed: Some(removed),
+            blocked: Some(blocked),
+            explosion: Some(explosion),
+            collision: Some(collision),
+        }
+    }
+
+    /// Copies text into a reusable string, or allocates for contexts without scratch.
+    pub fn copy_text(&mut self, value: &str) -> String {
+        let mut output = self
+            .strings
+            .as_mut()
+            .and_then(|pool| pool.pop())
+            .unwrap_or_default();
+        output.clear();
+        output.push_str(value);
+        output
+    }
+
+    /// Returns a no-longer-needed text buffer to the caller's pool.
+    pub fn recycle_text(&mut self, value: String) {
+        if let Some(pool) = &mut self.strings {
+            recycle_string(pool, value);
+        }
+    }
+
+    /// Borrows the caller's removed-projectile storage by moving it temporarily.
+    pub fn take_removed(&mut self) -> Vec<RemovedProjectile> {
+        self.removed
+            .as_mut()
+            .map_or_else(Vec::new, |buffer| std::mem::take(buffer))
+    }
+
+    /// Returns the emptied removed-projectile storage to the caller.
+    pub fn return_removed(&mut self, buffer: Vec<RemovedProjectile>) {
+        if let Some(target) = &mut self.removed {
+            **target = buffer;
+        }
+    }
+
+    /// Takes reusable flags for the spawn search.
+    pub fn take_spawn_flags(&mut self, count: usize) -> Vec<bool> {
+        let mut flags = self
+            .blocked
+            .as_mut()
+            .map_or_else(Vec::new, |flags| std::mem::take(flags));
+        flags.clear();
+        flags.resize(count, false);
+        flags
+    }
+
+    /// Returns spawn flags after the search.
+    pub fn return_spawn_flags(&mut self, flags: Vec<bool>) {
+        if let Some(target) = &mut self.blocked {
+            **target = flags;
+        }
+    }
+
+    /// Takes reusable explosion-search storage.
+    pub(crate) fn take_explosion(&mut self) -> ExplosionScratch {
+        self.explosion
+            .as_mut()
+            .map_or_else(ExplosionScratch::default, |scratch| std::mem::take(scratch))
+    }
+
+    /// Returns explosion-search storage to its owner.
+    pub(crate) fn return_explosion(&mut self, scratch: ExplosionScratch) {
+        if let Some(target) = &mut self.explosion {
+            **target = scratch;
+        }
+    }
+
+    /// Takes the caller's movement collision scratch.
+    pub(crate) fn take_collision(&mut self) -> CollisionScratch {
+        self.collision
+            .as_mut()
+            .map_or_else(CollisionScratch::default, |scratch| std::mem::take(scratch))
+    }
+
+    /// Returns movement collision scratch to its owner.
+    pub(crate) fn return_collision(&mut self, scratch: CollisionScratch) {
+        if let Some(target) = &mut self.collision {
+            **target = scratch;
         }
     }
 
     /// Reports `kind` as having happened at simulation millisecond `at_ms`.
     pub fn emit(&mut self, at_ms: SimMs, kind: TickEventKind) {
-        self.events.push(TickEvent {
+        let events = match &mut self.events {
+            EventStorage::Owned(events) => events,
+            EventStorage::Borrowed(events) => events,
+        };
+        events.push(TickEvent {
             at_ms,
             tick: self.tick,
             kind,
@@ -63,7 +206,10 @@ impl<'a> Ctx<'a> {
     /// Takes the events reported so far.
     #[must_use]
     pub fn into_events(self) -> Vec<TickEvent> {
-        self.events
+        match self.events {
+            EventStorage::Owned(events) => events,
+            EventStorage::Borrowed(events) => std::mem::take(events),
+        }
     }
 
     /// The simulation time of the state's current tick.
@@ -122,36 +268,27 @@ impl Due {
 /// The earliest scheduled event due at or before `limit`.
 fn earliest(state: &MatchState, limit: SimMs) -> Option<(SimMs, Due)> {
     let schedules = &state.schedules;
-    let mut candidates: Vec<(SimMs, Due)> = Vec::new();
-
-    if let Some(at) = schedules.wind_change {
-        candidates.push((at, Due::Wind));
-    }
-    if let Some(at) = schedules.start_turn {
-        candidates.push((at, Due::StartTurn));
-    }
-    if let Some(at) = schedules.end_turn {
-        candidates.push((at, Due::TurnClock));
-    }
-    if let Some(misc) = schedules.misc {
-        candidates.push((misc.at_ms, Due::Misc(misc.action)));
-    }
-    if let Some(at) = schedules.next_turn {
-        candidates.push((at, Due::NextTurn));
-    }
-    if let Some(at) = schedules.end_mission {
-        candidates.push((at, Due::EndMission));
-    }
-    for bot in &state.bots {
-        if let Some(at) = bot.destroy_at_ms {
-            candidates.push((at, Due::Destroy(bot.id)));
-        }
-        if let Some(at) = bot.remove_at_ms {
-            candidates.push((at, Due::Remove(bot.id)));
-        }
-    }
+    let candidates = [
+        schedules.wind_change.map(|at| (at, Due::Wind)),
+        schedules.start_turn.map(|at| (at, Due::StartTurn)),
+        schedules.end_turn.map(|at| (at, Due::TurnClock)),
+        schedules
+            .misc
+            .map(|misc| (misc.at_ms, Due::Misc(misc.action))),
+        schedules.next_turn.map(|at| (at, Due::NextTurn)),
+        schedules.end_mission.map(|at| (at, Due::EndMission)),
+    ];
     candidates
         .into_iter()
+        .flatten()
+        .chain(state.bots.iter().flat_map(|bot| {
+            [
+                bot.destroy_at_ms.map(|at| (at, Due::Destroy(bot.id))),
+                bot.remove_at_ms.map(|at| (at, Due::Remove(bot.id))),
+            ]
+            .into_iter()
+            .flatten()
+        }))
         .filter(|(at, _)| *at <= limit)
         .min_by_key(|(at, due)| (*at, due.order(), due.bot()))
 }
@@ -224,6 +361,49 @@ fn run_due_events(state: &mut MatchState, ctx: &mut Ctx<'_>, limit: SimMs) -> Re
     Err(SimError::EventStorm(MAX_EVENTS_PER_TICK))
 }
 
+/// Reusable buffers owned by the tick caller. Events are replaced at the next tick.
+#[derive(Debug)]
+pub struct TickBuffers {
+    /// Events emitted by the last tick.
+    pub events: Vec<TickEvent>,
+    /// Shots waiting for the projectile phase.
+    shots: Vec<Shot>,
+    /// Recycled text used by events, shots, and projectiles.
+    strings: Vec<String>,
+    /// Projectiles removed during a tick.
+    removed: Vec<RemovedProjectile>,
+    /// Spawn-selection flags.
+    blocked: Vec<bool>,
+    /// Explosion search workspace.
+    explosion: ExplosionScratch,
+    /// Movement collision workspace.
+    collision: CollisionScratch,
+}
+
+impl TickBuffers {
+    /// Number of currently free text buffers, used by the match-restart pool check.
+    #[cfg(test)]
+    pub(crate) fn free_strings(&self) -> usize {
+        self.strings.len()
+    }
+
+    /// Preallocates reusable tick storage; callers size it for their match's content and limits.
+    #[must_use]
+    pub fn new(capacity: usize, text_capacity: usize, spawn_count: usize) -> Self {
+        Self {
+            events: Vec::with_capacity(capacity),
+            shots: Vec::with_capacity(capacity),
+            strings: (0..capacity)
+                .map(|_| String::with_capacity(text_capacity))
+                .collect(),
+            removed: Vec::with_capacity(capacity),
+            blocked: Vec::with_capacity(spawn_count),
+            explosion: ExplosionScratch::new(capacity),
+            collision: CollisionScratch::new(capacity),
+        }
+    }
+}
+
 /// Advances `state` by one tick with an explicit world and projectile stepper.
 ///
 /// Order within a tick (T-005 (d), recovered from the engine: `bin:0x4966c0` runs `serverProcess` (`ProcessList::
@@ -252,7 +432,17 @@ pub fn tick_with(
     inputs: &TickInputs,
     world: &dyn WorldQuery,
     projectiles: &dyn ProjectileStep,
-) -> Result<Vec<TickEvent>, SimError> {
+    buffers: &mut TickBuffers,
+) -> Result<(), SimError> {
+    let TickBuffers {
+        events,
+        shots,
+        strings,
+        removed,
+        blocked,
+        explosion,
+        collision,
+    } = buffers;
     let next = state.tick.checked_add(1).ok_or(SimError::TimeOverflow)?;
 
     if inputs.tick != next {
@@ -264,14 +454,46 @@ pub fn tick_with(
     let now = next
         .checked_mul(content.ruleset.tick_ms)
         .ok_or(SimError::TimeOverflow)?;
-    let mut ctx = Ctx::new(content, world, next);
+    for event in events.drain(..) {
+        match event.kind {
+            TickEventKind::Game(
+                botzin_game_schema::snapshot::GameEvent::ShotFired { weapon_id, .. }
+                | botzin_game_schema::snapshot::GameEvent::Explosion { weapon_id, .. },
+            ) => {
+                recycle_string(strings, weapon_id);
+            }
+            TickEventKind::Game(botzin_game_schema::snapshot::GameEvent::Damaged {
+                damage_type,
+                ..
+            }) => {
+                recycle_string(strings, damage_type);
+            }
+            _ => {}
+        }
+    }
+    for shot in shots.drain(..) {
+        recycle_string(strings, shot.weapon_id);
+    }
+    let mut ctx = Ctx::with_events(
+        content, world, next, events, strings, removed, blocked, explosion, collision,
+    );
 
     state.tick = next;
-    let shots = update_images(state, &mut ctx, inputs, now)?;
+    for input in &inputs.inputs {
+        if !crate::input_legality::on_lattice(input) {
+            ctx.emit(
+                now,
+                TickEventKind::InputClamped {
+                    client_id: input.client_id,
+                },
+            );
+        }
+    }
+    update_images(state, &mut ctx, inputs, now, shots)?;
 
     step_players(state, &mut ctx, inputs, now)?;
 
-    for shot in &shots {
+    for shot in shots.iter() {
         projectiles.fire(&mut ctx, state, shot, now)?;
         if shot.follows
             && let Some(id) = state
@@ -284,12 +506,15 @@ pub fn tick_with(
             state.turn.followed_projectile = Some(id);
         }
     }
-    for removed in projectiles.step(&mut ctx, state, now)? {
-        on_projectile_removed(state, &mut ctx, now, &removed)?;
+    let mut removed = projectiles.step(&mut ctx, state, now)?;
+    for projectile in removed.drain(..) {
+        on_projectile_removed(state, &mut ctx, now, &projectile)?;
+        ctx.recycle_text(projectile.weapon_id);
     }
+    ctx.return_removed(removed);
     run_due_events(state, &mut ctx, now)?;
-    crate::action::equip_inputs(state, content, inputs, now)?;
-    Ok(ctx.into_events())
+    crate::action::equip_inputs(state, &mut ctx, inputs, now)?;
+    Ok(())
 }
 
 /// `tick(&ContentPack, &mut MatchState, &TickInputs)` of ADR 0011: [`tick_with`] over the map's mission area
@@ -303,14 +528,15 @@ pub fn tick(
     content: &ContentPack,
     state: &mut MatchState,
     inputs: &TickInputs,
-) -> Result<Vec<TickEvent>, SimError> {
+    buffers: &mut TickBuffers,
+) -> Result<(), SimError> {
     let map = content
         .maps
         .get(&state.map_id)
         .ok_or_else(|| SimError::UnknownMap(state.map_id.clone()))?;
     let world = MissionAreaWorld::new(map.mission_area);
 
-    tick_with(content, state, inputs, &world, &BallisticFlight)
+    tick_with(content, state, inputs, &world, &BallisticFlight, buffers)
 }
 
 /// The id of the client whose turn it is, for callers that script inputs.

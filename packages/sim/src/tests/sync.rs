@@ -18,7 +18,8 @@ use crate::hash::state_hash;
 use crate::projectile::{FixedFlight, ProjectileStep, RemovedProjectile, Shot};
 use crate::rollback::{SnapshotRing, sync_test};
 use crate::setup::start_match;
-use crate::tick::{Ctx, tick_with};
+use crate::tests::tick_with_compat as tick_with;
+use crate::tick::Ctx;
 use crate::world::{FlatWorld, MissionAreaWorld, WorldQuery};
 
 /// The state hash after 10 000 ticks of [`recorded_match`]. Pinned from this implementation, not from the
@@ -543,6 +544,9 @@ fn recorded_matches_end_with_consistent_clients() {
     }
 }
 
+/// Serializes tests that change the process-wide log filter with allocation measurements.
+static LOG_TEST_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
 /// A log sink that keeps every line.
 struct Capture(std::sync::Mutex<Vec<String>>);
 
@@ -562,6 +566,9 @@ impl botzin_log::Sink for Capture {
 /// simulation millisecond (here read as epoch milliseconds) and never with a wall clock: the first turn's
 /// `Starting` is logged at 4000 ms.
 fn diagnostics_go_through_botzin_log_stamped_with_simulation_time() {
+    let _log_guard = LOG_TEST_LOCK
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
     let sink = std::sync::Arc::new(Capture(std::sync::Mutex::new(Vec::new())));
 
     botzin_log::logger::set_color_mode(botzin_log::ColorMode::None);
@@ -583,4 +590,283 @@ fn diagnostics_go_through_botzin_log_stamped_with_simulation_time() {
             && line.contains("to: \"Starting\"")),
         "{lines:?}"
     );
+}
+
+#[test]
+#[cfg(not(target_arch = "wasm32"))]
+/// T-125: count all allocations made by the golden match's ticks on the current thread.
+#[expect(
+    clippy::print_stdout,
+    reason = "the oracle requires the allocation count in test output"
+)]
+fn golden_match_tick_allocations() {
+    let _log_guard = LOG_TEST_LOCK
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    let content = rich_content();
+    let world = world_of(&content);
+    let stepper = KillOnTurns {
+        inner: FixedFlight { flight_ms: 0 },
+        turns: &[5, 14],
+    };
+    let reference = recorded_match(&content, &world, &stepper, 10_000, [11, 12]);
+    let mut warm = reference.initial.clone();
+    for input in &reference.inputs {
+        drop(tick_with(&content, &mut warm, input, &world, &stepper).unwrap());
+    }
+    let mut state = reference.initial.clone();
+    let mut buffers = crate::tick::TickBuffers::new(256, 256, 128);
+    state.projectiles.reserve(32);
+    for client in &mut state.clients {
+        client.parked_bots.reserve(client.bots.len());
+    }
+    let mut allocations = 0;
+    for input in &reference.inputs {
+        let measured = allocation_counter::measure(|| {
+            crate::tick::tick_with(&content, &mut state, input, &world, &stepper, &mut buffers)
+                .unwrap();
+        });
+        allocations += measured.count_total;
+    }
+    println!("golden match: {allocations} allocations over 10000 ticks after warm-up");
+    assert_eq!(state_hash(&state), GOLDEN_HASH_10000);
+    assert_eq!(allocations, 0);
+}
+
+#[test]
+/// ADR 0020 row A: report off-lattice input but not a decoded angle on the lattice.
+fn off_lattice_input_reports_a_clamp_event() {
+    let mut sim = Sim::new(&[1, 2], [1, 2]);
+    let mut input = sim.inputs(&[]);
+    input.inputs[0].axes[1] = 5.0;
+    let mut buffers = crate::tick::TickBuffers::new(32, 64, 32);
+    crate::tick::tick_with(
+        &sim.content,
+        &mut sim.state,
+        &input,
+        &sim.world,
+        &FixedFlight { flight_ms: 0 },
+        &mut buffers,
+    )
+    .unwrap();
+    assert!(
+        buffers
+            .events
+            .iter()
+            .any(|event| matches!(event.kind, TickEventKind::InputClamped { client_id: 0 }))
+    );
+    input.tick += 1;
+    input.inputs[0].axes[1] = 1.0;
+    input.inputs[0].yaw = crate::collide::store(13.0 * 0.000_095_873_799_242_852_57);
+    crate::tick::tick_with(
+        &sim.content,
+        &mut sim.state,
+        &input,
+        &sim.world,
+        &FixedFlight { flight_ms: 0 },
+        &mut buffers,
+    )
+    .unwrap();
+    assert!(
+        !buffers
+            .events
+            .iter()
+            .any(|event| matches!(event.kind, TickEventKind::InputClamped { .. }))
+    );
+}
+
+#[test]
+#[cfg(not(target_arch = "wasm32"))]
+/// ADR 0020 row A: reporting an off-lattice input uses the caller's storage without allocation.
+fn clamp_event_does_not_allocate() {
+    let _log_guard = LOG_TEST_LOCK
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    let mut sim = Sim::new(&[1, 2], [1, 2]);
+    let mut input = sim.inputs(&[]);
+    input.inputs[0].axes[1] = 5.0;
+    let mut buffers = crate::tick::TickBuffers::new(32, 64, 32);
+    let measured = allocation_counter::measure(|| {
+        crate::tick::tick_with(
+            &sim.content,
+            &mut sim.state,
+            &input,
+            &sim.world,
+            &FixedFlight { flight_ms: 0 },
+            &mut buffers,
+        )
+        .unwrap();
+    });
+    assert_eq!(measured.count_total, 0);
+    assert!(
+        buffers
+            .events
+            .iter()
+            .any(|event| matches!(event.kind, TickEventKind::InputClamped { client_id: 0 }))
+    );
+}
+
+#[test]
+#[cfg(not(target_arch = "wasm32"))]
+/// Ballistic shots and impacts reuse caller-provided scratch as well as the golden tick path.
+fn ballistic_match_tick_allocations() {
+    let _log_guard = LOG_TEST_LOCK
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    let mut content = rich_content();
+    content
+        .weapons
+        .get_mut("SingleCannon")
+        .unwrap()
+        .projectile
+        .radius_impulse = 0.0;
+    let area = content.maps["world_1"].mission_area;
+    let world = FlatWorld::new(area, 60.0);
+    let reference = recorded_match(&content, &world, &BallisticFlight, 10_000, [31, 32]);
+    let mut state = reference.initial.clone();
+    state.projectiles.reserve(256);
+    for client in &mut state.clients {
+        client.parked_bots.reserve(client.bots.len());
+    }
+    let mut buffers = crate::tick::TickBuffers::new(256, 256, 128);
+    let mut allocations = 0;
+    for input in &reference.inputs {
+        let measured = allocation_counter::measure(|| {
+            crate::tick::tick_with(
+                &content,
+                &mut state,
+                input,
+                &world,
+                &BallisticFlight,
+                &mut buffers,
+            )
+            .unwrap();
+        });
+        allocations += measured.count_total;
+    }
+    assert_eq!(state, reference.last);
+    assert_eq!(allocations, 0);
+}
+
+#[test]
+#[cfg(not(target_arch = "wasm32"))]
+/// Terrain contact and swept movement use caller-provided collision scratch.
+fn terrain_movement_ticks_do_not_allocate() {
+    let _log_guard = LOG_TEST_LOCK
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    let content = rich_content();
+    let world = super::statics::terrain(&content.maps["world_1"]);
+    let (mut state, _) =
+        start_match(&content, &world, &config([11, 12]), &setups(&[1, 2])).unwrap();
+    let mut buffers = crate::tick::TickBuffers::new(256, 256, 128);
+    let mut input = TickInputs {
+        tick: 0,
+        inputs: state
+            .clients
+            .iter()
+            .map(|client| botzin_game_schema::input::ClientInput {
+                client_id: client.id,
+                axes: [0.0, 1.0, 0.0],
+                yaw: 0.0,
+                pitch: 0.0,
+                fire: false,
+                jump: false,
+                equip_slot: None,
+            })
+            .collect(),
+    };
+    let mut allocations = 0;
+    for tick in 1..=1000 {
+        input.tick = tick;
+        let measured = allocation_counter::measure(|| {
+            crate::tick::tick_with(
+                &content,
+                &mut state,
+                &input,
+                &world,
+                &BallisticFlight,
+                &mut buffers,
+            )
+            .unwrap();
+        });
+        allocations += measured.count_total;
+    }
+    assert_eq!(allocations, 0);
+}
+
+#[test]
+#[cfg(not(target_arch = "wasm32"))]
+/// Movement against static shape faces uses the same reusable collision storage.
+fn static_movement_ticks_do_not_allocate() {
+    let _log_guard = LOG_TEST_LOCK
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    let content = super::statics::slab_content();
+    let world = super::statics::slab_world(&content);
+    let (mut state, _) =
+        start_match(&content, &world, &config([11, 12]), &setups(&[1, 2])).unwrap();
+    let mut buffers = crate::tick::TickBuffers::new(256, 256, 128);
+    let mut input = TickInputs {
+        tick: 0,
+        inputs: state
+            .clients
+            .iter()
+            .map(|client| botzin_game_schema::input::ClientInput {
+                client_id: client.id,
+                axes: [0.0, 1.0, 0.0],
+                yaw: 0.0,
+                pitch: 0.0,
+                fire: false,
+                jump: false,
+                equip_slot: None,
+            })
+            .collect(),
+    };
+    let mut allocations = 0;
+    for tick in 1..=1000 {
+        input.tick = tick;
+        let measured = allocation_counter::measure(|| {
+            crate::tick::tick_with(
+                &content,
+                &mut state,
+                &input,
+                &world,
+                &BallisticFlight,
+                &mut buffers,
+            )
+            .unwrap();
+        });
+        allocations += measured.count_total;
+    }
+    assert_eq!(allocations, 0);
+}
+
+#[test]
+/// Repeated matches return transient text buffers to the caller after the mission restart.
+fn text_pool_returns_to_baseline_after_restart() {
+    let content = rich_content();
+    let world = world_of(&content);
+    let stepper = KillOnTurns {
+        inner: FixedFlight { flight_ms: 0 },
+        turns: &[3, 6, 9],
+    };
+    let reference = recorded_match(&content, &world, &stepper, 3500, [21, 22]);
+    let mut state = reference.initial.clone();
+    let mut buffers = crate::tick::TickBuffers::new(256, 256, 128);
+    let baseline = buffers.free_strings();
+    let mut ended = false;
+    for input in &reference.inputs {
+        crate::tick::tick_with(&content, &mut state, input, &world, &stepper, &mut buffers)
+            .unwrap();
+        if ended {
+            assert_eq!(buffers.free_strings(), baseline);
+            return;
+        }
+        ended = buffers
+            .events
+            .iter()
+            .any(|event| event.kind == TickEventKind::MissionEnded);
+    }
+    panic!("the fixture did not reach a mission restart");
 }

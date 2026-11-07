@@ -6,6 +6,7 @@ use botzin_game_schema::{
     state::{MatchSettings, MatchState},
 };
 use botzin_sim::{
+    TickBuffers,
     flight::BallisticFlight,
     rollback::SnapshotRing,
     setup::{ClientSetup, MatchConfig, start_match},
@@ -29,6 +30,16 @@ pub enum World {
     Full(StaticsWorld),
 }
 impl WorldQuery for World {
+    /// The recorded world has no movement collision model.
+    fn visit_collision_faces(
+        &self,
+        _min: [f32; 3],
+        _max: [f32; 3],
+        _visit: &mut dyn FnMut(botzin_sim::world::CollisionFace<'_>),
+    ) -> Option<()> {
+        None
+    }
+
     fn cast_hit(&self, from: [f32; 3], to: [f32; 3]) -> Option<WorldHit> {
         match self {
             Self::Flat(w) => w.cast_hit(from, to),
@@ -145,6 +156,8 @@ pub struct Gate {
     pub state: MatchState,
     /// State snapshots for eight-tick rollback.
     pub ring: SnapshotRing,
+    /// Reusable tick scratch.
+    tick_buffers: TickBuffers,
 }
 impl Gate {
     /// Prepare a replay from tick zero.
@@ -180,6 +193,7 @@ impl Gate {
             inputs,
             state,
             ring,
+            tick_buffers: TickBuffers::new(256, 256, 256),
         })
     }
     /// Advance one recorded tick without saving it.
@@ -192,12 +206,13 @@ impl Gate {
         if input.tick != self.state.tick + 1 {
             return Err("non-contiguous recording".into());
         }
-        let _ = tick_with(
+        tick_with(
             &self.fixture.content,
             &mut self.state,
             input,
             &self.fixture.world,
             &BallisticFlight,
+            &mut self.tick_buffers,
         )?;
         Ok(())
     }

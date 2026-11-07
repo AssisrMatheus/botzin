@@ -264,3 +264,14 @@ fn c_abi_configures_and_filters() {
     abi_write(0, b"sim", b"below the floor");
     abi_write(9, b"", b"");
 }
+
+#[test]
+/// Scope matching keeps case folding and the dot-child boundary, including Unicode casing.
+fn filter_scope_case_and_child_boundary() {
+    let filter = Filter::parse("net:debug,οσ:debug,ος:info");
+    assert!(filter.is_enabled(Level::Debug, Some("NET.RTC")));
+    assert!(!filter.is_enabled(Level::Debug, Some("NETWORK")));
+    assert!(filter.is_enabled(Level::Debug, Some("ΟΣ.X")));
+    assert!(!filter.is_enabled(Level::Debug, Some("ΟΣ")));
+    assert!(filter.is_enabled(Level::Info, Some("ΟΣ")));
+}

@@ -58,8 +58,17 @@ impl Filter {
 
         severity >= self.floor
             || scope.is_some_and(|scope| {
+                if scope.is_ascii() {
+                    return self.scopes.iter().any(|(name, minimum)| {
+                        severity >= *minimum
+                            && scope
+                                .get(..name.len())
+                                .is_some_and(|prefix| prefix.eq_ignore_ascii_case(name))
+                            && (scope.len() == name.len()
+                                || scope.as_bytes().get(name.len()) == Some(&b'.'))
+                    });
+                }
                 let lowered = scope.to_lowercase();
-
                 self.scopes.iter().any(|(name, minimum)| {
                     severity >= *minimum
                         && (lowered == *name

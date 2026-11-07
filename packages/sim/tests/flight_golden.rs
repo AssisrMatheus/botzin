@@ -15,6 +15,10 @@
 //! checkout: `cargo test -p botzin-sim --test flight_golden -- --ignored --nocapture`.
 #![cfg(not(target_arch = "wasm32"))]
 
+mod tick_support;
+
+use tick_support::tick_with;
+
 use std::cell::Cell;
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -31,7 +35,7 @@ use botzin_sim::projectile::{ProjectileStep, RemovedProjectile, Shot};
 use botzin_sim::setup::{ClientSetup, MatchConfig, start_match};
 use botzin_sim::statics_world::{ShapeLibrary, StaticsWorld};
 use botzin_sim::terrain_world::TerrainWorld;
-use botzin_sim::tick::{Ctx, tick_with};
+use botzin_sim::tick::Ctx;
 use botzin_sim::{TickEventKind, world::WorldQuery};
 
 /// The MVP content pack, whose `maps.world_1` carries the terrain placement.

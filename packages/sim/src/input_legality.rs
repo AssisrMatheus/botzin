@@ -34,6 +34,34 @@ pub(crate) fn angle(value: f32) -> f32 {
     store(f64::from(signed) * 0.000_095_873_799_242_852_57)
 }
 
+/// Whether an angle is one of the f32 values produced by decoding a signed Move code.
+pub(crate) fn angle_on_lattice(value: f32) -> bool {
+    if !value.is_finite() {
+        return false;
+    }
+    // Compare the adjacent integer codes, rather than re-encoding the rounded f32.
+    let estimate = f64::from(value) / 0.000_095_873_799_242_852_57;
+    if !(-32_769.0..=32_768.0).contains(&estimate) {
+        return false;
+    }
+    let lower = estimate.floor();
+    [lower, lower + 1.0].into_iter().any(|code| {
+        (-32_768.0..=32_767.0).contains(&code)
+            && (store(code * 0.000_095_873_799_242_852_57).to_bits() == value.to_bits()
+                || value.to_bits() == (-0.0_f32).to_bits() && code.to_bits() == 0.0_f64.to_bits())
+    })
+}
+
+/// Whether every axis and angle is on the original Move lattice.
+pub(crate) fn on_lattice(input: &botzin_game_schema::input::ClientInput) -> bool {
+    input.axes.iter().all(|value| {
+        value.is_finite()
+            && (axis(*value).to_bits() == value.to_bits()
+                || value.to_bits() == (-0.0_f32).to_bits())
+    }) && angle_on_lattice(input.yaw)
+        && angle_on_lattice(input.pitch)
+}
+
 #[cfg(test)]
 mod tests {
     use super::{angle, axis};
@@ -89,6 +117,7 @@ mod tests {
             let input = crate::collide::store((f64::from(code) + offset) / 10_430.378_350_470_453);
             let expected = crate::collide::store(f64::from(code) * 0.000_095_873_799_242_852_57);
             assert_eq!(angle(input).to_bits(), expected.to_bits(), "code {code}");
+            assert!(super::angle_on_lattice(expected), "lattice code {code}");
         }
     }
 }

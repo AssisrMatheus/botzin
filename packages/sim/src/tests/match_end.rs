@@ -11,7 +11,7 @@ use crate::events::{TickEvent, TickEventKind};
 use crate::flight::BallisticFlight;
 use crate::hash::state_hash;
 use crate::score::team_totals;
-use crate::tick::tick_with;
+use crate::tests::tick_with_compat as tick_with;
 
 /// What a scripted run saw around the verdict.
 struct Run {

@@ -39,7 +39,8 @@ use crate::ballistics::{
 };
 use crate::damage::{DamageKind, apply_damage};
 use crate::damage_model::{
-    Explosion, WorldBox, explosion_coverage, radius_damage, script_f32, velocity_after_impulse,
+    Explosion, Hit, WorldBox, explosion_coverage, radius_damage_into, script_f32,
+    velocity_after_impulse,
 };
 use crate::error::SimError;
 use crate::events::TickEventKind;
@@ -245,7 +246,7 @@ impl ProjectileStep for BallisticFlight {
 
             state.projectiles.push(ProjectileState {
                 id,
-                weapon_id: shot.weapon_id.clone(),
+                weapon_id: ctx.copy_text(&shot.weapon_id),
                 owner_client: shot.client_id,
                 owner_bot: shot.bot_id,
                 position,
@@ -277,50 +278,53 @@ impl ProjectileStep for BallisticFlight {
             area: Some(mission_bounds(&map.mission_area)),
             wind: wind_vector(&state.wind),
         };
-        let ids: Vec<u32> = state
-            .projectiles
-            .iter()
-            .map(|projectile| projectile.id)
-            .collect();
-        let mut removed = Vec::new();
-
-        for id in ids {
-            let Some(current) = state
-                .projectiles
-                .iter()
-                .find(|projectile| projectile.id == id)
-                .cloned()
-            else {
-                continue;
-            };
-
+        let mut removed = ctx.take_removed();
+        let mut index = 0;
+        while index < state.projectiles.len() {
+            let current = state.projectiles.remove(index);
             if current.spawned_at_ms > now {
+                state.projectiles.insert(index, current);
+                index += 1;
                 continue;
             }
-            let (advance, direct) = tick_projectile(ctx, state, &current, &shared)?;
-
+            let (advance, direct) = tick_projectile(ctx, state, current, &shared)?;
             match advance {
-                Advance::Gone => {
-                    state.projectiles.retain(|projectile| projectile.id != id);
+                Advance::Gone(projectile) => {
                     removed.push(RemovedProjectile {
-                        id,
-                        follow: current.follow,
-                        weapon_id: current.weapon_id.clone(),
-                        owner_client: current.owner_client,
-                        owner_bot: current.owner_bot,
+                        id: projectile.id,
+                        follow: projectile.follow,
+                        weapon_id: projectile.weapon_id,
+                        owner_client: projectile.owner_client,
+                        owner_bot: projectile.owner_bot,
                     });
                 }
-                Advance::Moved(next) => store(state, next),
+                Advance::Moved(next) => {
+                    state.projectiles.insert(index, next);
+                    index += 1;
+                }
                 Advance::Exploded(next) => {
-                    store(state, next.clone());
+                    // The original state exposes the exploded projectile before damage callbacks.
+                    let snapshot = ProjectileState {
+                        id: next.id,
+                        weapon_id: ctx.copy_text(&next.weapon_id),
+                        owner_client: next.owner_client,
+                        owner_bot: next.owner_bot,
+                        position: next.position,
+                        velocity: next.velocity,
+                        spawned_at_ms: next.spawned_at_ms,
+                        counter: next.counter,
+                        exploded_at_ms: next.exploded_at_ms,
+                        follow: next.follow,
+                    };
+                    state.projectiles.insert(index, next);
                     if let Some(bot_id) = direct {
                         let def = &ctx
                             .content
                             .weapons
-                            .get(&next.weapon_id)
-                            .ok_or_else(|| SimError::UnknownWeapon(next.weapon_id.clone()))?
+                            .get(&snapshot.weapon_id)
+                            .ok_or_else(|| SimError::UnknownWeapon(snapshot.weapon_id.clone()))?
                             .projectile;
-                        let source = client(state, next.owner_client).map(|owner| owner.id);
+                        let source = client(state, snapshot.owner_client).map(|owner| owner.id);
                         apply_damage(
                             state,
                             ctx,
@@ -332,7 +336,9 @@ impl ProjectileStep for BallisticFlight {
                             DamageKind::Direct,
                         )?;
                     }
-                    explode(ctx, state, now, &next)?;
+                    explode(ctx, state, now, &snapshot)?;
+                    ctx.recycle_text(snapshot.weapon_id);
+                    index += 1;
                 }
             }
         }
@@ -357,7 +363,7 @@ struct TickContext {
 fn tick_projectile(
     ctx: &Ctx<'_>,
     state: &MatchState,
-    current: &ProjectileState,
+    mut current: ProjectileState,
     shared: &TickContext,
 ) -> Result<(Advance, Option<u32>), SimError> {
     let def = &ctx
@@ -378,12 +384,10 @@ fn tick_projectile(
 
         return Ok((
             if now >= at.saturating_add(DELETE_WAIT_MS) || counter >= lifetime {
-                Advance::Gone
+                Advance::Gone(current)
             } else {
-                Advance::Moved(ProjectileState {
-                    counter,
-                    ..current.clone()
-                })
+                current.counter = counter;
+                Advance::Moved(current)
             },
             None,
         ));
@@ -401,14 +405,6 @@ fn tick_projectile(
         position: current.position,
         velocity: current.velocity,
     };
-    let moved = |to: FlightState, counter: u32| {
-        Advance::Moved(ProjectileState {
-            position: to.position,
-            velocity: to.velocity,
-            counter,
-            ..current.clone()
-        })
-    };
 
     let world = ProjectileWorld {
         world: ctx.world,
@@ -418,18 +414,29 @@ fn tick_projectile(
         hit: Cell::new(None),
     };
     let advance = match flight_tick(&world, flying, env, current.counter, lifetime, arming, area) {
-        FlightTick::Flying { state: to, counter } => moved(to, counter),
-        FlightTick::Expired { .. } => Advance::Gone,
-        FlightTick::Impact { point, counter, .. } => Advance::Exploded(ProjectileState {
-            position: point,
-            velocity: [0.0; 3],
-            counter,
-            exploded_at_ms: Some(now),
-            ..current.clone()
-        }),
+        FlightTick::Flying { state: to, counter } => {
+            current.position = to.position;
+            current.velocity = to.velocity;
+            current.counter = counter;
+            Advance::Moved(current)
+        }
+        FlightTick::Expired { .. } => Advance::Gone(current),
+        FlightTick::Impact { point, counter, .. } => {
+            current.position = point;
+            current.velocity = [0.0; 3];
+            current.counter = counter;
+            current.exploded_at_ms = Some(now);
+            Advance::Exploded(current)
+        }
         // A collision before arming bounces in the original (`bin:0x4b5a90`); not modelled
         // (`SingleCannon` has `armingTicks 0`), so the shell passes through.
-        FlightTick::UnarmedCollision { counter, .. } => moved(ballistic_tick(flying, env), counter),
+        FlightTick::UnarmedCollision { counter, .. } => {
+            let to = ballistic_tick(flying, env);
+            current.position = to.position;
+            current.velocity = to.velocity;
+            current.counter = counter;
+            Advance::Moved(current)
+        }
     };
     Ok((advance, world.hit.get()))
 }
@@ -449,6 +456,16 @@ struct ProjectileWorld<'a> {
 }
 
 impl WorldQuery for ProjectileWorld<'_> {
+    /// Projectile rays do not query movement polygons.
+    fn visit_collision_faces(
+        &self,
+        _min: Vec3,
+        _max: Vec3,
+        _visit: &mut dyn FnMut(crate::world::CollisionFace<'_>),
+    ) -> Option<()> {
+        None
+    }
+
     /// Selects the closest static or player hit.
     fn cast_hit(&self, from: Vec3, to: Vec3) -> Option<WorldHit> {
         self.hit.set(None);
@@ -486,17 +503,31 @@ enum Advance {
     /// It hit something this tick and exploded.
     Exploded(ProjectileState),
     /// It was deleted: lifetime reached, or the delete event of an exploded shell came due.
-    Gone,
+    Gone(ProjectileState),
 }
 
-/// Writes `next` back over the projectile with the same id.
-fn store(state: &mut MatchState, next: ProjectileState) {
-    if let Some(slot) = state
-        .projectiles
-        .iter_mut()
-        .find(|projectile| projectile.id == next.id)
-    {
-        *slot = next;
+/// Reusable explosion search data.
+#[derive(Debug, Default)]
+pub(crate) struct ExplosionScratch {
+    /// Bot IDs matching the boxes.
+    targets: Vec<u32>,
+    /// Target bounds.
+    boxes: Vec<WorldBox>,
+    /// Search ordering.
+    order: Vec<usize>,
+    /// Calculated effects.
+    hits: Vec<Hit>,
+}
+
+impl ExplosionScratch {
+    /// Preallocates the search for a given number of targets.
+    pub(crate) fn new(capacity: usize) -> Self {
+        Self {
+            targets: Vec::with_capacity(capacity),
+            boxes: Vec::with_capacity(capacity),
+            order: Vec::with_capacity(capacity),
+            hits: Vec::with_capacity(capacity),
+        }
     }
 }
 
@@ -521,7 +552,9 @@ fn explode(
         .ok_or_else(|| SimError::UnknownWeapon(projectile.weapon_id.clone()))?
         .projectile;
     let position = projectile.position;
-    let mut targets: Vec<(u32, WorldBox)> = Vec::new();
+    let mut scratch = ctx.take_explosion();
+    scratch.targets.clear();
+    scratch.boxes.clear();
 
     for candidate in &state.bots {
         if candidate.life == Life::Parked {
@@ -534,21 +567,23 @@ fn explode(
             .armor
             .bounding_box;
 
-        targets.push((
-            candidate.id,
-            WorldBox::player_yawed(candidate.position, size, candidate.yaw),
+        scratch.targets.push(candidate.id);
+        scratch.boxes.push(WorldBox::player_yawed(
+            candidate.position,
+            size,
+            candidate.yaw,
         ));
     }
-    let boxes: Vec<WorldBox> = targets.iter().map(|(_, found)| *found).collect();
+    let boxes = &scratch.boxes;
     let world = ctx.world;
-    let hits = radius_damage(
+    radius_damage_into(
         &Explosion {
             position,
             radius: f64::from(def.damage_radius),
             damage: f64::from(def.radius_damage),
             impulse: f64::from(def.radius_impulse),
         },
-        &boxes,
+        boxes,
         |index| {
             boxes.get(index).map_or(0.0, |found| {
                 explosion_coverage(position, found.center(), |from, to| {
@@ -556,15 +591,18 @@ fn explode(
                 })
             })
         },
+        &mut scratch.order,
+        &mut scratch.hits,
     );
     // `%sourceObject.client`: the shooter's client, when it is still known.
     let source = client(state, projectile.owner_client).map(|owner| owner.id);
 
+    let weapon_id = ctx.copy_text(&projectile.weapon_id);
     ctx.emit(
         now,
         TickEventKind::Game(GameEvent::Explosion {
             position,
-            weapon_id: projectile.weapon_id.clone(),
+            weapon_id,
         }),
     );
     trace::debug("sim.flight", now, "explosion", || {
@@ -572,12 +610,12 @@ fn explode(
             ("projectile", Value::from(projectile.id)),
             (
                 "hits",
-                Value::from(u32::try_from(hits.len()).unwrap_or(u32::MAX)),
+                Value::from(u32::try_from(scratch.hits.len()).unwrap_or(u32::MAX)),
             ),
         ]
     });
-    for hit in hits {
-        let Some((bot_id, _)) = targets.get(hit.index).copied() else {
+    for hit in &scratch.hits {
+        let Some(bot_id) = scratch.targets.get(hit.index).copied() else {
             continue;
         };
 
@@ -604,5 +642,6 @@ fn explode(
             }
         }
     }
+    ctx.return_explosion(scratch);
     Ok(())
 }

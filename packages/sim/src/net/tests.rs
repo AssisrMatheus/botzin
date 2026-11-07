@@ -15,7 +15,7 @@ use crate::access::turn_client_id;
 use crate::hash::state_hash;
 use crate::projectile::FixedFlight;
 use crate::setup::{ClientSetup, MatchConfig, start_match};
-use crate::tick::tick_with;
+use crate::tests::tick_with_compat as tick_with;
 use crate::world::MissionAreaWorld;
 
 /// The MVP content fixture.

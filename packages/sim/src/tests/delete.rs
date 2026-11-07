@@ -5,7 +5,7 @@ use botzin_game_schema::state::{MiscAction, MiscSchedule, TurnPhase};
 
 use super::harness::{Sim, TICK_MS};
 use crate::flight::{BallisticFlight, DELETE_WAIT_MS};
-use crate::tick::tick_with;
+use crate::tests::tick_with_compat as tick_with;
 use crate::world::FlatWorld;
 
 #[test]

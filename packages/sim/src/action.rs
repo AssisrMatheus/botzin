@@ -243,12 +243,13 @@ pub fn pick(action: &mut ActionThread, playback: &mut ActionPlayback, motion: Mo
 /// Returns an error if content requests an animation pose outside the MVP rig.
 pub fn equip_inputs(
     state: &mut botzin_game_schema::state::MatchState,
-    content: &botzin_game_schema::content::ContentPack,
+    ctx: &mut crate::tick::Ctx<'_>,
     inputs: &botzin_game_schema::input::TickInputs,
     now: u32,
 ) -> Result<(), crate::error::SimError> {
     use crate::access::turn_client_id;
     use botzin_game_schema::state::{ImageStateName, Life, TurnPhase};
+    let content = ctx.content;
     for input in &inputs.inputs {
         let Some(slot) = input.equip_slot else {
             continue;
@@ -279,13 +280,18 @@ pub fn equip_inputs(
             .iter()
             .filter(|entry| entry.count > 0 && content.weapons.contains_key(&entry.item))
             .nth(usize::from(slot))
-            .map(|entry| entry.item.clone());
+            .and_then(|entry| {
+                content
+                    .weapons
+                    .get_key_value(&entry.item)
+                    .map(|(key, _)| key.as_str())
+            });
         // An empty tray entry unequips (script:base/server/player.cs:1436, Player::equipItem).
-        let pose = if let Some(id) = &weapon_id {
+        let pose = if let Some(id) = weapon_id {
             let weapon = content
                 .weapons
                 .get(id)
-                .ok_or_else(|| crate::error::SimError::UnknownWeapon(id.clone()))?;
+                .ok_or_else(|| crate::error::SimError::UnknownWeapon(id.to_owned()))?;
             match weapon.image.item_type.as_str() {
                 "" => ActionPose::Root,
                 "rifle" => ActionPose::ShotRifle,
@@ -298,9 +304,12 @@ pub fn equip_inputs(
             continue;
         };
         set_root(&mut bot.action, &mut bot.action_playback, pose);
-        if bot.mounted_weapon != weapon_id {
-            bot.mounted_weapon.clone_from(&weapon_id);
-            if let Some(weapon) = weapon_id.as_ref().and_then(|id| content.weapons.get(id)) {
+        if bot.mounted_weapon.as_deref() != weapon_id {
+            if let Some(previous) = bot.mounted_weapon.take() {
+                ctx.recycle_text(previous);
+            }
+            bot.mounted_weapon = weapon_id.map(|id| ctx.copy_text(id));
+            if let Some(weapon) = weapon_id.and_then(|id| content.weapons.get(id)) {
                 bot.image.state = ImageStateName::Activate;
                 bot.image.timeout_at_ms = crate::image::activate_timeout(content, weapon, now);
                 bot.image.charging = false;

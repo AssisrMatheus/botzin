@@ -11,6 +11,28 @@
 //! result can differ from the original in the last `f32` bit. Script numbers are `f64` in the original VM and reach
 //! the engine as `"%g"` strings (six significant digits); [`script_number`] models that.
 
+use std::fmt::Write as _;
+
+/// A stack buffer for the bounded scientific representation of an f64.
+struct NumberBuffer {
+    /// ASCII text produced by the formatter.
+    bytes: [u8; 32],
+    /// Number of bytes written.
+    len: usize,
+}
+
+impl std::fmt::Write for NumberBuffer {
+    fn write_str(&mut self, text: &str) -> std::fmt::Result {
+        let end = self.len.checked_add(text.len()).ok_or(std::fmt::Error)?;
+        self.bytes
+            .get_mut(self.len..end)
+            .ok_or(std::fmt::Error)?
+            .copy_from_slice(text.as_bytes());
+        self.len = end;
+        Ok(())
+    }
+}
+
 /// A point or vector in world units.
 pub type Vec3 = [f32; 3];
 
@@ -34,7 +56,19 @@ pub fn script_number(value: f64) -> f64 {
         return value;
     }
 
-    format!("{value:.5e}").parse().unwrap_or(value)
+    let mut buffer = NumberBuffer {
+        bytes: [0; 32],
+        len: 0,
+    };
+    if write!(&mut buffer, "{value:.5e}").is_err() {
+        return value;
+    }
+    buffer
+        .bytes
+        .get(..buffer.len)
+        .and_then(|bytes| std::str::from_utf8(bytes).ok())
+        .and_then(|text| text.parse().ok())
+        .unwrap_or(value)
 }
 
 /// [`script_number`] for a value the engine produced as an `f32`.
@@ -206,24 +240,31 @@ impl WorldBox {
 /// (`cmpSearchPointers`, `bin:0x5fd7d0`). Entries are indices into `boxes`.
 #[must_use]
 pub fn search_order(reference: Vec3, radius: f32, boxes: &[WorldBox]) -> Vec<usize> {
-    let centre_distance = |index: usize| {
-        boxes.get(index).map_or(0.0, |found| {
-            let [cx, cy, cz] = found.center();
-            let [rx, ry, rz] = reference;
+    let mut found = Vec::new();
+    search_order_into(reference, radius, boxes, &mut found);
+    found
+}
 
+/// Writes the same stable search order into reusable caller storage.
+fn search_order_into(reference: Vec3, radius: f32, boxes: &[WorldBox], found: &mut Vec<usize>) {
+    let centre_distance = |index: usize| {
+        boxes.get(index).map_or(0.0, |candidate| {
+            let [cx, cy, cz] = candidate.center();
+            let [rx, ry, rz] = reference;
             length([cx - rx, cy - ry, cz - rz])
         })
     };
-    let mut found: Vec<usize> = (0..boxes.len())
-        .filter(|&index| {
-            boxes
-                .get(index)
-                .is_some_and(|candidate| candidate.within_search_radius(reference, radius))
-        })
-        .collect();
-    found.sort_by(|a, b| centre_distance(*a).total_cmp(&centre_distance(*b)));
-
-    found
+    found.clear();
+    found.extend((0..boxes.len()).filter(|&index| {
+        boxes
+            .get(index)
+            .is_some_and(|candidate| candidate.within_search_radius(reference, radius))
+    }));
+    found.sort_unstable_by(|a, b| {
+        centre_distance(*a)
+            .total_cmp(&centre_distance(*b))
+            .then(a.cmp(b))
+    });
 }
 
 /// `calcExplosionCoverage` (`bin:0x4ed6c0`): `1.0` when `target_center` is visible from `explosion`, else `0.0`.
@@ -295,10 +336,27 @@ pub fn radius_damage<F>(explosion: &Explosion, boxes: &[WorldBox], mut coverage:
 where
     F: FnMut(usize) -> f32,
 {
-    let radius = narrow(explosion.radius);
     let mut hits = Vec::new();
+    let mut order = Vec::new();
+    radius_damage_into(explosion, boxes, &mut coverage, &mut order, &mut hits);
+    hits
+}
 
-    for index in search_order(explosion.position, radius, boxes) {
+/// Computes explosion hits into caller-owned buffers.
+pub(crate) fn radius_damage_into<F>(
+    explosion: &Explosion,
+    boxes: &[WorldBox],
+    mut coverage: F,
+    order: &mut Vec<usize>,
+    hits: &mut Vec<Hit>,
+) where
+    F: FnMut(usize) -> f32,
+{
+    let radius = narrow(explosion.radius);
+    hits.clear();
+    search_order_into(explosion.position, radius, boxes, order);
+
+    for &index in order.iter() {
         let Some(found) = boxes.get(index) else {
             continue;
         };
@@ -324,8 +382,6 @@ where
             impulse,
         });
     }
-
-    hits
 }
 
 /// `VectorScale(VectorNormalize(VectorSub(center, position)), amount)` as the script computes it, each console

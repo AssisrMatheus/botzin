@@ -9,10 +9,9 @@ use botzin_game_schema::input::TickInputs;
 use botzin_game_schema::state::MatchState;
 
 use crate::error::SimError;
-use crate::events::TickEvent;
 use crate::hash::state_hash;
 use crate::projectile::ProjectileStep;
-use crate::tick::tick_with;
+use crate::tick::{TickBuffers, tick_with};
 use crate::world::WorldQuery;
 
 /// A ring of saved states, one slot per tick modulo its length.
@@ -93,9 +92,11 @@ pub fn sync_test(
     let mut hashes = Vec::with_capacity(inputs.len());
     let mut resimulated_ticks = 0_u64;
 
+    let mut first = TickBuffers::new(256, 256, 256);
+    let mut replay_buffers = TickBuffers::new(256, 256, 256);
     ring.save(&state);
     for (index, current) in inputs.iter().enumerate() {
-        let events = tick_with(content, &mut state, current, world, projectiles)?;
+        tick_with(content, &mut state, current, world, projectiles, &mut first)?;
         let hash = state_hash(&state);
 
         hashes.push(hash);
@@ -109,10 +110,15 @@ pub fn sync_test(
 
         ring.restore(target, &mut replay)?;
         let start = index + 1 - back;
-        let mut last_events: Vec<TickEvent> = Vec::new();
-
         for again in inputs.iter().skip(start).take(back) {
-            last_events = tick_with(content, &mut replay, again, world, projectiles)?;
+            tick_with(
+                content,
+                &mut replay,
+                again,
+                world,
+                projectiles,
+                &mut replay_buffers,
+            )?;
             resimulated_ticks += 1;
         }
         if state_hash(&replay) != hash {
@@ -121,7 +127,7 @@ pub fn sync_test(
                 what: "state hash after rollback and re-simulation",
             });
         }
-        if last_events != events {
+        if replay_buffers.events != first.events {
             return Err(SimError::Desync {
                 tick: state.tick,
                 what: "events after rollback and re-simulation",

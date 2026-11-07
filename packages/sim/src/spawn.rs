@@ -195,7 +195,7 @@ pub(crate) fn terrain_level(
 /// [`SimError`] when the map or the client is not in the content or state.
 pub fn pick_spawn_point(
     state: &mut MatchState,
-    ctx: &Ctx<'_>,
+    ctx: &mut Ctx<'_>,
     client_id: u8,
 ) -> Result<Vec3, SimError> {
     let content = ctx.content;
@@ -211,7 +211,7 @@ pub fn pick_spawn_point(
         })?
         .team;
     let count = map.spawns.len();
-    let mut blocked = vec![false; count];
+    let mut blocked = ctx.take_spawn_flags(count);
     let mut last_case: Option<usize> = None;
     let mut last_case_score = 0.0_f64;
     let mut retries = 0;
@@ -287,6 +287,7 @@ pub fn pick_spawn_point(
             if let Some(used) = state.spawn_use.get_mut(chosen) {
                 *used = used.saturating_add(1);
             }
+            ctx.return_spawn_flags(blocked);
             return Ok(position);
         }
         if let Some(entry) = blocked.get_mut(chosen) {
@@ -294,6 +295,7 @@ pub fn pick_spawn_point(
         }
         retries += 1;
     }
+    ctx.return_spawn_flags(blocked);
     Ok(rules.fallback_position)
 }
 

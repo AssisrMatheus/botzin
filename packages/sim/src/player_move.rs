@@ -263,12 +263,13 @@ fn step_body(
     params: &Params,
     body: &mut Body,
     input: Move,
-) -> Option<Vec<Impact>> {
+    scratch: &mut crate::collide::CollisionScratch,
+) -> Option<[Option<Impact>; 5]> {
     let mut working = *body;
 
     update_state(&mut working);
-    update_move(world, params, &mut working, input)?;
-    let impacts = update_pos(world, params, &mut working, TICK_SEC_F32)?;
+    update_move(world, params, &mut working, input, scratch)?;
+    let impacts = update_pos(world, params, &mut working, TICK_SEC_F32, scratch)?;
 
     *body = working;
     Some(impacts)
@@ -328,25 +329,44 @@ fn store_body(state: &mut MatchState, index: usize, body: &Body) {
 struct PlayerWorld<'a> {
     /// Static geometry.
     world: &'a dyn crate::world::WorldQuery,
-    /// Other players' boxes, in process order.
-    boxes: Vec<(Vec3, Vec3)>,
+    /// State queried without allocating a temporary list of boxes.
+    state: &'a MatchState,
+    /// Definitions for the other players.
+    content: &'a ContentPack,
+    /// Player excluded from its own collision query.
+    index: usize,
 }
 
 impl crate::world::WorldQuery for PlayerWorld<'_> {
-    /// Adds the six player-box faces to the world's polygons.
-    fn collision_polygons(&self, min: Vec3, max: Vec3) -> Option<Vec<crate::world::CollisionPoly>> {
-        let mut polys = self.world.collision_polygons(min, max)?;
-        for (low, high) in &self.boxes {
+    /// Visits the world and player-box faces without allocating.
+    fn visit_collision_faces(
+        &self,
+        min: Vec3,
+        max: Vec3,
+        visit: &mut dyn FnMut(crate::world::CollisionFace<'_>),
+    ) -> Option<()> {
+        self.world.visit_collision_faces(min, max, visit)?;
+        for (index, other) in self.state.bots.iter().enumerate() {
+            if index == self.index || other.life != Life::Alive {
+                continue;
+            }
+            let Some(def) = self.content.bots.get(&other.def_id) else {
+                continue;
+            };
+            let (low, high) = scaled_box(def.armor.bounding_box);
+            let [x, y, z] = other.position;
+            let low = [low[0] + x, low[1] + y, low[2] + z];
+            let high = [high[0] + x, high[1] + y, high[2] + z];
             if low
                 .iter()
-                .zip(high)
+                .zip(&high)
                 .zip(min.iter().zip(&max))
                 .any(|((lo, hi), (qlo, qhi))| lo > qhi || hi < qlo)
             {
                 continue;
             }
-            let [x0, y0, z0] = *low;
-            let [x1, y1, z1] = *high;
+            let [x0, y0, z0] = low;
+            let [x1, y1, z1] = high;
             let [p0, p1, p2, p3, p4, p5, p6, p7] = [
                 [x0, y0, z0],
                 [x1, y0, z0],
@@ -366,15 +386,16 @@ impl crate::world::WorldQuery for PlayerWorld<'_> {
                 [p4, p6, p7, p5],
             ] {
                 let plane = crate::collide::Plane::through(a, b, c);
-                polys.push(crate::world::CollisionPoly {
-                    vertices: vec![a, b, c, d],
+                let vertices = [a, b, c, d];
+                visit(crate::world::CollisionFace {
+                    vertices: &vertices,
                     normal: plane.n,
                     d: plane.d,
                     is_static: false,
                 });
             }
         }
-        Some(polys)
+        Some(())
     }
     /// Delegates ray queries.
     fn cast_hit(&self, from: Vec3, to: Vec3) -> Option<crate::world::WorldHit> {
@@ -442,6 +463,8 @@ fn step_selected(
     let world = ctx.world;
     let map = content.maps.get(&state.map_id);
 
+    let mut collision_scratch = ctx.take_collision();
+
     // `Player::processTick` runs `updateAnimation` with `TickSec` every server tick (`bin:0x4b054a`), which advances the
     // action thread (T-086 (a)); a parked bot is out of the process list.
     for live in state
@@ -472,7 +495,7 @@ fn step_selected(
             .and_then(|map| {
                 killing_volume(map, &WorldBox::player(bot.position, def.armor.bounding_box))
             })
-            .map(|volume| volume.damage_type.clone());
+            .map(|volume| volume.damage_type.as_str());
         let params = Params {
             armor: def.armor,
             speed_mod: store(speed_modifier(content, state, client_id)),
@@ -493,23 +516,19 @@ fn step_selected(
         let Some(mut body) = body_of(state, index) else {
             continue;
         };
-        let boxes = state
-            .bots
-            .iter()
-            .enumerate()
-            .filter(|(other_index, other)| *other_index != index && other.life == Life::Alive)
-            .filter_map(|(_, other)| {
-                let def = content.bots.get(&other.def_id)?;
-                let (low, high) = scaled_box(def.armor.bounding_box);
-                let [x, y, z] = other.position;
-                Some((
-                    [low[0] + x, low[1] + y, low[2] + z],
-                    [high[0] + x, high[1] + y, high[2] + z],
-                ))
-            })
-            .collect();
-        let player_world = PlayerWorld { world, boxes };
-        let stepped = step_body(&player_world, &params, &mut body, input);
+        let player_world = PlayerWorld {
+            world,
+            state,
+            content,
+            index,
+        };
+        let stepped = step_body(
+            &player_world,
+            &params,
+            &mut body,
+            input,
+            &mut collision_scratch,
+        );
 
         // `onEnterTrigger` ran inside `updateMove`: `Damage("0", "0 0 0", "9999", type)` kills the bot before
         // `updatePos` and so before any landing of this tick (`script:base/server/fxdata.cs:2446`).
@@ -521,7 +540,7 @@ fn step_selected(
                 bot_id,
                 None,
                 f64::from(content.ruleset.hazards.kill_volume_damage),
-                &damage_type,
+                damage_type,
                 DamageKind::Environment,
             )?;
         }
@@ -542,7 +561,7 @@ fn step_selected(
         };
 
         store_body(state, index, &body);
-        for impact in impacts {
+        for impact in impacts.into_iter().flatten() {
             land(
                 state,
                 ctx,
@@ -571,6 +590,7 @@ fn step_selected(
     {
         crate::action::apply_moving(bot);
     }
+    ctx.return_collision(collision_scratch);
     Ok(())
 }
 

@@ -28,7 +28,7 @@ fn slab() -> BoxShape {
 }
 
 /// The content with one static, the slab, at height 60 under the whole map.
-fn slab_content() -> ContentPack {
+pub(super) fn slab_content() -> ContentPack {
     let mut pack = content();
 
     pack.maps.get_mut("world_1").unwrap().statics = vec![TsStatic {
@@ -83,7 +83,7 @@ fn heights(state: &MatchState) -> Vec<f32> {
 }
 
 /// The world with the slab.
-fn slab_world(pack: &ContentPack) -> StaticsWorld {
+pub(super) fn slab_world(pack: &ContentPack) -> StaticsWorld {
     let library = ShapeLibrary::from_blob(&blob(&[(KEY, slab().bytes())])).unwrap();
 
     StaticsWorld::from_content(

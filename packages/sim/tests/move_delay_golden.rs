@@ -27,6 +27,10 @@
 
 #![cfg(not(target_arch = "wasm32"))]
 
+mod tick_support;
+
+use tick_support::tick_with;
+
 use std::collections::HashSet;
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -38,7 +42,6 @@ use botzin_game_schema::state::{MatchState, Schedules};
 use botzin_sim::flight::BallisticFlight;
 use botzin_sim::statics_world::{ShapeLibrary, StaticsWorld};
 use botzin_sim::terrain_world::TerrainWorld;
-use botzin_sim::tick::tick_with;
 
 /// Input data that is deliberately not distributed with the repository.
 const CONTENT: &str = include_str!("../../game-schema/fixtures/content.mvp.json");

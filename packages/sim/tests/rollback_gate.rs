@@ -1,6 +1,10 @@
 //! Native reference measurement for T-030's `MatchState` rollback gate.
 #![cfg(not(target_arch = "wasm32"))]
 
+mod tick_support;
+
+use tick_support::tick_with;
+
 use std::time::Instant;
 
 use botzin_game_schema::common::Attributes;
@@ -10,8 +14,8 @@ use botzin_game_schema::state::MatchSettings;
 use botzin_sim::flight::BallisticFlight;
 use botzin_sim::rollback::{SnapshotRing, sync_test};
 use botzin_sim::setup::{ClientSetup, MatchConfig, start_match};
+use botzin_sim::state_hash;
 use botzin_sim::world::FlatWorld;
-use botzin_sim::{state_hash, tick_with};
 
 /// Measures the current simulation and checks the single-peer rollback oracle.
 #[test]

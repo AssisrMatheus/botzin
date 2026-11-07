@@ -19,7 +19,7 @@ use super::message::{MAX_FRAMES, MAX_HASHES, NetMessage};
 use crate::events::TickEvent;
 use crate::hash::state_hash;
 use crate::rollback::SnapshotRing;
-use crate::tick::tick_with;
+use crate::tick::{TickBuffers, tick_with};
 
 /// Checkpoint hashes are exchanged for ticks that are a multiple of this (ADR 0006: every 30 ticks).
 pub const HASH_EVERY: u32 = 30;
@@ -169,6 +169,8 @@ pub struct NetSession {
     local_inputs: BTreeMap<u32, ClientInput>,
     /// The peer's inputs by tick, kept until confirmed.
     remote_inputs: BTreeMap<u32, ClientInput>,
+    /// Reusable storage for tick calculations.
+    tick_buffers: TickBuffers,
     /// Unconfirmed ticks, oldest first.
     records: VecDeque<Record>,
     /// Every tick up to here has real inputs for both clients.
@@ -261,6 +263,7 @@ impl NetSession {
             ring: SnapshotRing::new(window, initial),
             local_inputs: BTreeMap::new(),
             remote_inputs: BTreeMap::new(),
+            tick_buffers: TickBuffers::new(256, 256, 256),
             records: VecDeque::new(),
             confirmed: initial.tick,
             remote_contiguous: initial.tick,
@@ -516,7 +519,7 @@ impl NetSession {
             self.stats.predicted += 1;
         }
         self.prev.clone_from(&self.state);
-        let events = tick_with(
+        tick_with(
             env.content,
             &mut self.state,
             &TickInputs {
@@ -525,7 +528,9 @@ impl NetSession {
             },
             env.world,
             env.projectiles,
+            &mut self.tick_buffers,
         )?;
+        let events = self.tick_buffers.events.clone();
 
         self.ring.save(&self.state);
         self.records.push_back(Record {
@@ -611,7 +616,7 @@ impl NetSession {
         self.ring.restore(before, &mut self.state)?;
         for tick in from..=latest {
             let used = self.desired(tick);
-            let events = tick_with(
+            tick_with(
                 env.content,
                 &mut self.state,
                 &TickInputs {
@@ -620,7 +625,9 @@ impl NetSession {
                 },
                 env.world,
                 env.projectiles,
+                &mut self.tick_buffers,
             )?;
+            let events = self.tick_buffers.events.clone();
             let hash = state_hash(&self.state);
             let base = self.records.front().map_or(tick, |record| record.tick);
             let index = usize::try_from(tick - base).unwrap_or(usize::MAX);

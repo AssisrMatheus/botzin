@@ -66,6 +66,32 @@ pub struct CollisionPoly {
     pub is_static: bool,
 }
 
+/// A collision polygon borrowed from world data or a stack-built primitive.
+#[derive(Clone, Copy)]
+pub struct CollisionFace<'a> {
+    /// Corners in emitted order.
+    pub vertices: &'a [Vec3],
+    /// Outward unit normal.
+    pub normal: Vec3,
+    /// Plane offset.
+    pub d: f32,
+    /// Whether this face belongs to a static shape.
+    pub is_static: bool,
+}
+
+impl CollisionPoly {
+    /// Borrows this owned polygon for a query visitor.
+    #[must_use]
+    pub fn face(&self) -> CollisionFace<'_> {
+        CollisionFace {
+            vertices: &self.vertices,
+            normal: self.normal,
+            d: self.d,
+            is_static: self.is_static,
+        }
+    }
+}
+
 /// Read-only questions the rules ask about the static world. Implementations hold no mutable state.
 pub trait WorldQuery {
     /// The collision polygons of every object in the player's collision-move mask that overlap the world box
@@ -76,6 +102,14 @@ pub trait WorldQuery {
     fn collision_polygons(&self, _min: Vec3, _max: Vec3) -> Option<Vec<CollisionPoly>> {
         None
     }
+
+    /// Visits collision faces without allocation, or returns `None` when there is no collision model.
+    fn visit_collision_faces(
+        &self,
+        min: Vec3,
+        max: Vec3,
+        visit: &mut dyn FnMut(CollisionFace<'_>),
+    ) -> Option<()>;
 
     /// `Container::castRay` over terrain, interiors and static shapes, from `from` to `to`: the first surface
     /// the segment meets with its normal, or `None` (`bin:0x5fbff0`; the projectile tick calls it with mask
@@ -129,6 +163,16 @@ impl MissionAreaWorld {
 }
 
 impl WorldQuery for MissionAreaWorld {
+    /// This world has no movement collision model.
+    fn visit_collision_faces(
+        &self,
+        _min: Vec3,
+        _max: Vec3,
+        _visit: &mut dyn FnMut(CollisionFace<'_>),
+    ) -> Option<()> {
+        None
+    }
+
     /// Never hits: there is no terrain here.
     fn cast_hit(&self, _from: Vec3, _to: Vec3) -> Option<WorldHit> {
         None
@@ -163,6 +207,16 @@ impl FlatWorld {
 }
 
 impl WorldQuery for FlatWorld {
+    /// This world has no movement collision model.
+    fn visit_collision_faces(
+        &self,
+        _min: Vec3,
+        _max: Vec3,
+        _visit: &mut dyn FnMut(CollisionFace<'_>),
+    ) -> Option<()> {
+        None
+    }
+
     /// Hits the plane when the segment crosses it; the normal is straight up, `t` is where the segment's height
     /// reaches the plane (0 for a level segment).
     fn cast_hit(&self, from: Vec3, to: Vec3) -> Option<WorldHit> {

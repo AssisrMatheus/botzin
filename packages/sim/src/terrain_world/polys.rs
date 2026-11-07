@@ -17,7 +17,7 @@ use botzin_game_schema::common::Vec3;
 
 use super::{TerrainWorld, cell_f32, floor_cell};
 use crate::collide::Plane;
-use crate::world::CollisionPoly;
+use crate::world::{CollisionFace, CollisionPoly};
 
 /// Largest number of squares along one axis a box query visits.
 const MAX_SPAN: i32 = 64;
@@ -25,6 +25,23 @@ const MAX_SPAN: i32 = 64;
 impl TerrainWorld {
     /// The collision polygons of every square the world box `min..max` overlaps, appended to `out`.
     pub(crate) fn collision_polys(&self, min: Vec3, max: Vec3, out: &mut Vec<CollisionPoly>) {
+        self.visit_collision_polys(min, max, &mut |face| {
+            out.push(CollisionPoly {
+                vertices: face.vertices.to_vec(),
+                normal: face.normal,
+                d: face.d,
+                is_static: face.is_static,
+            });
+        });
+    }
+
+    /// Visits the collision faces of every overlapping terrain square.
+    pub(crate) fn visit_collision_polys(
+        &self,
+        min: Vec3,
+        max: Vec3,
+        visit: &mut dyn FnMut(CollisionFace<'_>),
+    ) {
         let size = self.square_size;
         let low = [min[0] - self.origin[0], min[1] - self.origin[1]];
         let high = [max[0] - self.origin[0], max[1] - self.origin[1]];
@@ -44,13 +61,13 @@ impl TerrainWorld {
                 if primary && self.is_empty(x, y) {
                     continue;
                 }
-                self.square_polys(x, y, out);
+                self.square_polys(x, y, visit);
             }
         }
     }
 
     /// The two triangles of square `(x, y)` in world space.
-    fn square_polys(&self, x: i32, y: i32, out: &mut Vec<CollisionPoly>) {
+    fn square_polys(&self, x: i32, y: i32, visit: &mut dyn FnMut(CollisionFace<'_>)) {
         let size = self.square_size;
         let corner = |dx: i32, dy: i32| -> Vec3 {
             [
@@ -73,8 +90,9 @@ impl TerrainWorld {
             };
             let plane = Plane::through(*pa, *pb, *pc);
 
-            out.push(CollisionPoly {
-                vertices: vec![*pa, *pb, *pc],
+            let vertices = [*pa, *pb, *pc];
+            visit(CollisionFace {
+                vertices: &vertices,
                 normal: plane.n,
                 d: plane.d,
                 is_static: false,

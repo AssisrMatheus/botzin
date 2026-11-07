@@ -19,6 +19,11 @@ pub struct TickEvent {
 /// The kinds of [`TickEvent`].
 #[derive(Clone, Debug, PartialEq)]
 pub enum TickEventKind {
+    /// An input was outside the original Move lattice (ADR 0020, Decision 7 A).
+    InputClamped {
+        /// The client whose input was reduced.
+        client_id: u8,
+    },
     /// The turn phase changed (`research/game-rules.md`, "One turn as phases and transitions").
     Phase {
         /// The phase left.

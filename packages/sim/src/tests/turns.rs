@@ -5,7 +5,7 @@ use botzin_game_schema::state::{ImageStateName, MiscAction, MiscSchedule, TurnPh
 
 use super::harness::{Sim, TICK_MS, assert_at, config, content, tick_of};
 use crate::error::SimError;
-use crate::tick::tick;
+use crate::tests::tick_compat as tick;
 
 /// The turn clock options of the lobby, in milliseconds (`script:base/server/gamelobby.cs:166 "return (%pos +
 /// 5.0) * 3.0"`).

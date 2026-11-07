@@ -159,7 +159,7 @@ fn enter(
     image: &mut ImageState,
     new_state: ImageStateName,
     step: &Step<'_>,
-    scripts: &mut Vec<Script>,
+    scripts: &mut [Option<Script>; 16],
 ) {
     let mut next = Some(new_state);
     let mut guard = 0;
@@ -180,8 +180,14 @@ fn enter(
         });
         image.charging = state == ImageStateName::Power;
         match state {
-            ImageStateName::StartFire => scripts.push(Script::StartFire),
-            ImageStateName::Fire => scripts.push(Script::Fire),
+            ImageStateName::StartFire => scripts
+                .iter_mut()
+                .find(|slot| slot.is_none())
+                .map_or((), |slot| *slot = Some(Script::StartFire)),
+            ImageStateName::Fire => scripts
+                .iter_mut()
+                .find(|slot| slot.is_none())
+                .map_or((), |slot| *slot = Some(Script::Fire)),
             _ => {}
         }
         if image.timeout_at_ms.is_none() {
@@ -193,7 +199,7 @@ fn enter(
 }
 
 /// `updateImageState`: one object tick of the image.
-fn update(image: &mut ImageState, step: &Step<'_>, scripts: &mut Vec<Script>) {
+fn update(image: &mut ImageState, step: &Step<'_>, scripts: &mut [Option<Script>; 16]) {
     image.trigger_down = step.flags.trigger_down;
     image.moving = step.flags.moving;
     if image.state == ImageStateName::Power {
@@ -244,7 +250,7 @@ pub fn advance_image(
         tick_ms,
     };
 
-    update(image, &step, &mut Vec::new());
+    update(image, &step, &mut [None; 16]);
 }
 
 /// Advances the image of every living bot by one object tick, applying the trigger of the active client and
@@ -262,7 +268,8 @@ pub fn update_images(
     ctx: &mut Ctx<'_>,
     inputs: &TickInputs,
     now: SimMs,
-) -> Result<Vec<crate::projectile::Shot>, SimError> {
+    shots: &mut Vec<crate::projectile::Shot>,
+) -> Result<(), SimError> {
     let content = ctx.content;
     let tick_ms = content.ruleset.tick_ms;
     let active_client = if state.turn.phase == TurnPhase::Active {
@@ -270,10 +277,12 @@ pub fn update_images(
     } else {
         None
     };
-    let ids: Vec<u32> = state.bots.iter().map(|bot| bot.id).collect();
-    let mut shots = Vec::new();
+    shots.clear();
 
-    for id in ids {
+    for index in 0..state.bots.len() {
+        let Some(id) = state.bots.get(index).map(|bot| bot.id) else {
+            continue;
+        };
         let Some(current) = bot(state, id) else {
             continue;
         };
@@ -281,13 +290,13 @@ pub fn update_images(
         if current.life != Life::Alive {
             continue;
         }
-        let Some(weapon_id) = current.mounted_weapon.clone() else {
+        let Some(weapon_id) = current.mounted_weapon.as_deref() else {
             continue;
         };
-        let weapon = content
+        let (weapon_id, weapon) = content
             .weapons
-            .get(&weapon_id)
-            .ok_or_else(|| SimError::UnknownWeapon(weapon_id.clone()))?;
+            .get_key_value(weapon_id)
+            .ok_or_else(|| SimError::UnknownWeapon(weapon_id.to_owned()))?;
         let client_id = current.client_id;
         let trigger = active_client == Some(client_id)
             && !current.move_locked
@@ -295,11 +304,9 @@ pub fn update_images(
                 .inputs
                 .iter()
                 .any(|input| input.client_id == client_id && input.fire);
-        let ammo_key = ammo_item(&weapon_id);
-        let has_ammo = current
-            .inventory
-            .iter()
-            .any(|entry| entry.item == ammo_key && entry.count > 0);
+        let has_ammo = current.inventory.iter().any(|entry| {
+            entry.item.strip_suffix("Ammo") == Some(weapon_id.as_str()) && entry.count > 0
+        });
         let step = Step {
             image: &weapon.image,
             flags: Flags {
@@ -311,13 +318,13 @@ pub fn update_images(
             tick_ms,
         };
         let mut image = current.image;
-        let mut scripts = Vec::new();
+        let mut scripts = [None; 16];
 
         update(&mut image, &step, &mut scripts);
         if let Some(target) = bot_mut(state, id) {
             target.image = image;
         }
-        for script in scripts {
+        for script in scripts.into_iter().flatten() {
             match script {
                 Script::StartFire => {
                     if is_client_turn(state, client_id)
@@ -355,5 +362,5 @@ pub fn update_images(
             }
         }
     }
-    Ok(shots)
+    Ok(())
 }

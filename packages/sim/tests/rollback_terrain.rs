@@ -11,6 +11,10 @@
 //! `cargo test -p botzin-sim --test rollback_terrain -- --ignored --nocapture`.
 #![cfg(not(target_arch = "wasm32"))]
 
+mod tick_support;
+
+use tick_support::tick_with;
+
 use std::fs;
 use std::path::{Path, PathBuf};
 
@@ -24,8 +28,8 @@ use botzin_sim::events::{TickEvent, TickEventKind};
 use botzin_sim::flight::BallisticFlight;
 use botzin_sim::rollback::sync_test;
 use botzin_sim::setup::{ClientSetup, MatchConfig, start_match};
+use botzin_sim::state_hash;
 use botzin_sim::terrain_world::TerrainWorld;
-use botzin_sim::{state_hash, tick_with};
 
 /// The MVP content pack.
 const CONTENT: &str = include_str!("../../game-schema/fixtures/content.mvp.json");

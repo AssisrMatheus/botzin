@@ -69,7 +69,12 @@ pub const fn cancel_clock(schedules: &mut Schedules) {
 
 /// `GameConnection::lockPlayers` (`script:base/server/game.cs:1172 "%player.disableMove = %locked"`).
 pub fn lock_players(state: &mut MatchState, client_id: u8, locked: bool) {
-    let Some(ids) = client(state, client_id).map(|client| client.bots.clone()) else {
+    let Some(ids) = state
+        .clients
+        .iter()
+        .find(|client| client.id == client_id)
+        .map(|client| &client.bots)
+    else {
         return;
     };
 
@@ -191,9 +196,15 @@ pub fn end_turn(state: &mut MatchState, ctx: &mut Ctx<'_>, now: SimMs) -> Result
     let rules = &ctx.content.ruleset;
 
     if let Some(client_id) = turn_client_id(state) {
-        let ids = client(state, client_id).map_or_else(Vec::new, |client| client.bots.clone());
+        let count = client(state, client_id).map_or(0, |client| client.bots.len());
 
-        for id in ids {
+        for index in 0..count {
+            let Some(id) = client(state, client_id)
+                .and_then(|client| client.bots.get(index))
+                .copied()
+            else {
+                continue;
+            };
             let outside =
                 bot(state, id).is_some_and(|bot| !ctx.world.inside_mission_area(bot.position));
 
@@ -266,14 +277,14 @@ pub fn on_fire(
     let client_id = shooter.client_id;
     let last_power = shooter.image.last_power;
     let muzzle_sample = shooter.image.muzzle_sample;
-    let Some(weapon_id) = shooter.mounted_weapon.clone() else {
+    let Some(weapon_id) = shooter.mounted_weapon.as_deref() else {
         return Ok(None);
     };
-    let weapon = ctx
+    let (weapon_id, weapon) = ctx
         .content
         .weapons
-        .get(&weapon_id)
-        .ok_or_else(|| SimError::UnknownWeapon(weapon_id.clone()))?;
+        .get_key_value(weapon_id)
+        .ok_or_else(|| SimError::UnknownWeapon(weapon_id.to_owned()))?;
 
     if !weapon.disable_end_turn {
         if state.schedules.end_turn.is_some() {
@@ -286,8 +297,11 @@ pub fn on_fire(
         cancel_misc(&mut state.schedules);
         set_phase(state, ctx, now, TurnPhase::Flying);
     }
-    let ammo_item = format!("{weapon_id}Ammo");
-    let Some(entry) = bot_inventory_mut(state, bot_id, &ammo_item) else {
+    let Some(entry) = crate::access::bot_mut(state, bot_id).and_then(|bot| {
+        bot.inventory
+            .iter_mut()
+            .find(|entry| entry.item.strip_suffix("Ammo") == Some(weapon_id.as_str()))
+    }) else {
         return Ok(None);
     };
     let wanted = u16::from(weapon.image.num_projectiles);
@@ -301,35 +315,25 @@ pub fn on_fire(
     if projectiles == 0 {
         return Ok(None);
     }
+    let event_weapon = ctx.copy_text(weapon_id);
+    let shot_weapon = ctx.copy_text(weapon_id);
     ctx.emit(
         now,
         TickEventKind::Game(GameEvent::ShotFired {
             bot_id,
-            weapon_id: weapon_id.clone(),
+            weapon_id: event_weapon,
         }),
     );
     Ok(Some(Shot {
         bot_id,
         client_id,
-        weapon_id,
+        weapon_id: shot_weapon,
         projectiles,
         shot_interval_ms: weapon.image.shot_interval_ms,
         follows: !weapon.disable_end_turn,
         last_power,
         muzzle_sample,
     }))
-}
-
-/// The inventory entry `item` of a bot.
-fn bot_inventory_mut<'a>(
-    state: &'a mut MatchState,
-    bot_id: u32,
-    item: &str,
-) -> Option<&'a mut botzin_game_schema::state::InventoryEntry> {
-    crate::access::bot_mut(state, bot_id)?
-        .inventory
-        .iter_mut()
-        .find(|entry| entry.item == item)
 }
 
 /// `ProjectileData::onRemove` (`script:base/server/weapon.cs:215 "%endwait = %this.endTurnTime ?
@@ -381,7 +385,9 @@ pub fn on_projectile_removed(
 pub fn end_mission(state: &mut MatchState, ctx: &mut Ctx<'_>, now: SimMs) -> Result<(), SimError> {
     cancel_clock(&mut state.schedules);
     state.schedules.wind_change = None;
-    state.projectiles.clear();
+    for projectile in state.projectiles.drain(..) {
+        ctx.recycle_text(projectile.weapon_id);
+    }
     state.spawn_use.fill(0);
     for client in &mut state.clients {
         client.ready = false;
@@ -464,7 +470,9 @@ fn restart_bot(
     bot.damage = 0.0;
     crate::spawn::place(bot, position);
     bot.move_locked = false;
-    bot.last_damage = None;
+    if let Some(last_damage) = bot.last_damage.take() {
+        ctx.recycle_text(last_damage.damage_type);
+    }
     bot.last_impulse_client = None;
     bot.destroy_at_ms = None;
     bot.remove_at_ms = None;

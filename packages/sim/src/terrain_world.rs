@@ -593,6 +593,17 @@ impl WorldQuery for TerrainWorld {
         Some(polys)
     }
 
+    /// Visits terrain triangles without allocating.
+    fn visit_collision_faces(
+        &self,
+        min: Vec3,
+        max: Vec3,
+        visit: &mut dyn FnMut(crate::world::CollisionFace<'_>),
+    ) -> Option<()> {
+        self.visit_collision_polys(min, max, visit);
+        Some(())
+    }
+
     /// The terrain hit of the segment, or `None`. Statics and interiors are not part of this world.
     fn cast_hit(&self, from: Vec3, to: Vec3) -> Option<WorldHit> {
         self.cast_ray(from, to).map(|hit| WorldHit {

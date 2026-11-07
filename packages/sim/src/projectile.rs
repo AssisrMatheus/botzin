@@ -99,7 +99,7 @@ impl ProjectileStep for FixedFlight {
     /// Spawns the volley at the shooter's position with no velocity.
     fn fire(
         &self,
-        _ctx: &mut Ctx<'_>,
+        ctx: &mut Ctx<'_>,
         state: &mut MatchState,
         shot: &Shot,
         now: SimMs,
@@ -111,7 +111,7 @@ impl ProjectileStep for FixedFlight {
 
             state.projectiles.push(ProjectileState {
                 id,
-                weapon_id: shot.weapon_id.clone(),
+                weapon_id: ctx.copy_text(&shot.weapon_id),
                 owner_client: shot.client_id,
                 owner_bot: shot.bot_id,
                 position,
@@ -128,26 +128,29 @@ impl ProjectileStep for FixedFlight {
     /// Removes every projectile whose flight time has run out.
     fn step(
         &self,
-        _ctx: &mut Ctx<'_>,
+        ctx: &mut Ctx<'_>,
         state: &mut MatchState,
         now: SimMs,
     ) -> Result<Vec<RemovedProjectile>, SimError> {
-        let mut removed = Vec::new();
-
-        state.projectiles.retain(|projectile| {
-            let due = now >= projectile.spawned_at_ms.saturating_add(self.flight_ms);
-
+        let mut removed = ctx.take_removed();
+        let mut index = 0;
+        while index < state.projectiles.len() {
+            let due = state.projectiles.get(index).is_some_and(|projectile| {
+                now >= projectile.spawned_at_ms.saturating_add(self.flight_ms)
+            });
             if due {
+                let projectile = state.projectiles.remove(index);
                 removed.push(RemovedProjectile {
                     id: projectile.id,
                     follow: projectile.follow,
-                    weapon_id: projectile.weapon_id.clone(),
+                    weapon_id: projectile.weapon_id,
                     owner_client: projectile.owner_client,
                     owner_bot: projectile.owner_bot,
                 });
+            } else {
+                index += 1;
             }
-            !due
-        });
+        }
         Ok(removed)
     }
 }

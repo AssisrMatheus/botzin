@@ -348,7 +348,7 @@ fn initial_state(
                 num_spawns: 0,
                 spawn_history: vec![0; spheres],
                 bots: Vec::new(),
-                parked_bots: Vec::new(),
+                parked_bots: Vec::with_capacity(usize::from(config.settings.players_per_client)),
             })
             .collect(),
         spawn_use: vec![0; spheres],
