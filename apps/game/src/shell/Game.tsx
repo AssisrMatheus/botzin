@@ -17,7 +17,7 @@ const log = createLogger().scope('game');
 /** What `?debug` exposes on `window.botzin` for the browser test: the demo scene's seam, or the match's. */
 type DebugHandle =
   | Pick<Engine, 'backend' | 'probe' | 'setTime'>
-  | Pick<MatchEngine, 'backend' | 'match' | 'net'>;
+  | Pick<MatchEngine, 'backend' | 'match' | 'net' | 'resources'>;
 
 declare global {
   // eslint-disable-next-line @typescript-eslint/consistent-type-definitions -- augmenting the DOM's Window needs declaration merging
@@ -58,6 +58,7 @@ export const Game = () => {
               ).createMatchEngine({
                 bus,
                 canvas: canvasElement,
+                idle: Number(params.get('idle') ?? 0),
                 lagMs: Number(params.get('lag') ?? 0),
                 location: {
                   hash: location.hash,
@@ -69,7 +70,8 @@ export const Game = () => {
                 seed: [
                   Number(params.get('seed') ?? 2),
                   Number(params.get('seed2') ?? 3)
-                ]
+                ],
+                shots: Number(params.get('shots') ?? 1)
               })
             : await (
                 await import('../renderer/engine.ts')
@@ -103,7 +105,8 @@ export const Game = () => {
               ? {
                   backend: engine.backend,
                   match: engine.match,
-                  net: engine.net
+                  net: engine.net,
+                  resources: engine.resources
                 }
               : {
                   backend: engine.backend,

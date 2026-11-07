@@ -20,6 +20,9 @@ const STATIC_URL =
 // T-110: the Rust movie module and the decoded `dirigible2.mv` (`asset-headers movie`).
 const MOVIE_WASM = `${ROOT}packages/movie/dist/botzin_movie.wasm`;
 const MOVIE_JSON = `${ROOT}work/converted/data/movies/dirigible2.json`;
+// T-115: the Arial 14 GUI font converted by `gft-convert` (`work/converted/client/ui/cache`).
+const GUI_FONT_URL = /^\/gui-font\/(Arial_14\.(?:json|png))$/;
+const GUI_FONT_DIR = `${ROOT}work/converted/client/ui/cache`;
 const WEAPON_MODELS = `${ROOT}work/converted/data/shapes/weapons`;
 const WEAPON_URL = /^\/weapons\/(\w+)\/weapon\.ktx2\.glb$/;
 const SOUNDS = [
@@ -63,6 +66,7 @@ const devAssets = () => ({
       const staticModel = STATIC_URL.exec(pathname)?.[1];
       const staticShape = STATIC_SHAPE_URL.exec(pathname)?.[1];
       const weapon = WEAPON_URL.exec(pathname)?.[1];
+      const guiFont = GUI_FONT_URL.exec(pathname)?.[1];
       const sound = SOUND_URL.exec(pathname);
       const files = {
         '/bot01.ktx2.glb': BOT_MODEL,
@@ -88,6 +92,7 @@ const devAssets = () => ({
         (weapon === undefined
           ? undefined
           : `${WEAPON_MODELS}/${weapon}/weapon.ktx2.glb`) ??
+        (guiFont === undefined ? undefined : `${GUI_FONT_DIR}/${guiFont}`) ??
         (sound === null
           ? undefined
           : SOUNDS.map((root) => `${root}/${sound[1]}/${sound[2]}`).find(
@@ -120,7 +125,9 @@ const devAssets = () => ({
               BOT_MODEL,
               KTX_MANIFEST,
               MOVIE_WASM,
-              MOVIE_JSON
+              MOVIE_JSON,
+              `${GUI_FONT_DIR}/Arial_14.json`,
+              `${GUI_FONT_DIR}/Arial_14.png`
             ].every((path) => existsSync(path)),
             terrain: [TERRAIN_WASM, MISSION].every((path) => existsSync(path)),
             weapons: existsSync(WEAPON_MODELS)

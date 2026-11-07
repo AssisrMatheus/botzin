@@ -26,47 +26,11 @@ export const WORLD_1_VISIBLE_DISTANCE = 500;
  * The bar's size in GUI pixels: `damageRect = "32 4"` (`script:base/client/ui/playGui.gui:44`), which
  * `GuiShapeNameHud::onRender` reads as it is (`bin:0x4e5410` reads `[esi+0xc0]` and `[esi+0xc4]` and draws with
  * `dglDrawRect`, no scaling). The GUI is drawn in fixed pixels of the window (`GuiCanvas::renderFrame` sets its bounds to
- * `Platform::getWindowSize()`, stock `guiCanvas.cc:1103-1107`; the profile's font size and this rectangle are absolute),
+ * `Platform::getWindowSize()`, stock `guiCanvas.cc:1101` in tge14, `guiCanvas.cc:1011` in Marble Blast Gold; the profile's font size and this rectangle are absolute),
  * so the bar is 32 x 4 device pixels at every window size. `work/t-028/run/stop-6.png` shows it at 40 x 5 only because
  * that frame is an 800x600 fullscreen frame stretched by 1.28 to 1024x768 (`work/t-028/game/base/prefs.cs:107,110`).
  */
 export const DAMAGE_RECT = { height: 4, width: 32 } as const;
-
-/**
- * The text face's metrics: the profile asks for `Arial` size 14 (`script:base/client/ui/defaultProfiles.cs:17-18`), which
- * the game loads from the cached bitmap font `base/client/ui/cache/Arial_14.gft` (`$Gui::fontCacheDirectory`,
- * `script:base/client/ui/defaultProfiles.cs:1`; TGE `GOldFont::read`, stock `gFont.cc:393-441`, file version 1). That
- * file's cell is 14 rows tall with the baseline 11 rows down, and its `xIncrement` per glyph is a whole number of pixels.
- */
-export const GUI_FONT = {
-  /** Rows from the top of the text cell to the baseline (`GFont::getBaseline`). */
-  baseline: 11,
-  /**
-   * The size of the canvas em that reproduces the bitmap font's glyph shapes: the font's capitals are 8 rows tall
-   * (`P` in `Arial_14.gft`) and Arial's cap height is 0.716 of its em, so 11 pixels.
-   */
-  emPx: 11,
-  /** The cell height (`GFont::getHeight`): the text's top sits this far above the projected point (`bin:0x4e5660`). */
-  height: 14
-} as const;
-
-/**
- * `xIncrement` of each glyph of `Arial_14.gft` for the printable ASCII characters 32 to 126 (read from the file's
- * character table through its remap table, `work/t-109/v2/gft.py`). Other characters use {@link FALLBACK_ADVANCE}.
- */
-const ARIAL_14_ADVANCES = [
-  3, 2, 4, 6, 6, 10, 7, 2, 4, 4, 4, 6, 3, 4, 3, 3, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6,
-  3, 3, 6, 6, 6, 6, 11, 8, 7, 7, 7, 6, 6, 8, 7, 2, 5, 7, 6, 8, 7, 8, 6, 8, 7, 7,
-  6, 7, 8, 10, 7, 8, 7, 3, 3, 3, 5, 6, 4, 6, 6, 6, 6, 6, 4, 6, 6, 2, 2, 5, 2, 8,
-  6, 6, 6, 6, 4, 6, 3, 6, 6, 10, 6, 6, 6, 4, 2, 4, 6
-] as const;
-
-/** The advance of a character outside the table: the width of the font's `0` (6). */
-export const FALLBACK_ADVANCE = 6;
-
-/** The advance in whole pixels of one character of the plate font. */
-export const glyphAdvance = (character: string) =>
-  ARIAL_14_ADVANCES[(character.codePointAt(0) ?? 0) - 32] ?? FALLBACK_ADVANCE;
 
 /** The cone test's slack: `dot >= radians(fov) / 2 - 0.2` (`bin:0x4e5c02`, the double at `0x71c890` is 0.2). */
 export const CONE_SLACK = 0.2;
@@ -255,31 +219,15 @@ export const terrainBlocks = (
 };
 
 /**
- * Lays a string out as `GFont` does: every glyph advances its whole-pixel `xIncrement` and a string's width is their
- * sum (`getStrWidth`, `bin:0x467f20`). Returns each glyph's x from the string's left edge and the width.
- */
-export const glyphLayout = (text: string) => {
-  const xs: number[] = [];
-  let width = 0;
-
-  for (const character of text) {
-    xs.push(width);
-    width += glyphAdvance(character);
-  }
-
-  return { width, xs };
-};
-
-/**
  * Where the text's top-left lands relative to the projected point: `x -= width / 2` (integer), `y -= fontHeight`, the
  * black copy there and the team colour copy one pixel up and left (`bin:0x4e5660`).
  */
-export const textOrigin = (textWidth: number) => ({
+export const textOrigin = (textWidth: number, fontHeight: number) => ({
   colour: {
     x: -Math.trunc(textWidth / 2) - 1,
-    y: -GUI_FONT.height - 1
+    y: -fontHeight - 1
   },
-  shadow: { x: -Math.trunc(textWidth / 2), y: -GUI_FONT.height }
+  shadow: { x: -Math.trunc(textWidth / 2), y: -fontHeight }
 });
 
 /**

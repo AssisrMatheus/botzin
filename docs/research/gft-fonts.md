@@ -26,9 +26,10 @@ no ink, advance 3: the space). `tooling/gft-convert` reads the file strictly: it
 field, a malformed sheet or any trailing byte, and it accepts all 62 `.gft` files of `client/ui/cache` (Arial 10 to 36, Bold, Italic, DS-Digital, 04B_03; Arial_36 has two sheets). So every byte of those
 files is accounted for by the stock layout.
 
-The sheet is grey 8-bit with values mostly 0 and 255 plus antialiasing steps. Stock `GFont` hands the PNG to
-`GBitmap::readPNG`; that a grey PNG becomes an alpha mask is `HYPOTHESIS` (the nameplate port draws grey as alpha; the
-pose-1 comparison is its check).
+The sheet is grey 8-bit with values mostly 0 and 255 plus antialiasing steps. In Marble Blast Gold,
+`GFont::read` hands the PNG to `GBitmap::readPNG` (`gFont.cc:425`), which selects `Alpha` for greyscale PNGs
+(`bitmapPng.cc:191-195`); the texture manager maps that format to `GL_ALPHA` (`gTexManager.cc:608-609`). The original
+binary's corresponding PNG decode and texture upload still need tracing before attributing this stock path to Botzin.
 
 ## Drawing (stock `dglDrawText`)
 
@@ -36,6 +37,15 @@ pose-1 comparison is its check).
 `x + xOrigin`, `y + baseline - yOrigin`, `width` x `height` texels read at `(xOffset, yOffset)`, then the pen advances
 `xIncrement - xOrigin` (net `xIncrement` after the `xOrigin` shift); a glyph without ink advances `xIncrement`. The
 sheets use nearest filtering (`gFont.cc:431`). Text width is the sum of `xIncrement` (`getStrWidth`).
+
+Botzin's `bin:0x4e5660` calls `bin:0x463c40` twice: black first, then the same text one pixel up and left in the
+requested colour. The latter calls `bin:0x463580`, whose glyph quads, texture changes and alpha blending match the
+stock `dglDrawTextN` structure (`dgl.cc:204-245, 316-349`; TGE 1.4 `dgl.cc:204-245` also sets the same blend factors).
+At `bin:0x463680-0x46369b` it selects texture modulation, `GL_SRC_ALPHA`, `GL_ONE_MINUS_SRC_ALPHA` and enables blending.
+No glyph-specific shadow mask or alpha threshold is set in this function; inherited graphics state is not established
+by that observation. The former port precomposed both draws on a canvas and blended the resulting plate into the
+linear scene target. The contribution of that difference to the measured discrepancy remains a `HYPOTHESIS` until
+the independent comparison of the new capture.
 
 ## Converter
 
@@ -49,7 +59,11 @@ xIncrement]`). Output goes under `work/converted/client/ui/cache` and is never c
 ## In the port
 
 `apps/game/src/renderer/gui-font.ts` loads the converted pair through the dev server (`/__dev/gui-font/Arial_14.*`),
-lays text out with the remap and `xIncrement`, and tints the sheet per colour (grey to alpha) on a cached canvas.
-`nameplate.ts` blits each glyph from that sheet onto the plate texture with smoothing off; the fitted browser font size
-(`GUI_FONT.emPx = 11`) and the hand-copied advance table are gone: cell height and baseline come from the file.
-The match engine owns the font and disposes it at teardown or on a failed boot.
+lays text out with the remap and `xIncrement`, and makes one nearest-filtered atlas with grey as alpha. The match
+engine owns and disposes it. `nameplate.ts` draws each plate's text in one draw: the black copy first, then the colour copy shifted one pixel up
+and left, as the original's two passes do (`bin:0x4e5660`). The glyphs go into a display-space overlay that is blended
+once over the finished frame, only inside the plate area, which gives the original's per-glyph display-space blend
+without copying the frame (T-115 re-architect fix; the earlier per-batch frame copies halved the dev frame rate). The
+overlay and the glyph geometry are reused until a plate changes, allocate nothing per frame, and are disposed by the
+match engine. "Grey as alpha" is confirmed by measurement (T-115, independent comparison 3: 100% of text-region pixels
+within 10% per channel of the original).

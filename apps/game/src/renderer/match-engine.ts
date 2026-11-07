@@ -3,7 +3,11 @@
 // and health come out of the WebAssembly simulation, and reach the HUD only through the bus (INV-STRUCTURE-005,
 // INV-DATA-001). Dev only: it loads the original terrain and the converted bot from `work/` (INV-ORIGINALS-002).
 import type { ContentKeys } from '@botzin/snapshot/snapshot';
-import type { EntityView, RenderSnapshot } from '@botzin/snapshot/types';
+import type {
+  EntityView,
+  GameEvent,
+  RenderSnapshot
+} from '@botzin/snapshot/types';
 
 import { createLogger } from '@botzin/log/logger';
 import { contentKeys } from '@botzin/snapshot/snapshot';
@@ -68,6 +72,7 @@ import {
 import { loadEnvironment } from './environment.ts';
 import { createFoliage } from './foliage.ts';
 import { changedPixels } from './frame-diff.ts';
+import { type GuiFont, loadGuiFont } from './gui-font.ts';
 import { weaponImageOf } from './image-animation.ts';
 import {
   createKtxLoader,
@@ -120,6 +125,8 @@ const EVENT_TRAIL = 500;
 export type MatchOptions = {
   readonly bus: GameBus;
   readonly canvas: HTMLCanvasElement;
+  /** Own turns the script leaves to the turn clock before it fires (`?idle=`, a test knob; default 0). */
+  readonly idle?: number;
   readonly lagMs: number;
   /** The page location: `hash` carries the room id and secret, `host` asks for a fresh room. */
   readonly location: {
@@ -131,6 +138,8 @@ export type MatchOptions = {
   /** Fire one shot by script instead of waiting for the keyboard (the browser test). */
   readonly script: boolean;
   readonly seed: readonly [number, number];
+  /** Shots the script fires per client (`?shots=`, a test knob; default 1). */
+  readonly shots?: number;
 };
 
 /** Indicates that the match could not start: missing dev assets, a refused setup or a bad model. */
@@ -176,11 +185,13 @@ const placementOf = (content: unknown, mapId: string) => {
 export const createMatchEngine = async ({
   bus,
   canvas,
+  idle = 0,
   lagMs,
   location: page,
   manualClock,
   script,
-  seed
+  seed,
+  shots = 1
 }: MatchOptions) => {
   const room = chooseRoom({ hash: page.hash, host: page.host });
 
@@ -214,8 +225,12 @@ export const createMatchEngine = async ({
   const ktx = createKtxLoader(renderer);
   bus.dispatch({ status: 'loading', type: 'renderer/loading' });
 
+  // The GUI font (T-115) is owned here: freed by `fail` on a failed boot and by `dispose` at teardown.
+  const owned: { font?: GuiFont } = {};
+
   /** Disposes the renderer and returns the failure that stopped the boot. */
   const fail = (error: Error) => {
+    owned.font?.dispose();
     inspector?.dispose();
     ktx.dispose();
     void renderer.dispose();
@@ -440,7 +455,15 @@ export const createMatchEngine = async ({
   const pipeline = createMatchPipeline({ camera, lighting, renderer, scene });
   const labels = createWorldLabels();
   // The original's name and health plate (T-109): the terrain the camera's line of sight can hit is its height field.
-  const plates = createNameplates((from, to) =>
+  const guiFont = await loadGuiFont();
+
+  if (guiFont instanceof Error) {
+    return fail(guiFont);
+  }
+
+  owned.font = guiFont;
+
+  const plates = createNameplates(guiFont, (from, to) =>
     terrainBlocks(
       {
         heights: terrainData.heights,
@@ -493,6 +516,7 @@ export const createMatchEngine = async ({
   /** Hides or shows every bot's holder, for the with/without comparison. */
   let botsVisible = true;
   let focus: null | number = null;
+  let plateNameOverride: null | { id: number; text: string } = null;
   /** The camera `?debug&camera=` or `match.camera()` froze (T-096), in Torque coordinates; `null` follows the match. */
   let devCamera: DevCamera | null = null;
   /** The bot pose `?debug&pose=` or `match.pose()` holds (T-028), in Torque coordinates; `null` follows the match. */
@@ -526,6 +550,7 @@ export const createMatchEngine = async ({
   let opponent: string | undefined;
   const netEvents: {
     botId: null | number;
+    event: GameEvent;
     id: number;
     kind: string;
     tick: number;
@@ -578,6 +603,7 @@ export const createMatchEngine = async ({
       inspector?.log('info', `botzin: tick ${String(tick)} ${event.kind}`);
       netEvents.push({
         botId: 'botId' in event ? event.botId : null,
+        event,
         id,
         kind: event.kind,
         tick
@@ -645,7 +671,9 @@ export const createMatchEngine = async ({
     const inputs: InputSource = createInputSource({
       clientIds: clientIdsOf(setup),
       fireHeld: isFireHeld,
-      script: script ? createFireScript({ holdTicks: 10, shots: 1 }) : undefined
+      script: script
+        ? createFireScript({ holdTicks: 10, idleTurns: idle, shots })
+        : undefined
     });
 
     driver = createMatchDriver({
@@ -779,7 +807,10 @@ export const createMatchEngine = async ({
         // The plate text is the snapshot's shape name (T-114), not a renderer constant.
         plates.set(`bot-${String(entity.id)}`, {
           anchor: object.holder,
-          ...plateFields(entity)
+          ...plateFields(entity),
+          ...(import.meta.env.DEV && plateNameOverride?.id === entity.id
+            ? { text: plateNameOverride.text }
+            : {})
         });
       }
     }
@@ -940,6 +971,8 @@ export const createMatchEngine = async ({
     labels.update(camera, viewport.deviceHeight);
     plates.update(camera, viewport.deviceWidth, viewport.deviceHeight);
     pipeline.render();
+    // The GUI text goes over the encoded frame, as the original draws its GUI after the 3D view (T-115).
+    plates.render(renderer);
   };
 
   /** Stops the match with the failure: the HUD shows it and nothing advances. */
@@ -1175,7 +1208,12 @@ export const createMatchEngine = async ({
         clientIds: [clientId],
         fireHeld: isFireHeld,
         script: script
-          ? createFireScript({ client: clientId, holdTicks: 10, shots: 1 })
+          ? createFireScript({
+              client: clientId,
+              holdTicks: 10,
+              idleTurns: idle,
+              shots
+            })
           : undefined
       }),
       keys,
@@ -1328,6 +1366,7 @@ export const createMatchEngine = async ({
     stopResize();
     detach();
     stopMatch();
+    guiFont.dispose();
     sound.dispose();
     inspector?.dispose();
     pipeline.dispose();
@@ -1396,6 +1435,7 @@ export const createMatchEngine = async ({
     target.texture.colorSpace = NoColorSpace;
     renderer.setRenderTarget(target);
     pipeline.render();
+    plates.render(renderer);
     renderer.setRenderTarget(null);
 
     const pixels = await renderer.readRenderTargetPixelsAsync(
@@ -1492,6 +1532,14 @@ export const createMatchEngine = async ({
     dispose,
     /** Test seam behind `?debug`: drive and inspect the match. */
     match: {
+      ...(import.meta.env.DEV
+        ? {
+            /** Overrides a plate label for captures without changing the simulation. */
+            plateName: (id: number, text: null | string) => {
+              plateNameOverride = text === null ? null : { id, text };
+            }
+          }
+        : {}),
       /** Feeds `milliseconds` of wall-clock time to the fixed loop, as that much real time would. */
       advance: (milliseconds: number) => {
         // In slices the loop accepts, as that many frames would: one frame never runs more than a few ticks.
@@ -1810,7 +1858,18 @@ export const createMatchEngine = async ({
       stats: () => netSession?.stats(),
       /** `local`, `waiting`, `playing` or `left`. */
       status: () => netStatus
-    }
+    },
+    /**
+     * Test seam behind `?debug` (T-117): the renderer's memory counters and the sizes of the pools this engine keeps,
+     * read-only, for the memory check after a restart.
+     */
+    resources: () => ({
+      calls: renderer.info.render.drawCalls,
+      entities: entities.size,
+      geometries: renderer.info.memory.geometries,
+      sceneChildren: scene.children.length,
+      textures: renderer.info.memory.textures
+    })
   };
 };
 

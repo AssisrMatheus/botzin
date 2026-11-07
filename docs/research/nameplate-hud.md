@@ -69,7 +69,7 @@ Source: `bin:0x4e61f0` (the scan), `bin:0x4e5ae0` (one shape).
 The original draws the plate in fixed window pixels: nothing scales `damageRect` or the font with the resolution.
 
 - `GuiCanvas::renderFrame` sets the canvas bounds to the window (`mBounds = RectI(0, 0, size.x, size.y)` from
-  `Platform::getWindowSize()`, stock `vendor/tge14/$HWNDPARENT/engine/gui/core/guiCanvas.cc:1103-1107`). A control with
+  `Platform::getWindowSize()`, stock `vendor/tge14/$HWNDPARENT/engine/gui/core/guiCanvas.cc:1101`; 1011 in Marble Blast Gold). A control with
   `horizSizing`/`vertSizing = "relative"` (the plate control has both, `script:base/client/ui/playGui.gui:33-34`, with
   `extent = "800 600"`, `:35`) only has its own bounds rescaled; `GuiShapeNameHud::onRender` reads `damageRect` as it is
   (`bin:0x4e5410` reads `[esi+0xc0]` and `[esi+0xc4]`) and the text uses the profile's font at its own size, so both are
@@ -80,7 +80,7 @@ The original draws the plate in fixed window pixels: nothing scales `damageRect`
   around the point (400, 250). Stretching the port's 800x600 frame by 1.28 reproduces `stop-6.png`'s bar to 1 % mean
   difference per channel (`work/t-109/v2/compare-800.txt`), so the 40 x 5 of attempt 1 was a capture artefact of that
   stretch, not a rule. The stretch itself was done outside the game (`HYPOTHESIS`: Proton's fullscreen mode emulation).
-- The port therefore draws `damageRect` and the text in device pixels at every window size (`DAMAGE_RECT`, `GUI_FONT`,
+- The port therefore draws `damageRect` and the text in device pixels at every window size (`DAMAGE_RECT`, the `.gft` cell,
   `nameplate-rules.ts`): a larger window shows a smaller plate, as it did in the original.
 
 ## The font

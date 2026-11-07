@@ -1,29 +1,57 @@
 // The name and health plate over each bot (T-109), drawn in the WebGPU canvas like the original's `GuiShapeNameHud`:
 // the engine projects each named shape's eye, one metre-ish above it, to a screen pixel and draws the name, a bar and
-// nothing else. Here each plate is one textured quad placed in clip space from whole device pixels: its texels land one
-// to one on device pixels with nearest filtering, at the pixel the original truncates to (`nameplate-rules.ts`), so the
-// plate moves in whole pixels exactly as it did and its 1 px lines stay hard.
+// nothing else. The glyph quads and bar are placed in clip space from whole device pixels, with nearest filtering,
+// at the pixel the original truncates to (`nameplate-rules.ts`).
+// The text is blended in display space, as the original's GL blend does on its 8-bit framebuffer (`bin:0x463580`,
+// `docs/research/gft-fonts.md`): every glyph quad is drawn once into a premultiplied overlay, then one full-screen quad
+// composites the overlay over the encoded frame (`render`). Sequential source-over blends compose into one, so this is
+// the same result as blending each glyph into the frame in order, with no framebuffer copy (T-115, re-architect).
 // Rules and evidence: `docs/research/nameplate-hud.md`; the layered approach follows `world-labels.ts`.
-import { materialColor, positionGeometry, uniform, vec4 } from 'three/tsl';
 import {
+  attribute,
+  materialColor,
+  mix,
+  positionGeometry,
+  screenUV,
+  texture,
+  uniform,
+  uv,
+  vec3,
+  vec4
+} from 'three/tsl';
+import {
+  BufferGeometry,
   type Camera,
   CanvasTexture,
+  Color,
+  ColorManagement,
+  CustomBlending,
+  Float32BufferAttribute,
+  HalfFloatType,
   Mesh,
   MeshBasicNodeMaterial,
   NearestFilter,
+  NoToneMapping,
   type Object3D,
+  OneFactor,
+  OneMinusSrcAlphaFactor,
+  OrthographicCamera,
   PerspectiveCamera,
   PlaneGeometry,
+  QuadMesh,
+  RenderTarget,
+  Scene,
   SRGBColorSpace,
   Vector2,
   Vector3,
-  Vector4
+  Vector4,
+  type WebGPURenderer,
+  ZeroFactor
 } from 'three/webgpu';
 
+import { glyphLayout, glyphOf, type GuiFont } from './gui-font.ts';
 import {
   DAMAGE_RECT,
-  glyphLayout,
-  GUI_FONT,
   healthBar,
   plateAnchorPixel,
   plateVisibility,
@@ -32,13 +60,6 @@ import {
   textOrigin,
   WORLD_1_VISIBLE_DISTANCE
 } from './nameplate-rules.ts';
-
-/**
- * The canvas face the plate text is drawn with: the profile's `Arial` (`script:base/client/ui/defaultProfiles.cs:17`);
- * its glyph size and advances come from the original's bitmap font (`GUI_FONT`, `nameplate-rules.ts`). The stack falls
- * back to the metric-compatible faces other platforms ship.
- */
-const FONT_FAMILY = 'Arial, "Liberation Sans", Helvetica, sans-serif';
 
 /** The drop shadow's reach: the black copy sits one pixel right and down of the colour text (`bin:0x4e5660`). */
 const SHADOW = 1;
@@ -70,12 +91,11 @@ export type PlateInput = {
  * Rasterises one plate in GUI pixels (one texel per device pixel, whatever the window size: the original's GUI is not
  * scaled, `DAMAGE_RECT`): text with its shadow above, the bar below, the projected point at `(pointX, pointY)`.
  */
-const drawPlate = (input: PlateInput) => {
+const drawPlate = (font: GuiFont, input: PlateInput) => {
   const canvas = document.createElement('canvas');
-  const font = `${String(GUI_FONT.emPx)}px ${FONT_FAMILY}`;
-  const layout = glyphLayout(input.text);
-  const origin = textOrigin(layout.width);
-  const above = GUI_FONT.height + 1 + MARGIN;
+  const { height: fontHeight } = font.metrics;
+  const layout = glyphLayout(font.metrics, input.text);
+  const above = fontHeight + 1 + MARGIN;
   const halfWidth =
     Math.max(
       Math.ceil(layout.width / 2) + SHADOW,
@@ -93,32 +113,11 @@ const drawPlate = (input: PlateInput) => {
     throw new Error('2D canvas is unavailable');
   }
 
-  // Resizing a canvas resets its context state, so the font is set again.
-  context.font = font;
-  context.textBaseline = 'alphabetic';
+  // The font's texels land one to one on device pixels.
+  context.imageSmoothingEnabled = false;
 
   const pointX = halfWidth;
   const pointY = above;
-  const glyphs = Array.from(input.text);
-  const [red, green, blue] = teamTextRgb(input.team);
-
-  /** Draws the string with its top-left at `(left, top)`, each glyph on its whole-pixel advance. */
-  const drawText = (left: number, top: number) => {
-    glyphs.forEach((glyph, index) => {
-      context.fillText(
-        glyph,
-        pointX + left + (layout.xs[index] ?? 0),
-        pointY + top + GUI_FONT.baseline
-      );
-    });
-  };
-
-  // `bin:0x4e5660`: the black copy at the text's own position, then the colour copy one pixel up and left.
-  context.fillStyle = '#000000';
-  drawText(origin.shadow.x, origin.shadow.y);
-  context.fillStyle = `rgb(${String(red)} ${String(green)} ${String(blue)})`;
-  drawText(origin.colour.x, origin.colour.y);
-
   // `bin:0x4e5410`: the outline in `damageFrameColor`, then the fill in `damageFillColor` one pixel inside.
   const bar = healthBar(DAMAGE_RECT, input.health);
   const [frameR, frameG, frameB] = SHAPE_NAME_HUD.frameRgb;
@@ -161,6 +160,83 @@ const drawPlate = (input: PlateInput) => {
   return { height, pointX, pointY, texture, width };
 };
 
+/**
+ * Builds one plate's text as a single geometry, in the original's draw order (`bin:0x4e5660`): every glyph of the black
+ * copy, then every glyph of the colour copy one pixel up and left. The `shade` attribute is 0 for the black copy and 1
+ * for the colour. One draw keeps that order, because WebGPU blends the primitives of a draw in submission order, so
+ * overlapping glyphs need no extra batch.
+ */
+export const glyphGeometry = (
+  font: GuiFont,
+  text: string,
+  pointX: number,
+  pointY: number
+) => {
+  const positions: number[] = [];
+  const uvs: number[] = [];
+  const shades: number[] = [];
+  const indices: number[] = [];
+  const layout = glyphLayout(font.metrics, text);
+  const origin = textOrigin(layout.width, font.metrics.height).colour;
+  const characters = Array.from(text);
+
+  for (const shade of [0, 1]) {
+    // `textOrigin`: the black copy is one pixel right and down of the colour copy.
+    const offset = shade === 0 ? SHADOW : 0;
+
+    for (const [index, character] of characters.entries()) {
+      const glyph = glyphOf(font.metrics, character.codePointAt(0) ?? 0);
+
+      if (
+        glyph === undefined ||
+        glyph.sheet < 0 ||
+        glyph.width === 0 ||
+        glyph.height === 0
+      )
+        continue;
+
+      const left =
+        pointX + origin.x + (layout.xs[index] ?? 0) + glyph.xOrigin + offset;
+      const top =
+        pointY + origin.y + font.metrics.baseline - glyph.yOrigin + offset;
+      const right = left + glyph.width;
+      const bottom = top + glyph.height;
+      const u0 = glyph.x / font.width;
+      const u1 = (glyph.x + glyph.width) / font.width;
+      const v0 = 1 - glyph.y / font.height;
+      const v1 = 1 - (glyph.y + glyph.height) / font.height;
+      const base = positions.length / 3;
+
+      positions.push(
+        left,
+        top,
+        0,
+        left,
+        bottom,
+        0,
+        right,
+        top,
+        0,
+        right,
+        bottom,
+        0
+      );
+      uvs.push(u0, v0, u0, v1, u1, v0, u1, v1);
+      shades.push(shade, shade, shade, shade);
+      indices.push(base, base + 1, base + 2, base + 2, base + 1, base + 3);
+    }
+  }
+
+  const geometry = new BufferGeometry();
+
+  geometry.setAttribute('position', new Float32BufferAttribute(positions, 3));
+  geometry.setAttribute('uv', new Float32BufferAttribute(uvs, 2));
+  geometry.setAttribute('shade', new Float32BufferAttribute(shades, 1));
+  geometry.setIndex(indices);
+
+  return geometry;
+};
+
 /** The cache key of a drawing: everything `drawPlate` reads. */
 const keyOf = (input: PlateInput) =>
   `${input.text}|${String(input.team)}|${String(Math.round(Math.min(1, Math.max(0, input.health)) * 1024))}`;
@@ -188,23 +264,140 @@ const toTorque = (
   return out;
 };
 
-/** Creates the plate layer for one scene. */
-export const createNameplates = (occluded?: Occlusion) => {
+/** Creates the plate layer for one scene. The caller owns `font` and disposes it after the layer (plates only borrow it). */
+export const createNameplates = (font: GuiFont, occluded?: Occlusion) => {
   const plates = new Map<
     string,
     {
       drawn: ReturnType<typeof drawPlate>;
       eye: null | Object3D;
+      glyphs: ReturnType<typeof makeGlyphs>;
       input: PlateInput;
       key: string;
       mesh: Mesh<PlaneGeometry, MeshBasicNodeMaterial>;
+      order: number;
       rect: Vector4;
     }
   >();
   let visible = true;
+  let nextOrder = 1000;
+  // Whether `update` placed any text this frame; `render` does nothing when it did not.
+  let textShown = false;
   // One unit quad serves every plate; the vertex stage places it, so the quad has no world position of its own.
   const quad = new PlaneGeometry(1, 1);
   const screen = uniform(new Vector2(1, 1));
+
+  // The text overlay: the glyph quads of every plate, premultiplied, in display values. The vertex stages place the
+  // quads in clip space, so the camera is only there for `render`.
+  const overlayScene = new Scene();
+  const overlayCamera = new OrthographicCamera();
+  const overlay = new RenderTarget(1, 1, {
+    depthBuffer: false,
+    generateMipmaps: false,
+    magFilter: NearestFilter,
+    minFilter: NearestFilter,
+    type: HalfFloatType
+  });
+  // Source-over of the premultiplied overlay on the encoded frame, which keeps its own alpha.
+  const compositeMaterial = new MeshBasicNodeMaterial({
+    blendDst: OneMinusSrcAlphaFactor,
+    blendDstAlpha: OneFactor,
+    blending: CustomBlending,
+    blendSrc: OneFactor,
+    blendSrcAlpha: ZeroFactor,
+    depthTest: false,
+    depthWrite: false,
+    transparent: true
+  });
+
+  // The union of this frame's plate rectangles, in device pixels (left, top, width, height): the composite covers
+  // only it, so a frame shades the text's few hundred pixels, not the whole screen.
+  const textBox = uniform(new Vector4());
+
+  // The quad's big triangle (-1..3) puts its -1..1 square on the box; the part outside reads a clear overlay.
+  compositeMaterial.vertexNode = vec4(
+    textBox.x
+      .add(positionGeometry.x.mul(0.5).add(0.5).mul(textBox.z))
+      .div(screen.x)
+      .mul(2)
+      .sub(1),
+    textBox.y
+      .add(positionGeometry.y.negate().mul(0.5).add(0.5).mul(textBox.w))
+      .div(screen.y)
+      .mul(-2)
+      .add(1),
+    0,
+    1
+  );
+  compositeMaterial.fragmentNode = texture(overlay.texture, screenUV);
+
+  const composite = new QuadMesh(compositeMaterial);
+  // Scratch state for `render`: nothing is allocated per frame.
+  const clearColour = new Color();
+  const targetSize = new Vector2();
+
+  /** Builds the text mesh of one plate: both copies in one draw, written premultiplied into the overlay. */
+  const makeGlyphs = (
+    input: PlateInput,
+    drawn: ReturnType<typeof drawPlate>,
+    rect: Vector4,
+    order: number
+  ) => {
+    const geometry = glyphGeometry(
+      font,
+      input.text,
+      drawn.pointX,
+      drawn.pointY
+    );
+    const rectNode = uniform(rect);
+    const opacity = uniform(1);
+    const [red, green, blue] = teamTextRgb(input.team);
+    const material = new MeshBasicNodeMaterial({
+      blendDst: OneMinusSrcAlphaFactor,
+      blendDstAlpha: OneMinusSrcAlphaFactor,
+      blending: CustomBlending,
+      blendSrc: OneFactor,
+      blendSrcAlpha: OneFactor,
+      depthTest: false,
+      depthWrite: false,
+      transparent: true
+    });
+
+    material.colorNode = materialColor;
+    material.vertexNode = vec4(
+      rectNode.x.add(positionGeometry.x).div(screen.x).mul(2).sub(1),
+      rectNode.y.add(positionGeometry.y).div(screen.y).mul(-2).add(1),
+      0,
+      1
+    );
+
+    // `GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA` with the sheet's grey as alpha (`bin:0x463580`), in display values: the
+    // colour is the profile's 8-bit `fontColors` entry as written, black for the shadow copy.
+    const coverage = texture(font.texture, uv()).a.mul(opacity);
+    const colour = mix(
+      vec3(0, 0, 0),
+      vec3(red / 255, green / 255, blue / 255),
+      attribute('shade', 'float')
+    );
+
+    material.fragmentNode = vec4(colour.mul(coverage), coverage);
+
+    const mesh = new Mesh(geometry, material);
+
+    mesh.frustumCulled = false;
+    mesh.visible = false;
+    mesh.renderOrder = order;
+    overlayScene.add(mesh);
+
+    return { geometry, material, mesh, opacity };
+  };
+
+  /** Releases the mesh, material and geometry of one plate's text. */
+  const disposeGlyphs = (glyphs: ReturnType<typeof makeGlyphs>) => {
+    glyphs.mesh.removeFromParent();
+    glyphs.material.dispose();
+    glyphs.geometry.dispose();
+  };
 
   // Scratch values for the per-frame work: nothing is allocated in `update`.
   const eyeWorld = new Vector3();
@@ -227,7 +420,7 @@ export const createNameplates = (occluded?: Occlusion) => {
       return;
     }
 
-    const drawn = drawPlate(input);
+    const drawn = drawPlate(font, input);
 
     if (existing === undefined) {
       // The quad's corners go straight to clip space from whole device pixels (`rect`: left, top, width, height), so the
@@ -258,8 +451,11 @@ export const createNameplates = (occluded?: Occlusion) => {
       );
 
       const mesh = new Mesh(quad, material);
+      const order = nextOrder;
+      nextOrder += 3;
+      const glyphs = makeGlyphs(input, drawn, rect, order);
 
-      mesh.renderOrder = 1000;
+      mesh.renderOrder = order + 2;
       mesh.frustumCulled = false;
       mesh.visible = false;
       // The plate belongs to the scene root, not to the bot it follows. The scene's fog stays on the material (every
@@ -269,15 +465,19 @@ export const createNameplates = (occluded?: Occlusion) => {
       plates.set(id, {
         drawn,
         eye: input.anchor.getObjectByName('Eye') ?? null,
+        glyphs,
         input,
         key,
         mesh,
+        order,
         rect
       });
 
       return;
     }
 
+    disposeGlyphs(existing.glyphs);
+    existing.glyphs = makeGlyphs(input, drawn, existing.rect, existing.order);
     existing.drawn.texture.dispose();
     existing.drawn = drawn;
     existing.input = input;
@@ -294,6 +494,7 @@ export const createNameplates = (occluded?: Occlusion) => {
       return;
     }
 
+    disposeGlyphs(plate.glyphs);
     plate.mesh.removeFromParent();
     plate.mesh.material.dispose();
     plate.drawn.texture.dispose();
@@ -328,11 +529,18 @@ export const createNameplates = (occluded?: Occlusion) => {
         180) /
       Math.PI;
     screen.value.set(viewportWidth, viewportHeight);
+    textShown = false;
+
+    let left = Number.POSITIVE_INFINITY;
+    let top = Number.POSITIVE_INFINITY;
+    let right = Number.NEGATIVE_INFINITY;
+    let bottom = Number.NEGATIVE_INFINITY;
 
     for (const plate of plates.values()) {
       const { mesh } = plate;
 
       mesh.visible = false;
+      plate.glyphs.mesh.visible = false;
 
       if (!visible || !shown(plate.input.anchor)) {
         continue;
@@ -393,18 +601,78 @@ export const createNameplates = (occluded?: Occlusion) => {
       );
       mesh.position.copy(cameraWorld);
       mesh.material.opacity = opacity;
+      plate.glyphs.opacity.value = opacity;
+      plate.glyphs.mesh.visible = true;
       mesh.visible = true;
+      textShown = true;
+      left = Math.min(left, plate.rect.x);
+      top = Math.min(top, plate.rect.y);
+      right = Math.max(right, plate.rect.x + plate.rect.z);
+      bottom = Math.max(bottom, plate.rect.y + plate.rect.w);
+    }
+
+    if (textShown) {
+      textBox.value.set(left, top, right - left, bottom - top);
     }
   };
 
-  /** Frees every plate. */
+  /**
+   * Draws the text over the frame just rendered into the current target (the canvas, or a readback target): the
+   * glyph quads into the overlay, then the overlay over the frame. Call it after the pipeline's `render`, with the same
+   * render target set; it costs nothing on a frame with no text.
+   */
+  const render = (renderer: WebGPURenderer) => {
+    if (!textShown) {
+      return;
+    }
+
+    const destination = renderer.getRenderTarget();
+
+    if (destination === null) {
+      renderer.getDrawingBufferSize(targetSize);
+    } else {
+      targetSize.set(destination.width, destination.height);
+    }
+
+    overlay.setSize(targetSize.x, targetSize.y);
+
+    const autoClear = renderer.autoClear;
+    const clearAlpha = renderer.getClearAlpha();
+    const toneMapping = renderer.toneMapping;
+    const outputColorSpace = renderer.outputColorSpace;
+
+    renderer.getClearColor(clearColour);
+    renderer.setClearColor(0x00_00_00, 0);
+    renderer.autoClear = true;
+    renderer.setRenderTarget(overlay);
+    renderer.render(overlayScene, overlayCamera);
+    renderer.setRenderTarget(destination);
+    // As `RenderPipeline.render` does (r186): no tone mapping and the working colour space, so the composite draws
+    // straight into the canvas, which already holds display values, without the renderer's framebuffer target.
+    renderer.autoClear = false;
+    renderer.toneMapping = NoToneMapping;
+    renderer.outputColorSpace = ColorManagement.workingColorSpace;
+    // `render` on the quad itself, not `QuadMesh.render`, which would swap in its full-screen vertex stage; the quad
+    // still draws as a full-screen pass (r186 `Renderer`: `fullscreenPass`, no MSAA), straight into the target.
+    renderer.render(composite, overlayCamera);
+    renderer.outputColorSpace = outputColorSpace;
+    renderer.toneMapping = toneMapping;
+    renderer.autoClear = autoClear;
+    renderer.setClearColor(clearColour, clearAlpha);
+  };
+
+  /** Frees every plate and the overlay. */
   const dispose = () => {
     for (const id of [...plates.keys()]) {
       remove(id);
     }
 
     quad.dispose();
+    overlay.dispose();
+    compositeMaterial.dispose();
+    nextOrder = 1000;
+    textShown = false;
   };
 
-  return { dispose, remove, set, setVisible, update };
+  return { dispose, remove, render, set, setVisible, update };
 };

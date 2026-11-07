@@ -6,8 +6,6 @@ import { PerspectiveCamera, Vector3 } from 'three';
 import {
   coneThreshold,
   DAMAGE_RECT,
-  glyphLayout,
-  GUI_FONT,
   healthBar,
   plateAnchorPixel,
   plateFields,
@@ -166,21 +164,9 @@ test('occlusion: a ridge between the camera and the plate hides it; the ground u
   expect(terrainBlocks(field(10), [0, 100, 12], [60, 100, 11])).toBe(false);
 });
 
-test('text: Arial_14.gft advances are whole pixels; `Player (1)` is 47 wide', () => {
-  // `xIncrement` of P l a y e r space ( 1 ) read from base/client/ui/cache/Arial_14.gft (work/t-109/v2/gft.py).
-  const layout = glyphLayout('Player (1)');
-
-  expect(layout.width).toBe(47);
-  expect(layout.xs).toEqual([0, 6, 8, 14, 20, 26, 30, 33, 37, 43]);
-  expect(glyphLayout('').width).toBe(0);
-  // A character outside the table advances by the width of a digit.
-  expect(glyphLayout('\u00e9').width).toBe(6);
-});
-
 test('text: the black copy sits at (x - width / 2, y - 14), the colour copy one pixel up and left', () => {
-  const origin = textOrigin(47);
+  const origin = textOrigin(47, 14);
 
-  expect(GUI_FONT.height).toBe(14);
   expect(origin.shadow).toEqual({ x: -23, y: -14 });
   expect(origin.colour).toEqual({ x: -24, y: -15 });
 });
@@ -202,8 +188,6 @@ test('T-114: two bots of one snapshot show different names, and the text is the 
   expect(first.text).not.toBe(second.text);
   expect(first.health).toBeCloseTo(0.6);
   expect(plateFields({ ...bot('x', 1), maxHealth: 0 }).health).toBe(1);
-  // The text drives the layout, so the longer name is wider.
-  expect(glyphLayout(second.text).width).toBeGreaterThan(
-    glyphLayout(first.text).width
-  );
+  // The text drives the layout (`gui-font.test.ts` measures it), so the names differ in length.
+  expect(second.text.length).toBeGreaterThan(first.text.length);
 });

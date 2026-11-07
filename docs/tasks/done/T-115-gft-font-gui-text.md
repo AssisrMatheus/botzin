@@ -178,3 +178,58 @@ prints `FAIL [dev] match: real time drives the fixed 32 ms loop ... 63 ticks fro
 saw it before and after its own change. Items (1)-(3) pass. Moved to `blocked/` and handed to `re-architect`: find
 whether the regression comes from T-115's renderer changes (compare with `HEAD`, which has T-125 and T-130 but not
 T-115's renderer files) and fix the cause.
+
+## re-architect: item (4) e2e timing, cause and fix
+
+2026-11-07, re-architect. Scratch: `work/t-115/arch/` (logs, captures, byte-for-byte backup of the working tree).
+
+- **What "fed" means.** `match-engine.ts` feeds each animation frame `min(delta, MAX_FRAME_MS = 250)` to the fixed
+  loop, and `e2e/match.ts` step 6 needs `fed >= 0.5 * elapsed`. Fed below half of elapsed means frames longer than
+  250 ms, so the check measures frame cost.
+- **Attribution.** I restored HEAD's versions of the T-115 files (`git checkout HEAD --` for `astro.config.mjs`,
+  `match-engine.ts`, `nameplate*.ts`, `Game.tsx`, and moved `gui-font*.ts` out), ran the locked `test:e2e`, then
+  put the working tree back and checked it against `work/t-115/arch/backup.sha256`. HEAD: `PASS game e2e`, 2517 ms fed
+  in 4051 ms, 12 frames (`e2e-head.log`). Attempt 3: 1517 to 2017 ms fed, 8 to 10 frames. **Cause:** HEAD already
+  draws the dev match at about 3 fps in the e2e browser (about 340 ms a frame, 0.62 of the 0.5 floor). Attempt 3's
+  text added two full-frame `viewportTexture` copies per glyph batch per plate. Each copy ends the render pass,
+  copies the target and restarts the pass (r186 `WebGPUBackend.copyFramebufferToTexture`). That costs about one
+  frame in four, which takes the check under the floor. Attempt 1's single canvas texture per plate had passed (2267 ms).
+- **Fix (`nameplate.ts`, `match-engine.ts`).** No framebuffer copy. Each plate's text is one geometry and one draw:
+  every glyph of the black copy, then every glyph of the colour copy shifted one pixel up and left (`bin:0x4e5660`),
+  with a `shade` attribute. WebGPU blends the primitives of a draw in order, so overlapping glyphs need no batch
+  split. These draws write premultiplied display values (`colour * a`, `a`, with `a` = sheet grey × opacity) into a
+  `HalfFloatType` overlay target. Successive source-over blends compose into a single one, so one composite
+  `L.rgb + D * (1 - L.a)` gives the same result as blending each glyph into the frame in order, as the original's
+  `GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA` does (`bin:0x463580`). `plates.render(renderer)` runs after
+  `pipeline.render()` in `draw` and in `readFrame`. It composites with fixed-function blending straight onto the
+  already encoded 8-bit target. It covers only the union of this frame's plate rectangles, and it does nothing on a
+  frame with no text. As with r186 `RenderPipeline.render`, it renders with no tone mapping and the working colour
+  space, as a `QuadMesh`, so no MSAA and no framebuffer target are involved. The text now goes over the encoded
+  frame, after any future post-processing, like the original's GUI over its 3D view. The overlay target is created once and freed
+  in `dispose`; `update` and `render` allocate nothing. The glyph mesh is rebuilt only when the plate key changes.
+- **Image.** The attempt-3 capture command, re-run into `work/t-115/arch/capture2` (same scenario): the readback
+  plate region (`capture2-region.json`) is identical to `attempt3-final-region.json`. In the screenshot's text box
+  (355,228)-(445,250), 24 pixels differ by 1/255, which is 8-bit blend rounding (`capture2.png` against
+  `attempt3-final.png`). Item (3)'s measurements still hold.
+- **Results.** Locked `test:e2e` three times after the fix: `PASS game e2e` each time, 2267, 2283 and 2517 ms fed
+  (`e2e-fix-1.log` to `e2e-fix-3.log`; the last two are on the final code). `test:classic --rows 5`: PASS, 12 pass
+  (`classic-5.log`). `turbo run lint typecheck test --filter=@botzin/game` and `pnpm format`: exit 0
+  (`gate-game.log`). The full completion line fails outside T-115: `@botzin/sim#typecheck` (rustdoc
+  `replay_step` links to a private item, `packages/sim/src/ffi.rs:676`), and `@botzin/sim-derive#lint` (cargo-machete:
+  unused `botzin_log`). Both come from another worker's uncommitted edits (`packages/sim/src/net/replay*.rs`,
+  `tooling/sim-derive/`) (`gate.log`, `gate-scoped.log`).
+- **Owed, outside my write paths.** `docs/research/gft-fonts.md` lines 62-72 still describe attempt 3's
+  viewport-copy blending. Replace that paragraph with the overlay composite above. `gui-font.test.ts` now checks the
+  single-draw order (black quads first, each one pixel right and down of its colour quad) instead of batch splitting.
+- **Margin.** The check stays marginal on this host even at HEAD (0.62). That is the software-speed match frame, not
+  T-115. A faster e2e adapter or a cheaper dev match frame is separate work.
+
+### 2026-11-07 orchestrator: closed
+
+PASS. (1) and (2) as before; (3) by the 95% route (independent comparison 3); (4) `test:e2e` passed three times under
+the lock after the re-architect's fix (one draw per plate into a display-space overlay blended once, no frame
+copies; `work/t-115/arch/`), `test:classic --rows 5` passes, and the game workspace's lint, format, typecheck and
+test exit 0. The repo-wide completion line fails only on T-135's in-progress `packages/sim/src/ffi.rs` and
+`tooling/sim-derive`. `test:classic` row 1 re-blessed from this tree (`work/t-115/bless.log`). Rendering paragraph in
+`research/gft-fonts.md` updated. Follow-up: the dev match draws at about 3 fps in the e2e browser even at HEAD, so the
+timing check has little margin (T-138).
