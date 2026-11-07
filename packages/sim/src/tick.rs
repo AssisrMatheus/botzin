@@ -194,8 +194,7 @@ fn run(state: &mut MatchState, ctx: &mut Ctx<'_>, at: SimMs, due: Due) -> Result
         }
         Due::EndMission => {
             state.schedules.end_mission = None;
-            end_mission(state, ctx, at);
-            Ok(())
+            end_mission(state, ctx, at)
         }
         Due::Destroy(id) => {
             if let Some(bot) = bot_mut(state, id) {

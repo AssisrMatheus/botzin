@@ -28,6 +28,6 @@ pub enum TickEventKind {
     },
     /// An effect or message for the renderer (ADR 0011, Decision 3).
     Game(GameEvent),
-    /// `endMission` ran: the match is over and the clients are back in the lobby.
+    /// `endMission` ran: the old mission was torn down before the next MVP game.
     MissionEnded,
 }

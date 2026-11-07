@@ -449,19 +449,86 @@ fn the_verdict_ends_the_match_ten_seconds_later() {
 
     assert_eq!(ended.len(), 1);
     assert_at(ended[0], 20_016);
-    assert_eq!(sim.state.run_stage, RunStage::Lobby);
-    assert_eq!(sim.state.bots.len(), 0);
+    assert_eq!(sim.state.run_stage, RunStage::Running);
+    assert_eq!(sim.state.bots.len(), 2);
     assert!(
         sim.state
             .clients
             .iter()
-            .all(|c| c.score == 0 && c.kills == 0 && c.bots.is_empty() && !c.ready)
+            .all(|c| c.score == 0 && c.kills == 0 && c.bots.len() == 1 && !c.ready)
     );
+    assert!(
+        sim.state
+            .bots
+            .iter()
+            .all(|bot| bot.damage == 0.0 && bot.life == Life::Alive)
+    );
+    assert_eq!(sim.state.turn.phase, TurnPhase::Pending);
+    assert_eq!(sim.state.turn.turn_num, 0);
+    assert_eq!(sim.state.turn.round_num, 0);
+    assert_eq!(sim.state.schedules.next_turn, Some(24_016));
     assert_eq!(
         sim.entered(TurnPhase::Starting).len(),
         1,
         "no turn started after the verdict"
     );
+}
+
+#[test]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+/// A new mission creates and equips new players (`game.cs:517`, `:675`–`:685`), while the lobby clears scores
+/// and kills (`gamelobby.cs:50`–`:59`). The MVP starts that mission on the same map without a lobby.
+fn the_next_mission_restores_players_and_equipment_on_the_same_map() {
+    let mut sim = Sim::new(&[1, 2], [19, 20]);
+    let original: Vec<_> = sim
+        .state
+        .bots
+        .iter()
+        .map(|bot| (bot.client_id, bot.id, bot.inventory.clone()))
+        .collect();
+    for bot in &mut sim.state.bots {
+        bot.damage = 75.0;
+        bot.life = Life::Dead;
+        bot.velocity = [1.0, 2.0, 3.0];
+        bot.last_impulse_client = Some(1);
+        for item in &mut bot.inventory {
+            item.count = 0;
+        }
+    }
+    for client in &mut sim.state.clients {
+        client.score = 9;
+        client.kills = 4;
+    }
+    sim.act(|state, ctx| crate::turn::end_mission(state, ctx, 0).unwrap());
+    assert_eq!(sim.state.map_id, "world_1");
+    for (client_id, old_id, inventory) in original {
+        let owner = client(&sim.state, client_id).unwrap();
+        let bot = bot(&sim.state, owner.bots[0]).unwrap();
+        assert_ne!(bot.id, old_id);
+        assert_eq!(
+            (bot.life, bot.damage, bot.velocity),
+            (Life::Alive, 0.0, [0.0; 3])
+        );
+        assert_eq!(bot.inventory, inventory);
+        assert_eq!(bot.last_impulse_client, None);
+        assert_eq!((owner.score, owner.kills), (0, 0));
+    }
+}
+
+#[test]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+/// Reusing the parked-player list after decoding preserves its capacity when a new mission creates a bot.
+fn restart_reuses_the_parked_list_after_a_rollback_state_is_decoded() {
+    let mut sim = Sim::new(&[1, 2], [23, 24]);
+    let id = sim.state.clients[0].bots.pop().unwrap();
+    sim.state.clients[0].parked_bots.push(id);
+    let encoded = serde_json::to_vec(&sim.state).unwrap();
+    sim.state = serde_json::from_slice(&encoded).unwrap();
+    assert_eq!(sim.state.clients[0].bots.capacity(), 0);
+    let parked_capacity = sim.state.clients[0].parked_bots.capacity();
+    sim.act(|state, ctx| crate::turn::end_mission(state, ctx, 0).unwrap());
+    assert_eq!(sim.state.clients[0].bots.capacity(), parked_capacity);
+    assert_eq!(sim.state.clients[0].bots.len(), 1);
 }
 
 #[test]

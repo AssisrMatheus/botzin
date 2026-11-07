@@ -320,8 +320,8 @@ fn inv_net_002_the_ballistic_stepper_holds_no_hidden_state_for_10000_ticks() {
 #[test]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 /// INV-NET-002: a deeper rollback (7 ticks, the ring of `window + 1` slots of ADR 0006) over a match that
-/// reaches the verdict, `endMission` and the lobby also re-simulates identically.
-fn inv_net_002_deep_rollback_through_the_verdict_and_the_lobby() {
+/// reaches the verdict, `endMission` and the next game also re-simulates identically.
+fn inv_net_002_deep_rollback_through_the_verdict_and_the_next_game() {
     let content = rich_content();
     let world = world_of(&content);
     let stepper = KillOnTurns {
@@ -330,7 +330,7 @@ fn inv_net_002_deep_rollback_through_the_verdict_and_the_lobby() {
     };
     let reference = recorded_match(&content, &world, &stepper, 3500, [21, 22]);
 
-    assert_eq!(reference.last.run_stage, RunStage::Lobby);
+    assert_eq!(reference.last.run_stage, RunStage::Running);
     assert_eq!(
         count(&reference.events, |kind| matches!(
             kind,

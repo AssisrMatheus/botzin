@@ -7,7 +7,8 @@
 use botzin_game_schema::common::SimMs;
 use botzin_game_schema::snapshot::GameEvent;
 use botzin_game_schema::state::{
-    MatchState, MiscAction, MiscSchedule, RunStage, Schedules, TurnPhase, WindState,
+    ActionPlayback, ActionPose, ActionThread, ImageState, ImageStateName, Life, MatchState,
+    MiscAction, MiscSchedule, RunStage, Schedules, TurnPhase, TurnState, WindState,
 };
 use botzin_log::Value;
 
@@ -370,28 +371,149 @@ pub fn on_projectile_removed(
     Ok(())
 }
 
-/// `endMission` (`script:base/server/game.cs:154 "cancelClock()"`, `missionLoad.cs:110
-/// "MissionGroup.delete()"`): the mission is torn down and every client returns to the lobby with the lobby
-/// defaults (`script:base/server/gamelobby.cs:57 "%client.score = \"0\""`).
-pub fn end_mission(state: &mut MatchState, ctx: &mut Ctx<'_>, now: SimMs) {
+/// Tears down the ended mission and starts the MVP's automatic same-map game. The original instead enters the
+/// lobby (`script:base/server/missionLoad.cs:116`), clears scores (`gamelobby.cs:57`), and waits for an admin.
+/// Bot storage is reused, but each new mission bot gets a fresh entity id and fresh spawn state.
+///
+/// # Errors
+///
+/// [`SimError`] when a deadline overflows or the state lacks a playing client's bot.
+pub fn end_mission(state: &mut MatchState, ctx: &mut Ctx<'_>, now: SimMs) -> Result<(), SimError> {
     cancel_clock(&mut state.schedules);
     state.schedules.wind_change = None;
-    state.run_stage = RunStage::Lobby;
-    state.bots.clear();
     state.projectiles.clear();
-    state.turn.followed_projectile = None;
-    state.turn.fire_client = None;
+    state.spawn_use.fill(0);
     for client in &mut state.clients {
         client.ready = false;
         client.score = 0;
         client.kills = 0;
+        client.num_spawns = 0;
+        client.spawn_history.fill(0);
+        // A decoded rollback state can have an empty, zero-capacity live list while its bot is parked.
+        if client.bots.capacity() == 0 && !client.parked_bots.is_empty() {
+            std::mem::swap(&mut client.bots, &mut client.parked_bots);
+        }
         client.bots.clear();
         client.parked_bots.clear();
     }
+    // Hide old shapes before choosing spawn positions, then reinitialize their storage in playing order.
+    for bot in &mut state.bots {
+        bot.life = Life::Parked;
+    }
+    ctx.emit(now, TickEventKind::MissionEnded);
+    crate::setup::restart_playing_order(state);
+    let count = state.playing_order.len();
+    if count == 0 {
+        state.run_stage = RunStage::Lobby;
+        state.bots.clear();
+        state.winner_team = None;
+        return Ok(());
+    }
+    state.limits.initial_num_clients = u8::try_from(count).unwrap_or(u8::MAX);
+    state.limits.score_limit = crate::score::score_limit(&ctx.content.ruleset.limits, count);
+    state.limits.round_limit =
+        crate::score::round_limit(ctx.content, state.settings.turn_time_ms, count);
+    state.team_mix = rng::range(&mut state.rng, Stream::TeamMix, 0, 100)
+        > i64::from(ctx.content.ruleset.spawn.team_mix_threshold);
+    state.winner_team = None;
+    state.turn = TurnState {
+        phase: TurnPhase::Pending,
+        turn_num: 0,
+        round_num: 0,
+        turn_client: u8::try_from(count.saturating_sub(1)).ok(),
+        fire_client: None,
+        followed_projectile: None,
+        clock_warning_sent: false,
+    };
+    for index in 0..count {
+        let Some(&client_id) = state.playing_order.get(index) else {
+            continue;
+        };
+        restart_bot(state, ctx, now, client_id)?;
+    }
+    state.run_stage = RunStage::Running;
+    update_wind(state, ctx, now)?;
+    state.schedules.next_turn = Some(deadline(now, ctx.content.ruleset.delays_ms.start)?);
+    check_game_state(state, ctx, now)?;
     trace::info("sim.match", now, "mission ended", || {
         vec![("tick", Value::from(state.tick))]
     });
-    ctx.emit(now, TickEventKind::MissionEnded);
+    Ok(())
+}
+
+/// Reinitializes one bot in its existing allocation, matching a newly created and equipped player.
+fn restart_bot(
+    state: &mut MatchState,
+    ctx: &mut Ctx<'_>,
+    now: SimMs,
+    client_id: u8,
+) -> Result<(), SimError> {
+    let now_tick_ms = ctx.tick_ms(state);
+    let position = crate::spawn::pick_spawn_point(state, ctx, client_id)?;
+    let id = crate::access::alloc_entity_id(state);
+    let bot = state
+        .bots
+        .iter_mut()
+        .find(|bot| bot.client_id == client_id)
+        .ok_or(SimError::Dangling {
+            kind: "client bot",
+            id: u32::from(client_id),
+        })?;
+    bot.id = id;
+    bot.life = Life::Alive;
+    bot.damage = 0.0;
+    crate::spawn::place(bot, position);
+    bot.move_locked = false;
+    bot.last_damage = None;
+    bot.last_impulse_client = None;
+    bot.destroy_at_ms = None;
+    bot.remove_at_ms = None;
+    bot.fade_until_ms = None;
+    bot.recovering = false;
+    bot.recover_ticks = 0;
+    bot.reverse_pending = 0;
+    bot.jump_delay = 0;
+    bot.jump_surface_last_contact = 0;
+    bot.jump_surface_normal = [0.0, 0.0, 1.0];
+    bot.action = ActionThread {
+        pose: ActionPose::Root,
+        ticks: 0,
+    };
+    bot.action_playback = ActionPlayback::default();
+    let timeout = bot
+        .mounted_weapon
+        .as_ref()
+        .and_then(|id| ctx.content.weapons.get(id))
+        .and_then(|weapon| crate::image::activate_timeout(ctx.content, weapon, now_tick_ms));
+    bot.image = ImageState {
+        state: ImageStateName::Activate,
+        timeout_at_ms: timeout,
+        power: 0.0,
+        last_power: 0.0,
+        charging: false,
+        trigger_down: false,
+        moving: false,
+        muzzle_sample: None,
+    };
+    for pair in bot.inventory.chunks_mut(2) {
+        if let [item, ammo] = pair
+            && let Some(weapon) = ctx.content.weapons.get(&item.item)
+        {
+            item.count = 1;
+            ammo.count = weapon.ammo.initial.min(weapon.ammo.max);
+        }
+    }
+    if let Some(owner) = crate::access::client_mut(state, client_id) {
+        owner.bots.push(id);
+    }
+    ctx.emit(
+        now,
+        TickEventKind::Game(GameEvent::Spawned {
+            bot_id: id,
+            position,
+        }),
+    );
+    Ok(())
 }
 
 /// `updateWind` (`script:base/server/game.cs:1486 "if (Sky.noWind == 1.0 || !$Game::Wind)"`): rolls a wind

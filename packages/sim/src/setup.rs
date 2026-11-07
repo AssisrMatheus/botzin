@@ -88,7 +88,7 @@ pub struct MatchConfig {
 /// `draw` returns the value of `randI() % 3`; the sim supplies it from the `turnOrder` stream (`HYPOTHESIS`: the
 /// original draws from the one global `gRandGen`, which the sim's counter-based streams do not model, so only the
 /// distribution of the result matches, not the sequence).
-fn shuffle_with<T>(items: &mut Vec<T>, mut draw: impl FnMut() -> u8) {
+fn shuffle_with<T>(items: &mut [T], mut draw: impl FnMut() -> u8) {
     let mut at = 0;
 
     while at < items.len() {
@@ -100,31 +100,31 @@ fn shuffle_with<T>(items: &mut Vec<T>, mut draw: impl FnMut() -> u8) {
 /// One visit of [`shuffle_with`]: the element at `at` with the draw `0..=2` (`reOrder(obj, NULL)` for `0`,
 /// `reOrder(obj, list[0])` for `2`, nothing for `1`; `reOrder` does not move an element that is already last, or
 /// already the target).
-fn shuffle_step<T>(items: &mut Vec<T>, at: usize, draw: u8) {
+fn shuffle_step<T>(items: &mut [T], at: usize, draw: u8) {
     match draw {
         0 if at + 1 != items.len() => {
-            let moved = items.remove(at);
-
-            items.push(moved);
+            if let Some(tail) = items.get_mut(at..) {
+                tail.rotate_left(1);
+            }
         }
         2 if at != 0 => {
-            let moved = items.remove(at);
-
-            items.insert(0, moved);
+            if let Some(head) = items.get_mut(..=at) {
+                head.rotate_right(1);
+            }
         }
         _ => {}
     }
 }
 
 /// [`shuffle_with`] over the `turnOrder` stream: `randI() % 3` as a draw of `0..=2`.
-fn shuffle<T>(rng_state: &mut RngState, items: &mut Vec<T>) {
+fn shuffle<T>(rng_state: &mut RngState, items: &mut [T]) {
     shuffle_with(items, || {
         u8::try_from(rng::range(rng_state, Stream::TurnOrder, 0, 2)).unwrap_or(1)
     });
 }
 
 /// `getBestTeam` (`script:base/server/gamelobby.cs:303`): the team with fewer clients, a coin flip when equal.
-fn best_team(rng_state: &mut RngState, counts: [usize; 2]) -> u8 {
+pub(crate) fn best_team(rng_state: &mut RngState, counts: [usize; 2]) -> u8 {
     let [first, second] = counts;
 
     match first.cmp(&second) {
@@ -172,6 +172,42 @@ fn build_playing_order(rng_state: &mut RngState, clients: &[ClientSetup]) -> Vec
         current = if current == 1 { 2 } else { 1 };
     }
     playing_order
+}
+
+/// Rebuilds the mission's client order using fixed lobby-sized scratch, without allocating during a tick.
+pub(crate) fn restart_playing_order(state: &mut MatchState) {
+    // The lobby admits at most five clients on each of the two teams (validate).
+    let mut teams = [[0_u8; 10]; 2];
+    let mut counts = [0_usize; 2];
+    for client in state.clients.iter().filter(|client| client.connected) {
+        let slot = usize::from(client.team.saturating_sub(1));
+        if let (Some(team), Some(count)) = (teams.get_mut(slot), counts.get_mut(slot))
+            && let Some(entry) = team.get_mut(*count)
+        {
+            *entry = client.id;
+            *count += 1;
+        }
+    }
+    for (team, count) in teams.iter_mut().zip(counts) {
+        if let Some(entries) = team.get_mut(..count) {
+            shuffle(&mut state.rng, entries);
+        }
+    }
+    let mut current = best_team(&mut state.rng, counts);
+    let mut taken = [0_usize; 2];
+    state.playing_order.clear();
+    while state.playing_order.len() < counts[0] + counts[1] {
+        let slot = usize::from(current - 1);
+        if let (Some(used), Some(count), Some(team)) =
+            (taken.get_mut(slot), counts.get(slot), teams.get(slot))
+            && *used < *count
+            && let Some(id) = team.get(*used)
+        {
+            state.playing_order.push(*id);
+            *used += 1;
+        }
+        current = if current == 1 { 2 } else { 1 };
+    }
 }
 
 /// Checks the lobby rules a match start depends on.
