@@ -20,10 +20,12 @@ Find why the dev match draws at about 3 fps in the e2e browser even at HEAD, and
 
 ## Notes / evidence
 
+Now first in the queue (2026-11-07): `test:e2e`'s real-time loop check fails at HEAD (T-128: 2017 ms fed in 4056 ms,
+49.7%; earlier runs 37-62%), so every task's e2e gate is red. T-128's lead: shader-compile stalls over 250 ms in the
+first window after boot, which the check samples (`apps/game/e2e/match.ts`). Fix the cause in the app, for example
+compile the match's pipelines and materials before the loop starts (r186 `renderer.compileAsync`), not by changing
+the check. Never edit `apps/game/e2e/` (oracle). Host rule: one worker; heavy jobs under `flock work/.heavy.lock`.
+
 ## Questions
 
 ## Attempt log
-
-### 2026-11-07 orchestrator: on hold
-
-On hold during the MVP push (owner, 2026-11-07).
