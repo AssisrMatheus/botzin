@@ -23,6 +23,7 @@ levels: [`docs/architecture/logging.md`](../docs/architecture/logging.md). `cite
 | [content-import](#content-import)     | `@botzin/content-import`   | Rust             | Builds `packages/game-schema/fixtures/content.mvp.json` (the MVP content pack) from the decompiled scripts, `world_1.mis` and the unpacked executable: ruleset, `Bot01Shape` and its `PlayerData`, `AssaultRifle` and `SingleCannon`, the map with its 34 `TSStatic` shapes; `check` compares it with the committed fixture, `facts` lists the file and line of every value (T-046 oracle) |
 | [asset-pack](#asset-pack)             | `@botzin/asset-pack`       | Rust             | Lists every asset that the MVP (`world_1`, `Bot01Shape`, `SingleCannon`) names, each with its `script:` citation; converts shapes (through `dts-to-gltf`), images (WebP) and sounds (Ogg copied) into `work/converted`; checks every output; prints one PASS or FAIL line with counts (T-060 oracle)                                                                                       |
 | [trace-capture](trace-capture)        | `@botzin/trace-capture`    | Rust             | Captures golden traces from the original under Proton by breakpoints on the WineDbg GDB proxy (`capture`) checks a stored run (`verify`: the T-042 conditions, hardened in T-053, plus `--scenario`), and rebuilds an older run's missing records from its `gdb.log` (`amend`).                                                                                                            |
+| [gft-convert](#gft-convert)           | `@botzin/gft-convert`      | Rust             | Reads Torque `.gft` bitmap fonts strictly (stock `GFont` v1) and writes the PNG sheet plus a metrics JSON (`convert`); `measure` prints a string's advance and glyph rows (T-115 oracle 2: `Player (1)` is 47 px, `P` 8 rows)                                                                                                                                                              |
 | [portability-scan](#portability-scan) | `@botzin/portability-scan` | Rust             | Scans package scripts, `.husky` hooks, `lint-staged.config.mjs` and the sources of every workspace for constructs that run on one OS only (POSIX utilities, `VAR=x cmd`, `cargo` by name, `/tmp`, `/proc`, `setsid`, `sha256sum`, slash-joined paths, `HOME`, `.cmd` shims) and prints each with `file:line`; one PASS or FAIL line (T-025 oracle)                                         |
 
 ## Usage
@@ -220,6 +221,20 @@ a library, so its tests also run under WebAssembly. Gates: `pnpm --filter @botzi
 | `--scripts <dir>` | `<repo>/work/scripts/decompiled` | Root the citation paths are relative to |
 
 Example: `pnpm --filter @botzin/cite-check start`
+
+### gft-convert
+
+`pnpm --filter @botzin/gft-convert start convert <font.gft> --out <dir>` and
+`pnpm --filter @botzin/gft-convert start measure <font.gft> <text>`
+
+`convert` writes `<dir>/<stem>.png` (`<stem>.<n>.png` with several sheets, the PNG bytes of the file) and `<dir>/<stem>.json`
+(cell height, baseline, remap table, one record per glyph). `measure` prints the cell, each glyph's size and
+`xOrigin`/`yOrigin`/advance, and the string's advance. The reader fails on a wrong version, truncation, a bad sheet or
+trailing bytes. Layout: [`docs/research/gft-fonts.md`](../docs/research/gft-fonts.md). Relative paths resolve from where you
+ran `pnpm`. Output is original-derived: keep it under `work/` (INV-ORIGINALS-002). Last line is `PASS` or `FAIL`; exit 0, or 2 on a
+usage or I/O error. A library, so its tests also run under WebAssembly. Gates: `pnpm --filter @botzin/gft-convert lint|typecheck|test`.
+
+Example: `pnpm --filter @botzin/gft-convert start convert work/assets/client/ui/cache/Arial_14.gft --out work/converted/client/ui/cache`
 
 ### content-import
 

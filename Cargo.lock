@@ -216,6 +216,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "botzin-gft-convert"
+version = "0.1.0"
+dependencies = [
+ "botzin-log-rs",
+ "thiserror",
+ "wasm-bindgen-test",
+]
+
+[[package]]
 name = "botzin-hello-wasm"
 version = "0.1.0"
 dependencies = [

@@ -1,0 +1,15 @@
+{
+  "description": "Converts Torque GOldFont .gft bitmap fonts to PNG sheets plus a metrics JSON (T-115)",
+  "devDependencies": {
+    "@botzin/rust-gate": "workspace:*"
+  },
+  "name": "@botzin/gft-convert",
+  "private": true,
+  "scripts": {
+    "lint": "rust-gate lint",
+    "start": "rust-gate cargo run --locked --quiet --package botzin-gft-convert --",
+    "test": "rust-gate test",
+    "typecheck": "rust-gate typecheck"
+  },
+  "type": "module"
+}
