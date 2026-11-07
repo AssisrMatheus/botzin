@@ -53,8 +53,11 @@ describe('the dev inspector reaches the page only through the dev-only match eng
       text.includes('three/addons/inspector')
     );
 
-    expect(importers.map(({ file }) => file.split('/').pop())).toEqual([
-      'dev-inspector.ts'
+    // `lever-panel.ts` is the lever registry's Inspector adapter (ADR 0019 Decision 2.4): debug-build only like
+    // `dev-inspector.ts`, reached by `await import()` behind the debug gate (INV-LEVERS-002).
+    expect(importers.map(({ file }) => file.split('/').pop()).sort()).toEqual([
+      'dev-inspector.ts',
+      'lever-panel.ts'
     ]);
   });
 });

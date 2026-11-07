@@ -2,6 +2,7 @@
   "dependencies": {
     "@astrojs/react": "^7.1.2",
     "@botzin/codec": "workspace:*",
+    "@botzin/levers": "workspace:*",
     "@botzin/log": "workspace:*",
     "@botzin/movie": "workspace:*",
     "@botzin/relay-transport": "workspace:*",

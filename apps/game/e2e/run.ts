@@ -26,7 +26,9 @@ import { createSocket } from 'node:dgram';
 // `--mode mvp` runs the T-117 MVP oracle (`mvp.ts`): two browsers play one match over the Rust relay, one PASS/FAIL line
 // per MVP step 1 to 7 and a summary (`--strict` exits 1 when a step FAILs).
 // T-136: `preview` is the production build (no handle); `debug` is the `build:debug` output, which runs the handle checks.
-// Usage: bun run e2e/run.ts [--mode preview|debug|dev|both|net|relay|inspector|mvp] [--browser PATH] [--shot DIR]
+// `--mode levers` runs the T-137 lever oracle (`levers.ts`): the bundle grep with its positive control, the production
+// preview, the debug build and the dev server, by `eval` only.
+// Usage: bun run e2e/run.ts [--mode preview|debug|dev|both|net|relay|inspector|levers|mvp] [--browser PATH] [--shot DIR]
 import { existsSync } from 'node:fs';
 import { resolve as resolvePath } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -42,6 +44,11 @@ import {
   inspectorDefaultChecks,
   inspectorProductionChecks
 } from './inspector.ts';
+import {
+  leverBundleChecks,
+  leverChecks,
+  leverProductionChecks
+} from './levers.ts';
 import { matchChecks } from './match.ts';
 import { materialChecks } from './materials.ts';
 import { mvpSteps } from './mvp.ts';
@@ -1057,6 +1064,80 @@ const runMvp = async () => {
   }
 };
 
+/** The T-137 lever oracle: build both bundles, grep them, then drive levers in the preview, debug and dev servers. */
+const runLevers = async () => {
+  for (const script of ['build', 'build:debug']) {
+    const built = await runScript([script]);
+
+    if (built.code !== 0) {
+      return { lines: [built.text.slice(-600)], ok: false };
+    }
+  }
+
+  const executablePath = arg('browser') ?? process.env.BOTZIN_CHROMIUM;
+  const launchArgs =
+    executablePath === undefined ? [] : ['--executable-path', executablePath];
+  const checks: Check[] = leverBundleChecks();
+  const matchReady = MATCH_INPUTS.every((path) => existsSync(path));
+  const passes = [
+    {
+      /** Drives one lever pass against its server. */
+      run: async (browser: Browser, url: string) =>
+        leverProductionChecks(browser, url),
+      /** Starts the server this pass runs against. */
+      server: () => startServer('preview')
+    },
+    {
+      /** Drives one lever pass against its server. */
+      run: async (browser: Browser, url: string) =>
+        leverChecks(browser, url, { panel: false }),
+      /** Starts the server this pass runs against. */
+      server: () => startDebugServer()
+    },
+    {
+      /** Drives one lever pass against its server. */
+      run: async (browser: Browser, url: string) =>
+        leverChecks(browser, url, { panel: true }),
+      /** Starts the server this pass runs against. */
+      server: () => startServer('dev')
+    }
+  ];
+
+  for (const pass of passes) {
+    const server = await pass.server();
+    const browser = createBrowser({ launchArgs });
+
+    try {
+      checks.push(...(await pass.run(browser, server.url)));
+    } catch (error: unknown) {
+      checks.push({
+        detail: error instanceof Error ? error.message : String(error),
+        name: 'lever pass ran',
+        ok: false
+      });
+    } finally {
+      await browser.run(['close']).catch(() => undefined);
+      server.stop();
+    }
+  }
+
+  if (!matchReady) {
+    checks.push({
+      detail: 'the dev panel pass needs the terrain, sim and bot inputs',
+      name: 'match inputs present',
+      ok: false
+    });
+  }
+
+  return {
+    lines: checks.map(
+      (check) =>
+        `${check.ok ? 'ok  ' : 'FAIL'} [levers] ${check.name}: ${check.detail}`
+    ),
+    ok: checks.every((check) => check.ok)
+  };
+};
+
 /** Builds, runs the requested passes and prints the verdict. */
 const main = async () => {
   const requested = arg('mode') ?? 'both';
@@ -1126,6 +1207,10 @@ const main = async () => {
       await browser.run(['close']).catch(() => undefined);
       server.stop();
     }
+  }
+
+  if (requested === 'levers') {
+    return runLevers();
   }
 
   const build = await runScript(['build']);

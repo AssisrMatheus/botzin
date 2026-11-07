@@ -1,3 +1,5 @@
+import type { LeverCommands } from '@botzin/levers/registry';
+
 // The composition root (docs/specs/game/shell.md, "Composition root"): the one component the page mounts. It
 // creates the bus once per mount, owns the canvas element, starts the viewport tracker and the engine, and
 // tears all of it down on unmount. The canvas is a sibling of the HUD, never its child.
@@ -7,8 +9,8 @@ import { useEffect, useRef, useState } from 'react';
 import type { Engine } from '../renderer/engine.ts';
 import type { MatchEngine } from '../renderer/match-engine.ts';
 
+import { DEBUG_BUILD } from '../debug/debug-build.ts';
 import { WebGpuUnavailableError } from '../renderer/webgpu-error.ts';
-import { DEBUG_BUILD } from './debug-build.ts';
 import { createGameBus } from './game-bus.ts';
 import { Hud } from './Hud.tsx';
 import { trackViewport } from './viewport.ts';
@@ -16,9 +18,13 @@ import { trackViewport } from './viewport.ts';
 const log = createLogger().scope('game');
 
 /** What `?debug` exposes on `window.botzin` for the browser test: the demo scene's seam, or the match's. */
-type DebugHandle =
+type DebugHandle = (
   | Pick<Engine, 'backend' | 'probe' | 'setTime'>
-  | Pick<MatchEngine, 'backend' | 'match' | 'net' | 'resources'>;
+  | Pick<MatchEngine, 'backend' | 'match' | 'net' | 'resources'>
+) & {
+  /** The lever console commands (T-137), added once the registry is installed. */
+  levers?: LeverCommands;
+};
 
 declare global {
   // eslint-disable-next-line @typescript-eslint/consistent-type-definitions -- augmenting the DOM's Window needs declaration merging
@@ -45,6 +51,9 @@ export const Game = () => {
     const stopTracking = trackViewport(stageElement, bus);
     let disposed = false;
     let stopEngine: (() => void) | undefined;
+    let stopLevers: (() => void) | undefined;
+    /** Reads `disposed` afresh: after an await, TypeScript cannot see that cleanup ran meanwhile. */
+    const unmounted = () => disposed;
 
     /** Boots the renderer; a failure becomes a status, never an exception into React. */
     const boot = async () => {
@@ -101,7 +110,7 @@ export const Game = () => {
         stopEngine = engine.dispose;
 
         if (DEBUG_BUILD && params.has('debug')) {
-          window.botzin =
+          const handle: DebugHandle =
             'match' in engine
               ? {
                   backend: engine.backend,
@@ -114,6 +123,33 @@ export const Game = () => {
                   probe: engine.probe,
                   setTime: engine.setTime
                 };
+
+          window.botzin = handle;
+
+          // The lever registry loads behind the same gate (ADR 0019 Decision 4.2) and joins the handle once ready. The
+          // gate is written out here, not read from `DEBUG_BUILD`: esbuild folds a literal condition around the
+          // `import()` before Rollup runs, while a gate imported from another module leaves the chunk in `dist/`
+          // unreferenced (T-137, found by the bundle grep).
+          const levers =
+            import.meta.env.DEV || import.meta.env.MODE === 'debug'
+              ? await (
+                  await import('../debug/levers.ts')
+                ).installLevers({
+                  inspector: params.has('inspector'),
+                  search: location.search
+                })
+              : undefined;
+
+          if (levers === undefined) {
+            return;
+          }
+
+          if (unmounted()) {
+            levers.dispose();
+          } else {
+            stopLevers = levers.dispose;
+            handle.levers = levers.commands;
+          }
         }
       } catch (error: unknown) {
         const message = error instanceof Error ? error.message : String(error);
@@ -128,6 +164,7 @@ export const Game = () => {
     return () => {
       disposed = true;
       stopTracking();
+      stopLevers?.();
       stopEngine?.();
       if (DEBUG_BUILD) {
         delete window.botzin;

@@ -23,7 +23,7 @@ once, and copy the chosen value back into source. Two families, both dev and deb
 4. **Copy-to-source path.** Panel → copy JSON → the values become the schema defaults. Panel state is never persisted
    as the source of truth.
 5. **Debug-build gate.** Loaded only in a development or debug build (`DEBUG_BUILD` in
-   `apps/game/src/shell/debug-build.ts`: `import.meta.env.DEV` or `MODE === 'debug'`, built by `build:debug`), code-split so production bundles carry none of it. A URL flag such as `?debug` may open the panels inside a
+   `apps/game/src/debug/debug-build.ts`: `import.meta.env.DEV` or `MODE === 'debug'`, built by `build:debug`), code-split so production bundles carry none of it. A URL flag such as `?debug` may open the panels inside a
    debug build, but never enables anything in a production build (INV-LEVERS-002).
 6. **Agent-readable state.** Every lever's value can be read (for example `window.botzin.levers.toJSON()` behind
    `?debug`, or the URL), so an agent sees what a human chose.
@@ -46,3 +46,23 @@ Levers use the three.js r186 Inspector's own parameter and settings panels (alre
 every group, rendering or not. A third-party panel (Leva, dialkit, tweakit, Tweakpane, lil-gui) is used only for a
 need the Inspector cannot meet, named in ADR 0019 (T-124) with the evidence. This rule outranks the pmndrs preference
 for levers.
+
+## As built (T-137, ADR 0019 row L1)
+
+- `packages/levers`: `@botzin/levers/schema` (`defineLevers`, `checkValue`; pure data, allowed in production) and
+  `@botzin/levers/registry` (`createRegistry`, `REGISTRY_MARKER`; debug only). `url.ts` holds the `?levers=` form.
+  A group's levers are declared as a number tuple, a boolean, or `{ colour }`, `{ options, value }`, `{ readout }`,
+  each with optional `apply` and `cite`. `defineLevers` throws `LeverDeclarationError` for a default outside its
+  range; it does not enforce the 4-8 per group rule.
+- A group is bound with `registry.bind(group, { lever: { read, write } })`; the registry holds no value of its own
+  and the returned function unbinds. `set`/`setMany`/`reset` are serialised, validate every entry first, apply in
+  declaration order and roll back the writes already made when one throws. They resolve after the next animation
+  frame (or 250 ms).
+- `apps/game/src/debug/`: `debug-build.ts` (the gate), `levers.ts` (`installLevers`, called from `Game.tsx` behind
+  `DEBUG_BUILD && ?debug`), `lever-panel.ts` (the one Inspector adapter) and `test-levers.ts` (the `test` group, the
+  only group until L2-L5). `?inspector` mounts the panel; without it only the console commands exist.
+- The adapter does not call `.listen()`: it starts an animation-frame loop the Inspector cannot stop. It subscribes
+  to the registry and pushes each change into its control, and removes its groups on dispose. The match's Inspector
+  is private to `match-engine.ts`, so the adapter catches it from the first frame it reports, as the T-124 spike did
+  (`HYPOTHESIS`-free but fragile: a `MatchEngine.inspector` getter would replace it).
+- Oracle: `bun run e2e/run.ts --mode levers` (`apps/game/e2e/levers.ts`), Bun tests in `packages/levers/src`.

@@ -1,0 +1,25 @@
+{
+  "description": "Lever schema and registry for the debug-only tuning panels (T-137); contract in docs/architecture/levers.md, decision in docs/adr/0019-levers.md",
+  "devDependencies": {
+    "@botzin/eslint-config": "workspace:*",
+    "@types/bun": "^1.3.14",
+    "eslint": "^9.39.5",
+    "typescript": "^5.9.3"
+  },
+  "exports": {
+    "./*": {
+      "import": "./src/*.ts",
+      "types": "./src/*.ts"
+    }
+  },
+  "name": "@botzin/levers",
+  "private": true,
+  "scripts": {
+    "lint": "eslint . --max-warnings 0 --cache --cache-strategy content",
+    "lint:fix": "eslint . --fix --max-warnings 0 --cache --cache-strategy content",
+    "test": "bun test",
+    "typecheck": "tsc --noEmit"
+  },
+  "sideEffects": false,
+  "type": "module"
+}

@@ -18,19 +18,18 @@ _Last updated: 2026-11-07_
 
 | State   | Count |
 | ------- | ----- |
-| Open    | 19    |
+| Open    | 18    |
 | Blocked | 0     |
-| Done    | 119   |
+| Done    | 121   |
 
 ## Queued
 
-Ready: T-136 (debug-build gate, a live INV-LEVERS-002 leak, first), T-128 (preset schema), then T-129 (Classic HUD frame) and T-122 (HUD score). After T-136: T-137 (levers package). Waiting: T-119 (parked by ADR 0017). Later: T-138 (dev frame time), T-126, T-132, after the MVP. Parked: T-078, T-104, T-112. Deferred: T-002, T-008, T-010, T-012, T-033, T-036, T-098.
+Ready: T-136 (debug-build gate, a live INV-LEVERS-002 leak, first), T-128 (preset schema), then T-129 (Classic HUD frame) and T-122 (HUD score). Waiting: T-119 (parked by ADR 0017). Ready: T-139 (bit-identical sim math native vs WASM). Later: T-138 (dev frame time), T-126, T-132, after the MVP. Parked: T-078, T-104, T-112. Deferred: T-002, T-008, T-010, T-012, T-033, T-036, T-098.
 
 ## Running
 
-| Task  | Worker                                                 | Started    |
-| ----- | ------------------------------------------------------ | ---------- |
-| T-135 | Sonnet `re-analyst`, attempt 1 (headless re-simulator) | 2026-11-07 |
+| Task | Worker | Started |
+| ---- | ------ | ------- |
 
 ## Milestones
 
