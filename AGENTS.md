@@ -86,6 +86,21 @@ Always check three.js code against these sources, read from the GitHub repositor
 Fetch them with `gh api 'repos/mrdoob/three.js/contents/<path>?ref=r186'` or raw GitHub URLs. The installed source in
 `apps/game/node_modules/three/` (`src/`, `examples/jsm/`) is the final word on what an API does.
 
+Prefer GPU solutions when rendering: instancing, batching, TSL vertex work and compute nodes over per-object meshes
+and per-frame CPU loops. A CPU path needs a measured reason ([`docs/best-practices/threejs.md`](docs/best-practices/threejs.md),
+"Draw calls, instancing and animation").
+
+- Choose libraries only when original code and a native port are not better; record an ADR comparing at least one
+  alternative. anime.js is for presentation only, never skeletal animation or simulation state
+  ([three.js practices](docs/best-practices/threejs.md#draw-calls-instancing-and-animation)).
+- **Prefer [pmndrs](https://github.com/pmndrs) libraries (owner rule, 2026-11-07)** whenever one fits the job and
+  the rules above (WebGPU and TSL only, nothing the sim reads): list it as the first candidate in the ADR and pick
+  another only for a stated reason.
+- JoltPhysics gameplay physics belongs in the deterministic Rust/WASM simulation; JoltPhysics.js is renderer-side
+  effects only ([game-loop practices](docs/best-practices/game-loop.md#libraries-and-physics)).
+- Allocate nothing per frame or tick. Give pools and GPU resources owners and cleanup paths; tasks adding them check
+  memory and pool sizes return to baseline after a match restart ([memory rules](docs/best-practices/threejs.md#memory-leaks-and-object-pools)).
+
 ## Reverse-engineering rules
 
 Full page: [`docs/architecture/reverse-engineering.md`](docs/architecture/reverse-engineering.md).

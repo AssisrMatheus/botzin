@@ -118,13 +118,29 @@ Sources: [Gaffer On Games: Deterministic lockstep](https://gafferongames.com/pos
 
 Sources: [MDN: WebAssembly.Memory.grow](https://developer.mozilla.org/en-US/docs/WebAssembly/Reference/JavaScript_interface/Memory/grow).
 
+## Libraries and physics
+
+Use a library only when the original's code does not already handle the job and a native port is not the better path.
+The evidence decides; record the choice in an ADR comparing at least one other candidate. For animation,
+[anime.js with its three.js adapter](https://animejs.com/documentation/adapters/threejs-adapter/) is only for tweens
+and UI or presentation motion, never character skeletal animation (DTS sequences stay ported) or gameplay state;
+no tween drives anything the simulation reads.
+
+Gameplay physics stays in the deterministic Rust/WASM simulation. Use [Jolt](https://github.com/jrouwe/JoltPhysics)
+with cross-platform determinism enabled, through a Rust binding or C++ compiled into the same WASM module
+([ADR 0007](../adr/0007-rust-workspace-and-wasm-linkage.md); [ADR 0014](../adr/0014-no-engine-base-torque3d-mit-only-cpp.md)
+for any C++). JoltPhysics.js is only for renderer-side effects that never feed back into the simulation.
+
 ## No garbage in the loop
 
 A garbage-collection pause of a few milliseconds is a dropped frame on a phone.
 
 - **No allocation per frame or per tick:** no object or array literals, closures, spread, `map`/`filter` chains,
   template strings or `.clone()` in the loop. Reuse scratch objects and preallocated arrays.
-- **Pools with caps** for anything created by gameplay events (`threejs.md`, object pools).
+- **Pools with caps** for reusable objects created by gameplay events. Each pool, geometry, material, texture, render
+  target, listener and subscription has an owner that releases or disposes it on despawn, match end and teardown.
+  A task adding pooled or GPU objects names the cleanup path and adds a check that `renderer.info` memory counts and
+  pool sizes return to baseline after a match restart (see [object pools](threejs.md#memory-leaks-and-object-pools)).
 - **Events on the bus reuse payload objects** or carry primitives in hot paths; the HUD subscribes to coarse state,
   not to every frame.
 - **Check it:** record a 30-second match in the DevTools Performance panel with memory enabled; the JS heap should be

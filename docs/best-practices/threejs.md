@@ -54,7 +54,8 @@ nothing.
    `InstancedMesh.dispose()` and `BatchedMesh.dispose()` free the instance data, not the geometry or material you
    passed in. A texture whose image is an `ImageBitmap` (what `GLTFLoader` produces) also needs
    `bitmap.close()` to free the CPU copy.
-3. **Track ownership, not the scene graph.** Shared resources (a material used by many meshes, a texture from the
+3. **Track ownership, not the scene graph.** Every pool, geometry, material, texture, render target, listener and
+   subscription has an owner and a cleanup path for despawn, match end and teardown. Shared resources (a material used by many meshes, a texture from the
    asset cache) are disposed by their owner, once, when the last user is gone. Never traverse a subtree and dispose
    everything you find: that destroys shared resources.
 4. **Dispose on every exit path.** That includes match end, hot reload, route change, a failed load and React
@@ -69,7 +70,8 @@ nothing.
 7. **Remove listeners and observers** (`resize`, `ResizeObserver`, bus subscriptions, the animation loop) in the same
    `dispose`.
 
-**Checking it:** a leak test runs N match start/stop cycles and asserts that `renderer.info.memory` returns to its
+**Checking it:** every task adding pooled or GPU objects names their cleanup path and adds a check that pool sizes and
+`renderer.info.memory` counts return to baseline after a match restart. A leak test runs N match start/stop cycles and asserts that `renderer.info.memory` returns to its
 baseline: the counts (`geometries`, `textures`, `renderTargets`, `programs`) and the byte sizes (`texturesSize`,
 `attributesSize`, `total`), plus the JS heap. Treat a steady rise across cycles as a bug. For a leak the counters
 cannot explain, take two heap snapshots in Chrome DevTools and compare retained `Texture` and `BufferGeometry` objects.
@@ -81,6 +83,24 @@ Sources: [three.js manual: How to dispose of objects](https://github.com/mrdoob/
 ## Draw calls, instancing and animation
 
 Draw calls and pipeline switches cost more than triangles. Many copies of one mesh must cost one draw.
+
+**Library selection (owner rule, 2026-11-07).** Use a library only when the original's code does not already handle
+the job and a native port is not the better path; let the evidence decide, and record the choice in an ADR comparing
+at least one other candidate. Use [anime.js with its three.js adapter](https://animejs.com/documentation/adapters/threejs-adapter/)
+only for tweens and UI or presentation motion. Never use it for character skeletal animation (DTS sequences stay
+ported) or gameplay state: no tween may drive anything the simulation reads. For physics, see the
+[Jolt rules](game-loop.md#libraries-and-physics).
+
+**Prefer pmndrs (owner rule, 2026-11-07).** When a library is warranted, a [pmndrs](https://github.com/pmndrs)
+package that fits is highly recommended (for example zustand for the store between React and the renderer, or
+pmndrs text/uikit for world-space text). It is the first candidate in the ADR; choose another only for a stated reason,
+such as no WebGPURenderer/TSL support at the installed three.js tag or a conflict with an invariant.
+
+**Prefer the GPU (owner rule, 2026-11-07).** When a rendering job can run on the GPU or on the CPU, run it on the GPU:
+instancing and batching over one mesh per object, TSL vertex work (animation, billboards, wind, fades) over per-frame
+JavaScript loops that rewrite buffers, and compute nodes over CPU particle or culling loops. A CPU path needs a
+measured reason in the task (Inspector or `test:perf` numbers), such as a data set too small to amortise an upload.
+This applies only to presentation: anything the simulation reads stays in the deterministic Rust/WASM tick.
 
 - **Same geometry and material, many copies:** `InstancedMesh`. Allocate `count` for the maximum at load, write
   transforms with `setMatrixAt` and colours with `setColorAt`, lower `mesh.count` to draw fewer, and set
