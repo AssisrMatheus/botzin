@@ -42,6 +42,7 @@ type Seen = {
   imageSequence: null | string;
   imageState: null | string;
   rootClip: null | string;
+  weapon: null | string;
   weaponLoaded: boolean;
 };
 
@@ -98,14 +99,26 @@ export const animationChecks = async (browser: Browser, url: string) => {
 
   // The state each bot walked through, per bot, in order.
   const byBot = Map.groupBy(seen, (entry) => entry.id);
+  // Row 58: a bot is unarmed until its client's equip input (`equipSlot: 0`, sent by the script in `starting`), so
+  // the rifle threads are asserted on the observations with a weapon mounted; the unarmed ones stay on `root` / `look`.
   const wrongBody = seen.filter(
     (entry) =>
-      entry.rootClip !== 'shotrifleroot' || entry.armClip !== 'shotriflelook'
+      entry.weapon !== null &&
+      (entry.rootClip !== 'shotrifleroot' || entry.armClip !== 'shotriflelook')
+  );
+  const unarmedWrong = seen.filter(
+    (entry) =>
+      entry.weapon === null &&
+      (entry.rootClip !== 'root' || entry.armClip !== 'look')
   );
 
   add(
     'animation: the body threads are shotrifleroot / shotriflelook for the mounted rifle-type weapon in every image state',
-    seen.length > 0 && wrongBody.length === 0 && byBot.size === 2,
+    seen.length > 0 &&
+      wrongBody.length === 0 &&
+      unarmedWrong.length === 0 &&
+      seen.some((entry) => entry.weapon !== null) &&
+      byBot.size === 2,
     `${String(seen.length)} observations of ${String(byBot.size)} bots, wrong: ${JSON.stringify(wrongBody.slice(0, 2))}`
   );
 

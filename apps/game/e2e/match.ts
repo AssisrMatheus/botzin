@@ -171,8 +171,28 @@ export const matchChecks = async (browser: Browser, url: string) => {
   const hp = [await hud(browser, 'hud-hp-1'), await hud(browser, 'hud-hp-2')];
   const clock = await hud(browser, 'hud-clock');
 
+  // Row 58 (`docs/research/match-rules.md`): nothing is mounted at spawn; the turn client's `EquipItem` (the script sends
+  // `equipSlot: 0` in `starting`, `scripted-inputs.ts`) mounts SingleCannon on its bot. Step until that bot holds it.
+  const equipped = await browser.evaluate<{
+    others: (null | string)[];
+    turnBotWeapon: null | string;
+  }>(`(() => {
+    const m = window.botzin.match;
+    let s = m.snapshot();
+    for (let i = 0; i < 4000 && s.hud.phase !== 'starting'; i += 1) { m.advance(32); s = m.snapshot(); }
+    m.advance(32 * 5);
+    s = m.snapshot();
+    const bots = s.entities.filter((e) => e.kind === 'bot');
+    const armed = bots.filter((e) => e.mountedWeapon === 'SingleCannon');
+    return { others: bots.filter((e) => e.mountedWeapon !== 'SingleCannon').map((e) => e.mountedWeapon), turnBotWeapon: armed.length === 1 ? armed[0].mountedWeapon : null };
+  })()`);
+
+  // Back to a fresh match for the checks that follow.
+  await browser.run(['open', page]);
+  await waitFor(browser, READY, 'the match to be ready again');
+
   add(
-    'match: tick 0 snapshot has two SingleCannon bots; HUD phase, clock and HP come from the simulation',
+    'match: tick 0 snapshot has two unarmed bots and the equip input mounts SingleCannon; HUD phase, clock and HP come from the simulation',
     first?.tick === 0 &&
       first.phase === 'pending' &&
       phaseText === 'pending' &&
@@ -181,14 +201,17 @@ export const matchChecks = async (browser: Browser, url: string) => {
         (entity) =>
           entity.kind === 'bot' &&
           entity.defId === 'Bot01Shape' &&
-          entity.mountedWeapon === 'SingleCannon'
+          entity.mountedWeapon === null
       ) &&
+      equipped?.turnBotWeapon === 'SingleCannon' &&
+      equipped.others.length === 1 &&
+      equipped.others[0] === null &&
       hp.every((text) => text === '100/100') &&
       first.entities.every(
         (entity) => entity.health === 100 && entity.maxHealth === 100
       ) &&
       clock === '-',
-    `snapshot=${JSON.stringify(first).slice(0, 200)} phase=${String(phaseText)} hp=${JSON.stringify(hp)} clock=${String(clock)}`
+    `snapshot=${JSON.stringify(first).slice(0, 200)} equipped=${JSON.stringify(equipped)} phase=${String(phaseText)} hp=${JSON.stringify(hp)} clock=${String(clock)}`
   );
 
   // 3. The converted bots are drawn at the snapshot positions, on the terrain.

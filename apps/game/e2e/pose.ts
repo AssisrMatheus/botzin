@@ -170,13 +170,32 @@ export const poseChecks = async (browser: Browser, url: string) => {
   await browser.run(['open', `${url}?match&debug&clock=manual&script=fire`]);
   await waitFor(browser, READY, 'the match to be ready');
 
-  // Step to the first bot that holds SingleCannon in its `ready` state: the state the original was read in.
-  const bot = await browser.evaluate<null | number>(`(() => {
+  // Row 58: a bot spawns unarmed and the script's `equipSlot: 0` mounts SingleCannon at the start of its turn. Step to
+  // the first tick a bot holds it, let its shape load, then step on to the `ready` state the original was read in.
+  const mounted = await browser.evaluate<null | number>(`(() => {
     const m = window.botzin.match;
     for (let i = 0; i < 3000; i += 1) {
       m.advance(32);
+      const e = m.snapshot().entities.find((x) => x.kind !== 'projectile' && x.mountedWeapon === 'SingleCannon');
+      if (e) return e.id;
+    }
+    return null;
+  })()`);
+
+  if (mounted !== null && mounted !== undefined) {
+    await waitFor(
+      browser,
+      `window.botzin.match.clips().some((c) => c.id === ${String(mounted)} && c.weaponLoaded)`,
+      'the weapon shape to load'
+    );
+  }
+
+  const bot = await browser.evaluate<null | number>(`(() => {
+    const m = window.botzin.match;
+    for (let i = 0; i < 3000; i += 1) {
       const e = m.snapshot().entities.find((x) => x.kind !== 'projectile' && x.mountedWeapon === 'SingleCannon' && x.imageState === 'ready');
       if (e) return e.id;
+      m.advance(32);
     }
     return null;
   })()`);

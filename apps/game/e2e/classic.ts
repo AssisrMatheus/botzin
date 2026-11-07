@@ -459,12 +459,37 @@ const capturePose = async (
     768
   );
 
-  const found = await browser.evaluate<null | { id: number }>(`(() => {
+  // Row 58: bots spawn unarmed; the script's `equipSlot: 0` mounts SingleCannon at the start of the turn. Step to the
+  // mount, let the weapon shape load, then on to `ready` (the state the original was read in).
+  const mounted = await browser.evaluate<null | number>(`(() => {
     const m = window.botzin.match;
     for (let i = 0; i < 3000; i += 1) {
       m.advance(32);
+      const e = m.snapshot().entities.find((x) => x.kind !== 'projectile' && x.mountedWeapon === 'SingleCannon');
+      if (e) return e.id;
+    }
+    return null;
+  })()`);
+
+  if (mounted !== null && mounted !== undefined) {
+    const deadline = Date.now() + 30_000;
+
+    while (
+      Date.now() < deadline &&
+      !(await browser.evaluate<boolean>(
+        `window.botzin.match.clips().some((c) => c.id === ${String(mounted)} && c.weaponLoaded)`
+      ))
+    ) {
+      await Bun.sleep(100);
+    }
+  }
+
+  const found = await browser.evaluate<null | { id: number }>(`(() => {
+    const m = window.botzin.match;
+    for (let i = 0; i < 3000; i += 1) {
       const e = m.snapshot().entities.find((x) => x.kind !== 'projectile' && x.mountedWeapon === 'SingleCannon' && x.imageState === 'ready');
       if (e) return { id: e.id };
+      m.advance(32);
     }
     return null;
   })()`);
