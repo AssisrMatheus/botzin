@@ -18,19 +18,19 @@ _Last updated: 2026-11-07_
 
 | State   | Count |
 | ------- | ----- |
-| Open    | 17    |
+| Open    | 16    |
 | Blocked | 0     |
-| Done    | 131   |
+| Done    | 132   |
 
 ## Queued
 
-MVP push (owner, 2026-11-07; `requirements.md` "MVP definition"). One worker at a time. Next, in order: T-148 (re-bless Classic row 1 after T-144), T-145 (field items, drones, decoys), T-142 (all sound effects plus the HUD-image tool), T-143 (terrain damage, if the original has it), T-147 (T-081 trace data), then the milestone `test:e2e:mvp` run. GPU timing on the real GPU uses Claude in Chrome. On hold until the MVP: T-132. Waiting: T-119 (parked by ADR 0017). Parked: T-078, T-104, T-112. Deferred: T-002, T-008, T-010, T-012, T-033, T-036, T-098.
+MVP push (owner, 2026-11-07; `requirements.md` "MVP definition"). One worker at a time. Next, in order: T-145 (field items, drones, decoys), T-142 (all sound effects plus the HUD-image tool), T-143 (terrain damage, if the original has it), T-147 (T-081 trace data), then the milestone `test:e2e:mvp` run. GPU timing on the real GPU uses Claude in Chrome. On hold until the MVP: T-132. Waiting: T-119 (parked by ADR 0017). Parked: T-078, T-104, T-112. Deferred: T-002, T-008, T-010, T-012, T-033, T-036, T-098.
 
 ## Running
 
 | Task  | Worker              | Started    |
 | ----- | ------------------- | ---------- |
-| T-148 | re-analyst (Sonnet) | 2026-11-07 |
+| T-145 | re-analyst (Sonnet) | 2026-11-07 |
 
 ## Milestones
 
