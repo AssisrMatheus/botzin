@@ -136,6 +136,8 @@ Full page: [`docs/architecture/reverse-engineering.md`](docs/architecture/revers
   evidence run's provenance (`architecture/reverse-engineering.md`).
 - **Evidence order (owner):** decompiled code and data first; memory reads from the running original to validate;
   screenshot comparison only when nothing else can answer (for example, whether a texture looks right).
+- **Visual parity is 95%, not pixel-perfect (owner, 2026-11-07).** A look comparison with the original passes at 95%
+  agreement (`docs/architecture/validation.md`); what is drawn and every simulation value stay exact.
 - **Rewrite freely, keep the logic (owner, 2026-11-07).** Ported code may be restructured for performance,
   parallelism, modularity and reusability. What may not change is the original's logic and its results: the same rule,
   the same values, the same order of effects, and determinism (equal inputs give equal outputs on every platform). A

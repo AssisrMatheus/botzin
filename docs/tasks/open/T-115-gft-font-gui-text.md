@@ -39,6 +39,11 @@ count uses T-109's review rule, at 800x600 with the original BOX-downscaled from
 shadow when its max channel is at most 70; the original gives 38, so PASS needs 31-45. The ink box stays within 1 px
 at 1024x768. The capture must show the bot under the original's name, `Player (1)`, not `Player.1 (1)`.
 
+Owner rule, 2026-11-07 (visual parity at 95%, `architecture/validation.md`): item (3) also passes when, with the
+correct text `Player (1)`, at least 95% of the pixels in the nameplate text region at 1024x768 are within the per-pixel
+tolerance the independent check used (10% per channel). The ink box and shadow measures above remain valid ways to
+pass; the text itself must be exact.
+
 ## Questions
 
 ## Attempt log
