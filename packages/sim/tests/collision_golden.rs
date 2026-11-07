@@ -186,7 +186,10 @@ fn world(content: &ContentPack) -> Check<StaticsWorld> {
 
 /// Euclidean position distance.
 fn distance(a: Vec3, b: Vec3) -> f32 {
-    (a[0] - b[0]).hypot(a[1] - b[1]).hypot(a[2] - b[2])
+    botzin_sim::dmath::hypotf(
+        botzin_sim::dmath::hypotf(a[0] - b[0], a[1] - b[1]),
+        a[2] - b[2],
+    )
 }
 
 /// Tests whether a static triangle's plane and bounds meet the player's box with a small contact margin.

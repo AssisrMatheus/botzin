@@ -124,7 +124,7 @@ fn muzzle_point_matches_the_recorded_launches() {
             fy.mul_add(0.05, launch[1]),
             fz.mul_add(0.05, launch[2]),
         ];
-        let model = muzzle_point(position, 0.0, fz.asin());
+        let model = muzzle_point(position, 0.0, botzin_sim::dmath::asinf(fz));
         let error = distance(model, observed);
 
         eprintln!("{dir}/shot-{n}: error {error:.4} model {model:?} observed {observed:?}");

@@ -459,3 +459,62 @@ fn row_c_runs_the_shipped_sim_wasm_by_hash() {
         assert_eq!(verdict.code(), Reason::UnknownSimBuild.code(), "{verdict}");
     }
 }
+
+#[test]
+/// T-139: the real world's 18 750-tick match, recorded by native peers and by `.wasm` peers (`wasmtime`), has the
+/// same confirmed state hash at every tick, and the `.wasm` validator accepts the native replay. Before T-139 the
+/// two differed from tick 3 980 (`docs/research/headless-resimulator.md`). Skipped where the original files are not
+/// extracted under `work/assets` (they are never committed).
+fn native_and_wasm_agree_on_every_tick_of_the_real_world() {
+    use botzin_validator::host::{WasmEngine, WasmModule};
+
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let content_path = root.join("packages/game-schema/fixtures/content.mvp.json");
+    let terrain_path = root.join("work/assets/data/missions/world_1.ter");
+    let shapes_dir = root.join("work/assets/data/shapes");
+
+    let (Ok(content), Ok(terrain)) = (std::fs::read(&content_path), std::fs::read(&terrain_path))
+    else {
+        return;
+    };
+    let shapes = crate::docs::shape_keys(&content, "world_1")
+        .unwrap()
+        .into_iter()
+        .map(|key| std::fs::read(shapes_dir.join(&key)).map(|bytes| (key, bytes)))
+        .collect::<Result<Vec<_>, _>>();
+    let Ok(shapes) = shapes else { return };
+    let originals = Originals {
+        content,
+        terrain,
+        shapes,
+    };
+    let wasm = sim_wasm();
+    let build = botzin_validator::docs::sha256_hex(&wasm);
+    let ticks = 18_750;
+
+    let native = record(&originals, &build, [2, 3], ticks).unwrap();
+    let browser = crate::record::record_wasm(&originals, &wasm, [2, 3], ticks).unwrap();
+
+    for peer in 0..2 {
+        assert_eq!(native.hashes[peer].len(), ticks as usize);
+        assert_eq!(native.hashes[peer], browser.hashes[peer], "peer {peer}");
+    }
+    let derived = derive(&originals).unwrap();
+    let docs = Documents {
+        content: &derived.content,
+        terrain: &derived.terrain,
+        shapes: &derived.shapes,
+    };
+    let module = WasmModule::compile(&wasm).unwrap();
+
+    for replay in &native.replays {
+        let verdict = validate(
+            &mut WasmEngine::instantiate(&module).unwrap(),
+            &derived.manifest,
+            &docs,
+            replay,
+        );
+
+        assert!(matches!(verdict, Verdict::Valid(_)), "{verdict}");
+    }
+}

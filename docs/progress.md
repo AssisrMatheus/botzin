@@ -18,18 +18,19 @@ _Last updated: 2026-11-07_
 
 | State   | Count |
 | ------- | ----- |
-| Open    | 18    |
+| Open    | 17    |
 | Blocked | 0     |
-| Done    | 121   |
+| Done    | 122   |
 
 ## Queued
 
-Ready: T-136 (debug-build gate, a live INV-LEVERS-002 leak, first), T-128 (preset schema), then T-129 (Classic HUD frame) and T-122 (HUD score). Waiting: T-119 (parked by ADR 0017). Ready: T-139 (bit-identical sim math native vs WASM). Later: T-138 (dev frame time), T-126, T-132, after the MVP. Parked: T-078, T-104, T-112. Deferred: T-002, T-008, T-010, T-012, T-033, T-036, T-098.
+Running: T-128 (preset schema). Next for the MVP: T-129 (Classic 4:3 HUD frame, after T-128), then T-122 (HUD score), then a milestone `test:e2e:mvp` run. Later: T-138 (dev frame time), T-126 (smoke trail on the GPU), T-132 (preset switching with bloom). Waiting: T-119 (parked by ADR 0017). Parked: T-078, T-104, T-112. Deferred: T-002, T-008, T-010, T-012, T-033, T-036, T-098.
 
 ## Running
 
-| Task | Worker | Started |
-| ---- | ------ | ------- |
+| Task  | Worker                                                    | Started    |
+| ----- | --------------------------------------------------------- | ---------- |
+| T-128 | Codex `t-128-presets`, attempt 1 (graphics preset schema) | 2026-11-07 |
 
 ## Milestones
 

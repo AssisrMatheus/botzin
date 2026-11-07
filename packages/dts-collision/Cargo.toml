@@ -11,6 +11,7 @@ crate-type = ["rlib"]
 
 [dependencies]
 thiserror = "2.0.21"
+libm = "0.2.16"
 
 [lints]
 workspace = true

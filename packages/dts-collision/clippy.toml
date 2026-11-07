@@ -1,0 +1,42 @@
+# Clippy settings shared by every crate (lint levels live in Cargo.toml [workspace.lints]); a crate-level file replaces
+# the root one, so the root keys are repeated here.
+allow-expect-in-tests = true
+allow-indexing-slicing-in-tests = true
+allow-panic-in-tests = true
+allow-unwrap-in-tests = true
+
+# T-139: no platform libm in the sim (INV-NET-002). Use crate::dmath (pure-Rust libm) instead.
+disallowed-methods = [
+  { path = "f32::sin", reason = "platform libm; use libm (see botzin-sim dmath)" },
+  { path = "f32::cos", reason = "platform libm; use libm (see botzin-sim dmath)" },
+  { path = "f32::tan", reason = "platform libm; use libm (see botzin-sim dmath)" },
+  { path = "f32::asin", reason = "platform libm; use libm (see botzin-sim dmath)" },
+  { path = "f32::acos", reason = "platform libm; use libm (see botzin-sim dmath)" },
+  { path = "f32::atan", reason = "platform libm; use libm (see botzin-sim dmath)" },
+  { path = "f32::atan2", reason = "platform libm; use libm (see botzin-sim dmath)" },
+  { path = "f32::sin_cos", reason = "platform libm; use libm (see botzin-sim dmath)" },
+  { path = "f32::hypot", reason = "platform libm; use libm (see botzin-sim dmath)" },
+  { path = "f32::powf", reason = "platform libm; use libm (see botzin-sim dmath)" },
+  { path = "f32::powi", reason = "platform libm; use libm (see botzin-sim dmath)" },
+  { path = "f32::exp", reason = "platform libm; use libm (see botzin-sim dmath)" },
+  { path = "f32::ln", reason = "platform libm; use libm (see botzin-sim dmath)" },
+  { path = "f32::cbrt", reason = "platform libm; use libm (see botzin-sim dmath)" },
+  { path = "f32::to_radians", reason = "platform libm; use libm (see botzin-sim dmath)" },
+  { path = "f32::to_degrees", reason = "platform libm; use libm (see botzin-sim dmath)" },
+  { path = "f64::sin", reason = "platform libm; use libm (see botzin-sim dmath)" },
+  { path = "f64::cos", reason = "platform libm; use libm (see botzin-sim dmath)" },
+  { path = "f64::tan", reason = "platform libm; use libm (see botzin-sim dmath)" },
+  { path = "f64::asin", reason = "platform libm; use libm (see botzin-sim dmath)" },
+  { path = "f64::acos", reason = "platform libm; use libm (see botzin-sim dmath)" },
+  { path = "f64::atan", reason = "platform libm; use libm (see botzin-sim dmath)" },
+  { path = "f64::atan2", reason = "platform libm; use libm (see botzin-sim dmath)" },
+  { path = "f64::sin_cos", reason = "platform libm; use libm (see botzin-sim dmath)" },
+  { path = "f64::hypot", reason = "platform libm; use libm (see botzin-sim dmath)" },
+  { path = "f64::powf", reason = "platform libm; use libm (see botzin-sim dmath)" },
+  { path = "f64::powi", reason = "platform libm; use libm (see botzin-sim dmath)" },
+  { path = "f64::exp", reason = "platform libm; use libm (see botzin-sim dmath)" },
+  { path = "f64::ln", reason = "platform libm; use libm (see botzin-sim dmath)" },
+  { path = "f64::cbrt", reason = "platform libm; use libm (see botzin-sim dmath)" },
+  { path = "f64::to_radians", reason = "platform libm; use libm (see botzin-sim dmath)" },
+  { path = "f64::to_degrees", reason = "platform libm; use libm (see botzin-sim dmath)" },
+]

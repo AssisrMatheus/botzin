@@ -246,7 +246,8 @@ fn a_tilted_bridge_meets_its_platform() -> Check<()> {
     // Seven units from the bridge's origin toward +y, along the tilted deck.
     let (x, y) = (
         bridge.position[0],
-        bridge.position[1] + 7.0 * 16.0429_f32.to_radians().cos(),
+        bridge.position[1]
+            + 7.0 * botzin_sim::dmath::cosf(16.0429_f32 * (core::f32::consts::PI / 180.0)),
     );
     let deck = drop_height(&world, x, y, bridge.position[2]).ok_or("no deck")?;
 

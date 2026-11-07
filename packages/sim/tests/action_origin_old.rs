@@ -120,7 +120,8 @@ fn old_root_launches_follow_the_script_reset_without_a_fit() -> Check<()> {
             pose: ActionPose::Root,
             ticks: age,
         };
-        let predicted = muzzle_point_for_thread(position, 0.0, aim[2].asin(), &action);
+        let predicted =
+            muzzle_point_for_thread(position, 0.0, botzin_sim::dmath::asinf(aim[2]), &action);
         let observed = [
             launch[0] + 0.05 * aim[0],
             launch[1] + 0.05 * aim[1],

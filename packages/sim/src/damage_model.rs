@@ -157,7 +157,10 @@ impl WorldBox {
     #[must_use]
     pub fn player_yawed(position: Vec3, bounding_box: Vec3, yaw: f32) -> Self {
         let angle = f64::from(yaw);
-        let (sin, cos) = (narrow(angle.sin()), narrow(angle.cos()));
+        let (sin, cos) = (
+            narrow(crate::dmath::sin(angle)),
+            narrow(crate::dmath::cos(angle)),
+        );
         let [px, py, pz] = position;
         let [bx, by, bz] = bounding_box;
         let (half_x, half_y) = (bx * 0.5, by * 0.5);
@@ -688,7 +691,10 @@ mod tests {
         for step in 0..2000_u16 {
             let yaw = f32::from(step) * 0.003_141_6 - 3.0;
             let angle = f64::from(yaw);
-            let (sin, cos) = (narrow(angle.sin()), narrow(angle.cos()));
+            let (sin, cos) = (
+                narrow(crate::dmath::sin(angle)),
+                narrow(crate::dmath::cos(angle)),
+            );
             let found = WorldBox::player_yawed(position, BOT01, yaw);
             let min_x = (position[0] - cos.abs() * half_x) - sin.abs() * half_y;
             let max_x = (position[0] + cos.abs() * half_x) + sin.abs() * half_y;

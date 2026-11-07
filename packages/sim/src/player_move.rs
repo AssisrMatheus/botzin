@@ -187,7 +187,7 @@ pub(crate) struct Impact {
 fn surface_cos(degrees: f32) -> f32 {
     let radians = store(f64::from(degrees) * f64::from(core::f32::consts::PI / 180.0));
 
-    store(f64::from(radians).cos())
+    store(crate::dmath::cos(f64::from(radians)))
 }
 
 /// The scaled box `mScaledBox`: the datablock's `boundingBox` centred on x and y, standing on z

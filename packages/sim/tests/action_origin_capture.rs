@@ -84,7 +84,7 @@ fn recorded_action_thread_follows_the_selector_without_a_fitted_phase() -> Check
                 let predicted = botzin_sim::flight::muzzle_point_for_playback(
                     bot.position,
                     0.0,
-                    aim[2].asin(),
+                    botzin_sim::dmath::asinf(aim[2]),
                     &bot.action,
                     &bot.action_playback,
                 );

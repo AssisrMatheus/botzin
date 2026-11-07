@@ -43,12 +43,16 @@ const fn bot_pose(bot: &BotState) -> Pose {
 /// A pose of a projectile: its heading (Torque yaw: 0 faces +Y, counter-clockwise from above) and elevation follow its velocity.
 fn projectile_pose(projectile: &ProjectileState) -> Pose {
     let [x, y, z] = projectile.velocity;
-    let flat = x.hypot(y);
+    let flat = crate::dmath::hypotf(x, y);
 
     Pose {
         position: projectile.position,
-        yaw: if flat > 0.0 { (-x).atan2(y) } else { 0.0 },
-        pitch: z.atan2(flat),
+        yaw: if flat > 0.0 {
+            crate::dmath::atan2f(-x, y)
+        } else {
+            0.0
+        },
+        pitch: crate::dmath::atan2f(z, flat),
     }
 }
 

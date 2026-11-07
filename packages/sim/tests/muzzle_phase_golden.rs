@@ -108,7 +108,7 @@ fn read_shot(n: u32) -> Check<(String, Shot)> {
                 fy.mul_add(0.05, launch[1]),
                 fz.mul_add(0.05, launch[2]),
             ],
-            pitch: fz.asin(),
+            pitch: botzin_sim::dmath::asinf(fz),
         },
     ))
 }

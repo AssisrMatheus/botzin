@@ -181,10 +181,13 @@ fn slerp(a: [f64; 4], b: [f64; 4], t: f64) -> [f64; 4] {
     let (wa, wb) = if dot > 0.9995 {
         (1.0 - t, t)
     } else {
-        let omega = dot.acos();
-        let sin = omega.sin();
+        let omega = crate::dmath::acos(dot);
+        let sin = crate::dmath::sin(omega);
 
-        (((1.0 - t) * omega).sin() / sin, (t * omega).sin() / sin)
+        (
+            crate::dmath::sin((1.0 - t) * omega) / sin,
+            crate::dmath::sin(t * omega) / sin,
+        )
     };
     let mixed = [
         a[0].mul_add(wa, b[0] * wb),

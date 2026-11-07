@@ -71,7 +71,11 @@ fn the_wind_rolls_at_the_start_and_every_two_to_five_minutes_only() {
         for component in [x, y] {
             assert_eq!(script_f32(component), component);
         }
-        assert!((x.hypot(y) - 1.0).abs() < 1e-5, "{:?}", wind.direction);
+        assert!(
+            (crate::dmath::hypotf(x, y) - 1.0).abs() < 1e-5,
+            "{:?}",
+            wind.direction
+        );
     }
 }
 

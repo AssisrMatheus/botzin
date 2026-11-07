@@ -361,7 +361,7 @@ fn arrange(content: &ContentPack, begin: &mut Start, trace: &Trace) -> Check<()>
     let (other_position, other_level) = other_known.unwrap_or(([0.0, 0.0, 400.0], 0.0));
     let (shooter_position, shooter_level) = known(&trace.shooter).ok_or("shooter not recorded")?;
     let [_, aim_y, aim_z] = trace.aim;
-    let wind_length = trace.wind[0].hypot(trace.wind[1]);
+    let wind_length = botzin_sim::dmath::hypotf(trace.wind[0], trace.wind[1]);
     // The wind vector is a whole speed times a unit direction (`WindState`).
     let speed = (0..=u8::MAX)
         .find(|candidate| (f32::from(*candidate) - wind_length).abs() < 0.01)
@@ -379,7 +379,7 @@ fn arrange(content: &ContentPack, begin: &mut Start, trace: &Trace) -> Check<()>
         target.velocity = [0.0; 3];
         target.damage = level;
         target.yaw = 0.0;
-        target.pitch = aim_z.atan2(aim_y);
+        target.pitch = botzin_sim::dmath::atan2f(aim_z, aim_y);
         if level >= max {
             target.life = Life::Dead;
         }

@@ -102,7 +102,7 @@ fn desired_move(body: &Body, params: &Params, input: Move) -> (Vec3, f32) {
         return ([0.0; 3], 0.0);
     }
     let armor = &params.armor;
-    let (sin, cos) = f64::from(body.yaw).sin_cos();
+    let (sin, cos) = crate::dmath::sin_cos(f64::from(body.yaw));
     let (right, forward) = ([store(cos), store(sin)], [store(-sin), store(cos)]);
     let vector = [
         store(

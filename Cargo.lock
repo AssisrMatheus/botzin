@@ -205,6 +205,7 @@ dependencies = [
 name = "botzin-dts-collision"
 version = "0.1.0"
 dependencies = [
+ "libm",
  "thiserror",
  "wasm-bindgen-test",
 ]
@@ -332,6 +333,7 @@ dependencies = [
  "botzin-log-rs",
  "botzin-snapshot",
  "botzin-terrain",
+ "libm",
  "rmpv",
  "serde",
  "serde_json",

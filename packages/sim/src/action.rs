@@ -215,7 +215,7 @@ pub fn pick(action: &mut ActionThread, playback: &mut ActionPlayback, motion: Mo
     } else if playback.contact_ticks >= 15 {
         5
     } else {
-        let (sin, cos) = motion.yaw.sin_cos();
+        let (sin, cos) = crate::dmath::sin_cosf(motion.yaw);
         let side = cos.mul_add(vx, sin * vy);
         let forward = (-sin).mul_add(vx, cos * vy);
         let values = [forward, -forward, -side, side];

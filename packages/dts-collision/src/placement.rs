@@ -143,7 +143,10 @@ impl StaticObject {
             return None;
         }
         let [ax, ay, az, degrees] = rotation;
-        let (sin, cos) = (degrees * DEG_TO_RAD * 0.5).sin_cos();
+        let (sin, cos) = {
+            let half = degrees * DEG_TO_RAD * 0.5;
+            (libm::sinf(half), libm::cosf(half))
+        };
         let mut object_to_world = quat_matrix(ax * sin, ay * sin, az * sin, cos);
 
         for (row, value) in object_to_world.iter_mut().zip(position) {

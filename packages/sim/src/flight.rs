@@ -77,8 +77,8 @@ const START_BACK: f32 = 0.05;
 /// `0 0.6967 -0.7173` for pitch -45.8 degrees).
 #[must_use]
 pub fn aim_vector(yaw: f32, pitch: f32) -> Vec3 {
-    let (sin_yaw, cos_yaw) = yaw.sin_cos();
-    let (sin_pitch, cos_pitch) = pitch.sin_cos();
+    let (sin_yaw, cos_yaw) = crate::dmath::sin_cosf(yaw);
+    let (sin_pitch, cos_pitch) = crate::dmath::sin_cosf(pitch);
 
     [-sin_yaw * cos_pitch, cos_yaw * cos_pitch, sin_pitch]
 }
@@ -151,7 +151,7 @@ pub fn muzzle_point_after_equip_item(position: Vec3, yaw: f32, pitch: f32) -> Ve
 
 /// An offset in the bot's own axes (x right, y forward, z up) turned with the heading and added to its position.
 fn place_muzzle(position: Vec3, yaw: f32, offset: Vec3) -> Vec3 {
-    let (sin_yaw, cos_yaw) = yaw.sin_cos();
+    let (sin_yaw, cos_yaw) = crate::dmath::sin_cosf(yaw);
     let [right, forward, up] = offset;
     let [x, y, z] = position;
 

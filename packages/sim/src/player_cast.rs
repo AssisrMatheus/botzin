@@ -9,7 +9,7 @@ use crate::world::WorldHit;
 /// The original normal is the normalized reverse ray, transformed back to world space
 /// (`bin:0x4a64fb..0x4a658f`); the container chooses the closest hit (`bin:0x5fbff0`).
 pub(crate) fn cast(bot: &BotState, size: Vec3, from: Vec3, to: Vec3) -> Option<WorldHit> {
-    let (sin, cos) = bot.yaw.sin_cos();
+    let (sin, cos) = crate::dmath::sin_cosf(bot.yaw);
     let local = |p: Vec3| {
         let x = p[0] - bot.position[0];
         let y = p[1] - bot.position[1];
