@@ -4,7 +4,7 @@
 
 Update this file whenever a task changes state. Figures come from `tasks/`, never from estimates.
 
-_Last updated: 2026-10-31_
+_Last updated: 2026-11-07_
 
 | Goal                          | Status                                                                                                                                                                | Tasks                                    |
 | ----------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------- |
@@ -18,21 +18,22 @@ _Last updated: 2026-10-31_
 
 | State   | Count |
 | ------- | ----- |
-| Open    | 11    |
+| Open    | 15    |
 | Blocked | 0     |
 | Done    | 104   |
 
 ## Queued
 
-Loop stopped by the owner on 2026-10-31; see `handoff/2026-10-31-orchestrator-session.md`. Ready: T-115 (`.gft` font). Parked: T-078, T-104, T-112. Deferred: T-002, T-008, T-010, T-012, T-033, T-036, T-098.
+Orchestrator loop restarted 2026-11-07. Parked: T-078, T-104, T-112. Deferred: T-002, T-008, T-010, T-012, T-033, T-036, T-098.
 
 ## Running
 
-| Task | Worker                                                                                      | Started    |
-| ---- | ------------------------------------------------------------------------------------------- | ---------- |
-| none | T-108 finished (attempt 1, `tasks/done/`); its independent comparison is the orchestrator's | 2026-10-31 |
-
-Blocked: T-099 (terrain detail pass, 3/3). Bump pass proven absent on world_1; near-ground darkening profile (about 12-20 units) is unexplained; one live read at 1024x768 is the next step (`docs/tasks/blocked/T-099-terrain-detail-pass.md`).
+| Task  | Worker                                                                     | Started    |
+| ----- | -------------------------------------------------------------------------- | ---------- |
+| T-115 | Sonnet `re-analyst`, attempt 1 (`.gft` font)                               | 2026-11-07 |
+| T-116 | Attempt 1 done; closes after lint/format once T-115 lands                  | 2026-11-07 |
+| T-117 | Sonnet `re-analyst`, attempt 1 (MVP end-to-end oracle over the relay)      | 2026-11-07 |
+| T-118 | Opus `re-architect`, attempt 1 (ADR 0017 TypeGPU; T-119 setup waits on it) | 2026-11-07 |
 
 ## Milestones
 
