@@ -425,3 +425,10 @@ These are proposals only. The worker adds none of them (`invariants/index.md`).
 - **Originals on the validator:** no. The validation service holds only data derived for the simulation (terrain
   heights, collision hulls), never original or converted files (INV-ORIGINALS-002, INV-NET-010). Follow-ups C and G
   derive that data with a tool under `tooling/`.
+
+## Orchestrator amendment (2026-11-07, T-133)
+
+Decision 3.4 said an equip input naming an absent tray slot is ignored. The original unequips in that case
+(`script:base/server/game.cs:1185` → `Player::equipItem`, `script:base/server/player.cs:1436`), so the port does what
+the original does: an absent or out-of-range slot unequips. Legality means the sim reduces every input to an effect
+the original allows (INV-NET-008), never a behaviour the original does not have.
