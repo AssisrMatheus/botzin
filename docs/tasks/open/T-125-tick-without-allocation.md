@@ -14,6 +14,9 @@ Remove the existing per-tick allocations T-121 found (`packages/sim/src/tick.rs`
 `Ctx::emit`'s owned event `Vec`, spawn selection's `Vec`) with caller-owned, preallocated buffers, per the MEMORY rule.
 Performance work after the MVP closes; it changes no behaviour.
 
+Also from T-133 (2026-11-07): add the input-clamp event of ADR 0020 Decision 7 row A once events go to a
+caller-owned buffer, and test that clamping an out-of-range input emits it without allocating.
+
 ## Done when
 
 - [ ] Oracle items 1-4
