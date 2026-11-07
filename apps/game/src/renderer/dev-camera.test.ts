@@ -5,6 +5,8 @@ import { PerspectiveCamera, Vector3 } from 'three';
 
 import {
   applyDevCamera,
+  applyMatchFov,
+  MATCH_HORIZONTAL_FOV,
   parseDevCamera,
   sceneFov,
   sceneToTorque,
@@ -128,4 +130,26 @@ test('the seam lives only behind DEV and ?debug: one importer, which is itself d
   expect(game).toMatch(/import\.meta\.env\.DEV && params\.has\('match'\)/u);
   expect(game).toContain("import('../renderer/match-engine.ts')");
   expect(game).not.toContain('dev-camera');
+});
+
+test('the match camera keeps the original 90 degrees horizontal at 4:3, 16:9 and 9:16 (T-131)', () => {
+  const camera = new PerspectiveCamera(55, 16 / 9, 0.1, 6000);
+
+  for (const aspect of [4 / 3, 16 / 9, 9 / 16]) {
+    camera.aspect = aspect;
+    applyMatchFov(camera);
+    expect(camera.fov).toBeCloseTo(
+      verticalFov(MATCH_HORIZONTAL_FOV, aspect),
+      9
+    );
+    expect(
+      2 *
+        Math.atan(Math.tan((camera.fov * Math.PI) / 360) * aspect) *
+        (180 / Math.PI)
+    ).toBeCloseTo(90, 9);
+  }
+
+  camera.aspect = 4 / 3;
+  applyMatchFov(camera);
+  expect(camera.fov).toBeCloseTo(73.7398, 4);
 });

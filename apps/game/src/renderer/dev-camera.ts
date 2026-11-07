@@ -109,6 +109,18 @@ export const verticalFov = (horizontal: number, aspect: number) =>
   (2 * Math.atan(Math.tan((horizontal * Math.PI) / 360) / aspect) * 180) /
   Math.PI;
 
+/**
+ * The original's horizontal field of view, in degrees, at every aspect (ADR 0018 Decision 7 d; T-131).
+ * Evidence: the ADR's cited 90-degree horizontal FOV of the original.
+ */
+export const MATCH_HORIZONTAL_FOV = 90;
+
+/** Sets the match camera's vertical FOV for its current aspect from the original's horizontal one, and updates the projection. */
+export const applyMatchFov = (camera: PerspectiveCamera) => {
+  camera.fov = verticalFov(MATCH_HORIZONTAL_FOV, camera.aspect);
+  camera.updateProjectionMatrix();
+};
+
 /** The vertical field of view three.js needs for a placed camera at `aspect`. */
 export const sceneFov = (camera: DevCamera, aspect: number) =>
   camera.fovAxis === 'vertical'

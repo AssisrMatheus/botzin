@@ -58,6 +58,7 @@ import {
 } from './dev-assets.ts';
 import {
   applyDevCamera,
+  applyMatchFov,
   DEV_CAMERA_MARKER,
   type DevCamera,
   parseDevCamera,
@@ -452,6 +453,9 @@ export const createMatchEngine = async ({
   const scene = new Scene();
   installFog(scene, fogModel);
   const camera = new PerspectiveCamera(55, 16 / 9, 0.1, 6000);
+
+  // The original's 90 degrees horizontal at every aspect (T-131, ADR 0018 Decision 7 d).
+  applyMatchFov(camera);
   const pipeline = createMatchPipeline({ camera, lighting, renderer, scene });
   const labels = createWorldLabels();
   // The original's name and health plate (T-109): the terrain the camera's line of sight can hit is its height field.
@@ -877,6 +881,7 @@ export const createMatchEngine = async ({
   const setDevCamera = (value: null | string) => {
     if (value === null) {
       devCamera = null;
+      applyMatchFov(camera);
 
       return null;
     }
@@ -944,7 +949,7 @@ export const createMatchEngine = async ({
       false
     );
     camera.aspect = viewport.deviceWidth / viewport.deviceHeight;
-    camera.updateProjectionMatrix();
+    applyMatchFov(camera);
     labels.setPixelRatio(viewport.dpr);
   };
 

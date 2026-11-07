@@ -18,20 +18,19 @@ _Last updated: 2026-11-07_
 
 | State   | Count |
 | ------- | ----- |
-| Open    | 20    |
+| Open    | 19    |
 | Blocked | 0     |
-| Done    | 118   |
+| Done    | 119   |
 
 ## Queued
 
-Ready: T-136 (debug-build gate, a live INV-LEVERS-002 leak, first), T-131 (Classic camera FOV, MVP parity), T-128 (preset schema), then T-129 (Classic HUD frame) and T-122 (HUD score). After T-136: T-137 (levers package). Waiting: T-119 (parked by ADR 0017). Later: T-138 (dev frame time), T-126, T-132, after the MVP. Parked: T-078, T-104, T-112. Deferred: T-002, T-008, T-010, T-012, T-033, T-036, T-098.
+Ready: T-136 (debug-build gate, a live INV-LEVERS-002 leak, first), T-128 (preset schema), then T-129 (Classic HUD frame) and T-122 (HUD score). After T-136: T-137 (levers package). Waiting: T-119 (parked by ADR 0017). Later: T-138 (dev frame time), T-126, T-132, after the MVP. Parked: T-078, T-104, T-112. Deferred: T-002, T-008, T-010, T-012, T-033, T-036, T-098.
 
 ## Running
 
-| Task  | Worker                                                                | Started    |
-| ----- | --------------------------------------------------------------------- | ---------- |
-| T-135 | Sonnet `re-analyst`, attempt 1 (headless re-simulator)                | 2026-11-07 |
-| T-131 | Sonnet `re-analyst`, attempt 1 (Classic camera 90 degrees horizontal) | 2026-11-07 |
+| Task  | Worker                                                 | Started    |
+| ----- | ------------------------------------------------------ | ---------- |
+| T-135 | Sonnet `re-analyst`, attempt 1 (headless re-simulator) | 2026-11-07 |
 
 ## Milestones
 
