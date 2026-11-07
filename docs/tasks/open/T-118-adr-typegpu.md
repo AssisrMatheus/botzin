@@ -2,7 +2,8 @@
 
 - **Goal:** G1
 - **Agent:** re-architect
-- **Oracle:** PASS when `docs/adr/0017-typegpu.md` exists, is listed in `docs/adr/index.md`, and answers every point
+- **Oracle:** PASS when `docs/adr/0017-typegpu.md` exists, is listed in `docs/adr/index.md`, point 8's section is in
+  `docs/best-practices/threejs.md`, and the ADR answers every point
   below with a citation (TypeGPU docs page, npm metadata from `npm view`, three.js r186 source path, or a spike result
   under `work/t-118/`); reviewed by the orchestrator against this list; `pnpm lint && pnpm format` exit 0.
 - **Attempts:** 0/3
@@ -30,10 +31,18 @@ The ADR must answer:
 6. Package layout: which workspace (`packages/<name>`) wraps it behind an interface (pluggable, ADR 0015 seams), its
    dispose/teardown owner, and the MEMORY rule's restart-baseline check.
 7. The first concrete use for the MVP and the setup task's oracle (feeds T-119).
+8. Owner rule (2026-11-07): whether or not TypeGPU is adopted, its performance ideas are the reference for our GPU
+   work. Add a "GPU compute and timing" section to `docs/best-practices/threejs.md` that takes each idea from the
+   compute-shaders and timestamp-queries pages and gives the three.js r186 way to do it, with source paths:
+   parallelism (workgroup size, dispatch count, one thread per item), multi-dimensional compute (2D/3D workgroups
+   and dispatch for grids such as terrain or textures), resource swap and management (ping-pong/double-buffered
+   storage, reuse, no per-frame creation, disposal owner), and timings (timestamp queries per pass, the
+   `timestamp-query` feature fallback, reading results without stalling, the Inspector).
 
 ## Done when
 
-- [ ] ADR 0017 answers 1-7 with citations; index updated
+- [ ] ADR 0017 answers 1-8 with citations; index updated
+- [ ] `docs/best-practices/threejs.md` has the "GPU compute and timing" section (point 8)
 
 ## Notes / evidence
 

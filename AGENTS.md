@@ -116,7 +116,9 @@ and check behaviour against the installed `typegpu` package once one is added:
 | Examples | [Examples gallery](https://docs.swmansion.com/TypeGPU/examples/) |
 | Source, issues, releases | [software-mansion/TypeGPU](https://github.com/software-mansion/TypeGPU) (read with `gh api` at the installed tag) |
 
-Materials stay TSL node materials; nothing TypeGPU computes feeds the simulation.
+Materials stay TSL node materials; nothing TypeGPU computes feeds the simulation. Whether or not TypeGPU is adopted, its performance ideas (parallelism,
+multi-dimensional compute, resource swap and management, timings) are the reference for three.js GPU work
+([`docs/best-practices/threejs.md`](docs/best-practices/threejs.md), "GPU compute and timing").
 
 ## Reverse-engineering rules
 
