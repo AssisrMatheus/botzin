@@ -40,6 +40,8 @@ MVP goal 4. No phone is attached to this host; emulation is the stand-in, labell
 
 ## Notes / evidence
 
+- **Real-GPU timing in Claude in Chrome (orchestrator, 2026-11-07, HEAD `74effa8`).** NVIDIA GeForce RTX 3070 (Ampere), `astro dev`, `?match&debug&script=fire`, 2140x1321 canvas at DPR 1, a 10 s window in the `active` phase. GPU time came from `timestamp-query`, with 151 of 151 frames attributed: p50 0.396 ms, p95 0.430 ms, max 0.442 ms. CPU sim per frame was p50 0.4 ms and p95 0.5 ms. CPU render submit was p50 1.0 ms, p95 1.3 ms, max 1.6 ms. Scene: 34 draw calls, 182 167 triangles, 56.2 MB of textures. The `requestAnimationFrame` interval was 66.7 ms (15 fps), and a bare rAF loop in the same visible, focused page measured the same. The app sets no frame cap (`setAnimationLoop` only), so Chrome throttled that window. Frame rate was not measured; the port uses about 2 ms per frame of a 16.7 ms budget.
+
 Oracle revised 2026-10-30 by re-architect after attempt 1 (see Review). Derivation of each number:
 
 - **Why not rAF intervals.** At a 60 Hz display, `requestAnimationFrame` intervals are vsync-paced: attempt 1's
