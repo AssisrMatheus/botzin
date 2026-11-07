@@ -21,7 +21,22 @@ Reference: `../odinlite-game/packages/backend/src/msgpack.ts` and `docs/specs/ba
 transport under the codec may change; the encoding does not. It covers every message, server-to-client streams
 included: the port does not use tRPC, so odinlite's SuperJSON subscription stream has no counterpart here.
 
-## INV-NET-002: Rollback netcode first, peer-to-peer, with prediction and interpolation
+## INV-NET-002: Rollback netcode first, over a swappable transport
+
+> **Status:** Active · **Decided:** 2026-10-30, owner rule · **Amended:** 2026-11-07, owner: peer-to-peer is one
+> transport, not the model
+
+- The simulation runs at a locked fixed tick; rendering runs at an unlocked frame rate and interpolates between
+  simulation states.
+- Rollback with prediction is the netcode on every topology: local inputs are applied at once, remote inputs are
+  predicted, and a late input rolls the simulation back and re-simulates.
+- The topology is a transport choice behind the `Transport` interface: peer-to-peer, the relay, a player-hosted match,
+  or a dedicated server, run by us or self-hosted by players. The client supports all of them, and several can exist
+  at once (for example dedicated servers alongside private matches players host themselves). Game code never depends
+  on which one is in use.
+- Whether and how rollback works is decided from research and evidence on this game and engine, not assumed.
+
+<details><summary>Wording before the 2026-11-07 amendment</summary>
 
 > **Status:** Active · **Decided:** 2026-10-30, owner rule
 
@@ -31,6 +46,8 @@ included: the port does not use tRPC, so odinlite's SuperJSON subscription strea
   predicted, and a late input rolls the simulation back and re-simulates. If Torque cannot support rollback, a
   player acts as the host, still peer-to-peer, with client-side prediction and reconciliation.
 - Whether and how rollback works is decided from research and evidence on this game and engine, not assumed.
+
+</details>
 
 ## INV-NET-003: Connections are encrypted and rooms are secret
 

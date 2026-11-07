@@ -33,8 +33,9 @@ The ADR must answer:
 4. **Ranked replays and the validation service:** the replay format (sim build hash, content hash, seed, signed input
    log, periodic state hashes; MessagePack per INV-NET-001/004), upload, headless re-simulation of the same
    Rust/WASM sim on a serverless runtime (INV-PLATFORM-004), the verdict, and limits (time, size, abuse).
-5. **Hosted-server mode later:** how the same sim, transport interface and replay format serve a server-authoritative
-   mode without changing game code.
+5. **Every topology:** how the same sim, transport interface and replay format serve P2P, relay, player-hosted and
+   dedicated servers (ours or self-hosted, INV-PLATFORM-004), including what a dedicated server can verify live that
+   peers cannot, without changing game code.
 6. **What stays out:** client obfuscation or anti-tamper that only slows attackers; state what we deliberately do
    not do.
 7. **Follow-up tasks with oracles** (proposals; the orchestrator creates the files), at least: the replay recorder,
@@ -52,7 +53,10 @@ The sim is already deterministic across peers: `GOLDEN_HASH_10000` and MVP oracl
 both pages over the relay).
 
 Owner, 2026-11-07: the multiplayer need not be server-authoritative; keep the current peer-to-peer rollback strategy
-(INV-NET-002). Integrity is designed for P2P and the relay first; a hosted server is only a later option (point 5).
+(INV-NET-002). Amended the same day (INV-NET-002 and INV-PLATFORM-004 rewritten): peer-to-peer is only a transport. Dedicated
+servers (ours or self-hosted by players) and player-hosted private matches may coexist, all behind the `Transport`
+interface. Point 5 therefore covers every topology, and the design must hold on each: P2P, relay, player host,
+dedicated server.
 
 ## Questions
 

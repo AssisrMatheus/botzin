@@ -21,12 +21,12 @@ and only the owner changes them.
 
 ## Files
 
-| File                             | Domain                                                                |
-| -------------------------------- | --------------------------------------------------------------------- |
-| [`assets.md`](assets.md)         | Renderer assets: glTF, WebP/AVIF, Ogg preferred; originals allowed    |
-| [`data.md`](data.md)             | Data-oriented game data and the swappable SQL adapter                 |
-| [`levers.md`](levers.md)         | Dev and debug levers: grouped, tweakable, agent-drivable parameters   |
-| [`networking.md`](networking.md) | MessagePack encoding, rollback-first P2P, encryption and room secrets |
-| [`originals.md`](originals.md)   | The original game files, permission and distribution                  |
-| [`platform.md`](platform.md)     | Renderer, runtime, hosting; Windows/Linux/macOS; agent-browser        |
-| [`structure.md`](structure.md)   | Modularity, languages (TS shell, Rust/WASM core), where code lives    |
+| File                             | Domain                                                                         |
+| -------------------------------- | ------------------------------------------------------------------------------ |
+| [`assets.md`](assets.md)         | Renderer assets: glTF, WebP/AVIF, Ogg preferred; originals allowed             |
+| [`data.md`](data.md)             | Data-oriented game data and the swappable SQL adapter                          |
+| [`levers.md`](levers.md)         | Dev and debug levers: grouped, tweakable, agent-drivable parameters            |
+| [`networking.md`](networking.md) | MessagePack, rollback over any transport (P2P to dedicated), encryption, rooms |
+| [`originals.md`](originals.md)   | The original game files, permission and distribution                           |
+| [`platform.md`](platform.md)     | Renderer, runtime, hosting; Windows/Linux/macOS; agent-browser                 |
+| [`structure.md`](structure.md)   | Modularity, languages (TS shell, Rust/WASM core), where code lives             |

@@ -26,12 +26,25 @@ reproduced (ADR 0011).
 The WebAssembly side produces game state; the JavaScript side renders it with three.js. WebAssembly code never
 calls a graphics API.
 
-## INV-PLATFORM-004: Hosting is CDN plus serverless; gameplay is peer-to-peer
+## INV-PLATFORM-004: Playing never requires a server we operate
+
+> **Status:** Active · **Decided:** 2026-10-30, project goals · **Amended:** 2026-11-07, owner: dedicated servers
+> become an option
+
+- The client is served from a CDN.
+- Peer-to-peer and player-hosted matches always work without any server we operate for gameplay.
+- Dedicated game servers are optional: run by us or self-hosted by players, and they run on Windows, Linux and macOS
+  (INV-PLATFORM-005).
+- Every other server-side piece (signaling, relay, accounts, replay validation) is serverless or managed.
+
+<details><summary>Wording before the 2026-11-07 amendment</summary>
 
 > **Status:** Active · **Decided:** 2026-10-30, project goals
 
 The client is served from a CDN. Gameplay traffic goes between players peer-to-peer. Any server-side piece
 (signaling, relay, accounts) is serverless or managed. No long-running game server we operate is required to play.
+
+</details>
 
 ## INV-PLATFORM-005: Every binary, tool and server runs on Windows, Linux and macOS
 
