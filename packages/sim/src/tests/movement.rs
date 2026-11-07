@@ -2,6 +2,8 @@
 //! replay (`tests/movement_golden.rs`) is the check against the original; these tests pin the rules that replay
 //! does not reach (input to velocity, the landing damage).
 
+mod legality;
+
 use botzin_game_schema::common::Vec3;
 use botzin_game_schema::input::{ClientInput, TickInputs};
 use botzin_game_schema::state::{Life, MatchState};

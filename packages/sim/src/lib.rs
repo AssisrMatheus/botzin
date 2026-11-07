@@ -27,6 +27,7 @@ mod fmath;
 pub mod hash;
 pub mod hazard;
 pub mod image;
+mod input_legality;
 mod muzzle_rig;
 mod muzzle_root;
 pub mod net;

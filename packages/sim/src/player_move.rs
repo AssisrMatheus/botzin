@@ -277,10 +277,10 @@ fn step_body(
 /// The move a client's input gives its bot this tick.
 fn move_of(input: Option<&ClientInput>) -> Move {
     input.map_or_else(Move::default, |input| Move {
-        x: input.axes[0],
-        y: input.axes[1],
-        yaw: input.yaw,
-        pitch: input.pitch,
+        x: crate::input_legality::axis(input.axes[0]),
+        y: crate::input_legality::axis(input.axes[1]),
+        yaw: crate::input_legality::angle(input.yaw),
+        pitch: crate::input_legality::angle(input.pitch),
         jump: input.jump,
     })
 }

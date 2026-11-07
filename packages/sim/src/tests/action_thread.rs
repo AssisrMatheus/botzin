@@ -188,3 +188,50 @@ fn equipping_the_rifle_changes_the_root_pose_without_restarting_it_twice() {
     assert_ne!(after.to_bits(), 0x3f7f_f972);
     assert!(after > before);
 }
+
+#[test]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+/// `Player::equipItem` unequips an empty tray entry (`script:base/server/player.cs:1436`).
+fn empty_equip_slot_unequips_the_weapon() {
+    let mut sim = Sim::new(&[1, 2], [1, 2]);
+    sim.run_to(6000);
+    let client = sim.turn_client();
+    let index = sim
+        .state
+        .bots
+        .iter()
+        .position(|bot| bot.client_id == client)
+        .unwrap();
+    let empty = u8::try_from(
+        sim.state.bots[index]
+            .inventory
+            .iter()
+            .filter(|entry| entry.count > 0 && sim.content.weapons.contains_key(&entry.item))
+            .count(),
+    )
+    .unwrap();
+    for slot in [empty, u8::MAX] {
+        for selected in [0, slot] {
+            let mut inputs = sim.inputs(&[]);
+            inputs
+                .inputs
+                .iter_mut()
+                .find(|input| input.client_id == client)
+                .unwrap()
+                .equip_slot = Some(selected);
+            let _events = crate::tick::tick_with(
+                &sim.content,
+                &mut sim.state,
+                &inputs,
+                &sim.world,
+                &crate::projectile::FixedFlight { flight_ms: 0 },
+            )
+            .unwrap();
+            if selected == 0 {
+                assert!(sim.state.bots[index].mounted_weapon.is_some());
+            }
+        }
+        assert!(sim.state.bots[index].mounted_weapon.is_none());
+        assert_eq!(sim.state.bots[index].action.pose, ActionPose::Root);
+    }
+}

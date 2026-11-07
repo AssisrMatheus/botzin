@@ -17,6 +17,11 @@ Performance work after the MVP closes; it changes no behaviour.
 Also from T-133 (2026-11-07): add the input-clamp event of ADR 0020 Decision 7 row A once events go to a
 caller-owned buffer, and test that clamping an out-of-range input emits it without allocating.
 
+Notes from T-133 for the clamp event: the shell's `createInputSource` sends zero axes and angles today, so future
+non-neutral inputs must be sent on the Move lattice; and a decoded f32 angle can round below its encoding boundary,
+so re-encoding it may change its code. Classify an angle as off-lattice by lattice membership, not by an
+encode/decode inequality (`docs/research/move-clamp.md`).
+
 ## Done when
 
 - [ ] Oracle items 1-4

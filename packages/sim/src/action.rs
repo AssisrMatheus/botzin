@@ -280,6 +280,7 @@ pub fn equip_inputs(
             .filter(|entry| entry.count > 0 && content.weapons.contains_key(&entry.item))
             .nth(usize::from(slot))
             .map(|entry| entry.item.clone());
+        // An empty tray entry unequips (script:base/server/player.cs:1436, Player::equipItem).
         let pose = if let Some(id) = &weapon_id {
             let weapon = content
                 .weapons

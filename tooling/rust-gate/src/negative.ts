@@ -44,11 +44,11 @@ const BASELINE_GATES = [
   'test'
 ] as const satisfies readonly GateName[];
 
-/** Rewrites the workspace `members` list so the copied workspace holds only the crate under test. */
+/** Restricts both workspace member lists to the crate under test. */
 export const rewriteMembers = (cargoToml: string, member: string) =>
   cargoToml.replace(
-    /^members\s*=\s*\[[^\]]*\]/mu,
-    `members = [${JSON.stringify(member)}]`
+    /^(members|default-members)\s*=\s*\[[^\]]*\]/gmu,
+    (_, key: string) => `${key} = [${JSON.stringify(member)}]`
   );
 
 /** Copies the root Rust config and one crate into a fresh temporary workspace. */

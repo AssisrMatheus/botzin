@@ -13,6 +13,14 @@ describe('rewriteMembers', () => {
       '[workspace]\nmembers = ["packages/b"]\nresolver = "3"\n'
     );
   });
+
+  test('restricts default members too', () => {
+    const toml =
+      '[workspace]\nmembers = ["packages/a", "packages/b"]\ndefault-members = ["packages/a"]\n';
+    expect(rewriteMembers(toml, 'packages/b')).toBe(
+      '[workspace]\nmembers = ["packages/b"]\ndefault-members = ["packages/b"]\n'
+    );
+  });
 });
 
 describe('FAULTS', () => {

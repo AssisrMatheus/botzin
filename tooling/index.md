@@ -171,6 +171,8 @@ macOS: `node:path` and `spawnSync` only, no shell.
 
 Example: `pnpm --filter @botzin/rust-gate start negative packages/hello-wasm`
 
+The negative gate restricts both `members` and `default-members` in its copied Cargo workspace to the crate under test.
+
 ### portability-scan
 
 `pnpm --filter @botzin/portability-scan start [--root <dir>] [--known <file>] [--limit <n> | --all]`
