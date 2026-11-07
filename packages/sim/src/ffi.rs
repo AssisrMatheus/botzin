@@ -31,7 +31,9 @@ use serde::Deserialize;
 
 use crate::events::TickEventKind;
 use crate::flight::BallisticFlight;
+use crate::hash::state_hash;
 use crate::net::message::{decode_message, encode_message};
+use crate::net::replay::{ReplayHeader, ReplayLimits};
 use crate::net::{Env, NetSession, StepOutcome};
 use crate::render::{View, event_view, render_snapshot};
 use crate::setup::{ClientSetup, MatchConfig, start_match};
@@ -401,6 +403,31 @@ impl Run {
         }
     }
 
+    /// Advances one tick in place with decoded inputs, for a re-simulation (T-135): no snapshot bookkeeping, no
+    /// state copy and no event collection, so a tick allocates nothing once the buffers are warm. After an
+    /// error the state is unspecified and the session must be dropped.
+    fn replay_step(&mut self, inputs: &TickInputs) -> u32 {
+        if self.net.is_some() {
+            return WRONG_KIND;
+        }
+        let stepper = BallisticFlight;
+
+        match tick_with(
+            &self.content,
+            &mut self.state,
+            inputs,
+            &self.world,
+            &stepper,
+            &mut self.tick_buffers,
+        ) {
+            Ok(()) => 0,
+            Err(error) => {
+                warn("tick failed", &error.to_string());
+                TICK
+            }
+        }
+    }
+
     /// Writes the snapshot for the current state; the tail is written once per tick.
     fn write_snapshot(&mut self, alpha: f32) -> u32 {
         let fresh =
@@ -644,6 +671,42 @@ impl Session {
         self.run
             .as_mut()
             .map_or(NO_SESSION, |run| run.write_snapshot(alpha))
+    }
+
+    /// Advances one tick in place from decoded inputs (see `Run::replay_step`); 0 or an error code. This is the
+    /// re-simulator's step: it skips the codec, the state copy and the snapshot.
+    pub fn replay_step(&mut self, inputs: &TickInputs) -> u32 {
+        self.run
+            .as_mut()
+            .map_or(NO_SESSION, |run| run.replay_step(inputs))
+    }
+
+    /// The desync hash of the latest state ([`state_hash`]); 0 for a failed session.
+    #[must_use]
+    pub fn state_hash(&self) -> u64 {
+        self.run.as_ref().map_or(0, |run| state_hash(&run.state))
+    }
+
+    /// Starts recording a replay on a rollback session (see [`NetSession::start_recording`]); 0 or an error code.
+    pub fn net_start_replay(&mut self, header: ReplayHeader, limits: ReplayLimits) -> u32 {
+        let Some(net) = self.run.as_mut().and_then(|run| run.net.as_mut()) else {
+            return WRONG_KIND;
+        };
+
+        match net.start_recording(header, limits) {
+            Ok(()) => 0,
+            Err(error) => {
+                warn("replay recording refused", &error.to_string());
+                NET_SETUP
+            }
+        }
+    }
+
+    /// The replay of a rollback session up to `end_tick` (see [`NetSession::export_replay`]); `None` when this is
+    /// not a recording rollback session.
+    #[must_use]
+    pub fn net_export_replay(&self, end_tick: u32, reason: &str) -> Option<Vec<u8>> {
+        self.net()?.export_replay(end_tick, reason).ok()
     }
 
     /// The failure code of creation, 0 when usable.
@@ -906,6 +969,23 @@ pub unsafe extern "C" fn botzin_sim_tick(handle: *mut c_void) -> u32 {
 pub unsafe extern "C" fn botzin_sim_tick_ms(handle: *mut c_void) -> u32 {
     // SAFETY: forwarded from this function's contract.
     unsafe { session(handle) }.map_or(0, |found| found.tick_ms())
+}
+
+/// The desync hash of the latest state (`botzin-sim` `state_hash`, FNV-1a 64 over the canonical walk of the
+/// match state), the value peers compare at a checkpoint and a re-simulator compares with a replay's chunks
+/// (ADR 0020). 0 for a null handle or a failed session. WebAssembly returns it as an `i64` (a `BigInt` in
+/// JavaScript).
+///
+/// # Safety
+/// `handle` must be null or a live handle from [`botzin_sim_create`].
+#[expect(
+    unsafe_code,
+    reason = "`no_mangle` keeps the export name stable for the shell (FFI boundary)"
+)]
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn botzin_sim_state_hash(handle: *mut c_void) -> u64 {
+    // SAFETY: forwarded from this function's contract.
+    unsafe { session(handle) }.map_or(0, |found| found.state_hash())
 }
 
 /// Starts a rollback session: [`botzin_sim_create`]'s three documents plus the client id this peer plays. The

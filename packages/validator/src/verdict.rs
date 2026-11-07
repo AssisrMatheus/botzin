@@ -1,0 +1,184 @@
+//! What a re-simulation decides: the verdict, its tick and its reason (ADR 0020, Decision 4).
+
+use core::fmt;
+
+/// A document a replay names.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum DocKind {
+    /// The content pack.
+    Content,
+    /// The terrain.
+    Terrain,
+    /// The shape blob.
+    Shapes,
+}
+
+impl DocKind {
+    /// The name used in reports and in the replay header.
+    #[must_use]
+    pub const fn name(self) -> &'static str {
+        match self {
+            Self::Content => "content",
+            Self::Terrain => "terrain",
+            Self::Shapes => "shapes",
+        }
+    }
+
+    /// Every kind, in the order the validator checks them.
+    pub const ALL: [Self; 3] = [Self::Content, Self::Terrain, Self::Shapes];
+}
+
+/// Why a replay is invalid.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub enum Reason {
+    /// The file is not a replay of this format (what part is wrong).
+    Malformed(&'static str),
+    /// The replay stopped recording at a cap: it is not a whole match.
+    Capped,
+    /// The replay carries signatures, which this validator cannot verify yet (ADR 0020 row E); it never accepts a
+    /// signature it did not check.
+    SignaturesUnverifiable,
+    /// The replay names a sim build other than the one this engine is.
+    UnknownSimBuild,
+    /// The replay names a document hash the validator holds no derived document for.
+    UnknownDocument(DocKind),
+    /// The derived document the validator holds does not match its own manifest hash.
+    CorruptDocument(DocKind),
+    /// The header contradicts the setup or the sim (which field).
+    HeaderMismatch(&'static str),
+    /// The sim refused to start the match (its error code).
+    StartRefused(u32),
+    /// The sim refused a tick (its error code).
+    TickRefused(u32),
+    /// A client's inputs digest at a checkpoint differs from the one recomputed from the recorded inputs.
+    DigestMismatch {
+        /// The client whose inputs differ.
+        client: u8,
+    },
+    /// The state hash at a checkpoint differs from the re-simulation's.
+    HashMismatch {
+        /// The hash in the replay.
+        recorded: u64,
+        /// The hash the validator's own sim computed.
+        simulated: u64,
+    },
+}
+
+impl Reason {
+    /// A stable number for the WebAssembly entry: 1 malformed, 2 capped, 3 signatures, 4 sim build, 5 unknown
+    /// document, 6 corrupt document, 7 header, 8 start refused, 9 tick refused, 10 digest, 11 hash.
+    #[must_use]
+    pub const fn code(&self) -> u32 {
+        match self {
+            Self::Malformed(_) => 1,
+            Self::Capped => 2,
+            Self::SignaturesUnverifiable => 3,
+            Self::UnknownSimBuild => 4,
+            Self::UnknownDocument(_) => 5,
+            Self::CorruptDocument(_) => 6,
+            Self::HeaderMismatch(_) => 7,
+            Self::StartRefused(_) => 8,
+            Self::TickRefused(_) => 9,
+            Self::DigestMismatch { .. } => 10,
+            Self::HashMismatch { .. } => 11,
+        }
+    }
+}
+
+impl fmt::Display for Reason {
+    /// One line: the reason's name and its detail.
+    fn fmt(&self, out: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Malformed(part) => write!(out, "malformed replay: {part}"),
+            Self::Capped => write!(out, "replay hit a recording cap"),
+            Self::SignaturesUnverifiable => write!(out, "replay carries signatures (unverifiable)"),
+            Self::UnknownSimBuild => write!(out, "unknown sim build"),
+            Self::UnknownDocument(kind) => write!(out, "unknown {} document", kind.name()),
+            Self::CorruptDocument(kind) => write!(out, "corrupt {} document", kind.name()),
+            Self::HeaderMismatch(field) => write!(out, "header disagrees with the match: {field}"),
+            Self::StartRefused(code) => write!(out, "sim refused the match (code {code})"),
+            Self::TickRefused(code) => write!(out, "sim refused the tick (code {code})"),
+            Self::DigestMismatch { client } => {
+                write!(out, "inputs digest of client {client} differs")
+            }
+            Self::HashMismatch {
+                recorded,
+                simulated,
+            } => write!(
+                out,
+                "state hash differs: recorded {recorded:#018x}, simulated {simulated:#018x}"
+            ),
+        }
+    }
+}
+
+/// The result of a valid match, from the validator's own final state (ADR 0020 Decision 4, step 6).
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct Outcome {
+    /// Ticks re-simulated.
+    pub ticks: u32,
+    /// The state hash after the last tick.
+    pub final_hash: u64,
+    /// The winning team, when the engine can read its state and the match has one.
+    pub winner_team: Option<u8>,
+    /// `(client id, score)` per client, when the engine can read its state; empty otherwise.
+    pub scores: Vec<(u8, i32)>,
+}
+
+/// The verdict on a replay.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub enum Verdict {
+    /// Every checkpoint reproduced.
+    Valid(Outcome),
+    /// The first failure: the tick it was found at (0 before the first tick) and why.
+    Invalid {
+        /// Where the replay first fails: the checkpoint tick for a digest or hash, the tick the sim refused,
+        /// else 0.
+        tick: u32,
+        /// Why.
+        reason: Reason,
+    },
+}
+
+impl Verdict {
+    /// The verdict's code for the WebAssembly entry: 0 valid, else [`Reason::code`].
+    #[must_use]
+    pub const fn code(&self) -> u32 {
+        match self {
+            Self::Valid(_) => 0,
+            Self::Invalid { reason, .. } => reason.code(),
+        }
+    }
+
+    /// The tick of an invalid verdict, the tick count of a valid one.
+    #[must_use]
+    pub const fn tick(&self) -> u32 {
+        match self {
+            Self::Valid(outcome) => outcome.ticks,
+            Self::Invalid { tick, .. } => *tick,
+        }
+    }
+}
+
+impl fmt::Display for Verdict {
+    /// One line: `VALID ...` or `INVALID tick=<n> <reason>`.
+    fn fmt(&self, out: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Valid(outcome) => {
+                write!(
+                    out,
+                    "VALID ticks={} final_hash={:#018x}",
+                    outcome.ticks, outcome.final_hash
+                )?;
+                if let Some(team) = outcome.winner_team {
+                    write!(out, " winner_team={team}")?;
+                }
+                for (client, score) in &outcome.scores {
+                    write!(out, " score[{client}]={score}")?;
+                }
+                Ok(())
+            }
+            Self::Invalid { tick, reason } => write!(out, "INVALID tick={tick} {reason}"),
+        }
+    }
+}

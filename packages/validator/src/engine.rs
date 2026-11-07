@@ -1,0 +1,265 @@
+//! The simulation a re-simulation runs: one trait, two engines.
+//!
+//! - [`NativeEngine`] links the sim crate (`botzin_sim::ffi::Session`) and ticks it in place; the
+//!   `.wasm` validator entry is this engine compiled to WebAssembly, so its build id is the hash of the shipped
+//!   sim `.wasm` it was built with ([`BUILD_ID`]).
+//! - `WasmEngine` (`host.rs`, host builds only) loads the shipped sim `.wasm` itself, named by its hash, and
+//!   drives its exports (`botzin_sim_*`), including `botzin_sim_state_hash`.
+//!
+//! Both are driven the same way by [`crate::validate::validate`]: `create`, then one `step` per tick and a
+//! `state_hash` at each checkpoint. A step allocates nothing on the validator's side: the inputs are written
+//! into storage reserved up front.
+
+use botzin_game_schema::input::{ClientInput, TickInputs};
+use botzin_sim::ffi::Session;
+
+use crate::docs::Documents;
+use crate::verdict::Outcome;
+
+/// The build id of the sim compiled into this validator: the `SHA-256` of the shipped `botzin_sim.wasm`, computed
+/// by `build.rs` (`unset` when `packages/sim/dist/botzin_sim.wasm` did not exist, which no replay names).
+pub const BUILD_ID: &str = env!("BOTZIN_SIM_BUILD");
+
+/// A simulation a replay can be re-run on.
+pub trait Engine {
+    /// The hash that names this sim build; a replay's `header.build.sim` must equal it.
+    fn build_id(&self) -> &str;
+
+    /// Starts the match from the derived documents and the setup JSON.
+    ///
+    /// # Errors
+    ///
+    /// The sim's creation error code.
+    fn create(&mut self, docs: &Documents<'_>, setup: &[u8]) -> Result<(), u32>;
+
+    /// Milliseconds per tick of the content, 0 before [`Engine::create`].
+    fn tick_ms(&mut self) -> u32;
+
+    /// Advances to tick `tick` with both clients' inputs (in client order).
+    ///
+    /// # Errors
+    ///
+    /// The sim's error code.
+    fn step(&mut self, tick: u32, inputs: &[ClientInput; 2]) -> Result<(), u32>;
+
+    /// The desync hash of the latest state.
+    fn state_hash(&mut self) -> u64;
+
+    /// The match result from the engine's own state, when it can read it.
+    fn outcome(&mut self, ticks: u32) -> Outcome;
+}
+
+/// The sim linked into this binary.
+pub struct NativeEngine {
+    /// The build id replays must name.
+    build: String,
+    /// The match, once created.
+    session: Option<Session>,
+    /// The inputs of the next tick, reused every tick.
+    scratch: TickInputs,
+}
+
+impl core::fmt::Debug for NativeEngine {
+    /// The build id only.
+    fn fmt(&self, out: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        out.debug_struct("NativeEngine")
+            .field("build", &self.build)
+            .finish_non_exhaustive()
+    }
+}
+
+impl NativeEngine {
+    /// An engine whose build id is `build`.
+    #[must_use]
+    pub fn new(build: &str) -> Self {
+        let neutral = |client_id| ClientInput {
+            client_id,
+            axes: [0.0; 3],
+            yaw: 0.0,
+            pitch: 0.0,
+            fire: false,
+            jump: false,
+            equip_slot: None,
+        };
+
+        Self {
+            build: build.to_owned(),
+            session: None,
+            scratch: TickInputs {
+                tick: 0,
+                inputs: vec![neutral(0), neutral(1)],
+            },
+        }
+    }
+
+    /// The engine the `.wasm` entry uses: [`BUILD_ID`].
+    #[must_use]
+    pub fn embedded() -> Self {
+        Self::new(BUILD_ID)
+    }
+}
+
+impl Engine for NativeEngine {
+    /// The id given to [`NativeEngine::new`].
+    fn build_id(&self) -> &str {
+        &self.build
+    }
+
+    /// Builds a [`Session`] over the documents.
+    fn create(&mut self, docs: &Documents<'_>, setup: &[u8]) -> Result<(), u32> {
+        let session = Session::create_with_shapes(docs.content, docs.terrain, setup, docs.shapes);
+
+        match session.error() {
+            0 => {
+                self.session = Some(session);
+                Ok(())
+            }
+            code => Err(code),
+        }
+    }
+
+    /// The content's tick length.
+    fn tick_ms(&mut self) -> u32 {
+        self.session.as_ref().map_or(0, Session::tick_ms)
+    }
+
+    /// One in-place tick ([`Session::replay_step`]); allocates nothing once warm.
+    fn step(&mut self, tick: u32, inputs: &[ClientInput; 2]) -> Result<(), u32> {
+        let Some(session) = self.session.as_mut() else {
+            return Err(9);
+        };
+
+        self.scratch.tick = tick;
+        for (slot, input) in self.scratch.inputs.iter_mut().zip(inputs) {
+            *slot = *input;
+        }
+        match session.replay_step(&self.scratch) {
+            0 => Ok(()),
+            code => Err(code),
+        }
+    }
+
+    /// [`Session::state_hash`].
+    fn state_hash(&mut self) -> u64 {
+        self.session.as_ref().map_or(0, Session::state_hash)
+    }
+
+    /// The winner and the scores of the final state.
+    fn outcome(&mut self, ticks: u32) -> Outcome {
+        let final_hash = self.state_hash();
+        let state = self.session.as_ref().and_then(Session::state);
+
+        Outcome {
+            ticks,
+            final_hash,
+            winner_team: state.and_then(|state| state.winner_team),
+            scores: state.map_or_else(Vec::new, |state| {
+                state
+                    .clients
+                    .iter()
+                    .map(|client| (client.id, client.score))
+                    .collect()
+            }),
+        }
+    }
+}
+
+/// The most bytes one tick's inputs take in [`encode_inputs`].
+pub const INPUT_BYTES: usize = 256;
+
+/// A writer over a fixed buffer; it never grows, and a write past the end is a no-op that flags overflow.
+struct Out<'a> {
+    /// The buffer.
+    buffer: &'a mut [u8; INPUT_BYTES],
+    /// Bytes written.
+    len: usize,
+    /// A write did not fit.
+    overflow: bool,
+}
+
+impl Out<'_> {
+    /// Appends bytes.
+    fn put(&mut self, bytes: &[u8]) {
+        let end = self.len + bytes.len();
+
+        match self.buffer.get_mut(self.len..end) {
+            Some(target) => {
+                target.copy_from_slice(bytes);
+                self.len = end;
+            }
+            None => self.overflow = true,
+        }
+    }
+
+    /// A string of up to 31 bytes (`fixstr`).
+    fn text(&mut self, text: &str) {
+        let length = u8::try_from(text.len()).unwrap_or(0);
+
+        self.put(&[0xa0 | length]);
+        self.put(text.as_bytes());
+    }
+
+    /// A float32 as the float64 with the same value.
+    fn float(&mut self, number: f32) {
+        self.put(&[0xcb]);
+        self.put(&f64::from(number).to_be_bytes());
+    }
+
+    /// An unsigned byte.
+    fn byte(&mut self, number: u8) {
+        self.put(&[0xcc, number]);
+    }
+
+    /// A boolean.
+    fn flag(&mut self, flag: bool) {
+        self.put(&[if flag { 0xc3 } else { 0xc2 }]);
+    }
+}
+
+/// Writes one tick's `TickInputs` (`{ tick, inputs: [ { clientId, axes, yaw, pitch, fire, jump, equipSlot } ... ] }`,
+/// `botzin-input-codec`) as `MessagePack` into `buffer` without allocating; returns the length, or `None` when
+/// it does not fit. Floats are always written as `float64`, which the sim's decoder accepts for any value the
+/// codec would shrink to an integer.
+#[must_use]
+pub fn encode_inputs(
+    tick: u32,
+    inputs: &[ClientInput; 2],
+    buffer: &mut [u8; INPUT_BYTES],
+) -> Option<usize> {
+    let mut out = Out {
+        buffer,
+        len: 0,
+        overflow: false,
+    };
+
+    out.put(&[0x82]);
+    out.text("tick");
+    out.put(&[0xce]);
+    out.put(&tick.to_be_bytes());
+    out.text("inputs");
+    out.put(&[0x92]);
+    for input in inputs {
+        out.put(&[0x87]);
+        out.text("clientId");
+        out.byte(input.client_id);
+        out.text("axes");
+        out.put(&[0x93]);
+        for axis in input.axes {
+            out.float(axis);
+        }
+        out.text("yaw");
+        out.float(input.yaw);
+        out.text("pitch");
+        out.float(input.pitch);
+        out.text("fire");
+        out.flag(input.fire);
+        out.text("jump");
+        out.flag(input.jump);
+        out.text("equipSlot");
+        match input.equip_slot {
+            Some(slot) => out.byte(slot),
+            None => out.put(&[0xc0]),
+        }
+    }
+    (!out.overflow).then_some(out.len)
+}

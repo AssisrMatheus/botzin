@@ -1,0 +1,461 @@
+//! Oracle tests for T-135 (ADR 0020, Decision 7, row C), over synthetic documents (no original file): the derived
+//! documents read as the originals do, the validator accepts both peers' replays, rejects every case of the tamper
+//! set with the exact verdict and tick, and its own loop allocates nothing. Native only: the sim itself runs under
+//! WebAssembly in `botzin-sim`'s own tests and in the `.wasm` validator's Bun test.
+
+#![cfg(not(target_arch = "wasm32"))]
+
+use std::sync::OnceLock;
+
+use allocation_counter::measure;
+use botzin_dts_collision::fixture::BoxShape;
+use botzin_game_schema::input::ClientInput;
+use botzin_validator::docs::{Documents, Manifest};
+use botzin_validator::engine::{Engine, NativeEngine};
+use botzin_validator::replay::decode_replay;
+use botzin_validator::validate::{resimulate, validate};
+use botzin_validator::verdict::{DocKind, Outcome, Reason, Verdict};
+
+use crate::docs::{Derived, Originals, derive};
+use crate::record::{Recorded, record};
+use crate::synthetic;
+use crate::tamper::{Case, tamper_set};
+use crate::terrain::derive_terrain;
+use crate::verify::{verify_shape, verify_terrain};
+
+/// The build id the synthetic replays name.
+const BUILD: &str = "native-test";
+/// Ticks of the recorded match: enough turns for an aimed run and a shot.
+const TICKS: u32 = 4000;
+
+/// A recorded synthetic match.
+struct World {
+    /// The documents the peers played with.
+    originals: Originals,
+    /// What the validator holds.
+    derived: Derived,
+    /// The match.
+    recorded: Recorded,
+    /// The tamper set built from peer 0's replay.
+    cases: Vec<Case>,
+}
+
+/// The match, recorded once for every test.
+fn world() -> &'static World {
+    static WORLD: OnceLock<World> = OnceLock::new();
+
+    WORLD.get_or_init(|| {
+        let originals = synthetic::originals().unwrap();
+        let derived = derive(&originals).unwrap();
+        let recorded = record(&originals, BUILD, [2, 3], TICKS).unwrap();
+        let cases = tamper_set(recorded.replays.first().unwrap()).unwrap();
+
+        World {
+            originals,
+            derived,
+            recorded,
+            cases,
+        }
+    })
+}
+
+/// The derived documents a case validates against: a copy with its one corrupted byte flipped, if it has one.
+struct Held {
+    /// The content pack.
+    content: Vec<u8>,
+    /// The terrain.
+    terrain: Vec<u8>,
+    /// The shapes.
+    shapes: Vec<u8>,
+}
+
+impl Held {
+    /// Borrows the three documents.
+    fn documents(&self) -> Documents<'_> {
+        Documents {
+            content: &self.content,
+            terrain: &self.terrain,
+            shapes: &self.shapes,
+        }
+    }
+}
+
+/// Copies the derived documents and flips the byte `case` corrupts.
+fn held_documents(derived: &Derived, case: &Case) -> Held {
+    let mut held = Held {
+        content: derived.content.clone(),
+        terrain: derived.terrain.clone(),
+        shapes: derived.shapes.clone(),
+    };
+
+    if let Some(corruption) = case.corruption {
+        let bytes = match corruption.doc {
+            DocKind::Content => &mut held.content,
+            DocKind::Terrain => &mut held.terrain,
+            DocKind::Shapes => &mut held.shapes,
+        };
+        let at = corruption.offset % bytes.len();
+
+        bytes[at] ^= 0x01;
+    }
+    held
+}
+
+/// Validates `replay` over `derived` documents on a fresh native engine.
+fn run(manifest: &Manifest, docs: &Documents<'_>, replay: &[u8]) -> Verdict {
+    validate(&mut NativeEngine::new(BUILD), manifest, docs, replay)
+}
+
+#[test]
+/// The derived terrain keeps every height and drops everything else, for a terrain that is not flat.
+fn the_derived_terrain_keeps_the_heights_only() {
+    let mut original = synthetic::terrain();
+
+    for (index, height) in original[1..=256 * 256 * 2]
+        .as_chunks_mut::<2>()
+        .0
+        .iter_mut()
+        .enumerate()
+    {
+        height.copy_from_slice(&u16::try_from((index * 37) % 3000).unwrap().to_le_bytes());
+    }
+    let derived = derive_terrain(&original).unwrap();
+
+    assert_eq!(verify_terrain(&original, &derived).unwrap(), 256 * 256);
+    assert_eq!(derived.len(), 196_625);
+    assert!(derived.len() < original.len(), "{} bytes", derived.len());
+}
+
+#[test]
+/// A derived shape builds the same hulls as the original, plane for plane, for strips and lists, an offset node and
+/// a rotated one.
+fn a_derived_shape_builds_the_same_hulls() {
+    for (strips, rotation, translation) in [
+        (true, [0, 0, 0, 32767], [0.0, 0.0, 0.0]),
+        (false, [0, 0, 0, 32767], [3.0, -2.0, 1.5]),
+        (true, [0, 0, 23170, 23170], [0.5, 0.25, -1.0]),
+    ] {
+        let mut shape = BoxShape::new([-1.5, -2.0, 0.0], [2.5, 1.0, 4.0]);
+
+        shape.strips = strips;
+        shape.rotation = rotation;
+        shape.translation = translation;
+        let original = shape.bytes();
+        let derived = crate::dts::derive_shape(&original).unwrap();
+
+        assert!(verify_shape(&original, &derived).unwrap() >= 6);
+    }
+}
+
+#[test]
+/// A damaged or foreign file is refused, not passed through.
+fn the_derivation_refuses_bad_files() {
+    let shape = BoxShape::new([0.0; 3], [1.0; 3]).bytes();
+
+    assert!(crate::dts::derive_shape(&shape[..shape.len() / 2]).is_err());
+    assert!(crate::dts::derive_shape(&[1, 2, 3]).is_err());
+    assert!(derive_terrain(&[3, 0, 0]).is_err());
+}
+
+#[test]
+/// Row C, accept: both peers' replays are valid, with the result from the validator's own final state, and the
+/// final hash is the one the peers confirmed.
+fn row_c_accepts_both_peers_replays() {
+    let world = world();
+    let docs = Documents {
+        content: &world.derived.content,
+        terrain: &world.derived.terrain,
+        shapes: &world.derived.shapes,
+    };
+
+    for (replay, hashes) in world.recorded.replays.iter().zip(&world.recorded.hashes) {
+        let verdict = run(&world.derived.manifest, &docs, replay);
+        let Verdict::Valid(outcome) = verdict else {
+            panic!("{verdict}");
+        };
+
+        assert_eq!(outcome.ticks, TICKS);
+        assert_eq!(Some(&outcome.final_hash), hashes.last());
+        assert_eq!(outcome.scores.len(), 2);
+    }
+    assert_eq!(world.recorded.hashes.first(), world.recorded.hashes.get(1));
+}
+
+#[test]
+/// Row C, reject: every case of the tamper set gets its exact verdict and tick.
+fn row_c_rejects_the_tamper_set_with_the_exact_verdict_and_tick() {
+    let world = world();
+
+    // 4000 ticks end 10 ticks after a checkpoint: the tail case must exist.
+    assert!(
+        world
+            .cases
+            .iter()
+            .any(|case| case.name == "tail-input-added")
+    );
+    assert!(world.cases.len() >= 13);
+    for case in &world.cases {
+        let held = held_documents(&world.derived, case);
+        let docs = held.documents();
+        let verdict = run(&world.derived.manifest, &docs, &case.replay);
+
+        assert_eq!(verdict.code(), case.code, "{}: {verdict}", case.name);
+        assert_eq!(verdict.tick(), case.tick, "{}: {verdict}", case.name);
+    }
+}
+
+#[test]
+/// The named verdicts carry their detail: which client, which document, which hashes.
+fn the_verdicts_name_their_reason() {
+    let world = world();
+    let docs = Documents {
+        content: &world.derived.content,
+        terrain: &world.derived.terrain,
+        shapes: &world.derived.shapes,
+    };
+    let by_name = |name: &str| world.cases.iter().find(|case| case.name == name).unwrap();
+    let verdict = |name: &str| run(&world.derived.manifest, &docs, &by_name(name).replay);
+    let original = decode_replay(world.recorded.replays.first().unwrap()).unwrap();
+    let flipped_at = by_name("one-hash-flipped").tick;
+    let chunk = original
+        .chunks
+        .iter()
+        .find(|chunk| chunk.tick == flipped_at)
+        .unwrap();
+
+    assert_eq!(
+        verdict("one-hash-flipped"),
+        Verdict::Invalid {
+            tick: flipped_at,
+            reason: Reason::HashMismatch {
+                recorded: chunk.hash ^ 1,
+                simulated: chunk.hash
+            }
+        }
+    );
+    assert!(matches!(
+        verdict("one-input-changed"),
+        Verdict::Invalid {
+            reason: Reason::DigestMismatch { client: 0 | 1 },
+            ..
+        }
+    ));
+    assert!(matches!(
+        verdict("header-terrain-hash-changed"),
+        Verdict::Invalid {
+            tick: 0,
+            reason: Reason::UnknownDocument(DocKind::Terrain)
+        }
+    ));
+    assert!(matches!(
+        verdict("one-digest-flipped"),
+        Verdict::Invalid {
+            reason: Reason::DigestMismatch { client: 1 },
+            ..
+        }
+    ));
+}
+
+#[test]
+/// A replay for another tick length, or a manifest that does not match the replay, never validates.
+fn a_replay_for_other_documents_is_refused() {
+    let world = world();
+    let docs = Documents {
+        content: &world.derived.content,
+        terrain: &world.derived.terrain,
+        shapes: &world.derived.shapes,
+    };
+    let mut manifest = world.derived.manifest.clone();
+
+    manifest.shapes.source_sha256 = "f".repeat(64);
+    assert!(matches!(
+        run(&manifest, &docs, world.recorded.replays.first().unwrap()),
+        Verdict::Invalid {
+            tick: 0,
+            reason: Reason::UnknownDocument(DocKind::Shapes)
+        }
+    ));
+    assert!(Manifest::parse(b"{}").is_err());
+    assert!(Manifest::parse(world.derived.manifest.to_json().unwrap().as_bytes()).is_ok());
+    assert_eq!(world.originals.content, world.derived.content);
+}
+
+/// An engine that does nothing and reports the recorded hashes, to isolate the validator's own allocations.
+struct Stub<'a> {
+    /// The checkpoint hashes of the replay, by checkpoint.
+    hashes: &'a [u64],
+    /// The ticks stepped.
+    ticks: u32,
+    /// Checkpoints read so far.
+    reads: usize,
+}
+
+impl Engine for Stub<'_> {
+    /// The id.
+    fn build_id(&self) -> &str {
+        BUILD
+    }
+
+    /// Nothing to create.
+    fn create(&mut self, _docs: &Documents<'_>, _setup: &[u8]) -> Result<(), u32> {
+        Ok(())
+    }
+
+    /// The content's tick length.
+    fn tick_ms(&mut self) -> u32 {
+        32
+    }
+
+    /// Counts the tick.
+    fn step(&mut self, tick: u32, _inputs: &[ClientInput; 2]) -> Result<(), u32> {
+        self.ticks = tick;
+        Ok(())
+    }
+
+    /// The recorded hash of the checkpoint just reached.
+    fn state_hash(&mut self) -> u64 {
+        let hash = self.hashes.get(self.reads).copied().unwrap();
+
+        self.reads += 1;
+        hash
+    }
+
+    /// Nothing to read.
+    fn outcome(&mut self, ticks: u32) -> Outcome {
+        Outcome {
+            ticks,
+            final_hash: 0,
+            winner_team: None,
+            scores: Vec::new(),
+        }
+    }
+}
+
+#[test]
+#[expect(
+    clippy::print_stdout,
+    reason = "the allocation counts are part of the oracle's report"
+)]
+/// MEMORY: the validator's own re-simulation loop (input cursors, digests, checkpoints) allocates nothing, and the
+/// native sim step allocates nothing once warm.
+fn the_resimulation_loop_allocates_nothing() {
+    let world = world();
+    let replay = decode_replay(world.recorded.replays.first().unwrap()).unwrap();
+    let hashes: Vec<u64> = replay.chunks.iter().map(|chunk| chunk.hash).collect();
+    let mut stub = Stub {
+        hashes: &hashes,
+        ticks: 0,
+        reads: 0,
+    };
+    let mut result = Ok(());
+    let measured = measure(|| result = resimulate(&mut stub, &replay));
+
+    // The stub cannot reproduce the digests' inputs check: it is the real digests that are compared, so the
+    // loop must run to the end.
+    assert!(result.is_ok(), "{result:?}");
+    println!(
+        "validator loop over {TICKS} ticks: {} allocations",
+        measured.count_total
+    );
+    assert_eq!(measured.count_total, 0);
+
+    let docs = Documents {
+        content: &world.derived.content,
+        terrain: &world.derived.terrain,
+        shapes: &world.derived.shapes,
+    };
+    let mut engine = NativeEngine::new(BUILD);
+
+    engine.create(&docs, replay.setup.as_bytes()).unwrap();
+    let measured = measure(|| result = resimulate(&mut engine, &replay));
+
+    assert!(result.is_ok(), "{result:?}");
+    println!(
+        "validator loop with the native sim over {TICKS} ticks (cold session): {} allocations",
+        measured.count_total
+    );
+    assert!(measured.count_total < u64::from(TICKS) / 100);
+}
+
+/// The shipped sim module, built by `pnpm --filter @botzin/sim build`.
+fn sim_wasm() -> Vec<u8> {
+    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../packages/sim/dist/botzin_sim.wasm");
+
+    std::fs::read(&path).unwrap_or_else(|error| {
+        panic!(
+            "{}: {error} (run `pnpm --filter @botzin/sim build`)",
+            path.display()
+        )
+    })
+}
+
+#[test]
+/// Row C on the shipped sim `.wasm`, run by `wasmtime` and named by its hash: the replay recorded by `.wasm` peers
+/// (as in the browser) validates, the tamper set gets the same exact verdicts and
+/// ticks, and a module that is not the one the replay names is an unknown build.
+fn row_c_runs_the_shipped_sim_wasm_by_hash() {
+    use botzin_validator::host::{WasmEngine, WasmModule};
+
+    let wasm = sim_wasm();
+    let module = WasmModule::compile(&wasm).unwrap();
+    let world = world();
+    let recorded = crate::record::record_wasm(&world.originals, &wasm, [2, 3], TICKS).unwrap();
+    let cases = tamper_set(recorded.replays.first().unwrap()).unwrap();
+
+    for replay in &recorded.replays {
+        let docs = Documents {
+            content: &world.derived.content,
+            terrain: &world.derived.terrain,
+            shapes: &world.derived.shapes,
+        };
+        let verdict = validate(
+            &mut WasmEngine::instantiate(&module).unwrap(),
+            &world.derived.manifest,
+            &docs,
+            replay,
+        );
+        let Verdict::Valid(outcome) = verdict else {
+            panic!("{verdict}");
+        };
+
+        assert_eq!(outcome.ticks, TICKS);
+        assert_eq!(
+            Some(&outcome.final_hash),
+            recorded.hashes.first().and_then(|hashes| hashes.last())
+        );
+    }
+    for case in &cases {
+        let held = held_documents(&world.derived, case);
+        let docs = held.documents();
+        let verdict = validate(
+            &mut WasmEngine::instantiate(&module).unwrap(),
+            &world.derived.manifest,
+            &docs,
+            &case.replay,
+        );
+
+        assert_eq!(verdict.code(), case.code, "{}: {verdict}", case.name);
+        assert_eq!(verdict.tick(), case.tick, "{}: {verdict}", case.name);
+    }
+    // One byte of the module changed (inside the data at the end): the module no longer has the hash the replay names.
+    let mut altered = wasm.clone();
+    let last = altered.len() - 9;
+
+    altered[last] ^= 0x01;
+    if let Ok(mut engine) = WasmEngine::new(&altered) {
+        let docs = Documents {
+            content: &world.derived.content,
+            terrain: &world.derived.terrain,
+            shapes: &world.derived.shapes,
+        };
+        let verdict = validate(
+            &mut engine,
+            &world.derived.manifest,
+            &docs,
+            recorded.replays.first().unwrap(),
+        );
+
+        assert_eq!(verdict.code(), Reason::UnknownSimBuild.code(), "{verdict}");
+    }
+}

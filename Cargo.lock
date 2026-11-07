@@ -335,8 +335,31 @@ dependencies = [
  "rmpv",
  "serde",
  "serde_json",
+ "sha2",
  "thiserror",
  "wasm-bindgen-test",
+]
+
+[[package]]
+name = "botzin-sim-derive"
+version = "0.1.0"
+dependencies = [
+ "allocation-counter",
+ "botzin-codec-rs",
+ "botzin-dts-collision",
+ "botzin-game-schema",
+ "botzin-input-codec",
+ "botzin-log-rs",
+ "botzin-sim",
+ "botzin-snapshot",
+ "botzin-terrain",
+ "botzin-validator",
+ "rmpv",
+ "serde_json",
+ "sha2",
+ "thiserror",
+ "wasm-bindgen-test",
+ "wasmtime",
 ]
 
 [[package]]
@@ -366,6 +389,23 @@ version = "0.1.0"
 dependencies = [
  "sha2",
  "thiserror",
+]
+
+[[package]]
+name = "botzin-validator"
+version = "0.1.0"
+dependencies = [
+ "botzin-codec-rs",
+ "botzin-game-schema",
+ "botzin-input-codec",
+ "botzin-log-rs",
+ "botzin-sim",
+ "rmpv",
+ "serde",
+ "serde_json",
+ "sha2",
+ "wasm-bindgen-test",
+ "wasmtime",
 ]
 
 [[package]]

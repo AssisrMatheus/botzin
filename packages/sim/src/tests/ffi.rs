@@ -13,7 +13,7 @@ use super::harness::TICK_MS;
 use crate::ffi::{
     Session, botzin_sim_alloc, botzin_sim_create, botzin_sim_dealloc, botzin_sim_error,
     botzin_sim_free, botzin_sim_snapshot, botzin_sim_snapshot_len, botzin_sim_snapshot_ptr,
-    botzin_sim_step, botzin_sim_tick, botzin_sim_tick_ms,
+    botzin_sim_state_hash, botzin_sim_step, botzin_sim_tick, botzin_sim_tick_ms,
 };
 
 /// The MVP content document.
@@ -389,4 +389,62 @@ fn the_c_abi_round_trips() {
     );
     // SAFETY: `handle` is live and not used afterwards.
     unsafe { botzin_sim_free(handle) };
+}
+
+#[test]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+#[expect(
+    unsafe_code,
+    reason = "the test drives the unsafe C ABI the way the shell does"
+)]
+/// T-135: `botzin_sim_state_hash` is the state's desync hash, a null handle reads 0, and the re-simulator's in-place
+/// step (`Session::replay_step`) reaches the same state and hash as the shell's `step` with the same inputs.
+fn the_state_hash_export_matches_both_steps() {
+    let mut shell = session();
+    let mut replay = session();
+    let handle = Box::into_raw(Box::new(session()));
+
+    for tick in 1..=40_u32 {
+        let inputs = TickInputs {
+            tick,
+            inputs: vec![
+                ClientInput {
+                    client_id: 0,
+                    axes: [0.0, if tick % 7 < 3 { 1.0 } else { 0.0 }, 0.0],
+                    yaw: 0.0,
+                    pitch: 0.0,
+                    fire: tick % 5 == 0,
+                    jump: false,
+                    equip_slot: None,
+                },
+                ClientInput {
+                    client_id: 1,
+                    axes: [0.0; 3],
+                    yaw: 0.0,
+                    pitch: 0.0,
+                    fire: false,
+                    jump: false,
+                    equip_slot: None,
+                },
+            ],
+        };
+
+        assert_eq!(
+            shell.step(&encode_tick_inputs(&inputs).unwrap()),
+            0,
+            "tick {tick}"
+        );
+        assert_eq!(replay.replay_step(&inputs), 0, "tick {tick}");
+        assert_eq!(replay.state_hash(), shell.state_hash(), "tick {tick}");
+    }
+    assert_eq!(shell.state(), replay.state());
+    // SAFETY: a null handle is allowed and reads 0.
+    assert_eq!(unsafe { botzin_sim_state_hash(core::ptr::null_mut()) }, 0);
+    // SAFETY: `handle` is a live `Session` made above; the pointer is cast to the opaque handle the exports take.
+    let fresh = unsafe { botzin_sim_state_hash(handle.cast()) };
+
+    assert_eq!(fresh, session().state_hash());
+    assert_ne!(fresh, shell.state_hash());
+    // SAFETY: `handle` came from `Box::into_raw` above and is not used again.
+    drop(unsafe { Box::from_raw(handle) });
 }

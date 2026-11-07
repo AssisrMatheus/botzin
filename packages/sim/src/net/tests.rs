@@ -21,9 +21,9 @@ use crate::world::MissionAreaWorld;
 /// The MVP content fixture.
 const CONTENT: &str = include_str!("../../../game-schema/fixtures/content.mvp.json");
 /// Milliseconds per tick of the content.
-const TICK_MS: u32 = 32;
+pub(super) const TICK_MS: u32 = 32;
 /// The stub flight the shell uses.
-const FLIGHT: FixedFlight = FixedFlight { flight_ms: 1500 };
+pub(super) const FLIGHT: FixedFlight = FixedFlight { flight_ms: 1500 };
 
 /// The parsed content.
 fn content() -> ContentPack {
@@ -31,17 +31,17 @@ fn content() -> ContentPack {
 }
 
 /// Everything a match needs except the sessions.
-struct Fixture {
+pub(super) struct Fixture {
     /// The content.
-    content: ContentPack,
+    pub(super) content: ContentPack,
     /// The static world.
-    world: MissionAreaWorld,
+    pub(super) world: MissionAreaWorld,
     /// The state at tick 0.
-    initial: MatchState,
+    pub(super) initial: MatchState,
 }
 
 /// A two-client match on `world_1`.
-fn fixture() -> Fixture {
+pub(super) fn fixture() -> Fixture {
     let content = content();
     let map = &content.maps["world_1"];
     let world = MissionAreaWorld::new(map.mission_area);
@@ -111,7 +111,7 @@ fn sample(client: u8, state: &MatchState, equip: bool) -> ClientInput {
 }
 
 /// A link: latency, jitter, loss and reordering, from a fixed seed.
-struct Wire {
+pub(super) struct Wire {
     /// `(deliver at, to peer, bytes)`.
     queue: Vec<(u32, usize, Vec<u8>)>,
     /// A xorshift state.
@@ -126,7 +126,7 @@ struct Wire {
 
 impl Wire {
     /// A link with the given profile.
-    fn new(base: u32, jitter: u32, loss: u32) -> Self {
+    pub(super) fn new(base: u32, jitter: u32, loss: u32) -> Self {
         Self {
             queue: Vec::new(),
             rng: 0x9e37_79b9_7f4a_7c15,
@@ -170,14 +170,28 @@ impl Wire {
 }
 
 /// What a run produced.
-struct Run {
+pub(super) struct Run {
     /// The two sessions.
-    peers: [NetSession; 2],
+    pub(super) peers: [NetSession; 2],
 }
 
 /// Runs two peers to `target` ticks over `wire`, each peer's clock starting `phase` ms after the first, and lets
 /// them settle on the same confirmed tick. `hitch` freezes peer 0's simulation (not its link) between two times.
 fn run(fixture: &Fixture, wire: &mut Wire, target: u32, phase: [u32; 2], equip: bool) -> Run {
+    run_with(fixture, wire, target, phase, &mut |_, client, state| {
+        sample(client, state, equip)
+    })
+}
+
+/// Like [`run`], with the local input of each peer (its index, client id and state) from `sampler`. Every peer
+/// records a replay from the start (T-134).
+pub(super) fn run_with(
+    fixture: &Fixture,
+    wire: &mut Wire,
+    target: u32,
+    phase: [u32; 2],
+    sampler: &mut dyn FnMut(usize, u8, &MatchState) -> ClientInput,
+) -> Run {
     let mut peers = [
         NetSession::new(&fixture.initial, 0, TICK_MS).unwrap(),
         NetSession::new(&fixture.initial, 1, TICK_MS).unwrap(),
@@ -189,8 +203,21 @@ fn run(fixture: &Fixture, wire: &mut Wire, target: u32, phase: [u32; 2], equip: 
 
     for peer in &mut peers {
         peer.set_limit(Some(target));
+        peer.start_recording(
+            super::replay_tests::header(),
+            super::replay::ReplayLimits {
+                max_ticks: target,
+                max_runs: usize::try_from(target).unwrap(),
+            },
+        )
+        .unwrap();
     }
-    while now < 600_000 {
+    while now
+        < target
+            .saturating_mul(TICK_MS)
+            .saturating_mul(2)
+            .max(600_000)
+    {
         for index in 0..2 {
             while now >= next_due[index] {
                 pending[index] += 1;
@@ -205,7 +232,7 @@ fn run(fixture: &Fixture, wire: &mut Wire, target: u32, phase: [u32; 2], equip: 
         }
         for index in 0..2 {
             while pending[index] > 0 {
-                let input = sample(peers[index].local(), peers[index].state(), equip);
+                let input = sampler(index, peers[index].local(), peers[index].state());
 
                 match peers[index].step(&env, now, input).unwrap() {
                     StepOutcome::Advanced => pending[index] -= 1,

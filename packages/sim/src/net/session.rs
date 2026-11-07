@@ -16,6 +16,7 @@ use botzin_log::Value;
 use super::delay::{DelayController, WINDOW};
 use super::error::NetError;
 use super::message::{MAX_FRAMES, MAX_HASHES, NetMessage};
+use super::replay::{Recorder, ReplayHeader, ReplayLimits};
 use crate::events::TickEvent;
 use crate::hash::state_hash;
 use crate::rollback::SnapshotRing;
@@ -211,6 +212,8 @@ pub struct NetSession {
     last_sent: Option<SentMark>,
     /// Counters.
     stats: NetStats,
+    /// The replay recorder, once started (T-134).
+    recorder: Option<Recorder>,
     /// Every confirmed tick's inputs, for the reference replay in tests.
     #[cfg(test)]
     pub(crate) confirmed_log: Vec<TickInputs>,
@@ -284,6 +287,7 @@ impl NetSession {
             seq: 0,
             last_sent: None,
             stats: NetStats::default(),
+            recorder: None,
             #[cfg(test)]
             confirmed_log: Vec::new(),
             #[cfg(test)]
@@ -337,6 +341,50 @@ impl NetSession {
     #[must_use]
     pub fn hashes(&self) -> &[(u32, u64)] {
         &self.hash_log
+    }
+
+    /// Starts recording a replay of the confirmed ticks (ADR 0020, Decision 4). Reserves every buffer now; recording
+    /// then allocates nothing. Call it before the first tick is confirmed.
+    ///
+    /// # Errors
+    ///
+    /// [`NetError::Setup`] when a tick is already confirmed.
+    pub fn start_recording(
+        &mut self,
+        header: ReplayHeader,
+        limits: ReplayLimits,
+    ) -> Result<(), NetError> {
+        let (Some(first), Some(second), true) = (
+            self.order.first().copied(),
+            self.order.get(1).copied(),
+            self.hash_log.is_empty(),
+        ) else {
+            return Err(NetError::Setup(
+                "recording must start before a tick is confirmed",
+            ));
+        };
+
+        self.recorder = Some(Recorder::new(header, [first, second], limits));
+
+        Ok(())
+    }
+
+    /// The recorder, when recording.
+    #[must_use]
+    pub const fn recorder(&self) -> Option<&Recorder> {
+        self.recorder.as_ref()
+    }
+
+    /// Exports the replay up to `end_tick` (clamped to the last confirmed tick) as `MessagePack`.
+    ///
+    /// # Errors
+    ///
+    /// [`NetError::Setup`] when recording was not started; [`NetError::Message`] when it does not encode.
+    pub fn export_replay(&self, end_tick: u32, reason: &str) -> Result<Vec<u8>, NetError> {
+        self.recorder
+            .as_ref()
+            .ok_or(NetError::Setup("recording was not started"))?
+            .export(end_tick, reason)
     }
 
     /// The controller, for tests that pin the delay.
@@ -662,6 +710,9 @@ impl NetSession {
             self.hash_log.push((record.tick, record.hash));
             if self.hash_log.len() > HASH_LOG_CAP {
                 drop(self.hash_log.drain(..HASH_LOG_CAP / 2));
+            }
+            if let Some(recorder) = self.recorder.as_mut() {
+                recorder.record(record.tick, record.hash, &record.used);
             }
             self.confirmed_events.extend(record.events);
             #[cfg(test)]

@@ -1,0 +1,175 @@
+//! The derived document set: what `sim-derive` writes and the validator reads (`botzin_validator::docs`).
+
+use std::collections::BTreeMap;
+
+use botzin_validator::docs::{Entry, Manifest, sha256_hex};
+use rmpv::Value;
+use thiserror::Error;
+
+use crate::dts::{DtsError, derive_shape};
+use crate::terrain::derive_terrain;
+
+/// Why the documents could not be derived.
+#[derive(Debug, Error)]
+pub enum DeriveError {
+    /// The content pack is not JSON of the expected shape.
+    #[error("content pack: {0}")]
+    Content(String),
+    /// The terrain is not a `.ter` v3 file.
+    #[error("terrain: {0}")]
+    Terrain(#[from] botzin_terrain::TerrainError),
+    /// A shape file does not reduce.
+    #[error("shape {name}: {error}")]
+    Shape {
+        /// The shape's key.
+        name: String,
+        /// Why.
+        error: DtsError,
+    },
+    /// A shape the map's statics name was not supplied.
+    #[error("no file for shape {0}")]
+    MissingShape(String),
+}
+
+/// The documents the peers played with, as the shell loads them: the content pack JSON, the original `.ter`, and
+/// the original DTS files of the map's statics by shape key.
+#[derive(Debug)]
+pub struct Originals {
+    /// The content pack JSON.
+    pub content: Vec<u8>,
+    /// The original `.ter`.
+    pub terrain: Vec<u8>,
+    /// `(shape key, original DTS bytes)` in the content's order of first use.
+    pub shapes: Vec<(String, Vec<u8>)>,
+}
+
+/// The derived documents with their manifest.
+#[derive(Debug)]
+pub struct Derived {
+    /// What maps the hashes of the originals to these documents.
+    pub manifest: Manifest,
+    /// The content pack (unchanged).
+    pub content: Vec<u8>,
+    /// The height-only terrain.
+    pub terrain: Vec<u8>,
+    /// The collision-only shape blob.
+    pub shapes: Vec<u8>,
+}
+
+/// The shape keys of map `map_id`'s statics, once each in order of first use (`staticShapeKeys` of the shell).
+///
+/// # Errors
+///
+/// [`DeriveError::Content`] when the content has no such map or its statics are malformed.
+pub fn shape_keys(content: &[u8], map_id: &str) -> Result<Vec<String>, DeriveError> {
+    let json: serde_json::Value =
+        serde_json::from_slice(content).map_err(|error| DeriveError::Content(error.to_string()))?;
+    let statics = json
+        .get("maps")
+        .and_then(|maps| maps.get(map_id))
+        .and_then(|map| map.get("statics"))
+        .and_then(serde_json::Value::as_array)
+        .ok_or_else(|| DeriveError::Content(format!("no statics for map {map_id}")))?;
+    let mut keys: Vec<String> = Vec::new();
+
+    for entry in statics {
+        let key = entry
+            .get("shape")
+            .and_then(serde_json::Value::as_str)
+            .ok_or_else(|| DeriveError::Content("a static has no shape".to_owned()))?;
+
+        if !keys.iter().any(|known| known == key) {
+            keys.push(key.to_owned());
+        }
+    }
+    Ok(keys)
+}
+
+/// Encodes shapes as the shell does (`apps/game/src/match/shape-blob.ts`): a `MessagePack` map of string keys to
+/// `bin 32` values, in the order given.
+#[must_use]
+pub fn encode_blob(shapes: &[(String, Vec<u8>)]) -> Vec<u8> {
+    let mut out = Vec::new();
+    let count = u16::try_from(shapes.len()).unwrap_or(u16::MAX);
+
+    if count < 16 {
+        out.push(0x80 | u8::try_from(count).unwrap_or(0));
+    } else {
+        out.push(0xde);
+        out.extend_from_slice(&count.to_be_bytes());
+    }
+    for (key, bytes) in shapes {
+        let length = u8::try_from(key.len()).unwrap_or(u8::MAX);
+
+        if length < 32 {
+            out.push(0xa0 | length);
+        } else {
+            out.extend_from_slice(&[0xd9, length]);
+        }
+        out.extend_from_slice(key.as_bytes());
+        out.push(0xc6);
+        out.extend_from_slice(&u32::try_from(bytes.len()).unwrap_or(u32::MAX).to_be_bytes());
+        out.extend_from_slice(bytes);
+    }
+    out
+}
+
+/// Reads a shape blob back into its entries (for checks).
+#[must_use]
+pub fn decode_blob(blob: &[u8]) -> Option<BTreeMap<String, Vec<u8>>> {
+    let mut cursor = blob;
+    let Value::Map(entries) = rmpv::decode::read_value(&mut cursor).ok()? else {
+        return None;
+    };
+
+    entries
+        .into_iter()
+        .map(|(key, value)| match (key, value) {
+            (Value::String(key), Value::Binary(bytes)) => Some((key.into_str()?, bytes)),
+            _ => None,
+        })
+        .collect()
+}
+
+/// Derives every document of a match and the manifest that maps the originals' hashes to them.
+///
+/// # Errors
+///
+/// [`DeriveError`] for the first document that does not reduce.
+pub fn derive(originals: &Originals) -> Result<Derived, DeriveError> {
+    let terrain = derive_terrain(&originals.terrain)?;
+    let reduced = originals
+        .shapes
+        .iter()
+        .map(|(name, bytes)| {
+            derive_shape(bytes)
+                .map(|derived| (name.clone(), derived))
+                .map_err(|error| DeriveError::Shape {
+                    name: name.clone(),
+                    error,
+                })
+        })
+        .collect::<Result<Vec<_>, _>>()?;
+    let shapes = encode_blob(&reduced);
+    let content_hash = sha256_hex(&originals.content);
+
+    Ok(Derived {
+        manifest: Manifest::new(
+            Entry {
+                source_sha256: content_hash.clone(),
+                sha256: content_hash,
+            },
+            Entry {
+                source_sha256: sha256_hex(&originals.terrain),
+                sha256: sha256_hex(&terrain),
+            },
+            Entry {
+                source_sha256: sha256_hex(&encode_blob(&originals.shapes)),
+                sha256: sha256_hex(&shapes),
+            },
+        ),
+        content: originals.content.clone(),
+        terrain,
+        shapes,
+    })
+}

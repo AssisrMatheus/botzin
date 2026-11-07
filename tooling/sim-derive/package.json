@@ -1,0 +1,16 @@
+{
+  "description": "Derives the simulation-only data the validator holds (terrain heights, collision hulls) from the original files (T-135)",
+  "devDependencies": {
+    "@botzin/rust-gate": "workspace:*",
+    "@botzin/sim": "workspace:*"
+  },
+  "name": "@botzin/sim-derive",
+  "private": true,
+  "scripts": {
+    "lint": "rust-gate lint",
+    "start": "rust-gate cargo run --locked --quiet --release --package botzin-sim-derive --",
+    "test": "rust-gate test",
+    "typecheck": "rust-gate typecheck"
+  },
+  "type": "module"
+}
