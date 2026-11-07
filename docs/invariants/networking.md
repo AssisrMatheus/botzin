@@ -86,3 +86,39 @@ included. No tRPC and no SuperJSON.
 - When latency or loss grows, input delay may rise within a bounded window to reduce rollbacks, and it falls back
   towards zero as the connection recovers.
 - Input delay is never a fixed per-match setting.
+
+## INV-NET-006: Ranked results come only from re-simulation
+
+> **Status:** Active · **Decided:** 2026-11-07, owner, from ADR 0020 proposal P1
+
+A ranked result counts only after the validation service, or one of our own dedicated servers acting as a live
+re-simulator, has re-simulated the match's signed inputs with the same sim build and content. The result is the
+re-simulation's, never a client's claim.
+
+## INV-NET-007: Only a player can author that player's inputs
+
+> **Status:** Active · **Decided:** 2026-11-07, owner, from ADR 0020 proposal P2
+
+Every input a ranked match uses is signed by the player who sent it. No relay, host or server can submit or change
+another player's inputs.
+
+## INV-NET-008: The simulation never trusts input values
+
+> **Status:** Active · **Decided:** 2026-11-07, owner, from ADR 0020 proposal P3
+
+Every input is reduced to the original game's legal input range inside the simulation before it is used.
+
+## INV-NET-009: No single party chooses a ranked match's randomness
+
+> **Status:** Active · **Decided:** 2026-11-07, owner, from ADR 0020 proposal P4
+
+A ranked match's seed comes from a commit-reveal between the players.
+
+## INV-NET-010: Every released sim build and content set stays verifiable
+
+> **Status:** Active · **Decided:** 2026-11-07, owner, from ADR 0020 proposal P5; owner answer the same day: the
+> validator holds no original or converted game files (INV-ORIGINALS-002)
+
+Each released sim build and content set is identified by its hash and kept available to the validator for as long as
+its ranked replays can be challenged. The validator holds only data derived for the simulation (for example terrain
+heights and collision hulls), never original or converted game files.
