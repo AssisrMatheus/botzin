@@ -25,6 +25,7 @@ and only the owner changes them.
 | -------------------------------- | --------------------------------------------------------------------- |
 | [`assets.md`](assets.md)         | Renderer assets: glTF, WebP/AVIF, Ogg preferred; originals allowed    |
 | [`data.md`](data.md)             | Data-oriented game data and the swappable SQL adapter                 |
+| [`levers.md`](levers.md)         | Dev and debug levers: grouped, tweakable, agent-drivable parameters   |
 | [`networking.md`](networking.md) | MessagePack encoding, rollback-first P2P, encryption and room secrets |
 | [`originals.md`](originals.md)   | The original game files, permission and distribution                  |
 | [`platform.md`](platform.md)     | Renderer, runtime, hosting; Windows/Linux/macOS; agent-browser        |

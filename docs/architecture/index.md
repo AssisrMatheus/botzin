@@ -4,16 +4,17 @@
 
 ## Pages
 
-| Page                                               | Covers                                                                          |
-| -------------------------------------------------- | ------------------------------------------------------------------------------- |
-| [`workspaces.md`](workspaces.md)                   | The contract for a new app, package or tooling workspace                        |
-| [`tooling.md`](tooling.md)                         | Who owns what: Turbo, ESLint, Prettier, hooks, tests, commands                  |
-| [`vendor.md`](vendor.md)                           | What lives in `vendor/`, licences, and how to use it                            |
-| [`reverse-engineering.md`](reverse-engineering.md) | How we analyse the original game: evidence, safety, models                      |
-| [`validation.md`](validation.md)                   | Oracles: how a task's result is checked, and how checks are protected           |
-| [`agent-loop.md`](agent-loop.md)                   | How agents exchange work through task files and handoffs                        |
-| [`logging.md`](logging.md)                         | Log levels, line format, colours, redaction and filter, in TS, Rust and C++     |
-| [`../specs/game/shell.md`](../specs/game/shell.md) | The game app shell: Astro host, WebGPU canvas, React HUD, one bus, world labels |
+| Page                                               | Covers                                                                                     |
+| -------------------------------------------------- | ------------------------------------------------------------------------------------------ |
+| [`workspaces.md`](workspaces.md)                   | The contract for a new app, package or tooling workspace                                   |
+| [`tooling.md`](tooling.md)                         | Who owns what: Turbo, ESLint, Prettier, hooks, tests, commands                             |
+| [`vendor.md`](vendor.md)                           | What lives in `vendor/`, licences, and how to use it                                       |
+| [`reverse-engineering.md`](reverse-engineering.md) | How we analyse the original game: evidence, safety, models                                 |
+| [`validation.md`](validation.md)                   | Oracles: how a task's result is checked, and how checks are protected                      |
+| [`agent-loop.md`](agent-loop.md)                   | How agents exchange work through task files and handoffs                                   |
+| [`levers.md`](levers.md)                           | Dev and debug levers: grouped parameter panels and variant switchers for humans and agents |
+| [`logging.md`](logging.md)                         | Log levels, line format, colours, redaction and filter, in TS, Rust and C++                |
+| [`../specs/game/shell.md`](../specs/game/shell.md) | The game app shell: Astro host, WebGPU canvas, React HUD, one bus, world labels            |
 
 ## Repository layout
 

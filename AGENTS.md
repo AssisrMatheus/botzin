@@ -101,6 +101,13 @@ and per-frame CPU loops. A CPU path needs a measured reason ([`docs/best-practic
 - Allocate nothing per frame or tick. Give pools and GPU resources owners and cleanup paths; tasks adding them check
   memory and pool sizes return to baseline after a match restart ([memory rules](docs/best-practices/threejs.md#memory-leaks-and-object-pools)).
 
+## Levers (dev and debug)
+
+Tunable parameters are exposed as grouped levers in dev and `?debug` builds only, readable and settable by agents as
+well as developers (INV-LEVERS-001, INV-LEVERS-002; [`docs/architecture/levers.md`](docs/architecture/levers.md)).
+A task that adds a tunable value adds it to its module's lever group; use the levers to sweep values and read the
+Inspector instead of editing and reloading, then write the chosen value back into source.
+
 ## TypeGPU references
 
 **three.js comes first (owner rule, 2026-11-07).** For GPU compute and GPU timing, use three.js (TSL compute nodes,
