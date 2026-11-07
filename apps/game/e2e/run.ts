@@ -23,7 +23,9 @@ import { createSocket } from 'node:dgram';
 // needs no public network, only the Rust relay built by cargo.
 // `--mode inspector` runs only the T-095 Inspector checks against the dev server (`inspector.ts`), for quick reruns; the
 // full `dev` pass includes them too.
-// Usage: bun run e2e/run.ts [--mode preview|dev|both|net|relay|inspector] [--browser PATH] [--shot DIR]
+// `--mode mvp` runs the T-117 MVP oracle (`mvp.ts`): two browsers play one match over the Rust relay, one PASS/FAIL line
+// per MVP step 1 to 7 and a summary (`--strict` exits 1 when a step FAILs).
+// Usage: bun run e2e/run.ts [--mode preview|dev|both|net|relay|inspector|mvp] [--browser PATH] [--shot DIR]
 import { existsSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 
@@ -40,6 +42,7 @@ import {
 } from './inspector.ts';
 import { matchChecks } from './match.ts';
 import { materialChecks } from './materials.ts';
+import { mvpSteps } from './mvp.ts';
 import { netChecks } from './net.ts';
 import { poseChecks, poseProductionChecks } from './pose.ts';
 import { relayChecks } from './relay.ts';
@@ -955,11 +958,54 @@ const runNet = async (
   }
 };
 
+/** The T-117 MVP oracle: the relay and the dev server are this run's, and both are stopped when it ends. */
+const runMvp = async () => {
+  const relay = await startRelay();
+  let server: Awaited<ReturnType<typeof startServer>> | undefined;
+
+  try {
+    server = await startServer('dev', relay.url, {
+      PUBLIC_BOTZIN_ICE_MODE: '',
+      PUBLIC_BOTZIN_RELAY_ALLOWLIST: '',
+      PUBLIC_BOTZIN_RELAY_URL: relay.url,
+      PUBLIC_BOTZIN_TURN_SERVERS: ''
+    });
+    const executablePath = arg('browser') ?? process.env.BOTZIN_CHROMIUM;
+
+    return await mvpSteps(
+      server.url,
+      executablePath === undefined ? [] : ['--executable-path', executablePath],
+      relay.url
+    );
+  } finally {
+    server?.stop();
+    relay.stop();
+  }
+};
+
 /** Builds, runs the requested passes and prints the verdict. */
 const main = async () => {
   const requested = arg('mode') ?? 'both';
 
   await ensureWasm();
+
+  if (requested === 'mvp') {
+    const steps = await runMvp();
+    const failed = steps.filter((step) => !step.ok).length;
+
+    console.log(
+      steps
+        .map(
+          (step) =>
+            `${step.ok ? 'PASS' : 'FAIL'} MVP step ${String(step.n)}: ${step.name}: ${step.detail}`
+        )
+        .join('\n')
+    );
+    console.log(
+      `MVP summary: ${String(steps.length - failed)}/${String(steps.length)} steps PASS, ${String(failed)} FAIL`
+    );
+    process.exit(failed > 0 && process.argv.includes('--strict') ? 1 : 0);
+  }
 
   if (requested === 'net' || requested === 'relay') {
     const configuration = arg('configuration') ?? 'public';

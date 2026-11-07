@@ -11,12 +11,17 @@ import type { RenderSnapshot } from '@botzin/snapshot/types';
 export const createFireScript = ({
   client,
   holdTicks,
+  idleTurns = 0,
   shots
 }: {
   readonly client?: number;
   readonly holdTicks: number;
+  /** Own active phases to let the turn clock run out in before the first shot (a test of the clock; default 0). */
+  readonly idleTurns?: number;
   readonly shots: number;
 }) => {
+  let inActive = false;
+  let episodes = 0;
   let held = 0;
   let fired = 0;
   let released = false;
@@ -28,11 +33,17 @@ export const createFireScript = ({
       (client !== undefined && snapshot.hud.turnClient !== client)
     ) {
       released = false;
+      inActive = false;
 
       return false;
     }
 
-    if (fired >= shots || released) {
+    if (!inActive) {
+      inActive = true;
+      episodes += 1;
+    }
+
+    if (episodes <= idleTurns || fired >= shots || released) {
       return false;
     }
 

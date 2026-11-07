@@ -1,0 +1,781 @@
+// T-117: the recorded MVP oracle. Two agent-browser Chrome sessions open one match link over the Rust relay
+// (`apps/relay`, chosen by the page URL alone, INV-PLATFORM-004), play one match with scripted inputs, and every MVP
+// step of the task is judged from the page's state (the snapshot, the confirmed events, the confirmed state hashes,
+// the React HUD DOM and `renderer.info`), never from a screenshot. Expected values come from the ported Rust sim and
+// the content it reads (`packages/sim/src/{score,turn,flight,damage_model}.rs`, `/content.json`), cited per step.
+//
+//   1. both pages join by URL and agree on the match (clients, entities, state hash at a tick)
+//   2. turns alternate; a turn nobody fires in is passed on by the clock after `turnTime + turnEnd + turnStart`
+//   3. a shot from each side flies, explodes, damages by the event's amount, and the hit bot is pushed
+//   4. a death is scored as `score.rs` `on_death` says, the same on both pages
+//   5. the match verdict follows `score.rs` `verdict`; the round resets (bots respawn at full health), the score
+//      carries over, and the HUD shows the snapshot's score
+//   6. the state hashes of every tick are equal on both pages
+//   7. after a match restart, `renderer.info` memory counts and the pool sizes return to their first-start values
+//
+// A step the game lacks prints FAIL (the oracle does not implement features); the exit code is 0 when the run
+// completed, 1 with `--strict` when any step FAILed, 2 when the harness crashed.
+import {
+  createRoomCredentials,
+  formatRoomFragment
+} from '@botzin/transport/room-url';
+
+import type { Browser } from './browser.ts';
+
+import { createBrowser } from './browser.ts';
+
+/** One step's verdict. */
+export type MvpStep = {
+  readonly detail: string;
+  readonly n: number;
+  readonly name: string;
+  readonly ok: boolean;
+};
+
+const BOOT_TIMEOUT_MS = 90_000;
+const JOIN_TIMEOUT_MS = 120_000;
+const PLAY_TIMEOUT_MS = 720_000;
+const POLL_MS = 250;
+const LAG_MS = 60;
+/** Own turns each client leaves to the turn clock first (step 2), then shots per client (steps 3 to 5). */
+const IDLE_TURNS = 1;
+const SHOTS = 40;
+/** After `gameOver`, how long the harness keeps watching: `delaysMs.end` 10 s plus margin, in ticks. */
+const AFTER_GAME_OVER_TICKS = 700;
+/** Ticks after an explosion over which a hit bot's displacement is read. */
+const PUSH_TICKS = 30;
+const READY =
+  "window.botzin?.net !== undefined && document.querySelector('[data-testid=hud-status]')?.textContent === 'ready'";
+
+type Event = {
+  readonly botId: null | number;
+  readonly event: Record<string, unknown> & { kind: string };
+  readonly id: number;
+  readonly kind: string;
+  readonly tick: number;
+};
+type PageLog = {
+  readonly browser: Browser;
+  readonly events: Map<number, Event>;
+  readonly trace: Map<number, Trace>;
+};
+type Ruleset = {
+  readonly delaysMs: { turnEnd: number; turnStart: number };
+  readonly score: {
+    killedByEnemy: number;
+    killEnemy: number;
+    selfKill: number;
+  };
+  readonly tickMs: number;
+};
+type Stats = {
+  readonly confirmedTick: number;
+  readonly desyncTick: number;
+  readonly tick: number;
+};
+/** A trace entry per tick: bots `[id, health, life, x, y, z]`, projectile count, scores `[id, score, kills]`. */
+type Trace = {
+  readonly b: readonly (readonly [
+    number,
+    number,
+    string,
+    number,
+    number,
+    number
+  ])[];
+  readonly c: readonly (readonly [number, number, number])[];
+  readonly l: number;
+  readonly p: number;
+  readonly ph: string;
+  readonly r: number;
+  readonly t: number;
+  readonly w: null | number;
+};
+type Vec = readonly number[];
+
+/** Prints a progress line to stderr. */
+const log = (message: string) => {
+  console.error(`[mvp ${new Date().toISOString().slice(11, 19)}] ${message}`);
+};
+
+/** Polls a page expression until it is truthy, or throws with the last value. */
+const waitFor = async (
+  browser: Browser,
+  expression: string,
+  what: string,
+  timeoutMs = BOOT_TIMEOUT_MS
+) => {
+  const deadline = Date.now() + timeoutMs;
+  let last: unknown;
+
+  while (Date.now() < deadline) {
+    last = await browser.evaluate<unknown>(expression);
+
+    if (last) {
+      return;
+    }
+
+    await Bun.sleep(POLL_MS);
+  }
+
+  throw new Error(
+    `timed out waiting for ${what} (last: ${JSON.stringify(last)})`
+  );
+};
+
+/** Samples the snapshot into a buffer the harness drains; installed by the harness, not by the app. */
+const RECORDER = `(() => {
+  const m = (window.__mvp = { buf: [], last: -1 });
+  const sample = () => {
+    const s = window.botzin.match.snapshot();
+    if (!s || s.tick === m.last) return;
+    m.last = s.tick;
+    const bots = s.entities.filter((e) => e.kind === 'bot');
+    m.buf.push([s.tick, {
+      b: bots.map((e) => [e.id, e.health, e.life, e.curr.position[0], e.curr.position[1], e.curr.position[2]]),
+      c: s.hud.clients.map((c) => [c.id, c.score, c.kills]),
+      p: s.entities.length - bots.length,
+      ph: s.hud.phase,
+      l: s.hud.roundLimit,
+      r: s.hud.roundNum,
+      t: s.hud.turnNum,
+      w: s.hud.winnerTeam
+    }]);
+  };
+  setInterval(sample, 20);
+})()`;
+
+/** Pulls what happened since the last drain: the new trace entries, the confirmed events and the counters. */
+const drain = async (page: PageLog) => {
+  const got = await page.browser.evaluate<null | {
+    buf: [number, Trace][];
+    events: Event[];
+    stats: Stats;
+  }>(
+    `(() => { if (!window.__mvp) return null; const b = window.__mvp.buf; window.__mvp.buf = []; return { buf: b, events: window.botzin.net.events(), stats: window.botzin.net.stats() }; })()`
+  );
+
+  if (got === null || got === undefined) {
+    throw new Error(
+      'page reloaded during the run (a source file changed under the dev server)'
+    );
+  }
+
+  for (const [tick, entry] of got.buf) {
+    page.trace.set(tick, entry);
+  }
+
+  for (const event of got.events) {
+    page.events.set(event.id, event);
+  }
+
+  return got.stats;
+};
+
+/** The latest trace entry at or before `tick` (within `back` ticks), the page's state as it was then. */
+const at = (page: PageLog, tick: number, back = 40) => {
+  for (let t = tick; t > tick - back; t -= 1) {
+    const entry = page.trace.get(t);
+
+    if (entry !== undefined) {
+      return entry;
+    }
+  }
+
+  return undefined;
+};
+
+/** The first trace entry at or after `tick` (within `ahead` ticks). */
+const after = (page: PageLog, tick: number, ahead = 40) => {
+  for (let t = tick; t < tick + ahead; t += 1) {
+    const entry = page.trace.get(t);
+
+    if (entry !== undefined) {
+      return entry;
+    }
+  }
+
+  return undefined;
+};
+
+/** A page's confirmed events in id order. */
+const ordered = (page: PageLog) =>
+  [...page.events.values()].toSorted((a, b) => a.id - b.id);
+/** The distance between two points. */
+const distance = (a: Vec, b: Vec) =>
+  Math.hypot(
+    (a[0] ?? 0) - (b[0] ?? 0),
+    (a[1] ?? 0) - (b[1] ?? 0),
+    (a[2] ?? 0) - (b[2] ?? 0)
+  );
+/** The scoreboard of a trace entry as comparable text. */
+const scoreVector = (entry: Trace | undefined) =>
+  JSON.stringify(entry?.c.map(([id, score, kills]) => [id, score, kills]));
+
+/** The text and test ids of the match HUD in the React DOM. */
+const readDom = (browser: Browser) =>
+  browser.evaluate<{ ids: string[]; scoreTexts: string[]; text: string }>(
+    `(() => { const ids = [...document.querySelectorAll('[data-testid]')].map((e) => e.getAttribute('data-testid')); return { ids, scoreTexts: [...document.querySelectorAll('[data-testid]')].filter((e) => /score/i.test(e.getAttribute('data-testid'))).map((e) => e.textContent), text: document.querySelector('[data-testid=hud-match]')?.textContent ?? '' }; })()`
+  );
+
+/** Steps 1 to 6: the two-browser match. */
+const playMatch = async (
+  url: string,
+  launchArgs: string[],
+  relayUrl: string,
+  add: (n: number, name: string, ok: boolean, detail: string) => void
+) => {
+  const credentials = createRoomCredentials();
+  const page = `${url}?match&debug&script=fire&shots=${String(SHOTS)}&idle=${String(IDLE_TURNS)}&lag=${String(LAG_MS)}&relay=${encodeURIComponent(relayUrl)}${formatRoomFragment(credentials)}`;
+  const browsers = [
+    createBrowser({ launchArgs }),
+    createBrowser({ launchArgs })
+  ];
+  const [a, b] = browsers;
+
+  if (a === undefined || b === undefined) {
+    throw new Error('two browsers expected');
+  }
+
+  const pages: PageLog[] = browsers.map((browser) => ({
+    browser,
+    events: new Map(),
+    trace: new Map()
+  }));
+  const [pa, pb] = pages as [PageLog, PageLog];
+
+  try {
+    const ruleset = (
+      (await (await fetch(`${url}__dev/content.json`)).json()) as {
+        ruleset: Ruleset;
+      }
+    ).ruleset;
+
+    await Promise.all(browsers.map((browser) => browser.run(['open', page])));
+    await Promise.all(
+      browsers.map((browser) => waitFor(browser, READY, 'the page to be ready'))
+    );
+    await Promise.all(
+      browsers.map((browser) =>
+        waitFor(
+          browser,
+          "window.botzin.net.status() === 'playing'",
+          'the opponent to join',
+          JOIN_TIMEOUT_MS
+        )
+      )
+    );
+    await Promise.all(browsers.map((browser) => browser.evaluate(RECORDER)));
+    log('both pages joined; playing');
+
+    // Play until the verdict and a margin after it, or the time limit.
+    const deadline = Date.now() + PLAY_TIMEOUT_MS;
+    let gameOverTick: number | undefined;
+    let lastLogged = 0;
+
+    while (Date.now() < deadline) {
+      const stats = await Promise.all(pages.map((p) => drain(p)));
+      const over = ordered(pa).find((event) => event.kind === 'gameOver');
+
+      if (over !== undefined) {
+        gameOverTick ??= over.tick;
+      }
+
+      if (Date.now() - lastLogged > 15_000) {
+        lastLogged = Date.now();
+        log(
+          `tick ${String(stats[0]?.tick)} events ${String(pa.events.size)} turn ${String(at(pa, stats[0]?.tick ?? 0)?.t)}`
+        );
+      }
+
+      if (
+        gameOverTick !== undefined &&
+        (stats[0]?.confirmedTick ?? 0) >= gameOverTick + AFTER_GAME_OVER_TICKS
+      ) {
+        break;
+      }
+
+      await Bun.sleep(700);
+    }
+
+    // Pause both pages on one tick and let every tick up to it be confirmed (as `net.ts` does).
+    const reached =
+      (await Promise.all(pages.map((p) => drain(p))))[0]?.tick ?? 0;
+    const target = reached + 64;
+
+    await Promise.all(
+      browsers.map((browser) =>
+        browser.evaluate(`window.botzin.net.limit(${String(target)})`)
+      )
+    );
+    await Promise.all(
+      browsers.map((browser) =>
+        waitFor(
+          browser,
+          `(() => { const s = window.botzin.net.stats(); return s.tick === ${String(target)} && s.confirmedTick === ${String(target)}; })()`,
+          `tick ${String(target)} to be confirmed`,
+          PLAY_TIMEOUT_MS
+        )
+      )
+    );
+    const finalStats = await Promise.all(pages.map((p) => drain(p)));
+    const events = ordered(pa);
+    const tickMs = ruleset.tickMs;
+    /** Events as comparable text. */
+    const kindsOf = (list: readonly Event[]) =>
+      JSON.stringify(list.map((event) => [event.id, event.tick, event.event]));
+
+    // Step 1.
+    const infos = await Promise.all(
+      browsers.map((browser) =>
+        browser.evaluate<{ client: number; transport: string }>(
+          'window.botzin.net.info()'
+        )
+      )
+    );
+    const hashes = await Promise.all(
+      browsers.map((browser) =>
+        browser.evaluate<{ hash: string; tick: number }[]>(
+          'window.botzin.net.hashes(0)'
+        )
+      )
+    );
+    const [hashesA = [], hashesB = []] = hashes.map((list) => list ?? []);
+    const probe = Math.min(100, hashesA.length);
+    const entitiesAgree =
+      JSON.stringify(
+        at(pa, finalStats[0]?.tick ?? 0)?.b.map((bot) => bot[0])
+      ) ===
+      JSON.stringify(at(pb, finalStats[1]?.tick ?? 0)?.b.map((bot) => bot[0]));
+    const clientCount = at(pa, finalStats[0]?.tick ?? 0)?.c.length;
+
+    add(
+      1,
+      'both pages join by URL and agree on the match',
+      infos
+        .map((info) => info?.client)
+        .toSorted()
+        .join() === '0,1' &&
+        infos.every((info) => info?.transport === 'relay') &&
+        clientCount === 2 &&
+        at(pb, finalStats[1]?.tick ?? 0)?.c.length === 2 &&
+        probe > 0 &&
+        hashesA[probe - 1]?.hash === hashesB[probe - 1]?.hash &&
+        entitiesAgree,
+      `clients ${JSON.stringify(infos.map((info) => info?.client))} over ${JSON.stringify(infos.map((info) => info?.transport))}, client count ${String(clientCount)}, hash at tick ${String(probe)} ${String(hashesA[probe - 1]?.hash)} / ${String(hashesB[probe - 1]?.hash)}, same entity ids ${String(entitiesAgree)}`
+    );
+
+    // Step 2: `turn.rs` `next_turn`/`start_turn`/`end_turn`: consecutive starts are `turnTime + turnEnd + turnStart` apart
+    // when the clock ends the turn.
+    const starts = events.filter((event) => event.kind === 'turnStarted');
+    const shots = events.filter((event) => event.kind === 'shotFired');
+    /** The client a `turnStarted` event names. */
+    const clientOf = (event: Event) => event.event.clientId as number;
+    const alternate = starts.every(
+      (event, index) =>
+        index === 0 || clientOf(event) !== starts[index - 1]?.event.clientId
+    );
+    const expired = starts.flatMap((event, index) => {
+      const next = starts[index + 1];
+
+      if (
+        next === undefined ||
+        shots.some((shot) => shot.tick >= event.tick && shot.tick < next.tick)
+      ) {
+        return [];
+      }
+
+      return [
+        {
+          expectedMs:
+            (event.event.turnTimeMs as number) +
+            ruleset.delaysMs.turnEnd +
+            ruleset.delaysMs.turnStart,
+          gapMs: (next.tick - event.tick) * tickMs,
+          turn: event.event.turnNum
+        }
+      ];
+    });
+    const warned = events.filter(
+      (event) => event.kind === 'clockWarning'
+    ).length;
+
+    add(
+      2,
+      'turns alternate and the clock passes a turn nobody fires in',
+      starts.length >= 3 &&
+        alternate &&
+        expired.length >= 1 &&
+        expired.every(
+          (turn) => Math.abs(turn.gapMs - turn.expectedMs) <= 2 * tickMs
+        ) &&
+        warned >= 1,
+      `${String(starts.length)} turns, clients ${JSON.stringify(starts.map(clientOf))}, alternate ${String(alternate)}, clock-ended ${JSON.stringify(expired)}, clockWarnings ${String(warned)}`
+    );
+
+    // Step 3: per shot, a projectile in flight, an explosion, `damaged` events; health drops by the amount
+    // (`flight.rs` `apply_damage`) and `velocity_after_impulse` moves the hit bot.
+    const sides = new Map<number, string[]>();
+    const healthErrors: string[] = [];
+    const pushes: number[] = [];
+    const ownerOf = new Map<number, number>();
+
+    for (const shot of shots) {
+      const turn = starts.findLast((event) => event.tick <= shot.tick);
+
+      if (turn !== undefined && shot.botId !== null) {
+        ownerOf.set(shot.botId, clientOf(turn));
+      }
+    }
+
+    for (const [index, shot] of shots.entries()) {
+      const nextShot = shots[index + 1]?.tick ?? Infinity;
+      const explosion = events.find(
+        (event) =>
+          event.kind === 'explosion' &&
+          event.tick >= shot.tick &&
+          event.tick < nextShot
+      );
+      const flew = [...pa.trace].some(
+        ([tick, entry]) =>
+          tick >= shot.tick &&
+          tick <= (explosion?.tick ?? shot.tick) &&
+          entry.p > 0
+      );
+      const damages = explosion
+        ? events.filter(
+            (event) =>
+              event.kind === 'damaged' &&
+              event.tick >= explosion.tick &&
+              event.tick <= explosion.tick + 1
+          )
+        : [];
+      const observed = sides.get(shot.botId ?? -1) ?? [];
+
+      observed.push(
+        `shot@${String(shot.tick)} flew=${String(flew)} exploded=${String(explosion !== undefined)} damaged=${String(damages.length)}`
+      );
+      sides.set(shot.botId ?? -1, observed);
+
+      if (explosion === undefined) {
+        continue;
+      }
+
+      for (const damage of damages) {
+        const bot = damage.event.botId as number;
+        const amount = damage.event.amount as number;
+        const before = at(pa, shot.tick)?.b.find((entry) => entry[0] === bot);
+        const later = after(pa, explosion.tick + 3, 8)?.b.find(
+          (entry) => entry[0] === bot
+        );
+        const killed = events.some(
+          (event) =>
+            event.kind === 'killed' &&
+            event.tick >= explosion.tick &&
+            event.tick <= explosion.tick + 3 &&
+            event.event.botId === bot
+        );
+
+        if (before !== undefined && later !== undefined && !killed) {
+          const drop = before[1] - later[1];
+
+          if (Math.abs(drop - amount) > 0.01) {
+            healthErrors.push(
+              `bot ${String(bot)} dropped ${drop.toFixed(3)}, event amount ${amount.toFixed(3)}`
+            );
+          }
+        }
+
+        const start = after(pa, explosion.tick, 6)?.b.find(
+          (entry) => entry[0] === bot
+        );
+        const end = after(pa, explosion.tick + PUSH_TICKS, 10)?.b.find(
+          (entry) => entry[0] === bot
+        );
+
+        if (start !== undefined && end !== undefined && !killed) {
+          pushes.push(
+            distance(start.slice(3) as number[], end.slice(3) as number[])
+          );
+        }
+      }
+    }
+
+    const shooters = [...sides.keys()].filter((id) => id >= 0);
+    const everySideHit =
+      shooters.length === 2 &&
+      shooters.every((id) =>
+        (sides.get(id) ?? []).some(
+          (line) =>
+            line.includes('flew=true exploded=true') &&
+            !line.endsWith('damaged=0')
+        )
+      );
+
+    add(
+      3,
+      'a shot from each side flies, explodes, damages by the sim amount and pushes the bot',
+      everySideHit &&
+        healthErrors.length === 0 &&
+        pushes.some((metres) => metres > 0.05),
+      `${JSON.stringify(Object.fromEntries(sides))}, health mismatches ${JSON.stringify(healthErrors)}, pushes ${JSON.stringify(pushes.map((v) => Number(v.toFixed(2))))}`
+    );
+
+    // Step 4: `score.rs` `on_death`.
+    const kills = events.filter((event) => event.kind === 'killed');
+    const killReport = kills.map((kill) => {
+      const bot = kill.event.botId as number;
+      const killer = kill.event.killerClient as null | number;
+      const other = [0, 1].find((id) => id !== killer);
+      const victim = ownerOf.get(bot) ?? (killer === null ? undefined : other);
+      const beforeEntry = at(pa, kill.tick - 1);
+      const afterEntry = after(pa, kill.tick + 5);
+      const expected = new Map<number, [number, number]>();
+
+      for (const [id, score, kills_] of beforeEntry?.c ?? []) {
+        expected.set(id, [score, kills_]);
+      }
+
+      /** Adds a score and kill change to a client's expected line. */
+      const bump = (id: number | undefined, delta: number, kill = 0) => {
+        const row = id === undefined ? undefined : expected.get(id);
+
+        if (row !== undefined) {
+          row[0] += delta;
+          row[1] += kill;
+        }
+      };
+
+      if (killer === null) {
+        bump(victim, ruleset.score.selfKill);
+      } else {
+        bump(killer, ruleset.score.killEnemy, 1);
+        bump(victim, ruleset.score.killedByEnemy);
+      }
+
+      const want = JSON.stringify(
+        [...expected].map(([id, [s, k]]) => [id, s, k])
+      );
+      const got = scoreVector(afterEntry);
+      const later = at(pb, kill.tick + 40, 80);
+      const laterA = at(pa, kill.tick + 40, 80);
+
+      return {
+        bothPages:
+          later !== undefined && scoreVector(later) === scoreVector(laterA),
+        got,
+        killer,
+        ok: want === got,
+        tick: kill.tick,
+        want
+      };
+    });
+
+    add(
+      4,
+      'a bot dies and the death is scored as on_death says, on both pages',
+      killReport.length >= 1 && killReport.every((r) => r.ok && r.bothPages),
+      `${String(kills.length)} deaths ${JSON.stringify(killReport)}`
+    );
+
+    // Step 5: `score.rs` `verdict`, then the round reset and the HUD.
+    const over = events.find((event) => event.kind === 'gameOver');
+    const finalEntry = at(pa, finalStats[0]?.tick ?? 0, 400);
+    const beforeOver = over === undefined ? undefined : at(pa, over.tick - 1);
+    /** The score of the team whose client id is `team - 1`. */
+    const teamScore = (entry: Trace | undefined, team: number) =>
+      (entry?.c ?? [])
+        .filter(([id]) => id === team - 1)
+        .reduce((sum, [, score]) => sum + score, 0);
+    const winnerWant =
+      beforeOver === undefined
+        ? undefined
+        : teamScore(beforeOver, 1) > teamScore(beforeOver, 2)
+          ? 1
+          : teamScore(beforeOver, 1) < teamScore(beforeOver, 2)
+            ? 2
+            : undefined;
+    const respawned =
+      over !== undefined &&
+      (finalEntry?.b.length ?? 0) === 2 &&
+      finalEntry?.b.every((bot) => bot[2] === 'alive' && bot[1] >= 100);
+    const carried =
+      over !== undefined && scoreVector(finalEntry) === scoreVector(beforeOver);
+    const dom = await readDom(a);
+    const scoreShown = (dom?.scoreTexts.length ?? 0) > 0;
+
+    const respawnReport = kills.map((kill) => {
+      const bot = kill.event.botId as number;
+      const spawn = events.find(
+        (event) =>
+          event.kind === 'spawned' &&
+          event.tick > kill.tick &&
+          event.event.botId === bot
+      );
+      const health =
+        spawn === undefined
+          ? undefined
+          : after(pa, spawn.tick, 40)?.b.find((entry) => entry[0] === bot)?.[1];
+
+      return { bot, health, killedAt: kill.tick, spawnedAt: spawn?.tick };
+    });
+    const last = at(pa, finalStats[0]?.tick ?? 0, 400);
+
+    add(
+      5,
+      'the match ends per score.rs, the round resets with the score carried, and the HUD shows the score',
+      over !== undefined &&
+        over.event.winnerTeam === winnerWant &&
+        respawned === true &&
+        carried &&
+        scoreShown,
+      `after ${String(finalStats[0]?.tick)} ticks the round counter is ${String(last?.r)} of limit ${String(last?.l)}; respawns after deaths ${JSON.stringify(respawnReport)}; gameOver ${JSON.stringify(over?.event)} at tick ${String(over?.tick)} (team scores before: ${String(teamScore(beforeOver, 1))}/${String(teamScore(beforeOver, 2))}, expected winner ${String(winnerWant)}), after the end delay: bots ${JSON.stringify(finalEntry?.b)}, scores before ${scoreVector(beforeOver)} after ${scoreVector(finalEntry)}, HUD score elements ${JSON.stringify(dom?.scoreTexts)} of test ids ${JSON.stringify(dom?.ids)}`
+    );
+
+    // Step 6.
+    const firstDifference = hashesA.findIndex(
+      (entry, index) =>
+        entry.tick !== hashesB[index]?.tick ||
+        entry.hash !== hashesB[index].hash
+    );
+
+    add(
+      6,
+      'the state hashes of every tick are equal on both pages',
+      hashesA.length === target &&
+        hashesB.length === target &&
+        firstDifference === -1 &&
+        finalStats.every((s) => s.desyncTick === 0) &&
+        kindsOf(events).length > 0 &&
+        // The confirmed events are the same list on both pages.
+        kindsOf(ordered(pb).filter((event) => event.tick <= target)) ===
+          kindsOf(events.filter((event) => event.tick <= target)),
+      `${String(hashesA.length)} / ${String(hashesB.length)} hashes to tick ${String(target)}, first difference at index ${String(firstDifference)}, desync ticks ${JSON.stringify(finalStats.map((s) => s.desyncTick))}`
+    );
+  } finally {
+    await Promise.all(
+      browsers.map((browser) => browser.run(['close']).catch(() => undefined))
+    );
+  }
+};
+
+/** Step 7: the local match's restart (`scene/reset`, the HUD button) returns the renderer's resources. */
+const memoryStep = async (
+  url: string,
+  launchArgs: string[],
+  add: (n: number, name: string, ok: boolean, detail: string) => void
+) => {
+  const browser = createBrowser({ launchArgs });
+  /** Advances the match until the renderer counters stop changing, then returns them. */
+  const settle = async () => {
+    let previous = '';
+    let equal = 0;
+
+    for (let attempt = 0; attempt < 40; attempt += 1) {
+      await browser.evaluate('window.botzin.match.advance(1000)');
+      await Bun.sleep(1000);
+      const now = JSON.stringify(
+        await browser.evaluate('window.botzin.resources()')
+      );
+
+      equal = now === previous ? equal + 1 : 0;
+      previous = now;
+
+      if (equal >= 4) {
+        break;
+      }
+    }
+
+    return JSON.parse(previous) as Record<string, number>;
+  };
+
+  try {
+    await browser.run(['open', `${url}?match&debug`]);
+    await waitFor(
+      browser,
+      "window.botzin?.resources !== undefined && document.querySelector('[data-testid=hud-status]')?.textContent === 'ready'",
+      'the local match'
+    );
+    const first = await settle();
+    const rounds: Record<string, number>[] = [];
+
+    for (let restart = 0; restart < 2; restart += 1) {
+      await browser.evaluate(
+        "document.querySelector('[data-testid=hud-reset]').click()"
+      );
+      await Bun.sleep(500);
+      rounds.push(await settle());
+    }
+
+    const same = rounds.every(
+      (round) =>
+        round.geometries === first.geometries &&
+        round.textures === first.textures &&
+        round.entities === first.entities &&
+        round.sceneChildren === first.sceneChildren
+    );
+
+    add(
+      7,
+      'after a match restart the renderer memory and pool sizes return to the first-start values',
+      same,
+      `first start ${JSON.stringify(first)}, after restart 1 ${JSON.stringify(rounds[0])}, after restart 2 ${JSON.stringify(rounds[1])} (local match: a match over the network has no restart, match-engine.ts reset)`
+    );
+  } finally {
+    await browser.run(['close']).catch(() => undefined);
+  }
+};
+
+/** Runs the MVP oracle against `url` and returns the steps in order. */
+export const mvpSteps = async (
+  url: string,
+  launchArgs: string[],
+  relayUrl: string
+) => {
+  const steps: MvpStep[] = [];
+  /** Records one step. */
+  const add = (n: number, name: string, ok: boolean, detail: string) => {
+    steps.push({ detail, n, name, ok });
+  };
+
+  try {
+    await playMatch(url, launchArgs, relayUrl, add).catch(
+      async (error: unknown) => {
+        // A dev-server reload (another edit to the sources) loses the page state: one more try, from a fresh room.
+        if (
+          error instanceof Error &&
+          error.message.startsWith('page reloaded') &&
+          steps.length === 0
+        ) {
+          log(`${error.message}; retrying once`);
+          await playMatch(url, launchArgs, relayUrl, add);
+
+          return;
+        }
+
+        throw error;
+      }
+    );
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+
+    for (let n = 1; n <= 6; n += 1) {
+      if (!steps.some((step) => step.n === n)) {
+        add(n, 'the two-browser match ran', false, `harness error: ${message}`);
+      }
+    }
+  }
+
+  try {
+    await memoryStep(url, launchArgs, add);
+  } catch (error) {
+    add(
+      7,
+      'the restart memory check ran',
+      false,
+      `harness error: ${error instanceof Error ? error.message : String(error)}`
+    );
+  }
+
+  return steps.toSorted((a, b) => a.n - b.n);
+};

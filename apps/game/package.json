@@ -39,6 +39,7 @@
     "setup:browsers": "agent-browser install",
     "test": "bun test src",
     "test:e2e": "bun run e2e/run.ts",
+    "test:e2e:mvp": "bun run e2e/run.ts --mode mvp",
     "test:e2e:net": "bun run e2e/run.ts --mode net",
     "test:e2e:relay": "bun run e2e/run.ts --mode relay",
     "test:perf": "bun run e2e/perf.ts",

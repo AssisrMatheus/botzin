@@ -54,4 +54,16 @@ describe('createFireScript', () => {
       script.next(at('active', 1))
     ]).toEqual([false, false, false, true, false]);
   });
+
+  test('idle turns keep the trigger up for that many own active phases', () => {
+    const script = createFireScript({ holdTicks: 1, idleTurns: 1, shots: 1 });
+
+    expect([script.next(at('active')), script.next(at('active'))]).toEqual([
+      false,
+      false
+    ]);
+    script.next(at('ending'));
+
+    expect(script.next(at('active'))).toBe(true);
+  });
 });
