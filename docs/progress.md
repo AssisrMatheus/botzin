@@ -30,7 +30,7 @@ Ready after T-115: T-131 (Classic camera FOV, MVP parity), T-128 (preset schema)
 
 | Task  | Worker                                                              | Started    |
 | ----- | ------------------------------------------------------------------- | ---------- |
-| T-115 | Sonnet `re-analyst`, attempt 1 (`.gft` font)                        | 2026-11-07 |
+| T-115 | Codex `t-115-font-2`, attempt 2 (name in capture, text shadow)      | 2026-11-07 |
 | T-127 | Opus `re-architect`, attempt 1 (ADR 0020 match integrity)           | 2026-11-07 |
 | T-121 | Codex `t-121-match-flow`, attempt 1 (match end, round reset, score) | 2026-11-07 |
 
