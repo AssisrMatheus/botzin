@@ -16,6 +16,18 @@
 - Rendering uses three.js `WebGPURenderer` (`three/webgpu`), with shaders in TSL.
 - The render loop runs at an unlocked frame rate, decoupled from the simulation's locked fixed tick (owner, 2026-10-30). The renderer interpolates between simulation snapshots, so motion is smooth at any refresh rate.
 - For the MVP the rendering follows the original's look, not necessarily its implementation (owner, 2026-10-30). The renderer must be built so these can be added after the MVP without rewriting it: real-time shadows, god rays, bloom and HDR, and fog and volumetrics.
+- **Graphics presets (owner, 2026-11-07).** Rendering and the in-game UI come as modular presets the user can switch
+  between: **Classic**, **Modern** and the user's own **Custom** settings. The MVP ships Classic only.
+  - **Classic** is the original's look 1-to-1: same lighting, baking (lightmaps), fog and so on, at the canvas's own
+    rendering resolution, with the original 4:3 in-game UI. It is still built with modern engine code (WebGPU, TSL
+    shaders, GPU parallelism, batching) for performance and so code is shared with Modern; only the target look is
+    the original's.
+  - **Modern** is a re-imagined look with a classic feel: the same models and textures, an improved UI based on the
+    classic one (not 4:3, with quality-of-life additions), real-time lighting, HDR, glow and bloom, emissives, updated
+    particle effects, modern anti-aliasing, raymarching, global illumination, voxelized volumetrics, fog, god rays and
+    ambient occlusion, still heavily batched and parallel. Every Modern feature is researched and profiled when it is
+    implemented.
+  - **Custom** lets the user pick individual settings across both.
 - No WebGL path. three.js falls back to WebGL2 by default; that fallback must be disabled, and unsupported browsers get a clear message instead.
 - Torque asset formats are loaded into three.js: DTS (shapes), DSQ (animations), DIF (interiors), TER (terrain), IFL, DML, and GFT/fonts for the UI.
 
