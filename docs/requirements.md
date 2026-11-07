@@ -11,6 +11,12 @@
 
 ## Goals
 
+### MVP definition (owner, 2026-11-07)
+
+The first MVP is: the Classic preset (looks, plays and behaves like the original), one bot, one weapon, one map, all
+of their sound effects, a UI roughly similar to the original's built from its own image files (not final or 1-to-1
+yet), and no lobby, room or profile. Work outside this list waits until the MVP is done.
+
 ### G1: Renderer on three.js + WebGPU
 
 - Rendering uses three.js `WebGPURenderer` (`three/webgpu`), with shaders in TSL.

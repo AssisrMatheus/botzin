@@ -18,19 +18,21 @@ _Last updated: 2026-11-07_
 
 | State   | Count |
 | ------- | ----- |
-| Open    | 16    |
+| Open    | 18    |
 | Blocked | 0     |
-| Done    | 123   |
+| Done    | 125   |
 
 ## Queued
 
-Running: T-128 (preset schema). Next for the MVP: T-129 (Classic 4:3 HUD frame, after T-128), then T-122 (HUD score), then a milestone `test:e2e:mvp` run. Later: T-138 (dev frame time), T-132 (preset switching with bloom). Waiting: T-119 (parked by ADR 0017). Parked: T-078, T-104, T-112. Deferred: T-002, T-008, T-010, T-012, T-033, T-036, T-098.
+MVP push (owner, 2026-11-07; `requirements.md` "MVP definition"). Running: T-128 (preset schema, attempt 3), T-140 (controls), T-141 (Classic HUD). Next: T-142 (all sound effects), T-143 (terrain damage, if the original has it), then the milestone `test:e2e:mvp` run. On hold until the MVP: T-132, T-138. Waiting: T-119 (parked by ADR 0017). Parked: T-078, T-104, T-112. Deferred: T-002, T-008, T-010, T-012, T-033, T-036, T-098. Workers run on Sonnet while Codex is out of credits.
 
 ## Running
 
-| Task  | Worker                                                    | Started    |
-| ----- | --------------------------------------------------------- | ---------- |
-| T-128 | Codex `t-128-presets`, attempt 1 (graphics preset schema) | 2026-11-07 |
+| Task  | Worker                                                                  | Started    |
+| ----- | ----------------------------------------------------------------------- | ---------- |
+| T-128 | Sonnet `re-analyst`, attempt 3 (graphics preset schema)                 | 2026-11-07 |
+| T-140 | Sonnet `re-analyst`, attempt 1 (controls as the original binds them)    | 2026-11-07 |
+| T-141 | Sonnet `re-analyst`, attempt 1 (Classic HUD from the original's images) | 2026-11-07 |
 
 ## Milestones
 
