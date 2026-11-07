@@ -136,6 +136,10 @@ Full page: [`docs/architecture/reverse-engineering.md`](docs/architecture/revers
   evidence run's provenance (`architecture/reverse-engineering.md`).
 - **Evidence order (owner):** decompiled code and data first; memory reads from the running original to validate;
   screenshot comparison only when nothing else can answer (for example, whether a texture looks right).
+- **Rewrite freely, keep the logic (owner, 2026-11-07).** Ported code may be restructured for performance,
+  parallelism, modularity and reusability. What may not change is the original's logic and its results: the same rule,
+  the same values, the same order of effects, and determinism (equal inputs give equal outputs on every platform). A
+  rewrite keeps its source citations and passes the parity tests of the code it replaces.
 - **Validate from the code, not by playing (owner, 2026-11-07).** We reverse-engineer the game: a rule is checked by
   porting it from the original's decompiled code and data and testing the port against the values that code gives
   (unit and parity tests, headless sim runs that cite their source). Reverse-engineer more of the code when a check needs it, and only as much as a faithful port needs: the goal is a port that behaves like the original, not a 100% match of its binary (ADR 0001). Playing a match, the original's or the port's, is a second resort: only when code and data cannot answer,

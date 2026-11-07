@@ -65,3 +65,11 @@ allowed and valid for identifying, troubleshooting, debugging and making capture
 best method for the problem. Originals under `vendor/` stay untouched (INV-ORIGINALS-001). When a run is used as
 evidence, its provenance lists every memory write and code patch (address, bytes or value, tick, reason), so readers
 know what the original would have done unaided.
+
+## Rewriting ported code
+
+Owner rule, 2026-11-07: the port is not a transliteration. Ported code may be rewritten for performance, parallelism,
+modularity and reusability (data-oriented layouts, batching, GPU work, shared modules), as long as the original's
+logic stays intact and deterministic: the same rules, values and order of effects, and equal outputs for equal inputs
+on every platform. A rewrite keeps the citations of the code it replaces and passes the same parity tests; a change in
+any result is a bug, not an improvement.
