@@ -1,0 +1,135 @@
+import { describe, expect, test } from 'bun:test';
+
+import { createControls, quantiseAngle, quantiseAxis } from './controls.ts';
+import { createInputSource } from './input-source.ts';
+
+/** Presses a key, samples one move, releases it. */
+const hold = (code: string) => {
+  const controls = createControls({ trayCount: 3 });
+  controls.key(code, true);
+  const sample = controls.sample();
+  controls.key(code, false);
+
+  return { controls, sample };
+};
+
+describe('bindings of default.bind.cs:580-619', () => {
+  test('a d w s fill the axes (moveleft/right/forward/backward)', () => {
+    expect(hold('KeyA').sample.axes).toEqual([-1, 0, 0]);
+    expect(hold('KeyD').sample.axes).toEqual([1, 0, 0]);
+    expect(hold('KeyW').sample.axes).toEqual([0, 1, 0]);
+    expect(hold('KeyS').sample.axes).toEqual([0, -1, 0]);
+  });
+
+  test('opposing keys cancel and release returns to neutral', () => {
+    const controls = createControls();
+    controls.key('KeyA', true);
+    controls.key('KeyD', true);
+    expect(controls.sample().axes).toEqual([0, 0, 0]);
+    controls.key('KeyD', false);
+    controls.key('KeyA', false);
+    expect(controls.sample().axes).toEqual([0, 0, 0]);
+  });
+
+  test('space is the jump trigger (trigger 2), held while the count is odd, a tap still counts', () => {
+    const controls = createControls();
+    controls.key('Space', true);
+    expect(controls.sample().jump).toBe(true);
+    expect(controls.sample().jump).toBe(true);
+    controls.key('Space', false);
+    // Released after a held sample: even count, previous odd, so no trigger.
+    expect(controls.sample().jump).toBe(false);
+    controls.key('Space', true);
+    controls.key('Space', false);
+    expect(controls.sample().jump).toBe(true);
+    expect(controls.sample().jump).toBe(false);
+  });
+
+  test('mouse button 0 is the fire trigger (trigger 0)', () => {
+    const controls = createControls();
+    controls.button(0, true);
+    expect(controls.sample().fire).toBe(true);
+    controls.button(0, false);
+    expect(controls.sample().fire).toBe(false);
+  });
+
+  test('mouse motion accumulates into yaw and pitch once, scaled by 0.005 (0.002 in first person)', () => {
+    const controls = createControls();
+    controls.mouseMove(100, -40);
+    controls.mouseMove(100, 0);
+    const sample = controls.sample();
+    expect(sample.yaw).toBe(quantiseAngle(200 * 0.005));
+    expect(sample.pitch).toBe(quantiseAngle(-40 * 0.005));
+    expect(controls.sample().yaw).toBe(0);
+    controls.button(1, true);
+    controls.mouseMove(100, 0);
+    expect(controls.sample().yaw).toBe(quantiseAngle(100 * 0.002));
+  });
+
+  test('digits equip tray slots once; the wheel cycles with wrap (changeWeapon)', () => {
+    const controls = createControls({ trayCount: 3 });
+    controls.key('Digit2', true);
+    expect(controls.sample().equipSlot).toBe(1);
+    expect(controls.sample().equipSlot).toBeNull();
+    controls.wheel(-1);
+    expect(controls.sample().equipSlot).toBe(2);
+    controls.wheel(-1);
+    expect(controls.sample().equipSlot).toBe(0);
+    controls.wheel(1);
+    expect(controls.sample().equipSlot).toBe(2);
+  });
+
+  test('camera keys: e / mouse 1 first person, q / mouse 2 blimp, z free look, r zoom cycle, t trajectory', () => {
+    const controls = createControls();
+    controls.key('KeyE', true);
+    controls.button(2, true);
+    controls.key('KeyZ', true);
+    expect(controls.view()).toMatchObject({
+      blimp: true,
+      firstPerson: true,
+      freeLook: true
+    });
+    controls.key('KeyR', true);
+    expect(controls.view().fov).toBe(45);
+    controls.key('KeyR', true);
+    expect(controls.view().fov).toBe(18);
+    controls.key('KeyR', true);
+    expect(controls.view().fov).toBe(9);
+    controls.key('KeyT', true);
+    controls.key('KeyT', true);
+    controls.key('KeyT', true);
+    expect(controls.view().trajectoryMode).toBe(0);
+  });
+
+  test('unbound keys are not consumed', () => {
+    expect(createControls().key('KeyP', true)).toBe(false);
+  });
+});
+
+describe('Move lattice', () => {
+  test('axes and angles land on the lattice the sim decodes to', () => {
+    expect(quantiseAxis(0.01)).toBe(0);
+    expect(quantiseAxis(-0.01)).toBe(-0.0625);
+    expect(quantiseAxis(5)).toBe(1);
+    expect(quantiseAngle(0.1)).toBe(
+      Math.fround(1043 * 0.000_095_873_799_242_852_57)
+    );
+    expect(quantiseAngle(-0.1)).toBe(
+      Math.fround(-1043 * 0.000_095_873_799_242_852_57)
+    );
+    expect(quantiseAngle(4)).toBe(
+      Math.fround(-23_815 * 0.000_095_873_799_242_852_57)
+    );
+  });
+});
+
+describe('input source with controls', () => {
+  test('every client gets the sampled move; the scripted trigger still ORs in', () => {
+    const controls = createControls();
+    controls.key('KeyW', true);
+    const source = createInputSource({ clientIds: [0, 1], controls });
+    const inputs = source({} as never, 0);
+    expect(inputs.map((input) => input.clientId)).toEqual([0, 1]);
+    expect(inputs.every((input) => input.axes[1] === 1)).toBe(true);
+  });
+});
