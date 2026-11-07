@@ -51,6 +51,17 @@
 - Choose a library through an ADR, after evaluating candidates.
 - Client-side prediction is required (owner, 2026-10-30): the local player's inputs apply on the next local tick, and are reconciled when the authoritative state arrives. Remote entities are interpolated (or extrapolated) between received snapshots.
 
+- **Match integrity and anti-cheat (owner, 2026-11-07).** The game must protect the integrity of every match as far as
+  a browser game can, over every transport (P2P, the relay, and a hosted server later; the client supports all of
+  them).
+  - Accepted: client modifications that change only the player's own view (visual changes, their own perspective),
+    and, without a hosted server, the extra access a player who hosts may have. The browser is a fragile, inspectable
+    platform; the design assumes the client can be read and changed.
+  - Required: research existing solutions and design ours so a running match can be shown valid, and so a ranked
+    match's state or replay, when uploaded, is re-simulated and validated by a validation service. That service does
+    not run live matches; it replays the recorded inputs through the same deterministic sim faster than real time,
+    since it waits for no player.
+
 ### G5: Hosting
 
 - Static assets, WASM and JS are served from a CDN.
