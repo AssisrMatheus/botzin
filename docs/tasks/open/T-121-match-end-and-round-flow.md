@@ -11,7 +11,7 @@
   PASS for steps 1-4, 6 and 7; (5) the completion line exits 0. Where the evidence disagrees with step 5's expectation
   in `apps/game/e2e/mvp.ts` (for example, scores do not carry over), write it to `docs/mail/orchestrator.md`; never
   edit `mvp.ts`.
-- **Attempts:** 0/3
+- **Attempts:** 2/3
 - **Depends on:** T-117
 
 ## Objective
@@ -28,6 +28,38 @@ on the same map).
 
 T-117 finding: `docs/tasks/done/T-117-mvp-end-to-end-oracle.md`, `docs/mail/orchestrator.md` (2026-11-07 entry).
 
+Owner rule, 2026-11-07: validate from the code, not by playing. Oracle item (4), the MVP match run, is the last time a
+played match serves as a routine regression check; later attempts rely on `cargo test` from the cited rules.
+
 ## Questions
 
+- Resolved by `docs/mail/T-121.md`: prohibit new per-tick allocations; existing event and spawn buffers are T-125.
+
 ## Attempt log
+
+### Attempt 1: 2026-11-07, re-analyst (Codex)
+
+- **Tried:** compared the mission teardown against both stock script trees, traced Botzin's game, lobby and
+  respawn scripts, and documented the recovered flow in `docs/research/match-flow.md`.
+- **Oracle:** not run; port blocked on the allocation constraint and write scope. `GOLDEN_HASH_10000` unchanged.
+- **Checks:** `pnpm lint`, `pnpm typecheck` and `pnpm test` exit 0; `pnpm format:check` exits 1 on
+  `docs/mail/orchestrator.md` and `docs/research/index.md`. The completion line was not run: `pnpm format`
+  writes repository-wide, including files outside the assigned scope and other workers' edits.
+- **Learned:** a match normally returns to a lobby and clears score and kills; the next game requires readiness
+  and an admin command. There is no round reset. `tick_with` returns an owned event `Vec`, `Ctx::emit` grows
+  it during a tick, `earliest` builds another `Vec`, and `pick_spawn_point` allocates scratch. Existing
+  consumers include `packages/rollback-gate`, outside this task's write scope.
+- **Next:** resolve the allocation requirement and event-buffer interface with the orchestrator, then implement
+  the fresh same-map mission and run the oracle. Browser skill CLI `agent-browser` was not on PATH in this shell;
+  the MVP harness availability remains to be checked.
+
+### Attempt 2: 2026-11-07, re-analyst (Codex)
+
+- **Tried:** start the next same-map game after mission end, reusing bot and client storage, resetting score,
+  kills, bot health, equipment and turn counters, and drawing a fresh order, team mix and wind. Each replacement
+  bot gets a new entity id. Added restart and decoded parked-list tests and retained deep rollback verification.
+- **Oracle:** `~/.cargo/bin/cargo test -p botzin-sim` PASS; `GOLDEN_HASH_10000` remains
+  `0xf308_ce6d_f568_66f1`. The MVP browser oracle is waiting for the required `pgrep` guard to clear; PIDs
+  120467 and 157185 are other workers' guard shells matching their own command text, reported to the orchestrator.
+- **Checks:** `pnpm lint && pnpm format && pnpm typecheck && pnpm test` exits 0, including the new test.
+- **Next:** run the MVP oracle once the other workers' waiters are cleared.

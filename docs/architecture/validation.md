@@ -35,6 +35,10 @@ reading the agent's reasoning.
 - **Done means the oracle passes.** "Done when" boxes are ticked from oracle output, never from the worker's own
   summary. A reviewer, human or agent, checks that the oracle ran and that it tests the claim. The reviewer is not
   the oracle.
+- **Code before play (owner, 2026-11-07).** Prefer an oracle built from the reverse-engineered code and data: a
+  unit or parity test of the ported rule against the values the original's code gives, or a headless sim run. A
+  played match (the original's or the port's, in a browser) is a second resort, used only when code and data cannot
+  answer, or as an end-to-end check at a milestone (for example `test:e2e:mvp`).
 - **Strong or weak.** A strong oracle is mechanical and repeatable. A weak oracle is a second opinion: another
   decompiler, another agent, or a reading of the code. A result checked only by a weak oracle stays a `HYPOTHESIS`.
 - **One line, then the detail.** An oracle prints `PASS` or `FAIL` on its first line, then a short diff or error the

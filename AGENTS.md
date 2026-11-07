@@ -136,6 +136,10 @@ Full page: [`docs/architecture/reverse-engineering.md`](docs/architecture/revers
   evidence run's provenance (`architecture/reverse-engineering.md`).
 - **Evidence order (owner):** decompiled code and data first; memory reads from the running original to validate;
   screenshot comparison only when nothing else can answer (for example, whether a texture looks right).
+- **Validate from the code, not by playing (owner, 2026-11-07).** We reverse-engineer the game: a rule is checked by
+  porting it from the original's decompiled code and data and testing the port against the values that code gives
+  (unit and parity tests, headless sim runs that cite their source). Reverse-engineer more of the code when a check needs it, and only as much as a faithful port needs: the goal is a port that behaves like the original, not a 100% match of its binary (ADR 0001). Playing a match, the original's or the port's, is a second resort: only when code and data cannot answer,
+  or as an occasional end-to-end check at a milestone, never as a task's routine oracle.
 - **Implementation comes only from the original's code and data** (scripts, binary, assets), cited. Owner descriptions
   (`docs/research/gameplay-owner.md`) and screenshots say where to look and what to validate; they are never the
   source of a rule, value or behaviour. Once a rule is ported and its parity oracle passes, the ported code and its
