@@ -11,6 +11,9 @@ import { probeFrame } from './frame-probe.ts';
 import { bindRenderer } from './renderer-binding.ts';
 import { createWebGpuRenderer } from './webgpu.ts';
 
+/** Frames a manual-clock scene keeps drawing after a change, so textures and the swap chain settle. */
+const SETTLE_FRAMES = 4;
+
 const log = createLogger().scope('engine');
 
 /**
@@ -53,6 +56,9 @@ export const createEngine = async ({
   let lap = 0;
   let paused = false;
   let viewport = bus.getState().viewport;
+  // A manual-clock scene changes only when the test moves it, so a still scene stops drawing after this many frames
+  // (T-138): an idle second page would otherwise keep the shared software GPU busy and halve another page's frame rate.
+  let redraws = SETTLE_FRAMES;
 
   /** Resizes the backing store and camera to the device size the viewport tracker measured. */
   const applyViewport = () => {
@@ -67,6 +73,7 @@ export const createEngine = async ({
     demo.camera.aspect = viewport.deviceWidth / viewport.deviceHeight;
     demo.camera.updateProjectionMatrix();
     demo.labels.setPixelRatio(viewport.dpr);
+    redraws = SETTLE_FRAMES;
   };
 
   /** Moves the object to where the scene clock says it is and keeps the label layer's pixel scale. */
@@ -92,6 +99,11 @@ export const createEngine = async ({
       sceneSeconds += delta;
     }
 
+    if (manualClock && redraws <= 0) {
+      return;
+    }
+
+    redraws -= 1;
     updateScene();
     renderer.render(demo.scene, demo.camera);
   };
@@ -101,11 +113,17 @@ export const createEngine = async ({
     reset: () => {
       sceneSeconds = 0;
       lap = 0;
+      redraws = SETTLE_FRAMES;
     },
-    setLabelsVisible: demo.labels.setVisible,
+    /** Shows or hides the labels and draws the change. */
+    setLabelsVisible: (visible) => {
+      demo.labels.setVisible(visible);
+      redraws = SETTLE_FRAMES;
+    },
     /** Freezes or resumes scene time. */
     setPaused: (next) => {
       paused = next;
+      redraws = SETTLE_FRAMES;
     }
   });
   const stopResize = bus.subscribe(() => {
@@ -172,6 +190,7 @@ export const createEngine = async ({
     /** Sets scene time; the test seam for placing the object exactly. */
     setTime: (seconds: number) => {
       sceneSeconds = seconds;
+      redraws = SETTLE_FRAMES;
     }
   };
 };

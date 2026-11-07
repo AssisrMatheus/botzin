@@ -27,7 +27,8 @@ import {
   SphereGeometry,
   type Texture,
   UnsignedByteType,
-  Vector3
+  Vector3,
+  type WebGPURenderer
 } from 'three/webgpu';
 
 import type { InputSource, TickReport } from '../match/match-driver.ts';
@@ -110,6 +111,16 @@ const LOOK_HEIGHT = 1;
 const INSPECT_HALF = 70;
 /** How many recent frame alphas the debug seam keeps. */
 const ALPHA_TRAIL = 64;
+/** Resolves when the GPU has finished the work submitted so far (no-op where the backend has no WebGPU queue). */
+const gpuIdle = async (renderer: WebGPURenderer) => {
+  const device = (
+    renderer.backend as {
+      device?: { queue?: { onSubmittedWorkDone?: () => Promise<void> } };
+    }
+  ).device;
+
+  await device?.queue?.onSubmittedWorkDone?.();
+};
 /** The most wall-clock time one frame feeds the loop, in milliseconds; a longer gap is a stall, not play time. */
 const MAX_FRAME_MS = 250;
 /**
@@ -1435,6 +1446,15 @@ export const createMatchEngine = async ({
   // under a running loop (which logs "Device Lost").
   window.addEventListener('pagehide', dispose);
   applyViewport();
+  // Warm-up before the loop and the ready signal (T-138): the first draws create every pipeline the match uses (scene
+  // pass target, materials, output stage) and the awaited queue drain keeps their GPU work from landing in the first
+  // seconds of play, where a frame over MAX_FRAME_MS would drop fed time. Nothing here changes the match state.
+  if (latest !== undefined && !manualClock) {
+    draw(latest);
+    draw(latest);
+    await gpuIdle(renderer);
+  }
+
   void renderer.setAnimationLoop(frame);
   bus.dispatch({
     backend: 'webgpu',
