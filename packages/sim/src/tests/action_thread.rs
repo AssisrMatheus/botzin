@@ -11,7 +11,7 @@ use crate::muzzle_rig::root_thread_position;
 /// A spawned bot starts at thread age 0 and every server tick adds one (`Player::processTick` calls `updateAnimation` with
 /// `TickSec`, `bin:0x4b054a`).
 fn the_action_thread_ages_one_tick_per_server_tick() {
-    let mut sim = Sim::new(&[1, 2], [1, 2]);
+    let mut sim = Sim::unarmed(&[1, 2], [1, 2]);
 
     sim.run_to_tick(40);
     for bot in &sim.state.bots {
@@ -139,7 +139,7 @@ fn muzzle_is_sampled_when_the_trigger_is_released() {
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 /// Equipping the rifle changes its active root sequence once; selecting the same item again leaves its phase intact.
 fn equipping_the_rifle_changes_the_root_pose_without_restarting_it_twice() {
-    let mut sim = Sim::new(&[1, 2], [1, 2]);
+    let mut sim = Sim::unarmed(&[1, 2], [1, 2]);
     sim.run_to(6000);
     let client = sim.turn_client();
     let index = sim
@@ -193,7 +193,7 @@ fn equipping_the_rifle_changes_the_root_pose_without_restarting_it_twice() {
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 /// `Player::equipItem` unequips an empty tray entry (`script:base/server/player.cs:1436`).
 fn empty_equip_slot_unequips_the_weapon() {
-    let mut sim = Sim::new(&[1, 2], [1, 2]);
+    let mut sim = Sim::unarmed(&[1, 2], [1, 2]);
     sim.run_to(6000);
     let client = sim.turn_client();
     let index = sim
@@ -210,7 +210,8 @@ fn empty_equip_slot_unequips_the_weapon() {
             .count(),
     )
     .unwrap();
-    for slot in [empty, u8::MAX] {
+    // 255 is the `TabPlayers` command (`crate::players::TAB_PLAYERS_SLOT`), not a tray slot.
+    for slot in [empty, u8::MAX - 1] {
         for selected in [0, slot] {
             let mut inputs = sim.inputs(&[]);
             inputs

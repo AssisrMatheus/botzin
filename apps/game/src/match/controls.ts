@@ -19,7 +19,7 @@ export type ViewState = {
   readonly fov: number;
   /** `toggleFreeLook` hold (`z`). */
   readonly freeLook: boolean;
-  /** `tabPlayers` / `togglePlayerList` held or toggled UI (`tab`, `F2`, `F1`). */
+  /** `togglePlayerList` UI state (`F2`). `tab` is `tabPlayers`, a sim command, not UI. */
   readonly playerList: boolean;
   /** `$pref::TrajectoryMode` 0..2, `toggleTrajectoryHud` (`t`). */
   readonly trajectoryMode: 0 | 1 | 2;
@@ -73,6 +73,9 @@ const trayCodes = [
   'Digit9',
   'Digit0'
 ];
+
+/** `equipSlot` value that is the `TabPlayers` command, not a tray slot (`TAB_PLAYERS_SLOT` in `packages/sim/src/players.rs`). */
+export const tabPlayersSlot = 255;
 
 /** The physical key code; synthetic events (remote automation) may leave it empty, so the key text stands in. */
 const codeOf = (event: KeyboardEvent) => {
@@ -152,6 +155,12 @@ export const createControls = ({
   const key = (code: string, down: boolean) => {
     const value = down ? 1 : 0;
     switch (code) {
+      case 'F2':
+        // `togglePlayerList` (`default.bind.cs:42,596`): a toggle on the press.
+        if (down) {
+          playerList = !playerList;
+        }
+        return true;
       case 'KeyA':
         left = value;
         return true;
@@ -190,7 +199,11 @@ export const createControls = ({
         jumpCount += 1;
         return true;
       case 'Tab':
-        playerList = down;
+        // `tabPlayers` (`default.bind.cs:54,597`): `commandToServer('TabPlayers')` on the press. The input wire has one
+        // command byte per tick, so the command travels as the reserved slot 255 (`packages/sim/src/players.rs`).
+        if (down) {
+          pendingEquip = tabPlayersSlot;
+        }
         return true;
       default: {
         const slot = trayCodes.indexOf(code);

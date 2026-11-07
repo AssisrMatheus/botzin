@@ -12,7 +12,8 @@ use botzin_log::Value;
 use crate::access::{alloc_entity_id, bot, bot_mut, client, client_mut, turn_client_id};
 use crate::error::SimError;
 use crate::events::TickEventKind;
-use crate::image::{activate_timeout, ammo_item};
+use crate::image::ammo_item;
+use crate::players::{MAX_PLAYERS_PER_CLIENT, tab_players};
 use crate::score::check_game_state;
 use crate::spawn::{pick_spawn_point, place};
 use crate::tick::Ctx;
@@ -24,14 +25,14 @@ use crate::turn::{deadline, next_turn};
 /// %this.itemsEnabled[%j]"`). Each weapon is given with its ammo, clamped to the datablock maximum
 /// (`script:base/server/inventory.cs:165 "%value = %max"`).
 ///
-/// `HYPOTHESIS` (T-005): the original mounts nothing at spawn and the player presses the tray key
-/// (`research/game-rules.md`, "Not recovered", Equipping); the simulation mounts the first weapon so a match
-/// can be played without an equip input.
+/// Nothing is mounted at spawn: the only script that mounts slot 0 is `Weapon::onUse`, reached from the player's
+/// `EquipItem` command (`script:base/server/weapon.cs:53 "%obj.mountImage(%data.image, \"0\")"`, trace evidence in
+/// `docs/research/sim-core.md`, "First weapon mount"; T-144 row 58). [`crate::action::equip_inputs`] mounts.
 fn create_bot(
     state: &mut MatchState,
     ctx: &Ctx<'_>,
     client_id: u8,
-    now_tick_ms: SimMs,
+    slot: usize,
 ) -> Result<u32, SimError> {
     let content = ctx.content;
     let owner = client(state, client_id).ok_or(SimError::Dangling {
@@ -57,15 +58,9 @@ fn create_bot(
             count: weapon.ammo.initial.min(weapon.ammo.max),
         });
     }
-    let mounted_weapon = items.first().cloned();
     let image = ImageState {
         state: ImageStateName::Activate,
-        timeout_at_ms: mounted_weapon.as_ref().and_then(|id| {
-            content
-                .weapons
-                .get(id)
-                .and_then(|weapon| activate_timeout(content, weapon, now_tick_ms))
-        }),
+        timeout_at_ms: None,
         power: 0.0,
         last_power: 0.0,
         charging: false,
@@ -78,6 +73,7 @@ fn create_bot(
     state.bots.push(BotState {
         id,
         client_id,
+        slot: u8::try_from(slot).unwrap_or(0),
         def_id,
         name: String::new(),
         life: Life::Alive,
@@ -87,7 +83,7 @@ fn create_bot(
         yaw: 0.0,
         pitch: 0.0,
         move_locked: false,
-        mounted_weapon,
+        mounted_weapon: None,
         inventory,
         image,
         last_damage: None,
@@ -95,6 +91,8 @@ fn create_bot(
         destroy_at_ms: None,
         remove_at_ms: None,
         fade_until_ms: None,
+        in_liquid: false,
+        liquid_damage_at_ms: None,
         recovering: false,
         recover_ticks: 0,
         reverse_pending: 0,
@@ -123,9 +121,9 @@ fn reset_bot(bot: &mut BotState) {
     bot.damage = 0.0;
 }
 
-/// The most bots one client holds (`$Game::MaxPlayersPerClient = 10`, `script:base/server/game.cs:1`).
-const MAX_PLAYERS_PER_CLIENT: usize = 10;
-
+/// A bot's shape name, `%this.nameBase @ " (" @ %i + 1.0 @ ")"` (`script:base/server/game.cs:719
+/// "%player.setShapeName(%this.nameBase @ \" (\" @ %i + 1.0 @ \")\")"`): `TorqueScript` prints the sum `i + 1` as a
+/// whole number, and `@` binds looser than `+`, so slot 0 of `Player` is `Player (1)`. `slot` is the loop variable
 /// A bot's shape name, `%this.nameBase @ " (" @ %i + 1.0 @ ")"` (`script:base/server/game.cs:719
 /// "%player.setShapeName(%this.nameBase @ \" (\" @ %i + 1.0 @ \")\")"`): `TorqueScript` prints the sum `i + 1` as a
 /// whole number, and `@` binds looser than `+`, so slot 0 of `Player` is `Player (1)`. `slot` is the loop variable
@@ -135,28 +133,17 @@ pub fn shape_name(name_base: &str, slot: usize) -> String {
     format!("{name_base} ({})", slot + 1)
 }
 
-/// `%i` of `addPlayer`: the first free slot of `client_id`, seen from the live bots' names (a live bot in slot `i`
-/// carries `shape_name(nameBase, i)`, and the name is the only record of its slot, as `%player.num` is the only one
-/// in the original, `script:base/server/game.cs:724`). `None` when all ten slots are taken.
+/// `%i` of `addPlayer`: the first slot of `client_id` that holds no bot (`players[i]` is not an object,
+/// `script:base/server/game.cs:657`..`:659`). `None` when all ten slots are taken.
 fn free_slot(state: &MatchState, client_id: u8) -> Option<usize> {
     let owner = client(state, client_id)?;
 
     (0..MAX_PLAYERS_PER_CLIENT).find(|slot| {
-        const SLOT_NAMES: [&str; 10] = ["1", "2", "3", "4", "5", "6", "7", "8", "9", "10"];
-        let Some(number) = SLOT_NAMES.get(*slot) else {
-            return false;
-        };
         !owner
             .bots
             .iter()
             .filter_map(|id| bot(state, *id))
-            .any(|live| {
-                live.name
-                    .strip_prefix(&owner.name_base)
-                    .and_then(|name| name.strip_prefix(" ("))
-                    .and_then(|name| name.strip_suffix(')'))
-                    == Some(*number)
-            })
+            .any(|live| usize::from(live.slot) == *slot)
     })
 }
 
@@ -174,14 +161,20 @@ pub fn add_player(
     client_id: u8,
 ) -> Result<(), SimError> {
     let content = ctx.content;
-    let now_tick_ms = ctx.tick_ms(state);
     let Some(slot) = free_slot(state, client_id) else {
         // `addPlayer` falls out of its loop and returns 0 (`script:base/server/game.cs:741 "return \"0\""`).
         return Ok(());
     };
-    let parked = client_mut(state, client_id)
-        .filter(|client| !client.parked_bots.is_empty())
-        .map(|client| client.parked_bots.remove(0));
+    // `removedPlayers[%i]`: the parked bot of this very slot (`script:base/server/game.cs:662`).
+    let parked = client(state, client_id).and_then(|owner| {
+        owner
+            .parked_bots
+            .iter()
+            .position(|id| bot(state, *id).is_some_and(|parked| usize::from(parked.slot) == slot))
+    });
+    let parked = parked.and_then(|index| {
+        client_mut(state, client_id).map(|owner| owner.parked_bots.remove(index))
+    });
     let id = if let Some(id) = parked {
         let fade = deadline(now, content.ruleset.respawn.fade_in_ms)?;
 
@@ -191,7 +184,7 @@ pub fn add_player(
         }
         id
     } else {
-        create_bot(state, ctx, client_id, now_tick_ms)?
+        create_bot(state, ctx, client_id, slot)?
     };
     let position = pick_spawn_point(state, ctx, client_id)?;
     let existing_name = client(state, client_id)
@@ -214,12 +207,19 @@ pub fn add_player(
         client(state, client_id).map(|owner| shape_name(&owner.name_base, slot))
     };
     if let Some(bot) = bot_mut(state, id) {
+        bot.slot = u8::try_from(slot).unwrap_or(0);
         place(bot, position);
         if let Some(name) = name {
             bot.name = name;
         }
     }
     if let Some(client) = client_mut(state, client_id) {
+        // `if (%this.numPlayers == 0) { %this.Player = %this.players["0"]; %this.playerNum = "0"; }`
+        // (`script:base/server/game.cs:732 "%this.playerNum = \"0\""`).
+        if client.bots.is_empty() {
+            client.player = Some(id);
+            client.player_num = 0;
+        }
         client.bots.push(id);
     }
     trace::debug("sim.respawn", now, "spawned", || {
@@ -249,12 +249,13 @@ pub fn set_destroyed(state: &mut MatchState, bot_id: u32) {
 
 /// `Armor::onRemove` then `GameConnection::removePlayer` (`script:base/server/player.cs:1232
 /// "%obj.client.removePlayer(%obj)"`, `script:base/server/game.cs:743`): 5 s after death the bot leaves its
-/// client and is parked for reuse (`Hide`). When it was the client's last bot and it is that client's own
-/// turn, a bot is added at once (`:774 "if (!%this.tabPlayers() && $Game::TurnClient == %this)"`); then
-/// `checkGameState` runs. Nothing happens once the match is no longer running (`:749 "if ($Game::RunStage != 1.0 || $Exiting)"`).
+/// client and is parked for reuse (`Hide`). When it was the client's `Player` the client tries `tabPlayers`; when
+/// that fails and it is that client's own turn, a bot is added at once and controlled
+/// (`:774 "if (!%this.tabPlayers() && $Game::TurnClient == %this)"`); then `checkGameState` runs. Nothing happens
+/// once the match is no longer running (`:749 "if ($Game::RunStage != 1.0 || $Exiting)"`).
 ///
-/// With `playersPerClient` 1 (the only value the MVP runs), `tabPlayers` is false exactly when the client has
-/// no bot left, so that is what is tested.
+/// `controlPlayer()` after the add only re-sends the control object and the inventory (`:1021`..`:1038`); the
+/// simulation keeps no control object, so there is nothing to do for it (`Player` is set by `add_player`).
 ///
 /// # Errors
 ///
@@ -280,14 +281,14 @@ pub fn remove_player(
     }
     owner.bots.retain(|id| *id != bot_id);
     owner.parked_bots.push(bot_id);
-    let none_left = owner.bots.is_empty();
+    let was_player = owner.player == Some(bot_id);
 
     if let Some(bot) = bot_mut(state, bot_id) {
         bot.life = Life::Parked;
         bot.remove_at_ms = None;
         bot.destroy_at_ms = None;
     }
-    if none_left && turn_client_id(state) == Some(client_id) {
+    if was_player && !tab_players(state, client_id) && turn_client_id(state) == Some(client_id) {
         add_player(state, ctx, now, client_id)?;
     }
     check_game_state(state, ctx, now)
@@ -326,6 +327,8 @@ pub fn leave_client(
         client.connected = false;
         client.bots.clear();
         client.parked_bots.clear();
+        client.player = None;
+        client.player_num = 0;
     }
     check_game_state(state, ctx, now)
 }

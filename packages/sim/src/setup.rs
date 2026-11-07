@@ -210,6 +210,22 @@ pub(crate) fn restart_playing_order(state: &mut MatchState) {
     }
 }
 
+/// The team-size gate of `isLobbyAllReady`: with more than one client the lobby refuses to start while the two teams
+/// differ in size (`script:base/server/gamelobby.cs:336 "$Game::TeamClients[\"1\"] != $Game::TeamClients[\"2\"]"`).
+/// It holds only under `isSecureBuild()`; `HYPOTHESIS`: the shipped game is a secure build (it loads `.dso` only,
+/// `script:base/server/missionLoad.cs:52 "$missionCRC = getFileCRC(%file @ \".dso\")"`). It is a lobby rule, not a match
+/// rule: [`start_match`] accepts uneven teams, because clients can leave mid-match and the other rules (`getBestTeam`,
+/// the limits for odd client counts) are defined for them. The future lobby calls this before it starts a match.
+#[must_use]
+pub fn lobby_teams_are_even(content: &ContentPack, clients: &[ClientSetup]) -> bool {
+    if !content.ruleset.teams.require_equal_size || clients.len() < 2 {
+        return true;
+    }
+
+    clients.iter().filter(|client| client.team == 1).count()
+        == clients.iter().filter(|client| client.team == 2).count()
+}
+
 /// Checks the lobby rules a match start depends on.
 fn validate(
     content: &ContentPack,
@@ -224,9 +240,12 @@ fn validate(
     if clients.is_empty() {
         return Err(SimError::Setup("a match needs at least one client"));
     }
-    if config.settings.players_per_client != 1 {
-        return Err(SimError::Unsupported(
-            "playersPerClient other than 1 (the state has no `playerNum`; ADR 0011 keeps the MVP at 1)",
+    // `serverCmdSelectNumBotz` accepts 1 or 2 (`script:base/server/gamelobby.cs:175`..`:181`).
+    if config.settings.players_per_client < 1
+        || config.settings.players_per_client > rules.players_per_client.max
+    {
+        return Err(SimError::Setup(
+            "playersPerClient is not between 1 and the ruleset maximum",
         ));
     }
     if !rules
@@ -347,8 +366,10 @@ fn initial_state(
                 kills: 0,
                 num_spawns: 0,
                 spawn_history: vec![0; spheres],
-                bots: Vec::new(),
+                bots: Vec::with_capacity(usize::from(config.settings.players_per_client)),
                 parked_bots: Vec::with_capacity(usize::from(config.settings.players_per_client)),
+                player: None,
+                player_num: 0,
             })
             .collect(),
         spawn_use: vec![0; spheres],
@@ -390,8 +411,12 @@ pub fn start_match(
     let roll = rng::range(&mut state.rng, Stream::TeamMix, 0, 100);
 
     state.team_mix = roll > i64::from(rules.spawn.team_mix_threshold);
+    // `clientSpawn`: `for (%i = 0; %i < $Game::PlayersPerClient; %i++) %client.addPlayer()`
+    // (`script:base/server/game.cs:537`).
     for id in state.playing_order.clone() {
-        add_player(&mut state, &mut ctx, 0, id)?;
+        for _ in 0..config.settings.players_per_client {
+            add_player(&mut state, &mut ctx, 0, id)?;
+        }
     }
     // `checkAllReady` then `onGameRunning`: the stage becomes running, the wind is rolled, the counters are
     // zeroed, `TurnClient` is the last client and `nextTurn` is armed (`game.cs:389` to `:396`).

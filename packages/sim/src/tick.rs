@@ -238,6 +238,8 @@ enum Due {
     Destroy(u32),
     /// `Armor::onRemove` of a bot.
     Remove(u32),
+    /// `ShapeBase::setDamageDt` of a bot in lava.
+    LiquidDamage(u32),
 }
 
 impl Due {
@@ -253,13 +255,14 @@ impl Due {
             Self::EndMission => 5,
             Self::Destroy(_) => 6,
             Self::Remove(_) => 7,
+            Self::LiquidDamage(_) => 8,
         }
     }
 
     /// The bot an event belongs to, for the last tie-break.
     const fn bot(self) -> u32 {
         match self {
-            Self::Destroy(id) | Self::Remove(id) => id,
+            Self::Destroy(id) | Self::Remove(id) | Self::LiquidDamage(id) => id,
             _ => 0,
         }
     }
@@ -285,6 +288,8 @@ fn earliest(state: &MatchState, limit: SimMs) -> Option<(SimMs, Due)> {
             [
                 bot.destroy_at_ms.map(|at| (at, Due::Destroy(bot.id))),
                 bot.remove_at_ms.map(|at| (at, Due::Remove(bot.id))),
+                bot.liquid_damage_at_ms
+                    .map(|at| (at, Due::LiquidDamage(bot.id))),
             ]
             .into_iter()
             .flatten()
@@ -346,6 +351,7 @@ fn run(state: &mut MatchState, ctx: &mut Ctx<'_>, at: SimMs, due: Due) -> Result
             }
             remove_player(state, ctx, at, id)
         }
+        Due::LiquidDamage(id) => crate::liquid::damage_dt(state, ctx, at, id),
     }
 }
 

@@ -67,7 +67,9 @@
       "numSpawns": 0,
       "spawnHistory": [1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
       "bots": [1],
-      "parkedBots": []
+      "parkedBots": [],
+      "player": 1,
+      "playerNum": 0
     },
     {
       "id": 1,
@@ -89,7 +91,9 @@
       "numSpawns": 0,
       "spawnHistory": [0, 1, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
       "bots": [2],
-      "parkedBots": []
+      "parkedBots": [],
+      "player": 2,
+      "playerNum": 0
     }
   ],
   "spawnUse": [1, 1, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
@@ -97,6 +101,7 @@
     {
       "id": 1,
       "clientId": 0,
+      "slot": 0,
       "defId": "Bot01Shape",
       "name": "Player (1)",
       "life": "alive",
@@ -132,6 +137,8 @@
       "destroyAtMs": null,
       "removeAtMs": null,
       "fadeUntilMs": null,
+      "inLiquid": false,
+      "liquidDamageAtMs": null,
       "recovering": false,
       "recoverTicks": 0,
       "reversePending": 0,
@@ -165,6 +172,7 @@
     {
       "id": 2,
       "clientId": 1,
+      "slot": 0,
       "defId": "Bot01Shape",
       "name": "Player.1 (1)",
       "life": "alive",
@@ -205,6 +213,8 @@
       "destroyAtMs": null,
       "removeAtMs": null,
       "fadeUntilMs": 46500,
+      "inLiquid": false,
+      "liquidDamageAtMs": null,
       "recovering": false,
       "recoverTicks": 0,
       "reversePending": 0,

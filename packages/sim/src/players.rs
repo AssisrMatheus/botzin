@@ -1,0 +1,73 @@
+//! Which of a client's bots it controls: `GameConnection::tabPlayers` and its network command
+//! (`script:base/server/game.cs:984 "function GameConnection::tabPlayers"`, `:1200 "function serverCmdTabPlayers"`).
+//! T-144, rows 9, 10 and 15 of `docs/research/match-rules.md`.
+
+use botzin_game_schema::state::{ImageStateName, MatchState};
+
+use crate::access::{bot, client, client_mut};
+
+/// The most bots one client holds (`$Game::MaxPlayersPerClient = 10`, `script:base/server/game.cs:1 "MaxPlayersPerClient"`).
+pub(crate) const MAX_PLAYERS_PER_CLIENT: usize = 10;
+
+/// The `equip_slot` value that stands for the `TabPlayers` command instead of an `EquipItem` slot. The original sends
+/// two separate network commands (`script:base/client/default.bind.cs:58 "commandToServer('TabPlayers')"` and
+/// `script:base/client/inventory.cs:3 "commandToServer('EquipItem', %num)"`); the input wire carries one command byte
+/// per tick, and the tray has ten slots at most (`maxTray`), so 255 is never a tray slot.
+pub const TAB_PLAYERS_SLOT: u8 = u8::MAX;
+
+/// `%client.Player`: the bot `client_id` controls, which can name a parked bot (see [`tab_players`]).
+#[must_use]
+pub fn controlled_bot(state: &MatchState, client_id: u8) -> Option<u32> {
+    client(state, client_id)?.player
+}
+
+/// `GameConnection::tabPlayers`: moves `client.Player` to the next filled slot, wrapping past the last of the ten.
+/// Returns whether it moved. It refuses with no bots (`:987 "numPlayers == 0.0"`), while this client is the one
+/// firing (`:991 "$Game::FireClient == %this"`) and while `Player`'s image is in state `Power`
+/// (`:996 "getImageState(\"0\") $= \"Power\""`), and it visits every slot at most once
+/// (`:998 "$Game::MaxPlayersPerClient"`). A dead bot still holds its slot until `removePlayer`, so it can be chosen.
+///
+/// `switchControl` / `controlPlayer()` (`:1007`..`:1011`) only move the control object; the simulation applies a
+/// client's input to `Player` while the turn lets it move, so they need nothing here.
+pub fn tab_players(state: &mut MatchState, client_id: u8) -> bool {
+    let Some(owner) = client(state, client_id) else {
+        return false;
+    };
+
+    if owner.bots.is_empty() || state.turn.fire_client == Some(client_id) {
+        return false;
+    }
+    let charging = owner
+        .player
+        .and_then(|id| bot(state, id))
+        .is_some_and(|player| {
+            player.mounted_weapon.is_some() && player.image.state == ImageStateName::Power
+        });
+
+    if charging {
+        return false;
+    }
+    let mut number = usize::from(owner.player_num);
+
+    for _ in 0..MAX_PLAYERS_PER_CLIENT {
+        number += 1;
+        if number >= MAX_PLAYERS_PER_CLIENT {
+            number = 0;
+        }
+        let found = owner
+            .bots
+            .iter()
+            .filter_map(|id| bot(state, *id))
+            .find(|live| usize::from(live.slot) == number)
+            .map(|live| live.id);
+
+        if let Some(id) = found {
+            if let Some(target) = client_mut(state, client_id) {
+                target.player = Some(id);
+                target.player_num = u8::try_from(number).unwrap_or(0);
+            }
+            return true;
+        }
+    }
+    false
+}

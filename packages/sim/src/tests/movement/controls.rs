@@ -136,13 +136,15 @@ fn space_jumps() {
 /// charge/fire cycle on the bot's turn; the image state leaves `Idle`/ready (observed via the bot's image state).
 fn the_trigger_starts_the_weapon_cycle() {
     let mut rig = settled();
-    step(
-        &mut rig,
-        ClientInput {
-            equip_slot: Some(0),
-            ..neutral()
-        },
-    );
+    // The rig's match is still `Pending`, where `EquipItem` has no control object to act on; mount the way the
+    // command would (nothing is mounted at spawn).
+    crate::action::equip_every_bot(
+        &super::super::harness::content(),
+        &rig.world,
+        &mut rig.state,
+        0,
+    )
+    .unwrap();
     let before = format!("{:?}", rig.bot().image);
     for _ in 0..40 {
         step(

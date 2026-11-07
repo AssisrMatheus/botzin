@@ -435,7 +435,9 @@ pub fn end_mission(state: &mut MatchState, ctx: &mut Ctx<'_>, now: SimMs) -> Res
         let Some(&client_id) = state.playing_order.get(index) else {
             continue;
         };
-        restart_bot(state, ctx, now, client_id)?;
+        for slot in 0..state.settings.players_per_client {
+            restart_bot(state, ctx, now, client_id, slot)?;
+        }
     }
     state.run_stage = RunStage::Running;
     update_wind(state, ctx, now)?;
@@ -447,20 +449,21 @@ pub fn end_mission(state: &mut MatchState, ctx: &mut Ctx<'_>, now: SimMs) -> Res
     Ok(())
 }
 
-/// Reinitializes one bot in its existing allocation, matching a newly created and equipped player.
+/// Reinitializes the bot in `slot` of `client_id` in its existing allocation, matching a newly created and equipped
+/// player (`clientSpawn`'s `addPlayer`, `script:base/server/game.cs:537`): the tray is full, nothing is mounted.
 fn restart_bot(
     state: &mut MatchState,
     ctx: &mut Ctx<'_>,
     now: SimMs,
     client_id: u8,
+    slot: u8,
 ) -> Result<(), SimError> {
-    let now_tick_ms = ctx.tick_ms(state);
     let position = crate::spawn::pick_spawn_point(state, ctx, client_id)?;
     let id = crate::access::alloc_entity_id(state);
     let bot = state
         .bots
         .iter_mut()
-        .find(|bot| bot.client_id == client_id)
+        .find(|bot| bot.client_id == client_id && bot.slot == slot)
         .ok_or(SimError::Dangling {
             kind: "client bot",
             id: u32::from(client_id),
@@ -477,6 +480,8 @@ fn restart_bot(
     bot.destroy_at_ms = None;
     bot.remove_at_ms = None;
     bot.fade_until_ms = None;
+    bot.in_liquid = false;
+    bot.liquid_damage_at_ms = None;
     bot.recovering = false;
     bot.recover_ticks = 0;
     bot.reverse_pending = 0;
@@ -488,14 +493,12 @@ fn restart_bot(
         ticks: 0,
     };
     bot.action_playback = ActionPlayback::default();
-    let timeout = bot
-        .mounted_weapon
-        .as_ref()
-        .and_then(|id| ctx.content.weapons.get(id))
-        .and_then(|weapon| crate::image::activate_timeout(ctx.content, weapon, now_tick_ms));
+    if let Some(previous) = bot.mounted_weapon.take() {
+        ctx.recycle_text(previous);
+    }
     bot.image = ImageState {
         state: ImageStateName::Activate,
-        timeout_at_ms: timeout,
+        timeout_at_ms: None,
         power: 0.0,
         last_power: 0.0,
         charging: false,
@@ -512,6 +515,10 @@ fn restart_bot(
         }
     }
     if let Some(owner) = crate::access::client_mut(state, client_id) {
+        if owner.bots.is_empty() {
+            owner.player = Some(id);
+            owner.player_num = 0;
+        }
         owner.bots.push(id);
     }
     ctx.emit(

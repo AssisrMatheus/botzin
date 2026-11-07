@@ -21,18 +21,31 @@ export const createInputSource = ({
   /** Whether the keyboard trigger is down. */
   readonly fireHeld?: () => boolean;
   /** An optional scripted trigger. */
-  readonly script?: { readonly next: (snapshot: RenderSnapshot) => boolean };
+  readonly script?: {
+    /** The tray slot the script presses this tick, if any. */
+    readonly equip?: (snapshot: RenderSnapshot) => null | number;
+    readonly next: (snapshot: RenderSnapshot) => boolean;
+  };
 }): InputSource => {
   /** Inputs for the next tick. */
   const inputs: InputSource = (snapshot) => {
     // The script advances on every tick even when a key is held, so its hold count is not stalled by the keyboard.
     const scripted = script?.next(snapshot) ?? false;
+    const scriptedEquip = script?.equip?.(snapshot) ?? null;
     const sampled = controls?.sample();
+    const equip = sampled?.equipSlot ?? scriptedEquip;
     const fire = scripted || (sampled?.fire ?? fireHeld?.() ?? false);
 
     return clientIds.map((clientId) => ({
       ...(sampled ?? neutralInput(clientId)),
       clientId,
+      // A hot-seat keyboard serves the client whose turn it is: `TabPlayers` runs for any client that sends it
+      // (`game.cs:1200`), so it must not reach the others. A page that plays one client always sends its own.
+      equipSlot:
+        equip !== null &&
+        (clientIds.length === 1 || snapshot.hud.turnClient === clientId)
+          ? equip
+          : null,
       fire
     }));
   };

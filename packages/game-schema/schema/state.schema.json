@@ -380,6 +380,11 @@
           "description": "The mounted weapon's image.",
           "$ref": "#/$defs/ImageState"
         },
+        "inLiquid": {
+          "description": "`Player::inLiquid`: the box was in a liquid at the last `updateMove` (`player.cc:1661`). T-144.",
+          "type": "boolean",
+          "default": false
+        },
         "inventory": {
           "description": "Inventory counts.",
           "type": "array",
@@ -431,6 +436,13 @@
           "description": "Damage state.",
           "$ref": "#/$defs/Life"
         },
+        "liquidDamageAtMs": {
+          "description": "Deadline of the next `setDamageDt` call of a bot in lava (`%obj.damageSchedule`, `script:base/server/shapeBase.cs:36`).",
+          "type": ["integer", "null"],
+          "format": "uint32",
+          "default": null,
+          "minimum": 0
+        },
         "mountedWeapon": {
           "description": "Mounted weapon, a key in `ContentPack.weapons`, or `null`.",
           "type": ["string", "null"]
@@ -479,6 +491,14 @@
           "description": "`Player::mReversePending` (`+0x8dc`): ticks of the reverse recovery that follows `recoverTicks`.",
           "type": "integer",
           "format": "uint32",
+          "minimum": 0
+        },
+        "slot": {
+          "description": "`%player.num`, the client's slot the bot sits in (`script:base/server/game.cs:724 \"%player.num = %i\"`); a parked\nbot keeps it, because `removedPlayers[i]` is indexed by slot (`:766`). T-144.",
+          "type": "integer",
+          "format": "uint8",
+          "default": 0,
+          "maximum": 255,
           "minimum": 0
         },
         "velocity": {
@@ -588,6 +608,21 @@
             "format": "uint32",
             "minimum": 0
           }
+        },
+        "player": {
+          "description": "`%client.Player`: the bot this client controls (`script:base/server/game.cs:1032 \"%this.Player = %player\"`).\nIt can name a parked bot: `removePlayer` keeps the pointer when `tabPlayers` fails. T-144.",
+          "type": ["integer", "null"],
+          "format": "uint32",
+          "default": null,
+          "minimum": 0
+        },
+        "playerNum": {
+          "description": "`%client.playerNum`: the slot `tabPlayers` last chose (`script:base/server/game.cs:1033`). T-144.",
+          "type": "integer",
+          "format": "uint8",
+          "default": 0,
+          "maximum": 255,
+          "minimum": 0
         },
         "ready": {
           "description": "Ready in the lobby (`lobbyReady`); cleared when the match ends.",

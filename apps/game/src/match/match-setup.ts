@@ -24,8 +24,16 @@ export type MatchSetup = {
 export const clientIdsOf = (setup: MatchSetup) =>
   setup.clients.map((client) => client.id);
 
-/** The hot-seat setup on `mapId` with the match `seed` (agreed before tick 0; any `u32` pair). */
-export const hotSeatSetup = (mapId: string, seed: readonly [number, number]) =>
+/**
+ * The hot-seat setup on `mapId` with the match `seed` (agreed before tick 0; any `u32` pair). `playersPerClient` is the
+ * lobby's bots-per-player choice, 1 or 2 (`serverCmdSelectNumBotz`, `gamelobby.cs:168-183`); `Tab` cycles between a
+ * client's bots (`tabPlayers`, `default.bind.cs:54`).
+ */
+export const hotSeatSetup = (
+  mapId: string,
+  seed: readonly [number, number],
+  playersPerClient = 1
+) =>
   ({
     clients: [
       {
@@ -45,5 +53,5 @@ export const hotSeatSetup = (mapId: string, seed: readonly [number, number]) =>
     ],
     mapId,
     seed,
-    settings: { playersPerClient: 1, turnTimeMs: 15_000, windEnabled: true }
+    settings: { playersPerClient, turnTimeMs: 15_000, windEnabled: true }
   }) satisfies MatchSetup;

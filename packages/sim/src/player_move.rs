@@ -54,7 +54,7 @@ use crate::collide::store;
 use crate::damage::{apply_damage, speed_modifier};
 use crate::damage_model::{WorldBox, script_number};
 use crate::error::SimError;
-use crate::hazard::killing_volume;
+use crate::hazard::{killing_volume, water_coverage};
 use crate::player_physics::update_move;
 use crate::player_sweep::update_pos;
 use crate::tick::Ctx;
@@ -496,6 +496,15 @@ fn step_selected(
                 killing_volume(map, &WorldBox::player(bot.position, def.armor.bounding_box))
             })
             .map(|volume| volume.damage_type.as_str());
+        // `onEnterLiquid` / `onLeaveLiquid`: the liquid the box is in with a coverage other than 0 (`crate::liquid`).
+        let liquid = map.and_then(|map| {
+            let shape = WorldBox::player(bot.position, def.armor.bounding_box);
+
+            map.water
+                .iter()
+                .find(|block| water_coverage(block, &shape).is_some_and(|cover| cover != 0.0))
+                .map(|block| block.liquid_type.as_str())
+        });
         let params = Params {
             armor: def.armor,
             speed_mod: store(speed_modifier(content, state, client_id)),
@@ -503,7 +512,10 @@ fn step_selected(
             jump_cos: surface_cos(JUMP_SURFACE_ANGLE),
             kill_on_contact: killing_volume.is_some(),
         };
-        let input = if bot.move_locked {
+        // Only the client's control object (`Player`) receives its `Move`; its other bots run on a null move.
+        let input = if bot.move_locked
+            || crate::players::controlled_bot(state, client_id) != Some(bot_id)
+        {
             Move::default()
         } else {
             move_of(
@@ -544,6 +556,7 @@ fn step_selected(
                 DamageKind::Environment,
             )?;
         }
+        crate::liquid::update_liquid(state, ctx, now, bot_id, liquid)?;
         let Some(impacts) = stepped else {
             // The world has no collision model, but the server still selects an action.
             if let Some(bot) = state.bots.get_mut(index) {

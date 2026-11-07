@@ -80,11 +80,26 @@ impl Sim {
         Self::with(content(), teams, &config(seed))
     }
 
-    /// A match with explicit content and configuration.
+    /// A match whose bots are unarmed, as the original spawns them: nothing is mounted until an `EquipItem`.
+    pub(super) fn unarmed(teams: &[u8], seed: [u32; 2]) -> Self {
+        Self::build(content(), teams, &config(seed), false)
+    }
+
+    /// A match with explicit content and configuration; every bot's first tray slot is equipped at tick 0.
     pub(super) fn with(content: ContentPack, teams: &[u8], config: &MatchConfig) -> Self {
+        Self::build(content, teams, config, true)
+    }
+
+    /// A match, with or without the tick-0 equip.
+    fn build(content: ContentPack, teams: &[u8], config: &MatchConfig, equipped: bool) -> Self {
         let map = &content.maps[&config.map_id];
         let world = MissionAreaWorld::new(map.mission_area);
-        let (state, log) = start_match(&content, &world, config, &setups(teams)).unwrap();
+        let (mut state, log) = start_match(&content, &world, config, &setups(teams)).unwrap();
+
+        // The original mounts nothing at spawn; most scenarios start with every bot's first tray slot equipped.
+        if equipped {
+            crate::action::equip_every_bot(&content, &world, &mut state, 0).unwrap();
+        }
 
         Self {
             content,

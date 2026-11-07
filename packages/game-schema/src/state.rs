@@ -240,6 +240,13 @@ pub struct ClientState {
     pub bots: Vec<u32>,
     /// Parked bot entity ids, reused on respawn (`removedPlayers`).
     pub parked_bots: Vec<u32>,
+    /// `%client.Player`: the bot this client controls (`script:base/server/game.cs:1032 "%this.Player = %player"`).
+    /// It can name a parked bot: `removePlayer` keeps the pointer when `tabPlayers` fails. T-144.
+    #[serde(default)]
+    pub player: Option<u32>,
+    /// `%client.playerNum`: the slot `tabPlayers` last chose (`script:base/server/game.cs:1033`). T-144.
+    #[serde(default)]
+    pub player_num: u8,
 }
 
 /// One bot entity.
@@ -250,6 +257,10 @@ pub struct BotState {
     pub id: u32,
     /// Owning client id.
     pub client_id: u8,
+    /// `%player.num`, the client's slot the bot sits in (`script:base/server/game.cs:724 "%player.num = %i"`); a parked
+    /// bot keeps it, because `removedPlayers[i]` is indexed by slot (`:766`). T-144.
+    #[serde(default)]
+    pub slot: u8,
     /// Key in `ContentPack.bots`.
     pub def_id: String,
     /// The shape name the nameplate shows, `nameBase @ " (" @ (slot + 1) @ ")"`, set when the client takes the bot
@@ -286,6 +297,12 @@ pub struct BotState {
     pub remove_at_ms: Option<SimMs>,
     /// End of the respawn fade-in.
     pub fade_until_ms: Option<SimMs>,
+    /// `Player::inLiquid`: the box was in a liquid at the last `updateMove` (`player.cc:1661`). T-144.
+    #[serde(default)]
+    pub in_liquid: bool,
+    /// Deadline of the next `setDamageDt` call of a bot in lava (`%obj.damageSchedule`, `script:base/server/shapeBase.cs:36`).
+    #[serde(default)]
+    pub liquid_damage_at_ms: Option<SimMs>,
     /// `Player::mState == RecoverState`, the hard-landing recovery (T-049, `bin:0x4a1100`, `bin:0x4adc80`).
     pub recovering: bool,
     /// `Player::mRecoverTicks` (`+0x8d8`): ticks left in the recovery state.

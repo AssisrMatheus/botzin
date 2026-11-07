@@ -25,6 +25,25 @@ export const createFireScript = ({
   let held = 0;
   let fired = 0;
   let released = false;
+  let equippedTurn = -1;
+
+  /**
+   * The tray key a scripted player presses: slot 0 (`equipItem(0)`, `default.bind.cs`) once at the start of each turn, while
+   * the turn client controls its bot. A bot spawns with nothing mounted (`script:base/server/weapon.cs:53` is the only
+   * mount), so the script presses the key like a player does; the sim ignores it for any other client.
+   */
+  const equip = (snapshot: RenderSnapshot) => {
+    if (
+      snapshot.hud.phase !== 'starting' ||
+      snapshot.hud.turnNum === equippedTurn ||
+      (client !== undefined && snapshot.hud.turnClient !== client)
+    ) {
+      return null;
+    }
+    equippedTurn = snapshot.hud.turnNum;
+
+    return 0;
+  };
 
   /** The trigger state for the next tick, given the snapshot of the tick just simulated. */
   const next = (snapshot: RenderSnapshot) => {
@@ -60,5 +79,5 @@ export const createFireScript = ({
     return false;
   };
 
-  return { next };
+  return { equip, next };
 };

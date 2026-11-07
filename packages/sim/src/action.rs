@@ -232,11 +232,13 @@ pub fn pick(action: &mut ActionThread, playback: &mut ActionPlayback, motion: Mo
     let _ = set_action(action, playback, next, true, false, false, false);
 }
 
-/// Applies `EquipItem` commands for the MVP's one controlled bot per client after object updates.
+/// Applies `EquipItem` and `TabPlayers` commands after object updates.
 ///
 /// `Player::equipItem` resolves the tray slot, sets its item animation and uses the item
-/// (`script:base/server/player.cs:1436 "function Player::equipItem"`). The MVP supports one controlled bot per client;
-/// cycling among several bots is not modelled.
+/// (`script:base/server/player.cs:1436 "function Player::equipItem"`), on the client's control object, which is its
+/// `Player` (`script:base/server/game.cs:1186 "%control = %client.getControlObject()"`). An `equip_slot` of
+/// [`crate::players::TAB_PLAYERS_SLOT`] is `serverCmdTabPlayers` (`game.cs:1200`): it runs for any client at any
+/// time, with the refusals of [`crate::players::tab_players`].
 ///
 /// # Errors
 ///
@@ -248,73 +250,112 @@ pub fn equip_inputs(
     now: u32,
 ) -> Result<(), crate::error::SimError> {
     use crate::access::turn_client_id;
-    use botzin_game_schema::state::{ImageStateName, Life, TurnPhase};
-    let content = ctx.content;
+    use botzin_game_schema::state::TurnPhase;
     for input in &inputs.inputs {
         let Some(slot) = input.equip_slot else {
             continue;
         };
+        if slot == crate::players::TAB_PLAYERS_SLOT {
+            let _moved = crate::players::tab_players(state, input.client_id);
+            continue;
+        }
         if turn_client_id(state) != Some(input.client_id)
             || !matches!(state.turn.phase, TurnPhase::Starting | TurnPhase::Active)
         {
             continue;
         }
-        let Some(id) = state
-            .clients
-            .iter()
-            .find(|client| client.id == input.client_id)
-            .and_then(|client| client.bots.first())
-            .copied()
-        else {
+        let Some(id) = crate::players::controlled_bot(state, input.client_id) else {
             continue;
         };
-        let Some(bot) = state
-            .bots
-            .iter()
-            .find(|bot| bot.id == id && bot.life == Life::Alive)
-        else {
-            continue;
-        };
-        let weapon_id = bot
-            .inventory
-            .iter()
-            .filter(|entry| entry.count > 0 && content.weapons.contains_key(&entry.item))
-            .nth(usize::from(slot))
-            .and_then(|entry| {
-                content
-                    .weapons
-                    .get_key_value(&entry.item)
-                    .map(|(key, _)| key.as_str())
-            });
-        // An empty tray entry unequips (script:base/server/player.cs:1436, Player::equipItem).
-        let pose = if let Some(id) = weapon_id {
-            let weapon = content
+        equip_item(state, ctx, id, slot, now)?;
+    }
+    Ok(())
+}
+
+/// `Player::equipItem(slot)` for one bot (`script:base/server/player.cs:1436 "function Player::equipItem"`): a dead
+/// bot does nothing; the tray slot's item, when there is one, sets the item animation and is used (`Weapon::onUse`
+/// mounts its image, `script:base/server/weapon.cs:53 "%obj.mountImage(%data.image, \"0\")"`); an empty slot
+/// unequips. The mount restarts the image at `Activate` (`HYPOTHESIS`: the datablock's initial state).
+///
+/// # Errors
+///
+/// Returns an error if content requests an animation pose outside the MVP rig.
+pub fn equip_item(
+    state: &mut botzin_game_schema::state::MatchState,
+    ctx: &mut crate::tick::Ctx<'_>,
+    bot_id: u32,
+    slot: u8,
+    now: u32,
+) -> Result<(), crate::error::SimError> {
+    use botzin_game_schema::state::{ImageStateName, Life};
+    let content = ctx.content;
+    let Some(bot) = state
+        .bots
+        .iter()
+        .find(|bot| bot.id == bot_id && bot.life == Life::Alive)
+    else {
+        return Ok(());
+    };
+    let weapon_id = bot
+        .inventory
+        .iter()
+        .filter(|entry| entry.count > 0 && content.weapons.contains_key(&entry.item))
+        .nth(usize::from(slot))
+        .and_then(|entry| {
+            content
                 .weapons
-                .get(id)
-                .ok_or_else(|| crate::error::SimError::UnknownWeapon(id.to_owned()))?;
-            match weapon.image.item_type.as_str() {
-                "" => ActionPose::Root,
-                "rifle" => ActionPose::ShotRifle,
-                _ => return Err(crate::error::SimError::Unsupported("weapon animation type")),
-            }
-        } else {
-            ActionPose::Root
-        };
-        let Some(bot) = state.bots.iter_mut().find(|bot| bot.id == id) else {
-            continue;
-        };
-        set_root(&mut bot.action, &mut bot.action_playback, pose);
-        if bot.mounted_weapon.as_deref() != weapon_id {
-            if let Some(previous) = bot.mounted_weapon.take() {
-                ctx.recycle_text(previous);
-            }
-            bot.mounted_weapon = weapon_id.map(|id| ctx.copy_text(id));
-            if let Some(weapon) = weapon_id.and_then(|id| content.weapons.get(id)) {
-                bot.image.state = ImageStateName::Activate;
-                bot.image.timeout_at_ms = crate::image::activate_timeout(content, weapon, now);
-                bot.image.charging = false;
-                bot.image.trigger_down = false;
-            }
+                .get_key_value(&entry.item)
+                .map(|(key, _)| key.as_str())
+        });
+    // An empty tray entry unequips (script:base/server/player.cs:1436, Player::equipItem).
+    let pose = if let Some(id) = weapon_id {
+        let weapon = content
+            .weapons
+            .get(id)
+            .ok_or_else(|| crate::error::SimError::UnknownWeapon(id.to_owned()))?;
+        match weapon.image.item_type.as_str() {
+            "" => ActionPose::Root,
+            "rifle" => ActionPose::ShotRifle,
+            _ => return Err(crate::error::SimError::Unsupported("weapon animation type")),
+        }
+    } else {
+        ActionPose::Root
+    };
+    let Some(bot) = state.bots.iter_mut().find(|bot| bot.id == bot_id) else {
+        return Ok(());
+    };
+    set_root(&mut bot.action, &mut bot.action_playback, pose);
+    if bot.mounted_weapon.as_deref() != weapon_id {
+        if let Some(previous) = bot.mounted_weapon.take() {
+            ctx.recycle_text(previous);
+        }
+        bot.mounted_weapon = weapon_id.map(|id| ctx.copy_text(id));
+        if let Some(weapon) = weapon_id.and_then(|id| content.weapons.get(id)) {
+            bot.image.state = ImageStateName::Activate;
+            bot.image.timeout_at_ms = crate::image::activate_timeout(content, weapon, now);
+            bot.image.charging = false;
+            bot.image.trigger_down = false;
+        }
+    }
+    Ok(())
+}
+
+/// Presses tray slot 0 for every living bot at `now`, the way a captured scenario or a test that needs armed bots
+/// begins (the original mounts nothing at spawn; see [`equip_item`]).
+///
+/// # Errors
+///
+/// As [`equip_item`].
+pub fn equip_every_bot(
+    content: &botzin_game_schema::content::ContentPack,
+    world: &dyn crate::world::WorldQuery,
+    state: &mut botzin_game_schema::state::MatchState,
+    now: u32,
+) -> Result<(), crate::error::SimError> {
+    let mut ctx = crate::tick::Ctx::new(content, world, state.tick);
+    for index in 0..state.bots.len() {
+        if let Some(id) = state.bots.get(index).map(|bot| bot.id) {
+            equip_item(state, &mut ctx, id, 0, now)?;
         }
     }
     Ok(())

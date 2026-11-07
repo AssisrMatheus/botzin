@@ -41,7 +41,10 @@ use crate::world::{FlatWorld, MissionAreaWorld, WorldQuery};
 /// Repinned by T-114: `ClientState.nameBase` and `BotState.name` are hashed (a length-prefixed string each). Checked
 /// by running the scripted match with both fields `skip_serializing`: it gives the previous hash `0xe592_d88a_0c8e_9601`
 /// again, so no simulated value changed.
-const GOLDEN_HASH_10000: u64 = 0xf308_ce6d_f568_66f1;
+/// Repinned by T-144: `ClientState.player` and `playerNum`, `BotState.slot`, `inLiquid` and `liquidDamageAtMs` are hashed,
+/// and a bot is unarmed at spawn: the scripted clients press tray key 1 (`equip_slot` 0) while their turn is starting,
+/// so the weapon mounts (and its `Activate` timer starts) at turn start instead of tick 0.
+const GOLDEN_HASH_10000: u64 = 0x9458_8ea4_9e97_6bc6;
 
 /// A stepper that, on chosen turns, kills the other client's bot when the shot lands: the stand-in for T-047's
 /// damage, deterministic and stateless.
@@ -152,7 +155,13 @@ fn recorded_match(
                     pitch: 0.0,
                     fire: firing.contains(&client.id),
                     jump: false,
-                    equip_slot: None,
+                    // Nothing is mounted at spawn: the turn client presses tray key 1 while it controls its bot
+                    // (`script:base/server/weapon.cs:53`); pressing it again changes nothing.
+                    equip_slot: (matches!(
+                        state.turn.phase,
+                        TurnPhase::Starting | TurnPhase::Active
+                    ) && turn_client_id(&state) == Some(client.id))
+                    .then_some(0),
                 })
                 .collect(),
         };

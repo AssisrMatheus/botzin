@@ -383,10 +383,13 @@ fn match_setup_refuses_what_the_lobby_would() {
 
     odd_clock.settings.turn_time_ms = 16_000;
     assert!(try_start(odd_clock, &[1, 2]).is_err());
-    let mut two_bots = config([1, 2]);
+    // 1 or 2 bots per client are lobby options (`serverCmdSelectNumBotz`, `gamelobby.cs:175`); the ruleset maximum is 2.
+    for bots in [0, 3] {
+        let mut wrong_bots = config([1, 2]);
 
-    two_bots.settings.players_per_client = 2;
-    assert!(try_start(two_bots, &[1, 2]).is_err());
+        wrong_bots.settings.players_per_client = bots;
+        assert!(try_start(wrong_bots, &[1, 2]).is_err());
+    }
     let mut bad_bot = setups(&[1, 2]);
 
     bad_bot[0].bot_def = "Nope".to_owned();

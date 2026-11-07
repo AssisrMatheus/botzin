@@ -67,3 +67,25 @@ describe('createFireScript', () => {
     expect(script.next(at('active'))).toBe(true);
   });
 });
+
+describe('createFireScript equip', () => {
+  /** A snapshot with the turn number the equip press reads. */
+  const turn = (
+    phase: RenderSnapshot['hud']['phase'],
+    turnNum: number,
+    turnClient = 0
+  ) => ({ hud: { phase, turnClient, turnNum } }) as RenderSnapshot;
+
+  test('presses tray key 1 once at the start of each turn of its client (nothing is mounted at spawn)', () => {
+    const script = createFireScript({ client: 0, holdTicks: 1, shots: 1 });
+
+    expect([
+      script.equip(turn('pending', 0)),
+      script.equip(turn('starting', 1)),
+      script.equip(turn('starting', 1)),
+      script.equip(turn('active', 1)),
+      script.equip(turn('starting', 2, 1)),
+      script.equip(turn('starting', 3))
+    ]).toEqual([null, 0, null, null, null, 0]);
+  });
+});

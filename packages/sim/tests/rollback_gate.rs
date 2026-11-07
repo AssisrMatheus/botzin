@@ -70,7 +70,8 @@ fn rollback_gate_native_reference() -> Result<(), Box<dyn std::error::Error>> {
                     pitch: 0.0,
                     fire: tick % 500 >= 150 && tick % 500 < 162,
                     jump: false,
-                    equip_slot: None,
+                    // Nothing is mounted at spawn: both clients press tray key 1 now and then; the turn client's counts.
+                    equip_slot: (tick % 100 == 50).then_some(0),
                 })
                 .collect(),
         })

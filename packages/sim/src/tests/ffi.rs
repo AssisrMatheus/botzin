@@ -89,7 +89,15 @@ impl Drive {
                     pitch: 0.0,
                     fire,
                     jump: false,
-                    equip_slot: None,
+                    // `Player::equipItem` runs for the turn client while it controls its bot; nothing is mounted at
+                    // spawn (`script:base/server/weapon.cs:53`).
+                    equip_slot: self
+                        .last
+                        .as_ref()
+                        .filter(|snapshot| {
+                            matches!(snapshot.hud.phase, TurnPhase::Starting | TurnPhase::Active)
+                        })
+                        .map(|_| 0),
                 })
                 .collect(),
         };
@@ -113,7 +121,7 @@ fn session_reaches_the_active_phase_at_the_exact_milliseconds() {
     assert!(first.entities.iter().all(|entity| {
         entity.kind == EntityKind::Bot
             && entity.def_id == "Bot01Shape"
-            && entity.mounted_weapon.as_deref() == Some("SingleCannon")
+            && entity.mounted_weapon.is_none()
     }));
     let mut starting = None;
     let mut active = None;
@@ -195,7 +203,8 @@ fn one_scripted_shot_advances_the_turn() {
 
             assert_eq!(second.hud.turn_num, 2);
             assert_ne!(second.hud.turn_client, shooter);
-            assert_eq!(second.hud.ammo, Some(5), "the other bot has not fired");
+            // Its weapon is mounted by its own `EquipItem` command, sent from this tick on.
+            assert_eq!(second.hud.ammo, None, "the other bot has not equipped yet");
             break;
         }
     }

@@ -8,6 +8,7 @@ mod harness;
 mod hazards;
 mod image_moving;
 mod match_end;
+mod match_rules;
 mod movement;
 mod naming;
 mod rules;

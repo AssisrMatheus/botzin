@@ -1,6 +1,11 @@
 import { describe, expect, test } from 'bun:test';
 
-import { createControls, quantiseAngle, quantiseAxis } from './controls.ts';
+import {
+  createControls,
+  quantiseAngle,
+  quantiseAxis,
+  tabPlayersSlot
+} from './controls.ts';
 import { createInputSource } from './input-source.ts';
 
 /** Presses a key, samples one move, releases it. */
@@ -106,6 +111,28 @@ describe('bindings of default.bind.cs:580-619', () => {
   });
 });
 
+describe('tabPlayers (default.bind.cs:54,597)', () => {
+  test('tab sends the TabPlayers command once per press, as the reserved slot', () => {
+    const controls = createControls({ trayCount: 3 });
+    controls.key('Tab', true);
+    expect(controls.sample().equipSlot).toBe(tabPlayersSlot);
+    expect(controls.sample().equipSlot).toBeNull();
+    controls.key('Tab', false);
+    expect(controls.sample().equipSlot).toBeNull();
+  });
+
+  test('F2 toggles the player list; tab does not (togglePlayerList, default.bind.cs:42,596)', () => {
+    const controls = createControls();
+    controls.key('Tab', true);
+    expect(controls.view().playerList).toBe(false);
+    controls.key('F2', true);
+    controls.key('F2', false);
+    expect(controls.view().playerList).toBe(true);
+    controls.key('F2', true);
+    expect(controls.view().playerList).toBe(false);
+  });
+});
+
 describe('Move lattice', () => {
   test('axes and angles land on the lattice the sim decodes to', () => {
     expect(quantiseAxis(0.01)).toBe(0);
@@ -131,5 +158,16 @@ describe('input source with controls', () => {
     const inputs = source({} as never, 0);
     expect(inputs.map((input) => input.clientId)).toEqual([0, 1]);
     expect(inputs.every((input) => input.axes[1] === 1)).toBe(true);
+  });
+
+  test('a hot-seat tab press reaches only the client whose turn it is', () => {
+    const controls = createControls();
+    controls.key('Tab', true);
+    const source = createInputSource({ clientIds: [0, 1], controls });
+    const inputs = source({ hud: { turnClient: 1 } } as never, 0);
+    expect(inputs.map((input) => input.equipSlot)).toEqual([
+      null,
+      tabPlayersSlot
+    ]);
   });
 });

@@ -121,7 +121,12 @@ fn play(content: &ContentPack, world: &TerrainWorld, seed: [u32; 2]) -> Check<Ru
                     pitch,
                     fire: firing == Some(client.id),
                     jump: false,
-                    equip_slot: None,
+                    // Nothing is mounted at spawn: the turn client presses tray key 1 (`EquipItem`) every turn.
+                    equip_slot: (matches!(
+                        state.turn.phase,
+                        TurnPhase::Starting | TurnPhase::Active
+                    ) && botzin_sim::tick::active_client(&state) == Some(client.id))
+                    .then_some(0),
                 })
                 .collect(),
         };

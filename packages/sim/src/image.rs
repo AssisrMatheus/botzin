@@ -299,6 +299,7 @@ pub fn update_images(
             .ok_or_else(|| SimError::UnknownWeapon(weapon_id.to_owned()))?;
         let client_id = current.client_id;
         let trigger = active_client == Some(client_id)
+            && crate::players::controlled_bot(state, client_id) == Some(id)
             && !current.move_locked
             && inputs
                 .inputs

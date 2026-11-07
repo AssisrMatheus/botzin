@@ -160,7 +160,7 @@ fn camera(view: &View<'_>) -> CameraView {
     });
     let active = turn_client_id(state)
         .and_then(|id| client(state, id))
-        .and_then(|owner| owner.bots.first().copied());
+        .and_then(|owner| owner.player);
 
     CameraView {
         follow: followed.or(active),
@@ -175,7 +175,7 @@ fn hud(view: &View<'_>) -> HudView {
     let active = turn_client_id(state);
     let active_bot = active
         .and_then(|id| client(state, id))
-        .and_then(|owner| owner.bots.first().copied())
+        .and_then(|owner| owner.player)
         .and_then(|id| bot(state, id));
     let ammo = active_bot.and_then(|current| {
         let key = ammo_item(current.mounted_weapon.as_deref()?);
