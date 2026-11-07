@@ -101,6 +101,23 @@ and per-frame CPU loops. A CPU path needs a measured reason ([`docs/best-practic
 - Allocate nothing per frame or tick. Give pools and GPU resources owners and cleanup paths; tasks adding them check
   memory and pool sizes return to baseline after a match restart ([memory rules](docs/best-practices/threejs.md#memory-leaks-and-object-pools)).
 
+## TypeGPU references
+
+**three.js comes first (owner rule, 2026-11-07).** For GPU compute and GPU timing, use three.js (TSL compute nodes,
+storage buffers, the renderer's timestamp tracking and the Inspector) by default. TypeGPU is a supplement, used only
+where three.js r186 cannot do the job, with that reason stated in ADR 0017 (T-118). Read these before any TypeGPU work,
+and check behaviour against the installed `typegpu` package once one is added:
+
+| Topic | Page |
+| --- | --- |
+| Setup | [Getting started](https://docs.swmansion.com/TypeGPU/getting-started/) |
+| Compute | [Compute shaders](https://docs.swmansion.com/TypeGPU/fundamentals/compute-shaders/) |
+| GPU timing | [Timestamp queries](https://docs.swmansion.com/TypeGPU/advanced/timestamp-queries/) |
+| Examples | [Examples gallery](https://docs.swmansion.com/TypeGPU/examples/) |
+| Source, issues, releases | [software-mansion/TypeGPU](https://github.com/software-mansion/TypeGPU) (read with `gh api` at the installed tag) |
+
+Materials stay TSL node materials; nothing TypeGPU computes feeds the simulation.
+
 ## Reverse-engineering rules
 
 Full page: [`docs/architecture/reverse-engineering.md`](docs/architecture/reverse-engineering.md).
@@ -218,6 +235,7 @@ $S cancel t-004-dts
 | Changing Turbo tasks, lint, format, hooks or tests | `docs/architecture/tooling.md` |
 | Writing or reviewing TypeScript | `docs/best-practices/typescript.md` |
 | Writing or reviewing three.js renderer code | `docs/best-practices/threejs.md` |
+| Writing GPU compute or GPU timing code | "TypeGPU references" above, ADR 0017 |
 | Writing the game loop, input, timing or profiling code | `docs/best-practices/game-loop.md` |
 | Running a repeatable command, or writing a tool | `tooling/index.md`, `docs/best-practices/tooling-scripts.md` |
 | Checking a result, or writing an oracle | `docs/architecture/validation.md` |
