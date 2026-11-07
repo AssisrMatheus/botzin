@@ -18,13 +18,13 @@ _Last updated: 2026-11-07_
 
 | State   | Count |
 | ------- | ----- |
-| Open    | 18    |
+| Open    | 19    |
 | Blocked | 0     |
 | Done    | 106   |
 
 ## Queued
 
-Ready: T-120 (ADR 0018 graphics presets, next free slot), T-124 (ADR 0019 levers; after T-120), T-123 (scripted aimer for the MVP oracle). Waiting: T-122 (HUD score; needs T-120), T-119 (needs T-118). T-117 code commit waits for T-115 (shared renderer files). Parked: T-078, T-104, T-112. Deferred: T-002, T-008, T-010, T-012, T-033, T-036, T-098.
+Ready: T-120 (ADR 0018 graphics presets, next free slot), T-124 (ADR 0019 levers; after T-120), T-123 (scripted aimer for the MVP oracle). Waiting: T-122 (HUD score; needs T-120), T-119 (needs T-118). T-117 code commit waits for T-115 (shared renderer files). Later: T-125 (tick without allocation, after the MVP). Parked: T-078, T-104, T-112. Deferred: T-002, T-008, T-010, T-012, T-033, T-036, T-098.
 
 ## Running
 
