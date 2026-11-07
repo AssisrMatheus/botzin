@@ -7,7 +7,7 @@
   under `work/t-124/` shows levers read and set by console commands through `agent-browser eval` (no clicks) on the dev
   app, and the orchestrator's
   review against this list finds no gap; `pnpm lint && pnpm format` exit 0.
-- **Attempts:** 0/3
+- **Attempts:** 1/3
 - **Depends on:** T-095 (Inspector), T-120 (presets: the first variant switcher)
 
 ## Objective
@@ -39,7 +39,7 @@ The ADR must answer:
 
 ## Done when
 
-- [ ] ADR 0019 answers 1-7 with citations; spike shown; index updated
+- [x] ADR 0019 answers 1-7 with citations; spike shown; index updated (awaiting the orchestrator's review)
 
 ## Notes / evidence
 
@@ -49,3 +49,28 @@ The earlier concept notes (dialkit, tweakit, Leva) apply only to gaps the Inspec
 ## Questions
 
 ## Attempt log
+
+### Attempt 1 (re-architect, 2026-11-07)
+
+- Wrote `docs/adr/0019-levers.md` (Proposed) answering points 1-7, and listed it in `docs/adr/index.md`.
+- Inventoried the r186 Inspector from `apps/game/node_modules/three/examples/jsm/inspector/` (`tabs/Parameters.js`,
+  `ui/Values.js`, `Inspector.js`). Fallback metadata from `npm view`, `api.npmjs.org` and `gh api` (table in the ADR).
+- Decision: the Inspector alone, with our own registry and console API; Tweakpane plus plugin-essentials is the named
+  fallback when the first curve, gradient or bezier lever appears.
+- Spike: `work/t-124/levers-spike.js` (injected by `agent-browser eval`, no app code), driver `work/t-124/spike.ts`,
+  run with `flock work/.e2e.lock bun work/t-124/spike.ts` -> `work/t-124/result.txt` PASS (9 checks: inject, toJSON,
+  set, panel shows console-set value, setMany plus diff, out-of-range refused, setMany all-or-nothing, reset, no page
+  errors); screenshot `work/t-124/after-set.png`. Two earlier runs failed on spike bugs (frame-capture condition, a
+  missing `--ignore-lock`), fixed in the spike.
+- Found the production leak: `apps/game/dist/_astro/Game.D36ze21v.js` holds the ungated `?debug` -> `window.botzin`
+  handle; the T-057 preview e2e depends on it. Proposed fix: follow-up L0 in ADR 0019 Decision 7.
+- Proposed follow-ups L0-L5 with oracles (ADR 0019 Decision 7); the orchestrator creates the task files.
+
+### 2026-11-07 orchestrator: closed
+
+PASS. ADR 0019 answers points 1-7 with citations (the r186 Inspector inventory, npm and GitHub metadata for the
+fallbacks, repo paths); the spike drove levers by `agent-browser eval` only, 9/9 PASS (`work/t-124/result.txt`); index
+updated; eslint and prettier clean. Decision: the Inspector alone, with Tweakpane named as the fallback for curve,
+gradient and bezier controls when the first one is needed. Questions answered: L0 (T-136) goes first, after T-115
+releases `Game.tsx`; simulation-content levers live only in a local match and apply at the next match start, which is
+within INV-LEVERS-001. Follow-ups: T-136 (L0), T-137 (L1); L2-L5 stay in the ADR until their dependencies land.
