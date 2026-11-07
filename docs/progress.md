@@ -18,20 +18,20 @@ _Last updated: 2026-11-07_
 
 | State   | Count |
 | ------- | ----- |
-| Open    | 20    |
+| Open    | 24    |
 | Blocked | 0     |
-| Done    | 107   |
+| Done    | 108   |
 
 ## Queued
 
-Ready: T-127 (ADR 0020 match integrity, next free slot), T-124 (ADR 0019 levers; after T-120), T-123 (scripted aimer for the MVP oracle). Waiting: T-122 (HUD score; needs T-120), T-119 (parked by ADR 0017 until a trigger). T-117 code commit waits for T-115 (shared renderer files). Later: T-125 (tick without allocation), T-126 (smoke trail on the GPU), after the MVP. Parked: T-078, T-104, T-112. Deferred: T-002, T-008, T-010, T-012, T-033, T-036, T-098.
+Ready after T-115: T-131 (Classic camera FOV, MVP parity), T-128 (preset schema), then T-129 (Classic HUD frame) and T-122 (HUD score). Ready: T-123 (scripted aimer), T-130 (test:classic), T-124 (ADR 0019 levers). Waiting: T-119 (parked by ADR 0017). T-117 code commit waits for T-115 (shared renderer files). Later: T-125, T-126, T-132, after the MVP. Parked: T-078, T-104, T-112. Deferred: T-002, T-008, T-010, T-012, T-033, T-036, T-098.
 
 ## Running
 
 | Task  | Worker                                                              | Started    |
 | ----- | ------------------------------------------------------------------- | ---------- |
 | T-115 | Sonnet `re-analyst`, attempt 1 (`.gft` font)                        | 2026-11-07 |
-| T-120 | Opus `re-architect`, attempt 1 (ADR 0018 graphics presets)          | 2026-11-07 |
+| T-127 | Opus `re-architect`, attempt 1 (ADR 0020 match integrity)           | 2026-11-07 |
 | T-121 | Codex `t-121-match-flow`, attempt 1 (match end, round reset, score) | 2026-11-07 |
 
 ## Milestones
