@@ -23,6 +23,7 @@
 
 use botzin_game_schema::common::{SimMs, Vec3};
 use botzin_game_schema::content::{FieldItemEffect, FieldItems};
+use botzin_game_schema::snapshot::GameEvent;
 use botzin_game_schema::state::{
     BotState, FieldItemState, InventoryEntry, Life, MatchState, RunStage,
 };
@@ -30,6 +31,7 @@ use botzin_game_schema::state::{
 use crate::access::{alloc_entity_id, bot, bot_mut, ms_to_seconds};
 use crate::damage_model::{Explosion, WorldBox};
 use crate::error::SimError;
+use crate::events::TickEventKind;
 use crate::rng::{self, Stream};
 use crate::spawn::terrain_level_on;
 use crate::tick::Ctx;
@@ -275,6 +277,12 @@ fn pickup(
                 item.picked = true;
                 item.delete_at_ms = Some(at);
             }
+            // `%obj.setDamageState("Destroyed")` (`item.cs:228`) comes first and `blowUp` makes the `Explosion` with
+            // its sound there; `radiusDamage` follows (`:234`), so the event precedes the damage.
+            ctx.emit(
+                now,
+                TickEventKind::Game(GameEvent::BoobyTrapExploded { position }),
+            );
             crate::flight::radius_damage_at(
                 ctx,
                 state,

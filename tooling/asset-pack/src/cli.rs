@@ -6,8 +6,10 @@ use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
+use asset_pack::hud::produce_hud;
 use asset_pack::outcome::{Entry, Outcome};
-use asset_pack::plan::Citation;
+use asset_pack::paths::Kind;
+use asset_pack::plan::{Citation, Plan};
 use asset_pack::produce::{AssetHeaders, Context, DtsToGltf, produce};
 use asset_pack::report::{Summary, render};
 use asset_pack::{Layout, Resolved, compare, encode_ktx2, ktx_pack, resolve};
@@ -17,15 +19,20 @@ use botzin_log::{Value, logger};
 const HELP: &str = "\
 # asset-pack: the MVP asset pack (T-060)
 
-synopsis: asset-pack [build|list|encoders|lighting] [--root <repo>] [--out <path>] [--input <file>] [--ktx <path>]
+synopsis: asset-pack [build|list|encoders|lighting|sounds|hud] [--root <repo>] [--out <path>] [--lang <dir>] [--input <file>] [--ktx <path>]
 
 - build           (default) resolve every asset the MVP names, convert what the renderer cannot load, check each
                   output, print the table and one PASS or FAIL line
 - encoders        compare the candidate image and audio encoders over the pack's files (README: Encoder choice);
                   external ones (ffmpeg, avifenc) are used when on PATH; scratch is under the output root
 - list            resolve only: print every asset with its citation, write nothing
+- sounds          resolve, then produce and check only the sounds (Ogg copied, decoded to the end); needs no KTX
+- hud             copy the in-match HUD's PNGs to client/ui/hud/ after checking the script line that names each
+                  (build runs it too when the language copy exists); reads --lang (default: work/lang/en-us, a copy of
+                  the install's lang/en-us folder) before work/assets
 - lighting        decode a world_1 mission-lighting cache's 5-bit terrain PNG; requires --input and --out
 - --root <repo>   repository root (default: found from the current directory)
+- --lang <dir>    copy of the install's lang/en-us folder (default: work/lang/en-us)
 - --out <dir>     output root (default: work/converted); refused outside work/
 - --ktx <path>    KTX-Software 4.4.2 executable (default: ktx on PATH)
 
@@ -48,6 +55,8 @@ enum Request {
         root: Option<PathBuf>,
         /// Output root override.
         out: Option<PathBuf>,
+        /// Language folder copy override.
+        lang: Option<PathBuf>,
         /// KTX-Software executable override.
         ktx: Option<PathBuf>,
         /// Input mission-lighting cache for `lighting`.
@@ -57,16 +66,20 @@ enum Request {
 
 /// Parses the arguments after the program name; `Err` carries the message to print.
 fn parse_args(args: impl Iterator<Item = String>) -> Result<Request, String> {
-    let (mut command, mut root, mut out, mut ktx, mut input) = (None, None, None, None, None);
+    let (mut command, mut root, mut out, mut lang, mut ktx, mut input) =
+        (None, None, None, None, None, None);
     let mut args = args;
     while let Some(arg) = args.next() {
         match arg.as_str() {
             "--help" | "-h" => return Ok(Request::Help),
             "--root" => root = Some(args.next().ok_or("--root needs a directory")?.into()),
             "--out" => out = Some(args.next().ok_or("--out needs a directory")?.into()),
+            "--lang" => lang = Some(args.next().ok_or("--lang needs a directory")?.into()),
             "--ktx" => ktx = Some(args.next().ok_or("--ktx needs an executable path")?.into()),
             "--input" => input = Some(args.next().ok_or("--input needs a file")?.into()),
-            "build" | "list" | "encoders" | "lighting" if command.is_none() => command = Some(arg),
+            "build" | "list" | "encoders" | "lighting" | "sounds" | "hud" if command.is_none() => {
+                command = Some(arg);
+            }
             other => return Err(format!("unknown argument: {other}")),
         }
     }
@@ -74,6 +87,7 @@ fn parse_args(args: impl Iterator<Item = String>) -> Result<Request, String> {
         command: command.unwrap_or_else(|| "build".to_owned()),
         root,
         out,
+        lang,
         ktx,
         input,
     })
@@ -90,7 +104,7 @@ fn find_repo_root(start: &Path) -> Option<PathBuf> {
 /// Runs the tool and returns its exit code, or an I/O error from writing the report.
 fn run() -> io::Result<ExitCode> {
     let mut out = io::stdout().lock();
-    let (command, root, output, ktx, input) = match parse_args(std::env::args().skip(1)) {
+    let (command, root, output, lang, ktx, input) = match parse_args(std::env::args().skip(1)) {
         Ok(Request::Help) => {
             write!(out, "{HELP}")?;
             return Ok(ExitCode::SUCCESS);
@@ -99,9 +113,10 @@ fn run() -> io::Result<ExitCode> {
             command,
             root,
             out,
+            lang,
             ktx,
             input,
-        }) => (command, root, out, ktx, input),
+        }) => (command, root, out, lang, ktx, input),
         Err(message) => {
             logger::error("asset-pack", "bad arguments", &[message.as_str().into()]);
             writeln!(io::stderr().lock(), "{message}\n\n{HELP}")?;
@@ -127,7 +142,12 @@ fn run() -> io::Result<ExitCode> {
         };
     }
     let layout = match Layout::new(&root, output.map(|path| cwd.join(path)).as_deref()) {
-        Ok(layout) => layout,
+        Ok(mut layout) => {
+            if let Some(lang) = lang {
+                layout.lang = cwd.join(lang);
+            }
+            layout
+        }
         Err(error) => {
             writeln!(out, "FAIL asset-pack: {error}")?;
             return Ok(ExitCode::from(2));
@@ -162,6 +182,12 @@ fn run() -> io::Result<ExitCode> {
     };
     if command == "list" {
         return list(&mut out, &resolved);
+    }
+    if command == "hud" {
+        return hud(&mut out, &layout);
+    }
+    if command == "sounds" {
+        return sounds(&mut out, &layout, &resolved);
     }
     let ktx = ktx.unwrap_or_else(|| PathBuf::from(if cfg!(windows) { "ktx.exe" } else { "ktx" }));
     if let Err(error) = encode_ktx2::check_version(&ktx) {
@@ -265,6 +291,103 @@ fn list(out: &mut impl Write, resolved: &Resolved) -> io::Result<ExitCode> {
     Ok(ExitCode::SUCCESS)
 }
 
+/// Copies the HUD's images and prints one line per image and the verdict.
+fn hud(out: &mut impl Write, layout: &Layout) -> io::Result<ExitCode> {
+    match produce_hud(layout) {
+        Ok(entries) => {
+            for entry in &entries {
+                writeln!(
+                    out,
+                    "- {} {}x{} <- {} <- {}",
+                    entry.output, entry.width, entry.height, entry.source, entry.cite
+                )?;
+            }
+            writeln!(
+                out,
+                "PASS asset-pack hud: {} images copied and decoded",
+                entries.len()
+            )?;
+            Ok(ExitCode::SUCCESS)
+        }
+        Err(error) => {
+            writeln!(out, "FAIL asset-pack hud: {error}")?;
+            Ok(ExitCode::FAILURE)
+        }
+    }
+}
+
+/// Produces and checks only the plan's sounds, and prints them with their citations and the verdict.
+fn sounds(out: &mut impl Write, layout: &Layout, resolved: &Resolved) -> io::Result<ExitCode> {
+    let tool = DtsToGltf {
+        root: layout.root.clone(),
+    };
+    let movies = AssetHeaders {
+        root: layout.root.clone(),
+    };
+    let context = Context {
+        root: &layout.root,
+        assets: &layout.assets,
+        out: &layout.out,
+        shapes: &tool,
+        movies: &movies,
+    };
+    let plan = Plan {
+        assets: resolved
+            .plan
+            .assets
+            .iter()
+            .filter(|asset| asset.kind == Kind::Sound)
+            .cloned()
+            .collect(),
+    };
+    match produce(&context, &plan) {
+        Ok(entries) => {
+            let mut failed = 0_usize;
+            for entry in &entries {
+                let verdict = match &entry.outcome {
+                    Outcome::Copied { detail, .. } => format!("copied, {detail}"),
+                    Outcome::Absent => "absent from the install".to_owned(),
+                    other => {
+                        failed += 1;
+                        format!("FAILED {other:?}")
+                    }
+                };
+                writeln!(
+                    out,
+                    "- {} ({}) <- {}",
+                    entry
+                        .asset
+                        .source
+                        .as_deref()
+                        .unwrap_or(&entry.asset.install_path),
+                    verdict,
+                    entry
+                        .asset
+                        .cites
+                        .first()
+                        .map(Citation::render)
+                        .unwrap_or_default()
+                )?;
+            }
+            if failed == 0 {
+                writeln!(out, "PASS asset-pack sounds: {} sounds", entries.len())?;
+                Ok(ExitCode::SUCCESS)
+            } else {
+                writeln!(
+                    out,
+                    "FAIL asset-pack sounds: {failed} of {} failed",
+                    entries.len()
+                )?;
+                Ok(ExitCode::FAILURE)
+            }
+        }
+        Err(error) => {
+            writeln!(out, "FAIL asset-pack sounds: {error}")?;
+            Ok(ExitCode::from(2))
+        }
+    }
+}
+
 /// Prints the encoder comparison tables for the pack's images and sounds.
 fn encoders(
     out: &mut impl Write,
@@ -293,7 +416,7 @@ fn encoders(
         .plan
         .assets
         .iter()
-        .filter(|asset| asset.kind == asset_pack::paths::Kind::Image)
+        .filter(|asset| asset.kind == Kind::Image)
     {
         let Some(source) = asset.source.as_deref() else {
             continue;
@@ -377,6 +500,17 @@ fn build(
             writeln!(out, "## KTX2: {} image bytes\n", ktx_report.bytes)?;
             for line in ktx_report.lines {
                 writeln!(out, "- {line}")?;
+            }
+            if layout.lang.is_dir() {
+                match produce_hud(layout) {
+                    Ok(images) => {
+                        writeln!(out, "PASS asset-pack hud: {} images", images.len())?;
+                    }
+                    Err(error) => {
+                        writeln!(out, "FAIL asset-pack hud: {error}")?;
+                        return Ok(ExitCode::FAILURE);
+                    }
+                }
             }
             write!(out, "{}", render(&entries, &summary))?;
             logger::info(

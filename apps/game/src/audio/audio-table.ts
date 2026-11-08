@@ -110,6 +110,16 @@ export const PROFILES = {
     description: 'Audio2DClient',
     file: 'gui/timeout.ogg'
   },
+  BoobyTrapExplosionSound: {
+    cite: 'script:base/server/item.cs:133-137 (singlecannon_explosion.ogg, AudioDefault3d), named by `BoobyTrapExplosion.soundProfile` (:145), the `Explosion` of `BoobyTrap` (:181)',
+    description: 'AudioDefault3d',
+    file: 'weapons/singlecannon_explosion.ogg'
+  },
+  FootLightHardSound: {
+    cite: 'script:base/server/player.cs:136-140 (footfall.ogg, AudioClose3d), `FootHardSound` of `DefaultShape` and so of `Bot01Shape` (:662); the engine plays it for a footstep on a surface with no material sound (stock `Player::playFootstepSound`, tge:game/player.cc:3988-4010)',
+    description: 'AudioClose3d',
+    file: 'player/footfall.ogg'
+  },
   PlayerExplosionSound: {
     cite: 'script:base/server/player.cs:111-115',
     description: 'AudioClose3d',
@@ -173,6 +183,16 @@ export const WEAPON_SOUNDS = {
 
 /** The event kinds that name no weapon: their cues, or the reason the original plays nothing. */
 export const FIXED_EVENT_SOUNDS = {
+  boobyTrapExploded: {
+    cues: [
+      {
+        anchor: 'explosion',
+        cite: 'script:base/server/item.cs:228 (`%obj.setDamageState("Destroyed")` in `BoobyTrap::onPickup`; stock `ShapeBase::blowUp` makes `mDataBlock->explosion` at the object, tge:game/shapeBase.cc:1414-1450), `BoobyTrapExplosion.soundProfile` (:145); the sim reports the event before the radius damage (:234)',
+        delayMs: 0,
+        profile: 'BoobyTrapExplosionSound'
+      }
+    ]
+  },
   clockWarning: {
     cues: [
       {
@@ -232,6 +252,22 @@ export const FIXED_EVENT_SOUNDS = {
   Exclude<GameEvent['kind'], 'explosion' | 'shotFired'>,
   { readonly cues: readonly Cue[]; readonly silent?: string }
 >;
+
+/**
+ * The cue of a bot's footstep (not an event: the client plays it when the bot's action thread passes a foot trigger,
+ * `footsteps.ts`). `Player::playFootstepSound` plays `FootHardSound` at the player's transform when there is no water
+ * and the surface has no material sound (`tge:game/player.cc:3988-4010`; no `MaterialPropertyMap` exists in the scripts, so
+ * `mMPMIndex` stays -1 and `sound` stays -1, `player.cc:2092-2105`). `HYPOTHESIS`: the ray to the ground (2 m, terrain,
+ * interior, vehicle) always hits while the thread plays a move sequence, since the sim only picks one with ground contact;
+ * the fully submerged variant (left foot only, `AudioClosest3d`) needs the bot's water coverage, which the snapshot does
+ * not carry, so it is not ported (every other water depth plays the same `footfall.ogg` as `AudioClose3d`).
+ */
+export const FOOTSTEP_CUE = {
+  anchor: 'bot',
+  cite: 'tge:game/player.cc:2062-2150 (updateActionThread, ghost only), :3988-4010 (playFootstepSound); script:base/server/player.cs:662 (FootHardSound = FootLightHardSound)',
+  delayMs: 0,
+  profile: 'FootLightHardSound'
+} as const satisfies Cue;
 
 /** The cues one event starts; empty for an event the original plays nothing for, or a weapon with no table row. */
 export const cuesFor = (event: GameEvent): readonly Cue[] => {

@@ -24,9 +24,11 @@ import {
   CHANNEL_VOLUME,
   cuesFor,
   DESCRIPTIONS,
+  FOOTSTEP_CUE,
   MASTER_VOLUME,
   PROFILES
 } from './audio-table.ts';
+import { createFootstepTracker } from './footsteps.ts';
 import {
   distanceTo,
   isBeyondMax,
@@ -92,6 +94,8 @@ export const createMatchAudio = ({
   let listener: Listener = ORIGIN_LISTENER;
   let disposed = false;
   const created = now();
+  /** The foot triggers of every bot's action thread (T-142). */
+  const footsteps = createFootstepTracker();
   const missionAudio = mission === null ? undefined : MISSIONS[mission];
   /** The 3D emitters' gain nodes, for the per-tick silencing beyond the maximum distance. */
   const loops: {
@@ -385,6 +389,15 @@ export const createMatchAudio = ({
   const handleTick = ({ events, snapshot }: TickReport) => {
     listener = listenerOf(snapshot, listener);
 
+    // The footstep bookkeeping runs every tick, heard or not, as the engine's thread does (it needs the history).
+    const bots = snapshot.entities.filter((entity) => entity.kind === 'bot');
+    const stepped = bots.filter(
+      (bot) =>
+        footsteps.step(bot.id, bot.bodySequence, bot.bodyPosition) !== undefined
+    );
+
+    footsteps.keepOnly(new Set(bots.map((bot) => bot.id)));
+
     if (context === undefined) {
       return;
     }
@@ -413,6 +426,11 @@ export const createMatchAudio = ({
       gain.gain.value = isBeyondMax(distanceTo(listener, place), maxDistance)
         ? 0
         : volume;
+    }
+
+    // The footsteps come first: the thread advances before the tick's script events run (`updateActionThread`).
+    for (const bot of stepped) {
+      play(context, FOOTSTEP_CUE, bot.curr.position);
     }
 
     for (const { event } of events) {

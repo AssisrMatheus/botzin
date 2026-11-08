@@ -332,6 +332,29 @@ fn ogg_decoding_rejects_what_is_not_vorbis() {
     assert!(crate::check::decode_ogg(&[]).is_err());
 }
 
+/// A client script's `new AudioProfile(Name)` is a root like a datablock: its file and its description's are found
+/// (`AudioClockEnding`, `script:base/client/audioProfiles.cs`).
+#[test]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn a_new_audio_profile_is_walked_like_a_datablock() {
+    let text = "\
+new AudioDescription(Audio2DClient) {
+  is3D = \"0\";
+};
+new AudioProfile(Clock) {
+  fileName = \"~/data/sound/gui/timeout.ogg\";
+  description = Audio2DClient;
+};
+";
+    let scripts = Scripts::from_texts([("base/client/audioProfiles.cs", text)]);
+    let walk = scripts.walk_datablock("Clock");
+    assert!(walk.is_ok_and(|walk| {
+        walk.files
+            .iter()
+            .any(|file| file.install_path == "base/data/sound/gui/timeout.ogg" && file.line == 5)
+    }));
+}
+
 #[cfg(not(target_arch = "wasm32"))]
 mod native {
     //! Tests that write files or run the encoder, so they run natively only.
@@ -508,6 +531,93 @@ mod native {
         assert!(matches!(outcome("clip.mv"), Some(Outcome::Direct { .. })));
         assert!(matches!(outcome("bad.mv"), Some(Outcome::Failed { .. })));
         assert_eq!(outcome("gone"), Some(Outcome::Absent));
+    }
+
+    /// A layout over a scratch directory holding one script, one language PNG and one base PNG.
+    fn hud_layout(scratch: &Scratch, with_token: bool) -> crate::Layout {
+        let scripts = scratch.0.join("scripts");
+        let assets = scratch.0.join("assets");
+        let lang = scratch.0.join("lang");
+        fs::create_dir_all(scripts.join("base/client/ui")).unwrap_or_default();
+        fs::create_dir_all(assets.join("client/ui")).unwrap_or_default();
+        fs::create_dir_all(lang.join("base/client/ui/menu/hud")).unwrap_or_default();
+        let gui = if with_token {
+            "new GuiControl(a) {\n  bitmap = \"./menu/hud/top\";\n};\n"
+        } else {
+            "new GuiControl(a) {\n};\n"
+        };
+        fs::write(scripts.join("base/client/ui/playGui.gui"), gui).unwrap_or_default();
+        fs::write(lang.join("base/client/ui/menu/hud/top.png"), png()).unwrap_or_default();
+        fs::write(assets.join("client/ui/powerbar.png"), png()).unwrap_or_default();
+        crate::Layout {
+            root: scratch.0.clone(),
+            scripts,
+            assets,
+            out: scratch.0.join("out"),
+            lang,
+        }
+    }
+
+    #[test]
+    fn a_hud_image_is_copied_unchanged_from_the_language_copy_and_cited_by_line() {
+        let scratch = Scratch::new();
+        let layout = hud_layout(&scratch, true);
+        let image = crate::hud::HudImage {
+            output: "top.png",
+            install: "base/client/ui/menu/hud/top.png",
+            script: "base/client/ui/playGui.gui",
+            token: "./menu/hud/top",
+        };
+        let entries = crate::hud::produce_images(&layout, &[image]).unwrap_or_default();
+        assert_eq!(entries.len(), 1);
+        assert_eq!(
+            entries.first().map(|e| e.cite.as_str()),
+            Some("script:base/client/ui/playGui.gui:2 \"./menu/hud/top\"")
+        );
+        assert_eq!(entries.first().map(|e| (e.width, e.height)), Some((16, 16)));
+        assert_eq!(
+            fs::read(layout.out.join("client/ui/hud/top.png")).unwrap_or_default(),
+            png()
+        );
+        let base = crate::hud::HudImage {
+            output: "powerbar.png",
+            install: "base/client/ui/powerbar.png",
+            script: "base/client/ui/playGui.gui",
+            token: "./menu/hud/top",
+        };
+        let from_base = crate::hud::produce_images(&layout, &[base]).unwrap_or_default();
+        assert_eq!(
+            from_base.first().map(|e| e.source.as_str()),
+            Some("base/client/ui/powerbar.png")
+        );
+    }
+
+    #[test]
+    fn a_hud_image_fails_when_the_script_does_not_name_it_or_the_file_is_missing() {
+        let scratch = Scratch::new();
+        let layout = hud_layout(&scratch, false);
+        let image = crate::hud::HudImage {
+            output: "top.png",
+            install: "base/client/ui/menu/hud/top.png",
+            script: "base/client/ui/playGui.gui",
+            token: "./menu/hud/top",
+        };
+        assert!(crate::hud::produce_images(&layout, &[image]).is_err());
+        let layout = hud_layout(&scratch, true);
+        let gone = crate::hud::HudImage {
+            install: "base/client/ui/menu/hud/gone.png",
+            ..image
+        };
+        assert!(crate::hud::produce_images(&layout, &[gone]).is_err());
+        let mut broken = hud_layout(&scratch, true);
+        broken.lang = scratch.0.join("nolang");
+        fs::create_dir_all(broken.assets.join("client/ui/menu/hud")).unwrap_or_default();
+        fs::write(
+            broken.assets.join("client/ui/menu/hud/top.png"),
+            b"not a png",
+        )
+        .unwrap_or_default();
+        assert!(crate::hud::produce_images(&broken, &[image]).is_err());
     }
 
     #[test]

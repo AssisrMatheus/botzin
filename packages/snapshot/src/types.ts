@@ -54,6 +54,11 @@ export type EventView = {
 /** Effects and messages, tagged by `kind`. */
 export type GameEvent =
   | {
+      /** `BoobyTrap::onPickup` destroyed the item (`item.cs:228`) and its `Explosion` played `BoobyTrapExplosionSound` (T-142). */
+      readonly kind: 'boobyTrapExploded';
+      readonly position: Vec3;
+    }
+  | {
       /** `Weapon::onUse` mounted a weapon that was not mounted (`weapon.cs:51-53`). */
       readonly botId: number;
       readonly kind: 'weaponEquipped';

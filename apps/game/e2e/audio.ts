@@ -11,6 +11,12 @@
 //   * `killed`: `PlayerExplosionSound`, `bot_explosion.ogg`, `AudioClose3d`, 1 s later (`player.cs:1362`), asserted
 //     when the run reaches a kill
 //   * `damaged`, `turnStarted`, `spawned`, `windChanged`, `gameOver`: nothing (no sound call, see `audio-table.ts`)
+// T-142 adds the bot's footsteps and the booby trap:
+//   * a footstep is `FootLightHardSound`, `player/footfall.ogg`, `AudioClose3d` (3D, 10 / 30, no loop) at the bot, played
+//     when the bot's action thread passes a foot trigger of `run`, `back`, `strafeL` or `strafeR`
+//     (`player.cs:136-140`, `:662`; stock `Player::updateActionThread`/`playFootstepSound`); the run holds `W` so the bot runs
+//   * `boobyTrapExploded`: `BoobyTrapExplosionSound`, `singlecannon_explosion.ogg`, `AudioDefault3d`, at the item
+//     (`item.cs:133-145`, `:228`)
 // T-080 adds the mission's own sounds. The expected values are parsed by the test from the original's scripts
 // (`work/scripts/decompiled/base/data/missions/world_1.mis`: every `AudioEmitter`'s position, profile, volume,
 // reference and maximum distance, `is3D`, `isLooping`, and `MissionInfo.track`; `base/server/audioProfiles.cs`: the
@@ -49,10 +55,16 @@ const MUSIC_CHANNEL_VOLUME = 0.6;
 const MUSIC_DELAY_S = 3;
 /** Ticks the match is stepped before the run gives up on seeing a clock warning (one 32 ms tick each). */
 const MAX_TICKS = 12_000;
+/** Ticks `W` is held for the footsteps (3.2 s of running, about 18 m). */
+const RUN_TICKS = 100;
 
 /** The sounds the checks expect, by the original's profile: file under the dev route and its description. */
 const EXPECTED = {
   AudioClockEnding: { file: 'gui/timeout.ogg', panner: null },
+  FootLightHardSound: {
+    file: 'player/footfall.ogg',
+    panner: { max: 30, ref: 10 }
+  },
   PlayerExplosionSound: {
     file: 'player/bot_explosion.ogg',
     panner: { max: 30, ref: 10 }
@@ -87,6 +99,8 @@ type Fingerprint = {
 type Run = {
   expected: Record<string, Fingerprint>;
   expectedFiles: Record<string, Fingerprint>;
+  /** Where each bot was, in Torque coordinates, on every tick its action thread was a foot-trigger sequence. */
+  runners: number[][];
   seen: Seen[];
   starts: Start[];
 };
@@ -252,9 +266,17 @@ export const audioChecks = async (browser: Browser, url: string) => {
     const fingerprint = ${FINGERPRINT};
     const m = window.botzin.match;
     const seen = new Map();
+    const runners = [];
+    // The bot runs while the key is held (\`default.bind.cs\`: W is the forward move, T-140): the footsteps' source.
+    window.dispatchEvent(new KeyboardEvent('keydown', { code: 'KeyW' }));
     for (let i = 0; i < ${String(MAX_TICKS)}; i += 1) {
+      // W is held for the first ${String(RUN_TICKS)} ticks only: a bot that runs on forever leaves the map and dies instead of firing.
+      if (i === ${String(RUN_TICKS)}) window.dispatchEvent(new KeyboardEvent('keyup', { code: 'KeyW' }));
       m.advance(32);
       const s = m.snapshot();
+      for (const e of s.entities) {
+        if (e.kind === 'bot' && [2, 3, 4, 5].includes(e.bodySequence)) runners.push(e.curr.position);
+      }
       for (const e of s.events) {
         if (seen.has(e.id)) continue;
         const bot = 'botId' in e.event ? s.entities.find((x) => x.id === e.event.botId) : undefined;
@@ -279,7 +301,8 @@ export const audioChecks = async (browser: Browser, url: string) => {
       const bytes = await (await fetch('/__dev/sound/' + file)).arrayBuffer();
       expectedFiles[file] = fingerprint(await new OfflineAudioContext(2, 1, rate).decodeAudioData(bytes));
     }
-    return { expected, expectedFiles, seen: [...seen.values()], starts: window.__audioSpy };
+    window.dispatchEvent(new KeyboardEvent('keyup', { code: 'KeyW' }));
+    return { expected, expectedFiles, runners, seen: [...seen.values()], starts: window.__audioSpy };
   })()`);
 
   const seen = run?.seen ?? [];
@@ -379,6 +402,13 @@ export const audioChecks = async (browser: Browser, url: string) => {
     (e) => e.at,
     0
   );
+  // `BoobyTrapExplosionSound` is the same file as the SingleCannon's: a trap that went off adds one start of it.
+  const trap = perEvent(
+    'boobyTrapExploded',
+    'SingleCannonExplosionSound',
+    (e) => e.at,
+    0
+  );
   const clock = perEvent('clockWarning', 'AudioClockEnding', () => null, 0);
   const kill = perEvent(
     'killed',
@@ -398,8 +428,43 @@ export const audioChecks = async (browser: Browser, url: string) => {
     'audio: each explosion starts singlecannon_explosion.ogg as a 3D AudioDefault3d sound (ref 20, max 60, no loop) at the explosion',
     blast.events >= 1 &&
       blast.unmatched.length === 0 &&
-      blast.started === blast.events,
-    JSON.stringify({ ...blast, unmatched: blast.unmatched.slice(0, 2) })
+      blast.started === blast.events + trap.events,
+    JSON.stringify({
+      ...blast,
+      trapEvents: trap.events,
+      unmatched: blast.unmatched.slice(0, 2)
+    })
+  );
+  add(
+    'audio: each boobyTrapExploded (when the run reaches one) starts singlecannon_explosion.ogg as a 3D AudioDefault3d sound at the item',
+    trap.unmatched.length === 0,
+    JSON.stringify({ ...trap, unmatched: trap.unmatched.slice(0, 2) })
+  );
+  // The footsteps: a bot that runs (T-149's sequences 2 to 5) steps with `FootLightHardSound`, a 3D AudioClose3d sound,
+  // at the bot's place on a tick its thread was a foot-trigger sequence.
+  const steps = playing('FootLightHardSound');
+  const stepsAtBots = steps.filter(
+    (start) =>
+      start.graph.panner !== null &&
+      start.graph.panner.model === 'inverse' &&
+      start.graph.panner.ref === 10 &&
+      start.graph.panner.max === 30 &&
+      !start.loop &&
+      (run?.runners ?? []).some((position) =>
+        scene(position).every((value, axis) =>
+          near(value, start.graph.panner?.position[axis] ?? Infinity)
+        )
+      )
+  );
+
+  add(
+    "audio: a running bot's footsteps start footfall.ogg as a 3D AudioClose3d sound (ref 10, max 30, no loop) at the bot, and only while its thread is run, back or a strafe",
+    steps.length >= 1 && stepsAtBots.length === steps.length,
+    JSON.stringify({
+      atBots: stepsAtBots.length,
+      runnerTicks: run?.runners.length ?? 0,
+      steps: steps.length
+    })
   );
   add(
     'audio: the clock warning starts gui/timeout.ogg as a 2D Audio2DClient sound (no panner, no loop)',
@@ -512,21 +577,21 @@ export const audioChecks = async (browser: Browser, url: string) => {
   ]);
   // T-150: `Weapon::onUse` plays `WeaponUseSound` (`weapon.cs:51-52`) when the scripted tray press mounts the weapon.
   const sounding = new Set([
+    'boobyTrapExploded',
     'clockWarning',
     'explosion',
     'killed',
     'shotFired',
     'weaponEquipped'
   ]);
-  const expectedStarts = seen.filter((entry) =>
-    sounding.has(entry.kind)
-  ).length;
+  const expectedStarts =
+    seen.filter((entry) => sounding.has(entry.kind)).length + steps.length;
 
   add(
-    'audio: events the original plays nothing for start nothing (every start is accounted for by a sounding event)',
+    'audio: events the original plays nothing for start nothing (every start is accounted for by a sounding event or a footstep)',
     oneShots.length === expectedStarts &&
       seen.some((entry) => silent.has(entry.kind)),
-    `${String(oneShots.length)} one-shot starts, ${String(expectedStarts)} sounding events; kinds ${JSON.stringify([...new Set(kinds)])}`
+    `${String(oneShots.length)} one-shot starts, ${String(expectedStarts)} sounding events and footsteps; kinds ${JSON.stringify([...new Set(kinds)])}`
   );
 
   const consoleJson = JSON.parse(await browser.run(['console', '--json'])) as {

@@ -28,6 +28,17 @@ currently rejects the required `KHR_texture_basisu` extension before it can invo
 all encoding and compares every `.ktx2` and `.ktx2.glb` byte; a mismatch fails rather than being waived. The WebP
 GLBs still pass `dts-to-gltf verify` independently.
 
+## Sounds and the HUD (T-142)
+
+`asset-pack sounds` resolves the list and produces only the sounds (no KTX needed); the roots add `BoobyTrap`,
+`DoubleDamage`, `HealthPack` and `AudioClockEnding`, a `new AudioProfile` of the client scripts that the datablock walk
+treats like a datablock, so `gui/timeout.ogg` is in the pack. `asset-pack hud` copies the in-match HUD's PNGs
+(`top`, `bottom`, `powerbar`, `equilibrioprogress`, `radar_base`, `compass` and the SingleCannon tray icon) to
+`work/converted/client/ui/hud/`, the folder the dev route `/__dev/hud/` serves. The list is in `hud.rs`: each image
+names the script and the text that names it, and the tool fails if the text is not in that script (it records the line).
+The bars `top.png` and `bottom.png` exist only in the install's `lang/en-us/base/...` folder, so the tool reads a copy of
+that folder under `work/lang/en-us` first (INV-ORIGINALS-001: a copy, never the install), then `work/assets`.
+
 ## How the list is made
 
 1. **Roots.** `world_1.mis` (every property of every object), and the datablocks `Bot01Shape` and `SingleCannon`.
@@ -95,14 +106,15 @@ avifenc 1.4.2 with aom, libwebp 1.5 via the `webp` crate, `image` 0.25 with `ima
 
 ## Layout
 
-| File                            | Does                                                                                 |
-| ------------------------------- | ------------------------------------------------------------------------------------ |
-| `script.rs`                     | Line parser for decompiled scripts and missions (blocks, properties, functions)      |
-| `refs.rs`                       | The reference walk over datablocks, parents and class functions                      |
-| `paths.rs`                      | `~/`, `./`, `base/` expansion, case-insensitive lookup, texture extension order      |
-| `plan.rs`                       | The asset list, with ter, dml and shape-constructor expansion and citations          |
-| `produce.rs`, `encode.rs`       | Native only: conversion and checks per kind; libwebp encoder                         |
-| `encode_ktx2.rs`, `ktx_pack.rs` | Native only: KTX-Software encoding, GLB conversion, quality and repeatability checks |
-| `check.rs`                      | Image comparison, Ogg decoding, glTF structure (also built for WebAssembly)          |
-| `report.rs`, `outcome.rs`       | The table and the verdict line                                                       |
-| `compare.rs`                    | The `encoders` tables                                                                |
+| File                            | Does                                                                                            |
+| ------------------------------- | ----------------------------------------------------------------------------------------------- |
+| `script.rs`                     | Line parser for decompiled scripts and missions (blocks, properties, functions)                 |
+| `refs.rs`                       | The reference walk over datablocks, parents and class functions                                 |
+| `paths.rs`                      | `~/`, `./`, `base/` expansion, case-insensitive lookup, texture extension order                 |
+| `plan.rs`                       | The asset list, with ter, dml and shape-constructor expansion and citations                     |
+| `produce.rs`, `encode.rs`       | Native only: conversion and checks per kind; libwebp encoder                                    |
+| `encode_ktx2.rs`, `ktx_pack.rs` | Native only: KTX-Software encoding, GLB conversion, quality and repeatability checks            |
+| `check.rs`                      | Image comparison, Ogg decoding, glTF structure (also built for WebAssembly)                     |
+| `hud.rs`                        | The HUD's PNGs (T-142): cited by script line, copied from `work/lang` or `work/assets`, decoded |
+| `report.rs`, `outcome.rs`       | The table and the verdict line                                                                  |
+| `compare.rs`                    | The `encoders` tables                                                                           |

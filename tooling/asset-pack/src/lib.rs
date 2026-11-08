@@ -14,6 +14,7 @@ pub mod encode;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod encode_ktx2;
 pub mod error;
+pub mod hud;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod ktx_pack;
 pub mod lighting;
@@ -37,12 +38,16 @@ pub use report::Summary;
 /// The MVP mission: its name and its file in the decompiled scripts.
 pub const MISSION: (&str, &str) = ("world_1", "base/data/missions/world_1.mis");
 /// The MVP datablock roots: the bot and the weapon item.
-pub const DATABLOCKS: [&str; 5] = [
+///
+/// `AudioClockEnding` is the client's 2D clock-warning sound, a `new AudioProfile` that
+/// `clientCmdClockEnding` plays (`script:base/client/game.cs:24`); no datablock names it.
+pub const DATABLOCKS: [&str; 6] = [
     "Bot01Shape",
     "SingleCannon",
     "BoobyTrap",
     "DoubleDamage",
     "HealthPack",
+    "AudioClockEnding",
 ];
 /// The content pack whose statics the mission must match, relative to the repository root.
 pub const FIXTURE: &str = "packages/game-schema/fixtures/content.mvp.json";
@@ -58,6 +63,8 @@ pub struct Layout {
     pub assets: PathBuf,
     /// The output root (`work/converted`).
     pub out: PathBuf,
+    /// A copy of the install's `lang/en-us` folder (`work/lang/en-us`), which overlays `base/` for the HUD bars (`hud`).
+    pub lang: PathBuf,
 }
 
 impl Layout {
@@ -79,6 +86,7 @@ impl Layout {
             scripts: root.join("work").join("scripts").join("decompiled"),
             assets: root.join("work").join("assets"),
             out,
+            lang: root.join("work").join("lang").join("en-us"),
         })
     }
 }

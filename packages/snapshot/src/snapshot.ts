@@ -125,6 +125,7 @@ const shaped =
     Object.entries(shape).every(([key, check]) => check(value[key]));
 
 const EVENT_SHAPES = {
+  boobyTrapExploded: { position: isVec3 },
   clockWarning: {},
   damaged: { amount: isNumber, botId: isNumber, damageType: isString },
   explosion: { normal: isVec3, position: isVec3, weaponId: isString },

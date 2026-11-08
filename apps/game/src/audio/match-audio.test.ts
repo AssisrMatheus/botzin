@@ -154,6 +154,10 @@ const pose = (position: [number, number, number], yaw = 0) => ({
 /** Test double: bot. */
 const bot = (id: number, position: [number, number, number], yaw = 0) =>
   ({
+    bodyBlend: 1,
+    bodyPosition: 0 as number,
+    bodySequence: null as null | number,
+    bodyTimeScale: 1,
     corrected: false,
     curr: pose(position, yaw),
     defId: 'Bot01Shape',
@@ -544,5 +548,84 @@ describe('a loop that follows a moving object (the blimp, T-110)', () => {
     place = undefined;
     audio.handleTick(report([], 1, [bot(1, [0, 0, 0])]));
     expect(gain?.gain.value).toBe(0);
+  });
+});
+
+describe('T-142: footsteps and the booby trap', () => {
+  test('a bot whose action thread passes a foot trigger steps with FootLightHardSound at the bot, AudioClose3d', async () => {
+    const { audio, fake, fetched, settle, target } = setup();
+    /** A bot on the `run` sequence (index 2) at a thread position. */
+    const running = (position: number, id = 1) => ({
+      ...bot(id, [3, 4, 5]),
+      bodyPosition: position,
+      bodySequence: 2
+    });
+
+    target.dispatchEvent(new Event('keydown'));
+    await settle();
+    // `run` (sequence 2): the right foot at 0.0238, the left at 0.5714; the first sight starts the thread at 0.
+    audio.handleTick(report([], 1, [running(0.01)]));
+    await settle();
+    expect(fake.started).toHaveLength(0);
+    audio.handleTick(report([], 1, [running(0.05)]));
+    await settle();
+
+    expect(fetched).toContain('/s/player/footfall.ogg');
+    expect(fake.started).toHaveLength(1);
+    expect(fake.started[0]).toMatchObject({
+      gain: 1,
+      loop: false,
+      panner: {
+        maxDistance: 30,
+        position: [3, 5, -4],
+        refDistance: 10
+      }
+    });
+    audio.handleTick(report([], 1, [running(0.1)]));
+    await settle();
+    expect(fake.started).toHaveLength(1);
+    audio.handleTick(report([], 1, [running(0.6)]));
+    await settle();
+    expect(fake.started).toHaveLength(2);
+  });
+
+  test('a bot at rest, falling or removed makes no step', async () => {
+    const { audio, fake, settle, target } = setup();
+
+    target.dispatchEvent(new Event('keydown'));
+    await settle();
+    audio.handleTick(
+      report([], 1, [
+        { ...bot(1, [0, 0, 0]), bodyPosition: 0.5, bodySequence: 0 }
+      ])
+    );
+    audio.handleTick(
+      report([], 1, [
+        { ...bot(1, [0, 0, 0]), bodyPosition: 0.5, bodySequence: 6 }
+      ])
+    );
+    audio.handleTick(report([], 1, []));
+    await settle();
+    expect(fake.started).toHaveLength(0);
+  });
+
+  test('a booby trap explosion starts BoobyTrapExplosionSound at the item, AudioDefault3d', async () => {
+    const { audio, fake, fetched, settle, target } = setup();
+
+    target.dispatchEvent(new Event('keydown'));
+    await settle();
+    audio.handleTick(
+      report([{ kind: 'boobyTrapExploded', position: [10, 2, 3] }], 1, [
+        bot(1, [0, 0, 0])
+      ])
+    );
+    await settle();
+
+    expect(fetched).toContain('/s/weapons/singlecannon_explosion.ogg');
+    expect(fake.started).toHaveLength(1);
+    expect(fake.started[0]).toMatchObject({
+      gain: 1,
+      panner: { maxDistance: 60, position: [10, 3, -2], refDistance: 20 }
+    });
   });
 });

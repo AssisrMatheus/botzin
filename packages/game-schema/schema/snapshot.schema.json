@@ -395,6 +395,28 @@
           "required": ["kind", "normal", "position", "weaponId"]
         },
         {
+          "description": "`BoobyTrap::onPickup` set the item `Destroyed` (`script:base/server/item.cs:228`), and `ShapeBase::blowUp` made its\n`Explosion` datablock, whose `soundProfile` is `BoobyTrapExplosionSound` (T-142). The shape's drawn explosion is not\npart of the MVP effects (`docs/research/sounds.md`).",
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "boobyTrapExploded"
+            },
+            "position": {
+              "description": "Where the item was.",
+              "type": "array",
+              "items": {
+                "type": "number",
+                "format": "float"
+              },
+              "maxItems": 3,
+              "minItems": 3
+            }
+          },
+          "additionalProperties": false,
+          "required": ["kind", "position"]
+        },
+        {
           "description": "`Weapon::onUse` mounted a weapon that was not mounted and played `WeaponUseSound` (T-150).",
           "type": "object",
           "properties": {

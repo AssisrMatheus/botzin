@@ -293,14 +293,14 @@ Example: `pnpm --filter @botzin/content-import start check`
 
 ### asset-pack
 
-`pnpm --filter @botzin/asset-pack start [build|list|encoders] [--root <repo>] [--out <dir>] [--ktx <path>]`
+`pnpm --filter @botzin/asset-pack start [build|list|encoders|sounds|hud] [--root <repo>] [--out <dir>] [--lang <dir>] [--ktx <path>]`
 
 `pnpm --filter @botzin/asset-pack start lighting --input <cache.ml> --out <work/output.webp>` decodes the
 world_1 version 16 mission-plus-terrain cache into a 512×512 lossless WebP containing the original five-bit lumel channels in display order (red = bits 5-1, green = bits 10-6, blue = bits 15-11; `bin:0x603e02`).
 The output is restricted to `work/` and is not a display-colour image. Other cache layouts are refused.
 Use an `.rgb5551` output suffix to write the packed little-endian bitmap for comparison with an original memory dump.
 
-Roots: the mission `world_1` (every property of every object), the datablocks `Bot01Shape` and `SingleCannon`. It follows
+Roots: the mission `world_1` (every property of every object), the datablocks `Bot01Shape`, `SingleCannon`, `BoobyTrap`, `DoubleDamage`, `HealthPack`, and the client's `new AudioProfile(AudioClockEnding)` (the 2D clock warning, `gui/timeout.ogg`, T-142). It follows
 datablock names, parents and the functions of a datablock's namespaces, expands `~/`, `./` and `base/` paths the way the engine
 does (extension-less textures try `.jpg`, `.png`, `.gif`, `.bmp`; names match ignoring case), and adds the textures a `.ter` and a `.dml`
 name and the `.dsq` files a `TSShapeConstructor` names. `build` writes under `work/converted` (refused outside `work/`,
@@ -311,14 +311,17 @@ missing. The last line is `PASS` (0 missing and the mission's 34 `TSStatic` obje
 2 on a usage or I/O error. `start` is a release build, and needs `pnpm install` once. Encoder comparison and choices:
 [`tooling/asset-pack/README.md`](asset-pack/README.md). Logs through `botzin-log`.
 
-| Argument / option | Default                          | Meaning                                                                          |
-| ----------------- | -------------------------------- | -------------------------------------------------------------------------------- |
-| `build`           | n/a (the default command)        | Resolve, convert, check, print the table and the verdict                         |
-| `list`            | n/a                              | Resolve only: every asset with its citation and datablock chain, nothing written |
-| `encoders`        | n/a                              | Size table of candidate image and audio encoders; scratch under the output root  |
-| `--root <repo>`   | found from the working directory | Repository root                                                                  |
-| `--out <dir>`     | `work/converted`                 | Output root                                                                      |
-| `--ktx <path>`    | `ktx` on `PATH`                  | KTX-Software 4.4.2 executable; wrong or missing version exits 2                  |
+| Argument / option | Default                          | Meaning                                                                                                                                                                                                                                                                                                  |
+| ----------------- | -------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `build`           | n/a (the default command)        | Resolve, convert, check, print the table and the verdict                                                                                                                                                                                                                                                 |
+| `list`            | n/a                              | Resolve only: every asset with its citation and datablock chain, nothing written                                                                                                                                                                                                                         |
+| `sounds`          | n/a                              | Resolve, then copy and decode only the sounds (every `.ogg` the roots name, with its citation); needs no KTX                                                                                                                                                                                             |
+| `hud`             | n/a                              | Copy the in-match HUD's PNGs to `client/ui/hud/` (T-142): each is cited by the script line that names it (`playGui.gui`, `customProfiles.cs`, `playGui.cs`), read from the language copy first and `work/assets` second, copied unchanged and decoded; `build` runs it too when the language copy exists |
+| `--lang <dir>`    | `work/lang/en-us`                | Copy of the install's `lang/en-us` folder, which overlays `base/` (the 800x40 and 800x72 HUD bars live only there); copy it with `cp -r "<install>/lang/en-us" work/lang/en-us`                                                                                                                          |
+| `encoders`        | n/a                              | Size table of candidate image and audio encoders; scratch under the output root                                                                                                                                                                                                                          |
+| `--root <repo>`   | found from the working directory | Repository root                                                                                                                                                                                                                                                                                          |
+| `--out <dir>`     | `work/converted`                 | Output root                                                                                                                                                                                                                                                                                              |
+| `--ktx <path>`    | `ktx` on `PATH`                  | KTX-Software 4.4.2 executable; wrong or missing version exits 2                                                                                                                                                                                                                                          |
 
 Example: `pnpm --filter @botzin/asset-pack start`
 

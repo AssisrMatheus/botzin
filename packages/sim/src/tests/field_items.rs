@@ -534,6 +534,42 @@ fn a_booby_trap_explodes_once_and_is_deleted_500_ms_later() {
 
 #[test]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+/// T-142: `BoobyTrap::onPickup` destroys the item (`script:base/server/item.cs:228`), which makes its `Explosion` and
+/// plays `BoobyTrapExplosionSound` (`item.cs:133`..`:145`), once and before the radius damage (`:234`): one
+/// `BoobyTrapExploded` at the item's place, none for a second touch, none for the other two items.
+fn a_booby_trap_reports_its_explosion_once_at_its_place() {
+    use botzin_game_schema::snapshot::GameEvent;
+
+    let mut sim = Sim::new(&[1, 2], [5, 6]);
+
+    put_bot(&mut sim, 0, AWAY);
+    put_bot(&mut sim, 1, [AWAY[0] + 50.0, AWAY[1], AWAY[2]]);
+    sim.state.items.push(item(900, "BoobyTrap", AWAY));
+    touch(&mut sim);
+    touch(&mut sim);
+    let exploded = sim.game(|event| match event {
+        GameEvent::BoobyTrapExploded { position } => Some(*position),
+        _ => None,
+    });
+
+    assert_eq!(exploded.len(), 1, "it goes off once");
+    assert_eq!(exploded[0].1, AWAY);
+    let mut sim = Sim::new(&[1, 2], [5, 6]);
+
+    put_bot(&mut sim, 0, AWAY);
+    put_bot(&mut sim, 1, [AWAY[0] + 50.0, AWAY[1], AWAY[2]]);
+    sim.state.items.push(item(901, "HealthPack", AWAY));
+    sim.state.items.push(item(902, "DoubleDamage", AWAY));
+    touch(&mut sim);
+    assert!(
+        sim.game(|event| matches!(event, GameEvent::BoobyTrapExploded { .. }).then_some(()))
+            .is_empty(),
+        "HealthPack and DoubleDamage make no explosion"
+    );
+}
+
+#[test]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 /// The booby trap's source is an `Item`, which has no `Player` and no `client`, so `Armor::Damage` neither scales
 /// by `STMod` nor doubles (`script:base/server/player.cs:1244`): a `DoubleDamage` holder takes the same 40 as anyone.
 fn a_booby_trap_damage_ignores_the_victims_double_damage_and_has_no_killer() {

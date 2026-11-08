@@ -8,6 +8,7 @@ import {
   cuesFor,
   DESCRIPTIONS,
   FIXED_EVENT_SOUNDS,
+  FOOTSTEP_CUE,
   PROFILES,
   WEAPON_SOUNDS
 } from './audio-table.ts';
@@ -115,6 +116,30 @@ describe('the event to sound table', () => {
       expect(PROFILES[name].cite).toStartWith('script:');
       expect(DESCRIPTIONS[PROFILES[name].description].volume).toBe(1);
     }
+  });
+
+  test('T-142: a booby trap explosion starts BoobyTrapExplosionSound at the item, 3D AudioDefault3d, at once', () => {
+    expect(cuesFor({ kind: 'boobyTrapExploded', position })).toEqual([
+      expect.objectContaining({
+        anchor: 'explosion',
+        delayMs: 0,
+        profile: 'BoobyTrapExplosionSound'
+      })
+    ]);
+    expect(PROFILES.BoobyTrapExplosionSound.description).toBe('AudioDefault3d');
+    expect(PROFILES.BoobyTrapExplosionSound.file).toBe(
+      'weapons/singlecannon_explosion.ogg'
+    );
+  });
+
+  test('T-142: a footstep is FootLightHardSound, 3D AudioClose3d, on the bot', () => {
+    expect(FOOTSTEP_CUE).toMatchObject({
+      anchor: 'bot',
+      delayMs: 0,
+      profile: 'FootLightHardSound'
+    });
+    expect(PROFILES.FootLightHardSound.file).toBe('player/footfall.ogg');
+    expect(PROFILES.FootLightHardSound.description).toBe('AudioClose3d');
   });
 
   test('T-150: equipping a weapon starts WeaponUseSound on the bot, 3D AudioClose3d, at once', () => {

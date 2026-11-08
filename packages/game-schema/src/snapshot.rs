@@ -216,6 +216,13 @@ pub enum GameEvent {
         /// Weapon key (selects the explosion effect).
         weapon_id: String,
     },
+    /// `BoobyTrap::onPickup` set the item `Destroyed` (`script:base/server/item.cs:228`), and `ShapeBase::blowUp` made its
+    /// `Explosion` datablock, whose `soundProfile` is `BoobyTrapExplosionSound` (T-142). The shape's drawn explosion is not
+    /// part of the MVP effects (`docs/research/sounds.md`).
+    BoobyTrapExploded {
+        /// Where the item was.
+        position: Vec3,
+    },
     /// `Weapon::onUse` mounted a weapon that was not mounted and played `WeaponUseSound` (T-150).
     WeaponEquipped {
         /// Bot that mounted it.

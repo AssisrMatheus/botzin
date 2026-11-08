@@ -90,7 +90,11 @@ impl Scripts {
         for (file, text) in texts {
             let Parsed { blocks, functions } = parse(file, text);
             for block in blocks {
-                if block.keyword == Keyword::Datablock && !block.name.is_empty() {
+                // `new AudioProfile(Name)` (the client's profiles) is looked up by name like a datablock.
+                let named_profile = block.keyword == Keyword::New
+                    && block.class.eq_ignore_ascii_case("AudioProfile");
+                if (block.keyword == Keyword::Datablock || named_profile) && !block.name.is_empty()
+                {
                     let _ = scripts
                         .datablocks
                         .entry(block.name.to_ascii_lowercase())
