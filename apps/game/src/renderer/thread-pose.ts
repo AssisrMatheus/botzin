@@ -135,7 +135,8 @@ export const nlerp = (
   const y = y1 + k * (y2 - y1);
   const z = z1 + k * (z2 - z1);
   const w = w1 + k * (w2 - w1);
-  const length = Math.hypot(x, y, z, w);
+  // Not `Math.hypot`: it boxes its arguments per call, and `TSTransform::interpolate` takes `mSqrt` of the sum.
+  const length = Math.sqrt(x * x + y * y + z * z + w * w);
   const scale = length > 0 ? 1 / length : 1;
 
   out[outAt] = x * scale;

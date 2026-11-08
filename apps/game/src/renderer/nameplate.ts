@@ -22,10 +22,10 @@ import {
 import {
   BufferGeometry,
   type Camera,
-  CanvasTexture,
   Color,
   ColorManagement,
   CustomBlending,
+  DataTexture,
   Float32BufferAttribute,
   HalfFloatType,
   Mesh,
@@ -91,8 +91,7 @@ export type PlateInput = {
  * Rasterises one plate in GUI pixels (one texel per device pixel, whatever the window size: the original's GUI is not
  * scaled, `DAMAGE_RECT`): text with its shadow above, the bar below, the projected point at `(pointX, pointY)`.
  */
-const drawPlate = (font: GuiFont, input: PlateInput) => {
-  const canvas = document.createElement('canvas');
+const drawPlate = (font: GuiFont, input: PlateInput, reuse?: DataTexture) => {
   const { height: fontHeight } = font.metrics;
   const layout = glyphLayout(font.metrics, input.text);
   const above = fontHeight + 1 + MARGIN;
@@ -103,59 +102,89 @@ const drawPlate = (font: GuiFont, input: PlateInput) => {
     ) + MARGIN;
   const width = halfWidth * 2;
   const height = above + DAMAGE_RECT.height + MARGIN;
+  // The bar is solid integer rectangles, so the pixels are written straight into a texture's own bytes. A 2D canvas
+  // source made `copyExternalImageToTexture` read the canvas back from the GPU, a 170-340 ms stall on every health
+  // change and the first plate (T-158). Rows are written bottom first: the canvas path flipped them on upload.
+  const reusable =
+    reuse?.image.width === width && reuse.image.height === height
+      ? reuse
+      : undefined;
+  const bytes =
+    reusable === undefined
+      ? new Uint8Array(width * height * 4)
+      : (reusable.image.data as Uint8Array);
 
-  canvas.width = width;
-  canvas.height = height;
+  bytes.fill(0);
 
-  const context = canvas.getContext('2d');
+  /** Fills one opaque rectangle given in canvas coordinates (top row first). */
+  const fillRect = (
+    left: number,
+    top: number,
+    rectWidth: number,
+    rectHeight: number,
+    [red, green, blue]: readonly [number, number, number]
+  ) => {
+    for (let y = top; y < top + rectHeight; y += 1) {
+      const row = (height - 1 - y) * width;
 
-  if (context === null) {
-    throw new Error('2D canvas is unavailable');
-  }
+      for (let x = left; x < left + rectWidth; x += 1) {
+        const at = (row + x) * 4;
 
-  // The font's texels land one to one on device pixels.
-  context.imageSmoothingEnabled = false;
+        bytes[at] = red;
+        bytes[at + 1] = green;
+        bytes[at + 2] = blue;
+        bytes[at + 3] = 255;
+      }
+    }
+  };
 
   const pointX = halfWidth;
   const pointY = above;
   // `bin:0x4e5410`: the outline in `damageFrameColor`, then the fill in `damageFillColor` one pixel inside.
   const bar = healthBar(DAMAGE_RECT, input.health);
-  const [frameR, frameG, frameB] = SHAPE_NAME_HUD.frameRgb;
-  const [fillR, fillG, fillB] = SHAPE_NAME_HUD.fillRgb;
+  const frame = SHAPE_NAME_HUD.frameRgb;
 
-  context.fillStyle = `rgb(${String(frameR)} ${String(frameG)} ${String(frameB)})`;
-  context.fillRect(pointX + bar.frame.x, pointY, bar.frame.width, 1);
-  context.fillRect(
+  fillRect(pointX + bar.frame.x, pointY, bar.frame.width, 1, frame);
+  fillRect(
     pointX + bar.frame.x,
     pointY + bar.frame.height - 1,
     bar.frame.width,
-    1
+    1,
+    frame
   );
-  context.fillRect(pointX + bar.frame.x, pointY, 1, bar.frame.height);
-  context.fillRect(
+  fillRect(pointX + bar.frame.x, pointY, 1, bar.frame.height, frame);
+  fillRect(
     pointX + bar.frame.x + bar.frame.width - 1,
     pointY,
     1,
-    bar.frame.height
+    bar.frame.height,
+    frame
   );
 
   if (bar.fill !== null) {
-    context.fillStyle = `rgb(${String(fillR)} ${String(fillG)} ${String(fillB)})`;
-    context.fillRect(
+    fillRect(
       pointX + bar.fill.x,
       pointY + bar.fill.y,
       bar.fill.width,
-      bar.fill.height
+      bar.fill.height,
+      SHAPE_NAME_HUD.fillRgb
     );
   }
 
-  const texture = new CanvasTexture(canvas);
+  if (reusable !== undefined) {
+    reusable.needsUpdate = true;
+
+    return { height, pointX, pointY, texture: reusable, width };
+  }
+
+  const texture = new DataTexture(bytes, width, height);
 
   texture.colorSpace = SRGBColorSpace;
   texture.generateMipmaps = false;
   // Texels land one to one on device pixels, and `dglDrawRect` draws hard 1 px lines: never blend neighbours.
   texture.magFilter = NearestFilter;
   texture.minFilter = NearestFilter;
+  texture.needsUpdate = true;
 
   return { height, pointX, pointY, texture, width };
 };
@@ -237,9 +266,9 @@ export const glyphGeometry = (
   return geometry;
 };
 
-/** The cache key of a drawing: everything `drawPlate` reads. */
-const keyOf = (input: PlateInput) =>
-  `${input.text}|${String(input.team)}|${String(Math.round(Math.min(1, Math.max(0, input.health)) * 1024))}`;
+/** The health a drawing shows, in 1/1024 steps: with the text and the team, everything `drawPlate` reads. */
+const healthStep = (input: PlateInput) =>
+  Math.round(Math.min(1, Math.max(0, input.health)) * 1024);
 
 /** Whether the object and every ancestor is visible, so a hidden bot hides its plate. */
 const shown = (object: Object3D) => {
@@ -273,7 +302,8 @@ export const createNameplates = (font: GuiFont, occluded?: Occlusion) => {
       eye: null | Object3D;
       glyphs: ReturnType<typeof makeGlyphs>;
       input: PlateInput;
-      key: string;
+      /** `healthStep` of the drawing, which with its input's text and team keys the cache. */
+      key: number;
       mesh: Mesh<PlaneGeometry, MeshBasicNodeMaterial>;
       order: number;
       rect: Vector4;
@@ -412,15 +442,20 @@ export const createNameplates = (font: GuiFont, occluded?: Occlusion) => {
   /** Adds or updates the plate of `id`; the drawing is redone only when what it shows changed. */
   const set = (id: string, input: PlateInput) => {
     const existing = plates.get(id);
-    const key = keyOf(input);
+    const key = healthStep(input);
 
-    if (existing?.key === key) {
+    // The key is compared field by field: a string built per plate per frame would be garbage (T-158).
+    if (
+      existing?.key === key &&
+      existing.input.text === input.text &&
+      existing.input.team === input.team
+    ) {
       existing.input = input;
 
       return;
     }
 
-    const drawn = drawPlate(font, input);
+    const drawn = drawPlate(font, input, existing?.drawn.texture);
 
     if (existing === undefined) {
       // The quad's corners go straight to clip space from whole device pixels (`rect`: left, top, width, height), so the
@@ -476,14 +511,24 @@ export const createNameplates = (font: GuiFont, occluded?: Occlusion) => {
       return;
     }
 
-    disposeGlyphs(existing.glyphs);
-    existing.glyphs = makeGlyphs(input, drawn, existing.rect, existing.order);
-    existing.drawn.texture.dispose();
+    // A health change redraws the bar into the same texture and keeps the text; only another name or team rebuilds it.
+    if (
+      existing.input.text !== input.text ||
+      existing.input.team !== input.team
+    ) {
+      disposeGlyphs(existing.glyphs);
+      existing.glyphs = makeGlyphs(input, drawn, existing.rect, existing.order);
+    }
+
+    if (drawn.texture !== existing.drawn.texture) {
+      existing.drawn.texture.dispose();
+      existing.mesh.material.map = drawn.texture;
+      existing.mesh.material.needsUpdate = true;
+    }
+
     existing.drawn = drawn;
     existing.input = input;
     existing.key = key;
-    existing.mesh.material.map = drawn.texture;
-    existing.mesh.material.needsUpdate = true;
   };
 
   /** Removes a plate and frees its texture. */
@@ -661,6 +706,32 @@ export const createNameplates = (font: GuiFont, occluded?: Occlusion) => {
     renderer.setClearColor(clearColour, clearAlpha);
   };
 
+  /**
+   * Draws the first plate's text once, fully transparent and one pixel big, over the frame just rendered, so the glyph and
+   * composite pipelines are built in the warm-up and not when a plate first shows (a bot fades in at the turn's start,
+   * seconds into the match; T-158). A match without a plate draws nothing.
+   */
+  const warm = (renderer: WebGPURenderer) => {
+    const first = plates.values().next().value;
+
+    if (first === undefined) {
+      return;
+    }
+
+    first.glyphs.opacity.value = 0;
+    first.glyphs.mesh.visible = true;
+    first.rect.set(0, 0, 1, 1);
+    textBox.value.set(0, 0, 1, 1);
+    textShown = true;
+
+    try {
+      render(renderer);
+    } finally {
+      textShown = false;
+      first.glyphs.mesh.visible = false;
+    }
+  };
+
   /** Frees every plate and the overlay. */
   const dispose = () => {
     for (const id of [...plates.keys()]) {
@@ -674,5 +745,5 @@ export const createNameplates = (font: GuiFont, occluded?: Occlusion) => {
     textShown = false;
   };
 
-  return { dispose, remove, render, set, setVisible, update };
+  return { dispose, remove, render, set, setVisible, update, warm };
 };

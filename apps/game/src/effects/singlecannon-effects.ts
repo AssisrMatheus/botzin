@@ -33,6 +33,7 @@ import {
   LoopOnce,
   Mesh,
   MeshBasicNodeMaterial,
+  type Object3D,
   PointLight,
   RepeatWrapping,
   Texture,
@@ -737,6 +738,12 @@ export const loadSingleCannonEffects = async ({
     made.holder.matrixWorldNeedsUpdate = true;
   };
 
+  // The per-frame loops walk arrays made once: a `Map` iterator or an array literal per frame is garbage (T-158).
+  const layerList = [...layers.values()];
+  const splashAttributes = ['position', 'uv', 'splashColour'].map(
+    (name) => splashGeometry.getAttribute(name) as BufferAttribute
+  );
+
   /** Places and uploads everything for one drawn frame. */
   const render = () => {
     for (const shape of shockwaves) {
@@ -780,14 +787,14 @@ export const loadSingleCannonEffects = async ({
       break;
     }
 
-    for (const layer of layers.values()) {
+    for (const layer of layerList) {
       layer.mesh.visible = effectsParams.particles || layer.count() === 0;
       layer.upload();
     }
 
     splashes.write(splashPositions, splashUvs, splashColours);
-    for (const name of ['position', 'uv', 'splashColour']) {
-      (splashGeometry.getAttribute(name) as BufferAttribute).needsUpdate = true;
+    for (const attribute of splashAttributes) {
+      attribute.needsUpdate = true;
     }
   };
 
@@ -841,6 +848,53 @@ export const loadSingleCannonEffects = async ({
         visual.holder.removeFromParent();
       }
     };
+  };
+
+  /**
+   * Runs `drawFrame` once with every effect material in view: a zeroed instance in each particle layer and one shape of
+   * each pool (shockwave, debris, projectile) shown and never culled. Their pipelines and node builds then exist before
+   * play, not at the first shot, explosion or splash (T-158). The match state and the pools are left as they were.
+   */
+  const warm = (drawFrame: () => void) => {
+    const holders = [
+      shockwaves[0]?.holder,
+      debrisBodies[0]?.holder,
+      projectileVisuals[0]?.holder
+    ].filter((holder) => holder !== undefined);
+    const culled: { readonly culled: boolean; readonly mesh: Object3D }[] = [];
+
+    for (const layer of layers.values()) {
+      layer.prime(true);
+    }
+
+    for (const holder of holders) {
+      group.add(holder);
+      holder.visible = true;
+      holder.traverse((node) => {
+        if (node instanceof Mesh) {
+          culled.push({ culled: node.frustumCulled, mesh: node });
+          node.frustumCulled = false;
+        }
+      });
+    }
+
+    try {
+      drawFrame();
+    } finally {
+      for (const { culled: was, mesh } of culled) {
+        mesh.frustumCulled = was;
+      }
+
+      for (const holder of holders) {
+        holder.visible = false;
+      }
+
+      for (const layer of layers.values()) {
+        layer.prime(false);
+      }
+
+      projectileVisuals[0]?.holder.removeFromParent();
+    }
   };
 
   /** Applies the camera shake to `camera` in its own frame (x right, y up, -z forward). */
@@ -982,6 +1036,7 @@ export const loadSingleCannonEffects = async ({
     reset,
     shake: shakes,
     stats,
+    warm,
     water
   };
 };

@@ -1,7 +1,7 @@
 // Text drawn from the original's bitmap fonts (`.gft`, converted by `tooling/gft-convert`), in the DOM: one masked
 // span per glyph, placed as `dglDrawText` does it (T-115, `renderer/gui-font.ts`). Dev only: the sheets come from
 // the dev server (INV-ORIGINALS-002), so a production build shows nothing visual and keeps the text for readers.
-import { useEffect, useState } from 'react';
+import { memo, useEffect, useState } from 'react';
 
 import type { GuiFontMetrics } from '../../renderer/gui-font.ts';
 
@@ -81,7 +81,7 @@ export type GuiTextProps = {
 };
 
 /** Draws the string as glyph spans; the plain text stays in the DOM for readers and tests. */
-export const GuiText = (props: GuiTextProps) => {
+const GuiTextView = (props: GuiTextProps) => {
   const font = useGuiFont(props.font);
   const layout =
     font === undefined ? undefined : glyphLayout(font.metrics, props.text);
@@ -147,3 +147,9 @@ export const GuiText = (props: GuiTextProps) => {
     </div>
   );
 };
+
+/**
+ * The control, skipped while its props are equal (all primitives): the Classic HUD re-renders every tick, and only
+ * the clock, the angles and the counters change (T-158).
+ */
+export const GuiText = memo(GuiTextView);

@@ -256,6 +256,14 @@ export const createParticleLayer = ({
     return count;
   };
 
+  /**
+   * Draws one zeroed instance (nothing visible) while `on`, so the first frame that has this layer builds its pipeline
+   * during the warm-up, not when the first particle spawns (T-158). `prime(false)` gives the count back.
+   */
+  const prime = (on: boolean) => {
+    geometry.instanceCount = on ? 1 : drawn;
+  };
+
   /** Forgets every particle and restarts the emitters. */
   const reset = () => {
     rule.reset();
@@ -277,6 +285,7 @@ export const createParticleLayer = ({
     count: () => drawn,
     dispose,
     mesh,
+    prime,
     reset,
     rule,
     upload

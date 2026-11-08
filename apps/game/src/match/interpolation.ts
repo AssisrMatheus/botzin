@@ -29,3 +29,33 @@ export const blendPose = (prev: Pose, curr: Pose, alpha: number) =>
 
 /** Torque `(x, y, z)` (Z up, Y forward) as three.js `(x, z, -y)`, the mapping the terrain mesh uses. */
 export const toScene = ([x, y, z]: Vec3) => [x, z, -y] as const;
+
+/** Where {@link blendPoseInto} writes: one pose reused by every call, so a frame allocates none. */
+export type PoseScratch = {
+  pitch: number;
+  position: [number, number, number];
+  yaw: number;
+};
+
+/** A scratch for {@link blendPoseInto}. */
+export const createPoseScratch = (): PoseScratch => ({
+  pitch: 0,
+  position: [0, 0, 0],
+  yaw: 0
+});
+
+/** {@link blendPose} written into `out` (the same values), for the per-frame path. */
+export const blendPoseInto = (
+  out: PoseScratch,
+  prev: Pose,
+  curr: Pose,
+  alpha: number
+) => {
+  out.pitch = lerp(prev.pitch, curr.pitch, alpha);
+  out.position[0] = lerp(prev.position[0], curr.position[0], alpha);
+  out.position[1] = lerp(prev.position[1], curr.position[1], alpha);
+  out.position[2] = lerp(prev.position[2], curr.position[2], alpha);
+  out.yaw = lerpAngle(prev.yaw, curr.yaw, alpha);
+
+  return out;
+};

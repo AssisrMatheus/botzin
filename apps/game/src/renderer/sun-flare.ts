@@ -195,6 +195,14 @@ export const createSunFlare = ({
     mesh.visible = half.value > 0;
   };
 
+  /**
+   * Shows the quad while `on` whatever the animation says, so the first draw with it builds its pipeline in the warm-up
+   * and not when the flare first has a size, seconds into the match (T-158). The next `update` decides again.
+   */
+  const prime = (on: boolean) => {
+    mesh.visible = on || half.value > 0;
+  };
+
   /** What the flare drew last, for the debug seam and tests: the quad's centre and half-size in scene axes. */
   const describe = () => ({
     class: 'fxSunLight',
@@ -214,5 +222,5 @@ export const createSunFlare = ({
     rule.dispose();
   };
 
-  return { describe, dispose, mesh, update };
+  return { describe, dispose, mesh, prime, update };
 };

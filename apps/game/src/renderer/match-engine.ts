@@ -52,7 +52,12 @@ import {
 } from '../match/camera-rig.ts';
 import { createControls } from '../match/controls.ts';
 import { createInputSource } from '../match/input-source.ts';
-import { blendPose, toScene } from '../match/interpolation.ts';
+import {
+  blendPose,
+  blendPoseInto,
+  createPoseScratch,
+  toScene
+} from '../match/interpolation.ts';
 import { createMatchDriver } from '../match/match-driver.ts';
 import { toMatchHud } from '../match/match-hud.ts';
 import { clientIdsOf, hotSeatSetup } from '../match/match-setup.ts';
@@ -959,33 +964,29 @@ export const createMatchEngine = async ({
     return { animator: createBotAnimator(bot, content), holder };
   };
 
-  /** The weapon shape an entity mounts once it is loaded; the first request starts the load. */
-  const weaponModelOf = (entity: EntityView) => {
-    const image = weaponImageOf(entity.mountedWeapon);
+  /** The weapon shape of a mounted-weapon key once it is loaded; the first request starts the load. */
+  const weaponModelFor = (mounted: null | string) => {
+    const image = weaponImageOf(mounted);
 
-    if (
-      !manifest.weapons ||
-      entity.mountedWeapon === null ||
-      image === undefined
-    ) {
+    if (!manifest.weapons || mounted === null || image === undefined) {
       return undefined;
     }
 
-    const known = weaponModels.get(entity.mountedWeapon);
+    const known = weaponModels.get(mounted);
 
     if (known === undefined) {
       weaponModels.set(
-        entity.mountedWeapon,
+        mounted,
         loadWeaponModel(
           `/__dev/${image.shape}/weapon.ktx2.glb`,
           ktx,
           lighting
         ).then(
           (model) => {
-            weaponModels.set(entity.mountedWeapon ?? '', model);
+            weaponModels.set(mounted, model);
           },
           () => {
-            weaponModels.set(entity.mountedWeapon ?? '', null);
+            weaponModels.set(mounted, null);
           }
         )
       );
@@ -994,9 +995,16 @@ export const createMatchEngine = async ({
     return known instanceof Promise || known === null ? undefined : known;
   };
 
+  /** The weapon shape an entity mounts once it is loaded; the first request starts the load. */
+  const weaponModelOf = (entity: EntityView) =>
+    weaponModelFor(entity.mountedWeapon);
+
+  /** The ids this frame's snapshot holds, kept between frames so `place` allocates no set. */
+  const present = new Set<number>();
+  const poseScratch = createPoseScratch();
   /** Moves every entity object to `lerp(prev, curr, alpha)` of the snapshot, and drops the ones that left it. */
   const place = (snapshot: RenderSnapshot) => {
-    const present = new Set<number>();
+    present.clear();
 
     for (const entity of snapshot.entities) {
       present.add(entity.id);
@@ -1007,14 +1015,18 @@ export const createMatchEngine = async ({
 
       presentation.alpha = snapshot.alpha;
 
-      const pose = blendPose(
+      const pose = blendPoseInto(
+        poseScratch,
         entity.prev,
         entity.curr,
         presentation.interpolate ? snapshot.alpha : 1
       );
-      const [x, y, z] = toScene(pose.position);
-
-      object.holder.position.set(x, y, z);
+      // Torque `(x, y, z)` to scene `(x, z, -y)`, as `toScene`, without its array.
+      object.holder.position.set(
+        pose.position[0],
+        pose.position[2],
+        -pose.position[1]
+      );
       object.holder.rotation.y = pose.yaw;
       if (object.shape !== undefined) {
         // `createOrientFromDir(velocity)`: the shape flies nose first (`Projectile::interpolateTick`).
@@ -1756,8 +1768,55 @@ export const createMatchEngine = async ({
   // pass target, materials, output stage) and the awaited queue drain keeps their GPU work from landing in the first
   // seconds of play, where a frame over MAX_FRAME_MS would drop fed time. Nothing here changes the match state.
   if (latest !== undefined && !manualClock) {
+    // The weapon shape loads when a bot first mounts it, which is the turn's start, seconds in. Loading the match's
+    // weapon here, and drawing one clone, puts its materials in the warm-up frames (T-158).
+    weaponModelFor(EFFECT_WEAPON);
+
+    const weaponLoad = weaponModels.get(EFFECT_WEAPON);
+
+    if (weaponLoad instanceof Promise) {
+      await weaponLoad;
+    }
+
     draw(latest);
     draw(latest);
+    // The projectile, explosion, debris and particle materials are not in a frame until the first shot (T-158).
+    const loadedWeapon = weaponModels.get(EFFECT_WEAPON);
+    const warmWeapon =
+      loadedWeapon instanceof Promise || loadedWeapon === undefined
+        ? undefined
+        : loadedWeapon?.create();
+    // The plain ball a projectile of another weapon is drawn as.
+    const warmBall = new Mesh(projectileGeometry, projectileMaterial);
+
+    warmBall.frustumCulled = false;
+
+    /** One frame with every object the warm-up reveals in view. */
+    const drawWarm = () => {
+      statics.warm(() => {
+        sceneObjects.warm(() => {
+          scene.add(warmBall);
+          if (warmWeapon !== undefined) {
+            warmWeapon.root.traverse((node) => {
+              node.frustumCulled = false;
+            });
+            scene.add(warmWeapon.root);
+          }
+
+          pipeline.render();
+          plates.render(renderer);
+          plates.warm(renderer);
+          warmWeapon?.root.removeFromParent();
+          warmBall.removeFromParent();
+        });
+      });
+    };
+
+    if (effects === undefined) {
+      drawWarm();
+    } else {
+      effects.warm(drawWarm);
+    }
     await gpuIdle(renderer);
   }
 

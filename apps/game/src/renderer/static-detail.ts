@@ -114,7 +114,14 @@ export const selectDetailSize = (
   sizes: readonly number[],
   pixelSize: number
 ) => {
-  for (const [index, size] of sizes.entries()) {
+  // An indexed loop: `entries()` allocates an iterator and a pair per call, and this runs per static per frame.
+  for (let index = 0; index < sizes.length; index += 1) {
+    const size = sizes[index];
+
+    if (size === undefined) {
+      return undefined;
+    }
+
     if (pixelSize > size) {
       return size;
     }

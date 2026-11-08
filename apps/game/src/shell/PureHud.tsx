@@ -1,6 +1,6 @@
 // Presentational HUD: props in, markup and intent callbacks out. It never touches the bus, so the markup can be
 // rendered from a literal props object. All lengths come from `--unit` (rem) so `zoom` scales them as a whole.
-import type { CSSProperties } from 'react';
+import { type CSSProperties, memo } from 'react';
 
 import type { GameStatus, MatchHud, NetHud } from './game-bus.ts';
 
@@ -42,35 +42,77 @@ const OVERLAYS = {
 const clockText = (milliseconds: null | number) =>
   milliseconds === null ? '-' : (milliseconds / 1000).toFixed(1);
 
+/** One label and value of a panel; skipped while the value is unchanged (T-158: the HUD re-renders every tick). */
+const Field = memo(
+  ({
+    label,
+    testId,
+    value
+  }: {
+    readonly label: string;
+    readonly testId: string;
+    readonly value: number | string;
+  }) => (
+    <>
+      <dt>{label}</dt>
+      <dd data-testid={testId}>{value}</dd>
+    </>
+  )
+);
+
+/** One bot's health row. */
+const HealthRow = memo(
+  ({
+    botId,
+    max,
+    remaining
+  }: {
+    readonly botId: number;
+    readonly max: number;
+    readonly remaining: number;
+  }) => (
+    <div className="row">
+      <dt>HP {botId}</dt>
+      <dd data-testid={`hud-hp-${String(botId)}`}>
+        {remaining}/{max}
+      </dd>
+    </div>
+  )
+);
+
 /** The match panel: the turn phase and clock, each bot's health, and the active bot's charge and ammunition. */
 const MatchPanel = ({ match }: { readonly match: MatchHud }) => (
   <section aria-label="Match" className="panel match" data-testid="hud-match">
     <h2>Match</h2>
     <dl>
-      <dt>Phase</dt>
-      <dd data-testid="hud-phase">{match.phase}</dd>
-      <dt>Turn</dt>
-      <dd data-testid="hud-turn">{match.turnNum}</dd>
-      <dt>Active</dt>
-      <dd data-testid="hud-turn-client">{match.turnClient ?? '-'}</dd>
-      <dt>Clock</dt>
-      <dd data-testid="hud-clock">{clockText(match.clockRemainingMs)}</dd>
+      <Field label="Phase" testId="hud-phase" value={match.phase} />
+      <Field label="Turn" testId="hud-turn" value={match.turnNum} />
+      <Field
+        label="Active"
+        testId="hud-turn-client"
+        value={match.turnClient ?? '-'}
+      />
+      <Field
+        label="Clock"
+        testId="hud-clock"
+        value={clockText(match.clockRemainingMs)}
+      />
       {match.health.map((bot) => (
-        <div className="row" key={bot.botId}>
-          <dt>HP {bot.botId}</dt>
-          <dd data-testid={`hud-hp-${String(bot.botId)}`}>
-            {bot.remaining}/{bot.max}
-          </dd>
-        </div>
+        <HealthRow
+          botId={bot.botId}
+          key={bot.botId}
+          max={bot.max}
+          remaining={bot.remaining}
+        />
       ))}
-      <dt>Ammo</dt>
-      <dd data-testid="hud-ammo">{match.ammo ?? '-'}</dd>
-      <dt>Power</dt>
-      <dd data-testid="hud-power">{match.power.toFixed(2)}</dd>
-      <dt>Tick</dt>
-      <dd data-testid="hud-tick">{match.tick}</dd>
-      <dt>Event</dt>
-      <dd data-testid="hud-last-event">{match.lastEvent ?? '-'}</dd>
+      <Field label="Ammo" testId="hud-ammo" value={match.ammo ?? '-'} />
+      <Field label="Power" testId="hud-power" value={match.power.toFixed(2)} />
+      <Field label="Tick" testId="hud-tick" value={match.tick} />
+      <Field
+        label="Event"
+        testId="hud-last-event"
+        value={match.lastEvent ?? '-'}
+      />
     </dl>
   </section>
 );
@@ -102,6 +144,88 @@ const NetPanel = ({ net }: { readonly net: NetHud }) => (
   </section>
 );
 
+/** The shell panel: nothing in it changes with a tick, so it is skipped while its props are equal (T-158). */
+const ShellPanel = memo(
+  (
+    props: Pick<
+      PureHudProps,
+      | 'backend'
+      | 'device'
+      | 'labels'
+      | 'laps'
+      | 'onReset'
+      | 'onStepScale'
+      | 'onToggleLabels'
+      | 'onTogglePaused'
+      | 'paused'
+      | 'scale'
+      | 'status'
+      | 'terrain'
+    >
+  ) => (
+    <section aria-label="Shell panel" className="panel" data-testid="hud-panel">
+      <h1>Botzin shell</h1>
+      <dl>
+        <dt>Status</dt>
+        <dd data-testid="hud-status">{props.status}</dd>
+        <dt>Backend</dt>
+        <dd data-testid="hud-backend">{props.backend ?? 'none'}</dd>
+        <dt>Canvas</dt>
+        <dd data-testid="hud-device">{props.device}</dd>
+        <dt>HUD scale</dt>
+        <dd data-testid="hud-scale">{props.scale}</dd>
+        <dt>Terrain</dt>
+        <dd data-testid="hud-terrain">
+          {props.terrain ? 'dev terrain' : 'flat'}
+        </dd>
+        <dt>Laps</dt>
+        <dd data-testid="hud-laps">{props.laps}</dd>
+      </dl>
+      <div className="buttons">
+        <button
+          aria-pressed={props.labels}
+          data-testid="hud-labels"
+          onClick={props.onToggleLabels}
+          type="button"
+        >
+          Labels
+        </button>
+        <button
+          aria-pressed={props.paused}
+          data-testid="hud-pause"
+          onClick={props.onTogglePaused}
+          type="button"
+        >
+          Pause
+        </button>
+        <button data-testid="hud-reset" onClick={props.onReset} type="button">
+          Reset
+        </button>
+        <button
+          aria-label="Smaller HUD"
+          data-testid="hud-smaller"
+          onClick={() => {
+            props.onStepScale(-1);
+          }}
+          type="button"
+        >
+          A-
+        </button>
+        <button
+          aria-label="Larger HUD"
+          data-testid="hud-larger"
+          onClick={() => {
+            props.onStepScale(1);
+          }}
+          type="button"
+        >
+          A+
+        </button>
+      </div>
+    </section>
+  )
+);
+
 /** The HUD root: a scaled subtree over the canvas, with a panel and the status overlay. */
 export const PureHud = (props: PureHudProps) => {
   const overlay = OVERLAYS[props.status];
@@ -113,70 +237,20 @@ export const PureHud = (props: PureHudProps) => {
       data-testid="hud"
       style={{ '--ui-scale': props.scale } as CSSProperties}
     >
-      <section
-        aria-label="Shell panel"
-        className="panel"
-        data-testid="hud-panel"
-      >
-        <h1>Botzin shell</h1>
-        <dl>
-          <dt>Status</dt>
-          <dd data-testid="hud-status">{props.status}</dd>
-          <dt>Backend</dt>
-          <dd data-testid="hud-backend">{props.backend ?? 'none'}</dd>
-          <dt>Canvas</dt>
-          <dd data-testid="hud-device">{props.device}</dd>
-          <dt>HUD scale</dt>
-          <dd data-testid="hud-scale">{props.scale}</dd>
-          <dt>Terrain</dt>
-          <dd data-testid="hud-terrain">
-            {props.terrain ? 'dev terrain' : 'flat'}
-          </dd>
-          <dt>Laps</dt>
-          <dd data-testid="hud-laps">{props.laps}</dd>
-        </dl>
-        <div className="buttons">
-          <button
-            aria-pressed={props.labels}
-            data-testid="hud-labels"
-            onClick={props.onToggleLabels}
-            type="button"
-          >
-            Labels
-          </button>
-          <button
-            aria-pressed={props.paused}
-            data-testid="hud-pause"
-            onClick={props.onTogglePaused}
-            type="button"
-          >
-            Pause
-          </button>
-          <button data-testid="hud-reset" onClick={props.onReset} type="button">
-            Reset
-          </button>
-          <button
-            aria-label="Smaller HUD"
-            data-testid="hud-smaller"
-            onClick={() => {
-              props.onStepScale(-1);
-            }}
-            type="button"
-          >
-            A-
-          </button>
-          <button
-            aria-label="Larger HUD"
-            data-testid="hud-larger"
-            onClick={() => {
-              props.onStepScale(1);
-            }}
-            type="button"
-          >
-            A+
-          </button>
-        </div>
-      </section>
+      <ShellPanel
+        backend={props.backend}
+        device={props.device}
+        labels={props.labels}
+        laps={props.laps}
+        onReset={props.onReset}
+        onStepScale={props.onStepScale}
+        onToggleLabels={props.onToggleLabels}
+        onTogglePaused={props.onTogglePaused}
+        paused={props.paused}
+        scale={props.scale}
+        status={props.status}
+        terrain={props.terrain}
+      />
       {props.match === null ? null : <MatchPanel match={props.match} />}
       {props.net === null ? null : <NetPanel net={props.net} />}
       {overlay === undefined ? null : (

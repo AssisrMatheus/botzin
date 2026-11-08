@@ -173,6 +173,11 @@ const BLOCK = 256;
 /** World height per raw unit (`fixedToFloat`). */
 const HEIGHT_PER_UNIT = 0.03125;
 
+/** The height of one grid point, wrapped into the block (module level: a closure here would allocate per call). */
+const pointHeight = (field: HeightField, ix: number, iy: number) =>
+  (field.heights[(iy & (BLOCK - 1)) * BLOCK + (ix & (BLOCK - 1))] ?? 0) *
+  HEIGHT_PER_UNIT;
+
 /** The terrain surface height at a Torque x and y: bilinear over the grid, wrapping like `getHeight`'s mask. */
 export const terrainHeight = (field: HeightField, x: number, y: number) => {
   const gx = (x - field.origin[0]) / field.squareSize;
@@ -181,12 +186,11 @@ export const terrainHeight = (field: HeightField, x: number, y: number) => {
   const y0 = Math.floor(gy);
   const fx = gx - x0;
   const fy = gy - y0;
-  /** The height of one grid point, wrapped into the block. */
-  const at = (ix: number, iy: number) =>
-    (field.heights[(iy & (BLOCK - 1)) * BLOCK + (ix & (BLOCK - 1))] ?? 0) *
-    HEIGHT_PER_UNIT;
-  const top = at(x0, y0) * (1 - fx) + at(x0 + 1, y0) * fx;
-  const bottom = at(x0, y0 + 1) * (1 - fx) + at(x0 + 1, y0 + 1) * fx;
+  const top =
+    pointHeight(field, x0, y0) * (1 - fx) + pointHeight(field, x0 + 1, y0) * fx;
+  const bottom =
+    pointHeight(field, x0, y0 + 1) * (1 - fx) +
+    pointHeight(field, x0 + 1, y0 + 1) * fx;
 
   return top * (1 - fy) + bottom * fy;
 };
@@ -200,7 +204,11 @@ export const terrainBlocks = (
   from: readonly [number, number, number],
   to: readonly [number, number, number]
 ) => {
-  const length = Math.hypot(to[0] - from[0], to[1] - from[1], to[2] - from[2]);
+  const dx = to[0] - from[0];
+  const dy = to[1] - from[1];
+  const dz = to[2] - from[2];
+  // Not `Math.hypot`: it boxes its arguments and result per call, and the engine takes `mSqrt` of the sum as well.
+  const length = Math.sqrt(dx * dx + dy * dy + dz * dz);
   const steps = Math.max(1, Math.ceil(length / (field.squareSize / 2)));
   const reach = Math.max(0, 1 - 1 / Math.max(length, 1));
 

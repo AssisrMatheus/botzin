@@ -11,6 +11,7 @@ import {
   type Rect,
   relativeRect
 } from './classic-layout.ts';
+import { clockSeconds, degrees } from './classic-text.ts';
 import { GuiText } from './gui-text.tsx';
 
 /** The stage size the frame fits, in CSS pixels. */
@@ -50,14 +51,6 @@ const image = (name: string) =>
 /** Pixel style of a rectangle inside the box. */
 const place = ({ height, left, top, width }: Rect) =>
   ({ height, left, top, width }) satisfies CSSProperties;
-
-/** Radians to degrees with one decimal and the degree sign (`GuiAngleHud` text, `HYPOTHESIS` on the unit). */
-const degrees = (radians: number) =>
-  `${((radians * 180) / Math.PI).toFixed(1)}°`;
-
-/** The turn clock's text: whole seconds left (`GuiClockHud` `format = "SS"`, `HYPOTHESIS` on rounding up). */
-const clockSeconds = (milliseconds: null | number) =>
-  String(milliseconds === null ? 0 : Math.ceil(milliseconds / 1000));
 
 /** The wind arrow's heading in degrees from the wind vector (`HYPOTHESIS`: the original's arrow is a 3D shape). */
 const windHeading = ([x, y]: readonly [number, number, number]) =>

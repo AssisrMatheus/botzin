@@ -1,6 +1,6 @@
 // The React side of the bus: one subscription per selected value, through `useSyncExternalStore`, which is the
 // only way state reaches components (docs/specs/game/shell.md, "One bus").
-import { useEffect, useState, useSyncExternalStore } from 'react';
+import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 
 import type { GameBus, GameEvent, GameState } from './game-bus.ts';
 
@@ -25,4 +25,28 @@ export const useEventCount = (bus: GameBus, type: GameEvent['type']) => {
   );
 
   return count;
+};
+
+/**
+ * Like `useGameState`, but keeps the previous value while `same` says the new one shows the same thing. A value the bus
+ * rebuilds every tick would otherwise re-render the component every tick (T-158). `same` must be pure.
+ */
+export const useGameStateWhere = <T>(
+  bus: GameBus,
+  select: (state: GameState) => T,
+  same: (previous: T, next: T) => boolean
+) => {
+  const held = useRef<undefined | { readonly value: T }>(undefined);
+
+  return useSyncExternalStore(bus.subscribe, () => {
+    const next = select(bus.getState());
+
+    if (held.current !== undefined && same(held.current.value, next)) {
+      return held.current.value;
+    }
+
+    held.current = { value: next };
+
+    return next;
+  });
 };

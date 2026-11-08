@@ -288,6 +288,9 @@ export const createSmokeMesh = ({
   // The positions are computed on the GPU from the instance centres.
   mesh.frustumCulled = false;
 
+  /** The instances the last upload drew. */
+  let drawn = 0;
+
   /** Copies the Rust records once; the vertex shader maps Torque `(x, y, z)` to scene `(x, z, -y)`. */
   const upload = (records: Float32Array) => {
     const count = Math.min(
@@ -301,9 +304,18 @@ export const createSmokeMesh = ({
         : records.subarray(0, recordArray.length)
     );
     geometry.instanceCount = count;
+    drawn = count;
     recordsBuffer.needsUpdate = true;
 
     return count;
+  };
+
+  /**
+   * Draws one zeroed instance (nothing visible) while `on`, so the first frame that has the trail builds its pipeline
+   * during the warm-up, not when the first particle spawns (T-158). `prime(false)` gives the count back.
+   */
+  const prime = (on: boolean) => {
+    geometry.instanceCount = on ? Math.max(1, drawn) : drawn;
   };
 
   /** Frees the geometry and material; the texture belongs to the loader. */
@@ -312,5 +324,5 @@ export const createSmokeMesh = ({
     material.dispose();
   };
 
-  return { dispose, mesh, upload };
+  return { dispose, mesh, prime, upload };
 };

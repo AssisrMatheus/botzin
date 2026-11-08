@@ -301,6 +301,22 @@ export const createMatchSceneObjects = (assets: SceneObjectAssets) => {
     }
   };
 
+  /**
+   * Runs `drawFrame` once with the blimp's smoke trail and the sun flare in view, drawn empty, so their pipelines are
+   * built before play and not when the trail first spawns a particle or the flare first has a size (T-158).
+   */
+  const warm = (drawFrame: () => void) => {
+    smoke?.mesh.prime(true);
+    flare?.prime(true);
+
+    try {
+      drawFrame();
+    } finally {
+      smoke?.mesh.prime(false);
+      flare?.prime(false);
+    }
+  };
+
   /** Holds the objects at `seconds` since playback began (or releases them with `undefined`), for captures. */
   const hold = (seconds: number | undefined) => {
     held = seconds;
@@ -367,7 +383,8 @@ export const createMatchSceneObjects = (assets: SceneObjectAssets) => {
     failure: lastFailure,
     group,
     hold,
-    update
+    update,
+    warm
   };
 };
 

@@ -30,13 +30,16 @@ import { createSocket } from 'node:dgram';
 // preview, the debug build and the dev server, by `eval` only.
 // `--mode effects` runs only the T-150 effects checks (`effects.ts`) against the dev server, for quick reruns; the full `dev`
 // pass includes them too.
-// Usage: bun run e2e/run.ts [--mode preview|debug|dev|both|net|relay|inspector|levers|mvp|effects] [--browser PATH] [--shot DIR]
+// `--mode allocation` runs only the T-158 steady-state allocation checks (`allocation.ts`) against the dev server, for quick
+// reruns; the full `dev` pass includes them too.
+// Usage: bun run e2e/run.ts [--mode preview|debug|dev|both|net|relay|inspector|levers|mvp|effects|allocation] [--browser PATH] [--shot DIR]
 import { existsSync } from 'node:fs';
 import { resolve as resolvePath } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import type { Browser } from './browser.ts';
 
+import { allocationChecks } from './allocation.ts';
 import { animationChecks } from './animation.ts';
 import { audioChecks } from './audio.ts';
 import { createBrowser } from './browser.ts';
@@ -891,6 +894,22 @@ const runMode = async (mode: 'debug' | 'dev' | 'preview') => {
           } finally {
             await effectsBrowser.run(['close']).catch(() => undefined);
           }
+
+          // T-158: the steady state's allocation, in a session of its own.
+          const allocationBrowser = createBrowser({
+            launchArgs:
+              executablePath === undefined
+                ? []
+                : ['--executable-path', executablePath]
+          });
+
+          try {
+            checks.push(
+              ...(await allocationChecks(allocationBrowser, server.url))
+            );
+          } finally {
+            await allocationBrowser.run(['close']).catch(() => undefined);
+          }
         }
 
         return checks;
@@ -1260,6 +1279,32 @@ const main = async () => {
         lines: checks.map(
           (check) =>
             `${check.ok ? 'ok  ' : 'FAIL'} [effects] ${check.name}: ${check.detail}`
+        ),
+        ok: checks.every((check) => check.ok)
+      };
+    } finally {
+      await browser.run(['close']).catch(() => undefined);
+      server.stop();
+    }
+  }
+
+  if (requested === 'allocation') {
+    const server = await startServer('dev');
+    const executablePath = arg('browser') ?? process.env.BOTZIN_CHROMIUM;
+    const browser = createBrowser({
+      launchArgs:
+        executablePath === undefined
+          ? []
+          : ['--executable-path', executablePath]
+    });
+
+    try {
+      const checks = await allocationChecks(browser, server.url);
+
+      return {
+        lines: checks.map(
+          (check) =>
+            `${check.ok ? 'ok  ' : 'FAIL'} [allocation] ${check.name}: ${check.detail}`
         ),
         ok: checks.every((check) => check.ok)
       };
