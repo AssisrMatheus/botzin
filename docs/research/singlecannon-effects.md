@@ -245,11 +245,9 @@ From Botzin's binary (`work/unpacked/botzin.patch.exe`):
   `Projectile::emitParticles` (`bin:0x4b4e70`) from the current position to the new one with **32 ms**, then stores the
   new position. A second caller, `bin:0x48f330`, steps a correction over a few ticks and also ends in `bin:0x4b57c0`. So
   the trail is emitted per tick, along the path, as stock `projectile.cc:861`; the port already does this.
-- The client's ghost appears the frame after the server made the projectile (stock frame order `main.cc:630-652`:
-  server ticks and sends, client ticks, packets are read between frames; the initial update places the ghost at the
-  server's position then, `projectile.cc:1024`). The port now starts the trail on the first frame after the projectile
-  appears, from its position at that frame (`singlecannon-effects.ts` `onTick`). `HYPOTHESIS`: Botzin's main loop and
-  ghost code are stock (not decompiled).
+- **Superseded by attempt 8 (memory read):** attempt 5 started the trail one frame late, reasoning from the stock frame
+  order. The original's own particles (below) show the trail starts at the launch point, one tick of flight before the
+  first position the snapshot shows; the frame delay is removed.
 - **Separate puffs are the capture's long frames, not a different emitter.** Each frame runs its ticks (emitting) and
   then ages every particle by the whole frame (`gameProcess.cc:186-198`, `ParticleEmitter::advanceTime`). The capture's
   gdb stops made frames of about 345 ms (`T154P` times), so each frame's particles share one age and drift as a block in
@@ -260,3 +258,30 @@ From Botzin's binary (`work/unpacked/botzin.patch.exe`):
 - The port's darker bot in attempt 3 was its spawn point (seed 2, in a static's shadow). At seed 5, 7 m from the
   original's spawn, the suit measures (101, 128, 159) against the original's (101, 129, 162) (`a5/g-w6-2091.png`,
   `run/p-09.png`): no lighting difference.
+
+## Play-speed reference (T-154 attempt 6)
+
+A capture with no debugger stops (`work/t-154/a6/run/play.mkv`, 60 fps x11grab, one injected script listed in the task)
+shows the trail as one continuous white streak with a blue-violet edge, confirming that the separate puffs of the earlier
+captures came from their 345 ms frames. Placed at the port's seed-5 spawn with the port's wind, the original's projectile
+path equals the port's to 4 decimals. The port's trail is in the right place but smaller and dimmer (about half the white
+area at 0.7-1.4 s, about 10% less at 2-3.2 s); the cause (billboard size or blend) is open.
+
+## The trail read from memory (T-154 attempt 8)
+
+Four play-speed launches (`work/t-154/a8/run-*/`), one debugger stop each at about 0.65, 0.95, 1.40 and 1.93 s of flight:
+a breakpoint at `bin:0x4b57c0` until a client object hits it, then reads of the projectile (+0x758 trail emitter,
++0x764 position) and the emitter's particle list (+0x270, next +0x38; position +0x0, velocity +0xc, lifetime +0x30, age
++0x3c, colour +0x48, size +0x58). Against the port's Rust emitters driven headless with the same calls
+(`work/t-154/a8/port-dump.ts`):
+
+- Count, centroid, spread and sizes agree within a batch (168/168, 360/352, 488/488 particles; centroids within 0.4 m;
+  spreads within 5%; median sizes within 0.06 m). The wind, drag, gravity, size and colour rules are right.
+- **The difference was the start:** the original's oldest batch of eight lies between the muzzle and the first position
+  the snapshot shows (drift-corrected y -315.6 to -314.2 against the first position -313.96), one tick of flight back.
+  Ported: on a projectile's second tick the emitters start at `prev - (curr - prev)` and emit the launch segment, then
+  the tick's segment (`singlecannon-effects.ts` `onTick`; a new projectile's snapshot has `prev = curr`, `render.rs`).
+- The original's ages are equal within a tick's batch and lag the flight by about 3%: particles age by the frame's
+  truncated milliseconds (`bin:0x509f44` `(U32)(dt x 1000)`), as the port does with whole-millisecond frames.
+- The client's datablock copy is quantised (`bin:0x507120`): lifetimes 4704-5280 ms read back, against 4700-5300 in
+  the port; not visible.

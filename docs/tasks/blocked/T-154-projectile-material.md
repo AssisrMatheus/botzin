@@ -359,3 +359,5 @@ src/effects` 76 pass; `test:classic` before the bless 9/10 (row 1 the intended c
 bless `a8/classic-2.log` 9/10 (row 1 PASS; row 9 restart memory failed once, it passed in `classic-1.log`) and
 `a8/classic-3.log` 10/10; `test:e2e` 159 ok, exit 0 (`a8/e2e.log`); completion line (`a8/completion.log`): lint 0,
 typecheck 0, test 0, format:check 1 only on `docs/research/play-gui.md` (not this task's).
+
+- **Orchestrator review of attempt 8 (2026-11-08): landed, item 3 still open.** The memory reads settled the trail origin (the oldest batch lies between the muzzle and the first snapshot position) and the particle counts now match (168/168, 352/360, 488/488). By `validation.md`'s rule (95% of pixels within tolerance, or a measured size, position or count within 5%), 250, 1000 and 1400 ms pass; 700 ms (94.1%, area -25%) and 2.0 and 3.2 s (area -10.9%, -9.3%) fail. Logs read: `a8/classic-3.log` 10/10, e2e 159 ok. (The attempt 6-8 notes were committed by accident with T-161's commit `260817f`; docs only.)
