@@ -115,6 +115,7 @@ import { loadMatchStatics } from './match-statics.ts';
 import { plateFields, terrainBlocks } from './nameplate-rules.ts';
 import { createNameplates } from './nameplate.ts';
 import { createMatchPipeline } from './pipeline.ts';
+import { createRadar, type Radar } from './radar.ts';
 import { bindRenderer } from './renderer-binding.ts';
 import { DETAIL_VIEWPORT_WIDTH } from './static-detail.ts';
 import { trajectoryAidParams } from './trajectory-aid-params.ts';
@@ -293,6 +294,7 @@ export const createMatchEngine = async ({
     font?: GuiFont;
     lighting?: ReturnType<typeof FEATURES.lighting.create>;
     pipeline?: ReturnType<typeof createMatchPipeline>;
+    radar?: Radar;
     windArrow?: WindArrow;
   } = {};
 
@@ -300,6 +302,7 @@ export const createMatchEngine = async ({
   const fail = (error: Error) => {
     owned.font?.dispose();
     owned.windArrow?.dispose();
+    owned.radar?.dispose();
     owned.pipeline?.dispose();
     owned.fog?.dispose();
     owned.lighting?.dispose();
@@ -564,6 +567,29 @@ export const createMatchEngine = async ({
 
   const windArrow = owned.windArrow;
   const windVelocity: [number, number, number] = [0, 0, 0];
+
+  // The radar (T-160): `GuiRadarCtrl` drawn at the HUD's control rectangle from the original's bitmaps (dev only). A
+  // missing bitmap leaves the HUD without it; it never stops the match.
+  const radarBitmaps = await createRadar();
+
+  if (radarBitmaps instanceof Error) {
+    log.warn('radar unavailable', { message: radarBitmaps.message });
+  } else {
+    owned.radar = radarBitmaps;
+  }
+
+  const radar = owned.radar;
+
+  /** Draws the radar over the frame: the camera's heading, the bots in range, the control bot skipped. */
+  const drawRadar = (snapshot: RenderSnapshot) => {
+    radar?.render(
+      renderer,
+      camera.matrixWorld.elements,
+      snapshot.entities,
+      snapshot.camera.follow,
+      viewport
+    );
+  };
 
   /** Draws the arrow over the frame: the sky's wind velocity is the direction times the speed the server sent. */
   const drawWindArrow = (snapshot: RenderSnapshot) => {
@@ -1397,6 +1423,7 @@ export const createMatchEngine = async ({
     // The GUI text goes over the encoded frame, as the original draws its GUI after the 3D view (T-115).
     plates.render(renderer);
     drawWindArrow(snapshot);
+    drawRadar(snapshot);
   };
 
   /** Stops the match with the failure: the HUD shows it and nothing advances. */
@@ -1800,6 +1827,7 @@ export const createMatchEngine = async ({
 
     guiFont.dispose();
     windArrow?.dispose();
+    radar?.dispose();
     sound.dispose();
     inspector?.dispose();
     pipeline.dispose();
@@ -1890,6 +1918,13 @@ export const createMatchEngine = async ({
             renderer,
             camera.matrixWorld.elements,
             [0, 1, 0],
+            viewport
+          );
+          radar?.render(
+            renderer,
+            camera.matrixWorld.elements,
+            [],
+            null,
             viewport
           );
           warmWeapon?.root.removeFromParent();

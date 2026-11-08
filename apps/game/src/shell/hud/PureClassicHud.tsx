@@ -14,6 +14,7 @@ import {
 } from './classic-layout.ts';
 import { clockSeconds, degrees, windSpeedText } from './classic-text.ts';
 import { GuiText } from './gui-text.tsx';
+import { RADAR_RECT } from './radar-rule.ts';
 
 /** The stage size the frame fits, in CSS pixels. */
 export type PureClassicHudProps = {
@@ -164,6 +165,13 @@ export const PureClassicHud = ({ match, stage }: PureClassicHudProps) => {
           style={place(arrow)}
         />
       ) : null}
+      {/* The radar is drawn into the canvas at this rectangle (T-160, `renderer/radar.ts`); the element marks where. */}
+      <div
+        aria-label="Radar"
+        className="classic-image"
+        data-testid="hud-radar"
+        style={place(at(RADAR_RECT))}
+      />
       {text(CONTROLS.windSpeed, {
         color: 'rgb(200 255 0)',
         font: 'Pixel_Ex_New_19',

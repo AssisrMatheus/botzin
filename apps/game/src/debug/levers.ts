@@ -7,6 +7,7 @@ import { createLogger } from '@botzin/log/logger';
 
 import { effectsLevers, effectsParams } from '../effects/effects-params.ts';
 import { cameraLevers, cameraParams } from '../renderer/camera-params.ts';
+import { radarLevers, radarParams } from '../renderer/radar-params.ts';
 import {
   trajectoryAidLevers,
   trajectoryAidParams
@@ -84,6 +85,15 @@ export const installLevers = async ({
       halfSize: cell(trajectoryAidParams, 'halfSize'),
       opacity: cell(trajectoryAidParams, 'opacity'),
       show: cell(trajectoryAidParams, 'show')
+    }),
+    // T-160: the radar; it reads `radarParams` each frame.
+    registry.bind(radarLevers, {
+      botPointSize: cell(radarParams, 'botPointSize'),
+      compassAlpha: cell(radarParams, 'compassAlpha'),
+      radiusScale: cell(radarParams, 'radiusScale'),
+      range: cell(radarParams, 'range'),
+      show: cell(radarParams, 'show'),
+      targetPointSize: cell(radarParams, 'targetPointSize')
     })
   ];
 
