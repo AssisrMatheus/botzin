@@ -232,3 +232,31 @@ chosen and bounded in ADR 0021).
 Port: `packages/movie/src/particles.rs` `Effects::set_wind` and `update_particle` (test `wind_pushes_particles_along_itself`); the shell
 feeds `hud.windDirection * hud.windSpeed` (the sky's wind, `docs/research/play-gui.md`) every tick (`singlecannon-effects.ts` `onTick`).
 Captures: `work/t-154/run-wind1/` (wind -2, 4.583, 0), `work/t-154/run/` (wind -6, -3, 0); port after the fix: `work/t-154/a4/`.
+
+## Trail start, puffs and the capture's frames (T-154 attempt 5)
+
+From Botzin's binary (`work/unpacked/botzin.patch.exe`):
+
+- `ParticleData`'s constructor (`bin:0x506970`) sets `dragCoefficient` (`+0x34`) to 0, `lifetimeMS` (`+0x48`) to 1000 and
+  **`windCoefficient` (`+0x38`) to 1.0** (`fld1` at `bin:0x5069c1`, `fst [esi+0x38]` at `0x5069c6`): stock
+  (`particleEngine.cc:459`). `WeaponBoltParticle5` sets none of them, so its wind coefficient is 1.
+- Botzin's projectile tick is `bin:0x4b5a90` (wind through the sky at `bin:0x60b100`, the datablock's wind and drag
+  factors). It ends in `bin:0x4b57c0`, which on a **client** object only (flag bit 1 of `+0x40`) calls
+  `Projectile::emitParticles` (`bin:0x4b4e70`) from the current position to the new one with **32 ms**, then stores the
+  new position. A second caller, `bin:0x48f330`, steps a correction over a few ticks and also ends in `bin:0x4b57c0`. So
+  the trail is emitted per tick, along the path, as stock `projectile.cc:861`; the port already does this.
+- The client's ghost appears the frame after the server made the projectile (stock frame order `main.cc:630-652`:
+  server ticks and sends, client ticks, packets are read between frames; the initial update places the ghost at the
+  server's position then, `projectile.cc:1024`). The port now starts the trail on the first frame after the projectile
+  appears, from its position at that frame (`singlecannon-effects.ts` `onTick`). `HYPOTHESIS`: Botzin's main loop and
+  ghost code are stock (not decompiled).
+- **Separate puffs are the capture's long frames, not a different emitter.** Each frame runs its ticks (emitting) and
+  then ages every particle by the whole frame (`gameProcess.cc:186-198`, `ParticleEmitter::advanceTime`). The capture's
+  gdb stops made frames of about 345 ms (`T154P` times), so each frame's particles share one age and drift as a block in
+  the wind, and the blocks separate. At 60 frames per second the same rule draws a continuous streak. The port follows
+  the same rule; driven with the capture's frame lengths it draws the puffs too (`work/t-154/a5/pairs-w6.png`). The port
+  caps a frame at 250 ms (`match-engine.ts` `MAX_FRAME_MS`; the original caps at 1024 ms, `main.cc:622`), so a 345 ms
+  frame becomes two blocks.
+- The port's darker bot in attempt 3 was its spawn point (seed 2, in a static's shadow). At seed 5, 7 m from the
+  original's spawn, the suit measures (101, 128, 159) against the original's (101, 129, 162) (`a5/g-w6-2091.png`,
+  `run/p-09.png`): no lighting difference.

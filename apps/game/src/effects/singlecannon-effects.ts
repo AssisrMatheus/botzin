@@ -241,6 +241,7 @@ export const loadSingleCannonEffects = async ({
   const water = createWaterVolume(WORLD_1_WATER);
   const shakes = createCameraShake(random);
   const ZERO: readonly [number, number, number] = [0, 0, 0];
+  const UP: readonly [number, number, number] = [0, 0, 1];
   /** Where the control object is, in Torque coordinates: the followed bot, or none. */
   let control: undefined | Vec3;
 
@@ -478,11 +479,22 @@ export const loadSingleCannonEffects = async ({
   explosionLight.name = 'explosionLight';
   group.add(projectileLight, explosionLight);
 
-  /** The projectiles the snapshots show: the emitter slots they own and whether they were in water. */
+  /**
+   * The projectiles the snapshots show: the emitter slots they own, whether they were in water, the frame they first
+   * appeared in and whether their trail has started.
+   */
   const flying = new Map<
     number,
-    { drySlot: number; inWater: boolean; wetSlot: number }
+    {
+      bornFrame: number;
+      drySlot: number;
+      emitting: boolean;
+      inWater: boolean;
+      wetSlot: number;
+    }
   >();
+  /** Frames advanced so far (each `advance` with time in it is one frame of the original's main loop). */
+  let frameSerial = 0;
   const flyingSeen = new Set<number>();
   const crossing: [number, number, number] = [0, 0, 0];
   /** Whether any projectile in flight is in water: the projectile light's colour (`hasWaterLight`). */
@@ -580,11 +592,42 @@ export const loadSingleCannonEffects = async ({
 
       if (state === undefined) {
         state = {
+          bornFrame: frameSerial,
           drySlot: begin(PROJECTILE.particleEmitter),
+          emitting: false,
           inWater: false,
           wetSlot: begin(PROJECTILE.particleWaterEmitter)
         };
         flying.set(entity.id, state);
+      }
+
+      // The trail is drawn by the client's ghost, which exists only from the frame after the server made the
+      // projectile: the server ticks and sends in one frame, the client receives between frames and the ghost starts
+      // at the server's position then (stock `main.cc:630-652` frame order, `projectile.cc:1024` initial update); its
+      // ticks emit from there (Botzin `bin:0x4b57c0`, client objects only). So no particle comes from the ticks of the
+      // frame the projectile appears in. `HYPOTHESIS`: Botzin's main loop and ghosting are stock (not decompiled).
+      if (frameSerial === state.bornFrame) {
+        continue;
+      }
+
+      if (!state.emitting) {
+        // The ghost's first tick emits from its initial position (`emitParticles(from, to)`), so the emitters start
+        // there rather than at the end of the segment.
+        state.emitting = true;
+        layerOf(PROJECTILE.particleEmitter)?.rule.emit(
+          state.drySlot,
+          entity.prev.position,
+          UP,
+          ZERO,
+          0
+        );
+        layerOf(PROJECTILE.particleWaterEmitter)?.rule.emit(
+          state.wetSlot,
+          entity.prev.position,
+          UP,
+          ZERO,
+          0
+        );
       }
 
       emitTrail(state, entity.prev.position, entity.curr.position);
@@ -614,6 +657,8 @@ export const loadSingleCannonEffects = async ({
     if (ms === 0) {
       return;
     }
+
+    frameSerial += 1;
 
     director.advance(ms);
     debris.advance(ms / 1000, ms);

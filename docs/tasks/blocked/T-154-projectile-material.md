@@ -143,3 +143,61 @@ broken by killing T-156's waiting inner `flock` twice (pids 2722179, 2734685; `w
 `exit 143`); reported in `docs/mail/T-154.md`.
 
 - **Orchestrator review of the re-architect attempt (2026-11-08): partial landing, item 3 still open.** Items 1, 2, 4 and 5 pass. Read the logs: `work/t-154/a4/classic-1.log` and `classic-2.log` (10/10 each), `a4/e2e.log` (159 ok, 0 fail); the orchestrator ran the completion line on the combined tree (lint, format check, typecheck, test all exit 0). Inspected `a4/pairs-a4.png`: the trail is now white with a blue edge, but item 3's comparison is not matched (other spawn point, dev terrain, the trajectory aid's rings drawn because NOVICE is the default, the port bot darker). Landed: particle wind from `bin:0x508410` (adds, as Botzin; stock subtracts), ADR 0021, the row-1 re-bless. Next for item 3: the re-architect's listed approach (emission start, puffs, `windCoefficient`) and a matched scene with `?difficulty=pro` (the offline original draws no aid), the same spawn and the real terrain.
+
+### Attempt 5 (re-architect, Opus, 2026-11-08): trail start ported, puffs explained; item 3 still FAILS (measured)
+
+**From the binary** (detail and addresses in `docs/research/singlecannon-effects.md`, "Trail start, puffs and the
+capture's frames"):
+
+- `windCoefficient` defaults to 1.0 in Botzin's `ParticleData` constructor (`bin:0x5069c1`/`0x5069c6`), so
+  `WeaponBoltParticle5` has 1 (was `HYPOTHESIS` in attempt 4).
+- Emission: Botzin's projectile tick `bin:0x4b5a90` ends in `bin:0x4b57c0`, which emits for client objects only, from the
+  current to the new position, 32 ms per tick (`Projectile::emitParticles` `bin:0x4b4e70`). Period 4 ms, lifetime
+  5000 +- 300, sizes 0.5/1/3/6 are the datablock's (`fxdata.cs:366-398`), already ported.
+- **Ported:** the trail starts the frame after the projectile appears, from its position at that frame (the client's
+  ghost; stock frame order `main.cc:630-652`, `projectile.cc:1024`; `HYPOTHESIS` that Botzin's loop is stock), in
+  `apps/game/src/effects/singlecannon-effects.ts` `onTick` (`frameSerial`, `bornFrame`, a 0 ms emit to set the start).
+- **Puffs:** each frame ages every particle by the whole frame after its ticks emit (`gameProcess.cc:186-198`); the
+  capture's gdb stops made 345 ms frames, so the original's trail breaks into one block per frame. A capture artifact of a
+  rule the port already has; at 60 fps the original draws a continuous streak.
+
+**Matched comparison.** Port: `?match&debug&clock=manual&difficulty=pro&seed=5` (no aid; bot 1 at (21.3, -316.9, 67.3),
+7.2 m from the original's (28.3, -318.9, 67.9), the nearest of seeds 1-12, `a5/seed-sweep.log`; the sim decides the
+spawn), real world_1 terrain (the panel's "dev terrain" label only means a terrain is loaded, see the mail), camera seam
+at the original's offset, full power, pitch 0.35, frames advanced in the original's frame lengths (346, 373, 347, 342,
+342, 341 ms from `run/` `T154P`; `a5/frames.js`), particle wind (-6, -3, 0) by the reverted scratch override as in
+attempt 4 (the original's projectile path in `run/` matched the port's on the sim's wind, attempt 3). Frames:
+`a5/g-w6-719.png`, `g-w6-1408.png`, `g-w6-2091.png`; pairs `a5/pairs-w6.png` (before the trail-start rule), crops
+`a5/crops-g-w6.png`, `a5/crops-shift2.png`. Reused, not recaptured: the original's `work/t-154/run/p-05..13.png`,
+`run-wind1/p-*.png`, attempt 4's `a4/m-*.png`, `a4/w6-*.png`.
+
+- The port now draws separate white, blue-edged puffs streaming left like the original.
+- 95% check (`a5/compare.py`, region x < 430, 300 <= y < 430; pixels within 24 LSB; trail mask min > 200, blue >= red):
+  719 ms 79.6% (original no trail, port 8806 px); 1408 ms 60.5% (3369 vs 17436 px, IoU 0.09); 2091 ms 83.1% (8863 vs
+  10702 px, centroid (255, 340) vs (268, 338), IoU 0.52). **FAIL.**
+- Remaining differences: (1) the original's images match the port's two frames earlier (port 719 against `p-07`:
+  centroid (372, 366) vs (383, 377)); `HYPOTHESIS`: the gdb screenshot shows an older presented frame (attempt 2 also saw
+  the image lag the read), not checkable here because the bot hides the projectile and the explosion; (2) the port's
+  puffs cover 1.2 to 2.6 times the area; (3) the port splits a 345 ms frame into 250 + 95 ms (`MAX_FRAME_MS`,
+  match-engine, off limits; mailed); (4) the backgrounds differ by the 7 m spawn offset.
+- The `effects.encodedAdditive` lever set through `window.botzin.levers.set` changed nothing in the frames
+  (`a5/lin-w6-*.png` equal `g-w6-*`), so the blend's share of (2) is not measured.
+
+**Darker bot: not a lighting difference.** At the matched spawn the suit measures (101, 128, 159) against the
+original's (101, 129, 162); attempt 3's dark bot stood in a static's shadow at seed 2. No new task needed.
+
+**Next (for item 3):** settle the image lag with a capture that can see the projectile (camera to the side, or a
+marker), then compare at the corrected moments; measure the area excess with the blend lever actually applied; a
+`MAX_FRAME_MS` port from Botzin's main loop if the coordinator wants the 345 ms frames reproduced exactly.
+
+**Row-1 re-bless and checks (attempt 5).** Classic row 1 re-blessed once (`a5/bless.log`). Reason: the trail-start
+rule changes the `shot` glow only (diff box (596, 315)-(734, 485), max 61 LSB, `a5/classic-1.log`); viewed
+`a5/row1-blessed.png` (old golden, pre-bless frame, new golden): the same white, blue-edged glow at the muzzle, nothing
+else changed. `cargo test -p botzin-movie` 20 pass (`a5/movie.log`); `pnpm --filter @botzin/game test` 497 pass, 0 fail
+(`a5/game-test.log`); `test:e2e` 159 ok, exit 0 (`a5/e2e.log`). `test:classic` (`a5/classic-2.log`, `classic-3.log`):
+row 1 PASS 0 LSB both times; rows 4 and 7 FAIL the same with `singlecannon-effects.ts` at HEAD
+(`a5/classic-r47-reverted.log`: pose1 body 0.126/0.141/0.160, terrain 0.17-0.88), so another task's uncommitted change
+(shell or match-engine, T-160/T-161) causes them; row 9 passed in `classic-1.log` with this change and hit harness
+errors with and without it in `a5/classic-r9.log`; row 3 hit one harness error in `classic-3.log` (page reloads while
+other workers edit). Completion line (`a5/completion.log`): typecheck 0, test 0; lint and format:check fail only on
+`docs/research/play-gui.md` (not this task's).
