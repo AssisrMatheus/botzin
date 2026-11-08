@@ -28,21 +28,21 @@ There are no `.cs`, `.cs.dso` or `.mis` files on disk. `data/missions/` contains
 
 ## Asset inventory (`base/`)
 
-| Ext     | Count | Format                                      | Notes                                                                                                          |
-| ------- | ----- | ------------------------------------------- | -------------------------------------------------------------------------------------------------------------- |
-| png     | 820   | Textures and UI                             | Includes stock Torque GUI art (`torqueCheck.png`, `osxWindow.png`)                                             |
-| dsq     | 352   | Torque animation sequences                  |                                                                                                                |
-| dts     | 121   | Torque shapes                               | Players in `data/shapes/player/{bot12,botg2_01,...}`; `player_view.dts` for first person                       |
-| ogg     | 88    | Audio                                       |                                                                                                                |
-| gft     | 62    | Font cache                                  | `client/ui/cache`                                                                                              |
-| jpg/JPG | 51    | Textures                                    |                                                                                                                |
-| mv      | 11    | Unknown binary, `data/movies/dirigible*.mv` | Header `01000000 02000000 9c010000 ...`. `HYPOTHESIS`: recorded camera path or animation for scripted flyovers |
-| dml     | 10    | Sky material lists                          |                                                                                                                |
-| ter     | 9     | Terrain heightmaps                          |                                                                                                                |
-| dif     | 7     | Interiors                                   | `spacemap.dif`, buildings, pier, platform                                                                      |
-| ifl     | 3     | Animated textures                           |                                                                                                                |
-| fnf     | 3     | Unknown                                     |                                                                                                                |
-| wav     | 5     | Audio                                       |                                                                                                                |
+| Ext     | Count | Format                                       | Notes                                                                                                          |
+| ------- | ----- | -------------------------------------------- | -------------------------------------------------------------------------------------------------------------- |
+| png     | 820   | Textures and UI                              | Includes stock Torque GUI art (`torqueCheck.png`, `osxWindow.png`)                                             |
+| dsq     | 352   | Torque animation sequences                   |                                                                                                                |
+| dts     | 121   | Torque shapes                                | Players in `data/shapes/player/{bot12,botg2_01,...}`; `player_view.dts` for first person                       |
+| ogg     | 88    | Audio                                        |                                                                                                                |
+| gft     | 62    | Font cache                                   | `client/ui/cache`                                                                                              |
+| jpg/JPG | 51    | Textures                                     |                                                                                                                |
+| mv      | 11    | Unknown binary, `data/movies/dirigible*.mv`  | Header `01000000 02000000 9c010000 ...`. `HYPOTHESIS`: recorded camera path or animation for scripted flyovers |
+| dml     | 10    | Sky material lists                           |                                                                                                                |
+| ter     | 9     | Terrain heightmaps                           |                                                                                                                |
+| dif     | 7     | Interiors                                    | `spacemap.dif`, buildings, pier, platform                                                                      |
+| ifl     | 3     | Animated textures                            |                                                                                                                |
+| fnf     | 3     | Bitmap fonts (text glyph table + PNG sheets) | `research/asset-formats.md` (`.fnf`)                                                                           |
+| wav     | 5     | Audio                                        |                                                                                                                |
 
 Other files:
 

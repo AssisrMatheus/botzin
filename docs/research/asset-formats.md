@@ -234,19 +234,37 @@ It is a variant of stock `GFont` that builds the glyph table from this file plus
 convert it to a `.gft` (`convertFNF`, `%s/%s_%d.gft`).
 
 ```text
-FNF\r\n                      magic
+FNF\r\n                      magic ("Not a FNF file" otherwise)
 1\r\n                        version (anything else: "Invalid version")
 Pixel_EX_20\r\n              face name
 13 1 32 57 20\r\n            glyph count, sheet count, first char, last char, height
-32\t0\t0\t0\t4\t20\t0\t4     one row per glyph: char, sheet, x, y, width, height, xOrigin, xIncrement
+32\t0\t0\t0\t4\t20\t0\t4     one row per glyph (tab-separated, 8 integers)
 ...
 ```
 
-The row column meaning is inferred from the decompiled stores into the character table and from the data
-(`HYPOTHESIS` for the exact field names): `Impact_Bold_Italic_80.fnf` has 127 glyphs, 9 sheets, first char 32, last 251,
-height 80, and every row's sheet index is below 9. Sheets are `<cache>/<face><NNN>.png`, three digits
-(`Impact_Bold_Italic_80000.png` to `...008.png`, `Pixel_EX_20000.png`). All three `.fnf` files parse and their glyph count
-matches the header.
+Field meaning, from the disassembly of `FUN_00467060` (`work/t-049/full.dis`, verified 2026-11-08):
+
+| Field                            | Read at                                                                        | Goes to                                                                                                                                             |
+| -------------------------------- | ------------------------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Header 1, glyph count            | `sscanf("%d %d %d %d %d")` `bin:0x467190`, local `0x1c`                        | size of the glyph table (`edi+0x18`, resized `bin:0x4671bb`) and the row loop bound (`bin:0x467278`)                                                |
+| Header 2, sheet count            | local `0x30`                                                                   | `edi+0x8` (`bin:0x467291`); sheets `0..n-1` load as `%s/%s%03d.png` from `$GUI::fontCacheDirectory` (`bin:0x467320`)                                |
+| Header 3, 4, first and last char | locals `0x38`, `0x3c`                                                          | not read by the loader (the remap comes from each row's char code)                                                                                  |
+| Header 5, height                 | local `0x34`                                                                   | `edi+0x10`, the font height; `edi+0x14` (baseline) is set to 0 (`bin:0x4671ab`)                                                                     |
+| Row 1, char code                 | `sscanf("%d\t%d\t%d\t%d\t%d\t%d\t%d\t%d")` `bin:0x46722c`, local `0x28`        | `remap[char] = row index` (`WORD [edi + char*2 + 0x24]`, `bin:0x467239`)                                                                            |
+| Row 2 to 6                       | written straight into the 16-byte glyph record at `+0`, `+2`, `+3`, `+4`, `+5` | stock `CharInfo` layout: sheet (`bitmapIndex`), x, y, width, height on the sheet                                                                    |
+| Row 7, left shift `s`            | local `0x2c`                                                                   | `xOrigin = -s` (`neg dl`, `bin:0x467242`); `yOrigin = 0` (`bin:0x46724a`)                                                                           |
+| Row 8, advance `a`               | local `0x20`                                                                   | `xIncrement = a - s` (`bin:0x467255-0x46725d`); for char 32 (space) `xIncrement = a` and width and height are forced to 0 (`bin:0x467262-0x46726d`) |
+
+So every glyph is a full-height cell (`height` = font height, `yOrigin` 0, baseline 0) placed at the pen position minus
+`s`, and the pen moves by `a - s`. Example: `Impact_Bold_Italic_80` `A` is `65 1 157 162 45 80 1 33`: sheet 1, cell
+(157,162) 45x80, drawn 1 px left of the pen, advance 32. `s` is 0 to 4 in the shipped files (non-zero only in
+`Impact_Bold_Italic_80`: the italic overhang).
+
+Sheets are `<cache>/<face><NNN>.png`, three digits, RGBA (`Impact_Bold_Italic_80000.png` to `...008.png` at 256x256,
+`Pixel_EX_20000.png` at 128x128); colour is baked into the sheet (`Pixel_EX_Green_20` is the green copy). The engine
+can also write a loaded `.fnf` out as a `.gft` (`convertFNF`, `%s/%s_%d.gft`). Shipped files: `Impact_Bold_Italic_80`
+(127 glyphs, 9 sheets, chars 32 to 251, height 80), `Pixel_EX_20` and `Pixel_EX_Green_20` (13 glyphs, 1 sheet, chars
+32 to 57: space, `+`, `-`, `0`-`9`, height 20). All three parse and their glyph count matches the header.
 
 ## Existing parsers surveyed
 
