@@ -171,3 +171,73 @@ describe('input source with controls', () => {
     ]);
   });
 });
+
+describe('T-151: look routing, zoom and pointer lock', () => {
+  test('the mouse amount uses the FOV last given to setFov: the default until first person is held', () => {
+    const controls = createControls();
+    controls.key('KeyR', true);
+    controls.mouseMove(100, 0);
+    // Zoomed to 45 but in third person: `$cameraFov` is still 90, so the amount is 100 * 1 * 0.005.
+    expect(controls.sample().yaw).toBe(quantiseAngle(0.5));
+    controls.key('KeyE', true);
+    controls.mouseMove(100, 0);
+    // First person with 45: 100 * (45 / 90) * 0.002.
+    expect(controls.sample().yaw).toBe(quantiseAngle(0.1));
+  });
+
+  test('a routed look reaches only the client whose turn it is', () => {
+    const controls = createControls();
+    controls.mouseMove(10, 10);
+    const source = createInputSource({
+      clientIds: [0, 1],
+      controls,
+      /** The routed deltas. */
+      look: () => ({ pitch: 0.25, yaw: -0.5 })
+    });
+    const inputs = source({ hud: { turnClient: 1 } } as never, 0);
+    expect(inputs.map((input) => [input.yaw, input.pitch])).toEqual([
+      [0, 0],
+      [-0.5, 0.25]
+    ]);
+  });
+
+  test('a click on the pointer element requests the lock; Escape releases it', () => {
+    const calls: string[] = [];
+    const listeners = new Map<string, () => void>();
+    const pointer = {
+      /** Records the listener. */
+      addEventListener: (name: string, listener: () => void) => {
+        listeners.set(name, listener);
+      },
+      /** Forgets the listener. */
+      removeEventListener: (name: string) => {
+        listeners.delete(name);
+      },
+      /** Records the lock request. */
+      requestPointerLock: () => {
+        calls.push('lock');
+      }
+    } as unknown as HTMLElement;
+    const target = new EventTarget();
+    const documentStub = {
+      /** Records the release. */
+      exitPointerLock: () => {
+        calls.push('exit');
+      },
+      pointerLockElement: null as unknown
+    };
+    Object.assign(globalThis, { document: documentStub });
+    const controls = createControls();
+    const detach = controls.attach(target as unknown as Window, pointer);
+    listeners.get('mousedown')?.();
+    expect(calls).toEqual(['lock']);
+    // While the lock is held, Escape exits it.
+    documentStub.pointerLockElement = pointer;
+    target.dispatchEvent(
+      Object.assign(new Event('keydown'), { code: 'Escape', repeat: false })
+    );
+    expect(calls).toEqual(['lock', 'exit']);
+    detach();
+    expect(listeners.size).toBe(0);
+  });
+});

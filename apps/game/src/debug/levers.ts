@@ -5,6 +5,7 @@
 import { createRegistry } from '@botzin/levers/registry';
 import { createLogger } from '@botzin/log/logger';
 
+import { cameraLevers, cameraParams } from '../renderer/camera-params.ts';
 import { createTestState, testLevers } from './test-levers.ts';
 
 const log = createLogger().scope('levers');
@@ -50,6 +51,17 @@ export const installLevers = async ({
       mode: cell(state, 'mode'),
       muted: cell(state, 'muted'),
       tint: cell(state, 'tint')
+    }),
+    // T-151: the camera's distances and constants; the camera reads `cameraParams` each frame.
+    registry.bind(cameraLevers, {
+      botMaxDist: cell(cameraParams, 'botMaxDist'),
+      botMinDist: cell(cameraParams, 'botMinDist'),
+      cameraRadius: cell(cameraParams, 'cameraRadius'),
+      cameraSpeed: cell(cameraParams, 'cameraSpeed'),
+      collisionAdjust: cell(cameraParams, 'collisionAdjust'),
+      headDecay: cell(cameraParams, 'headDecay'),
+      orbitMaxDist: cell(cameraParams, 'orbitMaxDist'),
+      orbitMinDist: cell(cameraParams, 'orbitMinDist')
     })
   ];
 

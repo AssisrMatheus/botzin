@@ -727,6 +727,28 @@ impl Session {
         self.run.as_ref().map_or(&[], |run| run.snapshot.as_slice())
     }
 
+    /// `Container::castRay` over the terrain and the statics (the camera's pull-in ray, T-151): the fraction `t` of
+    /// the segment `from -> to` at the first surface, or `-1` for a miss, a failed session or a non-finite input.
+    /// The camera never changes the match, so this reads the world only.
+    #[must_use]
+    pub fn cast_ray(&self, from: [f32; 3], to: [f32; 3]) -> f32 {
+        self.run
+            .as_ref()
+            .and_then(|run| run.world.cast(from, to))
+            .map_or(-1.0, |hit| hit.t)
+    }
+
+    /// One component (`axis` 0, 1 or 2) of the unit normal of the surface [`Self::cast_ray`] hits, `0` for a miss or
+    /// another axis. It casts again instead of keeping state, so the session stays plain data.
+    #[must_use]
+    pub fn cast_ray_normal(&self, from: [f32; 3], to: [f32; 3], axis: u32) -> f32 {
+        self.run
+            .as_ref()
+            .and_then(|run| run.world.cast(from, to))
+            .and_then(|hit| hit.normal.get(axis as usize).copied())
+            .unwrap_or(0.0)
+    }
+
     /// Milliseconds per tick of the content, 0 for a failed session.
     #[must_use]
     pub fn tick_ms(&self) -> u32 {
@@ -969,6 +991,57 @@ pub unsafe extern "C" fn botzin_sim_tick(handle: *mut c_void) -> u32 {
 pub unsafe extern "C" fn botzin_sim_tick_ms(handle: *mut c_void) -> u32 {
     // SAFETY: forwarded from this function's contract.
     unsafe { session(handle) }.map_or(0, |found| found.tick_ms())
+}
+
+/// The camera's pull-in ray (T-151, `ShapeBase::getCameraTransform` at `bin:0x4bcc30`): the fraction `t` (`0..=1`)
+/// of the segment `(x0, y0, z0) -> (x1, y1, z1)` in Torque coordinates at the first terrain or static surface, or
+/// `-1` for a miss, a null handle or a failed session. It reads the world and changes nothing.
+///
+/// # Safety
+/// `handle` must be null or a live handle from [`botzin_sim_create`] or [`botzin_net_create`].
+#[expect(
+    unsafe_code,
+    reason = "`no_mangle` keeps the export name stable for the shell (FFI boundary)"
+)]
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn botzin_sim_cast_ray(
+    handle: *mut c_void,
+    x0: f32,
+    y0: f32,
+    z0: f32,
+    x1: f32,
+    y1: f32,
+    z1: f32,
+) -> f32 {
+    // SAFETY: forwarded from this function's contract.
+    unsafe { session(handle) }.map_or(-1.0, |found| found.cast_ray([x0, y0, z0], [x1, y1, z1]))
+}
+
+/// One component of the unit normal at the surface [`botzin_sim_cast_ray`] hits for the same segment: `axis` 0 is
+/// `x`, 1 is `y`, 2 is `z`; `0` for a miss, another axis, a null handle or a failed session (T-151: the pull-in
+/// adjustment reads `-dot(vec, normal)`).
+///
+/// # Safety
+/// `handle` must be null or a live handle from [`botzin_sim_create`] or [`botzin_net_create`].
+#[expect(
+    unsafe_code,
+    reason = "`no_mangle` keeps the export name stable for the shell (FFI boundary)"
+)]
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn botzin_sim_cast_ray_normal(
+    handle: *mut c_void,
+    x0: f32,
+    y0: f32,
+    z0: f32,
+    x1: f32,
+    y1: f32,
+    z1: f32,
+    axis: u32,
+) -> f32 {
+    // SAFETY: forwarded from this function's contract.
+    unsafe { session(handle) }.map_or(0.0, |found| {
+        found.cast_ray_normal([x0, y0, z0], [x1, y1, z1], axis)
+    })
 }
 
 /// The desync hash of the latest state (`botzin-sim` `state_hash`, FNV-1a 64 over the canonical walk of the

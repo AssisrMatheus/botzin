@@ -1,0 +1,269 @@
+// The match camera's rules (T-151), as pure functions over numbers in Torque coordinates (`docs/research/camera.md`
+// has the evidence for every value). Presentation only: nothing here is read by the simulation, and the sim sees the
+// camera only through the pull-in ray (`botzin_sim_cast_ray`).
+//
+// Conventions of the port, not the original's: a heading is counter-clockwise from above and an elevation is positive
+// up, as the simulation stores them (`flight.rs` `aim_vector`: forward `(-sin yaw cos pitch, cos yaw cos pitch, sin pitch)`).
+// The original's `Move` carries the opposite signs (positive yaw is a right turn, positive pitch looks down:
+// stock `m_matF_set_euler`, `mMath_C.cc:203-262`, same code at `bin:0x5a6520`), so `route` negates the mouse deltas it
+// hands the simulation.
+
+/** The camera values (the lever group `camera`, `renderer/camera-params.ts`). */
+export type CameraParams = {
+  readonly botMaxDist: number;
+  readonly botMinDist: number;
+  readonly cameraRadius: number;
+  readonly cameraSpeed: number;
+  readonly collisionAdjust: number;
+  readonly headDecay: number;
+  readonly orbitMaxDist: number;
+  readonly orbitMinDist: number;
+};
+
+/** The pull-in ray: the fraction of `from -> to` at the first surface (`-1` for none), and a normal component. */
+export type RayCast = {
+  readonly normal: (from: Vec3, to: Vec3, axis: number) => number;
+  readonly t: (from: Vec3, to: Vec3) => number;
+};
+
+/** Three numbers. */
+export type Vec3 = [number, number, number];
+
+/** `maxFreelookAngle` (`script:base/server/player.cs:596 "maxFreelookAngle"`). */
+export const MAX_FREELOOK = 3;
+/** `minLookAngle` and `maxLookAngle` (`script:base/server/player.cs:594,595`). */
+export const LOOK_LIMIT = 1.4;
+/** `MaxPitch` of the orbit camera (HYPOTHESIS: stock `camera.cc:20`, `Camera::processTick` clamps `mRot.x`). */
+export const ORBIT_MAX_PITCH = 1.3962;
+/** The orbit pull-in ray is `2.5` times the distance (HYPOTHESIS: stock `Camera::validateEyePoint`). */
+const ORBIT_RAY_SCALE = 2.5;
+
+/** Clamps `value` to `-limit..limit`. */
+const clamp = (value: number, limit: number) =>
+  Math.min(limit, Math.max(-limit, value));
+
+/** Writes the unit forward vector of a heading and an elevation. */
+export const forwardOf = (yaw: number, elevation: number, out: Vec3) => {
+  const flat = Math.cos(elevation);
+
+  out[0] = -Math.sin(yaw) * flat;
+  out[1] = Math.cos(yaw) * flat;
+  out[2] = Math.sin(elevation);
+
+  return out;
+};
+
+/** The camera's place and aim: `position` and the unit `forward`, Torque coordinates. */
+export type CameraPose = { forward: Vec3; position: Vec3 };
+
+/**
+ * `ShapeBase::getCameraTransform` for a bot (`bin:0x4bcc30`). With `pos` 0 the camera is the eye. Otherwise it sits
+ * `(max - min) * pos` behind the eye along the eye's forward vector (the datablock has no camera node, so the start
+ * is the eye position, `bin:0x4bcfb5`), and a ray from the eye to that point pulls it in: with a hit at `t`,
+ * `adj = (-dot(vec, normal) / |vec|) * 0.1` and `newPos = max(0, t - adj)`; `newPos` 0 puts the camera on the eye,
+ * else it sits at `eye + vec * newPos` (`bin:0x4bd08c..0x4bd1ed`).
+ */
+export const thirdPersonPose = (
+  params: CameraParams,
+  cast: RayCast,
+  scratch: { end: Vec3; vec: Vec3 },
+  input: { elevation: number; eye: Vec3; pos: number; yaw: number },
+  out: CameraPose
+) => {
+  const { end, vec } = scratch;
+  const { eye } = input;
+
+  forwardOf(input.yaw, input.elevation, out.forward);
+  const distance = (params.botMaxDist - params.botMinDist) * input.pos;
+
+  vec[0] = -out.forward[0] * distance;
+  vec[1] = -out.forward[1] * distance;
+  vec[2] = -out.forward[2] * distance;
+  end[0] = eye[0] + vec[0];
+  end[1] = eye[1] + vec[1];
+  end[2] = eye[2] + vec[2];
+  out.position[0] = end[0];
+  out.position[1] = end[1];
+  out.position[2] = end[2];
+
+  if (input.pos === 0) {
+    out.position[0] = eye[0];
+    out.position[1] = eye[1];
+    out.position[2] = eye[2];
+
+    return out;
+  }
+
+  const t = cast.t(eye, end);
+
+  if (t < 0) {
+    return out;
+  }
+
+  const length = Math.hypot(vec[0], vec[1], vec[2]);
+  const dot =
+    vec[0] * cast.normal(eye, end, 0) +
+    vec[1] * cast.normal(eye, end, 1) +
+    vec[2] * cast.normal(eye, end, 2);
+  const adjust = length === 0 ? 0 : (-dot / length) * params.collisionAdjust;
+  const fraction = Math.max(0, t - adjust);
+
+  for (let axis = 0; axis < 3; axis += 1) {
+    out.position[axis] =
+      fraction === 0
+        ? (eye[axis] ?? 0)
+        : (eye[axis] ?? 0) + (vec[axis] ?? 0) * fraction;
+  }
+
+  return out;
+};
+
+/**
+ * `Camera::validateEyePoint(1.0)` for the orbit camera (stock `camera.cc:563-600`, `HYPOTHESIS` that the binary keeps it:
+ * `Camera::setOrbitMode` at `bin:0x47b2a0` takes `(object, position, rotation, min, max)` like the 1.2 engine): the camera
+ * sits `max - min` behind `center` along its forward vector; a ray of `2.5` times that finds a wall, and a hit whose
+ * normal faces the camera (`dot > 0.01`) stops the camera at `dot(center - hit, dir) - radius / dot`, clamped to
+ * `0..distance`.
+ */
+export const orbitPose = (
+  params: CameraParams,
+  cast: RayCast,
+  scratch: { far: Vec3 },
+  input: { center: Vec3; elevation: number; yaw: number },
+  out: CameraPose
+) => {
+  const { far } = scratch;
+  const { center } = input;
+  const dir = forwardOf(input.yaw, input.elevation, out.forward);
+  const distance = params.orbitMaxDist - params.orbitMinDist;
+
+  far[0] = center[0] - dir[0] * ORBIT_RAY_SCALE * distance;
+  far[1] = center[1] - dir[1] * ORBIT_RAY_SCALE * distance;
+  far[2] = center[2] - dir[2] * ORBIT_RAY_SCALE * distance;
+  let reach = distance;
+  const t = distance === 0 ? -1 : cast.t(center, far);
+
+  if (t >= 0) {
+    const dot =
+      dir[0] * cast.normal(center, far, 0) +
+      dir[1] * cast.normal(center, far, 1) +
+      dir[2] * cast.normal(center, far, 2);
+
+    if (dot > 0.01) {
+      // `dot(center - point, dir)` with `point = center + (far - center) * t` and `far - center = -dir * 2.5 d`.
+      const along = t * ORBIT_RAY_SCALE * distance;
+
+      reach = Math.min(
+        distance,
+        Math.max(0, along - (1 / dot) * params.cameraRadius)
+      );
+    }
+  }
+
+  out.position[0] = center[0] - dir[0] * reach;
+  out.position[1] = center[1] - dir[1] * reach;
+  out.position[2] = center[2] - dir[2] * reach;
+
+  return out;
+};
+
+/** What the rig reads of a snapshot each tick. */
+export type RigTarget = {
+  /** The followed entity's id, or `null`. */
+  readonly id: null | number;
+  /** `bot` runs the own-turn chase camera; anything else (a projectile) runs the orbit camera. */
+  readonly kind: 'bot' | 'other';
+  /** A bot's aim elevation (`Pose.pitch`), radians. */
+  readonly pitch: number;
+};
+
+/** Creates the camera state: the head, the orbit angles and the third-person fraction. */
+export const createCameraRig = (params: CameraParams) => {
+  // The head, in the port's signs: `headYaw` counter-clockwise from the body, `elevation` up (`Player+0x83c`, `+0x840`).
+  const head = { elevation: 0, prevElevation: 0, prevYaw: 0, yaw: 0 };
+  const orbit = { elevation: 0, yaw: 0 };
+  let controlled: null | number = null;
+  let orbiting: null | number = null;
+  let pos = 0;
+
+  /**
+   * Applies one tick of mouse look and returns what the simulation gets (`yaw`, `pitch` in its own signs).
+   *
+   * Free look (`Player::updateMove`, `bin:0x4ac764`: the move's `freeLook` byte alone picks the branch for an unmounted
+   * bot): the heading and the aim stay, the head turns by the deltas, `Player+0x83c` clamped to `+-maxFreelookAngle`
+   * and `Player+0x840` to the look limits (`bin:0x4ac834`). Otherwise the head comes back by `decay` per tick
+   * (`Player+0x83c *= 0.5`; `Player+0x840` moves half way to the aim, `bin:0x4ac7ad..`). Orbit camera: the deltas turn
+   * the camera and the bot gets none (the camera is the control object).
+   */
+  const route = (
+    target: RigTarget,
+    look: { readonly pitch: number; readonly yaw: number },
+    freeLook: boolean
+  ) => {
+    if (target.kind === 'other') {
+      if (orbiting !== target.id) {
+        orbiting = target.id;
+        // HYPOTHESIS: a projectile's transform has no rotation (stock `Projectile`), so the orbit starts facing +Y level.
+        orbit.yaw = 0;
+        orbit.elevation = 0;
+      }
+      orbit.yaw -= look.yaw;
+      orbit.elevation = clamp(orbit.elevation - look.pitch, ORBIT_MAX_PITCH);
+
+      return { pitch: 0, yaw: 0 };
+    }
+
+    orbiting = null;
+
+    if (controlled !== target.id) {
+      controlled = target.id;
+      head.yaw = 0;
+      head.elevation = target.pitch;
+      head.prevYaw = 0;
+      head.prevElevation = target.pitch;
+    }
+
+    head.prevYaw = head.yaw;
+    head.prevElevation = head.elevation;
+
+    if (freeLook) {
+      head.yaw = clamp(head.yaw - look.yaw, MAX_FREELOOK);
+      head.elevation = clamp(head.elevation - look.pitch, LOOK_LIMIT);
+
+      return { pitch: 0, yaw: 0 };
+    }
+
+    head.yaw *= params.headDecay;
+    head.elevation += (target.pitch - head.elevation) * params.headDecay;
+
+    // `+ 0` turns a `-0` (a negated zero delta) back into `0`, so a still mouse sends the neutral input.
+    return { pitch: -look.pitch + 0, yaw: -look.yaw + 0 };
+  };
+
+  /** Moves the third-person fraction towards 1 (or 0 in first person) by `cameraSpeed` per second. */
+  const advance = (seconds: number, firstPerson: boolean) => {
+    pos = firstPerson
+      ? Math.max(0, pos - params.cameraSpeed * seconds)
+      : Math.min(1, pos + params.cameraSpeed * seconds);
+
+    return pos;
+  };
+
+  return {
+    advance,
+    /** The eye's elevation at tick fraction `alpha`. */
+    eyeElevation: (alpha: number) =>
+      head.prevElevation + (head.elevation - head.prevElevation) * alpha,
+    /** The head's heading offset at tick fraction `alpha`, counter-clockwise. */
+    headYaw: (alpha: number) =>
+      head.prevYaw + (head.yaw - head.prevYaw) * alpha,
+    /** The orbit camera's angles. */
+    orbit,
+    /** The third-person fraction (`mCameraPos`). */
+    pos: () => pos,
+    route
+  };
+};
+
+/** The rig type, for modules that hold one. */
+export type CameraRig = ReturnType<typeof createCameraRig>;

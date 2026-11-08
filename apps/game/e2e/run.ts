@@ -38,6 +38,7 @@ import type { Browser } from './browser.ts';
 import { animationChecks } from './animation.ts';
 import { audioChecks } from './audio.ts';
 import { createBrowser } from './browser.ts';
+import { cameraFollowChecks } from './camera-follow.ts';
 import { cameraChecks, cameraProductionChecks } from './camera.ts';
 import {
   inspectorChecks,
@@ -810,6 +811,22 @@ const runMode = async (mode: 'debug' | 'dev' | 'preview') => {
             checks.push(...(await cameraChecks(cameraBrowser, server.url)));
           } finally {
             await cameraBrowser.run(['close']).catch(() => undefined);
+          }
+
+          // T-151: the mouse turns the bot and the chase camera follows, in a session of its own.
+          const followBrowser = createBrowser({
+            launchArgs:
+              executablePath === undefined
+                ? []
+                : ['--executable-path', executablePath]
+          });
+
+          try {
+            checks.push(
+              ...(await cameraFollowChecks(followBrowser, server.url))
+            );
+          } finally {
+            await followBrowser.run(['close']).catch(() => undefined);
           }
 
           // T-028: the dev pose seam holds the bot at the original's read, in a session of its own.

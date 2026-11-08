@@ -13,6 +13,7 @@ export const createInputSource = ({
   clientIds,
   controls,
   fireHeld,
+  look,
   script
 }: {
   readonly clientIds: readonly number[];
@@ -20,6 +21,14 @@ export const createInputSource = ({
   readonly controls?: { readonly sample: () => ControlSample };
   /** Whether the keyboard trigger is down. */
   readonly fireHeld?: () => boolean;
+  /**
+   * Routes the mouse look of one tick (T-151): returns the heading and elevation deltas the simulation gets, in its
+   * own signs, or zeros when the look turns the head or the orbit camera instead of the bot.
+   */
+  readonly look?: (
+    snapshot: RenderSnapshot,
+    sample: ControlSample
+  ) => { readonly pitch: number; readonly yaw: number };
   /** An optional scripted trigger. */
   readonly script?: {
     /** The tray slot the script presses this tick, if any. */
@@ -35,9 +44,17 @@ export const createInputSource = ({
     const sampled = controls?.sample();
     const equip = sampled?.equipSlot ?? scriptedEquip;
     const fire = scripted || (sampled?.fire ?? fireHeld?.() ?? false);
+    const routed =
+      sampled === undefined ? undefined : look?.(snapshot, sampled);
 
     return clientIds.map((clientId) => ({
       ...(sampled ?? neutralInput(clientId)),
+      // The mouse turns the bot whose turn it is; the other client of a hot-seat keyboard keeps its heading.
+      ...(routed === undefined
+        ? {}
+        : clientIds.length === 1 || snapshot.hud.turnClient === clientId
+          ? routed
+          : { pitch: 0, yaw: 0 }),
       clientId,
       // A hot-seat keyboard serves the client whose turn it is: `TabPlayers` runs for any client that sends it
       // (`game.cs:1200`), so it must not reach the others. A page that plays one client always sends its own.

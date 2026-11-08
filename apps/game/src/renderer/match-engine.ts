@@ -37,6 +37,14 @@ import type { GameBus } from '../shell/game-bus.ts';
 
 import { createMatchAudio } from '../audio/match-audio.ts';
 import { DEBUG_BUILD } from '../debug/debug-build.ts';
+import {
+  type CameraPose,
+  createCameraRig,
+  orbitPose,
+  type RayCast,
+  thirdPersonPose,
+  type Vec3
+} from '../match/camera-rig.ts';
 import { createControls } from '../match/controls.ts';
 import { createInputSource } from '../match/input-source.ts';
 import { blendPose, toScene } from '../match/interpolation.ts';
@@ -55,6 +63,7 @@ import {
 } from '../match/sim-wasm.ts';
 import { planTransport } from '../net/select-transport.ts';
 import { createBotAnimator } from './bot-animator.ts';
+import { cameraParams } from './camera-params.ts';
 import {
   devManifest,
   fetchDevBytes,
@@ -66,8 +75,10 @@ import {
   applyMatchFov,
   DEV_CAMERA_MARKER,
   type DevCamera,
+  MATCH_HORIZONTAL_FOV,
   parseDevCamera,
-  sceneToTorque
+  sceneToTorque,
+  verticalFov
 } from './dev-camera.ts';
 import {
   DEV_POSE_MARKER,
@@ -105,7 +116,10 @@ import { createWorldLabels } from './world-labels.ts';
 const log = createLogger().scope('match');
 
 const PROJECTILE_COLOUR = 0xff7a00;
-/** Camera offset from the followed entity, in scene units: behind (+Z), above, and the point it looks at. */
+/**
+ * The fixed offset of the debug `focus` view, in scene units: behind (+Z), above, and the point it looks at. The match
+ * camera is the original's chase and orbit camera (`frameCamera`, T-151).
+ */
 const CAMERA_OFFSET = new Vector3(0, 5, 14);
 const LOOK_HEIGHT = 1;
 /** Half the size, in device pixels, of the window around a bot where the with/without comparison counts. */
@@ -584,6 +598,20 @@ export const createMatchEngine = async ({
   let viewport = bus.getState().viewport;
   /** The original's keyboard and mouse bindings (T-140). */
   const controls = createControls();
+  /** The camera's head, orbit and third-person state (T-151, `match/camera-rig.ts`). */
+  const rig = createCameraRig(cameraParams);
+  rig.advance(1, false);
+  const cameraPose: CameraPose = { forward: [0, 0, 0], position: [0, 0, 0] };
+  const cameraScratch = {
+    end: [0, 0, 0] as Vec3,
+    far: [0, 0, 0] as Vec3,
+    vec: [0, 0, 0] as Vec3
+  };
+  /** The horizontal FOV last given to the camera, in degrees. */
+  let appliedHorizontal = MATCH_HORIZONTAL_FOV;
+  const eyeTorque: Vec3 = [0, 0, 0];
+  const eyeScene = new Vector3();
+  const centerTorque: Vec3 = [0, 0, 0];
   let paused = false;
   let lastMs: number | undefined;
   /** The animation clock the water reads, in seconds: set once per frame so two draws in a test see the same water. */
@@ -603,6 +631,53 @@ export const createMatchEngine = async ({
   let failure: Error | undefined;
   // A match over the network: the rollback session and its driver exist once the opponent has joined.
   let netSession: NetSession | undefined;
+
+  /** The pull-in ray over the running session's terrain and statics (`botzin_sim_cast_ray`). */
+  const rayCast: RayCast = {
+    /** One component of the hit surface's normal. */
+    normal: (from, to, axis) =>
+      (session ?? netSession)?.castRayNormal(
+        from[0],
+        from[1],
+        from[2],
+        to[0],
+        to[1],
+        to[2],
+        axis
+      ) ?? 0,
+    /** The fraction of the segment at the first surface. */
+    t: (from, to) =>
+      (session ?? netSession)?.castRay(
+        from[0],
+        from[1],
+        from[2],
+        to[0],
+        to[1],
+        to[2]
+      ) ?? -1
+  };
+
+  /** What the rig reads of a snapshot: the followed entity and, for a bot, its aim elevation. */
+  const rigTarget = (snapshot: RenderSnapshot) => {
+    const id = snapshot.camera.follow;
+    const entity =
+      id === null
+        ? undefined
+        : snapshot.entities.find((candidate) => candidate.id === id);
+
+    return {
+      id,
+      kind: entity === undefined || entity.kind === 'bot' ? 'bot' : 'other',
+      pitch: entity?.curr.pitch ?? 0
+    } as const;
+  };
+
+  /** Mouse look of one tick: the head, the orbit angles, and what the simulation gets (`CameraRig.route`). */
+  const routeLook = (
+    snapshot: RenderSnapshot,
+    sample: { readonly pitch: number; readonly yaw: number }
+  ) => rig.route(rigTarget(snapshot), sample, controls.view().freeLook);
+
   let netDriver: ReturnType<typeof createNetDriver> | undefined;
   let netLink: ReturnType<typeof createNetLink> | undefined;
   let netStatus: 'failed' | 'left' | 'local' | 'playing' | 'waiting' =
@@ -729,6 +804,7 @@ export const createMatchEngine = async ({
     const inputs: InputSource = createInputSource({
       clientIds: clientIdsOf(setup),
       controls,
+      look: routeLook,
       script: script
         ? createFireScript({ holdTicks: 10, idleTurns: idle, shots })
         : undefined
@@ -964,7 +1040,25 @@ export const createMatchEngine = async ({
     });
   };
 
-  /** Points the camera at the followed entity (or the debug focus) from behind and above. */
+  /** Puts the three.js camera at a Torque pose. */
+  const placeCamera = (pose: CameraPose) => {
+    const [px, py, pz] = toScene(pose.position);
+
+    camera.up.set(0, 1, 0);
+    camera.position.set(px, py, pz);
+    camera.lookAt(
+      px + pose.forward[0],
+      py + pose.forward[2],
+      pz - pose.forward[1]
+    );
+  };
+
+  /**
+   * The match camera. A bot is followed by the own-turn chase camera (`ShapeBase::getCameraTransform`, `bin:0x4bcc30`):
+   * behind the eye along the eye's aim, pulled in by a ray, or the eye itself in first person. A projectile is followed
+   * by the orbit camera. The debug `focus` keeps its fixed offset. The horizontal FOV is 90 degrees, or the zoomed
+   * `CurrentFOV` while first person is held (`setFirstPerson`, `default.bind.cs:253`).
+   */
   const frameCamera = (snapshot: RenderSnapshot) => {
     if (devCamera !== null) {
       applyDevCamera(camera, devCamera);
@@ -978,12 +1072,71 @@ export const createMatchEngine = async ({
       return;
     }
 
-    camera.position.copy(holder.position).add(CAMERA_OFFSET);
-    camera.lookAt(
-      holder.position.x,
-      holder.position.y + LOOK_HEIGHT,
-      holder.position.z
-    );
+    const view = controls.view();
+    const horizontal = view.firstPerson ? view.fov : MATCH_HORIZONTAL_FOV;
+
+    // Set on a change only, so the Inspector's camera field (a dev tool) keeps a value it sets.
+    if (horizontal !== appliedHorizontal) {
+      appliedHorizontal = horizontal;
+      camera.fov = verticalFov(horizontal, camera.aspect);
+      camera.updateProjectionMatrix();
+    }
+
+    if (focus !== null) {
+      camera.position.copy(holder.position).add(CAMERA_OFFSET);
+      camera.lookAt(
+        holder.position.x,
+        holder.position.y + LOOK_HEIGHT,
+        holder.position.z
+      );
+
+      return;
+    }
+
+    const target = rigTarget(snapshot);
+
+    if (target.kind === 'bot') {
+      holder.updateMatrixWorld(true);
+      const eye = holder.getObjectByName('Eye') ?? holder;
+
+      eye.getWorldPosition(eyeScene);
+      const [ex, ey, ez] = sceneToTorque([eyeScene.x, eyeScene.y, eyeScene.z]);
+
+      eyeTorque[0] = ex;
+      eyeTorque[1] = ey;
+      eyeTorque[2] = ez;
+      thirdPersonPose(
+        cameraParams,
+        rayCast,
+        cameraScratch,
+        {
+          elevation: rig.eyeElevation(snapshot.alpha),
+          eye: eyeTorque,
+          pos: rig.pos(),
+          yaw: holder.rotation.y + rig.headYaw(snapshot.alpha)
+        },
+        cameraPose
+      );
+      // `renderFirstPerson = "0"` (`player.cs:582`): the controlled bot is not drawn from its own eye.
+      holder.visible &&= rig.pos() !== 0;
+    } else {
+      centerTorque[0] = holder.position.x;
+      centerTorque[1] = -holder.position.z;
+      centerTorque[2] = holder.position.y;
+      orbitPose(
+        cameraParams,
+        rayCast,
+        cameraScratch,
+        {
+          center: centerTorque,
+          elevation: rig.orbit.elevation,
+          yaw: rig.orbit.yaw
+        },
+        cameraPose
+      );
+    }
+
+    placeCamera(cameraPose);
   };
 
   /** Sets or clears the frozen dev camera from its parameter text; a bad text is returned and changes nothing. */
@@ -1059,6 +1212,7 @@ export const createMatchEngine = async ({
     );
     camera.aspect = viewport.deviceWidth / viewport.deviceHeight;
     applyMatchFov(camera);
+    appliedHorizontal = MATCH_HORIZONTAL_FOV;
     labels.setPixelRatio(viewport.dpr);
   };
 
@@ -1157,6 +1311,8 @@ export const createMatchEngine = async ({
       lastMs === undefined ? 0 : Math.min(milliseconds - lastMs, MAX_FRAME_MS);
 
     lastMs = milliseconds;
+    // The chase camera eases in and out of first person at `cameraSpeed` per second (`mCameraPos`).
+    rig.advance(delta / 1000, controls.view().firstPerson);
     clockSeconds = animationSeconds({
       fedMs: driver?.stats().fedMs ?? 0,
       manualClock,
@@ -1315,6 +1471,7 @@ export const createMatchEngine = async ({
       inputs: createInputSource({
         clientIds: [clientId],
         controls,
+        look: routeLook,
         script: script
           ? createFireScript({
               client: clientId,
@@ -1520,7 +1677,7 @@ export const createMatchEngine = async ({
     /** The viewport the tracker measured. */
     viewport: () => viewport
   });
-  const detachControls = controls.attach(window);
+  const detachControls = controls.attach(window, canvas);
   // A page that is closed or navigated away drops its GPU device now, instead of letting the browser destroy it
   // under a running loop (which logs "Device Lost").
   window.addEventListener('pagehide', dispose);
@@ -1718,6 +1875,13 @@ export const createMatchEngine = async ({
             camera.position.y,
             camera.position.z
           ]),
+          /** The camera rig (T-151): the third-person fraction, the head and the orbit angles. */
+          rig: {
+            eyeElevation: rig.eyeElevation(1),
+            headYaw: rig.headYaw(1),
+            orbit: { ...rig.orbit },
+            pos: rig.pos()
+          },
           verticalFovDegrees: camera.fov
         };
       },

@@ -129,10 +129,14 @@ export const createControls = ({
   const trigger = (count: number, previous: number) =>
     (count & 1) === 1 || ((previous & 1) === 0 && previous !== count);
 
-  /** `getMouseAdjustAmount`. */
+  /**
+   * `getMouseAdjustAmount`. `$cameraFov` is the FOV last given to `setFov`: the zoomed `CurrentFOV` while first person
+   * is held, else the default (`setFirstPerson`, `default.bind.cs:253-264`; `toggleZoomFOV` only calls `setFov` in
+   * first person, `:310-325`).
+   */
   const mouseAmount = (value: number) =>
     value *
-    (fov / 90) *
+    ((firstPersonKey || firstPersonMouse ? fov : prefs.defaultFov) / 90) *
     (firstPersonKey || firstPersonMouse ? 0.002 : 0.005) *
     mouseSensitivity;
 
@@ -273,11 +277,26 @@ export const createControls = ({
     trajectoryMode
   });
 
-  /** Wires DOM events; returns the detach function. The browser's wheel and key defaults are suppressed when bound. */
-  const attach = (target: HTMLElement | Window = window) => {
+  /**
+   * Wires DOM events; returns the detach function. The browser's wheel and key defaults are suppressed when bound.
+   * With `pointer`, a click on it requests pointer lock, so the mouse keeps turning at the screen edge, and Escape
+   * releases it (T-151). The lock is the browser's: `movementX` and `movementY` keep arriving while it is held.
+   */
+  const attach = (
+    target: HTMLElement | Window = window,
+    pointer?: HTMLElement
+  ) => {
     /** The key event handler: keydown and keyup of a bound key. */
     const onKey = (event: Event) => {
       const keyEvent = event as KeyboardEvent;
+      if (keyEvent.code === 'Escape' && event.type === 'keydown') {
+        // The browser releases the lock on Escape itself; this makes it explicit and also covers synthetic keys.
+        if (document.pointerLockElement !== null) {
+          document.exitPointerLock();
+        }
+
+        return;
+      }
       if (!keyEvent.repeat && key(codeOf(keyEvent), event.type === 'keydown')) {
         keyEvent.preventDefault();
       }
@@ -296,6 +315,14 @@ export const createControls = ({
     const onWheel = (event: Event) => {
       wheel((event as WheelEvent).deltaY);
     };
+    /** A click on the pointer element takes the lock (a user gesture); the click still counts as a button press. */
+    const onLock = () => {
+      if (pointer !== undefined && document.pointerLockElement !== pointer) {
+        // A refusal (no gesture, a headless browser) is not an error: the mouse then works unlocked as before.
+        void Promise.resolve(pointer.requestPointerLock()).catch(() => 0);
+      }
+    };
+    pointer?.addEventListener('mousedown', onLock);
     target.addEventListener('keydown', onKey);
     target.addEventListener('keyup', onKey);
     target.addEventListener('mousemove', onMove);
@@ -304,6 +331,7 @@ export const createControls = ({
     target.addEventListener('wheel', onWheel);
 
     return () => {
+      pointer?.removeEventListener('mousedown', onLock);
       target.removeEventListener('keydown', onKey);
       target.removeEventListener('keyup', onKey);
       target.removeEventListener('mousemove', onMove);

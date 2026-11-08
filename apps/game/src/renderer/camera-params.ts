@@ -1,0 +1,49 @@
+// The camera's tunable values as one lever group (T-151, INV-LEVERS-001). Each default is the original's value with its
+// evidence; the group is bound in debug builds only (`debug/levers.ts`), a production build keeps the plain object.
+// Pure data: `@botzin/levers/schema` is allowed in production.
+import { defineLevers } from '@botzin/levers/schema';
+
+/** The camera group: distances, the transition speed, and the pull-in constants of `getCameraTransform`. */
+export const cameraLevers = defineLevers(
+  'camera',
+  {
+    botMaxDist: {
+      cite: 'script:base/server/player.cs:586 "cameraMaxDist"',
+      number: [5, 0, 30, 0.5]
+    },
+    botMinDist: {
+      cite: 'HYPOTHESIS: ShapeBaseData default 0.2 (stock shapeBase.cc:71); the script sets none for DefaultShape',
+      number: [0.2, 0, 5, 0.1]
+    },
+    cameraRadius: {
+      cite: 'HYPOTHESIS: stock Camera.cc CameraRadius 0.05 (orbit pull-in)',
+      number: [0.05, 0, 1, 0.01]
+    },
+    cameraSpeed: {
+      cite: 'HYPOTHESIS: stock GameConnection mCameraSpeed 10 per second (gameConnection.cc:60)',
+      number: [10, 1, 60, 1]
+    },
+    collisionAdjust: {
+      cite: 'bin:0x71c590 (0.1, ShapeBase::getCameraTransform pull-in, bin:0x4bd0ff)',
+      number: [0.1, 0, 1, 0.05]
+    },
+    headDecay: {
+      cite: 'bin:0x71c730 (0.5 per tick, Player::updateMove, bin:0x4ac670)',
+      number: [0.5, 0, 1, 0.05]
+    },
+    orbitMaxDist: {
+      cite: 'script:base/server/weapons/singlecannon.cs:110 "cameraMaxDist"',
+      number: [18, 0, 60, 1]
+    },
+    orbitMinDist: {
+      cite: 'script:base/server/weapons/singlecannon.cs:111 "cameraMinDist"',
+      number: [2, 0, 30, 1]
+    }
+  },
+  { scope: 'presentation', source: 'apps/game/src/renderer/camera-params.ts' }
+);
+
+/** The live values the camera reads each frame; the lever group writes into it (debug builds). */
+export const cameraParams: {
+  -readonly [K in keyof typeof cameraLevers.defaults]: number;
+} = { ...cameraLevers.defaults };

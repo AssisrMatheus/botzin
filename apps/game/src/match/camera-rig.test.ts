@@ -1,0 +1,246 @@
+// T-151: the camera's formulas against the rules cited in `camera-rig.ts` (`docs/research/camera.md`).
+import { describe, expect, test } from 'bun:test';
+
+import {
+  type CameraParams,
+  type CameraPose,
+  createCameraRig,
+  LOOK_LIMIT,
+  MAX_FREELOOK,
+  orbitPose,
+  type RayCast,
+  thirdPersonPose,
+  type Vec3
+} from './camera-rig.ts';
+
+const params: CameraParams = {
+  botMaxDist: 5,
+  botMinDist: 0.2,
+  cameraRadius: 0.05,
+  cameraSpeed: 10,
+  collisionAdjust: 0.1,
+  headDecay: 0.5,
+  orbitMaxDist: 18,
+  orbitMinDist: 2
+};
+
+/** A ray that never hits. */
+const open: RayCast = {
+  /** No surface, so no normal. */
+  normal: () => 0,
+  /** No surface. */
+  t: () => -1
+};
+
+/** A ray that hits at fraction `t` on a surface with `normal`. */
+const wall = (t: number, normal: Vec3): RayCast => ({
+  /** The wall's normal component. */
+  normal: (_from, _to, axis) => normal[axis] ?? 0,
+  /** The wall's hit fraction. */
+  t: () => t
+});
+
+/** A fresh output pose. */
+const pose = (): CameraPose => ({ forward: [0, 0, 0], position: [0, 0, 0] });
+/** Fresh scratch vectors. */
+const scratch = () => ({
+  end: [0, 0, 0] as Vec3,
+  far: [0, 0, 0] as Vec3,
+  vec: [0, 0, 0] as Vec3
+});
+
+describe('third person', () => {
+  test('sits (max - min) behind the eye along its aim (cameraMaxDist 5, player.cs:586)', () => {
+    const out = thirdPersonPose(
+      params,
+      open,
+      scratch(),
+      { elevation: 0, eye: [1, 2, 10], pos: 1, yaw: 0 },
+      pose()
+    );
+
+    expect(out.forward).toEqual([-0, 1, 0]);
+    expect(out.position[0]).toBeCloseTo(1);
+    expect(out.position[1]).toBeCloseTo(2 - 4.8);
+    expect(out.position[2]).toBeCloseTo(10);
+  });
+
+  test('follows the heading (counter-clockwise yaw 90 degrees faces -X) and the pitch', () => {
+    const out = thirdPersonPose(
+      params,
+      open,
+      scratch(),
+      { elevation: -0.5, eye: [0, 0, 10], pos: 1, yaw: Math.PI / 2 },
+      pose()
+    );
+
+    // Looking down 0.5 rad towards -X: the camera is behind (+X) and above.
+    expect(out.forward[0]).toBeCloseTo(-Math.cos(0.5));
+    expect(out.forward[2]).toBeCloseTo(-Math.sin(0.5));
+    expect(out.position[0]).toBeCloseTo(4.8 * Math.cos(0.5));
+    expect(out.position[2]).toBeCloseTo(10 + 4.8 * Math.sin(0.5));
+  });
+
+  test('pos 0 is the eye (first person)', () => {
+    const out = thirdPersonPose(
+      params,
+      open,
+      scratch(),
+      { elevation: 0.3, eye: [3, 4, 5], pos: 0, yaw: 1 },
+      pose()
+    );
+
+    expect(out.position).toEqual([3, 4, 5]);
+  });
+
+  test('the transition scales the distance by pos', () => {
+    const out = thirdPersonPose(
+      params,
+      open,
+      scratch(),
+      { elevation: 0, eye: [0, 0, 0], pos: 0.5, yaw: 0 },
+      pose()
+    );
+
+    expect(out.position[1]).toBeCloseTo(-2.4);
+  });
+
+  test('a hit pulls the camera in: newPos = t - (-dot / |vec|) * 0.1 (bin:0x4bd0ff)', () => {
+    // vec = (0, -4.8, 0) against a wall facing +Y: -dot / |vec| = 1, adj = 0.1, newPos = 0.4.
+    const out = thirdPersonPose(
+      params,
+      wall(0.5, [0, 1, 0]),
+      scratch(),
+      { elevation: 0, eye: [0, 0, 0], pos: 1, yaw: 0 },
+      pose()
+    );
+
+    expect(out.position[1]).toBeCloseTo(-4.8 * 0.4);
+  });
+
+  test('a hit at or below the adjustment puts the camera on the eye', () => {
+    const out = thirdPersonPose(
+      params,
+      wall(0.05, [0, 1, 0]),
+      scratch(),
+      { elevation: 0, eye: [7, 8, 9], pos: 1, yaw: 0 },
+      pose()
+    );
+
+    expect(out.position).toEqual([7, 8, 9]);
+  });
+});
+
+describe('orbit', () => {
+  test('sits max - min = 16 behind the centre along its forward vector (singlecannon.cs:110-111)', () => {
+    const out = orbitPose(
+      params,
+      open,
+      scratch(),
+      { center: [5, 5, 5], elevation: 0, yaw: 0 },
+      pose()
+    );
+
+    expect(out.position[1]).toBeCloseTo(5 - 16);
+    expect(out.forward[1]).toBeCloseTo(1);
+  });
+
+  test('a wall facing the camera stops it at dot(centre - hit, dir) - radius / dot', () => {
+    // Ray length 2.5 * 16 = 40; hit at t = 0.1 is 4 behind; the wall faces +Y (dot = dir . n = 1).
+    const out = orbitPose(
+      params,
+      wall(0.1, [0, 1, 0]),
+      scratch(),
+      { center: [0, 0, 0], elevation: 0, yaw: 0 },
+      pose()
+    );
+
+    expect(out.position[1]).toBeCloseTo(-(4 - 0.05));
+  });
+
+  test('a wall seen edge on does not pull the camera in', () => {
+    const out = orbitPose(
+      params,
+      wall(0.1, [1, 0, 0]),
+      scratch(),
+      { center: [0, 0, 0], elevation: 0, yaw: 0 },
+      pose()
+    );
+
+    expect(out.position[1]).toBeCloseTo(-16);
+  });
+});
+
+describe('look routing', () => {
+  const bot = { id: 1, kind: 'bot', pitch: 0.2 } as const;
+
+  test('the mouse turns the bot, in the simulation signs (right is negative yaw, down is negative pitch)', () => {
+    const rig = createCameraRig(params);
+
+    expect(rig.route(bot, { pitch: 0.01, yaw: 0.02 }, false)).toEqual({
+      pitch: -0.01,
+      yaw: -0.02
+    });
+    expect(Object.is(rig.route(bot, { pitch: 0, yaw: 0 }, false).yaw, 0)).toBe(
+      true
+    );
+  });
+
+  test('free look turns the head only, clamped to maxFreelookAngle and the look limits', () => {
+    const rig = createCameraRig(params);
+
+    for (let tick = 0; tick < 5; tick += 1) {
+      expect(rig.route(bot, { pitch: 1, yaw: 2 }, true)).toEqual({
+        pitch: 0,
+        yaw: 0
+      });
+    }
+
+    expect(rig.headYaw(1)).toBe(-MAX_FREELOOK);
+    expect(rig.eyeElevation(1)).toBe(-LOOK_LIMIT);
+  });
+
+  test('the head comes back by half each tick when free look ends', () => {
+    const rig = createCameraRig(params);
+
+    rig.route(bot, { pitch: 0, yaw: -1 }, true);
+    expect(rig.headYaw(1)).toBeCloseTo(1);
+    rig.route(bot, { pitch: 0, yaw: 0 }, false);
+    expect(rig.headYaw(1)).toBeCloseTo(0.5);
+    rig.route(bot, { pitch: 0, yaw: 0 }, false);
+    expect(rig.headYaw(1)).toBeCloseTo(0.25);
+  });
+
+  test('the eye elevation follows the aim half way each tick', () => {
+    const rig = createCameraRig(params);
+
+    rig.route(bot, { pitch: 0, yaw: 0 }, false);
+    expect(rig.eyeElevation(1)).toBeCloseTo(0.2);
+    rig.route({ ...bot, pitch: 0.6 }, { pitch: 0, yaw: 0 }, false);
+    expect(rig.eyeElevation(1)).toBeCloseTo(0.4);
+  });
+
+  test('the orbit camera takes the mouse and the bot gets none', () => {
+    const rig = createCameraRig(params);
+    const shell = { id: 9, kind: 'other', pitch: 0 } as const;
+
+    expect(rig.route(shell, { pitch: 0.1, yaw: 0.3 }, false)).toEqual({
+      pitch: 0,
+      yaw: 0
+    });
+    expect(rig.orbit.yaw).toBeCloseTo(-0.3);
+    expect(rig.orbit.elevation).toBeCloseTo(-0.1);
+    // A new projectile starts again from the level view.
+    rig.route({ ...shell, id: 10 }, { pitch: 0, yaw: 0 }, false);
+    expect(rig.orbit).toEqual({ elevation: 0, yaw: 0 });
+  });
+
+  test('the third-person fraction moves at cameraSpeed per second and stops at 0 and 1', () => {
+    const rig = createCameraRig(params);
+
+    expect(rig.advance(1, false)).toBe(1);
+    expect(rig.advance(0.05, true)).toBeCloseTo(0.5);
+    expect(rig.advance(1, true)).toBe(0);
+    expect(rig.advance(0.02, false)).toBeCloseTo(0.2);
+  });
+});

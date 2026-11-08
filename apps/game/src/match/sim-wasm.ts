@@ -199,12 +199,38 @@ export const loadSimWasm = async (bytes: BufferSource) => {
       return new Uint8Array(memory.buffer.slice(pointer, pointer + length));
     };
 
+    /**
+     * The camera's pull-in ray (`botzin_sim_cast_ray`, Torque coordinates): the fraction `t` of the segment from
+     * `(x0, y0, z0)` to `(x1, y1, z1)` at the first terrain or static surface, or `-1` for a miss. It allocates
+     * nothing and changes nothing.
+     */
+    const castRay = (
+      x0: number,
+      y0: number,
+      z0: number,
+      x1: number,
+      y1: number,
+      z1: number
+    ) => must('botzin_sim_cast_ray', handle, x0, y0, z0, x1, y1, z1);
+
+    /** One component of the unit normal at the surface `castRay` hits for the same segment (`axis` 0, 1, 2). */
+    const castRayNormal = (
+      x0: number,
+      y0: number,
+      z0: number,
+      x1: number,
+      y1: number,
+      z1: number,
+      axis: number
+    ) =>
+      must('botzin_sim_cast_ray_normal', handle, x0, y0, z0, x1, y1, z1, axis);
+
     /** Releases the match. The session must not be used afterwards. */
     const free = () => {
       invoke('botzin_sim_free', handle);
     };
 
-    return { free, snapshot, tick, tickMs };
+    return { castRay, castRayNormal, free, snapshot, tick, tickMs };
   };
 
   /** Starts a local match; the session it returns owns the module's handle until `free`. */

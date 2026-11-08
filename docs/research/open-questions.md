@@ -27,3 +27,9 @@ in `engine-version.md`. Q4 (no scripts beyond the 160 embedded DSOs) is in `scri
 ## Assets
 
 - **Q11. What is the `.mv` payload?** Answered (T-013): a `BitStream` of `Actor` position/rotation keys and script strings, read by `Movie::addActor` (`bin:0x499ca0`) and `Actor::readKeys` (`bin:0x4736a0`); decoded to the last byte for all 11 files. Layout, timing and the ambient dirigible in `research/asset-formats.md` (`.mv`). `.fnf` is answered too.
+
+## Camera and controls (T-151)
+
+- **Q-T151a. The sim's yaw and pitch signs are the opposite of the original's `Move`.** The original: positive yaw turns right, positive pitch looks down (`camera.md`, "Mouse yaw and pitch"); the sim: yaw counter-clockwise, pitch up (`player_physics.rs` `look`, `flight.rs` `aim_vector`). The shell negates the deltas (`CameraRig.route`). A sim-wide change would move the movement vector, the muzzle, `player_cast` and the golden hashes; needs its own task and parity check against a captured turn.
+- **Q-T151b. What the blimp key (`q`, mouse 2) does in the engine, and whether first person (`e`) switches the camera.** Both flags go only into the `Move`; no camera reader was found (`camera.md`).
+- **Q-T151c. The orbit's start orientation, the `cameraRotOffset` field and the 800 ms `Player` focus after `StartFire`** are `HYPOTHESIS` (`camera.md`); a Proton capture of the projectile camera would settle them.
