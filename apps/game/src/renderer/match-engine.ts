@@ -38,6 +38,7 @@ import type { GameBus } from '../shell/game-bus.ts';
 
 import { createMatchAudio } from '../audio/match-audio.ts';
 import { DEBUG_BUILD } from '../debug/debug-build.ts';
+import { ADDITIVE_LAYER } from '../effects/additive-pass.ts';
 import {
   EFFECT_WEAPON,
   loadSingleCannonEffects,
@@ -744,6 +745,11 @@ export const createMatchEngine = async ({
   // SingleCannon's projectile, explosion, debris, splash and shake (T-150). Optional: a checkout without the converted
   // shapes and particle textures keeps the plain projectile ball and no explosion.
   const loadedEffects = await loadSingleCannonEffects({
+    additive: {
+      layer: ADDITIVE_LAYER,
+      setActive: pipeline.setAdditiveActive,
+      setEnabled: pipeline.setExactAdditive
+    },
     castRay: rayCast,
     ktx,
     lighting,

@@ -17,6 +17,7 @@ import {
 
 import type { SceneLighting } from './scene-lighting.ts';
 
+import { createAdditivePass } from '../effects/additive-pass.ts';
 import { FEATURES } from './features/index.ts';
 import { createStageList, type Stage, STAGE_SLOTS } from './pipeline-stages.ts';
 
@@ -69,6 +70,15 @@ export const createMatchPipeline = ({
 }) => {
   const sceneFeature = FEATURES.scene.create({ camera, scene }, preset.render);
   const scenePass = sceneFeature.scenePass;
+  // The additive particles' exact 8-bit accumulation (ADR 0022): composited onto the scene stage's colour while on.
+  const additive = createAdditivePass({
+    camera,
+    samples: preset.render.msaaSamples,
+    scene,
+    scenePass
+  });
+  // Off until the effects move their additive layers in (`singlecannon-effects.ts`), so a match without them pays nothing.
+  let exactAdditive = false;
 
   const context: StageContext = { camera, lighting, scenePass };
   const outputFeature = FEATURES.output.create(
@@ -83,7 +93,15 @@ export const createMatchPipeline = ({
   // The output stage is explicit: `outputColorTransform = false` leaves the tone mapping and the encode to the
   // `output` stage, so a stage in the `display` slot sees display-referred values.
   pipeline.outputColorTransform = false;
-  stages.add(sceneFeature.stage);
+  stages.add({
+    ...sceneFeature.stage,
+    /** The scene pass, with the additive particles composited onto it while the exact accumulation is on. */
+    build: () => {
+      const color = sceneFeature.stage.build();
+
+      return exactAdditive ? additive.composite(color) : color;
+    }
+  });
   stages.add(outputFeature.stage);
 
   /** Rebuilds the output node from the enabled stages and tells the pipeline to compile it again. */
@@ -127,12 +145,22 @@ export const createMatchPipeline = ({
     /** Frees the pass target, the pipeline quad and the stage nodes. */
     dispose: () => {
       pipeline.dispose();
+      additive.dispose();
       sceneFeature.dispose();
       outputFeature.dispose();
     },
     /** Draws the frame: the scene pass, the enabled stages, the output transform. Into the current render target. */
     render: () => {
       pipeline.render();
+    },
+    /** Whether any additive particle is alive this frame; the accumulation pass is skipped while none is (ADR 0022). */
+    setAdditiveActive: additive.setActive,
+    /** Turns the additive particles' exact accumulation on or off (ADR 0022) and rebuilds the graph. */
+    setExactAdditive: (enabled: boolean) => {
+      if (enabled !== exactAdditive) {
+        exactAdditive = enabled;
+        rebuild();
+      }
     },
     /**
      * Dev inspector only: changes the `output` stage's tone mapping and output colour space, and rebuilds the graph.

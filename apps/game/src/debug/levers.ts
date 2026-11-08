@@ -73,6 +73,7 @@ export const installLevers = async ({
     registry.bind(effectsLevers, {
       debris: cell(effectsParams, 'debris'),
       encodedAdditive: cell(effectsParams, 'encodedAdditive'),
+      exactAdditive: cell(effectsParams, 'exactAdditive'),
       lightGain: cell(effectsParams, 'lightGain'),
       particles: cell(effectsParams, 'particles'),
       shakeScale: cell(effectsParams, 'shakeScale'),

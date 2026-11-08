@@ -448,3 +448,5 @@ blue-edged glow, its edge a little whiter); re-blessed once (`a10/bless.log`). `
 in the tree, and passed in `classic-2.log`). `test:e2e` 165 ok, exit 0 (`a10/e2e.log`). `bun test src/effects` 76 pass,
 `src/renderer/features` and pipeline 13 pass. Completion line (`a10/completion.log`): format 0, typecheck 0, test 0;
 lint failed only on a markdown label in this entry (`[depth]`), fixed afterwards and the file re-linted clean.
+
+- **Orchestrator review of attempt 10 (2026-11-08): landed (ADR 0022), item 3 still open at 4/6 moments.** By `validation.md`'s rule, 250, 700 and 1000 ms pass on pixels and 3200 ms on area; 1400 ms (83.7%, +7.5%) and 2000 ms (89.9%, -5.5%) fail. The orchestrator re-ran lint, typecheck and `pnpm --filter @botzin/game test` (508 pass) on the tree. Logs read: `a10` Classic 10/10 after the row-1 re-bless (viewed `a10/row1-before-after.png` per the worker's note), e2e 165 ok. GPU cost on the real GPU is the orchestrator's to measure (recipe in `docs/mail/T-154.md`), with T-158.

@@ -1,6 +1,6 @@
 # 0021. Additive particles add their encoded colour to the linear scene target
 
-- **Status:** Accepted (re-architect, T-154 attempt 4, 2026-11-08)
+- **Status:** Superseded by [0022](0022-exact-additive-particle-accumulation.md) (T-154 attempt 10, 2026-11-08); was Accepted (re-architect, T-154 attempt 4, 2026-11-08)
 - **Date:** 2026-11-08
 
 ## Context

@@ -17,6 +17,10 @@ export const effectsLevers = defineLevers(
       cite: 'docs/research/sky-water.md "Framebuffer space": the original adds particle colours in an 8-bit sRGB-encoded framebuffer (`particleEngine.cc:972` GL_SRC_ALPHA, GL_ONE); flag off sums linear light as three.js does (ADR 0021, T-154)',
       flag: true
     },
+    exactAdditive: {
+      cite: 'ADR 0022: the additive particles accumulate their encoded colours in their own target and are composited as min(1, E(scene) + S), the original framebuffer add (`bin:0x509bad` GL_SRC_ALPHA, GL_ONE); flag off draws them in the scene with the `encodedAdditive` approximation (T-154)',
+      flag: true
+    },
     lightGain: {
       cite: 'HYPOTHESIS: the original gives the light a colour and a radius (`lightColor`, `lightRadius`) and installs it as a GL light; its intensity scale is not recovered',
       number: [3, 0, 20, 0.5]

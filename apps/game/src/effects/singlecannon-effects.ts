@@ -148,11 +148,22 @@ const loadParticleTexture = (name: string) =>
 
 /** Loads the effects: the Rust emitters, the textures and the three shapes; the failure is a value. */
 export const loadSingleCannonEffects = async ({
+  additive,
   castRay,
   ktx,
   lighting,
   wasm
 }: {
+  /**
+   * The exact additive accumulation (ADR 0022): the camera layer the additive particle layers draw on while it is on,
+   * and the switch of the pipeline's composite. Without it the layers draw in the scene pass (ADR 0021's encoded sum).
+   */
+  readonly additive?: {
+    readonly layer: number;
+    /** Tells the pass whether any additive particle is alive this frame (it is skipped while none is). */
+    readonly setActive: (alive: boolean) => void;
+    readonly setEnabled: (enabled: boolean) => void;
+  };
   readonly castRay: RayCast;
   readonly ktx: KTX2Loader;
   readonly lighting: SceneLighting;
@@ -205,6 +216,22 @@ export const loadSingleCannonEffects = async ({
   const white = whiteTexture();
   const group = new Group();
   const layers = new Map<string, ParticleLayer>();
+  /** The additive layers' meshes, which move to the exact accumulation's camera layer while it is on (ADR 0022). */
+  const additiveMeshes: Mesh[] = [];
+  /** Whether the additive layers draw in the exact accumulation's scene. */
+  let exactOn = false;
+
+  /** Moves the additive layers to the exact accumulation's layer or back to the scene pass's, and switches the composite. */
+  const applyExact = (on: boolean) => {
+    if (additive === undefined || on === exactOn) {
+      return;
+    }
+    exactOn = on;
+    for (const mesh of additiveMeshes) {
+      mesh.layers.set(on ? additive.layer : 0);
+    }
+    additive.setEnabled(on);
+  };
 
   group.name = 'singleCannonEffects';
 
@@ -235,6 +262,9 @@ export const loadSingleCannonEffects = async ({
 
     layers.set(name, layer);
     group.add(layer.mesh);
+    if (!particle.useInverseAlpha) {
+      additiveMeshes.push(layer.mesh);
+    }
   }
 
   const random = createRandom();
@@ -652,7 +682,9 @@ export const loadSingleCannonEffects = async ({
 
   /** The frame's whole milliseconds (`(U32)(dt * 1000)`). */
   const advance = (deltaMs: number) => {
-    encodedAdditive.value = effectsParams.encodedAdditive ? 1 : 0;
+    applyExact(effectsParams.exactAdditive);
+    // The exact accumulation sums the encoded colours as they are; the approximation follows its own lever.
+    encodedAdditive.value = exactOn || effectsParams.encodedAdditive ? 1 : 0;
     const ms = Math.max(0, Math.trunc(deltaMs));
 
     if (ms === 0) {
@@ -849,10 +881,18 @@ export const loadSingleCannonEffects = async ({
       break;
     }
 
+    let additiveAlive = 0;
+
     for (const layer of layerList) {
       layer.mesh.visible = effectsParams.particles || layer.count() === 0;
-      layer.upload();
+
+      const drawn = layer.upload();
+
+      if (additiveMeshes.includes(layer.mesh)) {
+        additiveAlive += drawn;
+      }
     }
+    additive?.setActive(exactOn && additiveAlive > 0);
 
     splashes.write(splashPositions, splashUvs, splashColours);
     for (const attribute of splashAttributes) {
