@@ -24,6 +24,8 @@ Diagnose before changing anything:
 - **Step 3:** find out whether client 2 misses because of the game (for example the scripted aim or the turn after T-152's sign change, T-151's routing of look to the turn client, or the second bot per player from T-144) or because of the geometry the check assumes. Compare with the original's rule wherever the game is involved.
 - **Step 5:** find out whether the match end is wrong in the sim against `score.rs` and the original's rules (T-144, `docs/research/match-rules.md`), or whether the check's tick budget or HUD lookup predates T-144 and T-141.
 
+- **Approved check change (orchestrator, 2026-11-08): four bots.** The evidence moved: `requirements.md` "Match size" is now two players with two bots each, and T-159 ported `?bots=` (`gamelobby.cs:168-183`). `apps/game/e2e/mvp.ts`: `BOTS_PER_PLAYER = 2`; both pages open `?match&bots=2...`; step 1 also requires 4 bots in each page's first trace entry (both bots exist from the match start, `game.cs:537`); step 7's local restart opens `?match&bots=2&debug`. Typecheck, lint and format pass; not yet run. The worker never edits this file.
+
 ## Questions
 
 Proposed edits to `apps/game/e2e/mvp.ts` (a worker may not edit it; the orchestrator approves them). The game follows the ported rules in both steps.

@@ -34,6 +34,9 @@ export type MvpStep = {
 
 const BOOT_TIMEOUT_MS = 90_000;
 const JOIN_TIMEOUT_MS = 120_000;
+/** Bots per player in the MVP match (`requirements.md` "Match size"; `?bots=`, T-159). */
+const BOTS_PER_PLAYER = 2;
+
 // T-153 (orchestrator-approved): T-144's round limit ends a no-kill match at about tick 30 236-32 394, past 720 s.
 const PLAY_TIMEOUT_MS = 1_200_000;
 const POLL_MS = 250;
@@ -231,7 +234,7 @@ const playMatch = async (
 ) => {
   const credentials = createRoomCredentials();
   // T-153 (orchestrator-approved): `aim=enemy` aims each shot at the other bot; a neutral 10-tick shot cannot reach it.
-  const page = `${url}?match&debug&script=fire&aim=enemy&shots=${String(SHOTS)}&idle=${String(IDLE_TURNS)}&lag=${String(LAG_MS)}&relay=${encodeURIComponent(relayUrl)}${formatRoomFragment(credentials)}`;
+  const page = `${url}?match&bots=${String(BOTS_PER_PLAYER)}&debug&script=fire&aim=enemy&shots=${String(SHOTS)}&idle=${String(IDLE_TURNS)}&lag=${String(LAG_MS)}&relay=${encodeURIComponent(relayUrl)}${formatRoomFragment(credentials)}`;
   const browsers = [
     createBrowser({ launchArgs }),
     createBrowser({ launchArgs })
@@ -353,6 +356,11 @@ const playMatch = async (
       ) ===
       JSON.stringify(at(pb, finalStats[1]?.tick ?? 0)?.b.map((bot) => bot[0]));
     const clientCount = at(pa, finalStats[0]?.tick ?? 0)?.c.length;
+    // T-153 (orchestrator-approved, 2026-11-08): the MVP match is two players with two bots each (requirements.md
+    // "Match size"); both bots of a client exist from the match start (`game.cs:537`, T-159).
+    const startBots = [pa, pb].map(
+      (page) => page.trace.get(Math.min(...page.trace.keys()))?.b.length
+    );
 
     add(
       1,
@@ -366,8 +374,9 @@ const playMatch = async (
         at(pb, finalStats[1]?.tick ?? 0)?.c.length === 2 &&
         probe > 0 &&
         hashesA[probe - 1]?.hash === hashesB[probe - 1]?.hash &&
-        entitiesAgree,
-      `clients ${JSON.stringify(infos.map((info) => info?.client))} over ${JSON.stringify(infos.map((info) => info?.transport))}, client count ${String(clientCount)}, hash at tick ${String(probe)} ${String(hashesA[probe - 1]?.hash)} / ${String(hashesB[probe - 1]?.hash)}, same entity ids ${String(entitiesAgree)}`
+        entitiesAgree &&
+        startBots.every((count) => count === 2 * BOTS_PER_PLAYER),
+      `clients ${JSON.stringify(infos.map((info) => info?.client))} over ${JSON.stringify(infos.map((info) => info?.transport))}, client count ${String(clientCount)}, bots at the start ${JSON.stringify(startBots)} (want ${String(2 * BOTS_PER_PLAYER)}), hash at tick ${String(probe)} ${String(hashesA[probe - 1]?.hash)} / ${String(hashesB[probe - 1]?.hash)}, same entity ids ${String(entitiesAgree)}`
     );
 
     // Step 2: `turn.rs` `next_turn`/`start_turn`/`end_turn`: consecutive starts are `turnTime + turnEnd + turnStart` apart
@@ -763,7 +772,10 @@ export const memoryStep = async (
   };
 
   try {
-    await browser.run(['open', `${url}?match&debug`]);
+    await browser.run([
+      'open',
+      `${url}?match&bots=${String(BOTS_PER_PLAYER)}&debug`
+    ]);
     await waitFor(
       browser,
       "window.botzin?.resources !== undefined && document.querySelector('[data-testid=hud-status]')?.textContent === 'ready'",
