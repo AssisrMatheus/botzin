@@ -33,3 +33,8 @@ in `engine-version.md`. Q4 (no scripts beyond the 160 embedded DSOs) is in `scri
 - **Q-T151a. RESOLVED (T-152).** The sim takes `Move` yaw and pitch in the original's signs (positive yaw right, positive pitch down): `player_physics.rs` `look` subtracts them from the stored counter-clockwise heading and up-positive elevation; the shell negation is gone (`camera.md`, "Mouse yaw and pitch").
 - **Q-T151b. What the blimp key (`q`, mouse 2) does in the engine, and whether first person (`e`) switches the camera.** Both flags go only into the `Move`; no camera reader was found (`camera.md`).
 - **Q-T151c. The orbit's start orientation, the `cameraRotOffset` field and the 800 ms `Player` focus after `StartFire`** are `HYPOTHESIS` (`camera.md`); a Proton capture of the projectile camera would settle them.
+
+## Performance (T-158)
+
+- **Q-T158a. (asked 2026-11-08) The 12 ms frame rule against a stall in Chrome's WebGPU presentation.** On the owner's host (RTX 3070, Linux, Chrome), a bare WebGPU clear loop with no game code stalls 25-34 ms every ~1.1 s; WebGL2 and a plain rAF loop do not. The port's own stall has the same period, and the main thread is idle during it. Should the real-GPU check (T-158 item 4, MVP stop condition 3) exclude the stall the bare baseline also shows, run on another host or Chrome build, or stay as written? And is its 1 MB/s heap bound measured on the production build (2.49 MB/s) or the dev build (12.55 MB/s)? Evidence: `tasks/open/T-158-frame-stalls-and-allocation.md` Notes, "real-GPU isolation".
+  - **Owner, 2026-11-08:** noted; the stall is skipped for now, MVP features first. The heap bound is measured on a production build.
