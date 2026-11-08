@@ -89,6 +89,17 @@ pub struct MatchSettings {
     pub players_per_client: u8,
     /// Wind on (`$Game::Wind`).
     pub wind_enabled: bool,
+    /// The room the match is played in, `$Server::MissionType` (T-156): 1 NOVICE, 2 ADVANCED, 3 PRO
+    /// (`script:base/client/ui/mainMenuGui.gui:30,47,64`, `base/main.cs:436-438`). It sets the trajectory-aid ceiling and the
+    /// content generation (`script:base/server/game.cs:414-416`, `server/server.cs:27-35`). A setup without it is a
+    /// NOVICE match (owner decision 2026-11-07).
+    #[serde(default = "default_mission_type")]
+    pub mission_type: u8,
+}
+
+/// NOVICE, the room a setup without `missionType` plays in.
+const fn default_mission_type() -> u8 {
+    1
 }
 
 /// `$Game::RunStage`.

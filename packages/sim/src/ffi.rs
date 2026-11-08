@@ -133,6 +133,8 @@ struct Run {
     stats_words: Vec<u32>,
     /// `(tick, hash low, hash high)` words, written by [`botzin_net_hashes`].
     hash_words: Vec<u32>,
+    /// The trajectory aid's samples, written by [`botzin_sim_trajectory`] (`crate::trajectory`).
+    path: Vec<f32>,
 }
 
 /// The handle the shell holds: a failure code, and the match when it started.
@@ -235,6 +237,7 @@ fn build(content: &[u8], terrain: &[u8], setup: &[u8], shapes: &[u8]) -> Result<
         outgoing: Vec::new(),
         stats_words: Vec::new(),
         hash_words: Vec::new(),
+        path: Vec::with_capacity(crate::trajectory::MAX_SAMPLES * crate::trajectory::SAMPLE_FLOATS),
     };
 
     run.collect(&events);
@@ -749,6 +752,21 @@ impl Session {
             .unwrap_or(0.0)
     }
 
+    /// Traces the trajectory aid's path for the turn client's bot into the session's buffer (`crate::trajectory`) and
+    /// returns the number of samples, 0 when the aid draws nothing or for a failed session. The buffer holds
+    /// `crate::trajectory::SAMPLE_FLOATS` floats per sample; it is the aid's view of the state and changes nothing.
+    pub fn trajectory(&mut self) -> usize {
+        self.run.as_mut().map_or(0, |run| {
+            crate::trajectory::trace_path(&run.content, &run.state, &run.world, &mut run.path)
+        })
+    }
+
+    /// The samples of the last [`Self::trajectory`] call.
+    #[must_use]
+    pub fn trajectory_samples(&self) -> &[f32] {
+        self.run.as_ref().map_or(&[], |run| run.path.as_slice())
+    }
+
     /// Milliseconds per tick of the content, 0 for a failed session.
     #[must_use]
     pub fn tick_ms(&self) -> u32 {
@@ -977,6 +995,38 @@ pub unsafe extern "C" fn botzin_sim_snapshot_len(handle: *mut c_void) -> usize {
 pub unsafe extern "C" fn botzin_sim_tick(handle: *mut c_void) -> u32 {
     // SAFETY: forwarded from this function's contract.
     unsafe { session(handle) }.map_or(0, |found| found.state().map_or(0, |state| state.tick))
+}
+
+/// Traces the trajectory aid (`GuiTrajectoryHud`, T-156) for the turn client's bot and returns the number of samples
+/// (0 when it draws nothing); read them with [`botzin_sim_trajectory_ptr`]. Read-only: it changes no match state.
+///
+/// # Safety
+/// `handle` must be null or a live handle from [`botzin_sim_create`] or [`botzin_net_create`].
+#[expect(
+    unsafe_code,
+    reason = "`no_mangle` keeps the export name stable for the shell (FFI boundary)"
+)]
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn botzin_sim_trajectory(handle: *mut c_void) -> u32 {
+    // SAFETY: forwarded from this function's contract.
+    unsafe { session(handle) }.map_or(0, |found| u32::try_from(found.trajectory()).unwrap_or(0))
+}
+
+/// The address of the samples [`botzin_sim_trajectory`] wrote (`x, y, z, fraction, dx, dy, dz, 0` per sample), or null
+/// for a null handle.
+///
+/// # Safety
+/// `handle` must be null or a live handle from [`botzin_sim_create`] or [`botzin_net_create`].
+#[expect(
+    unsafe_code,
+    reason = "`no_mangle` keeps the export name stable for the shell (FFI boundary)"
+)]
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn botzin_sim_trajectory_ptr(handle: *mut c_void) -> *const f32 {
+    // SAFETY: forwarded from this function's contract.
+    unsafe { session(handle) }.map_or(core::ptr::null(), |found| {
+        found.trajectory_samples().as_ptr()
+    })
 }
 
 /// Returns the milliseconds per tick of the content (`ruleset.tickMs`), or 0 for a failed session.

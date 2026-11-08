@@ -15,6 +15,7 @@
 
 pub mod access;
 pub mod action;
+pub mod aim;
 pub mod ballistics;
 mod collide;
 pub mod damage;
@@ -50,6 +51,7 @@ pub mod statics_world;
 pub mod terrain_world;
 pub mod tick;
 mod trace;
+pub mod trajectory;
 pub mod turn;
 pub mod world;
 

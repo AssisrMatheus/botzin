@@ -111,7 +111,10 @@ const ENVIRONMENT_OWNERS = [
   // T-150: SingleCannon's particle layers (one per emitter datablock, `ParticleEmitter::renderObject` sets no fog) and the
   // water splash rings (`Splash::render`, no fog), each a node material with its own TSL colour graph.
   ...Object.keys(EMITTERS).map((name) => `particles:${name}`),
-  'splash'
+  'splash',
+  // T-156 (orchestrator-approved, 2026-11-08): the trajectory aid, drawn by the HUD control `GuiTrajectoryHud`
+  // (`bin:0x4e7830`), not a world object; one instanced node material with its own TSL graph.
+  'trajectoryAid'
 ];
 
 /** Entries that break the rule: not a node material, or a colour that is not a TSL node. */

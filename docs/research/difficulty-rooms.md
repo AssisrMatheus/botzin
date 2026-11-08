@@ -74,3 +74,35 @@ NOVICE is 1.0 for every bot (`base` is already 1). Only Bot01 is in the MVP, so 
 In the MVP: row 1 (ceiling per room, 1.0 / 0.5 / 0.0 for Bot01), row 2 (path fraction, item 3), row 4 (existing `T` cycle), row 7 (generation 1 filter: no effect on
 Bot01 / SingleCannon / `world_1`, which are G1; the filter matters only when more content is added). Out of MVP scope: rows 3, 5, 6, 8-12.
 The "Any"/no-room default of the original is `baseTraj = 0` and generation 0 (everything allowed); the owner chose NOVICE instead.
+
+## GuiTrajectoryHud, recovered (T-156 item 3)
+
+Not stock Torque: neither `vendor/Torque-Marble-Blast-Gold` nor `vendor/tge14` has a `TrajectoryHud` (searched for the class name, no hit). Binary:
+`work/unpacked/botzin.patch.exe`, Ghidra 12.1.2 through REA. `FUN_004e7830` (the name `onRender` is a `HYPOTHESIS`), constants read with `read_bytes`:
+`0x722090` is the float 0.05, `0x721020` the float 0.032 (`TickSec`), `0x7228a8` the double -9.81, `0x71c838` the float 0.1, `0x71c7cc` the float 2.0.
+
+What it computes, with the sim's port in `packages/sim/src/trajectory.rs` (the same ordered list is that file's module doc):
+
+1. Preconditions: the connection controls a player (`DAT_009b397c` cast to `GameConnection`, `+0x348` cast to a shape) whose mounted image 0 (`ShapeBase +0x32c`,
+   `FUN_004d1850`/`FUN_004d1870`) has a projectile (`image +0xec8`) that is ballistic (`projectile +0x354`, `HYPOTHESIS` on the name), and a power (`image +0x340`,
+   `FUN_004d1920`; `ShapeBase +0x744` when that is 0, `HYPOTHESIS`: the last power) of at least 0.1 (`0x4e790c..0x4e7934`). A second flag byte (`image +0x34`, `0x4e78ee`) also
+   hides it; not identified, not modelled.
+2. Start `getMuzzlePoint(0) - getMuzzleVector(0) * 0.05`, velocity `muzzleVector * (muzzleVelocity * power)` (`0x4e7961..0x4e79c3`): the shot of `shootFrom` without the shooter's velocity.
+3. Up to `lifetime` ticks (`projectile +0x368`) of the projectile's own tick: the mission-area jump to `lifetime - 32`, gravity `gravityMod * -9.81 * 0.032`, wind `windMod * wind * 0.032`, drag
+   `v -= v * drag * 0.032` (`projectile +0x6c`, 0.1 as in the sim's `DRAG`), move `0.032` (`0x4e7a4a..0x4e7d3a`). It is the order of `ballistic_tick`, so the sim's own flight and the aid are one stepper.
+4. A step is stored as a drawn sample when its chord from the previous sample exceeds 5 (first), 10 (second and third), then 20 units; 80 samples at most; each keeps the cumulative chord length and the velocity
+   (`0x4e7d45..0x4e7de5`).
+5. A segment cast (`Container::castRay`, mask `0x801400d`, the projectile's) from the old to the new position, the shooter disabled for the first 7 steps; a hit past the arming ticks (`projectile +0x36c`) adds
+   the chord to the hit point to the total and ends the path (`0x4e7e2f`, `0x4e8229..0x4e826f`). A hit before arming bounces in the original (`0x4e7e3b..0x4e8080`); not ported, as in the sim's shot
+   (`SingleCannon` has `armingDelay 0`).
+6. Drawing (`0x4e8329..0x4e8540`): depth test off, blend `SRC_ALPHA, ONE_MINUS_SRC_ALPHA`, white; for each sample in order, stop at the first whose `cumulative / total` is above `maxpercent`
+   (`0x4e83d3..0x4e83e0`, "how far along the path"), else draw a quad of half-extent 1 world unit (`FUN_004e7310`, argument 1.0) textured with `reticlebitmap` (`reticle.png`, 32 x 32,
+   a green ring). The quad is in the local X-Z plane of the orientation `FUN_005a4820` builds from the sample's normalised velocity (`HYPOTHESIS`: stock `createOrientFromDir`): a disc across the flight.
+   `reticleSpot.png` is drawn only when `maxpercent > 1` (never).
+
+Not modelled: water drag and buoyancy a step box adds when it overlaps a water or zone object (`0x4e7aaa..0x4e7adf`; a container callback at `0x4e7140` for which Ghidra has no function; HYPOTHESIS: it
+sets the water coverage that the stock `ShapeBase::updateContainer` computes). `world_1`'s shots end at the water surface, which the cast hits.
+
+Toggle: `T` cycles `$pref::TrajectoryMode` (row 4): mode 1 hides the aid (`TrajectoryHud.visible = 0`, `default.bind.cs:353-356`); the port reads `controls.view().trajectoryMode`.
+Port: the path is the sim's (`botzin_sim_trajectory`, `HudView.maxTrajectory` for the ceiling); `apps/game/src/renderer/trajectory-aid.ts` draws it as one instanced draw call whose vertex shader orients and places
+each dot; levers `trajectoryAid.*` (`trajectory-aid-params.ts`). Test: `match/trajectory-flight.test.ts` (every sample is a position of the shell the sim then flies, distance 0).

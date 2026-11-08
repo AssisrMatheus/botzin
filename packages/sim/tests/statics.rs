@@ -109,6 +109,7 @@ fn start(pack: &ContentPack, world: &dyn WorldQuery, seed: [u32; 2]) -> Check<Ma
             turn_time_ms: 15_000,
             players_per_client: 1,
             wind_enabled: true,
+            mission_type: 1,
         },
         seed,
     };

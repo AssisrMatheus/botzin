@@ -28,7 +28,7 @@ const GUI_FONT_URL =
   /^\/gui-font\/((?:Arial_14|Ozone_(?:14|24|38)|Pixel_Ex_New_(?:10|19)|04B_03_8)(?:\.\d)?\.(?:json|png))$/;
 // T-141: the HUD's original images (`work/converted/client/ui/hud`, copied from the install; local only).
 const HUD_IMAGE_URL =
-  /^\/hud\/((?:top|bottom|powerbar|equilibrioprogress|radar_base|compass)\.png|weapons\/[a-z0-9]+_d\.png)$/;
+  /^\/hud\/((?:top|bottom|powerbar|equilibrioprogress|radar_base|compass|reticle|reticleSpot)\.png|weapons\/[a-z0-9]+_d\.png)$/;
 const HUD_IMAGE_DIR = `${ROOT}work/converted/client/ui/hud`;
 const GUI_FONT_DIR = `${ROOT}work/converted/client/ui/cache`;
 const WEAPON_MODELS = `${ROOT}work/converted/data/shapes/weapons`;

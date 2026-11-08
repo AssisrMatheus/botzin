@@ -22,6 +22,12 @@ export type NetStats = {
   readonly tick: number;
 };
 
+/** Floats per sample of the trajectory aid's path (`SAMPLE_FLOATS` in `packages/sim/src/trajectory.rs`). */
+export const PATH_SAMPLE_FLOATS = 8;
+
+/** The most samples the aid keeps (`MAX_SAMPLES` in `packages/sim/src/trajectory.rs`). */
+export const PATH_MAX_SAMPLES = 80;
+
 /** The step code that means "cannot advance yet", which is not a failure. */
 const STALLED = 10;
 
@@ -225,12 +231,55 @@ export const loadSimWasm = async (bytes: BufferSource) => {
     ) =>
       must('botzin_sim_cast_ray_normal', handle, x0, y0, z0, x1, y1, z1, axis);
 
+    /** The module's view of the aid's samples, kept while linear memory keeps the same buffer and address. */
+    let pathView: Float32Array | undefined;
+
+    /**
+     * Traces the trajectory aid's path for the turn client's bot (`botzin_sim_trajectory`, `GuiTrajectoryHud`, T-156) and
+     * copies its samples into `target` (`x, y, z, fraction, dx, dy, dz, 0` per sample, 8 floats). Returns the number
+     * of samples, 0 when the aid draws nothing. It changes no match state, and allocates nothing once `target` is sized
+     * for the original's 80 samples (the view over linear memory is kept until memory grows).
+     */
+    const trajectory = (target: Float32Array) => {
+      const count = must('botzin_sim_trajectory', handle);
+
+      if (count === 0) {
+        return 0;
+      }
+
+      const pointer = must('botzin_sim_trajectory_ptr', handle);
+      const floats = Math.min(count * PATH_SAMPLE_FLOATS, target.length);
+
+      if (
+        pathView?.buffer !== memory.buffer ||
+        pathView.byteOffset !== pointer
+      ) {
+        pathView = new Float32Array(
+          memory.buffer,
+          pointer,
+          PATH_MAX_SAMPLES * PATH_SAMPLE_FLOATS
+        );
+      }
+
+      target.set(pathView.subarray(0, floats));
+
+      return Math.floor(floats / PATH_SAMPLE_FLOATS);
+    };
+
     /** Releases the match. The session must not be used afterwards. */
     const free = () => {
       invoke('botzin_sim_free', handle);
     };
 
-    return { castRay, castRayNormal, free, snapshot, tick, tickMs };
+    return {
+      castRay,
+      castRayNormal,
+      free,
+      snapshot,
+      tick,
+      tickMs,
+      trajectory
+    };
   };
 
   /** Starts a local match; the session it returns owns the module's handle until `free`. */

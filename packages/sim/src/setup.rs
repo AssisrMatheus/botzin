@@ -266,6 +266,11 @@ fn validate(
             "playersPerClient is not between 1 and the ruleset maximum",
         ));
     }
+    // `$Server::MissionType` is a room 1 to 3 (`script:base/client/ui/mainMenuGui.gui:30,47,64`); the G2 room (888) and
+    // the menu's `"Any"` are not rooms of the MVP (`docs/research/difficulty-rooms.md`).
+    if !crate::aim::is_room(config.settings.mission_type) {
+        return Err(SimError::Setup("missionType is not a room (1, 2 or 3)"));
+    }
     if !rules
         .turn_time
         .options_ms
@@ -306,6 +311,45 @@ fn validate(
         }
     }
     Ok(())
+}
+
+/// The clients as the server keeps them after reading each profile: only the bots and items of `$Server::Generation`
+/// stay (`script:base/server/clientConnection.cs:116 "if ($Server::Generation == 0.0 || %item.generation ==
+/// $Server::Generation)"`, the generation of the room, [`crate::aim::server_generation`]). Dropped items are not an
+/// error, as in the original. A client whose selected bot is dropped has no bot type to play (`HYPOTHESIS`: the original
+/// leaves `numBotTypes` 0 and the match cannot start for it), so that setup is refused.
+fn generation_filtered(
+    content: &ContentPack,
+    config: &MatchConfig,
+    clients: &[ClientSetup],
+) -> Result<Vec<ClientSetup>, SimError> {
+    let generation = crate::aim::server_generation(config.settings.mission_type);
+    let allowed = |item_generation: u8| generation == 0 || item_generation == generation;
+
+    clients
+        .iter()
+        .map(|client| {
+            let bot = content
+                .bots
+                .get(&client.bot_def)
+                .ok_or_else(|| SimError::UnknownBot(client.bot_def.clone()))?;
+
+            if !allowed(bot.generation) {
+                return Err(SimError::Setup(
+                    "a client's bot is not of the room's generation",
+                ));
+            }
+            let mut kept = client.clone();
+
+            kept.items.retain(|item| {
+                content
+                    .weapons
+                    .get(item)
+                    .is_some_and(|weapon| allowed(weapon.generation))
+            });
+            Ok(kept)
+        })
+        .collect()
 }
 
 /// The state at mission load: lobby stage, no bots yet, limits computed from the client count
@@ -413,6 +457,7 @@ pub fn start_match(
     clients: &[ClientSetup],
 ) -> Result<(MatchState, Vec<TickEvent>), SimError> {
     validate(content, config, clients)?;
+    let clients = &generation_filtered(content, config, clients)?;
     let rules = &content.ruleset;
     let mut rng_state = RngState {
         seed: config.seed,

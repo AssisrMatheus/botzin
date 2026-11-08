@@ -33,7 +33,8 @@ import { createSocket } from 'node:dgram';
 // `--mode allocation` runs only the T-158 steady-state allocation checks (`allocation.ts`) against the dev server, for quick
 // reruns; the full `dev` pass includes them too.
 // `--mode bots` runs only the T-159 two-bots-per-player relay match (`bots.ts`); `both` includes it.
-// Usage: bun run e2e/run.ts [--mode preview|debug|dev|both|net|relay|inspector|levers|mvp|effects|allocation|bots] [--browser PATH] [--shot DIR]
+// `--mode difficulty` runs only the T-156 room checks (`difficulty.ts`) against the dev server: the ceiling each room gives, the aid drawn up to it, and a frame per room under `work/t-156/` (or `--shot DIR`).
+// Usage: bun run e2e/run.ts [--mode preview|debug|dev|both|net|relay|inspector|levers|mvp|effects|allocation|bots|difficulty] [--browser PATH] [--shot DIR]
 import { existsSync } from 'node:fs';
 import { resolve as resolvePath } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -47,6 +48,7 @@ import { botsChecks } from './bots.ts';
 import { createBrowser } from './browser.ts';
 import { cameraFollowChecks } from './camera-follow.ts';
 import { cameraChecks, cameraProductionChecks } from './camera.ts';
+import { aidPlacementChecks, difficultyChecks } from './difficulty.ts';
 import { effectsChecks } from './effects.ts';
 import {
   inspectorChecks,
@@ -897,6 +899,31 @@ const runMode = async (mode: 'debug' | 'dev' | 'preview') => {
             await effectsBrowser.run(['close']).catch(() => undefined);
           }
 
+          // T-156: the three rooms' trajectory ceilings and the aid, in a session of its own.
+          const difficultyBrowser = createBrowser({
+            launchArgs:
+              executablePath === undefined
+                ? []
+                : ['--executable-path', executablePath]
+          });
+
+          try {
+            checks.push(
+              ...(await difficultyChecks(
+                difficultyBrowser,
+                server.url,
+                arg('shot')
+              )),
+              ...(await aidPlacementChecks(
+                difficultyBrowser,
+                server.url,
+                arg('shot')
+              ))
+            );
+          } finally {
+            await difficultyBrowser.run(['close']).catch(() => undefined);
+          }
+
           // T-158: the steady state's allocation, in a session of its own.
           const allocationBrowser = createBrowser({
             launchArgs:
@@ -1306,6 +1333,35 @@ const main = async () => {
         lines: checks.map(
           (check) =>
             `${check.ok ? 'ok  ' : 'FAIL'} [effects] ${check.name}: ${check.detail}`
+        ),
+        ok: checks.every((check) => check.ok)
+      };
+    } finally {
+      await browser.run(['close']).catch(() => undefined);
+      server.stop();
+    }
+  }
+
+  if (requested === 'difficulty') {
+    const server = await startServer('dev');
+    const executablePath = arg('browser') ?? process.env.BOTZIN_CHROMIUM;
+    const browser = createBrowser({
+      launchArgs:
+        executablePath === undefined
+          ? []
+          : ['--executable-path', executablePath]
+    });
+
+    try {
+      const checks = [
+        ...(await difficultyChecks(browser, server.url, arg('shot'))),
+        ...(await aidPlacementChecks(browser, server.url, arg('shot')))
+      ];
+
+      return {
+        lines: checks.map(
+          (check) =>
+            `${check.ok ? 'ok  ' : 'FAIL'} [difficulty] ${check.name}: ${check.detail}`
         ),
         ok: checks.every((check) => check.ok)
       };

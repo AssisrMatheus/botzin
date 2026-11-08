@@ -27,6 +27,7 @@ import {
   Scene,
   SphereGeometry,
   type Texture,
+  TextureLoader,
   UnsignedByteType,
   Vector3,
   type WebGPURenderer
@@ -116,6 +117,13 @@ import { createNameplates } from './nameplate.ts';
 import { createMatchPipeline } from './pipeline.ts';
 import { bindRenderer } from './renderer-binding.ts';
 import { DETAIL_VIEWPORT_WIDTH } from './static-detail.ts';
+import { trajectoryAidParams } from './trajectory-aid-params.ts';
+import {
+  MAX_SAMPLES as AID_MAX_SAMPLES,
+  SAMPLE_FLOATS as AID_SAMPLE_FLOATS,
+  createTrajectoryAid,
+  effectiveCeiling
+} from './trajectory-aid.ts';
 import { animationSeconds } from './water-clock.ts';
 import { createWebGpuRenderer } from './webgpu.ts';
 import { createWindArrow, type WindArrow } from './wind-arrow.ts';
@@ -728,6 +736,28 @@ export const createMatchEngine = async ({
     scene.add(loadedEffects.group);
   }
 
+  // The trajectory aid (`GuiTrajectoryHud`, T-156): the dots along the turn client's predicted shot, up to the room's ceiling.
+  // Optional: the original's `reticle.png` comes from the dev server only (INV-ORIGINALS-002), so a production build or a
+  // checkout without the converted HUD images draws none.
+  const aid = import.meta.env.DEV
+    ? await new TextureLoader()
+        .loadAsync('/__dev/hud/reticle.png')
+        .then((map) => createTrajectoryAid({ map }))
+        .catch((error: unknown) => {
+          log.warn('trajectory aid not loaded', {
+            message: error instanceof Error ? error.message : String(error)
+          });
+
+          return undefined;
+        })
+    : undefined;
+  /** The aid's path of the latest tick, filled by the module (80 samples of 8 floats). */
+  const aidPath = new Float32Array(AID_MAX_SAMPLES * AID_SAMPLE_FLOATS);
+
+  if (aid !== undefined) {
+    scene.add(aid.mesh);
+  }
+
   /** What the rig reads of a snapshot: the followed entity and, for a bot, its aim elevation. */
   const rigTarget = (snapshot: RenderSnapshot) => {
     const id = snapshot.camera.follow;
@@ -798,6 +828,16 @@ export const createMatchEngine = async ({
   const onTick = (report: TickReport) => {
     sound.handleTick(report);
     effects?.onTick(report.snapshot, report.events);
+    if (aid !== undefined) {
+      aid.upload(
+        aidPath,
+        (session ?? netSession)?.trajectory(aidPath) ?? 0,
+        effectiveCeiling(
+          report.snapshot.hud.maxTrajectory,
+          trajectoryAidParams.ceilingOverride
+        )
+      );
+    }
     bus.dispatch({
       match: toMatchHud(report, bus.getState().match),
       type: 'match/update'
@@ -1341,6 +1381,8 @@ export const createMatchEngine = async ({
   const draw = (snapshot: RenderSnapshot) => {
     place(snapshot);
     effects?.render();
+    // `$pref::TrajectoryMode` 1 hides the aid (`script:base/client/default.bind.cs:353-356`).
+    aid?.update(controls.view().trajectoryMode !== 1);
     frameCamera(snapshot);
     const detailHeight =
       viewport.deviceWidth > 0
@@ -1766,6 +1808,7 @@ export const createMatchEngine = async ({
     environment.dispose();
     sceneObjects.dispose();
     effects?.dispose();
+    aid?.dispose();
     terrainLightmap.dispose();
     detailTexture.dispose();
     ktx.dispose();
@@ -2308,10 +2351,42 @@ export const createMatchEngine = async ({
       sceneTime: (seconds: null | number) => {
         sceneObjects.hold(seconds ?? undefined);
       },
+      /**
+       * Where a Torque point lands on the drawn frame, in normalised device coordinates (`x` right, `y` up, both -1 to 1),
+       * and whether it is in front of the camera (T-156 placement check; the camera is the one of the last drawn frame).
+       */
+      screenOf: (x: number, y: number, z: number) => {
+        camera.updateMatrixWorld();
+        const point = new Vector3(x, z, -y).project(camera);
+
+        return { front: point.z < 1, x: point.x, y: point.y };
+      },
       /** The latest snapshot the renderer drew from. */
       snapshot: () => latest,
       /** The mission statics as the scene built them: shape, placement and the detail level drawn now (T-097). */
-      statics: () => statics.describe()
+      statics: () => statics.describe(),
+      /** The trajectory aid as drawn now (T-156): the dots shown, whether the mesh is visible; `null` without it. */
+      trajectoryAid: () =>
+        aid === undefined
+          ? null
+          : {
+              dots: aid.count(),
+              positions: aid.positions(),
+              visible: aid.mesh.visible
+            },
+      /** The wind arrow's last pose (T-157): the wind in the camera frame, and the arrow's columns; `null` without the shape. */
+      windArrowPose: () => {
+        const last = windArrow?.last();
+
+        return last === undefined
+          ? null
+          : {
+              direction: last.direction,
+              x: [...last.axes.x],
+              y: [...last.axes.y],
+              z: [...last.axes.z]
+            };
+      }
     },
     /** Test seam behind `?debug` for a match over the network: the module's counters and confirmed hashes. */
     net: {

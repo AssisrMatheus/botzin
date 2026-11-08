@@ -62,15 +62,15 @@ pub const DELETE_WAIT_MS: u32 = 500;
 
 /// The projectile object's velocity drag coefficient (object `+0x68c`). `HYPOTHESIS` for its source: it reads
 /// `0.1` in all 8 golden shots, including the 215-tick arc, so it is taken as a constant.
-const DRAG: f32 = 0.1;
+pub(crate) const DRAG: f32 = 0.1;
 /// Object `+0x690`, subtracted from the gravity term; reads `0` in all 8 golden shots.
-const GRAVITY_REDUCTION: f32 = 0.0;
+pub(crate) const GRAVITY_REDUCTION: f32 = 0.0;
 /// Object `+0x6ac`, the gravity scale; reads `1` in all 8 golden shots.
-const GRAVITY_SCALE: f32 = 1.0;
+pub(crate) const GRAVITY_SCALE: f32 = 1.0;
 
 /// How far behind the muzzle point a projectile starts (`script:base/server/weapon.cs:127 "VectorScale(%front,
 /// -0.05)"`).
-const START_BACK: f32 = 0.05;
+pub(crate) const START_BACK: f32 = 0.05;
 
 /// The muzzle vector for a body heading `yaw` and aim elevation `pitch` (radians): Torque's yaw 0 faces +Y and
 /// turns counter-clockwise; the golden aims `(0, cos p, sin p)` at yaw 0 (`work/traces/t-054-golden-2`, aim
@@ -171,7 +171,7 @@ pub struct BallisticFlight;
 /// "%wind = VectorScale(%dir, %ST)"`). `VectorScale` multiplies in `f32` and returns a `"%g"` string, which the engine
 /// parses into the sky's vector (`bin:0x60b100`, sky `+0xed8`); the golden traces' winds are exactly such values
 /// (T-086 (d)).
-fn wind_vector(wind: &WindState) -> Vec3 {
+pub(crate) fn wind_vector(wind: &WindState) -> Vec3 {
     let speed = f32::from(wind.speed);
 
     wind.direction
@@ -180,7 +180,7 @@ fn wind_vector(wind: &WindState) -> Vec3 {
 
 /// The `MissionArea` as the projectile tick reads it: signed integer rectangle plus the lower z plane
 /// (`bin:0x497b60`). The mission file stores whole numbers (`Area = "-232 -480 384 384"`).
-fn mission_bounds(area: &MissionArea) -> MissionBounds {
+pub(crate) fn mission_bounds(area: &MissionArea) -> MissionBounds {
     /// A mission-file whole number as the engine's `i32`.
     #[expect(
         clippy::cast_possible_truncation,
@@ -449,17 +449,17 @@ fn tick_projectile(
 }
 
 /// The transient projectile cast combines static world geometry and enabled player boxes.
-struct ProjectileWorld<'a> {
+pub(crate) struct ProjectileWorld<'a> {
     /// Static geometry.
-    world: &'a dyn WorldQuery,
+    pub(crate) world: &'a dyn WorldQuery,
     /// Match state for player positions.
-    state: &'a MatchState,
+    pub(crate) state: &'a MatchState,
     /// Player definitions.
-    content: &'a botzin_game_schema::content::ContentPack,
+    pub(crate) content: &'a botzin_game_schema::content::ContentPack,
     /// Source is disabled during casts until the original clears it at tick 8 (`bin:0x4b5a90`).
-    owner: Option<u32>,
+    pub(crate) owner: Option<u32>,
     /// Player selected by the latest cast.
-    hit: Cell<Option<u32>>,
+    pub(crate) hit: Cell<Option<u32>>,
 }
 
 impl WorldQuery for ProjectileWorld<'_> {

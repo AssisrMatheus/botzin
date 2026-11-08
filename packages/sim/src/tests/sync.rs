@@ -48,7 +48,10 @@ use crate::world::{FlatWorld, MissionAreaWorld, WorldQuery};
 /// with `fieldItems.maxItems` 0, so no item spawns, gives `0xd2c8_f244_0573_b2b6`, not the T-144 hash: the new fields alone move
 /// it), and `respawnItems` now adds an item at the end of every turn until four exist, so the final state holds items
 /// too. No bot touches an item in this match (they never move), so no damage or score changed.
-const GOLDEN_HASH_10000: u64 = 0x9fda_a816_110a_a2fe;
+/// Repinned by T-156: `MatchSettings.missionType` (the room, one byte, 1 in this match) is hashed. Checked by running the
+/// scripted match with the field `skip_serializing`: it gives the previous hash `0x9fda_a816_110a_a2fe` again, so no
+/// simulated value changed.
+const GOLDEN_HASH_10000: u64 = 0x5bf8_9b9f_ea8e_e463;
 
 /// A stepper that, on chosen turns, kills the other client's bot when the shot lands: the stand-in for T-047's
 /// damage, deterministic and stateless.

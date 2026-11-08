@@ -990,6 +990,14 @@
       "description": "Lobby options.",
       "type": "object",
       "properties": {
+        "missionType": {
+          "description": "The room the match is played in, `$Server::MissionType` (T-156): 1 NOVICE, 2 ADVANCED, 3 PRO\n(`script:base/client/ui/mainMenuGui.gui:30,47,64`, `base/main.cs:436-438`). It sets the trajectory-aid ceiling and the\ncontent generation (`script:base/server/game.cs:414-416`, `server/server.cs:27-35`). A setup without it is a\nNOVICE match (owner decision 2026-11-07).",
+          "type": "integer",
+          "format": "uint8",
+          "default": 1,
+          "maximum": 255,
+          "minimum": 0
+        },
         "playersPerClient": {
           "description": "Bots per client (`$Game::PlayersPerClient`).",
           "type": "integer",

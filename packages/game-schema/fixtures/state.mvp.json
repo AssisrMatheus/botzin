@@ -244,6 +244,7 @@
   },
   "schemaVersion": 1,
   "settings": {
+    "missionType": 1,
     "playersPerClient": 1,
     "turnTimeMs": 15000,
     "windEnabled": true

@@ -211,6 +211,15 @@ fn camera(view: &View<'_>) -> CameraView {
     }
 }
 
+/// `TrajectoryHud.maxpercent` of `client_id` as the client's `float` field holds it.
+#[expect(
+    clippy::cast_possible_truncation,
+    reason = "the ceiling is a script double between 0 and 1; the engine field is an f32"
+)]
+fn max_trajectory_view(content: &ContentPack, state: &MatchState, client_id: u8) -> f32 {
+    crate::aim::max_trajectory(content, state, client_id) as f32
+}
+
 /// The HUD values: turn phase and clock, the active bot's charge and ammunition, and the scoreboard.
 fn hud(view: &View<'_>) -> HudView {
     let state = view.curr;
@@ -260,9 +269,9 @@ fn hud(view: &View<'_>) -> HudView {
         wind_speed: state.wind.speed,
         wind_direction: state.wind.direction,
         power: active_bot.map_or(0.0, |current| current.image.power),
-        // `HYPOTHESIS` (not recovered): `SetMaxTrajectory` depends on the IQ attribute; the sim does not
-        // compute it yet, so the HUD value is 0.
-        max_trajectory: 0.0,
+        // `SetMaxTrajectory` of the turn client (`script:base/server/game.cs:425-432`, `crate::aim`): the room's `baseTraj`
+        // plus the client's `IQMod - 1`. A client keeps one value for the whole match; the HUD shows the turn client's.
+        max_trajectory: active.map_or(0.0, |id| max_trajectory_view(content, state, id)),
         ammo,
         clients: state
             .clients

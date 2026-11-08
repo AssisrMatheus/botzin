@@ -119,6 +119,7 @@ impl Fixture {
                 turn_time_ms: 15_000,
                 players_per_client: 1,
                 wind_enabled: true,
+                mission_type: 1,
             },
             seed: [31, 32],
         };

@@ -4,6 +4,7 @@
 mod action_thread;
 mod body_action;
 mod delete;
+mod difficulty;
 mod ffi;
 mod field_items;
 mod harness;

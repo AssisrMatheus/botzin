@@ -11,6 +11,7 @@ import type { MatchEngine } from '../renderer/match-engine.ts';
 
 import { DEBUG_BUILD } from '../debug/debug-build.ts';
 import { chooseBotsPerPlayer, parseBotsPerPlayer } from '../match/bot-count.ts';
+import { chooseDifficulty, parseDifficulty } from '../match/difficulty.ts';
 import { WebGpuUnavailableError } from '../renderer/webgpu-error.ts';
 import { createGameBus } from './game-bus.ts';
 import { Hud } from './Hud.tsx';
@@ -50,6 +51,7 @@ export const Game = () => {
 
     const params = new URLSearchParams(location.search);
     chooseBotsPerPlayer(parseBotsPerPlayer(params.get('bots')));
+    chooseDifficulty(parseDifficulty(params.get('difficulty')));
     const stopTracking = trackViewport(stageElement, bus);
     let disposed = false;
     let stopEngine: (() => void) | undefined;

@@ -7,6 +7,10 @@ import { createLogger } from '@botzin/log/logger';
 
 import { effectsLevers, effectsParams } from '../effects/effects-params.ts';
 import { cameraLevers, cameraParams } from '../renderer/camera-params.ts';
+import {
+  trajectoryAidLevers,
+  trajectoryAidParams
+} from '../renderer/trajectory-aid-params.ts';
 import { createTestState, testLevers } from './test-levers.ts';
 
 const log = createLogger().scope('levers');
@@ -73,6 +77,13 @@ export const installLevers = async ({
       shakeScale: cell(effectsParams, 'shakeScale'),
       shapes: cell(effectsParams, 'shapes'),
       trail: cell(effectsParams, 'trail')
+    }),
+    // T-156: the trajectory aid; the aid reads `trajectoryAidParams` each frame.
+    registry.bind(trajectoryAidLevers, {
+      ceilingOverride: cell(trajectoryAidParams, 'ceilingOverride'),
+      halfSize: cell(trajectoryAidParams, 'halfSize'),
+      opacity: cell(trajectoryAidParams, 'opacity'),
+      show: cell(trajectoryAidParams, 'show')
     })
   ];
 
