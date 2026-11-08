@@ -33,16 +33,18 @@ Project memory for people and agents. Code says _how_; these pages say _what_ an
 
 ## Contents
 
-| Path                                         | Holds                                                    |
-| -------------------------------------------- | -------------------------------------------------------- |
-| [`requirements.md`](requirements.md)         | Goals, non-goals, risks                                  |
-| [`invariants/`](invariants/index.md)         | The owner's decisions. Agents never change them          |
-| [`glossary.md`](glossary.md)                 | Shared vocabulary: Torque terms and Botzin's PT/EN terms |
-| [`progress.md`](progress.md)                 | Status per goal and milestone                            |
-| [`architecture/`](architecture/index.md)     | How the repository and the port are built                |
-| [`best-practices/`](best-practices/index.md) | How code is written here                                 |
-| [`adr/`](adr/index.md)                       | Decisions and why they were made                         |
-| [`research/`](research/index.md)             | Findings about the original game, with evidence          |
-| [`tasks/`](tasks/index.md)                   | One file per unit of work                                |
-| [`handoff/`](handoff/index.md)               | End-of-session notes                                     |
-| [`mail/`](mail/index.md)                     | Agent inboxes: per-task `T-NNN.md` and `orchestrator.md` |
+| Path                                         | Holds                                                     |
+| -------------------------------------------- | --------------------------------------------------------- |
+| [`requirements.md`](requirements.md)         | Goals, non-goals, risks                                   |
+| [`invariants/`](invariants/index.md)         | The owner's decisions. Agents never change them           |
+| [`glossary.md`](glossary.md)                 | Shared vocabulary: Torque terms and Botzin's PT/EN terms  |
+| [`progress.md`](progress.md)                 | Status per goal and milestone                             |
+| [`architecture/`](architecture/index.md)     | How the repository and the port are built                 |
+| [`best-practices/`](best-practices/index.md) | How code is written here                                  |
+| [`adr/`](adr/index.md)                       | Decisions and why they were made                          |
+| [`research/`](research/index.md)             | Findings about the original game, with evidence           |
+| [`fonts/`](fonts/index.md)                   | Fonts of the original's text and where the port gets them |
+| [`upscaling/`](upscaling/index.md)           | Upscaling surveys: UI and HUD art, textures               |
+| [`tasks/`](tasks/index.md)                   | One file per unit of work                                 |
+| [`handoff/`](handoff/index.md)               | End-of-session notes                                      |
+| [`mail/`](mail/index.md)                     | Agent inboxes: per-task `T-NNN.md` and `orchestrator.md`  |
