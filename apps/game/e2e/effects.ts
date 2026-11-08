@@ -55,6 +55,13 @@ type Run = {
   maxProjectileMeshes: number;
   maxShockwaveMeshes: number;
   pools: Pools;
+  projectileMaterials: {
+    additive: boolean;
+    depthWrite: boolean;
+    mapped: boolean;
+    name: string;
+    transparent: boolean;
+  }[];
   resources: Record<string, unknown>;
 };
 
@@ -80,7 +87,7 @@ const CHUNK = 25;
 const START = `(() => {
   window.__fx = {
     equipped: [], explosionEvents: 0, finished: false, maxDebris: 0, maxDebrisMeshes: 0, maxExplosionLight: 0,
-    maxExplosions: 0, maxParticles: 0, maxProjectileLight: 0, maxProjectileMeshes: 0, maxShockwaveMeshes: 0,
+    maxExplosions: 0, maxParticles: 0, maxProjectileLight: 0, maxProjectileMeshes: 0, projectileMaterials: [], maxShockwaveMeshes: 0,
     quiet: 0, seen: [], step: 0
   };
   return true;
@@ -111,6 +118,7 @@ const CHUNK_CODE = `(async () => {
     out.maxParticles = Math.max(out.maxParticles, d.particles);
     out.maxProjectileLight = Math.max(out.maxProjectileLight, d.projectileLightRadius);
     out.maxProjectileMeshes = Math.max(out.maxProjectileMeshes, d.projectileMeshes);
+    if (d.projectileMaterials.length >= 2 && out.projectileMaterials.length === 0) out.projectileMaterials = d.projectileMaterials;
     out.maxShockwaveMeshes = Math.max(out.maxShockwaveMeshes, d.shockwaveMeshes);
     const empty = d.explosions === 0 && d.debris === 0 && d.particles === 0 && d.splashes === 0 && d.shakes === 0 && d.projectileShapes === 0;
     out.quiet = out.explosionEvents >= 1 && empty ? out.quiet + 1 : 0;
@@ -186,6 +194,23 @@ export const effectsChecks = async (browser: Browser, url: string) => {
       light: first.maxProjectileLight,
       meshes: first.maxProjectileMeshes
     })
+  );
+  const lenz = first.projectileMaterials.find((m) => m.name === 'lenz');
+  const blue = first.projectileMaterials.find((m) => m.name === 'blue');
+
+  add(
+    'effects: the projectile materials follow projectile.dts: lenz is textured, additive, translucent and writes no depth; blue is textured, opaque and writes depth (T-154)',
+    lenz !== undefined &&
+      blue !== undefined &&
+      lenz.mapped &&
+      lenz.additive &&
+      lenz.transparent &&
+      !lenz.depthWrite &&
+      blue.mapped &&
+      !blue.additive &&
+      !blue.transparent &&
+      blue.depthWrite,
+    JSON.stringify(first.projectileMaterials)
   );
   add(
     'effects: the explosion is drawn: the shockwave, the main explosion and its two sub-explosions, 4 or more debris, particles and the explosion light (radius from 6 to 3)',

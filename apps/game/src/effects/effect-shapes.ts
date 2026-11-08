@@ -8,7 +8,7 @@
 // debris uses the shapes' own lighting (`convertNodeMaterials`, kind `dynamic`). The converter's axes are turned half a
 // turn about the vertical to the scene's, as a bot's model is (`match-model.ts`).
 import type { KTX2Loader } from 'three/addons/loaders/KTX2Loader.js';
-import type { AnimationClip, Material, Object3D } from 'three/webgpu';
+import type { AnimationClip, Color, Material, Object3D } from 'three/webgpu';
 
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { clone } from 'three/addons/utils/SkeletonUtils.js';
@@ -19,7 +19,6 @@ import {
   Group,
   Matrix4,
   Mesh,
-  MeshBasicMaterial,
   MeshBasicNodeMaterial,
   NormalBlending,
   Texture
@@ -35,6 +34,31 @@ const flagsOf = (material: Material) => {
   const dts = (material.userData as { dts?: { dtsFlagNames?: string[] } }).dts;
 
   return new Set(dts?.dtsFlagNames ?? []);
+};
+
+/**
+ * The unlit node material of a DTS material (T-154). GLTFLoader makes a `MeshBasicMaterial` of a self-illuminated
+ * material (`KHR_materials_unlit`) but a `MeshStandardMaterial` of the others, so the map and colour are read from
+ * whichever the source is: reading them only from the basic kind dropped the additive lens's texture and drew it as an
+ * opaque white square (T-154).
+ */
+export const unlitEffectMaterial = (source: Material) => {
+  const flags = flagsOf(source);
+  const made = new MeshBasicNodeMaterial();
+  const textured = source as Material & { color?: Color; map?: null | Texture };
+
+  made.map = textured.map ?? null;
+  if (textured.color !== undefined) {
+    made.color.copy(textured.color);
+  }
+  made.colorNode = materialColor;
+  made.transparent = flags.has('translucent') || flags.has('additive');
+  made.depthWrite = !made.transparent;
+  made.blending = flags.has('additive') ? AdditiveBlending : NormalBlending;
+  made.side = source.side;
+  made.name = source.name;
+
+  return made;
 };
 
 /** The `visibility` track of the first object of a clip (`extras.dts.visibility[0].values`), or none. */
@@ -90,20 +114,7 @@ export const loadEffectShape = async ({
       let made = converted.get(source);
 
       if (made === undefined) {
-        const flags = flagsOf(source);
-
-        made = new MeshBasicNodeMaterial();
-        if (source instanceof MeshBasicMaterial) {
-          made.map = source.map;
-          made.color.copy(source.color);
-        }
-        made.colorNode = materialColor;
-        made.transparent = flags.has('translucent') || flags.has('additive');
-        made.depthWrite = !made.transparent;
-        made.blending = flags.has('additive')
-          ? AdditiveBlending
-          : NormalBlending;
-        made.side = source.side;
+        made = unlitEffectMaterial(source);
         converted.set(source, made);
       }
 

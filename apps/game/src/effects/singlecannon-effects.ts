@@ -35,7 +35,7 @@ import {
   MeshBasicNodeMaterial,
   PointLight,
   RepeatWrapping,
-  type Texture,
+  Texture,
   TextureLoader,
   Vector3
 } from 'three/webgpu';
@@ -897,6 +897,34 @@ export const loadSingleCannonEffects = async ({
     return count;
   };
 
+  /** How the first busy projectile's meshes draw (T-154 end-to-end check): blending, transparency, depth write and map. */
+  const projectileMaterialsOf = () => {
+    const out: {
+      additive: boolean;
+      depthWrite: boolean;
+      mapped: boolean;
+      name: string;
+      transparent: boolean;
+    }[] = [];
+    const visual = projectileVisuals.find((candidate) => candidate.busy);
+
+    visual?.holder.traverse((node) => {
+      if (node instanceof Mesh) {
+        const material = (node as Mesh).material as MeshBasicNodeMaterial;
+
+        out.push({
+          additive: material.blending === AdditiveBlending,
+          depthWrite: material.depthWrite,
+          mapped: material.map instanceof Texture,
+          name: material.name,
+          transparent: material.transparent
+        });
+      }
+    });
+
+    return out;
+  };
+
   /** What is drawn now, for the end-to-end check: the visible meshes of each kind and the live pools. */
   const describe = () => ({
     ...stats(),
@@ -908,6 +936,7 @@ export const loadSingleCannonEffects = async ({
       explosionLight.intensity > 0 ? explosionLight.distance : 0,
     projectileLightRadius:
       projectileLight.intensity > 0 ? projectileLight.distance : 0,
+    projectileMaterials: projectileMaterialsOf(),
     projectileMeshes: projectileVisuals.reduce(
       (sum, visual) => sum + (visual.busy ? meshesOf(visual.holder) : 0),
       0
