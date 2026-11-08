@@ -18,7 +18,10 @@ const browserEnvironment = (adapter: boolean) => {
       : '--mute-audio';
   } else {
     // Test browsers never play sound on the host (owner, 2026-11-07); audio checks read the Web Audio graph.
-    env.AGENT_BROWSER_ARGS ??= '--mute-audio';
+    const callerArgs = env.AGENT_BROWSER_ARGS ?? '';
+    env.AGENT_BROWSER_ARGS = callerArgs.includes('--mute-audio')
+      ? callerArgs
+      : [callerArgs, '--mute-audio'].filter(Boolean).join('\n');
   }
 
   return env;
