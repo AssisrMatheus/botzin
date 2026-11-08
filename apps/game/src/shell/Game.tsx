@@ -6,6 +6,7 @@ import type { LeverCommands } from '@botzin/levers/registry';
 import { createLogger } from '@botzin/log/logger';
 import { useEffect, useRef, useState } from 'react';
 
+import type { ScenarioCommands } from '../debug/scenario-command.ts';
 import type { Engine } from '../renderer/engine.ts';
 import type { MatchEngine } from '../renderer/match-engine.ts';
 
@@ -26,6 +27,8 @@ type DebugHandle = (
 ) & {
   /** The lever console commands (T-137), added once the registry is installed. */
   levers?: LeverCommands;
+  /** The scenario console command (T-164), on a match page. */
+  scenario?: ScenarioCommands;
 };
 
 declare global {
@@ -63,6 +66,24 @@ export const Game = () => {
     const boot = async () => {
       try {
         const manualClock = params.get('clock') === 'manual';
+
+        // A scenario (T-164) overrides the match's start and is read before the setup is built. The match exists only in dev,
+        // so the branch, `scenario.ts` and its dev route vanish from production builds.
+        if (import.meta.env.DEV && params.has('match')) {
+          const scenario = await (
+            await import('../match/scenario-load.ts')
+          ).loadScenario(params.get('scenario'));
+
+          if (scenario instanceof Error) {
+            bus.dispatch({
+              message: scenario.message,
+              status: 'error',
+              type: 'renderer/failed'
+            });
+
+            return;
+          }
+        }
         // The match loads the original terrain and the converted bot, so it exists only in dev (INV-ORIGINALS-002);
         // the branch and its imports vanish from production builds.
         const engine =
@@ -130,6 +151,15 @@ export const Game = () => {
                 };
 
           window.botzin = handle;
+
+          if (
+            (import.meta.env.DEV || import.meta.env.MODE === 'debug') &&
+            'match' in engine
+          ) {
+            handle.scenario = (
+              await import('../debug/scenario-command.ts')
+            ).createScenarioCommands(location);
+          }
 
           // The lever registry loads behind the same gate (ADR 0019 Decision 4.2) and joins the handle once ready. The
           // gate is written out here, not read from `DEBUG_BUILD`: esbuild folds a literal condition around the

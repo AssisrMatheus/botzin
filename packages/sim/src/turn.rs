@@ -124,6 +124,13 @@ pub fn next_turn(state: &mut MatchState, ctx: &mut Ctx<'_>, now: SimMs) -> Resul
 
     cancel_clock(&mut state.schedules);
     state.turn.turn_num = state.turn.turn_num.saturating_add(1);
+    // A scenario's wind that holds from this turn on (T-164).
+    if state
+        .scenario_wind
+        .is_some_and(|hold| hold.from_turn > 0 && hold.from_turn == state.turn.turn_num)
+    {
+        update_wind(state, ctx, now)?;
+    }
     tab_clients(state);
     check_game_state(state, ctx, now)?;
     if state.run_stage == RunStage::Over {
@@ -551,6 +558,21 @@ fn restart_bot(
 ///
 /// [`SimError`] when the map is unknown or the deadline overflows.
 pub fn update_wind(state: &mut MatchState, ctx: &mut Ctx<'_>, now: SimMs) -> Result<(), SimError> {
+    // A scenario's held wind (T-164, not a rule of the original) replaces the roll from its turn on and ends the re-rolls.
+    if let Some(hold) = state.scenario_wind
+        && state.turn.turn_num >= hold.from_turn
+    {
+        state.wind = WindState {
+            direction: hold.direction,
+            speed: hold.speed,
+        };
+        state.schedules.wind_change = None;
+        ctx.emit(
+            now,
+            TickEventKind::Game(GameEvent::WindChanged { speed: hold.speed }),
+        );
+        return Ok(());
+    }
     let rules = &ctx.content.ruleset.wind;
     let no_wind = ctx
         .content

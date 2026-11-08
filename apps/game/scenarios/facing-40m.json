@@ -1,0 +1,9 @@
+{
+  "bots": [
+    { "client": 0, "position": [-20, -300], "yaw": -1.5707964 },
+    { "client": 1, "lookAtClient": 0, "position": [20, -300] }
+  ],
+  "round": 3,
+  "turnClient": 0,
+  "wind": { "direction": [1, 0], "speed": 0 }
+}

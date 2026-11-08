@@ -70,6 +70,17 @@
       "description": "`$Game::RunStage`.",
       "$ref": "#/$defs/RunStage"
     },
+    "scenarioWind": {
+      "description": "A dev scenario's held wind (T-164). Absent in every match without a scenario, and then neither serialised nor\nhashed, so the state and its hash are the ported rules' own.",
+      "anyOf": [
+        {
+          "$ref": "#/$defs/WindHold"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
     "schedules": {
       "description": "Pending scheduled events.",
       "$ref": "#/$defs/Schedules"
@@ -1379,6 +1390,37 @@
       },
       "additionalProperties": false,
       "required": ["phase", "turnNum", "roundNum", "clockWarningSent"]
+    },
+    "WindHold": {
+      "description": "A scenario's wind (T-164): not a rule of the original. From turn `from_turn` on (`0`: from the match start) the wind\nis `direction` at `speed` and `updateWind` re-rolls nothing.",
+      "type": "object",
+      "properties": {
+        "direction": {
+          "description": "Unit direction in the XY plane.",
+          "type": "array",
+          "items": {
+            "type": "number",
+            "format": "float"
+          },
+          "maxItems": 3,
+          "minItems": 3
+        },
+        "fromTurn": {
+          "description": "The first `$Game::TurnNum` the wind holds at; before it the ported rolls run.",
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "speed": {
+          "description": "Speed, `0..=255`.",
+          "type": "integer",
+          "format": "uint8",
+          "maximum": 255,
+          "minimum": 0
+        }
+      },
+      "additionalProperties": false,
+      "required": ["direction", "speed", "fromTurn"]
     },
     "WindState": {
       "description": "Wind: a horizontal unit direction times an integer speed (0 when off).",

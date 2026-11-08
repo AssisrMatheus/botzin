@@ -36,7 +36,7 @@ use crate::net::message::{decode_message, encode_message};
 use crate::net::replay::{ReplayHeader, ReplayLimits};
 use crate::net::{Env, NetSession, StepOutcome};
 use crate::render::{View, event_view, render_snapshot};
-use crate::setup::{ClientSetup, MatchConfig, start_match};
+use crate::setup::{ClientSetup, MatchConfig, start_match_with};
 use crate::statics_world::{ShapeLibrary, StaticsWorld};
 use crate::terrain_world::TerrainWorld;
 use crate::tick::{TickBuffers, tick_with};
@@ -99,6 +99,9 @@ struct Setup {
     settings: MatchSettings,
     /// The clients, in connection order.
     clients: Vec<ClientDocument>,
+    /// A dev scenario (T-164): overrides of the starting state. Absent: the ported start.
+    #[serde(default)]
+    scenario: Option<crate::scenario::Scenario>,
 }
 
 /// A running match and everything the exports hand out.
@@ -217,10 +220,13 @@ fn build(content: &[u8], terrain: &[u8], setup: &[u8], shapes: &[u8]) -> Result<
             items: client.items,
         })
         .collect();
-    let (state, events) = start_match(&pack, &world, &config, &clients).map_err(|error| {
-        warn("match did not start", &error.to_string());
-        SETUP_RULE
-    })?;
+    let (state, events) =
+        start_match_with(&pack, &world, &config, &clients, document.scenario.as_ref()).map_err(
+            |error| {
+                warn("match did not start", &error.to_string());
+                SETUP_RULE
+            },
+        )?;
     let mut run = Run {
         index: ContentIndex::from_pack(&pack),
         prev: state.clone(),

@@ -58,6 +58,9 @@ const ENVIRONMENT = {
   '/environment/smoke2.webp': `${ROOT}work/converted/data/shapes/particles/smoke2.webp`,
   '/environment/water2.webp': `${ROOT}work/converted/data/textures/water2.webp`
 };
+// T-164: named match scenarios, `apps/game/scenarios/<name>.json` (`?scenario=<name>`, dev server only).
+const SCENARIO_DIR = `${ROOT}apps/game/scenarios`;
+const SCENARIO_URL = /^\/scenarios\/([\w-]+)\.json$/;
 const TEXTURES = `${ROOT}work/converted/data/terrains`;
 const TEXTURE_URL = /^\/textures\/(\w+)\.(ktx2|webp|png)$/;
 
@@ -84,6 +87,7 @@ const devAssets = () => ({
       const guiFont = GUI_FONT_URL.exec(pathname)?.[1];
       const hudImage = HUD_IMAGE_URL.exec(pathname)?.[1];
       const sound = SOUND_URL.exec(pathname);
+      const scenario = SCENARIO_URL.exec(pathname)?.[1];
       const files = {
         '/bot01.ktx2.glb': BOT_MODEL,
         '/content.json': CONTENT,
@@ -113,6 +117,9 @@ const devAssets = () => ({
         (particle === undefined ? undefined : `${PARTICLE_DIR}/${particle}`) ??
         (guiFont === undefined ? undefined : `${GUI_FONT_DIR}/${guiFont}`) ??
         (hudImage === undefined ? undefined : `${HUD_IMAGE_DIR}/${hudImage}`) ??
+        (scenario === undefined
+          ? undefined
+          : `${SCENARIO_DIR}/${scenario}.json`) ??
         (sound === null
           ? undefined
           : SOUNDS.map((root) => `${root}/${sound[1]}/${sound[2]}`).find(

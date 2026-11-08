@@ -15,6 +15,7 @@ use crate::error::SimError;
 use crate::events::TickEvent;
 use crate::respawn::add_player;
 use crate::rng::{self, Stream};
+use crate::scenario::Scenario;
 use crate::score::{check_game_state, round_limit, score_limit};
 use crate::tick::Ctx;
 use crate::trace;
@@ -441,6 +442,7 @@ fn initial_state(
             usize::try_from(content.field_items.max_items).unwrap_or_default(),
         ),
         next_entity_id: 1,
+        scenario_wind: None,
     })
 }
 
@@ -456,7 +458,40 @@ pub fn start_match(
     config: &MatchConfig,
     clients: &[ClientSetup],
 ) -> Result<(MatchState, Vec<TickEvent>), SimError> {
+    start_match_with(content, world, config, clients, None)
+}
+
+/// [`start_match`] with a dev scenario (T-164, [`crate::scenario`]): the ported start runs first, then the scenario's
+/// values replace what it produced. With `None` this is [`start_match`].
+///
+/// # Errors
+///
+/// [`SimError`] when the setup breaks a lobby rule, names content that does not exist or the scenario is refused.
+pub fn start_match_with(
+    content: &ContentPack,
+    world: &dyn WorldQuery,
+    config: &MatchConfig,
+    clients: &[ClientSetup],
+    scenario: Option<&Scenario>,
+) -> Result<(MatchState, Vec<TickEvent>), SimError> {
+    let seeded;
+    let config = match scenario.and_then(|scenario| scenario.seed) {
+        Some(seed) => {
+            seeded = MatchConfig {
+                seed,
+                ..config.clone()
+            };
+            &seeded
+        }
+        None => config,
+    };
+
     validate(content, config, clients)?;
+    if let Some(scenario) = scenario {
+        let ids: Vec<u8> = clients.iter().map(|client| client.id).collect();
+
+        scenario.validate(&ids)?;
+    }
     let clients = &generation_filtered(content, config, clients)?;
     let rules = &content.ruleset;
     let mut rng_state = RngState {
@@ -488,8 +523,16 @@ pub fn start_match(
     // `checkAllReady` then `onGameRunning`: the stage becomes running, the wind is rolled, the counters are
     // zeroed, `TurnClient` is the last client and `nextTurn` is armed (`game.cs:389` to `:396`).
     state.run_stage = RunStage::Running;
+    // A scenario's wind is in force from here, so the first `updateWind` already reads it (T-164).
+    if let Some(scenario) = scenario {
+        crate::scenario::apply(scenario, content, world, &mut state)?;
+    }
     update_wind(&mut state, &mut ctx, 0)?;
     state.turn.turn_client = u8::try_from(state.playing_order.len().saturating_sub(1)).ok();
+    // The scenario's first turn replaces the ported one after it (T-164).
+    if let Some(scenario) = scenario {
+        crate::scenario::apply_turn(scenario, &mut state)?;
+    }
     state.schedules.next_turn = Some(deadline(0, rules.delays_ms.start)?);
     check_game_state(&mut state, &mut ctx, 0)?;
     trace::info("sim.match", 0, "started", || {

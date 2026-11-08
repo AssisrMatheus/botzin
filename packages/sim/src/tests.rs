@@ -15,6 +15,7 @@ mod match_rules;
 mod movement;
 mod naming;
 mod rules;
+mod scenario;
 mod spawning;
 mod statics;
 mod sync;

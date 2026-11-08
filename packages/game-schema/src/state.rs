@@ -55,6 +55,23 @@ pub struct MatchState {
     pub items: Vec<FieldItemState>,
     /// Next entity id to assign; ids are never reused within a match.
     pub next_entity_id: u32,
+    /// A dev scenario's held wind (T-164). Absent in every match without a scenario, and then neither serialised nor
+    /// hashed, so the state and its hash are the ported rules' own.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub scenario_wind: Option<WindHold>,
+}
+
+/// A scenario's wind (T-164): not a rule of the original. From turn `from_turn` on (`0`: from the match start) the wind
+/// is `direction` at `speed` and `updateWind` re-rolls nothing.
+#[derive(Clone, Copy, Debug, Deserialize, JsonSchema, PartialEq, Serialize)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
+pub struct WindHold {
+    /// Unit direction in the XY plane.
+    pub direction: Vec3,
+    /// Speed, `0..=255`.
+    pub speed: u8,
+    /// The first `$Game::TurnNum` the wind holds at; before it the ported rolls run.
+    pub from_turn: u32,
 }
 
 /// Counter-based random streams: draw `n` of stream `s` is a pure function of `(seed, s, n)`, so a

@@ -44,6 +44,7 @@ pub mod render;
 pub mod respawn;
 pub mod rng;
 pub mod rollback;
+pub mod scenario;
 pub mod score;
 pub mod setup;
 pub mod spawn;
@@ -58,7 +59,7 @@ pub mod world;
 pub use error::SimError;
 pub use events::{TickEvent, TickEventKind};
 pub use hash::state_hash;
-pub use setup::{ClientSetup, MatchConfig, start_match};
+pub use setup::{ClientSetup, MatchConfig, start_match, start_match_with};
 pub use tick::{TickBuffers, tick, tick_with};
 
 #[cfg(test)]

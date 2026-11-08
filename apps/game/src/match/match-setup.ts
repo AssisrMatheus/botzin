@@ -3,6 +3,7 @@
 // simulation validates them against the content (`packages/sim/src/setup.rs`).
 import { chosenBotsPerPlayer } from './bot-count.ts';
 import { chosenMissionType } from './difficulty.ts';
+import { chosenScenario, type Scenario } from './scenario.ts';
 
 /** Matches `Setup` in `packages/sim/src/ffi.rs` (camelCase, no unknown keys). */
 export type MatchSetup = {
@@ -14,6 +15,8 @@ export type MatchSetup = {
     readonly team: number;
   }[];
   readonly mapId: string;
+  /** A dev scenario (T-164): overrides of the starting state; absent in a match without one. */
+  readonly scenario?: Scenario;
   readonly seed: readonly [number, number];
   readonly settings: {
     /** `$Server::MissionType`: 1 NOVICE, 2 ADVANCED, 3 PRO (T-156). */
@@ -38,7 +41,8 @@ export const hotSeatSetup = (
   mapId: string,
   seed: readonly [number, number],
   playersPerClient = chosenBotsPerPlayer(),
-  missionType = chosenMissionType()
+  missionType = chosenMissionType(),
+  scenario = chosenScenario()
 ) =>
   ({
     clients: [
@@ -58,6 +62,7 @@ export const hotSeatSetup = (
       }
     ],
     mapId,
+    ...(scenario === undefined ? {} : { scenario }),
     seed,
     settings: {
       missionType,
