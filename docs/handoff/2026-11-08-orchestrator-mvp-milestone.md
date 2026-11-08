@@ -80,3 +80,15 @@ ms); net heap growth 0.91 to -0.50 MB/s, 62.6-64.9 KB per drawn frame. Fire matc
 first run only. Details in `docs/tasks/done/T-158-frame-stalls-and-allocation.md`. T-158 is done, so all four stop
 conditions hold and no MVP task is open. Recipe for next time: `agent-browser --session <s> --headed` with
 `AGENT_BROWSER_ARGS` `--mute-audio`, `--enable-unsafe-webgpu`, `--ozone-platform=wayland`, `--enable-features=Vulkan`.
+
+## Addendum 2 (same day): three owner-reported fixes
+
+| Task  | Fix                                                                                                                                       | Commit    |
+| ----- | ----------------------------------------------------------------------------------------------------------------------------------------- | --------- |
+| T-166 | Only the turn client's bot takes move input from the first turn (a hot-seat match moved the other team's bot on turn 1)                   | `b300461` |
+| T-167 | The camera holds the impact point until the next turn (about 4 s for SingleCannon), as the original                                       | `6145683` |
+| T-168 | "Get Ready / <name>!" and "Row N of M" at each turn start, "Fim de jogo" at a one-client game's end, in the original's orange Impact font | `9268207` |
+
+Checked together on the combined tree: completion line, `test:e2e` 165/165, `test:classic` 10/10, `test:e2e:mvp` 7/7
+twice (`work/final3-*.log`). Open from these: the orbit camera's orientation after impact and the 7 px horizontal offset
+of the turn messages stay recorded in their task files.
