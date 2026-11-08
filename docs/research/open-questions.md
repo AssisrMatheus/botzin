@@ -38,3 +38,7 @@ in `engine-version.md`. Q4 (no scripts beyond the 160 embedded DSOs) is in `scri
 
 - **Q-T158a. (asked 2026-11-08) The 12 ms frame rule against a stall in Chrome's WebGPU presentation.** On the owner's host (RTX 3070, Linux, Chrome), a bare WebGPU clear loop with no game code stalls 25-34 ms every ~1.1 s; WebGL2 and a plain rAF loop do not. The port's own stall has the same period, and the main thread is idle during it. Should the real-GPU check (T-158 item 4, MVP stop condition 3) exclude the stall the bare baseline also shows, run on another host or Chrome build, or stay as written? And is its 1 MB/s heap bound measured on the production build (2.49 MB/s) or the dev build (12.55 MB/s)? Evidence: `tasks/open/T-158-frame-stalls-and-allocation.md` Notes, "real-GPU isolation".
   - **Owner, 2026-11-08:** noted; the stall is skipped for now, MVP features first. The heap bound is measured on a production build.
+
+## HUD scope
+
+- **Q-HUD1. (2026-11-08) Are the radar, player list and chat part of the MVP HUD?** Owner, 2026-11-08: the radar and the player list are MVP (T-160, T-161); chat is not.

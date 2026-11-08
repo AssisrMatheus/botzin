@@ -74,6 +74,8 @@ Full page: [`docs/architecture/tooling.md`](docs/architecture/tooling.md).
   `CARGO_BUILD_JOBS=4` and no `--release` unless the check needs it. A dev server (`astro dev`, which serves the
   prebuilt WASM and builds none) is light, about 600 MB measured on 2026-11-07, and needs no lock (owner, 2026-11-07).
   A script that starts a dev server, relay or browser stops it before it exits; never leave one running.
+  **Lock order (2026-11-08, after two deadlocks):** a command that needs both locks takes them in one order, heavy
+  first: `flock work/.heavy.lock flock work/.e2e.lock <command>`. Never nest them the other way round.
 - Only one Proton/Wine launch of the original at a time: wrap every launch in `flock work/.proton.lock <command>`
   (it waits for the other launch to finish), and never kill Wine processes you did not start.
 - New tools under `tooling/` are Rust (INV-STRUCTURE-006); existing TypeScript tools stay until a scheduled rewrite.

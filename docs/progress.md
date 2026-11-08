@@ -18,20 +18,18 @@ _Last updated: 2026-11-08_
 
 | State   | Count |
 | ------- | ----- |
-| Open    | 17    |
-| Blocked | 0     |
-| Done    | 143   |
+| Open    | 16    |
+| Blocked | 1     |
+| Done    | 144   |
 
 ## Queued
 
-MVP push (owner, 2026-11-07; `requirements.md` "MVP definition", "Match size": 2 players x 2 bots). Up to three workers within the memory floor. Session handoff: `handoff/2026-11-08-orchestrator-mvp-gaps.md`. Next, after the running tasks: T-156 (NOVICE, ADVANCED and PRO rooms, trajectory aid). T-159 (two bots per player, `?bots=`) is done, T-153 attempt 3 (milestone, moved to four bots by the orchestrator). GPU timing on the real GPU uses Claude in Chrome. T-158 (2/3) waits until the MVP features land (owner, 2026-11-08): its 1.1 s stall is Chrome's WebGPU presentation on this host, noted and skipped; the heap bound is measured on a production build (2.49 MB/s against 1). On hold until the MVP: T-132. Waiting: T-119 (parked by ADR 0017). Parked: T-078, T-104, T-112. Deferred: T-002, T-008, T-010, T-012, T-033, T-036, T-098.
+MVP push (owner, 2026-11-07; `requirements.md` "MVP definition", "Match size": 2 players x 2 bots). Up to three workers within the memory floor. Session handoff: `handoff/2026-11-08-orchestrator-mvp-gaps.md`. Done this session: T-159 (two bots, `?bots=`), T-157 (wind arrow), T-156 (rooms, trajectory aid); T-154 landed in part (particle wind, ADR 0021) and is blocked on item 3. Next, after the running tasks: T-160 (radar) and T-161 (player list), MVP HUD by owner decision 2026-11-08; then T-153 attempt 3 (milestone, moved to four bots by the orchestrator). GPU timing on the real GPU uses Claude in Chrome. T-158 (2/3) waits until the MVP features land (owner, 2026-11-08): its 1.1 s stall is Chrome's WebGPU presentation on this host, noted and skipped; the heap bound is measured on a production build (2.49 MB/s against 1). On hold until the MVP: T-132. Waiting: T-119 (parked by ADR 0017). Parked: T-078, T-104, T-112. Deferred: T-002, T-008, T-010, T-012, T-033, T-036, T-098.
 
 ## Running
 
-| Task                                                            | Worker              | Started    |
-| --------------------------------------------------------------- | ------------------- | ---------- |
-| T-157 attempt 1 (wind arrow as GuiWindHud)                      | re-analyst (Sonnet) | 2026-11-08 |
-| T-154 attempt 3, item 3 (the projectile streak, 95% comparison) | re-analyst (Sonnet) | 2026-11-08 |
+| Task | Worker | Started |
+| ---- | ------ | ------- |
 
 ## Milestones
 
