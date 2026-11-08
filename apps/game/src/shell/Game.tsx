@@ -66,6 +66,7 @@ export const Game = () => {
             ? await (
                 await import('../renderer/match-engine.ts')
               ).createMatchEngine({
+                aim: params.get('aim') === 'enemy',
                 bus,
                 canvas: canvasElement,
                 idle: Number(params.get('idle') ?? 0),

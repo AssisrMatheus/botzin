@@ -155,6 +155,8 @@ const EVENT_TRAIL = 500;
 
 /** What the page's query string asks of the match. */
 export type MatchOptions = {
+  /** `?aim=enemy`: the script turns towards the other bot and brackets its charge (T-153; a test knob). */
+  readonly aim?: boolean;
   readonly bus: GameBus;
   readonly canvas: HTMLCanvasElement;
   /** Own turns the script leaves to the turn clock before it fires (`?idle=`, a test knob; default 0). */
@@ -215,6 +217,7 @@ const placementOf = (content: unknown, mapId: string) => {
 
 /** Creates the match engine; resolves to the failure when anything it needs is missing. */
 export const createMatchEngine = async ({
+  aim = false,
   bus,
   canvas,
   idle = 0,
@@ -837,7 +840,7 @@ export const createMatchEngine = async ({
       controls,
       look: routeLook,
       script: script
-        ? createFireScript({ holdTicks: 10, idleTurns: idle, shots })
+        ? createFireScript({ aim, holdTicks: 10, idleTurns: idle, shots })
         : undefined
     });
 
@@ -1539,6 +1542,7 @@ export const createMatchEngine = async ({
         look: routeLook,
         script: script
           ? createFireScript({
+              aim,
               client: clientId,
               holdTicks: 10,
               idleTurns: idle,

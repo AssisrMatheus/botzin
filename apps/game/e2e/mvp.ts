@@ -34,7 +34,8 @@ export type MvpStep = {
 
 const BOOT_TIMEOUT_MS = 90_000;
 const JOIN_TIMEOUT_MS = 120_000;
-const PLAY_TIMEOUT_MS = 720_000;
+// T-153 (orchestrator-approved): T-144's round limit ends a no-kill match at about tick 30 236-32 394, past 720 s.
+const PLAY_TIMEOUT_MS = 1_200_000;
 const POLL_MS = 250;
 const LAG_MS = 60;
 /** Own turns each client leaves to the turn clock first (step 2), then shots per client (steps 3 to 5). */
@@ -229,7 +230,8 @@ const playMatch = async (
   add: (n: number, name: string, ok: boolean, detail: string) => void
 ) => {
   const credentials = createRoomCredentials();
-  const page = `${url}?match&debug&script=fire&shots=${String(SHOTS)}&idle=${String(IDLE_TURNS)}&lag=${String(LAG_MS)}&relay=${encodeURIComponent(relayUrl)}${formatRoomFragment(credentials)}`;
+  // T-153 (orchestrator-approved): `aim=enemy` aims each shot at the other bot; a neutral 10-tick shot cannot reach it.
+  const page = `${url}?match&debug&script=fire&aim=enemy&shots=${String(SHOTS)}&idle=${String(IDLE_TURNS)}&lag=${String(LAG_MS)}&relay=${encodeURIComponent(relayUrl)}${formatRoomFragment(credentials)}`;
   const browsers = [
     createBrowser({ launchArgs }),
     createBrowser({ launchArgs })
@@ -453,10 +455,13 @@ const playMatch = async (
               event.tick <= explosion.tick + 1
           )
         : [];
+      // T-153 (orchestrator-approved): only damage to a bot other than the shooter's counts as a hit; self-damage
+      // passed this step before.
+      const hits = damages.filter((event) => event.event.botId !== shot.botId);
       const observed = sides.get(shot.botId ?? -1) ?? [];
 
       observed.push(
-        `shot@${String(shot.tick)} flew=${String(flew)} exploded=${String(explosion !== undefined)} damaged=${String(damages.length)}`
+        `shot@${String(shot.tick)} flew=${String(flew)} exploded=${String(explosion !== undefined)} damaged=${String(hits.length)}`
       );
       sides.set(shot.botId ?? -1, observed);
 
