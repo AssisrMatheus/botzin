@@ -48,7 +48,7 @@
       "$ref": "#/$defs/HudView"
     },
     "schemaVersion": {
-      "description": "Version of this schema and of the byte layout (2: bots carry their mounted weapon and image state; 3: and their\nremaining health; 4: and their shape name).",
+      "description": "Version of this schema and of the byte layout (2: bots carry their mounted weapon and image state; 3: and their\nremaining health; 4: and their shape name; 5: and their body action thread).",
       "type": "integer",
       "format": "uint32",
       "minimum": 0
@@ -150,6 +150,28 @@
       "description": "One entity's transforms at the previous and the latest tick.",
       "type": "object",
       "properties": {
+        "bodyBlend": {
+          "description": "Schema v5: how far the thread has blended in from the previous sequence, `0..=1` (`1` when no transition runs).",
+          "type": "number",
+          "format": "float"
+        },
+        "bodyPosition": {
+          "description": "Schema v5: the action thread's position in its sequence, `0..=1`; `0` when `bodySequence` is `null`.",
+          "type": "number",
+          "format": "float"
+        },
+        "bodySequence": {
+          "description": "Schema v5: the shape sequence the bot's action thread plays (`Player` action thread, T-149), an index into the\nshape's sequence list (Bot01: `player.cs:2-26`); `null` for projectiles, field items and a thread with no action yet.",
+          "type": ["integer", "null"],
+          "format": "uint16",
+          "maximum": 65535,
+          "minimum": 0
+        },
+        "bodyTimeScale": {
+          "description": "Schema v5: the action thread's signed time scale; `0` when `bodySequence` is `null`.",
+          "type": "number",
+          "format": "float"
+        },
         "corrected": {
           "description": "A rollback moved this entity this frame; the renderer smooths the jump.",
           "type": "boolean"
@@ -234,7 +256,10 @@
         "opacity",
         "health",
         "maxHealth",
-        "name"
+        "name",
+        "bodyPosition",
+        "bodyTimeScale",
+        "bodyBlend"
       ]
     },
     "EventView": {

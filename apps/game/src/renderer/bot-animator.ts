@@ -12,6 +12,12 @@ import type { ImageThread } from './image-animation.ts';
 import type { BotInstance, WeaponModel } from './match-model.ts';
 
 import {
+  bodySequenceName,
+  bodyThreadPosition,
+  isRootSequence,
+  startsFade
+} from './body-animation.ts';
+import {
   bodySequences,
   imageTimeoutMs,
   imageTimeScale,
@@ -23,6 +29,11 @@ import { torqueNodeMatrices } from './torque-nodes.ts';
 
 /** What the animator reads of one snapshot entity. */
 export type AnimatedEntity = {
+  /** Schema v5: the body action thread (`body-animation.ts`). */
+  readonly bodyBlend: number;
+  readonly bodyPosition: number;
+  readonly bodySequence: null | number;
+  readonly bodyTimeScale: number;
   readonly imageState: ImageStateName | null;
   readonly mountedWeapon: null | string;
 };
@@ -58,6 +69,10 @@ export const createBotAnimator = (bot: BotInstance, content: unknown) => {
   let rootAction: AnimationAction | undefined;
   let armAction: AnimationAction | undefined;
   let lookAction: AnimationAction | undefined;
+  /** The sequence a transition is leaving, held where the thread left it while it fades out (`bodyBlend` below 1). */
+  let fadeAction: AnimationAction | undefined;
+  /** The sim's body sequence index of the last sync, to see when the action changed. */
+  let bodyIndex: null | number = null;
   let armPos = 0.5;
   let lookPos = 0.5;
   /** Whether the action thread plays the root action, which decides which look thread follows the pitch. */
@@ -74,12 +89,22 @@ export const createBotAnimator = (bot: BotInstance, content: unknown) => {
   let pinned: PinnedThreads | undefined;
 
   /** Sets the body's root, arm and `look` threads; a sequence the shape lacks leaves the thread as it was (`setRootThread` fails). */
-  const setBody = (rootWanted: string, armWanted: string) => {
+  const setBody = (rootWanted: string, armWanted: string, fade = false) => {
     const root = rootWanted === rootName ? undefined : bot.clip(rootWanted);
     const arm = armWanted === armName ? undefined : bot.clip(armWanted);
 
     if (root !== undefined) {
-      rootAction?.stop();
+      fadeAction?.stop();
+      fadeAction = undefined;
+
+      if (fade && rootAction !== undefined) {
+        // The old sequence is held where it was left and blended out (`TSThread::transitionToSequence`).
+        fadeAction = rootAction;
+        fadeAction.timeScale = 0;
+      } else {
+        rootAction?.stop();
+      }
+
       rootAction = bot.mixer.clipAction(root).reset().play();
       rootName = rootWanted;
     }
@@ -104,6 +129,48 @@ export const createBotAnimator = (bot: BotInstance, content: unknown) => {
       lookAction.blendMode = AdditiveAnimationBlendMode;
       lookAction.reset().play();
       lookAction.timeScale = 0;
+    }
+  };
+
+  /**
+   * Puts the root thread where the sim's action thread is: scrubbed to its position (the sim decides the timing, as for the
+   * arm thread), with the previous sequence blended out while a transition runs. A bot with no body action plays in real time.
+   */
+  const syncBodyThread = (
+    entity: AnimatedEntity,
+    scrubbed: boolean,
+    alpha: number
+  ) => {
+    if (rootAction === undefined) {
+      return;
+    }
+
+    if (!scrubbed || entity.bodySequence === null) {
+      rootAction.timeScale = scrubbed ? 0 : 1;
+      rootAction.weight = 1;
+
+      return;
+    }
+
+    const duration = rootAction.getClip().duration;
+
+    rootAction.timeScale = 0;
+    rootAction.time =
+      bodyThreadPosition(
+        entity.bodySequence,
+        entity.bodyPosition,
+        entity.bodyTimeScale,
+        duration,
+        alpha
+      ) * duration;
+
+    if (fadeAction !== undefined && entity.bodyBlend < 1) {
+      rootAction.weight = entity.bodyBlend;
+      fadeAction.weight = 1 - entity.bodyBlend;
+    } else {
+      fadeAction?.stop();
+      fadeAction = undefined;
+      rootAction.weight = 1;
     }
   };
 
@@ -155,12 +222,27 @@ export const createBotAnimator = (bot: BotInstance, content: unknown) => {
   };
 
   /** Brings every thread to the entity's weapon, image state and look pitch. */
-  const sync = (entity: AnimatedEntity, pitch: number, model?: WeaponModel) => {
+  const sync = (
+    entity: AnimatedEntity,
+    pitch: number,
+    model?: WeaponModel,
+    alpha = 0
+  ) => {
     const body = bodySequences(entity.mountedWeapon);
-    const root = pinned?.rootSequence ?? body.root;
+    const named =
+      pinned === undefined ? bodySequenceName(entity.bodySequence) : undefined;
+    const root = pinned?.rootSequence ?? named ?? body.root;
+    const fade =
+      pinned === undefined &&
+      startsFade(bodyIndex, entity.bodySequence, entity.bodyBlend);
 
-    onRootAction = root === body.root;
-    setBody(root, body.arm);
+    onRootAction =
+      pinned === undefined
+        ? isRootSequence(entity.bodySequence)
+        : root === body.root;
+    setBody(root, body.arm, fade);
+    bodyIndex = entity.bodySequence;
+    syncBodyThread(entity, named !== undefined, alpha);
     syncWeapon(entity.mountedWeapon, model);
 
     const moving = pinned?.imageState === 'moving';
@@ -217,6 +299,10 @@ export const createBotAnimator = (bot: BotInstance, content: unknown) => {
     }
 
     holdPinned();
+
+    if (pinned === undefined) {
+      bot.mixer.update(0);
+    }
   };
 
   /** Puts the pinned threads at their positions and poses the meshes there (dev pose only). */
@@ -271,6 +357,8 @@ export const createBotAnimator = (bot: BotInstance, content: unknown) => {
   const active = () => ({
     armClip: armName ?? null,
     armPosition: armPos,
+    bodySequence: bodyIndex,
+    fading: fadeAction !== undefined,
     imageClip: imageClip ?? null,
     imagePosition:
       imageAction === undefined

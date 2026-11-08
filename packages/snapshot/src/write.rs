@@ -5,8 +5,8 @@ use botzin_game_schema::snapshot::{EntityKind, EntityView, Pose, RenderSnapshot}
 use crate::error::WriteError;
 use crate::index::ContentIndex;
 use crate::layout::{
-    ENTITY_STRIDE, FLAG_CORRECTED, HEADER_LEN, IMAGE_STATES, KINDS, LIVES, MAGIC, NONE, VERSION,
-    code_of,
+    ENTITY_STRIDE, FLAG_CORRECTED, HEADER_LEN, IMAGE_STATES, KINDS, LIVES, MAGIC, NO_SEQUENCE,
+    NONE, VERSION, code_of,
 };
 use crate::tail::{self, TailRef};
 
@@ -96,18 +96,28 @@ fn put_entity(
     put_u32(out, fit(pool.len(), "name pool offset")?);
     put_u32(out, fit(entity.name.len(), "name length")?);
     pool.extend_from_slice(entity.name.as_bytes());
+    let body = match entity.body_sequence {
+        None => NO_SEQUENCE,
+        Some(sequence) if sequence != NO_SEQUENCE => sequence,
+        Some(_) => return Err(WriteError::Limit("body sequence")),
+    };
+    out.extend_from_slice(&body.to_le_bytes());
+    out.extend_from_slice(&0_u16.to_le_bytes());
+    put_f32(out, entity.body_position);
+    put_f32(out, entity.body_time_scale);
+    put_f32(out, entity.body_blend);
     debug_assert_eq!(out.len() - start, ENTITY_STRIDE, "entity record size");
     Ok(())
 }
 
-/// Writes `snapshot` in the v4 byte layout.
+/// Writes `snapshot` in the v5 byte layout.
 ///
 /// `index` must be built from the content pack the snapshot draws. With [`TailMode::Skip`] the HUD, events and
 /// cancellations are left out (tail length 0) and the reader takes them from the previous snapshot.
 ///
 /// # Errors
 ///
-/// [`WriteError`] when the version is not 4, a key is not in `index`, a count exceeds the layout's integer
+/// [`WriteError`] when the version is not 5, a key is not in `index`, a count exceeds the layout's integer
 /// fields, a team is 0, or the tail does not encode.
 pub fn write(
     snapshot: &RenderSnapshot,

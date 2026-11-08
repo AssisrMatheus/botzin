@@ -1,4 +1,4 @@
-//! The byte layout of ADR 0011, "Byte layout v1", extended to v2, v3 and v4.
+//! The byte layout of ADR 0011, "Byte layout v1", extended to v2, v3, v4 and v5.
 //!
 //! All integers and floats are little-endian. The snapshot is a memory layout the shell reads in place, not a
 //! network message (ADR 0009 Decision 1).
@@ -21,7 +21,7 @@
 //! |     40 | `i32` | `camera.follow` (-1 for none) |
 //! |     44 | `u32` | **v4** offset of the name pool (the bytes just after the entity table) |
 //!
-//! # Entity record (72 bytes)
+//! # Entity record (88 bytes)
 //!
 //! | Offset | Type      | Field |
 //! | -----: | --------- | ----- |
@@ -40,6 +40,11 @@
 //! |     60 | `f32`     | **v3** `maxHealth`: the bot definition's `maxDamage`, 0 for a projectile |
 //! |     64 | `u32`     | **v4** `nameOffset`: byte offset of the entity's name inside the name pool |
 //! |     68 | `u32`     | **v4** `nameLength`: its length in bytes (0: no name, a projectile) |
+//! |     72 | `u16`     | **v5** `bodySequence`: the shape sequence of the bot's action thread, [`NO_SEQUENCE`] for none |
+//! |     74 | `u16`     | reserved, 0 |
+//! |     76 | `f32`     | **v5** `bodyPosition`: the thread's position, 0 to 1 |
+//! |     80 | `f32`     | **v5** `bodyTimeScale`: the thread's signed time scale |
+//! |     84 | `f32`     | **v5** `bodyBlend`: transition progress, 1 when none runs |
 //!
 //! v1 left the `u16` at offset 10 reserved; v2 splits it into two bytes so the record keeps its 56 bytes and
 //! every v1 field keeps its offset. A `u8` weapon position limits the content to 255 weapons, far above the
@@ -55,6 +60,9 @@
 //! stride grows from 64 to 72, and the name does not live in the tail because the tail may be skipped as unchanged
 //! while the entity list changes (a respawned bot keeps its name, a new bot brings its own).
 //!
+//! v5 appends the body action thread (T-149): sequence, position, time scale and blend, 16 bytes, so the stride grows from
+//! 72 to 88; the name pool moves with the end of the table.
+//!
 //! # Tail
 //!
 //! The `MessagePack` encoding (`botzin-codec-rs`) of `{hud, events, cancelledEvents}` with the JSON form's field
@@ -66,13 +74,15 @@ use botzin_game_schema::state::{ImageStateName, Life};
 /// First four bytes: `B Z S N`, read as a little-endian `u32`.
 pub const MAGIC: u32 = 0x4E53_5A42;
 /// Layout and schema version this crate writes and reads.
-pub const VERSION: u16 = 4;
+pub const VERSION: u16 = 5;
 /// Header length in bytes.
 pub const HEADER_LEN: usize = 48;
 /// Entity record length in bytes.
-pub const ENTITY_STRIDE: usize = 72;
+pub const ENTITY_STRIDE: usize = 88;
 /// "No value" for the `u8` mounted-weapon and image-state fields.
 pub const NONE: u8 = 0xFF;
+/// "No value" for the `u16` body sequence.
+pub const NO_SEQUENCE: u16 = 0xFFFF;
 /// Entity flag: a rollback moved this entity this frame.
 pub const FLAG_CORRECTED: u8 = 1;
 

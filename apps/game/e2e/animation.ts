@@ -36,6 +36,7 @@ const TIME_SCALE = { activate: 1.6 / 0.6, fire: 1 / 3 / 0.2, reload: 1 / 0.8 };
 
 type Seen = {
   armClip: null | string;
+  bodySequence: null | number;
   id: number;
   imageClip: null | string;
   imageScale: number;
@@ -87,7 +88,8 @@ export const animationChecks = async (browser: Browser, url: string) => {
       const phase = m.snapshot().hud.phase;
       if (phases.at(-1) !== phase) phases.push(phase);
       for (const c of m.clips()) {
-        const key = JSON.stringify(c);
+        // The root thread's position moves every tick (T-149); a change of clip, state or sequence is what is logged.
+        const key = JSON.stringify({ ...c, rootPosition: 0 });
         if (last.get(c.id) !== key) { last.set(c.id, key); seen.push(c); }
       }
       if (phase === 'ending') break;
@@ -101,13 +103,22 @@ export const animationChecks = async (browser: Browser, url: string) => {
   const byBot = Map.groupBy(seen, (entry) => entry.id);
   // Row 58: a bot is unarmed until its client's equip input (`equipSlot: 0`, sent by the script in `starting`), so
   // the rifle threads are asserted on the observations with a weapon mounted; the unarmed ones stay on `root` / `look`.
+  // T-149: the root thread follows the sim's action thread, so only the entries on a root pose (sequence 0 or 10, or none)
+  // are held to `root` / `shotrifleroot`; a hit, a fall or a landing plays its own clip (`impact`, `fall`, `land`).
+  /** Whether the entry is on a root pose. */
+  const onRootPose = (entry: Seen) =>
+    entry.bodySequence === null ||
+    entry.bodySequence === 0 ||
+    entry.bodySequence === 10;
   const wrongBody = seen.filter(
     (entry) =>
+      onRootPose(entry) &&
       entry.weapon !== null &&
       (entry.rootClip !== 'shotrifleroot' || entry.armClip !== 'shotriflelook')
   );
   const unarmedWrong = seen.filter(
     (entry) =>
+      onRootPose(entry) &&
       entry.weapon === null &&
       (entry.rootClip !== 'root' || entry.armClip !== 'look')
   );
@@ -120,6 +131,47 @@ export const animationChecks = async (browser: Browser, url: string) => {
       seen.some((entry) => entry.weapon !== null) &&
       byBot.size === 2,
     `${String(seen.length)} observations of ${String(byBot.size)} bots, wrong: ${JSON.stringify(wrongBody.slice(0, 2))}`
+  );
+
+  // T-149: a bot that takes a non-lethal hit plays `impact` (`Armor::onDamage`, `player.cs:1299`, sequence 26), and the
+  // thread returns to a root pose when it ends; the root clip is the sim's body sequence by name at every observation.
+  const impactAt = seen.findIndex((entry) => entry.rootClip === 'impact');
+  const impacted = seen[impactAt];
+  const afterImpact = seen
+    .slice(impactAt + 1)
+    .find((entry) => entry.id === impacted?.id && entry.rootClip !== 'impact');
+  const clipNames = [
+    'root',
+    'look',
+    'run',
+    'back',
+    'strafel',
+    'strafer',
+    'fall',
+    'land',
+    'jump',
+    'standjump',
+    'shotrifleroot'
+  ];
+  const mismatched = seen.filter(
+    (entry) =>
+      entry.bodySequence !== null &&
+      entry.rootClip?.toLowerCase() !==
+        (entry.bodySequence === 26 ? 'impact' : clipNames[entry.bodySequence])
+  );
+
+  add(
+    'animation: the body thread plays the snapshot sequence by name, a non-lethal hit plays impact (sequence 26) and the thread returns to a root pose',
+    seen.length > 0 &&
+      mismatched.length === 0 &&
+      impacted?.bodySequence === 26 &&
+      afterImpact !== undefined &&
+      onRootPose(afterImpact),
+    JSON.stringify({
+      afterImpact,
+      impacted,
+      mismatched: mismatched.slice(0, 2)
+    })
   );
 
   // The sequence is sticky: a state with a stateSequence selects it, any other state keeps the previous one.

@@ -37,7 +37,7 @@ fn fixture_round_trips() {
     assert_eq!(read(&bytes, &index(), None), Ok(original));
 }
 
-/// The bytes follow ADR 0011's header and entity table, with the v2 weapon and image-state bytes, the v3 health floats and the v4 name pool.
+/// The bytes follow ADR 0011's header and entity table, with the v2 weapon and image-state bytes, the v3 health floats the v4 name pool and the v5 body action thread.
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 fn layout_is_pinned() {
@@ -51,11 +51,11 @@ fn layout_is_pinned() {
     assert_eq!(f32::from_le_bytes(bytes[16..20].try_into().unwrap()), 0.4);
     assert_eq!(u32_at(&bytes, 20), 1497, "confirmedTick");
     assert_eq!(u32_at(&bytes, 24), 48, "table offset");
-    assert_eq!(u32_at(&bytes, 28), 72, "stride");
+    assert_eq!(u32_at(&bytes, 28), 88, "stride");
     let names = "Player (1)".len() + "Player.1 (1)".len();
     assert_eq!(
         u32_at(&bytes, 32) as usize,
-        48 + 3 * 72 + names,
+        48 + 3 * 88 + names,
         "tail offset follows the name pool"
     );
     assert_eq!(
@@ -103,6 +103,11 @@ fn layout_is_pinned() {
         100.0,
         "maxHealth"
     );
+    // v5: the bot's body action thread: sequence 2, position 0.25, time scale 1, blend 0.5.
+    assert_eq!(u16::from_le_bytes([bot[72], bot[73]]), 2, "bodySequence");
+    assert_eq!(f32::from_le_bytes(bot[76..80].try_into().unwrap()), 0.25);
+    assert_eq!(f32::from_le_bytes(bot[80..84].try_into().unwrap()), 1.0);
+    assert_eq!(f32::from_le_bytes(bot[84..88].try_into().unwrap()), 0.5);
     // Entity 3: a projectile (kind 1), corrected (flag bit 0), no team, no mounted weapon, no image state.
     let shot = &bytes[HEADER_LEN + 2 * ENTITY_STRIDE..HEADER_LEN + 3 * ENTITY_STRIDE];
     assert_eq!(shot[4..8], [1, 0, 1, 0]);
@@ -110,6 +115,11 @@ fn layout_is_pinned() {
     assert_eq!(shot[10..12], [NONE, NONE]);
     assert_eq!(shot[56..64], [0; 8], "a projectile has no health");
     assert_eq!(u32_at(shot, 68), 0, "a projectile has no name");
+    assert_eq!(
+        shot[72..74],
+        [0xFF, 0xFF],
+        "a projectile has no body sequence"
+    );
     // v4: the bots' names are (offset, length) pairs into the pool, which holds the UTF-8 bytes back to back.
     let pool = u32_at(&bytes, 44) as usize;
     assert_eq!(u32_at(bot, 64), 0, "first name at the pool start");
@@ -240,7 +250,7 @@ fn json_encoder_reports_codes() {
         ffi::encode(CONTENT.as_bytes(), b"{}", TailMode::Include).error,
         2
     );
-    let v1 = SNAPSHOT.replace("\"schemaVersion\": 4", "\"schemaVersion\": 1");
+    let v1 = SNAPSHOT.replace("\"schemaVersion\": 5", "\"schemaVersion\": 1");
     assert_eq!(
         ffi::encode(CONTENT.as_bytes(), v1.as_bytes(), TailMode::Include).error,
         3

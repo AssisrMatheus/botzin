@@ -13,6 +13,15 @@ const fn root_sequence(pose: ActionPose) -> u16 {
     }
 }
 
+/// The `impact` sequence of Bot01 (`sequence26`, `script:base/data/shapes/player/bot01/player.cs:28`).
+pub const IMPACT_SEQUENCE: u16 = 26;
+
+/// The `impact` action index (T-149). The datablock's action list is the nine table actions, then every other
+/// sequence of the shape in sequence order (`PlayerData::preload` stock, `vendor/tge14/.../player.cc:292-301`); Bot01's
+/// DTS holds no sequence of its own (`work/t-149/seqs.ts`), the constructor adds sequences 0..26 in order, so the
+/// non-table ones are `look` (9), `shotrifleroot` (10) ... `impact` (26). `HYPOTHESIS`: the constructor appends in order.
+pub const IMPACT_ACTION: u16 = 26;
+
 /// Duration of a supported player sequence, in seconds (Bot01's DSQs).
 const fn duration(sequence: u16) -> Option<f32> {
     Some(match sequence {
@@ -20,7 +29,7 @@ const fn duration(sequence: u16) -> Option<f32> {
         1 => 0.966_667_65,
         2 => 1.400_001,
         3 => 2.633_334_4,
-        4 | 5 => 0.833_334_4,
+        4 | 5 | IMPACT_SEQUENCE => 0.833_334_4,
         6 | 8 | 9 => 0.500_001,
         7 => 0.400_001,
         10 => 10.000_002,
@@ -31,6 +40,112 @@ const fn duration(sequence: u16) -> Option<f32> {
 /// Whether the sequence is cyclic, as stored in the Bot01 DSQs.
 const fn cyclic(sequence: u16) -> bool {
     matches!(sequence, 0 | 2..=5 | 10)
+}
+
+/// Ground-transform data of one action (`PlayerData::getGroundInfo`, `bin:0x49ea30`).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Ground {
+    /// Direction the animation moves the player (object space).
+    pub dir: [f32; 3],
+    /// Ground speed in metres per second; zero means no velocity scaling.
+    pub speed: f32,
+    /// The time scale follows the player's velocity along `dir`.
+    pub velocity_scale: bool,
+}
+
+/// No ground displacement and no default direction: `speed = 0`, `velocityScale` stays set (`bin:0x49ea8a..`).
+const STILL: Ground = Ground {
+    dir: [0.0, 0.0, 0.0],
+    speed: 0.0,
+    velocity_scale: true,
+};
+
+/// A table action whose ground displacement is under 0.01 m (`DAT_00721900`, a double 0.01): `getGroundInfo` keeps the table
+/// direction with `speed = 1` and clears `velocityScale` (`bin:0x49eaa8..0x49eac0`).
+const fn default_dir(dir: [f32; 3]) -> Ground {
+    Ground {
+        dir,
+        speed: 1.0,
+        velocity_scale: false,
+    }
+}
+
+/// Bot01's ground table for actions 0..=8 (root, run, back, strafeL, strafeR, fall, jump, standjump, land). The run, back and
+/// strafe sequences each have one ground frame under 0.0005 m (`player_forward.dsq` etc., the converted clips'
+/// `extras.dts.ground`), so `getGroundInfo` keeps the table directions of `bin:0x4a57e0`'s picker with speed 1 and no
+/// velocity scale; the other five have no direction. Every Bot01 time scale is therefore plus or minus 1.
+pub const BOT01_GROUND: [Ground; 9] = [
+    STILL,
+    default_dir([0.0, 1.0, 0.0]),
+    default_dir([0.0, -1.0, 0.0]),
+    default_dir([-1.0, 0.0, 0.0]),
+    default_dir([1.0, 0.0, 0.0]),
+    STILL,
+    STILL,
+    STILL,
+    STILL,
+];
+
+/// `PlayerData::maxTimeScale` (stock default 1.5, `vendor/tge14/.../player.cc:149`; no script sets it). `HYPOTHESIS`:
+/// Botzin's constructor keeps the stock default (the field is registered, string in the binary).
+pub const MAX_TIME_SCALE: f32 = 1.5;
+
+/// The tail of `updateActionThread` (`bin:0x4a4ff0`, end): unless the action is land (8) or null (0x1ff), the thread's time
+/// scale is `|dot(velocity in object space, dir) / speed|` capped at [`MAX_TIME_SCALE`] for an action with
+/// `velocityScale` and a speed, else 1, negated for a reverse action (`bin:0x4a4ff0` reads `+0x43c`/`+0x438` of the
+/// entry, calls the world-to-object `mulV` `bin:0x423f30`, then the thread's `setTimeScale` `bin:0x64fec0`; stock
+/// `player.cc:2165-2184`). An action past the table (impact) has no ground entry, so its scale is 1.
+pub fn update_time_scale(
+    playback: &mut ActionPlayback,
+    ground: &[Ground],
+    velocity: [f32; 3],
+    yaw: f32,
+) {
+    if playback.action == 8 || playback.action == 511 {
+        return;
+    }
+    let mut scale = 1.0_f32;
+    if let Some(entry) = ground.get(usize::from(playback.action))
+        && entry.velocity_scale
+        && entry.speed != 0.0
+    {
+        let (sin, cos) = crate::dmath::sin_cosf(yaw);
+        let [vx, vy, vz] = velocity;
+        let object = [cos.mul_add(vx, sin * vy), (-sin).mul_add(vx, cos * vy), vz];
+        let dot = object[0].mul_add(
+            entry.dir[0],
+            object[1].mul_add(entry.dir[1], object[2] * entry.dir[2]),
+        );
+        scale = (dot / entry.speed).abs().min(MAX_TIME_SCALE);
+    }
+    playback.time_scale = if playback.forward { scale } else { -scale };
+}
+
+/// The body action a snapshot carries: `(sequence, position, time scale, blend)`. The sequence is `None` for the null
+/// action. The position is the thread's own, `blend` is the transition progress (`1` when none runs).
+#[must_use]
+pub const fn body_view(playback: &ActionPlayback) -> (Option<u16>, f32, f32, f32) {
+    if playback.action == 511 {
+        return (None, 0.0, 0.0, 1.0);
+    }
+    let blend = if playback.transitioning {
+        playback.transition_position
+    } else {
+        1.0
+    };
+    (
+        Some(playback.sequence),
+        playback.position,
+        playback.time_scale,
+        blend,
+    )
+}
+
+/// `Player::playImpactAnimation` for a bot that took damage and is not dead (`script:base/server/player.cs:1421-1424`,
+/// `Armor::onDamage` `:1299`): the console `setActionThread("impact")` (`bin:0x4a28c0` -> `bin:0x4a1a60`) passes hold false,
+/// wait true, forward true to the setter. The caller checks the bot is alive.
+pub fn play_impact(action: &mut ActionThread, playback: &mut ActionPlayback) -> bool {
+    set_action(action, playback, IMPACT_ACTION, true, true, false, false)
 }
 
 /// Advances a thread once on the server (`bin:0x4b054a`, `bin:0x651650`).
@@ -91,7 +206,7 @@ pub fn set_action(
     hold: bool,
     force: bool,
 ) -> bool {
-    if next > 8 || (playback.action == next && !force) {
+    if (next > 8 && next != IMPACT_ACTION) || (playback.action == next && !force) {
         return false;
     }
     let previous = playback.action;
@@ -102,6 +217,7 @@ pub fn set_action(
         6 => 8,
         7 => 9,
         8 => 7,
+        IMPACT_ACTION => IMPACT_SEQUENCE,
         _ => return false,
     };
     playback.position = if forward { 0.0 } else { 1.0 };
@@ -207,7 +323,8 @@ pub fn pick(action: &mut ActionThread, playback: &mut ActionPlayback, motion: Mo
     let next = if playback.falling {
         5
     } else if playback.jumping {
-        if vx.mul_add(vx, vy.mul_add(vy, vz * vz)) < 0.25 {
+        // `Point3F::len` (`bin:0x42c890`) against 0.5 (`DAT_0071c89c`): below it the jump is a standjump.
+        if vx.mul_add(vx, vy.mul_add(vy, vz * vz)).sqrt() < 0.5 {
             7
         } else {
             6
@@ -230,6 +347,12 @@ pub fn pick(action: &mut ActionThread, playback: &mut ActionPlayback, motion: Mo
         chosen
     };
     let _ = set_action(action, playback, next, true, false, false, false);
+}
+
+/// `updateActionThread` of one update: the selector, then the time-scale update that closes it (`bin:0x4a4ff0`).
+pub fn update_thread(action: &mut ActionThread, playback: &mut ActionPlayback, motion: Motion) {
+    pick(action, playback, motion);
+    update_time_scale(playback, &BOT01_GROUND, motion.velocity, motion.yaw);
 }
 
 /// Applies `EquipItem` and `TabPlayers` commands after object updates.

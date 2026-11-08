@@ -1,4 +1,4 @@
-// The shell's snapshot reader (T-050, ADR 0011 Decision 3, schema v4). It decodes the byte layout the Rust
+// The shell's snapshot reader (T-050, ADR 0011 Decision 3, schema v5). It decodes the byte layout the Rust
 // writer produces (`packages/snapshot/src/layout.rs` pins the offsets) into plain objects. The shell only reads;
 // it never writes a snapshot back (INV-STRUCTURE-005, INV-PLATFORM-003).
 
@@ -20,9 +20,11 @@ import type {
 /** `BZSN` as a little-endian `u32`. */
 const MAGIC = 0x4e_53_5a_42;
 /** The layout version this reader understands. */
-const VERSION = 4;
+const VERSION = 5;
 const HEADER_LENGTH = 48;
-const ENTITY_STRIDE = 72;
+const ENTITY_STRIDE = 88;
+/** "No value" in the `u16` body sequence. */
+const NO_SEQUENCE = 0xff_ff;
 /** "No value" in the `u8` mounted-weapon and image-state bytes. */
 const NONE = 0xff;
 const FLAG_CORRECTED = 1;
@@ -286,7 +288,13 @@ export const readSnapshot = (
       return new SnapshotError(`entity ${String(n)} has a code out of range`);
     }
 
+    const bodySequence = view.getUint16(at + 72, true);
+
     entities.push({
+      bodyBlend: view.getFloat32(at + 84, true),
+      bodyPosition: view.getFloat32(at + 76, true),
+      bodySequence: bodySequence === NO_SEQUENCE ? null : bodySequence,
+      bodyTimeScale: view.getFloat32(at + 80, true),
       corrected: (view.getUint8(at + 6) & FLAG_CORRECTED) !== 0,
       curr: pose(at + 36),
       defId,

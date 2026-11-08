@@ -1,5 +1,5 @@
 // TypeScript form of the render snapshot, the same document `packages/game-schema` generates
-// `schema/snapshot.schema.json` from (`RenderSnapshot`, schema v3). Numbers are f32 values held in doubles.
+// `schema/snapshot.schema.json` from (`RenderSnapshot`, schema v5). Numbers are f32 values held in doubles.
 
 /** One client's line on the scoreboard. */
 export type ClientScoreView = {
@@ -14,6 +14,14 @@ export type EntityKind = 'bot' | 'item' | 'projectile';
 
 /** One entity's transforms at the previous and the latest tick. */
 export type EntityView = {
+  /** Schema v5: how far the action thread has blended in from the previous sequence, 0 to 1 (1: no transition). */
+  readonly bodyBlend: number;
+  /** Schema v5: the action thread's position in its sequence, 0 to 1. */
+  readonly bodyPosition: number;
+  /** Schema v5: the shape sequence index the bot's action thread plays (Bot01: `player.cs:2-26`), or null. */
+  readonly bodySequence: null | number;
+  /** Schema v5: the action thread's signed time scale. */
+  readonly bodyTimeScale: number;
   readonly corrected: boolean;
   readonly curr: Pose;
   readonly defId: string;

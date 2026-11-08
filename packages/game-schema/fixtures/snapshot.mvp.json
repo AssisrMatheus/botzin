@@ -1,5 +1,5 @@
 {
-  "schemaVersion": 4,
+  "schemaVersion": 5,
   "tick": 1500,
   "simMs": 48000,
   "alpha": 0.4,
@@ -27,7 +27,11 @@
       "imageState": "reload",
       "health": 60,
       "maxHealth": 100,
-      "name": "Player (1)"
+      "name": "Player (1)",
+      "bodySequence": 2,
+      "bodyPosition": 0.25,
+      "bodyTimeScale": 1,
+      "bodyBlend": 0.5
     },
     {
       "id": 2,
@@ -51,7 +55,11 @@
       "imageState": "ready",
       "health": 100,
       "maxHealth": 100,
-      "name": "Player.1 (1)"
+      "name": "Player.1 (1)",
+      "bodySequence": 26,
+      "bodyPosition": 0.75,
+      "bodyTimeScale": 1,
+      "bodyBlend": 1
     },
     {
       "id": 3,
@@ -75,7 +83,11 @@
       "imageState": null,
       "health": 0,
       "maxHealth": 0,
-      "name": ""
+      "name": "",
+      "bodySequence": null,
+      "bodyPosition": 0,
+      "bodyTimeScale": 0,
+      "bodyBlend": 1
     }
   ],
   "camera": {

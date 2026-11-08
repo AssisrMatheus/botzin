@@ -189,6 +189,29 @@ describe('T-050 snapshot reader', () => {
     ]);
   });
 
+  test('v5 carries each bot’s body action thread, null for a projectile', async () => {
+    const snapshot = readSnapshot(await wasmBytes(), KEYS);
+
+    if (snapshot instanceof SnapshotError) {
+      throw snapshot;
+    }
+
+    expect(
+      snapshot.entities.map(
+        ({ bodyBlend, bodyPosition, bodySequence, bodyTimeScale }) => [
+          bodySequence,
+          bodyPosition,
+          bodyTimeScale,
+          bodyBlend
+        ]
+      )
+    ).toEqual([
+      [2, 0.25, 1, 0.5],
+      [26, 0.75, 1, 1],
+      [null, 0, 0, 1]
+    ]);
+  });
+
   test('a skipped tail repeats the previous snapshot’s HUD, events and cancellations', async () => {
     const reader = createSnapshotReader(KEYS);
     const skipped = await wasmBytes(true);
@@ -198,7 +221,7 @@ describe('T-050 snapshot reader', () => {
     expect(equalAsF32(reader.read(skipped), EXPECTED)).toBe(true);
   });
 
-  test('rejects bytes that are not a v4 snapshot', async () => {
+  test('rejects bytes that are not a v5 snapshot', async () => {
     const good = await wasmBytes();
     /** Applies one edit to a copy of the good bytes and reads the result. */
     const corrupt = (edit: (copy: Uint8Array) => void) => {
@@ -257,7 +280,7 @@ describe('T-050 snapshot reader', () => {
     expect(
       api.encodeJson(
         CONTENT_TEXT,
-        SNAPSHOT_TEXT.replace('"schemaVersion": 4', '"schemaVersion": 1')
+        SNAPSHOT_TEXT.replace('"schemaVersion": 5', '"schemaVersion": 1')
       )
     ).toEqual(new EncodeError(3));
   });

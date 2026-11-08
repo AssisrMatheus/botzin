@@ -15,7 +15,7 @@ use crate::access::{bot, client, turn_client_id};
 use crate::image::ammo_item;
 
 /// The snapshot schema version this projection writes (`botzin-snapshot` layout version 4).
-pub const SNAPSHOT_VERSION: u32 = 4;
+pub const SNAPSHOT_VERSION: u32 = 5;
 
 /// What the projection needs besides the two states.
 pub struct View<'a> {
@@ -94,6 +94,7 @@ fn entities(view: &View<'_>) -> Vec<EntityView> {
         let before = bot(view.prev, current.id).unwrap_or(current);
         let team = client(view.curr, current.client_id).map(|owner| owner.team);
         let (remaining, max) = health(view.content, current);
+        let body = crate::action::body_view(&current.action_playback);
 
         out.push(EntityView {
             id: current.id,
@@ -110,6 +111,10 @@ fn entities(view: &View<'_>) -> Vec<EntityView> {
             health: remaining,
             max_health: max,
             name: current.name.clone(),
+            body_sequence: body.0,
+            body_position: body.1,
+            body_time_scale: body.2,
+            body_blend: body.3,
         });
     }
     // An exploded shell is hidden (`Projectile::explode` sets `mHidden`) until its delete event.
@@ -141,6 +146,10 @@ fn entities(view: &View<'_>) -> Vec<EntityView> {
             health: 0.0,
             max_health: 0.0,
             name: String::new(),
+            body_sequence: None,
+            body_position: 0.0,
+            body_time_scale: 0.0,
+            body_blend: 1.0,
         });
     }
     // Field items (T-145): still, so `prev` is the item's own earlier position when it fell this tick.
@@ -172,6 +181,10 @@ fn entities(view: &View<'_>) -> Vec<EntityView> {
             health: 0.0,
             max_health: 0.0,
             name: String::new(),
+            body_sequence: None,
+            body_position: 0.0,
+            body_time_scale: 0.0,
+            body_blend: 1.0,
         });
     }
     out

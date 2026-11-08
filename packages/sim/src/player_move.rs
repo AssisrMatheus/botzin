@@ -560,7 +560,7 @@ fn step_selected(
         let Some(impacts) = stepped else {
             // The world has no collision model, but the server still selects an action.
             if let Some(bot) = state.bots.get_mut(index) {
-                crate::action::pick(
+                crate::action::update_thread(
                     &mut bot.action,
                     &mut bot.action_playback,
                     crate::action::Motion {
@@ -585,7 +585,7 @@ fn step_selected(
             )?;
         }
         if let Some(bot) = state.bots.get_mut(index) {
-            crate::action::pick(
+            crate::action::update_thread(
                 &mut bot.action,
                 &mut bot.action_playback,
                 crate::action::Motion {

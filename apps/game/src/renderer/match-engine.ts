@@ -975,7 +975,12 @@ export const createMatchEngine = async ({
 
       object.holder.position.set(x, y, z);
       object.holder.rotation.y = pose.yaw;
-      object.animator?.sync(entity, pose.pitch, weaponModelOf(entity));
+      object.animator?.sync(
+        entity,
+        pose.pitch,
+        weaponModelOf(entity),
+        presentation.interpolate ? snapshot.alpha : 1
+      );
 
       if (devPose?.bot === entity.id) {
         applyDevPose(object, devPose);
@@ -984,8 +989,10 @@ export const createMatchEngine = async ({
       }
 
       // A field item is drawn once its fade-in has begun (`startFade`, T-145); the fade itself is not drawn.
+      // A bot is drawn until `Destroyed` (`renderWhenDestroyed = 0`, `player.cs:753`); a dead one keeps its body action.
       object.holder.visible =
-        entity.life === 'alive' &&
+        (entity.life === 'alive' ||
+          (entity.kind === 'bot' && entity.life === 'dead')) &&
         (entity.kind === 'bot'
           ? botsVisible
           : entity.kind === 'item'

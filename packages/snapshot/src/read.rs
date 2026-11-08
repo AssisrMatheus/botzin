@@ -6,7 +6,8 @@ use botzin_game_schema::snapshot::{CameraView, EntityView, Pose, RenderSnapshot}
 use crate::error::ReadError;
 use crate::index::ContentIndex;
 use crate::layout::{
-    ENTITY_STRIDE, FLAG_CORRECTED, HEADER_LEN, IMAGE_STATES, KINDS, LIVES, MAGIC, NONE, VERSION,
+    ENTITY_STRIDE, FLAG_CORRECTED, HEADER_LEN, IMAGE_STATES, KINDS, LIVES, MAGIC, NO_SEQUENCE,
+    NONE, VERSION,
 };
 use crate::tail;
 
@@ -131,6 +132,13 @@ fn entity(
         health: bytes.f32(start + 56)?,
         max_health: bytes.f32(start + 60)?,
         name,
+        body_sequence: match bytes.u16(start + 72)? {
+            NO_SEQUENCE => None,
+            sequence => Some(sequence),
+        },
+        body_position: bytes.f32(start + 76)?,
+        body_time_scale: bytes.f32(start + 80)?,
+        body_blend: bytes.f32(start + 84)?,
     })
 }
 

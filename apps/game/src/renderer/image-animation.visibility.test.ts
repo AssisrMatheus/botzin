@@ -44,6 +44,10 @@ const rig = () => {
 
 /** A snapshot entity with `SingleCannon` mounted in an image state. */
 const entityIn = (imageState: 'activate' | 'moving' | 'ready') => ({
+  bodyBlend: 1,
+  bodyPosition: 0,
+  bodySequence: null,
+  bodyTimeScale: 0,
   imageState,
   mountedWeapon: 'SingleCannon'
 });

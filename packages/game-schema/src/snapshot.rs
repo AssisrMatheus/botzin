@@ -15,7 +15,7 @@ use crate::state::{ImageStateName, Life, TurnPhase};
 #[serde(deny_unknown_fields, rename_all = "camelCase")]
 pub struct RenderSnapshot {
     /// Version of this schema and of the byte layout (2: bots carry their mounted weapon and image state; 3: and their
-    /// remaining health; 4: and their shape name).
+    /// remaining health; 4: and their shape name; 5: and their body action thread).
     pub schema_version: u32,
     /// The latest simulated tick (predicted in rollback mode).
     pub tick: u32,
@@ -73,6 +73,15 @@ pub struct EntityView {
     pub max_health: f32,
     /// Schema v4: the bot's shape name, the text of its nameplate (`BotState.name`); empty for projectiles.
     pub name: String,
+    /// Schema v5: the shape sequence the bot's action thread plays (`Player` action thread, T-149), an index into the
+    /// shape's sequence list (Bot01: `player.cs:2-26`); `null` for projectiles, field items and a thread with no action yet.
+    pub body_sequence: Option<u16>,
+    /// Schema v5: the action thread's position in its sequence, `0..=1`; `0` when `bodySequence` is `null`.
+    pub body_position: f32,
+    /// Schema v5: the action thread's signed time scale; `0` when `bodySequence` is `null`.
+    pub body_time_scale: f32,
+    /// Schema v5: how far the thread has blended in from the previous sequence, `0..=1` (`1` when no transition runs).
+    pub body_blend: f32,
 }
 
 /// Entity kinds the MVP draws.

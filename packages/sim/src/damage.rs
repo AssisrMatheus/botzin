@@ -159,7 +159,14 @@ pub fn apply_damage_double(
         damage_type: state_damage_type,
         kind,
     });
+    let delta = outcome.health.level - target.damage;
     target.damage = outcome.health.level;
+    // The engine disables the bot before it calls `onDamage`, which returns for a dead bot; a hit that leaves it enabled
+    // and changed its level plays the impact animation (`player.cs:1294-1299 "if (%delta > 0.0)"`, `:1299
+    // "%obj.playImpactAnimation()"`, `:1421-1424`).
+    if !outcome.became_disabled && delta > 0.0 && target.life == Life::Alive {
+        let _ = crate::action::play_impact(&mut target.action, &mut target.action_playback);
+    }
     ctx.emit(
         now,
         TickEventKind::Game(GameEvent::Damaged {

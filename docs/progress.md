@@ -18,19 +18,19 @@ _Last updated: 2026-11-07_
 
 | State   | Count |
 | ------- | ----- |
-| Open    | 18    |
+| Open    | 17    |
 | Blocked | 0     |
-| Done    | 134   |
+| Done    | 135   |
 
 ## Queued
 
-MVP push (owner, 2026-11-07; `requirements.md` "MVP definition"). One worker at a time. Done: T-145 (field items ported; drones and decoys documented dead for the MVP defaults, `research/match-rules.md`). Next, in order (owner, 2026-11-07: these must exist in the MVP): T-149 (bot body animation: run, jump, fall, impact, death), T-150 (SingleCannon projectile, explosion, its own sounds), T-152 (sim look signs as the original's Move, Q-T151a), then T-142 (all sound effects plus the HUD-image tool), T-143 (terrain damage, if the original has it), T-147 (T-081 trace data), then the milestone `test:e2e:mvp` run. GPU timing on the real GPU uses Claude in Chrome. On hold until the MVP: T-132. Waiting: T-119 (parked by ADR 0017). Parked: T-078, T-104, T-112. Deferred: T-002, T-008, T-010, T-012, T-033, T-036, T-098.
+MVP push (owner, 2026-11-07; `requirements.md` "MVP definition"). One worker at a time. Done: T-151 (chase camera, pointer lock), T-149 (bot body animation), T-145 (field items ported; drones and decoys documented dead for the MVP defaults, `research/match-rules.md`). Next, in order (owner, 2026-11-07: these must exist in the MVP): T-150 (SingleCannon projectile, explosion, its own sounds), T-152 (sim look signs as the original's Move, Q-T151a), then T-142 (all sound effects plus the HUD-image tool), T-143 (terrain damage, if the original has it), T-147 (T-081 trace data), then the milestone `test:e2e:mvp` run. GPU timing on the real GPU uses Claude in Chrome. On hold until the MVP: T-132. Waiting: T-119 (parked by ADR 0017). Parked: T-078, T-104, T-112. Deferred: T-002, T-008, T-010, T-012, T-033, T-036, T-098.
 
 ## Running
 
 | Task  | Worker              | Started    |
 | ----- | ------------------- | ---------- |
-| T-149 | re-analyst (Sonnet) | 2026-11-07 |
+| T-150 | re-analyst (Sonnet) | 2026-11-07 |
 
 ## Milestones
 
