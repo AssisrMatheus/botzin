@@ -66,6 +66,9 @@ Full page: [`docs/architecture/tooling.md`](docs/architecture/tooling.md).
   **Every agent-browser session opens muted (owner, 2026-11-08):** the e2e harness passes `--mute-audio`
   (`apps/game/e2e/browser.ts`); an ad-hoc session sets `AGENT_BROWSER_ARGS=--mute-audio` (keep it in any other args
   you pass). Audio checks read the Web Audio graph, never the speakers.
+  **Reuse frames (owner, 2026-11-08):** before opening the port or the original only to take a screenshot, look for
+  frames other tasks already saved under `work/*/` (captures of the original, Classic frames, task frames) and reuse
+  one that shows the needed state; capture fresh only when none does, and name the frame you reused.
 - Run one browser e2e suite at a time: before `test:e2e`, wait until `pgrep -f '^\S*bun (run )?e2e/run\.ts'` finds nothing (anchored, so a waiting shell whose own command line holds the pattern does not match itself), and run the suite under `flock work/.e2e.lock <command>` so two waiting workers cannot start together, and close only
   the browser sessions you started. Concurrent runs overload the host and fail timing checks.
 - **Host memory (owner, 2026-11-07, after the host ran out of RAM; amended 2026-11-08):** at most three workers at a
