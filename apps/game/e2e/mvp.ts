@@ -497,7 +497,11 @@ const playMatch = async (
 
       for (const damage of damages) {
         const bot = damage.event.botId as number;
-        const amount = damage.event.amount as number;
+        // T-153 follow-up (orchestrator, 2026-11-08): a direct hit damages the bot twice in one explosion, direct then
+        // radius (`packages/sim/src/flight.rs` `DamageKind::Direct` before `explode`), so the drop is the bot's sum.
+        const amount = damages
+          .filter((other) => other.event.botId === bot)
+          .reduce((sum, other) => sum + (other.event.amount as number), 0);
         const before = at(pa, shot.tick)?.b.find((entry) => entry[0] === bot);
         const later = after(pa, explosion.tick + 3, 8)?.b.find(
           (entry) => entry[0] === bot
