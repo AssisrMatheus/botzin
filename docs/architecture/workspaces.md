@@ -168,3 +168,8 @@ lockfile, `AGENTS.md` or `CLAUDE.md`. These fail silently when nested. Workspace
   no `wasm32-unknown-unknown` build. It is a native socket server (tokio) that no browser code loads. Accepted by the
   ADR 0013 review, 2026-10-30. The root `Cargo.toml` leaves it out of `default-members`, so bare `cargo` at the root
   (the pre-commit `rust-gate lint`, host and wasm32) skips it; its own package scripts still gate it.
+
+- **`packages/fonts`** (`@botzin/fonts`, 2026-11-08): data only (font files and their licence texts), so no
+  `typecheck` or `test` script and no `tsconfig.json`; `lint` covers its manifest, README and ESLint config. It exists
+  before a second user because the owner asked for the fonts in a committed place (`vendor/` and `binaries/` are
+  git-ignored). Contents and licences: [`fonts/sources.md`](../fonts/sources.md).

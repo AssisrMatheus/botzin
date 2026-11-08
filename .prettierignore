@@ -16,3 +16,4 @@ CLAUDE.md
 vendor/**/*
 work/**/*
 binaries/**/*
+packages/fonts/**/*.html

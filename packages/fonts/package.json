@@ -1,0 +1,17 @@
+{
+  "description": "Font files the original game names, and open-licence alternatives; data only (docs/fonts/sources.md)",
+  "devDependencies": {
+    "@botzin/eslint-config": "workspace:*",
+    "eslint": "^9.39.5"
+  },
+  "exports": {
+    "./*": "./*"
+  },
+  "name": "@botzin/fonts",
+  "private": true,
+  "scripts": {
+    "lint": "eslint . --max-warnings 0 --cache --cache-strategy content",
+    "lint:fix": "eslint . --fix --max-warnings 0 --cache --cache-strategy content"
+  },
+  "sideEffects": false
+}
