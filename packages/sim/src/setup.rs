@@ -123,6 +123,24 @@ fn shuffle<T>(rng_state: &mut RngState, items: &mut [T]) {
     });
 }
 
+/// `serverCmdSelectNumBotz`'s clamp (`script:base/server/gamelobby.cs:175 "if (%value > 2.0)"`, `:176 "%value = 1"`,
+/// `:178 "if (%value < 1.0)"`, `:179 "%value = 2"`): the lobby's `+` and `-` buttons send `NumBotz + dir`
+/// (`script:base/client/gamelobby.cs:97`), so one above 2 wraps to 1 and one below 1 wraps to 2. A fraction between 1
+/// and 2 is stored as is, and every `%i < $Game::PlayersPerClient` loop then counts its ceiling (2); that ceiling is
+/// the result. `NaN` cannot come from the console and reads as 1 here. The gate (admin, `$Server::onLobby`) belongs
+/// to the lobby, not to the rule.
+#[must_use]
+pub fn select_num_botz(value: f64) -> u8 {
+    if value > 2.0 {
+        return 1;
+    }
+
+    match value.partial_cmp(&1.0) {
+        Some(Ordering::Equal) | None => 1,
+        Some(_) => 2,
+    }
+}
+
 /// `getBestTeam` (`script:base/server/gamelobby.cs:303`): the team with fewer clients, a coin flip when equal.
 pub(crate) fn best_team(rng_state: &mut RngState, counts: [usize; 2]) -> u8 {
     let [first, second] = counts;

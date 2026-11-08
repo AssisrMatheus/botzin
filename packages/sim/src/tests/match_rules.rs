@@ -2,7 +2,7 @@
 //! tab cycling and liquids. Each test's doc comment names the script lines it checks.
 
 use botzin_game_schema::snapshot::GameEvent;
-use botzin_game_schema::state::{ImageStateName, Life, TurnPhase};
+use botzin_game_schema::state::{ImageStateName, Life, RunStage, TurnPhase};
 
 use super::harness::{Sim, config, content, setups};
 use crate::access::{bot, client};
@@ -527,4 +527,311 @@ fn a_two_bot_match_with_tab_and_equip_allocates_nothing_per_tick() {
     }
     println!("two-bot match: {allocations} allocations over 3600 ticks after warm-up");
     assert_eq!(allocations, 0);
+}
+
+// T-159: the bot-count option and 2 clients x 2 bots (`docs/research/match-rules.md` row 9).
+
+/// Steps until a turn starts (`nextTurn` ran and the phase is `Starting`), returning its client.
+fn step_to_next_turn(sim: &mut Sim) -> u8 {
+    let turn = sim.state.turn.turn_num;
+    let limit = sim.state.tick + 2000;
+
+    while sim.state.turn.turn_num == turn {
+        sim.step(&[]);
+        assert!(sim.state.tick < limit, "no turn started");
+    }
+    sim.turn_client()
+}
+
+/// The `move_locked` flag of every bot of `client_id`.
+fn locks_of(sim: &Sim, client_id: u8) -> Vec<bool> {
+    client(&sim.state, client_id)
+        .unwrap()
+        .bots
+        .iter()
+        .map(|id| bot(&sim.state, *id).unwrap().move_locked)
+        .collect()
+}
+
+#[test]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+/// `serverCmdSelectNumBotz` (`script:base/server/gamelobby.cs:175`..`:181`): above 2 wraps to 1, below 1 wraps to 2;
+/// the lobby starts at 1 (`gamelobby.cs:25 "$Game::PlayersPerClient = 1"`). The `NumBotzSelect` broadcast
+/// (`:182`) is how every client learns the value; a match setup carries it to both peers.
+fn the_bot_count_option_wraps_between_one_and_two() {
+    use crate::setup::select_num_botz;
+
+    assert_eq!(select_num_botz(1.0), 1);
+    assert_eq!(select_num_botz(2.0), 2);
+    assert_eq!(select_num_botz(3.0), 1, "2 + 1 wraps to 1");
+    assert_eq!(select_num_botz(0.0), 2, "1 - 1 wraps to 2");
+    assert_eq!(select_num_botz(-5.0), 2);
+    assert_eq!(select_num_botz(99.0), 1);
+    assert_eq!(select_num_botz(1.5), 2, "a fraction loops twice");
+}
+
+#[test]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+/// The ruleset keeps ten slots (`game.cs:1 "$Game::MaxPlayersPerClient = 10"`) but the option offers 1 or 2: a setup
+/// asking for 3 is refused, 2 clients x 2 bots give four bots, and each client's two bots belong to it and its team.
+fn two_clients_with_two_bots_hold_four_bots_in_their_slots() {
+    let sim = two_bot_sim(2);
+    let mut settings = config([1, 2]);
+
+    settings.settings.players_per_client = 3;
+    let content = content();
+    let world = crate::world::MissionAreaWorld::new(content.maps[&settings.map_id].mission_area);
+
+    assert!(crate::setup::start_match(&content, &world, &settings, &setups(&[1, 2])).is_err());
+    assert_eq!(sim.state.bots.len(), 4);
+    for id in [0, 1] {
+        let owner = client(&sim.state, id).unwrap();
+
+        assert_eq!(owner.bots.len(), 2);
+        for (slot, bot_id) in bots_of(&sim, id) {
+            let held = bot(&sim.state, bot_id).unwrap();
+
+            assert_eq!(held.client_id, id);
+            assert_eq!(held.slot, slot);
+        }
+    }
+}
+
+#[test]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+/// `nextTurn` (`script:base/server/game.cs:217 "if ($Game::TurnClient.numPlayers < $Game::PlayersPerClient)"`) adds a
+/// bot only for the client whose turn begins; the other client keeps its gap until its own turn. Both bots exist from
+/// the start (`:537`), so a full pair needs no add.
+fn the_extra_bot_spawns_only_at_its_clients_own_turn_start() {
+    let mut sim = two_bot_sim(2);
+    let first = sim.state.playing_order[0];
+    let second = sim.state.playing_order[1];
+    let victim = bots_of(&sim, second)[0].1;
+
+    sim.run_to(100);
+    sim.act(|state, ctx| {
+        apply_damage(
+            state,
+            ctx,
+            100,
+            victim,
+            None,
+            1000.0,
+            "SingleCannonProjectile",
+            DamageKind::Environment,
+        )
+        .unwrap();
+    });
+    sim.run_to(3900);
+    assert_eq!(
+        client(&sim.state, second).unwrap().bots.len(),
+        2,
+        "the dead bot holds its slot until removePlayer"
+    );
+    assert_eq!(
+        step_to_next_turn(&mut sim),
+        first,
+        "turn 1 is the first client's"
+    );
+    sim.run_to(5600);
+    assert_eq!(
+        client(&sim.state, second).unwrap().bots.len(),
+        1,
+        "removed, and the other client's turn start adds nothing"
+    );
+    assert_eq!(client(&sim.state, first).unwrap().bots.len(), 2);
+    assert_eq!(step_to_next_turn(&mut sim), second);
+    assert_eq!(
+        client(&sim.state, second).unwrap().bots.len(),
+        2,
+        "its own turn refills"
+    );
+}
+
+#[test]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+/// One full round of 2 clients x 2 bots. `nextTurn` locks every bot of the turn client
+/// (`script:base/server/game.cs:1170 "lockPlayers"`, `:1172 "%player.disableMove = %locked"`) and re-controls its
+/// `Player` (`:223`, `controlPlayer` `:1021`, which keeps `Player` unless given one); `startTurn` unlocks them (`:274`).
+/// The turn passes client by client (`tabClients`, `:177`), never bot by bot: a client's `Tab` (`tabPlayers`, `:984`)
+/// moves `Player` inside its own turn, and the pointer is still there when the turn comes round again.
+fn a_full_round_rotates_clients_and_each_client_keeps_its_tabbed_bot() {
+    let mut sim = two_bot_sim(2);
+    let order = sim.state.playing_order.clone();
+    let mut seen = Vec::new();
+
+    for index in 0..4 {
+        let turn_client = step_to_next_turn(&mut sim);
+
+        assert_eq!(turn_client, order[index % 2], "turn {} client", index + 1);
+        seen.push(turn_client);
+        assert_eq!(
+            locks_of(&sim, turn_client),
+            [true, true],
+            "both bots are locked while it starts"
+        );
+        let other = order[(index + 1) % 2];
+
+        // `endTurn` locks the client's bots again (`:350`), so the waiting client is locked after its first turn.
+        assert_eq!(
+            locks_of(&sim, other),
+            [index > 0; 2],
+            "the waiting client's bots stay as its last turn left them"
+        );
+        while sim.state.turn.phase != TurnPhase::Active {
+            sim.step(&[]);
+        }
+        assert_eq!(
+            locks_of(&sim, turn_client),
+            [false, false],
+            "startTurn unlocks both"
+        );
+        let before = controlled_bot(&sim.state, turn_client).unwrap();
+
+        // Own turns 2 and 4 of the round: Tab to the other bot.
+        if index >= 2 {
+            press(&mut sim, turn_client, Some(TAB_PLAYERS_SLOT), false);
+            assert_ne!(controlled_bot(&sim.state, turn_client).unwrap(), before);
+        }
+    }
+    assert_eq!(seen, [order[0], order[1], order[0], order[1]]);
+    for id in order {
+        let owner = client(&sim.state, id).unwrap();
+
+        assert_eq!(
+            owner.player_num, 1,
+            "the Tab survived the other client's turn"
+        );
+        assert_eq!(owner.player, Some(bots_of(&sim, id)[1].1));
+    }
+    assert_eq!(
+        sim.state.turn.round_num, 2,
+        "the second round began at turn 3"
+    );
+}
+
+#[test]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+/// `checkGameState` counts a client's bots only for a one-client match (`script:base/server/game.cs:1264 "else if
+/// (%total == 0.0)"`); with two or more clients the test is the score limit and a team with no clients
+/// (`:1258`, `:1266`). So a client whose two bots are both dead does not end a 2-client match: the dead are removed
+/// and `nextTurn` re-adds one per turn (`:217`). Score is per client, whichever bot died.
+fn all_of_one_clients_bots_dead_does_not_end_a_two_client_match() {
+    let mut sim = two_bot_sim(2);
+    let victim = 0;
+
+    sim.state.limits.score_limit = 100;
+    sim.run_to(100);
+    for (_, bot_id) in bots_of(&sim, victim) {
+        sim.act(|state, ctx| {
+            apply_damage(
+                state,
+                ctx,
+                100,
+                bot_id,
+                None,
+                1000.0,
+                "SingleCannonProjectile",
+                DamageKind::Environment,
+            )
+            .unwrap();
+        });
+    }
+    sim.run_to(5200);
+    assert_eq!(client(&sim.state, victim).unwrap().bots, Vec::<u32>::new());
+    assert_eq!(sim.state.run_stage, RunStage::Running);
+}
+
+#[test]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+/// Kills of either of a client's bots count for the killer's client (`game.cs:950 "%dmgClient"`, +2 each,
+/// `docs/research/match-rules.md` row 29); two kills reach the 2-client limit 3 (`:1258`, row 6) and the match ends
+/// with the killer's team the winner. One kill leaves it running.
+fn two_enemy_kills_of_two_different_bots_reach_the_score_limit() {
+    let mut sim = two_bot_sim(2);
+    let victims = bots_of(&sim, 0);
+
+    assert_eq!(sim.state.limits.score_limit, 3);
+    sim.run_to(100);
+    sim.act(|state, ctx| {
+        apply_damage(
+            state,
+            ctx,
+            100,
+            victims[0].1,
+            Some(1),
+            1000.0,
+            "SingleCannonProjectile",
+            DamageKind::Direct,
+        )
+        .unwrap();
+    });
+    assert_eq!(client(&sim.state, 1).unwrap().score, 2);
+    assert_eq!(sim.state.run_stage, RunStage::Running);
+    sim.act(|state, ctx| {
+        apply_damage(
+            state,
+            ctx,
+            100,
+            victims[1].1,
+            Some(1),
+            1000.0,
+            "SingleCannonProjectile",
+            DamageKind::Direct,
+        )
+        .unwrap();
+    });
+    assert_eq!(client(&sim.state, 1).unwrap().score, 4);
+    assert_eq!(sim.state.run_stage, RunStage::Over);
+    assert_eq!(sim.state.winner_team, Some(2));
+}
+
+#[test]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+/// A one-client match with two bots counts bots only (`game.cs:1264`..`:1269`), but `removePlayer` re-adds the turn
+/// client's last bot first, so it does not end while that client holds the turn.
+fn a_single_client_with_two_bots_replaces_its_last_bot_on_its_own_turn() {
+    let mut settings = config([1, 2]);
+
+    settings.settings.players_per_client = 2;
+    let content = content();
+    let world = crate::world::MissionAreaWorld::new(content.maps[&settings.map_id].mission_area);
+    let (state, log) =
+        crate::setup::start_match(&content, &world, &settings, &setups(&[1])).unwrap();
+    let mut sim = Sim {
+        content,
+        state,
+        world,
+        log,
+    };
+    let bots = bots_of(&sim, 0);
+
+    sim.state.limits.score_limit = 100;
+    sim.run_to(100);
+    for (index, (_, bot_id)) in bots.iter().enumerate() {
+        let now = sim.state.tick * super::harness::TICK_MS;
+
+        sim.act(|state, ctx| {
+            apply_damage(
+                state,
+                ctx,
+                now,
+                *bot_id,
+                None,
+                1000.0,
+                "SingleCannonProjectile",
+                DamageKind::Environment,
+            )
+            .unwrap();
+        });
+        sim.run_to(now + 6500);
+        if index == 0 {
+            assert_eq!(sim.state.run_stage, RunStage::Running, "one bot left");
+            assert_eq!(client(&sim.state, 0).unwrap().bots.len(), 1);
+        }
+    }
+    // The last bot of the turn client is re-added at once (`game.cs:774`..`:779`, DeathMatch), before
+    // `checkGameState` (`:787`) counts, so the one client is never left with no bots.
+    assert_eq!(client(&sim.state, 0).unwrap().bots.len(), 1);
+    assert_eq!(sim.state.run_stage, RunStage::Running);
 }

@@ -10,8 +10,8 @@ import type { Engine } from '../renderer/engine.ts';
 import type { MatchEngine } from '../renderer/match-engine.ts';
 
 import { DEBUG_BUILD } from '../debug/debug-build.ts';
-import { WebGpuUnavailableError } from '../renderer/webgpu-error.ts';
 import { chooseBotsPerPlayer, parseBotsPerPlayer } from '../match/bot-count.ts';
+import { WebGpuUnavailableError } from '../renderer/webgpu-error.ts';
 import { createGameBus } from './game-bus.ts';
 import { Hud } from './Hud.tsx';
 import { trackViewport } from './viewport.ts';

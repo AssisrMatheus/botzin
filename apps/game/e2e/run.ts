@@ -32,7 +32,8 @@ import { createSocket } from 'node:dgram';
 // pass includes them too.
 // `--mode allocation` runs only the T-158 steady-state allocation checks (`allocation.ts`) against the dev server, for quick
 // reruns; the full `dev` pass includes them too.
-// Usage: bun run e2e/run.ts [--mode preview|debug|dev|both|net|relay|inspector|levers|mvp|effects|allocation] [--browser PATH] [--shot DIR]
+// `--mode bots` runs only the T-159 two-bots-per-player relay match (`bots.ts`); `both` includes it.
+// Usage: bun run e2e/run.ts [--mode preview|debug|dev|both|net|relay|inspector|levers|mvp|effects|allocation|bots] [--browser PATH] [--shot DIR]
 import { existsSync } from 'node:fs';
 import { resolve as resolvePath } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -42,6 +43,7 @@ import type { Browser } from './browser.ts';
 import { allocationChecks } from './allocation.ts';
 import { animationChecks } from './animation.ts';
 import { audioChecks } from './audio.ts';
+import { botsChecks } from './bots.ts';
 import { createBrowser } from './browser.ts';
 import { cameraFollowChecks } from './camera-follow.ts';
 import { cameraChecks, cameraProductionChecks } from './camera.ts';
@@ -1117,6 +1119,31 @@ const runMvp = async () => {
   }
 };
 
+/** The T-159 oracle: two bots per player over the relay; the relay and the dev server are this run's. */
+const runBots = async () => {
+  const relay = await startRelay();
+  let server: Awaited<ReturnType<typeof startServer>> | undefined;
+
+  try {
+    server = await startServer('dev', relay.url, {
+      PUBLIC_BOTZIN_ICE_MODE: '',
+      PUBLIC_BOTZIN_RELAY_ALLOWLIST: '',
+      PUBLIC_BOTZIN_RELAY_URL: relay.url,
+      PUBLIC_BOTZIN_TURN_SERVERS: ''
+    });
+    const executablePath = arg('browser') ?? process.env.BOTZIN_CHROMIUM;
+
+    return await botsChecks(
+      server.url,
+      executablePath === undefined ? [] : ['--executable-path', executablePath],
+      relay.url
+    );
+  } finally {
+    server?.stop();
+    relay.stop();
+  }
+};
+
 /** The T-137 lever oracle: build both bundles, grep them, then drive levers in the preview, debug and dev servers. */
 const runLevers = async () => {
   for (const script of ['build', 'build:debug']) {
@@ -1314,6 +1341,18 @@ const main = async () => {
     }
   }
 
+  if (requested === 'bots') {
+    const checks = await runBots();
+
+    return {
+      lines: checks.map(
+        (check) =>
+          `${check.ok ? 'ok  ' : 'FAIL'} [bots] ${check.name}: ${check.detail}`
+      ),
+      ok: checks.every((check) => check.ok)
+    };
+  }
+
   if (requested === 'levers') {
     return runLevers();
   }
@@ -1337,6 +1376,11 @@ const main = async () => {
     if (requested === 'both' || requested === mode) {
       results.set(mode, await runMode(mode));
     }
+  }
+
+  if (requested === 'both') {
+    // T-159: two bots per player over the relay, one more two-browser session of its own.
+    results.set('bots', await runBots());
   }
 
   const lines = [...results].flatMap(([mode, checks]) =>

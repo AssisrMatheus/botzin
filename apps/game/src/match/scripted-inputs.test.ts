@@ -74,7 +74,11 @@ describe('createFireScript equip', () => {
     phase: RenderSnapshot['hud']['phase'],
     turnNum: number,
     turnClient = 0
-  ) => ({ hud: { phase, turnClient, turnNum } }) as RenderSnapshot;
+  ) =>
+    ({
+      entities: [],
+      hud: { phase, turnClient, turnNum }
+    }) as unknown as RenderSnapshot;
 
   test('presses tray key 1 once at the start of each turn of its client (nothing is mounted at spawn)', () => {
     const script = createFireScript({ client: 0, holdTicks: 1, shots: 1 });
@@ -87,5 +91,33 @@ describe('createFireScript equip', () => {
       script.equip(turn('starting', 2, 1)),
       script.equip(turn('starting', 3))
     ]).toEqual([null, 0, null, null, null, 0]);
+  });
+});
+
+describe('createFireScript with two bots per client (T-159)', () => {
+  /** A starting-phase snapshot of turn `turnNum` for client 0 with `alive` live bots on team 1. */
+  const starting = (turnNum: number, alive: number) =>
+    ({
+      entities: Array.from({ length: alive }, () => ({
+        kind: 'bot',
+        life: 'alive',
+        team: 1
+      })),
+      hud: { phase: 'starting', turnClient: 0, turnNum }
+    }) as unknown as RenderSnapshot;
+
+  test('presses Tab then the equip key from its second own turn, never on a single bot', () => {
+    const script = createFireScript({ client: 0, holdTicks: 1, shots: 2 });
+
+    expect([
+      script.equip(starting(1, 2)),
+      script.equip(starting(1, 2))
+    ]).toEqual([0, null]);
+    expect([
+      script.equip(starting(3, 2)),
+      script.equip(starting(3, 2)),
+      script.equip(starting(3, 2))
+    ]).toEqual([255, 0, null]);
+    expect(script.equip(starting(5, 1))).toBe(0);
   });
 });

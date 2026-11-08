@@ -3,6 +3,7 @@
 // client's trigger counts, and what a shot does, is the simulation's business (INV-STRUCTURE-005).
 import type { RenderSnapshot, Vec3 } from '@botzin/snapshot/types';
 
+import { tabPlayersSlot } from './controls.ts';
 import { aimDelta, createAimer } from './scripted-aim.ts';
 
 /** What a scripted shot was aimed with: the charge and where both bots stood. */
@@ -41,6 +42,8 @@ export const createFireScript = ({
   let fired = 0;
   let released = false;
   let equippedTurn = -1;
+  let equipPending = false;
+  let ownTurns = 0;
   const aimer = createAimer();
   let holdNext = holdTicks;
   let shot: null | Shot = null;
@@ -100,14 +103,39 @@ export const createFireScript = ({
   const equip = (snapshot: RenderSnapshot) => {
     if (
       snapshot.hud.phase !== 'starting' ||
-      snapshot.hud.turnNum === equippedTurn ||
       (client !== undefined && snapshot.hud.turnClient !== client)
     ) {
       return null;
     }
-    equippedTurn = snapshot.hud.turnNum;
 
-    return 0;
+    if (snapshot.hud.turnNum !== equippedTurn) {
+      equippedTurn = snapshot.hud.turnNum;
+      ownTurns += 1;
+      // From its second own turn a client with two live bots presses `Tab` (`tabPlayers`, `default.bind.cs:597`) first,
+      // so its bots take turns firing (T-159); the equip key follows on the next tick.
+      const mine = snapshot.entities.filter(
+        (entity) =>
+          entity.kind === 'bot' &&
+          entity.life === 'alive' &&
+          entity.team === (snapshot.hud.turnClient ?? -1) + 1
+      );
+
+      if (ownTurns >= 2 && mine.length >= 2) {
+        equipPending = true;
+
+        return tabPlayersSlot;
+      }
+
+      return 0;
+    }
+
+    if (equipPending) {
+      equipPending = false;
+
+      return 0;
+    }
+
+    return null;
   };
 
   /** The trigger state for the next tick, given the snapshot of the tick just simulated. */
