@@ -4,7 +4,7 @@
 
 Update this file whenever a task changes state. Figures come from `tasks/`, never from estimates.
 
-_Last updated: 2026-11-07_
+_Last updated: 2026-11-08_
 
 | Goal                          | Status                                                                                                                                                                | Tasks                                    |
 | ----------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------- |
@@ -18,18 +18,21 @@ _Last updated: 2026-11-07_
 
 | State   | Count |
 | ------- | ----- |
-| Open    | 17    |
+| Open    | 18    |
 | Blocked | 0     |
 | Done    | 142   |
 
 ## Queued
 
-MVP push (owner, 2026-11-07; `requirements.md` "MVP definition"). One worker at a time. Session handoff: `handoff/2026-11-08-orchestrator-mvp-gaps.md`. Next, in order: T-158 attempt 2 (periodic ~1.09 s stall, three.js per-frame allocation), T-156 (NOVICE, ADVANCED and PRO rooms, trajectory aid), T-157 (wind arrow as GuiWindHud), T-153 attempt 3 (milestone 2/7), T-154 item 3 (comparison with the original). GPU timing on the real GPU uses Claude in Chrome. On hold until the MVP: T-132. Waiting: T-119 (parked by ADR 0017). Parked: T-078, T-104, T-112. Deferred: T-002, T-008, T-010, T-012, T-033, T-036, T-098.
+MVP push (owner, 2026-11-07; `requirements.md` "MVP definition", "Match size": 2 players x 2 bots). Up to three workers within the memory floor. Session handoff: `handoff/2026-11-08-orchestrator-mvp-gaps.md`. Next, after the running tasks: T-156 (NOVICE, ADVANCED and PRO rooms, trajectory aid), T-157 (wind arrow as GuiWindHud), T-153 attempt 3 (milestone, moved to four bots by the orchestrator). GPU timing on the real GPU uses Claude in Chrome. On hold until the MVP: T-132. Waiting: T-119 (parked by ADR 0017). Parked: T-078, T-104, T-112. Deferred: T-002, T-008, T-010, T-012, T-033, T-036, T-098.
 
 ## Running
 
-| Task | Worker | Started |
-| ---- | ------ | ------- |
+| Task                                                             | Worker              | Started    |
+| ---------------------------------------------------------------- | ------------------- | ---------- |
+| T-158 attempt 2 (periodic stall, three.js per-object allocation) | re-analyst (Sonnet) | 2026-11-08 |
+| T-159 attempt 1 (two bots per player by URL)                     | re-analyst (Sonnet) | 2026-11-08 |
+| T-154 attempt 2, item 3 (Proton capture, 95% comparison)         | re-analyst (Sonnet) | 2026-11-08 |
 
 ## Milestones
 
