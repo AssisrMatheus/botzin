@@ -38,9 +38,6 @@ export const BOT01_SEQUENCES = [
   'impact'
 ] as const;
 
-/** Sequences that loop: the `cyclic` flag of the converted clips (`extras.dts.cyclic`): the root poses and the moves. */
-const CYCLIC = new Set([0, 2, 3, 4, 5, 10, 12, 14, 16]);
-
 /** Seconds of one simulation update (`TickSec`, `bin:0x72132c`; the sim's 32 ms tick). */
 export const TICK_SECONDS = 0.032;
 
@@ -57,9 +54,10 @@ export const isRootSequence = (index: null | number) =>
 /**
  * Where inside its clip to draw the thread, 0 to 1: the sim's position at its latest tick plus the fraction of the next
  * tick elapsed (`alpha`) at the thread's time scale, wrapped for a cyclic sequence and clamped for the others.
+ * `cyclic` is the sequence's own flag (`extras.dts.cyclic` of the converted shape), not a constant of the port.
  */
 export const bodyThreadPosition = (
-  sequence: number,
+  cyclic: boolean,
   position: number,
   timeScale: number,
   durationSeconds: number,
@@ -71,7 +69,7 @@ export const bodyThreadPosition = (
       : 0;
   const next = position + ahead;
 
-  if (CYCLIC.has(sequence)) {
+  if (cyclic) {
     return next - Math.floor(next);
   }
 
@@ -79,11 +77,31 @@ export const bodyThreadPosition = (
 };
 
 /**
- * Whether the sequence changed under a transition still running (`bodyBlend` below 1): the old sequence then fades out,
- * frozen where it was left (`TSThread::transitionToSequence` keeps `oldPos`, `tsThread.cc:199`).
+ * How long the transition into a sequence takes: 0.15 s into `jump` and `standjump` (sequence 8 and 9, the actions
+ * `bin:0x49ec50` names), 0.25 s into any other (`Player::setActionThread`, `bin:0x4a4de0`: `fld [0x8fb9e4]` = `0x3e800000`,
+ * `fld [0x7273ec]` = `0x3e19999a`). The sim's `action::set_action` writes the same two values.
  */
-export const startsFade = (
-  previous: null | number,
-  next: null | number,
-  blend: number
-) => previous !== null && next !== null && previous !== next && blend < 1;
+export const transitionSeconds = (sequence: number) =>
+  sequence === 8 || sequence === 9 ? 0.15 : 0.25;
+
+/**
+ * The transition's progress 0 to 1 `alpha` of a tick after the snapshot's (`bodyBlend`), which steps by
+ * `|tick * timeScale / duration|` each update (`TSThread::advancePos` with the transition's duration, `ts/tsThread.cc:331-345`;
+ * the sim's `action::advance`). A transition that is not running stays at 1. Without this the progress moved in
+ * 32 ms steps while the rest of the frame moved smoothly (T-155).
+ */
+export const bodyTransitionProgress = (
+  sequence: number,
+  blend: number,
+  timeScale: number,
+  alpha: number
+) =>
+  blend >= 1
+    ? 1
+    : Math.min(
+        1,
+        blend +
+          Math.abs(
+            (alpha * TICK_SECONDS * timeScale) / transitionSeconds(sequence)
+          )
+      );

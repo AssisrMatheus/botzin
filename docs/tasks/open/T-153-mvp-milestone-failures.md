@@ -45,6 +45,8 @@ Proposed edits to `apps/game/e2e/mvp.ts` (a worker may not edit it; the orchestr
 - **Step 5:** game over at tick 32 508 with team scores 0 and 0, and the sim names team 1 the winner while the check expects no winner. Which side wins a tie, in `score.rs` and in the original?
 - **Step 7:** after restart 2 there are 3 entities and 29 draw calls, against 2 and 22. Is it a field item present at that moment (T-145 timing), or an item that survives a restart, against the original?
 
+- **Related (orchestrator, 2026-11-07):** Classic row 9 (restart memory) flaked in T-150, T-151 and T-155 (`work/t-155/classic-2.log`), which may share step 7's cause. Diagnose both together.
+
 ## Attempt log
 
 ### Attempt 1 (re-analyst, 2026-11-07): diagnosis, no game change

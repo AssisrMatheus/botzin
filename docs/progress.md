@@ -18,19 +18,18 @@ _Last updated: 2026-11-07_
 
 | State   | Count |
 | ------- | ----- |
-| Open    | 17    |
+| Open    | 16    |
 | Blocked | 0     |
-| Done    | 141   |
+| Done    | 142   |
 
 ## Queued
 
-MVP push (owner, 2026-11-07; `requirements.md` "MVP definition"). One worker at a time. Done this session: T-146 and T-148 (e2e checks follow equip-on-key, Classic golden), T-145 (field items; drones and decoys documented dead for the MVP defaults), T-151 (chase camera, pointer lock), T-149 (bot body animation), T-150 (SingleCannon projectile, explosion, debris, splash, shake, sounds), T-152 (sim look signs), T-143 (no terrain damage in the original), T-142 (all MVP sounds, HUD-image and sound tool), T-147 (`collision_replay` reads the complete T-081 capture). Milestone `test:e2e:mvp` run 2026-11-07: 5/7 steps (`work/milestone-mvp/e2e-mvp.log`). Next: T-153 (milestone steps 3 and 5), then T-154 (projectile drawn opaque white; owner screenshot), then T-155 (combine animation threads; transition chop), T-156 (NOVICE, ADVANCED and PRO by URL, trajectory aid), T-157 (wind arrow as GuiWindHud); a first-shot stutter task follows a Chrome measurement. GPU timing on the real GPU uses Claude in Chrome. On hold until the MVP: T-132. Waiting: T-119 (parked by ADR 0017). Parked: T-078, T-104, T-112. Deferred: T-002, T-008, T-010, T-012, T-033, T-036, T-098.
+MVP push (owner, 2026-11-07; `requirements.md` "MVP definition"). One worker at a time. Done this session: T-146 and T-148 (e2e checks follow equip-on-key, Classic golden), T-145 (field items; drones and decoys documented dead for the MVP defaults), T-151 (chase camera, pointer lock), T-149 (bot body animation), T-150 (SingleCannon projectile, explosion, debris, splash, shake, sounds), T-152 (sim look signs), T-143 (no terrain damage in the original), T-142 (all MVP sounds, HUD-image and sound tool), T-147 (`collision_replay` reads the complete T-081 capture). Milestone `test:e2e:mvp` run 2026-11-07: 5/7 steps (`work/milestone-mvp/e2e-mvp.log`). Milestone after T-153 attempt 2: 2/7 (`work/milestone-mvp/e2e-mvp-3.log`). T-154 fix landed (`deeccb7`; item 3, the comparison with the original, waits for a capture). T-155 done (thread composition, smooth transitions). Next: T-156 (NOVICE, ADVANCED and PRO by URL, trajectory aid), T-157 (wind arrow as GuiWindHud), T-153 attempt 3 (milestone steps 2-5 and 7); a first-shot stutter task follows a Chrome measurement. GPU timing on the real GPU uses Claude in Chrome. On hold until the MVP: T-132. Waiting: T-119 (parked by ADR 0017). Parked: T-078, T-104, T-112. Deferred: T-002, T-008, T-010, T-012, T-033, T-036, T-098.
 
 ## Running
 
-| Task  | Worker              | Started    |
-| ----- | ------------------- | ---------- |
-| T-153 | re-analyst (Sonnet) | 2026-11-07 |
+| Task | Worker | Started |
+| ---- | ------ | ------- |
 
 ## Milestones
 

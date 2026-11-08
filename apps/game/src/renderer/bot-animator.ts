@@ -5,17 +5,19 @@
 import type { ImageStateName } from '@botzin/snapshot/types';
 import type { AnimationAction } from 'three/webgpu';
 
-import { AdditiveAnimationBlendMode, LoopOnce } from 'three/webgpu';
+import { LoopOnce } from 'three/webgpu';
 
 import type { PoseImageState } from './dev-pose.ts';
 import type { ImageThread } from './image-animation.ts';
 import type { BotInstance, WeaponModel } from './match-model.ts';
+import type { BlendThread } from './thread-pose.ts';
 
 import {
   bodySequenceName,
   bodyThreadPosition,
+  bodyTransitionProgress,
   isRootSequence,
-  startsFade
+  TICK_SECONDS
 } from './body-animation.ts';
 import {
   bodySequences,
@@ -25,6 +27,7 @@ import {
   stepImageThread,
   weaponVisible
 } from './image-animation.ts';
+import { createComposer } from './thread-pose.ts';
 import { torqueNodeMatrices } from './torque-nodes.ts';
 
 /** What the animator reads of one snapshot entity. */
@@ -62,21 +65,49 @@ const MOVING_SEQUENCE = 'Deactivate';
 /** The sequence of the datablock's `lookAction`, which the `look` thread plays (`bin:0x4a3af0`, `player.cs:2`). */
 const LOOK_SEQUENCE = 'look';
 
-/** Creates the animator of one bot over its mixer, and the content it reads state timeouts from. */
+/**
+ * The blend threads in the order the engine applies them. Both are created `look` first, then the arm thread
+ * (`Player::onNewDataBlock`, `bin:0x4a3af0`: the thread stored at `+0x8c4` before the one at `+0x8c0`), and the thread list is
+ * then sorted by `compareThreads` (`ts/tsAnimate.cc:12-22`), which puts the non-blend action thread first and leaves
+ * the order of two equal blend threads to the C runtime's `qsort` (`docs/research/bot-animation.md` "Thread composition").
+ */
+const BLEND_ORDER = ['arm', 'look'] as const;
+
+/** Creates the animator of one bot over its composer, and the content it reads state timeouts from. */
 export const createBotAnimator = (bot: BotInstance, content: unknown) => {
+  const composer = bot.rig === undefined ? undefined : createComposer(bot.rig);
+  const { bones } = bot;
+  /** The arm thread (`Player+0x8c0`): never advances, the look pitch scrubs it. */
+  const arm: BlendThread = { position: 0.5, sequence: -1 };
+  /** The `look` thread (`Player+0x8c4`), the same. */
+  const look: BlendThread = { position: 0.5, sequence: -1 };
+
+  composer?.setBlends(BLEND_ORDER.map((name) => (name === 'arm' ? arm : look)));
+
   let rootName: string | undefined;
   let armName: string | undefined;
-  let rootAction: AnimationAction | undefined;
-  let armAction: AnimationAction | undefined;
-  let lookAction: AnimationAction | undefined;
-  /** The sequence a transition is leaving, held where the thread left it while it fades out (`bodyBlend` below 1). */
-  let fadeAction: AnimationAction | undefined;
+  /** The sim's body thread as of the last sync, to see a sequence change or a transition restarting. */
+  let lastBody:
+    | undefined
+    | {
+        blend: number;
+        cyclic: boolean;
+        duration: number;
+        /** The index in the rig. */
+        index: number;
+        position: number;
+        /** The sim's sequence index. */
+        sim: number;
+        timeScale: number;
+      };
   /** The sim's body sequence index of the last sync, to see when the action changed. */
   let bodyIndex: null | number = null;
   let armPos = 0.5;
   let lookPos = 0.5;
   /** Whether the action thread plays the root action, which decides which look thread follows the pitch. */
   let onRootAction = true;
+  /** Whether the body thread follows the snapshot (the sim decides its timing) or plays in real time. */
+  let scrubbedBody = false;
   let thread: ImageThread | undefined;
   let weaponKey: null | string = null;
   let weapon: ReturnType<WeaponModel['create']> | undefined;
@@ -88,90 +119,130 @@ export const createBotAnimator = (bot: BotInstance, content: unknown) => {
   /** Threads a dev pose holds still (dev only); `undefined` plays them in real time. */
   let pinned: PinnedThreads | undefined;
 
-  /** Sets the body's root, arm and `look` threads; a sequence the shape lacks leaves the thread as it was (`setRootThread` fails). */
-  const setBody = (rootWanted: string, armWanted: string, fade = false) => {
-    const root = rootWanted === rootName ? undefined : bot.clip(rootWanted);
-    const arm = armWanted === armName ? undefined : bot.clip(armWanted);
+  /**
+   * Sets the body's root, arm and `look` threads by name; a sequence the shape lacks leaves the thread as it was
+   * (`setRootThread` fails). A root thread that follows the sim is moved by `syncBodyThread`, with a transition; any other
+   * is put on its sequence at once (`TSShapeInstance::setSequence`).
+   */
+  const setBody = (
+    rootWanted: string,
+    armWanted: string,
+    followsSim: boolean
+  ) => {
+    if (composer === undefined) {
+      return;
+    }
 
-    if (root !== undefined) {
-      fadeAction?.stop();
-      fadeAction = undefined;
+    if (rootWanted !== rootName) {
+      const index = bot.sequenceIndex(rootWanted);
 
-      if (fade && rootAction !== undefined) {
-        // The old sequence is held where it was left and blended out (`TSThread::transitionToSequence`).
-        fadeAction = rootAction;
-        fadeAction.timeScale = 0;
-      } else {
-        rootAction?.stop();
+      if (index >= 0) {
+        rootName = rootWanted;
+
+        if (!followsSim) {
+          composer.setBody(index, 0);
+          lastBody = undefined;
+        }
       }
-
-      rootAction = bot.mixer.clipAction(root).reset().play();
-      rootName = rootWanted;
     }
 
-    if (arm !== undefined) {
-      armAction?.stop();
-      // The arm thread never advances: it is scrubbed by the look pitch. Blend sequences hold deltas that stock
-      // post-multiplies onto the other threads (`docs/research/asset-formats.md`), which is three.js' additive mode.
-      armAction = bot.mixer.clipAction(arm);
-      armAction.blendMode = AdditiveAnimationBlendMode;
-      armAction.reset().play();
-      armAction.timeScale = 0;
-      armName = armWanted;
+    if (armWanted !== armName) {
+      const index = bot.sequenceIndex(armWanted);
+
+      if (index >= 0) {
+        arm.sequence = index;
+        armName = armWanted;
+      }
     }
 
-    const look = lookAction === undefined ? bot.clip(LOOK_SEQUENCE) : undefined;
-
-    if (look !== undefined) {
-      // A second thread on the same blend sequence the arm thread may also play (`setNormalAnim`): its own clip copy, so
-      // the mixer keeps two actions (`bin:0x4a3af0` adds both threads).
-      lookAction = bot.mixer.clipAction(look.clone());
-      lookAction.blendMode = AdditiveAnimationBlendMode;
-      lookAction.reset().play();
-      lookAction.timeScale = 0;
+    if (look.sequence < 0) {
+      look.sequence = bot.sequenceIndex(LOOK_SEQUENCE);
     }
   };
 
   /**
-   * Puts the root thread where the sim's action thread is: scrubbed to its position (the sim decides the timing, as for the
-   * arm thread), with the previous sequence blended out while a transition runs. A bot with no body action plays in real time.
+   * Puts the action thread where the sim's is: its sequence, its position and its transition, each moved on by the frame's
+   * `alpha` of a tick, as the entity's position is (`bodyThreadPosition`, `bodyTransitionProgress`). A sequence change
+   * starts a transition from the pose the bot showed when the sim switched: the previous snapshot's thread one tick on
+   * (the animation advances before the selector in `Player::processTick`, `bin:0x4b054a`, `bin:0x4b0790`).
    */
   const syncBodyThread = (
     entity: AnimatedEntity,
     scrubbed: boolean,
     alpha: number
   ) => {
-    if (rootAction === undefined) {
+    scrubbedBody = scrubbed && entity.bodySequence !== null;
+
+    const sim = entity.bodySequence;
+    const index =
+      composer === undefined ? -1 : bot.sequenceIndex(rootName ?? '');
+    const sequence = bot.rig?.sequences[index];
+
+    if (
+      composer === undefined ||
+      !scrubbedBody ||
+      sim === null ||
+      sequence === undefined
+    ) {
+      lastBody = undefined;
+
       return;
     }
 
-    if (!scrubbed || entity.bodySequence === null) {
-      rootAction.timeScale = scrubbed ? 0 : 1;
-      rootAction.weight = 1;
+    const previous = lastBody;
+    // A different sequence, or the same one restarted (the transition's progress went back to the start).
+    const changed =
+      previous !== undefined &&
+      (previous.index !== index || entity.bodyBlend < previous.blend);
 
-      return;
+    if (previous === undefined || (changed && entity.bodyBlend >= 1)) {
+      composer.setBody(index, entity.bodyPosition);
+    } else if (changed) {
+      // The old thread as it stood when the sim switched, then the transition from that pose.
+      composer.setBodyState(
+        bodyThreadPosition(
+          previous.cyclic,
+          previous.position,
+          previous.timeScale,
+          previous.duration,
+          1
+        ),
+        bodyTransitionProgress(
+          previous.sim,
+          previous.blend,
+          previous.timeScale,
+          1
+        ),
+        previous.blend < 1
+      );
+      composer.transitionBody(index, entity.bodyPosition);
     }
 
-    const duration = rootAction.getClip().duration;
-
-    rootAction.timeScale = 0;
-    rootAction.time =
+    lastBody = {
+      blend: entity.bodyBlend,
+      cyclic: sequence.cyclic,
+      duration: sequence.duration,
+      index,
+      position: entity.bodyPosition,
+      sim,
+      timeScale: entity.bodyTimeScale
+    };
+    composer.setBodyState(
       bodyThreadPosition(
-        entity.bodySequence,
+        sequence.cyclic,
         entity.bodyPosition,
         entity.bodyTimeScale,
-        duration,
+        sequence.duration,
         alpha
-      ) * duration;
-
-    if (fadeAction !== undefined && entity.bodyBlend < 1) {
-      rootAction.weight = entity.bodyBlend;
-      fadeAction.weight = 1 - entity.bodyBlend;
-    } else {
-      fadeAction?.stop();
-      fadeAction = undefined;
-      rootAction.weight = 1;
-    }
+      ),
+      bodyTransitionProgress(
+        sim,
+        entity.bodyBlend,
+        entity.bodyTimeScale,
+        alpha
+      ),
+      entity.bodyBlend < 1
+    );
   };
 
   /** Starts the image thread's sequence on the weapon shape, scaled to the state's timeout (`shapeImage.cc:1591`). */
@@ -232,15 +303,11 @@ export const createBotAnimator = (bot: BotInstance, content: unknown) => {
     const named =
       pinned === undefined ? bodySequenceName(entity.bodySequence) : undefined;
     const root = pinned?.rootSequence ?? named ?? body.root;
-    const fade =
-      pinned === undefined &&
-      startsFade(bodyIndex, entity.bodySequence, entity.bodyBlend);
-
     onRootAction =
       pinned === undefined
         ? isRootSequence(entity.bodySequence)
         : root === body.root;
-    setBody(root, body.arm, fade);
+    setBody(root, body.arm, named !== undefined);
     bodyIndex = entity.bodySequence;
     syncBodyThread(entity, named !== undefined, alpha);
     syncWeapon(entity.mountedWeapon, model);
@@ -290,18 +357,27 @@ export const createBotAnimator = (bot: BotInstance, content: unknown) => {
     armPos = positions.arm;
     lookPos = positions.look;
 
-    if (armAction !== undefined) {
-      armAction.time = armPos * armAction.getClip().duration;
-    }
-
-    if (lookAction !== undefined) {
-      lookAction.time = lookPos * lookAction.getClip().duration;
-    }
-
+    arm.position = armPos;
+    look.position = lookPos;
     holdPinned();
+    pose();
+  };
 
-    if (pinned === undefined) {
-      bot.mixer.update(0);
+  /** Composes the threads' pose and writes it onto the bones (the engine's `animateNodes`, then the node transforms). */
+  const pose = () => {
+    if (composer === undefined) {
+      return;
+    }
+
+    composer.compose();
+
+    for (let node = 0; node < bones.length; node++) {
+      const bone = bones[node];
+
+      if (bone !== undefined) {
+        bone.quaternion.fromArray(composer.rotation, node * 4);
+        bone.position.fromArray(composer.translation, node * 3);
+      }
     }
   };
 
@@ -311,15 +387,13 @@ export const createBotAnimator = (bot: BotInstance, content: unknown) => {
       return;
     }
 
-    if (rootAction !== undefined) {
-      rootAction.time = pinned.rootPosition * rootAction.getClip().duration;
-    }
+    composer?.setBodyState(pinned.rootPosition, 1, false);
 
     if (imageAction !== undefined) {
       imageAction.time = pinned.imagePosition * imageAction.getClip().duration;
     }
 
-    bot.mixer.update(0);
+    pose();
     weapon?.mixer.update(0);
   };
 
@@ -328,7 +402,7 @@ export const createBotAnimator = (bot: BotInstance, content: unknown) => {
     pinned = threads;
 
     if (threads !== undefined && armName !== undefined) {
-      setBody(threads.rootSequence, armName);
+      setBody(threads.rootSequence, armName, false);
     }
 
     holdPinned();
@@ -340,17 +414,27 @@ export const createBotAnimator = (bot: BotInstance, content: unknown) => {
       return;
     }
 
-    bot.mixer.update(seconds);
+    const sequence =
+      composer === undefined
+        ? undefined
+        : bot.rig?.sequences[bot.sequenceIndex(rootName ?? '')];
+
+    // A root thread the sim does not drive plays in real time.
+    if (composer !== undefined && !scrubbedBody && sequence !== undefined) {
+      composer.setBodyState(
+        bodyThreadPosition(
+          sequence.cyclic,
+          composer.body.position,
+          1,
+          sequence.duration,
+          seconds / TICK_SECONDS
+        ),
+        1,
+        false
+      );
+    }
+
     weapon?.mixer.update(seconds);
-  };
-
-  /** A thread's position, 0 to 1 of its clip. */
-  const fraction = (action: AnimationAction | undefined) => {
-    const duration = action?.getClip().duration ?? 0;
-
-    return action === undefined || duration === 0
-      ? null
-      : (action.time % duration) / duration;
   };
 
   /** The clips the threads are on, for the log and the test seam. */
@@ -358,7 +442,7 @@ export const createBotAnimator = (bot: BotInstance, content: unknown) => {
     armClip: armName ?? null,
     armPosition: armPos,
     bodySequence: bodyIndex,
-    fading: fadeAction !== undefined,
+    fading: composer?.body.inTransition ?? false,
     imageClip: imageClip ?? null,
     imagePosition:
       imageAction === undefined
@@ -368,11 +452,11 @@ export const createBotAnimator = (bot: BotInstance, content: unknown) => {
     imageSequence: thread?.sequence ?? null,
     imageState:
       pinned?.imageState === 'moving' ? 'moving' : (thread?.state ?? null),
-    lookClip: lookAction?.getClip().name ?? null,
+    lookClip: bot.rig?.sequences[look.sequence]?.name ?? null,
     lookPosition: lookPos,
     rootClip: rootName ?? null,
-    rootPosition: fraction(rootAction),
-    rootScale: rootAction?.timeScale ?? null,
+    rootPosition: composer?.body.position ?? null,
+    rootScale: composer === undefined ? null : scrubbedBody ? 0 : 1,
     weapon: weaponKey,
     weaponLoaded: weapon !== undefined
   });

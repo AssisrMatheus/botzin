@@ -19,8 +19,10 @@ import {
 } from 'three/webgpu';
 
 import type { SceneLighting } from './scene-lighting.ts';
+import type { RigData } from './thread-pose.ts';
 
 import { convertNodeMaterials } from './node-materials.ts';
+import { extractRig, skeletonNodes } from './rig-data.ts';
 import {
   createShapeDetail,
   SHAPE_OWNER_KEY,
@@ -125,6 +127,14 @@ const loadShape = async (
   /** The clip of a sequence name, or `undefined` when the shape has no such sequence. */
   const clip = (name: string) => clips.get(name.toLowerCase());
 
+  // The data the pose composer reads: the default pose and the sequences, in the same first-wins order as `clip`.
+  const sequenceNames = [...clips.keys()];
+  const rig = extractRig(gltf.scene, [...clips.values()]);
+
+  /** The index of a sequence in `rig.sequences`, or -1 when the shape has none of that name. */
+  const sequenceIndex = (name: string) =>
+    sequenceNames.indexOf(name.toLowerCase());
+
   /** The number of meshes the shape is drawn with, for the log and the test. */
   const meshCount = () => {
     let count = 0;
@@ -136,7 +146,7 @@ const loadShape = async (
     return count;
   };
 
-  return { clip, header, meshCount, scene: gltf.scene };
+  return { clip, header, meshCount, rig, scene: gltf.scene, sequenceIndex };
 };
 
 /** Loads the bot model: a template cloned per bot. */
@@ -171,12 +181,15 @@ export const loadBotModel = async (
     }
 
     return {
+      bones: skeletonNodes(model) as (Object3D | undefined)[],
       clip: shape.clip,
       detail,
       holder,
       mixer,
       model,
-      mount: model.getObjectByName(MOUNT_NODE)
+      mount: model.getObjectByName(MOUNT_NODE),
+      rig: shape.rig as RigData | undefined,
+      sequenceIndex: shape.sequenceIndex
     };
   };
 

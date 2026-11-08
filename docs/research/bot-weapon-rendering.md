@@ -46,8 +46,9 @@ seams behind `?debug` (no production code, `DEV_POSE_MARKER` and `DEV_CAMERA_MAR
    `tooling/dts-to-gltf/src/animation.test.ts`), regenerated the asset pack (`pnpm --filter @botzin/dts-to-gltf start convert work/assets`,
    then `pnpm --filter @botzin/asset-pack start`: `PASS`, same 140 `.glb` files), and removed the load-time workaround
    (`undoRootAxisMapOnBlends` in `match-model.ts` and its test). Checked on the new `player.glb`: `look` and `shotriflelook`
-   Pelvis rotation keys are `(0, 0, 0, 1)` and every blend translation key on Pelvis, Spine1 is 0, so blend translations
-   (which three.js adds without the base rotation, unlike the engine) need no map either. Pose 1 still prints `PASS` and is upright.
+   `Bip01 Pelvis` rotation keys are `(0, 0, 0, 1)` and every blend translation key on `Bip01 Pelvis` and `Bip01 Spine` is 0, so blend translations
+   need no map either. (T-155 replaced the three.js additive mode that stood here: the renderer now post-multiplies each blend
+   delta in the node's own frame like the engine, `thread-pose.ts`; see `bot-animation.md` "Thread composition".) Pose 1 still prints `PASS` and is upright.
 2. **The mounted cannon was drawn as a white block, standing on end.** (a) `weapon.glb` keeps `Col-Collision-1`, a
    collision hull with no material; the loader dropped only smaller visual details. Collision and line-of-sight
    details are not rendered (`ts/tsShape.cc:650-651`, `ts/tsShapeInstance.cc:1399`). Fix in `match-model.ts`
@@ -81,8 +82,9 @@ the stock range of 80 degrees (`bin:0x8fbabc`, `0xbfb2b8c2` and `0x4032b8c2`) an
 field.) The read of the moving bot confirms the second row: arm 0.5, `look` 0.6074256897 with a pitch of 0.2999891 (`(0.2999891 + 1.3962634)
 / 2.7925268`). The pitch read is `Player+0x7c4` (also `+0x834`), not `+0x68c`, which holds the injected `0.3` exactly: the engine's `look` position
 is the formula applied to `+0x7c4` to 1e-7 and not to `0.3` (4e-6 apart); `HYPOTHESIS`: `+0x7c4` is the render-interpolated head pitch
-(stock `mDelta.head`). Port: `image-animation.ts` `lookPositions` (test `image-animation.test.ts`), `bot-animator.ts` runs the second
-additive thread on its own copy of the `look` clip (the arm may also play `look`, `setNormalAnim`).
+(stock `mDelta.head`). Port: `image-animation.ts` `lookPositions` (test `image-animation.test.ts`); `bot-animator.ts` holds the `look` and arm threads as two
+blend threads of `thread-pose.ts` (the arm may also play `look`, `setNormalAnim`: two threads, one sequence). The binary creates `look` (`+0x8c4`, `bin:0x4a3b6b`) before
+the arm thread (`+0x8c0`, `bin:0x4a3bc6`); the port's thread list order after the engine's sort is in `bot-animation.md` "Thread composition".
 
 ## Poses captured in attempt 2
 

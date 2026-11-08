@@ -1,6 +1,6 @@
 # Bot body animation (T-149)
 
-> **Status:** Built (Bot01; gestures `gr01`-`gr08` and death sequences out of scope)
+> **Status:** Built (Bot01; gestures `gr01`-`gr08` and death sequences out of scope; thread composition T-155)
 
 How the original picks the sequence of a bot's body (the `Player` **action thread**), how fast it plays, what the
 damage hit does and what death does. Binary: `botzin.patch.exe`, SHA-256 `18a1eb2e...e46b`, Ghidra 12.1.2 through
@@ -81,11 +81,104 @@ and never fires for Bot01. Recovery and `updateState` reverse threads with a neg
   `damage.rs`. Tests: `packages/sim/src/tests/body_action.rs`, one per rule.
 - Snapshot schema v5: per entity `bodySequence` (u16, `0xFFFF` none), `bodyPosition`, `bodyTimeScale`, `bodyBlend`
   (transition progress, 1 when none); stride 72 -> 88 (`packages/snapshot/src/layout.rs`).
-- Renderer: `apps/game/src/renderer/body-animation.ts` (index to clip, thread position `position + alpha * 0.032 *
-timeScale / duration`, wrap or clamp by the sequence's `cyclic` flag) and `bot-animator.ts` (the root thread is scrubbed to
-  the snapshot; a change under a running transition fades the old sequence out frozen where it was left, as
-  `TSThread::transitionToSequence` keeps `oldPos`, `tsThread.cc:199`). Tests: `body-animation.test.ts`. Skinning stays on the GPU.
+- Renderer: `apps/game/src/renderer/body-animation.ts` (index to clip name, the thread position `position + alpha * 0.032 *
+timeScale / duration` wrapped or clamped by the sequence's own `cyclic` flag, the transition progress on the same alpha), `thread-pose.ts` (the
+  composer, below), `rig-data.ts` (reads each sequence's `blend`, `cyclic`, `priority` and keys from the converted shape) and `bot-animator.ts`
+  (feeds the composer from the snapshot and writes the bones). Tests: `body-animation.test.ts`, `thread-pose.test.ts`. Skinning stays on the GPU.
 - `GOLDEN_HASH_10000` does not change: the 10 000-tick scenario deals no damage and the Bot01 time scale stays 1.
 - `HYPOTHESIS`: the client's ghost thread blends during the transition for the transition durations 0.25 s (0.15 s for
   jump and standjump); the snapshot carries the sim's server-side transition position, which T-101 validated, not a client
   ghost's own clock.
+
+## Thread composition (T-155)
+
+How the original combines a bot's threads into node transforms, and where the port follows it. Evidence: the stock sources
+(`vendor/tge14/$HWNDPARENT/engine/ts/`, read only, nothing copied) for the structure, the binary for every place it can differ
+(Ghidra 12.1.2 through REA, `botzin.patch.exe`; the Ghidra analysis defines no function at `bin:0x4a4de0`, so that one was
+read as raw bytes and disassembled with `objdump -D -b binary -m i386`, `work/t-155/dis.py`), and the original's own node array
+(`work/t-028/original-move.json`) for the result.
+
+### Order
+
+- **Non-blend threads first, then the blend threads** (`ts/tsAnimate.cc:19-21` `sortThreads` over `compareThreads`;
+  `ts/tsThread.cc:456-476` `TSThread::operator<`: both blend or both not, higher `priority` first; otherwise the non-blend one first).
+  `animateNodes` (`ts/tsAnimate.cc:40-238`) gives every node its default, lets the non-blend threads set the nodes they animate (the
+  first thread in order wins a node), applies the transitions, builds `mNodeTransforms[i]` from rotation and translation, then each
+  blend thread **post-multiplies** `mat` (the delta's rotation and translation as one matrix) onto the node (`handleBlendSequence`,
+  `ts/tsAnimate.cc:483-560`: `mNodeTransforms[nodeIndex].mul(mat)`), and only then every node is multiplied by its parent.
+  So a blend delta acts in the node's own frame: the delta's translation is turned by the node's rotation first.
+- **Bot01's flags** (from `extras.dts` of `player.glb`, printed by `work/t-155/inspect.ts`): every sequence has priority 0, `look` and
+  `shot*look` are blend, `root`, `run`, `back`, `strafeL`, `strafeR` and `shot*root` are cyclic, and no sequence has a scale channel.
+  So the thread list is one non-blend thread (the action thread, `Player+0x8ac`) and two blend threads (`look` `+0x8c4`, arm `+0x8c0`).
+  The renderer reads these flags from the shape (`rig-data.ts`), not from constants.
+- **Creation order of the arm and look threads: look first.** `Player::onNewDataBlock` `bin:0x4a3af0` stores `addThread` (`bin:0x40980e`)
+  into `+0x8c4` at `bin:0x4a3b6b`, sets its sequence (`0x40a826`) and time scale 0 (`0x403715`), and only then stores the second `addThread` into
+  `+0x8c0` at `bin:0x4a3bc6` (`head` `+0x8c8` at `bin:0x4a3ca0` and `headside` `+0x8cc` at `bin:0x4a3cff` follow, when the shape has them).
+  The earlier port created the arm thread first. Because `compareThreads` returns 0 for two blend threads of equal priority, their final
+  order comes from the C runtime's `qsort`, not from the engine. `HYPOTHESIS`: the MSVC CRT's insertion/`shortsort` path for fewer than 9
+  elements picks the greatest element by a strict `>` and swaps it to the end, which reverses a tie, so the list is (action, arm, look)
+  when the creation order is (..., look, arm). The port applies arm then look (`bot-animator.ts` `BLEND_ORDER`). The order is not
+  observable in the Bot01 data: for run, aim extremes and every arm sequence the two orders differ by at most 5.4e-4 in any local node
+  component, below T-028's 2e-3, and the original's node array matches the port's to 2.2e-4 either way.
+- **Blend translation is in node space.** The converter writes a root node's translation keys of a blend sequence mapped to Y-up, which is
+  wrong for a node-space delta, but every blend translation key of Bot01 on the root nodes is 0 (T-028), and a test that drops the
+  node-space turn (`thread-pose.ts` `applyBlend`) finds no difference at the poses tested: Bot01's blend translations are too small to
+  see. The rule is ported as the engine has it anyway.
+
+### Transitions
+
+`TSShapeInstance::transitionToSequence` (`ts/tsThread.cc:634-700` neighbourhood, `ts/tsThread.cc:177-189` for the thread). The binary's
+`bin:0x650bb0` has the same shape as stock (decompiled with REA): animate the nodes, `TSThread::transitionToSequence` (`bin:0x650190`),
+`setDirty(0x7f)`, clear the ground thread, the six `TSIntegerSet::overlap` calls (old and new rotation, translation and scale nodes, `bin:0x631220`),
+add the thread to the transition list, `updateTransitions` (`bin:0x650640`). The rules the port ports:
+
+1. The pose the thread shows now (the non-blend nodes with any running transition applied, no blend) is frozen as the **reference** of every
+   node in the union of the old and the new sequence's rotation and translation sets (`updateTransitions`, `mNodeReferenceRotations`).
+2. Each frame those nodes are **lerped per node** from the reference to the thread's own pose by the transition progress
+   (`handleTransitionNodes`, `ts/tsAnimate.cc:255-285`: `TSTransform::interpolate(reference, current, pos)`, a normalised lerp,
+   `ts/tsTransform.cc:53-107`; translation linear). The thread keeps playing its new sequence meanwhile. It is not a cross-weight of two clips;
+   the old sequence is gone and only its frozen pose remains.
+3. **A transition started during another** keeps the old set and adds the sequence being left to it (`ts/tsThread.cc:177-189`), and takes the pose
+   being shown (including the first transition's lerp) as its new reference. `progress` restarts at 0 and the duration is the new one.
+4. The progress advances by `|timeScale * dt / transition duration|` per update (`TSThread::advancePos` through `getDuration` while in transition) and
+   the transition ends at 1; the sim's `action::advance` is exactly this and T-101 replayed it against the original.
+
+### Botzin's transition times and the ghost/server branch (`bin:0x4a4de0`, `Player::setActionThread`)
+
+- After storing the action (`+0x8a8`), the flags (`+0x8b4..+0x8b9`), the delay 4 (`+0x8b0`) and the sequence from the datablock list (`+0x424`, stride `0x1c`;
+  the sequence is at `+4` of the entry, or `+0x8a0` for the root action), the code reads **`cmp byte [0x8fb9e8], 0`**. When it is non-zero (the data
+  segment holds `01` at `0x8fb9e8`, with the float `0x3e800000` = **0.25** at `0x8fb9e4`) it calls `0x403715` (`setTimeScale`, +1 forward or -1) and
+  `0x650bb0` (`transitionToSequence(thread, sequence, position = forward ? 0 : 1, duration, continuePlay = true)`). If the datablock's `0x49ec50` says the new
+  action is 6 or 7 (`jump` and `standjump`: `cmp eax,6`, `cmp eax,7`) the duration is replaced by the float at `0x7273ec` = `0x3e19999a` = **0.15**.
+  When the byte is zero it calls `0x6511f0` (`setSequence`, no transition) instead.
+- Stock decides this with `isGhost()`; Botzin keeps a **global byte** instead. Its only references are the two reads (`bin:0x4a1bdd` in the root setter and
+  `bin:0x4a4e9a` here), and nothing in the image writes it, so it is 1 on the client and the server alike: **both sides transition**, with the same
+  durations. The sim's `action::set_action` writes 0.25 and 0.15 for actions 6 and 7 (`packages/sim/src/action.rs`): **no difference, the sim is unchanged**
+  (the golden hash is untouched).
+- The snapshot's `bodyBlend` is this transition's progress at the sim's tick; the renderer rebuilds the old thread's state at the switch from the previous
+  snapshot plus one tick (the animation advances at `bin:0x4b054a` before the selector at `bin:0x4b0790` in the same update), freezes that pose as the
+  reference and then plays the progress from the snapshot, moved on by the frame's alpha.
+
+### Port, and what it fixed
+
+`thread-pose.ts` is the composer (no three.js; typed arrays, nothing allocated per frame). `bot-animator.ts` no longer plays the body, arm and `look` threads
+through a three.js mixer with additive blending and a cross-weight; it writes the composer's local rotation and translation onto the bones. Differences from
+the earlier port, against the list in T-155: (1) transitions are per-node lerps from the frozen pose; (2) blend translation is node-space (not observable for Bot01);
+(3) `look` is created before the arm thread in the binary, with the list order as above; (4) `blend`, `cyclic` and `priority` come from `extras.dts`;
+(5) the transition constants were already Botzin's.
+
+**The chop (owner report, 2026-11-07).** The thread position was extrapolated by the frame's alpha but the transition weight was `bodyBlend` as the snapshot
+gave it, so it stepped by 1/8 of the transition (0.032 / 0.25) every 32 ms tick, a jolt eight times per transition at any frame rate. The progress is now moved on
+by `alpha * 0.032 / duration` like the position (`body-animation.ts` `bodyTransitionProgress`). A Bun test drives the animator at 240 Hz across a transition
+and asserts the pose changes on every frame by about the same amount (the largest step is 1.5 times the median in the run), and that stepping by the tick
+instead would leave flat runs (`thread-pose.test.ts`). The convention is the one T-149 chose: the thread is drawn at the snapshot's tick plus the alpha of a tick, one tick
+ahead of the interpolated position (continuous across ticks; a fixed 32 ms lead on the entity's motion).
+
+### Tests
+
+- `apps/game/src/renderer/thread-pose.test.ts`: a reference implementation that shares no code with the renderer reads `player.glb` itself (accessors, `extras.dts`) and
+  applies the stock rules (key selection `ts/tsThread.cc:19-110`, nlerp, reference pose, node sets, blend post-multiply); the renderer's bone world matrices match it within 2e-3
+  in idle armed, running armed aiming up and down, run to fall to land with the second transition started mid-transition, a jump transition (0.15 s), impact while aiming,
+  strafe while armed, and an unarmed run. It also checks all 41 node matrices of the original's pose (`work/t-028/original-move.json`, run at 0.2636, arm
+  0.5, `look` 0.6074) at 2.2e-4. Mutations that remove the transition lerp fail five of the seven state tests.
+- Not fixed, recorded: `image-animation.ts:254` ignores `scaleAnimation` in the image time scale; it matters for the VulcanGun only, out of MVP scope.

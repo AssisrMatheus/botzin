@@ -28,11 +28,15 @@ const rig = () => {
   const model = new Group();
   const mount = new Object3D();
   const bot = {
+    bones: [],
     clip: noClip,
     holder: new Group(),
     mixer: new AnimationMixer(model),
     model,
-    mount
+    mount,
+    rig: undefined,
+    /** No sequences in this rig. */
+    sequenceIndex: () => -1
   } as unknown as BotInstance;
   const weapon = {
     create: makeWeapon,
