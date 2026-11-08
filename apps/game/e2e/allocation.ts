@@ -29,8 +29,11 @@ const READY =
 const SETTLE_MS = 6000;
 /** The measured window. */
 const WINDOW_MS = 10_000;
-/** The most heap a real-clock match may allocate, in MB per second (measured 1.4 to 1.7 after T-158, 4.7 before). */
-export const RATE_BOUND_MB_PER_S = 3;
+/**
+ * The most heap a real-clock match may allocate, in MB per second (measured 1.4 to 1.7 after T-158, 4.7 before; T-158
+ * attempt 3, orchestrator-approved 2026-11-08: tightened from 3 to 2.2 after its cuts, dev reading 1.70).
+ */
+export const RATE_BOUND_MB_PER_S = 2.2;
 /**
  * The most heap a drawn frame may allocate with no tick running, in KB. Measured 89 to 103 KB here, about 85% of it three.js's
  * own per-object bookkeeping (`pipeline.render`: uniform and binding updates, cache keys); the bound stops any new per-frame

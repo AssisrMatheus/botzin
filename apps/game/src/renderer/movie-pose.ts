@@ -6,18 +6,20 @@ import { Matrix4 } from 'three/webgpu';
 
 /** A movie pose as a three.js transform, for a holder whose `matrixAutoUpdate` is off. */
 export const movieMatrix = (pose: MoviePose, target = new Matrix4()) => {
-  const [x, y, z] = pose.position;
-  const [
-    m00 = 1,
-    m01 = 0,
-    m02 = 0,
-    m10 = 0,
-    m11 = 1,
-    m12 = 0,
-    m20 = 0,
-    m21 = 0,
-    m22 = 1
-  ] = pose.rotation;
+  // Indexed reads, not array destructuring: destructuring runs the iterator protocol, an allocation per frame (T-158).
+  const { position, rotation } = pose;
+  const x = position[0];
+  const y = position[1];
+  const z = position[2];
+  const m00 = rotation[0] ?? 1;
+  const m01 = rotation[1] ?? 0;
+  const m02 = rotation[2] ?? 0;
+  const m10 = rotation[3] ?? 0;
+  const m11 = rotation[4] ?? 1;
+  const m12 = rotation[5] ?? 0;
+  const m20 = rotation[6] ?? 0;
+  const m21 = rotation[7] ?? 0;
+  const m22 = rotation[8] ?? 1;
 
   // `C R C^T` with `C` sending `(x, y, z)` to `(x, z, -y)`: Torque's `m[row][column]` becomes three.js's row `r`
   // of axis `(x, z, -y)`. `Matrix4.set` takes its arguments row by row.

@@ -307,6 +307,9 @@ export const createNameplates = (font: GuiFont, occluded?: Occlusion) => {
       mesh: Mesh<PlaneGeometry, MeshBasicNodeMaterial>;
       order: number;
       rect: Vector4;
+      /** The team and text drawn: kept here because a caller may refill one input object in place (T-158). */
+      team: null | number;
+      text: string;
     }
   >();
   let visible = true;
@@ -365,6 +368,14 @@ export const createNameplates = (font: GuiFont, occluded?: Occlusion) => {
   // Scratch state for `render`: nothing is allocated per frame.
   const clearColour = new Color();
   const targetSize = new Vector2();
+  // Scratch state for `update`: the visibility test refilled per plate (T-158).
+  const test = {
+    distance: 0,
+    dot: 0,
+    horizontalFovDegrees: 0,
+    occluded: false,
+    visibleDistance: WORLD_1_VISIBLE_DISTANCE
+  };
 
   /** Builds the text mesh of one plate: both copies in one draw, written premultiplied into the overlay. */
   const makeGlyphs = (
@@ -447,8 +458,8 @@ export const createNameplates = (font: GuiFont, occluded?: Occlusion) => {
     // The key is compared field by field: a string built per plate per frame would be garbage (T-158).
     if (
       existing?.key === key &&
-      existing.input.text === input.text &&
-      existing.input.team === input.team
+      existing.text === input.text &&
+      existing.team === input.team
     ) {
       existing.input = input;
 
@@ -505,17 +516,16 @@ export const createNameplates = (font: GuiFont, occluded?: Occlusion) => {
         key,
         mesh,
         order,
-        rect
+        rect,
+        team: input.team,
+        text: input.text
       });
 
       return;
     }
 
     // A health change redraws the bar into the same texture and keeps the text; only another name or team rebuilds it.
-    if (
-      existing.input.text !== input.text ||
-      existing.input.team !== input.team
-    ) {
+    if (existing.text !== input.text || existing.team !== input.team) {
       disposeGlyphs(existing.glyphs);
       existing.glyphs = makeGlyphs(input, drawn, existing.rect, existing.order);
     }
@@ -529,6 +539,8 @@ export const createNameplates = (font: GuiFont, occluded?: Occlusion) => {
     existing.drawn = drawn;
     existing.input = input;
     existing.key = key;
+    existing.team = input.team;
+    existing.text = input.text;
   };
 
   /** Removes a plate and frees its texture. */
@@ -607,14 +619,11 @@ export const createNameplates = (font: GuiFont, occluded?: Occlusion) => {
       const blocked =
         occluded?.(toTorque(cameraWorld, from), toTorque(eyeWorld, to)) ??
         false;
-      const opacity =
-        plateVisibility({
-          distance,
-          dot,
-          horizontalFovDegrees: horizontalFov,
-          occluded: blocked,
-          visibleDistance: WORLD_1_VISIBLE_DISTANCE
-        }) * plate.input.opacity;
+      test.distance = distance;
+      test.dot = dot;
+      test.horizontalFovDegrees = horizontalFov;
+      test.occluded = blocked;
+      const opacity = plateVisibility(test) * plate.input.opacity;
 
       if (opacity <= 0) {
         continue;

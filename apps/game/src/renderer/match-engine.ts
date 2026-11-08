@@ -113,8 +113,12 @@ import {
 import { loadBotModel, loadItemModel, loadWeaponModel } from './match-model.ts';
 import { loadMatchSceneObjects } from './match-scene-objects.ts';
 import { loadMatchStatics } from './match-statics.ts';
-import { plateFields, terrainBlocks } from './nameplate-rules.ts';
-import { createNameplates } from './nameplate.ts';
+import {
+  plateFields,
+  plateFieldsInto,
+  terrainBlocks
+} from './nameplate-rules.ts';
+import { createNameplates, type PlateInput } from './nameplate.ts';
 import { createMatchPipeline } from './pipeline.ts';
 import { createRadar, type Radar } from './radar.ts';
 import { bindRenderer } from './renderer-binding.ts';
@@ -135,6 +139,9 @@ import { WORLD_1_FOLIAGE } from './world-foliage.ts';
 import { createWorldLabels } from './world-labels.ts';
 
 const log = createLogger().scope('match');
+
+/** `T` with its fields writable: a per-entity scratch record the frame refills in place. */
+type Mutable<T> = { -readonly [K in keyof T]: T[K] };
 
 const PROJECTILE_COLOUR = 0xff7a00;
 /**
@@ -611,16 +618,14 @@ export const createMatchEngine = async ({
     );
   };
 
+  // One field for the match: the plates' occlusion test runs per plate per frame (T-158).
+  const plateField = {
+    heights: terrainData.heights,
+    origin: placement.position,
+    squareSize: placement.squareSize
+  };
   const plates = createNameplates(guiFont, (from, to) =>
-    terrainBlocks(
-      {
-        heights: terrainData.heights,
-        origin: placement.position,
-        squareSize: placement.squareSize
-      },
-      from,
-      to
-    )
+    terrainBlocks(plateField, from, to)
   );
   // The `Bot n` debug label stays only for `?debug&labels`, where it marks entity ids and teams.
   const debugLabels =
@@ -630,6 +635,8 @@ export const createMatchEngine = async ({
     holder: Group;
     /** A field item's `ambient` thread (T-145), set once its shape has loaded. */
     mixer?: AnimationMixer;
+    /** A bot's plate id and the input its fields are written into each frame (T-158: no object per bot per frame). */
+    plate?: { readonly id: string; readonly input: Mutable<PlateInput> };
     /** A projectile's shape from the effects (T-150), released with the entity. */
     shape?: NonNullable<ReturnType<SingleCannonEffects['acquireProjectile']>>;
   };
@@ -697,6 +704,11 @@ export const createMatchEngine = async ({
   const eyeTorque: Vec3 = [0, 0, 0];
   const eyeScene = new Vector3();
   const centerTorque: Vec3 = [0, 0, 0];
+  // A projectile's flight direction, refilled per projectile per frame (T-158).
+  const flight: Vec3 = [0, 0, 0];
+  // The rig inputs, refilled each frame (T-158).
+  const chaseInput = { elevation: 0, eye: eyeTorque, pos: 0, yaw: 0 };
+  const orbitInput = { center: centerTorque, elevation: 0, yaw: 0 };
   let paused = false;
   let lastMs: number | undefined;
   /** The animation clock the water reads, in seconds: set once per frame so two draws in a test see the same water. */
@@ -1150,11 +1162,10 @@ export const createMatchEngine = async ({
         // `createOrientFromDir(velocity)`: the shape flies nose first (`Projectile::interpolateTick`).
         const flat = Math.cos(pose.pitch);
 
-        object.shape.place(pose.position, [
-          -Math.sin(pose.yaw) * flat,
-          Math.cos(pose.yaw) * flat,
-          Math.sin(pose.pitch)
-        ]);
+        flight[0] = -Math.sin(pose.yaw) * flat;
+        flight[1] = Math.cos(pose.yaw) * flat;
+        flight[2] = Math.sin(pose.pitch);
+        object.shape.place(pose.position, flight);
       }
       object.animator?.sync(
         entity,
@@ -1181,14 +1192,20 @@ export const createMatchEngine = async ({
             : true);
 
       if (entity.kind === 'bot') {
-        // The plate text is the snapshot's shape name (T-114), not a renderer constant.
-        plates.set(`bot-${String(entity.id)}`, {
-          anchor: object.holder,
-          ...plateFields(entity),
-          ...(import.meta.env.DEV && plateNameOverride?.id === entity.id
-            ? { text: plateNameOverride.text }
-            : {})
-        });
+        // The plate text is the snapshot's shape name (T-114), not a renderer constant. The id and the input are the
+        // entity's own, refilled in place (T-158).
+        object.plate ??= {
+          id: `bot-${String(entity.id)}`,
+          input: { anchor: object.holder, ...plateFields(entity) }
+        };
+        const { input } = object.plate;
+
+        plateFieldsInto(input, entity);
+        input.anchor = object.holder;
+        if (import.meta.env.DEV && plateNameOverride?.id === entity.id) {
+          input.text = plateNameOverride.text;
+        }
+        plates.set(object.plate.id, input);
       }
     }
 
@@ -1289,21 +1306,18 @@ export const createMatchEngine = async ({
       const eye = holder.getObjectByName('Eye') ?? holder;
 
       eye.getWorldPosition(eyeScene);
-      const [ex, ey, ez] = sceneToTorque([eyeScene.x, eyeScene.y, eyeScene.z]);
-
-      eyeTorque[0] = ex;
-      eyeTorque[1] = ey;
-      eyeTorque[2] = ez;
+      // `sceneToTorque` without its arrays: scene `(x, y, z)` is Torque `(x, -z, y)`.
+      eyeTorque[0] = eyeScene.x;
+      eyeTorque[1] = -eyeScene.z;
+      eyeTorque[2] = eyeScene.y;
+      chaseInput.elevation = rig.eyeElevation(snapshot.alpha);
+      chaseInput.pos = rig.pos();
+      chaseInput.yaw = holder.rotation.y + rig.headYaw(snapshot.alpha);
       thirdPersonPose(
         cameraParams,
         rayCast,
         cameraScratch,
-        {
-          elevation: rig.eyeElevation(snapshot.alpha),
-          eye: eyeTorque,
-          pos: rig.pos(),
-          yaw: holder.rotation.y + rig.headYaw(snapshot.alpha)
-        },
+        chaseInput,
         cameraPose
       );
       // `renderFirstPerson = "0"` (`player.cs:582`): the controlled bot is not drawn from its own eye.
@@ -1312,17 +1326,9 @@ export const createMatchEngine = async ({
       centerTorque[0] = holder.position.x;
       centerTorque[1] = -holder.position.z;
       centerTorque[2] = holder.position.y;
-      orbitPose(
-        cameraParams,
-        rayCast,
-        cameraScratch,
-        {
-          center: centerTorque,
-          elevation: rig.orbit.elevation,
-          yaw: rig.orbit.yaw
-        },
-        cameraPose
-      );
+      orbitInput.elevation = rig.orbit.elevation;
+      orbitInput.yaw = rig.orbit.yaw;
+      orbitPose(cameraParams, rayCast, cameraScratch, orbitInput, cameraPose);
     }
 
     placeCamera(cameraPose);
@@ -1412,13 +1418,16 @@ export const createMatchEngine = async ({
   };
 
   /** The camera and drawing width the scene objects' sun flare is sized from (`dglGetPixelScale`, T-110). */
-  const sceneView = () => ({
-    camera,
-    drawingWidth: Math.round(
+  const flareView = { camera, drawingWidth: 0 };
+  /** {@link flareView} refilled for this frame (T-158: one object for the match). */
+  const sceneView = () => {
+    flareView.drawingWidth = Math.round(
       viewport.deviceWidth *
         Math.min(1, presentation.maxRenderDpr / viewport.dpr)
-    )
-  });
+    );
+
+    return flareView;
+  };
 
   /** Draws the latest snapshot: place the objects, frame the camera, scale the labels, render. */
   const draw = (snapshot: RenderSnapshot) => {

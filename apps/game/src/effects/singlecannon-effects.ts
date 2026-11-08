@@ -580,6 +580,10 @@ export const loadSingleCannonEffects = async ({
     state.inWater = toWater;
   };
 
+  // The wind last sent to the particle layers, and how many layers there were (NaN: nothing sent yet).
+  const windSent: [number, number, number] = [Number.NaN, 0, 0];
+  let windLayers = 0;
+
   /** One simulation tick: the trail of every projectile in flight, the control object, and the tick's explosions. */
   const onTick = (
     snapshot: RenderSnapshot,
@@ -591,20 +595,34 @@ export const loadSingleCannonEffects = async ({
     // times the speed the server sent (`docs/research/play-gui.md`, "Wind source"); every particle accelerates along it
     // times its `windCoefficient` (`bin:0x5084ca`, `packages/movie/src/particles.rs` `set_wind`).
     const { windDirection, windSpeed } = snapshot.hud;
+    const wx = windDirection[0] * windSpeed;
+    const wy = windDirection[1] * windSpeed;
+    const wz = windDirection[2] * windSpeed;
 
-    for (const layer of layers.values()) {
-      layer.rule.wind(
-        windDirection[0] * windSpeed,
-        windDirection[1] * windSpeed,
-        windDirection[2] * windSpeed
-      );
+    // `wind` sets a value every later advance reads (`particles.rs` `set_wind`), so it is sent only when it changes or a
+    // layer was added: a module call per layer per tick allocates its argument list (T-158).
+    if (
+      wx !== windSent[0] ||
+      wy !== windSent[1] ||
+      wz !== windSent[2] ||
+      layers.size !== windLayers
+    ) {
+      windSent[0] = wx;
+      windSent[1] = wy;
+      windSent[2] = wz;
+      windLayers = layers.size;
+      for (const layer of layers.values()) {
+        layer.rule.wind(wx, wy, wz);
+      }
     }
 
-    const followed = snapshot.entities.find(
-      (entity) => entity.id === snapshot.camera.follow
-    );
-
-    control = followed?.kind === 'bot' ? followed.curr.position : undefined;
+    control = undefined;
+    for (const entity of snapshot.entities) {
+      if (entity.id === snapshot.camera.follow) {
+        control = entity.kind === 'bot' ? entity.curr.position : undefined;
+        break;
+      }
+    }
     flyingSeen.clear();
 
     for (const entity of snapshot.entities) {
@@ -838,6 +856,14 @@ export const loadSingleCannonEffects = async ({
     (name) => splashGeometry.getAttribute(name) as BufferAttribute
   );
 
+  /** One live explosion's shockwave and light, for `render` (a named function: no closure per frame, T-158). */
+  const showExplosion = (
+    explosion: Parameters<Parameters<typeof director.visit>[0]>[0]
+  ) => {
+    placeShockwave(explosion);
+    lightExplosion(explosion);
+  };
+
   /** Places and uploads everything for one drawn frame. */
   const render = () => {
     for (const shape of shockwaves) {
@@ -849,10 +875,7 @@ export const loadSingleCannonEffects = async ({
 
     explosionLit = false;
     explosionLight.intensity = 0;
-    director.visit((explosion) => {
-      placeShockwave(explosion);
-      lightExplosion(explosion);
-    });
+    director.visit(showExplosion);
     for (const shape of shockwaves) {
       if (!shape.used) {
         shape.owner = -1;
@@ -870,10 +893,16 @@ export const loadSingleCannonEffects = async ({
 
       projectileLight.position.copy(visual.light);
       projectileLight.distance = PROJECTILE.lightRadius;
-      projectileLight.color.setRGB(
-        ...((PROJECTILE.hasWaterLight && anyInWater
+      const lightColour = (
+        PROJECTILE.hasWaterLight && anyInWater
           ? PROJECTILE.waterLightColor
-          : PROJECTILE.lightColor) as [number, number, number])
+          : PROJECTILE.lightColor
+      ) as [number, number, number];
+
+      projectileLight.color.setRGB(
+        lightColour[0],
+        lightColour[1],
+        lightColour[2]
       );
       projectileLight.intensity = PROJECTILE.hasLight
         ? effectsParams.lightGain
@@ -939,9 +968,8 @@ export const loadSingleCannonEffects = async ({
         );
         visual.holder.matrixWorldNeedsUpdate = true;
         visual.holder.visible = effectsParams.shapes;
-        const [x, y, z] = toScene(position);
-
-        visual.light.set(x, y, z);
+        // `toScene` without its array (T-158): Torque `(x, y, z)` is scene `(x, z, -y)`.
+        visual.light.set(position[0], position[2], -position[1]);
       },
       /** Gives the shape back to the pool. */
       release: () => {

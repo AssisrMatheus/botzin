@@ -256,3 +256,21 @@ export const plateFields = (entity: {
   team: entity.team,
   text: entity.name
 });
+
+/** {@link plateFields} written into `target`, so a frame refills one record per bot instead of making one (T-158). */
+export const plateFieldsInto = (
+  target: {
+    health: number;
+    opacity: number;
+    team: null | number;
+    text: string;
+  },
+  entity: Parameters<typeof plateFields>[0]
+) => {
+  target.health = entity.maxHealth > 0 ? entity.health / entity.maxHealth : 1;
+  target.opacity = entity.opacity;
+  target.team = entity.team;
+  target.text = entity.name;
+
+  return target;
+};
