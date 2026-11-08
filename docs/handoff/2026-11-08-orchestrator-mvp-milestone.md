@@ -70,3 +70,13 @@ e2e); narrow checks while iterating; the orchestrator commits under both locks s
 1. The owner's real-GPU check, then close T-158 and the MVP.
 2. T-165 (post-MVP): a fixed binary sim snapshot and fewer draw calls, toward 1 MB/s at 240 Hz.
 3. T-132 (on hold until the MVP): the preset switch and bloom.
+
+## Addendum (same day): stop condition 3 met, MVP done
+
+On the owner's suggestion the orchestrator ran the real-GPU check in a **headed agent-browser** on the real display,
+which opens in front (no tab switching needed; adapter `nvidia / ampere`). Plain match, five 10 s runs after 3 s:
+p50 4.20 ms in all; runs 2-5 have no rAF interval above 12 ms (run 1, first after launch, missed one vsync twice at 16.7
+ms); net heap growth 0.91 to -0.50 MB/s, 62.6-64.9 KB per drawn frame. Fire match: one 24.9 ms first-shot compile on the
+first run only. Details in `docs/tasks/done/T-158-frame-stalls-and-allocation.md`. T-158 is done, so all four stop
+conditions hold and no MVP task is open. Recipe for next time: `agent-browser --session <s> --headed` with
+`AGENT_BROWSER_ARGS` `--mute-audio`, `--enable-unsafe-webgpu`, `--ozone-platform=wayland`, `--enable-features=Vulkan`.

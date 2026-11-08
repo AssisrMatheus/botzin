@@ -18,13 +18,13 @@ _Last updated: 2026-11-08_
 
 | State   | Count |
 | ------- | ----- |
-| Open    | 14    |
+| Open    | 13    |
 | Blocked | 0     |
-| Done    | 151   |
+| Done    | 152   |
 
 ## Queued
 
-MVP push (owner, 2026-11-07; `requirements.md` "MVP definition", "Match size": 2 players x 2 bots). Up to three workers within the memory floor. Session handoff: `handoff/2026-11-08-orchestrator-mvp-milestone.md`. Done this session: T-159 (two bots, `?bots=`), T-157 (wind arrow), T-156 (rooms, trajectory aid), T-160 (radar), T-161 (player list, debug panels collapsed), T-164 (match scenarios), T-163 (HUD weapon name; wind figure checked), T-162 (faster validation: e2e ~285 s, Classic 44 s); T-154 done (particle wind, trail origin, exact 8-bit additive pass ADR 0022; matched by the mean of five launches); T-153 done: the milestone passes 7/7 twice with 2 players x 2 bots. MVP stop condition: 1 (milestone 7/7 twice on `4c1faa0`) and 2 (e2e, Classic, completion line) met; 3 (the owner's real-GPU check) pending the owner at the machine; T-158 closes with it. Post-MVP: T-165. GPU timing on the real GPU uses Claude in Chrome. T-158 (2/3) waits until the MVP features land (owner, 2026-11-08): its 1.1 s stall is Chrome's WebGPU presentation on this host, noted and skipped; the heap bound is measured on a production build (2.49 MB/s against 1). On hold until the MVP: T-132. Waiting: T-119 (parked by ADR 0017). Parked: T-078, T-104, T-112. Deferred: T-002, T-008, T-010, T-012, T-033, T-036, T-098.
+MVP push (owner, 2026-11-07; `requirements.md` "MVP definition", "Match size": 2 players x 2 bots). Up to three workers within the memory floor. Session handoff: `handoff/2026-11-08-orchestrator-mvp-milestone.md`. Done this session: T-159 (two bots, `?bots=`), T-157 (wind arrow), T-156 (rooms, trajectory aid), T-160 (radar), T-161 (player list, debug panels collapsed), T-164 (match scenarios), T-163 (HUD weapon name; wind figure checked), T-162 (faster validation: e2e ~285 s, Classic 44 s); T-154 done (particle wind, trail origin, exact 8-bit additive pass ADR 0022; matched by the mean of five launches); T-153 done: the milestone passes 7/7 twice with 2 players x 2 bots. MVP stop condition: 1 (milestone 7/7 twice on `4c1faa0`) and 2 (e2e, Classic, completion line) met; 3 (real-GPU check, headed agent-browser on the RTX 3070: p50 4.20 ms, no rAF over 12 ms on warm runs, net heap under 1 MB/s) and 4 met; T-158 done. **The MVP stop condition holds.** Post-MVP: T-165. GPU timing on the real GPU uses Claude in Chrome. T-158 (2/3) waits until the MVP features land (owner, 2026-11-08): its 1.1 s stall is Chrome's WebGPU presentation on this host, noted and skipped; the heap bound is measured on a production build (2.49 MB/s against 1). On hold until the MVP: T-132. Waiting: T-119 (parked by ADR 0017). Parked: T-078, T-104, T-112. Deferred: T-002, T-008, T-010, T-012, T-033, T-036, T-098.
 
 ## Running
 
