@@ -17,6 +17,10 @@ The first MVP is: the Classic preset (looks, plays and behaves like the original
 of their sound effects, a UI roughly similar to the original's built from its own image files (not final or 1-to-1
 yet), and no lobby, room or profile. Work outside this list waits until the MVP is done.
 
+**Match size (owner, 2026-11-08).** The MVP milestone is a match between two players in two browsers, each controlling
+two Bot01 bots (four in total, as the original's `serverCmdSelectNumBotz` allows), with SingleCannon on world_1, the
+Classic preset, and every SingleCannon projectile, effect and sound working as in the original.
+
 **Difficulty (owner, 2026-11-07).** The MVP includes the original's three difficulty rooms, under their original names NOVICE, ADVANCED and PRO,
 each with the rules and helper tools the original gives it, chosen with a URL query parameter (`?difficulty=novice|advanced|pro`; NOVICE when absent; there is no lobby).
 

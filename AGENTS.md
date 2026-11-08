@@ -65,7 +65,8 @@ Full page: [`docs/architecture/tooling.md`](docs/architecture/tooling.md).
   SwiftShader; INV-PLATFORM-006 exception, owner 2026-11-07). Existing Playwright tests move over in T-039.
 - Run one browser e2e suite at a time: before `test:e2e`, wait until `pgrep -f '^\S*bun (run )?e2e/run\.ts'` finds nothing (anchored, so a waiting shell whose own command line holds the pattern does not match itself), and run the suite under `flock work/.e2e.lock <command>` so two waiting workers cannot start together, and close only
   the browser sessions you started. Concurrent runs overload the host and fail timing checks.
-- **Host memory (owner, 2026-11-07, after the host ran out of RAM):** one worker at a time. Heavy jobs (any `cargo`
+- **Host memory (owner, 2026-11-07, after the host ran out of RAM; amended 2026-11-08):** at most three workers at a
+  time, and a new one starts only while `MemAvailable` in `/proc/meminfo` is at least 8 GB. Heavy jobs (any `cargo`
   build or test of the sim or WebAssembly, a browser) run under `flock work/.heavy.lock <command>`, with
   `CARGO_BUILD_JOBS=4` and no `--release` unless the check needs it. A dev server (`astro dev`, which serves the
   prebuilt WASM and builds none) is light, about 600 MB measured on 2026-11-07, and needs no lock (owner, 2026-11-07).
