@@ -17,6 +17,9 @@ The first MVP is: the Classic preset (looks, plays and behaves like the original
 of their sound effects, a UI roughly similar to the original's built from its own image files (not final or 1-to-1
 yet), and no lobby, room or profile. Work outside this list waits until the MVP is done.
 
+**Difficulty (owner, 2026-11-07).** The MVP includes the original's three difficulties, Beginner, Normal and Advanced,
+each with the rules and helper tools the original gives it, chosen with a URL query parameter (there is no lobby).
+
 ### G1: Renderer on three.js + WebGPU
 
 - Rendering uses three.js `WebGPURenderer` (`three/webgpu`), with shaders in TSL.
