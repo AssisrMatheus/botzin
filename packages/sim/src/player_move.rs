@@ -512,8 +512,12 @@ fn step_selected(
             jump_cos: surface_cos(JUMP_SURFACE_ANGLE),
             kill_on_contact: killing_volume.is_some(),
         };
-        // Only the client's control object (`Player`) receives its `Move`; its other bots run on a null move.
+        // Only the client's control object (`Player`) receives its `Move`; its other bots run on a null move. A client
+        // that does not hold the turn controls its `Camera` (`script:base/server/game.cs:526`, `:857`), because
+        // `controlObject` hands over a bot only to `$Game::TurnClient` (`:1042`); no bot is locked before its client's
+        // first `nextTurn` (`:227`), so the turn decides (T-166).
         let input = if bot.move_locked
+            || crate::access::turn_client_id(state) != Some(client_id)
             || crate::players::controlled_bot(state, client_id) != Some(bot_id)
         {
             Move::default()

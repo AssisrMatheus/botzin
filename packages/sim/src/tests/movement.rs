@@ -16,10 +16,10 @@ use crate::tests::tick_with_compat as tick_with;
 use crate::world::{CollisionPoly, WorldHit, WorldQuery};
 
 /// The height of the synthetic ground.
-const GROUND: f32 = 50.0;
+pub(super) const GROUND: f32 = 50.0;
 
 /// An infinite horizontal slab at [`GROUND`].
-struct Slab;
+pub(super) struct Slab;
 
 impl WorldQuery for Slab {
     /// Visits the two synthetic ground triangles without allocation.

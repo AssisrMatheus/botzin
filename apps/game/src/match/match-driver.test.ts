@@ -149,11 +149,13 @@ describe('the match driver over the WebAssembly simulation', () => {
     // Each event is reported once although the tail of an unchanged snapshot repeats it.
     expect(new Set(started.map((event) => event.id)).size).toBe(started.length);
     expect(started.length).toBeGreaterThanOrEqual(1);
+    // T-166: this asserted full health, which held only while the pitch sent before the first turn bent the aim
+    // into a miss; no bot is controlled then (`script:base/server/game.cs:526`), so the shot now lands.
     expect(
       reports
         .at(-1)
         ?.snapshot.entities.filter((entity) => entity.kind === 'bot')
-        .every((bot) => bot.health === bot.maxHealth && bot.maxHealth > 0)
+        .every((bot) => bot.health > 0 && bot.health <= bot.maxHealth)
     ).toBe(true);
   });
 

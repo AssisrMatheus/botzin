@@ -1,6 +1,7 @@
 //! T-144: the match rules of `docs/research/match-rules.md` that need several bots per client, the equip command,
 //! tab cycling and liquids. Each test's doc comment names the script lines it checks.
 
+use botzin_game_schema::content::ContentPack;
 use botzin_game_schema::snapshot::GameEvent;
 use botzin_game_schema::state::{ImageStateName, Life, RunStage, TurnPhase};
 
@@ -834,4 +835,120 @@ fn a_single_client_with_two_bots_replaces_its_last_bot_on_its_own_turn() {
     // `checkGameState` (`:787`) counts, so the one client is never left with no bots.
     assert_eq!(client(&sim.state, 0).unwrap().bots.len(), 1);
     assert_eq!(sim.state.run_stage, RunStage::Running);
+}
+
+/// A two-client match over a flat ground with `bots` bots each, every bot standing on it.
+fn grounded_sim(bots: u8) -> (botzin_game_schema::state::MatchState, ContentPack) {
+    use super::movement::{GROUND, Slab};
+
+    let mut settings = config([1, 2]);
+
+    settings.settings.players_per_client = bots;
+    let content = content();
+    let (mut state, _) =
+        crate::setup::start_match(&content, &Slab, &settings, &setups(&[1, 2])).unwrap();
+
+    for (index, bot) in state.bots.iter_mut().enumerate() {
+        bot.position = [f32::from(u8::try_from(index).unwrap()) * 20.0, 0.0, GROUND];
+        bot.velocity = [0.0; 3];
+    }
+    (state, content)
+}
+
+/// A bot's position, heading and elevation as bits, for an exact comparison.
+fn pose(bot: &botzin_game_schema::state::BotState) -> ([u32; 3], u32, u32) {
+    (
+        bot.position.map(f32::to_bits),
+        bot.yaw.to_bits(),
+        bot.pitch.to_bits(),
+    )
+}
+
+/// Runs two copies of one match for `turns` turns: in `all` every client holds a walk and a turn on every tick, in
+/// `only` just the client whose turn it is does (no trigger: every turn ends by its clock). Returns the ticks on which
+/// the two copies' bots differ (input of a client without the turn changed something) and whether the turn client's
+/// `Player` moved.
+fn drive_every_client(
+    all: &mut botzin_game_schema::state::MatchState,
+    only: &mut botzin_game_schema::state::MatchState,
+    content: &ContentPack,
+    turns: u32,
+) -> (u32, bool) {
+    use super::movement::Slab;
+    use botzin_game_schema::input::{ClientInput, TickInputs};
+
+    let limit = all.tick + 60 * 1000 / 4 * turns;
+    let mut leaked = 0;
+    let mut turn_bot_moved = false;
+    let walk = |client_id: u8, held: bool| ClientInput {
+        client_id,
+        axes: if held { [1.0, 1.0, 0.0] } else { [0.0; 3] },
+        yaw: if held { 0.01 } else { 0.0 },
+        pitch: if held { 0.01 } else { 0.0 },
+        fire: false,
+        jump: false,
+        equip_slot: None,
+    };
+
+    while all.turn.turn_num < turns + 1 && all.tick < limit {
+        let turn_client = crate::access::turn_client_id(all);
+        let ids: Vec<u8> = all.clients.iter().map(|client| client.id).collect();
+        let every = TickInputs {
+            tick: all.tick + 1,
+            inputs: ids.iter().map(|id| walk(*id, true)).collect(),
+        };
+        let turn_only = TickInputs {
+            tick: only.tick + 1,
+            inputs: ids
+                .iter()
+                .map(|id| walk(*id, Some(*id) == turn_client))
+                .collect(),
+        };
+        let before: Vec<_> = all
+            .bots
+            .iter()
+            .map(|b| (b.position.map(f32::to_bits), b.yaw.to_bits()))
+            .collect();
+        let stepper = FixedFlight { flight_ms: 0 };
+
+        let _events = tick_with(content, all, &every, &Slab, &stepper).unwrap();
+        let _events = tick_with(content, only, &turn_only, &Slab, &stepper).unwrap();
+        let same = all.bots.len() == only.bots.len()
+            && all
+                .bots
+                .iter()
+                .zip(&only.bots)
+                .all(|(a, b)| pose(a) == pose(b));
+
+        leaked += u32::from(!same);
+        turn_bot_moved |= all.bots.iter().zip(before).any(|(b, (position, yaw))| {
+            Some(b.client_id) == turn_client
+                && controlled_bot(all, b.client_id) == Some(b.id)
+                && (b.position.map(f32::to_bits) != position || b.yaw.to_bits() != yaw)
+        });
+    }
+    (leaked, turn_bot_moved)
+}
+
+#[test]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+/// T-166: only the turn client's `Player` takes movement and look input, from the first turn on. A client that does
+/// not hold the turn controls its `Camera` (`script:base/server/game.cs:526 "setControlObject(%client.Camera)"`,
+/// `:857`/`:862` `focusOnObject`); `controlObject` hands the bot over only to `$Game::TurnClient`
+/// (`game.cs:1042 "if ($Game::TurnClient != %this) return"`, `:1052`). Before the first `nextTurn` no bot has been
+/// locked (`lockPlayers` runs only on the turn client, `:227`, `:274`, `:350`), so the lock alone left the other
+/// client's bots free to take its input during turn 1.
+fn only_the_turn_clients_bot_takes_move_input_in_every_turn() {
+    for bots in [1, 2] {
+        let (mut state, content) = grounded_sim(bots);
+        let mut only = state.clone();
+        let (leaked, turn_bot_moved) = drive_every_client(&mut state, &mut only, &content, 6);
+
+        assert_eq!(
+            leaked, 0,
+            "bots={bots}: input of a client without the turn changed a bot"
+        );
+        assert!(turn_bot_moved, "bots={bots}: the turn client never moved");
+        assert!(state.turn.turn_num >= 6, "bots={bots}: too few turns");
+    }
 }
