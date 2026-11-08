@@ -84,9 +84,9 @@ const drive = (session: SimSession, shots: number) => {
     fireHeld: released,
     script: createFireScript({ holdTicks: 10, shots })
   });
-  /** Aims above the flat ground so the shot does not land beside its shooter. */
+  /** Aims above the flat ground so the shot does not land beside its shooter (T-152: negative `Move` pitch looks up). */
   const inputs = (snapshot: RenderSnapshot, nextTick: number) =>
-    source(snapshot, nextTick).map((input) => ({ ...input, pitch: 0.01 }));
+    source(snapshot, nextTick).map((input) => ({ ...input, pitch: -0.01 }));
   const driver = createMatchDriver({
     inputs,
     keys: contentKeys(content),

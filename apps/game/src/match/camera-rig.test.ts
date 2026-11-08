@@ -174,16 +174,13 @@ describe('orbit', () => {
 describe('look routing', () => {
   const bot = { id: 1, kind: 'bot', pitch: 0.2 } as const;
 
-  test('the mouse turns the bot, in the simulation signs (right is negative yaw, down is negative pitch)', () => {
+  test('the mouse turns the bot, in the Move signs of the original (right is positive yaw, down is positive pitch; T-152)', () => {
     const rig = createCameraRig(params);
 
     expect(rig.route(bot, { pitch: 0.01, yaw: 0.02 }, false)).toEqual({
-      pitch: -0.01,
-      yaw: -0.02
+      pitch: 0.01,
+      yaw: 0.02
     });
-    expect(Object.is(rig.route(bot, { pitch: 0, yaw: 0 }, false).yaw, 0)).toBe(
-      true
-    );
   });
 
   test('free look turns the head only, clamped to maxFreelookAngle and the look limits', () => {

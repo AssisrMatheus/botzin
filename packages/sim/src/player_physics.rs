@@ -77,11 +77,17 @@ fn find_contact(
 
 /// The look part of `updateMove` for an enabled bot: pitch clamped to the look limits, heading wrapped into
 /// `0..=2 pi` (`bin:0x4ac670`, stock `player.cc:1392`).
+///
+/// T-152 sign convention: the original adds the `Move`'s yaw to `mRot.z` and its pitch to the aim pitch (`+0x834`), and
+/// a positive `mRot.z` is a right turn, a positive aim pitch looks down (`research/camera.md`, "Mouse yaw and pitch";
+/// stock `player.cc:1413`, `m_matF_set_euler` `bin:0x5a6520`). The sim stores the heading counter-clockwise and the
+/// elevation up-positive (`flight::aim_vector`), the negatives of those, so the input is subtracted here: this is the one
+/// place the `Move`'s signs meet the stored ones.
 fn look(body: &mut Body, input: Move) {
     let wrap = |angle: f32| if PI < angle { angle - TWO_PI } else { angle };
 
-    body.pitch = clamp(body.pitch + wrap(input.pitch), -LOOK_LIMIT, LOOK_LIMIT);
-    body.yaw += wrap(input.yaw);
+    body.pitch = clamp(body.pitch - wrap(input.pitch), -LOOK_LIMIT, LOOK_LIMIT);
+    body.yaw -= wrap(input.yaw);
     while body.yaw < 0.0 {
         body.yaw += TWO_PI;
     }

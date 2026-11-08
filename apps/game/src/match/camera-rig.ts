@@ -5,8 +5,8 @@
 // Conventions of the port, not the original's: a heading is counter-clockwise from above and an elevation is positive
 // up, as the simulation stores them (`flight.rs` `aim_vector`: forward `(-sin yaw cos pitch, cos yaw cos pitch, sin pitch)`).
 // The original's `Move` carries the opposite signs (positive yaw is a right turn, positive pitch looks down:
-// stock `m_matF_set_euler`, `mMath_C.cc:203-262`, same code at `bin:0x5a6520`), so `route` negates the mouse deltas it
-// hands the simulation.
+// stock `m_matF_set_euler`, `mMath_C.cc:203-262`, same code at `bin:0x5a6520`). Since T-152 the simulation takes the
+// `Move` in those signs (`player_physics.rs` `look`), so `route` hands it the mouse deltas as they are.
 
 /** The camera values (the lever group `camera`, `renderer/camera-params.ts`). */
 export type CameraParams = {
@@ -187,7 +187,7 @@ export const createCameraRig = (params: CameraParams) => {
   let pos = 0;
 
   /**
-   * Applies one tick of mouse look and returns what the simulation gets (`yaw`, `pitch` in its own signs).
+   * Applies one tick of mouse look and returns what the simulation gets (`yaw`, `pitch` in the original's `Move` signs: right and down are positive).
    *
    * Free look (`Player::updateMove`, `bin:0x4ac764`: the move's `freeLook` byte alone picks the branch for an unmounted
    * bot): the heading and the aim stay, the head turns by the deltas, `Player+0x83c` clamped to `+-maxFreelookAngle`
@@ -236,8 +236,7 @@ export const createCameraRig = (params: CameraParams) => {
     head.yaw *= params.headDecay;
     head.elevation += (target.pitch - head.elevation) * params.headDecay;
 
-    // `+ 0` turns a `-0` (a negated zero delta) back into `0`, so a still mouse sends the neutral input.
-    return { pitch: -look.pitch + 0, yaw: -look.yaw + 0 };
+    return { pitch: look.pitch, yaw: look.yaw };
   };
 
   /** Moves the third-person fraction towards 1 (or 0 in first person) by `cameraSpeed` per second. */

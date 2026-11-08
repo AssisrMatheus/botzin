@@ -30,6 +30,6 @@ in `engine-version.md`. Q4 (no scripts beyond the 160 embedded DSOs) is in `scri
 
 ## Camera and controls (T-151)
 
-- **Q-T151a. The sim's yaw and pitch signs are the opposite of the original's `Move`.** The original: positive yaw turns right, positive pitch looks down (`camera.md`, "Mouse yaw and pitch"); the sim: yaw counter-clockwise, pitch up (`player_physics.rs` `look`, `flight.rs` `aim_vector`). The shell negates the deltas (`CameraRig.route`). A sim-wide change would move the movement vector, the muzzle, `player_cast` and the golden hashes; needs its own task and parity check against a captured turn.
+- **Q-T151a. RESOLVED (T-152).** The sim takes `Move` yaw and pitch in the original's signs (positive yaw right, positive pitch down): `player_physics.rs` `look` subtracts them from the stored counter-clockwise heading and up-positive elevation; the shell negation is gone (`camera.md`, "Mouse yaw and pitch").
 - **Q-T151b. What the blimp key (`q`, mouse 2) does in the engine, and whether first person (`e`) switches the camera.** Both flags go only into the `Move`; no camera reader was found (`camera.md`).
 - **Q-T151c. The orbit's start orientation, the `cameraRotOffset` field and the 800 ms `Player` focus after `StartFire`** are `HYPOTHESIS` (`camera.md`); a Proton capture of the projectile camera would settle them.
