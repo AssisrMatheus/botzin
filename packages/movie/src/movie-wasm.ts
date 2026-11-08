@@ -521,6 +521,13 @@ export const loadMovieWasm = async (bytes: BufferSource) => {
         /** Starts a new emitter in `slot` (`new ParticleEmitter`), dropping the one it replaces. */
         restart: (slot: number) => {
           run('botzin_particles_restart', handle, slot);
+        },
+        /**
+         * Sets the sky's wind (Torque axes, m/s) every later advance applies: each particle accelerates along it times its
+         * `windCoefficient` (`ParticleEngine::windVelocity`; Botzin adds it, `bin:0x5084ca`; `particles.rs` `set_wind`).
+         */
+        wind: (x: number, y: number, z: number) => {
+          run('botzin_particles_wind', handle, x, y, z);
         }
       };
     } catch (error: unknown) {

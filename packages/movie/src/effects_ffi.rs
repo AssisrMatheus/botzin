@@ -387,6 +387,23 @@ pub unsafe extern "C" fn botzin_particles_advance(handle: *mut c_void, ms: u32) 
     }
 }
 
+/// Sets the sky's wind every later update applies (`ParticleEngine::windVelocity`, Torque axes, metres per second); see
+/// [`Effects::set_wind`].
+///
+/// # Safety
+/// `handle` must be null or a live pointer from [`botzin_particles_create`] not used on another thread.
+#[expect(
+    unsafe_code,
+    reason = "stable export and handle access at the FFI boundary"
+)]
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn botzin_particles_wind(handle: *mut c_void, x: f32, y: f32, z: f32) {
+    // SAFETY: forwarded from this function's contract.
+    if let Some(handle) = unsafe { handle.cast::<ParticleHandle>().as_mut() } {
+        handle.effects.set_wind([x, y, z]);
+    }
+}
+
 /// Forgets every particle and restarts the emitters and the generator.
 ///
 /// # Safety

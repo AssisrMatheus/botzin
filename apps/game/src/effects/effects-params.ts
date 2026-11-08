@@ -13,6 +13,10 @@ export const effectsLevers = defineLevers(
       cite: 'script:base/server/weapons/singlecannon.cs:38 "Debris = WeaponExplosionDebris2"',
       flag: true
     },
+    encodedAdditive: {
+      cite: 'docs/research/sky-water.md "Framebuffer space": the original adds particle colours in an 8-bit sRGB-encoded framebuffer (`particleEngine.cc:972` GL_SRC_ALPHA, GL_ONE); flag off sums linear light as three.js does (ADR 0021, T-154)',
+      flag: true
+    },
     lightGain: {
       cite: 'HYPOTHESIS: the original gives the light a colour and a radius (`lightColor`, `lightRadius`) and installs it as a GL light; its intensity scale is not recovered',
       number: [3, 0, 20, 0.5]

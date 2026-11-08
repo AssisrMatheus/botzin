@@ -79,7 +79,11 @@ import {
   explosionScale,
   orientFromDirection
 } from './explosion-director.ts';
-import { createParticleLayer, whiteTexture } from './particle-layer.ts';
+import {
+  createParticleLayer,
+  encodedAdditive,
+  whiteTexture
+} from './particle-layer.ts';
 import { createRandom } from './random.ts';
 import {
   createSplashes,
@@ -545,6 +549,19 @@ export const loadSingleCannonEffects = async ({
       readonly event: RenderSnapshot['events'][number]['event'];
     }[]
   ) => {
+    // `ParticleEngine::windVelocity` is the sky's wind (`Sky::setWindVelocity`, `bin:0x60b090`), which is the direction
+    // times the speed the server sent (`docs/research/play-gui.md`, "Wind source"); every particle accelerates along it
+    // times its `windCoefficient` (`bin:0x5084ca`, `packages/movie/src/particles.rs` `set_wind`).
+    const { windDirection, windSpeed } = snapshot.hud;
+
+    for (const layer of layers.values()) {
+      layer.rule.wind(
+        windDirection[0] * windSpeed,
+        windDirection[1] * windSpeed,
+        windDirection[2] * windSpeed
+      );
+    }
+
     const followed = snapshot.entities.find(
       (entity) => entity.id === snapshot.camera.follow
     );
@@ -591,6 +608,7 @@ export const loadSingleCannonEffects = async ({
 
   /** The frame's whole milliseconds (`(U32)(dt * 1000)`). */
   const advance = (deltaMs: number) => {
+    encodedAdditive.value = effectsParams.encodedAdditive ? 1 : 0;
     const ms = Math.max(0, Math.trunc(deltaMs));
 
     if (ms === 0) {

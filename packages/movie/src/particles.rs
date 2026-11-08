@@ -10,7 +10,9 @@
 //! * `ParticleEmitter::addParticle` (`:1386`): ejection cone, speed, offset, and `ParticleData::initializeParticle`
 //!   (`:763`): inherited velocity, lifetime, spin;
 //! * `ParticleEmitter::advanceTime` (`:1442`) and `PEngine::updateSingleParticle` (`:1569`): ageing, drag, wind,
-//!   gravity, and the colour and size keys over life.
+//!   gravity, and the colour and size keys over life. Botzin's body (`bin:0x508410`) **adds** the wind where stock
+//!   subtracts it (`bin:0x5084ca` `fadd` of `windVelocity * windCoefficient`; stock `:1578` `a -= ...`), see
+//!   [`Effects::set_wind`].
 //!
 //! The random numbers are the stock `MRandomLCG` (`vendor/tge14/$HWNDPARENT/engine/math/mRandom.cc`), seeded 1 as the
 //! engine's `sgRandom` is (`particleEngine.cc:22`). The engine shares that one generator with every emitter, so an
@@ -126,7 +128,7 @@ pub struct ParticleData {
     pub spin_speed: f32,
     /// Key times as fractions of the lifetime.
     pub times: [f32; KEYS],
-    /// `windCoefficient`; the wind is zero in a match (`ParticleEngine::windVelocity` is never set), so it has no effect.
+    /// `windCoefficient`: how much of the sky's wind ([`Effects::set_wind`]) accelerates the particle.
     pub wind_coefficient: f32,
 }
 
@@ -384,6 +386,8 @@ pub struct Emitter {
     next_particle_ms: u32,
     /// The live particles, oldest first (the stock list holds the newest at its head).
     particles: VecDeque<Particle>,
+    /// `ParticleEngine::windVelocity` as the emitter last received it ([`Effects::set_wind`]).
+    wind: [f32; 3],
 }
 
 impl Emitter {
@@ -404,7 +408,13 @@ impl Emitter {
             lifetime_ms,
             next_particle_ms: 0,
             particles: VecDeque::new(),
+            wind: [0.0; 3],
         }
+    }
+
+    /// Sets the wind every later update applies (`ParticleEngine::windVelocity`, Torque axes, metres per second).
+    pub const fn set_wind(&mut self, wind: [f32; 3]) {
+        self.wind = wind;
     }
 
     /// The live particles, oldest first.
@@ -612,7 +622,7 @@ impl Emitter {
             if remaining > particle.total_lifetime_ms {
                 let _ = self.particles.pop_back();
             } else if let Some(newest) = self.particles.back_mut() {
-                update_particle(newest, &data.particle, remaining);
+                update_particle(newest, &data.particle, remaining, self.wind);
             }
         }
     }
@@ -674,21 +684,26 @@ impl Emitter {
             particle.age_ms += ms;
             particle.age_ms < particle.total_lifetime_ms
         });
+        let wind = self.wind;
         for particle in &mut self.particles {
-            update_particle(particle, &data.particle, ms);
+            update_particle(particle, &data.particle, ms, wind);
         }
     }
 }
 
-/// `PEngine::updateSingleParticle` (`:1569`): moves a particle through `ms` and sets its colour and size from its age.
-fn update_particle(particle: &mut Particle, block: &ParticleData, ms: u32) {
+/// `PEngine::updateSingleParticle` (`:1569`, Botzin `bin:0x508410`): moves a particle through `ms` under `wind` and sets
+/// its colour and size from its age.
+fn update_particle(particle: &mut Particle, block: &ParticleData, ms: u32, wind: [f32; 3]) {
     let seconds = narrow(f64::from(ms) / 1000.0);
-    // The wind is zero (`ParticleEngine::windVelocity` is never assigned), so `windCoefficient` drops out.
+    // `a = acc - vel * drag` (`bin:0x508475` `fsub`), then `a += windVelocity * windCoefficient` (`bin:0x50849c`
+    // loads `ParticleEngine::windVelocity` at `ds:0x94488c`, `bin:0x5084ca` `fadd`: Botzin adds what stock subtracts),
+    // then gravity, in that order.
     let mut acceleration = sub(
         particle.acceleration,
         scale(particle.velocity, block.drag_coefficient),
     );
 
+    acceleration = add(acceleration, scale(wind, block.wind_coefficient));
     acceleration[2] -= GRAVITY * block.gravity_coefficient;
     particle.velocity = add(particle.velocity, scale(acceleration, seconds));
     particle.position = add(particle.position, scale(particle.velocity, seconds));
@@ -730,6 +745,8 @@ pub struct Effects {
     emitters: Vec<Emitter>,
     /// The shared generator (`sgRandom`).
     rng: Lcg,
+    /// `ParticleEngine::windVelocity`, handed to every emitter ([`Effects::set_wind`]).
+    wind: [f32; 3],
 }
 
 impl Effects {
@@ -744,6 +761,21 @@ impl Effects {
             data,
             emitters,
             rng,
+            wind: [0.0; 3],
+        }
+    }
+
+    /// Sets the sky's wind (Torque axes, metres per second) for every emitter, now and after a restart or reset.
+    ///
+    /// The original keeps one global, `ParticleEngine::windVelocity` (`ds:0x94488c`), which `Sky::setWindVelocity`
+    /// overwrites with the sky's own value (`bin:0x60b090`: copies the vector to `Sky + 0xed8` and to the global, with
+    /// no change of sign); the mission sets it at match start and on its timer (`script:base/server/game.cs:1500`
+    /// `Sky.setWindVelocity(%wind)`). Every particle then accelerates **along** the wind times its `windCoefficient`
+    /// (`bin:0x5084ca`). The shell passes the match's wind each tick.
+    pub fn set_wind(&mut self, wind: [f32; 3]) {
+        self.wind = wind;
+        for emitter in &mut self.emitters {
+            emitter.set_wind(wind);
         }
     }
 
@@ -775,6 +807,7 @@ impl Effects {
     pub fn restart(&mut self, slot: usize) {
         if let Some(emitter) = self.emitters.get_mut(slot) {
             *emitter = Emitter::new(&self.data, &mut self.rng);
+            emitter.set_wind(self.wind);
         }
     }
 
@@ -815,6 +848,7 @@ impl Effects {
         self.emitters = (0..self.emitters.len())
             .map(|_| Emitter::new(&self.data, &mut self.rng))
             .collect();
+        self.set_wind(self.wind);
     }
 
     /// How many particles are alive in all.
@@ -1129,6 +1163,61 @@ mod tests {
         a.reset();
         assert!(a.is_empty());
     }
+    /// The wind accelerates a particle along itself times `windCoefficient` (Botzin `bin:0x5084ca` adds it; stock
+    /// `particleEngine.cc:1578` subtracts it). One particle at rest, no drag or gravity, wind (-6, -3, 0), coefficient 1:
+    /// after 1000 ms it has moved by `w * t^2` in the stock one-step Euler update (`v += a t; p += v t`).
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn wind_pushes_particles_along_itself() {
+        let mut source = emitter();
+        source.ejection_velocity = 0.0;
+        source.velocity_variance = 0.0;
+        source.ejection_offset = 0.0;
+        source.particle.wind_coefficient = 1.0;
+        source.particle.lifetime_variance_ms = 0;
+        let Some(data) = source.validated().ok() else {
+            return;
+        };
+        let mut effects = Effects::new(data, 1, 4096);
+        let mut records = Vec::new();
+
+        effects.set_wind([-6.0, -3.0, 0.0]);
+        effects.emit_burst(0, [0.0; 3], [0.0, 0.0, 1.0], 0.0, [0.0; 3], 1);
+        effects.advance(1000);
+        effects.render_into(&mut records);
+        assert!(
+            close(records[0], -6.0) && close(records[1], -3.0),
+            "{records:?}"
+        );
+        assert!(close(records[2], 0.0), "{records:?}");
+        // A restarted emitter keeps the wind, and a coefficient of 0 ignores it.
+        effects.restart(0);
+        effects.emit_burst(0, [0.0; 3], [0.0, 0.0, 1.0], 0.0, [0.0; 3], 1);
+        effects.advance(500);
+        effects.render_into(&mut records);
+        assert!(
+            close(records[0], -1.5) && close(records[1], -0.75),
+            "{records:?}"
+        );
+        let mut still = emitter();
+        still.particle.wind_coefficient = 0.0;
+        still.ejection_velocity = 0.0;
+        still.velocity_variance = 0.0;
+        still.ejection_offset = 0.0;
+        let Some(still) = still.validated().ok() else {
+            return;
+        };
+        let mut calm = Effects::new(still, 1, 4096);
+        calm.set_wind([-6.0, -3.0, 0.0]);
+        calm.emit_burst(0, [0.0; 3], [0.0, 0.0, 1.0], 0.0, [0.0; 3], 1);
+        calm.advance(1000);
+        calm.render_into(&mut records);
+        assert!(
+            close(records[0], 0.0) && close(records[1], 0.0),
+            "{records:?}"
+        );
+    }
+
     /// A burst makes `count` particles inside the hemisphere above the normal, at the stock radius, and ends with the
     /// emitter's own lifetime (`emitParticles(center, normal, radius, velocity, count)`, `particleEngine.cc:1317`).
     #[cfg_attr(not(target_arch = "wasm32"), test)]

@@ -21,6 +21,7 @@ import {
   float,
   instanceIndex,
   length,
+  mix,
   normalize,
   positionGeometry,
   select,
@@ -28,6 +29,7 @@ import {
   sRGBTransferEOTF,
   storage,
   texture,
+  uniform,
   uv,
   varying,
   vec2,
@@ -52,6 +54,17 @@ import {
   type Texture
 } from 'three/webgpu';
 
+/**
+ * T-154: 1 feeds an additive layer's colour as the encoded value the original blends, 0 as its linear light. The original
+ * blends every pass into an 8-bit sRGB-encoded framebuffer (`docs/research/sky-water.md`, "Framebuffer space"), so the
+ * overlapping particles of a dense trail (`WeaponBoltEmitter5`: a particle every 4 ms, sizes 0.5 to 6, lifetime 5 s)
+ * add their encoded colours and saturate to white (`work/t-154/run/p-06.png`); three.js sums in a linear half-float
+ * target, where the same sum of linear values stays blue-violet (`work/t-154/port/age-2260-linear.png`). The encoded value added
+ * in the linear target is the closest sum available there. Inverse-alpha layers keep the linear colour. Set each frame
+ * from the `encodedAdditive` lever (`singlecannon-effects.ts` `advance`).
+ */
+export const encodedAdditive = uniform(1);
+
 /** The Rust emitters as the layer uses them (`createParticles` of `movie-wasm.ts`). */
 export type LayerRule = {
   readonly advance: (ms: number) => void;
@@ -75,6 +88,8 @@ export type LayerRule = {
   readonly records: () => Float32Array;
   readonly reset: () => void;
   readonly restart: (slot: number) => void;
+  /** The sky's wind for every later advance (Torque axes, m/s; `particles.rs` `set_wind`). */
+  readonly wind: (x: number, y: number, z: number) => void;
 };
 
 /** A white texel, the texture of a particle datablock that names none (`HYPOTHESIS`: the engine binds texture 0). */
@@ -198,8 +213,11 @@ export const createParticleLayer = ({
       .add(up.mul(spun.y.mul(half)));
   }
 
+  const modulated = sample.rgb.mul(tint.rgb);
+  const linear = sRGBTransferEOTF(modulated) as Node<'vec3'>;
+
   material.colorNode = vec4(
-    sRGBTransferEOTF(sample.rgb.mul(tint.rgb)) as Node<'vec3'>,
+    useInverseAlpha ? linear : mix(linear, modulated, encodedAdditive),
     sample.a.mul(tint.a)
   );
   material.transparent = true;

@@ -209,3 +209,26 @@ water volume, generator; the layers over the real Rust emitters (`particle-layer
 the cues. `bun run e2e/run.ts --mode effects` (and the `dev` pass): a shot draws the projectile (2 visual meshes, light 4), the
 shockwave, 3 explosions, debris, particles and the explosion light, everything ends, and after a restart the renderer counts and every
 pool equal the first shot's.
+
+## Trail and wind (T-154 attempts 3 and 4)
+
+The streak seen in the original in flight is the trail of `WeaponBoltEmitter5`, saturated white by additive blending in the original's 8-bit sRGB
+framebuffer. The port adds the encoded colour of additive layers to its linear target (`encodedAdditive` lever, `particle-layer.ts`; an approximation,
+chosen and bounded in ADR 0021).
+
+**Wind, from Botzin's binary** (`work/unpacked/botzin.patch.exe`, Ghidra through REA and `objdump`):
+
+- `Sky::setWindVelocity` is `bin:0x60b090` (reached from the console method registered at `bin:0x71351e` with the name `setWindVelocity`
+  at `0x746a48`, through `bin:0x60f970` -> `bin:0x60b1c0` -> `bin:0x40bbf9`). It copies the vector to `Sky + 0xed8` and to the global
+  `ParticleEngine::windVelocity` at `ds:0x94488c..0x944894` unchanged (stock `tge14 terrain/sky.cc:207-210` inlined), then sets the wind mask.
+- The global's only reader is `bin:0x508410` (`PEngine::updateSingleParticle`, stock `particleEngine.cc:1569`): `a = acc - vel * drag`
+  (`fsub` at `0x508475`), then **`a += windVelocity * windCoefficient`** (`fld ds:0x94488c` at `0x50849c`, `fadd` at `0x5084ca`), then
+  `a += (0, 0, -9.81) * gravityCoefficient` (doubles `0.0` at `0x71c5a0`, `-9.81` at `0x72fbc8`). Stock (`tge14` `:1578`, Marble Blast Gold
+  `:1473`) subtracts the wind; Botzin adds it. The frames agree: with wind `(-6, -3, 0)` the puffs stream to -X, screen left
+  (`work/t-154/run/p-*.png`, camera forward +Y).
+- The mission sets the wind at match start and on its timer (`script:base/server/game.cs:1480-1503`, `Sky.setWindVelocity(%wind)`), so every
+  particle with `windCoefficient` != 0 drifts with it. `WeaponBoltParticle5` takes the stock default 1.
+
+Port: `packages/movie/src/particles.rs` `Effects::set_wind` and `update_particle` (test `wind_pushes_particles_along_itself`); the shell
+feeds `hud.windDirection * hud.windSpeed` (the sky's wind, `docs/research/play-gui.md`) every tick (`singlecannon-effects.ts` `onTick`).
+Captures: `work/t-154/run-wind1/` (wind -2, 4.583, 0), `work/t-154/run/` (wind -6, -3, 0); port after the fix: `work/t-154/a4/`.

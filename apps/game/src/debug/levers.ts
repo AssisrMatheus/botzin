@@ -67,6 +67,7 @@ export const installLevers = async ({
     // T-150: SingleCannon's effects; the effects read `effectsParams` each frame.
     registry.bind(effectsLevers, {
       debris: cell(effectsParams, 'debris'),
+      encodedAdditive: cell(effectsParams, 'encodedAdditive'),
       lightGain: cell(effectsParams, 'lightGain'),
       particles: cell(effectsParams, 'particles'),
       shakeScale: cell(effectsParams, 'shakeScale'),
