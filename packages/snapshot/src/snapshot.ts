@@ -148,7 +148,17 @@ const isGameEvent: Check = (value) =>
 const isHud = shaped({
   ammo: orNull(isNumber),
   clients: listOf(
-    shaped({ id: isNumber, kills: isNumber, score: isNumber, team: isNumber })
+    shaped({
+      connected: isBoolean,
+      id: isNumber,
+      isAdmin: isBoolean,
+      kills: isNumber,
+      name: isString,
+      numPlayers: isNumber,
+      order: isNumber,
+      score: isNumber,
+      team: isNumber
+    })
   ),
   clockRemainingMs: orNull(isNumber),
   maxTrajectory: isNumber,

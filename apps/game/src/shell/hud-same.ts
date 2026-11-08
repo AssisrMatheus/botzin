@@ -4,6 +4,7 @@
 import type { MatchHud } from './game-bus.ts';
 
 import { clockSeconds, degrees } from './hud/classic-text.ts';
+import { playerListSame } from './hud/player-list.ts';
 
 /** Ticks between refreshes of the dev panel's tick counter (about 4 Hz, like the network panel). */
 export const PANEL_TICK_STRIDE = 8;
@@ -30,7 +31,8 @@ export const classicSame = (
     previous.windDirection[1] === next.windDirection[1] &&
     previous.windDirection[2] === next.windDirection[2] &&
     previous.weapon === next.weapon &&
-    previous.ammo === next.ammo
+    previous.ammo === next.ammo &&
+    playerListSame(previous, next)
   );
 };
 

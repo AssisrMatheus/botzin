@@ -114,3 +114,66 @@ fn the_snapshot_carries_the_names() {
         ["Player (1)", "Player (2)", "Player.1 (1)", "Player.1 (2)"]
     );
 }
+
+#[test]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+/// T-161: the snapshot's client lines carry what `PlayerListGui::update` reads (`script:base/client/ui/playerList.gui:105`
+/// `%tag @ nameBase TAB score TAB numPlayers TAB order`): the name, `numPlayers` (2 bots each, 1 after a bot is
+/// removed, `script:base/server/game.cs:768`), the place in `PlayingClients` and `isAdmin`.
+fn the_snapshot_carries_the_player_list_values() {
+    let mut sim = two_by_two();
+    let view = |sim: &Sim| {
+        render_snapshot(View {
+            content: &sim.content,
+            curr: &sim.state,
+            prev: &sim.state,
+            alpha: 0.0,
+            events: Vec::new(),
+        })
+        .hud
+        .clients
+    };
+    let before = view(&sim);
+
+    assert_eq!(before.len(), 2);
+    assert_eq!(before[0].name, "Player");
+    assert_eq!(before[1].name, "Player.1");
+    assert_eq!(
+        before
+            .iter()
+            .map(|line| line.num_players)
+            .collect::<Vec<_>>(),
+        [2, 2]
+    );
+    assert!(before[0].is_admin && !before[1].is_admin);
+    assert!(before.iter().all(|line| line.connected));
+    let places: Vec<i32> = before.iter().map(|line| line.order).collect();
+    let expected: Vec<i32> = [0_u8, 1]
+        .iter()
+        .map(|id| {
+            i32::try_from(
+                sim.state
+                    .playing_order
+                    .iter()
+                    .position(|p| p == id)
+                    .unwrap(),
+            )
+            .unwrap()
+        })
+        .collect();
+
+    assert_eq!(places, expected);
+    let victim = client(&sim.state, 0).unwrap().bots[0];
+    let mut ctx = Ctx::new(&sim.content, &sim.world, 0);
+
+    remove_player(&mut sim.state, &mut ctx, 0, victim).unwrap();
+    let after = view(&sim);
+
+    assert_eq!(
+        after
+            .iter()
+            .map(|line| line.num_players)
+            .collect::<Vec<_>>(),
+        [1, 2]
+    );
+}

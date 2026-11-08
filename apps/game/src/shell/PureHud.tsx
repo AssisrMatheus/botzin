@@ -1,6 +1,6 @@
 // Presentational HUD: props in, markup and intent callbacks out. It never touches the bus, so the markup can be
 // rendered from a literal props object. All lengths come from `--unit` (rem) so `zoom` scales them as a whole.
-import { type CSSProperties, memo } from 'react';
+import { type CSSProperties, memo, useEffect, useState } from 'react';
 
 import type { GameStatus, MatchHud, NetHud } from './game-bus.ts';
 
@@ -226,17 +226,32 @@ const ShellPanel = memo(
   )
 );
 
-/** The HUD root: a scaled subtree over the canvas, with a panel and the status overlay. */
-export const PureHud = (props: PureHudProps) => {
-  const overlay = OVERLAYS[props.status];
+/**
+ * The debug panels. In a match they start collapsed (the markup stays in the DOM, hidden by CSS) so they never cover
+ * the original's HUD or the game view; the tab or F9 opens them (owner request 2026-11-08, T-161). Outside a match
+ * they are always shown.
+ */
+const DebugPanels = (props: PureHudProps) => {
+  const [open, setOpen] = useState(false);
+  const inMatch = props.match !== null;
+
+  useEffect(() => {
+    /** F9 toggles the panels. */
+    const onKey = (event: KeyboardEvent) => {
+      if (event.code === 'F9') {
+        setOpen((value) => !value);
+      }
+    };
+
+    window.addEventListener('keydown', onKey);
+
+    return () => {
+      window.removeEventListener('keydown', onKey);
+    };
+  }, []);
 
   return (
-    <div
-      className="hud"
-      data-scale={props.scale}
-      data-testid="hud"
-      style={{ '--ui-scale': props.scale } as CSSProperties}
-    >
+    <div className={open ? 'debug open' : 'debug'}>
       <ShellPanel
         backend={props.backend}
         device={props.device}
@@ -251,8 +266,37 @@ export const PureHud = (props: PureHudProps) => {
         status={props.status}
         terrain={props.terrain}
       />
+      {inMatch ? (
+        <button
+          aria-expanded={open}
+          className="debug-tab"
+          data-testid="hud-debug-toggle"
+          onClick={() => {
+            setOpen((value) => !value);
+          }}
+          type="button"
+        >
+          Debug
+        </button>
+      ) : null}
       {props.match === null ? null : <MatchPanel match={props.match} />}
       {props.net === null ? null : <NetPanel net={props.net} />}
+    </div>
+  );
+};
+
+/** The HUD root: a scaled subtree over the canvas, with a panel and the status overlay. */
+export const PureHud = (props: PureHudProps) => {
+  const overlay = OVERLAYS[props.status];
+
+  return (
+    <div
+      className={props.match === null ? 'hud' : 'hud in-match'}
+      data-scale={props.scale}
+      data-testid="hud"
+      style={{ '--ui-scale': props.scale } as CSSProperties}
+    >
+      <DebugPanels {...props} />
       {overlay === undefined ? null : (
         <div className="overlay" data-testid="hud-overlay" role={overlay.role}>
           <p>

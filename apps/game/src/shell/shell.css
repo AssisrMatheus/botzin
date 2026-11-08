@@ -28,6 +28,11 @@ body {
   /* zoom multiplies lengths but not viewport units: divide them by the scale so the root still fills the window. */
   --vw: calc(1vw / var(--ui-scale));
   --vh: calc(1vh / var(--ui-scale));
+  /* The Classic frame's 4:3 box (`hud/classic-layout.ts` `classicBox`), in the same compensated units: the debug panels
+     sit in its centre columns, between the player list (x 0-160 of 800), the radar (x 661-789) and the wind arrow. */
+  --box: min(calc(100 * var(--vw)), calc(133.3333 * var(--vh)));
+  --box-left: calc((100 * var(--vw) - var(--box)) / 2);
+  --box-top: calc((100 * var(--vh) - 0.75 * var(--box)) / 2);
 
   position: fixed;
   top: 0;
@@ -115,6 +120,53 @@ body {
   right: 1.5cqi;
   bottom: 1.5cqi;
   left: auto;
+}
+
+/* In a match the Classic frame owns the corners (player list top left, radar top right, bars, wind arrow), so the
+   debug panels move into the 4:3 box's two centre columns, smaller: the shell panel left with the network panel under
+   it, the match panel right (owner request 2026-11-08, T-161). */
+.hud.in-match .panel {
+  top: calc(var(--box-top) + 0.07 * var(--box));
+  left: calc(var(--box-left) + 0.215 * var(--box));
+  right: auto;
+  bottom: auto;
+  width: calc(0.28 * var(--box));
+  padding: var(--unit);
+  font-size: calc(1.5 * var(--unit));
+}
+
+/* The wrapper adds no box. Collapsed by default: `display: none` keeps every element and its text in the DOM for the checks. */
+.debug {
+  display: contents;
+}
+
+.hud.in-match .debug:not(.open) .panel {
+  display: none;
+}
+
+/* The tab sits at the top centre just under the top bar, between the player list and the radar. */
+.debug-tab {
+  position: absolute;
+  top: calc(var(--box-top) + 0.052 * var(--box));
+  left: calc(var(--box-left) + 0.5 * var(--box));
+  transform: translateX(-50%);
+  padding: 0 var(--unit);
+  border: 0;
+  border-radius: calc(0.5 * var(--unit));
+  background: rgb(16 20 24 / 0.6);
+  color: inherit;
+  font: inherit;
+  font-size: calc(1.25 * var(--unit));
+  pointer-events: auto;
+  cursor: pointer;
+}
+
+.hud.in-match .panel.match {
+  left: calc(var(--box-left) + 0.52 * var(--box));
+}
+
+.hud.in-match .panel.net {
+  top: calc(var(--box-top) + 0.31 * var(--box));
 }
 
 .panel h2 {

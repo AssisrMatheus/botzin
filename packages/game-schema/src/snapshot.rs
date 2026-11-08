@@ -152,8 +152,8 @@ pub struct HudView {
     pub winner_team: Option<u8>,
 }
 
-/// One client's line on the scoreboard.
-#[derive(Clone, Copy, Debug, Deserialize, JsonSchema, PartialEq, Eq, Serialize)]
+/// One client's line on the scoreboard and on the player list (T-161).
+#[derive(Clone, Debug, Deserialize, JsonSchema, PartialEq, Eq, Serialize)]
 #[serde(deny_unknown_fields, rename_all = "camelCase")]
 pub struct ClientScoreView {
     /// Client id.
@@ -164,6 +164,19 @@ pub struct ClientScoreView {
     pub score: i32,
     /// Kills.
     pub kills: u32,
+    /// `nameBase`, the list's Name column (`script:base/client/clientList.cs:68`).
+    pub name: String,
+    /// `numPlayers`, the list's Botz column: the client's bots that are not parked (`removePlayer`,
+    /// `script:base/server/game.cs:768`).
+    pub num_players: u8,
+    /// `order`, the list's sort key: the client's place in `PlayingClients`, -1 when it is not in it
+    /// (`script:base/server/game.cs:451`, `gamelobby.cs:55`).
+    pub order: i32,
+    /// `isAdmin`, the `@` prefix of the Name column (`script:base/client/ui/playerList.gui:105`).
+    pub is_admin: bool,
+    /// False once the client left the match: the list drops its row (`clientCmdClientRemove`,
+    /// `script:base/client/clientList.cs:114`).
+    pub connected: bool,
 }
 
 /// One effect or message, tagged with its tick.

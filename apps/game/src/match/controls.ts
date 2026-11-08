@@ -121,7 +121,8 @@ export const createControls = ({
   let freeLook = false;
   let fov = prefs.defaultFov;
   let trajectoryMode: 0 | 1 | 2 = 0;
-  let playerList = false;
+  // `PlayGui::onWake` pushes `PlayerListGui` (`playGui.cs:31`): the list starts open.
+  let playerList = true;
   let mounted = 0;
   let pendingEquip: null | number = null;
 

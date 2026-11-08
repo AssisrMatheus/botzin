@@ -3,8 +3,18 @@
 
 /** One client's line on the scoreboard. */
 export type ClientScoreView = {
+  /** Schema v5 tail, T-161: false once the client left the match (its list row goes). */
+  readonly connected: boolean;
   readonly id: number;
+  /** T-161: `isAdmin`, the `@` prefix of the player list's Name column. */
+  readonly isAdmin: boolean;
   readonly kills: number;
+  /** T-161: `nameBase`, the player list's Name column. */
+  readonly name: string;
+  /** T-161: `numPlayers`, the player list's Botz column (the client's bots that are not parked). */
+  readonly numPlayers: number;
+  /** T-161: `order`, the player list's sort key (place in `PlayingClients`, -1 for none). */
+  readonly order: number;
   readonly score: number;
   readonly team: number;
 };

@@ -111,13 +111,23 @@
         "id": 0,
         "team": 1,
         "score": 2,
-        "kills": 1
+        "kills": 1,
+        "name": "Player",
+        "numPlayers": 1,
+        "order": 0,
+        "isAdmin": true,
+        "connected": true
       },
       {
         "id": 1,
         "team": 2,
         "score": -1,
-        "kills": 0
+        "kills": 0,
+        "name": "Player.1",
+        "numPlayers": 1,
+        "order": 1,
+        "isAdmin": false,
+        "connected": true
       }
     ],
     "teamScores": [2, -1],

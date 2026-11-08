@@ -14,6 +14,8 @@ import {
 } from './classic-layout.ts';
 import { clockSeconds, degrees, windSpeedText } from './classic-text.ts';
 import { GuiText } from './gui-text.tsx';
+import { playerListRows } from './player-list.ts';
+import { PlayerList } from './PlayerList.tsx';
 import { RADAR_RECT } from './radar-rule.ts';
 
 /** The stage size the frame fits, in CSS pixels. */
@@ -185,6 +187,9 @@ export const PureClassicHud = ({ match, stage }: PureClassicHudProps) => {
         justify: 'center',
         text: SPEED_UNIT.name
       })}
+      {match?.playerList === true ? (
+        <PlayerList box={box} rows={playerListRows(match.clients)} />
+      ) : null}
       {match?.weapon === null || match === null ? null : (
         <div
           className="classic-slot"

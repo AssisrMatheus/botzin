@@ -6,7 +6,8 @@ import type { TickReport } from './match-driver.ts';
 /** The match HUD of a tick report; `previous` supplies the last event when this tick reported none. */
 export const toMatchHud = (
   { events, snapshot }: TickReport,
-  previous: MatchHud | null
+  previous: MatchHud | null,
+  playerList = true
 ) => {
   // `camera.follow` is the active bot unless a shot is followed (`packages/sim/src/render.rs` `camera`).
   const active = snapshot.entities.find(
@@ -15,12 +16,7 @@ export const toMatchHud = (
 
   return {
     ammo: snapshot.hud.ammo,
-    clients: snapshot.hud.clients.map(({ id, kills, score, team }) => ({
-      id,
-      kills,
-      score,
-      team
-    })),
+    clients: snapshot.hud.clients.map((client) => ({ ...client })),
     clockRemainingMs: snapshot.hud.clockRemainingMs,
     health: snapshot.entities
       .filter((entity) => entity.kind === 'bot')
@@ -32,6 +28,7 @@ export const toMatchHud = (
     lastEvent: events.at(-1)?.event.kind ?? previous?.lastEvent ?? null,
     phase: snapshot.hud.phase,
     pitch: active?.curr.pitch ?? previous?.pitch ?? 0,
+    playerList,
     power: snapshot.hud.power,
     roundNum: snapshot.hud.roundNum,
     simMs: snapshot.simMs,

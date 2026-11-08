@@ -94,9 +94,13 @@
       "additionalProperties": false
     },
     "ClientScoreView": {
-      "description": "One client's line on the scoreboard.",
+      "description": "One client's line on the scoreboard and on the player list (T-161).",
       "type": "object",
       "properties": {
+        "connected": {
+          "description": "False once the client left the match: the list drops its row (`clientCmdClientRemove`,\n`script:base/client/clientList.cs:114`).",
+          "type": "boolean"
+        },
         "id": {
           "description": "Client id.",
           "type": "integer",
@@ -104,11 +108,31 @@
           "maximum": 255,
           "minimum": 0
         },
+        "isAdmin": {
+          "description": "`isAdmin`, the `@` prefix of the Name column (`script:base/client/ui/playerList.gui:105`).",
+          "type": "boolean"
+        },
         "kills": {
           "description": "Kills.",
           "type": "integer",
           "format": "uint32",
           "minimum": 0
+        },
+        "name": {
+          "description": "`nameBase`, the list's Name column (`script:base/client/clientList.cs:68`).",
+          "type": "string"
+        },
+        "numPlayers": {
+          "description": "`numPlayers`, the list's Botz column: the client's bots that are not parked (`removePlayer`,\n`script:base/server/game.cs:768`).",
+          "type": "integer",
+          "format": "uint8",
+          "maximum": 255,
+          "minimum": 0
+        },
+        "order": {
+          "description": "`order`, the list's sort key: the client's place in `PlayingClients`, -1 when it is not in it\n(`script:base/server/game.cs:451`, `gamelobby.cs:55`).",
+          "type": "integer",
+          "format": "int32"
         },
         "score": {
           "description": "Score.",
@@ -124,7 +148,17 @@
         }
       },
       "additionalProperties": false,
-      "required": ["id", "team", "score", "kills"]
+      "required": [
+        "id",
+        "team",
+        "score",
+        "kills",
+        "name",
+        "numPlayers",
+        "order",
+        "isAdmin",
+        "connected"
+      ]
     },
     "EntityKind": {
       "description": "Entity kinds the MVP draws.",

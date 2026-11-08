@@ -187,7 +187,19 @@ describe('PureHud', () => {
     bus.dispatch({
       match: {
         ammo: 5,
-        clients: [{ id: 1, kills: 0, score: 0, team: 1 }],
+        clients: [
+          {
+            connected: true,
+            id: 1,
+            isAdmin: true,
+            kills: 0,
+            name: 'Player',
+            numPlayers: 1,
+            order: 0,
+            score: 0,
+            team: 1
+          }
+        ],
         clockRemainingMs: 14_984,
         health: [
           { botId: 1, max: 100, remaining: 100 },
@@ -196,6 +208,7 @@ describe('PureHud', () => {
         lastEvent: 'turnStarted',
         phase: 'active',
         pitch: 0,
+        playerList: true,
         power: 0.25,
         roundNum: 1,
         simMs: 6016,
@@ -248,6 +261,7 @@ describe('PureHud', () => {
       lastEvent: null,
       phase: 'pending',
       pitch: 0,
+      playerList: true,
       power: 0,
       roundNum: 0,
       simMs: 0,

@@ -66,8 +66,13 @@ export type MatchHud = {
   readonly ammo: null | number;
   /** Each client's score line (`HudView.clients`): the in-game score element shows these (T-141). */
   readonly clients: readonly {
+    readonly connected: boolean;
     readonly id: number;
+    readonly isAdmin: boolean;
     readonly kills: number;
+    readonly name: string;
+    readonly numPlayers: number;
+    readonly order: number;
     readonly score: number;
     readonly team: number;
   }[];
@@ -82,6 +87,8 @@ export type MatchHud = {
   readonly phase: TurnPhase;
   /** The active bot's pitch and yaw in radians (the `GuiAngleHud` values, T-141); held while a shot is followed. */
   readonly pitch: number;
+  /** `togglePlayerList` state (`F2`): whether the player list is pushed (T-161). */
+  readonly playerList: boolean;
   readonly power: number;
   readonly roundNum: number;
   readonly simMs: number;

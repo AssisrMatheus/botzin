@@ -281,6 +281,15 @@ fn hud(view: &View<'_>) -> HudView {
                 team: owner.team,
                 score: owner.score,
                 kills: owner.kills,
+                name: owner.name_base.clone(),
+                num_players: u8::try_from(owner.bots.len()).unwrap_or(u8::MAX),
+                order: state
+                    .playing_order
+                    .iter()
+                    .position(|id| *id == owner.id)
+                    .map_or(-1, |place| i32::try_from(place).unwrap_or(i32::MAX)),
+                is_admin: owner.is_admin,
+                connected: owner.connected,
             })
             .collect(),
         team_scores,

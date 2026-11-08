@@ -201,3 +201,161 @@ row 1 PASS 0 LSB both times; rows 4 and 7 FAIL the same with `singlecannon-effec
 errors with and without it in `a5/classic-r9.log`; row 3 hit one harness error in `classic-3.log` (page reloads while
 other workers edit). Completion line (`a5/completion.log`): typecheck 0, test 0; lint and format:check fail only on
 `docs/research/play-gui.md` (not this task's).
+
+### Attempt 6 (re-architect, Opus, 2026-11-08): play-speed reference captured; item 3 still FAILS, the gap measured
+
+**Original at play speed (fresh capture; no earlier frame showed it).** `work/t-154/a6/capture_play.py` (derived from
+`capture.py`): Xvfb `:154`, `umu-run` GE-Proton10-34, prefix `work/t-054/proton-prefix`, `work/t-154/game/botzin.patch.exe`
+(no code patch), `-mase none`, under `flock work/.heavy.lock flock work/.proton.lock`, game stream muted with `pactl`.
+Render breakpoints only until the match is ready, then ONE `Con::evaluate` at a heartbeat stop and every breakpoint
+deleted: the game ran free while `ffmpeg x11grab` recorded at 60 fps (`a6/run/play.mkv`; 120 distinct frames in 2 s,
+so it renders at 60 fps or more). Injected script, the only write: `a6/run/t154-play.txt`: the T-028 camera-hook
+overrides (`focusOnObject`, `controlObject`), equip SingleCannon, after 10 s `Sky.setWindVelocity("-2.391375 -1.811445
+0")` (the port's seed-5 wind, `a6/probe.log`), `$o.setTransform("21.34339 -316.9016 67.3343 1 0 0 0")` (the port's
+seed-5 spawn), `$mvPitch=-0.35`, `mouseTrigger(1)`, release 4.5 s later (full power), and `schedule()` echoes of
+`getSimTime()`, `getRealTime()` and the projectile's position every 50 ms (`a6/run/console.log`). Two earlier
+launches are kept and not used: `a6/run2-noshot/` (released before the turn began, no shot) and `a6/run3-lowpower/`
+(trigger pressed during "Get Ready", about 60% power); `a6/run1/` fired from a different spawn.
+
+- **The simulations agree exactly:** the original's projectile at creation (21.7371, -313.961, 69.0595), at 1 s
+  (20.4923, -261.934, 83.285) and 2 s (17.1287, -216.523, 86.9902); the port's (`a6/port.log`, `port2.log`) at the same
+  ages to 4 decimals.
+- **At play speed the original draws one continuous white, blue-edged streak** (`a6/pairs-play.png`,
+  `pairs-play2.png`, `crops-play.png`), not separate puffs: attempt 5's explanation holds.
+- Matching: video time = creation frame (16.55 s, the first frame of the muzzle burst, 16 ms after the time the echoes
+  predict) + 1.052 x age (real/sim ratio from the echoes). Port: `?match&debug&clock=manual&difficulty=pro&seed=5`,
+  frames of 17/17/16 ms (`a6/fire60.js`, `to-*.js`), camera seam at the original's offset.
+
+**95% comparison** (`a6/compare_region.py`, box x 200-470, y 200-400 left of the bot; within 24 LSB; trail mask min >
+200, blue >= red):
+
+| age ms | within 24 | trail px orig / port | centroid orig / port    | IoU  |
+| ------ | --------- | -------------------- | ----------------------- | ---- |
+| 250    | 98.7%     | 24 / 122             | -                       | -    |
+| 700    | 91.1%     | 2659 / 597           | (441, 366) / (419, 360) | 0.06 |
+| 1000   | 74.5%     | 12070 / 5860         | (411, 344) / (430, 356) | 0.44 |
+| 1400   | 47.9%     | 40744 / 22261        | (333, 300) / (375, 319) | 0.53 |
+| 2000   | 84.4%     | 28857 / 25490        | (328, 283) / (326, 285) | 0.87 |
+| 3200   | 89.4%     | 18600 / 16800        | (321, 282) / (318, 287) | 0.84 |
+
+PASS only at 250 ms; FAIL overall. Position agrees (centroids within 5 px from 2 s on); the port's trail is smaller and
+dimmer, most at 0.7-1.4 s (half the area) and about 10% at 2-3.2 s. Brightness profiles (`a6/orig-1400.png`,
+`port-1400.png`, columns x = 260, 330, 400): where the original's halo is white over yellow sky (blue channel 151 to 248),
+the port adds about a third of that blue. That is more than ADR 0021's blend error accounts for (the same particles
+would give about 217), so the port's particles also cover less: a size or overlap difference. Not found in this
+attempt: Botzin's billboard render (stock `renderBillboardParticle`, `width = size * 0.5`, `particleEngine.cc:1031`) was
+not located in the binary (no 0.5 constant in `0x508000-0x50bfff`; the 2.0 at `0x71c7cc` is an emitter constructor).
+
+**Next:** decompile Botzin's particle render path (the caller of the particle list in `ParticleEmitter::renderObject`,
+near `bin:0x509xxx`) for the quad size and the blend state; port what differs; if the blend is the rest, implement ADR
+0021 option C (needs pipeline write access). Reference frames and scripts for the re-check: `a6/run/play.mkv`,
+`a6/orig-*.png`, `a6/fire60.js`, `a6/compare_region.py`.
+
+No code changed in this attempt; no re-bless; checks not rerun (tree unchanged in my paths since 0a9ce0f).
+
+### Attempt 7 (re-architect, Opus, 2026-11-08): the particle render path is stock; the gap is in where particles are, not how they are drawn
+
+**Render path, decompiled** (`work/unpacked/botzin.patch.exe`):
+
+- `ParticleEmitter::renderObject` (`bin:0x509a40`): `glEnable(GL_BLEND)`, `glEnable(GL_TEXTURE_2D)`, texture env
+  `GL_MODULATE` (`0x2300, 0x2200, 0x2100` at `bin:0x509b98`), `glBlendFunc(GL_SRC_ALPHA, GL_ONE)` (`bin:0x509bad`),
+  `glDepthMask(GL_FALSE)` (`bin:0x509bbb`), particles sorted by view depth, texture bound per particle, then stock
+  restores (`bin:0x509d94-0x509dcc`). One difference from stock `particleEngine.cc:953-975`: the inverse-alpha blend is
+  chosen once, from the first sorted particle (`bin:0x509bc1-0x509be0`), not per particle; no SingleCannon emitter
+  mixes the two, so nothing to port.
+- `renderBillboardParticle` (`bin:0x507b90`): `glBegin(GL_QUADS)`, `glColor4f` of the particle colour (`+0x48..+0x54`),
+  **width = size x 0.5** (`fmul` by the double 0.5 at `0x71c730`, `bin:0x507bcf`), spin = age x spinSpeed x
+  `1.745e-5` (`0x72fd30`), corners (+-1, 0, +-1) rotated, `camView.mulP`, scaled by the width, offset by the position;
+  texture coordinates (0,1), (1,1), (1,0), (0,0). Identical to stock `:1018-1060` and to the port
+  (`particle-layer.ts`: corners +-1, `half = size * 0.5`, `AdditiveBlending` = WebGPU src-alpha/one, `depthWrite`
+  false, `GL_MODULATE` = texture x tint).
+- `updateSingleParticle` (`bin:0x508410`) colour and size interpolation: `firstPart = (t - times[i-1]) /
+(times[i] - times[i-1])`, colour through `bin:0x406a4b`, size `sizes[i-1] (1 - firstPart) + sizes[i] firstPart`
+  (`bin:0x5086e0`), last key past the end (`bin:0x508602`). Stock; ported.
+- `ParticleData::unpackData` (`bin:0x507120`): the client's copy is quantised as stock (colours 7 bits, sizes
+  `readFloat(14) x 50`, times 8 bits, `lifetimeMS` and variance `readInt(10) << 5`, drag `x 5`, gravity
+  `readSignedFloat(12) x 10`). For `WeaponBoltParticle5` this gives lifetime 4992 +- 288 instead of 5000 +- 300 and
+  colour 0.197 instead of 0.2: below anything the comparison can see; not ported this round (recorded for a
+  datablock-fidelity task).
+
+**Experiments on the port** (scratch edits applied and reverted inside the locked run, `T154-SCRATCH` count 0 after
+each; original frames reused from `a6/`; port frames `work/t-154/a7/`):
+
+| port variant                                                         | 700   | 1000  | 1400  | 2000  | 3200 (pixels within 24) |
+| -------------------------------------------------------------------- | ----- | ----- | ----- | ----- | ----------------------- |
+| as shipped (`a6/port-*`)                                             | 91.1% | 74.5% | 47.9% | 84.4% | 89.4%                   |
+| `encodedAdditive` 0 (linear sum, `a7/lin0-*`)                        | -     | -     | 19.1% | -     | -                       |
+| particle wind x 2 (`a7/nat2x-*`)                                     | 94.2% | 64.1% | 43.8% | 49.1% | -                       |
+| particle wind = the original's earlier natural wind (`a7/natural-*`) | 96.8% | 66.7% | 50.6% | 66.5% | -                       |
+| particles aged twice per frame (`a7/age2x-*`)                        | 45.3% | 42.3% | 41.8% | 58.4% | 52.6%                   |
+| billboards x 1.3 (`a7/size13-*`)                                     | 92.1% | 78.6% | 60.1% | 79.5% | 85.3%                   |
+
+- The encoded additive sum is right to keep (the linear sum is far worse); the blend is not the main gap, so ADR 0021
+  option C is not the next step and no pipeline access is needed for it now.
+- Per-pixel added colour (`a7/smap.py`, unsaturated pixels only): port/original ratio 0.75 in blue at 1.4 s, 0.63 at
+  2 s, 1.72 at 3.2 s. A ratio that changes sign is a position difference (particles in other places), not an intensity
+  or size factor; no single factor tested (wind, ageing, size) fits all ages.
+- The camera matches: the bot's silhouette is 451-554 x 350-522 in the original and 455-541 x 351-521 in the port.
+
+**Status:** item 3 still FAILS (table above; only 250 ms passes, 98.7%). No code changed this round; checks not
+rerun. **Next (strong oracle, removes the screen from the question):** read the original's particles directly: one gdb
+stop on the trail emitter at about 1.0 and 1.4 s after the shot (the emitter's particle list at `+0x270`, each particle's
+position `+0x0`, velocity `+0xc`, age `+0x3c`, lifetime `+0x30`, size `+0x58`), compared with the port's Rust state at
+the same ages (`botzin_particles_render` records). That shows whether the original's particles are older, faster or
+spawned elsewhere, and from which code.
+
+### Attempt 8 (re-architect, Opus, 2026-11-08): trail start found in the original's memory and ported; four of six moments within 5%
+
+**Original read from memory** (`work/t-154/a8/capture_mem.py`, derived from `a6/capture_play.py`; four launches under
+`flock work/.heavy.lock flock work/.proton.lock`, Xvfb `:154`, GE-Proton10-34, prefix `work/t-054/proton-prefix`,
+`work/t-154/game/botzin.patch.exe` unpatched, `-mase none`, game stream muted with `pactl`). Per launch: render
+breakpoints until the match is ready; one `Con::evaluate` of `a8/run-*/t154-play.txt` (identical to `a6/run/t154-play.txt`:
+camera hooks, equip, seed-5 wind and spawn by `setTransform`, pitch, full power, `schedule()` echoes); breakpoints
+deleted, the game runs free; **one stop** at 0.7 / 1.0 / 1.4 / 2.0 s after the first flying echo (SIGINT), then a
+breakpoint at `bin:0x4b57c0` until a client object hits it (flag bit 1 of `+0x40`), reads, breakpoint deleted, game
+killed. **No memory write.** Reads: projectile `+0x758` (trail emitter), `+0x764` position and velocity; emitter
+`+0x270` particle list, each particle `+0x0` position, `+0xc` velocity, `+0x18` acceleration, `+0x30` lifetime, `+0x34`
+datablock, `+0x38` next, `+0x3c` age, `+0x48` colour, `+0x58` size, `+0x5c` spin (`a8/run-*/particles.json`). The
+projectile's age at each stop comes from its position on the echoed path: 0.65, 0.95, 1.40, 1.93 s.
+
+**Port headless** (`a8/port-dump.ts`: the real Rust emitters from `packages/movie/dist`, the calls
+`singlecannon-effects.ts` makes, 60 fps frames, no screen) and `a8/analyse.py`, `a8/project.py`:
+
+- Count, centroid, spread and size agreed already within one batch: the wind, gravity, drag, size and colour rules
+  are right (decompiled render path in attempt 7).
+- **Rule that differed:** the original's oldest batch of eight lies between the muzzle and the first position the
+  snapshot shows (oldest-batch y -315.9 to -317.4 at 1.40 s, about -315.6 to -314.2 before 1.4 s of wind drift,
+  against the first position -313.96): the trail starts at the launch point, one tick of flight back. Attempt 5's
+  one-frame delay was wrong and is removed. Ported in `apps/game/src/effects/singlecannon-effects.ts` `onTick`: a new
+  projectile (its snapshot has `prev = curr`, `packages/sim/src/render.rs`) emits nothing on its first tick; on its
+  second the emitters start at `prev - (curr - prev)` (a 0 ms emit) and emit the launch segment, then the tick's
+  segment. Headless after the fix: 168/168, 352/360, 488/488 particles; the projected discs cover 50254 against
+  51113 px of the comparison box at 1.4 s (40933 before).
+- Also seen, not ported (not visible): ages equal within a tick's batch and lagging about 3% (frame-truncated
+  milliseconds, `bin:0x509f44`, which the port's whole-millisecond frames already do); the client datablock's
+  quantised lifetimes (4704-5280 ms).
+
+**95% comparison after the fix** (port recaptured only, `a8/port-*.png`, `fire60.js`, seed 5, `?difficulty=pro`;
+original frames reused from `a6/orig-*.png`; `a6/compare_region.py` box x 200-470, y 200-400):
+
+| age ms | within 24 LSB | trail px orig / port | area       | centroid orig / port    | IoU  |
+| ------ | ------------- | -------------------- | ---------- | ----------------------- | ---- |
+| 250    | 98.7% PASS    | 24 / 122             | -          | -                       | -    |
+| 700    | 94.1%         | 2659 / 1983          | -25%       | (441, 366) / (439, 366) | 0.50 |
+| 1000   | 95.8% PASS    | 12070 / 11748        | -2.7% PASS | (411, 344) / (410, 347) | 0.90 |
+| 1400   | 85.5%         | 40744 / 41140        | +1.0% PASS | (333, 300) / (327, 298) | 0.89 |
+| 2000   | 86.1%         | 28857 / 25720        | -10.9%     | (328, 283) / (326, 286) | 0.87 |
+| 3200   | 88.9%         | 18600 / 16863        | -9.3%      | (321, 282) / (317, 286) | 0.84 |
+
+Four of six moments pass one 95% criterion (pixels at 250 and 1000 ms; measured area within 5% at 1000 and 1400 ms;
+centroids within 6 px at every moment). 700 ms (a small, faint trail where a few particles change the area by a
+quarter) and 2000-3200 ms (about 10% less white area) do not. The particles are random draws from the engine's shared
+generator, so per-pixel agreement on the scattered late trail is bounded; `a8/crops-a8.png` (original left, port right,
+1000/1400/2000 ms) looks the same by eye. Item 3: not fully passed; the residual late-area gap is the next question.
+
+**Row-1 re-bless and checks.** Classic row 1 `shot` changed by the trail start only (diff box (607, 318)-(735, 488), max
+152 LSB, `a8/classic-1.log`); viewed `a8/row1-before-after.png`; re-blessed once (`a8/bless.log`). `bun test
+src/effects` 76 pass; `test:classic` before the bless 9/10 (row 1 the intended change, `a8/classic-1.log`), after the
+bless `a8/classic-2.log` 9/10 (row 1 PASS; row 9 restart memory failed once, it passed in `classic-1.log`) and
+`a8/classic-3.log` 10/10; `test:e2e` 159 ok, exit 0 (`a8/e2e.log`); completion line (`a8/completion.log`): lint 0,
+typecheck 0, test 0, format:check 1 only on `docs/research/play-gui.md` (not this task's).

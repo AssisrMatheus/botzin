@@ -865,7 +865,11 @@ export const createMatchEngine = async ({
       );
     }
     bus.dispatch({
-      match: toMatchHud(report, bus.getState().match),
+      match: toMatchHud(
+        report,
+        bus.getState().match,
+        controls.view().playerList
+      ),
       type: 'match/update'
     });
 

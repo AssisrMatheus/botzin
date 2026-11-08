@@ -124,12 +124,12 @@ describe('tabPlayers (default.bind.cs:54,597)', () => {
   test('F2 toggles the player list; tab does not (togglePlayerList, default.bind.cs:42,596)', () => {
     const controls = createControls();
     controls.key('Tab', true);
-    expect(controls.view().playerList).toBe(false);
-    controls.key('F2', true);
-    controls.key('F2', false);
     expect(controls.view().playerList).toBe(true);
     controls.key('F2', true);
+    controls.key('F2', false);
     expect(controls.view().playerList).toBe(false);
+    controls.key('F2', true);
+    expect(controls.view().playerList).toBe(true);
   });
 });
 
