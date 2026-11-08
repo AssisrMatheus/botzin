@@ -3,6 +3,8 @@
 // renderer and the viewport tracker write what they observe, and one-shot happenings are events.
 import type { TurnPhase } from '@botzin/snapshot/types';
 
+import type { Prints } from './hud/center-print.ts';
+
 import { hudScale, stepUserScale } from './hud-scale.ts';
 
 /** Every way the state changes. */
@@ -90,6 +92,8 @@ export type MatchHud = {
   /** `togglePlayerList` state (`F2`): whether the player list is pushed (T-161). */
   readonly playerList: boolean;
   readonly power: number;
+  /** The center and bottom print dialogs' messages (T-168, `shell/hud/center-print.ts`); `null` dialogs are hidden. */
+  readonly prints?: Prints | undefined;
   readonly roundNum: number;
   readonly simMs: number;
   /** Team 1 and team 2 totals (`HudView.teamScores`). */

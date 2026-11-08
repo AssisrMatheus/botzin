@@ -3,6 +3,8 @@
 import type { MatchHud } from '../shell/game-bus.ts';
 import type { TickReport } from './match-driver.ts';
 
+import { nextPrints } from '../shell/hud/center-print.ts';
+
 /** `MountedName.schedule("2000", "SetVisible", "0")` (`script:base/client/playGui.cs:92`). */
 const MOUNTED_NAME_MS = 2000;
 
@@ -22,6 +24,9 @@ export const mountedNameUntil = (
   weapon !== null && (weapon !== previous?.weapon || ammo !== previous.ammo)
     ? simMs + MOUNTED_NAME_MS
     : previous?.weaponNameUntilMs;
+
+/** No message on either dialog (`missionLoad.cs:23-24` clears both at a mission load). */
+const NO_PRINTS = { bottom: null, center: null } as const;
 
 /** The match HUD of a tick report; `previous` supplies the last event when this tick reported none. */
 export const toMatchHud = (
@@ -53,6 +58,19 @@ export const toMatchHud = (
     pitch: active?.curr.pitch ?? previous?.pitch ?? 0,
     playerList,
     power: snapshot.hud.power,
+    prints: nextPrints(previous?.prints ?? NO_PRINTS, {
+      gameOver: events.some(({ event }) => event.kind === 'gameOver'),
+      hud: {
+        clients: snapshot.hud.clients,
+        phase: snapshot.hud.phase,
+        roundLimit: snapshot.hud.roundLimit,
+        roundNum: snapshot.hud.roundNum,
+        simMs: snapshot.simMs,
+        turnClient: snapshot.hud.turnClient,
+        turnNum: snapshot.hud.turnNum
+      },
+      previousTurnNum: previous?.turnNum ?? 0
+    }),
     roundNum: snapshot.hud.roundNum,
     simMs: snapshot.simMs,
     teamScores: snapshot.hud.teamScores,

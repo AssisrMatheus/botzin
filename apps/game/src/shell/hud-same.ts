@@ -3,6 +3,7 @@
 // allocated per frame or tick). The container keeps the previous object while these return true.
 import type { MatchHud } from './game-bus.ts';
 
+import { printShown } from './hud/center-print.ts';
 import {
   clockSeconds,
   degrees,
@@ -12,6 +13,14 @@ import { playerListSame } from './hud/player-list.ts';
 
 /** Ticks between refreshes of the dev panel's tick counter (about 4 Hz, like the network panel). */
 export const PANEL_TICK_STRIDE = 8;
+
+/** True when both print dialogs hold the same message and show or hide alike (T-168). */
+const printsSame = (previous: MatchHud, next: MatchHud) =>
+  previous.prints === next.prints &&
+  printShown(previous.prints?.center ?? null, previous.simMs) ===
+    printShown(next.prints?.center ?? null, next.simMs) &&
+  printShown(previous.prints?.bottom ?? null, previous.simMs) ===
+    printShown(next.prints?.bottom ?? null, next.simMs);
 
 /** True when neither match changes what the Classic HUD draws (`PureClassicHud` reads exactly these values). */
 export const classicSame = (
@@ -39,6 +48,7 @@ export const classicSame = (
       mountedNameVisible(next.simMs, next.weaponNameUntilMs) &&
     previous.weaponNameUntilMs === next.weaponNameUntilMs &&
     previous.ammo === next.ammo &&
+    printsSame(previous, next) &&
     playerListSame(previous, next)
   );
 };

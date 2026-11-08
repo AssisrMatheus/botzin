@@ -231,3 +231,64 @@ Frames: `work/t-161/port-1024.png` (1024x768, `?match&bots=2`, both bots of both
   is weak (most pixels are the scene, which differs between the captures); the strong evidence is the boxes above.
 - The original shows one row (`@Player 0 1`, one bot); the port's 2x2 match shows two rows, `Player.1` first (its `order` is
   lower: `playing_order` is `[1, 0]` at the start), then `@Player` in red (team 1).
+
+## Center and bottom print (T-168)
+
+`script:` paths are under `work/scripts/decompiled/base/`; `lang:` is `work/t-005/game/lang/en-us.lng` (same strings in `pt-br.lng`).
+A search of every server and client script finds exactly these callers of `centerPrint*`/`bottomPrint*`
+(`grep centerPrint|bottomPrint`): the four below. `centerPrint.cs` is the only other file, plus clears at `client/game.cs:38`,
+`client/serverConnection.cs:143-144` (disconnect), `server/missionLoad.cs:23-24` (mission load) and
+`client/game.cs:32-35` (`clientCmdEndGameLine("[done]")`, the online score dialog).
+
+| Message     | Call                                                                                                                                                     | Text                                                                                                                                                                                                   | When                                                                                                                                                 | Time                                                                                                                                            | Size                                     |
+| ----------- | -------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------- |
+| Get ready   | `server/game.cs:224 centerPrintAll($Str::MsgGameGetReadyMsg SPC getTaggedString($Game::TurnClient.name) @ "!", $Game::TurnStartDelay / 1000.0, "2")`     | `Get Ready` line break ` <name>!` (`lang:251 MsgGameGetReadyMsg=Get Ready\n`; the `\n` read as a line break is a `HYPOTHESIS`: it is two characters in the file and the size 2 dialog holds two lines) | `nextTurn`, every turn, after `tabClients` and `checkGameState` (`:199-224`); not when the verdict ended the match (`:206-209` returns)              | `TurnStartDelay` 2000 ms (`:2`), cleared by the client's `schedule` (`client/centerPrint.cs:31-32`) while `startTurn` unlocks the bots (`:231`) | 2 (180 px)                               |
+| Round       | `:220 bottomPrintAll($Str::MsgGameRoundMsg @ " " @ $Game::RoundNum @ $Str::MsgGameRoundOfMsg @ " " @ $Game::RoundLimit, $Game::TurnStartDelay / 1000.0)` | `Row 1 of 28` (`lang:249-250` `Row`, ` of`; the leading space of ` of` kept is a `HYPOTHESIS`)                                                                                                         | same place, DeathMatch only, which is the only `$Game::GameType` (`game.cs:7`)                                                                       | 2000 ms                                                                                                                                         | 1 (90 px)                                |
+| End of game | `:1309 centerPrintAll("Fim de jogo", $Game::EndDelay / 1000.0)`                                                                                          | `Fim de jogo` (literal)                                                                                                                                                                                | `checkGameState` verdict, only when `$Game::InitialNumClients` is 1 (`:1305-1309`; with more it calls `MASERequestScore`, which prints nothing here) | `EndDelay` 10 000 ms (`:5`)                                                                                                                     | 1 (default, `server/centerPrint.cs:1-9`) |
+| Cataclysm   | `:299 bottomPrintAll($Str::MsgCataclism, "3")` (`lang:278 Cataclism!`)                                                                                   | never: `updateCataclism` returns for `useCataclism == 0` (`:282`), the only value set (`missionList.cs:41`)                                                                                            | not ported                                                                                                                                           | `"3"` is the `%time` (3 s), size 1                                                                                                              | not ported                               |
+
+Both `*All` functions send only to clients that are not `isAIControlled()` (`server/centerPrint.cs:11-16`, `:24-30`). A new print while
+one shows cancels the pending clear and keeps the dialog visible (`client/centerPrint.cs:18-33`), so the latest message wins.
+
+**Look.** `centerPrintDlg` (`client/ui/playGui.gui:59-70`): `horizSizing center`, `vertSizing center`, position `125 120`, extent
+`550 180`; the client sets the extent height to `$CenterPrintSizes[size]` (90/180/270, `client/centerPrint.cs:3-5, 28-29`) and the top to
+`getRes().y / 2 - size`, so the dialog ends at mid-screen. `bottomPrintDlg` (`:88-99`): `vertSizing top`, position `125 350`, extent `550 90`;
+only the extent changes (`:49`), so its top follows the parent's growth (`guiControl.cc` `vertResizeTop`). Text controls `CenterPrintText`
+(`:72-86`, extent `546 160`) and `bottomPrintText` (`:101-115`) are `GuiMLTextCtrl`s, `lineSpacing 2`, `setText("<just:center>" @ message)`,
+pinned to `0 0` by `onResize` (`client/centerPrint.cs:54-62`). Profiles (`client/ui/customProfiles.cs:75-92`): the text profiles use
+`fontType "Impact Bold Italic_80.fnf"`, `fontColor 255 255 255`; the dialog profile's `fontColor 255 245 19` is not used by the text. The
+yellow-to-orange the owner sees is baked into the font sheets (`Impact_Bold_Italic_80000.png` and following are RGBA gradients; white
+modulation leaves it). Line y is `line * 80` (stock `emitNewLine`: `mCurY += l->height`, no `lineSpacing` added; `HYPOTHESIS` that
+Botzin's MLText is stock), centring `(546 - width) >> 1` (`GuiMLTextCtrl::emitTextToken`). No shadow: `shadowOffset` is 0,0 (`guiMLTextCtrl.cc:1373`).
+
+**Port.** `shell/hud/center-print.ts` (pure: `nextPrints`, `printRect`, texts, constants), `fnf-font.ts` (`.fnf` reader, layout of
+`asset-formats.md#fnf`), `CenterPrint.tsx` (glyph spans, dev only; `astro.config.mjs` serves the font from `work/assets/client/ui/cache`).
+`toMatchHud` feeds `nextPrints` from the snapshot (`turnNum` change with phase not `over` = `nextTurn` ran; a `gameOver` event), clocked by
+`simMs`, so both peers show the same text and timing. Bun tests: `center-print.test.ts` (scripted 2 x 2 match, replacement, one client
+versus two, placement). The name is `clients[turnClient].name` (`nameBase`; whether `name` has the same text is a `HYPOTHESIS`).
+
+**Original capture (oracle item 4).** One free-running recording of the unmodified original (`work/t-154/game/botzin.patch.exe -mase none`
+under `umu-run`, `flock work/.proton.lock`, Xvfb 1024x768, `ffmpeg x11grab` 15 fps lossless, audio muted with `pactl`; no debugger, no memory
+write, no injected script; `work/t-168/capture_orig.py`). Frames 1290-1321 (2.1 s at 15 fps) show the first turn's messages; `work/t-168/orig-keep/`
+holds four, `orig-turn1.png` is the one compared. The window shows the 800x600 GUI stretched by 1.28 (as `T-161` found), so the port was captured
+at 800x600 (`port800-b.png`, `capture.ts`) and the original resized to 800x600 (`orig800.png`); `side-by-side-800.png` has the original left.
+
+- Texts: `Get Ready` / `Player!` (two lines), `Row 1 of 56`; later turns show `Row 2 of 56`, `Row 4 of 56`, so the round line rises with the
+  round (`survey2.png`). Settled: the `\n` of `MsgGameGetReadyMsg` is a line break; ` of` keeps its leading space (`Row 1 of 56`); the name is the
+  display name without the admin `@` (`Player`; the player list shows `@Player`, so `name` is not `nameBase` there: HYPOTHESIS that the port's `name` field
+  is the same, it reads `Player.1` for the second client). Colour yellow to orange with a white outline, as in the sheets.
+- No shadow: the zoom (`orig-zoom.png`) shows only the baked white outline, which the port's sheets draw too. Settled.
+- Line break: lines 102 px apart top to top in both (original ink tops 115 and 217, port 114 and 216), i.e. 80 px line height with no
+  `lineSpacing` added, as stock. Settled. The leading space of line 2 (from `SPC`) counts in the centring: the original's `Player!` left edge is 314,
+  the model gives 317 with the space and 305 without. Weakly supported.
+- Vertical placement: identical (ink tops 115/114, bottom line 400/400, within 1 px).
+- Horizontal: the port's ink is 7 px right of the original's on both lines, whatever their width (Get Ready 260-540 against 267-550, Row 232 against 239),
+  so a constant offset, not a width effect; cause unknown (HYPOTHESIS: the original's text control or dialog sits about 7 px left of the authored
+  125; not fitted). Within the 10 px of the oracle.
+- Look comparison (`work/t-168/compare.py`, ink mask of the text colour, text rectangles): with 10 px tolerance 100% of the original's ink lies within
+  10 px of the port's ink for Get Ready, 100% (port to original 93.7%, digits excluded) for the Row line; at the best shift (7 px left) the region
+  agreement is 98.4% (Get Ready) and 96.9% (Row); the `Player!` line differs in text (`Player.1!`) so only its position is compared (95.7% at its best shift).
+  Without the shift the strict mask overlap is low (about 18%) because thin outlines move; the 95% rule is judged at the 10 px tolerance the oracle sets.
+
+**Frames.** Port: `work/t-168/port800-a.png` (turn start), `port800-b.png` (1000 ms), `port800-c.png`, `port800-d.png` (active: both gone),
+and the 1024x768 `port-a.png` to `port-d.png`.

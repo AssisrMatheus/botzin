@@ -5,6 +5,8 @@ import type { CSSProperties } from 'react';
 
 import type { MatchHud } from '../game-bus.ts';
 
+import { printShown } from './center-print.ts';
+import { CenterPrint } from './CenterPrint.tsx';
 import {
   classicBox,
   progressWidth,
@@ -204,6 +206,21 @@ export const PureClassicHud = ({ match, stage }: PureClassicHudProps) => {
             text: weaponName(match.weapon)
           })
         : null}
+      {match?.prints === undefined ? null : (
+        <CenterPrint
+          bottom={
+            printShown(match.prints.bottom, match.simMs)
+              ? match.prints.bottom
+              : null
+          }
+          box={box}
+          center={
+            printShown(match.prints.center, match.simMs)
+              ? match.prints.center
+              : null
+          }
+        />
+      )}
       {match?.playerList === true ? (
         <PlayerList box={box} rows={playerListRows(match.clients)} />
       ) : null}

@@ -31,6 +31,10 @@ const GUI_FONT_URL =
 // T-161: `hudfill` and `playerlistHudBorderArray` are the player list's.
 const HUD_IMAGE_URL =
   /^\/hud\/((?:top|bottom|powerbar|equilibrioprogress|radar_base|compass|reticle|reticleSpot|hudfill|playerlistHudBorderArray)\.png|weapons\/[a-z0-9]+_d\.png)$/;
+// T-168: the centre and bottom print font, a `.fnf` and its nine RGBA sheets, served from the install copy.
+const PRINT_FONT_URL =
+  /^\/gui-font\/(Impact_Bold_Italic_80(?:00[0-8])?\.(?:fnf|png))$/;
+const PRINT_FONT_DIR = `${ROOT}work/assets/client/ui/cache`;
 const HUD_IMAGE_DIR = `${ROOT}work/converted/client/ui/hud`;
 const GUI_FONT_DIR = `${ROOT}work/converted/client/ui/cache`;
 const WEAPON_MODELS = `${ROOT}work/converted/data/shapes/weapons`;
@@ -86,6 +90,7 @@ const devAssets = () => ({
       const weapon = WEAPON_URL.exec(pathname);
       const particle = PARTICLE_URL.exec(pathname)?.[1];
       const guiFont = GUI_FONT_URL.exec(pathname)?.[1];
+      const printFont = PRINT_FONT_URL.exec(pathname)?.[1];
       const hudImage = HUD_IMAGE_URL.exec(pathname)?.[1];
       const sound = SOUND_URL.exec(pathname);
       const scenario = SCENARIO_URL.exec(pathname)?.[1];
@@ -117,6 +122,9 @@ const devAssets = () => ({
           : `${WEAPON_MODELS}/${weapon[1]}/${weapon[2]}.ktx2.glb`) ??
         (particle === undefined ? undefined : `${PARTICLE_DIR}/${particle}`) ??
         (guiFont === undefined ? undefined : `${GUI_FONT_DIR}/${guiFont}`) ??
+        (printFont === undefined
+          ? undefined
+          : `${PRINT_FONT_DIR}/${printFont}`) ??
         (hudImage === undefined ? undefined : `${HUD_IMAGE_DIR}/${hudImage}`) ??
         (scenario === undefined
           ? undefined
