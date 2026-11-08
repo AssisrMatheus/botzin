@@ -209,9 +209,18 @@ pub enum GameEvent {
     },
     /// A projectile exploded.
     Explosion {
+        /// The hit surface's normal, which `Projectile::explode` hands the client's `Explosion` as its axis (T-150).
+        normal: Vec3,
         /// Where.
         position: Vec3,
         /// Weapon key (selects the explosion effect).
+        weapon_id: String,
+    },
+    /// `Weapon::onUse` mounted a weapon that was not mounted and played `WeaponUseSound` (T-150).
+    WeaponEquipped {
+        /// Bot that mounted it.
+        bot_id: u32,
+        /// Weapon key.
         weapon_id: String,
     },
     /// A bot took damage.

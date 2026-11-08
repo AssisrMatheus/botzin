@@ -236,3 +236,78 @@ fn empty_equip_slot_unequips_the_weapon() {
         assert_eq!(sim.state.bots[index].action.pose, ActionPose::Root);
     }
 }
+
+#[test]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+/// T-150: `Weapon::onUse` plays `WeaponUseSound` only when the image it mounts is not the mounted one
+/// (`script:base/server/weapon.cs:51-52`), so the sim reports `WeaponEquipped` for the first `EquipItem` of the match
+/// (nothing is mounted at spawn), not for the same item again, and not for an unequip (`unmountImage`).
+fn weapon_equipped_is_reported_when_the_mount_changes_to_a_weapon() {
+    use botzin_game_schema::snapshot::GameEvent;
+
+    let mut sim = Sim::unarmed(&[1, 2], [1, 2]);
+    sim.run_to(6000);
+    let client = sim.turn_client();
+    let bot_id = sim
+        .state
+        .bots
+        .iter()
+        .find(|bot| bot.client_id == client)
+        .map(|bot| bot.id)
+        .unwrap();
+    let empty = u8::try_from(
+        sim.state
+            .bots
+            .iter()
+            .find(|bot| bot.id == bot_id)
+            .unwrap()
+            .inventory
+            .iter()
+            .filter(|entry| entry.count > 0 && sim.content.weapons.contains_key(&entry.item))
+            .count(),
+    )
+    .unwrap();
+    let equip = |sim: &mut Sim, slot: u8| {
+        let mut inputs = sim.inputs(&[]);
+        inputs
+            .inputs
+            .iter_mut()
+            .find(|input| input.client_id == client)
+            .unwrap()
+            .equip_slot = Some(slot);
+        crate::tests::tick_with_compat(
+            &sim.content,
+            &mut sim.state,
+            &inputs,
+            &sim.world,
+            &crate::projectile::FixedFlight { flight_ms: 0 },
+        )
+        .unwrap()
+        .into_iter()
+        .filter_map(|event| match event.kind {
+            crate::events::TickEventKind::Game(GameEvent::WeaponEquipped {
+                bot_id,
+                weapon_id,
+                ..
+            }) => Some((bot_id, weapon_id)),
+            _ => None,
+        })
+        .collect::<Vec<_>>()
+    };
+
+    assert_eq!(
+        equip(&mut sim, 0),
+        vec![(bot_id, "SingleCannon".to_owned())],
+        "the first mount plays the sound"
+    );
+    assert!(
+        equip(&mut sim, 0).is_empty(),
+        "the same image is already mounted"
+    );
+    assert!(equip(&mut sim, empty).is_empty(), "an unequip is silent");
+    assert_eq!(
+        equip(&mut sim, 0).len(),
+        1,
+        "mounting again after an unequip plays it"
+    );
+}

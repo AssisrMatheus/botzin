@@ -510,11 +510,13 @@ export const audioChecks = async (browser: Browser, url: string) => {
     'turnStarted',
     'windChanged'
   ]);
+  // T-150: `Weapon::onUse` plays `WeaponUseSound` (`weapon.cs:51-52`) when the scripted tray press mounts the weapon.
   const sounding = new Set([
     'clockWarning',
     'explosion',
     'killed',
-    'shotFired'
+    'shotFired',
+    'weaponEquipped'
   ]);
   const expectedStarts = seen.filter((entry) =>
     sounding.has(entry.kind)

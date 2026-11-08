@@ -1,0 +1,211 @@
+# SingleCannon's effects: projectile, explosion, debris, splash, shake and sounds
+
+> **Status:** Built (T-150). Code: `apps/game/src/effects/`; wiring in `apps/game/src/renderer/match-engine.ts`; two sim events
+> in `packages/sim` (`explosion.normal`, `weaponEquipped`); the Rust emitters gained `burst`, `restart` and an oriented
+> record in `packages/movie`. Scope: SingleCannon only (owner, 2026-11-07).
+
+Evidence paths: `script:` is `work/scripts/decompiled/base/server/` (the decompiled game scripts), `bin:` is a virtual
+address in `work/unpacked/botzin.patch.exe`, `tge:` is `vendor/tge14/$HWNDPARENT/engine/` (stock Torque 1.4, read only,
+no code copied). A value is read from the script and, where a field is missing, is the stock constructor's default.
+
+## Stock check
+
+The effect classes are stock Torque 1.4; only the datablocks and a few call sites are Botzin's.
+
+| Rule                                                                | Stock source                    | Botzin check                                                                                                                                                                                                                                                                                   |
+| ------------------------------------------------------------------- | ------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `Explosion` (shape, emitters, sub-explosions, debris, light, shake) | `tge:game/fx/explosion.cc`      | Field strings `explosionShape`, `subExplosion`, `shakeCamera`, `camShakeFalloff`, `debrisThetaMax`, `particleDensity` are in the binary's field tables (file offsets 3326252, 3325960, 3325884, 3325792, 3326092; `work/unpacked/botzin.patch.exe`). `HYPOTHESIS` that the bodies equal stock. |
+| `Debris`                                                            | `tge:game/debris.cc`            | `explodeOnMaxBounce` at file offset 3283296. `HYPOTHESIS` for the bodies.                                                                                                                                                                                                                      |
+| `Splash`                                                            | `tge:game/fx/splash.cc`         | `ringLifetime`, `ejectionFreq`, `texWrap` at 3341344, 3341376, 3341404. `HYPOTHESIS` for the bodies.                                                                                                                                                                                           |
+| `ParticleEmitter` and `PEngine`                                     | `tge:game/fx/particleEngine.cc` | Already ported for the dirigible (T-110, `packages/movie/src/particles.rs`); `orientOnVelocity` at 3338272.                                                                                                                                                                                    |
+| `CameraShake`                                                       | `tge:game/fx/cameraFXMgr.cc`    | The shake is applied by `Player::interpolateTick` (`tge:game/player.cc:1176`). `HYPOTHESIS` that Botzin's equals stock.                                                                                                                                                                        |
+| `Projectile::explode` client branch                                 | `tge:game/projectile.cc:643`    | **Differs in layout, equal in rule**, see below.                                                                                                                                                                                                                                               |
+| `Weapon::onUse`                                                     | none (script)                   | `script:weapon.cs:16-54`.                                                                                                                                                                                                                                                                      |
+
+**`Projectile::explode`** is `bin:0x4b5360`. Its client branch (`bin:0x4b54a4..0x4b5548`) reads two datablock pointers: when
+`pointInWater(p)` (`bin:0x402a4f`) is true and `[ProjectileData + 0x60]` is set it makes the explosion of that pointer,
+otherwise `[ProjectileData + 0x58]`; it then `new Explosion` (size `0x304`), `onNewDataBlock` (vtable `+0xd8`), sets the transform
+(`+0x74`) and calls `setInitialState(p, n, 1.0)` (`bin:0x40b33e`) with the hit point and normal. That is stock
+(`tge:game/projectile.cc:670-690`). What differs is the field table: Botzin's `ProjectileData::initPersistFields`
+(`bin:0x4b26a1..0x4b2a66`) registers `particleEmitter` (offset `0x3c8`), `particleWaterEmitter` (`0x3d0`), `projectileShapeName`
+(`0x30c`), `scale` (`0x340`), `sound` (`0x380`), `splash` (`0x378`), `hasLight` (`0x310`), `lightRadius`, `lightColor`,
+`hasWaterLight`, `waterLightColor`, `isBallistic`, `windMod`, `velInheritFactor`, `muzzleVelocity`, `lifetime`, `armingDelay`,
+`fadeDelay`, `bounceElasticity`, `bounceFriction`, and no `explosion` or `waterExplosion`. Its offsets begin at `0x30c`, so the
+datablock derives from `ShapeBaseData`, whose `explosion` and `underwaterExplosion` fields (`tge:game/shapeBase.cc:314-315`; the
+string `underwaterExplosion` is pooled once, file offset 3310500, and has a single push at `bin:0x4c0a1a`) are the `+0x58` and `+0x60`
+pointers the script's `Explosion =` and `underwaterExplosion =` set (`script:weapons/singlecannon.cs:91-92`). So the port
+chooses the water explosion by the same rule (`ShapeBase::pointInWater`, `bin:0x402a4f`, stock
+`tge:game/shapeBase.cc:2842`). `HYPOTHESIS`: `bin:0x402a4f` is `pointInWater`; its use here and the stock water test
+(`WaterBlock::isPointSubmergedSimple`, `tge:terrain/waterBlock.cc:949`) are matched by shape, not read.
+
+## The projectile
+
+`script:weapons/singlecannon.cs:84-114` `SingleCannonProjectile` (every row is cited by `datablocks.ts` `PROJECTILES`):
+
+| Field                                               | Value                            | What the renderer does                                                                                                                                                                                                                                                                                      |
+| --------------------------------------------------- | -------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `projectileShapeName`                               | `projectile.dts`                 | Drawn as `work/converted/data/shapes/weapons/singlecannon/projectile.ktx2.glb`: a blue self-illuminated sphere (node scale 1 to 79.6 over the `activate` sequence, so a sphere of about 0.5 m radius) and `lenz`, an additive translucent quad of 1.85 m, `maintain` loops. The collision box is not drawn. |
+| animation                                           | `activate` once, then `maintain` | `tge:game/projectile.cc:885-901`: `activate` runs until it would pass its end, then a `maintain` thread loops. Done by `singlecannon-effects.ts` `advance`.                                                                                                                                                 |
+| orientation                                         | nose along the velocity          | `Projectile::interpolateTick` (`tge:game/projectile.cc:900`): `createOrientFromDir(velocity)`, `+Y` along it, straight up when still. `orientFromDirection`; the snapshot's yaw and pitch are the velocity's (`render.rs` `projectile_pose`).                                                               |
+| `particleEmitter`                                   | `WeaponBoltEmitter5`             | The trail, below.                                                                                                                                                                                                                                                                                           |
+| `particleWaterEmitter`                              | `WeaponBoltBubbleEmitter1`       | The trail while the segment is in water.                                                                                                                                                                                                                                                                    |
+| `Splash`                                            | `WeaponSplash1`                  | The splash, below.                                                                                                                                                                                                                                                                                          |
+| `hasLight`, `lightRadius`, `lightColor`             | 1, 4, `0.5 0.5 0.25`             | A point light of radius 4 at the projectile (`Projectile::registerLights`, `tge:game/projectile.cc:535-555`).                                                                                                                                                                                               |
+| `hasWaterLight`, `waterLightColor`                  | 1, `0 0.5 0.5`                   | The light's colour while the projectile is in water.                                                                                                                                                                                                                                                        |
+| `fadeDelay`, `lifetime`                             | 14000, 15000                     | The fade is `1 - (time - fadeDelay) / lifetime` after `fadeDelay` ticks (`projectile.cc:924-930`): over the whole 15 s life the fade never goes below 0.93, so the port draws no fade (`HYPOTHESIS`: the original's tick units equal the datablock's ms / 32, `IRangeValidatorScaled(TickMs)`).             |
+| `cameraMaxDist`, `cameraMinDist`, `cameraRotOffset` | 18, 2, `0.2 0 0`                 | The orbit camera (T-151, `camera.md`), not an effect.                                                                                                                                                                                                                                                       |
+| flight sound                                        | none                             | No `sound` field in the datablock (the field exists, `bin:0x4b2769`); SingleCannon plays nothing in flight.                                                                                                                                                                                                 |
+
+**The light.** The original installs the light as a GL light (`LightManager::addLight`). The port adds two `PointLight`s
+(one for the projectile, one for the explosion) whose intensity is 0 when unused, so the scene's light count and pipelines never
+change. `distance` is the datablock radius, the colour is the datablock's. The intensity is the lever `effects.lightGain`
+(default 3): the original's intensity scale is not recovered (`HYPOTHESIS`, `effects-params.ts`). The scene's terrain and
+statics are baked and take no dynamic light in the port; the lights act on the shapes that use three.js lighting (bots, debris).
+
+### The trail
+
+`script:fxdata.cs` `WeaponBoltEmitter5` (line 389) and `WeaponBoltParticle5` (line 366):
+
+- emitter: `ejectionPeriodMS` 4, `ejectionVelocity` 0.1 (`velocityVariance` 0.05), `ejectionOffset` 0.25, theta 0 to 90, no lifetime
+  (emits while the projectile flies). Particle: `smoke4`, additive (`useInvAlpha` 0), lifetime 5000 +- 300 ms, gravity coefficient
+  -0.1, spin -30 to 30, colours `0 0 0 0`, `0.2 0.2 0.2 1`, `0.2 0.2 0.6 1`, `0.2 0.2 0.2 0` over times `0 0 0.5 1`, sizes
+  `0.5 1 3 6`.
+- Emission: each simulation tick `Projectile::processTick` calls `emitParticles(prev, next, vel, 32)` (`tge:game/projectile.cc:861`);
+  the port's `onTick` does the same from the snapshot's `prev` and `curr` positions. Axis is `-velocity` normalised, `+z` when still
+  (`:561-570`). In water (`pointInWater` of both ends) `WeaponBoltBubbleEmitter1` emits instead, and a segment that crosses the
+  surface emits each emitter over its part and makes a splash at the crossing (`:581-630`).
+- Pool: one Rust emitter slot per live projectile, four slots, 6144 particles (a 4 s flight holds about 1250).
+
+## The explosion
+
+`script:weapons/singlecannon.cs:16-52` `SingleCannonExplosion` and, for each emitter, `fxdata.cs`:
+
+| Field                                                                             | Value                                                              | What happens                                                                                                                                                                                                                                    |
+| --------------------------------------------------------------------------------- | ------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `explosionShape`                                                                  | `shockwave.dts`                                                    | `shockwave.ktx2.glb`: one translucent (`selfIlluminating`, `translucent`) disc whose `ambient` sequence (1.0 s) scales it to 42x and fades it by its `visibility` track. Drawn at the point, `+Y` along the normal.                             |
+| `sizes[0..1]`, `times[0..1]`                                                      | `6 1 6`, `6 1 6`; 0, 1                                             | The shape's object scale `6 1 6` over the whole life (`setCurrentScale`, `explosion.cc:824`).                                                                                                                                                   |
+| `playSpeed`                                                                       | 2                                                                  | The sequence runs twice as fast; with a shape the lifetime is `U32(duration * 1000 / playSpeed)` = **500 ms** (`explode`, `explosion.cc:1086-1087`), not `lifetimeMS` 1200. The explosion ends at the first 32 ms tick at or past it: 16 ticks. |
+| `lifetimeMS`                                                                      | 1200                                                               | Used only until the shape sets the lifetime (so a shape-less explosion with this field would live 1200 ms; this one does not).                                                                                                                  |
+| `soundProfile`                                                                    | `SingleCannonExplosionSound`                                       | `weapons/singlecannon_explosion.ogg`, `AudioDefault3d` at the explosion point (T-079).                                                                                                                                                          |
+| `particleEmitter`, `particleDensity`, `particleRadius`                            | `WeaponExplosionFireEmitter2`, 75, 2                               | One burst of `75 * fade` particles in the hemisphere of radius 2 above the normal, each leaving away from the centre (`emitParticles(center, normal, radius, vel, count)`, `particleEngine.cc:1317`).                                           |
+| `emitter[0..2]`                                                                   | `WeaponExplosionSmokeEmitter8`, `...Smoke3`, `...SparkEmitter2`    | Each emits at the point along the normal every frame for its own `lifetimeMS` (250, 250 and 100 ms).                                                                                                                                            |
+| `subExplosion[0..1]`                                                              | `WeaponSubExplosion3` (offset 0), `WeaponSubExplosion4` (offset 1) | Two more explosions with no shape, each with the same three emitters, living the default `lifetimeMS` 1000 ms. The offset-1 one is moved 1 m along a random direction in the explosion's frame (`explosion.cc:668-681`).                        |
+| `Debris`, `debrisNum`, `...Variance`, `debrisVelocity`, `...Variance`, theta, phi | `WeaponExplosionDebris2`, 6 +- 2, 1 +- 0.5, 0..60, 0..360          | 4 to 8 debris leave 0.5 m above the point in a cone of 60 degrees about the normal at 0.5 to 1.5 m/s (`launchDebris`, `explosion.cc:987`).                                                                                                      |
+| `shakeCamera`, `camShakeFreq`, `Amp`, `Duration`, `Radius`                        | 1, `10 11 10`, `1 1 1`, 0.5 s, 10 (falloff 10, the default)        | Camera shake, below.                                                                                                                                                                                                                            |
+| `lightStartRadius`, `lightEndRadius`, colours                                     | 6, 3, `0.5 0.5 0` to `0 0 0`                                       | A point light whose radius and colour go linearly from start to end over the explosion's age.                                                                                                                                                   |
+| `impulseRadius`, `impulseForce`                                                   | 2, 2                                                               | Not drawn: an impulse field with no renderer meaning (the simulation's own push is `radiusImpulse` of the projectile).                                                                                                                          |
+
+**Particle datablocks** (all additive unless noted; `fxdata.cs`, cited per datablock in `datablocks.ts`): `WeaponExplosionFire2`
+(`fire1`, lifetime 2000 +- 300, `constantAcceleration` 0.2, spin +-80, colours `0.8 0.4 0 0.8`, `0.2 0 0 0.8`, then clear,
+sizes `1 2 5 4` over `0 0.25 0.5 1`); `WeaponExplosionSmoke8` and `Smoke3` (`smoke4`, lifetime 2200 +- 300, `constantAcceleration` -0.3,
+inherited velocity 0.25, sizes `0.5 1 2 2` over `0.1 0.4 0.7 1`, blue-tinted and brown-tinted colour ramps);
+`WeaponExplosionSparks1` (`spark`, lifetime 500 +- 350, drag 1, size 0.25 to 0.15, oriented along the velocity).
+Emitter fields: `WeaponExplosionSmokeEmitter8`/`3` period 1 ms, velocity 4 +- 0.5, offset 2, theta 25 to 50, lifetime 250;
+`WeaponExplosionSparkEmitter2` period 3 ms, velocity 5 +- 1, theta 0 to 180, `orientParticles`, lifetime 100;
+`WeaponExplosionFireEmitter2` (the burst's emitter) velocity 0.8 +- 0.5, theta 10 to 15, lifetime 250, period 10.
+**The script misspells two fields** (`dragCoeffiecient` in the fire and smoke particles, `overrideAdvances` in several emitters):
+the engine's table has `dragCoefficient` and `overrideAdvance` (file offsets 3337324 and 3338312; the misspellings occur only inside
+script text, from 4373773 and 4488227), so those fields are ignored and the drag stays 0 (the fire and smoke drift on their
+constant acceleration alone). `datablocks.ts` holds the field the engine reads.
+
+**Time.** `processTick` runs every 32 ms (the age grows, the explosion ends, a delayed one explodes when its age passes the
+delay); `advanceTime` runs every frame (every emitter emits for the frame's whole milliseconds, the shape animation advances).
+`explosion-director.ts` runs both loops. A explosion with `delayMS` 0 explodes inside `onAdd`.
+
+**Pools.** 64 explosions, one layer per emitter datablock (a layer is one Rust `Effects`, one storage buffer and one instanced
+draw), four shockwave shapes, the table `LAYER_POOLS` of slots and capacity per layer: each slot's share (`cap / slots`) is at least
+what one emitter makes, which `particle-layer.test.ts` checks against the datablocks.
+
+### Debris
+
+`WeaponExplosionDebris2` (`fxdata.cs:860`): shape `debris.dts` (14 vertices, lit), elasticity 0.6, friction 0.5, `numBounces`
+1 +- 1, `explodeOnMaxBounce` 1, spin 0 to 700 deg/s, `lifetime` 4 s, `lifetimeVariance` 0.4, `velocity` 5 +- 0.5 (note: the explosion's
+`debrisVelocity` gives the launch vector, then `onAdd` renormalises it to this datablock's speed, `debris.cc:520`), `useRadiusMass` 1 with
+`baseRadius` 0.3, `gravModifier` 0.5, `terminalVelocity` 6, `ignoreWater` 1, `fade` 0. Trail: `WeaponDebrisTrailEmitter2` (period 30 ms,
+particles `fire1` with `useInvAlpha` 1, lifetime 800 +- 100, sizes `0.2 0.3 0.4`). On the last bounce it explodes into
+`WeaponDebrisExplosion1`, whose emitter is `WeaponDebrisSparkEmitter1` (period 20, lifetime 300; particle `fire`, lifetime 500 +- 50,
+colour `0.8 0.2 0 1` to clear).
+
+The physics is `Debris::advanceTime` (`debris.cc:596`): spin, gravity `-9.81 * 0.5` with the speed cap, a ray cast from the last position
+to the next plus the radius, reflection, friction on the tangent and elasticity on the speed. **Two stock quirks are kept:** the life
+is `lifetime + (variance * 2 * randF(-1, 1) - variance)` (2.8 to 4.4 s, not 3.6 to 4.4), and the bounce moves the body by `t * movePercent`.
+The cast is the simulation's own ray (`botzin_sim_cast_ray`, terrain and statics), the one the camera uses. This is a CPU loop with
+a reason: the cast is a call into WebAssembly and the pool is at most 16 bodies. The Euler order of the spin (`Rz Rx Ry`) is a
+`HYPOTHESIS` (`mMath_C.cc:203` was read, not each case).
+
+### Camera shake
+
+`CameraShake` (`tge:game/fx/cameraFXMgr.cc`): started by `Explosion::onAdd` when the control object is within `camShakeRadius`, with the
+amplitude `camShakeAmp / (1 + 10 d / radius)^2`; it fades with `1 / (1 + (elapsed / duration) * camShakeFalloff)^2`; each axis is
+`amp * sin(2 pi (offset + t) * freq)` with the offsets 0 and two draws; the transform is that translation and the Euler rotation of
+`offset * 10 degrees`. **It is applied only in first person:** `Player::interpolateTick` multiplies the shake into the control
+object's render transform only while `connection->isFirstPerson()` (`mCameraPos == 0`, `tge:game/gameConnection.h:299`) and the
+object is the control object, and `Player::advanceTime` ages the shakes only for the control object. So the chase camera does not
+shake; `match-engine.ts` applies `applyShake` when the followed entity is a bot and `rig.pos() === 0`. The port sums several
+shakes' translations and angles instead of multiplying matrices (`HYPOTHESIS`: each is below 1 m and 0.2 rad). The control
+object is taken to be the followed bot (`HYPOTHESIS`; `snapshot.camera.follow`).
+The water explosion: frequency `8 9 7`, amplitude 3, 1.3 s, radius 20.
+
+## The water variant
+
+`SingleCannonWaterExplosion` (`singlecannon.cs:54-83`): no shape (so the default 1000 ms), `soundProfile` the same explosion sound,
+`particleEmitter` `WeaponExplosionBubbleEmitter1` with density 375 and radius 2, emitters
+`WeaponExplosionBubbleEmitter1`, `WeaponExplosionWaterSparkEmitter1`, sub-explosions `WeaponSubWaterExplosion1` (delay 100 ms,
+offset 1.2) and `2` (delay 50 ms, offset 1.2), the same debris at 0.5 +- 0.2 m/s, light 6 to 3 with colour `0 0.5 0.5`, shake `8 9 7` /
+`3 3 3` for 1.3 s within 20. The bubble and spark particles use the `bubble` texture. The water test is
+`createWaterVolume(WORLD_1_WATER)` (`water-volume.ts`): at or below the block's surface (`position.z + scale.z` = 43.2075) and inside the
+fluid footprint. **The simulation has no water interaction for a projectile** (a shell flies through water as through air, as in the
+original, whose explosion alone checks `pointInWater`), so the water variant appears when a shell's point is in the block.
+
+`WeaponSplash1` (`fxdata.cs:160`, stock `Splash`): `numSegments` 15, `ejectionFreq` 15, `ejectionAngle` 40, `ringLifetime` 0.5,
+`lifetimeMS` 300, `velocity` 4, `startRadius` 0, `acceleration` -3, `texWrap` 5, texture `splash`, colour keys `0.7 0.8 1.0` with alphas
+`0 0.3 0.7 0` over `0 0.4 0.8 1`, emitters `WeaponSplashEmitter1` (oriented, period 1 ms, lifetime 100; particles without a texture,
+drawn as white quads, `HYPOTHESIS`) and `WeaponSplashMistEmitter1` (`splash` texture, period 5 ms, lifetime 250). `splash.ts` is the
+ring rule; it is a CPU loop with a measured reason: a full pool (2 splashes of 12 rings of 16 points) advances and writes in
+about 0.02 ms (`splash.test.ts` prints it).
+
+## Sounds
+
+| Cue                     | Original                                                                                                                                                                                                                                                 | Port                                                                                                                                                                                                                                                                           |
+| ----------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Fire                    | `stateSound["4"] = SingleCannonFireSound` in the `Fire` state (`singlecannon.cs:279`), `singlecannon_firing.ogg`, `AudioClose3d`                                                                                                                         | `shotFired` event (T-079).                                                                                                                                                                                                                                                     |
+| Explosion               | `SingleCannonExplosionSound` of both explosion datablocks (`:23`, `:55`), `singlecannon_explosion.ogg`, `AudioDefault3d`                                                                                                                                 | `explosion` event (T-079).                                                                                                                                                                                                                                                     |
+| Equip (`weapon_switch`) | `Weapon::onUse` (`script:weapon.cs:16-54`): `serverPlay3D(WeaponUseSound, %obj.getTransform())` **only when** `getMountedImage("0") != %data.image.getId()`, then `mountImage`. `WeaponUseSound` is `weapons/weapon_switch.ogg`, `AudioClose3d` (`:1-5`) | New sim event `weaponEquipped` (`action.rs` `equip_item`), emitted when the mounted weapon changes to a weapon; `audio-table.ts` `FIXED_EVENT_SOUNDS.weaponEquipped`: `WeaponUseSound` at the bot, no delay. An unequip (`unmountImage`) and the same weapon again are silent. |
+| Dry fire                | `SingleCannonFireEmptySound` is declared (`:6`) and no state names it (`DryFire` and `NoAmmo` have no `stateSound`)                                                                                                                                      | Silent; `audio-table.test.ts` reads the script to prove it.                                                                                                                                                                                                                    |
+| Flight, hit, splash     | no `sound` on the projectile, none on `WeaponSplash1`                                                                                                                                                                                                    | Silent.                                                                                                                                                                                                                                                                        |
+
+**Does match start mount the weapon (and play `weapon_switch`)?** No automatic mount exists: a bot spawns with nothing mounted and the
+only path is the `EquipItem` command (`research/sim-core.md` "First weapon mount"; `script:inventory.cs:40-53`, `player.cs:1436`), so the
+sound plays when a player (or the scripted test) presses tray slot 0 for the first time, and again after an unequip, never at spawn.
+
+## Simulation changes
+
+- `GameEvent::Explosion` carries `normal` (the hit surface's normal from `FlightTick::Impact`, `flight.rs`): `Projectile::explode`'s `n`.
+  Test: `tests::delete::the_shell_is_deleted_...` asserts the normal on a flat plane is `(0, 0, 1)`. No golden moved (the events are not
+  part of the state hash, and all 228 sim tests pass).
+- `GameEvent::WeaponEquipped { bot_id, weapon_id }` from `action::equip_item`. Test:
+  `tests::action_thread::weapon_equipped_is_reported_when_the_mount_changes_to_a_weapon`.
+- `packages/movie`: `Effects::restart`, `emit_burst` (stock `emitParticles(center, normal, radius, vel, count)`, including its use of the
+  normal as the theta axis) and `render_oriented_into` (11 floats with the velocity); test `a_burst_fills_the_hemisphere`.
+- Snapshot schema JSON regenerated (`packages/game-schema/schema/snapshot.schema.json`).
+
+## What the port draws, and what it does not
+
+Drawn: the projectile shape with its light and its trail, the explosion (shockwave, fire burst, smoke and spark emitters, the two
+sub-explosions, 4 to 8 debris with their trails and spark explosions, the light), the water variant with its splash, the camera
+shake in first person, and the three sounds. Not drawn: the impulse, the projectile fade (never below 0.93), terrain decals, and the
+shape fog of the particles (the stock particle draw does not fog). The lights act on lit shapes only.
+
+## Levers
+
+`effects` group (`effects-params.ts`, bound in `debug/levers.ts`): `debris`, `particles`, `shapes`, `trail` (what is drawn), `lightGain`
+(`HYPOTHESIS`, default 3) and `shakeScale` (1 is the datablock). No datablock value is a lever: they are the original's.
+
+## Checks
+
+`bun test` (`apps/game/src/effects/*.test.ts`, `audio-table.test.ts`, `match-audio.test.ts`): every datablock field against the decompiled
+script (`singlecannon-data.test.ts`); the explosion's counts, timing and sizes (`explosion-director.test.ts`); debris, shake, splash,
+water volume, generator; the layers over the real Rust emitters (`particle-layer.test.ts`, 75 and 375 burst particles, 250 ms of smoke);
+the cues. `bun run e2e/run.ts --mode effects` (and the `dev` pass): a shot draws the projectile (2 visual meshes, light 4), the
+shockwave, 3 explosions, debris, particles and the explosion light, everything ends, and after a restart the renderer counts and every
+pool equal the first shot's.

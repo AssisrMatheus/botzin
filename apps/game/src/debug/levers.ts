@@ -5,6 +5,7 @@
 import { createRegistry } from '@botzin/levers/registry';
 import { createLogger } from '@botzin/log/logger';
 
+import { effectsLevers, effectsParams } from '../effects/effects-params.ts';
 import { cameraLevers, cameraParams } from '../renderer/camera-params.ts';
 import { createTestState, testLevers } from './test-levers.ts';
 
@@ -62,6 +63,15 @@ export const installLevers = async ({
       headDecay: cell(cameraParams, 'headDecay'),
       orbitMaxDist: cell(cameraParams, 'orbitMaxDist'),
       orbitMinDist: cell(cameraParams, 'orbitMinDist')
+    }),
+    // T-150: SingleCannon's effects; the effects read `effectsParams` each frame.
+    registry.bind(effectsLevers, {
+      debris: cell(effectsParams, 'debris'),
+      lightGain: cell(effectsParams, 'lightGain'),
+      particles: cell(effectsParams, 'particles'),
+      shakeScale: cell(effectsParams, 'shakeScale'),
+      shapes: cell(effectsParams, 'shapes'),
+      trail: cell(effectsParams, 'trail')
     })
   ];
 

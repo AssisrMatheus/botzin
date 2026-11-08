@@ -31,7 +31,12 @@ const HUD_IMAGE_URL =
 const HUD_IMAGE_DIR = `${ROOT}work/converted/client/ui/hud`;
 const GUI_FONT_DIR = `${ROOT}work/converted/client/ui/cache`;
 const WEAPON_MODELS = `${ROOT}work/converted/data/shapes/weapons`;
-const WEAPON_URL = /^\/weapons\/(\w+)\/weapon\.ktx2\.glb$/;
+// T-150: SingleCannon's `projectile` and `debris` shapes sit beside its `weapon` shape.
+const WEAPON_URL = /^\/weapons\/(\w+)\/(weapon|projectile|debris)\.ktx2\.glb$/;
+// T-150: the particle textures of the effects and `shockwave.dts` (`work/converted/data/shapes/particles`).
+const PARTICLE_DIR = `${ROOT}work/converted/data/shapes/particles`;
+const PARTICLE_URL =
+  /^\/particles\/(shockwave\.ktx2\.glb|(?:bubble|fire|fire1|smoke4|spark|splash)\.webp)$/;
 const SOUNDS = [
   `${ROOT}work/converted/data/sound`,
   `${ROOT}work/assets/data/sound`
@@ -72,7 +77,8 @@ const devAssets = () => ({
       const texture = TEXTURE_URL.exec(pathname);
       const staticModel = STATIC_URL.exec(pathname)?.[1];
       const staticShape = STATIC_SHAPE_URL.exec(pathname)?.[1];
-      const weapon = WEAPON_URL.exec(pathname)?.[1];
+      const weapon = WEAPON_URL.exec(pathname);
+      const particle = PARTICLE_URL.exec(pathname)?.[1];
       const guiFont = GUI_FONT_URL.exec(pathname)?.[1];
       const hudImage = HUD_IMAGE_URL.exec(pathname)?.[1];
       const sound = SOUND_URL.exec(pathname);
@@ -97,9 +103,10 @@ const devAssets = () => ({
       };
       const file =
         files[pathname] ??
-        (weapon === undefined
+        (weapon === null
           ? undefined
-          : `${WEAPON_MODELS}/${weapon}/weapon.ktx2.glb`) ??
+          : `${WEAPON_MODELS}/${weapon[1]}/${weapon[2]}.ktx2.glb`) ??
+        (particle === undefined ? undefined : `${PARTICLE_DIR}/${particle}`) ??
         (guiFont === undefined ? undefined : `${GUI_FONT_DIR}/${guiFont}`) ??
         (hudImage === undefined ? undefined : `${HUD_IMAGE_DIR}/${hudImage}`) ??
         (sound === null

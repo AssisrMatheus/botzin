@@ -1,6 +1,8 @@
 import type { GameEvent } from '@botzin/snapshot/types';
 
 import { describe, expect, test } from 'bun:test';
+import { existsSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
 
 import {
   cuesFor,
@@ -41,6 +43,7 @@ describe('the event to sound table', () => {
   test('an explosion starts the weapon explosion profile at the explosion, as a default 3D sound', () => {
     const cues = cuesFor({
       kind: 'explosion',
+      normal: [0, 0, 1],
       position,
       weaponId: 'SingleCannon'
     });
@@ -113,4 +116,66 @@ describe('the event to sound table', () => {
       expect(DESCRIPTIONS[PROFILES[name].description].volume).toBe(1);
     }
   });
+
+  test('T-150: equipping a weapon starts WeaponUseSound on the bot, 3D AudioClose3d, at once', () => {
+    expect(
+      cuesFor({ botId: 2, kind: 'weaponEquipped', weaponId: 'SingleCannon' })
+    ).toEqual([
+      expect.objectContaining({
+        anchor: 'bot',
+        delayMs: 0,
+        profile: 'WeaponUseSound'
+      })
+    ]);
+    expect(PROFILES.WeaponUseSound.file).toBe('weapons/weapon_switch.ogg');
+    expect(PROFILES.WeaponUseSound.description).toBe('AudioClose3d');
+    expect(PROFILES.WeaponUseSound.cite).toContain('weapon.cs:1-5');
+  });
 });
+
+const SCRIPTS = join(
+  import.meta.dir,
+  '../../../../work/scripts/decompiled/base/server'
+);
+const scriptsPresent = existsSync(join(SCRIPTS, 'weapon.cs'));
+
+describe.skipIf(!scriptsPresent)(
+  'T-150: the sounds SingleCannon plays, from the scripts',
+  () => {
+    const cannon = scriptsPresent
+      ? readFileSync(join(SCRIPTS, 'weapons/singlecannon.cs'), 'utf8')
+      : '';
+    const weapon = scriptsPresent
+      ? readFileSync(join(SCRIPTS, 'weapon.cs'), 'utf8')
+      : '';
+
+    test('only the Fire state names a sound (stateSound["4"]); the dry-fire state and every other state are silent', () => {
+      const sounds = [
+        ...cannon.matchAll(/stateSound\["(\d+)"\] = (\w+);/g)
+      ].map((match) => [match[1], match[2]]);
+
+      expect(sounds).toEqual([['4', 'SingleCannonFireSound']]);
+      expect(cannon).toContain('stateName["4"] = "Fire"');
+      // `SingleCannonFireEmptySound` is declared and no state uses it (the NoAmmo and DryFire states have no `stateSound`).
+      expect(cannon).toContain('AudioProfile(SingleCannonFireEmptySound)');
+      expect(cannon.match(/SingleCannonFireEmptySound/g)).toHaveLength(1);
+    });
+
+    test('the projectile has no flight loop and the datablocks name one explosion sound, the same for the water explosion', () => {
+      expect(cannon).not.toMatch(/ProjectileData[\s\S]*sound\s*=/);
+      expect(
+        [...cannon.matchAll(/soundProfile = (\w+);/g)].map((match) => match[1])
+      ).toEqual(['SingleCannonExplosionSound', 'SingleCannonExplosionSound']);
+      expect(WEAPON_SOUNDS.SingleCannon.explosion.profile).toBe(
+        'SingleCannonExplosionSound'
+      );
+    });
+
+    test('Weapon::onUse plays WeaponUseSound only when the image it mounts is not the mounted one, then mounts', () => {
+      expect(weapon).toContain('datablock AudioProfile(WeaponUseSound)');
+      expect(weapon).toMatch(
+        /if \(%obj\.getMountedImage\("0"\) != %data\.image\.getId\(\)\) \{\s*serverPlay3D\(WeaponUseSound, %obj\.getTransform\(\)\);\s*%obj\.mountImage\(%data\.image, "0"\);/
+      );
+    });
+  }
+);

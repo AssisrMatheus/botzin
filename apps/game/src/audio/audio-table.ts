@@ -129,6 +129,11 @@ export const PROFILES = {
     cite: 'script:base/server/weapons/singlecannon.cs:1-5',
     description: 'AudioClose3d',
     file: 'weapons/singlecannon_firing.ogg'
+  },
+  WeaponUseSound: {
+    cite: 'script:base/server/weapon.cs:1-5 (weapon_switch.ogg, AudioClose3d), played by `serverPlay3D(WeaponUseSound, %obj.getTransform())` at :52',
+    description: 'AudioClose3d',
+    file: 'weapons/weapon_switch.ogg'
   }
 } as const satisfies Record<string, Profile>;
 
@@ -207,6 +212,16 @@ export const FIXED_EVENT_SOUNDS = {
     cues: [],
     silent:
       'script:base/client/game.cs:1-4 clientCmdStartTurn only sets the clock; script:base/server/game.cs:273 sends StartTurn with no sound'
+  },
+  weaponEquipped: {
+    cues: [
+      {
+        anchor: 'bot',
+        cite: 'script:base/server/weapon.cs:51-52 (`Weapon::onUse` plays it only when the image it mounts is not the mounted one); the sim emits the event at `equip_item` when `mounted_weapon` changes to a weapon. The mount at match start is the same `EquipItem` command, so it plays there too (`docs/research/sim-core.md` "First weapon mount"); an unequip goes through `unmountImage` and is silent',
+        delayMs: 0,
+        profile: 'WeaponUseSound'
+      }
+    ]
   },
   windChanged: {
     cues: [],

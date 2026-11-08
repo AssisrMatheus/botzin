@@ -32,6 +32,10 @@ pub const KEYS: usize = 4;
 /// `Particle` floats the renderer receives per particle: position (3), size, colour (4) and the spin angle in radians.
 pub const RENDER_FLOATS: usize = 9;
 
+/// Floats per particle in an oriented record: [`RENDER_FLOATS`] without the spin angle, then the velocity (3): position
+/// (3), size, colour (4), velocity (3). `renderOrientedParticle` (`particleEngine.cc:1075`) lays a quad along it.
+pub const ORIENTED_FLOATS: usize = 11;
+
 /// The stock `sgRandom` seed (`particleEngine.cc:22`).
 pub const SEED: i32 = 1;
 
@@ -287,6 +291,12 @@ impl Particle {
         self.size
     }
 
+    /// The velocity now: `renderOrientedParticle` lays the quad along it when `orientOnVelocity` is set (the default).
+    #[must_use]
+    pub const fn velocity(&self) -> [f32; 3] {
+        self.velocity
+    }
+
     /// Milliseconds lived.
     #[must_use]
     pub const fn age_ms(&self) -> u32 {
@@ -440,6 +450,59 @@ impl Emitter {
             point
         };
         self.emit_between(data, rng, cap, start, point, axis, velocity, ms);
+    }
+
+    /// `ParticleEmitter::emitParticles(center, normal, radius, velocity, count)` (`:1317`): `count` particles at once, in
+    /// the hemisphere of `radius` above `normal`, each ejected away from the centre. The stock call passes the normal
+    /// as the axis the theta rotation turns about (`:1362`, `addParticle`'s fourth argument), which this keeps. No
+    /// particle is advanced into a frame, and the last position is forgotten.
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "the stock call takes exactly these values, plus the shared generator and pool cap"
+    )]
+    pub fn emit_burst(
+        &mut self,
+        data: &EmitterData,
+        rng: &mut Lcg,
+        cap: usize,
+        center: [f32; 3],
+        normal: [f32; 3],
+        radius: f32,
+        velocity: [f32; 3],
+        count: u32,
+    ) {
+        if self.lifetime_ms > 0 && i64::from(self.elapsed_ms) > i64::from(self.lifetime_ms) {
+            return;
+        }
+        // `axisz.isZero()`: every component is zero.
+        let axis_z = if normal.iter().all(|value| (0.0..=0.0).contains(value)) {
+            [0.0, 0.0, 1.0]
+        } else {
+            normal
+        };
+        let axis_y = normalized(if axis_z[2].abs() < 0.98 {
+            cross(axis_z, [0.0, 0.0, 1.0])
+        } else {
+            cross(axis_z, [0.0, 1.0, 0.0])
+        });
+        let axis_x = normalized(cross(axis_z, axis_y));
+
+        for _ in 0..count {
+            let mut position = scale(axis_x, radius * (1.0 - 2.0 * rng.rand_f()));
+
+            position = add(position, scale(axis_y, radius * (1.0 - 2.0 * rng.rand_f())));
+            position = add(position, scale(axis_z, radius * rng.rand_f()));
+
+            let axis = normalized(position);
+            let particle =
+                self.add_particle(data, rng, add(position, center), axis, axis_z, velocity);
+
+            if self.particles.len() >= cap.max(1) {
+                let _ = self.particles.pop_front();
+            }
+            self.particles.push_back(particle);
+        }
+        self.has_last_position = false;
     }
 
     /// `emitParticles(start, end, axis, velocity, ms)` (`:1174`).
@@ -707,6 +770,38 @@ impl Effects {
         }
     }
 
+    /// A new emitter in `slot` (`new ParticleEmitter`, `:809`): its own lifetime drawn, its clock at zero. The particles
+    /// of the emitter it replaces are dropped (a port-only pool rule: a slot is reused when the pool is full).
+    pub fn restart(&mut self, slot: usize) {
+        if let Some(emitter) = self.emitters.get_mut(slot) {
+            *emitter = Emitter::new(&self.data, &mut self.rng);
+        }
+    }
+
+    /// Emits a burst from one slot (`Explosion::explode`, `:1103`): see [`Emitter::emit_burst`].
+    pub fn emit_burst(
+        &mut self,
+        slot: usize,
+        center: [f32; 3],
+        normal: [f32; 3],
+        radius: f32,
+        velocity: [f32; 3],
+        count: u32,
+    ) {
+        if let Some(emitter) = self.emitters.get_mut(slot) {
+            emitter.emit_burst(
+                &self.data,
+                &mut self.rng,
+                self.cap,
+                center,
+                normal,
+                radius,
+                velocity,
+                count,
+            );
+        }
+    }
+
     /// Ages and moves every emitter's particles by `ms`.
     pub fn advance(&mut self, ms: u32) {
         for emitter in &mut self.emitters {
@@ -732,6 +827,34 @@ impl Effects {
     #[must_use]
     pub fn is_empty(&self) -> bool {
         self.emitters.iter().all(Emitter::is_empty)
+    }
+
+    /// Writes every live particle as [`ORIENTED_FLOATS`] floats into `out` (cleared first): the record of an
+    /// `orientParticles` emitter, skipping any whose values are not finite.
+    pub fn render_oriented_into(&self, out: &mut Vec<f32>) {
+        out.clear();
+        for particle in self.emitters.iter().flat_map(Emitter::particles) {
+            let [px, py, pz] = particle.position();
+            let [red, green, blue, alpha] = particle.color();
+            let [vx, vy, vz] = particle.velocity();
+            let record = [
+                px,
+                py,
+                pz,
+                particle.size(),
+                red,
+                green,
+                blue,
+                alpha,
+                vx,
+                vy,
+                vz,
+            ];
+
+            if record.iter().all(|value| value.is_finite()) {
+                out.extend_from_slice(&record);
+            }
+        }
     }
 
     /// Writes every live particle as [`RENDER_FLOATS`] floats into `out` (cleared first), skipping any whose values are
@@ -1005,5 +1128,42 @@ mod tests {
         assert_ne!(left.len(), 0);
         a.reset();
         assert!(a.is_empty());
+    }
+    /// A burst makes `count` particles inside the hemisphere above the normal, at the stock radius, and ends with the
+    /// emitter's own lifetime (`emitParticles(center, normal, radius, velocity, count)`, `particleEngine.cc:1317`).
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn a_burst_fills_the_hemisphere() {
+        let mut source = emitter();
+        source.lifetime_ms = 250;
+        source.lifetime_variance_ms = 0;
+        source.ejection_offset = 0.0;
+        let Some(data) = source.validated().ok() else {
+            return;
+        };
+        let mut effects = Effects::new(data, 2, 4096);
+        let mut records = Vec::new();
+
+        effects.emit_burst(1, [10.0, 20.0, 30.0], [0.0, 0.0, 1.0], 2.0, [0.0; 3], 75);
+        assert_eq!(effects.len(), 75);
+        effects.render_into(&mut records);
+        for record in records.chunks(super::RENDER_FLOATS) {
+            let (x, y, z) = (record[0] - 10.0, record[1] - 20.0, record[2] - 30.0);
+
+            // Within the radius box (the ejection offset is 0 here), above the plane.
+            assert!(x.abs() <= 2.0 + 1e-3 && y.abs() <= 2.0 + 1e-3, "{x} {y}");
+            assert!((-1e-3..=2.0 + 1e-3).contains(&z), "{z}");
+        }
+        // The slot's emitter restarts empty and a lifetime that has run out refuses more.
+        effects.restart(1);
+        assert!(effects.is_empty());
+        effects.advance(300);
+        effects.emit_burst(1, [0.0; 3], [0.0, 0.0, 1.0], 2.0, [0.0; 3], 5);
+        assert!(effects.is_empty(), "elapsed 300 > lifetime 250");
+        // An oriented record carries the velocity.
+        effects.restart(0);
+        effects.emit_burst(0, [0.0; 3], [0.0, 0.0, 1.0], 1.0, [0.0; 3], 3);
+        effects.render_oriented_into(&mut records);
+        assert_eq!(records.len(), 3 * super::ORIENTED_FLOATS);
     }
 }

@@ -302,7 +302,7 @@ impl ProjectileStep for BallisticFlight {
                     state.projectiles.insert(index, next);
                     index += 1;
                 }
-                Advance::Exploded(next) => {
+                Advance::Exploded(next, normal) => {
                     // The original state exposes the exploded projectile before damage callbacks.
                     let snapshot = ProjectileState {
                         id: next.id,
@@ -339,7 +339,7 @@ impl ProjectileStep for BallisticFlight {
                             DamageKind::Direct,
                         )?;
                     }
-                    explode(ctx, state, now, &snapshot)?;
+                    explode(ctx, state, now, &snapshot, normal)?;
                     ctx.recycle_text(snapshot.weapon_id);
                     index += 1;
                 }
@@ -424,12 +424,16 @@ fn tick_projectile(
             Advance::Moved(current)
         }
         FlightTick::Expired { .. } => Advance::Gone(current),
-        FlightTick::Impact { point, counter, .. } => {
+        FlightTick::Impact {
+            point,
+            normal,
+            counter,
+        } => {
             current.position = point;
             current.velocity = [0.0; 3];
             current.counter = counter;
             current.exploded_at_ms = Some(now);
-            Advance::Exploded(current)
+            Advance::Exploded(current, normal)
         }
         // A collision before arming bounces in the original (`bin:0x4b5a90`); not modelled
         // (`SingleCannon` has `armingTicks 0`), so the shell passes through.
@@ -504,7 +508,8 @@ enum Advance {
     /// Still there, with its new position, velocity and counter.
     Moved(ProjectileState),
     /// It hit something this tick and exploded.
-    Exploded(ProjectileState),
+    /// With the hit surface's normal, which the client's explosion takes as its axis.
+    Exploded(ProjectileState, Vec3),
     /// It was deleted: lifetime reached, or the delete event of an exploded shell came due.
     Gone(ProjectileState),
 }
@@ -547,6 +552,7 @@ fn explode(
     state: &mut MatchState,
     now: SimMs,
     projectile: &ProjectileState,
+    normal: Vec3,
 ) -> Result<(), SimError> {
     let content = ctx.content;
     let def = &content
@@ -606,6 +612,7 @@ fn explode(
     ctx.emit(
         now,
         TickEventKind::Game(GameEvent::Explosion {
+            normal,
             position,
             weapon_id,
         }),

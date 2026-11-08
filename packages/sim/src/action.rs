@@ -453,6 +453,18 @@ pub fn equip_item(
             ctx.recycle_text(previous);
         }
         bot.mounted_weapon = weapon_id.map(|id| ctx.copy_text(id));
+        // `Weapon::onUse` plays `WeaponUseSound` only when the image it mounts is not the mounted one
+        // (`script:base/server/weapon.cs:51-52`); an unequip (an empty tray entry) goes through `unmountImage` and is silent.
+        if let Some(id) = weapon_id {
+            let weapon_id = ctx.copy_text(id);
+
+            ctx.emit(
+                now,
+                crate::events::TickEventKind::Game(
+                    botzin_game_schema::snapshot::GameEvent::WeaponEquipped { bot_id, weapon_id },
+                ),
+            );
+        }
         if let Some(weapon) = weapon_id.and_then(|id| content.weapons.get(id)) {
             bot.image.state = ImageStateName::Activate;
             bot.image.timeout_at_ms = crate::image::activate_timeout(content, weapon, now);

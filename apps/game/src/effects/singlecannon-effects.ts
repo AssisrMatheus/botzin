@@ -1,0 +1,971 @@
+import type { RenderSnapshot, Vec3 } from '@botzin/snapshot/types';
+// SingleCannon's projectile, explosion, debris, water splash and camera shake, wired together (T-150). The rules are in
+// `explosion-director.ts`, `debris.ts`, `splash.ts` and `camera-shake.ts`; the particles are the Rust emitters of
+// `packages/movie` drawn by `particle-layer.ts` (T-126's storage-buffer approach); this file owns the pools, the shapes and
+// the lights, and turns the simulation's reports into calls. Nothing here is a game rule (INV-STRUCTURE-005): it reads the
+// snapshot's projectile poses and `explosion` events and draws.
+//
+// What drives what, as the client does (stock `projectile.cc`, `explosion.cc`, `debris.cc`; read for how each field is
+// used, no code copied):
+// - every simulation tick a projectile's trail emitter emits from the previous tick's position to this one
+//   (`Projectile::processTick` -> `emitParticles`, `projectile.cc:861`), the water emitter instead while the segment is in
+//   water, and a segment that crosses the water surface makes a splash at the crossing (`:561-630`);
+// - an `explosion` event is `Projectile::explode(p, n)` on the client (`:643`): the water explosion datablock when the
+//   point is in the water, else the dry one, at `p` with axis `n`;
+// - every frame the explosions, debris, splash rings and particles advance by the frame's whole milliseconds.
+//
+// Pools (port-only rules, each a fixed size so a frame allocates nothing): one particle layer per emitter datablock, each
+// a set of Rust emitter slots; 64 explosions, 16 debris, 2 splashes, 8 shakes, 4 projectile shapes, 4 shockwave shapes, one
+// light per kind. `reset` returns every pool to its baseline (a match restart); `dispose` frees every GPU resource.
+import type { KTX2Loader } from 'three/addons/loaders/KTX2Loader.js';
+
+import { loadMovieWasm } from '@botzin/movie/movie-wasm';
+import { attribute, texture, vec4 } from 'three/tsl';
+import {
+  AdditiveBlending,
+  type AnimationAction,
+  BufferAttribute,
+  BufferGeometry,
+  type Camera,
+  DoubleSide,
+  DynamicDrawUsage,
+  Group,
+  LoopOnce,
+  Mesh,
+  MeshBasicNodeMaterial,
+  PointLight,
+  RepeatWrapping,
+  type Texture,
+  TextureLoader,
+  Vector3
+} from 'three/webgpu';
+
+import type { RayCast } from '../match/camera-rig.ts';
+import type { SceneLighting } from '../renderer/scene-lighting.ts';
+import type {
+  DebrisBlock,
+  ProjectileBlock,
+  SplashBlock
+} from './datablocks.ts';
+import type { Visible as VisibleBody } from './debris.ts';
+import type {
+  Vector,
+  Visible as VisibleExplosion
+} from './explosion-director.ts';
+import type { ParticleLayer } from './particle-layer.ts';
+
+import { toScene } from '../match/interpolation.ts';
+import { fetchDevBytes } from '../renderer/dev-assets.ts';
+import { WORLD_1_WATER } from '../renderer/world-environment.ts';
+import { createCameraShake } from './camera-shake.ts';
+import {
+  DEBRIS,
+  EMITTERS,
+  EXPLOSIONS,
+  PARTICLES,
+  PROJECTILES,
+  SPLASHES
+} from './datablocks.ts';
+import { createDebris } from './debris.ts';
+import {
+  clipOpacity,
+  loadEffectShape,
+  setTorqueBasis
+} from './effect-shapes.ts';
+import { effectsParams } from './effects-params.ts';
+import {
+  createExplosionDirector,
+  explosionScale,
+  orientFromDirection
+} from './explosion-director.ts';
+import { createParticleLayer, whiteTexture } from './particle-layer.ts';
+import { createRandom } from './random.ts';
+import {
+  createSplashes,
+  MAX_POINTS,
+  MAX_RINGS,
+  MAX_SPLASHES
+} from './splash.ts';
+import { createWaterVolume } from './water-volume.ts';
+
+/** The weapon these effects are for; the owner scoped T-150 to SingleCannon. */
+export const EFFECT_WEAPON = 'SingleCannon';
+
+/** `TickMs`: a simulation tick, in ms and in seconds. */
+const TICK_MS = 32;
+
+/**
+ * Slots and particle capacity of each emitter datablock's layer (port-only pool rules). A slot is one live emitter, a
+ * shot's explosion using one per emitter of the main explosion and of each sub-explosion; the capacity is shared by the
+ * slots, so each holds `cap / slots`, which exceeds what one emitter makes (`lifetimeMS / ejectionPeriodMS`, or a burst).
+ */
+export const LAYER_POOLS = {
+  WeaponBoltBubbleEmitter1: { cap: 2048, slots: 4 },
+  WeaponBoltEmitter5: { cap: 6144, slots: 4 },
+  WeaponDebrisSparkEmitter1: { cap: 2048, slots: 16 },
+  WeaponDebrisTrailEmitter2: { cap: 2048, slots: 16 },
+  WeaponExplosionBubbleEmitter1: { cap: 8192, slots: 16 },
+  WeaponExplosionFireEmitter2: { cap: 1024, slots: 8 },
+  WeaponExplosionSmokeEmitter3: { cap: 4096, slots: 12 },
+  WeaponExplosionSmokeEmitter8: { cap: 4096, slots: 12 },
+  WeaponExplosionSparkEmitter2: { cap: 2048, slots: 12 },
+  WeaponExplosionWaterSparkEmitter1: { cap: 2048, slots: 12 },
+  WeaponSplashEmitter1: { cap: 1024, slots: 4 },
+  WeaponSplashMistEmitter1: { cap: 1024, slots: 4 }
+} as const satisfies Record<
+  keyof typeof EMITTERS,
+  { cap: number; slots: number }
+>;
+
+/** The pool sizes of the other objects. */
+export const POOLS = {
+  debris: 16,
+  explosions: 64,
+  projectiles: 4,
+  shockwaves: 4
+} as const;
+
+const DEBRIS_BLOCK: DebrisBlock['data'] = DEBRIS.WeaponExplosionDebris2.data;
+const PROJECTILE: ProjectileBlock['data'] =
+  PROJECTILES.SingleCannonProjectile.data;
+const SPLASH: SplashBlock['data'] = SPLASHES.WeaponSplash1.data;
+
+/** The `activate` thread of a projectile shape ends at its duration, then `maintain` loops (`Projectile::advanceTime`). */
+const ACTIVATE = 'activate';
+const MAINTAIN = 'maintain';
+
+/** The movie module as the effects use it. */
+type MovieWasm = Exclude<Awaited<ReturnType<typeof loadMovieWasm>>, Error>;
+
+/** A texture loaded from the dev route of the converted particle textures. */
+const loadParticleTexture = (name: string) =>
+  new TextureLoader().loadAsync(`/__dev/particles/${name}.webp`);
+
+/** Loads the effects: the Rust emitters, the textures and the three shapes; the failure is a value. */
+export const loadSingleCannonEffects = async ({
+  castRay,
+  ktx,
+  lighting,
+  wasm
+}: {
+  readonly castRay: RayCast;
+  readonly ktx: KTX2Loader;
+  readonly lighting: SceneLighting;
+  readonly wasm: MovieWasm;
+}) => {
+  const names = Object.keys(LAYER_POOLS) as (keyof typeof LAYER_POOLS)[];
+  const textureNames = [
+    ...new Set(
+      Object.values(PARTICLES).flatMap((block) =>
+        block.texture === null ? [] : [block.texture]
+      )
+    ),
+    SPLASH.texture
+  ];
+  const [textureList, projectileShape, shockwaveShape, debrisShape] =
+    await Promise.all([
+      Promise.all(textureNames.map(loadParticleTexture)),
+      loadEffectShape({
+        ktx,
+        lighting,
+        lit: false,
+        url: `/__dev/weapons/singlecannon/${PROJECTILE.shape.replace('.dts', '.ktx2.glb')}`
+      }),
+      loadEffectShape({
+        ktx,
+        lighting,
+        lit: false,
+        url: `/__dev/particles/${EXPLOSIONS.SingleCannonExplosion.data.explosionShape.replace('.dts', '.ktx2.glb')}`
+      }),
+      loadEffectShape({
+        ktx,
+        lighting,
+        lit: true,
+        url: `/__dev/weapons/singlecannon/${DEBRIS_BLOCK.shapeFile.replace('.dts', '.ktx2.glb')}`
+      })
+    ]);
+  const textures = new Map<string, Texture>(
+    textureNames.map((name, index) => [name, textureList[index] as Texture])
+  );
+  /** A loaded particle texture by name. */
+  const textureOf = (name: string) => {
+    const found = textures.get(name);
+
+    if (found === undefined) {
+      throw new Error(`particle texture ${name} was not loaded`);
+    }
+
+    return found;
+  };
+  const white = whiteTexture();
+  const group = new Group();
+  const layers = new Map<string, ParticleLayer>();
+
+  group.name = 'singleCannonEffects';
+
+  for (const [order, name] of names.entries()) {
+    const emitter = EMITTERS[name];
+    const particle = PARTICLES[emitter.particles];
+    const pool = LAYER_POOLS[name];
+    const rule = wasm.createParticles({
+      cap: pool.cap,
+      emitter: { ...emitter.data, particle: particle.data },
+      slots: pool.slots
+    });
+
+    if (rule instanceof Error) {
+      return rule;
+    }
+
+    const layer = createParticleLayer({
+      capacity: pool.cap,
+      map: particle.texture === null ? white : textureOf(particle.texture),
+      name,
+      oriented: emitter.orientParticles,
+      renderOrder: 10 + order,
+      rule,
+      slots: pool.slots,
+      useInverseAlpha: particle.useInverseAlpha
+    });
+
+    layers.set(name, layer);
+    group.add(layer.mesh);
+  }
+
+  const random = createRandom();
+  const water = createWaterVolume(WORLD_1_WATER);
+  const shakes = createCameraShake(random);
+  const ZERO: readonly [number, number, number] = [0, 0, 0];
+  /** Where the control object is, in Torque coordinates: the followed bot, or none. */
+  let control: undefined | Vec3;
+
+  /** The layer of an emitter datablock. */
+  const layerOf = (name: string) => layers.get(name);
+
+  /** A fresh emitter of `name`: its slot, or -1. */
+  const begin = (name: string) => layerOf(name)?.begin() ?? -1;
+
+  const director = createExplosionDirector({
+    blocks: EXPLOSIONS,
+    capacity: POOLS.explosions,
+    durations: {
+      'shockwave.dts': shockwaveShape.clip('ambient')?.duration ?? 0
+    },
+    hooks: {
+      begin,
+      /** Makes the one-shot burst of the explosion's `particleEmitter`. */
+      burst: (name, center, normal, radius, count) => {
+        const layer = layerOf(name);
+
+        if (layer !== undefined && effectsParams.particles) {
+          const slot = layer.begin();
+
+          layer.rule.burst(slot, center, normal, radius, ZERO, count);
+        }
+      },
+      /** Records a launched debris. */
+      debris: (_name, position, velocity) => {
+        if (effectsParams.debris) {
+          debris.launch(position, velocity);
+        }
+      },
+      /** Emits at the explosion point along its normal. */
+      emit: (name, slot, point, normal, ms) => {
+        if (effectsParams.particles) {
+          layerOf(name)?.rule.emit(slot, point, normal, ZERO, ms);
+        }
+      },
+      /** Starts a camera shake when the control object is in range. */
+      shake: (block, position) => {
+        if (control === undefined) {
+          return;
+        }
+
+        const distance = Math.hypot(
+          control[0] - position[0],
+          control[1] - position[1],
+          control[2] - position[2]
+        );
+
+        shakes.start(
+          { ...block, amp: block.amp.map((a) => a * effectsParams.shakeScale) },
+          distance
+        );
+      }
+    },
+    random
+  });
+
+  const debris = createDebris({
+    block: DEBRIS_BLOCK,
+    capacity: POOLS.debris,
+    hooks: {
+      begin,
+      /** The simulation's ray: the fraction and normal of the first surface. */
+      cast: (from, to, found) => {
+        const t = castRay.t(from, to);
+
+        if (t < 0) {
+          return false;
+        }
+
+        found.t = t;
+        for (let axis = 0; axis < 3; axis += 1) {
+          found.normal[axis] = castRay.normal(from, to, axis);
+        }
+
+        return true;
+      },
+      /** Emits from the debris' last position to this one. */
+      emit: (name, slot, _from, to, axis, velocity, ms) => {
+        if (effectsParams.particles) {
+          layerOf(name)?.rule.emit(slot, to, axis, velocity, ms);
+        }
+      },
+      /** Starts the debris' own explosion. */
+      explode: (name, position) => {
+        director.spawn(name, position, [0, 0, 1], 1);
+      }
+    },
+    random
+  });
+
+  const splashes = createSplashes({
+    block: SPLASH,
+    hooks: {
+      begin,
+      /** Emits at the splash point along +z. */
+      emit: (name, slot, point, ms) => {
+        layerOf(name)?.rule.emit(slot, point, [0, 0, 1], ZERO, ms);
+      }
+    }
+  });
+
+  // The splash rings: one dynamic mesh over preallocated buffers.
+  const splashPositions = new Float32Array(splashes.vertices * 3);
+  const splashUvs = new Float32Array(splashes.vertices * 2);
+  const splashColours = new Float32Array(splashes.vertices * 4);
+  const splashGeometry = new BufferGeometry();
+  const splashIndices: number[] = [];
+
+  for (
+    let segment = 0;
+    segment < MAX_SPLASHES * (MAX_RINGS - 1);
+    segment += 1
+  ) {
+    const base = segment * (MAX_POINTS + 1) * 2;
+
+    for (let index = 0; index < MAX_POINTS; index += 1) {
+      const top = base + index * 2;
+
+      splashIndices.push(top, top + 1, top + 3, top, top + 3, top + 2);
+    }
+  }
+  splashGeometry.setIndex(splashIndices);
+  splashGeometry.setAttribute(
+    'position',
+    new BufferAttribute(splashPositions, 3).setUsage(DynamicDrawUsage)
+  );
+  splashGeometry.setAttribute(
+    'uv',
+    new BufferAttribute(splashUvs, 2).setUsage(DynamicDrawUsage)
+  );
+  splashGeometry.setAttribute(
+    'splashColour',
+    new BufferAttribute(splashColours, 4).setUsage(DynamicDrawUsage)
+  );
+  const splashMap = textureOf(SPLASH.texture);
+
+  splashMap.wrapS = RepeatWrapping;
+  splashMap.wrapT = RepeatWrapping;
+  splashMap.flipY = false;
+  const splashMaterial = new MeshBasicNodeMaterial();
+  const splashSample = texture(splashMap);
+  const splashTint = attribute('splashColour', 'vec4');
+
+  splashMaterial.colorNode = vec4(
+    splashSample.rgb.mul(splashTint.rgb),
+    splashSample.a.mul(splashTint.a)
+  );
+  splashMaterial.transparent = true;
+  splashMaterial.depthWrite = false;
+  splashMaterial.blending = AdditiveBlending;
+  splashMaterial.side = DoubleSide;
+  splashMaterial.fog = false;
+  const splashMesh = new Mesh(splashGeometry, splashMaterial);
+
+  splashMesh.name = 'splash';
+  splashMesh.frustumCulled = false;
+  splashMesh.renderOrder = 30;
+  group.add(splashMesh);
+
+  // Shockwave shapes: a clone per pool entry owning its materials (an opacity per instance).
+  const shockwaves = Array.from({ length: POOLS.shockwaves }, () => {
+    const made = shockwaveShape.create({ ownMaterials: true });
+    const action = shockwaveShape.clip('ambient');
+
+    made.holder.visible = false;
+    group.add(made.holder);
+
+    const playing: AnimationAction | undefined =
+      action === undefined ? undefined : made.mixer.clipAction(action);
+
+    if (playing !== undefined) {
+      playing.setLoop(LoopOnce, 1);
+      playing.clampWhenFinished = true;
+      playing.play();
+      playing.paused = true;
+    }
+
+    return { ...made, action: playing, owner: -1, used: false };
+  });
+  const shockwaveVisibility = (() => {
+    const clip = shockwaveShape.clip('ambient');
+
+    return clip === undefined ? undefined : shockwaveShape.visibilityOf(clip);
+  })();
+  const shockwaveDuration = shockwaveShape.clip('ambient')?.duration ?? 1;
+
+  // Debris bodies: lit clones.
+  const debrisBodies = Array.from({ length: POOLS.debris }, () => {
+    const made = debrisShape.create({ ownMaterials: false });
+
+    made.holder.visible = false;
+    group.add(made.holder);
+
+    return made;
+  });
+
+  // Projectile shapes: `activate` once, then `maintain` looping.
+  const activateClip = projectileShape.clip(ACTIVATE);
+  const maintainClip = projectileShape.clip(MAINTAIN);
+  const projectileVisuals = Array.from({ length: POOLS.projectiles }, () => {
+    const made = projectileShape.create({ ownMaterials: false });
+
+    made.holder.visible = false;
+
+    return {
+      ...made,
+      activate:
+        activateClip === undefined
+          ? undefined
+          : made.mixer.clipAction(activateClip),
+      busy: false,
+      light: new Vector3(),
+      maintain:
+        maintainClip === undefined
+          ? undefined
+          : made.mixer.clipAction(maintainClip),
+      seconds: 0
+    };
+  });
+  const basisI: Vector = [0, 0, 0];
+  const basisK: Vector = [0, 0, 0];
+  const direction: Vector = [0, 0, 0];
+  const unit: Vector = [1, 1, 1];
+
+  // One light per kind: the projectile's and the explosion's. Their intensity is 0 while unused so the scene's light count,
+  // and so its pipelines, never change.
+  const projectileLight = new PointLight(0xffffff, 0, 1, 1);
+  const explosionLight = new PointLight(0xffffff, 0, 1, 1);
+
+  projectileLight.name = 'projectileLight';
+  explosionLight.name = 'explosionLight';
+  group.add(projectileLight, explosionLight);
+
+  /** The projectiles the snapshots show: the emitter slots they own and whether they were in water. */
+  const flying = new Map<
+    number,
+    { drySlot: number; inWater: boolean; wetSlot: number }
+  >();
+  const flyingSeen = new Set<number>();
+  const crossing: [number, number, number] = [0, 0, 0];
+  /** Whether any projectile in flight is in water: the projectile light's colour (`hasWaterLight`). */
+  let anyInWater = false;
+
+  /** The water or dry explosion of a projectile datablock at `position`. */
+  const explode = (position: Vec3, normal: Vec3) => {
+    const name = water.contains(position[0], position[1], position[2])
+      ? PROJECTILE.underwaterExplosion
+      : PROJECTILE.explosion;
+
+    director.spawn(name, position as Vector, normal as Vector, 1);
+  };
+
+  /** `Projectile::emitParticles` of one tick's segment. */
+  const emitTrail = (
+    state: { drySlot: number; inWater: boolean; wetSlot: number },
+    from: Vec3,
+    to: Vec3
+  ) => {
+    const velocity: Vector = [
+      (to[0] - from[0]) / (TICK_MS / 1000),
+      (to[1] - from[1]) / (TICK_MS / 1000),
+      (to[2] - from[2]) / (TICK_MS / 1000)
+    ];
+    const length = Math.hypot(velocity[0], velocity[1], velocity[2]);
+    const axis: Vector =
+      length === 0
+        ? [0, 0, 1]
+        : [-velocity[0] / length, -velocity[1] / length, -velocity[2] / length];
+    const dry = layerOf(PROJECTILE.particleEmitter);
+    const wet = layerOf(PROJECTILE.particleWaterEmitter);
+    const fromWater = water.contains(from[0], from[1], from[2]);
+    const toWater = water.contains(to[0], to[1], to[2]);
+
+    if (!effectsParams.trail) {
+      state.inWater = toWater;
+
+      return;
+    }
+
+    if (!fromWater && !toWater) {
+      dry?.rule.emit(state.drySlot, to, axis, velocity, TICK_MS);
+    } else if (fromWater && toWater) {
+      wet?.rule.emit(state.wetSlot, to, axis, velocity, TICK_MS);
+    } else if (water.surfaceCrossing(from, to, crossing)) {
+      // Entering or leaving: a splash at the surface point, and each emitter takes its part of the segment.
+      splashes.spawn(crossing);
+      if (fromWater) {
+        dry?.rule.emit(state.drySlot, to, axis, velocity, TICK_MS);
+        wet?.rule.emit(state.wetSlot, crossing, axis, velocity, TICK_MS);
+      } else {
+        dry?.rule.emit(state.drySlot, crossing, axis, velocity, TICK_MS);
+        wet?.rule.emit(state.wetSlot, to, axis, velocity, TICK_MS);
+      }
+    }
+    state.inWater = toWater;
+  };
+
+  /** One simulation tick: the trail of every projectile in flight, the control object, and the tick's explosions. */
+  const onTick = (
+    snapshot: RenderSnapshot,
+    events: readonly {
+      readonly event: RenderSnapshot['events'][number]['event'];
+    }[]
+  ) => {
+    const followed = snapshot.entities.find(
+      (entity) => entity.id === snapshot.camera.follow
+    );
+
+    control = followed?.kind === 'bot' ? followed.curr.position : undefined;
+    flyingSeen.clear();
+
+    for (const entity of snapshot.entities) {
+      if (entity.kind !== 'projectile' || entity.defId !== EFFECT_WEAPON) {
+        continue;
+      }
+
+      flyingSeen.add(entity.id);
+
+      let state = flying.get(entity.id);
+
+      if (state === undefined) {
+        state = {
+          drySlot: begin(PROJECTILE.particleEmitter),
+          inWater: false,
+          wetSlot: begin(PROJECTILE.particleWaterEmitter)
+        };
+        flying.set(entity.id, state);
+      }
+
+      emitTrail(state, entity.prev.position, entity.curr.position);
+    }
+
+    anyInWater = false;
+    for (const [id, state] of flying) {
+      if (flyingSeen.has(id)) {
+        anyInWater ||= state.inWater;
+      } else {
+        flying.delete(id);
+      }
+    }
+
+    for (const { event } of events) {
+      if (event.kind === 'explosion' && event.weaponId === EFFECT_WEAPON) {
+        explode(event.position, event.normal);
+      }
+    }
+  };
+
+  /** The frame's whole milliseconds (`(U32)(dt * 1000)`). */
+  const advance = (deltaMs: number) => {
+    const ms = Math.max(0, Math.trunc(deltaMs));
+
+    if (ms === 0) {
+      return;
+    }
+
+    director.advance(ms);
+    debris.advance(ms / 1000, ms);
+    splashes.advance(ms);
+    shakes.update(ms / 1000);
+
+    for (const layer of layers.values()) {
+      layer.rule.advance(ms);
+    }
+
+    for (const visual of projectileVisuals) {
+      if (!visual.busy) {
+        continue;
+      }
+
+      const dt = ms / 1000;
+      const duration = activateClip?.duration ?? 0;
+
+      if (visual.seconds + dt < duration) {
+        visual.seconds += dt;
+        if (visual.activate !== undefined) {
+          visual.activate.paused = true;
+          visual.activate.time = visual.seconds;
+        }
+      } else if (visual.maintain !== undefined) {
+        // `Projectile::advanceTime`: the activate thread is left once it would pass its end; `maintain` then loops.
+        visual.activate?.stop();
+        visual.maintain.play();
+        visual.maintain.paused = true;
+        visual.seconds += dt;
+        visual.maintain.time =
+          (visual.seconds - duration) % (maintainClip?.duration ?? 1);
+      }
+      visual.mixer.update(0);
+    }
+  };
+
+  /** Places one explosion's shockwave (`Explosion::prepModelView`, `renderObject`). */
+  const placeShockwave = (explosion: VisibleExplosion) => {
+    if (!effectsParams.shapes || !explosion.hasShape) {
+      return;
+    }
+
+    const shape =
+      shockwaves.find((candidate) => candidate.owner === explosion.index) ??
+      shockwaves.find((candidate) => candidate.owner === -1);
+
+    if (shape === undefined) {
+      return;
+    }
+
+    shape.owner = explosion.index;
+    shape.used = true;
+    shape.holder.visible = true;
+    explosionScale(
+      explosion.block,
+      explosion.currentMs,
+      explosion.endingMs,
+      shapeScale
+    );
+    orientFromDirection(explosion.normal, basisI, basisK);
+    setTorqueBasis(
+      shape.holder.matrix,
+      basisI,
+      explosion.normal,
+      basisK,
+      shapeScale,
+      explosion.position
+    );
+    shape.holder.matrixWorldNeedsUpdate = true;
+
+    const seconds = Math.min(shockwaveDuration, explosion.animationSeconds);
+
+    if (shape.action !== undefined) {
+      shape.action.time = seconds;
+      shape.mixer.update(0);
+    }
+
+    const opacity = clipOpacity(
+      shockwaveVisibility,
+      seconds,
+      shockwaveDuration
+    );
+
+    for (const material of shape.materials) {
+      material.opacity = opacity;
+    }
+  };
+
+  let explosionLit = false;
+  const shapeScale: Vector = [1, 1, 1];
+
+  /** Sets the explosion light from the first live explosion that has one (`Explosion::registerLights`). */
+  const lightExplosion = (explosion: VisibleExplosion) => {
+    const { light } = explosion.block;
+
+    if (
+      explosionLit ||
+      !explosion.exploded ||
+      (light.startRadius === 0 && light.endRadius === 0)
+    ) {
+      return;
+    }
+
+    // The radius and the colour go linearly from start to end over the age.
+    const t = Math.min(1, explosion.currentMs / explosion.endingMs);
+    /** One colour channel at the explosion's age. */
+    const lerp = (axis: number) =>
+      (light.startColor[axis] ?? 0) +
+      ((light.endColor[axis] ?? 0) - (light.startColor[axis] ?? 0)) * t;
+    const [x, y, z] = toScene(explosion.position);
+
+    explosionLight.position.set(x, y, z);
+    explosionLight.distance =
+      light.startRadius + (light.endRadius - light.startRadius) * t;
+    explosionLight.color.setRGB(lerp(0), lerp(1), lerp(2));
+    explosionLight.intensity = effectsParams.lightGain;
+    explosionLit = true;
+  };
+
+  /** Places one debris body. */
+  const placeDebris = (body: VisibleBody) => {
+    const made = debrisBodies[body.index];
+
+    if (made === undefined) {
+      return;
+    }
+
+    const o = body.orientation;
+
+    made.holder.visible = effectsParams.debris;
+    setTorqueBasis(
+      made.holder.matrix,
+      [o[0] ?? 0, o[3] ?? 0, o[6] ?? 0],
+      [o[1] ?? 0, o[4] ?? 0, o[7] ?? 0],
+      [o[2] ?? 0, o[5] ?? 0, o[8] ?? 0],
+      [1, 1, 1],
+      body.position
+    );
+    made.holder.matrixWorldNeedsUpdate = true;
+  };
+
+  /** Places and uploads everything for one drawn frame. */
+  const render = () => {
+    for (const shape of shockwaves) {
+      shape.used = false;
+    }
+    for (const made of debrisBodies) {
+      made.holder.visible = false;
+    }
+
+    explosionLit = false;
+    explosionLight.intensity = 0;
+    director.visit((explosion) => {
+      placeShockwave(explosion);
+      lightExplosion(explosion);
+    });
+    for (const shape of shockwaves) {
+      if (!shape.used) {
+        shape.owner = -1;
+        shape.holder.visible = false;
+      }
+    }
+    debris.visit(placeDebris);
+
+    // The projectile's own light follows its shape (`Projectile::registerLights`).
+    projectileLight.intensity = 0;
+    for (const visual of projectileVisuals) {
+      if (!visual.busy) {
+        continue;
+      }
+
+      projectileLight.position.copy(visual.light);
+      projectileLight.distance = PROJECTILE.lightRadius;
+      projectileLight.color.setRGB(
+        ...((PROJECTILE.hasWaterLight && anyInWater
+          ? PROJECTILE.waterLightColor
+          : PROJECTILE.lightColor) as [number, number, number])
+      );
+      projectileLight.intensity = PROJECTILE.hasLight
+        ? effectsParams.lightGain
+        : 0;
+      break;
+    }
+
+    for (const layer of layers.values()) {
+      layer.mesh.visible = effectsParams.particles || layer.count() === 0;
+      layer.upload();
+    }
+
+    splashes.write(splashPositions, splashUvs, splashColours);
+    for (const name of ['position', 'uv', 'splashColour']) {
+      (splashGeometry.getAttribute(name) as BufferAttribute).needsUpdate = true;
+    }
+  };
+
+  /** A projectile's shape, or `undefined` when all are taken; the shape is a child of the effects' group. */
+  const acquireProjectile = () => {
+    const visual = projectileVisuals.find((candidate) => !candidate.busy);
+
+    if (visual === undefined) {
+      return undefined;
+    }
+
+    visual.busy = true;
+    visual.seconds = 0;
+    visual.holder.visible = false;
+    group.add(visual.holder);
+    visual.maintain?.stop();
+    if (visual.activate !== undefined) {
+      visual.activate.reset().play();
+      visual.activate.paused = true;
+    }
+    visual.mixer.update(0);
+
+    return {
+      /**
+       * Puts the shape at `position` turned to fly along `forward` (Torque axes): `createOrientFromDir` of
+       * `Projectile::interpolateTick` (`projectile.cc:900`).
+       */
+      place: (position: Vec3, forward: Vec3) => {
+        direction[0] = forward[0];
+        direction[1] = forward[1];
+        direction[2] = forward[2];
+        orientFromDirection(direction, basisI, basisK);
+        setTorqueBasis(
+          visual.holder.matrix,
+          basisI,
+          direction,
+          basisK,
+          unit,
+          position
+        );
+        visual.holder.matrixWorldNeedsUpdate = true;
+        visual.holder.visible = effectsParams.shapes;
+        const [x, y, z] = toScene(position);
+
+        visual.light.set(x, y, z);
+      },
+      /** Gives the shape back to the pool. */
+      release: () => {
+        visual.busy = false;
+        visual.holder.visible = false;
+        visual.holder.removeFromParent();
+      }
+    };
+  };
+
+  /** Applies the camera shake to `camera` in its own frame (x right, y up, -z forward). */
+  const applyShake = (camera: Camera) => {
+    const effect = shakes.update(0);
+
+    camera.translateX(effect.translation[0]);
+    camera.translateY(effect.translation[2]);
+    camera.translateZ(-effect.translation[1]);
+    camera.rotateX(effect.angles[0]);
+    camera.rotateZ(-effect.angles[1]);
+    camera.rotateY(effect.angles[2]);
+  };
+
+  /** Returns every pool to its baseline (a match restart). */
+  const reset = () => {
+    director.clear();
+    debris.clear();
+    splashes.clear();
+    shakes.clear();
+    flying.clear();
+    control = undefined;
+    for (const layer of layers.values()) {
+      layer.reset();
+    }
+    projectileLight.intensity = 0;
+    explosionLight.intensity = 0;
+  };
+
+  /** What is live, for the memory check and the tests. */
+  const stats = () => ({
+    debris: debris.live(),
+    explosions: director.live(),
+    explosionsCreated: director.created(),
+    layers: layers.size,
+    particles: [...layers.values()].reduce(
+      (sum, layer) => sum + layer.count(),
+      0
+    ),
+    projectileShapes: projectileVisuals.filter((visual) => visual.busy).length,
+    shakes: shakes.live(),
+    splashes: splashes.live(),
+    storageBuffers: layers.size
+  });
+
+  /** The visible meshes of a holder. */
+  const meshesOf = (holder: Group) => {
+    let count = 0;
+
+    holder.traverse((node) => {
+      count += node instanceof Mesh && holder.visible ? 1 : 0;
+    });
+
+    return count;
+  };
+
+  /** What is drawn now, for the end-to-end check: the visible meshes of each kind and the live pools. */
+  const describe = () => ({
+    ...stats(),
+    debrisMeshes: debrisBodies.reduce(
+      (sum, made) => sum + meshesOf(made.holder),
+      0
+    ),
+    explosionLightRadius:
+      explosionLight.intensity > 0 ? explosionLight.distance : 0,
+    projectileLightRadius:
+      projectileLight.intensity > 0 ? projectileLight.distance : 0,
+    projectileMeshes: projectileVisuals.reduce(
+      (sum, visual) => sum + (visual.busy ? meshesOf(visual.holder) : 0),
+      0
+    ),
+    shockwaveMeshes: shockwaves.reduce(
+      (sum, shape) => sum + meshesOf(shape.holder),
+      0
+    )
+  });
+
+  /** Frees every GPU resource and the Rust emitters. */
+  const dispose = () => {
+    for (const layer of layers.values()) {
+      layer.dispose();
+    }
+    splashGeometry.dispose();
+    splashMaterial.dispose();
+    for (const shape of shockwaves) {
+      shape.dispose();
+    }
+    for (const visual of projectileVisuals) {
+      visual.dispose();
+    }
+    projectileShape.dispose();
+    shockwaveShape.dispose();
+    debrisShape.dispose();
+    for (const map of textures.values()) {
+      map.dispose();
+    }
+    white.dispose();
+    group.removeFromParent();
+  };
+
+  return {
+    acquireProjectile,
+    advance,
+    applyShake,
+    describe,
+    dispose,
+    group,
+    onTick,
+    render,
+    reset,
+    shake: shakes,
+    stats,
+    water
+  };
+};
+
+/** The effects made by {@link loadSingleCannonEffects}. */
+export type SingleCannonEffects = Exclude<
+  Awaited<ReturnType<typeof loadSingleCannonEffects>>,
+  Error
+>;
+
+/** Fetches the movie module's bytes and loads it, for a caller that has no instance (a test or tool). */
+export const loadEffectsWasm = async () => {
+  const bytes = await fetchDevBytes('/movie.wasm');
+
+  return bytes instanceof Error ? bytes : loadMovieWasm(bytes);
+};

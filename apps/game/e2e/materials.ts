@@ -14,6 +14,8 @@
 //      the shared fog installed, one sun with shadows off; and a stage toggled on and off rebuilds on the real renderer
 import type { Browser } from './browser.ts';
 
+import { EMITTERS } from '../src/effects/datablocks.ts';
+
 /** One check's verdict. */
 export type MaterialCheck = {
   readonly detail: string;
@@ -105,7 +107,11 @@ const ENVIRONMENT_OWNERS = [
   'sky:bans',
   'water:River',
   'sunFlare',
-  'smokeTrail'
+  'smokeTrail',
+  // T-150: SingleCannon's particle layers (one per emitter datablock, `ParticleEmitter::renderObject` sets no fog) and the
+  // water splash rings (`Splash::render`, no fog), each a node material with its own TSL colour graph.
+  ...Object.keys(EMITTERS).map((name) => `particles:${name}`),
+  'splash'
 ];
 
 /** Entries that break the rule: not a node material, or a colour that is not a TSL node. */

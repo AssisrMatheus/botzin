@@ -584,6 +584,8 @@ export const loadMatchSceneObjects = async (
       movie.dispose();
     },
     /** The movie's loop length in milliseconds. */
-    durationMs: movie.durationMs
+    durationMs: movie.durationMs,
+    /** The loaded Rust module, which SingleCannon's effects (T-150) create their emitters in. */
+    wasm
   };
 };

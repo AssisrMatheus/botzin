@@ -56,6 +56,19 @@ fn the_shell_is_deleted_500_ms_after_the_explosion_and_end_turn_follows_the_dele
         assert!(sim.state.tick < 2000, "the shell never exploded");
     }
     let exploded = sim.state.tick;
+    // T-150: the event carries the hit surface's normal, the axis of the client's `Explosion` (`Projectile::explode`'s
+    // `n`); the shell lands on a flat plane, whose normal is straight up.
+    let normals = sim.game(|event| match event {
+        GameEvent::Explosion { normal, .. } => Some(*normal),
+        _ => None,
+    });
+
+    assert_eq!(normals.len(), 1);
+    assert!(
+        (normals[0].1[2] - 1.0).abs() < 1e-6 && normals[0].1[0].abs() < 1e-6,
+        "{:?}",
+        normals[0].1
+    );
     let shell = sim
         .state
         .projectiles

@@ -1,0 +1,287 @@
+import {
+  ORIENTED_RECORD_FLOATS,
+  PARTICLE_RECORD_FLOATS
+} from '@botzin/movie/movie-wasm';
+// One particle layer of the effects (T-150): every particle of one emitter datablock as a single instanced draw, read from
+// a storage buffer in the vertex shader. It is T-126's approach (`renderer/smoke-trail.ts`): the Rust emitter
+// (`packages/movie`, `particles.rs`, the stock `particleEngine.cc` rules) produces records, they are copied into the
+// buffer once per frame, and the GPU builds each quad; no per-particle JavaScript.
+//
+// Drawing follows `ParticleEmitter::renderObject` (`particleEngine.cc:910`): a billboard of `size / 2` half-width spun by
+// `spinSpeed * age` (`renderBillboardParticle` `:1020`), or for `orientParticles` a quad along the particle's velocity,
+// `size / 2` on each side of the point and `size / 2` wide, turned to face the eye (`renderOrientedParticle` `:1075`,
+// `orientOnVelocity` defaults to true, and a particle with no velocity is not drawn). The texture is modulated by the
+// particle colour and blended `GL_SRC_ALPHA, GL_ONE` when `useInvAlpha` is 0 and `GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA`
+// when it is 1 (`:972`); no depth write, the depth test on, no fog (the stock particle draw does not fog).
+import {
+  cameraPosition,
+  cameraWorldMatrix,
+  cos,
+  cross,
+  float,
+  instanceIndex,
+  length,
+  normalize,
+  positionGeometry,
+  select,
+  sin,
+  sRGBTransferEOTF,
+  storage,
+  texture,
+  uv,
+  varying,
+  vec2,
+  vec3,
+  vec4
+} from 'three/tsl';
+import {
+  AdditiveBlending,
+  BufferAttribute,
+  CustomBlending,
+  DataTexture,
+  DoubleSide,
+  InstancedBufferGeometry,
+  Mesh,
+  MeshBasicNodeMaterial,
+  NoColorSpace,
+  type Node,
+  OneMinusSrcAlphaFactor,
+  RGBAFormat,
+  SrcAlphaFactor,
+  StorageBufferAttribute,
+  type Texture
+} from 'three/webgpu';
+
+/** The Rust emitters as the layer uses them (`createParticles` of `movie-wasm.ts`). */
+export type LayerRule = {
+  readonly advance: (ms: number) => void;
+  readonly burst: (
+    slot: number,
+    center: readonly [number, number, number],
+    normal: readonly [number, number, number],
+    radius: number,
+    velocity: readonly [number, number, number],
+    count: number
+  ) => void;
+  readonly dispose: () => void;
+  readonly emit: (
+    slot: number,
+    point: readonly [number, number, number],
+    axis: readonly [number, number, number],
+    velocity: readonly [number, number, number],
+    ms: number
+  ) => void;
+  readonly orientedRecords: () => Float32Array;
+  readonly records: () => Float32Array;
+  readonly reset: () => void;
+  readonly restart: (slot: number) => void;
+};
+
+/** A white texel, the texture of a particle datablock that names none (`HYPOTHESIS`: the engine binds texture 0). */
+export const whiteTexture = () => {
+  const white = new DataTexture(
+    new Uint8Array([255, 255, 255, 255]),
+    1,
+    1,
+    RGBAFormat
+  );
+
+  white.needsUpdate = true;
+
+  return white;
+};
+
+/** Creates the layer: `capacity` instances of one quad, the storage buffer and the mesh. */
+export const createParticleLayer = ({
+  capacity,
+  map,
+  name,
+  oriented,
+  renderOrder,
+  rule,
+  slots,
+  useInverseAlpha
+}: {
+  readonly capacity: number;
+  readonly map: Texture;
+  readonly name: string;
+  readonly oriented: boolean;
+  readonly renderOrder: number;
+  readonly rule: LayerRule;
+  readonly slots: number;
+  readonly useInverseAlpha: boolean;
+}) => {
+  const stride = oriented ? ORIENTED_RECORD_FLOATS : PARTICLE_RECORD_FLOATS;
+  const geometry = new InstancedBufferGeometry();
+
+  // A quad of corners `(+-1, +-1)`; the texture coordinate `(0, 1)` at the lower left (`renderBillboardParticle`, `:1050`).
+  geometry.setAttribute(
+    'position',
+    new BufferAttribute(
+      new Float32Array([-1, -1, 0, 1, -1, 0, 1, 1, 0, -1, 1, 0]),
+      3
+    )
+  );
+  geometry.setAttribute(
+    'uv',
+    new BufferAttribute(new Float32Array([0, 1, 1, 1, 1, 0, 0, 0]), 2)
+  );
+  geometry.setIndex([0, 1, 2, 0, 2, 3]);
+
+  const recordArray = new Float32Array(capacity * stride);
+  const recordsBuffer = new StorageBufferAttribute(recordArray, 1);
+
+  // Registered on the geometry so r186's geometry disposer also releases the storage attribute.
+  geometry.setAttribute('particleRecords', recordsBuffer);
+  geometry.instanceCount = 0;
+  map.flipY = false;
+  map.colorSpace = NoColorSpace;
+
+  const material = new MeshBasicNodeMaterial();
+  const records = storage(
+    recordsBuffer,
+    'float',
+    recordArray.length
+  ).toReadOnly();
+  const offset = instanceIndex.mul(stride);
+  const center = vec3(
+    records.element(offset),
+    records.element(offset.add(2)),
+    records.element(offset.add(1)).negate()
+  );
+  const size = records.element(offset.add(3));
+  const tint = varying(
+    vec4(
+      records.element(offset.add(4)),
+      records.element(offset.add(5)),
+      records.element(offset.add(6)),
+      records.element(offset.add(7))
+    )
+  );
+  const sample = texture(map, uv());
+
+  if (oriented) {
+    // The velocity in scene axes; a particle with none has no direction and is not drawn.
+    const velocity = vec3(
+      records.element(offset.add(8)),
+      records.element(offset.add(10)),
+      records.element(offset.add(9)).negate()
+    );
+    const direction = normalize(velocity);
+    const side = normalize(cross(center.sub(cameraPosition), direction));
+    const width = select(
+      length(velocity).greaterThan(0),
+      size.mul(0.5),
+      float(0)
+    );
+    // Texture coordinates `(0, 0)` at the start and `+cross` side, `(1, 1)` at the end and `-cross` side.
+    const along = uv().x.mul(2).sub(1);
+    const across = float(1).sub(uv().y.mul(2));
+
+    material.positionNode = center
+      .add(direction.mul(along.mul(width)))
+      .add(side.mul(across.mul(width)));
+  } else {
+    const spinAngle = records.element(offset.add(8));
+    const half = size.mul(0.5);
+    // The camera's right and up axes in the world: its world matrix applied to (1, 0, 0) and (0, 1, 0).
+    const right = cameraWorldMatrix.mul(vec4(1, 0, 0, 0)).xyz;
+    const up = cameraWorldMatrix.mul(vec4(0, 1, 0, 0)).xyz;
+    const corner = positionGeometry.xy;
+    const spun = vec2(
+      cos(spinAngle).mul(corner.x).sub(sin(spinAngle).mul(corner.y)),
+      sin(spinAngle).mul(corner.x).add(cos(spinAngle).mul(corner.y))
+    );
+
+    material.positionNode = center
+      .add(right.mul(spun.x.mul(half)))
+      .add(up.mul(spun.y.mul(half)));
+  }
+
+  material.colorNode = vec4(
+    sRGBTransferEOTF(sample.rgb.mul(tint.rgb)) as Node<'vec3'>,
+    sample.a.mul(tint.a)
+  );
+  material.transparent = true;
+  material.depthWrite = false;
+  material.depthTest = true;
+  material.side = DoubleSide;
+  material.fog = false;
+  material.toneMapped = false;
+  if (useInverseAlpha) {
+    material.blending = CustomBlending;
+    material.blendSrc = SrcAlphaFactor;
+    material.blendDst = OneMinusSrcAlphaFactor;
+  } else {
+    material.blending = AdditiveBlending;
+  }
+
+  const mesh = new Mesh(geometry, material);
+
+  mesh.name = `particles:${name}`;
+  mesh.frustumCulled = false;
+  mesh.renderOrder = renderOrder;
+
+  let cursor = 0;
+  let drawn = 0;
+
+  /** Starts a new emitter in the next slot (`new ParticleEmitter`); a full set reuses the oldest. */
+  const begin = () => {
+    const slot = cursor;
+
+    cursor = (cursor + 1) % slots;
+    rule.restart(slot);
+
+    return slot;
+  };
+
+  /** Copies the Rust records once; the vertex shader maps Torque `(x, y, z)` to scene `(x, z, -y)`. */
+  const upload = () => {
+    const found = oriented ? rule.orientedRecords() : rule.records();
+    const count = Math.min(capacity, Math.floor(found.length / stride));
+
+    if (count === 0 && drawn === 0) {
+      return 0;
+    }
+
+    recordArray.set(
+      found.length <= recordArray.length
+        ? found
+        : found.subarray(0, recordArray.length)
+    );
+    geometry.instanceCount = count;
+    recordsBuffer.needsUpdate = true;
+    drawn = count;
+
+    return count;
+  };
+
+  /** Forgets every particle and restarts the emitters. */
+  const reset = () => {
+    rule.reset();
+    cursor = 0;
+    geometry.instanceCount = 0;
+    drawn = 0;
+  };
+
+  /** Frees the geometry, the material and the Rust emitters; the texture belongs to the loader. */
+  const dispose = () => {
+    geometry.dispose();
+    material.dispose();
+    rule.dispose();
+  };
+
+  return {
+    begin,
+    /** How many particles the last upload drew. */
+    count: () => drawn,
+    dispose,
+    mesh,
+    reset,
+    rule,
+    upload
+  };
+};
+
+/** The layer made by {@link createParticleLayer}. */
+export type ParticleLayer = ReturnType<typeof createParticleLayer>;

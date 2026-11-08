@@ -127,6 +127,9 @@ export type ParticlesInput = {
 /** Floats of one particle record: position (3), size, colour (4), spin radians. */
 export const PARTICLE_RECORD_FLOATS = 9;
 
+/** Floats of one oriented particle record: position (3), size, colour (4), velocity (3) (`ORIENTED_FLOATS`, `particles.rs`). */
+export const ORIENTED_RECORD_FLOATS = 11;
+
 /** Bytes of one flare key string in the encoded datablock: a count word and sixteen bytes. */
 const FLARE_KEYS_BYTES = 20;
 
@@ -446,6 +449,25 @@ export const loadMovieWasm = async (bytes: BufferSource) => {
         advance: (ms: number) => {
           run('botzin_particles_advance', handle, ms);
         },
+        /**
+         * Emits `count` particles at once from `slot` in the hemisphere of `radius` above `normal`
+         * (`ParticleEmitter::emitParticles(center, normal, radius, velocity, count)`, `particleEngine.cc:1317`).
+         */
+        burst: (
+          slot: number,
+          center: readonly [number, number, number],
+          normal: readonly [number, number, number],
+          radius: number,
+          velocity: readonly [number, number, number],
+          count: number
+        ) => {
+          const block = emitView(emitInput, 9);
+
+          block.set(center, 0);
+          block.set(normal, 3);
+          block.set(velocity, 6);
+          run('botzin_particles_burst', handle, slot, count, radius);
+        },
         /** Releases the Rust emitters. */
         dispose: () => {
           if (!freed) {
@@ -469,6 +491,18 @@ export const loadMovieWasm = async (bytes: BufferSource) => {
           run('botzin_particles_emit', handle, slot, ms);
         },
         /**
+         * The live particles as oriented records of {@link ORIENTED_RECORD_FLOATS} floats (an `orientParticles`
+         * emitter's), valid until the next call.
+         */
+        orientedRecords: () => {
+          const count = must('botzin_particles_render_oriented', handle);
+
+          return outputView(
+            must('botzin_particles_output', handle),
+            count * ORIENTED_RECORD_FLOATS
+          );
+        },
+        /**
          * The live particles as records of {@link PARTICLE_RECORD_FLOATS} floats, valid until the next call: a view into
          * the module's memory, so nothing is copied.
          */
@@ -483,6 +517,10 @@ export const loadMovieWasm = async (bytes: BufferSource) => {
         /** Forgets every particle and restarts the emitters and the generator. */
         reset: () => {
           run('botzin_particles_reset', handle);
+        },
+        /** Starts a new emitter in `slot` (`new ParticleEmitter`), dropping the one it replaces. */
+        restart: (slot: number) => {
+          run('botzin_particles_restart', handle, slot);
         }
       };
     } catch (error: unknown) {

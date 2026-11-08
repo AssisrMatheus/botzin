@@ -28,7 +28,9 @@ import { createSocket } from 'node:dgram';
 // T-136: `preview` is the production build (no handle); `debug` is the `build:debug` output, which runs the handle checks.
 // `--mode levers` runs the T-137 lever oracle (`levers.ts`): the bundle grep with its positive control, the production
 // preview, the debug build and the dev server, by `eval` only.
-// Usage: bun run e2e/run.ts [--mode preview|debug|dev|both|net|relay|inspector|levers|mvp] [--browser PATH] [--shot DIR]
+// `--mode effects` runs only the T-150 effects checks (`effects.ts`) against the dev server, for quick reruns; the full `dev`
+// pass includes them too.
+// Usage: bun run e2e/run.ts [--mode preview|debug|dev|both|net|relay|inspector|levers|mvp|effects] [--browser PATH] [--shot DIR]
 import { existsSync } from 'node:fs';
 import { resolve as resolvePath } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -40,6 +42,7 @@ import { audioChecks } from './audio.ts';
 import { createBrowser } from './browser.ts';
 import { cameraFollowChecks } from './camera-follow.ts';
 import { cameraChecks, cameraProductionChecks } from './camera.ts';
+import { effectsChecks } from './effects.ts';
 import {
   inspectorChecks,
   inspectorDefaultChecks,
@@ -874,6 +877,20 @@ const runMode = async (mode: 'debug' | 'dev' | 'preview') => {
           } finally {
             await audioBrowser.run(['close']).catch(() => undefined);
           }
+
+          // T-150: SingleCannon's projectile, explosion, debris and pools, in a session of its own.
+          const effectsBrowser = createBrowser({
+            launchArgs:
+              executablePath === undefined
+                ? []
+                : ['--executable-path', executablePath]
+          });
+
+          try {
+            checks.push(...(await effectsChecks(effectsBrowser, server.url)));
+          } finally {
+            await effectsBrowser.run(['close']).catch(() => undefined);
+          }
         }
 
         return checks;
@@ -1217,6 +1234,32 @@ const main = async () => {
         lines: checks.map(
           (check) =>
             `${check.ok ? 'ok  ' : 'FAIL'} [inspector] ${check.name}: ${check.detail}`
+        ),
+        ok: checks.every((check) => check.ok)
+      };
+    } finally {
+      await browser.run(['close']).catch(() => undefined);
+      server.stop();
+    }
+  }
+
+  if (requested === 'effects') {
+    const server = await startServer('dev');
+    const executablePath = arg('browser') ?? process.env.BOTZIN_CHROMIUM;
+    const browser = createBrowser({
+      launchArgs:
+        executablePath === undefined
+          ? []
+          : ['--executable-path', executablePath]
+    });
+
+    try {
+      const checks = await effectsChecks(browser, server.url);
+
+      return {
+        lines: checks.map(
+          (check) =>
+            `${check.ok ? 'ok  ' : 'FAIL'} [effects] ${check.name}: ${check.detail}`
         ),
         ok: checks.every((check) => check.ok)
       };

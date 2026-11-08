@@ -366,6 +366,16 @@
               "type": "string",
               "const": "explosion"
             },
+            "normal": {
+              "description": "The hit surface's normal, which `Projectile::explode` hands the client's `Explosion` as its axis (T-150).",
+              "type": "array",
+              "items": {
+                "type": "number",
+                "format": "float"
+              },
+              "maxItems": 3,
+              "minItems": 3
+            },
             "position": {
               "description": "Where.",
               "type": "array",
@@ -382,7 +392,29 @@
             }
           },
           "additionalProperties": false,
-          "required": ["kind", "position", "weaponId"]
+          "required": ["kind", "normal", "position", "weaponId"]
+        },
+        {
+          "description": "`Weapon::onUse` mounted a weapon that was not mounted and played `WeaponUseSound` (T-150).",
+          "type": "object",
+          "properties": {
+            "botId": {
+              "description": "Bot that mounted it.",
+              "type": "integer",
+              "format": "uint32",
+              "minimum": 0
+            },
+            "kind": {
+              "type": "string",
+              "const": "weaponEquipped"
+            },
+            "weaponId": {
+              "description": "Weapon key.",
+              "type": "string"
+            }
+          },
+          "additionalProperties": false,
+          "required": ["kind", "botId", "weaponId"]
         },
         {
           "description": "A bot took damage.",

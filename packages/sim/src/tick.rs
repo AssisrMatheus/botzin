@@ -480,6 +480,7 @@ pub fn tick_with(
         match event.kind {
             TickEventKind::Game(
                 botzin_game_schema::snapshot::GameEvent::ShotFired { weapon_id, .. }
+                | botzin_game_schema::snapshot::GameEvent::WeaponEquipped { weapon_id, .. }
                 | botzin_game_schema::snapshot::GameEvent::Explosion { weapon_id, .. },
             ) => {
                 recycle_string(strings, weapon_id);

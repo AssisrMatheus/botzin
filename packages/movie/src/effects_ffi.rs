@@ -19,7 +19,7 @@
 use core::ffi::c_void;
 
 use crate::flare::{Channel, Flare, FlareConfig, MAX_KEYS};
-use crate::particles::{Effects, EmitterData, ParticleData, RENDER_FLOATS};
+use crate::particles::{Effects, EmitterData, ORIENTED_FLOATS, ParticleData, RENDER_FLOATS};
 
 /// Floats the shell writes before a particle emission: point (3), axis (3) and velocity (3).
 const EMIT_FLOATS: usize = 9;
@@ -322,6 +322,55 @@ pub unsafe extern "C" fn botzin_particles_emit(handle: *mut c_void, slot: u32, m
     }
 }
 
+/// Starts a new emitter in `slot` (`new ParticleEmitter`), dropping the particles of the one it replaces.
+///
+/// # Safety
+/// `handle` must be null or a live pointer from [`botzin_particles_create`] not used on another thread.
+#[expect(
+    unsafe_code,
+    reason = "stable export and handle access at the FFI boundary"
+)]
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn botzin_particles_restart(handle: *mut c_void, slot: u32) {
+    // SAFETY: forwarded from this function's contract.
+    if let Some(handle) = unsafe { handle.cast::<ParticleHandle>().as_mut() } {
+        handle
+            .effects
+            .restart(usize::try_from(slot).unwrap_or(usize::MAX));
+    }
+}
+
+/// Emits `count` particles at once from `slot` (`ParticleEmitter::emitParticles(center, normal, radius, velocity, count)`),
+/// reading the centre, the normal and the velocity from the input block (the axis slot holds the normal).
+///
+/// # Safety
+/// `handle` must be null or a live pointer from [`botzin_particles_create`] not used on another thread.
+#[expect(
+    unsafe_code,
+    reason = "stable export and handle access at the FFI boundary"
+)]
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn botzin_particles_burst(
+    handle: *mut c_void,
+    slot: u32,
+    count: u32,
+    radius: f32,
+) {
+    // SAFETY: forwarded from this function's contract.
+    if let Some(handle) = unsafe { handle.cast::<ParticleHandle>().as_mut() } {
+        let [px, py, pz, nx, ny, nz, vx, vy, vz] = handle.input;
+
+        handle.effects.emit_burst(
+            usize::try_from(slot).unwrap_or(usize::MAX),
+            [px, py, pz],
+            [nx, ny, nz],
+            radius,
+            [vx, vy, vz],
+            count,
+        );
+    }
+}
+
 /// Ages and moves every particle by `ms` milliseconds (`ParticleEmitter::advanceTime`).
 ///
 /// # Safety
@@ -372,6 +421,26 @@ pub unsafe extern "C" fn botzin_particles_render(handle: *mut c_void) -> u32 {
     handle.effects.render_into(&mut handle.output);
 
     u32::try_from(handle.output.len() / RENDER_FLOATS).unwrap_or(0)
+}
+
+/// Writes the live particles as oriented records (eleven floats: position, size, colour, velocity) to the output block
+/// and returns how many it holds. Zero for a null handle.
+///
+/// # Safety
+/// `handle` must be null or a live pointer from [`botzin_particles_create`] not used on another thread.
+#[expect(
+    unsafe_code,
+    reason = "stable export and handle access at the FFI boundary"
+)]
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn botzin_particles_render_oriented(handle: *mut c_void) -> u32 {
+    // SAFETY: forwarded from this function's contract.
+    let Some(handle) = (unsafe { handle.cast::<ParticleHandle>().as_mut() }) else {
+        return 0;
+    };
+    handle.effects.render_oriented_into(&mut handle.output);
+
+    u32::try_from(handle.output.len() / ORIENTED_FLOATS).unwrap_or(0)
 }
 
 /// The pointer to the records [`botzin_particles_render`] wrote, valid until the next render or free; null for a null

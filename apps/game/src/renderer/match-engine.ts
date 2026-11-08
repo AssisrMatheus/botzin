@@ -38,6 +38,11 @@ import type { GameBus } from '../shell/game-bus.ts';
 import { createMatchAudio } from '../audio/match-audio.ts';
 import { DEBUG_BUILD } from '../debug/debug-build.ts';
 import {
+  EFFECT_WEAPON,
+  loadSingleCannonEffects,
+  type SingleCannonEffects
+} from '../effects/singlecannon-effects.ts';
+import {
   type CameraPose,
   createCameraRig,
   orbitPose,
@@ -547,6 +552,8 @@ export const createMatchEngine = async ({
     holder: Group;
     /** A field item's `ambient` thread (T-145), set once its shape has loaded. */
     mixer?: AnimationMixer;
+    /** A projectile's shape from the effects (T-150), released with the entity. */
+    shape?: NonNullable<ReturnType<SingleCannonEffects['acquireProjectile']>>;
   };
   const entities = new Map<number, EntityObject>();
   // The field-item shape (T-145), loaded on the first item: a model, or null once the dev server had no file for it.
@@ -657,6 +664,27 @@ export const createMatchEngine = async ({
       ) ?? -1
   };
 
+  // SingleCannon's projectile, explosion, debris, splash and shake (T-150). Optional: a checkout without the converted
+  // shapes and particle textures keeps the plain projectile ball and no explosion.
+  const loadedEffects = await loadSingleCannonEffects({
+    castRay: rayCast,
+    ktx,
+    lighting,
+    wasm: sceneObjects.wasm
+  }).catch((error: unknown) =>
+    error instanceof Error ? error : new MatchStartError(String(error))
+  );
+  const effects: SingleCannonEffects | undefined =
+    loadedEffects instanceof Error ? undefined : loadedEffects;
+
+  if (loadedEffects instanceof Error) {
+    log.warn('SingleCannon effects not loaded', {
+      message: loadedEffects.message
+    });
+  } else {
+    scene.add(loadedEffects.group);
+  }
+
   /** What the rig reads of a snapshot: the followed entity and, for a bot, its aim elevation. */
   const rigTarget = (snapshot: RenderSnapshot) => {
     const id = snapshot.camera.follow;
@@ -726,6 +754,7 @@ export const createMatchEngine = async ({
   /** Sends a tick's report to the HUD through the bus, and its events to the log and the test seam. */
   const onTick = (report: TickReport) => {
     sound.handleTick(report);
+    effects?.onTick(report.snapshot, report.events);
     bus.dispatch({
       match: toMatchHud(report, bus.getState().match),
       type: 'match/update'
@@ -777,11 +806,13 @@ export const createMatchEngine = async ({
     session = undefined;
     driver = undefined;
 
-    for (const { holder } of entities.values()) {
+    for (const { holder, shape } of entities.values()) {
+      shape?.release();
       holder.removeFromParent();
     }
 
     entities.clear();
+    effects?.reset();
     labels.dispose();
     plates.dispose();
   };
@@ -888,14 +919,21 @@ export const createMatchEngine = async ({
 
     if (entity.kind === 'projectile') {
       const holder = new Group();
+      // SingleCannon's own shape (`projectile.dts`, T-150); another weapon, or no effects, keeps the plain ball.
+      const shape =
+        effects !== undefined && entity.defId === EFFECT_WEAPON
+          ? effects.acquireProjectile()
+          : undefined;
 
-      holder.add(new Mesh(projectileGeometry, projectileMaterial));
+      if (shape === undefined) {
+        holder.add(new Mesh(projectileGeometry, projectileMaterial));
+      }
       // `Projectile::renderObject` fogs the shape by its origin's distance (`bin:0x4b3be0`, `world-fog-shapes.ts`).
       markFogOrigin(holder);
       scene.add(holder);
       lighting.register(holder, { cast: true, receive: false });
 
-      return { holder };
+      return shape === undefined ? { holder } : { holder, shape };
     }
 
     const bot = botModel.create();
@@ -975,6 +1013,16 @@ export const createMatchEngine = async ({
 
       object.holder.position.set(x, y, z);
       object.holder.rotation.y = pose.yaw;
+      if (object.shape !== undefined) {
+        // `createOrientFromDir(velocity)`: the shape flies nose first (`Projectile::interpolateTick`).
+        const flat = Math.cos(pose.pitch);
+
+        object.shape.place(pose.position, [
+          -Math.sin(pose.yaw) * flat,
+          Math.cos(pose.yaw) * flat,
+          Math.sin(pose.pitch)
+        ]);
+      }
       object.animator?.sync(
         entity,
         pose.pitch,
@@ -1013,6 +1061,7 @@ export const createMatchEngine = async ({
 
     for (const [id, object] of entities) {
       if (!present.has(id)) {
+        object.shape?.release();
         object.holder.removeFromParent();
         labels.remove(`bot-${String(id)}`);
         plates.remove(`bot-${String(id)}`);
@@ -1144,6 +1193,12 @@ export const createMatchEngine = async ({
     }
 
     placeCamera(cameraPose);
+
+    // An explosion shakes the control object's render transform only in first person (`Player::interpolateTick`,
+    // `player.cc:1176`: `connection->isFirstPerson()`, `mCameraPos == 0`), so a chase camera does not shake.
+    if (target.kind === 'bot' && rig.pos() === 0) {
+      effects?.applyShake(camera);
+    }
   };
 
   /** Sets or clears the frozen dev camera from its parameter text; a bad text is returned and changes nothing. */
@@ -1235,6 +1290,7 @@ export const createMatchEngine = async ({
   /** Draws the latest snapshot: place the objects, frame the camera, scale the labels, render. */
   const draw = (snapshot: RenderSnapshot) => {
     place(snapshot);
+    effects?.render();
     frameCamera(snapshot);
     const detailHeight =
       viewport.deviceWidth > 0
@@ -1337,6 +1393,8 @@ export const createMatchEngine = async ({
         animator?.update(delta / 1000);
         mixer?.update(delta / 1000);
       }
+
+      effects?.advance(delta);
     }
 
     if (debugPerformance) {
@@ -1654,6 +1712,7 @@ export const createMatchEngine = async ({
     lighting.dispose();
     environment.dispose();
     sceneObjects.dispose();
+    effects?.dispose();
     terrainLightmap.dispose();
     detailTexture.dispose();
     ktx.dispose();
@@ -1845,6 +1904,8 @@ export const createMatchEngine = async ({
         // In slices the loop accepts, as that many frames would: one frame never runs more than a few ticks.
         for (let left = milliseconds; left > 0; left -= MAX_FRAME_MS) {
           advance(Math.min(left, MAX_FRAME_MS));
+          // The effects age with the same slices, as a frame would age them (T-150).
+          effects?.advance(Math.min(left, MAX_FRAME_MS));
         }
 
         // No draw here: the animation loop draws the latest snapshot on the next frame (a test that steps thousands of
@@ -1929,6 +1990,8 @@ export const createMatchEngine = async ({
           .filter(([, object]) => object.animator !== undefined)
           .map(([id, object]) => ({ id, ...object.animator?.active() }));
       },
+      /** SingleCannon's effects as drawn now: visible meshes of each kind and the live pools (T-150); `null` without them. */
+      effects: () => effects?.describe() ?? null,
       /** Points the camera at one entity until cleared with `null`. */
       focus: (id: null | number) => {
         focus = id;
@@ -2172,6 +2235,7 @@ export const createMatchEngine = async ({
      */
     resources: () => ({
       calls: renderer.info.render.drawCalls,
+      effects: effects?.stats() ?? null,
       entities: entities.size,
       geometries: renderer.info.memory.geometries,
       sceneChildren: scene.children.length,

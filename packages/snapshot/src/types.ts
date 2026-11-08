@@ -54,6 +54,12 @@ export type EventView = {
 /** Effects and messages, tagged by `kind`. */
 export type GameEvent =
   | {
+      /** `Weapon::onUse` mounted a weapon that was not mounted (`weapon.cs:51-53`). */
+      readonly botId: number;
+      readonly kind: 'weaponEquipped';
+      readonly weaponId: string;
+    }
+  | {
       readonly amount: number;
       readonly botId: number;
       readonly damageType: string;
@@ -83,6 +89,8 @@ export type GameEvent =
   | { readonly kind: 'clockWarning' }
   | {
       readonly kind: 'explosion';
+      /** The hit surface's normal, the explosion's axis (`Projectile::explode`'s `n`). */
+      readonly normal: Vec3;
       readonly position: Vec3;
       readonly weaponId: string;
     }

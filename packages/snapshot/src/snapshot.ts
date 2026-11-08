@@ -127,12 +127,13 @@ const shaped =
 const EVENT_SHAPES = {
   clockWarning: {},
   damaged: { amount: isNumber, botId: isNumber, damageType: isString },
-  explosion: { position: isVec3, weaponId: isString },
+  explosion: { normal: isVec3, position: isVec3, weaponId: isString },
   gameOver: { winnerTeam: isNumber },
   killed: { botId: isNumber, killerClient: orNull(isNumber) },
   shotFired: { botId: isNumber, weaponId: isString },
   spawned: { botId: isNumber, position: isVec3 },
   turnStarted: { clientId: isNumber, turnNum: isNumber, turnTimeMs: isNumber },
+  weaponEquipped: { botId: isNumber, weaponId: isString },
   windChanged: { speed: isNumber }
 } as const satisfies Record<GameEvent['kind'], Readonly<Record<string, Check>>>;
 

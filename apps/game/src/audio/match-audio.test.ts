@@ -286,10 +286,16 @@ describe('createMatchAudio', () => {
         [
           {
             kind: 'explosion',
+            normal: [0, 0, 1],
             position: [100, 0, 0],
             weaponId: 'SingleCannon'
           },
-          { kind: 'explosion', position: [10, 0, 0], weaponId: 'SingleCannon' }
+          {
+            kind: 'explosion',
+            normal: [0, 0, 1],
+            position: [10, 0, 0],
+            weaponId: 'SingleCannon'
+          }
         ],
         1,
         [bot(1, [0, 0, 0])]
@@ -353,6 +359,32 @@ describe('createMatchAudio', () => {
     );
     await Bun.sleep(5);
     expect(fake.started).toHaveLength(0);
+  });
+
+  test('T-150: a weapon mounted by `Weapon::onUse` plays weapon_switch through a PannerNode at the bot, AudioClose3d', async () => {
+    const { audio, fake, settle, target } = setup();
+
+    target.dispatchEvent(new Event('keydown'));
+    audio.handleTick(
+      report(
+        [{ botId: 1, kind: 'weaponEquipped', weaponId: 'SingleCannon' }],
+        1,
+        [bot(1, [3, 4, 5])]
+      )
+    );
+    await settle();
+
+    expect(fake.started).toHaveLength(1);
+    expect(fake.started[0]?.buffer).toEqual({
+      bytes: '/s/weapons/weapon_switch.ogg'.length
+    });
+    expect(fake.started[0]?.panner).toEqual({
+      maxDistance: 30,
+      model: 'inverse',
+      position: [3, 5, -4],
+      refDistance: 10,
+      rolloff: 1
+    });
   });
 
   test('dispose closes the context and drops sounds still loading', async () => {
