@@ -67,7 +67,8 @@ export const installLevers = async ({
       collisionAdjust: cell(cameraParams, 'collisionAdjust'),
       headDecay: cell(cameraParams, 'headDecay'),
       orbitMaxDist: cell(cameraParams, 'orbitMaxDist'),
-      orbitMinDist: cell(cameraParams, 'orbitMinDist')
+      orbitMinDist: cell(cameraParams, 'orbitMinDist'),
+      orbitRotPitch: cell(cameraParams, 'orbitRotPitch')
     }),
     // T-150: SingleCannon's effects; the effects read `effectsParams` each frame.
     registry.bind(effectsLevers, {

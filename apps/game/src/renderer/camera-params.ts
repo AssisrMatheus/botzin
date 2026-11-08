@@ -38,6 +38,10 @@ export const cameraLevers = defineLevers(
     orbitMinDist: {
       cite: 'script:base/server/weapons/singlecannon.cs:111 "cameraMinDist"',
       number: [2, 0, 30, 1]
+    },
+    orbitRotPitch: {
+      cite: 'script:base/server/weapons/singlecannon.cs:112 "cameraRotOffset" 0.2 (pitch; bin:0x47a473 adds datablock+0x94 to the orbit pitch)',
+      number: [0.2, -1, 1, 0.05]
     }
   },
   { scope: 'presentation', source: 'apps/game/src/renderer/camera-params.ts' }

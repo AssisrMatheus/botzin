@@ -18,6 +18,7 @@ export type CameraParams = {
   readonly headDecay: number;
   readonly orbitMaxDist: number;
   readonly orbitMinDist: number;
+  readonly orbitRotPitch: number;
 };
 
 /** The pull-in ray: the fraction of `from -> to` at the first surface (`-1` for none), and a normal component. */
@@ -167,6 +168,15 @@ export const orbitPose = (
   return out;
 };
 
+/** What the match camera frames. */
+export type CameraMode =
+  /** The own-turn chase camera on a bot (`ShapeBase::getCameraTransform`). */
+  | 'bot'
+  /** `setOrbitMode(object, ...)` on the flying projectile (`weapon.cs:172` hand-over). */
+  | 'object'
+  /** `setOrbitMode(0, transform, ...)` at the point the projectile was removed (`weapon.cs:224`). */
+  | 'point';
+
 /** What the rig reads of a snapshot each tick. */
 export type RigTarget = {
   /** The followed entity's id, or `null`. */
@@ -175,6 +185,51 @@ export type RigTarget = {
   readonly kind: 'bot' | 'other';
   /** A bot's aim elevation (`Pose.pitch`), radians. */
   readonly pitch: number;
+  /** Where an orbit starts; level and facing +Y when absent. */
+  readonly start?: { readonly elevation: number; readonly yaw: number };
+};
+
+/** Turn phases in which the camera still holds the impact point: from the shot to `nextTurn` (`game.cs:195`). */
+const HOLD_PHASES: ReadonlySet<string> = new Set(['ending', 'flying']);
+
+/**
+ * The camera's mode over a shot, from the sim's own state only (so both peers agree): the followed projectile is
+ * `object`; once it is removed (`ProjectileData::onRemove`, `weapon.cs:224`) the camera stays `point` at its last
+ * place while the turn is `flying` or `ending` (`processStageEnd` does not refocus the bot while the camera is the
+ * control object, `game.cs:348`); `nextTurn` (phase `starting`, `controlPlayer` -> `controlObject`, `game.cs:1040`)
+ * returns it to the bot.
+ */
+export const createCameraDirector = () => {
+  let mode: CameraMode = 'bot';
+  let heldId = -1;
+  const center: Vec3 = [0, 0, 0];
+
+  return {
+    /** The held projectile's last place (Torque coordinates). */
+    center,
+    /** The held projectile's id, `-1` for none. */
+    heldId: () => heldId,
+    /** Records the followed projectile's place this frame (Torque coordinates). */
+    remember: (x: number, y: number, z: number) => {
+      center[0] = x;
+      center[1] = y;
+      center[2] = z;
+    },
+    /** The mode for what the snapshot follows (`projectileId` is `-1` when it follows a bot). */
+    update: (projectileId: number, phase: string): CameraMode => {
+      if (projectileId >= 0) {
+        mode = 'object';
+        heldId = projectileId;
+      } else if (mode !== 'bot' && HOLD_PHASES.has(phase)) {
+        mode = 'point';
+      } else {
+        mode = 'bot';
+        heldId = -1;
+      }
+
+      return mode;
+    }
+  };
 };
 
 /** Creates the camera state: the head, the orbit angles and the third-person fraction. */
@@ -203,9 +258,9 @@ export const createCameraRig = (params: CameraParams) => {
     if (target.kind === 'other') {
       if (orbiting !== target.id) {
         orbiting = target.id;
-        // HYPOTHESIS: a projectile's transform has no rotation (stock `Projectile`), so the orbit starts facing +Y level.
-        orbit.yaw = 0;
-        orbit.elevation = 0;
+        // The camera starts along the projectile's own orientation (`docs/research/camera.md` "After the impact").
+        orbit.yaw = target.start?.yaw ?? 0;
+        orbit.elevation = target.start?.elevation ?? 0;
       }
       orbit.yaw -= look.yaw;
       orbit.elevation = clamp(orbit.elevation - look.pitch, ORBIT_MAX_PITCH);

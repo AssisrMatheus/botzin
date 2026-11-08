@@ -4,6 +4,7 @@ import { describe, expect, test } from 'bun:test';
 import {
   type CameraParams,
   type CameraPose,
+  createCameraDirector,
   createCameraRig,
   LOOK_LIMIT,
   MAX_FREELOOK,
@@ -21,7 +22,8 @@ const params: CameraParams = {
   collisionAdjust: 0.1,
   headDecay: 0.5,
   orbitMaxDist: 18,
-  orbitMinDist: 2
+  orbitMinDist: 2,
+  orbitRotPitch: 0.2
 };
 
 /** A ray that never hits. */
@@ -239,5 +241,56 @@ describe('look routing', () => {
     expect(rig.advance(0.05, true)).toBeCloseTo(0.5);
     expect(rig.advance(1, true)).toBe(0);
     expect(rig.advance(0.02, false)).toBeCloseTo(0.2);
+  });
+});
+
+describe('the camera over one shot (T-167)', () => {
+  test('bot, then the projectile, then its impact point until nextTurn, then the bot', () => {
+    const director = createCameraDirector();
+    // [projectile followed (-1 none), phase, expected mode]: `weapon.cs:172` hands over after 800 ms, `weapon.cs:224`
+    // holds the point after the removal through `endTurn` (+ endTurnTime) and `nextTurn` (+ turnEnd), `game.cs:195`.
+    const steps = [
+      [-1, 'active', 'bot'],
+      [-1, 'releasing', 'bot'],
+      [-1, 'flying', 'bot'],
+      [7, 'flying', 'object'],
+      [7, 'flying', 'object'],
+      [-1, 'flying', 'point'],
+      [-1, 'ending', 'point'],
+      [-1, 'ending', 'point'],
+      [-1, 'starting', 'bot'],
+      [-1, 'active', 'bot']
+    ] as const;
+
+    for (const [projectile, phase, mode] of steps) {
+      expect(director.update(projectile, phase)).toBe(mode);
+    }
+  });
+
+  test('the point keeps the last place of the projectile and the hold ends with the match', () => {
+    const director = createCameraDirector();
+
+    director.update(3, 'flying');
+    director.remember(10, 20, 30);
+    expect(director.update(-1, 'flying')).toBe('point');
+    expect(director.center).toEqual([10, 20, 30]);
+    expect(director.heldId()).toBe(3);
+    expect(director.update(-1, 'over')).toBe('bot');
+    expect(director.heldId()).toBe(-1);
+  });
+
+  test('an orbit starts along the target start angles and keeps them across the hold', () => {
+    const rig = createCameraRig(params);
+    const target = {
+      id: 4,
+      kind: 'other',
+      pitch: 0,
+      start: { elevation: -0.6, yaw: 1.2 }
+    } as const;
+
+    rig.route(target, { pitch: 0, yaw: 0 }, false);
+    expect(rig.orbit).toEqual({ elevation: -0.6, yaw: 1.2 });
+    rig.route(target, { pitch: 0.1, yaw: 0 }, false);
+    expect(rig.orbit.elevation).toBeCloseTo(-0.7);
   });
 });

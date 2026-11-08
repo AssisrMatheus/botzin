@@ -45,7 +45,9 @@ import {
   type SingleCannonEffects
 } from '../effects/singlecannon-effects.ts';
 import {
+  type CameraMode,
   type CameraPose,
+  createCameraDirector,
   createCameraRig,
   orbitPose,
   type RayCast,
@@ -802,19 +804,54 @@ export const createMatchEngine = async ({
     scene.add(aid.mesh);
   }
 
-  /** What the rig reads of a snapshot: the followed entity and, for a bot, its aim elevation. */
+  /** The camera's mode over a shot: bot, flying projectile, impact point (`createCameraDirector`, T-167). */
+  const director = createCameraDirector();
+  /** What the rig reads of a snapshot, refilled in place. */
+  const rigState = {
+    id: null as null | number,
+    kind: 'bot' as 'bot' | 'other',
+    mode: 'bot' as CameraMode,
+    pitch: 0,
+    start: { elevation: 0, yaw: 0 }
+  };
+
+  /**
+   * What the rig reads of a snapshot: the followed entity and, for a bot, its aim elevation. A projectile starts the
+   * orbit along its own orientation, pitched by `cameraRotOffset` (`bin:0x47a473`); after its removal the camera holds
+   * that point until the next turn (`createCameraDirector`).
+   */
   const rigTarget = (snapshot: RenderSnapshot) => {
     const id = snapshot.camera.follow;
     const entity =
       id === null
         ? undefined
         : snapshot.entities.find((candidate) => candidate.id === id);
+    const projectile = entity !== undefined && entity.kind !== 'bot';
+    const mode = director.update(
+      projectile && id !== null ? id : -1,
+      snapshot.hud.phase
+    );
 
-    return {
-      id,
-      kind: entity === undefined || entity.kind === 'bot' ? 'bot' : 'other',
-      pitch: entity?.curr.pitch ?? 0
-    } as const;
+    rigState.mode = mode;
+
+    if (mode === 'bot') {
+      rigState.id = id;
+      rigState.kind = 'bot';
+      rigState.pitch = entity?.curr.pitch ?? 0;
+
+      return rigState;
+    }
+
+    rigState.id = director.heldId();
+    rigState.kind = 'other';
+    rigState.pitch = 0;
+
+    if (entity !== undefined && projectile) {
+      rigState.start.yaw = entity.curr.yaw;
+      rigState.start.elevation = entity.curr.pitch - cameraParams.orbitRotPitch;
+    }
+
+    return rigState;
   };
 
   /** Mouse look of one tick: the head, the orbit angles, and what the simulation gets (`CameraRig.route`). */
@@ -1272,9 +1309,13 @@ export const createMatchEngine = async ({
       return;
     }
 
-    const holder = holderOf(focus ?? snapshot.camera.follow ?? -1);
+    const target = focus === null ? rigTarget(snapshot) : undefined;
+    const holder =
+      target?.mode === 'point'
+        ? undefined
+        : holderOf(focus ?? snapshot.camera.follow ?? -1);
 
-    if (holder === undefined) {
+    if (holder === undefined && target?.mode !== 'point') {
       return;
     }
 
@@ -1288,7 +1329,7 @@ export const createMatchEngine = async ({
       camera.updateProjectionMatrix();
     }
 
-    if (focus !== null) {
+    if (focus !== null && holder !== undefined) {
       camera.position.copy(holder.position).add(CAMERA_OFFSET);
       camera.lookAt(
         holder.position.x,
@@ -1299,9 +1340,11 @@ export const createMatchEngine = async ({
       return;
     }
 
-    const target = rigTarget(snapshot);
+    if (target === undefined) {
+      return;
+    }
 
-    if (target.kind === 'bot') {
+    if (target.kind === 'bot' && holder !== undefined) {
       holder.updateMatrixWorld(true);
       const eye = holder.getObjectByName('Eye') ?? holder;
 
@@ -1323,9 +1366,17 @@ export const createMatchEngine = async ({
       // `renderFirstPerson = "0"` (`player.cs:582`): the controlled bot is not drawn from its own eye.
       holder.visible &&= rig.pos() !== 0;
     } else {
-      centerTorque[0] = holder.position.x;
-      centerTorque[1] = -holder.position.z;
-      centerTorque[2] = holder.position.y;
+      if (target.mode === 'object' && holder !== undefined) {
+        director.remember(
+          holder.position.x,
+          -holder.position.z,
+          holder.position.y
+        );
+      }
+
+      centerTorque[0] = director.center[0];
+      centerTorque[1] = director.center[1];
+      centerTorque[2] = director.center[2];
       orbitInput.elevation = rig.orbit.elevation;
       orbitInput.yaw = rig.orbit.yaw;
       orbitPose(cameraParams, rayCast, cameraScratch, orbitInput, cameraPose);
