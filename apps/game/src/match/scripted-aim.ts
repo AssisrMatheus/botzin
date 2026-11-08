@@ -75,3 +75,107 @@ export const createAimer = () => {
     ]
   };
 };
+
+// The aid-guided aim (T-153 attempt 3). The trajectory aid (`GuiTrajectoryHud`, `packages/sim/src/trajectory.rs`, T-156)
+// traces the shell the bot would fire now, from the same muzzle, power, gravity, wind and drag as the shot itself
+// (`trajectory-flight.test.ts`: every sample lies on the flown path). The script reads it each tick of the charge, as a
+// player watches the dots: it turns until the predicted landing lies on the enemy's bearing and releases once the
+// landing reaches the enemy's range. It decides no rule: what it sends is Move yaw and the trigger.
+
+/** Floats per aid sample (`SAMPLE_FLOATS`, `packages/sim/src/trajectory.rs`). */
+const SAMPLE = 8;
+/** How far past the last sample the aid's path is followed in a straight line (a later sample is over 20 units on). */
+const TAIL = 25;
+
+/** The heading, in the sim's counter-clockwise convention (forward `(-sin yaw, cos yaw)`), from `from` towards `to`. */
+export const heading = (from: Vec3, to: Vec3) =>
+  Math.atan2(-(to[0] - from[0]), to[1] - from[1]);
+
+/**
+ * Where the aid's path (`count` samples of `path`) comes down through height `z`: the last descending crossing between
+ * two samples, else the straight tail past the last sample (up to [TAIL] units), else the last sample (the path ends on
+ * something higher). `null` when the path is empty.
+ */
+export const aidLanding = (
+  path: Float32Array,
+  count: number,
+  z: number
+): null | Vec3 => {
+  if (count <= 0) {
+    return null;
+  }
+
+  for (let index = count - 1; index > 0; index -= 1) {
+    const a = (index - 1) * SAMPLE;
+    const b = index * SAMPLE;
+    const za = path[a + 2] ?? 0;
+    const zb = path[b + 2] ?? 0;
+
+    if (za >= z && zb < z) {
+      const t = (za - z) / (za - zb);
+
+      return [
+        (path[a] ?? 0) + ((path[b] ?? 0) - (path[a] ?? 0)) * t,
+        (path[a + 1] ?? 0) + ((path[b + 1] ?? 0) - (path[a + 1] ?? 0)) * t,
+        z
+      ];
+    }
+  }
+
+  const last = (count - 1) * SAMPLE;
+  const point: Vec3 = [
+    path[last] ?? 0,
+    path[last + 1] ?? 0,
+    path[last + 2] ?? 0
+  ];
+  const down = path[last + 6] ?? 0;
+
+  if (point[2] >= z && down < 0) {
+    const along = (point[2] - z) / -down;
+
+    if (along <= TAIL) {
+      return [
+        point[0] + (path[last + 4] ?? 0) * along,
+        point[1] + (path[last + 5] ?? 0) * along,
+        z
+      ];
+    }
+  }
+
+  return point;
+};
+
+/**
+ * How a landing at `landing` misses `target` as seen from `shooter`: the Move yaw that turns the shot onto the target's
+ * bearing (the sim subtracts Move yaw from its heading, T-152), the miss across that bearing in metres, and how far
+ * past the target's range the landing lies (negative: short).
+ */
+export const steer = (shooter: Vec3, target: Vec3, landing: Vec3) => {
+  const error = wrapAngle(heading(shooter, target) - heading(shooter, landing));
+  const reach = groundRange(shooter, landing);
+
+  return {
+    across: reach * Math.sin(error),
+    along: reach * Math.cos(error) - groundRange(shooter, target),
+    yaw: -error
+  };
+};
+
+/** The part of an overshoot the next shot of the same bot releases earlier by. */
+export const OVERSHOOT_GAIN = 0.7;
+/** The miss across the bearing under which the script stops turning, in metres. */
+export const ACROSS_TOLERANCE = 1.5;
+/** Ticks the script waits for a turn it sent to show in the bot's heading (longer than any input delay seen). */
+export const TURN_WAIT_TICKS = 15;
+/** The longest charge before the script releases anyway, in ticks. */
+export const MAX_AID_HOLD_TICKS = 250;
+/** The turn clock left (ms) under which the script releases anyway, so the shot is not lost. */
+export const CLOCK_RESERVE_MS = 2000;
+/** Aid reads with a landing that does not move out before the script calls the charge stuck. */
+export const FLAT_TICKS = 3;
+/** How far short of the target a stuck landing must be for the script to raise the barrel, in metres. */
+export const SHORT_METRES = 20;
+/** The elevation step of a raise, radians (over a near slope or static, or past the range of a flat arc). */
+export const RAISE_STEP = 0.15;
+/** The highest elevation the script raises to, radians above level. */
+export const MAX_ELEVATION = 1.2;

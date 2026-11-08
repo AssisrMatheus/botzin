@@ -3,7 +3,7 @@
 - **Goal:** G2, G4
 - **Agent:** re-analyst
 - **Oracle:** PASS when `pnpm --filter @botzin/game test:e2e:mvp` reports 7/7 steps, run twice. Any change to `apps/game/e2e/mvp.ts` is made only after the orchestrator approves it in this file, because the evidence moved (T-141 HUD, T-144 rules, T-151/T-152 input) and not the game. `test:e2e` and `test:classic` 10/10 still pass, and so does the completion line.
-- **Attempts:** 2/3
+- **Attempts:** 3/3
 - **Depends on:** T-117, T-144, T-151, T-152
 
 ## Objective
@@ -15,7 +15,7 @@ The milestone run on 2026-11-07 (`work/milestone-mvp/e2e-mvp.log`, HEAD `efe5a40
 
 ## Done when
 
-- [ ] The oracle passes
+- [x] The oracle passes (`work/t-153/mvp-3.log`, `work/t-153/mvp-4.log`: 7/7 twice in a row)
 
 ## Notes / evidence
 
@@ -49,6 +49,22 @@ Proposed edits to `apps/game/e2e/mvp.ts` (a worker may not edit it; the orchestr
 
 - **Related (orchestrator, 2026-11-07):** Classic row 9 (restart memory) flaked in T-150, T-151 and T-155 (`work/t-155/classic-2.log`), which may share step 7's cause. Diagnose both together.
 
+### Attempt 3 proposals (worker, 2026-11-08): check lines that predate two bots per player
+
+The game follows the ported rules in each item below; each proposal names the `apps/game/e2e/mvp.ts` lines and the exact edit. Evidence runs: `work/t-153/probe-aid.ts` (headless, real `world_1` terrain and statics, 2 x 2 bots, both clients scripted) and `work/t-153/mvp-*.log`.
+
+4. **Step 3, sides by client (lines 471-476, 522-531).** `sides` is keyed by `shot.botId`. With two bots per client (T-159) and the new game's bots after `gameOver`, at least four bot ids fire (`work/t-162/new-mvp-1.log`: keys `1,2,3,4,30`), so `shooters.length === 2` can never hold, whatever the aim. Edit: key by the client that fired, `const side = ownerOf.get(shot.botId ?? -1) ?? -1;` used in `sides.get(side)` / `sides.set(side, observed)`, and count as a hit only damage to a bot of the other client: `const hits = damages.filter((event) => ownerOf.get(event.event.botId as number) !== ownerOf.get(shot.botId ?? -1));` (a bot that never fired has no owner and counts as hit; a teammate hit no longer passes).
+5. **Step 5, bot count (line 618).** `(finalEntry?.b.length ?? 0) === 2` predates the approved four-bot match; edit to `=== 2 * BOTS_PER_PLAYER`.
+6. **Step 5, full health read at the new game's start (lines 601, 616-619).** The scripts keep firing in the new game (`ammo.initial` 5 per bot again, `content.mvp.json` `SingleCannon`), and its first shell lands about 800 ticks after `gameOver` (`work/t-153/probe-aid-d4.log`: `gameOver` 8342, new spawns +313, first `turnStarted` +500, first shot +639, its explosion and `damaged` +800), while `finalEntry` is read at `gameOver + 700 + 64` or a little later, a race (`new-mvp-1.log`: bot 30 at 77.47 after its own new-game shot at 32 380). Edit: read the respawn state at the new game's first turn, `const newTurn = events.find((event) => event.kind === 'turnStarted' && over !== undefined && event.tick > over.tick); const freshEntry = newTurn === undefined ? undefined : after(pa, newTurn.tick);` and use `freshEntry` in `respawned` (count and `alive`, health `>= 100`) and `cleared`; keep `finalEntry` in the detail text.
+7. **Step 5, tie winner (lines 608-615).** The original always names a winner: `checkGameState` breaks a score tie by kills, then team size, then `getRandom("1", "2")` (`script:base/server/game.cs:1277-1290`; ported in `score.rs:223-236`, `verdict_tie_break_chain`; `docs/research/match-rules.md` row 37). The check expects `undefined` on equal scores (`new-mvp-1.log`: 0-0, sim says 1). Edit: on equal team scores compare team kills (third column of `c`), then team sizes (clients per team, 1 and 1 here); when all are equal accept `1` or `2`: `const tieOk = winnerWant === undefined && (over?.event.winnerTeam === 1 || over?.event.winnerTeam === 2);` and step 5 passes on `over.event.winnerTeam === winnerWant || tieOk`, with `winnerWant` set from kills when the scores are equal.
+8. **Step 2, the turn the match ends in (lines 393-413).** When the clock ends the last turn and `checkGameState` finds the round limit passed, the next `turnStarted` is the new game's first, `delaysMs.end` later (`script:base/server/game.cs:1304 "schedule($Game::EndDelay, "0", "endMission")"`) plus the new mission's start, so the gap is 32 992 ms against 19 000 (`new-mvp-1.log`, turn 56). It is not a clock-passed turn of the same game. Edit: in `expired`, also return `[]` when `events.some((e) => e.kind === 'gameOver' && e.tick >= event.tick && e.tick < next.tick)`. With the aid-guided aim the match ends on a kill inside a turn with a shot, so this case only shows in a no-kill match.
+9. **Step 7, a field item in the count (lines 796-802).** `respawnItems` runs at the end of every turn while `$Game::NumItems < $Game::MaxItems` (`script:base/server/game.cs:339`, `:1534-1540`; `field_items.rs`), and a restart starts a fresh mission with none. `settle()` stops on wall-clock stability (`advance(1000)` plus the page's own real-time loop), so whether a turn end, and an item, falls inside a round's settle window is timing (`work/milestone-mvp/e2e-mvp-3.log`: 3 entities against 2; `new-mvp-1.log`: 4/4/4, passes). Edit: compare entities without field items, `entities - items` where `items` is `window.botzin.match.snapshot().entities.filter((e) => e.kind === 'item').length` read in `settle()` beside `resources()`.
+10. **Step 5, scores read before the deciding kill (line 602).** `beforeOver = at(pa, over.tick - 1)` reads the scoreboard one tick before `gameOver`, but a kill that ends the match is scored and judged in the same tick: `on_death` adds the score, then `checkGameState` runs at the end of the same death handler (`script:base/server/game.cs:982`, after the `incScore` calls at `:960-979`; `score.rs:146`). `work/t-153/mvp-1.log`: the kill at tick 8803 makes the scores `[[0,3,2],[1,0,1]]` (step 4 confirms) and `gameOver` names team 1 in the same tick, while the check reads `1/1` from tick 8802 and expects no winner. Edit: `const beforeOver = over === undefined ? undefined : at(pa, over.tick);` (the trace entry of the `gameOver` tick holds the scores the verdict saw, because `endMission` clears them only `delaysMs.end` later).
+
+**Expected result after edits 4 to 10:** run 1 (`work/t-153/mvp-1.log`) would pass steps 3 (every one of the four bots hit the other client's bots; 15 of 16 first-game shots damaged an enemy) and 5 (winner team 1 at 3-0, four bots alive at 100 after the end delay, scores cleared, HUD equal), so 7/7.
+
+**Orchestrator answer (2026-11-08): items 4 to 10 approved and made in `apps/game/e2e/mvp.ts`.** The evidence moved: two bots per client (T-159, `requirements.md` "Match size") makes step 3's per-bot sides and step 5's two-bot count wrong; the original always names a winner on a tie (`script:base/server/game.cs:1277-1290`, `score.rs:223-236`); the deciding kill is scored and judged in one tick (`game.cs:960-982`); the turn that `gameOver` falls in is followed by the new game's first turn (`game.cs:1304`); field items respawn at every turn end (`game.cs:339`, `:1534-1540`), so step 7 compares entities without them. Each edit carries a `T-153 (orchestrator-approved, 2026-11-08)` comment. Typecheck and lint pass.
+
 ## Attempt log
 
 ### Attempt 1 (re-analyst, 2026-11-07): diagnosis, no game change
@@ -66,3 +82,36 @@ Proposed edits to `apps/game/e2e/mvp.ts` (a worker may not edit it; the orchestr
 - **Headless evidence** (`work/t-153/probe-aim.log`, probe `work/t-153/t153_probe.rs.txt`, same algorithm in Rust over the browser's terrain and statics, seed `[2,3]`): bot 1 (client 1) takes `Damaged` from client 0's shots at ticks 2937 and 3947, bot 2 (client 0's) from client 1's shot at 3484, all by the third or fourth of the 5 shells. The match then ends by the round limit at tick 32 394, so the approved `PLAY_TIMEOUT_MS` raise is still needed. The probe is not in the tree.
 - **Tests:** `scripted-aim.test.ts` (aim signs, wrap, aimer maths and determinism, script look and learning, confirmed-only events, and a source scan that only `match-engine.ts` imports the scripted modules and `Game.tsx` loads the engine only under `import.meta.env.DEV`). The TS port is checked against the maths, not run against the sim; the browser MVP run is the first end-to-end check.
 - **Checks:** `pnpm --filter @botzin/game test` and the completion line pass (`work/t-153/completion.log`); `test:e2e` passed (`work/t-153/e2e.log`, includes the production checks). `test:classic` and `test:e2e:mvp` not run (orchestrator runs the mvp edits).
+
+### Attempt 3 (re-architect, 2026-11-08): aim by the trajectory aid; check edits 4 to 10
+
+- **Step 3 cause (game side, test driver):** the attempt-2 aimer was written for one bot per client. It aimed from the
+  first bot of the turn client's team, which is the wrong bot every other turn with two bots and `Tab`. It also shared
+  one learning state between both bots. Headless replay (`work/t-153/probe-aid.ts`: real `world_1` terrain and statics,
+  2 x 2 bots, both clients scripted, optional input delay) reproduced the browser's misses shot for shot.
+- **Fix:** `scripted-inputs.ts` and `scripted-aim.ts`. The shooter is the bot the camera follows (`render.rs` `camera`).
+  The target is the weakest live enemy, then the nearest. During the charge the script reads the trajectory aid's
+  path (`botzin_sim_trajectory`, `GuiTrajectoryHud`, T-156). That path lies on the flown path,
+  `trajectory-flight.test.ts`. The script turns until the predicted landing is on the target's bearing. It raises the
+  barrel when the landing stops short against a slope or static, and releases at the target's range minus an overshoot
+  learned per bot. It sends only Move yaw, pitch and the trigger, in the T-152 signs. It is still dev-only:
+  `match-engine.ts` passes the session's `trajectory`, in two small hunks.
+- **Headless evidence:** `probe-aid.ts` at delays 0, 4 and 8 and seeds `2,3`, `5,7`, `11,13` and `1,9`: 11 to 21
+  enemy hits, and at least one kill every time (`work/t-153/probe-aid-d4.log`, `probe-seed-*.txt`). The baseline
+  (old aimer) made 2 enemy hits in 20 shots, as the browser did. New Bun tests: `scripted-aim.test.ts` (aid geometry,
+  `turnBots`, the aid script's turn wait, release and raise) and `scripted-aim-flight.test.ts` (WASM, flat ground at
+  64: both clients hit an enemy and a bot dies).
+- **Steps 2, 5 and 7 (check):** items 4 to 10 under Questions. The orchestrator approved and made them on 2026-11-08.
+  No game rule changed.
+- **Milestone:** `mvp-1.log` (old check) 5/7: steps 3 and 5 failed only on the check lines of items 4, 5 and 10.
+  `mvp-2.log` (old check) 4/7: a 1-1 match that ended at the round limit. Items 7 and 8 cover it. `mvp-3.log` and
+  `mvp-4.log` (approved check) 7/7 and 7/7.
+- **Sim:** unchanged (no Rust edits; `GOLDEN_HASH_10000` untouched).
+- **Checks:** `test:classic` 10/10 (`work/t-153/classic-1.log`). `test:e2e` failed one row, the inspector's
+  interpolation frame hash (`work/t-153/e2e-3.log`); the page has no `aim`, so my code is not involved. It passed on a
+  rerun of the group (`work/t-153/e2e-inspector-rerun.log`). `pnpm test` passes (`work/t-153/test-3.log`), and so do
+  `format:check` and `typecheck`. `pnpm lint` fails only at `match-engine.ts:1195`, in another worker's uncommitted
+  nameplate edit (T-158, `object.plate`), not in a T-153 hunk (`work/t-153/completion-3.log`). Lint of
+  `src/match/**` passes.
+
+- **Orchestrator review of attempt 3 (2026-11-08): PASS, MVP stop condition 1 met.** Read `work/t-153/mvp-3.log` and `mvp-4.log`: 7/7 each, consecutive, both after the approved `mvp.ts` edits (15:43), four bots at the start of each page (`bots at the start [4,4] (want 4)`), three kills a run, hashes equal. Re-ran `pnpm --filter @botzin/game test` (516 pass). `classic-1.log` 10/10. `test:e2e`: one inspector interpolation row failed once and passed on rerun (`e2e-inspector-rerun.log`); the same row was intermittent in T-154's and T-164's runs and is outside the aim code. The `match-engine.ts` lint error at the time was T-158's unfinished nameplate edit, not a T-153 hunk; T-153 is committed with its two hunks only.

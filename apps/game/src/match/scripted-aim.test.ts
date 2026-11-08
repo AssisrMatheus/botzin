@@ -5,19 +5,35 @@ import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 import {
+  aidLanding,
   AIM_ELEVATION,
   aimDelta,
   createAimer,
+  FLAT_TICKS,
   groundRange,
+  heading,
   MAX_HOLD_TICKS,
+  RAISE_STEP,
+  steer,
+  TURN_WAIT_TICKS,
   wrapAngle
 } from './scripted-aim.ts';
-import { createFireScript } from './scripted-inputs.ts';
+import { createFireScript, turnBots } from './scripted-inputs.ts';
 
 /** A bot entity with the fields the script reads. */
-const bot = (team: number, x: number, y: number, yaw = 0, pitch = 0) =>
+const bot = (
+  team: number,
+  x: number,
+  y: number,
+  yaw = 0,
+  pitch = 0,
+  id = team,
+  health = 100
+) =>
   ({
     curr: { pitch, position: [x, y, 0], yaw },
+    health,
+    id,
     kind: 'bot',
     life: 'alive',
     team
@@ -25,9 +41,10 @@ const bot = (team: number, x: number, y: number, yaw = 0, pitch = 0) =>
 /** A snapshot of an active turn of client 0 with the two bots and the given events. */
 const snapshot = (events: RenderSnapshot['events'] = []) =>
   ({
+    camera: { follow: null },
     entities: [bot(1, 0, 0), bot(2, 0, 100)],
     events,
-    hud: { phase: 'active', turnClient: 0 }
+    hud: { clockRemainingMs: null, phase: 'active', turnClient: 0 }
   }) as unknown as RenderSnapshot;
 
 describe('aimDelta', () => {
@@ -171,6 +188,156 @@ describe('createFireScript with aim', () => {
     ].filter(Boolean).length;
 
     expect(second).toBeGreaterThan(33);
+  });
+});
+
+/** An aid path of `points`, 8 floats per sample, with the unit direction of travel between samples. */
+const pathOf = (points: readonly (readonly [number, number, number])[]) => {
+  const out = new Float32Array(points.length * 8);
+
+  points.forEach((point, index) => {
+    const from = points[Math.max(0, index - 1)] ?? point;
+    const d = [point[0] - from[0], point[1] - from[1], point[2] - from[2]];
+    const length = Math.hypot(d[0] ?? 0, d[1] ?? 0, d[2] ?? 0) || 1;
+
+    out.set(
+      [
+        ...point,
+        0,
+        (d[0] ?? 0) / length,
+        (d[1] ?? 0) / length,
+        (d[2] ?? 0) / length,
+        0
+      ],
+      index * 8
+    );
+  });
+
+  return out;
+};
+
+describe('aid geometry', () => {
+  test('heading is the sim convention: +Y is 0, -X is +pi/2', () => {
+    expect(heading([0, 0, 0], [0, 10, 0])).toBeCloseTo(0, 9);
+    expect(heading([0, 0, 0], [-10, 0, 0])).toBeCloseTo(Math.PI / 2, 9);
+  });
+
+  test('the landing is where the path comes down through the target height', () => {
+    const path = pathOf([
+      [0, 10, 10],
+      [0, 30, 20],
+      [0, 50, 10],
+      [0, 70, -10]
+    ]);
+
+    expect(aidLanding(path, 4, 0)).toEqual([0, 60, 0]);
+  });
+
+  test('past the last sample the path goes on straight for a short tail, else the last sample is the landing', () => {
+    const tail = pathOf([
+      [0, 10, 10],
+      [0, 30, 20],
+      [0, 40, 10]
+    ]);
+    const blocked = pathOf([
+      [0, 10, 10],
+      [0, 30, 60]
+    ]);
+
+    expect(aidLanding(tail, 3, 0)?.[1]).toBeCloseTo(50, 4);
+    expect(aidLanding(blocked, 2, 0)).toEqual([0, 30, 60]);
+    expect(aidLanding(new Float32Array(8), 0, 0)).toBeNull();
+  });
+
+  test('steer: a landing left of the bearing turns right (positive Move yaw), short is negative along', () => {
+    const aim = steer([0, 0, 0], [0, 100, 0], [-10, 90, 0]);
+
+    expect(aim.yaw).toBeGreaterThan(0);
+    expect(aim.across).toBeLessThan(0);
+    expect(aim.along).toBeCloseTo(
+      Math.hypot(10, 90) * Math.cos(Math.atan2(10, 90)) - 100,
+      6
+    );
+    expect(steer([0, 0, 0], [0, 100, 0], [0, 120, 0]).along).toBeCloseTo(20, 6);
+  });
+});
+
+describe('turnBots', () => {
+  test('the shooter is the followed bot of the turn client; the target the weakest, then nearest enemy', () => {
+    const shooter = bot(1, 0, 0, 0, 0, 7);
+    const view = {
+      camera: { follow: 7 },
+      entities: [
+        bot(1, 5, 5, 0, 0, 3),
+        shooter,
+        bot(2, 0, 50, 0, 0, 4, 80),
+        bot(2, 0, 20, 0, 0, 5, 100),
+        bot(2, 0, 60, 0, 0, 6, 80)
+      ],
+      hud: { turnClient: 0 }
+    } as unknown as RenderSnapshot;
+
+    expect(turnBots(view)?.shooter.id).toBe(7);
+    expect(turnBots(view)?.target.id).toBe(4);
+  });
+});
+
+describe('createFireScript with the trajectory aid', () => {
+  /** A one-shot aid script whose aid lands `reach()` metres straight ahead of the shooter at the origin. */
+  const setup = (reach: () => number) => {
+    const script = createFireScript({
+      aim: true,
+      client: 0,
+      holdTicks: 2,
+      shots: 1,
+      /** A straight path ahead (+Y) coming down at `reach()`. */
+      trajectory: (target) => {
+        target.set(
+          pathOf([
+            [0, reach() / 2, 20],
+            [0, reach(), 1],
+            [0, reach() + 10, -9]
+          ])
+        );
+
+        return 3;
+      }
+    });
+
+    return script;
+  };
+
+  test('aims at the enemy on the first tick, waits for the turn to show, then releases at the enemy range', () => {
+    let reach = 40;
+    const script = setup(() => reach);
+    const view = snapshot();
+
+    expect(script.next(view)).toBe(true);
+    expect(script.look(view).pitch).toBeCloseTo(-AIM_ELEVATION, 6);
+
+    // The heading never changes in this fixture: the script waits out the turn, then reads the aid.
+    for (let i = 0; i < TURN_WAIT_TICKS; i += 1) {
+      expect(script.next(view)).toBe(true);
+    }
+
+    reach = 60;
+    expect(script.next(view)).toBe(true);
+    reach = 101;
+    expect(script.next(view)).toBe(false);
+  });
+
+  test('a landing that stops short raises the barrel by a Move pitch step', () => {
+    const script = setup(() => 30);
+    const view = snapshot();
+
+    script.next(view);
+    script.look(view);
+
+    for (let i = 0; i < TURN_WAIT_TICKS + FLAT_TICKS + 1; i += 1) {
+      script.next(view);
+    }
+
+    expect(script.look(view).pitch).toBeCloseTo(-RAISE_STEP, 9);
   });
 });
 

@@ -394,7 +394,17 @@ const playMatch = async (
 
       if (
         next === undefined ||
-        shots.some((shot) => shot.tick >= event.tick && shot.tick < next.tick)
+        shots.some(
+          (shot) => shot.tick >= event.tick && shot.tick < next.tick
+        ) ||
+        // T-153 (orchestrator-approved, 2026-11-08): when `gameOver` falls in this turn, the next `turnStarted` is
+        // the new game's, `EndDelay` later (`script:base/server/game.cs:1304`), not a clock-passed turn.
+        events.some(
+          (other) =>
+            other.kind === 'gameOver' &&
+            other.tick >= event.tick &&
+            other.tick < next.tick
+        )
       ) {
         return [];
       }
@@ -466,13 +476,20 @@ const playMatch = async (
         : [];
       // T-153 (orchestrator-approved): only damage to a bot other than the shooter's counts as a hit; self-damage
       // passed this step before.
-      const hits = damages.filter((event) => event.event.botId !== shot.botId);
-      const observed = sides.get(shot.botId ?? -1) ?? [];
+      // T-153 (orchestrator-approved, 2026-11-08): two bots per client (T-159), so a side is the client that
+      // fired, and a hit is damage to a bot of the other client (a teammate hit does not count).
+      const side = ownerOf.get(shot.botId ?? -1) ?? -1;
+      const hits = damages.filter(
+        (event) =>
+          ownerOf.get(event.event.botId as number) !==
+          ownerOf.get(shot.botId ?? -1)
+      );
+      const observed = sides.get(side) ?? [];
 
       observed.push(
         `shot@${String(shot.tick)} flew=${String(flew)} exploded=${String(explosion !== undefined)} damaged=${String(hits.length)}`
       );
-      sides.set(shot.botId ?? -1, observed);
+      sides.set(side, observed);
 
       if (explosion === undefined) {
         continue;
@@ -598,28 +615,52 @@ const playMatch = async (
     // Step 5: `score.rs` `verdict`, then the round reset and the HUD.
     const over = events.find((event) => event.kind === 'gameOver');
     const finalEntry = at(pa, finalStats[0]?.tick ?? 0, 400);
-    const beforeOver = over === undefined ? undefined : at(pa, over.tick - 1);
+    // T-153 (orchestrator-approved, 2026-11-08): the deciding kill is scored and judged in the same tick
+    // (`script:base/server/game.cs:960-982`), so read the scores at the `gameOver` tick itself.
+    const beforeOver = over === undefined ? undefined : at(pa, over.tick);
     /** The score of the team whose client id is `team - 1`. */
     const teamScore = (entry: Trace | undefined, team: number) =>
       (entry?.c ?? [])
         .filter(([id]) => id === team - 1)
         .reduce((sum, [, score]) => sum + score, 0);
+    /** The kills of the team whose client id is `team - 1`. */
+    const teamKills = (entry: Trace | undefined, team: number) =>
+      (entry?.c ?? [])
+        .filter(([id]) => id === team - 1)
+        .reduce((sum, [, , kills]) => sum + kills, 0);
+    /** Higher wins; `undefined` on a tie. */
+    const higher = (one: number, two: number) =>
+      one > two ? 1 : one < two ? 2 : undefined;
+    // T-153 (orchestrator-approved, 2026-11-08): the original always names a winner: score, then kills, then team
+    // size, then `getRandom("1", "2")` (`script:base/server/game.cs:1277-1290`, `score.rs:223-236`). Team sizes
+    // are one client each here, so a full tie accepts either team.
     const winnerWant =
       beforeOver === undefined
         ? undefined
-        : teamScore(beforeOver, 1) > teamScore(beforeOver, 2)
-          ? 1
-          : teamScore(beforeOver, 1) < teamScore(beforeOver, 2)
-            ? 2
-            : undefined;
+        : (higher(teamScore(beforeOver, 1), teamScore(beforeOver, 2)) ??
+          higher(teamKills(beforeOver, 1), teamKills(beforeOver, 2)));
+    const tieOk =
+      beforeOver !== undefined &&
+      winnerWant === undefined &&
+      (over?.event.winnerTeam === 1 || over?.event.winnerTeam === 2);
+    // T-153 (orchestrator-approved, 2026-11-08): the new game's first shell lands about 800 ticks after
+    // `gameOver`, so read the respawn state at the new game's first `turnStarted`, with all four bots.
+    const newTurn =
+      over === undefined
+        ? undefined
+        : events.find(
+            (event) => event.kind === 'turnStarted' && event.tick > over.tick
+          );
+    const freshEntry =
+      newTurn === undefined ? undefined : after(pa, newTurn.tick);
     const respawned =
       over !== undefined &&
-      (finalEntry?.b.length ?? 0) === 2 &&
-      finalEntry?.b.every((bot) => bot[2] === 'alive' && bot[1] >= 100);
+      (freshEntry?.b.length ?? 0) === 2 * BOTS_PER_PLAYER &&
+      freshEntry?.b.every((bot) => bot[2] === 'alive' && bot[1] >= 100);
     // Cleared, not carried: `endMission` resets every client's score and kills (`docs/research/match-flow.md`).
     const cleared =
       over !== undefined &&
-      (finalEntry?.c ?? []).every(
+      (freshEntry?.c ?? []).every(
         ([, score, kills_]) => score === 0 && kills_ === 0
       );
     const dom = await readDom(a);
@@ -707,7 +748,7 @@ const playMatch = async (
       5,
       'the match ends per score.rs, the new game clears scores and kills, and the HUD shows the score',
       over !== undefined &&
-        over.event.winnerTeam === winnerWant &&
+        (over.event.winnerTeam === winnerWant || tieOk) &&
         respawned === true &&
         cleared &&
         hudEqual,
@@ -756,8 +797,12 @@ export const memoryStep = async (
     for (let attempt = 0; attempt < 40; attempt += 1) {
       await browser.evaluate('window.botzin.match.advance(1000)');
       await Bun.sleep(1000);
+      // T-153 (orchestrator-approved, 2026-11-08): field items respawn at every turn end
+      // (`script:base/server/game.cs:339`, `:1534-1540`), so their count is read beside the resources and left out.
       const now = JSON.stringify(
-        await browser.evaluate('window.botzin.resources()')
+        await browser.evaluate(
+          "({ ...window.botzin.resources(), items: window.botzin.match.snapshot().entities.filter((e) => e.kind === 'item').length })"
+        )
       );
 
       equal = now === previous ? equal + 1 : 0;
@@ -796,7 +841,8 @@ export const memoryStep = async (
       (round) =>
         round.geometries === first.geometries &&
         round.textures === first.textures &&
-        round.entities === first.entities &&
+        (round.entities ?? 0) - (round.items ?? 0) ===
+          (first.entities ?? 0) - (first.items ?? 0) &&
         round.sceneChildren === first.sceneChildren
     );
 

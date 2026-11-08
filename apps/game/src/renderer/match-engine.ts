@@ -956,7 +956,14 @@ export const createMatchEngine = async ({
       controls,
       look: routeLook,
       script: script
-        ? createFireScript({ aim, holdTicks: 10, idleTurns: idle, shots })
+        ? createFireScript({
+            aim,
+            holdTicks: 10,
+            idleTurns: idle,
+            shots,
+            /** T-153: the aim reads the trajectory aid's path of the bot it charges. */
+            trajectory: (buffer) => session?.trajectory(buffer) ?? 0
+          })
         : undefined
     });
 
@@ -1673,7 +1680,9 @@ export const createMatchEngine = async ({
               client: clientId,
               holdTicks: 10,
               idleTurns: idle,
-              shots
+              shots,
+              /** T-153: the aim reads the trajectory aid's path of the bot it charges. */
+              trajectory: (buffer) => netSession?.trajectory(buffer) ?? 0
             })
           : undefined
       }),
