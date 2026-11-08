@@ -108,6 +108,34 @@ markers in range), crops `work/t-160/radar-crops.png`. Original frames reused: `
 frame captured with the radar hidden (`frame-wnw-bare.png`), and 99.74% of the control's 20848 pixels agree within 8 LSB
 (99.78% within 16; the rest are the five markers); `work/t-160/synth-vs-port.png` shows both and the difference.
 
+## Mounted weapon name and the wind figure (T-163)
+
+`script:` paths are under `work/scripts/decompiled/base/`.
+
+| Question              | Answer                                                                                                                                                                                                                                                                                                                                                               | Evidence                                                                                       |
+| --------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------- |
+| Control               | `GuiTextCtrl(MountedName)`, rect 449,513 346x19, hidden at start, profile `GuiBotzin04aRightColorTextProfile`                                                                                                                                                                                                                                                        | `script:client/ui/playGui.gui:371-383`                                                         |
+| Font, colour, justify | `FFF Galaxy Bold` 12 (`FFF_Galaxy_Bold_12.gft`), `181 255 2`, right                                                                                                                                                                                                                                                                                                  | `script:client/ui/customProfiles.cs:447-452` (`GuiBotzin04TextProfile`), `:463-466`            |
+| Text                  | the mounted tray's `Item.description`; SingleCannon's is `$Str::ItemDesc_SingleCannon` = `G1 SINGLE CANNON` (the original's frame reads the same)                                                                                                                                                                                                                    | `script:client/playGui.cs:89`, `script:main.cs:636`, `lang/en-us.lng:15` (same in `pt-br.lng`) |
+| When it changes       | `PlayGui::updateInv` runs from `clientCmdSetInv` (`client/inventory.cs:40`), which the server sends on every inventory change of the controlled player (`server/player.cs:1497-1505`, `Player::onInventory`; an ammo change is one). With a mounted tray it shows the name and hides it 2000 ms later (the pending hide is cancelled and re-armed)                   | `script:client/playGui.cs:87-92`                                                               |
+| Port                  | `MatchHud.weaponNameUntilMs` (`match-hud.ts` `mountedNameUntil`: weapon or ammo changed, or the first tick: sim time + 2000); `PureClassicHud` draws `weaponName()` while `simMs < weaponNameUntilMs`. The sim has no inventory-change event, so a change of weapon or ammo stands for it (`HYPOTHESIS` that nothing else changes the inventory in the port's modes) | `classic-text.ts`, `match-hud.test.ts`                                                         |
+| Font file             | `work/converted/client/ui/cache/FFF_Galaxy_Bold_12.{json,png}` from `gft-convert` (dev only), allow-listed in `apps/game/astro.config.mjs`                                                                                                                                                                                                                           | INV-ORIGINALS-002                                                                              |
+
+**Wind figure 44 against 22: the a6 capture explains it; the port is right.** The server rolls `%ST = getRandom(1, 7)`, sets
+`Sky.setWindVelocity(dir * %ST)` and sends `commandToAll('SetWind', %ST)` (`script:server/game.cs:1494-1501`); the client
+shows `mCeil(ST * 3.6 * 2)` km/h (`script:client/game.cs:47-55`). The speed is the integer ST in both places, and the text
+comes only from `SetWind`, never from the sky. The original capture's injected script overwrote the sky only
+(`Sky.setWindVelocity("-2.391375 -1.811445 0")`, length 3) and left the HUD at the natural roll: `T154W nat=-4.21165 -4.2734 0`
+(`work/t-154/a6/run/stdout.log`), length 6.0, so ST 6 and `ceil(43.2)` = 44. The port's match was started with ST 3
+(`ceil(21.6)` = 22). Nothing in the port changes; `classic-text.test.ts` checks both numbers. With
+`?scenario={"wind":{"direction":[-2.391375,-1.811445],"speed":6}}` the port reads 44.
+
+Frames: `work/t-163/side-by-side.png` (original `work/t-154/a6/orig-250.png` left, port `work/t-163/port-250.png` right,
+1024x768; the scene differs only because the scenario's spawn differs from the original's injected placement) and
+`work/t-163/name-compare.png` (crops, 2x). Ink boxes by colour: name right edge 1015 in both, top 650 against 650, bottom 672
+against 671; wind figure centre x 954.5 both, unit top 642 both; the left edges differ (name 826 against 867) because the
+original's frame is the 800x600 GUI stretched by 1.28 including glyphs and the port's glyphs are unscaled (ADR 0018, above).
+
 ## Layout rule (ADR 0018 Decision 4)
 
 The box is the largest centred 4:3 rectangle of the stage; the canvas fills the whole stage, so the margins show the 3D

@@ -24,8 +24,9 @@ const MOVIE_WASM = `${ROOT}packages/movie/dist/botzin_movie.wasm`;
 const MOVIE_JSON = `${ROOT}work/converted/data/movies/dirigible2.json`;
 // T-115: the Arial 14 GUI font converted by `gft-convert` (`work/converted/client/ui/cache`).
 // T-141: the HUD's fonts too (`playGui.gui` profiles: Ozone 14/24/38, Pixel Ex New 10/19, 04B_03 8).
+// T-163: `FFF Galaxy Bold` 12 is `GuiBotzin04TextProfile`'s font (`MountedName`).
 const GUI_FONT_URL =
-  /^\/gui-font\/((?:Arial_14|Ozone_(?:14|24|38)|Pixel_Ex_New_(?:10|19)|04B_03_8)(?:\.\d)?\.(?:json|png))$/;
+  /^\/gui-font\/((?:Arial_14|Ozone_(?:14|24|38)|Pixel_Ex_New_(?:10|19)|04B_03_8|FFF_Galaxy_Bold_12)(?:\.\d)?\.(?:json|png))$/;
 // T-141: the HUD's original images (`work/converted/client/ui/hud`, copied from the install; local only).
 // T-161: `hudfill` and `playerlistHudBorderArray` are the player list's.
 const HUD_IMAGE_URL =

@@ -99,6 +99,8 @@ export type MatchHud = {
   readonly turnNum: number;
   /** The active bot's mounted weapon key (its inventory icon), or null. */
   readonly weapon: null | string;
+  /** The sim time (ms) until which `MountedName` shows: 2000 ms after the mounted weapon changes (T-163). */
+  readonly weaponNameUntilMs?: number | undefined;
   readonly windDirection: readonly [number, number, number];
   readonly windSpeed: number;
   readonly yaw: number;

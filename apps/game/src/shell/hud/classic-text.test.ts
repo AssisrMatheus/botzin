@@ -1,6 +1,10 @@
 import { describe, expect, test } from 'bun:test';
 
-import { windSpeedText } from './classic-text.ts';
+import {
+  mountedNameVisible,
+  weaponName,
+  windSpeedText
+} from './classic-text.ts';
 
 describe('the wind speed text', () => {
   test('is mCeil(ST x 3.6 x 2) for the speeds the server sends (1 to 7)', () => {
@@ -15,5 +19,26 @@ describe('the wind speed text', () => {
       '51'
     ]);
     expect(windSpeedText(0)).toBe('0');
+  });
+});
+
+describe('the wind figure of the a6 capture (T-163)', () => {
+  test('the original read 44 because the server rolled ST 6, and the port read 22 for ST 3', () => {
+    // `T154W nat=-4.21165 -4.2734 0` (`work/t-154/a6/run/stdout.log`): the natural roll's vector length is ST.
+    expect(Math.hypot(-4.21165, -4.2734)).toBeCloseTo(6, 2);
+    expect(windSpeedText(Math.hypot(-4.21165, -4.2734))).toBe('44');
+    // The injected `Sky.setWindVelocity("-2.391375 -1.811445 0")` has length 3 and never reaches `clientCmdSetWind`.
+    expect(Math.hypot(-2.391375, -1.811445)).toBeCloseTo(3, 5);
+    expect(windSpeedText(Math.hypot(-2.391375, -1.811445))).toBe('22');
+  });
+});
+
+describe('MountedName', () => {
+  test('reads the SingleCannon description and shows for 2000 ms', () => {
+    expect(weaponName('SingleCannon')).toBe('G1 SINGLE CANNON');
+    expect(weaponName(null)).toBe('');
+    expect(mountedNameVisible(1999, 2000)).toBe(true);
+    expect(mountedNameVisible(2000, 2000)).toBe(false);
+    expect(mountedNameVisible(0, undefined)).toBe(false);
   });
 });

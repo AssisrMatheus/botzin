@@ -12,7 +12,13 @@ import {
   relativeRect,
   WIND_ARROW_RECT
 } from './classic-layout.ts';
-import { clockSeconds, degrees, windSpeedText } from './classic-text.ts';
+import {
+  clockSeconds,
+  degrees,
+  mountedNameVisible,
+  weaponName,
+  windSpeedText
+} from './classic-text.ts';
 import { GuiText } from './gui-text.tsx';
 import { playerListRows } from './player-list.ts';
 import { PlayerList } from './PlayerList.tsx';
@@ -36,6 +42,7 @@ const CONTROLS = {
   charge: rect(116, 560, 320, 28), // :187-188 GuiChargeProgressCtrl(Charge)
   equilibrio: rect(170, 15, 138, 18), // :278-279 GuiProgressCtrl(Equilibrio)
   inventory: rect(455, 552, 340, 41), // :350-351 GuiScrollCtrl(InvDlg)
+  mountedName: rect(449, 513, 346, 19), // :371-377 GuiTextCtrl(MountedName)
   team1: rect(9, 10, 53, 28), // :326-327 GuiTextCtrl(txtTeam1Players)
   team2: rect(97, 10, 53, 28), // :341-342 GuiTextCtrl(txtTeam2Players)
   top: rect(0, 0, 800, 40), // :157-158 GuiBitmapCtrl(top)
@@ -187,6 +194,16 @@ export const PureClassicHud = ({ match, stage }: PureClassicHudProps) => {
         justify: 'center',
         text: SPEED_UNIT.name
       })}
+      {match !== null &&
+      mountedNameVisible(match.simMs, match.weaponNameUntilMs)
+        ? text(CONTROLS.mountedName, {
+            color: 'rgb(181 255 2)', // GuiBotzin04aRightColorTextProfile (`customProfiles.cs:463-466`)
+            font: 'FFF_Galaxy_Bold_12', // GuiBotzin04TextProfile `FFF Galaxy Bold` 12 (`:447-452`)
+            justify: 'right',
+            testId: 'hud-mounted-name',
+            text: weaponName(match.weapon)
+          })
+        : null}
       {match?.playerList === true ? (
         <PlayerList box={box} rows={playerListRows(match.clients)} />
       ) : null}

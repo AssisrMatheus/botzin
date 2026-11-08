@@ -3,7 +3,11 @@
 // allocated per frame or tick). The container keeps the previous object while these return true.
 import type { MatchHud } from './game-bus.ts';
 
-import { clockSeconds, degrees } from './hud/classic-text.ts';
+import {
+  clockSeconds,
+  degrees,
+  mountedNameVisible
+} from './hud/classic-text.ts';
 import { playerListSame } from './hud/player-list.ts';
 
 /** Ticks between refreshes of the dev panel's tick counter (about 4 Hz, like the network panel). */
@@ -31,6 +35,9 @@ export const classicSame = (
     previous.windDirection[1] === next.windDirection[1] &&
     previous.windDirection[2] === next.windDirection[2] &&
     previous.weapon === next.weapon &&
+    mountedNameVisible(previous.simMs, previous.weaponNameUntilMs) ===
+      mountedNameVisible(next.simMs, next.weaponNameUntilMs) &&
+    previous.weaponNameUntilMs === next.weaponNameUntilMs &&
     previous.ammo === next.ammo &&
     playerListSame(previous, next)
   );
