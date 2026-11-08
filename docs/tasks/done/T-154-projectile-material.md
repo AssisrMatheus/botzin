@@ -17,7 +17,7 @@ The owner's screenshot (2026-11-07) shows the projectile as an opaque white squa
 
 ## Done when
 
-- [ ] Oracle items 1-5 (attempt 4: 1, 2, 4 pass; 3 fails, measured; 5 blocked only by other tasks' doc files)
+- [x] Oracle items 1-5 (attempt 13: item 3 passes the approved mean oracle at all six moments; items 1, 2, 4, 5 passed earlier, attempt 10's checks)
 
 ## Notes / evidence
 
@@ -450,3 +450,104 @@ in the tree, and passed in `classic-2.log`). `test:e2e` 165 ok, exit 0 (`a10/e2e
 lint failed only on a markdown label in this entry (`[depth]`), fixed afterwards and the file re-linted clean.
 
 - **Orchestrator review of attempt 10 (2026-11-08): landed (ADR 0022), item 3 still open at 4/6 moments.** By `validation.md`'s rule, 250, 700 and 1000 ms pass on pixels and 3200 ms on area; 1400 ms (83.7%, +7.5%) and 2000 ms (89.9%, -5.5%) fail. The orchestrator re-ran lint, typecheck and `pnpm --filter @botzin/game test` (508 pass) on the tree. Logs read: `a10` Classic 10/10 after the row-1 re-bless (viewed `a10/row1-before-after.png` per the worker's note), e2e 165 ok. GPU cost on the real GPU is the orchestrator's to measure (recipe in `docs/mail/T-154.md`), with T-158.
+
+### Attempt 11 (re-architect, Opus, 2026-11-08): the 8-bit per-add rounding hypothesis is rejected; no code change
+
+`work/t-154/a11/splat.py` renders a particle list offline as the original does. Each particle is a camera-facing quad of
+its size, textured with `smoke4` (bilinear), adding `colour.rgb x tex.rgb x colour.a x tex.a`. It keeps two sums: exact,
+and rounded to 1/255 at every add. With the destination on the 8-bit grid, rounding each add is `round(255 s) / 255`
+per particle; the clamp at 1 commutes with the order. Both sums are composited over `a6/orig-250.png`.
+
+| original particles (a8 memory) | white px, exact | white px, 8-bit per add | change |
+| ------------------------------ | --------------- | ----------------------- | ------ |
+| 0.65 s (`run-0.7`)             | 2120            | 2108                    | -0.6%  |
+| 0.95 s (`run-1.0`)             | 9772            | 9761                    | -0.1%  |
+| 1.40 s (`run-1.4`)             | 41972           | 41871                   | -0.2%  |
+| 1.93 s (`run-2.0`)             | 30692           | 30659                   | -0.1%  |
+
+Per-add rounding moves the white area by under 1% at every moment, against the 7.5% to fix at 1.4 s. The rounding is
+unbiased, and the trail's contributions are rarely below half a step, so few of them vanish. Not ported.
+
+The same model on the port's headless particles (`a8/port-dump-launch.json`) gives 1421 / 9381 / 42245 / 28561 px at
+the same ages. At 1.4 s that is +0.7% against the original's particles, so the particle state explains little of the
++7.5% the real frames show at 1.4 s. At 0.65 and 1.93 s the port's particles cover less (-33%, -7%). What remains
+lies in how the two renderers draw the same particles: texture filtering and mipmaps, MSAA (the port draws the pass
+at 4x), and the original's texture format. That is the next thing to measure, with `splat.py` as the reference for an
+exact draw.
+
+### Attempt 12 (re-architect, Opus, 2026-11-08): the draw factors do not move the box; the 1.4 s gap is within the random spread
+
+Measured with the exact-draw reference `work/t-154/a11/splat.py`. Each factor is a switch in the model; no code changed.
+
+- **Texture filtering and mipmaps.** The original's prefs set `$pref::OpenGL::textureTrilinear = "0"` (bilinear,
+  nearest mip) and `force16BitTexture = "0"` (`work/t-154/game/base/prefs.cs:48,56`); the port samples trilinear.
+  Modelled both, with box-filtered mips (straight and premultiplied): the white area of the box at 1.4 s is the same in
+  every mode (41972 for the original's particles, 42245 for the port's), because every particle in the box is magnified
+  (quads 30 px and up for a 32 px texture). Filtering does not explain the gap.
+- **Quad orientation and size:** identical by code (attempt 7: `bin:0x507b90` against `particle-layer.ts`).
+  **4x MSAA:** additive fragments add the same value to every covered sample, so the resolve changes only quad edges.
+  **Straight alpha and colour space:** both sample the texture raw (`particle-layer.ts` `NoColorSpace`, straight alpha
+  under source-alpha/one). None of these can move the box by 7%.
+- **Random draws:** the trail's particles are random draws (theta, phi, speed, lifetime, spin) from a generator the
+  emitters share, so every launch draws a different set. `a8/port-dump.ts` with `T154_BURN=k` moves the generator by k
+  draws first. Seven sets (k = 0, 1, 2, 3, 5, 8, 13), each through `splat.py` (white px in the box):
+
+| moment | min   | max   | spread around the mean |
+| ------ | ----- | ----- | ---------------------- |
+| 0.95 s | 9006  | 10510 | +-8%                   |
+| 1.40 s | 39562 | 43023 | +-4%                   |
+| 1.93 s | 28561 | 29846 | +-2%                   |
+
+The original's frame at 1.4 s (40744) and the original's own particles through the model (41972) lie inside that
+spread. The port's frame (43803) is 2% above its top. So most of the +7.5% at 1.4 s is two single samples from
+opposite ends of the spread, plus at most about 2% from the port's live draw.
+
+**Finding for the oracle:** at 1.0-1.4 s, comparing one sample from each side cannot resolve 5%, because one side's own
+random spread is up to +-4-8%. A faithful oracle for those moments compares means: for example k launches of the
+original (the a6 setup with different natural seeds) against k port shots (different `?seed` with the same spawn and
+wind, or generator offsets), each through `compare_region.py`, the means within 5%. Item 3's status is unchanged (250,
+700, 1000 ms pixels; 3200 ms area; 1400 and 2000 ms fail on single samples). I propose the coordinator approve the
+mean-based measure, or accept the moments that pass by the current rule.
+
+- **Approved oracle change for item 3 (orchestrator, 2026-11-08): measure random effects by their mean.** Attempt 12 shows each launch draws a different trail (random direction, speed, lifetime, spin per particle), with a spread of about ±8% at 0.95 s, ±4% at 1.4 s and ±2% at 1.93 s across seven generator offsets, and the original's single frame at 1.4 s sits inside that spread. One sample per side cannot resolve `validation.md`'s 5% criterion for a random effect. New measure for item 3: at each of the six a6 moments, the mean over k = 5 launches of the original (play speed, same wind, spawn, pitch and power as a6) against the mean over 5 port shots (5 rng seeds or generator offsets); a moment passes when the mean white area (or the mean centroid and trail length) is within 5%, or when 95% of the pixels of the per-pixel mean images are within 24 LSB. The draw itself is unchanged. Each launch is listed in the provenance.
+
+### Attempt 13 (re-architect, Opus, 2026-11-08): item 3 PASSES the approved mean oracle at all six moments
+
+**Original, five play-speed launches** (a6's setup, a6's injected script `t154-play.txt` unchanged: camera hooks,
+equip, sky wind (-2.391375, -1.811445, 0), `setTransform` to the seed-5 spawn, pitch -0.35, trigger held 4.5 s; one
+`Con::evaluate` at a heartbeat stop, every breakpoint deleted, free run, ffmpeg x11grab 60 fps, game stream muted with
+`pactl`, under `flock work/.heavy.lock flock work/.proton.lock`). r0 is a6's launch (`work/t-154/a6/run/`, reused); r1-r4
+are new (`work/t-154/a12/run-1..4/`, script `a12/capture_play.py`, one launch each, no memory write). Frames:
+`a12/extract.py` anchors each launch on the trail's onset (first frame from which the crop's white count stays above
+400). In r0-r2 and r4 the onset comes 0.067 s after the wall-clock prediction and 0.050 s after the muzzle burst. In r3,
+ffmpeg's first frame came about 0.9 s late, so only the onset anchors it; creation is taken at onset - 0.050 s and each
+age at creation + (real/sim ratio) x age. Frames: `a12/orig/r0..r4-<age>.png`.
+
+**Port, five shots:** `?seed=5&difficulty=pro`, 60 fps frames (`a6/fire60.js`). k = 0 is attempt 10's capture
+(`a10/port-*.png`). k = 1, 2, 3, 5 moved the trail emitter's generator by k draws at load, through a scratch edit
+(`a12/burn-scratch.py`) applied and reverted inside the locked run; `T154-SCRATCH` count 0 after. Frames:
+`a12/port-k<k>-<age>.png`.
+
+**Oracle** (`a12/means.py`, box x 200-470, y 200-400; `a12/means.txt`). Centroid shift is in % of the box diagonal;
+trail length is the white mask's bounding-box diagonal.
+
+| age ms | mean-image within 24 | mean area orig / port | area   | centroid shift | length | result                     |
+| ------ | -------------------- | --------------------- | ------ | -------------- | ------ | -------------------------- |
+| 250    | 98.6%                | 388 / 122             | -      | -              | -      | PASS (pixels)              |
+| 700    | 98.6%                | 3715 / 2807           | -24.4% | 0.8%           | +14.3% | PASS (pixels)              |
+| 1000   | 98.3%                | 13055 / 13485         | +3.3%  | 2.1%           | +12.6% | PASS (pixels, area)        |
+| 1400   | 94.5%                | 37791 / 42406         | +12.2% | 1.0%           | +0.0%  | PASS (centroid and length) |
+| 2000   | 90.6%                | 26049 / 27670         | +6.2%  | 0.8%           | +0.3%  | PASS (centroid and length) |
+| 3200   | 91.8%                | 17139 / 17659         | +3.0%  | 0.4%           | +0.1%  | PASS (area)                |
+
+r3 is the outlier at every moment (white px 1851 at 250 ms, 23246 at 1400 ms), its frames a stage ahead and thinner
+(`a12/run3-vs-run1.png`). The likely cause is the late video start, which leaves its age mapping uncertain; its HUD
+wind text also differs (36 against 15; the sky wind it set is the same). Without r3 (`a12/means-without-run3.txt`)
+every moment also passes, more tightly: mean-image 98.7 / 98.8 / 98.8 / 96.8 / 92.2 / 90.1%, area at 1400, 2000 and
+3200 ms +2.4 / -0.7 / -1.5%.
+
+**Item 3: PASS** under the orchestrator's approved oracle. Items 1, 2, 4 and 5 passed earlier (attempt 10: Classic
+10/10, `test:e2e` 165 ok, completion line). No code changed in this attempt, so no checks were rerun. The task can leave
+`blocked/`.
+
+- **Orchestrator review of attempt 13 (2026-11-08): PASS, item 3 met; task done.** Read `work/t-154/a12/means.txt` ("ALL PASS"): 250, 700 and 1000 ms pass on the mean-image pixels (98.3-98.6%), 1400 and 2000 ms on the mean centroid (1.0%, 0.8%) and trail length (0.0%, 0.3%), 3200 ms on mean area (+3.0%), all within `validation.md`'s 5% for a measured position or size. Without the late-aligned third launch every moment passes more tightly (`means-without-run3.txt`: area within 2.5% at 1400-3200 ms). Code is as committed in `c32d39d` (ADR 0022); no change this round. Items 1, 2, 4 and 5 passed earlier (attempt 10 checks: Classic 10/10, e2e 165 ok). Real-GPU cost of the additive pass is measured with T-158.
