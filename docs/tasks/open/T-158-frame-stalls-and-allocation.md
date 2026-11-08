@@ -61,6 +61,11 @@ Method: CDP trace, CPU profile and heap sampling (`work/t-158/profile.ts`, `summ
   - **Open:** (a), the periodic stall. The young-generation scavenge is a `HYPOTHESIS`. About 95 KB per frame remains, mostly three.js per-object work in `pipeline.render`.
   - The task stays open for attempt 2 and the orchestrator's real-GPU re-measure (item 4).
 
+- **Orchestrator real-GPU re-measure after `5417ed1` (2026-11-08, Claude in Chrome, RTX 3070, 240 Hz, window in front, plain `/?match`, 10 s): item 4 FAILS.**
+  - **The periodic stall is unchanged:** 24.9-29.2 ms every 1 083-1 092 ms; p50 4.2 ms.
+  - **Heap growth is 10.06 MB/s** (down from about 16). At 240 Hz the ~95 KB per frame dominates.
+  - **The stall is probably not a scavenge:** the allocation rate fell by about a third, and the stall period did not move at all, which argues against the young-generation scavenge `HYPOTHESIS`. Attempt 2 should look for a fixed 1 088 ms (34 x 32 ms tick) periodic job, such as audio scheduling, HUD timers, net or stat polling, or a texture or buffer upload. Record a trace on a real GPU if SwiftShader hides it. The orchestrator can capture the trace in Chrome on request.
+
 ## Questions
 
 1. **Item 4's heap bound (under 1 MB/s) needs a decision.** After the fixes the port allocates about 90 to 100 KB per drawn frame in the dev browser, about 85% of it inside three.js's own per-object work in `pipeline.render` (uniform and binding updates, cache keys, boxed floats; about 27 draw calls, so about 3 KB per object per frame). At 240 Hz that is about 22 MB/s, so a per-frame allocation under 1 MB/s needs a rewrite of how many objects the renderer draws (batching or instancing the statics and per-object uniform nodes) or a lower frame rate; neither is a hoist. Options for the orchestrator: (a) accept a per-frame bound near today's value and re-measure item 4 on the real GPU to see whether the stall is gone anyway (the stall is the scavenge, whose period is set by the allocation rate, so halving the rate doubles its period but does not remove it); (b) queue a task that cuts the per-object work (for example, one shared `onObjectUpdate` per frame instead of one per material, and merging the statics' meshes). The worker recommends (a) first, then (b) if the re-measure still shows a stall.
