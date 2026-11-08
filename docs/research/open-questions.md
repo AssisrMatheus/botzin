@@ -42,3 +42,4 @@ in `engine-version.md`. Q4 (no scripts beyond the 160 embedded DSOs) is in `scri
 ## HUD scope
 
 - **Q-HUD1. (2026-11-08) Are the radar, player list and chat part of the MVP HUD?** Owner, 2026-11-08: the radar and the player list are MVP (T-160, T-161); chat is not.
+  - **Owner delegated, 2026-11-08 (orchestrator decision):** the heap bound is per drawn frame (at most 128 KB) plus at most 2.2 MB/s real-clock, measured on the dev server's match; 1 MB/s at 240 Hz moved to post-MVP T-165 (T-158 Notes).

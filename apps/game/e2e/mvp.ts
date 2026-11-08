@@ -843,7 +843,9 @@ export const memoryStep = async (
         round.textures === first.textures &&
         (round.entities ?? 0) - (round.items ?? 0) ===
           (first.entities ?? 0) - (first.items ?? 0) &&
-        round.sceneChildren === first.sceneChildren
+        // T-153 follow-up (orchestrator, 2026-11-08): a live field item is also one scene child.
+        (round.sceneChildren ?? 0) - (round.items ?? 0) ===
+          (first.sceneChildren ?? 0) - (first.items ?? 0)
     );
 
     add(
