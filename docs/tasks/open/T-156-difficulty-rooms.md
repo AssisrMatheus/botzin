@@ -2,7 +2,7 @@
 
 - **Goal:** G2
 - **Agent:** re-analyst
-- **Oracle:** PASS when:
+- **Oracle:** PASS when: 0. **Phase 1, the complete inventory (owner, 2026-11-07).** The rooms differ in rules and also in UI elements (the trajectory prediction and others the owner may not remember). `docs/research/difficulty-rooms.md` lists every difference between NOVICE, ADVANCED and PRO, found by decompiling: every script reader of `$Server::MissionType`, `$Client::MissionTypeQuery`, generation, `maxTrajectory` and any value derived from them, with every GUI control, HUD, key binding, message, item, mission, rule and timer they gate. The binary is checked with REA for the same variables and for the engine HUD classes they drive (`GuiTrajectoryHud` and others). Each difference is cited (script path:line, address) and marked UI, rule, content or matchmaking, with its value per room and whether it is in MVP scope. A searched-for difference that does not exist is listed as such, with the search used. The orchestrator reviews the inventory before the port starts, and items 1-4 follow its scope.
   1. `docs/research/match-rules.md` gains cited rows for the room or mission type. The source is the orchestrator's lookup of 2026-11-07, re-verified:
      - the three rooms come from `openServerList(1|2|3)` (`client/ui/mainMenuGui.gui:26-70`, labels NOVICE, ADVANCED, PRO), through `$Server::MissionType` (`main.cs:436-438`)
      - the trajectory aid base is 1.0, 0.5 and 0.0, with the player value `base + IQMod - 1` clamped between `base` and 1 (`server/game.cs:414-432`, `SetMaxTrajectory`, `client/game.cs:61-74`)
@@ -32,3 +32,10 @@ The owner requires (2026-11-07, `requirements.md` "Difficulty") that the MVP has
 ## Questions
 
 ## Attempt log
+
+### Phase 1 (inventory), 2026-11-07, re-analyst
+
+- **Method:** grepped `work/scripts/decompiled/base`, `work/scripts/embedded` and `work/scripts/patch` for every room variable; REA/Ghidra on `work/unpacked/botzin.patch.exe` (strings, xrefs, decompiled `FUN_00518170`, `FUN_00519d90`, `FUN_004e7660`, `FUN_004e7830`).
+- **Result:** `docs/research/difficulty-rooms.md` (12 rows). The room changes only `TrajectoryHud.maxpercent` (1.0/0.5/0.0 plus `IQMod - 1`, per bot), the generation filter (all G1), the server-list and chat filter, and which menu buttons a player level enables. No timer, wind, damage or item rule reads it.
+- **Still HYPOTHESIS:** the draw routine's semantics (name `onRender`, what `reticleSpot` marks); the engine parser at `0x5189b8` (no Ghidra function); how an account's `level` is assigned.
+- **Attempts stays 0/3** (inventory phase); items 1-4 wait for the orchestrator's review.
