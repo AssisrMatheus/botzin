@@ -9,6 +9,7 @@ const MISSION = `${ROOT}work/assets/data/missions/world_1.ter`;
 const SIM_WASM = `${ROOT}packages/sim/dist/botzin_sim.wasm`;
 const CONTENT = `${ROOT}packages/game-schema/fixtures/content.mvp.json`;
 const BOT_MODEL = `${ROOT}work/converted/data/shapes/player/bot01/player.ktx2.glb`;
+const WIND_ARROW_MODEL = `${ROOT}work/converted/data/shapes/markers/windarrow.glb`;
 const KTX_MANIFEST = `${ROOT}work/converted/ktx2-manifest.json`;
 const STATIC_MODELS = `${ROOT}work/converted/data/shapes/scene`;
 const STATIC_SHAPES = `${ROOT}work/assets/data/shapes/scene`;
@@ -90,6 +91,8 @@ const devAssets = () => ({
         '/movies/dirigible2.json': MOVIE_JSON,
         '/sim.wasm': SIM_WASM,
         '/terrain.wasm': TERRAIN_WASM,
+        // T-157: the wind arrow's shape (`dts-to-gltf convert work/assets/data/shapes/markers/windarrow.dts`).
+        '/windarrow.glb': WIND_ARROW_MODEL,
         '/world_1.ter': MISSION,
         ...ENVIRONMENT,
         ...Object.fromEntries(

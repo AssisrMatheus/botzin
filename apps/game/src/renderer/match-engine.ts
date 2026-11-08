@@ -118,6 +118,7 @@ import { bindRenderer } from './renderer-binding.ts';
 import { DETAIL_VIEWPORT_WIDTH } from './static-detail.ts';
 import { animationSeconds } from './water-clock.ts';
 import { createWebGpuRenderer } from './webgpu.ts';
+import { createWindArrow, type WindArrow } from './wind-arrow.ts';
 import { DIRIGIBLE_SOUND_TICK, MOVIE_TICK_MS } from './world-effects.ts';
 import { markFogOrigin } from './world-fog-shapes.ts';
 import { WORLD_1_FOLIAGE } from './world-foliage.ts';
@@ -284,11 +285,13 @@ export const createMatchEngine = async ({
     font?: GuiFont;
     lighting?: ReturnType<typeof FEATURES.lighting.create>;
     pipeline?: ReturnType<typeof createMatchPipeline>;
+    windArrow?: WindArrow;
   } = {};
 
   /** Disposes the renderer and returns the failure that stopped the boot. */
   const fail = (error: Error) => {
     owned.font?.dispose();
+    owned.windArrow?.dispose();
     owned.pipeline?.dispose();
     owned.fog?.dispose();
     owned.lighting?.dispose();
@@ -540,6 +543,38 @@ export const createMatchEngine = async ({
   }
 
   owned.font = guiFont;
+
+  // The wind arrow (T-157): the original's 3D `windarrow.dts` drawn at the HUD's control rectangle. A missing converted
+  // shape leaves the HUD without the arrow; it never stops the match.
+  const windArrowShape = await createWindArrow();
+
+  if (windArrowShape instanceof Error) {
+    log.warn('wind arrow unavailable', { message: windArrowShape.message });
+  } else {
+    owned.windArrow = windArrowShape;
+  }
+
+  const windArrow = owned.windArrow;
+  const windVelocity: [number, number, number] = [0, 0, 0];
+
+  /** Draws the arrow over the frame: the sky's wind velocity is the direction times the speed the server sent. */
+  const drawWindArrow = (snapshot: RenderSnapshot) => {
+    const { windDirection, windSpeed } = snapshot.hud;
+
+    if (windArrow === undefined || windSpeed <= 0) {
+      return;
+    }
+
+    windVelocity[0] = windDirection[0] * windSpeed;
+    windVelocity[1] = windDirection[1] * windSpeed;
+    windVelocity[2] = windDirection[2] * windSpeed;
+    windArrow.render(
+      renderer,
+      camera.matrixWorld.elements,
+      windVelocity,
+      viewport
+    );
+  };
 
   const plates = createNameplates(guiFont, (from, to) =>
     terrainBlocks(
@@ -1319,6 +1354,7 @@ export const createMatchEngine = async ({
     pipeline.render();
     // The GUI text goes over the encoded frame, as the original draws its GUI after the 3D view (T-115).
     plates.render(renderer);
+    drawWindArrow(snapshot);
   };
 
   /** Stops the match with the failure: the HUD shows it and nothing advances. */
@@ -1721,6 +1757,7 @@ export const createMatchEngine = async ({
     }
 
     guiFont.dispose();
+    windArrow?.dispose();
     sound.dispose();
     inspector?.dispose();
     pipeline.dispose();
@@ -1806,6 +1843,12 @@ export const createMatchEngine = async ({
           pipeline.render();
           plates.render(renderer);
           plates.warm(renderer);
+          windArrow?.render(
+            renderer,
+            camera.matrixWorld.elements,
+            [0, 1, 0],
+            viewport
+          );
           warmWeapon?.root.removeFromParent();
           warmBall.removeFromParent();
         });

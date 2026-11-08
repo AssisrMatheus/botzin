@@ -76,3 +76,27 @@ export const justifiedOrigin = (
 /** The width of a progress control's visible part for a value in 0..1 (clamped). */
 export const progressWidth = (width: number, value: number) =>
   Math.floor(width * Math.min(1, Math.max(0, value)));
+
+/**
+ * The wind arrow control's authored rectangle (`script:base/client/ui/playGui.gui:312` `GuiWindHud(WindDirection)`,
+ * `position = "707 389"`, `extent = "81 81"`, lines 317-318).
+ */
+export const WIND_ARROW_RECT = {
+  height: 81,
+  left: 707,
+  top: 389,
+  width: 81
+} as const satisfies Rect;
+
+/** The wind arrow's rectangle in the stage, in CSS pixels: the control inside the centred box. */
+export const windArrowRect = (stageWidth: number, stageHeight: number) => {
+  const box = classicBox(stageWidth, stageHeight);
+  const inside = relativeRect(WIND_ARROW_RECT, box);
+
+  return {
+    height: inside.height,
+    left: box.left + inside.left,
+    top: box.top + inside.top,
+    width: inside.width
+  } satisfies Rect;
+};

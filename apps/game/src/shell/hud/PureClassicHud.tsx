@@ -9,9 +9,10 @@ import {
   classicBox,
   progressWidth,
   type Rect,
-  relativeRect
+  relativeRect,
+  WIND_ARROW_RECT
 } from './classic-layout.ts';
-import { clockSeconds, degrees } from './classic-text.ts';
+import { clockSeconds, degrees, windSpeedText } from './classic-text.ts';
 import { GuiText } from './gui-text.tsx';
 
 /** The stage size the frame fits, in CSS pixels. */
@@ -36,13 +37,13 @@ const CONTROLS = {
   team2: rect(97, 10, 53, 28), // :341-342 GuiTextCtrl(txtTeam2Players)
   top: rect(0, 0, 800, 40), // :157-158 GuiBitmapCtrl(top)
   turnClock: rect(716, -1, 48, 38), // :200-201 GuiClockHud(TurnClock)
-  windArrow: rect(707, 389, 81, 81), // :367-368 GuiWindHud(WindDirection)
+  windArrow: WIND_ARROW_RECT, // :312-318 GuiWindHud(WindDirection)
   windSpeed: rect(721, 470, 53, 28), // :391-392 GuiTextCtrl(WindSpeed)
   windUnit: rect(723, 492, 50, 28) // :404-405 GuiTextCtrl(WindSpeedUnit)
 } as const;
 
-/** `$SpeedUnit[0]`: the default unit and factor (`script:base/client/game.cs:44-45`). */
-const SPEED_UNIT = { factor: 3.6, name: 'KM/H' } as const;
+/** `$SpeedUnit[0]`: the default unit name (`script:base/client/game.cs:43`); the factor is in `windSpeedText`. */
+const SPEED_UNIT = { name: 'KM/H' } as const;
 
 /** The dev server's original-image route (INV-ORIGINALS-002); production builds have none. */
 const image = (name: string) =>
@@ -51,10 +52,6 @@ const image = (name: string) =>
 /** Pixel style of a rectangle inside the box. */
 const place = ({ height, left, top, width }: Rect) =>
   ({ height, left, top, width }) satisfies CSSProperties;
-
-/** The wind arrow's heading in degrees from the wind vector (`HYPOTHESIS`: the original's arrow is a 3D shape). */
-const windHeading = ([x, y]: readonly [number, number, number]) =>
-  (Math.atan2(x, y) * 180) / Math.PI;
 
 /** The Classic HUD for one tick's match values. */
 export const PureClassicHud = ({ match, stage }: PureClassicHudProps) => {
@@ -157,27 +154,22 @@ export const PureClassicHud = ({ match, stage }: PureClassicHudProps) => {
         testId: 'hud-direction',
         text: degrees(match?.yaw ?? 0)
       })}
+      {/* The arrow is a 3D shape the renderer draws into the canvas at this rectangle (T-157, `renderer/wind-arrow.ts`);
+          the element stays so the HUD and the tests know where it is and whether it shows. */}
       {wind > 0 ? (
-        <svg
+        <div
           aria-label="Wind direction"
           className="classic-wind"
           data-testid="hud-wind-arrow"
           style={place(arrow)}
-          viewBox="-40 -40 80 80"
-        >
-          <g
-            transform={`rotate(${String(windHeading(match?.windDirection ?? [0, 1, 0]))})`}
-          >
-            <path d="M0 -30 L16 8 L0 0 L-16 8 Z" fill="rgb(200 255 0)" />
-          </g>
-        </svg>
+        />
       ) : null}
       {text(CONTROLS.windSpeed, {
         color: 'rgb(200 255 0)',
         font: 'Pixel_Ex_New_19',
         justify: 'center',
         testId: 'hud-wind-speed',
-        text: String(Math.ceil(wind * SPEED_UNIT.factor * 2))
+        text: windSpeedText(wind)
       })}
       {text(CONTROLS.windUnit, {
         color: 'rgb(200 255 0)',

@@ -4,7 +4,8 @@ import {
   classicBox,
   justifiedOrigin,
   progressWidth,
-  relativeRect
+  relativeRect,
+  windArrowRect
 } from './classic-layout.ts';
 
 describe('the Classic frame layout', () => {
@@ -44,5 +45,28 @@ describe('the Classic frame layout', () => {
     });
     expect(progressWidth(320, 1.5)).toBe(320);
     expect(progressWidth(138, 0.5)).toBe(69);
+  });
+
+  test('the wind arrow control (707,389 81x81, playGui.gui:317-318) sits in the box at every stage size', () => {
+    expect(windArrowRect(800, 600)).toEqual({
+      height: 81,
+      left: 707,
+      top: 389,
+      width: 81
+    });
+    // 1.28 scale: edges floor(707 x 1.28) = 904, floor(788 x 1.28) = 1008, floor(389 x 1.28) = 497, floor(470 x 1.28) = 601.
+    expect(windArrowRect(1024, 768)).toEqual({
+      height: 104,
+      left: 904,
+      top: 497,
+      width: 104
+    });
+    // 1280x720: the 960x720 box is centred (160 px margins), scale 1.2.
+    expect(windArrowRect(1280, 720)).toEqual({
+      height: 98,
+      left: 160 + 848,
+      top: 466,
+      width: 97
+    });
   });
 });
