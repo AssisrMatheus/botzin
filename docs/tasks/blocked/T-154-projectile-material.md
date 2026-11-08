@@ -361,3 +361,90 @@ bless `a8/classic-2.log` 9/10 (row 1 PASS; row 9 restart memory failed once, it 
 typecheck 0, test 0, format:check 1 only on `docs/research/play-gui.md` (not this task's).
 
 - **Orchestrator review of attempt 8 (2026-11-08): landed, item 3 still open.** The memory reads settled the trail origin (the oldest batch lies between the muzzle and the first snapshot position) and the particle counts now match (168/168, 352/360, 488/488). By `validation.md`'s rule (95% of pixels within tolerance, or a measured size, position or count within 5%), 250, 1000 and 1400 ms pass; 700 ms (94.1%, area -25%) and 2.0 and 3.2 s (area -10.9%, -9.3%) fail. Logs read: `a8/classic-3.log` 10/10, e2e 159 ok. (The attempt 6-8 notes were committed by accident with T-161's commit `260817f`; docs only.)
+
+### Attempt 9 (re-architect, Opus, 2026-11-08): per-particle rules match the original; the residual is ADR 0021's blend
+
+Measured from the a8 memory dumps (`work/t-154/a8/run-*/particles.json`) against the stock interpolation and the port's
+headless dump; no new capture, no code change.
+
+- **End of life is not reached:** the oldest particle is at 12.6%, 19.2%, 28.6% and 37.8% of its life at 0.65, 0.95,
+  1.40 and 1.93 s; every alpha is 1.0. By extrapolation the oldest is at about 63% at 3.2 s, where key 2 to 3 fades alpha
+  by about 25% and lifetime quantisation (4704-5280 ms read back, 4992 +- 288 from `bin:0x507120`, against 4700-5300 in
+  the port) moves that by under 1%. The alpha cutoff and end-of-life keys do not explain the 2-3.2 s gap.
+- **Colour and size per age:** every particle's colour and size equal the stock key interpolation with its own lifetime
+  (`bin:0x508410`) to 0.011 in colour and 0.005 m in size. The 0.011 is the client's key colour: red and green read 0.189
+  (24/127) where the script says 0.2, blue at key 2 reads 0.598 (76/127). Stock `writeFloat(c, 7)` (`bin:0x4548e0`,
+  truncating) would give 25/127 = 0.197 for 0.2, so the 24 is not explained (`HYPOTHESIS`: the server-side value is
+  below 0.197). It makes the original about 5% dimmer, the opposite of the gap; not ported until explained.
+- **First ticks:** the counts now agree (168/168, 352/360, 488/488), so the 700 ms gap is not the emission count.
+- **The blend is the residual.** `work/t-154/a9/predict.py` takes the port's own added colour per pixel (`L(c) - L(d)`,
+  the encoded particle sum the port adds into its linear target) and applies the original's 8-bit add `min(1, d + S)`
+  over the original's background. White area (box x 200-470, y 200-400), original / port as drawn / port under the
+  original's blend: 700 ms 2659 / 1983 / 2294; 1000 ms 12070 / 11748 / 13176; 1400 ms 40744 / 41140 / 44220; 2000 ms
+  28857 / 25720 / 27433 (-4.9%); 3200 ms 18600 / 16863 / 17997 (-3.2%). With the exact blend, 2000 and 3200 ms come
+  within 5%. 1000 and 1400 ms overshoot by 8-9%, so the prediction is approximate; the exact pass decides.
+
+**Next:** ADR 0021 option C (exact accumulation: additive particles into their own half-float target with encoded
+sources, then `L(min(1, E(scene) + S))` composited at the ADR 0015 seam). It needs `renderer/pipeline.ts` and
+`match-engine.ts`; the plan is in `docs/mail/T-154.md`. Item 3 status unchanged: 250, 1000, 1400 ms pass; 700, 2000,
+3200 ms fail.
+
+### Attempt 10 (re-architect, Opus, 2026-11-08): ADR 0021 option C implemented (ADR 0022); three of six moments pass on pixels, four on a measure
+
+**Code.** `apps/game/src/effects/additive-pass.ts` (new): a second `pass()` over the match scene restricted to camera
+layer 7, MSAA as the scene pass, sharing the scene pass's depth texture without clearing it, colour cleared to 0, the
+scene's background colour lifted for its render only. It sums the additive particles' encoded colours `S`, and
+`composite()` returns `L(min(1, E(scene) + S))`. `renderer/pipeline.ts` wraps the required scene stage with that
+composite while the accumulation is on, so the stage list stays `scene, output`; the pipeline owns and disposes the
+pass. `singlecannon-effects.ts` moves its additive layers to layer 7 (they stay in the scene, so the Classic audit
+still finds them) and tells the pass each frame whether any additive particle is alive: the pass is skipped once its
+target holds zero, so a frame without particles costs only the composite's texture read. `match-engine.ts` (4 lines)
+hands the layer and the two switches to the effects. Lever `effects.exactAdditive` (default on; off restores ADR 0021's
+encoded sum, checked: the off frame reproduces `a8/port-1400.png`), bound in `debug/levers.ts`. ADR
+`docs/adr/0022-exact-additive-particle-accumulation.md` supersedes 0021.
+
+**Two faults found and fixed on the way** (the coordinator's heads-up, `work/t-164/test-e2e.log`):
+
+- A resize of this pass's target disposed the scene pass's depth texture it borrows (`RenderTarget.setSize` disposes
+  every attached texture): WebGPU `Destroyed texture [Texture "depth"] used in a submit`. Now both passes are sized first in this
+  pass's update, this target is resized with the depth detached, and it is rebuilt whenever the scene target fires
+  `dispose`.
+- The pass ran every frame, and on SwiftShader the extra MSAA half-float pass slowed frames enough to fail the dev
+  rows that time real frames (fixed loop, follow, pose, inspector). Now it is skipped while no additive particle is
+  alive.
+- Evidence: `test:e2e --mode dev` with the lever off by default passed 140/140 (`a10/e2e-dev-off.log`). With the pass
+  on and both fixes it gave 139/140 (`a10/e2e-dev2.log`); the one failure, the inspector's interpolation toggle,
+  passed in two inspector-mode runs (`a10/e2e-insp-1.log`, `-2.log`, 19/19 each) and also failed in T-164's run, so it
+  is intermittent.
+
+**95% comparison** (port recaptured only, `a10/port-*.png`; original `a6/orig-*.png`; `a6/compare_region.py`; crops
+`a10/crops-a10.png`):
+
+| age ms | within 24 LSB | trail px orig / port | area       | centroid orig / port    | IoU  |
+| ------ | ------------- | -------------------- | ---------- | ----------------------- | ---- |
+| 250    | 98.7% PASS    | 24 / 122             | -          | -                       | -    |
+| 700    | 95.6% PASS    | 2659 / 2294          | -13.7%     | (441, 366) / (439, 365) | 0.61 |
+| 1000   | 95.9% PASS    | 12070 / 13150        | +8.9%      | (411, 344) / (408, 344) | 0.91 |
+| 1400   | 83.7%         | 40744 / 43803        | +7.5%      | (333, 300) / (327, 299) | 0.88 |
+| 2000   | 89.9%         | 28857 / 27262        | -5.5%      | (328, 283) / (326, 287) | 0.91 |
+| 3200   | 87.5%         | 18600 / 17894        | -3.8% PASS | (321, 282) / (317, 286) | 0.85 |
+
+Pass by validation.md's rule: 250, 700 and 1000 ms (pixels) and 3200 ms (area within 5%); centroids agree within 6 px
+at every moment. Against attempt 8: 700 ms now passes; 1400 ms moves from area +1.0% to +7.5% and fails. With the
+exact add, the halo the encoded sum lost is back at 2-3.2 s, and the dense blob at 1.0-1.4 s is now whiter than the
+original (+7.5 to +9%). Not explained this round.
+
+**GPU cost.** Not measured: the worker browser renders on SwiftShader and its `performance()` timestamps came back
+empty (`a10/gpu.log`), and real-GPU timing is the orchestrator's (Claude in Chrome, owner rule). Recipe: `astro dev`,
+`/?match&debug&script=fire`, `window.botzin.levers.set('effects.exactAdditive', false)` then `true`, read
+`window.botzin.match.performance().timestamps` over the trail's seconds in each state. Expected: zero difference with
+no particle alive (the pass is skipped); during a trail, one pass over the additive layers into a 4x MSAA RGBA16F target
+(about 29 MB at 1280x720, plus its resolve) and one texture read in the output quad.
+
+**Row-1 re-bless and checks (attempt 10).** Row 1's `shot` changed only in the muzzle glow (diff box (607, 318)-(735,
+488), max 58 LSB, `a10/classic-1.log`); viewed `a10/row1-before-after.png` (old left, new right: the same white,
+blue-edged glow, its edge a little whiter); re-blessed once (`a10/bless.log`). `test:classic` after the bless 10/10
+(`a10/classic-2.log`; row 3 failed once in the pre-bless run `a10/classic-1.log` while T-164's staged sim changes were
+in the tree, and passed in `classic-2.log`). `test:e2e` 165 ok, exit 0 (`a10/e2e.log`). `bun test src/effects` 76 pass,
+`src/renderer/features` and pipeline 13 pass. Completion line (`a10/completion.log`): format 0, typecheck 0, test 0;
+lint failed only on a markdown label in this entry (`[depth]`), fixed afterwards and the file re-linted clean.

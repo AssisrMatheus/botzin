@@ -285,3 +285,10 @@ a breakpoint at `bin:0x4b57c0` until a client object hits it, then reads of the 
   truncated milliseconds (`bin:0x509f44` `(U32)(dt x 1000)`), as the port does with whole-millisecond frames.
 - The client's datablock copy is quantised (`bin:0x507120`): lifetimes 4704-5280 ms read back, against 4700-5300 in
   the port; not visible.
+
+## Exact additive accumulation (T-154 attempt 10, ADR 0022)
+
+The additive particle layers now draw on camera layer 7 into their own MSAA half-float target that shares the scene's
+depth, and the scene stage composites `L(min(1, E(scene) + S))`, the original's 8-bit add. Against the play-speed
+original (a6 moments) it passes at 250, 700, 1000 ms (pixels) and 3200 ms (area); 1400 ms is 7.5% too white and 2000
+ms 5.5% short (`work/t-154/a10/`).

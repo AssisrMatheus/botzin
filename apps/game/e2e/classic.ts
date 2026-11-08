@@ -28,6 +28,8 @@ import type { Browser } from './browser.ts';
 import { createBrowser } from './browser.ts';
 import { materialChecks } from './materials.ts';
 import { memoryStep } from './mvp.ts';
+import { jobsFromArguments, runJobs } from './pool.ts';
+import { timingReport } from './timing.ts';
 
 const APP = fileURLToPath(new URL('../', import.meta.url));
 const ROOT = fileURLToPath(new URL('../../../', import.meta.url));
@@ -212,10 +214,8 @@ const readbackRow = async (bless: boolean): Promise<RowResult> => {
   /** Runs one readback.ts command. */
   const run = (...args: string[]) =>
     exec(['bun', 'run', 'e2e/readback.ts', ...args], APP);
-  const lines: string[] = [];
-  let ok = true;
-
-  for (const view of ['shot', 'tick0'] as const) {
+  /** Captures one view and compares it with its golden (or blesses it); the views are independent, so they run at once. */
+  const one = async (view: 'shot' | 'tick0') => {
     const golden = `classic-golden-${view}`;
     const now = `classic-now-${view}`;
     const goldenFile = `${ROOT}work/t-091/${golden}.rgba`;
@@ -223,17 +223,17 @@ const readbackRow = async (bless: boolean): Promise<RowResult> => {
     if (bless) {
       const saved = await run('save', golden, view);
 
-      lines.push(
-        `${view}: blessed (${saved.text.trim().split('\n').at(-1) ?? ''})`
-      );
-      ok = ok && saved.code === 0;
-      continue;
+      return {
+        line: `${view}: blessed (${saved.text.trim().split('\n').at(-1) ?? ''})`,
+        ok: saved.code === 0
+      };
     }
 
     if (!existsSync(goldenFile)) {
-      lines.push(`${view}: no golden (${goldenFile}); run once with --bless`);
-      ok = false;
-      continue;
+      return {
+        line: `${view}: no golden (${goldenFile}); run once with --bless`,
+        ok: false
+      };
     }
 
     const saved = await run('save', now, view);
@@ -241,11 +241,14 @@ const readbackRow = async (bless: boolean): Promise<RowResult> => {
     const report = compared.text.trim().split('\n').at(-1) ?? '';
     const max = /"max":(\d+)/.exec(report)?.[1] ?? '?';
 
-    lines.push(
-      `${view}: ${compared.code === 0 && saved.code === 0 ? 'ok' : 'FAIL'} max channel delta ${max} LSB`
-    );
-    ok = ok && saved.code === 0 && compared.code === 0;
-  }
+    return {
+      line: `${view}: ${compared.code === 0 && saved.code === 0 ? 'ok' : 'FAIL'} max channel delta ${max} LSB`,
+      ok: saved.code === 0 && compared.code === 0
+    };
+  };
+  const views = await Promise.all([one('shot'), one('tick0')]);
+  const lines = views.map((view) => view.line);
+  const ok = views.every((view) => view.ok);
 
   return { detail: lines.join('; '), verdict: ok ? 'PASS' : 'FAIL' };
 };
@@ -784,6 +787,9 @@ const ROW_NAMES = [
   'DPR 2 backing store and unchanged describe()'
 ] as const;
 
+/** Expected seconds per row, to start the longest first. */
+const ROW_SECONDS: Record<number, number> = { 1: 40, 3: 30, 4: 30, 9: 50 };
+
 /** One row of the table. */
 type Row = { readonly id: number; readonly name: string };
 
@@ -792,9 +798,9 @@ const main = async () => {
   const bless = process.argv.includes('--bless');
   const only = arg('rows')?.split(',').map(Number);
   const server = await startServer();
-  let captures: Awaited<ReturnType<typeof poseCaptures>> | undefined;
+  let captures: ReturnType<typeof poseCaptures> | undefined;
   /** Captures the poses once, on first use. */
-  const poses = async () => (captures ??= await poseCaptures(server.url));
+  const poses = () => (captures ??= poseCaptures(server.url));
   /** Runs one row by its number. */
   const runRow = (id: number): Promise<RowResult> => {
     switch (id) {
@@ -837,22 +843,50 @@ const main = async () => {
     id: index + 1,
     name
   }));
-  const results: { result: RowResult; row: Row }[] = [];
+  const selected = rows.filter(
+    (row) => only === undefined || only.includes(row.id)
+  );
+  let results: { result: RowResult; row: Row }[] = [];
 
   try {
-    for (const row of rows) {
-      if (only !== undefined && !only.includes(row.id)) {
-        continue;
-      }
+    // T-162: the rows are independent (each opens its own session), so a few run at once. Row 9 is the longest, so it starts first.
+    const verdicts = await runJobs(
+      selected.map((row) => ({
+        name: `row ${String(row.id)}`,
+        /** Runs the row; a throw is a FAIL verdict. */
+        run: () =>
+          runRow(row.id).catch((error: unknown): RowResult => ({
+            detail: `harness error: ${error instanceof Error ? error.message : String(error)}`,
+            verdict: 'FAIL'
+          })),
+        weight: ROW_SECONDS[row.id] ?? 0
+      })),
+      jobsFromArguments(process.argv)
+    );
 
-      const result = await runRow(row.id).catch(
-        (error: unknown): RowResult => ({
-          detail: `harness error: ${error instanceof Error ? error.message : String(error)}`,
-          verdict: 'FAIL'
-        })
+    results = selected.map((row, index) => ({
+      result: verdicts[index] ?? { detail: 'no result', verdict: 'FAIL' },
+      row
+    }));
+
+    const report = arg('report');
+
+    if (report !== undefined) {
+      await Bun.write(
+        report,
+        `${JSON.stringify(
+          results.map(({ result, row }) => ({
+            mode: 'classic',
+            name: `Classic row ${String(row.id)}: ${row.name}`,
+            ok: result.verdict !== 'FAIL'
+          })),
+          undefined,
+          1
+        )}\n`
       );
+    }
 
-      results.push({ result, row });
+    for (const { result, row } of results) {
       console.log(
         `${result.verdict} Classic row ${String(row.id)}: ${row.name}: ${result.detail}`
       );
@@ -872,4 +906,7 @@ const main = async () => {
   return count('FAIL') > 0 ? 1 : 0;
 };
 
-process.exit(await main());
+const code = await main();
+
+console.log(timingReport());
+process.exit(code);

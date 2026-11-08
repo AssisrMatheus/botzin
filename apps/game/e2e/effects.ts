@@ -181,7 +181,9 @@ export const effectsChecks = async (browser: Browser, url: string) => {
     checks.push({ detail, name, ok });
   };
 
-  await browser.run(['set', 'viewport', '1280', '720']);
+  // T-162: 640x360 (same aspect). Every check here reads pools, lights and materials, never pixels, and a software-GPU
+  // frame costs 415 ms at 1280x720 against 168 ms at 640x360 (work/t-162/probe.log).
+  await browser.run(['set', 'viewport', '640', '360']);
   await browser.run(['open', `${url}?match&debug&clock=manual&script=fire`]);
   await waitFor(browser, READY, 'the match with its effects');
 

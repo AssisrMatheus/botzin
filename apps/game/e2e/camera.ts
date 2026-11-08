@@ -14,6 +14,8 @@ import { fileURLToPath } from 'node:url';
 
 import type { Browser } from './browser.ts';
 
+import { waitFrames } from './frames.ts';
+
 /** One check's verdict. */
 export type CameraCheck = {
   readonly detail: string;
@@ -122,11 +124,11 @@ export const cameraChecks = async (browser: Browser, url: string) => {
     ]);
     await waitFor(browser, READY, 'the match to be ready');
     // Let frames draw with the frozen camera, then run the match on: a followed camera would move with the bots.
-    await Bun.sleep(1000);
+    await waitFrames(browser, 3);
     const before = await read(browser);
 
     await browser.evaluate('window.botzin.match.advance(32 * 40)');
-    await Bun.sleep(1000);
+    await waitFrames(browser, 3);
     const after = await read(browser);
     const forward = direction(reference.position, reference.target);
 

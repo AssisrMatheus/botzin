@@ -15,6 +15,8 @@ import { fileURLToPath } from 'node:url';
 
 import type { Browser } from './browser.ts';
 
+import { waitFrames } from './frames.ts';
+
 /** One check's verdict. */
 export type PoseCheck = {
   readonly detail: string;
@@ -224,7 +226,7 @@ export const poseChecks = async (browser: Browser, url: string) => {
     `window.botzin.match.pose(${JSON.stringify(poseText(bot))})`
   );
 
-  await Bun.sleep(1500);
+  await waitFrames(browser, 4);
 
   const camera = await browser.evaluate<CameraState>(
     'window.botzin.match.cameraState()'
@@ -300,7 +302,7 @@ export const poseChecks = async (browser: Browser, url: string) => {
     `[window.botzin.match.camera(${JSON.stringify(moveCamera)}), window.botzin.match.pose(${JSON.stringify(movePose)})].join('')`
   );
 
-  await Bun.sleep(1500);
+  await waitFrames(browser, 4);
 
   const moving = await browser.evaluate<null | PoseState>(
     'window.botzin.match.poseState()'
@@ -347,7 +349,7 @@ export const poseChecks = async (browser: Browser, url: string) => {
     `[window.botzin.match.camera(${JSON.stringify(fireCamera)}), window.botzin.match.pose(${JSON.stringify(firePose)})].join('')`
   );
 
-  await Bun.sleep(1500);
+  await waitFrames(browser, 4);
 
   const firing = await browser.evaluate<null | PoseState>(
     'window.botzin.match.poseState()'

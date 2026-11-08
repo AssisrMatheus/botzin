@@ -1,5 +1,7 @@
 import { randomUUID } from 'node:crypto';
 
+import { recordCommand } from './timing.ts';
+
 /**
  * Environment for a headed Chrome on a virtual display: WebGPU needs a real surface, and under Wayland Chrome
  * finds no adapter, so Linux runs drop the display variables and let agent-browser start Xvfb. Set
@@ -42,8 +44,11 @@ export const createBrowser = ({
       ? ['--headed']
       : [];
 
+  let launched = false;
+
   /** Runs one CLI command and returns its output; a non-zero exit throws with both streams. */
   const run = async (args: string[]) => {
+    const begin = performance.now();
     const child = Bun.spawn(
       [
         'agent-browser',
@@ -61,6 +66,13 @@ export const createBrowser = ({
       new Response(child.stdout).text(),
       new Response(child.stderr).text()
     ]);
+
+    recordCommand(
+      launched ? (args[0] ?? '') : `launch+${args[0] ?? ''}`,
+      performance.now() - begin,
+      args.slice(1).join(' ')
+    );
+    launched = true;
 
     if (code !== 0) {
       throw new Error(`agent-browser ${args[0] ?? ''}: ${stderr} ${stdout}`);

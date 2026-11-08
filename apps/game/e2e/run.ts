@@ -34,12 +34,14 @@ import { createSocket } from 'node:dgram';
 // reruns; the full `dev` pass includes them too.
 // `--mode bots` runs only the T-159 two-bots-per-player relay match (`bots.ts`); `both` includes it.
 // `--mode difficulty` runs only the T-156 room checks (`difficulty.ts`) against the dev server: the ceiling each room gives, the aid drawn up to it, and a frame per room under `work/t-156/` (or `--shot DIR`).
-// Usage: bun run e2e/run.ts [--mode preview|debug|dev|both|net|relay|inspector|levers|mvp|effects|allocation|bots|difficulty] [--browser PATH] [--shot DIR]
+// `--mode scenario` runs only the T-164 match-scenario checks (`scenario.ts`) against the dev server.
+// Usage: bun run e2e/run.ts [--mode preview|debug|dev|both|net|relay|inspector|levers|mvp|effects|allocation|bots|difficulty|scenario] [--browser PATH] [--shot DIR]
 import { existsSync } from 'node:fs';
 import { resolve as resolvePath } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import type { Browser } from './browser.ts';
+import type { Job } from './pool.ts';
 
 import { allocationChecks } from './allocation.ts';
 import { animationChecks } from './animation.ts';
@@ -64,8 +66,11 @@ import { matchChecks } from './match.ts';
 import { materialChecks } from './materials.ts';
 import { mvpSteps } from './mvp.ts';
 import { netChecks } from './net.ts';
+import { jobsFromArguments, runJobs } from './pool.ts';
 import { poseChecks, poseProductionChecks } from './pose.ts';
 import { relayChecks } from './relay.ts';
+import { scenarioChecks } from './scenario.ts';
+import { phase, timingReport } from './timing.ts';
 
 const APP = fileURLToPath(new URL('../', import.meta.url));
 const ROOT = fileURLToPath(new URL('../../../', import.meta.url));
@@ -88,6 +93,14 @@ const WASM_PACKAGES = [
   },
   { dist: 'packages/sim/dist/botzin_sim.wasm', name: '@botzin/sim' }
 ] as const;
+/** The `--mode` values that run one dev group, for quick reruns (`--only dev:<name>` does the same inside `both`). */
+const DEV_ONLY = [
+  'inspector',
+  'effects',
+  'difficulty',
+  'scenario',
+  'allocation'
+];
 const BOOT_TIMEOUT_MS = 60_000;
 const POLL_MS = 150;
 const ATTEMPTS = 3;
@@ -182,7 +195,8 @@ const startServer = async (
       '127.0.0.1',
       '--ignore-lock',
       '--port',
-      String(port)
+      String(port),
+      ...(mode === 'dev' ? ['--config', 'e2e/astro.e2e.config.mjs'] : [])
     ],
     {
       cwd: APP,
@@ -717,247 +731,278 @@ const ensureWasm = async () => {
   }
 };
 
-/** One full pass against one served mode, retried because WebGPU adapters are flaky in a reused Chrome. */
-const runMode = async (mode: 'debug' | 'dev' | 'preview') => {
-  const terrainExpected =
-    mode === 'dev' && TERRAIN_INPUTS.every((path) => existsSync(path));
-  const matchExpected =
-    mode === 'dev' && MATCH_INPUTS.every((path) => existsSync(path));
-  const server =
-    mode === 'debug' ? startDebugServer() : await startServer(mode);
+/** The launch arguments every session gets (`--browser PATH` or `BOTZIN_CHROMIUM`). */
+const launchArguments = () => {
   const executablePath = arg('browser') ?? process.env.BOTZIN_CHROMIUM;
-  let failure = '';
+
+  return executablePath === undefined
+    ? []
+    : ['--executable-path', executablePath];
+};
+
+/** Runs `use` in a fresh browser session of its own and closes the session after, so no console or storage carries over. */
+const withBrowser = async <T>(use: (browser: Browser) => Promise<T>) => {
+  const browser = createBrowser({ launchArgs: launchArguments() });
 
   try {
-    for (let tries = 1; tries <= ATTEMPTS; tries += 1) {
-      const browser = createBrowser({
-        launchArgs:
-          executablePath === undefined
-            ? []
-            : ['--executable-path', executablePath]
-      });
+    return await use(browser);
+  } finally {
+    await browser.run(['close']).catch(() => undefined);
+  }
+};
 
-      try {
-        // The production page has no handle, so its own checks differ; the handle checks run on the debug build.
-        const checks =
-          mode === 'preview'
-            ? await productionPageChecks(browser, server.url)
-            : await webgpuChecks(browser, server.url, terrainExpected);
-        const shot = arg('shot');
+/**
+ * One group of checks. Each group runs in a browser session of its own, so the groups of a pass are independent and the
+ * pool runs several at once (T-162). `exclusive` marks a group that measures something real-time.
+ */
+type Group = {
+  readonly exclusive?: boolean;
+  readonly mode: Mode;
+  /** The name `--only` matches, with the mode: `dev:inspector`. */
+  readonly name: string;
+  readonly run: (server: Served) => Promise<Check[]>;
+  /** Expected seconds, so the longest groups start first. */
+  readonly weight?: number;
+};
+type Mode = 'bots' | 'debug' | 'dev' | 'preview';
+/** A served page's address. */
+type Served = { readonly url: string };
 
-        if (shot !== undefined) {
-          await browser.run(['screenshot', `${shot}/${mode}.png`]);
-        }
+/** The groups of the three passes, in the order their checks are printed. Register a new group here. */
+const groups = (): Group[] => {
+  const terrainExpected = TERRAIN_INPUTS.every((path) => existsSync(path));
+  const matchExpected = MATCH_INPUTS.every((path) => existsSync(path));
+  const shot = arg('shot');
+  /** Registers a dev group that runs in a browser session of its own. */
+  const dev = (
+    name: string,
+    run: (browser: Browser, url: string) => Promise<Check[]>,
+    {
+      exclusive = false,
+      weight = 0
+    }: { exclusive?: boolean; weight?: number } = {}
+  ): Group[] =>
+    matchExpected
+      ? [
+          {
+            exclusive,
+            mode: 'dev',
+            name,
+            /** Runs the group against its server in a fresh session. */
+            run: (server) => withBrowser((browser) => run(browser, server.url)),
+            weight
+          }
+        ]
+      : [];
 
-        if (mode === 'preview') {
+  return [
+    {
+      mode: 'preview',
+      name: 'page',
+      // The production page has no handle, so its own checks differ; the handle checks run on the debug build.
+      /** Runs the production page checks in one session. */
+      run: (server) =>
+        withBrowser(async (browser) => {
+          const checks = await productionPageChecks(browser, server.url);
+
+          if (shot !== undefined) {
+            await browser.run(['screenshot', `${shot}/preview.png`]);
+          }
+
           return [
             ...checks,
             await productionGateCheck(browser, server.url),
             ...(await cameraProductionChecks(browser, server.url)),
             ...(await poseProductionChecks(browser, server.url)),
-            ...(await inspectorProductionChecks(browser, server.url)),
-            await unsupportedCheck(server.url)
+            ...(await inspectorProductionChecks(browser, server.url))
           ];
-        }
+        })
+    },
+    {
+      mode: 'preview',
+      name: 'unsupported',
+      /** Runs the unsupported-browser check in a session of its own. */
+      run: async (server) => [await unsupportedCheck(server.url)]
+    },
+    {
+      mode: 'debug',
+      name: 'page',
+      /** Runs the debug build's page checks. */
+      run: (server) =>
+        withBrowser(async (browser) => {
+          const checks = await webgpuChecks(browser, server.url, false);
 
-        // The match has its own browser session, so its console and error lists start empty.
-        if (matchExpected) {
-          const matchBrowser = createBrowser({
-            launchArgs:
-              executablePath === undefined
-                ? []
-                : ['--executable-path', executablePath]
-          });
-
-          try {
-            checks.push(...(await matchChecks(matchBrowser, server.url)));
-
-            if (shot !== undefined) {
-              await matchBrowser.run(['screenshot', `${shot}/match.png`]);
-            }
-          } finally {
-            await matchBrowser.run(['close']).catch(() => undefined);
+          if (shot !== undefined) {
+            await browser.run(['screenshot', `${shot}/debug.png`]);
           }
 
-          // T-065: the animation threads, in a session of their own so its console list starts empty.
-          const animationBrowser = createBrowser({
-            launchArgs:
-              executablePath === undefined
-                ? []
-                : ['--executable-path', executablePath]
-          });
+          return checks;
+        }),
+      weight: 30
+    },
+    {
+      mode: 'dev',
+      name: 'page',
+      /** Runs the dev page checks. */
+      run: (server) =>
+        withBrowser(async (browser) => {
+          const checks = await webgpuChecks(
+            browser,
+            server.url,
+            terrainExpected
+          );
 
-          try {
-            checks.push(
-              ...(await animationChecks(animationBrowser, server.url))
-            );
-          } finally {
-            await animationBrowser.run(['close']).catch(() => undefined);
+          if (shot !== undefined) {
+            await browser.run(['screenshot', `${shot}/dev.png`]);
           }
 
-          // T-084: every material in the loaded scene is a TSL node material, in a session of its own.
-          const materialBrowser = createBrowser({
-            launchArgs:
-              executablePath === undefined
-                ? []
-                : ['--executable-path', executablePath]
-          });
+          return checks;
+        }),
+      weight: 40
+    },
+    // The match has its own browser session, so its console and error lists start empty.
+    ...(matchExpected
+      ? [
+          {
+            // The match's last check is real time (ticks against the wall clock), so the group runs alone.
+            exclusive: true,
+            mode: 'dev',
+            name: 'match',
+            /** Runs the match checks and takes the optional screenshot. */
+            run: (server: Served) =>
+              withBrowser(async (browser) => {
+                const checks = await matchChecks(browser, server.url);
 
-          try {
-            checks.push(...(await materialChecks(materialBrowser, server.url)));
-          } finally {
-            await materialBrowser.run(['close']).catch(() => undefined);
-          }
+                if (shot !== undefined) {
+                  await browser.run(['screenshot', `${shot}/match.png`]);
+                }
 
-          // T-096: the dev camera seam and its reference captures, in a session of its own.
-          const cameraBrowser = createBrowser({
-            launchArgs:
-              executablePath === undefined
-                ? []
-                : ['--executable-path', executablePath]
-          });
+                return checks;
+              })
+          } satisfies Group
+        ]
+      : []),
+    // T-065: the animation threads.
+    ...dev('animation', animationChecks),
+    // T-084: every material in the loaded scene is a TSL node material.
+    ...dev('materials', materialChecks),
+    // T-096: the dev camera seam and its reference captures.
+    ...dev('camera', cameraChecks, { weight: 20 }),
+    // T-151: the mouse turns the bot and the chase camera follows.
+    ...dev('follow', cameraFollowChecks),
+    // T-028: the dev pose seam holds the bot at the original's read.
+    ...dev('pose', poseChecks),
+    // T-095: the dev-only three.js Inspector and its Parameters panel (it keeps its own state in localStorage, and its
+    // tabs add console traffic).
+    ...dev(
+      'inspector',
+      async (browser, url) => [
+        ...(await inspectorDefaultChecks(browser, url)),
+        ...(await inspectorChecks(browser, url))
+      ],
+      { weight: 100 }
+    ),
+    // T-079: the match's sounds against a Web Audio spy.
+    ...dev('audio', audioChecks),
+    // T-150: SingleCannon's projectile, explosion, debris and pools.
+    ...dev('effects', effectsChecks, { weight: 60 }),
+    // T-156: the three rooms' trajectory ceilings and the aid.
+    ...dev(
+      'difficulty',
+      async (browser, url) => [
+        ...(await difficultyChecks(browser, url, shot)),
+        ...(await aidPlacementChecks(browser, url, shot))
+      ],
+      { weight: 50 }
+    ),
+    // T-164: the match scenarios.
+    ...dev('scenario', scenarioChecks, { weight: 30 }),
+    // T-158: the steady state's allocation, measured alone: other sessions would add to the garbage collector's work.
+    ...dev('allocation', allocationChecks, { exclusive: true }),
+    // T-159: two bots per player over the relay (own relay and dev server).
+    {
+      mode: 'bots',
+      name: 'bots',
+      /** Runs the two-bots relay match. */
+      run: () => runBots(),
+      weight: 50
+    }
+  ];
+};
 
-          try {
-            checks.push(...(await cameraChecks(cameraBrowser, server.url)));
-          } finally {
-            await cameraBrowser.run(['close']).catch(() => undefined);
-          }
+/** The group names `--list` prints and `--only` matches. */
+const groupNames = () => groups().map((group) => `${group.mode}:${group.name}`);
 
-          // T-151: the mouse turns the bot and the chase camera follows, in a session of its own.
-          const followBrowser = createBrowser({
-            launchArgs:
-              executablePath === undefined
-                ? []
-                : ['--executable-path', executablePath]
-          });
+/**
+ * Runs the groups of the requested modes against their servers, three sessions at a time (`--jobs`), retrying a group
+ * that throws because WebGPU adapters are flaky in a fresh Chrome. A group that fails every attempt prints one failing
+ * check. Returns the checks per mode, in print order.
+ */
+const runGroups = async (modes: readonly Mode[], only: string | undefined) => {
+  const selected = groups().filter(
+    (group) =>
+      modes.includes(group.mode) &&
+      (only === undefined || `${group.mode}:${group.name}`.includes(only))
+  );
+  const servers = new Map<Mode, { stop: () => void } & Served>();
 
-          try {
-            checks.push(
-              ...(await cameraFollowChecks(followBrowser, server.url))
-            );
-          } finally {
-            await followBrowser.run(['close']).catch(() => undefined);
-          }
-
-          // T-028: the dev pose seam holds the bot at the original's read, in a session of its own.
-          const poseBrowser = createBrowser({
-            launchArgs:
-              executablePath === undefined
-                ? []
-                : ['--executable-path', executablePath]
-          });
-
-          try {
-            checks.push(...(await poseChecks(poseBrowser, server.url)));
-          } finally {
-            await poseBrowser.run(['close']).catch(() => undefined);
-          }
-
-          // T-095: the dev-only three.js Inspector and its Parameters panel, in a session of its own (it keeps its own
-          // state in localStorage, and its tabs add console traffic).
-          const inspectorBrowser = createBrowser({
-            launchArgs:
-              executablePath === undefined
-                ? []
-                : ['--executable-path', executablePath]
-          });
-
-          try {
-            checks.push(
-              ...(await inspectorDefaultChecks(inspectorBrowser, server.url)),
-              ...(await inspectorChecks(inspectorBrowser, server.url))
-            );
-          } finally {
-            await inspectorBrowser.run(['close']).catch(() => undefined);
-          }
-
-          // T-079: the match's sounds against a Web Audio spy, in a session of its own for the same reason.
-          const audioBrowser = createBrowser({
-            launchArgs:
-              executablePath === undefined
-                ? []
-                : ['--executable-path', executablePath]
-          });
-
-          try {
-            checks.push(...(await audioChecks(audioBrowser, server.url)));
-          } finally {
-            await audioBrowser.run(['close']).catch(() => undefined);
-          }
-
-          // T-150: SingleCannon's projectile, explosion, debris and pools, in a session of its own.
-          const effectsBrowser = createBrowser({
-            launchArgs:
-              executablePath === undefined
-                ? []
-                : ['--executable-path', executablePath]
-          });
-
-          try {
-            checks.push(...(await effectsChecks(effectsBrowser, server.url)));
-          } finally {
-            await effectsBrowser.run(['close']).catch(() => undefined);
-          }
-
-          // T-156: the three rooms' trajectory ceilings and the aid, in a session of its own.
-          const difficultyBrowser = createBrowser({
-            launchArgs:
-              executablePath === undefined
-                ? []
-                : ['--executable-path', executablePath]
-          });
-
-          try {
-            checks.push(
-              ...(await difficultyChecks(
-                difficultyBrowser,
-                server.url,
-                arg('shot')
-              )),
-              ...(await aidPlacementChecks(
-                difficultyBrowser,
-                server.url,
-                arg('shot')
-              ))
-            );
-          } finally {
-            await difficultyBrowser.run(['close']).catch(() => undefined);
-          }
-
-          // T-158: the steady state's allocation, in a session of its own.
-          const allocationBrowser = createBrowser({
-            launchArgs:
-              executablePath === undefined
-                ? []
-                : ['--executable-path', executablePath]
-          });
-
-          try {
-            checks.push(
-              ...(await allocationChecks(allocationBrowser, server.url))
-            );
-          } finally {
-            await allocationBrowser.run(['close']).catch(() => undefined);
-          }
-        }
-
-        return checks;
-      } catch (error) {
-        failure = error instanceof Error ? error.message : String(error);
-      } finally {
-        await browser.run(['close']).catch(() => undefined);
+  try {
+    for (const mode of new Set(selected.map((group) => group.mode))) {
+      if (mode === 'bots') {
+        continue;
       }
+
+      servers.set(
+        mode,
+        mode === 'debug'
+          ? startDebugServer()
+          : await phase(`${mode}: server start`, () => startServer(mode))
+      );
     }
 
-    return [
-      {
-        detail: failure,
-        name: `${mode}: page ran after ${String(ATTEMPTS)} attempts`,
-        ok: false
-      }
-    ] satisfies Check[];
+    const results = await runJobs(
+      selected.map((group): Job<Check[]> => ({
+        exclusive: group.exclusive,
+        name: `${group.mode}:${group.name}`,
+        /** Runs one group, retrying when it throws. */
+        run: async () => {
+          const server = servers.get(group.mode);
+          let failure = '';
+
+          for (let tries = 1; tries <= ATTEMPTS; tries += 1) {
+            try {
+              return await group.run(server ?? { url: '' });
+            } catch (error) {
+              failure = error instanceof Error ? error.message : String(error);
+            }
+          }
+
+          return [
+            {
+              detail: `${group.name}: ${failure}`,
+              name: `${group.mode}: page ran after ${String(ATTEMPTS)} attempts`,
+              ok: false
+            }
+          ];
+        },
+        weight: group.weight
+      })),
+      jobsFromArguments(process.argv)
+    );
+    const byMode = new Map<Mode, Check[]>();
+
+    for (const [index, group] of selected.entries()) {
+      byMode.set(group.mode, [
+        ...(byMode.get(group.mode) ?? []),
+        ...(results[index] ?? [])
+      ]);
+    }
+
+    return byMode;
   } finally {
-    server.stop();
+    for (const server of servers.values()) {
+      server.stop();
+    }
   }
 };
 
@@ -1245,6 +1290,20 @@ const runLevers = async () => {
   };
 };
 
+/**
+ * Writes `--report FILE`: one `{ mode, name, ok }` per check, as JSON. The before/after check lists of T-162 diff these
+ * files, so a change of any check name shows.
+ */
+const writeReport = async (
+  entries: readonly { mode: string; name: string; ok: boolean }[]
+) => {
+  const file = arg('report');
+
+  if (file !== undefined) {
+    await Bun.write(file, `${JSON.stringify(entries, undefined, 1)}\n`);
+  }
+};
+
 /** Builds, runs the requested passes and prints the verdict. */
 const main = async () => {
   const requested = arg('mode') ?? 'both';
@@ -1254,6 +1313,14 @@ const main = async () => {
   if (requested === 'mvp') {
     const steps = await runMvp();
     const failed = steps.filter((step) => !step.ok).length;
+
+    await writeReport(
+      steps.map((step) => ({
+        mode: 'mvp',
+        name: `MVP step ${String(step.n)}: ${step.name}`,
+        ok: step.ok
+      }))
+    );
 
     console.log(
       steps
@@ -1287,114 +1354,25 @@ const main = async () => {
     };
   }
 
-  if (requested === 'inspector') {
-    const server = await startServer('dev');
-    const executablePath = arg('browser') ?? process.env.BOTZIN_CHROMIUM;
-    const browser = createBrowser({
-      launchArgs:
-        executablePath === undefined
-          ? []
-          : ['--executable-path', executablePath]
-    });
+  if (DEV_ONLY.includes(requested)) {
+    const checks =
+      (await runGroups(['dev'], `dev:${requested}`)).get('dev') ?? [];
 
-    try {
-      const checks = [
-        ...(await inspectorDefaultChecks(browser, server.url)),
-        ...(await inspectorChecks(browser, server.url))
-      ];
+    await writeReport(
+      checks.map((check) => ({
+        mode: requested,
+        name: check.name,
+        ok: check.ok
+      }))
+    );
 
-      return {
-        lines: checks.map(
-          (check) =>
-            `${check.ok ? 'ok  ' : 'FAIL'} [inspector] ${check.name}: ${check.detail}`
-        ),
-        ok: checks.every((check) => check.ok)
-      };
-    } finally {
-      await browser.run(['close']).catch(() => undefined);
-      server.stop();
-    }
-  }
-
-  if (requested === 'effects') {
-    const server = await startServer('dev');
-    const executablePath = arg('browser') ?? process.env.BOTZIN_CHROMIUM;
-    const browser = createBrowser({
-      launchArgs:
-        executablePath === undefined
-          ? []
-          : ['--executable-path', executablePath]
-    });
-
-    try {
-      const checks = await effectsChecks(browser, server.url);
-
-      return {
-        lines: checks.map(
-          (check) =>
-            `${check.ok ? 'ok  ' : 'FAIL'} [effects] ${check.name}: ${check.detail}`
-        ),
-        ok: checks.every((check) => check.ok)
-      };
-    } finally {
-      await browser.run(['close']).catch(() => undefined);
-      server.stop();
-    }
-  }
-
-  if (requested === 'difficulty') {
-    const server = await startServer('dev');
-    const executablePath = arg('browser') ?? process.env.BOTZIN_CHROMIUM;
-    const browser = createBrowser({
-      launchArgs:
-        executablePath === undefined
-          ? []
-          : ['--executable-path', executablePath]
-    });
-
-    try {
-      const checks = [
-        ...(await difficultyChecks(browser, server.url, arg('shot'))),
-        ...(await aidPlacementChecks(browser, server.url, arg('shot')))
-      ];
-
-      return {
-        lines: checks.map(
-          (check) =>
-            `${check.ok ? 'ok  ' : 'FAIL'} [difficulty] ${check.name}: ${check.detail}`
-        ),
-        ok: checks.every((check) => check.ok)
-      };
-    } finally {
-      await browser.run(['close']).catch(() => undefined);
-      server.stop();
-    }
-  }
-
-  if (requested === 'allocation') {
-    const server = await startServer('dev');
-    const executablePath = arg('browser') ?? process.env.BOTZIN_CHROMIUM;
-    const browser = createBrowser({
-      launchArgs:
-        executablePath === undefined
-          ? []
-          : ['--executable-path', executablePath]
-    });
-
-    try {
-      const checks = await allocationChecks(browser, server.url);
-
-      return {
-        lines: checks.map(
-          (check) =>
-            `${check.ok ? 'ok  ' : 'FAIL'} [allocation] ${check.name}: ${check.detail}`
-        ),
-        ok: checks.every((check) => check.ok)
-      };
-    } finally {
-      await browser.run(['close']).catch(() => undefined);
-      server.stop();
-    }
+    return {
+      lines: checks.map(
+        (check) =>
+          `${check.ok ? 'ok  ' : 'FAIL'} [${requested}] ${check.name}: ${check.detail}`
+      ),
+      ok: checks.every((check) => check.ok)
+    };
   }
 
   if (requested === 'bots') {
@@ -1413,31 +1391,46 @@ const main = async () => {
     return runLevers();
   }
 
-  const build = await runScript(['build']);
+  const modes = (['preview', 'debug', 'dev', 'bots'] as const).filter(
+    (mode) => requested === 'both' || requested === mode
+  );
+  const only = arg('only');
 
-  if (build.code !== 0) {
-    return { lines: [build.text.slice(-600)], ok: false };
+  if (process.argv.includes('--list')) {
+    return { lines: groupNames(), ok: true };
   }
 
-  // T-136: the debug build (`astro build --mode debug`) carries the handle the T-057 checks need.
-  const debugBuild = await runScript(['build:debug']);
+  // The production and debug builds take about a second each (T-162 measured), so they always run fresh.
+  if (
+    modes.some((mode) => mode !== 'dev') &&
+    groupNames().some(
+      (name) =>
+        !name.startsWith('dev:') && (only === undefined || name.includes(only))
+    )
+  ) {
+    const build = await phase('build', () => runScript(['build']));
 
-  if (debugBuild.code !== 0) {
-    return { lines: [debugBuild.text.slice(-600)], ok: false };
-  }
+    if (build.code !== 0) {
+      return { lines: [build.text.slice(-600)], ok: false };
+    }
 
-  const results = new Map<string, Check[]>();
+    // T-136: the debug build (`astro build --mode debug`) carries the handle the T-057 checks need.
+    const debugBuild = await phase('build:debug', () =>
+      runScript(['build:debug'])
+    );
 
-  for (const mode of ['preview', 'debug', 'dev'] as const) {
-    if (requested === 'both' || requested === mode) {
-      results.set(mode, await runMode(mode));
+    if (debugBuild.code !== 0) {
+      return { lines: [debugBuild.text.slice(-600)], ok: false };
     }
   }
 
-  if (requested === 'both') {
-    // T-159: two bots per player over the relay, one more two-browser session of its own.
-    results.set('bots', await runBots());
-  }
+  const results = new Map<string, Check[]>(await runGroups(modes, only));
+
+  await writeReport(
+    [...results].flatMap(([mode, checks]) =>
+      checks.map((check) => ({ mode, name: check.name, ok: check.ok }))
+    )
+  );
 
   const lines = [...results].flatMap(([mode, checks]) =>
     checks.map(
@@ -1458,4 +1451,5 @@ const { lines, ok } = await main();
 
 console.log(ok ? 'PASS game e2e' : 'FAIL game e2e');
 console.log(lines.join('\n'));
+console.log(timingReport());
 process.exit(ok ? 0 : 1);

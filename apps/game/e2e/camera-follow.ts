@@ -10,6 +10,8 @@
 //   5. the console and the page errors are empty
 import type { Browser } from './browser.ts';
 
+import { waitFrames } from './frames.ts';
+
 /** One check's verdict. */
 export type FollowCheck = {
   readonly detail: string;
@@ -61,7 +63,7 @@ const sample = async (browser: Browser, ticks: number) => {
   await browser.evaluate(
     `window.botzin.match.advance(${String(TICK_MS * ticks)})`
   );
-  await Bun.sleep(400);
+  await waitFrames(browser, 2);
   const state = await browser.evaluate<State>(
     'window.botzin.match.cameraState()'
   );
@@ -120,7 +122,7 @@ export const cameraFollowChecks = async (browser: Browser, url: string) => {
   await browser.run(['set', 'viewport', '1024', '768']);
   await browser.run(['open', `${url}?match&debug&clock=manual`]);
   await waitFor(browser, READY, 'the match to be ready');
-  await Bun.sleep(500);
+  await waitFrames(browser, 2);
   const start = await sample(browser, 3);
 
   await move(browser, 100, 0);

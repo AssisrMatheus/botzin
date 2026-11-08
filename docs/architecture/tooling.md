@@ -22,6 +22,39 @@ Who owns what in the repository's tooling.
 pnpm lint && pnpm format && pnpm typecheck && pnpm test
 ```
 
+## Browser suites: subsets and full runs (T-162)
+
+`test:e2e`, `test:classic` and `test:e2e:mvp` drive agent-browser sessions on a software GPU (SwiftShader: a 1280x720
+frame costs about 415 ms, a 640x360 frame about 170 ms, `work/t-162/probe.log`). Every run prints, after the verdict
+lines, `timing:` tables: total, phases (one per check group, server start, build), browser commands by total time and the
+slowest commands. Read them before changing a harness.
+
+| Use                                                     | Command (from `apps/game`)                                                       |
+| ------------------------------------------------------- | -------------------------------------------------------------------------------- |
+| List the check groups                                   | `bun run e2e/run.ts --list` (`mode:name`, for example `dev:inspector`)           |
+| Iterate on one group (same servers, same setup)         | `bun run e2e/run.ts --only dev:effects` (substring of `mode:name`; `--mode dev`) |
+| One dev group by mode name                              | `--mode inspector\|effects\|difficulty\|scenario\|allocation`                    |
+| Iterate on some Classic rows                            | `bun run e2e/classic.ts --rows 1,4`                                              |
+| Change how many sessions run at once (default 3)        | `--jobs N` or `BOTZIN_E2E_JOBS=N`; `--jobs 1` is the old sequential order        |
+| Write the check names and verdicts (for a before/after) | `--report FILE` (JSON `{ mode, name, ok }` per check)                            |
+
+A subset is for iterating on a change. **The full `test:e2e` and `test:classic` are required once before a task is
+declared done**, and whenever a harness, the renderer pipeline or a shared module changed, because a subset shows only
+its own groups. `--only` never changes a check: it chooses which groups run.
+
+How the harness is fast (and what stays slow on purpose):
+
+- Groups are independent (a fresh browser session each, as before) and run three at a time on one dev server, longest
+  first. A group marked `exclusive` (`dev:match`, whose last check feeds real time to the loop, and `dev:allocation`)
+  runs alone after the rest. The Classic rows run the same way; row 9 (restart memory) is exclusive.
+- A fixed sleep that stood for "a few drawn frames" is `waitFrames` (`e2e/frames.ts`): it polls the frame counter, so a
+  loaded host waits longer and a fast one does not. Sleeps that are the check (timeline recording, real-time loops, relay
+  waits) stay.
+- The production and debug builds take about a second each, so they are not cached.
+- The completion line and cargo: Turbo caches `lint`, `typecheck` and `test` per workspace (a second run with no change
+  is cache hits); `cargo` shares one `target/`; for one crate use `cargo test -p botzin-sim <name-filter>` (host only,
+  no WebAssembly pass) instead of `pnpm test`. See the times in `docs/tasks/` T-162.
+
 ## Ownership
 
 | Tool        | Configured in                                                                                                                                  | Rules                                                                                                                                                                                                                                                                                           |

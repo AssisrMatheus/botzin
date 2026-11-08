@@ -225,6 +225,13 @@ export const inspectorChecks = async (browser: Browser, url: string) => {
     60_000
   );
   const performance = await tabText(browser, 'Performance');
+  // T-162: a loaded software GPU draws a frame a second or less, and the counter reads 0 until it has averaged one.
+  await waitFor(
+    browser,
+    `Number(${ROOT}.querySelector('.fps-counter')?.textContent ?? 0) > 0`,
+    'a frame rate reading',
+    60_000
+  );
   const fps = await browser.evaluate<number>(
     `Number(${ROOT}.querySelector('.fps-counter')?.textContent ?? 0)`
   );
