@@ -18,13 +18,13 @@ _Last updated: 2026-11-07_
 
 | State   | Count |
 | ------- | ----- |
-| Open    | 13    |
+| Open    | 12    |
 | Blocked | 0     |
-| Done    | 139   |
+| Done    | 141   |
 
 ## Queued
 
-MVP push (owner, 2026-11-07; `requirements.md` "MVP definition"). One worker at a time. Done this session: T-146 and T-148 (e2e checks follow equip-on-key, Classic golden), T-145 (field items; drones and decoys documented dead for the MVP defaults), T-151 (chase camera, pointer lock), T-149 (bot body animation), T-150 (SingleCannon projectile, explosion, debris, splash, shake, sounds), T-152 (sim look signs), T-143 (no terrain damage in the original, `research/terrain-damage.md`), T-142 (all MVP sounds, `research/sounds.md`, HUD-image and sound tool). Next, in order: T-147 (T-081 trace data), then the milestone `test:e2e:mvp` run. GPU timing on the real GPU uses Claude in Chrome. On hold until the MVP: T-132. Waiting: T-119 (parked by ADR 0017). Parked: T-078, T-104, T-112. Deferred: T-002, T-008, T-010, T-012, T-033, T-036, T-098.
+MVP push (owner, 2026-11-07; `requirements.md` "MVP definition"). One worker at a time. Done this session: T-146 and T-148 (e2e checks follow equip-on-key, Classic golden), T-145 (field items; drones and decoys documented dead for the MVP defaults), T-151 (chase camera, pointer lock), T-149 (bot body animation), T-150 (SingleCannon projectile, explosion, debris, splash, shake, sounds), T-152 (sim look signs), T-143 (no terrain damage in the original), T-142 (all MVP sounds, HUD-image and sound tool), T-147 (`collision_replay` reads the complete T-081 capture). Next: the milestone `test:e2e:mvp` run. GPU timing on the real GPU uses Claude in Chrome. On hold until the MVP: T-132. Waiting: T-119 (parked by ADR 0017). Parked: T-078, T-104, T-112. Deferred: T-002, T-008, T-010, T-012, T-033, T-036, T-098.
 
 ## Running
 

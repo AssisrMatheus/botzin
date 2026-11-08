@@ -34,10 +34,10 @@ fn root() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../..")
 }
 
-/// The directory of the capture: `BOTZIN_T081_TRACE`, else `work/traces/t-081-run`.
+/// The directory of the capture: `BOTZIN_T081_TRACE`, else `work/traces/t-081-run2` (the complete capture; `t-081-run` is the interrupted first launch, 1 of 8 actions).
 fn trace_dir() -> PathBuf {
     std::env::var_os("BOTZIN_T081_TRACE").map_or_else(
-        || root().join("work/traces/t-081-run"),
+        || root().join("work/traces/t-081-run2"),
         |value| {
             let path = PathBuf::from(value);
             if path.is_relative() {
