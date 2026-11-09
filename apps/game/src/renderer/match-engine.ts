@@ -127,8 +127,10 @@ import { bindRenderer } from './renderer-binding.ts';
 import { DETAIL_VIEWPORT_WIDTH } from './static-detail.ts';
 import { trajectoryAidParams } from './trajectory-aid-params.ts';
 import {
+  END_FLOATS as AID_END_FLOATS,
   MAX_SAMPLES as AID_MAX_SAMPLES,
   SAMPLE_FLOATS as AID_SAMPLE_FLOATS,
+  aidVisible,
   createTrajectoryAid,
   effectiveCeiling
 } from './trajectory-aid.ts';
@@ -793,7 +795,14 @@ export const createMatchEngine = async ({
   const aid = import.meta.env.DEV
     ? await new TextureLoader()
         .loadAsync('/__dev/hud/reticle.png')
-        .then((map) => createTrajectoryAid({ map }))
+        .then(async (map) => {
+          // The end marker's texture (`spotbitmap`, T-172); the aid still draws its dots without it.
+          const spotMap = await new TextureLoader()
+            .loadAsync('/__dev/hud/reticleSpot.png')
+            .catch(() => undefined);
+
+          return createTrajectoryAid({ map, spotMap });
+        })
         .catch((error: unknown) => {
           log.warn('trajectory aid not loaded', {
             message: error instanceof Error ? error.message : String(error)
@@ -804,6 +813,9 @@ export const createMatchEngine = async ({
     : undefined;
   /** The aid's path of the latest tick, filled by the module (80 samples of 8 floats). */
   const aidPath = new Float32Array(AID_MAX_SAMPLES * AID_SAMPLE_FLOATS);
+
+  /** The aid's end record of the latest tick (hit, point, normal), filled by the module. */
+  const aidEnd = new Float32Array(AID_END_FLOATS);
 
   if (aid !== undefined) {
     scene.add(aid.mesh);
@@ -936,13 +948,18 @@ export const createMatchEngine = async ({
     sound.handleTick(report);
     effects?.onTick(report.snapshot, report.events);
     if (aid !== undefined) {
+      const active = session ?? netSession;
+      const dots = active?.trajectory(aidPath) ?? 0;
+
+      active?.trajectoryEnd(aidEnd);
       aid.upload(
         aidPath,
-        (session ?? netSession)?.trajectory(aidPath) ?? 0,
+        dots,
         effectiveCeiling(
           report.snapshot.hud.maxTrajectory,
           trajectoryAidParams.ceilingOverride
-        )
+        ),
+        aidEnd
       );
     }
     bus.dispatch({
@@ -1535,7 +1552,7 @@ export const createMatchEngine = async ({
     place(snapshot);
     effects?.render();
     // `$pref::TrajectoryMode` 1 hides the aid (`script:base/client/default.bind.cs:353-356`).
-    aid?.update(controls.view().trajectoryMode !== 1);
+    aid?.update(aidVisible(controls.view().trajectoryMode));
     frameCamera(snapshot);
     const detailHeight =
       viewport.deviceWidth > 0
@@ -2536,6 +2553,7 @@ export const createMatchEngine = async ({
           : {
               dots: aid.count(),
               positions: aid.positions(),
+              spot: aid.spotState(),
               visible: aid.mesh.visible
             },
       /** The wind arrow's last pose (T-157): the wind in the camera frame, and the arrow's columns; `null` without the shape. */

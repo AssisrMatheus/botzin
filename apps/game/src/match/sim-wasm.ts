@@ -25,6 +25,9 @@ export type NetStats = {
 /** Floats per sample of the trajectory aid's path (`SAMPLE_FLOATS` in `packages/sim/src/trajectory.rs`). */
 export const PATH_SAMPLE_FLOATS = 8;
 
+/** Floats of the aid's end record (`END_FLOATS` in `packages/sim/src/trajectory.rs`): `hit, x, y, z, nx, ny, nz, 0`. */
+export const PATH_END_FLOATS = 8;
+
 /** The most samples the aid keeps (`MAX_SAMPLES` in `packages/sim/src/trajectory.rs`). */
 export const PATH_MAX_SAMPLES = 80;
 
@@ -234,6 +237,9 @@ export const loadSimWasm = async (bytes: BufferSource) => {
     /** The module's view of the aid's samples, kept while linear memory keeps the same buffer and address. */
     let pathView: Float32Array | undefined;
 
+    /** The module's view of the aid's end record, kept like `pathView`. */
+    let endView: Float32Array | undefined;
+
     /**
      * Traces the trajectory aid's path for the turn client's bot (`botzin_sim_trajectory`, `GuiTrajectoryHud`, T-156) and
      * copies its samples into `target` (`x, y, z, fraction, dx, dy, dz, 0` per sample, 8 floats). Returns the number
@@ -266,6 +272,22 @@ export const loadSimWasm = async (bytes: BufferSource) => {
       return Math.floor(floats / PATH_SAMPLE_FLOATS);
     };
 
+    /**
+     * Copies the end record of the last `trajectory` call into `target` (`PATH_END_FLOATS` floats: `hit` 1 or 0, the hit
+     * point, the surface normal, 0; T-172, the end marker of `bin:0x4e8229..0x4e8321`). Returns whether the path ended on a hit.
+     */
+    const trajectoryEnd = (target: Float32Array) => {
+      const pointer = must('botzin_sim_trajectory_end_ptr', handle);
+
+      if (endView?.buffer !== memory.buffer || endView.byteOffset !== pointer) {
+        endView = new Float32Array(memory.buffer, pointer, PATH_END_FLOATS);
+      }
+
+      target.set(endView);
+
+      return target[0] === 1;
+    };
+
     /** Releases the match. The session must not be used afterwards. */
     const free = () => {
       invoke('botzin_sim_free', handle);
@@ -278,7 +300,8 @@ export const loadSimWasm = async (bytes: BufferSource) => {
       snapshot,
       tick,
       tickMs,
-      trajectory
+      trajectory,
+      trajectoryEnd
     };
   };
 

@@ -10,8 +10,9 @@
 //!
 //! 1. It returns unless the connection controls a player with a mounted weapon whose projectile is ballistic
 //!    (`projectile +0x354`, `HYPOTHESIS`: `isBallistic`; `0x4e78d8`), and whose power is at least `0.1` (`0x4e790c..0x4e7934`;
-//!    the power is `image[0] +0x340`, read by `FUN_004d1920`, and falls back to `ShapeBase +0x744` when that is exactly 0,
-//!    `HYPOTHESIS`: the last shot's power, `getImageLastPower`). A second flag byte (`image[0] +0x34`, `0x4e78ee`) that
+//!    the power is `image[0] +0x340`, read by `FUN_004d1920`, and the binary falls back to `ShapeBase +0x744` when that is
+//!    exactly 0, which reads 0.0 after a shot on the original, so the aid shows only while the trigger is held: T-172 capture,
+//!    the port uses the charge alone). A second flag byte (`image[0] +0x34`, `0x4e78ee`) that
 //!    also hides the aid is not identified and is not modelled (`HYPOTHESIS`).
 //! 2. The shot starts at `getMuzzlePoint(0) - getMuzzleVector(0) * 0.05` (`0x4e7961..0x4e79aa`, the same `-0.05` as
 //!    `WeaponImage::shootFrom`, `script:base/server/weapon.cs:127`) with velocity `muzzleVector * (muzzleVelocity * power)`
@@ -105,11 +106,10 @@ fn launch(content: &ContentPack, state: &MatchState) -> Option<Launch> {
         .weapons
         .get(shooter.mounted_weapon.as_deref()?)?
         .projectile;
-    let power = if shooter.image.power == 0.0 {
-        shooter.image.last_power
-    } else {
-        shooter.image.power
-    };
+    // The charge only: the original draws the aid while the trigger is held and nothing from the release on (T-172, original
+    // frames `work/t-172/cap1/play.mkv` 11.65-12.05 s and the stop after the release, `work/t-172/cap/stops.json` A1: the
+    // fallback `ShapeBase +0x744` of `0x4e790c..0x4e7934` reads 0.0 after a shot, so it never carries the last shot's power).
+    let power = shooter.image.power;
 
     if shooter.life != Life::Alive || !def.is_ballistic || power.is_nan() || power < MIN_POWER {
         return None;
@@ -163,7 +163,26 @@ pub fn trace_path(
     world: &dyn WorldQuery,
     out: &mut Vec<f32>,
 ) -> usize {
+    trace_path_end(content, state, world, out, &mut [0.0; END_FLOATS])
+}
+
+/// The floats of the path's end record: `hit (1 or 0), x, y, z, nx, ny, nz, 0` (see [`trace_path_end`]).
+pub const END_FLOATS: usize = 8;
+
+/// [`trace_path`] plus the end record the original keeps for the aid's end marker (`bin:0x4e8229..0x4e8321`, T-172):
+/// (also when no sample is drawn) when the cast that ends the path hits (a step past the arming ticks), `end` is `[1, hit point, surface normal, 0]` in
+/// Torque axes, else all zeros (a path that ends by lifetime or by leaving the mission area has no marker, the original's
+/// `isZero(spotPos)` test at `0x4e8473`). The marker's centre is `point + normal * 0.05` (`0x4e8273..0x4e82f4`); the shell
+/// applies that offset.
+pub fn trace_path_end(
+    content: &ContentPack,
+    state: &MatchState,
+    world: &dyn WorldQuery,
+    out: &mut Vec<f32>,
+    end: &mut [f32; END_FLOATS],
+) -> usize {
     out.clear();
+    *end = [0.0; END_FLOATS];
     let Some(shot) = launch(content, state) else {
         return 0;
     };
@@ -225,11 +244,24 @@ pub fn trace_path(
             && step > shot.arming
         {
             total += length(difference(hit.point, last_sample));
+            *end = [
+                1.0,
+                hit.point[0],
+                hit.point[1],
+                hit.point[2],
+                hit.normal[0],
+                hit.normal[1],
+                hit.normal[2],
+                0.0,
+            ];
             break;
         }
         step += 1;
     }
     if count == 0 || total <= 0.0 {
+        // No dot to draw, but the end marker is independent of the samples: the original's hit branch records the spot's point
+        // and normal on its own and the spot is drawn after an empty dot loop (`0x4e8456..0x4e84d4`, T-172 original frame:
+        // a short shot shows the marker and no dot).
         out.clear();
         return 0;
     }

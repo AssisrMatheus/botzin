@@ -18,7 +18,7 @@ use crate::flight::{
 use crate::hash::state_hash;
 use crate::render::{View, render_snapshot};
 use crate::setup::{ClientSetup, start_match};
-use crate::trajectory::{MAX_SAMPLES, SAMPLE_FLOATS, trace_path};
+use crate::trajectory::{END_FLOATS, MAX_SAMPLES, SAMPLE_FLOATS, trace_path, trace_path_end};
 use crate::world::{FlatWorld, MissionAreaWorld};
 
 /// A started match in room `mission_type` with Bot01 and `SingleCannon` for two clients.
@@ -333,12 +333,9 @@ fn the_aid_needs_a_power_of_at_least_one_tenth() {
     assert_ne!(samples(&sim, &world).len(), 0);
     let target = sim.state.bots.iter_mut().find(|b| b.id == shooter).unwrap();
 
+    // After the release the charge is 0: the original draws nothing, whatever the last shot's power was (T-172 capture).
     target.image.power = 0.0;
     target.image.last_power = 0.5;
-    assert_ne!(samples(&sim, &world).len(), 0);
-    let target = sim.state.bots.iter_mut().find(|b| b.id == shooter).unwrap();
-
-    target.image.last_power = 0.0;
     assert_eq!(samples(&sim, &world).len(), 0);
 }
 
@@ -371,4 +368,65 @@ fn tracing_is_repeatable_and_leaves_the_state_alone() {
     let _ = trace_path(&sim.content, &sim.state, &world, &mut second);
     assert_eq!(first, second);
     assert_eq!(state_hash(&before), state_hash(&sim.state));
+}
+
+/// T-172, `bin:0x4e8229..0x4e8321`: a path that ends on the ground records the hit point and the surface normal for the
+/// end marker; the point is on the flat ground, past the last sample, with the plane's upward normal. A path that never
+/// hits (no ground in reach: the world is far below) records none.
+#[test]
+fn the_aid_records_the_hit_point_and_normal_for_the_end_marker() {
+    let (sim, world, _) = aimed(0.7, 40.0);
+    let mut out = Vec::new();
+    let mut end = [0.0_f32; END_FLOATS];
+    let count = trace_path_end(&sim.content, &sim.state, &world, &mut out, &mut end);
+
+    assert!(count > 0);
+    assert_eq!(end[0], 1.0, "the path ends on a hit");
+    let ground = bot(
+        &sim.state,
+        turn_client_id(&sim.state).map_or(0, |id| {
+            sim.state
+                .clients
+                .iter()
+                .find(|c| c.id == id)
+                .and_then(|c| c.player)
+                .unwrap_or(0)
+        }),
+    )
+    .map_or(0.0, |b| b.position[2] - 40.0);
+
+    assert!(
+        (end[3] - ground).abs() < 0.01,
+        "the hit is on the ground plane: {} vs {ground}",
+        end[3]
+    );
+    assert!(
+        (end[6] - 1.0).abs() < 1e-4 && end[4].abs() < 1e-4 && end[5].abs() < 1e-4,
+        "upward normal"
+    );
+    let last = out.as_chunks::<SAMPLE_FLOATS>().0.last().unwrap();
+    let (dx, dy, dz) = (end[1] - last[0], end[2] - last[1], end[3] - last[2]);
+    let chord = (dx * dx + dy * dy + dz * dz).sqrt();
+
+    assert!(
+        chord < 40.0,
+        "the hit lies within the last stretch after the final sample: {chord}"
+    );
+    // trace_path keeps its old behaviour and the record is cleared when nothing is drawn.
+    assert_eq!(
+        trace_path(&sim.content, &sim.state, &world, &mut out),
+        count
+    );
+}
+
+/// T-172 (original frame): a shot short enough to draw no dot (chords under 5 units) still records its end marker.
+#[test]
+fn a_path_with_no_dot_still_records_the_end_marker() {
+    let (sim, world, _) = aimed(0.1, 0.3);
+    let mut out = Vec::new();
+    let mut end = [0.0_f32; END_FLOATS];
+    let count = trace_path_end(&sim.content, &sim.state, &world, &mut out, &mut end);
+
+    assert_eq!(count, 0, "no sample is drawn");
+    assert_eq!(end[0], 1.0, "the end is recorded");
 }

@@ -138,6 +138,8 @@ struct Run {
     hash_words: Vec<u32>,
     /// The trajectory aid's samples, written by [`botzin_sim_trajectory`] (`crate::trajectory`).
     path: Vec<f32>,
+    /// The end record of the last trajectory trace, written by [`botzin_sim_trajectory`] (`crate::trajectory::END_FLOATS`).
+    path_end: [f32; crate::trajectory::END_FLOATS],
 }
 
 /// The handle the shell holds: a failure code, and the match when it started.
@@ -244,6 +246,7 @@ fn build(content: &[u8], terrain: &[u8], setup: &[u8], shapes: &[u8]) -> Result<
         stats_words: Vec::new(),
         hash_words: Vec::new(),
         path: Vec::with_capacity(crate::trajectory::MAX_SAMPLES * crate::trajectory::SAMPLE_FLOATS),
+        path_end: [0.0; crate::trajectory::END_FLOATS],
     };
 
     run.collect(&events);
@@ -763,8 +766,20 @@ impl Session {
     /// `crate::trajectory::SAMPLE_FLOATS` floats per sample; it is the aid's view of the state and changes nothing.
     pub fn trajectory(&mut self) -> usize {
         self.run.as_mut().map_or(0, |run| {
-            crate::trajectory::trace_path(&run.content, &run.state, &run.world, &mut run.path)
+            crate::trajectory::trace_path_end(
+                &run.content,
+                &run.state,
+                &run.world,
+                &mut run.path,
+                &mut run.path_end,
+            )
         })
+    }
+
+    /// The end record of the last [`Self::trajectory`] call: `hit, x, y, z, nx, ny, nz, 0` (`crate::trajectory::trace_path_end`).
+    #[must_use]
+    pub fn trajectory_end(&self) -> &[f32] {
+        self.run.as_ref().map_or(&[], |run| run.path_end.as_slice())
     }
 
     /// The samples of the last [`Self::trajectory`] call.
@@ -1033,6 +1048,21 @@ pub unsafe extern "C" fn botzin_sim_trajectory_ptr(handle: *mut c_void) -> *cons
     unsafe { session(handle) }.map_or(core::ptr::null(), |found| {
         found.trajectory_samples().as_ptr()
     })
+}
+
+/// The address of the end record the last [`botzin_sim_trajectory`] wrote (8 floats: `hit` 1 or 0, the hit point, the
+/// surface normal, 0: the aid's end marker, T-172), or null for a null handle.
+///
+/// # Safety
+/// `handle` must be null or a live handle from [`botzin_sim_create`] or [`botzin_net_create`].
+#[expect(
+    unsafe_code,
+    reason = "`no_mangle` keeps the export name stable for the shell (FFI boundary)"
+)]
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn botzin_sim_trajectory_end_ptr(handle: *mut c_void) -> *const f32 {
+    // SAFETY: forwarded from this function's contract.
+    unsafe { session(handle) }.map_or(core::ptr::null(), |found| found.trajectory_end().as_ptr())
 }
 
 /// Returns the milliseconds per tick of the content (`ruleset.tickMs`), or 0 for a failed session.

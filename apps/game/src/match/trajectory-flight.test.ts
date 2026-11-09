@@ -78,17 +78,29 @@ const start = async (missionType: number) => {
 };
 
 /** What one scripted shot gave: the aid's last path while aiming, the ceiling and the shell's positions. */
-const shoot = (session: SimSession) => {
+const shoot = (session: SimSession, holdTicks = 50) => {
   const source = createInputSource({
     clientIds: clientIdsOf(hotSeatSetup('world_1', [1, 2])),
     /** The keyboard trigger is never down; the script holds it. */
     fireHeld: () => false,
-    script: createFireScript({ holdTicks: 50, shots: 1 })
+    script: createFireScript({ holdTicks, shots: 1 })
   });
+  let activeTicks = 0;
   const driver = createMatchDriver({
-    /** The script's inputs with a small upward pitch each tick. */
-    inputs: (snapshot: RenderSnapshot, nextTick: number) =>
-      source(snapshot, nextTick).map((input) => ({ ...input, pitch: -0.004 })),
+    /**
+     * The script's inputs with a small upward pitch every tick, except after the 40th tick of the active phase: the aim is then
+     * the same whether the trigger is held 50 or 51 ticks.
+     */
+    inputs: (snapshot: RenderSnapshot, nextTick: number) => {
+      if (snapshot.hud.phase === 'active') {
+        activeTicks += 1;
+      }
+
+      return source(snapshot, nextTick).map((input) => ({
+        ...input,
+        pitch: activeTicks > 40 ? 0 : -0.004
+      }));
+    },
     keys: contentKeys(content),
     /** Ignores the tick report. */
     onTick: () => undefined,
@@ -153,7 +165,9 @@ const nearest = (
 describe('the trajectory aid against the simulation flight', () => {
   test('every sample lies on the path the shell then flew, and the fractions rise to the hit', async () => {
     chooseDifficulty('novice');
-    const { aimed, count, flight } = shoot(await start(1));
+    // The path from the session that holds one tick longer, the flight from the one that releases: the same charge.
+    const { aimed, count } = shoot(await start(1), 51);
+    const { flight } = shoot(await start(1), 50);
 
     expect(count).toBeGreaterThan(2);
     expect(count).toBeLessThanOrEqual(PATH_MAX_SAMPLES);
@@ -175,7 +189,11 @@ describe('the trajectory aid against the simulation flight', () => {
       );
 
       // The aid runs the projectile's own tick from the muzzle the shot uses, so its samples are positions of the real flight
-      // (measured: distance 0 for every sample; the tolerance only absorbs float formatting).
+      // (measured: distance 0 for every sample; the tolerance only absorbs float formatting). The aid follows the charge only
+      // (T-172, `docs/research/difficulty-rooms.md` "When it shows"), and a shot released on tick N + 1 carries the charge of
+      // N + 1 gains (`image.rs` `update`: the `Power` state adds its gain, then `StartFire` copies the power), one more than the
+      // last path drawn after tick N. So the path comes from a session that holds the trigger one tick longer (its last drawn
+      // path has N + 1 gains) and the flight from the session that releases on N + 1: the same power, compared exactly.
       expect(nearest(point, flight)).toBeLessThan(1e-3);
       expect(fraction).toBeGreaterThan(previous);
       expect(unit).toBeCloseTo(1, 4);

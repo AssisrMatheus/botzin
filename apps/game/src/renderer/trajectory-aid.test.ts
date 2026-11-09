@@ -1,9 +1,14 @@
 import { describe, expect, test } from 'bun:test';
 
 import {
+  aidVisible,
   effectiveCeiling,
+  END_FLOATS,
   MAX_SAMPLES,
   SAMPLE_FLOATS,
+  SPOT_HALF_SIZE,
+  SPOT_NORMAL_OFFSET,
+  spotDrawn,
   visibleSamples
 } from './trajectory-aid.ts';
 
@@ -48,5 +53,35 @@ describe('effectiveCeiling', () => {
     expect(effectiveCeiling(0.5, -1)).toBe(0.5);
     expect(effectiveCeiling(0.5, 0)).toBe(0);
     expect(effectiveCeiling(0, 0.75)).toBe(0.75);
+  });
+});
+
+describe('the end marker (bin:0x4e845c, 0x4e8273..0x4e82f4)', () => {
+  test('is drawn for maxpercent 1.0 and above, not below (JP after TEST AH,0x41 skips only 1.0 > maxpercent or NaN)', () => {
+    expect(spotDrawn(1)).toBe(true);
+    expect(spotDrawn(1.5)).toBe(true);
+    expect(spotDrawn(0.5)).toBe(false);
+    expect(spotDrawn(0)).toBe(false);
+    expect(spotDrawn(Number.NaN)).toBe(false);
+  });
+
+  test('is a 4 x 4 quad lifted 0.05 along the normal', () => {
+    expect(SPOT_HALF_SIZE).toBe(2);
+    expect(SPOT_NORMAL_OFFSET).toBeCloseTo(0.05, 9);
+    expect(END_FLOATS).toBe(8);
+  });
+});
+
+describe('when the aid shows (default.bind.cs:344-360, bin:0x4e7830)', () => {
+  test('T mode 0 and 2 show the control, mode 1 hides it', () => {
+    expect(aidVisible(0)).toBe(true);
+    expect(aidVisible(1)).toBe(false);
+    expect(aidVisible(2)).toBe(true);
+  });
+
+  test('the dots need a ceiling above 0 and the end marker needs a ceiling of 1 or more', () => {
+    expect(visibleSamples(path([0.2, 0.9]), 2, 0)).toBe(0);
+    expect(spotDrawn(0.5)).toBe(false);
+    expect(spotDrawn(1)).toBe(true);
   });
 });
