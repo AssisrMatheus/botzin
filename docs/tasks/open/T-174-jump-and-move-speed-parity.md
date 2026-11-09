@@ -22,7 +22,14 @@
      walk, a standing jump and a running jump, and the port's same inputs agree with it: positions within 0.05 world
      units and velocities (vertical and horizontal) within 1% per tick, and the same landing tick. The jump path, a `HYPOTHESIS` in `docs/research/sim-core.md` (around
      line 225) because no trace covered it, is settled.
-  4. Any mismatch is fixed in the sim from the cited rule (not fitted). `test:e2e`, `test:classic` 10/10,
+  4. **Generic code, per-bot values (owner, 2026-11-08):** the movement and jump physics are one generic
+     implementation (as the engine's `Player`), and every bot-specific value comes from that bot's datablock (its
+     `PlayerData` fields), never a constant in the code. Today `player_move.rs` hard-codes `RUN_SURFACE_ANGLE` (60)
+     and `JUMP_SURFACE_ANGLE` (80), which are `PlayerData` fields; these and every other per-bot value move into a
+     datablock struct that each bot carries, with Bot01's values loaded from its datablock (cited). True engine
+     constants stay as constants, each with its citation. A test runs the same physics with two different datablocks
+     and shows the values, not the code, change the result.
+  5. Any mismatch is fixed in the sim from the cited rule (not fitted). `test:e2e`, `test:classic` 10/10,
      `test:e2e:mvp` 7/7 and the completion line pass.
 - **Attempts:** 0/3
 - **Depends on:** T-049, T-082; T-170 and T-173 (all write `packages/sim`; start after T-170 is committed and do not
@@ -39,6 +46,7 @@ every value and path from the original's code and fix the port where it differs.
 - [ ] Oracle item 2
 - [ ] Oracle item 3
 - [ ] Oracle item 4
+- [ ] Oracle item 5
 
 ## Notes / evidence
 

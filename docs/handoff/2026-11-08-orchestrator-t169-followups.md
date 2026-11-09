@@ -75,7 +75,8 @@ with the exact gaps.
 - **T-173 (care packages drop between almost every turn, owner report):** not started. It waits for T-170 because
   both touch `packages/sim/src/field_items.rs`.
 - **T-174 (jump physics, jump speed and movement speed, owner report):** not started. Validate every Player value and the jump
-  path from the code and a capture; the jump path was never traced (`research/sim-core.md`). It writes
+  path from the code and a capture, and make the movement code generic with per-bot values from each bot's
+  datablock (owner); the jump path was never traced (`research/sim-core.md`). It writes
   `packages/sim`, so it runs after T-170 and not beside T-173.
 
 Other untracked files in the tree are not from this loop: `.agents/`, `.claude/skills/`, `console.log`, `r4949.txt`,
