@@ -2,9 +2,12 @@ import { describe, expect, test } from 'bun:test';
 
 import {
   classicBox,
+  devicePixelsPerGuiPixel,
+  frameStyle,
   justifiedOrigin,
   progressWidth,
   relativeRect,
+  screenShare,
   windArrowRect
 } from './classic-layout.ts';
 
@@ -68,5 +71,130 @@ describe('the Classic frame layout', () => {
       top: 466,
       width: 97
     });
+  });
+
+  test('the frame is the authored 800x600 scaled by box / 800 from its corner', () => {
+    expect(frameStyle(classicBox(1366, 768))).toMatchObject({
+      height: 600,
+      transform: 'scale(1.28)',
+      transformOrigin: '0 0',
+      width: 800
+    });
+    expect(frameStyle(classicBox(800, 600)).transform).toBe('scale(1)');
+  });
+
+  // T-175: an element keeps its share of the screen, and a line keeps its share of the screen height, whatever the
+  // viewport and pixel ratio. A device size is `css x dpr`, so each case is one device size at three ratios.
+  const TEXT = { height: 38, left: 716, top: -1, width: 48 }; // TurnClock, playGui.gui:200-201
+  const CASES = [
+    [800, 600],
+    [1024, 768],
+    [1366, 768],
+    [1920, 1080],
+    [2560, 1440],
+    [1000, 1500]
+  ] as const;
+
+  for (const [width, height] of CASES) {
+    for (const dpr of [1, 1.25, 2]) {
+      test(`${String(width)}x${String(height)} device pixels at DPR ${String(dpr)}: same share of the screen`, () => {
+        const css = { height: height / dpr, width: width / dpr };
+        const share = screenShare(TEXT, css.width, css.height);
+        const reference = screenShare(TEXT, width, height);
+
+        expect(share.left).toBeCloseTo(reference.left, 12);
+        expect(share.top).toBeCloseTo(reference.top, 12);
+        expect(share.width).toBeCloseTo(reference.width, 12);
+        expect(share.height).toBeCloseTo(reference.height, 12);
+        // One authored pixel covers box / 800 device pixels, whatever the ratio.
+        expect(devicePixelsPerGuiPixel(css.width, css.height, dpr)).toBeCloseTo(
+          classicBox(width, height).scale,
+          12
+        );
+      });
+    }
+  }
+
+  test('the 1366x768 numbers: 4:3 box 1024x768 centred, 1.28 per authored pixel, a 38 px line is 4.95% of the height', () => {
+    const box = classicBox(1366, 768);
+
+    expect(box).toMatchObject({ height: 768, left: 171, top: 0, width: 1024 });
+    expect(box.scale).toBe(1.28);
+    expect(screenShare(TEXT, 1366, 768).height).toBeCloseTo(
+      (38 * 1.28) / 768,
+      12
+    );
+  });
+
+  test('a wide stage keeps the box fitted to its height and a tall one to its width', () => {
+    expect(
+      screenShare({ height: 600, left: 0, top: 0, width: 800 }, 1000, 1500)
+    ).toEqual({
+      height: 0.5,
+      left: 0,
+      top: 0.25,
+      width: 1
+    });
+  });
+
+  // T-175 owner addition: 1080p and 1440p classes. Device sizes at DPR 1 and 2; a control's rectangle as a share of the
+  // 4:3 frame is its authored share (x / 800, y / 600) at every size, and a wide window pillarboxes the frame.
+  const FRAME_CASES = [
+    [1440, 1080],
+    [1920, 1440],
+    [1920, 1080],
+    [2560, 1440]
+  ] as const;
+  const CONTROLS = [
+    { height: 28, left: 9, top: 10, width: 53 }, // txtTeam1Players
+    { height: 128, left: 661, top: 52, width: 128 }, // Radar
+    { height: 72, left: 0, top: 529, width: 800 }, // bottom
+    { height: 28, left: 116, top: 560, width: 320 }, // Charge
+    { height: 38, left: 716, top: -1, width: 48 } // TurnClock
+  ];
+
+  for (const [width, height] of FRAME_CASES) {
+    for (const dpr of [1, 2]) {
+      test(`${String(width)}x${String(height)} at DPR ${String(dpr)}: every control keeps its share of the 4:3 frame, within 1%`, () => {
+        const css = { height: height / dpr, width: width / dpr };
+        const box = classicBox(css.width, css.height);
+
+        // The frame is 4:3 and centred (the original's pillarbox, `work/t-175/a1366-turn-stretched.png`).
+        expect(box.width / box.height).toBeCloseTo(4 / 3, 12);
+        expect(box.left).toBeCloseTo((css.width - box.width) / 2, 9);
+        expect(box.top).toBeCloseTo((css.height - box.height) / 2, 9);
+
+        for (const control of CONTROLS) {
+          const share = screenShare(control, css.width, css.height);
+          const inFrame = {
+            height: (share.height * css.height) / box.height,
+            left: (share.left * css.width - box.left) / box.width,
+            top: (share.top * css.height - box.top) / box.height,
+            width: (share.width * css.width) / box.width
+          };
+
+          expect(Math.abs(inFrame.left - control.left / 800)).toBeLessThan(
+            0.01
+          );
+          expect(Math.abs(inFrame.width - control.width / 800)).toBeLessThan(
+            0.01
+          );
+          expect(Math.abs(inFrame.top - control.top / 600)).toBeLessThan(0.01);
+          expect(Math.abs(inFrame.height - control.height / 600)).toBeLessThan(
+            0.01
+          );
+        }
+      });
+    }
+  }
+
+  test('a wide 1920x1080 window pillarboxes the frame at 240 px, as the original does at 1366x768 (x 171-1194)', () => {
+    expect(classicBox(1920, 1080)).toMatchObject({
+      height: 1080,
+      left: 240,
+      top: 0,
+      width: 1440
+    });
+    expect(classicBox(1366, 768)).toMatchObject({ left: 171, width: 1024 });
   });
 });

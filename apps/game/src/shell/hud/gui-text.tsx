@@ -136,6 +136,7 @@ const GuiTextView = (props: GuiTextProps) => {
           style={{
             backgroundColor: props.color,
             height: glyph.height,
+            imageRendering: 'inherit',
             left: origin.left + left,
             maskImage: `url(/__dev/gui-font/${sheet})`,
             maskPosition: `-${String(glyph.x)}px -${String(glyph.y)}px`,

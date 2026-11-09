@@ -106,7 +106,7 @@ const Dialog = ({
                     backgroundImage: `url(/__dev/gui-font/${fnfSheetName(font.face, glyph.sheet)})`,
                     backgroundPosition: `-${String(glyph.x)}px -${String(glyph.y)}px`,
                     height: glyph.height,
-                    imageRendering: 'pixelated',
+                    imageRendering: 'inherit',
                     left: origin + (xs[index] ?? 0) + glyph.xOrigin,
                     position: 'absolute',
                     // Each line is `font height` tall (`emitNewLine`: `l->height = baseLine + descent`).
@@ -132,9 +132,8 @@ export type CenterPrintProps = {
 export const CenterPrint = memo(({ bottom, box, center }: CenterPrintProps) => {
   const font = usePrintFont();
 
-  // Laid out at the box's own size, fonts unscaled (ADR 0018 owner answer 2). The original shows both dialogs 1.28 times
-  // larger in a 1024x768 window (`docs/research/play-gui.md`, T-171); scaling them (tried, `work/t-171/`) covers the bot
-  // in the T-130 fire pose frames and breaks Classic rows 3 and 4, so it waits for an owner decision on the whole HUD.
+  // Laid out in the authored 800x600 frame, which the HUD scales to the screen like the original's window (ADR 0023);
+  // the glyphs inherit the frame's image filter (smooth when scaled).
   return (
     <>
       {center === null ? null : (

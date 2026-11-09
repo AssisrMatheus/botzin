@@ -1,6 +1,7 @@
-// The Classic frame's layout (ADR 0018 Decision 4): the largest 4:3 box that fits the stage, centred, and the
-// original's `.gui` controls placed in it with Torque's `relative` sizing. Pure, so a Bun test states the numbers.
-// Evidence: every authored rectangle is a control of `script:base/client/ui/playGui.gui` (800x600 root, line 8).
+// The Classic frame's layout (ADR 0018 Decision 4, amended by ADR 0023): the largest 4:3 box that fits the stage,
+// centred, holding the original's 800x600 GUI frame scaled uniformly by `box / 800`: positions, images and text alike,
+// as the original's window shows it (T-175, `docs/research/play-gui.md` "Scaling"). Pure, so a Bun test states the
+// numbers. Evidence: every authored rectangle is a control of `script:base/client/ui/playGui.gui` (800x600 root, line 8).
 
 /** A rectangle in CSS pixels. */
 export type Rect = {
@@ -28,6 +29,49 @@ export const classicBox = (stageWidth: number, stageHeight: number) => {
     top: (stageHeight - height) / 2,
     width
   } satisfies ClassicBox;
+};
+
+/**
+ * The style of the 800x600 frame inside the box: the authored size, scaled by `box / 800` from its top-left corner. The
+ * browser rasterises the scaled markup at device resolution, so the scale is in CSS pixels and `devicePixelRatio` adds
+ * no term (one authored pixel covers `scale x dpr` device pixels, `devicePixelsPerGuiPixel`).
+ */
+export const frameStyle = (box: Pick<ClassicBox, 'scale'>) =>
+  ({
+    height: GUI_SIZE.height,
+    left: 0,
+    position: 'absolute',
+    top: 0,
+    transform: `scale(${String(box.scale)})`,
+    transformOrigin: '0 0',
+    width: GUI_SIZE.width
+  }) as const;
+
+/** Device pixels one authored GUI pixel covers: the box scale times the pixel ratio (T-175 oracle item 4). */
+export const devicePixelsPerGuiPixel = (
+  stageWidth: number,
+  stageHeight: number,
+  devicePixelRatio: number
+) => classicBox(stageWidth, stageHeight).scale * devicePixelRatio;
+
+/**
+ * An authored rectangle as a share of the stage (0..1 on each axis): where the control sits on screen. The share is the
+ * same at every viewport size and pixel ratio that has the same aspect ratio, which is the rule the original shows
+ * (the 800x600 frame stretched to the window by `box / 800`).
+ */
+export const screenShare = (
+  authored: Rect,
+  stageWidth: number,
+  stageHeight: number
+) => {
+  const box = classicBox(stageWidth, stageHeight);
+
+  return {
+    height: (authored.height * box.scale) / stageHeight,
+    left: (box.left + authored.left * box.scale) / stageWidth,
+    top: (box.top + authored.top * box.scale) / stageHeight,
+    width: (authored.width * box.scale) / stageWidth
+  } satisfies Rect;
 };
 
 /**

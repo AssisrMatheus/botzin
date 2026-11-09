@@ -342,3 +342,127 @@ width is `font->getStrNWidthPrecise` (`:1254`), not `getStrWidth`. `GFont::getSt
 Port: `botControlled(phase)` (`shell/hud/classic-text.ts`) is false for `releasing`, `flying` and `ending` (the sim's span from `onStartFire` to `nextTurn`);
 `PureClassicHud` blanks the two boxes, hides the slot and `MountedName` then; `mountedNameUntil` (`match/match-hud.ts`) arms the 2000 ms on a mounted-weapon or
 ammo change while controlled and on the first tick back (the next turn's `setInv`). Tests: `classic-text.test.ts`, `match-hud.test.ts`.
+
+## Scaling: where every match UI element sits and how it follows the window (T-175)
+
+`script:` paths are under `work/scripts/decompiled/`; `engine:` is stock `vendor/tge14/$HWNDPARENT/engine/` (read-only). Frames and scripts are in
+`work/t-175/` (`capture_orig.py`, `measure.py`, `look.py`, `capture-port.ts`).
+
+### Inventory (oracle item 1)
+
+Positions and extents are the authored ones (the root is 800x600, `script:base/client/ui/playGui.gui:6-7`). The line is that of `position`; `extent` is the next line.
+`relative` scales both edges by `newParent / oldParent` (stock `engine:gui/core/guiControl.cc:340-352`); `center` re-centres the authored extent; `top` keeps the distance to the bottom edge.
+
+| Element                                              | Control (profile)                                                                                                     | Position, extent                                          | horizSizing / vertSizing | Script line                                   |
+| ---------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------- | ------------------------ | --------------------------------------------- |
+| Score box, team 1 / team 2                           | `GuiTextCtrl(txtTeam1Players)` (`GuiGLHudPlayersTextRed`) / `(txtTeam2Players)` (`...White`)                          | `9 10 / 53 28`, `97 10 / 53 28`                           | relative / relative      | `playGui.gui:272`, `:286`                     |
+| Team balance                                         | `GuiProgressCtrl(Equilibrio)` (`GuiGLEquilibrioProgressProfile`)                                                      | `170 15 / 138 18`                                         | relative / relative      | `:231`                                        |
+| Top bar image                                        | `GuiBitmapCtrl(top)` (`GuiDefaultProfile`)                                                                            | `0 0 / 800 40`                                            | relative / relative      | `:154`                                        |
+| Broadcast line (top centre)                          | `GuiScrollCtrl` holding `GuiMLTextCtrl(infoInGameBroadCastList)` (`GuiGLScrollProfile`, `GuiBotzin01EditTextProfile`) | `326 4 / 351 30`                                          | relative / relative      | `:242`                                        |
+| Turn clock                                           | `GuiClockHud(TurnClock)` (`GuiGLHudTimerText`)                                                                        | `716 -1 / 48 38`                                          | relative / relative      | `:191`                                        |
+| Radar                                                | `GuiRadarCtrl(Radar)` (`GuiRadarProfile`)                                                                             | `661 52 / 128 128`                                        | relative / relative      | `:362`                                        |
+| Lag icon                                             | `GuiBitmapCtrl(LagIcon)`                                                                                              | `572 3 / 32 32`                                           | relative / relative      | `:122`                                        |
+| Player list                                          | `GuiBitmapBorderCtrl(PlayerListExtents)` in `PlayerListGui` (`ChatHudBorderProfile`)                                  | `0 39 / 160 190`                                          | relative / relative      | `script:base/client/ui/playerList.gui:18`     |
+| Chat window                                          | `GuiControl` in `MainChatHud` (`GuiChatProfile`)                                                                      | `19 445 / 435 80`                                         | relative / relative      | `script:base/client/ui/chatHud.gui:58`        |
+| Chat input line                                      | `GuiControl(MessageHud_Frame)`                                                                                        | `103 529 / 694 17`                                        | relative / relative      | `chatHud.gui:14`                              |
+| Bottom bar image (CHAT tab, angle boxes, tray frame) | `GuiBitmapCtrl(bottom)`                                                                                               | `0 529 / 800 72`                                          | relative / relative      | `playGui.gui:167`                             |
+| Angle and direction digits                           | `GuiAngleHud` x2 (`GuiGLHudAngleText`)                                                                                | `54 556 / 36 14`, `54 578 / 36 14`                        | relative / relative      | `:207`, `:219`                                |
+| Power bar                                            | `GuiChargeProgressCtrl(Charge)` (`GuiGLPowerBarProfile`)                                                              | `116 560 / 320 28`                                        | relative / relative      | `:180`                                        |
+| Weapon slots and counts                              | `GuiScrollCtrl(InvDlg)` (`GuiGLScrollProfile`)                                                                        | `455 552 / 340 41`                                        | relative / relative      | `:301`                                        |
+| Weapon name                                          | `GuiTextCtrl(MountedName)` (`GuiBotzin04aRightColorTextProfile`)                                                      | `449 513 / 346 19`                                        | relative / relative      | `:376`                                        |
+| Wind arrow                                           | `GuiWindHud(WindDirection)`                                                                                           | `707 389 / 81 81`                                         | relative / relative      | `:317`                                        |
+| Wind speed number, unit                              | `GuiTextCtrl(WindSpeed)` (`GuiGLHudWindText`), `(WindSpeedUnit)`                                                      | `721 470 / 53 28`, `723 492 / 50 28`                      | relative / relative      | `:336`, `:349`                                |
+| Name tags                                            | `GuiShapeNameHud(ShapeNameHud)` (`GuiShapeNameProfile`), full-screen control; draws at projected points               | `0 0 / 800 600`                                           | relative / relative      | `:34-35`                                      |
+| Crosshair                                            | `GuiCrossHairHud(CrossHair)`                                                                                          | `384 284 / 32 32`                                         | center / center          | `:136`                                        |
+| Turn message, line 1 and 2 (`Get Ready` / `<name>!`) | `GuiControl(centerPrintDlg)` (`CenterPrintProfile`), text `GuiMLTextCtrl(CenterPrintText)`                            | `125 120 / 550 180`, top reset to `getRes().y / 2 - size` | center / center          | `:64`, `script:base/client/centerPrint.cs:28` |
+| Turn message `Row N of M` (bottom print)             | `GuiControl(bottomPrintDlg)`, text `GuiMLTextCtrl(bottomPrintText)`                                                   | `125 350 / 550 90`                                        | center / top             | `:93`                                         |
+
+Ported: everything above except the broadcast line, lag icon, chat, crosshair (not drawn in the frames used). Name tags are drawn by the renderer (see "Gaps").
+
+### The original renders 800x600 whatever the window, and the shipped game cannot run another size (oracle item 2)
+
+- `script:base/main.cs:16` runs after the prefs load: `$pref::Video::resolution = "800 600 " @ getWord($pref::Video::resolution, "2")`. A saved `1024 768` (T-171's work copy,
+  `work/t-171/game1024/base/prefs.cs:110`) is overwritten, which is why T-171's 1024 frame showed the same 800x600 layout; its "the pref has no effect, mechanism unknown" is this line.
+- The game's own `getRes()` proves the render size. `script:base/client/ui/dynamicObjectsGui.gui:630-646` (`updateRes`) echoes `Updating dynamic objects res to <w>x<h>` only when
+  `getRes()` differs from its authored 800x600. The shipped game never prints it (`work/t-154/game/console.log`: no such line); a work copy launched with `-prefs base/p1366.cs`
+  (`script:base/main.cs:253-258` runs `exec(%nextArg)` after line 16; the file sets `$pref::Video::resolution = "1366 768 32"`) prints
+  `Updating dynamic objects res to 1366x768` (`work/t-175/p1366/console.log:117`), and its frame is a native 1366x768 render (below).
+- At a window larger than 800x600 Proton (Wine's fullscreen mode emulation, Xvfb 1366x768) shows the 800x600 frame **scaled uniformly and centred**: the captured 1366x768
+  screen has the frame in x 171-1194 (1024x768, scale 1.28) between black bars (`work/t-175/a1366-turn-stretched.png`). Whether a real Windows display does the same
+  (driver or monitor scaling, possibly stretching the aspect) is not verifiable here: `HYPOTHESIS`. The port follows the pillarboxed result, which is also ADR 0018 Decision 4.2's box.
+
+Captures (oracle item 2), same match state (first turn, `Get Ready Player! / Row 1 of 56`, offline `-mase none` from the lobby, `capture_orig.py`):
+
+| File                                  | Render size                                                 | How                                                                                                                          |
+| ------------------------------------- | ----------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------- |
+| `work/t-175/a800-turn.png`            | 800x600 native                                              | stock launch in an 800x600 Xvfb                                                                                              |
+| `work/t-175/a1366-turn-stretched.png` | **800x600, stretched** to a 1366x768 screen (1.28, centred) | stock launch in a 1366x768 Xvfb; render size from `main.cs:16` and the absent `updateRes` echo                               |
+| `work/t-175/p1366-native-turn.png`    | **1366x768 true render**                                    | `-prefs base/p1366.cs` work copy (a patched launch argument, nothing else); proof: `console.log:116` and `getRes()` as above |
+
+Provenance: unmodified `botzin.patch.exe` copy (`work/t-171/game1024`) under `umu-run -mase none`, `flock work/.proton.lock`, Xvfb, `ffmpeg x11grab` lossless, audio muted
+with `pactl`, mouse by `xdotool`; the only change is the extra `-prefs` file in the third row (`work/t-171/game1024/base/p1366.cs`, `schedule` lines in it echo nothing: unused).
+
+### The rule (oracle item 3)
+
+1. **Shipped game.** The GUI is laid out at 800x600 (`main.cs:16`), so every control sits on its authored pixel (`resize` is the identity), and the display layer scales the whole 800x600 frame
+   (3D, images, text) by one factor. Measured on `a1366-turn-stretched.png` against `a800-turn.png`: every element's edges are `authored x 1.28 + 171` horizontally and `x 1.28` vertically
+   (`work/t-175/measure-1366-d1.txt`, original column vs the authored rectangles of the table above: radar ring x 1017-1180 = 661 x 1.28 + 171 and 788 x 1.28 + 171; power bar 319-731;
+   Get Ready ink 505-857 = 261..535 x 1.28 + 171). **The owner's expectation is confirmed for every element**: nothing moves relative to the (4:3) screen, text and images scale with it and only
+   get softer (the display's bilinear filter; the frame's text edges are smooth). Text that is N% of the frame height is N% at any window height.
+2. **Stock `GuiControl::resize` is what Botzin does at a true size.** In the native 1366x768 capture the top and bottom bars span the window (x 0-1366: 1.7075 horizontally, 1.28 vertically), the radar
+   ring is an oval, the angle boxes and tray stretch, `center` controls (the Get Ready dialog's text is centred on x 683) stay centred at their authored size and **every font stays its own pixel size**
+   (Get Ready ink 277 px wide, the same 2657 orange pixels as the 800x600 frame: `work/t-175/p1366-native-turn.png`). That is the stock behaviour (`relative` edges scale, `center` re-centres, `GFont`
+   draws unscaled), so Botzin's `GuiControl::resize` and font drawing are consistent with stock in behaviour (the binary's `resize` itself is not decompiled here: `HYPOTHESIS` that it is byte-for-byte stock).
+   The shipped game never reaches this layout (`main.cs:16`), so it is **not** the reference for the Classic look; it is what ADR 0018 Decision 4 documented as "fonts are never scaled".
+3. Name tags, the wind arrow and the radar are drawn by engine code at control or projected coordinates, so under (1) they are scaled with the frame too (`GuiShapeNameHud::onRender` draws in window
+   pixels of the 800x600 render; stock `guiShapeNameHud.cc`; `damageRect 32 4` is therefore 41x5 on the 1366x768 screen).
+
+### Port (oracle item 4)
+
+ADR 0023 replaces ADR 0018 Decision 4's "fonts unscaled" with this rule. `PureClassicHud` places every control at its authored 800x600 rectangle (`relativeRect` against `GUI_SIZE`) inside one
+`.classic-frame` that CSS scales by `box.scale = box / 800` (`frameStyle`, `classic-layout.ts`); `box` is the largest centred 4:3 rectangle of the stage in CSS pixels. Text, glyph sheets, bars and the two print
+dialogs scale together; the browser rasterises the scaled markup at device resolution (`devicePixelsPerGuiPixel = box.scale x devicePixelRatio`), so the share of the screen is the same at DPR 1, 1.25, 2
+and a DPR 2 display gets 2x the device pixels per GUI pixel instead of half-size text. The image filter is `pixelated` at scale 1 and smooth otherwise (the original's stretch is bilinear).
+GFT and FNF fonts are raster sheets, so they cannot be sharper than the sheet; images likewise. What is sharper than the original is the geometry: no 800x600 bitmap is stretched, positions are exact
+fractions of the device size.
+
+Measurements (`measure.py`: each element's ink box by its own colour inside a window derived from the authored rectangle; `look.py`: pixel agreement of the two non-3D strips), original against port, same
+turn-start state (the port's match has two clients, so the player list has a second row and the second `Get Ready` name differs):
+
+| Frame pair                                                                                    | Elements measured | Largest edge difference                                                                                                      | Look (top bar / bottom bar, within 40/255) |
+| --------------------------------------------------------------------------------------------- | ----------------- | ---------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------ |
+| `a800-turn.png` / `port-800-d1-turn.png`                                                      | 13                | 0 px on 12 elements, 33 px (4.1% of W) on the tray's first cell only                                                         | 100.0% / 94.4%                             |
+| `a1366-turn-stretched.png` / `port-1366-d1-turn.png` (DPR 1)                                  | 13                | 0 px on 12 elements; radar ring 2 px (0.15% of W); player list 1 px                                                          | 100.0% / 95.2%                             |
+| `a1366-turn-stretched.png` upscaled 2x / `port-1366-d2-turn.png` (DPR 2, 2732x1536 device px) | 13                | 6 px (0.22% of W) and 7 px (0.46% of H) on the team-2 box (the second list row's colour leaks into its mask), 1 px elsewhere | n/a                                        |
+
+The tray's first cell differs by state, not by layout: the original's mounted slot is blue with `100` rounds, the port's green with `5` (its weapon item); cells 2-10 match to 0 px
+(`measure-*.txt`, row `weapon tray cells 2-10`). That state difference is outside this task (`HUD in flight` above for the tray's rules).
+
+### Gaps
+
+- **Name tags** are drawn by the renderer in device pixels at their own size (`research/nameplate-hud.md`, T-109): the original's are scaled by the frame (1.28 at 1366x768). Scaling them by `classicBox(...).scale`
+  belongs in `renderer/` (outside this task's write paths; T-172 works there): follow-up.
+- Chat, broadcast line, lag icon and crosshair are not ported (listed above for completeness).
+- The 3D view fills the stage in the port and is pillarboxed in the original's 1366x768 capture (the owner's 4:3 box, ADR 0018 Decision 4.2).
+
+### Larger sizes and wide windows (T-175, owner addition 2026-11-09)
+
+Originals captured the same way (`capture_orig.py`, turn start, `work/t-175/a<w>x<h>-turn.png`) and measured against the port at CSS size w x h, DPR 1 and 2
+(`measure-<w>x<h>-d<dpr>.txt`, `look-*.txt`, pair images `pair-<w>x<h>*.png`, port frames `port-<w>x<h>-d<dpr>.png`). Edge differences are the largest of 13 elements, as a share of the screen axis:
+
+| Size             | Original frame in the screen       | Port DPR 1 | Port DPR 2 | Look, top / bottom bar (DPR 1) |
+| ---------------- | ---------------------------------- | ---------- | ---------- | ------------------------------ |
+| 800x600          | whole screen                       | 0.00%      | n/a        | 100.0% / 94.4%                 |
+| 1366x768         | x 171-1194 (pillarbox)             | 0.15%      | 0.46%      | 100.0% / 95.2%                 |
+| 1440x1080 (4:3)  | whole screen, scale 1.8            | 0.28%      | 0.46%      | 99.7% / 96.3%                  |
+| 1920x1440 (4:3)  | whole screen, scale 2.4            | 0.31%      | 0.45%      | 99.6% / 97.1%                  |
+| 1920x1080 (wide) | x 240-1679 (1440x1080), black bars | 0.28%      | n/a        | 99.7% / 96.5%                  |
+
+As a share of the 4:3 frame the same pixels are at most 4 px / 1440 = 0.3%, inside the 1% bound; text agrees as well (the Get Ready ink box is within 3 px in every pair: that is its
+share of the frame height to 0.3%). `measure.py` windows changed from the first pass (tray cells 4-10, wind digits only) because the original's tray holds two weapons and the port's wind text
+window caught the arrow and the weapon name; both are state differences, not layout. Layout tests: `classic-layout.test.ts` ("every control keeps its share of the 4:3 frame, within 1%" at 1440x1080,
+1920x1440, 1920x1080, 2560x1440, DPR 1 and 2).
+
+**Wide windows.** The original's 1920x1080 capture is lit only in x 240-1679: the 4:3 frame (1440x1080) is centred with black bars, and **the 3D view is pillarboxed with the HUD**, because the
+whole 800x600 render is scaled (`a1920x1080-turn.png`, `pair-1920x1080.png`). The port's HUD box is that same centred 1440x1080 box (`classicBox`); its 3D view fills the stage (outside this
+task's paths: see the task's Questions).

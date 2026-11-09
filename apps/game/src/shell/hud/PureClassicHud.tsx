@@ -1,5 +1,6 @@
 // The Classic in-match HUD: the original's `playGui` controls, drawn from its own images and bitmap fonts in a
-// centred 4:3 box (ADR 0018 Decision 4, T-141). Props in, markup out; every value is a snapshot field copied through
+// centred 4:3 box (ADR 0018 Decision 4, T-141), laid out at the authored 800x600 and scaled uniformly by `box / 800`
+// like the original's window (ADR 0023, T-175). Props in, markup out; every value is a snapshot field copied through
 // the store (INV-STRUCTURE-005). Mapping of controls to elements: `docs/research/play-gui.md`.
 import type { CSSProperties } from 'react';
 
@@ -9,6 +10,8 @@ import { printShown } from './center-print.ts';
 import { CenterPrint } from './CenterPrint.tsx';
 import {
   classicBox,
+  frameStyle,
+  GUI_SIZE,
   progressWidth,
   type Rect,
   relativeRect,
@@ -68,8 +71,10 @@ const place = ({ height, left, top, width }: Rect) =>
 
 /** The Classic HUD for one tick's match values. */
 export const PureClassicHud = ({ match, stage }: PureClassicHudProps) => {
-  const box = classicBox(stage.width, stage.height);
-  /** The control's rectangle in the box. */
+  const outer = classicBox(stage.width, stage.height);
+  // The controls are placed in the authored 800x600 frame (identity `relative` sizing); the frame is scaled to the box.
+  const box = GUI_SIZE;
+  /** The control's rectangle in the frame. */
   const at = (control: Rect) => relativeRect(control, box);
   /** One text control at an authored rectangle. */
   const text = (
@@ -95,178 +100,188 @@ export const PureClassicHud = ({ match, stage }: PureClassicHudProps) => {
   const hasBot = match === null || botControlled(match.phase);
 
   return (
-    <div className="classic-hud" data-testid="hud-classic" style={place(box)}>
-      <div
-        className="classic-image"
-        style={{
-          backgroundImage: image('top.png'),
-          ...place(at(CONTROLS.top))
-        }}
-      />
-      <div
-        className="classic-image"
-        style={{
-          backgroundImage: image('bottom.png'),
-          ...place(at(CONTROLS.bottom))
-        }}
-      />
-      <div
-        className="classic-image"
-        data-testid="hud-balance"
-        style={{
-          backgroundImage: image('equilibrioprogress.png'),
-          ...place({
-            ...balance,
-            width: progressWidth(balance.width, equilibrium)
-          }),
-          backgroundSize: `${String(balance.width)}px ${String(balance.height)}px`
-        }}
-      />
-      <div
-        className="classic-image"
-        data-testid="hud-charge"
-        style={{
-          backgroundImage: image('powerbar.png'),
-          ...place({
-            ...charge,
-            width: progressWidth(charge.width, match?.power ?? 0)
-          }),
-          backgroundSize: `${String(charge.width)}px ${String(charge.height)}px`
-        }}
-      />
-      {text(CONTROLS.team1, {
-        color: 'rgb(255 0 0)',
-        font: 'Ozone_24',
-        justify: 'center',
-        testId: 'hud-score-team1',
-        text: String(match?.teamScores[0] ?? 0)
-      })}
-      {text(CONTROLS.team2, {
-        color: 'rgb(255 255 255)',
-        font: 'Ozone_24',
-        justify: 'center',
-        testId: 'hud-score-team2',
-        text: String(match?.teamScores[1] ?? 0)
-      })}
-      {text(CONTROLS.turnClock, {
-        color: 'rgb(0 0 0)',
-        font: 'Ozone_38',
-        justify: 'right',
-        testId: 'hud-turn-clock',
-        text: clockSeconds(match?.clockRemainingMs ?? null)
-      })}
-      {text(CONTROLS.angleAxis0, {
-        color: 'rgb(0 0 0)',
-        font: 'Ozone_14',
-        justify: 'right',
-        testId: 'hud-pitch',
-        text: hasBot ? degrees(match?.pitch ?? 0) : ''
-      })}
-      {text(CONTROLS.angleAxis2, {
-        color: 'rgb(0 0 0)',
-        font: 'Ozone_14',
-        justify: 'right',
-        testId: 'hud-direction',
-        text: hasBot ? degrees(match?.yaw ?? 0) : ''
-      })}
-      {/* The arrow is a 3D shape the renderer draws into the canvas at this rectangle (T-157, `renderer/wind-arrow.ts`);
-          the element stays so the HUD and the tests know where it is and whether it shows. */}
-      {wind > 0 ? (
+    <div
+      className="classic-hud"
+      data-testid="hud-classic"
+      style={{
+        ...place(outer),
+        imageRendering: outer.scale === 1 ? 'pixelated' : 'auto'
+      }}
+    >
+      <div className="classic-frame" style={frameStyle(outer)}>
         <div
-          aria-label="Wind direction"
-          className="classic-wind"
-          data-testid="hud-wind-arrow"
-          style={place(arrow)}
-        />
-      ) : null}
-      {/* The radar is drawn into the canvas at this rectangle (T-160, `renderer/radar.ts`); the element marks where. */}
-      <div
-        aria-label="Radar"
-        className="classic-image"
-        data-testid="hud-radar"
-        style={place(at(RADAR_RECT))}
-      />
-      {text(CONTROLS.windSpeed, {
-        color: 'rgb(200 255 0)',
-        font: 'Pixel_Ex_New_19',
-        justify: 'center',
-        testId: 'hud-wind-speed',
-        text: windSpeedText(wind)
-      })}
-      {text(CONTROLS.windUnit, {
-        color: 'rgb(200 255 0)',
-        font: 'Pixel_Ex_New_10',
-        justify: 'center',
-        text: SPEED_UNIT.name
-      })}
-      {match !== null &&
-      hasBot &&
-      mountedNameVisible(match.simMs, match.weaponNameUntilMs)
-        ? text(CONTROLS.mountedName, {
-            color: 'rgb(181 255 2)', // GuiBotzin04aRightColorTextProfile (`customProfiles.cs:463-466`)
-            font: 'FFF_Galaxy_Bold_12', // GuiBotzin04TextProfile `FFF Galaxy Bold` 12 (`:447-452`)
-            justify: 'right',
-            testId: 'hud-mounted-name',
-            text: weaponName(match.weapon)
-          })
-        : null}
-      {match?.prints === undefined ? null : (
-        <CenterPrint
-          bottom={
-            printShown(match.prints.bottom, match.simMs)
-              ? match.prints.bottom
-              : null
-          }
-          box={box}
-          center={
-            printShown(match.prints.center, match.simMs)
-              ? match.prints.center
-              : null
-          }
-        />
-      )}
-      {match?.playerList === true ? (
-        <PlayerList box={box} rows={playerListRows(match.clients)} />
-      ) : null}
-      {match?.weapon === null || match === null || !hasBot ? null : (
-        <div
-          className="classic-slot"
-          data-testid="hud-weapon"
+          className="classic-image"
           style={{
-            ...place({
-              ...inventory,
-              left: inventory.left + relativeRect(rect(1, 0, 34, 41), box).left,
-              width: relativeRect(rect(1, 0, 34, 41), box).width
-            }),
-            backgroundImage: image(
-              `weapons/${match.weapon.toLowerCase()}_d.png`
-            )
+            backgroundImage: image('top.png'),
+            ...place(at(CONTROLS.top))
           }}
-        >
-          <GuiText
-            color="rgb(255 255 255)"
-            font="04B_03_8"
-            height={18}
-            justify="left"
-            left={4}
-            testId="hud-slot"
-            text="1"
-            top={-3}
-            width={12}
+        />
+        <div
+          className="classic-image"
+          style={{
+            backgroundImage: image('bottom.png'),
+            ...place(at(CONTROLS.bottom))
+          }}
+        />
+        <div
+          className="classic-image"
+          data-testid="hud-balance"
+          style={{
+            backgroundImage: image('equilibrioprogress.png'),
+            ...place({
+              ...balance,
+              width: progressWidth(balance.width, equilibrium)
+            }),
+            backgroundSize: `${String(balance.width)}px ${String(balance.height)}px`
+          }}
+        />
+        <div
+          className="classic-image"
+          data-testid="hud-charge"
+          style={{
+            backgroundImage: image('powerbar.png'),
+            ...place({
+              ...charge,
+              width: progressWidth(charge.width, match?.power ?? 0)
+            }),
+            backgroundSize: `${String(charge.width)}px ${String(charge.height)}px`
+          }}
+        />
+        {text(CONTROLS.team1, {
+          color: 'rgb(255 0 0)',
+          font: 'Ozone_24',
+          justify: 'center',
+          testId: 'hud-score-team1',
+          text: String(match?.teamScores[0] ?? 0)
+        })}
+        {text(CONTROLS.team2, {
+          color: 'rgb(255 255 255)',
+          font: 'Ozone_24',
+          justify: 'center',
+          testId: 'hud-score-team2',
+          text: String(match?.teamScores[1] ?? 0)
+        })}
+        {text(CONTROLS.turnClock, {
+          color: 'rgb(0 0 0)',
+          font: 'Ozone_38',
+          justify: 'right',
+          testId: 'hud-turn-clock',
+          text: clockSeconds(match?.clockRemainingMs ?? null)
+        })}
+        {text(CONTROLS.angleAxis0, {
+          color: 'rgb(0 0 0)',
+          font: 'Ozone_14',
+          justify: 'right',
+          testId: 'hud-pitch',
+          text: hasBot ? degrees(match?.pitch ?? 0) : ''
+        })}
+        {text(CONTROLS.angleAxis2, {
+          color: 'rgb(0 0 0)',
+          font: 'Ozone_14',
+          justify: 'right',
+          testId: 'hud-direction',
+          text: hasBot ? degrees(match?.yaw ?? 0) : ''
+        })}
+        {/* The arrow is a 3D shape the renderer draws into the canvas at this rectangle (T-157, `renderer/wind-arrow.ts`);
+          the element stays so the HUD and the tests know where it is and whether it shows. */}
+        {wind > 0 ? (
+          <div
+            aria-label="Wind direction"
+            className="classic-wind"
+            data-testid="hud-wind-arrow"
+            style={place(arrow)}
           />
-          <GuiText
-            color="rgb(0 0 0)"
-            font="04B_03_8"
-            height={18}
-            justify="right"
-            left={13}
-            testId="hud-ammo-count"
-            text={String(match.ammo ?? 0)}
-            top={-3}
-            width={18}
+        ) : null}
+        {/* The radar is drawn into the canvas at this rectangle (T-160, `renderer/radar.ts`); the element marks where. */}
+        <div
+          aria-label="Radar"
+          className="classic-image"
+          data-testid="hud-radar"
+          style={place(at(RADAR_RECT))}
+        />
+        {text(CONTROLS.windSpeed, {
+          color: 'rgb(200 255 0)',
+          font: 'Pixel_Ex_New_19',
+          justify: 'center',
+          testId: 'hud-wind-speed',
+          text: windSpeedText(wind)
+        })}
+        {text(CONTROLS.windUnit, {
+          color: 'rgb(200 255 0)',
+          font: 'Pixel_Ex_New_10',
+          justify: 'center',
+          text: SPEED_UNIT.name
+        })}
+        {match !== null &&
+        hasBot &&
+        mountedNameVisible(match.simMs, match.weaponNameUntilMs)
+          ? text(CONTROLS.mountedName, {
+              color: 'rgb(181 255 2)', // GuiBotzin04aRightColorTextProfile (`customProfiles.cs:463-466`)
+              font: 'FFF_Galaxy_Bold_12', // GuiBotzin04TextProfile `FFF Galaxy Bold` 12 (`:447-452`)
+              justify: 'right',
+              testId: 'hud-mounted-name',
+              text: weaponName(match.weapon)
+            })
+          : null}
+        {match?.prints === undefined ? null : (
+          <CenterPrint
+            bottom={
+              printShown(match.prints.bottom, match.simMs)
+                ? match.prints.bottom
+                : null
+            }
+            box={box}
+            center={
+              printShown(match.prints.center, match.simMs)
+                ? match.prints.center
+                : null
+            }
           />
-        </div>
-      )}
+        )}
+        {match?.playerList === true ? (
+          <PlayerList box={box} rows={playerListRows(match.clients)} />
+        ) : null}
+        {match?.weapon === null || match === null || !hasBot ? null : (
+          <div
+            className="classic-slot"
+            data-testid="hud-weapon"
+            style={{
+              ...place({
+                ...inventory,
+                left:
+                  inventory.left + relativeRect(rect(1, 0, 34, 41), box).left,
+                width: relativeRect(rect(1, 0, 34, 41), box).width
+              }),
+              backgroundImage: image(
+                `weapons/${match.weapon.toLowerCase()}_d.png`
+              )
+            }}
+          >
+            <GuiText
+              color="rgb(255 255 255)"
+              font="04B_03_8"
+              height={18}
+              justify="left"
+              left={4}
+              testId="hud-slot"
+              text="1"
+              top={-3}
+              width={12}
+            />
+            <GuiText
+              color="rgb(0 0 0)"
+              font="04B_03_8"
+              height={18}
+              justify="right"
+              left={13}
+              testId="hud-ammo-count"
+              text={String(match.ammo ?? 0)}
+              top={-3}
+              width={18}
+            />
+          </div>
+        )}
+      </div>
     </div>
   );
 };

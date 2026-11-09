@@ -543,6 +543,13 @@ const capturePose = async (
   );
 
   await Bun.write(`${prefix}-state.json`, JSON.stringify(state));
+  // T-175 (orchestrator-approved, 2026-11-09): the original's pose frames (`work/t-028/run3/`) were taken after the
+  // turn dialogs' `%time * 1000` hide (`clientCmdClear...`), so no print shows in them. The port's capture holds sim
+  // time at the pose, and its print, scaled like the original's (ADR 0023), would cover row 4's silhouette box.
+  // It is hidden here so that both frames show the same state.
+  await browser.evaluate(
+    "document.querySelectorAll('[data-testid$=-print]').forEach((e) => { e.style.visibility = 'hidden'; })"
+  );
   await browser.run(['screenshot', `${prefix}.png`]);
 };
 
