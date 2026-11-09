@@ -135,3 +135,22 @@ Final tree (my edits are `scene-pass.ts` and `pipeline.ts` from the previous ent
   `presets.log` items 2, 3 and 4 PASS; Classic 10/10; e2e exit 0; MVP 7/7 (item 6); completion line exit 0 (item 7).
   Open: item 5, bloom's on-minus-off GPU ms at the ADR 0012 reference clocks on the real GPU (orchestrator, headed
   browser, the owner brings the window to the front).
+
+### Attempt 1, item 5 tooling (2026-11-09, no Attempts bump)
+
+`apps/game/e2e/perf.ts` now, after the existing measurement (verdicts and numbers untouched), runs three idle phases at the
+reference clocks (a second `collectClocks`): Classic, `match.preset('modern')`, Classic; 300 attributed GPU samples each
+after a 60-frame warm-up (`performanceGpuCount`, `performance().timestamps`). It prints `bloom on-minus-off GPU ms: X`
+(Modern mean minus the mean of the two Classic phases; median too), the Classic before/after mean, p50 and p95, the
+per-phase fps and the clock errors. `--real-display` (`browser.ts` option `realDisplay`: keeps DISPLAY and
+WAYLAND_DISPLAY, headed, args `--mute-audio --enable-unsafe-webgpu --ozone-platform=wayland --enable-features=Vulkan`)
+sets the title `botzin-perf`, waits up to 30 s for `visibilityState` visible and rAF above 100 fps, prints the fps, then
+measures. Default mode (SwiftShader) takes 40 samples per phase (a cap of 120 frames) and prints NaN because SwiftShader
+has no GPU timestamps (0 samples); its numbers mean nothing. Default run: `work/t-132/perf/default.log` (lines present;
+its FAIL is the existing one: no `--native`, no hardware adapter). tsc, eslint and Prettier clean. `--real-display` not run.
+The shot is not fired in the bloom phases (idle scene).
+
+- **Item 5 tooling (2026-11-09):** `e2e/perf.ts --real-display` (with `browser.ts` `realDisplay`) records bloom's
+  on-minus-off GPU ms at the reference clocks. The orchestrator fixed four `restrict-template-expressions` lint errors
+  in it. Not measured yet: the headed real-display `open` hung twice, and Claude in Chrome could not load localhost.
+  The owner restarts the machine. See the handoff `2026-11-09-orchestrator-parallel-t132-t180.md`.

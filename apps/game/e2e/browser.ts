@@ -7,10 +7,21 @@ import { recordCommand } from './timing.ts';
  * finds no adapter, so Linux runs drop the display variables and let agent-browser start Xvfb. Set
  * `BOTZIN_HEADLESS` to keep the caller's display (macOS and Windows never need this).
  */
-const browserEnvironment = (adapter: boolean) => {
+const browserEnvironment = (adapter: boolean, realDisplay: boolean) => {
   const env = { ...process.env };
 
-  if (process.platform === 'linux' && env.BOTZIN_HEADLESS === undefined) {
+  if (realDisplay) {
+    // Real display and GPU (T-132 item 5): keep DISPLAY and WAYLAND_DISPLAY, headed, muted.
+    env.AGENT_BROWSER_ARGS = [
+      '--mute-audio',
+      '--enable-unsafe-webgpu',
+      '--ozone-platform=wayland',
+      '--enable-features=Vulkan'
+    ].join('\n');
+  } else if (
+    process.platform === 'linux' &&
+    env.BOTZIN_HEADLESS === undefined
+  ) {
     delete env.DISPLAY;
     delete env.WAYLAND_DISPLAY;
     env.XDG_SESSION_TYPE = 'x11';
@@ -36,11 +47,18 @@ const browserEnvironment = (adapter: boolean) => {
 export const createBrowser = ({
   adapter = true,
   launchArgs = [],
+  realDisplay = false,
   webgpu = true
-}: { adapter?: boolean; launchArgs?: string[]; webgpu?: boolean } = {}) => {
+}: {
+  adapter?: boolean;
+  launchArgs?: string[];
+  realDisplay?: boolean;
+  webgpu?: boolean;
+} = {}) => {
   const session = `t057-${randomUUID()}`;
   const headed =
-    process.platform === 'linux' && process.env.BOTZIN_HEADLESS === undefined
+    realDisplay ||
+    (process.platform === 'linux' && process.env.BOTZIN_HEADLESS === undefined)
       ? ['--headed']
       : [];
 
@@ -59,7 +77,11 @@ export const createBrowser = ({
         ...launchArgs,
         ...args
       ],
-      { env: browserEnvironment(adapter), stderr: 'pipe', stdout: 'pipe' }
+      {
+        env: browserEnvironment(adapter, realDisplay),
+        stderr: 'pipe',
+        stdout: 'pipe'
+      }
     );
     const [code, stdout, stderr] = await Promise.all([
       child.exited,

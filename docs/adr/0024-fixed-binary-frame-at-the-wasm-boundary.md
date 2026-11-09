@@ -1,6 +1,6 @@
 # 0024. The shell reads a fixed binary frame in place; the MessagePack snapshot tail leaves the per-frame path
 
-- **Status:** Proposed (T-165 attempt 1, 2026-11-09). **Supersedes in part** [0011](0011-mvp-simulation-in-rust-content-state-snapshot.md)
+- **Status:** Accepted (owner, 2026-11-09; proposed by T-165 attempt 1). **Supersedes in part** [0011](0011-mvp-simulation-in-rust-content-state-snapshot.md)
   Decision 3, for the shell's per-frame read only: the HUD, events and cancellations reach the shell as fixed records
   instead of the MessagePack tail. The v5 snapshot, its writer, its reader and its tests stay as they are.
 - **Date:** 2026-11-09

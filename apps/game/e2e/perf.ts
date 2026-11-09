@@ -8,13 +8,17 @@ import {
 } from './texture-bytes.ts';
 
 const native = process.argv.includes('--native');
+const realDisplay = process.argv.includes('--real-display');
+/** Fixed window caption in --real-display mode, so the orchestrator can raise the window by it. */
+const CAPTION = 'botzin-perf';
 const browser = createBrowser({
   launchArgs: native
     ? [
         '--args',
         '--use-vulkan=native,--use-webgpu-adapter=default,--enable-webgpu-developer-features'
       ]
-    : []
+    : [],
+  realDisplay
 });
 const reservation = Bun.serve({
   /** Holds a free port briefly for the dev server. */
@@ -43,6 +47,7 @@ const server = Bun.spawn(
 );
 
 let clocks: ReturnType<typeof collectClocks> | undefined;
+let bloomStop: (() => void) | undefined;
 try {
   for (let i = 0; i < 100; i += 1) {
     try {
@@ -141,6 +146,28 @@ try {
     setup.entities.filter((kind) => kind === 'bot').length !== 2
   )
     throw new Error(`unexpected scene: ${JSON.stringify(setup)}`);
+  let displayFps: null | number = null;
+  if (realDisplay) {
+    // Wait up to 30 s for a visible page drawing above 100 fps (the orchestrator raises the window by caption).
+    await browser.evaluate(`document.title = '${CAPTION}'`);
+    const deadline = Date.now() + 30_000;
+    let ready = false;
+    while (!ready) {
+      const probe = await browser.evaluate<{ fps: number; visible: boolean }>(
+        `new Promise((resolve) => { let n = 0; let t0; const f = (t) => { t0 ??= t; n += 1; if (t - t0 >= 500) resolve({ visible: document.visibilityState === 'visible', fps: (n - 1) * 1000 / (t - t0) }); else requestAnimationFrame(f); }; requestAnimationFrame(f); })`
+      );
+      displayFps = probe?.fps ?? 0;
+      ready = probe?.visible === true && displayFps > 100;
+      if (!ready && Date.now() >= deadline)
+        throw new Error(
+          `display not ready in 30 s: visible=${String(probe?.visible)} fps=${String(displayFps)}`
+        );
+      if (!ready) await Bun.sleep(500);
+    }
+    console.log(
+      `display ready: caption ${CAPTION}, rAF ${String(displayFps)} fps`
+    );
+  }
   const adapter = await browser.evaluate<{
     architecture: string;
     fallback: boolean;
@@ -237,6 +264,77 @@ try {
   const textureUploads = textureUploadBytes(uploads);
   result.textureBytes = textureUploads.bytes;
   const clockResult = await clocks.finish(result.windowStart, result.windowEnd);
+
+  // Item 5: GPU ms per frame with Classic, Modern (bloom on) and Classic again, at the reference clocks. Runs after the
+  // existing measurement and judges nothing the default verdict reads. The scene is idle (no shot); 300 attributed
+  // samples per phase after a 60-frame warm-up (shader compile after a switch).
+  const bloomClocks = collectClocks();
+  bloomStop = bloomClocks.stop;
+  type Phase = {
+    fps: number;
+    gpu50: null | number;
+    gpu95: null | number;
+    gpuMean: null | number;
+    id: string;
+    samples: number;
+    windowEnd: number;
+    windowStart: number;
+  };
+  const phases: Phase[] = [];
+  // SwiftShader renders Modern at a few fps, so the default mode takes fewer samples (the numbers mean nothing there).
+  const [warm, wanted, cap] = realDisplay ? [60, 300, 900] : [10, 40, 120];
+  for (const id of ['classic', 'modern', 'classic']) {
+    await browser.evaluate(`(() => {
+      window.phaseResult = null;
+      const m = window.botzin.match;
+      if (m.preset(${JSON.stringify(id)}) !== ${JSON.stringify(id)}) throw new Error('preset not applied');
+      let frames = 0; let first; let t0; let n = 0; let start;
+      const frame = (t) => {
+        frames += 1; t0 ??= t; n += 1;
+        if (frames === ${String(warm + 1)}) { first = m.performanceFrame(); start = performance.timeOrigin + performance.now(); t0 = t; n = 0; }
+        if (first === undefined || (m.performanceGpuCount(first) < ${String(wanted)} && frames < ${String(cap)})) return requestAnimationFrame(frame);
+        const end = performance.timeOrigin + performance.now();
+        const fps = n * 1000 / (t - t0);
+        setTimeout(() => {
+          const samples = m.performance().timestamps.filter(x => x.frame >= first).sort((a, b) => a.frame - b.frame).slice(0, ${String(wanted)}).map(x => x.value).sort((a, b) => a - b);
+          const pick = (f) => samples[Math.ceil(samples.length * f) - 1] ?? null;
+          window.phaseResult = { id: ${JSON.stringify(id)}, fps, samples: samples.length, gpu50: pick(0.5), gpu95: pick(0.95), gpuMean: samples.length ? samples.reduce((a, b) => a + b, 0) / samples.length : null, windowStart: start, windowEnd: end };
+        }, 1000);
+      };
+      requestAnimationFrame(frame);
+    })()`);
+    let phase: null | Phase | undefined;
+    for (let i = 0; i < 300 && !phase; i += 1) {
+      await Bun.sleep(1000);
+      phase = await browser.evaluate<null | Phase>('window.phaseResult');
+    }
+    if (!phase) throw new Error(`bloom phase ${id} did not complete`);
+    phases.push(phase);
+  }
+  const bloomClockResult = await bloomClocks.finish(
+    phases[0]?.windowStart ?? 0,
+    phases[2]?.windowEnd ?? 0
+  );
+  const [before, on, after] = phases;
+  /** Mean GPU ms of a phase, NaN when missing. */
+  const gpuMean = (item: Phase | undefined) => item?.gpuMean ?? Number.NaN;
+  /** Median GPU ms of a phase, NaN when missing. */
+  const gpuMedian = (item: Phase | undefined) => item?.gpu50 ?? Number.NaN;
+  const bloomDelta = gpuMean(on) - (gpuMean(before) + gpuMean(after)) / 2;
+  const bloomDeltaMedian =
+    gpuMedian(on) - (gpuMedian(before) + gpuMedian(after)) / 2;
+  console.log(
+    `bloom on-minus-off GPU ms: ${bloomDelta.toFixed(4)} (mean; median ${bloomDeltaMedian.toFixed(4)}; off = mean of the two Classic phases${realDisplay ? '' : '; SwiftShader numbers mean nothing'})`
+  );
+  console.log(
+    `Classic GPU ms before/after: mean ${gpuMean(before).toFixed(4)} / ${gpuMean(after).toFixed(4)}, p50 ${gpuMedian(before).toFixed(4)} / ${gpuMedian(after).toFixed(4)}, p95 ${String(before?.gpu95)} / ${String(after?.gpu95)}; Modern mean ${gpuMean(on).toFixed(4)}, p50 ${gpuMedian(on).toFixed(4)}, p95 ${String(on?.gpu95)}`
+  );
+  console.log(
+    `bloom phases: fps ${phases.map((item) => item.fps.toFixed(1)).join(' / ')}; samples ${phases.map((item) => String(item.samples)).join(' / ')}; clock errors: ${bloomClockResult.errors.length === 0 ? 'none' : bloomClockResult.errors.join(', ')}`
+  );
+  console.log(
+    JSON.stringify({ bloom: { clocks: bloomClockResult, displayFps, phases } })
+  );
   const checks: [string, boolean][] = [
     [
       'reference clocks: ' + clockResult.errors.join(', '),
@@ -296,6 +394,7 @@ try {
   process.exitCode = 1;
 } finally {
   clocks?.stop();
+  bloomStop?.();
   await browser.run(['close']);
   server.kill();
 }
