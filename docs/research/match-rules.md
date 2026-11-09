@@ -228,6 +228,15 @@ What a `world_1` match with no lobby choice runs. Row numbers are the table abov
   counter is raised at the spawn (`script:base/server/game.cs:1577 "$Game::NumItems++"`) and lowered by `ItemData::onRemove`
   (`script:base/server/item.cs:129 "$Game::NumItems--"`), so the sim's count is the length of `MatchState.items`. A new mission sets
   it to 0 (`script:base/server/game.cs:506 "$Game::NumItems = 0"`) and deletes the items with the mission group.
+- **Frequency (T-173).** Nothing on the field expires: `Item::schedulePop` (`script:base/server/item.cs:48-52`, `$Item::PopTime` 10 s) runs only
+  from `ItemData::onThrow` (`item.cs:41`, a thrown inventory item), and `respawnItems` does not call it
+  (`game.cs:1565-1577`). The only removals are `ItemData::onPickup` (`item.cs:105`, `:310`), `BoobyTrap::onPickup`
+  (`item.cs:230`) and the mission delete, each lowering `$Game::NumItems` through `onRemove` (`item.cs:129`). So with no pickup
+  the field holds 1, 2, 3, 4 items after the first four turn ends and nothing spawns after; every pickup or booby-trap blast frees
+  one slot and the next `endTurn` refills it. The port matches (`field_items.rs::respawn_items`, no random draw before the
+  cap test); test `tests::field_items::item_spawns_follow_the_cap_over_twenty_turns` (20 turns, 2 x 2, no pickups: spawns on turns
+  1-4 only; with a pickup after every second turn: a spawn on every turn that started below 4). `HYPOTHESIS`: the owner's "a drop
+  between almost every turn" is the original rule once bots take or detonate items, as the pickup tests show they do.
 - Kind: `getRandom()` is walked over the table `BoobyTrap` 0.2, `DoubleDamage` 0.2, `HealthPack` 0.6, each miss subtracting its own
   probability (`script:base/server/game.cs:1547 "%itemTypes[\"0\"] = \"BoobyTrap\"; %itemProb[\"0\"] = 0.2;"`,
   `script:base/server/game.cs:1557 "if (%prob <= %itemProb[%i])"`, `script:base/server/game.cs:1562 "%prob -= %itemProb[%i];"`). Test

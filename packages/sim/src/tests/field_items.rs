@@ -777,3 +777,65 @@ fn items_are_part_of_the_hashed_state() {
     sim.state.items.push(item(900, "HealthPack", AWAY));
     assert_ne!(crate::hash::state_hash(&sim.state), hash);
 }
+
+/// Plays a 2 x 2 match (four bots) through `turns` turn ends. `pick_every` removes the oldest item after every
+/// `pick_every`-th turn end (a pickup: `ItemData::onPickup` deletes it and `ItemData::onRemove` lowers
+/// `$Game::NumItems`, `script:base/server/item.cs:105`, `:129`); `0` means no pickups. Returns the item count right
+/// after each turn end and whether that end spawned one.
+fn play_turn_ends(turns: usize, pick_every: usize) -> Vec<(usize, bool)> {
+    let mut sim = Sim::new(&[1, 1, 2, 2], [5, 6]);
+    let mut seen = Vec::new();
+    let mut before = 0_usize;
+    let mut ends = 0_usize;
+
+    while seen.len() < turns {
+        tick(&mut sim);
+        assert!(sim.state.tick < 200_000, "turns stalled");
+        if sim.entered(TurnPhase::Ending).len() == ends {
+            continue;
+        }
+        ends += 1;
+        let after = sim.state.items.len();
+
+        seen.push((after, after > before));
+        if pick_every > 0 && seen.len() % pick_every == 0 && after > 0 {
+            let _gone = sim.state.items.remove(0);
+        }
+        before = sim.state.items.len();
+    }
+    seen
+}
+
+#[test]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+/// T-173: one item per `endTurn` while fewer than `$Game::MaxItems` (4) exist (`script:base/server/game.cs:1540`,
+/// `:1577`), and nothing on the field expires: only `ItemData::onThrow` items `schedulePop` (`item.cs:41`,
+/// `$Item::PopTime`), and no script throws a field item. So with no pickups the count is 1, 2, 3, 4, then 4 for the
+/// rest of 20 turns (spawns on the first four ends only); with a pickup after every second end it spawns on every end
+/// whose count was below 4. Values are exact and deterministic.
+fn item_spawns_follow_the_cap_over_twenty_turns() {
+    let none = play_turn_ends(20, 0);
+
+    for (index, (count, spawned)) in none.iter().enumerate() {
+        assert_eq!(*count, (index + 1).min(4), "turn {}", index + 1);
+        assert_eq!(*spawned, index < 4, "turn {}", index + 1);
+    }
+    assert_eq!(none.iter().filter(|turn| turn.1).count(), 4);
+
+    let mut model = 0_usize;
+
+    for (index, (count, spawned)) in play_turn_ends(20, 2).iter().enumerate() {
+        let wants = model < 4;
+
+        model = if wants { model + 1 } else { model };
+        assert_eq!((*count, *spawned), (model, wants), "turn {}", index + 1);
+        if (index + 1) % 2 == 0 {
+            model -= 1;
+        }
+    }
+    assert_eq!(
+        play_turn_ends(20, 2),
+        play_turn_ends(20, 2),
+        "deterministic"
+    );
+}
