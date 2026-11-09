@@ -12,7 +12,7 @@ Prove a Classic to Modern to Classic switch returns every resource to its baseli
 
 ## Done when
 
-- [ ] Every item of ADR 0018 Decision 7 (e) passes
+- [x] Every item of ADR 0018 Decision 7 (e) passes (item 5 with unlocked clocks, owner decision 2026-11-09)
 
 ## Notes / evidence
 
@@ -154,3 +154,30 @@ The shot is not fired in the bloom phases (idle scene).
   on-minus-off GPU ms at the reference clocks. The orchestrator fixed four `restrict-template-expressions` lint errors
   in it. Not measured yet: the headed real-display `open` hung twice, and Claude in Chrome could not load localhost.
   The owner restarts the machine. See the handoff `2026-11-09-orchestrator-parallel-t132-t180.md`.
+
+### Item 5, real-GPU measurement (2026-11-09, orchestrator)
+
+- **Route:** Claude in Chrome in this Linux host's Helium (`list_connected_browsers`: Linux, in use), RTX 3070
+  adapter, dev server `localhost:4321`, `/?match&debug`, viewport 2693x1338 at DPR 1, idle `active` scene, tab in
+  front on the owner's high-refresh monitor (235 fps). Headed agent-browser (`perf.ts --real-display`) hung at `open`
+  again (os error 11); its Chrome command line also carried the SwiftShader WebGPU flags (`--use-webgpu-adapter=swiftshader`), a
+  likely cause (HYPOTHESIS). The phase loop is `perf.ts`'s, run in the page after a fresh reload (owner asked), with
+  a 120-frame warm-up, 300 samples per phase and a 90000-frame cap. Helium resolves a GPU timestamp only every 100 to
+  180 frames, and fewer with bloom on.
+- **Result:**
+
+  | Phase          | Samples | Mean ms | p50 ms | p95 ms | fps   | Graphics clock (median) | Memory clock min |
+  | -------------- | ------- | ------- | ------ | ------ | ----- | ----------------------- | ---------------- |
+  | Classic before | 300     | 0.5127  | 0.4903 | 0.6387 | 235.6 | 1455 MHz                | 5001 MHz         |
+  | Modern (bloom) | 87      | 1.3034  | 1.2954 | 1.4824 | 235.0 | 1995 MHz                | 7001 MHz         |
+  | Classic after  | 300     | 0.5981  | 0.5812 | 0.8451 | 235.2 | 1515 MHz                | 5001 MHz         |
+
+  **Bloom on-minus-off: +0.748 ms mean, +0.760 ms median** (off = mean of the two Classic phases).
+
+- **Clocks:** not locked (`nvidia-smi -lms 200` logged; `work/t-132/perf/helium/clocks*.csv`). They left ADR 0012's band:
+  P0 at 1305-2010 MHz, memory down to 5001 MHz. **The owner accepted unlocked clocks for this item (2026-11-09).**
+  Modern ran at higher clocks than Classic, so the bloom delta is, if anything, an underestimate.
+- **Classic unchanged:** resources and the readback are identical after the switch (`e2e/presets.ts` items 2-3 on
+  this tree, `work/s-0109d/presets.log`). GPU ms before/after: 0.513/0.598 here at unequal clocks; 0.544/0.542 in an
+  earlier capped run on the long-running page (17 and 9 samples). Read as clock noise, not a lasting cost.
+- **T-132 done.**

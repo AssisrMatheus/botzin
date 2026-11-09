@@ -18,9 +18,9 @@ _Last updated: 2026-11-09_
 
 | State   | Count |
 | ------- | ----- |
-| Open    | 13    |
+| Open    | 12    |
 | Blocked | 0     |
-| Done    | 169   |
+| Done    | 170   |
 
 ## Queued
 
@@ -46,10 +46,9 @@ _Last updated: 2026-11-09_
 - 2026-11-09 (later): T-178 (waiting player's orbit camera), T-179 (gestures) and T-180 (HUD feeds, networked chat, kill lines) done in one commit (`4956661`). T-132's perf tooling (`ad85a53`); item 5 (real-GPU bloom timing) still open. ADR 0024 accepted. Session handoff: `handoff/2026-11-09-orchestrator-parallel-t132-t180.md`.
 - 2026-11-09 (evening): T-181 done: gestures are the chat commands `/1`..`/10` (owner decision); suites `work/s-0109d/` pass.
 - T-182 filed (owner report: orbit camera turns at the tick rate outside `active`); cause found, fix next.
-- T-132 item 5: the dev server loads in this host's Helium (RTX 3070 adapter), but its tab stays in the background (1 fps); owner asked to select it. Headed agent-browser hung again (os error 11).
+- T-132 done: bloom on-minus-off +0.75 ms GPU on the RTX 3070 in Helium (unlocked clocks, owner accepted).
 - GPU timing on the real GPU uses Claude in Chrome.
 - T-158 (2/3) waits until the MVP features land (owner, 2026-11-08): its 1.1 s stall is Chrome's WebGPU presentation on this host, noted and skipped; the heap bound is measured on a production build (2.49 MB/s against 1).
-- On hold until the MVP: T-132.
 - Waiting: T-119 (parked by ADR 0017).
 - Parked: T-078, T-104, T-112.
 - Deferred: T-002, T-008, T-010, T-012, T-033, T-036, T-098.
