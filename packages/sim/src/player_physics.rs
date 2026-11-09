@@ -4,14 +4,13 @@
 //! See [`crate::player_move`] for the evidence, the constants and what is not modelled.
 
 use botzin_game_schema::common::Vec3;
+use botzin_game_schema::content::ArmorDef;
 
 use crate::collide::{CollisionScratch, box_planes, store};
 use crate::fmath::{add_scaled, clamp, dot, length, scale};
 use crate::player_move::{
-    Body, GRAVITY, HORIZ_MAX_SPEED, HORIZ_RESIST_FACTOR, HORIZ_RESIST_SPEED, JUMP_DELAY,
-    JUMP_SKIP_CONTACTS_MAX, LOOK_LIMIT, MAX_JUMP_SPEED, MIN_JUMP_SPEED, Move, Params,
-    RECOVER_RUN_FORCE_SCALE, SCALE_Z, TICK_SEC, TRACTION_DISTANCE, UP_MAX_SPEED, UP_RESIST_FACTOR,
-    UP_RESIST_SPEED, scaled_box,
+    Body, GRAVITY, JUMP_SKIP_CONTACTS_MAX, Move, Params, SCALE_Z, TICK_SEC, TRACTION_DISTANCE,
+    scaled_box,
 };
 use crate::world::WorldQuery;
 
@@ -83,10 +82,14 @@ fn find_contact(
 /// stock `player.cc:1413`, `m_matF_set_euler` `bin:0x5a6520`). The sim stores the heading counter-clockwise and the
 /// elevation up-positive (`flight::aim_vector`), the negatives of those, so the input is subtracted here: this is the one
 /// place the `Move`'s signs meet the stored ones.
-fn look(body: &mut Body, input: Move) {
+fn look(params: &Params, body: &mut Body, input: Move) {
     let wrap = |angle: f32| if PI < angle { angle - TWO_PI } else { angle };
 
-    body.pitch = clamp(body.pitch - wrap(input.pitch), -LOOK_LIMIT, LOOK_LIMIT);
+    body.pitch = clamp(
+        body.pitch - wrap(input.pitch),
+        params.armor.min_look_angle,
+        params.armor.max_look_angle,
+    );
     body.yaw -= wrap(input.yaw);
     while body.yaw < 0.0 {
         body.yaw += TWO_PI;
@@ -179,7 +182,7 @@ fn run_acceleration(
     let mut max_acc = store(f64::from(params.armor.run_force / params.armor.mass) * TICK_SEC);
 
     if body.recovering {
-        max_acc = store(f64::from(RECOVER_RUN_FORCE_SCALE) * f64::from(max_acc));
+        max_acc = store(f64::from(params.armor.recover_run_force_scale) * f64::from(max_acc));
     }
     if max_acc < run_speed {
         run_acc = scale(run_acc, store(f64::from(max_acc) / f64::from(run_speed)));
@@ -195,17 +198,16 @@ fn run_acceleration(
 /// down as the upward speed approaches `maxJumpSpeed`, and forward along the move when facing out of the
 /// surface. Sets the jump delay and the contact counter.
 fn jump_acceleration(params: &Params, body: &mut Body, move_vec: Vec3, mut acc: Vec3) -> Vec3 {
+    let (min_speed, max_speed) = (params.armor.min_jump_speed, params.armor.max_jump_speed);
     let z_speed = body.velocity[2];
 
-    if z_speed > MAX_JUMP_SPEED {
+    if z_speed > max_speed {
         return acc;
     }
-    let z_scale = if z_speed <= MIN_JUMP_SPEED {
+    let z_scale = if z_speed <= min_speed {
         1.0
     } else {
-        store(
-            1.0 - f64::from(z_speed - MIN_JUMP_SPEED) / f64::from(MAX_JUMP_SPEED - MIN_JUMP_SPEED),
-        )
+        store(1.0 - f64::from(z_speed - min_speed) / f64::from(max_speed - min_speed))
     };
     let mut direction = move_vec;
     let len = length(direction);
@@ -234,44 +236,46 @@ fn jump_acceleration(params: &Params, body: &mut Body, move_vec: Vec3, mut acc: 
             * f64::from(z_scale)
             + f64::from(acc[2]),
     );
-    body.jump_delay = JUMP_DELAY;
+    body.jump_delay = params.armor.jump_delay;
     body.jump_surface_last_contact = JUMP_SKIP_CONTACTS_MAX;
     acc
 }
 
 /// The speed caps and the drag after the velocity step (`bin:0x4ac670`, stock `player.cc:1609`): horizontal and
 /// upward resistance above their thresholds, then `mVelocity -= mVelocity * mDrag * TickSec`.
-fn resist(body: &mut Body, drag: f32) {
+fn resist(armor: &ArmorDef, body: &mut Body) {
     let horizontal = store(
         (f64::from(body.velocity[0]) * f64::from(body.velocity[0])
             + f64::from(body.velocity[1]) * f64::from(body.velocity[1]))
         .sqrt(),
     );
 
-    if HORIZ_RESIST_SPEED < horizontal {
-        let cap = horizontal.min(HORIZ_MAX_SPEED);
+    if armor.horiz_resist_speed < horizontal {
+        let cap = horizontal.min(armor.horiz_max_speed);
         let capped = store(
             f64::from(cap)
-                - f64::from(cap - HORIZ_RESIST_SPEED) * f64::from(HORIZ_RESIST_FACTOR) * TICK_SEC,
+                - f64::from(cap - armor.horiz_resist_speed)
+                    * f64::from(armor.horiz_resist_factor)
+                    * TICK_SEC,
         );
         let factor = store(f64::from(capped) / f64::from(horizontal));
 
         body.velocity[0] = store(f64::from(factor) * f64::from(body.velocity[0]));
         body.velocity[1] = store(f64::from(factor) * f64::from(body.velocity[1]));
     }
-    if UP_RESIST_SPEED < body.velocity[2] {
-        if UP_MAX_SPEED < body.velocity[2] {
-            body.velocity[2] = UP_MAX_SPEED;
+    if armor.up_resist_speed < body.velocity[2] {
+        if armor.up_max_speed < body.velocity[2] {
+            body.velocity[2] = armor.up_max_speed;
         }
         body.velocity[2] = store(
             f64::from(body.velocity[2])
-                - f64::from(UP_RESIST_FACTOR)
+                - f64::from(armor.up_resist_factor)
                     * TICK_SEC
-                    * f64::from(body.velocity[2] - UP_RESIST_SPEED),
+                    * f64::from(body.velocity[2] - armor.up_resist_speed),
         );
     }
     for component in &mut body.velocity {
-        let product = store(f64::from(drag) * f64::from(*component));
+        let product = store(f64::from(armor.drag) * f64::from(*component));
         let step = store(f64::from(product) * TICK_SEC);
 
         *component = store(f64::from(*component) - f64::from(step));
@@ -287,7 +291,7 @@ pub(crate) fn update_move(
     scratch: &mut CollisionScratch,
 ) -> Option<()> {
     if body.enabled {
-        look(body, input);
+        look(params, body, input);
     }
     let desired = desired_move(body, params, input);
     let gravity = [0.0, 0.0, store(f64::from(GRAVITY) * 1.0 * TICK_SEC)];
@@ -344,7 +348,7 @@ pub(crate) fn update_move(
     for (component, change) in body.velocity.iter_mut().zip(acc) {
         *component = store(f64::from(*component) + f64::from(change));
     }
-    resist(body, params.armor.drag);
+    resist(&params.armor, body);
     body.action_playback.falling = !contact.run && body.velocity[2] <= -8.0;
     Some(())
 }

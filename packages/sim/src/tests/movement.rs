@@ -3,6 +3,7 @@
 //! does not reach (input to velocity, the landing damage).
 
 mod controls;
+mod jump_speed;
 mod legality;
 
 use botzin_game_schema::common::Vec3;

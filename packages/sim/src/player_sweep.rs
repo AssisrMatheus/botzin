@@ -8,8 +8,7 @@ use botzin_game_schema::common::Vec3;
 use crate::collide::{Collision, CollisionScratch, Extruded, box_planes, store};
 use crate::fmath::{add, add_scaled, dot, length, scale, sub};
 use crate::player_move::{
-    Body, FACE_DISTANCE, Impact, MAX_STEP_HEIGHT, MOVE_RETRY_COUNT, Params, RECOVER_DELAY, SCALE_Z,
-    VERTICAL_STEP_DOT, scaled_box,
+    Body, FACE_DISTANCE, Impact, MOVE_RETRY_COUNT, Params, SCALE_Z, VERTICAL_STEP_DOT, scaled_box,
 };
 use crate::world::WorldQuery;
 
@@ -30,7 +29,9 @@ fn step_up(
     let min = add(box_min, moved);
     let mut max = add(box_max, moved);
 
-    max[2] += store(f64::from(MAX_STEP_HEIGHT) * f64::from(SCALE_Z) + f64::from(FACE_DISTANCE));
+    max[2] += store(
+        f64::from(params.armor.max_step_height) * f64::from(SCALE_Z) + f64::from(FACE_DISTANCE),
+    );
     let planes = box_planes(min, max);
     let mut step_height = position[2] - FACE_DISTANCE;
     if world
@@ -77,9 +78,9 @@ fn landing(params: &Params, speed_into: f32, normal: Vec3) -> Option<Impact> {
     let value = speed_into - minimum;
     let range = store(f64::from(minimum) * 0.9);
     let recover_ticks = if value < range {
-        1 + floor_ticks(f64::from(RECOVER_DELAY) * f64::from(value) / f64::from(range))
+        1 + floor_ticks(f64::from(params.armor.recover_delay) * f64::from(value) / f64::from(range))
     } else {
-        RECOVER_DELAY
+        params.armor.recover_delay
     };
 
     Some(Impact {
@@ -151,7 +152,7 @@ pub(crate) fn update_pos(
     let initial = body.position;
     let mut start = body.position;
     let mut time = time;
-    let mut max_step = MAX_STEP_HEIGHT;
+    let mut max_step = params.armor.max_step_height;
     let mut first_normal = [0.0_f32; 3];
     let mut impacts = [None; 5];
     let mut count = 0;
@@ -220,7 +221,9 @@ pub(crate) fn update_pos(
             );
         }
         let can_step = sweep.list.max_height
-            < store(f64::from(MAX_STEP_HEIGHT) * f64::from(SCALE_Z) + f64::from(start[2]))
+            < store(
+                f64::from(params.armor.max_step_height) * f64::from(SCALE_Z) + f64::from(start[2]),
+            )
             && sweep
                 .list
                 .collisions

@@ -23,11 +23,15 @@
 //! | slow-stand speed squared | `bin:0x8fb9f8` | `1.69` |
 //! | `sLandReverseScale` | `bin:0x8fb9ec` | `0.25` |
 //!
-//! The `PlayerData` fields the original reads and that are not in `ArmorDef` are constants here, with the
-//! `DefaultShape` script values (`script:base/server/player.cs:581` to `:753`); none of the `Bot*Shape` datablocks
-//! overrides them (`:755` to `:790`). Field offsets in the datablock (`+0x318 minLookAngle` ... `+0x3ac
-//! groundImpactMinSpeed`) follow the stock layout and were checked against the script values the decompilation
-//! combines (`+0x324` run force, `+0x3a4` minimum impact speed).
+//! Every `PlayerData` field the move update reads is a field of the bot's [`ArmorDef`] (T-174), read by
+//! `tooling/content-import` from the bot's datablock with its inherited values (`script:base/server/player.cs:581` to
+//! `:753` is `DefaultShape`, `:755` to `:790` the `Bot*Shape` datablocks, which override only `shapeFile` and
+//! `boundingBox`): run force, jump force, speeds, drag, mass, look limits, surface angles, step height, jump speed
+//! limits, horizontal and upward speed caps and their resistance, jump and recover delays. Field offsets in the
+//! datablock (`+0x318 minLookAngle` ... `+0x3ac groundImpactMinSpeed`) follow the stock layout and were checked against
+//! the script values the decompilation combines (`+0x324` run force, `+0x3a4` minimum impact speed, `+0x370` jump force
+//! 664 and `+0x388` jump delay 15 in the T-082 `jump_gate` records). What stays a constant below is an engine constant
+//! of `Player` (static members and literals in the binary) or an object value (`mObjScale.z`, never scaled).
 //!
 //! # Scope and `HYPOTHESIS`
 //!
@@ -79,36 +83,6 @@ pub(crate) const JUMP_SKIP_CONTACTS_MAX: u32 = 8;
 const SLOW_STAND_SQUARED: f32 = 1.69;
 /// `sLandReverseScale` (`bin:0x8fb9ec`).
 const LAND_REVERSE_SCALE: f32 = 0.25;
-/// `maxStepHeight` (`script:base/server/player.cs:651`).
-pub(crate) const MAX_STEP_HEIGHT: f32 = 1.0;
-/// `runSurfaceAngle`, degrees (`script:base/server/player.cs:649`).
-const RUN_SURFACE_ANGLE: f32 = 60.0;
-/// `jumpSurfaceAngle`, degrees (`script:base/server/player.cs:650`).
-const JUMP_SURFACE_ANGLE: f32 = 80.0;
-/// `horizMaxSpeed` (`script:base/server/player.cs:654`).
-pub(crate) const HORIZ_MAX_SPEED: f32 = 68.0;
-/// `horizResistSpeed` (`script:base/server/player.cs:655`).
-pub(crate) const HORIZ_RESIST_SPEED: f32 = 33.0;
-/// `horizResistFactor` (`script:base/server/player.cs:656`).
-pub(crate) const HORIZ_RESIST_FACTOR: f32 = 0.35;
-/// `upMaxSpeed` (`script:base/server/player.cs:657`).
-pub(crate) const UP_MAX_SPEED: f32 = 80.0;
-/// `upResistSpeed` (`script:base/server/player.cs:658`).
-pub(crate) const UP_RESIST_SPEED: f32 = 25.0;
-/// `upResistFactor` (`script:base/server/player.cs:659`).
-pub(crate) const UP_RESIST_FACTOR: f32 = 0.3;
-/// `recoverDelay` (`script:base/server/player.cs:619`).
-pub(crate) const RECOVER_DELAY: u32 = 9;
-/// `recoverRunForceScale` (`script:base/server/player.cs:620`).
-pub(crate) const RECOVER_RUN_FORCE_SCALE: f32 = 1.2;
-/// `minJumpSpeed` (`script:base/server/player.cs:652`).
-pub(crate) const MIN_JUMP_SPEED: f32 = 20.0;
-/// `maxJumpSpeed` (`script:base/server/player.cs:653`).
-pub(crate) const MAX_JUMP_SPEED: f32 = 30.0;
-/// `jumpDelay` (`script:base/server/player.cs:618`).
-pub(crate) const JUMP_DELAY: u32 = 15;
-/// `minLookAngle` and `maxLookAngle` (`script:base/server/player.cs:594`, `:595`).
-pub(crate) const LOOK_LIMIT: f32 = 1.4;
 /// `mObjScale.z` (`Player+0x124`): a bot is never scaled.
 pub(crate) const SCALE_Z: f32 = 1.0;
 
@@ -508,8 +482,8 @@ fn step_selected(
         let params = Params {
             armor: def.armor,
             speed_mod: store(speed_modifier(content, state, client_id)),
-            run_cos: surface_cos(RUN_SURFACE_ANGLE),
-            jump_cos: surface_cos(JUMP_SURFACE_ANGLE),
+            run_cos: surface_cos(def.armor.run_surface_angle),
+            jump_cos: surface_cos(def.armor.jump_surface_angle),
             kill_on_contact: killing_volume.is_some(),
         };
         // Only the client's control object (`Player`) receives its `Move`; its other bots run on a null move. A client

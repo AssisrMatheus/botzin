@@ -113,8 +113,34 @@
           "type": "number",
           "format": "float"
         },
+        "horizMaxSpeed": {
+          "description": "`horizMaxSpeed`: horizontal speed the resistance pulls towards.",
+          "type": "number",
+          "format": "float"
+        },
+        "horizResistFactor": {
+          "description": "`horizResistFactor`: share of the excess speed removed per second.",
+          "type": "number",
+          "format": "float"
+        },
+        "horizResistSpeed": {
+          "description": "`horizResistSpeed`: horizontal speed above which the resistance acts.",
+          "type": "number",
+          "format": "float"
+        },
+        "jumpDelay": {
+          "description": "`jumpDelay`: ticks after a jump before the next is allowed.",
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
         "jumpForce": {
           "description": "Jump force (`8.3 × 80`).",
+          "type": "number",
+          "format": "float"
+        },
+        "jumpSurfaceAngle": {
+          "description": "`jumpSurfaceAngle`: steepest ground, degrees, the bot jumps from.",
           "type": "number",
           "format": "float"
         },
@@ -133,13 +159,49 @@
           "type": "number",
           "format": "float"
         },
+        "maxJumpSpeed": {
+          "description": "`maxJumpSpeed`: upward speed above which a jump adds nothing.",
+          "type": "number",
+          "format": "float"
+        },
+        "maxLookAngle": {
+          "description": "`maxLookAngle`: highest head pitch, radians.",
+          "type": "number",
+          "format": "float"
+        },
         "maxSideSpeed": {
           "description": "Maximum side speed.",
           "type": "number",
           "format": "float"
         },
+        "maxStepHeight": {
+          "description": "`maxStepHeight`: highest ledge the bot steps onto.",
+          "type": "number",
+          "format": "float"
+        },
         "minImpactSpeed": {
           "description": "Lowest speed whose impact deals damage.",
+          "type": "number",
+          "format": "float"
+        },
+        "minJumpSpeed": {
+          "description": "`minJumpSpeed`: upward speed below which a jump has its full force.",
+          "type": "number",
+          "format": "float"
+        },
+        "minLookAngle": {
+          "description": "`minLookAngle`: lowest head pitch, radians (`Player::updateMove` clamps with it, T-174).",
+          "type": "number",
+          "format": "float"
+        },
+        "recoverDelay": {
+          "description": "`recoverDelay`: ticks of the recovery after a hard landing.",
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "recoverRunForceScale": {
+          "description": "`recoverRunForceScale`: run force multiplier while recovering.",
           "type": "number",
           "format": "float"
         },
@@ -153,8 +215,28 @@
           "type": "number",
           "format": "float"
         },
+        "runSurfaceAngle": {
+          "description": "`runSurfaceAngle`: steepest ground, degrees, the bot runs on (`PlayerData::preload` takes its cosine).",
+          "type": "number",
+          "format": "float"
+        },
         "speedDamageScale": {
           "description": "Impact damage per unit of speed.",
+          "type": "number",
+          "format": "float"
+        },
+        "upMaxSpeed": {
+          "description": "`upMaxSpeed`: upward speed ceiling.",
+          "type": "number",
+          "format": "float"
+        },
+        "upResistFactor": {
+          "description": "`upResistFactor`: share of the excess upward speed removed per second.",
+          "type": "number",
+          "format": "float"
+        },
+        "upResistSpeed": {
+          "description": "`upResistSpeed`: upward speed above which the resistance acts.",
           "type": "number",
           "format": "float"
         }
@@ -171,7 +253,23 @@
         "minImpactSpeed",
         "speedDamageScale",
         "repairRate",
-        "boundingBox"
+        "boundingBox",
+        "minLookAngle",
+        "maxLookAngle",
+        "runSurfaceAngle",
+        "jumpSurfaceAngle",
+        "maxStepHeight",
+        "minJumpSpeed",
+        "maxJumpSpeed",
+        "horizMaxSpeed",
+        "horizResistSpeed",
+        "horizResistFactor",
+        "upMaxSpeed",
+        "upResistSpeed",
+        "upResistFactor",
+        "jumpDelay",
+        "recoverDelay",
+        "recoverRunForceScale"
       ]
     },
     "Attributes": {

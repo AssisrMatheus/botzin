@@ -222,7 +222,7 @@ Distribution (enumerated, and pinned by `packages/sim/src/setup.rs` tests): two 
   `image_state` records, 4660 image ticks, three stays in `Moving`, 44 `Moving` ticks): every tick's final state equals the engine's, which
   fixes the countdown at exactly 4 (3 and 5 fail on the first stay) and the flag order of operations. `work/traces/t-005-run3`
   has the same three-and-six pattern (`Ready -> Moving -> activate`, 8 ticks) but no per-tick action samples, so it is not replayable.
-  The jump path and a `Moving` entry from a state other than `Ready` are not in either trace (`HYPOTHESIS`: they follow the same code).
+  The jump path and a `Moving` entry from a state other than `Ready` are not in either trace (`HYPOTHESIS`: they follow the same code). T-174 (`physics.md` "Player movement, jump and speed against the original") captured the jump physics: positions and velocities of three standing and four running jumps replay with error 0.0000; the capture has no image words, so the `Moving` flag on a jump launch stays read from the decompilation only (`bin:0x4ad348` calls the start callback `bin:0x4a2df0` after `setActionThread`).
 - **Port.** `game-schema`: `ImageStateName::Moving` (appended), `ImageState.moving`, `ActionPlayback.idleCountdown`, `pendingMoving`.
   `sim`: `action::{set_action edges, start_moving, tick_idle, apply_moving}`, `image::{Flags, flag_transition, advance_image}`,
   `player_move.rs` (`tick_idle` after `advance`, `apply_moving` at the end of the step), `player_physics.rs` (jump).

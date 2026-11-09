@@ -309,6 +309,38 @@ pub struct ArmorDef {
     pub repair_rate: f32,
     /// Collision box size.
     pub bounding_box: Vec3,
+    /// `minLookAngle`: lowest head pitch, radians (`Player::updateMove` clamps with it, T-174).
+    pub min_look_angle: f32,
+    /// `maxLookAngle`: highest head pitch, radians.
+    pub max_look_angle: f32,
+    /// `runSurfaceAngle`: steepest ground, degrees, the bot runs on (`PlayerData::preload` takes its cosine).
+    pub run_surface_angle: f32,
+    /// `jumpSurfaceAngle`: steepest ground, degrees, the bot jumps from.
+    pub jump_surface_angle: f32,
+    /// `maxStepHeight`: highest ledge the bot steps onto.
+    pub max_step_height: f32,
+    /// `minJumpSpeed`: upward speed below which a jump has its full force.
+    pub min_jump_speed: f32,
+    /// `maxJumpSpeed`: upward speed above which a jump adds nothing.
+    pub max_jump_speed: f32,
+    /// `horizMaxSpeed`: horizontal speed the resistance pulls towards.
+    pub horiz_max_speed: f32,
+    /// `horizResistSpeed`: horizontal speed above which the resistance acts.
+    pub horiz_resist_speed: f32,
+    /// `horizResistFactor`: share of the excess speed removed per second.
+    pub horiz_resist_factor: f32,
+    /// `upMaxSpeed`: upward speed ceiling.
+    pub up_max_speed: f32,
+    /// `upResistSpeed`: upward speed above which the resistance acts.
+    pub up_resist_speed: f32,
+    /// `upResistFactor`: share of the excess upward speed removed per second.
+    pub up_resist_factor: f32,
+    /// `jumpDelay`: ticks after a jump before the next is allowed.
+    pub jump_delay: u32,
+    /// `recoverDelay`: ticks of the recovery after a hard landing.
+    pub recover_delay: u32,
+    /// `recoverRunForceScale`: run force multiplier while recovering.
+    pub recover_run_force_scale: f32,
 }
 
 /// A weapon (`registerItem(..., $ItemType::Weapon, ...)`, its `ProjectileData` and `ShapeBaseImageData`).

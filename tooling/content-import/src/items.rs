@@ -147,23 +147,39 @@ pub fn bot(imp: &mut Importer<'_>, class: &str) -> Result<BotDef, ImportError> {
     let chain = blocks.chain("PlayerData", class)?;
     let bounding_box = inherited(&chain, "boundingBox")?.numbers("boundingBox", 3)?;
     imp.record(&format!("{base}/armor/boundingBox"), &bounding_box);
-    let mut read = |key: &str| -> Result<f64, ImportError> {
+    let mut read = |key: &str| -> Result<Found<f64>, ImportError> {
         let found = inherited(&chain, key)?.number(key)?;
         imp.record(&format!("{base}/armor/{key}"), &found);
-        Ok(found.value)
+        Ok(found)
     };
     let armor = ArmorDef {
-        mass: to_f32(read("mass")?),
-        drag: to_f32(read("drag")?),
-        run_force: to_f32(read("runForce")?),
-        jump_force: to_f32(read("jumpForce")?),
-        max_forward_speed: to_f32(read("maxForwardSpeed")?),
-        max_backward_speed: to_f32(read("maxBackwardSpeed")?),
-        max_side_speed: to_f32(read("maxSideSpeed")?),
-        min_impact_speed: to_f32(read("minImpactSpeed")?),
-        speed_damage_scale: to_f32(read("speedDamageScale")?),
-        repair_rate: to_f32(read("repairRate")?),
+        mass: to_f32(read("mass")?.value),
+        drag: to_f32(read("drag")?.value),
+        run_force: to_f32(read("runForce")?.value),
+        jump_force: to_f32(read("jumpForce")?.value),
+        max_forward_speed: to_f32(read("maxForwardSpeed")?.value),
+        max_backward_speed: to_f32(read("maxBackwardSpeed")?.value),
+        max_side_speed: to_f32(read("maxSideSpeed")?.value),
+        min_impact_speed: to_f32(read("minImpactSpeed")?.value),
+        speed_damage_scale: to_f32(read("speedDamageScale")?.value),
+        repair_rate: to_f32(read("repairRate")?.value),
         bounding_box: vec3(&bounding_box)?,
+        min_look_angle: to_f32(read("minLookAngle")?.value),
+        max_look_angle: to_f32(read("maxLookAngle")?.value),
+        run_surface_angle: to_f32(read("runSurfaceAngle")?.value),
+        jump_surface_angle: to_f32(read("jumpSurfaceAngle")?.value),
+        max_step_height: to_f32(read("maxStepHeight")?.value),
+        min_jump_speed: to_f32(read("minJumpSpeed")?.value),
+        max_jump_speed: to_f32(read("maxJumpSpeed")?.value),
+        horiz_max_speed: to_f32(read("horizMaxSpeed")?.value),
+        horiz_resist_speed: to_f32(read("horizResistSpeed")?.value),
+        horiz_resist_factor: to_f32(read("horizResistFactor")?.value),
+        up_max_speed: to_f32(read("upMaxSpeed")?.value),
+        up_resist_speed: to_f32(read("upResistSpeed")?.value),
+        up_resist_factor: to_f32(read("upResistFactor")?.value),
+        jump_delay: int(&read("jumpDelay")?)?,
+        recover_delay: int(&read("recoverDelay")?)?,
+        recover_run_force_scale: to_f32(read("recoverRunForceScale")?.value),
     };
     let max_damage = inherited(&chain, "maxDamage")?.number("maxDamage")?;
     imp.record(&format!("{base}/maxDamage"), &max_damage);

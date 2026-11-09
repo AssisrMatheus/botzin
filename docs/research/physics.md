@@ -863,13 +863,63 @@ The replay of these ticks against `botzin-sim` (`packages/sim/tests/move_delay_g
 - `Player+0x8a4` is `DXMod = (client base DX + bot DX) / 100`; the capture's bot has 1.
 - A world without a collision model (`WorldQuery::collision_polygons` returns `None`, the default) leaves bots where they were placed, so worlds that only answer rays are unchanged; `FlatWorld` and
   `MissionAreaWorld` are such worlds.
-- The datablock constants that `ArmorDef` does not carry (step height, surface angles, speed caps, recovery, jump limits) are constants in `player_move.rs` with their script lines. Moving them into
-  the content pack needs `tooling/content-import` and a content schema change.
+- Since T-174 every `PlayerData` value the movement reads is an `ArmorDef` field imported from the bot's datablock (see "Player movement, jump and speed against the original (T-174)"); only engine constants stay in `player_move.rs`.
 - Input `yaw` and `pitch` now turn the bot (`updateMove`'s look update); before T-049 nothing applied them.
 - Tick order: events, images, **bot movement**, projectiles (the original's `processTick` runs the weapon image update before the physics section; whether projectiles tick before or after the
   players is `HYPOTHESIS` as before).
 - `BotState` gained `recovering`, `recoverTicks`, `reversePending`, `jumpDelay`, `jumpSurfaceLastContact` and `jumpSurfaceNormal` (schema version unchanged; `GOLDEN_HASH_10000` was re-pinned because the
   hash covers every field).
+
+### Player movement, jump and speed against the original (T-174)
+
+> **Status:** Done (T-174 attempt 1, 2026-11-09). Code: `packages/sim/src/player_physics.rs`, `player_move.rs`, `player_sweep.rs`;
+> datablock values in `ArmorDef` (`packages/game-schema/src/content.rs`), imported by `tooling/content-import/src/items.rs`.
+> Tests: `packages/sim/src/tests/movement/jump_speed.rs` (rule, tick by tick, two datablocks) and
+> `cargo test -p botzin-sim --test jump_speed_golden -- --include-ignored --nocapture` (the capture, local data).
+
+**Datablock values Bot01 uses** (`script:base/server/player.cs:581..753` `DefaultShape`; `Bot01Shape : DefaultShape` at `:755` overrides only `shapeFile`
+and `boundingBox "0.935 0.656 1.532"`; the binary reads the same words from the datablock, checked by the T-082 `jump_gate` record: `+0x370` 664, `+0x37c` 20, `+0x380` 30,
+`+0x388` 15): mass 80, drag 0.3, `runForce 48 * 80 = 3840`, `maxForwardSpeed 5.6`, `maxBackwardSpeed 1.8`, `maxSideSpeed 2`, `jumpForce 8.3 * 80 = 664`,
+`jumpDelay 15`, `recoverDelay 9`, `recoverRunForceScale 1.2`, `minImpactSpeed 45`, `speedDamageScale 0.4`, `runSurfaceAngle 60`, `jumpSurfaceAngle 80`, `maxStepHeight 1`,
+`minJumpSpeed 20`, `maxJumpSpeed 30`, `horizMaxSpeed 68`, `horizResistSpeed 33`, `horizResistFactor 0.35`, `upMaxSpeed 80`, `upResistSpeed 25`, `upResistFactor 0.3`,
+`minLookAngle -1.4`, `maxLookAngle 1.4`; `runEnergyDrain`, `minRunEnergy`, `jumpEnergyDrain` and `minJumpEnergy` are 0. The two `Bot*G2` datablocks
+override `jumpForce 8.3 * 90` (`BotG201Shape`, `:849`) and `maxForwardSpeed 4.6` (`BotG202Shape`, `:866`): why the values are datablock fields and not constants.
+`Player::mGravity` (`-20`, `bin:0x8fbab8`) and `JumpSkipContactsMax` (8, `bin:0x4ad348` stores the literal 8) are engine constants.
+
+**Paths of `bin:0x4ac670`, read again from `work/t-049/update-move.c.txt` (T-174).**
+
+- Ground: `findContact` (`bin:0x4aa7c0`) gives a run flag (`normal.z > cos(runSurfaceAngle)`), a jump flag and the normal; on a run surface gravity into the surface is cancelled
+  (`+0.002`, `bin:0x724c40`; below `0.0001` zeroed), the move vector is projected onto the surface and `runForce / mass * TickSec` (x `recoverRunForceScale` in `RecoverState`)
+  bounds the change towards it. Speed per axis is `max*axis*DXMod`; the larger of the forward/backward and the side speed is used.
+- Air: only `acc = mGravity * mGravityMod * TickSec` (-0.64 per tick). No run acceleration, so **no air control**: the horizontal speed only decays by the drag.
+- Jump: when `trigger[2]`, not mounted and `canJump` (`bin:0x4a1670`: enabled, not recovering, `mJumpDelay == 0`, `mJumpSurfaceLastContact < 8`): a vertical speed `<= maxJumpSpeed`
+  adds `jumpForce / mass * normal.z * (0.25 * scale.z + 0.75) * zScale` (`zScale = 1` up to `minJumpSpeed`, then linear to 0 at `maxJumpSpeed`; constants `0.25` `bin:0x7252b0`, `0.75`
+  `bin:0x722ea8`, doubles) and, when the move direction faces away from the jump surface, `facing * impulse * direction` horizontally; sets `mJumpDelay = jumpDelay`, `mJumpSurfaceLastContact = 8`,
+  the action thread (7 standing, 6 running: `0.5 <= |velocity|`, `bin:0x71c89c`, a float) and calls the start-moving callback `bin:0x4a2df0`. Without a jump, `mJumpDelay` drops by 1 on each tick that
+  touches a jump surface and `mJumpSurfaceLastContact` resets (it counts up in the air). A held trigger therefore **repeats**: 16 ticks after the landing tick (15 decrements, then the launch).
+- After the velocity step: horizontal speed above `horizResistSpeed` is pulled towards `min(speed, horizMaxSpeed)`; upward speed above `upResistSpeed` is capped at `upMaxSpeed` and reduced;
+  then `velocity -= velocity * drag * TickSec`. Falling has no cap of its own: the terminal speed of `v = (v - 0.64) * 0.9904` is -66.03 u/s (the 45 u/s `minImpactSpeed` is reached long before).
+- Landing: `updatePos` (`bin:0x4adc80`) sweeps into the ground and removes the speed into the surface; a landing speed under `minImpactSpeed` (45) costs nothing: no damage, no recovery, no delay, the
+  horizontal speed is kept and the next tick's run acceleration takes over again.
+
+**Where the port differs from that code (all of them inert in `world_1` with Bot01):** the gravity factor `mGravityMod` (`Player+0x1ab`, set by a `PhysicalZone`, `gravityMod 0.4` exists only in
+`world_2.mis:790`) is 1; buoyancy (`+0x1a4`, water) and `mAppliedForce` are 0; the energy gates and drains (`+0x328`, `+0x32c`, `+0x374`, `+0x378`) are not modelled (all four are 0 in the datablocks);
+the second smoothed head pitch (`+0x840`) is animation only; the move-vector `HYPOTHESIS` of a locked bot stays. The standing/running jump test is written as `|v|^2 < 0.25` and the binary's is `0.5 <= |v|`: the same threshold.
+No numeric or order difference was found. Before T-174 `RUN_SURFACE_ANGLE` (60), `JUMP_SURFACE_ANGLE` (80) and 13 more `PlayerData` values were constants in `player_move.rs`; they are now `ArmorDef` fields
+(`minLookAngle`, `maxLookAngle`, `runSurfaceAngle`, `jumpSurfaceAngle`, `maxStepHeight`, `minJumpSpeed`, `maxJumpSpeed`, `horizMaxSpeed`, `horizResistSpeed`, `horizResistFactor`,
+`upMaxSpeed`, `upResistSpeed`, `upResistFactor`, `jumpDelay`, `recoverDelay`, `recoverRunForceScale`) that `content-import` reads from the bot's datablock chain (with their `script:` lines in `facts`);
+`two_datablocks_run_the_same_physics_to_different_results` changes them and the recurrence for that datablock is what the sim gives.
+
+**Measured on the original (T-174 capture).** Two launches of the unmodified original under Proton through the T-082 `trace-moves` harness (`work/t-174/provenance.md`, traces `work/traces/t-174-run` and `t-174-run2`, local data): a `setTransform` to
+`(-171, -300, 76.68)`, then `jump(1)` (a held trigger, which repeats after the delay), a release, `$mvForwardAction = 1` and a running jump. `cargo test -p botzin-sim --test jump_speed_golden --
+--include-ignored --nocapture` replays every `ptick` record (entry position and velocity of the player each tick, `bin:0x4b0120`) and compares before the tick: **390 ticks (3 standing jumps, 1 running jump, 60 walking
+ticks) with a largest position error of 0.0000 and a largest velocity error of 0.0000** (bounds: 0.05 units, 1% of the speed with a 1 u/s floor), landing ticks 65, 163, 204 and 245 in both; the first launch's
+capture (300 ticks, 3 running jumps from a walk) and T-082's (420 ticks, 3 standing jumps) agree the same way. The jump path `HYPOTHESIS` of `sim-core.md` (physics part) is settled; the image `Moving` flag on a jump launch is still only
+read from the decompilation (`bin:0x4ad348` calls `bin:0x4a2df0`), the capture has no image words.
+
+**Reference values (flat ground, Bot01).** Top speed forward `5.6 * 0.9904 = 5.5462`, reached on tick 4 (1.5213, 3.0278, 4.5199, 5.5462); backward `1.7827` and side `1.9808`, both on tick 2.
+Standing jump: launch speed `8.3 * 0.9904 = 8.2203`, then `v = (v - 0.64) * 0.9904` per tick (7.5072, 6.8002, ...), apex on tick 13 (the last rising tick), ground again on tick 26; a running jump has
+the same vertical series and its horizontal speed times 0.9904 per tick, key held or not. On the sloped ground of the capture the launch speed is lower (8.1653 in `t-174-run`) because the jump goes along the surface normal; the port reproduces it to 0.0000.
 
 ### T-081 collision geometry (candidate, awaiting frozen replay)
 
