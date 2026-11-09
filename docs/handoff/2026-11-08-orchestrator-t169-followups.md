@@ -74,6 +74,9 @@ with the exact gaps.
   because both touch `match-engine.ts`. The green circles are the trajectory aid (T-156), not stray markers.
 - **T-173 (care packages drop between almost every turn, owner report):** not started. It waits for T-170 because
   both touch `packages/sim/src/field_items.rs`.
+- **T-174 (jump physics and movement speed, owner report):** not started. Validate every Player value and the jump
+  path from the code and a capture; the jump path was never traced (`research/sim-core.md`). It writes
+  `packages/sim`, so it runs after T-170 and not beside T-173.
 
 Other untracked files in the tree are not from this loop: `.agents/`, `.claude/skills/`, `console.log`, `r4949.txt`,
 `skills-lock.json`.
@@ -94,7 +97,8 @@ Other untracked files in the tree are not from this loop: `.agents/`, `.claude/s
    - Commit (sim, schema and camera files only).
 2. Finish T-171: cite the blanking rule, rerun the suites on the tree with T-170 committed, apply the owner's
    HUD-scale answer, then commit.
-3. T-173 (item drops, sim) and T-172 (explosion look, trajectory aid end marker), both after T-170.
+3. T-173 (item drops, sim) and T-172 (explosion look, trajectory aid end marker), both after T-170; then T-174
+   (jump and move speed, sim).
 
 ## Loop prompt for the next session
 
@@ -110,9 +114,9 @@ STATE. The MVP stop condition held on 2026-11-08 (handoff 2026-11-08-orchestrato
 START HERE. Read docs/handoff/2026-11-08-orchestrator-t169-followups.md, docs/progress.md and docs/mail/. The working tree holds uncommitted attempt-1 code of T-170 and T-171 (disjoint files): never restore or stash it. In order:
 1. T-170: finish on a quiet tree (no other worker running browser suites): view the new in-flight frame and, if it shows the original's bot orbit, re-bless Classic row 1's golden (orchestrator-approved check change; you make it and record why in the task); diagnose test:e2e:mvp 6/7; run the completion line; commit only T-170's files.
 2. T-171: needs my answer on the HUD scale (task "## Questions"). Until I answer, finish the rest (cite the blanking rule from scripts/binary, rerun the suites after T-170 is committed) and commit what passes with native-size HUD.
-3. T-172 (explosion, trajectory aid red end marker) and T-173 (item drop frequency) after T-170 is committed; they can run in parallel (disjoint paths).
+3. T-172 (explosion, trajectory aid red end marker) and T-173 (item drop frequency) after T-170 is committed; they can run in parallel (disjoint paths). Then T-174 (jump and move speed, sim), after T-173 or beside T-172 only.
 
-DONE, the loop's stop condition: T-170 to T-173 are done and committed; test:e2e:mvp 7/7 twice, test:e2e, test:classic 10/10 and `pnpm lint && pnpm format:check && pnpm typecheck && pnpm test` pass on the final tree. Then write the handoff, tell me, and stop. Also stop, with a handoff, if nothing can run without my answer.
+DONE, the loop's stop condition: T-170 to T-174 are done and committed; test:e2e:mvp 7/7 twice, test:e2e, test:classic 10/10 and `pnpm lint && pnpm format:check && pnpm typecheck && pnpm test` pass on the final tree. Then write the handoff, tell me, and stop. Also stop, with a handoff, if nothing can run without my answer.
 
 HOST MEMORY (the host ran out of RAM twice on 2026-11-08 and the kernel killed the session):
 - At most TWO workers at once. Start one only while MemAvailable in /proc/meminfo is at least 8 GB; check before every dispatch.
