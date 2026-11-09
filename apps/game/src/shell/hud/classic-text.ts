@@ -34,6 +34,25 @@ export const botControlled = (phase: TurnPhase) =>
   phase !== 'ending' && phase !== 'flying' && phase !== 'releasing';
 
 /**
+ * Whether this client's bot HUD (tray, angle boxes, weapon name, crosshair) shows. `focusOnObject` sends `HideInv` to every
+ * client it focuses (`script:base/server/game.cs:864`, `client/inventory.cs:60-64`, `PlayGui::hideInv` hides `InvDlg`),
+ * and `nextTurn`'s `controlObject` focuses every client but the acting one (`game.cs:1040-1062`); so does `clientSpawn`
+ * (`:517-540`). A tray is rebuilt only by `setInv`, which `Player::onInventory` sends solely when the player is the
+ * client's control object (`script:base/server/player.cs:1497-1505`), and `GuiAngleHud` prints only for a Player control
+ * object (`play-gui.md`, "HUD in flight"). A waiting client controls its Camera, so its tray, angles and weapon name
+ * stay hidden: the bot HUD shows only for the turn client while the bot is controlled. There is no `ShowInv` command
+ * (`grep ShowInv work/scripts/decompiled`: none). `localClient` is null when one machine plays every client (the
+ * hot-seat and solo modes), where the HUD follows the turn client's view as before.
+ */
+export const botHudShown = (
+  phase: TurnPhase,
+  turnClient: null | number,
+  localClient: null | number
+) =>
+  botControlled(phase) &&
+  (localClient === null || turnClient === null || turnClient === localClient);
+
+/**
  * The wind speed text: `mCeil(%ST * $SpeedUnit[$pref::speedUnit, factor] * 2.0)` with the default unit KM/H, factor 3.6
  * (`script:base/client/game.cs:52 "WindSpeed.setValue(mCeil(%ST * $SpeedUnit[$pref::speedUnit, factor] * 2.0))"`,
  * `:43-44`).

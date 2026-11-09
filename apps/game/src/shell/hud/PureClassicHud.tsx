@@ -8,6 +8,7 @@ import type { MatchHud } from '../game-bus.ts';
 
 import { printShown } from './center-print.ts';
 import { CenterPrint } from './CenterPrint.tsx';
+import { Chat, type ChatProps } from './Chat.tsx';
 import {
   classicBox,
   frameStyle,
@@ -18,7 +19,7 @@ import {
   WIND_ARROW_RECT
 } from './classic-layout.ts';
 import {
-  botControlled,
+  botHudShown,
   clockSeconds,
   degrees,
   mountedNameVisible,
@@ -26,12 +27,30 @@ import {
   windSpeedText
 } from './classic-text.ts';
 import { GuiText } from './gui-text.tsx';
+import {
+  BROADCAST,
+  broadcastText,
+  CROSSHAIR,
+  crosshairBar,
+  crosshairBitmap,
+  crosshairShown,
+  LAG_ICON_RECT,
+  lagIconVisible
+} from './hud-overlays.ts';
 import { playerListRows } from './player-list.ts';
 import { PlayerList } from './PlayerList.tsx';
 import { RADAR_RECT } from './radar-rule.ts';
 
 /** The stage size the frame fits, in CSS pixels. */
 export type PureClassicHudProps = {
+  /** The `infoInGameBroadCastList` lines (MASE public messages; none offline, T-176). */
+  readonly broadcast?: readonly string[] | undefined;
+  /** The chat log and message line (T-176); absent draws no chat. */
+  readonly chat?: ChatProps | undefined;
+  /** This machine's client id in a network match, or null when it plays every client (`botHudShown`). */
+  readonly localClient?: null | number | undefined;
+  /** Whether the connection is local (never shows the lag icon, `serverConnection.cs:21-22`); the default is local. */
+  readonly localConnection?: boolean | undefined;
   readonly match: MatchHud | null;
   readonly stage: { readonly height: number; readonly width: number };
 };
@@ -70,7 +89,14 @@ const place = ({ height, left, top, width }: Rect) =>
   ({ height, left, top, width }) satisfies CSSProperties;
 
 /** The Classic HUD for one tick's match values. */
-export const PureClassicHud = ({ match, stage }: PureClassicHudProps) => {
+export const PureClassicHud = ({
+  broadcast,
+  chat,
+  localClient = null,
+  localConnection = true,
+  match,
+  stage
+}: PureClassicHudProps) => {
   const outer = classicBox(stage.width, stage.height);
   // The controls are placed in the authored 800x600 frame (identity `relative` sizing); the frame is scaled to the box.
   const box = GUI_SIZE;
@@ -97,7 +123,25 @@ export const PureClassicHud = ({ match, stage }: PureClassicHudProps) => {
   const inventory = at(CONTROLS.inventory);
   const wind = match?.windSpeed ?? 0;
   // The bot's angle boxes, tray and weapon name show only while the client controls the bot (`botControlled`).
-  const hasBot = match === null || botControlled(match.phase);
+  const hasBot =
+    match === null || botHudShown(match.phase, match.turnClient, localClient);
+  const crosshair = match?.crosshair;
+  const aimed =
+    match !== null &&
+    crosshair !== undefined &&
+    crosshairShown({
+      botControlled: hasBot,
+      firstPerson: crosshair.firstPerson,
+      mode: crosshair.mode
+    });
+  const bar =
+    aimed && crosshair.targetHealth !== null
+      ? crosshairBar(crosshair.targetHealth)
+      : null;
+  const lag = lagIconVisible(
+    localConnection,
+    match?.lagging === true ? Number.POSITIVE_INFINITY : null
+  );
 
   return (
     <div
@@ -109,6 +153,52 @@ export const PureClassicHud = ({ match, stage }: PureClassicHudProps) => {
       }}
     >
       <div className="classic-frame" style={frameStyle(outer)}>
+        {/* `LagIcon` and `CrossHair` are children before `top` (`playGui.gui:117-148`): the top bar, opaque there, covers
+          the icon (`top.png` alpha is 255 over its 572,3 32x32 box), as the original's order does. */}
+        {lag ? (
+          <div
+            className="classic-image"
+            data-testid="hud-lag-icon"
+            style={{
+              backgroundImage: image('lagIcon.png'),
+              ...place(at(LAG_ICON_RECT))
+            }}
+          />
+        ) : null}
+        {aimed ? (
+          <>
+            <div
+              className="classic-image"
+              data-testid="hud-crosshair"
+              style={{
+                backgroundImage: image(crosshairBitmap(match.weapon)),
+                ...place(at(CROSSHAIR.rect))
+              }}
+            />
+            {bar === null ? null : (
+              <>
+                <div
+                  className="classic-image"
+                  data-testid="hud-crosshair-bar"
+                  style={{
+                    border: '1px solid rgb(255 153 0)',
+                    boxSizing: 'border-box',
+                    ...place(bar.frame)
+                  }}
+                />
+                {bar.fill === null ? null : (
+                  <div
+                    className="classic-image"
+                    style={{
+                      background: 'rgb(0 255 0)',
+                      ...place(bar.fill)
+                    }}
+                  />
+                )}
+              </>
+            )}
+          </>
+        ) : null}
         <div
           className="classic-image"
           style={{
@@ -147,6 +237,29 @@ export const PureClassicHud = ({ match, stage }: PureClassicHudProps) => {
             backgroundSize: `${String(charge.width)}px ${String(charge.height)}px`
           }}
         />
+        {/* `GuiScrollCtrl` + `GuiMLTextCtrl(infoInGameBroadCastList)` (`playGui.gui:237-265`): MASE broadcasts, none offline. */}
+        <div
+          className="chat-window"
+          data-testid="hud-broadcast"
+          style={place(at(BROADCAST.scroll))}
+        >
+          {broadcastText(broadcast ?? [])
+            .split('\n')
+            .filter((line) => line !== '')
+            .map((line, index) => (
+              <GuiText
+                color="rgb(0 0 0)"
+                font="Tahoma_14"
+                height={14}
+                justify="left"
+                key={index}
+                left={BROADCAST.list.left}
+                text={line}
+                top={BROADCAST.list.top + index * 14}
+                width={BROADCAST.list.width}
+              />
+            ))}
+        </div>
         {text(CONTROLS.team1, {
           color: 'rgb(255 0 0)',
           font: 'Ozone_24',
@@ -238,6 +351,7 @@ export const PureClassicHud = ({ match, stage }: PureClassicHudProps) => {
             }
           />
         )}
+        {chat === undefined ? null : <Chat {...chat} />}
         {match?.playerList === true ? (
           <PlayerList box={box} rows={playerListRows(match.clients)} />
         ) : null}

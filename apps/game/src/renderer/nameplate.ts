@@ -1,7 +1,8 @@
 // The name and health plate over each bot (T-109), drawn in the WebGPU canvas like the original's `GuiShapeNameHud`:
 // the engine projects each named shape's eye, one metre-ish above it, to a screen pixel and draws the name, a bar and
-// nothing else. The glyph quads and bar are placed in clip space from whole device pixels, with nearest filtering,
-// at the pixel the original truncates to (`nameplate-rules.ts`).
+// nothing else. The glyph quads and bar are placed in clip space at the authored pixel the original truncates to
+// (`nameplate-rules.ts`), drawn at the Classic frame's scale (`plateScale`, ADR 0023): nearest filtering at scale 1,
+// bilinear above it, as the original's window stretches its 800x600 frame.
 // The text is blended in display space, as the original's GL blend does on its 8-bit framebuffer (`bin:0x463580`,
 // `docs/research/gft-fonts.md`): every glyph quad is drawn once into a premultiplied overlay, then one full-screen quad
 // composites the overlay over the encoded frame (`render`). Sequential source-over blends compose into one, so this is
@@ -28,6 +29,7 @@ import {
   DataTexture,
   Float32BufferAttribute,
   HalfFloatType,
+  LinearFilter,
   Mesh,
   MeshBasicNodeMaterial,
   NearestFilter,
@@ -42,6 +44,7 @@ import {
   RenderTarget,
   Scene,
   SRGBColorSpace,
+  type Texture,
   Vector2,
   Vector3,
   Vector4,
@@ -53,7 +56,8 @@ import { glyphLayout, glyphOf, type GuiFont } from './gui-font.ts';
 import {
   DAMAGE_RECT,
   healthBar,
-  plateAnchorPixel,
+  plateAnchorScaled,
+  plateScale,
   plateVisibility,
   SHAPE_NAME_HUD,
   teamTextRgb,
@@ -88,8 +92,8 @@ export type PlateInput = {
 };
 
 /**
- * Rasterises one plate in GUI pixels (one texel per device pixel, whatever the window size: the original's GUI is not
- * scaled, `DAMAGE_RECT`): text with its shadow above, the bar below, the projected point at `(pointX, pointY)`.
+ * Rasterises one plate in GUI pixels (one texel per authored 800x600 pixel; `update` scales the quad by `plateScale`,
+ * ADR 0023, as the original's window scales its frame): text with its shadow above, the bar below, the projected point at `(pointX, pointY)`.
  */
 const drawPlate = (font: GuiFont, input: PlateInput, reuse?: DataTexture) => {
   const { height: fontHeight } = font.metrics;
@@ -319,6 +323,22 @@ export const createNameplates = (font: GuiFont, occluded?: Occlusion) => {
   // One unit quad serves every plate; the vertex stage places it, so the quad has no world position of its own.
   const quad = new PlaneGeometry(1, 1);
   const screen = uniform(new Vector2(1, 1));
+  // Device pixels per authored GUI pixel (`plateScale`, ADR 0023): the plates are drawn at the 800x600 frame's size and
+  // scaled with it. Texels are GUI pixels, so a plate's quad is `texels x scale` device pixels.
+  const guiScale = uniform(1);
+  // Whether the textures are filtered smooth: the original's frame stretch is bilinear, nearest at scale 1 (ADR 0023 Decision 3).
+  let smooth = false;
+
+  /** Sets one texture's filter for the frame's scale; a change takes effect once the texture is re-uploaded. */
+  const filterTexture = (target: Texture) => {
+    const filter = smooth ? LinearFilter : NearestFilter;
+
+    if (target.magFilter !== filter) {
+      target.magFilter = filter;
+      target.minFilter = filter;
+      target.needsUpdate = true;
+    }
+  };
 
   // The text overlay: the glyph quads of every plate, premultiplied, in display values. The vertex stages place the
   // quads in clip space, so the camera is only there for `render`.
@@ -406,8 +426,16 @@ export const createNameplates = (font: GuiFont, occluded?: Occlusion) => {
 
     material.colorNode = materialColor;
     material.vertexNode = vec4(
-      rectNode.x.add(positionGeometry.x).div(screen.x).mul(2).sub(1),
-      rectNode.y.add(positionGeometry.y).div(screen.y).mul(-2).add(1),
+      rectNode.x
+        .add(positionGeometry.x.mul(guiScale))
+        .div(screen.x)
+        .mul(2)
+        .sub(1),
+      rectNode.y
+        .add(positionGeometry.y.mul(guiScale))
+        .div(screen.y)
+        .mul(-2)
+        .add(1),
       0,
       1
     );
@@ -467,6 +495,8 @@ export const createNameplates = (font: GuiFont, occluded?: Occlusion) => {
     }
 
     const drawn = drawPlate(font, input, existing?.drawn.texture);
+
+    filterTexture(drawn.texture);
 
     if (existing === undefined) {
       // The quad's corners go straight to clip space from whole device pixels (`rect`: left, top, width, height), so the
@@ -588,6 +618,20 @@ export const createNameplates = (font: GuiFont, occluded?: Occlusion) => {
     screen.value.set(viewportWidth, viewportHeight);
     textShown = false;
 
+    const scale = plateScale(viewportWidth, viewportHeight);
+    const wantSmooth = Math.abs(scale - 1) > 1e-6;
+
+    guiScale.value = scale;
+
+    if (wantSmooth !== smooth) {
+      smooth = wantSmooth;
+      filterTexture(font.texture);
+
+      for (const plate of plates.values()) {
+        filterTexture(plate.drawn.texture);
+      }
+    }
+
     let left = Number.POSITIVE_INFINITY;
     let top = Number.POSITIVE_INFINITY;
     let right = Number.NEGATIVE_INFINITY;
@@ -638,7 +682,7 @@ export const createNameplates = (font: GuiFont, occluded?: Occlusion) => {
         continue;
       }
 
-      const pixel = plateAnchorPixel(
+      const pixel = plateAnchorScaled(
         projected.x,
         projected.y,
         viewportWidth,
@@ -648,10 +692,10 @@ export const createNameplates = (font: GuiFont, occluded?: Occlusion) => {
 
       // The drawing's point `(pointX, pointY)` lands on the truncated pixel, as the original's does (`bin:0x4e5d1e`).
       plate.rect.set(
-        pixel.x - drawn.pointX,
-        pixel.y - drawn.pointY,
-        drawn.width,
-        drawn.height
+        pixel.x - drawn.pointX * scale,
+        pixel.y - drawn.pointY * scale,
+        drawn.width * scale,
+        drawn.height * scale
       );
       mesh.position.copy(cameraWorld);
       mesh.material.opacity = opacity;

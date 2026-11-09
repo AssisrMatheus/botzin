@@ -23,6 +23,12 @@ const printsSame = (previous: MatchHud, next: MatchHud) =>
   printShown(previous.prints?.bottom ?? null, previous.simMs) ===
     printShown(next.prints?.bottom ?? null, next.simMs);
 
+/** True when both crosshair inputs draw the same (T-176). */
+const crosshairSame = (previous: MatchHud, next: MatchHud) =>
+  previous.crosshair?.firstPerson === next.crosshair?.firstPerson &&
+  previous.crosshair?.mode === next.crosshair?.mode &&
+  previous.crosshair?.targetHealth === next.crosshair?.targetHealth;
+
 /** True when neither match changes what the Classic HUD draws (`PureClassicHud` reads exactly these values). */
 export const classicSame = (
   previous: MatchHud | null,
@@ -38,6 +44,7 @@ export const classicSame = (
     clockSeconds(previous.clockRemainingMs) ===
       clockSeconds(next.clockRemainingMs) &&
     botControlled(previous.phase) === botControlled(next.phase) &&
+    previous.turnClient === next.turnClient &&
     degrees(previous.pitch) === degrees(next.pitch) &&
     degrees(previous.yaw) === degrees(next.yaw) &&
     previous.power === next.power &&
@@ -50,6 +57,8 @@ export const classicSame = (
       mountedNameVisible(next.simMs, next.weaponNameUntilMs) &&
     previous.weaponNameUntilMs === next.weaponNameUntilMs &&
     previous.ammo === next.ammo &&
+    previous.lagging === next.lagging &&
+    crosshairSame(previous, next) &&
     printsSame(previous, next) &&
     playerListSame(previous, next)
   );

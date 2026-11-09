@@ -440,9 +440,8 @@ The tray's first cell differs by state, not by layout: the original's mounted sl
 
 ### Gaps
 
-- **Name tags** are drawn by the renderer in device pixels at their own size (`research/nameplate-hud.md`, T-109): the original's are scaled by the frame (1.28 at 1366x768). Scaling them by `classicBox(...).scale`
-  belongs in `renderer/` (outside this task's write paths; T-172 works there): follow-up.
-- Chat, broadcast line, lag icon and crosshair are not ported (listed above for completeness).
+- **Name tags**: scaled by the frame since T-176 (below).
+- Chat, broadcast line, lag icon and crosshair: ported by T-176 (below).
 - The 3D view fills the stage in the port and is pillarboxed in the original's 1366x768 capture (the owner's 4:3 box, ADR 0018 Decision 4.2).
 
 ### Larger sizes and wide windows (T-175, owner addition 2026-11-09)
@@ -466,3 +465,67 @@ window caught the arrow and the weapon name; both are state differences, not lay
 **Wide windows.** The original's 1920x1080 capture is lit only in x 240-1679: the 4:3 frame (1440x1080) is centred with black bars, and **the 3D view is pillarboxed with the HUD**, because the
 whole 800x600 render is scaled (`a1920x1080-turn.png`, `pair-1920x1080.png`). The port's HUD box is that same centred 1440x1080 box (`classicBox`); its 3D view fills the stage (outside this
 task's paths: see the task's Questions).
+
+## Name tags, chat, broadcast line, lag icon and crosshair (T-176)
+
+`script:` paths are under `work/scripts/decompiled/`; `lang:` is `work/t-005/game/lang/en-us.lng`; `bin:` is `botzin.patch.exe`.
+
+### Name tags scale with the frame
+
+`GuiShapeNameHud::onRender` draws in the pixels of the 800x600 render (`nameplate-hud.md` "The rules", `damageRect "32 4"`, `playGui.gui:44`),
+and the window scales the whole frame by `box / 800` (T-175, point 3 above), so a plate is the authored plate times the box scale (the
+bar is 41 x 5 on `work/t-028/run/stop-6.png`, 1024x768). Port: `renderer/nameplate-rules.ts` `plateScale(w, h) = classicBox(w, h).scale` (device
+pixels, so DPR is already in it) and `plateAnchorScaled` (the projected point cut to the 800x600 grid of the box, `(S32)` at `bin:0x4e5d1e`, then
+scaled; `floor` outside the box because the 3D fills the window, ADR 0023 Decision 2); `renderer/nameplate.ts` draws the bar texture and the glyph
+quads at `texels x scale` and filters bilinear when the scale is not 1 (nearest at 1, as ADR 0023 Decision 3). Tests: `nameplate.test.ts` "T-176 scale"
+and "T-176 anchor". Frames: `work/t-176/port-800-turn.png`, `port-1366-turn.png` (original: `work/t-175/a800-turn.png`, `a1366-turn-stretched.png`; scenes differ
+in camera, the plate sits under the print text in both), crop `work/t-176/nameplate-800-vs-1366.png`.
+
+### Chat (`MainChatHud`, `MessageHud`)
+
+| Part          | Rule                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     | Evidence                                                                                      |
+| ------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------- |
+| Window        | `GuiControl(GuiChatProfile)` at `19 445`, `435 80`, relative; inside it `hudfill.png` at `1 1`, `433 78` (black alpha 100); pushed at match start                                                                                                                                                                                                                                                                                                                                                        | `script:base/client/ui/chatHud.gui:58-83`, `playGui.cs:22` (`Canvas.pushDialog(MainChatHud)`) |
+| Log           | `GuiMessageVectorCtrl(ChatHud)` at `1 1`, `lineSpacing 0`, `ChatHudMessageProfile` Arial 16; scrolled to the bottom; the log keeps `$pref::HudMessageLogSize` = 40 lines (oldest popped before a push)                                                                                                                                                                                                                                                                                                   | `chatHud.gui:119-136`, `customProfiles.cs:41-52`, `chatHud.cs:131,173-180`, `defaults.cs:19`  |
+| Colours       | a leading control code picks `fontColors[remap]` (stock `dglDrawText` remap `dgl.cc:241-266`): `\c2` (lang) is code 3, entry 2 = `219 200 128` (the beige of `work/t-175/a800-turn.png`); `\c1` entry 1 = `4 235 105`; all-chat `\x05` entry 4 = `255 245 19`; team chat `\x04` entry 3 = `77 253 95`; default `44 172 181`                                                                                                                                                                              | `customProfiles.cs:41-52`, `lang:339-344`, `server/message.cs:51-65`                          |
+| Messages      | `Server_Welcome` `\c2Welcome %1.` to the joining client, `Server_PlayerJoin` `\c1%1 has joined the room` to the others, `Server_GameStarted` `\c2%1 Started The Game!` for all; kill lines are `serverMessageAll` (`game.cs:888-946`, not fed)                                                                                                                                                                                                                                                           | `clientConnection.cs:178-181`, `gamelobby.cs:369`, `lang`                                     |
+| Open and send | `u` all, `y` team (`moveMap.bind`); `MessageHud::open` shows `MessageHud_Frame` at `103 529`, `694 17` with the label `ALL:`/`TEAM:` (`MsgGameMsgAll/Team`) in `ChatHudTextProfile` (Arial 14, `255 245 19`) at `14 0`; the edit starts at `labelWidth + 14 + 6`, width `694 - (labelWidth + 14) - 12`, `maxLength 120`; Enter runs `commandToServer('messageSent' / 'teamMessageSent', trim(text))` (empty not sent) and closes; Escape closes; while open the game keys are off (`MessageHud::onWake`) | `default.bind.cs:605-606`, `messageHud.cs:9-45,95-135`, `chatHud.gui:12-57`                   |
+| Echo          | the server sends `ChatMessage` to every client, the sender included (`chatMessageAll` sends to all when `%sender.team != 0`)                                                                                                                                                                                                                                                                                                                                                                             | `server/message.cs:60-65,92-109`, `chatHud.cs`, `messageHud.cs` `clientCmdChatMessage`        |
+
+Evidence of look: `work/t-176/measure.py` finds the log's rows by colour: original row 1 ink x 20-117, y 449-461; the port's x 20-117, y 449-461 (0 px) and the
+original's second row (x 21-168, top 465) is the port's third row (x 21-168, top 481) with one extra "has joined the room" line (the port's match has two clients),
+16 px pitch in both. Frames: `work/t-176/port-800-turn.png`, `port-800-typing.png` (after `u` `hello`), `port-800-sent.png`, and the 1366x768 trio.
+Not ported: cycling the window height with `$outerChatLenY` (the `setChatHudLength` body is lost in the decompile, `chatHud.cs:128-141`), page up/down, the flood limit
+(`message.cs:1-47`, pref default unknown), mid-text colour codes, link matching. Edit text vertical placement is a `HYPOTHESIS` (no original frame with the line open).
+Port: `shell/hud/chat-rules.ts`, `chat-store.ts`, `Chat.tsx`; the key handling is in `ClassicHud.tsx`. **Over the network: not done.** The match transport
+carries only the sim's rollback frames (`match/net-link.ts`); a chat channel is a follow-up (`work/t-176/followup.md`). Sent lines reach the local log only (`chat.onSend` is the hook).
+
+### Broadcast line
+
+`GuiScrollCtrl` at `326 4`, `351 30` (bars off) holding `GuiMLTextCtrl(infoInGameBroadCastList)` at `1 1`, `350 14`, `GuiBotzin01EditTextProfile` (Tahoma 14, `0 0 0`), `playGui.gui:237-265`. Text only arrives
+in the MASE public-message packet: `infoInGameBroadCastList.addText(%MessageText, "1")`, a newline first when not empty, `"\x02"` prefixed for colour byte 102 (`mase.cs:825-828`,
+`buddy.cs:274-277`). Offline there is none: the original frames show the empty blue box (part of `top.png`). Port: `PureClassicHud` draws the box's lines (`broadcast` prop, `hud-overlays.ts`);
+nothing feeds it.
+
+### Lag icon
+
+`GuiBitmapCtrl(LagIcon)` at `572 3`, `32 32`, `lagIcon.png` (32x32), hidden at start; `GameConnection::setLagIcon` sets it visible unless the connection is `local` (`serverConnection.cs:16-26`), hidden on teardown (`:139`). The engine
+calls it from `detectLag` (stock `gameConnection.cc:1008-1027`: `now - mLastPacketTime > mLagThresholdMS`; `$Pref::Net::LagThreshold` = 400, `defaults.cs:15`; the binary's `detectLag` not decompiled: `HYPOTHESIS` stock).
+**The icon is a child before `top` (`playGui.gui:117` against `:154`) and `top.png` is opaque (alpha 255) over its box, so the original never shows it**; the port keeps the draw order (the element is rendered
+before the top bar) and `MatchHud.lagging` (absent today) would show it. No original frame can show it; the order is the evidence.
+
+### Crosshair
+
+`GuiCrossHairHud(CrossHair)` at `384 284`, `32 32`, `center`/`center` (stays at 400,300), `visible 0`, bitmap `weapons/<strlwr className>_ch.png` set by `updateInv` for the mounted weapon (`playGui.cs:62-67,87`;
+authored default `grenadelauncher_ch`), `damageRect 50 4`, `damageOffset 0 32`, frame `1 0.6 0 1`, fill `0 1 0 1` (`playGui.gui:131-148`). Visible when `$pref::TrajectoryMode` is 0 or 1 (`default.bind.cs:332-360`, `T` cycles, 0 at start `defaults.cs:21`).
+The class has the stock field list and layout (`bin:0x4e41ba`, `+0xac`, `+0xbc`, `+0xcc`); its `onRender` is **stock `HYPOTHESIS`**: it draws only when the control object is a Player or Vehicle and `isFirstPerson()` (`guiCrossHairHud.cc`),
+and the original is third person at start (`$firstPerson = 0`, `default.bind.cs:4,302`), which is why `work/t-175/a800-turn.png` shows nothing at 400,300 with `CrossHair.visible = 1`. The bar draws under a named shape hit by the camera ray: frame 50 wide at
+`centre - 25`, `y = 300 + 32`; fill `trunc(49 x share)` (1 becomes 2). Port: `hud-overlays.ts` (`crosshairShown`, `crosshairBitmap`, `crosshairBar`), drawn by `PureClassicHud` from the optional `MatchHud.crosshair`
+(first person, mode, target health), which the match layer does not feed yet (`work/t-176/followup.md`); the original has no frame of it, so there is no frame comparison. Bitmaps and `lagIcon.png` are copied to `work/converted/client/ui/hud/` and allow-listed in `astro.config.mjs`.
+
+### The bot HUD of a waiting player (`HideInv`)
+
+`focusOnObject` ends with `commandToClient(%this, 'HideInv')` (`game.cs:864`) for every client it focuses: `controlObject` focuses every client but the acting one (`game.cs:1040-1062`), `focusAllClients` all of them, `clientSpawn` its own.
+`PlayGui::hideInv` hides `InvDlg` (`playGui.cs:98-101`); there is no `ShowInv` (grep of the scripts), the tray returns only through `setInv`, which `Player::onInventory` sends only when the player is the control object (`player.cs:1497-1505`). So a waiting client's tray, angle
+boxes (`GuiAngleHud` needs a Player control object) and weapon name stay hidden. The port hid them only by phase; `classic-text.ts` `botHudShown(phase, turnClient, localClient)` adds the turn-client test when this machine is one client of a network match
+(`localClient` = `state.net.client`; null when one machine plays every client, where nothing changes). Test: `classic-text.test.ts` "the bot HUD of a waiting player".

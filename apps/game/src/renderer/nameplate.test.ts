@@ -8,8 +8,10 @@ import {
   DAMAGE_RECT,
   healthBar,
   plateAnchorPixel,
+  plateAnchorScaled,
   plateFields,
   plateOpacity,
+  plateScale,
   plateVisibility,
   teamTextRgb,
   terrainBlocks,
@@ -190,4 +192,38 @@ test('T-114: two bots of one snapshot show different names, and the text is the 
   expect(plateFields({ ...bot('x', 1), maxHealth: 0 }).health).toBe(1);
   // The text drives the layout (`gui-font.test.ts` measures it), so the names differ in length.
   expect(second.text.length).toBeGreaterThan(first.text.length);
+});
+
+test('T-176 scale: a plate is the authored 800x600 plate times box / 800, as the original window shows it', () => {
+  // `work/t-175/a1366-turn-stretched.png`: the 800x600 frame is stretched by 1.28 into x 171-1194 of a 1366x768 screen.
+  expect(plateScale(800, 600)).toBe(1);
+  expect(plateScale(1366, 768)).toBeCloseTo(1.28, 10);
+  expect(plateScale(1024, 768)).toBeCloseTo(1.28, 10);
+  // The bar is 32 x 4 authored pixels (`damageRect`), which `work/t-028/run/stop-6.png` shows as 41 x 5 at 1024x768.
+  expect(DAMAGE_RECT.width * plateScale(1024, 768)).toBeCloseTo(40.96, 2);
+  expect(DAMAGE_RECT.height * plateScale(1024, 768)).toBeCloseTo(5.12, 2);
+  // At DPR 2 the device target is twice as large and the plate covers the same share of the screen.
+  expect(plateScale(2732, 1536) / plateScale(1366, 768)).toBeCloseTo(2, 10);
+  expect((DAMAGE_RECT.width * plateScale(2732, 1536)) / 2732).toBeCloseTo(
+    (DAMAGE_RECT.width * plateScale(1366, 768)) / 1366,
+    12
+  );
+});
+
+test('T-176 anchor: the projected point is cut to the 800x600 grid of the box, then scaled', () => {
+  // Screen centre of a 1366x768 window: the box is x 171-1195, scale 1.28; the centre is GUI pixel (400, 300).
+  const centre = plateAnchorScaled(0, -0.0001, 1366, 768);
+
+  expect(centre.scale).toBeCloseTo(1.28, 10);
+  expect(centre.x).toBeCloseTo(171 + 400 * 1.28, 6);
+  expect(centre.y).toBeCloseTo(300 * 1.28, 6);
+  // At 800x600 the grid is the device pixels: the same truncation as `plateAnchorPixel`.
+  expect(plateAnchorScaled(0.3, -0.2, 800, 600)).toEqual({
+    ...plateAnchorPixel(0.3, -0.2, 800, 600),
+    scale: 1
+  });
+  // Points between two grid pixels snap to the lower one (`(S32)` truncation).
+  const near = plateAnchorScaled(0.0001, -0.0001, 1366, 768);
+
+  expect(near.x).toBeCloseTo(171 + 400 * 1.28, 6);
 });

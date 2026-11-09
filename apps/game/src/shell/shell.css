@@ -225,3 +225,31 @@ body {
   mask-repeat: no-repeat;
   image-rendering: pixelated;
 }
+
+/* The chat window clips its rows to its 435x80 box (T-176). */
+.chat-window {
+  position: absolute;
+  overflow: hidden;
+}
+
+.chat-line {
+  position: absolute;
+}
+
+.chat-caret {
+  position: absolute;
+  width: 1px;
+  background: rgb(0 0 0);
+}
+
+/* The real input only takes the keys and the selection; the bitmap font draws the text. */
+.chat-input {
+  position: absolute;
+  top: 0;
+  height: 17px;
+  padding: 0;
+  border: 0;
+  outline: 0;
+  opacity: 0;
+  pointer-events: auto;
+}

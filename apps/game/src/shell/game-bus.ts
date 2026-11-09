@@ -79,11 +79,25 @@ export type MatchHud = {
     readonly team: number;
   }[];
   readonly clockRemainingMs: null | number;
+  /**
+   * The crosshair's inputs (T-176, `hud/hud-overlays.ts`), absent until the match layer feeds them: whether first
+   * person is held (`controls.view().firstPerson`), `$pref::TrajectoryMode` (0 at start) and, when a named shape is under the
+   * aim, its remaining health share. Absent means third person, mode 0 and no target: no crosshair, as the original's frames.
+   */
+  readonly crosshair?:
+    | undefined
+    | {
+        readonly firstPerson: boolean;
+        readonly mode: 0 | 1 | 2;
+        readonly targetHealth: null | number;
+      };
   readonly health: readonly {
     readonly botId: number;
     readonly max: number;
     readonly remaining: number;
   }[];
+  /** Whether the connection is lagging (`now - lastPacket > 400 ms`, never for a local one); absent: no lag icon (T-176). */
+  readonly lagging?: boolean | undefined;
   /** The `kind` of the latest game event the simulation reported, if any. */
   readonly lastEvent: null | string;
   readonly phase: TurnPhase;

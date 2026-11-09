@@ -2,6 +2,8 @@
 // as pure functions the renderer (`nameplate.ts`) and the unit tests share. Every constant cites the evidence in
 // `docs/research/nameplate-hud.md`; `bin:` addresses are in `work/bin/botzin.patch.exe` (an unpacked `botzin.gll`).
 
+import { classicBox } from '../shell/hud/classic-layout.ts';
+
 /** The script's values for the control (`script:base/client/ui/playGui.gui:29-52`, the `ShapeNameHud` object). */
 export const SHAPE_NAME_HUD = {
   /** `distanceFade`: the share of the visible distance inside which a plate stays fully opaque. */
@@ -25,12 +27,21 @@ export const WORLD_1_VISIBLE_DISTANCE = 500;
 /**
  * The bar's size in GUI pixels: `damageRect = "32 4"` (`script:base/client/ui/playGui.gui:44`), which
  * `GuiShapeNameHud::onRender` reads as it is (`bin:0x4e5410` reads `[esi+0xc0]` and `[esi+0xc4]` and draws with
- * `dglDrawRect`, no scaling). The GUI is drawn in fixed pixels of the window (`GuiCanvas::renderFrame` sets its bounds to
- * `Platform::getWindowSize()`, stock `guiCanvas.cc:1101` in tge14, `guiCanvas.cc:1011` in Marble Blast Gold; the profile's font size and this rectangle are absolute),
- * so the bar is 32 x 4 device pixels at every window size. `work/t-028/run/stop-6.png` shows it at 40 x 5 only because
- * that frame is an 800x600 fullscreen frame stretched by 1.28 to 1024x768 (`work/t-028/game/base/prefs.cs:107,110`).
+ * `dglDrawRect`, no scaling). The GUI is laid out and drawn at the 800x600 the game forces
+ * (`script:base/main.cs:16`), so the bar is 32 x 4 authored pixels, and the window scales the whole frame: 41 x 5 on
+ * `work/t-028/run/stop-6.png` (1024x768, scale 1.28). T-109 read that as "unscaled device pixels"; T-175 found the
+ * stretch is the display's, and T-176 scales the plate with the frame (`plateScale`).
  */
 export const DAMAGE_RECT = { height: 4, width: 32 } as const;
+
+/**
+ * The Classic frame's scale for a render target of `width x height` device pixels: one authored 800x600 pixel is this
+ * many device pixels (`classicBox(...).scale`, ADR 0023). The original lays the GUI out at 800x600 and its window
+ * scales the whole frame, name tags included (`GuiShapeNameHud::onRender` draws in the 800x600 render's pixels, so the
+ * `damageRect` 32 x 4 bar is 41 x 5 on a 1366x768 screen: `docs/research/play-gui.md` "Scaling", point 3).
+ */
+export const plateScale = (width: number, height: number) =>
+  classicBox(width, height).scale;
 
 /** The cone test's slack: `dot >= radians(fov) / 2 - 0.2` (`bin:0x4e5c02`, the double at `0x71c890` is 0.2). */
 export const CONE_SLACK = 0.2;
@@ -158,6 +169,31 @@ export const plateAnchorPixel = (
   x: Math.trunc(((ndcX + 1) / 2) * width),
   y: Math.trunc(((1 - ndcY) / 2) * height)
 });
+
+/**
+ * Where a plate's point lands in device pixels in the Classic frame: the projected position is cut to a whole
+ * pixel of the authored 800x600 grid (`(S32)projPnt.x`, `bin:0x4e5d1e`) and that pixel is scaled by the frame's
+ * scale. The grid starts at the box's corner, as the original's render does; the 3D view fills the window in the
+ * port (ADR 0023 Decision 2), so a plate outside the box snaps to the grid's extension (`floor`).
+ */
+export const plateAnchorScaled = (
+  ndcX: number,
+  ndcY: number,
+  width: number,
+  height: number
+) => {
+  const box = classicBox(width, height);
+
+  return {
+    scale: box.scale,
+    x:
+      box.left +
+      Math.floor((((ndcX + 1) / 2) * width - box.left) / box.scale) * box.scale,
+    y:
+      box.top +
+      Math.floor((((1 - ndcY) / 2) * height - box.top) / box.scale) * box.scale
+  };
+};
 
 /** A height field in raw 11.5 fixed point, as `TerrainData.heights` holds it. */
 export type HeightField = {

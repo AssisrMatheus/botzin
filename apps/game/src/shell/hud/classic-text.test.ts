@@ -2,6 +2,7 @@ import { describe, expect, test } from 'bun:test';
 
 import {
   botControlled,
+  botHudShown,
   clockSeconds,
   mountedNameVisible,
   weaponName,
@@ -67,5 +68,18 @@ describe('the clock and the bot HUD through a turn (T-171, work/t-169/frames/hud
         ] as const
       ).map(botControlled)
     ).toEqual([true, true, true, false, false, false, true]);
+  });
+});
+
+describe('the bot HUD of a waiting player (HideInv)', () => {
+  test('shows for the turn client only, and for everyone when one machine plays all clients', () => {
+    expect(botHudShown('active', 1, 1)).toBe(true);
+    // A waiting client: `focusOnObject` sent HideInv and its control object is the Camera.
+    expect(botHudShown('active', 0, 1)).toBe(false);
+    expect(botHudShown('starting', 0, 1)).toBe(false);
+    // The turn client in flight: hidden too (`botControlled`).
+    expect(botHudShown('flying', 1, 1)).toBe(false);
+    expect(botHudShown('active', 0, null)).toBe(true);
+    expect(botHudShown('active', null, 1)).toBe(true);
   });
 });
