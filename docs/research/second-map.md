@@ -1,0 +1,111 @@
+# The second map: `iceland.mis` (T-189 phase 1)
+
+> **Status:** Plan (nothing implemented). Every line number is from `work/scripts/decompiled/base/data/missions/iceland.mis`
+> (`I:`) or `world_1.mis` (`W:`); code lines are the working tree of 2026-11-09.
+
+## How the original picks the mission
+
+`MissionList` is built in `base/main.cs:505-528` from `*/missions/*.mis`; `base/missionList.cs:74-83` is the iceland entry
+(`dbIndex 8`, `num 7`, `file = "base/data/missions/iceland.mis"`). The lobby sets `$Game::Mission = MissionList.getObject(n)`
+(`server/gamelobby.cs:3`) and `loadMission($Game::Mission.file, "1")` (`gamelobby.cs:371`, `server/missionLoad.cs:2`).
+So the map is the mission file chosen by the room (map field); the port's equivalent is `setup.mapId` (the mission stem).
+
+## Where `world_1` is hard-wired today
+
+Sim (`packages/sim`): already data-driven. `ffi.rs:185` does `pack.maps.get(&document.map_id)`; the terrain bytes and the
+content pack are inputs (`ffi.rs:168-198`, `TerrainWorld::from_content`, `terrain_world.rs:80-87`). Every `world_1` hit in
+`packages/sim/src` outside `tests/` is a doc comment. Tests use `maps["world_1"]` (fine, kept).
+
+Content tooling (the real hard-wiring):
+
+- `tooling/content-import/src/lib.rs:49` `MVP_MAPS = ["world_1"]`; `mission.rs:142-149` `mission_path` accepts only `world_1`;
+  `sources.rs:23` lists only `world_1.mis`. Output `packages/game-schema/fixtures/content.mvp.json` (`maps.world_1`).
+- `tooling/asset-pack/src/lib.rs:39` `MISSION` and `:131-135` (`/maps/world_1/statics`), `cli.rs:33,39`, `plan.rs:49`: the asset
+  list roots at one mission; `lighting.rs` decodes a world_1 `.ml`.
+- `tooling/sim-derive` (`cli.rs:22,68`, `record.rs:25`, `synthetic.rs:27-33`): the validator's derived terrain and statics are
+  per `--map` with a `world_1` default (INV-NET-010 data; a second map needs its own derived blob).
+- `apps/game/astro.config.mjs:8` `MISSION = .../world_1.ter`, `:112` route `/world_1.ter`; `:59` foliage texture;
+  `terrains/world_1_light.webp` served via `/__dev/textures/`.
+
+Renderer and app (`apps/game/src`):
+
+- `renderer/match-engine.ts:376` `hotSeatSetup('world_1', seed)` (the only map choice); `:346` `fetchDevBytes('/world_1.ter')`;
+  `:218-245` reads `maps.world_1`'s placement (comment only; the lookup takes the setup's id); `:425` `world_1_light.webp`;
+  `:435` detail texture; `:497-500` foliage; `:1004` `WORLD_1_VISIBLE_DISTANCE`; `:126,148`.
+- `renderer/dev-assets.ts:87-101` (`/world_1.ter`), `renderer/demo-terrain.ts:13` (dev demo, may stay).
+- `renderer/world-environment.ts:10-152`: `WORLD_1_SKY`, `_SUN`, `_WATER`, `_EMPTY_SQUARES`, `_SQUARE_SIZE`; its test re-reads
+  `world_1.mis`. Users: `environment.ts:24-26,76,165-186`, `world-fog.ts:22-65`, `scene-lighting.ts:48,59`
+  (`MATCH_LIGHTING`), `water-depth.ts:7,91`, `dev-inspector.ts:36,582`, `match-scene-objects.ts:47`.
+- `renderer/world-foliage.ts` (`WORLD_1_FOLIAGE`, used `foliage.ts:34,91-121`, `foliage-placement.ts:9`).
+- `renderer/world-effects.ts:8` `WORLD_1_SUN_FLARE`, `renderer/world-scene-objects.ts:7,53` (`WORLD_1_MOVIE`,
+  `WORLD_1_STATIC_SHAPES`), `match-scene-objects.ts:50-51,173-331`.
+- `renderer/nameplate-rules.ts:25` `WORLD_1_VISIBLE_DISTANCE = 500` (same value in iceland, `I:29`; still map data).
+- `match/match-setup.ts:40` takes `mapId` (good); `match/shape-blob.ts:7`, `renderer/match-statics.ts:99,320` take `mapId`.
+- No `?map=` exists; `shell/Game.tsx:58` already parses `bots` and `difficulty` params (add `map` there).
+
+## What `iceland.mis` needs
+
+| Need            | iceland (`I:`)                                                                                                                                                                                     | Differs from world_1                                                                                                                   | Asset state                                                                                                                                                                                                                                                                                                  |
+| --------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Terrain         | `terrainFile ./iceland.ter` (:63), `squareSize 8` (:64), `position -1024 -1024 0` (:70), `emptySquares` (:65) identical to W:66                                                                    | none                                                                                                                                   | `work/assets/data/missions/iceland.ter` (393639 B, v3, 3 alpha maps; `asset-headers file`): materials `snow`, `snow_rock`, `icecrack` (`terrains` pack has only detail1, dirty, sand, stone). Convert `snow.png`, `snow_rock.png`, `icecrack.png` (present in `work/assets/data/textures`) with `asset-pack` |
+| Terrain light   | baked `.ml` cache                                                                                                                                                                                  | new                                                                                                                                    | **none**: only `world_1_343fd861.ml` exists. The original writes `iceland_<hash>.ml` when the mission loads (`bin:0x5da9f0`); the Proton capture worker's prefix should produce it; then `asset-pack lighting` (made for world_1, needs a mission arg)                                                       |
+| Sky             | `Sky` :18-47, `sky_iceland.dml` (:22), 7 entries iceland_01..06 + cloud1, no cloud layers (HYPOTHESIS, as W)                                                                                       | materialList; `windVelocity` (:41); fog volume `300 0 71`, `fogStorm1 1`, fogDistance 300, visible 500, fogColor .82 all equal W:29-35 | `iceland_01..06.png` and `cloud1` in `work/assets/data/skies`; pack has only sky_0N. Needs `sky_iceland.json`                                                                                                                                                                                                |
+| Sun             | `Sun` :49-54: azimuth 20, elevation 15, color .8 .8 .9, ambient .4 .4 .4                                                                                                                           | all four values                                                                                                                        | data only                                                                                                                                                                                                                                                                                                    |
+| Sun flare       | `fxSunLight` :416-471: same bitmap `corona`, `SunAzimuth 0`, `SunElevation 35`, `LockToRealSun 1`, Brightness .7, FlareSize .7                                                                     | position and angles; W has other values                                                                                                | corona converted                                                                                                                                                                                                                                                                                             |
+| Water           | one `WaterBlock(ocean)` :473-509: pos `-208 -416 9.2075`, scale `1024 1024 50`, `OceanWater`, `ShoreDepth 2`, `DepthGradient .5`, `MinAlpha .3`, `envMapTexture fps/data/skies/sunset_0007` (:505) | position, scale, shore depth, gradient, min alpha, env map named (`sky-water.md` notes the missing env map)                            | `water2` converted; `sunset_0007` is a `day_0007.jpg`-like name, HYPOTHESIS, not converted                                                                                                                                                                                                                   |
+| Kill volume     | `Trigger(KillTrigger)` :511-518, scale `600 600 66.673`, pos `-316.532 -7.863 -8.5373`, `DeepWater`                                                                                                | values                                                                                                                                 | content-import `kill_volumes` already generic                                                                                                                                                                                                                                                                |
+| Spawns          | 20 `SpawnSphere` under `PlayerDropPoints` :72-372 (`SpawnSphereMarker`)                                                                                                                            | W has its own                                                                                                                          | content-import `spawns` generic                                                                                                                                                                                                                                                                              |
+| Mission area    | `Area -176 -408 320 320`, `hardCeiling 300`, `bottom 53`, `flightCeiling 300` :9-16                                                                                                                | all                                                                                                                                    | generic                                                                                                                                                                                                                                                                                                      |
+| Statics         | 3 `TSStatic` :376-414: `woodbridge2.dts`, 2 x `woodbridge.dts` (rotated)                                                                                                                           | W has 34                                                                                                                               | `woodbridge.dts`, `woodbridge2.dts` and `Woodbridge.png` exist in `work/assets/data/shapes/scene`; **not converted** (`work/converted/data/shapes/scene` has no woodbridge): `dts-to-gltf convert`; collision meshes via `sim-derive`                                                                        |
+| Foliage         | `new SimGroup(Foliage);` :374 is empty                                                                                                                                                             | none                                                                                                                                   | nothing to place                                                                                                                                                                                                                                                                                             |
+| Interiors/DIF   | none (`grep Interior` empty)                                                                                                                                                                       | none                                                                                                                                   | T-012 is NOT needed                                                                                                                                                                                                                                                                                          |
+| Items           | no `Item` objects (field items come from `fieldItems` rules, map independent)                                                                                                                      | none                                                                                                                                   | none                                                                                                                                                                                                                                                                                                         |
+| Weather         | `Precipitation(Rainz)` :640-657, `HeavyRain` (`server/environment.cs:1`: `data/environment/rain`, `water_splash`), 1500 drops, box 50x50, no collision                                             | world_1 has none                                                                                                                       | **new renderer feature**; textures under `data/environment` not converted. Position (1140, -1875) is far outside the block, so the box follows the camera (stock `Precipitation`, HYPOTHESIS)                                                                                                                |
+| Movie/blimp     | `Movie(dirigible8)` :659-676 (`dirigible8.mv`, `MoviePivot` 76.46 -227.09 59.21, Actor at -175.5 -278.9 114.05, length 1200)                                                                       | W uses `dirigible2.mv`                                                                                                                 | `dirigible8.mv` needs `asset-headers movie` decode; recovered `Actor::advanceTime` rule exists (`scene-objects.md`)                                                                                                                                                                                          |
+| Emitters/shapes | 5 `AudioEmitter` (SND_BG, 3 x SND_Wind, SND_Water) + 2 `SND_OUTDOOR`/`outdoorflash` StaticShape :519-740                                                                                           | different set                                                                                                                          | sounds are T-187-adjacent; outdoorflash already handled                                                                                                                                                                                                                                                      |
+| Music           | `track base/data/sound/bgm/world_1.ogg` :7                                                                                                                                                         | same as W                                                                                                                              | present                                                                                                                                                                                                                                                                                                      |
+
+## Design (minimal, data-driven)
+
+One **map description** per mission stem, produced by `content-import` from the `.mis` (every field cited by line), carried
+in the content pack the sim already reads (`maps.<id>`), extended with the renderer-only blocks (schema bump with the
+`deny_unknown_fields` structs):
+
+- Sim part (exists): `missionArea`, `terrain`, `spawns`, `killVolumes`, `water`, `statics`, `skyWind`.
+- Environment part (new, optional to the sim, ignored by it): `sky` (materialList, fog, visibleDistance, noRenderBans...),
+  `sun` (azimuth, elevation, color, ambient), `sunFlare`, `waterVisual` (the unread `WaterBlock` fields),
+  `precipitation`, `movie`, `foliage` (list, empty for iceland). The TypeScript `WORLD_1_*` constants become reads of that
+  block. The world_1 values must come out byte-identical, so the existing `world-environment.test.ts`-style tests read the new
+  block against `world_1.mis` and `iceland.mis`.
+- Selection: `?map=<stem>` in `shell/Game.tsx` (beside `bots`, `difficulty`) -> `hotSeatSetup(mapId, seed)`; default
+  `world_1`. For rooms the setup's `mapId` is the room's map field (original: `$Game::Mission.file`, `gamelobby.cs:371`).
+  Asset URLs derive from the stem (`/__dev/missions/<stem>.ter`, `<stem>_light.webp`, `terrain` textures from the `.ter`
+  header, sky from the `.dml`); `astro.config.mjs` routes get a stem pattern with an allow list (`world_1|iceland`).
+- Rust needed: (a) `content-import` accepts a list of maps (`mission_path`, `sources.rs`, a `MVP_MAPS` entry), regenerates
+  the pack with `maps.iceland`, schema fields above (tests: fixture check, cited lines); (b) sim tests on iceland:
+  `TerrainWorld::from_content` accepts `iceland.ter` plus its `TerrainDef`, ground-height samples and a ray, spawn points
+  inside terrain and above water, `kill_volumes`/water from the content, a deterministic match start and replay on `iceland`
+  (the `world_1` suite unchanged and still on `maps["world_1"]`); (c) `sim-derive` blob for iceland (validator, INV-NET-010);
+  (d) `asset-pack` takes a mission argument. No new sim rules: the sim has no map-specific code.
+- Shell-only: URL param, asset routes, environment from data, sky/sun/water/fog constants, `Precipitation`, woodbridge shapes,
+  the dirigible8 movie, terrain light cache.
+
+## Split
+
+1. **T-189a map data model** (Rust, content-import + game-schema): `iceland` in the pack, environment block, `world_1` pack
+   byte-identical outside the new keys. Needs nothing else.
+2. **T-189b terrain and collision** (Rust sim + derive): iceland terrain/collision/spawn/water tests; woodbridge collision
+   meshes (needs b0 below).
+3. **T-189c asset conversion** (tooling, `work/`): iceland terrain textures (`snow`, `snow_rock`, `icecrack`), `sky_iceland`,
+   `woodbridge*.glb`, `dirigible8` movie, `rain`/`water_splash`, `sunset_0007` check; asset-pack mission argument.
+4. **T-189d renderer environment** (TS shell): `?map=`, replace `WORLD_1_*` by data (sky, sun, fog, water, flare, nameplate range),
+   parity tests that world_1 stays identical.
+5. **T-189e statics and scene objects**: woodbridge statics, dirigible8, outdoorflash positions.
+6. **T-189f snow lightmap**: obtain `iceland_<hash>.ml` from the original (written when the mission loads; the capture worker
+   already runs it; copy from the Wine prefix with a provenance note), decode with `asset-pack lighting`. Without it the
+   terrain falls back to unlit vertex light (HYPOTHESIS: visibly off).
+7. **T-189g precipitation** (`HeavyRain`): GPU particle box per stock `Precipitation` (read `precipitation.cc`; check
+   `bin`), not needed for the footprint comparison, so it can come last.
+8. **T-189h frame comparison** at 95% against the capture of the original.
+
+Order: a, c in parallel; then b, d, e; f when the `.ml` exists; g, h last. DIF/T-012 is not on the path.

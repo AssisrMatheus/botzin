@@ -18,9 +18,9 @@ _Last updated: 2026-11-09_
 
 | State   | Count |
 | ------- | ----- |
-| Open    | 14    |
+| Open    | 24    |
 | Blocked | 0     |
-| Done    | 173   |
+| Done    | 174   |
 
 ## Queued
 
@@ -48,6 +48,9 @@ _Last updated: 2026-11-09_
 - T-182 done: the orbit camera's angles interpolate between ticks (smooth turning outside `active`).
 - Filed from owner reports: T-183 (death and booby-trap explosion visuals), T-184 (bot water splash and bubbles, underwater look), T-185 (footprints and foot puffs), T-186 (decouple client-only state such as the camera from the sim; after the MVP, ADR first).
 - T-183 done: death and booby-trap explosions draw; dev-only `window.botzin.sim` debug commands place bots, spawn items, kill and destroy.
+- T-184 done: bot splash, foam and bubbles; underwater camera look (tint values HYPOTHESIS). Filed T-187 (water sounds), T-188 (waiting-camera check samples the turn hand-over).
+- T-185 partial: footprint decals (cap 256, 5 s fade, terrain only); foot puffs and dust absent in the original. Open: capture of the original on the snow map with a pink debug variant (owner).
+- T-189 (owner): the port loads the snow map `iceland.mis`; split into T-190 to T-197 (`research/second-map.md`).
 - INV-PLATFORM-007 (owner, 2026-11-09): the sim steps at its tick; everything drawn moves at the frame rate.
 - T-132 done: bloom on-minus-off +0.75 ms GPU on the RTX 3070 in Helium (unlocked clocks, owner accepted).
 - GPU timing on the real GPU uses Claude in Chrome.
@@ -58,9 +61,10 @@ _Last updated: 2026-11-09_
 
 ## Running
 
-| Task  | Worker              | Started    |
-| ----- | ------------------- | ---------- |
-| T-184 | re-analyst (Sonnet) | 2026-11-09 |
+| Task  | Worker                                       | Started    |
+| ----- | -------------------------------------------- | ---------- |
+| T-185 | re-analyst (Sonnet), capture of the original | 2026-11-09 |
+| T-189 | re-analyst (Sonnet), map data and assets     | 2026-11-09 |
 
 ## Milestones
 
