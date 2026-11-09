@@ -932,9 +932,11 @@ export const loadSingleCannonEffects = async ({
     let additiveAlive = 0;
 
     for (const layer of layerList) {
-      layer.mesh.visible = effectsParams.particles || layer.count() === 0;
-
       const drawn = layer.upload();
+
+      // T-165: a layer with no live particle draws nothing, so it is hidden: three r186 still does its per-object work
+      // (two passes, it is transparent and double-sided) for an instance count of 0. `warm` shows every layer once.
+      layer.mesh.visible = effectsParams.particles && drawn > 0;
 
       if (additiveMeshes.includes(layer.mesh)) {
         additiveAlive += drawn;
@@ -1014,6 +1016,7 @@ export const loadSingleCannonEffects = async ({
 
     for (const layer of layers.values()) {
       layer.prime(true);
+      layer.mesh.visible = true;
     }
 
     for (const holder of holders) {
@@ -1040,6 +1043,7 @@ export const loadSingleCannonEffects = async ({
 
       for (const layer of layers.values()) {
         layer.prime(false);
+        layer.mesh.visible = effectsParams.particles && layer.count() > 0;
       }
 
       projectileVisuals[0]?.holder.removeFromParent();

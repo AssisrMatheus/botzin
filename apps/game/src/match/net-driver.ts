@@ -1,16 +1,17 @@
 // The match driver for a rollback match (T-066): the fixed-tick loop around one rollback session. Like
-// `match-driver.ts` it turns wall-clock time into ticks and reads each snapshot back through `@botzin/snapshot`; in
+// `match-driver.ts` it turns wall-clock time into ticks and reads each snapshot back through the frame reader (T-165); in
 // addition it moves bytes: the local input in, the peer's messages in, the message to send out. Prediction, rollback,
 // input delay and the confirmed hashes are all inside the module, so no game rule is here (INV-STRUCTURE-005).
 import type { ContentKeys } from '@botzin/snapshot/snapshot';
 import type { RenderSnapshot } from '@botzin/snapshot/types';
 
-import { createSnapshotReader, SnapshotError } from '@botzin/snapshot/snapshot';
+import { SnapshotError } from '@botzin/snapshot/snapshot';
 
 import type { InputSource, TickReport } from './match-driver.ts';
 import type { NetSession } from './sim-wasm.ts';
 
 import { createFixedLoop } from './fixed-loop.ts';
+import { createFrameReader, freshEventsAfter } from './frame-reader.ts';
 import { encodeTickInputs } from './tick-inputs.ts';
 
 /** The module's code for a peer message it dropped because it did not parse: the match goes on. */
@@ -35,7 +36,7 @@ export const createNetDriver = ({
   readonly session: NetSession;
 }) => {
   const loop = createFixedLoop(session.tickMs);
-  const reader = createSnapshotReader(keys);
+  const reader = createFrameReader(keys);
   let lastEventId = 0;
   let latest: Error | RenderSnapshot = new SnapshotError('no snapshot yet');
   let lastAlpha = 0;
@@ -44,18 +45,16 @@ export const createNetDriver = ({
   let ticksRun = 0;
   let stalledFrames = 0;
 
-  /** Writes and decodes the snapshot of the latest tick. */
-  const readSnapshot = (alpha: number) => {
-    const bytes = session.snapshot(alpha);
+  /** Writes the frame of the latest tick and reads it in place (T-165: nothing is copied or decoded per tick). */
+  const readSnapshot = (alpha: number) => session.frame(alpha, reader.read);
 
-    return bytes instanceof Error ? bytes : reader.read(bytes);
-  };
-
-  /** The events of `snapshot` that no earlier snapshot reported. */
+  /** The events of `snapshot` that no earlier snapshot reported (a shared empty list when there are none). */
   const freshEvents = (snapshot: RenderSnapshot) => {
-    const fresh = snapshot.events.filter((event) => event.id > lastEventId);
+    const fresh = freshEventsAfter(snapshot.events, lastEventId);
 
-    lastEventId = Math.max(lastEventId, ...fresh.map((event) => event.id));
+    for (const event of fresh) {
+      lastEventId = Math.max(lastEventId, event.id);
+    }
 
     return fresh;
   };

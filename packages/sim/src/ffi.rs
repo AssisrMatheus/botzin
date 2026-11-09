@@ -128,6 +128,10 @@ struct Run {
     tail_stale: bool,
     /// The last snapshot bytes.
     snapshot: Vec<u8>,
+    /// The last frame bytes ([`crate::frame`], T-165): kept between frames so their address stays put.
+    frame: Vec<u8>,
+    /// The frame tail's string pool, kept like [`Run::frame`].
+    frame_pool: Vec<u8>,
     /// The rollback session, for a match played against another peer.
     net: Option<Box<NetSession>>,
     /// The last message [`botzin_net_outgoing`] wrote (empty when there was nothing to send).
@@ -241,6 +245,8 @@ fn build(content: &[u8], terrain: &[u8], setup: &[u8], shapes: &[u8]) -> Result<
         tail_tick: None,
         tail_stale: false,
         snapshot: Vec::new(),
+        frame: Vec::new(),
+        frame_pool: Vec::new(),
         net: None,
         outgoing: Vec::new(),
         stats_words: Vec::new(),
@@ -440,8 +446,9 @@ impl Run {
         }
     }
 
-    /// Writes the snapshot for the current state; the tail is written once per tick.
-    fn write_snapshot(&mut self, alpha: f32) -> u32 {
+    /// Whether the next snapshot or frame carries the tail (HUD and events), and the events it carries: once per tick,
+    /// and again after a rollback changed the latest state or when events wait.
+    fn take_tail(&mut self) -> (bool, Vec<botzin_game_schema::snapshot::EventView>) {
         let fresh =
             self.tail_stale || self.tail_tick != Some(self.state.tick) || !self.pending.is_empty();
         let events = if fresh {
@@ -449,13 +456,68 @@ impl Run {
         } else {
             Vec::new()
         };
-        let snapshot = render_snapshot(View {
+
+        (fresh, events)
+    }
+
+    /// Records that a tail was written for the latest state.
+    const fn tail_written(&mut self) {
+        self.tail_tick = Some(self.state.tick);
+        self.tail_stale = false;
+    }
+
+    /// Projects the latest state with the tick fraction `alpha` and the events `events`.
+    fn view(
+        &self,
+        alpha: f32,
+        events: Vec<botzin_game_schema::snapshot::EventView>,
+    ) -> botzin_game_schema::snapshot::RenderSnapshot {
+        render_snapshot(View {
             content: &self.content,
             curr: &self.state,
             prev: &self.prev,
             alpha: alpha.clamp(0.0, 1.0),
             events,
-        });
+        })
+    }
+
+    /// Writes the frame for the current state ([`crate::frame`], T-165): the v5 header and entity table, and the tail
+    /// as fixed records once per tick, under the same rule as [`Run::write_snapshot`]'s tail.
+    fn write_frame(&mut self, alpha: f32) -> u32 {
+        let (fresh, events) = self.take_tail();
+        let snapshot = self.view(alpha, events);
+        let head = match write(&snapshot, &self.index, TailMode::Skip) {
+            Ok(bytes) => bytes,
+            Err(error) => {
+                warn("frame write failed", &error.to_string());
+                return SNAPSHOT;
+            }
+        };
+
+        match crate::frame::write_frame(
+            &mut self.frame,
+            &mut self.frame_pool,
+            &head,
+            &snapshot,
+            fresh,
+        ) {
+            Ok(()) => {
+                if fresh {
+                    self.tail_written();
+                }
+                0
+            }
+            Err(error) => {
+                warn("frame write failed", error.0);
+                SNAPSHOT
+            }
+        }
+    }
+
+    /// Writes the snapshot for the current state; the tail is written once per tick.
+    fn write_snapshot(&mut self, alpha: f32) -> u32 {
+        let (fresh, events) = self.take_tail();
+        let snapshot = self.view(alpha, events);
         let mode = if fresh {
             TailMode::Include
         } else {
@@ -466,8 +528,7 @@ impl Run {
             Ok(bytes) => {
                 self.snapshot = bytes;
                 if fresh {
-                    self.tail_tick = Some(self.state.tick);
-                    self.tail_stale = false;
+                    self.tail_written();
                 }
                 0
             }
@@ -683,6 +744,19 @@ impl Session {
         self.run
             .as_mut()
             .map_or(NO_SESSION, |run| run.write_snapshot(alpha))
+    }
+
+    /// Writes the frame (see [`botzin_sim_frame`]); 0 or an error code.
+    pub fn frame(&mut self, alpha: f32) -> u32 {
+        self.run
+            .as_mut()
+            .map_or(NO_SESSION, |run| run.write_frame(alpha))
+    }
+
+    /// The last frame bytes.
+    #[must_use]
+    pub fn frame_bytes(&self) -> &[u8] {
+        self.run.as_ref().map_or(&[], |run| run.frame.as_slice())
     }
 
     /// Advances one tick in place from decoded inputs (see `Run::replay_step`); 0 or an error code. This is the
@@ -1002,6 +1076,52 @@ pub unsafe extern "C" fn botzin_sim_snapshot_ptr(handle: *mut c_void) -> *const 
 pub unsafe extern "C" fn botzin_sim_snapshot_len(handle: *mut c_void) -> usize {
     // SAFETY: forwarded from this function's contract.
     unsafe { session(handle) }.map_or(0, |found| found.snapshot_bytes().len())
+}
+
+/// Writes the frame of the latest tick with the tick fraction `alpha` (`0..1`, clamped; [`crate::frame`], T-165): the
+/// snapshot's header and entity table, and its HUD, events and cancellations as fixed records, written once per tick
+/// like [`botzin_sim_snapshot`]'s tail. Read it through [`botzin_sim_frame_ptr`] and [`botzin_sim_frame_len`]; its
+/// address stays the same from frame to frame unless it outgrows its buffer. A session uses either this export or
+/// [`botzin_sim_snapshot`]: both hand out the same pending events. Returns 0, or 8 write, 9 no session.
+///
+/// # Safety
+/// `handle` must be null or a live handle from [`botzin_sim_create`].
+#[expect(
+    unsafe_code,
+    reason = "`no_mangle` keeps the export name stable for the shell (FFI boundary)"
+)]
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn botzin_sim_frame(handle: *mut c_void, alpha: f32) -> u32 {
+    // SAFETY: forwarded from this function's contract.
+    unsafe { session(handle) }.map_or(NO_SESSION, |active| active.frame(alpha))
+}
+
+/// Returns the address of the last frame's bytes, or null for a null handle.
+///
+/// # Safety
+/// `handle` must be null or a live handle from [`botzin_sim_create`].
+#[expect(
+    unsafe_code,
+    reason = "`no_mangle` keeps the export name stable for the shell (FFI boundary)"
+)]
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn botzin_sim_frame_ptr(handle: *mut c_void) -> *const u8 {
+    // SAFETY: forwarded from this function's contract.
+    unsafe { session(handle) }.map_or(core::ptr::null(), |found| found.frame_bytes().as_ptr())
+}
+
+/// Returns the length of the last frame's bytes, or 0 for a null handle.
+///
+/// # Safety
+/// `handle` must be null or a live handle from [`botzin_sim_create`].
+#[expect(
+    unsafe_code,
+    reason = "`no_mangle` keeps the export name stable for the shell (FFI boundary)"
+)]
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn botzin_sim_frame_len(handle: *mut c_void) -> usize {
+    // SAFETY: forwarded from this function's contract.
+    unsafe { session(handle) }.map_or(0, |found| found.frame_bytes().len())
 }
 
 /// Returns the latest simulated tick, or 0 for a null or failed session.

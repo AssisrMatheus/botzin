@@ -209,6 +209,42 @@ export const loadSimWasm = async (bytes: BufferSource) => {
     };
 
     /**
+     * Writes the frame of the latest tick with the tick fraction `alpha` (`botzin_sim_frame`, T-165) and hands its place
+     * in linear memory to `read` (the frame reader), which reads it in place: nothing is copied. Returns what `read`
+     * returns, or the failure. A session reads either frames or snapshots, not both (they share the pending events).
+     */
+    const frame = <T>(
+      alpha: number,
+      read: (memory: ArrayBufferLike, pointer: number, length: number) => T
+    ): SimStepError | T => {
+      const reason = must('botzin_sim_frame', handle, alpha);
+
+      if (reason !== 0) {
+        return new SimStepError('snapshot', reason);
+      }
+
+      const pointer = must('botzin_sim_frame_ptr', handle);
+      const length = must('botzin_sim_frame_len', handle);
+
+      if (frameView?.buffer !== memory.buffer) {
+        frameView = new Uint8Array(memory.buffer);
+      }
+
+      // Bit 0 of the flags (`frame::FLAG_TAIL`, byte 6): this frame carries the tick's HUD and events.
+      if (((frameView[pointer + 6] ?? 0) & 1) !== 0) {
+        tickFrameLength = length;
+      }
+
+      return read(memory.buffer, pointer, length);
+    };
+
+    /**
+     * The byte length of the last frame that carried a tick's tail (the whole frame the shell reads once per tick), 0
+     * before the first; for the dev Inspector's snapshot size.
+     */
+    const frameBytes = () => tickFrameLength;
+
+    /**
      * The camera's pull-in ray (`botzin_sim_cast_ray`, Torque coordinates): the fraction `t` of the segment from
      * `(x0, y0, z0)` to `(x1, y1, z1)` at the first terrain or static surface, or `-1` for a miss. It allocates
      * nothing and changes nothing.
@@ -233,6 +269,12 @@ export const loadSimWasm = async (bytes: BufferSource) => {
       axis: number
     ) =>
       must('botzin_sim_cast_ray_normal', handle, x0, y0, z0, x1, y1, z1, axis);
+
+    /** A byte view of linear memory for the frame flags, kept until memory grows. */
+    let frameView: Uint8Array | undefined;
+
+    /** See {@link frameBytes}. */
+    let tickFrameLength = 0;
 
     /** The module's view of the aid's samples, kept while linear memory keeps the same buffer and address. */
     let pathView: Float32Array | undefined;
@@ -296,6 +338,8 @@ export const loadSimWasm = async (bytes: BufferSource) => {
     return {
       castRay,
       castRayNormal,
+      frame,
+      frameBytes,
       free,
       snapshot,
       tick,

@@ -150,6 +150,8 @@ export const createSunFlare = ({
   material.depthWrite = false;
   material.depthTest = true;
   material.side = DoubleSide;
+  // T-165: one flat quad, drawn once whichever way it faces: one draw instead of three's two-pass default, same pixels.
+  material.forceSinglePass = true;
   material.fog = false;
   material.toneMapped = false;
 

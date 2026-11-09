@@ -912,25 +912,6 @@ export const createMatchEngine = async ({
     tick: number;
   }[] = [];
 
-  /** The byte length of the newest snapshot the module wrote, for the dev inspector; the bytes pass through unchanged. */
-  let snapshotBytes = 0;
-  /** Wraps a session so its snapshot length is noted; the snapshot itself is not touched. */
-  const metered = <Session extends { snapshot: (alpha: number) => unknown }>(
-    inner: Session
-  ): Session => ({
-    ...inner,
-    /** Takes the snapshot from the module and notes its size. */
-    snapshot: (alpha: number) => {
-      const bytes = inner.snapshot(alpha);
-
-      if (bytes instanceof Uint8Array) {
-        snapshotBytes = bytes.byteLength;
-      }
-
-      return bytes;
-    }
-  });
-
   /** The match's sound (T-079): starts the sounds of the snapshot's events; the dev route serves the files. */
   const sound = createMatchAudio();
 
@@ -1063,7 +1044,7 @@ export const createMatchEngine = async ({
       inputs,
       keys,
       onTick,
-      session: metered(created)
+      session: created
     });
 
     const first = driver.latest();
@@ -1723,7 +1704,8 @@ export const createMatchEngine = async ({
         stats === undefined ? 0 : Math.max(0, stats.tick - stats.confirmedTick),
       rollbacks: stats?.rollbacks ?? 0,
       rttConfiguredMs: lagMs * 2,
-      snapshotBytes,
+      // T-165: the fixed binary frame the shell reads each tick (`packages/sim/src/frame.rs`), read in place.
+      snapshotBytes: (session ?? netSession)?.frameBytes() ?? 0,
       snapshotEntities: latest?.entities.length ?? 0,
       snapshotEvents: latest?.events.length ?? 0,
       tick: latest?.tick ?? 0,
@@ -1821,7 +1803,7 @@ export const createMatchEngine = async ({
       send: (bytes) => {
         netLink?.send(bytes);
       },
-      session: metered(created)
+      session: created
     });
     driver = netDriver;
 

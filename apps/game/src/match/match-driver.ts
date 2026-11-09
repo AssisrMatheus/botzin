@@ -1,16 +1,17 @@
 // The match driver (T-059): the fixed-tick loop around one simulation session. It turns wall-clock time into ticks
 // (`fixed-loop.ts`), gives each tick the inputs the input source reports, reads each snapshot back through
-// `@botzin/snapshot`, and hands the renderer the latest snapshot to interpolate (ADR 0006, 0010, 0011). It holds
+// the frame reader (`frame-reader.ts`, T-165), and hands the renderer the latest snapshot to interpolate (ADR 0006, 0010, 0011). It holds
 // no game rule (INV-STRUCTURE-005): phase, clock, damage and turn order all come out of the simulation.
 import type { ContentKeys } from '@botzin/snapshot/snapshot';
 import type { EventView, RenderSnapshot } from '@botzin/snapshot/types';
 
-import { createSnapshotReader, SnapshotError } from '@botzin/snapshot/snapshot';
+import { SnapshotError } from '@botzin/snapshot/snapshot';
 
 import type { SimSession } from './sim-wasm.ts';
 import type { ClientInput } from './tick-inputs.ts';
 
 import { createFixedLoop } from './fixed-loop.ts';
+import { createFrameReader, freshEventsAfter } from './frame-reader.ts';
 import { encodeTickInputs } from './tick-inputs.ts';
 
 /** Where each tick's inputs come from: the snapshot of the tick just simulated, and the tick to simulate next. */
@@ -40,25 +41,23 @@ export const createMatchDriver = ({
   readonly session: SimSession;
 }) => {
   const loop = createFixedLoop(session.tickMs);
-  const reader = createSnapshotReader(keys);
+  const reader = createFrameReader(keys);
   let lastEventId = 0;
   let latest: Error | RenderSnapshot = new SnapshotError('no snapshot yet');
   let fedMs = 0;
   let framesDrawn = 0;
   let ticksRun = 0;
 
-  /** Writes and decodes the snapshot of the latest tick. */
-  const readSnapshot = (alpha: number) => {
-    const bytes = session.snapshot(alpha);
+  /** Writes the frame of the latest tick and reads it in place (T-165: nothing is copied or decoded per tick). */
+  const readSnapshot = (alpha: number) => session.frame(alpha, reader.read);
 
-    return bytes instanceof Error ? bytes : reader.read(bytes);
-  };
-
-  /** The events of `snapshot` that no earlier snapshot reported. */
+  /** The events of `snapshot` that no earlier snapshot reported (a shared empty list when there are none). */
   const freshEvents = (snapshot: RenderSnapshot) => {
-    const fresh = snapshot.events.filter((event) => event.id > lastEventId);
+    const fresh = freshEventsAfter(snapshot.events, lastEventId);
 
-    lastEventId = Math.max(lastEventId, ...fresh.map((event) => event.id));
+    for (const event of fresh) {
+      lastEventId = Math.max(lastEventId, event.id);
+    }
 
     return fresh;
   };

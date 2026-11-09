@@ -87,6 +87,9 @@ const BLEND = {
   blendSrcAlpha: OneFactor,
   depthTest: false,
   depthWrite: false,
+  // T-165: one draw for both faces. Every radar quad is flat and drawn once whichever way it faces, so the pixels are the
+  // ones three's two-pass default gives (back faces, then front faces, of the same quad), at half the draws.
+  forceSinglePass: true,
   side: DoubleSide,
   transparent: true
 } as const;

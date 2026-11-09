@@ -272,6 +272,9 @@ export const createSmokeMesh = ({
   material.depthWrite = false;
   material.depthTest = true;
   material.side = DoubleSide;
+  // T-165: every puff is a quad in the camera's right-up plane, so all of them face the same way and a single pass draws
+  // them in the order three's two-pass default does (its other pass draws nothing): one draw instead of two.
+  material.forceSinglePass = true;
   material.fog = false;
   material.toneMapped = false;
   if (useInverseAlpha) {

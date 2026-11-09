@@ -27,6 +27,7 @@ pub mod ffi;
 pub mod field_items;
 pub mod flight;
 mod fmath;
+pub mod frame;
 pub mod hash;
 pub mod hazard;
 pub mod image;

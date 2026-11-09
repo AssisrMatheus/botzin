@@ -8,7 +8,8 @@
   MVP). **Refined** 2026-10-30 by T-055 (snapshot byte layout v2, mapping figures after T-046; see
   [Refinement note](#refinement-note-2026-10-30-t-055)); **refined** 2026-10-30 by T-073 (snapshot byte layout v3,
   per-bot health; see [Refinement note](#refinement-note-2026-10-30-t-073)); **refined** 2026-10-31 by T-114 (snapshot byte layout v4,
-  per-bot shape name; see [Refinement note](#refinement-note-2026-10-31-t-114)).
+  per-bot shape name; see [Refinement note](#refinement-note-2026-10-31-t-114)). **Superseded in part** by [0024](0024-fixed-binary-frame-at-the-wasm-boundary.md) (T-165, 2026-11-09): the shell's
+  per-frame read takes the HUD, events and cancellations as fixed records, not the MessagePack tail.
 - **Date:** 2026-10-30
 
 ## Context
