@@ -893,6 +893,28 @@ impl Session {
             .unwrap_or(0.0)
     }
 
+    /// `Container::castRay` over the terrain alone (the footprint's ray, T-185: the client's `updateActionThread` casts with
+    /// `TerrainObjectType | InteriorObjectType | VehicleObjectType`, which a `TSStatic` is not in): the fraction `t` of the
+    /// segment `from -> to` at the terrain surface, or `-1` for a miss or a failed session. It reads the world only.
+    #[must_use]
+    pub fn cast_terrain_ray(&self, from: [f32; 3], to: [f32; 3]) -> f32 {
+        self.run
+            .as_ref()
+            .and_then(|run| run.world.terrain().cast_ray(from, to))
+            .map_or(-1.0, |hit| hit.t)
+    }
+
+    /// One component (`axis` 0, 1 or 2) of the unit normal of the surface [`Self::cast_terrain_ray`] hits, `0` for a miss or
+    /// another axis.
+    #[must_use]
+    pub fn cast_terrain_ray_normal(&self, from: [f32; 3], to: [f32; 3], axis: u32) -> f32 {
+        self.run
+            .as_ref()
+            .and_then(|run| run.world.terrain().cast_ray(from, to))
+            .and_then(|hit| hit.normal.get(axis as usize).copied())
+            .unwrap_or(0.0)
+    }
+
     /// Traces the trajectory aid's path for the turn client's bot into the session's buffer (`crate::trajectory`) and
     /// returns the number of samples, 0 when the aid draws nothing or for a failed session. The buffer holds
     /// `crate::trajectory::SAMPLE_FLOATS` floats per sample; it is the aid's view of the state and changes nothing.
@@ -1326,6 +1348,58 @@ pub unsafe extern "C" fn botzin_sim_cast_ray_normal(
     // SAFETY: forwarded from this function's contract.
     unsafe { session(handle) }.map_or(0.0, |found| {
         found.cast_ray_normal([x0, y0, z0], [x1, y1, z1], axis)
+    })
+}
+
+/// The footprint's ray (T-185, `Player::updateActionThread` at `bin:0x4a4ff0`): like [`botzin_sim_cast_ray`] but over the
+/// terrain alone, the only surface a print is left on (`TerrainObjectType`, `player.cc:2138`). `-1` for a miss, a null handle
+/// or a failed session. It reads the world and changes nothing.
+///
+/// # Safety
+/// `handle` must be null or a live handle from [`botzin_sim_create`] or [`botzin_net_create`].
+#[expect(
+    unsafe_code,
+    reason = "`no_mangle` keeps the export name stable for the shell (FFI boundary)"
+)]
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn botzin_sim_cast_terrain_ray(
+    handle: *mut c_void,
+    x0: f32,
+    y0: f32,
+    z0: f32,
+    x1: f32,
+    y1: f32,
+    z1: f32,
+) -> f32 {
+    // SAFETY: forwarded from this function's contract.
+    unsafe { session(handle) }.map_or(-1.0, |found| {
+        found.cast_terrain_ray([x0, y0, z0], [x1, y1, z1])
+    })
+}
+
+/// One component of the unit normal at the terrain surface [`botzin_sim_cast_terrain_ray`] hits for the same segment:
+/// `axis` 0 is `x`, 1 is `y`, 2 is `z`; `0` for a miss, another axis, a null handle or a failed session.
+///
+/// # Safety
+/// `handle` must be null or a live handle from [`botzin_sim_create`] or [`botzin_net_create`].
+#[expect(
+    unsafe_code,
+    reason = "`no_mangle` keeps the export name stable for the shell (FFI boundary)"
+)]
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn botzin_sim_cast_terrain_ray_normal(
+    handle: *mut c_void,
+    x0: f32,
+    y0: f32,
+    z0: f32,
+    x1: f32,
+    y1: f32,
+    z1: f32,
+    axis: u32,
+) -> f32 {
+    // SAFETY: forwarded from this function's contract.
+    unsafe { session(handle) }.map_or(0.0, |found| {
+        found.cast_terrain_ray_normal([x0, y0, z0], [x1, y1, z1], axis)
     })
 }
 

@@ -39,6 +39,7 @@ import type { GameBus } from '../shell/game-bus.ts';
 import { createMatchAudio } from '../audio/match-audio.ts';
 import { DEBUG_BUILD } from '../debug/debug-build.ts';
 import { ADDITIVE_LAYER } from '../effects/additive-pass.ts';
+import { createFootprints, DECAL_TEXTURES } from '../effects/footprints.ts';
 import {
   EFFECT_WEAPON,
   loadSingleCannonEffects,
@@ -80,6 +81,7 @@ import { planTransport } from '../net/select-transport.ts';
 import { chat } from '../shell/hud/chat-store.ts';
 import { createBotAnimator } from './bot-animator.ts';
 import { cameraParams } from './camera-params.ts';
+import { createDecals } from './decals.ts';
 import {
   devManifest,
   fetchDevBytes,
@@ -779,6 +781,58 @@ export const createMatchEngine = async ({
       ) ?? -1
   };
 
+  /** The footprint's ray over the running session's terrain alone (`botzin_sim_cast_terrain_ray`, T-185). */
+  const terrainCast = {
+    /** One component of the hit surface's normal. */
+    normal: (from: Vec3, to: Vec3, axis: number) =>
+      (session ?? netSession)?.castTerrainRayNormal(
+        from[0],
+        from[1],
+        from[2],
+        to[0],
+        to[1],
+        to[2],
+        axis
+      ) ?? 0,
+    /** The fraction of the segment at the terrain, `-1` for a miss. */
+    t: (from: Vec3, to: Vec3) =>
+      (session ?? netSession)?.castTerrainRay(
+        from[0],
+        from[1],
+        from[2],
+        to[0],
+        to[1],
+        to[2]
+      ) ?? -1
+  };
+
+  // The bots' footprints (T-185): the original's `footprint*.png` come from the dev server only (INV-ORIGINALS-002), so a
+  // production build or a checkout without the converted images leaves none.
+  const footprintTextures = import.meta.env.DEV
+    ? Object.fromEntries(
+        (
+          await Promise.all(
+            DECAL_TEXTURES.map(
+              async (name) =>
+                [
+                  name,
+                  await new TextureLoader()
+                    .loadAsync(`/__dev/player/${name}.webp`)
+                    .catch(() => undefined)
+                ] as const
+            )
+          )
+        ).filter(([, map]) => map !== undefined)
+      )
+    : {};
+  const decals = createDecals(footprintTextures);
+  const footprints = createFootprints({
+    cast: terrainCast,
+    hooks: { add: decals.add }
+  });
+
+  scene.add(decals.group);
+
   // SingleCannon's projectile, explosion, debris, splash and shake (T-150). Optional: a checkout without the converted
   // shapes and particle textures keeps the plain projectile ball and no explosion.
   const loadedEffects = await loadSingleCannonEffects({
@@ -995,6 +1049,7 @@ export const createMatchEngine = async ({
   const onTick = (report: TickReport) => {
     sound.handleTick(report);
     effects?.onTick(report.snapshot, report.events);
+    footprints.onTick(report.snapshot);
     if (aid !== undefined) {
       const active = session ?? netSession;
       const dots = active?.trajectory(aidPath) ?? 0;
@@ -1071,6 +1126,8 @@ export const createMatchEngine = async ({
 
     entities.clear();
     effects?.reset();
+    decals.reset();
+    footprints.reset();
     labels.dispose();
     plates.dispose();
   };
@@ -1721,6 +1778,7 @@ export const createMatchEngine = async ({
       }
 
       effects?.advance(delta, latest);
+      decals.advance(delta);
     }
 
     if (debugPerformance) {
@@ -2048,6 +2106,7 @@ export const createMatchEngine = async ({
     environment.dispose();
     sceneObjects.dispose();
     effects?.dispose();
+    decals.dispose();
     aid?.dispose();
     terrainLightmap.dispose();
     detailTexture.dispose();
@@ -2324,6 +2383,7 @@ export const createMatchEngine = async ({
           advance(Math.min(left, MAX_FRAME_MS));
           // The effects age with the same slices, as a frame would age them (T-150).
           effects?.advance(Math.min(left, MAX_FRAME_MS), latest);
+          decals.advance(Math.min(left, MAX_FRAME_MS));
         }
 
         // No draw here: the animation loop draws the latest snapshot on the next frame (a test that steps thousands of
@@ -2693,6 +2753,7 @@ export const createMatchEngine = async ({
     resources: () => ({
       ...renderer.info.memory,
       calls: renderer.info.render.drawCalls,
+      decals: decals.stats(),
       effects: effects?.stats() ?? null,
       entities: entities.size,
       features: pipeline.ownedResources(),

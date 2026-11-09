@@ -8,7 +8,7 @@
   `footPuffRadius`, `dustEmitter`; G2 overrides `:847-848`, `:863`), shown by Bun or Rust tests against the cited
   values and a frame viewed beside a capture of the original at 95%; and `test:e2e`, Classic 10/10, `test:e2e:mvp`
   7/7 twice and the completion line pass (orchestrator runs the suites).
-- **Attempts:** 0/3
+- **Attempts:** 2/3
 - **Depends on:** T-184
 
 ## Objective
@@ -17,9 +17,9 @@ Walking bots leave footprints on the ground and kick up foot puffs, as in the or
 
 ## Done when
 
-- [ ] Trigger rules and values cited (scripts; stock `player.cc` decal and puff code checked against the binary)
-- [ ] Footprint decals ported (texture `data/shapes/player/footprint*.png`, lifetime, cap, placement), with tests
-- [ ] Foot puffs and liftoff dust ported, with tests
+- [x] Trigger rules and values cited (scripts; stock `player.cc` decal and puff code checked against the binary: `Player::updateActionThread` is `bin:0x4a4ff0` and equals stock; `docs/research/footprints.md`)
+- [x] Footprint decals ported (texture `data/shapes/player/footprint*.png`, lifetime, cap, placement), with tests (`decal-queue.test.ts`, `footprints.test.ts`, `tests/ffi.rs`; `bun test src/effects src/renderer src/match`: 546 pass, 1 fail that needs `agent-browser`)
+- [x] Foot puffs and liftoff dust: shown NOT to play in the original (no `MaterialPropertyMap` entry exists for the puff; `dustEmitter` has no reader, `bin` and stock), so nothing is ported; recorded in `docs/research/footprints.md` and pinned by a `footprints.test.ts` test of the script fields
 - [ ] Suites pass (orchestrator)
 
 ## Notes / evidence
@@ -30,6 +30,39 @@ Walking bots leave footprints on the ground and kick up foot puffs, as in the or
   `dustEmitter = LiftoffDustEmitter` (`:633-636`); the G2 bots use `FootPrint_g2_01`/`_02` (`:846-848`). The port has
   footstep sounds (`apps/game/src/audio/footsteps.ts`) but no footprint decals and no foot puffs.
 
+- **Owner decision (2026-11-09):** settle the look by capturing the original under Proton. Patch its rendering or
+  memory at run time (allowed for reproducible captures; list every change in the run's provenance) so the decals also
+  draw as a debug pink variant, and read from memory where each print is placed relative to the original bot's
+  position. Compare the port against both (pink placement, real look at 95%).
+
+- **Owner (2026-11-09, later):** make sure the prints render correctly per surface, if the original varies them by
+  surface. The port loads the snow map too (T-189) so the look is compared on the same ground.
+
 ## Questions
 
 ## Attempt log
+
+### Attempt 1 (re-analyst, 2026-11-09): footprints ported; puffs and dust shown inert; suites pending
+
+- Binary (REA/Ghidra on `work/t-183/botzin.patch.exe`): `Player::updateActionThread` = `bin:0x4a4ff0`, equals stock (isGhost, trigger states, `-/+ PlayerData+0x3a8`, ray, type mask `& 4`, `mMPMIndex != -1` gate for the puff, decal call `PlayerData+0xbdc` outside it). `DecalManager` limits: `$pref::Decal::maxNumDecals` and `::decalTimeout` bind `bin:0x904038` = 256 and `bin:0x90403c` = 5000, `decalsOn` `bin:0x904034` = 1. `dustEmitter` (`PlayerData+0xbe4`) is read nowhere (field table, pack, unpack, constructor, preload only). No script calls `addMaterialMapping`, so `mMPMIndex` is -1 and no puff is ever made. Details: `docs/research/footprints.md`.
+- Port: `effects/decal-queue.ts`, `effects/footprints.ts` (+ tests), `renderer/decals.ts` (fixed pool, GPU fade, world material with the scene fog), `match-engine.ts` (create, tick, advance, reset, dispose, `resources().decals`), `match/sim-wasm.ts`, sim `botzin_sim_cast_terrain_ray` and `_normal` (`ffi.rs`, test in `tests/ffi.rs`; `cargo test --lib ffi` 25 pass, `pnpm --filter @botzin/sim build` and `lint` pass, `dist` rebuilt), `astro.config.mjs` (dev route `/__dev/player/footprint*.webp`; outside the listed write paths, a four-line allow-list entry), `work/converted/data/shapes/player/footprint_g2_0{1,2}.webp` (ImageMagick, lossless).
+- Frames `work/t-185/frames/` (agent-browser, dev server on port 4395, started and stopped): `dbg2-b.png` (debug colour, shape on the slope), `near-b.png` and `trail-c.png` (real material: faint dark prints on dark ground), `first-a.png`. No frame of the original; no Proton launch.
+- Checks: game `tsc`, eslint (effects, renderer, match) and Prettier clean; `bun test src/effects src/renderer src/match` 546 pass, 1 fail (`loaded-world.test.ts`, needs `agent-browser` on PATH, as in T-183 and T-184); `bun run e2e/classic.ts --rows 2` PASS (41 checks).
+- Suites run by the worker (muted, under both locks): `bun run e2e/run.ts` exit 0 (allocation: 61 frames, 1.94 MB/s; no-tick frame 99.4 KB, limit 128 KB; logs `work/t-185/e2e.log`, `classic2.log`); Classic row 2 PASS. The orchestrator runs Classic 10/10, MVP 7/7 twice and the completion line. Dev server on port 4395 stopped; no browser or Wine process left.
+
+### Attempt 2 (re-analyst, 2026-11-09): prep done, capture queued, NOT yet run (partial)
+
+- Snow map: `iceland.mis` (`base/missionList.cs` entry num 7; terrain materials `snow`, `snow_rock`, `icecrack` in `iceland.ter`; sky `sky_iceland.dml`). Spots chosen from the terrain's alpha maps (`work/t-185/original/ter4.py`): snow (62,-292) +y, snow_rock (130,-308) +y, icecrack (48,-256) +y; walk 2.5 s from a `setTransform` at the spot.
+- Binary: the shipped `DecalManager::addDecal` is `bin:0x5eae00` (equals stock; queue count `+0x250`, array `+0x258`; instance: decalData `+0`, points `+4..+0x30`, allocTime `+0x34`, fade `+0x38`); `renderDecal` is `bin:0x5ea420` and differs from stock in one value: `glColor4f(1, 1, 1, fade)` as stock (the st0=1 path), blend `SRC_ALPHA, ONE_MINUS_SRC_ALPHA`, `GL_MODULATE`, alpha test GREATER. Caller (`bin:0x4a5407..0x4a544e`): ECX = `[[player+0x234]+0xf0]`, EBP = the ghost Player at the call.
+- Pink patch (file patch of the working copy only, `work/t-185/original/patch_exe.py`, log `patch_exe.log`): two code caves in the int3 padding `bin:0x5eb328..0x5eb35f` called from `0x5ea4f1` (glColor4f: green zeroed) and `0x5ea47a` (glTexEnvi: GL_MODULATE to GL_ADD) active only while `$pref::Decal::maxNumDecals` (`bin:0x904038`) is 257 (shipped 256), so one launch gives the real look and the pink look.
+- Harness `work/t-185/original/capture.py` (+`t185.txt`, `t185m.txt`, `launch.sh`): iceland select at 50 s by script, a breakpoint on `0x5eae00` logs every print with the ghost Player's memory, queue samples, render stops for the camera, ffmpeg recording. Launch queued under both locks behind the owner's suites; the launch had not started when this attempt ended, so there are no frames, CSV, `.ml` copy or placement numbers yet.
+- Per-surface rule (stock `player.cc:2062-2142`, binary agrees): only a terrain hit gets a print; no material, texture, slope (other than `dot(rot, normal) >= 0.98` skips) or water lookup changes the decal; interiors and vehicles get no print; the puff and material sound need a `MaterialPropertyMap` entry that no script adds. To be confirmed by the frames.
+
+- **Orchestrator review of attempt 1 (2026-11-09): partial commit.** Footprints ported (cap 256, 5000 ms with a fade
+  over the last quarter, terrain only, GPU pool); foot puffs and lift-off dust are absent in the original (no
+  `addMaterialMapping`, `dustEmitter` unread). Frames viewed: prints placed at the foot, very faint on world_1 dirt.
+  Suites (`work/s-0109k/`): Classic 10/10, e2e exit 0 (50 frames, 97.3 KB), MVP 7/7 twice, presets PASS, completion
+  line exit 0 (after formatting two T-189 docs written mid-run, `completion2.log`). `waiting-camera` failed twice on
+  hand-over samples (`waiting.log`, `waiting2.log`, different steps) and passed 6/6 on the third run; T-188 owns that
+  check and is next. Open: the look and placement against a capture of the original on the snow map (attempt 2, owner
+  decision), per-surface check, the `prev`-pose HYPOTHESIS.

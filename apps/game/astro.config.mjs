@@ -45,6 +45,9 @@ const WEAPON_URL = /^\/weapons\/(\w+)\/(weapon|projectile|debris)\.ktx2\.glb$/;
 const PARTICLE_DIR = `${ROOT}work/converted/data/shapes/particles`;
 const PARTICLE_URL =
   /^\/particles\/(shockwave\.ktx2\.glb|sphere\.glb|(?:bubble|fire|fire1|smoke|smoke4|spark|splash)\.webp)$/;
+// T-185: the bots' footprint decals (`DecalData` `textureName`, `script:base/server/player.cs:541-555`).
+const PLAYER_DIR = `${ROOT}work/converted/data/shapes/player`;
+const PLAYER_URL = /^\/player\/(footprint(?:_g2_0[12])?\.webp)$/;
 const SOUNDS = [
   `${ROOT}work/converted/data/sound`,
   `${ROOT}work/assets/data/sound`
@@ -90,6 +93,7 @@ const devAssets = () => ({
       const staticShape = STATIC_SHAPE_URL.exec(pathname)?.[1];
       const weapon = WEAPON_URL.exec(pathname);
       const particle = PARTICLE_URL.exec(pathname)?.[1];
+      const playerImage = PLAYER_URL.exec(pathname)?.[1];
       const guiFont = GUI_FONT_URL.exec(pathname)?.[1];
       const printFont = PRINT_FONT_URL.exec(pathname)?.[1];
       const hudImage = HUD_IMAGE_URL.exec(pathname)?.[1];
@@ -122,6 +126,9 @@ const devAssets = () => ({
           ? undefined
           : `${WEAPON_MODELS}/${weapon[1]}/${weapon[2]}.ktx2.glb`) ??
         (particle === undefined ? undefined : `${PARTICLE_DIR}/${particle}`) ??
+        (playerImage === undefined
+          ? undefined
+          : `${PLAYER_DIR}/${playerImage}`) ??
         (guiFont === undefined ? undefined : `${GUI_FONT_DIR}/${guiFont}`) ??
         (printFont === undefined
           ? undefined

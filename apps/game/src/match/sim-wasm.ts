@@ -270,6 +270,41 @@ export const loadSimWasm = async (bytes: BufferSource) => {
     ) =>
       must('botzin_sim_cast_ray_normal', handle, x0, y0, z0, x1, y1, z1, axis);
 
+    /**
+     * The footprint's ray (`botzin_sim_cast_terrain_ray`, T-185): `castRay` over the terrain alone, the only surface a print is
+     * left on (`player.cc:2138`). `-1` for a miss. It allocates nothing and changes nothing.
+     */
+    const castTerrainRay = (
+      x0: number,
+      y0: number,
+      z0: number,
+      x1: number,
+      y1: number,
+      z1: number
+    ) => must('botzin_sim_cast_terrain_ray', handle, x0, y0, z0, x1, y1, z1);
+
+    /** One component of the unit normal at the terrain surface `castTerrainRay` hits for the same segment (`axis` 0, 1, 2). */
+    const castTerrainRayNormal = (
+      x0: number,
+      y0: number,
+      z0: number,
+      x1: number,
+      y1: number,
+      z1: number,
+      axis: number
+    ) =>
+      must(
+        'botzin_sim_cast_terrain_ray_normal',
+        handle,
+        x0,
+        y0,
+        z0,
+        x1,
+        y1,
+        z1,
+        axis
+      );
+
     /** A byte view of linear memory for the frame flags, kept until memory grows. */
     let frameView: Uint8Array | undefined;
 
@@ -338,6 +373,8 @@ export const loadSimWasm = async (bytes: BufferSource) => {
     return {
       castRay,
       castRayNormal,
+      castTerrainRay,
+      castTerrainRayNormal,
       frame,
       frameBytes,
       free,

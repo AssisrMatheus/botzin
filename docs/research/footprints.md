@@ -1,0 +1,73 @@
+# Footprints, foot puffs and lift-off dust (T-185)
+
+> **Status:** Built (footprint decals; the foot puffs and the dust are dead data in the shipped game and are not ported)
+
+What a walking bot leaves behind in the original. Scripts are `work/scripts/decompiled/base/server/`; `bin:` is `botzin.patch.exe`
+(SHA-256 `18a1eb2e...e46b`, Ghidra 12.1.2, a copy under `work/t-183/`); "stock" is `vendor/tge14/$HWNDPARENT/engine/` (read, nothing copied).
+
+## What happens on a step (stock `Player::updateActionThread`)
+
+`player.cc:2062-2142`, client ghosts only: when the action thread's trigger state 1 is set (the left foot), else state 2 (the right), the foot is at
+`offset = -decalOffset` or `+decalOffset` along the bot's right axis (`mat.mulP(Point3F(offset, 0, 0))` of `getRenderTransform()`, `:2084-2086`). A ray from
+0.01 above it to 2 below it is cast against terrain, interior and vehicle objects (`:2087-2089`). **Only a terrain hit** gets a print and a puff (`:2092`); a vehicle
+only changes the sound. The print is `DecalManager::addDecal(rInfo.point, rot, rInfo.normal, getScale(), decalData)` (`:2138`), `rot` being the transform's column 1 (forward).
+The sound follows (`playFootstepSound`, `audio/footsteps.ts`). The trigger bookkeeping is the same as the sound's (T-142): the port reuses `createFootstepTracker`.
+
+**Binary.** The shipped `Player::updateActionThread` is `bin:0x4a4ff0` (reached through the `"MaterialPropertyMap"` string at `bin:0x720bac`, xref `0x4a524b`) and equals
+stock where it matters: `isGhost` (`this+0x40` bit 1), the trigger states, `PlayerData+0x3a8` (`decalOffset`) negated for the left foot, the ray down, the hit object's type
+mask `& 4` (terrain), `mMPMIndex != -1` (`hit+0x324`) then the map entry and the puff gate (`rInfo.t <= 0.5` at `_DAT_0071c89c`, `mWaterCoverage == 0` at `this+0x69c`),
+then the decal call (`PlayerData+0xbdc != 0`, `bin:0x5eae00`), outside the puff's condition, then `bin:0x4a2a20` (`playFootstepSound`).
+
+## The decal manager (stock `DecalManager`)
+
+`decalManager.cc`: `smMaxNumDecals = 256`, `smDecalTimeout = 5000` (`:17-18`); `addDecal` with a scale (`:246-281`) ignores a print whose forward axis has `dot(rot, normal) >= 0.98`,
+frees the oldest decal at the cap (`:257-262`), builds `vecX = rot x normal`, `vecY = normal x vecX`, both normalised, scaled by `scale` and by the half sizes `sizeX`, `sizeY`,
+around `pos + normal * 0.008`, with corners `+X+Y`, `+X-Y`, `-X-Y`, `-X+Y`. `prepRenderImage` (`:301-326`) frees a decal older than the timeout and fades one in its last quarter,
+`fade = 1 - (age - 3750) / 1250`. `renderDecal` (`:363-392`) draws each as a quad with texture coordinates `(0,0) (0,1) (1,1) (1,0)`, alpha test `GL_GREATER 0.1`, blend
+`SRC_ALPHA, ONE_MINUS_SRC_ALPHA`, depth mask off, colour `(1, 1, 1, fade)`.
+**Botzin's values are the stock defaults**: the registration of `$pref::Decal::maxNumDecals` and `::decalTimeout` (strings `bin:0x7450c0`, `0x7450a0`; the registration at `bin:0x5e9cf0`)
+binds the globals `bin:0x904038` (initial value `0x100` = 256) and `bin:0x90403c` (`0x1388` = 5000), and `$pref::decalsOn` is `bin:0x904034` = 1 (read from the unpacked image's initialised
+data); no script sets any of them (`grep -rn "Decal::" work/scripts` is empty). `HYPOTHESIS`: the binary's `addDecal` and `renderDecal` equal stock (their call site and the globals match; the bodies were not decompiled).
+
+## The datablocks
+
+| Block                               | Value                                                                                                                                                                        | Source                          |
+| ----------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------- |
+| `LightMaleFootprint`                | `sizeX 0.125`, `sizeY 0.25`, `~/data/shapes/player/footprint` (16 x 32, RGBA)                                                                                                | `player.cs:541-545`             |
+| `FootPrint_g2_01`                   | `sizeX 0.125`, `sizeY 0.25`, `footprint_g2_01` (16 x 32)                                                                                                                     | `player.cs:546-550`             |
+| `FootPrint_g2_02`                   | `sizeX 0.25`, `sizeY 0.25`, `footprint_g2_02` (32 x 32)                                                                                                                      | `player.cs:551-555`             |
+| `DefaultShape` (every `BotNNShape`) | `DecalData = LightMaleFootprint`, `decalOffset 0.25`, `footPuffEmitter = LightPuffEmitter`, `footPuffNumParts 10`, `footPuffRadius 0.25`, `dustEmitter = LiftoffDustEmitter` | `player.cs:631-636`             |
+| `BotG201Shape`, `BotG202Shape`      | `DecalData = FootPrint_g2_01` / `_02`, `decalOffset 0.25`                                                                                                                    | `player.cs:847-848`, `:862-863` |
+
+The sizes are half sizes: a `LightMaleFootprint` print is 0.25 m wide and 0.5 m long.
+
+## The foot puffs and the lift-off dust never play
+
+- A puff needs a `MaterialPropertyMap` entry for the terrain's first material: `tBlock->mMPMIndex[0] != -1` (`player.cc:2100-2105`). `TerrainBlock` sets that index by name from the map
+  (`terrData.cc:836`, `getIndexFromName`, else -1). The map object exists (`main.cc:319`) but is filled only by the console function `addMaterialMapping` (`materialPropertyMap.cc:7-17`), and no script of the
+  game calls it (`grep -rn "addMaterialMapping\|MaterialPropertyMap" work/scripts` finds nothing; the terrain's materials are `stone`, `sand`, `dirty`, `asset-formats.md`). So the index is -1 for every
+  terrain and `LightPuffEmitter`, `footPuffNumParts` and `footPuffRadius` are read and unused. (The same is why every step's sound is the default `FootHardSound`: `research/sounds.md`.)
+  `HYPOTHESIS` for a build with other scripts; this is the shipped data.
+- `dustEmitter` has **no reader** in stock `player.cc`: the field is declared (`:200`), registered (`:472`), packed (`:595-597`) and preloaded (`:351-353`) only. The binary agrees: `PlayerData+0xbe4`
+  (`dustEmitter`; `decalData` is `+0xbdc`, `splash` `+0xbec`) appears in the field table (`bin:0x49f0d0`), pack and unpack (`bin:0x49fc94`, `0x49fcaa`), the constructor (`bin:0x4a8d90`) and the preload
+  (`bin:0x4a95b7`, `0x4a95ec`), plus one coincidence in a GUI text parser (`bin:0x5595e8`). The vehicle dust functions (`bin:0x4bad60`, `0x4bb080`) read vehicle datablock fields (`+0x394`, `+0x3e0`), not the player's.
+- So the port draws no puff and no dust, by design. Frames for them do not exist because the original does not draw them (no Proton launch was made; it would show nothing).
+
+## In the port
+
+- `effects/footprints.ts`: the datablock table (`DECAL_BLOCKS`, `SHAPE_FOOTPRINTS`), `decalCorners` (`addDecal`'s geometry), and `createFootprints` (the step: `createFootstepTracker` over each bot's `bodySequence` and
+  `bodyPosition`, the foot, the ray, the print). It uses the snapshot's `prev` pose: `getRenderTransform()` inside `processTick` is the last drawn frame's, which ends at the previous tick (`HYPOTHESIS`).
+  A bot on a static shape or off the ground by more than the ray (2.01 m) leaves nothing: the ray is the simulation's terrain-only cast.
+- `effects/decal-queue.ts`: the 256-slot ring and the 5000 ms timeout, no allocation; `decalFade`.
+- `renderer/decals.ts`: one `BufferGeometry` of 256 quads per texture, written in place on a step; the fade is on the GPU (a clock uniform minus a per-vertex birth time), alpha test 0.1, depth write off,
+  `MeshBasicNodeMaterial` with the default colour graph and the scene fog (a world material of the Classic row 2 audit). A frame with no step touches no buffer; the pool is fixed, `reset` clears it (a restart).
+- Sim: `botzin_sim_cast_terrain_ray` and `botzin_sim_cast_terrain_ray_normal` (`packages/sim/src/ffi.rs`), read-only exports over `TerrainWorld::cast_ray`; `Container::castRay` with the engine's mask excludes `TSStatic`
+  (`bin:0x5fbff0`). No state, schema or hash change. Test: `tests/ffi.rs` `the_terrain_ray_export_hits_the_terrain_and_misses_the_sky`.
+- Dev assets: `/__dev/player/footprint*.webp` (`astro.config.mjs`; `work/converted/data/shapes/player/footprint.webp` from the asset pack, the two G2 images converted with ImageMagick: lossless WebP).
+- Tests: `decal-queue.test.ts` (cap, timeout, fade), `footprints.test.ts` (every value equals `player.cs`; quad geometry and corner order; left and right feet; heading; the ray's reach; a slope; G2 decals; reset).
+
+## Frames (`work/t-185/frames/`, agent-browser, 960x540, `?match&debug&clock=manual&camera=...`, W held)
+
+- `dbg2-b.png`: a debug view (the colour replaced by red times the texture's alpha, a one-off edit, reverted) of the newest print, showing the footprint's shape on the slope.
+- `near-b.png`, `trail-c.png`: the real material, a bot walking up the starting slope: the prints are dark, 0.25 x 0.5 m, on dark ground, so they are faint (the texture's colour is dark grey at 75% alpha).
+- `first-a.png`: the match start. No frame of the original exists under `work/*/`; no Proton launch was made.

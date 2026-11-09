@@ -488,6 +488,40 @@ fn the_cast_ray_export_hits_the_terrain_and_misses_the_sky() {
     drop(unsafe { Box::from_raw(handle) });
 }
 
+#[test]
+#[expect(
+    unsafe_code,
+    reason = "the test drives the unsafe C ABI the way the shell does"
+)]
+/// T-185: `botzin_sim_cast_terrain_ray` reports the first terrain crossing like `botzin_sim_cast_ray` on terrain (the flat
+/// terrain is at height 0, so a vertical segment from 0.01 down 2.0 crosses at `t = 0.01 / 2.01`), `-1` for a miss and for
+/// a null handle, and its normal is straight up.
+fn the_terrain_ray_export_hits_the_terrain_and_misses_the_sky() {
+    use crate::ffi::{botzin_sim_cast_terrain_ray, botzin_sim_cast_terrain_ray_normal};
+
+    let handle = Box::into_raw(Box::new(session()));
+    // SAFETY: `handle` is a live session made above and freed once below.
+    let hit = unsafe { botzin_sim_cast_terrain_ray(handle.cast(), 0.0, 0.0, 0.01, 0.0, 0.0, -2.0) };
+    // SAFETY: as above.
+    let miss =
+        unsafe { botzin_sim_cast_terrain_ray(handle.cast(), 0.0, 0.0, 10.0, 0.0, 0.0, 20.0) };
+    // SAFETY: a null handle is allowed.
+    let null = unsafe {
+        botzin_sim_cast_terrain_ray(core::ptr::null_mut(), 0.0, 0.0, 0.01, 0.0, 0.0, -2.0)
+    };
+    // SAFETY: `handle` is still the live session.
+    let up = unsafe {
+        botzin_sim_cast_terrain_ray_normal(handle.cast(), 0.0, 0.0, 0.01, 0.0, 0.0, -2.0, 2)
+    };
+
+    assert!((hit - 0.01 / 2.01).abs() < 1.0e-5, "hit fraction {hit}");
+    assert!((miss + 1.0).abs() < f32::EPSILON, "miss {miss}");
+    assert!((null + 1.0).abs() < f32::EPSILON, "null {null}");
+    assert!((up - 1.0).abs() < 1.0e-5, "terrain normal z {up}");
+    // SAFETY: the handle came from `Box::into_raw` above and is not used afterwards.
+    drop(unsafe { Box::from_raw(handle) });
+}
+
 /// The ids of the two bots, in snapshot order.
 fn bot_ids(snapshot: &RenderSnapshot) -> Vec<u32> {
     snapshot
