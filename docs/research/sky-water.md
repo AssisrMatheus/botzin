@@ -273,9 +273,9 @@ the water phase on purpose; `match.capture(seconds)` still sets it. See `docs/ma
   does. The first version mixed in linear light and measured too much haze in the middle of the ramp (see "Fog, held-camera
   measurement"). The per-fragment curve still does not reproduce the original's 64-by-64 fog texture sampling and vertex
   interpolation (`bin:0x5cd890`, stock `terrRender.cc:306`).
-- **No eye warp.** The original flattens the surface near the camera (`SetupVert`, `fluidQuadTree.cc:845-887`); the
-  match camera in world_1 stays far above the surface (camera z 79 to 88 against 43.2; `HYPOTHESIS` for the whole match), and the port
-  does not draw the underside (the original culls by `EyeSubmerged`, `fluidRender.cc:133`).
+- **Eye warp and underside (T-184).** The surface is flattened near the eye, drawn from below when `EyeSubmerged`, and a camera under it gets the stock `.2 .6 .6 .3`
+  filter (`player-water.md`, "The camera under the water"); the match camera in world_1 stays far above the surface (camera z 79 to 88 against 43.2), so the match
+  never shows it, and only the debug camera does.
 - **Sky clip seam.** The sky's side texture `v` after the lower-ban clip differs from the original's by under 0.002.
 - **World fog.** The world materials use the same scene fog node (marked statics, bots, weapons and projectiles by their
   origin's distance, T-105); the sky retains its own fog passes and the water its per-vertex pass.

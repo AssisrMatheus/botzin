@@ -189,6 +189,16 @@ export const createMatchPipeline = ({
       output: outputFeature.ownedResources(),
       scene: chain.feature.ownedResources()
     }),
+    /** Drops an optional stage and rebuilds the output node; a required stage or an unknown id is an error. */
+    removeStage: (id: string) => {
+      const failure = stages.remove(id);
+
+      if (failure === undefined) {
+        rebuild();
+      }
+
+      return failure;
+    },
     /** Draws the frame: the scene pass, the enabled stages, the output transform. Into the current render target. */
     render: () => {
       pipeline.render();

@@ -194,10 +194,13 @@ export const loadEnvironment = async ({
         texture.dispose();
       }
     },
+    /** Whether the camera is under the water (`EyeSubmerged`, T-184). */
+    eyeSubmerged: () => water.isEyeSubmerged(),
     /** Centres the sky on the camera, fogs it for the camera's height and advances the water's clock. */
     follow: (camera: Vector3Like, clockSeconds: number) => {
       sky.follow(camera);
       water.update(clockSeconds);
+      water.setEye(camera.x, camera.y, camera.z);
     },
     objects: [sky.group, water.mesh] satisfies Object3D[],
     /** What the dev inspector moves: the sky's layers and ban colour, and the water's flow and wave height. */

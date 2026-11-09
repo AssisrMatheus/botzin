@@ -1,0 +1,64 @@
+// T-184: the camera filter stage touches the pipeline only when the eye enters or leaves the water, not on every frame
+// (a pipeline touch rebuilds its output node, which stalls frames).
+import { describe, expect, test } from 'bun:test';
+
+import {
+  createUnderwaterSync,
+  UNDERWATER_FILTER_ID,
+  underwaterFilterStage
+} from './underwater-filter.ts';
+
+/** A pipeline that counts what it is asked. */
+const host = () => {
+  const calls: string[] = [];
+
+  return {
+    calls,
+    host: {
+      /** Records an add. */
+      addStage: (stage: { id: string }) => {
+        calls.push(`add:${stage.id}`);
+
+        return undefined;
+      },
+      /** Records a removal. */
+      removeStage: (id: string) => {
+        calls.push(`remove:${id}`);
+
+        return undefined;
+      }
+    }
+  };
+};
+
+describe('the underwater filter stage', () => {
+  test('it is a display-slot stage', () => {
+    expect(underwaterFilterStage.slot).toBe('display');
+    expect(underwaterFilterStage.id).toBe(UNDERWATER_FILTER_ID);
+  });
+
+  test('frames with an unchanged eye state do not touch the pipeline', () => {
+    const { calls, host: pipeline } = host();
+    const filter = createUnderwaterSync(pipeline);
+
+    for (let frame = 0; frame < 1000; frame += 1) {
+      filter.sync(false);
+    }
+    expect(calls).toHaveLength(0);
+
+    filter.sync(true);
+    for (let frame = 0; frame < 1000; frame += 1) {
+      filter.sync(true);
+    }
+    expect(calls).toEqual([`add:${UNDERWATER_FILTER_ID}`]);
+
+    filter.sync(false);
+    for (let frame = 0; frame < 1000; frame += 1) {
+      filter.sync(false);
+    }
+    expect(calls).toEqual([
+      `add:${UNDERWATER_FILTER_ID}`,
+      `remove:${UNDERWATER_FILTER_ID}`
+    ]);
+  });
+});

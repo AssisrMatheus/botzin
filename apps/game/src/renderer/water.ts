@@ -16,11 +16,13 @@ import {
   cameraPosition,
   cos,
   float,
+  length,
   max,
   normalize,
   positionLocal,
   positionWorld,
   pow,
+  select,
   sin,
   sRGBTransferEOTF,
   texture as textureNode,
@@ -30,8 +32,10 @@ import {
   vec4
 } from 'three/tsl';
 import {
+  BackSide,
   CustomBlending,
   DataTexture,
+  FrontSide,
   LinearFilter,
   Mesh,
   MeshBasicNodeMaterial,
@@ -48,6 +52,12 @@ import {
 import type { FogModel } from './world-fog.ts';
 
 import { DEPTH_MAP_RESOLUTION, fluidRegion } from './water-depth.ts';
+import {
+  createEyeTest,
+  WARP_FULL,
+  WARP_MARGIN,
+  WARP_RANGE
+} from './water-eye.ts';
 import { FLUID_SPACE_OFFSET } from './world-environment.ts';
 import { waterBlockHazeNode } from './world-fog-water.ts';
 
@@ -276,14 +286,37 @@ export const createWater = ({
   const vertexX = positionLocal.x.add(FLUID_SPACE_OFFSET);
   const vertexY = positionLocal.z.negate().add(FLUID_SPACE_OFFSET);
 
-  material.positionNode = positionLocal.add(
-    vec3(
-      0,
-      sin(vertexX.mul(WAVE_FREQUENCY).add(seconds))
-        .add(sin(vertexY.mul(WAVE_FREQUENCY).add(seconds)))
-        .mul(waveHeight),
-      0
-    )
+  // Near the eye the surface is flattened so it never cuts the camera glass (`SetupVert`, `fluidQuadTree.cc:845-887`): within
+  // `m_Step[2]` of the eye (3D distance to the flat surface point) a vertex that would cross the eye's height by a quarter
+  // metre is held there, fully within `m_Step[1]`, blended between. `eyeAbove` is `m_Eye.Z > sSurfaceAtEye`.
+  const eyeAbove = uniform(1);
+  const waveZ = positionLocal.y.add(
+    sin(vertexX.mul(WAVE_FREQUENCY).add(seconds))
+      .add(sin(vertexY.mul(WAVE_FREQUENCY).add(seconds)))
+      .mul(waveHeight)
+  );
+  const eyeDistance = length(
+    vec3(positionLocal.x, region.surfaceZ, positionLocal.z).sub(cameraPosition)
+  );
+  const warpZ = cameraPosition.y.add(
+    select(eyeAbove.greaterThan(0.5), float(-WARP_MARGIN), float(WARP_MARGIN))
+  );
+  const crosses = select(
+    eyeAbove.greaterThan(0.5),
+    waveZ.greaterThan(warpZ),
+    waveZ.lessThan(warpZ)
+  );
+  const warpFactor = select(
+    eyeDistance.lessThan(WARP_FULL),
+    float(1),
+    eyeDistance.oneMinus().add(WARP_RANGE).div(WARP_FULL).clamp(0, 1)
+  );
+  const warped = waveZ.mul(warpFactor.oneMinus()).add(warpZ.mul(warpFactor));
+
+  material.positionNode = vec3(
+    positionLocal.x,
+    select(crosses.and(eyeDistance.lessThan(WARP_RANGE)), warped, waveZ),
+    positionLocal.z
   );
 
   // The block in scene coordinates: Torque x, y, z at (x, z, -y), baked into the geometry so local equals world.
@@ -303,6 +336,14 @@ export const createWater = ({
 
   mesh.name = 'water:River';
 
+  const eyeTest = createEyeTest({
+    position: params.position,
+    scale: params.scale,
+    waveFactor: params.waveMagnitude * WAVE_FACTOR
+  });
+  let clock = 0;
+  let eyeSubmerged = false;
+
   return {
     /** Releases the geometry, materials and depth textures; the surface texture belongs to the caller. */
     dispose: () => {
@@ -313,9 +354,29 @@ export const createWater = ({
     },
     /** The surface drift, `FlowRate` and `FlowAngle`; the inspector may change them. */
     flow,
+    /** Whether the last eye placed is submerged (the camera filter shows while it is: `underwater-filter.ts`). */
+    isEyeSubmerged: () => eyeSubmerged,
     mesh,
+    /**
+     * Places the eye (scene coordinates): `EyeSubmerged` (`fluidQuadTree.cc:184`) picks the surface's face (`fluidRender.cc:133`),
+     * the surface near the eye is flattened to the side it is on, and the camera filter shows while submerged. Returns whether
+     * the eye is submerged.
+     */
+    setEye: (x: number, y: number, z: number) => {
+      // Torque `(x, y, z)` is scene `(x, z, -y)`.
+      const submerged = eyeTest.submerged(x, -z, y, clock);
+
+      eyeAbove.value = y > eyeTest.heightAt(x, -z, clock) ? 1 : 0;
+      if (submerged !== eyeSubmerged) {
+        material.side = submerged ? BackSide : FrontSide;
+      }
+      eyeSubmerged = submerged;
+
+      return submerged;
+    },
     /** Advances the animation clock: waves, the distortion and the surface drift (`FlowRate` times seconds). */
     update: (clockSeconds: number) => {
+      clock = clockSeconds;
       const angle = (flow.angle * Math.PI) / 180;
 
       seconds.value = clockSeconds;

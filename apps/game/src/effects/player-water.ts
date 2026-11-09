@@ -1,0 +1,276 @@
+// What a bot does in water (T-184): the stock `Player` client rules that make the splash, the foam, the droplets and the
+// bubbles, with the values of the bot's datablock. Stock Torque `vendor/tge14/$HWNDPARENT/engine/game/player.cc`:
+// `Player::advanceTime` (`:1195`) runs, once per frame, `updateSplash` (`:4082`), `updateFroth(dt)` (`:4115`) and then keeps
+// `mLastPos = getPosition()`. The binary's `updateSplash` is `bin:0x4b0970` and equals stock (speed from the vtable's
+// `getVelocity` (`+0xe8`) against `splashVelocity` (`PlayerData+0xbf4`) and `isMounted` (`+0x1b4`); `pointInWater` of the
+// position and of `mLastPos` (`bin:0x4afa60`); the dot with (0, 0, -1) against `splashAngle / 360` (`PlayerData+0xbf8`,
+// `_DAT_00727960`); a water ray from `mLastPos` to the position; `createSplash` (`bin:0x4a8730`); `mBubbleEmitterTime`
+// (`+0x1d8`) set to 0). The field table that registers `splash`, `splashVelocity`, `splashAngle`, `splashFreqMod`,
+// `splashVelEpsilon`, `bubbleEmitTime` and `splashEmitter[3]` is at `bin:0x49f2a0..` (`PlayerData` offsets `0xbec`, `0xbf4`,
+// `0xbf8`, `0xbfc`, `0xc00`, `0xc04`, `0xc18`); the constructor defaults are `bin:0x4a8ad0` (stock `player.cc:218`).
+// `HYPOTHESIS`: `updateFroth` and `collidingWithWater` equal stock (Ghidra did not recognise them as functions; their
+// `PlayerData` offsets are the ones above).
+//
+// Presentation only (INV-STRUCTURE-005). The server side does nothing of this: the bot's position and velocity come from
+// the snapshot. Motion follows INV-PLATFORM-007: the splash decision uses the tick's position and velocity (the original's
+// `getPosition()` and `getVelocity()` change once per tick), and every emission is made at the position interpolated at the
+// frame's alpha, for the frame's milliseconds (`getRenderPosition()`, `dt`).
+import type { EntityView } from '@botzin/snapshot/types';
+
+import type { Vector } from './explosion-director.ts';
+import type { WaterVolume } from './water-volume.ts';
+
+/**
+ * `PlayerData` of `DefaultShape` (`script:base/server/player.cs:581`; every `BotNNShape` inherits it): the water fields.
+ * `footstepSplashHeight` (`:660`) is the foot sound's height (`player.cc:4012`), not an emitter's; T-185 owns it.
+ */
+export const PLAYER_WATER = {
+  /** `mBubbleEmitterTime` runs this long after a splash (`bubbleEmitTime`, `script:base/server/player.cs:644`). */
+  bubbleEmitTime: 0.4,
+  cite: 'script:base/server/player.cs:637-648 (`DefaultShape`)',
+  /** The constructor's start of `mBubbleEmitterTime` (`player.cc:804`): no bubbles until the first splash. */
+  initialBubbleTime: 10,
+  /** `Splash = PlayerSplash` (`:637`). */
+  splash: 'PlayerSplash',
+  /** `splashAngle = 67` (`:639`): the dot with straight down must reach `splashAngle / 360`. */
+  splashAngle: 67,
+  /** `splashEmitter[0..2]` (`:643-645`): droplets and foam while the bot cuts the surface, bubbles after a splash. */
+  splashEmitters: [
+    'PlayerFoamDropletsEmitter',
+    'PlayerFoamEmitter',
+    'PlayerBubbleEmitter'
+  ],
+  /** `splashFreqMod = 300` (`:640`): milliseconds of foam emission per metre per second per second of frame time. */
+  splashFreqMod: 300,
+  /** `splashVelEpsilon = 0.6` (`:641`): below this speed the foam emits nothing. */
+  splashVelEpsilon: 0.6,
+  /** `splashVelocity = 4` (`:638`): the least speed that makes a splash. */
+  splashVelocity: 4
+} as const;
+
+/** `BUBBLE_EMITTER`: the index of the bubble emitter in `splashEmitters` (`player.h`, `NUM_SPLASH_EMITTERS` 3). */
+const BUBBLE = 2;
+
+/** A tick, in seconds (`TickMs`). */
+const TICK_SECONDS = 0.032;
+
+/** The bot datablocks' `boundingBox` height, `collidingWithWater`'s ray length (`script:base/server/player.cs:757`). */
+export const BOT_HEIGHT: Readonly<Record<string, number>> = {
+  Bot01Shape: 1.532
+};
+
+/** What the water rules ask of the effects. */
+export type PlayerWaterHooks = {
+  /** A fresh emitter of the datablock `name`: its slot, or -1. */
+  readonly begin: (name: string) => number;
+  /** `emitParticles(point, axis (0, 0, 1), velocity, ms)` of a slot (it keeps its own last point). */
+  readonly emit: (
+    name: string,
+    slot: number,
+    point: Vector,
+    velocity: Vector,
+    ms: number
+  ) => void;
+  /** `createSplash`: a `PlayerSplash` at the surface point. */
+  readonly splash: (point: Vector) => void;
+};
+
+/** What the rules keep of one bot: `Player::mLastPos`, `mBubbleEmitterTime`, `mSplashEmitter[]`, `mLastWaterPos`. */
+type BotWater = {
+  bubbleTime: number;
+  lastPosition: Vector;
+  seeded: boolean;
+  seen: boolean;
+  slots: [number, number, number];
+};
+
+/** The rules for every bot. */
+export const createPlayerWater = ({
+  hooks,
+  water
+}: {
+  readonly hooks: PlayerWaterHooks;
+  readonly water: WaterVolume;
+}) => {
+  const bots = new Map<number, BotWater>();
+  const velocity: Vector = [0, 0, 0];
+  const render: Vector = [0, 0, 0];
+  const top: Vector = [0, 0, 0];
+  const point: Vector = [0, 0, 0];
+  const crossing: Vector = [0, 0, 0];
+  const here: Vector = [0, 0, 0];
+  const names = PLAYER_WATER.splashEmitters;
+
+  /** The emitter slot of `index`, made when first needed. */
+  const slotOf = (state: BotWater, index: number) => {
+    let slot = state.slots[index] ?? -1;
+
+    if (slot < 0) {
+      slot = hooks.begin(names[index] ?? '');
+      state.slots[index] = slot;
+    }
+
+    return slot;
+  };
+
+  /** `updateSplash`. */
+  const updateSplash = (state: BotWater, current: Vector, speed: number) => {
+    const last = state.lastPosition;
+
+    if (
+      speed < PLAYER_WATER.splashVelocity ||
+      (current[0] === last[0] &&
+        current[1] === last[1] &&
+        current[2] === last[2])
+    ) {
+      return;
+    }
+
+    if (
+      !water.contains(current[0], current[1], current[2]) ||
+      water.contains(last[0], last[1], last[2])
+    ) {
+      return;
+    }
+
+    // `mDot(norm, (0, 0, -1)) < splashAngle / 360` returns: the bot must be moving down at a good pace.
+    if (-velocity[2] / speed < PLAYER_WATER.splashAngle / 360) {
+      return;
+    }
+
+    if (water.surfaceCrossing(last, current, crossing)) {
+      hooks.splash(crossing);
+      state.bubbleTime = 0;
+    }
+  };
+
+  /** `updateFroth`. */
+  const updateFroth = (
+    state: BotWater,
+    current: Vector,
+    height: number,
+    speed: number,
+    dt: number,
+    ms: number
+  ) => {
+    state.bubbleTime += dt;
+
+    // Bubbles follow the bot for `bubbleEmitTime` after a splash: `emitParticles(mLastPos, renderPosition, ...)`.
+    if (state.bubbleTime < PLAYER_WATER.bubbleEmitTime) {
+      const slot = slotOf(state, BUBBLE);
+      const name = names[BUBBLE];
+
+      hooks.emit(name, slot, state.lastPosition, velocity, 0);
+      hooks.emit(name, slot, render, velocity, ms);
+    }
+
+    // `collidingWithWater`: the ray from the head to the feet meets the surface (`player.cc:4219`).
+    top[0] = current[0];
+    top[1] = current[1];
+    top[2] = current[2] + height;
+
+    if (!water.surfaceCrossing(top, current, point)) {
+      state.seeded = false;
+
+      return;
+    }
+
+    const rate = Math.trunc(
+      (speed < PLAYER_WATER.splashVelEpsilon ? 0 : speed) *
+        PLAYER_WATER.splashFreqMod *
+        dt
+    );
+
+    for (let index = 0; index < BUBBLE; index += 1) {
+      const slot = slotOf(state, index);
+      const name = names[index] ?? '';
+
+      // `mLastWaterPos = mLastPos` while out of the water: the emitter's stream starts where the bot was.
+      if (!state.seeded) {
+        hooks.emit(name, slot, state.lastPosition, velocity, 0);
+      }
+      hooks.emit(name, slot, point, velocity, rate);
+    }
+    state.seeded = true;
+  };
+
+  /**
+   * One frame: `Player::advanceTime` of every bot in `entities`, at `alpha` between its last two ticks, for `ms` whole
+   * milliseconds (`(U32)(dt * 1000)`).
+   */
+  const update = (
+    entities: readonly EntityView[],
+    alpha: number,
+    deltaMs: number
+  ) => {
+    const ms = Math.max(0, Math.trunc(deltaMs));
+
+    if (ms === 0) {
+      return;
+    }
+
+    for (const state of bots.values()) {
+      state.seen = false;
+    }
+
+    for (const entity of entities) {
+      if (
+        entity.kind !== 'bot' ||
+        (entity.life !== 'alive' && entity.life !== 'dead')
+      ) {
+        continue;
+      }
+
+      const current = entity.curr.position;
+      const before = entity.prev.position;
+      let state = bots.get(entity.id);
+
+      if (state === undefined) {
+        state = {
+          bubbleTime: PLAYER_WATER.initialBubbleTime,
+          lastPosition: [current[0], current[1], current[2]],
+          seeded: false,
+          seen: true,
+          slots: [-1, -1, -1]
+        };
+        bots.set(entity.id, state);
+      }
+      state.seen = true;
+
+      // `getVelocity()`: the client's velocity is the tick's displacement over the tick (`HYPOTHESIS`: the snapshot has no
+      // velocity field; the server velocity the client reads is the same motion).
+      for (let axis = 0; axis < 3; axis += 1) {
+        velocity[axis] =
+          ((current[axis] ?? 0) - (before[axis] ?? 0)) / TICK_SECONDS;
+        render[axis] =
+          (before[axis] ?? 0) +
+          ((current[axis] ?? 0) - (before[axis] ?? 0)) * alpha;
+      }
+      const speed = Math.hypot(velocity[0], velocity[1], velocity[2]);
+      const height = BOT_HEIGHT[entity.defId] ?? 0;
+      here[0] = current[0];
+      here[1] = current[1];
+      here[2] = current[2];
+
+      updateSplash(state, here, speed);
+      updateFroth(state, here, height, speed, ms / 1000, ms);
+      state.lastPosition[0] = here[0];
+      state.lastPosition[1] = here[1];
+      state.lastPosition[2] = here[2];
+    }
+
+    for (const [id, state] of bots) {
+      if (!state.seen) {
+        bots.delete(id);
+      }
+    }
+  };
+
+  return {
+    /** Forgets every bot (a match restart). */
+    clear: () => {
+      bots.clear();
+    },
+    update
+  };
+};

@@ -92,6 +92,7 @@ import {
   encodedAdditive,
   whiteTexture
 } from './particle-layer.ts';
+import { createPlayerWater } from './player-water.ts';
 import { createRandom } from './random.ts';
 import {
   createSplashes,
@@ -124,6 +125,12 @@ const TICK_MS = 32;
  * slots, so each holds `cap / slots`, which exceeds what one emitter makes (`lifetimeMS / ejectionPeriodMS`, or a burst).
  */
 export const LAYER_POOLS = {
+  // A bot's water emitters (T-184): one slot per bot for the three the bot keeps, four for the splash's own.
+  PlayerBubbleEmitter: { cap: 8192, slots: 8 },
+  PlayerFoamDropletsEmitter: { cap: 4096, slots: 8 },
+  PlayerFoamEmitter: { cap: 2048, slots: 8 },
+  PlayerSplashEmitter: { cap: 1024, slots: 4 },
+  PlayerSplashMistEmitter: { cap: 1024, slots: 4 },
   WeaponBoltBubbleEmitter1: { cap: 2048, slots: 4 },
   WeaponBoltEmitter5: { cap: 6144, slots: 4 },
   WeaponDebrisSparkEmitter1: { cap: 2048, slots: 16 },
@@ -165,6 +172,8 @@ const BOT_DEBRIS_BLOCK: DebrisBlock['data'] =
 const PROJECTILE: ProjectileBlock['data'] =
   PROJECTILES.SingleCannonProjectile.data;
 const SPLASH: SplashBlock['data'] = SPLASHES.WeaponSplash1.data;
+/** `Splash = PlayerSplash` of a bot (`player.cs:637`). */
+const PLAYER_SPLASH: SplashBlock['data'] = SPLASHES.PlayerSplash.data;
 
 /** The `activate` thread of a projectile shape ends at its duration, then `maintain` loops (`Projectile::advanceTime`). */
 const ACTIVATE = 'activate';
@@ -310,6 +319,7 @@ export const loadSingleCannonEffects = async ({
 
     const layer = createParticleLayer({
       capacity: pool.cap,
+      lazy: name.startsWith('Player'),
       map: particle.texture === null ? white : textureOf(particle.texture),
       name,
       oriented: emitter.orientParticles,
@@ -444,9 +454,35 @@ export const loadSingleCannonEffects = async ({
       begin,
       /** Emits at the splash point along +z. */
       emit: (name, slot, point, ms) => {
-        layerOf(name)?.rule.emit(slot, point, [0, 0, 1], ZERO, ms);
+        const layer = layerOf(name);
+
+        layer?.wake();
+        layer?.rule.emit(slot, point, UP, ZERO, ms);
       }
     }
+  });
+
+  /** A bot's water rules (T-184): its splash, foam, droplets and bubbles. */
+  const playerWater = createPlayerWater({
+    hooks: {
+      begin,
+      /** Emits along +z (`Point3F(0, 0, 1)`) with the bot's velocity. */
+      emit: (name, slot, point, velocity, ms) => {
+        if (effectsParams.particles) {
+          const layer = layerOf(name);
+
+          if (ms > 0) {
+            layer?.wake();
+          }
+          layer?.rule.emit(slot, point, UP, velocity, ms);
+        }
+      },
+      /** `createSplash`: a `PlayerSplash` at the surface. */
+      splash: (point) => {
+        splashes.spawn(point, PLAYER_SPLASH);
+      }
+    },
+    water
   });
 
   // The splash rings: one dynamic mesh over preallocated buffers.
@@ -834,8 +870,11 @@ export const loadSingleCannonEffects = async ({
     }
   };
 
-  /** The frame's whole milliseconds (`(U32)(dt * 1000)`). */
-  const advance = (deltaMs: number) => {
+  /**
+   * The frame's whole milliseconds (`(U32)(dt * 1000)`). `snapshot` is the latest one, at this frame's alpha: the bots' water
+   * rules (T-184) emit at the positions it interpolates.
+   */
+  const advance = (deltaMs: number, snapshot?: RenderSnapshot) => {
     applyExact(effectsParams.exactAdditive);
     // The exact accumulation sums the encoded colours as they are; the approximation follows its own lever.
     encodedAdditive.value = exactOn || effectsParams.encodedAdditive ? 1 : 0;
@@ -845,14 +884,19 @@ export const loadSingleCannonEffects = async ({
       return;
     }
 
+    if (snapshot !== undefined) {
+      playerWater.update(snapshot.entities, snapshot.alpha, ms);
+    }
     director.advance(ms);
     debris.advance(ms / 1000, ms);
     botDebris.advance(ms / 1000, ms);
     splashes.advance(ms);
     shakes.update(ms / 1000);
 
-    for (const layer of layers.values()) {
-      layer.rule.advance(ms);
+    for (const layer of layerList) {
+      if (layer.awake()) {
+        layer.rule.advance(ms);
+      }
     }
 
     for (const visual of projectileVisuals) {
@@ -1202,6 +1246,7 @@ export const loadSingleCannonEffects = async ({
     debris.clear();
     botDebris.clear();
     splashes.clear();
+    playerWater.clear();
     shakes.clear();
     flying.clear();
     control = undefined;

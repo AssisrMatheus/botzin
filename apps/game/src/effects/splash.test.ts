@@ -116,3 +116,26 @@ describe('the splash', () => {
     expect(perFrame).toBeLessThan(1);
   });
 });
+
+describe('a splash with its own datablock (T-184)', () => {
+  test('a PlayerSplash spawned into the pool begins the emitters of PlayerSplash, not the pool datablock', () => {
+    const begun: string[] = [];
+    const splashes = createSplashes({
+      block: BLOCK,
+      hooks: {
+        /** Records the emitter datablock a splash starts. */
+        begin: (emitter) => {
+          begun.push(emitter);
+
+          return 1;
+        },
+        /** No emission. */
+        emit: () => undefined
+      }
+    });
+
+    expect(splashes.spawn([0, 0, 0], SPLASHES.PlayerSplash.data)).toBe(true);
+    expect(begun).toEqual(['PlayerSplashEmitter', 'PlayerSplashMistEmitter']);
+    expect(splashes.live()).toBe(1);
+  });
+});

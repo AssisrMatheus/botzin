@@ -109,6 +109,7 @@ export const whiteTexture = () => {
 /** Creates the layer: `capacity` instances of one quad, the storage buffer and the mesh. */
 export const createParticleLayer = ({
   capacity,
+  lazy = false,
   map,
   name,
   oriented,
@@ -118,6 +119,8 @@ export const createParticleLayer = ({
   useInverseAlpha
 }: {
   readonly capacity: number;
+  /** A layer that is rarely used sleeps while it holds no particle: no advance, no record copy, until something emits (T-184). */
+  readonly lazy?: boolean;
   readonly map: Texture;
   readonly name: string;
   readonly oriented: boolean;
@@ -242,6 +245,7 @@ export const createParticleLayer = ({
 
   let cursor = 0;
   let drawn = 0;
+  let awake = !lazy;
 
   /** Starts a new emitter in the next slot (`new ParticleEmitter`); a full set reuses the oldest. */
   const begin = () => {
@@ -255,10 +259,16 @@ export const createParticleLayer = ({
 
   /** Copies the Rust records once; the vertex shader maps Torque `(x, y, z)` to scene `(x, z, -y)`. */
   const upload = () => {
+    if (!awake) {
+      return 0;
+    }
+
     const found = oriented ? rule.orientedRecords() : rule.records();
     const count = Math.min(capacity, Math.floor(found.length / stride));
 
     if (count === 0 && drawn === 0) {
+      awake = !lazy;
+
       return 0;
     }
 
@@ -288,6 +298,7 @@ export const createParticleLayer = ({
     cursor = 0;
     geometry.instanceCount = 0;
     drawn = 0;
+    awake = !lazy;
   };
 
   /** Frees the geometry, the material and the Rust emitters; the texture belongs to the loader. */
@@ -298,6 +309,8 @@ export const createParticleLayer = ({
   };
 
   return {
+    /** Whether the layer is advanced and uploaded (a lazy layer sleeps while empty). */
+    awake: () => awake,
     begin,
     /** How many particles the last upload drew. */
     count: () => drawn,
@@ -306,7 +319,11 @@ export const createParticleLayer = ({
     prime,
     reset,
     rule,
-    upload
+    upload,
+    /** Wakes a lazy layer: something emitted into it. */
+    wake: () => {
+      awake = true;
+    }
   };
 };
 

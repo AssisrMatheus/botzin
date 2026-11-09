@@ -20,7 +20,7 @@ import type { SplashBlock } from './datablocks.ts';
 import type { Vector } from './explosion-director.ts';
 
 /** The most splashes alive at once (a port-only pool rule). */
-export const MAX_SPLASHES = 2;
+export const MAX_SPLASHES = 4;
 
 /** The most rings of one splash alive at once: `ejectionFreq * (lifetime + ringLifetime)` rounded up, plus one. */
 export const MAX_RINGS = 12;
@@ -47,6 +47,8 @@ export type SplashHooks = {
 
 type Ring = {
   active: boolean;
+  /** The datablock of the splash that made the ring (`MAX_POINTS` bounds its segments). */
+  block: SplashBlock['data'];
   /** Colour at the ring's age, red, green, blue, alpha. */
   color: [number, number, number, number];
   elapsed: number;
@@ -57,6 +59,8 @@ type Ring = {
 
 type Splash = {
   active: boolean;
+  /** The splash's datablock (`mDataBlock`): a projectile's `WeaponSplash1` or a player's `PlayerSplash`. */
+  block: SplashBlock['data'];
   currentMs: number;
   dead: boolean;
   elapsedSeconds: number;
@@ -79,6 +83,7 @@ export const createSplashes = ({
   const count = block.numSegments + 1;
   const pool: Splash[] = Array.from({ length: MAX_SPLASHES }, () => ({
     active: false,
+    block,
     currentMs: 0,
     dead: false,
     elapsedSeconds: 0,
@@ -86,6 +91,7 @@ export const createSplashes = ({
     position: [0, 0, 0],
     rings: Array.from({ length: MAX_RINGS }, () => ({
       active: false,
+      block,
       color: [1, 1, 1, 1],
       elapsed: 0,
       lifetime: 1,
@@ -106,7 +112,11 @@ export const createSplashes = ({
       return;
     }
 
+    const { block } = splash;
+    const count = block.numSegments + 1;
+
     ring.active = true;
+    ring.block = block;
     ring.elapsed = 0;
     ring.lifetime = block.ringLifetime;
     ring.color = [...(block.colors[0] ?? [1, 1, 1, 1])] as Ring['color'];
@@ -139,6 +149,9 @@ export const createSplashes = ({
 
   /** `updateRing`. */
   const stepRing = (splash: Splash, ring: Ring, dt: number) => {
+    const { block } = splash;
+    const count = block.numSegments + 1;
+
     for (let index = 0; index < count; index += 1) {
       const at = index * POINT_FLOATS;
       let vx = ring.points[at + 3] ?? 0;
@@ -167,6 +180,7 @@ export const createSplashes = ({
 
   /** `updateColor`: the ring's colour key at its age. */
   const colour = (ring: Ring) => {
+    const { block } = ring;
     const t = ring.elapsed / ring.lifetime;
 
     for (let key = 1; key < block.times.length; key += 1) {
@@ -188,8 +202,15 @@ export const createSplashes = ({
     }
   };
 
-  /** A splash begins at `position` (`Splash::setInitialState`, `onAdd`). */
-  const spawn = (position: Vector) => {
+  /**
+   * A splash begins at `position` (`Splash::setInitialState`, `onAdd`) with the datablock `data` (the pool's own when omitted;
+   * a player's is `PlayerSplash`, T-184). A datablock of more than `MAX_POINTS - 1` segments is refused.
+   */
+  const spawn = (position: Vector, data: SplashBlock['data'] = block) => {
+    if (data.numSegments + 1 > MAX_POINTS) {
+      return false;
+    }
+
     const splash = pool.find((candidate) => !candidate.active);
 
     if (splash === undefined) {
@@ -197,21 +218,22 @@ export const createSplashes = ({
     }
 
     splash.active = true;
+    splash.block = data;
     splash.dead = false;
     splash.currentMs = 0;
     splash.elapsedSeconds = 0;
-    splash.endingMs = block.lifetimeMs;
+    splash.endingMs = data.lifetimeMs;
     splash.position[0] = position[0];
     splash.position[1] = position[1];
     splash.position[2] = position[2];
-    splash.sinceRing = 1 / block.ejectionFreq;
-    splash.velocity = block.velocity;
+    splash.sinceRing = 1 / data.ejectionFreq;
+    splash.velocity = data.velocity;
     for (const ring of splash.rings) {
       ring.active = false;
     }
     slots.set(
       splash,
-      block.emitters.map((name) => hooks.begin(name))
+      data.emitters.map((name) => hooks.begin(name))
     );
 
     return true;
@@ -230,6 +252,8 @@ export const createSplashes = ({
       tickMs -= 32;
       for (const splash of pool) {
         if (splash.active) {
+          const { block } = splash;
+
           splash.currentMs += 32;
           splash.dead ||= splash.currentMs >= splash.endingMs;
           if (splash.currentMs >= splash.endingMs + block.ringLifetime * 1000) {
@@ -243,6 +267,8 @@ export const createSplashes = ({
       if (!splash.active) {
         continue;
       }
+
+      const { block } = splash;
 
       splash.elapsedSeconds += dt;
       splash.velocity += block.acceleration * dt;
@@ -300,8 +326,11 @@ export const createSplashes = ({
     colours: Float32Array
   ) => {
     const at = vertex * 3;
+    const block = ring?.block ?? top?.block;
+    const count = (block?.numSegments ?? 0) + 1;
 
     if (
+      block === undefined ||
       ring === undefined ||
       top === undefined ||
       bottom === undefined ||

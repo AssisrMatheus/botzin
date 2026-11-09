@@ -146,6 +146,131 @@ export type SplashBlock = {
 };
 
 export const PARTICLES = {
+  PlayerBubbleParticle: {
+    cite: 'script:base/server/player.cs:330',
+    data: {
+      colors: [
+        [0.7, 0.8, 1, 0.4],
+        [0.7, 0.8, 1, 0.4],
+        [0.7, 0.8, 1, 0],
+        [1, 1, 1, 1]
+      ],
+      constantAcceleration: 0,
+      dragCoefficient: 0,
+      gravityCoefficient: -0.5,
+      inheritedVelFactor: 0,
+      lifetimeMs: 400,
+      lifetimeVarianceMs: 100,
+      sizes: [0.1, 0.3, 0.3, 1],
+      spinRandomMax: 0,
+      spinRandomMin: 0,
+      spinSpeed: 0,
+      times: [0, 0.5, 1, 2],
+      windCoefficient: 1
+    },
+    texture: 'splash',
+    useInverseAlpha: false
+  },
+  PlayerFoamDropletsParticle: {
+    cite: 'script:base/server/player.cs:396',
+    data: {
+      colors: [
+        [0.7, 0.8, 1, 1],
+        [0.7, 0.8, 1, 0.5],
+        [0.7, 0.8, 1, 0],
+        [1, 1, 1, 1]
+      ],
+      constantAcceleration: 0,
+      dragCoefficient: 1,
+      gravityCoefficient: 0.2,
+      inheritedVelFactor: 0.2,
+      lifetimeMs: 600,
+      lifetimeVarianceMs: 0,
+      sizes: [0.8, 0.3, 0, 1],
+      spinRandomMax: 0,
+      spinRandomMin: 0,
+      spinSpeed: 0,
+      times: [0, 0.5, 1, 2],
+      windCoefficient: 1
+    },
+    texture: 'splash',
+    useInverseAlpha: false
+  },
+  PlayerFoamParticle: {
+    cite: 'script:base/server/player.cs:362',
+    data: {
+      colors: [
+        [0.7, 0.8, 1, 0.2],
+        [0.7, 0.8, 1, 0.2],
+        [0.7, 0.8, 1, 0],
+        [1, 1, 1, 1]
+      ],
+      constantAcceleration: 0,
+      dragCoefficient: 2,
+      gravityCoefficient: -0.05,
+      inheritedVelFactor: 0,
+      lifetimeMs: 400,
+      lifetimeVarianceMs: 100,
+      sizes: [0.2, 0.4, 1.6, 1],
+      spinRandomMax: 500,
+      spinRandomMin: -90,
+      spinSpeed: 0,
+      times: [0, 0.5, 1, 2],
+      windCoefficient: 1
+    },
+    texture: 'splash',
+    useInverseAlpha: false
+  },
+  PlayerSplashMist: {
+    cite: 'script:base/server/player.cs:295',
+    data: {
+      colors: [
+        [0.7, 0.8, 1, 1],
+        [0.7, 0.8, 1, 0.5],
+        [0.7, 0.8, 1, 0],
+        [1, 1, 1, 1]
+      ],
+      constantAcceleration: 0,
+      dragCoefficient: 2,
+      gravityCoefficient: -0.05,
+      inheritedVelFactor: 0,
+      lifetimeMs: 400,
+      lifetimeVarianceMs: 100,
+      sizes: [0.5, 0.5, 0.8, 1],
+      spinRandomMax: 500,
+      spinRandomMin: -90,
+      spinSpeed: 0,
+      times: [0, 0.5, 1, 2],
+      windCoefficient: 1
+    },
+    texture: 'splash',
+    useInverseAlpha: false
+  },
+  PlayerSplashParticle: {
+    cite: 'script:base/server/player.cs:428',
+    data: {
+      colors: [
+        [0.7, 0.8, 1, 1],
+        [0.7, 0.8, 1, 0.5],
+        [0.7, 0.8, 1, 0],
+        [1, 1, 1, 1]
+      ],
+      constantAcceleration: 0,
+      dragCoefficient: 1,
+      gravityCoefficient: 0.2,
+      inheritedVelFactor: 0.2,
+      lifetimeMs: 600,
+      lifetimeVarianceMs: 0,
+      sizes: [0.5, 0.5, 0.5, 1],
+      spinRandomMax: 0,
+      spinRandomMin: 0,
+      spinSpeed: 0,
+      times: [0, 0.5, 1, 2],
+      windCoefficient: 1
+    },
+    texture: null,
+    useInverseAlpha: false
+  },
   WeaponBoltParticle5: {
     cite: 'script:base/server/fxdata.cs:366',
     data: {
@@ -549,6 +674,101 @@ export const PARTICLES = {
 } as const satisfies Record<string, ParticleBlock>;
 
 export const EMITTERS = {
+  PlayerBubbleEmitter: {
+    cite: 'script:base/server/player.cs:349',
+    data: {
+      ejectionOffset: 0.5,
+      ejectionPeriodMs: 1,
+      ejectionVelocity: 2,
+      lifetimeMs: 0,
+      lifetimeVarianceMs: 0,
+      overrideAdvance: false,
+      periodVarianceMs: 0,
+      phiReferenceVel: 0,
+      phiVariance: 360,
+      thetaMax: 80,
+      thetaMin: 0,
+      velocityVariance: 0.5
+    },
+    orientParticles: false,
+    particles: 'PlayerBubbleParticle'
+  },
+  PlayerFoamDropletsEmitter: {
+    cite: 'script:base/server/player.cs:414',
+    data: {
+      ejectionOffset: 0,
+      ejectionPeriodMs: 7,
+      ejectionVelocity: 2,
+      lifetimeMs: 0,
+      lifetimeVarianceMs: 0,
+      overrideAdvance: false,
+      periodVarianceMs: 0,
+      phiReferenceVel: 0,
+      phiVariance: 360,
+      thetaMax: 80,
+      thetaMin: 60,
+      velocityVariance: 1
+    },
+    orientParticles: true,
+    particles: 'PlayerFoamDropletsParticle'
+  },
+  PlayerFoamEmitter: {
+    cite: 'script:base/server/player.cs:383',
+    data: {
+      ejectionOffset: 0,
+      ejectionPeriodMs: 10,
+      ejectionVelocity: 3,
+      lifetimeMs: 0,
+      lifetimeVarianceMs: 0,
+      overrideAdvance: false,
+      periodVarianceMs: 0,
+      phiReferenceVel: 0,
+      phiVariance: 360,
+      thetaMax: 85,
+      thetaMin: 85,
+      velocityVariance: 1
+    },
+    orientParticles: false,
+    particles: 'PlayerFoamParticle'
+  },
+  PlayerSplashEmitter: {
+    cite: 'script:base/server/player.cs:445',
+    data: {
+      ejectionOffset: 0,
+      ejectionPeriodMs: 1,
+      ejectionVelocity: 3,
+      lifetimeMs: 100,
+      lifetimeVarianceMs: 0,
+      overrideAdvance: false,
+      periodVarianceMs: 0,
+      phiReferenceVel: 0,
+      phiVariance: 360,
+      thetaMax: 80,
+      thetaMin: 60,
+      velocityVariance: 1
+    },
+    orientParticles: true,
+    particles: 'PlayerSplashParticle'
+  },
+  PlayerSplashMistEmitter: {
+    cite: 'script:base/server/player.cs:316',
+    data: {
+      ejectionOffset: 0,
+      ejectionPeriodMs: 5,
+      ejectionVelocity: 3,
+      lifetimeMs: 250,
+      lifetimeVarianceMs: 0,
+      overrideAdvance: false,
+      periodVarianceMs: 0,
+      phiReferenceVel: 0,
+      phiVariance: 360,
+      thetaMax: 85,
+      thetaMin: 85,
+      velocityVariance: 2
+    },
+    orientParticles: false,
+    particles: 'PlayerSplashMist'
+  },
   WeaponBoltBubbleEmitter1: {
     cite: 'script:base/server/fxdata.cs:596',
     data: {
@@ -1491,6 +1711,33 @@ export const DEBRIS_SHAPE_DIRS = {
 } as const satisfies Record<keyof typeof DEBRIS, string>;
 
 export const SPLASHES = {
+  PlayerSplash: {
+    cite: 'script:base/server/player.cs:460',
+    data: {
+      acceleration: -3,
+      colors: [
+        [0.7, 0.8, 1, 0],
+        [0.7, 0.8, 1, 0.3],
+        [0.7, 0.8, 1, 0.7],
+        [0.7, 0.8, 1, 0]
+      ],
+      delayMs: 0,
+      ejectionAngle: 40,
+      ejectionFreq: 15,
+      emitters: ['PlayerSplashEmitter', 'PlayerSplashMistEmitter'],
+      height: 0,
+      lifetimeMs: 300,
+      numSegments: 15,
+      ringLifetime: 0.5,
+      startRadius: 0,
+      texFactor: 3,
+      texture: 'splash',
+      texWrap: 5,
+      times: [0, 0.4, 0.8, 1],
+      velocity: 4,
+      width: 4
+    }
+  },
   WeaponSplash1: {
     cite: 'script:base/server/fxdata.cs:160',
     data: {

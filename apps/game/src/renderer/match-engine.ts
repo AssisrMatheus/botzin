@@ -137,6 +137,7 @@ import {
   createTrajectoryAid,
   effectiveCeiling
 } from './trajectory-aid.ts';
+import { createUnderwaterSync } from './underwater-filter.ts';
 import { animationSeconds } from './water-clock.ts';
 import { createWebGpuRenderer } from './webgpu.ts';
 import { createWindArrow, type WindArrow } from './wind-arrow.ts';
@@ -1597,6 +1598,16 @@ export const createMatchEngine = async ({
     return flareView;
   };
 
+  /** The underwater camera filter stage: the pipeline is touched only when the eye enters or leaves the water. */
+  const underwaterFilter = createUnderwaterSync(pipeline);
+  /**
+   *
+   */
+  /** Called every frame after the water has placed the eye. */
+  const syncUnderwaterFilter = () => {
+    underwaterFilter.sync(environment.eyeSubmerged());
+  };
+
   /** Draws the latest snapshot: place the objects, frame the camera, scale the labels, render. */
   const draw = (snapshot: RenderSnapshot) => {
     place(snapshot);
@@ -1611,6 +1622,7 @@ export const createMatchEngine = async ({
     statics.update(camera, DETAIL_VIEWPORT_WIDTH, detailHeight);
     sceneObjects.update(clockSeconds, sceneView());
     environment.follow(camera.position, clockSeconds);
+    syncUnderwaterFilter();
     labels.update(camera, viewport.deviceHeight);
     plates.update(camera, viewport.deviceWidth, viewport.deviceHeight);
     pipeline.render();
@@ -1708,7 +1720,7 @@ export const createMatchEngine = async ({
         mixer?.update(delta / 1000);
       }
 
-      effects?.advance(delta);
+      effects?.advance(delta, latest);
     }
 
     if (debugPerformance) {
@@ -2311,7 +2323,7 @@ export const createMatchEngine = async ({
         for (let left = milliseconds; left > 0; left -= MAX_FRAME_MS) {
           advance(Math.min(left, MAX_FRAME_MS));
           // The effects age with the same slices, as a frame would age them (T-150).
-          effects?.advance(Math.min(left, MAX_FRAME_MS));
+          effects?.advance(Math.min(left, MAX_FRAME_MS), latest);
         }
 
         // No draw here: the animation loop draws the latest snapshot on the next frame (a test that steps thousands of
@@ -2379,6 +2391,7 @@ export const createMatchEngine = async ({
         // The blimp and the panels' clips are functions of the clock too (T-110), so the same clock gives the same frame.
         sceneObjects.update(clockSeconds, sceneView());
         environment.follow(camera.position, clockSeconds);
+        syncUnderwaterFilter();
         labels.update(camera, viewport.deviceHeight);
         plates.update(camera, viewport.deviceWidth, viewport.deviceHeight);
 

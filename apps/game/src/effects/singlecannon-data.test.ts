@@ -38,6 +38,9 @@ const fx = present ? readFileSync(join(SERVER, 'fxdata.cs'), 'utf8') : '';
 const cannon = present
   ? readFileSync(join(SERVER, 'weapons/singlecannon.cs'), 'utf8')
   : '';
+/** The script file a particle or emitter block is cited to: the bot's water ones (T-184) are `player.cs`, the rest `fxdata.cs`. */
+const fileOf = (cite: string) =>
+  cite.startsWith('script:base/server/player.cs') ? 'player.cs' : 'fxdata.cs';
 /** The text of a script under the decompiled server folder, or none when they are absent. */
 const scriptText = (file: string) =>
   present ? readFileSync(join(SERVER, file), 'utf8') : '';
@@ -68,7 +71,11 @@ const num = (value: string | undefined, fallback: number) =>
 describe.skipIf(!present)('the particle datablocks equal fxdata.cs', () => {
   for (const [name, block] of Object.entries<ParticleBlock>(PARTICLES)) {
     test(name, () => {
-      const { found, line } = fields(fx, 'ParticleData', name);
+      const { found, line } = fields(
+        scriptText(fileOf(block.cite)),
+        'ParticleData',
+        name
+      );
       const data = block.data;
       /** The datablock's `key["i"]` fields, by index. */
       const keyed = (key: string, count: number) =>
@@ -76,7 +83,9 @@ describe.skipIf(!present)('the particle datablocks equal fxdata.cs', () => {
           found.get(`${key}["${String(index)}"]`)
         );
 
-      expect(block.cite).toBe(`script:base/server/fxdata.cs:${String(line)}`);
+      expect(block.cite).toBe(
+        `script:base/server/${fileOf(block.cite)}:${String(line)}`
+      );
       expect(data.colors as readonly (readonly number[])[]).toEqual(
         keyed('colors', 4).map((value) => list(value, [1, 1, 1, 1]))
       );
@@ -114,10 +123,16 @@ describe.skipIf(!present)('the particle datablocks equal fxdata.cs', () => {
 describe.skipIf(!present)('the emitter datablocks equal fxdata.cs', () => {
   for (const [name, block] of Object.entries<EmitterBlock>(EMITTERS)) {
     test(name, () => {
-      const { found, line } = fields(fx, 'ParticleEmitterData', name);
+      const { found, line } = fields(
+        scriptText(fileOf(block.cite)),
+        'ParticleEmitterData',
+        name
+      );
       const data = block.data;
 
-      expect(block.cite).toBe(`script:base/server/fxdata.cs:${String(line)}`);
+      expect(block.cite).toBe(
+        `script:base/server/${fileOf(block.cite)}:${String(line)}`
+      );
       expect(data.ejectionOffset).toBe(num(found.get('ejectionOffset'), 0));
       expect(data.ejectionPeriodMs).toBe(
         num(found.get('ejectionPeriodMS'), 100)
