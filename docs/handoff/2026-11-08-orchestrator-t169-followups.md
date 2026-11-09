@@ -74,7 +74,7 @@ with the exact gaps.
   because both touch `match-engine.ts`. The green circles are the trajectory aid (T-156), not stray markers.
 - **T-173 (care packages drop between almost every turn, owner report):** not started. It waits for T-170 because
   both touch `packages/sim/src/field_items.rs`.
-- **T-174 (jump physics and movement speed, owner report):** not started. Validate every Player value and the jump
+- **T-174 (jump physics, jump speed and movement speed, owner report):** not started. Validate every Player value and the jump
   path from the code and a capture; the jump path was never traced (`research/sim-core.md`). It writes
   `packages/sim`, so it runs after T-170 and not beside T-173.
 
