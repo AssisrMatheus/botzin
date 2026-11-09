@@ -340,6 +340,49 @@ describe('the camera over one shot (T-167)', () => {
     rig.route(target, { pitch: 0.1, yaw: 0 }, false);
     expect(rig.orbit.elevation).toBeCloseTo(-0.7);
   });
+
+  test('the orbit angles interpolate between ticks and cut at a new orbit (T-182)', () => {
+    const rig = createCameraRig(params);
+    const a = {
+      id: 4,
+      kind: 'other',
+      pitch: 0,
+      start: { elevation: -0.6, yaw: 1.2 }
+    } as const;
+
+    rig.route(a, { pitch: 0, yaw: 0 }, false);
+    // A cut: every alpha gives the start angles, no sweep from the old (zero) angles.
+    expect(rig.orbitYaw(0)).toBe(1.2);
+    expect(rig.orbitYaw(0.5)).toBe(1.2);
+    expect(rig.orbitElevation(0.5)).toBe(-0.6);
+
+    rig.route(a, { pitch: 0.2, yaw: -0.4 }, false);
+    expect(rig.orbitYaw(0)).toBeCloseTo(1.2);
+    expect(rig.orbitYaw(0.5)).toBeCloseTo(1.4);
+    expect(rig.orbitYaw(1)).toBeCloseTo(1.6);
+    expect(rig.orbitElevation(0.5)).toBeCloseTo(-0.7);
+
+    // The angles are never wrapped, so a step across 2 pi is a plain lerp of the stored values.
+    rig.route(
+      { ...a, id: 5, start: { elevation: 0, yaw: 6.2 } },
+      { pitch: 0, yaw: 0 },
+      false
+    );
+    rig.route(
+      { ...a, id: 5, start: { elevation: 0, yaw: 6.2 } },
+      { pitch: 0, yaw: 0.4 },
+      false
+    );
+    expect(rig.orbitYaw(0.5)).toBeCloseTo(6.0);
+
+    // Another target: cut again.
+    rig.route(
+      { ...a, id: 6, start: { elevation: 0.3, yaw: 2 } },
+      { pitch: 0, yaw: 0 },
+      false
+    );
+    expect(rig.orbitYaw(0.5)).toBe(2);
+  });
 });
 
 describe('the bot and item orbits (T-170)', () => {

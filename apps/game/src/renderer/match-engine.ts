@@ -1487,8 +1487,8 @@ export const createMatchEngine = async ({
       centerTorque[0] = director.center[0];
       centerTorque[1] = director.center[1];
       centerTorque[2] = director.center[2];
-      orbitInput.elevation = rig.orbit.elevation;
-      orbitInput.yaw = rig.orbit.yaw;
+      orbitInput.elevation = rig.orbitElevation(snapshot.alpha);
+      orbitInput.yaw = rig.orbitYaw(snapshot.alpha);
       // `max - min` of the orbited object's datablock: the bot (player.cs:586), an item (item.cs:182), the projectile.
       orbitInput.distance =
         target.mode === 'botOrbit'

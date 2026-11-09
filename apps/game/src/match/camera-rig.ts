@@ -307,6 +307,9 @@ export const createCameraRig = (params: CameraParams) => {
   // The head, in the port's signs: `headYaw` counter-clockwise from the body, `elevation` up (`Player+0x83c`, `+0x840`).
   const head = { elevation: 0, prevElevation: 0, prevYaw: 0, yaw: 0 };
   const orbit = { elevation: 0, yaw: 0 };
+  // The orbit angles of the tick before, so a frame between two ticks draws a smooth turn (T-182). Kept apart from
+  // `orbit`, which stays the plain state the debug seam copies.
+  const orbitPrev = { elevation: 0, yaw: 0 };
   // `Camera+0x7b4`: ticks since the mouse last moved the orbit, `0x9c` at `setOrbitMode` (`bin:0x47b3e3`).
   let idle = 0;
   let controlled: null | number = null;
@@ -328,6 +331,9 @@ export const createCameraRig = (params: CameraParams) => {
     freeLook: boolean
   ) => {
     if (target.kind === 'other') {
+      orbitPrev.yaw = orbit.yaw;
+      orbitPrev.elevation = orbit.elevation;
+
       if (orbiting !== target.id) {
         orbiting = target.id;
         // `setOrbitMode` ends with the follow at factor 1.0 (`bin:0x47b30d`): the camera starts at the object's rotation
@@ -335,6 +341,9 @@ export const createCameraRig = (params: CameraParams) => {
         orbit.yaw = target.start?.yaw ?? 0;
         orbit.elevation = target.start?.elevation ?? 0;
         idle = params.orbitFollowIdleTicks;
+        // A cut: the new orbit does not blend from the old angles.
+        orbitPrev.yaw = orbit.yaw;
+        orbitPrev.elevation = orbit.elevation;
       }
 
       // `Camera::processTick` (`bin:0x47aac0`): the deltas add to `mRot` (pitch clamped to +-1.3962, `bin:0x47ab39`);
@@ -408,6 +417,15 @@ export const createCameraRig = (params: CameraParams) => {
       head.prevYaw + (head.yaw - head.prevYaw) * alpha,
     /** The orbit camera's angles. */
     orbit,
+    /**
+     * The orbit's elevation at tick fraction `alpha` (T-182). The angles are never wrapped (`route` only adds deltas and
+     * lerps toward the start angle), so a plain lerp is the shortest path.
+     */
+    orbitElevation: (alpha: number) =>
+      orbitPrev.elevation + (orbit.elevation - orbitPrev.elevation) * alpha,
+    /** The orbit's yaw at tick fraction `alpha` (T-182). */
+    orbitYaw: (alpha: number) =>
+      orbitPrev.yaw + (orbit.yaw - orbitPrev.yaw) * alpha,
     /** The third-person fraction (`mCameraPos`). */
     pos: () => pos,
     route
