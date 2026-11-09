@@ -19,6 +19,9 @@ export type ClientScoreView = {
   readonly team: number;
 };
 
+/** How damage was dealt (`DamageKind` of the state schema, camelCase). */
+export type DamageKind = 'direct' | 'environment' | 'impact' | 'radius';
+
 /** Entity kinds the MVP draws. */
 export type EntityKind = 'bot' | 'item' | 'projectile';
 
@@ -69,6 +72,13 @@ export type GameEvent =
       readonly position: Vec3;
     }
   | {
+      /** `Player::playGrAnimation` ran for a living bot (`player.cs:1401`): `PlayerGR<number>` plays on it (T-179). */
+      readonly botId: number;
+      readonly kind: 'gestureStarted';
+      /** The gesture, 1 to 10. */
+      readonly number: number;
+    }
+  | {
       /** `Weapon::onUse` mounted a weapon that was not mounted (`weapon.cs:51-53`). */
       readonly botId: number;
       readonly kind: 'weaponEquipped';
@@ -77,6 +87,8 @@ export type GameEvent =
   | {
       readonly amount: number;
       readonly botId: number;
+      /** How it was dealt (`lastDmg[type]`'s sub-type: `radius` for an explosion; T-180). */
+      readonly damageKind: DamageKind;
       readonly damageType: string;
       readonly kind: 'damaged';
     }
@@ -84,6 +96,8 @@ export type GameEvent =
       readonly botId: number;
       readonly killerClient: null | number;
       readonly kind: 'killed';
+      /** The client that owned the bot (T-180), null when unknown. */
+      readonly victimClient: null | number;
     }
   | {
       readonly botId: number;

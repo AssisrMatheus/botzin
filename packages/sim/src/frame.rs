@@ -74,7 +74,7 @@
 //! |      8 | `u8`      | kind ([`event_code`]) |
 //! |      9 | `u8`      | `confirmed` (0 or 1) |
 //! |     10 | `u8`      | `clientId` (turnStarted), `killerClient` (killed, [`NONE_U8`] for none), `speed` (windChanged), `winnerTeam` (gameOver) |
-//! |     11 | `u8`      | reserved, 0 |
+//! |     11 | `u8`      | `kind` (damaged: 0 direct, 1 radius, 2 impact, 3 environment), `victimClient` (killed, [`NONE_U8`] for none), else 0 (T-180) |
 //! |     12 | `u32`     | `botId`, or `turnNum` (turnStarted) |
 //! |     16 | `u32`     | `turnTimeMs` (turnStarted) |
 //! |     20 | `f32`     | `amount` (damaged) |
@@ -84,7 +84,7 @@
 //! |     52 | `u32`     | string length |
 
 use botzin_game_schema::snapshot::{EventView, GameEvent, HudView, RenderSnapshot};
-use botzin_game_schema::state::TurnPhase;
+use botzin_game_schema::state::{DamageKind, TurnPhase};
 
 /// First four bytes: `B Z F R`, read as a little-endian `u32`.
 pub const MAGIC: u32 = u32::from_le_bytes(*b"BZFR");
@@ -112,6 +112,17 @@ pub struct FrameError(pub &'static str);
 /// Converts a length or count to the layout's integer, naming the field when it does not fit.
 fn fit<T: TryFrom<usize>>(value: usize, what: &'static str) -> Result<T, FrameError> {
     T::try_from(value).map_err(|_| FrameError(what))
+}
+
+/// The byte code of a damage kind: its declaration order.
+#[must_use]
+pub const fn damage_kind_code(kind: DamageKind) -> u8 {
+    match kind {
+        DamageKind::Direct => 0,
+        DamageKind::Radius => 1,
+        DamageKind::Impact => 2,
+        DamageKind::Environment => 3,
+    }
 }
 
 /// The byte code of a turn phase: its declaration order, the order of the shell's `TURN_PHASES`.
@@ -143,6 +154,7 @@ pub const fn event_code(event: &GameEvent) -> u8 {
         GameEvent::Spawned { .. } => 8,
         GameEvent::WindChanged { .. } => 9,
         GameEvent::GameOver { .. } => 10,
+        GameEvent::GestureStarted { .. } => 11,
     }
 }
 
@@ -222,6 +234,7 @@ fn put_event(out: &mut Vec<u8>, pool: &mut Vec<u8>, view: &EventView) -> Result<
     let mut amount = 0.0_f32;
     let mut position = [0.0_f32; 3];
     let mut normal = [0.0_f32; 3];
+    let mut extra = 0_u8;
     let mut text = "";
 
     match &view.event {
@@ -254,17 +267,21 @@ fn put_event(out: &mut Vec<u8>, pool: &mut Vec<u8>, view: &EventView) -> Result<
             bot_id,
             amount: applied,
             damage_type,
+            damage_kind,
         } => {
             first = *bot_id;
             amount = *applied;
             text = damage_type;
+            extra = damage_kind_code(*damage_kind);
         }
         GameEvent::Killed {
             bot_id,
             killer_client,
+            victim_client,
         } => {
             first = *bot_id;
             small = killer_client.unwrap_or(NONE_U8);
+            extra = victim_client.unwrap_or(NONE_U8);
         }
         GameEvent::Spawned {
             bot_id,
@@ -275,11 +292,20 @@ fn put_event(out: &mut Vec<u8>, pool: &mut Vec<u8>, view: &EventView) -> Result<
         }
         GameEvent::WindChanged { speed } => small = *speed,
         GameEvent::GameOver { winner_team } => small = *winner_team,
+        GameEvent::GestureStarted { bot_id, number } => {
+            first = *bot_id;
+            small = *number;
+        }
     }
 
     put_u32(out, view.id);
     put_u32(out, view.tick);
-    out.extend_from_slice(&[event_code(&view.event), u8::from(view.confirmed), small, 0]);
+    out.extend_from_slice(&[
+        event_code(&view.event),
+        u8::from(view.confirmed),
+        small,
+        extra,
+    ]);
     put_u32(out, first);
     put_u32(out, second);
     put_f32(out, amount);

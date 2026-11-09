@@ -28,6 +28,9 @@ export const createChatStore = () => {
   let state: ChatState = { lines: [], open: null };
   const listeners = new Set<() => void>();
   const senders = new Set<(message: ChatSend) => void>();
+  // The server's flood protection (`message.cs:19-47`): a returned text is the server's reply to the sender and the
+  // message goes nowhere (T-180); null lets it through.
+  let guard: ((message: ChatSend) => null | string) | undefined;
   // The match the log was seeded for: `PlayGui::onWake` pushes `MainChatHud` at every match start, and the lobby's
   // server messages (welcome, started) are the first lines of it.
   let seeded = false;
@@ -103,14 +106,30 @@ export const createChatStore = () => {
       const team = state.open?.team ?? false;
 
       if (text !== null) {
-        for (const sender of senders) {
-          sender({ team, text });
-        }
+        const refusal = guard?.({ team, text }) ?? null;
 
-        push(chatMessage(localName, text, team));
+        if (refusal === null) {
+          for (const sender of senders) {
+            sender({ team, text });
+          }
+
+          push(chatMessage(localName, text, team));
+        } else {
+          push(refusal);
+        }
       }
 
       set({ ...state, open: null });
+    },
+    /** Installs the flood guard that vets each typed message; returns the remover. */
+    setGuard: (next: (message: ChatSend) => null | string) => {
+      guard = next;
+
+      return () => {
+        if (guard === next) {
+          guard = undefined;
+        }
+      };
     },
     /** Subscribes a listener; returns the remover. */
     subscribe: (listener: () => void) => {

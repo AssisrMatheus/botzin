@@ -318,7 +318,7 @@ describe('createMatchAudio', () => {
     audio.handleTick(
       report(
         [
-          { botId: 2, killerClient: 0, kind: 'killed' },
+          { botId: 2, killerClient: 0, kind: 'killed', victimClient: 1 },
           { kind: 'clockWarning' }
         ],
         1,
@@ -353,7 +353,13 @@ describe('createMatchAudio', () => {
     audio.handleTick(
       report(
         [
-          { amount: 20, botId: 1, damageType: 'x', kind: 'damaged' },
+          {
+            amount: 20,
+            botId: 1,
+            damageKind: 'direct',
+            damageType: 'x',
+            kind: 'damaged'
+          },
           { clientId: 0, kind: 'turnStarted', turnNum: 2, turnTimeMs: 1 },
           { botId: 1, kind: 'shotFired', weaponId: 'SingleCannon' }
         ],

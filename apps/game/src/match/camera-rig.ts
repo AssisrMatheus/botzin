@@ -251,9 +251,15 @@ export const createCameraDirector = () => {
     },
     /**
      * The mode for what the snapshot follows (`projectileId` is `-1` when it follows a bot; `itemId` is the item
-     * `endTurn` spawned, `-1` for none).
+     * `endTurn` spawned, `-1` for none). `waiting` is a local client that does not hold the turn: before the shot it
+     * orbits the acting bot instead of chasing it.
      */
-    update: (projectileId: number, phase: string, itemId = -1): CameraMode => {
+    update: (
+      projectileId: number,
+      phase: string,
+      itemId = -1,
+      waiting = false
+    ): CameraMode => {
       if (projectileId >= 0) {
         mode = 'object';
         heldId = projectileId;
@@ -282,6 +288,13 @@ export const createCameraDirector = () => {
       } else {
         mode = 'bot';
         heldId = -1;
+      }
+
+      // A client that does not hold the turn never gets the chase camera: its control object is the camera, which
+      // `controlObject` puts in orbit mode 2 on the acting bot at `nextTurn` (`game.cs:1040-1062`, `focusOnObject`
+      // `game.cs:850-856`; `docs/research/waiting-player.md` section 1, T-178).
+      if (waiting && mode === 'bot') {
+        mode = 'botOrbit';
       }
 
       return mode;

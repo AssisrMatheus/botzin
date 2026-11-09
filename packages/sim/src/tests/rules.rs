@@ -62,12 +62,14 @@ fn score_table_enemy_kill() {
         GameEvent::Killed {
             bot_id,
             killer_client,
-        } => Some((*bot_id, *killer_client)),
+            victim_client,
+        } => Some((*bot_id, *killer_client, *victim_client)),
         _ => None,
     });
 
     assert_eq!(killed.len(), 1);
     assert_eq!(killed[0].1.1, Some(0));
+    assert_eq!(killed[0].1.2, Some(1));
 }
 
 #[test]

@@ -15,6 +15,26 @@ pub(crate) const MAX_PLAYERS_PER_CLIENT: usize = 10;
 /// per tick, and the tray has ten slots at most (`maxTray`), so 255 is never a tray slot.
 pub const TAB_PLAYERS_SLOT: u8 = u8::MAX;
 
+/// The first `equip_slot` value that stands for `serverCmdPlayGr` instead of an `EquipItem` slot: gesture `n` (1 to
+/// [`GESTURE_COUNT`]) travels as `GESTURE_SLOT_BASE + n`. The original sends it as a separate network command
+/// (`script:base/client/default.bind.cs:609-618 "commandToServer('playGr',\"01\")"`, `ctrl 1`..`ctrl 0`); the input wire
+/// carries one command byte per tick, like [`TAB_PLAYERS_SLOT`], so a tray slot (0..9) and a gesture never share a tick.
+/// The range 235..=244 stays clear of the tray, of [`TAB_PLAYERS_SLOT`] and of 254, which tests use as an out-of-range tray slot (T-179).
+pub const GESTURE_SLOT_BASE: u8 = 234;
+
+/// How many gestures the binds send: `ctrl 1`..`ctrl 0` is 1 to 10 (`default.bind.cs:609-618`).
+pub const GESTURE_COUNT: u8 = 10;
+
+/// The gesture number an `equip_slot` stands for, or `None` for any other value.
+#[must_use]
+pub const fn gesture_of(slot: u8) -> Option<u8> {
+    if slot > GESTURE_SLOT_BASE && slot <= GESTURE_SLOT_BASE + GESTURE_COUNT {
+        Some(slot - GESTURE_SLOT_BASE)
+    } else {
+        None
+    }
+}
+
 /// `%client.Player`: the bot `client_id` controls, which can name a parked bot (see [`tab_players`]).
 #[must_use]
 pub fn controlled_bot(state: &MatchState, client_id: u8) -> Option<u32> {

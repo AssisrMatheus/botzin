@@ -55,6 +55,7 @@ import {
   type Vec3
 } from '../match/camera-rig.ts';
 import { createControls } from '../match/controls.ts';
+import { createHudWiring } from '../match/hud-wiring.ts';
 import { createInputSource } from '../match/input-source.ts';
 import {
   blendPose,
@@ -76,6 +77,7 @@ import {
   type SimSession
 } from '../match/sim-wasm.ts';
 import { planTransport } from '../net/select-transport.ts';
+import { chat } from '../shell/hud/chat-store.ts';
 import { createBotAnimator } from './bot-animator.ts';
 import { cameraParams } from './camera-params.ts';
 import {
@@ -118,7 +120,8 @@ import { loadMatchStatics } from './match-statics.ts';
 import {
   plateFields,
   plateFieldsInto,
-  terrainBlocks
+  terrainBlocks,
+  WORLD_1_VISIBLE_DISTANCE
 } from './nameplate-rules.ts';
 import { createNameplates, type PlateInput } from './nameplate.ts';
 import { createMatchPipeline } from './pipeline.ts';
@@ -845,6 +848,12 @@ export const createMatchEngine = async ({
     start: { elevation: 0, yaw: 0 }
   };
 
+  /** A networked client that does not hold the turn: its camera orbits the acting bot (T-178). */
+  const waitingClient = (snapshot: RenderSnapshot) =>
+    localClient !== null &&
+    snapshot.hud.turnClient !== null &&
+    snapshot.hud.turnClient !== localClient;
+
   /**
    * What the rig reads of a snapshot: the followed entity and, for a bot, its aim elevation. A projectile starts the
    * orbit along its own orientation, pitched by `cameraRotOffset` (`bin:0x47a473`); after its removal the camera holds
@@ -870,7 +879,8 @@ export const createMatchEngine = async ({
     const mode = director.update(
       projectile && id !== null ? id : -1,
       snapshot.hud.phase,
-      entity?.kind === 'item' && id !== null ? id : -1
+      entity?.kind === 'item' && id !== null ? id : -1,
+      waitingClient(snapshot)
     );
 
     rigState.mode = mode;
@@ -916,6 +926,50 @@ export const createMatchEngine = async ({
     room.kind === 'local' ? 'local' : 'waiting';
   let localClient: null | number = null;
   let opponent: string | undefined;
+  // Chat over the net link, kill lines, the lag icon and the crosshair feeds (T-180).
+  const camDir = new Vector3();
+  const hudFeeds = createHudWiring({
+    /** The bot datablock's collision box (`armor.boundingBox` of the content). */
+    boundingBox: (defId) =>
+      (
+        content as {
+          bots: Record<
+            string,
+            { armor?: { boundingBox?: [number, number, number] } }
+          >;
+        }
+      ).bots[defId]?.armor?.boundingBox,
+    /** The camera ray in Torque coordinates (scene `(x, y, z)` is Torque `(x, -z, y)`). */
+    camera: () => {
+      camera.getWorldDirection(camDir);
+
+      return {
+        direction: [camDir.x, -camDir.z, camDir.y],
+        origin: [camera.position.x, -camera.position.z, camera.position.y],
+        range: WORLD_1_VISIBLE_DISTANCE
+      };
+    },
+    chat,
+    /** Supplies controls to the match layer. */
+    controls: () => controls.view(),
+    local: room.kind === 'local',
+    /** Supplies local client to the match layer. */
+    localClient: () => localClient,
+    /** Supplies now to the match layer. */
+    now: () => performance.now(),
+    /** Supplies random to the match layer. */
+    random: () => Math.random() * 100,
+    /** Supplies send reliable to the match layer. */
+    sendReliable: (bytes) => netLink?.sendReliable(bytes) ?? false,
+    /** Supplies since last received ms to the match layer. */
+    sinceLastReceivedMs: () => netLink?.sinceLastReceivedMs() ?? null,
+    /** The session's terrain and static ray cast. */
+    terrainT: (from, to) =>
+      rayCast.t(
+        from as [number, number, number],
+        to as [number, number, number]
+      )
+  });
   const netEvents: {
     botId: null | number;
     event: GameEvent;
@@ -956,11 +1010,10 @@ export const createMatchEngine = async ({
       );
     }
     bus.dispatch({
-      match: toMatchHud(
-        report,
-        bus.getState().match,
-        controls.view().playerList
-      ),
+      match: {
+        ...toMatchHud(report, bus.getState().match, controls.view().playerList),
+        ...hudFeeds.onTick(report)
+      },
       type: 'match/update'
     });
 
@@ -1372,7 +1425,11 @@ export const createMatchEngine = async ({
     }
 
     const view = controls.view();
-    const horizontal = view.firstPerson ? view.fov : MATCH_HORIZONTAL_FOV;
+    // `e` does nothing for a waiting client (T-178, `HYPOTHESIS` for the zoom: no bot is controlled).
+    const horizontal =
+      view.firstPerson && !waitingClient(snapshot)
+        ? view.fov
+        : MATCH_HORIZONTAL_FOV;
 
     // Set on a change only, so the Inspector's camera field (a dev tool) keeps a value it sets.
     if (horizontal !== appliedHorizontal) {
@@ -1935,6 +1992,7 @@ export const createMatchEngine = async ({
       onJoin: joined,
       onLeave: left,
       onMessage: received,
+      onReliable: hudFeeds.receive,
       transport: transportPlan.connect({
         roomId: room.roomId,
         secret: room.secret
@@ -1947,6 +2005,7 @@ export const createMatchEngine = async ({
   /** Releases the loop, the bus bindings, the key listeners, the match and the GPU device (idempotent). */
   const dispose = () => {
     clearInterval(pumpTimer);
+    hudFeeds.dispose();
     void netLink?.dispose();
     netSession?.free();
     netSession = undefined;
@@ -2272,6 +2331,11 @@ export const createMatchEngine = async ({
               180) /
             Math.PI,
           marker: DEV_CAMERA_MARKER,
+          /** The camera director's mode of the latest snapshot (T-178). */
+          mode: rigState.mode,
+          /** The turn phase of the snapshot `mode` was computed from (the drawn one; `match.snapshot()` is a tick ahead). */
+          modePhase: latest?.hud.phase ?? null,
+          modeTurnClient: latest?.hud.turnClient ?? null,
           positionScene: camera.position.toArray(),
           positionTorque: sceneToTorque([
             camera.position.x,

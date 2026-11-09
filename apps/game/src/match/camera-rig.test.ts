@@ -473,3 +473,37 @@ describe('the orbit orientation (T-169, measured on the original)', () => {
     expect(rig.orbit).toEqual(kept);
   });
 });
+
+describe('a waiting client (T-178, docs/research/waiting-player.md)', () => {
+  test('orbits the acting bot from the turn start; the own turn is the chase camera; the shot keeps the orbit', () => {
+    const director = createCameraDirector();
+
+    expect(director.update(-1, 'starting', -1, true)).toBe('botOrbit');
+    expect(director.update(-1, 'active', -1, true)).toBe('botOrbit');
+    expect(director.update(-1, 'releasing', -1, true)).toBe('botOrbit');
+    expect(director.update(5, 'flying', -1, true)).toBe('object');
+    expect(director.update(-1, 'starting', -1, false)).toBe('bot');
+    expect(director.update(-1, 'active', -1, false)).toBe('bot');
+    expect(director.update(-1, 'starting', -1, true)).toBe('botOrbit');
+  });
+
+  test('free look moves nothing: the rig routes no look and keeps its head', () => {
+    const rig = createCameraRig(params);
+    const orbitTarget = {
+      follow: true,
+      id: 1,
+      kind: 'other',
+      pitch: 0
+    } as const;
+
+    rig.route({ id: 1, kind: 'bot', pitch: 0.2 }, { pitch: 0, yaw: 0 }, false);
+    const head = [rig.headYaw(1), rig.eyeElevation(1)];
+
+    expect(rig.route(orbitTarget, { pitch: 0.1, yaw: 0.2 }, true)).toEqual({
+      pitch: 0,
+      yaw: 0
+    });
+    expect([rig.headYaw(1), rig.eyeElevation(1)]).toEqual(head);
+    expect(rig.orbit.yaw).toBeCloseTo(-0.2);
+  });
+});

@@ -160,6 +160,31 @@
         "connected"
       ]
     },
+    "DamageKind": {
+      "description": "How damage was dealt.",
+      "oneOf": [
+        {
+          "description": "Projectile touched the shape.",
+          "type": "string",
+          "const": "direct"
+        },
+        {
+          "description": "Explosion.",
+          "type": "string",
+          "const": "radius"
+        },
+        {
+          "description": "Falling impact.",
+          "type": "string",
+          "const": "impact"
+        },
+        {
+          "description": "Kill volume or mission edge.",
+          "type": "string",
+          "const": "environment"
+        }
+      ]
+    },
     "EntityKind": {
       "description": "Entity kinds the MVP draws.",
       "oneOf": [
@@ -487,6 +512,10 @@
               "format": "uint32",
               "minimum": 0
             },
+            "damageKind": {
+              "description": "How it was dealt (`lastDmg[type]`'s second field, `Radius` for an explosion; T-180).",
+              "$ref": "#/$defs/DamageKind"
+            },
             "damageType": {
               "description": "Damage type.",
               "type": "string"
@@ -497,7 +526,7 @@
             }
           },
           "additionalProperties": false,
-          "required": ["kind", "botId", "amount", "damageType"]
+          "required": ["kind", "botId", "amount", "damageType", "damageKind"]
         },
         {
           "description": "A bot died.",
@@ -519,6 +548,13 @@
             "kind": {
               "type": "string",
               "const": "killed"
+            },
+            "victimClient": {
+              "description": "The client that owned the bot (`GameConnection::onDeath`'s `%this`; T-180).",
+              "type": ["integer", "null"],
+              "format": "uint8",
+              "maximum": 255,
+              "minimum": 0
             }
           },
           "additionalProperties": false,
@@ -589,6 +625,31 @@
           },
           "additionalProperties": false,
           "required": ["kind", "winnerTeam"]
+        },
+        {
+          "description": "`Player::playGrAnimation` ran for a living bot (`serverCmdPlayGr`, `script:base/server/game.cs:1175`,\n`script:base/server/player.cs:1401`): the gesture's action thread started (where the shape has the sequence)\nand its `PlayerGR<number>` sound plays on the bot (T-179).",
+          "type": "object",
+          "properties": {
+            "botId": {
+              "description": "Bot that gestures.",
+              "type": "integer",
+              "format": "uint32",
+              "minimum": 0
+            },
+            "kind": {
+              "type": "string",
+              "const": "gestureStarted"
+            },
+            "number": {
+              "description": "The gesture, 1 to 10 (the script's `%anim`, `\"01\"`..`\"10\"`).",
+              "type": "integer",
+              "format": "uint8",
+              "maximum": 255,
+              "minimum": 0
+            }
+          },
+          "additionalProperties": false,
+          "required": ["kind", "botId", "number"]
         }
       ]
     },

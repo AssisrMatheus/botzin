@@ -2,6 +2,7 @@ import { describe, expect, test } from 'bun:test';
 
 import {
   createControls,
+  gestureSlotBase,
   quantiseAngle,
   quantiseAxis,
   tabPlayersSlot
@@ -239,5 +240,35 @@ describe('T-151: look routing, zoom and pointer lock', () => {
     expect(calls).toEqual(['lock', 'exit']);
     detach();
     expect(listeners.size).toBe(0);
+  });
+});
+
+describe('gestures (default.bind.cs:609-618, serverCmdPlayGr)', () => {
+  test('ctrl 1..0 send gesture 1..10 as the reserved slots, once per press, and equip nothing', () => {
+    const codes = ['1', '2', '3', '4', '5', '6', '7', '8', '9', '0'].map(
+      (digit) => `Digit${digit}`
+    );
+
+    codes.forEach((code, index) => {
+      const controls = createControls({ trayCount: 3 });
+
+      controls.key(code, true, true);
+      expect(controls.sample().equipSlot).toBe(gestureSlotBase + index + 1);
+      expect(controls.sample().equipSlot).toBeNull();
+      controls.key(code, false, true);
+      expect(controls.sample().equipSlot).toBeNull();
+    });
+  });
+
+  test('a digit without ctrl still equips the tray slot', () => {
+    const controls = createControls({ trayCount: 3 });
+
+    controls.key('Digit2', true);
+    expect(controls.sample().equipSlot).toBe(1);
+  });
+
+  test('the gesture slots clear the tray (0..9) and TabPlayers (255)', () => {
+    expect(gestureSlotBase + 1).toBeGreaterThan(9);
+    expect(gestureSlotBase + 10).toBeLessThan(tabPlayersSlot);
   });
 });

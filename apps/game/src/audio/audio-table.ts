@@ -82,6 +82,15 @@ export const DESCRIPTIONS = {
     referenceDistance: 10,
     volume: 1
   },
+  AudioClosest3d: {
+    channel: 'sim',
+    cite: 'script:base/server/audioProfiles.cs:29-36 (volume 1, isLooping 0, is3D 1, referenceDistance 5, maxDistance 15, type $SimAudioType)',
+    isLooping: false,
+    maxDistance: 15,
+    positional: true,
+    referenceDistance: 5,
+    volume: 1
+  },
   AudioDefault3d: {
     channel: 'sim',
     cite: 'script:base/server/audioProfiles.cs:13-20',
@@ -124,6 +133,46 @@ export const PROFILES = {
     cite: 'script:base/server/player.cs:111-115',
     description: 'AudioClose3d',
     file: 'player/bot_explosion.ogg'
+  },
+  PlayerGR01: {
+    cite: 'script:base/server/player.cs:215-218 (gr1.ogg, AudioClosest3d)',
+    description: 'AudioClosest3d',
+    file: 'player/gr1.ogg'
+  },
+  PlayerGR02: {
+    cite: 'script:base/server/player.cs:220-223 (gr2.ogg, AudioClosest3d)',
+    description: 'AudioClosest3d',
+    file: 'player/gr2.ogg'
+  },
+  PlayerGR03: {
+    cite: 'script:base/server/player.cs:225-228 (gr3.ogg, AudioClosest3d)',
+    description: 'AudioClosest3d',
+    file: 'player/gr3.ogg'
+  },
+  PlayerGR04: {
+    cite: 'script:base/server/player.cs:230-233 (gr4.ogg, AudioClosest3d)',
+    description: 'AudioClosest3d',
+    file: 'player/gr4.ogg'
+  },
+  PlayerGR05: {
+    cite: 'script:base/server/player.cs:235-238 (gr5.ogg, AudioClosest3d)',
+    description: 'AudioClosest3d',
+    file: 'player/gr5.ogg'
+  },
+  PlayerGR06: {
+    cite: 'script:base/server/player.cs:240-243 (gr6.ogg, AudioClosest3d)',
+    description: 'AudioClosest3d',
+    file: 'player/gr6.ogg'
+  },
+  PlayerGR07: {
+    cite: 'script:base/server/player.cs:245-248 (gr7.ogg, AudioClosest3d)',
+    description: 'AudioClosest3d',
+    file: 'player/gr7.ogg'
+  },
+  PlayerGR08: {
+    cite: 'script:base/server/player.cs:250-253 (gr8.ogg, AudioClosest3d)',
+    description: 'AudioClosest3d',
+    file: 'player/gr8.ogg'
   },
   SFX_Dirigible: {
     cite: 'script:base/server/audioProfiles.cs:132-137 (rockets_loop.ogg, AudioActorHalfLooping3d; `volume = "0.5"` is not an AudioProfile field in stock TGE, `tge:audio/audioDataBlock.cc:410-415` has filename, description and preload, HYPOTHESIS the same in Botzin)',
@@ -249,7 +298,7 @@ export const FIXED_EVENT_SOUNDS = {
       'script:base/server/game.cs updateWind sets the wind with no sound; the wind loops are mission AudioEmitters, not events'
   }
 } as const satisfies Record<
-  Exclude<GameEvent['kind'], 'explosion' | 'shotFired'>,
+  Exclude<GameEvent['kind'], 'explosion' | 'gestureStarted' | 'shotFired'>,
   { readonly cues: readonly Cue[]; readonly silent?: string }
 >;
 
@@ -269,6 +318,23 @@ export const FOOTSTEP_CUE = {
   profile: 'FootLightHardSound'
 } as const satisfies Cue;
 
+/**
+ * `Player::playGrAnimation` plays `"PlayerGR" @ %anim` on the bot for a data block of `generation` 1 (`player.cs:1409-1412`;
+ * `PlayerGRV2<nn>` for generation 2, `:1410`, which the port's content has no bot of: `Bot01Shape` is generation 1,
+ * `player.cs:751`). `PlayerGR01`..`PlayerGR08` exist (`:215-254`); gestures 9 and 10 name no `AudioProfile`, so
+ * `playAudio` finds none and nothing plays. `HYPOTHESIS`: stock `ShapeBase::playAudio` ignores a missing datablock.
+ */
+export const GESTURE_PROFILES = [
+  'PlayerGR01',
+  'PlayerGR02',
+  'PlayerGR03',
+  'PlayerGR04',
+  'PlayerGR05',
+  'PlayerGR06',
+  'PlayerGR07',
+  'PlayerGR08'
+] as const satisfies readonly (keyof typeof PROFILES)[];
+
 /** The cues one event starts; empty for an event the original plays nothing for, or a weapon with no table row. */
 export const cuesFor = (event: GameEvent): readonly Cue[] => {
   if (event.kind === 'shotFired' || event.kind === 'explosion') {
@@ -283,6 +349,21 @@ export const cuesFor = (event: GameEvent): readonly Cue[] => {
     return event.kind === 'shotFired'
       ? [{ anchor: 'bot', delayMs: 0, ...weapon.fire }]
       : [{ anchor: 'explosion', delayMs: 0, ...weapon.explosion }];
+  }
+
+  if (event.kind === 'gestureStarted') {
+    const profile = GESTURE_PROFILES[event.number - 1];
+
+    return profile === undefined
+      ? []
+      : [
+          {
+            anchor: 'bot',
+            cite: 'script:base/server/player.cs:1401-1412 (`playAudio(0, "PlayerGR" @ %anim)` after `setActionThread`), reached by `serverCmdPlayGr` (`game.cs:1175`)',
+            delayMs: 0,
+            profile
+          }
+        ];
   }
 
   return FIXED_EVENT_SOUNDS[event.kind].cues;

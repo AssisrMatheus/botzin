@@ -8,6 +8,7 @@ mod difficulty;
 mod ffi;
 mod field_items;
 mod frame;
+mod gestures;
 mod harness;
 mod hazards;
 mod image_moving;

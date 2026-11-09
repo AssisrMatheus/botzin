@@ -60,7 +60,9 @@ describe('the event to sound table', () => {
   });
 
   test('a kill starts the bot explosion 1000 ms later, on the bot', () => {
-    expect(cuesFor({ botId: 1, killerClient: 0, kind: 'killed' })).toEqual([
+    expect(
+      cuesFor({ botId: 1, killerClient: 0, kind: 'killed', victimClient: 1 })
+    ).toEqual([
       expect.objectContaining({
         anchor: 'bot',
         delayMs: 1000,
@@ -78,7 +80,13 @@ describe('the event to sound table', () => {
 
   test('events the original plays nothing for have no cue, each with the reason', () => {
     const silent = [
-      { amount: 5, botId: 1, damageType: 'x', kind: 'damaged' },
+      {
+        amount: 5,
+        botId: 1,
+        damageKind: 'direct',
+        damageType: 'x',
+        kind: 'damaged'
+      },
       { kind: 'gameOver', winnerTeam: 0 },
       { botId: 1, kind: 'spawned', position },
       { clientId: 0, kind: 'turnStarted', turnNum: 1, turnTimeMs: 1000 },
@@ -204,3 +212,27 @@ describe.skipIf(!scriptsPresent)(
     });
   }
 );
+
+describe('gesture sounds (player.cs:1401-1412, 215-254)', () => {
+  test('gestures 1 to 8 play PlayerGR0n on the bot as a closest 3D sound; 9 and 10 name no profile', () => {
+    for (let number = 1; number <= 8; number++) {
+      const [cue] = cuesFor({ botId: 4, kind: 'gestureStarted', number });
+
+      expect(cue).toMatchObject({
+        anchor: 'bot',
+        delayMs: 0,
+        profile: `PlayerGR0${String(number)}`
+      });
+      const file: string = PROFILES[cue?.profile ?? 'PlayerGR01'].file;
+
+      expect(file).toBe(`player/gr${String(number)}.ogg`);
+    }
+    for (const number of [0, 9, 10]) {
+      expect(cuesFor({ botId: 4, kind: 'gestureStarted', number })).toEqual([]);
+    }
+    expect(DESCRIPTIONS.AudioClosest3d).toMatchObject({
+      maxDistance: 15,
+      referenceDistance: 5
+    });
+  });
+});

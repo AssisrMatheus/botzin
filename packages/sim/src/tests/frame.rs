@@ -7,7 +7,7 @@ use botzin_game_schema::input::{ClientInput, TickInputs};
 use botzin_game_schema::snapshot::{
     ClientScoreView, EventView, GameEvent, HudView, RenderSnapshot,
 };
-use botzin_game_schema::state::TurnPhase;
+use botzin_game_schema::state::{DamageKind, TurnPhase};
 use botzin_input_codec::encode_tick_inputs;
 use botzin_snapshot::{ContentIndex, read};
 use botzin_terrain::CELLS;
@@ -148,10 +148,18 @@ fn event(bytes: &Bytes<'_>, at: usize, pool: usize) -> EventView {
             bot_id: first,
             amount: bytes.f32(at + 20),
             damage_type: text,
+            damage_kind: match bytes.u8(at + 11) {
+                0 => DamageKind::Direct,
+                1 => DamageKind::Radius,
+                2 => DamageKind::Impact,
+                3 => DamageKind::Environment,
+                other => panic!("unknown damage kind {other}"),
+            },
         },
         7 => GameEvent::Killed {
             bot_id: first,
             killer_client: optional_u8(small),
+            victim_client: optional_u8(bytes.u8(at + 11)),
         },
         8 => GameEvent::Spawned {
             bot_id: first,

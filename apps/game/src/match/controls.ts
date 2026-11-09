@@ -77,6 +77,12 @@ const trayCodes = [
 /** `equipSlot` value that is the `TabPlayers` command, not a tray slot (`TAB_PLAYERS_SLOT` in `packages/sim/src/players.rs`). */
 export const tabPlayersSlot = 255;
 
+/**
+ * `equipSlot` base of `commandToServer('playGr', "<nn>")` (`GESTURE_SLOT_BASE` in `packages/sim/src/players.rs`): gesture
+ * `n` (1 to 10) travels as `gestureSlotBase + n`. `ctrl 1`..`ctrl 0` send `"01"`..`"10"` (`default.bind.cs:609-618`).
+ */
+export const gestureSlotBase = 234;
+
 /** The physical key code; synthetic events (remote automation) may leave it empty, so the key text stands in. */
 const codeOf = (event: KeyboardEvent) => {
   if (event.code !== '') {
@@ -157,7 +163,7 @@ export const createControls = ({
   };
 
   /** Key handler; returns true when the binding consumed the key. */
-  const key = (code: string, down: boolean) => {
+  const key = (code: string, down: boolean, ctrl = false) => {
     const value = down ? 1 : 0;
     switch (code) {
       case 'F2':
@@ -216,7 +222,13 @@ export const createControls = ({
           return false;
         }
         if (down) {
-          equip(slot);
+          if (ctrl) {
+            // `moveMap.bindCmd(keyboard, "ctrl N", "commandToServer('playGr', ...)")`: the ctrl chord is its own
+            // binding, so the tray key does not also equip. `0` is gesture 10, like tray slot 9 (`trayCodes`).
+            pendingEquip = gestureSlotBase + slot + 1;
+          } else {
+            equip(slot);
+          }
         }
         return true;
       }
@@ -298,7 +310,10 @@ export const createControls = ({
 
         return;
       }
-      if (!keyEvent.repeat && key(codeOf(keyEvent), event.type === 'keydown')) {
+      if (
+        !keyEvent.repeat &&
+        key(codeOf(keyEvent), event.type === 'keydown', keyEvent.ctrlKey)
+      ) {
         keyEvent.preventDefault();
       }
     };

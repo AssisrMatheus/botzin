@@ -37,6 +37,9 @@ const HUD_LEN = 64;
 const CLIENT_STRIDE = 24;
 const EVENT_STRIDE = 56;
 const NONE_U8 = 0xff;
+
+/** The `damaged` record's byte 11 (`packages/sim/src/frame.rs` `damage_kind_code`; T-180). */
+const DAMAGE_KINDS = ['direct', 'radius', 'impact', 'environment'] as const;
 const NONE_U32 = 0xff_ff_ff_ff;
 /** `BZSN` as a little-endian `u32`: the v5 snapshot inside the frame (`packages/snapshot/src/layout.rs`). */
 const SNAPSHOT_MAGIC = 0x4e_53_5a_42;
@@ -418,6 +421,7 @@ export const createFrameReader = (keys: ContentKeys) => {
         event = {
           amount: view.getFloat32(at + 20, true),
           botId: first,
+          damageKind: DAMAGE_KINDS[view.getUint8(at + 11)] ?? 'direct',
           damageType: text,
           kind: 'damaged'
         };
@@ -427,7 +431,9 @@ export const createFrameReader = (keys: ContentKeys) => {
         event = {
           botId: first,
           killerClient: small === NONE_U8 ? null : small,
-          kind: 'killed'
+          kind: 'killed',
+          victimClient:
+            view.getUint8(at + 11) === NONE_U8 ? null : view.getUint8(at + 11)
         };
         break;
       }
@@ -441,6 +447,10 @@ export const createFrameReader = (keys: ContentKeys) => {
       }
       case 10: {
         event = { kind: 'gameOver', winnerTeam: small };
+        break;
+      }
+      case 11: {
+        event = { botId: first, kind: 'gestureStarted', number: small };
         break;
       }
       default: {

@@ -141,6 +141,7 @@ pub fn on_death(
         TickEventKind::Game(GameEvent::Killed {
             bot_id,
             killer_client: credited,
+            victim_client: Some(victim_client),
         }),
     );
     check_game_state(state, ctx, now)

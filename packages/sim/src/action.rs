@@ -22,7 +22,18 @@ pub const IMPACT_SEQUENCE: u16 = 26;
 /// non-table ones are `look` (9), `shotrifleroot` (10) ... `impact` (26). `HYPOTHESIS`: the constructor appends in order.
 pub const IMPACT_ACTION: u16 = 26;
 
-/// Duration of a supported player sequence, in seconds (Bot01's DSQs).
+/// Bot01's `gr01` (`sequence18`, `script:base/data/shapes/player/bot01/player.cs:21`), the first gesture sequence; `gr08`
+/// is `sequence25` (`:28`) and `impact` follows (`:29`). The datablock's action list holds the shape's non-table
+/// sequences in sequence order (see [`IMPACT_ACTION`]), so `gr<n>` is action and sequence `17 + n` (`HYPOTHESIS`, the
+/// same one as `IMPACT_ACTION`). Bot01 has no `gr09` and no `gr10`.
+pub const GESTURE_FIRST_SEQUENCE: u16 = 18;
+
+/// Bot01's `gr08`.
+pub const GESTURE_LAST_SEQUENCE: u16 = 25;
+
+/// Duration of a supported player sequence, in seconds (Bot01's DSQs). `gr01`..`gr08` (sequences 18 to 25) last 1.667,
+/// 5.333, 2.867, 6.967, 5.000, 5.400, 3.033 and 4.500 s in `player_gr_01.dsq`..`player_gr_08.dsq` (the sequence record's
+/// `duration`, read with `tooling/dts-to-gltf` `parseDsq`; `work/t-179/gr-seqs.ts`).
 const fn duration(sequence: u16) -> Option<f32> {
     Some(match sequence {
         0 => 10.033_335,
@@ -33,6 +44,14 @@ const fn duration(sequence: u16) -> Option<f32> {
         6 | 8 | 9 => 0.500_001,
         7 => 0.400_001,
         10 => 10.000_002,
+        18 => 1.666_667_7,
+        19 => 5.333_334_4,
+        20 => 2.866_667_7,
+        21 => 6.966_667_7,
+        22 => 5.000_001,
+        23 => 5.400_001,
+        24 => 3.033_334_3,
+        25 => 4.500_001,
         _ => return None,
     })
 }
@@ -148,6 +167,40 @@ pub fn play_impact(action: &mut ActionThread, playback: &mut ActionPlayback) -> 
     set_action(action, playback, IMPACT_ACTION, true, true, false, false)
 }
 
+/// Whether an action index is one of Bot01's `gr01`..`gr08` (see [`GESTURE_FIRST_SEQUENCE`]).
+const fn is_gesture_action(action: u16) -> bool {
+    action >= GESTURE_FIRST_SEQUENCE && action <= GESTURE_LAST_SEQUENCE
+}
+
+/// `Player::playGrAnimation` (`script:base/server/player.cs:1401-1413`) for a bot `serverCmdPlayGr` reached
+/// (`script:base/server/game.cs:1175-1183`: only `isObject(%client.Player)`, so any client at any time, with no cooldown).
+/// A dead bot does nothing (`:1403 "getState() !$= \"Dead\""`). Otherwise `setActionThread("gr" @ %anim)` runs (the same
+/// console method as `play_impact`: hold false, wait true, forward true) and `playAudio(0, "PlayerGR" @ %anim)`.
+/// Bot01 holds `gr01`..`gr08` only, so for `gr09` and `gr10` the action name is not found and the thread does not
+/// change (`HYPOTHESIS`: stock `Player::setActionThread` reports the missing name and returns, `player.cc` console
+/// method); the sound request is made for every number, and `PlayerGR09` / `PlayerGR10` are no datablock (no sound).
+/// Returns whether the gesture ran, which is whether the event is emitted.
+pub fn play_gesture(
+    action: &mut ActionThread,
+    playback: &mut ActionPlayback,
+    number: u8,
+    alive: bool,
+) -> bool {
+    if !alive || !(1..=crate::players::GESTURE_COUNT).contains(&number) {
+        return false;
+    }
+    let _changed = set_action(
+        action,
+        playback,
+        GESTURE_FIRST_SEQUENCE - 1 + u16::from(number),
+        true,
+        true,
+        false,
+        false,
+    );
+    true
+}
+
 /// Advances a thread once on the server (`bin:0x4b054a`, `bin:0x651650`).
 pub fn advance(action: &mut ActionThread, playback: &mut ActionPlayback) {
     if !playback.animate {
@@ -206,7 +259,9 @@ pub fn set_action(
     hold: bool,
     force: bool,
 ) -> bool {
-    if (next > 8 && next != IMPACT_ACTION) || (playback.action == next && !force) {
+    if (next > 8 && next != IMPACT_ACTION && !is_gesture_action(next))
+        || (playback.action == next && !force)
+    {
         return false;
     }
     let previous = playback.action;
@@ -218,6 +273,7 @@ pub fn set_action(
         7 => 9,
         8 => 7,
         IMPACT_ACTION => IMPACT_SEQUENCE,
+        GESTURE_FIRST_SEQUENCE..=GESTURE_LAST_SEQUENCE => next,
         _ => return false,
     };
     playback.position = if forward { 0.0 } else { 1.0 };
@@ -380,6 +436,26 @@ pub fn equip_inputs(
         };
         if slot == crate::players::TAB_PLAYERS_SLOT {
             let _moved = crate::players::tab_players(state, input.client_id);
+            continue;
+        }
+        if let Some(number) = crate::players::gesture_of(slot) {
+            // `serverCmdPlayGr` (`game.cs:1175`): the client's `Player`, whatever the turn or the control object.
+            if let Some(id) = crate::players::controlled_bot(state, input.client_id)
+                && let Some(bot) = state.bots.iter_mut().find(|bot| bot.id == id)
+            {
+                let alive = bot.life == botzin_game_schema::state::Life::Alive;
+                if play_gesture(&mut bot.action, &mut bot.action_playback, number, alive) {
+                    ctx.emit(
+                        now,
+                        crate::events::TickEventKind::Game(
+                            botzin_game_schema::snapshot::GameEvent::GestureStarted {
+                                bot_id: id,
+                                number,
+                            },
+                        ),
+                    );
+                }
+            }
             continue;
         }
         if turn_client_id(state) != Some(input.client_id)

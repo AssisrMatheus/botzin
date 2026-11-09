@@ -8,7 +8,7 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 use crate::common::{SimMs, Vec3};
-use crate::state::{ImageStateName, Life, TurnPhase};
+use crate::state::{DamageKind, ImageStateName, Life, TurnPhase};
 
 /// One frame's snapshot.
 #[derive(Clone, Debug, Deserialize, JsonSchema, PartialEq, Serialize)]
@@ -252,6 +252,8 @@ pub enum GameEvent {
         amount: f32,
         /// Damage type.
         damage_type: String,
+        /// How it was dealt (`lastDmg[type]`'s second field, `Radius` for an explosion; T-180).
+        damage_kind: DamageKind,
     },
     /// A bot died.
     Killed {
@@ -259,6 +261,8 @@ pub enum GameEvent {
         bot_id: u32,
         /// Credited client, if any.
         killer_client: Option<u8>,
+        /// The client that owned the bot (`GameConnection::onDeath`'s `%this`; T-180).
+        victim_client: Option<u8>,
     },
     /// A bot (re)spawned.
     Spawned {
@@ -276,5 +280,14 @@ pub enum GameEvent {
     GameOver {
         /// Winning team.
         winner_team: u8,
+    },
+    /// `Player::playGrAnimation` ran for a living bot (`serverCmdPlayGr`, `script:base/server/game.cs:1175`,
+    /// `script:base/server/player.cs:1401`): the gesture's action thread started (where the shape has the sequence)
+    /// and its `PlayerGR<number>` sound plays on the bot (T-179).
+    GestureStarted {
+        /// Bot that gestures.
+        bot_id: u32,
+        /// The gesture, 1 to 10 (the script's `%anim`, `"01"`..`"10"`).
+        number: u8,
     },
 }

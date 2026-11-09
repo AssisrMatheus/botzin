@@ -16,13 +16,17 @@ const MATCH_PEERS = 1;
  */
 export const createNetLink = ({
   lagMs = 0,
+  now = () => performance.now(),
   onFailure,
   onJoin,
   onLeave,
   onMessage,
+  onReliable,
   transport
 }: {
   readonly lagMs?: number;
+  /** The clock for the last-received time, in ms (a test seam; the page's `performance.now`). */
+  readonly now?: () => number;
   /** Called when a peer connection attempt fails before an opponent joins. */
   readonly onFailure: () => void;
   /** Called once, when the opponent is reachable. */
@@ -33,9 +37,17 @@ export const createNetLink = ({
   readonly onLeave: () => void;
   /** Called with each frame the opponent sent on the unreliable channel. */
   readonly onMessage: (frame: Uint8Array) => void;
+  /**
+   * Called with each frame the opponent sent on the reliable channel: the messages outside the deterministic sim
+   * (chat, T-180). Never delayed by `lagMs`, which models the rollback frames only.
+   */
+  readonly onReliable?: (frame: Uint8Array) => void;
   readonly transport: Transport;
 }) => {
   let opponent: string | undefined;
+  // When the opponent's last packet of either channel arrived: the engine's `lastPacketTime` that `detectLag` compares
+  // with `$Pref::Net::LagThreshold` (T-180). Set at the join, so a link that never hears anything lags.
+  let lastReceivedAt: number | undefined;
   const counters = { dropped: 0, received: 0, sent: 0 };
   const timers = new Set<ReturnType<typeof setTimeout>>();
 
@@ -53,10 +65,19 @@ export const createNetLink = ({
     }
 
     opponent = peer;
+    lastReceivedAt = now();
     onJoin({ clientId: transport.localId < peer ? 0 : 1, peer });
   });
   const stopFrames = transport.onFrame((peer, channel, frame) => {
-    if (peer !== opponent || channel !== 'unreliable') {
+    if (peer !== opponent) {
+      return;
+    }
+
+    lastReceivedAt = now();
+
+    if (channel === 'reliable') {
+      onReliable?.(frame);
+
       return;
     }
 
@@ -78,6 +99,7 @@ export const createNetLink = ({
   const stopLeave = transport.onPeerLeave((peer) => {
     if (peer === opponent) {
       opponent = undefined;
+      lastReceivedAt = undefined;
       onLeave();
     }
   });
@@ -97,6 +119,15 @@ export const createNetLink = ({
     }
   };
 
+  /** Sends one message to the opponent on the reliable channel; false when there is no opponent or the send failed. */
+  const sendReliable = (bytes: Uint8Array) =>
+    opponent !== undefined &&
+    'ok' in transport.send(opponent, 'reliable', bytes);
+
+  /** Milliseconds since the opponent's last packet, or null with no opponent (so no lag icon). */
+  const sinceLastReceivedMs = () =>
+    lastReceivedAt === undefined ? null : now() - lastReceivedAt;
+
   /** Stops listening, cancels delayed frames and closes the transport. */
   const dispose = async () => {
     stopJoin();
@@ -115,5 +146,5 @@ export const createNetLink = ({
   /** Counters for the test seam. */
   const stats = () => ({ ...counters, lagMs });
 
-  return { dispose, send, stats };
+  return { dispose, send, sendReliable, sinceLastReceivedMs, stats };
 };

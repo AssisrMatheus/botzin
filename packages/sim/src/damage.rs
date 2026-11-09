@@ -173,6 +173,7 @@ pub fn apply_damage_double(
             bot_id,
             amount,
             damage_type: event_damage_type,
+            damage_kind: kind,
         }),
     );
     if outcome.became_disabled {
