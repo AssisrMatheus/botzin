@@ -151,6 +151,82 @@ fn end_turn_calls_respawn_items() {
     assert_eq!(sim.state.items.len(), 1);
 }
 
+/// The entity the snapshot's camera follows for `sim`'s latest state.
+fn camera_follow(sim: &Sim) -> Option<u32> {
+    crate::render::render_snapshot(crate::render::View {
+        content: &sim.content,
+        curr: &sim.state,
+        prev: &sim.state,
+        alpha: 0.0,
+        events: Vec::new(),
+    })
+    .camera
+    .follow
+}
+
+#[test]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+/// T-170: `respawnItems` ends with `%item.focusAllClients()` (`script:base/server/game.cs:1572`), so from `endTurn` to
+/// `nextTurn` the camera follows the new item (same id, position and datablock as its snapshot entity); `nextTurn`
+/// gives the camera back to the bot (`:1040`). With four items nothing spawns and the camera does not leave the bot
+/// (`:1540`). Two runs agree (determinism).
+fn the_camera_follows_the_item_endturn_spawned_until_nextturn() {
+    let run = || {
+        let mut sim = Sim::new(&[1, 2], [5, 6]);
+        let mut seen = Vec::new();
+
+        while sim.entered(TurnPhase::Ending).is_empty() {
+            tick(&mut sim);
+            assert!(sim.state.tick < 3000, "no turn ended");
+        }
+        let spawned = sim.state.items.last().unwrap().clone();
+
+        assert_eq!(camera_follow(&sim), Some(spawned.id));
+        let snapshot = crate::render::render_snapshot(crate::render::View {
+            content: &sim.content,
+            curr: &sim.state,
+            prev: &sim.state,
+            alpha: 0.0,
+            events: Vec::new(),
+        });
+        let entity = snapshot
+            .entities
+            .iter()
+            .find(|candidate| candidate.id == spawned.id)
+            .unwrap();
+
+        assert_eq!(entity.def_id, spawned.item);
+        assert_eq!(entity.curr.position, spawned.position);
+        while sim.state.turn.phase == TurnPhase::Ending {
+            assert_eq!(camera_follow(&sim), Some(spawned.id), "held to nextTurn");
+            seen.push(sim.state.tick);
+            tick(&mut sim);
+        }
+        assert_ne!(camera_follow(&sim), Some(spawned.id), "nextTurn returns it");
+        (spawned.id, spawned.position.map(f32::to_bits), seen.len())
+    };
+
+    assert_eq!(run(), run());
+
+    let mut full = Sim::new(&[1, 2], [5, 6]);
+
+    for _ in 0..4 {
+        full.act(|state, ctx| respawn_items(state, ctx, 0).unwrap());
+    }
+    while full.entered(TurnPhase::Ending).is_empty() {
+        tick(&mut full);
+        assert!(full.state.tick < 3000, "no turn ended");
+    }
+    assert_eq!(full.state.items.len(), 4);
+    assert!(
+        full.state
+            .items
+            .iter()
+            .all(|found| camera_follow(&full) != Some(found.id)),
+        "no item spawned, no focus"
+    );
+}
+
 #[test]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 /// `getItemSpawnPoint` (`script:base/server/game.cs:1509`): a point in one of the `PlayerDropPoints` spheres, put

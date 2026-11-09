@@ -25,7 +25,7 @@ use botzin_game_schema::common::{SimMs, Vec3};
 use botzin_game_schema::content::{FieldItemEffect, FieldItems};
 use botzin_game_schema::snapshot::GameEvent;
 use botzin_game_schema::state::{
-    BotState, FieldItemState, InventoryEntry, Life, MatchState, RunStage,
+    BotState, FieldItemState, InventoryEntry, Life, MatchState, RunStage, TurnPhase,
 };
 
 use crate::access::{alloc_entity_id, bot, bot_mut, ms_to_seconds};
@@ -175,6 +175,29 @@ pub fn respawn_items(
         delete_at_ms: None,
     });
     Ok(())
+}
+
+/// The item every client's camera orbits from `endTurn` to `nextTurn` (T-170): the one `respawnItems` created in this
+/// `endTurn`, which calls `%item.focusAllClients()` on it (`script:base/server/game.cs:1572`; `focusOnObject` at
+/// `:837-848` is `setOrbitMode(item, ...)` and `setControlObject(Camera)`), and `nextTurn`'s `controlObject` takes
+/// the camera back (`:1040`). `None` when no item spawned (`:1540` stopped at `maxItems`), when the turn is not
+/// `Ending`, or after the item is gone.
+///
+/// `endTurn` stamps the item with its own time and schedules `nextTurn` `delaysMs.turnEnd` later (`game.cs:338`), so the
+/// item is the one whose creation time is that deadline minus the delay. Derived, so the state and its hashes are
+/// unchanged and every peer reads the same id.
+#[must_use]
+pub fn end_turn_focus(state: &MatchState, turn_end_delay_ms: u32) -> Option<u32> {
+    if state.turn.phase != TurnPhase::Ending {
+        return None;
+    }
+    let ended_at = state.schedules.next_turn?.checked_sub(turn_end_delay_ms)?;
+
+    state
+        .items
+        .iter()
+        .find(|found| found.created_at_ms == ended_at && !found.picked)
+        .map(|found| found.id)
 }
 
 /// The repair half of `ShapeBase::processTick` (`item.cc` neighbours: `shapeBase.cc:903 "// Repair management"`): a

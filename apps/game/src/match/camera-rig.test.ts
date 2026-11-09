@@ -17,10 +17,14 @@ import {
 const params: CameraParams = {
   botMaxDist: 5,
   botMinDist: 0.2,
+  botOrbitRotPitch: 0.1,
   cameraRadius: 0.05,
   cameraSpeed: 10,
   collisionAdjust: 0.1,
   headDecay: 0.5,
+  itemMaxDist: 8,
+  itemMinDist: 0.2,
+  itemRotPitch: 0.5,
   orbitFollowIdleTicks: 156,
   orbitFollowLerp: 0.2,
   orbitMaxDist: 18,
@@ -141,7 +145,7 @@ describe('orbit', () => {
       params,
       open,
       scratch(),
-      { center: [5, 5, 5], elevation: 0, yaw: 0 },
+      { center: [5, 5, 5], distance: 16, elevation: 0, yaw: 0 },
       pose()
     );
 
@@ -155,7 +159,7 @@ describe('orbit', () => {
       params,
       wall(0.1, [0, 1, 0]),
       scratch(),
-      { center: [0, 0, 0], elevation: 0, yaw: 0 },
+      { center: [0, 0, 0], distance: 16, elevation: 0, yaw: 0 },
       pose()
     );
 
@@ -167,7 +171,7 @@ describe('orbit', () => {
       params,
       wall(0.1, [1, 0, 0]),
       scratch(),
-      { center: [0, 0, 0], elevation: 0, yaw: 0 },
+      { center: [0, 0, 0], distance: 16, elevation: 0, yaw: 0 },
       pose()
     );
 
@@ -253,8 +257,8 @@ describe('the camera over one shot (T-167)', () => {
     // holds the point after the removal through `endTurn` (+ endTurnTime) and `nextTurn` (+ turnEnd), `game.cs:195`.
     const steps = [
       [-1, 'active', 'bot'],
-      [-1, 'releasing', 'bot'],
-      [-1, 'flying', 'bot'],
+      [-1, 'releasing', 'botOrbit'],
+      [-1, 'flying', 'botOrbit'],
       [7, 'flying', 'object'],
       [7, 'flying', 'object'],
       [-1, 'flying', 'point'],
@@ -267,6 +271,45 @@ describe('the camera over one shot (T-167)', () => {
     for (const [projectile, phase, mode] of steps) {
       expect(director.update(projectile, phase)).toBe(mode);
     }
+  });
+
+  test('the orbit on the bot starts at onStartFire, holds through endTurn when no projectile follows, and ends at nextTurn (T-170)', () => {
+    const director = createCameraDirector();
+
+    for (const [phase, mode] of [
+      ['active', 'bot'],
+      ['releasing', 'botOrbit'],
+      ['flying', 'botOrbit'],
+      ['ending', 'botOrbit'],
+      ['starting', 'bot']
+    ] as const) {
+      expect(director.update(-1, phase)).toBe(mode);
+    }
+    // A clock-out `endTurn` with the bot still controlled refocuses it (`game.cs:346-351`): the orbit, from `ending`.
+    expect(director.update(-1, 'active')).toBe('bot');
+    expect(director.update(-1, 'ending')).toBe('botOrbit');
+  });
+
+  test('the item endTurn spawned takes the camera from endTurn to nextTurn; with no item the point stays (T-170)', () => {
+    const director = createCameraDirector();
+
+    director.update(7, 'flying');
+    director.markSim(1, 2, 3);
+    expect(director.update(-1, 'flying')).toBe('point');
+    // `respawnItems` -> `focusAllClients`: the sim names the item in the phase `ending` (`game.cs:339`, `:1572`).
+    expect(director.update(-1, 'ending', 12)).toBe('item');
+    expect(director.heldId()).toBe(12);
+    // Picked up meanwhile: the orbit stays until `nextTurn`.
+    expect(director.update(-1, 'ending')).toBe('item');
+    expect(director.heldId()).toBe(12);
+    expect(director.update(-1, 'starting')).toBe('bot');
+
+    const none = createCameraDirector();
+
+    none.update(7, 'flying');
+    none.update(-1, 'flying');
+    expect(none.update(-1, 'ending')).toBe('point');
+    expect(none.center).toEqual([0, 0, 0]);
   });
 
   test('the point keeps the last place of the projectile and the hold ends with the match', () => {
@@ -296,6 +339,55 @@ describe('the camera over one shot (T-167)', () => {
     expect(rig.orbit).toEqual({ elevation: -0.6, yaw: 1.2 });
     rig.route(target, { pitch: 0.1, yaw: 0 }, false);
     expect(rig.orbit.elevation).toBeCloseTo(-0.7);
+  });
+});
+
+describe('the bot and item orbits (T-170)', () => {
+  test('the bot orbit starts at -mRot.x = aim - 0.1 (measured -0.2499 for aim 0.35) and takes the mouse', () => {
+    const rig = createCameraRig(params);
+    // Original `mRot.x` -0.2499 = -aim 0.35 + `cameraRotOffset` 0.1 (`work/t-169/run-b` F0, `player.cs:736`); the port's elevation is -mRot.x.
+    const target = {
+      follow: true,
+      id: 2,
+      kind: 'other',
+      pitch: 0,
+      start: { elevation: 0.35 - params.botOrbitRotPitch, yaw: 0.3 }
+    } as const;
+
+    rig.route(target, { pitch: 0, yaw: 0 }, false);
+    expect((-rig.orbit.elevation * 180) / Math.PI).toBeCloseTo(
+      (-0.2499 * 180) / Math.PI,
+      0
+    );
+    expect(Math.abs(rig.orbit.elevation - 0.2499)).toBeLessThan(
+      (1 * Math.PI) / 180
+    );
+    // The mouse turns it: 0.005 rad per pixel, and the bot gets no move (the camera is the control object).
+    expect(rig.route(target, { pitch: 0, yaw: 100 * 0.005 }, false)).toEqual({
+      pitch: 0,
+      yaw: 0
+    });
+    expect(rig.orbit.yaw).toBeCloseTo(0.3 - 0.5);
+  });
+
+  test('the item orbit sits 8 - 0.2 = 7.8 away, 0.5 rad above the item looking down (measured, run-b H3)', () => {
+    const out = orbitPose(
+      params,
+      open,
+      scratch(),
+      {
+        center: [75.632, -293.097, 68.136],
+        distance: params.itemMaxDist - params.itemMinDist,
+        elevation: -params.itemRotPitch,
+        yaw: 0
+      },
+      pose()
+    );
+
+    // Measured view position (75.632, -299.943, 71.876).
+    expect(out.position[0]).toBeCloseTo(75.632, 2);
+    expect(out.position[1]).toBeCloseTo(-299.943, 2);
+    expect(out.position[2]).toBeCloseTo(71.876, 2);
   });
 });
 

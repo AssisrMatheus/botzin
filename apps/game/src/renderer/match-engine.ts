@@ -710,7 +710,12 @@ export const createMatchEngine = async ({
   const flight: Vec3 = [0, 0, 0];
   // The rig inputs, refilled each frame (T-158).
   const chaseInput = { elevation: 0, eye: eyeTorque, pos: 0, yaw: 0 };
-  const orbitInput = { center: centerTorque, elevation: 0, yaw: 0 };
+  const orbitInput = {
+    center: centerTorque,
+    distance: 0,
+    elevation: 0,
+    yaw: 0
+  };
   let paused = false;
   let lastMs: number | undefined;
   /** The animation clock the water reads, in seconds: set once per frame so two draws in a test see the same water. */
@@ -827,7 +832,7 @@ export const createMatchEngine = async ({
       id === null
         ? undefined
         : snapshot.entities.find((candidate) => candidate.id === id);
-    const projectile = entity !== undefined && entity.kind !== 'bot';
+    const projectile = entity?.kind === 'projectile';
 
     if (entity !== undefined && projectile) {
       director.markSim(
@@ -837,9 +842,11 @@ export const createMatchEngine = async ({
       );
     }
 
+    // The sim names the item `endTurn` spawned as the followed entity until `nextTurn` (`camera.follow`, T-170).
     const mode = director.update(
       projectile && id !== null ? id : -1,
-      snapshot.hud.phase
+      snapshot.hud.phase,
+      entity?.kind === 'item' && id !== null ? id : -1
     );
 
     rigState.mode = mode;
@@ -852,12 +859,20 @@ export const createMatchEngine = async ({
       return rigState;
     }
 
-    rigState.id = director.heldId();
-    rigState.follow = mode === 'object';
+    rigState.id = mode === 'botOrbit' ? id : director.heldId();
+    rigState.follow = mode !== 'point';
     rigState.kind = 'other';
     rigState.pitch = 0;
 
-    if (entity !== undefined && projectile) {
+    if (entity !== undefined && mode === 'botOrbit' && entity.kind === 'bot') {
+      // The bot's eye rotation plus its `cameraRotOffset` (`player.cs:736`): measured `mRot.x` -0.2499 = -aim 0.35 + 0.1.
+      rigState.start.yaw = entity.curr.yaw;
+      rigState.start.elevation =
+        entity.curr.pitch - cameraParams.botOrbitRotPitch;
+    } else if (entity !== undefined && mode === 'item') {
+      rigState.start.yaw = entity.curr.yaw;
+      rigState.start.elevation = entity.curr.pitch - cameraParams.itemRotPitch;
+    } else if (entity !== undefined && projectile) {
       rigState.start.yaw = entity.curr.yaw;
       rigState.start.elevation = entity.curr.pitch - cameraParams.orbitRotPitch;
     }
@@ -1307,6 +1322,17 @@ export const createMatchEngine = async ({
     );
   };
 
+  /** Writes the world position of a bot holder's `Eye` node (its render eye transform) into `eyeTorque`. */
+  const eyeOf = (holder: Object3D) => {
+    const eye = holder.getObjectByName('Eye') ?? holder;
+
+    eye.getWorldPosition(eyeScene);
+    // `sceneToTorque` without its arrays: scene `(x, y, z)` is Torque `(x, -z, y)`.
+    eyeTorque[0] = eyeScene.x;
+    eyeTorque[1] = -eyeScene.z;
+    eyeTorque[2] = eyeScene.y;
+  };
+
   /**
    * The match camera. A bot is followed by the own-turn chase camera (`ShapeBase::getCameraTransform`, `bin:0x4bcc30`):
    * behind the eye along the eye's aim, pulled in by a ray, or the eye itself in first person. A projectile is followed
@@ -1326,7 +1352,12 @@ export const createMatchEngine = async ({
         ? undefined
         : holderOf(focus ?? snapshot.camera.follow ?? -1);
 
-    if (holder === undefined && target?.mode !== 'point') {
+    // An item that vanished (picked up) keeps its last centre until `nextTurn`, like the point.
+    if (
+      holder === undefined &&
+      target?.mode !== 'point' &&
+      target?.mode !== 'item'
+    ) {
       return;
     }
 
@@ -1357,13 +1388,7 @@ export const createMatchEngine = async ({
 
     if (target.kind === 'bot' && holder !== undefined) {
       holder.updateMatrixWorld(true);
-      const eye = holder.getObjectByName('Eye') ?? holder;
-
-      eye.getWorldPosition(eyeScene);
-      // `sceneToTorque` without its arrays: scene `(x, y, z)` is Torque `(x, -z, y)`.
-      eyeTorque[0] = eyeScene.x;
-      eyeTorque[1] = -eyeScene.z;
-      eyeTorque[2] = eyeScene.y;
+      eyeOf(holder);
       chaseInput.elevation = rig.eyeElevation(snapshot.alpha);
       chaseInput.pos = rig.pos();
       chaseInput.yaw = holder.rotation.y + rig.headYaw(snapshot.alpha);
@@ -1377,12 +1402,19 @@ export const createMatchEngine = async ({
       // `renderFirstPerson = "0"` (`player.cs:582`): the controlled bot is not drawn from its own eye.
       holder.visible &&= rig.pos() !== 0;
     } else {
-      if (target.mode === 'object' && holder !== undefined) {
-        director.remember(
-          holder.position.x,
-          -holder.position.z,
-          holder.position.y
-        );
+      if (holder !== undefined) {
+        // `Camera::processTick`: the centre is the orbited object's render eye transform (stock `camera.cc:198`).
+        if (target.mode === 'botOrbit') {
+          holder.updateMatrixWorld(true);
+          eyeOf(holder);
+          director.remember(eyeTorque[0], eyeTorque[1], eyeTorque[2]);
+        } else if (target.mode === 'object' || target.mode === 'item') {
+          director.remember(
+            holder.position.x,
+            -holder.position.z,
+            holder.position.y
+          );
+        }
       }
 
       centerTorque[0] = director.center[0];
@@ -1390,6 +1422,13 @@ export const createMatchEngine = async ({
       centerTorque[2] = director.center[2];
       orbitInput.elevation = rig.orbit.elevation;
       orbitInput.yaw = rig.orbit.yaw;
+      // `max - min` of the orbited object's datablock: the bot (player.cs:586), an item (item.cs:182), the projectile.
+      orbitInput.distance =
+        target.mode === 'botOrbit'
+          ? cameraParams.botMaxDist - cameraParams.botMinDist
+          : target.mode === 'item'
+            ? cameraParams.itemMaxDist - cameraParams.itemMinDist
+            : cameraParams.orbitMaxDist - cameraParams.orbitMinDist;
       orbitPose(cameraParams, rayCast, cameraScratch, orbitInput, cameraPose);
     }
 

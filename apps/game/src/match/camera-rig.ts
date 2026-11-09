@@ -12,10 +12,14 @@
 export type CameraParams = {
   readonly botMaxDist: number;
   readonly botMinDist: number;
+  readonly botOrbitRotPitch: number;
   readonly cameraRadius: number;
   readonly cameraSpeed: number;
   readonly collisionAdjust: number;
   readonly headDecay: number;
+  readonly itemMaxDist: number;
+  readonly itemMinDist: number;
+  readonly itemRotPitch: number;
   readonly orbitFollowIdleTicks: number;
   readonly orbitFollowLerp: number;
   readonly orbitMaxDist: number;
@@ -124,7 +128,7 @@ export const thirdPersonPose = (
 /**
  * `Camera::validateEyePoint(1.0)` for the orbit camera (stock `camera.cc:563-600`, `HYPOTHESIS` that the binary keeps it:
  * `Camera::setOrbitMode` at `bin:0x47b2a0` takes `(object, position, rotation, min, max)` like the 1.2 engine): the camera
- * sits `max - min` behind `center` along its forward vector; a ray of `2.5` times that finds a wall, and a hit whose
+ * sits `distance` (`max - min` of the orbited object's datablock) behind `center` along its forward vector; a ray of `2.5` times that finds a wall, and a hit whose
  * normal faces the camera (`dot > 0.01`) stops the camera at `dot(center - hit, dir) - radius / dot`, clamped to
  * `0..distance`.
  */
@@ -132,13 +136,12 @@ export const orbitPose = (
   params: CameraParams,
   cast: RayCast,
   scratch: { far: Vec3 },
-  input: { center: Vec3; elevation: number; yaw: number },
+  input: { center: Vec3; distance: number; elevation: number; yaw: number },
   out: CameraPose
 ) => {
   const { far } = scratch;
-  const { center } = input;
+  const { center, distance } = input;
   const dir = forwardOf(input.yaw, input.elevation, out.forward);
-  const distance = params.orbitMaxDist - params.orbitMinDist;
 
   far[0] = center[0] - dir[0] * ORBIT_RAY_SCALE * distance;
   far[1] = center[1] - dir[1] * ORBIT_RAY_SCALE * distance;
@@ -174,6 +177,13 @@ export const orbitPose = (
 export type CameraMode =
   /** The own-turn chase camera on a bot (`ShapeBase::getCameraTransform`). */
   | 'bot'
+  /**
+   * `setOrbitMode(Player, eye, 0.2, 5)` on the firing bot from `onStartFire` to the hand-over (`processStageEnd` ->
+   * `focusOnObject(%client.Player)`, `game.cs:346-351`, `:850-856`), held through `endTurn` (the camera is the control object).
+   */
+  | 'botOrbit'
+  /** `setOrbitMode(item, ...)` on the item `endTurn` spawned (`respawnItems` -> `focusAllClients`, `game.cs:1572`), until `nextTurn`. */
+  | 'item'
   /** `setOrbitMode(object, ...)` on the flying projectile (`weapon.cs:172` hand-over). */
   | 'object'
   /** `setOrbitMode(0, transform, ...)` at the point the projectile was removed (`weapon.cs:224`). */
@@ -198,6 +208,12 @@ export type RigTarget = {
 
 /** Turn phases in which the camera still holds the impact point: from the shot to `nextTurn` (`game.cs:195`). */
 const HOLD_PHASES: ReadonlySet<string> = new Set(['ending', 'flying']);
+/** Phases from `onStartFire` to `nextTurn` (`Releasing` is `onStartFire`, `game.cs:364`). */
+const SHOT_PHASES: ReadonlySet<string> = new Set([
+  'ending',
+  'flying',
+  'releasing'
+]);
 
 /**
  * The camera's mode over a shot, from the sim's own state only (so both peers agree): the followed projectile is
@@ -233,12 +249,23 @@ export const createCameraDirector = () => {
       center[1] = y;
       center[2] = z;
     },
-    /** The mode for what the snapshot follows (`projectileId` is `-1` when it follows a bot). */
-    update: (projectileId: number, phase: string): CameraMode => {
+    /**
+     * The mode for what the snapshot follows (`projectileId` is `-1` when it follows a bot; `itemId` is the item
+     * `endTurn` spawned, `-1` for none).
+     */
+    update: (projectileId: number, phase: string, itemId = -1): CameraMode => {
       if (projectileId >= 0) {
         mode = 'object';
         heldId = projectileId;
-      } else if (mode !== 'bot' && HOLD_PHASES.has(phase)) {
+      } else if (itemId >= 0 && phase === 'ending') {
+        mode = 'item';
+        heldId = itemId;
+      } else if (mode === 'item' && phase === 'ending') {
+        // The item is gone (picked up): the camera keeps its orbit until `nextTurn`; `heldId` stays.
+      } else if (
+        (mode === 'object' || mode === 'point') &&
+        HOLD_PHASES.has(phase)
+      ) {
         if (mode === 'object') {
           center[0] = lastSim[0];
           center[1] = lastSim[1];
@@ -246,6 +273,12 @@ export const createCameraDirector = () => {
         }
 
         mode = 'point';
+      } else if (
+        (mode === 'bot' || mode === 'botOrbit') &&
+        SHOT_PHASES.has(phase)
+      ) {
+        mode = 'botOrbit';
+        heldId = -1;
       } else {
         mode = 'bot';
         heldId = -1;

@@ -112,7 +112,8 @@ pub struct Pose {
 #[derive(Clone, Copy, Debug, Deserialize, JsonSchema, PartialEq, Eq, Serialize)]
 #[serde(deny_unknown_fields, rename_all = "camelCase")]
 pub struct CameraView {
-    /// Entity the camera follows: the active bot, then the followed projectile after the hand-off delay.
+    /// Entity the camera follows: the active bot, then the followed projectile after the hand-off delay, then the item
+    /// `endTurn` spawned until `nextTurn` (`focusAllClients`, T-170).
     pub follow: Option<u32>,
 }
 

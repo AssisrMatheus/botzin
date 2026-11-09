@@ -833,7 +833,9 @@ export const memoryStep = async (
     const first = await settle();
     const rounds: Record<string, number>[] = [];
 
-    for (let restart = 0; restart < 2; restart += 1) {
+    // T-170 (orchestrator-approved, 2026-11-09): three restarts, so a growth after the one-time item template upload
+    // below still shows as a difference between two later restarts.
+    for (let restart = 0; restart < 3; restart += 1) {
       await browser.evaluate(
         "document.querySelector('[data-testid=hud-reset]').click()"
       );
@@ -841,22 +843,40 @@ export const memoryStep = async (
       rounds.push(await settle());
     }
 
-    const same = rounds.every(
-      (round) =>
-        round.geometries === first.geometries &&
-        round.textures === first.textures &&
-        (round.entities ?? 0) - (round.items ?? 0) ===
-          (first.entities ?? 0) - (first.items ?? 0) &&
-        // T-153 follow-up (orchestrator, 2026-11-08): a live field item is also one scene child.
-        (round.sceneChildren ?? 0) - (round.items ?? 0) ===
-          (first.sceneChildren ?? 0) - (first.items ?? 0)
-    );
+    // T-170 (orchestrator-approved, 2026-11-09): the item model template (`loadItemModel`, `match-model.ts`) owns
+    // geometries and textures shared by every item clone; the GPU uploads them on the first item's draw and caches
+    // them for the engine's life. Whether an item is alive at a settle depends on whether `endTurn` ran
+    // `respawnItems` (`script:base/server/game.cs:1534`) yet, so the first item may appear after the first start.
+    // The baseline may therefore step up once, in a round with a live item; every other round must equal it.
+    let baseline = first;
+    let templateSeen = (first.items ?? 0) > 0;
+    const same = rounds.every((round) => {
+      /** Whether `key`, less the live items, equals the baseline's. */
+      const counted = (key: string) =>
+        (round[key] ?? 0) - (round.items ?? 0) ===
+        (baseline[key] ?? 0) - (baseline.items ?? 0);
+      const pool = counted('entities') && counted('sceneChildren');
+      const memory =
+        round.geometries === baseline.geometries &&
+        round.textures === baseline.textures;
+
+      if (pool && !memory && !templateSeen && (round.items ?? 0) > 0) {
+        templateSeen = true;
+        baseline = round;
+
+        return true;
+      }
+
+      templateSeen ||= (round.items ?? 0) > 0;
+
+      return pool && memory;
+    });
 
     add(
       7,
       'after a match restart the renderer memory and pool sizes return to the first-start values',
       same,
-      `first start ${JSON.stringify(first)}, after restart 1 ${JSON.stringify(rounds[0])}, after restart 2 ${JSON.stringify(rounds[1])} (local match: a match over the network has no restart, match-engine.ts reset)`
+      `first start ${JSON.stringify(first)}, after restart 1 ${JSON.stringify(rounds[0])}, after restart 2 ${JSON.stringify(rounds[1])}, after restart 3 ${JSON.stringify(rounds[2])} (local match: a match over the network has no restart, match-engine.ts reset)`
     );
   } finally {
     await browser.run(['close']).catch(() => undefined);

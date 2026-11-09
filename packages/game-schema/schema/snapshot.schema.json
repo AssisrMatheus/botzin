@@ -85,7 +85,7 @@
       "type": "object",
       "properties": {
         "follow": {
-          "description": "Entity the camera follows: the active bot, then the followed projectile after the hand-off delay.",
+          "description": "Entity the camera follows: the active bot, then the followed projectile after the hand-off delay, then the item\n`endTurn` spawned until `nextTurn` (`focusAllClients`, T-170).",
           "type": ["integer", "null"],
           "format": "uint32",
           "minimum": 0

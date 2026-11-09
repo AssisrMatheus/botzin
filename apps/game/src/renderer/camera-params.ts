@@ -15,6 +15,10 @@ export const cameraLevers = defineLevers(
       cite: 'HYPOTHESIS: ShapeBaseData default 0.2 (stock shapeBase.cc:71); the script sets none for DefaultShape',
       number: [0.2, 0, 5, 0.1]
     },
+    botOrbitRotPitch: {
+      cite: 'script:base/server/player.cs:736 "cameraRotOffset" 0.1 (the orbit on the firing bot, mRot.x -0.2499 = -aim 0.35 + 0.1 measured: work/t-169/run-b F0)',
+      number: [0.1, -1, 1, 0.05]
+    },
     cameraRadius: {
       cite: 'HYPOTHESIS: stock Camera.cc CameraRadius 0.05 (orbit pull-in)',
       number: [0.05, 0, 1, 0.01]
@@ -30,6 +34,18 @@ export const cameraLevers = defineLevers(
     headDecay: {
       cite: 'bin:0x71c730 (0.5 per tick, Player::updateMove, bin:0x4ac670)',
       number: [0.5, 0, 1, 0.05]
+    },
+    itemMaxDist: {
+      cite: 'script:base/server/item.cs:182 "cameraMaxDist" 8 (BoobyTrap, DoubleDamage, HealthPack)',
+      number: [8, 0, 60, 1]
+    },
+    itemMinDist: {
+      cite: 'HYPOTHESIS: ShapeBaseData default 0.2 (the items set none); measured min 0.20 at work/t-169/run-b H3',
+      number: [0.2, 0, 5, 0.1]
+    },
+    itemRotPitch: {
+      cite: 'measured: work/t-169/run-b H3 mRot (0.5, 0, 0) for an item of identity rotation; HYPOTHESIS: the ShapeBaseData cameraRotOffset default (no item script sets it)',
+      number: [0.5, -1, 1, 0.05]
     },
     orbitFollowIdleTicks: {
       cite: 'bin:0x47abf4 (Camera::processTick: the mouse-idle counter at +0x7b4 must exceed 0x9c = 156 ticks, set by setOrbitMode at bin:0x47b3e3, reset to 0 by any yaw or pitch delta at bin:0x47ab9d)',

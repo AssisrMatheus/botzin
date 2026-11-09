@@ -190,7 +190,8 @@ fn entities(view: &View<'_>) -> Vec<EntityView> {
     out
 }
 
-/// The camera target: the followed projectile once the hand-off delay has passed, else the active bot.
+/// The camera target: the item `endTurn` spawned (until `nextTurn`), else the followed projectile once the hand-off
+/// delay has passed, else the active bot.
 fn camera(view: &View<'_>) -> CameraView {
     let state = view.curr;
     let now_ms = state.tick.saturating_mul(view.content.ruleset.tick_ms);
@@ -205,9 +206,11 @@ fn camera(view: &View<'_>) -> CameraView {
     let active = turn_client_id(state)
         .and_then(|id| client(state, id))
         .and_then(|owner| owner.player);
+    // `endTurn` ends with `respawnItems`, whose new item takes every client's camera until `nextTurn` (T-170).
+    let focus = crate::field_items::end_turn_focus(state, view.content.ruleset.delays_ms.turn_end);
 
     CameraView {
-        follow: followed.or(active),
+        follow: focus.or(followed).or(active),
     }
 }
 
