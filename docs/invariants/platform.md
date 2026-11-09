@@ -73,3 +73,18 @@ use the engines agent-browser supports (Chrome now; Safari through its WebDriver
 Exception (owner, 2026-11-07): GPU timing measurements that need the host's real GPU use Claude in Chrome (the
 owner's Chrome with its hardware adapter), because the agent-browser test browser renders on SwiftShader, a software
 adapter (T-138). Tests, oracles and captures stay on agent-browser.
+
+## INV-PLATFORM-007: The simulation steps at its tick; everything drawn moves at the frame rate
+
+> **Status:** Active · **Decided:** 2026-11-09, owner rule after T-182
+
+The simulation advances in fixed ticks and stays deterministic. Everything the player sees move, turn or animate
+moves at the rendered frame rate, never in steps at the tick rate, in every phase and every camera mode. That covers
+positions, rotations, camera centres and angles, animation progress and transitions, and effects that follow
+simulation state. A drawn value that comes from the simulation is shown between its last two simulation states at the
+frame's fraction of a tick. A presentation-only effect advances by the frame's own time. A cut (respawn, teleport,
+new camera target or mode) snaps to the new state instead of blending from the old one. Interpolated values are
+presentation only and never feed back into simulation state.
+
+Why: the rule was missed twice, and each time the owner saw it on screen. Animation transitions stepped per tick
+until T-155 (`5ec5c77`), and the orbit camera's angles did outside the `active` phase until T-182 (`015b68d`).

@@ -20,7 +20,7 @@ _Last updated: 2026-11-09_
 | ------- | ----- |
 | Open    | 14    |
 | Blocked | 0     |
-| Done    | 172   |
+| Done    | 173   |
 
 ## Queued
 
@@ -46,7 +46,9 @@ _Last updated: 2026-11-09_
 - 2026-11-09 (later): T-178 (waiting player's orbit camera), T-179 (gestures) and T-180 (HUD feeds, networked chat, kill lines) done in one commit (`4956661`). T-132's perf tooling (`ad85a53`); item 5 (real-GPU bloom timing) still open. ADR 0024 accepted. Session handoff: `handoff/2026-11-09-orchestrator-parallel-t132-t180.md`.
 - 2026-11-09 (evening): T-181 done: gestures are the chat commands `/1`..`/10` (owner decision); suites `work/s-0109d/` pass.
 - T-182 done: the orbit camera's angles interpolate between ticks (smooth turning outside `active`).
-- Filed from owner reports: T-183 (death and booby-trap explosion visuals), T-184 (bot water splash and bubbles), T-185 (footprints and foot puffs).
+- Filed from owner reports: T-183 (death and booby-trap explosion visuals), T-184 (bot water splash and bubbles, underwater look), T-185 (footprints and foot puffs), T-186 (decouple client-only state such as the camera from the sim; after the MVP, ADR first).
+- T-183 done: death and booby-trap explosions draw; dev-only `window.botzin.sim` debug commands place bots, spawn items, kill and destroy.
+- INV-PLATFORM-007 (owner, 2026-11-09): the sim steps at its tick; everything drawn moves at the frame rate.
 - T-132 done: bloom on-minus-off +0.75 ms GPU on the RTX 3070 in Helium (unlocked clocks, owner accepted).
 - GPU timing on the real GPU uses Claude in Chrome.
 - T-158 (2/3) waits until the MVP features land (owner, 2026-11-08): its 1.1 s stall is Chrome's WebGPU presentation on this host, noted and skipped; the heap bound is measured on a production build (2.49 MB/s against 1).
@@ -58,7 +60,7 @@ _Last updated: 2026-11-09_
 
 | Task  | Worker              | Started    |
 | ----- | ------------------- | ---------- |
-| T-183 | re-analyst (Sonnet) | 2026-11-09 |
+| T-184 | re-analyst (Sonnet) | 2026-11-09 |
 
 ## Milestones
 

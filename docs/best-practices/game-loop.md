@@ -23,6 +23,9 @@ One loop drives the shell. Each frame does the same steps in the same order:
    falling into the "spiral of death" where catching up costs more than the time it catches up.
 4. **Interpolate.** The leftover fraction `alpha = accumulator / tick` places every entity between the last two
    snapshots. The render rate is unlocked and independent of the tick (`docs/requirements.md` G1).
+   Not only entity positions: camera centres and angles in every mode, animation progress and transitions, and
+   effects that follow sim state too (INV-PLATFORM-007). A new value read from the sim gets a previous copy taken
+   each tick and a getter at `alpha`; a cut (respawn, new camera target or mode) sets previous = current.
 5. **Draw** the scene, then let the HUD read the same snapshot. The HUD never drives the simulation.
 
 **Rules:**
