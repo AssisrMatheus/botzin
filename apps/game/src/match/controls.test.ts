@@ -243,21 +243,33 @@ describe('T-151: look routing, zoom and pointer lock', () => {
   });
 });
 
-describe('gestures (default.bind.cs:609-618, serverCmdPlayGr)', () => {
-  test('ctrl 1..0 send gesture 1..10 as the reserved slots, once per press, and equip nothing', () => {
-    const codes = ['1', '2', '3', '4', '5', '6', '7', '8', '9', '0'].map(
-      (digit) => `Digit${digit}`
-    );
-
-    codes.forEach((code, index) => {
+describe('gestures (game.cs:1175 serverCmdPlayGr; chat commands, T-181)', () => {
+  test('gesture 1..10 send the reserved slots once, and equip nothing', () => {
+    for (let n = 1; n <= 10; n += 1) {
       const controls = createControls({ trayCount: 3 });
 
-      controls.key(code, true, true);
-      expect(controls.sample().equipSlot).toBe(gestureSlotBase + index + 1);
+      controls.gesture(n);
+      expect(controls.sample().equipSlot).toBe(gestureSlotBase + n);
       expect(controls.sample().equipSlot).toBeNull();
-      controls.key(code, false, true);
+    }
+  });
+
+  test('numbers outside 1..10 send nothing', () => {
+    const controls = createControls({ trayCount: 3 });
+
+    for (const n of [0, 11, -1, 1.5, Number.NaN]) {
+      controls.gesture(n);
       expect(controls.sample().equipSlot).toBeNull();
-    });
+    }
+  });
+
+  test('the Ctrl+digit gesture bind is gone: the chord is unbound and sends nothing', () => {
+    const controls = createControls({ trayCount: 3 });
+
+    for (const code of ['Digit1', 'Digit5', 'Digit0']) {
+      expect(controls.key(code, true, true)).toBe(false);
+      expect(controls.sample().equipSlot).toBeNull();
+    }
   });
 
   test('a digit without ctrl still equips the tray slot', () => {

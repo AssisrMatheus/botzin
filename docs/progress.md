@@ -18,9 +18,9 @@ _Last updated: 2026-11-09_
 
 | State   | Count |
 | ------- | ----- |
-| Open    | 12    |
+| Open    | 13    |
 | Blocked | 0     |
-| Done    | 168   |
+| Done    | 169   |
 
 ## Queued
 
@@ -44,6 +44,9 @@ _Last updated: 2026-11-09_
 - Session handoff: `handoff/2026-11-09-orchestrator-t170-t175.md`.
 - 2026-11-09 (owner: T-132, T-165, T-175 gaps, in parallel): T-165 done (`f1952e3`): fixed binary sim frame read in place (ADR 0024, proposed), fewer draws, 87-90 KB per drawn frame (bound 92 KB). T-176 done (`2ff855c`): Classic HUD name tags scaled, chat, broadcast line, lag icon, crosshair. T-132 items 1-4, 6, 7 committed (`9350d99`, ADR 0018 programsSize amendment accepted by the owner); item 5 (real-GPU bloom timing) open. T-177 done: a waiting player has its own server-scripted orbit camera, no free camera or other-bot view (`research/waiting-player.md`). Filed: T-178 (waiting player's orbit camera), T-179 (gestures), T-180 (HUD feeds: networked chat, kill lines, lag icon, crosshair).
 - 2026-11-09 (later): T-178 (waiting player's orbit camera), T-179 (gestures) and T-180 (HUD feeds, networked chat, kill lines) done in one commit (`4956661`). T-132's perf tooling (`ad85a53`); item 5 (real-GPU bloom timing) still open. ADR 0024 accepted. Session handoff: `handoff/2026-11-09-orchestrator-parallel-t132-t180.md`.
+- 2026-11-09 (evening): T-181 done: gestures are the chat commands `/1`..`/10` (owner decision); suites `work/s-0109d/` pass.
+- T-182 filed (owner report: orbit camera turns at the tick rate outside `active`); cause found, fix next.
+- T-132 item 5: the dev server loads in this host's Helium (RTX 3070 adapter), but its tab stays in the background (1 fps); owner asked to select it. Headed agent-browser hung again (os error 11).
 - GPU timing on the real GPU uses Claude in Chrome.
 - T-158 (2/3) waits until the MVP features land (owner, 2026-11-08): its 1.1 s stall is Chrome's WebGPU presentation on this host, noted and skipped; the heap bound is measured on a production build (2.49 MB/s against 1).
 - On hold until the MVP: T-132.
@@ -53,8 +56,9 @@ _Last updated: 2026-11-09_
 
 ## Running
 
-| Task | Worker | Started |
-| ---- | ------ | ------- |
+| Task  | Worker              | Started    |
+| ----- | ------------------- | ---------- |
+| T-182 | re-analyst (Sonnet) | 2026-11-09 |
 
 ## Milestones
 

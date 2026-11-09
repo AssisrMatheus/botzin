@@ -497,6 +497,8 @@ original's second row (x 21-168, top 465) is the port's third row (x 21-168, top
 16 px pitch in both. Frames: `work/t-176/port-800-turn.png`, `port-800-typing.png` (after `u` `hello`), `port-800-sent.png`, and the 1366x768 trio.
 Not ported: cycling the window height with `$outerChatLenY` (the `setChatHudLength` body is lost in the decompile, `chatHud.cs:128-141`), page up/down, the flood limit
 (`message.cs:1-47`, pref default unknown), mid-text colour codes, link matching. Edit text vertical placement is a `HYPOTHESIS` (no original frame with the line open).
+**Deliberate deviation: gestures are chat commands (owner decision 2026-11-09, T-181).** `/1` to `/10` then Enter plays gesture N through the sim's `playGr` command (rules unchanged: `game.cs:1175` `serverCmdPlayGr`, `player.cs:1401`), replacing the original's `ctrl 1..0` binds (`default.bind.cs:609-618`), which the browser reserves for tab switching; the Ctrl+digit bind is removed. A `/N` line is consumed: not sent, not logged. The original has no chat commands: `MessageHud_Edit::eval` sends every non-empty trimmed line (`messageHud.cs:104-110`), `serverCmdMessageSent` only clamps and broadcasts it (`server/message.cs:60-65`), and no script tests a leading `/`; so any other line, `/x` included, is sent as text. Code: `shell/hud/chat-commands.ts`, `chat-store.ts` (`onGesture`), `match/controls.ts` (`gesture`).
+
 Port: `shell/hud/chat-rules.ts`, `chat-store.ts`, `Chat.tsx`; the key handling is in `ClassicHud.tsx`. **Over the network: not done.** The match transport
 carries only the sim's rollback frames (`match/net-link.ts`); a chat channel is a follow-up (`work/t-176/followup.md`). Sent lines reach the local log only (`chat.onSend` is the hook).
 

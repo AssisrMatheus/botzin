@@ -2011,6 +2011,7 @@ export const createMatchEngine = async ({
     netSession = undefined;
     void renderer.setAnimationLoop(null);
     detachControls();
+    detachGestures();
     window.removeEventListener('pagehide', dispose);
     stopResize();
     detach();
@@ -2067,6 +2068,8 @@ export const createMatchEngine = async ({
     viewport: () => viewport
   });
   const detachControls = controls.attach(window, canvas);
+  // `/1`..`/10` in the chat plays gesture N through the sim's `playGr` command (T-181).
+  const detachGestures = chat.onGesture(controls.gesture);
   // A page that is closed or navigated away drops its GPU device now, instead of letting the browser destroy it
   // under a running loop (which logs "Device Lost").
   window.addEventListener('pagehide', dispose);

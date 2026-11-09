@@ -79,7 +79,8 @@ export const tabPlayersSlot = 255;
 
 /**
  * `equipSlot` base of `commandToServer('playGr', "<nn>")` (`GESTURE_SLOT_BASE` in `packages/sim/src/players.rs`): gesture
- * `n` (1 to 10) travels as `gestureSlotBase + n`. `ctrl 1`..`ctrl 0` send `"01"`..`"10"` (`default.bind.cs:609-618`).
+ * `n` (1 to 10) travels as `gestureSlotBase + n`. The original's `ctrl 1`..`ctrl 0` binds (`default.bind.cs:609-618`) are replaced by
+ * the chat commands `/1`..`/10` (T-181, owner decision 2026-11-09), which call `gesture`.
  */
 export const gestureSlotBase = 234;
 
@@ -131,6 +132,13 @@ export const createControls = ({
   let playerList = true;
   let mounted = 0;
   let pendingEquip: null | number = null;
+
+  /** Plays gesture `n` (1 to 10): `commandToServer('playGr', n)` (`game.cs:1175`); other numbers are ignored. */
+  const gesture = (n: number) => {
+    if (Number.isInteger(n) && n >= 1 && n <= 10) {
+      pendingEquip = gestureSlotBase + n;
+    }
+  };
 
   /** `getTriggerValue` rule of `getNextMove`: odd count is held, an even change after an even count is a tap. */
   const trigger = (count: number, previous: number) =>
@@ -221,14 +229,12 @@ export const createControls = ({
         if (slot < 0) {
           return false;
         }
+        // Ctrl+digit is not bound: the browser reserves it, and gestures are the chat commands `/1`..`/10` (T-181).
+        if (ctrl) {
+          return false;
+        }
         if (down) {
-          if (ctrl) {
-            // `moveMap.bindCmd(keyboard, "ctrl N", "commandToServer('playGr', ...)")`: the ctrl chord is its own
-            // binding, so the tray key does not also equip. `0` is gesture 10, like tray slot 9 (`trayCodes`).
-            pendingEquip = gestureSlotBase + slot + 1;
-          } else {
-            equip(slot);
-          }
+          equip(slot);
         }
         return true;
       }
@@ -357,5 +363,5 @@ export const createControls = ({
     };
   };
 
-  return { attach, button, key, mouseMove, sample, view, wheel };
+  return { attach, button, gesture, key, mouseMove, sample, view, wheel };
 };

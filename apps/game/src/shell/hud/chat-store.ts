@@ -3,6 +3,7 @@
 // delivered to the local log only (the server's `chatMessageAll` delivers to every client including the sender,
 // `script:base/server/message.cs:60-65`), and a transport channel will add `onSend` listeners that carry it to the other
 // peer (follow-up in `work/t-176/followup.md`). Nothing is allocated per tick: the log changes on a message.
+import { parseChatCommand } from './chat-commands.ts';
 import {
   type ChatLine,
   chatMessage,
@@ -28,6 +29,7 @@ export const createChatStore = () => {
   let state: ChatState = { lines: [], open: null };
   const listeners = new Set<() => void>();
   const senders = new Set<(message: ChatSend) => void>();
+  const gestureListeners = new Set<(gesture: number) => void>();
   // The server's flood protection (`message.cs:19-47`): a returned text is the server's reply to the sender and the
   // message goes nowhere (T-180); null lets it through.
   let guard: ((message: ChatSend) => null | string) | undefined;
@@ -63,6 +65,14 @@ export const createChatStore = () => {
     },
     /** The current state. */
     getState: () => state,
+    /** Registers a listener for the gesture commands `/1`..`/10` (T-181); returns the remover. */
+    onGesture: (listener: (gesture: number) => void) => {
+      gestureListeners.add(listener);
+
+      return () => {
+        gestureListeners.delete(listener);
+      };
+    },
     /** Registers a transport listener for sent messages; returns the remover. */
     onSend: (listener: (message: ChatSend) => void) => {
       senders.add(listener);
@@ -104,8 +114,14 @@ export const createChatStore = () => {
     send: (typed: string, localName: string) => {
       const text = outgoing(typed);
       const team = state.open?.team ?? false;
+      const command = text === null ? null : parseChatCommand(text);
 
-      if (text !== null) {
+      if (command !== null) {
+        // A command is consumed: it is neither sent nor logged (T-181, `chat-commands.ts`).
+        for (const listener of gestureListeners) {
+          listener(command.gesture);
+        }
+      } else if (text !== null) {
         const refusal = guard?.({ team, text }) ?? null;
 
         if (refusal === null) {
