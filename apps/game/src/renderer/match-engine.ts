@@ -808,6 +808,7 @@ export const createMatchEngine = async ({
   const director = createCameraDirector();
   /** What the rig reads of a snapshot, refilled in place. */
   const rigState = {
+    follow: false,
     id: null as null | number,
     kind: 'bot' as 'bot' | 'other',
     mode: 'bot' as CameraMode,
@@ -827,6 +828,15 @@ export const createMatchEngine = async ({
         ? undefined
         : snapshot.entities.find((candidate) => candidate.id === id);
     const projectile = entity !== undefined && entity.kind !== 'bot';
+
+    if (entity !== undefined && projectile) {
+      director.markSim(
+        entity.curr.position[0],
+        entity.curr.position[1],
+        entity.curr.position[2]
+      );
+    }
+
     const mode = director.update(
       projectile && id !== null ? id : -1,
       snapshot.hud.phase
@@ -843,6 +853,7 @@ export const createMatchEngine = async ({
     }
 
     rigState.id = director.heldId();
+    rigState.follow = mode === 'object';
     rigState.kind = 'other';
     rigState.pitch = 0;
 

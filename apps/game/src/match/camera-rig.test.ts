@@ -21,6 +21,8 @@ const params: CameraParams = {
   cameraSpeed: 10,
   collisionAdjust: 0.1,
   headDecay: 0.5,
+  orbitFollowIdleTicks: 156,
+  orbitFollowLerp: 0.2,
   orbitMaxDist: 18,
   orbitMinDist: 2,
   orbitRotPitch: 0.2
@@ -272,8 +274,10 @@ describe('the camera over one shot (T-167)', () => {
 
     director.update(3, 'flying');
     director.remember(10, 20, 30);
+    // The point is the last simulated place, not the lagging mesh (original: `mPosition` is the final `getPosition`).
+    director.markSim(11, 21, 31);
     expect(director.update(-1, 'flying')).toBe('point');
-    expect(director.center).toEqual([10, 20, 30]);
+    expect(director.center).toEqual([11, 21, 31]);
     expect(director.heldId()).toBe(3);
     expect(director.update(-1, 'over')).toBe('bot');
     expect(director.heldId()).toBe(-1);
@@ -292,5 +296,88 @@ describe('the camera over one shot (T-167)', () => {
     expect(rig.orbit).toEqual({ elevation: -0.6, yaw: 1.2 });
     rig.route(target, { pitch: 0.1, yaw: 0 }, false);
     expect(rig.orbit.elevation).toBeCloseTo(-0.7);
+  });
+});
+
+describe('the orbit orientation (T-169, measured on the original)', () => {
+  /** The original's mouse step: 0.005 rad per pixel (`getMouseAdjustAmount`), as the sim hands it over. */
+  const PX = 0.005;
+  /** An orbit target at the given start angles. */
+  const object = (yaw: number, elevation: number, follow = true) =>
+    ({
+      follow,
+      id: 4,
+      kind: 'other',
+      pitch: 0,
+      start: { elevation, yaw }
+    }) as const;
+  const idle = { pitch: 0, yaw: 0 };
+
+  test('mouse moves add exactly 0.005 rad per pixel in mode 2 and in mode 3 (work/t-169/run-b, stops F1..H3)', () => {
+    const rig = createCameraRig(params);
+
+    // Original: `mRot.z` -0.0459 at the hand-over, +200 px -> 0.9541, -400 px -> -1.0458 (a turn right is positive there;
+    // the port's yaw is counter-clockwise, so it is the negative); `mRot.x` 0.0131 + 100 px -> 0.5131 (down is positive).
+    rig.route(object(0.0459, -0.0131), idle, false);
+    rig.route(object(0.0459, -0.0131), { pitch: 0, yaw: 200 * PX }, false);
+    expect(-rig.orbit.yaw).toBeCloseTo(0.9541, 3);
+    rig.route(object(0.0459, -0.0131), { pitch: 0, yaw: -400 * PX }, false);
+    expect(-rig.orbit.yaw).toBeCloseTo(-1.0458, 3);
+    rig.route(object(0.0459, -0.0131), { pitch: 100 * PX, yaw: 0 }, false);
+    expect(-rig.orbit.elevation).toBeCloseTo(0.5131, 3);
+    // The point mode takes the same deltas and its rotation never follows (stops H0..H3).
+    rig.route(object(0.5, 0.5, false), { pitch: 0, yaw: 200 * PX }, false);
+    expect(-rig.orbit.yaw).toBeCloseTo(-0.0458, 3);
+  });
+
+  test('the pitch stops at 1.3962 (bin:0x721fa8, bin:0x47ab39)', () => {
+    const rig = createCameraRig(params);
+
+    rig.route(object(0, 0), idle, false);
+    rig.route(object(0, 0), { pitch: -10, yaw: 0 }, false);
+    expect(rig.orbit.elevation).toBeCloseTo(1.3962, 3);
+    rig.route(object(0, 0), { pitch: 10, yaw: 0 }, false);
+    expect(rig.orbit.elevation).toBeCloseTo(-1.3962, 3);
+  });
+
+  test('in mode 2 the heading follows the object by 0.2 per tick while the mouse is idle (run-c, F0..F3)', () => {
+    const rig = createCameraRig(params);
+
+    rig.route(object(0, 0), idle, false);
+    rig.route(object(1, -1), idle, false);
+    expect(rig.orbit.yaw).toBeCloseTo(0.2);
+    expect(rig.orbit.elevation).toBeCloseTo(-0.2);
+    rig.route(object(1, -1), idle, false);
+    expect(rig.orbit.yaw).toBeCloseTo(0.36);
+  });
+
+  test('a mouse move stops the follow for 156 idle ticks, then it resumes (bin:0x47abf4, 0x9c)', () => {
+    const rig = createCameraRig(params);
+
+    rig.route(object(0, 0), idle, false);
+    rig.route(object(0, 0), { pitch: 0, yaw: PX }, false);
+    const held = rig.orbit.yaw;
+
+    for (let tick = 0; tick < 156; tick += 1) {
+      rig.route(object(2, 0), idle, false);
+    }
+
+    expect(rig.orbit.yaw).toBe(held);
+    rig.route(object(2, 0), idle, false);
+    expect(rig.orbit.yaw).toBeGreaterThan(held);
+  });
+
+  test('the point mode keeps the last rotation with no mouse (run-c, H0..H2)', () => {
+    const rig = createCameraRig(params);
+
+    rig.route(object(0.2, -0.6), idle, false);
+
+    const kept = { ...rig.orbit };
+
+    for (let tick = 0; tick < 300; tick += 1) {
+      rig.route(object(0.9, 0.9, false), idle, false);
+    }
+
+    expect(rig.orbit).toEqual(kept);
   });
 });

@@ -16,6 +16,8 @@ export type CameraParams = {
   readonly cameraSpeed: number;
   readonly collisionAdjust: number;
   readonly headDecay: number;
+  readonly orbitFollowIdleTicks: number;
+  readonly orbitFollowLerp: number;
   readonly orbitMaxDist: number;
   readonly orbitMinDist: number;
   readonly orbitRotPitch: number;
@@ -34,7 +36,7 @@ export type Vec3 = [number, number, number];
 export const MAX_FREELOOK = 3;
 /** `minLookAngle` and `maxLookAngle` (`script:base/server/player.cs:594,595`). */
 export const LOOK_LIMIT = 1.4;
-/** `MaxPitch` of the orbit camera (HYPOTHESIS: stock `camera.cc:20`, `Camera::processTick` clamps `mRot.x`). */
+/** `MaxPitch` of the orbit camera (`bin:0x721fa8` 1.3962, `Camera::processTick` clamps `mRot.x`, `bin:0x47ab39`). */
 export const ORBIT_MAX_PITCH = 1.3962;
 /** The orbit pull-in ray is `2.5` times the distance (HYPOTHESIS: stock `Camera::validateEyePoint`). */
 const ORBIT_RAY_SCALE = 2.5;
@@ -179,13 +181,18 @@ export type CameraMode =
 
 /** What the rig reads of a snapshot each tick. */
 export type RigTarget = {
+  /**
+   * Orbit mode 2 (the camera orbits a live object): the heading follows the object while the mouse is idle. False in the
+   * point mode 3, where the rotation only takes the mouse (`Camera::processTick`, `bin:0x47abf4`).
+   */
+  readonly follow?: boolean;
   /** The followed entity's id, or `null`. */
   readonly id: null | number;
   /** `bot` runs the own-turn chase camera; anything else (a projectile) runs the orbit camera. */
   readonly kind: 'bot' | 'other';
   /** A bot's aim elevation (`Pose.pitch`), radians. */
   readonly pitch: number;
-  /** Where an orbit starts; level and facing +Y when absent. */
+  /** Where an orbit starts and, in mode 2, where it points while following; level and facing +Y when absent. */
   readonly start?: { readonly elevation: number; readonly yaw: number };
 };
 
@@ -203,12 +210,23 @@ export const createCameraDirector = () => {
   let mode: CameraMode = 'bot';
   let heldId = -1;
   const center: Vec3 = [0, 0, 0];
+  const lastSim: Vec3 = [0, 0, 0];
 
   return {
     /** The held projectile's last place (Torque coordinates). */
     center,
     /** The held projectile's id, `-1` for none. */
     heldId: () => heldId,
+    /**
+     * Records the followed projectile's simulated place of this snapshot (Torque coordinates). The held point is the
+     * last one: the original's `mPosition` equals the projectile's final position (`work/t-169/run-b` H0: the camera's
+     * `mPosition` (7.466, -154.401, 72.794) is the projectile's last `getPosition`), while the drawn mesh lags it.
+     */
+    markSim: (x: number, y: number, z: number) => {
+      lastSim[0] = x;
+      lastSim[1] = y;
+      lastSim[2] = z;
+    },
     /** Records the followed projectile's place this frame (Torque coordinates). */
     remember: (x: number, y: number, z: number) => {
       center[0] = x;
@@ -221,6 +239,12 @@ export const createCameraDirector = () => {
         mode = 'object';
         heldId = projectileId;
       } else if (mode !== 'bot' && HOLD_PHASES.has(phase)) {
+        if (mode === 'object') {
+          center[0] = lastSim[0];
+          center[1] = lastSim[1];
+          center[2] = lastSim[2];
+        }
+
         mode = 'point';
       } else {
         mode = 'bot';
@@ -237,6 +261,8 @@ export const createCameraRig = (params: CameraParams) => {
   // The head, in the port's signs: `headYaw` counter-clockwise from the body, `elevation` up (`Player+0x83c`, `+0x840`).
   const head = { elevation: 0, prevElevation: 0, prevYaw: 0, yaw: 0 };
   const orbit = { elevation: 0, yaw: 0 };
+  // `Camera+0x7b4`: ticks since the mouse last moved the orbit, `0x9c` at `setOrbitMode` (`bin:0x47b3e3`).
+  let idle = 0;
   let controlled: null | number = null;
   let orbiting: null | number = null;
   let pos = 0;
@@ -258,12 +284,35 @@ export const createCameraRig = (params: CameraParams) => {
     if (target.kind === 'other') {
       if (orbiting !== target.id) {
         orbiting = target.id;
-        // The camera starts along the projectile's own orientation (`docs/research/camera.md` "After the impact").
+        // `setOrbitMode` ends with the follow at factor 1.0 (`bin:0x47b30d`): the camera starts at the object's rotation
+        // plus `cameraRotOffset` (`docs/research/camera.md` "After the impact").
         orbit.yaw = target.start?.yaw ?? 0;
         orbit.elevation = target.start?.elevation ?? 0;
+        idle = params.orbitFollowIdleTicks;
       }
+
+      // `Camera::processTick` (`bin:0x47aac0`): the deltas add to `mRot` (pitch clamped to +-1.3962, `bin:0x47ab39`);
+      // a delta resets the idle counter (`bin:0x47ab9d`), an idle tick in mode 2 counts it (`bin:0x47ab92`).
       orbit.yaw -= look.yaw;
       orbit.elevation = clamp(orbit.elevation - look.pitch, ORBIT_MAX_PITCH);
+
+      if (look.yaw !== 0 || look.pitch !== 0) {
+        idle = 0;
+      } else if (target.follow === true) {
+        idle += 1;
+      }
+
+      // The follow runs once the counter exceeds the limit (`bin:0x47abf4`, `ja`): `mRot` moves a fraction of the way to
+      // the object's rotation each tick (`bin:0x5a4790`, factor `0x721f8c` = 0.2).
+      if (
+        target.follow === true &&
+        target.start !== undefined &&
+        idle > params.orbitFollowIdleTicks
+      ) {
+        orbit.yaw += (target.start.yaw - orbit.yaw) * params.orbitFollowLerp;
+        orbit.elevation +=
+          (target.start.elevation - orbit.elevation) * params.orbitFollowLerp;
+      }
 
       return { pitch: 0, yaw: 0 };
     }

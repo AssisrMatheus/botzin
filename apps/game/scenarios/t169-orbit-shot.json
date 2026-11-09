@@ -1,0 +1,13 @@
+{
+  "bots": [
+    {
+      "client": 0,
+      "pitch": 0.35,
+      "position": [21.34339, -316.9016, 67.3343],
+      "yaw": 0
+    },
+    { "client": 1, "position": [60, -250], "yaw": 0 }
+  ],
+  "turnClient": 0,
+  "wind": { "direction": [-2.391375, -1.811445], "speed": 3 }
+}

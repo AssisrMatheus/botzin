@@ -66,6 +66,8 @@ export const installLevers = async ({
       cameraSpeed: cell(cameraParams, 'cameraSpeed'),
       collisionAdjust: cell(cameraParams, 'collisionAdjust'),
       headDecay: cell(cameraParams, 'headDecay'),
+      orbitFollowIdleTicks: cell(cameraParams, 'orbitFollowIdleTicks'),
+      orbitFollowLerp: cell(cameraParams, 'orbitFollowLerp'),
       orbitMaxDist: cell(cameraParams, 'orbitMaxDist'),
       orbitMinDist: cell(cameraParams, 'orbitMinDist'),
       orbitRotPitch: cell(cameraParams, 'orbitRotPitch')

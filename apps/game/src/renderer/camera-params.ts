@@ -31,6 +31,14 @@ export const cameraLevers = defineLevers(
       cite: 'bin:0x71c730 (0.5 per tick, Player::updateMove, bin:0x4ac670)',
       number: [0.5, 0, 1, 0.05]
     },
+    orbitFollowIdleTicks: {
+      cite: 'bin:0x47abf4 (Camera::processTick: the mouse-idle counter at +0x7b4 must exceed 0x9c = 156 ticks, set by setOrbitMode at bin:0x47b3e3, reset to 0 by any yaw or pitch delta at bin:0x47ab9d)',
+      number: [156, 0, 600, 1]
+    },
+    orbitFollowLerp: {
+      cite: 'bin:0x721f8c (0.2f, the factor processTick passes to the follow at bin:0x47ac04; the follow lerps mRot to the object rotation with it, bin:0x47a4db -> 0x5a4790)',
+      number: [0.2, 0, 1, 0.05]
+    },
     orbitMaxDist: {
       cite: 'script:base/server/weapons/singlecannon.cs:110 "cameraMaxDist"',
       number: [18, 0, 60, 1]
