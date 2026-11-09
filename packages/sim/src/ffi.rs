@@ -144,6 +144,10 @@ struct Run {
     path: Vec<f32>,
     /// The end record of the last trajectory trace, written by [`botzin_sim_trajectory`] (`crate::trajectory::END_FLOATS`).
     path_end: [f32; crate::trajectory::END_FLOATS],
+    /// Debug commands queued for the next tick (T-183): a local match only.
+    debug_pending: Vec<botzin_game_schema::input::DebugCommand>,
+    /// Every debug command applied, with the tick it followed: the log a replay re-applies (T-183).
+    debug_log: Vec<(u32, botzin_game_schema::input::DebugCommand)>,
 }
 
 /// The handle the shell holds: a failure code, and the match when it started.
@@ -253,6 +257,8 @@ fn build(content: &[u8], terrain: &[u8], setup: &[u8], shapes: &[u8]) -> Result<
         hash_words: Vec::new(),
         path: Vec::with_capacity(crate::trajectory::MAX_SAMPLES * crate::trajectory::SAMPLE_FLOATS),
         path_end: [0.0; crate::trajectory::END_FLOATS],
+        debug_pending: Vec::new(),
+        debug_log: Vec::new(),
     };
 
     run.collect(&events);
@@ -408,6 +414,25 @@ impl Run {
             &mut self.tick_buffers,
         ) {
             Ok(()) => {
+                if !self.debug_pending.is_empty() {
+                    // T-183: debug commands run after the tick, on the state it made, and their events follow the tick's.
+                    let events = std::mem::take(&mut self.tick_buffers.events);
+                    self.collect(&events);
+                    self.tick_buffers.events = events;
+                    self.tick_buffers.events.clear();
+                    for command in std::mem::take(&mut self.debug_pending) {
+                        if let Err(error) = crate::tick::apply_debug_command(
+                            &self.content,
+                            &mut next,
+                            &self.world,
+                            &mut self.tick_buffers,
+                            &command,
+                        ) {
+                            warn("debug command failed", &error.to_string());
+                        }
+                        self.debug_log.push((next.tick, command));
+                    }
+                }
                 self.prev = core::mem::replace(&mut self.state, next);
                 let events = std::mem::take(&mut self.tick_buffers.events);
                 self.collect(&events);
@@ -417,6 +442,24 @@ impl Run {
             Err(error) => {
                 warn("tick failed", &error.to_string());
                 TICK
+            }
+        }
+    }
+
+    /// Queues a debug command (JSON of `DebugCommand`) for after the next tick (T-183, dev and debug only, a local match only).
+    fn queue_debug(&mut self, json: &[u8]) -> u32 {
+        if self.net.is_some() {
+            return WRONG_KIND;
+        }
+
+        match serde_json::from_slice::<botzin_game_schema::input::DebugCommand>(json) {
+            Ok(command) => {
+                self.debug_pending.push(command);
+                0
+            }
+            Err(error) => {
+                warn("debug command refused", &error.to_string());
+                INPUTS
             }
         }
     }
@@ -732,6 +775,21 @@ impl Session {
         }
     }
 
+    /// Queues a debug command for after the next tick (see [`botzin_sim_debug`]); 0 or an error code.
+    pub fn debug_command(&mut self, json: &[u8]) -> u32 {
+        self.run
+            .as_mut()
+            .map_or(NO_SESSION, |run| run.queue_debug(json))
+    }
+
+    /// The debug commands applied so far, each with the tick it followed (T-183): what a replay re-applies.
+    #[must_use]
+    pub fn debug_log(&self) -> &[(u32, botzin_game_schema::input::DebugCommand)] {
+        self.run
+            .as_ref()
+            .map_or(&[], |run| run.debug_log.as_slice())
+    }
+
     /// Advances one tick (see [`botzin_sim_step`]); 0 or an error code.
     pub fn step(&mut self, encoded: &[u8]) -> u32 {
         self.run
@@ -1031,6 +1089,27 @@ pub unsafe extern "C" fn botzin_sim_step(
     let bytes = unsafe { input(inputs_ptr, inputs_len) };
 
     found.map_or(NO_SESSION, |active| active.step(bytes))
+}
+
+/// Queues a debug command for after the next tick: `ptr` addresses `len` bytes of JSON (`DebugCommand`, T-183). Dev and debug only:
+/// the shell sends it from the debug console commands, which a production build does not contain. A match played against a
+/// peer refuses it. Returns 0, 6 for a command that does not parse, 9 no session, 12 a networked match.
+///
+/// # Safety
+/// `handle` must be null or a live handle from [`botzin_sim_create`]; the pointer must address `len` readable bytes, or the
+/// length must be zero.
+#[expect(
+    unsafe_code,
+    reason = "`no_mangle` keeps the export name stable for the shell (FFI boundary)"
+)]
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn botzin_sim_debug(handle: *mut c_void, ptr: *const u8, len: usize) -> u32 {
+    // SAFETY: forwarded from this function's contract.
+    let found = unsafe { session(handle) };
+    // SAFETY: forwarded from this function's contract.
+    let bytes = unsafe { input(ptr, len) };
+
+    found.map_or(NO_SESSION, |active| active.debug_command(bytes))
 }
 
 /// Writes the snapshot of the latest tick with the tick fraction `alpha` (`0..1`, clamped), to be read through

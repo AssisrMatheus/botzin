@@ -354,7 +354,7 @@ fn run(state: &mut MatchState, ctx: &mut Ctx<'_>, at: SimMs, due: Due) -> Result
             if let Some(bot) = bot_mut(state, id) {
                 bot.destroy_at_ms = None;
             }
-            set_destroyed(state, id);
+            set_destroyed(state, ctx, at, id);
             Ok(())
         }
         Due::Remove(id) => {
@@ -424,6 +424,39 @@ impl TickBuffers {
             collision: CollisionScratch::new(capacity),
         }
     }
+}
+
+/// Applies one debug command to a local match's state after its latest tick (T-183, `crate::debug_commands`): the events it
+/// reports are appended to `buffers.events`, stamped with the state's tick.
+///
+/// # Errors
+///
+/// [`SimError`] when the command names a bot or item the match lacks.
+pub fn apply_debug_command(
+    content: &ContentPack,
+    state: &mut MatchState,
+    world: &dyn WorldQuery,
+    buffers: &mut TickBuffers,
+    command: &botzin_game_schema::input::DebugCommand,
+) -> Result<(), SimError> {
+    let TickBuffers {
+        events,
+        strings,
+        removed,
+        blocked,
+        explosion,
+        collision,
+        ..
+    } = buffers;
+    let now = state
+        .tick
+        .checked_mul(content.ruleset.tick_ms)
+        .ok_or(SimError::TimeOverflow)?;
+    let mut ctx = Ctx::with_events(
+        content, world, state.tick, events, strings, removed, blocked, explosion, collision,
+    );
+
+    crate::debug_commands::apply(state, &mut ctx, now, command)
 }
 
 /// Advances `state` by one tick with an explicit world and projectile stepper.

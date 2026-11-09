@@ -75,7 +75,7 @@
 //! |      9 | `u8`      | `confirmed` (0 or 1) |
 //! |     10 | `u8`      | `clientId` (turnStarted), `killerClient` (killed, [`NONE_U8`] for none), `speed` (windChanged), `winnerTeam` (gameOver) |
 //! |     11 | `u8`      | `kind` (damaged: 0 direct, 1 radius, 2 impact, 3 environment), `victimClient` (killed, [`NONE_U8`] for none), else 0 (T-180) |
-//! |     12 | `u32`     | `botId`, or `turnNum` (turnStarted) |
+//! |     12 | `u32`     | `botId`, `itemId` (boobyTrapExploded), or `turnNum` (turnStarted) |
 //! |     16 | `u32`     | `turnTimeMs` (turnStarted) |
 //! |     20 | `f32`     | `amount` (damaged) |
 //! |     24 | `f32` x 3 | `position` |
@@ -155,6 +155,7 @@ pub const fn event_code(event: &GameEvent) -> u8 {
         GameEvent::WindChanged { .. } => 9,
         GameEvent::GameOver { .. } => 10,
         GameEvent::GestureStarted { .. } => 11,
+        GameEvent::Destroyed { .. } => 12,
     }
 }
 
@@ -227,7 +228,11 @@ fn put_hud(
 }
 
 /// Appends one event record.
-fn put_event(out: &mut Vec<u8>, pool: &mut Vec<u8>, view: &EventView) -> Result<(), FrameError> {
+pub(crate) fn put_event(
+    out: &mut Vec<u8>,
+    pool: &mut Vec<u8>,
+    view: &EventView,
+) -> Result<(), FrameError> {
     let mut small = 0_u8;
     let mut first = 0_u32;
     let mut second = 0_u32;
@@ -262,7 +267,13 @@ fn put_event(out: &mut Vec<u8>, pool: &mut Vec<u8>, view: &EventView) -> Result<
             position = *at;
             text = weapon_id;
         }
-        GameEvent::BoobyTrapExploded { position: at } => position = *at,
+        GameEvent::BoobyTrapExploded {
+            item_id,
+            position: at,
+        } => {
+            first = *item_id;
+            position = *at;
+        }
         GameEvent::Damaged {
             bot_id,
             amount: applied,
@@ -284,6 +295,10 @@ fn put_event(out: &mut Vec<u8>, pool: &mut Vec<u8>, view: &EventView) -> Result<
             extra = victim_client.unwrap_or(NONE_U8);
         }
         GameEvent::Spawned {
+            bot_id,
+            position: at,
+        }
+        | GameEvent::Destroyed {
             bot_id,
             position: at,
         } => {

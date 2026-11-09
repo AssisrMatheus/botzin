@@ -83,7 +83,7 @@ export class SimStepError extends Error {
 
   /** Creates the failure from the Rust code. */
   constructor(
-    readonly what: 'receive' | 'snapshot' | 'step',
+    readonly what: 'debug' | 'receive' | 'snapshot' | 'step',
     readonly reason: number
   ) {
     super(`the simulation ${what} failed (code ${String(reason)})`);
@@ -380,7 +380,28 @@ export const loadSimWasm = async (bytes: BufferSource) => {
       }
     };
 
-    return { ...common(handle), step };
+    /**
+     * Queues a debug command (JSON of the schema's `DebugCommand`, T-183) for after the next tick: dev and debug only, a local
+     * match only. Returns undefined, or the module's refusal code.
+     */
+    const debug = (command: string) => {
+      const buffer = put(new TextEncoder().encode(command));
+
+      try {
+        const reason = must(
+          'botzin_sim_debug',
+          handle,
+          buffer.pointer,
+          buffer.length
+        );
+
+        return reason === 0 ? undefined : new SimStepError('debug', reason);
+      } finally {
+        release(buffer);
+      }
+    };
+
+    return { ...common(handle), debug, step };
   };
 
   /** Reads `count` `u32` words the module wrote (`botzin_net_stats` or `botzin_net_hashes`), as a copy. */

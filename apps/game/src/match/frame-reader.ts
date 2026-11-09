@@ -410,7 +410,11 @@ export const createFrameReader = (keys: ContentKeys) => {
         break;
       }
       case 4: {
-        event = { kind: 'boobyTrapExploded', position: vec(24) };
+        event = {
+          itemId: first,
+          kind: 'boobyTrapExploded',
+          position: vec(24)
+        };
         break;
       }
       case 5: {
@@ -451,6 +455,10 @@ export const createFrameReader = (keys: ContentKeys) => {
       }
       case 11: {
         event = { botId: first, kind: 'gestureStarted', number: small };
+        break;
+      }
+      case 12: {
+        event = { botId: first, kind: 'destroyed', position: vec(24) };
         break;
       }
       default: {

@@ -257,6 +257,11 @@ export const FIXED_EVENT_SOUNDS = {
     silent:
       'script:base/server/player.cs:1313 playPain() plays `PainCrySound`, which no script defines (no datablock of that name exists in the decompiled scripts), so no sound'
   },
+  destroyed: {
+    cues: [],
+    silent:
+      "script:base/server/player.cs:556-580 (`BotG1Explosion`, the blowUp datablock of `Bot01Shape`) has no `soundProfile`, nor do `WeaponSubExplosion1/2` (fxdata.cs:1773-1784); the destroyed bot's sound is `PlayerExplosionSound`, scheduled by `Armor::onDisabled` (player.cs:1362), which the `killed` cue plays 1000 ms after the death (T-183)"
+  },
   gameOver: {
     cues: [],
     silent:

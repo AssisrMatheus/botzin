@@ -139,7 +139,10 @@ fn event(bytes: &Bytes<'_>, at: usize, pool: usize) -> EventView {
             position,
             weapon_id: text,
         },
-        4 => GameEvent::BoobyTrapExploded { position },
+        4 => GameEvent::BoobyTrapExploded {
+            item_id: first,
+            position,
+        },
         5 => GameEvent::WeaponEquipped {
             bot_id: first,
             weapon_id: text,
@@ -167,6 +170,14 @@ fn event(bytes: &Bytes<'_>, at: usize, pool: usize) -> EventView {
         },
         9 => GameEvent::WindChanged { speed: small },
         10 => GameEvent::GameOver { winner_team: small },
+        11 => GameEvent::GestureStarted {
+            bot_id: first,
+            number: small,
+        },
+        12 => GameEvent::Destroyed {
+            bot_id: first,
+            position,
+        },
         other => panic!("unknown event code {other}"),
     };
 
@@ -336,5 +347,44 @@ fn frame_carries_the_v5_snapshot() {
     // The run covers the events a match makes: turns, shots and explosions at least.
     for code in [0, 2, 3] {
         assert!(kinds.contains(&code), "no event of code {code}: {kinds:?}");
+    }
+}
+
+#[test]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+/// T-183: the two blow-up events survive the byte record: `Destroyed` carries the bot id and the box centre, and
+/// `BoobyTrapExploded` carries the item id (event codes 12 and 4).
+fn the_blow_up_events_round_trip_through_the_event_record() {
+    for (sent, code) in [
+        (
+            GameEvent::Destroyed {
+                bot_id: 7,
+                position: [1.5, -2.25, 3.75],
+            },
+            12,
+        ),
+        (
+            GameEvent::BoobyTrapExploded {
+                item_id: 900,
+                position: [4.0, 5.0, 6.5],
+            },
+            4,
+        ),
+    ] {
+        let view = EventView {
+            id: 3,
+            tick: 42,
+            confirmed: true,
+            event: sent,
+        };
+        let (mut out, mut pool) = (Vec::new(), Vec::new());
+
+        crate::frame::put_event(&mut out, &mut pool, &view).unwrap();
+        assert_eq!(out.len(), EVENT_STRIDE);
+        assert_eq!(crate::frame::event_code(&view.event), code);
+        let pool_at = out.len();
+
+        out.extend_from_slice(&pool);
+        assert_eq!(event(&Bytes(&out), 0, pool_at), view);
     }
 }

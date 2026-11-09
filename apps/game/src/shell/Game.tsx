@@ -7,6 +7,7 @@ import { createLogger } from '@botzin/log/logger';
 import { useEffect, useRef, useState } from 'react';
 
 import type { ScenarioCommands } from '../debug/scenario-command.ts';
+import type { SimCommands } from '../debug/sim-commands.ts';
 import type { Engine } from '../renderer/engine.ts';
 import type { MatchEngine } from '../renderer/match-engine.ts';
 
@@ -29,6 +30,8 @@ type DebugHandle = (
   levers?: LeverCommands;
   /** The scenario console command (T-164), on a match page. */
   scenario?: ScenarioCommands;
+  /** The simulation debug commands (T-183): place a bot, spawn an item, kill or destroy a bot. */
+  sim?: SimCommands;
 };
 
 declare global {
@@ -159,6 +162,9 @@ export const Game = () => {
             handle.scenario = (
               await import('../debug/scenario-command.ts')
             ).createScenarioCommands(location);
+            handle.sim = (
+              await import('../debug/sim-commands.ts')
+            ).createSimCommands(engine.match);
           }
 
           // The lever registry loads behind the same gate (ADR 0019 Decision 4.2) and joins the handle once ready. The

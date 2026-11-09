@@ -21,6 +21,10 @@ use core::ffi::c_void;
 use crate::flare::{Channel, Flare, FlareConfig, MAX_KEYS};
 use crate::particles::{Effects, EmitterData, ORIENTED_FLOATS, ParticleData, RENDER_FLOATS};
 
+/// The most emitter slots one layer holds (a port-only pool bound, not an engine value): 64 since T-183, when a destroyed bot's
+/// 22 debris pieces each keep their own trail emitter (`WeaponDebrisTrailEmitter1`); it was 16.
+const MAX_SLOTS: usize = 64;
+
 /// Floats the shell writes before a particle emission: point (3), axis (3) and velocity (3).
 const EMIT_FLOATS: usize = 9;
 
@@ -133,7 +137,7 @@ fn decode_particles(bytes: &[u8]) -> Option<Effects> {
         wind_coefficient,
     ] = reader.floats()?;
 
-    if !reader.done() || slots == 0 || slots > 16 || cap == 0 {
+    if !reader.done() || slots == 0 || slots > MAX_SLOTS || cap == 0 {
         return None;
     }
     let data = EmitterData {

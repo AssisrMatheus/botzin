@@ -487,3 +487,171 @@ fn the_cast_ray_export_hits_the_terrain_and_misses_the_sky() {
     // SAFETY: the handle came from `Box::into_raw` above and is not used afterwards.
     drop(unsafe { Box::from_raw(handle) });
 }
+
+/// The ids of the two bots, in snapshot order.
+fn bot_ids(snapshot: &RenderSnapshot) -> Vec<u32> {
+    snapshot
+        .entities
+        .iter()
+        .filter(|entity| entity.kind == EntityKind::Bot)
+        .map(|entity| entity.id)
+        .collect()
+}
+
+/// Runs `ticks` neutral ticks of a drive.
+fn run(drive: &mut Drive, ticks: u32) {
+    for _ in 0..ticks {
+        drive.step(false);
+    }
+}
+
+#[test]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+/// T-183: the debug commands reach the real rule code. `placeBot` and `spawnItem` change the state at once after the next
+/// tick; `kill` runs `Armor::Damage` (a `killed` event, the bot `Dead`) and the real 1000 ms timer then reports `destroyed`
+/// at the box centre; `kill` with `destroy` reports it on the next tick; the log keeps every command with its tick.
+fn debug_commands_place_spawn_and_kill_through_the_rules() {
+    use botzin_game_schema::snapshot::GameEvent;
+    use botzin_game_schema::state::Life;
+
+    let mut drive = Drive::new();
+    let first = drive.session.state().unwrap().tick;
+
+    run(&mut drive, 3);
+    let ids = bot_ids(&drive.snapshot(0.0));
+    let (victim, other) = (ids[0], ids[1]);
+
+    assert_eq!(
+        drive.session.debug_command(
+            format!(r#"{{"kind":"placeBot","botId":{victim},"position":[10.0,20.0,300.0]}}"#)
+                .as_bytes()
+        ),
+        0
+    );
+    assert_eq!(
+        drive.session.debug_command(
+            br#"{"kind":"spawnItem","item":"BoobyTrap","position":[11.0,20.0,300.0]}"#
+        ),
+        0
+    );
+    run(&mut drive, 1);
+    let snapshot = drive.snapshot(0.0);
+    let placed = snapshot.entities.iter().find(|e| e.id == victim).unwrap();
+
+    assert_eq!(placed.curr.position, [10.0, 20.0, 300.0]);
+    assert!(
+        snapshot
+            .entities
+            .iter()
+            .any(|e| e.kind == EntityKind::Item && e.def_id == "BoobyTrap"),
+        "the item exists"
+    );
+    assert_eq!(drive.session.debug_log().len(), 2);
+    assert!(
+        drive
+            .session
+            .debug_log()
+            .iter()
+            .all(|(tick, _)| *tick == first + 4)
+    );
+
+    // Kill: the real death path, then the real destroy timer.
+    assert_eq!(
+        drive.session.debug_command(
+            format!(r#"{{"kind":"kill","botId":{victim},"destroy":false}}"#).as_bytes()
+        ),
+        0
+    );
+    run(&mut drive, 1);
+    let killed = drive.snapshot(0.0);
+
+    assert!(
+        killed
+            .events
+            .iter()
+            .any(|v| matches!(v.event, GameEvent::Killed { bot_id, .. } if bot_id == victim))
+    );
+    assert_eq!(
+        drive
+            .session
+            .state()
+            .unwrap()
+            .bots
+            .iter()
+            .find(|b| b.id == victim)
+            .unwrap()
+            .life,
+        Life::Dead
+    );
+    let mut destroyed_at = None;
+
+    for _ in 0..40 {
+        run(&mut drive, 1);
+        let seen = drive.snapshot(0.0);
+
+        if let Some(view) = seen
+            .events
+            .iter()
+            .find(|v| matches!(v.event, GameEvent::Destroyed { bot_id, .. } if bot_id == victim))
+        {
+            destroyed_at = Some(view.tick);
+            break;
+        }
+    }
+    assert!(
+        destroyed_at.is_some(),
+        "`destroyed` follows the kill by the 1000 ms timer"
+    );
+
+    // The other bot: kill with destroy, reported on the next tick.
+    assert_eq!(
+        drive.session.debug_command(
+            format!(r#"{{"kind":"kill","botId":{other},"destroy":true}}"#).as_bytes()
+        ),
+        0
+    );
+    run(&mut drive, 2);
+    let state = drive.session.state().unwrap();
+
+    assert_eq!(
+        state.bots.iter().find(|b| b.id == other).unwrap().life,
+        Life::Destroyed
+    );
+}
+
+#[test]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+/// T-183: equal command logs give equal hashes (INV-NET-002 for a local debug match), a command that does not parse is
+/// refused with code 6, and a command naming a missing bot changes nothing.
+fn debug_commands_are_deterministic_and_refuse_nonsense() {
+    let mut a = Drive::new();
+    let mut b = Drive::new();
+
+    for drive in [&mut a, &mut b] {
+        run(drive, 2);
+        let ids = bot_ids(&drive.snapshot(0.0));
+
+        assert_eq!(
+            drive.session.debug_command(
+                format!(r#"{{"kind":"kill","botId":{},"destroy":true}}"#, ids[0]).as_bytes(),
+            ),
+            0
+        );
+        run(drive, 5);
+    }
+    assert_eq!(a.session.state_hash(), b.session.state_hash());
+    assert_eq!(a.session.debug_command(b"{\"kind\":\"nope\"}"), 6);
+    assert_eq!(a.session.debug_command(b"x"), 6);
+
+    // A command naming a missing bot is queued, fails inside the tick's rules without a panic, and the match goes on.
+    assert_eq!(
+        a.session
+            .debug_command(br#"{"kind":"placeBot","botId":999,"position":[0.0,0.0,0.0]}"#),
+        0
+    );
+    a.step(false);
+    assert_eq!(
+        a.session.state().unwrap().tick,
+        b.session.state().unwrap().tick + 1
+    );
+}

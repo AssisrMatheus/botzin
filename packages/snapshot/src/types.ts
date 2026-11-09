@@ -67,8 +67,21 @@ export type EventView = {
 /** Effects and messages, tagged by `kind`. */
 export type GameEvent =
   | {
-      /** `BoobyTrap::onPickup` destroyed the item (`item.cs:228`) and its `Explosion` played `BoobyTrapExplosionSound` (T-142). */
+      /**
+       * `BoobyTrap::onPickup` destroyed the item (`item.cs:228`) and its `Explosion` played `BoobyTrapExplosionSound` (T-142).
+       * `position` is where `ShapeBase::blowUp` makes it: the item's box centre moved to its position (T-183).
+       */
+      readonly itemId: number;
       readonly kind: 'boobyTrapExploded';
+      readonly position: Vec3;
+    }
+  | {
+      /**
+       * The dead bot's `setDamageState("Destroyed")` ran (`player.cs:1361`): the client's `ShapeBase::blowUp` makes the
+       * datablock's `Explosion` at `position`, the centre of the bot's object box (T-183).
+       */
+      readonly botId: number;
+      readonly kind: 'destroyed';
       readonly position: Vec3;
     }
   | {

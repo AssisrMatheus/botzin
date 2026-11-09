@@ -48,7 +48,7 @@ import type {
   ProjectileBlock,
   SplashBlock
 } from './datablocks.ts';
-import type { Visible as VisibleBody } from './debris.ts';
+import type { DebrisHooks, Visible as VisibleBody } from './debris.ts';
 import type {
   Vector,
   Visible as VisibleExplosion
@@ -58,9 +58,17 @@ import type { ParticleLayer } from './particle-layer.ts';
 import { toScene } from '../match/interpolation.ts';
 import { fetchDevBytes } from '../renderer/dev-assets.ts';
 import { WORLD_1_WATER } from '../renderer/world-environment.ts';
+import {
+  type BlowUp,
+  blowUpExplosion,
+  blowUpPoint,
+  BOT_BLOW_UPS,
+  ITEM_BLOW_UPS
+} from './blow-up.ts';
 import { createCameraShake } from './camera-shake.ts';
 import {
   DEBRIS,
+  DEBRIS_SHAPE_DIRS,
   EMITTERS,
   EXPLOSIONS,
   PARTICLES,
@@ -119,11 +127,16 @@ export const LAYER_POOLS = {
   WeaponBoltBubbleEmitter1: { cap: 2048, slots: 4 },
   WeaponBoltEmitter5: { cap: 6144, slots: 4 },
   WeaponDebrisSparkEmitter1: { cap: 2048, slots: 16 },
+  WeaponDebrisTrailEmitter1: { cap: 4096, slots: 48 },
   WeaponDebrisTrailEmitter2: { cap: 2048, slots: 16 },
   WeaponExplosionBubbleEmitter1: { cap: 8192, slots: 16 },
   WeaponExplosionFireEmitter2: { cap: 1024, slots: 8 },
+  WeaponExplosionFireEmitter4: { cap: 1024, slots: 4 },
+  WeaponExplosionSmokeEmitter1: { cap: 4096, slots: 12 },
   WeaponExplosionSmokeEmitter3: { cap: 4096, slots: 12 },
+  WeaponExplosionSmokeEmitter5: { cap: 2048, slots: 4 },
   WeaponExplosionSmokeEmitter8: { cap: 4096, slots: 12 },
+  WeaponExplosionSparkEmitter1: { cap: 2048, slots: 12 },
   WeaponExplosionSparkEmitter2: { cap: 2048, slots: 12 },
   WeaponExplosionWaterSparkEmitter1: { cap: 2048, slots: 12 },
   WeaponSplashEmitter1: { cap: 1024, slots: 4 },
@@ -135,13 +148,20 @@ export const LAYER_POOLS = {
 
 /** The pool sizes of the other objects. */
 export const POOLS = {
+  /** `WeaponExplosionDebris4` of a destroyed bot or booby trap: 20 +- 2 pieces an explosion, two explosions at once. */
+  botDebris: 48,
   debris: 16,
   explosions: 64,
   projectiles: 4,
-  shockwaves: 4
+  shockwaves: 4,
+  spheres: 2
 } as const;
 
+/** The explosion's `Debris` field names this datablock (`player.cs:565`, `item.cs:152`). */
+const BOT_DEBRIS_NAME = 'WeaponExplosionDebris4';
 const DEBRIS_BLOCK: DebrisBlock['data'] = DEBRIS.WeaponExplosionDebris2.data;
+const BOT_DEBRIS_BLOCK: DebrisBlock['data'] =
+  DEBRIS.WeaponExplosionDebris4.data;
 const PROJECTILE: ProjectileBlock['data'] =
   PROJECTILES.SingleCannonProjectile.data;
 const SPLASH: SplashBlock['data'] = SPLASHES.WeaponSplash1.data;
@@ -189,28 +209,48 @@ export const loadSingleCannonEffects = async ({
     ),
     SPLASH.texture
   ];
-  const [textureList, projectileShape, shockwaveShape, debrisShape] =
-    await Promise.all([
-      Promise.all(textureNames.map(loadParticleTexture)),
-      loadEffectShape({
-        ktx,
-        lighting,
-        lit: false,
-        url: `/__dev/weapons/singlecannon/${PROJECTILE.shape.replace('.dts', '.ktx2.glb')}`
-      }),
-      loadEffectShape({
-        ktx,
-        lighting,
-        lit: false,
-        url: `/__dev/particles/${EXPLOSIONS.SingleCannonExplosion.data.explosionShape.replace('.dts', '.ktx2.glb')}`
-      }),
-      loadEffectShape({
-        ktx,
-        lighting,
-        lit: true,
-        url: `/__dev/weapons/singlecannon/${DEBRIS_BLOCK.shapeFile.replace('.dts', '.ktx2.glb')}`
-      })
-    ]);
+  const [
+    textureList,
+    projectileShape,
+    shockwaveShape,
+    debrisShape,
+    sphereShape,
+    botDebrisShape
+  ] = await Promise.all([
+    Promise.all(textureNames.map(loadParticleTexture)),
+    loadEffectShape({
+      ktx,
+      lighting,
+      lit: false,
+      url: `/__dev/weapons/singlecannon/${PROJECTILE.shape.replace('.dts', '.ktx2.glb')}`
+    }),
+    loadEffectShape({
+      ktx,
+      lighting,
+      lit: false,
+      url: `/__dev/particles/${EXPLOSIONS.SingleCannonExplosion.data.explosionShape.replace('.dts', '.ktx2.glb')}`
+    }),
+    loadEffectShape({
+      ktx,
+      lighting,
+      lit: true,
+      url: `/__dev/weapons/${DEBRIS_SHAPE_DIRS.WeaponExplosionDebris2}/${DEBRIS_BLOCK.shapeFile.replace('.dts', '.ktx2.glb')}`
+    }),
+    // `sphere.dts`, the booby trap's explosion shape (`item.cs:122`): the converted pack has the WebP-textured GLB only.
+    loadEffectShape({
+      ktx,
+      lighting,
+      lit: false,
+      url: `/__dev/particles/${EXPLOSIONS.BoobyTrapExplosion.data.explosionShape.replace('.dts', '.glb')}`
+    }),
+    // `WeaponExplosionDebris4`'s shape, the pieces of a destroyed bot or booby trap (`fxdata.cs:911`).
+    loadEffectShape({
+      ktx,
+      lighting,
+      lit: true,
+      url: `/__dev/weapons/${DEBRIS_SHAPE_DIRS.WeaponExplosionDebris4}/${BOT_DEBRIS_BLOCK.shapeFile.replace('.dts', '.ktx2.glb')}`
+    })
+  ]);
   const textures = new Map<string, Texture>(
     textureNames.map((name, index) => [name, textureList[index] as Texture])
   );
@@ -304,7 +344,8 @@ export const loadSingleCannonEffects = async ({
     blocks: EXPLOSIONS,
     capacity: POOLS.explosions,
     durations: {
-      'shockwave.dts': shockwaveShape.clip('ambient')?.duration ?? 0
+      'shockwave.dts': shockwaveShape.clip('ambient')?.duration ?? 0,
+      'sphere.dts': sphereShape.clip('ambient')?.duration ?? 0
     },
     hooks: {
       begin,
@@ -319,9 +360,12 @@ export const loadSingleCannonEffects = async ({
         }
       },
       /** Records a launched debris. */
-      debris: (_name, position, velocity) => {
+      debris: (name, position, velocity) => {
         if (effectsParams.debris) {
-          debris.launch(position, velocity);
+          (name === BOT_DEBRIS_NAME ? botDebris : debris).launch(
+            position,
+            velocity
+          );
         }
       },
       /** Emits at the explosion point along its normal. */
@@ -351,37 +395,46 @@ export const loadSingleCannonEffects = async ({
     random
   });
 
+  /** What every debris system asks of the world (the same for each datablock). */
+  const debrisHooks: DebrisHooks = {
+    begin,
+    /** The simulation's ray: the fraction and normal of the first surface. */
+    cast: (from, to, found) => {
+      const t = castRay.t(from, to);
+
+      if (t < 0) {
+        return false;
+      }
+
+      found.t = t;
+      for (let axis = 0; axis < 3; axis += 1) {
+        found.normal[axis] = castRay.normal(from, to, axis);
+      }
+
+      return true;
+    },
+    /** Emits from the debris' last position to this one. */
+    emit: (name, slot, _from, to, axis, velocity, ms) => {
+      if (effectsParams.particles) {
+        layerOf(name)?.rule.emit(slot, to, axis, velocity, ms);
+      }
+    },
+    /** Starts the debris' own explosion. */
+    explode: (name, position) => {
+      director.spawn(name, position, [0, 0, 1], 1);
+    }
+  };
   const debris = createDebris({
     block: DEBRIS_BLOCK,
     capacity: POOLS.debris,
-    hooks: {
-      begin,
-      /** The simulation's ray: the fraction and normal of the first surface. */
-      cast: (from, to, found) => {
-        const t = castRay.t(from, to);
-
-        if (t < 0) {
-          return false;
-        }
-
-        found.t = t;
-        for (let axis = 0; axis < 3; axis += 1) {
-          found.normal[axis] = castRay.normal(from, to, axis);
-        }
-
-        return true;
-      },
-      /** Emits from the debris' last position to this one. */
-      emit: (name, slot, _from, to, axis, velocity, ms) => {
-        if (effectsParams.particles) {
-          layerOf(name)?.rule.emit(slot, to, axis, velocity, ms);
-        }
-      },
-      /** Starts the debris' own explosion. */
-      explode: (name, position) => {
-        director.spawn(name, position, [0, 0, 1], 1);
-      }
-    },
+    hooks: debrisHooks,
+    random
+  });
+  /** The pieces of a destroyed bot or booby trap (`WeaponExplosionDebris4`, T-183). */
+  const botDebris = createDebris({
+    block: BOT_DEBRIS_BLOCK,
+    capacity: POOLS.botDebris,
+    hooks: debrisHooks,
     random
   });
 
@@ -454,36 +507,57 @@ export const loadSingleCannonEffects = async ({
   splashMesh.renderOrder = 30;
   group.add(splashMesh);
 
-  // Shockwave shapes: a clone per pool entry owning its materials (an opacity per instance).
-  const shockwaves = Array.from({ length: POOLS.shockwaves }, () => {
-    const made = shockwaveShape.create({ ownMaterials: true });
-    const action = shockwaveShape.clip('ambient');
+  // Explosion shapes: a clone per pool entry owning its materials (an opacity per instance). `shockwave.dts` is SingleCannon's;
+  // `sphere.dts` is the booby trap's (T-183). An explosion takes a free entry made from its own `explosionShape`.
+  const explosionShapes = [
+    { count: POOLS.shockwaves, file: 'shockwave.dts', shape: shockwaveShape },
+    { count: POOLS.spheres, file: 'sphere.dts', shape: sphereShape }
+  ].flatMap(({ count, file, shape }) => {
+    const duration = shape.clip('ambient')?.duration ?? 1;
+    const clip = shape.clip('ambient');
+    const visibility =
+      clip === undefined ? undefined : shape.visibilityOf(clip);
 
-    made.holder.visible = false;
-    group.add(made.holder);
+    return Array.from({ length: count }, () => {
+      const made = shape.create({ ownMaterials: true });
 
-    const playing: AnimationAction | undefined =
-      action === undefined ? undefined : made.mixer.clipAction(action);
+      made.holder.visible = false;
+      group.add(made.holder);
 
-    if (playing !== undefined) {
-      playing.setLoop(LoopOnce, 1);
-      playing.clampWhenFinished = true;
-      playing.play();
-      playing.paused = true;
-    }
+      const playing: AnimationAction | undefined =
+        clip === undefined ? undefined : made.mixer.clipAction(clip);
 
-    return { ...made, action: playing, owner: -1, used: false };
+      if (playing !== undefined) {
+        playing.setLoop(LoopOnce, 1);
+        playing.clampWhenFinished = true;
+        playing.play();
+        playing.paused = true;
+      }
+
+      return {
+        ...made,
+        action: playing,
+        duration,
+        file,
+        owner: -1,
+        used: false,
+        visibility
+      };
+    });
   });
-  const shockwaveVisibility = (() => {
-    const clip = shockwaveShape.clip('ambient');
-
-    return clip === undefined ? undefined : shockwaveShape.visibilityOf(clip);
-  })();
-  const shockwaveDuration = shockwaveShape.clip('ambient')?.duration ?? 1;
 
   // Debris bodies: lit clones.
   const debrisBodies = Array.from({ length: POOLS.debris }, () => {
     const made = debrisShape.create({ ownMaterials: false });
+
+    made.holder.visible = false;
+    group.add(made.holder);
+
+    return made;
+  });
+  // The pieces of a destroyed bot or booby trap (T-183).
+  const botDebrisBodies = Array.from({ length: POOLS.botDebris }, () => {
+    const made = botDebrisShape.create({ ownMaterials: false });
 
     made.holder.visible = false;
     group.add(made.holder);
@@ -552,6 +626,37 @@ export const loadSingleCannonEffects = async ({
       : PROJECTILE.explosion;
 
     director.spawn(name, position as Vector, normal as Vector, 1);
+  };
+
+  /** The point a blow-up is drawn at (scratch: no per-event allocation). */
+  const blowUpAt: [number, number, number] = [0, 0, 0];
+  const BLOW_UP_NORMAL: Vector = [0, 0, 1];
+
+  /**
+   * The client's `ShapeBase::blowUp` (T-183, `blow-up.ts`): the explosion of a destroyed bot or item, at the entity's position
+   * interpolated at this frame's alpha, the underwater datablock only when the point is in water and one exists. The axis
+   * is `damageDir`, (0, 0, 1).
+   */
+  const blowUp = (
+    snapshot: RenderSnapshot,
+    entityId: number,
+    position: Vec3,
+    entry: BlowUp | undefined
+  ) => {
+    if (entry === undefined) {
+      return;
+    }
+
+    blowUpPoint(snapshot, entityId, position, blowUpAt);
+    director.spawn(
+      blowUpExplosion(
+        entry,
+        water.contains(blowUpAt[0], blowUpAt[1], blowUpAt[2])
+      ),
+      blowUpAt,
+      BLOW_UP_NORMAL,
+      1
+    );
   };
 
   /** `Projectile::emitParticles` of one tick's segment. */
@@ -713,6 +818,18 @@ export const loadSingleCannonEffects = async ({
     for (const { event } of events) {
       if (event.kind === 'explosion' && event.weaponId === EFFECT_WEAPON) {
         explode(event.position, event.normal);
+      } else if (event.kind === 'destroyed') {
+        blowUp(
+          snapshot,
+          event.botId,
+          event.position,
+          BOT_BLOW_UPS[
+            snapshot.entities.find((entity) => entity.id === event.botId)
+              ?.defId ?? ''
+          ]
+        );
+      } else if (event.kind === 'boobyTrapExploded') {
+        blowUp(snapshot, event.itemId, event.position, ITEM_BLOW_UPS.BoobyTrap);
       }
     }
   };
@@ -730,6 +847,7 @@ export const loadSingleCannonEffects = async ({
 
     director.advance(ms);
     debris.advance(ms / 1000, ms);
+    botDebris.advance(ms / 1000, ms);
     splashes.advance(ms);
     shakes.update(ms / 1000);
 
@@ -771,8 +889,14 @@ export const loadSingleCannonEffects = async ({
     }
 
     const shape =
-      shockwaves.find((candidate) => candidate.owner === explosion.index) ??
-      shockwaves.find((candidate) => candidate.owner === -1);
+      explosionShapes.find(
+        (candidate) => candidate.owner === explosion.index
+      ) ??
+      explosionShapes.find(
+        (candidate) =>
+          candidate.owner === -1 &&
+          candidate.file === explosion.block.explosionShape
+      );
 
     if (shape === undefined) {
       return;
@@ -798,18 +922,14 @@ export const loadSingleCannonEffects = async ({
     );
     shape.holder.matrixWorldNeedsUpdate = true;
 
-    const seconds = Math.min(shockwaveDuration, explosion.animationSeconds);
+    const seconds = Math.min(shape.duration, explosion.animationSeconds);
 
     if (shape.action !== undefined) {
       shape.action.time = seconds;
       shape.mixer.update(0);
     }
 
-    const opacity = clipOpacity(
-      shockwaveVisibility,
-      seconds,
-      shockwaveDuration
-    );
+    const opacity = clipOpacity(shape.visibility, seconds, shape.duration);
 
     for (const material of shape.materials) {
       material.opacity = opacity;
@@ -847,9 +967,9 @@ export const loadSingleCannonEffects = async ({
     explosionLit = true;
   };
 
-  /** Places one debris body. */
-  const placeDebris = (body: VisibleBody) => {
-    const made = debrisBodies[body.index];
+  /** Places one debris body of `bodies`. */
+  const placeBody = (bodies: typeof debrisBodies, body: VisibleBody) => {
+    const made = bodies[body.index];
 
     if (made === undefined) {
       return;
@@ -868,6 +988,14 @@ export const loadSingleCannonEffects = async ({
     );
     made.holder.matrixWorldNeedsUpdate = true;
   };
+  /** The visitor of the single-cannon debris (named, so a frame makes no closure, T-158). */
+  const placeDebris = (body: VisibleBody) => {
+    placeBody(debrisBodies, body);
+  };
+  /** The bot debris' visitor. */
+  const placeBotDebris = (body: VisibleBody) => {
+    placeBody(botDebrisBodies, body);
+  };
 
   // The per-frame loops walk arrays made once: a `Map` iterator or an array literal per frame is garbage (T-158).
   const layerList = [...layers.values()];
@@ -885,23 +1013,27 @@ export const loadSingleCannonEffects = async ({
 
   /** Places and uploads everything for one drawn frame. */
   const render = () => {
-    for (const shape of shockwaves) {
+    for (const shape of explosionShapes) {
       shape.used = false;
     }
     for (const made of debrisBodies) {
+      made.holder.visible = false;
+    }
+    for (const made of botDebrisBodies) {
       made.holder.visible = false;
     }
 
     explosionLit = false;
     explosionLight.intensity = 0;
     director.visit(showExplosion);
-    for (const shape of shockwaves) {
+    for (const shape of explosionShapes) {
       if (!shape.used) {
         shape.owner = -1;
         shape.holder.visible = false;
       }
     }
     debris.visit(placeDebris);
+    botDebris.visit(placeBotDebris);
 
     // The projectile's own light follows its shape (`Projectile::registerLights`).
     projectileLight.intensity = 0;
@@ -1008,8 +1140,10 @@ export const loadSingleCannonEffects = async ({
    */
   const warm = (drawFrame: () => void) => {
     const holders = [
-      shockwaves[0]?.holder,
+      explosionShapes[0]?.holder,
+      explosionShapes.find((shape) => shape.file === 'sphere.dts')?.holder,
       debrisBodies[0]?.holder,
+      botDebrisBodies[0]?.holder,
       projectileVisuals[0]?.holder
     ].filter((holder) => holder !== undefined);
     const culled: { readonly culled: boolean; readonly mesh: Object3D }[] = [];
@@ -1066,6 +1200,7 @@ export const loadSingleCannonEffects = async ({
   const reset = () => {
     director.clear();
     debris.clear();
+    botDebris.clear();
     splashes.clear();
     shakes.clear();
     flying.clear();
@@ -1079,7 +1214,7 @@ export const loadSingleCannonEffects = async ({
 
   /** What is live, for the memory check and the tests. */
   const stats = () => ({
-    debris: debris.live(),
+    debris: debris.live() + botDebris.live(),
     explosions: director.live(),
     explosionsCreated: director.created(),
     layers: layers.size,
@@ -1135,7 +1270,7 @@ export const loadSingleCannonEffects = async ({
   /** What is drawn now, for the end-to-end check: the visible meshes of each kind and the live pools. */
   const describe = () => ({
     ...stats(),
-    debrisMeshes: debrisBodies.reduce(
+    debrisMeshes: [...debrisBodies, ...botDebrisBodies].reduce(
       (sum, made) => sum + meshesOf(made.holder),
       0
     ),
@@ -1148,7 +1283,7 @@ export const loadSingleCannonEffects = async ({
       (sum, visual) => sum + (visual.busy ? meshesOf(visual.holder) : 0),
       0
     ),
-    shockwaveMeshes: shockwaves.reduce(
+    shockwaveMeshes: explosionShapes.reduce(
       (sum, shape) => sum + meshesOf(shape.holder),
       0
     )
@@ -1161,7 +1296,7 @@ export const loadSingleCannonEffects = async ({
     }
     splashGeometry.dispose();
     splashMaterial.dispose();
-    for (const shape of shockwaves) {
+    for (const shape of explosionShapes) {
       shape.dispose();
     }
     for (const visual of projectileVisuals) {
@@ -1169,6 +1304,8 @@ export const loadSingleCannonEffects = async ({
     }
     projectileShape.dispose();
     shockwaveShape.dispose();
+    sphereShape.dispose();
+    botDebrisShape.dispose();
     debrisShape.dispose();
     for (const map of textures.values()) {
       map.dispose();

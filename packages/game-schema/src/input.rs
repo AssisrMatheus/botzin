@@ -39,3 +39,41 @@ pub struct ClientInput {
     /// Tray slot to equip this tick (`equipItem`), if any.
     pub equip_slot: Option<u8>,
 }
+
+/// A debug command (T-183, INV-LEVERS-001): a dev and debug override of a local match that the shell sends through the
+/// `botzin_sim_debug` export. It is applied after the tick it is queued before, so it is part of the hashed state and a replay
+/// that re-applies the session's command log (`(tick, command)`) reaches the same state. A networked match refuses it.
+/// Not a rule of the original: it reaches the same code the rules do (`apply_damage`, the destroy and removal timers, the
+/// field item list), so the real events fire.
+#[derive(Clone, Debug, Deserialize, JsonSchema, PartialEq, Serialize)]
+#[serde(
+    deny_unknown_fields,
+    rename_all = "camelCase",
+    rename_all_fields = "camelCase",
+    tag = "kind"
+)]
+pub enum DebugCommand {
+    /// Puts a bot at a world position with no velocity.
+    PlaceBot {
+        /// The bot's entity id.
+        bot_id: u32,
+        /// Where, in world coordinates.
+        position: [f32; 3],
+    },
+    /// Creates a field item (`BoobyTrap`, `HealthPack`, `DoubleDamage`) at a world position, at rest, as `respawnItems` does.
+    SpawnItem {
+        /// Key in `ContentPack.field_items.defs`.
+        item: String,
+        /// Where its origin goes, in world coordinates.
+        position: [f32; 3],
+    },
+    /// Kills a bot through `Armor::Damage` (damage type `Debug`, an environment hit, no source), so `onDisabled`, `onDeath`, the
+    /// scores and the 1000 ms destroy timer run. With `destroy` its `Destroyed` state follows on the next tick instead of
+    /// 1 s later.
+    Kill {
+        /// The bot's entity id.
+        bot_id: u32,
+        /// Run the destroy at once.
+        destroy: bool,
+    },
+}

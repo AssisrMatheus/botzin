@@ -240,13 +240,35 @@ pub fn add_player(
     Ok(())
 }
 
-/// `setDamageState(Destroyed)` (`script:base/server/player.cs:1361`): a dead bot becomes destroyed.
-pub fn set_destroyed(state: &mut MatchState, bot_id: u32) {
-    if let Some(bot) = bot_mut(state, bot_id)
-        && bot.life == Life::Dead
-    {
-        bot.life = Life::Destroyed;
+/// `setDamageState(Destroyed)` (`script:base/server/player.cs:1361`): a dead bot becomes destroyed. The client's
+/// `ShapeBase::blowUp` (`bin:0x4cf040`, stock `shapeBase.cc:1414`, run when the damage state turns to `Destroyed`,
+/// `unpackUpdate` `:3060`) makes the datablock's `Explosion` at the centre of the object box moved to the position
+/// (`mObjBox.getCenter() + getPosition()`): the [`GameEvent::Destroyed`] event says where (T-183). A bot that is not
+/// `Dead` (already destroyed, parked, or alive again) emits nothing: `prevState != Destroyed` is the engine's test.
+pub fn set_destroyed(state: &mut MatchState, ctx: &mut Ctx<'_>, now: SimMs, bot_id: u32) {
+    let Some(bot) = bot_mut(state, bot_id) else {
+        return;
+    };
+    if bot.life != Life::Dead {
+        return;
     }
+    bot.life = Life::Destroyed;
+
+    let [x, y, z] = bot.position;
+    // Player: x and y centred, z from the position up (`WorldBox::player`), so the box centre is half the height up.
+    let height = ctx
+        .content
+        .bots
+        .get(&bot.def_id)
+        .map_or(0.0, |def| def.armor.bounding_box[2]);
+
+    ctx.emit(
+        now,
+        TickEventKind::Game(GameEvent::Destroyed {
+            bot_id,
+            position: [x, y, z + height * 0.5],
+        }),
+    );
 }
 
 /// `Armor::onRemove` then `GameConnection::removePlayer` (`script:base/server/player.cs:1232

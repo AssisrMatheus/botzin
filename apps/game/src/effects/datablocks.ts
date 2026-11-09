@@ -221,6 +221,31 @@ export const PARTICLES = {
     texture: 'fire',
     useInverseAlpha: false
   },
+  WeaponDebrisTrail1: {
+    cite: 'script:base/server/fxdata.cs:727',
+    data: {
+      colors: [
+        [0.8, 0.3, 0, 1],
+        [0.1, 0.1, 0.1, 0.7],
+        [0.1, 0.1, 0.1, 0],
+        [1, 1, 1, 1]
+      ],
+      constantAcceleration: 0,
+      dragCoefficient: 1,
+      gravityCoefficient: 0,
+      inheritedVelFactor: 0,
+      lifetimeMs: 800,
+      lifetimeVarianceMs: 100,
+      sizes: [0.2, 0.3, 0.4, 1],
+      spinRandomMax: 90,
+      spinRandomMin: -90,
+      spinSpeed: 0,
+      times: [0.1, 0.2, 1, 2],
+      windCoefficient: 0
+    },
+    texture: 'fire',
+    useInverseAlpha: true
+  },
   WeaponDebrisTrail2: {
     cite: 'script:base/server/fxdata.cs:750',
     data: {
@@ -296,6 +321,56 @@ export const PARTICLES = {
     texture: 'fire1',
     useInverseAlpha: false
   },
+  WeaponExplosionFire4: {
+    cite: 'script:base/server/fxdata.cs:1061',
+    data: {
+      colors: [
+        [0.8, 0.4, 0, 1],
+        [0.2, 0, 0, 0.7],
+        [0, 0, 0, 0.5],
+        [0, 0, 0, 0]
+      ],
+      constantAcceleration: 0.1,
+      dragCoefficient: 0,
+      gravityCoefficient: 0,
+      inheritedVelFactor: 0.25,
+      lifetimeMs: 5000,
+      lifetimeVarianceMs: 300,
+      sizes: [1, 2, 3, 4],
+      spinRandomMax: 80,
+      spinRandomMin: -80,
+      spinSpeed: 0,
+      times: [0, 0.2, 0.3, 1],
+      windCoefficient: 1
+    },
+    texture: 'fire',
+    useInverseAlpha: false
+  },
+  WeaponExplosionSmoke1: {
+    cite: 'script:base/server/fxdata.cs:1201',
+    data: {
+      colors: [
+        [0.56, 0.36, 0.26, 1],
+        [0.2, 0.2, 0.2, 0.7],
+        [0, 0, 0, 0.5],
+        [0, 0, 0, 0]
+      ],
+      constantAcceleration: -0.3,
+      dragCoefficient: 0,
+      gravityCoefficient: 0,
+      inheritedVelFactor: 0.25,
+      lifetimeMs: 2000,
+      lifetimeVarianceMs: 300,
+      sizes: [0.5, 1, 2, 4],
+      spinRandomMax: 80,
+      spinRandomMin: -80,
+      spinSpeed: 0,
+      times: [0.1, 0.5, 1, 1.5],
+      windCoefficient: 1
+    },
+    texture: 'smoke',
+    useInverseAlpha: false
+  },
   WeaponExplosionSmoke3: {
     cite: 'script:base/server/fxdata.cs:1275',
     data: {
@@ -320,6 +395,31 @@ export const PARTICLES = {
     },
     texture: 'smoke4',
     useInverseAlpha: false
+  },
+  WeaponExplosionSmoke5: {
+    cite: 'script:base/server/fxdata.cs:1349',
+    data: {
+      colors: [
+        [0.56, 0.36, 0.26, 1],
+        [0.2, 0.2, 0.2, 0.7],
+        [0, 0, 0, 0.5],
+        [0, 0, 0, 0]
+      ],
+      constantAcceleration: -0.1,
+      dragCoefficient: 0,
+      gravityCoefficient: 0,
+      inheritedVelFactor: 0.25,
+      lifetimeMs: 5000,
+      lifetimeVarianceMs: 300,
+      sizes: [1, 2, 3, 4],
+      spinRandomMax: 80,
+      spinRandomMin: -80,
+      spinSpeed: 0,
+      times: [0, 0.2, 0.3, 1],
+      windCoefficient: 0
+    },
+    texture: 'smoke4',
+    useInverseAlpha: true
   },
   WeaponExplosionSmoke8: {
     cite: 'script:base/server/fxdata.cs:1455',
@@ -506,6 +606,25 @@ export const EMITTERS = {
     orientParticles: false,
     particles: 'WeaponDebrisSpark1'
   },
+  WeaponDebrisTrailEmitter1: {
+    cite: 'script:base/server/fxdata.cs:796',
+    data: {
+      ejectionOffset: 0,
+      ejectionPeriodMs: 15,
+      ejectionVelocity: 0,
+      lifetimeMs: 5000,
+      lifetimeVarianceMs: 0,
+      overrideAdvance: false,
+      periodVarianceMs: 0,
+      phiReferenceVel: 0,
+      phiVariance: 360,
+      thetaMax: 180,
+      thetaMin: 170,
+      velocityVariance: 0
+    },
+    orientParticles: false,
+    particles: 'WeaponDebrisTrail1'
+  },
   WeaponDebrisTrailEmitter2: {
     cite: 'script:base/server/fxdata.cs:809',
     data: {
@@ -563,6 +682,44 @@ export const EMITTERS = {
     orientParticles: false,
     particles: 'WeaponExplosionFire2'
   },
+  WeaponExplosionFireEmitter4: {
+    cite: 'script:base/server/fxdata.cs:1085',
+    data: {
+      ejectionOffset: 0,
+      ejectionPeriodMs: 5,
+      ejectionVelocity: 0.8,
+      lifetimeMs: 250,
+      lifetimeVarianceMs: 0,
+      overrideAdvance: false,
+      periodVarianceMs: 0,
+      phiReferenceVel: 0,
+      phiVariance: 360,
+      thetaMax: 180,
+      thetaMin: 0,
+      velocityVariance: 0.5
+    },
+    orientParticles: false,
+    particles: 'WeaponExplosionFire4'
+  },
+  WeaponExplosionSmokeEmitter1: {
+    cite: 'script:base/server/fxdata.cs:1225',
+    data: {
+      ejectionOffset: 2,
+      ejectionPeriodMs: 1,
+      ejectionVelocity: 4,
+      lifetimeMs: 250,
+      lifetimeVarianceMs: 0,
+      overrideAdvance: false,
+      periodVarianceMs: 0,
+      phiReferenceVel: 0,
+      phiVariance: 360,
+      thetaMax: 95,
+      thetaMin: 90,
+      velocityVariance: 0.5
+    },
+    orientParticles: false,
+    particles: 'WeaponExplosionSmoke1'
+  },
   WeaponExplosionSmokeEmitter3: {
     cite: 'script:base/server/fxdata.cs:1299',
     data: {
@@ -582,6 +739,25 @@ export const EMITTERS = {
     orientParticles: false,
     particles: 'WeaponExplosionSmoke3'
   },
+  WeaponExplosionSmokeEmitter5: {
+    cite: 'script:base/server/fxdata.cs:1374',
+    data: {
+      ejectionOffset: 0,
+      ejectionPeriodMs: 5,
+      ejectionVelocity: 4,
+      lifetimeMs: 250,
+      lifetimeVarianceMs: 0,
+      overrideAdvance: false,
+      periodVarianceMs: 0,
+      phiReferenceVel: 0,
+      phiVariance: 360,
+      thetaMax: 95,
+      thetaMin: 90,
+      velocityVariance: 0.5
+    },
+    orientParticles: false,
+    particles: 'WeaponExplosionSmoke5'
+  },
   WeaponExplosionSmokeEmitter8: {
     cite: 'script:base/server/fxdata.cs:1479',
     data: {
@@ -600,6 +776,25 @@ export const EMITTERS = {
     },
     orientParticles: false,
     particles: 'WeaponExplosionSmoke8'
+  },
+  WeaponExplosionSparkEmitter1: {
+    cite: 'script:base/server/fxdata.cs:1658',
+    data: {
+      ejectionOffset: 0,
+      ejectionPeriodMs: 3,
+      ejectionVelocity: 5,
+      lifetimeMs: 100,
+      lifetimeVarianceMs: 0,
+      overrideAdvance: false,
+      periodVarianceMs: 0,
+      phiReferenceVel: 0,
+      phiVariance: 360,
+      thetaMax: 180,
+      thetaMin: 0,
+      velocityVariance: 1
+    },
+    orientParticles: true,
+    particles: 'WeaponExplosionSparks1'
   },
   WeaponExplosionSparkEmitter2: {
     cite: 'script:base/server/fxdata.cs:1691',
@@ -680,6 +875,103 @@ export const EMITTERS = {
 } as const satisfies Record<string, EmitterBlock>;
 
 export const EXPLOSIONS = {
+  BoobyTrapExplosion: {
+    cite: 'script:base/server/item.cs:138',
+    data: {
+      debris: 'WeaponExplosionDebris4',
+      debrisNum: 20,
+      debrisNumVariance: 2,
+      debrisPhiMax: 360,
+      debrisPhiMin: 0,
+      debrisThetaMax: 60,
+      debrisThetaMin: 0,
+      debrisVelocity: 1,
+      debrisVelocityVariance: 0.5,
+      delayMs: 0,
+      delayVarianceMs: 0,
+      emitters: [
+        'WeaponExplosionSmokeEmitter5',
+        'WeaponExplosionSparkEmitter1'
+      ],
+      explosionShape: 'sphere.dts',
+      lifetimeMs: 1200,
+      lifetimeVarianceMs: 0,
+      light: {
+        endColor: [0, 0, 0],
+        endRadius: 3,
+        startColor: [0.5, 0.5, 0],
+        startRadius: 6
+      },
+      offset: 0,
+      particleDensity: 75,
+      particleEmitter: 'WeaponExplosionFireEmitter4',
+      particleRadius: 2,
+      playSpeed: 1.5,
+      shake: {
+        amp: [1, 1, 1],
+        duration: 0.5,
+        enabled: true,
+        falloff: 10,
+        freq: [10, 11, 10],
+        radius: 10
+      },
+      sizes: [
+        [10, 10, 10],
+        [10, 10, 10],
+        [1, 1, 1]
+      ],
+      soundProfile: 'BoobyTrapExplosionSound',
+      subExplosions: ['WeaponSubExplosion1', 'WeaponSubExplosion2'],
+      times: [0, 1, 1]
+    }
+  },
+  BotG1Explosion: {
+    cite: 'script:base/server/player.cs:556',
+    data: {
+      debris: 'WeaponExplosionDebris4',
+      debrisNum: 20,
+      debrisNumVariance: 2,
+      debrisPhiMax: 360,
+      debrisPhiMin: 0,
+      debrisThetaMax: 60,
+      debrisThetaMin: 0,
+      debrisVelocity: 1,
+      debrisVelocityVariance: 0.5,
+      delayMs: 0,
+      delayVarianceMs: 0,
+      emitters: [],
+      explosionShape: null,
+      lifetimeMs: 1200,
+      lifetimeVarianceMs: 0,
+      light: {
+        endColor: [0, 0, 0],
+        endRadius: 3,
+        startColor: [0.5, 0.5, 0],
+        startRadius: 6
+      },
+      offset: 0,
+      particleDensity: 10,
+      particleEmitter: null,
+      particleRadius: 1,
+      playSpeed: 1,
+      shake: {
+        amp: [1, 1, 1],
+        duration: 0.5,
+        enabled: true,
+        falloff: 10,
+        freq: [10, 11, 10],
+        radius: 10
+      },
+      sizes: [
+        [1, 1, 1],
+        [1, 1, 1],
+        [1, 1, 1]
+      ],
+      soundProfile: null,
+      subExplosions: ['WeaponSubExplosion1', 'WeaponSubExplosion2'],
+      times: [1, 1, 1]
+    }
+  },
   SingleCannonExplosion: {
     cite: 'script:base/server/weapons/singlecannon.cs:16',
     data: {
@@ -806,6 +1098,106 @@ export const EXPLOSIONS = {
         startRadius: 0
       },
       offset: 0,
+      particleDensity: 10,
+      particleEmitter: null,
+      particleRadius: 1,
+      playSpeed: 1,
+      shake: {
+        amp: [1, 1, 1],
+        duration: 1.5,
+        enabled: false,
+        falloff: 10,
+        freq: [10, 10, 10],
+        radius: 10
+      },
+      sizes: [
+        [1, 1, 1],
+        [1, 1, 1],
+        [1, 1, 1]
+      ],
+      soundProfile: null,
+      subExplosions: [],
+      times: [1, 1, 1]
+    }
+  },
+  WeaponSubExplosion1: {
+    cite: 'script:base/server/fxdata.cs:1773',
+    data: {
+      debris: null,
+      debrisNum: 1,
+      debrisNumVariance: 0,
+      debrisPhiMax: 360,
+      debrisPhiMin: 0,
+      debrisThetaMax: 90,
+      debrisThetaMin: 0,
+      debrisVelocity: 2,
+      debrisVelocityVariance: 0,
+      delayMs: 0,
+      delayVarianceMs: 0,
+      emitters: [
+        'WeaponExplosionSmokeEmitter1',
+        'WeaponExplosionSparkEmitter1'
+      ],
+      explosionShape: null,
+      lifetimeMs: 1000,
+      lifetimeVarianceMs: 0,
+      light: {
+        endColor: [0, 0, 0],
+        endRadius: 0,
+        startColor: [0, 0, 0],
+        startRadius: 0
+      },
+      offset: 0,
+      particleDensity: 10,
+      particleEmitter: null,
+      particleRadius: 1,
+      playSpeed: 1,
+      shake: {
+        amp: [1, 1, 1],
+        duration: 1.5,
+        enabled: false,
+        falloff: 10,
+        freq: [10, 10, 10],
+        radius: 10
+      },
+      sizes: [
+        [1, 1, 1],
+        [1, 1, 1],
+        [1, 1, 1]
+      ],
+      soundProfile: null,
+      subExplosions: [],
+      times: [1, 1, 1]
+    }
+  },
+  WeaponSubExplosion2: {
+    cite: 'script:base/server/fxdata.cs:1778',
+    data: {
+      debris: null,
+      debrisNum: 1,
+      debrisNumVariance: 0,
+      debrisPhiMax: 360,
+      debrisPhiMin: 0,
+      debrisThetaMax: 90,
+      debrisThetaMin: 0,
+      debrisVelocity: 2,
+      debrisVelocityVariance: 0,
+      delayMs: 0,
+      delayVarianceMs: 0,
+      emitters: [
+        'WeaponExplosionSmokeEmitter1',
+        'WeaponExplosionSparkEmitter1'
+      ],
+      explosionShape: null,
+      lifetimeMs: 1000,
+      lifetimeVarianceMs: 0,
+      light: {
+        endColor: [0, 0, 0],
+        endRadius: 0,
+        startColor: [0, 0, 0],
+        startRadius: 0
+      },
+      offset: 1,
       particleDensity: 10,
       particleEmitter: null,
       particleRadius: 1,
@@ -1059,8 +1451,44 @@ export const DEBRIS = {
       velocity: 5,
       velocityVariance: 0.5
     }
+  },
+  WeaponExplosionDebris4: {
+    cite: 'script:base/server/fxdata.cs:910',
+    data: {
+      baseRadius: 0.3,
+      bounceVariance: 1,
+      elasticity: 0.6,
+      emitters: ['WeaponDebrisTrailEmitter1'],
+      explodeOnMaxBounce: true,
+      explosion: 'WeaponDebrisExplosion1',
+      fade: false,
+      friction: 0.5,
+      gravModifier: 0.5,
+      ignoreWater: true,
+      lifetime: 4,
+      lifetimeVariance: 0.4,
+      maxSpinSpeed: 700,
+      minSpinSpeed: 0,
+      numBounces: 1,
+      shapeFile: 'debris.dts',
+      snapOnMaxBounce: false,
+      staticOnMaxBounce: false,
+      terminalVelocity: 6,
+      useRadiusMass: true,
+      velocity: 5,
+      velocityVariance: 0.5
+    }
   }
 } as const satisfies Record<string, DebrisBlock>;
+
+/**
+ * The folder under `data/shapes/weapons` of each debris datablock's `shapeFile` (`DebrisBlock.data.shapeFile` keeps the file
+ * name only; both are `debris.dts`). `singlecannon-data.test.ts` compares them with the scripts.
+ */
+export const DEBRIS_SHAPE_DIRS = {
+  WeaponExplosionDebris2: 'singlecannon',
+  WeaponExplosionDebris4: 'dualcannon'
+} as const satisfies Record<keyof typeof DEBRIS, string>;
 
 export const SPLASHES = {
   WeaponSplash1: {

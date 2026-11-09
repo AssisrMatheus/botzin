@@ -294,6 +294,15 @@ fn pickup(
                 return Ok(true);
             }
             let position = item.position;
+            let item_id = item.id;
+            let centre = item_box(rules, item).map_or(position, |(low, high)| {
+                [0, 1, 2].map(|axis| {
+                    f32::midpoint(
+                        low.get(axis).copied().unwrap_or(0.0),
+                        high.get(axis).copied().unwrap_or(0.0),
+                    )
+                })
+            });
             let at = deadline(now, rules.booby_trap.delete_after_ms)?;
 
             if let Some(item) = state.items.get_mut(item_index) {
@@ -302,9 +311,14 @@ fn pickup(
             }
             // `%obj.setDamageState("Destroyed")` (`item.cs:228`) comes first and `blowUp` makes the `Explosion` with
             // its sound there; `radiusDamage` follows (`:234`), so the event precedes the damage.
+            // The explosion's point is `mObjBox.getCenter() + getPosition()` (`ShapeBase::blowUp`, `bin:0x4cf040`, T-183):
+            // the shape's box centre, unrotated, added to the item's position.
             ctx.emit(
                 now,
-                TickEventKind::Game(GameEvent::BoobyTrapExploded { position }),
+                TickEventKind::Game(GameEvent::BoobyTrapExploded {
+                    item_id,
+                    position: centre,
+                }),
             );
             crate::flight::radius_damage_at(
                 ctx,

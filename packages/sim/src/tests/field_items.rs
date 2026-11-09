@@ -624,12 +624,32 @@ fn a_booby_trap_reports_its_explosion_once_at_its_place() {
     touch(&mut sim);
     touch(&mut sim);
     let exploded = sim.game(|event| match event {
-        GameEvent::BoobyTrapExploded { position } => Some(*position),
+        GameEvent::BoobyTrapExploded { position, .. } => Some(*position),
         _ => None,
     });
 
     assert_eq!(exploded.len(), 1, "it goes off once");
-    assert_eq!(exploded[0].1, AWAY);
+    assert_eq!(
+        sim.game(|event| match event {
+            GameEvent::BoobyTrapExploded { item_id, .. } => Some(*item_id),
+            _ => None,
+        })[0]
+            .1,
+        900,
+        "the event names the item, so the shell draws it at the item's interpolated place (T-183)"
+    );
+    // T-183: the explosion is made at `mObjBox.getCenter() + getPosition()` (`ShapeBase::blowUp`, `bin:0x4cf040`).
+    let def = &sim.content.field_items.defs["BoobyTrap"];
+    let centre =
+        [0, 1, 2].map(|axis| AWAY[axis] + f32::midpoint(def.box_min[axis], def.box_max[axis]));
+
+    for axis in 0..3 {
+        assert!(
+            (exploded[0].1[axis] - centre[axis]).abs() < 1e-3,
+            "axis {axis}: {:?} against {centre:?}",
+            exploded[0].1
+        );
+    }
     let mut sim = Sim::new(&[1, 2], [5, 6]);
 
     put_bot(&mut sim, 0, AWAY);

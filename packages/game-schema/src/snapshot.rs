@@ -230,11 +230,14 @@ pub enum GameEvent {
         /// Weapon key (selects the explosion effect).
         weapon_id: String,
     },
-    /// `BoobyTrap::onPickup` set the item `Destroyed` (`script:base/server/item.cs:228`), and `ShapeBase::blowUp` made its
-    /// `Explosion` datablock, whose `soundProfile` is `BoobyTrapExplosionSound` (T-142). The shape's drawn explosion is not
-    /// part of the MVP effects (`docs/research/sounds.md`).
+    /// `BoobyTrap::onPickup` set the item `Destroyed` (`script:base/server/item.cs:228`), and the client's `ShapeBase::blowUp`
+    /// (`bin:0x4cf040`) made its `Explosion` datablock, `BoobyTrapExplosion`: `BoobyTrapExplosionSound` (T-142) and its drawn
+    /// effects (T-183).
     BoobyTrapExploded {
-        /// Where the item was.
+        /// The item's entity id (the explosion is drawn at that entity's interpolated position, T-183).
+        item_id: u32,
+        /// Where `blowUp` makes the explosion: the centre of the item's object box moved to its position
+        /// (`ShapeBase::blowUp`, `bin:0x4cf040`; T-183).
         position: Vec3,
     },
     /// `Weapon::onUse` mounted a weapon that was not mounted and played `WeaponUseSound` (T-150).
@@ -289,5 +292,15 @@ pub enum GameEvent {
         bot_id: u32,
         /// The gesture, 1 to 10 (the script's `%anim`, `"01"`..`"10"`).
         number: u8,
+    },
+    /// The scheduled `setDamageState("Destroyed")` of a dead bot ran (`script:base/server/player.cs:1361`): the client's
+    /// `ShapeBase::blowUp` (`bin:0x4cf040`, stock `shapeBase.cc:1414`) makes the datablock's `Explosion` (`BotG1Explosion`,
+    /// `player.cs:752`) at the centre of the bot's object box, and the bot stops being drawn (`renderWhenDestroyed = 0`)
+    /// (T-183).
+    Destroyed {
+        /// Bot.
+        bot_id: u32,
+        /// The explosion's point: the bot's position plus half its box height (`getCenter` of `mObjBox`, then `+ getPosition`).
+        position: Vec3,
     },
 }

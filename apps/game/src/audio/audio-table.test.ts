@@ -127,7 +127,9 @@ describe('the event to sound table', () => {
   });
 
   test('T-142: a booby trap explosion starts BoobyTrapExplosionSound at the item, 3D AudioDefault3d, at once', () => {
-    expect(cuesFor({ kind: 'boobyTrapExploded', position })).toEqual([
+    expect(
+      cuesFor({ itemId: 900, kind: 'boobyTrapExploded', position })
+    ).toEqual([
       expect.objectContaining({
         anchor: 'explosion',
         delayMs: 0,

@@ -653,6 +653,48 @@ fn death_timers_destroy_then_park_the_bot() {
 
 #[test]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+/// T-183: the scheduled `setDamageState("Destroyed")` (`script:base/server/player.cs:1361`, 1000 ms after the death) makes
+/// the client's `ShapeBase::blowUp` (`bin:0x4cf040`): one `Destroyed` event at the centre of the bot's object box
+/// (`mObjBox.getCenter() + getPosition()`, so half the datablock's `boundingBox` height above its position), exactly
+/// on the destroy tick, never at the death and never again at the removal 5 s later.
+fn a_destroyed_bot_reports_its_explosion_once_at_its_box_centre() {
+    let mut sim = Sim::new(&[1, 2], [1, 2]);
+
+    sim.run_to(320);
+    let victim = sim.state.playing_order[1];
+    let bot_id = bot_of(&sim, victim);
+
+    kill(&mut sim, victim, None, DamageKind::Direct, 320);
+    let death_ms = sim.state.tick * 32;
+    let at = bot(&sim.state, bot_id).unwrap().position;
+    let height = sim.content.bots["Bot01Shape"].armor.bounding_box[2];
+
+    assert!(
+        sim.game(|event| matches!(event, GameEvent::Destroyed { .. }).then_some(()))
+            .is_empty(),
+        "nothing at the death"
+    );
+    sim.run_to(5400);
+    let destroyed = sim.game(|event| match event {
+        GameEvent::Destroyed {
+            bot_id: id,
+            position,
+        } if *id == bot_id => Some(*position),
+        _ => None,
+    });
+
+    assert_eq!(destroyed.len(), 1, "once, not again at the removal");
+    assert_eq!(destroyed[0].1, [at[0], at[1], at[2] + height * 0.5]);
+    let destroyed_ms = destroyed[0].0.tick * 32;
+
+    assert!(
+        (death_ms + 1000..death_ms + 1000 + 64).contains(&destroyed_ms),
+        "on the tick the 1000 ms schedule falls due, got {destroyed_ms} for a death at {death_ms}"
+    );
+}
+
+#[test]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 /// Respawn at the start of the client's own next turn: `numPlayers < PlayersPerClient` adds a bot
 /// (`script:base/server/game.cs:217 "$Game::TurnClient.numPlayers < $Game::PlayersPerClient"`), which reuses
 /// the parked bot, resets it and fades it in over 500 ms (`:669 "%player.reset()"`, `:670

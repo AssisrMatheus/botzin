@@ -73,7 +73,7 @@ describe.skipIf(!present)('the layers over the Rust emitters', () => {
         .map((block) => block.data.particleDensity);
       const users: readonly string[] = [
         ...Object.values(EXPLOSIONS).flatMap((block) => block.data.emitters),
-        ...DEBRIS.WeaponExplosionDebris2.data.emitters,
+        ...Object.values(DEBRIS).flatMap((block) => block.data.emitters),
         ...SPLASHES.WeaponSplash1.data.emitters,
         PROJECTILES.SingleCannonProjectile.data.particleEmitter,
         PROJECTILES.SingleCannonProjectile.data.particleWaterEmitter

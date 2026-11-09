@@ -621,9 +621,11 @@ describe('T-142: footsteps and the booby trap', () => {
     target.dispatchEvent(new Event('keydown'));
     await settle();
     audio.handleTick(
-      report([{ kind: 'boobyTrapExploded', position: [10, 2, 3] }], 1, [
-        bot(1, [0, 0, 0])
-      ])
+      report(
+        [{ itemId: 900, kind: 'boobyTrapExploded', position: [10, 2, 3] }],
+        1,
+        [bot(1, [0, 0, 0])]
+      )
     );
     await settle();
 

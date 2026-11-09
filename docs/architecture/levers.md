@@ -66,3 +66,35 @@ for levers.
   is private to `match-engine.ts`, so the adapter catches it from the first frame it reports, as the T-124 spike did
   (`HYPOTHESIS`-free but fragile: a `MatchEngine.inspector` getter would replace it).
 - Oracle: `bun run e2e/run.ts --mode levers` (`apps/game/e2e/levers.ts`), Bun tests in `packages/levers/src`.
+
+## Simulation debug commands (T-183)
+
+`window.botzin.sim` on a `?match&debug` page of a dev or debug build (`apps/game/src/debug/sim-commands.ts`; T-184 and T-185
+reuse it). Agents call these through `agent-browser eval`; they never click. They reproduce a situation on purpose: a bot
+dying on land or in water, a booby trap going off.
+
+| Command                                              | Does                                                                                                                                                         | Returns                   |
+| ---------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------- |
+| `sim.bots()`                                         | id, client, life and position (Torque world coordinates) of every bot                                                                                        | an array                  |
+| `sim.placeBot(botId, [x, y, z])`                     | puts a bot at a world position, velocity zero                                                                                                                | `'queued'` or the refusal |
+| `sim.spawnItem(item, [x, y, z])`                     | creates a field item (`BoobyTrap`, `HealthPack`, `DoubleDamage`) at rest                                                                                     | `'queued'` or the refusal |
+| `sim.spawnItemNear(botId, item, offset = [3, 0, 0])` | the same, `offset` from the bot's position in the latest snapshot (not from a `placeBot` queued in the same call)                                            | `'queued'` or the refusal |
+| `sim.kill(botId)`                                    | `Armor::Damage` with damage type `Debug` (an environment hit, no source): `damaged`, `killed`, scores, then the real 1000 ms timer and the `destroyed` event | `'queued'` or the refusal |
+| `sim.destroy(botId)`                                 | the same, with `Destroyed` on the next tick                                                                                                                  | `'queued'` or the refusal |
+
+How it works: each call is a `DebugCommand` (`packages/game-schema/src/input.rs`, JSON) queued through `match.simDebug` into the
+export `botzin_sim_debug`; the sim applies it after the next tick (`packages/sim/src/debug_commands.rs`, `tick.rs`
+`apply_debug_command`) through the rule code the original's path uses (`apply_damage`, the destroy timer, the field item list), so
+the commands' effects are in the hashed state and their events fire like a match's. The session logs each command with the tick
+it followed (`Session::debug_log`); a replay that re-applies that log reaches the same hash (test
+`debug_commands_are_deterministic_and_refuse_nonsense`). A match against a peer refuses them (code 12): they are for a local
+debug match only (INV-LEVERS-001). The shell side is behind `DEBUG_BUILD` (`match.simDebug`, and the module that `Game.tsx`
+imports behind the same gate), so a production bundle holds neither; check with `pnpm --filter @botzin/game build` and
+`rg -l 'simDebug|botzin_sim_debug|spawnItemNear' apps/game/dist`. The export itself is in the sim WebAssembly of every build and
+is inert without a sender (a documented limit, like the scenario field of the setup).
+
+```js
+window.botzin.sim.kill(1); // then advance 1 s: `destroyed` fires and BotG1Explosion plays
+window.botzin.sim.spawnItemNear(2, 'BoobyTrap', [0, 0, 0]); // the bot picks it up: BoobyTrapExplosion
+window.botzin.sim.placeBot(1, [-20.5, -298, 17]); // that spot is under the river: an underwater case
+```

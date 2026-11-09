@@ -16,6 +16,7 @@ import type {
 
 import {
   DEBRIS,
+  DEBRIS_SHAPE_DIRS,
   EMITTERS,
   EXPLOSIONS,
   PARTICLES,
@@ -26,10 +27,20 @@ import {
 const ROOT = join(import.meta.dir, '../../../..');
 const SERVER = join(ROOT, 'work/scripts/decompiled/base/server');
 const present = existsSync(join(SERVER, 'fxdata.cs'));
+/** The script file each explosion datablock lives in (T-183 adds the bot's and the booby trap's). */
+const EXPLOSION_FILES: Readonly<Record<string, string>> = {
+  BoobyTrapExplosion: 'item.cs',
+  BotG1Explosion: 'player.cs',
+  SingleCannonExplosion: 'weapons/singlecannon.cs',
+  SingleCannonWaterExplosion: 'weapons/singlecannon.cs'
+};
 const fx = present ? readFileSync(join(SERVER, 'fxdata.cs'), 'utf8') : '';
 const cannon = present
   ? readFileSync(join(SERVER, 'weapons/singlecannon.cs'), 'utf8')
   : '';
+/** The text of a script under the decompiled server folder, or none when they are absent. */
+const scriptText = (file: string) =>
+  present ? readFileSync(join(SERVER, file), 'utf8') : '';
 
 /** The fields of `datablock <type>(<name>) { ... };`, `colors["0"]`-style keys kept whole. */
 const fields = (text: string, type: string, name: string) => {
@@ -136,8 +147,8 @@ describe.skipIf(!present)('the emitter datablocks equal fxdata.cs', () => {
 describe.skipIf(!present)('the explosion datablocks equal the scripts', () => {
   for (const [name, block] of Object.entries<ExplosionBlock>(EXPLOSIONS)) {
     test(name, () => {
-      const own = name.startsWith('SingleCannon');
-      const { found, line } = fields(own ? cannon : fx, 'ExplosionData', name);
+      const file = EXPLOSION_FILES[name] ?? 'fxdata.cs';
+      const { found, line } = fields(scriptText(file), 'ExplosionData', name);
       const data = block.data;
       /** The datablock's `key["i"]` fields that exist, by index. */
       const indexed = (key: string) =>
@@ -145,9 +156,7 @@ describe.skipIf(!present)('the explosion datablocks equal the scripts', () => {
           found.get(`${key}["${String(index)}"]`)
         ).filter((value): value is string => value !== undefined);
 
-      expect(block.cite).toBe(
-        `script:base/server/${own ? 'weapons/singlecannon.cs' : 'fxdata.cs'}:${String(line)}`
-      );
+      expect(block.cite).toBe(`script:base/server/${file}:${String(line)}`);
       expect(data.emitters).toEqual(indexed('emitter'));
       expect(data.subExplosions).toEqual(indexed('subExplosion'));
       expect(data.explosionShape).toBe(
@@ -209,44 +218,49 @@ describe.skipIf(!present)('the explosion datablocks equal the scripts', () => {
 describe.skipIf(!present)(
   'debris, splash and projectile equal the scripts',
   () => {
-    test('WeaponExplosionDebris2', () => {
-      const { found } = fields(fx, 'DebrisData', 'WeaponExplosionDebris2');
-      const data: DebrisBlock['data'] = DEBRIS.WeaponExplosionDebris2.data;
+    for (const [name, block] of Object.entries<DebrisBlock>(DEBRIS)) {
+      test(name, () => {
+        const { found } = fields(fx, 'DebrisData', name);
+        const data = block.data;
 
-      expect(data.shapeFile).toBe(
-        found.get('shapeFile')?.split('/').pop() ?? ''
-      );
-      expect([...data.emitters]).toEqual([
-        found.get('emitters')?.replace(/"/g, '') ?? ''
-      ]);
-      expect(data.explosion).toBe(found.get('Explosion') ?? '');
-      for (const key of [
-        'elasticity',
-        'friction',
-        'numBounces',
-        'bounceVariance',
-        'minSpinSpeed',
-        'maxSpinSpeed',
-        'lifetime',
-        'lifetimeVariance',
-        'velocity',
-        'velocityVariance',
-        'baseRadius',
-        'gravModifier',
-        'terminalVelocity'
-      ] as const) {
-        expect(data[key]).toBe(Number(found.get(key)));
-      }
-      for (const key of [
-        'explodeOnMaxBounce',
-        'staticOnMaxBounce',
-        'fade',
-        'useRadiusMass',
-        'ignoreWater'
-      ] as const) {
-        expect(data[key]).toBe(found.get(key) === '1');
-      }
-    });
+        expect(found.get('shapeFile')?.split('/').at(-2)).toBe(
+          DEBRIS_SHAPE_DIRS[name as keyof typeof DEBRIS_SHAPE_DIRS]
+        );
+        expect(data.shapeFile).toBe(
+          found.get('shapeFile')?.split('/').pop() ?? ''
+        );
+        expect([...data.emitters]).toEqual([
+          found.get('emitters')?.replace(/"/g, '') ?? ''
+        ]);
+        expect(data.explosion).toBe(found.get('Explosion') ?? '');
+        for (const key of [
+          'elasticity',
+          'friction',
+          'numBounces',
+          'bounceVariance',
+          'minSpinSpeed',
+          'maxSpinSpeed',
+          'lifetime',
+          'lifetimeVariance',
+          'velocity',
+          'velocityVariance',
+          'baseRadius',
+          'gravModifier',
+          'terminalVelocity'
+        ] as const) {
+          expect(data[key]).toBe(Number(found.get(key)));
+        }
+        for (const key of [
+          'explodeOnMaxBounce',
+          'staticOnMaxBounce',
+          'fade',
+          'useRadiusMass',
+          'ignoreWater'
+        ] as const) {
+          expect(data[key]).toBe(found.get(key) === '1');
+        }
+      });
+    }
 
     test('WeaponSplash1', () => {
       const { found } = fields(fx, 'SplashData', 'WeaponSplash1');

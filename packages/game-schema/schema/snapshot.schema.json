@@ -454,15 +454,21 @@
           "required": ["kind", "normal", "position", "weaponId"]
         },
         {
-          "description": "`BoobyTrap::onPickup` set the item `Destroyed` (`script:base/server/item.cs:228`), and `ShapeBase::blowUp` made its\n`Explosion` datablock, whose `soundProfile` is `BoobyTrapExplosionSound` (T-142). The shape's drawn explosion is not\npart of the MVP effects (`docs/research/sounds.md`).",
+          "description": "`BoobyTrap::onPickup` set the item `Destroyed` (`script:base/server/item.cs:228`), and the client's `ShapeBase::blowUp`\n(`bin:0x4cf040`) made its `Explosion` datablock, `BoobyTrapExplosion`: `BoobyTrapExplosionSound` (T-142) and its drawn\neffects (T-183).",
           "type": "object",
           "properties": {
+            "itemId": {
+              "description": "The item's entity id (the explosion is drawn at that entity's interpolated position, T-183).",
+              "type": "integer",
+              "format": "uint32",
+              "minimum": 0
+            },
             "kind": {
               "type": "string",
               "const": "boobyTrapExploded"
             },
             "position": {
-              "description": "Where the item was.",
+              "description": "Where `blowUp` makes the explosion: the centre of the item's object box moved to its position\n(`ShapeBase::blowUp`, `bin:0x4cf040`; T-183).",
               "type": "array",
               "items": {
                 "type": "number",
@@ -473,7 +479,7 @@
             }
           },
           "additionalProperties": false,
-          "required": ["kind", "position"]
+          "required": ["kind", "itemId", "position"]
         },
         {
           "description": "`Weapon::onUse` mounted a weapon that was not mounted and played `WeaponUseSound` (T-150).",
@@ -650,6 +656,34 @@
           },
           "additionalProperties": false,
           "required": ["kind", "botId", "number"]
+        },
+        {
+          "description": "The scheduled `setDamageState(\"Destroyed\")` of a dead bot ran (`script:base/server/player.cs:1361`): the client's\n`ShapeBase::blowUp` (`bin:0x4cf040`, stock `shapeBase.cc:1414`) makes the datablock's `Explosion` (`BotG1Explosion`,\n`player.cs:752`) at the centre of the bot's object box, and the bot stops being drawn (`renderWhenDestroyed = 0`)\n(T-183).",
+          "type": "object",
+          "properties": {
+            "botId": {
+              "description": "Bot.",
+              "type": "integer",
+              "format": "uint32",
+              "minimum": 0
+            },
+            "kind": {
+              "type": "string",
+              "const": "destroyed"
+            },
+            "position": {
+              "description": "The explosion's point: the bot's position plus half its box height (`getCenter` of `mObjBox`, then `+ getPosition`).",
+              "type": "array",
+              "items": {
+                "type": "number",
+                "format": "float"
+              },
+              "maxItems": 3,
+              "minItems": 3
+            }
+          },
+          "additionalProperties": false,
+          "required": ["kind", "botId", "position"]
         }
       ]
     },

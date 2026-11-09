@@ -20,6 +20,7 @@ pub mod ballistics;
 mod collide;
 pub mod damage;
 pub mod damage_model;
+pub mod debug_commands;
 pub mod dmath;
 pub mod error;
 pub mod events;

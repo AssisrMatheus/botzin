@@ -2285,7 +2285,16 @@ export const createMatchEngine = async ({
                 else console.warn('preset ignored', { requested: id });
               }
               return activePreset.id;
-            }
+            },
+            /**
+             * Queues a debug command for the local sim (T-183, `debug/sim-commands.ts`, `docs/architecture/levers.md`):
+             * JSON of the schema's `DebugCommand`. Returns the refusal message, or undefined when it was queued; a
+             * match against a peer refuses it.
+             */
+            simDebug: (command: string) =>
+              session === undefined
+                ? 'no local match: debug commands run only in a local match'
+                : session.debug(command)?.message
           }
         : {}),
       ...(import.meta.env.DEV

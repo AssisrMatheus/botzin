@@ -41,10 +41,10 @@ const GUI_FONT_DIR = `${ROOT}work/converted/client/ui/cache`;
 const WEAPON_MODELS = `${ROOT}work/converted/data/shapes/weapons`;
 // T-150: SingleCannon's `projectile` and `debris` shapes sit beside its `weapon` shape.
 const WEAPON_URL = /^\/weapons\/(\w+)\/(weapon|projectile|debris)\.ktx2\.glb$/;
-// T-150: the particle textures of the effects and `shockwave.dts` (`work/converted/data/shapes/particles`).
+// T-150, T-183: the particle textures of the effects, `shockwave.dts` and the booby trap's `sphere.dts` (no KTX2 copy exists) (`work/converted/data/shapes/particles`).
 const PARTICLE_DIR = `${ROOT}work/converted/data/shapes/particles`;
 const PARTICLE_URL =
-  /^\/particles\/(shockwave\.ktx2\.glb|(?:bubble|fire|fire1|smoke4|spark|splash)\.webp)$/;
+  /^\/particles\/(shockwave\.ktx2\.glb|sphere\.glb|(?:bubble|fire|fire1|smoke|smoke4|spark|splash)\.webp)$/;
 const SOUNDS = [
   `${ROOT}work/converted/data/sound`,
   `${ROOT}work/assets/data/sound`
