@@ -54,6 +54,23 @@ export const createStageList = <Value, Context>() => {
     return undefined;
   };
 
+  /** Drops a stage from the list (a feature switched off leaves no stage behind); a required stage or an unknown id is an error. */
+  const remove = (id: string) => {
+    const found = stages.find((stage) => stage.id === id);
+
+    if (found === undefined) {
+      return new Error(`no stage "${id}" in the pipeline`);
+    }
+
+    if (found.required === true) {
+      return new Error(`stage "${id}" is required and stays`);
+    }
+
+    stages = stages.filter((stage) => stage.id !== id);
+
+    return undefined;
+  };
+
   /** Turns a stage on or off; an unknown id or a required stage is an error. */
   const setEnabled = (id: string, enabled: boolean) => {
     const found = stages.find((stage) => stage.id === id);
@@ -88,5 +105,5 @@ export const createStageList = <Value, Context>() => {
       slot
     }));
 
-  return { add, compose, list, setEnabled };
+  return { add, compose, list, remove, setEnabled };
 };

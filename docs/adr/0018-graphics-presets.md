@@ -378,3 +378,55 @@ compare` of a baseline captured before the change and one after shows at most 1 
 2. **GUI pixels:** one GUI pixel is one **CSS pixel**, so HUD text and bars (including the nameplate) keep the
    original's physical size on high-DPI displays. DPR 1 parity is unchanged.
 3. **Margins:** the 3D view fills the whole canvas; only the HUD sits in the centred 4:3 box. No side bars.
+
+## Amendment (2026-11-09): `programsSize` in the Decision 5 MEMORY check — ACCEPTED
+
+**Status: ACCEPTED** by the owner on 2026-11-09 (proposed by re-architect, T-132 item 2). The proposed wording below
+replaces Decision 5's MEMORY check, and Decision 7 (e) item 2 reads its records the same way. The orchestrator applied
+the check change in `apps/game/e2e/presets.ts`.
+
+**Finding.** The T-132 run on the combined tree (T-165 and T-176) failed item 2. Every Classic record was equal. The
+Modern records were equal in every listed counter (programs 67, uniformBuffers 125, textures 52, renderTargets 16,
+every byte count) except `total`: 33134734, then 33134761 on cycles 2 and 3 (+27 bytes). A probe dumped the WGSL
+programs and `info.memory` (`work/t-132/draft/probe.ts`, `probe.json`). The whole delta is in `programsSize`, and it
+comes from one change: the name three gives an unnamed uniform buffer.
+
+- `Info.js` `createProgram`: `const size = program.code.length; // Approx size`, added to `memory.total`. So
+  `total` includes the length of the WGSL source text. That text is not GPU memory.
+- `WGSLNodeBuilder.js:1398`: `uniformNode.name = name ? name : 'NodeBuffer_' + uniformNode.id`. An unnamed buffer is
+  named after the global node id, and that id grows every time a node is built.
+- Two unnamed buffers are rebuilt on each Modern entry. (1) The skinned meshes' bone matrices:
+  `NodeMaterial.js:776-778` calls `skinning(object)` for every build, `Skinning.js:66` creates
+  `referenceBuffer('skeleton.boneMatrices', ...)`, and `ReferenceNode.js:191` creates `buffer(null, ...)` with a fresh
+  id, which `setName` never names. In the probe the skinned vertex program held `NodeBuffer_9159` 19 times on the
+  first entry and `NodeBuffer_16776` on later ones: 19 more characters. (2) `BloomNode.js:436`
+  `uniformArray(this.bloomTintColors)`, unnamed, used 8 times: 8 more characters.
+- The Modern render objects must be rebuilt on each entry. Decision 5 says nothing Modern stays cached, and the
+  Classic baseline needs them freed (T-132 item 2 fix, `features/scene-pass.ts` `releaseEmissiveVariants`). Each
+  rebuild compiles text that is the same except for these ids. `total` therefore changes whenever an id gains a
+  digit, here from 4 to 5 digits between the first and second entry. It would happen again at 100000. The run before
+  T-165 passed only because its ids already had 5 digits at the first entry.
+
+**Why the port cannot fix it.** r186 has no hook to name the skinning buffer: `skinning()` is internal to
+`setupPosition`, and the buffer is created per build. A port-side fix would mean writing our own skinning in every
+skinned material (outside T-132's scope, and a second skinning path to keep in parity with three's) or patching
+three. The bloom half can be fixed. A `BloomNode` subclass that names the tint array (draft:
+`work/t-132/draft/bloom-named-tint.ts`) removed exactly 8 of the 27 bytes in a run, which confirms the cause. It
+does not fix the skinned half, so it was not kept.
+
+**Proposed wording for Decision 5, MEMORY check.** "PASS when ... every Classic record equals the first Classic record
+exactly and every Modern record equals the first Modern record exactly, for every counter of `renderer.info.memory`
+except `programsSize`, and for `total - programsSize`. `programs` (the count) stays exact. `programsSize` is the length
+of the WGSL source text (`Info.js` `createProgram`, "Approx size"), not GPU memory. It holds node-id-derived names
+(`WGSLNodeBuilder.js:1398`), so a rebuilt program of the same shape can differ in length by digits."
+
+Every GPU byte counter stays exact, and so do the program count and the uniform-buffer count. Only the WGSL text
+length is left out, so a leaked program or buffer still fails the check. The `RECORD` in `apps/game/e2e/presets.ts`
+would add `programsSize` to the printed set and compare `total - programsSize` in place of `total`.
+
+**Rejected alternatives.**
+
+- Take the baseline after a warm-up cycle. It still fails once ids cross a power of ten.
+- Keep the Modern render objects alive. That is a warm Modern cache, which Decision 5 forbids, and Classic would go
+  back to +20 programs.
+- Patch three or reimplement skinning. Patching vendored behaviour costs more than the artefact is worth.

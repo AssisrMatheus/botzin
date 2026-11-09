@@ -44,6 +44,26 @@
           },
           "required": ["kind"],
           "type": "object"
+        },
+        "bloom": {
+          "additionalProperties": false,
+          "properties": {
+            "radius": {
+              "maximum": 1,
+              "minimum": 0,
+              "type": "number"
+            },
+            "strength": {
+              "minimum": 0,
+              "type": "number"
+            },
+            "threshold": {
+              "minimum": 0,
+              "type": "number"
+            }
+          },
+          "required": ["strength", "radius", "threshold"],
+          "type": "object"
         }
       },
       "type": "object"

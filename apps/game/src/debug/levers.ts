@@ -7,6 +7,7 @@ import { createLogger } from '@botzin/log/logger';
 
 import { effectsLevers, effectsParams } from '../effects/effects-params.ts';
 import { cameraLevers, cameraParams } from '../renderer/camera-params.ts';
+import { bloomLevers, bloomParams } from '../renderer/features/bloom-params.ts';
 import { radarLevers, radarParams } from '../renderer/radar-params.ts';
 import {
   trajectoryAidLevers,
@@ -93,6 +94,12 @@ export const installLevers = async ({
       halfSize: cell(trajectoryAidParams, 'halfSize'),
       opacity: cell(trajectoryAidParams, 'opacity'),
       show: cell(trajectoryAidParams, 'show')
+    }),
+    // T-132: selective bloom; the bloom node reads `bloomParams` each frame.
+    registry.bind(bloomLevers, {
+      radius: cell(bloomParams, 'radius'),
+      strength: cell(bloomParams, 'strength'),
+      threshold: cell(bloomParams, 'threshold')
     }),
     // T-160: the radar; it reads `radarParams` each frame.
     registry.bind(radarLevers, {

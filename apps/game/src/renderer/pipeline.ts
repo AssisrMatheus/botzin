@@ -15,6 +15,7 @@ import {
   type WebGPURenderer
 } from 'three/webgpu';
 
+import type { BloomParams } from './features/bloom.ts';
 import type { SceneLighting } from './scene-lighting.ts';
 
 import { createAdditivePass } from '../effects/additive-pass.ts';
@@ -62,25 +63,48 @@ export const createMatchPipeline = ({
   readonly camera: Camera;
   readonly lighting: SceneLighting;
   readonly preset: {
+    readonly features: { readonly bloom?: BloomParams };
     readonly output: { readonly toneMapping: 'none' };
     readonly render: { readonly msaaSamples: number };
   };
   readonly renderer: WebGPURenderer;
   readonly scene: Scene;
 }) => {
-  const sceneFeature = FEATURES.scene.create({ camera, scene }, preset.render);
-  const scenePass = sceneFeature.scenePass;
-  // The additive particles' exact 8-bit accumulation (ADR 0022): composited onto the scene stage's colour while on.
-  const additive = createAdditivePass({
-    camera,
-    samples: preset.render.msaaSamples,
-    scene,
-    scenePass
-  });
+  // The scene pass and the additive pass that borrows its depth are one unit: a feature that needs MRT `emissive`
+  // replaces the unit (ADR 0018 Decision 5), and the replaced one is disposed after a frame has drawn the new graph.
+  let additiveActive = false;
+  /** Builds the scene pass (with MRT `emissive` when asked) and the additive pass over it. */
+  const buildScene = (emissive: boolean) => {
+    const feature = FEATURES.scene.create(
+      { camera, scene },
+      { ...preset.render, emissive }
+    );
+    const additive = createAdditivePass({
+      camera,
+      samples: preset.render.msaaSamples,
+      scene,
+      scenePass: feature.scenePass
+    });
+
+    additive.setActive(additiveActive);
+
+    return { additive, feature };
+  };
+  const chain = buildScene(false);
+  let bloom: ReturnType<typeof FEATURES.bloom.create> | undefined;
+  /** Instances replaced by a switch, freed once the next frame has drawn. */
+  let retired: { readonly dispose: () => void }[] = [];
   // Off until the effects move their additive layers in (`singlecannon-effects.ts`), so a match without them pays nothing.
   let exactAdditive = false;
 
-  const context: StageContext = { camera, lighting, scenePass };
+  const context: StageContext = {
+    camera,
+    lighting,
+    /** The pass of the current scene unit, which a feature switch may replace. */
+    get scenePass() {
+      return chain.feature.scenePass;
+    }
+  };
   const outputFeature = FEATURES.output.create(
     (color, toneMapping, colorSpace) =>
       renderOutput(color, toneMapping, colorSpace),
@@ -94,19 +118,19 @@ export const createMatchPipeline = ({
   // `output` stage, so a stage in the `display` slot sees display-referred values.
   pipeline.outputColorTransform = false;
   stages.add({
-    ...sceneFeature.stage,
+    ...chain.feature.stage,
     /** The scene pass, with the additive particles composited onto it while the exact accumulation is on. */
     build: () => {
-      const color = sceneFeature.stage.build();
+      const color = chain.feature.stage.build();
 
-      return exactAdditive ? additive.composite(color) : color;
+      return exactAdditive ? chain.additive.composite(color) : color;
     }
   });
   stages.add(outputFeature.stage);
 
   /** Rebuilds the output node from the enabled stages and tells the pipeline to compile it again. */
   const rebuild = () => {
-    pipeline.outputNode = stages.compose(scenePass, context);
+    pipeline.outputNode = stages.compose(chain.feature.scenePass, context);
     pipeline.needsUpdate = true;
   };
 
@@ -125,8 +149,15 @@ export const createMatchPipeline = ({
     },
     /** What a test reads: the stages and slots, the scene target, the output settings, the fog and the lighting. */
     describe: () => ({
+      features: {
+        bloom:
+          bloom === undefined
+            ? { enabled: false }
+            : { enabled: true, ...bloom.describe() }
+      },
       fog: scene.fogNode?.isNode === true,
       lighting: lighting.describe(),
+      mrt: Object.keys(chain.feature.scenePass.getMRT()?.outputNodes ?? {}),
       output: {
         bufferType: typeName(renderer.getOutputBufferType()),
         colorSpace: output.colorSpace,
@@ -134,10 +165,10 @@ export const createMatchPipeline = ({
         toneMapping: TONE_MAPPING_NAMES[output.toneMapping]
       },
       sceneTarget: {
-        colorSpace: scenePass.renderTarget.texture.colorSpace,
-        depth: scenePass.renderTarget.depthTexture !== null,
-        samples: scenePass.renderTarget.samples,
-        type: typeName(scenePass.renderTarget.texture.type)
+        colorSpace: chain.feature.scenePass.renderTarget.texture.colorSpace,
+        depth: chain.feature.scenePass.renderTarget.depthTexture !== null,
+        samples: chain.feature.scenePass.renderTarget.samples,
+        type: typeName(chain.feature.scenePass.renderTarget.texture.type)
       },
       slots: [...STAGE_SLOTS],
       stages: stages.list()
@@ -145,22 +176,94 @@ export const createMatchPipeline = ({
     /** Frees the pass target, the pipeline quad and the stage nodes. */
     dispose: () => {
       pipeline.dispose();
-      additive.dispose();
-      sceneFeature.dispose();
+      for (const old of retired) old.dispose();
+      retired = [];
+      bloom?.dispose();
+      chain.additive.dispose();
+      chain.feature.dispose();
       outputFeature.dispose();
     },
+    /** Live resources each feature instance owns, by feature id (ADR 0018 Decision 5, `resources().features`). */
+    ownedResources: () => ({
+      bloom: bloom?.ownedResources() ?? 0,
+      output: outputFeature.ownedResources(),
+      scene: chain.feature.ownedResources()
+    }),
     /** Draws the frame: the scene pass, the enabled stages, the output transform. Into the current render target. */
     render: () => {
       pipeline.render();
+      // The replaced instances are freed only after a frame drew the new graph (ADR 0018 Decision 5).
+      if (retired.length > 0) {
+        for (const old of retired) old.dispose();
+        retired = [];
+      }
     },
     /** Whether any additive particle is alive this frame; the accumulation pass is skipped while none is (ADR 0022). */
-    setAdditiveActive: additive.setActive,
+    setAdditiveActive: (alive: boolean) => {
+      additiveActive = alive;
+      chain.additive.setActive(alive);
+    },
     /** Turns the additive particles' exact accumulation on or off (ADR 0022) and rebuilds the graph. */
     setExactAdditive: (enabled: boolean) => {
       if (enabled !== exactAdditive) {
         exactAdditive = enabled;
         rebuild();
       }
+    },
+    /**
+     * Applies a preset's features at a frame boundary (ADR 0018 Decision 1.4). Bloom on builds a scene pass with MRT
+     * `emissive`, the bloom stage over it and swaps the graph; bloom off removes the stage and puts back a plain scene
+     * pass. The replaced instances are disposed after the next frame. A value change only writes the live values.
+     */
+    setFeatures: (features: { readonly bloom?: BloomParams }) => {
+      if (features.bloom !== undefined && bloom !== undefined) {
+        return bloom.update(features.bloom);
+      }
+
+      if (features.bloom === undefined && bloom === undefined) {
+        return undefined;
+      }
+
+      const previousBloom = bloom;
+
+      if (features.bloom === undefined) {
+        const failure = stages.remove('bloom');
+
+        if (failure !== undefined) {
+          return failure;
+        }
+
+        bloom = undefined;
+        // The graph no longer reads the emissive attachment: drop it before the next draw.
+        chain.feature.setEmissive(false);
+        // The render objects three built for the MRT context go once a Classic frame has drawn (ADR 0018 Decision 5).
+        retired.push({
+          /** Frees the render objects of the MRT `emissive` context. */
+          dispose: () => {
+            chain.feature.releaseEmissiveVariants(renderer);
+          }
+        });
+      } else {
+        chain.feature.setEmissive(true);
+        bloom = FEATURES.bloom.create(
+          { scenePass: chain.feature.scenePass },
+          features.bloom
+        );
+        const failure = stages.add(bloom.stage);
+
+        if (failure !== undefined) {
+          bloom.dispose();
+          bloom = previousBloom;
+          chain.feature.setEmissive(previousBloom !== undefined);
+
+          return failure;
+        }
+      }
+
+      if (previousBloom !== undefined) retired.push(previousBloom);
+      rebuild();
+
+      return undefined;
     },
     /**
      * Dev inspector only: changes the `output` stage's tone mapping and output colour space, and rebuilds the graph.

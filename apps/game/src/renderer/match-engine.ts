@@ -9,7 +9,7 @@ import type {
   RenderSnapshot
 } from '@botzin/snapshot/types';
 
-import { classic, resolve } from '@botzin/graphics-presets/preset';
+import { resolve } from '@botzin/graphics-presets/preset';
 import { createLogger } from '@botzin/log/logger';
 import { contentKeys } from '@botzin/snapshot/snapshot';
 import { createTerrainMesh } from '@botzin/terrain-view/terrain-factory';
@@ -259,7 +259,7 @@ export const createMatchEngine = async ({
   if (preset instanceof Error) return preset;
   if (DEBUG_BUILD) {
     const requested = new URL(page.href).searchParams.get('preset');
-    if (requested !== null && requested !== 'classic')
+    if (requested !== null && requested !== 'classic' && requested !== 'modern')
       console.warn('preset parameter ignored', { requested });
   }
   if (
@@ -557,6 +557,18 @@ export const createMatchEngine = async ({
     scene
   });
   owned.pipeline = pipeline;
+  let activePreset = preset;
+  if (
+    DEBUG_BUILD &&
+    new URL(page.href).searchParams.get('preset') === 'modern'
+  ) {
+    const next = resolve({ base: 'modern' }, {});
+    if (
+      !(next instanceof Error) &&
+      pipeline.setFeatures(next.features) === undefined
+    )
+      activePreset = next;
+  }
   const labels = createWorldLabels();
   // The original's name and health plate (T-109): the terrain the camera's line of sight can hit is its height field.
   const guiFont = await loadGuiFont();
@@ -2197,9 +2209,20 @@ export const createMatchEngine = async ({
         ? {
             /** Returns Classic and refuses unavailable variants. */
             preset: (id?: string) => {
-              if (id !== undefined && id !== 'classic')
-                console.warn('preset ignored', { requested: id });
-              return classic.id;
+              if (id !== undefined && id !== activePreset.id) {
+                const next =
+                  id === 'classic' || id === 'modern'
+                    ? resolve({ base: id }, {})
+                    : new Error(`unknown preset ${id}`);
+                const failure =
+                  next instanceof Error
+                    ? next
+                    : pipeline.setFeatures(next.features);
+                if (failure === undefined && !(next instanceof Error))
+                  activePreset = next;
+                else console.warn('preset ignored', { requested: id });
+              }
+              return activePreset.id;
             }
           }
         : {}),
@@ -2579,12 +2602,12 @@ export const createMatchEngine = async ({
      * read-only, for the memory check after a restart.
      */
     resources: () => ({
+      ...renderer.info.memory,
       calls: renderer.info.render.drawCalls,
       effects: effects?.stats() ?? null,
       entities: entities.size,
-      geometries: renderer.info.memory.geometries,
-      sceneChildren: scene.children.length,
-      textures: renderer.info.memory.textures
+      features: pipeline.ownedResources(),
+      sceneChildren: scene.children.length
     })
   };
 };

@@ -1,0 +1,38 @@
+{
+  "cite": {
+    "features": "docs/adr/0018-graphics-presets.md Decision 2.2 (bloom, the first Modern feature); values: three.js r186 BloomNode.js defaults and apps/game/src/renderer/features/bloom-params.ts",
+    "fog.model": "docs/research/sky-water.md; bin:0x5cd630,0x5df840",
+    "hud.frame": "stays classic-4x3 until the Modern HUD frame exists; docs/adr/0018-graphics-presets.md Decision 4",
+    "id": "docs/adr/0018-graphics-presets.md Decision 1",
+    "lighting.model": "HYPOTHESIS: stays baked until the realtime lighting task; docs/adr/0018-graphics-presets.md Decision 2.2",
+    "lighting.shadows": "docs/adr/0015-renderer-pipeline-seams.md Decision 5",
+    "output.toneMapping": "docs/adr/0015-renderer-pipeline-seams.md Decision 4",
+    "render.maxRenderDpr": "docs/adr/0018-graphics-presets.md Owner answers 1 (2026-11-07)",
+    "render.msaaSamples": "apps/game/src/renderer/webgpu.ts antialias; three.js r186 Renderer.js constructor samples"
+  },
+  "features": {
+    "bloom": {
+      "radius": 0.5,
+      "strength": 1,
+      "threshold": 0
+    }
+  },
+  "fog": {
+    "model": "original"
+  },
+  "hud": {
+    "frame": "classic-4x3"
+  },
+  "id": "modern",
+  "lighting": {
+    "model": "baked",
+    "shadows": "off"
+  },
+  "output": {
+    "toneMapping": "none"
+  },
+  "render": {
+    "maxRenderDpr": 1.75,
+    "msaaSamples": 4
+  }
+}
