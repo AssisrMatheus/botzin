@@ -18,9 +18,9 @@ _Last updated: 2026-11-09_
 
 | State   | Count |
 | ------- | ----- |
-| Open    | 13    |
+| Open    | 15    |
 | Blocked | 0     |
-| Done    | 162   |
+| Done    | 165   |
 
 ## Queued
 
@@ -42,7 +42,7 @@ _Last updated: 2026-11-09_
 - T-172 item 2 committed (2026-11-09): the aid only while the trigger is held, the reticleSpot end marker (depth-tested, sRGB); item 1 open (attempt 2 next).
 - T-172 item 1 (2026-11-09): emitter and particle lifetimes quantised as the client holds them (`>> 5`, cited); the side-by-side look comparison dropped by the owner (random emitters; code and data match the original's); T-172 done (2026-11-09); the final stop-condition run passes on its tree (`handoff/2026-11-09-orchestrator-t172-done.md`).
 - Session handoff: `handoff/2026-11-09-orchestrator-t170-t175.md`.
-- Post-MVP: T-165.
+- 2026-11-09 (owner: T-132, T-165, T-175 gaps, in parallel): T-165 done (`f1952e3`): fixed binary sim frame read in place (ADR 0024, proposed), fewer draws, 87-90 KB per drawn frame (bound 92 KB). T-176 done (`2ff855c`): Classic HUD name tags scaled, chat, broadcast line, lag icon, crosshair. T-132 items 1-4, 6, 7 committed (`9350d99`, ADR 0018 programsSize amendment accepted by the owner); item 5 (real-GPU bloom timing) open. T-177 done: a waiting player has its own server-scripted orbit camera, no free camera or other-bot view (`research/waiting-player.md`). Filed: T-178 (waiting player's orbit camera), T-179 (gestures), T-180 (HUD feeds: networked chat, kill lines, lag icon, crosshair).
 - GPU timing on the real GPU uses Claude in Chrome.
 - T-158 (2/3) waits until the MVP features land (owner, 2026-11-08): its 1.1 s stall is Chrome's WebGPU presentation on this host, noted and skipped; the heap bound is measured on a production build (2.49 MB/s against 1).
 - On hold until the MVP: T-132.
