@@ -6,7 +6,7 @@
   1. **Explosion:** the original shows a yellow-white flash on the first frames, a wide soft cloud with a blue-violet edge and a diffuse brown ground glow; the port a smaller, harder-edged cloud and an orange scorch ring (`docs/mail/T-169.md` item 5, `work/t-169/frames/pair-H0.png`). Every difference is traced to the explosion's datablocks, particle data, textures or the engine's render code (cited) and fixed from that source, not tuned by eye. Side-by-side frames at the same moments after impact, saved as PNG under `work/t-172/` and viewed, pass the 95% look comparison (random effects by the mean of five launches per side, as T-154).
   2. **Trajectory aid end marker (owner, 2026-11-08):** the green circles round the projectile path are the trajectory aid (`GuiTrajectoryHud`, T-156, `bin:0x4e7830`), not stray markers; the owner reports the port does not draw the red target dot at the aid's end. Port the end marker (its texture or shape, size, colour and when it shows, per room and T mode) from the binary and data, cited, with a Bun test; frame beside the original's (reuse `work/*/` frames). Also check whether the circle in the top left of the screen (`work/t-169/frames/pair-F1.png`) is part of the aid or a debug helper; a debug helper is hidden in the default match view.
   3. `test:e2e`, `test:classic` 10/10, `test:e2e:mvp` 7/7 and the completion line pass; any golden re-bless has its frames viewed and listed.
-- **Attempts:** 1/3
+- **Attempts:** 2/3
 - **Depends on:** T-169, T-170 (shares `apps/game/src/renderer/match-engine.ts`; start after T-170 lands)
 
 ## Objective
@@ -15,13 +15,15 @@ Follow-up of T-169's live capture (`docs/mail/T-169.md` item 5): the explosion l
 
 ## Done when
 
-- [ ] Oracle item 1
-- [ ] Oracle item 2
-- [ ] Oracle item 3
+- [x] Oracle item 1 (owner decision 2026-11-09, see Questions)
+- [x] Oracle item 2
+- [x] Oracle item 3
 
 ## Notes / evidence
 
 ## Questions
+
+- **Owner decision (2026-11-09), item 1 oracle change:** the side-by-side 95% look comparison of the explosion is dropped. The emitters are random, so frames of the two can never match, and the owner accepts the port when its code and data match the original's. Evidence that they match: the particle data (counts, colours, sizes, keys) equals the memory capture (`work/t-172/cap/stops.json`); emission, update, add and interpolation are stock (`bin:0x50b1e0`, `0x509f30`, `0x50ad10`, `0x508410`, `0x510710`); the render path is stock (`bin:0x509a40`); and the lifetimes are quantised as the client holds them (attempt 2). Recorded by the orchestrator. Uncited experiments were not kept (a shockwave `renderOrder` change was reverted).
 
 ## Attempt log
 
@@ -46,3 +48,21 @@ Done:
   Next: apply the draft after the hold; trace the smoke layer's early brightness (per-layer render with `particles` lever by layer, compare the 0.06 s frame with the original's 0.10 s) and the debris material; ask for the sim export.
 
 - **Orchestrator review (2026-11-09): item 2 PASS, committed as partial; item 1 open.** I viewed `work/t-172/pair-marker3.png` (original beside port, the same size and depth) and `pair-aid-shown-hidden.png`. Suites on the combined tree with T-175: `work/t-175s/classic.log` 10/10, `e2e.log` exit 0, `mvp1.log` and `mvp2.log` 7/7. `trajectory-flight.test.ts` stays exact at 1e-3 and now compares the aid with a flight at the same power (a 0.5 m loosening was rejected). `work/t-172/final-test.log`: game tests 582/0, format clean. Item 1 (the dense early white smoke) remains for attempt 2: counts, colours and keys equal the port's per the capture (`work/t-172/cap/stops.json`), and the emitter lifetime quantisation (224 against 250 ms) is a lead not yet ported.
+
+### Attempt 2 (2026-11-09, re-analyst Sonnet): PARTIAL, item 1 cause not found
+
+- (a) Render path read in the binary: `0x509a40` (blend `SRC_ALPHA, ONE` at `0x509bad`, depth mask off `0x509bba`, inverse alpha only if the first particle's datablock `+0x5c`, GL_MODULATE `0x509b98`, no alpha test, no fog call) and the billboard `0x507b90` (half size `size * 0.5`, `0x71c730`). Identical to the port's layer: not the cause. Written in `docs/research/singlecannon-effects.md`.
+- (b) Done: `clientLifetime` (`>> 5 << 5`) applied to every emitter's and particle's lifetime and variance in `singlecannon-effects.ts` (binary pack/unpack `0x506e6c`, `0x50719a`, `0x508f9d`, `0x509849`; capture: particle lifetimes 2176 +- 288), Bun test `client-lifetime.test.ts`; `bun test src/effects` 77 pass, tsc, eslint, Prettier clean. `singlecannon-data.test.ts` unchanged and still passes (data stays the script's value). The effect is a 10% shorter smoke emission only; it does not explain the white.
+- Also checked: the original's smoke positions are `origin + 2 * dir` (std 0.04), three explosion origins (the primary 1 m from the two that share a spot), speeds 3.2 to 4.8: as the port. Original capture video (`cap/play.mkv` 13.46 s on, camera behind the bot) also shows a white mass within 3 frames of the glow, so the white is not alone in the port; the difference is its extent over the fire in the T-169 camera (`pair-1.png`: original white dome above, saturated yellow below; port white covers the yellow).
+- Not done: pair-e0/e1 frames and five-launch means (no fix changes the look, so no new capture). Next: render the port's smoke at +0.10 s with a per-emitter lever (3 smoke emitters of the primary vs sub-explosions) and compare each emitter's origin/height against the original's three origins (primary at `+1 m` along the normal in the capture, `stops.json` E1); an origin error would move the white over the fire.
+- Attempt 2 continuation (coordinator gaps): comment order fixed; Bun test added; pack/unpack addresses cited (particle lifetimes are quantised too). Chased: sub-explosion delays are 0 and offsets 0/1 (`datablocks.ts` WeaponSubExplosion3/4), the capture's three origins match (two at one spot, one 1 m away); the particle emission per frame is `(U32)(dt*1000)` ms (`bin:0x510710`) as the port's director; port and original particle distances from the origin agree (mean 2.50 against 2.43 m at age 223 ms, simulated with the Rust emitter from `/tmp` script). **Found: the reference time was wrong.** The original's explosion first appears at 20.983 s (frame 8 of `orig-first.png`); 20.90 s is the shell's light. Frames re-aligned: `pair-e0.png` (+0.10 s) and `pair-e1.png` (+0.45 s), port from `work/t-172/port2` (`port-e.ts`; the port replay is seeded and deterministic, so one launch is its mean; the original is one capture, no new Proton launch). Viewed: the port's white cloud is still about 1.3x wider than the original's and hides the yellow fire the original shows round a smaller white dome with a flat bowl rim; the look is not at 95%. Open: why the port's smoke covers more screen from equal positions and sizes (HYPOTHESIS: the original's white dome is hollow because the shockwave disc or the depth test hides the smoke's lower half; not checked).
+
+- **Orchestrator review (2026-11-09, attempt 2): item 1 PASS by the owner's decision (see Questions), item 3 PASS; done.**
+  Kept: the client lifetime quantisation (`clientLifetime`, `bin:0x506e6c`, `0x50719a`, `0x508f9d`, `0x509849`; Bun test
+  `client-lifetime.test.ts`). Reverted: an uncited shockwave `renderOrder` experiment. Orchestrator check change:
+  Classic row 1 `shot` golden re-blessed, because the trail particles' quantised lifetimes change 4414 pixels by at
+  most 3 LSB at the trail glow's soft edge (golden, now and diff viewed: `work/t-172s/row1-diff.png`; old golden kept as
+  `work/t-172s/classic-golden-shot.before.rgba`). Suites (`work/t-172s/`): `classic2.log` 10/10, `e2e.log` exit 0,
+  `mvp1.log` and `mvp2.log` 7/7, `completion2.log`. The first completion run hung in root ESLint on
+  `docs/progress.md` (its committed copy also took more than 60 s); the "Queued" paragraph was split into bullets
+  and the file now lints in under a second.

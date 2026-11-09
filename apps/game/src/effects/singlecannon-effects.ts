@@ -96,6 +96,17 @@ import { createWaterVolume } from './water-volume.ts';
 /** The weapon these effects are for; the owner scoped T-150 to SingleCannon. */
 export const EFFECT_WEAPON = 'SingleCannon';
 
+/**
+ * A lifetime as the client holds it: the datablocks send `lifetimeMS >> 5` in 10 bits and the client restores `<< 5`, so
+ * 250 ms reads back 224, 100 ms 96, 5000 ms 4992 and a variance of 300 ms 288.
+ * Binary: `ParticleEmitterData` pack `bin:0x506e6c` / `0x506e7a` (`sar 5`, `[+0x48]` lifetime and `[+0x4c]` variance, 10 bits)
+ * and unpack `bin:0x50719a` / `0x5071a9` (`shl 5`); `ParticleData` pack `bin:0x508f9d` / `0x508fad` (`shr 5`, `[+0x64]`,
+ * `[+0x68]`) and unpack `bin:0x509849` / `0x509858` (`shl 5`). Memory read of the original's lists
+ * (`work/t-172/cap/stops.json` E1): emitter lifetimes 224 / 96 / 4992, smoke particle lifetimes 1893 to 2464 (mean 2178 =
+ * 2176 +- 288), fire 1703 to 2270 (1984 +- 288), sparks 215 to 795 (480 +- 320).
+ */
+export const clientLifetime = (ms: number) => Math.floor(ms / 32) * 32;
+
 /** `TickMs`: a simulation tick, in ms and in seconds. */
 const TICK_MS = 32;
 
@@ -241,7 +252,15 @@ export const loadSingleCannonEffects = async ({
     const pool = LAYER_POOLS[name];
     const rule = wasm.createParticles({
       cap: pool.cap,
-      emitter: { ...emitter.data, particle: particle.data },
+      emitter: {
+        ...emitter.data,
+        lifetimeMs: clientLifetime(emitter.data.lifetimeMs),
+        particle: {
+          ...particle.data,
+          lifetimeMs: clientLifetime(particle.data.lifetimeMs),
+          lifetimeVarianceMs: clientLifetime(particle.data.lifetimeVarianceMs)
+        }
+      },
       slots: pool.slots
     });
 
