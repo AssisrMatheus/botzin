@@ -1,9 +1,12 @@
 // Projects one tick's report onto what the HUD shows (`MatchHud` in the game bus). Pure: it copies simulation
 // values (each bot's health from the snapshot entity, schema v3) and derives nothing (INV-STRUCTURE-005).
+import type { TurnPhase } from '@botzin/snapshot/types';
+
 import type { MatchHud } from '../shell/game-bus.ts';
 import type { TickReport } from './match-driver.ts';
 
 import { nextPrints } from '../shell/hud/center-print.ts';
+import { botControlled } from '../shell/hud/classic-text.ts';
 
 /** `MountedName.schedule("2000", "SetVisible", "0")` (`script:base/client/playGui.cs:92`). */
 const MOUNTED_NAME_MS = 2000;
@@ -19,11 +22,48 @@ export const mountedNameUntil = (
   weapon: null | string,
   ammo: null | number,
   previous: MatchHud | null,
-  simMs: number
+  simMs: number,
+  phase: TurnPhase = 'active'
 ) =>
-  weapon !== null && (weapon !== previous?.weapon || ammo !== previous.ammo)
+  // From the shot until the next turn the control object is the camera (`botControlled`), so `Player::onInventory`
+  // sends no `setInv` (it checks `getControlObject() == %this`, `player.cs:1501-1504`); the next turn's `setInv` is
+  // the first inventory event after, whether or not the tray changed.
+  botControlled(phase) &&
+  weapon !== null &&
+  (weapon !== previous?.weapon ||
+    ammo !== previous.ammo ||
+    !botControlled(previous.phase))
     ? simMs + MOUNTED_NAME_MS
     : previous?.weaponNameUntilMs;
+
+/** `PlayGui::setTurnClock(0)` sets `TurnClock.setTime(0 + 1000)` (`script:base/client/playGui.cs:38-42`). */
+const RELEASE_CLOCK_MS = 1000;
+
+/**
+ * The clock the HUD prints. The sim's clock is `null` once the turn is not active, but the original does not stop its
+ * clock at the shot: `onStartFire` -> `processStageEnd` -> `cancelClock` sends `SetTurnClock 0`
+ * (`script:base/server/game.cs:340-352, 376-382`), `clientCmdSetTurnClock(0)` (`client/game.cs:6-12`) restarts the
+ * reverse clock at 1000 ms and `GuiClockHud` counts that down and clamps at 0 (`botzin.patch.exe` `FUN_004e3840`,
+ * `FUN_004e3980`; `docs/research/play-gui.md`). So it reads `01` for up to one second after the shot, then `00`, until
+ * the next `clientCmdStartTurn` sets the turn time again.
+ */
+export const clockAfterShot = (
+  clockRemainingMs: null | number,
+  previous: MatchHud | null,
+  simMs: number
+): null | number => {
+  if (clockRemainingMs !== null || previous === null) {
+    return clockRemainingMs;
+  }
+
+  if (previous.clockRemainingMs === null) {
+    return null;
+  }
+
+  return previous.phase === 'active'
+    ? RELEASE_CLOCK_MS
+    : Math.max(0, previous.clockRemainingMs - (simMs - previous.simMs));
+};
 
 /** No message on either dialog (`missionLoad.cs:23-24` clears both at a mission load). */
 const NO_PRINTS = { bottom: null, center: null } as const;
@@ -45,7 +85,11 @@ export const toMatchHud = (
   return {
     ammo: snapshot.hud.ammo,
     clients: snapshot.hud.clients.map((client) => ({ ...client })),
-    clockRemainingMs: snapshot.hud.clockRemainingMs,
+    clockRemainingMs: clockAfterShot(
+      snapshot.hud.clockRemainingMs,
+      previous,
+      snapshot.simMs
+    ),
     health: snapshot.entities
       .filter((entity) => entity.kind === 'bot')
       .map((bot) => ({
@@ -82,7 +126,8 @@ export const toMatchHud = (
       weapon,
       snapshot.hud.ammo,
       previous,
-      snapshot.simMs
+      snapshot.simMs,
+      snapshot.hud.phase
     ),
     windDirection: snapshot.hud.windDirection,
     windSpeed: snapshot.hud.windSpeed,

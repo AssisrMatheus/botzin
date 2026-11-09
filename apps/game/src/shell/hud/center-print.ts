@@ -2,8 +2,11 @@
 // `clientCmdBottomPrint` of the client (T-168). Every number, text and rule is a script line; `script:` paths are
 // under `work/scripts/decompiled/`. Pure: the sim's snapshot and events in, what the two dialogs show out
 // (`docs/research/play-gui.md`, "Center and bottom print").
+import type { GuiFontMetrics } from '../../renderer/gui-font.ts';
 import type { MatchHud } from '../game-bus.ts';
 import type { Rect } from './classic-layout.ts';
+
+import { glyphLayout, glyphOf } from '../../renderer/gui-font.ts';
 
 /** One message on screen: the text (`\n` breaks a line), the sim time it clears at, and its `%size`. */
 export type Print = {
@@ -50,6 +53,33 @@ const ROOT_HEIGHT = 600;
 
 /** The text control's width (`playGui.gui:78`), the centring width of every line. */
 export const PRINT_TEXT_WIDTH = 546;
+
+/**
+ * `GFont::getStrNWidthPrecise`: the sum of the glyph advances plus the last glyph's overhang, `width - xIncrement` when
+ * the bitmap is wider than its advance (stock `vendor/tge14/.../engine/dgl/gFont.cc:250-285`; `HYPOTHESIS` that
+ * Botzin's `.fnf` font class keeps it, which the measured 6 to 7 px of T-168 confirm, `docs/research/play-gui.md`).
+ * `GuiMLTextCtrl::splitAtomListEmit` sets every atom's width, and so the line's `totalWidth`, with it
+ * (`guiMLTextCtrl.cc:1206-1254`). The italic Impact face overhangs 15 px on a `y` and 13 px on a `6`.
+ */
+export const preciseWidth = (metrics: GuiFontMetrics, line: string) => {
+  const { width } = glyphLayout(metrics, line);
+  const last = glyphOf(metrics, line.codePointAt(line.length - 1) ?? 0);
+
+  return last !== undefined && line !== '' && last.width > last.xIncrement
+    ? width + last.width - last.xIncrement
+    : width;
+};
+
+/**
+ * Where a centred line's first pen position sits in the text control: `mCurX += (width - totalWidth) >> 1` when the
+ * line fits (`guiMLTextCtrl.cc:1330-1334`), with
+ * `totalWidth` the {@link preciseWidth}.
+ */
+export const lineOrigin = (metrics: GuiFontMetrics, line: string) => {
+  const total = preciseWidth(metrics, line);
+
+  return total < PRINT_TEXT_WIDTH ? (PRINT_TEXT_WIDTH - total) >> 1 : 0;
+};
 
 /** Whether a dialog shows at sim time `simMs`. */
 export const printShown = (print: null | Print, simMs: number) =>

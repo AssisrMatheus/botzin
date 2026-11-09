@@ -5,6 +5,7 @@ import type { MatchHud } from './game-bus.ts';
 
 import { printShown } from './hud/center-print.ts';
 import {
+  botControlled,
   clockSeconds,
   degrees,
   mountedNameVisible
@@ -36,6 +37,7 @@ export const classicSame = (
     previous.teamScores[1] === next.teamScores[1] &&
     clockSeconds(previous.clockRemainingMs) ===
       clockSeconds(next.clockRemainingMs) &&
+    botControlled(previous.phase) === botControlled(next.phase) &&
     degrees(previous.pitch) === degrees(next.pitch) &&
     degrees(previous.yaw) === degrees(next.yaw) &&
     previous.power === next.power &&

@@ -15,6 +15,7 @@ import {
   WIND_ARROW_RECT
 } from './classic-layout.ts';
 import {
+  botControlled,
   clockSeconds,
   degrees,
   mountedNameVisible,
@@ -90,6 +91,8 @@ export const PureClassicHud = ({ match, stage }: PureClassicHudProps) => {
   const arrow = at(CONTROLS.windArrow);
   const inventory = at(CONTROLS.inventory);
   const wind = match?.windSpeed ?? 0;
+  // The bot's angle boxes, tray and weapon name show only while the client controls the bot (`botControlled`).
+  const hasBot = match === null || botControlled(match.phase);
 
   return (
     <div className="classic-hud" data-testid="hud-classic" style={place(box)}>
@@ -157,14 +160,14 @@ export const PureClassicHud = ({ match, stage }: PureClassicHudProps) => {
         font: 'Ozone_14',
         justify: 'right',
         testId: 'hud-pitch',
-        text: degrees(match?.pitch ?? 0)
+        text: hasBot ? degrees(match?.pitch ?? 0) : ''
       })}
       {text(CONTROLS.angleAxis2, {
         color: 'rgb(0 0 0)',
         font: 'Ozone_14',
         justify: 'right',
         testId: 'hud-direction',
-        text: degrees(match?.yaw ?? 0)
+        text: hasBot ? degrees(match?.yaw ?? 0) : ''
       })}
       {/* The arrow is a 3D shape the renderer draws into the canvas at this rectangle (T-157, `renderer/wind-arrow.ts`);
           the element stays so the HUD and the tests know where it is and whether it shows. */}
@@ -197,6 +200,7 @@ export const PureClassicHud = ({ match, stage }: PureClassicHudProps) => {
         text: SPEED_UNIT.name
       })}
       {match !== null &&
+      hasBot &&
       mountedNameVisible(match.simMs, match.weaponNameUntilMs)
         ? text(CONTROLS.mountedName, {
             color: 'rgb(181 255 2)', // GuiBotzin04aRightColorTextProfile (`customProfiles.cs:463-466`)
@@ -224,7 +228,7 @@ export const PureClassicHud = ({ match, stage }: PureClassicHudProps) => {
       {match?.playerList === true ? (
         <PlayerList box={box} rows={playerListRows(match.clients)} />
       ) : null}
-      {match?.weapon === null || match === null ? null : (
+      {match?.weapon === null || match === null || !hasBot ? null : (
         <div
           className="classic-slot"
           data-testid="hud-weapon"

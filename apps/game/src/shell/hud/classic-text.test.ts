@@ -1,6 +1,8 @@
 import { describe, expect, test } from 'bun:test';
 
 import {
+  botControlled,
+  clockSeconds,
   mountedNameVisible,
   weaponName,
   windSpeedText
@@ -40,5 +42,30 @@ describe('MountedName', () => {
     expect(mountedNameVisible(1999, 2000)).toBe(true);
     expect(mountedNameVisible(2000, 2000)).toBe(false);
     expect(mountedNameVisible(0, undefined)).toBe(false);
+  });
+});
+
+describe('the clock and the bot HUD through a turn (T-171, work/t-169/frames/hud-bottom.png)', () => {
+  test('the clock pads to two digits', () => {
+    expect(clockSeconds(null)).toBe('00');
+    expect(clockSeconds(0)).toBe('00');
+    expect(clockSeconds(4001)).toBe('05');
+    expect(clockSeconds(15_000)).toBe('15');
+  });
+
+  test('the bot HUD is blank from the shot (Releasing) until the next nextTurn (Starting)', () => {
+    expect(
+      (
+        [
+          'pending',
+          'starting',
+          'active',
+          'releasing',
+          'flying',
+          'ending',
+          'over'
+        ] as const
+      ).map(botControlled)
+    ).toEqual([true, true, true, false, false, false, true]);
   });
 });

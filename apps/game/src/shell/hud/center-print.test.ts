@@ -3,7 +3,9 @@ import { describe, expect, test } from 'bun:test';
 import {
   END_MS,
   getReadyText,
+  lineOrigin,
   nextPrints,
+  preciseWidth,
   type PrintInput,
   printRect,
   type Prints,
@@ -218,5 +220,51 @@ describe('the .fnf reader', () => {
     expect(
       parseFnf('FNF\r\n1\r\nF\r\n1 1 32 32 80\r\n32\t0\r\n')
     ).toBeInstanceOf(Error);
+  });
+});
+
+describe('the centring of a line (guiMLTextCtrl.cc:1206-1254, 1330-1334; gFont.cc:250-285)', () => {
+  // A face with an overhanging glyph: `y` is 40 wide but advances 25 (the real italic Impact: 15 px over).
+  const metrics = {
+    baseline: 60,
+    chars: [
+      {
+        height: 80,
+        sheet: 0,
+        width: 30,
+        x: 0,
+        xIncrement: 30,
+        xOrigin: 0,
+        y: 0,
+        yOrigin: 0
+      },
+      {
+        height: 80,
+        sheet: 0,
+        width: 40,
+        x: 0,
+        xIncrement: 25,
+        xOrigin: 0,
+        y: 0,
+        yOrigin: 0
+      }
+    ],
+    height: 80,
+    remap: Array.from({ length: 128 }, (_, code) => (code === 121 ? 1 : 0))
+  };
+
+  test('the width adds the last glyph overhang', () => {
+    expect(preciseWidth(metrics, 'ab')).toBe(60);
+    expect(preciseWidth(metrics, 'ay')).toBe(30 + 25 + 15);
+    expect(preciseWidth(metrics, '')).toBe(0);
+  });
+
+  test('the origin halves the control width less the precise width, shifted left by half the overhang', () => {
+    expect(lineOrigin(metrics, 'ab')).toBe((546 - 60) >> 1);
+    expect(lineOrigin(metrics, 'ay')).toBe((546 - 70) >> 1);
+  });
+
+  test('a line wider than the control starts at 0', () => {
+    expect(lineOrigin(metrics, 'a'.repeat(19))).toBe(0);
   });
 });

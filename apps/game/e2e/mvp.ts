@@ -385,10 +385,21 @@ const playMatch = async (
     const shots = events.filter((event) => event.kind === 'shotFired');
     /** The client a `turnStarted` event names. */
     const clientOf = (event: Event) => event.event.clientId as number;
-    const alternate = starts.every(
-      (event, index) =>
-        index === 0 || clientOf(event) !== starts[index - 1]?.event.clientId
-    );
+    // T-171 (orchestrator-approved, 2026-11-09): a new game rebuilds the turn order from a fresh shuffle
+    // (`script:base/server/game.cs:405-416`, `:339`; port `setup.rs` `restart_playing_order`), so the same client may
+    // play the last turn of one game and the first of the next. Turns alternate within a game, not across a `gameOver`.
+    const overTicks = events
+      .filter((event) => event.kind === 'gameOver')
+      .map((event) => event.tick);
+    const alternate = starts.every((event, index) => {
+      const previous = starts[index - 1];
+
+      return (
+        previous === undefined ||
+        overTicks.some((tick) => tick >= previous.tick && tick <= event.tick) ||
+        clientOf(event) !== previous.event.clientId
+      );
+    });
     const expired = starts.flatMap((event, index) => {
       const next = starts[index + 1];
 

@@ -1,13 +1,37 @@
 // The Classic HUD's text rules, shared by its markup (`PureClassicHud`) and by the container's "did anything it shows
 // change" test (`hud-same.ts`), so the two cannot drift apart (T-158).
+import type { TurnPhase } from '@botzin/snapshot/types';
 
-/** Radians to degrees with one decimal and the degree sign (`GuiAngleHud` text, `HYPOTHESIS` on the unit). */
+/**
+ * Radians to degrees with one decimal (`GuiAngleHud` text, `HYPOTHESIS` on the unit). No degree sign: the sign in the
+ * boxes is part of `bottom.png`; the original draws it with no text at all while the HUD is blank
+ * (`work/t-169/frames/hud-bottom.png`), and its digits carry none (`work/t-171/angle-zoom.png`).
+ */
 export const degrees = (radians: number) =>
-  `${((radians * 180) / Math.PI).toFixed(1)}°`;
+  ((radians * 180) / Math.PI).toFixed(1);
 
-/** The turn clock's text: whole seconds left (`GuiClockHud` `format = "SS"`, `HYPOTHESIS` on rounding up). */
+/**
+ * The turn clock's text: whole seconds left, two digits (`GuiClockHud` `format = "SS"`, `playGui.gui:200`; the original
+ * prints `00` while no turn runs and `15` after, `work/t-169/frames/hud-bottom.png`; the zero pad is read from that
+ * capture, the rounding up is a `HYPOTHESIS`).
+ */
 export const clockSeconds = (milliseconds: null | number) =>
-  String(milliseconds === null ? 0 : Math.ceil(milliseconds / 1000));
+  String(milliseconds === null ? 0 : Math.ceil(milliseconds / 1000)).padStart(
+    2,
+    '0'
+  );
+
+/**
+ * Whether the client controls the turn bot, so the bot's HUD shows: its angle and direction (`GuiAngleHud` reads the
+ * control object, which is the camera while a camera mode runs) and its tray (`clientCmdHideInv`). `onStartFire` runs
+ * `processStageEnd`, which calls `focusOnObject` on the bot, and `GameConnection::focusOnObject` ends with
+ * `commandToClient(%this, 'HideInv')` and `setControlObject(Camera)` (`script:base/server/game.cs:340-352`, `:850-864`);
+ * the projectile's `onRemove` calls it again (`script:base/server/weapon.cs:224`). The sim's phases from `Releasing`
+ * through `Ending` are exactly that span (`TurnPhase`); the next `nextTurn` is `Starting`. The original's frames show
+ * both boxes and the slot icons blank from the shot to the next turn (`work/t-169/frames/hud-bottom.png`).
+ */
+export const botControlled = (phase: TurnPhase) =>
+  phase !== 'ending' && phase !== 'flying' && phase !== 'releasing';
 
 /**
  * The wind speed text: `mCeil(%ST * $SpeedUnit[$pref::speedUnit, factor] * 2.0)` with the default unit KM/H, factor 3.6

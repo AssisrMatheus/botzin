@@ -5,7 +5,7 @@
 import { memo, useEffect, useState } from 'react';
 
 import { glyphLayout, glyphOf } from '../../renderer/gui-font.ts';
-import { type Print, PRINT_TEXT_WIDTH, printRect } from './center-print.ts';
+import { lineOrigin, type Print, printRect } from './center-print.ts';
 import { type FnfFont, fnfSheetName, parseFnf } from './fnf-font.ts';
 
 /** The font file's stem (`customProfiles.cs:83`, `fontType = "Impact Bold Italic_80.fnf"`). */
@@ -87,10 +87,9 @@ const Dialog = ({
       {font === undefined
         ? null
         : lines.map((line, row) => {
-            const { width, xs } = glyphLayout(font.metrics, line);
-            // `GuiMLTextCtrl::emitTextToken`: `mCurX += (width - totalWidth) >> 1` when the line fits.
-            const origin =
-              width < PRINT_TEXT_WIDTH ? (PRINT_TEXT_WIDTH - width) >> 1 : 0;
+            const { xs } = glyphLayout(font.metrics, line);
+            // `GuiMLTextCtrl::splitAtomListEmit`: `mCurX += (width - totalWidth) >> 1`, `totalWidth` precise.
+            const origin = lineOrigin(font.metrics, line);
 
             // eslint-disable-next-line @typescript-eslint/no-misused-spread -- code points are what `glyphLayout` iterates too
             return [...line].map((character, index) => {
@@ -133,6 +132,9 @@ export type CenterPrintProps = {
 export const CenterPrint = memo(({ bottom, box, center }: CenterPrintProps) => {
   const font = usePrintFont();
 
+  // Laid out at the box's own size, fonts unscaled (ADR 0018 owner answer 2). The original shows both dialogs 1.28 times
+  // larger in a 1024x768 window (`docs/research/play-gui.md`, T-171); scaling them (tried, `work/t-171/`) covers the bot
+  // in the T-130 fire pose frames and breaks Classic rows 3 and 4, so it waits for an owner decision on the whole HUD.
   return (
     <>
       {center === null ? null : (
