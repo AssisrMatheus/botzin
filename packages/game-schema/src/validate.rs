@@ -120,6 +120,11 @@ pub fn validate_content(content: &ContentPack) -> Result<(), Vec<ValidationError
         );
     }
     for (id, map) in &content.maps {
+        c.check(
+            content.environments.contains_key(id),
+            &format!("/environments/{id}"),
+            "every map needs its environment",
+        );
         for (i, spawn) in map.spawns.iter().enumerate() {
             c.check(
                 spawn.team >= 1 && spawn.team <= rules.teams.count,

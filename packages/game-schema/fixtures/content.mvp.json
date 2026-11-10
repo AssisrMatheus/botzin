@@ -45,6 +45,978 @@
     }
   },
   "contentVersion": "mvp-1",
+  "environments": {
+    "iceland": {
+      "datablocks": [
+        {
+          "children": [],
+          "class": "PrecipitationData",
+          "fields": {
+            "dropSize": "0.75",
+            "dropTexture": "~/data/environment/rain",
+            "splashMS": "250",
+            "splashSize": "0.2",
+            "splashTexture": "~/data/environment/water_splash",
+            "useTrueBillboards": "0"
+          },
+          "name": "HeavyRain"
+        }
+      ],
+      "objects": [
+        {
+          "children": [],
+          "class": "Sky",
+          "fields": {
+            "SkySolidColor": "0.270000 0.320000 0.390000 1.000000",
+            "cloudHeightPer[\"0\"]": "0.349971",
+            "cloudHeightPer[\"1\"]": "0.25",
+            "cloudHeightPer[\"2\"]": "0.199973",
+            "cloudSpeed1": "0.0001",
+            "cloudSpeed2": "0.0002",
+            "cloudSpeed3": "0.0003",
+            "fogColor": "0.820000 0.820000 0.820000 1.000000",
+            "fogDistance": "300",
+            "fogStorm1": "1",
+            "fogStorm2": "0",
+            "fogStorm3": "0",
+            "fogVolume1": "300 0 71",
+            "fogVolume2": "0 0 0",
+            "fogVolume3": "0 0 0",
+            "fogVolumeColor1": "128.000000 128.000000 128.000000 -222768174765569860000000000000000000000.000000",
+            "fogVolumeColor2": "128.000000 128.000000 128.000000 0.000000",
+            "fogVolumeColor3": "128.000000 128.000000 128.000000 -170698929442160050000000000000000000000.000000",
+            "locked": "true",
+            "materialList": "~/data/skies/sky_iceland.dml",
+            "noRenderBans": "0",
+            "position": "336 136 0",
+            "renderBottomTexture": "0",
+            "rotation": "1 0 0 0",
+            "scale": "1 1 1",
+            "useSkyTextures": "1",
+            "visibleDistance": "500",
+            "windEffectPrecipitation": "1",
+            "windVelocity": "0.478338 -2.96162 0"
+          },
+          "name": "Sky"
+        },
+        {
+          "children": [],
+          "class": "Sun",
+          "fields": {
+            "ambient": "0.400000 0.400000 0.400000 1.000000",
+            "azimuth": "20",
+            "color": "0.800000 0.800000 0.900000 1.000000",
+            "direction": "0.57735 0.57735 -0.57735",
+            "elevation": "15",
+            "position": "0 0 0",
+            "rotation": "1 0 0 0",
+            "scale": "1 1 1"
+          },
+          "name": null
+        },
+        {
+          "children": [],
+          "class": "fxSunLight",
+          "fields": {
+            "AnimAzimuth": "0",
+            "AnimBrightness": "1",
+            "AnimColour": "0",
+            "AnimElevation": "0",
+            "AnimRotation": "0",
+            "AnimSize": "0",
+            "AzimuthKeys": "AZ",
+            "AzimuthTime": "5",
+            "BlendMode": "0",
+            "BlueKeys": "AZA",
+            "Brightness": "0.7",
+            "BrightnessKeys": "AZA",
+            "BrightnessTime": "10",
+            "Colour": "1.000000 1.000000 1.000000 1.000000",
+            "ColourTime": "5",
+            "ElevationKeys": "AZ",
+            "ElevationTime": "5",
+            "Enable": "1",
+            "FadeTime": "0.1",
+            "FlareSize": "0.7",
+            "FlareTP": "0",
+            "GreenKeys": "AZA",
+            "LerpAzimuth": "1",
+            "LerpBrightness": "1",
+            "LerpColour": "1",
+            "LerpElevation": "1",
+            "LerpRotation": "1",
+            "LerpSize": "1",
+            "LinkFlareSize": "0",
+            "LocalFlareBitmap": "~/data/lighting/corona",
+            "LockToRealSun": "1",
+            "MaxAzimuth": "359",
+            "MaxBrightness": "0.8",
+            "MaxColour": "1.000000 1.000000 1.000000 1.000000",
+            "MaxElevation": "210",
+            "MaxRotation": "359",
+            "MaxSize": "1",
+            "MinAzimuth": "0",
+            "MinBrightness": "0.1",
+            "MinColour": "0.000000 0.000000 0.000000 1.000000",
+            "MinElevation": "-30",
+            "MinRotation": "0",
+            "RedKeys": "AZA",
+            "RemoteFlareBitmap": "~/data/lighting/corona",
+            "RotationKeys": "AZA",
+            "RotationTime": "5",
+            "SingleColourKeys": "1",
+            "SizeKeys": "AZA",
+            "SizeTime": "5",
+            "SunAzimuth": "0",
+            "SunElevation": "35",
+            "minSize": "0.5",
+            "position": "-89.2835 -383.683 90.2872",
+            "rotation": "1 0 0 0",
+            "scale": "1 1 1"
+          },
+          "name": null
+        },
+        {
+          "children": [],
+          "class": "WaterBlock",
+          "fields": {
+            "DepthGradient": "0.5",
+            "DistortGridScale": "0.1",
+            "DistortMag": "0.05",
+            "DistortTime": "0.5",
+            "FlowAngle": "0",
+            "FlowRate": "0",
+            "MaxAlpha": "1",
+            "MinAlpha": "0.3",
+            "ShoreDepth": "2",
+            "ShoreTexture": "~/data/textures/water2",
+            "SurfaceParallax": "0.5",
+            "TessShore": "60",
+            "TessSurface": "50",
+            "UseDepthMask": "1",
+            "density": "1",
+            "envMapIntensity": "0.4",
+            "envMapTexture": "fps/data/skies/sunset_0007",
+            "extent": "512 512 100",
+            "floodFill": "1",
+            "liquidType": "OceanWater",
+            "params0": "0.32 -0.67 0.066 0.5",
+            "params1": "0.63 -2.41 0.33 0.21",
+            "params2": "0.39 0.39 0.2 0.133",
+            "params3": "1.21 -0.61 0.13 -0.33",
+            "position": "-208 -416 9.2075",
+            "removeWetEdges": "0",
+            "rotation": "1 0 0 0",
+            "scale": "1024 1024 50",
+            "seedPoints": "0 0 1 0 1 1 0 1",
+            "specularColor": "1.000000 1.000000 1.000000 1.000000",
+            "specularPower": "6",
+            "surfaceOpacity": "0.75",
+            "surfaceTexture": "~/data/textures/water2",
+            "textureSize": "32 32",
+            "viscosity": "8",
+            "waveMagnitude": "1"
+          },
+          "name": "ocean"
+        },
+        {
+          "children": [],
+          "class": "AudioEmitter",
+          "fields": {
+            "coneInsideAngle": "360",
+            "coneOutsideAngle": "360",
+            "coneOutsideVolume": "1",
+            "coneVector": "0 0 1",
+            "is3D": "0",
+            "isLooping": "1",
+            "isStreaming": "0",
+            "loopCount": "-1",
+            "maxDistance": "100",
+            "maxLoopGap": "0",
+            "minDistance": "20.0",
+            "minLoopGap": "0",
+            "muteAtMaxDistance": "0",
+            "outsideAmbient": "1",
+            "position": "28.4363 -253.518 63.5602",
+            "profile": "SFX_WindLow",
+            "referenceDistance": "1",
+            "rotation": "1 0 0 0",
+            "scale": "1 1 1",
+            "type": "2",
+            "useProfileDescription": "0",
+            "volume": "0.05"
+          },
+          "name": "SND_BG"
+        },
+        {
+          "children": [],
+          "class": "AudioEmitter",
+          "fields": {
+            "coneInsideAngle": "360",
+            "coneOutsideAngle": "360",
+            "coneOutsideVolume": "1",
+            "coneVector": "0 0 1",
+            "is3D": "1",
+            "isLooping": "1",
+            "isStreaming": "0",
+            "loopCount": "-1",
+            "maxDistance": "100",
+            "maxLoopGap": "0",
+            "minDistance": "20.0",
+            "minLoopGap": "0",
+            "muteAtMaxDistance": "1",
+            "outsideAmbient": "1",
+            "position": "-60.5712 -351.065 76.0628",
+            "profile": "SFX_Wind",
+            "referenceDistance": "3",
+            "rotation": "1 0 0 0",
+            "scale": "1 1 1",
+            "type": "2",
+            "useProfileDescription": "0",
+            "volume": "0.3"
+          },
+          "name": "SND_Wind"
+        },
+        {
+          "children": [],
+          "class": "AudioEmitter",
+          "fields": {
+            "coneInsideAngle": "360",
+            "coneOutsideAngle": "360",
+            "coneOutsideVolume": "1",
+            "coneVector": "0 0 1",
+            "is3D": "1",
+            "isLooping": "1",
+            "isStreaming": "0",
+            "loopCount": "-1",
+            "maxDistance": "100",
+            "maxLoopGap": "0",
+            "minDistance": "20",
+            "minLoopGap": "0",
+            "muteAtMaxDistance": "1",
+            "outsideAmbient": "1",
+            "position": "64.794 -282.542 89.4787",
+            "profile": "SFX_Wind",
+            "referenceDistance": "3",
+            "rotation": "1 0 0 0",
+            "scale": "1 1 1",
+            "type": "2",
+            "useProfileDescription": "0",
+            "volume": "0.3"
+          },
+          "name": "SND_Wind"
+        },
+        {
+          "children": [],
+          "class": "AudioEmitter",
+          "fields": {
+            "coneInsideAngle": "360",
+            "coneOutsideAngle": "360",
+            "coneOutsideVolume": "1",
+            "coneVector": "0 0 1",
+            "is3D": "1",
+            "isLooping": "1",
+            "isStreaming": "0",
+            "loopCount": "-1",
+            "maxDistance": "50",
+            "maxLoopGap": "0",
+            "minDistance": "20",
+            "minLoopGap": "0",
+            "muteAtMaxDistance": "1",
+            "outsideAmbient": "1",
+            "position": "-15.9365 -187.142 58.8075",
+            "profile": "SFX_River",
+            "referenceDistance": "3",
+            "rotation": "1 0 0 0",
+            "scale": "1 1 1",
+            "type": "2",
+            "useProfileDescription": "0",
+            "volume": "0.5"
+          },
+          "name": "SND_Water"
+        },
+        {
+          "children": [],
+          "class": "AudioEmitter",
+          "fields": {
+            "coneInsideAngle": "360",
+            "coneOutsideAngle": "360",
+            "coneOutsideVolume": "1",
+            "coneVector": "0 0 1",
+            "is3D": "1",
+            "isLooping": "1",
+            "isStreaming": "0",
+            "loopCount": "-1",
+            "maxDistance": "100",
+            "maxLoopGap": "0",
+            "minDistance": "20.0",
+            "minLoopGap": "0",
+            "muteAtMaxDistance": "1",
+            "outsideAmbient": "1",
+            "position": "29.0725 -182.742 80.9176",
+            "profile": "SFX_Wind",
+            "referenceDistance": "3",
+            "rotation": "1 0 0 0",
+            "scale": "1 1 1",
+            "type": "2",
+            "useProfileDescription": "0",
+            "volume": "0.3"
+          },
+          "name": "SND_Wind"
+        },
+        {
+          "children": [],
+          "class": "Precipitation",
+          "fields": {
+            "boxHeight": "50",
+            "boxWidth": "50",
+            "dataBlock": "HeavyRain",
+            "doCollision": "0",
+            "maxMass": "45",
+            "maxSpeed": "0.3",
+            "maxTurbulence": "0.1",
+            "minMass": "35",
+            "minSpeed": "0.1",
+            "numDrops": "1500",
+            "position": "1140.61 -1875.66 64.5041",
+            "rotateWithCamVel": "1",
+            "rotation": "1 0 0 0",
+            "scale": "1 1 1",
+            "turbulenceSpeed": "0.2",
+            "useTurbulence": "0"
+          },
+          "name": "Rainz"
+        },
+        {
+          "children": [
+            {
+              "children": [],
+              "class": "MoviePivot",
+              "fields": {
+                "position": "76.4639 -227.085 59.2075",
+                "rotation": "1 0 0 0",
+                "scale": "1 1 1"
+              },
+              "name": null
+            },
+            {
+              "children": [],
+              "class": "Actor",
+              "fields": {
+                "cyclic": "1",
+                "dataBlock": "DirigibleActorData",
+                "id": "0",
+                "initialDamage": "0",
+                "length": "1200",
+                "position": "-175.467 -278.93 114.052",
+                "rotation": "0 0 1 163.196",
+                "scale": "1 1 1"
+              },
+              "name": "dirigible8"
+            }
+          ],
+          "class": "Movie",
+          "fields": {
+            "autoPlay": "1",
+            "fileName": "base/data/movies/dirigible8.mv"
+          },
+          "name": "dirigible8"
+        },
+        {
+          "children": [],
+          "class": "AudioEmitter",
+          "fields": {
+            "coneInsideAngle": "360",
+            "coneOutsideAngle": "360",
+            "coneOutsideVolume": "1",
+            "coneVector": "0 0 1",
+            "is3D": "1",
+            "isLooping": "1",
+            "isStreaming": "0",
+            "loopCount": "-1",
+            "maxDistance": "50",
+            "maxLoopGap": "0",
+            "minDistance": "20",
+            "minLoopGap": "0",
+            "muteAtMaxDistance": "1",
+            "outsideAmbient": "1",
+            "position": "112.735 -375.868 112.73",
+            "profile": "SFX_Outdoor",
+            "referenceDistance": "25",
+            "rotation": "1 0 0 0",
+            "scale": "1 1 1",
+            "type": "2",
+            "useProfileDescription": "0",
+            "volume": "0.5"
+          },
+          "name": "SND_OUTDOOR"
+        },
+        {
+          "children": [],
+          "class": "StaticShape",
+          "fields": {
+            "dataBlock": "outdoorflash",
+            "initialDamage": "0",
+            "position": "112.675 -375.667 110",
+            "rotation": "0 0 -1 45",
+            "scale": "1 1 1"
+          },
+          "name": null
+        },
+        {
+          "children": [],
+          "class": "AudioEmitter",
+          "fields": {
+            "coneInsideAngle": "360",
+            "coneOutsideAngle": "360",
+            "coneOutsideVolume": "1",
+            "coneVector": "0 0 1",
+            "is3D": "1",
+            "isLooping": "1",
+            "isStreaming": "0",
+            "loopCount": "-1",
+            "maxDistance": "50",
+            "maxLoopGap": "0",
+            "minDistance": "20",
+            "minLoopGap": "0",
+            "muteAtMaxDistance": "1",
+            "outsideAmbient": "1",
+            "position": "-117.795 -150.813 113.485",
+            "profile": "SFX_Outdoor",
+            "referenceDistance": "25",
+            "rotation": "1 0 0 0",
+            "scale": "1 1 1",
+            "type": "2",
+            "useProfileDescription": "0",
+            "volume": "0.5"
+          },
+          "name": "SND_OUTDOOR"
+        },
+        {
+          "children": [],
+          "class": "StaticShape",
+          "fields": {
+            "dataBlock": "outdoorflash",
+            "initialDamage": "0",
+            "position": "-117.649 -150.242 110",
+            "rotation": "0 0 1 135",
+            "scale": "1 1 1"
+          },
+          "name": null
+        }
+      ]
+    },
+    "world_1": {
+      "datablocks": [],
+      "objects": [
+        {
+          "children": [],
+          "class": "Sky",
+          "fields": {
+            "SkySolidColor": "0.270000 0.320000 0.390000 1.000000",
+            "cloudHeightPer[\"0\"]": "0.349971",
+            "cloudHeightPer[\"1\"]": "0.25",
+            "cloudHeightPer[\"2\"]": "0.199973",
+            "cloudSpeed1": "0.0001",
+            "cloudSpeed2": "0.0002",
+            "cloudSpeed3": "0.0003",
+            "fogColor": "0.820000 0.820000 0.820000 1.000000",
+            "fogDistance": "300",
+            "fogStorm1": "1",
+            "fogStorm2": "0",
+            "fogStorm3": "0",
+            "fogVolume1": "300 0 71",
+            "fogVolume2": "0 0 0",
+            "fogVolume3": "0 0 0",
+            "fogVolumeColor1": "128.000000 128.000000 128.000000 -222768174765569860000000000000000000000.000000",
+            "fogVolumeColor2": "128.000000 128.000000 128.000000 0.000000",
+            "fogVolumeColor3": "128.000000 128.000000 128.000000 -170698929442160050000000000000000000000.000000",
+            "locked": "true",
+            "materialList": "~/data/skies/sky_day.dml",
+            "noRenderBans": "0",
+            "position": "336 136 0",
+            "renderBottomTexture": "0",
+            "rotation": "1 0 0 0",
+            "scale": "1 1 1",
+            "useSkyTextures": "1",
+            "visibleDistance": "500",
+            "windEffectPrecipitation": "1",
+            "windVelocity": "6.10326 3.42787 0"
+          },
+          "name": "Sky"
+        },
+        {
+          "children": [],
+          "class": "Sun",
+          "fields": {
+            "ambient": "0.300000 0.300000 0.250000 1.000000",
+            "azimuth": "240",
+            "color": "0.700000 0.700000 0.600000 1.000000",
+            "direction": "0.57735 0.57735 -0.57735",
+            "elevation": "25",
+            "locked": "true",
+            "position": "0 0 0",
+            "rotation": "1 0 0 0",
+            "scale": "1 1 1"
+          },
+          "name": null
+        },
+        {
+          "children": [],
+          "class": "fxFoliageReplicator",
+          "fields": {
+            "AllowOnInteriors": "0",
+            "AllowOnStatics": "0",
+            "AllowOnTerrain": "1",
+            "AllowOnWater": "0",
+            "AllowWaterSurface": "0",
+            "AllowedTerrainSlope": "90",
+            "AlphaCutoff": "0.2",
+            "CullResolution": "64",
+            "DebugBoxHeight": "1",
+            "FadeInRegion": "10",
+            "FadeOutRegion": "1",
+            "FixAspectRatio": "1",
+            "FixSizeToMax": "0",
+            "FoliageCount": "800",
+            "FoliageFile": "~/data/textures/foliage3",
+            "FoliageRetries": "100",
+            "GroundAlpha": "1",
+            "HideFoliage": "0",
+            "InnerRadiusX": "0",
+            "InnerRadiusY": "0",
+            "LightOn": "0",
+            "LightSync": "0",
+            "LightTime": "5",
+            "MaxHeight": "2",
+            "MaxLuminance": "1",
+            "MaxSwayTime": "10",
+            "MaxWidth": "0.7",
+            "MinHeight": "0.4",
+            "MinLuminance": "0.7",
+            "MinSwayTime": "3",
+            "MinWidth": "0.4",
+            "OffsetZ": "0",
+            "OuterRadiusX": "150",
+            "OuterRadiusY": "150",
+            "PlacementAreaHeight": "25",
+            "PlacementColour": "0.400000 0.000000 0.800000 1.000000",
+            "RandomFlip": "1",
+            "Seed": "1376312289",
+            "ShowPlacementArea": "1",
+            "SwayMagFront": "0.2",
+            "SwayMagSide": "0.1",
+            "SwayOn": "0",
+            "SwaySync": "0",
+            "UseCulling": "1",
+            "UseDebugInfo": "0",
+            "ViewClosest": "1",
+            "ViewDistance": "50",
+            "position": "-41.8608 -282.535 69.4858",
+            "rotation": "1 0 0 0",
+            "scale": "1 1 1"
+          },
+          "name": "Foliage"
+        },
+        {
+          "children": [],
+          "class": "fxSunLight",
+          "fields": {
+            "AnimAzimuth": "0",
+            "AnimBrightness": "1",
+            "AnimColour": "0",
+            "AnimElevation": "0",
+            "AnimRotation": "0",
+            "AnimSize": "0",
+            "AzimuthKeys": "AZ",
+            "AzimuthTime": "5",
+            "BlendMode": "0",
+            "BlueKeys": "AZA",
+            "Brightness": "0.7",
+            "BrightnessKeys": "AZA",
+            "BrightnessTime": "10",
+            "Colour": "1.000000 1.000000 1.000000 1.000000",
+            "ColourTime": "5",
+            "ElevationKeys": "AZ",
+            "ElevationTime": "5",
+            "Enable": "1",
+            "FadeTime": "0.1",
+            "FlareSize": "0.7",
+            "FlareTP": "0",
+            "GreenKeys": "AZA",
+            "LerpAzimuth": "1",
+            "LerpBrightness": "1",
+            "LerpColour": "1",
+            "LerpElevation": "1",
+            "LerpRotation": "1",
+            "LerpSize": "1",
+            "LinkFlareSize": "0",
+            "LocalFlareBitmap": "~/data/lighting/corona",
+            "LockToRealSun": "1",
+            "MaxAzimuth": "359",
+            "MaxBrightness": "0.8",
+            "MaxColour": "1.000000 1.000000 1.000000 1.000000",
+            "MaxElevation": "210",
+            "MaxRotation": "359",
+            "MaxSize": "1",
+            "MinAzimuth": "0",
+            "MinBrightness": "0.1",
+            "MinColour": "0.000000 0.000000 0.000000 1.000000",
+            "MinElevation": "-30",
+            "MinRotation": "0",
+            "RedKeys": "AZA",
+            "RemoteFlareBitmap": "~/data/lighting/corona",
+            "RotationKeys": "AZA",
+            "RotationTime": "5",
+            "SingleColourKeys": "1",
+            "SizeKeys": "AZA",
+            "SizeTime": "5",
+            "SunAzimuth": "0",
+            "SunElevation": "35",
+            "minSize": "0.5",
+            "position": "-89.2835 -415.083 59.2872",
+            "rotation": "1 0 0 0",
+            "scale": "1 1 1"
+          },
+          "name": null
+        },
+        {
+          "children": [],
+          "class": "WaterBlock",
+          "fields": {
+            "DepthGradient": "1",
+            "DistortGridScale": "0.1",
+            "DistortMag": "0.05",
+            "DistortTime": "0.5",
+            "FlowAngle": "0",
+            "FlowRate": "0",
+            "MaxAlpha": "1",
+            "MinAlpha": "0.03",
+            "ShoreDepth": "20",
+            "ShoreTexture": "~/data/textures/water2",
+            "SurfaceParallax": "0.5",
+            "TessShore": "60",
+            "TessSurface": "50",
+            "UseDepthMask": "1",
+            "density": "1",
+            "envMapIntensity": "0.4",
+            "envMapTexture": "fps/data/skies/sunset_0007",
+            "extent": "512 512 100",
+            "floodFill": "1",
+            "liquidType": "OceanWater",
+            "params0": "0.32 -0.67 0.066 0.5",
+            "params1": "0.63 -2.41 0.33 0.21",
+            "params2": "0.39 0.39 0.2 0.133",
+            "params3": "1.21 -0.61 0.13 -0.33",
+            "position": "-112 -592 -6.7925",
+            "removeWetEdges": "0",
+            "rotation": "1 0 0 0",
+            "scale": "512 512 50",
+            "seedPoints": "0 0 1 0 1 1 0 1",
+            "specularColor": "1.000000 1.000000 1.000000 1.000000",
+            "specularPower": "6",
+            "surfaceOpacity": "0.75",
+            "surfaceTexture": "~/data/textures/water2",
+            "textureSize": "32 32",
+            "viscosity": "8",
+            "waveMagnitude": "1"
+          },
+          "name": "River"
+        },
+        {
+          "children": [],
+          "class": "AudioEmitter",
+          "fields": {
+            "coneInsideAngle": "360",
+            "coneOutsideAngle": "360",
+            "coneOutsideVolume": "1",
+            "coneVector": "0 0 1",
+            "is3D": "0",
+            "isLooping": "1",
+            "isStreaming": "0",
+            "loopCount": "-1",
+            "maxDistance": "100",
+            "maxLoopGap": "0",
+            "minDistance": "20.0",
+            "minLoopGap": "0",
+            "muteAtMaxDistance": "0",
+            "outsideAmbient": "1",
+            "position": "28.4363 -253.518 63.5602",
+            "profile": "SFX_WindLow",
+            "referenceDistance": "1",
+            "rotation": "1 0 0 0",
+            "scale": "1 1 1",
+            "type": "2",
+            "useProfileDescription": "0",
+            "volume": "0.05"
+          },
+          "name": "SND_BG"
+        },
+        {
+          "children": [],
+          "class": "AudioEmitter",
+          "fields": {
+            "coneInsideAngle": "360",
+            "coneOutsideAngle": "360",
+            "coneOutsideVolume": "1",
+            "coneVector": "0 0 1",
+            "is3D": "1",
+            "isLooping": "1",
+            "isStreaming": "0",
+            "loopCount": "-1",
+            "maxDistance": "100",
+            "maxLoopGap": "0",
+            "minDistance": "20.0",
+            "minLoopGap": "0",
+            "muteAtMaxDistance": "1",
+            "outsideAmbient": "1",
+            "position": "35.6365 -300.088 91.1328",
+            "profile": "SFX_Wind",
+            "referenceDistance": "3",
+            "rotation": "1 0 0 0",
+            "scale": "1 1 1",
+            "type": "2",
+            "useProfileDescription": "0",
+            "volume": "0.3"
+          },
+          "name": "SND_Wind"
+        },
+        {
+          "children": [],
+          "class": "AudioEmitter",
+          "fields": {
+            "coneInsideAngle": "360",
+            "coneOutsideAngle": "360",
+            "coneOutsideVolume": "1",
+            "coneVector": "0 0 1",
+            "is3D": "1",
+            "isLooping": "1",
+            "isStreaming": "0",
+            "loopCount": "-1",
+            "maxDistance": "100",
+            "maxLoopGap": "0",
+            "minDistance": "20",
+            "minLoopGap": "0",
+            "muteAtMaxDistance": "1",
+            "outsideAmbient": "1",
+            "position": "-115.606 -282.142 89.4787",
+            "profile": "SFX_Wind",
+            "referenceDistance": "3",
+            "rotation": "1 0 0 0",
+            "scale": "1 1 1",
+            "type": "2",
+            "useProfileDescription": "0",
+            "volume": "0.3"
+          },
+          "name": "SND_Wind"
+        },
+        {
+          "children": [],
+          "class": "AudioEmitter",
+          "fields": {
+            "coneInsideAngle": "360",
+            "coneOutsideAngle": "360",
+            "coneOutsideVolume": "1",
+            "coneVector": "0 0 1",
+            "is3D": "1",
+            "isLooping": "1",
+            "isStreaming": "0",
+            "loopCount": "-1",
+            "maxDistance": "50",
+            "maxLoopGap": "0",
+            "minDistance": "20",
+            "minLoopGap": "0",
+            "muteAtMaxDistance": "1",
+            "outsideAmbient": "1",
+            "position": "-63.9365 -343.942 43.2075",
+            "profile": "SFX_River",
+            "referenceDistance": "3",
+            "rotation": "1 0 0 0",
+            "scale": "1 1 1",
+            "type": "2",
+            "useProfileDescription": "0",
+            "volume": "0.5"
+          },
+          "name": "SND_Water"
+        },
+        {
+          "children": [],
+          "class": "AudioEmitter",
+          "fields": {
+            "coneInsideAngle": "360",
+            "coneOutsideAngle": "360",
+            "coneOutsideVolume": "1",
+            "coneVector": "0 0 1",
+            "is3D": "1",
+            "isLooping": "1",
+            "isStreaming": "0",
+            "loopCount": "-1",
+            "maxDistance": "50",
+            "maxLoopGap": "0",
+            "minDistance": "20",
+            "minLoopGap": "0",
+            "muteAtMaxDistance": "1",
+            "outsideAmbient": "1",
+            "position": "7.47924 -234.38 45.7562",
+            "profile": "SFX_River",
+            "referenceDistance": "3",
+            "rotation": "1 0 0 0",
+            "scale": "1 1 1",
+            "type": "2",
+            "useProfileDescription": "0",
+            "volume": "0.5"
+          },
+          "name": "SND_Water"
+        },
+        {
+          "children": [],
+          "class": "AudioEmitter",
+          "fields": {
+            "coneInsideAngle": "360",
+            "coneOutsideAngle": "360",
+            "coneOutsideVolume": "1",
+            "coneVector": "0 0 1",
+            "is3D": "1",
+            "isLooping": "1",
+            "isStreaming": "0",
+            "loopCount": "-1",
+            "maxDistance": "50",
+            "maxLoopGap": "0",
+            "minDistance": "20",
+            "minLoopGap": "0",
+            "muteAtMaxDistance": "1",
+            "outsideAmbient": "1",
+            "position": "-47.5639 -300.09 43.9901",
+            "profile": "SFX_River",
+            "referenceDistance": "3",
+            "rotation": "1 0 0 0",
+            "scale": "1 1 1",
+            "type": "2",
+            "useProfileDescription": "0",
+            "volume": "0.5"
+          },
+          "name": "SND_Water"
+        },
+        {
+          "children": [
+            {
+              "children": [],
+              "class": "MoviePivot",
+              "fields": {
+                "position": "-16.4673 -312.932 50.6788",
+                "rotation": "1 0 0 0",
+                "scale": "1 1 1"
+              },
+              "name": null
+            },
+            {
+              "children": [],
+              "class": "Actor",
+              "fields": {
+                "cyclic": "1",
+                "dataBlock": "DirigibleActorData",
+                "id": "0",
+                "initialDamage": "0",
+                "length": "1200",
+                "position": "-112.936 -155.209 111.589",
+                "rotation": "-0.00317161 -0.0147393 0.999886 237.457",
+                "scale": "1 1 1"
+              },
+              "name": "dirigible2"
+            }
+          ],
+          "class": "Movie",
+          "fields": {
+            "autoPlay": "1",
+            "fileName": "base/data/movies/dirigible2.mv"
+          },
+          "name": "dirigible2"
+        },
+        {
+          "children": [],
+          "class": "AudioEmitter",
+          "fields": {
+            "coneInsideAngle": "360",
+            "coneOutsideAngle": "360",
+            "coneOutsideVolume": "1",
+            "coneVector": "0 0 1",
+            "is3D": "1",
+            "isLooping": "1",
+            "isStreaming": "0",
+            "loopCount": "-1",
+            "maxDistance": "50",
+            "maxLoopGap": "0",
+            "minDistance": "20",
+            "minLoopGap": "0",
+            "muteAtMaxDistance": "1",
+            "outsideAmbient": "1",
+            "position": "98.535 -319.468 101.53",
+            "profile": "SFX_Outdoor",
+            "referenceDistance": "25",
+            "rotation": "1 0 0 0",
+            "scale": "1 1 1",
+            "type": "2",
+            "useProfileDescription": "0",
+            "volume": "0.5"
+          },
+          "name": "SND_OUTDOOR"
+        },
+        {
+          "children": [],
+          "class": "StaticShape",
+          "fields": {
+            "dataBlock": "outdoorflash",
+            "initialDamage": "0",
+            "position": "99.3816 -319.382 98.0261",
+            "rotation": "0 0 -1 75",
+            "scale": "1 1 1"
+          },
+          "name": null
+        },
+        {
+          "children": [],
+          "class": "AudioEmitter",
+          "fields": {
+            "coneInsideAngle": "360",
+            "coneOutsideAngle": "360",
+            "coneOutsideVolume": "1",
+            "coneVector": "0 0 1",
+            "is3D": "1",
+            "isLooping": "1",
+            "isStreaming": "0",
+            "loopCount": "-1",
+            "maxDistance": "50",
+            "maxLoopGap": "0",
+            "minDistance": "20",
+            "minLoopGap": "0",
+            "muteAtMaxDistance": "1",
+            "outsideAmbient": "1",
+            "position": "-164.795 -276.813 115.885",
+            "profile": "SFX_Outdoor",
+            "referenceDistance": "25",
+            "rotation": "1 0 0 0",
+            "scale": "1 1 1",
+            "type": "2",
+            "useProfileDescription": "0",
+            "volume": "0.5"
+          },
+          "name": "SND_OUTDOOR"
+        },
+        {
+          "children": [],
+          "class": "StaticShape",
+          "fields": {
+            "dataBlock": "outdoorflash",
+            "initialDamage": "0",
+            "position": "-165.308 -277.097 112.581",
+            "rotation": "0 0 1 100",
+            "scale": "1 1 1"
+          },
+          "name": null
+        }
+      ]
+    }
+  },
   "fieldItems": {
     "boobyTrap": {
       "damage": 40,
@@ -105,6 +1077,195 @@
     "spawnRetries": 4
   },
   "maps": {
+    "iceland": {
+      "dbIndex": 8,
+      "generation": 1,
+      "killVolumes": [
+        {
+          "damageType": "DeepWater",
+          "polyhedron": [
+            [0, 0, 0],
+            [1, 0, 0],
+            [0, -1, 0],
+            [0, 0, 1]
+          ],
+          "position": [-316.532, -7.863, -8.5373],
+          "scale": [600, 600, 66.673]
+        }
+      ],
+      "listIndex": 7,
+      "missionArea": {
+        "area": [-176, -408, 320, 320],
+        "bottom": 53,
+        "flightCeiling": 300,
+        "flightCeilingRange": 20,
+        "hardCeiling": 300
+      },
+      "missionType": null,
+      "nameKey": "Map_Iceland_name",
+      "noWind": false,
+      "skyWind": [0.478338, -2.96162, 0],
+      "spawns": [
+        {
+          "name": "spawnpoint_1",
+          "position": [63.8193, -284.086, 81.4879],
+          "radius": 4,
+          "team": 2
+        },
+        {
+          "name": "spawnpoint_2",
+          "position": [-62.4209, -181.746, 73.4186],
+          "radius": 4,
+          "team": 1
+        },
+        {
+          "name": "spawnpoint_3",
+          "position": [-120.569, -228.421, 75.1445],
+          "radius": 4,
+          "team": 1
+        },
+        {
+          "name": "spawnpoint_4",
+          "position": [22.1341, -185.636, 79.5765],
+          "radius": 4,
+          "team": 2
+        },
+        {
+          "name": "spawnpoint_5",
+          "position": [-21.0862, -349.726, 72.982],
+          "radius": 4,
+          "team": 1
+        },
+        {
+          "name": "spawnpoint_6",
+          "position": [-70.5701, -338.855, 73.5704],
+          "radius": 4,
+          "team": 1
+        },
+        {
+          "name": "spawnpoint_7",
+          "position": [87.4772, -185.229, 73.2075],
+          "radius": 4,
+          "team": 2
+        },
+        {
+          "name": "spawnpoint_8",
+          "position": [39.6449, -318.398, 73.444],
+          "radius": 4,
+          "team": 2
+        },
+        {
+          "name": "spawnpoint_9",
+          "position": [-117.848, -320.052, 65.6],
+          "radius": 4,
+          "team": 1
+        },
+        {
+          "name": "spawnpoint_10",
+          "position": [-44.4231, -126.604, 64.2],
+          "radius": 4,
+          "team": 1
+        },
+        {
+          "name": "spawnpoint_11",
+          "position": [89.0579, -131.359, 66.2],
+          "radius": 4,
+          "team": 2
+        },
+        {
+          "name": "spawnpoint_12",
+          "position": [101.635, -321.784, 66.2],
+          "radius": 4,
+          "team": 2
+        },
+        {
+          "name": "spawnpoint_13",
+          "position": [-64.7892, -286.357, 65],
+          "radius": 4,
+          "team": 1
+        },
+        {
+          "name": "spawnpoint_14",
+          "position": [31.2461, -212.319, 73.4],
+          "radius": 4,
+          "team": 2
+        },
+        {
+          "name": "spawnpoint_15",
+          "position": [32.2669, -244.241, 62.4],
+          "radius": 4,
+          "team": 2
+        },
+        {
+          "name": "spawnpoint_16",
+          "position": [-105.704, -178.19, 65.2484],
+          "radius": 4,
+          "team": 1
+        },
+        {
+          "name": "spawnpoint_17",
+          "position": [-74.7099, -238.534, 66.4044],
+          "radius": 4,
+          "team": 1
+        },
+        {
+          "name": "spawnpoint_18",
+          "position": [-45.7926, -375.02, 70],
+          "radius": 4,
+          "team": 1
+        },
+        {
+          "name": "spawnpoint_19",
+          "position": [129.668, -253.835, 65],
+          "radius": 4,
+          "team": 2
+        },
+        {
+          "name": "spawnpoint_20",
+          "position": [119.7, -380.248, 76.741],
+          "radius": 4,
+          "team": 2
+        }
+      ],
+      "statics": [
+        {
+          "name": "Platform_3",
+          "position": [-16.3516, -187.446, 67.6744],
+          "rotation": [1, 0, 0, 0],
+          "scale": [1, 1, 1],
+          "shape": "scene/woodbridge2.dts"
+        },
+        {
+          "name": "bridge_6",
+          "position": [-27.5888, -187.581, 65.4431],
+          "rotation": [-0.132187, 0.133409, 0.982206, 91.5558],
+          "scale": [1, 1, 1],
+          "shape": "scene/woodbridge.dts"
+        },
+        {
+          "name": "bridge_5",
+          "position": [-4.38563, -187.521, 69.0295],
+          "rotation": [-0.0887041, 0.0895242, 0.992027, 90.9859],
+          "scale": [1, 1, 1],
+          "shape": "scene/woodbridge.dts"
+        }
+      ],
+      "terrain": {
+        "emptySquares": [99744, 443522, 443778, 444034],
+        "position": [-1024, -1024, 0],
+        "squareSize": 8
+      },
+      "terrainFile": "iceland.ter",
+      "useCataclysm": false,
+      "water": [
+        {
+          "liquidType": "OceanWater",
+          "name": "ocean",
+          "position": [-208, -416, 9.2075],
+          "scale": [1024, 1024, 50]
+        }
+      ]
+    },
     "world_1": {
       "dbIndex": 1,
       "generation": 1,
@@ -566,7 +1727,7 @@
       "minSpeed": 1
     }
   },
-  "schemaVersion": 3,
+  "schemaVersion": 4,
   "weapons": {
     "AssaultRifle": {
       "ammo": {

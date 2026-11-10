@@ -65,6 +65,8 @@ pub struct Layout {
     pub out: PathBuf,
     /// A copy of the install's `lang/en-us` folder (`work/lang/en-us`), which overlays `base/` for the HUD bars (`hud`).
     pub lang: PathBuf,
+    /// Missions to resolve besides [`MISSION`], by file stem (`iceland`, T-192); empty for the MVP pack alone.
+    pub missions: Vec<String>,
 }
 
 impl Layout {
@@ -87,7 +89,15 @@ impl Layout {
             assets: root.join("work").join("assets"),
             out,
             lang: root.join("work").join("lang").join("en-us"),
+            missions: Vec::new(),
         })
+    }
+
+    /// The same layout that also resolves the missions `stems` (each `base/data/missions/<stem>.mis`).
+    #[must_use]
+    pub fn with_missions(mut self, stems: Vec<String>) -> Self {
+        self.missions = stems;
+        self
     }
 }
 
@@ -113,28 +123,52 @@ pub fn resolve(layout: &Layout) -> Result<Resolved, PackError> {
         MISSION.0.to_owned(),
         scripts.walk_file(MISSION.1, MISSION.0)?.files,
     )];
+    let mut stems = vec![MISSION.0.to_owned()];
+    for stem in &layout.missions {
+        if stems.contains(stem) {
+            continue;
+        }
+        let file = format!("base/data/missions/{stem}.mis");
+        if scripts.blocks_in(&file).next().is_none() {
+            return Err(PackError::Refused(format!(
+                "no mission {stem}: {file} is not under {}",
+                layout.scripts.display()
+            )));
+        }
+        walks.push((stem.clone(), scripts.walk_file(&file, stem)?.files));
+        stems.push(stem.clone());
+    }
     for name in DATABLOCKS {
         walks.push((name.to_owned(), scripts.walk_datablock(name)?.files));
     }
     let plan = plan::build(&scripts, &layout.assets, &walks)?;
-    let statics = scripts
-        .blocks_in(MISSION.1)
-        .filter(|block| block.class.eq_ignore_ascii_case("TSStatic"))
-        .count();
+    let statics = stems
+        .iter()
+        .map(|stem| {
+            scripts
+                .blocks_in(&format!("base/data/missions/{stem}.mis"))
+                .filter(|block| block.class.eq_ignore_ascii_case("TSStatic"))
+                .count()
+        })
+        .sum();
     Ok(Resolved {
         plan,
         statics,
-        fixture_statics: fixture_statics(&layout.root),
+        fixture_statics: fixture_statics(&layout.root, &stems),
     })
 }
 
-/// The number of `statics` of `world_1` in the content pack fixture.
-fn fixture_statics(root: &Path) -> Option<usize> {
+/// The number of `statics` of the maps `stems` in the content pack fixture, summed.
+fn fixture_statics(root: &Path, stems: &[String]) -> Option<usize> {
     let text = fs::read_to_string(root.join(FIXTURE)).ok()?;
     let json: serde_json::Value = serde_json::from_str(&text).ok()?;
-    json.pointer("/maps/world_1/statics")?
-        .as_array()
-        .map(Vec::len)
+    stems.iter().try_fold(0, |total, stem| {
+        let count = json
+            .pointer(&format!("/maps/{stem}/statics"))?
+            .as_array()
+            .map(Vec::len)?;
+        Some(total + count)
+    })
 }
 
 #[cfg(test)]

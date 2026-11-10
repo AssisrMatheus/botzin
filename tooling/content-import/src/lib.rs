@@ -19,6 +19,7 @@
 pub mod block;
 pub mod convert;
 pub mod diff;
+pub mod environment;
 pub mod error;
 pub mod exe;
 pub mod field_items;
@@ -37,8 +38,8 @@ pub use error::ImportError;
 use script::{Cursor, Found};
 pub use sources::Sources;
 
-/// Version of the content schema these values are written for (v2 added `maps.*.statics`, v3 `maps.*.terrain`).
-pub const SCHEMA_VERSION: u32 = 3;
+/// Version of the content schema these values are written for (v2 added `maps.*.statics`, v3 `maps.*.terrain`, v4 `environments`).
+pub const SCHEMA_VERSION: u32 = 4;
 /// Identifies this content pack; a match state names the pack it runs against.
 pub const CONTENT_VERSION: &str = "mvp-1";
 /// Bots in the MVP pack, by original datablock name (`research/game-rules.md`, "MVP content").
@@ -46,7 +47,7 @@ pub const MVP_BOTS: [&str; 1] = ["Bot01Shape"];
 /// Weapons in the MVP pack, by original item name.
 pub const MVP_WEAPONS: [&str; 2] = ["AssaultRifle", "SingleCannon"];
 /// Maps in the MVP pack, by mission file stem.
-pub const MVP_MAPS: [&str; 1] = ["world_1"];
+pub const MVP_MAPS: [&str; 2] = ["world_1", "iceland"];
 
 /// Where a value came from.
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -190,8 +191,13 @@ pub fn import(sources: &Sources) -> Result<Imported, ImportError> {
         let _previous = weapons.insert(name.to_owned(), items::weapon(&mut importer, name)?);
     }
     let mut maps = BTreeMap::new();
+    let mut environments = BTreeMap::new();
     for stem in MVP_MAPS {
         let _previous = maps.insert(stem.to_owned(), mission::map(&mut importer, stem)?);
+        let _previous = environments.insert(
+            stem.to_owned(),
+            environment::environment(&mut importer, stem)?,
+        );
     }
     let field_items = field_items::field_items(&mut importer)?;
     Ok(Imported {
@@ -202,6 +208,7 @@ pub fn import(sources: &Sources) -> Result<Imported, ImportError> {
             bots,
             weapons,
             maps,
+            environments,
             field_items,
         },
         facts: importer.facts,

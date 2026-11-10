@@ -156,10 +156,29 @@ mod native {
     }
 }
 
-/// The committed fixture is a valid content pack of the current schema version (3).
+/// The committed `world_1` map equals the one the importer wrote before the second map and the environment
+/// existed (T-190): adding `iceland` and `environments` changed nothing in it.
+const WORLD_1_BEFORE: &str =
+    include_str!("../../../packages/game-schema/fixtures/map.world_1.t190-golden.json");
+
+/// T-190: `maps.world_1` of the fixture is byte-for-byte the pre-T-190 value (compared as `MapDef` values, so the
+/// formatter's layout and the `f32` text do not matter).
 #[test]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
-fn the_committed_fixture_is_schema_v3() {
+fn world_1_map_is_unchanged_by_the_second_map() {
+    let content: ContentPack = serde_json::from_str(FIXTURE).unwrap();
+    let before: botzin_game_schema::content::MapDef = serde_json::from_str(WORLD_1_BEFORE).unwrap();
+    assert_eq!(content.maps["world_1"], before);
+    assert!(content.maps.contains_key("iceland"));
+    assert_eq!(content.maps["iceland"].spawns.len(), 20);
+    assert_eq!(content.maps["iceland"].statics.len(), 3);
+    assert_eq!(content.environments.len(), content.maps.len());
+}
+
+/// The committed fixture is a valid content pack of the current schema version (4).
+#[test]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn the_committed_fixture_is_schema_v4() {
     let content: ContentPack = serde_json::from_str(FIXTURE).unwrap();
     assert_eq!(content.schema_version, crate::SCHEMA_VERSION);
     assert_eq!(validate_content(&content), Ok(()));

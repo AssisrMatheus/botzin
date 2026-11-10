@@ -16,6 +16,13 @@
       "description": "Identifies these exact values; a match state names the pack it runs against.",
       "type": "string"
     },
+    "environments": {
+      "description": "What each map's mission file places that the simulation does not read, keyed like `maps` (schema v4, T-190).",
+      "type": "object",
+      "additionalProperties": {
+        "$ref": "#/$defs/MapEnvironment"
+      }
+    },
     "fieldItems": {
       "description": "Items that spawn on the field between turns (`respawnItems`, `item.cs`; T-145).",
       "$ref": "#/$defs/FieldItems"
@@ -53,6 +60,7 @@
     "bots",
     "weapons",
     "maps",
+    "environments",
     "fieldItems"
   ],
   "$defs": {
@@ -889,6 +897,28 @@
         "statics"
       ]
     },
+    "MapEnvironment": {
+      "description": "What a mission file places for the renderer and the audio: sky, sun, lens flare, water look, foliage,\nprecipitation, movies, shapes and emitters (schema v4, T-190). The simulation never reads it.\n\nEvery field is kept as the mission writes it (a string) so the shell parses what it draws; the importer records\nthe line of each one.",
+      "type": "object",
+      "properties": {
+        "datablocks": {
+          "description": "The datablocks the objects' `dataBlock` fields name and the shell draws from (`PrecipitationData`).",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/MissionObject"
+          }
+        },
+        "objects": {
+          "description": "The mission's objects other than the simulation's (`TerrainBlock`, `MissionArea`, `SpawnSphere`, kill\n`Trigger`, `TSStatic`) and the `SimGroup` wrappers, in file order; `Sky`, `Sun`, `fxSunLight`, `WaterBlock`,\n`fxFoliageReplicator`, `Precipitation`, `Movie`, `StaticShape` and `AudioEmitter` among them.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/MissionObject"
+          }
+        }
+      },
+      "additionalProperties": false,
+      "required": ["objects", "datablocks"]
+    },
     "MissionArea": {
       "description": "`MissionArea`.",
       "type": "object",
@@ -932,6 +962,36 @@
         "flightCeiling",
         "flightCeilingRange"
       ]
+    },
+    "MissionObject": {
+      "description": "One mission object or datablock with its fields as written.",
+      "type": "object",
+      "properties": {
+        "children": {
+          "description": "Nested objects (a `Movie`'s `MoviePivot` and `Actor`), in file order.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/MissionObject"
+          }
+        },
+        "class": {
+          "description": "Torque class (`Sky`, `WaterBlock`) or datablock class (`PrecipitationData`).",
+          "type": "string"
+        },
+        "fields": {
+          "description": "Fields by key, values unquoted as in the file (`position` = `\"-208 -416 9.2075\"`).",
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          }
+        },
+        "name": {
+          "description": "The object's name (`ocean`), when it has one.",
+          "type": ["string", "null"]
+        }
+      },
+      "additionalProperties": false,
+      "required": ["class", "fields", "children"]
     },
     "PlayersPerClientRule": {
       "description": "The bots-per-client option.",

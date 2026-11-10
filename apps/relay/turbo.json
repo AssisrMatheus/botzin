@@ -7,7 +7,11 @@
         "$TURBO_DEFAULT$",
         "$TURBO_ROOT$/Cargo.toml",
         "$TURBO_ROOT$/Cargo.lock",
-        "$TURBO_ROOT$/rust-toolchain.toml"
+        "$TURBO_ROOT$/rust-toolchain.toml",
+        "$TURBO_ROOT$/packages/codec-rs/**",
+        "!$TURBO_ROOT$/packages/codec-rs/dist/**",
+        "!$TURBO_ROOT$/packages/codec-rs/node_modules/**",
+        "!$TURBO_ROOT$/packages/codec-rs/.turbo/**"
       ]
     },
     "lint": {
@@ -17,7 +21,11 @@
         "$TURBO_ROOT$/Cargo.lock",
         "$TURBO_ROOT$/clippy.toml",
         "$TURBO_ROOT$/deny.toml",
-        "$TURBO_ROOT$/rust-toolchain.toml"
+        "$TURBO_ROOT$/rust-toolchain.toml",
+        "$TURBO_ROOT$/packages/codec-rs/**",
+        "!$TURBO_ROOT$/packages/codec-rs/dist/**",
+        "!$TURBO_ROOT$/packages/codec-rs/node_modules/**",
+        "!$TURBO_ROOT$/packages/codec-rs/.turbo/**"
       ]
     },
     "test": {
@@ -25,7 +33,11 @@
         "$TURBO_DEFAULT$",
         "$TURBO_ROOT$/Cargo.toml",
         "$TURBO_ROOT$/Cargo.lock",
-        "$TURBO_ROOT$/rust-toolchain.toml"
+        "$TURBO_ROOT$/rust-toolchain.toml",
+        "$TURBO_ROOT$/packages/codec-rs/**",
+        "!$TURBO_ROOT$/packages/codec-rs/dist/**",
+        "!$TURBO_ROOT$/packages/codec-rs/node_modules/**",
+        "!$TURBO_ROOT$/packages/codec-rs/.turbo/**"
       ]
     },
     "typecheck": {
@@ -33,7 +45,11 @@
         "$TURBO_DEFAULT$",
         "$TURBO_ROOT$/Cargo.toml",
         "$TURBO_ROOT$/Cargo.lock",
-        "$TURBO_ROOT$/rust-toolchain.toml"
+        "$TURBO_ROOT$/rust-toolchain.toml",
+        "$TURBO_ROOT$/packages/codec-rs/**",
+        "!$TURBO_ROOT$/packages/codec-rs/dist/**",
+        "!$TURBO_ROOT$/packages/codec-rs/node_modules/**",
+        "!$TURBO_ROOT$/packages/codec-rs/.turbo/**"
       ]
     }
   }

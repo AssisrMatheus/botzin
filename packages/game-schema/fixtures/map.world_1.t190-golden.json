@@ -1,0 +1,382 @@
+{
+  "dbIndex": 1,
+  "generation": 1,
+  "killVolumes": [
+    {
+      "damageType": "DeepWater",
+      "polyhedron": [
+        [0, 0, 0],
+        [1, 0, 0],
+        [0, -1, 0],
+        [0, 0, 1]
+      ],
+      "position": [-316.532, -26.463, 23.0627],
+      "scale": [600, 600, 20]
+    }
+  ],
+  "listIndex": 0,
+  "missionArea": {
+    "area": [-232, -480, 384, 384],
+    "bottom": 17,
+    "flightCeiling": 300,
+    "flightCeilingRange": 20,
+    "hardCeiling": 150
+  },
+  "missionType": null,
+  "nameKey": "Map_BraveRiver_name",
+  "noWind": false,
+  "skyWind": [6.10326, 3.42787, 0],
+  "spawns": [
+    {
+      "name": "spawnpoint_1",
+      "position": [-46.2203, -293.635, 68.2651],
+      "radius": 5,
+      "team": 1
+    },
+    {
+      "name": "spawnpoint_2",
+      "position": [-57.3932, -211.769, 70.9605],
+      "radius": 10,
+      "team": 2
+    },
+    {
+      "name": "spawnpoint_3",
+      "position": [54.5698, -248.458, 80.5426],
+      "radius": 10,
+      "team": 1
+    },
+    {
+      "name": "spawnpoint_4",
+      "position": [45.8155, -361.18, 68.0967],
+      "radius": 15,
+      "team": 1
+    },
+    {
+      "name": "spawnpoint_5",
+      "position": [-111.849, -349.047, 66.8889],
+      "radius": 15,
+      "team": 2
+    },
+    {
+      "name": "spawnpoint_6",
+      "position": [-4.28164, -326.676, 66.9905],
+      "radius": 10,
+      "team": 1
+    },
+    {
+      "name": "spawnpoint_7",
+      "position": [75.3374, -290.903, 79.3855],
+      "radius": 3,
+      "team": 1
+    },
+    {
+      "name": "spawnpoint_8",
+      "position": [59.4887, -327.248, 79.2549],
+      "radius": 3,
+      "team": 1
+    },
+    {
+      "name": "spawnpoint_9",
+      "position": [35.6457, -301.232, 85.9328],
+      "radius": 3,
+      "team": 1
+    },
+    {
+      "name": "spawnpoint_10",
+      "position": [-108.248, -231.156, 76.602],
+      "radius": 10,
+      "team": 2
+    },
+    {
+      "name": "spawnpoint_11",
+      "position": [-84.5616, -190.907, 68.2227],
+      "radius": 10,
+      "team": 2
+    },
+    {
+      "name": "spawnpoint_12",
+      "position": [-40.9615, -193.451, 69.2342],
+      "radius": 10,
+      "team": 2
+    },
+    {
+      "name": "spawnpoint_13",
+      "position": [-12.9277, -184.856, 67.9675],
+      "radius": 10,
+      "team": 2
+    },
+    {
+      "name": "spawnpoint_14",
+      "position": [22.3639, -323.836, 70.0289],
+      "radius": 10,
+      "team": 1
+    },
+    {
+      "name": "spawnpoint_15",
+      "position": [-114.575, -254.19, 75.0549],
+      "radius": 3,
+      "team": 2
+    },
+    {
+      "name": "spawnpoint_5",
+      "position": [-148.849, -265.329, 100.904],
+      "radius": 10,
+      "team": 2
+    }
+  ],
+  "statics": [
+    {
+      "name": "Platform_1",
+      "position": [35.828, -301.165, 81.9038],
+      "rotation": [1, 0, 0, 0],
+      "scale": [1, 1, 1],
+      "shape": "scene/woodbridge2.dts"
+    },
+    {
+      "name": "bridge_1",
+      "position": [47.9, -301.479, 79.6148],
+      "rotation": [0.136962, -0.138228, 0.980885, 91.6335],
+      "scale": [1, 1, 1],
+      "shape": "scene/woodbridge.dts"
+    },
+    {
+      "name": "Platform_2",
+      "position": [59.131, -303.851, 77.3926],
+      "rotation": [1, 0, 0, 0],
+      "scale": [1, 1, 1],
+      "shape": "scene/woodbridge2.dts"
+    },
+    {
+      "name": "bridge_2",
+      "position": [59.8, -315.466, 75.181],
+      "rotation": [-1, 0, 0, 16.0429],
+      "scale": [1, 1, 1],
+      "shape": "scene/woodbridge.dts"
+    },
+    {
+      "name": "alientree_1",
+      "position": [-13.0258, -366.147, 63.1807],
+      "rotation": [0.0194292, -0.00744909, 0.999783, 29.3541],
+      "scale": [1, 1, 1],
+      "shape": "scene/alientree.dts"
+    },
+    {
+      "name": "Platform_3",
+      "position": [-64.3516, -344.246, 52.0744],
+      "rotation": [1, 0, 0, 0],
+      "scale": [1, 1, 1],
+      "shape": "scene/woodbridge2.dts"
+    },
+    {
+      "name": "Platform_4",
+      "position": [7.23854, -232.908, 61.8421],
+      "rotation": [0, 0, 1, 17.7617],
+      "scale": [1, 1, 1.5],
+      "shape": "scene/woodbridge2.dts"
+    },
+    {
+      "name": "bridge_3",
+      "position": [-4.74891, -229.822, 62.0404],
+      "rotation": [0, 0, -1, 73.9115],
+      "scale": [1, 1, 1],
+      "shape": "scene/woodbridge.dts"
+    },
+    {
+      "name": "alientree_3",
+      "position": [-99.7166, -375.937, 54.4158],
+      "rotation": [0.117233, -0.0595505, 0.991317, 54.2626],
+      "scale": [1, 1, 1],
+      "shape": "scene/alientree.dts"
+    },
+    {
+      "name": "bridge_4",
+      "position": [18.6194, -237.24, 61.943],
+      "rotation": [0, 0, 1, 108.289],
+      "scale": [1, 1, 1],
+      "shape": "scene/woodbridge.dts"
+    },
+    {
+      "name": "ribon_1",
+      "position": [-90.5304, -210.457, 70.9638],
+      "rotation": [-0.0330495, 0.120258, 0.992192, 116.223],
+      "scale": [1, 1, 1],
+      "shape": "scene/ribon.dts"
+    },
+    {
+      "name": "ribon_2",
+      "position": [-107.503, -197.055, 77.077],
+      "rotation": [-0.554998, -0.372652, -0.743712, 63.1183],
+      "scale": [1, 1, 1],
+      "shape": "scene/ribon.dts"
+    },
+    {
+      "name": "bridge_5",
+      "position": [-52.3848, -344.321, 52.0296],
+      "rotation": [0, 0, 1, 90.5273],
+      "scale": [1, 1, 1],
+      "shape": "scene/woodbridge.dts"
+    },
+    {
+      "name": "alientree_4",
+      "position": [-94.9761, -350.861, 51.4576],
+      "rotation": [0, 0, -1, 78.4952],
+      "scale": [1, 1, 1],
+      "shape": "scene/alientree.dts"
+    },
+    {
+      "name": "alientree_5",
+      "position": [69.1203, -353.33, 59.3155],
+      "rotation": [1, 0, 0, 0],
+      "scale": [1, 1, 1],
+      "shape": "scene/alientree.dts"
+    },
+    {
+      "name": "Platform_5",
+      "position": [-45.3758, -294.35, 59.4246],
+      "rotation": [0, 0, 1, 56.1498],
+      "scale": [2, 2, 3],
+      "shape": "scene/woodbridge2.dts"
+    },
+    {
+      "name": "alientree_6",
+      "position": [-13.9176, -395.355, 51.6587],
+      "rotation": [-0.197356, -0.102746, 0.974933, 56.2041],
+      "scale": [1, 1, 1],
+      "shape": "scene/alientree.dts"
+    },
+    {
+      "name": "alientree_7",
+      "position": [4.04058, -338.486, 54.5018],
+      "rotation": [0.0291579, -0.000790768, 0.999575, 175.469],
+      "scale": [1, 1, 1],
+      "shape": "scene/alientree.dts"
+    },
+    {
+      "name": "ribon_3",
+      "position": [-120.2, -215.428, 76.961],
+      "rotation": [-0.141161, -0.151251, -0.978364, 65.6393],
+      "scale": [1, 1, 1],
+      "shape": "scene/ribon.dts"
+    },
+    {
+      "name": "ribon_4",
+      "position": [-120.225, -240.72, 74.452],
+      "rotation": [-0.387767, -0.301635, -0.871007, 71.199],
+      "scale": [1, 1, 1],
+      "shape": "scene/ribon.dts"
+    },
+    {
+      "name": "ribon_5",
+      "position": [-91.8441, -229.303, 68.4562],
+      "rotation": [0.0969683, -0.0888439, 0.991314, 116.998],
+      "scale": [1, 1, 1],
+      "shape": "scene/ribon.dts"
+    },
+    {
+      "name": "ribon_6",
+      "position": [-98.8115, -246.697, 69.2542],
+      "rotation": [-0.0426688, 0.0530542, 0.99768, 101.201],
+      "scale": [1, 1, 1],
+      "shape": "scene/ribon.dts"
+    },
+    {
+      "name": "skull",
+      "position": [-115.719, -271.854, 65.0042],
+      "rotation": [0.997388, 0.0190801, 0.06966, 38.9268],
+      "scale": [1, 1, 1],
+      "shape": "scene/skull.dts"
+    },
+    {
+      "name": "bridge_6",
+      "position": [-76.2022, -344.375, 51.9658],
+      "rotation": [0, 0, 1, 90.5273],
+      "scale": [1, 1, 1],
+      "shape": "scene/woodbridge.dts"
+    },
+    {
+      "name": "bridge_9",
+      "position": [47.0516, -327.507, 69.6305],
+      "rotation": [-0.183933, 0.185637, 0.96525, 92.5535],
+      "scale": [1, 1.2, 1],
+      "shape": "scene/woodbridge.dts"
+    },
+    {
+      "name": "Platform_7",
+      "position": [59.7665, -326.931, 73.2259],
+      "rotation": [1, 0, 0, 0],
+      "scale": [1, 1, 1],
+      "shape": "scene/woodbridge2.dts"
+    },
+    {
+      "name": "bridge_8",
+      "position": [-35.71, -308.597, 59.3402],
+      "rotation": [-0.216453, -0.0634148, -0.974231, 33.4747],
+      "scale": [1, 1, 1],
+      "shape": "scene/woodbridge.dts"
+    },
+    {
+      "name": "bridge_7",
+      "position": [-22.4513, -327.977, 56.1062],
+      "rotation": [-0.430014, -0.125983, -0.893989, 36.2897],
+      "scale": [1, 1, 1],
+      "shape": "scene/woodbridge.dts"
+    },
+    {
+      "name": "Platform_6",
+      "position": [-29.2823, -318.56, 58.3178],
+      "rotation": [0, 0, -1, 32.6586],
+      "scale": [1, 1, 1],
+      "shape": "scene/woodbridge2.dts"
+    },
+    {
+      "name": null,
+      "position": [-28.1738, -345.573, 57.5737],
+      "rotation": [0.120015, 0.31648, -0.940977, 29.2192],
+      "scale": [1, 1, 1],
+      "shape": "scene/moai.dts"
+    },
+    {
+      "name": null,
+      "position": [-65.141, -247.8, 62.678],
+      "rotation": [0.0599517, 0.0202538, 0.997996, 142.736],
+      "scale": [1, 1, 1],
+      "shape": "scene/moai.dts"
+    },
+    {
+      "name": null,
+      "position": [-22.9504, -185.194, 67.4113],
+      "rotation": [0.0499787, 0.00429855, 0.998741, 170.181],
+      "scale": [1, 1, 1],
+      "shape": "scene/moai.dts"
+    },
+    {
+      "name": null,
+      "position": [35.1016, -360.911, 57.3057],
+      "rotation": [-0.29411, 0.301151, -0.907087, 18.5673],
+      "scale": [1, 1, 1],
+      "shape": "scene/moai.dts"
+    },
+    {
+      "name": null,
+      "position": [55.5812, -280.186, 78.1134],
+      "rotation": [-0.314082, -0.019685, -0.949192, 40.5007],
+      "scale": [1, 1, 1],
+      "shape": "scene/moai.dts"
+    }
+  ],
+  "terrain": {
+    "emptySquares": [99744, 443522, 443778, 444034],
+    "position": [-1024, -1024, 0],
+    "squareSize": 8
+  },
+  "terrainFile": "world_1.ter",
+  "useCataclysm": false,
+  "water": [
+    {
+      "liquidType": "OceanWater",
+      "name": "River",
+      "position": [-112, -592, -6.7925],
+      "scale": [512, 512, 50]
+    }
+  ]
+}

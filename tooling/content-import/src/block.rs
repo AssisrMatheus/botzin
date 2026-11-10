@@ -245,8 +245,9 @@ impl Parser<'_> {
             parent = parts.next().map(|part| part.trim().to_owned());
         }
         self.skip_space();
-        if !self.rest().starts_with('{') {
-            return Err(self.bad("`{` after a block header"));
+        let bodyless = self.rest().starts_with(';');
+        if !bodyless && !self.rest().starts_with('{') {
+            return Err(self.bad("`{` or `;` after a block header"));
         }
         self.pos += 1;
         let mut block = Block {
@@ -259,6 +260,10 @@ impl Parser<'_> {
             fields: Vec::new(),
             children: Vec::new(),
         };
+        if bodyless {
+            // `new SimGroup(Foliage);` (`iceland.mis:374`): an empty object.
+            return Ok(block);
+        }
         loop {
             self.skip_space();
             if self.rest().starts_with('}') {

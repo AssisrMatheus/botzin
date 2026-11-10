@@ -26,6 +26,8 @@ pub struct ContentPack {
     pub weapons: BTreeMap<String, WeaponDef>,
     /// Map definitions keyed by mission file stem (`world_1`).
     pub maps: BTreeMap<String, MapDef>,
+    /// What each map's mission file places that the simulation does not read, keyed like `maps` (schema v4, T-190).
+    pub environments: BTreeMap<String, MapEnvironment>,
     /// Items that spawn on the field between turns (`respawnItems`, `item.cs`; T-145).
     pub field_items: FieldItems,
 }
@@ -554,6 +556,36 @@ pub struct TsStatic {
     pub rotation: [f32; 4],
     /// Scale per axis.
     pub scale: Vec3,
+}
+
+/// What a mission file places for the renderer and the audio: sky, sun, lens flare, water look, foliage,
+/// precipitation, movies, shapes and emitters (schema v4, T-190). The simulation never reads it.
+///
+/// Every field is kept as the mission writes it (a string) so the shell parses what it draws; the importer records
+/// the line of each one.
+#[derive(Clone, Debug, Deserialize, JsonSchema, PartialEq, Serialize)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
+pub struct MapEnvironment {
+    /// The mission's objects other than the simulation's (`TerrainBlock`, `MissionArea`, `SpawnSphere`, kill
+    /// `Trigger`, `TSStatic`) and the `SimGroup` wrappers, in file order; `Sky`, `Sun`, `fxSunLight`, `WaterBlock`,
+    /// `fxFoliageReplicator`, `Precipitation`, `Movie`, `StaticShape` and `AudioEmitter` among them.
+    pub objects: Vec<MissionObject>,
+    /// The datablocks the objects' `dataBlock` fields name and the shell draws from (`PrecipitationData`).
+    pub datablocks: Vec<MissionObject>,
+}
+
+/// One mission object or datablock with its fields as written.
+#[derive(Clone, Debug, Deserialize, JsonSchema, PartialEq, Serialize)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
+pub struct MissionObject {
+    /// Torque class (`Sky`, `WaterBlock`) or datablock class (`PrecipitationData`).
+    pub class: String,
+    /// The object's name (`ocean`), when it has one.
+    pub name: Option<String>,
+    /// Fields by key, values unquoted as in the file (`position` = `"-208 -416 9.2075"`).
+    pub fields: BTreeMap<String, String>,
+    /// Nested objects (a `Movie`'s `MoviePivot` and `Actor`), in file order.
+    pub children: Vec<MissionObject>,
 }
 
 /// The field items of `base/server/item.cs` and their spawner `respawnItems` (T-145).

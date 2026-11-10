@@ -54,6 +54,17 @@ How the harness is fast (and what stays slow on purpose):
 - The completion line and cargo: Turbo caches `lint`, `typecheck` and `test` per workspace (a second run with no change
   is cache hits); `cargo` shares one `target/`; for one crate use `cargo test -p botzin-sim <name-filter>` (host only,
   no WebAssembly pass) instead of `pnpm test`. See the times in `docs/tasks/` T-162.
+- After adding or changing a Rust crate dependency, run `pnpm --filter @botzin/rust-gate start inputs --fix`, then
+  `pnpm format` (see "Turbo inputs for Rust packages").
+
+## Turbo inputs for Rust packages
+
+Turbo hashes a task's own package files and its pnpm dependencies. A Cargo path dependency is not a pnpm dependency, so
+Turbo cannot see it: in T-190 a schema change in `packages/game-schema` left `@botzin/sim`'s `build` cached and Turbo
+restored an old `botzin_sim.wasm`, which then refused the new content (sim-create code 1). Each Rust package's
+`turbo.json` therefore lists, in the `inputs` of its tasks, the sources of every workspace crate it depends on
+(dev-dependencies included, because `test` reads them), minus `dist`, `node_modules` and `.turbo`. `rust-gate inputs`
+checks that list against `cargo metadata` and `--fix` writes it; never edit those globs by hand.
 
 ## Ownership
 

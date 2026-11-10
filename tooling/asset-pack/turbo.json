@@ -7,7 +7,15 @@
         "$TURBO_DEFAULT$",
         "$TURBO_ROOT$/Cargo.toml",
         "$TURBO_ROOT$/Cargo.lock",
-        "$TURBO_ROOT$/rust-toolchain.toml"
+        "$TURBO_ROOT$/rust-toolchain.toml",
+        "$TURBO_ROOT$/packages/log-rs/**",
+        "!$TURBO_ROOT$/packages/log-rs/dist/**",
+        "!$TURBO_ROOT$/packages/log-rs/node_modules/**",
+        "!$TURBO_ROOT$/packages/log-rs/.turbo/**",
+        "$TURBO_ROOT$/packages/terrain/**",
+        "!$TURBO_ROOT$/packages/terrain/dist/**",
+        "!$TURBO_ROOT$/packages/terrain/node_modules/**",
+        "!$TURBO_ROOT$/packages/terrain/.turbo/**"
       ],
       "outputs": ["$TURBO_EXTENDS$", "dist/**"]
     },
@@ -18,7 +26,15 @@
         "$TURBO_ROOT$/Cargo.lock",
         "$TURBO_ROOT$/clippy.toml",
         "$TURBO_ROOT$/deny.toml",
-        "$TURBO_ROOT$/rust-toolchain.toml"
+        "$TURBO_ROOT$/rust-toolchain.toml",
+        "$TURBO_ROOT$/packages/log-rs/**",
+        "!$TURBO_ROOT$/packages/log-rs/dist/**",
+        "!$TURBO_ROOT$/packages/log-rs/node_modules/**",
+        "!$TURBO_ROOT$/packages/log-rs/.turbo/**",
+        "$TURBO_ROOT$/packages/terrain/**",
+        "!$TURBO_ROOT$/packages/terrain/dist/**",
+        "!$TURBO_ROOT$/packages/terrain/node_modules/**",
+        "!$TURBO_ROOT$/packages/terrain/.turbo/**"
       ]
     },
     "test": {
@@ -28,7 +44,14 @@
         "$TURBO_ROOT$/Cargo.toml",
         "$TURBO_ROOT$/Cargo.lock",
         "$TURBO_ROOT$/rust-toolchain.toml",
-        "$TURBO_ROOT$/packages/game-schema/fixtures/content.mvp.json"
+        "$TURBO_ROOT$/packages/log-rs/**",
+        "!$TURBO_ROOT$/packages/log-rs/dist/**",
+        "!$TURBO_ROOT$/packages/log-rs/node_modules/**",
+        "!$TURBO_ROOT$/packages/log-rs/.turbo/**",
+        "$TURBO_ROOT$/packages/terrain/**",
+        "!$TURBO_ROOT$/packages/terrain/dist/**",
+        "!$TURBO_ROOT$/packages/terrain/node_modules/**",
+        "!$TURBO_ROOT$/packages/terrain/.turbo/**"
       ]
     },
     "typecheck": {
@@ -36,7 +59,15 @@
         "$TURBO_DEFAULT$",
         "$TURBO_ROOT$/Cargo.toml",
         "$TURBO_ROOT$/Cargo.lock",
-        "$TURBO_ROOT$/rust-toolchain.toml"
+        "$TURBO_ROOT$/rust-toolchain.toml",
+        "$TURBO_ROOT$/packages/log-rs/**",
+        "!$TURBO_ROOT$/packages/log-rs/dist/**",
+        "!$TURBO_ROOT$/packages/log-rs/node_modules/**",
+        "!$TURBO_ROOT$/packages/log-rs/.turbo/**",
+        "$TURBO_ROOT$/packages/terrain/**",
+        "!$TURBO_ROOT$/packages/terrain/dist/**",
+        "!$TURBO_ROOT$/packages/terrain/node_modules/**",
+        "!$TURBO_ROOT$/packages/terrain/.turbo/**"
       ]
     }
   }

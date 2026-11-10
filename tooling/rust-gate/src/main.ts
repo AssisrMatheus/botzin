@@ -4,6 +4,7 @@ import { dirname, relative, resolve } from 'node:path';
 
 import { buildWasm } from './build-wasm.ts';
 import { GATES, isGateName } from './gates.ts';
+import { checkInputs } from './inputs.ts';
 import { findUnlicensed } from './licences.ts';
 import { runNegativeChecks } from './negative.ts';
 import { describeStep, runStep, runSteps } from './run.ts';
@@ -11,7 +12,7 @@ import { inspectTools, installTools } from './tools.ts';
 
 const HELP = `# rust-gate: Rust gates for pnpm and Turbo (ADR 0007)
 
-synopsis: rust-gate <gate|build-wasm|setup|tools|negative|cargo> [crate-dir | cargo-args]
+synopsis: rust-gate <gate|build-wasm|setup|tools|inputs|negative|cargo> [crate-dir | cargo-args]
 
 ## Commands
 
@@ -21,6 +22,7 @@ synopsis: rust-gate <gate|build-wasm|setup|tools|negative|cargo> [crate-dir | ca
 - setup: cargo install --locked every pinned cargo tool that is missing or at another version
 - tools: list the pinned cargo tools and whether the installed ones match
 - cargo <args>: run cargo with the arguments, finding it in $CARGO_HOME/bin when it is not on PATH (package scripts use this, never bare cargo)
+- inputs [--fix]: check that each Rust crate's turbo.json inputs list every workspace crate it depends on (Turbo cannot see Cargo path dependencies); --fix rewrites them (T-190)
 - negative [crate-dir]: the T-023 negative oracle; default crate-dir packages/hello-wasm
 
 ## Gates
@@ -166,6 +168,26 @@ if (command === '--help' || command === 'help') {
       'a pinned cargo tool is missing or at another version',
       'tooling/rust-gate/src/tools.ts',
       'pnpm --filter @botzin/rust-gate start setup'
+    );
+  }
+} else if (command === 'inputs') {
+  const result = checkInputs(root, argument === '--fix');
+
+  if (!result.ok) {
+    exitWithError('cargo metadata failed', '.', result.error.trim());
+  } else if (result.drifted.length === 0) {
+    console.log(
+      'PASS rust-gate inputs: every Rust crate hashes its workspace dependencies'
+    );
+  } else if (argument === '--fix') {
+    console.log(
+      `rust-gate inputs: rewrote ${result.drifted.join(', ')}; run pnpm format`
+    );
+  } else {
+    exitWithError(
+      `turbo.json inputs miss workspace crates in ${result.drifted.join(', ')}`,
+      result.drifted.join(', '),
+      'pnpm --filter @botzin/rust-gate start inputs --fix, then pnpm format'
     );
   }
 } else if (command === 'negative') {

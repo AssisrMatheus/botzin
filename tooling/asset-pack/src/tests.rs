@@ -555,6 +555,7 @@ mod native {
             assets,
             out: scratch.0.join("out"),
             lang,
+            missions: Vec::new(),
         }
     }
 
@@ -670,5 +671,55 @@ mod native {
             decode_ogg(&truncated).is_err()
                 || decode_ogg(&truncated).is_ok_and(|i| i.seconds < info.seconds)
         );
+    }
+
+    /// T-192: `--mission iceland` adds the snow map's terrain textures, sky faces and statics to the plan and
+    /// leaves the default plan alone; an unknown mission is refused. Reads `work/`, so it skips without it.
+    #[test]
+    fn a_second_mission_adds_its_assets_and_the_default_plan_is_unchanged() {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+        let Ok(layout) = crate::Layout::new(&root, None) else {
+            return;
+        };
+        let Ok(base) = crate::resolve(&layout) else {
+            assert!(
+                std::env::var_os("BOTZIN_REQUIRE_SOURCES").is_none(),
+                "BOTZIN_REQUIRE_SOURCES is set but the sources are not loadable"
+            );
+            return;
+        };
+        let paths = |resolved: &crate::Resolved| -> Vec<String> {
+            resolved
+                .plan
+                .assets
+                .iter()
+                .map(|a| a.install_path.to_ascii_lowercase())
+                .collect()
+        };
+        let before = paths(&base);
+        let again = crate::resolve(&layout.clone().with_missions(Vec::new())).unwrap();
+        assert_eq!(paths(&again), before, "no extra mission, no change");
+        let both =
+            crate::resolve(&layout.clone().with_missions(vec!["iceland".to_owned()])).unwrap();
+        let after = paths(&both);
+        for needed in [
+            "base/data/textures/snow",
+            "base/data/textures/snow_rock",
+            "base/data/textures/icecrack",
+            "base/data/skies/iceland_01",
+            "base/data/skies/sky_iceland.dml",
+            "base/data/missions/iceland.ter",
+            "base/data/environment/rain",
+            "base/data/movies/dirigible8.mv",
+        ] {
+            assert!(after.iter().any(|p| p == needed), "plan lacks {needed}");
+        }
+        assert!(
+            before.iter().all(|p| after.contains(p)),
+            "a world_1 asset dropped"
+        );
+        assert_eq!(both.statics, base.statics + 3);
+        assert_eq!(both.fixture_statics, base.fixture_statics.map(|n| n + 3));
+        assert!(crate::resolve(&layout.with_missions(vec!["nowhere".to_owned()])).is_err());
     }
 }

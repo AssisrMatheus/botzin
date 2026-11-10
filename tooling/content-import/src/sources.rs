@@ -7,7 +7,7 @@ use std::path::Path;
 use crate::error::ImportError;
 
 /// Decompiled scripts and the mission file, relative to `work/scripts/decompiled`.
-pub const SCRIPT_PATHS: [&str; 13] = [
+pub const SCRIPT_PATHS: [&str; 15] = [
     "base/main.cs",
     "base/missionList.cs",
     "base/server/clientConnection.cs",
@@ -20,7 +20,9 @@ pub const SCRIPT_PATHS: [&str; 13] = [
     "base/server/weapon.cs",
     "base/server/weapons/assaultrifle.cs",
     "base/server/weapons/singlecannon.cs",
+    "base/server/environment.cs",
     "base/data/missions/world_1.mis",
+    "base/data/missions/iceland.mis",
 ];
 
 /// Everything the importer reads: script texts by path and the unpacked executable's bytes.

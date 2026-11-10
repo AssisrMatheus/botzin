@@ -139,9 +139,10 @@ pub fn map(imp: &mut Importer<'_>, stem: &'static str) -> Result<MapDef, ImportE
 }
 
 /// The mission file's path for a map stem.
-fn mission_path(stem: &str) -> Result<&'static str, ImportError> {
+pub(crate) fn mission_path(stem: &str) -> Result<&'static str, ImportError> {
     match stem {
         "world_1" => Ok("base/data/missions/world_1.mis"),
+        "iceland" => Ok("base/data/missions/iceland.mis"),
         other => Err(ImportError::Inconsistent(format!(
             "no mission file is loaded for {other}"
         ))),

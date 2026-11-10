@@ -19,7 +19,7 @@ use botzin_log::{Value, logger};
 const HELP: &str = "\
 # asset-pack: the MVP asset pack (T-060)
 
-synopsis: asset-pack [build|list|encoders|lighting|sounds|hud] [--root <repo>] [--out <path>] [--lang <dir>] [--input <file>] [--ktx <path>]
+synopsis: asset-pack [build|list|encoders|lighting|sounds|hud] [--root <repo>] [--out <path>] [--lang <dir>] [--input <file>] [--ktx <path>] [--mission <stem>]...
 
 - build           (default) resolve every asset the MVP names, convert what the renderer cannot load, check each
                   output, print the table and one PASS or FAIL line
@@ -35,6 +35,8 @@ synopsis: asset-pack [build|list|encoders|lighting|sounds|hud] [--root <repo>] [
 - --lang <dir>    copy of the install's lang/en-us folder (default: work/lang/en-us)
 - --out <dir>     output root (default: work/converted); refused outside work/
 - --ktx <path>    KTX-Software 4.4.2 executable (default: ktx on PATH)
+- --mission <stem> also resolve and convert base/data/missions/<stem>.mis (repeatable; `iceland`, T-192); the
+                  default is world_1 alone, whose output does not change
 
 Roots: mission world_1, datablocks Bot01Shape and SingleCannon. Reads work/scripts/decompiled and work/assets.
 Shapes are converted by tooling/dts-to-gltf through pnpm (needs `pnpm install` done); images become WebP, Ogg is
@@ -61,6 +63,8 @@ enum Request {
         ktx: Option<PathBuf>,
         /// Input mission-lighting cache for `lighting`.
         input: Option<PathBuf>,
+        /// Extra missions to resolve, by file stem.
+        missions: Vec<String>,
     },
 }
 
@@ -68,6 +72,7 @@ enum Request {
 fn parse_args(args: impl Iterator<Item = String>) -> Result<Request, String> {
     let (mut command, mut root, mut out, mut lang, mut ktx, mut input) =
         (None, None, None, None, None, None);
+    let mut missions = Vec::new();
     let mut args = args;
     while let Some(arg) = args.next() {
         match arg.as_str() {
@@ -77,6 +82,15 @@ fn parse_args(args: impl Iterator<Item = String>) -> Result<Request, String> {
             "--lang" => lang = Some(args.next().ok_or("--lang needs a directory")?.into()),
             "--ktx" => ktx = Some(args.next().ok_or("--ktx needs an executable path")?.into()),
             "--input" => input = Some(args.next().ok_or("--input needs a file")?.into()),
+            "--mission" => {
+                let stem = args.next().ok_or("--mission needs a mission file stem")?;
+                if stem.is_empty() || !stem.chars().all(|c| c.is_ascii_alphanumeric() || c == '_') {
+                    return Err(format!(
+                        "--mission {stem}: a stem is letters, digits and `_`"
+                    ));
+                }
+                missions.push(stem);
+            }
             "build" | "list" | "encoders" | "lighting" | "sounds" | "hud" if command.is_none() => {
                 command = Some(arg);
             }
@@ -90,6 +104,7 @@ fn parse_args(args: impl Iterator<Item = String>) -> Result<Request, String> {
         lang,
         ktx,
         input,
+        missions,
     })
 }
 
@@ -104,25 +119,27 @@ fn find_repo_root(start: &Path) -> Option<PathBuf> {
 /// Runs the tool and returns its exit code, or an I/O error from writing the report.
 fn run() -> io::Result<ExitCode> {
     let mut out = io::stdout().lock();
-    let (command, root, output, lang, ktx, input) = match parse_args(std::env::args().skip(1)) {
-        Ok(Request::Help) => {
-            write!(out, "{HELP}")?;
-            return Ok(ExitCode::SUCCESS);
-        }
-        Ok(Request::Run {
-            command,
-            root,
-            out,
-            lang,
-            ktx,
-            input,
-        }) => (command, root, out, lang, ktx, input),
-        Err(message) => {
-            logger::error("asset-pack", "bad arguments", &[message.as_str().into()]);
-            writeln!(io::stderr().lock(), "{message}\n\n{HELP}")?;
-            return Ok(ExitCode::from(2));
-        }
-    };
+    let (command, root, output, lang, ktx, input, missions) =
+        match parse_args(std::env::args().skip(1)) {
+            Ok(Request::Help) => {
+                write!(out, "{HELP}")?;
+                return Ok(ExitCode::SUCCESS);
+            }
+            Ok(Request::Run {
+                command,
+                root,
+                out,
+                lang,
+                ktx,
+                input,
+                missions,
+            }) => (command, root, out, lang, ktx, input, missions),
+            Err(message) => {
+                logger::error("asset-pack", "bad arguments", &[message.as_str().into()]);
+                writeln!(io::stderr().lock(), "{message}\n\n{HELP}")?;
+                return Ok(ExitCode::from(2));
+            }
+        };
     let cwd = std::env::current_dir()?;
     let root = root.map_or_else(
         || find_repo_root(&cwd).unwrap_or_else(|| cwd.clone()),
@@ -146,7 +163,7 @@ fn run() -> io::Result<ExitCode> {
             if let Some(lang) = lang {
                 layout.lang = cwd.join(lang);
             }
-            layout
+            layout.with_missions(missions)
         }
         Err(error) => {
             writeln!(out, "FAIL asset-pack: {error}")?;
