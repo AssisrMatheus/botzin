@@ -209,14 +209,16 @@ if (pendingScale !== undefined) {
 }
 ```
 
-## First-run tier choice
+## First-run choice
 
-The controller covers the last 2x of performance. The tier covers the rest, and has to be chosen once:
+The controller covers the last 2x of performance. The settings cover the rest, and are chosen once
+([`quality-tiers.md`](quality-tiers.md), "Choosing the first settings"):
 
-1. No adapter, or `GPUAdapterInfo.isFallbackAdapter` (software): `low`, and say so in the settings screen
-   (`mdn-adapter-info`).
-2. Otherwise start at `medium`, and behind the loading screen render the match's first scene for about one second at
-   each of `medium` and `high`, reading GPU time. Pick the highest tier whose 90th percentile is under its budget.
+1. A phone, or no adapter, or `GPUAdapterInfo.isFallbackAdapter` (software): **Classic**, as the owner decided for
+   phones (2026-11-10); the player can switch to Modern at any level (`mdn-adapter-info`).
+2. Otherwise, behind the loading screen, render the match's first scene for about one second with every setting at
+   Medium and then High, reading GPU time; pick the highest uniform level whose 90th percentile is under the class
+   budget, then raise or lower single settings by their measured per-level cost.
 3. Store the result with the user's settings. Run it again only when the user asks, or when the adapter description
    changes.
 
@@ -224,7 +226,7 @@ The controller covers the last 2x of performance. The tier covers the rest, and 
 this: its benchmark table stopped updating in December 2025, it needs a WebGL context, which the port forbids
 (INV-PLATFORM-001), and `GPUAdapterInfo` strings are often empty by design (`detect-gpu`, `mdn-adapter-info`). A
 one-second measurement of the real scene is both simpler and more accurate. This comparison belongs in the ADR that
-adopts the tier system ([`roadmap.md`](roadmap.md)).
+adopts the settings model ([`roadmap.md`](roadmap.md)).
 
 ## Pitfalls
 

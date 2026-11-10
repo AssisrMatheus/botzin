@@ -151,7 +151,7 @@ The original lets the camera go under the water: stock `fluid::RunQuadTree` sets
 below the surface, the surface is then drawn from below, and `GameRenderFilters` lays a `(0.2, 0.6, 0.6)` quad at
 alpha 0.3 over the frame (`research/player-water.md`, T-184). Classic keeps that filter.
 
-Modern follows the reference: **underwater is a different layer list**, switched on the same `EyeSubmerged`
+Modern replaces that filter (owner, 2026-11-10) and follows the reference: **underwater is a different layer list**, switched on the same `EyeSubmerged`
 condition. In the reference it is one layer about 14 times denser than the park's, with a blue-green ambient
 (0.014, 0.134, 0.231) and a teal sun colour, its density growing with distance, its height relative to the camera
 (`research/capture-fog-volumetrics-underwater.md`, section 5). The port adds:

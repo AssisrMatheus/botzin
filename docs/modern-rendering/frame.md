@@ -54,8 +54,8 @@ So the Modern frame is: **shadow maps, pre-pass, screen-space inputs, one forwar
   8  light shafts      medium only: shadow-map march, blur, depth-aware add         full-screen quads
   9  resolve           temporal AA or temporal upscale to output size               full-screen quad
  10  bloom             on the emissive attachment                                   mip chain
- 11  output            tone curve + colour space                                    full-screen quad
- 12  display           FXAA (non-temporal tiers) · sharpen                          full-screen quad
+ 11  output            tone curve (exposure, saturation, curve) + sRGB encode        full-screen quad
+ 12  display           colour grade (3D LUT) · FXAA (spatial AA) · sharpen           full-screen quad
      HUD               DOM, above the canvas (ADR 0018 Decision 4): never in this pipeline
 ```
 
@@ -262,21 +262,23 @@ the fog volume (1.6 ms) are the two large items; every screen-space effect is un
 **What the port may spend** is a proposal. It is stated the way ADR 0012 states the MVP budget, as GPU time on the
 reference host (RTX 3070 at reference clocks) at 1920x1080 output, so `test:perf` can gate on it.
 
-| Tier     | Meant for (planning class, not a measured device) | Whole frame, host GPU ms (proposal) | Of which Modern features |
-| -------- | ------------------------------------------------- | ----------------------------------- | ------------------------ |
-| `low`    | Phones, old integrated GPUs                       | 0.45, the ADR 0012 MVP budget       | about 0.15               |
-| `medium` | Current integrated GPUs, entry laptops            | 1.8                                 | about 1.3                |
-| `high`   | Mid-range discrete GPUs                           | 5                                   | about 4.2                |
-| `ultra`  | High-end discrete GPUs                            | 10                                  | about 9                  |
+| Every setting at | Meant for (planning class, not a measured device) | Whole frame, host GPU ms (proposal) | Of which Modern features |
+| ---------------- | ------------------------------------------------- | ----------------------------------- | ------------------------ |
+| `low`            | Old integrated GPUs (phones default to Classic)   | 0.45, the ADR 0012 MVP budget       | about 0.15               |
+| `medium`         | Current integrated GPUs, entry laptops            | 1.8                                 | about 1.3                |
+| `high`           | Mid-range discrete GPUs                           | 5                                   | about 4.2                |
+| `ultra`          | High-end discrete GPUs                            | 10                                  | about 9                  |
 
 - Only the `low` row rests on a cited ratio (ADR 0012: the reference phone is 21.5 times slower than the host, so
   10 ms on the phone is 0.45 ms on the host). The other rows assume device classes about 6, 2 and 1 times slower
   than the host (with `high` and `ultra` at 5 and 10 ms of host time, in line with the reference's own 10.5 to 14 ms
-  at a larger resolution). Those ratios have no cited benchmark yet (`HYPOTHESIS`); the task that first measures a tier
-  replaces them.
+  at a larger resolution). Those ratios have no cited benchmark yet (`HYPOTHESIS`); the task that first measures a class
+  replaces them. Settings are per feature ([`quality-tiers.md`](quality-tiers.md)), so these rows are the budgets of
+  the "apply to all" levels and of the first-run choice, not limits on a player's mix.
 - `low` holds the MVP budget by rendering below output size ([`dynamic-resolution.md`](dynamic-resolution.md)), not
   by assuming its effects are free.
-- Each feature page splits its tier's share. A feature's cost is recorded in `test:perf` as on minus off, per tier
+- Each feature page gives its share per level of its own setting. A feature's cost is recorded in `test:perf` as on
+  minus off, per level
   (ADR 0018 Decision 6). Classic's numbers must not move when a Modern feature is added.
 
 ## Measuring

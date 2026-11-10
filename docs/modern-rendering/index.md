@@ -18,8 +18,9 @@ budget and how it is measured, and the oracle a task should carry.
   features are large (probe GI, 3 to 6 ms; the fog volume, 1.6 to 1.9 ms); every screen-space effect is under about
   1 ms ([`reference-frame.md`](reference-frame.md), "Cost by feature"). A feature that cannot fit its share of the
   tier's budget ([`frame.md`](frame.md), "GPU budget") is cut or moved up a tier.
-- **Every parameter is a user setting.** Four tiers (`low`, `medium`, `high`, `ultra`) set every value, a tier may
-  switch a feature off, and Custom overrides any single value ([`quality-tiers.md`](quality-tiers.md)).
+- **Every parameter is a user setting, per feature.** Each setting (shadows, AO, GI, local lights, reflections,
+  water, fog, clouds, effects, anti-aliasing, render scale) has its own levels, `low` to `ultra` and off where it
+  makes sense; the player tunes each one ([`quality-tiers.md`](quality-tiers.md)). Phones start in Classic.
 - **Classic is not touched.** Every feature is a module that Classic does not load. A disabled feature is out of the
   render graph and owns no resources (ADR 0015 Decision 3, ADR 0018 Decisions 5 and 6), so the Classic fidelity
   contract (ADR 0018 Decision 3) is unaffected by anything on these pages.
@@ -47,12 +48,14 @@ budget and how it is measured, and the oracle a task should carry.
 | [`references.md`](references.md)                   | The source register: captures, three.js files, papers, engine docs, community sources                 |
 | [`reference-frame.md`](reference-frame.md)         | What the reference frames do: pass order, targets, techniques and GPU cost per pass                   |
 | [`frame.md`](frame.md)                             | The Modern frame: pass order, buffers and formats, how features plug into the ADR 0015 seams, budgets |
-| [`quality-tiers.md`](quality-tiers.md)             | The four tiers, the full parameter table, the settings schema, first-run detection                    |
+| [`quality-tiers.md`](quality-tiers.md)             | The per-setting quality levels, every parameter's values, the settings schema, first-run choice       |
 | [`lighting-shadows.md`](lighting-shadows.md)       | Real-time sun and local lights, cascaded shadow maps, filtering, contact shadows                      |
 | [`ambient-occlusion.md`](ambient-occlusion.md)     | Screen-space ambient occlusion                                                                        |
 | [`global-illumination.md`](global-illumination.md) | Sky ambient, terrain sky visibility, screen-space bounce, probe grid                                  |
 | [`reflections.md`](reflections.md)                 | Water reflection (sky, screen-space, planar) and screen-space reflections on other surfaces           |
 | [`fog.md`](fog.md)                                 | Analytic distance and height fog with sun in-scatter, underwater fog                                  |
+| [`water.md`](water.md)                             | The Modern water surface: FFT waves, flow, foam, ripples, refraction and absorption                   |
+| [`clouds.md`](clouds.md)                           | Sky and clouds, from a lighter realistic technique at Low to raymarched clouds                        |
 | [`volumetrics.md`](volumetrics.md)                 | The froxel fog volume, light shafts (god rays), local fog volumes                                     |
 | [`raymarching.md`](raymarching.md)                 | The shared raymarch toolkit: jitter, step budgets, reduced resolution, depth-aware upsampling         |
 | [`temporal-aa.md`](temporal-aa.md)                 | Temporal anti-aliasing, temporal and spatial upscaling, sharpening                                    |

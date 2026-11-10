@@ -38,7 +38,7 @@ with a colour grade.
 | #   | Step                       | What it does                                                                                                                                                                            | ms (park)  | Spec page                                          |
 | --- | -------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------- | -------------------------------------------------- |
 | 1   | Probe GI update (compute)  | Traces 6 to 12 rays per probe for 7,800 to 21,800 probes against a software BVH; misses take the sky cube and the sun; blends into octahedral atlases with long hysteresis              | 2.07       | [`global-illumination.md`](global-illumination.md) |
-| 2   | Water simulation (compute) | A 256x256 FFT ocean in 7 to 8 cascades, a GPU quadtree for the water mesh                                                                                                               | 0.28       | outside this spec                                  |
+| 2   | Water simulation (compute) | A 256x256 FFT ocean in 7 to 8 cascades, a GPU quadtree for the water mesh                                                                                                               | 0.28       | [`water.md`](water.md)                             |
 | 3   | Light clusters (compute)   | A 17x8x24 cluster grid of up to 32 lights each, read only by fog and transparents                                                                                                       | 0.03       | [`lighting-shadows.md`](lighting-shadows.md)       |
 | 4   | Pre-pass                   | Linear view depth (R32F) and view normals (RGBA16F, `n x 0.5 + 0.5`), reversed-Z depth, near plane 0.2 m                                                                                | 0.51       | [`frame.md`](frame.md)                             |
 | 5   | Depth pyramid              | 12 levels of min and max linear depth; read only by the water reflection                                                                                                                | 0.10       | [`reflections.md`](reflections.md)                 |
@@ -80,6 +80,50 @@ The park frame sums to 10.5 ms; the town to 14.1 ms; the harbour to 10.7 ms.
 
 Values in ms on an RTX 3070 at 2720x1288. GI is the dominant cost; fog second; everything screen-space is cheap.
 
+## Tone and grade
+
+What turns the reference's HDR scene into the picture (`cap-*`; `research/capture-water-post-aa.md`, sections 4 to 6;
+the curve tables decoded from the tone pass's constants, park EID 8321 and harbour EID 10279).
+
+| Step        | Park                                             | Harbour                      | Notes                                                                                  |
+| ----------- | ------------------------------------------------ | ---------------------------- | -------------------------------------------------------------------------------------- |
+| Bloom added | strength 0.25                                    | strength 0.53                | Soft-knee threshold 0.5 and 0.46, added to the HDR scene before exposure               |
+| Exposure    | x 0.283                                          | x 0.218                      | A constant set on the CPU per place; nothing on the GPU measures the image             |
+| Saturation  | 1.03                                             | 1.00                         | Mixed against luminance                                                                |
+| Encoding    | square root                                      | square root                  |                                                                                        |
+| Curve       | 256-entry table, the same for R, G and B         | the same, slightly brighter  | Toe, a steep straight middle, a shoulder that reaches white at an exposed value of 1.0 |
+| Grade       | 32x32x32 LUT                                     | blend of two LUTs, 85% / 15% | Zones cross-fade by blending the tables, not the images                                |
+| Then        | FXAA, FSR 1 upscale, sharpen, UI, a gamma of 1.0 |                              |                                                                                        |
+
+What the curve does to a grey scene value (after exposure), against three.js r186's operators at exposure 1 and
+against no tone mapping (Classic), as the displayed value from 0 to 1:
+
+| Scene value | Reference, park | Reference, harbour | three.js AgX | three.js ACES Filmic | No tone mapping |
+| ----------- | --------------- | ------------------ | ------------ | -------------------- | --------------- |
+| 0.02        | 0.22            | 0.26               | 0.14         | 0.08                 | 0.15            |
+| 0.18        | 0.66            | 0.71               | 0.50         | 0.50                 | 0.46            |
+| 1.0         | 1.00            | 1.00               | 0.79         | 0.88                 | 1.00            |
+| 16          | 1.00 (clipped)  | 1.00 (clipped)     | 1.00         | 0.92                 | 1.00 (clipped)  |
+
+**What it looks like.** Compared with the same HDR frame shown without a curve, the reference's curve makes the whole
+image **brighter and softer**: shadows and mid-tones are lifted strongly (mid grey shows at about two thirds of
+white instead of under half), contrast is gentle in the dark half and steep in the middle, and highlights reach white
+early and clip instead of rolling off over a long shoulder, so the sun on water and bloom haloes burn to white. The
+grade then pushes colour toward the place's mood: warm pink and orange at the harbour, a slight warm green in the
+park. three.js's AgX and ACES on the same scene give a darker, flatter, less saturated picture with soft highlights;
+they would need a higher exposure and a grade to approach it. So the reference's tone is closer to a **bright,
+painterly display curve with a colour grade** than to a filmic camera response. (Side-by-side frames and a chart of
+the curves were made from the captures for the owner on 2026-11-10; they stay under `work/modern-rendering/tone/`,
+since captured images are not committed.)
+
+ADR B decides whether Modern adopts a curve and grade like this one (a table curve and LUTs per map are cheap: one
+full-screen pass, and the grade is content), or one of three.js's operators with a grade. **To try it now**, debug
+builds have the `tone` and `grade` lever groups on the Modern preset (`../architecture/levers.md`, "Modern look
+development"): the curve inside the `output` stage before the encode (a Lottes curve whose default shape matches the
+reference's within about 0.01, or three.js's AgX, ACES, Neutral and Reinhard), and a 3D LUT in the `display` slot
+after the encode, procedural or loaded from a `.cube` file. The LUT sits after the encode, as in the reference,
+because grading tables are authored on displayed images.
+
 ## What the spec takes, changes or leaves
 
 | Reference does                                                                         | Modern spec                                                                                                                     | Why                                                                                             |
@@ -97,4 +141,4 @@ Values in ms on an RTX 3070 at 2720x1288. GI is the dominant cost; fog second; e
 | FXAA, FSR 1 at 0.916, RCAS; no temporal AA                                             | **Takes** for the spatial tiers; the temporal tiers add a temporal resolve                                                      | Temporal accumulation is what lets three.js's AO, SSGI and contact shadows run on fewer samples |
 | Filmic table curve, LUT grade, CPU exposure                                            | **Open**: ADR B                                                                                                                 | ADR 0015 Decision 4 requires an ADR to change tone mapping                                      |
 | Radial-blur shaft mask, unused                                                         | **Leaves**                                                                                                                      | It contributes nothing to the frames                                                            |
-| FFT water and foam                                                                     | **Leaves** (owner question)                                                                                                     | Outside the features this spec covers                                                           |
+| FFT water, foam, flow and ripples                                                      | **Takes** (owner, 2026-11-10; [`water.md`](water.md))                                                                           | The owner wants the water to look like the reference                                            |
