@@ -23,3 +23,12 @@ Prove the snow map looks like the original, so footprints can be judged on it.
 ## Questions
 
 ## Attempt log
+
+### Attempt 1 (2026-11-09, stopped by the orchestrator at session end, no Attempts bump)
+
+Started 21:39 (Opus, high). At 21:53 it had written `work/t-197/capture.ts` and was capturing the port on `iceland`;
+no comparison frame, score or code change existed. Stopped when the owner closed the session. Next attempt: reuse
+`work/t-197/capture.ts`, the spots and camera in the T-185 task, and the original's frames in
+`work/t-185/original/frames/`. Scope unchanged: the 95% compare on the three snow spots, the T-185 footprint look,
+the cropped "nd" label at the left edge below the player list (`work/t-195/frames/iceland.png`), and whether smoke
+trails, the trajectory aid and particle layers darken like the haze band did (T-200 note).

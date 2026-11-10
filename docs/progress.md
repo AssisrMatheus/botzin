@@ -18,9 +18,9 @@ _Last updated: 2026-11-09_
 
 | State   | Count |
 | ------- | ----- |
-| Open    | 17    |
+| Open    | 15    |
 | Blocked | 0     |
-| Done    | 184   |
+| Done    | 186   |
 
 ## Queued
 
@@ -57,6 +57,7 @@ _Last updated: 2026-11-09_
 - T-191, T-187, T-193 done: the sim on the snow map; bot water sounds as the original plays them (none assigned); the renderer reads each map's environment and `?map=iceland` starts a match on the snow map.
 - Filed T-198 (player water drag and buoyancy), T-199 (sun flare quad at a low sun).
 - T-194, T-195, T-198, T-199 done: iceland bridges, blimp and panels; iceland lightmap byte-exact against the original; player water drag and buoyancy in the sim; sun flare without a light box. Filed T-200 (haze band alpha).
+- T-196, T-200 done: snow-map precipitation; haze band as bright as the original (Classic row 1 re-blessed, viewed). T-197 (frame compare) stopped at session end. Session handoff: `handoff/2026-11-09-orchestrator-t181-t200.md`.
 - INV-PLATFORM-007 (owner, 2026-11-09): the sim steps at its tick; everything drawn moves at the frame rate.
 - T-132 done: bloom on-minus-off +0.75 ms GPU on the RTX 3070 in Helium (unlocked clocks, owner accepted).
 - GPU timing on the real GPU uses Claude in Chrome.
