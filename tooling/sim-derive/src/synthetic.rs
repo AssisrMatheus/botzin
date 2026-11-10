@@ -30,7 +30,16 @@ pub fn terrain() -> Vec<u8> {
 ///
 /// [`DeriveError::Content`] when the content has no `world_1` statics.
 pub fn originals() -> Result<Originals, DeriveError> {
-    let keys = shape_keys(CONTENT.as_bytes(), "world_1")?;
+    originals_of("world_1")
+}
+
+/// The synthetic originals of map `map_id`: a box for each shape its statics name.
+///
+/// # Errors
+///
+/// [`DeriveError::Content`] when the content has no such map or its statics are malformed.
+pub fn originals_of(map_id: &str) -> Result<Originals, DeriveError> {
+    let keys = shape_keys(CONTENT.as_bytes(), map_id)?;
     let shapes = keys
         .into_iter()
         .zip(0_u8..)

@@ -22,11 +22,13 @@ use botzin_validator::docs::sha256_hex;
 
 use crate::docs::{Originals, encode_blob};
 
-/// The setup document the browser builds (`hotSeatSetup('world_1', seed)`, `apps/game/src/match/match-setup.ts`).
+/// The setup document the browser builds on map `map_id` (`hotSeatSetup(mapId, seed)`,
+/// `apps/game/src/match/match-setup.ts`). For `world_1` it is byte for byte the document of the replays recorded before
+/// the map became an argument (T-191).
 #[must_use]
-pub fn setup_json(seed: [u32; 2]) -> String {
+pub fn setup_json(map_id: &str, seed: [u32; 2]) -> String {
     format!(
-        r#"{{"clients":[{{"botDef":"Bot01Shape","id":0,"isAdmin":true,"items":["SingleCannon"],"team":1}},{{"botDef":"Bot01Shape","id":1,"isAdmin":false,"items":["SingleCannon"],"team":2}}],"mapId":"world_1","seed":[{},{}],"settings":{{"playersPerClient":1,"turnTimeMs":15000,"windEnabled":true}}}}"#,
+        r#"{{"clients":[{{"botDef":"Bot01Shape","id":0,"isAdmin":true,"items":["SingleCannon"],"team":1}},{{"botDef":"Bot01Shape","id":1,"isAdmin":false,"items":["SingleCannon"],"team":2}}],"mapId":"{map_id}","seed":[{},{}],"settings":{{"playersPerClient":1,"turnTimeMs":15000,"windEnabled":true}}}}"#,
         seed[0], seed[1]
     )
 }
@@ -345,19 +347,25 @@ fn play<P: Peer>(peers: &mut [P; 2], ticks: u32) -> Result<Played, String> {
 }
 
 /// The header both recorders write.
-fn header(originals: &Originals, sim_build: &str, seed: [u32; 2], tick_ms: u32) -> ReplayHeader {
+fn header(
+    originals: &Originals,
+    map_id: &str,
+    sim_build: &str,
+    seed: [u32; 2],
+    tick_ms: u32,
+) -> ReplayHeader {
     ReplayHeader {
         sim_build: sim_build.to_owned(),
         content_sha256: sha256_hex(&originals.content),
         terrain_sha256: sha256_hex(&originals.terrain),
         shapes_sha256: sha256_hex(&encode_blob(&originals.shapes)),
-        setup: setup_json(seed),
+        setup: setup_json(map_id, seed),
         seed,
         tick_ms,
     }
 }
 
-/// Plays `ticks` confirmed ticks between two in-process rollback peers, each recording through
+/// Plays `ticks` confirmed ticks on map `map_id` between two in-process rollback peers, each recording through
 /// `Session::net_start_replay`; `sim_build` is the id the header names.
 ///
 /// # Errors
@@ -365,11 +373,12 @@ fn header(originals: &Originals, sim_build: &str, seed: [u32; 2], tick_ms: u32) 
 /// Why the match could not run: a session did not start, a step failed, or the run stopped progressing.
 pub fn record(
     originals: &Originals,
+    map_id: &str,
     sim_build: &str,
     seed: [u32; 2],
     ticks: u32,
 ) -> Result<Recorded, String> {
-    let setup = setup_json(seed);
+    let setup = setup_json(map_id, seed);
     let blob = encode_blob(&originals.shapes);
     let mut peers = [0_u8, 1].map(|id| {
         NativePeer(Session::create_net_with_shapes(
@@ -394,7 +403,7 @@ pub fn record(
         if peer.0.net_set_limit(ticks) != 0
             || peer
                 .0
-                .net_start_replay(header(originals, sim_build, seed, tick_ms), limits)
+                .net_start_replay(header(originals, map_id, sim_build, seed, tick_ms), limits)
                 != 0
         {
             return Err("net session refused its limit or recording".to_owned());
@@ -420,7 +429,7 @@ pub fn record(
     })
 }
 
-/// Plays `ticks` confirmed ticks between two peers that are the sim module `wasm` (as in the browser) and writes
+/// Plays `ticks` confirmed ticks on map `map_id` between two peers that are the sim module `wasm` (as in the browser) and writes
 /// the replay with a `botzin_sim::net::replay::Recorder` fed the confirmed inputs and hashes. The header names the build by the hash of
 /// `wasm`.
 ///
@@ -430,6 +439,7 @@ pub fn record(
 #[cfg(not(target_arch = "wasm32"))]
 pub fn record_wasm(
     originals: &Originals,
+    map_id: &str,
     wasm: &[u8],
     seed: [u32; 2],
     ticks: u32,
@@ -438,7 +448,7 @@ pub fn record_wasm(
 
     use crate::wasm_peer::WasmPeer;
 
-    let setup = setup_json(seed);
+    let setup = setup_json(map_id, seed);
     let blob = encode_blob(&originals.shapes);
     let engine = wasmtime::Engine::default();
     let module = wasmtime::Module::new(&engine, wasm).map_err(|error| error.to_string())?;
@@ -464,7 +474,7 @@ pub fn record_wasm(
     let [first, second] = &mut peers;
     let hashes = [first.hashes()?, second.hashes()?];
     let mut recorder = Recorder::new(
-        header(originals, &sha256_hex(wasm), seed, tick_ms),
+        header(originals, map_id, &sha256_hex(wasm), seed, tick_ms),
         [0, 1],
         ReplayLimits {
             max_ticks: ticks,

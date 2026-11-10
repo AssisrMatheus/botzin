@@ -21,6 +21,7 @@ pub const HELP: &str = "\
 synopsis:
   sim-derive derive --content <json> --terrain <.ter> --shapes-dir <dir> --out <dir> [--map world_1]
   sim-derive fixtures --out <dir> --ticks <n> (--sim-wasm <file> | --sim-build <sha256>) [--synthetic | <derive options>]
+                     [--map world_1]
 
 derive    reduces the terrain to its heights and each static's DTS to its Collision-N meshes, checks the result
           against the originals (heights equal, hull planes bit for bit, 4000 casts per shape), and writes
@@ -35,6 +36,8 @@ fixtures  records a two-peer match of <n> ticks through the FFI session with the
           the browser) and peer1.replay is a copy of peer0.replay; with --sim-build they are the in-process
           sessions (the native and the .wasm sim differ in the last bit of sin/cos/acos in the real world, so only
           the former replays validate on the .wasm validator).
+--map     the content's map id (the mission stem, e.g. iceland): whose statics' shapes are read, and the mapId of the
+          recorded match's setup. Default world_1.
 
 Exit code 0 on PASS, 1 on FAIL, 2 on a usage or I/O error. Last line: PASS or FAIL.
 ";
@@ -111,7 +114,7 @@ fn write(path: &Path, bytes: &[u8]) -> Result<(), String> {
 /// The original documents named by the options, or the synthetic ones.
 fn originals(options: &Options) -> Result<Originals, String> {
     if options.synthetic {
-        return synthetic::originals().map_err(|error| error.to_string());
+        return synthetic::originals_of(&options.map).map_err(|error| error.to_string());
     }
     let (Some(content), Some(terrain), Some(dir)) =
         (&options.content, &options.terrain, &options.shapes_dir)
@@ -250,8 +253,8 @@ fn run_fixtures(options: &Options) -> Result<Vec<String>, String> {
     let seed = [2, 3];
     let recorded = match &wasm {
         // `.wasm` peers, as in the browser: the replay the `.wasm` validator must accept.
-        Some(bytes) => record_wasm(&originals, bytes, seed, options.ticks)?,
-        None => record(&originals, &sim_build, seed, options.ticks)?,
+        Some(bytes) => record_wasm(&originals, &options.map, bytes, seed, options.ticks)?,
+        None => record(&originals, &options.map, &sim_build, seed, options.ticks)?,
     };
     let [first, second] = &recorded.replays;
 

@@ -243,7 +243,10 @@ Example: `pnpm --filter @botzin/gft-convert start convert work/assets/client/ui/
 ### sim-derive
 
 `pnpm --filter @botzin/sim-derive start derive --content <json> --terrain <.ter> --shapes-dir <dir> --out <dir> [--map world_1]` and
-`pnpm --filter @botzin/sim-derive start fixtures --out <dir> --ticks <n> (--sim-wasm <file> | --sim-build <sha256>) [--synthetic | <derive options>]`
+`pnpm --filter @botzin/sim-derive start fixtures --out <dir> --ticks <n> (--sim-wasm <file> | --sim-build <sha256>) [--synthetic | <derive options>] [--map world_1]`
+
+`--map` is the content's map id (the mission stem): whose statics' shapes are read and, for `fixtures`, the `mapId` of the
+recorded match's setup (T-191; `world_1` replays are byte for byte what they were before the option).
 
 `derive` writes the data the re-simulating validator holds (INV-NET-010) into `--out` (`manifest.json`, `content.json`,
 `terrain.ter`, `shapes.blob`): the terrain with only its heights, each static's DTS with only its `Collision-N` meshes, the content pack
@@ -261,7 +264,9 @@ The validator's CLI: `pnpm --filter @botzin/validator start check <replay> --doc
 prints the verdict and tick (`PASS` valid, `FAIL` invalid with the tick and reason; exit 0, 1, 2); `bench` times it as a multiple of real time.
 `--sim-dir` holds shipped sim modules named `<sha256>.wasm`; the one the replay names is loaded and hashed again.
 
-Example: `pnpm --filter @botzin/sim-derive start fixtures --synthetic --sim-wasm ../sim/dist/botzin_sim.wasm --out ../../work/t-135/synthetic`
+Example: `pnpm --filter @botzin/sim-derive start fixtures --synthetic --sim-wasm ../sim/dist/botzin_sim.wasm --out ../../work/t-135/synthetic`.
+The snow map: `pnpm --filter @botzin/sim-derive start derive --content ../../packages/game-schema/fixtures/content.mvp.json --terrain
+../../work/assets/data/missions/iceland.ter --shapes-dir ../../work/assets/data/shapes --out ../../work/t-191/iceland-derived --map iceland`.
 
 ### content-import
 

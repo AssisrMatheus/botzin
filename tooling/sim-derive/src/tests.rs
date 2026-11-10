@@ -47,7 +47,7 @@ fn world() -> &'static World {
     WORLD.get_or_init(|| {
         let originals = synthetic::originals().unwrap();
         let derived = derive(&originals).unwrap();
-        let recorded = record(&originals, BUILD, [2, 3], TICKS).unwrap();
+        let recorded = record(&originals, "world_1", BUILD, [2, 3], TICKS).unwrap();
         let cases = tamper_set(recorded.replays.first().unwrap()).unwrap();
 
         World {
@@ -400,7 +400,8 @@ fn row_c_runs_the_shipped_sim_wasm_by_hash() {
     let wasm = sim_wasm();
     let module = WasmModule::compile(&wasm).unwrap();
     let world = world();
-    let recorded = crate::record::record_wasm(&world.originals, &wasm, [2, 3], TICKS).unwrap();
+    let recorded =
+        crate::record::record_wasm(&world.originals, "world_1", &wasm, [2, 3], TICKS).unwrap();
     let cases = tamper_set(recorded.replays.first().unwrap()).unwrap();
 
     for replay in &recorded.replays {
@@ -492,8 +493,8 @@ fn native_and_wasm_agree_on_every_tick_of_the_real_world() {
     let build = botzin_validator::docs::sha256_hex(&wasm);
     let ticks = 18_750;
 
-    let native = record(&originals, &build, [2, 3], ticks).unwrap();
-    let browser = crate::record::record_wasm(&originals, &wasm, [2, 3], ticks).unwrap();
+    let native = record(&originals, "world_1", &build, [2, 3], ticks).unwrap();
+    let browser = crate::record::record_wasm(&originals, "world_1", &wasm, [2, 3], ticks).unwrap();
 
     for peer in 0..2 {
         assert_eq!(native.hashes[peer].len(), ticks as usize);
@@ -510,6 +511,116 @@ fn native_and_wasm_agree_on_every_tick_of_the_real_world() {
     for replay in &native.replays {
         let verdict = validate(
             &mut WasmEngine::instantiate(&module).unwrap(),
+            &derived.manifest,
+            &docs,
+            replay,
+        );
+
+        assert!(matches!(verdict, Verdict::Valid(_)), "{verdict}");
+    }
+}
+
+/// The original documents of map `map_id` under `work/assets` (content pack, `.ter`, the DTS of its statics), or
+/// `None` where they are not extracted (they are never committed).
+fn real_originals(map_id: &str, terrain: &str) -> Option<Originals> {
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let content =
+        std::fs::read(root.join("packages/game-schema/fixtures/content.mvp.json")).ok()?;
+    let terrain = std::fs::read(root.join("work/assets/data/missions").join(terrain)).ok()?;
+    let shapes = crate::docs::shape_keys(&content, map_id)
+        .ok()?
+        .into_iter()
+        .map(|key| {
+            std::fs::read(root.join("work/assets/data/shapes").join(&key)).map(|bytes| (key, bytes))
+        })
+        .collect::<Result<Vec<_>, _>>()
+        .ok()?;
+
+    Some(Originals {
+        content,
+        terrain,
+        shapes,
+    })
+}
+
+#[test]
+/// T-191: the validator's documents for `iceland` (INV-NET-010). The map's statics name two shapes,
+/// `scene/woodbridge2.dts` and `scene/woodbridge.dts` (`maps.iceland.statics`, from
+/// `script:base/data/missions/iceland.mis:376-414`); the derived terrain keeps all 65 536 heights of `iceland.ter`
+/// and each derived shape builds the original's hulls plane for plane. A 4000-tick match on `iceland`, recorded by
+/// native peers and by `.wasm` peers (`wasmtime`, the shipped module), has the same confirmed hash at every tick,
+/// its replays name `"mapId":"iceland"`, and the native validator and the `.wasm` validator accept them over the
+/// derived documents. Skipped where the original files are not extracted under `work/assets`.
+fn iceland_derives_and_its_replays_validate() {
+    use botzin_validator::host::{WasmEngine, WasmModule};
+
+    let Some(originals) = real_originals("iceland", "iceland.ter") else {
+        return;
+    };
+    let keys: Vec<&str> = originals
+        .shapes
+        .iter()
+        .map(|(key, _)| key.as_str())
+        .collect();
+
+    assert_eq!(keys, ["scene/woodbridge2.dts", "scene/woodbridge.dts"]);
+    let derived = derive(&originals).unwrap();
+
+    assert_eq!(
+        verify_terrain(&originals.terrain, &derived.terrain).unwrap(),
+        256 * 256
+    );
+    let blob = crate::docs::decode_blob(&derived.shapes).unwrap();
+
+    assert_eq!(blob.len(), 2);
+    for (key, original) in &originals.shapes {
+        let planes = verify_shape(original, &blob[key]).unwrap();
+
+        assert!(planes >= 6, "{key}: {planes} hull planes");
+    }
+    let ticks = 4000;
+    let wasm = sim_wasm();
+    let build = botzin_validator::docs::sha256_hex(&wasm);
+    let native = record(&originals, "iceland", &build, [2, 3], ticks).unwrap();
+    let browser = crate::record::record_wasm(&originals, "iceland", &wasm, [2, 3], ticks).unwrap();
+
+    for peer in 0..2 {
+        assert_eq!(native.hashes[peer].len(), ticks as usize);
+        assert_eq!(native.hashes[peer], browser.hashes[peer], "peer {peer}");
+    }
+    let docs = Documents {
+        content: &derived.content,
+        terrain: &derived.terrain,
+        shapes: &derived.shapes,
+    };
+    let module = WasmModule::compile(&wasm).unwrap();
+
+    for replay in native.replays.iter().chain(&browser.replays) {
+        assert!(
+            decode_replay(replay)
+                .unwrap()
+                .setup
+                .contains(r#""mapId":"iceland""#)
+        );
+        let verdict = validate(
+            &mut WasmEngine::instantiate(&module).unwrap(),
+            &derived.manifest,
+            &docs,
+            replay,
+        );
+        let Verdict::Valid(outcome) = verdict else {
+            panic!("{verdict}");
+        };
+
+        assert_eq!(outcome.ticks, ticks);
+        assert_eq!(
+            Some(&outcome.final_hash),
+            native.hashes.first().and_then(|hashes| hashes.last())
+        );
+    }
+    for replay in &native.replays {
+        let verdict = validate(
+            &mut NativeEngine::new(&build),
             &derived.manifest,
             &docs,
             replay,
