@@ -24,6 +24,7 @@ import {
 } from 'three/webgpu';
 
 import type { FlareDesc, SunDesc } from './map-environment.ts';
+import type { MissionWall } from './mission-area-wall.ts';
 import type { SceneLighting } from './scene-lighting.ts';
 
 import { fetchDevBytes, fetchDevText } from './dev-assets.ts';
@@ -36,6 +37,7 @@ import {
   WORLD_1_SCENERY
 } from './map-scenery.ts';
 import { placeStatic } from './match-statics.ts';
+import { createMissionWall, loadWallTexture } from './mission-area-wall.ts';
 import { movieMatrix } from './movie-pose.ts';
 import { convertNodeMaterials } from './node-materials.ts';
 import {
@@ -90,12 +92,15 @@ export type SceneObjectAssets = {
   readonly effects?: SceneEffects;
   readonly movie?: MoviePlayer;
   readonly outdoor?: SceneShape;
+  readonly wall?: { readonly map: Texture; readonly mission: MissionWall };
 };
 
 /** What a frame is drawn with: the camera and the drawing buffer's width (the flare's size depends on both). */
 export type SceneView = {
   readonly camera: PerspectiveCamera;
   readonly drawingWidth: number;
+  /** The control object's eye in scene axes; the mission wall measures from it (T-207), else from the camera. */
+  readonly eye?: undefined | { readonly x: number; readonly z: number };
 };
 
 /** `(x, y, z) -> (-x, z, y)` of the converter, and its own inverse: Torque shape axes and a converted shape's axes. */
@@ -184,6 +189,11 @@ export const createMatchSceneObjects = (
 ) => {
   const group = new Group();
   group.name = 'sceneObjects';
+  const wall =
+    assets.wall === undefined
+      ? undefined
+      : createMissionWall(assets.wall.mission, assets.wall.map);
+  if (wall !== undefined) group.add(wall.group);
 
   const blimp = new Group();
   const actorShape = scenery.movie?.actor.shape ?? '';
@@ -314,6 +324,11 @@ export const createMatchSceneObjects = (
    * them at its first draw).
    */
   const update = (clockSeconds: number, view?: SceneView) => {
+    if (view !== undefined) {
+      const eye = view.eye ?? view.camera.position;
+
+      wall?.update(eye.x, eye.z);
+    }
     origin ??= clockSeconds;
 
     const elapsed = held ?? clockSeconds - origin;
@@ -384,6 +399,7 @@ export const createMatchSceneObjects = (
 
   /** Frees the GPU resources of the clones and the effects and stops the clips; the assets belong to the loader. */
   const dispose = () => {
+    wall?.dispose();
     for (const mixer of mixers) {
       mixer.stopAllAction();
       mixer.uncacheRoot(mixer.getRoot());
@@ -580,6 +596,8 @@ const readMovieJson = (text: string, actorId: number) => {
 export type SceneObjectMap = {
   /** The mission's `fxSunLight`, or `undefined` when it has none (no flare is drawn). */
   readonly flare: FlareDesc | undefined;
+  /** The mission's `MissionArea` (`readMissionWall`); the wall is drawn only with a texture (bin:0x497cc0 needs `+0x70`). */
+  readonly missionWall?: MissionWall;
   /** The mission's `Movie` and `StaticShape`s (`sceneryOf`). */
   readonly scenery: SceneScenery;
   readonly sun: Pick<SunDesc, 'direction'>;
@@ -674,7 +692,18 @@ export const loadMatchSceneObjects = async (
   // Every static shape a map places is an `outdoorflash` (`sceneryOf` refuses another datablock), so one model serves all.
   const outdoorShape = map.scenery.shapes[0]?.shape;
   const loader = new GLTFLoader().setKTX2Loader(ktx);
-  const [blimp, outdoor, coronaMap, smokeMap] = await Promise.all([
+  // The mission area's `Texture` field (`base/data/textures/wire.png`) as the pack serves it (`/__dev/data/textures/*.webp`).
+  const wallPath = map.missionWall?.texture
+    .replace(/^base\//i, '')
+    .replace(/\.[^.]+$/, '.webp');
+  if (
+    wallPath !== undefined &&
+    wallPath !== '' &&
+    !/^data\/textures\/\w+\.webp$/i.test(wallPath)
+  ) {
+    return new SceneObjectsError(`unsupported MissionArea texture ${wallPath}`);
+  }
+  const [blimp, outdoor, coronaMap, smokeMap, wallMap] = await Promise.all([
     movie === undefined || sceneMovie === undefined
       ? undefined
       : loadShape(loader, shapeStem(sceneMovie.actor.shape), lighting),
@@ -692,7 +721,10 @@ export const loadMatchSceneObjects = async (
       : loadPackTexture(
           ktx,
           `/__dev/environment/${DIRIGIBLE_PARTICLE_TEXTURE.split('/').pop() ?? ''}.webp`
-        )
+        ),
+    wallPath === undefined || wallPath === ''
+      ? undefined
+      : loadWallTexture(`/__dev/${wallPath}`)
   ]);
   const objects = createMatchSceneObjects(
     {
@@ -721,7 +753,10 @@ export const loadMatchSceneObjects = async (
               pose: (elapsedMs: number) => movie.pose(elapsedMs)
             }
           }),
-      ...(outdoor === undefined ? {} : { outdoor })
+      ...(outdoor === undefined ? {} : { outdoor }),
+      ...(wallMap === undefined || map.missionWall === undefined
+        ? {}
+        : { wall: { map: wallMap, mission: map.missionWall } })
     },
     map.scenery
   );

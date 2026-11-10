@@ -240,6 +240,27 @@ distance rule (mute at the maximum distance, `alxUpdateMaxDistance`) applies. Th
 A browser needs a gesture before any sound; the loop starts at the first one, like the mission's emitters. This is checked by
 a unit test (`match-audio.test.ts`), not by ear.
 
+## MissionArea wall (T-207 investigation)
+
+Stock `MissionArea` is a `NetObject` with no `prepRenderImage` in either reference
+`vendor/Torque-Marble-Blast-Gold/engine/game/missionArea.{h,cc}` or
+`vendor/tge14/$HWNDPARENT/engine/game/missionArea.{h,cc}`. Botzin adds a separate world-render call:
+`bin:0x48320b` obtains the client MissionArea and calls `bin:0x497cc0` when it exists. The registration code at
+`bin:0x497730` registers `texture` (string at `0x7226b4`) at object offset `+0x6c`
+(`bin:0x4977a8..0x4977b7`); this field was omitted from T-207's initial hypothesis. REA/Ghidra 12.1.2 did not
+identify that registration function, so its empty xref results for these strings missed real instructions.
+`bin:0x4978b0` reads the texture string from the update, loads a nonempty client texture and stores its handle at
+`+0x70`. The renderer requires that handle and a valid camera (`bin:0x497cc0..0x497d26`).
+
+The assembly reads rectangle coordinates at `+0x4c..0x58` and vertical limits at `+0x64` and `+0x68`
+(`bin:0x497d2c..0x497d87`), emits four boundary quads with UVs from 0 to 32 (`bin:0x497e50` and following;
+float at `0x725680`), and draws each side only when its camera-axis distance is below 40, with white RGB and alpha
+`1 - distance / 40` (`bin:0x497deb..0x497e4a`; constants at `0x725688` and `0x725694`). It disables face culling,
+enables texturing and source-alpha / one-minus-source-alpha blending (`bin:0x497d5e..0x497de5`). The exact draw
+order is y-min, y-max, x-min, x-max; the quad is bottom-left, bottom-right, top-right, top-left with `bottom` at `+0x68` (v 32) and `hardCeiling` at `+0x64` (v 0); the texture is a `MeshTexture` (type 4 at `bin:0x4979ae`). Depth state and the flag at `0x9399b9` (zero at start) are not audited. Ported in `apps/game/src/renderer/mission-area-wall.ts` (T-207). Open: the original's wire lines sit about 2 units (6 texels) later than the port's on iceland (`work/t-207/frames/wall-zoom2-real.png`), cause unknown.
+The decompiled scripts contain `wire.png` assignments such as `base/data/missions/iceland.mis:15` and
+`world_1.mis:15`, but no script reader was found in the `wire`, `MissionArea`, `texture` and field-access search.
+
 ## Parity tests
 
 `apps/game/src/renderer/scene-objects.test.ts` (the class list: zero missing since attempt 2), `effects.test.ts` (the flare and smoke

@@ -69,6 +69,20 @@
       "objects": [
         {
           "children": [],
+          "class": "MissionArea",
+          "fields": {
+            "Area": "-176 -408 320 320",
+            "Texture": "base/data/textures/wire.png",
+            "bottom": "53",
+            "flightCeiling": "300",
+            "flightCeilingRange": "20",
+            "hardCeiling": "300",
+            "locked": "true"
+          },
+          "name": "MissionArea"
+        },
+        {
+          "children": [],
           "class": "Sky",
           "fields": {
             "SkySolidColor": "0.270000 0.320000 0.390000 1.000000",
@@ -513,6 +527,20 @@
     "world_1": {
       "datablocks": [],
       "objects": [
+        {
+          "children": [],
+          "class": "MissionArea",
+          "fields": {
+            "Area": "-232 -480 384 384",
+            "Texture": "base/data/textures/wire.png",
+            "bottom": "17",
+            "flightCeiling": "300",
+            "flightCeilingRange": "20",
+            "hardCeiling": "150",
+            "locked": "true"
+          },
+          "name": "MissionArea"
+        },
         {
           "children": [],
           "class": "Sky",

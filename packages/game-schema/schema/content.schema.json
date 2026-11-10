@@ -933,7 +933,7 @@
           }
         },
         "objects": {
-          "description": "The mission's objects other than the simulation's (`TerrainBlock`, `MissionArea`, `SpawnSphere`, kill\n`Trigger`, `TSStatic`) and the `SimGroup` wrappers, in file order; `Sky`, `Sun`, `fxSunLight`, `WaterBlock`,\n`fxFoliageReplicator`, `Precipitation`, `Movie`, `StaticShape` and `AudioEmitter` among them.",
+          "description": "The mission's renderer and audio objects in file order, including `MissionArea` for its texture, plus `Sky`,\n`Sun`, `fxSunLight`, `WaterBlock`, `fxFoliageReplicator`, `Precipitation`, `Movie`, `StaticShape` and `AudioEmitter`.",
           "type": "array",
           "items": {
             "$ref": "#/$defs/MissionObject"

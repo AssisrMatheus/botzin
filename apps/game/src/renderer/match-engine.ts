@@ -130,6 +130,7 @@ import { sceneryOf } from './map-scenery.ts';
 import { loadBotModel, loadItemModel, loadWeaponModel } from './match-model.ts';
 import { loadMatchSceneObjects } from './match-scene-objects.ts';
 import { loadMatchStatics } from './match-statics.ts';
+import { readMissionWall } from './mission-area-wall.ts';
 import {
   plateFields,
   plateFieldsInto,
@@ -513,8 +514,14 @@ export const createMatchEngine = async ({
     }
     precipitation.push(createPrecipitation(rule, dropTexture));
   }
+  // The mission area's wall (T-207, `bin:0x497cc0`): the selected map's `MissionArea`, not a fixed map's.
+  const missionWall = readMissionWall(content, map);
+  if (missionWall instanceof Error) {
+    return fail(new MatchStartError(missionWall.message));
+  }
   const sceneObjects = await loadMatchSceneObjects(ktx, lighting, {
     flare: mapEnvironment.flare,
+    ...(missionWall === undefined ? {} : { missionWall }),
     scenery,
     sun: mapEnvironment.sun,
     visibleDistance: mapEnvironment.sky.visibleDistance
@@ -1718,9 +1725,32 @@ export const createMatchEngine = async ({
   };
 
   /** The camera and drawing width the scene objects' sun flare is sized from (`dglGetPixelScale`, T-110). */
-  const flareView = { camera, drawingWidth: 0 };
+  const flareView: {
+    camera: typeof camera;
+    drawingWidth: number;
+    eye: undefined | Vector3;
+  } = {
+    camera,
+    drawingWidth: 0,
+    eye: undefined
+  };
+  /** The control object's eye in scene axes, refilled each frame for the mission wall (T-207). */
+  const controlEye = new Vector3();
   /** {@link flareView} refilled for this frame (T-158: one object for the match). */
-  const sceneView = () => {
+  const sceneView = (snapshot: RenderSnapshot) => {
+    // The mission wall measures from the control object's eye (`bin:0x4085f3`: `getCameraTransform` with no `pos`), not
+    // from the render camera. The control object is the followed bot; with none (a projectile or point camera) the
+    // wall falls back to the camera (`HYPOTHESIS`: a projectile's eye is its own position).
+    const holder = holderOf(snapshot.camera.follow ?? -1);
+
+    if (holder === undefined) {
+      flareView.eye = undefined;
+    } else {
+      holder.updateMatrixWorld(true);
+      (holder.getObjectByName('Eye') ?? holder).getWorldPosition(controlEye);
+      flareView.eye = controlEye;
+    }
+
     flareView.drawingWidth = Math.round(
       viewport.deviceWidth *
         Math.min(1, presentation.maxRenderDpr / viewport.dpr)
@@ -1753,7 +1783,7 @@ export const createMatchEngine = async ({
         ? (DETAIL_VIEWPORT_WIDTH * viewport.deviceHeight) / viewport.deviceWidth
         : 600;
     statics.update(camera, DETAIL_VIEWPORT_WIDTH, detailHeight);
-    sceneObjects.update(clockSeconds, sceneView());
+    sceneObjects.update(clockSeconds, sceneView(snapshot));
     environment.follow(camera.position, clockSeconds);
     // The drops advance by the frame's time around this frame's eye, in the sky's wind (T-196).
     const { windDirection, windSpeed } = snapshot.hud;
@@ -2551,7 +2581,7 @@ export const createMatchEngine = async ({
         place(latest);
         frameCamera(latest);
         // The blimp and the panels' clips are functions of the clock too (T-110), so the same clock gives the same frame.
-        sceneObjects.update(clockSeconds, sceneView());
+        sceneObjects.update(clockSeconds, sceneView(latest));
         environment.follow(camera.position, clockSeconds);
         syncUnderwaterFilter();
         labels.update(camera, viewport.deviceHeight);

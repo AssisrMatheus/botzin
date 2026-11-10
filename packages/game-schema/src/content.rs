@@ -579,9 +579,8 @@ pub struct TsStatic {
 #[derive(Clone, Debug, Deserialize, JsonSchema, PartialEq, Serialize)]
 #[serde(deny_unknown_fields, rename_all = "camelCase")]
 pub struct MapEnvironment {
-    /// The mission's objects other than the simulation's (`TerrainBlock`, `MissionArea`, `SpawnSphere`, kill
-    /// `Trigger`, `TSStatic`) and the `SimGroup` wrappers, in file order; `Sky`, `Sun`, `fxSunLight`, `WaterBlock`,
-    /// `fxFoliageReplicator`, `Precipitation`, `Movie`, `StaticShape` and `AudioEmitter` among them.
+    /// The mission's renderer and audio objects in file order, including `MissionArea` for its texture, plus `Sky`,
+    /// `Sun`, `fxSunLight`, `WaterBlock`, `fxFoliageReplicator`, `Precipitation`, `Movie`, `StaticShape` and `AudioEmitter`.
     pub objects: Vec<MissionObject>,
     /// The datablocks the objects' `dataBlock` fields name and the shell draws from (`PrecipitationData`).
     pub datablocks: Vec<MissionObject>,

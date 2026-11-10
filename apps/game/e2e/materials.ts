@@ -114,7 +114,11 @@ const ENVIRONMENT_OWNERS = [
   'splash',
   // T-156 (orchestrator-approved, 2026-11-08): the trajectory aid, drawn by the HUD control `GuiTrajectoryHud`
   // (`bin:0x4e7830`), not a world object; one instanced node material with its own TSL graph.
-  'trajectoryAid'
+  'trajectoryAid',
+  // T-207 (orchestrator-approved, 2026-11-10): the mission-area wire wall, drawn by `bin:0x497cc0` from the world-render
+  // hook `bin:0x48320b` with no GL_FOG call (the binary's only `glEnable(GL_FOG)` sites, `0x504785` and `0x597a47`, are
+  // each paired with a disable); one mesh with its own TSL graph. T-210 reads the fog state at that draw to confirm.
+  'missionAreaWall'
 ];
 
 /** Entries that break the rule: not a node material, or a colour that is not a TSL node. */

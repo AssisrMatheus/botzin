@@ -1,10 +1,11 @@
 //! A map's environment: the mission objects the renderer and the audio read (T-190).
 //!
-//! The simulation's objects (`MissionArea`, `TerrainBlock`, `SpawnSphere`, kill `Trigger`, `TSStatic`) are typed in
+//! The simulation's objects (`TerrainBlock`, `SpawnSphere`, kill `Trigger`, `TSStatic`) are typed in
 //! [`crate::mission`]. Everything else the mission places is kept here with its fields as written, each with the
 //! line it was read at, so a second map adds data and no code: `Sky`, `Sun`, `fxSunLight`, `WaterBlock`,
 //! `fxFoliageReplicator`, `Precipitation`, `Movie` (with its `MoviePivot` and `Actor`), `StaticShape` and
-//! `AudioEmitter`. The datablocks of `Precipitation` objects come from `base/server/environment.cs`.
+//! `AudioEmitter`. `MissionArea` is also kept here for its renderer texture. The datablocks of `Precipitation`
+//! objects come from `base/server/environment.cs`.
 
 use std::collections::BTreeMap;
 
@@ -15,10 +16,9 @@ use crate::block::{Block, Datablocks, parse};
 use crate::error::ImportError;
 
 /// Classes the simulation's content already holds (see [`crate::mission`]) and the wrappers around them.
-const SIMULATION_CLASSES: [&str; 7] = [
+const SIMULATION_CLASSES: [&str; 6] = [
     "SimGroup",
     "ScriptObject",
-    "MissionArea",
     "TerrainBlock",
     "SpawnSphere",
     "Trigger",

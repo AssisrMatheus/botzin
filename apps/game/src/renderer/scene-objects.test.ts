@@ -90,11 +90,7 @@ const COVERAGE = {
   },
   fxFoliageReplicator: { module: 'foliage.ts', port: 'foliage' },
   fxSunLight: { module: 'sun-flare.ts', port: 'sun flare' },
-  MissionArea: {
-    evidence:
-      'stock `MissionArea` has no `prepRenderImage` (`vendor/tge14/$HWNDPARENT/engine/game/missionArea.cc`)',
-    port: 'not drawn'
-  },
+  MissionArea: { module: 'mission-area-wall.ts', port: 'wall' },
   Movie: { module: 'match-scene-objects.ts', port: 'scene object' },
   MoviePivot: { module: 'match-scene-objects.ts', port: 'pivot of the movie' },
   ScriptObject: {
