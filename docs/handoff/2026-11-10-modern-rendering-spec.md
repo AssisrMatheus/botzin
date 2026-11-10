@@ -57,6 +57,20 @@ touching Classic. Docs only: no code file was changed.
   the mission wind or the per-turn gameplay wind; cloud shadows before or after M-02; the sky under the clouds (ADR).
   Implementation tasks for water and clouds are not filed.
 
+## Then: time of day, weather, sky
+
+- `modern-rendering/time-of-day-weather.md` (with `research/time-of-day-weather.md`): sun and weather live in the
+  sim's match state as an optional `sky` field (absent = the mission's own sun; hashes unchanged when absent); no
+  clock; a debug `SetSky` command re-runs every sun-dependent bake once through one registry. Colours anchored to the
+  mission's `Sun.color`, `Sun.ambient` and fog. Each map's own weather; lightning follows T-203's strikes, plus
+  in-cloud flashes; fog and volumetrics seeded from each map's fog volumes and lit by flashes.
+- ADR 0025 chooses `@pmndrs/sky` 0.6.0, accepted with conditions R1 to R9 by an independent `re-architect` review
+  (the library's CPU transmittance is not exported; its PMREM runs at load; no library light enters the scene).
+- New tasks: T-203 (Classic lightning strikes), T-204 (Classic height fog: seven maps have live fog volumes the
+  Classic haze ignores today).
+- Open: whether T-203's strikes affect the game. Classic vs Modern fairness for non-mission skies is deferred by
+  the owner.
+
 ## Host
 
 RenderDoc replays ran one at a time under `work/.heavy.lock` and a 16 GB `systemd-run` cap (2.5 to 5 min, 6 to 9 GB
