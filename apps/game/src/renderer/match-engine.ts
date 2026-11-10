@@ -50,6 +50,7 @@ import {
   type CameraPose,
   createCameraDirector,
   createCameraRig,
+  createModeReadout,
   orbitPose,
   type RayCast,
   thirdPersonPose,
@@ -902,6 +903,8 @@ export const createMatchEngine = async ({
     pitch: 0,
     start: { elevation: 0, yaw: 0 }
   };
+  /** The mode with the turn of the snapshot it was computed from, read as one (T-188). */
+  const modeReadout = createModeReadout();
 
   /** A networked client that does not hold the turn: its camera orbits the acting bot (T-178). */
   const waitingClient = (snapshot: RenderSnapshot) =>
@@ -939,6 +942,9 @@ export const createMatchEngine = async ({
     );
 
     rigState.mode = mode;
+    // Recorded with the mode so a readout never pairs it with a newer snapshot's turn (T-188: `received` replaces
+    // `latest` between draws).
+    modeReadout.record(mode, snapshot.hud.phase, snapshot.hud.turnClient);
 
     if (mode === 'bot') {
       rigState.id = id;
@@ -2416,10 +2422,10 @@ export const createMatchEngine = async ({
             Math.PI,
           marker: DEV_CAMERA_MARKER,
           /** The camera director's mode of the latest snapshot (T-178). */
-          mode: rigState.mode,
+          mode: modeReadout.mode(),
           /** The turn phase of the snapshot `mode` was computed from (the drawn one; `match.snapshot()` is a tick ahead). */
-          modePhase: latest?.hud.phase ?? null,
-          modeTurnClient: latest?.hud.turnClient ?? null,
+          modePhase: modeReadout.phase(),
+          modeTurnClient: modeReadout.turnClient(),
           positionScene: camera.position.toArray(),
           positionTorque: sceneToTorque([
             camera.position.x,

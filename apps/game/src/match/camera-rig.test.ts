@@ -6,6 +6,7 @@ import {
   type CameraPose,
   createCameraDirector,
   createCameraRig,
+  createModeReadout,
   LOOK_LIMIT,
   MAX_FREELOOK,
   orbitPose,
@@ -548,5 +549,40 @@ describe('a waiting client (T-178, docs/research/waiting-player.md)', () => {
     });
     expect([rig.headYaw(1), rig.eyeElevation(1)]).toEqual(head);
     expect(rig.orbit.yaw).toBeCloseTo(-0.2);
+  });
+});
+
+describe('the mode readout across a turn hand-over (T-188)', () => {
+  test('mode, phase and turn client come from the same snapshot until the rig reads the next one', () => {
+    const director = createCameraDirector();
+    const readout = createModeReadout();
+    // The snapshot the rig reads each tick: [phase, turn client]; `latest` may already hold a newer one between draws.
+    /** One rig read of a snapshot. */
+    const read = (phase: string, turnClient: number) => {
+      readout.record(
+        director.update(-1, phase, -1, turnClient !== 0),
+        phase,
+        turnClient
+      );
+    };
+
+    read('flying', 1);
+    expect([readout.mode(), readout.phase(), readout.turnClient()]).toEqual([
+      'botOrbit',
+      'flying',
+      1
+    ]);
+    // Client 0 (the local one) gets the turn: the newer snapshot is not in the readout until it is read.
+    expect([readout.mode(), readout.phase(), readout.turnClient()]).toEqual([
+      'botOrbit',
+      'flying',
+      1
+    ]);
+    read('starting', 0);
+    expect([readout.mode(), readout.phase(), readout.turnClient()]).toEqual([
+      'bot',
+      'starting',
+      0
+    ]);
   });
 });

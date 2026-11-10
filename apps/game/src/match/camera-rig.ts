@@ -302,6 +302,36 @@ export const createCameraDirector = () => {
   };
 };
 
+/**
+ * The director's mode together with the turn phase and turn client of the snapshot it was computed from (T-188). The
+ * readout of one is never paired with another snapshot's turn: `latest` can move between draws (a peer's message), the
+ * mode only moves when the rig reads a snapshot.
+ */
+export const createModeReadout = () => {
+  let mode: CameraMode = 'bot';
+  let phase: null | string = null;
+  let turnClient: null | number = null;
+
+  return {
+    /** The mode of the last recorded snapshot. */
+    mode: () => mode,
+    /** The turn phase of the last recorded snapshot. */
+    phase: () => phase,
+    /** Records the mode computed from a snapshot with that snapshot's turn phase and client. */
+    record: (
+      next: CameraMode,
+      nextPhase: null | string,
+      nextTurnClient: null | number
+    ) => {
+      mode = next;
+      phase = nextPhase;
+      turnClient = nextTurnClient;
+    },
+    /** The turn client of the last recorded snapshot. */
+    turnClient: () => turnClient
+  };
+};
+
 /** Creates the camera state: the head, the orbit angles and the third-person fraction. */
 export const createCameraRig = (params: CameraParams) => {
   // The head, in the port's signs: `headYaw` counter-clockwise from the body, `elevation` up (`Player+0x83c`, `+0x840`).
