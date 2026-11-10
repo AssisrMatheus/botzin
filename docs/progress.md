@@ -68,9 +68,8 @@ _Last updated: 2026-11-09_
 
 ## Running
 
-| Task  | Worker                                   | Started    |
-| ----- | ---------------------------------------- | ---------- |
-| T-189 | re-analyst (Sonnet), map data and assets | 2026-11-09 |
+| Task | Worker | Started |
+| ---- | ------ | ------- |
 
 ## Milestones
 
