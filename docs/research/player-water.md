@@ -1,6 +1,6 @@
 # A bot in water, and the camera under it (T-184)
 
-> **Status:** Built (the bot's emitters and the underwater camera; the water sounds are not ported; the underwater filter's colour is unconfirmed in the binary)
+> **Status:** Built (the bot's emitters, its water sounds (T-187) and the underwater camera; the underwater filter's colour is unconfirmed in the binary)
 
 What the original draws when a bot enters, cuts or sits in water, and what it draws when the camera is under the surface.
 Scripts are `work/scripts/decompiled/base/server/`; `bin:` is `botzin.patch.exe` (SHA-256 `18a1eb2e...e46b`, Ghidra 12.1.2, a copy under
@@ -43,7 +43,46 @@ stock**: velocity through the vtable `+0xe8`, `>= PlayerData+0xbf4` and `isMount
 - Tests: `player-water.test.ts` (every value equals the script; entering fast, slowly, level, already wet; once per tick; bubbles last 0.4 s; foam
   `trunc(speed * 300 * dt)` and the epsilon; emission at the interpolated position), `splash.test.ts`.
 - The sim is unchanged: it models no water for a bot (`player_move.rs:108`), and nothing here changes sim state.
-- Not ported: the `ImpactWater*` sounds, `ExitWater`, `MoveBubbles` and `WaterBreath` loops, and the foot sounds (T-185).
+- The water sounds are ported since T-187 (below); `splashesInto` is `updateSplash`'s test, shared with them.
+
+## Sounds (T-187)
+
+Every slot below was read in the binary's `PlayerData` field table (the `addField` pushes at `bin:0x49f0e6..0x49f3e7`: offset,
+type `0x21` for an `AudioProfile` pointer, name string): `FootSoftSound` `+0x3d0` .. `FootSnowSound` `+0x3dc`, `FootShallowSound` `+0x3e0`,
+`FootWadingSound` `+0x3e4`, `FootUnderwaterSound` `+0x3e8`, `FootBubblesSound` `+0x3ec`, `movingBubblesSound` `+0x3f0`, `waterBreathSound` `+0x3f4`,
+`impactWaterEasy` `+0x408`, `impactWaterMedium` `+0x40c`, `impactWaterHard` `+0x410`, `exitingWater` `+0x414`; the F32 fields
+`mediumSplashSoundVelocity` `+0xc08`, `hardSplashSoundVelocity` `+0xc0c`, `exitSplashSoundVelocity` `+0xc10`, `footstepSplashHeight` `+0xc14`. The layout is
+stock's `PlayerData::Sounds` (18 slots, `player.h:101-121`). The constructor zeroes the 18 slots (`bin:0x4a8ccc` `xor eax, eax`, then stores to
+`+0x3d0..+0x414`), and `alxPlay` (`bin:0x658aa0`) returns 0 for a null profile (stock `audio.cc:926`).
+
+| Rule                                      | Binary                                 | What                                                                                                                                                                                                                                                                                                                                                          |
+| ----------------------------------------- | -------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `playFootstepSound` (`player.cc:3988`)    | `bin:0x4a2a20`, equals stock           | coverage (`this+0x69c`) 0: the surface's slot (`+0x3d4` for an unknown one); `< footstepSplashHeight`: shallow; `< 1`: wading; else a left step plays underwater and bubbles, a right step nothing                                                                                                                                                            |
+| `createSplash` (`:4235`)                  | `bin:0x4a8730` (T-184)                 | `>= hardSplashSoundVelocity`: hard, `>= medium`: medium, else easy                                                                                                                                                                                                                                                                                            |
+| `updateMove`, ghost branch (`:1670-1679`) | `bin:0x4ad76f..0x4ad7f7`, equals stock | `inLiquid` (`this+0x8e0`) once coverage `>= 1`; under `0.8` (`bin:0x7278b8`, a double) it clears and plays `exitingWater` when the speed `>= exitSplashSoundVelocity` and not mounted (`this+0x6d0`)                                                                                                                                                          |
+| `updateWaterSounds` (`:4150`)             | `bin:0x4a2c10`, equals stock           | coverage `>= 1` and `Enabled` (`this+0x6f4 == 0`): the bubble loop while the speed `> 1` (`bin:0x71c5ac`), the breath loop always (handles `this+0x894`, `+0x898`); else both stop                                                                                                                                                                            |
+| `advanceTime` (`:1195`)                   | `bin:0x4b0b30`                         | order: `Parent::advanceTime`, `updateActionThread` (vtable `+0x1e0`), `updateAnimation`, `updateSplash` (`0x40d148` -> `0x4b0970`), a call stock 1.4 has not here (`0x40e0a7` -> `0x4afbb0`; `HYPOTHESIS`: the damage emitters, it reads `PlayerData+0xc40..0xc70`), `updateFroth` (`0x405eb1` -> `0x4ac3b0`), `updateWaterSounds` (`0x405943` -> `0x4a2c10`) |
+
+**Data.** `DefaultShape` assigns only the foot slots: `FootLightShallowSplashSound`, `FootLightWadingSound` (both `footfall.ogg`, `AudioClose3d`, like the
+dry `FootLightHardSound`) and `FootLightUnderwaterSound` (`footfall.ogg`, `AudioClosest3d` 5 / 15) (`player.cs:151-165`, `:665-667`), with
+`footstepSplashHeight 0.35` (`:660`) and the velocities 10, 20, 5 (`:646-648`). No script assigns `impactWaterEasy/Medium/Hard`, `exitingWater`,
+`movingBubblesSound`, `waterBreathSound` or `FootBubblesSound` (`water-sounds.test.ts` scans every decompiled `.cs`); the profiles
+`ImpactLightWater*Sound`, `ExitingWaterLightSound`, `PlayerMoveBubblesSound`, `WaterBreathMaleSound` and `FootLightBubblesSound` are declared
+(`replaceme.ogg`) and never named. **So the original plays no splash, exit, bubble or breath sound for a bot**, and a step under water differs from a
+dry one only when fully covered (left foot only, `AudioClosest3d`). The G2 shapes set every foot slot to `FootSoundDefault_G2` (`:833-839`); none is in
+the content.
+
+**On `world_1`.** The surface (43.2075) is 0.1448 above the kill volume's top, so a living bot's coverage stays under `0.1448 / 1.532` = 0.095
+(`research/sim-core.md`): its wet steps are shallow (the same file and description as dry). Only another mission's water can give the other cases.
+
+**Port.** `apps/game/src/audio/water-sounds.ts`: `SHAPE_SOUNDS` (the slots per datablock, `null` where unassigned), `waterCoverage` (`waterFind`),
+`footstepProfiles`, `impactWaterProfile`, and `createWaterSounds` (per tick, per bot: the exit test with the last tick's coverage, the new
+coverage, the step, the splash (`splashesInto`), the loops). `match-audio.ts` runs it every tick after the foot-trigger bookkeeping and plays its
+one-shots at the bot; a loop follows the bot (`trackLoop` with a `stop` flag). The velocity is the tick's displacement (`HYPOTHESIS`, as above);
+a bot is never mounted; a removed bot's loops stop (`HYPOTHESIS`: stock `Player` does not stop them on removal; no slot is assigned, so nothing
+hears it). Tests: `water-sounds.test.ts` (values against `player.cs`; coverage; the step, splash, exit and loop rules, with the original's table
+and with a table that assigns every slot), `match-audio.test.ts` (an underwater left step at `AudioClosest3d`, a loop started and stopped,
+nothing under water with the original's slots).
 
 ## The camera under the water
 

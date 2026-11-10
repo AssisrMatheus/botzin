@@ -129,6 +129,21 @@ export const PROFILES = {
     description: 'AudioClose3d',
     file: 'player/footfall.ogg'
   },
+  FootLightShallowSplashSound: {
+    cite: 'script:base/server/player.cs:151-155 (footfall.ogg, AudioClose3d), `FootShallowSound` of `DefaultShape` (:665); a step with water coverage under `footstepSplashHeight` (T-187, `water-sounds.ts`)',
+    description: 'AudioClose3d',
+    file: 'player/footfall.ogg'
+  },
+  FootLightUnderwaterSound: {
+    cite: 'script:base/server/player.cs:161-165 (footfall.ogg, AudioClosest3d), `FootUnderwaterSound` of `DefaultShape` (:667); a left step fully under water (T-187, `water-sounds.ts`)',
+    description: 'AudioClosest3d',
+    file: 'player/footfall.ogg'
+  },
+  FootLightWadingSound: {
+    cite: 'script:base/server/player.cs:156-160 (footfall.ogg, AudioClose3d), `FootWadingSound` of `DefaultShape` (:666); a step with water coverage from `footstepSplashHeight` to under 1 (T-187, `water-sounds.ts`)',
+    description: 'AudioClose3d',
+    file: 'player/footfall.ogg'
+  },
   PlayerExplosionSound: {
     cite: 'script:base/server/player.cs:111-115',
     description: 'AudioClose3d',
@@ -312,9 +327,9 @@ export const FIXED_EVENT_SOUNDS = {
  * `footsteps.ts`). `Player::playFootstepSound` plays `FootHardSound` at the player's transform when there is no water
  * and the surface has no material sound (`tge:game/player.cc:3988-4010`; no `MaterialPropertyMap` exists in the scripts, so
  * `mMPMIndex` stays -1 and `sound` stays -1, `player.cc:2092-2105`). `HYPOTHESIS`: the ray to the ground (2 m, terrain,
- * interior, vehicle) always hits while the thread plays a move sequence, since the sim only picks one with ground contact;
- * the fully submerged variant (left foot only, `AudioClosest3d`) needs the bot's water coverage, which the snapshot does
- * not carry, so it is not ported (every other water depth plays the same `footfall.ogg` as `AudioClose3d`).
+ * interior, vehicle) always hits while the thread plays a move sequence, since the sim only picks one with ground contact.
+ * This is the dry step; a bot in water steps with the shallow, wading or underwater profile (T-187, `water-sounds.ts`
+ * `footstepProfiles`).
  */
 export const FOOTSTEP_CUE = {
   anchor: 'bot',

@@ -52,7 +52,42 @@ export const PLAYER_WATER = {
 const BUBBLE = 2;
 
 /** A tick, in seconds (`TickMs`). */
-const TICK_SECONDS = 0.032;
+export const TICK_SECONDS = 0.032;
+
+/**
+ * `updateSplash`'s test (`player.cc:4082`, `bin:0x4b0970`): whether a bot that moved from `last` to `current` at
+ * `velocity` (length `speed`) splashes into the water, and where (the surface point, written into `crossing`). The
+ * bot's water sounds (T-187, `audio/water-sounds.ts`) take `createSplash`'s sound from the same decision.
+ */
+export const splashesInto = (
+  water: WaterVolume,
+  last: Readonly<Vector>,
+  current: Readonly<Vector>,
+  velocity: Readonly<Vector>,
+  speed: number,
+  crossing: Vector
+) => {
+  if (
+    speed < PLAYER_WATER.splashVelocity ||
+    (current[0] === last[0] && current[1] === last[1] && current[2] === last[2])
+  ) {
+    return false;
+  }
+
+  if (
+    !water.contains(current[0], current[1], current[2]) ||
+    water.contains(last[0], last[1], last[2])
+  ) {
+    return false;
+  }
+
+  // `mDot(norm, (0, 0, -1)) < splashAngle / 360` returns: the bot must be moving down at a good pace.
+  if (-velocity[2] / speed < PLAYER_WATER.splashAngle / 360) {
+    return false;
+  }
+
+  return water.surfaceCrossing(last, current, crossing);
+};
 
 /** The bot datablocks' `boundingBox` height, `collidingWithWater`'s ray length (`script:base/server/player.cs:757`). */
 export const BOT_HEIGHT: Readonly<Record<string, number>> = {
@@ -115,30 +150,16 @@ export const createPlayerWater = ({
 
   /** `updateSplash`. */
   const updateSplash = (state: BotWater, current: Vector, speed: number) => {
-    const last = state.lastPosition;
-
     if (
-      speed < PLAYER_WATER.splashVelocity ||
-      (current[0] === last[0] &&
-        current[1] === last[1] &&
-        current[2] === last[2])
+      splashesInto(
+        water,
+        state.lastPosition,
+        current,
+        velocity,
+        speed,
+        crossing
+      )
     ) {
-      return;
-    }
-
-    if (
-      !water.contains(current[0], current[1], current[2]) ||
-      water.contains(last[0], last[1], last[2])
-    ) {
-      return;
-    }
-
-    // `mDot(norm, (0, 0, -1)) < splashAngle / 360` returns: the bot must be moving down at a good pace.
-    if (-velocity[2] / speed < PLAYER_WATER.splashAngle / 360) {
-      return;
-    }
-
-    if (water.surfaceCrossing(last, current, crossing)) {
       hooks.splash(crossing);
       state.bubbleTime = 0;
     }

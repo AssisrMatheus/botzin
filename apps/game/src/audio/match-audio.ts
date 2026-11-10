@@ -9,22 +9,30 @@
 // The mission's ambient `AudioEmitter` loops and its music track (T-080, `ambient-table.ts`) start at the same moment:
 // the emitters at once, the music after the original's 3 s `schedule` counted from the player's creation. A 3D emitter is
 // kept so every tick can silence it at or beyond its maximum distance, as `alxUpdateMaxDistance` does.
-import type { Vec3 } from '@botzin/snapshot/types';
+import type { EntityView, Vec3 } from '@botzin/snapshot/types';
 
 import { createLogger } from '@botzin/log/logger';
 
+import type { WaterVolume } from '../effects/water-volume.ts';
 import type { TickReport } from '../match/match-driver.ts';
 import type { MissionName } from './ambient-table.ts';
 import type { Cue, Description } from './audio-table.ts';
 import type { Listener } from './listener.ts';
+import type {
+  LoopSlot,
+  PlayerSoundSlots,
+  ProfileName,
+  WaterSoundSink
+} from './water-sounds.ts';
 
+import { createWaterVolume } from '../effects/water-volume.ts';
 import { toScene } from '../match/interpolation.ts';
+import { WORLD_1_WATER } from '../renderer/world-environment.ts';
 import { EMITTER_PROFILES, MISSIONS } from './ambient-table.ts';
 import {
   CHANNEL_VOLUME,
   cuesFor,
   DESCRIPTIONS,
-  FOOTSTEP_CUE,
   MASTER_VOLUME,
   PROFILES
 } from './audio-table.ts';
@@ -35,6 +43,7 @@ import {
   listenerOf,
   ORIGIN_LISTENER
 } from './listener.ts';
+import { createWaterSounds } from './water-sounds.ts';
 
 const log = createLogger().scope('audio');
 
@@ -67,6 +76,8 @@ export type TrackedLoop = {
   /** Where the source is now, in Torque coordinates; `undefined` while it has no place. */
   readonly position: () => undefined | Vec3;
   readonly profile: keyof typeof PROFILES;
+  /** Set to stop the loop (`alxStop`); a loop stopped before its file decodes never starts. */
+  readonly stop?: { stopped: boolean };
 };
 
 /** Creates the match's sound player. */
@@ -76,7 +87,9 @@ export const createMatchAudio = ({
   fetchSound = fetchBytes,
   mission = 'world_1',
   now = () => performance.now(),
-  target = globalThis
+  shapeSounds,
+  target = globalThis,
+  water = mission === 'world_1' ? createWaterVolume(WORLD_1_WATER) : null
 }: {
   readonly baseUrl?: string;
   /** The AudioContext factory; the browser's by default. */
@@ -86,8 +99,12 @@ export const createMatchAudio = ({
   readonly mission?: MissionName | null;
   /** A millisecond clock, for the music's 3 s delay. */
   readonly now?: () => number;
+  /** The bot datablocks' sound slots (`water-sounds.ts` `SHAPE_SOUNDS` by default). */
+  readonly shapeSounds?: Readonly<Record<string, PlayerSoundSlots>>;
   /** Where the unlocking gestures are heard. */
   readonly target?: EventTarget;
+  /** The mission's water block for the bots' water sounds (T-187); `world_1`'s river by default, `null` for none. */
+  readonly water?: null | WaterVolume;
 } = {}) => {
   const buffers = new Map<string, Promise<AudioBuffer | Error>>();
   let context: AudioContext | undefined;
@@ -96,6 +113,14 @@ export const createMatchAudio = ({
   const created = now();
   /** The foot triggers of every bot's action thread (T-142). */
   const footsteps = createFootstepTracker();
+  /** The water rules of every bot: the footstep's profile, splash, exit and the underwater loops (T-187). */
+  const waterSounds = createWaterSounds(
+    shapeSounds === undefined ? { water } : { shapeSounds, water }
+  );
+  /** The bots' running loops (`mMoveBubbleHandle`, `mWaterBreathHandle`), by `<id>:<slot>`. */
+  const botLoops = new Map<string, { stopped: boolean }>();
+  /** The bots of the latest snapshot, for the loops that follow them. */
+  const seen = new Map<number, EntityView>();
   const missionAudio = mission === null ? undefined : MISSIONS[mission];
   /** The 3D emitters' gain nodes, for the per-tick silencing beyond the maximum distance. */
   const loops: {
@@ -111,6 +136,8 @@ export const createMatchAudio = ({
     readonly maxDistance: number;
     readonly panner: PannerNode;
     readonly position: () => undefined | Vec3;
+    readonly source: AudioBufferSourceNode;
+    readonly stop: TrackedLoop['stop'];
     readonly volume: number;
   }[] = [];
   /** Moving loops asked for before the first gesture created the context. */
@@ -221,18 +248,20 @@ export const createMatchAudio = ({
     source.start(audio.currentTime + delayMs / 1000);
   };
 
-  /** Plays one cue, once its buffer is decoded. */
-  const play = (audio: AudioContext, cue: Cue, position: undefined | Vec3) => {
-    void load(PROFILES[cue.profile].file, audio).then((buffer) => {
+  /** Plays one profile, once its buffer is decoded, `delayMs` from now. */
+  const playProfile = (
+    audio: AudioContext,
+    profile: ProfileName,
+    delayMs: number,
+    position: undefined | Vec3
+  ) => {
+    void load(PROFILES[profile].file, audio).then((buffer) => {
       if (disposed) {
         return;
       }
 
       if (buffer instanceof Error) {
-        log.warn('sound not played', {
-          message: buffer.message,
-          profile: cue.profile
-        });
+        log.warn('sound not played', { message: buffer.message, profile });
 
         return;
       }
@@ -240,11 +269,16 @@ export const createMatchAudio = ({
       start(
         audio,
         buffer,
-        DESCRIPTIONS[PROFILES[cue.profile].description],
-        cue.delayMs,
+        DESCRIPTIONS[PROFILES[profile].description],
+        delayMs,
         position
       );
     });
+  };
+
+  /** Plays one cue, once its buffer is decoded. */
+  const play = (audio: AudioContext, cue: Cue, position: undefined | Vec3) => {
+    playProfile(audio, cue.profile, cue.delayMs, position);
   };
 
   /** Starts a mission sound (an emitter's loop or the music) once its file is decoded; a failure is logged. */
@@ -290,7 +324,7 @@ export const createMatchAudio = ({
         return;
       }
 
-      if (!description.positional) {
+      if (!description.positional || loop.stop?.stopped === true) {
         return;
       }
 
@@ -322,6 +356,8 @@ export const createMatchAudio = ({
         maxDistance: description.maxDistance,
         panner,
         position: loop.position,
+        source,
+        stop: loop.stop,
         volume
       });
       source.start(audio.currentTime + loop.delayMs / 1000);
@@ -385,18 +421,61 @@ export const createMatchAudio = ({
     target.addEventListener(name, unlock);
   }
 
+  /** Where the bots' footsteps and water sounds go: heard only once the context exists. */
+  const sink: WaterSoundSink = {
+    /** A one-shot sound at the bot. */
+    play: (profile, bot) => {
+      if (context !== undefined) {
+        playProfile(context, profile, 0, bot.curr.position);
+      }
+    },
+    /** A loop that follows the bot until stopped. */
+    startLoop: (botId, slot, profile) => {
+      const stop = { stopped: false };
+
+      botLoops.set(`${String(botId)}:${slot}`, stop);
+      trackLoop({
+        delayMs: 0,
+        /** The bot's place in the latest snapshot (`alxSourceMatrixF` every frame). */
+        position: () => seen.get(botId)?.curr.position,
+        profile,
+        stop
+      });
+    },
+    /** `alxStop` of the bot's loop. */
+    stopLoop: (botId, slot: LoopSlot) => {
+      const key = `${String(botId)}:${slot}`;
+      const stop = botLoops.get(key);
+
+      if (stop !== undefined) {
+        stop.stopped = true;
+        botLoops.delete(key);
+      }
+    }
+  };
+
   /** Moves the listener to the snapshot's camera entity, then starts the cues of the tick's fresh events. */
   const handleTick = ({ events, snapshot }: TickReport) => {
     listener = listenerOf(snapshot, listener);
 
-    // The footstep bookkeeping runs every tick, heard or not, as the engine's thread does (it needs the history).
+    // The footstep and water bookkeeping runs every tick, heard or not, as the engine's does (it needs the history).
+    // The footsteps come first: the thread advances before the tick's script events run (`updateActionThread`).
     const bots = snapshot.entities.filter((entity) => entity.kind === 'bot');
-    const stepped = bots.filter(
-      (bot) =>
-        footsteps.step(bot.id, bot.bodySequence, bot.bodyPosition) !== undefined
-    );
+    const ids = new Set(bots.map((bot) => bot.id));
 
-    footsteps.keepOnly(new Set(bots.map((bot) => bot.id)));
+    seen.clear();
+
+    for (const bot of bots) {
+      seen.set(bot.id, bot);
+      waterSounds.step(
+        bot,
+        footsteps.step(bot.id, bot.bodySequence, bot.bodyPosition),
+        sink
+      );
+    }
+
+    footsteps.keepOnly(ids);
+    waterSounds.keepOnly(ids, sink);
 
     if (context === undefined) {
       return;
@@ -408,6 +487,19 @@ export const createMatchAudio = ({
       gain.gain.value = isBeyondMax(distanceTo(listener, position), maxDistance)
         ? 0
         : volume;
+    }
+
+    // A stopped loop leaves the graph (`alxStop`).
+    for (let index = tracked.length - 1; index >= 0; index -= 1) {
+      const loop = tracked[index];
+
+      if (loop?.stop?.stopped === true) {
+        loop.source.stop();
+        loop.source.disconnect();
+        loop.panner.disconnect();
+        loop.gain.disconnect();
+        tracked.splice(index, 1);
+      }
     }
 
     for (const { gain, maxDistance, panner, position, volume } of tracked) {
@@ -426,11 +518,6 @@ export const createMatchAudio = ({
       gain.gain.value = isBeyondMax(distanceTo(listener, place), maxDistance)
         ? 0
         : volume;
-    }
-
-    // The footsteps come first: the thread advances before the tick's script events run (`updateActionThread`).
-    for (const bot of stepped) {
-      play(context, FOOTSTEP_CUE, bot.curr.position);
     }
 
     for (const { event } of events) {

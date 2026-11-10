@@ -1,10 +1,17 @@
-import type { EventView, RenderSnapshot } from '@botzin/snapshot/types';
+import type {
+  EntityView,
+  EventView,
+  RenderSnapshot
+} from '@botzin/snapshot/types';
 
 import { describe, expect, test } from 'bun:test';
 
 import type { TickReport } from '../match/match-driver.ts';
 
+import { createWaterVolume } from '../effects/water-volume.ts';
+import { WORLD_1_WATER } from '../renderer/world-environment.ts';
 import { createMatchAudio } from './match-audio.ts';
+import { DEFAULT_SHAPE_SOUNDS } from './water-sounds.ts';
 
 type Param = { value: number };
 type Started = {
@@ -55,7 +62,7 @@ const fakeContext = () => {
       out
     };
   };
-  const state = { closed: false, now: 10, resumed: false };
+  const state = { closed: false, now: 10, resumed: false, stops: 0 };
   const context = {
     /** Test double: close. */
     close: () => {
@@ -101,6 +108,10 @@ const fakeContext = () => {
                     rolloff: panner.rolloffFactor
                   }
           });
+        },
+        /** Test double: stop (`alxStop`). */
+        stop: () => {
+          state.stops += 1;
         }
       };
 
@@ -165,7 +176,7 @@ const bot = (id: number, position: [number, number, number], yaw = 0) =>
     id,
     imageState: null,
     kind: 'bot',
-    life: 'alive',
+    life: 'alive' as EntityView['life'],
     maxHealth: 100,
     mountedWeapon: 'SingleCannon',
     name: 'Player (1)',
@@ -635,5 +646,68 @@ describe('T-142: footsteps and the booby trap', () => {
       gain: 1,
       panner: { maxDistance: 60, position: [10, 3, -2], refDistance: 20 }
     });
+  });
+});
+
+describe('T-187: water sounds', () => {
+  const water = createWaterVolume(WORLD_1_WATER);
+  /** Under the river (`water-sounds.test.ts`): coverage 1. */
+  const deep: [number, number, number] = [-20.5, -298, water.surfaceZ - 3];
+
+  test('a bot fully under water steps only on the left foot, FootLightUnderwaterSound, AudioClosest3d', async () => {
+    const { audio, fake, settle, target } = setup({ water });
+    /** A bot on the `run` sequence under water. */
+    const running = (position: number) => ({
+      ...bot(1, deep),
+      bodyPosition: position,
+      bodySequence: 2
+    });
+
+    target.dispatchEvent(new Event('keydown'));
+    await settle();
+    audio.handleTick(report([], 1, [running(0.01)]));
+    // The right foot (0.0238): silent under water.
+    audio.handleTick(report([], 1, [running(0.05)]));
+    await settle();
+    expect(fake.started).toHaveLength(0);
+    // The left foot (0.5714).
+    audio.handleTick(report([], 1, [running(0.6)]));
+    await settle();
+    expect(fake.started).toHaveLength(1);
+    expect(fake.started[0]).toMatchObject({
+      loop: false,
+      panner: { maxDistance: 15, refDistance: 5 }
+    });
+  });
+
+  test('a datablock that assigns waterBreathSound loops it at the bot while under and alive, and stops it on death', async () => {
+    const { audio, fake, settle, target } = setup({
+      shapeSounds: {
+        Bot01Shape: { ...DEFAULT_SHAPE_SOUNDS, waterBreath: 'SFX_Dirigible' }
+      },
+      water
+    });
+
+    target.dispatchEvent(new Event('keydown'));
+    await settle();
+    audio.handleTick(report([], 1, [bot(1, deep)]));
+    await settle();
+    expect(fake.started).toHaveLength(1);
+    expect(fake.started[0]).toMatchObject({
+      loop: true,
+      panner: { maxDistance: 100, refDistance: 50 }
+    });
+    audio.handleTick(report([], 1, [{ ...bot(1, deep), life: 'dead' }]));
+    expect(fake.state.stops).toBe(1);
+  });
+
+  test("the original's slots: a bot under water starts no loop", async () => {
+    const { audio, fake, settle, target } = setup({ water });
+
+    target.dispatchEvent(new Event('keydown'));
+    await settle();
+    audio.handleTick(report([], 1, [bot(1, deep)]));
+    await settle();
+    expect(fake.started).toHaveLength(0);
   });
 });
