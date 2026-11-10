@@ -9,6 +9,11 @@ import { loadTerrainWasm } from '@botzin/terrain/terrain-wasm';
 export type DevManifest = {
   /** The sky's and water's converted textures are on disk (T-087): `sky_day.json`, `sky_01..05.webp`, `water2.webp`. */
   readonly environment: boolean;
+  /**
+   * The maps whose baked terrain light the pack holds (`<map>_light.webp`, T-093). iceland has none until T-195; a map
+   * without one draws the neutral lumel (`neutralLightmap`, `match-engine.ts`).
+   */
+  readonly lightmaps: readonly string[];
   readonly match: boolean;
   readonly terrain: boolean;
   /** The dev server serves `/__dev/weapons/<name>/weapon.glb` (T-065); a server that does not leaves the image unmounted. */
@@ -40,6 +45,15 @@ export const devManifest = async (): Promise<DevManifest> => {
       manifest !== null &&
       'environment' in manifest &&
       manifest.environment === true,
+    lightmaps:
+      typeof manifest === 'object' &&
+      manifest !== null &&
+      'lightmaps' in manifest &&
+      Array.isArray(manifest.lightmaps)
+        ? manifest.lightmaps.filter(
+            (entry: unknown): entry is string => typeof entry === 'string'
+          )
+        : [],
     match:
       typeof manifest === 'object' &&
       manifest !== null &&
@@ -84,8 +98,10 @@ export const fetchDevText = async (route: string) => {
 export const terrainTextureUrl = (material: string) =>
   `/__dev/textures/${material.split('/').pop() ?? material}.png`;
 
-/** Loads world_1's terrain through the Rust loader, or the error that stopped it. */
-export const loadTerrainData = async (): Promise<Error | TerrainData> => {
+/** Loads a map's terrain (world_1's by default) through the Rust loader, or the error that stopped it. */
+export const loadTerrainData = async (
+  route = '/world_1.ter'
+): Promise<Error | TerrainData> => {
   const wasmBytes = await fetchDevBytes('/terrain.wasm');
 
   if (wasmBytes instanceof Error) {
@@ -98,7 +114,7 @@ export const loadTerrainData = async (): Promise<Error | TerrainData> => {
     return wasm;
   }
 
-  const terrain = await fetchDevBytes('/world_1.ter');
+  const terrain = await fetchDevBytes(route);
 
   return terrain instanceof Error ? terrain : wasm.loadTerrain(terrain);
 };

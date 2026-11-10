@@ -178,7 +178,9 @@ export const detailSizesOf = (model: Object3D) => {
  */
 export const createMatchStatics = (
   entries: readonly StaticEntry[],
-  shapes: ReadonlyMap<string, StaticShape>
+  shapes: ReadonlyMap<string, StaticShape>,
+  /** The map's haze by distance (`fogFactorOf` of its `Sky`); world_1's by default. */
+  fogFactor: (distance: number) => number = worldFogFactor
 ) => {
   const group = new Group();
   const items: {
@@ -245,7 +247,7 @@ export const createMatchStatics = (
         )
       );
       // A static whose fog is all but opaque is skipped before its detail is chosen.
-      const drawn = worldFogFactor(distance) <= FOG_CULL;
+      const drawn = fogFactor(distance) <= FOG_CULL;
 
       item.holder.visible = drawn;
       if (size !== item.detail) {
@@ -319,7 +321,8 @@ export const loadMatchStatics = async (
   content: unknown,
   mapId: string,
   ktx: KTX2Loader,
-  lighting: SceneLighting
+  lighting: SceneLighting,
+  fogFactor: (distance: number) => number = worldFogFactor
 ) => {
   const entries = readStaticEntries(content, mapId);
   if (entries instanceof Error) return entries;
@@ -340,5 +343,5 @@ export const loadMatchStatics = async (
       sizes: detailSizesOf(gltf.scene)
     });
   }
-  return createMatchStatics(entries, shapes);
+  return createMatchStatics(entries, shapes, fogFactor);
 };

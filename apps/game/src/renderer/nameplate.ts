@@ -298,7 +298,12 @@ const toTorque = (
 };
 
 /** Creates the plate layer for one scene. The caller owns `font` and disposes it after the layer (plates only borrow it). */
-export const createNameplates = (font: GuiFont, occluded?: Occlusion) => {
+export const createNameplates = (
+  font: GuiFont,
+  occluded?: Occlusion,
+  /** The map's `Sky.visibleDistance` (`GuiShapeNameHud::onRender` reads the scene graph's, `bin:0x4e61f0`). */
+  visibleDistance = WORLD_1_VISIBLE_DISTANCE
+) => {
   const plates = new Map<
     string,
     {
@@ -394,7 +399,7 @@ export const createNameplates = (font: GuiFont, occluded?: Occlusion) => {
     dot: 0,
     horizontalFovDegrees: 0,
     occluded: false,
-    visibleDistance: WORLD_1_VISIBLE_DISTANCE
+    visibleDistance
   };
 
   /** Builds the text mesh of one plate: both copies in one draw, written premultiplied into the overlay. */

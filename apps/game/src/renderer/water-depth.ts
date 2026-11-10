@@ -140,7 +140,8 @@ const alphaByte = (alpha: number) => Math.max(0, Math.trunc(alpha * 255));
 export const buildDepthMaps = (
   heights: Uint16Array,
   empty: Uint8Array,
-  params: DepthParams
+  params: DepthParams,
+  squareSize = WORLD_1_SQUARE_SIZE
 ) => {
   const surface = new Uint8Array(DEPTH_MAP_RESOLUTION * DEPTH_MAP_RESOLUTION);
   const shore = new Uint8Array(DEPTH_MAP_RESOLUTION * DEPTH_MAP_RESOLUTION);
@@ -163,7 +164,8 @@ export const buildDepthMaps = (
         heights,
         empty,
         origin[0] + s * texel[0],
-        origin[1] + t * texel[1]
+        origin[1] + t * texel[1],
+        squareSize
       );
       const index = t * DEPTH_MAP_RESOLUTION + s;
 

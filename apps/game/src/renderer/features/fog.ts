@@ -2,14 +2,14 @@ import type { Scene } from 'three/webgpu';
 
 import type { FeatureInstance, GraphicsFeature } from './feature.ts';
 
-import { createWorldFogModel, installFog } from '../world-fog.ts';
+import { createWorldFogModel, type FogSky, installFog } from '../world-fog.ts';
 
 /** Classic's shared original fog model. */
 export const fogFeature = {
   apply: 'live',
-  /** Creates the original fog model and owns its scene attachment. */
-  create: () => {
-    const model = createWorldFogModel();
+  /** Creates the original fog model from the map's sky (world_1's by default) and owns its scene attachment. */
+  create: (sky?: FogSky) => {
+    const model = createWorldFogModel(sky);
     let scene: Scene | undefined;
     let node: Scene['fogNode'] = null;
     /** Releases this feature's node without replacing another feature's fog. */
@@ -41,7 +41,7 @@ export const fogFeature = {
   id: 'fog',
   seam: 'fog'
 } satisfies GraphicsFeature<
-  undefined,
+  FogSky | undefined,
   { readonly model: 'original' },
   FeatureInstance<{ readonly model: 'original' }>
 >;

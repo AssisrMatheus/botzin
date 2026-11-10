@@ -17,6 +17,7 @@ import { chooseDifficulty, parseDifficulty } from '../match/difficulty.ts';
 import { WebGpuUnavailableError } from '../renderer/webgpu-error.ts';
 import { createGameBus } from './game-bus.ts';
 import { Hud } from './Hud.tsx';
+import { parseMapId } from './map-param.ts';
 import { trackViewport } from './viewport.ts';
 
 const log = createLogger().scope('game');
@@ -105,6 +106,7 @@ export const Game = () => {
                   href: location.href
                 },
                 manualClock,
+                map: parseMapId(params.get('map')),
                 script: params.get('script') === 'fire',
                 seed: [
                   Number(params.get('seed') ?? 2),

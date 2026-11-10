@@ -58,6 +58,21 @@ export type LightingDesc = {
 /** Mission `Sun` (`world_1.mis:49-54`); the direction comes from its azimuth and elevation, not its `direction` line. */
 export const MATCH_LIGHTING: LightingDesc = WORLD_1_SUN;
 
+/**
+ * A one-lumel terrain light for a map whose baked cache the pack lacks (iceland until T-195): every lumel is 16, the
+ * blender's unity (`bin:0x603e02`, {@link TERRAIN_LUMEL_SCALE}), so the terrain draws its textures unlit. Not the
+ * original's look (`HYPOTHESIS`: visibly off, `docs/research/second-map.md`); the caller owns and disposes it. Its size
+ * is not the lightmap's, so dynamic shapes take the sun's vector light (`applyTerrainLightmap`, `readLumels`).
+ */
+export const neutralLightmap = () => {
+  const lumel = 16;
+  const map = new DataTexture(new Uint8Array([lumel, lumel, lumel, 255]), 1, 1);
+
+  map.needsUpdate = true;
+
+  return map;
+};
+
 /** Applies the detail blend and the normalized framebuffer's saturation to one encoded channel. */
 export const terrainFramebufferChannel = (lit: number, factor: number) =>
   Math.min(1, Math.max(0, lit * factor));

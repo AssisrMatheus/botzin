@@ -9,7 +9,7 @@ GI passes. They are **not** evidence about Botzin, and nothing here is a rule, v
 ## Source
 
 - **Game:** World of Warcraft retail, Direct3D 12, run through Proton-CachyOS (VKD3D-Proton, so D3D12 shown as Vulkan).
-- **Captured:** 2026-11-09 by the owner, RenderDoc 1.46 (Vulkan layer, `ENABLE_VULKAN_RENDERDOC_CAPTURE=1`),
+- **Captured:** 2026-11-09 by the owner, in two sessions (16:49 and 18:05), RenderDoc 1.46 (Vulkan layer, `ENABLE_VULKAN_RENDERDOC_CAPTURE=1`),
   NVIDIA GeForce RTX 3070, driver 615.78.
 - **Licence:** proprietary, Blizzard Entertainment. Study only: read the draw order, pass structure, render-target
   formats and timings. **Copy nothing**: no shader code (not even translated to WGSL or TSL), no textures, meshes or
@@ -31,6 +31,13 @@ checks the passes).
 | `frame14486.rdc`                             | Underwater | Under the canal: underwater fog tint, light shafts, stone walls                        |
 | `frame1093.rdc`                              | Underwater | Same canal, deeper and murkier: thicker fog, visible light shafts                      |
 | `frame3532.rdc`                              | GI         | Sunlit park: dappled tree shadows on grass, sky ambient, bounce light on walls         |
+
+Second session (file prefix `wine64-preloader_2026.11.09_18.05_…`):
+
+| File              | Topic           | Scene                                                                                                                       |
+| ----------------- | --------------- | --------------------------------------------------------------------------------------------------------------------------- |
+| `frame79782.rdc`  | Fog, reflection | Harbour shore at sunset (captured 18:23): pink haze over the sea, distant ships fading into fog, sun glint on shallow water |
+| `frame245819.rdc` | Fog             | Forest at dusk (captured 19:41): dense coloured height fog, backlit tree silhouettes, light scattering through the canopy   |
 
 ## How to use them
 

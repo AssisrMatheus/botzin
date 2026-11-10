@@ -1,7 +1,8 @@
-// world_1's sky and water, assembled for the match (T-087). Dev only, like the other `match-*` loaders: the textures
-// come from the local asset pack under `work/converted` through the dev server's `/__dev/environment/` route
-// (INV-ORIGINALS-002), made by `tooling/asset-pack` from `sky_day.dml` and `water2`; the depth maps are built here from
-// the terrain's own heights, as the original builds them when the water first sees the terrain.
+// The map's sky and water, assembled for the match (T-087; from the map's data since T-193). Dev only, like the other
+// `match-*` loaders: the textures come from the local asset pack under `work/converted` through the dev server's
+// `/__dev/environment/` route (INV-ORIGINALS-002), made by `tooling/asset-pack` from the mission's `.dml`
+// (`sky_day.dml` on world_1, `sky_iceland.dml` on iceland) and its `WaterBlock` texture (`water2` on both); the depth
+// maps are built here from the terrain's own heights, as the original builds them when the water first sees the terrain.
 import {
   ClampToEdgeWrapping,
   NoColorSpace,
@@ -13,18 +14,15 @@ import {
 } from 'three/webgpu';
 
 import type { TextureSelections } from './ktx-textures.ts';
+import type { MapEnvironment } from './map-environment.ts';
 import type { FogModel } from './world-fog.ts';
 
 import { fetchDevText } from './dev-assets.ts';
 import { applyPackColorSpace, selectedTexture } from './ktx-textures.ts';
+import { skyManifestRoute } from './map-environment.ts';
 import { createSky, realFogColor } from './sky.ts';
 import { buildDepthMaps, emptySquareMask } from './water-depth.ts';
 import { createWater } from './water.ts';
-import {
-  WORLD_1_EMPTY_SQUARES,
-  WORLD_1_SKY,
-  WORLD_1_WATER
-} from './world-environment.ts';
 
 /** Where the dev server serves the environment textures. */
 const ENVIRONMENT_ROUTE = '/__dev/environment';
@@ -40,7 +38,7 @@ export class EnvironmentError extends Error {
   readonly name = 'EnvironmentError';
 }
 
-/** Reads the asset pack's `sky_day.json` (the converted `.dml`): the texture file names in list order. */
+/** Reads the asset pack's `sky_day.json` or `sky_iceland.json` (the converted `.dml`): the texture file names in list order. */
 export const parseSkyManifest = (value: unknown) => {
   const textures: unknown =
     typeof value === 'object' && value !== null && 'textures' in value
@@ -95,14 +93,17 @@ const widthOf = (texture: Texture) => {
     : 512;
 };
 
-/** Loads the sky and water of world_1; resolves to the failure that stopped it. */
+/** Loads the sky and water of the map; resolves to the failure that stopped it. */
 export const loadEnvironment = async ({
+  environment: { sky: skyDesc, terrain, water: waterDesc },
   fog,
   heights,
   loadTexture,
   selections,
   sunDirection
 }: {
+  /** The map's `Sky`, `WaterBlock` and terrain placement (`map-environment.ts`). */
+  readonly environment: Pick<MapEnvironment, 'sky' | 'terrain' | 'water'>;
   /** The one fog model (`world-fog.ts`), shared with the scene's `fogNode`. */
   readonly fog: FogModel;
   /** The terrain's raw heights (`TerrainData.heights`), which the water's depth maps read. */
@@ -111,7 +112,7 @@ export const loadEnvironment = async ({
   readonly selections: TextureSelections;
   readonly sunDirection: readonly [number, number, number];
 }) => {
-  const manifestText = await fetchDevText('/environment/sky_day.json');
+  const manifestText = await fetchDevText(skyManifestRoute(skyDesc));
 
   if (manifestText instanceof Error) {
     return manifestText;
@@ -128,7 +129,7 @@ export const loadEnvironment = async ({
       loadTexture(routeOf(selectedTexture(selections, file)))
     ),
     loadTexture(
-      routeOf(selectedTexture(selections, 'data/textures/water2.webp'))
+      routeOf(selectedTexture(selections, `${waterDesc.surfaceTexture}.webp`))
     )
   ]);
   const faces = loaded.slice(0, DRAWN_FACES);
@@ -162,28 +163,28 @@ export const loadEnvironment = async ({
 
   const sky = createSky({
     faces: [first, second, third, fourth, fifth],
-    fog: WORLD_1_SKY.fogColor,
+    fog: skyDesc.fogColor,
     params: {
-      fogVolumes: [WORLD_1_SKY.fogVolume],
-      visibleDistance:
-        WORLD_1_SKY.visibleDistance * WORLD_1_SKY.visibleDistanceMod
+      fogVolumes: [skyDesc.fogVolume],
+      visibleDistance: skyDesc.visibleDistance * skyDesc.visibleDistanceMod
     },
     textureSize: widthOf(first)
   });
   const water = createWater({
     depthMaps: buildDepthMaps(
       heights,
-      emptySquareMask(WORLD_1_EMPTY_SQUARES),
-      WORLD_1_WATER
+      emptySquareMask(terrain.emptySquares),
+      waterDesc,
+      terrain.squareSize
     ),
-    params: WORLD_1_WATER,
+    params: waterDesc,
     scene: { fog, sunDirection },
     surface
   });
 
   return {
     /** What the viewport clears to: the fog colour, rounded up to 8 bits (`Sky::renderObject`). */
-    background: realFogColor(WORLD_1_SKY.fogColor),
+    background: realFogColor(skyDesc.fogColor),
     cloudLayers: manifest.cloudLayers,
     /** Releases the geometry, materials and textures. */
     dispose: () => {

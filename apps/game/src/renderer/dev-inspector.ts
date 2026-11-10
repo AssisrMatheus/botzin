@@ -27,6 +27,7 @@ import {
 } from 'three/webgpu';
 
 import type { Environment } from './environment.ts';
+import type { SunDesc } from './map-environment.ts';
 import type { MatchPipeline } from './pipeline.ts';
 import type { SceneLighting } from './scene-lighting.ts';
 import type { FogModel } from './world-fog.ts';
@@ -59,6 +60,8 @@ export type InspectorTargets = {
   readonly pipeline: MatchPipeline;
   readonly presentation: Presentation;
   readonly sim: () => SimReadout;
+  /** The map's `Sun` the sun levers start from (`map-environment.ts`); world_1's when absent. */
+  readonly sun?: Pick<SunDesc, 'ambient' | 'azimuth' | 'color' | 'elevation'>;
   readonly viewport: () => {
     readonly deviceHeight: number;
     readonly deviceWidth: number;
@@ -462,8 +465,8 @@ export const attachInspector = (renderer: WebGPURenderer) => {
     const fogGroup = group('Fog');
     const fogState = {
       color: [...fog.colorEncoded] as Rgb,
-      distance: fog.fogDistance as number,
-      visibleDistance: fog.visibleDistance as number
+      distance: fog.fogDistance,
+      visibleDistance: fog.visibleDistance
     };
 
     /** Pushes the fog state to every consumer. */
@@ -578,11 +581,12 @@ export const attachInspector = (renderer: WebGPURenderer) => {
 
     // Sun and lighting: the DTS shading follows; the terrain's baked lightmap and the water's specular do not.
     const sunGroup = group('Sun and lighting');
+    const sun = targets.sun ?? WORLD_1_SUN;
     const sunState = {
-      ambient: [...WORLD_1_SUN.ambient] as Rgb,
-      azimuth: WORLD_1_SUN.azimuth as number,
-      color: [...WORLD_1_SUN.color] as Rgb,
-      elevation: WORLD_1_SUN.elevation as number
+      ambient: [...sun.ambient] as Rgb,
+      azimuth: sun.azimuth,
+      color: [...sun.color] as Rgb,
+      elevation: sun.elevation
     };
 
     /** Pushes the sun state to the lights and the shape shading. */

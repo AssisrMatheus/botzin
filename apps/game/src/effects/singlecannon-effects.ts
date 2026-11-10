@@ -100,7 +100,7 @@ import {
   MAX_RINGS,
   MAX_SPLASHES
 } from './splash.ts';
-import { createWaterVolume } from './water-volume.ts';
+import { createWaterVolume, type WaterPlacement } from './water-volume.ts';
 
 /** The weapon these effects are for; the owner scoped T-150 to SingleCannon. */
 export const EFFECT_WEAPON = 'SingleCannon';
@@ -192,7 +192,8 @@ export const loadSingleCannonEffects = async ({
   castRay,
   ktx,
   lighting,
-  wasm
+  wasm,
+  water: waterBlock = WORLD_1_WATER
 }: {
   /**
    * The exact additive accumulation (ADR 0022): the camera layer the additive particle layers draw on while it is on,
@@ -208,6 +209,8 @@ export const loadSingleCannonEffects = async ({
   readonly ktx: KTX2Loader;
   readonly lighting: SceneLighting;
   readonly wasm: MovieWasm;
+  /** The map's `WaterBlock` placement (`map-environment.ts`); world_1's `River` by default. */
+  readonly water?: WaterPlacement;
 }) => {
   const names = Object.keys(LAYER_POOLS) as (keyof typeof LAYER_POOLS)[];
   const textureNames = [
@@ -337,7 +340,7 @@ export const loadSingleCannonEffects = async ({
   }
 
   const random = createRandom();
-  const water = createWaterVolume(WORLD_1_WATER);
+  const water = createWaterVolume(waterBlock);
   const shakes = createCameraShake(random);
   const ZERO: readonly [number, number, number] = [0, 0, 0];
   const UP: readonly [number, number, number] = [0, 0, 1];

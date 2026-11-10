@@ -6,6 +6,10 @@ import { fileURLToPath, URL } from 'node:url';
 const ROOT = fileURLToPath(new URL('../../', import.meta.url));
 const TERRAIN_WASM = `${ROOT}packages/terrain/dist/botzin_terrain.wasm`;
 const MISSION = `${ROOT}work/assets/data/missions/world_1.ter`;
+// T-193: the maps `?map=` may select (the mission stems the content pack describes); each serves its `.ter`.
+const MAP_STEMS = ['world_1', 'iceland'];
+const MISSION_DIR = `${ROOT}work/assets/data/missions`;
+const TERRAIN_FILE_URL = /^\/(world_1|iceland)\.ter$/;
 const SIM_WASM = `${ROOT}packages/sim/dist/botzin_sim.wasm`;
 const CONTENT = `${ROOT}packages/game-schema/fixtures/content.mvp.json`;
 const BOT_MODEL = `${ROOT}work/converted/data/shapes/player/bot01/player.ktx2.glb`;
@@ -67,6 +71,20 @@ const ENVIRONMENT = {
   '/environment/smoke2.webp': `${ROOT}work/converted/data/shapes/particles/smoke2.webp`,
   '/environment/water2.webp': `${ROOT}work/converted/data/textures/water2.webp`
 };
+// T-193: iceland's sky (`sky_iceland.dml`, `iceland.mis:22`), converted by `asset-pack build --mission iceland` (T-192).
+// Optional: the world_1 match does not need them, so they stay out of the manifest's `environment` check.
+const MAP_ENVIRONMENT = {
+  '/environment/iceland_01.webp': `${ROOT}work/converted/data/skies/iceland_01.webp`,
+  '/environment/iceland_02.webp': `${ROOT}work/converted/data/skies/iceland_02.webp`,
+  '/environment/iceland_03.webp': `${ROOT}work/converted/data/skies/iceland_03.webp`,
+  '/environment/iceland_04.webp': `${ROOT}work/converted/data/skies/iceland_04.webp`,
+  '/environment/iceland_05.webp': `${ROOT}work/converted/data/skies/iceland_05.webp`,
+  '/environment/sky_iceland.json': `${ROOT}work/converted/data/skies/sky_iceland.json`
+};
+// T-193: terrain materials the `.ter` header names under `base/data/textures/` (iceland's `snow`, `snow_rock`,
+// `icecrack`), which the pack writes to `data/textures/` (T-192).
+const DATA_TEXTURES = `${ROOT}work/converted/data/textures`;
+const DATA_TEXTURE_URL = /^\/data\/textures\/(\w+)\.(ktx2|webp)$/;
 // T-164: named match scenarios, `apps/game/scenarios/<name>.json` (`?scenario=<name>`, dev server only).
 const SCENARIO_DIR = `${ROOT}apps/game/scenarios`;
 const SCENARIO_URL = /^\/scenarios\/([\w-]+)\.json$/;
@@ -89,6 +107,8 @@ const devAssets = () => ({
     server.middlewares.use('/__dev', (request, response, next) => {
       const { pathname } = new URL(request.url ?? '/', 'http://localhost');
       const texture = TEXTURE_URL.exec(pathname);
+      const dataTexture = DATA_TEXTURE_URL.exec(pathname);
+      const terrainFile = TERRAIN_FILE_URL.exec(pathname)?.[1];
       const staticModel = STATIC_URL.exec(pathname)?.[1];
       const staticShape = STATIC_SHAPE_URL.exec(pathname)?.[1];
       const weapon = WEAPON_URL.exec(pathname);
@@ -109,10 +129,10 @@ const devAssets = () => ({
         '/terrain.wasm': TERRAIN_WASM,
         // T-157: the wind arrow's shape (`dts-to-gltf convert work/assets/data/shapes/markers/windarrow.dts`).
         '/windarrow.glb': WIND_ARROW_MODEL,
-        '/world_1.ter': MISSION,
         ...ENVIRONMENT,
+        ...MAP_ENVIRONMENT,
         ...Object.fromEntries(
-          Object.entries(ENVIRONMENT)
+          Object.entries({ ...ENVIRONMENT, ...MAP_ENVIRONMENT })
             .filter(([key]) => key.endsWith('.webp'))
             .map(([key, path]) => [
               key.replace('.webp', '.ktx2'),
@@ -122,6 +142,12 @@ const devAssets = () => ({
       };
       const file =
         files[pathname] ??
+        (terrainFile === undefined
+          ? undefined
+          : `${MISSION_DIR}/${terrainFile}.ter`) ??
+        (dataTexture === null
+          ? undefined
+          : `${DATA_TEXTURES}/${dataTexture[1]}.${dataTexture[2]}`) ??
         (weapon === null
           ? undefined
           : `${WEAPON_MODELS}/${weapon[1]}/${weapon[2]}.ktx2.glb`) ??
@@ -160,6 +186,10 @@ const devAssets = () => ({
           JSON.stringify({
             environment: Object.values(ENVIRONMENT).every((path) =>
               existsSync(path)
+            ),
+            // T-193: the maps whose baked terrain light the pack holds (`asset-pack lighting`, T-093; iceland: T-195).
+            lightmaps: MAP_STEMS.filter((stem) =>
+              existsSync(`${TEXTURES}/${stem}_light.webp`)
             ),
             match: [
               TERRAIN_WASM,

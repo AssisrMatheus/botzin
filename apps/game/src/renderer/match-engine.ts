@@ -36,6 +36,7 @@ import {
 import type { InputSource, TickReport } from '../match/match-driver.ts';
 import type { GameBus } from '../shell/game-bus.ts';
 
+import { type MissionName, MISSIONS } from '../audio/ambient-table.ts';
 import { createMatchAudio } from '../audio/match-audio.ts';
 import { DEBUG_BUILD } from '../debug/debug-build.ts';
 import { ADDITIVE_LAYER } from '../effects/additive-pass.ts';
@@ -117,19 +118,29 @@ import {
   loadTextureSelections,
   selectedTexture
 } from './ktx-textures.ts';
+import {
+  DEFAULT_MAP_ID,
+  packTextureUrl,
+  readMapEnvironment,
+  terrainMaterialPath,
+  terrainRoute
+} from './map-environment.ts';
 import { loadBotModel, loadItemModel, loadWeaponModel } from './match-model.ts';
-import { loadMatchSceneObjects } from './match-scene-objects.ts';
+import {
+  hasWiredScenery,
+  loadMatchSceneObjects
+} from './match-scene-objects.ts';
 import { loadMatchStatics } from './match-statics.ts';
 import {
   plateFields,
   plateFieldsInto,
-  terrainBlocks,
-  WORLD_1_VISIBLE_DISTANCE
+  terrainBlocks
 } from './nameplate-rules.ts';
 import { createNameplates, type PlateInput } from './nameplate.ts';
 import { createMatchPipeline } from './pipeline.ts';
 import { createRadar, type Radar } from './radar.ts';
 import { bindRenderer } from './renderer-binding.ts';
+import { neutralLightmap } from './scene-lighting.ts';
 import { DETAIL_VIEWPORT_WIDTH } from './static-detail.ts';
 import { trajectoryAidParams } from './trajectory-aid-params.ts';
 import {
@@ -146,7 +157,7 @@ import { createWebGpuRenderer } from './webgpu.ts';
 import { createWindArrow, type WindArrow } from './wind-arrow.ts';
 import { DIRIGIBLE_SOUND_TICK, MOVIE_TICK_MS } from './world-effects.ts';
 import { markFogOrigin } from './world-fog-shapes.ts';
-import { WORLD_1_FOLIAGE } from './world-foliage.ts';
+import { fogFactorOf } from './world-fog.ts';
 import { createWorldLabels } from './world-labels.ts';
 
 const log = createLogger().scope('match');
@@ -203,6 +214,11 @@ export type MatchOptions = {
     readonly href: string;
   };
   readonly manualClock: boolean;
+  /**
+   * The mission stem of the map (`?map=`, T-193): the port's `$Game::Mission.file` (`script:base/server/gamelobby.cs:371`).
+   * Absent plays `world_1`.
+   */
+  readonly map?: string;
   /** Fire one shot by script instead of waiting for the keyboard (the browser test). */
   readonly script: boolean;
   readonly seed: readonly [number, number];
@@ -216,39 +232,6 @@ export class MatchStartError extends Error {
   readonly name = 'MatchStartError';
 }
 
-/** Reads the setup's `maps.world_1.terrain` placement from the content, or undefined when it is not there. */
-const placementOf = (content: unknown, mapId: string) => {
-  const maps: unknown =
-    typeof content === 'object' && content !== null && 'maps' in content
-      ? content.maps
-      : undefined;
-  const map: unknown =
-    typeof maps === 'object' && maps !== null
-      ? Reflect.get(maps, mapId)
-      : undefined;
-  const terrain: unknown =
-    typeof map === 'object' && map !== null && 'terrain' in map
-      ? map.terrain
-      : undefined;
-
-  if (
-    typeof terrain === 'object' &&
-    terrain !== null &&
-    'position' in terrain &&
-    Array.isArray(terrain.position) &&
-    'squareSize' in terrain &&
-    typeof terrain.squareSize === 'number'
-  ) {
-    const [x, y] = terrain.position as unknown[];
-
-    if (typeof x === 'number' && typeof y === 'number') {
-      return { position: [x, y] as const, squareSize: terrain.squareSize };
-    }
-  }
-
-  return undefined;
-};
-
 /** Creates the match engine; resolves to the failure when anything it needs is missing. */
 export const createMatchEngine = async ({
   aim = false,
@@ -258,6 +241,7 @@ export const createMatchEngine = async ({
   lagMs,
   location: page,
   manualClock,
+  map = DEFAULT_MAP_ID,
   script,
   seed,
   shots = 1
@@ -342,21 +326,35 @@ export const createMatchEngine = async ({
     );
   }
 
-  const [contentText, terrainFile, simBytes, terrainData] = await Promise.all([
+  const [contentText, simBytes] = await Promise.all([
     fetchDevText('/content.json'),
-    fetchDevBytes('/world_1.ter'),
-    fetchDevBytes('/sim.wasm'),
-    loadTerrainData()
+    fetchDevBytes('/sim.wasm')
   ]);
 
-  for (const part of [contentText, terrainFile, simBytes, terrainData]) {
+  if (contentText instanceof Error) return fail(contentText);
+  if (typeof contentText !== 'string')
+    return fail(new MatchStartError('a dev asset had an unexpected type'));
+
+  const content: unknown = JSON.parse(contentText);
+  // The map's environment and terrain placement from the content (T-193): `environments.<map>` and `maps.<map>`.
+  const mapEnvironment = readMapEnvironment(content, map);
+
+  if (mapEnvironment instanceof Error) {
+    return fail(new MatchStartError(mapEnvironment.message));
+  }
+
+  const [terrainFile, terrainData] = await Promise.all([
+    fetchDevBytes(terrainRoute(mapEnvironment)),
+    loadTerrainData(terrainRoute(mapEnvironment))
+  ]);
+
+  for (const part of [terrainFile, simBytes, terrainData]) {
     if (part instanceof Error) {
       return fail(part);
     }
   }
 
   if (
-    typeof contentText !== 'string' ||
     !(terrainFile instanceof Uint8Array) ||
     !(simBytes instanceof Uint8Array) ||
     terrainData instanceof Error ||
@@ -366,7 +364,6 @@ export const createMatchEngine = async ({
     return fail(new MatchStartError('a dev asset had an unexpected type'));
   }
 
-  const content: unknown = JSON.parse(contentText);
   const keys: ContentKeys = contentKeys(
     content as {
       bots: object;
@@ -374,14 +371,11 @@ export const createMatchEngine = async ({
       weapons: object;
     }
   );
-  const setup = hotSeatSetup('world_1', seed);
-  const placement = placementOf(content, setup.mapId);
-
-  if (placement === undefined) {
-    return fail(
-      new MatchStartError('the content has no terrain placement for the map')
-    );
-  }
+  const setup = hotSeatSetup(map, seed);
+  const placement = {
+    position: mapEnvironment.terrain.position,
+    squareSize: mapEnvironment.terrain.squareSize
+  };
 
   const sim = await loadSimWasm(simBytes);
 
@@ -396,14 +390,9 @@ export const createMatchEngine = async ({
   /** Loads a selected texture through the engine's shared loader. */
   const loadTexture = (url: string) => loadPackTexture(ktx, url);
   const terrainTextures = new Map<string, Texture>();
-  /** Maps a terrain layer name to the chosen local asset. */
-  const terrainTextureUrl = (material: string) => {
-    const path = selectedTexture(
-      selections,
-      `data/terrains/${material.split('/').pop() ?? material}.webp`
-    );
-    return `/__dev/textures/${path.split('/').pop() ?? path}`;
-  };
+  /** Maps a terrain material of the `.ter` header to the chosen local asset, in the pack directory the header names. */
+  const terrainTextureUrl = (material: string) =>
+    packTextureUrl(selectedTexture(selections, terrainMaterialPath(material)));
   const terrain = await createTerrainMesh({
     data: terrainData,
     /** Loads and retains each selected layer for the lighting graph. */
@@ -420,26 +409,39 @@ export const createMatchEngine = async ({
     error instanceof Error ? error : new MatchStartError(String(error))
   );
   if (terrain instanceof Error) return fail(terrain);
-  const lighting = FEATURES.lighting.create(renderer);
-  owned.lighting = lighting;
-  const terrainLightmap = await loadTexture(
-    '/__dev/textures/world_1_light.webp'
-  ).catch((error: unknown) =>
-    error instanceof Error ? error : new MatchStartError(String(error))
+  const lighting = FEATURES.lighting.create(
+    renderer,
+    undefined,
+    mapEnvironment.sun
   );
+  owned.lighting = lighting;
+  // The map's baked terrain light (T-093). A map the pack has none for (iceland until T-195) draws the neutral lumel.
+  const terrainLightmap = manifest.lightmaps.includes(map)
+    ? await loadTexture(`/__dev/textures/${map}_light.webp`).catch(
+        (error: unknown) =>
+          error instanceof Error ? error : new MatchStartError(String(error))
+      )
+    : neutralLightmap();
   if (terrainLightmap instanceof Error) return fail(terrainLightmap);
+  if (!manifest.lightmaps.includes(map)) {
+    log.warn('no baked terrain light for the map; drawing it unlit (T-195)', {
+      map
+    });
+  }
   const layers = terrainData.materials.map((name) =>
     terrainTextures.get(terrainTextureUrl(name))
   );
   if (layers.some((layer) => layer === undefined))
     return fail(new MatchStartError('a terrain texture is missing'));
-  // `TerrainBlock.detailTexture = ~/data/terrains/detail1` (`world_1.mis:63`); the engine loads the `.jpg` (T-099).
-  const detailTexture = await loadTexture(terrainTextureUrl('detail1')).catch(
-    (error: unknown) =>
-      error instanceof Error ? error : new MatchStartError(String(error))
+  // `TerrainBlock.detailTexture = ~/data/terrains/detail1` (`world_1.mis:63`, `iceland.mis:62`); the engine loads the
+  // `.jpg` (T-099).
+  const detailTexture = await loadTexture(
+    terrainTextureUrl(mapEnvironment.terrain.detailTexture)
+  ).catch((error: unknown) =>
+    error instanceof Error ? error : new MatchStartError(String(error))
   );
   if (detailTexture instanceof Error) return fail(detailTexture);
-  const fog = FEATURES.fog.create();
+  const fog = FEATURES.fog.create(mapEnvironment.sky);
   owned.fog = fog;
   const fogModel = fog.model;
   lighting.applyTerrainLightmap(
@@ -451,6 +453,7 @@ export const createMatchEngine = async ({
   );
   // The sky and the river (T-087): TSL node materials, textures from the local asset pack.
   const environment = await loadEnvironment({
+    environment: mapEnvironment,
     fog: fogModel,
     heights: terrainData.heights,
     loadTexture,
@@ -476,7 +479,8 @@ export const createMatchEngine = async ({
     content,
     setup.mapId,
     ktx,
-    lighting
+    lighting,
+    fogFactorOf(mapEnvironment.sky)
   ).catch((error: unknown) =>
     error instanceof Error ? error : new MatchStartError(String(error))
   );
@@ -485,40 +489,68 @@ export const createMatchEngine = async ({
     return fail(statics);
   }
 
-  // The ambient dirigible movie and the `outdoorflash` static shapes (T-110).
-  const sceneObjects = await loadMatchSceneObjects(ktx, lighting).catch(
-    (error: unknown) =>
-      error instanceof Error ? error : new MatchStartError(String(error))
+  // The ambient dirigible movie and the `outdoorflash` static shapes (T-110), and the map's sun flare. A map whose
+  // scenery the port has not wired yet (iceland, T-194) starts with the flare alone.
+  if (!hasWiredScenery(mapEnvironment)) {
+    log.warn("the map's movie and static shapes are not drawn yet (T-194)", {
+      map
+    });
+  }
+  // Precipitation is not drawn yet (T-196): iceland's `Precipitation(Rainz)` (`iceland.mis:640`).
+  if (mapEnvironment.precipitation.length > 0) {
+    log.warn("the map's precipitation is not drawn yet (T-196)", {
+      map,
+      objects: mapEnvironment.precipitation.map(
+        (entry) => entry.object.name ?? 'unnamed'
+      )
+    });
+  }
+  const sceneObjects = await loadMatchSceneObjects(ktx, lighting, {
+    flare: mapEnvironment.flare,
+    scenery: hasWiredScenery(mapEnvironment),
+    sun: mapEnvironment.sun,
+    visibleDistance: mapEnvironment.sky.visibleDistance
+  }).catch((error: unknown) =>
+    error instanceof Error ? error : new MatchStartError(String(error))
   );
 
   if (sceneObjects instanceof Error) {
     return fail(sceneObjects);
   }
 
-  // world_1's foliage replicator (T-097): billboards of `foliage3`, placed on the terrain around the statics.
-  const foliageFile = selectedTexture(
-    selections,
-    `${WORLD_1_FOLIAGE.foliageFile}.webp`
-  );
-  const foliageTexture = await loadTexture(
-    `/__dev/environment/${foliageFile.split('/').pop() ?? foliageFile}`
-  ).catch((error: unknown) =>
-    error instanceof Error ? error : new MatchStartError(String(error))
-  );
+  // The map's foliage replicator (T-097): billboards of `foliage3` on world_1, placed on the terrain around the statics.
+  // iceland has none (`iceland.mis:374`, an empty `SimGroup(Foliage)`).
+  const replicator = mapEnvironment.foliage;
+  const foliageFile =
+    replicator === undefined
+      ? undefined
+      : selectedTexture(selections, `${replicator.foliageFile}.webp`);
+  const foliageTexture =
+    foliageFile === undefined
+      ? undefined
+      : await loadTexture(
+          `/__dev/environment/${foliageFile.split('/').pop() ?? foliageFile}`
+        ).catch((error: unknown) =>
+          error instanceof Error ? error : new MatchStartError(String(error))
+        );
 
   if (foliageTexture instanceof Error) {
     return fail(foliageTexture);
   }
 
-  const foliage = await createFoliage(
-    {
-      heights: terrainData.heights,
-      origin: placement.position,
-      squareSize: placement.squareSize
-    },
-    statics.group,
-    foliageTexture
-  );
+  const foliage =
+    replicator === undefined || foliageTexture === undefined
+      ? undefined
+      : await createFoliage(
+          {
+            heights: terrainData.heights,
+            origin: placement.position,
+            squareSize: placement.squareSize
+          },
+          statics.group,
+          foliageTexture,
+          replicator
+        );
 
   if (foliage instanceof Error) {
     return fail(foliage);
@@ -647,8 +679,10 @@ export const createMatchEngine = async ({
     origin: placement.position,
     squareSize: placement.squareSize
   };
-  const plates = createNameplates(guiFont, (from, to) =>
-    terrainBlocks(plateField, from, to)
+  const plates = createNameplates(
+    guiFont,
+    (from, to) => terrainBlocks(plateField, from, to),
+    mapEnvironment.sky.visibleDistance
   );
   // The `Bot n` debug label stays only for `?debug&labels`, where it marks entity ids and teams.
   const debugLabels =
@@ -688,7 +722,7 @@ export const createMatchEngine = async ({
     terrain.mesh,
     statics.group,
     sceneObjects.group,
-    foliage.mesh,
+    ...(foliage === undefined ? [] : [foliage.mesh]),
     ...environment.objects
   );
   // Shadows are off (`lighting.setShadows(false)` is the state it starts in); the roles are what they will do when on.
@@ -845,7 +879,8 @@ export const createMatchEngine = async ({
     castRay: rayCast,
     ktx,
     lighting,
-    wasm: sceneObjects.wasm
+    wasm: sceneObjects.wasm,
+    water: mapEnvironment.water
   }).catch((error: unknown) =>
     error instanceof Error ? error : new MatchStartError(String(error))
   );
@@ -1007,7 +1042,7 @@ export const createMatchEngine = async ({
       return {
         direction: [camDir.x, -camDir.z, camDir.y],
         origin: [camera.position.x, -camera.position.z, camera.position.y],
-        range: WORLD_1_VISIBLE_DISTANCE
+        range: mapEnvironment.sky.visibleDistance
       };
     },
     chat,
@@ -1040,7 +1075,11 @@ export const createMatchEngine = async ({
   }[] = [];
 
   /** The match's sound (T-079): starts the sounds of the snapshot's events; the dev route serves the files. */
-  const sound = createMatchAudio();
+  // The mission's emitters and music: recorded for world_1 only (`audio/ambient-table.ts`); another map plays the
+  // match sounds without them until its emitters are recorded (T-187).
+  const sound = createMatchAudio({
+    mission: Object.hasOwn(MISSIONS, map) ? (map as MissionName) : null
+  });
 
   // The blimp's engine loop: `PlayAudio(0, SFX_Dirigible)` at the movie's fifth key, a 3D sound that follows the actor
   // (`dirigible2.mv`, `script:base/server/audioProfiles.cs:132`, T-110).
@@ -2135,12 +2174,15 @@ export const createMatchEngine = async ({
       { name: 'terrain', object: terrain.mesh },
       { name: 'statics', object: statics.group },
       { name: 'sceneObjects', object: sceneObjects.group },
-      { name: 'foliage', object: foliage.mesh }
+      ...(foliage === undefined
+        ? []
+        : [{ name: 'foliage', object: foliage.mesh }])
     ],
     lighting,
     pipeline,
     presentation,
     sim: readSim,
+    sun: mapEnvironment.sun,
     /** The viewport the tracker measured. */
     viewport: () => viewport
   });
@@ -2488,7 +2530,7 @@ export const createMatchEngine = async ({
       },
       /** The placed foliage billboards (T-097): `[x, y, z, width, height, flipped]` in Torque axes. */
       foliage: () =>
-        foliage.items.map((item) => [
+        (foliage?.items ?? []).map((item) => [
           item.x,
           item.y,
           item.z,

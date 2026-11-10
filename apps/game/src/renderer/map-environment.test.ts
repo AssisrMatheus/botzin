@@ -1,0 +1,289 @@
+// T-193 oracle, unit part: the environment the renderer reads from the content pack is world_1's cited constants
+// unchanged, and every value it reads for world_1 and iceland is the value on its line of the `.mis` (re-read here).
+import { describe, expect, test } from 'bun:test';
+import { existsSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
+
+import {
+  packTextureUrl,
+  readMapEnvironment,
+  skyManifestRoute,
+  TERRAIN_DETAIL_TEXTURE,
+  terrainMaterialPath,
+  terrainRoute
+} from './map-environment.ts';
+import { WORLD_1_VISIBLE_DISTANCE } from './nameplate-rules.ts';
+import { WORLD_1_SUN_FLARE } from './world-effects.ts';
+import {
+  WORLD_1_EMPTY_SQUARES,
+  WORLD_1_SKY,
+  WORLD_1_SQUARE_SIZE,
+  WORLD_1_SUN,
+  WORLD_1_WATER
+} from './world-environment.ts';
+import { WORLD_1_FOLIAGE } from './world-foliage.ts';
+
+const ROOT = join(import.meta.dir, '../../../..');
+const CONTENT = join(ROOT, 'packages/game-schema/fixtures/content.mvp.json');
+const MISSIONS = join(ROOT, 'work/scripts/decompiled/base/data/missions');
+const content: unknown = JSON.parse(readFileSync(CONTENT, 'utf8'));
+const missionsPresent =
+  existsSync(join(MISSIONS, 'world_1.mis')) &&
+  existsSync(join(MISSIONS, 'iceland.mis'));
+
+/** The environment of a map, which must read. */
+const environmentOf = (mapId: string) => {
+  const environment = readMapEnvironment(content, mapId);
+
+  if (environment instanceof Error) throw environment;
+
+  return environment;
+};
+
+describe('world_1 read from the content equals its cited constants', () => {
+  const world = environmentOf('world_1');
+
+  test('sky, sun, water, flare and foliage', () => {
+    expect(world.sky).toEqual(WORLD_1_SKY);
+    expect(world.sun).toEqual(WORLD_1_SUN);
+    expect(world.water).toEqual(WORLD_1_WATER);
+    expect(world.flare).toEqual(WORLD_1_SUN_FLARE);
+    expect(world.foliage).toEqual(WORLD_1_FOLIAGE);
+    expect(world.sky.visibleDistance).toBe(WORLD_1_VISIBLE_DISTANCE);
+  });
+
+  test('terrain placement and routes', () => {
+    expect(world.terrain.emptySquares).toEqual([...WORLD_1_EMPTY_SQUARES]);
+    expect(world.terrain.squareSize).toBe(WORLD_1_SQUARE_SIZE);
+    expect(world.terrain.position).toEqual([-1024, -1024]);
+    expect(terrainRoute(world)).toBe('/world_1.ter');
+    expect(skyManifestRoute(world.sky)).toBe('/environment/sky_day.json');
+    // world_1's routes are the ones the renderer used before T-193.
+    expect(terrainMaterialPath('base/data/terrains/stone')).toBe(
+      'data/terrains/stone.webp'
+    );
+    expect(packTextureUrl('data/terrains/stone.ktx2')).toBe(
+      '/__dev/textures/stone.ktx2'
+    );
+    expect(world.precipitation).toEqual([]);
+    expect(world.movie?.fileName).toBe('base/data/movies/dirigible2.mv');
+  });
+});
+
+describe('iceland reads from the content', () => {
+  const iceland = environmentOf('iceland');
+
+  test('the snow map has its own sun, water, sky list and no foliage', () => {
+    expect(iceland.sun.azimuth).toBe(20);
+    expect(iceland.sun.elevation).toBe(15);
+    expect(iceland.sun.color).toEqual([0.8, 0.8, 0.9]);
+    expect(iceland.sun.ambient).toEqual([0.4, 0.4, 0.4]);
+    expect(iceland.sky.materialList).toBe('data/skies/sky_iceland.dml');
+    expect(skyManifestRoute(iceland.sky)).toBe('/environment/sky_iceland.json');
+    expect(iceland.water.position).toEqual([-208, -416, 9.2075]);
+    expect(iceland.water.scale).toEqual([1024, 1024, 50]);
+    expect(iceland.foliage).toBeUndefined();
+    expect(iceland.flare?.input.sunElevation).toBe(35);
+    expect(terrainRoute(iceland)).toBe('/iceland.ter');
+    // The `.ter` names `base/data/textures/snow`, which the pack wrote under `textures/` (T-192).
+    expect(terrainMaterialPath('base/data/textures/snow')).toBe(
+      'data/textures/snow.webp'
+    );
+    expect(packTextureUrl('data/textures/snow.ktx2')).toBe(
+      '/__dev/data/textures/snow.ktx2'
+    );
+  });
+
+  test('the hooks for T-194 and T-196 carry the mission objects', () => {
+    expect(iceland.movie?.name).toBe('dirigible8');
+    expect(iceland.staticShapes.map((shape) => shape.dataBlock)).toEqual([
+      'outdoorflash',
+      'outdoorflash'
+    ]);
+    expect(iceland.precipitation).toHaveLength(1);
+    expect(iceland.precipitation[0]?.object.name).toBe('Rainz');
+    expect(iceland.precipitation[0]?.datablock?.name).toBe('HeavyRain');
+  });
+
+  test('an unknown map is an error, not world_1', () => {
+    expect(readMapEnvironment(content, 'nowhere')).toBeInstanceOf(Error);
+  });
+});
+
+/** The fields of the first block opened by `header`, keyed in lower case, with their 1-based line numbers. */
+const block = (lines: readonly string[], header: string) => {
+  const start = lines.findIndex((line) => line.includes(header));
+  const fields = new Map<string, { line: number; value: string }>();
+
+  for (let index = start + 1; index < lines.length; index += 1) {
+    const line = lines[index] ?? '';
+
+    if (/^ {2}};/.test(line)) break;
+
+    const match = /^\s+(\w+)\s*=\s*"(.*)";/.exec(line);
+
+    if (match?.[1] !== undefined && match[2] !== undefined) {
+      fields.set(match[1].toLowerCase(), { line: index + 1, value: match[2] });
+    }
+  }
+
+  return { fields, line: start + 1 };
+};
+
+/** The numbers of a space-separated value. */
+const numbers = (value: string | undefined) =>
+  (value ?? '').split(/\s+/).map(Number);
+
+/** Where each map's blocks start (`docs/research/second-map.md`, "Renderer environment"). */
+const BLOCK_LINES = {
+  iceland: { fxSunLight: 416, sky: 18, sun: 49, terrain: 59, water: 473 },
+  world_1: { fxSunLight: 808, sky: 18, sun: 49, terrain: 60, water: 865 }
+} as const;
+
+describe.skipIf(!missionsPresent)(
+  'every value read for both maps is on its line of the .mis',
+  () => {
+    for (const mapId of ['world_1', 'iceland'] as const) {
+      test(mapId, () => {
+        const lines = readFileSync(
+          join(MISSIONS, `${mapId}.mis`),
+          'utf8'
+        ).split('\n');
+        const environment = environmentOf(mapId);
+        const at = BLOCK_LINES[mapId];
+        const sky = block(lines, 'new Sky(Sky)');
+        const sun = block(lines, 'new Sun()');
+        const flare = block(lines, 'new fxSunLight(');
+        const water = block(lines, 'new WaterBlock(');
+        const terrain = block(lines, 'new TerrainBlock(Terrain)');
+        /** A field's value, which must exist. */
+        const value = (of: ReturnType<typeof block>, key: string): string => {
+          const field = of.fields.get(key.toLowerCase());
+
+          expect(field).toBeDefined();
+
+          return field?.value ?? '';
+        };
+
+        expect([
+          sky.line,
+          sun.line,
+          flare.line,
+          water.line,
+          terrain.line
+        ]).toEqual([at.sky, at.sun, at.fxSunLight, at.water, at.terrain]);
+
+        // Sky.
+        expect(value(sky, 'materialList')).toBe(
+          `~/${environment.sky.materialList}`
+        );
+        expect(Number(value(sky, 'visibleDistance'))).toBe(
+          environment.sky.visibleDistance
+        );
+        expect(Number(value(sky, 'fogDistance'))).toBe(
+          environment.sky.fogDistance
+        );
+        expect(numbers(value(sky, 'fogColor')).slice(0, 3)).toEqual([
+          ...environment.sky.fogColor
+        ]);
+        expect(numbers(value(sky, 'fogVolume1'))).toEqual([
+          environment.sky.fogVolume.visibleDistance,
+          environment.sky.fogVolume.minHeight,
+          environment.sky.fogVolume.maxHeight
+        ]);
+        expect(value(sky, 'fogStorm1') === '1' ? 0 : 1).toBe(
+          environment.sky.fogVolume.percentage
+        );
+        expect(value(sky, 'noRenderBans') === '1').toBe(
+          environment.sky.noRenderBans
+        );
+        expect(value(sky, 'renderBottomTexture') === '1').toBe(
+          environment.sky.renderBottomTexture
+        );
+        expect(value(sky, 'useSkyTextures') === '1').toBe(
+          environment.sky.useSkyTextures
+        );
+
+        // Sun.
+        expect(Number(value(sun, 'azimuth'))).toBe(environment.sun.azimuth);
+        expect(Number(value(sun, 'elevation'))).toBe(environment.sun.elevation);
+        expect(numbers(value(sun, 'color')).slice(0, 3)).toEqual([
+          ...environment.sun.color
+        ]);
+        expect(numbers(value(sun, 'ambient')).slice(0, 3)).toEqual([
+          ...environment.sun.ambient
+        ]);
+
+        // WaterBlock.
+        const w = environment.water;
+
+        expect(numbers(value(water, 'position'))).toEqual([...w.position]);
+        expect(numbers(value(water, 'scale'))).toEqual([...w.scale]);
+        expect(Number(value(water, 'ShoreDepth'))).toBe(w.shoreDepth);
+        expect(Number(value(water, 'DepthGradient'))).toBe(w.depthGradient);
+        expect(Number(value(water, 'MinAlpha'))).toBe(w.minAlpha);
+        expect(Number(value(water, 'MaxAlpha'))).toBe(w.maxAlpha);
+        expect(Number(value(water, 'DistortMag'))).toBe(w.distortMagnitude);
+        expect(Number(value(water, 'DistortTime'))).toBe(w.distortTime);
+        expect(Number(value(water, 'DistortGridScale'))).toBe(
+          w.distortGridScale
+        );
+        expect(Number(value(water, 'envMapIntensity'))).toBe(w.envMapIntensity);
+        expect(Number(value(water, 'FlowAngle'))).toBe(w.flowAngle);
+        expect(Number(value(water, 'FlowRate'))).toBe(w.flowRate);
+        expect(Number(value(water, 'specularPower'))).toBe(w.specularPower);
+        expect(numbers(value(water, 'specularColor'))).toEqual([
+          ...w.specularColor
+        ]);
+        expect(Number(value(water, 'SurfaceParallax'))).toBe(w.surfaceParallax);
+        expect(Number(value(water, 'TessShore'))).toBe(w.tessellationShore);
+        expect(Number(value(water, 'TessSurface'))).toBe(w.tessellationSurface);
+        expect(Number(value(water, 'waveMagnitude'))).toBe(w.waveMagnitude);
+        expect(value(water, 'UseDepthMask') === '1').toBe(w.useDepthMap);
+        expect(value(water, 'removeWetEdges') === '1').toBe(w.removeWetEdges);
+        expect(value(water, 'surfaceTexture')).toBe(`~/${w.surfaceTexture}`);
+        expect(value(water, 'ShoreTexture')).toBe(`~/${w.shoreTexture}`);
+
+        // fxSunLight.
+        const flareDesc = environment.flare;
+
+        if (flareDesc === undefined) throw new Error('no fxSunLight read');
+
+        const { input } = flareDesc;
+
+        expect(value(flare, 'LocalFlareBitmap')).toBe(
+          `~/data/${flareDesc.bitmap}`
+        );
+        expect(Number(value(flare, 'SunAzimuth'))).toBe(input.sunAzimuth);
+        expect(Number(value(flare, 'SunElevation'))).toBe(input.sunElevation);
+        expect(Number(value(flare, 'Brightness'))).toBe(input.brightnessStatic);
+        expect(Number(value(flare, 'FlareSize'))).toBe(input.flareSize);
+        expect(Number(value(flare, 'MinBrightness'))).toBe(
+          input.brightness.min
+        );
+        expect(Number(value(flare, 'MaxBrightness'))).toBe(
+          input.brightness.max
+        );
+        expect(Number(value(flare, 'MinSize'))).toBe(input.size.min);
+        expect(value(flare, 'LockToRealSun') === '1').toBe(input.lockToRealSun);
+
+        // TerrainBlock: the placement the content carries, the detail texture this module pins.
+        expect(Number(value(terrain, 'squareSize'))).toBe(
+          environment.terrain.squareSize
+        );
+        expect(numbers(value(terrain, 'emptySquares'))).toEqual([
+          ...environment.terrain.emptySquares
+        ]);
+        expect(numbers(value(terrain, 'position')).slice(0, 2)).toEqual([
+          ...environment.terrain.position
+        ]);
+        expect(value(terrain, 'terrainFile')).toBe(
+          `./${environment.terrain.terrainFile}`
+        );
+        expect(value(terrain, 'detailTexture')).toBe(
+          `~/${TERRAIN_DETAIL_TEXTURE}`
+        );
+      });
+    }
+  }
+);

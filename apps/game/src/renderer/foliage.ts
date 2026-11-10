@@ -29,6 +29,7 @@ import {
 } from 'three/webgpu';
 
 import type { FoliageItem, TerrainGround } from './foliage-placement.ts';
+import type { FoliageReplicator } from './map-environment.ts';
 
 import { placeFoliageWasm } from './foliage-wasm.ts';
 import { WORLD_1_FOLIAGE } from './world-foliage.ts';
@@ -36,7 +37,8 @@ import { WORLD_1_FOLIAGE } from './world-foliage.ts';
 /** Builds the instanced billboard mesh for placed items and the foliage texture. */
 export const createFoliageMesh = (
   items: readonly FoliageItem[],
-  map: Texture
+  map: Texture,
+  replicator: FoliageReplicator = WORLD_1_FOLIAGE
 ) => {
   const geometry = new InstancedBufferGeometry();
 
@@ -88,18 +90,16 @@ export const createFoliageMesh = (
   // `FadeInRegion` beyond `ViewDistance`; outside both regions it is 0 or less and the item is not drawn.
   const distance = offset.sub(cameraPosition).length();
   const nearFade = float(1).sub(
-    float(WORLD_1_FOLIAGE.viewClosest)
+    float(replicator.viewClosest)
       .sub(distance)
-      .mul(1 / WORLD_1_FOLIAGE.fadeOutRegion)
+      .mul(1 / replicator.fadeOutRegion)
   );
   const farFade = float(1).sub(
-    distance
-      .sub(WORLD_1_FOLIAGE.viewDistance)
-      .mul(1 / WORLD_1_FOLIAGE.fadeInRegion)
+    distance.sub(replicator.viewDistance).mul(1 / replicator.fadeInRegion)
   );
 
   material.opacityNode = nearFade.min(farFade).clamp(0, 1);
-  material.alphaTest = WORLD_1_FOLIAGE.alphaCutoff;
+  material.alphaTest = replicator.alphaCutoff;
   material.transparent = true;
   material.side = DoubleSide;
 
@@ -112,17 +112,18 @@ export const createFoliageMesh = (
   return mesh;
 };
 
-/** Places world_1's foliage on the terrain and returns its mesh, or the reason it cannot be placed. */
+/** Places a map's foliage (world_1's by default) on the terrain and returns its mesh, or the reason it cannot be placed. */
 export const createFoliage = async (
   terrain: TerrainGround,
   statics: Object3D,
-  map: Texture
+  map: Texture,
+  replicator: FoliageReplicator = WORLD_1_FOLIAGE
 ) => {
-  const items = await placeFoliageWasm(WORLD_1_FOLIAGE, terrain, statics);
+  const items = await placeFoliageWasm(replicator, terrain, statics);
 
   if (items instanceof Error) {
     return items;
   }
 
-  return { items, mesh: createFoliageMesh(items, map) };
+  return { items, mesh: createFoliageMesh(items, map, replicator) };
 };

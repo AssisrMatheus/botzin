@@ -1,0 +1,464 @@
+// The map's environment as the renderer reads it (T-193): the mission's `Sky`, `Sun`, `fxSunLight`, `WaterBlock` and
+// `fxFoliageReplicator` from the content pack's `environments.<map>` (the fields as `content-import` copied them from
+// the `.mis`, T-190) and the terrain placement from `maps.<map>`. Selecting a map is the port's `$Game::Mission.file`
+// (`script:base/server/gamelobby.cs:371 "loadMission($Game::Mission.file"`). The `WORLD_1_*` constants stay as the
+// cited reference: `map-environment.test.ts` checks that world_1's environment read here equals them field for field,
+// and re-reads `world_1.mis` and `iceland.mis` so every value read here is traced to its mission line.
+//
+// Shell only (INV-STRUCTURE-005): it turns mission text into the numbers the renderer draws with; no rule reads it.
+import type { FlareChannelInput, FlareInput } from '@botzin/movie/movie-wasm';
+
+import { sunDirectionFromAngles } from './world-environment.ts';
+import { WORLD_1_FOLIAGE } from './world-foliage.ts';
+
+/** The map a match without `?map=` plays (the port's only map before T-189). */
+export const DEFAULT_MAP_ID = 'world_1';
+
+/**
+ * `TerrainBlock.detailTexture`, the same on both maps (`script:base/data/missions/world_1.mis:63`,
+ * `script:base/data/missions/iceland.mis:62`). `content-import` keeps `TerrainBlock` out of `environments` (a simulation
+ * object), so the path is read here and pinned by `map-environment.test.ts` against both files.
+ */
+export const TERRAIN_DETAIL_TEXTURE = 'data/terrains/detail1';
+
+/** `$pref::visibleDistanceMod` (`script:base/client/defaults.cs:47`): scales the sky radius (`sky.cc:1170`). */
+export const VISIBLE_DISTANCE_MOD = 1;
+
+/** Every field of an `fxFoliageReplicator`, shaped like `WORLD_1_FOLIAGE`. */
+export type FoliageReplicator = {
+  readonly [K in keyof typeof WORLD_1_FOLIAGE]: Widen<
+    (typeof WORLD_1_FOLIAGE)[K]
+  >;
+};
+/** One mission object as `content-import` writes it (`MissionObject`, `packages/game-schema/src/content.rs`). */
+export type MissionObjectData = {
+  readonly children: readonly MissionObjectData[];
+  readonly class: string;
+  readonly fields: Readonly<Record<string, string>>;
+  readonly name: null | string;
+};
+
+/** An RGB triple, 0 to 1. */
+type Rgb = readonly [number, number, number];
+
+/** A Torque vector. */
+type Vec3 = readonly [number, number, number];
+
+/** Widens a literal type to its primitive, and literal tuples to plain number tuples. */
+type Widen<T> = T extends boolean
+  ? boolean
+  : T extends number
+    ? number
+    : T extends string
+      ? string
+      : T extends readonly number[]
+        ? { readonly [K in keyof T]: number }
+        : T;
+
+/** Indicates that the content has no usable environment for the map. */
+export class MapEnvironmentError extends Error {
+  readonly code = 'map-environment' as const;
+  readonly name = 'MapEnvironmentError';
+}
+
+/** A field reader over one object: case-insensitive keys (Torque field names are), with the keys it could not read. */
+const reader = (object: MissionObjectData) => {
+  const fields = new Map(
+    Object.entries(object.fields).map(([key, value]) => [
+      key.toLowerCase(),
+      value
+    ])
+  );
+  const missing: string[] = [];
+
+  /** The raw text of a field, or `undefined` (recorded as missing). */
+  const text = (key: string) => {
+    const value = fields.get(key.toLowerCase());
+
+    if (value === undefined) {
+      missing.push(key);
+    }
+
+    return value;
+  };
+
+  /** The space-separated numbers of a field; a field with fewer than `count` numbers is missing. */
+  const numbers = (key: string, count: number) => {
+    const values = (text(key) ?? '')
+      .trim()
+      .split(/\s+/)
+      .slice(0, count)
+      .map(Number);
+
+    if (values.length < count || values.some((value) => Number.isNaN(value))) {
+      missing.push(key);
+    }
+
+    return values;
+  };
+
+  return {
+    /** Stock `dAtob` (`platformWin32/winStrings.cc:250`): `true`, or a number that is not 0. */
+    flag: (key: string) => {
+      const value = text(key) ?? '0';
+
+      return (
+        value.toLowerCase() === 'true' || (Number.parseFloat(value) || 0) !== 0
+      );
+    },
+    missing,
+    /** A number field. */
+    number: (key: string) => numbers(key, 1)[0] ?? Number.NaN,
+    /** A `~/data/...` path as the pack names it: `data/...`. */
+    path: (key: string) => (text(key) ?? '').replace(/^~\//, ''),
+    /** The first three numbers of a colour field (its alpha is not read). */
+    rgb: (key: string) => numbers(key, 3) as unknown as Rgb,
+    /** A text field as written. */
+    text: (key: string) => text(key) ?? '',
+    /** A three-number field. */
+    vec3: (key: string) => numbers(key, 3) as unknown as Vec3,
+    /** A four-number field. */
+    vec4: (key: string) =>
+      numbers(key, 4) as unknown as readonly [number, number, number, number]
+  };
+};
+
+/** The reader's result, or the error naming the object and the fields it lacks. */
+const finish = <T>(read: ReturnType<typeof reader>, what: string, value: T) =>
+  read.missing.length === 0
+    ? value
+    : new MapEnvironmentError(
+        `${what}: missing or unreadable ${read.missing.join(', ')}`
+      );
+
+/** The `Sky` (`new Sky(Sky)`, world_1.mis:18, iceland.mis:18). Only fog volume 1 is drawn; the others must be empty. */
+const readSky = (object: MissionObjectData) => {
+  const read = reader(object);
+  const [fogDistanceOfVolume = 0, minHeight = 0, maxHeight = 0] = read
+    .text('fogVolume1')
+    .split(/\s+/)
+    .map(Number);
+
+  for (const key of ['fogVolume2', 'fogVolume3']) {
+    if (
+      read
+        .text(key)
+        .split(/\s+/)
+        .map(Number)
+        .some((value) => value !== 0)
+    ) {
+      return new MapEnvironmentError(
+        `Sky: ${key} is set; the port draws one fog volume`
+      );
+    }
+  }
+
+  return finish(read, 'Sky', {
+    fogColor: read.rgb('fogColor'),
+    fogDistance: read.number('fogDistance'),
+    // A storm volume starts at percentage 0 (`Sky::onAdd`, `sky.cc:132`) and no script calls `stormFog`.
+    fogVolume: {
+      maxHeight,
+      minHeight,
+      percentage: read.flag('fogStorm1') ? 0 : 1,
+      visibleDistance: fogDistanceOfVolume
+    },
+    materialList: read.path('materialList'),
+    noRenderBans: read.flag('noRenderBans'),
+    renderBottomTexture: read.flag('renderBottomTexture'),
+    useSkyTextures: read.flag('useSkyTextures'),
+    visibleDistance: read.number('visibleDistance'),
+    visibleDistanceMod: VISIBLE_DISTANCE_MOD
+  });
+};
+
+/** The `Sun` (`new Sun()`, world_1.mis:49, iceland.mis:49): the engine reads azimuth and elevation, not `direction`. */
+const readSun = (object: MissionObjectData) => {
+  const read = reader(object);
+  const azimuth = read.number('azimuth');
+  const elevation = read.number('elevation');
+
+  return finish(read, 'Sun', {
+    ambient: read.rgb('ambient'),
+    azimuth,
+    color: read.rgb('color'),
+    direction: sunDirectionFromAngles(azimuth, elevation),
+    elevation
+  });
+};
+
+/** One `WaterBlock` (world_1.mis:865 `River`, iceland.mis:473 `ocean`): the stock fields (`waterBlock.cc:706-762`). */
+const readWater = (object: MissionObjectData) => {
+  const read = reader(object);
+
+  return finish(read, 'WaterBlock', {
+    depthGradient: read.number('DepthGradient'),
+    distortGridScale: read.number('DistortGridScale'),
+    distortMagnitude: read.number('DistortMag'),
+    distortTime: read.number('DistortTime'),
+    envMapIntensity: read.number('envMapIntensity'),
+    flowAngle: read.number('FlowAngle'),
+    flowRate: read.number('FlowRate'),
+    maxAlpha: read.number('MaxAlpha'),
+    minAlpha: read.number('MinAlpha'),
+    position: read.vec3('position'),
+    removeWetEdges: read.flag('removeWetEdges'),
+    scale: read.vec3('scale'),
+    shoreDepth: read.number('ShoreDepth'),
+    shoreTexture: read.path('ShoreTexture'),
+    specularColor: read.vec4('specularColor'),
+    specularPower: read.number('specularPower'),
+    surfaceParallax: read.number('SurfaceParallax'),
+    surfaceTexture: read.path('surfaceTexture'),
+    tessellationShore: read.number('TessShore'),
+    tessellationSurface: read.number('TessSurface'),
+    useDepthMap: read.flag('UseDepthMask'),
+    waveMagnitude: read.number('waveMagnitude')
+  });
+};
+
+/** One animated channel of an `fxSunLight`; the colour channel's range is `MinColour`/`MaxColour`, so its own is 0..1. */
+const flareChannel = (
+  read: ReturnType<typeof reader>,
+  name: string,
+  keys: string,
+  range = true
+): FlareChannelInput => ({
+  animate: read.flag(`Anim${name}`),
+  cycleSeconds: read.number(`${name}Time`),
+  interpolate: read.flag(`Lerp${name}`),
+  keys: read.text(keys),
+  max: range ? read.number(`Max${name}`) : 1,
+  min: range ? read.number(`Min${name}`) : 0
+});
+
+/** The `fxSunLight` (world_1.mis:808, iceland.mis:416): the flare's bitmap and the Rust rule's inputs. */
+const readFlare = (object: MissionObjectData) => {
+  const read = reader(object);
+  const input = {
+    azimuth: flareChannel(read, 'Azimuth', 'AzimuthKeys'),
+    blueKeys: read.text('BlueKeys'),
+    brightness: flareChannel(read, 'Brightness', 'BrightnessKeys'),
+    brightnessStatic: read.number('Brightness'),
+    colour: flareChannel(read, 'Colour', 'RedKeys', false),
+    colourStatic: read.rgb('Colour'),
+    elevation: flareChannel(read, 'Elevation', 'ElevationKeys'),
+    fadeTime: read.number('FadeTime'),
+    flareSize: read.number('FlareSize'),
+    greenKeys: read.text('GreenKeys'),
+    linkFlareSize: read.flag('LinkFlareSize'),
+    lockToRealSun: read.flag('LockToRealSun'),
+    maxColour: read.rgb('MaxColour'),
+    minColour: read.rgb('MinColour'),
+    rotation: flareChannel(read, 'Rotation', 'RotationKeys'),
+    singleColourKeys: read.flag('SingleColourKeys'),
+    size: flareChannel(read, 'Size', 'SizeKeys'),
+    sunAzimuth: read.number('SunAzimuth'),
+    sunElevation: read.number('SunElevation')
+  } satisfies FlareInput;
+
+  return finish(read, 'fxSunLight', {
+    // `LocalFlareBitmap` (`~/data/lighting/corona`); the port draws the local flare only, as for world_1.
+    bitmap: read.path('LocalFlareBitmap').replace(/^data\//, ''),
+    blendMode: read.number('BlendMode'),
+    enabled: read.flag('Enable'),
+    flareThirdPerson: read.flag('FlareTP'),
+    input
+  });
+};
+
+/**
+ * The `fxFoliageReplicator` (world_1.mis:316; iceland has none, `iceland.mis:374` is an empty `SimGroup(Foliage)`). Each
+ * field of `WORLD_1_FOLIAGE` is the mission field of the same name (Torque field names ignore case), typed as there.
+ */
+const readFoliage = (object: MissionObjectData) => {
+  const read = reader(object);
+  const entries = Object.entries(WORLD_1_FOLIAGE).map(([key, sample]) => {
+    if (typeof sample === 'boolean') return [key, read.flag(key)];
+    if (typeof sample === 'number') return [key, read.number(key)];
+    if (typeof sample === 'string') return [key, read.path(key)];
+
+    return [key, sample.length === 3 ? read.vec3(key) : read.vec4(key)];
+  });
+
+  return finish(
+    read,
+    'fxFoliageReplicator',
+    Object.fromEntries(entries) as FoliageReplicator
+  );
+};
+
+/** The record at `key` of an object, or `undefined`. */
+const recordAt = (value: unknown, key: string): unknown =>
+  typeof value === 'object' && value !== null && Object.hasOwn(value, key)
+    ? (value as Record<string, unknown>)[key]
+    : undefined;
+
+/** Whether a value has the shape of a content `MissionObject`. */
+const isMissionObject = (value: unknown): value is MissionObjectData =>
+  typeof value === 'object' &&
+  value !== null &&
+  typeof recordAt(value, 'class') === 'string' &&
+  typeof recordAt(value, 'fields') === 'object' &&
+  Array.isArray(recordAt(value, 'children'));
+
+/** The terrain placement of `maps.<map>` (the sim reads the same block, `TerrainWorld::from_content`). */
+const readTerrain = (map: unknown, mapId: string) => {
+  const terrain = recordAt(map, 'terrain');
+  const terrainFile = recordAt(map, 'terrainFile');
+  const position = recordAt(terrain, 'position');
+  const squareSize = recordAt(terrain, 'squareSize');
+  const emptySquares = recordAt(terrain, 'emptySquares');
+
+  if (
+    typeof terrainFile !== 'string' ||
+    !/^\w+\.ter$/.test(terrainFile) ||
+    !Array.isArray(position) ||
+    typeof position[0] !== 'number' ||
+    typeof position[1] !== 'number' ||
+    typeof squareSize !== 'number' ||
+    !Array.isArray(emptySquares) ||
+    !emptySquares.every((run) => typeof run === 'number')
+  ) {
+    return new MapEnvironmentError(
+      `maps.${mapId} has no usable terrain placement`
+    );
+  }
+
+  return {
+    detailTexture: TERRAIN_DETAIL_TEXTURE,
+    emptySquares: emptySquares as readonly number[],
+    position: [position[0], position[1]] as const,
+    squareSize,
+    /** `TerrainBlock.terrainFile`, the `.ter` the dev server serves under its stem. */
+    terrainFile
+  };
+};
+
+/**
+ * Reads a map's environment from the content pack, or the error that names what is missing. The movie, the static
+ * shapes and the precipitation are passed through as mission objects: hooks for T-194 (scenery) and T-196 (rain).
+ */
+export const readMapEnvironment = (content: unknown, mapId: string) => {
+  const map = recordAt(recordAt(content, 'maps'), mapId);
+  const environment = recordAt(recordAt(content, 'environments'), mapId);
+  const objects = recordAt(environment, 'objects');
+  const datablocks = recordAt(environment, 'datablocks');
+
+  if (map === undefined || !Array.isArray(objects)) {
+    return new MapEnvironmentError(
+      `the content has no map or environment named ${mapId}`
+    );
+  }
+
+  const list = objects.filter(isMissionObject);
+  /** The first object of a class, if any. */
+  const first = (className: string) =>
+    list.find((object) => object.class === className);
+  const skyObject = first('Sky');
+  const sunObject = first('Sun');
+  const waterObject = first('WaterBlock');
+
+  if (
+    skyObject === undefined ||
+    sunObject === undefined ||
+    waterObject === undefined
+  ) {
+    return new MapEnvironmentError(
+      `environments.${mapId} lacks a Sky, a Sun or a WaterBlock`
+    );
+  }
+
+  const flareObject = first('fxSunLight');
+  const foliageObject = first('fxFoliageReplicator');
+  const sky = readSky(skyObject);
+  if (sky instanceof Error) return sky;
+  const sun = readSun(sunObject);
+  if (sun instanceof Error) return sun;
+  const water = readWater(waterObject);
+  if (water instanceof Error) return water;
+  const flare = flareObject === undefined ? undefined : readFlare(flareObject);
+  if (flare instanceof Error) return flare;
+  const foliage =
+    foliageObject === undefined ? undefined : readFoliage(foliageObject);
+  if (foliage instanceof Error) return foliage;
+  const terrain = readTerrain(map, mapId);
+  if (terrain instanceof Error) return terrain;
+
+  const movie = first('Movie');
+
+  return {
+    flare,
+    foliage,
+    mapId,
+    /** T-194 hook: the mission's `Movie` (the blimp); the port plays the movies it has decoded and wired. */
+    movie:
+      movie === undefined
+        ? undefined
+        : {
+            fileName: movie.fields.fileName ?? '',
+            name: movie.name ?? ''
+          },
+    /**
+     * T-196 hook: the mission's `Precipitation` objects with the `PrecipitationData` they name (`HeavyRain` on
+     * iceland, `iceland.mis:640`, `script:base/server/environment.cs:1`); nothing draws them yet.
+     */
+    precipitation: list
+      .filter((object) => object.class === 'Precipitation')
+      .map((object) => ({
+        datablock: Array.isArray(datablocks)
+          ? datablocks
+              .filter(isMissionObject)
+              .find((block) => block.name === object.fields.dataBlock)
+          : undefined,
+        object
+      })),
+    sky,
+    /** T-194 hook: the mission's `StaticShape`s (both maps: two `outdoorflash`), Torque position and rotation. */
+    staticShapes: list
+      .filter((object) => object.class === 'StaticShape')
+      .map((object) => ({
+        dataBlock: object.fields.dataBlock ?? '',
+        position: object.fields.position ?? '',
+        rotation: object.fields.rotation ?? ''
+      })),
+    sun,
+    terrain,
+    water
+  };
+};
+
+/** The `fxSunLight` part. */
+export type FlareDesc = NonNullable<MapEnvironment['flare']>;
+/** A map's environment: the success value of {@link readMapEnvironment}. */
+export type MapEnvironment = Exclude<
+  ReturnType<typeof readMapEnvironment>,
+  Error
+>;
+/** The `Sky` part, which the fog, the sky box and the nameplates read. */
+export type SkyDesc = MapEnvironment['sky'];
+/** The `Sun` part, which the lighting, the water's specular and the flare read. */
+export type SunDesc = MapEnvironment['sun'];
+/** The `WaterBlock` part. */
+export type WaterDesc = MapEnvironment['water'];
+
+/** The `.ter` route of a map's terrain (`/__dev/world_1.ter`; the dev server allows the maps it knows). */
+export const terrainRoute = (environment: Pick<MapEnvironment, 'terrain'>) =>
+  `/${environment.terrain.terrainFile}`;
+
+/** The asset-pack manifest of the sky's material list: `data/skies/sky_day.dml` is served as `sky_day.json`. */
+export const skyManifestRoute = (sky: Pick<SkyDesc, 'materialList'>) =>
+  `/environment/${(sky.materialList.split('/').pop() ?? '').replace(/\.dml$/i, '')}.json`;
+
+/**
+ * The pack path of a terrain material from the `.ter` header (`base/data/terrains/stone`, `base/data/textures/snow`):
+ * the directory comes from the header, so iceland's `textures/` materials resolve where the pack wrote them (T-192).
+ */
+export const terrainMaterialPath = (material: string) =>
+  `${material.replace(/^(?:base|~)\//, '')}.webp`;
+
+/** The `/__dev/` URL of a pack texture: `data/terrains/*` under `/textures/` as before, other pack dirs by their path. */
+export const packTextureUrl = (selected: string) =>
+  selected.startsWith('data/terrains/')
+    ? `/__dev/textures/${selected.split('/').pop() ?? selected}`
+    : `/__dev/${selected}`;

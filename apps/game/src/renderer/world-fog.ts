@@ -19,20 +19,32 @@ import {
   Vector3
 } from 'three/webgpu';
 
+import type { SkyDesc } from './map-environment.ts';
+
 import { WORLD_1_SKY } from './world-environment.ts';
 import { createFogOriginNode, objectFogHaze } from './world-fog-shapes.ts';
 
-/** Evaluates world_1's haze; its storm volume contributes zero (bin: 0x5cd630, 0x5df840). */
-export const worldFogFactor = (distance: number) => {
-  const { fogDistance, visibleDistance } = WORLD_1_SKY;
-  const remaining =
-    1 -
-    Math.max(
-      0,
-      Math.min(1, (distance - fogDistance) / (visibleDistance - fogDistance))
-    );
-  return 1 - remaining * remaining;
-};
+/** The `Sky` fields the haze reads: the map's (`map-environment.ts`), world_1's by default. */
+export type FogSky = Pick<
+  SkyDesc,
+  'fogColor' | 'fogDistance' | 'visibleDistance'
+>;
+
+/** The haze of a map's sky as a function of distance; its storm volume contributes zero (bin: 0x5cd630, 0x5df840). */
+export const fogFactorOf =
+  ({ fogDistance, visibleDistance }: FogSky) =>
+  (distance: number) => {
+    const remaining =
+      1 -
+      Math.max(
+        0,
+        Math.min(1, (distance - fogDistance) / (visibleDistance - fogDistance))
+      );
+    return 1 - remaining * remaining;
+  };
+
+/** Evaluates world_1's haze. */
+export const worldFogFactor = fogFactorOf(WORLD_1_SKY);
 
 /** The `?debug&fogstart=<distance>` parameter's value, or `undefined` when it is absent or not a finite number. */
 export const parseDevFogStart = (search: string) => {
@@ -61,8 +73,8 @@ const devFogStart = () =>
  * own blend domain (the scene blends in linear space, the water in the encoded domain, the sky bans have their own
  * alpha: `sky.ts` is the one consumer that doesn't call `factor` yet).
  */
-export const createWorldFogModel = () => {
-  const { fogColor, fogDistance, visibleDistance } = WORLD_1_SKY;
+export const createWorldFogModel = (sky: FogSky = WORLD_1_SKY) => {
+  const { fogColor, fogDistance, visibleDistance } = sky;
   const linear = new Color().setRGB(...fogColor, SRGBColorSpace);
   // The distances and the encoded colour are uniforms so the dev inspector can move them without a recompile; the
   // values start as the mission's, and the shader result is the same as with constants.
