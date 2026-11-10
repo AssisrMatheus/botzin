@@ -18,9 +18,9 @@ _Last updated: 2026-11-09_
 
 | State   | Count |
 | ------- | ----- |
-| Open    | 21    |
+| Open    | 20    |
 | Blocked | 0     |
-| Done    | 177   |
+| Done    | 180   |
 
 ## Queued
 
@@ -54,6 +54,8 @@ _Last updated: 2026-11-09_
 - T-185 attempt 2: the original captured on the snow map with a pink debug variant; footprint placement matches within 3.05e-5 m; one rule on every terrain. Look at 95% waits for T-197.
 - T-188 done: the camera readout reports mode, phase and turn from one snapshot; waiting-camera 6/6 five times.
 - T-190, T-192 done: per-mission map and environment data (schema v4), `asset-pack --mission`; turbo inputs of Rust packages fixed (`rust-gate inputs`).
+- T-191, T-187, T-193 done: the sim on the snow map; bot water sounds as the original plays them (none assigned); the renderer reads each map's environment and `?map=iceland` starts a match on the snow map.
+- Filed T-198 (player water drag and buoyancy), T-199 (sun flare quad at a low sun).
 - INV-PLATFORM-007 (owner, 2026-11-09): the sim steps at its tick; everything drawn moves at the frame rate.
 - T-132 done: bloom on-minus-off +0.75 ms GPU on the RTX 3070 in Helium (unlocked clocks, owner accepted).
 - GPU timing on the real GPU uses Claude in Chrome.
