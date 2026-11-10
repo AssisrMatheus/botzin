@@ -13,7 +13,7 @@
   is reported apart, never as the score. The `-real` spots are scored and reported too. The orchestrator runs the
   suites.
 - **Attempts:** 1/3
-- **Depends on:** T-197 (frames, tool, diagnosis), T-210 (frames with an exact camera)
+- **Depends on:** T-197 (frames, tool, diagnosis), T-211 (frames with an exact camera)
 
 ## Objective
 
@@ -64,7 +64,8 @@ All from T-197 attempt 2 ([T-197](T-197-iceland-frame-compare.md) Notes, propose
   frame's moment from evidence. (c) Re-scope the frame check to regions the camera offset does not reach.
   Details: `docs/research/second-map.md`, "Near terrain (T-206)".
 - **Answer (owner, 2026-11-10):** (a). A Proton recapture with the camera read in the saved frame is filed as
-  [T-210](T-210-iceland-recapture-synced-camera.md); T-206 is re-scored on its frames.
+  [T-210](../blocked/T-210-iceland-recapture-synced-camera.md), continued as
+  [T-211](T-211-original-single-frame-traces.md) (one apitrace frame per shot, windowed 800x600); T-206 is re-scored on its frames.
 
 ## Attempt log
 
