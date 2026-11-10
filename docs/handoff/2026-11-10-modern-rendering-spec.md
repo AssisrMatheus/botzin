@@ -41,6 +41,22 @@ touching Classic. Docs only: no code file was changed.
 - The capture exports and the scratch scripts that made them are in `work/modern-rendering/` (git-ignored). If the
   captures are read again, the scripts should become a `tooling/` tool (`research/index.md`).
 
+## Later the same day: water, clouds, foam, tone levers
+
+- The owner answered the roadmap questions (`roadmap.md`, "Owner answers"): quality is per setting, not global;
+  phones default to Classic but may pick any level; clouds stay realistic at Low with a lighter technique.
+- Tone and grade levers landed as code at the owner's request (`78f8de1`, `docs/architecture/levers.md`).
+- T-202 (water) and T-201 (clouds) started as implementation tasks; the owner changed both to research and spec only
+  before any code was written. Both passed as spec tasks (`tasks/done/`): `water.md` and `clouds.md` now carry
+  reference code per level and an oracle per level. Classic readback baselines taken before the change:
+  `work/t-091/t202-before.rgba`, `work/t-201/t201-before*`.
+- Foam (`research/foam.md`): only ambientCG has CC0 sea foam (Foam 001-003); the decision in `water.md` is a baked
+  procedural three-layer pattern, with the ambientCG set as fallback. The reference's foam combine was read from the
+  shader: sum of the three weighted layers, then clamp.
+- Open for the owner: the foam look (painted or photographic); Medium water displacement; whether clouds drift with
+  the mission wind or the per-turn gameplay wind; cloud shadows before or after M-02; the sky under the clouds (ADR).
+  Implementation tasks for water and clouds are not filed.
+
 ## Host
 
 RenderDoc replays ran one at a time under `work/.heavy.lock` and a 16 GB `systemd-run` cap (2.5 to 5 min, 6 to 9 GB
