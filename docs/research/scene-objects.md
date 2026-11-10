@@ -144,6 +144,26 @@ blend, no depth write, depth test on, no fog (the stock function sets none; the 
 multiplied by the colour in encoded values and decoded at the output because the original blends bytes; whether the additive sum in
 this renderer's linear target matches the original's sum of encoded bytes is a `HYPOTHESIS`.
 
+**Frame alpha (T-199).** The flare adds light to the colour only and leaves the frame's alpha alone (`CustomBlending`:
+colour `SrcAlpha, One`, alpha `Zero, One`). The original's blend mode 0 (`fxSunLight.cc:1785`) also acts on alpha, but its
+back buffer reaches the screen opaque (no box in `work/t-185/original/frames/snow-real.png`). The port's canvas is
+composited premultiplied (three r186 `WebGPUBackend.js:354`, `alpha` defaults on) and three's `AdditiveBlending` sets the
+alpha term to `One, One` (`WebGPUPipelineUtils.js`, `_getBlending`). The sky's fog bans blend alpha with
+`SrcAlpha, OneMinusSrcAlpha` too (`sky.ts`, `blendSrcAlpha` unset), leaving the frame's alpha at `1 - a + a^2` over the
+skybox's haze. The flare's `+1` made its quad opaque inside that partly see-through haze: on iceland's low sun the quad
+overlaps the hazed skybox mountains and showed as a lighter, hard-edged box (`work/t-193/frames/iceland.png`, x 575-820,
+y 260-350). Evidence that the haze's alpha is below 1: the same view over a white page lightens only the haze band
+(`work/t-199/frames/iceland.png` against `iceland-whitebg.png`: (960, 300) is 172 over the normal page, 231 over white;
+the sky and terrain do not change). After the fix the box is gone (`work/t-199/frames/iceland-before-after-original.png`:
+before, after, original), the left edge in `iceland-cam-a.png` is gone (inside and outside x 396 agree within 10 in rows
+290-365, against +12 to +23 before), and world_1's sun region is unchanged (`world_1-cam-a.diff.png`: only the moving
+blimp and sign differ). The colour sum, size, depth test and fade are as before.
+
+Still open, not the flare's: the hazed band shows darker than its colour wherever the frame's alpha is below 1 (at
+(960, 300) the port is 172 and the original 196). The exact composite of a premultiplied canvas whose colour exceeds its
+alpha is undefined in WebGPU, so how much darker is `HYPOTHESIS`; the fix belongs to the bans (keep the destination
+alpha) or to an opaque canvas, outside the flare.
+
 ## The smoke trail (`ParticleEmitter`)
 
 **Stock.** The particle code is stock Torque 1.4, `vendor/tge14/$HWNDPARENT/engine/game/fx/particleEngine.cc` (1640 lines; the

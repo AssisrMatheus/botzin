@@ -10,7 +10,12 @@ import type { FlareFrame } from '@botzin/movie/movie-wasm';
 //   over 640 (`fxSunLight.cc:1828`, `dglMatrix.cc:120`), so a size 1 flare is as wide in pixels as a 640-wide frame's
 //   `160 / tan(horizontal fov / 2)`;
 // * a blend of `GL_SRC_ALPHA, GL_ONE` (additive), the texture modulated by the colour, no depth write, the depth test on
-//   for the remote sun (`fxSunLight.cc:1759-1795`), and no fog (the stock function sets none);
+//   for the remote sun (`fxSunLight.cc:1771-1795`), and no fog (the stock function sets none);
+// * the frame's alpha is left as it is (T-199). The original's back buffer is shown opaque, so its blend's alpha term
+//   never reaches the screen; this canvas is composited premultiplied (`WebGPUBackend.js:354`), and three's
+//   `AdditiveBlending` adds `1 * 1` to the destination alpha (`WebGPUPipelineUtils.js`, `_getBlending`). Where the sky's
+//   fog bans leave the frame's alpha below 1, that sum made the quad's rectangle opaque inside a haze the page still
+//   showed through: a lighter box on a low sun;
 // * the texture's colour is multiplied by the flare colour in the original's encoded values and then drawn as light, since
 //   the original blends bytes: the product is `sRGB -> linear` converted at the output (`HYPOTHESIS` for how closely the
 //   additive sum in this renderer's linear target matches the original's sum of encoded bytes).
@@ -32,17 +37,20 @@ import {
   vec4
 } from 'three/tsl';
 import {
-  AdditiveBlending,
   BufferAttribute,
   BufferGeometry,
+  CustomBlending,
   DoubleSide,
   Mesh,
   MeshBasicNodeMaterial,
   NoColorSpace,
   type Node,
+  OneFactor,
   type PerspectiveCamera,
+  SrcAlphaFactor,
   type Texture,
-  Vector3
+  Vector3,
+  ZeroFactor
 } from 'three/webgpu';
 
 import {
@@ -146,7 +154,12 @@ export const createSunFlare = ({
     sample.a
   );
   material.transparent = true;
-  material.blending = AdditiveBlending;
+  // Colour: `GL_SRC_ALPHA, GL_ONE` (`fxSunLight.cc:1785`, blend mode 0). Alpha: the destination's, untouched (T-199).
+  material.blending = CustomBlending;
+  material.blendSrc = SrcAlphaFactor;
+  material.blendDst = OneFactor;
+  material.blendSrcAlpha = ZeroFactor;
+  material.blendDstAlpha = OneFactor;
   material.depthWrite = false;
   material.depthTest = true;
   material.side = DoubleSide;
