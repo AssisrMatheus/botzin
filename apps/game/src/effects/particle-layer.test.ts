@@ -6,6 +6,13 @@ import { loadMovieWasm } from '@botzin/movie/movie-wasm';
 import { describe, expect, test } from 'bun:test';
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
+import {
+  CustomBlending,
+  OneFactor,
+  OneMinusSrcAlphaFactor,
+  SrcAlphaFactor,
+  ZeroFactor
+} from 'three/webgpu';
 
 import {
   DEBRIS,
@@ -15,7 +22,11 @@ import {
   PROJECTILES,
   SPLASHES
 } from './datablocks.ts';
-import { createParticleLayer, whiteTexture } from './particle-layer.ts';
+import {
+  createParticleLayer,
+  type LayerRule,
+  whiteTexture
+} from './particle-layer.ts';
 import { LAYER_POOLS } from './singlecannon-effects.ts';
 
 const WASM = join(
@@ -192,4 +203,29 @@ describe.skipIf(!present)('the layers over the Rust emitters', () => {
     expect(trail.upload()).toBeGreaterThan(900);
     trail.dispose();
   });
+});
+
+// CreatePixelFormat, bin:0x5c9f30: cAlphaBits = 0 (T-200).
+test('inverse-alpha particles keep frame alpha and their colour blend', () => {
+  const rule = {
+    /** Releases the stub rule. */
+    dispose: () => undefined
+  } as LayerRule;
+  const layer = createParticleLayer({
+    capacity: 1,
+    map: whiteTexture(),
+    name: 'test',
+    oriented: false,
+    renderOrder: 0,
+    rule,
+    slots: 1,
+    useInverseAlpha: true
+  });
+  const material = layer.mesh.material;
+  expect(material.blending).toBe(CustomBlending);
+  expect(material.blendSrc).toBe(SrcAlphaFactor);
+  expect(material.blendDst).toBe(OneMinusSrcAlphaFactor);
+  expect(material.blendSrcAlpha).toBe(ZeroFactor);
+  expect(material.blendDstAlpha).toBe(OneFactor);
+  layer.dispose();
 });

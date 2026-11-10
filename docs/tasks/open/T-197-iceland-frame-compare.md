@@ -44,7 +44,7 @@ Prove the snow map looks like the original, so footprints can be judged on it.
      `MissionArea` fields are stock plus `hardCeiling` and `bottom` (strings `0x3249e8..0x324a28` of
      `work/unpacked/botzin.patch.exe`); `Texture` is not among them, so who draws the wall is still to find.
   4. **Frame alpha under the trajectory aid and inverse-alpha particles** (T-200 follow-up; filed as
-     [T-208](T-208-frame-alpha-aid-particles.md), 2026-11-10). Measured below (attempt
+     [T-208](../done/T-208-frame-alpha-aid-particles.md), 2026-11-10). Measured below (attempt
      2): the aid lowers the frame alpha to 0.749 and darkens 790 px by 16 luma on average (max 29). The fix is T-200's:
      keep the destination alpha (`blendSrcAlpha Zero`, `blendDstAlpha One`) in `trajectory-aid.ts:197-199` and in the
      `useInverseAlpha` branches of `particle-layer.ts:232-235` and `smoke-trail.ts:280-283`. Classic goldens that show

@@ -1,7 +1,16 @@
 import { describe, expect, test } from 'bun:test';
+import {
+  CustomBlending,
+  OneFactor,
+  OneMinusSrcAlphaFactor,
+  SrcAlphaFactor,
+  Texture,
+  ZeroFactor
+} from 'three/webgpu';
 
 import {
   aidVisible,
+  createTrajectoryAid,
   effectiveCeiling,
   END_FLOATS,
   MAX_SAMPLES,
@@ -84,4 +93,16 @@ describe('when the aid shows (default.bind.cs:344-360, bin:0x4e7830)', () => {
     expect(spotDrawn(0.5)).toBe(false);
     expect(spotDrawn(1)).toBe(true);
   });
+});
+
+// CreatePixelFormat, bin:0x5c9f30: cAlphaBits = 0 (T-200).
+test('the aid keeps frame alpha while preserving its colour blend', () => {
+  const aid = createTrajectoryAid({ map: new Texture() });
+  const material = aid.mesh.material;
+  expect(material.blending).toBe(CustomBlending);
+  expect(material.blendSrc).toBe(SrcAlphaFactor);
+  expect(material.blendDst).toBe(OneMinusSrcAlphaFactor);
+  expect(material.blendSrcAlpha).toBe(ZeroFactor);
+  expect(material.blendDstAlpha).toBe(OneFactor);
+  aid.dispose();
 });

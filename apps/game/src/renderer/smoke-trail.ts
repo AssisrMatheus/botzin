@@ -39,10 +39,12 @@ import {
   MeshBasicNodeMaterial,
   NoColorSpace,
   type Node,
+  OneFactor,
   OneMinusSrcAlphaFactor,
   SrcAlphaFactor,
   StorageBufferAttribute,
-  type Texture
+  type Texture,
+  ZeroFactor
 } from 'three/webgpu';
 
 /** An actor pose in Torque axes (`MoviePose`). */
@@ -281,6 +283,9 @@ export const createSmokeMesh = ({
     material.blending = CustomBlending;
     material.blendSrc = SrcAlphaFactor;
     material.blendDst = OneMinusSrcAlphaFactor;
+    // The original framebuffer has no alpha (CreatePixelFormat, bin:0x5c9f30).
+    material.blendSrcAlpha = ZeroFactor;
+    material.blendDstAlpha = OneFactor;
   } else {
     material.blending = AdditiveBlending;
   }

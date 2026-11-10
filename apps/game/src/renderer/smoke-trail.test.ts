@@ -1,5 +1,13 @@
 import { describe, expect, test } from 'bun:test';
-import { StorageBufferAttribute, Texture } from 'three/webgpu';
+import {
+  CustomBlending,
+  OneFactor,
+  OneMinusSrcAlphaFactor,
+  SrcAlphaFactor,
+  StorageBufferAttribute,
+  Texture,
+  ZeroFactor
+} from 'three/webgpu';
 
 import { createSmokeMesh } from './smoke-trail.ts';
 
@@ -26,4 +34,20 @@ describe('smoke trail storage upload', () => {
     expect(geometry.instanceCount).toBe(0);
     trail.dispose();
   });
+});
+
+// CreatePixelFormat, bin:0x5c9f30: cAlphaBits = 0 (T-200).
+test('inverse-alpha smoke keeps frame alpha and its colour blend', () => {
+  const trail = createSmokeMesh({
+    capacity: 1,
+    map: new Texture(),
+    useInverseAlpha: true
+  });
+  const material = trail.mesh.material;
+  expect(material.blending).toBe(CustomBlending);
+  expect(material.blendSrc).toBe(SrcAlphaFactor);
+  expect(material.blendDst).toBe(OneMinusSrcAlphaFactor);
+  expect(material.blendSrcAlpha).toBe(ZeroFactor);
+  expect(material.blendDstAlpha).toBe(OneFactor);
+  trail.dispose();
 });

@@ -30,11 +30,13 @@ import {
   InstancedBufferGeometry,
   Mesh,
   MeshBasicNodeMaterial,
+  OneFactor,
   OneMinusSrcAlphaFactor,
   SrcAlphaFactor,
   SRGBColorSpace,
   StorageBufferAttribute,
-  type Texture
+  type Texture,
+  ZeroFactor
 } from 'three/webgpu';
 
 import { trajectoryAidParams } from './trajectory-aid-params.ts';
@@ -197,6 +199,9 @@ export const createTrajectoryAid = ({
   material.blending = CustomBlending;
   material.blendSrc = SrcAlphaFactor;
   material.blendDst = OneMinusSrcAlphaFactor;
+  // The original framebuffer has no alpha (CreatePixelFormat, bin:0x5c9f30).
+  material.blendSrcAlpha = ZeroFactor;
+  material.blendDstAlpha = OneFactor;
 
   if (spotMap !== undefined) {
     spotMap.flipY = false;

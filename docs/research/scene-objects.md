@@ -171,12 +171,14 @@ to 167 (tried and reverted). The original never has this state: its `CreatePixel
 `nSize 0x28`, `dwFlags 0x25`, `0x27` with stereo), so its back buffer has no alpha and no blend changes one. The fix keeps
 the destination alpha in the bans (`blendSrcAlpha Zero`, `blendDstAlpha One`, `sky.ts`), as the flare does.
 
-Other blends that still lower the frame's alpha get the same darkening wherever they draw: the custom blends without
-alpha factors in `smoke-trail.ts`, `trajectory-aid.ts` and `effects/particle-layer.ts` (unverified per draw: their
-colour factors decide the alpha term too). `AdditiveBlending` raises the alpha (`One, One`), which `renderOutput` clamps
-to 1, so it does not darken. `HYPOTHESIS`: a single alpha write of 1 before `renderOutput`
-(the scene stage in `pipeline.ts`) would match the original's alpha-less back buffer for all of them at once; it was not
-made here because it changes those looks too (T-200 kept to the band).
+The trajectory aid and inverse-alpha particle blends had the same alpha loss (T-208). The aid's world_1 a6 shot,
+held 65 ticks, had 790 pixels below 0.99 alpha (minimum 0.749); a booby trap explosion with
+`WeaponExplosionSmoke5` (`script:base/server/fxdata.cs:1349-1359`, `useInvAlpha = "1"`; `item.cs:138`,
+`fxdata.cs:1374-1391`) in frame had 47,338 (minimum 0.118). Black/white page pairs and alpha maps are in
+`work/t-208/frames/`; the entire frame was measured, so the explosion count can include other inverse-alpha particles.
+With alpha factors `Zero, One` in `trajectory-aid.ts`, `particle-layer.ts` and `smoke-trail.ts`, both frames have zero
+pixels below 0.99. Colour factors stay `SrcAlpha, OneMinusSrcAlpha`. The aid's before frame is reused from
+`work/t-197/alpha/aid-{black,white}.png`; the trap was captured on both sides of the particle-layer change.
 
 ## The smoke trail (`ParticleEmitter`)
 
