@@ -1,0 +1,15 @@
+{
+  "description": "Compares a frame of the port with a capture of the original by the 95% look rule, with named masks (T-197)",
+  "devDependencies": {
+    "@botzin/rust-gate": "workspace:*"
+  },
+  "name": "@botzin/frame-compare",
+  "private": true,
+  "scripts": {
+    "lint": "rust-gate lint",
+    "start": "rust-gate cargo run --locked --quiet --package botzin-frame-compare --",
+    "test": "rust-gate test",
+    "typecheck": "rust-gate typecheck"
+  },
+  "type": "module"
+}

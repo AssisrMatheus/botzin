@@ -1,0 +1,58 @@
+{
+  "$schema": "https://turborepo.com/schema.json",
+  "extends": ["//"],
+  "tasks": {
+    "build": {
+      "inputs": [
+        "$TURBO_DEFAULT$",
+        "$TURBO_ROOT$/Cargo.toml",
+        "$TURBO_ROOT$/Cargo.lock",
+        "$TURBO_ROOT$/rust-toolchain.toml",
+        "$TURBO_ROOT$/packages/log-rs/**",
+        "!$TURBO_ROOT$/packages/log-rs/dist/**",
+        "!$TURBO_ROOT$/packages/log-rs/node_modules/**",
+        "!$TURBO_ROOT$/packages/log-rs/.turbo/**"
+      ],
+      "outputs": ["$TURBO_EXTENDS$", "dist/**"]
+    },
+    "lint": {
+      "inputs": [
+        "$TURBO_DEFAULT$",
+        "$TURBO_ROOT$/Cargo.toml",
+        "$TURBO_ROOT$/Cargo.lock",
+        "$TURBO_ROOT$/clippy.toml",
+        "$TURBO_ROOT$/deny.toml",
+        "$TURBO_ROOT$/rust-toolchain.toml",
+        "$TURBO_ROOT$/packages/log-rs/**",
+        "!$TURBO_ROOT$/packages/log-rs/dist/**",
+        "!$TURBO_ROOT$/packages/log-rs/node_modules/**",
+        "!$TURBO_ROOT$/packages/log-rs/.turbo/**"
+      ]
+    },
+    "test": {
+      "dependsOn": ["$TURBO_EXTENDS$", "build"],
+      "inputs": [
+        "$TURBO_DEFAULT$",
+        "$TURBO_ROOT$/Cargo.toml",
+        "$TURBO_ROOT$/Cargo.lock",
+        "$TURBO_ROOT$/rust-toolchain.toml",
+        "$TURBO_ROOT$/packages/log-rs/**",
+        "!$TURBO_ROOT$/packages/log-rs/dist/**",
+        "!$TURBO_ROOT$/packages/log-rs/node_modules/**",
+        "!$TURBO_ROOT$/packages/log-rs/.turbo/**"
+      ]
+    },
+    "typecheck": {
+      "inputs": [
+        "$TURBO_DEFAULT$",
+        "$TURBO_ROOT$/Cargo.toml",
+        "$TURBO_ROOT$/Cargo.lock",
+        "$TURBO_ROOT$/rust-toolchain.toml",
+        "$TURBO_ROOT$/packages/log-rs/**",
+        "!$TURBO_ROOT$/packages/log-rs/dist/**",
+        "!$TURBO_ROOT$/packages/log-rs/node_modules/**",
+        "!$TURBO_ROOT$/packages/log-rs/.turbo/**"
+      ]
+    }
+  }
+}

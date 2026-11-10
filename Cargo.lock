@@ -211,6 +211,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "botzin-frame-compare"
+version = "0.1.0"
+dependencies = [
+ "botzin-log-rs",
+ "image",
+ "thiserror",
+ "wasm-bindgen-test",
+]
+
+[[package]]
 name = "botzin-game-schema"
 version = "0.1.0"
 dependencies = [

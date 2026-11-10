@@ -24,6 +24,7 @@ levels: [`docs/architecture/logging.md`](../docs/architecture/logging.md). `cite
 | [asset-pack](#asset-pack)             | `@botzin/asset-pack`       | Rust             | Lists every asset that the MVP (`world_1`, `Bot01Shape`, `SingleCannon`, the field items `BoobyTrap`, `DoubleDamage`, `HealthPack`) names, each with its `script:` citation; converts shapes (through `dts-to-gltf`), images (WebP) and sounds (Ogg copied) into `work/converted`; checks every output; prints one PASS or FAIL line with counts (T-060 oracle)                                                                                                                                                                          |
 | [trace-capture](trace-capture)        | `@botzin/trace-capture`    | Rust             | Captures golden traces from the original under Proton by breakpoints on the WineDbg GDB proxy (`capture`) checks a stored run (`verify`: the T-042 conditions, hardened in T-053, plus `--scenario`), and rebuilds an older run's missing records from its `gdb.log` (`amend`).                                                                                                                                                                                                                                                          |
 | [gft-convert](#gft-convert)           | `@botzin/gft-convert`      | Rust             | Reads Torque `.gft` bitmap fonts strictly (stock `GFont` v1) and writes the PNG sheet plus a metrics JSON (`convert`); `measure` prints a string's advance and glyph rows (T-115 oracle 2: `Player (1)` is 47 px, `P` 8 rows)                                                                                                                                                                                                                                                                                                            |
+| [frame-compare](#frame-compare)       | `@botzin/frame-compare`    | Rust             | Scores a port frame against a capture of the original by the 95% look rule (`docs/architecture/validation.md`): share of compared pixels within a per-channel tolerance (default 24), with named rectangle masks (HUD), key-colour masks and a bright-speck mask (random snowflakes) counted apart, a per-cell grid, the mean bias, a diff image and port, original and diff side by side; `region` prints mean colours (T-197)                                                                                                          |
 | [portability-scan](#portability-scan) | `@botzin/portability-scan` | Rust             | Scans package scripts, `.husky` hooks, `lint-staged.config.mjs` and the sources of every workspace for constructs that run on one OS only (POSIX utilities, `VAR=x cmd`, `cargo` by name, `/tmp`, `/proc`, `setsid`, `sha256sum`, slash-joined paths, `HOME`, `.cmd` shims) and prints each with `file:line`; one PASS or FAIL line (T-025 oracle)                                                                                                                                                                                       |
 | [sim-derive](#sim-derive)             | `@botzin/sim-derive`       | Rust             | Reduces the original terrain to its heights and each static's DTS to its collision meshes (`derive`), checks the result against the originals through the sim's readers (heights equal, hull planes bit for bit, 4000 casts per shape), and records two-peer test replays plus the validator's tamper set (`fixtures`); the validator's CLI is `botzin-validate` in `packages/validator` (T-135)                                                                                                                                         |
 
@@ -239,6 +240,25 @@ ran `pnpm`. Output is original-derived: keep it under `work/` (INV-ORIGINALS-002
 usage or I/O error. A library, so its tests also run under WebAssembly. Gates: `pnpm --filter @botzin/gft-convert lint|typecheck|test`.
 
 Example: `pnpm --filter @botzin/gft-convert start convert work/assets/client/ui/cache/Arial_14.gft --out work/converted/client/ui/cache`
+
+### frame-compare
+
+`pnpm --filter @botzin/frame-compare start compare <port.png> <original.png> [--tolerance 24] [--shift 0] [--mask name=x,y,w,h]... [--key r,g,b,d]... [--specks <luma>] [--speck-radius 4] [--grow 2] [--pass 95] [--grid 4] [--diff <png>] [--side <png>]` and
+`pnpm --filter @botzin/frame-compare start region <frame.png> <x,y,w,h>...`
+
+`compare` counts a port pixel _within_ when every RGB channel is within `--tolerance` of the original's pixel (with
+`--shift n`, of any original pixel in the `2n+1` square). Pixels inside a `--mask` rectangle, near a `--key` colour in
+either image, or bright specks in either image (`--specks t`: luma above the 75th percentile of the ring at
+`--speck-radius` by more than `t`; random snowflakes) are left out and counted on their own; key and speck masks grow by
+`--grow`. It prints the share within, the compared and masked pixel counts, the named masks, the mean signed bias per
+channel and both mean lumas, and a grid of per-cell shares; `--diff` writes the diff (blue masked, red failing by the
+largest channel difference, grey within) and `--side` port, original and diff side by side. `region` prints each
+rectangle's mean RGB and luma. Relative paths resolve from where you ran `pnpm`. First line `PASS` or `FAIL`; exit 0,
+1 on `FAIL`, 2 on a usage or I/O error. Frames of the original are original-derived: keep them and the outputs under
+`work/` (INV-ORIGINALS-002). A library, so its tests also run under WebAssembly. Gates:
+`pnpm --filter @botzin/frame-compare lint|typecheck|test`.
+
+Example (T-197): `pnpm --filter @botzin/frame-compare start compare work/t-197/port/snow-pink.png work/t-185/original/frames/snow-pink.png --mask hud-top=0,0,1024,50 --specks 40 --side work/t-197/frames/snow-pink.png`
 
 ### sim-derive
 

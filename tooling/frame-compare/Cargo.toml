@@ -1,0 +1,28 @@
+[package]
+name = "botzin-frame-compare"
+version = "0.1.0"
+description = "Compares a frame of the port with a capture of the original by the 95% look rule, with named masks (T-197)."
+edition.workspace = true
+publish.workspace = true
+rust-version.workspace = true
+
+[lib]
+name = "frame_compare"
+
+[[bin]]
+name = "frame-compare"
+path = "src/main.rs"
+# The binary only parses arguments and prints; its logic and tests live in the library, which also runs under
+# WebAssembly (`rust-gate test`).
+test = false
+
+[dependencies]
+botzin_log = { package = "botzin-log-rs", path = "../../packages/log-rs" }
+image = { version = "0.25", default-features = false, features = ["png"] }
+thiserror = "2.0.18"
+
+[target.'cfg(target_arch = "wasm32")'.dev-dependencies]
+wasm-bindgen-test = "=0.3.80"
+
+[lints]
+workspace = true
