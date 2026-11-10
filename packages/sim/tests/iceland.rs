@@ -30,8 +30,8 @@ use botzin_sim::damage_model::WorldBox;
 use botzin_sim::events::{TickEvent, TickEventKind};
 use botzin_sim::flight::BallisticFlight;
 use botzin_sim::hazard::{
-    MIN_WATER_COVERAGE, kill_volume_box, killing_volume, water_coverage, water_rectangle,
-    water_surface_z,
+    MIN_WATER_COVERAGE, kill_volume_box, killing_volume, update_container, water_coverage,
+    water_rectangle, water_surface_z,
 };
 use botzin_sim::rollback::sync_test;
 use botzin_sim::setup::{ClientSetup, MatchConfig, start_match};
@@ -432,10 +432,9 @@ fn the_kill_volume_and_the_water_come_from_the_mission() -> Check<()> {
 /// A finding, pinned: on `iceland` the water surface (`59.2075`) is `1.0718` above the kill volume's top
 /// (`58.1357`), where `world_1`'s is `0.1448` (`hazards.rs`). So a bot standing between the two is alive and
 /// covered by more than the `0.1` at which `updateContainer` starts the water drag and buoyancy (`bin:0x4c2d30`), and
-/// the mission area has ground in that band. The sim does not model the player's water drag and buoyancy
-/// (`player_move.rs` scope, `player_physics.rs` "the bot is never in water"), which was safe on `world_1`; on
-/// `iceland` it is a gap (follow-up recorded in T-191). `HYPOTHESIS`: the block's fluid mask (`bin:0x60abc0`, not
-/// recovered) covers that ground; `point_in_water_region` is its upper bound.
+/// the mission area has ground in that band. Found by T-191; T-198 ports the water drag and buoyancy (the two tests
+/// after this one). `HYPOTHESIS`: the block's fluid mask (`bin:0x60abc0`, not recovered) covers that ground;
+/// `point_in_water_region` is its upper bound.
 #[test]
 #[ignore = "reads the original TER file from work/ (git-ignored)"]
 #[expect(
@@ -905,5 +904,238 @@ fn a_match_on_iceland_replays_deterministically() -> Check<()> {
 
     assert_eq!(again.hashes, reference.hashes, "two runs differ");
     assert_eq!(again.events, reference.events, "two runs' events differ");
+    Ok(())
+}
+
+/// `TickSec` (`bin:0x721020`).
+const DT: f64 = 0.032;
+
+/// `Player::mGravity` (`bin:0x8fbab8`).
+const GRAVITY: f64 = -20.0;
+
+/// The lowest ground of the shore band (between the kill volume's top and the water surface) in one-unit samples of
+/// the mission area: the deepest a bot can stand alive ([`iceland_has_ground_where_the_water_physics_acts`]).
+fn deepest_band_ground(pack: &ContentPack, world: &dyn WorldQuery) -> Check<Vec3> {
+    let map = map(pack)?;
+    let block = map.water.first().ok_or("no water")?;
+    let kill = kill_volume_box(map.kill_volumes.first().ok_or("no kill volume")?);
+    let surface = water_surface_z(block);
+    let [area_x, area_y, width, height] = map.mission_area.area;
+    let mut best: Option<Vec3> = None;
+    let mut x = area_x;
+
+    while x < area_x + width {
+        let mut y = area_y;
+
+        while y < area_y + height {
+            let ground = world.ground_height(x, y).ok_or("a hole")?;
+
+            if ground > kill.max[2] && ground < surface && best.is_none_or(|b| ground < b[2]) {
+                best = Some([x, y, ground]);
+            }
+            y += 1.0;
+        }
+        x += 1.0;
+    }
+    Ok(best.ok_or("no band")?)
+}
+
+/// `updateContainer` (`bin:0x4c2d30`) as written in the rule, in `f64`: the coverage of a box from `bottom` of height
+/// `height` under a surface at `surface`, then the drag and buoyancy from a coverage of 0.1 (`[coverage, drag,
+/// buoyancy]`).
+fn container_rule(drag: f64, density: f64, water: [f64; 3], bottom: f64, height: f64) -> [f64; 3] {
+    let [surface, viscosity, water_density] = water;
+
+    if bottom > surface {
+        return [0.0, drag, 0.0];
+    }
+    let coverage = ((surface - bottom) / height).clamp(0.0, 1.0);
+
+    if coverage < f64::from(MIN_WATER_COVERAGE) {
+        return [coverage, drag, 0.0];
+    }
+    [
+        coverage,
+        drag * viscosity * coverage,
+        water_density / density * coverage,
+    ]
+}
+
+/// T-198 on `iceland`: the water block's `density` and `viscosity` in the content are the mission's (`I:481 density =
+/// "1"`, `I:482 viscosity = "8"`), and a bot of every datablock standing on the deepest ground of the shore band gets
+/// the container of the rule (`ShapeBase::updateContainer`, `bin:0x4c2d30`): coverage above 0.1, the drag `drag x 8 x
+/// coverage` and the buoyancy `1 / density x coverage` of its datablock (`player.cs:598` drag 0.3, `:600` density 10).
+#[test]
+#[ignore = "reads the original TER file and the decompiled mission from work/ (git-ignored)"]
+#[expect(
+    clippy::panic_in_result_fn,
+    reason = "the assertions are the test; the Result only carries setup failures"
+)]
+fn a_bot_in_the_shore_band_gets_the_water_container() -> Check<()> {
+    let pack = content()?;
+    let map = map(&pack)?;
+    let block = map.water.first().ok_or("no water")?;
+    let ocean = mission_object(&mission()?, "WaterBlock(ocean)")?;
+
+    assert_eq!(floats(&ocean, "density")?, vec![block.density]);
+    assert_eq!(floats(&ocean, "viscosity")?, vec![block.viscosity]);
+    let world = terrain(&pack)?;
+    let ground = deepest_band_ground(&pack, &world)?;
+    let water = [
+        f64::from(water_surface_z(block)),
+        f64::from(block.viscosity),
+        f64::from(block.density),
+    ];
+
+    for (id, def) in &pack.bots {
+        let armor = def.armor;
+        let shape = WorldBox::player(ground, armor.bounding_box);
+        let (container, liquid) = update_container(map, &armor, &shape);
+        // The world box is `f32` (`+0x140..+0x154`): its top is the feet plus the box height, rounded.
+        let top = ground[2] + armor.bounding_box[2];
+        let [coverage, drag, buoyancy] = container_rule(
+            f64::from(armor.drag),
+            f64::from(armor.density),
+            water,
+            f64::from(ground[2]),
+            f64::from(top) - f64::from(ground[2]),
+        );
+
+        assert!((0.1..0.9).contains(&coverage), "{id}: {coverage}");
+        assert!(
+            (f64::from(container.coverage) - coverage).abs() < 1e-6,
+            "{id}"
+        );
+        assert!(
+            (f64::from(container.drag) - drag).abs() < 1e-6,
+            "{id}: {} against {drag}",
+            container.drag
+        );
+        assert!(
+            (f64::from(container.buoyancy) - buoyancy).abs() < 1e-6,
+            "{id}"
+        );
+        assert!(container.drag > armor.drag, "{id}");
+        assert_eq!(liquid, Some(block.liquid_type.as_str()));
+    }
+    Ok(())
+}
+
+/// T-198 on `iceland`, tick by tick: a bot dropped 1.5 units over the deepest ground of the shore band falls with gravity,
+/// then, once its box is covered by 0.1, with the buoyancy `-buoyancy x gravity x TickSec` and the water's drag of the
+/// coverage at the tick's start (`bin:0x4ac670`, `bin:0x4c2d30`); every tick's vertical speed and height equal that
+/// rule in `f64` until the bot nears the ground. It lands alive (the kill volume is below the band), and standing in
+/// the water it does not float: its height holds for 100 ticks (`bin:0x4ad540`, no buoyancy at rest on a run
+/// surface).
+#[test]
+#[ignore = "reads the original DTS and TER files from work/ (git-ignored)"]
+#[expect(
+    clippy::panic_in_result_fn,
+    reason = "the assertions are the test; the Result only carries setup failures"
+)]
+fn a_bot_dropped_into_the_shore_band_falls_and_stands_by_the_water_rule() -> Check<()> {
+    let pack = content()?;
+    let map = map(&pack)?;
+    let block = map.water.first().ok_or("no water")?;
+    let world = world(&pack)?;
+    let ground = deepest_band_ground(&pack, &world)?;
+    let (mut state, _events) = start_match(&pack, &world, &config([7, 1]), &clients())?;
+    let index = state
+        .bots
+        .iter()
+        .position(|bot| bot.client_id == 0)
+        .ok_or("no bot")?;
+    let armor = pack
+        .bots
+        .get(&state.bots.get(index).ok_or("no bot")?.def_id)
+        .ok_or("no def")?
+        .armor;
+    let start = [ground[0], ground[1], ground[2] + 1.5];
+    // The highest ground under the box: the comparison stops before the traction box can reach it.
+    let [half_x, half_y, _] = armor.bounding_box.map(|side| side * 0.5);
+    let highest = [
+        (-1.0, -1.0),
+        (-1.0, 1.0),
+        (1.0, -1.0),
+        (1.0, 1.0),
+        (0.0, 0.0),
+    ]
+    .into_iter()
+    .filter_map(|(sx, sy)| world.ground_height(ground[0] + sx * half_x, ground[1] + sy * half_y))
+    .fold(ground[2], f32::max);
+
+    for bot in &mut state.bots {
+        bot.velocity = [0.0; 3];
+        if bot.client_id == 0 {
+            bot.position = start;
+        }
+    }
+    let water = [
+        f64::from(water_surface_z(block)),
+        f64::from(block.viscosity),
+        f64::from(block.density),
+    ];
+    let idle = |state: &MatchState| TickInputs {
+        tick: state.tick + 1,
+        inputs: Vec::new(),
+    };
+    let (mut vz, mut z) = (0.0_f64, f64::from(start[2]));
+    let mut wet = 0;
+
+    loop {
+        let [coverage, drag, buoyancy] = container_rule(
+            f64::from(armor.drag),
+            f64::from(armor.density),
+            water,
+            z,
+            f64::from(armor.bounding_box[2]),
+        );
+
+        vz += GRAVITY * DT;
+        if buoyancy != 0.0 {
+            vz -= buoyancy * GRAVITY * DT;
+        }
+        vz -= vz * drag * DT;
+        z += vz * DT;
+        // Stop before the traction box (0.03 under the feet) can touch the ground.
+        if z < f64::from(highest) + 0.05 {
+            break;
+        }
+        let inputs = idle(&state);
+        let _ = tick_with(&pack, &mut state, &inputs, &world, &BallisticFlight)?;
+        let bot = state.bots.get(index).ok_or("no bot")?;
+
+        assert!(
+            (f64::from(bot.velocity[2]) - vz).abs() < 1e-4,
+            "tick {}: {} against {vz} (coverage {coverage})",
+            state.tick,
+            bot.velocity[2]
+        );
+        assert!((f64::from(bot.position[2]) - z).abs() < 1e-4);
+        if coverage >= 0.1 {
+            wet += 1;
+        }
+    }
+    assert!(wet >= 2, "{wet} ticks in the water");
+    for _ in 0..60 {
+        let inputs = idle(&state);
+        let _ = tick_with(&pack, &mut state, &inputs, &world, &BallisticFlight)?;
+    }
+    let rest = state.bots.get(index).ok_or("no bot")?.position;
+    let (container, _) = update_container(map, &armor, &WorldBox::player(rest, armor.bounding_box));
+
+    assert!(container.coverage >= MIN_WATER_COVERAGE, "{container:?}");
+    for _ in 0..100 {
+        let inputs = idle(&state);
+        let _ = tick_with(&pack, &mut state, &inputs, &world, &BallisticFlight)?;
+        let bot = state.bots.get(index).ok_or("no bot")?;
+
+        assert!(
+            (bot.position[2] - rest[2]).abs() < 1e-4,
+            "{:?}",
+            bot.position
+        );
+        assert_eq!(bot.life, botzin_game_schema::state::Life::Alive);
+    }
     Ok(())
 }

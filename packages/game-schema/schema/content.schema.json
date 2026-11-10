@@ -116,6 +116,11 @@
           "maxItems": 3,
           "minItems": 3
         },
+        "density": {
+          "description": "`density` (`ShapeBaseData+0x70`): the water's density over this is the buoyancy per unit of coverage\n(`ShapeBase::updateContainer`, `bin:0x4c2d30`; T-198).",
+          "type": "number",
+          "format": "float"
+        },
         "drag": {
           "description": "Drag.",
           "type": "number",
@@ -184,6 +189,21 @@
         },
         "maxStepHeight": {
           "description": "`maxStepHeight`: highest ledge the bot steps onto.",
+          "type": "number",
+          "format": "float"
+        },
+        "maxUnderwaterBackwardSpeed": {
+          "description": "`maxUnderwaterBackwardSpeed` (`PlayerData+0x340`): backward speed under water.",
+          "type": "number",
+          "format": "float"
+        },
+        "maxUnderwaterForwardSpeed": {
+          "description": "`maxUnderwaterForwardSpeed` (`PlayerData+0x33c`): forward speed once the water covers 0.9 of the box.",
+          "type": "number",
+          "format": "float"
+        },
+        "maxUnderwaterSideSpeed": {
+          "description": "`maxUnderwaterSideSpeed` (`PlayerData+0x344`): side speed under water.",
           "type": "number",
           "format": "float"
         },
@@ -277,7 +297,11 @@
         "upResistFactor",
         "jumpDelay",
         "recoverDelay",
-        "recoverRunForceScale"
+        "recoverRunForceScale",
+        "density",
+        "maxUnderwaterForwardSpeed",
+        "maxUnderwaterBackwardSpeed",
+        "maxUnderwaterSideSpeed"
       ]
     },
     "Attributes": {
@@ -1569,6 +1593,11 @@
       "description": "A `WaterBlock`.",
       "type": "object",
       "properties": {
+        "density": {
+          "description": "`density` (`WaterBlock+0x510`): the numerator of a shape's buoyancy (`bin:0x4c2d30`; T-198).",
+          "type": "number",
+          "format": "float"
+        },
         "liquidType": {
           "description": "Liquid type.",
           "type": "string"
@@ -1596,10 +1625,22 @@
           },
           "maxItems": 3,
           "minItems": 3
+        },
+        "viscosity": {
+          "description": "`viscosity` (`WaterBlock+0x514`): multiplies a shape's drag once it is covered by 0.1 (`bin:0x4c2d30`).",
+          "type": "number",
+          "format": "float"
         }
       },
       "additionalProperties": false,
-      "required": ["name", "position", "scale", "liquidType"]
+      "required": [
+        "name",
+        "position",
+        "scale",
+        "liquidType",
+        "density",
+        "viscosity"
+      ]
     },
     "WeaponDef": {
       "description": "A weapon (`registerItem(..., $ItemType::Weapon, ...)`, its `ProjectileData` and `ShapeBaseImageData`).",

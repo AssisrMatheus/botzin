@@ -3,6 +3,7 @@
     "Bot01Shape": {
       "armor": {
         "boundingBox": [0.935, 0.656, 1.532],
+        "density": 10,
         "drag": 0.3,
         "horizMaxSpeed": 68,
         "horizResistFactor": 0.35,
@@ -17,6 +18,9 @@
         "maxLookAngle": 1.4,
         "maxSideSpeed": 2,
         "maxStepHeight": 1,
+        "maxUnderwaterBackwardSpeed": 1.8,
+        "maxUnderwaterForwardSpeed": 4.8,
+        "maxUnderwaterSideSpeed": 2,
         "minImpactSpeed": 45,
         "minJumpSpeed": 20,
         "minLookAngle": -1.4,
@@ -1259,10 +1263,12 @@
       "useCataclysm": false,
       "water": [
         {
+          "density": 1,
           "liquidType": "OceanWater",
           "name": "ocean",
           "position": [-208, -416, 9.2075],
-          "scale": [1024, 1024, 50]
+          "scale": [1024, 1024, 50],
+          "viscosity": 8
         }
       ]
     },
@@ -1641,10 +1647,12 @@
       "useCataclysm": false,
       "water": [
         {
+          "density": 1,
           "liquidType": "OceanWater",
           "name": "River",
           "position": [-112, -592, -6.7925],
-          "scale": [512, 512, 50]
+          "scale": [512, 512, 50],
+          "viscosity": 8
         }
       ]
     }

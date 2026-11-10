@@ -343,6 +343,15 @@ pub struct ArmorDef {
     pub recover_delay: u32,
     /// `recoverRunForceScale`: run force multiplier while recovering.
     pub recover_run_force_scale: f32,
+    /// `density` (`ShapeBaseData+0x70`): the water's density over this is the buoyancy per unit of coverage
+    /// (`ShapeBase::updateContainer`, `bin:0x4c2d30`; T-198).
+    pub density: f32,
+    /// `maxUnderwaterForwardSpeed` (`PlayerData+0x33c`): forward speed once the water covers 0.9 of the box.
+    pub max_underwater_forward_speed: f32,
+    /// `maxUnderwaterBackwardSpeed` (`PlayerData+0x340`): backward speed under water.
+    pub max_underwater_backward_speed: f32,
+    /// `maxUnderwaterSideSpeed` (`PlayerData+0x344`): side speed under water.
+    pub max_underwater_side_speed: f32,
 }
 
 /// A weapon (`registerItem(..., $ItemType::Weapon, ...)`, its `ProjectileData` and `ShapeBaseImageData`).
@@ -540,6 +549,10 @@ pub struct WaterBlock {
     pub scale: Vec3,
     /// Liquid type.
     pub liquid_type: String,
+    /// `density` (`WaterBlock+0x510`): the numerator of a shape's buoyancy (`bin:0x4c2d30`; T-198).
+    pub density: f32,
+    /// `viscosity` (`WaterBlock+0x514`): multiplies a shape's drag once it is covered by 0.1 (`bin:0x4c2d30`).
+    pub viscosity: f32,
 }
 
 /// A `TSStatic`: a placed, immovable shape (a bridge, a tree, a statue) of the mission file (schema v2).

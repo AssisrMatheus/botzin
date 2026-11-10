@@ -35,9 +35,15 @@
 //!
 //! # Scope and `HYPOTHESIS`
 //!
-//! - Bots collide with terrain, statics and other players; physical zones, items,
-//!   water (`HYPOTHESIS`: nothing in a `world_1` push or walk meets them; see [`crate::hazard`]). Kill volumes are
-//!   met: `findContact` enters the trigger (`bin:0x4aa7c0` calls `bin:0x4df8e0`), see [`step_players`].
+//! - Bots collide with terrain, statics and other players; physical zones and items are not modelled
+//!   (`HYPOTHESIS`: nothing in a `world_1` push or walk meets them). Kill volumes are met: `findContact` enters the
+//!   trigger (`bin:0x4aa7c0` calls `bin:0x4df8e0`), see [`step_players`].
+//! - Water (T-198): `updateContainer` (`bin:0x4c2d30`) runs at the end of `updatePos` and sets the coverage, drag and
+//!   buoyancy the next `updateMove` reads; the port computes them at the start of the tick from the same position
+//!   ([`crate::hazard::update_container`]). The two agree unless a bot is moved between ticks: a spawn or respawn
+//!   places a new bot on dry ground (T-191 checks every spawn point of `iceland`), and only the debug `placeBot` could
+//!   put a bot into water, where the original would read the old coverage for one tick. Underwater speeds, buoyancy
+//!   and the water drag are in the private `player_physics` module.
 //! - Energy is not modelled: `runEnergyDrain`, `minRunEnergy`, `jumpEnergyDrain` and `minJumpEnergy` are all 0
 //!   in the datablock, so the energy checks always pass.
 //! - `Player+0x8a4` scales every speed in `updateMove` (`bin:0x4acb0e`..); the constructor sets it to 1
@@ -58,7 +64,7 @@ use crate::collide::store;
 use crate::damage::{apply_damage, speed_modifier};
 use crate::damage_model::{WorldBox, script_number};
 use crate::error::SimError;
-use crate::hazard::{killing_volume, water_coverage};
+use crate::hazard::{Container, killing_volume, update_container};
 use crate::player_physics::update_move;
 use crate::player_sweep::update_pos;
 use crate::tick::Ctx;
@@ -131,6 +137,8 @@ pub(crate) struct Params {
     /// The bot's box is in a kill volume: `findContact` enters the trigger, `Armor::Damage` kills the bot and the rest
     /// of `updateMove` sees a disabled bot ([`crate::hazard`]).
     pub kill_on_contact: bool,
+    /// The water coverage, drag and buoyancy the last `updateContainer` left ([`update_container`]).
+    pub container: Container,
 }
 
 /// One move the original's `updateMove` reads (`Move`): the axes, the look deltas and the jump trigger.
@@ -470,21 +478,29 @@ fn step_selected(
                 killing_volume(map, &WorldBox::player(bot.position, def.armor.bounding_box))
             })
             .map(|volume| volume.damage_type.as_str());
+        // `updateContainer` ran at the end of the bot's last `updatePos` (`bin:0x4adc80`, stock `player.cc:2692`), at
+        // the position the bot still has (`crate::hazard::update_container`; T-198).
+        let shape = WorldBox::player(bot.position, def.armor.bounding_box);
+        let (container, liquid_type) = map.map_or(
+            (
+                Container {
+                    coverage: 0.0,
+                    drag: def.armor.drag,
+                    buoyancy: 0.0,
+                },
+                None,
+            ),
+            |map| update_container(map, &def.armor, &shape),
+        );
         // `onEnterLiquid` / `onLeaveLiquid`: the liquid the box is in with a coverage other than 0 (`crate::liquid`).
-        let liquid = map.and_then(|map| {
-            let shape = WorldBox::player(bot.position, def.armor.bounding_box);
-
-            map.water
-                .iter()
-                .find(|block| water_coverage(block, &shape).is_some_and(|cover| cover != 0.0))
-                .map(|block| block.liquid_type.as_str())
-        });
+        let liquid = liquid_type.filter(|_| container.coverage != 0.0);
         let params = Params {
             armor: def.armor,
             speed_mod: store(speed_modifier(content, state, client_id)),
             run_cos: surface_cos(def.armor.run_surface_angle),
             jump_cos: surface_cos(def.armor.jump_surface_angle),
             kill_on_contact: killing_volume.is_some(),
+            container,
         };
         // Only the client's control object (`Player`) receives its `Move`; its other bots run on a null move. A client
         // that does not hold the turn controls its `Camera` (`script:base/server/game.cs:526`, `:857`), because

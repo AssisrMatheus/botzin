@@ -65,10 +65,12 @@
 //! struct it reads differs from stock, so the exact block size is not recovered. [`point_in_water_region`] is the
 //! surface test plus the block's rectangle, an upper bound of the mask. That is enough for `world_1`: inside the
 //! mission area the kill volume covers the whole water (see [`water_coverage`]'s test), and a bot just above the
-//! volume's top has a coverage under 0.1, so the water physics is inert wherever a bot can stand.
+//! volume's top has a coverage under 0.1, so the water physics is inert wherever a living bot can stand there. On
+//! `iceland` the surface is 1.07 above the volume's top, so a living bot can stand covered by up to 0.7 (T-191);
+//! [`update_container`] gives it the drag and buoyancy of `updateContainer` (T-198).
 
 use botzin_game_schema::common::Vec3;
-use botzin_game_schema::content::{KillVolume, MapDef, WaterBlock};
+use botzin_game_schema::content::{ArmorDef, KillVolume, MapDef, WaterBlock};
 
 use crate::damage_model::WorldBox;
 
@@ -239,9 +241,77 @@ pub fn water_coverage(block: &WaterBlock, shape: &WorldBox) -> Option<f32> {
     let surface = water_surface_z(block);
     let top = at(shape.max, 2);
 
+    // `bin:0x4c2bd0..0x4c2be2`: both differences and the quotient on the x87 stack, one `f32` store.
     Some(if top <= surface {
         1.0
     } else {
-        ((surface - bottom) / (top - bottom)).clamp(0.0, 1.0)
+        crate::collide::store(
+            (f64::from(surface) - f64::from(bottom)) / (f64::from(top) - f64::from(bottom)),
+        )
+        .clamp(0.0, 1.0)
     })
+}
+
+/// What `ShapeBase::updateContainer` (`bin:0x4c2d30`, stock `shapeBase.cc:1280`) leaves in a player for the next
+/// `updateMove`: `mWaterCoverage` (`+0x69c`), `mDrag` (`+0x68c`) and `mBuoyancy` (`+0x690`).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Container {
+    /// The share of the box under the surface, `0..=1`.
+    pub coverage: f32,
+    /// `mDrag`: the datablock's `drag`, or `drag x viscosity x coverage` from a coverage of 0.1.
+    pub drag: f32,
+    /// `mBuoyancy`: 0, or `(water density / datablock density) x coverage` from a coverage of 0.1.
+    pub buoyancy: f32,
+}
+
+/// `ShapeBase::updateContainer` (`bin:0x4c2d30`) for a player whose datablock is `armor` and whose world box is
+/// `shape`, with `waterFind` (`bin:0x4c2b20`) for every block of `map`. Returns the container and the liquid type of
+/// the block that set the coverage (`mLiquidType`, `+0x694`).
+///
+/// - The drag starts as the datablock's (`[+0x26c]+0x6c`), the buoyancy and the coverage as 0.
+/// - Each block whose test point holds the shape ([`water_coverage`]) writes the coverage, its viscosity
+///   (`+0x514`), density (`+0x510`) and liquid type (`+0x50c`) to statics, so the last such block wins
+///   (`HYPOTHESIS`: the container visits the blocks in mission order; every shipped map with player water has one).
+/// - From a coverage of 0.1 (`f32` compared with the double `0.10000000149` at `bin:0x71c838`): `mDrag = drag x
+///   viscosity x coverage` and `mBuoyancy = (density / datablock density (+0x70)) x coverage`, each one x87
+///   expression stored once as `f32` (`bin:0x4c2df7..0x4c2e13`).
+///
+/// `mGravityMod` stays 1 and `mAppliedForce` 0: no map has a `PhysicalZone`.
+#[must_use]
+pub fn update_container<'a>(
+    map: &'a MapDef,
+    armor: &ArmorDef,
+    shape: &WorldBox,
+) -> (Container, Option<&'a str>) {
+    let mut found = None;
+
+    for block in &map.water {
+        if let Some(coverage) = water_coverage(block, shape) {
+            found = Some((block, coverage));
+        }
+    }
+    let Some((block, coverage)) = found else {
+        let dry = Container {
+            coverage: 0.0,
+            drag: armor.drag,
+            buoyancy: 0.0,
+        };
+
+        return (dry, None);
+    };
+    let mut container = Container {
+        coverage,
+        drag: armor.drag,
+        buoyancy: 0.0,
+    };
+
+    if f64::from(coverage) >= f64::from(MIN_WATER_COVERAGE) {
+        container.drag = crate::collide::store(
+            f64::from(armor.drag) * f64::from(block.viscosity) * f64::from(coverage),
+        );
+        container.buoyancy = crate::collide::store(
+            f64::from(block.density) / f64::from(armor.density) * f64::from(coverage),
+        );
+    }
+    (container, Some(block.liquid_type.as_str()))
 }

@@ -37,6 +37,9 @@ fn lava_at(x: f32, y: f32) -> WaterBlock {
         position: [x - 1.0, y - 1.0, 0.0],
         scale: [2.0, 2.0, 20.0],
         liquid_type: "Lava".to_owned(),
+        // `script:base/data/missions/world_4.mis:524-525`, the lava blocks of the shipped missions.
+        density: 1.0,
+        viscosity: 20.0,
     }
 }
 

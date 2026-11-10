@@ -1,6 +1,6 @@
 # A bot in water, and the camera under it (T-184)
 
-> **Status:** Built (the bot's emitters, its water sounds (T-187) and the underwater camera; the underwater filter's colour is unconfirmed in the binary)
+> **Status:** Built (the bot's emitters, its water sounds (T-187), the underwater camera and the sim's water drag, buoyancy and underwater speeds (T-198); the underwater filter's colour is unconfirmed in the binary)
 
 What the original draws when a bot enters, cuts or sits in water, and what it draws when the camera is under the surface.
 Scripts are `work/scripts/decompiled/base/server/`; `bin:` is `botzin.patch.exe` (SHA-256 `18a1eb2e...e46b`, Ghidra 12.1.2, a copy under
@@ -42,7 +42,7 @@ stock**: velocity through the vtable `+0xe8`, `>= PlayerData+0xbf4` and `isMount
   gives them layers (`LAYER_POOLS`) and starts a `PlayerSplash` through the same ring pool as a projectile's (`splash.ts` `spawn(point, data)`; the pool grew from 2 to 4).
 - Tests: `player-water.test.ts` (every value equals the script; entering fast, slowly, level, already wet; once per tick; bubbles last 0.4 s; foam
   `trunc(speed * 300 * dt)` and the epsilon; emission at the interpolated position), `splash.test.ts`.
-- The sim is unchanged: it models no water for a bot (`player_move.rs:108`), and nothing here changes sim state.
+- Nothing here changes sim state; the sim's water physics for a bot is T-198 (below).
 - The water sounds are ported since T-187 (below); `splashesInto` is `updateSplash`'s test, shared with them.
 
 ## Sounds (T-187)
@@ -83,6 +83,52 @@ a bot is never mounted; a removed bot's loops stop (`HYPOTHESIS`: stock `Player`
 hears it). Tests: `water-sounds.test.ts` (values against `player.cs`; coverage; the step, splash, exit and loop rules, with the original's table
 and with a table that assigns every slot), `match-audio.test.ts` (an underwater left step at `AudioClosest3d`, a loop started and stopped,
 nothing under water with the original's slots).
+
+## In the sim: drag, buoyancy and the underwater speeds (T-198)
+
+Stock is `ShapeBase::updateContainer` (`shapeBase.cc:1280`) and `Player::updateMove` (`player.cc:1452-1466`, `:1639-1644`);
+the binary was read with REA (Ghidra 12.1.2, `work/t-183/botzin.patch.exe`, SHA-256 `18a1eb2e...e46b`) and the T-049 disassembly
+(`work/t-049/full.dis`). Every rule equals stock; no Botzin change was found.
+
+| Rule              | Binary                   | What                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
+| ----------------- | ------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `waterFind`       | `bin:0x4c2b20`           | for a water block: test point (box centre x, centre y, box bottom z) through `isPointSubmerged` (`bin:0x628a00`); coverage 1 when the shape's box top `<=` the block's world-box top (`+0x154`), else `(block top - box bottom) / (box top - box bottom)` (x87, one `f32` store); statics: liquid type `+0x50c`, density `+0x510`, viscosity `+0x514`, surface `+0x504`. Botzin zeroes the liquid type before the point test (stock does not); inert |
+| `updateContainer` | `bin:0x4c2d30`           | `mDrag (+0x68c) = datablock drag (+0x6c)`, `mBuoyancy (+0x690) = 0`, `mGravityMod (+0x6ac) = 1`, applied force 0; the container query; coverage clamped to `0..=1` into `+0x69c`; from a coverage `>= 0.1` (the double `0.10000000149` at `bin:0x71c838`): `mDrag = drag x viscosity x coverage`, `mBuoyancy = (water density / datablock density (+0x70)) x coverage` (each one x87 expression, one `f32` store)                                    |
+| Underwater speeds | `bin:0x4acadc..0x4acc0c` | coverage `>= 0.9` (double at `bin:0x7278d8`): `maxUnderwaterForwardSpeed` `+0x33c`, `Backward` `+0x340`, `Side` `+0x344` replace `+0x330`, `+0x334`, `+0x338`                                                                                                                                                                                                                                                                                        |
+| Buoyancy          | `bin:0x4ad522..0x4ad57c` | after the up resistance: if `mBuoyancy != 0` and not (`mBuoyancy <= 1`, `isZero(velocity)` (`bin:0x42a9f0`: each square `<= 0.0001`), run surface): `vz -= mBuoyancy x mGravity x mGravityMod x TickSec`                                                                                                                                                                                                                                             |
+| Drag              | `bin:0x4ad589`           | `mVelocity -= mVelocity x mDrag x TickSec` with the container's `mDrag`                                                                                                                                                                                                                                                                                                                                                                              |
+
+`updateContainer` is called only at the end of `updatePos` (stock `player.cc:2692`), so `updateMove` reads the values of the
+position the bot has at the start of its tick. Jump, gravity and `updatePos` have no water term (`mGravityMod` is 1: no map
+has a `PhysicalZone`). Field offsets from the `addField` pushes: `ShapeBaseData` `drag` `+0x6c` (`bin:0x4c0a99`), `density`
+`+0x70` (`bin:0x4c0aad`); `PlayerData` `maxUnderwater*Speed` `+0x33c/+0x340/+0x344` (`bin:0x49edce`, `0x49ede5`, `0x49edff`);
+`WaterBlock` `density` `+0x510` (`bin:0x628217`), `viscosity` `+0x514` (`bin:0x62822e`).
+
+**Data.** `DefaultShape` (every `Bot*Shape` inherits): `drag 0.3` (`player.cs:598`), `density 10` (`:600`),
+`maxUnderwaterForwardSpeed 4.8`, `Backward 1.8`, `Side 2` (`:612-614`); `BotG201Shape` and `BotG202Shape` override the
+forward speed (`:853` 4.8, `:868` 3.8; not in the content). Water blocks: `world_1` `density 1`, `viscosity 8`
+(`world_1.mis:873-874`), `iceland` the same (`iceland.mis:481-482`). So a covered bot has the drag `2.4 x coverage` (8
+times the dry 0.3 at full cover) and the buoyancy `0.1 x coverage`, never above 1: a bot at rest on the ground in water
+does not float.
+
+**Port.** `content-import` reads the five fields into `ArmorDef` (`density`, `max_underwater_*_speed`) and `WaterBlock`
+(`density`, `viscosity`). `hazard::update_container` is `updateContainer` (the last block whose test point holds the box
+sets the values, `HYPOTHESIS` on the order; every map with player water has one block); `player_move.rs` computes it per
+bot at the tick's start (equal to the original's end-of-`updatePos` value unless a bot is moved between ticks: spawns are
+dry, T-191; only the debug `placeBot` differs, for one tick) and gives it to `player_physics.rs` (`desired_move`, `buoyancy`,
+`resist`). The `onEnterLiquid` test now reads the same container's coverage.
+
+**Effect.** On `world_1` a living bot never reaches 0.1 (0.094 at most, `hazards.rs`), so nothing changes for it; a body that
+falls into the river sinks with the water's drag and buoyancy. No `world_1` golden changed. On `iceland` a bot on the shore
+band (ground between the kill top 58.1357 and the surface 59.2075) is covered by up to 0.7 and gets the water drag.
+
+**Tests.** `src/tests/movement/water.rs` (synthetic floor, the content's values): the container at 21 depths; standing still
+at four depths holds bit for bit; walking at full cover reaches `maxUnderwater*Speed x (1 - 2.4 x TickSec)` forward,
+backward and sideways, waist deep the dry speed with the water drag; a sink tick by tick against the rule in `f64`; a
+datablock density of 0.5 (buoyancy 2) lifts a standing bot, a changed underwater speed changes the top speed; `world_1` as
+shipped: a living bot just over the kill top walks dry, a body sinks by the rule. `tests/iceland.rs` (`#[ignore]`d, reads
+`work/`): the block's density and viscosity equal `I:481-482`, the container at the deepest band ground equals the rule
+for every bot datablock; a bot dropped 1.5 over it falls tick by tick by the rule, lands alive and stands still in the water.
 
 ## The camera under the water
 

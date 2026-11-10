@@ -180,6 +180,10 @@ pub fn bot(imp: &mut Importer<'_>, class: &str) -> Result<BotDef, ImportError> {
         jump_delay: int(&read("jumpDelay")?)?,
         recover_delay: int(&read("recoverDelay")?)?,
         recover_run_force_scale: to_f32(read("recoverRunForceScale")?.value),
+        density: to_f32(read("density")?.value),
+        max_underwater_forward_speed: to_f32(read("maxUnderwaterForwardSpeed")?.value),
+        max_underwater_backward_speed: to_f32(read("maxUnderwaterBackwardSpeed")?.value),
+        max_underwater_side_speed: to_f32(read("maxUnderwaterSideSpeed")?.value),
     };
     let max_damage = inherited(&chain, "maxDamage")?.number("maxDamage")?;
     imp.record(&format!("{base}/maxDamage"), &max_damage);

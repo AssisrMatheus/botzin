@@ -5,6 +5,7 @@
 mod controls;
 mod jump_speed;
 mod legality;
+mod water;
 
 use botzin_game_schema::common::Vec3;
 use botzin_game_schema::input::{ClientInput, TickInputs};

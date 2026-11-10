@@ -291,14 +291,20 @@ fn water(imp: &mut Importer<'_>, base: &str, root: &Block) -> Result<Vec<WaterBl
         let position = block.numbers("position", 3)?;
         let scale = block.numbers("scale", 3)?;
         let liquid = block.text("liquidType")?;
+        let density = block.number("density")?;
+        let viscosity = block.number("viscosity")?;
         imp.record(&format!("{at}/position"), &position);
         imp.record(&format!("{at}/scale"), &scale);
         imp.record(&format!("{at}/liquidType"), &liquid);
+        imp.record(&format!("{at}/density"), &density);
+        imp.record(&format!("{at}/viscosity"), &viscosity);
         blocks.push(WaterBlock {
             name: block.label(),
             position: vec3(&position)?,
             scale: vec3(&scale)?,
             liquid_type: liquid.value,
+            density: to_f32(density.value),
+            viscosity: to_f32(viscosity.value),
         });
     }
     Ok(blocks)

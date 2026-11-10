@@ -373,10 +373,12 @@
   "useCataclysm": false,
   "water": [
     {
+      "density": 1,
       "liquidType": "OceanWater",
       "name": "River",
       "position": [-112, -592, -6.7925],
-      "scale": [512, 512, 50]
+      "scale": [512, 512, 50],
+      "viscosity": 8
     }
   ]
 }

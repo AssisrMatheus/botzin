@@ -1,5 +1,6 @@
 //! `Player::updateMove` (`bin:0x4ac670`, T-049): the look update, gravity, the run acceleration on a run
-//! surface, the jump, the speed caps and the drag, and `Player::findContact` (`bin:0x4aa7c0`).
+//! surface, the jump, the speed caps, the water's buoyancy and drag (T-198), and `Player::findContact`
+//! (`bin:0x4aa7c0`).
 //!
 //! See [`crate::player_move`] for the evidence, the constants and what is not modelled.
 
@@ -8,6 +9,7 @@ use botzin_game_schema::content::ArmorDef;
 
 use crate::collide::{CollisionScratch, box_planes, store};
 use crate::fmath::{add_scaled, clamp, dot, length, scale};
+use crate::hazard::Container;
 use crate::player_move::{
     Body, GRAVITY, JUMP_SKIP_CONTACTS_MAX, Move, Params, SCALE_Z, TICK_SEC, TRACTION_DISTANCE,
     scaled_box,
@@ -18,6 +20,10 @@ use crate::world::WorldQuery;
 const PI: f32 = core::f32::consts::PI;
 /// `M_2PI` as the `f32` the subtraction reads (`bin:0x71faf8`).
 const TWO_PI: f32 = core::f32::consts::TAU;
+/// The coverage from which the underwater speeds apply (`mWaterCoverage >= 0.9`, the double at `bin:0x7278d8`).
+const UNDERWATER_COVERAGE: f64 = 0.9;
+/// `POINT_EPSILON` of `Point3F::isZero` (the double at `bin:0x71c7c0`).
+const POINT_EPSILON: f64 = 0.0001;
 
 /// What `findContact` found under the bot's feet.
 #[derive(Clone, Copy, Debug)]
@@ -105,7 +111,9 @@ fn axis_speed(max_speed: f32, axis: f32, speed_mod: f32) -> f32 {
 }
 
 /// The requested move direction and speed: forward and strafe axes rotated by the heading, and the larger of
-/// the two axis speeds (`bin:0x4ac670`; the underwater speeds are not used, the bot is never in water).
+/// the two axis speeds (`bin:0x4ac670`, stock `player.cc:1452`). From a water coverage of 0.9 (`+0x69c` compared with
+/// the double at `bin:0x7278d8`) the underwater speeds replace the dry ones (`bin:0x4acadc..0x4acc0c`: forward
+/// `+0x33c`, backward `+0x340`, side `+0x344` against `+0x330`, `+0x334`, `+0x338`).
 fn desired_move(body: &Body, params: &Params, input: Move) -> (Vec3, f32) {
     if body.recovering || !body.enabled {
         return ([0.0; 3], 0.0);
@@ -122,12 +130,26 @@ fn desired_move(body: &Body, params: &Params, input: Move) -> (Vec3, f32) {
         ),
         0.0,
     ];
-    let along = if input.y > 0.0 {
-        axis_speed(armor.max_forward_speed, input.y, params.speed_mod)
+    let under = f64::from(params.container.coverage) >= UNDERWATER_COVERAGE;
+    let (forward_speed, backward_speed, side_speed) = if under {
+        (
+            armor.max_underwater_forward_speed,
+            armor.max_underwater_backward_speed,
+            armor.max_underwater_side_speed,
+        )
     } else {
-        axis_speed(armor.max_backward_speed, input.y.abs(), params.speed_mod)
+        (
+            armor.max_forward_speed,
+            armor.max_backward_speed,
+            armor.max_side_speed,
+        )
     };
-    let side = axis_speed(armor.max_side_speed, input.x.abs(), params.speed_mod);
+    let along = if input.y > 0.0 {
+        axis_speed(forward_speed, input.y, params.speed_mod)
+    } else {
+        axis_speed(backward_speed, input.y.abs(), params.speed_mod)
+    };
+    let side = axis_speed(side_speed, input.x.abs(), params.speed_mod);
 
     (vector, f32::max(along, side))
 }
@@ -241,9 +263,34 @@ fn jump_acceleration(params: &Params, body: &mut Body, move_vec: Vec3, mut acc: 
     acc
 }
 
-/// The speed caps and the drag after the velocity step (`bin:0x4ac670`, stock `player.cc:1609`): horizontal and
-/// upward resistance above their thresholds, then `mVelocity -= mVelocity * mDrag * TickSec`.
-fn resist(armor: &ArmorDef, body: &mut Body) {
+/// `Point3F::isZero` (`bin:0x42a9f0`, stock `mPoint.h:1199`): every component's square at most `POINT_EPSILON` (the
+/// double `0.0001` at `bin:0x71c7c0`).
+fn is_zero(vector: Vec3) -> bool {
+    vector
+        .iter()
+        .all(|component| f64::from(*component) * f64::from(*component) <= POINT_EPSILON)
+}
+
+/// The container's buoyancy (`bin:0x4ad522..0x4ad57c`, stock `player.cc:1639`): when `mBuoyancy` is not 0, `mVelocity.z
+/// -= mBuoyancy * mGravity * mGravityMod * TickSec` (one x87 expression, one `f32` store), except for a buoyancy of at
+/// most 1 on a run surface with a zero velocity ("applying buoyancy when standing still causes jitters").
+fn buoyancy(container: &Container, run_surface: bool, body: &mut Body) {
+    let lift = container.buoyancy;
+    // `fld1; fcomp` (`bin:0x4ad531`): only `1 < mBuoyancy` skips the standing test.
+    let heavy = 1.0 < lift;
+
+    if lift == 0.0 || (!heavy && is_zero(body.velocity) && run_surface) {
+        return;
+    }
+    // `mGravityMod` is 1: no map has a `PhysicalZone`.
+    body.velocity[2] =
+        store(f64::from(body.velocity[2]) - f64::from(lift) * f64::from(GRAVITY) * 1.0 * TICK_SEC);
+}
+
+/// The speed caps, the buoyancy and the drag after the velocity step (`bin:0x4ac670`, stock `player.cc:1609`):
+/// horizontal and upward resistance above their thresholds, the container's buoyancy, then `mVelocity -= mVelocity *
+/// mDrag * TickSec` with the container's drag (`+0x68c`, `bin:0x4ad589`).
+fn resist(armor: &ArmorDef, container: &Container, run_surface: bool, body: &mut Body) {
     let horizontal = store(
         (f64::from(body.velocity[0]) * f64::from(body.velocity[0])
             + f64::from(body.velocity[1]) * f64::from(body.velocity[1]))
@@ -274,8 +321,9 @@ fn resist(armor: &ArmorDef, body: &mut Body) {
                     * f64::from(body.velocity[2] - armor.up_resist_speed),
         );
     }
+    buoyancy(container, run_surface, body);
     for component in &mut body.velocity {
-        let product = store(f64::from(armor.drag) * f64::from(*component));
+        let product = store(f64::from(container.drag) * f64::from(*component));
         let step = store(f64::from(product) * TICK_SEC);
 
         *component = store(f64::from(*component) - f64::from(step));
@@ -348,7 +396,7 @@ pub(crate) fn update_move(
     for (component, change) in body.velocity.iter_mut().zip(acc) {
         *component = store(f64::from(*component) + f64::from(change));
     }
-    resist(&params.armor, body);
+    resist(&params.armor, &params.container, contact.run, body);
     body.action_playback.falling = !contact.run && body.velocity[2] <= -8.0;
     Some(())
 }
