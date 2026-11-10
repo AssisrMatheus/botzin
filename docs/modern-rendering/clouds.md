@@ -17,18 +17,19 @@ the pure TypeScript a test would use (lever schema, CPU references), a TSL sketc
 **What the maps have.** A Torque `Sky` with a five-face painted skybox (`sky_01` to `sky_05`), cloud-layer heights and
 speeds, and a wind vector. `sky_day.dml` has seven entries, so the original draws **no cloud layer**: its cloud fields
 are inert (`research/sky-water.md`, "Sky"). Classic keeps that skybox, exactly. The Modern clouds are therefore new
-map content: one cloud description per map, seeded from the mission's wind and sky colours.
+map content: one cloud description per map, seeded from the mission's sky colours and drifting with the gameplay wind.
 
-| Mission field                      | world_1 (`world_1.mis`)  | iceland (`iceland.mis`)    | Used for                                           |
-| ---------------------------------- | ------------------------ | -------------------------- | -------------------------------------------------- |
-| `Sky.windVelocity` (Torque m/s)    | `6.10326 3.42787 0` (47) | `0.478338 -2.96162 0` (47) | Cloud drift direction and speed                    |
-| `Sun.azimuth`, `Sun.elevation`     | 240, 25 (57-58)          | 20, 15 (57-58)             | The bake's sun direction                           |
-| `Sky.fogColor`                     | 0.82 grey (37)           | 0.82 grey (37)             | Horizon blend and the ambient tint                 |
-| `Sky.visibleDistance`              | 500 (35)                 | 500 (35)                   | Why the clouds take no distance fog (see "Fog")    |
-| `Sky.cloudHeightPer`, `cloudSpeed` | 0.35/0.25/0.20, 1e-4..   | same                       | Not used: inert in the original (no cloud texture) |
+| Mission field                      | world_1 (`world_1.mis`)  | iceland (`iceland.mis`)    | Used for                                                                                 |
+| ---------------------------------- | ------------------------ | -------------------------- | ---------------------------------------------------------------------------------------- |
+| `Sky.windVelocity` (Torque m/s)    | `6.10326 3.42787 0` (47) | `0.478338 -2.96162 0` (47) | Not used: the clouds follow the gameplay wind, which the server sets over it (section 5) |
+| `Sun.azimuth`, `Sun.elevation`     | 240, 25 (57-58)          | 20, 15 (57-58)             | The bake's sun direction                                                                 |
+| `Sky.fogColor`                     | 0.82 grey (37)           | 0.82 grey (37)             | Horizon blend and the ambient tint                                                       |
+| `Sky.visibleDistance`              | 500 (35)                 | 500 (35)                   | Why the clouds take no distance fog (see "Fog")                                          |
+| `Sky.cloudHeightPer`, `cloudSpeed` | 0.35/0.25/0.20, 1e-4..   | same                       | Not used: inert in the original (no cloud texture)                                       |
 
-(`work/scripts/embedded/base/data/missions/<map>.mis`, line numbers in brackets.) The port reads `windVelocity` nowhere
-yet: `readSky` in `apps/game/src/renderer/map-environment.ts` does not list it, so the first code task adds it.
+(`work/scripts/embedded/base/data/missions/<map>.mis`, line numbers in brackets.) The clouds do not need
+`windVelocity`: the server overwrites it with the gameplay wind, which the renderer already reads each frame for the
+wind arrow (`snapshot.hud.windDirection` and `windSpeed`, `match-engine.ts:685`).
 
 For reference only, stock Torque scrolls a cloud layer's texture offset by `windDir * cloudSpeed * (dt_ms / 32)` per
 frame and wraps it to `[0, 1)`, with `windDir` the normalised XY of `windVelocity`
@@ -97,7 +98,7 @@ per pixel, with a mean-depth channel to re-project and a re-centre when the came
 
 | Item             | Rule                                                                                                                                                                                                                                                                                                        |
 | ---------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Axes             | Scene axes, y up. A Torque vector `(x, y, z)` is `(x, z, -y)` in the scene (`match-engine.ts` `toScene`). The wind's scene XZ is `(windVelocity.x, -windVelocity.y)`                                                                                                                                        |
+| Axes             | Scene axes, y up. A Torque vector `(x, y, z)` is `(x, z, -y)` in the scene (`match-engine.ts` `toScene`). The wind's scene XZ is `(windDirection.x, -windDirection.y)`                                                                                                                                      |
 | Sun              | The **toward-sun** unit vector is `normalize( -d.x, -d.z, d.y )` of the Torque travel direction `d` (`scene-lighting.ts:162-167`; `d` from `sunDirectionFromAngles`, `world-environment.ts:53`)                                                                                                             |
 | Units            | Metres and seconds. Heights are above scene `y = 0`                                                                                                                                                                                                                                                         |
 | Cloud map space  | Tile coordinates `( u, v ) = hit.xz / tileMetres + windOffset`, wrapped. One tile is `tileMetres` (8,192 m by default: 8 m per texel at 1024²); the map repeats                                                                                                                                             |
@@ -130,7 +131,10 @@ mission carries the facts (wind, sun, fog colour).
 ```ts
 /** Everything the bake and the draw read; rebuilt when a shape lever changes. */
 export type CloudDescription = {
-  /** Tile coordinates per second, scene XZ, from `windVelocity` times `clouds.windScale` over `tileMetres`. */
+  /**
+   * The drift at match start, tile coordinates per second, scene XZ: the gameplay wind times `clouds.windScale` over
+   * `tileMetres`. Later re-rolls are eased in per frame (section 5); the description is not rebuilt for them.
+   */
   readonly wind: readonly [number, number];
   /** Unit vector toward the sun, scene axes. */
   readonly toSun: readonly [number, number, number];
@@ -143,15 +147,19 @@ export type CloudDescription = {
   readonly tileMetres: number;
 };
 
-/** The wind in tile units per second, scene XZ, from the Torque `windVelocity` (m/s). */
+/**
+ * The wind in tile units per second, scene XZ, from the gameplay wind: the game bus's `windDirection` (Torque axes)
+ * and `windSpeed` (an integer 1 to 7, 0 with wind off; `game-bus.ts:122`, `research/game-rules.md` "Wind").
+ */
 export const windInTiles = (
-  windVelocity: readonly [number, number, number],
+  windDirection: readonly [number, number, number],
+  windSpeed: number,
   windScale: number,
   tileMetres: number
 ) =>
   [
-    (windVelocity[0] * windScale) / tileMetres,
-    (-windVelocity[1] * windScale) / tileMetres
+    (windDirection[0] * windSpeed * windScale) / tileMetres,
+    (-windDirection[1] * windSpeed * windScale) / tileMetres
   ] as const;
 ```
 
@@ -237,8 +245,12 @@ export const cloudsLevers = defineLevers(
       cite: 'layer thickness at full column, metres; re-bakes',
       number: [600, 50, 2000, 10]
     },
+    windEase: {
+      cite: 'seconds for the drift to settle on a re-rolled gameplay wind (owner 2026-11-10: clouds follow the gameplay wind)',
+      number: [12, 0.5, 60, 0.5]
+    },
     windScale: {
-      cite: 'multiplier on the mission Sky.windVelocity (m/s)',
+      cite: 'cloud drift in m/s per unit of gameplay wind speed (1 to 7, research/game-rules.md "Wind"); look value',
       number: [1, 0, 20, 0.1]
     }
   },
@@ -819,6 +831,48 @@ applies: clamp `1 + g² - 2 g cos theta` to at least `1e-4` before the power, an
 
 ### 5. Wind and evolution
 
+**Which wind (owner, 2026-11-10): the gameplay wind.** The clouds drift with the wind the HUD arrow shows and the
+projectiles feel, so the sky is a readable cue. The server rolls it at match start and again every 2 to 5 minutes (a
+direction in the ground plane and an integer speed 1 to 7; zero with wind off; `research/game-rules.md`, "Wind"), and
+the renderer reads it from the game bus (`windDirection`, `windSpeed`). It is read only; nothing here feeds the
+simulation.
+
+A re-roll must not make the sky jump or swing. Two rules:
+
+1. **The offset is integrated, never recomputed from the wind.** Each frame adds `velocity x dt` to the wrapped
+   offset, so a change of velocity changes the slope of the motion, not the position.
+2. **The velocity eases to the new wind** over `clouds.windEase` seconds (12 by default), **angle and speed eased
+   separately**, so a reversal turns the drift around through the shortest arc at a steady pace instead of slowing to
+   a stop and starting again, as a straight vector blend would.
+
+```ts
+/** Eases the drift toward the gameplay wind. Angle and speed separately; `ease` in seconds. */
+export const easeWind = (
+  current: { readonly angle: number; readonly speed: number },
+  target: { readonly angle: number; readonly speed: number },
+  ease: number,
+  seconds: number
+) => {
+  const k = 1 - Math.exp(-seconds / ease);
+  // Shortest signed arc, -pi to pi.
+  const turn = Math.atan2(
+    Math.sin(target.angle - current.angle),
+    Math.cos(target.angle - current.angle)
+  );
+  // With wind off the target speed is 0; keep the old angle so the clouds slow down instead of turning.
+  const angle = target.speed === 0 ? current.angle : current.angle + turn * k;
+
+  return { angle, speed: current.speed + (target.speed - current.speed) * k };
+};
+```
+
+Run under Bun (`bun run work/t-201/reference/ease-wind.ts`, 2026-11-10): a 180-degree re-roll at speed 4 keeps the
+speed at 4 throughout and turns 178.8 degrees in 60 s, the same at 60 and 144 frames per second; 350 to 10 degrees
+turns 20 degrees through north, not 340 back; wind off slows the drift to 0.03 in 60 s without turning.
+
+The same eased velocity scrolls the cloud shadows (section 8) and decides when a sky cube face is re-rendered
+(section 9). With wind off the clouds stop drifting but keep changing shape through the two-phase blend below.
+
 The layer drifts with the wind: the tile offset grows by `wind x dt` and is **wrapped to `[0, 1)` on the CPU** each
 frame, so a long match never feeds a large number to a half-precision shader (`three-pr-34058`; `SkyMesh` feeds
 `time x cloudSpeed` unbounded). A wrapped offset is exact because the map tiles.
@@ -948,7 +1002,12 @@ the shape changes and scrolled with the wind otherwise.
 | DTS shapes                       | `sunColorNode`, a `uniform( Vector3 )` inside the port's own shape shading (`scene-lighting.ts:168-179`, `:216-222`)                                                                                         | A seam in `scene-lighting.ts`: multiply `sunColorNode` by a cloud-shadow node of `positionWorld`. Possible, but it would shadow shapes and not the ground under them                                                                                                                       |
 | Real-time sun (M-02, Modern)     | three.js `DirectionalLight` (`scene-lighting.ts:146`) through `AnalyticLightNode`, which takes `light.colorNode` when set (`AnalyticLightNode.js:54`) and keys the lights' cache on it (`LightsNode.js:161`) | `sun.colorNode = uniform( colour ).mul( cloudShadow( positionWorld ) )`, set before the light node is built. That `positionWorld` there is evaluated per fragment is `HYPOTHESIS` (the light colour feeds the lighting model in the fragment stage, `DirectionalLightNode.js:30`; not run) |
 
-So the cloud shadow lands with M-02, through the `colorNode` hook, and its first check is the hypothesis above. A
+So the cloud shadow lands with M-02, through the `colorNode` hook, and its first check is the hypothesis above.
+**Decided (owner, 2026-11-10):** no earlier shapes-only seam. The owner asked for the best look at the best cost and
+accepts real-time lighting (chunked or voxel-based where it helps), which also opens a moving sun for sunrise and
+sunset, and weather. With a moving sun, the Low and Medium lookup above needs no change (it reads the sun direction
+each frame), and the High and Ultra sun-space map is re-baked in slices as the sun turns. The time of day and weather
+page, being written, owns those rules. A
 stop-gap that darkens the baked terrain by `mix( 1, ambientShare, 1 - T )` was considered and rejected: it changes a
 Classic-owned material and approximates a term the lightmap does not separate.
 
@@ -1485,7 +1544,7 @@ if (DEBUG_BUILD) {
   void import('./features/clouds-layer.ts').then((module) => {
     const created = module.createClouds({
       camera,
-      environment: mapEnvironment, // sky (fog colour, bans), sun, and the windVelocity read by readSky
+      environment: mapEnvironment, // sky (fog colour, bans), sun
       renderer,
       scene
     });
@@ -1500,7 +1559,13 @@ if (DEBUG_BUILD) {
 }
 
 // In `draw`, after `environment.follow( ... )` and before `pipeline.render()`:
-clouds?.sync(activePreset.id === 'modern', clockSeconds);
+// The gameplay wind, as the wind arrow reads it (`snapshot.hud`, `match-engine.ts:685`); read only.
+clouds?.sync(
+  activePreset.id === 'modern',
+  clockSeconds,
+  snapshot.hud.windDirection,
+  snapshot.hud.windSpeed
+);
 
 // In `dispose`:
 cloudsClosed = true;
@@ -1508,13 +1573,14 @@ clouds?.dispose();
 clouds = undefined;
 ```
 
-`sync( modern, seconds )`:
+`sync( modern, seconds, windDirection, windSpeed )`:
 
 1. `want = modern && cloudsParams.enabled`. When `want` changes, add or remove the dome from the scene; the first
    `want` builds the bake and the material (compiled with `compileComputeAsync` and `compileAsync` off the frame).
 2. A refused level (not in `BUILT_CLOUD_LEVELS`) logs once and keeps the previous level.
 3. When a `SHAPE_LEVERS` value differs from the last bake's, run the bake (two dispatches).
-4. Write the per-frame uniforms: wind offset (wrapped), two-phase weights and jumps, the ban profile from `skyBans`,
+4. Ease the drift toward the gameplay wind (`easeWind`, section 5), then write the per-frame uniforms: wind offset
+   (integrated from the eased velocity, wrapped), two-phase weights and jumps, the ban profile from `skyBans`,
    the camera-centred dome position, the pixel angle; the live levers via `onFrameUpdate`.
 5. Nothing is allocated: the dome's position is a `copy`, the offsets live in two preallocated tuples.
 
@@ -1555,10 +1621,8 @@ elevation )` along the sun's azimuth, within one shadow texel.
 
 ## Open questions
 
-1. **Wind source.** The drift follows the mission's constant `Sky.windVelocity`. The gameplay wind (the HUD arrow,
-   `snapshot.hud.windDirection` and `windSpeed`) changes per turn; clouds that follow it would be a readable cue but
-   would turn in the sky between turns. Owner's choice; the spec defaults to the mission wind.
-2. **Cloud shadows before M-02.** The spec waits for the real-time sun (section 8). If the owner wants shadows on the
-   baked Modern look earlier, a seam in `scene-lighting.ts` (shapes only) is the smallest change.
+1. **Wind source:** answered (owner, 2026-11-10): the gameplay wind, eased (section 5).
+2. **Cloud shadows before M-02:** answered (owner, 2026-11-10): they come with real-time lighting, no earlier seam
+   (section 8).
 3. **Sky under the clouds.** The ADR choosing `@pmndrs/sky`, `SkyMesh` or the painted dome decides `ambientColour`
    and the cube's base; until then the clouds sit over the painted skybox and take the mission's colours.

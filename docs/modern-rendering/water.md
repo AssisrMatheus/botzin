@@ -59,9 +59,13 @@ cheaper parts: two-phase flowing normal maps (`Water2Mesh`), refraction with dep
 6. **One storage buffer for the FFT, transformed in place** per row and per column. Each workgroup reads its whole
    line into shared memory and writes it back to the same line, so no two workgroups touch the same data and the
    buffer needs no ping-pong (storage buffers are read-write in core WebGPU; only storage **textures** are limited).
-7. **Medium keeps the Classic plane flat** and gets its waves from normals only (the T-202 scope). The Classic grid's
-   4-unit vertex spacing can carry only waves longer than about 16 units, which hold little of a fetch-limited river's
-   height; displacement starts at High with its own grid.
+7. **Medium moves the Classic grid's vertices up and down** (owner, 2026-11-10: "best looking with best
+   performance"; this replaces the T-202 spec pass's flat Medium). The Classic grid's 4-unit vertex spacing carries
+   only waves longer than about 16 units, so Medium takes **height only** (no choppy sideways shift) from the two
+   longest cascades (250 m and 59 m), times the `tanh` depth fade of section 6. That is one filtered vertex fetch per
+   vertex of a grid of about 16,000 vertices (512 units at 4-unit spacing): close to free, and it gives the swell a
+   moving silhouette against the shore and the horizon that normals alone cannot. The shorter cascades stay
+   normal-only; choppy displacement and the finer camera-following grid start at High.
 
 ## Specification
 
@@ -113,29 +117,29 @@ units. A 512x512 `RedFormat` half-float `DataTexture` over the same region and t
 
 ### Levels
 
-| Feature             | Low                                                 | Medium                                         | High                                       | Ultra                                           |
-| ------------------- | --------------------------------------------------- | ---------------------------------------------- | ------------------------------------------ | ----------------------------------------------- |
-| Wave source         | Baked FFT loop, 128x128 x 32 frames x 2 cascades    | Live FFT, 3 cascades x 128x128, round-robin    | Live FFT, 4 cascades x 256x256             | 7 cascades x 256x256 (the reference)            |
-| Displacement        | none                                                | none (Classic plane, normals only; Decision 7) | choppy, depth fade, camera-following grid  | same, finer grid (384 quads)                    |
-| Normal filtering    | bilinear                                            | bilinear                                       | bilinear                                   | bicubic within 50 m                             |
-| Roughness           | from the baked variance                             | from slope variance                            | same                                       | same                                            |
-| Foam                | baked Jacobian term; shallow from the depth texture | Jacobian, 1 layer; + shoreline                 | Jacobian with persistence, 3 layers        | + camera-window foam with blur feedback         |
-| Ripples             | —                                                   | 256x256 window                                 | 512x512 window                             | 1024x1024 window                                |
-| Refraction          | Classic alpha by depth                              | colour copy, slope offset, depth rejection     | same                                       | same                                            |
-| Absorption, scatter | per channel by the depth texture; constant tint     | by view thickness; sun x phase                 | + sky ambient, height colour shift         | same                                            |
-| Underside           | Classic filter                                      | Classic filter                                 | Snell's window + total internal reflection | same                                            |
-| Caustics            | —                                                   | —                                              | —                                          | option, off by default                          |
-| Target cost         | about 0.4 ms on a phone                             | 0.5 ms on an integrated GPU                    | 0.8 ms on a mid-range GPU                  | 1.0 ms; with reflection, the reference's 1.2 ms |
+| Feature             | Low                                                 | Medium                                                  | High                                       | Ultra                                           |
+| ------------------- | --------------------------------------------------- | ------------------------------------------------------- | ------------------------------------------ | ----------------------------------------------- |
+| Wave source         | Baked FFT loop, 128x128 x 32 frames x 2 cascades    | Live FFT, 3 cascades x 128x128, round-robin             | Live FFT, 4 cascades x 256x256             | 7 cascades x 256x256 (the reference)            |
+| Displacement        | none                                                | height only, 2 long cascades, Classic grid (Decision 7) | choppy, depth fade, camera-following grid  | same, finer grid (384 quads)                    |
+| Normal filtering    | bilinear                                            | bilinear                                                | bilinear                                   | bicubic within 50 m                             |
+| Roughness           | from the baked variance                             | from slope variance                                     | same                                       | same                                            |
+| Foam                | baked Jacobian term; shallow from the depth texture | Jacobian, 1 layer; + shoreline                          | Jacobian with persistence, 3 layers        | + camera-window foam with blur feedback         |
+| Ripples             | —                                                   | 256x256 window                                          | 512x512 window                             | 1024x1024 window                                |
+| Refraction          | Classic alpha by depth                              | colour copy, slope offset, depth rejection              | same                                       | same                                            |
+| Absorption, scatter | per channel by the depth texture; constant tint     | by view thickness; sun x phase                          | + sky ambient, height colour shift         | same                                            |
+| Underside           | Classic filter                                      | Classic filter                                          | Snell's window + total internal reflection | same                                            |
+| Caustics            | —                                                   | —                                                       | —                                          | option, off by default                          |
+| Target cost         | about 0.4 ms on a phone                             | 0.5 ms on an integrated GPU                             | 0.8 ms on a mid-range GPU                  | 1.0 ms; with reflection, the reference's 1.2 ms |
 
 **Per-level numbers** (look values, tuned against the reference shots; lengths related by `phi^3 ~ 4.236` so the
 tilings do not line up, after `rtryan`'s golden-ratio rule):
 
-| Level  | N   | Cascade tile lengths (m)                          | Update                | Ripple window, texel | Grid quads, reach |
-| ------ | --- | ------------------------------------------------- | --------------------- | -------------------- | ----------------- |
-| Low    | 128 | 250, 59 (baked, loop 32 s)                        | 32 frames at load     | —                    | Classic plane     |
-| Medium | 128 | 250, 59, 13.9                                     | one cascade per frame | 256, 0.125 m         | Classic plane     |
-| High   | 256 | 250, 59, 13.9, 3.29                               | all every frame       | 512, 0.125 m         | 256, 724 m        |
-| Ultra  | 256 | 250, 59, 13.9, 3.29, 0.776, 0.183, 1060 (a swell) | all every frame       | 1024, 0.125 m        | 384, 724 m        |
+| Level  | N   | Cascade tile lengths (m)                          | Update                | Ripple window, texel | Grid quads, reach                    |
+| ------ | --- | ------------------------------------------------- | --------------------- | -------------------- | ------------------------------------ |
+| Low    | 128 | 250, 59 (baked, loop 32 s)                        | 32 frames at load     | —                    | Classic plane                        |
+| Medium | 128 | 250, 59, 13.9                                     | one cascade per frame | 256, 0.125 m         | Classic grid, height from 2 cascades |
+| High   | 256 | 250, 59, 13.9, 3.29                               | all every frame       | 512, 0.125 m         | 256, 724 m                           |
+| Ultra  | 256 | 250, 59, 13.9, 3.29, 0.776, 0.183, 1060 (a swell) | all every frame       | 1024, 0.125 m        | 384, 724 m                           |
 
 **Bands** (`gasgiant` `WavesGenerator.cs`, cutoffs at six lattice steps): cascade `c` keeps wave numbers
 `[ b( c ), b( c + 1 ) )` with `b( 0 ) = 0`, `b( c ) = 6 x 2 pi / L( c )` for `c > 0`, and the last cascade open-ended to
@@ -186,22 +190,29 @@ export const waterLevers = defineLevers(
       cite: 'Worley cells per tile of the baked pattern, an integer so it tiles (research/foam.md); re-bakes',
       number: [8, 2, 32, 1]
     },
+    foamCore: {
+      cite: 'field offset above foamEdge where the brighter inner tone starts; cartoon two-tone look (owner 2026-11-10)',
+      number: [0.15, 0, 0.5, 0.01]
+    },
     foamDecay: {
       cite: 'per second, exp(-decay dt) (godot-ocean fft_unpack)',
       number: [0.6, 0, 10, 0.01]
+    },
+    foamEdge: {
+      cite: 'threshold on the weighted foam field: the cartoon edge (owner 2026-11-10; research/foam.md)',
+      number: [0.5, 0.05, 0.95, 0.01]
     },
     foamGrow: {
       cite: 'per second where J < whitecap bias (godot-ocean)',
       number: [2, 0, 20, 0.05]
     },
-    foamPattern: {
-      cite: 'procedural bake, or the ambientCG CC0 set for comparison (research/foam.md); owner open question',
-      options: ['procedural', 'ambientcg'],
-      value: 'procedural'
-    },
     foamScale: {
       cite: 'metres per pattern tile at the rest position; look value',
       number: [6, 0.5, 40, 0.1]
+    },
+    foamShoreSpacing: {
+      cite: 'metres of water thickness between shoreline foam bands (fontmarty-foam); look value',
+      number: [0.6, 0.1, 5, 0.05]
     },
     foamStrength: {
       cite: 'multiplier after the clamped sum, as the reference (cap-water, ps_376804.txt:804-807)',
@@ -621,7 +632,7 @@ moments from level `m` (sampled) into level `m + 1` (a write-only `StorageTextur
 `variance_c = ( m.z - m.x^2 ) + ( m.w - m.y^2 )`, clamped at 0 (half-float rounding can make it slightly negative).
 Cascades are independent, so their variances add.
 
-### 6. Displacement on a camera-following grid (High, Ultra)
+### 6. Displacement: height on the Classic grid (Medium), a camera-following grid (High, Ultra)
 
 **Grid.** At High the water mesh's geometry is swapped (not its material) for a `Q x Q`-quad grid (`Q` 256 on High,
 384 on Ultra) built once: vertex `( u, v )` in `[ -1, 1 ]^2` maps to a world offset `R x warp( u ), R x warp( v )`
@@ -668,6 +679,15 @@ const position: WaterHooks['position'] = ({ classic }) => {
 `classic.y` is the Classic height with its waves and eye warp (`water.ts:293-320`), so the eye warp still applies.
 Storage textures in the vertex stage need full WebGPU, not compatibility mode (`compute-and-threads.md`,
 "Pitfalls"); High is not offered on a compatibility device.
+
+**Medium (Decision 7)** uses the same hook on the **Classic geometry**, no grid swap: `cascades` is 2 (the 250 m and
+59 m tiles), only `offset.y` is used (`horizontal` is dropped, so vertices stay on the Classic grid), and
+`gridWeight` is 1 because the Classic 4-unit spacing carries both tiles (shortest band about 10 m, over two vertex
+spacings). Medium updates one cascade per frame, so a cascade's height steps every third frame; for these long waves
+the step is about a centimetre (a 0.5 m swell with a 12 s period, arithmetic), which nobody sees. The displacement is
+read as a sampled texture, not a storage binding, so Medium should also run on a compatibility-mode device;
+`HYPOTHESIS` until checked that r186 binds it that way in the vertex stage. If it does not, Medium on such a device
+keeps the flat plane.
 
 ### 7. Material hooks on the Classic water material
 
@@ -1018,65 +1038,123 @@ and the assembly in TypeScript, about 32 x 2 x 4 FFTs of 128^2) and uploads `Dat
 | Shoreline     | The same curve on the thickness `t` (section 9): foam around bots and rocks standing in water                              | Scene depth (Medium and up) |
 | Ultra extra   | The camera-window foam field with blur feedback                                                                            | Section 13                  |
 
-The foam amount `a` (the sum of the weighted sources, clamped to 1) colours the surface as
-`mix( W, foamColour x lighting, F )`, where `F` is the three-layer foam pattern below weighted by the whitecap term.
-Foam also pushes roughness toward 0.8 (section 8).
+The sources add into one foam field `s`; a hard, antialiased threshold on `s` draws the foam (the cartoon look
+below). Foam also pushes roughness toward 0.8 (section 8).
 
-#### Foam textures
+#### Foam look and pattern
 
-The research, with every source and its licence, is [`research/foam.md`](research/foam.md).
+**The owner's choice (2026-11-10): cell-shaded, cartoon-like foam.** Foam is drawn as flat shapes with crisp edges,
+in at most two tones, that **grow and shrink** with the foam amount instead of fading in and out. The rest of the
+water stays as specified; only the foam is stylised. The research, with every source and its licence, is
+[`research/foam.md`](research/foam.md).
 
 **What the reference does (checked).** Three samples of a foam texture array, each at its own world-space scale plus a
 shared scroll, weighted by the whitecap term to the powers 0.5, 1.5 and 4.5, **added and clamped**, then scaled by a
-per-material strength (`cap-water` S-WPS, `ps_376804.txt:773-807`). With `f` between 0 and 1, `f^0.5` is the only weight
-that shows at low foam, so the layer it multiplies must be the sparsest, and the `f^4.5` layer, seen only at the
-crest, the densest:
+per-material strength (`cap-water` S-WPS, `ps_376804.txt:773-807`). With `f` between 0 and 1, `f^0.5` is the only
+weight that shows at low foam, so the layer it multiplies must be the sparsest, and the `f^4.5` layer, seen only at
+the crest, the densest. The water keeps that weighting and adds a threshold after it.
 
-    F = saturate( f^0.5 x L_sparse( p ) + f^1.5 x L_medium( p ) + f^4.5 x L_dense( p ) ) x foamStrength
+**How cartoon foam is made elsewhere.** A thresholded Voronoi or noise field, cut with a narrow step: Wind Waker's
+circles in a cell (`nekoto-windwaker`), sine bands along the shore (`fontmarty-foam`), a depth mask that lowers a
+noise cutoff (`roystan-toon`, `ameye-water`), Voronoi with displacement (`alisavakis-80lv`), and Sea of Thieves'
+generated mask blended with painted shapes (`ang-sot`). The common trick is that the foam amount moves the
+**threshold**, so shapes expand from their thickest part.
 
-**What exists openly.** Sea-foam textures under open licences are rare. Only ambientCG has any: Foam 001 (dense),
-Foam 003 (medium) and Foam 002 (lacy), CC0, 1K to 8K, with opacity maps that tile (`acg-foam001`, `acg-foam002`,
-`acg-foam003`, `acg-licence`). Poly Haven, ShareTextures, cgbookcase, 3DTextures.me, Kenney and OpenGameArt have none;
-the MIT ocean repositories ship foam photos of unstated origin and are excluded (`crest-foam-tex`, `tuxalin-water`).
-The ambientCG set is soft and bubbly: it reads as photographic until thresholded.
+**Decision (proposal): bake fields, threshold at draw time.** The bake stores, per layer, a **foam field** (1 on the
+middle of a foam wall, falling to 0 over a set width), not a finished mask. The water then cuts the weighted sum with
+one antialiased step whose width comes from `fwidth`, so edges stay one pixel sharp at any distance and zoom, the way
+distance-field text does:
 
-**Decision (proposal): a procedural pattern, baked.** Most games with stylised or FFT foam derive _where_ foam is
-from the surface (the Jacobian, depth) and draw _what_ it looks like from a thresholded Voronoi and noise pattern
-(`ang-sot`, `alisavakis-80lv`, `tidal-80lv`, `nimue-80lv`, `roystan-toon`). The water does the same:
+    s    = f^0.5 x D_sparse( p ) + f^1.5 x D_medium( p ) + f^4.5 x D_dense( p ) + shallow + shoreline + bands
+    edge = foamEdge,   w = 0.7 x fwidth( s )
+    F    = smoothstep( edge - w, edge + w, s ) x foamStrength                       // the foam shape
+    core = smoothstep( edge + foamCore - w, edge + foamCore + w, s )               // the inner, brighter tone
+    foam = mix( foamShade, foamColour, core ) x toonLight
+    toonLight = ambient + sun x smoothstep( -w2, w2, dot( N, L ) ),  w2 = fwidth( dot( N, L ) )   // two light bands
 
-| Layer                  | Weight  | Pattern (cell units `q`, warped by a periodic fbm)                                                           |
-| ---------------------- | ------- | ------------------------------------------------------------------------------------------------------------ |
-| R: `L_sparse`, lacy    | `f^0.5` | Thin walls of large Worley cells, `1 - smoothstep( w1, w1 + aa, F2 - F1 )`, broken up by a low-frequency fbm |
-| G: `L_medium`, streaks | `f^1.5` | The same at twice the frequency, walls about twice as wide, union with R                                     |
-| B: `L_dense`, solid    | `f^4.5` | Solid foam with bubble holes: `smoothstep( r0, r0 + aa, F1( 3 q ) )` times a coverage fbm                    |
-| A: spare               | —       | Reserved for a detail layer (a processed ambientCG Foam 002, if close-ups need bubbles) or flow foam         |
+| Layer                  | Weight  | Field (cell units `q`, warped by a periodic fbm)                                                    |
+| ---------------------- | ------- | --------------------------------------------------------------------------------------------------- |
+| R: `D_sparse`, lacy    | `f^0.5` | Distance to the wall of large Worley cells, `1 - smoothstep( 0, w1, F2 - F1 )`, broken by a low fbm |
+| G: `D_medium`, streaks | `f^1.5` | The same at twice the frequency with walls about twice as wide, union (max) with R                  |
+| B: `D_dense`, blobs    | `f^4.5` | Round blobs: `1 - smoothstep( 0, r0, F1( 3 q ) )` times a coverage fbm, so crests fill in solid     |
+| A: spare               | —       | Reserved for flow foam or a second pattern scale                                                    |
 
+- **Shoreline bands** (cartoon only): `bands = aastep( 0.5, sin( 2 pi ( t / foamShoreSpacing - time x 0.15 ) ) ) x
+shoreMask`, with `t` the water thickness (section 9) and `shoreMask` the shallow curve, so stripes of foam move in
+  toward the shore and break up where the field is thin (`fontmarty-foam`).
 - **When:** baked once at load by a TSL compute pass into one 512^2 RGBA8 storage texture with repeat wrap and mips
-  (about 1.4 MB). The noise must tile, so the bake uses its own periodic Worley and value noise (the cell index wraps
-  modulo the period; lacunarity 2 keeps each octave periodic). The r186 MaterialX noises are not periodic, and TSL
-  `mod` keeps the sign of negative values, so the wrap is `c - floor( c / P ) x P`. Wall widths, cell counts, warp
-  and thresholds are `water.foam*` levers; a change re-bakes. The full reference sketch is in
-  [`research/foam.md`](research/foam.md), "Option B".
+  (about 1.4 MB). r186 rebuilds a `StorageTexture`'s mips after the compute writes it
+  (`renderers/common/StorageTexture.js:62`, `Bindings.js:453`). The noise must tile, so the bake uses its own
+  periodic Worley and value noise (the cell index wraps modulo the period; lacunarity 2 keeps each octave periodic).
+  The r186 MaterialX noises are not periodic, and TSL `mod` keeps the sign of negative values, so the wrap is
+  `c - floor( c / P ) x P`. Cell counts, wall widths and warp are `water.foam*` levers; a change re-bakes. The
+  reference sketch is in [`research/foam.md`](research/foam.md), "Option B"; for this look its three
+  `smoothstep( w, w + aa, ... )` mask lines become the field lines of the table above (a wider falloff, no `aa`).
 - **Sampling:** one fetch per pixel at the **rest position** xz (before displacement), so the pattern rides with the
-  horizontal displacement and bunches on compressing crests; two fetches at a non-integer scale ratio on High and
-  Ultra to hide the tile. Rivers use the two-phase flow sampling of section 3.
+  horizontal displacement and bunches on compressing crests; on High and Ultra a second fetch at a non-integer scale
+  ratio (1 : 0.62), combined by max, hides the tile. Rivers use the two-phase flow sampling of section 3. Mips blur
+  the field, which only softens the step at a distance; `fwidth` keeps it from aliasing.
 - **Shipping:** once the look is settled, the bake is run once, saved and shipped as a KTX2 through the existing
   `asset-pack` path (`ktx create --format R8G8B8A8_UNORM --assign-tf linear --encode uastc --generate-mipmap
---mipmap-wrap wrap`, `port-asset-pack`): the same pattern on every GPU, and the live bake stays a development
-  path. The WebGL2 fallback has no storage textures, so it uses the shipped KTX2 (or the same `Fn` drawn into a
-  render target once).
-- **Fallback and A/B reference:** the ambientCG Foam 002, 003 and 001 opacity maps, packed into R, G and B and encoded
-  the same way, linear. CC0, no attribution required. They are compared against the bake in look development.
-- **Not this:** per-pixel live Worley in the water shader (about 30 to 40 cell hashes per pixel, estimated, and no
-  mips, so it aliases at distance); only the cheap space-varying parts are live (the shoreline threshold, the breakup
-  scroll).
+--mipmap-wrap wrap`, `port-asset-pack`): the same pattern on every GPU; the live bake stays a development path. The
+  WebGL2 fallback has no storage textures, so it uses the shipped KTX2.
+- **Cost:** one or two fetches and about 20 ALU per water pixel on top of the reference's three fetches; cheaper
+  than the reference's foam.
+- **Not used:** the ambientCG CC0 foam set (`acg-foam002` and the others): it is soft and photographic, the opposite
+  of the chosen look. It stays listed in the research. Per-pixel live Worley is not used either (30 to 40 cell
+  hashes per pixel, estimated, and no mips).
 
-**Open for the owner:** whether the foam reads as painted (the procedural bake) or soft and photographic (the ambientCG
-set). The procedural bake is the default until answered; the ambientCG set can be swapped in by a lever.
+Reference sketch, not run (the foam term inside the water's `colorNode` hook):
 
-Checks for the bake: the texture tiles (the wrap-edge difference equals the interior difference within 10%, as
-measured on Foam 002 in the research); the mean of R is below G is below B; with mips, the far water shows no
-sparkle in a frame viewed by eye.
+```js
+import {
+  Fn,
+  float,
+  fwidth,
+  smoothstep,
+  mix,
+  dot,
+  max,
+  texture,
+  sin,
+  time,
+  TWO_PI
+} from 'three/tsl';
+
+/** Antialiased step: a one-pixel ramp around `edge`, whatever the distance. */
+const aastep = Fn(([edge, x]) => {
+  const w = fwidth(x).mul(0.7);
+  return smoothstep(edge.sub(w), edge.add(w), x);
+});
+
+/** `f` whitecap term, `restXZ` rest position (m), `t` thickness (m), `shallow` the shallow-water curve. */
+export const toonFoam = Fn(([f, restXZ, t, shallow, N, L, lv]) => {
+  const uv = restXZ.div(lv.foamScale);
+  const d = max(texture(lv.foamField, uv), texture(lv.foamField, uv.mul(0.62))); // second fetch: High and Ultra
+  const bands = aastep(
+    float(0.5),
+    sin(TWO_PI.mul(t.div(lv.foamShoreSpacing).sub(time.mul(0.15))))
+      .mul(0.5)
+      .add(0.5)
+  ).mul(shallow);
+  const s = f
+    .pow(0.5)
+    .mul(d.r)
+    .add(f.pow(1.5).mul(d.g))
+    .add(f.pow(4.5).mul(d.b))
+    .add(shallow)
+    .add(bands);
+  const shape = aastep(lv.foamEdge, s).mul(lv.foamStrength);
+  const core = aastep(lv.foamEdge.add(lv.foamCore), s);
+  const light = lv.ambient.add(lv.sunColour.mul(aastep(float(0), dot(N, L))));
+  return { shape, colour: mix(lv.foamShade, lv.foamColour, core).mul(light) };
+});
+```
+
+Checks for the bake and the look: the texture tiles (the wrap-edge difference equals the interior difference within
+10%, as measured on Foam 002 in the research); the mean of R is below G is below B; in a fixed frame the foam's edge
+is at most two pixels wide at 10 m and at 200 m (a frame probe across an edge); raising `f` grows the foam area
+without changing its edge width; the far water shows no sparkle in a frame viewed by eye.
 
 ### Feature module and wiring
 
@@ -1223,7 +1301,7 @@ Per level:
 | Level  | Oracle                                                                                                                                                                                                                                                                                                                                                                    |
 | ------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Low    | **Loop:** the baked frame at `t = T` equals frame 0 within 1/255 everywhere; frames 0 and 16 differ; a compute bake and the CPU worker bake agree within 1/255 (half-float rounding)                                                                                                                                                                                      |
-| Medium | The water region's luminance variance (frame probe) rises by a stated margin with `water.enabled`; two frames 0.5 s apart differ there; vertex positions equal Classic's (no displacement); each cascade is updated once every 3 frames (a counter readout)                                                                                                               |
+| Medium | The water region's luminance variance (frame probe) rises by a stated margin with `water.enabled`; two frames 0.5 s apart differ there; vertex heights move with the two long cascades and are 0 where the water depth is 0 (a readback of the vertex-stage value), while x and z equal Classic's; each cascade is updated once every 3 frames (a counter readout)        |
 | High   | Medium's checks plus **depth fade:** in a fixed frame, displacement at a vertex with zero water depth is 0 (a readback of the vertex-stage value through a debug output); the grid swap restores the Classic geometry object when turned off; ripples: a placed bot in water (`window.botzin.sim.placeBot`) changes the water region within the window and not outside it |
 | Ultra  | High's checks plus: bicubic normals only within 50 m (a frame at 49 m and 51 m differs only by the filter), the foam window's sum decays when stamps stop                                                                                                                                                                                                                 |
 

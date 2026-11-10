@@ -100,6 +100,23 @@ measurement (`research/modern-shading-references.md`, "How to use them").
    on) has its own level, so a player tunes what suits their machine. A one-click "apply to all" is a convenience,
    not the model ([`quality-tiers.md`](quality-tiers.md)).
 
+Second round, the same day:
+
+7. **Foam look:** "cell shaded ish, cartoon ish". Flat foam shapes with crisp antialiased edges, two tones, growing
+   and shrinking with the foam amount; a baked procedural pattern ([`water.md`](water.md), "Foam look and pattern").
+   The ambientCG photographic set is not used.
+8. **Medium water:** "best looking with best performance". Medium moves the Classic grid's vertices up and down with
+   the two longest wave cascades (one vertex fetch, about 16,000 vertices) ([`water.md`](water.md), Decision 7).
+9. **Cloud drift:** "with gameplay wind". The drift follows the server's wind (re-rolled every 2 to 5 minutes),
+   eased so a re-roll never makes the sky jump ([`clouds.md`](clouds.md), section 5).
+10. **Cloud shadows and lighting:** "best looking with best performance, might also accept real time lighting
+    (voxelized/chunkified), for real time lighting sunrise/sunset/rain/thunder". Cloud shadows come with the
+    real-time sun (M-02), with no earlier seam ([`clouds.md`](clouds.md), section 8). A moving sun (sunrise,
+    sunset) and weather (rain, thunder) are being specified on their own page; it lists what changes on the pages
+    that assumed a fixed sun.
+11. **Sky under the clouds** (`@pmndrs/sky`, `SkyMesh` or the painted dome): not answered yet; a moving sun favours a
+    physically based sky. Still an ADR.
+
 ## Not in this spec
 
 Hardware ray tracing (WebGPU has none), path tracing, depth of field, motion blur and the Modern HUD frame (ADR 0018
