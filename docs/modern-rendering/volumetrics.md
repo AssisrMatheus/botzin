@@ -1,0 +1,416 @@
+# Volumetrics: the fog volume and light shafts
+
+> **Status:** Planned
+
+Fog that is lit and shadowed by the sun, so that shafts of light cross the air between trees and the shadowed side
+of a hill holds darker haze, and the light shafts themselves. The analytic fog every tier has is on
+[`fog.md`](fog.md); the shared raymarching rules are on [`raymarching.md`](raymarching.md). Tier values are in
+[`quality-tiers.md`](quality-tiers.md).
+
+## Reasoning
+
+**Two different things look like "volumetrics".** Light **shafts** are thin, crisp beams of sun crossing the view,
+seen against shadow: they need the sun's shadow at fine resolution along each view ray. A lit fog **volume** is
+soft, coloured, shadowed fog filling the near field, which also fogs transparent objects and particles correctly:
+it needs a low-resolution volume, not per-pixel precision. The literature treats them separately, and so does this
+spec:
+
+| Technique                                      | Strength                                                                                              | Weakness                                                                                             | Source                              |
+| ---------------------------------------------- | ----------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------- | ----------------------------------- |
+| Screen-space radial blur around the sun        | Cheapest                                                                                              | Only when the sun is on or near the screen; shafts can appear in front of objects; flickers at edges | `mitchell-2007`                     |
+| Shadow-map march per pixel, reduced resolution | Crisp, depth-correct shafts, also from an off-screen sun                                              | Cost is pixels x steps; knows only opaque depth                                                      | `valient-2014`, `three-godraysnode` |
+| Froxel volume in compute                       | Cost fixed by the grid, not the screen; correct on transparents; any number of lights and fog volumes | Soft: limited by cell size and temporal filtering                                                    | `wronski-2014`, `hillaire-2015`     |
+
+**What the reference does** (`cap-*`;
+[`research/capture-fog-volumetrics-underwater.md`](research/capture-fog-volumetrics-underwater.md), sections 1 to 3):
+**one froxel volume carries all of its fog and all of its shafts.**
+
+- Three half-float RGBA 3D textures of 320x144x192 cells (71 MB each), the same grid in all eight frames. Slices are
+  spaced as the cube of depth out to 5,000 units, so they are very thin near the camera: slice 48 ends at 78 units,
+  slice 96 at 625.
+- Four compute dispatches (1.5 to 1.8 ms in all): placed fog volumes (meshes rasterised into per-column entry and exit
+  depths plus an id, then injected between them), the global layer list ([`fog.md`](fog.md)) lit by the sun, local
+  lights, and a front-to-back integration over each column.
+- The sun term of each cell is multiplied by one tap of the cascaded shadow map and one of the cached virtual shadow
+  map, and by a phase from a table. That is where the shafts come from: shadow-casters carve dark streaks into the
+  in-scatter, visible as canopy shapes in the forest and as rays underwater.
+- Each cell's sample is jittered along its slice by blue noise plus a golden-ratio sequence each frame, and the
+  integration keeps 95% of the same cell's value from the last frame, with no reprojection.
+- Integration uses the exact per-cell form `S x ( 1 - exp( -d ) ) / d` for optical depth `d`; each cell stores the
+  accumulated in-scatter and `1 - T`.
+- One full-screen pass applies it to opaque pixels as `scene x T + L`; transparents, particles and water look it up
+  in their own shaders, with blend-mode-specific forms.
+- Local lights are injected only when flagged as volumetric (placed lamps), from the light clusters, with a
+  forward-peaked lobe, weighted by the cell's density, unshadowed.
+- A depth-based radial blur toward the sun (a 512x512 sky mask, three 8-tap passes) is computed every frame and
+  **read by nothing** in any of the eight frames.
+
+**What three.js r186 gives** ([`research/threejs-r186-inventory.md`](research/threejs-r186-inventory.md), sections 5
+and 9): `godrays()`, a per-pixel shadow-map march at half resolution with 60 steps by default, plus a separable
+bilateral blur and a depth-aware composite; `radialBlur()` for the screen-space variant; `VolumeNodeMaterial`, a
+per-fragment march in a mesh that **only adds light** and ignores directional lights; and `Storage3DTexture` written
+from compute and read with `texture3D`. There is **no froxel fog node**: the volume is the one large piece the port
+builds itself.
+
+So the spec has two features, as the tiers need them:
+
+- **Light shafts by shadow-map march** (`medium`): `godrays()` against a dedicated volumetric shadow map. It is the
+  cheap stand-in for the volume on the tier that cannot afford the volume.
+- **The fog volume** (`high` and `ultra`): a froxel volume in TSL compute, in the reference's structure, written from
+  the published papers. It draws the fog layers and the shafts together, as the reference does; on these tiers the
+  separate shaft march is off.
+
+## The volumetric shadow map
+
+Both features need the sun's shadow at points in the air. Sampling the cascades there is expensive and awkward (a
+cascade choice per sample, filter kernels sized for surfaces), and `GodraysNode` cannot do it: it reads one map,
+`light.shadow.map.depthTexture`, and has no cascade path (`three-godraysnode` `GodraysNode.js:406-425`). Assassin's
+Creed 4 hit the same problem and downsampled its cascades into one low-resolution map for its fog, noting that the
+lost detail was not visible in participating media (`wronski-2014`).
+
+The port renders **one more sun shadow map**: orthographic, covering the fog volume's range and the play area, at
+512 to 1024 texels, casters only from the props and terrain. It is the map the shaft march and the volume read. It
+changes only when the camera moves its fit or a caster moves, so it renders at the slow cadence of the far cascade.
+Its light is a second `DirectionalLight` that shares the sun's direction and casts only into this map; it adds no
+light to surfaces (zero intensity on the lit layers, or excluded by layer). `HYPOTHESIS`: a zero-intensity
+directional light still renders its shadow map in r186; the first task confirms it, or renders the map with a plain
+depth pass and hands it to the march through `light.shadow.map`.
+
+## Light shafts by shadow-map march (`medium`)
+
+On `high` and `ultra` the fog volume draws the shafts and this march is off; `ultra` may turn it back on for crisper
+near shafts if a measurement shows the volume's are too soft at its cell size.
+
+### Method
+
+`godrays( sceneDepth, camera, volumetricSun )` (`three-godraysnode`):
+
+1. Per pixel, at `shafts.scale` of the render size: the view ray from the camera to the scene depth, clipped to the
+   volumetric shadow map's box.
+2. March it in `shafts.steps` steps, jittered per pixel by interleaved gradient noise (`GodraysNode.js:557-561`);
+   at each step one hardware-compare tap of the shadow map: lit or not.
+3. Accumulate the lit fraction into an in-scattering amount `1 - exp( -illumination )`, capped by `maxDensity`.
+4. `bilateralBlur()` to remove the dither, then `depthAwareBlend()` onto the full-resolution scene, so shafts stop at
+   foreground edges instead of bleeding over them.
+
+The shafts' **colour** is the fog model's in-scatter colour toward the sun ([`fog.md`](fog.md), "Colour"), and their
+density follows the fog's density at the camera's height: one model, so shafts appear where the fog is thick and
+fade where it is clear. `GodraysNode` returns a scalar; the composite multiplies it by that colour.
+
+### Placement in the frame
+
+After the scene pass. On the spatial-family tiers it is the `godrays` stage. On the temporal tiers it is added
+**after** the resolve, because the resolve nodes read the scene pass's own texture and would bypass a stage before
+them ([`temporal-aa.md`](temporal-aa.md), "Code sketch"); low-frequency, blurred shafts do not need anti-aliasing.
+
+### Parameters
+
+| Parameter                  | Meaning                                      | Range       | Apply                                   |
+| -------------------------- | -------------------------------------------- | ----------- | --------------------------------------- |
+| `shafts.kind`              | `off`, `march`                               | enum        | `rebuild`                               |
+| `shafts.scale`             | Resolution of the march                      | 0.25 to 0.5 | `rebuild`                               |
+| `shafts.steps`             | March steps                                  | 12 to 64    | `live` (a uniform, `GodraysNode.js:83`) |
+| `shafts.density`           | Strength (look value)                        | 0 to 2      | `live`                                  |
+| `shafts.maxDensity`        | Brightness cap (look value)                  | 0 to 1      | `live`                                  |
+| `shafts.blurSigma`         | Bilateral blur size                          | 2 to 6      | `rebuild` (baked)                       |
+| `volumetricShadow.mapSize` | Texels per side of the volumetric shadow map | 512, 1024   | `rebuild`                               |
+
+## The fog volume
+
+### Structure
+
+Following `wronski-2014` and `hillaire-2015`, and the reference's own four-dispatch shape:
+
+```text
+grid: X x Y cells across the screen (a fixed count per tier), Z slices from the camera to the fog's range R,
+      spaced as the cube of depth: z( s ) = R x ( s / Z )^3
+
+1  inject   (3D dispatch, one invocation per cell, workgroup 4x4x4)
+     at the cell's centre ray, at the slice depth jittered by blue noise + golden ratio x frame index:
+       for each fog layer k (fog.md):
+         sigma_k     = layer density at ( distance, height ) x mix( shadowDensity_k, 1, visibility )
+         S_k         = sigma_k x ( ambient_k + sunColor_k x sunWeight_k x phase( mu, g_k ) x visibility )
+       visibility    = one tap of the volumetric shadow map
+       + placed lamps flagged volumetric, unshadowed, weighted by the cell's density
+     write ( sum S_k x cellLength, sum sigma_k x cellLength ) to volume A      ( in-scatter, optical depth )
+
+2  integrate (2D dispatch, one invocation per column, workgroup 8x8)
+     walk the column front to back over its Z slices, with d = the cell's optical depth from A:
+       L += T x S x ( 1 - exp( -d ) ) / d          exact for constant in-scatter in the cell (hillaire-2015)
+       T *= exp( -d )
+       history: reproject the cell's centre into last frame's volume H; if inside, blend
+                ( L, 1 - T ) = mix( H, this frame, 1 - history )                 history 0.9 to 0.95
+       write ( L, 1 - T ) to volume I at this slice
+
+3  apply   (in every material's fog, per fragment)
+     uvw = ( screenUV, cbrt( viewDepth / R ) )
+     ( L, opacity ) = texture3D( I, uvw )          one filtered read
+     colour = colour x ( 1 - opacity ) + L          (blend-mode forms in fog.md)
+```
+
+I and H swap each frame. Volumes A, I and H are three textures; none is read and written in one step, so only
+write-only storage is needed (core WebGPU, [`compute-and-threads.md`](compute-and-threads.md)).
+
+**Depth slices.** Cubic, as the reference: `z( s ) = R x ( s / Z )^3` and its inverse `s = Z x cbrt( z / R )`. The
+reference spans 5,000 units with 192 slices; the port spans the map's view range (the fog's `R`) with the tier's
+slice count. Cubic spacing gives thinner slices near the camera than the exponential form (`ue-cvar-depth`) at the
+same count, which is where shafts are visible.
+
+**History.** The reference blends 95% of the same cell's previous value without reprojection; the port reprojects
+(one extra matrix and one filtered read per cell), so a moving camera does not drag the fog. The history is cleared
+on a camera cut, which this game makes often (the camera jumps between bots).
+
+**Phase.** Henyey-Greenstein, `p( mu, g ) = ( 1 - g^2 ) / ( 4 pi ( 1 + g^2 - 2 g mu )^1.5 )` per layer, the same
+function the per-fragment evaluator uses ([`fog.md`](fog.md)). The reference reads it from a 128x64 table of
+(angle, anisotropy); a table baked once at load is the optimisation if the arithmetic shows.
+
+**Lights.** The sun, each layer's ambient, and **placed** lamps only, as the reference injects only lights flagged
+volumetric. Explosion and projectile lights are **never** injected: with a 0.9 to 0.95 history they would leave
+trails, as every engine with a temporally filtered volume warns (`ue-volfog-docs`: muzzle flashes "leave lighting
+trails"; `godot-volfog`; `hillaire-2015`).
+
+**Beyond the range.** The volume covers the whole view range on the maps; pixels farther than `R` (the skybox) take
+the per-fragment evaluator from `R` onward, multiplied by the volume's transmittance at `R`, so the two neither
+overlap nor leave a gap ([`fog.md`](fog.md), "Beyond the volume").
+
+**Transparents and water.** Every material samples the volume in its own fog: particles, the water surface, the
+sky's lower bans. This is the volume's main advantage over a screen-space march, and the reason it is applied in the
+material, not as a full-screen pass as the reference does: three.js materials already apply `scene.fogNode`
+per fragment (ADR 0015 Decision 6 keeps fog in the materials).
+
+### Grid sizes
+
+The reference uses 320x144x192 cells at 2720x1288 (`cap-*`, frame3532 pass 61). Published sizes:
+
+| Source              | Grid                        | Cost                                                     |
+| ------------------- | --------------------------- | -------------------------------------------------------- |
+| `wronski-2014`      | 160x90x64 or x128           | About 1.1 ms                                             |
+| `hillaire-2015`     | 8x8-pixel tiles x 64 slices | 2.95 ms on PS4 at 900p, with 14 lights and 6 fog volumes |
+| `ue-volfog-docs`    | 16-pixel cells x 64 slices  | 1 ms on PS4 at High                                      |
+| `hillaire-2020`     | 32x32x32 aerial perspective | 0.04 ms on a desktop GPU                                 |
+| Reference (`cap-*`) | 320x144x192                 | 1.5 to 1.8 ms on an RTX 3070, build and clears           |
+
+The port's tiers ([`quality-tiers.md`](quality-tiers.md)): `high` 96x54x64, `ultra` 160x90x128, fixed counts so the
+cost does not change with resolution or dynamic scaling. At 160x90x128 one half-float RGBA volume is 1.84 million
+cells x 8 bytes = 14.7 MB, three volumes 44 MB (arithmetic); at 96x54x64 three volumes are 8 MB. The reference's
+320x144x192 is 212 MB for its three volumes, too much for a browser default.
+
+### Parameters
+
+| Parameter              | Meaning                                                                  | Range       | Apply     |
+| ---------------------- | ------------------------------------------------------------------------ | ----------- | --------- |
+| `fog.volume`           | Grid `[ X, Y, Z ]`, or off                                               | see tiers   | `rebuild` |
+| `fog.volume.range`     | `R`, the far end of the volume, metres (the map's view range by default) | 200 to 5000 | `live`    |
+| `fog.volume.history`   | Temporal blend weight of the history                                     | 0 to 0.95   | `live`    |
+| `fog.volume.jitter`    | Per-frame jitter of the cell sample along z                              | boolean     | `live`    |
+| `fog.volume.lamps`     | Inject placed lamps flagged volumetric                                   | boolean     | `live`    |
+| `fog.volume.maxLayers` | Layers injected (a tier cap)                                             | 1 to 6      | `rebuild` |
+| `fog.volume.noise`     | Allow layers' drifting 3D noise (about 0.25 ms in the reference)         | boolean     | `rebuild` |
+
+### Code sketch: the inject and integrate dispatches
+
+Written against the installed r186 API; not run. One fog layer, no lamps, no history and no ambient, to keep the
+shape readable; each is a few lines in the kernels.
+
+```ts
+import {
+  exp,
+  float,
+  Fn,
+  globalId,
+  If,
+  int,
+  ivec3,
+  Loop,
+  max,
+  pow,
+  Return,
+  texture3D,
+  textureLoad,
+  textureStore,
+  uniform,
+  vec3,
+  vec4
+} from 'three/tsl';
+import {
+  HalfFloatType,
+  Storage3DTexture,
+  type WebGPURenderer
+} from 'three/webgpu';
+
+/** Creates the volumes and the two compute steps of the fog volume, once, at the tier's grid size. */
+export const createFogVolume = (
+  grid: readonly [number, number, number],
+  range: number
+) => {
+  const [X, Y, Z] = grid;
+  const make = () => {
+    const volume = new Storage3DTexture(X, Y, Z);
+    volume.type = HalfFloatType; // rgba16float: core write-only storage and filtered texture3D sampling
+    return volume;
+  };
+  const scattering = make(); // ( in-scatter x cell length, optical depth ) per cell
+  const integrated = make(); // ( accumulated in-scatter, 1 - transmittance ) per cell, front to back
+
+  const far = uniform(range);
+
+  /** View depth of slice coordinate s: cubic spacing, as the reference. */
+  const sliceDepth = Fn(([s]) => far.mul(pow(float(s).div(Z), 3)));
+
+  const inject = Fn(() => {
+    const cell = ivec3(globalId);
+    If(
+      cell.x
+        .greaterThanEqual(X)
+        .or(cell.y.greaterThanEqual(Y))
+        .or(cell.z.greaterThanEqual(Z)),
+      () => {
+        Return();
+      }
+    );
+    // The cell's sample depth, jittered inside its slice each frame (blue noise + golden ratio x frame index).
+    const s = float(cell.z).add(sliceJitter(cell));
+    const depth = sliceDepth(s);
+    const length = sliceDepth(float(cell.z).add(1)).sub(
+      sliceDepth(float(cell.z))
+    );
+    const world = cellToWorld(cell, depth); // camera + view ray through the cell's centre x depth
+    const visibility = volumetricShadow(world); // one compare tap
+    const sigma = layerSigma(depth, world.y, visibility); // fog.md's layer density, shadow-coupled
+    const mu = viewDirectionAt(cell).dot(sunDirection);
+    const inscatter = sigma.mul(
+      layerAmbient.add(layerSun.mul(phase(mu, layerG)).mul(visibility))
+    );
+    textureStore(
+      scattering,
+      cell,
+      vec4(inscatter.mul(length), sigma.mul(length))
+    ).toWriteOnly();
+  });
+
+  const integrate = Fn(() => {
+    const column = globalId.xy;
+    If(column.x.greaterThanEqual(X).or(column.y.greaterThanEqual(Y)), () => {
+      Return();
+    });
+    const light = vec3(0).toVar();
+    const transmittance = float(1).toVar();
+    Loop({ end: int(Z), start: int(0), type: 'int' }, ({ i }) => {
+      const cell = ivec3(column.x, column.y, i);
+      const sample = textureLoad(scattering, cell);
+      const d = max(sample.a, 1e-6); // the cell's optical depth
+      const cellTransmittance = exp(d.negate());
+      // Exact for constant in-scatter across the cell: S x ( 1 - e^-d ) / d (Hillaire 2015).
+      light.addAssign(
+        transmittance.mul(
+          sample.rgb.mul(float(1).sub(cellTransmittance)).div(d)
+        )
+      );
+      transmittance.mulAssign(cellTransmittance);
+      textureStore(
+        integrated,
+        cell,
+        vec4(light, float(1).sub(transmittance))
+      ).toWriteOnly();
+    });
+  });
+
+  const injectNode = inject()
+    .compute([Math.ceil(X / 4), Math.ceil(Y / 4), Math.ceil(Z / 4)], [4, 4, 4])
+    .setName('fog volume inject');
+  const integrateNode = integrate()
+    .compute([Math.ceil(X / 8), Math.ceil(Y / 8)], [8, 8])
+    .setName('fog volume integrate');
+
+  return {
+    dispose: () => {
+      injectNode.dispose();
+      integrateNode.dispose();
+      scattering.dispose();
+      integrated.dispose();
+    },
+    /** What every material's fog reads: one filtered lookup at ( screenUV, cbrt( viewDepth / range ) ). */
+    lookup: (uvw: Parameters<typeof texture3D>[1]) =>
+      texture3D(integrated, uvw),
+    /** Two compute passes, two timing rows. */
+    run: (renderer: WebGPURenderer) => {
+      renderer.compute(injectNode);
+      renderer.compute(integrateNode);
+    }
+  };
+};
+```
+
+`sliceJitter`, `cellToWorld`, `volumetricShadow`, `layerSigma`, `viewDirectionAt`, `phase` and the `layer*` and
+`sunDirection` uniforms are the feature's helpers, described above and in [`fog.md`](fog.md). The history adds one
+volume, a reprojected filtered read in `integrate`, and a swap.
+
+## Underwater shafts
+
+When the camera is underwater ([`fog.md`](fog.md), "Underwater"), the reference's shafts are the same mechanism: the
+dense underwater layer's sun term, shadowed per cell, shows rays where walls and bridges block the sun, with no
+caustics and no extra pass (`research/capture-fog-volumetrics-underwater.md`, section 5). The port does the same on
+`high` and `ultra`. Botzin's maps have fewer occluders over water than a canal, so the rays would be fainter. A
+**caustics pattern** projected from the surface (a tiling animated texture sampled at the cell's position projected up
+to the surface along the sun direction, multiplied into `visibility`) is the optional `ultra` addition that makes rays
+appear over open water; three.js r186's caustics example does the equivalent with a volume material and a caustics
+shadow map at 20 steps and half resolution (`three-volume-caustics`). It is judged by eye against the reference's
+underwater frames before it is kept.
+
+## Local fog volumes (`ultra`, later)
+
+Placed boxes or spheres of extra density (smoke after an explosion, mist over water) add to `sigma` in the inject
+step. The reference rasterises placed volume meshes at the grid's resolution into per-column entry and exit depths
+and an id, and injects only between them (0.1 ms), with up to two layers per volume
+(`research/capture-fog-volumetrics-underwater.md`, "Placed fog volumes"). The cheaper start for the port is an
+analytic box or ellipsoid test per cell inside the inject kernel, for a handful of volumes. Explosion smoke as a fog
+volume must fade on its own clock, not through the history, or it will lag.
+
+## Cost
+
+| Item                            | Value                                                                                                            | Source                                                               |
+| ------------------------------- | ---------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------- |
+| Reference fog volume build      | 1.47 to 1.79 ms at 320x144x192 (clears 0.2, placed volumes 0.1, layers 0.54 to 0.91, lamps 0.25, integrate 0.38) | `cap-*`, `research/capture-fog-volumetrics-underwater.md`, section 6 |
+| Reference fog apply             | 0.10 to 0.14 ms, full screen at 2720x1288                                                                        | same                                                                 |
+| Reference radial shaft mask     | 0.04 to 0.07 ms, read by nothing                                                                                 | same, section 3                                                      |
+| `GodraysNode` march             | 60 to 70 shadow taps per pixel at the default; no published ms                                                   | `three-godraysnode`                                                  |
+| Froxel volumes in shipped games | 1 to 3 ms on PS4-class hardware                                                                                  | `wronski-2014`, `hillaire-2015`, `ue-volfog-docs`                    |
+
+Budget share (proposal, [`frame.md`](frame.md)): the shaft march 0.2 ms on `medium`; the volume, shafts included,
+0.7 ms on `high` (a twelfth of the reference's cells) and 1.5 ms on `ultra`, volumetric shadow map included.
+
+## Pitfalls
+
+- **Trails from moving or short-lived lights** in the volume history: keep them out.
+- **Ghosting under fast camera motion**: reject history outside last frame's frustum, cap the history weight, and
+  re-seed on a camera cut (the artillery camera jumps between bots).
+- **Banding** between slices: jitter the sample along z each frame (the history averages it) and store in half
+  float.
+- **Light leaking** through thin walls: the energy-conserving integral prevents the leak the naive sum causes
+  (`hillaire-2015`); thin geometry smaller than a cell still leaks a little.
+- **Additive-only volumes.** `VolumeNodeMaterial` adds light and never darkens what is behind it
+  (`three-pr-30530`): fog extinction must come from the volume or the analytic fog, never from it.
+- **Shafts and transparents.** The shaft march only knows opaque depth; shafts can be drawn over a near particle.
+  Blurred and faint, this is accepted on `medium`; the volume handles it correctly on `high` and `ultra`.
+- **Device limits.** A device in compatibility mode has no storage textures in some stages and lower limits; the
+  volume is off there (the resolver's rule in [`quality-tiers.md`](quality-tiers.md)). A community WebGPU froxel
+  implementation reported a device loss on one integrated GPU (`usnul-forum-2025`): test integrated GPUs before a
+  tier ships the volume.
+
+## Oracle additions
+
+Beyond the shared oracles in [`frame.md`](frame.md):
+
+1. **Integrator.** For a constant medium, the integrated volume's transmittance at slice `i` equals
+   `exp( -sigma x z( i ) )` within 0.5%, and its in-scatter equals the analytic integral within 1%, at 16 and at 128
+   slices (step-count invariance).
+2. **Hand-over.** For a surface just beyond `range`, the fogged colour with the volume on equals the evaluator-only
+   fogged colour within 2 of 255 when the sun is fully shadowed and the medium uniform (no shafts to differ).
+3. **Shafts exist and are shadowed.** In a fixed frame looking toward the sun through a known gap between props, the
+   mean in-scatter along a row crossing the gap is higher inside the gap's projected beam than beside it, by a
+   stated ratio; with the volumetric shadow map forced to all-lit, the difference vanishes.
+4. **Transparents fogged.** A particle placed inside the volume is attenuated by the volume's transmittance at its
+   depth: a test compares the particle's composited colour with the expected `colour x T + L` from a readback of
+   the volume (in the test only).
+5. **No trail.** A light toggled on for one frame changes the volume's content for at most one frame (it is not in
+   the volume at all).

@@ -1,0 +1,305 @@
+# The Modern frame
+
+> **Status:** Planned
+
+How one Modern frame is put together: the order of passes, the buffers they share, how each feature plugs into the
+seams that already exist (ADR 0015, ADR 0018), and the GPU budget each tier has to hold. Feature pages describe one
+feature each and refer back here for anything shared.
+
+## Why the frame has this shape
+
+The reference renderer ([`reference-frame.md`](reference-frame.md)) is a **forward renderer with a depth and normal
+pre-pass**. Before the frame it updates its probe GI in compute. It then draws depth and normals, computes ambient
+occlusion, adds its point lights into a screen-space light buffer, resolves the sun's shadows into a screen-space
+mask, gathers the probe GI per pixel and builds a fog volume, and only then shades the scene once, forward, reading
+all of those as screen textures. Post effects (bloom, tone curve, grading, FXAA, upscale) follow. It has no G-buffer
+of material properties; the light buffer is its only deferred lighting step, and water is shaded deferred in its own
+small G-buffer.
+
+That is also the shape three.js r186 is built for:
+
+- The AO and GI nodes are documented with a separate normal and depth pre-pass, and their result enters the scene
+  pass's **lighting** through a context (`builtinAOContext`, `builtinGIContext`), where it scales only the indirect
+  term (`three-gtao` `GTAONode.js:15-42`, `three-context` `ContextNode.js:252-312`). A multiply over the finished
+  colour would darken direct sun light and the fog as well.
+- Materials here are hand-painted diffuse textures with no roughness or metalness maps, so a material G-buffer would
+  store constants. A forward pass also keeps the original's blending (premultiplied water, encoded-domain passes)
+  untouched, which a deferred pass could not.
+- WebGPU limits a pass to 32 bytes per pixel across its colour attachments (`maxColorAttachmentBytesPerSample`,
+  `webgpu-spec`). Three half-float RGBA attachments already use 24.
+
+So the Modern frame is: **shadow maps, pre-pass, screen-space inputs, one forward scene pass, resolve, post**.
+
+## Pass order
+
+```text
+ on change only        terrain-derived maps (sky visibility, horizon shadow)        compute, 2D
+ ───────────────────────────────────────────────────────────────────────────────────────────────
+ per frame
+  1  compute           probe GI trace and update · GPU particles                    compute, 1D
+  2  shadow maps       sun cascades (each on its own cadence) · point-light cubes   depth only
+  3  compute           fog volume (high, ultra): inject layers + sun, integrate     compute, 3D then 2D
+  4  pre-pass          depth + view normal                    (scale ≤ 1, no MSAA)  scene draw 1
+     depth pyramid     min/max depth mips of the pre-pass                           compute, 2D
+     light buffer      local lights as instanced rectangles, Lambert, additive      one instanced draw
+  5  screen-space      AO or SSGI · contact shadows           (scale ≤ 1)           full-screen quads
+  6  reflection        planar water reflection (ultra only)   (scale ≤ 1)           scene draw 2 (reduced)
+  7  scene pass        forward, opaque then transparent, HDR                        scene draw 3
+                         lighting = sun × shadow × contact  +  light buffer
+                                  + ambient × sky visibility × AO  +  bounce (GI)
+                         fog     = the layer list: one volume lookup (high, ultra) or the per-fragment
+                                   evaluator (low, medium), in the material
+                         MRT     = output · emissive · velocity
+  7b water reflection screen-space march over the water area, sky or planar fallback full-screen quad
+  8  light shafts      medium only: shadow-map march, blur, depth-aware add         full-screen quads
+  9  resolve           temporal AA or temporal upscale to output size               full-screen quad
+ 10  bloom             on the emissive attachment                                   mip chain
+ 11  output            tone curve + colour space                                    full-screen quad
+ 12  display           FXAA (non-temporal tiers) · sharpen                          full-screen quad
+     HUD               DOM, above the canvas (ADR 0018 Decision 4): never in this pipeline
+```
+
+A step whose feature is off is not in the graph at all (ADR 0015 Decision 3). With every Modern feature off the
+frame is step 7, 11 and nothing else, which is the Classic frame.
+
+### Where each step comes from
+
+| Step             | Reference frame does                                                                           | three.js r186 piece                                            | Feature page                                             |
+| ---------------- | ---------------------------------------------------------------------------------------------- | -------------------------------------------------------------- | -------------------------------------------------------- |
+| 1 probe GI       | Probes traced in compute against a software BVH, before the frame; the largest cost            | TSL compute; no ready node                                     | [`global-illumination.md`](global-illumination.md)       |
+| light buffer     | Point lights as screen rectangles, additive, before the forward pass                           | an instanced `NodeMaterial` draw                               | [`lighting-shadows.md`](lighting-shadows.md)             |
+| 2 shadow maps    | Four cascades in one depth array                                                               | `CSMShadowNode` or `SunLight` (`three-csm`, `three-sun-light`) | [`lighting-shadows.md`](lighting-shadows.md)             |
+| 3 fog volume     | All fog and shafts: 320x144x192 cubic-sliced volume over 5 km, 4 dispatches, full-screen apply | `Storage3DTexture` + TSL compute; no ready node                | [`volumetrics.md`](volumetrics.md)                       |
+| 4 pre-pass       | Depth + normals, 316 draws, before anything else                                               | `pass()` with `setMRT( mrt( { output: normalView } ) )`        | this page                                                |
+| 5 AO             | Deinterleaved half-resolution AO with edge-aware blur                                          | `ssao()`, `ao()`, `ssgi()`                                     | [`ambient-occlusion.md`](ambient-occlusion.md)           |
+| 6, 7b reflection | Screen-space rays over a min/max depth pyramid, sky-cube fallback; no planar pass              | a TSL march; `reflector()` on `ultra`                          | [`reflections.md`](reflections.md)                       |
+| 7 scene pass     | One forward pass, half-float colour                                                            | `pass()` + `contextNode`                                       | every page                                               |
+| 8 light shafts   | None separate: shafts come from the volume; a radial-blur mask is built and unused             | `godrays()` + `bilateralBlur()` + `depthAwareBlend()`          | [`volumetrics.md`](volumetrics.md)                       |
+| 9 resolve        | Spatial upscale and sharpen; no temporal accumulation                                          | `traa()`, `taau()`, `fsr1()`                                   | [`temporal-aa.md`](temporal-aa.md)                       |
+| 10 bloom         | Six-level down and up chain in a packed float format                                           | `bloom()` (built, T-132)                                       | (built)                                                  |
+| 11 output        | One tone-curve pass                                                                            | `renderOutput()`                                               | [`roadmap.md`](roadmap.md), "Decisions that need an ADR" |
+
+## Buffers
+
+All sizes are fractions of the **render size**, which is the output size times the render scale
+([`dynamic-resolution.md`](dynamic-resolution.md)).
+
+| Buffer             | Format                                  | Size                    | Written by | Read by                                             | Exists when                    |
+| ------------------ | --------------------------------------- | ----------------------- | ---------- | --------------------------------------------------- | ------------------------------ |
+| Pre-pass normal    | RGBA half-float (the pass's own colour) | pre-pass scale          | step 4     | AO, SSGI                                            | AO, SSGI or contact shadows on |
+| Pre-pass depth     | depth                                   | pre-pass scale          | step 4     | AO, SSGI, contact shadows, light shafts, reflection | same                           |
+| Depth pyramid      | RG half-float, mip chain (min, max)     | pre-pass scale, halving | step 4     | water reflection (`screen-hiz`), later AO           | `high`, `ultra`                |
+| AO                 | R8                                      | AO scale                | step 5     | scene pass lighting                                 | AO on                          |
+| GI                 | RG11B10 float                           | render size             | step 5     | scene pass lighting                                 | SSGI on                        |
+| Contact shadow     | R8                                      | its scale               | step 5     | sun light in the scene pass                         | contact shadows on             |
+| Sun cascades       | depth, N layers or N maps               | `mapSize` each          | step 2     | scene pass, fog volume, light shafts                | shadows on                     |
+| Fog volume         | RGBA half-float, 3D                     | grid (not the screen)   | step 3     | every material's fog, in the scene pass             | volumetric fog on              |
+| Fog volume history | RGBA half-float, 3D                     | grid                    | step 3     | step 3, next frame                                  | volumetric fog on              |
+| Reflection         | RGBA half-float                         | reflection scale        | step 6     | water material                                      | planar reflection on           |
+| Scene colour       | RGBA half-float                         | render size             | step 7     | resolve, bloom, SSGI (next frame)                   | always                         |
+| Emissive           | RGBA half-float                         | render size             | step 7     | bloom                                               | bloom on (built)               |
+| Velocity           | RGBA half-float (see note)              | render size             | step 7     | resolve                                             | temporal AA or upscale on      |
+| Scene depth        | depth                                   | render size             | step 7     | resolve                                             | always                         |
+| Resolve history    | RGBA half-float + depth                 | output size             | step 9     | step 9, next frame                                  | temporal AA or upscale on      |
+
+Notes:
+
+- **Attachment bytes.** The scene pass has at most three half-float RGBA attachments (24 of the 32 bytes allowed).
+  A new MRT attachment is a clone of the output texture and so inherits half-float RGBA (`three-pass`
+  `PassNode.js:602-627`). Narrower types (two-channel velocity) are possible per attachment in principle; no shipped
+  three.js file does it on a `PassNode`, so it is a `HYPOTHESIS` and an optimisation, not a requirement
+  ([`research/threejs-r186-inventory.md`](research/threejs-r186-inventory.md), 12.3).
+- **Scene colour of the last frame** costs nothing extra: `scenePass.getPreviousTextureNode( 'output' )` swaps two
+  textures each frame instead of copying (`three-pass` `PassNode.js:635-721`). SSGI and screen-space water
+  reflection read it.
+- **The pre-pass has no MSAA and may be smaller than the scene pass.** Post effects read the pre-pass depth, never
+  the scene pass's depth, on tiers where the scene pass is multisampled. A multisampled depth attachment cannot be
+  read as a plain texture; the TRAA failure with MSAA on is the same problem (`three-issue-33314`).
+  `HYPOTHESIS` until the first task that adds a pre-pass checks it.
+
+## The pre-pass
+
+One extra traversal of the scene that writes depth and view-space normals with every object's **own material**, so
+alpha-tested foliage and skinned bots match the scene pass exactly. `pass.transparent = false` keeps the transparent
+list out (`three-pass` `PassNode.js:282-290`). The MRT names `normalView` as `output`, which is the wiring the AO
+node documents (`three-gtao` `GTAONode.js:15-42`). Whether the material's lighting is still compiled into the
+pre-pass shaders and merely unused is not established (`HYPOTHESIS`). If it is, the pre-pass gets an empty light
+set through `pass.lighting` (`three-pass` `PassNode.js:292`), so no shadow map is sampled twice.
+
+It exists only when something reads it. Its consumers, by tier, are in [`quality-tiers.md`](quality-tiers.md).
+
+**Cost.** A second submission of the opaque draw list. In the reference it is 0.5 ms for 316 draws and 420 000
+triangles at 2720x1288 (`cap-*`, frame3532 pass 7). The MVP map has about 34 static shapes, the terrain and a few
+bots, so the GPU side is small. The CPU side is the risk: `WebGPURenderer` pays per draw call (`three-issue-30560`),
+which is one more reason static props are instanced or batched (`best-practices/threejs.md`, "Draw calls,
+instancing and animation").
+
+**Rejected alternatives.**
+
+| Option                                                                          | Why not                                                                                                                                                                                             |
+| ------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| No pre-pass: add `normal` to the scene pass MRT and apply AO as a post multiply | AO then darkens direct light, emissive surfaces and fog, and on hand-painted textures that already contain shading it reads as dirt. This is the SSAO JSDoc path (`three-ssao` `SSAONode.js:17-27`) |
+| No pre-pass: feed last frame's depth and normals to AO                          | One frame of lag on every moving edge, with no reprojection in the AO nodes to hide it                                                                                                              |
+| Pre-pass with `scene.overrideMaterial`                                          | Loses each material's alpha test and vertex animation, so cut-out foliage would occlude as solid quads                                                                                              |
+| Full deferred shading                                                           | See "Why the frame has this shape"                                                                                                                                                                  |
+
+**Later optimisation, not part of the first task:** let the scene pass reuse the pre-pass depth with an equal-depth
+test and no depth write, as the reference does, to remove overdraw. It needs the two passes to share one depth
+texture and every material to change its depth function, so it is measured before it is attempted.
+
+## How features plug in
+
+ADR 0018 Decision 2 gives every feature one interface (`apps/game/src/renderer/features/feature.ts`) and one seam.
+The Modern frame needs three things from that contract. The first exists; the other two are amendments this spec
+proposes ([`roadmap.md`](roadmap.md), "Decisions that need an ADR").
+
+1. **Stages after the scene pass** (exists): a feature returns a stage `{ id, slot, build( previous ) }`. Light
+   shafts, the resolve, bloom and sharpening are stages.
+2. **Inputs before the scene pass** (new): AO, GI, contact shadows and the fog volume are not transformations of the
+   scene colour. They are textures the scene pass's materials read. A feature with seam `lighting` returns a
+   `context` contribution instead of a stage, and the scene-pass feature merges the contributions into
+   `scenePass.contextNode` in a fixed order. This replaces ADR 0018 Decision 2.3's description of the `lighting`
+   slot as a colour stage.
+3. **A `resolve` slot** (new) between `godrays` and `bloom`, in linear HDR, for the temporal resolve. Bloom and the
+   tone curve must see the anti-aliased, upscaled image ("temporal AA is a firewall", `karis-2014-taa`). The slot list
+   becomes `scene`, `lighting`, `volumetrics`, `godrays`, `resolve`, `bloom`, `output`, `display`.
+
+| Feature                 | Seam         | Contributes                                                         | `apply` when a value changes                                                |
+| ----------------------- | ------------ | ------------------------------------------------------------------- | --------------------------------------------------------------------------- |
+| Pre-pass                | `scene-pass` | The pre-pass node; owned by the scene-pass feature                  | `rebuild` (on or off, scale)                                                |
+| Sun shadows             | `lighting`   | `light.shadow.shadowNode`, map size, cadence                        | `rebuild` for cascade count, map size, filter; `live` for bias and distance |
+| Local lights            | `lighting`   | `renderer.lighting`                                                 | `rebuild` (cluster grid); `live` for the light cap                          |
+| Contact shadows         | `lighting`   | Context: one light's shadow multiplied by the node                  | `rebuild` on or off; `live` for uniforms                                    |
+| AO                      | `lighting`   | Context: AO                                                         | `rebuild` for kind, scale and sample count; `live` for radius and intensity |
+| GI                      | `lighting`   | Context: AO + GI; ambient textures                                  | `rebuild` for kind; `live` for intensities                                  |
+| Water reflection        | `scene-pass` | A texture node for the water material                               | `rebuild` for kind and scale                                                |
+| Fog (layer list)        | `fog`        | The `FogModel` (ADR 0015 Decision 6) and its per-fragment evaluator | `live`                                                                      |
+| Fog volume              | `fog`        | A second evaluator of the same `FogModel`, plus compute nodes       | `rebuild` for grid size; `live` for densities                               |
+| Light shafts (`medium`) | `stage`      | Stage in `godrays`                                                  | `rebuild` for scale; `live` for steps and density                           |
+| Anti-aliasing / upscale | `stage`      | Stage in `resolve` or `display`; scene-pass samples and scale       | `rebuild`                                                                   |
+| Dynamic resolution      | `scene-pass` | A controller that sets the scene-pass scale                         | `live` for its bounds                                                       |
+
+`live` and `rebuild` are ADR 0018 Decision 1.4's classes. Several three.js nodes bake a value into the shader at
+build time, so changing it is a `rebuild` even though it looks like a number: `GTAONode.samples`, every `TRAANode`
+tunable, the `BilateralBlurNode` sigmas ([`research/threejs-r186-inventory.md`](research/threejs-r186-inventory.md),
+sections 1 and 4). Each feature page lists which of its values are which.
+
+## A sketch of the whole graph
+
+The sketch shows the wiring only; each feature page has its own. It is written against the installed r186 API and
+has not been run. Names such as `createSunShadows` are this spec's, described on their pages.
+
+```ts
+import { ao } from 'three/addons/tsl/display/GTAONode.js';
+import { bloom } from 'three/addons/tsl/display/BloomNode.js';
+import { traa } from 'three/addons/tsl/display/TRAANode.js';
+import {
+  builtinAOContext,
+  emissive,
+  mrt,
+  normalView,
+  output,
+  pass,
+  renderOutput,
+  screenUV,
+  velocity
+} from 'three/tsl';
+import { NoToneMapping, SRGBColorSpace } from 'three/webgpu';
+
+// Step 4. Depth and view normals with each object's own material; opaque list only.
+const prePass = pass(scene, camera, { samples: 0 });
+prePass.name = 'pre-pass'; // the Inspector's Performance tab labels the row with this
+prePass.transparent = false;
+prePass.setMRT(mrt({ output: normalView }));
+prePass.setResolutionScale(tier.prePassScale);
+
+const prePassNormal = prePass.getTextureNode('output');
+const prePassDepth = prePass.getTextureNode('depth');
+
+// Step 5. AO from the pre-pass. Temporal filtering only when the resolve below is temporal.
+const aoNode = ao(prePassDepth, prePassNormal, camera);
+aoNode.resolutionScale = tier.ao.scale;
+aoNode.useTemporalFiltering = tier.aa.kind === 'traa';
+
+// Step 7. The forward pass. No MSAA when the resolve is temporal (TRAANode.js:18).
+const scenePass = pass(scene, camera, {
+  samples: tier.aa.kind === 'msaa' ? 4 : 0
+});
+scenePass.name = 'scene';
+scenePass.setMRT(mrt({ emissive, output, velocity }));
+// AO scales the indirect term inside the lighting model; transparent materials are skipped by three.
+scenePass.contextNode = builtinAOContext(
+  aoNode.getTextureNode().sample(screenUV).r
+);
+
+const sceneColor = scenePass.getTextureNode('output');
+const sceneDepth = scenePass.getTextureNode('depth');
+const sceneVelocity = scenePass.getTextureNode('velocity');
+
+// Step 9. Resolve in linear HDR, before bloom.
+const resolved = traa(sceneColor, sceneDepth, sceneVelocity, camera);
+
+// Steps 10 and 11. Bloom on the emissive attachment, then the explicit output transform (ADR 0015 Decision 4).
+const withBloom = resolved.add(
+  bloom(scenePass.getTextureNode('emissive'), 1, 0.5, 0)
+);
+
+pipeline.outputColorTransform = false;
+pipeline.outputNode = renderOutput(withBloom, NoToneMapping, SRGBColorSpace);
+pipeline.needsUpdate = true;
+```
+
+In the port this is not one function. Each block is one feature module's `create`, the match pipeline orders the
+stages (`pipeline-stages.ts`), and a preset switch disposes what it replaces (ADR 0018 Decision 5).
+
+## GPU budget
+
+**What the reference spends** (`cap-*`, frame3532, RTX 3070, 2720x1288, 3.5 million pixels; RenderDoc's per-event GPU
+time on replay, so indicative): 10.5 ms for the whole frame. By feature, see
+[`reference-frame.md`](reference-frame.md), "Cost by feature". Probe GI (2.9 ms here, up to 5.6 ms in the town) and
+the fog volume (1.6 ms) are the two large items; every screen-space effect is under about 1 ms.
+
+**What the port may spend** is a proposal. It is stated the way ADR 0012 states the MVP budget, as GPU time on the
+reference host (RTX 3070 at reference clocks) at 1920x1080 output, so `test:perf` can gate on it.
+
+| Tier     | Meant for (planning class, not a measured device) | Whole frame, host GPU ms (proposal) | Of which Modern features |
+| -------- | ------------------------------------------------- | ----------------------------------- | ------------------------ |
+| `low`    | Phones, old integrated GPUs                       | 0.45, the ADR 0012 MVP budget       | about 0.15               |
+| `medium` | Current integrated GPUs, entry laptops            | 1.8                                 | about 1.3                |
+| `high`   | Mid-range discrete GPUs                           | 5                                   | about 4.2                |
+| `ultra`  | High-end discrete GPUs                            | 10                                  | about 9                  |
+
+- Only the `low` row rests on a cited ratio (ADR 0012: the reference phone is 21.5 times slower than the host, so
+  10 ms on the phone is 0.45 ms on the host). The other rows assume device classes about 6, 2 and 1 times slower
+  than the host (with `high` and `ultra` at 5 and 10 ms of host time, in line with the reference's own 10.5 to 14 ms
+  at a larger resolution). Those ratios have no cited benchmark yet (`HYPOTHESIS`); the task that first measures a tier
+  replaces them.
+- `low` holds the MVP budget by rendering below output size ([`dynamic-resolution.md`](dynamic-resolution.md)), not
+  by assuming its effects are free.
+- Each feature page splits its tier's share. A feature's cost is recorded in `test:perf` as on minus off, per tier
+  (ADR 0018 Decision 6). Classic's numbers must not move when a Modern feature is added.
+
+## Measuring
+
+- Every pass, quad and compute node gets a name (`pass.name`, `ComputeNode.setName()`); those names are the rows of
+  the Inspector's Performance tab and the keys of `test:perf` (`three-inspector-renderer`
+  `RendererInspector.js:26-66`).
+- GPU time is one timestamp pair per render pass and per `renderer.compute()` call, in milliseconds
+  (`three-webgpu-backend` `WebGPUBackend.js:943, 1866, 2585-2606`). A feature that wants its compute steps timed
+  separately issues separate `renderer.compute()` calls; one that wants them cheap passes an array to one call.
+- A feature's tunable values are levers (INV-LEVERS-001, ADR 0019): tier values are swept through
+  `window.botzin.levers` in a debug build, read in the Inspector, then written back into the tier file.
+
+## Oracles every feature task carries
+
+Taken from ADR 0018 Decisions 3, 5 and 6, so a feature page lists only what it adds:
+
+1. The feature contract test: create, `describe()`, three on and off cycles, `dispose()`; owned resources return to
+   zero and `renderer.info.memory` returns to its value before the feature existed.
+2. Classic to Modern to Classic, three times: every Classic record of `window.botzin.resources()` equals the first.
+3. The Classic readback is within 1 LSB before and after the task (`apps/game/e2e/readback.ts compare`).
+4. `test:perf` records the feature's on-minus-off GPU time per tier at the ADR 0012 reference clocks, and the tier's
+   total is at or under its budget above.
+5. A frame check the feature page defines: a numeric property of a rendered frame that is true only when the feature
+   works (for example, mean luminance inside a known shadow against outside it). Frames are inspected by eye once
+   before a tolerance is accepted (owner rule on re-blessed frames).
