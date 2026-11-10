@@ -12,8 +12,8 @@
   masked because other tasks score them. Mask the complement as rectangles: `above=0,0,1024,<horizon>`. The speck mask
   is reported apart, never as the score. The `-real` spots are scored and reported too. The orchestrator runs the
   suites.
-- **Attempts:** 0/3
-- **Depends on:** T-197 (frames, tool, diagnosis)
+- **Attempts:** 1/3
+- **Depends on:** T-197 (frames, tool, diagnosis), T-210 (frames with an exact camera)
 
 ## Objective
 
@@ -52,4 +52,54 @@ All from T-197 attempt 2 ([T-197](T-197-iceland-frame-compare.md) Notes, propose
 
 ## Questions
 
+- **The frames' camera (T-206 attempt 1, for the orchestrator and the owner).** The near-terrain gap comes mostly from
+  the capture setup, not from the port's terrain code. `work/t-197/capture.ts` freezes the port's camera at the `mid` `cam`
+  records of `work/t-185/original/run/records.jsonl`, but `snow-pink.png` shows print 6, which was added after that record
+  (wall 1794267342.50 against 1794267342.36). The frame is therefore later by at least 0.75 units of walk, and the exact
+  camera cannot be recovered: the recording is gone and the print's screen position does not fit a straight walk. All
+  three pink frames also read 22 km/h with the bot standing, where the port's frames read 36 km/h mid-stride. The files
+  involved are outside T-206's write paths: `work/t-185/original/` (evidence) and `work/t-197/capture.ts` (the capture the
+  oracle reuses). Which of these should happen? (a) A new original capture that reads the view matrix in the same frame
+  that is saved. This launches Proton and needs your approval. (b) A capture-time fix, owned by T-197, that picks each
+  frame's moment from evidence. (c) Re-scope the frame check to regions the camera offset does not reach.
+  Details: `docs/research/second-map.md`, "Near terrain (T-206)".
+- **Answer (owner, 2026-11-10):** (a). A Proton recapture with the camera read in the saved frame is filed as
+  [T-210](T-210-iceland-recapture-synced-camera.md); T-206 is re-scored on its frames.
+
 ## Attempt log
+
+### Attempt 1: 2026-11-10, re-analyst (Claude; a Codex start ran out of credits first)
+
+- **Interrupted start:** a Codex worker began this attempt and stopped when its workspace ran out of credits. It
+  changed no tracked file and wrote no entry. Its scratch in `work/t-206/` (`capture.ts`, `score.ts`, `base_probe.py`,
+  `lod_probe.py`, `orientation_probe.py`, `frames/`) was checked and reused: `score.ts` builds the Oracle's masks from
+  `work/t-197/attribute.py` `BOXES` and `HORIZON` correctly, and it reproduces its baseline scores.
+- **Tried (diagnosis only, no code change):**
+  1. A per-pixel render of the binary-derived base pass from the recorded camera (`work/t-206/model_render.py`): the
+     T-103 reference, iceland's lumels and `detail1.jpg`.
+  2. The binary's `emitTerrChunk` at `bin:0x620010`, read against stock; the T-105 LOD model on `iceland.ter`.
+  3. Forcing a coarser level on the camera's chunk (`lod_variant.py`).
+  4. The print records against the frames, and moving the reference camera along the walk (`cam_variant.py`).
+- **Oracle:** FAIL. No change was made, so these are the baseline scores (`bun work/t-206/score.ts`; terrain region,
+  tolerance 24, shift 0):
+  - pink spots: `snow-pink` 51.98%, `snow_rock-pink` 54.04%, `icecrack-pink` 68.81%.
+  - real spots: `snow-real` 50.44%, `snow_rock-real` 54.01%, `icecrack-real` 50.68%.
+  - Five of the six port frames are T-197's (`work/t-197/port/`, 10:10, before 7d4aa46 and e7ef0c3). `snow-pink` was
+    recaptured at 11:59.
+- **Luma** (41 x 41 mean, port against original; T-197 did not record its window):
+  - `snow-pink` (650, 580): 216.3 against 173.3 (target 180).
+  - `snow_rock-pink` (600, 560): 124.3 against 112.5 (target 103).
+  - T-205's water-region scores and `world_1` are unchanged, because no code changed.
+- **Learned:**
+  1. At the near points the port equals the binary-derived reference (216.3 against 214.6 at (650, 580); 213.6 against
+     213.1 at (800, 620)), so the colour terms are not the cause.
+  2. The LOD code is stock (constants at `bin:0x7232d0`, `0x722ea8`, `0x7252b0`, `0x73062c`). The chunks near the
+     camera are level -1 with no morph. LOD is not the cause, so the stop condition for porting it wholesale does not
+     apply.
+  3. The original frame is later than the camera record, because print 6, added after the record, is drawn in it.
+     With the camera 0.9 units further along the walk, the reference reproduces the original's lower crest and its
+     near-ground luma (180.3, 185.0 and 196.4 against 173.3, 190.1 and 205.9). The cause therefore lies outside the
+     write paths, in the capture's camera; see Questions.
+     Details: `docs/research/second-map.md`, "Near terrain (T-206)".
+- **Next:** once the camera is settled (see Questions), re-score. Only then check the remaining texture-sharpness
+  difference (`HYPOTHESIS`: the blender's per-chunk texture level near the camera).

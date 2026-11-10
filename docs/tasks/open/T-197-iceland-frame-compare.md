@@ -52,6 +52,10 @@ Prove the snow map looks like the original, so footprints can be judged on it.
   5. **Footprint on icecrack** (filed as [T-209](T-209-footprint-icecrack.md), 2026-11-10). On snow_rock the port's print core matches (darkest 7x7 luma over the ground median 0.30
      against 0.32); on the icecrack ledge it is fainter (0.57 against 0.39) with the same texture, blend and alpha
      (`footprint.png` texels about 8 grey, alpha up to 191). Cause not found; look at it after item 1.
+- **Camera of the original frames (T-206, 2026-11-10).** The T-185 frames are later than their `cam` records (print 6
+  in `snow-pink.png` was added after the record), so the port frames were shot from a camera up to about 0.9 units
+  behind. The owner approved a recapture: [T-210](T-210-iceland-recapture-synced-camera.md). Re-score every spot on its
+  frames.
 - **The cropped "nd" label is scenery, not HUD (attempt 2).** It is the end of "Green Land" on the `advertise` texture
   (`work/assets/data/shapes/scene/advertise.png`) of the second `outdoorflash` `StaticShape` at `-117.649 -150.242 110`
   (`I:733-739`), seen from the spawn chase camera (122.7, -380.7, 72.7) looking +y: `match.screenOf` puts its origin at

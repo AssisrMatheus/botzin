@@ -272,6 +272,42 @@ cause open).
 the blimp's smoke trail on iceland leave A at 1 (0 px below 0.99). Explosion smoke with `useInvAlpha = "1"` takes the
 aid's path (`particle-layer.ts`, `smoke-trail.ts`) but was not in frame.
 
+## Near terrain (T-206)
+
+Diagnosis of the near-camera terrain gap on the T-197 spots (T-206 attempt 1). Scripts and frames: `work/t-206/`
+(`model_render.py`, `lod_variant.py`, `cam_variant.py`, `score.ts`; `frames/*-model4*.png` put the port, the original, the
+reference base pass and the reference with the detail pass side by side).
+
+- **The port matches the binary-derived reference.** The T-103 reference of the level-0 chunk texel
+  (`work/t-103/ref_base.py`: blend `bin:0x603190`, lumel step `bin:0x603b2b`, RGBA5551 pack `bin:0x603cbd-0x603d1a`), fed
+  with `iceland.ter`, the material PNGs and T-195's live lumel dump (`work/t-195/original-terrain.rgb5551`), then the detail
+  pass of `terrain-detail.ts` with `detail1.jpg` (the file T-099 settled, `bin:0x8f9758`), ray-cast over the full
+  triangulated heightfield from the recorded `snow-pink` camera, gives luma 214.6 in the 41 x 41 window at (650, 580);
+  the port draws 216.3, the original 173.3. At (800, 620) 213.1 / 213.6 / 190.1; at (700, 560) 184.2 / 185.4 / 205.9.
+  The base saturates there (255), so the port's colour terms are not where it differs.
+- **Level of detail is stock and full resolution here.** `emitTerrChunk` at `bin:0x620010` is stock `terrRender.cc:426-458`:
+  `squareDistance < 1` gives level -1 (`bin:0x620124-0x620151`), otherwise the loop from level 2 with
+  `heightDeviance * 0.03125` (`bin:0x7232d0`) over `mPixelError` (`bin:0x9b4f00`), clamp factor 0.75 (`bin:0x722ea8`),
+  morph `(d - clamp) / (0.25 * sub)` (`bin:0x7252b0`), start 1e6 (`bin:0x73062c`). The chunk under the `snow-pink` and
+  `icecrack-pink` cameras (grid 132, 92) holds heights from 0 to 75.125, deviance 43.3 at every level, so it and its
+  neighbours are level -1 with no morph (`work/t-206/lod_probe.py`, T-105 model). Forcing level 0 on it
+  (`lod_variant.py`) does not reproduce the original's near crest either.
+- **The original frames are not at the recorded camera.** `snow-pink.png` shows a magenta print at x 397-447, y 542-593.
+  The only prints ahead of the camera are print 5 (`work/t-185/original/prints.csv`, y -284.367, 1.19 units ahead, below
+  the frame) and print 6 (61.763, -280.170, 74.855), which `DecalManager::addDecal` logged at wall 1794267342.50, after the
+  `mid` camera record at 1794267342.36 (`run/records.jsonl`). The frame therefore shows a moment after that record, with
+  the bot at least 0.75 units further along the walk (print 6's `bot_y` -280.170 against -280.923). From the recorded
+  camera print 6 projects to (499, 517). `W` stays held for 500 ms after `mid` (`t185.txt`). All three pink originals
+  show 22 km/h and the bot's standing pose, where the port's captures show 36 km/h mid-stride (`HYPOTHESIS`: the
+  frames were cut after the walk key was released). The recording (`run/play.mkv`) is gone, so the cut time is unknown.
+- **Moving the reference camera along the walk closes most of the gap.** With the camera 0.9 units further on
+  (`cam_variant.py`, height following the ground), the reference's near crest drops to rows 520-540, as in the original,
+  and the windows above read 180.3, 185.0 and 196.4 against the original's 173.3, 190.1 and 205.9. The print's screen x
+  does not fit a straight walk along +y, so this is not a measured camera: it only shows the size of the effect.
+
+Open, not measurable until the camera matches: the original's near texture looks blurrier, with larger blobs, than the
+port's (`HYPOTHESIS`: the blender's per-chunk texture level near the camera, `blender.cc`).
+
 ## Design (minimal, data-driven)
 
 One **map description** per mission stem, produced by `content-import` from the `.mis` (every field cited by line), carried
