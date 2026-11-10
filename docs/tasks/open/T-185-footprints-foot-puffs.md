@@ -66,3 +66,12 @@ Walking bots leave footprints on the ground and kick up foot puffs, as in the or
   hand-over samples (`waiting.log`, `waiting2.log`, different steps) and passed 6/6 on the third run; T-188 owns that
   check and is next. Open: the look and placement against a capture of the original on the snow map (attempt 2, owner
   decision), per-surface check, the `prev`-pose HYPOTHESIS.
+
+- **Attempt 2 result (continued, 2026-11-09).** Launch 1 and 2 failed (lobby clicks outran the inject; the heartbeat breakpoint never fires in the lobby), launch 3 used the lobby's MAP arrows and loaded `iceland.mis`; all in `work/t-185/original/provenance.md`. Captured: 19 prints on three snow-map surfaces (snow, snow_rock, icecrack), each real and pink: `work/t-185/original/frames/{snow,snow_rock,icecrack}-{real,pink}.png`, `prints.csv`, `queue.csv`. Placement: side +-0.2500 and forward 0.0000 from the bot's render position, half sizes 0.125 x 0.25, centroid hit + normal * 0.008, port `decalCorners` within 3e-5 m of the stored corners (`parity.ts`), lifetime about 5 s, cadence one print per 640-832 ms at 5.55 m/s. **Port and original agree on placement; no fix plan needed.** Look: real prints are dark-grey translucent (faint on snow); the 95% look comparison is left for the snow map in the port (T-189 then T-197). Reuse the spots in `provenance.md` (snow (62, -292, 73.48), snow_rock (130, -308), icecrack (48, -256); heading +y; camera at the bot + (0, -4.6, +1.45)). `iceland.ml` copied to `work/t-189/iceland.ml` (93663 bytes, sha256 6b8fe7da...b12). The port's own walking cadence was not re-measured (its probe bot stopped after two prints); the placement and cadence rest on the shared T-142 tracker. Attempts 2/3. Not done: Oracle's frame comparison at 95% (needs the snow map), the suites.
+
+- **Orchestrator review of attempt 2 (2026-11-09):** frames viewed (`work/t-185/original/frames/snow_rock-pink.png`:
+  the pink print behind the foot; `snow_rock-real.png`: the same print very faint, as the port draws them).
+  Placement PASS: the port's corners match three memory-read corner sets within 3.05e-5 m (`parity.ts`), side
+  ±0.25, forward 0, 5 s with the fade from 3.75 s. Surfaces: one rule for every terrain material, measured on snow,
+  snow_rock and icecrack. Open: the 95% look comparison on the snow map once the port loads it (T-197), and the
+  `prev`-pose HYPOTHESIS (the port's first prints sit at +0.254/-0.246, forward 0.0007, from the previous tick's pose).

@@ -18,9 +18,9 @@ _Last updated: 2026-11-09_
 
 | State   | Count |
 | ------- | ----- |
-| Open    | 24    |
+| Open    | 21    |
 | Blocked | 0     |
-| Done    | 174   |
+| Done    | 177   |
 
 ## Queued
 
@@ -51,6 +51,9 @@ _Last updated: 2026-11-09_
 - T-184 done: bot splash, foam and bubbles; underwater camera look (tint values HYPOTHESIS). Filed T-187 (water sounds), T-188 (waiting-camera check samples the turn hand-over).
 - T-185 partial: footprint decals (cap 256, 5 s fade, terrain only); foot puffs and dust absent in the original. Open: capture of the original on the snow map with a pink debug variant (owner).
 - T-189 (owner): the port loads the snow map `iceland.mis`; split into T-190 to T-197 (`research/second-map.md`).
+- T-185 attempt 2: the original captured on the snow map with a pink debug variant; footprint placement matches within 3.05e-5 m; one rule on every terrain. Look at 95% waits for T-197.
+- T-188 done: the camera readout reports mode, phase and turn from one snapshot; waiting-camera 6/6 five times.
+- T-190, T-192 done: per-mission map and environment data (schema v4), `asset-pack --mission`; turbo inputs of Rust packages fixed (`rust-gate inputs`).
 - INV-PLATFORM-007 (owner, 2026-11-09): the sim steps at its tick; everything drawn moves at the frame rate.
 - T-132 done: bloom on-minus-off +0.75 ms GPU on the RTX 3070 in Helium (unlocked clocks, owner accepted).
 - GPU timing on the real GPU uses Claude in Chrome.
@@ -61,10 +64,9 @@ _Last updated: 2026-11-09_
 
 ## Running
 
-| Task  | Worker                                       | Started    |
-| ----- | -------------------------------------------- | ---------- |
-| T-185 | re-analyst (Sonnet), capture of the original | 2026-11-09 |
-| T-189 | re-analyst (Sonnet), map data and assets     | 2026-11-09 |
+| Task  | Worker                                   | Started    |
+| ----- | ---------------------------------------- | ---------- |
+| T-189 | re-analyst (Sonnet), map data and assets | 2026-11-09 |
 
 ## Milestones
 

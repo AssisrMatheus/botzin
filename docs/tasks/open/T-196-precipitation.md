@@ -20,6 +20,10 @@ Rain or snow falls on the snow map as in the original.
 - A new renderer feature: world_1 has no `Precipitation`. The object sits at (1140, -1875), far outside the block, so the box follows the camera (HYPOTHESIS until read from `precipitation.cc`). Not needed for the footprint comparison, so it comes last.
 - Umbrella: [T-189](T-189-load-snow-map.md); inventory, needs and design: [`docs/research/second-map.md`](../../research/second-map.md).
 
+- **Seen in the original (T-185 capture, 2026-11-09):** on `iceland.mis` the `HeavyRain` precipitation falls as
+  white flakes, like snow (`work/t-185/original/frames/snow_rock-real.png`). Read the datablock's texture and drop
+  values before assuming rain streaks.
+
 ## Questions
 
 ## Attempt log
