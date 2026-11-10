@@ -8,6 +8,12 @@ import { createLogger } from '@botzin/log/logger';
 import { effectsLevers, effectsParams } from '../effects/effects-params.ts';
 import { cameraLevers, cameraParams } from '../renderer/camera-params.ts';
 import { bloomLevers, bloomParams } from '../renderer/features/bloom-params.ts';
+import {
+  gradeLevers,
+  gradeParams,
+  toneLevers,
+  toneParams
+} from '../renderer/features/tone-params.ts';
 import { radarLevers, radarParams } from '../renderer/radar-params.ts';
 import {
   trajectoryAidLevers,
@@ -100,6 +106,22 @@ export const installLevers = async ({
       radius: cell(bloomParams, 'radius'),
       strength: cell(bloomParams, 'strength'),
       threshold: cell(bloomParams, 'threshold')
+    }),
+    // Modern look development: the tone curve and the colour grade read these each frame (`features/tone-grade.ts`).
+    registry.bind(toneLevers, {
+      contrast: cell(toneParams, 'contrast'),
+      curve: cell(toneParams, 'curve'),
+      enabled: cell(toneParams, 'enabled'),
+      exposure: cell(toneParams, 'exposure'),
+      midOut: cell(toneParams, 'midOut'),
+      saturation: cell(toneParams, 'saturation'),
+      shoulder: cell(toneParams, 'shoulder'),
+      whitePoint: cell(toneParams, 'whitePoint')
+    }),
+    registry.bind(gradeLevers, {
+      enabled: cell(gradeParams, 'enabled'),
+      lut: cell(gradeParams, 'lut'),
+      strength: cell(gradeParams, 'strength')
     }),
     // T-160: the radar; it reads `radarParams` each frame.
     registry.bind(radarLevers, {

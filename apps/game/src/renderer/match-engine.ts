@@ -35,6 +35,7 @@ import {
 
 import type { InputSource, TickReport } from '../match/match-driver.ts';
 import type { GameBus } from '../shell/game-bus.ts';
+import type { createToneGrade } from './features/tone-grade.ts';
 
 import { type MissionName, MISSIONS } from '../audio/ambient-table.ts';
 import { createMatchAudio } from '../audio/match-audio.ts';
@@ -614,6 +615,24 @@ export const createMatchEngine = async ({
       pipeline.setFeatures(next.features) === undefined
     )
       activePreset = next;
+  }
+  // Debug look development (`features/tone-grade.ts`): the `tone` and `grade` levers on the Modern output. Loaded only in
+  // a debug build; the match may end before the module arrives, so a closed match drops it.
+  let toneGrade: Exclude<ReturnType<typeof createToneGrade>, Error> | undefined;
+  let toneGradeClosed = false;
+  if (DEBUG_BUILD) {
+    void import('./features/tone-grade.ts').then((module) => {
+      const created = module.createToneGrade(pipeline);
+      if (created instanceof Error) {
+        log.warn('tone and grade levers unavailable', {
+          message: created.message
+        });
+      } else if (toneGradeClosed) {
+        created.dispose();
+      } else {
+        toneGrade = created;
+      }
+    });
   }
   const labels = createWorldLabels();
   // The original's name and health plate (T-109): the terrain the camera's line of sight can hit is its height field.
@@ -1748,6 +1767,7 @@ export const createMatchEngine = async ({
     syncUnderwaterFilter();
     labels.update(camera, viewport.deviceHeight);
     plates.update(camera, viewport.deviceWidth, viewport.deviceHeight);
+    toneGrade?.sync(activePreset.id === 'modern');
     pipeline.render();
     // The GUI text goes over the encoded frame, as the original draws its GUI after the 3D view (T-115).
     plates.render(renderer);
@@ -2166,6 +2186,9 @@ export const createMatchEngine = async ({
     radar?.dispose();
     sound.dispose();
     inspector?.dispose();
+    toneGradeClosed = true;
+    toneGrade?.dispose();
+    toneGrade = undefined;
     pipeline.dispose();
     fog.dispose();
     lighting.dispose();
@@ -2410,6 +2433,15 @@ export const createMatchEngine = async ({
     match: {
       ...(DEBUG_BUILD
         ? {
+            /**
+             * Loads a `.cube` colour-grading LUT from a URL as the `grade` lever group's `custom` table and selects it
+             * (`features/tone-grade.ts`). Returns the failure message, or undefined. The grade shows while
+             * `grade.enabled` is on and the preset is Modern.
+             */
+            loadLut: async (url: string) =>
+              toneGrade === undefined
+                ? 'tone and grade levers not loaded yet'
+                : (await toneGrade.loadCube(url))?.message,
             /** Returns Classic and refuses unavailable variants. */
             preset: (id?: string) => {
               if (id !== undefined && id !== activePreset.id) {

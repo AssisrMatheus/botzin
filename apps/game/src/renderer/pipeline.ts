@@ -296,6 +296,17 @@ export const createMatchPipeline = ({
       }
 
       return failure;
+    },
+    /**
+     * Debug look development only (`features/tone-grade.ts`): runs a transform on the linear colour inside the
+     * `output` stage, before the encode, or removes it, and rebuilds the graph. ADR 0015 Decision 4 keeps the shipped
+     * output at identity; this is how a tone curve is tried before its ADR.
+     */
+    setTone: (transform: ((color: Node) => Node) | undefined) => {
+      if (transform !== output.transform) {
+        output.transform = transform;
+        rebuild();
+      }
     }
   };
 };

@@ -14,9 +14,18 @@ export const outputFeature = {
     encode: typeof renderOutput,
     params: { readonly toneMapping: 'none' }
   ) => {
-    const output: { colorSpace: ColorSpace; toneMapping: ToneMapping } = {
+    const output: {
+      colorSpace: ColorSpace;
+      toneMapping: ToneMapping;
+      /**
+       * A look-development transform run on the linear colour just before the encode (the Modern tone levers,
+       * `tone-params.ts`). Unset in Classic and by default, so the stage's graph is the identity encode alone.
+       */
+      transform: ((color: Node) => Node) | undefined;
+    } = {
       colorSpace: OUTPUT_SETTINGS.colorSpace,
-      toneMapping: OUTPUT_SETTINGS.toneMapping
+      toneMapping: OUTPUT_SETTINGS.toneMapping,
+      transform: undefined
     };
     const feature = {
       /** Reports the output operator owned by this feature. */
@@ -29,7 +38,11 @@ export const outputFeature = {
       stage: {
         /** Encodes the prior stage with the selected output settings. */
         build: (color: Node) =>
-          encode(color, output.toneMapping, output.colorSpace),
+          encode(
+            output.transform === undefined ? color : output.transform(color),
+            output.toneMapping,
+            output.colorSpace
+          ),
         enabled: true,
         id: 'output',
         required: true,

@@ -1,0 +1,132 @@
+// The Modern look-development levers for the output transform: a tone curve and a colour grade, both off by default.
+// ADR 0015 Decision 4 keeps the shipped output at identity tone mapping until an ADR picks an operator (ADR B in
+// `docs/modern-rendering/roadmap.md`); these levers are how that look is tried before the decision, in debug builds
+// only, on the Modern preset only (`docs/modern-rendering/reference-frame.md`, "Tone and grade"). Pure data:
+// `@botzin/levers/schema` is allowed in production, and nothing here builds a node.
+import { defineLevers } from '@botzin/levers/schema';
+
+/** The tone curves the `tone.curve` lever chooses between, in the order the shader's selector uses. */
+export const TONE_CURVES = [
+  'painterly',
+  'agx',
+  'aces',
+  'neutral',
+  'reinhard',
+  'none'
+] as const;
+
+/** The tone group: whether the curve runs, which curve, and the exposure, saturation and shape it uses. */
+export const toneLevers = defineLevers(
+  'tone',
+  {
+    contrast: {
+      cite: 'Lottes, "Advanced Techniques and Optimization of HDR Color Pipelines", GDC 2016: contrast `a`; default fitted to the reference curve (docs/modern-rendering/reference-frame.md)',
+      number: [1.08, 0.5, 2.5, 0.01]
+    },
+    curve: {
+      cite: 'painterly = the Lottes curve shaped like the reference; the others are three.js r186 tone-mapping functions',
+      options: TONE_CURVES,
+      value: 'painterly'
+    },
+    enabled: {
+      cite: 'off by default: ADR 0015 Decision 4 keeps identity until ADR B',
+      flag: false
+    },
+    exposure: {
+      cite: 'scene multiplier before the curve; the reference sets it on the CPU per place (0.22 to 0.28 of its own scene units)',
+      number: [1, 0.05, 8, 0.01]
+    },
+    midOut: {
+      cite: 'Lottes `midOut`: displayed linear value of a scene mid grey of 0.18; 0.43 is the reference fit (about 0.69 encoded)',
+      number: [0.43, 0.05, 0.8, 0.01]
+    },
+    saturation: {
+      cite: 'mix against Rec. 709 luminance before the curve; 1.03 in the reference park, 1.00 at the harbour',
+      number: [1, 0, 2, 0.01]
+    },
+    shoulder: {
+      cite: 'Lottes shoulder `d`; default fitted to the reference curve',
+      number: [1.48, 0.5, 2.5, 0.01]
+    },
+    whitePoint: {
+      cite: 'Lottes `hdrMax`: the scene value shown as white; the reference reaches white at 1.0 after exposure',
+      number: [1, 0.5, 16, 0.05]
+    }
+  },
+  {
+    scope: 'presentation',
+    source: 'apps/game/src/renderer/features/tone-params.ts'
+  }
+);
+
+/** The colour grades built in code, and `custom` for one loaded with `match.loadLut( url )`. */
+export const GRADE_LUTS = [
+  'neutral',
+  'warm',
+  'cool',
+  'sunset',
+  'teal-orange',
+  'muted',
+  'custom'
+] as const;
+
+/** The grade group: a 3D lookup table applied to the displayed image, after the tone curve and the encode. */
+export const gradeLevers = defineLevers(
+  'grade',
+  {
+    enabled: {
+      cite: 'off by default; the reference grades with a 32x32x32 LUT after its tone curve',
+      flag: false
+    },
+    lut: {
+      cite: 'procedural grades (apps/game/src/renderer/features/grade.ts), or a .cube file loaded by match.loadLut',
+      options: GRADE_LUTS,
+      value: 'neutral'
+    },
+    strength: {
+      cite: 'mix between the ungraded and graded image (three.js r186 `lut3D` intensity)',
+      number: [1, 0, 1, 0.01]
+    }
+  },
+  {
+    scope: 'presentation',
+    source: 'apps/game/src/renderer/features/tone-params.ts'
+  }
+);
+
+/** The live tone values the tone node reads each frame; the lever group writes into it (debug builds). */
+export const toneParams: {
+  -readonly [
+    K in keyof typeof toneLevers.defaults
+  ]: (typeof toneLevers.defaults)[K];
+} = { ...toneLevers.defaults };
+
+/** The live grade values the grade stage reads each frame; the lever group writes into it (debug builds). */
+export const gradeParams: {
+  -readonly [
+    K in keyof typeof gradeLevers.defaults
+  ]: (typeof gradeLevers.defaults)[K];
+} = { ...gradeLevers.defaults };
+
+/**
+ * The Lottes curve's two derived coefficients for a shape (GDC 2016): with `x^a / ( (x^a)^d x b + c )`, they place a
+ * scene mid grey `midIn` at `midOut` and the scene value `hdrMax` at 1.
+ */
+export const lottesCoefficients = (shape: {
+  readonly contrast: number;
+  readonly midOut: number;
+  readonly shoulder: number;
+  readonly whitePoint: number;
+}) => {
+  const midIn = 0.18;
+  const a = shape.contrast;
+  const d = shape.shoulder;
+  const midA = midIn ** a;
+  const whiteA = shape.whitePoint ** a;
+  const denominator = (whiteA ** d - midA ** d) * shape.midOut;
+  const b = (-midA + whiteA * shape.midOut) / denominator;
+  const c =
+    (whiteA ** d * midA - whiteA * midA ** d * shape.midOut) / denominator;
+
+  return { b, c };
+};

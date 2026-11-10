@@ -67,6 +67,46 @@ for levers.
   (`HYPOTHESIS`-free but fragile: a `MatchEngine.inspector` getter would replace it).
 - Oracle: `bun run e2e/run.ts --mode levers` (`apps/game/e2e/levers.ts`), Bun tests in `packages/levers/src`.
 
+## Modern look development: tone and grade (2026-11-10)
+
+Two lever groups try a tone curve and a colour grade on the **Modern** preset before ADR B decides the Modern output
+(ADR 0015 Decision 4 keeps the shipped output at identity). Both are off by default; Classic never builds them, even
+with the levers on. Schema: `apps/game/src/renderer/features/tone-params.ts`; the nodes:
+`apps/game/src/renderer/features/tone-grade.ts`, loaded by `await import()` behind `DEBUG_BUILD` in `match-engine.ts`.
+
+| Lever                                                              | Values                                                                | What it does                                                                                      |
+| ------------------------------------------------------------------ | --------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------- |
+| `tone.enabled`                                                     | boolean                                                               | Adds the curve inside the `output` stage, before the encode (a graph rebuild)                     |
+| `tone.curve`                                                       | `painterly`, `agx`, `aces`, `neutral`, `reinhard`, `none`             | `painterly` is the Lottes curve shaped like the reference's; the others are three.js r186's; live |
+| `tone.exposure`                                                    | 0.05 to 8                                                             | Scene multiplier before the curve                                                                 |
+| `tone.saturation`                                                  | 0 to 2                                                                | Mix against luminance before the curve                                                            |
+| `tone.contrast`, `tone.shoulder`, `tone.midOut`, `tone.whitePoint` | Lottes shape                                                          | Defaults fitted to the reference curve (mid grey 0.18 shows at about 0.69)                        |
+| `grade.enabled`                                                    | boolean                                                               | Adds a 3D-LUT stage in the `display` slot, after the encode (a graph rebuild)                     |
+| `grade.lut`                                                        | `neutral`, `warm`, `cool`, `sunset`, `teal-orange`, `muted`, `custom` | Procedural 32x32x32 tables, or the one `match.loadLut` loaded; live                               |
+| `grade.strength`                                                   | 0 to 1                                                                | Mix between the ungraded and graded image; live                                                   |
+
+The grade sits after the encode because a LUT is authored on displayed images (a graded screenshot, a `.cube` from
+an editor) and indexes display-referred 0-1 values; it is also where the reference grades
+(`modern-rendering/reference-frame.md`, "Tone and grade").
+
+```js
+// ?match&debug&preset=modern (add &inspector for the panel)
+await window.botzin.levers.setMany({
+  'tone.enabled': true,
+  'tone.curve': 'painterly',
+  'tone.exposure': 0.8
+});
+await window.botzin.levers.setMany({
+  'grade.enabled': true,
+  'grade.lut': 'sunset',
+  'grade.strength': 0.7
+});
+await window.botzin.match.loadLut('/luts/my-grade.cube'); // any .cube URL; selects `grade.lut = custom`
+```
+
+Checked on 2026-11-10 in agent-browser (SwiftShader): every curve draws, `none` and both groups off reproduce the
+untouched Modern frame exactly, Classic drops both stages with the levers on, and a loaded `.cube` grades the image.
+
 ## Simulation debug commands (T-183)
 
 `window.botzin.sim` on a `?match&debug` page of a dev or debug build (`apps/game/src/debug/sim-commands.ts`; T-184 and T-185
