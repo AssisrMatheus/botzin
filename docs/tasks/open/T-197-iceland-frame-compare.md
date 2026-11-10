@@ -23,7 +23,7 @@ Prove the snow map looks like the original, so footprints can be judged on it.
 - **Proposed tasks (T-197 attempt 2, 2026-11-10; not filed, the orchestrator files them).** Each is a gap the 95%
   comparison measured; numbers and frames in [`docs/research/second-map.md`](../../research/second-map.md), "Frame
   comparison (T-197)".
-  1. **Near-terrain look on iceland.** The terrain is 13-30% of the compared pixels failing on every spot. The port is
+  1. **Near-terrain look on iceland** (filed as [T-206](T-206-iceland-near-terrain.md), 2026-11-10). The terrain is 13-30% of the compared pixels failing on every spot. The port is
      brighter near the camera (snow-pink ground (650,580) luma 204 against 180; snow_rock slope (600,560) 123 against 103)
      while the ice cliffs differ by +8 and the sky and mountains pass (grid cells 96-100%); blurring both frames
      (Gaussian 2 and 4 px) lifts the terrain band only from 46% to 52-56%, so it is not only texture sharpness. In
@@ -37,18 +37,19 @@ Prove the snow map looks like the original, so footprints can be judged on it.
      compared pixels failing: port luma 234 against 152 at (620,460) and 189 against 153 at (780,560). The port draws a
      broad sun glint the original does not show at sun elevation 15 (`I:51`). `water.ts:220-222` draws the specular pass
      with the null mask as white (`HYPOTHESIS` there); check `fluidRender.cc:839-843` against the binary.
-  3. **Mission-area wire wall.** `MissionArea.Texture = "base/data/textures/wire.png"` (`I:15`; world_1 `W:15`) is drawn
+  3. **Mission-area wire wall** (filed as [T-207](T-207-mission-area-wire-wall.md), 2026-11-10). `MissionArea.Texture = "base/data/textures/wire.png"` (`I:15`; world_1 `W:15`) is drawn
      by the original as a green grid wall on the area's edge (x = 144 on iceland, `Area = "-176 -408 320 320"`, `I:10`):
      `snow_rock-{real,pink}.png` show it to the right (4% of the compared pixels). The port draws nothing
      (`scene-objects.test.ts` `COVERAGE.MissionArea` cites stock, which has no `prepRenderImage`). The binary's
      `MissionArea` fields are stock plus `hardCeiling` and `bottom` (strings `0x3249e8..0x324a28` of
      `work/unpacked/botzin.patch.exe`); `Texture` is not among them, so who draws the wall is still to find.
-  4. **Frame alpha under the trajectory aid and inverse-alpha particles (T-200 follow-up).** Measured below (attempt
+  4. **Frame alpha under the trajectory aid and inverse-alpha particles** (T-200 follow-up; filed as
+     [T-208](T-208-frame-alpha-aid-particles.md), 2026-11-10). Measured below (attempt
      2): the aid lowers the frame alpha to 0.749 and darkens 790 px by 16 luma on average (max 29). The fix is T-200's:
      keep the destination alpha (`blendSrcAlpha Zero`, `blendDstAlpha One`) in `trajectory-aid.ts:197-199` and in the
      `useInverseAlpha` branches of `particle-layer.ts:232-235` and `smoke-trail.ts:280-283`. Classic goldens that show
      the aid change, so it needs its own viewed re-bless.
-  5. **Footprint on icecrack.** On snow_rock the port's print core matches (darkest 7x7 luma over the ground median 0.30
+  5. **Footprint on icecrack** (filed as [T-209](T-209-footprint-icecrack.md), 2026-11-10). On snow_rock the port's print core matches (darkest 7x7 luma over the ground median 0.30
      against 0.32); on the icecrack ledge it is fainter (0.57 against 0.39) with the same texture, blend and alpha
      (`footprint.png` texels about 8 grey, alpha up to 191). Cause not found; look at it after item 1.
 - **The cropped "nd" label is scenery, not HUD (attempt 2).** It is the end of "Green Land" on the `advertise` texture

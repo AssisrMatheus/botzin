@@ -48,6 +48,11 @@ Full inventory, needs table, design and split: [`docs/research/second-map.md`](.
 - **Split:** T-189a data model, b terrain and collision (Rust), c asset conversion, d renderer environment and `?map=`,
   e statics and scene objects, f snow lightmap from the `.ml`, g precipitation, h frame comparison. Not yet filed as task files.
 
+- **Snow-map look gaps (T-197 attempt 2, filed 2026-11-10):** [T-205](T-205-classic-water-reflection.md) water,
+  [T-206](T-206-iceland-near-terrain.md) near terrain, [T-207](T-207-mission-area-wire-wall.md) mission-area wire wall,
+  [T-208](T-208-frame-alpha-aid-particles.md) frame alpha under the aid and particles,
+  [T-209](T-209-footprint-icecrack.md) footprint on icecrack. T-197 is re-run after them.
+
 ## Questions
 
 ## Attempt log

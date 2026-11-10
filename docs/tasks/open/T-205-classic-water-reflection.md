@@ -10,7 +10,8 @@
   before the run, and the mean luma of the glint area comes out within 5% of the original's (152 at (620,460), 153 at
   (780,560), T-197). The orchestrator runs the suites.
 - **Attempts:** 0/3
-- **Depends on:** T-197 (frames, tool and diagnosis). Not started: the owner filed it on 2026-11-10 and asked to wait.
+- **Depends on:** T-197 (frames, tool and diagnosis). Filed by the owner on 2026-11-10; started the same day on the
+  owner's go.
 
 ## Objective
 
@@ -49,6 +50,11 @@ tuned to the frame.
   matching functions in `work/unpacked/botzin.patch.exe` with REA (Ghidra), and check what the null specular mask and
   the null environment texture sample as in the original's GL path. Port only as much as a faithful port needs
   (ADR 0001).
+- **Water region, fixed before the run (orchestrator, 2026-11-10):** T-197's attribution boxes `water`
+  (`work/t-197/attribute.py`): icecrack-real (500,430)-(1024,675) (cut at the bottom bar), icecrack-pink
+  (560,430)-(900,640). Score each by masking its complement plus the T-197 HUD masks: real `above=0,0,1024,430`,
+  `left=0,430,500,245`; pink `above=0,0,1024,430`, `below=0,640,1024,128`, `left=0,430,560,210`,
+  `right=900,430,124,210`.
 - Reuse the original's frames in `work/t-185/original/frames/`; no Proton launch without the owner's approval.
 
 ## Questions
