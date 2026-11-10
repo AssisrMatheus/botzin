@@ -107,6 +107,11 @@ describe('depth maps (GenerateDepthTextures)', () => {
   const atDepth = (depth: number) =>
     buildDepthMaps(flat(Math.round((level - depth) * 32)), none, params);
 
+  test('passes the terrain square size to the water grid (bin:0x6296c0, 0x60a7d0, 0x628d00, 0x60a410)', () => {
+    expect(atDepth(10).squareSize).toBe(8);
+    expect(buildDepthMaps(flat(0), none, params, 4).squareSize).toBe(4);
+  });
+
   test('terrain above the water line gets min alpha, truncated to a byte (0.03 * 255 = 7)', () => {
     const maps = atDepth(-5);
 

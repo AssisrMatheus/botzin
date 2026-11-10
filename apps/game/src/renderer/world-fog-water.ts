@@ -11,12 +11,12 @@
 // `SetupVert`'s call of the fog function and `FogFunction` itself are `HYPOTHESIS` from the stock code: Ghidra lists no
 // direct caller of `bin:0x5df920` that is the water's (4 call references into the thunk `bin:0x40cc57` have no source).
 //
-// Which vertices. A block of `m_Step[4]` = 32 units (high-resolution mode, `fluidSupport.cc:499`) whose corners are all
+// Which vertices. A block of `m_Step[4]` = 8 times the terrain square (`bin:0x60a682..0x60a6ca`) whose corners are all
 // farther than 150 from the eye has level of detail 0 (`ComputeLOD`, `fluidQuadTree.cc:35-42`, `L0 = 150`) and is drawn
 // by `ProcessBlockLODLow` as four triangles over its four corners and its centre (`fluidQuadTree.cc:781-804`). The haze
 // is 0 up to the fog distance (300), so any block whose vertices are inside 300 has alpha 0 whatever its level of detail,
-// and a block that has haze has all corners beyond 150 (a block is 45 units across), so this is the only layout the fog
-// ever sees. The blocks are anchored at the region's origin (`Stack[].X0 = BlockX0 * 32 + SquareX0 * 8`).
+// and a block that has haze has all corners beyond 150 (a 64-unit block is about 91 units across), so this is the only layout the fog
+// ever sees for the missions' 8-unit squares. The blocks are anchored at the fluid region's origin.
 import {
   cameraPosition,
   float,
@@ -27,15 +27,14 @@ import {
 } from 'three/tsl';
 import { type Node } from 'three/webgpu';
 
-/** The block edge in world units: `m_Step[4]` with high-resolution mode (`fluidSupport.cc:499-503`). */
-export const WATER_BLOCK_SIZE = 32;
-
 /** A point on the fluid plane, in Torque axes, and the eye. */
 export type WaterFogInput = {
   /** The eye in Torque axes. */
   readonly eye: readonly [number, number, number];
   /** The block grid's origin: the region's minimum corner in the same space as `x` and `y`. */
   readonly origin: readonly [number, number];
+  /** Terrain square size (`bin:0x6296c0`, `0x60a7d0`, `0x628d00`, `0x60a410`). */
+  readonly squareSize: number;
   /** The flat surface height (`m_SurfaceZ`). */
   readonly surfaceZ: number;
   readonly x: number;
@@ -47,11 +46,12 @@ export type WaterFogInput = {
  * triangles. `haze` is `getHazeAndFog` of a distance (volume terms 0). Mirrors `world-fog-water.ts`'s node.
  */
 export const waterBlockHaze = (
-  { eye, origin, surfaceZ, x, y }: WaterFogInput,
+  { eye, origin, squareSize, surfaceZ, x, y }: WaterFogInput,
   haze: (distance: number) => number
 ) => {
-  const u = (x - origin[0]) / WATER_BLOCK_SIZE;
-  const v = (y - origin[1]) / WATER_BLOCK_SIZE;
+  const blockSize = squareSize * 8;
+  const u = (x - origin[0]) / blockSize;
+  const v = (y - origin[1]) / blockSize;
   const cellX = Math.floor(u);
   const cellY = Math.floor(v);
   const s = u - cellX;
@@ -60,8 +60,8 @@ export const waterBlockHaze = (
   const vertex = (px: number, py: number) =>
     haze(
       Math.hypot(
-        origin[0] + (cellX + px) * WATER_BLOCK_SIZE - eye[0],
-        origin[1] + (cellY + py) * WATER_BLOCK_SIZE - eye[1],
+        origin[0] + (cellX + px) * blockSize - eye[0],
+        origin[1] + (cellY + py) * blockSize - eye[1],
         surfaceZ - eye[2]
       )
     );
@@ -97,21 +97,23 @@ export const waterBlockHaze = (
 export const waterBlockHazeNode = (options: {
   readonly haze: (distance: Node<'float'>) => Node<'float'>;
   readonly origin: readonly [number, number];
+  readonly squareSize: number;
   readonly surfaceZ: number;
 }) => {
-  const { haze, origin, surfaceZ } = options;
+  const { haze, origin, squareSize, surfaceZ } = options;
+  const blockSize = squareSize * 8;
   const gridX = positionGeometry.x;
   const gridY = positionGeometry.z.negate();
-  const u = gridX.sub(origin[0]).div(WATER_BLOCK_SIZE);
-  const v = gridY.sub(origin[1]).div(WATER_BLOCK_SIZE);
+  const u = gridX.sub(origin[0]).div(blockSize);
+  const v = gridY.sub(origin[1]).div(blockSize);
   const cellX = floor(u);
   const cellY = floor(v);
   const s = u.sub(cellX);
   const t = v.sub(cellY);
   /** The haze of the vertex at block-local (`px`, `py`) in block units. */
   const vertex = (px: number, py: number) => {
-    const worldX = cellX.add(px).mul(WATER_BLOCK_SIZE).add(origin[0]);
-    const worldY = cellY.add(py).mul(WATER_BLOCK_SIZE).add(origin[1]);
+    const worldX = cellX.add(px).mul(blockSize).add(origin[0]);
+    const worldY = cellY.add(py).mul(blockSize).add(origin[1]);
     // Scene axes: Torque (x, y, z) is (x, z, -y).
     const point = vec3(worldX, float(surfaceZ), worldY.negate());
 

@@ -5,8 +5,8 @@
 // from the terrain under the water (`water-depth.ts`). One draw composes the same passes in the shader.
 //
 // How it differs from the original, on purpose:
-//  - the original builds a quadtree of vertices (`fluidQuadTree.cc`) and computes UVs, specular and fog per vertex;
-//    this draws a regular grid and computes them per fragment, which is what the vertex interpolation approximates.
+//  - the original builds a quadtree of vertices (`fluidQuadTree.cc`); this draws a regular high-detail grid.
+//    Reflection colours and texture coordinates are interpolated from those grid vertices.
 //  - the original blends each pass into an 8-bit sRGB-encoded framebuffer. three.js composites in a linear half-float
 //    buffer and encodes at the end (`Renderer.needsFrameBufferTarget`), so the passes are composed here in the
 //    encoded domain and converted once. Opaque water (depth at least the shore depth) preserves this blend domain;
@@ -18,15 +18,16 @@ import {
   float,
   length,
   max,
-  normalize,
   positionLocal,
   positionWorld,
   pow,
   select,
   sin,
+  sqrt,
   sRGBTransferEOTF,
   texture as textureNode,
   uniform,
+  varying,
   vec2,
   vec3,
   vec4
@@ -52,30 +53,54 @@ import {
 import type { FogModel } from './world-fog.ts';
 
 import { DEPTH_MAP_RESOLUTION, fluidRegion } from './water-depth.ts';
+import { createEyeTest, WARP_MARGIN } from './water-eye.ts';
 import {
-  createEyeTest,
-  WARP_FULL,
-  WARP_MARGIN,
-  WARP_RANGE
-} from './water-eye.ts';
+  type ReflectionMath,
+  waterEnvironmentVertex,
+  waterSpecularVertex
+} from './water-reflection.ts';
 import { FLUID_SPACE_OFFSET } from './world-environment.ts';
 import { waterBlockHazeNode } from './world-fog-water.ts';
 
-/** Grid segments per side: vertices every 4 units on the 512-unit block (the original's high-resolution step). */
-const GRID_SEGMENTS = 128;
 /** `m_WaveFactor = m_WaveAmplitude * 0.25` (`fluidSupport.cc:433`). */
 const WAVE_FACTOR = 0.25;
 /** The wave's spatial frequency (`fluidQuadTree.cc:840`: `X * 0.05`). */
 const WAVE_FREQUENCY = 0.05;
-/** The environment term's spatial period (`fluidQuadTree.cc:955`: `Q1 = 150`). */
-const ENV_PERIOD = 150;
 /** The second surface layer is rotated this much (`fluidRender.cc:201`: `glRotatef(30...)`). */
 const SECOND_LAYER_ROTATION = (30 * Math.PI) / 180;
+
+/** TSL arithmetic for the reflection expressions, constructed once when the material is created. */
+const reflectionMath: ReflectionMath<Node<'float'>> = {
+  /** Adds scalar nodes. */
+  add: (a, b) => a.add(b),
+  /** Clamps a scalar node. */
+  clamp: (x, low, high) => x.clamp(low, high),
+  /** Takes a cosine. */
+  cos: (x) => cos(x),
+  /** Divides scalar nodes. */
+  div: (a, b) => a.div(b),
+  /** Builds a literal node. */
+  literal: (value) => float(value),
+  /** Clamps a scalar node below zero. */
+  maxZero: (x) => max(x, 0),
+  /** Multiplies scalar nodes. */
+  mul: (a, b) => a.mul(b),
+  /** Raises a node to a power. */
+  pow: (a, exponent) => pow(a, exponent),
+  /** Takes a sine. */
+  sin: (x) => sin(x),
+  /** Takes a square root. */
+  sqrt: (x) => sqrt(x),
+  /** Subtracts scalar nodes. */
+  sub: (a, b) => a.sub(b)
+};
 
 /** What the water is built from. */
 export type WaterOptions = {
   readonly depthMaps: {
     readonly shore: Uint8Array;
+    /** Terrain square size passed to the original fluid (`bin:0x6296c0`, `0x60a7d0`). */
+    readonly squareSize: number;
     readonly surface: Uint8Array;
   };
   readonly params: WaterParams;
@@ -156,6 +181,10 @@ export const createWater = ({
   surface
 }: WaterOptions) => {
   const region = fluidRegion(params.position, params.scale);
+  // SetTerrain precedes SetInfo (`bin:0x6296c0`, `0x60a7d0`, `0x628d00`, `0x60a410`). The binary sets
+  // step[1] to twice the mission square and step[4] to eight times it (`bin:0x60a682..0x60a6ca`).
+  const step = depthMaps.squareSize * 2;
+  const warpRange = step * 2;
   const seconds = uniform(0);
   const drift = uniform(vec2(0, 0));
   // Live knobs for the dev inspector: they start as the mission's values and change no pixel until moved.
@@ -179,8 +208,10 @@ export const createWater = ({
       params.distortMagnitude
     )
   );
-  const surfaceUv = local.mul(params.tessellationSurface).add(distortion);
-  const shoreUv = local.mul(params.tessellationShore).add(distortion);
+  const surfaceUv = varying(
+    local.mul(params.tessellationSurface).add(distortion)
+  );
+  const shoreUv = varying(local.mul(params.tessellationShore).add(distortion));
   const cosine = Math.cos(SECOND_LAYER_ROTATION);
   const sine = Math.sin(SECOND_LAYER_ROTATION);
   /** `glRotatef(30, 0, 0, 1)` on a texture coordinate. */
@@ -217,47 +248,54 @@ export const createWater = ({
   // Passes 4 and 5 use over blending: the depth texture setup resets the global blend function to
   // `GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA` before each draw (`bin:0x60899e..0x608ad4`,
   // `bin:0x608c62..0x608d59`; stock `fluidRender.cc:488-499, 561-571`).
-  // Pass 4: specular. The vertex colour is `specularColor * pow(max(dot(half, up), 0), power)` on all four channels
-  // (`fluidRender.cc:839-843`), `half` the normalised sum of the eye vector and the reversed sun direction; the specular
-  // mask is the null texture, which GL draws as plain white (`HYPOTHESIS`: an unset `specularMaskTex`).
+  // Pass 4: bin:0x607cf3-0x607d2b takes the half vector's Torque Z component, as in stock
+  // fluidRender.cc:841. Fixed-function GL clamps the vertex colour before interpolation.
   const [sx, sy, sz] = scene.sunDirection;
-  const toEye = normalize(cameraPosition.sub(positionWorld));
   // Torque (x, y, z) is the scene's (x, z, -y).
-  const reversedSun = vec3(-sx, -sz, sy);
-  const half = normalize(toEye.add(reversedSun));
-  const specular = pow(max(half.y, 0), params.specularPower);
-  const [cr, cg, cb, ca] = params.specularColor;
-
-  blend = over(
-    blend,
-    vec3(cr, cg, cb).mul(specular),
-    depthAlpha.mul(specular).mul(ca)
+  const specularColor = varying(
+    vec4(
+      ...waterSpecularVertex(
+        [cameraPosition.x, cameraPosition.y, cameraPosition.z],
+        [positionWorld.x, positionWorld.y, positionWorld.z],
+        [float(sx), float(sz), float(-sy)],
+        1,
+        params.specularColor,
+        params.specularPower,
+        reflectionMath
+      )
+    )
   );
 
-  // Pass 5: the environment term. `envMapOverTexture` is unset in the mission (the engine ignores `envMapTexture`), so
-  // the texture is null; plain white is a HYPOTHESIS. The vertex alpha is `swing * intensity`.
-  if (params.envMapIntensity > 0) {
-    const swing = cos(worldX.div(ENV_PERIOD).add(phase))
-      .add(sin(worldY.div(ENV_PERIOD).add(phase)))
-      .mul(0.15)
-      .add(0.5);
+  blend = over(blend, specularColor.rgb, depthAlpha.mul(specularColor.a));
 
-    blend = over(
-      blend,
-      vec3(1, 1, 1),
-      swing.mul(params.envMapIntensity).mul(depthAlpha)
+  // Pass 5: both maps bind texture 0. The incomplete fixed-function unit passes the primary colour through
+  // (`sky-water.md`, texture-zero upload audit). The vertex alpha is `swing * intensity`.
+  if (params.envMapIntensity > 0) {
+    const environment = varying(
+      vec4(
+        ...waterEnvironmentVertex(
+          worldX,
+          worldY,
+          phase,
+          params.envMapIntensity,
+          reflectionMath
+        )
+      )
     );
+
+    blend = over(blend, vec3(1, 1, 1), environment.a.mul(depthAlpha));
   }
 
   // Pass 6: fog, from the one fog model the scene's `fogNode` also uses (`world-fog.ts`). The haze is
   // `SceneState::getHazeAndFog` (`sceneState.cc:934`): 0 up to the fog distance, 1 past the visible distance, and a
   // parabola between; the fog volume's percentage is 0 in world_1, so its bands add nothing. The original evaluates it
-  // per vertex of its 32-unit blocks (corners and centre) and interpolates (`world-fog-water.ts`, `bin:0x608e5b-0x608e90`),
+  // per vertex of its 8-square blocks (corners and centre) and interpolates (`world-fog-water.ts`, `bin:0x608e5b-0x608e90`),
   // which `waterBlockHazeNode` reproduces. The blend stays in the encoded domain, so the model's encoded colour is used.
   const haze = waterBlockHazeNode({
     /** The one fog model's haze of a distance. */
     haze: (distance) => scene.fog.factor(distance),
     origin: [region.x0 - FLUID_SPACE_OFFSET, region.y0 - FLUID_SPACE_OFFSET],
+    squareSize: depthMaps.squareSize,
     surfaceZ: region.surfaceZ
   });
 
@@ -307,24 +345,26 @@ export const createWater = ({
     waveZ.lessThan(warpZ)
   );
   const warpFactor = select(
-    eyeDistance.lessThan(WARP_FULL),
+    eyeDistance.lessThan(step),
     float(1),
-    eyeDistance.oneMinus().add(WARP_RANGE).div(WARP_FULL).clamp(0, 1)
+    eyeDistance.negate().add(warpRange).div(step).clamp(0, 1)
   );
   const warped = waveZ.mul(warpFactor.oneMinus()).add(warpZ.mul(warpFactor));
 
   material.positionNode = vec3(
     positionLocal.x,
-    select(crosses.and(eyeDistance.lessThan(WARP_RANGE)), warped, waveZ),
+    select(crosses.and(eyeDistance.lessThan(warpRange)), warped, waveZ),
     positionLocal.z
   );
 
   // The block in scene coordinates: Torque x, y, z at (x, z, -y), baked into the geometry so local equals world.
+  const segmentsX = region.sizeX / step;
+  const segmentsY = region.sizeY / step;
   const geometry = new PlaneGeometry(
     region.sizeX,
     region.sizeY,
-    GRID_SEGMENTS,
-    GRID_SEGMENTS
+    segmentsX,
+    segmentsY
   )
     .rotateX(-Math.PI / 2)
     .translate(
@@ -332,6 +372,25 @@ export const createWater = ({
       region.surfaceZ,
       -(params.position[1] + region.sizeY / 2)
     );
+  // High-detail fluid blocks alternate triangle diagonals (`bin:0x6058e0`, index table 0x904d20).
+  // PlaneGeometry rows run opposite to Torque Y; every block has four cells per edge.
+  const indices: number[] = [];
+  for (let row = 0; row < segmentsY; row += 1) {
+    for (let column = 0; column < segmentsX; column += 1) {
+      const a = column + row * (segmentsX + 1);
+      const b = a + segmentsX + 1;
+      const c = b + 1;
+      const d = a + 1;
+      const torqueRow = segmentsY - 1 - row;
+
+      if ((column + torqueRow) % 2 === 0) {
+        indices.push(a, b, d, b, c, d);
+      } else {
+        indices.push(a, b, c, a, c, d);
+      }
+    }
+  }
+  geometry.setIndex(indices);
   const mesh = new Mesh(geometry, material);
 
   mesh.name = 'water:River';

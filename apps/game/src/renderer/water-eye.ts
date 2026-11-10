@@ -6,18 +6,17 @@
 //   face from below; the environment map is the block's `envMapUnderTexture` (`:136`; world_1 sets none, `sky-water.md`);
 // - `fluid::SetupVert` (`fluidQuadTree.cc:845-887`): within `m_Step[2]` of the eye a vertex is pulled to a quarter metre
 //   below (eye above) or above (eye below) the eye when it would cross that height, fully within `m_Step[1]` and blended
-//   between; high resolution blocks have `m_Step[1] = 8` and `m_Step[2] = 16` (`fluidSupport.cc:499-503`), and the block's
-//   512-unit scale is a high resolution block (`water-depth.ts` `fluidRegion`);
+//   between; Botzin's steps are twice and four times the terrain square size (`bin:0x60a682..0x60a6ca`);
 // - `GameRenderFilters` (`game.cc:661-`, `USEOLDFILTERS 1`): a camera below a `WaterBlock` of a water liquid type draws a
 //   full-screen quad of colour (0.2, 0.6, 0.6) at alpha 0.3, blended `GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA`. `HYPOTHESIS`
 //   that the binary's filter equals stock: its `GameRenderFilters` is not recognised by Ghidra, and the constants'
 //   byte pushes (`0x3e99999a`, `0x3f19999a`, `0x3e4ccccd`) are not found next to each other in `botzin.patch.exe`.
 import { fluidRegion } from './water-depth.ts';
-import { FLUID_SPACE_OFFSET } from './world-environment.ts';
+import {
+  FLUID_SPACE_OFFSET,
+  WORLD_1_SQUARE_SIZE
+} from './world-environment.ts';
 
-/** `m_Step[1]` and `m_Step[2]` of a high resolution block (`fluidSupport.cc:501-502`). */
-export const WARP_FULL = 8;
-export const WARP_RANGE = 16;
 /** How far from the eye a warped vertex is held (`fluidQuadTree.cc:856,871`). */
 export const WARP_MARGIN = 0.25;
 /** The wave's spatial frequency (`fluidQuadTree.cc:840`). */
@@ -78,9 +77,14 @@ export const warpedHeight = (
   z: number,
   distance: number,
   eyeZ: number,
-  eyeAbove: boolean
+  eyeAbove: boolean,
+  squareSize = WORLD_1_SQUARE_SIZE
 ) => {
-  if (distance >= WARP_RANGE) {
+  // `bin:0x6296c0` passes the mission square size via `0x60a7d0` and `0x628d00` to `0x60a410`.
+  // The resulting step[1] and step[2] (`0x60a6b6..0x60a6ca`) set the warp thresholds in `0x6050d0`.
+  const full = squareSize * 2;
+  const range = squareSize * 4;
+  if (distance >= range) {
     return z;
   }
 
@@ -90,11 +94,11 @@ export const warpedHeight = (
     return z;
   }
 
-  if (distance < WARP_FULL) {
+  if (distance < full) {
     return warp;
   }
 
-  const factor = (WARP_RANGE - distance) / WARP_FULL;
+  const factor = (range - distance) / full;
 
   return warp * factor + z * (1 - factor);
 };

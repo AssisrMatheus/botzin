@@ -88,9 +88,9 @@ nothing here decompiled `Sky::render` or `fluid::Render` in the binary.
   `params0` to `params3`, `seedPoints` and `textureSize` (lines 893-901) appear in the executable only inside the
   editor's default-water template (`0x3922e6`, `0x3a8a45`), which is where an older or editor-only water declared
   them; the engine ignores them. So the over-water map is unset, and the specular mask (`specularMaskTex`) is unset
-  too. `HYPOTHESIS`: an unset `TextureHandle` binds GL texture 0 (`gTexManager.h:414`, `getGLName` returns 0 for a null
-  handle), which is incomplete and draws as plain white under `GL_MODULATE`, so the environment and specular passes sample white. The port retains this hypothesis and fetches no environment
-  texture; the source-over correction below makes the capture much closer, but does not prove the null texture contents.
+  too. An unset `TextureHandle` binds GL texture 0. The image-upload audit below finds no image supplied to that texture;
+  fixed-function OpenGL therefore bypasses the incomplete unit, equivalent to white modulation in these passes. The port
+  fetches no environment texture.
 - **Blend state correction (T-087 attempt 2).** `bin:0x607e20` matches the stock dual-texture pass sequence:
   the specular pass calls `glBlendFunc(0x302, 1)` at `bin:0x60899e`, then the depth texture setup calls
   `glBlendFunc(0x302, 0x303)` at `bin:0x608ad4` before drawing; the environment pass repeats this at
@@ -99,7 +99,34 @@ nothing here decompiled `Sky::render` or `fluid::Render` in the binary.
   these contributions and produced too much blue and brightness. With source-over and the existing null-texture
   white hypothesis, the matched camera's 9x9 RGB means changed from (154.6,194.0,214.1) to (137.0,167.6,183.4)
   at (20,520), original (136.4,166.8,181.7); the other samples and capture are in the task attempt log.
-  `bin:0x46a820` returns null for an empty texture name; what GL texture 0 contains remains unverified.
+  `bin:0x46a820` returns null for an empty texture name.
+- **Reflection vertex terms (T-205).** `bin:0x607bd0` normalizes the sun direction, the eye-to-vertex vector and
+  their half vector; `bin:0x607cf3..0x607d2b` takes the nonnegative Torque Z component to `specularPower`, and
+  `bin:0x607d3f..0x607d8e` multiplies all four `specularColor` components. This agrees with stock
+  `fluidRender.cc:806-845`. In the dot-product instructions `dc c9` multiplies ST1 by ST0; reading it as a multiply
+  of ST0 gives the wrong result. `bin:0x6053ad..0x6053d4` writes environment vertex RGB 1 and
+  `(cos(X/150 + phase) + sin(Y/150 + phase)) * 0.15 + 0.5`, times intensity, to alpha, as in stock
+  `fluidQuadTree.cc:950-975`. `bin:0x6088f8..0x60891f` binds GL name 0 for a null specular handle;
+  `bin:0x608082..0x6080b2` chooses name 0 for a null over/under handle, bound at `0x608bf2..0x608bf8`.
+  [OpenGL 1.4 section 3.8.13](https://registry.khronos.org/OpenGL/specs/gl/glspec14.pdf) passes incoming colour
+  through an incomplete texture unit.
+- **Texture-zero upload audit (T-205).** Ghidra xrefs to the resolved `glTexImage2D` pointer `0x9026c0` find
+  image calls at `0x4694b1`, `0x4695f4`, `0x469859`, `0x4699a4`, `0x469c12`, `0x469e11` and `0x589135`.
+  The first six belong to texture-manager upload routines `0x4693a0`, `0x469750` and `0x469b1b`, which generate
+  and bind the texture object's name before uploading (compare stock `gTexManager.cc:680-708`). The seventh is
+  interior lightmap update `0x588ee0`, which reads a lightmap handle and binds its name before the upload (stock
+  `interiorInstance.cc:1670-1750`); it has already dereferenced that handle's bitmap. The resolved
+  `gluBuild2DMipmaps` pointer `0x9028f8` and `glCompressedTexImage2DARB` pointer `0x902840` have no call xrefs.
+  These paths do not upload an image to texture 0 during normal successful texture creation; GL allocation failure is
+  not a normal render path.
+- **Near-water grid (T-205).** `bin:0x604cd0` chooses full LOD below 75 and low LOD beyond 150; `0x606d80`
+  dispatches the high, morph, transition and low block paths. High LOD `0x6058e0` builds 25 vertices and 32 triangles
+  using the index table at `0x904d20`, as in stock `fluidQuadTree.cc:420-556`. Botzin's `0x6296c0` passes the terrain
+  square size to `0x60a7d0`, then `0x628d00` calls `0x60a410`; `0x60a682..0x60a6ca` uses twice that size per high-detail cell and eight times it per
+  block. Both missions set square size 8 (`iceland.mis:64`, `world_1.mis:65`), so those dimensions are **16 and 64**,
+  not the stock high-resolution dimensions 8 and 32. The port now uses the binary's grid and fog-block dimensions,
+  interpolates UVs and reflection colours, and alternates diagonals. Beyond 75 units its fixed grid still differs from
+  the original's morph and low-LOD paths.
 - **Fog.** Botzin's fog texture builder at `bin:0x5cd890` calls `bin:0x5cd630`, which returns 0 up to the fog
   distance, 1 beyond the visible distance, and `1 - ((d - fogDistance) * fogScale - 1)^2` between. It calls
   `bin:0x5df840` for the volume bands, summing each fog band's distance times its factor. The two stock references
@@ -175,7 +202,7 @@ Stock checked first: `tsStatic.cc:264-280`, `shapeBase.cc:2412-2435`, `player.cc
   `glBlendFunc(0x302, 0x303)` at `bin:0x608e76`, `glDrawElements(GL_TRIANGLES, ...)` at `bin:0x608e90`. The alpha written by
   `SetupVert` is `getHazeAndFog(eye-to-vertex distance at the flat surface height, surfaceZ - eyeZ)` (stock
   `fluidQuadTree.cc:897-900`; the `SetupVert` and `FogFunction` bodies themselves are `HYPOTHESIS` from stock: Ghidra lists no
-  water caller of the thunk). A 32-unit block (`m_Step[4]`) wholly beyond 150 units has level of detail 0 and is four triangles
+  water caller of the thunk). A 64-unit block (`m_Step[4]`) wholly beyond 150 units has level of detail 0 and is four triangles
   over its corners and centre (`fluidQuadTree.cc:35-42, 781-804`), and any block with haze is such a block, so the fog alpha is
   that five-vertex interpolation (`world-fog-water.ts`).
 - **Port.** `world-fog-shapes.ts` gives each marked holder (statics, bots with their weapon, projectiles) a per-object uniform of its
@@ -231,8 +258,8 @@ images' water masks (denominator above 45):
 | 320 to 340   | 0.254 (0.266, 0.243)      | 0.271 (0.265-0.278)  | 0.270        | 0.270              | 566    |
 | 340 to 360   | 0.398 (0.404, 0.393)      | 0.388 (0.368-0.409)  | 0.396        | 0.393              | 181    |
 
-The port is within 0.019 of the original in every bin (the original's own half-to-half spread is up to 0.03). The first bin is where
-per vertex and per fragment differ (haze 0.011 against 0.000, because the 300-unit start lies inside a 32-unit block): the original
+The port was within 0.019 of the original in every bin (the original's own half-to-half spread is up to 0.03). The first bin is where
+per vertex and per fragment differ (haze 0.011 against 0.000 in the then-assumed 32-unit block model): the original
 reads 0.017, on the per-vertex side, which agrees with the code evidence (`bin:0x607e20` colour array) without proving it.
 
 **High-haze terrain residual (T-089 review, 0.03 to 0.06 low where f > 0.75): explained from code, half modelled.** Botzin's terrain is the
@@ -270,10 +297,10 @@ the water phase on purpose; `match.capture(seconds)` still sets it. See `docs/ma
   linear half-float target and encodes at the end (`Renderer.needsFrameBufferTarget`, three r186). The water
   composes its six passes in the encoded domain in the shader and converts once, as a premultiplied blend; opaque water
   preserves the pass blend domain, while translucent shallows approximate it. The fog bans blend in linear space.
-- **Per fragment, not per vertex, except fog.** UVs, specular and environment are per vertex in the original on a quadtree
-  of up to 5 levels of detail (`fluidQuadTree.cc`); the port draws a regular 128 by 128 grid (4-unit vertices, the
-  original's finest step) and evaluates them per fragment. The fog alone follows the original's vertices (32-unit blocks,
-  corners and centre, `world-fog-water.ts`).
+- **Water grid.** UVs, specular and environment are per vertex in the original's quadtree (`fluidQuadTree.cc`); the port
+  interpolates them on a regular grid of the binary's high-detail spacing. The original morphs and coarsens blocks beyond
+  75 units (`bin:0x604cd0`), which remains unported. The fog uses the low-LOD block corners and centre
+  (`world-fog-water.ts`).
 - **World fog blending.** Fixed in T-089 attempt 2: the world fog node now encodes the lit colour, mixes it with the
   encoded fog colour by the haze and decodes (`installFog`, `renderer/world-fog.ts`), as the original's framebuffer blend
   does. The first version mixed in linear light and measured too much haze in the middle of the ramp (see "Fog, held-camera
@@ -294,7 +321,7 @@ the water phase on purpose; `match.capture(seconds)` still sets it. See `docs/ma
 ## Open
 
 - `HYPOTHESIS`: the render functions in the binary match stock 1.4 (not decompiled).
-- `HYPOTHESIS`: null-texture binding draws white (see above).
+- Null texture unit behaviour is resolved by the texture-zero upload audit above.
 - The orientation of the box faces follows the engine code (`P[i]` to `P[i+1]`, `u` increasing). The sun disc in
   `sky_01.png` (right of centre) lies on the south-east side of the box by that mapping while the `Sun` object's
   direction (`script:base/data/missions/world_1.mis:54 "direction"`) points the light from the south-west; a capture

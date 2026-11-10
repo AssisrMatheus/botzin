@@ -200,5 +200,6 @@ export const buildDepthMaps = (
     }
   }
 
-  return { shore, surface };
+  // The same terrain square size is passed to the fluid before SetInfo (`bin:0x6296c0`, `0x60a7d0`, `0x628d00`).
+  return { shore, squareSize, surface };
 };

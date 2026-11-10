@@ -68,9 +68,9 @@ test('T-105: a mounted weapon takes the fog origin of the bot it hangs from', ()
   expect(fogOriginOf(stray)).toBeUndefined();
 });
 
-test('T-105: water fog is the haze of the five block vertices, interpolated (fluidQuadTree.cc:781-804)', () => {
-  const base = { origin: [0, 0], surfaceZ: 0 } as const;
-  const eye = [-400, 16, 0] as const;
+test('T-205: water fog interpolates a block of 8 terrain squares (bin:0x6296c0, 0x60a7d0, 0x628d00, 0x60a410, 0x60a682..0x60a6ca)', () => {
+  const base = { origin: [0, 0], squareSize: 8, surfaceZ: 0 } as const;
+  const eye = [-400, 32, 0] as const;
   /** The interpolated fog alpha at (x, y). */
   const at = (x: number, y: number) =>
     waterBlockHaze({ ...base, eye, x, y }, worldFogFactor);
@@ -78,17 +78,21 @@ test('T-105: water fog is the haze of the five block vertices, interpolated (flu
   const vertex = (x: number, y: number) =>
     worldFogFactor(Math.hypot(x - eye[0], y - eye[1]));
 
-  // On a vertex the interpolation returns that vertex's haze: corners (0,0), (32,0), (0,32), (32,32) and the centre.
+  // Mission squareSize 8 gives blockSize 64: corners and centre (bin:0x60a682..0x60a6ca, 0x606bd0).
   expect(at(0, 0)).toBeCloseTo(vertex(0, 0), 12);
-  expect(at(32, 0)).toBeCloseTo(vertex(32, 0), 12);
-  expect(at(0, 32)).toBeCloseTo(vertex(0, 32), 12);
+  expect(at(64, 0)).toBeCloseTo(vertex(64, 0), 12);
+  expect(at(0, 64)).toBeCloseTo(vertex(0, 64), 12);
+  expect(at(64, 64)).toBeCloseTo(vertex(64, 64), 12);
   expect(at(32, 32)).toBeCloseTo(vertex(32, 32), 12);
-  expect(at(16, 16)).toBeCloseTo(vertex(16, 16), 12);
   // Half way along an edge it is the mean of the two corners (the triangle's edge), not the haze of that point.
-  expect(at(16, 0)).toBeCloseTo((vertex(0, 0) + vertex(32, 0)) / 2, 12);
-  expect(at(16, 0)).not.toBeCloseTo(vertex(16, 0), 4);
+  expect(at(32, 0)).toBeCloseTo((vertex(0, 0) + vertex(64, 0)) / 2, 12);
+  expect(at(32, 0)).not.toBeCloseTo(vertex(32, 0), 4);
   // Half way to the centre it is the mean of the corner and the centre.
-  expect(at(8, 8)).toBeCloseTo((vertex(0, 0) + vertex(16, 16)) / 2, 12);
+  expect(at(16, 16)).toBeCloseTo((vertex(0, 0) + vertex(32, 32)) / 2, 12);
+  // A different terrain square size changes the block edge to 32 (same binary setup path).
+  expect(
+    waterBlockHaze({ ...base, eye, squareSize: 4, x: 16, y: 0 }, worldFogFactor)
+  ).toBeCloseTo((vertex(0, 0) + vertex(32, 0)) / 2, 12);
   // A block wholly inside the fog distance has no haze, whichever triangle the point is in.
   expect(
     waterBlockHaze({ ...base, eye: [0, 0, 100], x: 10, y: 20 }, worldFogFactor)

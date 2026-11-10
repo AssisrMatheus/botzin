@@ -36,8 +36,8 @@ describe('EyeSubmerged', () => {
 });
 
 describe('the surface near the eye (SetupVert)', () => {
-  test('beyond 16 units nothing moves', () => {
-    expect(warpedHeight(43, 16, 40, true)).toBe(43);
+  test('at 32 units nothing moves for an 8-unit terrain square (bin:0x60a682..0x60a6ca)', () => {
+    expect(warpedHeight(43, 32, 40, true, 8)).toBe(43);
   });
 
   test('an eye above the surface holds a vertex that would rise over it a quarter metre under the eye', () => {
@@ -51,11 +51,12 @@ describe('the surface near the eye (SetupVert)', () => {
     expect(warpedHeight(42.4, 4, 42.5, false)).toBeCloseTo(42.75, 9);
   });
 
-  test('between 8 and 16 units the vertex blends by (16 - distance) / 8', () => {
-    // Eye above at 43.1: warp 42.85; the vertex at 43.2; distance 12: factor 0.5.
-    expect(warpedHeight(43.2, 12, 43.1, true)).toBeCloseTo(43.025, 9);
-    expect(warpedHeight(43.2, 8, 43.1, true)).toBeCloseTo(42.85, 9);
-    expect(warpedHeight(43.2, 16, 43.1, true)).toBe(43.2);
+  test('between 16 and 32 units the vertex blends by (32 - distance) / 16', () => {
+    // Eye above at 43.1: warp 42.85; vertex at 43.2; distance 24 gives factor 0.5 (bin:0x6050d0).
+    expect(warpedHeight(43.2, 24, 43.1, true, 8)).toBeCloseTo(43.025, 9);
+    expect(warpedHeight(43.2, 16, 43.1, true, 8)).toBeCloseTo(42.85, 9);
+    expect(warpedHeight(43.2, 32, 43.1, true, 8)).toBe(43.2);
+    expect(warpedHeight(43.2, 12, 43.1, true, 4)).toBeCloseTo(43.025, 9);
   });
 });
 
