@@ -55,7 +55,7 @@ Prove the snow map looks like the original, so footprints can be judged on it.
 - **Camera of the original frames (T-206, 2026-11-10).** The T-185 frames are later than their `cam` records (print 6
   in `snow-pink.png` was added after the record), so the port frames were shot from a camera up to about 0.9 units
   behind. The owner approved a recapture: [T-210](../blocked/T-210-iceland-recapture-synced-camera.md), continued as
-  [T-211](T-211-original-single-frame-traces.md) (one apitrace frame per shot, windowed 800x600). Re-score every spot on its
+  [T-211](../done/T-211-original-single-frame-traces.md) (one apitrace frame per shot, windowed 800x600). Re-score every spot on its
   frames.
 - **The cropped "nd" label is scenery, not HUD (attempt 2).** It is the end of "Green Land" on the `advertise` texture
   (`work/assets/data/shapes/scene/advertise.png`) of the second `outdoorflash` `StaticShape` at `-117.649 -150.242 110`
