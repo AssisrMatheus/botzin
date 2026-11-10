@@ -21,7 +21,7 @@ Content tooling (the real hard-wiring):
 - `tooling/content-import/src/lib.rs:49` `MVP_MAPS = ["world_1"]`; `mission.rs:142-149` `mission_path` accepts only `world_1`;
   `sources.rs:23` lists only `world_1.mis`. Output `packages/game-schema/fixtures/content.mvp.json` (`maps.world_1`).
 - `tooling/asset-pack/src/lib.rs:39` `MISSION` and `:131-135` (`/maps/world_1/statics`), `cli.rs:33,39`, `plan.rs:49`: the asset
-  list roots at one mission; `lighting.rs` decodes a world_1 `.ml`.
+  list roots at one mission; `lighting.rs` decodes a world_1 `.ml` (T-195: and iceland's, the same layout).
 - `tooling/sim-derive` (`cli.rs:22,68`, `record.rs:25`, `synthetic.rs:27-33`): the validator's derived terrain and statics are
   per `--map` with a `world_1` default (INV-NET-010 data; a second map needs its own derived blob).
 - `apps/game/astro.config.mjs:8` `MISSION = .../world_1.ter`, `:112` route `/world_1.ter`; `:59` foliage texture;
@@ -48,7 +48,7 @@ Renderer and app (`apps/game/src`):
 | Need            | iceland (`I:`)                                                                                                                                                                                     | Differs from world_1                                                                                                                   | Asset state                                                                                                                                                                                                                                                                                                  |
 | --------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | Terrain         | `terrainFile ./iceland.ter` (:63), `squareSize 8` (:64), `position -1024 -1024 0` (:70), `emptySquares` (:65) identical to W:66                                                                    | none                                                                                                                                   | `work/assets/data/missions/iceland.ter` (393639 B, v3, 3 alpha maps; `asset-headers file`): materials `snow`, `snow_rock`, `icecrack` (`terrains` pack has only detail1, dirty, sand, stone). Convert `snow.png`, `snow_rock.png`, `icecrack.png` (present in `work/assets/data/textures`) with `asset-pack` |
-| Terrain light   | baked `.ml` cache                                                                                                                                                                                  | new                                                                                                                                    | **none**: only `world_1_343fd861.ml` exists. The original writes `iceland_<hash>.ml` when the mission loads (`bin:0x5da9f0`); the Proton capture worker's prefix should produce it; then `asset-pack lighting` (made for world_1, needs a mission arg)                                                       |
+| Terrain light   | baked `.ml` cache                                                                                                                                                                                  | new                                                                                                                                    | done (T-195): `iceland_95f9a6e5.ml`, written by the original at the T-185 load, decoded by `asset-pack lighting` to `iceland_light.webp`, equal to the live bitmap                                                                                                                                           |
 | Sky             | `Sky` :18-47, `sky_iceland.dml` (:22), 7 entries iceland_01..06 + cloud1, no cloud layers (HYPOTHESIS, as W)                                                                                       | materialList; `windVelocity` (:41); fog volume `300 0 71`, `fogStorm1 1`, fogDistance 300, visible 500, fogColor .82 all equal W:29-35 | `iceland_01..06.png` and `cloud1` in `work/assets/data/skies`; pack has only sky_0N. Needs `sky_iceland.json`                                                                                                                                                                                                |
 | Sun             | `Sun` :49-54: azimuth 20, elevation 15, color .8 .8 .9, ambient .4 .4 .4                                                                                                                           | all four values                                                                                                                        | data only                                                                                                                                                                                                                                                                                                    |
 | Sun flare       | `fxSunLight` :416-471: same bitmap `corona`, `SunAzimuth 0`, `SunElevation 35`, `LockToRealSun 1`, Brightness .7, FlareSize .7                                                                     | position and angles; W has other values                                                                                                | corona converted                                                                                                                                                                                                                                                                                             |
@@ -121,25 +121,47 @@ their lines (`I:`):
 
 - Terrain textures resolve from the `.ter` header: `base/data/textures/snow` is pack path `data/textures/snow.webp` (T-192
   wrote them there), served at `/__dev/data/textures/`; `base/data/terrains/*` keeps `/__dev/textures/`.
-- **Lightmap fallback (for T-195).** The dev manifest lists the maps whose `<map>_light.webp` exists (`lightmaps`). A map
-  without one gets `neutralLightmap()` (`scene-lighting.ts`): one lumel of 16, the blender's unity (`bin:0x603e02`), so
-  the terrain draws its textures unlit and dynamic shapes take the sun's vector light. `HYPOTHESIS`: visibly lighter
-  and flatter than the original until T-195.
-- **Hooks.** `movie`, `staticShapes` (T-194) and `precipitation` with its `PrecipitationData` (T-196) come out of the
+- **Lightmap (T-195, done).** The dev manifest lists the maps whose `<map>_light.webp` exists (`lightmaps`). iceland's is
+  decoded from `iceland_95f9a6e5.ml` (same two-chunk layout as world_1) and checked byte for byte against the original's
+  live terrain bitmap (`research/world-lighting.md`, "iceland's terrain lightmap"; `work/t-195/provenance.md`). A map
+  without one still gets `neutralLightmap()` (`scene-lighting.ts`): one lumel of 16, the blender's unity (`bin:0x603e02`).
+- **Hooks.** `movie`, `staticShapes` (drawn since T-194, below) and `precipitation` with its `PrecipitationData` (T-196) come out of the
   reader unused. `hasWiredScenery` keeps world_1's blimp and `outdoorflash` shapes and starts iceland without them (the
   flare still draws). The TSStatic bridges draw already: `loadMatchStatics` was generic.
 - Audio: `createMatchAudio` gets `mission: null` for a map `ambient-table.ts` has not recorded (iceland), so no world_1
   emitters or music play there (T-187).
-- **Flare box (open, not from T-193).** On iceland's frame a lighter box lies near the sun. It is the remote flare's quad
-  (`sun-flare.ts`, T-110). The flare's `describeEffects()` at the dev camera `-30,-250,85;4.2,-156,88;90h` projects to
-  x 400-624, y 142-366 in a 1024 x 768 frame. The box's sides are at x 396-628, it moves with the world when the camera
-  turns, and no DOM element covers it (`work/t-193/frames/iceland-cam-a*.png`, `iceland.dom.json`). The added light is
-  a flat +12 to +18 (8-bit) only in rows below y 300, where the quad overlaps the fogged far terrain. The corona falls to 0
-  at its edges, so the box is not the corona's shape. The cause is not found: `HYPOTHESIS` an interaction between the
-  flare quad and the fog or depth of the far terrain. world_1's sun is at elevation 25, so its quad stays over open sky
-  and the box never shows there (`world_1-cam-a.png`, `world_1-cam-b.png`). The flare code is unchanged; only its sun
-  input differs.
+- **Flare box (fixed by T-199).** On iceland's frame a lighter box lay near the sun: the remote flare's quad (`sun-flare.ts`,
+  T-110) added `1` to the frame's alpha where the sky's fog bans had left it below 1, and the canvas is composited
+  premultiplied. The flare now leaves the alpha alone; cause and evidence in `research/scene-objects.md`, "Frame alpha
+  (T-199)". world_1's sun is at elevation 25, so its quad stays over open sky and the box never showed there.
 - Frames: `work/t-193/frames/iceland.png` against the original's `work/t-185/original/frames/snow-real.png`.
+
+## Statics and scene objects (T-194)
+
+- **Bridges.** The three `TSStatic`s (`I:376-414`: `Platform_3` `woodbridge2.dts` at `-16.3516 -187.446 67.6744`,
+  `bridge_6` and `bridge_5` `woodbridge.dts`) are drawn by `loadMatchStatics` from `maps.iceland.statics`, as on world_1
+  (T-097); the dev route already allowed `woodbridge|woodbridge2` and T-192 converted `woodbridge*.ktx2.glb`.
+- **Movie and shapes from data.** `readMapEnvironment` reads the `Movie` with its `MoviePivot` and its single `Actor`
+  (`fileName`, `autoPlay`, pivot `position`/`rotation`/`scale`, actor `dataBlock`, `id`, `length`, `cyclic`) and every
+  `StaticShape` (`dataBlock`, `position`, `rotation`, `scale`). The `Actor`'s own transform (`I:668-669`) is not read:
+  `Actor::advanceTime` overwrites it at the first tick (`scene-objects.md`). `map-scenery.ts` `sceneryOf` resolves the
+  datablocks through cited tables (`DirigibleActorData` -> `scene/dirigible.dts`, `fxdata.cs:69`; `outdoorflash` ->
+  `scene/outdoor.dts`, `fxdata.cs:87`), and refuses an unknown datablock or `autoPlay 0`. `hasWiredScenery` is gone;
+  world_1 read from the content equals `WORLD_1_MOVIE` and `WORLD_1_STATIC_SHAPES` field for field (`map-scenery.test.ts`).
+- **iceland's values.** `Movie(dirigible8)` `I:659-676`: `base/data/movies/dirigible8.mv`, `autoPlay 1`, pivot
+  `76.4639 -227.085 59.2075` identity, actor `DirigibleActorData` `id 0`, `length 1200` (38.4 s), `cyclic 1`.
+  `outdoorflash` at `112.675 -375.667 110` rotated `0 0 -1 45` (`I:702-708`) and `-117.649 -150.242 110` rotated
+  `0 0 1 135` (`I:733-739`).
+- **`dirigible8.mv` differs from `dirigible2.mv`** (`work/converted/data/movies/dirigible8.json`, decoded by T-192): nine
+  transform keys at ticks 0, 145, 300, 446, 600, 745, 900, 1048, 1200, all at z `54.8442` (a level circle about the pivot,
+  so the blimp flies at about z 114), and three script keys: `enableEmitter(0|1|2, true)` together at tick 0,
+  `PlayAudio(0, SFX_Dirigible)` at tick 1, and two empty scripts (ticks 303, 469). No `playThread(0, "ambient")`.
+  The port reads these script keys (`movieScriptEvents`) instead of world_1's constants, so the trail starts at 0 ms and
+  the engine loop at 32 ms on iceland; world_1 still gives 96/64/32 ms and 128 ms (pinned against the constants).
+- **Pose rule.** The same Rust `Actor::advanceTime` port (`packages/movie`) plays both movies; at every key tick the
+  iceland pose equals pivot plus key and one loop later the pose repeats (`map-scenery.test.ts`). The scene objects
+  advance it by the renderer's frame clock (INV-PLATFORM-007), as for world_1.
+- Dev route: `/__dev/movies/(dirigible2|dirigible8).json` (`astro.config.mjs`), from `Movie.fileName` (`movieJsonRoute`).
 
 ## Design (minimal, data-driven)
 

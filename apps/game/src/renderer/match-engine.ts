@@ -125,11 +125,9 @@ import {
   terrainMaterialPath,
   terrainRoute
 } from './map-environment.ts';
+import { sceneryOf } from './map-scenery.ts';
 import { loadBotModel, loadItemModel, loadWeaponModel } from './match-model.ts';
-import {
-  hasWiredScenery,
-  loadMatchSceneObjects
-} from './match-scene-objects.ts';
+import { loadMatchSceneObjects } from './match-scene-objects.ts';
 import { loadMatchStatics } from './match-statics.ts';
 import {
   plateFields,
@@ -155,7 +153,6 @@ import { createUnderwaterSync } from './underwater-filter.ts';
 import { animationSeconds } from './water-clock.ts';
 import { createWebGpuRenderer } from './webgpu.ts';
 import { createWindArrow, type WindArrow } from './wind-arrow.ts';
-import { DIRIGIBLE_SOUND_TICK, MOVIE_TICK_MS } from './world-effects.ts';
 import { markFogOrigin } from './world-fog-shapes.ts';
 import { fogFactorOf } from './world-fog.ts';
 import { createWorldLabels } from './world-labels.ts';
@@ -415,7 +412,7 @@ export const createMatchEngine = async ({
     mapEnvironment.sun
   );
   owned.lighting = lighting;
-  // The map's baked terrain light (T-093). A map the pack has none for (iceland until T-195) draws the neutral lumel.
+  // The map's baked terrain light (T-093 world_1, T-195 iceland). A map the pack has none for draws the neutral lumel.
   const terrainLightmap = manifest.lightmaps.includes(map)
     ? await loadTexture(`/__dev/textures/${map}_light.webp`).catch(
         (error: unknown) =>
@@ -424,7 +421,7 @@ export const createMatchEngine = async ({
     : neutralLightmap();
   if (terrainLightmap instanceof Error) return fail(terrainLightmap);
   if (!manifest.lightmaps.includes(map)) {
-    log.warn('no baked terrain light for the map; drawing it unlit (T-195)', {
+    log.warn('no baked terrain light for the map; drawing it unlit', {
       map
     });
   }
@@ -489,13 +486,10 @@ export const createMatchEngine = async ({
     return fail(statics);
   }
 
-  // The ambient dirigible movie and the `outdoorflash` static shapes (T-110), and the map's sun flare. A map whose
-  // scenery the port has not wired yet (iceland, T-194) starts with the flare alone.
-  if (!hasWiredScenery(mapEnvironment)) {
-    log.warn("the map's movie and static shapes are not drawn yet (T-194)", {
-      map
-    });
-  }
+  // The ambient dirigible movie and the `outdoorflash` static shapes (T-110), read from the map's data (T-194), and
+  // the map's sun flare.
+  const scenery = sceneryOf(mapEnvironment);
+  if (scenery instanceof Error) return fail(scenery);
   // Precipitation is not drawn yet (T-196): iceland's `Precipitation(Rainz)` (`iceland.mis:640`).
   if (mapEnvironment.precipitation.length > 0) {
     log.warn("the map's precipitation is not drawn yet (T-196)", {
@@ -507,7 +501,7 @@ export const createMatchEngine = async ({
   }
   const sceneObjects = await loadMatchSceneObjects(ktx, lighting, {
     flare: mapEnvironment.flare,
-    scenery: hasWiredScenery(mapEnvironment),
+    scenery,
     sun: mapEnvironment.sun,
     visibleDistance: mapEnvironment.sky.visibleDistance
   }).catch((error: unknown) =>
@@ -1081,14 +1075,16 @@ export const createMatchEngine = async ({
     mission: Object.hasOwn(MISSIONS, map) ? (map as MissionName) : null
   });
 
-  // The blimp's engine loop: `PlayAudio(0, SFX_Dirigible)` at the movie's fifth key, a 3D sound that follows the actor
-  // (`dirigible2.mv`, `script:base/server/audioProfiles.cs:132`, T-110).
-  sound.trackLoop({
-    delayMs: DIRIGIBLE_SOUND_TICK * MOVIE_TICK_MS,
-    /** The blimp's place now, which the engine loop follows. */
-    position: () => sceneObjects.blimpPosition(),
-    profile: 'SFX_Dirigible'
-  });
+  // The blimp's engine loop: the movie's `PlayAudio(0, SFX_Dirigible)` key (tick 4 of `dirigible2.mv`, tick 1 of
+  // `dirigible8.mv`), a 3D sound that follows the actor (`script:base/server/audioProfiles.cs:132`, T-110, T-194).
+  if (sceneObjects.engineSoundDelayMs !== undefined) {
+    sound.trackLoop({
+      delayMs: sceneObjects.engineSoundDelayMs,
+      /** The blimp's place now, which the engine loop follows. */
+      position: () => sceneObjects.blimpPosition(),
+      profile: 'SFX_Dirigible'
+    });
+  }
 
   /** Sends a tick's report to the HUD through the bus, and its events to the log and the test seam. */
   const onTick = (report: TickReport) => {

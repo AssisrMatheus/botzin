@@ -1,6 +1,7 @@
-// The mission objects that are neither statics, foliage, terrain, sky nor water (T-110): world_1's ambient dirigible
-// `Movie` (the `BOTZIN` blimp) and its two `outdoorflash` `StaticShape`s. The blimp's pose comes from the Rust movie
-// module (`@botzin/movie`: the engine's `Actor::advanceTime` rule); this file places and draws.
+// The mission objects that are neither statics, foliage, terrain, sky nor water (T-110): the map's ambient dirigible
+// `Movie` (the `BOTZIN` blimp) and its two `outdoorflash` `StaticShape`s, read from the map's data (T-194,
+// `map-scenery.ts`; world_1's `dirigible2`, iceland's `dirigible8`). The blimp's pose comes from the Rust movie module
+// (`@botzin/movie`: the engine's `Actor::advanceTime` rule); this file places and draws.
 import type { KTX2Loader } from 'three/addons/loaders/KTX2Loader.js';
 
 import { loadMovieWasm, type MoviePose } from '@botzin/movie/movie-wasm';
@@ -22,11 +23,18 @@ import {
   Vector3
 } from 'three/webgpu';
 
-import type { FlareDesc, MapEnvironment, SunDesc } from './map-environment.ts';
+import type { FlareDesc, SunDesc } from './map-environment.ts';
 import type { SceneLighting } from './scene-lighting.ts';
 
 import { fetchDevBytes, fetchDevText } from './dev-assets.ts';
 import { loadPackTexture } from './ktx-textures.ts';
+import {
+  movieJsonRoute,
+  movieScriptEvents,
+  type MovieScriptKey,
+  type SceneScenery,
+  WORLD_1_SCENERY
+} from './map-scenery.ts';
 import { placeStatic } from './match-statics.ts';
 import { movieMatrix } from './movie-pose.ts';
 import { convertNodeMaterials } from './node-materials.ts';
@@ -46,14 +54,15 @@ import {
   WORLD_1_SUN_FLARE
 } from './world-effects.ts';
 import { WORLD_1_SKY, WORLD_1_SUN } from './world-environment.ts';
-import {
-  STATIC_SHAPE_AMBIENT,
-  WORLD_1_MOVIE,
-  WORLD_1_STATIC_SHAPES
-} from './world-scene-objects.ts';
+import { STATIC_SHAPE_AMBIENT } from './world-scene-objects.ts';
 
 /** Something that gives the blimp's pose a given time after playback began (the Rust movie, or a stand-in). */
 export type MoviePlayer = {
+  /**
+   * The movie time in ms at which each emitter slot's `enableEmitter(slot, true)` key runs (`movieScriptEvents`);
+   * absent, world_1's `DIRIGIBLE_EMITTER_ENABLE_TICKS`.
+   */
+  readonly emitterMs?: readonly number[];
   readonly pose: (elapsedMs: number) => Error | MoviePose;
 };
 
@@ -73,8 +82,8 @@ export type SceneEffects = {
 };
 
 /**
- * The assets the scene objects are built from. A map whose scenery the port has not wired yet (iceland's `dirigible8`
- * and its own `outdoorflash` positions, T-194) passes no `blimp`, `movie` or `outdoor`, and gets the effects alone.
+ * The assets the scene objects are built from. A map without a `Movie` passes no `blimp` or `movie`, and one without
+ * `StaticShape`s no `outdoor`.
  */
 export type SceneObjectAssets = {
   readonly blimp?: SceneShape;
@@ -167,23 +176,29 @@ const hideNonVisual = (model: Object3D) => {
 /**
  * Builds the scene objects from prepared assets: the blimp under its own holder (moved each frame), and one holder
  * per mission `StaticShape` with the shape's `ambient` clip looping (`StaticShapeData::onAdd` plays it at time scale
- * 1, `script:base/server/fxdata.cs:2436 "ambient"`).
+ * 1, `script:base/server/fxdata.cs:2436 "ambient"`). `scenery` is the map's (`sceneryOf`); world_1's by default.
  */
-export const createMatchSceneObjects = (assets: SceneObjectAssets) => {
+export const createMatchSceneObjects = (
+  assets: SceneObjectAssets,
+  scenery: SceneScenery = WORLD_1_SCENERY
+) => {
   const group = new Group();
   group.name = 'sceneObjects';
 
   const blimp = new Group();
-  blimp.name = WORLD_1_MOVIE.name;
+  const actorShape = scenery.movie?.actor.shape ?? '';
+  blimp.name = scenery.movie?.name ?? '';
   blimp.userData = {
     class: 'Actor',
-    movie: WORLD_1_MOVIE.name,
-    shape: WORLD_1_MOVIE.actor.shape
+    movie: blimp.name,
+    shape: actorShape
   };
   // The movie sets the whole transform every frame, as `Actor::advanceTime` does with the actor's.
   blimp.matrixAutoUpdate = false;
   const blimpModel =
-    assets.movie === undefined ? undefined : assets.blimp?.model.clone();
+    assets.movie === undefined || scenery.movie === undefined
+      ? undefined
+      : assets.blimp?.model.clone();
   if (blimpModel !== undefined) {
     hideNonVisual(blimpModel);
     // Converted meshes face -Z where the engine's face +Y; statics turn their model half a turn (`match-statics.ts`).
@@ -197,7 +212,7 @@ export const createMatchSceneObjects = (assets: SceneObjectAssets) => {
   const shapes =
     outdoor === undefined
       ? []
-      : WORLD_1_STATIC_SHAPES.map((entry) => {
+      : scenery.shapes.map((entry) => {
           const holder = new Group();
           const placement = placeStatic({ ...entry, name: undefined });
           const model = outdoor.model.clone();
@@ -249,9 +264,11 @@ export const createMatchSceneObjects = (assets: SceneObjectAssets) => {
     engineNodes.length === nodes.length
       ? {
           driver: createTrailDriver({
-            enabledAtMs: DIRIGIBLE_EMITTER_ENABLE_TICKS.map(
-              (tick) => tick * MOVIE_TICK_MS
-            ),
+            enabledAtMs:
+              assets.movie?.emitterMs ??
+              DIRIGIBLE_EMITTER_ENABLE_TICKS.map(
+                (tick) => tick * MOVIE_TICK_MS
+              ),
             nodes: engineNodes,
             /** The actor's pose at a movie time (`assets.movie`, the Rust rule). */
             pose: (ms) =>
@@ -350,7 +367,7 @@ export const createMatchSceneObjects = (assets: SceneObjectAssets) => {
             class: 'Actor',
             name: blimp.name,
             position: blimp.position.toArray(),
-            shape: WORLD_1_MOVIE.actor.shape,
+            shape: actorShape,
             worldPosition: new Vector3()
               .setFromMatrixPosition(blimp.matrix)
               .toArray()
@@ -412,6 +429,10 @@ export const createMatchSceneObjects = (assets: SceneObjectAssets) => {
     warm
   };
 };
+
+/** The converted model's stem of a shape path: `scene/dirigible.dts` is `dirigible`. */
+const shapeStem = (shape: string) =>
+  (shape.split('/').pop() ?? shape).replace(/\.dts$/i, '');
 
 /** The URL of a scene object's converted model. */
 const modelUrl = (name: string) => `/__dev/${name}.ktx2.glb`;
@@ -480,8 +501,11 @@ const loadShape = async (
   return { clips: gltf.animations, model: gltf.scene } satisfies SceneShape;
 };
 
-/** Whether decoded movie JSON is the shape this module reads: one actor record per slot, keys with ticks. */
-const readMovieJson = (text: string) => {
+/**
+ * Reads decoded movie JSON (one actor record per slot, keys with ticks): the transform and script keys of the record
+ * whose slot is the `Actor`'s `id` (`Movie::addActor`, `bin:0x499d74`).
+ */
+const readMovieJson = (text: string, actorId: number) => {
   const parsed: unknown = JSON.parse(text);
   const actors: unknown =
     typeof parsed === 'object' && parsed !== null && 'actors' in parsed
@@ -497,7 +521,7 @@ const readMovieJson = (text: string) => {
       typeof actor === 'object' &&
       actor !== null &&
       'slot' in actor &&
-      actor.slot === WORLD_1_MOVIE.actor.id
+      actor.slot === actorId
   );
   const keys: unknown =
     typeof record === 'object' && record !== null && 'keys' in record
@@ -509,8 +533,21 @@ const readMovieJson = (text: string) => {
   }
 
   const transforms = [];
+  const scripts: MovieScriptKey[] = [];
 
   for (const key of keys as unknown[]) {
+    if (
+      typeof key === 'object' &&
+      key !== null &&
+      'kind' in key &&
+      key.kind === 'script' &&
+      'tick' in key &&
+      typeof key.tick === 'number' &&
+      'script' in key &&
+      typeof key.script === 'string'
+    ) {
+      scripts.push({ script: key.script, tick: key.tick });
+    }
     if (
       typeof key === 'object' &&
       key !== null &&
@@ -536,18 +573,15 @@ const readMovieJson = (text: string) => {
     }
   }
 
-  return transforms;
+  return { scripts, transforms };
 };
 
-/** What the map gives the scene objects: its `fxSunLight`, `Sun` and `Sky` reach, and whether its scenery is wired. */
+/** What the map gives the scene objects: its `fxSunLight`, `Sun` and `Sky` reach, and its movie and static shapes. */
 export type SceneObjectMap = {
   /** The mission's `fxSunLight`, or `undefined` when it has none (no flare is drawn). */
   readonly flare: FlareDesc | undefined;
-  /**
-   * Whether the map's blimp and `outdoorflash` shapes are the ones the port has wired (world_1's `dirigible2` and
-   * `WORLD_1_STATIC_SHAPES`). T-194 hook: iceland's `dirigible8` and its two shapes start without them.
-   */
-  readonly scenery: boolean;
+  /** The mission's `Movie` and `StaticShape`s (`sceneryOf`). */
+  readonly scenery: SceneScenery;
   readonly sun: Pick<SunDesc, 'direction'>;
   readonly visibleDistance: number;
 };
@@ -555,25 +589,10 @@ export type SceneObjectMap = {
 /** world_1's scene objects: the map the port drew before T-193. */
 const WORLD_1_SCENE_OBJECTS: SceneObjectMap = {
   flare: WORLD_1_SUN_FLARE,
-  scenery: true,
+  scenery: WORLD_1_SCENERY,
   sun: WORLD_1_SUN,
   visibleDistance: WORLD_1_SKY.visibleDistance
 };
-
-/**
- * Whether a map's `Movie` and `StaticShape`s are world_1's, the only ones the port has decoded and placed (T-110). T-194
- * replaces this with scenery read from the map's data.
- */
-export const hasWiredScenery = (
-  environment: Pick<MapEnvironment, 'movie' | 'staticShapes'>
-) =>
-  environment.movie?.fileName === WORLD_1_MOVIE.fileName &&
-  environment.staticShapes.length === WORLD_1_STATIC_SHAPES.length &&
-  environment.staticShapes.every(
-    (shape, index) =>
-      shape.dataBlock === WORLD_1_STATIC_SHAPES[index]?.dataBlock &&
-      shape.position === WORLD_1_STATIC_SHAPES[index].position.join(' ')
-  );
 
 /** Loads the movie, the Rust module and the models, and builds the scene objects, or reports why it cannot. */
 export const loadMatchSceneObjects = async (
@@ -581,37 +600,55 @@ export const loadMatchSceneObjects = async (
   lighting: SceneLighting,
   map: SceneObjectMap = WORLD_1_SCENE_OBJECTS
 ) => {
+  const sceneMovie = map.scenery.movie;
+  const movieRoute =
+    sceneMovie === undefined ? undefined : movieJsonRoute(sceneMovie.fileName);
+
+  if (sceneMovie !== undefined && movieRoute === undefined) {
+    return new SceneObjectsError(
+      `the movie file ${sceneMovie.fileName} has no decoded route`
+    );
+  }
+
   const [wasmBytes, movieText] = await Promise.all([
     fetchDevBytes('/movie.wasm'),
-    map.scenery ? fetchDevText('/movies/dirigible2.json') : undefined
+    movieRoute === undefined ? undefined : fetchDevText(movieRoute)
   ]);
 
   if (wasmBytes instanceof Error) return wasmBytes;
   if (movieText instanceof Error) return movieText;
 
-  const keys = movieText === undefined ? undefined : readMovieJson(movieText);
+  const keys =
+    movieText === undefined || sceneMovie === undefined
+      ? undefined
+      : readMovieJson(movieText, sceneMovie.actor.id);
 
   if (keys instanceof Error) return keys;
+
+  const events =
+    keys === undefined
+      ? undefined
+      : movieScriptEvents(keys.scripts, DIRIGIBLE_EMITTER_NODES.length);
 
   const wasm = await loadMovieWasm(wasmBytes);
 
   if (wasm instanceof Error) return wasm;
 
   const movie =
-    keys === undefined
+    keys === undefined || sceneMovie === undefined
       ? undefined
       : wasm.createMovie({
-          cyclic: WORLD_1_MOVIE.actor.cyclic,
-          keys,
-          lengthTicks: WORLD_1_MOVIE.actor.lengthTicks,
+          cyclic: sceneMovie.actor.cyclic,
+          keys: keys.transforms,
+          lengthTicks: sceneMovie.actor.lengthTicks,
           pivot: {
             axis: [
-              WORLD_1_MOVIE.pivot.rotation[0],
-              WORLD_1_MOVIE.pivot.rotation[1],
-              WORLD_1_MOVIE.pivot.rotation[2]
+              sceneMovie.pivot.rotation[0],
+              sceneMovie.pivot.rotation[1],
+              sceneMovie.pivot.rotation[2]
             ],
-            degrees: WORLD_1_MOVIE.pivot.rotation[3],
-            position: WORLD_1_MOVIE.pivot.position
+            degrees: sceneMovie.pivot.rotation[3],
+            position: sceneMovie.pivot.position
           }
         });
 
@@ -634,10 +671,16 @@ export const loadMatchSceneObjects = async (
 
   if (particleRule instanceof Error) return particleRule;
 
+  // Every static shape a map places is an `outdoorflash` (`sceneryOf` refuses another datablock), so one model serves all.
+  const outdoorShape = map.scenery.shapes[0]?.shape;
   const loader = new GLTFLoader().setKTX2Loader(ktx);
   const [blimp, outdoor, coronaMap, smokeMap] = await Promise.all([
-    movie === undefined ? undefined : loadShape(loader, 'dirigible', lighting),
-    map.scenery ? loadShape(loader, 'outdoor', lighting) : undefined,
+    movie === undefined || sceneMovie === undefined
+      ? undefined
+      : loadShape(loader, shapeStem(sceneMovie.actor.shape), lighting),
+    outdoorShape === undefined
+      ? undefined
+      : loadShape(loader, shapeStem(outdoorShape), lighting),
     map.flare === undefined
       ? undefined
       : loadPackTexture(
@@ -651,26 +694,37 @@ export const loadMatchSceneObjects = async (
           `/__dev/environment/${DIRIGIBLE_PARTICLE_TEXTURE.split('/').pop() ?? ''}.webp`
         )
   ]);
-  const objects = createMatchSceneObjects({
-    ...(blimp === undefined ? {} : { blimp }),
-    effects: {
-      ...(flareRule === undefined || coronaMap === undefined
+  const objects = createMatchSceneObjects(
+    {
+      ...(blimp === undefined ? {} : { blimp }),
+      effects: {
+        ...(flareRule === undefined || coronaMap === undefined
+          ? {}
+          : {
+              flare: {
+                lightDirection: map.sun.direction,
+                map: coronaMap,
+                rule: flareRule,
+                visibleDistance: map.visibleDistance
+              }
+            }),
+        ...(particleRule === undefined || smokeMap === undefined
+          ? {}
+          : { smoke: { map: smokeMap, rule: particleRule } })
+      },
+      ...(movie === undefined
         ? {}
         : {
-            flare: {
-              lightDirection: map.sun.direction,
-              map: coronaMap,
-              rule: flareRule,
-              visibleDistance: map.visibleDistance
+            movie: {
+              ...(events === undefined ? {} : { emitterMs: events.emitterMs }),
+              /** The Rust movie's pose (`Actor::advanceTime`). */
+              pose: (elapsedMs: number) => movie.pose(elapsedMs)
             }
           }),
-      ...(particleRule === undefined || smokeMap === undefined
-        ? {}
-        : { smoke: { map: smokeMap, rule: particleRule } })
+      ...(outdoor === undefined ? {} : { outdoor })
     },
-    ...(movie === undefined ? {} : { movie }),
-    ...(outdoor === undefined ? {} : { outdoor })
-  });
+    map.scenery
+  );
 
   return {
     ...objects,
@@ -679,8 +733,13 @@ export const loadMatchSceneObjects = async (
       objects.dispose();
       movie?.dispose();
     },
-    /** The movie's loop length in milliseconds; 0 on a map without a wired movie. */
+    /** The movie's loop length in milliseconds; 0 on a map without a movie. */
     durationMs: movie?.durationMs ?? 0,
+    /**
+     * The movie time at which its `PlayAudio(_, SFX_Dirigible)` key runs (the engine loop starts then); `undefined`
+     * when the map has no movie or the movie plays no engine sound.
+     */
+    engineSoundDelayMs: movie === undefined ? undefined : events?.engineSoundMs,
     /** The loaded Rust module, which SingleCannon's effects (T-150) create their emitters in. */
     wasm
   };

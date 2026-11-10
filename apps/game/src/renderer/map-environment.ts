@@ -288,6 +288,82 @@ const readFoliage = (object: MissionObjectData) => {
   );
 };
 
+/**
+ * The mission's `Movie` with its `MoviePivot` and `Actor` (`script:base/data/missions/world_1.mis:1055-1073`,
+ * `script:base/data/missions/iceland.mis:659-676`). The `Actor`'s own `position` and `rotation` are not read:
+ * `Actor::advanceTime` overwrites them with pivot times key at the first tick (`bin:0x473b6c`, `scene-objects.md`).
+ */
+const readMovie = (object: MissionObjectData) => {
+  const pivotObject = object.children.find(
+    (child) => child.class === 'MoviePivot'
+  );
+  const actors = object.children.filter((child) => child.class === 'Actor');
+  const [actorObject] = actors;
+
+  if (pivotObject === undefined || actorObject === undefined) {
+    return new MapEnvironmentError(
+      `Movie ${object.name ?? ''}: no MoviePivot or no Actor`
+    );
+  }
+  if (actors.length !== 1) {
+    return new MapEnvironmentError(
+      `Movie ${object.name ?? ''}: ${String(actors.length)} actors; the port plays one`
+    );
+  }
+
+  const read = reader(object);
+  const pivot = reader(pivotObject);
+  const actor = reader(actorObject);
+  const value = {
+    actor: {
+      /** `cyclic`: the path loops (`Actor::advanceTime`, `bin:0x473d8e`). */
+      cyclic: actor.flag('cyclic'),
+      /** `dataBlock`: an `ActorData` whose `shapeFile` is the shape drawn (`script:base/server/fxdata.cs:68`). */
+      dataBlock: actor.text('dataBlock'),
+      /** `id`: the `.mv` record whose slot equals it plays (`Movie::addActor`, `bin:0x499d74`). */
+      id: actor.number('id'),
+      /** `length`: ticks of 32 ms in one loop. */
+      lengthTicks: actor.number('length'),
+      name: actorObject.name ?? ''
+    },
+    /** `autoPlay`: `processMissionObjects` calls `Movie::play` (`script:base/server/fxdata.cs:2529`). */
+    autoPlay: read.flag('autoPlay'),
+    fileName: read.text('fileName'),
+    name: object.name ?? '',
+    pivot: {
+      position: pivot.vec3('position'),
+      /** Axis and angle in degrees. */
+      rotation: pivot.vec4('rotation'),
+      scale: pivot.vec3('scale')
+    }
+  };
+
+  const missing = [
+    ...read.missing,
+    ...pivot.missing.map((key) => `MoviePivot.${key}`),
+    ...actor.missing.map((key) => `Actor.${key}`)
+  ];
+
+  return missing.length === 0
+    ? value
+    : new MapEnvironmentError(
+        `Movie ${value.name}: missing or unreadable ${missing.join(', ')}`
+      );
+};
+
+/** One mission `StaticShape` (`world_1.mis:1098`, `:1129`; `iceland.mis:702`, `:733`): datablock and transform. */
+const readStaticShape = (object: MissionObjectData) => {
+  const read = reader(object);
+
+  return finish(read, 'StaticShape', {
+    dataBlock: read.text('dataBlock'),
+    position: read.vec3('position'),
+    /** Axis and angle in degrees. */
+    rotation: read.vec4('rotation'),
+    scale: read.vec3('scale')
+  });
+};
+
 /** The record at `key` of an object, or `undefined`. */
 const recordAt = (value: unknown, key: string): unknown =>
   typeof value === 'object' && value !== null && Object.hasOwn(value, key)
@@ -336,8 +412,8 @@ const readTerrain = (map: unknown, mapId: string) => {
 };
 
 /**
- * Reads a map's environment from the content pack, or the error that names what is missing. The movie, the static
- * shapes and the precipitation are passed through as mission objects: hooks for T-194 (scenery) and T-196 (rain).
+ * Reads a map's environment from the content pack, or the error that names what is missing. The movie and the static
+ * shapes are read for the scene objects (T-194); the precipitation is passed through as mission objects for T-196.
  */
 export const readMapEnvironment = (content: unknown, mapId: string) => {
   const map = recordAt(recordAt(content, 'maps'), mapId);
@@ -385,20 +461,21 @@ export const readMapEnvironment = (content: unknown, mapId: string) => {
   const terrain = readTerrain(map, mapId);
   if (terrain instanceof Error) return terrain;
 
-  const movie = first('Movie');
+  const movieObject = first('Movie');
+  const movie = movieObject === undefined ? undefined : readMovie(movieObject);
+  if (movie instanceof Error) return movie;
+  const staticShapes = list
+    .filter((object) => object.class === 'StaticShape')
+    .map((object) => readStaticShape(object));
+  const badShape = staticShapes.find((shape) => shape instanceof Error);
+  if (badShape !== undefined) return badShape;
 
   return {
     flare,
     foliage,
     mapId,
-    /** T-194 hook: the mission's `Movie` (the blimp); the port plays the movies it has decoded and wired. */
-    movie:
-      movie === undefined
-        ? undefined
-        : {
-            fileName: movie.fields.fileName ?? '',
-            name: movie.name ?? ''
-          },
+    /** The mission's `Movie` (the blimp), read for the scene objects (T-194, `match-scene-objects.ts`). */
+    movie,
     /**
      * T-196 hook: the mission's `Precipitation` objects with the `PrecipitationData` they name (`HeavyRain` on
      * iceland, `iceland.mis:640`, `script:base/server/environment.cs:1`); nothing draws them yet.
@@ -414,14 +491,11 @@ export const readMapEnvironment = (content: unknown, mapId: string) => {
         object
       })),
     sky,
-    /** T-194 hook: the mission's `StaticShape`s (both maps: two `outdoorflash`), Torque position and rotation. */
-    staticShapes: list
-      .filter((object) => object.class === 'StaticShape')
-      .map((object) => ({
-        dataBlock: object.fields.dataBlock ?? '',
-        position: object.fields.position ?? '',
-        rotation: object.fields.rotation ?? ''
-      })),
+    /** The mission's `StaticShape`s (both maps: two `outdoorflash`), Torque transforms (T-194). */
+    staticShapes: staticShapes.filter(
+      (shape): shape is Exclude<typeof shape, Error> =>
+        !(shape instanceof Error)
+    ),
     sun,
     terrain,
     water
@@ -435,8 +509,12 @@ export type MapEnvironment = Exclude<
   ReturnType<typeof readMapEnvironment>,
   Error
 >;
+/** The `Movie` part, with its `MoviePivot` and `Actor`. */
+export type MovieDesc = NonNullable<MapEnvironment['movie']>;
 /** The `Sky` part, which the fog, the sky box and the nameplates read. */
 export type SkyDesc = MapEnvironment['sky'];
+/** One `StaticShape`. */
+export type StaticShapeDesc = MapEnvironment['staticShapes'][number];
 /** The `Sun` part, which the lighting, the water's specular and the flare read. */
 export type SunDesc = MapEnvironment['sun'];
 /** The `WaterBlock` part. */

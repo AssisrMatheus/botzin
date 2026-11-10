@@ -26,6 +26,9 @@ const STATIC_URL =
 // T-110: the Rust movie module and the decoded `dirigible2.mv` (`asset-headers movie`).
 const MOVIE_WASM = `${ROOT}packages/movie/dist/botzin_movie.wasm`;
 const MOVIE_JSON = `${ROOT}work/converted/data/movies/dirigible2.json`;
+// T-194: each map's movie (`Movie.fileName`: world_1 `dirigible2.mv`, iceland `dirigible8.mv`), decoded the same way.
+const MOVIE_DIR = `${ROOT}work/converted/data/movies`;
+const MOVIE_JSON_URL = /^\/movies\/(dirigible2|dirigible8)\.json$/;
 // T-115: the Arial 14 GUI font converted by `gft-convert` (`work/converted/client/ui/cache`).
 // T-141: the HUD's fonts too (`playGui.gui` profiles: Ozone 14/24/38, Pixel Ex New 10/19, 04B_03 8).
 // T-163: `FFF Galaxy Bold` 12 is `GuiBotzin04TextProfile`'s font (`MountedName`).
@@ -119,12 +122,12 @@ const devAssets = () => ({
       const hudImage = HUD_IMAGE_URL.exec(pathname)?.[1];
       const sound = SOUND_URL.exec(pathname);
       const scenario = SCENARIO_URL.exec(pathname)?.[1];
+      const movie = MOVIE_JSON_URL.exec(pathname)?.[1];
       const files = {
         '/bot01.ktx2.glb': BOT_MODEL,
         '/content.json': CONTENT,
         '/ktx2-manifest.json': KTX_MANIFEST,
         '/movie.wasm': MOVIE_WASM,
-        '/movies/dirigible2.json': MOVIE_JSON,
         '/sim.wasm': SIM_WASM,
         '/terrain.wasm': TERRAIN_WASM,
         // T-157: the wind arrow's shape (`dts-to-gltf convert work/assets/data/shapes/markers/windarrow.dts`).
@@ -163,6 +166,7 @@ const devAssets = () => ({
         (scenario === undefined
           ? undefined
           : `${SCENARIO_DIR}/${scenario}.json`) ??
+        (movie === undefined ? undefined : `${MOVIE_DIR}/${movie}.json`) ??
         (sound === null
           ? undefined
           : SOUNDS.map((root) => `${root}/${sound[1]}/${sound[2]}`).find(
@@ -187,7 +191,7 @@ const devAssets = () => ({
             environment: Object.values(ENVIRONMENT).every((path) =>
               existsSync(path)
             ),
-            // T-193: the maps whose baked terrain light the pack holds (`asset-pack lighting`, T-093; iceland: T-195).
+            // T-193: the maps whose baked terrain light the pack holds (`asset-pack lighting`: world_1 T-093, iceland T-195).
             lightmaps: MAP_STEMS.filter((stem) =>
               existsSync(`${TEXTURES}/${stem}_light.webp`)
             ),
