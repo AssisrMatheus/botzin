@@ -20,8 +20,8 @@ GI passes. They are **not** evidence about Botzin, and nothing here is a rule, v
 
 ## Captures
 
-The topic of each capture was read from its thumbnail (`HYPOTHESIS` until someone opens it in `qrenderdoc` and
-checks the passes).
+The topic of each capture was read from its thumbnail, then checked against its passes in the exports
+(`../modern-rendering/research/`).
 
 | File (`wine64-preloader_2026.11.09_16.49_…`) | Topic      | Scene                                                                                  |
 | -------------------------------------------- | ---------- | -------------------------------------------------------------------------------------- |
@@ -46,3 +46,8 @@ Second session (file prefix `wine64-preloader_2026.11.09_18.05_…`):
 - Shaders show as SPIR-V decompiled from DXIL; read them for technique, never copy them.
 - A Modern feature task cites the capture and event IDs it studied, and records the costs it measured, next to its own
   measurements of the port (`docs/best-practices/threejs.md`).
+- Headless exports of every capture (pass tables, per-pass GPU time, shader disassembly, target images) and the
+  analysis of what each pass does are described in
+  [`../modern-rendering/research/index.md`](../modern-rendering/research/index.md); the Modern specification built on
+  them is [`../modern-rendering/index.md`](../modern-rendering/index.md). The topics in the tables above were
+  confirmed there: every capture renders at 2720x1288 and upscales to 2968x1406.

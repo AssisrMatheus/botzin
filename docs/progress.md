@@ -4,7 +4,7 @@
 
 Update this file whenever a task changes state. Figures come from `tasks/`, never from estimates.
 
-_Last updated: 2026-11-09_
+_Last updated: 2026-11-10_
 
 | Goal                          | Status                                                                                                                                                                | Tasks                                    |
 | ----------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------- |
@@ -58,6 +58,7 @@ _Last updated: 2026-11-09_
 - Filed T-198 (player water drag and buoyancy), T-199 (sun flare quad at a low sun).
 - T-194, T-195, T-198, T-199 done: iceland bridges, blimp and panels; iceland lightmap byte-exact against the original; player water drag and buoyancy in the sim; sun flare without a light box. Filed T-200 (haze band alpha).
 - T-196, T-200 done: snow-map precipitation; haze band as bright as the original (Classic row 1 re-blessed, viewed). T-197 (frame compare) stopped at session end. Session handoff: `handoff/2026-11-09-orchestrator-t181-t200.md`.
+- 2026-11-10: Modern preset rendering spec written (docs only, post-MVP): `modern-rendering/index.md`, built on the eight reference captures (exported headless, `modern-rendering/research/index.md`) and four research notes. Proposed tasks M-01 to M-16 and ADRs A to E in `modern-rendering/roadmap.md`; not yet filed as tasks. Session handoff: `handoff/2026-11-10-modern-rendering-spec.md`.
 - INV-PLATFORM-007 (owner, 2026-11-09): the sim steps at its tick; everything drawn moves at the frame rate.
 - T-132 done: bloom on-minus-off +0.75 ms GPU on the RTX 3070 in Helium (unlocked clocks, owner accepted).
 - GPU timing on the real GPU uses Claude in Chrome.
