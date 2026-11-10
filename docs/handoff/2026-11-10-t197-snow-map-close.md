@@ -30,7 +30,7 @@ The misses are the near terrain and the water, as the worker reported.
 1. **Near terrain on iceland** (13–30% of the compared pixels): the port is about 20 luma brighter near the camera.
    The original's near crest sits about 0.4 lower than the heightfield (`HYPOTHESIS`: the terrain's level of detail
    near the camera).
-2. **Water glint** on icecrack (9–13%): the port draws a sun glint the original does not (`water.ts:220-222`).
+2. **Water glint** (filed as T-205) on icecrack (9–13%): the port draws a sun glint the original does not (`water.ts:220-222`).
 3. **Mission-area wire wall** (`wire.png`; about 4% on snow_rock): the port does not draw it yet, and which code draws
    it in the original is still unknown.
 4. **T-200 follow-up, measured darker:** the trajectory aid lowers the frame alpha to 0.749 and darkens 790 px by 16

@@ -33,7 +33,7 @@ Prove the snow map looks like the original, so footprints can be judged on it.
      renderer's LOD or morph near the camera, `terrRender.cc`; not read in the binary). world_1's near ground passed at
      +-10% (T-103), so start from what iceland adds (material blend of `snow`/`snow_rock`/`icecrack`, the fog volume
      `I:35`).
-  2. **Water specular on iceland.** The water beyond the icecrack ledge (surface z 59.2, `I:473-474`) is 9-13% of the
+  2. **Water specular on iceland** (filed as [T-205](T-205-classic-water-reflection.md), 2026-11-10). The water beyond the icecrack ledge (surface z 59.2, `I:473-474`) is 9-13% of the
      compared pixels failing: port luma 234 against 152 at (620,460) and 189 against 153 at (780,560). The port draws a
      broad sun glint the original does not show at sun elevation 15 (`I:51`). `water.ts:220-222` draws the specular pass
      with the null mask as white (`HYPOTHESIS` there); check `fluidRender.cc:839-843` against the binary.
