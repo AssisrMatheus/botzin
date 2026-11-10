@@ -1,11 +1,16 @@
 # Sky and clouds
 
-> **Status:** Planned
+> **Status:** Specified (2026-11-10, T-201). Reference code only: the TypeScript reference functions were run under Bun
+> in `work/t-201/reference/` (not in the app); every TSL sketch is a **reference sketch, not run**.
 
 The Modern sky and its clouds at every level of the Clouds setting, and how the clouds feed the reflection cube, the
 probe GI's sky, the fog at the horizon and the shadows on the terrain. The owner asked for realistic clouds at every
 level, with a lighter technique at Low (2026-11-10). The research behind this page, with its sources, is
-[`research/clouds-sky.md`](research/clouds-sky.md).
+[`research/clouds-sky.md`](research/clouds-sky.md); source keys in backticks (`hillaire-2016`) are rows of its register.
+
+This page is written so that a later task can implement each level directly: each part gives the algorithm in prose,
+the pure TypeScript a test would use (lever schema, CPU references), a TSL sketch against the installed three.js r186
+(`apps/game/node_modules/three/`), and the oracle.
 
 ## Reasoning
 
@@ -13,6 +18,23 @@ level, with a lighter technique at Low (2026-11-10). The research behind this pa
 speeds, and a wind vector. `sky_day.dml` has seven entries, so the original draws **no cloud layer**: its cloud fields
 are inert (`research/sky-water.md`, "Sky"). Classic keeps that skybox, exactly. The Modern clouds are therefore new
 map content: one cloud description per map, seeded from the mission's wind and sky colours.
+
+| Mission field                      | world_1 (`world_1.mis`)  | iceland (`iceland.mis`)    | Used for                                           |
+| ---------------------------------- | ------------------------ | -------------------------- | -------------------------------------------------- |
+| `Sky.windVelocity` (Torque m/s)    | `6.10326 3.42787 0` (47) | `0.478338 -2.96162 0` (47) | Cloud drift direction and speed                    |
+| `Sun.azimuth`, `Sun.elevation`     | 240, 25 (57-58)          | 20, 15 (57-58)             | The bake's sun direction                           |
+| `Sky.fogColor`                     | 0.82 grey (37)           | 0.82 grey (37)             | Horizon blend and the ambient tint                 |
+| `Sky.visibleDistance`              | 500 (35)                 | 500 (35)                   | Why the clouds take no distance fog (see "Fog")    |
+| `Sky.cloudHeightPer`, `cloudSpeed` | 0.35/0.25/0.20, 1e-4..   | same                       | Not used: inert in the original (no cloud texture) |
+
+(`work/scripts/embedded/base/data/missions/<map>.mis`, line numbers in brackets.) The port reads `windVelocity` nowhere
+yet: `readSky` in `apps/game/src/renderer/map-environment.ts` does not list it, so the first code task adds it.
+
+For reference only, stock Torque scrolls a cloud layer's texture offset by `windDir * cloudSpeed * (dt_ms / 32)` per
+frame and wraps it to `[0, 1)`, with `windDir` the normalised XY of `windVelocity`
+(`vendor/tge14/$HWNDPARENT/engine/terrain/sky.cc:156-161`, `:1326-1337`, `:1412-1419`). That code is stock and Botzin
+never reaches it with a texture; the Modern drift is in metres per second instead, so a cloud's speed on screen
+follows its height.
 
 **What the reference does.** A vertex-coloured sky dome with a sun glow and **one textured cloud layer** lit with a
 silver-lining term, the same drawn into a small fogged sky cube for reflections and probe rays (`cap-*`;
@@ -27,63 +49,1477 @@ raymarches its clouds into a sky map refreshed over 60 frames while two others s
 ([`research/clouds-sky.md`](research/clouds-sky.md), sections 1 and 4).
 
 **What three.js r186 gives.** `SkyMesh` has a procedural cloud layer with Beer-powder shading, a forward-scattering
-rim and a haze composite, but no parallax, no shadows and no link to fog; an open pull request for r188 adds thickness
-and self-shadow, measured at 0.74 ms at 1080p with the sky filling the frame on an Apple M5. No WebGPU volumetric cloud
-library exists today: takram's is WebGL only. `@pmndrs/sky` (MIT, WebGPU, three r186) bakes a physically based sky
-only when it changes and puts volumetric clouds out of scope; it is the pmndrs first candidate for the **sky under the
-clouds**, compared in the ADR with `SkyMesh` and a painted dome ([`roadmap.md`](roadmap.md)).
+rim and a haze composite, but no parallax, no shadows and no link to fog. The open pull request for r188
+(`three-pr-35438`, head `c7348a4`, read 2026-11-10) adds thickness and self-shadow and bakes its noise once into a
+512² mipmapped texture with `rtt()`; it measured 0.742 ms at 1080p with the sky filling the frame on an Apple M5
+(0.987 ms before). Three of its ideas are taken here: a **sinless lattice hash wrapped to the tile period** so the
+baked texture tiles and every GPU produces the same clouds, an **explicit mip level from the pixel footprint** for
+every noise read, and a **curved shell** for the layer near the horizon. No WebGPU volumetric cloud library exists
+today: takram's is WebGL only. `@pmndrs/sky` (MIT, WebGPU, three r186) bakes a physically based sky only when it
+changes and puts volumetric clouds out of scope; it is the pmndrs first candidate for the **sky under the clouds**,
+compared in the ADR with `SkyMesh` and a painted dome ([`roadmap.md`](roadmap.md)).
+
+**The fog does not reach the clouds.** Both maps fog everything at `visibleDistance` 500 m. The cloud layer is at 1.5
+km and more, so fogging a cloud at its true distance (as `hillaire-2016` Eq. 21 does at planetary scale) would erase it
+on every ray. The original's own answer for the sky is the **fog bans**: fog-coloured bands over the lower part of the
+skybox whose heights follow the camera's depth in the fog volume (`sky-state.ts` `skyBans`, after `sky.cc:682-740`).
+The clouds use the same band profile as their horizon blend, so the clouds dissolve exactly where the painted sky does
+(see "Fog and the horizon").
 
 ## The ladder
 
-**Shared by every level:** one cloud description per map (a coverage and type map, the layer's base height and
-thickness, the wind), one **cloud shadow map** in sun space baked from it, one **sky cube** path, and the fog model
-([`fog.md`](fog.md)) applied to the clouds at their depth so the horizon matches the ground.
+**Shared by every level:** one cloud description per map (a coverage map, the layer's base height and thickness, the
+wind), one **cloud map** baked at load (density, thickness, sun optical depth, ambient), one **sky cube** path, one
+cloud shadow lookup, and the horizon blend through the fog bans.
 
 | Level  | Main view                                                                                                                                                                                                                                                                                                                                              | Sky cube (water reflection, GI probe misses)                                      | Cloud shadows on the terrain                                                      | Cost (proposal)                                    |
 | ------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | --------------------------------------------------------------------------------- | --------------------------------------------------------------------------------- | -------------------------------------------------- |
 | Off    | The map's painted skybox, as Classic                                                                                                                                                                                                                                                                                                                   | Skybox                                                                            | none                                                                              | 0                                                  |
-| Low    | **A baked 2.5D layer in world space**: each sky pixel intersects its ray with the cloud layer (a plane, or a thin shell for the horizon's curve) and reads 2 to 3 taps of a baked 1024x1024 cloud map; lit by Beer-Lambert on a **baked optical depth toward the sun**, a powder term and a two-lobe phase function; drifting by two-phase wind scroll | The same shader into a 64 to 128 cube, one face per frame, no per-frame filtering | The cloud map's sun channel, one tap in the terrain's sun light                   | a few taps per sky pixel; target 0.3 ms on a phone |
+| Low    | **A baked 2.5D layer in world space**: each sky pixel intersects its ray with the cloud layer (a plane, or a thin shell for the horizon's curve) and reads 2 to 3 taps of a baked 1024x1024 cloud map; lit by Beer-Lambert on a **baked optical depth toward the sun**, a powder term and a two-lobe phase function; drifting by two-phase wind scroll | The same shader into a 64 to 128 cube, one face per frame, no per-frame filtering | The cloud map, one tap in the sun term (after M-02)                               | a few taps per sky pixel; target 0.3 ms on a phone |
 | Medium | Low plus a short march (8 to 16 steps) through the layer's thickness for self-parallax and live self-shadow; a second high, thin layer; detail noise baked once                                                                                                                                                                                        | As Low                                                                            | As Low, softened                                                                  | 2 to 4 times Low per sky pixel                     |
-| High   | **A volumetric slab** (128³ and 32³ noise, the Horizon/Frostbite density model) raymarched into a 512 to 768 hemispherical sky map, **one slice per frame over 30 to 60 frames**, three maps in rotation (two scrolled and blended, one being rendered), with a mean-depth channel for parallax                                                        | Sampled from the same map                                                         | Baked by marching toward the sun through the same density; scrolled with the wind | about 0.1 ms for the slice, plus the composite     |
-| Ultra  | Per-pixel march at quarter resolution, one pixel in 16 updated per frame with reprojection, 64 to 128 view steps by distance, 6 light steps, 2 scattering octaves, blue-noise jitter                                                                                                                                                                   | Still the High map: per-pixel output never feeds the cube (it would flicker)      | As High, higher resolution                                                        | 1.5 to 2.5 ms at 1080p on a desktop GPU            |
+| High   | **A volumetric slab** (128³ and 32³ noise, the Horizon/Frostbite density model) raymarched into a 512 hemi-octahedral sky map, **one slice per frame over 32 frames**, three maps in rotation (two scrolled and blended, one being rendered), with a mean-depth channel for parallax                                                                   | Sampled from the same map                                                         | Baked by marching toward the sun through the same density; scrolled with the wind | about 0.1 ms for the slice, plus the composite     |
+| Ultra  | Per-pixel march at quarter resolution, one pixel in 16 updated per frame with reprojection, 64 to 128 view steps by distance, 6 light steps, 2 scattering octaves, interleaved-gradient jitter                                                                                                                                                         | Still the High map: per-pixel output never feeds the cube (it would flicker)      | As High, higher resolution                                                        | 1.5 to 2.5 ms at 1080p on a desktop GPU            |
 
 The costs are extrapolated from other hardware ([`research/clouds-sky.md`](research/clouds-sky.md), sections 3 to 5)
-and are measured by the first task before the levels are fixed. If the High map holds up from the artillery camera,
-Ultra may become a higher-resolution High rather than a per-pixel march; the task compares them on frames.
+and are measured by the first task of each level before the levels are fixed. If the High map holds up from the
+artillery camera, Ultra may become a higher-resolution High rather than a per-pixel march; that task compares them on
+frames.
 
 ### Why a world-space layer at Low, not a sky texture
 
-A panorama refreshed over many frames loses parallax when the camera moves: a cloud 1,500 m up shifts by about 11
-degrees overhead when the camera moves 300 m. The artillery camera moves that much between bots. A world-space layer
-has exact parallax for free (one ray-plane intersection per pixel) and needs no time slicing, so it is the better
-cheap level. The panorama is used at High, where the volumetric march is too expensive per pixel, with a mean-depth
-channel to re-project and a re-centre when the camera moves far.
+A panorama refreshed over many frames loses parallax when the camera moves: a cloud 1,500 m up shifts by 11.3 degrees
+overhead when the camera moves 300 m (`parallaxAngle`, below; run under Bun). The artillery camera moves that much
+between bots. A world-space layer has exact parallax for free (one ray-shell intersection per pixel) and needs no time
+slicing, so it is the better cheap level. The panorama is used at High, where the volumetric march is too expensive
+per pixel, with a mean-depth channel to re-project and a re-centre when the camera moves far.
 
-### Lighting formulas
+## Conventions
 
-| Term                               | Formula                                                                                                          | Source                                      |
-| ---------------------------------- | ---------------------------------------------------------------------------------------------------------------- | ------------------------------------------- |
-| Extinction                         | `T = exp( -d )`, `d` the optical depth; cumulus extinction 0.05 to 0.12 per metre                                | `hillaire-2016`                             |
-| Step integration                   | `L += T x S x ( 1 - exp( -sigma Ds ) ) / sigma`, then `T *= exp( -sigma Ds )`, as the fog volume                 | `hillaire-2016` Eq. 17                      |
-| Phase                              | Two Henyey-Greenstein lobes, `mix( p( g0 ), p( g1 ), w )` with `g0` 0.7, `g1` -0.2, `w` 0.5                      | `hillaire-2016` Eq. 18, `takram-clouds-src` |
-| Multiple scattering                | `sum over i of b^i x L x p( c^i g ) x exp( -a^i d )`, `a = b = c = 1/2`, 2 octaves for games                     | `wrenninge-2013`, `ue-volcloud-docs`        |
-| Powder (dark edges toward the sun) | `1 - 0.8 exp( -150 sigma )` or the `SkyMesh` form                                                                | `takram-clouds-src`, `three-skymesh-src`    |
-| Ambient                            | Sky irradiance times a gradient from the cloud's base to its top                                                 | `hillaire-2016`                             |
-| Fog on clouds                      | Fog applied once at the transmittance-weighted mean depth of the cloud                                           | `hillaire-2016` Eq. 21                      |
-| Low's sun term                     | The optical depth toward the sun, baked per texel once per match by marching the density along the sun direction | Built from `unity-cloudlayer-12` (proposal) |
+| Item             | Rule                                                                                                                                                                                                                                                                                                        |
+| ---------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Axes             | Scene axes, y up. A Torque vector `(x, y, z)` is `(x, z, -y)` in the scene (`match-engine.ts` `toScene`). The wind's scene XZ is `(windVelocity.x, -windVelocity.y)`                                                                                                                                        |
+| Sun              | The **toward-sun** unit vector is `normalize( -d.x, -d.z, d.y )` of the Torque travel direction `d` (`scene-lighting.ts:162-167`; `d` from `sunDirectionFromAngles`, `world-environment.ts:53`)                                                                                                             |
+| Units            | Metres and seconds. Heights are above scene `y = 0`                                                                                                                                                                                                                                                         |
+| Cloud map space  | Tile coordinates `( u, v ) = hit.xz / tileMetres + windOffset`, wrapped. One tile is `tileMetres` (8,192 m by default: 8 m per texel at 1024²); the map repeats                                                                                                                                             |
+| Storage          | Every compute output is `rgba16float` (or `rgba8unorm`) **write-only**; the next step samples it as an ordinary texture; never read-write storage ([`compute-and-threads.md`](compute-and-threads.md))                                                                                                      |
+| Dispatch         | 2D jobs use `[8, 8]` workgroups and `compute( [ ceil( W / 8 ), ceil( H / 8 ) ], [ 8, 8 ] )`, with the guard at the top of the shader (array dispatch has no generated bounds check); 3D jobs use `[4, 4, 4]`                                                                                                |
+| Texture reads    | Inside `If`, `Loop` or compute, every sample takes an explicit level: `texture( map, uv ).level( lod )`. WGSL's implicit `textureSample` is fragment-only and needs uniform control flow (`WGSLNodeBuilder.js:377-400` emits it only for `shaderStage === 'fragment'`)                                      |
+| Names            | Every compute node and pass is named with `setName( 'clouds: ...' )`, so the Inspector's timestamp rows read as the feature                                                                                                                                                                                 |
+| Allocation       | Storage, nodes and meshes are created once per match (or once per level change) and disposed by the feature; nothing per frame. Per-frame values go through `uniform( ... ).onFrameUpdate( ... )` or CPU writes to existing uniforms                                                                        |
+| Debug and preset | The whole module loads by `await import()` behind `DEBUG_BUILD` until the settings screen ships it; it builds nothing unless the preset is Modern **and** `clouds.enabled` is on. Classic never builds any of it, and its skybox, bans and draw order are untouched (the tone and grade pattern, `78f8de1`) |
 
-### Cloud shadows
+### Files a code task creates
 
-A 512x512 sun-space map over the play area (about 8 m per texel over 4 km; clouds are soft), scrolled with the wind,
-multiplied into the sun's light on the terrain and props. The fog volume reads it too, so shafts appear under cloud
-gaps. The three.js hook is the sun light's colour node; that a world-position-dependent colour node is evaluated per
-fragment there is unverified and is the first thing the task checks.
+| File                                               | Holds                                                                                         |
+| -------------------------------------------------- | --------------------------------------------------------------------------------------------- |
+| `apps/game/src/renderer/features/clouds-params.ts` | The `clouds` lever group and `cloudsParams` (pure data; allowed in production)                |
+| `apps/game/src/renderer/features/clouds-math.ts`   | The pure functions below (hash, noise, bake reference, intersections, phase, wind)            |
+| `apps/game/src/renderer/features/clouds-nodes.ts`  | TSL helpers mirroring `clouds-math.ts` (hash, noise, phase, shell)                            |
+| `apps/game/src/renderer/features/clouds-bake.ts`   | The cloud map bake (compute) and its storage                                                  |
+| `apps/game/src/renderer/features/clouds-layer.ts`  | The dome mesh and the Low and Medium materials; `createClouds( ... )` with `sync` / `dispose` |
+| `apps/game/src/renderer/features/clouds-*.test.ts` | Bun tests beside each                                                                         |
+| Shared, small insertions                           | `match-engine.ts` (import, `sync` before `pipeline.render()`, `dispose`), `debug/levers.ts`   |
 
-### Levers
+## Shared parts
 
-`clouds.coverage`, `clouds.type`, `clouds.base`, `clouds.thickness`, `clouds.density`, `clouds.wind` (from the
-mission), `clouds.phaseG0`, `clouds.phaseG1`, `clouds.octaves`, `clouds.shadowStrength`; the level's technique,
-resolution and step counts. Coverage, density and colours are look values per map.
+### 1. The cloud description
+
+One record per map, built at match start from the mission and the levers. The levers carry the look values; the
+mission carries the facts (wind, sun, fog colour).
+
+```ts
+/** Everything the bake and the draw read; rebuilt when a shape lever changes. */
+export type CloudDescription = {
+  /** Tile coordinates per second, scene XZ, from `windVelocity` times `clouds.windScale` over `tileMetres`. */
+  readonly wind: readonly [number, number];
+  /** Unit vector toward the sun, scene axes. */
+  readonly toSun: readonly [number, number, number];
+  /** `fogColor` of the mission's `Sky`, linear working space (`fogColor()` of `sky.ts`). */
+  readonly fogColour: readonly [number, number, number];
+  /** `Sun.color` and `Sun.ambient` of the mission, linear. */
+  readonly sunColour: readonly [number, number, number];
+  readonly ambientColour: readonly [number, number, number];
+  /** Metres per map tile. */
+  readonly tileMetres: number;
+};
+
+/** The wind in tile units per second, scene XZ, from the Torque `windVelocity` (m/s). */
+export const windInTiles = (
+  windVelocity: readonly [number, number, number],
+  windScale: number,
+  tileMetres: number
+) =>
+  [
+    (windVelocity[0] * windScale) / tileMetres,
+    (-windVelocity[1] * windScale) / tileMetres
+  ] as const;
+```
+
+### 2. The lever group
+
+Pure data like `tone-params.ts`; bound in `apps/game/src/debug/levers.ts` with one `cell( cloudsParams, key )` per
+lever, and listed in `docs/architecture/levers.md` when the code lands. `clouds.level` lists all four levels so the
+URL and the panel are stable; a level not yet built is refused by `sync` with a warning and the previous level stays.
+
+```ts
+// apps/game/src/renderer/features/clouds-params.ts (reference; the values are look values, not the original's)
+import { defineLevers } from '@botzin/levers/schema';
+
+/** The levels of the Clouds setting, in ladder order. */
+export const CLOUD_LEVELS = ['low', 'medium', 'high', 'ultra'] as const;
+
+/** The levels the code has built; `sync` refuses the others. Grows as each level's task lands. */
+export const BUILT_CLOUD_LEVELS: ReadonlySet<(typeof CLOUD_LEVELS)[number]> =
+  new Set(['low']);
+
+/** The clouds group: Modern only, off by default; shape levers re-bake the map, the rest are live uniforms. */
+export const cloudsLevers = defineLevers(
+  'clouds',
+  {
+    ambientGain: {
+      cite: 'sky light on the cloud, times the mission fog colour; look value',
+      number: [0.7, 0, 2, 0.01]
+    },
+    base: {
+      cite: 'layer base height, metres above y = 0; cumulus bases 0.5 to 2 km; look value',
+      number: [1500, 300, 4000, 10]
+    },
+    coverage: {
+      cite: 'Schneider 2015 remap threshold of the density field (0.45 covers about 27% of texels); re-bakes',
+      number: [0.45, 0, 1, 0.01]
+    },
+    density: {
+      cite: 'extinction = density x 0.01 per metre; cumulus is 5 to 12 (hillaire-2016), 1 reads softer',
+      number: [1, 0.1, 12, 0.05]
+    },
+    enabled: {
+      cite: 'off by default; Modern preset only, Classic never builds the module',
+      flag: false
+    },
+    evolvePeriod: {
+      cite: 'seconds of one two-phase evolution cycle (vlachos-2010 two-phase blend)',
+      number: [120, 10, 600, 1]
+    },
+    level: {
+      cite: 'docs/modern-rendering/clouds.md ladder; unbuilt levels are refused',
+      options: CLOUD_LEVELS,
+      value: 'low'
+    },
+    phaseG0: {
+      cite: 'forward Henyey-Greenstein lobe (takram default 0.7)',
+      number: [0.7, 0, 0.95, 0.01]
+    },
+    phaseG1: {
+      cite: 'backward lobe (takram default -0.2)',
+      number: [-0.2, -0.9, 0, 0.01]
+    },
+    phaseMix: {
+      cite: 'weight of the backward lobe (takram default 0.5)',
+      number: [0.5, 0, 1, 0.01]
+    },
+    shadowStrength: {
+      cite: 'how much of the sun term a cloud removes on the ground (after M-02)',
+      number: [0.6, 0, 1, 0.01]
+    },
+    skyAffect: {
+      cite: 'fog-band blend over the clouds at the horizon (fog.md, godot-env fog_sky_affect)',
+      number: [1, 0, 1, 0.01]
+    },
+    steps: {
+      cite: 'Medium: view steps through the slab (clouds.md, 8 to 16)',
+      number: [12, 8, 16, 1]
+    },
+    sunGain: {
+      cite: 'sun light on the cloud, times the mission Sun.color; look value',
+      number: [1.6, 0, 4, 0.01]
+    },
+    thickness: {
+      cite: 'layer thickness at full column, metres; re-bakes',
+      number: [600, 50, 2000, 10]
+    },
+    windScale: {
+      cite: 'multiplier on the mission Sky.windVelocity (m/s)',
+      number: [1, 0, 20, 0.1]
+    }
+  },
+  {
+    scope: 'presentation',
+    source: 'apps/game/src/renderer/features/clouds-params.ts'
+  }
+);
+
+/** The live values the clouds read each frame; the lever group writes into it (debug builds). */
+export const cloudsParams: {
+  -readonly [
+    K in keyof typeof cloudsLevers.defaults
+  ]: (typeof cloudsLevers.defaults)[K];
+} = { ...cloudsLevers.defaults };
+
+/** The levers whose change re-bakes the cloud map (one compute dispatch, not a graph rebuild). */
+export const SHAPE_LEVERS = ['coverage', 'thickness', 'density'] as const;
+```
+
+### 3. The cloud map
+
+**What it holds.** One 1024² `rgba16float` texture, repeat-wrapped, linear-filtered with mips:
+
+| Channel | Meaning                                                                                                  | Range         |
+| ------- | -------------------------------------------------------------------------------------------------------- | ------------- |
+| R       | Density of the column (0 empty, 1 full)                                                                  | 0 to 1        |
+| G       | Column thickness as a fraction of `clouds.thickness` (`sqrt( R )`: denser columns are taller)            | 0 to 1        |
+| B       | **Optical depth toward the sun** from the middle of the column (marched once, below)                     | 0 to about 30 |
+| A       | **Ambient term**: transmittance up through the column above the middle (sky light reaching the interior) | 0 to 1        |
+
+**The density field.** A tiling fractal sum of 2D gradient noise: 5 octaves from 4 cells per tile, each octave twice
+the cells and half the amplitude, so every octave has an integer period and the sum tiles exactly (no octave
+rotation, which `three-pr-35438` uses and which breaks tiling). A second, 2-cell field varies the coverage across the
+tile so the sky has banks and gaps (the "weather" of `schneider-2015`, `three-pr-35438`). Coverage is applied with the
+Schneider remap `remap( field, 1 - coverage, 1, 0, 1 )` (`schneider-2015`).
+
+The lattice hash is **pcg3d** (`jarzynski-2020`, p. 32): integer multiply-add rounds on three 32-bit lanes, on the
+Pareto frontier of quality and speed for multi-dimensional input. It is exact on both sides: WGSL `u32` arithmetic
+wraps like `Math.imul( ... ) >>> 0`, and the top 24 bits convert to `f32` without rounding. The test can therefore hold
+the GPU's R and G to the CPU within half-float rounding, not just "looks alike". The `three-pr-35438` float hash
+(`fract( dot( ... ) )`) is the fallback if a device miscompiles integer multiplies (none known).
+
+**The sun optical depth (B).** For each texel, start in the middle of the column (`height = G x thickness / 2` above
+the base) and march toward the sun until the ray rises above the thickest possible column. Each step reads the column
+under the ray and counts `sigma x R x ds` while the ray is below that column's top. A hard in/out test converged slowly
+(0.47 at 8 steps, 0.38 at 128 on the same texel); a soft edge one twentieth of the layer deep converges within 2%
+from 8 steps (0.353, 0.358, 0.351, 0.352 at 8, 16, 32, 128 steps; `work/t-201/reference/check.ts`). The bake uses 32
+steps. At world_1's sun (elevation 25°) and a 600 m layer, the march covers about 640 m horizontally; at iceland's 15°
+about 1,100 m: 80 to 140 texels, so each step reads a different texel and the bilinear sampler is the right reader.
+
+**The ambient term (A).** `exp( -sigma x R x ( G x thickness - height ) )`: the sky light reaching the middle of the
+column from above. It darkens thick bases, the cue `hillaire-2016` gets from its height gradient and `three-pr-35438`
+from its "overhead depth".
+
+**When it runs.** Once at match start (compiled with `renderer.compileComputeAsync` during loading, not on the first
+frame), and again when a `SHAPE_LEVERS` lever or the level changes. Two dispatches, because one step may not read what
+it writes: `clouds: bake shape` writes R and G into a scratch map; `clouds: bake sun` samples the scratch map and
+writes R, G, B and A into the cloud map. The scratch map is kept for re-bakes (sizes never change, ADR 0017 item 8).
+
+#### CPU reference (run under Bun; the test copies these into `clouds-math.ts`)
+
+```ts
+/** pcg3d, Jarzynski and Olano, JCGT 9(3) 2020, p. 32: u32 wrap-around arithmetic, as WGSL `u32` does. */
+export const pcg3d = (x: number, y: number, z: number) => {
+  let a = (Math.imul(x >>> 0, 1_664_525) + 1_013_904_223) >>> 0;
+  let b = (Math.imul(y >>> 0, 1_664_525) + 1_013_904_223) >>> 0;
+  let c = (Math.imul(z >>> 0, 1_664_525) + 1_013_904_223) >>> 0;
+
+  a = (a + Math.imul(b, c)) >>> 0;
+  b = (b + Math.imul(c, a)) >>> 0;
+  c = (c + Math.imul(a, b)) >>> 0;
+  a = (a ^ (a >>> 16)) >>> 0;
+  b = (b ^ (b >>> 16)) >>> 0;
+  c = (c ^ (c >>> 16)) >>> 0;
+  a = (a + Math.imul(b, c)) >>> 0;
+  b = (b + Math.imul(c, a)) >>> 0;
+  c = (c + Math.imul(a, b)) >>> 0;
+
+  return [a, b, c] as const;
+};
+
+/** A u32 to [-1, 1) using its top 24 bits, exact in f32 on both sides. */
+const signedUnit = (h: number) => (h >>> 8) / 8_388_608 - 1;
+
+/** Euclidean modulo (WGSL `%` truncates toward zero; the shader uses the same two-step form). */
+const wrap = (value: number, period: number) =>
+  ((value % period) + period) % period;
+
+/** The lattice gradient at integer cell (i, j) of a grid that repeats every `period` cells. */
+export const gradient = (
+  i: number,
+  j: number,
+  period: number,
+  seed: number
+) => {
+  const [hx, hy] = pcg3d(wrap(i, period), wrap(j, period), seed);
+
+  return [signedUnit(hx), signedUnit(hy)] as const;
+};
+
+/** Quintic fade, 6t^5 - 15t^4 + 10t^3. */
+const fade = (t: number) => t * t * t * (t * (t * 6 - 15) + 10);
+
+/** 2D gradient noise with period `period` cells, about [-1, 1]. */
+export const tilingNoise = (
+  x: number,
+  y: number,
+  period: number,
+  seed: number
+) => {
+  const i = Math.floor(x);
+  const j = Math.floor(y);
+  const fx = x - i;
+  const fy = y - j;
+  /** One corner's contribution. */
+  const corner = (di: number, dj: number) => {
+    const [gx, gy] = gradient(i + di, j + dj, period, seed);
+
+    return gx * (fx - di) + gy * (fy - dj);
+  };
+  const u = fade(fx);
+  const v = fade(fy);
+  const bottom = corner(0, 0) + (corner(1, 0) - corner(0, 0)) * u;
+  const top = corner(0, 1) + (corner(1, 1) - corner(0, 1)) * u;
+
+  return bottom + (top - bottom) * v;
+};
+
+/** The bake's shape constants; `coverage` is the lever, the rest are fixed per build. */
+export type CloudShape = {
+  readonly coverage: number;
+  /** Noise cells across one tile at the first octave (4). */
+  readonly cells: number;
+  /** Octaves (5); frequency doubles, amplitude halves. */
+  readonly octaves: number;
+  /** Cells across the tile of the coverage field (2). */
+  readonly weatherCells: number;
+  readonly seed: number;
+};
+
+/** Schneider 2015's remap: [a, b] to [c, d], unclamped. */
+const remap = (x: number, a: number, b: number, c: number, d: number) =>
+  c + ((x - a) / (b - a)) * (d - c);
+
+/** Clamps to [0, 1]. */
+const saturate = (x: number) => Math.min(1, Math.max(0, x));
+
+/** Density (R) and thickness fraction (G) at tile coordinates (u, v). */
+export const cloudColumn = (u: number, v: number, shape: CloudShape) => {
+  let sum = 0;
+  let amplitude = 0.5;
+  let norm = 0;
+
+  for (let octave = 0; octave < shape.octaves; octave += 1) {
+    const cells = shape.cells * 2 ** octave;
+
+    sum +=
+      amplitude * tilingNoise(u * cells, v * cells, cells, shape.seed + octave);
+    norm += amplitude;
+    amplitude *= 0.5;
+  }
+
+  const field = 0.5 + 0.5 * (sum / norm) * 1.6;
+  const weather =
+    0.5 +
+    0.5 *
+      tilingNoise(
+        u * shape.weatherCells,
+        v * shape.weatherCells,
+        shape.weatherCells,
+        shape.seed + 97
+      );
+  const local = saturate(shape.coverage + (weather - 0.5) * 0.5);
+  const density = saturate(remap(field, 1 - local, 1, 0, 1));
+
+  return { density, thickness: Math.sqrt(density) };
+};
+
+/** A square RGBA float map, row-major, tiling. */
+export type CloudMap = { readonly size: number; readonly data: Float32Array };
+
+/** Bilinear, wrapped read of one channel at (u, v); texel centres at (i + 0.5) / size, as the GPU sampler. */
+export const sampleChannel = (
+  map: CloudMap,
+  u: number,
+  v: number,
+  channel: number
+) => {
+  const x = u * map.size - 0.5;
+  const y = v * map.size - 0.5;
+  const x0 = Math.floor(x);
+  const y0 = Math.floor(y);
+  const tx = x - x0;
+  const ty = y - y0;
+  /** One wrapped texel. */
+  const at = (i: number, j: number) =>
+    map.data[
+      (wrap(j, map.size) * map.size + wrap(i, map.size)) * 4 + channel
+    ] ?? 0;
+  const bottom = at(x0, y0) + (at(x0 + 1, y0) - at(x0, y0)) * tx;
+  const top = at(x0, y0 + 1) + (at(x0 + 1, y0 + 1) - at(x0, y0 + 1)) * tx;
+
+  return bottom + (top - bottom) * ty;
+};
+
+/** What the sun bake needs. */
+export type SunBake = {
+  readonly tileMetres: number;
+  /** `clouds.thickness`, metres. */
+  readonly thicknessMetres: number;
+  /** Extinction per metre at density 1: `clouds.density` x 0.01. */
+  readonly sigma: number;
+  /** Unit vector toward the sun, scene axes, y > 0. */
+  readonly toSun: readonly [number, number, number];
+  /** 32 in the bake. */
+  readonly steps: number;
+};
+
+/** B and A of one texel: the optical depth toward the sun and the ambient transmittance. */
+export const sunOpticalDepth = (
+  map: CloudMap,
+  u: number,
+  v: number,
+  bake: SunBake
+) => {
+  const [lx, ly, lz] = bake.toSun;
+  const horizontal = Math.hypot(lx, lz);
+  const dirU = horizontal > 0 ? lx / horizontal : 0;
+  const dirV = horizontal > 0 ? lz / horizontal : 0;
+  const start = sampleChannel(map, u, v, 1) * bake.thicknessMetres * 0.5;
+  // The ray leaves the layer when it rises above the thickest column.
+  const pathLength = (bake.thicknessMetres - start) / ly;
+  const ds = pathLength / bake.steps;
+  let depth = 0;
+
+  for (let step = 0; step < bake.steps; step += 1) {
+    const s = (step + 0.5) * ds;
+    const height = start + s * ly;
+    const metres = s * horizontal;
+    const su = u + (dirU * metres) / bake.tileMetres;
+    const sv = v + (dirV * metres) / bake.tileMetres;
+    const top = sampleChannel(map, su, sv, 1) * bake.thicknessMetres;
+    // A soft edge one twentieth of the layer deep: a hard in/out test converges slowly with the step count.
+    const inside = saturate((top - height) / (0.05 * bake.thicknessMetres));
+
+    depth += bake.sigma * sampleChannel(map, su, sv, 0) * inside * ds;
+  }
+
+  const above = Math.max(
+    0,
+    sampleChannel(map, u, v, 1) * bake.thicknessMetres - start
+  );
+  const ambient = Math.exp(-bake.sigma * sampleChannel(map, u, v, 0) * above);
+
+  return { ambient, depth };
+};
+```
+
+Numbers from `work/t-201/reference/check.ts` (Bun, 2026-11-10): the noise and the column tile to 1.7e-15 across a
+period; a 64² CPU bake takes about 9 ms; on a uniform slab (R = G = 1, 600 m, sigma 0.01, elevation 25°) B is 6.766
+against the closed form with the soft edge, `sigma x ( T / 2 - 0.025 T ) / sin( e )` = 6.744 (0.3%), and A equals
+`exp( -3 )` exactly.
+
+#### Compute sketch (reference sketch, not run)
+
+```ts
+// clouds-nodes.ts and clouds-bake.ts, against three r186 (`three/tsl`, `three/webgpu`).
+import {
+  float,
+  Fn,
+  globalId,
+  If,
+  int,
+  ivec2,
+  Loop,
+  Return,
+  sqrt,
+  texture,
+  textureStore,
+  uint,
+  uniform,
+  uvec3,
+  vec2,
+  vec4
+} from 'three/tsl';
+import {
+  HalfFloatType,
+  LinearFilter,
+  LinearMipmapLinearFilter,
+  RepeatWrapping,
+  StorageTexture,
+  type WebGPURenderer
+} from 'three/webgpu';
+
+const SIZE = 1024;
+const GROUP = 8;
+
+/** pcg3d on three u32 lanes (jarzynski-2020); scalar lanes, as MaterialXNoise.js writes its u32 hash. */
+export const pcg3dNode = Fn(([x, y, z]) => {
+  const a = uint(x).mul(uint(1_664_525)).add(uint(1_013_904_223)).toVar();
+  const b = uint(y).mul(uint(1_664_525)).add(uint(1_013_904_223)).toVar();
+  const c = uint(z).mul(uint(1_664_525)).add(uint(1_013_904_223)).toVar();
+
+  a.addAssign(b.mul(c));
+  b.addAssign(c.mul(a));
+  c.addAssign(a.mul(b));
+  a.bitXorAssign(a.shiftRight(uint(16)));
+  b.bitXorAssign(b.shiftRight(uint(16)));
+  c.bitXorAssign(c.shiftRight(uint(16)));
+  a.addAssign(b.mul(c));
+  b.addAssign(c.mul(a));
+  c.addAssign(a.mul(b));
+
+  return uvec3(a, b, c);
+}).setLayout({
+  inputs: [
+    { name: 'x', type: 'uint' },
+    { name: 'y', type: 'uint' },
+    { name: 'z', type: 'uint' }
+  ],
+  name: 'cloudsPcg3d',
+  type: 'uvec3'
+});
+
+/** Top 24 bits to [-1, 1), as `signedUnit`. */
+const signedUnit = (h) =>
+  float(h.shiftRight(uint(8)))
+    .div(8_388_608)
+    .sub(1);
+
+/** Euclidean modulo on i32, as `wrap`. */
+const wrapInt = (i, period: number) =>
+  i.mod(int(period)).add(int(period)).mod(int(period));
+
+/** One octave of tiling gradient noise; `period` and `seed` are build-time numbers (one WGSL function each). */
+export const tilingNoiseNode = (p, period: number, seed: number) => {
+  const i = int(p.x.floor()).toVar();
+  const j = int(p.y.floor()).toVar();
+  const f = p.fract().toVar();
+  const u = f
+    .mul(f)
+    .mul(f)
+    .mul(f.mul(f.mul(6).sub(15)).add(10));
+  /** One corner. */
+  const corner = (di: number, dj: number) => {
+    const h = pcg3dNode(
+      uint(wrapInt(i.add(di), period)),
+      uint(wrapInt(j.add(dj), period)),
+      uint(seed)
+    );
+
+    return vec2(signedUnit(h.x), signedUnit(h.y)).dot(f.sub(vec2(di, dj)));
+  };
+  const bottom = corner(0, 0).mix(corner(1, 0), u.x);
+  const top = corner(0, 1).mix(corner(1, 1), u.x);
+
+  return bottom.mix(top, u.y);
+};
+
+/** The two maps, created once per match; mips so far taps and the shadow lookup can blur by level. */
+const createMap = () => {
+  const map = new StorageTexture(SIZE, SIZE);
+
+  map.type = HalfFloatType; // rgba16float: write-only storage and filtered sampling are core
+  map.wrapS = RepeatWrapping;
+  map.wrapT = RepeatWrapping;
+  map.magFilter = LinearFilter;
+  // `mipmapsAutoUpdate` (default true) regenerates the chain when a stored texture is next sampled
+  // (Bindings.js:453-466); the mipmapped filter is what asks for the chain (Textures.needsMipmaps).
+  map.minFilter = LinearMipmapLinearFilter;
+
+  return map;
+};
+
+export const createCloudBake = (shape: {
+  readonly cells: number;
+  readonly octaves: number;
+  readonly seed: number;
+  readonly weatherCells: number;
+}) => {
+  const scratch = createMap();
+  const cloudMap = createMap();
+  const coverage = uniform(0.45);
+  const thickness = uniform(600);
+  const sigma = uniform(0.01);
+  const toSun = uniform(new Vector3(0, 1, 0));
+  const tileMetres = uniform(8192);
+
+  const shapePass = Fn(() => {
+    const cell = ivec2(globalId.xy);
+
+    // An array dispatch has no generated bounds check (compute-and-threads.md).
+    If(cell.x.greaterThanEqual(SIZE).or(cell.y.greaterThanEqual(SIZE)), () => {
+      Return();
+    });
+
+    const uv = vec2(cell).add(0.5).div(SIZE);
+    let sum = float(0);
+    let norm = 0;
+
+    // Octaves unrolled in JavaScript: each has its own period, a build-time constant.
+    for (let octave = 0; octave < shape.octaves; octave += 1) {
+      const cells = shape.cells * 2 ** octave;
+      const amplitude = 0.5 ** (octave + 1);
+
+      sum = sum.add(
+        tilingNoiseNode(uv.mul(cells), cells, shape.seed + octave).mul(
+          amplitude
+        )
+      );
+      norm += amplitude;
+    }
+
+    const field = sum.div(norm).mul(0.8).add(0.5);
+    const weather = tilingNoiseNode(
+      uv.mul(shape.weatherCells),
+      shape.weatherCells,
+      shape.seed + 97
+    )
+      .mul(0.5)
+      .add(0.5);
+    const local = coverage.add(weather.sub(0.5).mul(0.5)).saturate();
+    const density = field
+      .sub(float(1).sub(local))
+      .div(local.max(1e-4))
+      .saturate();
+
+    textureStore(
+      scratch,
+      cell,
+      vec4(density, sqrt(density), 0, 0)
+    ).toWriteOnly();
+  })()
+    .compute([SIZE / GROUP, SIZE / GROUP], [GROUP, GROUP])
+    .setName('clouds: bake shape');
+
+  const sunPass = Fn(() => {
+    const cell = ivec2(globalId.xy);
+
+    If(cell.x.greaterThanEqual(SIZE).or(cell.y.greaterThanEqual(SIZE)), () => {
+      Return();
+    });
+
+    const uv = vec2(cell).add(0.5).div(SIZE);
+    // Explicit level 0: compute has no implicit derivatives.
+    const here = texture(scratch, uv).level(0);
+    const horizontal = toSun.xz.length();
+    const along = toSun.xz.div(horizontal.max(1e-6)).div(tileMetres);
+    const start = here.g.mul(thickness).mul(0.5);
+    const ds = thickness.sub(start).div(toSun.y).div(32);
+    const depth = float(0).toVar();
+
+    Loop(32, ({ i }) => {
+      const s = float(i).add(0.5).mul(ds);
+      const column = texture(
+        scratch,
+        uv.add(along.mul(s.mul(horizontal)))
+      ).level(0);
+      const inside = column.g
+        .mul(thickness)
+        .sub(start.add(s.mul(toSun.y)))
+        .div(thickness.mul(0.05))
+        .saturate();
+
+      depth.addAssign(sigma.mul(column.r).mul(inside).mul(ds));
+    });
+
+    const above = here.g.mul(thickness).sub(start).max(0);
+    const ambient = sigma.mul(here.r).mul(above).negate().exp();
+
+    textureStore(
+      cloudMap,
+      cell,
+      vec4(here.r, here.g, depth, ambient)
+    ).toWriteOnly();
+  })()
+    .compute([SIZE / GROUP, SIZE / GROUP], [GROUP, GROUP])
+    .setName('clouds: bake sun');
+
+  return {
+    cloudMap,
+    dispose: () => {
+      shapePass.dispose();
+      sunPass.dispose();
+      scratch.dispose();
+      cloudMap.dispose();
+    },
+    /** Re-bakes with the current levers: two dispatches in one compute pass. */
+    run: (
+      renderer: WebGPURenderer,
+      values: { coverage: number; density: number; thickness: number }
+    ) => {
+      coverage.value = values.coverage;
+      sigma.value = values.density * 0.01;
+      thickness.value = values.thickness;
+      renderer.compute([shapePass, sunPass]);
+    },
+    tileMetres,
+    toSun
+  };
+};
+```
+
+What the sketch leaves to the task: the `Vector3` import, TSL typings (`Fn` parameters are untyped in the sketch),
+and checking that a `Loop` with a constant count and `texture( ... ).level( 0 )` inside compiles to
+`textureSampleLevel` in compute (`WGSLNodeBuilder.js:1070-1092` is the level path).
+
+### 4. Lighting
+
+Symbols as `research/clouds-sky.md` section 6: `sigma` extinction per metre, `d` optical depth, `cos theta = v . l`
+with `v` the view direction and `l` toward the sun.
+
+| Term                               | Formula                                                                                                 | Source                                      |
+| ---------------------------------- | ------------------------------------------------------------------------------------------------------- | ------------------------------------------- |
+| Extinction                         | `T = exp( -d )`, `d` the optical depth; cumulus extinction 0.05 to 0.12 per metre                       | `hillaire-2016`                             |
+| Step integration                   | `L += T x S x ( 1 - exp( -sigma Ds ) ) / sigma`, then `T *= exp( -sigma Ds )`, as the fog volume        | `hillaire-2016` Eq. 17                      |
+| Phase                              | Two Henyey-Greenstein lobes, `mix( p( g0 ), p( g1 ), w )` with `g0` 0.7, `g1` -0.2, `w` 0.5             | `hillaire-2016` Eq. 18, `takram-clouds-src` |
+| Multiple scattering                | `sum over i of b^i x L x p( c^i g ) x exp( -a^i d )`, `a = b = c = 1/2`, 2 octaves for games            | `wrenninge-2013`, `ue-volcloud-docs`        |
+| Powder (dark edges toward the sun) | `mix( 1 - 0.36 exp( -1.3 d_view ), 1, max( 0, cos theta ) )`: dark only when looking away from the sun  | `three-pr-35438` (`SkyMesh.js` PR head)     |
+| Ambient                            | `ambientColour x ambientGain x A`, A the baked transmittance up through the column                      | `hillaire-2016`, `three-pr-35438`           |
+| Fog on clouds                      | The fog bans' profile at the ray's height on the sky box, times `skyAffect` (see "Fog and the horizon") | `sky.cc:682-740`, `fog.md` "Sky"            |
+| Low's sun term                     | `sunColour x sunGain x sum over octaves ( b^i p( c^i g ) exp( -a^i B ) ) x powder`                      | Built from `unity-cloudlayer-12`            |
+
+The phase is normalised so an isotropic medium gives 1 (the textbook `1 / 4 pi` is dropped): the sky's colours are
+the painted skybox's display values, not radiance, so the cloud's brightness is a look value set by `sunGain`. With
+the defaults, the phase is 9.72 toward the sun, 0.59 at 90 degrees and 0.99 away from it; two octaves lift a 90-degree
+view through `d = 3` from 0.030 to 0.125 (`check.ts`), which is why Low keeps two.
+
+```ts
+/** Henyey-Greenstein, normalised so an isotropic medium gives 1. */
+export const henyeyGreenstein = (cosTheta: number, g: number) =>
+  (1 - g * g) / (1 + g * g - 2 * g * cosTheta) ** 1.5;
+
+/** Two lobes (hillaire-2016 Eq. 18). */
+export const dualLobe = (cosTheta: number, g0: number, g1: number, w: number) =>
+  henyeyGreenstein(cosTheta, g0) * (1 - w) + henyeyGreenstein(cosTheta, g1) * w;
+
+/** Sun light through optical depth `depth` with `octaves` octaves, a = b = c = 1/2 (wrenninge-2013). */
+export const sunScatter = (
+  depth: number,
+  cosTheta: number,
+  phase: { readonly g0: number; readonly g1: number; readonly w: number },
+  octaves: number
+) => {
+  let sum = 0;
+
+  for (let i = 0; i < octaves; i += 1) {
+    const k = 0.5 ** i;
+
+    sum +=
+      k *
+      dualLobe(cosTheta, phase.g0 * k, phase.g1 * k, phase.w) *
+      Math.exp(-k * depth);
+  }
+
+  return sum;
+};
+
+/** Energy-conserving step (hillaire-2016 Eq. 17); 8 and 64 steps agree to 5 digits on a constant medium. */
+export const integrateStep = (
+  state: { light: number; transmittance: number },
+  source: number,
+  sigma: number,
+  ds: number
+) => {
+  const s = Math.max(sigma, 1e-6);
+  const stepT = Math.exp(-s * ds);
+
+  state.light += state.transmittance * ((source - source * stepT) / s);
+  state.transmittance *= stepT;
+};
+```
+
+The TSL mirror (`clouds-nodes.ts`) is the same arithmetic on nodes; the half-precision rule of `three-pr-34058`
+applies: clamp `1 + g² - 2 g cos theta` to at least `1e-4` before the power, and clamp optical depths to 64 before
+`exp`.
+
+### 5. Wind and evolution
+
+The layer drifts with the wind: the tile offset grows by `wind x dt` and is **wrapped to `[0, 1)` on the CPU** each
+frame, so a long match never feeds a large number to a half-precision shader (`three-pr-34058`; `SkyMesh` feeds
+`time x cloudSpeed` unbounded). A wrapped offset is exact because the map tiles.
+
+Scrolling alone looks "pasted" (`hillaire-2016`). The shapes change over time with a **two-phase blend** (after the
+two-phase flow of `vlachos-2010`): two reads of the map, each with an extra jump offset that changes only while its
+weight is zero, cross-faded by triangle weights that always sum to 1. With `evolvePeriod` 120 s, each read's shapes
+live for 120 s and the blend never shows a jump. Blending two densities lowers contrast in the middle of the cycle;
+the shader re-sharpens the blended density with `smoothstep( 0.05, 0.6, R )`, a look choice to check on frames.
+
+```ts
+/** The wind offset after `seconds`, wrapped per axis. */
+export const windOffset = (
+  previous: readonly [number, number],
+  windTilesPerSecond: readonly [number, number],
+  seconds: number
+) =>
+  [
+    wrap(previous[0] + windTilesPerSecond[0] * seconds, 1),
+    wrap(previous[1] + windTilesPerSecond[1] * seconds, 1)
+  ] as const;
+
+/** Two-phase weights at `seconds`; a read's jump offset is a hash of its cycle number. */
+export const twoPhase = (seconds: number, period: number) => {
+  const phaseA = wrap(seconds / period, 1);
+  const weightA = 1 - Math.abs(2 * phaseA - 1);
+
+  return {
+    cycleA: Math.floor(seconds / period),
+    cycleB: Math.floor(seconds / period + 0.5),
+    weightA,
+    weightB: 1 - weightA
+  };
+};
+
+/** A cycle's jump offset in tile units, from the same hash as the bake. */
+export const jumpOffset = (cycle: number, lane: number) => {
+  const [hx, hy] = pcg3d(cycle >>> 0, lane, 0x51_ed);
+
+  return [(hx >>> 8) / 16_777_216, (hy >>> 8) / 16_777_216] as const;
+};
+```
+
+The time is the match's render clock (`clockSeconds` in `match-engine.ts`), so a capture with the manual clock is
+deterministic. Read A's weight is 0 at whole cycles, when its jump changes; read B's at half cycles.
+
+### 6. Fog and the horizon
+
+The bans of `sky-state.ts` (`skyBans( params, cameraZ )`, after `sky.cc:682-740`) give, each frame, two heights on
+the sky box (`lower`, `upper`, above the camera) and two alphas: the fog covers the box fully below `lower`, fades to
+`alphaLower` at `upper`, and to `alphaUpper` at the box's top (`sphereHeight`), as `skyBanMesh` builds it. A view
+direction `d` meets the box's side at height `h = d.y x half / max( |d.x|, |d.z| )` (`half` from `skyBox`). The
+clouds' fog is that profile at `h`:
+
+```ts
+/** The fog bans' alpha at height `h` on the sky box (sky-state.ts skyBanMesh profile). */
+export const banFog = (
+  h: number,
+  bans: {
+    readonly lower: number;
+    readonly upper: number;
+    readonly alphaLower: number;
+    readonly alphaUpper: number;
+  },
+  sphereHeight: number
+) => {
+  if (h <= bans.lower) return 1;
+  if (h <= bans.upper) {
+    const t = (h - bans.lower) / Math.max(bans.upper - bans.lower, 1e-6);
+
+    return 1 + (bans.alphaLower - 1) * t;
+  }
+
+  const t = Math.min(
+    1,
+    (h - bans.upper) / Math.max(sphereHeight - bans.upper, 1e-6)
+  );
+
+  return bans.alphaLower + (bans.alphaUpper - bans.alphaLower) * t;
+};
+```
+
+The cloud's colour is then `mix( cloud, fogColour, banFog( h ) x skyAffect )` and its alpha is kept, so a cloud
+behind the bans dissolves into the same colour the bans paint. The clouds `sync` calls `skyBans` with the camera's
+Torque height each frame (a pure function; no sky file changes) and writes four uniforms. When the Modern fog of M-05
+lands, its sky term replaces `banFog` with the fog model's sky evaluation (`fog.md`, "Sky"); `skyAffect` keeps its
+meaning.
+
+A second fade keeps the layer from aliasing at grazing angles: `alpha x smoothstep( 0, 0.03, d.y )`, the
+`horizonFade` of `SkyMesh` (`three-skymesh-src`).
+
+### 7. The draw: the cloud dome
+
+| Property | Value                                                                                                                                                                                                                                                     |
+| -------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Mesh     | One `SphereGeometry( 5000, 32, 16 )`, upper half used, positioned at the camera each frame (`mesh.position.copy( camera.position )`; one copy, no allocation). Radius under the camera's far plane (6,000, `match-engine.ts:595`) and beyond the 2 km map |
+| Material | `MeshBasicNodeMaterial`, `side: BackSide`, `fog: false`, `depthWrite: false`, `depthTest: true`, `transparent: true`, straight alpha blending; `outputNode` = `vec4( colour, alpha )`                                                                     |
+| Order    | Transparent list, `renderOrder` -900: after every opaque draw (so terrain and statics cover it by depth and **only sky pixels pay**), before the water and particles                                                                                      |
+| Scene    | Added to the match scene by `sync` when the preset is Modern and `clouds.enabled` is on; removed otherwise. The skybox, the bans and their `renderOrder` -1000 and -990 do not change                                                                     |
+| Ray      | `d = normalize( positionWorld - cameraPosition )` per fragment                                                                                                                                                                                            |
+
+Drawing after the opaque pass rather than with the skybox is the cost decision of this page: a dome drawn first with
+the depth test off (as the skybox is) runs the cloud shader on every pixel, terrain included; drawn after, the depth
+test rejects every pixel the terrain or a shape already covers. The bans then sit under the clouds, which is why the
+clouds carry the ban profile themselves (section 6).
+
+### 8. Cloud shadows
+
+**Low and Medium read the cloud map directly; no second map.** The ground point `p` sees the sun through the layer at
+`p + l x ( base + G x thickness / 2 - p.y ) / l.y`; the transmittance there is `exp( -sigma x R x G x thickness / l.y )`.
+The lookup reads the map at that point's tile coordinates (with the same wind offset and two-phase weights as the
+sky), at a mip level that gives about 32 m of blur, and the shadow term is
+`mix( 1, transmittance, shadowStrength )`. The offset from the point under the cloud is `height / tan( elevation )`
+along the sun's azimuth: 3,217 m at 1,500 m and 25° (world_1), 5,598 m at 15° (iceland) (`shadowOffset`, `check.ts`).
+That is longer than the map, which is fine because the field tiles: the shadow belongs to a cloud the player may not
+see, as in reality.
+
+**High and Ultra bake a 512² sun-space transmittance map** over the play area (`hillaire-2016`'s 2D transmittance
+texture): one compute pass marching the 3D density toward the sun from each texel's ground point, re-baked only when
+the shape changes and scrolled with the wind otherwise.
+
+**The hook, and why it waits for M-02.**
+
+| Lighting path                    | Where the sun term is                                                                                                                                                                                        | Hook                                                                                                                                                                                                                                                                                       |
+| -------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Terrain, baked (Classic, Modern) | Inside the baked lightmap: sun and ambient are one lumel value (`scene-lighting.ts:231-337`)                                                                                                                 | **None clean.** The sun share cannot be separated from a baked lumel                                                                                                                                                                                                                       |
+| DTS shapes                       | `sunColorNode`, a `uniform( Vector3 )` inside the port's own shape shading (`scene-lighting.ts:168-179`, `:216-222`)                                                                                         | A seam in `scene-lighting.ts`: multiply `sunColorNode` by a cloud-shadow node of `positionWorld`. Possible, but it would shadow shapes and not the ground under them                                                                                                                       |
+| Real-time sun (M-02, Modern)     | three.js `DirectionalLight` (`scene-lighting.ts:146`) through `AnalyticLightNode`, which takes `light.colorNode` when set (`AnalyticLightNode.js:54`) and keys the lights' cache on it (`LightsNode.js:161`) | `sun.colorNode = uniform( colour ).mul( cloudShadow( positionWorld ) )`, set before the light node is built. That `positionWorld` there is evaluated per fragment is `HYPOTHESIS` (the light colour feeds the lighting model in the fragment stage, `DirectionalLightNode.js:30`; not run) |
+
+So the cloud shadow lands with M-02, through the `colorNode` hook, and its first check is the hypothesis above. A
+stop-gap that darkens the baked terrain by `mix( 1, ambientShare, 1 - T )` was considered and rejected: it changes a
+Classic-owned material and approximates a term the lightmap does not separate.
+
+### 9. The sky cube feed
+
+The sky cube is a shared resource of the reflections and GI pages, created by M-08 (64 to 128 per face, half float,
+with mips; [`reflections.md`](reflections.md), "The sky cube"); nothing on Modern exposes one today. When it exists:
+
+1. The clouds keep a small `Scene` holding a second dome mesh with the same material (shared nodes, a second
+   `Mesh`, no new shader) and the skybox group's meshes by reference.
+2. Each frame, `sync` renders **one face**: `renderer.setRenderTarget( cube, face )` then
+   `renderer.render( cloudScene, cubeCamera.children[ face ] )`, the per-face form of `CubeCamera.update`
+   (`CubeCamera.js:178-240`), with `face = frame % 6`.
+3. A face is skipped when the wind offset has moved less than one cube texel since its last render (at 128 per face a
+   texel is about 0.7 degrees; at 7 m/s and 1.5 km a cloud crosses that in about 2.6 s), so a still sky costs nothing.
+4. No PMREM per frame (`pmndrs-sky` measured about 95% of a re-bake in PMREM); the mips are a box-filtered chain, as
+   `mipmapsAutoUpdate` gives.
+
+The cube draws Low's shader at every level (High and Ultra use the High map), never Ultra's per-pixel output.
+
+## Low
+
+**Algorithm, per sky pixel.**
+
+1. `d` = view direction. Discard when `d.y <= 0`.
+2. `t` = distance to the layer's base on the shell (below); `hit = cameraPosition + d x t`.
+3. Tile coordinates `uvA = hit.xz / tileMetres + wind + jumpA`, `uvB` likewise with `jumpB`.
+4. Mip level from the pixel's footprint on the layer: `lod = log2( t x pixelAngle / max( d.y, 0.05 ) / texelMetres )`,
+   `pixelAngle = 2 tan( fov / 2 ) / height` (the footprint rule of `three-pr-35438`).
+5. Two taps: `c = smoothstep-sharpened( wA x map( uvA, lod ) + wB x map( uvB, lod ) )` (RGBA: density, thickness,
+   sun depth, ambient). An optional third tap at four times the frequency and half the weight erodes the
+   edges (the "2 to 3 taps" of the ladder; a later lever if frames ask for it).
+6. View optical depth through the column, clamped: `dv = min( sigma x c.r x c.g x thickness / max( d.y, 0.08 ), 64 )`;
+   `alpha = ( 1 - exp( -dv ) ) x smoothstep( 0, 0.03, d.y )`.
+7. Light: `sun = sunColour x sunGain x sunScatter( c.b, d . l, phase, 2 ) x powder( dv, d . l )`,
+   `amb = ambientColour x ambientGain x c.a`.
+8. Fog: `colour = mix( sun + amb, fogColour, banFog( h( d ) ) x skyAffect )`.
+9. Output `vec4( colour, alpha )`, blended over the sky.
+
+**The shell.** A flat plane sends the layer to infinity at the horizon; a sphere around a planet centre below the map
+brings it down to the horizon. With the Earth's radius the two agree overhead (1,450.0 m both, eye at 50 m, base at
+1,500 m) and part at the horizon: 14,500 against 14,340 m at `d.y = 0.1`, 72,500 against 58,881 m at 0.02, and the
+plane's 290,000 m against the shell's 107,690 m at 0.005 (`check.ts`). The shell is used everywhere; the plane is the
+test's analytic case.
+
+```ts
+/** Distance along a unit ray from height `eyeY` to the flat layer at `layerY`. */
+export const rayPlane = (eyeY: number, dirY: number, layerY: number) =>
+  dirY > 0 && layerY > eyeY ? (layerY - eyeY) / dirY : Number.POSITIVE_INFINITY;
+
+/** The same layer as a sphere of radius `radius + layerY` around a centre `radius` below y = 0. */
+export const rayShell = (
+  eyeY: number,
+  dirY: number,
+  layerY: number,
+  radius: number
+) => {
+  const r0 = radius + eyeY;
+  const r1 = radius + layerY;
+  const b = r0 * dirY;
+  const disc = b * b - (r0 * r0 - r1 * r1);
+
+  return disc < 0 ? Number.POSITIVE_INFINITY : -b + Math.sqrt(disc);
+};
+
+/** Screen angle a feature moves when the camera moves from `a` to `b` (radians). */
+export const parallaxAngle = (
+  feature: readonly [number, number, number],
+  a: readonly [number, number, number],
+  b: readonly [number, number, number]
+) => {
+  const da = feature.map((value, i) => value - (a[i] ?? 0));
+  const db = feature.map((value, i) => value - (b[i] ?? 0));
+  const dot = da.reduce((sum, value, i) => sum + value * (db[i] ?? 0), 0);
+
+  return Math.acos(Math.min(1, dot / (Math.hypot(...da) * Math.hypot(...db))));
+};
+
+/** A cloud shadow's ground offset from the point under the cloud, along the sun's azimuth. */
+export const shadowOffset = (height: number, elevationRadians: number) =>
+  height / Math.tan(elevationRadians);
+```
+
+At large radii `r0 x r0 - r1 x r1` loses precision in `f32` (both terms near 4e13). The shader uses the factored form
+`( r0 - r1 ) x ( r0 + r1 )`, which keeps the difference exact.
+
+**Material sketch (reference sketch, not run).**
+
+```ts
+import {
+  BackSide,
+  Mesh,
+  MeshBasicNodeMaterial,
+  SphereGeometry
+} from 'three/webgpu';
+import {
+  cameraPosition,
+  float,
+  Fn,
+  If,
+  log2,
+  max,
+  mix,
+  positionWorld,
+  smoothstep,
+  sqrt,
+  texture,
+  uniform,
+  vec3,
+  vec4
+} from 'three/tsl';
+
+const EARTH = 6_360_000;
+
+/** The Low layer's material over a baked cloud map; every uniform is written by `sync`, none per draw. */
+export const createLowLayer = (cloudMap, u) => {
+  // `u` holds the uniforms: base, thickness, sigma, tileMetres, wind (vec2), jumpA, jumpB (vec2), weightA,
+  // toSun (vec3), sunColour, ambientColour, fogColour (vec3), sunGain, ambientGain, g0, g1, w, skyAffect,
+  // banLower, banUpper, alphaLower, alphaUpper, boxHalf, sphereHeight, pixelAngle, texelMetres.
+  const colour = Fn(() => {
+    const d = positionWorld.sub(cameraPosition).normalize().toVar();
+    const out = vec4(0).toVar();
+
+    If(d.y.greaterThan(0), () => {
+      // Shell intersection, factored to keep f32 precision.
+      const r0 = cameraPosition.y.add(EARTH);
+      const r1 = u.base.add(EARTH);
+      const b = r0.mul(d.y);
+      const t = b.negate().add(
+        sqrt(
+          b
+            .mul(b)
+            .sub(r0.sub(r1).mul(r0.add(r1)))
+            .max(0)
+        )
+      );
+      const hit = cameraPosition.xz.add(d.xz.mul(t));
+      const lod = log2(
+        t.mul(u.pixelAngle).div(max(d.y, 0.05)).div(u.texelMetres).max(1e-4)
+      );
+      const base = hit.div(u.tileMetres).add(u.wind);
+      // Explicit level: the sample sits inside a per-pixel branch.
+      const tap = texture(cloudMap, base.add(u.jumpA))
+        .level(lod)
+        .mul(u.weightA)
+        .add(
+          texture(cloudMap, base.add(u.jumpB))
+            .level(lod)
+            .mul(float(1).sub(u.weightA))
+        );
+      const density = smoothstep(0.05, 0.6, tap.r);
+      const dv = u.sigma
+        .mul(density)
+        .mul(tap.g)
+        .mul(u.thickness)
+        .div(max(d.y, 0.08))
+        .min(64);
+      const alpha = float(1)
+        .sub(dv.negate().exp())
+        .mul(smoothstep(0, 0.03, d.y));
+      const mu = d.dot(u.toSun);
+      const sunDepth = tap.b.min(64);
+      // Two octaves of the dual-lobe phase, a = b = c = 1/2 (wrenninge-2013); hg() is the clamped TSL mirror.
+      const scatter = dualLobeNode(mu, u.g0, u.g1, u.w)
+        .mul(sunDepth.negate().exp())
+        .add(
+          dualLobeNode(mu, u.g0.mul(0.5), u.g1.mul(0.5), u.w)
+            .mul(sunDepth.mul(-0.5).exp())
+            .mul(0.5)
+        );
+      const powder = mix(
+        float(1).sub(dv.mul(-1.3).exp().mul(0.36)),
+        1,
+        mu.max(0)
+      );
+      const lit = u.sunColour
+        .mul(u.sunGain)
+        .mul(scatter)
+        .mul(powder)
+        .add(u.ambientColour.mul(u.ambientGain).mul(tap.a));
+      const h = d.y.mul(u.boxHalf).div(max(d.x.abs(), d.z.abs()).max(1e-4));
+      const fog = banFogNode(h, u).mul(u.skyAffect);
+
+      out.assign(vec4(mix(lit, u.fogColour, fog), alpha));
+    });
+
+    return out;
+  })();
+
+  const material = new MeshBasicNodeMaterial({
+    depthTest: true,
+    depthWrite: false,
+    fog: false,
+    side: BackSide,
+    transparent: true
+  });
+
+  material.outputNode = colour;
+  material.name = 'clouds: low layer';
+
+  const mesh = new Mesh(
+    new SphereGeometry(5000, 32, 16, 0, Math.PI * 2, 0, Math.PI / 2),
+    material
+  );
+
+  mesh.renderOrder = -900;
+  mesh.frustumCulled = false;
+
+  return mesh;
+};
+```
+
+Notes for the task: `dualLobeNode` and `banFogNode` are the TSL mirrors of `dualLobe` and `banFog` in
+`clouds-nodes.ts` (same arithmetic, clamped as section 4 says). The alpha sits in a `vec4` output with blending; check that `outputNode` keeps the material's
+blending (else use `colorNode` and `opacityNode`). The `If` keeps every sample at an explicit level; three's
+`texture().level()` emits `textureSampleLevel` (`WGSLNodeBuilder.js:423-446`). Use weights, not nested `select`
+chains, for any per-level switch: a nested vec3 `select` drew black in r186 (`tone-grade.ts:168-169`).
+
+**Cost.** Two (or three) filtered taps and about 40 ALU per sky pixel, below `SkyMesh`'s r186 procedural layer
+(`three-pr-35438`: 0.987 ms at 1080p with the sky filling an M5's frame; the PR's own baked form, 0.742 ms). The bake
+is two 1024² dispatches once per match: the shape pass about 30 hash calls per texel, the sun pass 33 taps per texel.
+The task records `clouds: bake shape`, `clouds: bake sun` and the scene pass with the layer on and off from the
+renderer's timestamps, as SwiftShader numbers unless measured on the real GPU (Claude in Chrome recipe).
+
+**Oracle (Low).**
+
+1. Bun: the noise and the column tile (error under `1e-9` across one period); the shape pass's R and G read back from
+   a 64² compute bake equal `cloudColumn` within half-float rounding (`2^-10` relative); B and A from the compute sun
+   pass equal `sunOpticalDepth` on the same CPU-baked R and G within 1% (bilinear weights differ in the last bits on
+   GPUs); the uniform slab gives the closed form within 1%; `rayPlane` is exact for the analytic cases
+   (`d.y = 1`: `base - eye`; `d.y = 0.5`: twice that); `rayShell` equals `rayPlane` within 0.1% for `d.y >= 0.5`; the
+   lever defaults validate (`defineLevers` throws on a bad default) and `enabled` is false.
+2. Parallax (`clouds.md` oracle addition 1): at Low, moving the camera 100 m sideways moves a cloud feature on screen
+   by `parallaxAngle` (1.909° for a feature at 30° elevation, 1,500 m up) within 0.2°, measured by cross-correlating
+   two captures with the wind at zero.
+3. agent-browser, Modern, `?match&debug&preset=modern`: with `clouds.enabled` on, the sky region's luminance variance
+   rises by a stated margin; off again gives the first frame within 1 LSB; Classic gives the Classic frame (readback
+   `compare` against a baseline taken before the code change).
+4. Sun side (oracle addition 2): looking toward the sun, cloud edges are brighter than their centres; looking away,
+   bases are darker than tops.
+
+## Medium
+
+**What it adds.** Low's single read becomes a short march through the slab, so a cloud has a visible side and its
+top is lit differently from its base; the sun term is marched live near the sample (the baked B is kept for the far
+part); a second high, thin layer adds cirrus; a 512² detail noise, baked once, erodes edges.
+
+**Algorithm, per sky pixel.**
+
+1. `t0` = shell distance to the base, `t1` = to the top (`base + thickness`). Clip to 20 km.
+2. `N = clouds.steps` (8 to 16) steps from `t0` to `t1`, start jittered by interleaved gradient noise
+   ([`raymarching.md`](raymarching.md), rule 2; frame offset 0 on spatial anti-aliasing).
+3. At each step: tile coordinates of the sample; one two-phase tap of the map (two taps); the sample's height fraction
+   `hf = ( y - base ) / thickness`; density `rho = R x profile( hf, G )` with
+   `profile = smoothstep( 0, 0.08, hf ) x ( 1 - smoothstep( 0.75 G, G, hf ) )` (rounded bases and tops, after the
+   height gradients of `schneider-2015`), times `1 - 0.35 x detail` from the 512² detail map.
+4. Live sun depth: three taps toward the sun at 25, 75 and 175 m (geometrically growing, `hillaire-2016` uses four),
+   each counting the column's density if the sun ray at that point is below the column's top; plus the baked B times
+   `( 1 - hf )` for what lies beyond.
+5. Integrate with the energy-conserving step (section 4), accumulating light, transmittance and the
+   transmittance-weighted mean depth (`hillaire-2016` Eq. 21, for the High composite and the cube). Stop when the
+   transmittance falls below 0.02.
+6. Cirrus: one tap of the map's R at 3 times the frequency on a second shell at `base + 3,000 m`, `alpha = 0.25 R`,
+   lit by the phase only, drawn before (behind) the slab.
+7. Fog and output as Low.
+
+```ts
+/** Medium's height profile: rounded bases and tops, zero outside the column. */
+export const heightProfile = (hf: number, columnTop: number) => {
+  const smooth = (e0: number, e1: number, x: number) => {
+    const t = Math.min(1, Math.max(0, (x - e0) / (e1 - e0)));
+
+    return t * t * (3 - 2 * t);
+  };
+
+  return (
+    smooth(0, 0.08, hf) *
+    (1 - smooth(0.75 * columnTop, Math.max(columnTop, 1e-4), hf))
+  );
+};
+```
+
+**March sketch (reference sketch, not run).** The same material as Low with the body replaced; `Loop` and `Break`
+come from `three/tsl`, and `twoPhaseTap`, `profileNode`, `detailErosion`, `liveSunDepth`, `sunTerm` and `ambientTerm`
+are `clouds-nodes.ts` helpers mirroring the CPU functions:
+
+```ts
+const light = vec3(0).toVar();
+const transmittance = float(1).toVar();
+const depthSum = float(0).toVar();
+const weightSum = float(0).toVar();
+const ds = t1.sub(t0).div(u.steps);
+const start = t0.add(ds.mul(jitter));
+
+// `u.steps` is a uniform: the step count changes live, never by a rebuild (raymarching.md, pitfalls).
+Loop({ end: int(u.steps), start: int(0), type: 'int' }, ({ i }) => {
+  const t = start.add(ds.mul(float(i)));
+  const p = cameraPosition.add(d.mul(t));
+  const tap = twoPhaseTap(p.xz, lod); // two `.level( lod )` reads, as Low
+  const hf = p.y.sub(u.base).div(u.thickness);
+  const rho = tap.r.mul(profileNode(hf, tap.g)).mul(detailErosion(p.xz, lod));
+  const sigmaS = u.sigma.mul(rho).max(1e-6);
+  const sunDepth = liveSunDepth(p, hf).add(tap.b.mul(float(1).sub(hf)));
+  const source = sunTerm(sunDepth, mu).add(ambientTerm(tap.a, hf));
+  const stepT = sigmaS.mul(ds).negate().exp();
+
+  light.addAssign(transmittance.mul(source.sub(source.mul(stepT)).div(sigmaS)));
+  depthSum.addAssign(transmittance.mul(t).mul(float(1).sub(stepT)));
+  weightSum.addAssign(transmittance.mul(float(1).sub(stepT)));
+  transmittance.mulAssign(stepT);
+
+  If(transmittance.lessThan(0.02), () => {
+    Break();
+  });
+});
+```
+
+**Cost.** `N x ( 2 + 3 )` taps per sky pixel, 40 to 80, against Low's 2 or 3: the "2 to 4 times Low" of the ladder
+holds only because most sky pixels leave the slab early or see no density; measure the scene pass with the level on
+and off before fixing `steps`.
+
+**Oracle (Medium).**
+
+1. Bun: `heightProfile` is 0 at `hf <= 0` and at `hf >= G`, 1 between `0.08` and `0.75 G`; the energy-conserving
+   step gives the same light and transmittance with 8 and 64 steps on a constant medium (5 digits; `check.ts`:
+   49.08422 and 0.01832 both); the CPU reference of the march (written beside the TSL, like `sunOpticalDepth`)
+   matches a 32x32 compute dispatch of the same function within 1%.
+2. Self-parallax: with the camera 100 m lower, the visible side of a chosen cloud grows (more pixels between its
+   base and top) on two captures; Low shows no change of shape.
+3. As Low: on/off/Classic frames, the sun-side check.
+
+## High
+
+**What it adds.** A real volume: a slab of 3D noise marched per texel of a hemispherical sky map, re-rendered over
+32 frames, composited with parallax from a mean-depth channel. The ladder's cost row is a slice of a march, not a
+march per pixel.
+
+**The density model** (`schneider-2015`; the 128³ and 32³ textures of Horizon and takram):
+
+1. **Shape noise**, 128³ `rgba8unorm` 3D storage texture (8 MB): R = Perlin-Worley (Perlin fbm remapped by inverted
+   Worley), G, B, A = Worley fbm at three increasing frequencies; all tiling. Baked once at load by a 3D compute pass
+   (`[4, 4, 4]` workgroups, 32³ groups). `rgba8unorm` because `r8unorm` storage needs `texture-formats-tier1`.
+2. **Detail noise**, 32³ `rgba8unorm`: Worley fbm at three frequencies.
+3. **Weather**: the cloud map's R (coverage) and G (type: taller columns), so the levels share one description.
+4. `base = remap( R_shape, -( 1 - fbm( G, B, A ) ), 1, 0, 1 )`;
+   `rho = remap( base x heightGradient( hf, type ), 1 - coverage, 1, 0, 1 ) x coverage`; then erode by the detail
+   noise near edges: `rho = remap( rho, detail x 0.3, 1, 0, 1 )`.
+5. Lighting: 6 sun samples in a cone at growing distances (`schneider-2015`), 2 octaves, dual-lobe phase, ambient by
+   height fraction; energy-conserving steps.
+
+The 3D storage texture is the `HYPOTHESIS` of [`compute-and-threads.md`](compute-and-threads.md) (`Storage3DTexture`
+exercised in r186 by the voxel GI module and one example, 8-bit): the High task checks it first.
+
+**The sky map.** 512² `rgba16float`, hemi-octahedral around the bake origin (the octahedral mapping of
+`cigolle-2014`, upper hemisphere only, folded so the square holds one hemisphere: `( x, z ) / ( |x| + |y| + |z| )`
+rotated 45 degrees). Channels: R = sun scattering factor (monochrome; the sun's colour multiplies at the composite, as
+`patry-2021` relights its map), G = ambient scattering factor, B = transmittance, A = transmittance-weighted mean
+depth over `10 km` (Eq. 21; `bentley-2025` stores mean depth for parallax).
+
+```ts
+/** Upper-hemisphere direction to hemi-octahedral [0, 1]^2 (cigolle-2014 octahedral map, folded). */
+export const hemiOctEncode = (x: number, y: number, z: number) => {
+  const n = Math.abs(x) + Math.abs(y) + Math.abs(z);
+  const px = x / n;
+  const pz = z / n;
+
+  // Rotate 45 degrees so the |px| + |pz| <= 1 diamond fills the square.
+  return [(px + pz + 1) / 2, (pz - px + 1) / 2] as const;
+};
+
+/** The inverse, for the bake: texel centre to direction (y >= 0). */
+export const hemiOctDecode = (u: number, v: number) => {
+  const a = u * 2 - 1;
+  const b = v * 2 - 1;
+  const px = (a - b) / 2;
+  const pz = (a + b) / 2;
+  const py = 1 - Math.abs(px) - Math.abs(pz);
+  const n = Math.hypot(px, py, pz);
+
+  return [px / n, py / n, pz / n] as const;
+};
+```
+
+**Time slicing.** Three maps: `shown[0]`, `shown[1]` and `rendering`. Each frame one dispatch renders a slice of 16
+rows of `rendering` (`compute( [ 64, 2 ], [ 8, 8 ] )` over 512 x 16 texels, the slice index a uniform), so a full map
+takes 32 frames. When it completes, the maps rotate: `shown[0]` is dropped and reused for rendering, `shown[1]`
+becomes `shown[0]`, the finished map becomes `shown[1]`. The composite blends `shown[0]` toward `shown[1]` by the
+current slice's progress, so the blend finishes as the next map does (`patry-2021`'s two scrolled maps and one being
+rendered). A map is rendered for the wind offset at the time it will be fully shown (32 frames ahead), and every map
+records its bake origin and wind offset.
+
+**The composite.** The dome samples the two shown maps with reprojection: for the view ray `d` from the camera `c`,
+take the depth `z` from the map at `d`, form the point `P = c + d x z`, move it by the wind since that map's bake
+(`- wind x ( now - bakeTime )`), and read the map at the direction from the bake origin to `P`. One fixed-point
+iteration (read depth at the corrected direction, recompute) is enough when the camera moves less than the re-centre
+distance. **Re-centre** when the camera is more than 250 m from the bake origin: the next map to render uses the new
+origin. The sky cube samples the same map without reprojection.
+
+```ts
+/** The direction to read in a map baked at `origin`, for a view ray `d` from `camera` (one reprojection step). */
+export const reproject = (
+  camera: readonly [number, number, number],
+  d: readonly [number, number, number],
+  depth: number,
+  origin: readonly [number, number, number],
+  drift: readonly [number, number]
+) => {
+  const px = camera[0] + d[0] * depth - drift[0] - origin[0];
+  const py = camera[1] + d[1] * depth - origin[1];
+  const pz = camera[2] + d[2] * depth - drift[1] - origin[2];
+  const n = Math.hypot(px, py, pz);
+
+  return [px / n, py / n, pz / n] as const;
+};
+```
+
+**Slice sketch (reference sketch, not run).**
+
+```ts
+const MAP = 512;
+const ROWS = 16;
+const slice = uniform(0); // 0..31, advanced by `sync` once per frame
+
+const renderSlice = (target: StorageTexture) =>
+  Fn(() => {
+    const cell = ivec2(globalId.x, globalId.y.add(slice.mul(ROWS)));
+
+    If(
+      cell.x.greaterThanEqual(MAP).or(int(globalId.y).greaterThanEqual(ROWS)),
+      () => {
+        Return();
+      }
+    );
+
+    const d = hemiOctDecodeNode(vec2(cell).add(0.5).div(MAP));
+    const result = marchVolume(bakeOrigin, d); // vec4( sun, ambient, transmittance, meanDepth / 10 km )
+
+    textureStore(target, cell, result).toWriteOnly();
+  })()
+    .compute([MAP / 8, ROWS / 8], [8, 8])
+    .setName('clouds: sky map slice');
+
+// One node per target (three maps, built once); `sync` dispatches the one being rendered.
+const slicePasses = maps.map((map) => renderSlice(map));
+```
+
+**Cost.** The ladder's "about 0.1 ms per slice" is the derivation of `research/clouds-sky.md` section 4 (8,192
+texels a frame at 64 steps); the task measures `clouds: sky map slice` and the composite. Memory: three maps of 2 MB
+each, 8 MB and 128 KB of noise.
+
+**Oracle (High).**
+
+1. Bun: `hemiOctDecode( hemiOctEncode( d ) )` returns `d` within `1e-6` over a grid of upper-hemisphere directions
+   (the reference above gives 5.7e-16 on a 65x65 grid, and every 512² texel centre decodes to `y >= 0.0019`;
+   `work/t-201/reference/extra.ts`);
+   `reproject` returns `d` exactly when the camera is at the origin and the drift is zero; the CPU density model and
+   one compute-baked texel of each noise texture agree within `rgba8unorm` rounding.
+2. Slice completeness: after 32 frames every texel of `rendering` was written exactly once (a debug readback of a
+   written-count channel on a 64² map).
+3. Seam check: with the wind on, the composite shows no row seam at slice boundaries (frame difference between
+   consecutive frames has no line structure along map rows).
+4. As Low: on/off/Classic, sun side; plus parallax with the reprojection within 0.5° at 100 m of camera motion.
+
+## Ultra
+
+**What it adds.** The volume of High marched per pixel, so parallax, motion and detail hold without re-centring.
+
+**Algorithm.**
+
+1. A quarter-resolution `rgba16float` storage target (`W / 4 x H / 4`) plus a history twin and an `r32float`-free
+   depth: mean depth goes in A, as High.
+2. Each frame, a compute pass over the quarter-resolution grid: the pixel whose 4x4 Bayer index equals
+   `frame % 16` marches (`schneider-2015`: one pixel in 16 per frame); the others reproject from history with the
+   camera's previous view-projection and the stored mean depth, and fall back to the High map when the reprojected
+   point is off-screen or its depth disagrees by more than 10%.
+3. The march: 64 steps at the zenith to 128 at the horizon (`schneider-2015`), distance-scaled step
+   `3 + 60 x distance / 16384` m (`schneider-2022`); 6 sun samples in a cone; 2 octaves; start jittered by
+   interleaved gradient noise with a golden-ratio frame offset (only Ultra keeps history, so only Ultra animates the
+   jitter; [`raymarching.md`](raymarching.md), rule 2).
+4. The dome reads the quarter-resolution result with a 4-tap bilinear upsample; terrain covers its pixels by depth, so
+   the depth-aware upsamples of `raymarching.md` rule 3 are not needed for the sky.
+
+```ts
+/** The 4x4 Bayer index of a pixel: Ultra marches the pixels whose index equals `frame % 16`. */
+export const bayer4 = (x: number, y: number) => {
+  const table = [0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5];
+
+  return table[(y & 3) * 4 + (x & 3)] ?? 0;
+};
+```
+
+**Sketch (reference sketch, not run).** The compute pass is High's slice pass with the grid swapped for the
+quarter-resolution target and two branches:
+
+```ts
+If(bayerNode(cell).equal(frameIndex.mod(16)), () => {
+  textureStore(
+    current,
+    cell,
+    marchVolume(cameraPosition, rayOf(cell))
+  ).toWriteOnly();
+}).Else(() => {
+  textureStore(current, cell, reprojectHistory(previous, cell)).toWriteOnly();
+});
+// `current` and `previous` swap every frame: two nodes, built once (ping-pong, compute-and-threads.md).
+```
+
+**Cost.** The ladder's 1.5 to 2.5 ms at 1080p is anchored on Frostbite (1.60 ms at 1080p on Xbox One) and Muth (2.25
+ms worst on an RTX 5070 Ti); with one pixel in 16 the march itself is a sixteenth of that, the reprojection the rest.
+Measured before the level is fixed; if High with reprojection looks the same from the artillery camera, Ultra becomes
+a 768² High (`research/clouds-sky.md`, open items).
+
+**Oracle (Ultra).**
+
+1. Bun: `bayer4` covers 0 to 15 once per 4x4 block; the reprojection reference returns the same pixel for a static
+   camera.
+2. Convergence: with a static camera and the wind at zero, 16 frames after enabling, consecutive frames differ by at
+   most 1 LSB in the sky region.
+3. Ghosting bound: a camera pan of 30 degrees over 1 s leaves no cloud trail longer than 16 frames (frame differences
+   decay to 1 LSB within 16 frames of the pan stopping).
+4. The sky cube's pixels do not change between frames with the wind at zero (oracle addition 4): it is fed from High,
+   never from Ultra.
+
+## Wiring into the match
+
+The shape of `tone-grade.ts` (`78f8de1`): a dynamic import behind `DEBUG_BUILD`, a `sync` per frame before
+`pipeline.render()`, a `dispose` in the engine's `dispose`, and a closed match drops a module that arrives late.
+
+```ts
+// match-engine.ts, beside the tone and grade import (reference sketch, not run).
+let clouds: Awaited<ReturnType<typeof createClouds>> | undefined;
+let cloudsClosed = false;
+if (DEBUG_BUILD) {
+  void import('./features/clouds-layer.ts').then((module) => {
+    const created = module.createClouds({
+      camera,
+      environment: mapEnvironment, // sky (fog colour, bans), sun, and the windVelocity read by readSky
+      renderer,
+      scene
+    });
+    if (created instanceof Error) {
+      log.warn('clouds unavailable', { message: created.message });
+    } else if (cloudsClosed) {
+      created.dispose();
+    } else {
+      clouds = created;
+    }
+  });
+}
+
+// In `draw`, after `environment.follow( ... )` and before `pipeline.render()`:
+clouds?.sync(activePreset.id === 'modern', clockSeconds);
+
+// In `dispose`:
+cloudsClosed = true;
+clouds?.dispose();
+clouds = undefined;
+```
+
+`sync( modern, seconds )`:
+
+1. `want = modern && cloudsParams.enabled`. When `want` changes, add or remove the dome from the scene; the first
+   `want` builds the bake and the material (compiled with `compileComputeAsync` and `compileAsync` off the frame).
+2. A refused level (not in `BUILT_CLOUD_LEVELS`) logs once and keeps the previous level.
+3. When a `SHAPE_LEVERS` value differs from the last bake's, run the bake (two dispatches).
+4. Write the per-frame uniforms: wind offset (wrapped), two-phase weights and jumps, the ban profile from `skyBans`,
+   the camera-centred dome position, the pixel angle; the live levers via `onFrameUpdate`.
+5. Nothing is allocated: the dome's position is a `copy`, the offsets live in two preallocated tuples.
+
+`dispose` removes the dome, disposes the geometry, the material, the compute nodes and both maps. The memory check of
+`e2e/presets.ts` (preset cycle) must return to baseline with the clouds enabled.
 
 ## Pitfalls
 
@@ -91,18 +1527,24 @@ resolution and step counts. Coverage, density and colours are look values per ma
   per-pixel output. The cube always comes from the stable baked map.
 - **Ghosting** in Ultra's reprojection through sparse clouds; Low to High keep no per-pixel history.
 - **Time-slice seams** at High: render into the hidden third map and swap whole maps.
-- **Horizon:** texels grow toward the horizon; a latitude mapping that spends texels near the horizon, and fog over
-  the band, hide it.
+- **Horizon:** texels grow toward the horizon; the shell, the explicit footprint mip and the ban blend hide it.
+- **Distance fog erases the layer:** the maps fog at 500 m; never apply `scene.fogNode` to the clouds (`fog: false`)
+  and never fog them at their true distance. Use the ban profile.
+- **Implicit derivatives in branches:** a `texture()` without `.level()` inside `If` or `Loop` is a WGSL uniformity
+  error in the fragment stage and does not compile in compute.
+- **Float `mod` in WGSL truncates toward zero:** `( -0.25 ) % 1` is `-0.25`; wrap with the two-step form or `fract`.
 - **Half precision on phones:** `SkyMesh`'s sun term once overflowed 16-bit floats on Android; clamp before
-  exponentials, and wrap wind offsets to the tile period on the CPU.
-- **"Pasted" layers:** scrolling alone does not change shape or light; the baked sun term and the two-lobe phase are
-  what make Low read as a volume.
+  exponentials and powers, and wrap wind offsets on the CPU.
+- **"Pasted" layers:** scrolling alone does not change shape or light; the baked sun term, the two-phase evolution
+  and the two-lobe phase are what make Low read as a volume.
+- **Octave rotation breaks tiling:** the `three-pr-35438` noise rotates each octave (3-4-5); a baked tile that must
+  repeat uses unrotated integer-period octaves.
 
 ## Oracle additions
 
-Beyond the shared oracles in [`frame.md`](frame.md):
+Beyond the shared oracles in [`frame.md`](frame.md) and each level's list above:
 
-1. **Parallax at Low.** Moving the camera 100 m sideways moves a cloud feature on screen by the angle the ray-plane
+1. **Parallax at Low.** Moving the camera 100 m sideways moves a cloud feature on screen by the angle the ray-shell
    geometry predicts, within a stated tolerance.
 2. **Sun side.** In a fixed frame looking toward the sun, cloud edges facing it are brighter than their centres (the
    phase rim), and looking away, cloud bases are darker than tops.
@@ -110,3 +1552,13 @@ Beyond the shared oracles in [`frame.md`](frame.md):
 elevation )` along the sun's azimuth, within one shadow texel.
 4. **Cube stability.** With the wind at zero, the sky cube's pixels do not change between frames.
 5. **Classic.** The Classic skybox readback is unchanged with the clouds module loaded.
+
+## Open questions
+
+1. **Wind source.** The drift follows the mission's constant `Sky.windVelocity`. The gameplay wind (the HUD arrow,
+   `snapshot.hud.windDirection` and `windSpeed`) changes per turn; clouds that follow it would be a readable cue but
+   would turn in the sky between turns. Owner's choice; the spec defaults to the mission wind.
+2. **Cloud shadows before M-02.** The spec waits for the real-time sun (section 8). If the owner wants shadows on the
+   baked Modern look earlier, a seam in `scene-lighting.ts` (shapes only) is the smallest change.
+3. **Sky under the clouds.** The ADR choosing `@pmndrs/sky`, `SkyMesh` or the painted dome decides `ambientColour`
+   and the cube's base; until then the clouds sit over the painted skybox and take the mission's colours.
