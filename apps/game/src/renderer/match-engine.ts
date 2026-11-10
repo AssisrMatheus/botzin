@@ -136,6 +136,7 @@ import {
 } from './nameplate-rules.ts';
 import { createNameplates, type PlateInput } from './nameplate.ts';
 import { createMatchPipeline } from './pipeline.ts';
+import { createPrecipitation, type Precipitation } from './precipitation.ts';
 import { createRadar, type Radar } from './radar.ts';
 import { bindRenderer } from './renderer-binding.ts';
 import { neutralLightmap } from './scene-lighting.ts';
@@ -490,14 +491,26 @@ export const createMatchEngine = async ({
   // the map's sun flare.
   const scenery = sceneryOf(mapEnvironment);
   if (scenery instanceof Error) return fail(scenery);
-  // Precipitation is not drawn yet (T-196): iceland's `Precipitation(Rainz)` (`iceland.mis:640`).
-  if (mapEnvironment.precipitation.length > 0) {
-    log.warn("the map's precipitation is not drawn yet (T-196)", {
-      map,
-      objects: mapEnvironment.precipitation.map(
-        (entry) => entry.object.name ?? 'unnamed'
-      )
-    });
+  // The map's precipitation (T-196): iceland's `Precipitation(Rainz)` (`iceland.mis:640`), none on world_1. Its drop
+  // texture is the datablock's (`rain.webp`); a missing texture leaves the map without drops, it never stops the match.
+  const precipitation: Precipitation[] = [];
+  for (const { rule } of mapEnvironment.precipitation) {
+    const dropTexture = await loadTexture(
+      `/__dev/environment/${rule.dropTexture.split('/').pop() ?? ''}.webp`
+    ).catch((error: unknown) =>
+      error instanceof Error ? error : new MatchStartError(String(error))
+    );
+    if (dropTexture instanceof Error) {
+      log.warn('precipitation texture unavailable', {
+        map,
+        message: dropTexture.message
+      });
+      continue;
+    }
+    if (rule.doCollision) {
+      log.warn('precipitation collision is not drawn (T-196)', { map });
+    }
+    precipitation.push(createPrecipitation(rule, dropTexture));
   }
   const sceneObjects = await loadMatchSceneObjects(ktx, lighting, {
     flare: mapEnvironment.flare,
@@ -717,7 +730,8 @@ export const createMatchEngine = async ({
     statics.group,
     sceneObjects.group,
     ...(foliage === undefined ? [] : [foliage.mesh]),
-    ...environment.objects
+    ...environment.objects,
+    ...precipitation.map((drops) => drops.mesh)
   );
   // Shadows are off (`lighting.setShadows(false)` is the state it starts in); the roles are what they will do when on.
   lighting.register(terrain.mesh, { cast: true, receive: true });
@@ -1706,6 +1720,8 @@ export const createMatchEngine = async ({
     underwaterFilter.sync(environment.eyeSubmerged());
   };
 
+  /** The sky's wind velocity this frame, Torque axes (one array for the match). */
+  const skyWind: [number, number, number] = [0, 0, 0];
   /** Draws the latest snapshot: place the objects, frame the camera, scale the labels, render. */
   const draw = (snapshot: RenderSnapshot) => {
     place(snapshot);
@@ -1720,6 +1736,15 @@ export const createMatchEngine = async ({
     statics.update(camera, DETAIL_VIEWPORT_WIDTH, detailHeight);
     sceneObjects.update(clockSeconds, sceneView());
     environment.follow(camera.position, clockSeconds);
+    // The drops advance by the frame's time around this frame's eye, in the sky's wind (T-196).
+    const { windDirection, windSpeed } = snapshot.hud;
+    const blowing = windSpeed > 0 ? windSpeed : 0;
+    skyWind[0] = windDirection[0] * blowing;
+    skyWind[1] = windDirection[1] * blowing;
+    skyWind[2] = windDirection[2] * blowing;
+    for (const drops of precipitation) {
+      drops.update(renderer, clockSeconds, camera, skyWind, appliedHorizontal);
+    }
     syncUnderwaterFilter();
     labels.update(camera, viewport.deviceHeight);
     plates.update(camera, viewport.deviceWidth, viewport.deviceHeight);
@@ -2146,6 +2171,7 @@ export const createMatchEngine = async ({
     lighting.dispose();
     environment.dispose();
     sceneObjects.dispose();
+    for (const drops of precipitation) drops.dispose();
     effects?.dispose();
     decals.dispose();
     aid?.dispose();
@@ -2719,6 +2745,8 @@ export const createMatchEngine = async ({
           yaw
         };
       },
+      /** The map's drawn precipitation: pool size, this frame's box and wind, steps taken (T-196). */
+      precipitation: () => precipitation.map((drops) => drops.describe()),
       /** The dirigible movie actor and the `outdoorflash` shapes as the scene built them, and the movie's loop (T-110). */
       sceneObjects: () => ({
         durationMs: sceneObjects.durationMs,

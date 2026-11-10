@@ -125,8 +125,8 @@ their lines (`I:`):
   decoded from `iceland_95f9a6e5.ml` (same two-chunk layout as world_1) and checked byte for byte against the original's
   live terrain bitmap (`research/world-lighting.md`, "iceland's terrain lightmap"; `work/t-195/provenance.md`). A map
   without one still gets `neutralLightmap()` (`scene-lighting.ts`): one lumel of 16, the blender's unity (`bin:0x603e02`).
-- **Hooks.** `movie`, `staticShapes` (drawn since T-194, below) and `precipitation` with its `PrecipitationData` (T-196) come out of the
-  reader unused. `hasWiredScenery` keeps world_1's blimp and `outdoorflash` shapes and starts iceland without them (the
+- **Hooks.** `movie`, `staticShapes` (drawn since T-194, below) and `precipitation` with its `PrecipitationData` (drawn since
+  T-196, below) come out of the reader. `hasWiredScenery` keeps world_1's blimp and `outdoorflash` shapes and starts iceland without them (the
   flare still draws). The TSStatic bridges draw already: `loadMatchStatics` was generic.
 - Audio: `createMatchAudio` gets `mission: null` for a map `ambient-table.ts` has not recorded (iceland), so no world_1
   emitters or music play there (T-187).
@@ -162,6 +162,62 @@ their lines (`I:`):
   iceland pose equals pivot plus key and one loop later the pose repeats (`map-scenery.test.ts`). The scene objects
   advance it by the renderer's frame clock (INV-PLATFORM-007), as for world_1.
 - Dev route: `/__dev/movies/(dirigible2|dirigible8).json` (`astro.config.mjs`), from `Movie.fileName` (`movieJsonRoute`).
+
+## Precipitation (T-196)
+
+Botzin's `Precipitation` is stock Torque: `vendor/tge14/$HWNDPARENT/engine/game/fx/precipitation.cc` and `.h` (the
+Marble Blast copy differs only in formatting and the console-type macro). `bin:` addresses are
+`work/t-183/botzin.patch.exe` (Ghidra through REA for the strings, `objdump -d` for the bodies;
+`work/t-196/dis.txt` is the dump).
+
+| What               | Binary evidence                                                                                                                                                                                                                                                                                                                                                                                                          | Stock                                                   |
+| ------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------- |
+| Object field table | `bin:0x50c350` (`initPersistFields`): groups `Movement`, `Turbulence`; `addField` for `minSpeed 0x50c`, `maxSpeed 0x510`, `minMass 0x514`, `maxMass 0x518` (type 5, F32), `maxTurbulence 0x524`, `turbulenceSpeed 0x528`, `rotateWithCamVel 0x52d`, `useTurbulence 0x52c` (type 3, bool), `numDrops 0x504` (type 1, S32), `boxWidth 0x51c`, `boxHeight 0x520`, `doCollision 0x52e`; name strings at `0x7303f8..0x730348` | `precipitation.cc:216-241`, same names, types and order |
+| Datablock fields   | `bin:0x50d78b..0x50d7f5` push `dropTexture`, `dropSize`, `useTrueBillboards`, `splashMS` (strings `0x7304f8`, `0x7304dc`, `0x7304b4`, `0x7304a8`)                                                                                                                                                                                                                                                                        | `:48-64`                                                |
+| Drop count         | `fillDropList` `bin:0x50d990`: `$pref::precipitationDensity` (string `0x730580`) read with default `fld1` = 1.0, times `numDrops` (`+0x504`) times the percentage (`+0x508`, 1.0 from the constructor). No script sets the pref or calls `setPercentage`/`modifyStorm` (grep of `work/scripts/decompiled`)                                                                                                               | `:402-403`                                              |
+| `spawnDrop`        | `bin:0x50c9b0`: speed `r*(max-min)+min`, x and y `r*boxWidth - boxWidth*0.5` (`ds:0x71c730` = 0.5), tile `(U32)(r*15.5)` (`ds:0x730410` = 15.5), valid, phase `r*2pi` (`ds:0x71faf8`), mass                                                                                                                                                                                                                              | `:471-486`                                              |
+| Wind               | `getWindVelocity` `bin:0x50c8f0`: the client sky (`ds:0x9b28ec + 0xe8`), if `Sky + 0xeeb` (`windEffectPrecipitation`, registered at `bin:0x60b4d9`) is set, returns the sky's wind with `fchs` on each axis, else zero                                                                                                                                                                                                   | `:392-396`                                              |
+| Tick               | `processTick` `bin:0x50f5a0`: `fov / 180` (`ds:0x720e58` = 180), box `camPos +- size/2` moved by `camDir * size * 0.25` (`ds:0x7252b0`), `position += wind / mass`, `z -= speed`, `wrapDrop` (`bin:0x50f360`)                                                                                                                                                                                                            | `:630-736`, `.h:185-227`                                |
+| Drawing            | `renderPrecip` `bin:0x50dc80`: blend `0x302, 0x303` (`SRC_ALPHA, ONE_MINUS_SRC_ALPHA`), a `0` to the import at `ds:0x901f38` (the depth mask, `HYPOTHESIS` from the stock order), three `1.0` to `ds:0x901e00` (`glColor3f`), velocity `wind / mass`, `rotateWithCamVel` (`+0x52d`) tilt `camVel / max(dist, 2.0) * 0.3` (`ds:0x71c7cc`, `ds:0x723008`), true billboards at datablock `+0x58`                            | `:799-932`                                              |
+| Collision          | `findDropCutoff` `bin:0x50eed0`: ray `+100`/`-500` along the velocity (`ds:0x72b6a0`, `ds:0x72db60`), only when `doCollision`                                                                                                                                                                                                                                                                                            | `:496-527`                                              |
+
+**iceland's values.** `Precipitation(Rainz)` `I:640-657`: `dataBlock HeavyRain`, `minSpeed 0.1`, `maxSpeed 0.3`,
+`minMass 35`, `maxMass 45`, `maxTurbulence 0.1`, `turbulenceSpeed 0.2`, `rotateWithCamVel 1`, `useTurbulence 0`,
+`numDrops 1500`, `boxWidth 50`, `boxHeight 50`, `doCollision 0`. `PrecipitationData(HeavyRain)`
+(`script:base/server/environment.cs:1-8`): `dropTexture ~/data/environment/rain`, `splashTexture
+~/data/environment/water_splash`, `dropSize 0.75`, `splashSize 0.2`, `useTrueBillboards 0`, `splashMS 250`, no
+`soundProfile`. The sky has `windEffectPrecipitation 1` (`I:42`) and the wind is the match's (`Sky.setWindVelocity`,
+`script:base/server/game.cs:1500`), so the drops drift against it (the negation above), by `wind / mass` per tick.
+
+**Why it looks like snow.** `rain.png` (128 x 128, `work/assets/data/environment/rain.png`) is a 4 x 4 atlas
+(`DROPS_PER_SIDE 4`, `.h:13`) of soft round dots, white in every texel (all 16384 RGB values are 255; only the alpha
+differs). The quads are 1.5 units square (`dropSize 0.75` is the half-size) and fall 0.1 to 0.3 units a tick (3 to 9
+units a second), so the "rain" reads as snow, as in the T-185 capture (`work/t-185/original/frames/snow_rock-real.png`).
+`doCollision 0` means no ray and no splash; `water_splash` is never drawn.
+
+**The port** (`apps/game/src/renderer/precipitation.ts`, `precipitation.test.ts`):
+
+- `readMapEnvironment` reads each `Precipitation` with its datablock into a rule (`PrecipitationDesc`); an absent field
+  keeps the stock constructor's value (`:31-43`, `:115-139`). world_1 has none, so nothing is built there.
+- One `InstancedBufferGeometry` quad, `numDrops` instances, two `StorageBufferAttribute`s of `vec4` per drop
+  (`x, y, z, speed`; `mass, tile, phase, respawns`) owned by the geometry. A TSL compute node, dispatched once per
+  frame, advances every drop by the frame's time in ticks (`ms / 32`) and wraps it as `wrapDrop` does (whole box
+  sizes; under the box it spawns again with x and y offset by the box minimum, as the engine does). The vertex stage
+  builds the quad of `renderPrecip` (axis-aligned to the drop's velocity tilted to the eye, or camera-facing with
+  `useTrueBillboards`), hides drops that fail `dot(position - eye, viewDir) > fov / 180`, and picks the tile UV
+  (`texCoords`, `x1` on the `+right` corners, `y1` on the `+up` ones).
+- Material: `MeshBasicNodeMaterial`, `colorNode = materialColor` (white, as `glColor3f(1,1,1)` times the white texel),
+  `opacityNode` = the tile's alpha, normal blending, no depth write, `renderOrder 999` (`EndSort`). It keeps the scene
+  fog so the Classic row 2 audit accepts it; the engine sets no fog here, but every drop is within about 50 units of the
+  eye and the port's fog is 0 below `fogDistance` 300 (`world-fog.ts` `fogFactorOf`), so the result is the same.
+- Randomness: the first fill (`spawnNewDrop` order: speed, x, y, tile, phase, mass, z) uses a seeded mulberry32, the
+  respawns a GPU PCG hash of drop index, respawn count and the seed; the engine's `Platform::getRandom` sequence is not
+  reproduced (owner rule: random effects pass on code and data parity).
+- Port choices, `HYPOTHESIS` until checked against the original: the camera object's velocity for `rotateWithCamVel`
+  is the eye's motion over the frame, and a jump of over half a box in one frame is a cut (velocity 0); the field of
+  view is the match camera's horizontal one (90, `MATCH_HORIZONTAL_FOV`). `doCollision 1` would only log a warning.
+- Dev route: `/__dev/environment/rain.webp` (`astro.config.mjs`, `MAP_ENVIRONMENT`). Debug seam:
+  `window.botzin.match.precipitation()` (pool size, this frame's box and wind, steps).
 
 ## Design (minimal, data-driven)
 

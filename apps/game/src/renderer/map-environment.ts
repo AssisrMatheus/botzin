@@ -412,8 +412,77 @@ const readTerrain = (map: unknown, mapId: string) => {
 };
 
 /**
+ * A field's text, matched without case, or `undefined` when the object does not write it (the engine then keeps the
+ * value its constructor set).
+ */
+const fieldText = (object: MissionObjectData | undefined, key: string) => {
+  const lower = key.toLowerCase();
+
+  return Object.entries(object?.fields ?? {}).find(
+    ([name]) => name.toLowerCase() === lower
+  )?.[1];
+};
+
+/** A number field, or the stock default when it is absent or unreadable. */
+const numberOr = (
+  object: MissionObjectData | undefined,
+  key: string,
+  fallback: number
+) => {
+  const value = Number.parseFloat(fieldText(object, key) ?? '');
+
+  return Number.isFinite(value) ? value : fallback;
+};
+
+/** A bool field read as stock `dAtob` (`true`, or a number that is not 0), or the stock default when it is absent. */
+const flagOr = (
+  object: MissionObjectData | undefined,
+  key: string,
+  fallback: boolean
+) => {
+  const value = fieldText(object, key);
+
+  return value === undefined
+    ? fallback
+    : value.toLowerCase() === 'true' || (Number.parseFloat(value) || 0) !== 0;
+};
+
+/**
+ * One `Precipitation` and its `PrecipitationData` (T-196), in the engine's units: speeds are per 32 ms tick, sizes in
+ * world units. Absent fields keep the stock constructor's values (`precipitation.cc:31-43` for the datablock,
+ * `:115-139` for the object); the field tables are stock in Botzin's binary (`bin:0x50c350`, 14 `addField` calls with
+ * the stock names, types and order). `windEffect` is the sky's `windEffectPrecipitation` (`Sky + 0xeeb`, registered at
+ * `bin:0x60b4d9`), which `Precipitation::getWindVelocity` (`bin:0x50c8f0`) tests before it returns the sky's wind
+ * negated.
+ */
+const readPrecipitation = (
+  object: MissionObjectData,
+  datablock: MissionObjectData | undefined,
+  sky: MissionObjectData
+) => ({
+  boxHeight: numberOr(object, 'boxHeight', 100),
+  boxWidth: numberOr(object, 'boxWidth', 200),
+  doCollision: flagOr(object, 'doCollision', true),
+  dropSize: numberOr(datablock, 'dropSize', 0.5),
+  /** `dropTexture` as the pack names it (`~/data/environment/rain` is `data/environment/rain`). */
+  dropTexture: (fieldText(datablock, 'dropTexture') ?? '').replace(/^~\//, ''),
+  maxMass: numberOr(object, 'maxMass', 0.85),
+  maxSpeed: numberOr(object, 'maxSpeed', 2),
+  maxTurbulence: numberOr(object, 'maxTurbulence', 0.1),
+  minMass: numberOr(object, 'minMass', 0.75),
+  minSpeed: numberOr(object, 'minSpeed', 1.5),
+  name: object.name ?? 'unnamed',
+  numDrops: Math.trunc(numberOr(object, 'numDrops', 5000)),
+  rotateWithCamVel: flagOr(object, 'rotateWithCamVel', true),
+  turbulenceSpeed: numberOr(object, 'turbulenceSpeed', 0.2),
+  useTrueBillboards: flagOr(datablock, 'useTrueBillboards', true),
+  useTurbulence: flagOr(object, 'useTurbulence', false),
+  windEffect: flagOr(sky, 'windEffectPrecipitation', false)
+});
+
+/**
  * Reads a map's environment from the content pack, or the error that names what is missing. The movie and the static
- * shapes are read for the scene objects (T-194); the precipitation is passed through as mission objects for T-196.
+ * shapes are read for the scene objects (T-194); the precipitation for `precipitation.ts` (T-196).
  */
 export const readMapEnvironment = (content: unknown, mapId: string) => {
   const map = recordAt(recordAt(content, 'maps'), mapId);
@@ -477,19 +546,24 @@ export const readMapEnvironment = (content: unknown, mapId: string) => {
     /** The mission's `Movie` (the blimp), read for the scene objects (T-194, `match-scene-objects.ts`). */
     movie,
     /**
-     * T-196 hook: the mission's `Precipitation` objects with the `PrecipitationData` they name (`HeavyRain` on
-     * iceland, `iceland.mis:640`, `script:base/server/environment.cs:1`); nothing draws them yet.
+     * The mission's `Precipitation` objects with the `PrecipitationData` they name (`HeavyRain` on iceland,
+     * `iceland.mis:640`, `script:base/server/environment.cs:1`) and the rule `precipitation.ts` draws (T-196).
      */
     precipitation: list
       .filter((object) => object.class === 'Precipitation')
-      .map((object) => ({
-        datablock: Array.isArray(datablocks)
+      .map((object) => {
+        const datablock = Array.isArray(datablocks)
           ? datablocks
               .filter(isMissionObject)
               .find((block) => block.name === object.fields.dataBlock)
-          : undefined,
-        object
-      })),
+          : undefined;
+
+        return {
+          datablock,
+          object,
+          rule: readPrecipitation(object, datablock, skyObject)
+        };
+      }),
     sky,
     /** The mission's `StaticShape`s (both maps: two `outdoorflash`), Torque transforms (T-194). */
     staticShapes: staticShapes.filter(
@@ -511,6 +585,8 @@ export type MapEnvironment = Exclude<
 >;
 /** The `Movie` part, with its `MoviePivot` and `Actor`. */
 export type MovieDesc = NonNullable<MapEnvironment['movie']>;
+/** One `Precipitation` with its datablock's fields and the sky's wind flag (T-196). */
+export type PrecipitationDesc = ReturnType<typeof readPrecipitation>;
 /** The `Sky` part, which the fog, the sky box and the nameplates read. */
 export type SkyDesc = MapEnvironment['sky'];
 /** One `StaticShape`. */

@@ -82,6 +82,8 @@ const MAP_ENVIRONMENT = {
   '/environment/iceland_03.webp': `${ROOT}work/converted/data/skies/iceland_03.webp`,
   '/environment/iceland_04.webp': `${ROOT}work/converted/data/skies/iceland_04.webp`,
   '/environment/iceland_05.webp': `${ROOT}work/converted/data/skies/iceland_05.webp`,
+  // T-196: iceland's `PrecipitationData(HeavyRain)` drop texture (`script:base/server/environment.cs:1`).
+  '/environment/rain.webp': `${ROOT}work/converted/data/environment/rain.webp`,
   '/environment/sky_iceland.json': `${ROOT}work/converted/data/skies/sky_iceland.json`
 };
 // T-193: terrain materials the `.ter` header names under `base/data/textures/` (iceland's `snow`, `snow_rock`,
