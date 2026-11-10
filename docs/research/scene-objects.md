@@ -159,10 +159,24 @@ before, after, original), the left edge in `iceland-cam-a.png` is gone (inside a
 290-365, against +12 to +23 before), and world_1's sun region is unchanged (`world_1-cam-a.diff.png`: only the moving
 blimp and sign differ). The colour sum, size, depth test and fade are as before.
 
-Still open, not the flare's: the hazed band shows darker than its colour wherever the frame's alpha is below 1 (at
-(960, 300) the port is 172 and the original 196). The exact composite of a premultiplied canvas whose colour exceeds its
-alpha is undefined in WebGPU, so how much darker is `HYPOTHESIS`; the fix belongs to the bans (keep the destination
-alpha) or to an opaque canvas, outside the flare.
+Resolved by T-200 (the earlier guess, a darkening by the premultiplied canvas, was wrong): the darkening happens
+inside three, before the canvas. `renderOutput` treats the frame as premultiplied: it clamps the alpha, unpremultiplies,
+encodes to sRGB and premultiplies again in the output space (three r186 `nodes/display/RenderOutputNode.js`, `setup`),
+so a pixel whose alpha `A` is below 1 comes out as `encode(c / A) * A`, darker than `encode(c)`. Measured with a temporary
+probe (a white or black box under a ban of constant alpha `a`, `work/t-200/frames/world_1-probe2.png`): white, `a` 0.5:
+199 (that formula gives 199, a plain blend 233); black, `a` 0.5: 131 (formula 131). An opaque canvas alone
+(`alpha: false`, `alphaMode: 'opaque'`) does not fix it: it only drops the page bleed-through, and the band went from 171
+to 167 (tried and reverted). The original never has this state: its `CreatePixelFormat` (`bin:0x5c9f30`, equal to stock
+`platformWin32/winWindow.cc:936`) builds the descriptor with `cAlphaBits = 0` (byte at descriptor offset `0x10` written 0;
+`nSize 0x28`, `dwFlags 0x25`, `0x27` with stereo), so its back buffer has no alpha and no blend changes one. The fix keeps
+the destination alpha in the bans (`blendSrcAlpha Zero`, `blendDstAlpha One`, `sky.ts`), as the flare does.
+
+Other blends that still lower the frame's alpha get the same darkening wherever they draw: the custom blends without
+alpha factors in `smoke-trail.ts`, `trajectory-aid.ts` and `effects/particle-layer.ts` (unverified per draw: their
+colour factors decide the alpha term too). `AdditiveBlending` raises the alpha (`One, One`), which `renderOutput` clamps
+to 1, so it does not darken. `HYPOTHESIS`: a single alpha write of 1 before `renderOutput`
+(the scene stage in `pipeline.ts`) would match the original's alpha-less back buffer for all of them at once; it was not
+made here because it changes those looks too (T-200 kept to the band).
 
 ## The smoke trail (`ParticleEmitter`)
 

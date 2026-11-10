@@ -46,6 +46,12 @@ nothing here decompiled `Sky::render` or `fluid::Render` in the binary.
   ring (fog colour, alpha 1) to the upper ring (alpha `alphaBan[0]`), a fan on top and four corner fillers
   (`calcBans` `sky.cc:942`, `renderBans` `sky.cc:981`, filler rotations 0, 90, 270, 180 from the cumulative
   `glRotatef`). `sky-state.ts` ports it as pure functions with tests.
+- **Ban alpha (T-200).** The bans blend the colour only; the frame's alpha stays the destination's (`blendSrcAlpha Zero`,
+  `blendDstAlpha One`). The original's back buffer has no alpha (`CreatePixelFormat` `bin:0x5c9f30`, `cAlphaBits = 0`),
+  and three's `renderOutput` unpremultiplies and re-premultiplies the frame, so the stock alpha term left the band at
+  `encode(c / A) * A`, darker than its colour (`scene-objects.md`, "Frame alpha"). At the original captures' cameras
+  (5x5 means): iceland (960, 300) was 171, now 196, original 195 (`work/t-185/original/frames/snow-real.png`); (60, 320)
+  169, now 193, original 190; world_1 (250, 320) was 206, now 215, original 214 (`work/t-087/original/sky-water.png`).
 - **Seen in the match:** the camera sits about 5 above a bot (z 79 to 88 in world_1), above the fog line, so the
   default 0/60 bans apply.
 

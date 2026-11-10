@@ -23,10 +23,12 @@ import {
   Group,
   Mesh,
   MeshBasicNodeMaterial,
+  OneFactor,
   OneMinusSrcAlphaFactor,
   SrcAlphaFactor,
   SRGBColorSpace,
-  type Texture
+  type Texture,
+  ZeroFactor
 } from 'three/webgpu';
 
 import {
@@ -138,7 +140,11 @@ export const createSky = ({ faces, fog, params, textureSize }: SkyOptions) => {
   box.renderOrder = SKY_RENDER_ORDER;
   box.frustumCulled = false;
 
-  // The bans: fog colour with a per-vertex alpha, `GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA` (`sky.cc:733`).
+  // The bans: fog colour with a per-vertex alpha, `GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA` (`sky.cc:733`), on the colour
+  // only. The original's back buffer has no alpha (`CreatePixelFormat`, `bin:0x5c9f30`, writes `cAlphaBits = 0` as stock
+  // `platformWin32/winWindow.cc:936`), so a blend never changes it; the alpha term keeps the destination's (T-200).
+  // three's `renderOutput` treats the frame as premultiplied (r186 `RenderOutputNode.js` `setup`: unpremultiply,
+  // encode, premultiply), so a frame alpha below 1 there darkened the haze band (iceland (960, 300): 171, original 195).
   const banGeometry = new BufferGeometry();
   const banPositions = new BufferAttribute(
     new Float32Array(BAN_VERTEX_CAPACITY * 3),
@@ -161,6 +167,8 @@ export const createSky = ({ faces, fog, params, textureSize }: SkyOptions) => {
   banMaterial.blending = CustomBlending;
   banMaterial.blendSrc = SrcAlphaFactor;
   banMaterial.blendDst = OneMinusSrcAlphaFactor;
+  banMaterial.blendSrcAlpha = ZeroFactor;
+  banMaterial.blendDstAlpha = OneFactor;
   banMaterial.depthTest = false;
   banMaterial.depthWrite = false;
   banMaterial.fog = false;
