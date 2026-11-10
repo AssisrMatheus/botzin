@@ -8,7 +8,7 @@ The unpacked executable's `bin:0x5da9f0` constructs and loads a mission lighting
 `bin:0x5d83f0` checks its version and chunk types; the terrain proxy at `bin:0x5d5c40` copies `0x80000` bytes of
 terrain bitmap. The 1.4 reference `sceneGraph/sceneLighting.cc:263-315,614-659` describes a version 16 file and a
 512×512 RGB PNG holding three five-bit channels, repacked as RGB5551. `tooling/asset-pack` supports the particular
-two-chunk world_1 layout. A full read of the loaded original's terrain bitmap exactly matched its decoded cache:
+two-chunk layout of world_1 and iceland (T-195, below). A full read of the loaded original's terrain bitmap exactly matched its decoded cache:
 `work/t-093/provenance.md` records the run, addresses and SHA-256. This establishes the cache contents, not visual
 parity of a port.
 
@@ -22,6 +22,23 @@ the OpenGL light API and calls Synapse helper `bin:0x659b50`; the stock `game/ts
 modulates texture colours in the encoded domain and retains the material's alpha and scene fog. Terrain blends
 the layer colours and bilinearly sampled lumels in the encoded domain; the original also quantizes and constructs
 mip levels in its CPU blender, which this material graph does not reproduce exactly.
+
+## iceland's terrain lightmap (T-195)
+
+iceland's cache `iceland_95f9a6e5.ml` (93,663 bytes, SHA-256 `6b8fe7da...fb12`, written by the original at the T-185
+mission load, copied to `work/t-189/iceland.ml`) has the same layout as world_1's: version 16, two chunks, a mission
+chunk (tag 0, one CRC word `0x53e44637`) and a terrain chunk (tag 2, CRC word `0x4b0daa2c`, then a 512×512 RGB8 PNG).
+In both files the PNG's `IEND` chunk ends the file (iceland 93,663, world_1 85,015 bytes), so neither carries a further
+chunk; iceland has no interiors. `asset-pack lighting` now also requires the PNG to end the file and refuses any other
+layout (other tags or counts, bytes after `IEND`, a cut PNG).
+
+A live read on the original, one Proton launch with only a breakpoint at `bin:0x5dacaa` (`work/t-195/provenance.md`),
+walked the same chain as T-093 (SceneLighting vtable `0x743c7c`, one terrain proxy with vtable `0x743d30`, terrain
+`+0x2d4` bitmap with vtable `0x7205c0`, `+0x0c` pixels, `0x80000` bytes, 512×512, mip-1 offset 0) and dumped the
+bitmap. It equals the decoded cache byte for byte (SHA-256 `67962c38...f5e9`). The port loads
+`iceland_light.webp` (lossless, `work/converted/data/terrains/`) through the same path as world_1; with it the snow bot
+is lit from its ground lumel and draws dark, as in the original's frame (`work/t-195/frames/iceland.png` against
+`work/t-185/original/frames/snow-real.png`; different spots, a look check only).
 
 ## Attempt 3: channel order, overbright and sun direction
 

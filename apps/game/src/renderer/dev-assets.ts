@@ -10,8 +10,8 @@ export type DevManifest = {
   /** The sky's and water's converted textures are on disk (T-087): `sky_day.json`, `sky_01..05.webp`, `water2.webp`. */
   readonly environment: boolean;
   /**
-   * The maps whose baked terrain light the pack holds (`<map>_light.webp`, T-093). iceland has none until T-195; a map
-   * without one draws the neutral lumel (`neutralLightmap`, `match-engine.ts`).
+   * The maps whose baked terrain light the pack holds (`<map>_light.webp`, `asset-pack lighting`: world_1 T-093,
+   * iceland T-195); a map without one draws the neutral lumel (`neutralLightmap`, `match-engine.ts`).
    */
   readonly lightmaps: readonly string[];
   readonly match: boolean;

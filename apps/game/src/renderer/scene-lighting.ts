@@ -59,7 +59,7 @@ export type LightingDesc = {
 export const MATCH_LIGHTING: LightingDesc = WORLD_1_SUN;
 
 /**
- * A one-lumel terrain light for a map whose baked cache the pack lacks (iceland until T-195): every lumel is 16, the
+ * A one-lumel terrain light for a map whose baked cache the pack lacks (no `<map>_light.webp`): every lumel is 16, the
  * blender's unity (`bin:0x603e02`, {@link TERRAIN_LUMEL_SCALE}), so the terrain draws its textures unlit. Not the
  * original's look (`HYPOTHESIS`: visibly off, `docs/research/second-map.md`); the caller owns and disposes it. Its size
  * is not the lightmap's, so dynamic shapes take the sun's vector light (`applyTerrainLightmap`, `readLumels`).
