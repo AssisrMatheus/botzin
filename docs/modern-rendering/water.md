@@ -327,6 +327,11 @@ The CPU code is `initialSpectrum`, `spectrumK`, `jonswapTma`, `spreading` and `d
 ["Reference code for the tests"](#reference-code-for-the-tests). The feature calls it at load and when a key of
 `SPECTRUM_KEYS` changes (debug only; at most once per frame, coalesced).
 
+**Wind re-roll (Ultra, optional).** The spectrum is built once along +x and the water samples it in a frame rotated by
+the wind angle (section 6). On Ultra, a gameplay wind re-roll may instead re-initialise a second spectrum in the
+background and cross-fade the two over the wind's ease time, so the waves change with the wind rather than turn with
+it. Off unless measured to be worth its CPU spectrum build ([`time-of-day-weather.md`](time-of-day-weather.md), "6. Gameplay wind").
+
 ### 2. Time evolution (compute)
 
 `h~( k, t ) = h0( k ) e^( i w t ) + conj( h0( -k ) ) e^( -i w t )`, then the eight real fields `gasgiant` merges,
@@ -761,7 +766,11 @@ where water is drawn. Reflection stays whatever the material has (none today); i
 4. **Glint.** The real-time sun as a GGX lobe: `alpha = r^2`, `H = normalize( L + V )`,
    `D = alpha^2 / ( pi ( ( N.H )^2 ( alpha^2 - 1 ) + 1 )^2 )`, Smith-Schlick visibility, times `F( V.H )`, the sun's
    colour and intensity and `N.L`. It is added after the refracted, absorbed and scattered colour, so bloom can halo
-   it. `L` comes from the lighting's sun uniform, not Classic's mission constant (`water.ts:223-228`).
+   it. `L` comes from the lighting's sun uniform, not Classic's mission constant (`water.ts:223-228`). The colour is
+   the anchored sun colour at the ground: the mission's `Sun.color` at the mission's sun, times
+   `T( 0, mu ) / T( 0, mu0 )` for a moved sun; set at load and again on a sky-state change as a `SKY_DEPENDENTS`
+   entry ([`time-of-day-weather.md`](time-of-day-weather.md), "1.3 Sun colour per altitude, anchored to the mission's sun" and section 3.3,
+   entry 9).
 
 ```ts
 // Reference sketch, not run.
@@ -919,6 +928,14 @@ outer 1/16 of the window (the reference's border), which also keeps the edge qui
 | Bot wading or swimming        | `effects/player-water.ts` (in-water state, `splashesInto` at `:62`) | Each step while moving: radius 0.6 m, strength ∝ speed x step |
 | Projectile entering the water | `effects/splash.ts` (a splash spawns)                               | Once: radius 1 m, strength 1                                  |
 | Explosion near the water      | the explosion's position, when within its radius of the surface     | Once: a ring, radius from the explosion's datablock           |
+| Raindrop hitting the water    | The rain compute on rain maps (iceland), Medium up                  | Once per drop, at most `weather.rippleStampsPerFrame` a frame |
+
+**Rain on rain maps** ([`time-of-day-weather.md`](time-of-day-weather.md), "4.2 Rain (iceland)"). A drop that falls
+below the water plane writes a stamp, capped at `weather.rippleStampsPerFrame` per frame (32 on Medium, 64 on High and
+Ultra); the rest are dropped. The rain stamps come from a compute pass, so with rain on, the stamp list is a storage
+buffer sized once for the 16 event stamps plus the cap, its rain slots claimed by an `atomicAdd` counter. Where the
+Water level has no ripple simulation (Low), Lagarde's procedural ripple normal (four layers enabled by the rain
+intensity, `lagarde-2013-rain`) is added to the water normal instead.
 
 The stamps live in a fixed `uniformArray` of 16 `vec4( x, z, radius, strength )` plus a count, filled by the shell
 before the step and cleared after the first step that consumed them. The step kernel adds each stamp as

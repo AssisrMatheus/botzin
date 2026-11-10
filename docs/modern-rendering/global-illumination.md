@@ -52,7 +52,7 @@ optional near-field addition on `ultra`.
 
 | Option                                                                                           | Verdict                        | Why                                                                                                                                                                                                                                                                                               |
 | ------------------------------------------------------------------------------------------------ | ------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Sky ambient from the mission's sky (hemisphere or spherical harmonics)                           | **Chosen, every tier**         | Free, stable, and what the reference's ambient amounts to                                                                                                                                                                                                                                         |
+| Sky ambient: the mission's level, the Modern sky's shape (hemisphere or spherical harmonics)     | **Chosen, every tier**         | Free, stable, and what the reference's ambient amounts to                                                                                                                                                                                                                                         |
 | Terrain sky visibility from the heightfield                                                      | **Chosen, every tier**         | A texture read per fragment; recomputed only when the terrain changes. The one piece three.js does not ship                                                                                                                                                                                       |
 | Screen-space bounce (`ssgi()`, visibility bitmask)                                               | **Optional, `ultra`**          | The cheapest bounce that survives destruction: it has no persistent scene data (`three-pr-34402`). Published cost 1.2 to 4.3 ms at full 1080p on an RTX 2080 (`therrien-2023-bitmask`); r186's node has no resolution scale (`three-ssgi`)                                                        |
 | Probe grid baked by cube renders (`LightProbeGrid`)                                              | Not chosen as the update path  | Exists in r186 and can rebake a few probes per frame (`three-pr-34486`), but each probe is six scene renders (`three-probe-grid` `LightProbeGrid.js:660-690`): a dynamic update would cost far more than tracing a few rays. Its 3D-texture shading node remains a candidate for the shading side |
@@ -67,12 +67,20 @@ optional near-field addition on `ultra`.
 
 ### 1. Sky ambient
 
-The ambient light is a function of the surface normal, built once per map from the mission's sky.
+The ambient light is a function of the surface normal, built once per match: its level is the mission's, its shape the Modern sky's.
 
-- **Source.** The mission's `Sun.ambient` colour and its skybox images are the inputs (the same content Classic
-  reads). At load, the skybox is projected to second-order spherical harmonics (nine coefficients). The lower
-  hemisphere, which a skybox does not light meaningfully, is replaced by a **ground colour**: the terrain's mean
-  albedo times the sun's colour times its elevation sine, a one-number stand-in for the ground bounce.
+- **Source.** The ambient is **anchored to the mission**: its level is the mission's `Sun.ambient`, as Classic, and
+  its directional shape comes from the Modern sky cube (the `@pmndrs/sky` sky of
+  [ADR 0025](../adr/0025-modern-sky.md), accepted with conditions R1 to R9, plus the clouds) for the simulation's sky
+  state, the mission's `Sun` by default. At load, a 2D compute reduction over the cube's six faces (`sky: sh`) gives
+  second-order spherical harmonics (nine coefficients) in a storage buffer, with no readback; they are scaled per
+  channel so that at the mission's sun their mean irradiance is the mission's `Sun.ambient`, and the scale is kept
+  when a sky-state change moves the sun ([`time-of-day-weather.md`](time-of-day-weather.md), "1.4 The sky (ADR 0025, with its review's
+  conditions)" and "2.3 Ambient by height in the cloud"). It re-runs once, into the same buffer, after each cube
+  update and on a sky-state change (a `SKY_DEPENDENTS` entry). No light of the sky library enters the scene (ADR 0025
+  R5): the ambient is the port's own. The lower hemisphere, which a sky does not light meaningfully, is replaced by a
+  **ground colour**: the terrain's mean albedo times the sun's colour times its elevation sine, a one-number
+  stand-in for the ground bounce.
 - **Model.** `ambient.model`: `hemisphere` (two colours blended by the normal's up component) or `sh` (the nine
   coefficients). Both are evaluated per fragment in the lighting model as irradiance, so the existing AO and GI
   contexts scale them.
@@ -306,11 +314,18 @@ per probe and per frame so that successive frames cover the sphere:
    100 shapes this is a handful of box tests per ray.
 3. **Bots, projectiles and particles** are not traced: small and fast, they barely change diffuse light.
 4. **Shading a hit:** the hit surface's albedo (terrain: the low mip of its blended material texture at the hit;
-   props: one average colour per shape, computed at load) times the light there: the sun times its visibility (the
+   props: one average colour per shape, computed at load) times the light there: the sun, in the anchored sun colour
+   ([`time-of-day-weather.md`](time-of-day-weather.md), "1.3 Sun colour per altitude, anchored to the mission's sun"), times its visibility (the
    terrain horizon shadow at the hit, or the volumetric shadow map), plus **last frame's probe irradiance** at the
    hit (this is what gives more than one bounce over time, as in DDGI), plus local light from the light pool when
    it is close.
-5. **Misses** take the sky cube in the ray's direction.
+5. **Misses** take the Modern sky cube in the ray's direction.
+
+**No lightning flash in probe GI.** A flash lasts tens of milliseconds and the probes keep a running average, so a
+flash injected into the rays would leave a trail. Storm maps add a strike's flash per frame through the light buffer or an
+ambient lift, outside the probes; the in-cloud flashes between strikes light the clouds and
+the fog near them only ([`time-of-day-weather.md`](time-of-day-weather.md), "9. Pitfalls"). A sky-state change resets the probe history and runs a settle, as that
+page's section 3.3 says.
 
 Each ray writes radiance and hit distance to a ray buffer sized once for the largest tier.
 
@@ -477,7 +492,7 @@ newly covers. One pass gives both an ambient-occlusion value and one bounce of n
 
 | Item                              | Per frame                                                                                         | Other                                                                 | Source                                             |
 | --------------------------------- | ------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------- | -------------------------------------------------- |
-| Sky ambient                       | A few arithmetic operations                                                                       | Spherical-harmonic projection once per map                            | (arithmetic)                                       |
+| Sky ambient                       | A few arithmetic operations                                                                       | `sky: sh` reduction of the sky cube at load and on a sky-state change | (arithmetic)                                       |
 | Sky visibility                    | One texture read per fragment                                                                     | Whole-map compute at load; dirty tiles on a crater; 256 KB at 256x256 | this spec, to be measured                          |
 | Screen-space bounce, 2 slices x 8 | 1.2 to 4.3 ms at full 1080p on an RTX 2080; about 1.1 ms at half resolution                       | Two targets at render size                                            | `therrien-2023-bitmask`                            |
 | Probe GI in the reference         | 2.9 to 5.6 ms (update 2.1 to 4.8, gather 0.7 to 0.8) at 2720x1288, RTX 3070                       | Two 4096x2048 half-float atlases                                      | `cap-*`, `research/capture-lighting-shadows-ao.md` |

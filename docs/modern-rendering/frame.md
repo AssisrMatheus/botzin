@@ -33,15 +33,19 @@ So the Modern frame is: **shadow maps, pre-pass, screen-space inputs, one forwar
 ## Pass order
 
 ```text
+ at load, sky change   sky tables + cube + unused PMREM · port sky cube + SH · sun-dependent bakes   compute, 2D; renders
  on change only        terrain-derived maps (sky visibility, horizon shadow)        compute, 2D
  ───────────────────────────────────────────────────────────────────────────────────────────────
  per frame
   1  compute           probe GI trace and update · GPU particles                    compute, 1D
+                       weather maps: rain simulation (1D) · flash map (2D, while a flash is live)
   2  shadow maps       sun cascades (each on its own cadence) · point-light cubes   depth only
   3  compute           fog volume (high, ultra): inject layers + sun, integrate     compute, 3D then 2D
+                       + lightning flashes in the integrate, outside the history
   4  pre-pass          depth + view normal                    (scale ≤ 1, no MSAA)  scene draw 1
      depth pyramid     min/max depth mips of the pre-pass                           compute, 2D
      light buffer      local lights as instanced rectangles, Lambert, additive      one instanced draw
+                       + lightning strike rectangles on storm maps (2 reserved slots)
   5  screen-space      AO or SSGI · contact shadows           (scale ≤ 1)           full-screen quads
   6  reflection        planar water reflection (ultra only)   (scale ≤ 1)           scene draw 2 (reduced)
   7  scene pass        forward, opaque then transparent, HDR                        scene draw 3
@@ -50,6 +54,8 @@ So the Modern frame is: **shadow maps, pre-pass, screen-space inputs, one forwar
                          fog     = the layer list: one volume lookup (high, ultra) or the per-fragment
                                    evaluator (low, medium), in the material
                          MRT     = output · emissive · velocity
+                         weather maps: rain streaks with the transparents after the water; the lightning
+                                   bolt, additive, after them
   7b water reflection screen-space march over the water area, sky or planar fallback full-screen quad
   8  light shafts      medium only: shadow-map march, blur, depth-aware add         full-screen quads
   9  resolve           temporal AA or temporal upscale to output size               full-screen quad
@@ -59,7 +65,11 @@ So the Modern frame is: **shadow maps, pre-pass, screen-space inputs, one forwar
      HUD               DOM, above the canvas (ADR 0018 Decision 4): never in this pipeline
 ```
 
-A step whose feature is off is not in the graph at all (ADR 0015 Decision 3). With every Modern feature off the
+The load-time line runs once, behind the loading screen, for the sun of the simulation's sky state (the mission's
+`Sun` by default); the library's PMREM runs with its cube but is not read (ADR 0025 R2). A sky-state change (a
+developer's `SetSky` lever in a local debug match) re-runs it once into the same storage, in one frame or time-sliced
+with one swap, never over time ([`time-of-day-weather.md`](time-of-day-weather.md), "3. The bakes, per match"). Per frame, the sky costs
+only its stars' update. A step whose feature is off is not in the graph at all (ADR 0015 Decision 3). With every Modern feature off the
 frame is step 7, 11 and nothing else, which is the Classic frame.
 
 ### Where each step comes from
@@ -277,7 +287,10 @@ reference host (RTX 3070 at reference clocks) at 1920x1080 output, so `test:perf
   the "apply to all" levels and of the first-run choice, not limits on a player's mix.
 - `low` holds the MVP budget by rendering below output size ([`dynamic-resolution.md`](dynamic-resolution.md)), not
   by assuming its effects are free.
-- Each feature page gives its share per level of its own setting. A feature's cost is recorded in `test:perf` as on
+- Each feature page gives its share per level of its own setting. Weather costs only on maps with weather (estimates,
+  host GPU, 1080p): rain on iceland 0.02, 0.08, 0.2 and 0.35 ms from `low` to `ultra`, wet ground and puddles 0.01
+  to 0.03 ms, and a live flash on swamp and deadcolony 0, 0.04, 0.06 and 0.08 ms; the load-time bakes add about 2 to
+  3 ms of GPU once, behind the loading screen ([`time-of-day-weather.md`](time-of-day-weather.md), "8. Costs"). A feature's cost is recorded in `test:perf` as on
   minus off, per level
   (ADR 0018 Decision 6). Classic's numbers must not move when a Modern feature is added.
 

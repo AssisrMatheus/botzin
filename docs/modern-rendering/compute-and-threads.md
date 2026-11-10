@@ -218,14 +218,17 @@ The 3D version of the same pattern is the fog volume: [`volumetrics.md`](volumet
 
 ## The compute jobs of the Modern preset
 
-| Job                                      | Shape and size                         | Runs                                 | Page                                               |
-| ---------------------------------------- | -------------------------------------- | ------------------------------------ | -------------------------------------------------- |
-| Clustered light cull                     | 1D over clusters (three.js built-in)   | Every frame                          | [`lighting-shadows.md`](lighting-shadows.md)       |
-| Fog volume: inject and light             | 3D, 4 x 4 x 4 groups, grid of the tier | Every frame                          | [`volumetrics.md`](volumetrics.md)                 |
-| Fog volume: integrate                    | 2D, 8 x 8 groups, loop over depth      | Every frame                          | [`volumetrics.md`](volumetrics.md)                 |
-| Terrain sky visibility                   | 2D, 8 x 8 groups, terrain grid         | At load and on a crater, dirty tiles | [`global-illumination.md`](global-illumination.md) |
-| Terrain horizon shadow                   | 2D, 8 x 8 groups, terrain grid         | At load, on a crater, on sun change  | [`lighting-shadows.md`](lighting-shadows.md)       |
-| GPU particles (extra, presentation only) | 1D, 64                                 | Every frame                          | T-126, ADR 0018 Decision 2.2                       |
+| Job                                      | Shape and size                                       | Runs                                                   | Page                                               |
+| ---------------------------------------- | ---------------------------------------------------- | ------------------------------------------------------ | -------------------------------------------------- |
+| Clustered light cull                     | 1D over clusters (three.js built-in)                 | Every frame                                            | [`lighting-shadows.md`](lighting-shadows.md)       |
+| Fog volume: inject and light             | 3D, 4 x 4 x 4 groups, grid of the tier               | Every frame                                            | [`volumetrics.md`](volumetrics.md)                 |
+| Fog volume: integrate                    | 2D, 8 x 8 groups, loop over depth                    | Every frame                                            | [`volumetrics.md`](volumetrics.md)                 |
+| Terrain sky visibility                   | 2D, 8 x 8 groups, terrain grid                       | At load and on a crater, dirty tiles                   | [`global-illumination.md`](global-illumination.md) |
+| Terrain horizon shadow                   | 2D, 8 x 8 groups, terrain grid                       | At load, on a crater, on sun change                    | [`lighting-shadows.md`](lighting-shadows.md)       |
+| GPU particles (extra, presentation only) | 1D, 64                                               | Every frame                                            | T-126, ADR 0018 Decision 2.2                       |
+| Sky SH reduction (`sky: sh`)             | 2D, 8 x 8 groups, the sky cube's six faces (6 x 64²) | At load, after each cube update, on a sky-state change | [`time-of-day-weather.md`](time-of-day-weather.md) |
+| Rain simulation (weather maps)           | 1D, 64, the level's drop pool                        | Every frame on rain maps                               | [`time-of-day-weather.md`](time-of-day-weather.md) |
+| Flash map (storm maps)                   | 2D, 8 x 8 groups, 128² to 512²                       | Only on frames with a live flash                       | [`time-of-day-weather.md`](time-of-day-weather.md) |
 
 ## CPU threads
 

@@ -71,6 +71,9 @@ lost detail was not visible in participating media (`wronski-2014`).
 The port renders **one more sun shadow map**: orthographic, covering the fog volume's range and the play area, at
 512 to 1024 texels, casters only from the props and terrain. It is the map the shaft march and the volume read. It
 changes only when the camera moves its fit or a caster moves, so it renders at the slow cadence of the far cascade.
+The sun is the simulation's sky state's, the mission's `Sun` by default, fixed for the match
+([`time-of-day-weather.md`](time-of-day-weather.md), "1.1 The sky state: in the simulation, the original's look by default"); a sky-state change marks the map stale and it re-renders on the
+next frame (a `SKY_DEPENDENTS` entry).
 Its light is a second `DirectionalLight` that shares the sun's direction and casts only into this map; it adds no
 light to surfaces (zero intensity on the lit layers, or excluded by layer). `HYPOTHESIS`: a zero-intensity
 directional light still renders its shadow map in r186; the first task confirms it, or renders the map with a plain
@@ -167,7 +170,20 @@ function the per-fragment evaluator uses ([`fog.md`](fog.md)). The reference rea
 **Lights.** The sun, each layer's ambient, and **placed** lamps only, as the reference injects only lights flagged
 volumetric. Explosion and projectile lights are **never** injected: with a 0.9 to 0.95 history they would leave
 trails, as every engine with a temporally filtered volume warns (`ue-volfog-docs`: muzzle flashes "leave lighting
-trails"; `godot-volfog`; `hillaire-2015`).
+trails"; `godot-volfog`; `hillaire-2015`). **Lightning on storm maps** (swamp, deadcolony), both the strikes and the
+in-cloud flashes between them, is the one exception, and it stays out of the history: in the integrate pass, two
+distance terms per cell from each live flash (at most 4) add its
+in-scatter after the history blend, as a per-frame term never written into what the next frame reprojects, so the
+frame after a flash matches a no-flash run ([`time-of-day-weather.md`](time-of-day-weather.md), "4.4 Thunder and lightning (swamp,
+deadcolony)"). A distant flash lights the haze around it and the fog between the camera and a strike glows. Its
+colour fades from the original `LightningStorm`'s `color` (white) toward its `fadeColor` (0.1 0.1 1) over the
+envelope (`swamp.mis:1439-1440`; [`time-of-day-weather.md`](time-of-day-weather.md), "4.6 Fog and volumetrics follow the map's weather").
+
+**Weather mood** ([`time-of-day-weather.md`](time-of-day-weather.md), "4.6 Fog and volumetrics follow the map's weather"). Each map's layers are seeded from its mission's
+`Sky` (`fog.md`, "Where it lives"); the volume adds the richness on top: swamp's ground-mist layer (10 to 41 m, from
+`fogVolume1`) carries the drifting 3D noise, moving with the eased gameplay wind, and the sun's shafts cross it. On
+storm maps the layers' density breathes slowly with the storm (`weather.fogBreath`, from the simulation clock and
+seed, so every peer agrees); a slow change, so the history follows it without trailing.
 
 **Beyond the range.** The volume covers the whole view range on the maps; pixels farther than `R` (the skybox) take
 the per-fragment evaluator from `R` onward, multiplied by the volume's transmittance at `R`, so the two neither
@@ -381,7 +397,8 @@ Budget share (proposal, [`frame.md`](frame.md)): the shaft march 0.2 ms on `medi
 
 ## Pitfalls
 
-- **Trails from moving or short-lived lights** in the volume history: keep them out.
+- **Trails from moving or short-lived lights** in the volume history: keep them out. This holds for every short light;
+  a lightning flash (strike or in-cloud) is added per frame outside the history ("Lights" above), never injected.
 - **Ghosting under fast camera motion**: reject history outside last frame's frustum, cap the history weight, and
   re-seed on a camera cut (the artillery camera jumps between bots).
 - **Banding** between slices: jitter the sample along z each frame (the history averages it) and store in half
@@ -414,3 +431,6 @@ Beyond the shared oracles in [`frame.md`](frame.md):
    the volume (in the test only).
 5. **No trail.** A light toggled on for one frame changes the volume's content for at most one frame (it is not in
    the volume at all).
+6. **Lightning in the fog, no trail.** A strike forced at a fixed point (T-203's debug lever, manual clock) raises the
+   fog's luminance within 300 m of it during the envelope, and once the envelope ends the frame equals the frame
+   before the flash within 1 LSB per channel ([`time-of-day-weather.md`](time-of-day-weather.md), "10. Oracles by level", oracle 14).

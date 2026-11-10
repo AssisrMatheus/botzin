@@ -138,7 +138,25 @@ in the material is ADR 0015 Decision 6.
 
 **Sky.** The skybox is a painted image of distant haze already. A `skyAffect` value (0 to 1) blends the far fog over
 it, so the horizon matches the fog's colour without erasing the painting (`godot-env`, `fog_sky_affect`). The
-reference instead hazes its sky with the far end of the volume, which on `high` and `ultra` the port does too.
+reference instead hazes its sky with the far end of the volume, which on `high` and `ultra` the port does too. Under
+the Modern sky ([ADR 0025](../adr/0025-modern-sky.md), accepted with conditions R1 to R9) the horizon term is the
+sky's own colour at the horizon (the background), itself a look value tuned toward the map's painted skybox, so fog
+meets sky without a seam for every sun ([`time-of-day-weather.md`](time-of-day-weather.md), "1.5 Fog follows the sky, anchored to the
+mission").
+
+**Lightning on storm maps** (swamp, deadcolony). Strikes and the in-cloud flashes between them both light the fog
+near them, with no history anywhere: on `low`, the closed form adds a directional glow toward each of at most 2
+flashes, `flashFogColour x I x env x ( 1 - T ) x lobe( d . toFlash )`, and a strike also lifts each layer's ambient by
+`1 + lift x env`; on `medium`, the march adds a point in-scatter term per step for at most 4 flashes; on `high` and
+`ultra` the same term is added in the volume's integrate pass ([`volumetrics.md`](volumetrics.md)). The flash colour
+fades from the original `LightningStorm`'s `color` (white) toward its `fadeColor` (0.1 0.1 1) over the envelope
+(`swamp.mis:1439-1440`). In-cloud flashes give no ground light and no global lift: only the fog near them glows
+([`time-of-day-weather.md`](time-of-day-weather.md), "4.4 Thunder and lightning (swamp, deadcolony)" and "4.6 Fog and volumetrics follow the map's weather").
+
+**Storm and rain moods** (levers, look values derived from the map's weather; nothing random per client). On storm
+maps the layers' density breathes slowly (`weather.fogBreath`, `weather.fogBreathPeriod`) and their colours darken by
+`weather.stormDarken`, from the simulation clock and seed. On iceland the rain multiplies the lowest layer's density
+near the ground by `weather.rainFogGain`.
 
 **Water.** The water material refracts the scene behind it, which is already fogged. It removes the fog for the
 segment from the water surface to the floor, then fogs its result at its own distance, as the reference does with two
@@ -175,32 +193,42 @@ in one place. The interface gains `evaluate( origin, direction, distance ) -> ( 
 
 The **layer list is map content**: each map's mission data gains a Modern fog block (INV-DATA-001), with a default
 list derived from the map's Classic fog (colour and visible distance) so that every map has a Modern fog before an
-artist tunes it.
+artist tunes it. The default list also takes the mission's live fog volume (`fogVolume1` when its storm percentage is
+above 0): a layer with `floor` and `ceiling` at the volume's minimum and maximum height and a density from its visible
+distance, coloured by its `fogVolumeColor` RGB. So swamp (`15 10 41`) gets a dense ground mist from 10 to 41 m under a
+blue-grey distance layer, and deadcolony (`700 0 700`, from 55 m) a thick yellow haze. The volume's alpha is never
+read: stock Torque sends only the RGB (`sky.cc:364-366`), and several missions hold garbage there (swamp's `-2.2e38`).
+The per-map seeds, the colour rule and the `HYPOTHESIS` it carries are in [`time-of-day-weather.md`](time-of-day-weather.md), "4.6 Fog and volumetrics follow the map's weather".
 
 ### Parameters
 
-| Parameter                              | Meaning                                                | Range                           | Apply     |
-| -------------------------------------- | ------------------------------------------------------ | ------------------------------- | --------- |
-| `fog.model`                            | `original` (Classic) or `layers`                       | enum (exists; `height` renamed) | `rebuild` |
-| `fog.evaluator`                        | `closed-form` or `march` per fragment                  | enum                            | `rebuild` |
-| `fog.marchSteps`                       | Steps of the per-fragment march                        | 4 to 16                         | `live`    |
-| `fog.maxLayers`                        | Layers evaluated (a tier cap; the map may define more) | 1 to 6                          | `rebuild` |
-| `layers[k].start`                      | Distance at which the layer begins, metres             | 0 to 5000                       | `live`    |
-| `layers[k].density`                    | Extinction per metre                                   | 0 to 0.05                       | `live`    |
-| `layers[k].growth`                     | Increase of density with distance over the range       | 0 to 100                        | `live`    |
-| `layers[k].floor`, `.floorFalloff`     | Height below which the layer thins, and how fast       | metres; 0 to 1 per metre        | `live`    |
-| `layers[k].ceiling`, `.ceilingFalloff` | Height above which the layer thins, and how fast       | metres; 0 to 1 per metre        | `live`    |
-| `layers[k].relativeToCamera`           | Heights measured from the camera, not the world        | boolean                         | `live`    |
-| `layers[k].ambient`                    | Isotropic in-scatter colour, linear RGB                | colour                          | `live`    |
-| `layers[k].sunColor`, `.sunWeight`     | Sun in-scatter colour and strength                     | colour; 0 to 10                 | `live`    |
-| `layers[k].anisotropy`                 | Henyey-Greenstein `g`                                  | -0.3 to 0.95                    | `live`    |
-| `layers[k].shadowDensity`              | Density in full shadow, relative (volume only)         | 0 to 1                          | `live`    |
-| `layers[k].noise`                      | Strength, scale and drift of a 3D noise (volume only)  |                                 | `live`    |
-| `skyAffect`                            | Fog over the skybox                                    | 0 to 1                          | `live`    |
-| `underwater`                           | The layer list used while `EyeSubmerged`               | a layer list                    | `live`    |
+| Parameter                              | Meaning                                                                                                                                                               | Range                           | Apply     |
+| -------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------- | --------- |
+| `fog.model`                            | `original` (Classic) or `layers`                                                                                                                                      | enum (exists; `height` renamed) | `rebuild` |
+| `fog.evaluator`                        | `closed-form` or `march` per fragment                                                                                                                                 | enum                            | `rebuild` |
+| `fog.marchSteps`                       | Steps of the per-fragment march                                                                                                                                       | 4 to 16                         | `live`    |
+| `fog.maxLayers`                        | Layers evaluated (a tier cap; the map may define more)                                                                                                                | 1 to 6                          | `rebuild` |
+| `layers[k].start`                      | Distance at which the layer begins, metres                                                                                                                            | 0 to 5000                       | `live`    |
+| `layers[k].density`                    | Extinction per metre                                                                                                                                                  | 0 to 0.05                       | `live`    |
+| `layers[k].growth`                     | Increase of density with distance over the range                                                                                                                      | 0 to 100                        | `live`    |
+| `layers[k].floor`, `.floorFalloff`     | Height below which the layer thins, and how fast                                                                                                                      | metres; 0 to 1 per metre        | `live`    |
+| `layers[k].ceiling`, `.ceilingFalloff` | Height above which the layer thins, and how fast                                                                                                                      | metres; 0 to 1 per metre        | `live`    |
+| `layers[k].relativeToCamera`           | Heights measured from the camera, not the world                                                                                                                       | boolean                         | `live`    |
+| `layers[k].ambient`                    | Isotropic in-scatter colour, linear RGB: a look value tuned at the mission's sun toward the original's fog; for a moved sun, times the sky's horizon irradiance ratio | colour                          | `live`    |
+| `layers[k].sunColor`, `.sunWeight`     | Sun in-scatter colour, tuned at the mission's sun; for a moved sun, times the transmittance ratio at the layer's height; and strength                                 | colour; 0 to 10                 | `live`    |
+| `layers[k].anisotropy`                 | Henyey-Greenstein `g`                                                                                                                                                 | -0.3 to 0.95                    | `live`    |
+| `layers[k].shadowDensity`              | Density in full shadow, relative (volume only)                                                                                                                        | 0 to 1                          | `live`    |
+| `layers[k].noise`                      | Strength, scale and drift of a 3D noise (volume only)                                                                                                                 |                                 | `live`    |
+| `skyAffect`                            | Fog over the skybox                                                                                                                                                   | 0 to 1                          | `live`    |
+| `underwater`                           | The layer list used while `EyeSubmerged`                                                                                                                              | a layer list                    | `live`    |
 
-Every `layers[k]` value is a **look value** (the same on every tier); `fog.evaluator`, `fog.marchSteps` and
-`fog.maxLayers` are the tier values.
+Every `layers[k]` value is a **look value** (the same on every tier), tuned at the mission's sun toward the
+original's fog (`Sky.fogColor`). For a sun moved by a sky-state change, `ambient` and `sunColor` are multiplied by the
+sky's ratio against the mission's sun: `skyIrradiance( horizon, now ) / skyIrradiance( horizon, mission )` and
+`T( layer height, mu ) / T( layer height, mu0 )`, both 1 at the mission's sun. They are written as uniforms at load
+and again, once, on a sky-state change (a `SKY_DEPENDENTS` entry; [`time-of-day-weather.md`](time-of-day-weather.md), "1.5 Fog follows the
+sky, anchored to the mission" and "3.3 Changing the sun or the weather in a running match (developer levers)"). `fog.evaluator`, `fog.marchSteps` and `fog.maxLayers` are the tier
+values.
 
 ### Code sketch: the closed-form evaluator for one layer
 
@@ -226,17 +254,19 @@ import { Color, type Scene, Vector3 } from 'three/webgpu';
 
 /** One layer's live values (a map's list is an array of these, capped by the tier). */
 export const createLayerUniforms = () => ({
+  // A look value at the mission's sun; times the sky's horizon irradiance ratio for a moved sun (time-of-day-weather.md 1.5).
   ambient: uniform(new Color(0.35, 0.45, 0.6)),
   anisotropy: uniform(0.6),
   ceiling: uniform(60), // metres
   ceilingFalloff: uniform(0.02), // per metre
   density: uniform(0.002), // extinction per metre
   start: uniform(0), // metres
+  // A look value at the mission's sun; times the transmittance ratio for a moved sun (time-of-day-weather.md 1.3, 1.5).
   sunColor: uniform(new Color(1, 0.6, 0.35)),
   sunWeight: uniform(1)
 });
 
-/** Unit vector toward the sun, world Y-up; written by the lighting feature from the mission's Sun. */
+/** Unit vector toward the sun, world Y-up; written by the lighting feature from the simulation's sky state. */
 export const sunDirection = uniform(new Vector3(0, 1, 0));
 
 /** Henyey-Greenstein phase. */
@@ -331,5 +361,9 @@ Beyond the shared oracles in [`frame.md`](frame.md):
    sun colour than that of pixels looking away from it, by a stated margin.
 5. **Underwater switch.** Moving the camera through the water surface over 10 frames switches the layer list exactly
    when `EyeSubmerged` changes (the same test height as the original's), with no frame showing both.
-6. **Classic untouched.** With Classic selected, `describe()` reports `fog.model: original`, and the fog unit tests
+6. **Lightning in the fog.** A flash forced at a fixed point raises the fog's luminance near it at every level, and
+   once its envelope ends the frame equals the frame before the flash within 1 LSB per channel (no trail).
+7. **Seeded from the mission.** Swamp's default layer list has a layer with floor 10 m and ceiling 41 m, from its
+   `fogVolume1` `15 10 41`; a garbage `fogVolumeColor` alpha changes nothing.
+8. **Classic untouched.** With Classic selected, `describe()` reports `fog.model: original`, and the fog unit tests
    (`world-fog.test.ts`) pass unchanged.

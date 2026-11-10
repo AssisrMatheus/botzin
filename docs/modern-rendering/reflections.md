@@ -81,10 +81,14 @@ the spatial tiers.
 | `screen-hiz`    | As `screen`, but the march walks the depth pyramid                                                                                                                                  |
 | `screen+planar` | As `screen-hiz`, but a miss reads the planar reflection texture at the pixel's screen position instead of the sky                                                                   |
 
-**The sky cube.** A small cube (64 to 128 per face, half-float, with mips) rendered from the skybox once per map,
-and again only if the sky changes. It is also the source of the sky ambient ([`global-illumination.md`](global-illumination.md),
-"Sky ambient"), so it is one shared resource of the lighting feature. three.js r186 builds the mips with its PMREM
-generator (`three-pmrem-gen`).
+**The sky cube.** A small cube (64 to 128 per face, half-float, with mips) rendered by the port at load from the
+Modern sky ([ADR 0025](../adr/0025-modern-sky.md), accepted with conditions R1 to R9) plus the clouds
+([`clouds.md`](clouds.md), section 9), kept current for the wind as that section says, and re-rendered once on a
+sky-state change (a `SKY_DEPENDENTS` entry). It is also the source of the sky ambient's shape
+([`global-illumination.md`](global-illumination.md), "Sky ambient"), so it is one shared resource of the lighting
+feature. Its mips are a box-filtered chain (`mipmapsAutoUpdate`). The sky library's own PMREM runs after each of its
+cube bakes, at load and on a sky-state change, never per frame, and the port does not read it (ADR 0025 R2;
+[`time-of-day-weather.md`](time-of-day-weather.md), "1.4 The sky (ADR 0025, with its review's conditions)").
 
 **The screen-space march**, for one water pixel:
 
@@ -111,6 +115,11 @@ water is drawn after the opaque pass and its fragments overdraw (the mesh is til
 fragment is wasted. The pass writes a reflection texture at `scale`; the water material samples it at its screen
 position (`reflection` then reads that texture when `R` is within the mirror's range, which for a near-flat plane is
 every pixel). This is the reference's deferred-water idea, applied to the reflection only.
+
+**Puddles on rain maps** (iceland, `high` and `ultra`) are a second consumer of the water reflection: where a
+load-time mask marks concave terrain, the surface blends to water (roughness 0, F0 0.02, flat normal) and reads the
+sky cube and this screen-space reflection ([`time-of-day-weather.md`](time-of-day-weather.md), "4.3 Wet ground and fog (rain maps
+only)").
 
 **The depth pyramid** is a shared resource, built in compute from the pre-pass depth: level 0 is the depth at the
 pre-pass's size, each level stores the minimum and maximum of a 2x2 block of the level below (two channels,

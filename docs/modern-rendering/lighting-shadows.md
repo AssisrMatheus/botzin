@@ -11,9 +11,14 @@ Rasterised only; no ray tracing. Ambient and bounced light are on
 
 **What changes from Classic.** Classic lights the terrain with the original's baked lightmap and shapes from the
 lumel under them, with shadows off (ADR 0018 Decision 2.2, `research/world-lighting.md`). Modern sets
-`lighting.model: "realtime"`: the same one sun (ADR 0015 Decision 5: one `DirectionalLight`, from the mission's
-`Sun`) casts shadows, and the baked term is switched off through the same lighting object so no pixel is darkened
-twice. The simulation is not involved in any of it.
+`lighting.model: "realtime"`: the same one sun (ADR 0015 Decision 5: one `DirectionalLight`, from the simulation's sky
+state, `MatchState.sky`, absent by default: the mission's own `Sun`) casts shadows, and the baked term is switched off
+through the same lighting object so no pixel is darkened twice. The light's colour is anchored to the mission: the
+mission's `Sun.color` at the mission's sun, as Classic, and `missionSunColour x T( 0, mu ) / T( 0, mu0 )` for a sun
+moved by a sky-state change, or a stylised moonlight below -6 degrees. No light of the sky library enters the scene
+(its sun, moon and ambient helpers each add one, and a changed light set rebuilds materials; ADR 0025 R5)
+([`time-of-day-weather.md`](time-of-day-weather.md), "1.2 Night and the moon" and "1.3 Sun colour per altitude, anchored to the mission's
+sun"). The simulation holds the sun's place but no rule reads it, and nothing here feeds the simulation.
 
 **What the reference does** (`cap-*`; [`research/capture-lighting-shadows-ao.md`](research/capture-lighting-shadows-ao.md),
 sections 4 to 6):
@@ -37,8 +42,12 @@ sections 4 to 6):
 
 **What is particular to this game**, and what the design takes from it:
 
-1. **The sun does not move during a match.** A mission has one `Sun` direction. So anything that depends only on
-   the sun and on static geometry can be computed once and kept: terrain self-shadowing in particular.
+1. **The sun does not move during a match.** It is fixed for the match and comes from the simulation's sky state, the
+   mission's `Sun` by default ([`time-of-day-weather.md`](time-of-day-weather.md), "1.1 The sky state: in the simulation, the original's look by default"). So anything that
+   depends only on the sun and on static geometry can be computed once at load and kept: terrain self-shadowing in
+   particular. Such a bake is listed in the `SKY_DEPENDENTS` registry and re-runs once, into the same storage, on a
+   sky-state change (a developer's `SetSky` lever in a local debug match; [`time-of-day-weather.md`](time-of-day-weather.md), "3.3 Changing
+   the sun or the weather in a running match (developer levers)").
 2. **The terrain is a heightfield that changes rarely** (craters). Whether a terrain point is shadowed **by the
    terrain** is a function of the height grid and the sun direction alone. That is a 2D texture, recomputed in
    compute over the tiles a crater touched. It reaches to the horizon at no per-frame cost, where a shadow map would
@@ -120,7 +129,8 @@ point**.
 - **Resolution.** Two texels per terrain square (4 m), the grid of the original's own terrain lightmap (512x512,
   `research/world-lighting.md`). This is the Modern preset's replacement for that lightmap's shadow content, and
   unlike it, it follows craters.
-- **Update.** At load; on a crater, for the strip of texels down-sun of the crater; never per frame.
+- **Update.** At load and on a sky-state change (a `SKY_DEPENDENTS` entry, whole map); on a crater, for
+  the strip of texels down-sun of the crater; never per frame.
 - **Use.** Terrain and everything on it multiply the sun by `min( cascadeShadow, horizonShadow )`. Objects above
   the ground fade the horizon term out with height, as sky visibility does. Beyond `shadows.distance` the horizon
   term is the only sun shadow.
@@ -170,7 +180,11 @@ mapping is content (JSON, INV-DATA-001) per effect kind; the light is never read
 
 **The pool.** `lights.maxLocal` point lights are created once with the match and never added or removed. An idle
 light has intensity 0. A new event takes the idle light with the lowest score, or steals the least important active
-one. Nothing is allocated per explosion (`best-practices/threejs.md`, "Memory leaks and object pools").
+one. Nothing is allocated per explosion (`best-practices/threejs.md`, "Memory leaks and object pools"). On storm maps
+(swamp, deadcolony) two slots of the light buffer's pool are reserved for lightning strike flashes, so a flash never steals
+an explosion's light and an explosion never steals a flash's; the in-cloud flashes between strikes light the clouds
+and the fog near them only, and take no slot ([`time-of-day-weather.md`](time-of-day-weather.md), "4.4 Thunder and lightning (swamp, deadcolony)" and "4.5 In-cloud
+flashes between strikes (swamp, deadcolony)").
 
 **The light buffer** (`medium` and up), the reference's design:
 

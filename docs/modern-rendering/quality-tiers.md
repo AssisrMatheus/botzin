@@ -30,22 +30,30 @@ pages explain each parameter; this page sets their values side by side.
 
 ## The settings
 
-| Setting             | Levels                          | What changes between levels                                             | Page                                                   |
-| ------------------- | ------------------------------- | ----------------------------------------------------------------------- | ------------------------------------------------------ |
-| Render scale        | Automatic, or fixed 50% to 100% | The scene's render size; Automatic is the dynamic-resolution controller | [`dynamic-resolution.md`](dynamic-resolution.md)       |
-| Anti-aliasing       | Multisample, FXAA, Temporal     | The resolve family; Temporal picks TRAA or TAAU from the render scale   | [`temporal-aa.md`](temporal-aa.md)                     |
-| Shadows             | Low, Medium, High, Ultra        | Cascades, map size, distance, filter, contact shadows                   | [`lighting-shadows.md`](lighting-shadows.md)           |
-| Local lights        | Low, Medium, High, Ultra        | Light count, pool or light buffer                                       | [`lighting-shadows.md`](lighting-shadows.md)           |
-| Ambient occlusion   | Off, Low, Medium, High, Ultra   | Technique, scale, samples                                               | [`ambient-occlusion.md`](ambient-occlusion.md)         |
-| Global illumination | Low, Medium, High, Ultra        | Sky ambient and terrain sky visibility; probe GI from High              | [`global-illumination.md`](global-illumination.md)     |
-| Reflections         | Low, Medium, High, Ultra        | Sky only, screen-space, pyramid march, planar fallback                  | [`reflections.md`](reflections.md)                     |
-| Water               | Low, Medium, High, Ultra        | Wave model, foam, ripples, refraction                                   | [`water.md`](water.md)                                 |
-| Fog and volumetrics | Low, Medium, High, Ultra        | Per-pixel evaluator, light shafts, the fog volume and its size          | [`fog.md`](fog.md), [`volumetrics.md`](volumetrics.md) |
-| Clouds              | Low, Medium, High, Ultra        | The cloud technique, from a lighter realistic one at Low to raymarched  | [`clouds.md`](clouds.md)                               |
-| Effects             | Off, Low, High                  | Bloom resolution, extra GPU particles                                   | [`frame.md`](frame.md)                                 |
+| Setting             | Levels                          | What changes between levels                                                                                                                  | Page                                                   |
+| ------------------- | ------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------ |
+| Render scale        | Automatic, or fixed 50% to 100% | The scene's render size; Automatic is the dynamic-resolution controller                                                                      | [`dynamic-resolution.md`](dynamic-resolution.md)       |
+| Anti-aliasing       | Multisample, FXAA, Temporal     | The resolve family; Temporal picks TRAA or TAAU from the render scale                                                                        | [`temporal-aa.md`](temporal-aa.md)                     |
+| Shadows             | Low, Medium, High, Ultra        | Cascades, map size, distance, filter, contact shadows                                                                                        | [`lighting-shadows.md`](lighting-shadows.md)           |
+| Local lights        | Low, Medium, High, Ultra        | Light count, pool or light buffer                                                                                                            | [`lighting-shadows.md`](lighting-shadows.md)           |
+| Ambient occlusion   | Off, Low, Medium, High, Ultra   | Technique, scale, samples                                                                                                                    | [`ambient-occlusion.md`](ambient-occlusion.md)         |
+| Global illumination | Low, Medium, High, Ultra        | Sky ambient and terrain sky visibility; probe GI from High                                                                                   | [`global-illumination.md`](global-illumination.md)     |
+| Reflections         | Low, Medium, High, Ultra        | Sky only, screen-space, pyramid march, planar fallback                                                                                       | [`reflections.md`](reflections.md)                     |
+| Water               | Low, Medium, High, Ultra        | Wave model, foam, ripples, refraction                                                                                                        | [`water.md`](water.md)                                 |
+| Fog and volumetrics | Low, Medium, High, Ultra        | Per-pixel evaluator, light shafts, the fog volume and its size                                                                               | [`fog.md`](fog.md), [`volumetrics.md`](volumetrics.md) |
+| Clouds              | Low, Medium, High, Ultra        | The cloud technique, from a lighter realistic one at Low to raymarched                                                                       | [`clouds.md`](clouds.md)                               |
+| Weather             | Off, Low, Medium, High, Ultra   | Rain technique and drop count, splashes, ripple stamps, puddles, lightning flash map, lights and fog glow; matters only on maps with weather | [`time-of-day-weather.md`](time-of-day-weather.md)     |
+| Effects             | Off, Low, High                  | Bloom resolution, extra GPU particles                                                                                                        | [`frame.md`](frame.md)                                 |
 
 The parameter tables below give each setting's levels as columns. A setting with no Off level always runs in some
 form, because the look depends on it (fog, shadows, sky).
+
+Two things that look like settings are not levels ([`time-of-day-weather.md`](time-of-day-weather.md)): the **sky state** (where the
+sun is) is simulation state (`SkySetting` in the match setup and `MatchState.sky`, hashed, the same for every peer,
+absent by default: the mission's own sun), and the **weather** is the map's own (iceland's rain, swamp's and deadcolony's lightning). The Weather setting only chooses how well a
+map's weather is drawn. There are no time presets for now: Modern follows each original map's look.
+**Reduce flashing** is an accessibility option outside the levels, off by default; with it on,
+lightning flashes are capped below the WCAG 2.3.1 threshold.
 
 ## Machine classes and budgets
 
@@ -168,6 +176,22 @@ illumination.
 Their parameter tables are on their own pages, which were written after this page; their levels follow the same
 rules.
 
+### Weather ([`time-of-day-weather.md`](time-of-day-weather.md))
+
+Every value is a proposal of that page ("Settings and parameters"); `—` means off. On a map without weather nothing is built at any
+level.
+
+| Parameter                            | `off` | `low`        | `medium`  | `high`    | `ultra`       |
+| ------------------------------------ | ----- | ------------ | --------- | --------- | ------------- |
+| `weather.rain`                       | —     | `composite`  | `streaks` | `streaks` | `streaks+far` |
+| `weather.drops`                      | —     | —            | 8,000     | 20,000    | 40,000        |
+| `weather.splashes`                   | —     | —            | —         | 1,024     | 4,096         |
+| `weather.rippleStampsPerFrame`       | —     | — (normal)   | 32        | 64        | 64            |
+| `weather.puddles`                    | —     | —            | —         | yes       | yes           |
+| `weather.flashMap`                   | —     | — (analytic) | 128       | 256       | 512           |
+| `weather.flashLights` (light buffer) | —     | —            | 2         | 2         | 2             |
+| `weather.flashInFogVolume`           | —     | —            | —         | yes       | yes           |
+
 ### Effects ([`frame.md`](frame.md))
 
 | Parameter           | `off` | `low`     | `high`  |
@@ -195,6 +219,11 @@ not Temporal").
 | `shafts.kind` `march` and `fog.volume` require `shadows.cascades` above 0                                  | The march samples the volumetric shadow map, rendered with the sun's shadows | `shafts` off                                            |
 | `lights.shadowedLocal` requires `shadows.cascades` above 0                                                 | Shadow maps on at all                                                        | off                                                     |
 | `lights.mode` `buffer` requires the pre-pass                                                               | It reads pre-pass depth and normals                                          | `prePass.scale` raised, or `lights.mode` becomes `pool` |
+| `weather.flashLights` requires `lights.mode` `buffer`                                                      | The flash on the ground is a light-buffer rectangle                          | flash on the ground becomes the ambient lift            |
+| `weather.flashInFogVolume` requires `fog.volume`                                                           | The flash term is added in the volume's integrate pass                       | layer ambient lift                                      |
+| `weather.rippleStampsPerFrame` requires the water ripple simulation                                        | Raindrops stamp the ripple field                                             | Lagarde's procedural ripple normal                      |
+| `weather.puddles` requires `reflections.water` beyond `sky`                                                | Puddles read the screen-space reflection                                     | puddles reflect the sky cube only                       |
+| `weather.flashMap` requires Clouds above Off                                                               | The flash map lights the clouds                                              | analytic glow off; ambient lift only                    |
 | Anything requiring compute on a device whose compute is unusable                                           | Compatibility mode, or a measured failure                                    | the CPU fallback where one exists, else off             |
 
 Each rule is a pure function with a test (Bun, no GPU). The device facts the resolver needs (features, limits,
@@ -215,6 +244,9 @@ quality changes that shape, which ADR A records ([`roadmap.md`](roadmap.md)):
 - Every Modern value carries a `cite` like Classic's, pointing at the feature page and the measurement that set it. A
   proposal value cites this page until its task replaces it with a measurement.
 - The validator accepts only levels a setting defines; the resolver then applies the dependency rules.
+- **Not in the levels:** the sky state lives in the simulation's match setup and state (`SkySetting`, read-only for
+  game logic, changed only by the `SetSky` debug command in a local debug match), so no player's settings change it, and "Reduce flashing" is an accessibility option beside the settings, off by
+  default ([`time-of-day-weather.md`](time-of-day-weather.md)).
 
 The resolved parameter object for "every setting High" (abridged):
 
@@ -230,6 +262,7 @@ The resolved parameter object for "every setting High" (abridged):
     "water": "high",
     "fog": "high",
     "clouds": "high",
+    "weather": "high",
     "effects": "high"
   },
   "render": { "maxRenderDpr": 1.75, "msaaSamples": 0 },
@@ -270,6 +303,16 @@ The resolved parameter object for "every setting High" (abridged):
     "lights": { "mode": "buffer", "maxLocal": 16 },
     "reflections": { "water": "screen-hiz", "scale": 0.5, "maxIterations": 64 },
     "contactShadows": { "scale": 0.5 },
+    "weather": {
+      "rain": "streaks",
+      "drops": 20000,
+      "splashes": 1024,
+      "rippleStampsPerFrame": 64,
+      "puddles": true,
+      "flashMap": 256,
+      "flashLights": 2,
+      "flashInFogVolume": true
+    },
     "bloom": { "strength": 1, "radius": 0.5, "threshold": 0 }
   },
   "hud": { "frame": "modern" },

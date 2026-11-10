@@ -22,7 +22,7 @@ map content: one cloud description per map, seeded from the mission's sky colour
 | Mission field                      | world_1 (`world_1.mis`)  | iceland (`iceland.mis`)    | Used for                                                                                 |
 | ---------------------------------- | ------------------------ | -------------------------- | ---------------------------------------------------------------------------------------- |
 | `Sky.windVelocity` (Torque m/s)    | `6.10326 3.42787 0` (47) | `0.478338 -2.96162 0` (47) | Not used: the clouds follow the gameplay wind, which the server sets over it (section 5) |
-| `Sun.azimuth`, `Sun.elevation`     | 240, 25 (57-58)          | 20, 15 (57-58)             | The bake's sun direction                                                                 |
+| `Sun.azimuth`, `Sun.elevation`     | 240, 25 (57-58)          | 20, 15 (57-58)             | The bake's sun direction when the simulation's sky state is absent, the default          |
 | `Sky.fogColor`                     | 0.82 grey (37)           | 0.82 grey (37)             | Horizon blend and the ambient tint                                                       |
 | `Sky.visibleDistance`              | 500 (35)                 | 500 (35)                   | Why the clouds take no distance fog (see "Fog")                                          |
 | `Sky.cloudHeightPer`, `cloudSpeed` | 0.35/0.25/0.20, 1e-4..   | same                       | Not used: inert in the original (no cloud texture)                                       |
@@ -42,9 +42,11 @@ silver-lining term, the same drawn into a small fogged sky cube for reflections 
 [`research/capture-fog-volumetrics-underwater.md`](research/capture-fog-volumetrics-underwater.md), section 4). Its
 haze over the sky is the far end of the fog volume. So "realistic" at Low means beating a lit texture layer cheaply.
 
-**What makes this cheaper than it looks: the sun does not move during a match.** Light through a cloud toward the sun,
-cloud self-shadowing and the cloud shadow on the ground depend on the sun and the cloud's shape, not on the camera.
-They can be **baked once per match**, leaving only wind motion per frame. Unity's HDRP Cloud Layer bakes its
+**What makes this cheaper than it looks: the sun does not move during a match.** It is fixed for the match and comes
+from the simulation's sky state (`MatchState.sky`, absent by default: the mission's own sun) ([`time-of-day-weather.md`](time-of-day-weather.md), "1.1 The sky state: in the simulation, the original's look by default").
+Light through a cloud toward the sun, cloud self-shadowing and the cloud shadow on the ground depend on the sun and
+the cloud's shape, not on the camera. They can be **baked once per match**, at load and again only on a sky-state change
+(a developer's `SetSky` lever in a local debug match), leaving only wind motion per frame. Unity's HDRP Cloud Layer bakes its
 self-shadow into a texture, Frostbite bakes cloud shadows into a 2D transmittance texture, and Ghost of Tsushima
 raymarches its clouds into a sky map refreshed over 60 frames while two others scroll and blend
 ([`research/clouds-sky.md`](research/clouds-sky.md), sections 1 and 4).
@@ -57,8 +59,8 @@ rim and a haze composite, but no parallax, no shadows and no link to fog. The op
 baked texture tiles and every GPU produces the same clouds, an **explicit mip level from the pixel footprint** for
 every noise read, and a **curved shell** for the layer near the horizon. No WebGPU volumetric cloud library exists
 today: takram's is WebGL only. `@pmndrs/sky` (MIT, WebGPU, three r186) bakes a physically based sky only when it
-changes and puts volumetric clouds out of scope; it is the pmndrs first candidate for the **sky under the clouds**,
-compared in the ADR with `SkyMesh` and a painted dome ([`roadmap.md`](roadmap.md)).
+changes and puts volumetric clouds out of scope; it is the **sky under the clouds**, chosen over `SkyMesh` and a
+custom TSL sky by [ADR 0025](../adr/0025-modern-sky.md) (accepted with conditions R1 to R9).
 
 **The fog does not reach the clouds.** Both maps fog everything at `visibleDistance` 500 m. The cloud layer is at 1.5
 km and more, so fogging a cloud at its true distance (as `hillaire-2016` Eq. 21 does at planetary scale) would erase it
@@ -125,8 +127,13 @@ per pixel, with a mean-depth channel to re-project and a re-centre when the came
 
 ### 1. The cloud description
 
-One record per map, built at match start from the mission and the levers. The levers carry the look values; the
-mission carries the facts (wind, sun, fog colour).
+One record per map, built at match start from the mission, the simulation's sky state, the sky and the levers. The
+levers carry the look values; the mission carries the facts (wind, fog colour, `Sun.color`, `Sun.ambient`); the sky
+state gives the sun (absent by default: the mission's own). The light's colours are **anchored to the mission**: the
+sky model supplies only ratios, so at the mission's sun the clouds take the mission's `Sun.color` and `Sun.ambient`
+([`time-of-day-weather.md`](time-of-day-weather.md), sections 2.1 and 2.3). The map's coverage is a look value of the description:
+overcast on the rain and storm maps (iceland, swamp, deadcolony), what the designer sets elsewhere, and overridable by
+the `weather.coverage` lever ([`time-of-day-weather.md`](time-of-day-weather.md), "4.1 Which maps have what" and section 3.3).
 
 ```ts
 /** Everything the bake and the draw read; rebuilt when a shape lever changes. */
@@ -136,13 +143,30 @@ export type CloudDescription = {
    * `tileMetres`. Later re-rolls are eased in per frame (section 5); the description is not rebuilt for them.
    */
   readonly wind: readonly [number, number];
-  /** Unit vector toward the sun, scene axes. */
+  /**
+   * Unit vector toward the sun, scene axes, from the simulation's sky state (absent: the mission's own sun). `y` is
+   * below 0 for a sun that has set on the ground but still lights the clouds (time-of-day-weather.md 2.2).
+   */
   readonly toSun: readonly [number, number, number];
   /** `fogColor` of the mission's `Sky`, linear working space (`fogColor()` of `sky.ts`). */
   readonly fogColour: readonly [number, number, number];
-  /** `Sun.color` and `Sun.ambient` of the mission, linear. */
-  readonly sunColour: readonly [number, number, number];
-  readonly ambientColour: readonly [number, number, number];
+  /**
+   * The sun's colour at the cloud base and the cloud top, linear, anchored to the mission:
+   * `missionSunColour x T( h, mu ) / T( 0, mu0 )`, `mu0` the mission's sun, set at load (time-of-day-weather.md 1.3,
+   * 2.1). Interpolated by the height fraction in the cloud.
+   */
+  readonly sunColourBase: readonly [number, number, number];
+  readonly sunColourTop: readonly [number, number, number];
+  /**
+   * The ambient by direction, linear, set at load (time-of-day-weather.md 2.3): `up` (normal +y), `side` (the mean of
+   * four horizontal normals) and `down` (the ground bounce). Their shape comes from the sky SH, scaled per channel so
+   * their mean is the mission's `Sun.ambient` at the mission's sun. Interpolated by height in the cloud.
+   */
+  readonly ambientUp: readonly [number, number, number];
+  readonly ambientSide: readonly [number, number, number];
+  readonly ambientDown: readonly [number, number, number];
+  /** The map's coverage, 0 to 1: overcast on rain and storm maps; `weather.coverage` overrides it. */
+  readonly coverage: number;
   /** Metres per map tile. */
   readonly tileMetres: number;
 };
@@ -185,7 +209,7 @@ export const cloudsLevers = defineLevers(
   'clouds',
   {
     ambientGain: {
-      cite: 'sky light on the cloud, times the mission fog colour; look value',
+      cite: 'sky light on the cloud, times the anchored ambient by height (time-of-day-weather.md 2.3); look value',
       number: [0.7, 0, 2, 0.01]
     },
     base: {
@@ -238,7 +262,7 @@ export const cloudsLevers = defineLevers(
       number: [12, 8, 16, 1]
     },
     sunGain: {
-      cite: 'sun light on the cloud, times the mission Sun.color; look value',
+      cite: 'sun light on the cloud, times the anchored sun colour at base and top (time-of-day-weather.md 2.1); look value',
       number: [1.6, 0, 4, 0.01]
     },
     thickness: {
@@ -295,7 +319,11 @@ the GPU's R and G to the CPU within half-float rounding, not just "looks alike".
 (`fract( dot( ... ) )`) is the fallback if a device miscompiles integer multiplies (none known).
 
 **The sun optical depth (B).** For each texel, start in the middle of the column (`height = G x thickness / 2` above
-the base) and march toward the sun until the ray rises above the thickest possible column. Each step reads the column
+the base) and march toward the sun until the ray leaves the layer through whichever face it reaches: upward until it
+rises above the thickest possible column, or, for a sun below the horizontal (a dawn or dusk sun set by a sky-state change), downward until
+it falls below the base. The shader then scales B by the height fraction `f` in the cloud (0 base, 1 top):
+`d( f ) = B x 2 ( 1 - f )` with the sun above, `B x 2 f` with the sun below, so bases are lit and tops self-shadowed
+when the sun is below the horizontal ([`time-of-day-weather.md`](time-of-day-weather.md), "2.2 The sun below the cloud's horizon"). Each step reads the column
 under the ray and counts `sigma x R x ds` while the ray is below that column's top. A hard in/out test converged slowly
 (0.47 at 8 steps, 0.38 at 128 on the same texel); a soft edge one twentieth of the layer deep converges within 2%
 from 8 steps (0.353, 0.358, 0.351, 0.352 at 8, 16, 32, 128 steps; `work/t-201/reference/check.ts`). The bake uses 32
@@ -307,7 +335,9 @@ column from above. It darkens thick bases, the cue `hillaire-2016` gets from its
 from its "overhead depth".
 
 **When it runs.** Once at match start (compiled with `renderer.compileComputeAsync` during loading, not on the first
-frame), and again when a `SHAPE_LEVERS` lever or the level changes. Two dispatches, because one step may not read what
+frame), and again when a `SHAPE_LEVERS` lever or the level changes. The sun pass also re-runs, once, on a sky-state
+change: both passes are entries of the `SKY_DEPENDENTS` registry and write into the same maps
+([`time-of-day-weather.md`](time-of-day-weather.md), "3.3 Changing the sun or the weather in a running match (developer levers)"). Two dispatches, because one step may not read what
 it writes: `clouds: bake shape` writes R and G into a scratch map; `clouds: bake sun` samples the scratch map and
 writes R, G, B and A into the cloud map. The scratch map is kept for re-bakes (sizes never change, ADR 0017 item 8).
 
@@ -464,7 +494,7 @@ export type SunBake = {
   readonly thicknessMetres: number;
   /** Extinction per metre at density 1: `clouds.density` x 0.01. */
   readonly sigma: number;
-  /** Unit vector toward the sun, scene axes, y > 0. */
+  /** Unit vector toward the sun, scene axes; y below 0 for a sun below the horizontal (time-of-day-weather.md 2.2). */
   readonly toSun: readonly [number, number, number];
   /** 32 in the bake. */
   readonly steps: number;
@@ -482,8 +512,9 @@ export const sunOpticalDepth = (
   const dirU = horizontal > 0 ? lx / horizontal : 0;
   const dirV = horizontal > 0 ? lz / horizontal : 0;
   const start = sampleChannel(map, u, v, 1) * bake.thicknessMetres * 0.5;
-  // The ray leaves the layer when it rises above the thickest column.
-  const pathLength = (bake.thicknessMetres - start) / ly;
+  // The ray leaves the layer when it rises above the thickest column or, for a sun below the horizontal, falls below
+  // the base (time-of-day-weather.md 2.2; that branch is not run under Bun).
+  const pathLength = (ly >= 0 ? bake.thicknessMetres - start : -start) / ly;
   const ds = pathLength / bake.steps;
   let depth = 0;
 
@@ -528,6 +559,7 @@ import {
   ivec2,
   Loop,
   Return,
+  select,
   sqrt,
   texture,
   textureStore,
@@ -701,7 +733,14 @@ export const createCloudBake = (shape: {
     const horizontal = toSun.xz.length();
     const along = toSun.xz.div(horizontal.max(1e-6)).div(tileMetres);
     const start = here.g.mul(thickness).mul(0.5);
-    const ds = thickness.sub(start).div(toSun.y).div(32);
+    // Up to the thickest column, or down to the base for a sun below the horizontal (time-of-day-weather.md 2.2).
+    const ds = select(
+      toSun.y.greaterThanEqual(0),
+      thickness.sub(start),
+      start.negate()
+    )
+      .div(toSun.y)
+      .div(32);
     const depth = float(0).toVar();
 
     Loop(32, ({ i }) => {
@@ -764,16 +803,19 @@ and checking that a `Loop` with a constant count and `texture( ... ).level( 0 )`
 Symbols as `research/clouds-sky.md` section 6: `sigma` extinction per metre, `d` optical depth, `cos theta = v . l`
 with `v` the view direction and `l` toward the sun.
 
-| Term                               | Formula                                                                                                 | Source                                      |
-| ---------------------------------- | ------------------------------------------------------------------------------------------------------- | ------------------------------------------- |
-| Extinction                         | `T = exp( -d )`, `d` the optical depth; cumulus extinction 0.05 to 0.12 per metre                       | `hillaire-2016`                             |
-| Step integration                   | `L += T x S x ( 1 - exp( -sigma Ds ) ) / sigma`, then `T *= exp( -sigma Ds )`, as the fog volume        | `hillaire-2016` Eq. 17                      |
-| Phase                              | Two Henyey-Greenstein lobes, `mix( p( g0 ), p( g1 ), w )` with `g0` 0.7, `g1` -0.2, `w` 0.5             | `hillaire-2016` Eq. 18, `takram-clouds-src` |
-| Multiple scattering                | `sum over i of b^i x L x p( c^i g ) x exp( -a^i d )`, `a = b = c = 1/2`, 2 octaves for games            | `wrenninge-2013`, `ue-volcloud-docs`        |
-| Powder (dark edges toward the sun) | `mix( 1 - 0.36 exp( -1.3 d_view ), 1, max( 0, cos theta ) )`: dark only when looking away from the sun  | `three-pr-35438` (`SkyMesh.js` PR head)     |
-| Ambient                            | `ambientColour x ambientGain x A`, A the baked transmittance up through the column                      | `hillaire-2016`, `three-pr-35438`           |
-| Fog on clouds                      | The fog bans' profile at the ray's height on the sky box, times `skyAffect` (see "Fog and the horizon") | `sky.cc:682-740`, `fog.md` "Sky"            |
-| Low's sun term                     | `sunColour x sunGain x sum over octaves ( b^i p( c^i g ) exp( -a^i B ) ) x powder`                      | Built from `unity-cloudlayer-12`            |
+| Term                               | Formula                                                                                                                                                                                                                                                                              | Source                                                          |
+| ---------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | --------------------------------------------------------------- |
+| Extinction                         | `T = exp( -d )`, `d` the optical depth; cumulus extinction 0.05 to 0.12 per metre                                                                                                                                                                                                    | `hillaire-2016`                                                 |
+| Step integration                   | `L += T x S x ( 1 - exp( -sigma Ds ) ) / sigma`, then `T *= exp( -sigma Ds )`, as the fog volume                                                                                                                                                                                     | `hillaire-2016` Eq. 17                                          |
+| Phase                              | Two Henyey-Greenstein lobes, `mix( p( g0 ), p( g1 ), w )` with `g0` 0.7, `g1` -0.2, `w` 0.5                                                                                                                                                                                          | `hillaire-2016` Eq. 18, `takram-clouds-src`                     |
+| Multiple scattering                | `sum over i of b^i x L x p( c^i g ) x exp( -a^i d )`, `a = b = c = 1/2`, 2 octaves for games                                                                                                                                                                                         | `wrenninge-2013`, `ue-volcloud-docs`                            |
+| Powder (dark edges toward the sun) | `mix( 1 - 0.36 exp( -1.3 d_view ), 1, max( 0, cos theta ) )`: dark only when looking away from the sun                                                                                                                                                                               | `three-pr-35438` (`SkyMesh.js` PR head)                         |
+| Ambient                            | `mix( 0.5 x ( ambientSide + ambientDown ), ambientUp, smoothstep( 0, 1, f ) ) x ambientGain x A`, A the baked transmittance up through the column, `f` the height fraction                                                                                                           | `hillaire-2016`, `three-pr-35438`, `time-of-day-weather.md` 2.3 |
+| Fog on clouds                      | The fog bans' profile at the ray's height on the sky box, times `skyAffect` (see "Fog and the horizon")                                                                                                                                                                              | `sky.cc:682-740`, `fog.md` "Sky"                                |
+| Sun colour by height               | `mix( sunColourBase, sunColourTop, f )`; Medium, High and Ultra know `f` per sample; Low uses the stand-in `f_low = ( 1 - G ) x ( 1 - abs( v.y ) )^2`                                                                                                                                | `time-of-day-weather.md` 2.1                                    |
+| Sun depth by height (Low, Medium)  | `d( f ) = B x 2 ( 1 - f )` with the sun above the horizontal, `B x 2 f` below it                                                                                                                                                                                                     | `time-of-day-weather.md` 2.2                                    |
+| Low's sun term                     | `mix( sunColourBase, sunColourTop, f_low ) x sunGain x sum over octaves ( b^i p( c^i g ) exp( -a^i d( f_low ) ) ) x powder`                                                                                                                                                          | Built from `unity-cloudlayer-12`                                |
+| Lightning flash (storm maps)       | `flashColour x F x flashGain x alpha x phase` for the strikes and the in-cloud flashes between them, added per frame after the level's cloud term: Low an analytic glow for at most 2 flashes, Medium up the flash map `F`; never into the High map's slices or Ultra's reprojection | `time-of-day-weather.md` 4.4                                    |
 
 The phase is normalised so an isotropic medium gives 1 (the textbook `1 / 4 pi` is dropped): the sky's colours are
 the painted skybox's display values, not radiance, so the cloud's brightness is a look value set by `sunGain`. With
@@ -988,11 +1030,14 @@ sky), at a mip level that gives about 32 m of blur, and the shadow term is
 `mix( 1, transmittance, shadowStrength )`. The offset from the point under the cloud is `height / tan( elevation )`
 along the sun's azimuth: 3,217 m at 1,500 m and 25° (world_1), 5,598 m at 15° (iceland) (`shadowOffset`, `check.ts`).
 That is longer than the map, which is fine because the field tiles: the shadow belongs to a cloud the player may not
-see, as in reality.
+see, as in reality. For a low sun the offset grows to kilometres (17 km at 5 degrees), so the term fades to the
+overcast mean below 5 degrees of sun elevation (proposal) and to none below the ground's horizon:
+`mix( 1, shadow, sunDiscVisible( e ) )` ([`time-of-day-weather.md`](time-of-day-weather.md), sections 2.2 and 5).
 
 **High and Ultra bake a 512² sun-space transmittance map** over the play area (`hillaire-2016`'s 2D transmittance
-texture): one compute pass marching the 3D density toward the sun from each texel's ground point, re-baked only when
-the shape changes and scrolled with the wind otherwise.
+texture): one compute pass marching the 3D density toward the sun from each texel's ground point, baked at load for
+the match's sun, re-baked only when the shape changes or on a sky-state change (a `SKY_DEPENDENTS` entry),
+and scrolled with the wind otherwise.
 
 **The hook, and why it waits for M-02.**
 
@@ -1004,10 +1049,10 @@ the shape changes and scrolled with the wind otherwise.
 
 So the cloud shadow lands with M-02, through the `colorNode` hook, and its first check is the hypothesis above.
 **Decided (owner, 2026-11-10):** no earlier shapes-only seam. The owner asked for the best look at the best cost and
-accepts real-time lighting (chunked or voxel-based where it helps), which also opens a moving sun for sunrise and
-sunset, and weather. With a moving sun, the Low and Medium lookup above needs no change (it reads the sun direction
-each frame), and the High and Ultra sun-space map is re-baked in slices as the sun turns. The time of day and weather
-page, being written, owns those rules. A
+accepts real-time lighting (chunked or voxel-based where it helps), which also opens sunrise and sunset, and
+weather. The sun stays fixed during a match and comes from the simulation's sky state: the Low and Medium lookup above reads the
+match's sun, and the High and Ultra sun-space map is baked for it at load
+([`time-of-day-weather.md`](time-of-day-weather.md), "5. Cloud shadows"). A
 stop-gap that darkens the baked terrain by `mix( 1, ambientShare, 1 - T )` was considered and rejected: it changes a
 Classic-owned material and approximates a term the lightmap does not separate.
 
@@ -1017,7 +1062,9 @@ The sky cube is a shared resource of the reflections and GI pages, created by M-
 with mips; [`reflections.md`](reflections.md), "The sky cube"); nothing on Modern exposes one today. When it exists:
 
 1. The clouds keep a small `Scene` holding a second dome mesh with the same material (shared nodes, a second
-   `Mesh`, no new shader) and the skybox group's meshes by reference.
+   `Mesh`, no new shader) and, under it, the ADR 0025 sky (its live mesh or its cube; Classic's skybox group meshes
+   only while the Modern sky is not built) ([`time-of-day-weather.md`](time-of-day-weather.md), "1.4 The sky (ADR 0025, with its review's
+   conditions)").
 2. Each frame, `sync` renders **one face**: `renderer.setRenderTarget( cube, face )` then
    `renderer.render( cloudScene, cubeCamera.children[ face ] )`, the per-face form of `CubeCamera.update`
    (`CubeCamera.js:178-240`), with `face = frame % 6`.
@@ -1042,8 +1089,9 @@ The cube draws Low's shader at every level (High and Ultra use the High map), ne
    edges (the "2 to 3 taps" of the ladder; a later lever if frames ask for it).
 6. View optical depth through the column, clamped: `dv = min( sigma x c.r x c.g x thickness / max( d.y, 0.08 ), 64 )`;
    `alpha = ( 1 - exp( -dv ) ) x smoothstep( 0, 0.03, d.y )`.
-7. Light: `sun = sunColour x sunGain x sunScatter( c.b, d . l, phase, 2 ) x powder( dv, d . l )`,
-   `amb = ambientColour x ambientGain x c.a`.
+7. Light, with `f_low = ( 1 - c.g ) x ( 1 - d.y )^2` standing in for the height fraction (section 4):
+   `sun = mix( sunColourBase, sunColourTop, f_low ) x sunGain x sunScatter( d( f_low ), d . l, phase, 2 ) x powder( dv, d . l )`,
+   `amb = mix( 0.5 x ( ambientSide + ambientDown ), ambientUp, smoothstep( 0, 1, f_low ) ) x ambientGain x c.a`.
 8. Fog: `colour = mix( sun + amb, fogColour, banFog( h( d ) ) x skyAffect )`.
 9. Output `vec4( colour, alpha )`, blended over the sky.
 
@@ -1112,6 +1160,7 @@ import {
   max,
   mix,
   positionWorld,
+  select,
   smoothstep,
   sqrt,
   texture,
@@ -1125,7 +1174,8 @@ const EARTH = 6_360_000;
 /** The Low layer's material over a baked cloud map; every uniform is written by `sync`, none per draw. */
 export const createLowLayer = (cloudMap, u) => {
   // `u` holds the uniforms: base, thickness, sigma, tileMetres, wind (vec2), jumpA, jumpB (vec2), weightA,
-  // toSun (vec3), sunColour, ambientColour, fogColour (vec3), sunGain, ambientGain, g0, g1, w, skyAffect,
+  // toSun (vec3), sunColourBase, sunColourTop, ambientUp, ambientSide, ambientDown, fogColour (vec3), sunGain,
+  // ambientGain, g0, g1, w, skyAffect,
   // banLower, banUpper, alphaLower, alphaUpper, boxHalf, sphereHeight, pixelAngle, texelMetres.
   const colour = Fn(() => {
     const d = positionWorld.sub(cameraPosition).normalize().toVar();
@@ -1169,7 +1219,12 @@ export const createLowLayer = (cloudMap, u) => {
         .sub(dv.negate().exp())
         .mul(smoothstep(0, 0.03, d.y));
       const mu = d.dot(u.toSun);
-      const sunDepth = tap.b.min(64);
+      // f_low stands in for the height fraction (time-of-day-weather.md 2.1); B is scaled by it (2.2).
+      const f = float(1).sub(tap.g).mul(float(1).sub(d.y).pow(2));
+      const sunDepth = tap.b
+        .mul(select(u.toSun.y.greaterThanEqual(0), float(1).sub(f), f))
+        .mul(2)
+        .min(64);
       // Two octaves of the dual-lobe phase, a = b = c = 1/2 (wrenninge-2013); hg() is the clamped TSL mirror.
       const scatter = dualLobeNode(mu, u.g0, u.g1, u.w)
         .mul(sunDepth.negate().exp())
@@ -1183,11 +1238,16 @@ export const createLowLayer = (cloudMap, u) => {
         1,
         mu.max(0)
       );
-      const lit = u.sunColour
+      const ambient = mix(
+        u.ambientSide.add(u.ambientDown).mul(0.5),
+        u.ambientUp,
+        smoothstep(0, 1, f)
+      );
+      const lit = mix(u.sunColourBase, u.sunColourTop, f)
         .mul(u.sunGain)
         .mul(scatter)
         .mul(powder)
-        .add(u.ambientColour.mul(u.ambientGain).mul(tap.a));
+        .add(ambient.mul(u.ambientGain).mul(tap.a));
       const h = d.y.mul(u.boxHalf).div(max(d.x.abs(), d.z.abs()).max(1e-4));
       const fog = banFogNode(h, u).mul(u.skyAffect);
 
@@ -1618,11 +1678,19 @@ Beyond the shared oracles in [`frame.md`](frame.md) and each level's list above:
 elevation )` along the sun's azimuth, within one shadow texel.
 4. **Cube stability.** With the wind at zero, the sky cube's pixels do not change between frames.
 5. **Classic.** The Classic skybox readback is unchanged with the clouds module loaded.
+6. **Dawn clouds.** In a fixed dawn frame (the sun set by `SetSky` to the mission's azimuth at elevation 2 degrees, manual clock, wind
+   0, each Clouds level),
+   the mean R/B of cloud bases (`f` below 0.2) is at least 1.5 times that of cloud tops (`f` above 0.8), and the tops'
+   R/B is lower than the same tops' at noon (60 degrees); on Low the same holds on `f_low`'s bins, and the
+   base R/B at dawn is at least 2 times its noon value ([`time-of-day-weather.md`](time-of-day-weather.md), "2.6 Oracle for the
+   time-of-day clouds").
 
 ## Open questions
 
 1. **Wind source:** answered (owner, 2026-11-10): the gameplay wind, eased (section 5).
 2. **Cloud shadows before M-02:** answered (owner, 2026-11-10): they come with real-time lighting, no earlier seam
    (section 8).
-3. **Sky under the clouds.** The ADR choosing `@pmndrs/sky`, `SkyMesh` or the painted dome decides `ambientColour`
-   and the cube's base; until then the clouds sit over the painted skybox and take the mission's colours.
+3. **Sky under the clouds:** answered by [ADR 0025](../adr/0025-modern-sky.md) (accepted with conditions R1 to R9):
+   `@pmndrs/sky`, baked once per match. It gives the clouds only ratios: the ambient's directional shape from its sky
+   SH and the sun colour's change with height from its transmittance, both anchored to the mission's `Sun.color` and
+   `Sun.ambient` ([`time-of-day-weather.md`](time-of-day-weather.md), sections 1.3, 1.4 and 2.3).
