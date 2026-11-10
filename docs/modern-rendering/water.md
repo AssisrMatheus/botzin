@@ -51,233 +51,1181 @@ cheaper parts: two-phase flowing normal maps (`Water2Mesh`), refraction with dep
    bakes a looping FFT animation once at load (frequencies quantised so it loops exactly), or falls back to two
    flowing normal maps, which is the reference's own older water look.
 4. **No caustics by default.** The reference draws none, even under water. They are an Ultra option, off by default.
+5. **The spectrum is built on the CPU, the rest on the GPU** (T-202 spec pass, 2026-11-10). The initial amplitudes
+   change only when a wave lever changes; building four 256x256 cascades in TypeScript took 76 ms in Bun
+   (`work/t-202/check2.ts`), acceptable at load and on a debug lever change, and it makes the GPU input bit-identical
+   to the CPU reference the tests use. The wind **direction** never rebuilds it: the spectrum is built along +x and the
+   water samples it in a frame rotated by the wind angle.
+6. **One storage buffer for the FFT, transformed in place** per row and per column. Each workgroup reads its whole
+   line into shared memory and writes it back to the same line, so no two workgroups touch the same data and the
+   buffer needs no ping-pong (storage buffers are read-write in core WebGPU; only storage **textures** are limited).
+7. **Medium keeps the Classic plane flat** and gets its waves from normals only (the T-202 scope). The Classic grid's
+   4-unit vertex spacing can carry only waves longer than about 16 units, which hold little of a fetch-limited river's
+   height; displacement starts at High with its own grid.
 
 ## Specification
 
-### Waves
+Every code block on this page is a **reference sketch, not run**, written against the installed three.js r186
+(`apps/game/node_modules/three/`) unless it says it was run. The pure TypeScript pieces in
+["Reference code for the tests"](#reference-code-for-the-tests) were run (`bun run work/t-202/reference.ts`,
+2026-11-10) and their printed results are quoted there.
 
-**Synthesis** (Tessendorf, `tessendorf`): heights are a sum of complex amplitudes on a 2D grid of wave vectors,
-`h( k, t ) = h0( k ) e^( i w t ) + conj( h0( -k ) ) e^( -i w t )`, with `w^2 = g |k| tanh( |k| D )` (finite depth, so
-waves slow and shorten in the shallows), evaluated by inverse FFT. The initial amplitudes `h0` come from a JONSWAP
-spectrum with a directional spread (the modern replacement for the Phillips spectrum, `godot-ocean`, `gasgiant`),
-computed on load and whenever a wave lever changes. Horizontal choppiness `lambda x D( x )` sharpens crests.
+### Frame order and inputs
 
-**Cascades**: several 256x256 (or 128x128) grids of different tile lengths, each limited to its own band of wave
-numbers so they do not double-count; lengths related by an irrational ratio so their tiling does not line up.
+| Step | Job                                                                | Where           | Runs                                          | Levels       |
+| ---- | ------------------------------------------------------------------ | --------------- | --------------------------------------------- | ------------ |
+| 0    | Build `h0` per cascade, upload                                     | CPU             | Load, and when a wave lever changes           | Medium-Ultra |
+| 1    | Time evolution into the FFT buffer                                 | Compute, 2D     | Per frame (Medium: one cascade per frame)     | Medium-Ultra |
+| 2    | Inverse FFT, rows                                                  | Compute         | After 1                                       | Medium-Ultra |
+| 3    | Inverse FFT, columns                                               | Compute         | After 2                                       | Medium-Ultra |
+| 4    | Assembly: displacement, slopes, squared slopes, Jacobian foam      | Compute, 2D     | After 3                                       | Medium-Ultra |
+| 5    | Slope mips (variance)                                              | Render or comp. | After 4                                       | Medium-Ultra |
+| 6    | Ripple steps (stamps folded in)                                    | Compute, 2D     | 0 to n per frame, fixed rate from accumulator | Medium-Ultra |
+| 7    | Scene pass: the water draws with its hooks (vertex, then fragment) | Render          | Per frame                                     | All          |
+| L    | Baked loop: steps 1-5 for 32 frames into array layers              | Compute         | Once at load (Low); CPU fallback in a worker  | Low          |
 
-**Per frame**, per cascade, in compute:
+All jobs run from the water feature's `update` in this order with explicit `renderer.compute` calls, before
+`pipeline.render()` (`compute-and-threads.md`, "Rules for every compute job"). Each `renderer.compute` call is one
+timestamp pair, so steps 1 to 4 are separate calls with names `water spectrum`, `water fft rows`,
+`water fft columns`, `water assembly`, and the ripple step is `water ripples`.
 
-1. Advance the spectrum in time (one dispatch, 2D, 16x16).
-2. Inverse FFT along rows, then along columns (two dispatches of one workgroup per row; `workgroupArray( 'vec2',
-512 )`, `workgroupBarrier()` between stages; Stockham form, so no bit-reversal pass).
-3. Assemble: height and horizontal displacement, slopes `( sx, sz )` and their squares `( sx^2, sz^2 )` for the
-   variance mips, the Jacobian `J` of the displacement, and the persistent foam term
-   `foam = clamp( foam_prev x exp( -decay dt ) + max( 0, bias - J ) x grow dt, 0, 1 )` (`godot-ocean`). Written to
-   half-float array textures, one layer per cascade, with mips; foam ping-pongs between two layers instead of using
-   read-write storage.
+**Units and constants.** One Torque unit is taken as one metre (`HYPOTHESIS`; nothing in the simulation reads the
+waves, so a wrong scale only changes the look, and `water.windSpeed` absorbs it). `g = 9.81`. Scene axes are three's:
+`y` up, Torque `(x, y, z)` at scene `(x, z, -y)` (`water.ts:166-169`).
 
-Cascades may update round-robin (one per frame) on Medium: waves stay smooth without per-frame updates
-(`godot-ocean`).
+**Inputs the port already has:**
 
-**Displacement** in the water's vertex stage: the cascades sampled at the vertex's `xz`, height plus choppy
-horizontal offset, scaled by the reference's depth fade `tanh( 2 x depth x 2 pi / wavelength )` from the terrain
-depth under the water (the port already builds a 512x512 depth map of the terrain under the `WaterBlock`,
-`research/sky-water.md`). Displacement needs a tessellated water mesh near the camera; the Classic plane is reused
-with a camera-following grid of finer vertices on High and Ultra.
+| Input                             | From                                                                                  | Used by                                 |
+| --------------------------------- | ------------------------------------------------------------------------------------- | --------------------------------------- |
+| Water region and surface height   | `fluidRegion( position, scale )` (`water-depth.ts:28`), `region.surfaceZ`             | Grid, depth texture, ripple window      |
+| Terrain height under the water    | `terrainHeightAt` (`water-depth.ts:86`)                                               | The metric depth texture (below)        |
+| The real-time sun                 | `scene-lighting.ts:146-168` (one `DirectionalLight`, `sunColorNode`)                  | Glint, scatter                          |
+| Wind direction                    | `snapshot.hud.windDirection` (the sky already reads it, `match-engine.ts`, `draw`)    | Rotation of the wave frame              |
+| Fog                               | `FogModel.factor( distance )`, `colorLinear` (`world-fog.ts:86-100`)                  | De-fog and re-fog of the refracted path |
+| Bots and projectiles in the water | `effects/player-water.ts` (`splashesInto`, `:62`), `effects/splash.ts` (splash spawn) | Ripple stamps                           |
+| Eye under water                   | `water.isEyeSubmerged()` (`water.ts:358`), `material.side` flip (`water.ts:371`)      | Underside branch                        |
 
-**Normals and roughness** in the fragment: the slopes of every cascade summed; roughness is the material's base,
-pushed toward 0.8 by foam, plus `( 0.5 x variance )^( 1/4 )` with `variance = E[ s^2 ] - E[ s ]^2` read from the
-mips at the fragment's footprint (the reference's formula; LEAN mapping's moment trick, `olano-lean`). Roughness then
-drives both the sun glint's width and the reflection's blur ([`reflections.md`](reflections.md)).
+**The metric depth texture** (Modern only, built once per map at load): the Classic depth maps are alpha ramps that
+saturate at `ShoreDepth` (`research/sky-water.md`, lines 70-71), so the depth fade and shallow foam need depth in
+units. A 512x512 `RedFormat` half-float `DataTexture` over the same region and texel centres as the Classic maps:
+`max( 0, surfaceZ - terrainHeightAt( heights, x, y ) )`, with `DataUtils.toHalfFloat`
+(`three/src/extras/DataUtils.js:150`). 512 KB; linear filtering; disposed with the feature.
 
-### Foam
+### Levels
 
-| Source        | How                                                                                                                            | Input                          |
-| ------------- | ------------------------------------------------------------------------------------------------------------------------------ | ------------------------------ |
-| Whitecaps     | The persistent foam term, three foam texture layers weighted by the term to the powers 0.5, 1.5 and 4.5 (as the reference)     | FFT assembly                   |
-| Shallow water | `smoothstep` of the terrain depth under the water, to the 4th power                                                            | The existing depth map         |
-| Shoreline     | The same curve on the difference between the scene's depth and the water's depth: foam around bots and rocks standing in water | Pre-pass depth (Medium and up) |
-| Ultra extra   | A camera-window foam buffer, blurred with feedback each frame so foam disperses (Sea of Thieves, `ang-sot`)                    | Shared with the ripple window  |
+| Feature             | Low                                                 | Medium                                         | High                                       | Ultra                                           |
+| ------------------- | --------------------------------------------------- | ---------------------------------------------- | ------------------------------------------ | ----------------------------------------------- |
+| Wave source         | Baked FFT loop, 128x128 x 32 frames x 2 cascades    | Live FFT, 3 cascades x 128x128, round-robin    | Live FFT, 4 cascades x 256x256             | 7 cascades x 256x256 (the reference)            |
+| Displacement        | none                                                | none (Classic plane, normals only; Decision 7) | choppy, depth fade, camera-following grid  | same, finer grid (384 quads)                    |
+| Normal filtering    | bilinear                                            | bilinear                                       | bilinear                                   | bicubic within 50 m                             |
+| Roughness           | from the baked variance                             | from slope variance                            | same                                       | same                                            |
+| Foam                | baked Jacobian term; shallow from the depth texture | Jacobian, 1 layer; + shoreline                 | Jacobian with persistence, 3 layers        | + camera-window foam with blur feedback         |
+| Ripples             | —                                                   | 256x256 window                                 | 512x512 window                             | 1024x1024 window                                |
+| Refraction          | Classic alpha by depth                              | colour copy, slope offset, depth rejection     | same                                       | same                                            |
+| Absorption, scatter | per channel by the depth texture; constant tint     | by view thickness; sun x phase                 | + sky ambient, height colour shift         | same                                            |
+| Underside           | Classic filter                                      | Classic filter                                 | Snell's window + total internal reflection | same                                            |
+| Caustics            | —                                                   | —                                              | —                                          | option, off by default                          |
+| Target cost         | about 0.4 ms on a phone                             | 0.5 ms on an integrated GPU                    | 0.8 ms on a mid-range GPU                  | 1.0 ms; with reflection, the reference's 1.2 ms |
 
-Foam textures are new art (three layers in a texture array); the original has none beyond the shore texture. That is
-an asset decision for the owner before Medium's foam can ship ([`roadmap.md`](roadmap.md)).
+**Per-level numbers** (look values, tuned against the reference shots; lengths related by `phi^3 ~ 4.236` so the
+tilings do not line up, after `rtryan`'s golden-ratio rule):
 
-### Ripples
+| Level  | N   | Cascade tile lengths (m)                          | Update                | Ripple window, texel | Grid quads, reach |
+| ------ | --- | ------------------------------------------------- | --------------------- | -------------------- | ----------------- |
+| Low    | 128 | 250, 59 (baked, loop 32 s)                        | 32 frames at load     | —                    | Classic plane     |
+| Medium | 128 | 250, 59, 13.9                                     | one cascade per frame | 256, 0.125 m         | Classic plane     |
+| High   | 256 | 250, 59, 13.9, 3.29                               | all every frame       | 512, 0.125 m         | 256, 724 m        |
+| Ultra  | 256 | 250, 59, 13.9, 3.29, 0.776, 0.183, 1060 (a swell) | all every frame       | 1024, 0.125 m        | 384, 724 m        |
 
-The reference's equation, `new = ( sum of the 4 neighbours / 2 - previous ) x 0.97`, on two half-float fields
-ping-ponged in compute, in a window that follows the camera in whole texels with wrap-around addressing (so moving
-it never smears the field) and fades at its border. **Disturbances** are stamped each step from presentation events
-the simulation already reports: a bot wading or swimming (position, speed), a projectile entering the water (one
-strong stamp), an explosion near the water (a ring). Nothing flows back to the simulation.
+**Bands** (`gasgiant` `WavesGenerator.cs`, cutoffs at six lattice steps): cascade `c` keeps wave numbers
+`[ b( c ), b( c + 1 ) )` with `b( 0 ) = 0`, `b( c ) = 6 x 2 pi / L( c )` for `c > 0`, and the last cascade open-ended to
+its Nyquist `pi N / L`. Each wave number is then counted once.
 
-The step runs at a **fixed rate from an accumulator**, a lever, not once per rendered frame: at this stability limit
-waves move about 0.7 texel per step, so tying steps to frames would make ripple speed follow the frame rate.
+### The lever group
 
-### Refraction, absorption and scattering
-
-In the water's fragment, as the reference does, with the inputs a forward material has:
-
-1. **Thickness**: the view-ray length from the water surface to the scene behind it, from the pre-pass depth (Medium
-   and up; no copy needed) or `viewportDepthTexture`.
-2. **Refracted colour**: the scene colour behind the water (`viewportSharedTexture`) at the screen position offset by
-   `slope x 0.005 x min( 50, thickness )`; if the depth at the offset position is in front of the water, the offset
-   is dropped (no foreground bleeding).
-3. **Fog**: remove the fog the scene already applied over the segment behind the water ([`fog.md`](fog.md)), so it is
-   not counted twice; the material's own fog applies at the surface.
-4. **Absorption**: `refracted x exp( -thickness x absorption.rgb )`, red absorbed first. Three coefficients per map
-   (look values), first fitted so that at the map's `ShoreDepth` the deep colour matches Classic's water.
-5. **In-water scatter**: `( 1 - transmittance ) x scatterColour x ( sun x shadow x transmissionFresnel x
-HG( mu, g ) + skyAmbient )`, the scatter colour shifting slightly with wave height (the reference's term).
-6. **Fresnel**: Schlick with `F0 = 0.02` blends the result with the reflection ([`reflections.md`](reflections.md)).
-7. **Shore fade**: the whole result mixed with the unmodified scene by `saturate( 2 x thickness )`.
-
-**From below** (the camera under water, `EyeSubmerged`): the water's back faces refract with `refract( V, -N, 1 /
-1.33 )`; where that fails (total internal reflection, outside Snell's window of about 97 degrees) they show the
-underwater fog colour; inside it, the scene above. Combined with the underwater fog layer list
-([`fog.md`](fog.md), "Underwater"), this replaces Classic's flat filter in Modern.
-
-### Levels (the Water setting)
-
-| Feature             | Low                                                              | Medium                                      | High                                       | Ultra                                           |
-| ------------------- | ---------------------------------------------------------------- | ------------------------------------------- | ------------------------------------------ | ----------------------------------------------- |
-| Wave source         | Baked FFT loop, 128x128 x 32 frames (or two flowing normal maps) | Live FFT, 3 cascades x 128x128, round-robin | Live FFT, 4 cascades x 256x256             | 7 cascades x 256x256 (the reference)            |
-| Displacement        | none                                                             | height only, depth fade                     | choppy, depth fade                         | choppy, finer grid near the camera              |
-| Normal filtering    | bilinear                                                         | bilinear                                    | bilinear                                   | bicubic within about 50 m                       |
-| Roughness           | constant                                                         | from slope variance                         | same                                       | same                                            |
-| Foam                | baked into the loop; shallow from the depth map                  | Jacobian, 1 layer; + shoreline              | Jacobian with persistence, 3 layers        | + camera-window foam with blur feedback         |
-| Ripples             | —                                                                | 256x256 window                              | 512x512 window                             | 1024x1024 window                                |
-| Refraction          | Classic alpha by depth                                           | colour copy, slope offset, depth rejection  | same                                       | same                                            |
-| Absorption, scatter | per channel by depth map; constant tint                          | by view thickness; sun x phase              | + sky ambient, height colour shift         | same                                            |
-| Underside           | Classic filter                                                   | Classic filter                              | Snell's window + total internal reflection | same                                            |
-| Caustics            | —                                                                | —                                           | —                                          | option, off by default                          |
-| Target cost         | about 0.4 ms on a phone                                          | 0.5 ms on an integrated GPU                 | 0.8 ms on a mid-range GPU                  | 1.0 ms; with reflection, the reference's 1.2 ms |
-
-Costs are proposals anchored on the reference's measured 1.2 ms; no FFT ocean timing in a browser is published, so a
-timed TSL prototype comes first (M-17 in [`roadmap.md`](roadmap.md)).
-
-### Levers
-
-`water.cascades`, `water.fftSize`, `water.lengths`, `water.wind`, `water.fetch`, `water.choppiness`,
-`water.updateHz`; `foam.grow`, `foam.decay`, `foam.whitecapBias`, `foam.shoreDepth`; `ripples.size`,
-`ripples.stepHz`, `ripples.damping` (0.97); `water.absorption` (RGB), `water.scatter` (RGB), `water.phaseG`,
-`water.refractionScale` (0.005, the reference's), `water.shoreFade` (0.5). The wave and foam values and the colours
-are look values tuned against the reference shots.
-
-### Code sketch: the ripple step
-
-The smallest of the compute jobs, as the shape the others follow ([`compute-and-threads.md`](compute-and-threads.md)).
-Written against the installed r186 API; not run.
+`apps/game/src/renderer/features/water-params.ts`, pure data like `tone-params.ts` (`@botzin/levers/schema` is
+allowed in production; nothing here builds a node). Off by default; the water feature builds nothing while
+`water.enabled` is off or the preset is Classic. The lever kinds are those `packages/levers/src/schema.ts` accepts:
+`flag`, `number: [ default, min, max, step ]`, `options` with `value`, and `colour`.
 
 ```ts
+// Reference sketch, not run.
+import { defineLevers } from '@botzin/levers/schema';
+
+/** The water levels in order; `low` and `ultra` are listed but refused until built. */
+export const WATER_LEVELS = ['low', 'medium', 'high', 'ultra'] as const;
+
+/** The levels the feature can build today (the rest are refused with an error value). */
+export const BUILT_WATER_LEVELS: readonly (typeof WATER_LEVELS)[number][] = [
+  'medium',
+  'high'
+];
+
+export const waterLevers = defineLevers(
+  'water',
+  {
+    absorptionB: {
+      cite: 'per metre; blue absorbed least (pope-fry, pure water about 0.015 /m at 440 nm); look value',
+      number: [0.06, 0, 2, 0.005]
+    },
+    absorptionG: { cite: 'per metre; look value', number: [0.09, 0, 2, 0.005] },
+    absorptionR: {
+      cite: 'per metre; red absorbed first (pope-fry, about 0.35 /m at 650 nm); look value',
+      number: [0.45, 0, 2, 0.005]
+    },
+    choppiness: {
+      cite: 'lambda of x + lambda D(x) (tessendorf eq. 44)',
+      number: [0.8, 0, 2, 0.01]
+    },
+    enabled: { cite: 'off by default; Modern only', flag: false },
+    fetch: {
+      cite: 'JONSWAP fetch in metres (horvath); a river is fetch-limited',
+      number: [20000, 100, 500000, 100]
+    },
+    foamCells: {
+      cite: 'Worley cells per tile of the baked pattern, an integer so it tiles (research/foam.md); re-bakes',
+      number: [8, 2, 32, 1]
+    },
+    foamDecay: {
+      cite: 'per second, exp(-decay dt) (godot-ocean fft_unpack)',
+      number: [0.6, 0, 10, 0.01]
+    },
+    foamGrow: {
+      cite: 'per second where J < whitecap bias (godot-ocean)',
+      number: [2, 0, 20, 0.05]
+    },
+    foamPattern: {
+      cite: 'procedural bake, or the ambientCG CC0 set for comparison (research/foam.md); owner open question',
+      options: ['procedural', 'ambientcg'],
+      value: 'procedural'
+    },
+    foamScale: {
+      cite: 'metres per pattern tile at the rest position; look value',
+      number: [6, 0.5, 40, 0.1]
+    },
+    foamStrength: {
+      cite: 'multiplier after the clamped sum, as the reference (cap-water, ps_376804.txt:804-807)',
+      number: [1, 0, 2, 0.01]
+    },
+    foamWall: {
+      cite: 'wall width of the sparse layer in cells; medium is twice this (research/foam.md); re-bakes',
+      number: [0.06, 0.01, 0.3, 0.005]
+    },
+    foamWarp: {
+      cite: 'domain warp of the pattern in cells (research/foam.md); re-bakes',
+      number: [0.4, 0, 1, 0.01]
+    },
+    foamWhitecap: {
+      cite: 'Jacobian bias below which foam grows (tessendorf eq. 45-47)',
+      number: [0.6, -1, 2, 0.01]
+    },
+    level: {
+      cite: 'docs/modern-rendering/water.md, Levels; low and ultra refused until built',
+      options: WATER_LEVELS,
+      value: 'high'
+    },
+    phaseG: {
+      cite: 'Henyey-Greenstein mean cosine of the in-water scatter (pbr-hg); look value',
+      number: [0.5, -0.9, 0.95, 0.01]
+    },
+    refractionScale: {
+      cite: 'screen offset per unit slope per metre of thickness: the reference 0.005 (cap-water)',
+      number: [0.005, 0, 0.05, 0.0005]
+    },
+    rippleDamping: {
+      cite: 'per step: the reference 0.97 (cap-water S-RIPPLE)',
+      number: [0.97, 0.8, 1, 0.001]
+    },
+    rippleStepHz: {
+      cite: 'fixed step rate, never per frame: speed is about 0.6 texel per step (work/t-202/reference.ts)',
+      number: [30, 5, 120, 1]
+    },
+    roughnessBase: {
+      cite: 'base roughness before the variance term (cap-water Normals)',
+      number: [0.02, 0, 1, 0.005]
+    },
+    scatter: {
+      cite: 'in-water scatter albedo colour (cap-water); look value',
+      colour: '#1d5a52'
+    },
+    shoreFade: {
+      cite: 'thickness in metres over which the water fades in: the reference 0.5 (cap-water)',
+      number: [0.5, 0, 4, 0.05]
+    },
+    spread: {
+      cite: 'multiplies the cos-2s spreading exponent (horvath; 1 = his fit)',
+      number: [1, 0.1, 4, 0.05]
+    },
+    swell: {
+      cite: 'Horvath swell term 0..1: narrows the directional spread',
+      number: [0, 0, 1, 0.01]
+    },
+    windSpeed: {
+      cite: 'JONSWAP U10 in m/s (horvath); the direction comes from the match wind',
+      number: [6, 0.5, 30, 0.1]
+    }
+  },
+  {
+    scope: 'presentation',
+    source: 'apps/game/src/renderer/features/water-params.ts'
+  }
+);
+
+/** The live values the water feature reads each frame; the lever group writes into it (debug builds). */
+export const waterParams: {
+  -readonly [
+    K in keyof typeof waterLevers.defaults
+  ]: (typeof waterLevers.defaults)[K];
+} = { ...waterLevers.defaults };
+
+/** Lever keys whose change rebuilds `h0` (everything else is a live uniform). */
+export const SPECTRUM_KEYS = ['fetch', 'spread', 'swell', 'windSpeed'] as const;
+```
+
+Binding in `apps/game/src/debug/levers.ts` follows the tone group:
+`registry.bind( waterLevers, { ... } )` with `cell( waterParams, key )`, one cell per key.
+`docs/architecture/levers.md` gets a "Modern look development: water" table in the same form as the tone and grade
+one.
+
+### 1. Spectrum initialisation (CPU)
+
+**Algorithm** (`tessendorf` sections 4.3-4.6, `horvath`, `gasgiant` `InitialSpectrum.compute`, opened 2026-11-10):
+
+1. Lattice: `N x N` wave vectors `k = ( n - N/2, m - N/2 ) x dk`, `dk = 2 pi / L`.
+2. Dispersion with finite depth `D` (the depth lever is the map's `ShoreDepth`, 20 on world_1):
+   `w( k ) = sqrt( g k tanh( min( k D, 20 ) ) )`, `dw/dk = g ( tanh( kD ) + kD sech^2( kD ) ) / ( 2 w )`.
+3. JONSWAP with the TMA depth factor: `alpha = 0.076 ( U^2 / ( F g ) )^0.22`,
+   `w_p = 22 ( g^2 / ( U F ) )^( 1/3 )`, `S( w ) = alpha g^2 / w^5 x exp( -5/4 ( w_p / w )^4 ) x gamma^r x TMA( w )`,
+   `r = exp( -( w - w_p )^2 / ( 2 sigma^2 w_p^2 ) )`, `sigma` 0.07 at or below the peak and 0.09 above,
+   `gamma = 3.3`; `TMA` is `0.5 w_h^2` for `w_h <= 1`, `1 - 0.5 ( 2 - w_h )^2` below 2, else 1, with
+   `w_h = w sqrt( D / g )`.
+4. Directional spreading, cos-2s: `D( theta ) = Q( s ) |cos( theta / 2 )|^( 2s )`, `s = 6.97 ( w / w_p )^5` at or below
+   the peak and `9.77 ( w / w_p )^-2.5` above (`horvath`, as `gasgiant` `SpreadPower`), plus the swell term
+   `16 tanh( w / w_p ) swell^2`; `Q( s ) = 2^( 2s - 1 ) Gamma( s + 1 )^2 / ( pi Gamma( 2s + 1 ) )` evaluated exactly
+   (Lanczos log-gamma) rather than `gasgiant`'s polynomial fit, so the CPU reference integrates to 1 (checked:
+   1.00000 at the peak).
+5. Wave-number density: `S( kx, ky ) = S( w ) D( theta ) ( dw/dk ) / k`.
+6. Amplitudes with Gaussian noise from a seeded generator:
+   `h0( k ) = ( xi_r + i xi_i ) / sqrt( 2 ) x sqrt( S dk^2 / 2 )`, zero outside the cascade's band. Then
+   `E |h0|^2 = S dk^2 / 2`, and the variance of the real height field is `sum S dk^2` over the band (checked below).
+7. Upload per cascade `( Re h0( k ), Im h0( k ), Re h0( -k ), -Im h0( -k ) )` and `( kx, kz, 1 / |k|, w )` as two
+   `rgba32float` `DataTexture` layers (`DataArrayTexture`, one layer per cascade), read with `textureLoad` (no
+   filtering, so `float32-filterable` is not needed). 4 cascades x 256^2 x 32 B = 8 MB.
+
+The CPU code is `initialSpectrum`, `spectrumK`, `jonswapTma`, `spreading` and `dispersion` in
+["Reference code for the tests"](#reference-code-for-the-tests). The feature calls it at load and when a key of
+`SPECTRUM_KEYS` changes (debug only; at most once per frame, coalesced).
+
+### 2. Time evolution (compute)
+
+`h~( k, t ) = h0( k ) e^( i w t ) + conj( h0( -k ) ) e^( -i w t )`, then the eight real fields `gasgiant` merges,
+packed two per complex value because each field is real (`Re` carries one, `Im` the other):
+
+| Pair | Re                      | Im                       |
+| ---- | ----------------------- | ------------------------ |
+| 0    | `Dx = i kx / k h~`      | `Dz = i kz / k h~`       |
+| 1    | `h = h~` (height)       | `dDx/dz = -kx kz / k h~` |
+| 2    | `dh/dx = i kx h~`       | `dh/dz = i kz h~`        |
+| 3    | `dDx/dx = -kx^2 / k h~` | `dDz/dz = -kz^2 / k h~`  |
+
+Packing `A + iB` of two real fields' spectra works because the inverse transform is linear and both results are real
+(`gasgiant` `TimeDependentSpectrum.compute`). The output index is shifted by `N/2` on both axes so `k = 0` lands at
+FFT index 0 (the CPU `evolve` does the same), which replaces `gasgiant`'s separate sign-permute pass.
+
+```ts
+// Reference sketch, not run.
 import {
+  cos,
   Fn,
   globalId,
-  If,
+  instancedArray,
+  ivec3,
+  sin,
+  textureLoad,
+  uniform,
+  uvec2,
+  vec2
+} from 'three/tsl';
+
+/** One vec2 per (field pair, cascade, texel): pairs x cascades x N x N; sized once for the largest level. */
+const fft = instancedArray(PAIRS * MAX_CASCADES * N * N, 'vec2').setName(
+  'water fft buffer'
+);
+const seconds = uniform(0);
+
+/** Complex product. */
+const cmul = (a: Node<'vec2'>, b: Node<'vec2'>) =>
+  vec2(a.x.mul(b.x).sub(a.y.mul(b.y)), a.x.mul(b.y).add(a.y.mul(b.x)));
+
+const evolve = Fn(() => {
+  // [N/16, N/16, cascades] workgroups of 16 x 16: every invocation is inside the grid, no guard needed when N % 16 = 0.
+  const texel = globalId.xy;
+  const cascade = globalId.z;
+  const h0 = textureLoad(h0Texture, ivec3(texel, cascade)); // ( h0(k), conj h0(-k) )
+  const wave = textureLoad(waveTexture, ivec3(texel, cascade)); // ( kx, kz, 1/k, w )
+  const phase = wave.w.mul(seconds);
+  const e = vec2(cos(phase), sin(phase));
+  const h = cmul(h0.xy, e).add(cmul(h0.zw, vec2(e.x, e.y.negate())));
+  const ih = vec2(h.y.negate(), h.x); // i h
+  const kx = wave.x;
+  const kz = wave.y;
+  const invK = wave.z;
+  // Pack two real fields as A + iB: (a + i b) where a, b are the complex spectra of each.
+  const pack = (a: Node<'vec2'>, b: Node<'vec2'>) =>
+    vec2(a.x.sub(b.y), a.y.add(b.x));
+  const shifted = texel.add(uvec2(N / 2)).bitAnd(uvec2(N - 1));
+  const base = cascade
+    .mul(N * N)
+    .add(shifted.y.mul(N))
+    .add(shifted.x);
+  const stride = MAX_CASCADES * N * N;
+  fft.element(base).assign(pack(ih.mul(kx.mul(invK)), ih.mul(kz.mul(invK))));
+  fft
+    .element(base.add(stride))
+    .assign(pack(h, h.mul(kx.mul(kz).mul(invK)).negate()));
+  fft.element(base.add(2 * stride)).assign(pack(ih.mul(kx), ih.mul(kz)));
+  fft
+    .element(base.add(3 * stride))
+    .assign(
+      pack(
+        h.mul(kx.mul(kx).mul(invK)).negate(),
+        h.mul(kz.mul(kz).mul(invK)).negate()
+      )
+    );
+})()
+  .compute([N / 16, N / 16, cascades], [16, 16, 1])
+  .setName('water spectrum');
+```
+
+The `k = 0` texel has `1 / k` set to 0 at upload, so it contributes nothing. **Medium round-robin:** the node takes
+the cascade from a uniform instead of `globalId.z` and is dispatched `[ N/16, N/16, 1 ]`; that cascade's own
+`seconds` is the frame time when it updates, and its foam step uses the time since its previous update.
+
+### 3. Inverse FFT: Stockham, one 256-invocation workgroup per line
+
+**Algorithm.** Radix-2 Stockham autosort (`govindaraju`; same shape as `godot-ocean` `fft_compute.glsl`): `log2 N`
+stages, each reading one half of a `2N` shared array and writing the other, with a `workgroupBarrier()` between
+stages; the output comes out in natural order, so there is no bit-reversal pass. Invocation `i` computes output `i`
+of each stage: with `span = 2^s`, `r = ( i >> s ) & 1`, `j = ( ( i >> ( s + 1 ) ) << s ) + ( i & ( span - 1 ) )`,
+`w = e^( +i pi ( j & ( span - 1 ) ) / span )`, `out[ i ] = in[ j ] + ( 1 - 2r ) w in[ j + N/2 ]`. All `N` invocations
+work in every stage (one complex multiply each). Shared memory: `workgroupArray( 'vec2', 2N )`, 4 KB at `N = 256`,
+a quarter of the 16 KB core limit (`mdn-limits`).
+
+The rows pass and the columns pass are the same kernel with a different index map; each is one dispatch of
+`[ 1, N, PAIRS x cascades ]` workgroups of `[ N ]` invocations (`workgroupId.y` the line, `workgroupId.z` the field
+pair and cascade). With an array dispatch there is no generated guard and none is needed: every invocation maps to
+one element (`compute-and-threads.md`, "Dispatch shapes"). The same code serves `N = 128` (Medium and Low) with
+`[ 128 ]` invocations.
+
+```ts
+// Reference sketch, not run.
+import {
+  cos,
+  float,
+  Fn,
+  localId,
+  sin,
+  uint,
+  vec2,
+  workgroupArray,
+  workgroupBarrier,
+  workgroupId
+} from 'three/tsl';
+
+const LOG2N = Math.log2(N);
+
+/** The inverse FFT of every row (`axis = 'rows'`) or every column of every field, in place in `fft`. */
+const fftPass = (axis: 'columns' | 'rows') =>
+  Fn(() => {
+    const i = localId.x; // 0 .. N-1
+    const line = workgroupId.y;
+    // z runs over pairs x active cascades; map it to the buffer's pair x MAX_CASCADES + cascade layout.
+    const field = workgroupId.z
+      .div(cascades)
+      .mul(MAX_CASCADES)
+      .add(workgroupId.z.mod(cascades));
+    const base = field.mul(N * N);
+    /** Buffer index of element `t` of this workgroup's line. */
+    const at = (t: Node<'uint'>) =>
+      axis === 'rows'
+        ? base.add(line.mul(N)).add(t)
+        : base.add(t.mul(N)).add(line);
+    const shared = workgroupArray('vec2', 2 * N);
+
+    shared.element(i).assign(fft.element(at(i)));
+    workgroupBarrier();
+
+    // Stages unrolled in JavaScript: s, span and the halves are constants in the generated WGSL.
+    for (let s = 0; s < LOG2N; s += 1) {
+      const span = 1 << s;
+      const from = (s % 2) * N;
+      const to = ((s + 1) % 2) * N;
+      const r = i.shiftRight(s).bitAnd(1);
+      const j = i
+        .shiftRight(s + 1)
+        .shiftLeft(s)
+        .add(i.bitAnd(span - 1));
+      const angle = float(j.bitAnd(span - 1)).mul(Math.PI / span); // + : inverse
+      const w = vec2(cos(angle), sin(angle));
+      const a = shared.element(j.add(from));
+      const b = shared.element(j.add(N / 2 + from));
+      const t = vec2(
+        b.x.mul(w.x).sub(b.y.mul(w.y)),
+        b.x.mul(w.y).add(b.y.mul(w.x))
+      );
+      const sign = float(1).sub(float(r).mul(2));
+
+      shared.element(i.add(to)).assign(a.add(t.mul(sign)));
+      workgroupBarrier();
+    }
+
+    fft.element(at(i)).assign(shared.element(i.add((LOG2N % 2) * N)));
+  })()
+    .compute([1, N, PAIRS * cascades], [N, 1, 1])
+    .setName(`water fft ${axis}`);
+```
+
+The CPU mirror of exactly this index arithmetic is `inverseStockhamRow`; against the O(N^2) DFT it differs by at most
+3.1e-12 on a random 64x64 grid (run 2026-11-10), so a GPU result within 1e-4 of the DFT checks the kernel, not the
+algorithm. Twiddles may move to a `uniformArray` of `N - 1` vec2 if `cos`/`sin` per stage measure slow; the
+reference computes them.
+
+### 4. Assembly: displacement, slopes, Jacobian foam
+
+Per cascade texel, from the eight real fields (`gasgiant` `WavesTexturesMerger.compute`, `godot-ocean`
+`fft_unpack.glsl`):
+
+- displacement `( lambda Dx, h, lambda Dz )`;
+- slopes `sx = ( dh/dx ) / ( 1 + lambda dDx/dx )`, `sz = ( dh/dz ) / ( 1 + lambda dDz/dz )` (the choppy surface's
+  slope), stored with their squares `( sx, sz, sx^2, sz^2 )` so the mips hold the moments;
+- the Jacobian `J = ( 1 + lambda dDx/dx )( 1 + lambda dDz/dz ) - ( lambda dDx/dz )^2` (`tessendorf` eq. 45-47);
+- foam `f = clamp( f_prev exp( -decay dt ) + max( 0, bias - J ) grow dt, 0, 1 )` (`godot-ocean`, with `dt` so it does
+  not follow the frame rate).
+
+Outputs, one layer per cascade, `rgba16float` (write-only storage is core, filtering is core;
+`compute-and-threads.md`, storage formats):
+
+| Texture                      | Channels                        | Mips | Notes                                             |
+| ---------------------------- | ------------------------------- | ---- | ------------------------------------------------- |
+| `displacement[ 0 ]`, `[ 1 ]` | `lambda Dx, h, lambda Dz, foam` | no   | Ping-pong: the pass reads foam from the other one |
+| `slopes`                     | `sx, sz, sx^2, sz^2`            | yes  | Feeds normals and roughness                       |
+
+Two storage textures written per dispatch, inside the core limit of four (`mdn-limits`). The previous foam is read
+from the other displacement texture as an ordinary texture (`textureLoad`), never read and written in one step.
+
+```ts
+// Reference sketch, not run.
+import {
+  clamp,
+  exp,
+  Fn,
+  globalId,
   ivec2,
-  Return,
+  max,
   textureLoad,
   textureStore,
   uniform,
   vec4
 } from 'three/tsl';
-import {
-  HalfFloatType,
-  StorageTexture,
-  type WebGPURenderer
-} from 'three/webgpu';
+import { HalfFloatType, StorageArrayTexture } from 'three/webgpu';
 
-/** The ripple field: three half-float textures (previous, current, next) rotated each step; created once. */
-export const createRipples = (size: number) => {
-  const make = () => {
-    const texture = new StorageTexture(size, size);
-    texture.type = HalfFloatType;
-    return texture;
-  };
-  const fields = [make(), make(), make()];
-  const damping = uniform(0.97);
+const makeLayers = (mips: boolean) => {
+  const t = new StorageArrayTexture(N, N, MAX_CASCADES);
+  t.type = HalfFloatType;
+  if (mips) {
+    t.generateMipmaps = true; // mip levels are allocated (`Textures.js:295-296`, `:538-541`)
+    t.minFilter = LinearMipmapLinearFilter; // the default LinearFilter would never read them
+    (t as unknown as { mipmapsAutoUpdate: boolean }).mipmapsAutoUpdate = true; // see "Variance mips"
+  } else {
+    t.generateMipmaps = false;
+  }
+  return t;
+};
+const displacement = [makeLayers(false), makeLayers(false)] as const;
+const slopes = makeLayers(true);
+const lambda = uniform(0.8);
+const dt = uniform(0);
+const grow = uniform(2);
+const decay = uniform(0.6);
+const bias = uniform(0.6);
 
-  /** One step: next = ( sum of the 4 neighbours / 2 - previous ) x damping (the reference's equation). */
-  const step = (
-    previous: StorageTexture,
-    current: StorageTexture,
-    next: StorageTexture
-  ) =>
-    Fn(() => {
-      const cell = ivec2(globalId.xy);
-      If(
-        cell.x.greaterThanEqual(size).or(cell.y.greaterThanEqual(size)),
-        () => {
-          Return();
-        }
-      );
-      const at = (dx: number, dy: number) =>
-        textureLoad(
-          current,
-          cell.add(ivec2(dx, dy)).clamp(ivec2(0), ivec2(size - 1))
-        ).r;
-      const sum = at(1, 0).add(at(-1, 0)).add(at(0, 1)).add(at(0, -1));
-      const height = sum
-        .mul(0.5)
-        .sub(textureLoad(previous, cell).r)
-        .mul(damping);
-      textureStore(next, cell, vec4(height, 0, 0, 1)).toWriteOnly();
-    })()
-      .compute([Math.ceil(size / 8), Math.ceil(size / 8)], [8, 8])
-      .setName('water ripples');
+/** `from` holds last frame's foam; `to` receives this frame's. */
+const assemble = (from: StorageArrayTexture, to: StorageArrayTexture) =>
+  Fn(() => {
+    const texel = globalId.xy;
+    const cascade = globalId.z;
+    const index = cascade
+      .mul(N * N)
+      .add(texel.y.mul(N))
+      .add(texel.x);
+    const stride = MAX_CASCADES * N * N;
+    const p0 = fft.element(index); // Dx, Dz
+    const p1 = fft.element(index.add(stride)); // h, dDx/dz
+    const p2 = fft.element(index.add(2 * stride)); // dh/dx, dh/dz
+    const p3 = fft.element(index.add(3 * stride)); // dDx/dx, dDz/dz
+    const jxx = p3.x.mul(lambda).add(1);
+    const jzz = p3.y.mul(lambda).add(1);
+    const jxz = p1.y.mul(lambda);
+    const jacobian = jxx.mul(jzz).sub(jxz.mul(jxz));
+    const sx = p2.x.div(jxx);
+    const sz = p2.y.div(jzz);
+    const previous = textureLoad(from, ivec2(texel)).depth(cascade).w;
+    const foam = clamp(
+      previous
+        .mul(exp(decay.mul(dt).negate()))
+        .add(max(bias.sub(jacobian), 0).mul(grow).mul(dt)),
+      0,
+      1
+    );
 
-  // Three nodes, one per rotation of the fields, built once.
-  const nodes = [0, 1, 2].map((i) =>
-    step(fields[i], fields[(i + 1) % 3], fields[(i + 2) % 3])
+    textureStore(
+      to,
+      texel,
+      vec4(p0.x.mul(lambda), p1.x, p0.y.mul(lambda), foam)
+    )
+      .depth(cascade)
+      .toWriteOnly();
+    textureStore(slopes, texel, vec4(sx, sz, sx.mul(sx), sz.mul(sz)))
+      .depth(cascade)
+      .toWriteOnly();
+  })()
+    .compute([N / 16, N / 16, cascades], [16, 16, 1])
+    .setName('water assembly');
+
+const assembly = [
+  assemble(displacement[0], displacement[1]),
+  assemble(displacement[1], displacement[0])
+];
+```
+
+The layer of a store is the store node's depth node (`StorageTextureNode.js:259-267` builds it as the WGSL
+`textureStore( t, uv, layer, value )` argument, `WGSLNodeBuilder.js:821-835`); whether `.depth()` on the node
+returned by `textureStore` reaches that property in r186 is `HYPOTHESIS` until the first run (the alternative is
+`storageTexture( slopes ).store( uv, value )` on a node whose `depthNode` is set first).
+
+### 5. Variance mips
+
+**Finding (2026-11-10, read in r186):** a `StorageTexture` regenerates its mips after a compute write because
+`Bindings.js:453` checks `texture.mipmapsAutoUpdate === true`, which `StorageTexture.js:62` sets. A
+`StorageArrayTexture` never sets that field (`StorageArrayTexture.js:22-60`), so **its mips are not regenerated by
+default**. The mip generator itself loops over every array layer (`WebGPUTexturePassUtils.js:348-351`), so setting
+`mipmapsAutoUpdate = true` on the array texture by hand is the first thing to try (`HYPOTHESIS` until run; the
+assembly sketch does it). Mip levels exist only when `generateMipmaps` is true (`Textures.js:295-296, 538-541`), and
+are sampled only with a mipmap `minFilter`.
+
+**Fallback**, if the hand-set flag does not work: a compute downsample per level, a 2x2 box average of the four
+moments from level `m` (sampled) into level `m + 1` (a write-only `StorageTexture` view per level), 8 dispatches at
+`N = 256`; the reference does it in two (`cap-water` S-FFT), which a later optimisation may copy with shared memory.
+
+**Reading the variance** in the fragment: `m = texture( slopes, uv ).depth( c )` with automatic level selection;
+`variance_c = ( m.z - m.x^2 ) + ( m.w - m.y^2 )`, clamped at 0 (half-float rounding can make it slightly negative).
+Cascades are independent, so their variances add.
+
+### 6. Displacement on a camera-following grid (High, Ultra)
+
+**Grid.** At High the water mesh's geometry is swapped (not its material) for a `Q x Q`-quad grid (`Q` 256 on High,
+384 on Ultra) built once: vertex `( u, v )` in `[ -1, 1 ]^2` maps to a world offset `R x warp( u ), R x warp( v )`
+from the grid centre with `warp( u ) = u ( a + ( 1 - a ) u^2 )`, `R = 724` m (the 512-unit block's diagonal, so the
+grid covers the block from anywhere in it) and `a = 0.044`, giving 0.25 m spacing at the centre and about 16 m at
+the rim. The centre is the camera's `xz` snapped to the centre spacing, so vertices near the camera never swim;
+vertices are clamped to the water region in the vertex stage (outside vertices collapse onto the border, degenerate
+triangles draw nothing). The Classic geometry is put back when the level drops or the feature turns off.
+
+**Per-cascade fade by grid density**, so a cascade is not displaced where the grid cannot carry it: weight
+`w_c = smoothstep( L_c / 8, L_c / 16, spacing )` with `spacing = R x Δu x ( a + 3 ( 1 - a ) u^2 )` (the warp's
+derivative times the grid step `Δu = 2 / Q`), evaluated per vertex from `max( |u|, |v| )`.
+
+**Depth fade** (the reference's, `cap-water`): each cascade's displacement times
+`tanh( 2 x depth x 2 pi / lambda_c )`, `lambda_c` the cascade's longest band wavelength (`L_c / 6`, the band edge),
+`depth` from the metric depth texture. Zero depth gives zero displacement (oracle 5). The reference adds a floor
+`800 / lambda^2` whose purpose was not determined; it is left out until a capture shows the shoreline needs it.
+
+**The wave frame.** World `xz` is rotated by the wind angle `theta_w` into the spectrum's frame (spectra are built
+along +x): `p = R( -theta_w ) xz`, sampled at `p / L_c`; the displacement's `( Dx, Dz )` is rotated back by
+`R( theta_w )`.
+
+```ts
+// Reference sketch, not run. A WaterHooks.position (see "Material hooks").
+const position: WaterHooks['position'] = ({ classic }) => {
+  const xz = classic.xz; // world xz of the snapped, warped, clamped vertex
+  const p = rotate(xz, windAngle.negate());
+  const depth = textureLevel(depthTexture, fluidUv(xz), 0).r; // vertex stage: explicit level
+  const offset = vec3(0).toVar();
+  for (let c = 0; c < cascades; c += 1) {
+    const d = textureLevel(displacementNow, p.div(lengths[c]), 0).depth(c).xyz;
+    const fade = tanh(depth.mul((2 * 2 * Math.PI) / bandWavelength[c]));
+    offset.addAssign(d.mul(fade).mul(gridWeight(c)));
+  }
+  const horizontal = rotate(offset.xz, windAngle);
+  return vec3(
+    xz.x.add(horizontal.x),
+    classic.y.add(offset.y),
+    xz.y.add(horizontal.y)
   );
-  let rotation = 0;
-  let pending = 0;
-
-  return {
-    /** The field the water material samples. */
-    current: () => fields[(rotation + 1) % 3],
-    dispose: () => {
-      for (const node of nodes) node.dispose();
-      for (const field of fields) field.dispose();
-    },
-    /** Steps at a fixed rate from the frame's time, so ripple speed does not depend on the frame rate. */
-    update: (renderer: WebGPURenderer, seconds: number, stepHz: number) => {
-      pending += seconds * stepHz;
-      while (pending >= 1) {
-        renderer.compute(nodes[rotation]);
-        rotation = (rotation + 1) % 3;
-        pending -= 1;
-      }
-    }
-  };
 };
 ```
 
-Disturbance stamps (bots, projectiles) are added by a second small compute node that writes into `next` before the
-step, from a fixed-size storage buffer the shell fills each frame.
+`classic.y` is the Classic height with its waves and eye warp (`water.ts:293-320`), so the eye warp still applies.
+Storage textures in the vertex stage need full WebGPU, not compatibility mode (`compute-and-threads.md`,
+"Pitfalls"); High is not offered on a compatibility device.
+
+### 7. Material hooks on the Classic water material
+
+ADR 0018 Decision 2.2: Modern adds through hooks on `water.ts`, never a second material. The hooks are optional
+functions that receive the Classic nodes and return replacements; **with no hooks set, `createWater` builds exactly
+the nodes it builds today**, so Classic's graph, cache key and pixels do not change (the Classic readback oracle).
+
+```ts
+// Reference sketch, not run: the additions to apps/game/src/renderer/water.ts.
+
+/** What the Classic water hands a Modern hook. */
+export type WaterClassicNodes = {
+  /** The Classic composed colour, linear, premultiplied by `coverage` (`water.ts:267-271`). */
+  readonly premultiplied: Node<'vec3'>;
+  readonly coverage: Node<'float'>;
+  /** Depth-map coordinates of the fragment (`local`, `water.ts:171`). */
+  readonly local: Node<'vec2'>;
+  /** The Classic block haze, 0..1 (`water.ts:257`). */
+  readonly haze: Node<'float'>;
+  /** The Classic vertex position (waves and eye warp applied, `water.ts:316-320`). */
+  readonly position: Node<'vec3'>;
+};
+
+/** Modern's hooks: each optional; unset means the Classic node is used unchanged. */
+export type WaterHooks = {
+  readonly colour?: (classic: WaterClassicNodes) => Node<'vec4'>;
+  readonly position?: (classic: WaterClassicNodes) => Node<'vec3'>;
+  /** A replacement geometry (the High grid); the Classic plane comes back when unset. */
+  readonly geometry?: BufferGeometry;
+};
+
+// Inside createWater, after the Classic nodes are built (names as in water.ts today):
+const classicColour = vec4(premultiplied, coverage);
+const classicPosition = vec3(/* the existing positionNode expression */);
+const classicNodes: WaterClassicNodes = {
+  coverage,
+  haze,
+  local,
+  position: classicPosition,
+  premultiplied
+};
+
+material.colorNode = classicColour;
+material.positionNode = classicPosition;
+
+/** Sets or clears the Modern hooks; clearing restores the very same Classic node objects. */
+const setHooks = (hooks: WaterHooks | undefined) => {
+  material.colorNode = hooks?.colour?.(classicNodes) ?? classicColour;
+  material.positionNode = hooks?.position?.(classicNodes) ?? classicPosition;
+  mesh.geometry = hooks?.geometry ?? geometry;
+  material.needsUpdate = true;
+};
+// ...and `setHooks` is returned beside `update`, `setEye`, `dispose`.
+```
+
+`environment.ts` passes `setHooks` through next to `eyeSubmerged` (one line), so `match-engine.ts` can hand it to
+the water feature. The blend state stays Classic's (`ONE, ONE_MINUS_SRC_ALPHA`): the Modern colour hook returns
+`( colour, 1 )` because it composes the scene behind itself through the refraction, and `( 0, 0 )` never occurs
+where water is drawn. Reflection stays whatever the material has (none today); its hook belongs to
+[`reflections.md`](reflections.md) (roadmap M-08).
+
+### 8. Normals, roughness, Fresnel and glint (fragment)
+
+1. **Slopes and normal.** Rotate the fragment's world `xz` into the wave frame (section 6), sum the slopes of every
+   cascade (`texture( slopes, p / L_c ).depth( c ).xy`, rotated back) plus the ripple slope (section 11):
+   `N = normalize( -sx, 1, -sz )` in scene axes.
+2. **Roughness.** `r = base + ( 0.5 x sum_c variance_c )^( 1/4 )`, then `r = mix( r, 0.8, foam )` (`cap-water`
+   "Normals", `ps_376189.txt:442-466`); clamped to `[ 0.02, 1 ]`. It drives the glint's width here and the
+   reflection's blur when a reflection hook exists.
+3. **Fresnel.** Schlick, `F = 0.02 + 0.98 ( 1 - max( N.V, 0 ) )^5`.
+4. **Glint.** The real-time sun as a GGX lobe: `alpha = r^2`, `H = normalize( L + V )`,
+   `D = alpha^2 / ( pi ( ( N.H )^2 ( alpha^2 - 1 ) + 1 )^2 )`, Smith-Schlick visibility, times `F( V.H )`, the sun's
+   colour and intensity and `N.L`. It is added after the refracted, absorbed and scattered colour, so bloom can halo
+   it. `L` comes from the lighting's sun uniform, not Classic's mission constant (`water.ts:223-228`).
+
+```ts
+// Reference sketch, not run.
+const normalAndRoughness = Fn(([xz]: [Node<'vec2'>]) => {
+  const p = rotate(xz, windAngle.negate());
+  const slope = vec2(0).toVar();
+  const variance = float(0).toVar();
+  const foam = float(0).toVar();
+  for (let c = 0; c < cascades; c += 1) {
+    const m = texture(slopes, p.div(lengths[c])).depth(c);
+    slope.addAssign(m.xy);
+    variance.addAssign(
+      max(m.z.sub(m.x.mul(m.x)).add(m.w.sub(m.y.mul(m.y))), 0)
+    );
+    foam.addAssign(
+      texture(displacementNow, p.div(lengths[c])).depth(c).w.mul(foamWeight[c])
+    );
+  }
+  const s = rotate(slope, windAngle).add(rippleSlope(xz));
+  const normal = normalize(vec3(s.x.negate(), 1, s.y.negate()));
+  const roughness = mix(
+    roughnessBase.add(pow(variance.mul(0.5), 0.25)),
+    float(0.8),
+    foam.clamp(0, 1)
+  ).clamp(0.02, 1);
+  return vec4(normal, roughness);
+});
+```
+
+### 9. Refraction, absorption, scatter, fog and shore fade (fragment)
+
+In this order (`cap-water` section 2, the reference's water composite; `three-ex-backdrop` for the forward form):
+
+1. **Thickness** `t`: the view-ray length between the surface and the scene behind it.
+   `zw = linearDepth()` (this fragment), `zs = linearDepth( viewportDepthTexture( screenUV ) )`;
+   `t = max( zs - zw, 0 ) x length( positionView ) / -positionView.z` (view-z difference turned into ray length).
+2. **Refracted UV** `uvr = screenUV + N.xz x refractionScale x min( 50, t )`. **Depth rejection** (`three-ex-backdrop`
+   lines 173-178): if `linearDepth( viewportDepthTexture( uvr ) ) < zw` the sample is in front of the water, so
+   `uvr = screenUV`; the thickness is re-read at `uvr`.
+3. **Scene behind**, `C = viewportSharedTexture( uvr ).rgb` (a copy made once before the water draws,
+   `three-viewport-tex`).
+4. **De-fog**: the scene behind was already fogged at its own distance `d_b = length( positionView ) + t`; unfog it,
+   `C' = ( C - fogLinear x f( d_b ) ) / max( 1 - f( d_b ), 1e-3 )`, with `f` the one fog model's `factor`
+   (`world-fog.ts:95`). On world_1 the fog starts at 300 units, so this only matters for far water.
+5. **Absorption**: `T = exp( -t x absorption.rgb )`, `C'' = C' x T`.
+6. **Scatter**: `S = ( 1 - T ) x scatter x ( sun x shadow x Ft x HG( mu, g ) + ambient )`, with
+   `Ft = 0.98 - 0.98 ( 1 - cos )^5` the transmission Fresnel, `mu = dot( V, L )`,
+   `HG( mu, g ) = ( 1 - g^2 ) / ( 4 pi ( 1 + g^2 - 2 g mu )^( 3/2 ) )` (`pbr-hg`), and `ambient` the lighting's
+   ambient colour (High: plus a shift of the scatter colour with the FFT height `h`, the reference's term,
+   `cap-water` `:1223-1233`).
+7. **Surface**: `W = ( 1 - F ) x ( C'' + S ) + F x reflection + glint`, `reflection` 0 until the reflection hook
+   exists.
+8. **Re-fog at the surface**: Classic's own haze and the linear fog colour, `W' = mix( W, fogLinear, haze )`.
+9. **Shore fade**: `out = mix( C, W', saturate( t / shoreFade ) )` against the **unmodified** scene `C`, and the
+   hook returns `vec4( out, 1 )`.
+
+`viewportDepthTexture` inside the match pipeline's scene pass (with MSAA) is `HYPOTHESIS` until run; the fallback is
+the pipeline's depth pre-pass, which Medium and up have ([`frame.md`](frame.md)).
+
+```ts
+// Reference sketch, not run. A WaterHooks.colour; `If` inside `Fn` rather than nested `select` over vec3, which drew
+// black in r186 (tone-grade.ts, 2026-11-10).
+const colour: WaterHooks['colour'] = (classic) =>
+  Fn(() => {
+    const nr = normalAndRoughness(positionWorld.xz);
+    const normal = nr.xyz;
+    const toEye = normalize(cameraPosition.sub(positionWorld));
+    const zw = linearDepth();
+    const ray = length(positionView).div(positionView.z.negate());
+    const thicknessAt = (uv: Node<'vec2'>) =>
+      max(linearDepth(viewportDepthTexture(uv)).sub(zw), 0)
+        .mul(ray)
+        .mul(cameraFar.sub(cameraNear));
+    const t0 = thicknessAt(screenUV);
+    const uvr = screenUV
+      .add(normal.xz.mul(refractionScale).mul(min(t0, 50)))
+      .toVar();
+    If(linearDepth(viewportDepthTexture(uvr)).lessThan(zw), () => {
+      uvr.assign(screenUV);
+    });
+    const t = thicknessAt(uvr);
+    const behind = viewportSharedTexture(uvr).rgb;
+    const fb = fog.factor(length(positionView).add(t));
+    const clear = behind.sub(fogLinear.mul(fb)).div(max(fb.oneMinus(), 1e-3));
+    const transmittance = exp(absorption.mul(t).negate());
+    const mu = dot(toEye, sunDirection);
+    const hg = float(1)
+      .sub(phaseG.mul(phaseG))
+      .div(
+        pow(
+          float(1).add(phaseG.mul(phaseG)).sub(phaseG.mul(2).mul(mu)),
+          1.5
+        ).mul(4 * Math.PI)
+      );
+    const cosV = max(dot(normal, toEye), 0);
+    const fresnel = float(0.02).add(pow(cosV.oneMinus(), 5).mul(0.98));
+    const transmissionFresnel = float(0.98).sub(
+      pow(cosV.oneMinus(), 5).mul(0.98)
+    );
+    const scatter = transmittance
+      .oneMinus()
+      .mul(scatterColour)
+      .mul(sunColour.mul(transmissionFresnel).mul(hg).add(ambientColour));
+    const surface = clear
+      .mul(transmittance)
+      .add(scatter)
+      .mul(fresnel.oneMinus())
+      .add(glint(normal, toEye, nr.w));
+    const fogged = mix(surface, fogLinear, classic.haze);
+    const fade = t.div(shoreFade).clamp(0, 1);
+    return vec4(mix(viewportSharedTexture(screenUV).rgb, fogged, fade), 1);
+  })();
+```
+
+`linearDepth()` in r186 returns a 0-1 value between the camera planes (`ViewportDepthNode.js:332`); the sketch
+scales the difference by `far - near` to metres. Precision of that difference at long range is `HYPOTHESIS`; using
+`perspectiveDepthToViewZ` on both depths is the exact alternative.
+
+**Absorption defaults** are look values: red absorbed most, as pure water (`pope-fry`, 0.35 /m near 650 nm, 0.015 /m
+near 440 nm), increased for a river's turbidity. First fit, as `water.md` asked before: at the map's `ShoreDepth` (20
+on world_1), the deep colour should match Classic's opaque deep water within the 95% look tolerance
+(`docs/architecture/validation.md`).
+
+### 10. The underside (High, Ultra)
+
+When `water.isEyeSubmerged()` the Classic material draws back faces (`water.ts:371`). The Modern colour hook then
+takes the `frontFacing` false branch: `R = refract( -V, -N, 1.33 )` (from water into air, `wiki-snell`). If
+`R = 0` (total internal reflection, outside Snell's window of about 97 degrees), the colour is the underwater fog
+colour from [`fog.md`](fog.md) ("Underwater"); inside the window, the scene above at
+`screenUV + R.xz x refractionScale x 50`, attenuated by the absorption over the eye's depth. Medium keeps Classic's
+flat filter (`underwater-filter.ts`).
+
+### 11. Ripples with stamps
+
+**The equation** (`cap-water` S-RIPPLE): `next = ( sum of the 4 neighbours / 2 - previous ) x damping`, three
+`r16float`-sized fields held as `rgba16float` (`r` used) `StorageTexture`s rotated each step (`previous`, `current`,
+`next`: the third avoids read-write storage). 12.5 cm texels; window 256, 512 or 1024 texels by level.
+
+**Fixed rate.** The step runs from an accumulator at `rippleStepHz`, never once per frame. The CPU reference measures
+a ring of 18.00 texels after one second at 30 steps per second, the same at 30, 60 and 144 frames per second
+(`rippleRadiusAfter`, run 2026-11-10); 0.6 texel per step, so 2.25 m/s at 0.125 m texels and 30 Hz. Stepping once
+per frame would make the ring 4.8 times larger at 144 fps than at 30.
+
+**Window that follows the camera with wrap-around.** World texel `w = floor( xz / 0.125 )`; texture texel
+`t = w mod S`. The window's origin `o` (its minimum world texel) follows the camera in whole texels. A step keeps,
+per texel, the world texel it holds, `w = o + ( ( t - o ) mod S )`; a texel whose `w` was outside the previous
+window (`o_prev`) is new and is written 0, so moving the window never smears old waves across. Neighbours wrap in
+texture space but read 0 across the window's seam. The result is multiplied by a fade that falls to 0 over the
+outer 1/16 of the window (the reference's border), which also keeps the edge quiet.
+
+**Stamps** from presentation events the renderer already has; nothing goes back to the simulation:
+
+| Event                         | Source                                                              | Stamp                                                         |
+| ----------------------------- | ------------------------------------------------------------------- | ------------------------------------------------------------- |
+| Bot wading or swimming        | `effects/player-water.ts` (in-water state, `splashesInto` at `:62`) | Each step while moving: radius 0.6 m, strength ∝ speed x step |
+| Projectile entering the water | `effects/splash.ts` (a splash spawns)                               | Once: radius 1 m, strength 1                                  |
+| Explosion near the water      | the explosion's position, when within its radius of the surface     | Once: a ring, radius from the explosion's datablock           |
+
+The stamps live in a fixed `uniformArray` of 16 `vec4( x, z, radius, strength )` plus a count, filled by the shell
+before the step and cleared after the first step that consumed them. The step kernel adds each stamp as
+`strength x ( cos( pi min( d / radius, 1 ) ) + 1 ) / 2` (`three-ex-cwater`'s mouse stamp), so no second pass writes
+the field.
+
+```ts
+// Reference sketch, not run.
+const STAMPS = 16;
+const stamps = uniformArray(
+  Array.from({ length: STAMPS }, () => new Vector4()),
+  'vec4'
+);
+const stampCount = uniform(0, 'int');
+const origin = uniform(new Vector2(), 'ivec2'); // window minimum, world texels
+const previousOrigin = uniform(new Vector2(), 'ivec2');
+const damping = uniform(0.97);
+
+const rippleStep = (
+  previous: StorageTexture,
+  current: StorageTexture,
+  next: StorageTexture
+) =>
+  Fn(() => {
+    const t = ivec2(globalId.xy);
+    If(t.x.greaterThanEqual(S).or(t.y.greaterThanEqual(S)), () => {
+      Return();
+    });
+    const local = t.sub(origin).mod(S).add(S).mod(S); // 0..S-1, distance from the window's minimum
+    const world = origin.add(local);
+    const wasOutside = world.x
+      .lessThan(previousOrigin.x)
+      .or(world.y.lessThan(previousOrigin.y))
+      .or(world.x.greaterThanEqual(previousOrigin.x.add(S)))
+      .or(world.y.greaterThanEqual(previousOrigin.y.add(S)));
+    const height = float(0).toVar();
+    If(wasOutside.not(), () => {
+      const at = (dx: number, dy: number) => {
+        const n = local.add(ivec2(dx, dy));
+        const inside = n.x
+          .greaterThanEqual(0)
+          .and(n.y.greaterThanEqual(0))
+          .and(n.x.lessThan(S))
+          .and(n.y.lessThan(S));
+        return select(
+          inside,
+          textureLoad(current, t.add(ivec2(dx, dy)).add(S).mod(S)).r,
+          float(0)
+        );
+      };
+      height.assign(
+        at(1, 0)
+          .add(at(-1, 0))
+          .add(at(0, 1))
+          .add(at(0, -1))
+          .mul(0.5)
+          .sub(textureLoad(previous, t).r)
+          .mul(damping)
+      );
+      const xz = vec2(world).add(0.5).mul(TEXEL);
+      Loop(stampCount, ({ i }) => {
+        const s = stamps.element(i);
+        const d = length(xz.sub(s.xy)).div(s.z).min(1);
+        height.addAssign(
+          cos(d.mul(Math.PI))
+            .add(1)
+            .mul(0.5)
+            .mul(s.w)
+            .mul(d.lessThan(1).select(1, 0))
+        );
+      });
+      const edge = min(
+        min(local.x, local.y),
+        min(local.x.negate().add(S - 1), local.y.negate().add(S - 1))
+      );
+      height.mulAssign(
+        float(edge)
+          .div(S / 16)
+          .clamp(0, 1)
+      );
+    });
+    textureStore(next, t, vec4(height, 0, 0, 1)).toWriteOnly();
+  })()
+    .compute([Math.ceil(S / 8), Math.ceil(S / 8)], [8, 8])
+    .setName('water ripples');
+```
+
+The water samples the current field at the fragment's world texel (wrapped) and takes its slope by central
+differences, `( h( x + 1 ) - h( x - 1 ) ) / ( 2 x 0.125 )`; High also adds `h` to the vertex height inside the window.
+
+### 12. Low: the baked loop
+
+Frequencies are quantised so the animation loops: `w' = floor( w / w0 ) x w0` with `w0 = 2 pi / T`, `T = 32` s
+(`tessendorf` section 4.2). At load, steps 1 to 5 run for `F = 32` times `t_i = i T / F` into `F` layers of two
+`StorageArrayTexture`s (`displacement` without `xz`, `slopes` with mips), 128^2 x 32 x 8 B x 2 = 8 MB with mips under
+11 MB, 2 cascades. Foam persistence is run over two loop periods and the second is kept, so the term is periodic too.
+At run time the material samples layers `floor( t F / T ) mod F` and the next, mixed by the fraction (2 fetches per
+cascade). On a device without compute the same bake runs in a worker with the CPU reference code (`inverseStockhamRow`
+and the assembly in TypeScript, about 32 x 2 x 4 FFTs of 128^2) and uploads `DataArrayTexture`s; mips then come from
+`generateMipmaps` on the upload.
+
+### 13. Ultra extras
+
+- **Bicubic normals within 50 m**: the slopes sampled with a 4-tap B-spline (bilinear taps at offset positions)
+  where `length( positionView ) < 50`, bilinear beyond.
+- **Camera-window foam with blur feedback** (`ang-sot`): a 256^2 foam field sharing the ripple window's origin and
+  wrap rule; each step it takes `max( 0.98 x blur3x3( previous ), stamps + shoreline + ripple crests )`, so foam
+  disperses; the water adds it to the foam weight.
+- **Caustics**: an option, off by default (Decision 4); not specified further until asked.
+
+### Foam
+
+| Source        | How                                                                                                                        | Input                       |
+| ------------- | -------------------------------------------------------------------------------------------------------------------------- | --------------------------- |
+| Whitecaps     | The persistent foam term, three foam texture layers weighted by the term to the powers 0.5, 1.5 and 4.5 (as the reference) | FFT assembly                |
+| Shallow water | `smoothstep( foamShallowDepth, 0, depth )^4` from the metric depth texture                                                 | Section "Frame order"       |
+| Shoreline     | The same curve on the thickness `t` (section 9): foam around bots and rocks standing in water                              | Scene depth (Medium and up) |
+| Ultra extra   | The camera-window foam field with blur feedback                                                                            | Section 13                  |
+
+The foam amount `a` (the sum of the weighted sources, clamped to 1) colours the surface as
+`mix( W, foamColour x lighting, F )`, where `F` is the three-layer foam pattern below weighted by the whitecap term.
+Foam also pushes roughness toward 0.8 (section 8).
+
+#### Foam textures
+
+The research, with every source and its licence, is [`research/foam.md`](research/foam.md).
+
+**What the reference does (checked).** Three samples of a foam texture array, each at its own world-space scale plus a
+shared scroll, weighted by the whitecap term to the powers 0.5, 1.5 and 4.5, **added and clamped**, then scaled by a
+per-material strength (`cap-water` S-WPS, `ps_376804.txt:773-807`). With `f` between 0 and 1, `f^0.5` is the only weight
+that shows at low foam, so the layer it multiplies must be the sparsest, and the `f^4.5` layer, seen only at the
+crest, the densest:
+
+    F = saturate( f^0.5 x L_sparse( p ) + f^1.5 x L_medium( p ) + f^4.5 x L_dense( p ) ) x foamStrength
+
+**What exists openly.** Sea-foam textures under open licences are rare. Only ambientCG has any: Foam 001 (dense),
+Foam 003 (medium) and Foam 002 (lacy), CC0, 1K to 8K, with opacity maps that tile (`acg-foam001`, `acg-foam002`,
+`acg-foam003`, `acg-licence`). Poly Haven, ShareTextures, cgbookcase, 3DTextures.me, Kenney and OpenGameArt have none;
+the MIT ocean repositories ship foam photos of unstated origin and are excluded (`crest-foam-tex`, `tuxalin-water`).
+The ambientCG set is soft and bubbly: it reads as photographic until thresholded.
+
+**Decision (proposal): a procedural pattern, baked.** Most games with stylised or FFT foam derive _where_ foam is
+from the surface (the Jacobian, depth) and draw _what_ it looks like from a thresholded Voronoi and noise pattern
+(`ang-sot`, `alisavakis-80lv`, `tidal-80lv`, `nimue-80lv`, `roystan-toon`). The water does the same:
+
+| Layer                  | Weight  | Pattern (cell units `q`, warped by a periodic fbm)                                                           |
+| ---------------------- | ------- | ------------------------------------------------------------------------------------------------------------ |
+| R: `L_sparse`, lacy    | `f^0.5` | Thin walls of large Worley cells, `1 - smoothstep( w1, w1 + aa, F2 - F1 )`, broken up by a low-frequency fbm |
+| G: `L_medium`, streaks | `f^1.5` | The same at twice the frequency, walls about twice as wide, union with R                                     |
+| B: `L_dense`, solid    | `f^4.5` | Solid foam with bubble holes: `smoothstep( r0, r0 + aa, F1( 3 q ) )` times a coverage fbm                    |
+| A: spare               | —       | Reserved for a detail layer (a processed ambientCG Foam 002, if close-ups need bubbles) or flow foam         |
+
+- **When:** baked once at load by a TSL compute pass into one 512^2 RGBA8 storage texture with repeat wrap and mips
+  (about 1.4 MB). The noise must tile, so the bake uses its own periodic Worley and value noise (the cell index wraps
+  modulo the period; lacunarity 2 keeps each octave periodic). The r186 MaterialX noises are not periodic, and TSL
+  `mod` keeps the sign of negative values, so the wrap is `c - floor( c / P ) x P`. Wall widths, cell counts, warp
+  and thresholds are `water.foam*` levers; a change re-bakes. The full reference sketch is in
+  [`research/foam.md`](research/foam.md), "Option B".
+- **Sampling:** one fetch per pixel at the **rest position** xz (before displacement), so the pattern rides with the
+  horizontal displacement and bunches on compressing crests; two fetches at a non-integer scale ratio on High and
+  Ultra to hide the tile. Rivers use the two-phase flow sampling of section 3.
+- **Shipping:** once the look is settled, the bake is run once, saved and shipped as a KTX2 through the existing
+  `asset-pack` path (`ktx create --format R8G8B8A8_UNORM --assign-tf linear --encode uastc --generate-mipmap
+--mipmap-wrap wrap`, `port-asset-pack`): the same pattern on every GPU, and the live bake stays a development
+  path. The WebGL2 fallback has no storage textures, so it uses the shipped KTX2 (or the same `Fn` drawn into a
+  render target once).
+- **Fallback and A/B reference:** the ambientCG Foam 002, 003 and 001 opacity maps, packed into R, G and B and encoded
+  the same way, linear. CC0, no attribution required. They are compared against the bake in look development.
+- **Not this:** per-pixel live Worley in the water shader (about 30 to 40 cell hashes per pixel, estimated, and no
+  mips, so it aliases at distance); only the cheap space-varying parts are live (the shoreline threshold, the breakup
+  scroll).
+
+**Open for the owner:** whether the foam reads as painted (the procedural bake) or soft and photographic (the ambientCG
+set). The procedural bake is the default until answered; the ambientCG set can be swapped in by a lever.
+
+Checks for the bake: the texture tiles (the wrap-edge difference equals the interior difference within 10%, as
+measured on Foam 002 in the research); the mean of R is below G is below B; with mips, the far water shows no
+sparkle in a frame viewed by eye.
+
+### Feature module and wiring
+
+`apps/game/src/renderer/features/water-*.ts`, loaded like the tone module: `await import()` behind `DEBUG_BUILD`
+until the Modern preset ships, created once per match, with:
+
+- `sync( modern, deltaSeconds, inputs )` before `pipeline.render()` in `draw`: builds or disposes on
+  `water.enabled` and the level, rebuilds `h0` on a spectrum lever change, runs the compute jobs in frame order, and
+  sets or clears the water's hooks (`setHooks( undefined )` whenever Classic is active);
+- every storage texture, buffer and node created once for the largest allowed level and disposed in `dispose`
+  (`compute-and-threads.md` rule 2); pipelines compiled with `renderer.compileComputeAsync` when the feature is built,
+  not in the first frame;
+- no readback during a match (rule 3), nothing fed to the simulation (INV-LEVERS-001).
+
+### Reference code for the tests
+
+Pure TypeScript, run with `bun run work/t-202/reference.ts` on 2026-11-10; the implementation task moves it to
+`apps/game/src/renderer/features/water-reference.ts` with Bun tests beside it. Conventions: the inverse transform has
+no `1 / N`, `h( x ) = sum_k h~( k ) e^( +i k.x )`.
+
+```ts
+/** Complex rows are interleaved re, im. */
+export type ComplexGrid = Float64Array;
+
+/** The O(N^2) inverse DFT of one row (the CPU reference). */
+export const inverseDftRow = (input: ComplexGrid, n: number): ComplexGrid => {
+  const out = new Float64Array(2 * n);
+  for (let x = 0; x < n; x += 1) {
+    let re = 0;
+    let im = 0;
+    for (let k = 0; k < n; k += 1) {
+      const a = (2 * Math.PI * k * x) / n;
+      const ar = input[2 * k] ?? 0;
+      const ai = input[2 * k + 1] ?? 0;
+      re += ar * Math.cos(a) - ai * Math.sin(a);
+      im += ar * Math.sin(a) + ai * Math.cos(a);
+    }
+    out[2 * x] = re;
+    out[2 * x + 1] = im;
+  }
+  return out;
+};
+
+/** The Stockham inverse FFT of one row with exactly the GPU kernel's index arithmetic (section 3). */
+export const inverseStockhamRow = (
+  input: ComplexGrid,
+  n: number
+): ComplexGrid => {
+  let src = Float64Array.from(input);
+  let dst = new Float64Array(2 * n);
+  const half = n / 2;
+  for (let span = 1; span < n; span *= 2) {
+    for (let i = 0; i < n; i += 1) {
+      const r = Math.floor(i / span) % 2;
+      const j = Math.floor(i / (2 * span)) * span + (i % span);
+      const angle = (Math.PI * (j % span)) / span;
+      const wr = Math.cos(angle);
+      const wi = Math.sin(angle);
+      const br = src[2 * (j + half)] ?? 0;
+      const bi = src[2 * (j + half) + 1] ?? 0;
+      const tr = br * wr - bi * wi;
+      const ti = br * wi + bi * wr;
+      const sign = r === 0 ? 1 : -1;
+      dst[2 * i] = (src[2 * j] ?? 0) + sign * tr;
+      dst[2 * i + 1] = (src[2 * j + 1] ?? 0) + sign * ti;
+    }
+    [src, dst] = [dst, src];
+  }
+  return src;
+};
+```
+
+The rest of the file, quoted by name: `inverse2d` (rows, then columns, with either row transform), `mulberry32`
+(the seeded generator), `dispersion`, `jonswapTma`, `peakFrequency`, `spreading` (Horvath exponent, Lanczos-exact
+normalisation), `spectrumK`, `initialSpectrum( n, length, band, params, seed )` (returns `h0`, `dk` and the band
+integral `sum S dk^2`), `evolve` (the time step with the `N/2` shift), `rippleStep` and
+`rippleRadiusAfter( fps, seconds, stepHz )`. What it printed:
+
+| Check                                                                               | Result                                      |
+| ----------------------------------------------------------------------------------- | ------------------------------------------- |
+| Stockham mirror against the DFT, random 64x64 complex grid, both 2D                 | max error 3.1e-12 (values up to 148)        |
+| Spreading integral at the peak frequency                                            | 1.00000                                     |
+| Lattice integral `sum S dk^2` against the 1D integral of `S( w )`, 512^2 over 300 m | ratio 0.9956 (1024^2: 0.9988)               |
+| Same over 2000 m (the band ends at 1.4 `w_p`)                                       | ratio 0.837: the cut tail, not an error     |
+| Height imaginary part after the inverse FFT (Hermitian check)                       | 2.5e-16                                     |
+| Height variance against the band integral, 64x64 over 250 m, mean of 64 seeds       | ratio 0.9956                                |
+| Same, single seeds 1-16                                                             | 0.916 to 1.078: one seed is not a 5% oracle |
+| Ripple ring after 1 s at 30 Hz steps, at 30, 60 and 144 fps                         | 18.00, 18.00, 18.00 texels                  |
+| CPU `initialSpectrum`, 4 cascades of 256^2                                          | 76 ms in Bun                                |
+
+## Cost
+
+| Job (High, 4 x 256^2) | Traffic per frame (arithmetic)                                 | Reference                            |
+| --------------------- | -------------------------------------------------------------- | ------------------------------------ |
+| Spectrum              | read 8 MB (two `rgba32float` layers), write 8 MB (FFT buffer)  | part of 0.154-0.175 ms (`cap-water`) |
+| FFT rows + columns    | 2 x ( 8 MB read + 8 MB write )                                 | same                                 |
+| Assembly              | read 8 MB + 2 MB foam, write 4 MB                              | same                                 |
+| Mips                  | about 1.3 x the slopes' 2 MB                                   | same                                 |
+| Ripples, 512^2, 30 Hz | 3 MB per step, 0.5 steps per frame at 60 fps                   | 0.041-0.044 ms at 1024^2             |
+| Fragment              | 4 cascades x 2 fetches + 3 viewport fetches + ripple 4 fetches | part of 1.2 ms                       |
+
+Medium (3 x 128^2, one cascade per frame) moves about a 24th of High's FFT traffic. Measured GPU times per named
+node are the implementation task's to record (SwiftShader unless on the real GPU).
 
 ## Pitfalls
 
 - **Phone bandwidth.** The FFT is bandwidth-bound; the per-stage ping-pong form moves eight times the data of the
   shared-memory form. Only the shared-memory form is specified.
-- **Mips of array textures.** Whether r186 regenerates mips for every layer of a storage array texture is
-  unverified; a compute downsample (the reference uses two dispatches) is the fallback.
+- **Mips of array textures** are off by default in r186 (section 5); without them the variance is 0 and distant
+  water sparkles.
 - **Ripple speed** depends on the step rate; never step per rendered frame.
 - **Waterline.** Without the depth fade, the shore fade and the shoreline foam, displaced water cuts the terrain with
   a hard edge.
-- **Particles under the surface.** The water writes depth and draws first among transparents, so splashes below it
-  are hidden and those above sort normally.
-- **Classic untouched.** Every Modern water term is a hook the Classic material does not set; the Classic water
-  readback must not move.
+- **Particles under the surface.** The Classic water does not write depth (`water.ts:282`), so particles behind it
+  draw over it by sort order; the Modern hook keeps that unless a measured case needs depth writes.
+- **Classic untouched.** Every Modern water term is a hook the Classic material does not set; with the hooks cleared
+  the material holds the same node objects as before, and the Classic water readback must not move.
+- **Nested `select` over vec3 branches** drew black in r186 (`tone-grade.ts:691-692`); use `If` inside `Fn`, or
+  weights.
+- **Wind direction** never rebuilds the spectrum; only `SPECTRUM_KEYS` do. A rebuild mid-match restarts the waves'
+  phases (a visible pop), acceptable only for a debug lever.
+- **Half-float squared slopes** lose precision on steep short waves (`water-surface.md` 2.2); clamp the variance at 0.
 
-## Oracle additions
+## Oracles by level
 
-Beyond the shared oracles in [`frame.md`](frame.md):
+Shared by every level (from the earlier "Oracle additions", kept):
 
-1. **FFT against a CPU reference.** For a 64x64 test spectrum, the compute inverse FFT equals a TypeScript
-   (or Rust) DFT within 1e-4 per sample, for every cascade layout.
-2. **Spectrum statistics.** The variance of the synthesised heights equals the integral of the spectrum within 5%.
-3. **Loop.** The Low baked loop's first and last frames differ by less than 1/255 everywhere.
-4. **Ripple speed.** A single stamp's ring radius after one second is the same within 5% at 30, 60 and 144 frames per
-   second.
-5. **Depth fade.** In a fixed frame, displacement at a vertex with zero water depth is zero.
-6. **Classic.** The Classic water readback is within 1 LSB with the Modern water module loaded.
+1. **FFT against a CPU reference.** For a 64x64 test spectrum, the compute inverse FFT (read back in a browser
+   test only) equals `inverse2d( ..., inverseDftRow )` within 1e-4 per sample, for every cascade layout; the Bun
+   test checks `inverseStockhamRow` against the DFT within 1e-9.
+2. **Spectrum statistics.** The mean over 64 seeds of the synthesised height variance equals the band integral
+   within 5% (measured 0.4%); the 512^2-over-300 m lattice integral equals the 1D integral of `S( w )` within 1%.
+3. **Ripple speed.** A single stamp's ring radius after 1 s is the same within 5% at 30, 60 and 144 frames per
+   second (CPU reference: identical).
+4. **Lever defaults validate** (`defineLevers` accepts them; `enabled` false; every level option listed; `low` and
+   `ultra` refused by the feature with an error value until built).
+5. **Classic.** The Classic readback (`bun run e2e/readback.ts compare`) is within 1 LSB with the Modern water module
+   loaded and its levers on, and `e2e/presets.ts` passes.
+6. **Off is off.** On `?match&debug&preset=modern`, `water.enabled` on, then off, reproduces the earlier frame within
+   1 LSB.
+
+Per level:
+
+| Level  | Oracle                                                                                                                                                                                                                                                                                                                                                                    |
+| ------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Low    | **Loop:** the baked frame at `t = T` equals frame 0 within 1/255 everywhere; frames 0 and 16 differ; a compute bake and the CPU worker bake agree within 1/255 (half-float rounding)                                                                                                                                                                                      |
+| Medium | The water region's luminance variance (frame probe) rises by a stated margin with `water.enabled`; two frames 0.5 s apart differ there; vertex positions equal Classic's (no displacement); each cascade is updated once every 3 frames (a counter readout)                                                                                                               |
+| High   | Medium's checks plus **depth fade:** in a fixed frame, displacement at a vertex with zero water depth is 0 (a readback of the vertex-stage value through a debug output); the grid swap restores the Classic geometry object when turned off; ripples: a placed bot in water (`window.botzin.sim.placeBot`) changes the water region within the window and not outside it |
+| Ultra  | High's checks plus: bicubic normals only within 50 m (a frame at 49 m and 51 m differs only by the filter), the foam window's sum decays when stamps stop                                                                                                                                                                                                                 |
+
+Each named compute node (`water spectrum`, `water fft rows`, `water fft columns`, `water assembly`,
+`water ripples`) has a GPU time recorded in the task's attempt log and a `test:perf` key.
