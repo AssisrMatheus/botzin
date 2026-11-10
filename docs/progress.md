@@ -18,9 +18,9 @@ _Last updated: 2026-11-10_
 
 | State   | Count |
 | ------- | ----- |
-| Open    | 15    |
-| Blocked | 0     |
-| Done    | 186   |
+| Open    | 21    |
+| Blocked | 1     |
+| Done    | 190   |
 
 ## Queued
 
@@ -62,6 +62,7 @@ _Last updated: 2026-11-10_
 - 2026-11-10: Modern water and clouds specified with reference code (T-202, T-201; research and spec only, owner): `modern-rendering/water.md` (FFT core, hooks on the Classic water material, ripples, every level, oracles) and `modern-rendering/clouds.md` (baked 2.5D layer at Low up to a per-pixel march at Ultra). Foam: a baked procedural three-layer pattern, ambientCG CC0 set as fallback (`modern-rendering/research/foam.md`); foam look, cloud wind source, cloud-shadow timing and the sky under the clouds are open owner questions. Implementation tasks not yet filed.
 - 2026-11-10: Modern time of day and weather specified (`modern-rendering/time-of-day-weather.md`, docs only): sun and weather in the sim's match state (default: the map's own), re-baked once per change through one registry, colours anchored to the mission's; each map's own weather (iceland rain, swamp and deadcolony lightning plus in-cloud flashes), fog and volumetrics following it. Owner answers recorded in `modern-rendering/roadmap.md`; foam is cartoon, Medium water moves vertex heights, clouds drift with the gameplay wind. ADR 0025 (`@pmndrs/sky` 0.6.0) accepted with conditions R1 to R9 after independent review. Filed T-203 (Classic lightning) and T-204 (Classic height fog from live fog volumes).
 - 2026-11-10: T-197 attempt 2 fails the 95% look (60–72% per spot; sky and mountains pass, near terrain and water glint do not); five gap tasks proposed in its Notes for the owner, among them the T-200 aid/particle darkening (measured: 16 luma over 790 px). New `tooling/frame-compare`. T-185 and T-189 stay open. Handoff: `handoff/2026-11-10-t197-snow-map-close.md`.
+- 2026-11-10: T-197 gaps filed (T-206 to T-209). T-208 done (aid and inverse-alpha particles keep frame alpha). T-205 water reflection and grid ported from the binary, Classic row 1 tick0 re-blessed by the owner; T-207 mission-area wire wall ported (`bin:0x497cc0`); both stay open for their frame score. T-206 found the T-185 original frames stale against their camera records. T-210 blocked at 4/4 (owner exception) after proving the frame-sync stops. T-211 done: one-frame apitrace snapshots of the original at 12 shots, windowed 800x600. T-212 done: 32-bit RenderDoc built and capturing GL through zink. Handoff: `handoff/2026-11-10-snow-gaps-original-snapshots.md`.
 - INV-PLATFORM-007 (owner, 2026-11-09): the sim steps at its tick; everything drawn moves at the frame rate.
 - T-132 done: bloom on-minus-off +0.75 ms GPU on the RTX 3070 in Helium (unlocked clocks, owner accepted).
 - GPU timing on the real GPU uses Claude in Chrome.
