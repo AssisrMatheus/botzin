@@ -38,6 +38,15 @@ Walking bots leave footprints on the ground and kick up foot puffs, as in the or
 - **Owner (2026-11-09, later):** make sure the prints render correctly per surface, if the original varies them by
   surface. The port loads the snow map too (T-189) so the look is compared on the same ground.
 
+- **Look check on the snow map (T-197 attempt 2, 2026-11-10; evidence, not a T-185 attempt).** The original's real prints
+  on iceland are clear dark grey-black prints, not faint (`work/t-197/frames/footprint-snow_rock-crops.png`,
+  `footprint-icecrack-orig-crop.png`). Port prints shot up close on the same grounds (`work/t-197/footprint.ts`,
+  `frames/footprint-port-*.png`), darkest 7x7 luma over the area's median, original against port: snow_rock 0.32 against
+  0.30 (match), icecrack ledge 0.39 against 0.57 (the port's print is fainter; same texture, blend and alpha; cause not
+  found, proposed as T-197 Notes item 5). The `prev`-pose `HYPOTHESIS` (+0.254/-0.246) is 4 mm, under one pixel at these
+  distances, so the frames neither confirm nor refute it. The whole-frame 95% comparison fails for reasons outside the
+  decals (terrain, water, the mission-area wall; T-197 Notes items 1-3), so the Oracle's frame item stays open.
+
 ## Questions
 
 ## Attempt log

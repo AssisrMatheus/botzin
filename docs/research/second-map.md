@@ -219,6 +219,59 @@ units a second), so the "rain" reads as snow, as in the T-185 capture (`work/t-1
 - Dev route: `/__dev/environment/rain.webp` (`astro.config.mjs`, `MAP_ENVIRONMENT`). Debug seam:
   `window.botzin.match.precipitation()` (pool size, this frame's box and wind, steps).
 
+## Frame comparison (T-197)
+
+Port frames on `?map=iceland` beside the T-185 captures of the original (`work/t-185/original/frames/`, provenance in
+`work/t-185/original/provenance.md`), scored by `tooling/frame-compare` (tolerance 24 per channel, shift 0). Scripts:
+`work/t-197/capture.ts` (frames), `compare.ts` (scores, masks), `attribute.py` (where the failures are), `footprint.ts`,
+`alpha.ts` and `alpha-blimp.ts` (frame alpha), all stopping what they start. Frames, diffs and side-by-sides:
+`work/t-197/frames/`.
+
+**State.** One manual-clock match per spot; the active turn's bot at the T-185 start, heading +y, 1500 ms, then `W` to the
+original's bot y at the frame; the camera at the original's `cam` record (identity rotation, 90 degrees horizontal) or,
+for `snow-real` and `icecrack-real` whose records are not usable, the port's chase camera, whose offsets equal the
+original's records within 0.15; the blimp held at the original's movie time (`match.sceneTime`).
+
+**Masks.** HUD rectangles only (top bar, Debug tab, player list, radar, speed gauge, chat text lines, bottom bar,
+nameplate; on `snow-real` the original's centre print), 261 466 px of 786 432. The chat panel stays compared (the prints
+lie under it). A speck mask for the random snowflakes is reported apart because it also removes bright terrain glints.
+
+| Spot             | HUD masks | HUD and specks | Largest failing shares (of compared pixels)           |
+| ---------------- | --------- | -------------- | ----------------------------------------------------- |
+| `snow-real`      | 66.92%    | 71.42%         | terrain 30.0, bot 1.6, sky 1.4                        |
+| `snow-pink`      | 67.06%    | 73.66%         | terrain 25.4, bot 3.9, blimp 2.2, sky 1.6             |
+| `snow_rock-real` | 65.13%    | 69.45%         | terrain 25.9, wire wall 4.2, bot 2.8, sky 2.0         |
+| `snow_rock-pink` | 65.49%    | 69.75%         | terrain 25.8, wire wall 4.1, bot 2.8, sky 1.8         |
+| `icecrack-real`  | 60.17%    | 63.56%         | terrain 17.7, water 12.8, bot 3.3, sky 3.2, blimp 2.9 |
+| `icecrack-pink`  | 72.32%    | 76.32%         | terrain 12.9, water 9.3, bot 2.9, sky 2.3, items 0.3  |
+
+All FAIL at 95%. Sky and mountains pass (grid cells 96-100%). The gaps:
+
+- **Near terrain.** The port is brighter near the camera (snow ground luma 204 against 180, snow_rock slope 123 against
+  103; ice cliffs +8), and blurring both frames lifts the terrain band only from 46% to 52-56%. In `snow-pink` the
+  original draws the crest on the grid line y = -280 about 0.4 lower than the heightfield (`iceland.ter`: x 56 75.12,
+  x 64 74.78) that the port's mesh follows; `HYPOTHESIS`: the original terrain renderer's LOD near the camera.
+- **Water.** At sun elevation 15 the port's specular pass draws a broad glint on the water beyond the icecrack ledge
+  (luma 234 against 152); `water.ts` draws the null specular mask as white (`HYPOTHESIS` there).
+- **Mission-area wall.** The original draws `MissionArea.Texture` (`wire.png`, `I:15`) as a green grid wall on the area's
+  edge (x = 144, `I:10`), visible in `snow_rock-*.png`; the port draws no `MissionArea`. `Texture` is not one of the
+  binary's `MissionArea` fields (stock ones plus `hardCeiling`, `bottom`), so what draws it is open.
+- **Bot, blimp, items.** The walking pose and a 10-17 px offset of the bot, the blimp's place (anchored on one frame),
+  and a field item the original happened to spawn: 2-7% together.
+
+**Footprints.** Same texture (`footprint.png`, texels about 8 grey, alpha up to 191), blend and placement (T-185). Print
+core over ground, original against port: snow_rock 0.32 against 0.30; icecrack ledge 0.39 against 0.57 (port fainter,
+cause open).
+
+**The cropped "nd" at the left edge** (`work/t-195/frames/iceland.png`) is "Green Land" on the `advertise` texture of the
+`outdoorflash` at `-117.649 -150.242 110` (`I:733-739`), just past the frame's left edge from the spawn camera
+(`match.screenOf`: ndc -1.042, 0.216); it stays with the HUD hidden. Scenery the original also draws, not a bug.
+
+**Frame alpha (T-200 follow-up).** Black and white page shots give A = 1 - (white - black) / 255. The trajectory aid's
+`SrcAlpha, OneMinusSrcAlpha` blend with no alpha factors lowers A to 0.749 and darkens 790 px by 16 luma on average (max 29) against an opaque framebuffer like the original's (`bin:0x5c9f30`). The additive SingleCannon trail (700-6000 ms) and
+the blimp's smoke trail on iceland leave A at 1 (0 px below 0.99). Explosion smoke with `useInvAlpha = "1"` takes the
+aid's path (`particle-layer.ts`, `smoke-trail.ts`) but was not in frame.
+
 ## Design (minimal, data-driven)
 
 One **map description** per mission stem, produced by `content-import` from the `.mis` (every field cited by line), carried
