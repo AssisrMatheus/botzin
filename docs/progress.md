@@ -18,7 +18,7 @@ _Last updated: 2026-11-11_
 
 | State   | Count |
 | ------- | ----- |
-| Open    | 23    |
+| Open    | 24    |
 | Blocked | 1     |
 | Done    | 193   |
 
@@ -73,14 +73,14 @@ _Last updated: 2026-11-11_
 - Waiting: T-119 (parked by ADR 0017).
 - Parked: T-078, T-104, T-112.
 - Deferred: T-002, T-008, T-010, T-012, T-033, T-036, T-098.
-- Post-MVP: T-214 (per-frame and per-tick allocation in the port's code; owner, 2026-11-11: heap may grow with the app, but nothing allocates per frame).
+- Post-MVP: T-220 (owner, 2026-11-11: a match restart releases every resource, timer and scheduled job, not only the shadows), T-214 (per-frame and per-tick allocation in the port's code; owner, 2026-11-11: heap may grow with the app, but nothing allocates per frame).
 
 ## Running
 
-| Task  | Worker                             | Started    |
-| ----- | ---------------------------------- | ---------- |
-| T-216 | re-analyst (Sonnet)                | 2026-11-11 |
-| T-218 | re-analyst (Codex, `t-218-skybox`) | 2026-11-11 |
+| Task  | Worker                                                       | Started    |
+| ----- | ------------------------------------------------------------ | ---------- |
+| T-216 | re-analyst (Sonnet)                                          | 2026-11-11 |
+| T-218 | re-analyst (Sonnet; Codex attempt 1 stopped, out of credits) | 2026-11-11 |
 
 ## Milestones
 
