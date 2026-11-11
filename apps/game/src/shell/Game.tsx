@@ -6,6 +6,7 @@ import type { LeverCommands } from '@botzin/levers/registry';
 import { createLogger } from '@botzin/log/logger';
 import { useEffect, useRef, useState } from 'react';
 
+import type { DecalCommands } from '../debug/decal-commands.ts';
 import type { ScenarioCommands } from '../debug/scenario-command.ts';
 import type { SimCommands } from '../debug/sim-commands.ts';
 import type { Engine } from '../renderer/engine.ts';
@@ -27,6 +28,8 @@ type DebugHandle = (
   | Pick<Engine, 'backend' | 'probe' | 'setTime'>
   | Pick<MatchEngine, 'backend' | 'match' | 'net' | 'resources'>
 ) & {
+  /** The footprint decal command (T-219): place a print at a position, yaw and age. */
+  decals?: DecalCommands;
   /** The lever console commands (T-137), added once the registry is installed. */
   levers?: LeverCommands;
   /** The scenario console command (T-164), on a match page. */
@@ -171,6 +174,9 @@ export const Game = () => {
             handle.sim = (
               await import('../debug/sim-commands.ts')
             ).createSimCommands(engine.match);
+            handle.decals = (
+              await import('../debug/decal-commands.ts')
+            ).createDecalCommands(engine.match);
           }
 
           // The lever registry loads behind the same gate (ADR 0019 Decision 4.2) and joins the handle once ready. The

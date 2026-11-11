@@ -38,9 +38,10 @@ export const createDecalQueue = (capacity = MAX_DECALS) => {
 
   /**
    * `addDecal`: the slot the new decal takes, the oldest decal's when the queue is full (`mDecalQueue.pop_front()`). The
-   * decals older than the timeout go first, as the manager freed them on the frame before.
+   * decals older than the timeout go first, as the manager freed them on the frame before. `bornAt` (default `now`) is the time
+   * the decal counts from: a dev placement (T-219) passes an earlier one to add a print part-way through its life.
    */
-  const add = (now: number) => {
+  const add = (now: number, bornAt = now) => {
     purge(now);
 
     if (count >= capacity) {
@@ -50,7 +51,7 @@ export const createDecalQueue = (capacity = MAX_DECALS) => {
 
     const slot = (head + count) % capacity;
 
-    born[slot] = now;
+    born[slot] = bornAt;
     count += 1;
 
     return slot;

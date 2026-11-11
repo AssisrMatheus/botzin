@@ -135,8 +135,8 @@ export const createDecals = (
     found.position.needsUpdate = true;
   };
 
-  /** `addDecal`: takes the next slot (the oldest's when the pool is full) and writes the quad (Torque corners to scene `(x, z, -y)`). */
-  const add = (name: DecalTextureName, corners: Float32Array) => {
+  /** `addDecal`: `ageMs` (dev placement, T-219) adds the print that far into its life; takes the next slot (the oldest's when the pool is full) and writes the quad (Torque corners to scene `(x, z, -y)`). */
+  const add = (name: DecalTextureName, corners: Float32Array, ageMs = 0) => {
     const kind = DECAL_TEXTURES.indexOf(name);
     const found = kinds[kind];
 
@@ -144,7 +144,7 @@ export const createDecals = (
       return;
     }
 
-    const slot = queue.add(now);
+    const slot = queue.add(now, now - ageMs);
     const previous = owner[slot];
 
     if (previous !== undefined && previous !== kind) {
@@ -161,7 +161,7 @@ export const createDecals = (
       out[at] = corners[corner * 3] ?? 0;
       out[at + 1] = corners[corner * 3 + 2] ?? 0;
       out[at + 2] = -(corners[corner * 3 + 1] ?? 0);
-      found.birth.array[slot * 4 + corner] = now;
+      found.birth.array[slot * 4 + corner] = now - ageMs;
     }
 
     // The centre is the mean of the first and third corners.

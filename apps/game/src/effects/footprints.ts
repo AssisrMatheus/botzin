@@ -103,7 +103,8 @@ export type FootprintHooks = {
    */
   readonly add: (
     texture: (typeof DECAL_TEXTURES)[number],
-    corners: Float32Array
+    corners: Float32Array,
+    ageMs?: number
   ) => void;
 };
 
@@ -195,32 +196,30 @@ export const createFootprints = ({
   const forward: Vec3 = [0, 1, 0];
 
   /**
-   * One step: the foot at `+-decalOffset` along the bot's right axis, the terrain ray from 0.01 above it to 2 below it, and
-   * the print at the hit (`player.cc:2066-2142`). `getRenderTransform()` of a bot is a rotation about Z: its column 1 (the
-   * forward axis `rot`) is `(-sin yaw, cos yaw, 0)` and its column 0 (right) is `(cos yaw, sin yaw, 0)`.
+   * The print at the terrain below `(x, y, z)` for a bot heading `yaw`: the ray from 0.01 above `z` to 2 below it, and the print
+   * at the hit (`player.cc:2087-2142`). `getRenderTransform()` of a bot is a rotation about Z: its column 1 (the forward axis
+   * `rot`) is `(-sin yaw, cos yaw, 0)`. `ageMs` is how far into its life the print is when added (0 for a live step).
    */
-  const print = (
-    foot: Foot,
+  const drop = (
     shape: FootprintShape,
-    position: Readonly<Vec3>,
-    yaw: number
+    x: number,
+    y: number,
+    z: number,
+    yaw: number,
+    ageMs: number
   ) => {
-    const side = foot === 'left' ? -shape.offset : shape.offset;
-    const x = position[0] + side * Math.cos(yaw);
-    const y = position[1] + side * Math.sin(yaw);
-
     from[0] = x;
     from[1] = y;
-    from[2] = position[2] + FOOTPRINT_RULES.rayUp;
+    from[2] = z + FOOTPRINT_RULES.rayUp;
     to[0] = x;
     to[1] = y;
-    to[2] = position[2] - FOOTPRINT_RULES.rayDown;
+    to[2] = z - FOOTPRINT_RULES.rayDown;
 
     const t = cast.t(from, to);
 
     // Only a terrain hit leaves a print (`:2092`); the ray is the terrain's alone.
     if (t < 0) {
-      return;
+      return false;
     }
 
     for (let axis = 0; axis < 3; axis += 1) {
@@ -235,10 +234,55 @@ export const createFootprints = ({
     const decal = DECAL_BLOCKS[shape.decal];
 
     // `getScale()` of a player is (1, 1, 1).
-    if (decalCorners(hit, forward, normal, 1, decal, corners)) {
-      hooks.add(decal.texture, corners);
+    if (!decalCorners(hit, forward, normal, 1, decal, corners)) {
+      return false;
     }
+
+    hooks.add(decal.texture, corners, ageMs);
+
+    return true;
   };
+
+  /**
+   * One step: the foot at `+-decalOffset` along the bot's right axis (`mat.mulP(Point3F(offset, 0, 0))`, `:2084-2086`; right is
+   * `(cos yaw, sin yaw, 0)`), then the print under it.
+   */
+  const print = (
+    foot: Foot,
+    shape: FootprintShape,
+    position: Readonly<Vec3>,
+    yaw: number
+  ) => {
+    const side = foot === 'left' ? -shape.offset : shape.offset;
+
+    drop(
+      shape,
+      position[0] + side * Math.cos(yaw),
+      position[1] + side * Math.sin(yaw),
+      position[2],
+      yaw,
+      0
+    );
+  };
+
+  /**
+   * Dev placement (T-219, `debug/decal-commands.ts`): a print of `decal`'s shape under the world point `position` (no foot
+   * offset), through the same ray, corners and hook as a live step, `ageMs` into its life. False when the ray misses terrain.
+   */
+  const place = (
+    decal: keyof typeof DECAL_BLOCKS,
+    position: Readonly<Vec3>,
+    yaw: number,
+    ageMs: number
+  ) =>
+    drop(
+      { decal, offset: 0 },
+      position[0],
+      position[1],
+      position[2],
+      yaw,
+      ageMs
+    );
 
   /**
    * One simulation tick: the bots whose action thread passed a foot trigger leave a print at the pose they were drawn at
@@ -277,5 +321,5 @@ export const createFootprints = ({
     tracker.clear();
   };
 
-  return { onTick, reset };
+  return { onTick, place, reset };
 };

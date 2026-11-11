@@ -72,4 +72,14 @@ describe('the decal queue', () => {
     expect(queue.size()).toBe(0);
     expect(queue.add(2)).toBe(0);
   });
+
+  test('a decal added with an earlier birth expires from that time (the dev placement of T-219)', () => {
+    const queue = createDecalQueue();
+
+    queue.add(10_000, 10_000 - 4000);
+    queue.purge(10_000 + 999);
+    expect(queue.size()).toBe(1);
+    queue.purge(10_000 + 1001);
+    expect(queue.size()).toBe(0);
+  });
 });

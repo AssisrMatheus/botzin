@@ -125,13 +125,13 @@ const snapshot = (
 
 /** Collects the prints a bot leaves. */
 const harness = (cast: TerrainCast) => {
-  const prints: { corners: number[]; texture: string }[] = [];
+  const prints: { ageMs?: number; corners: number[]; texture: string }[] = [];
   const footprints = createFootprints({
     cast,
     hooks: {
       /** Records one print. */
-      add: (texture, corners) => {
-        prints.push({ corners: [...corners], texture });
+      add: (texture, corners, ageMs) => {
+        prints.push({ ageMs, corners: [...corners], texture });
       }
     }
   });
@@ -268,5 +268,28 @@ describe('the footprints', () => {
     footprints.reset();
     footprints.onTick(snapshot(0.05, [0, 0, 0], 0));
     expect(prints).toHaveLength(2);
+  });
+
+  test("place (the dev command, T-219) leaves the live step's print under the point, at the given age and yaw", () => {
+    const { footprints, prints } = harness(ground(5));
+
+    expect(footprints.place('LightMaleFootprint', [10, 20, 5], 0, 4000)).toBe(
+      true
+    );
+    expect(prints).toHaveLength(1);
+    expect(prints[0]?.ageMs).toBe(4000);
+    expect(prints[0]?.texture).toBe('footprint');
+    // The same corners as `decalCorners` for yaw 0 on flat ground at the hit (10, 20, 5).
+    expect(prints[0]?.corners.map((value) => Number(value.toFixed(3)))).toEqual(
+      [
+        10.125, 20.25, 5.008, 10.125, 19.75, 5.008, 9.875, 19.75, 5.008, 9.875,
+        20.25, 5.008
+      ]
+    );
+    // A point 3 m above the ground is out of the 2 m ray: no print.
+    expect(footprints.place('LightMaleFootprint', [10, 20, 8], 0, 0)).toBe(
+      false
+    );
+    expect(prints).toHaveLength(1);
   });
 });

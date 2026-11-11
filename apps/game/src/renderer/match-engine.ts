@@ -41,7 +41,11 @@ import { createMatchAudio } from '../audio/match-audio.ts';
 import { readMissionSounds } from '../audio/mission-audio.ts';
 import { DEBUG_BUILD } from '../debug/debug-build.ts';
 import { ADDITIVE_LAYER } from '../effects/additive-pass.ts';
-import { createFootprints, DECAL_TEXTURES } from '../effects/footprints.ts';
+import {
+  createFootprints,
+  type DECAL_BLOCKS,
+  DECAL_TEXTURES
+} from '../effects/footprints.ts';
 import {
   EFFECT_WEAPON,
   loadSingleCannonEffects,
@@ -2550,6 +2554,19 @@ export const createMatchEngine = async ({
               toneGrade === undefined
                 ? 'tone and grade levers not loaded yet'
                 : (await toneGrade.loadCube(url))?.message,
+            /**
+             * Dev placement of a footprint decal (T-219, `debug/decal-commands.ts`): the print of `decal` under the world point,
+             * through the live step's ray and decal path, `ageMs` into its life. Returns the refusal message, or undefined.
+             */
+            placeFootprint: (
+              decal: keyof typeof DECAL_BLOCKS,
+              position: readonly [number, number, number],
+              yaw: number,
+              ageMs: number
+            ) =>
+              footprints.place(decal, position, yaw, ageMs)
+                ? undefined
+                : 'no print: the ray from above the point found no terrain',
             /** Returns Classic and refuses unavailable variants. */
             preset: (id?: string) => {
               if (id !== undefined && id !== activePreset.id) {
