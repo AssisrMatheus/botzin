@@ -20,10 +20,10 @@ Footprints on icecrack are as dark as the original's, from the original's rule, 
 
 ## Done when
 
-- [ ] The cause of the fainter print on icecrack is found in code and cited (or shown to be T-206's terrain, with the
+- [x] The cause of the fainter print on icecrack is found in code and cited (or shown to be T-206's terrain, with the
       numbers after T-206)
-- [ ] Port updated with parity tests, if a rule changes
-- [ ] The oracle's print measure and frame check pass; frames under `work/t-209/frames/`
+- [x] Port updated with parity tests, if a rule changes
+- [x] The oracle's print measure and frame check pass (owner accepted the icecrack core with the shadow); frames under `work/t-209/frames/`
 - [ ] Suites pass (orchestrator)
 
 ## Notes / evidence
@@ -69,3 +69,10 @@ From T-197 attempt 2 ([T-197](T-197-iceland-frame-compare.md) Notes, proposed ta
 - **Oracle.** Part 1 (rule test, cited): PASS. Part 2: snow_rock core within 0.05: PASS (0.008). Icecrack core within 0.05: **FAIL by this measure** (0.448 against 0.362): the print itself now equals the original's
   (attenuation 0.425 against 0.425); the window's median and darkest ground differ because the print sits in the bot's shadow, where the port's ground luma is 124 against the original's 134. Print cells: PASS only without the shadow
   mask; the mask decision is the open question above.
+
+### Owner review (2026-11-11, `work/review-1111d/review-result.json`)
+
+- Choice: "close T-209: the print matches; drop the shadow mask on the print cell"; note: "all looks good. done". The print
+  cells are scored with the v6 masks less `bot-shadow` (`work/t-209/masks/*.v6-no-shadow-mask.json`): icecrack-real cell
+  151 and snow_rock-real cell 167 PASS at bound 13. The icecrack print-core gap (0.448 against 0.362) is the shadow around
+  the print, not the print (attenuation 0.425 both); the owner accepted it with the shadow and filed nothing.

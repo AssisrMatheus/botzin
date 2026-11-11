@@ -43,27 +43,28 @@ budget and how it is measured, and the oracle a task should carry.
 
 ## Pages
 
-| Page                                               | Covers                                                                                                                  |
-| -------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------- |
-| [`references.md`](references.md)                   | The source register: captures, three.js files, papers, engine docs, community sources                                   |
-| [`reference-frame.md`](reference-frame.md)         | What the reference frames do: pass order, targets, techniques and GPU cost per pass                                     |
-| [`frame.md`](frame.md)                             | The Modern frame: pass order, buffers and formats, how features plug into the ADR 0015 seams, budgets                   |
-| [`quality-tiers.md`](quality-tiers.md)             | The per-setting quality levels, every parameter's values, the settings schema, first-run choice                         |
-| [`lighting-shadows.md`](lighting-shadows.md)       | Real-time sun and local lights, cascaded shadow maps, filtering, contact shadows                                        |
-| [`ambient-occlusion.md`](ambient-occlusion.md)     | Screen-space ambient occlusion                                                                                          |
-| [`global-illumination.md`](global-illumination.md) | Sky ambient, terrain sky visibility, screen-space bounce, probe grid                                                    |
-| [`reflections.md`](reflections.md)                 | Water reflection (sky, screen-space, planar) and screen-space reflections on other surfaces                             |
-| [`fog.md`](fog.md)                                 | Analytic distance and height fog with sun in-scatter, underwater fog                                                    |
-| [`water.md`](water.md)                             | The Modern water surface: FFT waves, flow, foam, ripples, refraction and absorption                                     |
-| [`clouds.md`](clouds.md)                           | Sky and clouds, from a lighter realistic technique at Low to raymarched clouds                                          |
-| [`time-of-day-weather.md`](time-of-day-weather.md) | The sky state in the simulation, the sky (ADR 0025), anchored colours, each map's weather and fog modernised, lightning |
-| [`volumetrics.md`](volumetrics.md)                 | The froxel fog volume, light shafts (god rays), local fog volumes                                                       |
-| [`raymarching.md`](raymarching.md)                 | The shared raymarch toolkit: jitter, step budgets, reduced resolution, depth-aware upsampling                           |
-| [`temporal-aa.md`](temporal-aa.md)                 | Temporal anti-aliasing, temporal and spatial upscaling, sharpening                                                      |
-| [`dynamic-resolution.md`](dynamic-resolution.md)   | The resolution controller and its signals                                                                               |
-| [`compute-and-threads.md`](compute-and-threads.md) | Compute dispatch shapes (1D, 2D, 3D), storage resources, workers and WebAssembly threads                                |
-| [`roadmap.md`](roadmap.md)                         | Build order, proposed tasks with oracles, decisions that need an ADR, open questions for the owner                      |
-| [`research/`](research/index.md)                   | The research notes behind these pages, with their own source registers                                                  |
+| Page                                               | Covers                                                                                                                         |
+| -------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------ |
+| [`references.md`](references.md)                   | The source register: captures, three.js files, papers, engine docs, community sources                                          |
+| [`reference-frame.md`](reference-frame.md)         | What the reference frames do: pass order, targets, techniques and GPU cost per pass                                            |
+| [`frame.md`](frame.md)                             | The Modern frame: pass order, buffers and formats, how features plug into the ADR 0015 seams, budgets                          |
+| [`quality-tiers.md`](quality-tiers.md)             | The per-setting quality levels, every parameter's values, the settings schema, first-run choice                                |
+| [`lighting-shadows.md`](lighting-shadows.md)       | Real-time sun and local lights, cascaded shadow maps, filtering, contact shadows                                               |
+| [`ambient-occlusion.md`](ambient-occlusion.md)     | Screen-space ambient occlusion                                                                                                 |
+| [`global-illumination.md`](global-illumination.md) | Sky ambient, terrain sky visibility, screen-space bounce, probe grid                                                           |
+| [`reflections.md`](reflections.md)                 | Water reflection (sky, screen-space, planar) and screen-space reflections on other surfaces                                    |
+| [`emissives.md`](emissives.md)                     | What glows: the emissive attachment and its consumers, an inventory of the original's glowing sources, the pass and its oracle |
+| [`fog.md`](fog.md)                                 | Analytic distance and height fog with sun in-scatter, underwater fog                                                           |
+| [`water.md`](water.md)                             | The Modern water surface: FFT waves, flow, foam, ripples, refraction and absorption                                            |
+| [`clouds.md`](clouds.md)                           | Sky and clouds, from a lighter realistic technique at Low to raymarched clouds                                                 |
+| [`time-of-day-weather.md`](time-of-day-weather.md) | The sky state in the simulation, the sky (ADR 0025), anchored colours, each map's weather and fog modernised, lightning        |
+| [`volumetrics.md`](volumetrics.md)                 | The froxel fog volume, light shafts (god rays), local fog volumes                                                              |
+| [`raymarching.md`](raymarching.md)                 | The shared raymarch toolkit: jitter, step budgets, reduced resolution, depth-aware upsampling                                  |
+| [`temporal-aa.md`](temporal-aa.md)                 | Temporal anti-aliasing, temporal and spatial upscaling, sharpening                                                             |
+| [`dynamic-resolution.md`](dynamic-resolution.md)   | The resolution controller and its signals                                                                                      |
+| [`compute-and-threads.md`](compute-and-threads.md) | Compute dispatch shapes (1D, 2D, 3D), storage resources, workers and WebAssembly threads                                       |
+| [`roadmap.md`](roadmap.md)                         | Build order, proposed tasks with oracles, decisions that need an ADR, open questions for the owner                             |
+| [`research/`](research/index.md)                   | The research notes behind these pages, with their own source registers                                                         |
 
 ## Reading order
 
