@@ -96,7 +96,7 @@ Levers (dev builds): `Projected shadows` in the Inspector: `enabled`, `global de
 ## Cell rule (T-216, `work/t-216/`)
 
 Frames: the port at `snow-real`, `snow-pink` and `wall-face-10` (`work/t-216/capture.ts`, a copy of T-215's with the turn loop's sign fixed:
-a positive mouse `dx` lowers the yaw, so the wall shot now reaches the recorded yaw 1.5708). Masks `work/t-216/masks/<shot>.v7.json` are T-215's
+a positive mouse `dx` lowers the yaw, and the record's yaw is `atan2(-m1, m5)`: the original's HUD reads direction 270). Masks `work/t-216/masks/<shot>.v7.json` are T-215's
 v6 without `bot-shadow` (the body, `bot-with-tag`, stays masked), written before the first score; scores with `frame-compare cells ... --specks 40
 --speck-radius 14 --grow 4` (`work/t-216/scores/`):
 

@@ -64,3 +64,18 @@ The port draws every shadow the original draws, the way it draws them.
   The wall shot's yaw was never reached before: a positive mouse `dx` lowers the yaw (`work/t-216/capture.ts`).
 - **Next:** match the bot's animation thread of each record (T-215's open "animation threads"), then re-score; or accept the pose-limited cells with the
   owner. The footprint print (T-209) is separate. Classic goldens expected to change: row 1 readback (`shot`, `tick0`) wherever a bot stands on lit terrain.
+
+#### Attempt 1 addendum (orchestrator review, same attempt)
+
+- **Resource growth (MVP step 7):** `uniformBuffers` per restart was +82 (244 to 490 in `work/s-1111a/mvp*.log`). Cause: the silhouette pass makes a
+  render object, with its uniform buffers, for every mesh of every bot; a discarded bot mesh never gets a `dispose` event, so three.js kept them. Fix
+  (`projected-shadow-view.ts`, `release`): dispatch `dispose` on each mesh of the released holder, which frees the render objects of both passes. The
+  render targets, atlas, materials, cameras and the terrain multiplier are created once per engine and freed by `dispose` (`owned.projectedShadows`), not
+  per match. Readout, `bun work/t-216/memstep.ts` (the step 7 check, full detail, `work/t-216/memstep.log`): `uniformBuffers` 242, 254, 267, 279 (+12 per
+  restart, size +3.5 KB), `renderTargets` 10, `textures` 74, `programs` 80, `geometries` 99 flat. Before T-216 the same step read 167 to 265 (+22..54), so this is
+  below the pre-T-216 level. The remaining +12 is not from the shadow view (it holds no per-match object any more); the dispose also frees the bots' main-pass objects,
+  which is probably why the old growth shrank too (`HYPOTHESIS`, not traced further).
+- **Yaw of `wall-face-10`:** the frame was at yaw 1.5698 as logged, but the capture derived the original's yaw with the wrong sign: the original's HUD reads direction
+  270.0 (yaw -pi/2), not 90. `capture.ts` now uses `atan2(-m1, m5)`; at 4.7124 the bot faces the camera as the original does (`work/t-216/yaws.png`). Re-scored with the
+  v7 masks: no failing cell in the shadow zone (y 380 to 525); cell 157 (-12.4) was the wrong yaw, not the pose. Other failing cells are the wall and sky (51 to 59, 96,
+  106), not shadow. Snow shots have yaw 0, unchanged.
