@@ -50,7 +50,7 @@ Shared (one worker at a time on the tooling crates):
 | [T-230](T-230-fx-shape-replicator.md)                    | `fxShapeReplicator` placement, drawing and collision                                                                             | deadcolony                            |
 | [T-231](T-231-sky-cloud-layers-flare-blend.md)           | Sky cloud layers, bottom face and no bans; flare `BlendMode 2`                                                                   | deadcolony, world_2                   |
 | [T-203](T-203-classic-lightning.md)                      | Lightning                                                                                                                        | swamp, deadcolony                     |
-| [T-204](T-204-classic-fog-volumes.md)                    | Live fog volumes, volumes 2 and 3 too                                                                                            | seven maps                            |
+| [T-204](../done/T-204-classic-fog-volumes.md)            | Live fog volumes, volumes 2 and 3 too                                                                                            | seven maps                            |
 
 Per map, in order of how few new features each needs (one or two maps at a time, owner 2026-11-11):
 

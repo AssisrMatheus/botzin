@@ -25,6 +25,8 @@ a full match. Parent: [T-223](T-223-all-missions.md); inventory: [`research/all-
 - 36 `TSStatic`: palmtree x21, column x11, moai x2, ruin, tomb (scales to 1.29); `Movie(dirigible7)`.
 - Water `UseDepthMask 0`, `surfaceOpacity .8` (T-226); Sky fog volumes 2/3 `300 150 150` (T-204).
 
+- T-204 carry (2026-11-11): the fog-volume frame check against `work/t-229/Islands/frames/*.png` (cameras in `cameras.md`) waits for this map to load; the port reads all three volumes and draws them (`world-fog-volumes.ts`).
+
 ## Done when
 
 - [ ] Pack builds; content and sim-derive blob for `Islands`

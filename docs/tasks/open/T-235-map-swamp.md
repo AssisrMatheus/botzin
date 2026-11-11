@@ -23,6 +23,8 @@ a full match. Parent: [T-223](T-223-all-missions.md); inventory: [`research/all-
 - 65 `TSStatic` (tree x27, tombstone2 x19, tombstone1 x10, tomb x9); `water_brown` water; no kill trigger.
 - 4 `swampSmoke` `ParticleEmitterNode` below the water surface (T-225: their order against the water).
 
+- T-204 carry (2026-11-11): swamp's frame of the live volume (`15 10 41`) against a capture of the original is deferred to here; the haze is ported and parity-tested (`world-fog-volumes.test.ts`), the maps cannot load yet.
+
 ## Done when
 
 - [ ] Pack builds; content and sim-derive blob for `swamp`

@@ -404,4 +404,4 @@ Key files read:
 - `/home/assisr/Developer/botzin/packages/sim/src/hazard.rs`
 - `/home/assisr/Developer/botzin/docs/tasks/open/T-012-dif-to-gltf.md`
 - `/home/assisr/Developer/botzin/docs/tasks/open/T-203-classic-lightning.md`
-- `/home/assisr/Developer/botzin/docs/tasks/open/T-204-classic-fog-volumes.md`
+- `/home/assisr/Developer/botzin/docs/tasks/done/T-204-classic-fog-volumes.md`

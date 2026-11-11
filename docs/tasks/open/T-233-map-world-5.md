@@ -26,6 +26,8 @@ a full match. Parent: [T-223](T-223-all-missions.md); inventory: [`research/all-
 - `Trigger(killertrigger)` `AcidWater` whose top (43) is above the surface (33.73).
 - 5 `ParticleEmitterNode` (`AcidSmoke`, `swampSmoke`; T-225); 8 `AudioEmitter`.
 
+- T-204 carry (2026-11-11): the fog-volume frame check against `work/t-229/world_5/frames/*.png` waits for this map to load; the haze is ported (`world-fog-volumes.ts`).
+
 ## Done when
 
 - [ ] Pack builds; content and sim-derive blob for `world_5`
