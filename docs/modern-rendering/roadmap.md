@@ -148,14 +148,17 @@ Third round, on time of day and weather, the same day ([`time-of-day-weather.md`
     mission's own fog, and lightning lights the fog ([`time-of-day-weather.md`](time-of-day-weather.md), "4.6 Fog and volumetrics follow the
     map's weather").
 
+22. **Emissives** (2026-11-11, [`emissives.md`](emissives.md), "Owner answers"): lava, hot rock and magma smoke glow;
+    static lights are baked once at load; `outdoorflash` and acid glow at High and Ultra only; flame, spark, explosion
+    and fire particles bloom, smoke does not; the items' pulsing light is Classic if the original draws it (T-222);
+    no muzzle flash for now (recorded idea).
+
 Deferred (owner, 2026-11-10): Classic and Modern fairness for a non-mission sky, "a problem for the future".
 
 ## Open questions
 
 1. **Whether T-203's strikes affect the game** decides whether Modern reads them from the simulation or from the
    seeded presentation schedule; Modern follows either ([`time-of-day-weather.md`](time-of-day-weather.md), "Open questions").
-2. **Emissives** (owner request, 2026-11-11): six questions on lava and hot rock, baked lights, particle bloom, item
-   lights and muzzle flash are in [`emissives.md`](emissives.md), "Open questions for the owner".
 
 ## Not in this spec
 

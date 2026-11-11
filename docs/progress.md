@@ -18,7 +18,7 @@ _Last updated: 2026-11-11_
 
 | State   | Count |
 | ------- | ----- |
-| Open    | 19    |
+| Open    | 20    |
 | Blocked | 1     |
 | Done    | 201   |
 
@@ -70,6 +70,7 @@ _Last updated: 2026-11-11_
 - 2026-11-11: T-216 shadows (only the bot casts; Torque `Shadow`, `research/shadows.md`) and T-218 sky (camera-ray face lookup, `12a6326`) approved by the owner in review-board (`work/review-1111b/`); T-218 and T-216 done (row 3 follow-up `a03047a`: the fire capture waits for the fire state). Owner LAN test: iceland plays no music; T-221 (`41b1967`): each map plays its own music and emitters from mission data (schema v5), a map without audio data plays silently (owner); waits for the suites.
 - 2026-11-11: T-207 done (`dd59662`): the wire wall's opacity is `1 - d/40` within 40 units (`bin:0x497e29`, already right); the muted look was the blend domain, now blended on encoded values like the original's 8-bit framebuffer; owner approved. T-221 done (`41b1967`). Owner: near-camera snowflakes are random and masked (cell rule). Suites on `d2eb393` + docs (`work/s-1111c/`): Classic 10/10, e2e (allocation 1.88 MB/s), MVP 7/7 twice, presets, waiting camera, completion line PASS. Next: T-217 (sky near the sun), T-219 (dev decal command) then T-209, T-220 (restart teardown), T-197 re-score. Handoff: `handoff/2026-11-11-cell-rule-review-board.md`.
 - 2026-11-11 (later): T-219 done (`e06e27a`): dev-only `window.botzin.decals.place(position, yaw, ageMs)` places a footprint through the live decal path; the record's prints land within 8e-6 m. T-209 done (`9a529c5`): footprints blend on encoded 8-bit values like the original's framebuffer (T-211 GL trace); owner closed it with the shadow mask dropped on the print cell. T-220 done (`a447591`, `7ae980e`): item and projectile holders, the lighting registry and six other owners now release; `e2e/run.ts --mode restart` (and MVP step 7, Classic row 9) gates 47 counters flat across 3 restarts with a planted-leak control; every static is warmed at boot (381 uniform buffers, flat). Modern emissives pass specified (`modern-rendering/emissives.md`, M-21; owner questions open). Suites `work/s-1111e/` PASS. Handoff: `handoff/2026-11-11-t219-t209-t220.md`.
+- 2026-11-11: owner answered the emissives questions (`modern-rendering/emissives.md`, "Owner answers"); T-222 filed (items' pulsing red light on Classic if the original draws it; binary check first). Modern muzzle flash recorded as a later idea.
 - INV-PLATFORM-007 (owner, 2026-11-09): the sim steps at its tick; everything drawn moves at the frame rate.
 - T-132 done: bloom on-minus-off +0.75 ms GPU on the RTX 3070 in Helium (unlocked clocks, owner accepted).
 - GPU timing on the real GPU uses Claude in Chrome.

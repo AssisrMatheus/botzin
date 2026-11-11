@@ -221,17 +221,18 @@ PASS when all of the following hold. None edits an existing oracle.
 Emissive adds no new setting: each consumer follows the setting that owns it (Effects for bloom, Global illumination
 for probes, Local lights, Fog and volumetrics, Reflections).
 
-## Open questions for the owner
+## Owner answers (2026-11-11)
 
-1. **Lava on `world_4`:** how should the lava pools and the `hotrock` terrain veins glow, and may the red `MagmaSmoke` and
-   `VolcanoSmoke` plumes bloom? (The data gives the textures and the smoke colours; how strongly they read is a look value.)
-2. **`world_2`'s `sgUniversalStaticLight` and the interiors' lights:** read them from the `.dif` first, or leave baked
-   lighting out of Modern? (The mission names a light with no colour or radius.)
-3. **The `outdoorflash` `advertise` panel and the acid pools:** do they glow, or are they only additive and green? The data
-   shows the blend mode, not the intent.
-4. **Particles and bloom:** which additive particles may bloom (flame, spark, explosion, fire textures are proposed; smoke
-   is not)?
-5. **Items:** the original's `PulsingLight` on pickups is also missing in Classic. Add it to Classic as a separate
-   fidelity task, or leave it for Modern only?
-6. **Muzzle flash:** the original has none (no `stateEmitter` in any weapon). Should Modern add one, knowing it is not
-   from the original?
+1. **Lava on `world_4`:** yes. The lava pools and the `hotrock` veins glow, and the red `MagmaSmoke` and `VolcanoSmoke`
+   plumes may bloom. Colours and masks still come from the data (the pass, step 3).
+2. **Baked lights** (`world_2`'s `sgUniversalStaticLight`, the interiors' lights): the owner asked for what performs
+   best. Decision: read them from the data once at load and bake them into the static lighting (lightmap and GI probes);
+   no per-frame light for a static source. A static light costs nothing per frame this way, where a runtime light costs
+   every frame at every tier. Only short-lived sources (projectiles, explosions, lightning, item pulses) use pool lights.
+3. **`outdoorflash` `advertise` panel and the acid pools:** they glow at High and Ultra; at Low and Medium they stay
+   additive and green with no emissive output (a per-tier setting, for performance).
+4. **Particles:** flame, spark, explosion and fire particles may bloom; smoke does not.
+5. **Item `PulsingLight`:** if the original engine draws it, it is a Classic fidelity task; if not, Modern only. Filed
+   as [T-222](../tasks/open/T-222-item-pulsing-light.md), which checks the binary first.
+6. **Muzzle flash:** not now. Recorded as a later idea: the original has none (no `stateEmitter` in any weapon), so a
+   Modern muzzle flash would be an addition, not a port, and needs an owner decision before any task.
