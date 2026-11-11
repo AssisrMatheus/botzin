@@ -27,6 +27,7 @@ pub mod events;
 pub mod ffi;
 pub mod field_items;
 pub mod flight;
+pub mod fluid_mask;
 mod fmath;
 pub mod frame;
 pub mod hash;

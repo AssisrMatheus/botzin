@@ -61,18 +61,22 @@
 //!   (`script:base/server/game.cs:596 "if (%obj.liquidType $= \"Lava\" || %obj.liquidType $= \"Acid\")"`); `world_1`'s
 //!   block is `OceanWater`, so [`point_in_water_region`] never refuses a `world_1` spawn.
 //!
-//! The mask is open: Botzin's lookup (`bin:0x60abc0`) shifts by 7 or 6 where stock 1.4 shifts by 5 or 6, and the
-//! struct it reads differs from stock, so the exact block size is not recovered. [`point_in_water_region`] is the
-//! surface test plus the block's rectangle, an upper bound of the mask. That is enough for `world_1`: inside the
-//! mission area the kill volume covers the whole water (see [`water_coverage`]'s test), and a bot just above the
-//! volume's top has a coverage under 0.1, so the water physics is inert wherever a living bot can stand there. On
-//! `iceland` the surface is 1.07 above the volume's top, so a living bot can stand covered by up to 0.7 (T-191);
-//! [`update_container`] gives it the drag and buoyancy of `updateContainer` (T-198).
+//! The mask is recovered (T-227, [`crate::fluid_mask`], `docs/research/player-water.md` "The fluid accept mask"):
+//! `bin:0x60abc0` shifts by 6 (7 for a 16-unit square) because Botzin's fluid has no high-resolution mode, and its
+//! mask is built from the terrain heights, the surface plus half the wave amplitude and `removeWetEdges`.
+//! [`point_submerged`] is the engine's `isPointSubmerged` given the mask; [`point_in_water_region`] is the surface
+//! test plus the block's rectangle, the upper bound used where no mask is at hand (the content has no
+//! `waveMagnitude` or `removeWetEdges` field yet, so [`update_container`] and `isPointValid` still use it). That is
+//! enough for `world_1`: inside the mission area the kill volume covers the whole water (see [`water_coverage`]'s
+//! test), and a bot just above the volume's top has a coverage under 0.1, so the water physics is inert wherever a
+//! living bot can stand there. On `iceland` the surface is 1.07 above the volume's top, so a living bot can stand
+//! covered by up to 0.7 (T-191); [`update_container`] gives it the drag and buoyancy of `updateContainer` (T-198).
 
 use botzin_game_schema::common::Vec3;
 use botzin_game_schema::content::{ArmorDef, KillVolume, MapDef, WaterBlock};
 
 use crate::damage_model::WorldBox;
+use crate::fluid_mask::FluidMask;
 
 /// The coverage below which `updateContainer` leaves the drag and buoyancy alone (`bin:0x4c2d30`: `if (coverage <
 /// 0.1) return`, the double at `bin:0x71c838`).
@@ -153,21 +157,21 @@ pub fn water_surface_z(block: &WaterBlock) -> f32 {
 }
 
 /// The block's rectangle in world x and y, as `fluid::SetInfo` snaps it (stock `fluidSupport.cc:365`): the
-/// corner is rounded to the 8-unit square grid, the size to whole squares, and a block of at most 128 squares is
-/// rounded up to a multiple of 4 (high resolution), otherwise to a multiple of 8 (at most 256). `(min, max)` per
-/// axis, `max` exclusive.
+/// corner is rounded to the 8-unit square grid and the size to whole squares, rounded up to a multiple of 8 (at most
+/// 256; Botzin has no high-resolution mode, T-227). `(min, max)` per axis, `max` exclusive. The block's accept mask
+/// ([`crate::fluid_mask::FluidMask`]) is inside this rectangle, except for the wrap at the period.
 #[must_use]
 pub fn water_rectangle(block: &WaterBlock) -> ([f32; 2], [f32; 2]) {
-    let axis = |axis: usize, other: usize| {
+    let axis = |axis: usize| {
         let origin = at(block.position, axis) + FLUID_OFFSET;
         let square = snap_square(origin);
-        let count = snap_count(at(block.scale, axis), at(block.scale, other));
+        let count = snap_count(at(block.scale, axis));
         let low = square_to_f32(square) * 8.0 - FLUID_OFFSET;
 
         (low, low + square_to_f32(count) * 8.0)
     };
-    let (min_x, max_x) = axis(0, 1);
-    let (min_y, max_y) = axis(1, 0);
+    let (min_x, max_x) = axis(0);
+    let (min_y, max_y) = axis(1);
 
     ([min_x, min_y], [max_x, max_y])
 }
@@ -181,25 +185,18 @@ fn snap_square(origin: f32) -> i32 {
     (((origin / 8.0) + 0.5) as i32).clamp(0, 2040)
 }
 
-/// `m_SquaresInX` for a block of `size` along this axis and `other` along the other: whole squares, then the block
-/// rounding that depends on both sizes (high resolution needs both at most 128 squares).
+/// `m_SquaresInX` for a block of `size` along an axis: whole squares, rounded up to a multiple of 8 and clamped to
+/// `8..=256` (`bin:0x60a62e..0x60a67f`). Botzin's `fluid::SetInfo` has no high-resolution branch (stock rounds a
+/// block of at most 128 squares per axis to a multiple of 4), see [`crate::fluid_mask`].
 #[expect(
     clippy::cast_possible_truncation,
     reason = "the engine converts with an `(s32)` cast, which truncates toward zero"
 )]
-fn snap_count(size: f32, other: f32) -> i32 {
+fn snap_count(size: f32) -> i32 {
     let squares = ((size / 8.0) + 0.5) as i32;
-    let other_squares = ((other / 8.0) + 0.5) as i32;
+    let rounded = ((squares + 7) & !7).min(256);
 
-    if squares <= 128 && other_squares <= 128 {
-        let rounded = (squares + 3) & !3;
-
-        if rounded <= 0 { 4 } else { rounded }
-    } else {
-        let rounded = ((squares + 7) & !7).min(256);
-
-        if rounded <= 0 { 8 } else { rounded }
-    }
+    if rounded <= 0 { 8 } else { rounded }
 }
 
 /// An `i32` square count as `f32` (counts are at most 2048).
@@ -225,6 +222,17 @@ pub fn point_in_water_region(block: &WaterBlock, point: Vec3) -> bool {
             value >= min.get(axis).copied().unwrap_or_default()
                 && value < max.get(axis).copied().unwrap_or_default()
         })
+}
+
+/// `WaterBlock::isPointSubmerged` (`bin:0x628a00`) with a world-space `point`: false above the surface, else the
+/// fluid's accept mask ([`FluidMask::accepts`], `bin:0x60abc0`). Without a mask the rectangle is used
+/// ([`point_in_water_region`]).
+#[must_use]
+pub fn point_submerged(block: &WaterBlock, mask: Option<&FluidMask>, point: Vec3) -> bool {
+    match mask {
+        Some(mask) => at(point, 2) <= water_surface_z(block) && mask.accepts(point),
+        None => point_in_water_region(block, point),
+    }
 }
 
 /// `waterFind` (`bin:0x4c2b20`) for one block and a shape's world box: `None` when the point (box centre x, box
