@@ -7,8 +7,8 @@ use std::process::ExitCode;
 
 use botzin_log::logger;
 use frame_compare::{
-    CompareError, Frame, KeyColour, Options, Rect, Report, compare, decode_png, encode_png,
-    percent, region, side_by_side,
+    CellOptions, CellsReport, CompareError, Frame, KeyColour, Options, Rect, Report, cell_overlay,
+    compare, compare_cells, decode_png, encode_png, percent, region, side_by_side,
 };
 
 /// Usage text printed for `--help` and after an argument error.
@@ -17,6 +17,7 @@ const HELP: &str = "\
 
 synopsis:
   frame-compare compare <port.png> <original.png> [options]   score the port against the original
+  frame-compare cells <port.png> <original.png> [options]     score by the cell rule (owner, 2026-11-11)
   frame-compare region <frame.png> <x,y,w,h>...               mean colour and luma of each rectangle
 
 compare options (defaults in brackets):
@@ -32,7 +33,20 @@ compare options (defaults in brackets):
   --diff <out.png>         write the diff image (blue masked, red failing, grey within)
   --side <out.png>         write port | original | diff side by side
 
-The first line is PASS or FAIL (compare) or PASS (region). Exit 0 on PASS, 1 on FAIL, 2 on a usage or I/O error.
+cells options (defaults in brackets): the cell rule cuts the frame into --cell px cells; a cell is compared when at
+least --min-unmasked of its pixels are unmasked (masks apply to both frames), and passes when the mean R, G, B and
+luma of the port over those pixels are each within --bound of the original's. A region passes when it compared a
+cell and every compared cell passes.
+  --cell <n>               cell side in pixels [50]
+  --bound <n>              largest mean difference, 0..255 units [13]
+  --min-unmasked <share>   share of a cell's pixels that must be unmasked [0.5]
+  --mask [name=]x,y,w,h    mask a rectangle (repeatable)
+  --masks <file.json>      masks from JSON: [{\"name\":\"hud\",\"rect\":[x,y,w,h]}, ...] or {\"masks\":[...]}
+  --specks <luma>, --speck-radius <n>, --grow <n>   the speck mask, as in compare [off, 4, 2]
+  --region name=x,y,w,h    score only cells whose centre is inside (repeatable) [the whole frame]
+  --heat <out.png>         write port | original | cell verdicts (green pass, red fail, blue masked)
+
+The first line is PASS or FAIL (compare, cells) or PASS (region). Exit 0 on PASS, 1 on FAIL, 2 on a usage or I/O error.
 Paths resolve from where pnpm was run. Diagnostics: BOTZIN_LOG=info or =debug.
 
 example:
@@ -62,6 +76,242 @@ struct CompareArgs {
     diff: Option<PathBuf>,
     /// Where to write port | original | diff.
     side: Option<PathBuf>,
+}
+
+/// Everything `cells` was asked for.
+struct CellsArgs {
+    /// The port's frame.
+    port: PathBuf,
+    /// The original's capture.
+    original: PathBuf,
+    /// Named mask rectangles, in the order given (command line first, then the JSON file).
+    masks: Vec<NamedRect>,
+    /// The library's options (rectangles filled from `masks`).
+    options: CellOptions,
+    /// Where to write port | original | verdicts.
+    heat: Option<PathBuf>,
+}
+
+/// Reads the masks of a `--masks` JSON file.
+fn read_masks(path: &Path) -> Result<Vec<NamedRect>, String> {
+    let bad = |what: &str| format!("{}: {what}", path.display());
+    let text = fs::read_to_string(path).map_err(|e| bad(&e.to_string()))?;
+    let value: serde_json::Value = serde_json::from_str(&text).map_err(|e| bad(&e.to_string()))?;
+    let list = value
+        .get("masks")
+        .unwrap_or(&value)
+        .as_array()
+        .ok_or_else(|| bad("expected an array of masks or {\"masks\": [...]}"))?;
+    list.iter()
+        .enumerate()
+        .map(|(i, entry)| {
+            let name = entry
+                .get("name")
+                .and_then(serde_json::Value::as_str)
+                .map_or_else(|| format!("mask-{i}"), String::from);
+            let parts: Option<Vec<u32>> = entry
+                .get("rect")
+                .and_then(serde_json::Value::as_array)
+                .and_then(|a| {
+                    a.iter()
+                        .map(|n| n.as_u64().and_then(|n| u32::try_from(n).ok()))
+                        .collect()
+                });
+            match parts.as_deref() {
+                Some(&[x, y, w, h]) => Ok(NamedRect {
+                    name,
+                    rect: Rect { x, y, w, h },
+                }),
+                _ => Err(bad(&format!(
+                    "mask {i} ({name}) needs \"rect\": [x, y, w, h]"
+                ))),
+            }
+        })
+        .collect()
+}
+
+/// Parses the arguments of `cells`.
+fn parse_cells(args: &[String], cwd: &Path) -> Result<CellsArgs, String> {
+    let (Some(port), Some(original)) = (args.first(), args.get(1)) else {
+        return Err("cells needs <port.png> <original.png>".into());
+    };
+    let mut parsed = CellsArgs {
+        port: cwd.join(port),
+        original: cwd.join(original),
+        masks: Vec::new(),
+        options: CellOptions::default(),
+        heat: None,
+    };
+    let mut flags = args.iter().skip(2);
+    while let Some(flag) = flags.next() {
+        let value = flags.next();
+        let text = value.map_or("", String::as_str);
+        let o = &mut parsed.options;
+        match flag.as_str() {
+            "--cell" => o.cell = number("--cell", value).map_err(|e| e.to_string())?,
+            "--bound" => o.bound = number("--bound", value).map_err(|e| e.to_string())?,
+            "--min-unmasked" => {
+                o.min_unmasked = number("--min-unmasked", value).map_err(|e| e.to_string())?;
+            }
+            "--specks" => o.specks = Some(number("--specks", value).map_err(|e| e.to_string())?),
+            "--speck-radius" => {
+                o.speck_radius = number("--speck-radius", value).map_err(|e| e.to_string())?;
+            }
+            "--grow" => o.grow = number("--grow", value).map_err(|e| e.to_string())?,
+            "--mask" => {
+                let (name, spec) = text.split_once('=').unwrap_or((text, text));
+                let rect = Rect::parse(spec).map_err(|e| e.to_string())?;
+                parsed.masks.push(NamedRect {
+                    name: name.into(),
+                    rect,
+                });
+            }
+            "--masks" => parsed.masks.extend(read_masks(&cwd.join(text))?),
+            "--region" => {
+                let (name, spec) = text.split_once('=').unwrap_or((text, text));
+                let rect = Rect::parse(spec).map_err(|e| e.to_string())?;
+                o.regions.push((name.into(), rect));
+            }
+            "--heat" => parsed.heat = value.map(|v| cwd.join(v)),
+            _ => return Err(format!("unknown option {flag:?}; see --help")),
+        }
+    }
+    parsed.options.rects = parsed.masks.iter().map(|m| m.rect).collect();
+    Ok(parsed)
+}
+
+/// The report lines of one cell-rule score.
+fn cells_lines(args: &CellsArgs, report: &CellsReport) -> Vec<String> {
+    let o = &args.options;
+    let failing: u32 = report.regions.iter().map(|r| r.failing).sum();
+    let verdict = if report.pass { "PASS" } else { "FAIL" };
+    let mut lines = vec![
+        format!(
+            "{verdict} frame-compare cells: {} regions, {failing} failing cell(s) (bound {}, cell {} px, min unmasked {})",
+            report.regions.len(),
+            o.bound,
+            o.cell,
+            o.min_unmasked
+        ),
+        format!(
+            "# frame-compare cells: {} vs {}",
+            args.port.display(),
+            args.original.display()
+        ),
+        String::new(),
+        format!(
+            "size: {}x{}, {} cells ({} per row); masked {} px ({} rectangles, specks {})",
+            report.width,
+            report.height,
+            report.cells.len(),
+            report.columns,
+            report.masked,
+            args.masks.len(),
+            o.specks.map_or_else(|| "off".into(), |s| s.to_string())
+        ),
+        String::new(),
+        "## Regions".into(),
+        String::new(),
+        "| Region | Cells | Compared | Failing | Verdict |".into(),
+        "| --- | --- | --- | --- | --- |".into(),
+    ];
+    for r in &report.regions {
+        let v = if r.compared == 0 {
+            "FAIL (nothing compared)"
+        } else if r.failing == 0 {
+            "PASS"
+        } else {
+            "FAIL"
+        };
+        lines.push(format!(
+            "| {} | {} | {} | {} | {v} |",
+            r.name,
+            r.members.len(),
+            r.compared,
+            r.failing
+        ));
+    }
+    lines.extend(failing_cell_lines(report));
+    if !args.masks.is_empty() {
+        lines.extend([
+            String::new(),
+            "## Masks".into(),
+            String::new(),
+            "| Name | x | y | w | h |".into(),
+            "| --- | --- | --- | --- | --- |".into(),
+        ]);
+        for m in &args.masks {
+            let r = m.rect;
+            lines.push(format!(
+                "| {} | {} | {} | {} | {} |",
+                m.name, r.x, r.y, r.w, r.h
+            ));
+        }
+    }
+    lines
+}
+
+/// The table of failing cells (empty when none fails).
+fn failing_cell_lines(report: &CellsReport) -> Vec<String> {
+    let in_region = |index: u32| {
+        let at = usize::try_from(index).unwrap_or(usize::MAX);
+        report.regions.iter().any(|r| r.members.contains(&at))
+    };
+    let fails: Vec<_> = report
+        .cells
+        .iter()
+        .filter(|c| c.compared && !c.pass && in_region(c.index))
+        .collect();
+    if fails.is_empty() {
+        return Vec::new();
+    }
+    let mut lines = vec![
+        String::new(),
+        "## Failing cells (delta = port - original over the unmasked pixels)".into(),
+        String::new(),
+        "| Cell | Regions | x | y | w | h | Unmasked | dR | dG | dB | dLuma |".into(),
+        "| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |".into(),
+    ];
+    for c in fails {
+        let at = usize::try_from(c.index).unwrap_or(usize::MAX);
+        let names: Vec<&str> = report
+            .regions
+            .iter()
+            .filter(|r| r.members.contains(&at))
+            .map(|r| r.name.as_str())
+            .collect();
+        let d = c.delta();
+        lines.push(format!(
+            "| {} | {} | {} | {} | {} | {} | {} | {:+.1} | {:+.1} | {:+.1} | {:+.1} |",
+            c.index,
+            names.join(","),
+            c.rect.x,
+            c.rect.y,
+            c.rect.w,
+            c.rect.h,
+            c.unmasked,
+            d[0],
+            d[1],
+            d[2],
+            d[3]
+        ));
+    }
+    lines
+}
+
+/// Runs `cells`; returns the report lines and whether it passed.
+fn run_cells(args: &[String], cwd: &Path) -> Result<(Vec<String>, bool), String> {
+    let parsed = parse_cells(args, cwd)?;
+    let port = read_frame(&parsed.port)?;
+    let original = read_frame(&parsed.original)?;
+    let report = compare_cells(&port, &original, &parsed.options).map_err(|e| e.to_string())?;
+    let mut lines = cells_lines(&parsed, &report);
+    if let Some(path) = &parsed.heat {
+        let overlay = cell_overlay(&original, &report);
+        write_frame(path, &side_by_side(&[&port, &original, &overlay]))?;
+        lines.push(format!("\nwrote heat: {}", path.display()));
+    }
+    Ok((lines, report.pass))
 }
 
 /// Parses a number argument.
@@ -297,6 +547,7 @@ fn run() -> io::Result<ExitCode> {
             return Ok(ExitCode::SUCCESS);
         }
         Some((command, rest)) if command == "compare" => run_compare(rest, &cwd),
+        Some((command, rest)) if command == "cells" => run_cells(rest, &cwd),
         Some((command, rest)) if command == "region" => run_region(rest, &cwd).map(|l| (l, true)),
         _ => {
             writeln!(io::stderr().lock(), "bad arguments\n\n{HELP}")?;

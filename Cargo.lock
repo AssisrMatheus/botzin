@@ -216,6 +216,7 @@ version = "0.1.0"
 dependencies = [
  "botzin-log-rs",
  "image",
+ "serde_json",
  "thiserror",
  "wasm-bindgen-test",
 ]

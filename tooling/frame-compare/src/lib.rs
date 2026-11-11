@@ -570,6 +570,353 @@ fn tally(
     }
 }
 
+/// What the cell rule compares and how (owner rule 2026-11-11, `docs/architecture/validation.md`).
+#[derive(Debug, Clone, PartialEq)]
+pub struct CellOptions {
+    /// Cell side in pixels (50; edge cells of a frame that is not a multiple are smaller).
+    pub cell: u32,
+    /// Largest difference of a cell's mean R, G, B or luma, in 0..=255 units (13, 5% of full scale).
+    pub bound: f64,
+    /// Share of a cell's pixels that must be unmasked for the cell to be compared (0.5).
+    pub min_unmasked: f64,
+    /// Rectangles masked in both frames.
+    pub rects: Vec<Rect>,
+    /// Luma threshold of the speck mask; `None` turns it off.
+    pub specks: Option<u8>,
+    /// Ring radius of the speck test.
+    pub speck_radius: u32,
+    /// Pixels the speck mask grows by.
+    pub grow: u32,
+    /// Named regions; a cell belongs to one when the cell's centre is inside. Empty means the whole frame.
+    pub regions: Vec<(String, Rect)>,
+}
+
+impl Default for CellOptions {
+    fn default() -> Self {
+        Self {
+            cell: 50,
+            bound: 13.0,
+            min_unmasked: 0.5,
+            rects: Vec::new(),
+            specks: None,
+            speck_radius: 4,
+            grow: 2,
+            regions: Vec::new(),
+        }
+    }
+}
+
+/// The verdict on one cell of the grid.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct CellVerdict {
+    /// Row-major index in the grid.
+    pub index: u32,
+    /// The cell's rectangle (clipped to the frame).
+    pub rect: Rect,
+    /// Pixels in the cell that no mask covers.
+    pub unmasked: u32,
+    /// Whether the cell had enough unmasked pixels to be compared.
+    pub compared: bool,
+    /// Whether the cell passes; `true` for a cell that is not compared.
+    pub pass: bool,
+    /// Mean R, G, B and luma of the port over the unmasked pixels (0 when not compared).
+    pub port: [f64; 4],
+    /// Mean R, G, B and luma of the original over the same pixels (0 when not compared).
+    pub original: [f64; 4],
+}
+
+impl CellVerdict {
+    /// Port minus original for R, G, B and luma.
+    #[must_use]
+    pub fn delta(&self) -> [f64; 4] {
+        std::array::from_fn(|i| {
+            self.port.get(i).copied().unwrap_or(0.0) - self.original.get(i).copied().unwrap_or(0.0)
+        })
+    }
+}
+
+/// One region's tally.
+#[derive(Debug, Clone, PartialEq)]
+pub struct RegionVerdict {
+    /// The region's name (`frame` when none was given).
+    pub name: String,
+    /// Indexes (into [`CellsReport::cells`]) of the cells that belong to it.
+    pub members: Vec<usize>,
+    /// Member cells that were compared.
+    pub compared: u32,
+    /// Compared member cells that fail.
+    pub failing: u32,
+}
+
+impl RegionVerdict {
+    /// A region passes when it compared at least one cell and none fails.
+    #[must_use]
+    pub fn pass(&self) -> bool {
+        self.compared > 0 && self.failing == 0
+    }
+}
+
+/// The result of the cell rule on one pair of frames.
+#[derive(Debug, Clone, PartialEq)]
+pub struct CellsReport {
+    /// Frame width.
+    pub width: u32,
+    /// Frame height.
+    pub height: u32,
+    /// Cells per row.
+    pub columns: u32,
+    /// Every cell, row by row.
+    pub cells: Vec<CellVerdict>,
+    /// Each region, in the order given.
+    pub regions: Vec<RegionVerdict>,
+    /// Pixels masked (rectangles and specks) in both frames.
+    pub masked: u32,
+    /// The mask, row by row.
+    pub mask: Vec<bool>,
+    /// Whether every region passes.
+    pub pass: bool,
+}
+
+/// Whether the centre of `cell` lies inside `region`.
+fn centre_inside(cell: Rect, region: Rect) -> bool {
+    // Doubled coordinates keep the centre exact: (2x + w) / 2 against the region's edges.
+    let (cx, cy) = (
+        2 * u64::from(cell.x) + u64::from(cell.w),
+        2 * u64::from(cell.y) + u64::from(cell.h),
+    );
+    cx >= 2 * u64::from(region.x)
+        && cy >= 2 * u64::from(region.y)
+        && cx < 2 * (u64::from(region.x) + u64::from(region.w))
+        && cy < 2 * (u64::from(region.y) + u64::from(region.h))
+}
+
+/// Mean R, G, B and luma from channel sums over `count` pixels.
+fn means(sum: [f64; 3], count: u32) -> [f64; 4] {
+    let n = f64::from(count);
+    let [r, g, b] = sum.map(|s| s / n);
+    [r, g, b, 0.299 * r + 0.587 * g + 0.114 * b]
+}
+
+/// Scores `port` against `original` by the cell rule.
+///
+/// The mask (rectangles, plus specks of either frame grown by `grow`) applies to both frames. A cell is compared when
+/// at least `min_unmasked` of its pixels are unmasked; it passes when the mean R, G, B and luma of the port over the
+/// unmasked pixels are each within `bound` of the original's. A region passes when it compared a cell and every
+/// compared cell passes; the report passes when every region does.
+///
+/// # Errors
+/// [`CompareError::Size`] when the sizes differ, [`CompareError::Argument`] for a zero cell size,
+/// [`CompareError::Outside`] for a rectangle or region outside the frame.
+pub fn compare_cells(
+    port: &Frame,
+    original: &Frame,
+    options: &CellOptions,
+) -> Result<CellsReport, CompareError> {
+    let (width, height) = (port.width, port.height);
+    if (width, height) != (original.width, original.height) {
+        return Err(CompareError::Size(
+            width,
+            height,
+            original.width,
+            original.height,
+        ));
+    }
+    if options.cell == 0 {
+        return Err(CompareError::Argument(
+            "cell",
+            "0".into(),
+            "a size of at least 1",
+        ));
+    }
+    let frame = Rect {
+        x: 0,
+        y: 0,
+        w: width,
+        h: height,
+    };
+    let outside = options
+        .rects
+        .iter()
+        .chain(options.regions.iter().map(|(_, r)| r))
+        .find(|r| r.x >= width || r.y >= height || r.w == 0 || r.h == 0);
+    if let Some(rect) = outside {
+        return Err(CompareError::Outside(*rect, width, height));
+    }
+    let speck_options = Options {
+        specks: options.specks,
+        speck_radius: options.speck_radius,
+        grow: options.grow,
+        ..Options::default()
+    };
+    let (_, speck) = masks(port, original, &speck_options);
+    let mask: Vec<bool> = (0..height)
+        .flat_map(|y| (0..width).map(move |x| (x, y)))
+        .map(|(x, y)| {
+            speck
+                .get(usize_of(y) * usize_of(width) + usize_of(x))
+                .copied()
+                .unwrap_or(false)
+                || options.rects.iter().any(|r| r.contains(x, y))
+        })
+        .collect();
+    let columns = width.div_ceil(options.cell);
+    let rows = height.div_ceil(options.cell);
+    let mut cells = Vec::new();
+    for index in 0..columns * rows {
+        let (x, y) = (
+            (index % columns) * options.cell,
+            (index / columns) * options.cell,
+        );
+        let rect = Rect {
+            x,
+            y,
+            w: options.cell.min(width - x),
+            h: options.cell.min(height - y),
+        };
+        cells.push(score_cell(index, rect, (port, original), &mask, options));
+    }
+    let named: Vec<(String, Rect)> = if options.regions.is_empty() {
+        vec![("frame".into(), frame)]
+    } else {
+        options.regions.clone()
+    };
+    let regions: Vec<RegionVerdict> = named
+        .into_iter()
+        .map(|(name, area)| {
+            let members: Vec<usize> = cells
+                .iter()
+                .enumerate()
+                .filter(|(_, c)| centre_inside(c.rect, area))
+                .map(|(i, _)| i)
+                .collect();
+            let of = |i: &usize| cells.get(*i).copied();
+            let compared = members.iter().filter_map(of).filter(|c| c.compared).count();
+            let failing = members.iter().filter_map(of).filter(|c| !c.pass).count();
+            RegionVerdict {
+                name,
+                members,
+                compared: u32::try_from(compared).unwrap_or(u32::MAX),
+                failing: u32::try_from(failing).unwrap_or(u32::MAX),
+            }
+        })
+        .collect();
+    let pass = regions.iter().all(RegionVerdict::pass);
+    let masked = u32::try_from(mask.iter().filter(|&&m| m).count()).unwrap_or(u32::MAX);
+    Ok(CellsReport {
+        width,
+        height,
+        columns,
+        cells,
+        regions,
+        masked,
+        mask,
+        pass,
+    })
+}
+
+/// The verdict on one cell.
+fn score_cell(
+    index: u32,
+    rect: Rect,
+    (port, original): (&Frame, &Frame),
+    mask: &[bool],
+    options: &CellOptions,
+) -> CellVerdict {
+    let mut unmasked = 0_u32;
+    let (mut sum_port, mut sum_original) = ([0.0_f64; 3], [0.0_f64; 3]);
+    for y in rect.y..rect.y + rect.h {
+        for x in rect.x..rect.x + rect.w {
+            if mask
+                .get(usize_of(y) * usize_of(port.width) + usize_of(x))
+                .copied()
+                .unwrap_or(true)
+            {
+                continue;
+            }
+            unmasked += 1;
+            for ((s, c), t) in sum_port
+                .iter_mut()
+                .zip(port.pixel(x, y))
+                .zip(sum_original.iter_mut().zip(original.pixel(x, y)))
+            {
+                *s += f64::from(c);
+                *t.0 += f64::from(t.1);
+            }
+        }
+    }
+    let total = rect.w * rect.h;
+    let compared = unmasked > 0 && f64::from(unmasked) >= options.min_unmasked * f64::from(total);
+    if !compared {
+        return CellVerdict {
+            index,
+            rect,
+            unmasked,
+            compared,
+            pass: true,
+            port: [0.0; 4],
+            original: [0.0; 4],
+        };
+    }
+    let (p, o) = (means(sum_port, unmasked), means(sum_original, unmasked));
+    let pass = p
+        .iter()
+        .zip(&o)
+        .all(|(a, b)| (a - b).abs() <= options.bound);
+    CellVerdict {
+        index,
+        rect,
+        unmasked,
+        compared,
+        pass,
+        port: p,
+        original: o,
+    }
+}
+
+/// Draws the verdicts: the original, dimmed, with masked pixels tinted blue and each compared cell tinted green
+/// (pass) or red (fail) and outlined; a cell in no region is dimmer.
+#[must_use]
+pub fn cell_overlay(original: &Frame, report: &CellsReport) -> Frame {
+    let mut out = Frame::filled(original.width, original.height, [0, 0, 0]);
+    let in_region: Vec<bool> = report
+        .cells
+        .iter()
+        .enumerate()
+        .map(|(i, _)| report.regions.iter().any(|r| r.members.contains(&i)))
+        .collect();
+    for (cell, &inside) in report.cells.iter().zip(&in_region) {
+        let tint: Option<[u8; 3]> = match (cell.compared, cell.pass) {
+            (true, true) => Some([0, 200, 0]),
+            (true, false) => Some([230, 0, 0]),
+            _ => None,
+        };
+        for y in cell.rect.y..cell.rect.y + cell.rect.h {
+            for x in cell.rect.x..cell.rect.x + cell.rect.w {
+                let at = usize_of(y) * usize_of(report.width) + usize_of(x);
+                let mut p = original.pixel(x, y).map(|c| u16::from(c) / 2);
+                if report.mask.get(at).copied().unwrap_or(false) {
+                    let top = p.iter().copied().max().unwrap_or(0);
+                    p = [p[0] / 2, p[1] / 2, top / 2 + 100];
+                } else if let (Some(tone), true) = (tint, inside) {
+                    let [pr, pg, pb] = p;
+                    let [tr, tg, tb] = tone.map(u16::from);
+                    p = [(pr * 2 + tr) / 3, (pg * 2 + tg) / 3, (pb * 2 + tb) / 3];
+                } else if !inside {
+                    p = p.map(|c| c / 2);
+                }
+                let edge = x == cell.rect.x || y == cell.rect.y;
+                let colour = match (edge, tint, inside) {
+                    (true, Some(tone), true) => tone,
+                    (true, _, _) => [40, 40, 40],
+                    _ => p.map(|c| u8::try_from(c).unwrap_or(u8::MAX)),
+                };
+                out.set(x, y, colour);
+            }
+        }
+    }
+    out
+}
+
 /// Mean colour of a rectangle.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct RegionStats {
@@ -642,8 +989,8 @@ mod tests {
     //! Synthetic frames: each mask, the tolerance, the shift and the PNG round trip.
 
     use super::{
-        CompareError, Frame, KeyColour, Options, Rect, compare, decode_png, encode_png, region,
-        side_by_side,
+        CellOptions, CompareError, Frame, KeyColour, Options, Rect, cell_overlay, compare,
+        compare_cells, decode_png, encode_png, region, side_by_side,
     };
 
     /// A 16x16 grey frame with a 4x4 white block at (6, 6): a speck at radius 4.
@@ -763,6 +1110,223 @@ mod tests {
         assert_eq!(compare(&a, &a, &all), Err(CompareError::NothingCompared));
         assert!(Rect::parse("1,2,3").is_err());
         assert!(KeyColour::parse("1,2,3,300").is_err());
+    }
+
+    /// Fills a rectangle of a frame.
+    fn paint(frame: &mut Frame, rect: &str, colour: [u8; 3]) {
+        let r = Rect::parse(rect).unwrap();
+        for y in r.y..r.y + r.h {
+            for x in r.x..r.x + r.w {
+                frame.set(x, y, colour);
+            }
+        }
+    }
+
+    /// The grid is `cell` px, row-major, with smaller cells at the edge; each side's mean is bounded inclusively
+    /// on R, G and B alone and on luma alone.
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn cells_grid_and_bound() {
+        let original = Frame::filled(120, 100, [100, 100, 100]);
+        let options = CellOptions::default();
+        let same = compare_cells(&original, &original, &options).unwrap();
+        assert_eq!((same.columns, same.cells.len(), same.pass), (3, 6, true));
+        let last = same.cells.last().unwrap();
+        assert_eq!(
+            (last.index, last.rect),
+            (5, Rect::parse("100,50,20,50").unwrap())
+        );
+        // 13 on one channel passes, 14 fails; the share of the frame that differs does not matter.
+        let mut port = original.clone();
+        paint(&mut port, "0,0,50,50", [113, 100, 100]);
+        let report = compare_cells(&port, &original, &options).unwrap();
+        assert!(report.pass);
+        paint(&mut port, "0,0,50,50", [114, 100, 100]);
+        let report = compare_cells(&port, &original, &options).unwrap();
+        let first = report.cells.first().unwrap();
+        assert!(!report.pass && !first.pass);
+        assert!((first.delta()[0] - 14.0).abs() < 1e-9 && first.delta()[1].abs() < 1e-9);
+        assert_eq!(
+            report.regions.first().map(|r| (r.compared, r.failing)),
+            Some((6, 1))
+        );
+        // Luma is a convex mix of R, G and B, so it never fails alone; it is still reported and bounded: all three
+        // channels at 14 give a luma delta of 14.
+        let mut mixed = original.clone();
+        paint(&mut mixed, "50,0,50,50", [113, 113, 113]);
+        assert!(compare_cells(&mixed, &original, &options).unwrap().pass);
+        paint(&mut mixed, "50,0,50,50", [114, 114, 114]);
+        let failing = compare_cells(&mixed, &original, &options).unwrap();
+        let cell = &failing.cells[1];
+        assert!(!cell.pass && cell.delta()[3] > 13.0);
+    }
+
+    /// The mean, not each pixel: a cell whose pixels differ wildly but average inside the bound passes.
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn cells_use_the_mean() {
+        let original = Frame::filled(50, 50, [100, 100, 100]);
+        let mut port = original.clone();
+        paint(&mut port, "0,0,25,50", [200, 200, 200]);
+        paint(&mut port, "25,0,25,50", [0, 0, 0]);
+        assert!(
+            compare_cells(&port, &original, &CellOptions::default())
+                .unwrap()
+                .pass
+        );
+    }
+
+    /// A mask applies to both frames: a rectangle that hides the only difference passes the cell, and the compared
+    /// mean uses the same pixels in both.
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn cells_mask_both_frames() {
+        let mut original = Frame::filled(50, 50, [100, 100, 100]);
+        let mut port = original.clone();
+        paint(&mut port, "0,0,50,10", [255, 0, 0]);
+        paint(&mut original, "0,40,50,10", [0, 255, 0]);
+        let options = CellOptions {
+            rects: vec![
+                Rect::parse("0,0,50,10").unwrap(),
+                Rect::parse("0,40,50,10").unwrap(),
+            ],
+            ..CellOptions::default()
+        };
+        let report = compare_cells(&port, &original, &options).unwrap();
+        let cell = report.cells.first().unwrap();
+        assert_eq!(
+            (report.pass, cell.unmasked, report.masked),
+            (true, 1500, 1000)
+        );
+        assert_eq!(cell.port, cell.original);
+        let open = CellOptions::default();
+        assert!(!compare_cells(&port, &original, &open).unwrap().pass);
+    }
+
+    /// A cell with exactly half its pixels unmasked is compared; one pixel fewer is not, and an uncompared cell
+    /// cannot fail.
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn cells_need_half_unmasked() {
+        let original = Frame::filled(50, 50, [100, 100, 100]);
+        let port = Frame::filled(50, 50, [200, 100, 100]);
+        let half = CellOptions {
+            rects: vec![Rect::parse("0,0,50,25").unwrap()],
+            ..CellOptions::default()
+        };
+        let report = compare_cells(&port, &original, &half).unwrap();
+        let cell = report.cells.first().unwrap();
+        assert_eq!(
+            (cell.compared, cell.unmasked, cell.pass),
+            (true, 1250, false)
+        );
+        let more = CellOptions {
+            rects: vec![
+                Rect::parse("0,0,50,25").unwrap(),
+                Rect::parse("0,25,1,1").unwrap(),
+            ],
+            ..CellOptions::default()
+        };
+        let report = compare_cells(&port, &original, &more).unwrap();
+        let cell = report.cells.first().unwrap();
+        // Skipped, so the cell passes, but a region with nothing compared does not.
+        assert_eq!(
+            (cell.compared, cell.unmasked, cell.pass),
+            (false, 1249, true)
+        );
+        assert_eq!(
+            report.regions.first().map(|r| (r.compared, r.failing)),
+            Some((0, 0))
+        );
+        assert!(!report.pass);
+    }
+
+    /// A region takes the cells whose centre is inside; a cell outside every region is not scored, and the report
+    /// passes only when every region does.
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn cells_regions_by_centre() {
+        let original = Frame::filled(100, 100, [100, 100, 100]);
+        let mut port = original.clone();
+        paint(&mut port, "50,50,50,50", [200, 200, 200]);
+        let region = |name: &str, rect: &str| (name.to_string(), Rect::parse(rect).unwrap());
+        // Cell 3 (50,50) fails. The first region reaches only the top row of cells by centre (25 and 75 inside y 0..60).
+        let options = CellOptions {
+            regions: vec![
+                region("top", "0,0,100,60"),
+                region("low-right", "40,40,60,60"),
+            ],
+            ..CellOptions::default()
+        };
+        let report = compare_cells(&port, &original, &options).unwrap();
+        let tally: Vec<_> = report
+            .regions
+            .iter()
+            .map(|r| (r.name.as_str(), r.members.len(), r.compared, r.failing))
+            .collect();
+        // "top" holds cells 0 and 1 (centres y 25); cell 2 and 3 have centre y 75, outside 0..60.
+        assert_eq!(tally, vec![("top", 2, 2, 0), ("low-right", 1, 1, 1)]);
+        assert_eq!(
+            report
+                .regions
+                .iter()
+                .map(super::RegionVerdict::pass)
+                .collect::<Vec<_>>(),
+            vec![true, false]
+        );
+        assert!(!report.pass);
+        let only_top = CellOptions {
+            regions: vec![region("top", "0,0,100,60")],
+            ..CellOptions::default()
+        };
+        assert!(compare_cells(&port, &original, &only_top).unwrap().pass);
+        // No region: the whole frame, where the failing cell counts.
+        assert!(
+            !compare_cells(&port, &original, &CellOptions::default())
+                .unwrap()
+                .pass
+        );
+    }
+
+    /// Specks of either frame are masked; sizes, cell size and rectangles are checked; the overlay has the frame size.
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn cells_specks_errors_and_overlay() {
+        let flat = Frame::filled(50, 50, [100, 100, 100]);
+        let mut dotted = flat.clone();
+        paint(&mut dotted, "20,20,2,2", [255, 255, 255]);
+        let specked = CellOptions {
+            specks: Some(40),
+            grow: 1,
+            ..CellOptions::default()
+        };
+        let report = compare_cells(&dotted, &flat, &specked).unwrap();
+        assert_eq!(report.masked, 16);
+        let first = report.cells.first().unwrap();
+        assert_eq!(first.port, first.original);
+        let big = Frame::filled(8, 8, [0, 0, 0]);
+        assert!(matches!(
+            compare_cells(&flat, &big, &CellOptions::default()),
+            Err(CompareError::Size(..))
+        ));
+        let zero = CellOptions {
+            cell: 0,
+            ..CellOptions::default()
+        };
+        assert!(matches!(
+            compare_cells(&flat, &flat, &zero),
+            Err(CompareError::Argument(..))
+        ));
+        let outside = CellOptions {
+            rects: vec![Rect::parse("60,0,5,5").unwrap()],
+            ..CellOptions::default()
+        };
+        assert!(matches!(
+            compare_cells(&flat, &flat, &outside),
+            Err(CompareError::Outside(..))
+        ));
+        let overlay = cell_overlay(&flat, &report);
+        assert_eq!((overlay.width, overlay.height), (50, 50));
     }
 
     /// Region means, side-by-side layout and the PNG round trip.
