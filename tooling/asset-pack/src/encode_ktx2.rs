@@ -6,10 +6,25 @@ use std::process::Command;
 
 use image::{DynamicImage, ImageFormat};
 
+/// The textures a `WaterBlock` names as its surface, shore or specular mask (`water2`, `water_green`, `water_brown`,
+/// `lavapool`). The water composes its passes in the framebuffer's encoded domain and samples these raw
+/// (`apps/game/src/renderer/environment.ts`), so they keep their values and unspecified primaries (T-226).
+const RAW_WATER_TEXTURES: [&str; 4] = ["water2", "water_green", "water_brown", "lavapool"];
+
+/// Whether an image is sampled raw (a water texture), by its file stem.
+#[must_use]
+pub fn is_raw_texture(source: &str) -> bool {
+    Path::new(source).file_stem().is_some_and(|name| {
+        RAW_WATER_TEXTURES
+            .iter()
+            .any(|raw| name.eq_ignore_ascii_case(raw))
+    })
+}
+
 /// The colour interpretation and sampler boundary of an image.
 #[derive(Clone, Copy, Debug)]
 pub struct Settings {
-    /// Preserve raw values and unspecified primaries, as for water2.
+    /// Preserve raw values and unspecified primaries, as for the water textures ([`is_raw_texture`]).
     pub raw: bool,
     /// Repeat rather than clamp at mip boundaries.
     pub repeat: bool,

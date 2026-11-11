@@ -441,9 +441,7 @@ fn build_once(
         match entry.asset.kind {
             Kind::Image => {
                 let original = fs::read(os_path(assets, source)).map_err(|e| e.to_string())?;
-                let raw = Path::new(source)
-                    .file_stem()
-                    .is_some_and(|name| name.eq_ignore_ascii_case("water2"));
+                let raw = encode_ktx2::is_raw_texture(source);
                 let repeat = !source.to_ascii_lowercase().contains("/skies/");
                 let dest = path.with_extension("ktx2");
                 if let Some((bytes, psnr)) =

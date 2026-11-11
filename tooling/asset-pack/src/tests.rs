@@ -747,3 +747,19 @@ mod native {
         assert!(crate::resolve(&layout.with_missions(vec!["nowhere".to_owned()])).is_err());
     }
 }
+
+/// The water textures are sampled raw by the renderer, so the KTX2 pack keeps their values (T-226).
+#[cfg(not(target_arch = "wasm32"))]
+#[test]
+fn water_textures_are_encoded_raw() {
+    use crate::encode_ktx2::is_raw_texture;
+
+    for stem in ["water2", "water_green", "water_brown", "lavapool", "WATER2"] {
+        assert!(
+            is_raw_texture(&format!("work/assets/data/textures/{stem}.png")),
+            "{stem}"
+        );
+    }
+    assert!(!is_raw_texture("work/assets/data/textures/snow.png"));
+    assert!(!is_raw_texture("work/assets/data/skies/sky_01.png"));
+}

@@ -441,9 +441,7 @@ fn encoders(
         };
         let path = asset_pack::paths::os_path(&layout.assets, source);
         let bytes = std::fs::read(&path)?;
-        let raw = Path::new(source)
-            .file_stem()
-            .is_some_and(|name| name.eq_ignore_ascii_case("water2"));
+        let raw = encode_ktx2::is_raw_texture(source);
         let repeat = !source.to_ascii_lowercase().contains("/skies/");
         match encode_ktx2::encode(
             ktx,
