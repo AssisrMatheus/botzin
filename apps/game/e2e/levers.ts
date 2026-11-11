@@ -31,12 +31,18 @@ export const LEVER_STRINGS = [
   'window.botzin',
   'botzin.levers',
   // T-219: the decal command (`debug/decal-commands.ts`).
-  'botzin-decal-commands'
+  'botzin-decal-commands',
+  // T-220: the live timer and listener registry and the planted leak (`debug/live-registry.ts`, `debug/planted-leak.ts`).
+  'botzin-live-registry',
+  'botzin-planted-leak'
 ] as const;
 /** The string only the registry module holds: the positive control. */
 const REGISTRY_MARKER = 'botzin-levers-registry';
 /** The string only the decal command holds (T-219): a second positive control. */
 const DECAL_MARKER = 'botzin-decal-commands';
+/** The strings only the T-220 restart-check helpers hold: third and fourth positive controls. */
+const LIVE_MARKER = 'botzin-live-registry';
+const LEAK_MARKER = 'botzin-planted-leak';
 const DIST = fileURLToPath(new URL('../dist/', import.meta.url));
 const DIST_DEBUG = fileURLToPath(new URL('../dist-debug/', import.meta.url));
 const FRAMEWORK_BANNER =
@@ -99,6 +105,8 @@ export const leverBundleChecks = (): LeverCheck[] => {
   const debug = leverStringsIn(DIST_DEBUG);
   const control = debug.hits.filter((hit) => hit.endsWith(REGISTRY_MARKER));
   const decalControl = debug.hits.filter((hit) => hit.endsWith(DECAL_MARKER));
+  const liveControl = debug.hits.filter((hit) => hit.endsWith(LIVE_MARKER));
+  const leakControl = debug.hits.filter((hit) => hit.endsWith(LEAK_MARKER));
 
   return [
     {
@@ -115,6 +123,16 @@ export const leverBundleChecks = (): LeverCheck[] => {
       detail: `${String(debug.built)} debug files, decal command marker in ${String(decalControl.length)}`,
       name: 'positive control: the debug build holds the decal command marker (T-219)',
       ok: debug.built > 0 && decalControl.length > 0
+    },
+    {
+      detail: `${String(debug.built)} debug files, live registry marker in ${String(liveControl.length)}`,
+      name: 'positive control: the debug build holds the live registry marker (T-220)',
+      ok: debug.built > 0 && liveControl.length > 0
+    },
+    {
+      detail: `${String(debug.built)} debug files, planted leak marker in ${String(leakControl.length)}`,
+      name: 'positive control: the debug build holds the planted leak marker (T-220)',
+      ok: debug.built > 0 && leakControl.length > 0
     }
   ];
 };

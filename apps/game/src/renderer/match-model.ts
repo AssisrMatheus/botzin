@@ -149,6 +149,31 @@ const loadShape = async (
   return { clip, header, meshCount, rig, scene: gltf.scene, sequenceIndex };
 };
 
+/** Frees the geometry, the materials and the textures the materials hold, under `root`: what a loaded shape template owns. */
+export const disposeShapeResources = (root: Object3D) => {
+  root.traverse((node) => {
+    if (!(node instanceof Mesh)) {
+      return;
+    }
+
+    const mesh = node as Mesh;
+
+    mesh.geometry.dispose();
+
+    for (const material of Array.isArray(mesh.material)
+      ? mesh.material
+      : [mesh.material]) {
+      for (const value of Object.values(material)) {
+        if (value instanceof Texture) {
+          value.dispose();
+        }
+      }
+
+      material.dispose();
+    }
+  });
+};
+
 /** Loads the bot model: a template cloned per bot. */
 export const loadBotModel = async (
   url: string,
@@ -195,6 +220,10 @@ export const loadBotModel = async (
 
   return {
     create,
+    /** Frees the template's geometry, materials and textures (T-220); every clone shares them. */
+    dispose: () => {
+      disposeShapeResources(shape.scene);
+    },
     hasIdle: shape.clip('root') !== undefined,
     meshCount: shape.meshCount
   };
@@ -247,7 +276,14 @@ export const loadWeaponModel = async (
     };
   };
 
-  return { create, meshCount: shape.meshCount };
+  return {
+    create,
+    /** Frees the template's geometry, materials and textures (T-220); every clone shares them. */
+    dispose: () => {
+      disposeShapeResources(shape.scene);
+    },
+    meshCount: shape.meshCount
+  };
 };
 
 /**
@@ -286,27 +322,7 @@ export const loadItemModel = async (
 
   /** Frees the template's GPU resources. */
   const dispose = () => {
-    shape.scene.traverse((node) => {
-      if (!(node instanceof Mesh)) {
-        return;
-      }
-
-      const mesh = node as Mesh;
-
-      mesh.geometry.dispose();
-
-      for (const material of Array.isArray(mesh.material)
-        ? mesh.material
-        : [mesh.material]) {
-        for (const value of Object.values(material)) {
-          if (value instanceof Texture) {
-            value.dispose();
-          }
-        }
-
-        material.dispose();
-      }
-    });
+    disposeShapeResources(shape.scene);
   };
 
   return { create, dispose, meshCount: shape.meshCount };

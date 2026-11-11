@@ -35,7 +35,8 @@ import { createSocket } from 'node:dgram';
 // `--mode bots` runs only the T-159 two-bots-per-player relay match (`bots.ts`); `both` includes it.
 // `--mode difficulty` runs only the T-156 room checks (`difficulty.ts`) against the dev server: the ceiling each room gives, the aid drawn up to it, and a frame per room under `work/t-156/` (or `--shot DIR`).
 // `--mode scenario` runs only the T-164 match-scenario checks (`scenario.ts`) against the dev server.
-// Usage: bun run e2e/run.ts [--mode preview|debug|dev|both|net|relay|inspector|levers|mvp|effects|allocation|bots|difficulty|scenario] [--browser PATH] [--shot DIR]
+// `--mode restart` runs only the T-220 restart check (MVP step 7: renderer.info, pools, live timers and listeners, over three restarts); `--plant` adds `?leak`, the positive control, whose FAIL is the expected result.
+// Usage: bun run e2e/run.ts [--mode preview|debug|dev|both|net|relay|inspector|levers|mvp|restart|effects|allocation|bots|difficulty|scenario] [--browser PATH] [--shot DIR]
 import { existsSync } from 'node:fs';
 import { resolve as resolvePath } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -65,7 +66,7 @@ import {
 import { matchChecks } from './match.ts';
 import { materialChecks } from './materials.ts';
 import { missionAudioChecks } from './mission-audio.ts';
-import { mvpSteps } from './mvp.ts';
+import { memoryStep, mvpSteps } from './mvp.ts';
 import { netChecks } from './net.ts';
 import { jobsFromArguments, runJobs } from './pool.ts';
 import { poseChecks, poseProductionChecks } from './pose.ts';
@@ -1195,6 +1196,32 @@ const runMvp = async () => {
   }
 };
 
+/**
+ * The T-220 restart check alone (MVP step 7, no relay and one browser): `--mode restart`. `--plant` opens the page with
+ * `?leak`, the positive control, which must FAIL.
+ */
+const runRestart = async () => {
+  const steps: { detail: string; n: number; name: string; ok: boolean }[] = [];
+  const server = await startServer('dev');
+
+  try {
+    const executablePath = arg('browser') ?? process.env.BOTZIN_CHROMIUM;
+
+    await memoryStep(
+      server.url,
+      executablePath === undefined ? [] : ['--executable-path', executablePath],
+      (n, name, ok, detail) => {
+        steps.push({ detail, n, name, ok });
+      },
+      { plant: process.argv.includes('--plant') }
+    );
+  } finally {
+    server.stop();
+  }
+
+  return steps;
+};
+
 /** The T-159 oracle: two bots per player over the relay; the relay and the dev server are this run's. */
 const runBots = async () => {
   const relay = await startRelay();
@@ -1336,6 +1363,24 @@ const main = async () => {
     );
     console.log(
       `MVP summary: ${String(steps.length - failed)}/${String(steps.length)} steps PASS, ${String(failed)} FAIL`
+    );
+    process.exit(failed > 0 && process.argv.includes('--strict') ? 1 : 0);
+  }
+
+  if (requested === 'restart') {
+    const steps = await runRestart();
+    const failed = steps.filter((step) => !step.ok).length;
+
+    console.log(
+      steps
+        .map(
+          (step) =>
+            `${step.ok ? 'PASS' : 'FAIL'} restart step ${String(step.n)}: ${step.name}: ${step.detail}`
+        )
+        .join('\n')
+    );
+    console.log(
+      `restart summary: ${String(steps.length - failed)}/${String(steps.length)} PASS, ${String(failed)} FAIL${process.argv.includes('--plant') ? ' (planted leak: FAIL is the expected result)' : ''}`
     );
     process.exit(failed > 0 && process.argv.includes('--strict') ? 1 : 0);
   }

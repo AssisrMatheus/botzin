@@ -441,7 +441,11 @@ export const createSceneLighting = (
     shapeColor,
     sun,
     /** Light travel direction in Torque coordinates, also consumed by the water. */
-    sunDirection: desc.direction
+    sunDirection: desc.direction,
+    /** Forgets a registered root (an entity that left the match), so the lighting does not keep it alive. */
+    unregister: (root: Object3D) => {
+      registered.delete(root);
+    }
   };
 };
 

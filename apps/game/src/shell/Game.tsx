@@ -7,6 +7,7 @@ import { createLogger } from '@botzin/log/logger';
 import { useEffect, useRef, useState } from 'react';
 
 import type { DecalCommands } from '../debug/decal-commands.ts';
+import type { LiveRegistry } from '../debug/live-registry.ts';
 import type { ScenarioCommands } from '../debug/scenario-command.ts';
 import type { SimCommands } from '../debug/sim-commands.ts';
 import type { Engine } from '../renderer/engine.ts';
@@ -32,6 +33,8 @@ type DebugHandle = (
   decals?: DecalCommands;
   /** The lever console commands (T-137), added once the registry is installed. */
   levers?: LeverCommands;
+  /** The live timer, frame and listener counts (T-220), read by the restart check. */
+  live?: LiveRegistry;
   /** The scenario console command (T-164), on a match page. */
   scenario?: ScenarioCommands;
   /** The simulation debug commands (T-183): place a bot, spawn an item, kill or destroy a bot. */
@@ -66,6 +69,7 @@ export const Game = () => {
     let disposed = false;
     let stopEngine: (() => void) | undefined;
     let stopLevers: (() => void) | undefined;
+    let stopLive: (() => void) | undefined;
     /** Reads `disposed` afresh: after an await, TypeScript cannot see that cleanup ran meanwhile. */
     const unmounted = () => disposed;
 
@@ -95,6 +99,16 @@ export const Game = () => {
             return;
           }
         }
+        // The live timer and listener counts (T-220) wrap the page's registrations before the engine makes any, so they
+        // count every one. Same literal gate as the lever registry below (T-137).
+        const live =
+          (import.meta.env.DEV || import.meta.env.MODE === 'debug') &&
+          params.has('debug')
+            ? (await import('../debug/live-registry.ts')).installLiveRegistry()
+            : undefined;
+
+        stopLive = live?.uninstall;
+
         // The match loads the original terrain and the converted bot, so it exists only in dev (INV-ORIGINALS-002);
         // the branch and its imports vanish from production builds.
         const engine =
@@ -164,6 +178,10 @@ export const Game = () => {
 
           window.botzin = handle;
 
+          if (live !== undefined) {
+            handle.live = live;
+          }
+
           if (
             (import.meta.env.DEV || import.meta.env.MODE === 'debug') &&
             'match' in engine
@@ -219,6 +237,7 @@ export const Game = () => {
       stopTracking();
       stopLevers?.();
       stopEngine?.();
+      stopLive?.();
       if (DEBUG_BUILD) {
         delete window.botzin;
       }

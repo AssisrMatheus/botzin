@@ -132,7 +132,12 @@ import {
   terrainRoute
 } from './map-environment.ts';
 import { sceneryOf } from './map-scenery.ts';
-import { loadBotModel, loadItemModel, loadWeaponModel } from './match-model.ts';
+import {
+  disposeShapeResources,
+  loadBotModel,
+  loadItemModel,
+  loadWeaponModel
+} from './match-model.ts';
 import { loadMatchSceneObjects } from './match-scene-objects.ts';
 import { loadMatchStatics } from './match-statics.ts';
 import { readMissionWall } from './mission-area-wall.ts';
@@ -664,6 +669,13 @@ export const createMatchEngine = async ({
       } else {
         toneGrade = created;
       }
+    });
+  }
+  // The restart check's positive control (T-220): `?leak` makes each restart leak a mesh, an interval and a listener.
+  let planted: ((target: Scene) => void) | undefined;
+  if (DEBUG_BUILD && new URL(page.href).searchParams.has('leak')) {
+    void import('../debug/planted-leak.ts').then((module) => {
+      planted = module.plantLeak;
     });
   }
   const labels = createWorldLabels();
@@ -1229,6 +1241,22 @@ export const createMatchEngine = async ({
     });
   };
 
+  /**
+   * Takes an entity's holder out of the match: the lighting forgets it, the renderer frees the render objects (and their
+   * uniform buffers) of its meshes, and the scene drops it. A discarded mesh never gets a `dispose` of its own, and
+   * `renderer.dispose()` is the only other thing that frees them (T-220: +12 uniform buffers per restart, and one set per
+   * projectile and item that left the snapshot). Shared geometry, materials and textures stay: the templates own them.
+   */
+  const releaseHolder = (holder: Group) => {
+    lighting.unregister(holder);
+    holder.traverse((node) => {
+      if ('isMesh' in node) {
+        node.dispatchEvent({ type: 'dispose' } as never);
+      }
+    });
+    holder.removeFromParent();
+  };
+
   /** Frees the previous session and every entity object. */
   const stopMatch = () => {
     session?.free();
@@ -1238,7 +1266,7 @@ export const createMatchEngine = async ({
     for (const { holder, shadow, shape } of entities.values()) {
       shadow?.release();
       shape?.release();
-      holder.removeFromParent();
+      releaseHolder(holder);
     }
 
     entities.clear();
@@ -1557,7 +1585,7 @@ export const createMatchEngine = async ({
       if (!present.has(id)) {
         object.shadow?.release();
         object.shape?.release();
-        object.holder.removeFromParent();
+        releaseHolder(object.holder);
         labels.remove(`bot-${String(id)}`);
         plates.remove(`bot-${String(id)}`);
         entities.delete(id);
@@ -2058,6 +2086,7 @@ export const createMatchEngine = async ({
       }
 
       stopMatch();
+      planted?.(scene);
 
       const restarted = startMatch();
 
@@ -2309,6 +2338,26 @@ export const createMatchEngine = async ({
     effects?.dispose();
     decals.dispose();
     aid?.dispose();
+    // Engine-life resources no module disposes itself (T-220): the shadow targets and atlas, the loaded shape templates, the
+    // terrain and the statics, and the projectile ball.
+    projectedShadows.dispose();
+    botModel.dispose();
+
+    for (const model of weaponModels.values()) {
+      if (model !== null && !(model instanceof Promise)) {
+        model.dispose();
+      }
+    }
+
+    disposeShapeResources(terrain.mesh);
+    disposeShapeResources(statics.group);
+
+    for (const texture of terrainTextures.values()) {
+      texture.dispose();
+    }
+
+    projectileGeometry.dispose();
+    projectileMaterial.dispose();
     terrainLightmap.dispose();
     detailTexture.dispose();
     ktx.dispose();
@@ -2995,13 +3044,17 @@ export const createMatchEngine = async ({
      */
     resources: () => ({
       ...renderer.info.memory,
+      audio: sound.stats(),
       calls: renderer.info.render.drawCalls,
       decals: decals.stats(),
       effects: effects?.stats() ?? null,
       entities: entities.size,
       features: pipeline.ownedResources(),
+      // The roots the lighting holds: a holder that left the match and stayed here is a leak (T-220).
+      registered: lighting.describe().registered,
       sceneChildren: scene.children.length,
-      shadows: projectedShadows.stats()
+      shadows: projectedShadows.stats(),
+      shadowSlots: projectedShadows.activeCount()
     })
   };
 };

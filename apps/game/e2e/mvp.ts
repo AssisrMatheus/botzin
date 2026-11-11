@@ -797,14 +797,121 @@ const playMatch = async (
   }
 };
 
-/** Step 7: the local match's restart (`scene/reset`, the HUD button) returns the renderer's resources. */
+/** The `resources()` keys the restart check leaves out of the comparison with the first start: draw calls follow culling. */
+const UNGATED = new Set(['calls']);
+
+/**
+ * The numbers the restart check compares, flat: every numeric `renderer.info.memory` counter (`uniformBuffers`,
+ * `uniformBuffersSize`, `renderTargets`, `textures`, `programs`, `geometries`, `total`, ...), the pool sizes the engine
+ * reports (`entities`, `sceneChildren`, `decals.*`, `effects.*`, `features.*`, the shadow slots, the lighting's registered
+ * roots) and the live timers, frames and listeners the page holds (`live.*`, `debug/live-registry.ts`).
+ */
+export const flattenResources = (
+  value: unknown,
+  prefix = ''
+): Record<string, number> => {
+  const out: Record<string, number> = {};
+
+  if (typeof value === 'number') {
+    out[prefix] = value;
+  } else if (Array.isArray(value)) {
+    out[`${prefix}.length`] = value.length;
+  } else if (typeof value === 'object' && value !== null) {
+    for (const [key, inner] of Object.entries(value)) {
+      if (prefix === '' && UNGATED.has(key)) {
+        continue;
+      }
+
+      Object.assign(
+        out,
+        flattenResources(inner, prefix === '' ? key : `${prefix}.${key}`)
+      );
+    }
+  }
+
+  return out;
+};
+
+/**
+ * The counters one settled reading is judged by: `flattenResources` with `total` less `programsSize`. The program size is the
+ * length of the generated shader text; it stepped by 19 bytes once, at the first restart, in every measurement
+ * (`work/t-216/memstep.log`, `work/t-220/`), and is then constant, so it is gated apart: restarts 2 and 3 must equal
+ * restart 1 (a later restart that grows the programs fails), and `total` is compared without it.
+ */
+export const gatedCounters = (reading: Record<string, unknown>) => {
+  const flat = flattenResources(reading);
+
+  flat.total = (flat.total ?? 0) - (flat.programsSize ?? 0);
+
+  return flat;
+};
+
+/**
+ * The keys of `round` that differ from `baseline`, as `key first -> now`. `entities` and `sceneChildren` are compared less the
+ * live field items (they respawn at every turn end, `script:base/server/game.cs:1534`).
+ */
+export const growthOf = (
+  baseline: Record<string, number>,
+  round: Record<string, number>
+) => {
+  /** A reading's value for `key`, less the live items for the two counts that include them. */
+  const less = (values: Record<string, number>, key: string) =>
+    (values[key] ?? 0) -
+    (key === 'entities' || key === 'sceneChildren' ? (values.items ?? 0) : 0);
+
+  return [...new Set([...Object.keys(baseline), ...Object.keys(round)])]
+    .filter(
+      (key) => key !== 'items' && less(baseline, key) !== less(round, key)
+    )
+    .map(
+      (key) =>
+        `${key} ${String(less(baseline, key))} -> ${String(less(round, key))}`
+    );
+};
+
+/**
+ * Step 7: the local match's restart (`scene/reset`, the HUD button) returns the renderer's resources, and the page's timers,
+ * frames and listeners (T-220). `plant` opens the page with `?leak`, which makes each restart leak one mesh with its own
+ * material and geometry, one interval and one listener (`debug/planted-leak.ts`): the positive control, which must FAIL.
+ */
 export const memoryStep = async (
   url: string,
   launchArgs: string[],
-  add: (n: number, name: string, ok: boolean, detail: string) => void
+  add: (n: number, name: string, ok: boolean, detail: string) => void,
+  options: { readonly plant?: boolean } = {}
+) => {
+  // Another edit to the sources reloads the dev page and loses `window.botzin` (the same cause `mvpSteps` retries on): the
+  // measurement starts again from a fresh page, up to twice more.
+  for (let attempt = 0; ; attempt += 1) {
+    try {
+      await measureRestarts(url, launchArgs, add, options);
+
+      return;
+    } catch (error) {
+      const reloaded =
+        error instanceof Error &&
+        /reading '(?:resources|match|live)'|page reloaded/u.test(error.message);
+
+      if (!reloaded || attempt >= 2) {
+        throw error;
+      }
+
+      log(
+        `restart check: the page reloaded; trying again (${String(attempt + 1)})`
+      );
+    }
+  }
+};
+
+/** One run of the restart measurement on a fresh page. */
+const measureRestarts = async (
+  url: string,
+  launchArgs: string[],
+  add: (n: number, name: string, ok: boolean, detail: string) => void,
+  options: { readonly plant?: boolean }
 ) => {
   const browser = createBrowser({ launchArgs });
-  /** Advances the match until the renderer counters stop changing, then returns them. */
+  /** Advances the match until the counters stop changing, then returns them flat. */
   const settle = async () => {
     let previous = '';
     let equal = 0;
@@ -813,10 +920,10 @@ export const memoryStep = async (
       await browser.evaluate('window.botzin.match.advance(1000)');
       await Bun.sleep(1000);
       // T-153 (orchestrator-approved, 2026-11-08): field items respawn at every turn end
-      // (`script:base/server/game.cs:339`, `:1534-1540`), so their count is read beside the resources and left out.
+      // (`script:base/server/game.cs:339`, `:1534-1540`), so their count is read beside the resources.
       const now = JSON.stringify(
         await browser.evaluate(
-          "({ ...window.botzin.resources(), items: window.botzin.match.snapshot().entities.filter((e) => e.kind === 'item').length })"
+          "({ ...window.botzin.resources(), items: window.botzin.match.snapshot().entities.filter((e) => e.kind === 'item').length, live: window.botzin.live?.counts() ?? null })"
         )
       );
 
@@ -828,21 +935,21 @@ export const memoryStep = async (
       }
     }
 
-    return JSON.parse(previous) as Record<string, number>;
+    return JSON.parse(previous) as Record<string, unknown>;
   };
 
   try {
     await browser.run([
       'open',
-      `${url}?match&bots=${String(BOTS_PER_PLAYER)}&debug`
+      `${url}?match&bots=${String(BOTS_PER_PLAYER)}&debug${options.plant === true ? '&leak' : ''}`
     ]);
     await waitFor(
       browser,
-      "window.botzin?.resources !== undefined && document.querySelector('[data-testid=hud-status]')?.textContent === 'ready'",
+      "window.botzin?.resources !== undefined && window.botzin.live !== undefined && document.querySelector('[data-testid=hud-status]')?.textContent === 'ready'",
       'the local match'
     );
     const first = await settle();
-    const rounds: Record<string, number>[] = [];
+    const rounds: Record<string, unknown>[] = [];
 
     // T-170 (orchestrator-approved, 2026-11-09): three restarts, so a growth after the one-time item template upload
     // below still shows as a difference between two later restarts.
@@ -854,40 +961,76 @@ export const memoryStep = async (
       rounds.push(await settle());
     }
 
-    // T-170 (orchestrator-approved, 2026-11-09): the item model template (`loadItemModel`, `match-model.ts`) owns
-    // geometries and textures shared by every item clone; the GPU uploads them on the first item's draw and caches
-    // them for the engine's life. Whether an item is alive at a settle depends on whether `endTurn` ran
-    // `respawnItems` (`script:base/server/game.cs:1534`) yet, so the first item may appear after the first start.
-    // The baseline may therefore step up once, in a round with a live item; every other round must equal it.
-    let baseline = first;
-    let templateSeen = (first.items ?? 0) > 0;
-    const same = rounds.every((round) => {
-      /** Whether `key`, less the live items, equals the baseline's. */
-      const counted = (key: string) =>
-        (round[key] ?? 0) - (round.items ?? 0) ===
-        (baseline[key] ?? 0) - (baseline.items ?? 0);
-      const pool = counted('entities') && counted('sceneChildren');
-      const memory =
-        round.geometries === baseline.geometries &&
-        round.textures === baseline.textures;
+    // T-170: the item model template (`loadItemModel`, `match-model.ts`) owns geometries, textures, programs and uniform
+    // buffers shared by every item clone; the GPU uploads them on the first item's draw and caches them for the engine's
+    // life. When the first start has no live item (they appear at a turn end, `respawnItems`, `game.cs:1534`), the baseline
+    // may step up once, in the first round with a live item; every other round must equal it exactly, so a growth per
+    // restart still fails. With items live at the first start (4 in `work/t-220/`), nothing is allowed.
+    /** A reading's counters without the program text size, which is gated between restarts below. */
+    const comparable = (reading: Record<string, unknown>) =>
+      Object.fromEntries(
+        Object.entries(gatedCounters(reading)).filter(
+          ([key]) => key !== 'programsSize'
+        )
+      );
+    let baseline = comparable(first);
+    let templateSeen = (baseline.items ?? 0) > 0;
+    const growth: string[][] = [];
 
-      if (pool && !memory && !templateSeen && (round.items ?? 0) > 0) {
+    for (const round of rounds) {
+      const flat = comparable(round);
+      let differences = growthOf(baseline, flat);
+
+      if (differences.length > 0 && !templateSeen && (flat.items ?? 0) > 0) {
         templateSeen = true;
-        baseline = round;
-
-        return true;
+        baseline = flat;
+        differences = [];
       }
 
-      templateSeen ||= (round.items ?? 0) > 0;
+      templateSeen ||= (flat.items ?? 0) > 0;
+      growth.push(differences);
+    }
 
-      return pool && memory;
-    });
+    // The program text size: no growth after the first restart.
+    const sizes = rounds.map((round) => gatedCounters(round).programsSize ?? 0);
+
+    growth.push(
+      sizes.flatMap((size) =>
+        size === sizes[0]
+          ? []
+          : [`programsSize ${String(sizes[0])} -> ${String(size)}`]
+      )
+    );
+
+    const keys = [
+      'uniformBuffers',
+      'uniformBuffersSize',
+      'renderTargets',
+      'textures',
+      'programs',
+      'geometries',
+      'total',
+      'programsSize',
+      'live.listeners',
+      'live.intervals',
+      'live.timeouts',
+      'live.frames',
+      'entities',
+      'sceneChildren',
+      'registered'
+    ];
+    /** One line of the counters the task names, for a round. */
+    const line = (round: Record<string, unknown>) => {
+      const flat = gatedCounters(round);
+
+      return keys.map((key) => `${key}=${String(flat[key])}`).join(' ');
+    };
 
     add(
       7,
-      'after a match restart the renderer memory and pool sizes return to the first-start values',
-      same,
-      `first start ${JSON.stringify(first)}, after restart 1 ${JSON.stringify(rounds[0])}, after restart 2 ${JSON.stringify(rounds[1])}, after restart 3 ${JSON.stringify(rounds[2])} (local match: a match over the network has no restart, match-engine.ts reset)`
+      'after a match restart the renderer memory, the pool sizes and the live timers and listeners return to the first-start values',
+      growth.every((differences) => differences.length === 0),
+      `first start [${line(first)}], restart 1 [${line(rounds[0] ?? {})}], restart 2 [${line(rounds[1] ?? {})}], restart 3 [${line(rounds[2] ?? {})}]; growth per restart ${JSON.stringify(growth.slice(0, 3))}, program text growth after restart 1 ${JSON.stringify(growth[3])}; ${String(Object.keys(comparable(first)).length)} counters compared (total is less programsSize); full first start ${JSON.stringify(first)} (local match: a match over the network has no restart, match-engine.ts reset)`
     );
   } finally {
     await browser.run(['close']).catch(() => undefined);

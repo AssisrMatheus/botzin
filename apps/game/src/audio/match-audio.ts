@@ -555,5 +555,12 @@ export const createMatchAudio = ({
     }
   };
 
-  return { dispose, handleTick, trackLoop };
+  /** The loops the graph holds now, for the restart check (T-220): fixed emitters, tracked loops and the bots' stop tokens. */
+  const stats = () => ({
+    botLoops: botLoops.size,
+    emitters: loops.length,
+    tracked: tracked.length
+  });
+
+  return { dispose, handleTick, stats, trackLoop };
 };
