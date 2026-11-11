@@ -40,9 +40,12 @@ export const LEVER_STRINGS = [
 const REGISTRY_MARKER = 'botzin-levers-registry';
 /** The string only the decal command holds (T-219): a second positive control. */
 const DECAL_MARKER = 'botzin-decal-commands';
-/** The strings only the T-220 restart-check helpers hold: third and fourth positive controls. */
+/**
+ * The string only the live timer and listener registry holds (T-220): a third positive control. The planted leak
+ * (`botzin-planted-leak`) is reached only through `match-engine.ts`, which exists in dev only (INV-ORIGINALS-002), so a debug
+ * build has none of it and only the production grep above covers it.
+ */
 const LIVE_MARKER = 'botzin-live-registry';
-const LEAK_MARKER = 'botzin-planted-leak';
 const DIST = fileURLToPath(new URL('../dist/', import.meta.url));
 const DIST_DEBUG = fileURLToPath(new URL('../dist-debug/', import.meta.url));
 const FRAMEWORK_BANNER =
@@ -106,7 +109,6 @@ export const leverBundleChecks = (): LeverCheck[] => {
   const control = debug.hits.filter((hit) => hit.endsWith(REGISTRY_MARKER));
   const decalControl = debug.hits.filter((hit) => hit.endsWith(DECAL_MARKER));
   const liveControl = debug.hits.filter((hit) => hit.endsWith(LIVE_MARKER));
-  const leakControl = debug.hits.filter((hit) => hit.endsWith(LEAK_MARKER));
 
   return [
     {
@@ -128,11 +130,6 @@ export const leverBundleChecks = (): LeverCheck[] => {
       detail: `${String(debug.built)} debug files, live registry marker in ${String(liveControl.length)}`,
       name: 'positive control: the debug build holds the live registry marker (T-220)',
       ok: debug.built > 0 && liveControl.length > 0
-    },
-    {
-      detail: `${String(debug.built)} debug files, planted leak marker in ${String(leakControl.length)}`,
-      name: 'positive control: the debug build holds the planted leak marker (T-220)',
-      ok: debug.built > 0 && leakControl.length > 0
     }
   ];
 };
