@@ -73,3 +73,45 @@ importer reads, the dev routes, the environment reader's assumptions, and the bo
 - **Learned:** [`research/content-pipeline-every-mission.md`](../../research/content-pipeline-every-mission.md). Open for the map tasks: movie JSON per map (`asset-headers movie`), sim handling of
   `Islands`' empty damage type, `metalworld_2` still refused by `readSky` (T-204).
 - **Next:** T-225 onward.
+
+### Validation (2026-11-11, Opus re-architect)
+
+Independent re-run of the oracle at `97923e0` (post) against `e8f0c9b` (`ec06a55^`, pre), each `git archive`d into
+`work/t-224-validate/{post,pre}` with `work/{scripts,unpacked,assets,lang}` linked in; tools built per tree.
+
+- **Import, nine maps, `world_2` refused: PASS.** `content-import check --root post`: `PASS ... (5843 values read)`, line
+  `refused world_2: world_2.mis has no TerrainBlock ... T-239`. `facts`: 5845 lines, the only new declared value is
+  `Islands` `killVolumes/0/damageType` (absent field read as `""`, cited to Torque `getDataField`, no binary address).
+- **Every class lands, none dropped: PASS.** `grep -oE 'new [A-Za-z]+\('` census of the ten `.mis` against the fixture:
+  every non-wrapper class of the nine maps is in `environments.<map>.objects` with all fields, or typed
+  (`TSStatic`, `SpawnSphere`, `KillTrigger`, `TerrainBlock`, `MissionInfo`), counts equal per map (e.g. `world_4`
+  2 `WaterBlock`, `deadcolony` 8 `InteriorInstance` + 2 `fxShapeReplicator`). Field census of the typed classes:
+  no map has a field `world_1` lacks except on `WaterBlock` (`raiseLevelAmount`, `envMapOverTexture`, ...) and
+  `MissionInfo.useCataclism`, both kept (generic object list, `useCataclysm`).
+- **No per-map name lists: PASS.** Remaining names outside tests and comments are defaults (`asset-pack`
+  `MISSION`, `sim-derive --map`, `DEFAULT_MAP_ID`, astro `MISSION` and `/world_1.ter` default route) and the
+  cited reference table `audio/ambient-table.ts` (read by tests only). No `=== '<map>'` branch left.
+- **`world_1` / `iceland` identity: PASS.** `maps.world_1` and `maps.iceland` equal the pre fixture (and the T-190
+  golden); `objects`, `track` equal; `datablocks` pre is a prefix (4 -> 8, 5 -> 9). Pre and post `asset-pack build
+--mission iceland` into fresh dirs: `diff -rq` identical (107 files, 34 KTX2 entries), same report table.
+  `sim-derive derive` pre vs post: `terrain.ter`, `shapes.blob` identical; `content.json` and `manifest.json` differ only
+  by the content pack's hash (expected, the pack grew).
+- **`asset-pack` and `sim-derive` on each of the nine: PASS** (`list --mission <stem>` PASS on all nine;
+  `derive --map <stem>` PASS on all nine).
+- **`asset-pack build` FAIL predates T-224: CONFIRMED.** The pre binary into a fresh dir ends with the same
+  `FAIL ... 47 missing`. The worker's stated cause is wrong: `dts-to-gltf verify` checks every `.dts` of the source
+  directory, and a fresh output dir lacks the unlisted siblings (`no windarrow.glb`, `no player_view.glb`), so the
+  `.glb` rows and their `.dsq` merges fail; it is not `KHR_texture_basisu`. Into `work/converted` (siblings present)
+  it passed in T-192.
+- **Tests: PASS.** `cargo test -p botzin-content-import -p botzin-game-schema -p botzin-asset-pack` with
+  `BOTZIN_REQUIRE_SOURCES=1`: 54 ok, the four T-224 tests included. `apps/game` `tsc --noEmit`: exit 0;
+  `map-environment`, `water-volume`, `environment` tests: 19 pass, 1 skip (no pack in the archive). Full `bun test src`
+  in the archive: 798 pass, 14 fail, all from the missing `packages/sim/dist/botzin_sim.wasm` and `agent-browser`
+  in the archive (environment, not the change).
+- **Invariants: no breach found.** Schema change is additive and renderer-only (`terrainDetailTexture` outside
+  `TerrainDef`); validator data stays derived (INV-NET-010). The multi-block `createWaterVolume` is presentation
+  (audio, effects), not sim state; its first-block `surfaceZ` is labelled `HYPOTHESIS` for T-226.
+
+**Verdict: PASS.** To correct, not reopen: the research note's explanation of the `asset-pack build` FAIL (and its
+"two waiting on T-012": the nine-map log says six); a follow-up task should scope `dts-to-gltf verify` to the shapes
+the pack converted so a fresh-dir build can PASS.

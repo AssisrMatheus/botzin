@@ -1624,6 +1624,10 @@
           "maxItems": 3,
           "minItems": 3
         },
+        "removeWetEdges": {
+          "description": "`removeWetEdges` (`WaterBlock::mRemoveWetEdges`, the fluid's flag at `+0x2c`): wet ground connected to the edge\nof the block's grid is dried (schema v7, T-227).",
+          "type": "boolean"
+        },
         "scale": {
           "description": "Scale.",
           "type": "array",
@@ -1638,6 +1642,11 @@
           "description": "`viscosity` (`WaterBlock+0x514`): multiplies a shape's drag once it is covered by 0.1 (`bin:0x4c2d30`).",
           "type": "number",
           "format": "float"
+        },
+        "waveMagnitude": {
+          "description": "`waveMagnitude` (`WaterBlock::mWaveMagnitude`, `bin:0x60a410` stores it as the fluid's wave amplitude): the\nfluid's wet level is the surface plus half of it (schema v7, T-227).",
+          "type": "number",
+          "format": "float"
         }
       },
       "additionalProperties": false,
@@ -1647,7 +1656,9 @@
         "scale",
         "liquidType",
         "density",
-        "viscosity"
+        "viscosity",
+        "waveMagnitude",
+        "removeWetEdges"
       ]
     },
     "WeaponDef": {

@@ -54,8 +54,8 @@
 - The converted movie JSON for each new map's `Movie` (`dirigible4`..`6`, `whale1`, `whale2`) is made with `asset-headers movie`; the route
   serves any `/movies/<name>.json` that exists.
 - `world_2` needs terrain-less loading in the sim (T-239, T-228).
-- `asset-pack build` ends `FAIL` because the plain `.glb` shape verification fails for every shape, `world_1`'s included
-  (`dts-to-gltf verify` rejects `KHR_texture_basisu` before validating; the `.ktx2.glb` checks pass). T-224 changed nothing in the
-  shape or KTX2 path, and the failing rows are `world_1`'s own shapes, but the build was not re-run on the old tree to confirm it
-  failed there too (`HYPOTHESIS`: it predates this task). Every other row of the nine-map build passes except the two `waiting` on T-012
-  (DIF) and `fps/data/skies/sunset_0007`, absent from the install for `world_1` and `iceland` too.
+- `asset-pack build` into a fresh output folder ends `FAIL`, and did before T-224 (validator, 2026-11-11: the pre-task binary
+  fails the same way, 47 missing). Cause: `dts-to-gltf verify` expects a `.glb` for every `.dts` in the source folder, so
+  shapes the pack never lists (`windarrow`, `player_view`) and the `.dsq` merges that need them fail; the build passed into
+  `work/converted` (T-192) only because those files already lie there. Follow-up: T-240. The nine-map build also lists six
+  rows `waiting` on T-012 (DIF) and `fps/data/skies/sunset_0007`, absent from the install for `world_1` and `iceland` too.

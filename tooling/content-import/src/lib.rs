@@ -44,8 +44,8 @@ pub use sources::Sources;
 
 /// Version of the content schema these values are written for (v2 added `maps.*.statics`, v3 `maps.*.terrain`, v4 `environments`,
 /// v5 the music track and audio profiles, v6 `environments.*.terrainDetailTexture`, every `MissionList` map and the
-/// particle, lightning, actor and static-shape datablocks, T-224).
-pub const SCHEMA_VERSION: u32 = 6;
+/// particle, lightning, actor and static-shape datablocks, T-224, v7 `WaterBlock.waveMagnitude` and `removeWetEdges`, T-227).
+pub const SCHEMA_VERSION: u32 = 7;
 /// Identifies this content pack; a match state names the pack it runs against.
 pub const CONTENT_VERSION: &str = "mvp-1";
 /// Bots in the MVP pack, by original datablock name (`research/game-rules.md`, "MVP content").

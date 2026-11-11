@@ -343,6 +343,32 @@ fn kill_volumes(
     Ok(volumes)
 }
 
+/// `WaterBlock::WaterBlock` sets `mWaveMagnitude = 1.0f` (stock `terrain/waterBlock.cc:55`) and `mRemoveWetEdges = false`
+/// (`:63`); a mission that leaves a field out gets these. `HYPOTHESIS` (T-227): Botzin's constructor equals stock (not read;
+/// every shipped block sets both, `world_1.mis:875,890`, `iceland.mis:483,498`, `world_4.mis:526,541,558,573`).
+const WAVE_MAGNITUDE_DEFAULT: f64 = 1.0;
+
+/// A numeric `WaterBlock` field, or the constructor `default` when the mission leaves it out (recorded as declared).
+fn water_field(
+    imp: &mut Importer<'_>,
+    at: &str,
+    block: &Block,
+    key: &str,
+    default: f64,
+) -> Result<f64, ImportError> {
+    if block.field(key).is_some() {
+        let found = block.number(key)?;
+        imp.record(&format!("{at}/{key}"), &found);
+        Ok(found.value)
+    } else {
+        imp.record_constant(&format!("{at}/{key}"), WATER_DEFAULT_WHY);
+        Ok(default)
+    }
+}
+
+/// Why a missing `WaterBlock` field has a value.
+const WATER_DEFAULT_WHY: &str = "WaterBlock constructor default (stock waterBlock.cc:55,63); HYPOTHESIS for Botzin's constructor (T-227)";
+
 /// The water blocks.
 fn water(imp: &mut Importer<'_>, base: &str, root: &Block) -> Result<Vec<WaterBlock>, ImportError> {
     let mut blocks = Vec::new();
@@ -363,6 +389,8 @@ fn water(imp: &mut Importer<'_>, base: &str, root: &Block) -> Result<Vec<WaterBl
         imp.record(&format!("{at}/liquidType"), &liquid);
         imp.record(&format!("{at}/density"), &density);
         imp.record(&format!("{at}/viscosity"), &viscosity);
+        let wave_magnitude = water_field(imp, &at, block, "waveMagnitude", WAVE_MAGNITUDE_DEFAULT)?;
+        let remove_wet_edges = water_field(imp, &at, block, "removeWetEdges", 0.0)?;
         blocks.push(WaterBlock {
             name: block.label(),
             position: vec3(&position)?,
@@ -370,6 +398,8 @@ fn water(imp: &mut Importer<'_>, base: &str, root: &Block) -> Result<Vec<WaterBl
             liquid_type: liquid.value,
             density: to_f32(density.value),
             viscosity: to_f32(viscosity.value),
+            wave_magnitude: to_f32(wave_magnitude),
+            remove_wet_edges: remove_wet_edges != 0.0,
         });
     }
     Ok(blocks)

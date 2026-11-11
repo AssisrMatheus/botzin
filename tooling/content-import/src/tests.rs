@@ -249,7 +249,15 @@ const WORLD_1_BEFORE: &str =
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 fn world_1_map_is_unchanged_by_the_second_map() {
     let content: ContentPack = serde_json::from_str(FIXTURE).unwrap();
-    let before: botzin_game_schema::content::MapDef = serde_json::from_str(WORLD_1_BEFORE).unwrap();
+    // Schema v7 (T-227) added `waveMagnitude` and `removeWetEdges` to every water block: the golden predates them, so the
+    // two values the mission file holds are added to it here (`world_1.mis:875 waveMagnitude "1"`, `:890 removeWetEdges
+    // "0"`); every other value is the golden's.
+    let mut golden: serde_json::Value = serde_json::from_str(WORLD_1_BEFORE).unwrap();
+    for block in golden["water"].as_array_mut().unwrap() {
+        block["waveMagnitude"] = serde_json::json!(1.0);
+        block["removeWetEdges"] = serde_json::json!(false);
+    }
+    let before: botzin_game_schema::content::MapDef = serde_json::from_value(golden).unwrap();
     assert_eq!(content.maps["world_1"], before);
     assert!(content.maps.contains_key("iceland"));
     assert_eq!(content.maps["iceland"].spawns.len(), 20);
@@ -257,10 +265,10 @@ fn world_1_map_is_unchanged_by_the_second_map() {
     assert_eq!(content.environments.len(), content.maps.len());
 }
 
-/// The committed fixture is a valid content pack of the current schema version (6).
+/// The committed fixture is a valid content pack of the current schema version (7).
 #[test]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
-fn the_committed_fixture_is_schema_v6() {
+fn the_committed_fixture_is_schema_v7() {
     let content: ContentPack = serde_json::from_str(FIXTURE).unwrap();
     assert_eq!(content.schema_version, crate::SCHEMA_VERSION);
     assert_eq!(validate_content(&content), Ok(()));

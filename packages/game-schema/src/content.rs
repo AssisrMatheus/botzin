@@ -554,6 +554,12 @@ pub struct WaterBlock {
     pub density: f32,
     /// `viscosity` (`WaterBlock+0x514`): multiplies a shape's drag once it is covered by 0.1 (`bin:0x4c2d30`).
     pub viscosity: f32,
+    /// `waveMagnitude` (`WaterBlock::mWaveMagnitude`, `bin:0x60a410` stores it as the fluid's wave amplitude): the
+    /// fluid's wet level is the surface plus half of it (schema v7, T-227).
+    pub wave_magnitude: f32,
+    /// `removeWetEdges` (`WaterBlock::mRemoveWetEdges`, the fluid's flag at `+0x2c`): wet ground connected to the edge
+    /// of the block's grid is dried (schema v7, T-227).
+    pub remove_wet_edges: bool,
 }
 
 /// A `TSStatic`: a placed, immovable shape (a bridge, a tree, a statue) of the mission file (schema v2).

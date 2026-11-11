@@ -78,6 +78,10 @@ Per map, in order of how few new features each needs (one or two maps at a time,
 
 ## Notes / evidence
 
+- **Opus validator (owner, 2026-11-11):** every child task ends with an independent check by the Opus `re-architect`
+  agent, which re-runs the task's oracle and the cited evidence and appends a "Validation" entry to the task's Attempt
+  log. A task counts as done only on its PASS; a FAIL sends it back to the worker.
+
 - Recipe: `research/second-map.md` and T-190 to T-196, T-198 to T-200 (`tasks/done/`).
 - Workers: Sonnet `re-analyst` (Codex out of credits); one or two maps at a time (owner 2026-11-11); at most three
   workers, each started only while `MemAvailable` is 8 GB or more.

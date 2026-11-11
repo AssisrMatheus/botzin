@@ -380,6 +380,7 @@ Schema v6 (T-224): the maps are every entry of `MissionList` (`base/missionList.
 `environments.<map>.terrainDetailTexture` is the `TerrainBlock.detailTexture` as written and absent when the mission sets none (`swamp`: no default is invented), a `KillTrigger` with no `damageType`
 (`Islands.mis:836`) reads the empty string, and `environments.<map>.datablocks` also holds the `LightningData`, `ParticleEmitterNodeData` / `ParticleEmitterData` / `ParticleData` chain, `ActorData` (with its emitters)
 and `StaticShapeData` the objects name (`base/server/{environment,chimneyfire,fxdata}.cs`), after the earlier `PrecipitationData` and `AudioProfile` entries.
+Schema v7 (T-227): each `maps.<map>.water[]` block also holds `waveMagnitude` and `removeWetEdges` (`WaterBlock` fields; a missing field takes the stock constructor value 1.0 / false, recorded as a declared constant).
 `generate` writes the pack (default: the fixture; `--out` is refused outside `work/` unless it is the fixture, INV-ORIGINALS-002),
 then run `pnpm format`. `check` compares generated and committed JSON by value and lists every difference; `facts` prints one line per
 value with its `script:<path>:<line>`, `bin:0x<address>` or declared-constant origin. The last line is `PASS` or `FAIL`; exit code 1 on

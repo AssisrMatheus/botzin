@@ -5999,8 +5999,10 @@
           "liquidType": "OceanWater",
           "name": "Water",
           "position": [-624, 32, -559.4],
+          "removeWetEdges": false,
           "scale": [2048, 2048, 800],
-          "viscosity": 2
+          "viscosity": 2,
+          "waveMagnitude": 2
         }
       ]
     },
@@ -6317,8 +6319,10 @@
           "liquidType": "OceanWater",
           "name": "ocean",
           "position": [-208, -416, 9.2075],
+          "removeWetEdges": false,
           "scale": [1024, 1024, 50],
-          "viscosity": 8
+          "viscosity": 8,
+          "waveMagnitude": 1
         }
       ]
     },
@@ -6450,8 +6454,10 @@
           "liquidType": "OceanWater",
           "name": "Acid",
           "position": [-336, -864, -66.2687],
+          "removeWetEdges": false,
           "scale": [2048, 2048, 100],
-          "viscosity": 15
+          "viscosity": 15,
+          "waveMagnitude": 1
         }
       ]
     },
@@ -7063,8 +7069,10 @@
           "liquidType": "OceanWater",
           "name": "swamp_water",
           "position": [-336, -864, -59.6687],
+          "removeWetEdges": false,
           "scale": [1024, 1024, 100],
-          "viscosity": 15
+          "viscosity": 15,
+          "waveMagnitude": 0
         }
       ]
     },
@@ -7447,8 +7455,10 @@
           "liquidType": "OceanWater",
           "name": "River",
           "position": [-112, -592, -6.7925],
+          "removeWetEdges": false,
           "scale": [512, 512, 50],
-          "viscosity": 8
+          "viscosity": 8,
+          "waveMagnitude": 1
         }
       ]
     },
@@ -7715,8 +7725,10 @@
           "liquidType": "OceanWater",
           "name": "Water",
           "position": [-624, 32, -508.2],
+          "removeWetEdges": false,
           "scale": [2048, 2048, 800],
-          "viscosity": 2
+          "viscosity": 2,
+          "waveMagnitude": 2
         }
       ]
     },
@@ -7933,16 +7945,20 @@
           "liquidType": "Lava",
           "name": "Magma_1",
           "position": [-512, -512, 90],
+          "removeWetEdges": false,
           "scale": [2048, 2048, 102],
-          "viscosity": 20
+          "viscosity": 20,
+          "waveMagnitude": 1
         },
         {
           "density": 1,
           "liquidType": "Lava",
           "name": "Magma_2",
           "position": [0, -288, 221.504],
+          "removeWetEdges": true,
           "scale": [128, 128, 40],
-          "viscosity": 20
+          "viscosity": 20,
+          "waveMagnitude": 1
         }
       ]
     },
@@ -8208,8 +8224,10 @@
           "liquidType": "OceanWater",
           "name": "Acid",
           "position": [-336, -864, -66.2687],
+          "removeWetEdges": false,
           "scale": [1024, 1024, 100],
-          "viscosity": 15
+          "viscosity": 15,
+          "waveMagnitude": 1
         }
       ]
     }
@@ -8292,7 +8310,7 @@
       "minSpeed": 1
     }
   },
-  "schemaVersion": 6,
+  "schemaVersion": 7,
   "weapons": {
     "AssaultRifle": {
       "ammo": {
