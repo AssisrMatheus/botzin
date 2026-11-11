@@ -55,3 +55,8 @@ The port can draw the print the original's frame shows, so T-209 and T-185 can b
   v6 `bot-shadow` mask must be narrowed for the print cell to be compared at all (T-216 now draws the shadow). Not done here: the score is T-209's.
 - **Result vs oracle:** PASS (command places prints at positions, yaws and ages; unit test; production check; the record's prints placed and
   comparable under the cell rule). Orchestrator runs the suites; the task is left in `open/`.
+
+### Orchestrator close (2026-11-11): PASS
+
+- Suites on `c9bf10c` (`work/s-1111e/`): Classic 10/10, `test:e2e` exit 0 (101 KB per drawn frame), restart mode PASS and
+  its planted leak FAIL as expected, `test:e2e:mvp` 7/7 twice, presets and waiting camera PASS, completion line PASS.

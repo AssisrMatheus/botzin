@@ -24,7 +24,7 @@ started.
 
 - [x] Owner inventory with create and release sites (Notes, 38 rows)
 - [x] Restart check with zero growth on every listed counter, and a positive control
-- [ ] Suites pass
+- [x] Suites pass (`work/s-1111e/`)
 
 ## Notes / evidence
 
@@ -183,3 +183,8 @@ shows `items=0`); here every start has 3 items, so nothing is allowed. Dev-only 
   a global id (`UniformBuffer_0`, `_36`, `_68`, `_100` at the first start and restarts 1 to 3), which would lengthen shader text when the id gains
   a digit, but restart 3 (3 digits) did not grow it further, so that is not the explanation. Group names are normalised (`_<digits>` stripped) in `uniformGroups`.
 - **Next:** orchestrator reruns the suites. The `programsSize` step is the one open item if the owner wants it traced.
+
+### Orchestrator close (2026-11-11): PASS
+
+- Suites on `c9bf10c` (`work/s-1111e/`): Classic 10/10, `test:e2e` exit 0 (101 KB per drawn frame), restart mode PASS and
+  its planted leak FAIL as expected, `test:e2e:mvp` 7/7 twice, presets and waiting camera PASS, completion line PASS.

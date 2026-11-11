@@ -52,7 +52,7 @@ Prove the snow map looks like the original, so footprints can be judged on it.
      keep the destination alpha (`blendSrcAlpha Zero`, `blendDstAlpha One`) in `trajectory-aid.ts:197-199` and in the
      `useInverseAlpha` branches of `particle-layer.ts:232-235` and `smoke-trail.ts:280-283`. Classic goldens that show
      the aid change, so it needs its own viewed re-bless.
-  5. **Footprint on icecrack** (filed as [T-209](T-209-footprint-icecrack.md), 2026-11-10). On snow_rock the port's print core matches (darkest 7x7 luma over the ground median 0.30
+  5. **Footprint on icecrack** (filed as [T-209](../done/T-209-footprint-icecrack.md), 2026-11-10). On snow_rock the port's print core matches (darkest 7x7 luma over the ground median 0.30
      against 0.32); on the icecrack ledge it is fainter (0.57 against 0.39) with the same texture, blend and alpha
      (`footprint.png` texels about 8 grey, alpha up to 191). Cause not found; look at it after item 1.
 - **Camera of the original frames (T-206, 2026-11-10).** The T-185 frames are later than their `cam` records (print 6

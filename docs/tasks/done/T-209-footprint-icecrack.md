@@ -24,7 +24,7 @@ Footprints on icecrack are as dark as the original's, from the original's rule, 
       numbers after T-206)
 - [x] Port updated with parity tests, if a rule changes
 - [x] The oracle's print measure and frame check pass (owner accepted the icecrack core with the shadow); frames under `work/t-209/frames/`
-- [ ] Suites pass (orchestrator)
+- [x] Suites pass (`work/s-1111e/`)
 
 ## Notes / evidence
 
@@ -76,3 +76,8 @@ From T-197 attempt 2 ([T-197](T-197-iceland-frame-compare.md) Notes, proposed ta
   cells are scored with the v6 masks less `bot-shadow` (`work/t-209/masks/*.v6-no-shadow-mask.json`): icecrack-real cell
   151 and snow_rock-real cell 167 PASS at bound 13. The icecrack print-core gap (0.448 against 0.362) is the shadow around
   the print, not the print (attenuation 0.425 both); the owner accepted it with the shadow and filed nothing.
+
+### Orchestrator close (2026-11-11): PASS
+
+- Suites on `c9bf10c` (`work/s-1111e/`): Classic 10/10, `test:e2e` exit 0 (101 KB per drawn frame), restart mode PASS and
+  its planted leak FAIL as expected, `test:e2e:mvp` 7/7 twice, presets and waiting camera PASS, completion line PASS.
