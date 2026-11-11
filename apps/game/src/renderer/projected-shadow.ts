@@ -405,9 +405,24 @@ export const shadowCentreInto = (
   return out;
 };
 
-/** The vertex value of the shadow at depth `y` along the light: `1 - y / length` (`Shadow::updatePartition`, `shadow.cc:402-413`). */
+/**
+ * The constant of the vertex value: the original draws `1.3 - y / length`, not stock's `1 - y / length` (`Shadow::updatePartition`,
+ * `shadow.cc:402-413`). Read from the colour array of `snow-pink`'s shadow draw (call 17514759): all 17 vertices fit
+ * `1.3 - y / 17.3205` to 1e-3 (y 6.740 gives 0.9109, 14.997 gives 0.4342), then GL clamps each colour to 1.
+ */
+export const SHADOW_VALUE_BASE = 1.3;
+
+/** The vertex value of the shadow at depth `y` along the light, 0 to 1 (the GL clamp of `1.3 - y / length`). */
 export const shadowDepthValue = (depth: number, length: number) =>
-  1 - depth / Math.max(length, 1);
+  Math.min(1, Math.max(0, SHADOW_VALUE_BASE - depth / Math.max(length, 1)));
+
+/**
+ * The texture coordinates of a point at light-space `(x, z)` for a shadow of radius `r`: `(0.5 + 0.5 x / r, 0.5 + 0.5 z / r)`
+ * (`Shadow::buildPartition`, `shadow.cc:393-396`). Read from `snow-pink`'s draw: the 17 vertices of call 17514760 give exactly
+ * the coordinates of call 17514758. The receiver in `projected-shadow-view.ts` computes the same per fragment.
+ */
+export const shadowTexCoord = (x: number, z: number, radius: number) =>
+  [0.5 + (0.5 * x) / radius, 0.5 + (0.5 * z) / radius] as const;
 
 /** The grey of the generic disk at a texel (`generateGenericShadowBitmap`, `shadow.cc:75-90`), 0 to 255. */
 export const genericShadowTexel = (
@@ -422,6 +437,30 @@ export const genericShadowTexel = (
   return distance > 0.99 ? 0 : Math.trunc(180 - 180 * distance);
 };
 
-/** One blurred texel from the sums of the 3 by 3 bits (`bitTo8Bit_3`: corners 3, sides 4, centre 4, `>> 5`), 0 to 255. */
+/**
+ * The luminance of a set bit in the bitmap: `bitTable` at `bin:0x78c1e0` holds `0x3f` where stock `bitRender.cc` holds 255, so
+ * a texel never exceeds 63 (the uploaded bitmap of `snow-pink`, call 17514741, has maximum 63: a fully covered shadow
+ * darkens a quarter, not all the way).
+ */
+export const SHADOW_BIT_LEVEL = 63;
+
+/** The 3 by 3 kernel of `bitTo8Bit_3`'s Windows path (`bitRender.cc`, tables A, B, C, E): corners 17, sides 34, centre 51 of 255. */
+export const BLUR_KERNEL = {
+  centre: 51,
+  corner: 17,
+  side: 34,
+  total: 255
+} as const;
+
+/**
+ * One blurred texel from the counts of set bits among the corners, the sides and the centre of the 3 by 3 neighbourhood,
+ * 0 to {@link SHADOW_BIT_LEVEL}: a straight edge gives 16, 46 and 63 as the captured bitmap's edges do.
+ */
 export const blurredTexel = (corners: number, sides: number, centre: number) =>
-  ((corners * 3 + sides * 4 + centre * 4) * 255) >> 5;
+  Math.floor(
+    ((corners * BLUR_KERNEL.corner +
+      sides * BLUR_KERNEL.side +
+      centre * BLUR_KERNEL.centre) *
+      SHADOW_BIT_LEVEL) /
+      BLUR_KERNEL.total
+  );

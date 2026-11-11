@@ -16,9 +16,11 @@ import {
   type PrepareInput,
   prepareShadow,
   readShapeBounds,
+  SHADOW_BIT_LEVEL,
   shadowCentreInto,
   shadowDepthValue,
   shadowRadiusOf,
+  shadowTexCoord,
   SHAPE_BOUNDS,
   shapeBoundsOf
 } from './projected-shadow.ts';
@@ -183,10 +185,42 @@ describe('Shadow::prepare (T-216)', () => {
 });
 
 describe('shadow values (T-216)', () => {
-  test('the vertex value runs from 1 at the shape to 0 at the end of the volume', () => {
-    expect(shadowDepthValue(0, 17.32)).toBe(1);
-    expect(shadowDepthValue(17.32, 17.32)).toBeCloseTo(0, 9);
-    expect(shadowDepthValue(8.66, 17.32)).toBeCloseTo(0.5, 9);
+  test('the vertex value is the capture`s 1.3 - y / length, clamped (call 17514759 colours at call 17514760 depths)', () => {
+    const length = 17.320_508;
+
+    // Light-space y of the captured vertices and the colour each got.
+    for (const [depth, colour] of [
+      [6.740_2, 0.910_9],
+      [9.386_1, 0.758_1],
+      [10.488_2, 0.694_5],
+      [14.997_1, 0.434_2],
+      [13.422_3, 0.525_1],
+      [5.051_1, 1],
+      [0, 1]
+    ] as const) {
+      expect(shadowDepthValue(depth, length)).toBeCloseTo(colour, 3);
+    }
+
+    expect(shadowDepthValue(length, length)).toBeCloseTo(0.3, 9);
+    expect(shadowDepthValue(30, length)).toBe(0);
+  });
+
+  test('texture coordinates are 0.5 + 0.5 x / r of the captured light-space vertices (calls 17514760 and 17514758)', () => {
+    // [x, y, z] of the vertex, then the (s, t) the original gave it.
+    for (const [x, z, s, t] of [
+      [-1.732, -1.138, 0, 0.171],
+      [-1.732, -0.527, 0, 0.348],
+      [1.732, -0.376, 1, 0.392],
+      [-1.732, 0.346, 0, 0.6],
+      [1.732, 0.061, 1, 0.518],
+      [1.679, 1.732, 0.985, 1]
+    ] as const) {
+      const [u, v] = shadowTexCoord(x, z, 1.732_050_8);
+
+      // The vertices are printed to three decimals, so the match is to two.
+      expect(u).toBeCloseTo(s, 2);
+      expect(v).toBeCloseTo(t, 2);
+    }
   });
 
   test('the generic disk is 180 at its centre and 0 outside 0.99 of its radius', () => {
@@ -196,11 +230,15 @@ describe('shadow values (T-216)', () => {
     expect(genericShadowTexel(17, 16)).toBe(179);
   });
 
-  test('the blur keeps a fully covered neighbourhood at 255', () => {
-    expect(blurredTexel(4, 4, 1)).toBe(255);
+  test('a set bit is worth 63 and the Windows kernel leaves the captured bitmap`s edge values', () => {
+    expect(SHADOW_BIT_LEVEL).toBe(63);
+    // Full coverage (4 corners, 4 sides, centre) is the peak 63 of the uploaded bitmap; nothing is covered at 0.
+    expect(blurredTexel(4, 4, 1)).toBe(63);
     expect(blurredTexel(0, 0, 0)).toBe(0);
-    // A lone bit at the centre: 4 * 255 >> 5.
-    expect(blurredTexel(0, 0, 1)).toBe(31);
+    // A straight vertical edge: the pixel just outside, on, and just inside it. The captured bitmap holds 16, 46 and 63.
+    expect(blurredTexel(2, 1, 0)).toBe(16);
+    expect(blurredTexel(2, 3, 1)).toBe(46);
+    expect(blurredTexel(4, 4, 1)).toBe(63);
   });
 
   test('the bot`s box radius is half the bounds` diagonal', () => {
