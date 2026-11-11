@@ -38,19 +38,19 @@ cache, none of which exists yet (T-229).
 
 Shared (one worker at a time on the tooling crates):
 
-| Task                                             | What                                                                                                                             | Maps                                  |
-| ------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------- |
-| [T-224](T-224-content-pipeline-every-mission.md) | `content-import`, `asset-pack`, `sim-derive`, dev routes and the environment reader take every mission stem with no per-map code | all                                   |
-| [T-225](T-225-particle-emitter-nodes.md)         | `ParticleEmitterNode` world emitters from `chimneyfire.cs` datablocks                                                            | world_2, 3, 4, 5, swamp, metalworld_2 |
-| [T-226](T-226-water-blocks-liquid-types.md)      | Several water blocks per map; liquid looks (lava, acid), `UseDepthMask 0`, `surfaceOpacity`, `specularMaskTex`                   | Islands, world_3, 4, 5                |
-| [T-227](T-227-fluid-accept-mask.md)              | The water block's fluid accept mask and `removeWetEdges` in the sim                                                              | world_4 (all water maps)              |
-| [T-012](T-012-dif-to-gltf.md)                    | DIF v44 to glTF (resume trigger met)                                                                                             | metalworld_2, deadcolony, world_2     |
-| [T-228](T-228-interior-collision-sim.md)         | Interior collision in the sim                                                                                                    | metalworld_2, deadcolony, world_2     |
-| [T-229](T-229-terrain-lightmaps-every-map.md)    | Each map's `.ml` lighting cache from the original, decoded byte-exact                                                            | all eight                             |
-| [T-230](T-230-fx-shape-replicator.md)            | `fxShapeReplicator` placement, drawing and collision                                                                             | deadcolony                            |
-| [T-231](T-231-sky-cloud-layers-flare-blend.md)   | Sky cloud layers, bottom face and no bans; flare `BlendMode 2`                                                                   | deadcolony, world_2                   |
-| [T-203](T-203-classic-lightning.md)              | Lightning                                                                                                                        | swamp, deadcolony                     |
-| [T-204](T-204-classic-fog-volumes.md)            | Live fog volumes, volumes 2 and 3 too                                                                                            | seven maps                            |
+| Task                                                     | What                                                                                                                             | Maps                                  |
+| -------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------- |
+| [T-224](../done/T-224-content-pipeline-every-mission.md) | `content-import`, `asset-pack`, `sim-derive`, dev routes and the environment reader take every mission stem with no per-map code | all                                   |
+| [T-225](T-225-particle-emitter-nodes.md)                 | `ParticleEmitterNode` world emitters from `chimneyfire.cs` datablocks                                                            | world_2, 3, 4, 5, swamp, metalworld_2 |
+| [T-226](T-226-water-blocks-liquid-types.md)              | Several water blocks per map; liquid looks (lava, acid), `UseDepthMask 0`, `surfaceOpacity`, `specularMaskTex`                   | Islands, world_3, 4, 5                |
+| [T-227](T-227-fluid-accept-mask.md)                      | The water block's fluid accept mask and `removeWetEdges` in the sim                                                              | world_4 (all water maps)              |
+| [T-012](T-012-dif-to-gltf.md)                            | DIF v44 to glTF (resume trigger met)                                                                                             | metalworld_2, deadcolony, world_2     |
+| [T-228](T-228-interior-collision-sim.md)                 | Interior collision in the sim                                                                                                    | metalworld_2, deadcolony, world_2     |
+| [T-229](T-229-terrain-lightmaps-every-map.md)            | Each map's `.ml` lighting cache from the original, decoded byte-exact                                                            | all eight                             |
+| [T-230](T-230-fx-shape-replicator.md)                    | `fxShapeReplicator` placement, drawing and collision                                                                             | deadcolony                            |
+| [T-231](T-231-sky-cloud-layers-flare-blend.md)           | Sky cloud layers, bottom face and no bans; flare `BlendMode 2`                                                                   | deadcolony, world_2                   |
+| [T-203](T-203-classic-lightning.md)                      | Lightning                                                                                                                        | swamp, deadcolony                     |
+| [T-204](T-204-classic-fog-volumes.md)                    | Live fog volumes, volumes 2 and 3 too                                                                                            | seven maps                            |
 
 Per map, in order of how few new features each needs (one or two maps at a time, owner 2026-11-11):
 
@@ -87,5 +87,7 @@ Per map, in order of how few new features each needs (one or two maps at a time,
 
 - 2026-11-11: may the orchestrator launch the original under Proton (`flock work/.proton.lock`) to load each of the eight
   missions once, for the `.ml` lightmap caches (T-229) and synced frames (T-211 style)?
+  **Answer (owner, 2026-11-11):** yes, all eight maps: one launch per map, muted, under `work/.proton.lock`, keeping the
+  `.ml` cache and taking the synced frame snapshots in the same run, as each map's turn comes.
 
 ## Attempt log
