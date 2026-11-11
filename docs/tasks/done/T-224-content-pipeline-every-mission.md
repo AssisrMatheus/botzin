@@ -68,7 +68,7 @@ importer reads, the dev routes, the environment reader's assumptions, and the bo
   - `sim-derive derive --map <stem>` PASS on the nine; `terrain.ter` and `shapes.blob` of `world_1` and `iceland` have the same SHA-256 as before; `content.json` and
     the manifest differ because the pack grew (they hold its hash).
   - `maps.world_1` and `maps.iceland` equal the old values; their `environments.*.objects` and `track` equal, `datablocks` extended at the end.
-  - Rust and TypeScript tests pass under `pnpm test` (42 tasks); `pnpm lint` passes in every workspace, but its root docs lint fails on `docs/tasks/open/T-227-fluid-accept-mask.md:21`
+  - Rust and TypeScript tests pass under `pnpm test` (42 tasks); `pnpm lint` passes in every workspace, but its root docs lint fails on `docs/tasks/done/T-227-fluid-accept-mask.md:21`
     (another worker's file, label reference `~`).
 - **Learned:** [`research/content-pipeline-every-mission.md`](../../research/content-pipeline-every-mission.md). Open for the map tasks: movie JSON per map (`asset-headers movie`), sim handling of
   `Islands`' empty damage type, `metalworld_2` still refused by `readSky` (T-204).

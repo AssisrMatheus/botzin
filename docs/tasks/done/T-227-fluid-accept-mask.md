@@ -53,3 +53,5 @@ water edges act where the original's do. Parent: [T-223](T-223-all-missions.md);
   fold `82d5bb6b8229c6b1`; world_1 first `860a3536e5afb5a2`, last `da22524d2bf13bdb`, fold `f8444e9d30202130`. Identical before and after.
 - `sim-derive derive` and `fixtures` (in-process peers, 600 ticks) run for `world_1` and `iceland`, `validator check --native` on `peer0.replay` (`work/t-227/`).
 - `world_4` test now uses the content and `TerrainWorld::from_content`, still `#[ignore]` (reads `work/`); it also checks `update_container` in the crater (Lava) and on a `spawnpoint_9` sphere (dry).
+
+- Oracle: PASS (mask from the decompiled code, live sim uses it, world_1 and iceland hashes unchanged, completion line green, replays VALID).
