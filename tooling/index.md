@@ -374,6 +374,7 @@ function that holds it (no value text is typed into the tool); `registerItem` ro
 the tick (`bin:0x72132c`, `0x721020`) and gravity (`bin:0x7228a8`) are read from the executable's sections. Three things
 are declared, not read: the MVP selection (`Bot01Shape`, `AssaultRifle`, `SingleCannon`, `world_1`), a field the source
 leaves out (it takes the engine's default), and `HYPOTHESIS` constants naming their task (`assumedCoverage`, T-038).
+Schema v5 (T-221) adds, per map, `environments.<map>.track` (`MissionInfo.track`) and the `AudioProfile` datablocks the `AudioEmitter`s name (`base/server/audioProfiles.cs`), so the port plays each mission's own music and emitters from the pack.
 `generate` writes the pack (default: the fixture; `--out` is refused outside `work/` unless it is the fixture, INV-ORIGINALS-002),
 then run `pnpm format`. `check` compares generated and committed JSON by value and lists every difference; `facts` prints one line per
 value with its `script:<path>:<line>`, `bin:0x<address>` or declared-constant origin. The last line is `PASS` or `FAIL`; exit code 1 on

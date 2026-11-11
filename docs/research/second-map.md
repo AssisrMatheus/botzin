@@ -352,3 +352,20 @@ in the content pack the sim already reads (`maps.<id>`), extended with the rende
 8. **T-189h frame comparison** at 95% against the capture of the original.
 
 Order: a, c in parallel; then b, d, e; f when the `.ml` exists; g, h last. DIF/T-012 is not on the path.
+
+## Mission audio from data (T-221)
+
+- The music track and the `AudioEmitter` objects come from the content pack for every map, not from
+  `apps/game/src/audio/ambient-table.ts` (kept as the cited reference of what `world_1` plays; its test
+  `mission-audio.test.ts` pins the pack-read values to it).
+- Schema v5: `environments.<map>.track` is `MissionInfo.track` (`iceland.mis:7`, `world_1.mis:7`: both
+  `base/data/sound/bgm/world_1.ogg`); `environments.<map>.datablocks` also holds the `AudioProfile`s the emitters name
+  (`script:base/server/audioProfiles.cs:77-96,138-143`). `apps/game/src/audio/mission-audio.ts` turns them into the
+  sound player's input; `type` 1/2 is the music/sim channel (`base/client/audioProfiles.cs:1-2`).
+- iceland has 7 emitters (`iceland.mis:519`, `:543`, `:567`, `:591`, `:615`, `:678`, `:709`): `SND_BG` (SFX_WindLow, 2D,
+  0.05), three `SND_Wind` (SFX_Wind, 3D, 0.3, ref 3, max 100), `SND_Water` (SFX_River, 3D, 0.5, ref 3, max 50) and two
+  `SND_OUTDOOR` (SFX_Outdoor, 3D, 0.5, ref 25, max 50). All four profile files are the ones world_1 already packs, so the
+  pack and the dev route need no new sound.
+- The bots' water sounds (`createWaterVolume`) still exist for `world_1` only (T-187); iceland's water block is not wired
+  to them yet.
+- Browser check: `bun run e2e/run.ts --mode mission-audio` (`e2e/mission-audio.ts`), muted, reads the Web Audio graph.

@@ -42,7 +42,7 @@ export type AudioCheck = {
 
 const BOOT_TIMEOUT_MS = 60_000;
 const POLL_MS = 150;
-const READY =
+export const READY =
   "window.botzin?.match !== undefined && document.querySelector('[data-testid=hud-status]')?.textContent === 'ready'";
 const FRAMEWORK_BANNER =
   /\[vite\] (connecting|connected)|Download the React DevTools/;
@@ -50,9 +50,9 @@ const SCRIPTS = fileURLToPath(
   new URL('../../../work/scripts/decompiled/base/', import.meta.url)
 );
 /** The original's `$pref::Audio::channelVolume1` (music), `base/client/defaults.cs:52`. */
-const MUSIC_CHANNEL_VOLUME = 0.6;
+export const MUSIC_CHANNEL_VOLUME = 0.6;
 /** `schedule("3000", "0", "playMusic", $MusicTrack)`, `base/client/mission.cs:19`. */
-const MUSIC_DELAY_S = 3;
+export const MUSIC_DELAY_S = 3;
 /** Ticks the match is stepped before the run gives up on seeing a clock warning (one 32 ms tick each). */
 const MAX_TICKS = 12_000;
 /** Ticks `W` is held for the footsteps (3.2 s of running, about 18 m). */
@@ -79,38 +79,13 @@ const EXPECTED = {
   }
 } as const;
 
-/** One `AudioEmitter` read from the mission file. */
-type Emitter = {
-  file: string;
-  is3D: boolean;
-  isLooping: boolean;
-  maxDistance: number;
-  name: string;
-  position: number[];
-  referenceDistance: number;
-  volume: number;
-};
-type Fingerprint = {
+export type Fingerprint = {
   channels: number;
   length: number;
   rate: number;
   sum: number;
 };
-type Run = {
-  expected: Record<string, Fingerprint>;
-  expectedFiles: Record<string, Fingerprint>;
-  /** Where each bot was, in Torque coordinates, on every tick its action thread was a foot-trigger sequence. */
-  runners: number[][];
-  seen: Seen[];
-  starts: Start[];
-};
-type Seen = {
-  at: null | number[];
-  botPosition: null | number[];
-  id: number;
-  kind: string;
-};
-type Start = Fingerprint & {
+export type Start = Fingerprint & {
   at: number;
   gain: number;
   graph: {
@@ -127,13 +102,38 @@ type Start = Fingerprint & {
   loop: boolean;
   now: number;
 };
+/** One `AudioEmitter` read from the mission file. */
+type Emitter = {
+  file: string;
+  is3D: boolean;
+  isLooping: boolean;
+  maxDistance: number;
+  name: string;
+  position: number[];
+  referenceDistance: number;
+  volume: number;
+};
+type Run = {
+  expected: Record<string, Fingerprint>;
+  expectedFiles: Record<string, Fingerprint>;
+  /** Where each bot was, in Torque coordinates, on every tick its action thread was a foot-trigger sequence. */
+  runners: number[][];
+  seen: Seen[];
+  starts: Start[];
+};
+type Seen = {
+  at: null | number[];
+  botPosition: null | number[];
+  id: number;
+  kind: string;
+};
 
 /** The value of `key = "..."` in one object's text. */
 const field = (block: string, key: string) =>
   new RegExp(`^\\s*${key} = "([^"]*)";`, 'mu').exec(block)?.[1];
 
 /** Reads the mission's emitters and music track, and each profile's file, from the original's scripts. */
-const readMission = async (mission: string) => {
+export const readMission = async (mission: string) => {
   const text = await Bun.file(`${SCRIPTS}data/missions/${mission}.mis`).text();
   const profiles = await Bun.file(`${SCRIPTS}server/audioProfiles.cs`).text();
   const files = new Map(
@@ -168,7 +168,7 @@ const readMission = async (mission: string) => {
 };
 
 /** The page code that fingerprints a decoded buffer: shape and a position-weighted sum of its first samples. */
-const FINGERPRINT = `(buffer) => {
+export const FINGERPRINT = `(buffer) => {
   const data = buffer.getChannelData(0);
   let sum = 0;
   for (let i = 0; i < Math.min(data.length, 8192); i += 1) sum += data[i] * ((i % 97) + 1);
@@ -179,7 +179,7 @@ const FINGERPRINT = `(buffer) => {
 }`;
 
 /** The spy: records every `start()` with the nodes downstream of the source (patched before any node exists). */
-const INSTALL_SPY = `(() => {
+export const INSTALL_SPY = `(() => {
   const fingerprint = ${FINGERPRINT};
   const edges = new Map();
   const connect = AudioNode.prototype.connect;
@@ -220,7 +220,11 @@ const INSTALL_SPY = `(() => {
 })()`;
 
 /** Polls a page expression until it is truthy. */
-const waitFor = async (browser: Browser, expression: string, what: string) => {
+export const waitFor = async (
+  browser: Browser,
+  expression: string,
+  what: string
+) => {
   const deadline = Date.now() + BOOT_TIMEOUT_MS;
 
   while (Date.now() < deadline) {
@@ -235,7 +239,7 @@ const waitFor = async (browser: Browser, expression: string, what: string) => {
 };
 
 /** Whether two numbers agree to a tolerance of float32 round-off. */
-const near = (a: number, b: number) => Math.abs(a - b) < 1e-3;
+export const near = (a: number, b: number) => Math.abs(a - b) < 1e-3;
 
 /** All the audio checks. */
 export const audioChecks = async (browser: Browser, url: string) => {

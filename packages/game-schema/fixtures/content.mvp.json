@@ -64,6 +64,47 @@
             "useTrueBillboards": "0"
           },
           "name": "HeavyRain"
+        },
+        {
+          "children": [],
+          "class": "AudioProfile",
+          "fields": {
+            "description": "AudioLooping2D",
+            "fileName": "~/data/sound/levels/lowwind_loop.ogg",
+            "preload": "0"
+          },
+          "name": "SFX_WindLow"
+        },
+        {
+          "children": [],
+          "class": "AudioProfile",
+          "fields": {
+            "description": "AudioClosestLooping3d",
+            "fileName": "~/data/sound/levels/wind_loop.ogg",
+            "preload": "0"
+          },
+          "name": "SFX_Wind"
+        },
+        {
+          "children": [],
+          "class": "AudioProfile",
+          "fields": {
+            "description": "AudioClosestLooping3d",
+            "fileName": "~/data/sound/levels/river_loop.ogg",
+            "preload": "0"
+          },
+          "name": "SFX_River"
+        },
+        {
+          "children": [],
+          "class": "AudioProfile",
+          "fields": {
+            "description": "AudioActorHalfLooping3d",
+            "fileName": "~/data/sound/levels/outdoor_loop.ogg",
+            "preload": "0",
+            "volume": "0.5"
+          },
+          "name": "SFX_Outdoor"
         }
       ],
       "objects": [
@@ -522,10 +563,53 @@
           },
           "name": null
         }
-      ]
+      ],
+      "track": "base/data/sound/bgm/world_1.ogg"
     },
     "world_1": {
-      "datablocks": [],
+      "datablocks": [
+        {
+          "children": [],
+          "class": "AudioProfile",
+          "fields": {
+            "description": "AudioLooping2D",
+            "fileName": "~/data/sound/levels/lowwind_loop.ogg",
+            "preload": "0"
+          },
+          "name": "SFX_WindLow"
+        },
+        {
+          "children": [],
+          "class": "AudioProfile",
+          "fields": {
+            "description": "AudioClosestLooping3d",
+            "fileName": "~/data/sound/levels/wind_loop.ogg",
+            "preload": "0"
+          },
+          "name": "SFX_Wind"
+        },
+        {
+          "children": [],
+          "class": "AudioProfile",
+          "fields": {
+            "description": "AudioClosestLooping3d",
+            "fileName": "~/data/sound/levels/river_loop.ogg",
+            "preload": "0"
+          },
+          "name": "SFX_River"
+        },
+        {
+          "children": [],
+          "class": "AudioProfile",
+          "fields": {
+            "description": "AudioActorHalfLooping3d",
+            "fileName": "~/data/sound/levels/outdoor_loop.ogg",
+            "preload": "0",
+            "volume": "0.5"
+          },
+          "name": "SFX_Outdoor"
+        }
+      ],
       "objects": [
         {
           "children": [],
@@ -1046,7 +1130,8 @@
           },
           "name": null
         }
-      ]
+      ],
+      "track": "base/data/sound/bgm/world_1.ogg"
     }
   },
   "fieldItems": {
@@ -1763,7 +1848,7 @@
       "minSpeed": 1
     }
   },
-  "schemaVersion": 4,
+  "schemaVersion": 5,
   "weapons": {
     "AssaultRifle": {
       "ammo": {

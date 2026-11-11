@@ -5,13 +5,36 @@ import type {
 } from '@botzin/snapshot/types';
 
 import { describe, expect, test } from 'bun:test';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 
 import type { TickReport } from '../match/match-driver.ts';
 
 import { createWaterVolume } from '../effects/water-volume.ts';
 import { WORLD_1_WATER } from '../renderer/world-environment.ts';
 import { createMatchAudio } from './match-audio.ts';
+import { readMissionSounds } from './mission-audio.ts';
 import { DEFAULT_SHAPE_SOUNDS } from './water-sounds.ts';
+
+/** `world_1`'s sounds, read from the content pack as the match does (T-221). */
+const WORLD_1 = (() => {
+  const content: unknown = JSON.parse(
+    readFileSync(
+      join(
+        import.meta.dir,
+        '../../../../packages/game-schema/fixtures/content.mvp.json'
+      ),
+      'utf8'
+    )
+  );
+  const sounds = readMissionSounds(content, 'world_1');
+
+  if (sounds instanceof Error) {
+    throw sounds;
+  }
+
+  return sounds;
+})();
 
 type Param = { value: number };
 type Started = {
@@ -423,7 +446,7 @@ describe('createMatchAudio', () => {
 
   test('world_1 starts its 8 ambient emitters at once: a 2D SND_BG and 7 looping 3D ones at the mission positions with their own volumes and distances', async () => {
     const { audio, fake, fetched, settle, target } = setup({
-      mission: 'world_1'
+      mission: WORLD_1
     });
 
     target.dispatchEvent(new Event('keydown'));
@@ -452,7 +475,7 @@ describe('createMatchAudio', () => {
   });
 
   test('a listener inside an emitter maximum distance hears it at the emitter volume; each tick silences or restores it', async () => {
-    const { audio, fake, settle, target } = setup({ mission: 'world_1' });
+    const { audio, fake, settle, target } = setup({ mission: WORLD_1 });
 
     audio.handleTick(report([], 1, [bot(1, [98.535, -319.468, 101.53])]));
     target.dispatchEvent(new Event('keydown'));
@@ -477,7 +500,7 @@ describe('createMatchAudio', () => {
   test('the mission track starts 3 s after the player is created, as a looping 2D sound on the music channel (volume 0.6)', async () => {
     let clock = 1000;
     const { audio, fake, fetched, settle, target } = setup({
-      mission: 'world_1',
+      mission: WORLD_1,
       /** Test double: now. */
       now: () => clock
     });

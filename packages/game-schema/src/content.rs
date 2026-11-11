@@ -582,8 +582,12 @@ pub struct MapEnvironment {
     /// The mission's renderer and audio objects in file order, including `MissionArea` for its texture, plus `Sky`,
     /// `Sun`, `fxSunLight`, `WaterBlock`, `fxFoliageReplicator`, `Precipitation`, `Movie`, `StaticShape` and `AudioEmitter`.
     pub objects: Vec<MissionObject>,
-    /// The datablocks the objects' `dataBlock` fields name and the shell draws from (`PrecipitationData`).
+    /// The datablocks the objects name and the shell draws from: the `PrecipitationData` of a `Precipitation`'s
+    /// `dataBlock`, and the `AudioProfile` of an `AudioEmitter`'s `profile` (schema v5, T-221).
     pub datablocks: Vec<MissionObject>,
+    /// The music track: `MissionInfo.track`, a path as written (`base/data/sound/bgm/world_1.ogg`); the client
+    /// copies it to `$MusicTrack` (`base/client/missionDownload.cs:42`). Schema v5 (T-221).
+    pub track: String,
 }
 
 /// One mission object or datablock with its fields as written.

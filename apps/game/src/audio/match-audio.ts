@@ -15,9 +15,9 @@ import { createLogger } from '@botzin/log/logger';
 
 import type { WaterVolume } from '../effects/water-volume.ts';
 import type { TickReport } from '../match/match-driver.ts';
-import type { MissionName } from './ambient-table.ts';
 import type { Cue, Description } from './audio-table.ts';
 import type { Listener } from './listener.ts';
+import type { MissionSounds } from './mission-audio.ts';
 import type {
   LoopSlot,
   PlayerSoundSlots,
@@ -25,10 +25,7 @@ import type {
   WaterSoundSink
 } from './water-sounds.ts';
 
-import { createWaterVolume } from '../effects/water-volume.ts';
 import { toScene } from '../match/interpolation.ts';
-import { WORLD_1_WATER } from '../renderer/world-environment.ts';
-import { EMITTER_PROFILES, MISSIONS } from './ambient-table.ts';
 import {
   CHANNEL_VOLUME,
   cuesFor,
@@ -85,25 +82,25 @@ export const createMatchAudio = ({
   baseUrl = SOUND_BASE,
   createContext = () => new AudioContext(),
   fetchSound = fetchBytes,
-  mission = 'world_1',
+  mission = null,
   now = () => performance.now(),
   shapeSounds,
   target = globalThis,
-  water = mission === 'world_1' ? createWaterVolume(WORLD_1_WATER) : null
+  water = null
 }: {
   readonly baseUrl?: string;
   /** The AudioContext factory; the browser's by default. */
   readonly createContext?: () => AudioContext;
   readonly fetchSound?: FetchBytes;
-  /** The mission whose emitters and music play; `null` for none. */
-  readonly mission?: MissionName | null;
+  /** The mission's emitters and music, read from the content pack (`mission-audio.ts`); `null` for none. */
+  readonly mission?: MissionSounds | null;
   /** A millisecond clock, for the music's 3 s delay. */
   readonly now?: () => number;
   /** The bot datablocks' sound slots (`water-sounds.ts` `SHAPE_SOUNDS` by default). */
   readonly shapeSounds?: Readonly<Record<string, PlayerSoundSlots>>;
   /** Where the unlocking gestures are heard. */
   readonly target?: EventTarget;
-  /** The mission's water block for the bots' water sounds (T-187); `world_1`'s river by default, `null` for none. */
+  /** The mission's water block for the bots' water sounds (T-187); `null` (none) by default. */
   readonly water?: null | WaterVolume;
 } = {}) => {
   const buffers = new Map<string, Promise<AudioBuffer | Error>>();
@@ -121,7 +118,7 @@ export const createMatchAudio = ({
   const botLoops = new Map<string, { stopped: boolean }>();
   /** The bots of the latest snapshot, for the loops that follow them. */
   const seen = new Map<number, EntityView>();
-  const missionAudio = mission === null ? undefined : MISSIONS[mission];
+  const missionAudio = mission ?? undefined;
   /** The 3D emitters' gain nodes, for the per-tick silencing beyond the maximum distance. */
   const loops: {
     readonly gain: GainNode;
@@ -371,13 +368,11 @@ export const createMatchAudio = ({
     }
 
     for (const emitter of missionAudio.emitters) {
-      playFile(
-        audio,
-        EMITTER_PROFILES[emitter.profile].file,
-        emitter.description,
-        0,
-        emitter.position
-      );
+      playFile(audio, emitter.file, emitter.description, 0, emitter.position);
+    }
+
+    if (missionAudio.music === undefined) {
+      return;
     }
 
     const { delayMs, description, file } = missionAudio.music;

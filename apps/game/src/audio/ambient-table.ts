@@ -50,7 +50,7 @@ export type Music = {
 };
 
 /** `AudioMusic` (`script:base/client/audioProfiles.cs:25-30`): looping, streamed, 2D, on `$MusicAudioType` (1, the `music` channel). */
-const AUDIO_MUSIC = {
+export const AUDIO_MUSIC = {
   channel: 'music',
   cite: 'script:base/client/audioProfiles.cs:1,25-30 (volume 1, isLooping 1, is3D 0, type $MusicAudioType = 1)',
   isLooping: true,

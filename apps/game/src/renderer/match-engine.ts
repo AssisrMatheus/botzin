@@ -37,8 +37,8 @@ import type { InputSource, TickReport } from '../match/match-driver.ts';
 import type { GameBus } from '../shell/game-bus.ts';
 import type { createToneGrade } from './features/tone-grade.ts';
 
-import { type MissionName, MISSIONS } from '../audio/ambient-table.ts';
 import { createMatchAudio } from '../audio/match-audio.ts';
+import { readMissionSounds } from '../audio/mission-audio.ts';
 import { DEBUG_BUILD } from '../debug/debug-build.ts';
 import { ADDITIVE_LAYER } from '../effects/additive-pass.ts';
 import { createFootprints, DECAL_TEXTURES } from '../effects/footprints.ts';
@@ -47,6 +47,7 @@ import {
   loadSingleCannonEffects,
   type SingleCannonEffects
 } from '../effects/singlecannon-effects.ts';
+import { createWaterVolume } from '../effects/water-volume.ts';
 import {
   type CameraMode,
   type CameraPose,
@@ -162,6 +163,7 @@ import { createUnderwaterSync } from './underwater-filter.ts';
 import { animationSeconds } from './water-clock.ts';
 import { createWebGpuRenderer } from './webgpu.ts';
 import { createWindArrow, type WindArrow } from './wind-arrow.ts';
+import { WORLD_1_WATER } from './world-environment.ts';
 import { markFogOrigin } from './world-fog-shapes.ts';
 import { fogFactorOf } from './world-fog.ts';
 import { createWorldLabels } from './world-labels.ts';
@@ -1130,10 +1132,18 @@ export const createMatchEngine = async ({
   }[] = [];
 
   /** The match's sound (T-079): starts the sounds of the snapshot's events; the dev route serves the files. */
-  // The mission's emitters and music: recorded for world_1 only (`audio/ambient-table.ts`); another map plays the
-  // match sounds without them until its emitters are recorded (T-187).
+  // The mission's emitters and music come from its own data (`environments.<map>`, T-221), for every map.
+  const missionSounds = readMissionSounds(content, map);
+
+  if (missionSounds instanceof Error) {
+    // A mission whose sound data cannot be read plays silently (owner, 2026-11-11); the match still starts.
+    log.warn('mission sounds unreadable', { message: missionSounds.message });
+  }
+
   const sound = createMatchAudio({
-    mission: Object.hasOwn(MISSIONS, map) ? (map as MissionName) : null
+    mission: missionSounds instanceof Error ? null : missionSounds,
+    // The bots' water sounds know only `world_1`'s river today (T-187); another map plays without them.
+    water: map === 'world_1' ? createWaterVolume(WORLD_1_WATER) : null
   });
 
   // The blimp's engine loop: the movie's `PlayAudio(0, SFX_Dirigible)` key (tick 4 of `dirigible2.mv`, tick 1 of

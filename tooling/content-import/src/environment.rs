@@ -26,6 +26,8 @@ const SIMULATION_CLASSES: [&str; 6] = [
 ];
 /// The script that holds the datablocks of the environment objects.
 const DATABLOCKS: &str = "base/server/environment.cs";
+/// The script that holds the `AudioProfile`s an `AudioEmitter` names.
+const AUDIO_PROFILES: &str = "base/server/audioProfiles.cs";
 
 /// Reads the environment of the mission `stem`.
 ///
@@ -60,9 +62,31 @@ pub fn environment(imp: &mut Importer<'_>, stem: &str) -> Result<MapEnvironment,
         datablocks.push(object(imp, &at, datablock));
         named.push(name.value);
     }
+    // The `AudioProfile`s the emitters name (`script:base/server/audioProfiles.cs`): only the file is read, since an
+    // emitter's own fields are its description (`useProfileDescription = 0`).
+    let profiles = Datablocks::new(parse(AUDIO_PROFILES, imp.sources.text(AUDIO_PROFILES)?)?);
+    for block in found.iter().filter(|b| b.class == "AudioEmitter") {
+        let name = block.text("profile")?;
+        if named.iter().any(|n| n.eq_ignore_ascii_case(&name.value)) {
+            continue;
+        }
+        let datablock = profiles.find("AudioProfile", &name.value)?;
+        let at = format!("{base}/datablocks/{}", datablocks.len());
+        datablocks.push(object(imp, &at, datablock));
+        named.push(name.value);
+    }
+    // `MissionInfo.track`: the mission list entry's `track` is the same text (`base/missionList.cs`).
+    let info = mission
+        .iter()
+        .flat_map(Block::descendants)
+        .find(|b| b.name.as_deref() == Some("MissionInfo"))
+        .ok_or_else(|| ImportError::Inconsistent(format!("{path} has no MissionInfo")))?;
+    let track = info.text("track")?;
+    imp.record_line(&format!("{base}/track"), &track.path, track.line);
     Ok(MapEnvironment {
         objects,
         datablocks,
+        track: track.value,
     })
 }
 

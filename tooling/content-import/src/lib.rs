@@ -39,7 +39,7 @@ use script::{Cursor, Found};
 pub use sources::Sources;
 
 /// Version of the content schema these values are written for (v2 added `maps.*.statics`, v3 `maps.*.terrain`, v4 `environments`).
-pub const SCHEMA_VERSION: u32 = 4;
+pub const SCHEMA_VERSION: u32 = 5;
 /// Identifies this content pack; a match state names the pack it runs against.
 pub const CONTENT_VERSION: &str = "mvp-1";
 /// Bots in the MVP pack, by original datablock name (`research/game-rules.md`, "MVP content").

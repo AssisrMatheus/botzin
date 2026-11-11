@@ -175,10 +175,10 @@ fn world_1_map_is_unchanged_by_the_second_map() {
     assert_eq!(content.environments.len(), content.maps.len());
 }
 
-/// The committed fixture is a valid content pack of the current schema version (4).
+/// The committed fixture is a valid content pack of the current schema version (5).
 #[test]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
-fn the_committed_fixture_is_schema_v4() {
+fn the_committed_fixture_is_schema_v5() {
     let content: ContentPack = serde_json::from_str(FIXTURE).unwrap();
     assert_eq!(content.schema_version, crate::SCHEMA_VERSION);
     assert_eq!(validate_content(&content), Ok(()));

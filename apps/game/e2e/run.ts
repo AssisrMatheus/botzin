@@ -64,6 +64,7 @@ import {
 } from './levers.ts';
 import { matchChecks } from './match.ts';
 import { materialChecks } from './materials.ts';
+import { missionAudioChecks } from './mission-audio.ts';
 import { mvpSteps } from './mvp.ts';
 import { netChecks } from './net.ts';
 import { jobsFromArguments, runJobs } from './pool.ts';
@@ -99,7 +100,8 @@ const DEV_ONLY = [
   'effects',
   'difficulty',
   'scenario',
-  'allocation'
+  'allocation',
+  'mission-audio'
 ];
 const BOOT_TIMEOUT_MS = 60_000;
 const POLL_MS = 150;
@@ -904,6 +906,8 @@ const groups = (): Group[] => {
     ),
     // T-079: the match's sounds against a Web Audio spy.
     ...dev('audio', audioChecks),
+    // T-221: the second map's own music and emitters, read from its mission data.
+    ...dev('mission-audio', missionAudioChecks),
     // T-150: SingleCannon's projectile, explosion, debris and pools.
     ...dev('effects', effectsChecks, { weight: 60 }),
     // T-156: the three rooms' trajectory ceilings and the aid.
