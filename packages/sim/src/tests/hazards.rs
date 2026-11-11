@@ -427,7 +427,7 @@ fn a_bot_above_the_kill_volume_is_covered_by_less_than_a_tenth() {
     sizes.push([0.935, 0.656, 1.532]);
     for size in sizes {
         let rest = WorldBox::player([0.0, -300.0, KILL_TOP + 0.001], size);
-        let coverage = water_coverage(&block, &rest).expect("in the water rectangle");
+        let coverage = water_coverage(&block, None, &rest).expect("in the water rectangle");
 
         assert!(
             coverage < MIN_WATER_COVERAGE,
@@ -443,10 +443,11 @@ fn a_bot_above_the_kill_volume_is_covered_by_less_than_a_tenth() {
     // Fully under the surface the coverage is 1; above it, none.
     let under = WorldBox::player([0.0, -300.0, 30.0], [0.9, 0.9, 1.5]);
 
-    assert_eq!(water_coverage(&block, &under), Some(1.0));
+    assert_eq!(water_coverage(&block, None, &under), Some(1.0));
     assert_eq!(
         water_coverage(
             &block,
+            None,
             &WorldBox::player([0.0, -300.0, 50.0], [0.9, 0.9, 1.5])
         ),
         None

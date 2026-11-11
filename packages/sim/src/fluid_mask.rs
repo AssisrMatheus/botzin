@@ -49,7 +49,7 @@ const WIDE_SQUARE: f32 = 16.0;
 const HEIGHT_SCALE: f64 = 32.0;
 
 /// Why a mask could not be built.
-#[derive(Debug, Error, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Error, PartialEq, Eq)]
 pub enum FluidMaskError {
     /// The terrain height field is not 256 x 256 samples.
     #[error("terrain has {0} heights, expected 65536")]
@@ -175,6 +175,28 @@ impl FluidMask {
 
         mask.rebuild(heights, surface, params);
         Ok(mask)
+    }
+
+    /// The mask of `block` over the terrain `heights` with the block's own `waveMagnitude` and `removeWetEdges`
+    /// ([`WaterBlock`], schema v7) on a terrain of `square_size` world units per square.
+    ///
+    /// # Errors
+    ///
+    /// [`FluidMaskError`] as [`Self::build`].
+    pub fn for_block(
+        block: &WaterBlock,
+        square_size: f32,
+        heights: &[u16],
+    ) -> Result<Self, FluidMaskError> {
+        Self::build(
+            block,
+            &FluidParams {
+                wave_magnitude: block.wave_magnitude,
+                remove_wet_edges: block.remove_wet_edges,
+                square_size,
+            },
+            heights,
+        )
     }
 
     /// `fluid::RebuildMasks` (`bin:0x60a140`).

@@ -17,7 +17,8 @@ use botzin_game_schema::state::{BotState, MatchState};
 use crate::access::client;
 use crate::damage_model::WorldBox;
 use crate::error::SimError;
-use crate::hazard::point_in_water_region;
+use crate::fluid_mask::FluidMask;
+use crate::hazard::point_submerged;
 use crate::rng::{self, Stream};
 use crate::tick::Ctx;
 
@@ -97,12 +98,12 @@ fn box_empty(state: &MatchState, content: &ContentPack, position: Vec3, radius: 
 /// || %obj.liquidType $= \"Acid\")"`).
 ///
 /// `isPointSubmerged` is the surface test plus the fluid mask, not the block's box (T-083, [`crate::hazard`]):
-/// [`point_in_water_region`] is its upper bound (the mask is not recovered). `world_1`'s block is `OceanWater`, so
-/// no `world_1` spawn is refused.
-fn point_valid(map: &MapDef, point: Vec3) -> bool {
-    !map.water.iter().any(|block| {
+/// [`point_submerged`] with the block's [`FluidMask`] (T-227); a block with no mask is tested by its rectangle.
+/// `world_1`'s block is `OceanWater`, so no `world_1` spawn is refused.
+fn point_valid(map: &MapDef, masks: &[FluidMask], point: Vec3) -> bool {
+    !map.water.iter().enumerate().any(|(index, block)| {
         (block.liquid_type == "Lava" || block.liquid_type == "Acid")
-            && point_in_water_region(block, point)
+            && point_submerged(block, masks.get(index), point)
     })
 }
 
@@ -200,7 +201,7 @@ pub(crate) fn terrain_level_on(
         }
         let position = [x, y, z + offset];
 
-        if !point_valid(map, position) {
+        if !point_valid(map, ctx.world.fluid_masks(), position) {
             empty = false;
         }
         if empty {

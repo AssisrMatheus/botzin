@@ -184,7 +184,7 @@ fn update_container_follows_the_rule() {
         let depth = f32::from(tenth) * 0.1 * height;
         let bottom = water_surface_z(block) - depth;
         let shape = WorldBox::player([SPOT[0], SPOT[1], bottom], armor.bounding_box);
-        let (container, liquid) = update_container(&content.maps["world_1"], &armor, &shape);
+        let (container, liquid) = update_container(&content.maps["world_1"], &[], &armor, &shape);
         let [coverage, drag, buoyancy] =
             container_rule(&armor, block, f64::from(bottom), f64::from(height));
 
@@ -203,7 +203,7 @@ fn update_container_follows_the_rule() {
         [SPOT[0], SPOT[1], water_surface_z(block) - 10.0],
         armor.bounding_box,
     );
-    let (deep, _) = update_container(&content.maps["world_1"], &armor, &full);
+    let (deep, _) = update_container(&content.maps["world_1"], &[], &armor, &full);
 
     assert!((deep.drag - 2.4).abs() < 1.0e-6, "{deep:?}");
     assert!((deep.buoyancy - 0.1).abs() < 1.0e-6, "{deep:?}");
@@ -212,7 +212,7 @@ fn update_container_follows_the_rule() {
         [SPOT[0], SPOT[1], water_surface_z(block) - 0.09 * height],
         armor.bounding_box,
     );
-    let (light, _) = update_container(&content.maps["world_1"], &armor, &shallow);
+    let (light, _) = update_container(&content.maps["world_1"], &[], &armor, &shallow);
 
     assert_eq!(light.drag, armor.drag);
     assert_eq!(light.buoyancy, 0.0);

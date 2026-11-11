@@ -11,8 +11,13 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use botzin_game_schema::content::{ContentPack, WaterBlock};
+use botzin_sim::damage_model::WorldBox;
 use botzin_sim::fluid_mask::{FluidMask, FluidParams};
-use botzin_sim::hazard::{point_in_water_region, point_submerged, water_surface_z};
+use botzin_sim::hazard::{
+    point_in_water_region, point_submerged, update_container, water_surface_z,
+};
+use botzin_sim::terrain_world::TerrainWorld;
+use botzin_sim::world::WorldQuery;
 
 /// Result of a fallible test step.
 type Check<T> = Result<T, Box<dyn std::error::Error>>;
@@ -32,6 +37,8 @@ fn block(position: [f32; 3], scale: [f32; 3]) -> WaterBlock {
         liquid_type: "Lava".to_owned(),
         density: 1.0,
         viscosity: 20.0,
+        wave_magnitude: 1.0,
+        remove_wet_edges: false,
     }
 }
 
@@ -276,41 +283,38 @@ fn mission_object(text: &str, header: &str) -> Check<HashMap<String, String>> {
     Err(format!("no object {header}").into())
 }
 
-/// The mask of one `world_4` water block, from the mission file and `world_4.ter`.
-fn world_4_mask(name: &str) -> Check<(WaterBlock, FluidMask)> {
+/// The content's `world_4` and the terrain world built from it and `world_4.ter`.
+fn world_4() -> Check<(ContentPack, TerrainWorld)> {
     let pack: ContentPack = serde_json::from_str(CONTENT)?;
     let map = pack
         .maps
         .get("world_4")
         .ok_or("no world_4 in the content")?;
-    let block = map
-        .water
-        .iter()
-        .find(|block| block.name == name)
-        .ok_or("no such block")?
-        .clone();
-    let text =
-        fs::read_to_string(root().join("work/scripts/decompiled/base/data/missions/world_4.mis"))?;
-    let fields = mission_object(&text, &format!("WaterBlock({name})"))?;
-    let wave: f32 = fields
-        .get("waveMagnitude")
-        .ok_or("no waveMagnitude")?
-        .parse()?;
-    let edges = fields.get("removeWetEdges").ok_or("no removeWetEdges")? == "1";
     let ter = botzin_terrain::parse(&fs::read(
         root().join("work/assets/data/missions/world_4.ter"),
     )?)?;
-    let mask = FluidMask::build(
-        &block,
-        &FluidParams {
-            wave_magnitude: wave,
-            remove_wet_edges: edges,
-            square_size: f32::from(map.terrain.square_size),
-        },
-        &ter.heights,
-    )?;
+    let world = TerrainWorld::from_content(&ter, map)?;
 
-    Ok((block, mask))
+    Ok((pack, world))
+}
+
+/// A water block of `world_4` and its mask, as the live sim holds them.
+fn world_4_mask<'a>(
+    pack: &'a ContentPack,
+    world: &'a TerrainWorld,
+    name: &str,
+) -> Check<(&'a WaterBlock, &'a FluidMask)> {
+    let map = pack.maps.get("world_4").ok_or("no world_4")?;
+    let index = map
+        .water
+        .iter()
+        .position(|block| block.name == name)
+        .ok_or("no such block")?;
+
+    Ok((
+        map.water.get(index).ok_or("block")?,
+        world.fluid_masks().get(index).ok_or("no mask")?,
+    ))
 }
 
 #[test]
@@ -326,12 +330,22 @@ fn world_4_mask(name: &str) -> Check<(WaterBlock, FluidMask)> {
     reason = "the assertions are the test; the Result only carries setup failures"
 )]
 fn world_4_magma_2_covers_only_the_crater_and_spares_the_spawn_spheres() -> Check<()> {
-    let (block, mask) = world_4_mask("Magma_2")?;
-    let (big, big_mask) = world_4_mask("Magma_1")?;
-    let pack: ContentPack = serde_json::from_str(CONTENT)?;
+    let (pack, world) = world_4()?;
+    let (block, mask) = world_4_mask(&pack, &world, "Magma_2")?;
+    let (big, big_mask) = world_4_mask(&pack, &world, "Magma_1")?;
     let map = pack.maps.get("world_4").ok_or("no world_4")?;
+    let text =
+        fs::read_to_string(root().join("work/scripts/decompiled/base/data/missions/world_4.mis"))?;
+    let fields = mission_object(&text, "WaterBlock(Magma_2)")?;
 
-    assert!((water_surface_z(&block) - 261.504).abs() < 1e-3);
+    // The content carries the mission's two fluid fields (`world_4.mis:558`, `:573`).
+    assert_eq!(fields.get("waveMagnitude").map(String::as_str), Some("1"));
+    assert_eq!(fields.get("removeWetEdges").map(String::as_str), Some("1"));
+    assert!((block.wave_magnitude - 1.0).abs() < f32::EPSILON);
+    assert!(block.remove_wet_edges);
+    assert!(!big.remove_wet_edges, "Magma_1: removeWetEdges 0 (`:541`)");
+
+    assert!((water_surface_z(block) - 261.504).abs() < 1e-3);
     assert_eq!(mask.accepted_blocks(), 1);
     for gy in 0..16_u8 {
         for gx in 0..16_u8 {
@@ -364,17 +378,39 @@ fn world_4_magma_2_covers_only_the_crater_and_spares_the_spawn_spheres() -> Chec
                 if dx * dx + dy * dy > sphere.radius * sphere.radius {
                     continue;
                 }
-                assert!(point_in_water_region(&block, point), "inside the rectangle");
+                assert!(point_in_water_region(block, point), "inside the rectangle");
                 assert!(
-                    !point_submerged(&block, Some(&mask), point),
+                    !point_submerged(block, Some(mask), point),
                     "Magma_2 spares {point:?}"
                 );
                 assert!(
-                    !point_submerged(&big, Some(&big_mask), point),
+                    !point_submerged(big, Some(big_mask), point),
                     "Magma_1 is below {point:?}"
                 );
             }
         }
     }
+
+    // The live rule (`update_container`, which the movement tick calls with the world's masks): a bot in the crater is
+    // in lava, one on a `spawnpoint_9` sphere is not, though the rectangle holds both.
+    let armor = &pack.bots.values().next().ok_or("no bot")?.armor;
+    let size = armor.bounding_box;
+    let (crater, liquid) = update_container(
+        map,
+        world.fluid_masks(),
+        armor,
+        &WorldBox::player([30.0, -260.0, 250.0], size),
+    );
+    let (spawn, none) = update_container(
+        map,
+        world.fluid_masks(),
+        armor,
+        &WorldBox::player([20.6971, -188.13, 249.504], size),
+    );
+
+    assert_eq!(liquid, Some("Lava"));
+    assert!(crater.coverage > 0.0);
+    assert_eq!(none, None);
+    assert!(spawn.coverage.abs() < f32::EPSILON);
     Ok(())
 }

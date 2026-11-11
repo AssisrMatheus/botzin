@@ -40,6 +40,8 @@ fn lava_at(x: f32, y: f32) -> WaterBlock {
         // `script:base/data/missions/world_4.mis:524-525`, the lava blocks of the shipped missions.
         density: 1.0,
         viscosity: 20.0,
+        wave_magnitude: 1.0,
+        remove_wet_edges: false,
     }
 }
 

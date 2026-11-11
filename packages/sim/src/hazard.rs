@@ -59,15 +59,16 @@
 //!   itself never hurts; death comes from the kill volume only.
 //! - `isPointValid` refuses a spawn point only inside a `Lava` or `Acid` block
 //!   (`script:base/server/game.cs:596 "if (%obj.liquidType $= \"Lava\" || %obj.liquidType $= \"Acid\")"`); `world_1`'s
-//!   block is `OceanWater`, so [`point_in_water_region`] never refuses a `world_1` spawn.
+//!   block is `OceanWater`, so no `world_1` spawn is refused.
 //!
 //! The mask is recovered (T-227, [`crate::fluid_mask`], `docs/research/player-water.md` "The fluid accept mask"):
 //! `bin:0x60abc0` shifts by 6 (7 for a 16-unit square) because Botzin's fluid has no high-resolution mode, and its
 //! mask is built from the terrain heights, the surface plus half the wave amplitude and `removeWetEdges`.
 //! [`point_submerged`] is the engine's `isPointSubmerged` given the mask; [`point_in_water_region`] is the surface
-//! test plus the block's rectangle, the upper bound used where no mask is at hand (the content has no
-//! `waveMagnitude` or `removeWetEdges` field yet, so [`update_container`] and `isPointValid` still use it). That is
-//! enough for `world_1`: inside the mission area the kill volume covers the whole water (see [`water_coverage`]'s
+//! test plus the block's rectangle, used only for a block with no mask (a world built without terrain). The live sim
+//! builds one mask per block at load from the map's terrain ([`crate::terrain_world::TerrainWorld::from_content`],
+//! `waveMagnitude` and `removeWetEdges` from the content, schema v7) and [`update_container`], [`water_coverage`] and
+//! `isPointValid` ([`crate::spawn`]) use it. For `world_1` inside the mission area the kill volume covers the whole water (see [`water_coverage`]'s
 //! test), and a bot just above the volume's top has a coverage under 0.1, so the water physics is inert wherever a
 //! living bot can stand there. On `iceland` the surface is 1.07 above the volume's top, so a living bot can stand
 //! covered by up to 0.7 (T-191); [`update_container`] gives it the drag and buoyancy of `updateContainer` (T-198).
@@ -236,14 +237,18 @@ pub fn point_submerged(block: &WaterBlock, mask: Option<&FluidMask>, point: Vec3
 }
 
 /// `waterFind` (`bin:0x4c2b20`) for one block and a shape's world box: `None` when the point (box centre x, box
-/// centre y, box bottom z) is not in the block ([`point_in_water_region`], so an upper bound), else the coverage,
+/// centre y, box bottom z) is not in the block ([`point_submerged`]: the block's fluid mask, or its rectangle without one), else the coverage,
 /// `1` when the box top is at or below the surface and `(surface - min.z) / (max.z - min.z)` otherwise.
 #[must_use]
-pub fn water_coverage(block: &WaterBlock, shape: &WorldBox) -> Option<f32> {
+pub fn water_coverage(
+    block: &WaterBlock,
+    mask: Option<&FluidMask>,
+    shape: &WorldBox,
+) -> Option<f32> {
     let [center_x, center_y, _] = shape.center();
     let bottom = at(shape.min, 2);
 
-    if !point_in_water_region(block, [center_x, center_y, bottom]) {
+    if !point_submerged(block, mask, [center_x, center_y, bottom]) {
         return None;
     }
     let surface = water_surface_z(block);
@@ -288,13 +293,14 @@ pub struct Container {
 #[must_use]
 pub fn update_container<'a>(
     map: &'a MapDef,
+    masks: &[FluidMask],
     armor: &ArmorDef,
     shape: &WorldBox,
 ) -> (Container, Option<&'a str>) {
     let mut found = None;
 
-    for block in &map.water {
-        if let Some(coverage) = water_coverage(block, shape) {
+    for (index, block) in map.water.iter().enumerate() {
+        if let Some(coverage) = water_coverage(block, masks.get(index), shape) {
             found = Some((block, coverage));
         }
     }

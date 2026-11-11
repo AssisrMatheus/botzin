@@ -267,6 +267,11 @@ impl StaticsWorld {
 }
 
 impl WorldQuery for StaticsWorld {
+    /// The terrain's masks.
+    fn fluid_masks(&self) -> &[crate::fluid_mask::FluidMask] {
+        self.terrain.fluid_masks()
+    }
+
     /// The terrain's triangles, then the polygons of every static whose box meets the query box (T-049).
     fn collision_polygons(&self, min: Vec3, max: Vec3) -> Option<Vec<CollisionPoly>> {
         let mut polys = Vec::new();

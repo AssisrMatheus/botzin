@@ -102,6 +102,9 @@ pub enum TerrainWorldError {
     /// An empty-square run reaches past the block (`TerrainBlock::unpackEmpties: invalid entry`).
     #[error("empty-square run {0:#x} reaches past the block")]
     EmptyRun(u32),
+    /// A water block's fluid mask could not be built.
+    #[error(transparent)]
+    Fluid(#[from] crate::fluid_mask::FluidMaskError),
 }
 
 /// A segment cast's hit.
@@ -128,6 +131,9 @@ pub struct TerrainWorld {
     square_size: f32,
     /// The mission area for [`WorldQuery::inside_mission_area`].
     area: MissionArea,
+    /// The fluid accept mask of each of the map's water blocks, in mission order, built once at load from these heights
+    /// ([`WorldQuery::fluid_masks`]); empty for a world built without a map ([`Self::new`]).
+    fluid: Vec<crate::fluid_mask::FluidMask>,
 }
 
 /// A plane `n . p + d = 0` (`PlaneF`).
@@ -265,7 +271,17 @@ impl TerrainWorld {
     /// [`TerrainWorldError`] when the field is not 256 x 256, the square size is zero or an empty run is out of
     /// range.
     pub fn from_content(terrain: &Terrain, map: &MapDef) -> Result<Self, TerrainWorldError> {
-        Self::new(terrain, &TerrainPlacement::from_map(map), map.mission_area)
+        let mut world = Self::new(terrain, &TerrainPlacement::from_map(map), map.mission_area)?;
+
+        // `WaterBlock::onAdd` finds the terrain and `fluid::SetTerrainData` rebuilds the masks (stock `waterBlock.cc:432`).
+        world.fluid = map
+            .water
+            .iter()
+            .map(|block| {
+                crate::fluid_mask::FluidMask::for_block(block, world.square_size, &world.heights)
+            })
+            .collect::<Result<_, _>>()?;
+        Ok(world)
     }
 
     /// Builds the world from a parsed terrain, a placement and the map's area. Callers outside this crate use
@@ -313,6 +329,7 @@ impl TerrainWorld {
             origin: placement.origin,
             square_size: f32::from(placement.square_size),
             area,
+            fluid: Vec::new(),
         })
     }
 
@@ -585,6 +602,11 @@ impl TerrainWorld {
 }
 
 impl WorldQuery for TerrainWorld {
+    /// The masks built at load.
+    fn fluid_masks(&self) -> &[crate::fluid_mask::FluidMask] {
+        &self.fluid
+    }
+
     /// The terrain's triangles under the box (T-049), see `polys.rs`.
     fn collision_polygons(&self, min: Vec3, max: Vec3) -> Option<Vec<CollisionPoly>> {
         let mut polys = Vec::new();

@@ -481,7 +481,8 @@ fn iceland_has_ground_where_the_water_physics_acts() -> Check<()> {
 
     for (id, size) in bot_boxes(&pack) {
         let standing = WorldBox::player([x, y, ground], size);
-        let coverage = water_coverage(block, &standing).ok_or("not in the water")?;
+        let coverage = water_coverage(block, world.fluid_masks().first(), &standing)
+            .ok_or("not in the water")?;
 
         assert!(killing_volume(map, &standing).is_none(), "{id}");
         assert!(coverage >= MIN_WATER_COVERAGE, "{id}: {coverage}");
@@ -555,7 +556,12 @@ fn every_spawn_is_above_the_terrain_and_clear_of_the_water() -> Check<()> {
                         let body = WorldBox::player([x, y, z], *size);
 
                         assert!(killing_volume(map, &body).is_none(), "{} {id}", sphere.name);
-                        assert_eq!(water_coverage(block, &body), None, "{} {id}", sphere.name);
+                        assert_eq!(
+                            water_coverage(block, world.fluid_masks().first(), &body),
+                            None,
+                            "{} {id}",
+                            sphere.name
+                        );
                     }
                 }
                 points += 1;
@@ -777,7 +783,10 @@ fn a_match_starts_on_iceland_deterministically() -> Check<()> {
                 "seed {seed:?}: ({x}, {y}) is in no team {team} sphere"
             );
             assert!(killing_volume(map, &body).is_none());
-            assert_eq!(water_coverage(block, &body), None);
+            assert_eq!(
+                water_coverage(block, world.fluid_masks().first(), &body),
+                None
+            );
         }
     }
     Ok(())
@@ -990,7 +999,7 @@ fn a_bot_in_the_shore_band_gets_the_water_container() -> Check<()> {
     for (id, def) in &pack.bots {
         let armor = def.armor;
         let shape = WorldBox::player(ground, armor.bounding_box);
-        let (container, liquid) = update_container(map, &armor, &shape);
+        let (container, liquid) = update_container(map, world.fluid_masks(), &armor, &shape);
         // The world box is `f32` (`+0x140..+0x154`): its top is the feet plus the box height, rounded.
         let top = ground[2] + armor.bounding_box[2];
         let [coverage, drag, buoyancy] = container_rule(
@@ -1122,7 +1131,8 @@ fn a_bot_dropped_into_the_shore_band_falls_and_stands_by_the_water_rule() -> Che
         let _ = tick_with(&pack, &mut state, &inputs, &world, &BallisticFlight)?;
     }
     let rest = state.bots.get(index).ok_or("no bot")?.position;
-    let (container, _) = update_container(map, &armor, &WorldBox::player(rest, armor.bounding_box));
+    let resting = WorldBox::player(rest, armor.bounding_box);
+    let (container, _) = update_container(map, world.fluid_masks(), &armor, &resting);
 
     assert!(container.coverage >= MIN_WATER_COVERAGE, "{container:?}");
     for _ in 0..100 {

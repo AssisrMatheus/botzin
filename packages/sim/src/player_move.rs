@@ -320,6 +320,11 @@ struct PlayerWorld<'a> {
 }
 
 impl crate::world::WorldQuery for PlayerWorld<'_> {
+    /// The static world's masks.
+    fn fluid_masks(&self) -> &[crate::fluid_mask::FluidMask] {
+        self.world.fluid_masks()
+    }
+
     /// Visits the world and player-box faces without allocating.
     fn visit_collision_faces(
         &self,
@@ -490,7 +495,7 @@ fn step_selected(
                 },
                 None,
             ),
-            |map| update_container(map, &def.armor, &shape),
+            |map| update_container(map, world.fluid_masks(), &def.armor, &shape),
         );
         // `onEnterLiquid` / `onLeaveLiquid`: the liquid the box is in with a coverage other than 0 (`crate::liquid`).
         let liquid = liquid_type.filter(|_| container.coverage != 0.0);

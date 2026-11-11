@@ -135,6 +135,13 @@ pub trait WorldQuery {
     /// The ground's height under world `(x, y)`, or `None` where there is none (a hole, or no ground model):
     /// the ground-height half of ADR 0011's seam (T-047's flight uses it).
     fn ground_height(&self, x: f32, y: f32) -> Option<f32>;
+
+    /// The fluid accept mask of each water block of the map, in mission order (`fluid::IsFluidAtXY`, T-227). A world
+    /// without terrain answers none, and a block without a mask is tested by its rectangle
+    /// ([`crate::hazard::point_in_water_region`]).
+    fn fluid_masks(&self) -> &[crate::fluid_mask::FluidMask] {
+        &[]
+    }
 }
 
 /// `HYPOTHESIS` (T-048 recovers the engine function at `bin:0x727a14`): the mission area is the XY rectangle
