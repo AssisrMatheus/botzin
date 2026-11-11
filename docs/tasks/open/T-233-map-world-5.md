@@ -9,7 +9,7 @@
   environment value used; (6) a Classic frame by the cell rule against a synced original frame, owner-approved in
   review-board. `world_1` and `iceland` unchanged (suites, run by the orchestrator).
 - **Attempts:** 0/3
-- **Depends on:** T-224, T-225, T-226, T-229
+- **Depends on:** T-224, T-225, T-226, T-229, T-244 (frame check)
 
 ## Objective
 
@@ -35,7 +35,7 @@ a full match. Parent: [T-223](T-223-all-missions.md); inventory: [`research/all-
 - [ ] Sim determinism and replay validation tests
 - [ ] Lightmap byte-exact (T-229)
 - [ ] Environment unit tests re-read the `.mis`
-- [ ] Frame by the cell rule, owner-approved
+- [ ] Frame by the cell rule, owner-approved, including the fog-volume check (T-204 carry; after T-244)
 
 ## Questions
 
