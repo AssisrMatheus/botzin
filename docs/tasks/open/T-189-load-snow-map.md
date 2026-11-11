@@ -5,7 +5,7 @@
 - **Oracle:** PASS when a match can start on the snow map (`?map=` or the existing room choice, cited) with its terrain,
   water, sky, fog, lighting, statics and item and spawn points taken from the mission and its assets (each value
   cited), the sim's terrain and collision use that map's data with Rust tests, a frame of the port on the map is
-  viewed beside a capture of the original at 95%, `world_1` behaves exactly as before, and `test:e2e`, Classic 10/10,
+  viewed beside a capture of the original by the cell rule on T-211's matched frames (owner 2026-11-11; scored in T-197), `world_1` behaves exactly as before, and `test:e2e`, Classic 10/10,
   `test:e2e:mvp` 7/7 twice and the completion line pass (orchestrator runs the suites).
 - **Attempts:** 1/3
 - **Depends on:** T-185 (the footprint look is compared on snow)

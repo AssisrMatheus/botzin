@@ -6,7 +6,7 @@
   original's trigger rules (stock `Player` footstep code, checked against the binary) and datablock values
   (`player.cs:541-555` `DecalData`, `:631-636` `decalOffset`, `footPuffEmitter`, `footPuffNumParts`,
   `footPuffRadius`, `dustEmitter`; G2 overrides `:847-848`, `:863`), shown by Bun or Rust tests against the cited
-  values and a frame viewed beside a capture of the original at 95%; and `test:e2e`, Classic 10/10, `test:e2e:mvp`
+  values and a frame viewed beside a capture of the original by the cell rule on T-211's matched frames (owner 2026-11-11; scored in T-197); and `test:e2e`, Classic 10/10, `test:e2e:mvp`
   7/7 twice and the completion line pass (orchestrator runs the suites).
 - **Attempts:** 2/3
 - **Depends on:** T-184

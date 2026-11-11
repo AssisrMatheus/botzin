@@ -4,11 +4,11 @@
 - **Agent:** re-analyst
 - **Oracle:** PASS when (1) the code that draws `wire.png` in the original is cited (address or script path and line),
   and a unit or parity test reproduces the wall's ported rule (placement on the area's edge, height, texture tiling,
-  colour, blend, when it shows) for named inputs, each value cited to that code; and (2) `tooling/frame-compare` scores
-  the wall region of the port frame against `work/t-185/original/frames/snow_rock-{real,pink}.png` at 95% or better on
-  each (tolerance 24, shift 0, the T-197 HUD masks). The wall region is fixed here, before the run: T-197's attribution
-  box `wire-wall` (590,50)-(1024,300) (`work/t-197/attribute.py`), scored by masking its complement
-  (`above=0,0,1024,50`, `below=0,300,1024,468`, `left=0,50,590,250`) plus the HUD masks. The orchestrator runs the suites.
+  colour, blend, when it shows) for named inputs, each value cited to that code; and (2) the wall cells of
+  `work/t-211/original/frames/snow_rock-{real,pink}.800.png` and of the six `wall-{face,angle}-{10,20,35}.800.png`
+  shots pass the cell rule (`docs/architecture/validation.md`, "Whole-scene frame comparisons use the cell rule", owner
+  2026-11-11) against port frames rendered from the same records; the wall region is fixed in the mask file before the
+  run. The orchestrator runs the suites.
 - **Attempts:** 1/3
 - **Depends on:** T-197 (frames, tool, diagnosis)
 

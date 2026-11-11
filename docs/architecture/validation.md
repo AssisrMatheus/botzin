@@ -43,6 +43,22 @@ reading the agent's reasoning.
   passes at 95% agreement. Concretely, at least 95% of the compared pixels are within the oracle's per-pixel tolerance,
   or a measured size, position or count is within 5% (or 1 pixel, whichever is larger). It applies to looks only:
   what is drawn (the right text, glyphs, shapes) and every simulation value stay exact.
+- **Whole-scene frame comparisons use the cell rule (owner, 2026-11-11).** A frame of the port compared with a capture
+  of the original that holds random or unsyncable state (weather, particles, animated shapes, spawned items, the bot's
+  pose) is scored per cell, not per pixel, because the original cannot be made to repeat that state:
+  1. **Matched frames only.** The original's frame and its camera come from one synced stop (today T-211's
+     `work/t-211/original/frames/<shot>.800.png` and `records/<shot>.json`, native 800x600); the port frame is rendered
+     at 800x600 from that record. Frames whose camera was not read at the frame's own stop are not scored.
+  2. **Mask the HUD and everything random.** HUD, chat, the bot (with its shadow and name tag), the blimp and its
+     smoke, field items, particles and precipitation are masked in both frames, from rectangles fixed before the run
+     (projected from the record where a position is known, plus padding) and the speck mask for snowflakes. The mask
+     list is saved with the score.
+  3. **Grid of cells.** The frame is cut into 50x50 px cells (16x12 at 800x600). A cell is compared when at least half
+     its pixels are unmasked; its mean R, G, B and luma over the unmasked pixels (the same pixels in both frames) must
+     each be within 5% of full scale (13 of 255) of the original's. A region passes when every compared cell in it
+     passes.
+  4. **A gap is real only when it fails the cell rule.** A region that passes needs no port change; a task whose
+     region passes closes on that score.
 - **Strong or weak.** A strong oracle is mechanical and repeatable. A weak oracle is a second opinion: another
   decompiler, another agent, or a reading of the code. A result checked only by a weak oracle stays a `HYPOTHESIS`.
 - **One line, then the detail.** An oracle prints `PASS` or `FAIL` on its first line, then a short diff or error the

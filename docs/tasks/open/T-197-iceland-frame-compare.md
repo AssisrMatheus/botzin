@@ -2,7 +2,10 @@
 
 - **Goal:** G1
 - **Agent:** re-analyst
-- **Oracle:** PASS when a port frame on `iceland` and the capture of the original from the same camera are viewed side by side and agree at 95% (`docs/architecture/validation.md`), with the camera and state named, and T-185's footprint look is checked on it; orchestrator runs the suites.
+- **Oracle:** PASS when every compared cell of the six `work/t-211/original/frames/{snow,snow_rock,icecrack}-{real,pink}.800.png`
+  frames passes the cell rule (`docs/architecture/validation.md`, "Whole-scene frame comparisons use the cell rule", owner
+  2026-11-11) against port frames rendered at 800x600 from the same `records/<shot>.json`, with the mask file saved
+  beside the scores, and T-185's footprint look is checked on the pink frames; orchestrator runs the suites.
 - **Attempts:** 1/3
 - **Depends on:** T-193, T-194, T-195 (T-196 optional)
 

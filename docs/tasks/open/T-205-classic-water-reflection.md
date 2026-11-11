@@ -4,11 +4,11 @@
 - **Agent:** re-analyst
 - **Oracle:** PASS when (1) a unit or parity test reproduces, from the original's decompiled water render code, the
   vertex colour of the specular and environment passes for named inputs (eye, sun direction, `specularColor`,
-  `specularPower`, `envMapIntensity`, the textures bound), each value cited to a binary address; and (2)
-  `tooling/frame-compare` scores the water region of `work/t-185/original/frames/icecrack-{real,pink}.png` against a
-  port frame from the same camera at 95% or better (within 24, HUD masked as in T-197). The region's rectangle is fixed
-  before the run, and the mean luma of the glint area comes out within 5% of the original's (152 at (620,460), 153 at
-  (780,560), T-197). The orchestrator runs the suites.
+  `specularPower`, `envMapIntensity`, the textures bound), each value cited to a binary address; and (2) the water cells of
+  `work/t-211/original/frames/icecrack-{real,pink}.800.png` pass the cell rule (`docs/architecture/validation.md`,
+  "Whole-scene frame comparisons use the cell rule", owner 2026-11-11) against port frames rendered from the same
+  records; the water region is fixed in the mask file before the run. If (2) passes on the frames of the code already
+  committed, (1) is the existing parity test. The orchestrator runs the suites.
 - **Attempts:** 1/3
 - **Depends on:** T-197 (frames, tool and diagnosis); T-206 for the frame part (terrain inside the fixed water region). Filed by the owner on 2026-11-10; started the same day on the
   owner's go.

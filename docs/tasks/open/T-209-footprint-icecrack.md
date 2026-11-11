@@ -5,13 +5,12 @@
 - **Oracle:** PASS when (1) a unit or parity test reproduces, from the original's decompiled code, the rule that sets a
   footprint decal's colour on the ground (the cause this task finds) for named inputs, each value cited to a binary
   address or script line; and (2) on the icecrack ledge the print core (darkest 7x7 mean over the area's median,
-  `work/t-197/footprint.ts`) comes out within 0.05 of the original's 0.39, snow_rock stays within 0.05 of 0.32, and
-  `tooling/frame-compare` scores the print region of the port's print shot against
-  `work/t-185/original/frames/icecrack-real.png` at 95% or better (tolerance 24, shift 0, the T-197 HUD masks). The print
-  region is fixed here, before the run: 64x48 centred on the original's visible print at about (447, 638)
-  (`work/t-197/footprint.ts:85`), that is (415,614)-(479,662), scored by masking its complement
-  (`above=0,0,1024,614`, `below=0,662,1024,106`, `left=0,614,415,48`, `right=479,614,545,48`). The orchestrator runs
-  the suites.
+  `work/t-197/footprint.ts`) comes out within 0.05 of the original's 0.39, snow_rock stays within 0.05 of 0.32, and the
+  cells holding the live print in `work/t-211/original/frames/icecrack-pink.800.png` (its centre from
+  `original/projection-isolate.json`) pass the cell rule (`docs/architecture/validation.md`, "Whole-scene frame
+  comparisons use the cell rule", owner 2026-11-11) against a port frame from the same record with the print placed
+  where the record has it. If the print core and the cells pass with no port change, (1) is not needed and the task
+  closes. The orchestrator runs the suites.
 - **Attempts:** 0/3
 - **Depends on:** T-206 (the print's look is measured on that terrain), T-185
 

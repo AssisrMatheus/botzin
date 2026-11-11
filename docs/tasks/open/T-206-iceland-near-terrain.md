@@ -4,13 +4,12 @@
 - **Agent:** re-analyst
 - **Oracle:** PASS when (1) a unit or parity test reproduces, from the original's decompiled terrain render code, the
   rule this task ports (the material blend of `snow`/`snow_rock`/`icecrack`, the detail level near the camera, or
-  whatever the diagnosis cites) for named inputs, each value cited to a binary address; and (2) `tooling/frame-compare`
-  scores the terrain region of the port frame against `work/t-185/original/frames/{snow,snow_rock,icecrack}-pink.png`
-  at 95% or better on each (tolerance 24, shift 0, the T-197 HUD masks). The terrain region is fixed here, before the
-  run: rows from the T-197 horizon (snow-pink 340, snow_rock-pink 320, icecrack-pink 330) down to 675 (the bottom bar),
-  full width, with the T-197 attribution boxes (`work/t-197/attribute.py` `BOXES`: bot, blimp, water, wire wall, items)
-  masked because other tasks score them. Mask the complement as rectangles: `above=0,0,1024,<horizon>`. The speck mask
-  is reported apart, never as the score. The `-real` spots are scored and reported too. The orchestrator runs the
+  whatever the diagnosis cites) for named inputs, each value cited to a binary address; and (2) the terrain cells (below
+  the horizon, above the bottom HUD bar; water and the wire wall excluded, other tasks score them) of all six
+  `work/t-211/original/frames/{snow,snow_rock,icecrack}-{real,pink}.800.png` pass the cell rule
+  (`docs/architecture/validation.md`, "Whole-scene frame comparisons use the cell rule", owner 2026-11-11) against port
+  frames rendered from the same records; the region is fixed in the mask file before the run. If (2) passes with no
+  port change, the gap was the old camera mismatch and the task closes with (2) alone. The orchestrator runs the
   suites.
 - **Attempts:** 1/3
 - **Depends on:** T-197 (frames, tool, diagnosis), T-211 (frames with an exact camera)
