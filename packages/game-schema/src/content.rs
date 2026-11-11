@@ -489,7 +489,8 @@ pub struct TerrainDef {
     /// `position`: the block's world origin; the object-to-world transform is this translation only.
     pub position: Vec3,
     /// `emptySquares`: hole runs as `(run << 16) | offset` over the row-major square index
-    /// (`TerrainBlock::unpackEmptySquares`).
+    /// (`TerrainBlock::unpackEmptySquares`). Empty when the mission file sets
+    /// none (`deadcolony.mis`; schema v6, T-224).
     pub empty_squares: Vec<u32>,
 }
 
@@ -583,11 +584,19 @@ pub struct MapEnvironment {
     /// `Sun`, `fxSunLight`, `WaterBlock`, `fxFoliageReplicator`, `Precipitation`, `Movie`, `StaticShape` and `AudioEmitter`.
     pub objects: Vec<MissionObject>,
     /// The datablocks the objects name and the shell draws from: the `PrecipitationData` of a `Precipitation`'s
-    /// `dataBlock`, and the `AudioProfile` of an `AudioEmitter`'s `profile` (schema v5, T-221).
+    /// `dataBlock`, and the `AudioProfile` of an `AudioEmitter`'s `profile` (schema v5, T-221); from schema v6 (T-224)
+    /// also the `LightningData` of a `Lightning`, the `ParticleEmitterNodeData`, `ParticleEmitterData` and
+    /// `ParticleData` chain of a `ParticleEmitterNode`, the `ActorData` of an `Actor` with the emitters it names, and
+    /// the `StaticShapeData` of a `StaticShape`.
     pub datablocks: Vec<MissionObject>,
     /// The music track: `MissionInfo.track`, a path as written (`base/data/sound/bgm/world_1.ogg`); the client
     /// copies it to `$MusicTrack` (`base/client/missionDownload.cs:42`). Schema v5 (T-221).
     pub track: String,
+    /// The `TerrainBlock`'s `detailTexture` as written (`~/data/terrains/detail1`); absent when the mission file does
+    /// not set the field (`swamp.mis` sets none, and the engine default is not recovered: T-235). It is a renderer
+    /// value the simulation never reads, so it lives here and not in [`TerrainDef`] (schema v6, T-224).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub terrain_detail_texture: Option<String>,
 }
 
 /// One mission object or datablock with its fields as written.

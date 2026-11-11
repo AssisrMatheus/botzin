@@ -140,6 +140,88 @@ mod native {
         );
     }
 
+    /// T-224: the maps are the `MissionList` entries with a terrain, and `world_2` is refused naming T-239.
+    #[test]
+    fn every_mission_list_stem_is_imported_but_world_2() {
+        let Some(sources) = sources() else { return };
+        let list = sources.text("base/missionList.cs").unwrap();
+        let stems = crate::mission::stems(list).unwrap();
+        assert_eq!(stems.len(), 10);
+        let imported = import(&sources).unwrap();
+        let mut expected: Vec<&String> = stems.iter().filter(|s| *s != "world_2").collect();
+        expected.sort();
+        let got: Vec<&String> = imported.content.maps.keys().collect();
+        assert_eq!(got, expected);
+        assert_eq!(
+            imported.content.environments.keys().collect::<Vec<_>>(),
+            expected
+        );
+        let [(stem, reason)] = imported.refused.as_slice() else {
+            panic!("one refused mission expected: {:?}", imported.refused);
+        };
+        assert_eq!(stem, "world_2");
+        assert!(
+            reason.contains("TerrainBlock") && reason.contains("T-239"),
+            "{reason}"
+        );
+    }
+
+    /// T-224: a mission with no `emptySquares` has no holes (`deadcolony`), and a `TerrainBlock` with no
+    /// `detailTexture` has none in the content (`swamp`): no default is invented.
+    #[test]
+    fn optional_terrain_fields_stay_absent() {
+        let Some(sources) = sources() else { return };
+        let imported = import(&sources).unwrap();
+        let content = &imported.content;
+        assert_eq!(
+            content.maps["deadcolony"].terrain.empty_squares,
+            Vec::<u32>::new()
+        );
+        assert_eq!(content.maps["world_1"].terrain.empty_squares.len(), 4);
+        assert_eq!(content.environments["swamp"].terrain_detail_texture, None);
+        assert_eq!(
+            content.environments["world_4"]
+                .terrain_detail_texture
+                .as_deref(),
+            Some("~/data/terrains/lavadetail")
+        );
+        assert_eq!(
+            content.environments["world_1"]
+                .terrain_detail_texture
+                .as_deref(),
+            Some("~/data/terrains/detail1")
+        );
+    }
+
+    /// T-224: every datablock an object names is captured, with the chain it names in turn.
+    #[test]
+    fn particle_actor_lightning_and_shape_datablocks_are_captured() {
+        let Some(sources) = sources() else { return };
+        let imported = import(&sources).unwrap();
+        let datablocks = |map: &str| -> Vec<(String, String)> {
+            imported.content.environments[map]
+                .datablocks
+                .iter()
+                .map(|d| (d.class.clone(), d.name.clone().unwrap_or_default()))
+                .collect()
+        };
+        let swamp = datablocks("swamp");
+        for pair in [
+            ("LightningData", "LightningStorm"),
+            ("ParticleEmitterNodeData", "swampSmokeEmitterNode"),
+            ("ParticleEmitterData", "swampSmokeEmitter"),
+            ("ParticleData", "swampSmoke"),
+        ] {
+            assert!(
+                swamp.contains(&(pair.0.to_owned(), pair.1.to_owned())),
+                "swamp lacks {pair:?}: {swamp:?}"
+            );
+        }
+        let water_world = datablocks("world_3");
+        assert!(water_world.contains(&("ParticleData".to_owned(), "Bubbles".to_owned())));
+        assert!(!imported.content.environments.contains_key("world_2"));
+    }
+
     /// The 34 `TSStatic` shapes of `world_1` are imported, in file order, with the five unnamed ones kept.
     #[test]
     fn world_1_has_its_34_statics() {
@@ -175,10 +257,10 @@ fn world_1_map_is_unchanged_by_the_second_map() {
     assert_eq!(content.environments.len(), content.maps.len());
 }
 
-/// The committed fixture is a valid content pack of the current schema version (5).
+/// The committed fixture is a valid content pack of the current schema version (6).
 #[test]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
-fn the_committed_fixture_is_schema_v5() {
+fn the_committed_fixture_is_schema_v6() {
     let content: ContentPack = serde_json::from_str(FIXTURE).unwrap();
     assert_eq!(content.schema_version, crate::SCHEMA_VERSION);
     assert_eq!(validate_content(&content), Ok(()));

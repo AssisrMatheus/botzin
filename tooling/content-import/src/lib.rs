@@ -8,8 +8,12 @@
 //! - the map: `base/data/missions/world_1.mis` and its `MissionList` entry ([`mission`]);
 //! - the fixed tick and gravity: constants of the unpacked executable, by virtual address ([`exe`]).
 //!
+//! The maps are every entry of `MissionList` (`base/missionList.cs`, [`mission::stems`]): a mission is added by data,
+//! and no map name appears in the code. A mission with no `TerrainBlock` (`world_2`) is refused with
+//! [`ImportError::NoTerrain`] and listed in [`Imported::refused`].
+//!
 //! Three kinds of value have no source and are declared, not read: the selection of MVP content
-//! ([`MVP_BOTS`], [`MVP_WEAPONS`], [`MVP_MAPS`]), values the code leaves out (an absent field takes the
+//! ([`MVP_BOTS`], [`MVP_WEAPONS`]), values the code leaves out (an absent field takes the
 //! default the engine gives it), and values the engine computes that are not recovered yet, which are
 //! `HYPOTHESIS` constants naming the task that recovers them ([`rules`]). Every value's origin is listed in
 //! [`Imported::facts`].
@@ -38,16 +42,16 @@ pub use error::ImportError;
 use script::{Cursor, Found};
 pub use sources::Sources;
 
-/// Version of the content schema these values are written for (v2 added `maps.*.statics`, v3 `maps.*.terrain`, v4 `environments`).
-pub const SCHEMA_VERSION: u32 = 5;
+/// Version of the content schema these values are written for (v2 added `maps.*.statics`, v3 `maps.*.terrain`, v4 `environments`,
+/// v5 the music track and audio profiles, v6 `environments.*.terrainDetailTexture`, every `MissionList` map and the
+/// particle, lightning, actor and static-shape datablocks, T-224).
+pub const SCHEMA_VERSION: u32 = 6;
 /// Identifies this content pack; a match state names the pack it runs against.
 pub const CONTENT_VERSION: &str = "mvp-1";
 /// Bots in the MVP pack, by original datablock name (`research/game-rules.md`, "MVP content").
 pub const MVP_BOTS: [&str; 1] = ["Bot01Shape"];
 /// Weapons in the MVP pack, by original item name.
 pub const MVP_WEAPONS: [&str; 2] = ["AssaultRifle", "SingleCannon"];
-/// Maps in the MVP pack, by mission file stem.
-pub const MVP_MAPS: [&str; 2] = ["world_1", "iceland"];
 
 /// Where a value came from.
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -84,6 +88,8 @@ pub struct Imported {
     pub content: ContentPack,
     /// The origin of every value read from the sources, in the order they were read.
     pub facts: Vec<Fact>,
+    /// The missions of `MissionList` that were not imported, as `(stem, reason)`: those with no `TerrainBlock`.
+    pub refused: Vec<(String, String)>,
 }
 
 /// Reading state: the sources and the facts recorded so far.
@@ -192,12 +198,19 @@ pub fn import(sources: &Sources) -> Result<Imported, ImportError> {
     }
     let mut maps = BTreeMap::new();
     let mut environments = BTreeMap::new();
-    for stem in MVP_MAPS {
-        let _previous = maps.insert(stem.to_owned(), mission::map(&mut importer, stem)?);
-        let _previous = environments.insert(
-            stem.to_owned(),
-            environment::environment(&mut importer, stem)?,
-        );
+    let mut refused = Vec::new();
+    for stem in mission::stems(sources.text("base/missionList.cs")?)? {
+        match mission::map(&mut importer, &stem) {
+            Ok(map) => {
+                let _previous = maps.insert(stem.clone(), map);
+                let _previous = environments.insert(
+                    stem.clone(),
+                    environment::environment(&mut importer, &stem)?,
+                );
+            }
+            Err(error @ ImportError::NoTerrain { .. }) => refused.push((stem, error.to_string())),
+            Err(error) => return Err(error),
+        }
     }
     let field_items = field_items::field_items(&mut importer)?;
     Ok(Imported {
@@ -212,6 +225,7 @@ pub fn import(sources: &Sources) -> Result<Imported, ImportError> {
             field_items,
         },
         facts: importer.facts,
+        refused,
     })
 }
 
@@ -226,6 +240,9 @@ pub fn render_facts(imported: &Imported) -> String {
             Origin::Constant(why) => format!("constant: {why}"),
         };
         let _ = writeln!(text, "- `{}` <- {origin}", fact.pointer);
+    }
+    for (stem, reason) in &imported.refused {
+        let _ = writeln!(text, "- refused `{stem}`: {reason}");
     }
     text
 }

@@ -2,6 +2,7 @@
 //!
 //! All logic lives in the `content_import` library so it is unit-tested natively and under WebAssembly.
 
+use std::fmt::Write as _;
 use std::fs;
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
@@ -23,7 +24,8 @@ synopsis: content-import <generate|check|facts> [--root <repo>] [--out <file>]
 - --root <repo>   repository root (default: found from the current directory)
 - --out <file>    output file of generate; refused outside work/ unless it is the committed fixture
 
-Reads work/scripts/decompiled (the decompiled scripts and world_1.mis) and work/unpacked/botzin.patch.exe.
+Reads work/scripts/decompiled (the decompiled scripts and every mission of MissionList; a mission with no
+TerrainBlock, world_2, is refused and reported, T-239) and work/unpacked/botzin.patch.exe.
 Last line of output is PASS or FAIL. Exit code 0 on PASS, 1 on FAIL, 2 on a usage or I/O error.
 Diagnostics go to stderr through botzin-log (docs/architecture/logging.md): BOTZIN_LOG=info or =debug shows them.
 ";
@@ -71,6 +73,15 @@ fn find_repo_root(start: &Path) -> Option<PathBuf> {
         .map(Path::to_path_buf)
 }
 
+/// One line per refused mission, for the head of a report.
+fn refused_lines(imported: &Imported) -> String {
+    let mut text = String::new();
+    for (stem, reason) in &imported.refused {
+        let _ = writeln!(text, "refused {stem}: {reason}");
+    }
+    text
+}
+
 /// Runs the importer for `command`, returning the report text and whether it passed.
 fn execute(
     command: &str,
@@ -95,7 +106,8 @@ fn execute(
             fs::write(&target, &text).map_err(|e| format!("writing {}: {e}", target.display()))?;
             Ok((
                 format!(
-                    "PASS content-import: wrote {} bytes to {} from {} values (run `pnpm format`)\n",
+                    "{}PASS content-import: wrote {} bytes to {} from {} values (run `pnpm format`)\n",
+                    refused_lines(imported),
                     text.len(),
                     target.display(),
                     imported.facts.len()
@@ -112,7 +124,8 @@ fn execute(
             if differences.is_empty() {
                 Ok((
                     format!(
-                        "PASS content-import: output equals {FIXTURE} ({} values read)\n",
+                        "{}PASS content-import: output equals {FIXTURE} ({} values read)\n",
+                        refused_lines(imported),
                         imported.facts.len()
                     ),
                     true,

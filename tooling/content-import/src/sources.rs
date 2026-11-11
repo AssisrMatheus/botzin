@@ -6,8 +6,9 @@ use std::path::Path;
 
 use crate::error::ImportError;
 
-/// Decompiled scripts and the mission file, relative to `work/scripts/decompiled`.
-pub const SCRIPT_PATHS: [&str; 16] = [
+/// Decompiled scripts, relative to `work/scripts/decompiled`. The mission files are not listed: they are the
+/// `MissionList` entries (`crate::mission::stems`), loaded by [`Sources::load`].
+pub const SCRIPT_PATHS: [&str; 15] = [
     "base/main.cs",
     "base/missionList.cs",
     "base/server/clientConnection.cs",
@@ -22,8 +23,7 @@ pub const SCRIPT_PATHS: [&str; 16] = [
     "base/server/weapons/singlecannon.cs",
     "base/server/environment.cs",
     "base/server/audioProfiles.cs",
-    "base/data/missions/world_1.mis",
-    "base/data/missions/iceland.mis",
+    "base/server/chimneyfire.cs",
 ];
 
 /// Everything the importer reads: script texts by path and the unpacked executable's bytes.
@@ -67,6 +67,20 @@ impl Sources {
                 path.to_owned(),
                 String::from_utf8_lossy(&bytes).into_owned(),
             );
+        }
+        // Every mission of `MissionList`, whatever its stem.
+        let list = files
+            .get("base/missionList.cs")
+            .map(String::as_str)
+            .ok_or_else(|| ImportError::MissingSource("base/missionList.cs".to_owned()))?;
+        for stem in crate::mission::stems(list)? {
+            let path = crate::mission::mission_path(&stem);
+            let full = scripts_root.join(&path);
+            let bytes = fs::read(&full).map_err(|source| ImportError::Io {
+                path: full.display().to_string(),
+                source,
+            })?;
+            let _previous = files.insert(path, String::from_utf8_lossy(&bytes).into_owned());
         }
         let exe = fs::read(exe_path).map_err(|source| ImportError::Io {
             path: exe_path.display().to_string(),

@@ -926,7 +926,7 @@
       "type": "object",
       "properties": {
         "datablocks": {
-          "description": "The datablocks the objects name and the shell draws from: the `PrecipitationData` of a `Precipitation`'s\n`dataBlock`, and the `AudioProfile` of an `AudioEmitter`'s `profile` (schema v5, T-221).",
+          "description": "The datablocks the objects name and the shell draws from: the `PrecipitationData` of a `Precipitation`'s\n`dataBlock`, and the `AudioProfile` of an `AudioEmitter`'s `profile` (schema v5, T-221); from schema v6 (T-224)\nalso the `LightningData` of a `Lightning`, the `ParticleEmitterNodeData`, `ParticleEmitterData` and\n`ParticleData` chain of a `ParticleEmitterNode`, the `ActorData` of an `Actor` with the emitters it names, and\nthe `StaticShapeData` of a `StaticShape`.",
           "type": "array",
           "items": {
             "$ref": "#/$defs/MissionObject"
@@ -938,6 +938,10 @@
           "items": {
             "$ref": "#/$defs/MissionObject"
           }
+        },
+        "terrainDetailTexture": {
+          "description": "The `TerrainBlock`'s `detailTexture` as written (`~/data/terrains/detail1`); absent when the mission file does\nnot set the field (`swamp.mis` sets none, and the engine default is not recovered: T-235). It is a renderer\nvalue the simulation never reads, so it lives here and not in [`TerrainDef`] (schema v6, T-224).",
+          "type": ["string", "null"]
         },
         "track": {
           "description": "The music track: `MissionInfo.track`, a path as written (`base/data/sound/bgm/world_1.ogg`); the client\ncopies it to `$MusicTrack` (`base/client/missionDownload.cs:42`). Schema v5 (T-221).",
@@ -1495,7 +1499,7 @@
       "type": "object",
       "properties": {
         "emptySquares": {
-          "description": "`emptySquares`: hole runs as `(run << 16) | offset` over the row-major square index\n(`TerrainBlock::unpackEmptySquares`).",
+          "description": "`emptySquares`: hole runs as `(run << 16) | offset` over the row-major square index\n(`TerrainBlock::unpackEmptySquares`). Empty when the mission file sets\nnone (`deadcolony.mis`; schema v6, T-224).",
           "type": "array",
           "items": {
             "type": "integer",

@@ -4,6 +4,9 @@
 //! rules read (play area, sky wind, terrain, spawn spheres, kill triggers, water) and the `TSStatic` scenery
 //! shapes. Torque's own fields that the file leaves out (`Sky.noWind`, `useCataclism`) take the engine's
 //! default, which is false.
+//!
+//! The stems are the entries of `MissionList` (`base/missionList.cs`): [`stems`] reads them, so a mission is added
+//! by data and nothing here names a map.
 
 use botzin_game_schema::content::{
     KillVolume, MapDef, MissionArea, SpawnSphere, TerrainDef, TsStatic, WaterBlock,
@@ -17,6 +20,8 @@ use crate::script::Found;
 
 /// `base/missionList.cs`: the mission table.
 const LIST: &str = "base/missionList.cs";
+/// Where the mission files are, relative to the scripts root.
+const MISSIONS: &str = "base/data/missions/";
 /// Where shapes named `~/data/shapes/...` live, as the schema writes them.
 const SHAPES: &str = "~/data/shapes/";
 
@@ -40,12 +45,46 @@ fn first<'a>(root: &'a Block, class: &str) -> Result<&'a Block, ImportError> {
         .ok_or_else(|| ImportError::Inconsistent(format!("{} has no {class}", root.path)))
 }
 
+/// The mission file stems of `MissionList`, in list order (`file = "base/data/missions/<stem>.mis"`).
+///
+/// # Errors
+///
+/// If the list is missing, or an entry's `file` is not under `base/data/missions/`.
+pub fn stems(list_text: &str) -> Result<Vec<String>, ImportError> {
+    let lists = parse(LIST, list_text)?;
+    let group = lists
+        .iter()
+        .find(|b| b.name.as_deref() == Some("MissionList"))
+        .ok_or_else(|| ImportError::Inconsistent("missionList.cs has no MissionList".to_owned()))?;
+    group
+        .children
+        .iter()
+        .map(|entry| {
+            let file = entry.text("file")?;
+            file.value
+                .strip_prefix(MISSIONS)
+                .and_then(|name| name.strip_suffix(".mis"))
+                .filter(|stem| !stem.is_empty() && !stem.contains(['/', '\\']))
+                .map(str::to_owned)
+                .ok_or_else(|| ImportError::BadValue {
+                    path: file.path.clone(),
+                    line: file.line,
+                    expected: format!(
+                        "file under `{MISSIONS}` ending `.mis`, not `{}`",
+                        file.value
+                    ),
+                })
+        })
+        .collect()
+}
+
 /// Reads the map whose mission file is `base/data/missions/<stem>.mis`.
 ///
 /// # Errors
 ///
-/// If the mission list or the mission file lacks a value.
-pub fn map(imp: &mut Importer<'_>, stem: &'static str) -> Result<MapDef, ImportError> {
+/// [`ImportError::NoTerrain`] for a mission with no `TerrainBlock` (`world_2`); otherwise if the mission list or the
+/// mission file lacks a value.
+pub fn map(imp: &mut Importer<'_>, stem: &str) -> Result<MapDef, ImportError> {
     let base = format!("/maps/{stem}");
     let list_text = imp.sources.text(LIST)?;
     let lists = parse(LIST, list_text)?;
@@ -53,7 +92,7 @@ pub fn map(imp: &mut Importer<'_>, stem: &'static str) -> Result<MapDef, ImportE
         .iter()
         .find(|b| b.name.as_deref() == Some("MissionList"))
         .ok_or_else(|| ImportError::Inconsistent("missionList.cs has no MissionList".to_owned()))?;
-    let file = format!("base/data/missions/{stem}.mis");
+    let file = format!("{MISSIONS}{stem}.mis");
     let (index, entry) = group
         .children
         .iter()
@@ -101,8 +140,8 @@ pub fn map(imp: &mut Importer<'_>, stem: &'static str) -> Result<MapDef, ImportE
         .map(|_| entry.number("useCataclism"))
         .transpose()?;
 
-    let mission_path: &'static str = mission_path(stem)?;
-    let mission = parse(mission_path, imp.sources.text(mission_path)?)?;
+    let mission_path = mission_path(stem);
+    let mission = parse(&mission_path, imp.sources.text(&mission_path)?)?;
     let root = mission
         .iter()
         .find(|b| b.name.as_deref() == Some("MissionGroup"))
@@ -115,7 +154,7 @@ pub fn map(imp: &mut Importer<'_>, stem: &'static str) -> Result<MapDef, ImportE
         .field("noWind")
         .map(|_| sky.number("noWind"))
         .transpose()?;
-    let block = first(root, "TerrainBlock")?;
+    let block = terrain_block(root, stem)?;
     let terrain = block.text("terrainFile")?;
     imp.record(&format!("{base}/terrainFile"), &terrain);
     let placement = terrain_def(imp, &base, block)?;
@@ -139,17 +178,26 @@ pub fn map(imp: &mut Importer<'_>, stem: &'static str) -> Result<MapDef, ImportE
 }
 
 /// The mission file's path for a map stem.
-pub(crate) fn mission_path(stem: &str) -> Result<&'static str, ImportError> {
-    match stem {
-        "world_1" => Ok("base/data/missions/world_1.mis"),
-        "iceland" => Ok("base/data/missions/iceland.mis"),
-        other => Err(ImportError::Inconsistent(format!(
-            "no mission file is loaded for {other}"
-        ))),
-    }
+pub(crate) fn mission_path(stem: &str) -> String {
+    format!("{MISSIONS}{stem}.mis")
 }
 
-/// The `TerrainBlock`'s `squareSize`, `position` and `emptySquares`: the placement the `.ter` file does not
+/// The mission's `TerrainBlock`.
+///
+/// # Errors
+///
+/// [`ImportError::NoTerrain`] when there is none: `world_2` is an interior-only mission (`world_2.mis` has an
+/// `InteriorInstance` and no terrain), which the simulation cannot load until T-239.
+pub(crate) fn terrain_block<'a>(root: &'a Block, stem: &str) -> Result<&'a Block, ImportError> {
+    root.descendants()
+        .into_iter()
+        .find(|b| b.class == "TerrainBlock")
+        .ok_or_else(|| ImportError::NoTerrain {
+            stem: stem.to_owned(),
+        })
+}
+
+/// The `TerrainBlock`'s `squareSize`, `position` and optional `emptySquares`: the placement the `.ter` file does not
 /// hold (its header has the height field, flags and texture names only, `packages/terrain`).
 fn terrain_def(
     imp: &mut Importer<'_>,
@@ -158,21 +206,26 @@ fn terrain_def(
 ) -> Result<TerrainDef, ImportError> {
     let square_size = block.number("squareSize")?;
     let position = block.numbers("position", 3)?;
-    let empty = block.number_list("emptySquares")?;
     imp.record(&format!("{base}/terrain/squareSize"), &square_size);
     imp.record(&format!("{base}/terrain/position"), &position);
-    imp.record(&format!("{base}/terrain/emptySquares"), &empty);
-    let empty_squares = empty
-        .value
-        .iter()
-        .map(|value| {
-            int(&Found {
-                value: *value,
-                path: empty.path.clone(),
-                line: empty.line,
+    // The field is optional: a block that leaves it out has no holes (`deadcolony.mis:56-66` sets none).
+    let empty_squares = if block.field("emptySquares").is_some() {
+        let empty = block.number_list("emptySquares")?;
+        imp.record(&format!("{base}/terrain/emptySquares"), &empty);
+        empty
+            .value
+            .iter()
+            .map(|value| {
+                int(&Found {
+                    value: *value,
+                    path: empty.path.clone(),
+                    line: empty.line,
+                })
             })
-        })
-        .collect::<Result<Vec<u32>, _>>()?;
+            .collect::<Result<Vec<u32>, _>>()?
+    } else {
+        Vec::new()
+    };
     Ok(TerrainDef {
         square_size: int(&square_size)?,
         position: vec3(&position)?,
@@ -255,11 +308,23 @@ fn kill_volumes(
         let position = block.numbers("position", 3)?;
         let scale = block.numbers("scale", 3)?;
         let polyhedron = block.numbers("polyhedron", 12)?;
-        let damage_type = block.text("damageType")?;
         imp.record(&format!("{at}/position"), &position);
         imp.record(&format!("{at}/scale"), &scale);
         imp.record(&format!("{at}/polyhedron"), &polyhedron);
-        imp.record(&format!("{at}/damageType"), &damage_type);
+        // `KillTrigger::onEnterTrigger` passes `%trigger.damageType` to `Damage` (`base/server/fxdata.cs:2446`); a
+        // trigger that sets none (`Islands.mis:836`) reads an absent dynamic field, which Torque gives as the empty
+        // string (`SimObject::getDataField`).
+        let damage_type = if block.field("damageType").is_some() {
+            let found = block.text("damageType")?;
+            imp.record(&format!("{at}/damageType"), &found);
+            found.value
+        } else {
+            imp.record_constant(
+                &format!("{at}/damageType"),
+                "absent dynamic field `damageType` reads as the empty string (Torque getDataField)",
+            );
+            String::new()
+        };
         let corner = |i: usize| -> Result<[f32; 3], ImportError> {
             let part = polyhedron.value.get(i * 3..i * 3 + 3).unwrap_or_default();
             vec3(&Found {
@@ -272,7 +337,7 @@ fn kill_volumes(
             position: vec3(&position)?,
             scale: vec3(&scale)?,
             polyhedron: [corner(0)?, corner(1)?, corner(2)?, corner(3)?],
-            damage_type: damage_type.value,
+            damage_type,
         });
     }
     Ok(volumes)
