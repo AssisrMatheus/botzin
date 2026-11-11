@@ -92,3 +92,11 @@ The port draws every shadow the original draws, the way it draws them.
   (`compare-numbers.py final: PASS; compare-poses.py fire: PASS`). Run 1: 9/10, row 9 failed with `Cannot read properties of undefined (reading 'resources')`, a page
   reload while another worker edited `match-engine.ts` and audio files (it passed in run 2 and in my earlier step 7 runs); run 2: 10/10. Two earlier attempts at
   runs were void because the shared tree did not typecheck mid-edit by another worker.
+
+### Orchestrator close (2026-11-11): approved by the owner
+
+- Owner review (`tooling/review-board`, `work/review-1111b/review-result.json`): "close T-216". Shadow cells: wall-face-10
+  PASS; snow-pink cell 149 (-16.0) is the bot's pose (passes with the original's captured bitmap); snow-real cell 151 is
+  the original's footprint print (T-219).
+- Follow-ups done: restart growth (`fdc3eb8`, uniform buffers +12 per restart, was +82; the rest is T-220) and the Classic
+  row 3 wait (`a03047a`, row 3 PASS in two full runs, `work/t-216/classic-main{1,2}.log`).

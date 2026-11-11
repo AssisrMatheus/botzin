@@ -20,7 +20,7 @@ _Last updated: 2026-11-11_
 | ------- | ----- |
 | Open    | 24    |
 | Blocked | 1     |
-| Done    | 193   |
+| Done    | 196   |
 
 ## Queued
 
@@ -66,6 +66,8 @@ _Last updated: 2026-11-11_
 - 2026-11-11: T-213 done: the Classic weapon tray draws every weapon the bot carries (`_n` unmounted, `_d` mounted, slot numbers and ammo) from the sim's tray list (`packages/sim/src/tray.rs`, `Player::getInvString`); snapshot layout 6, frame layout 2; dev `?items=AssaultRifle,SingleCannon`. `dev:allocation` now sits at its 2.2 MB/s bound (2.18 to 2.22; rising since 2026-11-09); owner: growth is fine, per-frame allocation is not, so T-214 (post-MVP) replaces the MB/s gate with a per-site check. Owner tested and approved T-213 over the LAN. Handoff: `handoff/2026-11-11-t213-weapon-tray.md`.
 - 2026-11-11: owner: snow-map frame scores move to the cell rule (`architecture/validation.md`): T-211's synced frames only, HUD and random content masked, 50x50 cells by mean colour within 13/255. Oracles of T-185, T-189, T-197, T-205, T-206, T-207, T-209 rewritten (`42a23c2`); T-215 (tool `cells` command, 12 port frames, scores) running.
 - 2026-11-11: T-215 done: `frame-compare cells` (`7496c88`, `--masked-out` `903767d`), 12 port frames and cell-rule scores on T-211's frames (`work/t-215/scores-v6r14/`). New `tooling/review-board` (`bdf4665`): the owner reviewed the scores in a browser on the LAN (`work/t-215/review/review-result.json`). Owner closed T-205 (water) and T-206 (terrain colour "perfect"; the old gap was the camera mismatch). Filed T-216 (shadows, every caster), T-217 (sky near the sun), T-218 (skybox on the wall shots), T-219 (dev command to place a footprint, after T-216). T-207 keeps the near-wall falloff of opacity and colour (owner).
+- 2026-11-11: T-220 filed (owner): a match restart releases every resource, timer and scheduled job, not only the shadows; now, except its Modern sun/lighting re-bake item (post-MVP with Modern).
+- 2026-11-11: T-216 shadows (only the bot casts; Torque `Shadow`, `research/shadows.md`) and T-218 sky (camera-ray face lookup, `12a6326`) approved by the owner in review-board (`work/review-1111b/`); T-218 and T-216 done (row 3 follow-up `a03047a`: the fire capture waits for the fire state). Owner LAN test: iceland plays no music; T-221 (`41b1967`): each map plays its own music and emitters from mission data (schema v5), a map without audio data plays silently (owner); waits for the suites.
 - INV-PLATFORM-007 (owner, 2026-11-09): the sim steps at its tick; everything drawn moves at the frame rate.
 - T-132 done: bloom on-minus-off +0.75 ms GPU on the RTX 3070 in Helium (unlocked clocks, owner accepted).
 - GPU timing on the real GPU uses Claude in Chrome.
@@ -73,14 +75,13 @@ _Last updated: 2026-11-11_
 - Waiting: T-119 (parked by ADR 0017).
 - Parked: T-078, T-104, T-112.
 - Deferred: T-002, T-008, T-010, T-012, T-033, T-036, T-098.
-- Post-MVP: T-220 (owner, 2026-11-11: a match restart releases every resource, timer and scheduled job, not only the shadows), T-214 (per-frame and per-tick allocation in the port's code; owner, 2026-11-11: heap may grow with the app, but nothing allocates per frame).
+- Post-MVP: T-214 (per-frame and per-tick allocation in the port's code; owner, 2026-11-11: heap may grow with the app, but nothing allocates per frame).
 
 ## Running
 
-| Task  | Worker                                                       | Started    |
-| ----- | ------------------------------------------------------------ | ---------- |
-| T-216 | re-analyst (Sonnet)                                          | 2026-11-11 |
-| T-218 | re-analyst (Sonnet; Codex attempt 1 stopped, out of credits) | 2026-11-11 |
+| Task  | Worker                         | Started    |
+| ----- | ------------------------------ | ---------- |
+| T-207 | re-analyst (Sonnet), attempt 2 | 2026-11-11 |
 
 ## Milestones
 

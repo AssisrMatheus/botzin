@@ -70,3 +70,15 @@ The port's sky and horizon on the wall shots match the original's.
   would be a mask edit after scoring, so none was made. Needs the owner's call (mask the flake, or wait for T-207 / weather).
 - Goldens expected to change: every Classic golden whose frame shows the sky box (world_1 and iceland skies), by small sky-pixel
   shifts where the old interpolation was off; none re-blessed.
+
+### Orchestrator close (2026-11-11): approved by the owner
+
+- Sky cells (the attempt-2 selection, `work/t-218/sky-cells-compared.json`; T-215 v6 masks; specks 40, radius 14):
+  wall-angle-20 0/16, wall-angle-35 0/16, wall-face-10 0/18, wall-face-35 0/33 fail; wall-face-20 2/28 (cells 28, 44: a
+  large soft port snowflake, viewed in `work/review-1111b/wall-face-20-flake.png`); wall-angle-10 1/10 (cell 58: the wire
+  wall's green glow, T-207). Scores and masked frames: `work/review-1111b/masked/`.
+- Owner review (`tooling/review-board`, `work/review-1111b/review-result.json`): "mask the flake and close T-218" ("Yes,
+  that's a snowflake"). Mask added as `work/t-215/masks/wall-face-20.v8.json` (`port-near-flake` 600,50,90,110).
+  With it, wall-face-20 has 0 failing sky cells (cells 28 and 44 are fully masked, so their one-cell regions report
+  nothing compared). Cell 58 is T-207's. Suites on `12a6326` and later: `work/s-1111a/`, `work/s-1111b/` (Classic row 3 regression is
+  T-216's follow-up).
