@@ -1026,11 +1026,25 @@ const measureRestarts = async (
       return keys.map((key) => `${key}=${String(flat[key])}`).join(' ');
     };
 
+    // Every counter that differs from the first start in any restart, with its value at each: `key first | r1 | r2 | r3`.
+    const readings = [first, ...rounds].map((reading) =>
+      gatedCounters(reading)
+    );
+    const changed = [...new Set(readings.flatMap((flat) => Object.keys(flat)))]
+      .filter((key) =>
+        readings.some((flat) => flat[key] !== readings[0]?.[key])
+      )
+      .map(
+        (key) =>
+          `${key} ${readings.map((flat) => String(flat[key])).join(' | ')}`
+      );
+    const ok = growth.every((differences) => differences.length === 0);
+
     add(
       7,
       'after a match restart the renderer memory, the pool sizes and the live timers and listeners return to the first-start values',
-      growth.every((differences) => differences.length === 0),
-      `first start [${line(first)}], restart 1 [${line(rounds[0] ?? {})}], restart 2 [${line(rounds[1] ?? {})}], restart 3 [${line(rounds[2] ?? {})}]; growth per restart ${JSON.stringify(growth.slice(0, 3))}, program text growth after restart 1 ${JSON.stringify(growth[3])}; ${String(Object.keys(comparable(first)).length)} counters compared (total is less programsSize); full first start ${JSON.stringify(first)} (local match: a match over the network has no restart, match-engine.ts reset)`
+      ok,
+      `counters that differ from the first start (first | restart 1 | restart 2 | restart 3): ${changed.length === 0 ? 'none' : changed.join('; ')}${ok ? '' : `; items per reading ${readings.map((flat) => String(flat.items)).join(' | ')}`}; first start [${line(first)}], restart 1 [${line(rounds[0] ?? {})}], restart 2 [${line(rounds[1] ?? {})}], restart 3 [${line(rounds[2] ?? {})}]; growth per restart ${JSON.stringify(growth.slice(0, 3))}, program text growth after restart 1 ${JSON.stringify(growth[3])}; ${String(Object.keys(comparable(first)).length)} counters compared (total is less programsSize); full first start ${JSON.stringify(first)} (local match: a match over the network has no restart, match-engine.ts reset)`
     );
   } finally {
     await browser.run(['close']).catch(() => undefined);

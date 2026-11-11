@@ -755,7 +755,7 @@ const memoryRow = async (url: string): Promise<RowResult> => {
   const [result] = results;
 
   return {
-    detail: result?.detail.slice(0, 300) ?? 'no result',
+    detail: result?.detail ?? 'no result',
     verdict: result?.ok === true ? 'PASS' : 'FAIL'
   };
 };

@@ -12,7 +12,7 @@
   `geometries`, `total`), the count of live timers and listeners the app registered, and the pool sizes, and every one
   returns to its first-start value (no growth per restart); and (3) the gate fails on a planted leak (positive control).
   `test:e2e`, Classic 10/10, `test:e2e:mvp` 7/7 twice and the completion line pass (orchestrator runs the suites).
-- **Attempts:** 1/3
+- **Attempts:** 2/3
 - **Depends on:** T-216 (its shadow leak is fixed there); related T-214 (per-frame allocation)
 
 ## Objective
@@ -158,3 +158,28 @@ shows `items=0`); here every start has 3 items, so nothing is allowed. Dev-only 
 - **Next:** the orchestrator runs `test:e2e`, Classic 10/10 and the completion line, then closes. The Modern sun and lighting re-bake
   item has no code yet (nothing to cancel); it is covered when Modern lands. Leaks in `effects/footprints.ts`, `effects/decal-queue.ts`,
   `debug/sim-commands.ts`: none that grows a counter this gate reads; `footprints.ts:293` allocates a `Set` per tick (T-214, not teardown).
+
+### Attempt 2: 2026-11-11, re-analyst (Sonnet 5.5, T-220 worker)
+
+- **Tried:** the coordinator's Classic row 9 FAIL (`work/s-1111d/classic.log`: first start 239 uniform buffers, restart 1 240). (1) The check's
+  detail now leads with every counter that differs from the first start and its value at the first start and each restart
+  (`counters that differ ...: key first | r1 | r2 | r3`), and Classic row 9 no longer slices it (`e2e/mvp.ts`, `e2e/classic.ts`). (2) Added dev-only
+  `uniformGroups` (live uniform buffers by group name and size) and `renderObjects` (live render objects by parent/object:material) to
+  `resources()` (`renderer/uniform-groups.ts`), so a step names its owner. (3) Reproduced: `bun run e2e/classic.ts --rows 9` alone passes (241,
+  flat); the full Classic run fails the same way every time (`work/t-220/classic-full.log` 239 | 240 | 240 | 240, `classic-full2.log` 238 | 239,
+  `classic-full3.log` 239 | 240), only the first start differs by run.
+- **Cause:** not growth. `classic-full3.log`: `renderObjects.Root/moai-Detail-3:stones2 1 | 2 | 2 | 2` and `uniformGroups.object:288 63 | 64 | 64 | 64`: a
+  static scenery mesh (the second moai) gets its render object, and its one 288-byte object buffer, the first time the camera sees it. The warm-up
+  drew only the first static of each shape (`match-statics.ts` `warm`), so which statics had render objects at the first start depended on where
+  the camera was when the counters settled, which differs between a lone run and the suite. Restart 1, 2 and 3 are equal. Fix, not a gate
+  loosening: `warm` now draws every static, so every render object exists at boot. The baseline is deterministic at 381 buffers
+  (+140, about 40 KB) in Classic and in `--mode restart`.
+- **Oracle:** `work/t-220/classic-full4.log`: Classic rows 1 to 10 all PASS, row 9 first start 381 equal at every restart, only `programsSize` differs.
+  `work/t-220/restart-clean2.log`: PASS, same. `work/t-220/restart-planted2.log`: FAIL as expected (`uniformBuffers 381 | 382 | 383 | 384`,
+  `uniformGroups.object:128 3 | 4 | 5 | 6`, `renderObjects.Scene/Mesh:MeshBasicMaterial - | 1 | 2 | 3`, `live.intervals 0..3`, `live.listeners 15..18`).
+  Not run: MVP twice and `test:e2e` (orchestrator).
+- **Learned:** per-instance render objects of statics are created lazily on first sight, so a first-start reading is only comparable once they all
+  exist. `programsSize` (+19 bytes once at the first restart) is still gated apart and its cause is still a `HYPOTHESIS`: generated group names carry
+  a global id (`UniformBuffer_0`, `_36`, `_68`, `_100` at the first start and restarts 1 to 3), which would lengthen shader text when the id gains
+  a digit, but restart 3 (3 digits) did not grow it further, so that is not the explanation. Group names are normalised (`_<digits>` stripped) in `uniformGroups`.
+- **Next:** orchestrator reruns the suites. The `programsSize` step is the one open item if the owner wants it traced.

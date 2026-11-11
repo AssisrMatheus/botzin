@@ -259,22 +259,15 @@ export const createMatchStatics = (
   };
 
   /**
-   * Runs `drawFrame` once with one static of each shape shown at every detail level and never culled, so the pipelines of
-   * a level or a far object the camera reaches later exist before play and not at that moment (T-158). `update` restores
-   * what each static shows.
+   * Runs `drawFrame` once with every static shown at every detail level and never culled, so the pipelines of a level or a
+   * far object the camera reaches later exist before play and not at that moment (T-158), and so does each static's own
+   * render object (a second moai made its render object, and its uniform buffer, only when the camera first saw it, which
+   * moved the restart check's first-start counts, T-220). `update` restores what each static shows.
    */
   const warm = (drawFrame: () => void) => {
-    const firsts = new Map<string, (typeof items)[number]>();
-
-    for (const item of items) {
-      if (!firsts.has(item.entry.shape)) {
-        firsts.set(item.entry.shape, item);
-      }
-    }
-
     const culled: { readonly culled: boolean; readonly mesh: Object3D }[] = [];
 
-    for (const item of firsts.values()) {
+    for (const item of items) {
       item.holder.visible = true;
       for (const { node } of item.visuals) {
         node.visible = true;
@@ -294,7 +287,7 @@ export const createMatchStatics = (
         mesh.frustumCulled = was;
       }
 
-      for (const item of firsts.values()) {
+      for (const item of items) {
         for (const { node, size } of item.visuals) {
           node.visible = size === item.detail;
         }

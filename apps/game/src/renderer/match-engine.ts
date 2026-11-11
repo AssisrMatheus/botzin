@@ -169,6 +169,7 @@ import {
   effectiveCeiling
 } from './trajectory-aid.ts';
 import { createUnderwaterSync } from './underwater-filter.ts';
+import { renderObjectCounts, trackUniformGroups } from './uniform-groups.ts';
 import { animationSeconds } from './water-clock.ts';
 import { createWebGpuRenderer } from './webgpu.ts';
 import { createWindArrow, type WindArrow } from './wind-arrow.ts';
@@ -308,6 +309,10 @@ export const createMatchEngine = async ({
       ? (await import('./dev-inspector.ts')).attachInspector(renderer)
       : undefined;
 
+  // The restart check names the group of every uniform buffer (T-220); debug and dev only.
+  const uniformTracker = DEBUG_BUILD
+    ? trackUniformGroups(renderer.info)
+    : undefined;
   const ktx = createKtxLoader(renderer);
   bus.dispatch({ status: 'loading', type: 'renderer/loading' });
 
@@ -3052,9 +3057,12 @@ export const createMatchEngine = async ({
       features: pipeline.ownedResources(),
       // The roots the lighting holds: a holder that left the match and stayed here is a leak (T-220).
       registered: lighting.describe().registered,
+      // The uniform buffers by group name and size (T-220), so a step or growth in `uniformBuffers` names its owner.
+      renderObjects: DEBUG_BUILD ? renderObjectCounts(renderer) : {},
       sceneChildren: scene.children.length,
       shadows: projectedShadows.stats(),
-      shadowSlots: projectedShadows.activeCount()
+      shadowSlots: projectedShadows.activeCount(),
+      uniformGroups: uniformTracker?.counts() ?? {}
     })
   };
 };
