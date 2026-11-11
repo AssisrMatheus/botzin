@@ -29,10 +29,14 @@ export const LEVER_STRINGS = [
   'botzin-dev-inspector',
   'threejs-inspector',
   'window.botzin',
-  'botzin.levers'
+  'botzin.levers',
+  // T-219: the decal command (`debug/decal-commands.ts`).
+  'botzin-decal-commands'
 ] as const;
 /** The string only the registry module holds: the positive control. */
 const REGISTRY_MARKER = 'botzin-levers-registry';
+/** The string only the decal command holds (T-219): a second positive control. */
+const DECAL_MARKER = 'botzin-decal-commands';
 const DIST = fileURLToPath(new URL('../dist/', import.meta.url));
 const DIST_DEBUG = fileURLToPath(new URL('../dist-debug/', import.meta.url));
 const FRAMEWORK_BANNER =
@@ -94,6 +98,7 @@ export const leverBundleChecks = (): LeverCheck[] => {
   const production = leverStringsIn(DIST);
   const debug = leverStringsIn(DIST_DEBUG);
   const control = debug.hits.filter((hit) => hit.endsWith(REGISTRY_MARKER));
+  const decalControl = debug.hits.filter((hit) => hit.endsWith(DECAL_MARKER));
 
   return [
     {
@@ -105,6 +110,11 @@ export const leverBundleChecks = (): LeverCheck[] => {
       detail: `${String(debug.built)} debug files, registry marker in ${String(control.length)}`,
       name: 'positive control: the debug build holds the registry marker',
       ok: debug.built > 0 && control.length > 0
+    },
+    {
+      detail: `${String(debug.built)} debug files, decal command marker in ${String(decalControl.length)}`,
+      name: 'positive control: the debug build holds the decal command marker (T-219)',
+      ok: debug.built > 0 && decalControl.length > 0
     }
   ];
 };
