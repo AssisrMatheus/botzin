@@ -5,15 +5,11 @@ import { describe, expect, test } from 'bun:test';
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import {
-  CustomBlending,
   DoubleSide,
   type Mesh,
-  OneFactor,
-  OneMinusSrcAlphaFactor,
+  NoBlending,
   PerspectiveCamera,
-  SrcAlphaFactor,
-  Texture,
-  ZeroFactor
+  Texture
 } from 'three/webgpu';
 
 import { createMatchSceneObjects } from './match-scene-objects.ts';
@@ -21,6 +17,7 @@ import {
   createMissionWall,
   readMissionWall,
   wallAlpha,
+  wallBlend,
   wallDistances,
   wallSides
 } from './mission-area-wall.ts';
@@ -79,15 +76,15 @@ describe('mission area wall (T-207)', () => {
     wall.dispose();
   });
 
-  test('blends GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA on both faces, keeps the frame alpha and takes no fog', () => {
+  test('composes the blend itself on the encoded values, writes opaque, keeps the frame alpha and takes no fog', () => {
     const wall = createMissionWall(ICELAND, new Texture());
     const material = wall.group.material;
 
-    expect(material.blending).toBe(CustomBlending);
-    expect(material.blendSrc).toBe(SrcAlphaFactor);
-    expect(material.blendDst).toBe(OneMinusSrcAlphaFactor);
-    expect(material.blendSrcAlpha).toBe(ZeroFactor);
-    expect(material.blendDstAlpha).toBe(OneFactor);
+    // GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA (bin:0x497dbe..0x497dc8) is done in the shader, on sRGB-encoded values like
+    // the original's 8-bit framebuffer, so the fixed-function blend is off and the depth state is the original's.
+    expect(material.blending).toBe(NoBlending);
+    expect(material.depthTest).toBe(true);
+    expect(material.depthWrite).toBe(true);
     expect(material.side).toBe(DoubleSide);
     // bin:0x497cc0 sets no GL_FOG.
     expect(material.fog).toBe(false);
@@ -113,6 +110,119 @@ describe('mission area wall (T-207)', () => {
     expect(wall.group.visible).toBe(false);
     wall.dispose();
   });
+});
+
+/**
+ * Attempt 2: the six `wall-*` shots of T-211 (`calls.txt` of each `work/t-211/original/wall-<shot>` folder, the `glColor4f` before the
+ * `GL_QUADS` whose first vertex is `(144, -408, 53)`) and the eye each frame was drawn from (`record.json`
+ * `view_matrix` elements 3 and 7, the camera transform `bin:0x4085f3` reads). Area `-176 -408 320 320`: the x-max edge at
+ * 144 is the only side within 40 units.
+ */
+const CAPTURED: readonly (readonly [string, number, number, number])[] = [
+  ['wall-face-10', 134.17804, -272.04233, 0.754451],
+  ['wall-face-20', 124.18484, -272.16034, 0.5046211],
+  ['wall-face-35', 109.1959, -272.09503, 0.1298975],
+  ['wall-angle-10', 134.07385, -271.86411, 0.7518463],
+  ['wall-angle-20', 124.19578, -271.92944, 0.5048944],
+  ['wall-angle-35', 109.2495, -271.9812, 0.1312376]
+];
+
+describe('the captured wall alphas (T-207 attempt 2)', () => {
+  test.each(CAPTURED)(
+    '%s: alpha 1 - |eye - edge| / 40 equals the captured glColor4f alpha',
+    (_name, x, y, captured) => {
+      const distances = wallDistances(ICELAND.area, x, y);
+
+      // Only the x-max side (index 3) is inside the 40 units; the others are not drawn (captured: one wire quad).
+      expect(distances.map((d) => wallAlpha(d))).toEqual([
+        0,
+        0,
+        0,
+        wallAlpha(144 - x)
+      ]);
+      expect(wallAlpha(144 - x)).toBeCloseTo(captured, 6);
+    }
+  );
+
+  test('the curve is a straight line: no clamp or ease between 0 and 40 (three of the six points are on it exactly)', () => {
+    // Value at the edge, a quarter, a half, three quarters and the fade distance: 1 - d / 40.
+    expect([0, 10, 20, 30, 40].map((d) => wallAlpha(d))).toEqual([
+      1, 0.75, 0.5, 0.25, 0
+    ]);
+  });
+
+  test('the blend is dst * (1 - a) + src * a on the stored bytes', () => {
+    expect(wallBlend(250, 55, 0)).toBe(250);
+    expect(wallBlend(250, 55, 1)).toBe(55);
+    expect(wallBlend(200, 100, 0.25)).toBe(175);
+  });
+
+  /**
+   * Pixels of `wall-face-10` read from the original's replay (`work/t-207/replay/face-10`: `snap-0018679790.png` before
+   * the wall quad, `snap-0018679801.png` after its `glEnd`): the frame's bytes before, the texel `wire.png` gives there
+   * (bilinear, `work/t-207/blend_check.py`), the effective alpha (`glColor4f` alpha 0.754451 times the texel's 104 / 255)
+   * and the bytes after. The script finds all 45,289 changed pixels within 2 of the encoded blend (linear: 21.5%).
+   */
+  const PIXELS: readonly (readonly [
+    string,
+    readonly [number, number, number],
+    readonly [number, number, number],
+    number,
+    readonly [number, number, number]
+  ])[] = [
+    [
+      '(138, 159)',
+      [142, 137, 136],
+      [51.15, 200.97, 36.2],
+      0.3077,
+      [115, 156, 105]
+    ],
+    [
+      '(439, 131)',
+      [219, 198, 228],
+      [50.39, 198.03, 35.77],
+      0.3077,
+      [167, 198, 169]
+    ],
+    [
+      '(591, 166)',
+      [86, 106, 130],
+      [37.26, 146.1, 26.63],
+      0.3077,
+      [71, 119, 98]
+    ],
+    [
+      '(27, 42)',
+      [246, 227, 240],
+      [46.66, 183.48, 33.16],
+      0.3077,
+      [185, 214, 177]
+    ]
+  ];
+
+  /** A byte as linear light, with a gamma 2.2 curve (close to sRGB). */
+  const toLinear = (v: number) => (v / 255) ** 2.2;
+
+  test.each(PIXELS)(
+    'wall-face-10 pixel %s: the original wrote the encoded blend, not a linear-light one',
+    (_at, before, texel, alpha, after) => {
+      const encoded = before.map((b, i) => wallBlend(b, texel[i] ?? 0, alpha));
+      const linear = before.map(
+        (b, i) =>
+          255 *
+          (toLinear(b) * (1 - alpha) + toLinear(texel[i] ?? 0) * alpha) **
+            (1 / 2.2)
+      );
+
+      for (const [i, value] of after.entries()) {
+        expect(Math.abs((encoded[i] ?? 0) - value)).toBeLessThan(1);
+      }
+      // The linear composite is up to 25 bytes off on the red and blue of a bright frame (the muted, grey wire).
+      expect(
+        Math.max(...after.map((v, i) => Math.abs((linear[i] ?? 0) - v)))
+      ).toBeGreaterThan(3);
+    }
+  );
 });
 
 describe('wall distance from the control object eye (T-207)', () => {

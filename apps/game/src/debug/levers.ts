@@ -14,6 +14,10 @@ import {
   toneLevers,
   toneParams
 } from '../renderer/features/tone-params.ts';
+import {
+  missionWallLevers,
+  missionWallParams
+} from '../renderer/mission-area-wall-params.ts';
 import { radarLevers, radarParams } from '../renderer/radar-params.ts';
 import {
   trajectoryAidLevers,
@@ -100,6 +104,11 @@ export const installLevers = async ({
       halfSize: cell(trajectoryAidParams, 'halfSize'),
       opacity: cell(trajectoryAidParams, 'opacity'),
       show: cell(trajectoryAidParams, 'show')
+    }),
+    // T-207: the mission area wall; the wall reads `missionWallParams` each frame.
+    registry.bind(missionWallLevers, {
+      encodedBlend: cell(missionWallParams, 'encodedBlend'),
+      fadeDistance: cell(missionWallParams, 'fadeDistance')
     }),
     // T-132: selective bloom; the bloom node reads `bloomParams` each frame.
     registry.bind(bloomLevers, {

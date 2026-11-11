@@ -3,25 +3,33 @@
 // T-207. Fields it reads: `area` RectI at +0x4c (registered bin:0x497745), `hardCeiling` +0x64 (0x497786, name string
 // 0x7255f0), `bottom` +0x68 (0x49779a, 0x7255e8) and `texture` +0x6c (0x4977b0, 0x7226b4), whose handle is stored at +0x70
 // by bin:0x4978b0. Torque coordinates are (x, y, z); the scene's axes are (x, z, -y).
-import { attribute, sRGBTransferEOTF, texture, uv, vec4 } from 'three/tsl';
+import {
+  attribute,
+  mix,
+  sRGBTransferEOTF,
+  sRGBTransferOETF,
+  texture,
+  uniform,
+  uv,
+  vec4,
+  viewportSharedTexture
+} from 'three/tsl';
 import {
   BufferAttribute,
   BufferGeometry,
-  CustomBlending,
   DoubleSide,
   LinearFilter,
   LinearMipmapNearestFilter,
   Mesh,
   MeshBasicNodeMaterial,
+  NoBlending,
   NoColorSpace,
   type Node,
-  OneFactor,
-  OneMinusSrcAlphaFactor,
   RepeatWrapping,
-  SrcAlphaFactor,
-  Texture,
-  ZeroFactor
+  Texture
 } from 'three/webgpu';
+
+import { missionWallParams } from './mission-area-wall-params.ts';
 
 /**
  * Loads the wall texture with its colour kept under transparent texels. A decoded `<img>` is premultiplied, which turns
@@ -119,9 +127,23 @@ export const wallDistances = (
   Math.abs(x - (area[0] + area[2]))
 ];
 
-/** A side's alpha: `1 - distance / 40` below 40 (bin:0x497e09..0x497e4a), else the side is not drawn (0). */
-export const wallAlpha = (distance: number) =>
-  distance < WALL_FADE_DISTANCE ? 1 - distance / WALL_FADE_DISTANCE : 0;
+/**
+ * A side's alpha: `1 - distance / 40` below 40 (bin:0x497e09..0x497e4a), else the side is not drawn (0). The colour is
+ * always white, so this is the only way the distance changes the wall: a straight line from 1 at the edge to 0 at 40
+ * units (no clamp, no curve; the six captured `glColor4f` alphas fit it to 1e-6, see the parity test).
+ */
+export const wallAlpha = (
+  distance: number,
+  fadeDistance = WALL_FADE_DISTANCE
+) => (distance < fadeDistance ? 1 - distance / fadeDistance : 0);
+
+/**
+ * One colour channel as the original's framebuffer holds it after `glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA)`:
+ * `dst * (1 - a) + src * a` on the stored (sRGB-encoded) bytes, `a` being the side's colour alpha times the texel's
+ * alpha (`GL_MODULATE`). The renderer's scene target is linear, so the material decodes and encodes around this.
+ */
+export const wallBlend = (dst: number, src: number, alpha: number) =>
+  dst * (1 - alpha) + src * alpha;
 
 /**
  * The four sides as Torque `[x0, y0, x1, y1]` edges in draw order (bin:0x497e50..0x4982e5). Each quad runs
@@ -141,10 +163,11 @@ export const wallSides = (area: MissionWall['area']) => {
 /**
  * Creates the wall as one mesh named `missionAreaWall` (T-207; the material audit counts one entry): four double-sided
  * quads in the original's order, 16 vertices, each side's four vertices sharing one per-vertex `fade` that `update`
- * writes in place. Blend `GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA` (bin:0x497dbe..0x497dc8), texture environment modulate
+ * writes in place. Blend `GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA` (bin:0x497dbe..0x497dc8, composed in the shader on the
+ * encoded values, see the material), texture environment modulate
  * (0x497dce), face culling and lighting off (0x497d5e, 0x497d95), colour white with the side's fade as alpha
  * (glColor4f at 0x497e4a). Unfogged: `bin:0x497cc0` sets no `GL_FOG` (0xb60) and enables none around the draw. Depth
- * state is inherited from the world pass (`HYPOTHESIS`: depth test and write on).
+ * test (LEQUAL) and write are on, as the captured state shows (`state-summary.json` of each `work/t-211/original/wall-<shot>`).
  */
 export const createMissionWall = (wall: MissionWall, map: Texture) => {
   map.colorSpace = NoColorSpace;
@@ -204,18 +227,27 @@ export const createMissionWall = (wall: MissionWall, map: Texture) => {
   geometry.setAttribute('fade', fadeAttribute);
   geometry.setIndex(indices);
   const sample = texture(map, uv());
+  // The original blends into an 8-bit framebuffer of sRGB-encoded bytes (T-207 attempt 2, `docs/research/mission-area-wall.md`),
+  // where the scene target here is linear light and encodes only at the output. A fixed-function blend would composite
+  // the line's colour in linear light and come out paler and greyer (a dark green weighs almost nothing in linear light),
+  // so the material reads the frame drawn so far (one shared copy per frame, taken when the wall draws), blends the
+  // encoded values and writes the decoded result with blending off. A texel with alpha 0 returns the frame unchanged.
+  const alpha = sample.a.mul(attribute('fade', 'float'));
+  const frame = viewportSharedTexture();
+  const backdrop = frame.rgb;
+  const texel = sample.rgb;
+  const encoded = sRGBTransferEOTF(
+    mix(sRGBTransferOETF(backdrop) as Node<'vec3'>, texel, alpha)
+  ) as Node<'vec3'>;
+  const linear = mix(backdrop, sRGBTransferEOTF(texel) as Node<'vec3'>, alpha);
+  const encodedBlend = uniform(1);
   const material = new MeshBasicNodeMaterial();
-  material.colorNode = vec4(
-    sRGBTransferEOTF(sample.rgb) as Node<'vec3'>,
-    sample.a.mul(attribute('fade', 'float'))
-  );
+  material.colorNode = vec4(mix(linear, encoded, encodedBlend), frame.a);
+  // The back buffer has no alpha in the original (T-208): the frame's alpha is kept.
+  // Drawn in the transparent pass, after the opaque scene it reads; depth test and write as the original's (state at
+  // the draw: GL_DEPTH_TEST, GL_LEQUAL, depth mask on, `state-summary.json` of each `work/t-211/original/wall-<shot>`).
   material.transparent = true;
-  material.blending = CustomBlending;
-  material.blendSrc = SrcAlphaFactor;
-  material.blendDst = OneMinusSrcAlphaFactor;
-  // The back buffer has no alpha in the original (T-208): keep the destination's.
-  material.blendSrcAlpha = ZeroFactor;
-  material.blendDstAlpha = OneFactor;
+  material.blending = NoBlending;
   material.side = DoubleSide;
   material.forceSinglePass = true;
   material.fog = false;
@@ -227,9 +259,11 @@ export const createMissionWall = (wall: MissionWall, map: Texture) => {
   /** Updates each side's fade (0 beyond 40 units, drawn by nothing) from the eye's scene position, in place. */
   const update = (sceneX: number, sceneZ: number) => {
     const distances = wallDistances(wall.area, sceneX, -sceneZ);
+    const reach = missionWallParams.fadeDistance;
+    encodedBlend.value = missionWallParams.encodedBlend ? 1 : 0;
     let any = false;
     for (let side = 0; side < distances.length; side += 1) {
-      const fade = wallAlpha(distances[side] ?? WALL_FADE_DISTANCE);
+      const fade = wallAlpha(distances[side] ?? reach, reach);
       fades.fill(fade, side * 4, side * 4 + 4);
       any ||= fade > 0;
     }
