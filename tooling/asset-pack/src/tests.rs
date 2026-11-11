@@ -367,7 +367,7 @@ mod native {
 
     use super::asset;
     use crate::check::{compare_images, decode_ogg};
-    use crate::encode::encode_webp;
+    use crate::encode::{LOSSY_QUALITY, LOSSY_QUALITY_LADDER, encode_webp, encode_webp_at};
     use crate::error::PackError;
     use crate::outcome::Outcome;
     use crate::paths::{Kind, find_case_insensitive, locate};
@@ -407,6 +407,30 @@ mod native {
                 })
             }
         }
+    }
+
+    /// T-224: the lossy quality ladder starts at the old quality (so images that pass keep their bytes) and each step
+    /// spends more bytes on a noisy JPEG, which is the case that falls under the PSNR bar.
+    #[test]
+    fn the_lossy_ladder_climbs_from_the_old_quality() {
+        let noisy: ImageBuffer<image::Rgb<u8>, Vec<u8>> = ImageBuffer::from_fn(64, 64, |x, y| {
+            let v = u8::try_from((x * 37 + y * 91 + x * y * 13) % 256).unwrap_or(0);
+            image::Rgb([v, v.wrapping_mul(3), 255 - v])
+        });
+        let mut jpeg = Vec::new();
+        noisy
+            .write_to(&mut std::io::Cursor::new(&mut jpeg), ImageFormat::Jpeg)
+            .unwrap();
+        assert_eq!(
+            encode_webp(&jpeg, false),
+            encode_webp_at(&jpeg, false, LOSSY_QUALITY)
+        );
+        let mut sizes = vec![encode_webp_at(&jpeg, false, LOSSY_QUALITY).unwrap().len()];
+        for quality in LOSSY_QUALITY_LADDER {
+            sizes.push(encode_webp_at(&jpeg, false, quality).unwrap().len());
+        }
+        assert!(sizes.windows(2).all(|pair| pair[0] <= pair[1]), "{sizes:?}");
+        assert!(sizes.first() < sizes.last(), "{sizes:?}");
     }
 
     /// A scratch directory under the system temp directory, removed on drop.

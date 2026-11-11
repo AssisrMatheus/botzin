@@ -20,7 +20,7 @@ use botzin_log::{Value, logger};
 use image::ImageFormat;
 
 use crate::check::{GlbInfo, check_glb, compare_images, decode_ogg};
-use crate::encode::encode_webp;
+use crate::encode::{LOSSY_QUALITY, LOSSY_QUALITY_LADDER, encode_webp_at};
 use crate::error::PackError;
 use crate::outcome::{Entry, Outcome};
 use crate::paths::{Kind, join_virtual, os_path};
@@ -325,24 +325,42 @@ fn image(context: &Context<'_>, source: &str) -> Result<Outcome, PackError> {
         path: source.to_owned(),
         what: e.to_string(),
     })? != ImageFormat::Jpeg;
-    let webp = encode_webp(&bytes, lossless).map_err(|what| PackError::Check {
-        path: source.to_owned(),
-        what,
-    })?;
     let output = with_extension(source, "webp");
-    write(&os_path(context.out, &output), &webp)?;
-    let detail = compare_images(&bytes, &webp, lossless).map_err(|what| PackError::Check {
-        path: output.clone(),
-        what,
-    })?;
-    Ok(Outcome::Converted {
-        detail: format!(
-            "{} WebP {} -> {} bytes, {detail}",
-            if lossless { "lossless" } else { "lossy q90" },
-            bytes.len(),
-            webp.len()
-        ),
-        output,
+    // Lossless sources encode once. A JPEG starts at `LOSSY_QUALITY` and climbs the ladder only while the output is
+    // below the PSNR bar, so an image that passes at q90 is encoded exactly as before.
+    let mut qualities = vec![LOSSY_QUALITY];
+    if !lossless {
+        qualities.extend(LOSSY_QUALITY_LADDER);
+    }
+    let mut last = None;
+    for quality in qualities {
+        let webp = encode_webp_at(&bytes, lossless, quality).map_err(|what| PackError::Check {
+            path: source.to_owned(),
+            what,
+        })?;
+        write(&os_path(context.out, &output), &webp)?;
+        match compare_images(&bytes, &webp, lossless) {
+            Ok(detail) => {
+                return Ok(Outcome::Converted {
+                    detail: format!(
+                        "{} WebP {} -> {} bytes, {detail}",
+                        if lossless {
+                            "lossless".to_owned()
+                        } else {
+                            format!("lossy q{quality}")
+                        },
+                        bytes.len(),
+                        webp.len()
+                    ),
+                    output,
+                });
+            }
+            Err(what) => last = Some(what),
+        }
+    }
+    Err(PackError::Check {
+        path: output,
+        what: last.unwrap_or_default(),
     })
 }
 
