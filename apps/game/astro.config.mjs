@@ -1,15 +1,21 @@
 import react from '@astrojs/react';
 import { defineConfig } from 'astro/config';
-import { createReadStream, existsSync, readFileSync } from 'node:fs';
+import {
+  createReadStream,
+  existsSync,
+  readdirSync,
+  readFileSync
+} from 'node:fs';
 import { fileURLToPath, URL } from 'node:url';
 
 const ROOT = fileURLToPath(new URL('../../', import.meta.url));
 const TERRAIN_WASM = `${ROOT}packages/terrain/dist/botzin_terrain.wasm`;
+// The map a match without `?map=` plays (`DEFAULT_MAP_ID`): the manifest's `match` and `terrain` checks look for its `.ter`.
 const MISSION = `${ROOT}work/assets/data/missions/world_1.ter`;
-// T-193: the maps `?map=` may select (the mission stems the content pack describes); each serves its `.ter`.
-const MAP_STEMS = ['world_1', 'iceland'];
+// T-224: every mission's `.ter` is served by its stem, whatever the stem (the `MissionList` entries; a file the install
+// does not hold is a 404), not from a list of maps.
 const MISSION_DIR = `${ROOT}work/assets/data/missions`;
-const TERRAIN_FILE_URL = /^\/(world_1|iceland)\.ter$/;
+const TERRAIN_FILE_URL = /^\/(\w+)\.ter$/;
 const SIM_WASM = `${ROOT}packages/sim/dist/botzin_sim.wasm`;
 const CONTENT = `${ROOT}packages/game-schema/fixtures/content.mvp.json`;
 const BOT_MODEL = `${ROOT}work/converted/data/shapes/player/bot01/player.ktx2.glb`;
@@ -17,18 +23,21 @@ const WIND_ARROW_MODEL = `${ROOT}work/converted/data/shapes/markers/windarrow.gl
 const KTX_MANIFEST = `${ROOT}work/converted/ktx2-manifest.json`;
 const STATIC_MODELS = `${ROOT}work/converted/data/shapes/scene`;
 const STATIC_SHAPES = `${ROOT}work/assets/data/shapes/scene`;
-const STATIC_SHAPE_URL =
-  /^\/shapes\/(alientree|moai|ribon|skull|woodbridge|woodbridge2)\.dts$/;
+const SHAPES = `${ROOT}work/assets/data/shapes`;
+const CONVERTED_SHAPES = `${ROOT}work/converted/data/shapes`;
+// T-224: a static's collision `.dts` is `/shapes/<path>.dts` and its scene shape `/<path>.ktx2.glb`, where `<path>` is the
+// mission's `shapeName` below `~/data/shapes/` without a leading `scene/` (`woodbridge`, `Rubble/ChunkOBars/chunkobars`):
+// found under `scene/` first, then under `data/shapes/`. Segments are `\w` only, so no route leaves those directories.
+const STATIC_SHAPE_URL = /^\/shapes\/(\w+(?:\/\w+)*)\.dts$/;
 // T-145: `itempack_g2` is the shape of the field items (`BoobyTrap`, `DoubleDamage`, `HealthPack`).
 // T-110: the dirigible actor and the `outdoorflash` static shape are scene objects beside the statics.
-const STATIC_URL =
-  /^\/(alientree|dirigible|itempack_g2|moai|outdoor|ribon|skull|woodbridge|woodbridge2)\.ktx2\.glb$/;
+const STATIC_URL = /^\/(\w+(?:\/\w+)*)\.ktx2\.glb$/;
 // T-110: the Rust movie module and the decoded `dirigible2.mv` (`asset-headers movie`).
 const MOVIE_WASM = `${ROOT}packages/movie/dist/botzin_movie.wasm`;
 const MOVIE_JSON = `${ROOT}work/converted/data/movies/dirigible2.json`;
-// T-194: each map's movie (`Movie.fileName`: world_1 `dirigible2.mv`, iceland `dirigible8.mv`), decoded the same way.
+// T-194: each map's movie (`Movie.fileName`, `dirigible2.mv`), decoded the same way; any decoded movie is served by its name.
 const MOVIE_DIR = `${ROOT}work/converted/data/movies`;
-const MOVIE_JSON_URL = /^\/movies\/(dirigible2|dirigible8)\.json$/;
+const MOVIE_JSON_URL = /^\/movies\/(\w+)\.json$/;
 // T-115: the Arial 14 GUI font converted by `gft-convert` (`work/converted/client/ui/cache`).
 // T-141: the HUD's fonts too (`playGui.gui` profiles: Ozone 14/24/38, Pixel Ex New 10/19, 04B_03 8).
 // T-163: `FFF Galaxy Bold` 12 is `GuiBotzin04TextProfile`'s font (`MountedName`).
@@ -50,8 +59,8 @@ const WEAPON_MODELS = `${ROOT}work/converted/data/shapes/weapons`;
 const WEAPON_URL = /^\/weapons\/(\w+)\/(weapon|projectile|debris)\.ktx2\.glb$/;
 // T-150, T-183: the particle textures of the effects, `shockwave.dts` and the booby trap's `sphere.dts` (no KTX2 copy exists) (`work/converted/data/shapes/particles`).
 const PARTICLE_DIR = `${ROOT}work/converted/data/shapes/particles`;
-const PARTICLE_URL =
-  /^\/particles\/(shockwave\.ktx2\.glb|sphere\.glb|(?:bubble|fire|fire1|smoke|smoke4|spark|splash)\.webp)$/;
+// T-224: any file of that directory by name (the datablocks of every map name their own particle textures).
+const PARTICLE_URL = /^\/particles\/(\w+(?:\.ktx2)?\.(?:glb|webp))$/;
 // T-185: the bots' footprint decals (`DecalData` `textureName`, `script:base/server/player.cs:541-555`).
 const PLAYER_DIR = `${ROOT}work/converted/data/shapes/player`;
 const PLAYER_URL = /^\/player\/(footprint(?:_g2_0[12])?\.webp)$/;
@@ -59,7 +68,8 @@ const SOUNDS = [
   `${ROOT}work/converted/data/sound`,
   `${ROOT}work/assets/data/sound`
 ];
-const SOUND_URL = /^\/sound\/(bgm|gui|levels|player|weapons)\/(\w+\.ogg)$/;
+// T-224: any folder of `data/sound` (a mission's `AudioProfile`s name `environment/`, `bgm/`, `levels/` and others).
+const SOUND_URL = /^\/sound\/(\w+(?:\/\w+)*\.ogg)$/;
 const ENVIRONMENT = {
   // T-110: the sun flare's `corona` and the dirigible smoke's `smoke2`.
   '/environment/corona.webp': `${ROOT}work/converted/data/lighting/corona.webp`,
@@ -74,18 +84,48 @@ const ENVIRONMENT = {
   '/environment/smoke2.webp': `${ROOT}work/converted/data/shapes/particles/smoke2.webp`,
   '/environment/water2.webp': `${ROOT}work/converted/data/textures/water2.webp`
 };
-// T-193: iceland's sky (`sky_iceland.dml`, `iceland.mis:22`), converted by `asset-pack build --mission iceland` (T-192).
-// Optional: the world_1 match does not need them, so they stay out of the manifest's `environment` check.
-const MAP_ENVIRONMENT = {
-  '/environment/iceland_01.webp': `${ROOT}work/converted/data/skies/iceland_01.webp`,
-  '/environment/iceland_02.webp': `${ROOT}work/converted/data/skies/iceland_02.webp`,
-  '/environment/iceland_03.webp': `${ROOT}work/converted/data/skies/iceland_03.webp`,
-  '/environment/iceland_04.webp': `${ROOT}work/converted/data/skies/iceland_04.webp`,
-  '/environment/iceland_05.webp': `${ROOT}work/converted/data/skies/iceland_05.webp`,
-  // T-196: iceland's `PrecipitationData(HeavyRain)` drop texture (`script:base/server/environment.cs:1`).
-  '/environment/rain.webp': `${ROOT}work/converted/data/environment/rain.webp`,
-  '/environment/sky_iceland.json': `${ROOT}work/converted/data/skies/sky_iceland.json`
-};
+// T-224: the sky manifests (`<sky>.json`, the converted `.dml`), their faces and the textures an environment object names
+// (`/environment/<name>.(json|webp|ktx2)`, the file's base name as the manifest and the mission write it) are found by name
+// in the directories the pack puts them in, so a new mission's sky, rain or lightning needs no entry here. A sky's faces may
+// sit in a folder of `data/skies/` (`deadcolony/`), so those are searched too.
+const ENVIRONMENT_DIRS = [
+  `${ROOT}work/converted/data/skies`,
+  `${ROOT}work/converted/data/lighting`,
+  `${ROOT}work/converted/data/textures`,
+  `${ROOT}work/converted/data/shapes/particles`,
+  `${ROOT}work/converted/data/environment`
+];
+const ENVIRONMENT_URL = /^\/environment\/(\w+\.(?:json|webp|ktx2))$/;
+/**
+ * Finds an environment file by name in the pack.
+ * @param {string} name the file name, `sky_iceland.json`
+ * @returns {string | undefined} the path, when the pack holds the file
+ */
+const findEnvironmentFile = (name) =>
+  ENVIRONMENT_DIRS.flatMap((dir) =>
+    existsSync(dir)
+      ? [
+          dir,
+          ...readdirSync(dir, { withFileTypes: true })
+            .filter((entry) => entry.isDirectory())
+            .map((entry) => `${dir}/${entry.name}`)
+        ]
+      : []
+  )
+    .map((dir) => `${dir}/${name}`)
+    .find((path) => existsSync(path));
+/**
+ * The maps whose baked terrain light the pack holds (`<map>_light.webp`, `asset-pack lighting`).
+ * @returns {string[]} the map stems
+ */
+const lightmapStems = () =>
+  existsSync(TEXTURES)
+    ? readdirSync(TEXTURES).flatMap((name) => {
+        const stem = /^(\w+)_light\.webp$/.exec(name)?.[1];
+
+        return stem === undefined ? [] : [stem];
+      })
+    : [];
 // T-193: terrain materials the `.ter` header names under `base/data/textures/` (iceland's `snow`, `snow_rock`,
 // `icecrack`), which the pack writes to `data/textures/` (T-192).
 const DATA_TEXTURES = `${ROOT}work/converted/data/textures`;
@@ -116,6 +156,7 @@ const devAssets = () => ({
       const terrainFile = TERRAIN_FILE_URL.exec(pathname)?.[1];
       const staticModel = STATIC_URL.exec(pathname)?.[1];
       const staticShape = STATIC_SHAPE_URL.exec(pathname)?.[1];
+      const environmentName = ENVIRONMENT_URL.exec(pathname)?.[1];
       const weapon = WEAPON_URL.exec(pathname);
       const particle = PARTICLE_URL.exec(pathname)?.[1];
       const playerImage = PLAYER_URL.exec(pathname)?.[1];
@@ -135,9 +176,8 @@ const devAssets = () => ({
         // T-157: the wind arrow's shape (`dts-to-gltf convert work/assets/data/shapes/markers/windarrow.dts`).
         '/windarrow.glb': WIND_ARROW_MODEL,
         ...ENVIRONMENT,
-        ...MAP_ENVIRONMENT,
         ...Object.fromEntries(
-          Object.entries({ ...ENVIRONMENT, ...MAP_ENVIRONMENT })
+          Object.entries(ENVIRONMENT)
             .filter(([key]) => key.endsWith('.webp'))
             .map(([key, path]) => [
               key.replace('.webp', '.ktx2'),
@@ -171,9 +211,12 @@ const devAssets = () => ({
         (movie === undefined ? undefined : `${MOVIE_DIR}/${movie}.json`) ??
         (sound === null
           ? undefined
-          : SOUNDS.map((root) => `${root}/${sound[1]}/${sound[2]}`).find(
-              (path) => existsSync(path)
+          : SOUNDS.map((root) => `${root}/${sound[1]}`).find((path) =>
+              existsSync(path)
             )) ??
+        (environmentName === undefined
+          ? undefined
+          : findEnvironmentFile(environmentName)) ??
         (texture === null
           ? undefined
           : texture[2] === 'png'
@@ -181,10 +224,16 @@ const devAssets = () => ({
             : `${TEXTURES}/${texture[1]}.${texture[2]}`) ??
         (staticModel === undefined
           ? undefined
-          : `${STATIC_MODELS}/${staticModel}.ktx2.glb`) ??
+          : [
+              `${STATIC_MODELS}/${staticModel}.ktx2.glb`,
+              `${CONVERTED_SHAPES}/${staticModel}.ktx2.glb`
+            ].find((path) => existsSync(path))) ??
         (staticShape === undefined
           ? undefined
-          : `${STATIC_SHAPES}/${staticShape}.dts`);
+          : [
+              `${STATIC_SHAPES}/${staticShape}.dts`,
+              `${SHAPES}/${staticShape}.dts`
+            ].find((path) => existsSync(path)));
 
       if (pathname === '/manifest.json') {
         response.setHeader('content-type', 'application/json');
@@ -194,9 +243,7 @@ const devAssets = () => ({
               existsSync(path)
             ),
             // T-193: the maps whose baked terrain light the pack holds (`asset-pack lighting`: world_1 T-093, iceland T-195).
-            lightmaps: MAP_STEMS.filter((stem) =>
-              existsSync(`${TEXTURES}/${stem}_light.webp`)
-            ),
+            lightmaps: lightmapStems(),
             match: [
               TERRAIN_WASM,
               MISSION,

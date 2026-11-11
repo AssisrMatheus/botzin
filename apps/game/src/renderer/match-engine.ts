@@ -173,7 +173,6 @@ import { renderObjectCounts, trackUniformGroups } from './uniform-groups.ts';
 import { animationSeconds } from './water-clock.ts';
 import { createWebGpuRenderer } from './webgpu.ts';
 import { createWindArrow, type WindArrow } from './wind-arrow.ts';
-import { WORLD_1_WATER } from './world-environment.ts';
 import { markFogOrigin } from './world-fog-shapes.ts';
 import { fogFactorOf } from './world-fog.ts';
 import { createWorldLabels } from './world-labels.ts';
@@ -460,13 +459,17 @@ export const createMatchEngine = async ({
   );
   if (layers.some((layer) => layer === undefined))
     return fail(new MatchStartError('a terrain texture is missing'));
-  // `TerrainBlock.detailTexture = ~/data/terrains/detail1` (`world_1.mis:63`, `iceland.mis:62`); the engine loads the
-  // `.jpg` (T-099).
-  const detailTexture = await loadTexture(
-    terrainTextureUrl(mapEnvironment.terrain.detailTexture)
-  ).catch((error: unknown) =>
-    error instanceof Error ? error : new MatchStartError(String(error))
-  );
+  // `TerrainBlock.detailTexture` (`~/data/terrains/detail1` on world_1, `lavadetail` on world_4), from the map's content
+  // (T-224); the engine loads the `.jpg` (T-099). A mission that sets none (`swamp.mis`) has no detail texture and no
+  // detail pass (`mapEnvironment.terrain.detailTexture`, `map-environment.ts`).
+  const detailPath = mapEnvironment.terrain.detailTexture;
+  const detailTexture =
+    detailPath === undefined
+      ? undefined
+      : await loadTexture(terrainTextureUrl(detailPath)).catch(
+          (error: unknown) =>
+            error instanceof Error ? error : new MatchStartError(String(error))
+        );
   if (detailTexture instanceof Error) return fail(detailTexture);
   const fog = FEATURES.fog.create(mapEnvironment.sky);
   owned.fog = fog;
@@ -487,7 +490,13 @@ export const createMatchEngine = async ({
     terrainLightmap,
     terrainData.alphaMaps,
     layers as Texture[],
-    { fog: fogModel, squareSize: placement.squareSize, texture: detailTexture },
+    detailTexture === undefined
+      ? undefined
+      : {
+          fog: fogModel,
+          squareSize: placement.squareSize,
+          texture: detailTexture
+        },
     projectedShadows.receiver
   );
   // The sky and the river (T-087): TSL node materials, textures from the local asset pack.
@@ -958,7 +967,7 @@ export const createMatchEngine = async ({
     ktx,
     lighting,
     wasm: sceneObjects.wasm,
-    water: mapEnvironment.water
+    water: mapEnvironment.waters
   }).catch((error: unknown) =>
     error instanceof Error ? error : new MatchStartError(String(error))
   );
@@ -1163,8 +1172,11 @@ export const createMatchEngine = async ({
 
   const sound = createMatchAudio({
     mission: missionSounds instanceof Error ? null : missionSounds,
-    // The bots' water sounds know only `world_1`'s river today (T-187); another map plays without them.
-    water: map === 'world_1' ? createWaterVolume(WORLD_1_WATER) : null
+    // The bots' water sounds test the map's own `WaterBlock`s (T-224); a map with none has no water to be in.
+    water:
+      mapEnvironment.waters.length === 0
+        ? null
+        : createWaterVolume(mapEnvironment.waters)
   });
 
   // The blimp's engine loop: the movie's `PlayAudio(0, SFX_Dirigible)` key (tick 4 of `dirigible2.mv`, tick 1 of
@@ -2364,7 +2376,7 @@ export const createMatchEngine = async ({
     projectileGeometry.dispose();
     projectileMaterial.dispose();
     terrainLightmap.dispose();
-    detailTexture.dispose();
+    detailTexture?.dispose();
     ktx.dispose();
     void renderer.dispose();
   };

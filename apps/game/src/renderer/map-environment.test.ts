@@ -8,7 +8,6 @@ import {
   packTextureUrl,
   readMapEnvironment,
   skyManifestRoute,
-  TERRAIN_DETAIL_TEXTURE,
   terrainMaterialPath,
   terrainRoute
 } from './map-environment.ts';
@@ -80,8 +79,8 @@ describe('iceland reads from the content', () => {
     expect(iceland.sun.ambient).toEqual([0.4, 0.4, 0.4]);
     expect(iceland.sky.materialList).toBe('data/skies/sky_iceland.dml');
     expect(skyManifestRoute(iceland.sky)).toBe('/environment/sky_iceland.json');
-    expect(iceland.water.position).toEqual([-208, -416, 9.2075]);
-    expect(iceland.water.scale).toEqual([1024, 1024, 50]);
+    expect(iceland.water?.position).toEqual([-208, -416, 9.2075]);
+    expect(iceland.water?.scale).toEqual([1024, 1024, 50]);
     expect(iceland.foliage).toBeUndefined();
     expect(iceland.flare?.input.sunElevation).toBe(35);
     expect(terrainRoute(iceland)).toBe('/iceland.ter');
@@ -217,6 +216,8 @@ describe.skipIf(!missionsPresent)(
         // WaterBlock.
         const w = environment.water;
 
+        if (w === undefined) throw new Error('no WaterBlock read');
+
         expect(numbers(value(water, 'position'))).toEqual([...w.position]);
         expect(numbers(value(water, 'scale'))).toEqual([...w.scale]);
         expect(Number(value(water, 'ShoreDepth'))).toBe(w.shoreDepth);
@@ -267,7 +268,7 @@ describe.skipIf(!missionsPresent)(
         expect(Number(value(flare, 'MinSize'))).toBe(input.size.min);
         expect(value(flare, 'LockToRealSun') === '1').toBe(input.lockToRealSun);
 
-        // TerrainBlock: the placement the content carries, the detail texture this module pins.
+        // TerrainBlock: the placement the content carries, the detail texture the content carries (T-224).
         expect(Number(value(terrain, 'squareSize'))).toBe(
           environment.terrain.squareSize
         );
@@ -281,9 +282,78 @@ describe.skipIf(!missionsPresent)(
           `./${environment.terrain.terrainFile}`
         );
         expect(value(terrain, 'detailTexture')).toBe(
-          `~/${TERRAIN_DETAIL_TEXTURE}`
+          `~/${environment.terrain.detailTexture ?? ''}`
         );
       });
     }
   }
 );
+
+describe('every map of the content reads (T-224)', () => {
+  const maps = Object.keys(
+    (content as { maps: Record<string, unknown> }).maps
+  ).sort();
+
+  test('the content holds the nine terrain missions', () => {
+    expect(maps).toEqual([
+      'Islands',
+      'deadcolony',
+      'iceland',
+      'metalworld_2',
+      'swamp',
+      'world_1',
+      'world_3',
+      'world_4',
+      'world_5'
+    ]);
+  });
+
+  test('WaterBlock is optional and every block is read', () => {
+    const waterCount = Object.fromEntries(
+      maps.flatMap((map) => {
+        const environment = readMapEnvironment(content, map);
+
+        // `metalworld_2` is refused for its fog volumes (T-204), a refusal that is not this task's.
+        return environment instanceof Error
+          ? []
+          : [[map, environment.waters.length]];
+      })
+    );
+
+    expect(waterCount.deadcolony).toBe(0);
+    expect(environmentOf('deadcolony').water).toBeUndefined();
+    expect(waterCount.world_4).toBe(2);
+    const lava = environmentOf('world_4');
+
+    expect(lava.water).toBe(lava.waters[0]);
+    expect(waterCount.world_1).toBe(1);
+    expect(environmentOf('world_1').waters).toEqual([
+      environmentOf('world_1').water as never
+    ]);
+  });
+
+  test('the detail texture comes from the content and stays absent when the mission sets none', () => {
+    expect(environmentOf('world_1').terrain.detailTexture).toBe(
+      'data/terrains/detail1'
+    );
+    expect(environmentOf('world_4').terrain.detailTexture).toBe(
+      'data/terrains/lavadetail'
+    );
+    expect(environmentOf('swamp').terrain.detailTexture).toBeUndefined();
+  });
+
+  test('a content with no detail texture field reads without one', () => {
+    const stripped = JSON.parse(JSON.stringify(content)) as {
+      environments: Record<string, Record<string, unknown>>;
+    };
+
+    delete stripped.environments.world_1?.terrainDetailTexture;
+
+    const environment = readMapEnvironment(stripped, 'world_1');
+
+    expect(environment instanceof Error).toBe(false);
+    expect(
+      environment instanceof Error ? 0 : environment.terrain.detailTexture
+    ).toBeUndefined();
+  });
+});

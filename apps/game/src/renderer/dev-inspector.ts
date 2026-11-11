@@ -541,41 +541,47 @@ export const attachInspector = (renderer: WebGPURenderer) => {
     // Water.
     const water = group('Water');
 
-    flag(
-      water,
-      'draw water',
-      () => environment.water.mesh.visible,
-      (next) => {
-        environment.water.mesh.visible = next;
-      }
-    );
-    number(
-      water,
-      'wave height (waveMagnitude / 4)',
-      () => environment.water.waveHeight.value,
-      (next) => {
-        environment.water.waveHeight.value = next;
-      },
-      [0, 3, 0.01]
-    );
-    number(
-      water,
-      'flow rate',
-      () => environment.water.flow.rate,
-      (next) => {
-        environment.water.flow.rate = next;
-      },
-      [0, 5, 0.01]
-    );
-    number(
-      water,
-      'flow angle (degrees)',
-      () => environment.water.flow.angle,
-      (next) => {
-        environment.water.flow.angle = next;
-      },
-      [0, 360, 1]
-    );
+    // A map with no `WaterBlock` has no water to tune (T-224).
+    const tuned = environment.water;
+
+    if (tuned !== undefined) {
+      flag(
+        water,
+        'draw water',
+        () => tuned.mesh.visible,
+        (next) => {
+          tuned.mesh.visible = next;
+        }
+      );
+      number(
+        water,
+        'wave height (waveMagnitude / 4)',
+        () => tuned.waveHeight.value,
+        (next) => {
+          tuned.waveHeight.value = next;
+        },
+        [0, 3, 0.01]
+      );
+      number(
+        water,
+        'flow rate',
+        () => tuned.flow.rate,
+        (next) => {
+          tuned.flow.rate = next;
+        },
+        [0, 5, 0.01]
+      );
+      number(
+        water,
+        'flow angle (degrees)',
+        () => tuned.flow.angle,
+        (next) => {
+          tuned.flow.angle = next;
+        },
+        [0, 360, 1]
+      );
+    }
+
     number(
       water,
       'water clock (seconds, read-only)',

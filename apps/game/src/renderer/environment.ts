@@ -102,7 +102,10 @@ export const loadEnvironment = async ({
   selections,
   sunDirection
 }: {
-  /** The map's `Sky`, `WaterBlock` and terrain placement (`map-environment.ts`). */
+  /**
+   * The map's `Sky`, its first `WaterBlock` (absent on a map with none: no water is drawn) and terrain placement
+   * (`map-environment.ts`).
+   */
   readonly environment: Pick<MapEnvironment, 'sky' | 'terrain' | 'water'>;
   /** The one fog model (`world-fog.ts`), shared with the scene's `fogNode`. */
   readonly fog: FogModel;
@@ -128,9 +131,15 @@ export const loadEnvironment = async ({
     ...manifest.faces.map((file) =>
       loadTexture(routeOf(selectedTexture(selections, file)))
     ),
-    loadTexture(
-      routeOf(selectedTexture(selections, `${waterDesc.surfaceTexture}.webp`))
-    )
+    ...(waterDesc === undefined
+      ? []
+      : [
+          loadTexture(
+            routeOf(
+              selectedTexture(selections, `${waterDesc.surfaceTexture}.webp`)
+            )
+          )
+        ])
   ]);
   const faces = loaded.slice(0, DRAWN_FACES);
   const surface = loaded[DRAWN_FACES];
@@ -142,7 +151,7 @@ export const loadEnvironment = async ({
     third === undefined ||
     fourth === undefined ||
     fifth === undefined ||
-    surface === undefined
+    (waterDesc !== undefined && surface === undefined)
   ) {
     return new EnvironmentError('a sky or water texture did not load');
   }
@@ -156,10 +165,12 @@ export const loadEnvironment = async ({
   }
 
   // The water composes in the encoded domain (see `water.ts`), so its texture is read raw.
-  surface.flipY = false;
-  applyPackColorSpace(surface, NoColorSpace);
-  surface.wrapS = RepeatWrapping;
-  surface.wrapT = RepeatWrapping;
+  if (surface !== undefined) {
+    surface.flipY = false;
+    applyPackColorSpace(surface, NoColorSpace);
+    surface.wrapS = RepeatWrapping;
+    surface.wrapT = RepeatWrapping;
+  }
 
   const sky = createSky({
     faces: [first, second, third, fourth, fifth],
@@ -170,17 +181,21 @@ export const loadEnvironment = async ({
     },
     textureSize: widthOf(first)
   });
-  const water = createWater({
-    depthMaps: buildDepthMaps(
-      heights,
-      emptySquareMask(terrain.emptySquares),
-      waterDesc,
-      terrain.squareSize
-    ),
-    params: waterDesc,
-    scene: { fog, sunDirection },
-    surface
-  });
+  // A map with no `WaterBlock` (`deadcolony`) draws no water.
+  const water =
+    waterDesc === undefined || surface === undefined
+      ? undefined
+      : createWater({
+          depthMaps: buildDepthMaps(
+            heights,
+            emptySquareMask(terrain.emptySquares),
+            waterDesc,
+            terrain.squareSize
+          ),
+          params: waterDesc,
+          scene: { fog, sunDirection },
+          surface
+        });
 
   return {
     /** What the viewport clears to: the fog colour, rounded up to 8 bits (`Sky::renderObject`). */
@@ -189,21 +204,25 @@ export const loadEnvironment = async ({
     /** Releases the geometry, materials and textures. */
     dispose: () => {
       sky.dispose();
-      water.dispose();
+      water?.dispose();
 
-      for (const texture of [...faces, surface]) {
+      for (const texture of surface === undefined
+        ? faces
+        : [...faces, surface]) {
         texture.dispose();
       }
     },
     /** Whether the camera is under the water (`EyeSubmerged`, T-184). */
-    eyeSubmerged: () => water.isEyeSubmerged(),
+    eyeSubmerged: () => water?.isEyeSubmerged() ?? false,
     /** Centres the sky on the camera, fogs it for the camera's height and advances the water's clock. */
     follow: (camera: Vector3Like, clockSeconds: number) => {
       sky.follow(camera);
-      water.update(clockSeconds);
-      water.setEye(camera.x, camera.y, camera.z);
+      water?.update(clockSeconds);
+      water?.setEye(camera.x, camera.y, camera.z);
     },
-    objects: [sky.group, water.mesh] satisfies Object3D[],
+    objects: (water === undefined
+      ? [sky.group]
+      : [sky.group, water.mesh]) satisfies Object3D[],
     /** What the dev inspector moves: the sky's layers and ban colour, and the water's flow and wave height. */
     tuning: {
       sky: {
@@ -211,11 +230,14 @@ export const loadEnvironment = async ({
         layers: sky.layers,
         state: sky.state
       },
-      water: {
-        flow: water.flow,
-        mesh: water.mesh,
-        waveHeight: water.waveHeight
-      }
+      water:
+        water === undefined
+          ? undefined
+          : {
+              flow: water.flow,
+              mesh: water.mesh,
+              waveHeight: water.waveHeight
+            }
     }
   };
 };

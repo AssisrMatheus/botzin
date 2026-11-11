@@ -36,3 +36,37 @@ describe('the water volume', () => {
     );
   });
 });
+
+describe('the water volume of a map with several blocks or none (T-224)', () => {
+  const far = {
+    position: [1000, 1000, 0] as const,
+    scale: [100, 100, 20] as const
+  };
+
+  test('a point is in water when any block holds it', () => {
+    const volume = createWaterVolume([WORLD_1_WATER, far]);
+
+    expect(volume.contains(0, -300, 40)).toBe(true);
+    expect(volume.contains(-120, -300, 0)).toBe(false);
+    expect(volume.surfaceZ).toBeCloseTo(-6.7925 + 50, 9);
+  });
+
+  test('a map with no WaterBlock has no water', () => {
+    const volume = createWaterVolume([]);
+    const out: [number, number, number] = [0, 0, 0];
+
+    expect(volume.contains(0, -300, -1000)).toBe(false);
+    expect(volume.surfaceCrossing([0, -300, 50], [10, -300, 30], out)).toBe(
+      false
+    );
+    expect(volume.surfaceZ).toBe(Number.NEGATIVE_INFINITY);
+  });
+
+  test('a single placement and a one-element list agree', () => {
+    const single = createWaterVolume(WORLD_1_WATER);
+    const listed = createWaterVolume([WORLD_1_WATER]);
+
+    expect(listed.contains(0, -300, 40)).toBe(single.contains(0, -300, 40));
+    expect(listed.surfaceZ).toBe(single.surfaceZ);
+  });
+});

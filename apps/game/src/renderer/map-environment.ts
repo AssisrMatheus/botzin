@@ -14,13 +14,6 @@ import { WORLD_1_FOLIAGE } from './world-foliage.ts';
 /** The map a match without `?map=` plays (the port's only map before T-189). */
 export const DEFAULT_MAP_ID = 'world_1';
 
-/**
- * `TerrainBlock.detailTexture`, the same on both maps (`script:base/data/missions/world_1.mis:63`,
- * `script:base/data/missions/iceland.mis:62`). `content-import` keeps `TerrainBlock` out of `environments` (a simulation
- * object), so the path is read here and pinned by `map-environment.test.ts` against both files.
- */
-export const TERRAIN_DETAIL_TEXTURE = 'data/terrains/detail1';
-
 /** `$pref::visibleDistanceMod` (`script:base/client/defaults.cs:47`): scales the sky radius (`sky.cc:1170`). */
 export const VISIBLE_DISTANCE_MOD = 1;
 
@@ -378,8 +371,16 @@ const isMissionObject = (value: unknown): value is MissionObjectData =>
   typeof recordAt(value, 'fields') === 'object' &&
   Array.isArray(recordAt(value, 'children'));
 
-/** The terrain placement of `maps.<map>` (the sim reads the same block, `TerrainWorld::from_content`). */
-const readTerrain = (map: unknown, mapId: string) => {
+/**
+ * The terrain placement of `maps.<map>` (the sim reads the same block, `TerrainWorld::from_content`) and the
+ * `TerrainBlock.detailTexture` of `environments.<map>.terrainDetailTexture` (T-224: the importer copies the field as
+ * the mission writes it, `~/data/terrains/detail1`, and leaves it out when the mission sets none, `swamp.mis`). An
+ * absent field is an absent detail texture and no detail pass: stock `TerrainBlock` starts the name `NULL`
+ * (`terrain/terrData.cc:62`) and binds a handle only for a non-empty name (`:854`); `HYPOTHESIS` that Botzin's
+ * patched engine keeps that (T-235).
+ */
+const readTerrain = (map: unknown, environment: unknown, mapId: string) => {
+  const detail = recordAt(environment, 'terrainDetailTexture');
   const terrain = recordAt(map, 'terrain');
   const terrainFile = recordAt(map, 'terrainFile');
   const position = recordAt(terrain, 'position');
@@ -401,8 +402,18 @@ const readTerrain = (map: unknown, mapId: string) => {
     );
   }
 
+  if (
+    detail !== undefined &&
+    (typeof detail !== 'string' || !detail.startsWith('~/'))
+  ) {
+    return new MapEnvironmentError(
+      `environments.${mapId} has an unusable terrainDetailTexture`
+    );
+  }
+
   return {
-    detailTexture: TERRAIN_DETAIL_TEXTURE,
+    /** The pack path of the detail texture (`data/terrains/detail1`); `undefined` when the mission sets none. */
+    detailTexture: detail?.slice(2),
     emptySquares: emptySquares as readonly number[],
     position: [position[0], position[1]] as const,
     squareSize,
@@ -502,15 +513,10 @@ export const readMapEnvironment = (content: unknown, mapId: string) => {
     list.find((object) => object.class === className);
   const skyObject = first('Sky');
   const sunObject = first('Sun');
-  const waterObject = first('WaterBlock');
 
-  if (
-    skyObject === undefined ||
-    sunObject === undefined ||
-    waterObject === undefined
-  ) {
+  if (skyObject === undefined || sunObject === undefined) {
     return new MapEnvironmentError(
-      `environments.${mapId} lacks a Sky, a Sun or a WaterBlock`
+      `environments.${mapId} lacks a Sky or a Sun`
     );
   }
 
@@ -520,14 +526,22 @@ export const readMapEnvironment = (content: unknown, mapId: string) => {
   if (sky instanceof Error) return sky;
   const sun = readSun(sunObject);
   if (sun instanceof Error) return sun;
-  const water = readWater(waterObject);
-  if (water instanceof Error) return water;
+  // Every `WaterBlock` is read (a map has none, one or several: T-224); `water` is the first, the one drawn until
+  // T-226 draws them all, and `waters` is what the bot water volume is built from.
+  const waters = list
+    .filter((object) => object.class === 'WaterBlock')
+    .map((object) => readWater(object));
+  const badWater = waters.find((water) => water instanceof Error);
+  if (badWater !== undefined) return badWater;
+  const readWaters = waters.filter(
+    (water): water is Exclude<typeof water, Error> => !(water instanceof Error)
+  );
   const flare = flareObject === undefined ? undefined : readFlare(flareObject);
   if (flare instanceof Error) return flare;
   const foliage =
     foliageObject === undefined ? undefined : readFoliage(foliageObject);
   if (foliage instanceof Error) return foliage;
-  const terrain = readTerrain(map, mapId);
+  const terrain = readTerrain(map, environment, mapId);
   if (terrain instanceof Error) return terrain;
 
   const movieObject = first('Movie');
@@ -572,7 +586,10 @@ export const readMapEnvironment = (content: unknown, mapId: string) => {
     ),
     sun,
     terrain,
-    water
+    /** The first `WaterBlock`, or `undefined` on a map with none (`deadcolony`, `world_2`). */
+    water: readWaters[0],
+    /** Every `WaterBlock` in file order. */
+    waters: readWaters
   };
 };
 
@@ -594,7 +611,7 @@ export type StaticShapeDesc = MapEnvironment['staticShapes'][number];
 /** The `Sun` part, which the lighting, the water's specular and the flare read. */
 export type SunDesc = MapEnvironment['sun'];
 /** The `WaterBlock` part. */
-export type WaterDesc = MapEnvironment['water'];
+export type WaterDesc = NonNullable<MapEnvironment['water']>;
 
 /** The `.ter` route of a map's terrain (`/__dev/world_1.ter`; the dev server allows the maps it knows). */
 export const terrainRoute = (environment: Pick<MapEnvironment, 'terrain'>) =>

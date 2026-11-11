@@ -209,8 +209,8 @@ export const loadSingleCannonEffects = async ({
   readonly ktx: KTX2Loader;
   readonly lighting: SceneLighting;
   readonly wasm: MovieWasm;
-  /** The map's `WaterBlock` placement (`map-environment.ts`); world_1's `River` by default. */
-  readonly water?: WaterPlacement;
+  /** The map's `WaterBlock` placements (`map-environment.ts`, none on some maps); world_1's `River` by default. */
+  readonly water?: readonly WaterPlacement[] | WaterPlacement;
 }) => {
   const names = Object.keys(LAYER_POOLS) as (keyof typeof LAYER_POOLS)[];
   const textureNames = [

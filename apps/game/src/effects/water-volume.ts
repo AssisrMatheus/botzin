@@ -13,8 +13,8 @@ export type WaterPlacement = {
   readonly scale: readonly [number, number, number];
 };
 
-/** Creates the test for one water block. */
-export const createWaterVolume = ({ position, scale }: WaterPlacement) => {
+/** The test for one water block (`isPointSubmergedSimple`, `waterBlock.cc:949`). */
+const blockVolume = ({ position, scale }: WaterPlacement) => {
   const region = fluidRegion(position, scale);
 
   /** `isPointSubmergedSimple` for a world point in Torque coordinates. */
@@ -64,6 +64,53 @@ export const createWaterVolume = ({ position, scale }: WaterPlacement) => {
   };
 
   return { contains, surfaceCrossing, surfaceZ: region.surfaceZ };
+};
+
+/**
+ * Creates the test for a map's water: one block, or every `WaterBlock` of the mission (T-224). `ShapeBase::pointInWater`
+ * asks every block (`shapeBase.cc:2842`), so a point is in water when any block holds it; a segment crosses the water at
+ * the first block (in file order) it crosses the surface of. `surfaceZ` is the first block's, which the bots' water sounds
+ * scale their depth by; no block means no water (`contains` is false, `surfaceZ` is `-Infinity`). `HYPOTHESIS`: the
+ * per-block surface for several blocks at different heights (`world_4`) is T-226's.
+ */
+export const createWaterVolume = (
+  blocks: readonly WaterPlacement[] | WaterPlacement
+) => {
+  const volumes = ('position' in blocks ? [blocks] : blocks).map((block) =>
+    blockVolume(block)
+  );
+
+  // Plain loops: these run per projectile and per bot each frame, so they allocate no closure (`docs/best-practices/game-loop.md`).
+  /** Whether any block holds the point. */
+  const contains = (x: number, y: number, z: number) => {
+    for (const volume of volumes) {
+      if (volume.contains(x, y, z)) {
+        return true;
+      }
+    }
+
+    return false;
+  };
+  /** The first block's surface crossing of the segment, written into `out`. */
+  const surfaceCrossing = (
+    from: readonly [number, number, number],
+    to: readonly [number, number, number],
+    out: [number, number, number]
+  ) => {
+    for (const volume of volumes) {
+      if (volume.surfaceCrossing(from, to, out)) {
+        return true;
+      }
+    }
+
+    return false;
+  };
+
+  return {
+    contains,
+    surfaceCrossing,
+    surfaceZ: volumes[0]?.surfaceZ ?? Number.NEGATIVE_INFINITY
+  };
 };
 
 /** The test made by {@link createWaterVolume}. */
