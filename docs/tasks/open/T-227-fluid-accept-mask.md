@@ -40,3 +40,16 @@ water edges act where the original's do. Parent: [T-223](T-223-all-missions.md);
   `WaterBlock` lacks `waveMagnitude` and `removeWetEdges` and `update_container(map, ..)` has no terrain heights. Needed: two fields in
   `packages/game-schema` `WaterBlock` and `tooling/content-import`, and the heights passed to `update_container` / `point_valid`.
 - Oracle: the mask and its tests pass; the wiring half ("`point_in_water_region` follows the mask" in the live sim) is not done, so the task stays open.
+
+### Attempt 1, continued: wiring (re-analyst, Opus 5.5)
+
+- Schema v7: `WaterBlock.waveMagnitude` and `removeWetEdges` (`packages/game-schema/src/content.rs`; importer `tooling/content-import/src/mission.rs`, cited `.mis` lines
+  `world_1.mis:875,890`, `iceland.mis:483,498`, `world_4.mis:526,541,558,573`; missing field = stock constructor 1.0 / false, `waterBlock.cc:55,63`, `HYPOTHESIS` for Botzin). The fixture
+  differs from the v6 one only by those two fields on every water block and `schemaVersion 7` (diffed). `world_1`/`iceland` water: before no such fields, after `1` / `false`.
+- Live sim: `TerrainWorld::from_content` builds one `FluidMask` per water block at load (no per-tick allocation); `WorldQuery::fluid_masks` (forwarded by `StaticsWorld`, `PlayerWorld`);
+  `update_container`, `water_coverage` and `spawn::point_valid` use `hazard::point_submerged`; a world with no masks (no terrain) falls back to the rectangle.
+- State hashes, before (commit 3fa3e1d) and after, from the same replay tests (`iceland` `a_match_on_iceland_replays_deterministically`, 4000 ticks; `world_1`
+  `rollback_with_the_explosion_push_on_over_terrain_is_deterministic`, 10 000 ticks; FNV fold of every tick's `state_hash`): iceland first `90f82654fa494268`, last `19c76bed2bbbea80`,
+  fold `82d5bb6b8229c6b1`; world_1 first `860a3536e5afb5a2`, last `da22524d2bf13bdb`, fold `f8444e9d30202130`. Identical before and after.
+- `sim-derive derive` and `fixtures` (in-process peers, 600 ticks) run for `world_1` and `iceland`, `validator check --native` on `peer0.replay` (`work/t-227/`).
+- `world_4` test now uses the content and `TerrainWorld::from_content`, still `#[ignore]` (reads `work/`); it also checks `update_container` in the crater (Lava) and on a `spawnpoint_9` sphere (dry).
