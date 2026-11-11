@@ -18,9 +18,9 @@ _Last updated: 2026-11-11_
 
 | State   | Count |
 | ------- | ----- |
-| Open    | 37    |
+| Open    | 36    |
 | Blocked | 1     |
-| Done    | 201   |
+| Done    | 202   |
 
 ## Queued
 
@@ -77,6 +77,11 @@ _Last updated: 2026-11-11_
   lightmaps from the original), T-230 (`fxShapeReplicator`), T-231 (sky cloud layers, flare blend); T-012 resumed, T-204
   widened to volumes 2 and 3; map tasks T-232 (Islands), T-233 (world_5), T-234 (world_4), T-235 (swamp), T-236
   (world_3), T-237 (metalworld_2), T-238 (deadcolony), T-239 (world_2, interior-only). One or two maps at a time.
+- 2026-11-11: T-224 done (`ec06a55`..`97923e0`): every `MissionList` stem but world_2 imports (schema v6), `asset-pack
+--mission` and `sim-derive --map` take any stem, dev routes by pattern, optional water, detail texture from content;
+  world_1 and iceland byte-identical. T-227 attempt 1: fluid accept mask recovered and ported (`fluid_mask.rs`), world_4's
+  `spawnpoint_9` spheres lie outside `Magma_2`'s accepted block; wiring into the live sim in progress. Owner approved one
+  Proton launch per map (lightmap cache and synced frames).
 - INV-PLATFORM-007 (owner, 2026-11-09): the sim steps at its tick; everything drawn moves at the frame rate.
 - T-132 done: bloom on-minus-off +0.75 ms GPU on the RTX 3070 in Helium (unlocked clocks, owner accepted).
 - GPU timing on the real GPU uses Claude in Chrome.
@@ -88,8 +93,11 @@ _Last updated: 2026-11-11_
 
 ## Running
 
-| Task | Worker | Started |
-| ---- | ------ | ------- |
+| Task                              | Worker            | Started    |
+| --------------------------------- | ----------------- | ---------- |
+| T-227 (wiring)                    | Sonnet re-analyst | 2026-11-11 |
+| T-229 (Islands, world_5 captures) | Sonnet re-analyst | 2026-11-11 |
+| T-226                             | Sonnet re-analyst | 2026-11-11 |
 
 ## Milestones
 
