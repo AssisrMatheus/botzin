@@ -9,7 +9,7 @@
   test of named inputs against the cited values, and (3) the bot-shadow cells of T-211's `snow-pink`, `snow-real` and
   `wall-face-10` frames pass the cell rule (`docs/architecture/validation.md`) with the bot body masked but its shadow
   compared (mask file fixed before the run). The orchestrator runs the suites.
-- **Attempts:** 0/3
+- **Attempts:** 1/3
 - **Depends on:** T-215 (scores, masks); ADR 0015 (shadows were parked after the MVP; check it before porting)
 
 ## Objective
@@ -18,7 +18,7 @@ The port draws every shadow the original draws, the way it draws them.
 
 ## Done when
 
-- [ ] Caster list and drawing method cited
+- [x] Caster list and drawing method cited
 - [ ] Ported with tests; Classic goldens that change are viewed and re-blessed by the owner
 - [ ] The cell-rule check of (3) passes
 
@@ -38,3 +38,29 @@ The port draws every shadow the original draws, the way it draws them.
 ## Questions
 
 ## Attempt log
+
+### Attempt 1: 2026-11-11, re-analyst (Sonnet 5.5)
+
+- **Tried:** parts (1) and (2) from the code, the binary and T-211's capture; part (3) on `snow-pink`, `snow-real`, `wall-face-10`.
+  (1) Casters: only `Player` (the bot). Every shadow is the stock `Shadow` class (`ShapeBase::renderShadow` `bin:0x4cae90`, `Shadow::render`
+  `bin:0x4bfbc0`, `endRenderToBitmap` `bin:0x4bf150`). `mGenerateShadow` is written in two constructors only (`bin:0x4a30b0` Player, `bin:0x520950`
+  a vehicle, none in the scripts); items, statics (`noShadowLevel` 2.0 above the global 1.0), projectiles and the blimp do not cast; every captured
+  frame has exactly one `Shadow::render`. `$pref::shadows = "2"` clamps to 1.0 (`research/shadows.md`).
+  (2) Method: a 64 by 64 blurred bitmap of the silhouette along the sun, projected as a texture on the terrain polygons in a box `2r x 10r x 2r` from
+  the shape's centre, `GL_ZERO, GL_ONE_MINUS_SRC_COLOR`. Two values differ from stock and come from the data: the bitmap peaks at **63** (`bitTable`
+  `bin:0x78c1e0` holds `0x3f`; the uploaded bitmap of call 17514741 peaks at 63) and the vertex colour is **`1.3 - y / length`** (colour array of call
+  17514759 fits all 17 vertices to 1e-3; the texture coordinates of call 17514758 are exactly `0.5 + 0.5 x / r`). Ported on the GPU: `projected-shadow.ts`
+  (rules, 16 tests against the capture's matrix, tiers, skew, colours, texture coordinates, edge values, `player.dts` bounds) and
+  `projected-shadow-view.ts` (a target per caster, one atlas pass, a TSL multiplier the terrain's lightmap material applies; no per-frame allocation;
+  dev levers `Projected shadows` in the Inspector; test seams `match.shadowAtlas`, `shadowLevers`). Does not conflict with ADR 0015 (a projected
+  bitmap is not a shadow map; `lighting.shadows` stays `'off'` in Classic).
+- **Oracle:** (1) and (2) met; (3) `frame-compare cells` with `masks/<shot>.v7.json` (v6 minus `bot-shadow`): FAIL, 3 shadow-zone cells of 3 frames:
+  `snow-pink` 149 (-16.0), `snow-real` 151 (+15.9, the footprint print), `wall-face-10` 157 (-12.4); the other failing cells are the sun's glow (42, 43)
+  and the wall (51 to 59, 79, 96), not shadow. T-215's v2 had cells 149 to 152 and the wall-shot cells failing by 23 to 46 luma.
+- **Learned:** with the original's own captured bitmap fed to the port (`SHADOW_BITMAP=1`, `work/t-216/scores-origbitmap/`) every shadow-zone cell passes
+  except the footprint cell, so the receiver, the colours and the geometry match; the remaining cells come from the bot's pose (the port's idle silhouette
+  against the original's, `work/t-216/tiles-snow-pink.png`). Earlier rounds: stock's 255 bitmap and `1 - y / length` drew black ribbons (a wrong guess from the
+  stock source, caught by the ratio of the original's frame to the port's frame without the shadow), and three.js render targets are top-row first (`v` flipped).
+  The wall shot's yaw was never reached before: a positive mouse `dx` lowers the yaw (`work/t-216/capture.ts`).
+- **Next:** match the bot's animation thread of each record (T-215's open "animation threads"), then re-score; or accept the pose-limited cells with the
+  owner. The footprint print (T-209) is separate. Classic goldens expected to change: row 1 readback (`shot`, `tick0`) wherever a bot stands on lit terrain.
