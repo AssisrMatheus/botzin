@@ -1,0 +1,15 @@
+{
+  "description": "Serves a manifest of visual decisions as a local web page and prints each answer on stdout until the owner submits",
+  "devDependencies": {
+    "@botzin/rust-gate": "workspace:*"
+  },
+  "name": "@botzin/review-board",
+  "private": true,
+  "scripts": {
+    "lint": "rust-gate cargo machete && rust-gate licences && rust-gate cargo deny --log-level error check advisories bans sources && rust-gate cargo clippy --all-targets --locked -- -D warnings",
+    "start": "rust-gate cargo run --locked --quiet --package botzin-review-board --",
+    "test": "rust-gate cargo test --locked",
+    "typecheck": "rust-gate cargo check --all-targets --locked && RUSTDOCFLAGS='-D warnings' rust-gate cargo doc --no-deps --document-private-items --locked"
+  },
+  "type": "module"
+}

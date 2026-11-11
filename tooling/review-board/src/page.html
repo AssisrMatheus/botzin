@@ -1,0 +1,739 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Review board</title>
+    <style>
+      :root {
+        color-scheme: dark;
+      }
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        margin: 0;
+        background: #14161a;
+        color: #e6e8eb;
+        font:
+          16px/1.5 -apple-system,
+          BlinkMacSystemFont,
+          'Segoe UI',
+          Roboto,
+          sans-serif;
+      }
+      header.bar {
+        position: sticky;
+        top: 0;
+        z-index: 5;
+        display: flex;
+        flex-wrap: wrap;
+        gap: 12px;
+        align-items: center;
+        padding: 10px 20px;
+        background: #1d2026;
+        border-bottom: 1px solid #2d323b;
+      }
+      header.bar h1 {
+        margin: 0;
+        font-size: 18px;
+        flex: 1 1 auto;
+      }
+      main {
+        max-width: 1400px;
+        margin: 0 auto;
+        padding: 20px;
+      }
+      .intro {
+        white-space: pre-wrap;
+        color: #b9bfc8;
+        margin-bottom: 24px;
+      }
+      section.item {
+        background: #1d2026;
+        border: 1px solid #2d323b;
+        border-radius: 10px;
+        padding: 18px;
+        margin-bottom: 22px;
+      }
+      section.item.answered {
+        border-color: #3f7d4e;
+      }
+      section.item h2 {
+        margin: 0 0 6px;
+        font-size: 20px;
+      }
+      .body {
+        white-space: pre-wrap;
+        color: #b9bfc8;
+        margin-bottom: 10px;
+      }
+      .lookfor {
+        border-left: 4px solid #e8b13a;
+        background: #2a2616;
+        padding: 10px 14px;
+        margin: 10px 0 14px;
+        border-radius: 4px;
+        white-space: pre-wrap;
+      }
+      .lookfor b {
+        display: block;
+        color: #e8b13a;
+        text-transform: uppercase;
+        font-size: 12px;
+        letter-spacing: 0.08em;
+      }
+      figure {
+        margin: 0 0 16px;
+      }
+      figcaption {
+        color: #9aa1ab;
+        font-size: 14px;
+        margin-top: 4px;
+      }
+      .frame {
+        position: relative;
+        display: inline-block;
+        max-width: 100%;
+        vertical-align: top;
+      }
+      .frame img {
+        display: block;
+        max-width: 100%;
+        height: auto;
+        cursor: zoom-in;
+        background: #000;
+      }
+      .hl {
+        position: absolute;
+        border: 2px solid #ff3da0;
+        pointer-events: none;
+      }
+      .hl span {
+        position: absolute;
+        left: -2px;
+        bottom: 100%;
+        background: #ff3da0;
+        color: #fff;
+        font-size: 12px;
+        line-height: 1.2;
+        padding: 1px 5px;
+        white-space: nowrap;
+      }
+      .nohl .hl {
+        display: none;
+      }
+      .cmp {
+        position: relative;
+        width: 100%;
+        user-select: none;
+        -webkit-user-select: none;
+        touch-action: none;
+        cursor: ew-resize;
+        background: #000;
+      }
+      .cmp img {
+        display: block;
+        width: 100%;
+        height: auto;
+        -webkit-user-drag: none;
+      }
+      .cmp .left {
+        position: absolute;
+        top: 0;
+        left: 0;
+      }
+      .cmp .needle {
+        position: absolute;
+        top: 0;
+        bottom: 0;
+        width: 0;
+        border-left: 2px solid #fff;
+        box-shadow: 0 0 0 1px #000;
+      }
+      .cmp .needle i {
+        position: absolute;
+        top: 50%;
+        left: -16px;
+        width: 30px;
+        height: 30px;
+        margin-top: -15px;
+        border-radius: 50%;
+        background: #fff;
+        color: #000;
+        text-align: center;
+        font: 700 14px/30px sans-serif;
+        font-style: normal;
+        box-shadow: 0 0 4px #000;
+      }
+      .cmp .tag {
+        position: absolute;
+        top: 8px;
+        padding: 2px 8px;
+        background: rgba(0, 0, 0, 0.7);
+        border-radius: 4px;
+        font-size: 13px;
+        pointer-events: none;
+      }
+      .cmp .tag.l {
+        left: 8px;
+      }
+      .cmp .tag.r {
+        right: 8px;
+      }
+      .cmp .hls {
+        position: absolute;
+        left: 0;
+        top: 0;
+        right: 0;
+        bottom: 0;
+        pointer-events: none;
+      }
+      .cmp.fs {
+        position: fixed;
+        z-index: 20;
+        left: 0;
+        top: 0;
+        width: auto;
+        height: auto;
+        max-width: 100vw;
+        max-height: 100vh;
+        right: 0;
+        bottom: 0;
+        margin: auto;
+      }
+      .fsback {
+        position: fixed;
+        z-index: 19;
+        inset: 0;
+        background: #000;
+      }
+      .tools {
+        margin: 6px 0 0;
+        display: flex;
+        gap: 8px;
+        flex-wrap: wrap;
+      }
+      button {
+        font: inherit;
+        color: #e6e8eb;
+        background: #2d323b;
+        border: 1px solid #434a56;
+        border-radius: 6px;
+        padding: 6px 14px;
+        cursor: pointer;
+      }
+      button:hover {
+        background: #3a414d;
+      }
+      button.on {
+        background: #2f6fb5;
+        border-color: #4a8bd0;
+      }
+      button.choice.sel {
+        background: #2e7d46;
+        border-color: #49a566;
+      }
+      button.choice.sel.neg {
+        background: #b0413e;
+        border-color: #d4605c;
+      }
+      button.primary {
+        background: #2f6fb5;
+        border-color: #4a8bd0;
+        font-weight: 600;
+      }
+      button:disabled {
+        opacity: 0.4;
+        cursor: not-allowed;
+      }
+      textarea {
+        width: 100%;
+        margin-top: 10px;
+        min-height: 60px;
+        background: #14161a;
+        color: inherit;
+        border: 1px solid #434a56;
+        border-radius: 6px;
+        padding: 8px;
+        font: inherit;
+      }
+      .choices {
+        display: flex;
+        gap: 10px;
+        flex-wrap: wrap;
+        margin-top: 12px;
+      }
+      #lightbox {
+        position: fixed;
+        z-index: 30;
+        inset: 0;
+        background: rgba(0, 0, 0, 0.92);
+        overflow: auto;
+        display: none;
+      }
+      #lightbox .frame img {
+        cursor: zoom-out;
+      }
+      #lightbox.fit .frame {
+        max-width: 100vw;
+      }
+      #lightbox.fit .frame img {
+        max-width: 100vw;
+        max-height: 100vh;
+        width: auto;
+      }
+      #lightbox.full .frame {
+        max-width: none;
+      }
+      #lightbox.full .frame img {
+        max-width: none;
+        cursor: zoom-out;
+      }
+      #done {
+        display: none;
+        text-align: center;
+        padding: 120px 20px;
+      }
+      #status {
+        color: #e8b13a;
+        font-size: 14px;
+      }
+    </style>
+  </head>
+  <body>
+    <header class="bar">
+      <h1 id="title">Review board</h1>
+      <span id="progress"></span>
+      <button id="hl-toggle" class="on" title="Show or hide the outlines">
+        Outlines
+      </button>
+      <button id="mask-toggle" title="Swap compares to the masked files (M)">
+        Full (M)
+      </button>
+      <span id="status"></span>
+    </header>
+    <main id="main">
+      <div class="intro" id="intro"></div>
+      <div id="items"></div>
+      <p>
+        <button id="submit" class="primary" disabled>Submit and finish</button>
+        <span id="submit-note"></span>
+      </p>
+    </main>
+    <div id="done">
+      <h1>Done, you can close this tab</h1>
+      <p>The answers were sent.</p>
+    </div>
+    <div id="lightbox"></div>
+    <script>
+      (function () {
+        'use strict';
+        var data,
+          answers = {},
+          masked = false,
+          showHl = true,
+          activeCmp = null,
+          cmps = [];
+        var $ = function (id) {
+          return document.getElementById(id);
+        };
+        function el(tag, cls, text) {
+          var e = document.createElement(tag);
+          if (cls) {
+            e.className = cls;
+          }
+          if (text !== undefined && text !== null) {
+            e.textContent = text;
+          }
+          return e;
+        }
+        function status(msg) {
+          $('status').textContent = msg || '';
+        }
+
+        function post(path, body) {
+          return fetch(path, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(body || {})
+          }).then(function (r) {
+            return r.json().then(function (j) {
+              return { ok: r.ok, json: j };
+            });
+          });
+        }
+
+        function boxes(layer, hls, img) {
+          layer.textContent = '';
+          var nw = img.naturalWidth,
+            nh = img.naturalHeight;
+          if (!nw || !nh) {
+            return;
+          }
+          hls.forEach(function (h) {
+            var b = el('div', 'hl');
+            b.style.left = (h.x / nw) * 100 + '%';
+            b.style.top = (h.y / nh) * 100 + '%';
+            b.style.width = (h.w / nw) * 100 + '%';
+            b.style.height = (h.h / nh) * 100 + '%';
+            if (h.label) {
+              b.appendChild(el('span', null, h.label));
+            }
+            layer.appendChild(b);
+          });
+        }
+
+        function frame(src, hls, onclick) {
+          var f = el('div', 'frame'),
+            img = el('img'),
+            layer = el('div', 'hls');
+          layer.style.cssText =
+            'position:absolute;left:0;top:0;right:0;bottom:0;pointer-events:none';
+          img.addEventListener('load', function () {
+            boxes(layer, hls, img);
+          });
+          img.src = src;
+          if (onclick) {
+            img.addEventListener('click', onclick);
+          }
+          f.appendChild(img);
+          f.appendChild(layer);
+          return f;
+        }
+
+        function openLightbox(src, hls) {
+          var lb = $('lightbox');
+          lb.textContent = '';
+          lb.className = 'fit';
+          lb.style.display = 'block';
+          var f = frame(src, hls, function () {
+            lb.className = lb.className === 'fit' ? 'full' : 'fit';
+          });
+          lb.appendChild(f);
+          lb.onclick = function (e) {
+            if (e.target === lb) {
+              closeLightbox();
+            }
+          };
+        }
+        function closeLightbox() {
+          $('lightbox').style.display = 'none';
+          $('lightbox').textContent = '';
+        }
+
+        function makeCompare(c) {
+          var box = el('div', 'cmp'),
+            right = el('img'),
+            left = el('img', 'left');
+          var layer = el('div', 'hls'),
+            needle = el('div', 'needle'),
+            pos = 50;
+          needle.appendChild(el('i', null, '↔'));
+          box.appendChild(right);
+          box.appendChild(left);
+          box.appendChild(layer);
+          box.appendChild(needle);
+          box.appendChild(el('div', 'tag l', c.left_label));
+          box.appendChild(el('div', 'tag r', c.right_label));
+          function set(p) {
+            pos = Math.max(0, Math.min(100, p));
+            var clip = 'inset(0 ' + (100 - pos) + '% 0 0)';
+            left.style.clipPath = clip;
+            left.style.webkitClipPath = clip;
+            needle.style.left = pos + '%';
+          }
+          function fromEvent(e) {
+            var r = box.getBoundingClientRect();
+            set(((e.clientX - r.left) / r.width) * 100);
+          }
+          var api = {
+            box: box,
+            nudge: function (d) {
+              set(pos + d);
+            },
+            refresh: function () {
+              left.src = (masked && c.left_masked) || c.left;
+              right.src = (masked && c.right_masked) || c.right;
+            }
+          };
+          right.addEventListener('load', function () {
+            boxes(layer, c.highlights || [], right);
+          });
+          box.addEventListener('pointerdown', function (e) {
+            activeCmp = api;
+            box.setPointerCapture(e.pointerId);
+            box.dataset.drag = '1';
+            fromEvent(e);
+            e.preventDefault();
+          });
+          box.addEventListener('pointermove', function (e) {
+            if (box.dataset.drag) {
+              fromEvent(e);
+            }
+          });
+          box.addEventListener('pointerup', function () {
+            delete box.dataset.drag;
+          });
+          box.addEventListener('pointercancel', function () {
+            delete box.dataset.drag;
+          });
+          box.addEventListener('mouseenter', function () {
+            activeCmp = api;
+          });
+          set(50);
+          api.refresh();
+          cmps.push(api);
+          return api;
+        }
+
+        function closeFs() {
+          var back = document.querySelector('.fsback');
+          if (back) {
+            back.remove();
+          }
+          var open = document.querySelector('.cmp.fs');
+          if (open) {
+            open.classList.remove('fs');
+          }
+        }
+        function toggleFs(api) {
+          if (api.box.classList.contains('fs')) {
+            closeFs();
+            return;
+          }
+          closeFs();
+          var back = el('div', 'fsback');
+          document.body.appendChild(back);
+          api.box.classList.add('fs');
+          activeCmp = api;
+        }
+
+        function setMasked(v) {
+          masked = v;
+          $('mask-toggle').textContent = (masked ? 'Masked' : 'Full') + ' (M)';
+          $('mask-toggle').className = masked ? 'on' : '';
+          cmps.forEach(function (c) {
+            c.refresh();
+          });
+        }
+
+        function refreshProgress() {
+          var need = data.items.filter(function (i) {
+            return i.choices.length > 0;
+          });
+          var done = need.filter(function (i) {
+            return answers[i.id].choice;
+          }).length;
+          $('progress').textContent = done + ' / ' + need.length + ' answered';
+          $('submit').disabled = done !== need.length;
+          $('submit-note').textContent =
+            done === need.length
+              ? ''
+              : 'Choose an answer for every item to enable this.';
+        }
+
+        function send(item, section) {
+          var a = answers[item.id];
+          post('/answer', { id: item.id, choice: a.choice, note: a.note }).then(
+            function (r) {
+              status(r.ok ? '' : 'Not saved: ' + (r.json.error || 'error'));
+            },
+            function () {
+              status('Not saved: server unreachable');
+            }
+          );
+          section.className =
+            'item' + (item.choices.length && a.choice ? ' answered' : '');
+          refreshProgress();
+        }
+
+        function renderItem(item, index) {
+          var section = el('section', 'item'),
+            a = answers[item.id];
+          section.appendChild(el('h2', null, index + 1 + '. ' + item.title));
+          if (item.body) {
+            section.appendChild(el('div', 'body', item.body));
+          }
+          if (item.look_for) {
+            var lf = el('div', 'lookfor');
+            lf.appendChild(el('b', null, 'What to check'));
+            lf.appendChild(document.createTextNode(item.look_for));
+            section.appendChild(lf);
+          }
+          item.images.forEach(function (im) {
+            var fig = el('figure');
+            fig.appendChild(
+              frame(im.src, im.highlights || [], function () {
+                openLightbox(im.src, im.highlights || []);
+              })
+            );
+            if (im.caption) {
+              fig.appendChild(el('figcaption', null, im.caption));
+            }
+            section.appendChild(fig);
+          });
+          item.compares.forEach(function (c) {
+            var fig = el('figure'),
+              api = makeCompare(c),
+              tools = el('div', 'tools');
+            var full = el('button', null, 'Full screen');
+            full.addEventListener('click', function () {
+              toggleFs(api);
+            });
+            var left = el('button', null, '←'),
+              right = el('button', null, '→');
+            left.addEventListener('click', function () {
+              api.nudge(-5);
+            });
+            right.addEventListener('click', function () {
+              api.nudge(5);
+            });
+            tools.appendChild(left);
+            tools.appendChild(right);
+            tools.appendChild(full);
+            fig.appendChild(api.box);
+            fig.appendChild(
+              el(
+                'figcaption',
+                null,
+                (c.caption ? c.caption + ' – ' : '') +
+                  c.left_label +
+                  ' left of the needle, ' +
+                  c.right_label +
+                  ' right. Drag, or use ←/→.'
+              )
+            );
+            fig.appendChild(tools);
+            section.appendChild(fig);
+          });
+          if (item.choices.length) {
+            var row = el('div', 'choices');
+            item.choices.forEach(function (ch) {
+              var b = el(
+                'button',
+                'choice' + (/^(reject|no|fail|bad)/i.test(ch) ? ' neg' : ''),
+                ch
+              );
+              if (a.choice === ch) {
+                b.classList.add('sel');
+              }
+              b.addEventListener('click', function () {
+                a.choice = ch;
+                Array.prototype.forEach.call(row.children, function (x) {
+                  x.classList.remove('sel');
+                });
+                b.classList.add('sel');
+                send(item, section);
+              });
+              row.appendChild(b);
+            });
+            section.appendChild(row);
+          }
+          if (item.note) {
+            var ta = el('textarea'),
+              timer = null;
+            ta.placeholder = 'Note (optional)';
+            ta.value = a.note;
+            ta.addEventListener('input', function () {
+              a.note = ta.value;
+              clearTimeout(timer);
+              timer = setTimeout(function () {
+                send(item, section);
+              }, 500);
+            });
+            ta.addEventListener('blur', function () {
+              clearTimeout(timer);
+              if (a.note !== undefined) {
+                send(item, section);
+              }
+            });
+            section.appendChild(ta);
+          }
+          if (item.choices.length && a.choice) {
+            section.className = 'item answered';
+          }
+          return section;
+        }
+
+        function nudgeTarget() {
+          return activeCmp || cmps[0];
+        }
+        document.addEventListener('keydown', function (e) {
+          var t = e.target && e.target.tagName;
+          if (
+            t === 'TEXTAREA' ||
+            t === 'INPUT' ||
+            e.metaKey ||
+            e.ctrlKey ||
+            e.altKey
+          ) {
+            return;
+          }
+          if (e.key === 'm' || e.key === 'M') {
+            setMasked(!masked);
+          } else if (e.key === 'Escape') {
+            closeLightbox();
+            closeFs();
+          } else if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
+            var c = nudgeTarget();
+            if (c) {
+              c.nudge((e.key === 'ArrowLeft' ? -1 : 1) * (e.shiftKey ? 10 : 2));
+              e.preventDefault();
+            }
+          }
+        });
+
+        $('hl-toggle').addEventListener('click', function () {
+          showHl = !showHl;
+          document.body.classList.toggle('nohl', !showHl);
+          $('hl-toggle').className = showHl ? 'on' : '';
+        });
+        $('mask-toggle').addEventListener('click', function () {
+          setMasked(!masked);
+        });
+        $('submit').addEventListener('click', function () {
+          $('submit').disabled = true;
+          post('/submit').then(
+            function (r) {
+              if (r.ok) {
+                $('main').style.display = 'none';
+                document.querySelector('header.bar').style.display = 'none';
+                $('done').style.display = 'block';
+              } else {
+                status('Cannot submit yet: ' + (r.json.error || 'error'));
+                refreshProgress();
+              }
+            },
+            function () {
+              status('Submit failed: server unreachable');
+              $('submit').disabled = false;
+            }
+          );
+        });
+
+        fetch('/manifest.json')
+          .then(function (r) {
+            return r.json();
+          })
+          .then(function (m) {
+            data = m;
+            document.title = m.title;
+            $('title').textContent = m.title;
+            $('intro').textContent = m.intro;
+            m.answers.forEach(function (a) {
+              answers[a.id] = { choice: a.choice, note: a.note };
+            });
+            var items = $('items');
+            m.items.forEach(function (item, i) {
+              items.appendChild(renderItem(item, i));
+            });
+            refreshProgress();
+          })
+          .catch(function () {
+            status('Cannot load the manifest');
+          });
+      })();
+    </script>
+  </body>
+</html>

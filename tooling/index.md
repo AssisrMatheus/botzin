@@ -25,6 +25,7 @@ levels: [`docs/architecture/logging.md`](../docs/architecture/logging.md). `cite
 | [trace-capture](trace-capture)        | `@botzin/trace-capture`    | Rust             | Captures golden traces from the original under Proton by breakpoints on the WineDbg GDB proxy (`capture`) checks a stored run (`verify`: the T-042 conditions, hardened in T-053, plus `--scenario`), and rebuilds an older run's missing records from its `gdb.log` (`amend`).                                                                                                                                                                                                                                                                                     |
 | [gft-convert](#gft-convert)           | `@botzin/gft-convert`      | Rust             | Reads Torque `.gft` bitmap fonts strictly (stock `GFont` v1) and writes the PNG sheet plus a metrics JSON (`convert`); `measure` prints a string's advance and glyph rows (T-115 oracle 2: `Player (1)` is 47 px, `P` 8 rows)                                                                                                                                                                                                                                                                                                                                       |
 | [frame-compare](#frame-compare)       | `@botzin/frame-compare`    | Rust             | Scores a port frame against a capture of the original by the 95% look rule (`docs/architecture/validation.md`): share of compared pixels within a per-channel tolerance (default 24), with named rectangle masks (HUD), key-colour masks and a bright-speck mask (random snowflakes) counted apart, a per-cell grid, the mean bias, a diff image and port, original and diff side by side; `cells` scores by the owner's cell rule (T-215); `--masked-out <dir>` on `cells` writes each frame with the masked pixels 60% blue; `region` prints mean colours (T-197) |
+| [review-board](#review-board)         | `@botzin/review-board`     | Rust             | Serves a manifest of visual decisions (items with images, highlighted regions, drag-needle compares with a masked version, choice buttons, notes) as one local web page for the owner to review from another machine; prints each answer on stdout (`READY`, `OPEN`, `ANSWER`, `RESULT`, `DONE`) and exits when the owner submits                                                                                                                                                                                                                                   |
 | [portability-scan](#portability-scan) | `@botzin/portability-scan` | Rust             | Scans package scripts, `.husky` hooks, `lint-staged.config.mjs` and the sources of every workspace for constructs that run on one OS only (POSIX utilities, `VAR=x cmd`, `cargo` by name, `/tmp`, `/proc`, `setsid`, `sha256sum`, slash-joined paths, `HOME`, `.cmd` shims) and prints each with `file:line`; one PASS or FAIL line (T-025 oracle)                                                                                                                                                                                                                  |
 | [sim-derive](#sim-derive)             | `@botzin/sim-derive`       | Rust             | Reduces the original terrain to its heights and each static's DTS to its collision meshes (`derive`), checks the result against the originals through the sim's readers (heights equal, hull planes bit for bit, 4000 casts per shape), and records two-peer test replays plus the validator's tamper set (`fixtures`); the validator's CLI is `botzin-validate` in `packages/validator` (T-135)                                                                                                                                                                    |
 
@@ -269,6 +270,69 @@ regions). Relative paths resolve from where you ran `pnpm`. First line `PASS` or
 `pnpm --filter @botzin/frame-compare lint|typecheck|test`.
 
 Example (T-197): `pnpm --filter @botzin/frame-compare start compare work/t-197/port/snow-pink.png work/t-185/original/frames/snow-pink.png --mask hud-top=0,0,1024,50 --specks 40 --side work/t-197/frames/snow-pink.png`
+
+### review-board
+
+`pnpm --filter @botzin/review-board start serve <manifest.json> [--host 127.0.0.1] [--port 8790] [--timeout-min 120]`
+
+The owner reviews visual decisions in a browser on another machine; the agent that launched the tool reads its stdout
+and the tool exits by itself. Default bind is loopback: the owner tunnels with `ssh -L 8790:localhost:8790 <host>` and
+opens `http://localhost:8790/`; `--host 0.0.0.0` serves the LAN (the page needs no CDN). Run it in the background and
+read the log. Never leave it running: it exits 0 on submit, 3 on timeout, 2 on a usage or manifest error.
+
+Manifest (unknown fields are errors; paths are absolute or relative to the manifest; every listed file must exist):
+
+```json
+{
+  "title": "str",
+  "intro": "str, blank-line paragraphs",
+  "items": [
+    {
+      "id": "unique str",
+      "title": "str",
+      "body": "str",
+      "look_for": "str, shown above the images as What to check",
+      "images": [
+        {
+          "path": "str",
+          "caption": "str",
+          "highlights": [{ "x": 0, "y": 0, "w": 10, "h": 10, "label": "str" }]
+        }
+      ],
+      "compares": [
+        {
+          "caption": "str",
+          "left": "png",
+          "right": "png",
+          "left_masked": "png?",
+          "right_masked": "png?",
+          "left_label": "left",
+          "right_label": "right",
+          "highlights": []
+        }
+      ],
+      "choices": ["approve", "reject"],
+      "note": false
+    }
+  ]
+}
+```
+
+Only `title` and `items` (with `id` and `title`) are required. Highlights are in the image's own pixels and scale with
+it. A compare is two same-size PNGs (the masked ones too; startup fails otherwise) in one frame with a drag needle:
+`left` is shown left of it. The page has an Outlines toggle, a Full / Masked toggle (key `M`) that swaps compares to the
+masked files where listed, arrow keys to nudge the needle (shift for more), and Full screen. An item with no `choices`
+needs no answer; the Submit button enables when every item with choices has one. Choices can change until submit.
+
+Endpoints: `GET /` (page, prints `OPEN`), `GET /manifest.json` (page data and current answers, no file paths),
+`GET /img/<item>/<n>` (listed image), `GET /cmp/<item>/<n>/<slot>` (slot 0 left, 1 right, 2 left masked, 3 right masked,
+only when listed), `POST /answer` (`{"id","choice","note"}`, `choice` null clears), `POST /submit` (409 with the
+missing ids until complete). Nothing else is served; POSTs from another origin are refused.
+
+stdout, one line each, flushed at once: `READY http://<host>:<port>/`; `OPEN <Browser/OS>` per page load;
+`ANSWER {"id":..,"choice":..,"note":..}` per change; on submit `RESULT [<answers>]` (one-line JSON array in item order)
+then `DONE`; on timeout `TIMEOUT [<answers>]`. The final array is also written to `review-result.json` beside the
+manifest. Gates: `pnpm --filter @botzin/review-board lint|typecheck|test`.
 
 ### sim-derive
 
