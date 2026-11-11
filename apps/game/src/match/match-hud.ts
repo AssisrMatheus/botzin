@@ -119,6 +119,7 @@ export const toMatchHud = (
     simMs: snapshot.simMs,
     teamScores: snapshot.hud.teamScores,
     tick: snapshot.tick,
+    tray: snapshot.hud.tray,
     turnClient: snapshot.hud.turnClient,
     turnNum: snapshot.hud.turnNum,
     weapon,

@@ -38,7 +38,7 @@ const GUI_FONT_URL =
 // T-176: `lagIcon` and the weapons' `_ch` crosshair bitmaps; `Arial_16` (chat log) and `Tahoma_14` (broadcast line) fonts.
 // T-161: `hudfill` and `playerlistHudBorderArray` are the player list's.
 const HUD_IMAGE_URL =
-  /^\/hud\/((?:top|bottom|powerbar|equilibrioprogress|radar_base|compass|reticle|reticleSpot|hudfill|playerlistHudBorderArray|lagIcon)\.png|weapons\/[a-z0-9]+_(?:d|ch)\.png)$/;
+  /^\/hud\/((?:top|bottom|powerbar|equilibrioprogress|radar_base|compass|reticle|reticleSpot|hudfill|playerlistHudBorderArray|lagIcon)\.png|weapons\/[a-z0-9]+_(?:d|n|ch)\.png)$/;
 // T-168: the centre and bottom print font, a `.fnf` and its nine RGBA sheets, served from the install copy.
 const PRINT_FONT_URL =
   /^\/gui-font\/(Impact_Bold_Italic_80(?:00[0-8])?\.(?:fnf|png))$/;

@@ -21,6 +21,7 @@ import type {
   Life,
   Pose,
   RenderSnapshot,
+  TrayView,
   TurnPhase,
   Vec3
 } from '@botzin/snapshot/types';
@@ -30,20 +31,21 @@ import { SnapshotError } from '@botzin/snapshot/snapshot';
 /** `BZFR` as a little-endian `u32` (`frame::MAGIC`). */
 const FRAME_MAGIC = 0x52_46_5a_42;
 /** The frame layout version this reader understands (`frame::VERSION`). */
-const FRAME_VERSION = 1;
+const FRAME_VERSION = 2;
 const FRAME_HEADER = 32;
 const FLAG_TAIL = 1;
 const HUD_LEN = 64;
 const CLIENT_STRIDE = 24;
+const TRAY_STRIDE = 12;
 const EVENT_STRIDE = 56;
 const NONE_U8 = 0xff;
 
 /** The `damaged` record's byte 11 (`packages/sim/src/frame.rs` `damage_kind_code`; T-180). */
 const DAMAGE_KINDS = ['direct', 'radius', 'impact', 'environment'] as const;
 const NONE_U32 = 0xff_ff_ff_ff;
-/** `BZSN` as a little-endian `u32`: the v5 snapshot inside the frame (`packages/snapshot/src/layout.rs`). */
+/** `BZSN` as a little-endian `u32`: the v6 snapshot inside the frame (`packages/snapshot/src/layout.rs`). */
 const SNAPSHOT_MAGIC = 0x4e_53_5a_42;
-const SNAPSHOT_VERSION = 5;
+const SNAPSHOT_VERSION = 6;
 const SNAPSHOT_HEADER = 48;
 const ENTITY_STRIDE = 88;
 const NO_SEQUENCE = 0xff_ff;
@@ -113,6 +115,7 @@ const emptyHud = (): Mutable<HudView> => ({
   roundNum: 0,
   scoreLimit: 0,
   teamScores: [0, 0],
+  tray: [],
   turnClient: null,
   turnNum: 0,
   windDirection: [0, 0, 0],
@@ -164,6 +167,11 @@ export const createFrameReader = (keys: ContentKeys) => {
   /** The rows of the tail being read, before they are known to differ from {@link clientList}. */
   const rowScratch: ClientScoreView[] = [];
   const clientNames: Text[] = [];
+  /** The last weapon tray and the item names behind it, reused while the tray does not change. */
+  let trayList: readonly TrayView[] = [];
+  const trayNames: Text[] = [];
+  /** The trays of the tail being read, before they are known to differ from {@link trayList}. */
+  const trayScratch: TrayView[] = [];
   let teamScores: readonly [number, number] = [0, 0];
   let windDirection: Vec3 = [0, 0, 0];
   /** The previous frame's camera, reused while it follows the same entity. */
@@ -522,13 +530,36 @@ export const createFrameReader = (keys: ContentKeys) => {
     };
   };
 
+  /** Reads one tray record, reusing the previous tray at `n` when nothing changed. */
+  const trayAt = (at: number, pool: number, n: number) => {
+    const cached = trayList[n];
+    const nameStart = pool + view.getUint32(at + 4, true);
+    const name = textAt(
+      nameStart,
+      nameStart + view.getUint32(at + 8, true),
+      trayNames[n]
+    );
+    const mounted = view.getUint8(at) === 1;
+    const ammo = view.getUint16(at + 2, true);
+
+    trayNames[n] = name;
+
+    return cached?.mounted === mounted &&
+      cached.ammo === ammo &&
+      cached.item === name.text
+      ? cached
+      : { ammo, item: name.text, mounted };
+  };
+
   /** Reads the tail into the next HUD buffer and the event lists; returns the failure, if any. */
   const readTail = (tail: number, end: number) => {
     const clients = view.getUint16(tail + 56, true);
     const eventCount = view.getUint16(tail + 58, true);
     const cancelledCount = view.getUint16(tail + 60, true);
     const clientTable = tail + HUD_LEN;
-    const eventTable = clientTable + clients * CLIENT_STRIDE;
+    const trays = view.getUint16(tail + 62, true);
+    const trayTable = clientTable + clients * CLIENT_STRIDE;
+    const eventTable = trayTable + trays * TRAY_STRIDE;
     const cancelledTable = eventTable + eventCount * EVENT_STRIDE;
     const pool = cancelledTable + cancelledCount * 4;
     const phase = codeOf(TURN_PHASES, view.getUint8(tail));
@@ -555,6 +586,22 @@ export const createFrameReader = (keys: ContentKeys) => {
     if (!sameClients) {
       clientList = [...rowScratch];
       clientNames.length = clients;
+    }
+
+    let sameTray = trays === trayList.length;
+
+    trayScratch.length = 0;
+
+    for (let n = 0; n < trays; n += 1) {
+      const row = trayAt(trayTable + n * TRAY_STRIDE, pool, n);
+
+      trayScratch.push(row);
+      sameTray &&= row === trayList[n];
+    }
+
+    if (!sameTray) {
+      trayList = [...trayScratch];
+      trayNames.length = trays;
     }
 
     if (eventCount === 0) {
@@ -621,6 +668,7 @@ export const createFrameReader = (keys: ContentKeys) => {
     hud.roundNum = view.getUint32(tail + 8, true);
     hud.scoreLimit = view.getInt32(tail + 16, true);
     hud.teamScores = teamScores;
+    hud.tray = trayList;
     hud.turnClient = turnClient === NONE_U8 ? null : turnClient;
     hud.turnNum = view.getUint32(tail + 4, true);
     hud.windDirection = windDirection;

@@ -1,8 +1,9 @@
 // The lobby's decisions for the local slice (T-059): two bots on opposite teams in one browser, `Bot01Shape` with
-// `SingleCannon`, the default turn clock. These are choices the lobby makes before a match, not rules; the
+// `SingleCannon` (or the dev `?items=`), the default turn clock. These are choices the lobby makes before a match, not rules; the
 // simulation validates them against the content (`packages/sim/src/setup.rs`).
 import { chosenBotsPerPlayer } from './bot-count.ts';
 import { chosenMissionType } from './difficulty.ts';
+import { chosenItems } from './items.ts';
 import { chosenScenario, type Scenario } from './scenario.ts';
 
 /** Matches `Setup` in `packages/sim/src/ffi.rs` (camelCase, no unknown keys). */
@@ -42,7 +43,8 @@ export const hotSeatSetup = (
   seed: readonly [number, number],
   playersPerClient = chosenBotsPerPlayer(),
   missionType = chosenMissionType(),
-  scenario = chosenScenario()
+  scenario = chosenScenario(),
+  items = chosenItems()
 ) =>
   ({
     clients: [
@@ -50,14 +52,14 @@ export const hotSeatSetup = (
         botDef: 'Bot01Shape',
         id: 0,
         isAdmin: true,
-        items: ['SingleCannon'],
+        items,
         team: 1
       },
       {
         botDef: 'Bot01Shape',
         id: 1,
         isAdmin: false,
-        items: ['SingleCannon'],
+        items,
         team: 2
       }
     ],

@@ -74,6 +74,10 @@ export const Game = () => {
         // A scenario (T-164) overrides the match's start and is read before the setup is built. The match exists only in dev,
         // so the branch, `scenario.ts` and its dev route vanish from production builds.
         if (import.meta.env.DEV && params.has('match')) {
+          const items = await import('../match/items.ts');
+
+          items.chooseItems(items.parseItems(params.get('items')));
+
           const scenario = await (
             await import('../match/scenario-load.ts')
           ).loadScenario(params.get('scenario'));

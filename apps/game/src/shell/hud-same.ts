@@ -29,6 +29,17 @@ const crosshairSame = (previous: MatchHud, next: MatchHud) =>
   previous.crosshair?.mode === next.crosshair?.mode &&
   previous.crosshair?.targetHealth === next.crosshair?.targetHealth;
 
+/** True when both trays draw the same slots: the same number, and each one's weapon, mounted flag and ammo (T-213). */
+const trayDrawn = (previous: MatchHud, next: MatchHud) =>
+  previous.tray === next.tray ||
+  (previous.tray.length === next.tray.length &&
+    previous.tray.every(
+      (slot, index) =>
+        slot.item === next.tray[index]?.item &&
+        slot.mounted === next.tray[index].mounted &&
+        slot.ammo === next.tray[index].ammo
+    ));
+
 /** True when neither match changes what the Classic HUD draws (`PureClassicHud` reads exactly these values). */
 export const classicSame = (
   previous: MatchHud | null,
@@ -57,6 +68,7 @@ export const classicSame = (
       mountedNameVisible(next.simMs, next.weaponNameUntilMs) &&
     previous.weaponNameUntilMs === next.weaponNameUntilMs &&
     previous.ammo === next.ammo &&
+    trayDrawn(previous, next) &&
     previous.lagging === next.lagging &&
     crosshairSame(previous, next) &&
     printsSame(previous, next) &&

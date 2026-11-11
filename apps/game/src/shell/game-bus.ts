@@ -1,7 +1,7 @@
 // The one store and event bus between the React HUD and the renderer (INV-DATA-001: state is plain data). It is
 // the only channel across that boundary (docs/specs/game/shell.md, "One bus"): the HUD writes settings, the
 // renderer and the viewport tracker write what they observe, and one-shot happenings are events.
-import type { TurnPhase } from '@botzin/snapshot/types';
+import type { TrayView, TurnPhase } from '@botzin/snapshot/types';
 
 import type { Prints } from './hud/center-print.ts';
 
@@ -113,6 +113,8 @@ export type MatchHud = {
   /** Team 1 and team 2 totals (`HudView.teamScores`). */
   readonly teamScores: readonly [number, number];
   readonly tick: number;
+  /** The active bot's weapon tray in slot order (`HudView.tray`, T-213); the Classic HUD draws one slot each. */
+  readonly tray: readonly TrayView[];
   readonly turnClient: null | number;
   readonly turnNum: number;
   /** The active bot's mounted weapon key (its inventory icon), or null. */

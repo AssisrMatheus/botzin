@@ -40,6 +40,7 @@ import {
 import { playerListRows } from './player-list.ts';
 import { PlayerList } from './PlayerList.tsx';
 import { RADAR_RECT } from './radar-rule.ts';
+import { TRAY_SLOT_HEIGHT, TRAY_SLOT_WIDTH, traySlots } from './tray-slots.ts';
 
 /** The stage size the frame fits, in CSS pixels. */
 export type PureClassicHudProps = {
@@ -355,46 +356,59 @@ export const PureClassicHud = ({
         {match?.playerList === true ? (
           <PlayerList box={box} rows={playerListRows(match.clients)} />
         ) : null}
-        {match?.weapon === null || match === null || !hasBot ? null : (
-          <div
-            className="classic-slot"
-            data-testid="hud-weapon"
-            style={{
-              ...place({
-                ...inventory,
-                left:
-                  inventory.left + relativeRect(rect(1, 0, 34, 41), box).left,
-                width: relativeRect(rect(1, 0, 34, 41), box).width
-              }),
-              backgroundImage: image(
-                `weapons/${match.weapon.toLowerCase()}_d.png`
-              )
-            }}
-          >
-            <GuiText
-              color="rgb(255 255 255)"
-              font="04B_03_8"
-              height={18}
-              justify="left"
-              left={4}
-              testId="hud-slot"
-              text="1"
-              top={-3}
-              width={12}
-            />
-            <GuiText
-              color="rgb(0 0 0)"
-              font="04B_03_8"
-              height={18}
-              justify="right"
-              left={13}
-              testId="hud-ammo-count"
-              text={String(match.ammo ?? 0)}
-              top={-3}
-              width={18}
-            />
-          </div>
-        )}
+        {traySlots(match?.tray, hasBot).map((slot, index) => {
+          // The mounted slot keeps the ids the first tray had; the others are numbered.
+          const ids = slot.mounted
+            ? { ammo: 'hud-ammo-count', slot: 'hud-slot', tray: 'hud-weapon' }
+            : {
+                ammo: `hud-tray-${String(index)}-ammo`,
+                slot: `hud-tray-${String(index)}-slot`,
+                tray: `hud-tray-${String(index)}`
+              };
+          const cell = relativeRect(
+            rect(slot.left, 0, TRAY_SLOT_WIDTH, TRAY_SLOT_HEIGHT),
+            box
+          );
+
+          return (
+            <div
+              className="classic-slot"
+              data-testid={ids.tray}
+              key={index}
+              style={{
+                ...place({
+                  ...inventory,
+                  left: inventory.left + cell.left,
+                  width: cell.width
+                }),
+                backgroundImage: image(slot.bitmap)
+              }}
+            >
+              <GuiText
+                color="rgb(255 255 255)"
+                font="04B_03_8"
+                height={18}
+                justify="left"
+                left={4}
+                testId={ids.slot}
+                text={slot.label}
+                top={-3}
+                width={12}
+              />
+              <GuiText
+                color="rgb(0 0 0)"
+                font="04B_03_8"
+                height={18}
+                justify="right"
+                left={13}
+                testId={ids.ammo}
+                text={slot.ammoText}
+                top={-3}
+                width={18}
+              />
+            </div>
+          );
+        })}
       </div>
     </div>
   );
