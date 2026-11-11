@@ -917,6 +917,26 @@ pub fn cell_overlay(original: &Frame, report: &CellsReport) -> Frame {
     out
 }
 
+/// The frame with every pixel the score excluded (`report.mask`: rectangles and specks of either frame) painted
+/// 60% opaque blue over the image, so a reviewer sees exactly what the cell rule did not compare.
+#[must_use]
+pub fn mask_overlay(frame: &Frame, report: &CellsReport) -> Frame {
+    let mut out = frame.clone();
+    for y in 0..frame.height {
+        for x in 0..frame.width {
+            let at = usize_of(y) * usize_of(report.width) + usize_of(x);
+            if report.mask.get(at).copied().unwrap_or(false) {
+                // 0.4 * pixel + 0.6 * blue(0, 0, 255), rounded.
+                let [r, g, b] = frame.pixel(x, y).map(u16::from);
+                let mix =
+                    |v: u16, blue: u16| u8::try_from((2 * v + 3 * blue + 2) / 5).unwrap_or(u8::MAX);
+                out.set(x, y, [mix(r, 0), mix(g, 0), mix(b, 255)]);
+            }
+        }
+    }
+    out
+}
+
 /// Mean colour of a rectangle.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct RegionStats {
@@ -990,7 +1010,7 @@ mod tests {
 
     use super::{
         CellOptions, CompareError, Frame, KeyColour, Options, Rect, cell_overlay, compare,
-        compare_cells, decode_png, encode_png, region, side_by_side,
+        compare_cells, decode_png, encode_png, mask_overlay, region, side_by_side,
     };
 
     /// A 16x16 grey frame with a 4x4 white block at (6, 6): a speck at radius 4.
@@ -1327,6 +1347,42 @@ mod tests {
         ));
         let overlay = cell_overlay(&flat, &report);
         assert_eq!((overlay.width, overlay.height), (50, 50));
+    }
+
+    /// The masked overlay paints exactly the masked pixels 60% blue and leaves the rest untouched.
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn masked_overlay_paints_the_mask() {
+        let flat = Frame::filled(50, 50, [100, 200, 50]);
+        let mut dotted = flat.clone();
+        paint(&mut dotted, "20,20,2,2", [255, 255, 255]);
+        let options = CellOptions {
+            specks: Some(40),
+            grow: 1,
+            rects: vec![Rect::parse("0,0,3,2").unwrap()],
+            ..CellOptions::default()
+        };
+        let report = compare_cells(&dotted, &flat, &options).unwrap();
+        for frame in [&dotted, &flat] {
+            let out = mask_overlay(frame, &report);
+            let mut painted = 0;
+            for y in 0..50 {
+                for x in 0..50 {
+                    let masked = report.mask[(y * 50 + x) as usize];
+                    if masked {
+                        painted += 1;
+                        let [r, g, b] = frame.pixel(x, y).map(u16::from);
+                        let want = [(2 * r + 2) / 5, (2 * g + 2) / 5, (2 * b + 765 + 2) / 5];
+                        assert_eq!(out.pixel(x, y).map(u16::from), want, "{x},{y}");
+                    } else {
+                        assert_eq!(out.pixel(x, y), frame.pixel(x, y));
+                    }
+                }
+            }
+            assert_eq!(painted, report.masked);
+        }
+        // Flat grey (100,200,50) under the rectangle becomes (40,80,170) at 60% blue.
+        assert_eq!(mask_overlay(&flat, &report).pixel(0, 0), [40, 80, 173]);
     }
 
     /// Region means, side-by-side layout and the PNG round trip.

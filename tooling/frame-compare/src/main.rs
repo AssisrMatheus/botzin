@@ -8,7 +8,7 @@ use std::process::ExitCode;
 use botzin_log::logger;
 use frame_compare::{
     CellOptions, CellsReport, CompareError, Frame, KeyColour, Options, Rect, Report, cell_overlay,
-    compare, compare_cells, decode_png, encode_png, percent, region, side_by_side,
+    compare, compare_cells, decode_png, encode_png, mask_overlay, percent, region, side_by_side,
 };
 
 /// Usage text printed for `--help` and after an argument error.
@@ -45,6 +45,8 @@ cell and every compared cell passes.
   --specks <luma>, --speck-radius <n>, --grow <n>   the speck mask, as in compare [off, 4, 2]
   --region name=x,y,w,h    score only cells whose centre is inside (repeatable) [the whole frame]
   --heat <out.png>         write port | original | cell verdicts (green pass, red fail, blue masked)
+  --masked-out <dir>       write port.masked.png and original.masked.png: each frame with every masked pixel
+                           (rectangles and specks of either frame, the set the score leaves out) 60% blue
 
 The first line is PASS or FAIL (compare, cells) or PASS (region). Exit 0 on PASS, 1 on FAIL, 2 on a usage or I/O error.
 Paths resolve from where pnpm was run. Diagnostics: BOTZIN_LOG=info or =debug.
@@ -90,6 +92,8 @@ struct CellsArgs {
     options: CellOptions,
     /// Where to write port | original | verdicts.
     heat: Option<PathBuf>,
+    /// Directory for `port.masked.png` and `original.masked.png`.
+    masked_out: Option<PathBuf>,
 }
 
 /// Reads the masks of a `--masks` JSON file.
@@ -141,6 +145,7 @@ fn parse_cells(args: &[String], cwd: &Path) -> Result<CellsArgs, String> {
         masks: Vec::new(),
         options: CellOptions::default(),
         heat: None,
+        masked_out: None,
     };
     let mut flags = args.iter().skip(2);
     while let Some(flag) = flags.next() {
@@ -173,6 +178,7 @@ fn parse_cells(args: &[String], cwd: &Path) -> Result<CellsArgs, String> {
                 o.regions.push((name.into(), rect));
             }
             "--heat" => parsed.heat = value.map(|v| cwd.join(v)),
+            "--masked-out" => parsed.masked_out = value.map(|v| cwd.join(v)),
             _ => return Err(format!("unknown option {flag:?}; see --help")),
         }
     }
@@ -310,6 +316,14 @@ fn run_cells(args: &[String], cwd: &Path) -> Result<(Vec<String>, bool), String>
         let overlay = cell_overlay(&original, &report);
         write_frame(path, &side_by_side(&[&port, &original, &overlay]))?;
         lines.push(format!("\nwrote heat: {}", path.display()));
+    }
+    if let Some(dir) = &parsed.masked_out {
+        fs::create_dir_all(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
+        for (name, frame) in [("port", &port), ("original", &original)] {
+            let path = dir.join(format!("{name}.masked.png"));
+            write_frame(&path, &mask_overlay(frame, &report))?;
+            lines.push(format!("wrote masked {name}: {}", path.display()));
+        }
     }
     Ok((lines, report.pass))
 }
