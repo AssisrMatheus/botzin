@@ -136,6 +136,48 @@ nothing here decompiled `Sky::render` or `fluid::Render` in the binary.
   `world-fog.ts`; the original terrain uses a sampled fog texture and interpolated vertex coordinates. The visible
   difference was measured in T-089 attempt 2 (next section).
 
+### Fog volumes (T-204, 2026-11-11)
+
+The volume term of the haze, ported from the binary (`apps/game/src/renderer/world-fog-volumes.ts`, tests `world-fog-volumes.test.ts`).
+
+- **Band construction is stock.** `SceneState::setupFog` is `bin:0x5e00f0` (stock `sceneState.cc:744-828`; `FogVolume` is 0x20 bytes
+  `{visibleDistance, minHeight, maxHeight, percentage, color RGBA}`, `FogBand` 0x1c bytes `{isFog, cap, factor, color}`): from the camera's
+  height (`SceneState+0x120`) it walks the volumes up (first volume with `camZ < maxHeight`; a gap band `cap = minHeight - previous` when the
+  previous height is below a volume's floor; then a fog band `cap = maxHeight - previous`, `factor = 1 / (visibleDistance * visFactor) * percentage`,
+  visFactor at `+0x138` = `smVisibleDistanceMod` = 1) and down (last volume with `camZ > minHeight`, mirrored), into the two vectors at
+  `+0x70` and `+0x7c`. `SceneState::getHazeAndFog` is `bin:0x5df920`: the ramp (`+0x158` fog distance, `+0x15c` visible distance, scale `+0x160`),
+  then the band loop (`height < cap`: add `dist * factor` and stop; else take `dist * cap / height` of the distance), clamp 1. `bin:0x5df840`
+  is `getFog(dist, deltaZ)`, the same loop without the ramp. Every comparison and operation matches stock; no Botzin-specific change.
+- **Sky volumes.** `Sky` fields `fogVolume1..3` at `Sky+0xe4c`, `+0xe6c`, `+0xe8c` (`bin:0x60b3f0-0x60b4a0`, stride 0x20 = `FogVolume`), colours at
+  `+0xe5c`, `+0xe7c`, `+0xe9c` (`TypeColorF`, 0xd); the count is `Sky+0xe48`. `Sky::onAdd` (the loop at `bin:0x611c4f`; the same loop in `inspectPostApply`, `bin:0x60be60`) counts volumes from the first
+  until a visible distance equal to -1.0 (`bin:0x71c754`) or 0, at most 3 (`cmp edx, 3`), as stock `sky.cc:126`. `Sky::calcAlphas_Heights`
+  is `bin:0x60bed0` and matches stock `sky.cc:777` (the inner loop over volumes `0..n-2` with `distance < setVis`, `visValue`, the same
+  arithmetic up to the order of float multiplications); `Sky::render` is `bin:0x611d90`.
+- **A zero-thickness volume (`300 150 150`, Islands, world_3 volumes 2 and 3).** It counts (visible distance 300), so the sky's fog line is 150 and
+  `setupFog` builds, for a camera below 75, a gap band of cap `150 - 75` and a fog band of cap 0 and factor 1/300. A band of cap 0 takes
+  `dist * 0 / height = 0` of the ray: it adds exactly 0 to the haze and the walk continues past it. The gap band does matter: a ray that
+  ends inside the gap (between 75 and 150 above the camera) stops there and never reaches higher volumes. So the two empty volumes change
+  the haze only through that gap, and the sky's fog line and last-volume `setVis` (`calcAlphas_Heights`). Only `height == 0` with a cap-0 band
+  would divide 0 by 0 (stock does too); no point sits exactly at the camera's height after a positive-cap band is exhausted in practice.
+- **Volume colour: not used.** `bin:0x5e00f0` copies `FogVolume.color` (offset 0x10..0x1c) into the band (`+0xc`). `bin:0x5df920` and `bin:0x5df840`
+  read only `+0` (isFog), `+4` (cap), `+8` (factor). The terrain fog texture builder `bin:0x5cd890` takes its colour from the scene's `mFogColor`
+  (`ColorI`, call `0x459910`) and only the alpha from the haze (`(volume + ramp) * 255`, clamped 255). The only readers of a band's colour in stock
+  are `getFogs` (the unused `buildFogTextureSpecial`, `sceneGraph.cc:361`) and `terrRender.cc:478-480` (which reads `isFog`). The garbage alphas
+  (`-2.2e38`, `-1.7e38`) and the RGB 128 of the missions are uninitialised `ColorF` text, never drawn. The port reads no `fogVolumeColorN` field.
+- **Consumers (all take `getHazeAndFog(dist, deltaZ)` in the original).** Terrain fragments and the terrain detail pass (`terrRender.cc:2025`),
+  statics, bots, weapons and projectiles by their origin (`tsStatic.cc:175`, `player.cc:3793/3914`, `projectile.cc:1193`), foliage
+  (`fxFoliageReplicator.cc:1540`), water per vertex (`waterBlock.cc:36-39`: `Distance`, `surfaceZ - eyeZ`), interiors (`interior.cc:1117`; the port
+  has no interiors yet: when they land, their per-vertex fog coordinate takes `hazeAndFog(distance, deltaZ)` from the model). The port builds the bands
+  on the CPU once per render from the camera height and walks them in the shader with six fixed steps and a live mask (`volumeHazeFixed` is the
+  same algebra on numbers, held equal to the loop by test). A map whose volumes are all at percentage 0 (world_1, iceland) builds none of it.
+- **Checks.** Parity tests by hand from the code (swamp, deadcolony, metalworld_2, Islands) in `world-fog-volumes.test.ts`. World_1 is unchanged: a readback of the
+  HEAD fog files against the new ones on one tree snapshot differs in 0 of 921,600 pixels, Classic rows 1, 4, 6, 7, 8 pass. A live volume was viewed on world_1 with a
+  hacked volume (visible distance 60, heights 60 to 200, camera at 80; `work/t-204/vol/`): terrain, foliage, statics, bots and the sky bans fog together. No
+  live-volume map loads in the port yet, so the comparison with the originals' frames (`work/t-229/<map>/frames/`) waits for T-232, T-233, T-235.
+- **Known limit.** The terrain's volume term in the original comes from a 64x64 fog texture (distance by height rows, `bin:0x5cd890`); the port
+  evaluates it exactly per fragment, so it differs by the texture's quantisation only. The CPU `fogFactor(distance)` the statics use for the
+  all-but-opaque cull is the ramp alone (it under-estimates the haze when a volume is live, so it culls less, never wrongly).
+
 ### Fog, held-camera measurement (T-089 attempt 2, 2026-10-31)
 
 - **The formula is unchanged.** `world-fog.ts` already had the cited haze `1 - (1 - clamp((d - 300) / 200))^2`, zero

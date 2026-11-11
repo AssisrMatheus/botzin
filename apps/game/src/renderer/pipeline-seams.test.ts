@@ -37,7 +37,8 @@ test('the water takes its haze from the fog model instead of repeating the formu
   const water = await source('./water.ts');
   const fog = await source('./world-fog.ts');
 
-  expect(water).toContain('scene.fog.factor(');
+  // The whole haze (ramp plus fog volumes, `getHazeAndFog(dist, surfaceZ - eyeZ)`), not the ramp alone.
+  expect(water).toContain('scene.fog.hazeAndFog(');
   expect(water).not.toContain('scene.fogDistance');
   expect(fog).toContain('factor: (distance');
 });

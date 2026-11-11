@@ -1,10 +1,12 @@
 import {
+  abs,
   cameraPosition,
   float,
   Fn,
   mix,
   output,
   positionWorld,
+  select,
   sRGBTransferEOTF,
   sRGBTransferOETF,
   uniform,
@@ -16,6 +18,7 @@ import {
   type Node,
   type Scene,
   SRGBColorSpace,
+  Vector2,
   Vector3
 } from 'three/webgpu';
 
@@ -23,14 +26,26 @@ import type { SkyDesc } from './map-environment.ts';
 
 import { WORLD_1_SKY } from './world-environment.ts';
 import { createFogOriginNode, objectFogHaze } from './world-fog-shapes.ts';
+import {
+  buildFogBands,
+  type FogBands,
+  MAX_FOG_BANDS,
+  packBands
+} from './world-fog-volumes.ts';
 
-/** The `Sky` fields the haze reads: the map's (`map-environment.ts`), world_1's by default. */
-export type FogSky = Pick<
-  SkyDesc,
-  'fogColor' | 'fogDistance' | 'visibleDistance'
->;
+/**
+ * The `Sky` fields the haze reads: the map's (`map-environment.ts`), world_1's by default. `fogVolumes` is optional: a
+ * sky without it has no volume term.
+ */
+export type FogSky = Partial<Pick<SkyDesc, 'fogVolumes'>> &
+  Pick<SkyDesc, 'fogColor' | 'fogDistance' | 'visibleDistance'>;
 
-/** The haze of a map's sky as a function of distance; its storm volume contributes zero (bin: 0x5cd630, 0x5df840). */
+/**
+ * The scene's distance ramp, `SceneState::getHaze` (`bin:0x5cd630`: 0 to the fog distance, 1 past the visible distance,
+ * `1 - ((d - fogDistance) * fogScale - 1)^2` between). It excludes the volume term, which depends on height
+ * (`world-fog-volumes.ts`, `bin:0x5df920`); with every volume at percentage 0 (world_1, iceland: `fogStorm1 = 1`) the
+ * two are the same.
+ */
 export const fogFactorOf =
   ({ fogDistance, visibleDistance }: FogSky) =>
   (distance: number) => {
@@ -75,6 +90,7 @@ const devFogStart = () =>
  */
 export const createWorldFogModel = (sky: FogSky = WORLD_1_SKY) => {
   const { fogColor, fogDistance, visibleDistance } = sky;
+  const volumes = sky.fogVolumes ?? [];
   const linear = new Color().setRGB(...fogColor, SRGBColorSpace);
   // The distances and the encoded colour are uniforms so the dev inspector can move them without a recompile; the
   // values start as the mission's, and the shader result is the same as with constants.
@@ -83,6 +99,111 @@ export const createWorldFogModel = (sky: FogSky = WORLD_1_SKY) => {
   const start = uniform(startDistance);
   const span = uniform(Math.max(visibleDistance - startDistance, 1e-3));
   const encodedNode = uniform(new Vector3(...fogColor));
+  /** The distance ramp as a node: 0 to the fog distance, 1 past the visible distance, a parabola between. */
+  const rampOf = (distance: Node<'float'>) => {
+    const remaining = float(1).sub(distance.sub(start).div(span).clamp(0, 1));
+
+    return float(1).sub(remaining.mul(remaining));
+  };
+  // The volume term. The bands depend on the camera's height and are rebuilt on the CPU once per render (the original
+  // does it once per frame in `SceneState::setupFog`, `bin:0x5e00f0`); the shader walks them per fragment, vertex or
+  // object. A map whose volumes are all at percentage 0 (world_1, iceland: `fogStorm1 = 1`; no script calls
+  // `stormFog`) builds none of it, so its shaders are the distance ramp alone.
+  const volumesLive = volumes.some(
+    (volume) => volume.percentage > 0 && volume.visibleDistance > 0
+  );
+  const bandNodes = {
+    negative: Array.from({ length: MAX_FOG_BANDS }, () =>
+      uniform(new Vector2())
+    ),
+    positive: Array.from({ length: MAX_FOG_BANDS }, () =>
+      uniform(new Vector2())
+    )
+  };
+  const packed = {
+    negative: new Float32Array(MAX_FOG_BANDS * 2),
+    positive: new Float32Array(MAX_FOG_BANDS * 2)
+  };
+  let builtAt = Number.NaN;
+  /** Rebuilds the band uniforms for a camera at Torque height `cameraZ` (no allocation when the height is unchanged). */
+  const setCameraHeight = (cameraZ: number) => {
+    if (cameraZ === builtAt) {
+      return;
+    }
+
+    builtAt = cameraZ;
+    const bands: FogBands = buildFogBands(volumes, cameraZ);
+
+    packBands(bands.positive, packed.positive);
+    packBands(bands.negative, packed.negative);
+
+    for (let index = 0; index < MAX_FOG_BANDS; index += 1) {
+      bandNodes.positive[index]?.value.set(
+        packed.positive[index * 2] ?? 0,
+        packed.positive[index * 2 + 1] ?? 0
+      );
+      bandNodes.negative[index]?.value.set(
+        packed.negative[index * 2] ?? 0,
+        packed.negative[index * 2 + 1] ?? 0
+      );
+    }
+  };
+
+  if (volumesLive) {
+    // Any one of the band uniforms drives the rebuild; the rest find the height unchanged and return at once. The
+    // camera's scene Y is Torque's Z.
+    for (const node of [...bandNodes.positive, ...bandNodes.negative]) {
+      node.onRenderUpdate(({ camera }) => {
+        if (camera !== null) {
+          setCameraHeight(camera.matrixWorld.elements[13]);
+        }
+      });
+    }
+  }
+
+  /** `SceneState::getHazeAndFog` (`bin:0x5df920`) of a distance node and a height-difference node (Torque Z). */
+  const hazeAndFogNode = (
+    distance: Node<'float'>,
+    deltaZ: Node<'float'>
+  ): Node<'float'> => {
+    const base = rampOf(distance);
+
+    if (!volumesLive) {
+      return base;
+    }
+
+    return Fn(() => {
+      const below = deltaZ.lessThan(0);
+      const height = abs(deltaZ).toVar();
+      const remaining = distance.toVar();
+      const live = float(1).toVar();
+      const haze = float(0).toVar();
+
+      for (let index = 0; index < MAX_FOG_BANDS; index += 1) {
+        const positive = bandNodes.positive[index];
+        const negative = bandNodes.negative[index];
+
+        if (positive === undefined || negative === undefined) {
+          continue;
+        }
+
+        const cap = select(below, negative.x, positive.x);
+        const factor = select(below, negative.y, positive.y);
+        const inside = height.lessThan(cap);
+        const sub = select(inside, remaining, remaining.mul(cap).div(height));
+
+        haze.addAssign(
+          select(live.greaterThan(0.5), sub.mul(factor), float(0))
+        );
+        remaining.subAssign(sub);
+        height.subAssign(cap);
+        live.assign(select(inside, float(0), live));
+      }
+
+      // Past the visible distance the ramp is 1 before the volumes are read (`bin:0x5df920`).
+      return select(base.greaterThanEqual(1), float(1), base.add(haze).min(1));
+    })();
+  };
 
   return {
     /** The fog colour as the mission and `glColor3ub` give it: sRGB-encoded, for passes that blend encoded values. */
@@ -91,13 +212,18 @@ export const createWorldFogModel = (sky: FogSky = WORLD_1_SKY) => {
     colorEncodedNode: encodedNode,
     /** The fog colour in the working (linear) space, for materials that blend in it. */
     colorLinear: linear,
-    /** The haze, 0 to 1, for a distance node (`SceneState::getHazeAndFog`, `sceneState.cc:934`; storm volume 0). */
-    factor: (distance: Node<'float'>) => {
-      const remaining = float(1).sub(distance.sub(start).div(span).clamp(0, 1));
-
-      return float(1).sub(remaining.mul(remaining));
-    },
+    /**
+     * The distance ramp, 0 to 1, for a distance node (`SceneState::getHaze`, `bin:0x5cd630`), without the volume term:
+     * what a consumer that has no height uses.
+     */
+    factor: (distance: Node<'float'>) => rampOf(distance),
     fogDistance,
+    /**
+     * The whole haze, `SceneState::getHazeAndFog(dist, deltaZ)` (`bin:0x5df920`): the ramp plus the fog volumes' term
+     * for the point `distance` away and `deltaZ` above the camera (Torque Z, scene Y), clamped to 1. The terrain, the
+     * shapes (by their origin), the foliage and the water (by its vertices) all call this.
+     */
+    hazeAndFog: hazeAndFogNode,
     /**
      * Dev inspector only: moves the haze start, its end (the visible distance) and its sRGB-encoded colour. Every
      * consumer of {@link FogModel} follows, because they all read these uniforms.
@@ -112,7 +238,9 @@ export const createWorldFogModel = (sky: FogSky = WORLD_1_SKY) => {
       linear.setRGB(...settings.color, SRGBColorSpace);
       encodedNode.value.set(...settings.color);
     },
-    visibleDistance
+    visibleDistance,
+    /** Whether any volume has a non-zero percentage, so {@link hazeAndFog} is more than the ramp. */
+    volumesLive
   };
 };
 
@@ -134,7 +262,8 @@ export const installFog = (scene: Scene, model: FogModel) => {
   const haze = objectFogHaze(
     origin,
     positionWorld.sub(cameraPosition).length(),
-    model.factor
+    positionWorld.y.sub(cameraPosition.y),
+    model.hazeAndFog
   );
 
   scene.fogNode = Fn(() => {

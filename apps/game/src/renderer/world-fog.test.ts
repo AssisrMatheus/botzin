@@ -1,6 +1,8 @@
 import { expect, test } from 'bun:test';
-import { Group } from 'three/webgpu';
+import { float } from 'three/tsl';
+import { Group, type Node } from 'three/webgpu';
 
+import { WORLD_1_SKY } from './world-environment.ts';
 import {
   fogOriginOf,
   markFogOrigin,
@@ -10,6 +12,7 @@ import {
 import { waterBlockHaze } from './world-fog-water.ts';
 import {
   blendFogEncoded,
+  createWorldFogModel,
   parseDevFogStart,
   worldFogFactor
 } from './world-fog.ts';
@@ -97,4 +100,44 @@ test('T-205: water fog interpolates a block of 8 terrain squares (bin:0x6296c0, 
   expect(
     waterBlockHaze({ ...base, eye: [0, 0, 100], x: 10, y: 20 }, worldFogFactor)
   ).toBe(0);
+});
+
+/** The number of nodes reachable from a node (a graph with a band walk is larger than the ramp alone). */
+const nodeCount = (node: Node): number => {
+  let count = 0;
+
+  node.traverse(() => {
+    count += 1;
+  });
+
+  return count;
+};
+
+test('a sky whose volumes are all at percentage 0 builds exactly the distance ramp (world_1 and iceland frames stay as they were)', () => {
+  const model = createWorldFogModel(WORLD_1_SKY);
+  const distance = float(120);
+  const deltaZ = float(-30);
+
+  expect(model.volumesLive).toBe(false);
+  // The same expression tree: the ramp's nodes, no band walk around them.
+  expect(nodeCount(model.hazeAndFog(distance, deltaZ))).toBe(
+    nodeCount(model.factor(distance))
+  );
+});
+
+test('a sky with a live volume builds the band walk', () => {
+  const model = createWorldFogModel({
+    ...WORLD_1_SKY,
+    fogVolumes: [
+      { maxHeight: 41, minHeight: 10, percentage: 1, visibleDistance: 15 }
+    ]
+  });
+  const distance = float(120);
+  const deltaZ = float(-30);
+
+  expect(model.volumesLive).toBe(true);
+  // A function call node (its body is built with the material), not the ramp's expression tree.
+  expect(nodeCount(model.hazeAndFog(distance, deltaZ))).not.toBe(
+    nodeCount(model.factor(distance))
+  );
 });

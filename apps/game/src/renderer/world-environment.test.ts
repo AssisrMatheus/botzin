@@ -63,14 +63,16 @@ describe.skipIf(!present)(
       expect(numbers(get('fogColor')).slice(0, 3)).toEqual([
         ...WORLD_1_SKY.fogColor
       ]);
-      expect(numbers(get('fogVolume1'))).toEqual([
-        WORLD_1_SKY.fogVolume.visibleDistance,
-        WORLD_1_SKY.fogVolume.minHeight,
-        WORLD_1_SKY.fogVolume.maxHeight
-      ]);
+      expect(numbers(get('fogVolume1'))).toEqual(
+        WORLD_1_SKY.fogVolumes.flatMap((volume) => [
+          volume.visibleDistance,
+          volume.minHeight,
+          volume.maxHeight
+        ])
+      );
       // `fogStorm1` makes volume 1 a storm volume, which starts at percentage 0 (`sky.cc:132`).
       expect(get('fogStorm1') === '1' ? 0 : 1).toBe(
-        WORLD_1_SKY.fogVolume.percentage
+        WORLD_1_SKY.fogVolumes[0].percentage
       );
       expect(get('useSkyTextures') === '1').toBe(WORLD_1_SKY.useSkyTextures);
       expect(get('renderBottomTexture') === '1').toBe(

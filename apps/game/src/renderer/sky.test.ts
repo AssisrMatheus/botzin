@@ -31,7 +31,7 @@ const skyOf = (textureSize = 512) =>
     ],
     fog: [0.82, 0.82, 0.82],
     params: {
-      fogVolumes: [WORLD_1_SKY.fogVolume],
+      fogVolumes: WORLD_1_SKY.fogVolumes,
       visibleDistance:
         WORLD_1_SKY.visibleDistance * WORLD_1_SKY.visibleDistanceMod
     },

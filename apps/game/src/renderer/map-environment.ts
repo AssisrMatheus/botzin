@@ -8,7 +8,10 @@
 // Shell only (INV-STRUCTURE-005): it turns mission text into the numbers the renderer draws with; no rule reads it.
 import type { FlareChannelInput, FlareInput } from '@botzin/movie/movie-wasm';
 
+import type { SkyFogVolume } from './sky-state.ts';
+
 import { sunDirectionFromAngles } from './world-environment.ts';
+import { countFogVolumes } from './world-fog-volumes.ts';
 import { WORLD_1_FOLIAGE } from './world-foliage.ts';
 
 /** The map a match without `?map=` plays (the port's only map before T-189). */
@@ -102,6 +105,17 @@ const reader = (object: MissionObjectData) => {
     missing,
     /** A number field. */
     number: (key: string) => numbers(key, 1)[0] ?? Number.NaN,
+    /** A flag that may be absent (false, never missing). */
+    optionalFlag: (key: string) => {
+      const value = fields.get(key.toLowerCase()) ?? '0';
+
+      return (
+        value.toLowerCase() === 'true' || (Number.parseFloat(value) || 0) !== 0
+      );
+    },
+    /** The numbers of a field that may be absent (`undefined`, never missing). */
+    optionalNumbers: (key: string) =>
+      fields.get(key.toLowerCase())?.trim().split(/\s+/).map(Number),
     /** A field that may be absent (`TypeFilename` fields default to the empty string): `''` when it is, never missing. */
     optionalPath: (key: string) =>
       (fields.get(key.toLowerCase()) ?? '').replace(/^~\//, ''),
@@ -127,38 +141,62 @@ const finish = <T>(read: ReturnType<typeof reader>, what: string, value: T) =>
         `${what}: missing or unreadable ${read.missing.join(', ')}`
       );
 
-/** The `Sky` (`new Sky(Sky)`, world_1.mis:18, iceland.mis:18). Only fog volume 1 is drawn; the others must be empty. */
-const readSky = (object: MissionObjectData) => {
-  const read = reader(object);
-  const [fogDistanceOfVolume = 0, minHeight = 0, maxHeight = 0] = read
-    .text('fogVolume1')
-    .split(/\s+/)
-    .map(Number);
+/**
+ * The fog volumes of a `Sky`, as `Sky::onAdd` counts them (`bin:0x60be60`, stock `sky.cc:126`): from `fogVolume1` until
+ * a volume whose visible distance is -1 or 0, at most three, so a zero-thickness volume (`300 150 150`) counts. A volume
+ * whose `fogStormN` is set starts at percentage 0 (`sky.cc:132`; no script calls `stormFog`). The `fogVolumeColorN`
+ * fields are not read: nothing the original draws reads a volume's colour (`world-fog-volumes.ts`,
+ * `FOG_VOLUME_COLOUR_USED`).
+ */
+const readFogVolumes = (
+  read: ReturnType<typeof reader>
+): MapEnvironmentError | readonly SkyFogVolume[] => {
+  // Volume 1 is required; volumes 2 and 3 default to the engine's "none" (-1) when absent.
+  read.text('fogVolume1');
+  const fields = [1, 2, 3].map((number) =>
+    read.optionalNumbers(`fogVolume${String(number)}`)
+  );
+  const count = countFogVolumes(fields.map((values) => values?.[0] ?? -1));
+  const volumes: SkyFogVolume[] = [];
 
-  for (const key of ['fogVolume2', 'fogVolume3']) {
+  for (let index = 0; index < count; index += 1) {
+    const [visibleDistance, minHeight, maxHeight] = fields[index] ?? [];
+
     if (
-      read
-        .text(key)
-        .split(/\s+/)
-        .map(Number)
-        .some((value) => value !== 0)
+      visibleDistance === undefined ||
+      minHeight === undefined ||
+      maxHeight === undefined ||
+      [visibleDistance, minHeight, maxHeight].some(Number.isNaN)
     ) {
       return new MapEnvironmentError(
-        `Sky: ${key} is set; the port draws one fog volume`
+        `Sky: fogVolume${String(index + 1)} needs three numbers`
       );
     }
+
+    volumes.push({
+      maxHeight,
+      minHeight,
+      percentage: read.optionalFlag(`fogStorm${String(index + 1)}`) ? 0 : 1,
+      visibleDistance
+    });
+  }
+
+  return volumes;
+};
+
+/** The `Sky` (`new Sky(Sky)`, every mission's `Sky` object): its fog volumes are read as the engine does. */
+export const readSky = (object: MissionObjectData) => {
+  const read = reader(object);
+  const fogVolumes = readFogVolumes(read);
+
+  if (fogVolumes instanceof Error) {
+    return fogVolumes;
   }
 
   return finish(read, 'Sky', {
     fogColor: read.rgb('fogColor'),
     fogDistance: read.number('fogDistance'),
-    // A storm volume starts at percentage 0 (`Sky::onAdd`, `sky.cc:132`) and no script calls `stormFog`.
-    fogVolume: {
-      maxHeight,
-      minHeight,
-      percentage: read.flag('fogStorm1') ? 0 : 1,
-      visibleDistance: fogDistanceOfVolume
-    },
+    fogVolumes,
     materialList: read.path('materialList'),
     noRenderBans: read.flag('noRenderBans'),
     renderBottomTexture: read.flag('renderBottomTexture'),

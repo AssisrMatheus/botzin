@@ -125,7 +125,11 @@ export const terrainDetailFactor = ({
     .max(1e-3);
   const falloff = fade.sub(distance).div(fade).clamp(0, 1);
   const weight = floor(
-    float(1).sub(fog.factor(distance)).mul(falloff).mul(255).add(0.5)
+    float(1)
+      .sub(fog.hazeAndFog(distance, positionWorld.y.sub(cameraPosition.y)))
+      .mul(falloff)
+      .mul(255)
+      .add(0.5)
   ).div(255);
   // Object space is the terrain block's own, so the pattern is anchored to the block like the original's. The stock
   // texgen is s = x * 62 / width, t = y * 62 / height (`terrRender.cc:1730-1735`) with row 0 of the image at t = 0; a

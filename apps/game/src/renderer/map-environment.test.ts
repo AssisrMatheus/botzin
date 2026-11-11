@@ -20,6 +20,7 @@ import {
   WORLD_1_SUN,
   WORLD_1_WATER
 } from './world-environment.ts';
+import { countFogVolumes } from './world-fog-volumes.ts';
 import { WORLD_1_FOLIAGE } from './world-foliage.ts';
 
 const ROOT = join(import.meta.dir, '../../../..');
@@ -195,14 +196,24 @@ describe.skipIf(!missionsPresent)(
         expect(numbers(value(sky, 'fogColor')).slice(0, 3)).toEqual([
           ...environment.sky.fogColor
         ]);
-        expect(numbers(value(sky, 'fogVolume1'))).toEqual([
-          environment.sky.fogVolume.visibleDistance,
-          environment.sky.fogVolume.minHeight,
-          environment.sky.fogVolume.maxHeight
-        ]);
-        expect(value(sky, 'fogStorm1') === '1' ? 0 : 1).toBe(
-          environment.sky.fogVolume.percentage
+        // Every volume `Sky::onAdd` counts (until a visible distance of -1 or 0, at most three), with its storm flag.
+        const fogLines = [1, 2, 3].map((index) =>
+          numbers(value(sky, `fogVolume${String(index)}`))
         );
+
+        expect(environment.sky.fogVolumes.length).toBe(
+          countFogVolumes(fogLines.map((line) => line[0] ?? -1))
+        );
+        for (const [index, volume] of environment.sky.fogVolumes.entries()) {
+          expect([
+            volume.visibleDistance,
+            volume.minHeight,
+            volume.maxHeight
+          ]).toEqual(fogLines[index] ?? []);
+          expect(
+            value(sky, `fogStorm${String(index + 1)}`) === '1' ? 0 : 1
+          ).toBe(volume.percentage);
+        }
         expect(value(sky, 'noRenderBans') === '1').toBe(
           environment.sky.noRenderBans
         );

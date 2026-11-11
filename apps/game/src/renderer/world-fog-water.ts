@@ -43,11 +43,12 @@ export type WaterFogInput = {
 
 /**
  * The fog alpha at a point of the water: the haze of the five vertices of its block, interpolated over the four
- * triangles. `haze` is `getHazeAndFog` of a distance (volume terms 0). Mirrors `world-fog-water.ts`'s node.
+ * triangles. `haze` is `getHazeAndFog` of a distance and the height difference `surfaceZ - eyeZ` (a one-argument ramp
+ * has no volume term). Mirrors `world-fog-water.ts`'s node.
  */
 export const waterBlockHaze = (
   { eye, origin, squareSize, surfaceZ, x, y }: WaterFogInput,
-  haze: (distance: number) => number
+  haze: (distance: number, deltaZ: number) => number
 ) => {
   const blockSize = squareSize * 8;
   const u = (x - origin[0]) / blockSize;
@@ -63,7 +64,8 @@ export const waterBlockHaze = (
         origin[0] + (cellX + px) * blockSize - eye[0],
         origin[1] + (cellY + py) * blockSize - eye[1],
         surfaceZ - eye[2]
-      )
+      ),
+      surfaceZ - eye[2]
     );
   const centre = vertex(0.5, 0.5);
 
@@ -95,7 +97,14 @@ export const waterBlockHaze = (
  * (`x, z, -y` of Torque), so it is the flat position before the waves. `haze` maps a distance node to a haze node.
  */
 export const waterBlockHazeNode = (options: {
-  readonly haze: (distance: Node<'float'>) => Node<'float'>;
+  /**
+   * Maps a distance node and the height difference `surfaceZ - eyeZ` (Torque Z, `sFogZ`) to a haze node; a one-argument
+   * function (the volume-less ramp) is accepted.
+   */
+  readonly haze: (
+    distance: Node<'float'>,
+    deltaZ: Node<'float'>
+  ) => Node<'float'>;
   readonly origin: readonly [number, number];
   readonly squareSize: number;
   readonly surfaceZ: number;
@@ -117,7 +126,11 @@ export const waterBlockHazeNode = (options: {
     // Scene axes: Torque (x, y, z) is (x, z, -y).
     const point = vec3(worldX, float(surfaceZ), worldY.negate());
 
-    return haze(point.sub(cameraPosition).length());
+    // Scene Y is Torque Z: `sFogZ = surfaceZ - eyeZ` (stock `fluidQuadTree.cc:897-900`).
+    return haze(
+      point.sub(cameraPosition).length(),
+      float(surfaceZ).sub(cameraPosition.y)
+    );
   };
   const h00 = vertex(0, 0);
   const h10 = vertex(1, 0);

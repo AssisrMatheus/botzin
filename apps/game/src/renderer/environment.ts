@@ -195,7 +195,7 @@ export const loadEnvironment = async ({
     faces: [first, second, third, fourth, fifth],
     fog: skyDesc.fogColor,
     params: {
-      fogVolumes: [skyDesc.fogVolume],
+      fogVolumes: skyDesc.fogVolumes,
       visibleDistance: skyDesc.visibleDistance * skyDesc.visibleDistanceMod
     },
     textureSize: widthOf(first)

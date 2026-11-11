@@ -393,8 +393,8 @@ export const createWater = ({
   // per vertex of its 8-square blocks (corners and centre) and interpolates (`world-fog-water.ts`, `bin:0x608e5b-0x608e90`),
   // which `waterBlockHazeNode` reproduces. The blend stays in the encoded domain, so the model's encoded colour is used.
   const haze = waterBlockHazeNode({
-    /** The one fog model's haze of a distance. */
-    haze: (distance) => scene.fog.factor(distance),
+    /** The one fog model's whole haze for a vertex's distance and its height above the eye (`sFogZ = surfaceZ - eyeZ`). */
+    haze: (distance, deltaZ) => scene.fog.hazeAndFog(distance, deltaZ),
     origin: [region.x0 - FLUID_SPACE_OFFSET, region.y0 - FLUID_SPACE_OFFSET],
     squareSize: squareSize,
     surfaceZ: region.surfaceZ

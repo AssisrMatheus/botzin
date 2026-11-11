@@ -10,7 +10,7 @@ import {
 import { WORLD_1_SKY } from './world-environment.ts';
 
 const params = {
-  fogVolumes: [WORLD_1_SKY.fogVolume],
+  fogVolumes: WORLD_1_SKY.fogVolumes,
   visibleDistance: WORLD_1_SKY.visibleDistance * WORLD_1_SKY.visibleDistanceMod
 };
 
@@ -87,7 +87,7 @@ describe('sky bans (Sky::render and calcAlphas_Heights)', () => {
   test('with the volume at full strength the lower ban rises with depth and the sky box stays drawn', () => {
     const full = {
       ...params,
-      fogVolumes: [{ ...WORLD_1_SKY.fogVolume, percentage: 1 }]
+      fogVolumes: [{ ...WORLD_1_SKY.fogVolumes[0], percentage: 1 }]
     };
     const bans = skyBans(full, 60);
 

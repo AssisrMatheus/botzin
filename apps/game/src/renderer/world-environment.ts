@@ -21,12 +21,14 @@ export const WORLD_1_SKY = {
    * volume a storm volume and `Sky::onAdd` starts those at 0 (`sky.cc:132`); no script calls `stormFog`
    * (`work/scripts/decompiled` has no such call), so it stays 0.
    */
-  fogVolume: {
-    maxHeight: 71,
-    minHeight: 0,
-    percentage: 0,
-    visibleDistance: 300
-  },
+  fogVolumes: [
+    {
+      maxHeight: 71,
+      minHeight: 0,
+      percentage: 0,
+      visibleDistance: 300
+    }
+  ],
   /** `script:base/data/missions/world_1.mis:22 "~/data/skies/sky_day.dml"`; the pack converts it to `sky_day.json`. */
   materialList: 'data/skies/sky_day.dml',
   /** `script:base/data/missions/world_1.mis:46 "noRenderBans"` = 0: the fog bans are drawn. */

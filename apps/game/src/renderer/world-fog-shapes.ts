@@ -25,9 +25,10 @@ import { type Node, type Object3D, Vector3, Vector4 } from 'three/webgpu';
 export const SHAPE_FOG_CUTOFF = 1 / 64;
 
 /**
- * The fog amount a shape is drawn with: `haze` (the scene's `getHazeAndFog`, `worldFogFactor`) of the distance from the
- * camera to the shape's origin, or 0 when that is at most {@link SHAPE_FOG_CUTOFF}. The fog volume's terms are 0 in
- * world_1 (`research/sky-water.md`, "Sky").
+ * The fog amount a shape is drawn with: `haze` (the scene's `getHazeAndFog`, `worldFogFactor` for the distance ramp) of
+ * the distance from the camera to the shape's origin, or 0 when that is at most {@link SHAPE_FOG_CUTOFF}. The fog
+ * volumes' terms are 0 in world_1 (`research/sky-water.md`, "Sky"); a map with live volumes passes a haze that includes
+ * them (`world-fog.ts`, `hazeAndFog`).
  */
 export const shapeFogAmount = (
   originDistance: number,
@@ -79,17 +80,22 @@ export const createFogOriginNode = () => {
 };
 
 /**
- * The distance and cut-off a fog node uses: for a marked object the origin's distance and the 1/64 cut-off, for any
- * other the per-fragment distance given. `haze` maps a distance node to a haze node.
+ * The distance, height difference and cut-off a fog node uses: for a marked object the origin's distance and height
+ * (`cameraOffset.len()`, `cameraOffset.z`, `player.cc:3793`) and the 1/64 cut-off, for any other the per-fragment values
+ * given. `haze` maps a distance node and a height-difference node (Torque Z, scene Y) to a haze node.
  */
 export const objectFogHaze = (
   origin: ReturnType<typeof createFogOriginNode>,
   fragmentDistance: Node<'float'>,
-  haze: (distance: Node<'float'>) => Node<'float'>
+  fragmentDeltaZ: Node<'float'>,
+  haze: (distance: Node<'float'>, deltaZ: Node<'float'>) => Node<'float'>
 ) => {
   const perObject = origin.w.greaterThan(0.5);
   const originDistance = origin.xyz.sub(cameraPosition).length();
-  const amount = haze(select(perObject, originDistance, fragmentDistance));
+  const amount = haze(
+    select(perObject, originDistance, fragmentDistance),
+    select(perObject, origin.y.sub(cameraPosition.y), fragmentDeltaZ)
+  );
 
   return select(
     perObject.and(amount.lessThanEqual(float(SHAPE_FOG_CUTOFF))),
