@@ -8,8 +8,11 @@ import {
   type Mesh,
   OneFactor,
   OneMinusSrcAlphaFactor,
+  PerspectiveCamera,
+  Raycaster,
   SrcAlphaFactor,
   Texture,
+  Vector2,
   ZeroFactor
 } from 'three/webgpu';
 
@@ -17,7 +20,7 @@ import { createSky } from './sky.ts';
 import { WORLD_1_SKY } from './world-environment.ts';
 
 /** A sky over blank face textures with world_1's parameters. */
-const skyOf = () =>
+const skyOf = (textureSize = 512) =>
   createSky({
     faces: [
       new Texture(),
@@ -32,7 +35,7 @@ const skyOf = () =>
       visibleDistance:
         WORLD_1_SKY.visibleDistance * WORLD_1_SKY.visibleDistanceMod
     },
-    textureSize: 512
+    textureSize
   });
 
 describe('sky fog bans (T-200)', () => {
@@ -53,4 +56,26 @@ describe('sky fog bans (T-200)', () => {
     expect(material.depthWrite).toBe(false);
     sky.dispose();
   });
+});
+
+// T-211 wall-angle-20, calls 19691872-19691876 and 19691957-19691965: 800x600, a 90 degree
+// horizontal FOV, forward (0.707108, 0.707106, 0), and face 1's 256 px texture coordinates.
+test('wall-angle-20 projects pixel (600, 150) onto sky_iceland face 1', () => {
+  const sky = skyOf(256);
+  const camera = new PerspectiveCamera(73.73979529168804, 800 / 600, 0.1, 500);
+  camera.position.set(124.1957778930664, 61.27787780761719, 271.929443359375);
+  camera.lookAt(124.90288597345352, 61.27787780761719, 271.2223378419876);
+  camera.updateMatrixWorld();
+  sky.follow(camera.position);
+  sky.group.updateMatrixWorld(true);
+  const box = sky.group.getObjectByName('sky:box');
+  expect(box).toBeDefined();
+  if (box === undefined) return;
+  const ray = new Raycaster();
+  ray.setFromCamera(new Vector2(0.5, 0.5), camera);
+  const hit = ray.intersectObject(box)[0];
+  expect(hit?.faceIndex).toBe(2);
+  expect(hit?.uv?.x).toBeCloseTo(0.666016, 5);
+  expect(hit?.uv?.y).toBeCloseTo(0.32483, 5);
+  sky.dispose();
 });

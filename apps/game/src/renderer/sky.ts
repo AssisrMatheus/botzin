@@ -4,13 +4,15 @@
 // layer (`work/converted/data/skies/sky_day.json`: seven entries, clouds start at the eighth, `sky.cc:1242`).
 import {
   attribute,
+  cameraProjectionMatrixInverse,
+  cameraWorldMatrix,
   Discard,
   Fn,
   If,
-  positionLocal,
+  screenUV,
   texture as textureNode,
   uniform,
-  uv,
+  vec2,
   vec4
 } from 'three/tsl';
 import {
@@ -98,17 +100,59 @@ export const createSky = ({ faces, fog, params, textureSize }: SkyOptions) => {
 
   const lower = uniform(0);
   const face = attribute('face', 'float');
-  /** Samples one face texture at the interpolated coordinates. */
-  const sample = (index: number) => textureNode(faces[index] ?? first, uv());
   const boxMaterial = new MeshBasicNodeMaterial();
 
-  // One draw for the five faces: every branch samples, the face id picks (uniform control flow for the derivatives).
+  // One draw for five faces. Reconstruct the ray in the fragment: the interpolated box UVs distort on the T-211
+  // wall-angle cameras even though its vertices and world matrix match the recorded GL draw (T-218).
   boxMaterial.colorNode = Fn(() => {
-    // A side face (id below 4) is clipped under the lower ban (`sgUtil_clipToPlane`, `sky.cc:899`).
-    If(face.lessThan(3.5).and(positionLocal.y.lessThan(lower)), () => {
-      Discard();
-    });
+    const coord = vec2(screenUV.x.mul(2).sub(1), screenUV.y.mul(-2).add(1));
+    const view = cameraProjectionMatrixInverse.mul(vec4(coord, 1, 1));
+    const direction = cameraWorldMatrix.mul(vec4(view.xyz, 0)).xyz;
+    const sideAxis = direction.x.abs().max(direction.z.abs());
+    If(
+      face
+        .lessThan(3.5)
+        .and(direction.y.mul(half).div(sideAxis).lessThan(lower)),
+      () => {
+        Discard();
+      }
+    );
+    const isTop = face.greaterThan(3.5);
+    const axis = isTop.select(direction.y.abs(), sideAxis);
+    const uDir = face
+      .lessThan(0.5)
+      .select(
+        direction.x,
+        face
+          .lessThan(1.5)
+          .select(
+            direction.z.negate(),
+            face
+              .lessThan(2.5)
+              .select(
+                direction.x.negate(),
+                face.lessThan(3.5).select(direction.z, direction.x)
+              )
+          )
+      );
+    const vDir = isTop.select(direction.z, direction.y.negate());
+    const lo = 0.5 / textureSize;
+    const hi = 1 - lo;
+    const vBottom = (2 * half) / Math.floor(2 * half);
+    const vMax = isTop.select(hi, vBottom);
+    const coords = vec2(
+      uDir
+        .div(axis)
+        .mul(0.5)
+        .add(0.5)
+        .mul(hi - lo)
+        .add(lo),
+      vDir.div(axis).mul(0.5).add(0.5).mul(vMax.sub(lo)).add(lo)
+    );
 
+    /** Samples one face at its camera-ray intersection. */
+    const sample = (index: number) =>
+      textureNode(faces[index] ?? first, coords);
     const picked = face
       .lessThan(0.5)
       .select(
