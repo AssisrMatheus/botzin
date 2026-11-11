@@ -25,6 +25,14 @@ lumel until then). Parent: [T-223](T-223-all-missions.md); inventory: [`research
 - No `.ml` exists for these maps (`find work vendor -name '*.ml'`, 2026-11-11). Combine each load with the T-211-style
   synced frame snapshots the map tasks need, to launch the original once per map.
 
+## Added by the T-227 validator (2026-11-11)
+
+- In the world_4 launch (or any launch with a live water block), read the fluid's `squareX0` at `WaterBlock+0x250` after
+  the mission loads: the mask setup (`bin:0x628d00`, the only caller of `bin:0x60a410`) places the corner at position plus
+  the float at `+0x508`, which the constructor sets to 2048 and T-229 read as 1024 later. On world_5 `Acid`, `squareX0`
+  is 86 if the setup used 1024, 214 if 2048. On world_4 also check `Magma_2`. Result goes to `research/player-water.md` and
+  settles the `HYPOTHESIS` in `fluid_mask.rs`.
+
 ## Questions
 
 ## Attempt log
