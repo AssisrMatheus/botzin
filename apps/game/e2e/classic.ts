@@ -537,6 +537,25 @@ const capturePose = async (
     throw new Error(`seam refused: ${JSON.stringify(refusals)}`);
   }
 
+  // Wait for the state the check compares, not for a time: each frame applies the held pose, and a loaded host draws few
+  // frames in 2.5 s (T-216 follow-up: the fire capture was read at `ready` / `activate`).
+  const wantedState =
+    typeof p.imageState === 'string' ? p.imageState.toLowerCase() : '';
+  const wantedSequence =
+    typeof p.imageSequence === 'string' ? p.imageSequence.toLowerCase() : '';
+  const settleBy = Date.now() + 60_000;
+
+  while (
+    kind === 'fire' &&
+    wantedState !== '' &&
+    Date.now() < settleBy &&
+    !(await browser.evaluate<boolean>(
+      `(() => { const s = window.botzin.match.poseState(); return s !== null && s.held === true && String(s.imageState ?? '').toLowerCase() === ${JSON.stringify(wantedState)} && (${JSON.stringify(wantedSequence)} === '' || String(s.imageSequence ?? '').toLowerCase() === ${JSON.stringify(wantedSequence)}); })()`
+    ))
+  ) {
+    await Bun.sleep(200);
+  }
+
   await Bun.sleep(2500);
   const state = await browser.evaluate<unknown>(
     `({ camera: window.botzin.match.cameraState(), pose: window.botzin.match.poseState(), clips: window.botzin.match.clips() })`
