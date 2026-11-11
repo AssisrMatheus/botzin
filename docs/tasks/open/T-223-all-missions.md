@@ -1,0 +1,91 @@
+# T-223: Every mission in `MissionList` plays in the port (all ten maps)
+
+- **Goal:** G1, G2
+- **Agent:** orchestrator (children: re-analyst)
+- **Oracle:** PASS when every child task below is done (each passes its own oracle), `?map=<stem>` starts a 2 players x 2
+  bots match that plays to a verdict on each of the ten stems, the full suites (`work/s-<date>x/run.sh`, copied from
+  `work/s-1111e/`) pass on the final tree, and the owner has approved each map's look in `tooling/review-board`.
+- **Attempts:** 0/3
+- **Depends on:** T-189 (iceland, the recipe), T-197 (iceland re-score, open)
+
+## Objective
+
+Import every remaining mission (`base/missionList.cs`: world_2, world_3, world_4, world_5, swamp, Islands, metalworld_2,
+deadcolony) from the original's data, as `world_1` and `iceland` were, so each one loads and plays in the port. Not part of
+the MVP or the post-MVP list (owner request, 2026-11-11).
+
+## Inventory
+
+Full tables, field values, datablock sources and asset state per mission: [`research/all-maps.md`](../../research/all-maps.md). Summary (S supported, D data only, N new
+code):
+
+| Map          | Terrain                                   | Interiors (DIF)                       | Water                                               | Particles (`ParticleEmitterNode`) | Weather, sky                                                                     | Other new code                                                                                       |
+| ------------ | ----------------------------------------- | ------------------------------------- | --------------------------------------------------- | --------------------------------- | -------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------- |
+| Islands      | `Islands.ter` (capital I), D              | none                                  | OceanWater, `UseDepthMask 0`, N (T-226)             | none                              | fog volumes 2/3 `300 150 150` rejected by `readSky` (T-204)                      | `KillTrigger` without `damageType` (T-232)                                                           |
+| world_5      | D, `detail2` (T-224)                      | none                                  | OceanWater `water_green`, `specularMaskTex` (T-226) | 5 (T-225)                         | `sky_space` D                                                                    | Botzin-only WaterBlock fields (`floodFill`...) `HYPOTHESIS` inert                                    |
+| world_4      | D, `lavadetail` (T-224)                   | none                                  | 2 x `Lava`, `removeWetEdges` (T-226, T-227)         | 5 (T-225)                         | `sky_redsky` D                                                                   | the fluid accept mask decides spawn refusal (T-227)                                                  |
+| swamp        | D, no `detailTexture`                     | none                                  | OceanWater `water_brown`                            | 4 (T-225)                         | Lightning (T-203), live fog (T-204)                                              | none                                                                                                 |
+| world_3      | D                                         | none                                  | OceanWater, all 20 spawns ~145 under the surface    | 10 bubbles (T-225)                | fog volumes 2/3 (T-204)                                                          | two whale `Movie`s with `ambient` thread and `SFX_Whales`; kelp foliage on water (T-236)             |
+| metalworld_2 | D, `detail2`                              | 5 (`platform`, `pier`) (T-012, T-228) | OceanWater `water_green`                            | 4 (T-225)                         | 3 live fog volumes (T-204)                                                       | spawns stand on the interiors                                                                        |
+| deadcolony   | D, no `emptySquares` (T-224), 5 materials | 8, scaled (T-012, T-228)              | none (water optional, T-224)                        | none                              | 3 cloud layers, flare `BlendMode 2` (T-231), Lightning (T-203), live fog (T-204) | `fxShapeReplicator` x2, one with server collision (T-230)                                            |
+| world_2      | **none** (interior-only)                  | `spacemap.dif` (T-012, T-228)         | none                                                | 3 (T-225)                         | `renderBottomTexture 1`, `noRenderBans 1` (T-231)                                | terrain-less map, `PhysicalZone` `gravityMod 0.4`, `station_part1`, `sgUniversalStaticLight` (T-239) |
+
+Every map also needs: its converted assets (`asset-pack --mission`), a `sim-derive` blob (INV-NET-010), the bot water
+volume (`match-engine.ts:1167` builds it for `world_1` only; T-224) and its terrain lightmap from the original's `.ml`
+cache, none of which exists yet (T-229).
+
+## Children
+
+Shared (one worker at a time on the tooling crates):
+
+| Task                                             | What                                                                                                                             | Maps                                  |
+| ------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------- |
+| [T-224](T-224-content-pipeline-every-mission.md) | `content-import`, `asset-pack`, `sim-derive`, dev routes and the environment reader take every mission stem with no per-map code | all                                   |
+| [T-225](T-225-particle-emitter-nodes.md)         | `ParticleEmitterNode` world emitters from `chimneyfire.cs` datablocks                                                            | world_2, 3, 4, 5, swamp, metalworld_2 |
+| [T-226](T-226-water-blocks-liquid-types.md)      | Several water blocks per map; liquid looks (lava, acid), `UseDepthMask 0`, `surfaceOpacity`, `specularMaskTex`                   | Islands, world_3, 4, 5                |
+| [T-227](T-227-fluid-accept-mask.md)              | The water block's fluid accept mask and `removeWetEdges` in the sim                                                              | world_4 (all water maps)              |
+| [T-012](T-012-dif-to-gltf.md)                    | DIF v44 to glTF (resume trigger met)                                                                                             | metalworld_2, deadcolony, world_2     |
+| [T-228](T-228-interior-collision-sim.md)         | Interior collision in the sim                                                                                                    | metalworld_2, deadcolony, world_2     |
+| [T-229](T-229-terrain-lightmaps-every-map.md)    | Each map's `.ml` lighting cache from the original, decoded byte-exact                                                            | all eight                             |
+| [T-230](T-230-fx-shape-replicator.md)            | `fxShapeReplicator` placement, drawing and collision                                                                             | deadcolony                            |
+| [T-231](T-231-sky-cloud-layers-flare-blend.md)   | Sky cloud layers, bottom face and no bans; flare `BlendMode 2`                                                                   | deadcolony, world_2                   |
+| [T-203](T-203-classic-lightning.md)              | Lightning                                                                                                                        | swamp, deadcolony                     |
+| [T-204](T-204-classic-fog-volumes.md)            | Live fog volumes, volumes 2 and 3 too                                                                                            | seven maps                            |
+
+Per map, in order of how few new features each needs (one or two maps at a time, owner 2026-11-11):
+
+| Order | Task                               | Map            | Needs                                           |
+| ----- | ---------------------------------- | -------------- | ----------------------------------------------- |
+| 1     | [T-232](T-232-map-islands.md)      | `Islands`      | T-224, T-226, T-204, T-229                      |
+| 2     | [T-233](T-233-map-world-5.md)      | `world_5`      | T-224, T-225, T-226, T-229                      |
+| 3     | [T-234](T-234-map-world-4.md)      | `world_4`      | T-224, T-225, T-226, T-227, T-229               |
+| 4     | [T-235](T-235-map-swamp.md)        | `swamp`        | T-224, T-225, T-203, T-204, T-229               |
+| 5     | [T-236](T-236-map-world-3.md)      | `world_3`      | T-224, T-225, T-226, T-204, T-229               |
+| 6     | [T-237](T-237-map-metalworld-2.md) | `metalworld_2` | T-012, T-228, T-225, T-204, T-229               |
+| 7     | [T-238](T-238-map-deadcolony.md)   | `deadcolony`   | T-012, T-228, T-230, T-231, T-203, T-204, T-229 |
+| 8     | [T-239](T-239-map-world-2.md)      | `world_2`      | T-012, T-228, T-231, T-225                      |
+
+## Child oracle (every map task)
+
+1. `asset-pack --mission <stem>` builds the map's pack.
+2. `?map=<stem>` starts a 2 players x 2 bots match (e2e scenario) that plays to a verdict.
+3. The sim runs headless on the map with deterministic hashes (Rust test: starts over 64 seeds, a 4000-tick match with
+   shots replayed with a rollback every tick, twice), and `sim-derive derive --map <stem>` blobs validate both peers' replays.
+4. The terrain lightmap is byte-exact against the original's (T-229).
+5. Environment values match the mission file: unit tests that re-read `<stem>.mis` for every value the port uses.
+6. A Classic frame per map, scored by the cell rule (`architecture/validation.md`) against a synced frame of the
+   original, and approved by the owner in `tooling/review-board`.
+
+## Notes / evidence
+
+- Recipe: `research/second-map.md` and T-190 to T-196, T-198 to T-200 (`tasks/done/`).
+- Workers: Sonnet `re-analyst` (Codex out of credits); one or two maps at a time (owner 2026-11-11); at most three
+  workers, each started only while `MemAvailable` is 8 GB or more.
+- Captures of the original (lightmap caches, frames) need the owner's approval and run under `flock work/.proton.lock`.
+
+## Questions
+
+- 2026-11-11: may the orchestrator launch the original under Proton (`flock work/.proton.lock`) to load each of the eight
+  missions once, for the `.ml` lightmap caches (T-229) and synced frames (T-211 style)?
+
+## Attempt log

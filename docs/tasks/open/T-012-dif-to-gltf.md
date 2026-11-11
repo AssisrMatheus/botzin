@@ -19,6 +19,12 @@ Parse DIF v44 interiors fully and convert their render geometry to `.glb` with a
 
 `research/asset-formats.md`: DIF 44, header-only today; the DIF parsers MarbleBlast uses are unlicensed (copy nothing).
 
+## Resumed by T-223 (2026-11-11)
+
+The resume trigger is met: metalworld_2 (`platform.dif` x3, `pier.dif` x2), deadcolony (`bda`, `bdb`, `bdc`, `bdd`, scaled)
+and world_2 (`spacemap.dif`) use all seven files (`research/all-maps.md`, "DIF inventory"). Prove the parser on
+`platform` and `pier` first (metalworld_2, T-237). Collision for the sim is T-228, which reads this task's parser.
+
 ## Questions
 
 ## Attempt log

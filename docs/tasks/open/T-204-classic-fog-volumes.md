@@ -45,6 +45,13 @@ Classic haze (`apps/game/src/renderer/world-fog.ts:33`, `fogFactorOf`) uses only
   (`docs/modern-rendering/fog.md`; `docs/modern-rendering/time-of-day-weather.md`, "Fog and volumetrics follow the
   map's weather"), so Classic and Modern should read them the same way.
 
+## Scope added by T-223 (2026-11-11)
+
+- Volumes 2 and 3: metalworld_2 has three live volumes (`100 0 20`, `200 20 40`, `100 40 60`); Islands and world_3 set
+  volumes 2 and 3 to `300 150 150` (zero thickness). `readSky` (`map-environment.ts:142-153`) refuses any non-zero
+  volume 2 or 3, so Islands, world_3 and metalworld_2 do not load until this task reads every volume as the binary does.
+  First step, so Islands (T-232) can start: what the engine does with a zero-thickness volume.
+
 ## Questions
 
 ## Attempt log
