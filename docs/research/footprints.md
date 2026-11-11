@@ -97,3 +97,29 @@ A breakpoint on `DecalManager::addDecal` (`bin:0x5eae00`) read each call: 19 pri
 - **Rule (code).** Stock `Player::updateActionThread` (`player.cc:2062-2142`, binary `bin:0x4a4ff0` equal): the ray hits terrain, interiors or vehicles; **only a terrain hit gets a print** and nothing in the print depends on the terrain's material, texture, slope or the water: `addDecal(rInfo.point, rot, rInfo.normal, getScale(), decalData)` with one `DecalData` per bot datablock (`LightMaleFootprint` for every `BotNNShape`; `FootPrint_g2_01/02` for the G2 bots, `player.cs:846-848`). Variation by surface exists only through `MaterialPropertyMap` (puff colour and sound), which has no entry (no `addMaterialMapping` call). `addDecal` skips a print only when `dot(rot, normal) >= 0.98` (the heading nearly along the normal: a wall faced head on). A vehicle or interior hit plays the sound only; water does not stop the ray (the ray mask has no water), so a print under water would be placed on the bed; `HYPOTHESIS`, not walked.
 - **Measured.** Snow (62, -292): prints placed, up-facing normals (0.04..0.18, -0.24..-0.07, 0.95..0.99). snow_rock (130, -308): placed on a 0.63-normal slope (tilted prints). icecrack (48, -256): placed on the ledge (normal (0, 0, 1)) and, where the foot's ray meets the ledge's drop, on the vertical face (normal (0.99, 0, 0.13), z 58.3): placed and stretched along the face. Every foot of every walk produced a print; no surface skipped one. The look is the same dark print on each (frames `icecrack-real.png` shows two dark prints on ice, `snow_rock-real.png` one on the slope).
 - **Port:** the port's ray is the simulation's terrain-only cast (same rule); one texture, no per-material change (same). Nothing to change.
+
+## Why the port's print was fainter on icecrack: the blend domain (T-209)
+
+**Cause.** The original draws each print into its 8-bit, sRGB-encoded framebuffer with `glBlendFunc(SRC_ALPHA, ONE_MINUS_SRC_ALPHA)`: `out = dst * (1 - a) + texel * a` on the stored bytes,
+`a = texelAlpha * fade`. The port's scene target is linear light, so the same dark texel (7, 7, 7) at alpha 150 to 191 weighed far less and the print came out paler. Not a texture, alpha,
+count or placement difference. It is the same gap T-207 found for the wire wall (`research/mission-area-wall.md`).
+
+**Evidence (the draw state, T-211 apitrace of `icecrack-real`, `work/t-211/original/icecrack-real/draws.tsv` and `calls.txt`).** The four decal draws are the `glBegin(GL_TRIANGLE_FAN)` at calls
+18184246, 18184257, 18184268, 18184279, one per print, each `glColor4f(1, 1, 1, 1)` after it (fade 1): `GL_BLEND` on with `SRC_ALPHA, ONE_MINUS_SRC_ALPHA`, texture unit 0 `GL_MODULATE`
+(unit 1 off), `GL_ALPHA_TEST` `GREATER` 0.1, `GL_LIGHTING` off, depth test `LEQUAL`, and no `GL_FOG` toggled in the frame (it is false at the terrain draw before them,
+`state-summary.json`), so the print is unfogged. Nothing is drawn twice and the alpha is the datablock's: the same state as stock `renderDecal` (`decalManager.cc:363-392`), no Botzin difference
+found in the draw path. (No REA decompile was needed: the per-draw GL state of the running original is the stronger evidence; `bin:0x5ea420` is `renderDecal`, T-185.)
+
+**Pixel proof.** The original frame's pixel (379, 484), the print's most opaque texel (the footprint's peak alpha 191 at texel (7..8, 12), `footprint.png`): the ground there with no print is
+(108, 145, 154) (`icecrack-pink/iso-none.png`, same terrain), the frame holds (32, 41, 44). The encoded blend of texel (7, 7, 7) at 191/255 gives (32.3, 41.6, 43.9); solving the frame for alpha over the
+whole print gives a maximum of 0.759 (191/255 = 0.749) and a median of 0.574 (the interior's alpha 150/255 = 0.588). A linear-light blend gives about 77 for the green channel. Parity test:
+`effects/decal-queue.test.ts` (`decalBlend`, `DECAL_ALPHA_TEST`).
+
+**Port.** `renderer/decals.ts` reads the frame drawn so far (`viewportSharedTexture`), encodes it, mixes the raw texel bytes (textures are `NoColorSpace`) by `texelAlpha * fade`, decodes, discards at
+alpha <= 0.1, no fog, no fixed-function blend: the wall's method (`mission-area-wall.ts`). `HYPOTHESIS`: depth mask. The trace shows `glDepthMask` true at these draws where stock sets false; the four prints do not
+overlap, so the port keeps depth write off and nothing visible changes.
+
+**Result (800x600, v6 geometry, `work/t-209/`).** Same-frame attenuation (darkest 7x7 of the frame over the same pixels of the print-free ground; the original's from `iso-none.png`, the port's from a
+capture with no prints): original 0.425, port 0.425, at the same pixel (375, 481). The print core as T-197 measured it (darkest 7x7 luma over the 80 px window's median, `work/t-209/core.py`): icecrack
+original 0.362, port 0.536 before, **0.448** after; snow_rock original 0.350, port 0.358. The residual icecrack gap is the ground the window sees (the print sits in the bot's projected shadow: the port's ground
+under the print is 124 with the shadow, 162 without it, the original's 134), not the print.

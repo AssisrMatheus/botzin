@@ -4,8 +4,10 @@ import { describe, expect, test } from 'bun:test';
 
 import {
   createDecalQueue,
+  DECAL_ALPHA_TEST,
   DECAL_FADE_START_MS,
   DECAL_TIMEOUT_MS,
+  decalBlend,
   decalFade,
   MAX_DECALS
 } from './decal-queue.ts';
@@ -81,5 +83,29 @@ describe('the decal queue', () => {
     expect(queue.size()).toBe(1);
     queue.purge(10_000 + 1001);
     expect(queue.size()).toBe(0);
+  });
+
+  test('the print blends on the framebuffer bytes: the core pixel of the original frame (T-209)', () => {
+    // `work/t-211/original/frames/icecrack-real.800.png` pixel (379, 484), the print's most opaque texel: the ground there without any
+    // print is (108, 145, 154) (`icecrack-pink/iso-none.png`, the same terrain with the decals not drawn), the footprint texel is
+    // (7, 7, 7) at alpha 191 (`footprint.png`, the peak alpha), fade 1 (age 230 ms): `glBlendFunc(SRC_ALPHA, ONE_MINUS_SRC_ALPHA)`,
+    // `GL_MODULATE`, `glColor4f(1, 1, 1, 1)` (`icecrack-real/draws.tsv`, calls 18184246-18184279). The frame holds (32, 41, 44).
+    const alpha = 191 / 255;
+
+    expect(DECAL_ALPHA_TEST).toBe(0.1);
+    expect(decalBlend(108, 7, alpha)).toBeCloseTo(32.3, 1);
+    expect(decalBlend(145, 7, alpha)).toBeCloseTo(41.6, 1);
+    expect(decalBlend(154, 7, alpha)).toBeCloseTo(43.9, 1);
+    // Within a byte of the original's (32, 41, 44).
+    expect(Math.abs(decalBlend(108, 7, alpha) - 32)).toBeLessThan(1);
+    expect(Math.abs(decalBlend(145, 7, alpha) - 41)).toBeLessThan(1);
+    expect(Math.abs(decalBlend(154, 7, alpha) - 44)).toBeLessThan(1);
+    // The same print blended in linear light would leave the pixel far paler than the frame's (it holds 41 in green).
+    /** The decode of an encoded byte, plain 2.2 gamma. */
+    const linear = (value: number) => (value / 255) ** 2.2;
+    const lit =
+      (linear(145) * (1 - alpha) + linear(7) * alpha) ** (1 / 2.2) * 255;
+
+    expect(lit).toBeGreaterThan(70);
   });
 });

@@ -15,6 +15,7 @@
 import type { Browser } from './browser.ts';
 
 import { EMITTERS } from '../src/effects/datablocks.ts';
+import { DECAL_TEXTURES } from '../src/effects/footprints.ts';
 
 /** One check's verdict. */
 export type MaterialCheck = {
@@ -118,7 +119,11 @@ const ENVIRONMENT_OWNERS = [
   // T-207 (orchestrator-approved, 2026-11-10): the mission-area wire wall, drawn by `bin:0x497cc0` from the world-render
   // hook `bin:0x48320b` with no GL_FOG call (the binary's only `glEnable(GL_FOG)` sites, `0x504785` and `0x597a47`, are
   // each paired with a disable); one mesh with its own TSL graph. T-210 reads the fog state at that draw to confirm.
-  'missionAreaWall'
+  'missionAreaWall',
+  // T-209 (flagged for orchestrator approval): the footprint decals, `DecalManager::renderDecal` draws them with no GL_FOG toggled
+  // in the frame (`work/t-211/original/icecrack-real/draws.tsv`) and blended on the framebuffer's encoded bytes, so each texture's mesh
+  // has its own TSL graph (`renderer/decals.ts`).
+  ...DECAL_TEXTURES.map((name) => `decals:${name}`)
 ];
 
 /** Entries that break the rule: not a node material, or a colour that is not a TSL node. */

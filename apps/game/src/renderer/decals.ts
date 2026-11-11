@@ -6,10 +6,25 @@
 // and does the fade on the GPU: each vertex carries the time its decal was added and a uniform carries the clock, so a frame
 // that adds no print touches no buffer and allocates nothing. The queue's rules (cap, timeout) are `effects/decal-queue.ts`.
 //
-// The material is a world material of the audit (`e2e/materials.ts`): a `MeshBasicNodeMaterial` with the default colour graph
-// (`materialColor`, which includes the map) and the scene's fog (GL fog stays on while the decals draw, `HYPOTHESIS`: the manager
-// disables none). Presentation only (INV-STRUCTURE-005); it never feeds back into the simulation.
-import { attribute, clamp, float, materialColor, uniform } from 'three/tsl';
+// The material blends in the shader on the framebuffer's encoded bytes, with the original's draw state (T-209, `docs/research/footprints.md`):
+// it reads the frame drawn so far, mixes the texel by `texelAlpha * fade` on the encoded values, writes the decode, alpha-tests at 0.1
+// and is unfogged. Presentation only (INV-STRUCTURE-005); it never feeds back into the simulation.
+import {
+  attribute,
+  clamp,
+  Discard,
+  float,
+  Fn,
+  If,
+  mix,
+  sRGBTransferEOTF,
+  sRGBTransferOETF,
+  texture,
+  uniform,
+  uv,
+  vec4,
+  viewportSharedTexture
+} from 'three/tsl';
 import {
   BufferAttribute,
   BufferGeometry,
@@ -18,12 +33,15 @@ import {
   Group,
   Mesh,
   MeshBasicNodeMaterial,
-  SRGBColorSpace,
+  NoBlending,
+  NoColorSpace,
+  type Node,
   type Texture
 } from 'three/webgpu';
 
 import {
   createDecalQueue,
+  DECAL_ALPHA_TEST,
   DECAL_FADE_START_MS,
   DECAL_TIMEOUT_MS,
   MAX_DECALS
@@ -67,7 +85,8 @@ export const createDecals = (
       return undefined;
     }
 
-    map.colorSpace = SRGBColorSpace;
+    // The texel's bytes as stored: the blend below is on encoded values (`DECAL_ALPHA_TEST`, `decalBlend`).
+    map.colorSpace = NoColorSpace;
 
     const positions = new Float32Array(MAX_DECALS * 12);
     const births = new Float32Array(MAX_DECALS * 4);
@@ -97,18 +116,44 @@ export const createDecals = (
     const material = new MeshBasicNodeMaterial();
     const age = clock.sub(attribute('decalBirth', 'float'));
 
-    material.map = map;
-    material.colorNode = materialColor;
-    // `fade = 1 - (age - 3/4 timeout) / (timeout / 4)` from the fade's start, and nothing after the timeout.
-    material.opacityNode = clamp(
-      float(1).sub(
-        age.sub(DECAL_FADE_START_MS).div(DECAL_TIMEOUT_MS - DECAL_FADE_START_MS)
-      ),
-      0,
-      1
+    // The original's draw state (T-209, `work/t-211/original/icecrack-real/draws.tsv`, the four decal `glBegin(GL_TRIANGLE_FAN)` at calls
+    // 18184246-18184279): `GL_BLEND` on with `SRC_ALPHA, ONE_MINUS_SRC_ALPHA`, texture unit 0 `GL_MODULATE`, `glColor4f(1, 1, 1, fade)`,
+    // `GL_ALPHA_TEST` `GREATER` 0.1, lighting off, no `GL_FOG` toggled in the frame (it is false at the terrain draw before them,
+    // `state-summary.json`). So the print is unfogged and blended into the 8-bit framebuffer on its sRGB-encoded bytes: `out = dst * (1 - a) +
+    // texel * a`, `a = texelAlpha * fade`. The port's scene target is linear light, where a dark texel at 75% alpha weighs far less and the
+    // print came out fainter (print core 0.57 against the original's 0.39, T-197), so the material reads the frame drawn so far, blends the
+    // encoded values and writes the decode, as the wall does (`mission-area-wall.ts`, T-207).
+    const sample = texture(map, uv());
+    const frame = viewportSharedTexture();
+    const alpha = sample.a.mul(
+      clamp(
+        float(1).sub(
+          age
+            .sub(DECAL_FADE_START_MS)
+            .div(DECAL_TIMEOUT_MS - DECAL_FADE_START_MS)
+        ),
+        0,
+        1
+      )
     );
-    material.alphaTest = 0.1;
+
+    material.colorNode = Fn(() => {
+      If(alpha.lessThanEqual(DECAL_ALPHA_TEST), () => {
+        Discard();
+      });
+
+      return vec4(
+        sRGBTransferEOTF(
+          mix(sRGBTransferOETF(frame.rgb) as Node<'vec3'>, sample.rgb, alpha)
+        ) as Node<'vec3'>,
+        frame.a
+      );
+    })();
     material.transparent = true;
+    material.blending = NoBlending;
+    material.forceSinglePass = true;
+    material.fog = false;
+    material.toneMapped = false;
     material.depthWrite = false;
     material.depthTest = true;
     material.side = DoubleSide;

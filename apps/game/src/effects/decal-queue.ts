@@ -14,6 +14,16 @@ export const DECAL_TIMEOUT_MS = 5000;
 /** The fade starts at three quarters of the timeout (`prepRenderImage`, `(3 * smDecalTimeout) / 4`). */
 export const DECAL_FADE_START_MS = (3 * DECAL_TIMEOUT_MS) / 4;
 
+/** The alpha test, `glAlphaFunc(GL_GREATER, 0.1)` (`renderDecal`; state at the draw, `work/t-211/original/icecrack-real/draws.tsv`). */
+export const DECAL_ALPHA_TEST = 0.1;
+
+/**
+ * One channel of the framebuffer after the decal's `glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA)` with `GL_MODULATE` and colour
+ * `(1, 1, 1, fade)`: `dst * (1 - a) + texel * a` on the stored 8-bit sRGB values, `a = texelAlpha * fade` (T-209).
+ */
+export const decalBlend = (dst: number, texel: number, alpha: number) =>
+  dst * (1 - alpha) + texel * alpha;
+
 /** What a decal's opacity is at an age: 1 until the fade starts, then down to 0 at the timeout (`decalManager.cc:321-326`). */
 export const decalFade = (ageMs: number) =>
   ageMs > DECAL_TIMEOUT_MS
