@@ -257,7 +257,7 @@ The assembly reads rectangle coordinates at `+0x4c..0x58` and vertical limits at
 float at `0x725680`), and draws each side only when its camera-axis distance is below 40, with white RGB and alpha
 `1 - distance / 40` (`bin:0x497deb..0x497e4a`; constants at `0x725688` and `0x725694`). It disables face culling,
 enables texturing and source-alpha / one-minus-source-alpha blending (`bin:0x497d5e..0x497de5`). The exact draw
-order is y-min, y-max, x-min, x-max; the quad is bottom-left, bottom-right, top-right, top-left with `bottom` at `+0x68` (v 32) and `hardCeiling` at `+0x64` (v 0); the texture is a `MeshTexture` (type 4 at `bin:0x4979ae`). Depth state and the flag at `0x9399b9` (zero at start) are not audited. Ported in `apps/game/src/renderer/mission-area-wall.ts` (T-207). Open: the original's wire lines sit about 2 units (6 texels) later than the port's on iceland (`work/t-207/frames/wall-zoom2-real.png`), cause unknown.
+order is y-min, y-max, x-min, x-max; the quad is bottom-left, bottom-right, top-right, top-left with `bottom` at `+0x68` (v 32) and `hardCeiling` at `+0x64` (v 0); the texture is a `MeshTexture` (type 4 at `bin:0x4979ae`). Depth state and the flag at `0x9399b9` (zero at start) are not audited. Ported in `apps/game/src/renderer/mission-area-wall.ts` (T-207). The 2-unit phase gap seen in attempt 1 (`work/t-207/frames/wall-zoom2-real.png`) was the camera: with the control object's eye the lines agree (T-215). The distance falloff and the blend are in [`mission-area-wall.md`](mission-area-wall.md) (T-207 attempt 2).
 The decompiled scripts contain `wire.png` assignments such as `base/data/missions/iceland.mis:15` and
 `world_1.mis:15`, but no script reader was found in the `wire`, `MissionArea`, `texture` and field-access search.
 

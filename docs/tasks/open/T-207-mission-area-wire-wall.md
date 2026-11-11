@@ -9,7 +9,7 @@
   shots pass the cell rule (`docs/architecture/validation.md`, "Whole-scene frame comparisons use the cell rule", owner
   2026-11-11) against port frames rendered from the same records; the wall region is fixed in the mask file before the
   run. The orchestrator runs the suites.
-- **Attempts:** 1/3
+- **Attempts:** 2/3
 - **Depends on:** T-197 (frames, tool, diagnosis)
 
 ## Objective
@@ -183,3 +183,54 @@ From T-197 attempt 2 ([T-197](T-197-iceland-frame-compare.md) Notes, proposed ta
   a bit darker in the port. Next attempt: port the distance falloff of the wall's alpha and colour from the wall draw
   (`bin:0x497cc0`, T-211's `wall-*` GL state: blend SRC_ALPHA/ONE_MINUS_SRC_ALPHA, colour alpha 0.754451 at
   `wall-face-10`), with a parity test at named distances.
+
+### Attempt 2: 2026-11-11, re-analyst (Claude Sonnet 5.5), the falloff and the blend
+
+- **Question (owner):** the falloff curve of the distance from the wall and how it changes opacity and colour; up close the original is
+  stronger and greener, the port muted. Full evidence: [`docs/research/mission-area-wall.md`](../../research/mission-area-wall.md).
+- **Falloff (code, then capture):** `bin:0x497deb..0x497e4a` (`objdump` of `work/unpacked/botzin.patch.exe`): `d = abs(cam - edge)` on the
+  side's own axis, side skipped when `d` is not below 40.0f (`0x725694`), else `a = 1 - d / 40.0` (double, `0x725688`) and
+  `glColor4f(1, 1, 1, a)`. Linear, no clamp, no colour term. The six `wall-*` captured alphas (0.754451, 0.5046211, 0.1298975, 0.7518463,
+  0.5048944, 0.1312376) equal `1 - d / 40` with `d` from each record's eye to x = 144 to 1e-6. The port's alpha rule was already right.
+- **Cause of the muted look:** the blend domain. The original's framebuffer holds sRGB-encoded bytes and `SRC_ALPHA, ONE_MINUS_SRC_ALPHA`
+  blends them directly; the port's scene target is linear light, where the dark green weighs almost nothing. Replayed each shot's `frame.trace`
+  with `glretrace -s -S` (private Xvfb, software GL) for the framebuffer before the wall quad and after its `glEnd`, rasterised the quad
+  (`work/t-207/blend_check.py`): the encoded blend matches every changed pixel within 2 on the three `face` shots (45,289, 41,476 and 34,675
+  pixels, mean error 0.6) and 80 to 88% on the oblique `angle` shots (mean 1.4 to 3.7); the linear blend: 21 to 43% and mean 3.2 to 13.9.
+  The texture on the card is `wire.png` unchanged (the dump is the file mirrored vertically, apitrace's image order).
+- **Ported:** `mission-area-wall.ts` material composes the encoded blend in the shader (`viewportSharedTexture` copy of the frame, encode,
+  mix by `texelAlpha * fade`, decode; `NoBlending`, frame alpha kept, depth test and write on as captured); new
+  `mission-area-wall-params.ts` lever group `missionAreaWall` (`encodedBlend`, `fadeDistance`), bound in `debug/levers.ts`.
+  `wallAlpha` takes the fade distance; `wallBlend` is the pure rule. Tests (22 in `mission-area-wall.test.ts`): the six captured distances give
+  the captured alphas; four named `wall-face-10` pixels (frame bytes before, texel, alpha, bytes after) match the encoded blend within 1 byte
+  and miss a linear one. `loaded-world.test.ts` (material audit) passes.
+- **Score** (cell rule, 800x600, masks T-215 v6 and wall-face-20 v8, `frame-compare cells --specks 40 --speck-radius 14 --grow 4`, wall region as
+  the oracle; script `work/t-207/score.py`; port frames `work/t-207/a2b/` (second capture; the first, `a2/`, gave 1, 1, 1, 2, 15, 0, 0, 11 failing cells in the table's order, the differences being flakes), lever-off
+  A/B `work/t-207/a2lin/`; scores `work/t-207/scores-a2b/`, `scores-a2lin/`, baseline T-215 frames `scores-base/`):
+
+  | Shot             | Failing cells, encoded             | Linear (lever off) | T-215 baseline frames |
+  | ---------------- | ---------------------------------- | ------------------ | --------------------- |
+  | `snow_rock-real` | 1 (cell 43, dG -14)                | 1                  | 1                     |
+  | `snow_rock-pink` | 1 (cell 43, dG -15)                | 1                  | 1                     |
+  | `wall-face-10`   | 1 (cell 79, port flake)            | 11                 | 11                    |
+  | `wall-face-20`   | 3 (cells 78, 94, 122, port flakes) | 2                  | 13                    |
+  | `wall-face-35`   | 15 (port flake haze)               | 15                 | 3                     |
+  | `wall-angle-10`  | 0                                  | 3                  | 12                    |
+  | `wall-angle-20`  | 1                                  | 2                  | 13                    |
+  | `wall-angle-35`  | 11 (port flake haze)               | 11                 | 17                    |
+
+  On the pixels the original's wall quad changed (`work/t-207/wallpix.py`), port minus original mean RGB: face-10 (-0.7, +2.4, -3.5) against
+  (+12.1, +5.9, +12.4) linear; angle-10 (+0.3, +2.2, -2.0) against (+14.3, +5.1, +14.8).
+
+- **Crops viewed:** `a2/wall-face-10.png` against the original frame; heat images `scores-a2b/wall-face-10.heat.png` and
+  `wall-angle-35.heat.png`; `snow_rock-real-cell43.png` (cell 43), `face10-cell79.png`, `face20-cell108.png`, `face35-side.png`,
+  `face35-base-vs-a2b.png`. The wall's lines now match in colour, width and fade on every shot. What fails is not the wall: cells 79, 78, 94, 122
+  and the face-35 and angle-35 haze are very large soft snowflakes near the camera that only the port draws (deterministic: the same in both
+  captures and with the lever off); cell 43 on the snow_rock spots is the sky left of the radar (the original is whiter there, the wire lines
+  in the crop agree).
+- **Oracle:** part 1 met (code cited, parity tests). Part 2 **not met**: `wall-face-35` (15) and `wall-angle-35` (11) fail on the near-flake
+  haze, the others on one to three flake or sky cells; the wall region itself agrees. Masks were not changed. Needs the near-camera flake
+  size (precipitation, not this task's files) fixed, or the orchestrator's decision on masking the flakes as for face-20 (v8).
+- **Classic goldens:** none expected to change: no Classic camera is within 40 units of an edge (attempt 1: nearest 73), so the wall is not
+  drawn there.
+- **Next:** precipitation near-flake size (port draws soft flakes far larger than the original near the camera), then re-score; then close.
