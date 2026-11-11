@@ -79,3 +79,16 @@ The port draws every shadow the original draws, the way it draws them.
   270.0 (yaw -pi/2), not 90. `capture.ts` now uses `atan2(-m1, m5)`; at 4.7124 the bot faces the camera as the original does (`work/t-216/yaws.png`). Re-scored with the
   v7 masks: no failing cell in the shadow zone (y 380 to 525); cell 157 (-12.4) was the wrong yaw, not the pose. Other failing cells are the wall and sky (51 to 59, 96,
   106), not shadow. Snow shots have yaw 0, unchanged.
+
+#### Follow-up (owner closed the task): Classic row 3 `compare-poses.py fire`
+
+- **Cause:** `capturePose` set the held pose, then waited a fixed 2.5 s and read the state. The pin reaches the thread state only through the next frames'
+  `sync`, and the shadow pass added up to eight silhouette renders and an atlas pass per frame, so a loaded full run drew too few frames in 2.5 s and the read
+  found `ready` / `activate` (the single-row run is unloaded and passes). The shadow pass itself does not touch animation threads (it renders the scene with an
+  override material and reads no thread); I could not reproduce the failure unloaded, so the frame-starvation cause is the one the evidence supports (`HYPOTHESIS`).
+- **Fix:** `apps/game/e2e/classic.ts` waits (up to 60 s) until `poseState()` is held and its `imageState` and `imageSequence` equal the original's
+  (`work/t-028/original-fire.json`: `fire`, `Fire`), then keeps the 2.5 s; comparisons, JSONs and tolerances are untouched.
+- **Result:** two full Classic runs on the shared tree (`work/t-216/classic-main1.log`, `classic-main2.log`), muted: row 3 PASS both times
+  (`compare-numbers.py final: PASS; compare-poses.py fire: PASS`). Run 1: 9/10, row 9 failed with `Cannot read properties of undefined (reading 'resources')`, a page
+  reload while another worker edited `match-engine.ts` and audio files (it passed in run 2 and in my earlier step 7 runs); run 2: 10/10. Two earlier attempts at
+  runs were void because the shared tree did not typecheck mid-edit by another worker.
