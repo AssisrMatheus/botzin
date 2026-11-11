@@ -31,7 +31,7 @@ pub struct HudImage {
 }
 
 /// Every image the MVP HUD draws (`docs/research/play-gui.md`, "Controls and images").
-pub const HUD_IMAGES: [HudImage; 7] = [
+pub const HUD_IMAGES: [HudImage; 10] = [
     HudImage {
         output: "top.png",
         install: "base/client/ui/menu/hud/top.png",
@@ -68,8 +68,28 @@ pub const HUD_IMAGES: [HudImage; 7] = [
         script: "base/client/ui/playGui.gui",
         token: "./compass.png",
     },
-    // `PlayGui::updateInv` sets `"base/client/ui/weapons/" @ strlwr(className)` on a button; the button's bitmap
-    // is the `_d` state image T-141 measured against the original capture (`SingleCannon`, the MVP weapon).
+    // `PlayGui::updateInv` sets `"base/client/ui/weapons/" @ strlwr(className)` on a `ToggleButton`, which draws the
+    // `_n` image normally and the `_d` image while it is pressed (the mounted tray gets `setValue(1)`, T-213). One
+    // pair for each weapon the content can put in a tray (`packages/game-schema/fixtures/content.mvp.json`
+    // `weapons`: `AssaultRifle`, `SingleCannon`).
+    HudImage {
+        output: "weapons/assaultrifle_n.png",
+        install: "base/client/ui/weapons/assaultrifle_n.png",
+        script: "base/client/playGui.cs",
+        token: "base/client/ui/weapons/",
+    },
+    HudImage {
+        output: "weapons/assaultrifle_d.png",
+        install: "base/client/ui/weapons/assaultrifle_d.png",
+        script: "base/client/playGui.cs",
+        token: "base/client/ui/weapons/",
+    },
+    HudImage {
+        output: "weapons/singlecannon_n.png",
+        install: "base/client/ui/weapons/singlecannon_n.png",
+        script: "base/client/playGui.cs",
+        token: "base/client/ui/weapons/",
+    },
     HudImage {
         output: "weapons/singlecannon_d.png",
         install: "base/client/ui/weapons/singlecannon_d.png",
