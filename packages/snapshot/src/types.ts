@@ -151,6 +151,8 @@ export type HudView = {
   readonly roundNum: number;
   readonly scoreLimit: number;
   readonly teamScores: readonly [number, number];
+  /** The active bot's weapon tray in slot order (`Player::getInvString`, `script:base/server/player.cs:1460-1495`). */
+  readonly tray: readonly TrayView[];
   readonly turnClient: null | number;
   readonly turnNum: number;
   readonly windDirection: Vec3;
@@ -193,6 +195,16 @@ export type RenderSnapshot = {
   readonly schemaVersion: number;
   readonly simMs: number;
   readonly tick: number;
+};
+
+/** One tray of the weapon tray (`mounted item ammo`, `script:base/server/player.cs:1491`). */
+export type TrayView = {
+  /** The ammo of the weapon's ammo item (`player.cs:1471-1478`). */
+  readonly ammo: number;
+  /** The weapon's content key. */
+  readonly item: string;
+  /** The mounted (or pending) weapon (`player.cs:1480-1485`). */
+  readonly mounted: boolean;
 };
 
 /** Turn phases. */

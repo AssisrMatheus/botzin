@@ -21,6 +21,7 @@ mod scenario;
 mod spawning;
 mod statics;
 mod sync;
+mod tray;
 mod turns;
 mod wind;
 mod world;

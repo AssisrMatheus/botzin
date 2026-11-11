@@ -14,8 +14,8 @@ use botzin_game_schema::state::{BotState, Life, MatchState, ProjectileState, Tur
 use crate::access::{bot, client, turn_client_id};
 use crate::image::ammo_item;
 
-/// The snapshot schema version this projection writes (`botzin-snapshot` layout version 4).
-pub const SNAPSHOT_VERSION: u32 = 5;
+/// The snapshot schema version this projection writes (`botzin-snapshot` layout version 6).
+pub const SNAPSHOT_VERSION: u32 = 6;
 
 /// What the projection needs besides the two states.
 pub struct View<'a> {
@@ -276,6 +276,7 @@ fn hud(view: &View<'_>) -> HudView {
         // plus the client's `IQMod - 1`. A client keeps one value for the whole match; the HUD shows the turn client's.
         max_trajectory: active.map_or(0.0, |id| max_trajectory_view(content, state, id)),
         ammo,
+        tray: active_bot.map_or_else(Vec::new, |current| crate::tray::tray(content, current)),
         clients: state
             .clients
             .iter()

@@ -37,7 +37,7 @@ fn fixture_round_trips() {
     assert_eq!(read(&bytes, &index(), None), Ok(original));
 }
 
-/// The bytes follow ADR 0011's header and entity table, with the v2 weapon and image-state bytes, the v3 health floats the v4 name pool and the v5 body action thread.
+/// The bytes follow ADR 0011's header and entity table, with the v2 weapon and image-state bytes, the v3 health floats the v4 name pool the v5 body action thread and the v6 tray in the tail.
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 fn layout_is_pinned() {
@@ -250,7 +250,7 @@ fn json_encoder_reports_codes() {
         ffi::encode(CONTENT.as_bytes(), b"{}", TailMode::Include).error,
         2
     );
-    let v1 = SNAPSHOT.replace("\"schemaVersion\": 5", "\"schemaVersion\": 1");
+    let v1 = SNAPSHOT.replace("\"schemaVersion\": 6", "\"schemaVersion\": 1");
     assert_eq!(
         ffi::encode(CONTENT.as_bytes(), v1.as_bytes(), TailMode::Include).error,
         3

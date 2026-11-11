@@ -20,7 +20,7 @@ import type {
 /** `BZSN` as a little-endian `u32`. */
 const MAGIC = 0x4e_53_5a_42;
 /** The layout version this reader understands. */
-const VERSION = 5;
+const VERSION = 6;
 const HEADER_LENGTH = 48;
 const ENTITY_STRIDE = 88;
 /** "No value" in the `u16` body sequence. */
@@ -179,6 +179,7 @@ const isHud = shaped({
   roundNum: isNumber,
   scoreLimit: isNumber,
   teamScores: listOf(isNumber),
+  tray: listOf(shaped({ ammo: isNumber, item: isString, mounted: isBoolean })),
   turnClient: orNull(isNumber),
   turnNum: isNumber,
   windDirection: isVec3,

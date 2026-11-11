@@ -1,4 +1,4 @@
-//! The byte layout of ADR 0011, "Byte layout v1", extended to v2, v3, v4 and v5.
+//! The byte layout of ADR 0011, "Byte layout v1", extended to v2, v3, v4, v5 and v6.
 //!
 //! All integers and floats are little-endian. The snapshot is a memory layout the shell reads in place, not a
 //! network message (ADR 0009 Decision 1).
@@ -63,6 +63,9 @@
 //! v5 appends the body action thread (T-149): sequence, position, time scale and blend, 16 bytes, so the stride grows from
 //! 72 to 88; the name pool moves with the end of the table.
 //!
+//! v6 changes no byte of the header or the entity table (T-213): the tail's `hud` gains `tray`, the controlled bot's weapon tray
+//! (`{mounted, item, ammo}` per tray, in slot order), so the version moves and a v5 reader refuses a v6 snapshot.
+//!
 //! # Tail
 //!
 //! The `MessagePack` encoding (`botzin-codec-rs`) of `{hud, events, cancelledEvents}` with the JSON form's field
@@ -74,7 +77,7 @@ use botzin_game_schema::state::{ImageStateName, Life};
 /// First four bytes: `B Z S N`, read as a little-endian `u32`.
 pub const MAGIC: u32 = 0x4E53_5A42;
 /// Layout and schema version this crate writes and reads.
-pub const VERSION: u16 = 5;
+pub const VERSION: u16 = 6;
 /// Header length in bytes.
 pub const HEADER_LEN: usize = 48;
 /// Entity record length in bytes.

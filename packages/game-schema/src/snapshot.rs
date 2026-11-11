@@ -145,12 +145,28 @@ pub struct HudView {
     pub max_trajectory: f32,
     /// Ammo of the active bot's mounted weapon.
     pub ammo: Option<u16>,
+    /// The active bot's weapon tray, in slot order: what the server's `setInv` carries
+    /// (`script:base/server/player.cs:1460-1495`, `Player::getInvString`). Empty when no bot is active.
+    pub tray: Vec<TrayView>,
     /// Per-client scores.
     pub clients: Vec<ClientScoreView>,
     /// Team scores (sum of their clients').
     pub team_scores: [i32; 2],
     /// Winner once the match is over.
     pub winner_team: Option<u8>,
+}
+
+/// One tray of the weapon tray: a `mounted item ammo` field of `Player::getInvString`
+/// (`script:base/server/player.cs:1491`).
+#[derive(Clone, Debug, Deserialize, JsonSchema, PartialEq, Eq, Serialize)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
+pub struct TrayView {
+    /// The tray holds the mounted (or pending) image (`:1480-1485`).
+    pub mounted: bool,
+    /// The weapon's content key (the client resolves the item id with `getItemByID`).
+    pub item: String,
+    /// The tray's ammo: `inv[item.image.ammo]` (`:1471-1478`).
+    pub ammo: u16,
 }
 
 /// One client's line on the scoreboard and on the player list (T-161).

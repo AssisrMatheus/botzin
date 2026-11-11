@@ -24,7 +24,8 @@
 //!
 //! # Tail
 //!
-//! The HUD block ([`HUD_LEN`] bytes), then the client records ([`CLIENT_STRIDE`] each), then the event records
+//! The HUD block ([`HUD_LEN`] bytes), then the client records ([`CLIENT_STRIDE`] each), then the tray records
+//! ([`TRAY_STRIDE`] each, **v2**), then the event records
 //! ([`EVENT_STRIDE`] each), then the cancelled event ids (`u32` each), then the string pool (UTF-8, back to back).
 //! String fields are `(offset, length)` pairs into the pool.
 //!
@@ -49,7 +50,7 @@
 //! |     56 | `u16`     | client count |
 //! |     58 | `u16`     | event count |
 //! |     60 | `u16`     | cancelled count |
-//! |     62 | `u16`     | reserved, 0 |
+//! |     62 | `u16`     | **v2** tray count |
 //!
 //! Client record:
 //!
@@ -64,6 +65,16 @@
 //! |     12 | `i32` | `order` |
 //! |     16 | `u32` | name offset in the pool |
 //! |     20 | `u32` | name length |
+//!
+//! Tray record (**v2**, T-213: the active bot's weapon tray in slot order, `script:base/server/player.cs:1460-1495`):
+//!
+//! | Offset | Type  | Field |
+//! | -----: | ----- | ----- |
+//! |      0 | `u8`  | `mounted` (0 or 1) |
+//! |      1 | `u8`  | reserved, 0 |
+//! |      2 | `u16` | `ammo` |
+//! |      4 | `u32` | `item` offset in the pool |
+//! |      8 | `u32` | `item` length |
 //!
 //! Event record (the fields a kind does not have are 0):
 //!
@@ -89,13 +100,15 @@ use botzin_game_schema::state::{DamageKind, TurnPhase};
 /// First four bytes: `B Z F R`, read as a little-endian `u32`.
 pub const MAGIC: u32 = u32::from_le_bytes(*b"BZFR");
 /// The layout version this module writes.
-pub const VERSION: u16 = 1;
+pub const VERSION: u16 = 2;
 /// Header length in bytes.
 pub const HEADER_LEN: usize = 32;
 /// HUD block length in bytes.
 pub const HUD_LEN: usize = 64;
 /// Client record length in bytes.
 pub const CLIENT_STRIDE: usize = 24;
+/// Tray record length in bytes.
+pub const TRAY_STRIDE: usize = 12;
 /// Event record length in bytes.
 pub const EVENT_STRIDE: usize = 56;
 /// Header flag: the tail is present.
@@ -222,7 +235,7 @@ fn put_hud(
     put_u16(out, fit(hud.clients.len(), "client count")?);
     put_u16(out, fit(events, "event count")?);
     put_u16(out, fit(cancelled, "cancelled count")?);
-    put_u16(out, 0);
+    put_u16(out, fit(hud.tray.len(), "tray count")?);
 
     Ok(())
 }
@@ -383,6 +396,12 @@ pub fn write_frame(
         put_u32(out, client.kills);
         put_i32(out, client.order);
         put_text(out, pool, &client.name)?;
+    }
+
+    for tray in &hud.tray {
+        out.extend_from_slice(&[u8::from(tray.mounted), 0]);
+        put_u16(out, tray.ammo);
+        put_text(out, pool, &tray.item)?;
     }
 
     for event in &snapshot.events {

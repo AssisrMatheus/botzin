@@ -280,7 +280,7 @@ describe('T-050 snapshot reader', () => {
     expect(
       api.encodeJson(
         CONTENT_TEXT,
-        SNAPSHOT_TEXT.replace('"schemaVersion": 5', '"schemaVersion": 1')
+        SNAPSHOT_TEXT.replace('"schemaVersion": 6', '"schemaVersion": 1')
       )
     ).toEqual(new EncodeError(3));
   });

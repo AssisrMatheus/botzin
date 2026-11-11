@@ -5,7 +5,7 @@
 
 use botzin_game_schema::input::{ClientInput, TickInputs};
 use botzin_game_schema::snapshot::{
-    ClientScoreView, EventView, GameEvent, HudView, RenderSnapshot,
+    ClientScoreView, EventView, GameEvent, HudView, RenderSnapshot, TrayView,
 };
 use botzin_game_schema::state::{DamageKind, TurnPhase};
 use botzin_input_codec::encode_tick_inputs;
@@ -14,7 +14,8 @@ use botzin_terrain::CELLS;
 
 use crate::ffi::Session;
 use crate::frame::{
-    CLIENT_STRIDE, EVENT_STRIDE, FLAG_TAIL, HEADER_LEN, HUD_LEN, MAGIC, NONE_U8, NONE_U32, VERSION,
+    CLIENT_STRIDE, EVENT_STRIDE, FLAG_TAIL, HEADER_LEN, HUD_LEN, MAGIC, NONE_U8, NONE_U32,
+    TRAY_STRIDE, VERSION,
 };
 
 /// The MVP content document.
@@ -220,7 +221,9 @@ fn decode(frame: &[u8], index: &ContentIndex, previous: Option<&RenderSnapshot>)
     let events = usize::from(bytes.u16(tail + 58));
     let cancelled = usize::from(bytes.u16(tail + 60));
     let client_at = tail + HUD_LEN;
-    let event_at = client_at + clients * CLIENT_STRIDE;
+    let trays = usize::from(bytes.u16(tail + 62));
+    let tray_at = client_at + clients * CLIENT_STRIDE;
+    let event_at = tray_at + trays * TRAY_STRIDE;
     let cancelled_at = event_at + events * EVENT_STRIDE;
     let pool = cancelled_at + cancelled * 4;
     let clock = bytes.u32(tail + 20);
@@ -254,6 +257,17 @@ fn decode(frame: &[u8], index: &ContentIndex, previous: Option<&RenderSnapshot>)
                     order: bytes.i32(at + 12),
                     is_admin: flags & 1 != 0,
                     connected: flags & 2 != 0,
+                }
+            })
+            .collect(),
+        tray: (0..trays)
+            .map(|n| {
+                let at = tray_at + n * TRAY_STRIDE;
+
+                TrayView {
+                    mounted: bytes.u8(at) == 1,
+                    item: bytes.text(at + 4, pool),
+                    ammo: bytes.u16(at + 2),
                 }
             })
             .collect(),

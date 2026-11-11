@@ -393,6 +393,13 @@ pub fn validate_snapshot(
             );
         }
     }
+    for (i, tray) in snapshot.hud.tray.iter().enumerate() {
+        c.check(
+            content.weapons.contains_key(&tray.item),
+            &format!("/hud/tray/{i}/item"),
+            "unknown content key",
+        );
+    }
     if let Some(follow) = snapshot.camera.follow {
         c.check(
             snapshot.entities.iter().any(|e| e.id == follow),

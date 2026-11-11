@@ -1,5 +1,5 @@
 {
-  "schemaVersion": 5,
+  "schemaVersion": 6,
   "tick": 1500,
   "simMs": 48000,
   "alpha": 0.4,
@@ -106,6 +106,7 @@
     "power": 0,
     "maxTrajectory": 0,
     "ammo": 4,
+    "tray": [{ "mounted": true, "item": "SingleCannon", "ammo": 4 }],
     "clients": [
       {
         "id": 0,

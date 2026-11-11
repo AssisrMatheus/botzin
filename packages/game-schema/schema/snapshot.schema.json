@@ -752,6 +752,13 @@
           "maxItems": 2,
           "minItems": 2
         },
+        "tray": {
+          "description": "The active bot's weapon tray, in slot order: what the server's `setInv` carries\n(`script:base/server/player.cs:1460-1495`, `Player::getInvString`). Empty when no bot is active.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/TrayView"
+          }
+        },
         "turnClient": {
           "description": "Client whose turn it is.",
           "type": ["integer", "null"],
@@ -801,6 +808,7 @@
         "windDirection",
         "power",
         "maxTrajectory",
+        "tray",
         "clients",
         "teamScores"
       ]
@@ -912,6 +920,29 @@
       },
       "additionalProperties": false,
       "required": ["position", "yaw", "pitch"]
+    },
+    "TrayView": {
+      "description": "One tray of the weapon tray: a `mounted item ammo` field of `Player::getInvString`\n(`script:base/server/player.cs:1491`).",
+      "type": "object",
+      "properties": {
+        "ammo": {
+          "description": "The tray's ammo: `inv[item.image.ammo]` (`:1471-1478`).",
+          "type": "integer",
+          "format": "uint16",
+          "maximum": 65535,
+          "minimum": 0
+        },
+        "item": {
+          "description": "The weapon's content key (the client resolves the item id with `getItemByID`).",
+          "type": "string"
+        },
+        "mounted": {
+          "description": "The tray holds the mounted (or pending) image (`:1480-1485`).",
+          "type": "boolean"
+        }
+      },
+      "additionalProperties": false,
+      "required": ["mounted", "item", "ammo"]
     },
     "TurnPhase": {
       "description": "Turn phases. Charging is not a phase: it is the active bot's image in `power`.",

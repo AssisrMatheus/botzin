@@ -55,6 +55,7 @@ pub mod terrain_world;
 pub mod tick;
 mod trace;
 pub mod trajectory;
+pub mod tray;
 pub mod turn;
 pub mod world;
 
