@@ -103,3 +103,12 @@ All from T-197 attempt 2 ([T-197](T-197-iceland-frame-compare.md) Notes, propose
      Details: `docs/research/second-map.md`, "Near terrain (T-206)".
 - **Next:** once the camera is settled (see Questions), re-score. Only then check the remaining texture-sharpness
   difference (`HYPOTHESIS`: the blender's per-chunk texture level near the camera).
+
+### Orchestrator close (2026-11-11): PASS by the cell rule, approved by the owner
+
+- Re-scored on T-211's synced frames by T-215 (cell rule, `docs/architecture/validation.md`): terrain cells PASS on
+  snow-real, snow-pink, icecrack-real and icecrack-pink; snow_rock-real and -pink fail one cell each (cell 98, +13.1 luma
+  against 13), port snowflakes (`work/t-215/scores-v6r14/`, `work/t-215/review/snowrock-cell98.png`). Part (1) not needed: the earlier
+  "brighter near the camera" gap was the T-185 frames' camera mismatch, not the terrain renderer.
+- Owner review (2026-11-11, `tooling/review-board`, answers in `work/t-215/review/review-result.json`): "Terrain color is perfect." Close. What the owner sees missing on the ground (bot shadows, footprints) is
+  filed as T-216 and T-219.

@@ -128,3 +128,9 @@ trails, the trajectory aid and particle layers darken like the haze band did (T-
   dev server or Wine process of mine is left (two `astro dev` servers started at 07:10 by others were left alone).
 - **Next:** the oracle cannot pass until items 1-3 of the Notes are fixed (terrain alone fails 13-30% of the pixels).
   Re-run `bun run work/t-197/capture.ts` and `bun run work/t-197/compare.ts` after them.
+
+### Owner review (2026-11-11, T-215 scores)
+
+- All six spots fail on 2-6 cells under the cell rule (`work/t-215/scores-v6r14/`). Gaps left, each with its task: shadows (T-216), sky near
+  the sun (T-217), wire-wall colour (T-207), skybox on the wall shots (T-218), footprint (T-219, then T-209). Re-score
+  when they land.

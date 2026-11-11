@@ -18,9 +18,9 @@ _Last updated: 2026-11-11_
 
 | State   | Count |
 | ------- | ----- |
-| Open    | 22    |
+| Open    | 23    |
 | Blocked | 1     |
-| Done    | 190   |
+| Done    | 193   |
 
 ## Queued
 
@@ -65,6 +65,7 @@ _Last updated: 2026-11-11_
 - 2026-11-10: T-197 gaps filed (T-206 to T-209). T-208 done (aid and inverse-alpha particles keep frame alpha). T-205 water reflection and grid ported from the binary, Classic row 1 tick0 re-blessed by the owner; T-207 mission-area wire wall ported (`bin:0x497cc0`); both stay open for their frame score. T-206 found the T-185 original frames stale against their camera records. T-210 blocked at 4/4 (owner exception) after proving the frame-sync stops. T-211 done: one-frame apitrace snapshots of the original at 12 shots, windowed 800x600. T-212 done: 32-bit RenderDoc built and capturing GL through zink. Handoff: `handoff/2026-11-10-snow-gaps-original-snapshots.md`.
 - 2026-11-11: T-213 done: the Classic weapon tray draws every weapon the bot carries (`_n` unmounted, `_d` mounted, slot numbers and ammo) from the sim's tray list (`packages/sim/src/tray.rs`, `Player::getInvString`); snapshot layout 6, frame layout 2; dev `?items=AssaultRifle,SingleCannon`. `dev:allocation` now sits at its 2.2 MB/s bound (2.18 to 2.22; rising since 2026-11-09); owner: growth is fine, per-frame allocation is not, so T-214 (post-MVP) replaces the MB/s gate with a per-site check. Owner tested and approved T-213 over the LAN. Handoff: `handoff/2026-11-11-t213-weapon-tray.md`.
 - 2026-11-11: owner: snow-map frame scores move to the cell rule (`architecture/validation.md`): T-211's synced frames only, HUD and random content masked, 50x50 cells by mean colour within 13/255. Oracles of T-185, T-189, T-197, T-205, T-206, T-207, T-209 rewritten (`42a23c2`); T-215 (tool `cells` command, 12 port frames, scores) running.
+- 2026-11-11: T-215 done: `frame-compare cells` (`7496c88`, `--masked-out` `903767d`), 12 port frames and cell-rule scores on T-211's frames (`work/t-215/scores-v6r14/`). New `tooling/review-board` (`bdf4665`): the owner reviewed the scores in a browser on the LAN (`work/t-215/review/review-result.json`). Owner closed T-205 (water) and T-206 (terrain colour "perfect"; the old gap was the camera mismatch). Filed T-216 (shadows, every caster), T-217 (sky near the sun), T-218 (skybox on the wall shots), T-219 (dev command to place a footprint, after T-216). T-207 keeps the near-wall falloff of opacity and colour (owner).
 - INV-PLATFORM-007 (owner, 2026-11-09): the sim steps at its tick; everything drawn moves at the frame rate.
 - T-132 done: bloom on-minus-off +0.75 ms GPU on the RTX 3070 in Helium (unlocked clocks, owner accepted).
 - GPU timing on the real GPU uses Claude in Chrome.
@@ -76,9 +77,8 @@ _Last updated: 2026-11-11_
 
 ## Running
 
-| Task  | Worker              | Started    |
-| ----- | ------------------- | ---------- |
-| T-215 | re-analyst (Sonnet) | 2026-11-11 |
+| Task | Worker | Started |
+| ---- | ------ | ------- |
 
 ## Milestones
 

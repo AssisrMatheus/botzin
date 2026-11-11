@@ -169,3 +169,11 @@ answer:** granted for attempt 1.
   `work/orch-w1/frames/classic-row1-tick0-{before-after-diff,crop-x3}.png` and approved the re-bless; old goldens kept in
   `work/t-091/pre-t205/`. Classic after the re-bless: 10/10 (`work/orch-w1/classic-2.log`).
 - Stays open for the frame part; no Attempts bump for the re-score.
+
+### Orchestrator close (2026-11-11): water PASS by the cell rule, approved by the owner
+
+- Re-scored on T-211's synced frames by T-215: icecrack-real water PASS (16 cells); icecrack-pink one cell (155, -14.6
+  luma against 13), a lighter ripple patch in the original (water animation phase not synced, `HYPOTHESIS`;
+  `work/t-215/review/ice-cell155.png`). The old glint gap (port 234 against 152) is gone. Part (1): the committed parity
+  test of this task's earlier attempts.
+- Owner review (2026-11-11, `tooling/review-board`, answers in `work/t-215/review/review-result.json`): "Water looks good." Close.

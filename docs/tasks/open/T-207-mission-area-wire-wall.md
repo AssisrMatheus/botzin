@@ -172,3 +172,14 @@ From T-197 attempt 2 ([T-197](T-197-iceland-frame-compare.md) Notes, proposed ta
 - Suites (`work/orch-w2b/`): Classic 10/10, `e2e/run.ts`, MVP 7/7 twice, presets, waiting-camera and the completion
   line PASS. First round (`work/orch-w2/`) failed the material audit on the four unfogged sides; fixed as above.
 - Frame part still FAIL (71.66%, 72.82%); re-scored on T-210's frames. Stays open.
+
+### Owner review (2026-11-11, T-215 scores)
+
+- Cell-rule scores on T-211's frames (`work/t-215/scores-v6r14/`): snow_rock-real/-pink one cell each (cell 43, (550,100), dG -15); wall-*
+  shots 3-17 cells.
+- Owner: "From this distance, wire wall is correct, but up close the original game makes it stronger and greener. Find
+  the correct falloff curve of the distance from the wall and how it changes its opacity/colour." Also: cells 42-43 on
+  the snow_rock spots are the port's wire colour, a bit muted compared with the original; the wall on the wall shots is
+  a bit darker in the port. Next attempt: port the distance falloff of the wall's alpha and colour from the wall draw
+  (`bin:0x497cc0`, T-211's `wall-*` GL state: blend SRC_ALPHA/ONE_MINUS_SRC_ALPHA, colour alpha 0.754451 at
+  `wall-face-10`), with a parity test at named distances.

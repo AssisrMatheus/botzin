@@ -84,3 +84,7 @@ Walking bots leave footprints on the ground and kick up foot puffs, as in the or
   ±0.25, forward 0, 5 s with the fade from 3.75 s. Surfaces: one rule for every terrain material, measured on snow,
   snow_rock and icecrack. Open: the 95% look comparison on the snow map once the port loads it (T-197), and the
   `prev`-pose HYPOTHESIS (the port's first prints sit at +0.254/-0.246, forward 0.0007, from the previous tick's pose).
+
+### Owner review (2026-11-11)
+
+- The look item is scored through T-197 and T-209 on T-211's frames; the port needs T-219 to place the record's print.

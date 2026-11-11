@@ -102,3 +102,14 @@ are real.
   large-flake gap is a speck-mask limit: radius 4 misses flakes wider than 8 px; the radius 14 run is a sensitivity check, not the primary result. The oracle
   (1) and (2) are met; the regions mostly FAIL, which the snow-map tasks read.
 - **Oracle:** (1) PASS: `cells` with tests, gates and index entry. (2) PASS as defined: 12 port frames, 12 mask files, a `cells` score per region the five tasks name, a summary table.
+
+### Orchestrator review (2026-11-11): PASS
+
+- Checked: commits `7496c88`, `903767d` (`--masked-out`), the v5 masks and heat sheets, and crops of every remaining
+  failing cell. The speck radius 4 missed large flakes; final scores use v6 = v5 + speck radius 14 (grow 4) + one
+  rectangle (0,330,60,90) over the port's seeded near flake at the snow_rock left edge (`work/t-215/scores-v6r14/`, `review/snowrock*-left.png`).
+  A luma-25 speck run flipped icecrack-real water to FAIL and was dropped.
+- Owner review (2026-11-11, `tooling/review-board`, answers in `work/t-215/review/review-result.json`): flake masking approved except cells 42-43, which the owner reads as the port's wire wall being more muted
+  than the original's (to T-207), not sun glow; T-206 and T-205 closed; ice-slope cells on wall-face-20 are a snowflake in
+  front of the camera (no task). Filed: T-216 (shadows), T-217 (sky near the sun), T-218 (skybox on the wall shots), T-219
+  (dev command to place a footprint, after T-216).

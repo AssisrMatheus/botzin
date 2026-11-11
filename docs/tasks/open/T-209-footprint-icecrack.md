@@ -42,3 +42,7 @@ From T-197 attempt 2 ([T-197](T-197-iceland-frame-compare.md) Notes, proposed ta
 ## Questions
 
 ## Attempt log
+
+### Owner review (2026-11-11)
+
+- The print cell cannot be scored until the port can place the record's decal: T-219 (after T-216, owner).
