@@ -77,8 +77,10 @@ _Last updated: 2026-11-11_
 
 ## Running
 
-| Task | Worker | Started |
-| ---- | ------ | ------- |
+| Task  | Worker                             | Started    |
+| ----- | ---------------------------------- | ---------- |
+| T-216 | re-analyst (Sonnet)                | 2026-11-11 |
+| T-218 | re-analyst (Codex, `t-218-skybox`) | 2026-11-11 |
 
 ## Milestones
 
