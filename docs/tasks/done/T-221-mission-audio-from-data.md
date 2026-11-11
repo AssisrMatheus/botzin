@@ -63,3 +63,11 @@ as a 2D music-channel sound (gain 0.6) within 3 s: {"music":1,"track":"bgm/world
   `Error` that `match-engine.ts` logs as a warning and turns into no mission sound, never a failed start. Unit tests for a
   map with no `track` and no emitters added to `mission-audio.test.ts` (the earlier "fails the match start" line above is
   superseded).
+
+### Orchestrator close (2026-11-11): PASS
+
+- Owner decision applied: a map without audio data starts and plays silently (unit test for an unknown map and for an
+  environment with no track and no emitters).
+- Suites on the tree with T-207, T-216, T-218 and T-221 (`work/s-1111c/`): Classic 10/10, `test:e2e` exit 0 (178 ok,
+  allocation 1.88 MB/s, 100.2 KB per drawn frame), `test:e2e:mvp` 7/7 twice, presets and waiting camera PASS, completion
+  line PASS.

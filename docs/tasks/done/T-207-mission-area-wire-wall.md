@@ -234,3 +234,17 @@ From T-197 attempt 2 ([T-197](T-197-iceland-frame-compare.md) Notes, proposed ta
 - **Classic goldens:** none expected to change: no Classic camera is within 40 units of an edge (attempt 1: nearest 73), so the wall is not
   drawn there.
 - **Next:** precipitation near-flake size (port draws soft flakes far larger than the original near the camera), then re-score; then close.
+
+### Orchestrator close (2026-11-11): approved by the owner
+
+- Checked the attempt-2 claims against the cell scores (T-215 v6 masks, v8 on wall-face-20; `work/review-1111c/masked/`):
+  wall-face-10 1 failing cell (11 with the old linear blend), wall-angle-10 0, wall-face-20 3, snow_rock-pink 1 (cell 43,
+  the sky glow, T-217), wall-face-35 15 and wall-angle-35 11 (large near-camera port snowflakes, viewed in
+  `work/t-207/face35-side.png`).
+- Owner review (`tooling/review-board`, `work/review-1111c/review-result.json`): "approve, close T-207"; the near-camera
+  flakes are random ("just flakes that are really close to the camera. Ignore it"), now part of the cell rule in
+  `docs/architecture/validation.md`.
+- Suites on the tree with T-207, T-216, T-218 and T-221 (`work/s-1111c/`): Classic 10/10, e2e, MVP 7/7 twice,
+  presets, waiting camera and the completion line PASS.
+- Note: attempt 2 captured with T-215's capture script, whose bot yaw has the sign error T-216 fixed
+  (`work/t-216/capture.ts`); the bot is masked, so the wall scores stand.

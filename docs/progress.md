@@ -18,9 +18,9 @@ _Last updated: 2026-11-11_
 
 | State   | Count |
 | ------- | ----- |
-| Open    | 24    |
+| Open    | 22    |
 | Blocked | 1     |
-| Done    | 196   |
+| Done    | 198   |
 
 ## Queued
 
@@ -68,6 +68,7 @@ _Last updated: 2026-11-11_
 - 2026-11-11: T-215 done: `frame-compare cells` (`7496c88`, `--masked-out` `903767d`), 12 port frames and cell-rule scores on T-211's frames (`work/t-215/scores-v6r14/`). New `tooling/review-board` (`bdf4665`): the owner reviewed the scores in a browser on the LAN (`work/t-215/review/review-result.json`). Owner closed T-205 (water) and T-206 (terrain colour "perfect"; the old gap was the camera mismatch). Filed T-216 (shadows, every caster), T-217 (sky near the sun), T-218 (skybox on the wall shots), T-219 (dev command to place a footprint, after T-216). T-207 keeps the near-wall falloff of opacity and colour (owner).
 - 2026-11-11: T-220 filed (owner): a match restart releases every resource, timer and scheduled job, not only the shadows; now, except its Modern sun/lighting re-bake item (post-MVP with Modern).
 - 2026-11-11: T-216 shadows (only the bot casts; Torque `Shadow`, `research/shadows.md`) and T-218 sky (camera-ray face lookup, `12a6326`) approved by the owner in review-board (`work/review-1111b/`); T-218 and T-216 done (row 3 follow-up `a03047a`: the fire capture waits for the fire state). Owner LAN test: iceland plays no music; T-221 (`41b1967`): each map plays its own music and emitters from mission data (schema v5), a map without audio data plays silently (owner); waits for the suites.
+- 2026-11-11: T-207 done (`dd59662`): the wire wall's opacity is `1 - d/40` within 40 units (`bin:0x497e29`, already right); the muted look was the blend domain, now blended on encoded values like the original's 8-bit framebuffer; owner approved. T-221 done (`41b1967`). Owner: near-camera snowflakes are random and masked (cell rule). Suites on `d2eb393` + docs (`work/s-1111c/`): Classic 10/10, e2e (allocation 1.88 MB/s), MVP 7/7 twice, presets, waiting camera, completion line PASS. Next: T-217 (sky near the sun), T-219 (dev decal command) then T-209, T-220 (restart teardown), T-197 re-score. Handoff: `handoff/2026-11-11-cell-rule-review-board.md`.
 - INV-PLATFORM-007 (owner, 2026-11-09): the sim steps at its tick; everything drawn moves at the frame rate.
 - T-132 done: bloom on-minus-off +0.75 ms GPU on the RTX 3070 in Helium (unlocked clocks, owner accepted).
 - GPU timing on the real GPU uses Claude in Chrome.
@@ -79,9 +80,8 @@ _Last updated: 2026-11-11_
 
 ## Running
 
-| Task  | Worker                         | Started    |
-| ----- | ------------------------------ | ---------- |
-| T-207 | re-analyst (Sonnet), attempt 2 | 2026-11-11 |
+| Task | Worker | Started |
+| ---- | ------ | ------- |
 
 ## Milestones
 

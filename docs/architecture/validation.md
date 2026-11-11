@@ -52,7 +52,9 @@ reading the agent's reasoning.
   2. **Mask the HUD and everything random.** HUD, chat, the bot (with its shadow and name tag), the blimp and its
      smoke, field items, particles and precipitation are masked in both frames, from rectangles fixed before the run
      (projected from the record where a position is known, plus padding) and the speck mask for snowflakes. The mask
-     list is saved with the score.
+     list is saved with the score. Large soft snowflakes close to the camera are random too, however big, and are masked
+     with a rectangle where the speck mask misses them (owner, 2026-11-11: "just flakes that are really close to the
+     camera. Ignore it").
   3. **Grid of cells.** The frame is cut into 50x50 px cells (16x12 at 800x600). A cell is compared when at least half
      its pixels are unmasked; its mean R, G, B and luma over the unmasked pixels (the same pixels in both frames) must
      each be within 5% of full scale (13 of 255) of the original's. A region passes when every compared cell in it
