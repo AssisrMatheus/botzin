@@ -622,8 +622,14 @@ export const createProjectedShadows = (options: ProjectedShadowOptions) => {
           return;
         }
 
+        // The silhouette pass made a render object (with its uniform buffers) for every mesh of the holder. A discarded mesh
+        // never gets a `dispose` of its own, so tell the renderer it is gone: it frees them (T-216, MVP step 7).
         holder.traverse((node) => {
           node.layers.disable(slot.layer);
+
+          if ('isMesh' in node) {
+            node.dispatchEvent({ type: 'dispose' } as never);
+          }
         });
         slot.active = false;
         slot.caster = undefined;
