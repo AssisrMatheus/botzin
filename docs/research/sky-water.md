@@ -367,14 +367,14 @@ the material). The tests re-read every mission's blocks from the content fixture
   `player-water.md`). The lava look is therefore `lavapool` at opacity 1 on the single-texture path, `waveMagnitude 1`, `DistortMag` unused.
 - **Accept mask and tiling (`water-mask.ts`).** `fluid::RunQuadTree` draws only the 8 x 8-square blocks that have a wet grid point (`bin:0x60a140`, with the
   `removeWetEdges` flood fill `bin:0x609dc0`; the sim's copy is T-227's `fluid_mask.rs`), and pushes the nine terrain periods around the eye
-  (`fluidQuadTree.cc:206-236`: reps `I - 1 .. I + 1`, `I = trunc(eyeX / 2048)`, 0 for any eye inside the terrain). Botzin has no "outside the
+  (`bin:0x607610..0x6077c8`; stock `fluidQuadTree.cc:206-236`: reps `I - 1 .. I + 1`, `I = trunc(eyeX / 2048)`, 0 for any eye inside the terrain). Botzin has no "outside the
   range" test in `IsFluidAtXY` (`bin:0x60abc0`), so the mask wraps and **a 2048-wide ocean covers the whole world and the periods beyond**: Islands, world_3
   and `Magma_1` (world_4) show water west and south of their rectangle, where the terrain's own heights repeat. The port builds the accepted cells of the three
   by three periods, cut to the sky's visible distance (`tiledCells`); `Magma_2` (`removeWetEdges 1`) keeps only the 64 x 64 crater block (test against `world_4.ter`).
   `EyeSubmerged` uses the same query (`fluidQuadTree.cc:184`; `acceptsFluidSpace`). A depth map of a block as wide as the period repeats (`HYPOTHESIS`: stock sets no clamp on it).
 - **Pack.** The three new surface textures are sampled raw like `water2` (`asset-pack`, `is_raw_texture`; ADR 0016); `lavapool` stays a WebP in the pack's manifest.
 - **Several blocks.** Blocks are drawn in file order (ties in three.js' transparent sort resolve by creation order; all meshes sit at the origin).
-  `Magma_2`'s `removeWetEdges 1` is not modelled by the renderer: stock `waterBlock.cc:399` only clips the sim's mask.
+  `Magma_2`'s `removeWetEdges 1` is modelled by the renderer's mask (`water-mask.ts`), the same rule as the sim's (`fluid_mask.rs`).
 
 ## How the port differs, on purpose
 
