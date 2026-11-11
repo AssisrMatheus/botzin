@@ -234,7 +234,8 @@ export const createSceneLighting = (
     map: Texture,
     alphas: readonly Uint8Array[],
     layers: readonly Texture[],
-    detail?: TerrainDetailInput
+    detail?: TerrainDetailInput,
+    projectedShadow?: Node<'vec3'>
   ) => {
     const previous = terrainMaterials.get(mesh);
     if (previous !== undefined) {
@@ -318,8 +319,12 @@ export const createSceneLighting = (
       .div(31);
     const factor =
       detail === undefined ? undefined : terrainDetailFactor(detail);
+    const detailed = factor === undefined ? lit : lit.mul(factor).clamp(0, 1);
+
+    // The projected shadows draw after the terrain's passes and multiply the framebuffer, `GL_ZERO, GL_ONE_MINUS_SRC_COLOR`
+    // (`shadow.cc:Shadow::render`), so the factor `1 - shadow` scales the encoded colour (T-216).
     material.colorNode = sRGBTransferEOTF(
-      factor === undefined ? lit : lit.mul(factor).clamp(0, 1)
+      projectedShadow === undefined ? detailed : detailed.mul(projectedShadow)
     ) as Node<'vec3'>;
     if (factor !== undefined) {
       // The dynamic material retains three.js lighting; detail modulates its diffuse input in the encoded domain.

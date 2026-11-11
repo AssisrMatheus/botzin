@@ -29,10 +29,12 @@ import {
 import type { Environment } from './environment.ts';
 import type { SunDesc } from './map-environment.ts';
 import type { MatchPipeline } from './pipeline.ts';
+import type { ProjectedShadows } from './projected-shadow-view.ts';
 import type { SceneLighting } from './scene-lighting.ts';
 import type { FogModel } from './world-fog.ts';
 
 import { fromHex, type Rgb, toHex } from './inspector-colour.ts';
+import { GLOBAL_SHADOW_DETAIL } from './projected-shadow.ts';
 import { realFogColor } from './sky.ts';
 import { sunDirectionFromAngles, WORLD_1_SUN } from './world-environment.ts';
 
@@ -59,6 +61,8 @@ export type InspectorTargets = {
   readonly lighting: SceneLighting;
   readonly pipeline: MatchPipeline;
   readonly presentation: Presentation;
+  /** The projected shadows (T-216); the levers are absent without them. */
+  readonly shadows?: ProjectedShadows;
   readonly sim: () => SimReadout;
   /** The map's `Sun` the sun levers start from (`map-environment.ts`); world_1's when absent. */
   readonly sun?: Pick<SunDesc, 'ambient' | 'azimuth' | 'color' | 'elevation'>;
@@ -644,6 +648,47 @@ export const attachInspector = (renderer: WebGPURenderer) => {
         lighting.setShadows(next);
       }
     );
+
+    // Projected shadows (T-216): the stock `Shadow` class. The defaults are the original's (`$pref::shadows` clamps to 1).
+    if (targets.shadows !== undefined) {
+      const { shadows } = targets;
+      const projected = group('Projected shadows');
+      const state = {
+        detail: GLOBAL_SHADOW_DETAIL,
+        enabled: true,
+        strength: 1
+      };
+
+      flag(
+        projected,
+        'enabled',
+        () => state.enabled,
+        (next) => {
+          state.enabled = next;
+          shadows.setEnabled(next);
+        }
+      );
+      number(
+        projected,
+        'global detail (setShadowDetailLevel, 0 to 1)',
+        () => state.detail,
+        (next) => {
+          state.detail = next;
+          shadows.setDetail(next);
+        },
+        [0, 1, 0.05]
+      );
+      number(
+        projected,
+        'strength (1 = the original, GL_ONE_MINUS_SRC_COLOR)',
+        () => state.strength,
+        (next) => {
+          state.strength = next;
+          shadows.setStrength(next);
+        },
+        [0, 1.5, 0.05]
+      );
+    }
 
     // Resolution.
     const resolution = group('Pixel ratio');

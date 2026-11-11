@@ -139,9 +139,15 @@ import {
 import { createNameplates, type PlateInput } from './nameplate.ts';
 import { createMatchPipeline } from './pipeline.ts';
 import { createPrecipitation, type Precipitation } from './precipitation.ts';
+import {
+  createProjectedShadows,
+  type ProjectedShadows
+} from './projected-shadow-view.ts';
+import { shapeBoundsOf } from './projected-shadow.ts';
 import { createRadar, type Radar } from './radar.ts';
 import { bindRenderer } from './renderer-binding.ts';
 import { neutralLightmap } from './scene-lighting.ts';
+import { SHAPE_FACTS } from './shape-detail.ts';
 import { DETAIL_VIEWPORT_WIDTH } from './static-detail.ts';
 import { trajectoryAidParams } from './trajectory-aid-params.ts';
 import {
@@ -166,6 +172,9 @@ const log = createLogger().scope('match');
 type Mutable<T> = { -readonly [K in keyof T]: T[K] };
 
 const PROJECTILE_COLOUR = 0xff7a00;
+
+/** The converted `Bot01Shape` the match loads. */
+const BOT_SHAPE_URL = '/__dev/bot01.ktx2.glb';
 /**
  * The fixed offset of the debug `focus` view, in scene units: behind (+Z), above, and the point it looks at. The match
  * camera is the original's chase and orbit camera (`frameCamera`, T-151).
@@ -297,6 +306,7 @@ export const createMatchEngine = async ({
     font?: GuiFont;
     lighting?: ReturnType<typeof FEATURES.lighting.create>;
     pipeline?: ReturnType<typeof createMatchPipeline>;
+    projectedShadows?: ProjectedShadows;
     radar?: Radar;
     windArrow?: WindArrow;
   } = {};
@@ -308,6 +318,7 @@ export const createMatchEngine = async ({
     owned.radar?.dispose();
     owned.pipeline?.dispose();
     owned.fog?.dispose();
+    owned.projectedShadows?.dispose();
     owned.lighting?.dispose();
     inspector?.dispose();
     ktx.dispose();
@@ -444,12 +455,24 @@ export const createMatchEngine = async ({
   const fog = FEATURES.fog.create(mapEnvironment.sky);
   owned.fog = fog;
   const fogModel = fog.model;
+  // The scene holds the sky, the light, the terrain and one holder per entity; the projected shadows draw from it (T-216).
+  const scene = new Scene();
+  // The original's projected shadows (T-216): the stock `Shadow` class, drawn over the terrain by the lightmap material.
+  const projectedShadows = createProjectedShadows({
+    haze: fogFactorOf(mapEnvironment.sky),
+    /** The sun's travel direction in Torque axes: the stock shadow light. */
+    lightDirection: () => lighting.sunDirection,
+    renderer,
+    scene
+  });
+  owned.projectedShadows = projectedShadows;
   lighting.applyTerrainLightmap(
     terrain.mesh,
     terrainLightmap,
     terrainData.alphaMaps,
     layers as Texture[],
-    { fog: fogModel, squareSize: placement.squareSize, texture: detailTexture }
+    { fog: fogModel, squareSize: placement.squareSize, texture: detailTexture },
+    projectedShadows.receiver
   );
   // The sky and the river (T-087): TSL node materials, textures from the local asset pack.
   const environment = await loadEnvironment({
@@ -467,12 +490,9 @@ export const createMatchEngine = async ({
     return fail(environment);
   }
 
-  const botModel = await loadBotModel(
-    '/__dev/bot01.ktx2.glb',
-    ktx,
-    lighting
-  ).catch((error: unknown) =>
-    error instanceof Error ? error : new MatchStartError(String(error))
+  const botModel = await loadBotModel(BOT_SHAPE_URL, ktx, lighting).catch(
+    (error: unknown) =>
+      error instanceof Error ? error : new MatchStartError(String(error))
   );
   if (botModel instanceof Error) return fail(botModel);
   const statics = await loadMatchStatics(
@@ -597,7 +617,6 @@ export const createMatchEngine = async ({
   const shapeBlob = encodeShapeBlob(shapes);
 
   // The scene: sky, light, the terrain mesh and one holder per entity.
-  const scene = new Scene();
   fog.install(scene);
   const camera = new PerspectiveCamera(55, 16 / 9, 0.1, 6000);
 
@@ -727,6 +746,8 @@ export const createMatchEngine = async ({
     mixer?: AnimationMixer;
     /** A bot's plate id and the input its fields are written into each frame (T-158: no object per bot per frame). */
     plate?: { readonly id: string; readonly input: Mutable<PlateInput> };
+    /** A bot's projected shadow slot (T-216), released with the entity. */
+    shadow?: NonNullable<ReturnType<ProjectedShadows['acquire']>>;
     /** A projectile's shape from the effects (T-150), released with the entity. */
     shape?: NonNullable<ReturnType<SingleCannonEffects['acquireProjectile']>>;
   };
@@ -1200,7 +1221,8 @@ export const createMatchEngine = async ({
     session = undefined;
     driver = undefined;
 
-    for (const { holder, shape } of entities.values()) {
+    for (const { holder, shadow, shape } of entities.values()) {
+      shadow?.release();
       shape?.release();
       holder.removeFromParent();
     }
@@ -1348,6 +1370,18 @@ export const createMatchEngine = async ({
     scene.add(holder);
     lighting.register(holder, { cast: true, receive: true });
 
+    // `Player` casts the stock projected shadow (`mGenerateShadow`, `bin:0x4a30b0`); its mounted weapon is drawn into the
+    // same bitmap (`shapeBase.cc:2577-2590`).
+    const shadow =
+      botShadowBounds === undefined
+        ? undefined
+        : projectedShadows.acquire(holder, {
+            bounds: botShadowBounds,
+            nodeOffset: shadowNodeOffset(bot),
+            radius: SHAPE_FACTS.bot01.radius,
+            smallestVisibleSize: SHAPE_FACTS.bot01.smallestVisibleSize
+          });
+
     if (debugLabels) {
       labels.add(
         `bot-${String(entity.id)}`,
@@ -1356,7 +1390,38 @@ export const createMatchEngine = async ({
       );
     }
 
-    return { animator: createBotAnimator(bot, content), holder };
+    return {
+      animator: createBotAnimator(bot, content),
+      holder,
+      ...(shadow === undefined ? {} : { shadow })
+    };
+  };
+
+  // The bounds of `Bot01Shape` the shadow box is sized by (`Shadow::setRadius`, T-216).
+  const botShadowBounds = shapeBoundsOf(BOT_SHAPE_URL);
+
+  /**
+   * The travel of the player's `shadowNode`, `Bip01 Pelvis` (`player.cc:327`), in the ground plane, against its default
+   * translation (`shapeBase.cc:2551-2562`): the shadow's centre follows the pelvis as the body moves. `HYPOTHESIS`: the
+   * bones carry the node's local translation in Torque axes, as the animator writes it, and the pelvis' parent adds none.
+   */
+  const shadowNodeOffset = (bot: ReturnType<typeof botModel.create>) => {
+    const index = bot.bones.findIndex(
+      (node) => node !== undefined && /^Bip01[ _]Pelvis$/u.test(node.name)
+    );
+    const pelvis = bot.bones[index];
+    const rest = bot.rig?.restTranslation;
+
+    return (out: [number, number]) => {
+      out[0] =
+        pelvis === undefined || rest === undefined
+          ? 0
+          : pelvis.position.x - (rest[index * 3] ?? 0);
+      out[1] =
+        pelvis === undefined || rest === undefined
+          ? 0
+          : pelvis.position.y - (rest[index * 3 + 1] ?? 0);
+    };
   };
 
   /** The weapon shape of a mounted-weapon key once it is loaded; the first request starts the load. */
@@ -1476,6 +1541,7 @@ export const createMatchEngine = async ({
 
     for (const [id, object] of entities) {
       if (!present.has(id)) {
+        object.shadow?.release();
         object.shape?.release();
         object.holder.removeFromParent();
         labels.remove(`bot-${String(id)}`);
@@ -1798,6 +1864,7 @@ export const createMatchEngine = async ({
     labels.update(camera, viewport.deviceHeight);
     plates.update(camera, viewport.deviceWidth, viewport.deviceHeight);
     toneGrade?.sync(activePreset.id === 'modern');
+    projectedShadows.update(camera, clockSeconds * 1000);
     pipeline.render();
     // The GUI text goes over the encoded frame, as the original draws its GUI after the 3D view (T-115).
     plates.render(renderer);
@@ -2256,6 +2323,7 @@ export const createMatchEngine = async ({
     lighting,
     pipeline,
     presentation,
+    shadows: projectedShadows,
     sim: readSim,
     sun: mapEnvironment.sun,
     /** The viewport the tracker measured. */
@@ -2830,6 +2898,20 @@ export const createMatchEngine = async ({
 
         return { front: point.z < 1, x: point.x, y: point.y };
       },
+      /** Test seam (T-216): the projected shadows' atlas as RGBA bytes. */
+      shadowAtlas: async () => Array.from(await projectedShadows.readAtlas()),
+      /** Test seam (T-216): the projected shadows' dev levers, `strength` 1 is the original's. */
+      shadowLevers: {
+        /** Replaces the first slot's bitmap with 64 by 64 luminance bytes of the original's order. */
+        setBitmap: (bytes: number[] | undefined) => {
+          projectedShadows.setBitmap(
+            bytes === undefined ? undefined : Uint8Array.from(bytes)
+          );
+        },
+        setDetail: projectedShadows.setDetail,
+        setEnabled: projectedShadows.setEnabled,
+        setStrength: projectedShadows.setStrength
+      },
       /** The latest snapshot the renderer drew from. */
       snapshot: () => latest,
       /** The mission statics as the scene built them: shape, placement and the detail level drawn now (T-097). */
@@ -2891,7 +2973,8 @@ export const createMatchEngine = async ({
       effects: effects?.stats() ?? null,
       entities: entities.size,
       features: pipeline.ownedResources(),
-      sceneChildren: scene.children.length
+      sceneChildren: scene.children.length,
+      shadows: projectedShadows.stats()
     })
   };
 };
