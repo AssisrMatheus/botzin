@@ -40,6 +40,23 @@ bitmap. It equals the decoded cache byte for byte (SHA-256 `67962c38...f5e9`). T
 is lit from its ground lumel and draws dark, as in the original's frame (`work/t-195/frames/iceland.png` against
 `work/t-185/original/frames/snow-real.png`; different spots, a look check only).
 
+## Islands and world_5 terrain lightmaps (T-229)
+
+Both were captured from one Proton launch each of the unpatched original (`work/t-229/provenance.md`). No cache existed, so the original lit the mission itself
+(about a second per map, console `Lighting mission....`, ` Successfully saved mission lighting file: 'base/data/missions/Islands_5012219a.ml'`) and wrote the
+cache; the cache name is `<stem>_<hash>.ml` with the mission file's stem case kept (`Islands`) and the hash printed with `%x` (`world_5_56f82ba`: no zero padding).
+
+- Reading the live bitmap on a cache miss: break at `bin:0x5db077` (`push 1; mov ecx,esi; call completed` in `SceneLighting::processEvent`, right after
+  `savePersistInfo`; stock `sceneLighting.cc:1146-1160`), `$esi` = SceneLighting, path at `+0x58`. The chain to the terrain bitmap is the one T-093 and T-195 used
+  (`+0x30/+0x38` proxies, vtable `0x743d30`, `+0x2d4`; 512x512, `0x80000` bytes, mip-1 offset 0), so the terrain bitmap is final once the cache is written.
+- Cache layout, both maps: version 16, two chunks, mission chunk (tag 0, one CRC word) and terrain chunk (tag 2, CRC word, 512x512 RGB8 PNG), the PNG's `IEND`
+  ends the file. Islands 23385 bytes, mission CRC `0x38db8e1c`, terrain CRC `0x716a2ce4`; world_5 13435 bytes, `0xfb5a57d9` and `0x1239cf18`. `asset-pack lighting`
+  accepted both unchanged.
+- Byte-exact: decoded `.rgb5551` equals the live bitmap, Islands SHA-256 `e22a7fdbaa48ee168d0c3e801160c869587aaf4c0f91da1545ebe6626053ba5e`, world_5
+  `c65e883c809741c7a52d1a3501d0d1747dffaee1ddb68d657114e4c894607c4a`. WebP: `work/t-229/Islands/Islands_light.webp` (`dfa63d9c...c93c`), `work/t-229/world_5/world_5_light.webp`
+  (`6c5cf998...583e`).
+- Frames of the original at four spots per map and their cameras: `work/t-229/<stem>/frames/`.
+
 ## Attempt 3: channel order, overbright and sun direction
 
 - **Lumel channels.** `bin:0x603e02` (the level-0 lighting step of the blender `bin:0x602860`) masks the lumel with
