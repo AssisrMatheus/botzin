@@ -291,6 +291,49 @@ fed milliseconds under `clock=manual` (and the frame timestamp otherwise); three
 (`work/t-105/clock/c0..c2.png`, no differing pixel; (560, 420) = (137, 168, 183) every time, original (135.0, 165.5, 180.8)). `match.advance(ms)` moves
 the water phase on purpose; `match.capture(seconds)` still sets it. See `docs/mail/T-105.md`.
 
+## Several blocks and the liquid looks (T-226)
+
+Every `WaterBlock` of a mission is drawn, each with its own mesh (`water:<object name>`), material, depth maps, textures and bounds, from
+its own fields (`apps/game/src/renderer/environment.ts` loops over `environment.waters`; `water-liquid.ts` decides the look; `water.ts` builds
+the material). The tests re-read every mission's blocks from the content fixture (`water-liquid.test.ts`).
+
+- **Two paths in `fluid::Render` (`bin:0x607e20`).** `bin:0x6080b4..0x6080d5` tests the block's `m_UseDepthMap` byte (`this+0xcc`) and the
+  multitexture flags `0x9b0d34`, `0x9b0d73`; with the depth map off it jumps to `bin:0x608ee7`, the single-texture path (stock
+  `fluidRender.cc:632-780`); otherwise the depth-map path of T-087 and T-205. Equal to stock, checked pass by pass:
+  - **Opacity.** The depth-map path writes 1.0 to `this+0xb8` (`bin:0x6080fb..0x608102`), so `surfaceOpacity` is unused there. The single-texture
+    path draws with `glColor4f(1, 1, 1, this+0xb8)` (`bin:0x609025..0x609039`), and `fluid::SetInfo` (`bin:0x60a410`) stores it clamped to 0..1
+    (stock `fluidSupport.cc:430`). Islands 0.8, world_3 0.4, world_4's two blocks 1.
+  - **Single-texture passes.** (1) the surface texture by `GL_OBJECT_LINEAR` texgen of the vertex's fluid-space x and y at 1/48 (`bin:0x608f80..0x608fce`,
+    the plane constant `0x3caaaaab` at `0x74658c`), translated by the drift, `GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA`; (2) the same texture through
+    `T(drift) R(30) T(drift * SurfaceParallax)` (`bin:0x609001..0x6090b9`); (3) the environment map, `GL_SRC_ALPHA, GL_ONE`, alpha `envMapIntensity`
+    (`bin:0x609190..0x6091aa`); (4) the fog, the same per-vertex pass as the depth-map path. No depth map, shore or specular pass, no distortion, no
+    `FlowRate`.
+  - **Drift without the depth map** (`bin:0x607f0a..0x607f4e`): `x = seconds * 0.02`, `y = cos(fmod(seconds * pi/4, 2 pi)) * 0.03` (constants at
+    `0x746580`, `0x746570`, `0x72db70`, `0x746560`, read back from the executable by `water-liquid.test.ts`); with it, `FlowRate * seconds` along `FlowAngle`.
+  - **Environment pass inert.** Every `UseDepthMask 0` block of the missions sets `envMapIntensity 0` (Islands, world_3, `Magma_1`, `Magma_2`), so the
+    additive environment pass adds nothing: `envMapOverTexture sky_05` (Islands, world_3) and `envMapUnderTexture lavapool` (world_4) never show. A
+    future block with a positive intensity would need `UV3` (`fluidQuadTree.cc:925-966`) and the environment texture; the port does not build the pass.
+- **Specular mask (`specularMaskTex`).** The depth-map specular pass binds the handle at `this+0x128` on unit 0, modulated with the vertex specular colour, at
+  `UV1` through `R(30) S(0.2)` and no drift (`bin:0x6088f8..0x609099`; scale constant `0x721f8c` = 0.2f). world_5 and metalworld_2 name `water_green`,
+  swamp `water_brown`; the port multiplies the mask's RGB and alpha into the specular colour. A block that names none (world_1, iceland) keeps the null
+  handle, drawn as white: the T-205 audit stands, and `T-087`'s measured camera match (original (136.4, 166.8, 181.7), port (137.0, 167.6, 183.4)) was taken
+  with that rule. The `ShoreTexture` (`this+0x11c`) is its own handle, loaded separately; it equals the surface texture in every mission.
+- **Liquid types.** `liquidType` changes no pixel of the surface: stock `WaterBlock::renderObject` only records `mSubmergedType` for an eye inside
+  (`waterBlock.cc:668-671`) and `GameRenderFilters` picks the effect (`game.cc:803-840`): the cyan tint for `isWater`, `gLavaFX` for `isLava`, nothing for quicksand.
+  `gLavaFX` (`underLava.cc:52-80`) draws only a block's `submergeTexture`, which no mission sets, so a camera in lava shows no tint and no effect. The port
+  shows the tint only when the block the eye is in is water (`frameFilter`). `HYPOTHESIS` that the binary's `GameRenderFilters` equals stock (not found, see
+  `player-water.md`). The lava look is therefore `lavapool` at opacity 1 on the single-texture path, `waveMagnitude 1`, `DistortMag` unused.
+- **Accept mask and tiling (`water-mask.ts`).** `fluid::RunQuadTree` draws only the 8 x 8-square blocks that have a wet grid point (`bin:0x60a140`, with the
+  `removeWetEdges` flood fill `bin:0x609dc0`; the sim's copy is T-227's `fluid_mask.rs`), and pushes the nine terrain periods around the eye
+  (`fluidQuadTree.cc:206-236`: reps `I - 1 .. I + 1`, `I = trunc(eyeX / 2048)`, 0 for any eye inside the terrain). Botzin has no "outside the
+  range" test in `IsFluidAtXY` (`bin:0x60abc0`), so the mask wraps and **a 2048-wide ocean covers the whole world and the periods beyond**: Islands, world_3
+  and `Magma_1` (world_4) show water west and south of their rectangle, where the terrain's own heights repeat. The port builds the accepted cells of the three
+  by three periods, cut to the sky's visible distance (`tiledCells`); `Magma_2` (`removeWetEdges 1`) keeps only the 64 x 64 crater block (test against `world_4.ter`).
+  `EyeSubmerged` uses the same query (`fluidQuadTree.cc:184`; `acceptsFluidSpace`). A depth map of a block as wide as the period repeats (`HYPOTHESIS`: stock sets no clamp on it).
+- **Pack.** The three new surface textures are sampled raw like `water2` (`asset-pack`, `is_raw_texture`; ADR 0016); `lavapool` stays a WebP in the pack's manifest.
+- **Several blocks.** Blocks are drawn in file order (ties in three.js' transparent sort resolve by creation order; all meshes sit at the origin).
+  `Magma_2`'s `removeWetEdges 1` is not modelled by the renderer: stock `waterBlock.cc:399` only clips the sim's mask.
+
 ## How the port differs, on purpose
 
 - **Framebuffer space.** The original blends each pass into an 8-bit sRGB-encoded framebuffer. three.js composites in a

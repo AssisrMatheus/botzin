@@ -39,10 +39,16 @@ export const surfaceAtEye = (
 
 /** Creates the eye test of one block. */
 export const createEyeTest = ({
+  accepts,
   position,
   scale,
   waveFactor
 }: {
+  /**
+   * `IsFluidAtXY` of a fluid-space point (`water-mask.ts`); without it the block's rectangle stands in (the first version,
+   * before the accept mask was ported).
+   */
+  readonly accepts?: (x: number, y: number) => boolean;
   readonly position: readonly [number, number, number];
   readonly scale: readonly [number, number, number];
   readonly waveFactor: number;
@@ -60,10 +66,12 @@ export const createEyeTest = ({
 
       return (
         z < surfaceAtEye(x, y, seconds, region.surfaceZ, waveFactor) &&
-        fx >= region.x0 &&
-        fx < region.x0 + region.sizeX &&
-        fy >= region.y0 &&
-        fy < region.y0 + region.sizeY
+        (accepts === undefined
+          ? fx >= region.x0 &&
+            fx < region.x0 + region.sizeX &&
+            fy >= region.y0 &&
+            fy < region.y0 + region.sizeY
+          : accepts(fx, fy))
       );
     }
   };

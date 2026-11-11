@@ -541,13 +541,19 @@ export const attachInspector = (renderer: WebGPURenderer) => {
     // Water.
     const water = group('Water');
 
-    // A map with no `WaterBlock` has no water to tune (T-224).
-    const tuned = environment.water;
+    // A map with no `WaterBlock` has no water to tune (T-224); each block has its own levers (T-226), named by the block
+    // when the map has more than one.
+    const tunedWaters = environment.waters;
 
-    if (tuned !== undefined) {
+    for (const tuned of tunedWaters) {
+      const prefix =
+        tunedWaters.length > 1
+          ? `${tuned.mesh.name.replace(/^water:/, '')}: `
+          : '';
+
       flag(
         water,
-        'draw water',
+        `${prefix}draw water`,
         () => tuned.mesh.visible,
         (next) => {
           tuned.mesh.visible = next;
@@ -555,31 +561,45 @@ export const attachInspector = (renderer: WebGPURenderer) => {
       );
       number(
         water,
-        'wave height (waveMagnitude / 4)',
+        `${prefix}wave height (waveMagnitude / 4)`,
         () => tuned.waveHeight.value,
         (next) => {
           tuned.waveHeight.value = next;
         },
         [0, 3, 0.01]
       );
-      number(
-        water,
-        'flow rate',
-        () => tuned.flow.rate,
-        (next) => {
-          tuned.flow.rate = next;
-        },
-        [0, 5, 0.01]
-      );
-      number(
-        water,
-        'flow angle (degrees)',
-        () => tuned.flow.angle,
-        (next) => {
-          tuned.flow.angle = next;
-        },
-        [0, 360, 1]
-      );
+
+      // The depth-map path drifts along `FlowRate`/`FlowAngle`; the single-texture path has a fixed drift and takes `surfaceOpacity`.
+      if (tuned.singlePass) {
+        number(
+          water,
+          `${prefix}surface opacity (UseDepthMask 0)`,
+          () => tuned.opacity.value,
+          (next) => {
+            tuned.opacity.value = next;
+          },
+          [0, 1, 0.01]
+        );
+      } else {
+        number(
+          water,
+          `${prefix}flow rate`,
+          () => tuned.flow.rate,
+          (next) => {
+            tuned.flow.rate = next;
+          },
+          [0, 5, 0.01]
+        );
+        number(
+          water,
+          `${prefix}flow angle (degrees)`,
+          () => tuned.flow.angle,
+          (next) => {
+            tuned.flow.angle = next;
+          },
+          [0, 360, 1]
+        );
+      }
     }
 
     number(

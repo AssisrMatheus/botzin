@@ -102,6 +102,9 @@ const reader = (object: MissionObjectData) => {
     missing,
     /** A number field. */
     number: (key: string) => numbers(key, 1)[0] ?? Number.NaN,
+    /** A field that may be absent (`TypeFilename` fields default to the empty string): `''` when it is, never missing. */
+    optionalPath: (key: string) =>
+      (fields.get(key.toLowerCase()) ?? '').replace(/^~\//, ''),
     /** A `~/data/...` path as the pack names it: `data/...`. */
     path: (key: string) => (text(key) ?? '').replace(/^~\//, ''),
     /** The first three numbers of a colour field (its alpha is not read). */
@@ -190,17 +193,29 @@ const readWater = (object: MissionObjectData) => {
     distortMagnitude: read.number('DistortMag'),
     distortTime: read.number('DistortTime'),
     envMapIntensity: read.number('envMapIntensity'),
+    /** `envMapOverTexture` (`waterBlock.cc:719`), `''` when the block names none (a null handle, `water-liquid.ts`). */
+    envMapOverTexture: read.optionalPath('envMapOverTexture'),
+    /** `envMapUnderTexture`: the environment map while the eye is submerged; `''` when none. */
+    envMapUnderTexture: read.optionalPath('envMapUnderTexture'),
     flowAngle: read.number('FlowAngle'),
     flowRate: read.number('FlowRate'),
+    /** `liquidType` (`waterBlock.cc:724`), the enum's name as the mission writes it. */
+    liquidType: read.text('liquidType'),
     maxAlpha: read.number('MaxAlpha'),
     minAlpha: read.number('MinAlpha'),
+    /** The object's name (`River`, `Magma_2`), for the mesh. */
+    name: object.name ?? '',
     position: read.vec3('position'),
     removeWetEdges: read.flag('removeWetEdges'),
     scale: read.vec3('scale'),
     shoreDepth: read.number('ShoreDepth'),
     shoreTexture: read.path('ShoreTexture'),
     specularColor: read.vec4('specularColor'),
+    /** `specularMaskTex` (`waterBlock.cc:720`), `''` when the block names none (world_1, iceland: a null handle). */
+    specularMaskTexture: read.optionalPath('specularMaskTex'),
     specularPower: read.number('specularPower'),
+    /** `surfaceOpacity` (`waterBlock.cc:731`): the alpha of the two surface passes when `UseDepthMask` is 0. */
+    surfaceOpacity: read.number('surfaceOpacity'),
     surfaceParallax: read.number('SurfaceParallax'),
     surfaceTexture: read.path('surfaceTexture'),
     tessellationShore: read.number('TessShore'),
@@ -491,6 +506,35 @@ const readPrecipitation = (
   windEffect: flagOr(sky, 'windEffectPrecipitation', false)
 });
 
+/** Every `WaterBlock` among the objects, in file order, or the error naming the first one that cannot be read. */
+const readWaterBlocks = (list: readonly MissionObjectData[]) => {
+  const waters = list
+    .filter((object) => object.class === 'WaterBlock')
+    .map((object) => readWater(object));
+  const bad = waters.find((water) => water instanceof Error);
+
+  if (bad !== undefined) return bad;
+
+  return waters.filter(
+    (water): water is Exclude<typeof water, Error> => !(water instanceof Error)
+  );
+};
+
+/**
+ * The `WaterBlock`s of a map alone, for what needs only the water (the sky may be one `readSky` refuses, T-204).
+ * `readMapEnvironment` returns the same blocks as `waters`.
+ */
+export const readMapWaters = (content: unknown, mapId: string) => {
+  const objects = recordAt(
+    recordAt(recordAt(content, 'environments'), mapId),
+    'objects'
+  );
+
+  return Array.isArray(objects)
+    ? readWaterBlocks(objects.filter(isMissionObject))
+    : new MapEnvironmentError(`the content has no environment named ${mapId}`);
+};
+
 /**
  * Reads a map's environment from the content pack, or the error that names what is missing. The movie and the static
  * shapes are read for the scene objects (T-194); the precipitation for `precipitation.ts` (T-196).
@@ -526,16 +570,9 @@ export const readMapEnvironment = (content: unknown, mapId: string) => {
   if (sky instanceof Error) return sky;
   const sun = readSun(sunObject);
   if (sun instanceof Error) return sun;
-  // Every `WaterBlock` is read (a map has none, one or several: T-224); `water` is the first, the one drawn until
-  // T-226 draws them all, and `waters` is what the bot water volume is built from.
-  const waters = list
-    .filter((object) => object.class === 'WaterBlock')
-    .map((object) => readWater(object));
-  const badWater = waters.find((water) => water instanceof Error);
-  if (badWater !== undefined) return badWater;
-  const readWaters = waters.filter(
-    (water): water is Exclude<typeof water, Error> => !(water instanceof Error)
-  );
+  // Every `WaterBlock` is read (a map has none, one or several: T-224) and drawn (T-226); `water` is the first.
+  const readWaters = readWaterBlocks(list);
+  if (readWaters instanceof Error) return readWaters;
   const flare = flareObject === undefined ? undefined : readFlare(flareObject);
   if (flare instanceof Error) return flare;
   const foliage =
