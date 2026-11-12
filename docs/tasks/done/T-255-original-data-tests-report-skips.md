@@ -88,3 +88,22 @@ missing originals: `native_and_wasm_agree_on_every_tick_of_the_real_world` (line
   (`work/t-255/hidden-bun.txt`; before the collection fix: `16 skip, 2 errors`).
 - Completion line: see the next bullet.
 - Completion line (`work/t-255/completion2.log`, `pnpm lint -- --continue`, then format, typecheck, test): `format` 0, `typecheck` 0 (44/44), `test` 0 (54/54). `lint` exits 1 on files this task did not touch: clippy `-D warnings` errors in `packages/movie/src/effects_ffi.rs` and `particles.rs` (`chunks_exact_to_as_chunks`, `indexing_slicing`), and in the first run in `packages/ballistics-ref` (`cast_precision_loss`, `manual_midpoint`; `work/t-255/completion.log`); `git status` shows neither crate modified by this task. The six crates this task changed pass clippy `-D warnings`.
+
+### Validation (re-architect Opus, 2026-11-12)
+
+**Verdict: PASS for the inventoried files. One finding left over: `tooling/sim-derive/src/tests.rs` is not done yet, and the oracle's
+"every Rust and Bun test" needs it.**
+
+- With originals, plain run: the 19 tests are listed `ignored, <reason>`. With `-- --ignored`: 18 ok and 1 FAILED,
+  `content-import every_value_has_an_origin`. The cause is T-230's `236de54` (replicator fields have no origin; see the T-230 entry),
+  not this task. Bun, 7 files: 100 pass. Log: `work/t-230-255-val/t255-with.log`.
+- Originals hidden (tmpfs over `work/` in `unshare -Urm`, so the real `work/` was untouched; 0 entries inside): with `--ignored`,
+  all 19 FAILED and 0 ok. Plain run: 19 ignored. Bun: 74 pass, 26 skip, 0 fail, 0 errors. Log: `work/t-230-255-val/t255-hidden.log`.
+  This matches `work/t-255/hidden-raw.txt` and `hidden-bun.txt`.
+- **Finding (needs a task):** the early returns the worker listed are still there: `native_and_wasm_agree_on_every_tick_of_the_real_world`
+  (`tests.rs:477-480`), `real_originals` (`:525`) returning `Option`, `iceland_derives_and_its_replays_validate` (`:558`) and
+  `check_map_derives_and_validates` (`:641`, used by the Islands, world_5 and world_4 tests). They pass with nothing checked on a
+  clean checkout.
+- **Finding:** `apps/game/src/renderer/world4-sky-texel.test.ts` (`3e60e83`, landed after this task) added a new early
+  `return` when `chimneyfire.cs` is missing. The same follow-up should convert it to `test.skipIf`.
+- Count nit: 18 tests were converted. The 19th in the proof, `world_4_magma_2_covers_only_the_crater...`, was already `#[ignore]`d.

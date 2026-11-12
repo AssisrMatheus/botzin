@@ -483,4 +483,4 @@ phase is the stock fog phase: `glBlendFunc(0x302, 0x303)`, vertex colour array a
 (`+0x238`) is set; `fluid::fluid` (`bin:0x6097c0`, `MOV [ESI+0x238], EBX` at `0x6098c7`, `EBX = 1`) sets it. So a lava vertex past the visible distance is exactly
 the fog colour (world_4: `(166,86,0)`). The world_4 frames' brighter horizon is not distant lava: the checked pixels are above the horizon or past the lava
 block's edge, and the original is at or above the fog colour in 99.8 % of the port's flat fog pixels (additive emitter light, `HYPOTHESIS`; T-261). Test:
-`apps/game/src/renderer/water-lava-fog.test.ts`; numbers in `docs/tasks/open/T-260-lava-distance-fog.md`.
+`apps/game/src/renderer/water-lava-fog.test.ts`; numbers in `docs/tasks/done/T-260-lava-distance-fog.md`.

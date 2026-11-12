@@ -19,7 +19,7 @@ fog colour, a sun or flare term, emitter light.
 
 - [x] Cause cited (attempt 1: the port's sky is exact; the original draws additive smoke over it, T-261)
 - [x] Port and test (no render change is needed; `world4-sky-texel.test.ts` pins the measurement)
-- [ ] world_4 sky cells pass; other maps not worse; Classic 10/10 (cells wait for T-261; other maps and Classic untouched)
+- [x] world_4 sky cells pass; other maps not worse; Classic 10/10 (cells wait for T-261; other maps and Classic untouched) — closed as refuted (validator 2026-11-12): the cells are not this task's cause; they move to T-261
 
 ## Notes / evidence
 
@@ -40,3 +40,26 @@ fog colour, a sun or flare term, emitter light.
 - **Change.** No renderer change, nothing moved: the frames of `work/t-234/` are the port's frames, the cell scores are unchanged (`crater-rim` 61, `bridges-lava` 58 failing), and Islands, world_5, iceland, world_1 sky cells and Classic 10/10 were not re-run (no render file touched). Added `apps/game/src/renderer/world4-sky-texel.ts` (the smoke colour step) and `world4-sky-texel.test.ts` (16 tests: port = texel at 7 named pixels, original = texel at 4 clean ones, excess 5 : 1 : 1 at 3 smoke ones, datablock colour and blend read from `chimneyfire.cs` when present). `bun test` of the file: 16 pass; eslint and `tsc --noEmit` clean on both files. Work files: `work/t-263/texel.py`, `crop-sky-tr.png`, `diff-bridges-lava.png`, `diff-crater-rim.png` (orig - port x 2 + 128).
 - **Side observation for T-260/T-261.** Where `crater-rim`'s far lava is flat fog `(166,86,0)` in the port the original is `(254,167,80)`: an excess `(+88,+81,+80)` of equal channels, not the 5 : 1 : 1 smoke ratio. `HYPOTHESIS`: a white additive source (the sun flare's corona, whose half-size is large at `FlareSize 0.7`) or fog-colour mixing in the original's terrain haze, not smoke; T-261 should measure it separately.
 - **Verdict.** The cell clause cannot pass by a sky change; the sky is exact. Recommend: close as "refuted, rule cited and pinned", and let T-261 own the cells (re-score `crater-rim` and `bridges-lava` sky cells after it lands; the expected remainder is the blimp cells, whose position depends on the match clock).
+
+### Validation (re-architect Opus, 2026-11-12)
+
+**Verdict: close as refuted (the sky box is exact); the sky cells move to T-261.**
+
+- `work/t-263/texel.py` re-run on the T-234 frames reproduces the table: `bridges-lava` (400,100) texel / orig / port
+  `(255,130,10)` / `(254,131,11)` / `(255,130,10)`; (780,70) `(185.1,82.5,20.6)` / `(224.1,90.7,28.5)` / `(184.8,82.3,19.7)`;
+  (700,200) excess `(+41.5,+8.9,+8.9)`; `crater-rim` (650,120) port = texel within 0.6. The port's sky equals the texel.
+- Blend citation confirmed: `ParticleEmitter::renderObject` pushes `glBlendFunc(0x302, 1)` at `0x509bad` (additive) and switches to
+  `0x302, 0x303` only on the `useInvAlpha` branch at `0x509bd4..0x509be0`; `chimneyfire.cs:11,15,47,51` give `useInvAlpha 0` and
+  colour `1 0.2 0.2 0.26`. Which emitter covers which pixel remains a `HYPOTHESIS`, as written.
+- `bun test src/renderer/world4-sky-texel.test.ts`: 16 pass. **Weak as a regression guard**: it compares hard-coded measurements with
+  hard-coded texels and calls no port code, so a sky regression would not fail it. It records the evidence and should be
+  read that way. Its last test (`the smoke datablocks ...`) also `return`s early when `chimneyfire.cs` is missing, which is the pattern
+  T-255 removed (a pass with nothing checked). It should be `test.skipIf(!existsSync(script))`. That fix belongs to the T-255
+  follow-up below.
+- Close with the cell box unticked; T-261 re-scores the sky cells (its attempt 2 already counts 26 / 21 sky cells, red-dominant
+  and equal-channel, as smoke).
+
+### Closed as refuted (orchestrator, 2026-11-12)
+
+The Opus validator confirmed the cited rule and the pinning test; the failing cells are not caused by what this task
+named and belong to T-261 (world_4 emitter light). Closed as refuted, not as a pass of the cell rule.

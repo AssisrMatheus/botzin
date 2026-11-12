@@ -67,3 +67,40 @@ Port the shape replicator used by deadcolony (`rocks`, 100 `rock1.dts` with `Int
   routes do not yet name the replicators' shapes (same open item as T-228's interiors). (3) The instanced draw uses the largest detail level and
   no per-shape fog. (4) Water is not in the placement ground (no mission with a replicator has a `WaterBlock`). (5) No capture of the original's
   shape list exists to pin the positions against (no Proton run was allowed for this task); the positions are pinned against the rule.
+
+### Validation (re-architect Opus, 2026-11-12)
+
+**Verdict: FAIL, one narrow item. The rule, the port, collision and determinism pass. `236de54` broke the content importer's
+origin test, which the attempt did not run.**
+
+- **Regression (blocks done).** `cargo test -p botzin-content-import every_value_has_an_origin -- --ignored` with the originals
+  present fails: `values with no recorded origin: ["/maps/deadcolony/replicators/0/alignToTerrain", ... every field of both
+replicators ...]` (`work/t-230-255-val/origin-test.log`). `tooling/content-import/src/mission.rs` builds `replicators[]` without
+  recording a `Fact` (`.mis` line) per field. The test is `#[ignore]`d since T-255, so `pnpm test` stays green, which is why the
+  attempt missed it. Attempt 2 scope: record the origins (a `.mis` line per read field; `staticsBefore` and `interiorsBefore`
+  are derived counts and need a declared or derived origin); oracle: that test passes, and `generated_content_equals_the_committed_fixture`
+  and the replicator tests below stay green.
+- **Addresses checked** with `objdump` on `work/t-183/botzin.patch.exe` (sha256 `18a1eb2e...`):
+  - Rotation draws at `0x4fa4a0..0x4fa4fa` read `+0x2a4/+0x2b0`, then `+0x2a0/+0x2ac`, then `+0x29c/+0x2a8`: z, y, x. This is MSVC's
+    right-to-left evaluation of stock `EulerF(randF(x), randF(y), randF(z))`, as the research note says, not a Botzin change.
+  - `randF` `0x47e350` = `f32(lo + (hi - lo) * unit())`. Vtable `0x73d618` slots: `+4` -> `0x5aacb0` (Park-Miller by Schrage: 16807,
+    127773, 2836) and `+8` -> `0x4e97b0` (`fild`, `+2^32` if negative, `fmul` double `0x72c960` = 2^-31, stored f32).
+  - `RenewShapes` `0x4fa8e0`: `DestroyShapes`, then `CreateShapes` (`0x403f67` -> `0x4f9f90`) for a ghost, or on the server only
+    when `[+0x2e0]` (Interactions) is set. `onAdd` `0x4fa920`.
+  - `QuatF::set` `0x5a9bd0` halves `-e.x` and takes sin/cos as stock.
+- **Independent re-derivation.** `work/t-230-255-val/hand_rock0.py` was written from the asm above, not from `rule.py`. It rounds
+  where the asm stores: products `cos*HypX` to f32 at `0x4fa1b5`, and `Angle = f32(unit * (double)f32(2pi) + 0)` at
+  `0x4fa18f..0x4fa19c`. On the synthetic ground it gives `rocks[0]` = `(154.313095, 44.930496, 100.543129)`, scale
+  `(0.6325366, 0.2430304, 0.2123059)`, and the stock quaternion matrix row 0 `(-0.3667864, 0.3694261, -0.8538104)`. `rocks[1]` matches too.
+  Both equal the pinned values. Note: `rule.py` skips the f32 rounding of `cos*HypX` before the add, while the port does it, as
+  the binary does. The 5e-4 tolerance hides that one-ulp gap. `rule.py` is a second reading by the same worker, not an
+  independent oracle, but it agrees with mine, so the pin stands.
+- **Runs:** `cargo test -p botzin-sim replicator -- --include-ignored`: 8/8 lib. `--test replicator -- --include-ignored`: 2/2 on real
+  data. `sim-derive deadcolony_derives_and_its_replays_validate`: ok (48.9 s). `sim-derive` normal run: 16 passed, 5 ignored.
+  `bun test src/renderer/replicated-shapes.test.ts`: 5 pass. Logs: `work/t-230-255-val/cargo-a.log`, `cargo-b.log`.
+- **Hashes:** `work/t-230/hash-pre.log` and `hash-post.log` are byte-identical (6 lines, world_1 and iceland, 3 seeds). The note
+  "also equal to T-228's logs" is unsupported: no file under `work/t-2*` other than T-230's holds `a4dcc768ec416abd`. Drop it.
+- **Fixture diff** in `236de54`: only `schemaVersion` 8 -> 9 and deadcolony's two `replicators`. Values were checked against
+  `deadcolony.mis:365-397`.
+- **Draw instanced.** The unit test is enough for T-230. T-264 owns the rest: the shapes reach the app (oracle items 3 and 4) and a
+  viewed deadcolony frame (item 5), and it depends on T-230. Tick the box as "unit-tested; frame in T-264".

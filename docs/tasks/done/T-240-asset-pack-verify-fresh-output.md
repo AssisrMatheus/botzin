@@ -62,3 +62,19 @@ every output folder under `work/t-240/`).
 - Gates: clippy `-D warnings` on `botzin-asset-pack`, `cargo test -p botzin-asset-pack` 31 passed + 3 `#[ignore]`d (T-255);
   `pnpm --filter @botzin/dts-to-gltf lint` and `typecheck` clean.
 - Completion line: `work/t-255/completion2.log` (same run as T-255): format, typecheck, test pass; `lint` fails only in `packages/movie` and `packages/ballistics-ref`, which this task did not touch.
+
+### Validation (re-architect Opus, 2026-11-12)
+
+**Verdict: PASS.**
+
+- A T-264 worker is editing `tooling/asset-pack` in the working tree, so the check built `botzin-asset-pack` (release) from
+  `git archive HEAD` (asset-pack unchanged since `c5946eb`) into `work/t-230-255-val/head-tree`, separate target dir.
+- `asset-pack build --root . --out work/t-230-255-val/fresh-iceland --mission iceland` into an empty folder: exit 0,
+  `PASS ... 56 converted, 13 copied, 27 merged into glTF, 4 read directly, 0 waiting (none), 1 absent from the install, 0 missing;
+37 TSStatic objects match`. The sha256 of all 127 files equals the worker's `work/t-240/new-iceland`.
+- `cargo test -p botzin-asset-pack` at HEAD: 31 passed, 3 ignored (T-255), including
+  `the_shape_check_covers_only_the_listed_files_after_converting_them_all`.
+- The other eight missions' fresh builds were not re-run (`work/t-240/per-stem.txt` read: nine `exit=0 PASS`, DIF rows `waiting`
+  only). World_1 byte identity against the live folder is the worker's evidence and was not re-run.
+- The DIF follow-up the worker named is filed as T-264 (oracle item 1).
+- Log: `work/t-230-255-val/t240.log`.

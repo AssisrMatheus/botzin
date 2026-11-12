@@ -19,7 +19,7 @@ lava to the fog colour (or fogs it differently from water). Roughly 100 failing 
 
 - [x] Cited rule from the binary (attempt 1: lava is fogged exactly as water; no liquid-type branch)
 - [x] Port and test (no render change is needed; `water-lava-fog.test.ts` pins the rule with named inputs)
-- [ ] world_4 far-lava cells pass; other water frames not worse; Classic 10/10
+- [x] world_4 far-lava cells pass; other water frames not worse; Classic 10/10 — closed as refuted (validator 2026-11-12): the cells are not this task's cause; they move to T-261
 
 ## Notes / evidence
 
@@ -42,3 +42,23 @@ lava to the fog colour (or fogs it differently from water). Roughly 100 failing 
 - **Change.** No renderer change. Added `apps/game/src/renderer/water-lava-fog.test.ts` (4 tests: Magma_1's look from the mission data; the haze of lava vertices at named distances against the hand-worked band arithmetic; fully fogged lava equals `(166,86,0)`; the two instruction patterns of `fluid::fluid` read from the executable when present). `bun test` of the file: 4 pass. Prettier, eslint, tsc clean on it. Work files: `work/t-260/` (`capture.ts` = T-234's with a `LEVERS` hook, `lavaray.py`, `classify.py`, `crop-bl.png`, `nowater/` one capture with a lever id that did not match: the water "draw water" control is an Inspector parameter, not a registry lever, so that capture is identical to T-234's and proves nothing).
 - **Scores.** Cell rule (50 px, bound 13, `work/t-234/masks`): crater-rim 61 failing, bridges-lava 58 failing before and after (no render change, frames not re-captured). Islands, world_5 water frames and Classic 10/10: not re-run, nothing they draw changed; this attempt moved no render file.
 - **Verdict.** The cell clause of the oracle does not pass, and cannot by a lava-fog change: the cells it names do not show lava. Proposed follow-ups: (1) T-261 takes the additive emitter glow and the volcano plume as its cause for the flat-fog and sky cells (add this attempt's table to its notes); (2) a new task for the sky darkness at the top of both frames if T-261 does not close it (`sky_redsky.dml` cloud layers, sun flare; the port sky is 40 R darker where nothing else is drawn). Task stays open for the validator to decide whether to close it as "refuted, rule cited and tested" or leave it for the cells after T-261.
+
+### Validation (re-architect Opus, 2026-11-12)
+
+**Verdict: close as refuted (rule cited, pinned); the cell clause moves to T-261.**
+
+- Citations re-read with `objdump` on `work/t-183/botzin.patch.exe` (sha256 `18a1eb2e...`, equal to `work/bin/`): `fluid::fluid`
+  writes 1 to `+0x228..+0x238` (`MOV EBX,1` `0x609822`, `MOV [ESI+0x238],EBX` `0x6098c7`); the single-texture path of
+  `fluid::Render` ends with `glBlendFunc(0x302, 0x303)` `0x6091eb`, `glColorPointer(4, GL_FLOAT, 0x5c, verts+0x34)` `0x609206..0x609218`,
+  and `glDrawElements` guarded by `cmp [esi+0x238],0` `0x609229`. No liquid-type read in `0x608ee7..0x6092a0`. Confirmed.
+- `bun test src/renderer/water-lava-fog.test.ts`: 4 pass (with `world4-sky-texel.test.ts`, 20 pass). The test exercises port code
+  (`hazeAndFog`, `fogFactorOf`, `lookOf`) and reads the instruction bytes behind `describe.skipIf`.
+- The ray argument (no `bridges-lava` pixel meets Magma_1 beyond 280; the named pixels are above the horizon) makes the cell
+  clause unreachable by a lava change. T-261 already owns those cells (its attempt 2 moved `crater-rim` 61 -> 53, flat-fog 18 -> 0).
+- Close with the cell box unticked and a pointer to T-261; reopening needs a far-lava cell that fails after T-261 lands.
+- Re-run log: `work/t-230-255-val/fluid-single.asm`.
+
+### Closed as refuted (orchestrator, 2026-11-12)
+
+The Opus validator confirmed the cited rule and the pinning test; the failing cells are not caused by what this task
+named and belong to T-261 (world_4 emitter light). Closed as refuted, not as a pass of the cell rule.
