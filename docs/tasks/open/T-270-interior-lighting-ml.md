@@ -50,3 +50,35 @@ Interiors draw with the scene's sun and ambient (T-264) and look brighter than t
 - **Tests.** `bun test src/renderer/interior-fog.test.ts src/renderer/match-interiors.test.ts` 11 pass (hand-worked texel bytes for metalworld_2's volumes, the nearest column of the last row, a first-band row at 0.01 per metre, the height range; the raw base copy is one per source and freed with it). Typecheck and lint of my files clean (`e2e/inspector.ts` has another worker's lint error).
 - **Cell scores** (cell rule, same masks; before = T-264 look / after attempt 1 / after attempt 2, failing of compared): platform-pier deck 48/87, 9/87, 4/87; far-pier 9/16, 5/16, 2/16; platform-far deck 2/69, 15/69, 0/69 (PASS); bdd-flare tower 6/52, 0/52, 0/52 (PASS); bdb-lightning towers 7/90, 6/90, 6/90 (the six cells are the right edge and the gap between tower and tank: terrain and the cliff, not interior; viewed); dirigible-sky frame-lower 58/105: the deck cells (y >= 570) are within 3 of the original, the failures are the sky's cloud bank mirrored left-right (identical in the before, attempt 1 and attempt 2 frames: not interior, camera/sky yaw); rocks-terrain 82/123 and bda-spawn 32/69 unchanged (terrain). Frames `work/t-270/after4/`, cells `work/t-270/after4-*-cells.txt`; every pair viewed (pier, dirigible, bdb).
 - **Open.** pier deck 4 cells and far-pier 2 cells still exceed the bound by a few levels (residual of about 4 per channel, `HYPOTHESIS`); the renderer choice (texture path) rests on the measured flat haze, not on a capture of the original's GL state; on a machine with the fog-coordinate extension the original would use `bin:0x599660`.
+
+### Validation (re-architect Opus, 2026-11-12)
+
+**Verdict: PASS. T-270 can close; the owner's look at the decks is a review, not part of the oracle.** HEAD `6e213e7`,
+`git archive` export `work/batch-1112-val/head/`, under the locks. Logs and frames: `work/batch-1112-val/` (`t270/`,
+`cargo-t270.log`).
+
+- **Binary, Ghidra 12.1.2 on `work/t-183/botzin.patch.exe`: PASS.** Each claim was checked at function level.
+  - `0x5d64a0` reads the counts, then the per-surface word arrays, then the `0x58`-byte lightmap objects (`sceneLighting.cc` string).
+  - `0x5d6c10` checks the page sizes, then adds two byte bitmaps per channel into a third. `char` addition wraps, so the result is `base + diff` modulo 256.
+  - `0x598aa0`:
+    - Unit 0 (`0x84c0`) holds the lightmap (`GL_REPLACE`). Unit 1 holds the base, then `0x65c1d0`.
+    - `glBlendFunc(1, 0)`.
+    - When `DAT_009495ff` is set, a second pass draws the fog texture `GL_REPLACE` with the texture coordinates at `DAT_00949618` and `glBlendFunc(0x302, 0x303)`.
+  - `0x65c1d0`: `GL_COMBINE`, `GL_MODULATE` of `GL_TEXTURE` and `GL_PREVIOUS`, and `GL_RGB_SCALE` = `*(float*)0x71c7cc`, whose bytes are `00 00 00 40` (2.0).
+  - `0x579220` fills `DAT_00949618` with two floats per point: (distance term × scale, (height − bottom) × scale). It sets `DAT_009495ff` from the box corners' maximum fog. These are the per-vertex fog coordinates.
+  - Byte mips: stock `bitmapExtrudeRGB_c` averages bytes, `(a+b+c+d+2)>>2` (`vendor/Torque-Marble-Blast-Gold/engine/dgl/gBitmap.cc:250`). The port's `NoColorSpace` copy matches that to ±0.5 LSB. That the interior texture type reaches the ordinary extruder in the binary rests on T-102's `bin:0x464990` dispatch (shown for type 10). It is not re-read for the interior type, a small gap.
+- **Tests: PASS.**
+  - `cargo test -p botzin-asset-pack -p botzin-dif -p botzin-dif-to-gltf -- --include-ignored`: 52 pass, 0 ignored.
+  - `bun test interior-fog.test.ts match-interiors.test.ts`: 12 pass (the attempt reported 11).
+- **Cells: PASS.** The reported counts are confirmed on the attempt's frames, and again on fresh frames from the export, with masks dated 06:12, before attempt 2:
+  - platform-pier: deck 4/87, far-pier 2/16.
+  - platform-far: deck 0/69.
+  - bdd-flare: tower 0/52.
+- **Correction to the diagnosis.** The six failing pier cells are not "a few levels" over the bound. They miss by 8 to 21:
+  - cells 159/160: −31;
+  - cells 184-187: +21 to +26.
+
+  They are not interior surfaces either. They are the sky and cloud behind the far pier's pillars and above the deck edge at the right (`t270/pier-fail-crop.png`, `pier-right-crop.png`). Under T-275's matched wind (`work/t-275/a2/metalworld_2/platform-pier.png`), four of the six fall within the bound (−6, +5, +4, +9). Two cells at x 900-1000 stay at +22/+24, and they are cloud as well. That is T-237's clock- and wind-dependent cloud state, so it is not T-270's.
+
+- **Classic 10/10** on the same HEAD (`work/batch-1112-val/classic.log`), so world_1 is unchanged.
+- **Open `HYPOTHESIS`, recorded:** the texture-path fog renderer was picked over `bin:0x599660` from the measured haze. No GL capture backs it. That does not block closing.

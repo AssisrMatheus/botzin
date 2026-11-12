@@ -180,3 +180,11 @@ owner reviews the moved terrain in review-board.
 - `test:e2e` passed 1 run of 2. Run 1 failed only `[dev] inspector: interpolation toggle …` (`e2e-1.log`).
 
 That check also fails with the terrain LOD forced off (`work/t-274/head-off-inspector.log`), so the failure is not T-112's. The item's literal clause still needs a green `test:e2e`. The T-078 static budgets passed in attempt 1. Tick item 5 and close T-112 once T-274's attempt 2 gives 3 consecutive passes. Nothing else about T-112 needs work.
+
+### Item 5 (re-architect Opus, 2026-11-12, second check)
+
+**Item 5 is still not met. Only T-274's flake blocks it.** On HEAD `6e213e7` (`work/batch-1112-val/`): `test:e2e` passed 1
+of 3 runs. Runs 1 and 3 failed only `[dev] inspector: interpolation toggle`, a deterministic third frame after toggling
+interpolation back on (T-274's validation). Classic is 10/10, and lint, format and typecheck pass. The test failures in the
+export are export artifacts (T-274's validation). T-112's LOD is not implicated: the same check failed with the LOD forced off
+(`work/t-274/head-off-inspector.log`). Tick item 5 and close T-112 when T-274 passes 3/3. Nothing moves.

@@ -30,6 +30,8 @@ draw but the cells stay (crater-rim 51, bridges-lava 50 failing).
 
 ## Questions
 
+- **Owner, 2026-11-12 (review-board `work/review-t275/review-result.json`, wind-matched frames):** `crater-rim` approve ("Still a difference based on the smoke randomness, looks good and similar enough"); `bridges-lava` reject — the missing red glow (cells 161, 182) moves to T-279, the extra effect at cells 241-269 to T-280.
+
 ## Attempt log
 
 ### Attempt 1 (re-analyst, 2026-11-12): the emitter model matches the original; the world_4 frames were compared under a different wind
@@ -56,3 +58,28 @@ draw but the cells stay (crater-rim 51, bridges-lava 50 failing).
 - **Possible port defect (not fixed, proposed title): "world_4 Magma far-lava and horizon glow brighter than the original at the right horizon of bridges-lava and the left horizon of crater-rim" (T-263/T-234 lava fog; port +14..+29 G/B on cells 165-166, 185-188, 208-209 of bridges-lava and 171-173, 192-194 of crater-rim).**
 - **Review.** `work/review-t275/` (port under the original's wind vs original, failing cells outlined, with the before frame as a second compare, one note per item). It starts (`READY`, `manifest.json` answers 200, scratch run on port 18793, stopped by its own timeout). Answers are the owner's.
 - **Not done.** The cell oracle is still not met (crater-rim 15, bridges-lava 47); the owner decides whether the rest is random state. The Port and test box stays open; the proposal for `run.py` is in Notes. All servers, browsers and the review board were stopped.
+
+### Validation (re-architect Opus, 2026-11-12)
+
+**Verdict: the method is sound. T-275 closes on `crater-rim`, with `bridges-lava`'s residue handed to T-279 and T-280**
+(the owner's decision, in Questions). Done once the orchestrator records that scope split against the oracle's
+"both frames". HEAD `6e213e7` on the export `work/batch-1112-val/head/`, under the locks. Files are in `work/batch-1112-val/t275/`.
+
+- **Speed: PASS.** `clientCmdSetWind` → `WindSpeed.setValue(mCeil(%ST * $SpeedUnit[...,factor] * 2.0))`, factor 3.6 (`work/scripts/decompiled/base/client/game.cs:44,52`). `updateWind` takes `%ST = getRandom(1, 7)`, an integer, and a random unit direction (`base/server/game.cs:1483-1500`). Checked mapping: 22 → 3, 36 → 5, 44 → 6. The digits read 22 in the original's `crater-rim` and `bridges-lava`, 22 in the port's `a2`, and 36 in `b` (`work/batch-1112-val/t275-digits-check.png`).
+- **Direction: PASS on two frames, checked by eye** (`work/batch-1112-val/t275-arrows-check.png`, columns: original, calibration either side, `a2`, `b`):
+  - the `crater-rim` arrow lies between calibration `a08` and `a09` (fitted 82.3°);
+  - the `bridges-lava` arrow lies between `a17` and `a18` (174.0°);
+  - both are identical to the port's `a2` and unlike `b`.
+
+  The four world_4 frames give world angles 6.0 to 8.5°, which is consistent.
+
+- **Fresh capture, `crater-rim`: PASS.** Scored with the T-234 masks (dated 01:24, before this task): matched wind 15/161 failing (`score-a2.txt`), the sim's own wind 51/161 (`score-b.txt`). 51 → 15 is confirmed. The plume over the left sky matches the original under the matched wind and is missing under `b` (`crater-rim-trio.png`).
+- **"Wind as a capture input, never a port constant": sound.**
+  - The wind is random per turn in the original's script, so a port constant would be a per-map rule with no source.
+  - The committed test passes the wind as an argument (`world-emitters.test.ts`, `CAPTURE_WIND`), and no renderer or simulation file changed.
+  - The calibration belongs with the capture records. The `run.py` logging proposal in Notes (`Sky.windVelocity` per spot) is the right long-term fix. It should become a task when the next Proton launch is approved: "T-229 run script logs `Sky.windVelocity`, `noWind` and the match clock per spot".
+  - Every map comparison should use `wind.json` from now on (T-237, T-276, T-279, T-280).
+- **What remains for the oracle:**
+  - `crater-rim` is approved by the owner. Its 15 cells are T-263/T-279 lava glow, the sun and the frame edge.
+  - `bridges-lava` was rejected, and its two gaps are filed (T-279 glow, T-280 lower-right effect).
+  - The "Port and test" box can be ticked as "no port change needed, test added". The emitter matched the original, and attempt 1's pixel samples show it.

@@ -81,3 +81,29 @@ Provenance of the launch: `work/t-229/provenance.md` ("T-266"); harness `work/t-
 - **Port:** nothing changed (no rule to port). `world-emitters.ts` untouched, T-275 not disturbed. The swamp `under-fog`/`smoke-water` question of the owner is not answered by this frame (no swamp launch): the world_5 trace shows the order water then emitters for an eye above the surface, which is what `translucent-order.ts` gives.
 - **Remaining differences to follow up (not done):** (1) the client's particle colours are quantised by the datablock's network round trip: this frame has colour 0.496063 (63/127) and a first alpha of 0.0859 against the script's 0.5 and 0.1 (attempt 1's 11/127 fit); the port uses the script values, about 13% too much light per particle; the exact `packData`/`unpackData` mapping (0.1 -> 11/127, 0.08 -> 9/127 but 0.5 -> 63/127) needs `BitStream::writeFloat` read from the binary first. (2) The wind drift: original boxes drift +16/+6 m, the port's -36/-18 (attempt 1). (3) A reference frame for the cells must carry the smoke: an owner decision whether to re-bless `world_5/bridge-near` from `work/t-266/world_5/frames/bridge-near.png` or the new frame.
 - Oracle: not met as written (no rule to cite or port; the cells 150/161/162 stay failing against the t-229 frame). Not moved to done.
+
+### Validation (re-architect Opus, 2026-11-12)
+
+**Verdict: close as refuted.** The premise is false: the original draws the swamp smoke, and no hiding rule exists to
+port. The oracle asked for a rule, so it cannot pass as written. The evidence answers the question it was meant to
+settle.
+
+- **Call list (`work/t-266/trace/frame.dump.txt.gz`), PASS.** Both emitters set up the same state before their quads:
+  - `acidsmoke_3` at calls 16511762-16511767, `acidsmoke_1` at 16512222-16512227;
+  - `glEnable(GL_BLEND)`, `glEnable(GL_TEXTURE_2D)`, `GL_MODULATE`, `glBlendFunc(GL_SRC_ALPHA, GL_ONE)`, `glDepthMask(GL_FALSE)`, `glBindTexture(214)`;
+  - quads with `glColor4f(0.496063, …, a)`.
+- **`-D` state at 16511778: PASS.** Blend on with SRC_ALPHA/ONE, depth test `GL_LEQUAL`, no depth write, alpha test off, fog off, lighting off.
+- **Citation slip:** the second dump, 16512200, is taken just after `glDisable(GL_BLEND)` (call 16512200), at the end of `acidsmoke_3`'s draw. It shows blend **off**, so it is not "the first quad's `glEnd`" of the second emitter, as the attempt says. The call list above establishes the same state for `acidsmoke_1`, so the conclusion stands.
+- **Replay with and without the 72 swamp-smoke blocks, PASS.** Measured independently on `replay-0016514361.png` against `rp-no-S12S13-0016513569.png`:
+  - 39,450 px change by more than 2 and 21,581 by more than 8;
+  - the largest change is +36 and nothing goes negative (purely additive);
+  - bounding box x 78..799, y 149..317;
+  - the mean added light in the right cloud (x 540..800, y 150..317) is 7.6.
+
+  These match the attempt. The lower edge at y 317 is the terrain depth test at the lip.
+
+- **The earlier "no smoke" came from the reference frame.** The `work/t-229` reference frame was taken at a moment when the wind had put the cloud elsewhere, so it is not a hiding rule.
+- **What remains, not T-266's:**
+  1. Particle colour and alpha quantisation through `packData` (0.496 and 11/127 against 0.5 and 0.1, about 13% less light) is already **T-248** (`docs/tasks/open/T-248-particle-datablock-quantisation.md`). Add this trace's values (calls 16511769 onward) to it as golden data.
+  2. Re-blessing `world_5/bridge-near` from a frame that carries the smoke is the owner's call. Proposed task: "world_5 bridge-near reference frame re-captured under the HUD-read wind (T-275 method)".
+  3. The owner's swamp `under-fog`/`smoke-water` question ("Original has no smoke inside water") is still open. No swamp frame was traced, and T-276 covers only `east-island`'s fog. Proposed task: "swamp smoke-water/under-fog smoke checked under the HUD-read wind (T-275 `wind.json`, swamp 44 KM/H) against the emitter placement". A wind-matched capture may settle it the way it settled world_4.

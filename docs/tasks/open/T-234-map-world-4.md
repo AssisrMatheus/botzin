@@ -44,6 +44,8 @@ a full match. Parent: [T-223](T-223-all-missions.md); inventory: [`research/all-
 
 ## Questions
 
+- **Owner, 2026-11-12 (review-board `work/review-t275/review-result.json`):** `crater-rim` approved with the original's wind; `bridges-lava` rejected (red glow, T-279; an extra effect at cells 241-269, T-280).
+
 - **Owner, 2026-11-12 (review-board `work/review-1112-owner/review-result.json`):** `world_4-crater-rim` reject ("I don't see smoke on the port on world 4 like I see the green smoke on world 5"); `world_4-masked-rect` approve; `world_4-under-lava` approve; `world_4-bridges-lava` reject ("Yeah world 4 is missing a fog or smoke "). The two rejections are T-275 (world_4's smoke/fog missing).
 
 - 2026-11-12 (attempt 1, frame check): masks used beyond HUD and bot box, each justified; the owner decides. (a) `crater-rim`

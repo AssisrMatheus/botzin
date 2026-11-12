@@ -112,3 +112,27 @@ Run on HEAD `1274c63`, with a clean `apps/game` tree, under the locks. Logs are 
   the new detail. No port or check change was made beyond the diagnostics. Next: leave the diagnostic in; if the flake shows
   again its log names the failing clause.
 - Not done: Classic 10/10 and the restart `--strict` were not re-run (no code changed).
+
+### Validation (re-architect Opus, 2026-11-12, attempt 2)
+
+**Verdict: FAIL, e2e 1/3. The interpolation flake reproduced twice, and the new diagnostic names the clause.** HEAD
+`6e213e7`, `git archive` export `work/batch-1112-val/head/`, muted, under both locks, with nothing else in e2e. Logs:
+`work/batch-1112-val/e2e-{1,2,3}.log`, `classic.log`, `completion*.log`.
+
+- **Diff `85d6d1c`: PASS.** It only changes the detail string. The pass condition is byte for byte the same.
+- **e2e.** Run 1 exit 1, run 2 exit 0, run 3 exit 1. Each failure is only `[dev] inspector: interpolation toggle …`. Determinism and restore were `ok` in all three runs, and the loop check passed every time (71 ticks, 2283 ms fed in 4038-4048 ms).
+- **What failed.** In both failures: `alphaOk` true, `withBlend` `7089298b01b327f7`, `withoutBlend` `e00c735126b22087`, `withoutDiffers` true, and `blendBackEqualsWith` **false**, with `blendBack` = `21ef0ddcedfd5de6` **both times**. In the passing run `blendBack` equalled `withBlend`.
+  - So the frame after re-enabling interpolation is a **third, deterministic** frame. It is neither the baseline nor the no-blend frame.
+  - Attempt 2's `HYPOTHESIS`, that `blendBack` is captured before the toggle back applies, is refuted: that frame would equal `withoutBlend`.
+  - The flake is bimodal: one of two exact outcomes, selected by timing (the host load average was 8-10 during run 1).
+  - `HYPOTHESIS` for attempt 3: toggling interpolation off and on again changes some render state that a fixed wait does not reset. Candidates: the interpolation's previous-snapshot or alpha source is re-seeded on toggle, or a tick or time-driven renderer value (cloud scroll, sky, particles) advances during the two 700 ms `setControl` waits when one of them takes longer.
+  - The discriminating step is to print `snapshot().alpha`, the tick and the renderer clock at each of the three captures, and to diff the `21ef…` frame against `7089…` to see which pixels move (the projectile or the sky).
+- **Classic: 10/10** (row 1 0 LSB).
+- **Completion line on the export:**
+  - `lint`, `format`, `typecheck`: PASS.
+  - `test`: 1104 game tests pass. The red was traced to the export, not to HEAD:
+    - Tests that run `cargo run` inside a 5 s bun timeout (`@botzin/terrain` native digest, `@botzin/snapshot` native writer) time out while turbo compiles in parallel. `snapshot` alone passes 12/12. `terrain` passed in the second full run.
+    - `loaded-world.test.ts` cannot get the match ready in a full `git archive` export, which has no prebuilt WASM. On the export that links the built packages it passes 1/1 (`completion-test6.log`).
+  - My first two full `pnpm test` runs started that browser test without the e2e lock or mute (the root test task spawns it). They left no process behind. The later runs used both locks.
+- **Next (attempt 3 of 3):** follow the `HYPOTHESIS` above. The oracle is unchanged.
+- **Proposed task:** "Tests that spawn `cargo run` inside a bun test run under its 5 s default timeout" (terrain, snapshot). They should build once and run, or set an explicit timeout. They fail whenever turbo compiles in parallel.
