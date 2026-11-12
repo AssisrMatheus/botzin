@@ -121,6 +121,28 @@ export const applyMatchFov = (camera: PerspectiveCamera) => {
   camera.updateProjectionMatrix();
 };
 
+/** The far plane without a `Sky` (`GameProcessCameraQuery`, `bin:0x484158`: `fld [0x722df4]` = 1000.0f; stock `game.cc:634`). */
+export const NO_SKY_FAR_PLANE = 1000;
+
+/**
+ * The match camera's far plane: the sky's `visibleDistance`, 500 on every map but one that says otherwise (T-279).
+ * `GameProcessCameraQuery` (`bin:0x4840e0`) stores `[sky + 0xe44]` (`Sky::getVisibleDistance`, `bin:0x482ae0`) in
+ * `CameraQuery.farPlane` (`[esi+8]`, `bin:0x484162`) and `GuiTSCtrl::onRender` (`bin:0x56d650`) passes
+ * `[this + 0x1b8]` (that field) to `dglSetFrustum` (`bin:0x56d87c`), as stock `game.cc:632`. The GL far plane clips
+ * everything past it (terrain, water, shapes); the sky box draws within it (`sky.cc:1170`).
+ */
+export const matchFarPlane = (visibleDistance: number | undefined) =>
+  visibleDistance ?? NO_SKY_FAR_PLANE;
+
+/** Sets the match camera's far plane from the map's sky and updates the projection. */
+export const applyMatchFarPlane = (
+  camera: PerspectiveCamera,
+  visibleDistance: number | undefined
+) => {
+  camera.far = matchFarPlane(visibleDistance);
+  camera.updateProjectionMatrix();
+};
+
 /** The vertical field of view three.js needs for a placed camera at `aspect`. */
 export const sceneFov = (camera: DevCamera, aspect: number) =>
   camera.fovAxis === 'vertical'

@@ -18,7 +18,7 @@
 //!
 //! Deviations from the original, each deliberate: every chunk is emitted (the original skips chunks outside the frustum,
 //! which only changes the edge points of chunks on the screen border); the squares' empty flags (holes) and the far
-//! distance clip are not applied (no shipped map sets holes the port draws; the far clip is the fog); the block is
+//! distance sphere clip are not applied (no shipped map sets holes the port draws; the original's GL far plane, the sky's visible distance `bin:0x484150`, is the camera's far plane, still 6000 in the port: T-279); the block is
 //! drawn once, not tiled.
 
 /// Chunks per side of the block (`TerrainBlock::ChunkWidth`).

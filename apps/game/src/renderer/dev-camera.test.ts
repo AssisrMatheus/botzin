@@ -5,8 +5,11 @@ import { PerspectiveCamera, Vector3 } from 'three';
 
 import {
   applyDevCamera,
+  applyMatchFarPlane,
   applyMatchFov,
   MATCH_HORIZONTAL_FOV,
+  matchFarPlane,
+  NO_SKY_FAR_PLANE,
   parseDevCamera,
   sceneFov,
   sceneToTorque,
@@ -152,4 +155,27 @@ test('the match camera keeps the original 90 degrees horizontal at 4:3, 16:9 and
   camera.aspect = 4 / 3;
   applyMatchFov(camera);
   expect(camera.fov).toBeCloseTo(73.7398, 4);
+});
+
+test('the match far plane is the sky visible distance, 1000 without a sky, and clips past it (T-279)', () => {
+  expect(matchFarPlane(500)).toBe(500);
+  expect(matchFarPlane(undefined)).toBe(NO_SKY_FAR_PLANE);
+  expect(NO_SKY_FAR_PLANE).toBe(1000);
+
+  const camera = new PerspectiveCamera(55, 4 / 3, 0.1, 6000);
+  applyMatchFov(camera);
+  applyMatchFarPlane(camera, 500);
+  expect(camera.far).toBe(500);
+
+  // A point straight ahead (three.js looks down -z) is inside the clip volume up to 500 and outside past it.
+  /** The clip-space z of a point `depth` ahead of the camera. */
+  const clipZ = (depth: number) => {
+    const point = new Vector3(0, 0, -depth).applyMatrix4(
+      camera.projectionMatrix
+    );
+    return point.z;
+  };
+
+  expect(Math.abs(clipZ(499))).toBeLessThanOrEqual(1);
+  expect(Math.abs(clipZ(501))).toBeGreaterThan(1);
 });
