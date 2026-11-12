@@ -30,3 +30,10 @@ T-232, T-233 and T-234 each ran `asset-headers movie` by hand after `?map=` fail
 
 Done with T-264 (see its attempt 1): `asset-pack build` writes `data/movies/<name>.json` by running `asset-headers movie` itself. `cmp` equal to a
 hand run for dirigible2/4/5/7; fresh-folder build of the eight terrain missions plus world_1 PASS (`work/t-264/fresh.log`).
+
+### Validation (re-architect Opus, 2026-11-12)
+
+**PASS.** Fresh-folder build of the nine terrain missions (`work/t-264-val/fresh.log`, heavy lock): `PASS asset-pack ... movie 8 ... 0 waiting`,
+every placed `Movie` written to `data/movies/<name>.json`. A separate `asset-headers movie` run on `work/assets/data/movies/<n>.mv` into
+`work/t-264-val/hand/` is `cmp`-identical for dirigible2, dirigible4, dirigible5 and dirigible7 (`IDENTICAL` lines in `fresh.log`).
+The `?map=metalworld_2` and `?map=deadcolony` starts loaded dirigible5 and dirigible6 with no manual step and no 404 (page errors `[]`).

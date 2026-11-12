@@ -21,6 +21,10 @@ warmed without drawing, and the warm-up relies on bot meshes never being culled.
 ## Notes / evidence
 
 - `tasks/done/T-257-restart-gate-first-start-detail-levels.md` (validation).
+- T-264 validator (2026-11-12): on metalworld_2, restart 1 to 2 gains 6 uniform buffers from bot body detail levels drawn
+  for the first time in the main pass (not interiors or replicas), then restarts 2 to 5 are flat
+  (`work/t-264-val/restart-diag-metalworld_2.log`). Warm every bot detail level before the first restart on every map, as
+  T-257 did for the shadow pass.
 
 ## Questions
 

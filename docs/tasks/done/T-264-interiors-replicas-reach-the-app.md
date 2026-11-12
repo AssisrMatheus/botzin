@@ -70,3 +70,40 @@ JSON is a manual step (T-262).
   PASS. Row 1 reads 0 LSB against the golden (the T-112 re-bless had landed by then; the run on HEAD before my change,
   `work/t-112/classic.log`, had row 1 at 141/142 LSB for the terrain change alone, rows 2 to 10 PASS with identical row 7 ratios
   and row 9 counters `programsSize 346997 | 347016 | 347016 | 347016`), so the change adds no pixel or counter difference to world_1.
+
+### Validation (re-architect Opus, 2026-11-12)
+
+**PASS** (all five items re-run on HEAD `a3825c2`; evidence `work/t-264-val/`).
+
+1. PASS. Fresh-folder `asset-pack build` of world_1, iceland, Islands, metalworld_2, deadcolony, swamp, world_3, world_4, world_5
+   into `work/t-264-val/fresh` (heavy lock, `fresh.sh`, `fresh.log`): `PASS asset-pack: 207 assets ... 0 waiting (none), 1 absent
+from the install, 0 missing; 185 TSStatic objects match` (the absent row is `fps/data/skies/sunset_0007`, missing from the install
+   too). The six interiors `converted` with `dif-to-gltf verify: 1 file(s), 0 failed`; asset-pack rejects a `0 file(s)` verify
+   (`produce.rs:479`). Replicator shapes `rocks/Rock1`, `rocks/Little_Rocks` converted, Khronos validator PASS. `git show --numstat a3825c2`
+   adds no binary file.
+2. PASS. `devroutes.log`: `/__dev/interiors/<path>.glb|.dif` serve 200 (case-insensitive, `BUILDINGS/Platform/PLATFORM.dif` too),
+   `/__dev/shapes/Rocks/Rock1/rock1.dts` 200. Path traversal: raw `..`, `%2e%2e` and `%2f` attempts on the interior, shape and model routes
+   all 404 (`curl --path-as-is`); the route patterns allow `\w` segments only, so `findIgnoringCase` never sees `..`.
+3. PASS. `blobShapeKeys` (statics, interiors, replicators, first occurrence kept) matches `blob_keys` in
+   `tooling/sim-derive/src/docs.rs:113` line for line; `bun test` of the four touched test files 25/25. The sim fails a start on a missing
+   key (`StaticsError::MissingInterior`, `statics_world.rs:299`; `MissingShape`, `replicator.rs:540`), and both maps reach `ready`.
+4. PASS. Scratch harness `work/t-264-val/restart-map.ts` (pattern of `work/t-225-val/`; the stock restart check still opens world_1 only):
+   the eight deadcolony interiors' `interiors()` placement equals the `deadcolony.mis:429-485` numbers under the statics' convention, max
+   error 2.2e-16, rotations 90.5273 and 177.617 included. deadcolony restarts 1 to 3 equal on every counter (`restart-deadcolony.log`, PASS;
+   first start to restart 1 is the usual +6 uniform buffers). metalworld_2 (`restart-metalworld_2.log`, `restart-diag-metalworld_2.log`,
+   5 restarts): restart 1 to 2 gains 6 uniform buffers, all of them `playerdts/bodymesh-Detail12` and `Detail18` render objects (bot detail
+   levels drawn for the first time). Restarts 2 to 5 are equal on every key. No interior or replica counter moves after restart 1, so this
+   step does not come from T-264 (finding below). Tree: the restart runs (05:28 to 05:31) picked up T-235's uncommitted lightning edits
+   (written at 05:27:13: `match-engine.ts` lightning hunks, `lightning.ts`, `sim-wasm.ts`, and a sim WASM rebuilt at 05:27:36). Every
+   T-264 file (`match-interiors.ts`, `match-replicas.ts`, `shape-blob.ts`, `astro.config.mjs`) was identical to HEAD. The captures, the
+   dev-route probe and Classic all finished on a clean HEAD tree, the last one by 05:27:13.
+5. PASS. `capture.ts` copy, one shot per map: `frames/metalworld_2-platform-pier.png` and `frames/deadcolony-bdd-flare.png`, both with
+   page errors `[]` and no error or warning console entries. Viewed against `work/t-229/<stem>/frames/` (same names): platform deck, railing
+   and pier in the haze, and the bdd tower, pipe arch and replicated rocks, all in the original's places. The interiors draw brighter
+   than the original because the `.ml` lightmaps are not applied (known gap). Classic on HEAD (`classic.log`): 10/10 PASS, row 1 at 0 LSB,
+   row 9 `programsSize 346997 | 347016 | 347016 | 347016`.
+
+Findings: (a) metalworld_2 bot detail levels warm up at restart 2 (+6 uniform buffers, then flat); proposed **"Warm every bot detail level
+before the first restart on every map"** (T-257 did this for the shadow pass). (b) In both frames the port's bot faces the camera
+(HUD direction 234.0) while the original's faces away (53.9). The capture's yaw and the original's heading differ by 180 degrees, so this
+is a capture-record issue, not T-264's. (c) The `.ml` interior lighting task the attempt proposed still needs filing.
