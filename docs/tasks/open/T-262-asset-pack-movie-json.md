@@ -20,6 +20,7 @@ T-232, T-233 and T-234 each ran `asset-headers movie` by hand after `?map=` fail
 ## Notes / evidence
 
 - `tooling/index.md` (asset-headers `movie`); T-110.
+- 2026-11-12 (orchestrator): folded into T-264 (asset-pack work together); this task closes with T-264.
 
 ## Questions
 
