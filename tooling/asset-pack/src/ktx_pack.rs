@@ -419,6 +419,37 @@ fn write_output(path: &Path, bytes: &[u8], repeat: bool) -> Result<(), String> {
     }
 }
 
+/// Keeps the entries an earlier build of other missions left in the manifest.
+///
+/// A build lists only the textures of the missions it was given, but the KTX2 files of earlier builds stay on disk, so
+/// a manifest that forgot them made the dev server refuse every other mission ("texture missing from KTX2 manifest").
+/// An earlier entry is kept only when the file it selects still exists; this build's own entries win. Idempotent, so
+/// the repeat pass writes the same bytes.
+fn merge_manifest(
+    path: &Path,
+    out: &Path,
+    mut textures: BTreeMap<String, String>,
+) -> BTreeMap<String, String> {
+    let Ok(bytes) = fs::read(path) else {
+        return textures;
+    };
+    let Ok(Value::Object(root)) = serde_json::from_slice::<Value>(&bytes) else {
+        return textures;
+    };
+    let Some(Value::Object(previous)) = root.get("textures") else {
+        return textures;
+    };
+    for (key, value) in previous {
+        if let Some(selected) = value.as_str()
+            && !textures.contains_key(key)
+            && os_path(out, selected).is_file()
+        {
+            let _ = textures.insert(key.clone(), selected.to_owned());
+        }
+    }
+    textures
+}
+
 /// Runs one encoding pass, comparing output against the first pass when requested.
 fn build_once(
     ktx: &Path,
@@ -488,9 +519,11 @@ fn build_once(
             _ => {}
         }
     }
+    let manifest_path = out.join("ktx2-manifest.json");
+    let merged = merge_manifest(&manifest_path, out, textures);
     let manifest =
-        serde_json::to_vec_pretty(&json!({"textures": textures})).map_err(|e| e.to_string())?;
-    write_output(&out.join("ktx2-manifest.json"), &manifest, repeat_pass)?;
+        serde_json::to_vec_pretty(&json!({"textures": merged})).map_err(|e| e.to_string())?;
+    write_output(&manifest_path, &manifest, repeat_pass)?;
     Ok(report)
 }
 
@@ -524,11 +557,37 @@ pub fn build(
 #[cfg(test)]
 mod tests {
     use super::{
-        assemble, compact_views, lossless_webp, repeats, rewrite_extensions, split_glb, view,
-        write_output,
+        assemble, compact_views, lossless_webp, merge_manifest, repeats, rewrite_extensions,
+        split_glb, view, write_output,
     };
     use serde_json::json;
     use std::collections::BTreeSet;
+
+    #[test]
+    fn a_later_build_keeps_the_earlier_missions_textures() {
+        let dir = std::env::temp_dir().join(format!("asset-pack-merge-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(dir.join("data/skies")).unwrap();
+        std::fs::write(dir.join("data/skies/redsky_01.ktx2"), b"k").unwrap();
+        std::fs::write(
+            dir.join("ktx2-manifest.json"),
+            br#"{"textures":{"data/skies/redsky_01.webp":"data/skies/redsky_01.ktx2","data/skies/gone.webp":"data/skies/gone.ktx2","data/skies/new.webp":"data/skies/old.webp"}}"#,
+        )
+        .unwrap();
+        let mut fresh = std::collections::BTreeMap::new();
+        let _ = fresh.insert(
+            "data/skies/new.webp".to_owned(),
+            "data/skies/new.ktx2".to_owned(),
+        );
+        let merged = merge_manifest(&dir.join("ktx2-manifest.json"), &dir, fresh);
+        assert_eq!(merged.len(), 2);
+        assert_eq!(merged["data/skies/new.webp"], "data/skies/new.ktx2");
+        assert_eq!(
+            merged["data/skies/redsky_01.webp"],
+            "data/skies/redsky_01.ktx2"
+        );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 
     #[test]
     fn repeat_wins_when_multiple_samplers_use_one_image() {

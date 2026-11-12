@@ -18,7 +18,7 @@ package for Windows, Linux or macOS. Put its `bin` on `PATH` or pass `--ktx <pat
 is a usage error (exit 2). On Linux x86-64 the release `.tar.bz2` can be extracted into a user-local directory.
 
 The build writes `.ktx2` next to eligible loose WebPs and `.ktx2.glb` alongside each WebP GLB. It writes
-`ktx2-manifest.json` mapping each loose WebP path to its selected KTX2 or WebP path; glTF exceptions retain their
+`ktx2-manifest.json` mapping each loose WebP path to its selected KTX2 or WebP path (it keeps the entries of earlier builds whose selected file still exists, so building one mission does not drop another's textures); glTF exceptions retain their
 WebP image and `EXT_texture_webp` inside the KTX2 GLB. Each KTX2 uses UASTC with the exact colour, mipmap, wrap,
 and RDO settings of ADR 0016. The source is decoded to lossless RGBA PNG; lossy embedded WebPs use the original
 bitmap. `ktx validate` and an RGBA8 extraction check every image; visible-pixel PSNR must reach 38 dB, with one

@@ -415,7 +415,7 @@ datablock names, parents and the functions of a datablock's namespaces, expands 
 does (extension-less textures try `.jpg`, `.png`, `.gif`, `.bmp`; names match ignoring case), and adds the textures a `.ter` and a `.dml`
 name and the `.dsq` files a `TSShapeConstructor` names. `build` writes under `work/converted` (refused outside `work/`,
 INV-ORIGINALS-002): `.glb` through `dts-to-gltf` (run when missing, then its `verify` per directory), lossless WebP (lossy for JPEG)
-compared with the source after decoding, KTX2 textures and `.ktx2.glb` copies checked as described in the README, Ogg copied unchanged and decoded to the end, a JSON manifest for the `.dml`; the `.ter` is
+compared with the source after decoding, KTX2 textures and `.ktx2.glb` copies checked as described in the README (`ktx2-manifest.json` keeps the entries of earlier builds whose file still exists: building one mission no longer drops another's textures, T-234), Ogg copied unchanged and decoded to the end, a JSON manifest for the `.dml`; the `.ter` is
 read directly (`packages/terrain`), the `.mv` is read directly once `asset-headers file` (`decodeMv`, T-013, through `pnpm`; needs Bun and the unpacked exe) decodes it to the last byte, and DIF waits on T-012. A reference with no file in the install is `absent`, not
 missing. The last line is `PASS` (0 missing and the mission's 34 `TSStatic` objects equal the content pack's) or `FAIL`; exit code 1 on `FAIL`,
 2 on a usage or I/O error. `start` is a release build, and needs `pnpm install` once. Encoder comparison and choices:
