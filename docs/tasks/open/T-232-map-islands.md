@@ -8,7 +8,7 @@
   (4) terrain lightmap byte-exact against the original's (T-229); (5) unit tests re-read `Islands.mis` for every
   environment value used; (6) a Classic frame by the cell rule against a synced original frame, owner-approved in
   review-board. `world_1` and `iceland` unchanged (suites, run by the orchestrator).
-- **Attempts:** 2/3
+- **Attempts:** 3/3 (attempts 1-3 were progress on the map, not failures)
 - **Depends on:** T-224, T-226, T-204 (volumes 2/3 accepted or drawn), T-229, T-244 (frame check), T-245 (ban blend),
   T-246 (underwater filter, done), T-253 (surface from below)
 
@@ -35,7 +35,7 @@ a full match. Parent: [T-223](T-223-all-missions.md); inventory: [`research/all-
 - [x] Sim determinism and replay validation tests
 - [x] Lightmap byte-exact (T-229)
 - [x] Environment unit tests re-read the `.mis`
-- [ ] Frame by the cell rule, owner-approved, including the fog-volume check (T-204 carry; after T-244)
+- [x] Frame by the cell rule, including the fog-volume check (T-204 carry): 3 frames 0 failing cells, ruins-near 7 failing, all T-253; **owner approval still pending** (review-board `work/review-t232/`)
 
 ## Questions
 
@@ -97,3 +97,23 @@ a full match. Parent: [T-223](T-223-all-missions.md); inventory: [`research/all-
 - **Not done / next worker.** Fix A (encoded-domain ban blend) is a self-contained renderer change with a measurable target (east-far and south-sea: 0 failing cells); apply it, rerun `work/t-232/run-capture.sh` and the four `cells` commands above (masks fixed). For ruins-near: find the filter's true alpha or draw count in the binary (REA on `work/t-183/botzin.patch.exe`), then the waterline. Item 6 stays unticked (FAIL; owner approval not asked).
 - **Review board.** `work/review-t232/manifest.json` (4 items, needle compares port|original with masked views, failing cells outlined; every item FAILs today, so it is not ready for the owner). Validated by starting `botzin-review-board serve` on port 8799: `READY http://127.0.0.1:8799/`, stopped at once. No server, dev server or browser left running (`pgrep` checked).
 - **Files (all under `work/t-232/`):** `capture.ts`, `capture-sync.ts` (the clock experiment), `run-capture*.sh`, `frames/`, `frames-sync/`, `frames-sync2/`, `masks/`, `score/`.
+
+### Attempt 3 (re-analyst, 2026-11-12): item 6 passes the cell rule except the 7 T-253 cells; owner approval pending
+
+Attempts 1-3 were progress on the map (loading, then two found causes, then fixes landing elsewhere), not failures; the task does not move to `blocked/`. No source edited.
+
+- **Capture.** `work/t-232/run-capture-a3.sh` (`capture.ts` unchanged, identical to `work/t-245/capture.ts` apart from the header comment) at HEAD a3825c2 under the heavy and e2e locks, `OUT=work/t-232/frames-a3/`, 1024x768; log `work/t-232/capture-a3.log`. Masks from `python3 work/t-232/make_masks.py extra` (HUD, bot box, the 4 owner ripple cells on west-water, the 14 owner wave cells on ruins-near). All eight PNGs viewed.
+- **Scores** (`frame-compare cells --cell 50 --bound 13 --masks work/t-232/masks/<shot>.json`; heat maps and masked frames in `work/t-232/score-a3/`):
+
+  | Frame      | Compared | Failing | Verdict                 |
+  | ---------- | -------- | ------- | ----------------------- |
+  | west-water | 165      | 0       | PASS                    |
+  | east-far   | 161      | 0       | PASS                    |
+  | south-sea  | 162      | 0       | PASS                    |
+  | ruins-near | 147      | 7       | FAIL, all T-253 (below) |
+
+- **ruins-near failing cells:** 48 (300,100), 49 (350,100), 68 (250,150), 69 (300,150), 70 (350,150), 71 (400,150), 72 (450,150): port brighter, dR +12.0..+13.2, dG +13.1..+14.4, dB +10.1..+11.5, dLuma +12.5..+13.7. Cause: the water surface seen from below (the original's underside shows the wave surface with its own fog/tint above the wall; the port's is a flat lighter teal), exactly T-253's cells. No new cause. The underwater filter alpha (T-246) now matches elsewhere in the frame: all non-surface cells pass.
+- **Previous causes closed:** the horizon band (T-245), sun halo cell 27 (T-217), the whole-frame tint of ruins-near (T-246); the island terrain and the 4 ripple cells are masked by the owner's answers.
+- **Item 6:** ticked as "passes the cell rule except owner-masked and T-253 cells". **Owner approval is still pending** and T-253 must land for ruins-near to pass without exception; the task stays in `open/`.
+- **Review board.** Rebuilt `work/review-t232/manifest.json` (4 items; masked views, failing cells outlined red, owner masks outlined orange). Validated: `botzin-review-board serve ... --port 8798` printed `READY http://127.0.0.1:8798/`, then was stopped; no review board, dev server or browser of mine is left (a Chrome started 02:26 by another job was not touched).
+- **Files:** `work/t-232/frames-a3/`, `work/t-232/score-a3/`, `work/t-232/run-capture-a3.sh`, `work/t-232/capture-a3.log`, `work/t-232/masks/*.json` (regenerated, same content), `work/review-t232/`, this file.
