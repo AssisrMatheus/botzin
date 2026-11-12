@@ -53,10 +53,11 @@ class MatchStaticsError extends Error {
 }
 
 /**
- * A static's shape key: a `scene/` DTS named by word characters only (the dev server's `/shapes/` and `.ktx2.glb`
- * routes take the same pattern, so a mission cannot name a path outside them; T-232: any map's shapes, not a list).
+ * A static's shape key: a `.dts` named by word characters and folders only, under `scene/` or another folder of
+ * `data/shapes/` (`Rubble/ChunkOBars/chunkobars.dts`, deadcolony, T-264). The dev server's `/shapes/` and `.ktx2.glb` routes take
+ * the same pattern, so a mission cannot name a path outside them; T-232: any map's shapes, not a list.
  */
-const SHAPE_FILE = /^scene\/\w+\.dts$/;
+const SHAPE_FILE = /^\w+(?:\/\w+)*\.dts$/;
 
 /** Reads a finite vector of the expected length from content. */
 const vector = (value: unknown, length: number) => {

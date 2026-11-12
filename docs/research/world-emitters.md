@@ -59,11 +59,21 @@ times the scale, back to world, into `poly[0]`). All of it equals stock (`sceneS
 after it. Eye below Z: P at or above Z is BEFORE the water, P below it after. (Same side as the eye: after; the other side: before.) Two blocks: the larger polygon is the root, the other
 is its front child when its surface is `>=` the root's; each node draws the side the eye is not on first, so an emitter has between 0 and 2 water images before it.
 
-- The emitter's object box starts as the point at the origin (`SceneObject` ctor) and grows to hold each **emission point** (`updateBBox(pos)` with the
-  node's position, not the offset particle: `particleEngine.cc:1220`, `:1265`). A node's box is therefore `[min(0, p), max(0, p)]` on each axis.
+- **The emitter's object box is the bounds of its live particles (T-261, 2026-11-12; corrects the T-225 reading).** Stock 1.4 grows the box by the emission
+  point (`updateBBox(pos)`, `particleEngine.cc:1220`, `:1265`), which gave `[min(0, p), max(0, p)]` per axis; the **Botzin binary does not**. At the end of
+  `ParticleEmitter::emitParticles` (`bin:0x50b1e0`) a flag (`[esp+0x13]`, set after each `addParticle` call, `bin:0x50b321`, `0x50b42c`) makes it call
+  `0x40316b`, a thunk to `bin:0x508280`: that function starts a min of `+2.0e9` and a max of `-2.0e9` (`bin:0x71c6bc`, `0x72661c`), walks the particle list
+  (`[this+0x270]`, next at `+0x38`) growing both by each particle's position (`0x408edb`, `0x406451`), stores the pair in `mObjBox` (`[this+0x128..0x13c]`)
+  and calls the vtable `setTransform` (`+0x74`) with the matrix at `+0x9c`. It is the only caller; `addParticle` (`bin:0x50ad10`) never touches the box
+  (its tail is `call 0x40b749`, the colour/size fill). So the box is the bounds of the **live particles at the last emission that added one** (stale
+  between emissions, so smoke that has risen since is outside it for up to one period). Marble Blast's "we just feed it individual particles now"
+  (`particleEngine.cc:1226`) is the same idea. Port: `Emitter::refresh_bounds` (`particles.rs`), `botzin_particles_slot_bounds`, `slots(n).bounds(slot)`,
+  read by `world-emitters.ts` for the frustum test and the reference point of the water order. Consequence for the volcano plume: the box of `volcano_smoke`
+  was `z 0..259.2`, wholly below the crater-rim eye's view (the eye is 32 above the node, 31 m from it, vertical half angle 37 degrees), so the old
+  rule never drew it; now its box reaches the top of the smoke.
 - The reference point is the box's closest point to the eye (`Box3F::getClosestPoint`); the water images are sorted by polygon area, largest first
   (`cmpPlaneImageFunc`), each a node whose plane is the surface `z = position.z + scale.z` (`waterBlock.cc:497`).
-- Result for the maps: swamp and metalworld_2 nodes (z -76.8 to -91.6, boxes up to z 0) are always behind the surface (40.3 and 33.7); with the eye above, the
+- (Superseded by the box rule above; the figures below use the old box.) Result for the maps: swamp and metalworld_2 nodes (z -76.8 to -91.6, boxes up to z 0) are always behind the surface (40.3 and 33.7); with the eye above, the
   smoke is drawn **before** the water, so the water covers it (swamp `surfaceOpacity 1`); with the eye under the surface it is drawn after. world_3's bubbles
   are under its 291.8 surface (boxes z 0 to 199). world_4's MagmaSmoke boxes (z up to 90.6) are under Magma_1 (192); the volcano node (z 259.2) straddles it, so its
   order depends on the eye height (T-251 below).

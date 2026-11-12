@@ -554,6 +554,11 @@ export const loadMovieWasm = async (bytes: BufferSource) => {
           const stride = must('botzin_particles_slots_prepare', handle);
           const recordsAt = must('botzin_particles_slot_records', handle);
           const countsAt = must('botzin_particles_slot_counts', handle);
+          const boundsAt = must('botzin_particles_slot_bounds', handle);
+          const boundsViews: (Float32Array | undefined)[] = Array.from(
+            { length: slots },
+            () => undefined
+          );
           const views: (Float32Array | undefined)[] = Array.from(
             { length: slots },
             () => undefined
@@ -561,6 +566,25 @@ export const loadMovieWasm = async (bytes: BufferSource) => {
           let counts = new Uint32Array(memory.buffer, countsAt, slots);
 
           return {
+            /**
+             * The emitter's object box in Torque axes, six floats (min x, y, z then max x, y, z): the bounds of its live
+             * particles at the last emission that added one (`bin:0x508280`; `particles.rs` `refresh_bounds`). A view into the
+             * module's memory, valid until it grows, which this checks.
+             */
+            bounds: (slot: number) => {
+              let found = boundsViews[slot];
+
+              if (found?.buffer !== memory.buffer) {
+                found = new Float32Array(
+                  memory.buffer,
+                  boundsAt + slot * 6 * Float32Array.BYTES_PER_ELEMENT,
+                  6
+                );
+                boundsViews[slot] = found;
+              }
+
+              return found;
+            },
             /** The live records of `slot`. */
             count: (slot: number) => {
               if (counts.buffer !== memory.buffer) {

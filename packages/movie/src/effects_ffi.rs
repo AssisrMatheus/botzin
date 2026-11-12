@@ -254,6 +254,8 @@ struct ParticleHandle {
     slot_records: Vec<f32>,
     /// The per-slot counts that go with them.
     slot_counts: Vec<u32>,
+    /// The per-slot object boxes, six floats each (min then max, Torque axes), refreshed by every step.
+    slot_bounds: Vec<f32>,
 }
 
 /// A built flare with the shell's scratch blocks.
@@ -287,6 +289,7 @@ pub unsafe extern "C" fn botzin_particles_create(ptr: *const u8, len: usize) -> 
             output: Vec::new(),
             slot_records: Vec::new(),
             slot_counts: Vec::new(),
+            slot_bounds: Vec::new(),
         }))
         .cast::<c_void>()
     })
@@ -371,6 +374,19 @@ pub unsafe extern "C" fn botzin_particles_step_nodes(handle: *mut c_void, ms: u3
         // Only after `botzin_particles_slots_prepare`: the regions then hold every slot's records for this frame.
         let stride = handle.effects.slot_capacity() * RENDER_FLOATS;
 
+        if handle.slot_bounds.len() == handle.effects.slots() * 6 {
+            for (slot, out) in handle
+                .slot_bounds
+                .as_chunks_mut::<6>()
+                .0
+                .iter_mut()
+                .enumerate()
+            {
+                let (low, high) = handle.effects.slot_bounds(slot);
+
+                *out = [low[0], low[1], low[2], high[0], high[1], high[2]];
+            }
+        }
         if handle.slot_records.len() == handle.effects.slots() * stride {
             handle.effects.render_slots_into(
                 &mut handle.slot_records,
@@ -402,6 +418,7 @@ pub unsafe extern "C" fn botzin_particles_slots_prepare(handle: *mut c_void) -> 
         .slot_records
         .resize(handle.effects.slots() * stride, 0.0);
     handle.slot_counts.resize(handle.effects.slots(), 0);
+    handle.slot_bounds.resize(handle.effects.slots() * 6, 0.0);
 
     u32::try_from(stride).unwrap_or(0)
 }
@@ -434,6 +451,22 @@ pub unsafe extern "C" fn botzin_particles_slot_counts(handle: *const c_void) -> 
     // SAFETY: forwarded from this function's contract.
     unsafe { handle.cast::<ParticleHandle>().as_ref() }
         .map_or(core::ptr::null(), |handle| handle.slot_counts.as_ptr())
+}
+
+/// The pointer to the per-slot object boxes of [`botzin_particles_step_nodes`] (`f32` x 6 each: min then max); null for a null
+/// handle.
+///
+/// # Safety
+/// `handle` must be null or a live pointer from [`botzin_particles_create`].
+#[expect(
+    unsafe_code,
+    reason = "stable export and handle access at the FFI boundary"
+)]
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn botzin_particles_slot_bounds(handle: *const c_void) -> *const f32 {
+    // SAFETY: forwarded from this function's contract.
+    unsafe { handle.cast::<ParticleHandle>().as_ref() }
+        .map_or(core::ptr::null(), |handle| handle.slot_bounds.as_ptr())
 }
 
 /// Starts a new emitter in `slot` (`new ParticleEmitter`), dropping the particles of the one it replaces.

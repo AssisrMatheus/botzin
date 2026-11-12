@@ -386,6 +386,11 @@ pub struct Emitter {
     next_particle_ms: u32,
     /// The live particles, oldest first (the stock list holds the newest at its head).
     particles: VecDeque<Particle>,
+    /// How many particles this emitter has made (wrapping), so a caller can tell that an emission added some.
+    spawned: u32,
+    /// The object box `ParticleEmitter` keeps (`mObjBox`, world space as the emitter's transform is the identity): the
+    /// bounds of the live particles' positions as of the last emission that added one ([`Emitter::refresh_bounds`]).
+    bounds: ([f32; 3], [f32; 3]),
     /// `ParticleEngine::windVelocity` as the emitter last received it ([`Effects::set_wind`]).
     wind: [f32; 3],
 }
@@ -408,7 +413,47 @@ impl Emitter {
             lifetime_ms,
             next_particle_ms: 0,
             particles: VecDeque::new(),
+            spawned: 0,
+            bounds: ([0.0; 3], [0.0; 3]),
             wind: [0.0; 3],
+        }
+    }
+
+    /// How many particles this emitter has made, wrapping.
+    #[must_use]
+    pub const fn spawned(&self) -> u32 {
+        self.spawned
+    }
+
+    /// The object box: the bounds of the live particles at the last [`Emitter::refresh_bounds`], `(min, max)`.
+    #[must_use]
+    pub const fn bounds(&self) -> ([f32; 3], [f32; 3]) {
+        self.bounds
+    }
+
+    /// What `ParticleEmitter::emitParticles` does after it added a particle (Botzin `bin:0x50b48a..0x50b493`, the flag at
+    /// `[esp+0x13]`, then `call 0x40316b`, a thunk to `bin:0x508280`): the box is rebuilt from every live particle. The
+    /// function starts a min of `+2.0e9` and a max of `-2.0e9` (`bin:0x71c6bc`, `bin:0x72661c`), walks the particle list
+    /// (`[this+0x270]`, next at `+0x38`) growing both by the particle's position, stores the pair in `mObjBox`
+    /// (`[this+0x128..0x13c]`) and calls the vtable's `setTransform` (`+0x74`) with the transform at `+0x9c`. Stock 1.4
+    /// grows the box by the emission point instead (`particleEngine.cc:1220`); Marble Blast's "feed individual
+    /// particles" comment (`:1226`) is the same idea as the binary's. Nothing changes when the list is empty.
+    pub fn refresh_bounds(&mut self) {
+        let mut low = [2.0e9_f32; 3];
+        let mut high = [-2.0e9_f32; 3];
+
+        for particle in &self.particles {
+            let position = particle.position();
+
+            for (bound, value) in low.iter_mut().zip(position) {
+                *bound = bound.min(value);
+            }
+            for (bound, value) in high.iter_mut().zip(position) {
+                *bound = bound.max(value);
+            }
+        }
+        if !self.particles.is_empty() {
+            self.bounds = (low, high);
         }
     }
 
@@ -618,6 +663,7 @@ impl Emitter {
             let _ = self.particles.pop_front();
         }
         self.particles.push_back(particle);
+        self.spawned = self.spawned.wrapping_add(1);
         if advance && remaining != 0 {
             if remaining > particle.total_lifetime_ms {
                 let _ = self.particles.pop_back();
@@ -929,6 +975,8 @@ impl Effects {
             };
 
             if let Some(emitter) = self.emitters.get_mut(slot) {
+                let spawned = emitter.spawned();
+
                 // `start == end`: the call that takes two points ignores the last position (`:1174`).
                 emitter.emit(
                     &self.data,
@@ -940,6 +988,10 @@ impl Effects {
                     node.velocity,
                     node.emit_ms(ms),
                 );
+                // The box is rebuilt only by an emission that added a particle (`bin:0x50b48a`), before the frame's aging.
+                if emitter.spawned() != spawned {
+                    emitter.refresh_bounds();
+                }
             }
         }
         self.advance(ms);
@@ -1041,6 +1093,14 @@ impl Effects {
     #[must_use]
     pub const fn slots(&self) -> usize {
         self.emitters.len()
+    }
+
+    /// The object box of the emitter in `slot` ([`Emitter::bounds`]), `(min, max)`; zeros for a slot out of range.
+    #[must_use]
+    pub fn slot_bounds(&self, slot: usize) -> ([f32; 3], [f32; 3]) {
+        self.emitters
+            .get(slot)
+            .map_or(([0.0; 3], [0.0; 3]), Emitter::bounds)
     }
 
     /// How many particles `slot` holds.
@@ -1536,6 +1596,54 @@ mod tests {
         );
         // The colour and size of age 1 ms (`times[0]` is 0): the first key almost unchanged.
         assert!((records[3] - 30.0).abs() < 0.01, "{records:?}");
+    }
+
+    /// The emitter's box is the bounds of its live particles at the last emission that added one (Botzin `bin:0x508280`,
+    /// called from `emitParticles` at `bin:0x50b493`), not the emission point: a node high above the origin is boxed where its
+    /// smoke is, and the box stays as it was while the particles age between emissions.
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn the_box_is_the_live_particles_at_the_last_emission() {
+        let mut data = swamp_emitter();
+        data.ejection_offset = 100.0;
+        data.theta_max = 0.0;
+        data.ejection_period_ms = 100;
+        data.period_variance_ms = 0;
+        data.particle.lifetime_variance_ms = 0;
+        data.particle.wind_coefficient = 0.0;
+        let Some(data) = data.validated().ok() else {
+            return;
+        };
+        let mut effects = Effects::new(data, 1, 64);
+        let point = [10.0, -20.0, 259.0];
+
+        effects.place(0, Node::new(point, [0.0, 0.0, 1.0], 0.0, 1.0, 1.0));
+        effects.step_nodes(100);
+        assert_eq!(effects.len(), 1);
+
+        let (low, high) = effects.slot_bounds(0);
+
+        // One particle 100 m above the node, boxed as a point at its emission position (before the frame's aging).
+        assert_eq!(low, high);
+        assert!(close(low[0], 10.0) && close(low[1], -20.0), "{low:?}");
+        assert!((359.0..360.0).contains(&low[2]), "{low:?}");
+
+        // A frame that adds nothing leaves the box where it was although the particle moves.
+        effects.step_nodes(50);
+        assert_eq!(effects.len(), 1);
+        assert_eq!(effects.slot_bounds(0), (low, high));
+
+        // The next emission rebuilds it over both live particles: the old one has risen, the new is at 359.
+        effects.step_nodes(50);
+        assert_eq!(effects.len(), 2);
+
+        let (low_two, high_two) = effects.slot_bounds(0);
+
+        assert!(high_two[2] > high[2], "{high_two:?}");
+        assert!(
+            low_two[2] < high_two[2] && low_two[2] >= 359.0,
+            "{low_two:?}"
+        );
     }
 
     /// The stock integrator (`PEngine::updateSingleParticle`): `v += a h` then `p += v h` per step, with the gravity key

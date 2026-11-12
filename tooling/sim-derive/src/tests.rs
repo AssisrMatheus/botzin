@@ -462,10 +462,11 @@ fn row_c_runs_the_shipped_sim_wasm_by_hash() {
 }
 
 #[test]
+#[ignore = "reads work/assets (content pack, world_1.ter and its shapes) and runs 18 750 ticks; run with --ignored where the originals are extracted"]
 /// T-139: the real world's 18 750-tick match, recorded by native peers and by `.wasm` peers (`wasmtime`), has the
 /// same confirmed state hash at every tick, and the `.wasm` validator accepts the native replay. Before T-139 the
-/// two differed from tick 3 980 (`docs/research/headless-resimulator.md`). Skipped where the original files are not
-/// extracted under `work/assets` (they are never committed).
+/// two differed from tick 3 980 (`docs/research/headless-resimulator.md`). `#[ignore]`d (T-265): it reads the original
+/// files under `work/assets` (never committed) and fails, not passes, where they are not extracted.
 fn native_and_wasm_agree_on_every_tick_of_the_real_world() {
     use botzin_validator::host::{WasmEngine, WasmModule};
 
@@ -474,16 +475,18 @@ fn native_and_wasm_agree_on_every_tick_of_the_real_world() {
     let terrain_path = root.join("work/assets/data/missions/world_1.ter");
     let shapes_dir = root.join("work/assets/data/shapes");
 
-    let (Ok(content), Ok(terrain)) = (std::fs::read(&content_path), std::fs::read(&terrain_path))
-    else {
-        return;
-    };
+    let content = std::fs::read(&content_path).unwrap_or_else(|e| panic!("{content_path:?}: {e}"));
+    let terrain = std::fs::read(&terrain_path).unwrap_or_else(|e| panic!("{terrain_path:?}: {e}"));
     let shapes = crate::docs::shape_keys(&content, "world_1")
         .unwrap()
         .into_iter()
-        .map(|key| std::fs::read(shapes_dir.join(&key)).map(|bytes| (key, bytes)))
-        .collect::<Result<Vec<_>, _>>();
-    let Ok(shapes) = shapes else { return };
+        .map(|key| {
+            std::fs::read(shapes_dir.join(&key))
+                .map(|bytes| (key.clone(), bytes))
+                .map_err(|e| format!("{key}: {e}"))
+        })
+        .collect::<Result<Vec<_>, _>>()
+        .unwrap_or_else(|e| panic!("original shape missing under {shapes_dir:?}: {e}"));
     let originals = Originals {
         content,
         terrain,
@@ -520,23 +523,22 @@ fn native_and_wasm_agree_on_every_tick_of_the_real_world() {
     }
 }
 
-/// The original documents of map `map_id` under `work/assets` (content pack, `.ter`, the DTS of its statics), or
-/// `None` where they are not extracted (they are never committed).
-fn real_originals(map_id: &str, terrain: &str) -> Option<Originals> {
+/// The original documents of map `map_id` under `work/assets` (content pack, `.ter`, the DTS of its statics), or the
+/// reason one is missing (they are never committed; T-265: the callers are `#[ignore]`d and fail on `Err`).
+fn real_originals(map_id: &str, terrain: &str) -> Result<Originals, String> {
     let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
-    let content =
-        std::fs::read(root.join("packages/game-schema/fixtures/content.mvp.json")).ok()?;
-    let terrain = std::fs::read(root.join("work/assets/data/missions").join(terrain)).ok()?;
+    let read = |path: std::path::PathBuf| {
+        std::fs::read(&path).map_err(|e| format!("{}: {e}", path.display()))
+    };
+    let content = read(root.join("packages/game-schema/fixtures/content.mvp.json"))?;
+    let terrain = read(root.join("work/assets/data/missions").join(terrain))?;
     let shapes = crate::docs::shape_keys(&content, map_id)
-        .ok()?
+        .map_err(|e| format!("shape keys of {map_id}: {e:?}"))?
         .into_iter()
-        .map(|key| {
-            std::fs::read(root.join("work/assets/data/shapes").join(&key)).map(|bytes| (key, bytes))
-        })
-        .collect::<Result<Vec<_>, _>>()
-        .ok()?;
+        .map(|key| read(root.join("work/assets/data/shapes").join(&key)).map(|bytes| (key, bytes)))
+        .collect::<Result<Vec<_>, _>>()?;
 
-    Some(Originals {
+    Ok(Originals {
         content,
         terrain,
         shapes,
@@ -544,19 +546,18 @@ fn real_originals(map_id: &str, terrain: &str) -> Option<Originals> {
 }
 
 #[test]
+#[ignore = "reads work/assets (iceland original files) and records 4000 ticks on native and wasm peers; run with --ignored where the originals are extracted"]
 /// T-191: the validator's documents for `iceland` (INV-NET-010). The map's statics name two shapes,
 /// `scene/woodbridge2.dts` and `scene/woodbridge.dts` (`maps.iceland.statics`, from
 /// `script:base/data/missions/iceland.mis:376-414`); the derived terrain keeps all 65 536 heights of `iceland.ter`
 /// and each derived shape builds the original's hulls plane for plane. A 4000-tick match on `iceland`, recorded by
 /// native peers and by `.wasm` peers (`wasmtime`, the shipped module), has the same confirmed hash at every tick,
 /// its replays name `"mapId":"iceland"`, and the native validator and the `.wasm` validator accept them over the
-/// derived documents. Skipped where the original files are not extracted under `work/assets`.
+/// derived documents. `#[ignore]`d (T-265); it fails, not passes, where the original files are not extracted under `work/assets`.
 fn iceland_derives_and_its_replays_validate() {
     use botzin_validator::host::{WasmEngine, WasmModule};
 
-    let Some(originals) = real_originals("iceland", "iceland.ter") else {
-        return;
-    };
+    let originals = real_originals("iceland", "iceland.ter").unwrap_or_else(|e| panic!("{e}"));
     let keys: Vec<&str> = originals
         .shapes
         .iter()
@@ -632,14 +633,12 @@ fn iceland_derives_and_its_replays_validate() {
 
 /// The checks behind one map's validator test (INV-NET-010): derives `map`'s documents from the original `ter` and the
 /// `shapes` its statics name, verifies the terrain and every shape against the originals, records a 4000-tick match on
-/// native peers and on `.wasm` peers, and validates every replay over the derived documents with both engines. Returns
-/// without checking where the original files are not extracted under `work/assets`.
+/// native peers and on `.wasm` peers, and validates every replay over the derived documents with both engines. Panics
+/// where the original files are not extracted under `work/assets` (its callers are `#[ignore]`d, T-265).
 fn check_map_derives_and_validates(map: &str, ter: &str, shapes: &[&str]) {
     use botzin_validator::host::{WasmEngine, WasmModule};
 
-    let Some(originals) = real_originals(map, ter) else {
-        return;
-    };
+    let originals = real_originals(map, ter).unwrap_or_else(|e| panic!("{e}"));
     let keys: Vec<&str> = originals
         .shapes
         .iter()
@@ -717,12 +716,13 @@ fn check_map_derives_and_validates(map: &str, ter: &str, shapes: &[&str]) {
 }
 
 #[test]
+#[ignore = "reads work/assets (islands original files) and records 4000 ticks on native and wasm peers; run with --ignored where the originals are extracted"]
 /// T-232: the validator's documents for `Islands` (INV-NET-010). The map's 36 statics name five shapes
 /// (`maps.Islands.statics`, from `script:base/data/missions/Islands.mis:343-831`); the derived terrain keeps all 65 536
 /// heights of `Islands.ter` and each derived shape builds the original's hulls plane for plane. A 4000-tick match on `Islands`, recorded by
 /// native peers and by `.wasm` peers (`wasmtime`, the shipped module), has the same confirmed hash at every tick,
 /// its replays name `"mapId":"Islands"`, and the native validator and the `.wasm` validator accept them over the
-/// derived documents. Skipped where the original files are not extracted under `work/assets`.
+/// derived documents. `#[ignore]`d (T-265); it fails, not passes, where the original files are not extracted under `work/assets`.
 fn islands_derives_and_its_replays_validate() {
     check_map_derives_and_validates(
         "Islands",
@@ -738,10 +738,11 @@ fn islands_derives_and_its_replays_validate() {
 }
 
 #[test]
+#[ignore = "reads work/assets (world_5 original files) and records 4000 ticks on native and wasm peers; run with --ignored where the originals are extracted"]
 /// T-233: the validator's documents for `world_5` (INV-NET-010), as for `Islands`. The map's 19 statics name three shapes
 /// (`maps.world_5.statics`, from `script:base/data/missions/world_5.mis:282-529`: `ironbridge`, `pipe1`, `reserv`, scaled 1
 /// to 4); the derived terrain keeps all 65 536 heights of `world_5.ter`, and the replays name `"mapId":"world_5"`.
-/// Skipped where the original files are not extracted under `work/assets`.
+/// `#[ignore]`d (T-265); it fails, not passes, where the original files are not extracted under `work/assets`.
 fn world_5_derives_and_its_replays_validate() {
     check_map_derives_and_validates(
         "world_5",
@@ -755,10 +756,11 @@ fn world_5_derives_and_its_replays_validate() {
 }
 
 #[test]
+#[ignore = "reads work/assets (world_4 original files) and records 4000 ticks on native and wasm peers; run with --ignored where the originals are extracted"]
 /// T-234: the validator's documents for `world_4` (INV-NET-010), as for `Islands`. The map's 12 statics name one shape
 /// (`maps.world_4.statics`, from `script:base/data/missions/world_4.mis:370-514`: `ironbridge`, scaled up to `1 2 1.5`);
-/// the derived terrain keeps all 65 536 heights of `world_4.ter`, and the replays name `"mapId":"world_4"`. Skipped where
-/// the original files are not extracted under `work/assets`.
+/// the derived terrain keeps all 65 536 heights of `world_4.ter`, and the replays name `"mapId":"world_4"`. `#[ignore]`d
+/// (T-265); it fails where the original files are not extracted under `work/assets`.
 fn world_4_derives_and_its_replays_validate() {
     check_map_derives_and_validates("world_4", "world_4.ter", &["scene/ironbridge.dts"]);
 }

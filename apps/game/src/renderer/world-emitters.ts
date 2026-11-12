@@ -118,12 +118,19 @@ type MadeEffect = Exclude<ReturnType<MovieWasm['createParticles']>, Error>;
 
 /** One drawn node. */
 type Placed = {
-  /** The emitter's box in Torque axes: the origin and the emission point (`updateBBox`). */
+  /**
+   * The emitter's object box in Torque axes (`mObjBox`): the bounds of its live particles at the last emission that added
+   * one (Botzin `bin:0x508280`, called at the end of `emitParticles`, `bin:0x50b493`), refreshed from the module each frame.
+   * Stock 1.4 grows it by the emission point instead; the binary rebuilds it from the particles.
+   */
   readonly box: { readonly max: Vector3; readonly min: Vector3 };
   readonly layer: ParticleLayer;
   readonly node: WorldEmitterNode;
   /** The same box in scene axes, for the frustum. */
   readonly sceneBox: Box3;
+  /** Where the module keeps this node's box. */
+  readonly slot: number;
+  readonly slots: ReturnType<MadeEffect['slots']>;
   readonly useInverseAlpha: boolean;
 };
 
@@ -219,11 +226,7 @@ export const loadWorldEmitters = async ({
         slots: 1,
         useInverseAlpha: block.useInverseAlpha
       });
-      const [px, py, pz] = node.point;
-      const box = {
-        max: new Vector3(Math.max(0, px), Math.max(0, py), Math.max(0, pz)),
-        min: new Vector3(Math.min(0, px), Math.min(0, py), Math.min(0, pz))
-      };
+      const box = { max: new Vector3(), min: new Vector3() };
 
       layer.mesh.visible = false;
       group.add(layer.mesh);
@@ -232,6 +235,8 @@ export const loadWorldEmitters = async ({
         layer,
         node,
         sceneBox: new Box3(),
+        slot,
+        slots,
         useInverseAlpha: block.useInverseAlpha
       });
     }
@@ -308,7 +313,12 @@ export const loadWorldEmitters = async ({
     drawnMeshes = 0;
     for (const placed of placedAll) {
       const count = placed.layer.upload();
-      const { box, layer, sceneBox } = placed;
+      const { box, layer, sceneBox, slot, slots } = placed;
+      const bounds = slots.bounds(slot);
+
+      // The module's box: the live particles' bounds at the last emission (`bin:0x508280`).
+      box.min.set(bounds[0] ?? 0, bounds[1] ?? 0, bounds[2] ?? 0);
+      box.max.set(bounds[3] ?? 0, bounds[4] ?? 0, bounds[5] ?? 0);
 
       // Torque `(x, y, z)` is the scene's `(x, z, -y)`.
       sceneBox.min.set(box.min.x, box.min.z, -box.max.y);

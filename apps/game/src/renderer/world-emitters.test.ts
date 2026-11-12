@@ -99,6 +99,19 @@ const run = (
 };
 
 const WIND = [0, 0, 0] as const;
+/**
+ * The swamp's nodes lie at x -88..121, y -438..-243, z -92..-77, and each one's box is the bounds of its smoke (Botzin
+ * `bin:0x508280`): 100 m above the node (`ejectionOffset 100`), so z 8 to 23 two seconds in. An eye 300 above looks down on
+ * all of them from the south; the other looks along -y from 20 under the water (surface 40.33).
+ */
+const SWAMP_ABOVE = [
+  [16, -100, 300],
+  [16, -340, 0]
+] as const;
+const SWAMP_BELOW = [
+  [16, -100, -20],
+  [16, -340, -20]
+] as const;
 
 describe.skipIf(!present)('the swamp emitters over the real module', () => {
   test('four nodes, four draws, each holding what its datablock makes', async () => {
@@ -127,9 +140,9 @@ describe.skipIf(!present)('the swamp emitters over the real module', () => {
     const emitters = await load({ map: 'swamp', waters: SWAMP_WATER });
 
     run(emitters, 2);
-    // The eye at z 120 over the water at 40.33: the reference point (the box [min(0, p), max(0, p)] around the origin and the
-    // node, z -91.6 to 0) is below the surface.
-    const above = cameraAt([60, -300, 120], [60, -350, -80]);
+    // The eye at z 300 over the water at 40.33: the reference point (the box of the smoke, z 8 to 23 after 2 s) is below the
+    // surface.
+    const above = cameraAt(...SWAMP_ABOVE);
 
     emitters.render({ camera: above, wind: WIND });
 
@@ -141,7 +154,7 @@ describe.skipIf(!present)('the swamp emitters over the real module', () => {
     ).toBe(true);
 
     // The eye under the surface looking down: the BSP draws the back side (below) after the water image.
-    const below = cameraAt([60, -300, -20], [60, -350, -80]);
+    const below = cameraAt(...SWAMP_BELOW);
 
     emitters.render({ camera: below, wind: WIND });
 
@@ -162,18 +175,12 @@ describe.skipIf(!present)('the swamp emitters over the real module', () => {
     });
 
     run(emitters, 2);
-    emitters.render({
-      camera: cameraAt([60, -300, 120], [60, -350, -80]),
-      wind: WIND
-    });
+    emitters.render({ camera: cameraAt(...SWAMP_ABOVE), wind: WIND });
     expect(emitters.additiveAlive()).toBe(false);
     expect(
       emitters.group.children.every((mesh) => mesh.layers.isEnabled(0))
     ).toBe(true);
-    emitters.render({
-      camera: cameraAt([60, -300, -20], [60, -350, -80]),
-      wind: WIND
-    });
+    emitters.render({ camera: cameraAt(...SWAMP_BELOW), wind: WIND });
     expect(emitters.additiveAlive()).toBe(true);
     expect(
       emitters.group.children
@@ -297,9 +304,10 @@ describe.skipIf(!present)('world_4: two lava blocks (T-251)', () => {
       ]
     });
 
-    run(emitters, 12);
-    // `renderNode` `bin:0x5dfc60`: the root's back side, Magma_1, then its front side (the eye is in front of Magma_2's plane
-    // too: its back side, Magma_2, its front side). The volcano node (box z up to 259.195) is in Magma_2's back side.
+    // 0.5 s in: the node's first smoke is at z 259.2 to 260.6, inside the box `bin:0x508280` builds from it, below Magma_2's
+    // surface (261.504). `renderNode` `bin:0x5dfc60`: the root's back side, Magma_1, then its front side (the eye is in front
+    // of Magma_2's plane too: its back side, Magma_2, its front side). The smoke's box is in Magma_2's back side: between.
+    run(emitters, 0.5);
     emitters.render({ camera: volcanoAt(300), wind: WIND });
     expect([first.renderOrder, second.renderOrder]).toEqual([0, 2]);
 
@@ -308,6 +316,15 @@ describe.skipIf(!present)('world_4: two lava blocks (T-251)', () => {
       .map((child) => child.renderOrder);
 
     expect(orders).toContain(1);
+    // 12 s in: the plume reaches past 261.504 (the box top is the highest particle), so its reference point for an eye at 300
+    // is above Magma_2 too and it is drawn after both blocks.
+    run(emitters, 11.5);
+    emitters.render({ camera: volcanoAt(300), wind: WIND });
+    expect(
+      emitters.group.children
+        .filter((child) => child.visible)
+        .map((child) => child.renderOrder)
+    ).toContain(5);
     // Eye between the blocks: Magma_1, Magma_2, then the volcano node.
     emitters.render({ camera: volcanoAt(220), wind: WIND });
     expect([first.renderOrder, second.renderOrder]).toEqual([0, 2]);
@@ -319,6 +336,34 @@ describe.skipIf(!present)('world_4: two lava blocks (T-251)', () => {
     // Eye below the big block: Magma_2 first.
     emitters.render({ camera: volcanoAt(150), wind: WIND });
     expect([first.renderOrder, second.renderOrder]).toEqual([2, 0]);
+    emitters.dispose();
+  });
+
+  test('the plume is in view from the crater rim although its emission point is below the view (T-261)', async () => {
+    const emitters = await load({
+      map: 'world_4',
+      waters: [
+        { area: 2048 * 2048, drawable: { renderOrder: 0 }, surfaceZ: 192 },
+        { area: 128 * 128, drawable: { renderOrder: 0 }, surfaceZ: 261.504 }
+      ]
+    });
+
+    run(emitters, 12);
+    // `work/t-229/world_4/frames/cameras.md` crater-rim: the eye 32 above the node, 31 m from it, looking along +x with a
+    // vertical half angle of 37 degrees (4:3): the point of emission (the old box's top) is out of view, the smoke that has
+    // risen over seven seconds is not. The original draws the plume there (`crater-rim.png`).
+    const camera = new PerspectiveCamera(73.74, 4 / 3, 0.1, 5000);
+
+    camera.position.set(11.5394, 291.5314, 252.1986);
+    camera.lookAt(12.5394, 291.5314, 252.1986);
+    camera.updateMatrixWorld(true);
+    camera.updateProjectionMatrix();
+    emitters.render({ camera, wind: WIND });
+    expect(
+      emitters.group.children.some(
+        (child) => child.visible && child.name.includes('volcano_smoke')
+      )
+    ).toBe(true);
     emitters.dispose();
   });
 });

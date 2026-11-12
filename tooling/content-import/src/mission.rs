@@ -497,6 +497,15 @@ fn interiors(
     Ok(placed)
 }
 
+/// The content field a `.mis` key becomes: the same name with a lower-case first letter (`AllowOnTerrain` is
+/// `allowOnTerrain`), which is the schema's `camelCase`.
+fn camel(key: &str) -> String {
+    let mut chars = key.chars();
+    chars.next().map_or_else(String::new, |first| {
+        first.to_lowercase().chain(chars).collect()
+    })
+}
+
 /// One numeric field of a replicator, recorded under `at`.
 fn replicator_number(
     imp: &mut Importer<'_>,
@@ -505,7 +514,20 @@ fn replicator_number(
     key: &str,
 ) -> Result<Found<f64>, ImportError> {
     let found = block.number(key)?;
-    imp.record(&format!("{at}/{key}"), &found);
+    imp.record(&format!("{at}/{}", camel(key)), &found);
+    Ok(found)
+}
+
+/// One radius of a replicator (`InnerRadiusX` and so on) recorded under the content array element `field`.
+fn radius(
+    imp: &mut Importer<'_>,
+    at: &str,
+    block: &Block,
+    key: &str,
+    field: &str,
+) -> Result<Found<f64>, ImportError> {
+    let found = block.number(key)?;
+    imp.record(&format!("{at}/{field}"), &found);
     Ok(found)
 }
 
@@ -517,7 +539,7 @@ fn replicator_vec3(
     key: &str,
 ) -> Result<[f32; 3], ImportError> {
     let found = block.numbers(key, 3)?;
-    imp.record(&format!("{at}/{key}"), &found);
+    imp.record(&format!("{at}/{}", camel(key)), &found);
     vec3(&found)
 }
 
@@ -563,7 +585,10 @@ fn replicator(
         imp.record_line(&format!("{at}/name"), &block.path, block.line);
     }
     let file = block.text("shapeFile")?;
-    imp.record(&format!("{at}/shapeFile"), &file);
+    imp.record(&format!("{at}/shape"), &file);
+    // The two counts are derived from the objects above this block in the file, so they carry this block's line.
+    imp.record_line(&format!("{at}/staticsBefore"), &block.path, block.line);
+    imp.record_line(&format!("{at}/interiorsBefore"), &block.path, block.line);
     let shape = file
         .value
         .strip_prefix(SHAPES)
@@ -578,12 +603,18 @@ fn replicator(
     imp.record(&format!("{at}/rotation"), &rotation);
     let [rx, ry, rz, angle] = <[f64; 4]>::try_from(rotation.value.as_slice())
         .map_err(|_| ImportError::Inconsistent("rotation is not four numbers".to_owned()))?;
+    let inner = [
+        radius(imp, at, block, "InnerRadiusX", "innerRadius/0")?,
+        radius(imp, at, block, "InnerRadiusY", "innerRadius/1")?,
+    ];
+    let outer = [
+        radius(imp, at, block, "OuterRadiusX", "outerRadius/0")?,
+        radius(imp, at, block, "OuterRadiusY", "outerRadius/1")?,
+    ];
     let mut number = |key: &str| replicator_number(imp, at, block, key);
     let seed = number("Seed")?;
     let shape_count = number("ShapeCount")?;
     let shape_retries = number("ShapeRetries")?;
-    let inner = [number("InnerRadiusX")?, number("InnerRadiusY")?];
-    let outer = [number("OuterRadiusX")?, number("OuterRadiusY")?];
     let slope = number("AllowedTerrainSlope")?;
     let offset_z = number("OffsetZ")?;
     let mut on = |key: &str| number(key).map(|found| flag(found.value));
