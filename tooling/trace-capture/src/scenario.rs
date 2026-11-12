@@ -320,15 +320,14 @@ mod tests {
         assert!(error.to_string().contains("line 2"), "{error}");
     }
 
-    /// The T-005 scenario file parses (skipped when `work/` is absent, as the asset tests are).
+    /// The T-005 scenario file parses (`#[ignore]`d when `work/` is absent, as the asset tests are).
     #[test]
+    #[ignore = "reads work/t-005/scenario.txt (git-ignored)"]
     #[cfg(not(target_arch = "wasm32"))]
     fn t005_scenario_file_parses() {
         let path =
             std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../work/t-005/scenario.txt");
-        let Ok(text) = std::fs::read_to_string(path) else {
-            return;
-        };
+        let text = std::fs::read_to_string(path).unwrap();
         let scenario = Scenario::parse(&text).unwrap();
         assert!(scenario.events.active());
         assert_eq!(scenario.events.shots_before_dry_fire, 5);

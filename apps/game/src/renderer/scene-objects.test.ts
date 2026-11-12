@@ -183,7 +183,8 @@ const fakeModel = (probe: readonly number[]) => {
 };
 
 describe.skipIf(!present)('world_1.mis objects against the port scene', () => {
-  const mission = missionObjects(readFileSync(MISSION, 'utf8'));
+  // Bun runs a skipped describe's body too, so the read waits for the data to be there.
+  const mission = present ? missionObjects(readFileSync(MISSION, 'utf8')) : [];
   const probe = [1.5, -2.25, 3.75] as const;
 
   test('the mission places the 17 classes the coverage table knows, and nothing else', () => {
@@ -394,19 +395,18 @@ describe.skipIf(!present)('world_1.mis objects against the port scene', () => {
     objects.dispose();
   });
 
-  test('the scene objects the original draws and the converted assets for them are in the pack', () => {
-    if (!existsSync(CONVERTED)) {
-      return;
+  test.skipIf(!existsSync(CONVERTED))(
+    'the scene objects the original draws and the converted assets for them are in the pack',
+    () => {
+      for (const file of [
+        'shapes/scene/dirigible.ktx2.glb',
+        'shapes/scene/outdoor.ktx2.glb',
+        'movies/dirigible2.json'
+      ]) {
+        expect([file, existsSync(join(CONVERTED, file))]).toEqual([file, true]);
+      }
     }
-
-    for (const file of [
-      'shapes/scene/dirigible.ktx2.glb',
-      'shapes/scene/outdoor.ktx2.glb',
-      'movies/dirigible2.json'
-    ]) {
-      expect([file, existsSync(join(CONVERTED, file))]).toEqual([file, true]);
-    }
-  });
+  );
 });
 
 describe('movie poses in scene axes', () => {

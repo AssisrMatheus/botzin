@@ -140,38 +140,40 @@ describe('the map data', () => {
     }
   });
 
-  test('the mission lines are the ones the pack holds', () => {
-    const missions = join(SCRIPTS, 'data/missions');
+  test.skipIf(!existsSync(join(SCRIPTS, 'data/missions/swamp.mis')))(
+    'the mission lines are the ones the pack holds',
+    () => {
+      const missions = join(SCRIPTS, 'data/missions');
 
-    if (!existsSync(join(missions, 'swamp.mis'))) return;
-    for (const [map, line] of [
-      ['swamp', 1430],
-      ['deadcolony', 577]
-    ] as const) {
-      const lines = readFileSync(join(missions, `${map}.mis`), 'utf8').split(
-        '\n'
-      );
-      const from = lines.findIndex((text) =>
-        text.includes('new Lightning(LightBoltz)')
-      );
+      for (const [map, line] of [
+        ['swamp', 1430],
+        ['deadcolony', 577]
+      ] as const) {
+        const lines = readFileSync(join(missions, `${map}.mis`), 'utf8').split(
+          '\n'
+        );
+        const from = lines.findIndex((text) =>
+          text.includes('new Lightning(LightBoltz)')
+        );
 
-      expect(from).toBeGreaterThan(0);
-      const block = lines.slice(from, from + 15).join('\n');
-      const rule = ruleOf(map);
+        expect(from).toBeGreaterThan(0);
+        const block = lines.slice(from, from + 15).join('\n');
+        const rule = ruleOf(map);
 
-      expect(block).toContain(
-        `strikesPerMinute = "${String(rule.strikesPerMinute)}"`
-      );
-      expect(block).toContain(`strikeWidth = "${String(rule.strikeWidth)}"`);
-      expect(block).toContain(`strikeRadius = "${String(rule.strikeRadius)}"`);
-      expect(block).toContain(`scale = "${rule.scale.join(' ')}"`);
-      expect(line).toBeGreaterThan(500);
+        expect(block).toContain(
+          `strikesPerMinute = "${String(rule.strikesPerMinute)}"`
+        );
+        expect(block).toContain(`strikeWidth = "${String(rule.strikeWidth)}"`);
+        expect(block).toContain(
+          `strikeRadius = "${String(rule.strikeRadius)}"`
+        );
+        expect(block).toContain(`scale = "${rule.scale.join(' ')}"`);
+        expect(line).toBeGreaterThan(500);
+      }
     }
-  });
+  );
 
   test('the datablock names four thunder sounds the audio table plays', () => {
-    const datablocks = join(SCRIPTS, 'server/environment.cs');
-
     for (const name of ruleOf('swamp').thunderSounds) {
       expect(name in PROFILES).toBe(true);
     }
@@ -183,13 +185,18 @@ describe('the map data', () => {
       referenceDistance: 500,
       volume: 1
     });
-    if (!existsSync(datablocks)) return;
-    const text = readFileSync(datablocks, 'utf8');
-
-    expect(text).toContain('referenceDistance = "500"');
-    expect(text).toContain('maxDistance = "8000"');
-    expect(text).toContain('thunderSounds["3"] = ThunderCrash4Sound');
   });
+
+  test.skipIf(!existsSync(join(SCRIPTS, 'server/environment.cs')))(
+    'the thunder datablock text carries the values the table copies',
+    () => {
+      const text = readFileSync(join(SCRIPTS, 'server/environment.cs'), 'utf8');
+
+      expect(text).toContain('referenceDistance = "500"');
+      expect(text).toContain('maxDistance = "8000"');
+      expect(text).toContain('thunderSounds["3"] = ThunderCrash4Sound');
+    }
+  );
 });
 
 describe('the parameter block', () => {

@@ -8,7 +8,7 @@ import {
 } from '@gltf-transform/extensions';
 import { validateBytes } from 'gltf-validator';
 import { existsSync, readFileSync } from 'node:fs';
-import { dirname, extname, join } from 'node:path';
+import { basename, dirname, extname, join } from 'node:path';
 
 import { checkFacing } from './facing.ts';
 import { shownPath } from './paths.ts';
@@ -36,12 +36,17 @@ const isNumber = (value: unknown): value is number =>
 /**
  * The oracle for T-011: every DTS under `inputRoot` has a `.glb` under `outputRoot` that the Khronos validator
  * accepts with 0 errors, whose node, mesh and sequence-duration figures equal what `@botzin/asset-headers` reads
- * from the source files.
+ * from the source files. With `only` (base names of `.dts` and `.dsq` files), just those files are checked (T-240).
  */
 export const verifyConversions = async (
   inputRoot: string,
-  outputRoot: string
+  outputRoot: string,
+  only: readonly string[] = []
 ) => {
+  const wanted = new Set(only.map((name) => name.toLowerCase()));
+  /** With `only`, a file is checked when its base name is listed; without it, every file is (T-011, T-240). */
+  const listed = (path: string) =>
+    wanted.size === 0 || wanted.has(basename(path).toLowerCase());
   const io = new NodeIO().registerExtensions([
     EXTTextureAVIF,
     EXTTextureWebP,
@@ -49,10 +54,10 @@ export const verifyConversions = async (
   ]);
   const files = listFiles(inputRoot);
   const dtsFiles = files.filter(
-    (path) => extname(path).toLowerCase() === '.dts'
+    (path) => extname(path).toLowerCase() === '.dts' && listed(path)
   );
   const dsqFiles = files.filter(
-    (path) => extname(path).toLowerCase() === '.dsq'
+    (path) => extname(path).toLowerCase() === '.dsq' && listed(path)
   );
   const failures: Failure[] = [];
   const appliedDsq = new Set<string>();

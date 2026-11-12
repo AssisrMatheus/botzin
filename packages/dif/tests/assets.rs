@@ -1,8 +1,9 @@
 //! T-012 oracle, parser half: every `.dif` under `work/assets/` parses to its last byte (`parse` fails on an unread
 //! byte) and every surface of every detail level resolves to a polygon whose indices lie inside their tables.
 //!
-//! The files are original data under `work/assets/` (git-ignored, INV-ORIGINALS-001); when the directory is absent
-//! each test says it skipped and passes, so a clean checkout stays green. Run with `--nocapture` to read the report.
+//! The files are original data under `work/assets/` (git-ignored, INV-ORIGINALS-001), so both tests are `#[ignore]`d in a
+//! clean checkout and fail, not pass, when forced without the data (T-255). Run them with
+//! `cargo test -p botzin-dif --test assets -- --ignored --nocapture` to read the report.
 #![cfg(not(target_arch = "wasm32"))]
 
 use std::fs;
@@ -59,12 +60,9 @@ fn dif_files(dir: &Path) -> Check<Vec<PathBuf>> {
 
 /// All seven files parse to the last byte and every surface resolves.
 #[test]
+#[ignore = "reads the original DIF files from work/assets (git-ignored)"]
 fn all_seven_files_parse_to_the_last_byte() -> Check<()> {
     let dir = interiors_dir();
-    if !dir.is_dir() {
-        report("SKIP: work/assets/data/interiors is absent");
-        return Ok(());
-    }
     let files = dif_files(&dir)?;
     ensure(files.len() == 7, "the game ships seven DIF files")?;
     for path in &files {
@@ -111,15 +109,10 @@ fn all_seven_files_parse_to_the_last_byte() -> Check<()> {
 
 /// A truncated real file fails (the parser does not guess), and a file with a byte appended is refused.
 #[test]
+#[ignore = "reads the original DIF files from work/assets (git-ignored)"]
 fn damaged_real_files_fail() -> Check<()> {
     let dir = interiors_dir();
-    if !dir.is_dir() {
-        report("SKIP: work/assets/data/interiors is absent");
-        return Ok(());
-    }
-    let Some(path) = dif_files(&dir)?.into_iter().next() else {
-        return Ok(());
-    };
+    let path = dif_files(&dir)?.into_iter().next().ok_or("no DIF file")?;
     let mut bytes = fs::read(&path)?;
     let mut longer = bytes.clone();
     longer.push(0);

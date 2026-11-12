@@ -1,4 +1,5 @@
 import { describe, expect, test } from 'bun:test';
+import { existsSync } from 'node:fs';
 
 import {
   bodySequenceName,
@@ -9,6 +10,12 @@ import {
   TICK_SECONDS,
   transitionSeconds
 } from './body-animation.ts';
+
+/** The converted Bot01 shape under `work/` (git-ignored); the test that reads it is skipped, visibly, without it. */
+const PLAYER_GLB = new URL(
+  '../../../../work/converted/data/shapes/player/bot01/player.glb',
+  import.meta.url
+).pathname;
 
 describe('the snapshot body sequence selects the Bot01 clip (T-149)', () => {
   test('the index is the constructor order of player.cs:2-28', () => {
@@ -45,34 +52,24 @@ describe('the snapshot body sequence selects the Bot01 clip (T-149)', () => {
     ]);
   });
 
-  test('every clip name exists in the converted Bot01 shape', async () => {
-    const bytes = new Uint8Array(
-      await Bun.file(
-        new URL(
-          '../../../../work/converted/data/shapes/player/bot01/player.glb',
-          import.meta.url
-        ).pathname
-      )
-        .arrayBuffer()
-        .catch(() => new ArrayBuffer(0))
-    );
+  test.skipIf(!existsSync(PLAYER_GLB))(
+    'every clip name exists in the converted Bot01 shape',
+    async () => {
+      const bytes = new Uint8Array(await Bun.file(PLAYER_GLB).arrayBuffer());
 
-    if (bytes.length === 0) {
-      return;
+      const view = new DataView(bytes.buffer);
+      const json = JSON.parse(
+        new TextDecoder().decode(
+          bytes.subarray(20, 20 + view.getUint32(12, true))
+        )
+      ) as { animations: { name: string }[] };
+      const names = new Set(json.animations.map(({ name }) => name));
+
+      for (const name of BOT01_SEQUENCES) {
+        expect(names.has(name)).toBe(true);
+      }
     }
-
-    const view = new DataView(bytes.buffer);
-    const json = JSON.parse(
-      new TextDecoder().decode(
-        bytes.subarray(20, 20 + view.getUint32(12, true))
-      )
-    ) as { animations: { name: string }[] };
-    const names = new Set(json.animations.map(({ name }) => name));
-
-    for (const name of BOT01_SEQUENCES) {
-      expect(names.has(name)).toBe(true);
-    }
-  });
+  );
 });
 
 describe('where inside its clip the body thread is drawn (T-149)', () => {

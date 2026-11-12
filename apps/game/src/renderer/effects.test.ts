@@ -251,37 +251,37 @@ describe.skipIf(!scriptsPresent)('the datablocks the effects use', () => {
     }
   });
 
-  test('the movie runs enableEmitter and PlayAudio at the ticks the constants name', () => {
-    const file = join(CONVERTED, 'movies/dirigible2.json');
+  test.skipIf(!existsSync(join(CONVERTED, 'movies/dirigible2.json')))(
+    'the movie runs enableEmitter and PlayAudio at the ticks the constants name',
+    () => {
+      const file = join(CONVERTED, 'movies/dirigible2.json');
 
-    if (!existsSync(file)) {
-      return;
-    }
+      const movie = JSON.parse(readFileSync(file, 'utf8')) as {
+        actors: {
+          keys: { kind: string; script?: string; tick: number }[];
+          slot: number;
+        }[];
+      };
+      const scripts = (
+        movie.actors.find((actor) => actor.slot === WORLD_1_MOVIE.actor.id)
+          ?.keys ?? []
+      ).filter((key) => key.kind === 'script');
 
-    const movie = JSON.parse(readFileSync(file, 'utf8')) as {
-      actors: {
-        keys: { kind: string; script?: string; tick: number }[];
-        slot: number;
-      }[];
-    };
-    const scripts = (
-      movie.actors.find((actor) => actor.slot === WORLD_1_MOVIE.actor.id)
-        ?.keys ?? []
-    ).filter((key) => key.kind === 'script');
-
-    for (const [slot, tick] of DIRIGIBLE_EMITTER_ENABLE_TICKS.entries()) {
+      for (const [slot, tick] of DIRIGIBLE_EMITTER_ENABLE_TICKS.entries()) {
+        expect(
+          scripts.find(
+            (key) =>
+              key.script === `$ThisActor.enableEmitter(${String(slot)},true);`
+          )?.tick
+        ).toBe(tick);
+      }
       expect(
-        scripts.find(
-          (key) =>
-            key.script === `$ThisActor.enableEmitter(${String(slot)},true);`
+        scripts.find((key) =>
+          key.script?.includes('PlayAudio(0,SFX_Dirigible)')
         )?.tick
-      ).toBe(tick);
+      ).toBe(4);
     }
-    expect(
-      scripts.find((key) => key.script?.includes('PlayAudio(0,SFX_Dirigible)'))
-        ?.tick
-    ).toBe(4);
-  });
+  );
 });
 
 describe('the engine node in the world', () => {
@@ -318,54 +318,53 @@ describe('the engine node in the world', () => {
     expect(out.axis[1]).toBeCloseTo(0, 6);
   });
 
-  test('the converter axis map gives the dirigible nodes their Torque place and a Y axis pointing up', () => {
-    const file = join(CONVERTED, 'shapes/scene/dirigible.glb');
+  test.skipIf(!existsSync(join(CONVERTED, 'shapes/scene/dirigible.glb')))(
+    'the converter axis map gives the dirigible nodes their Torque place and a Y axis pointing up',
+    () => {
+      const file = join(CONVERTED, 'shapes/scene/dirigible.glb');
 
-    if (!existsSync(file)) {
-      return;
-    }
+      // Read the node transforms straight from the glTF JSON chunk, independently of the loader.
+      const bytes = readFileSync(file);
+      const length = bytes.readUInt32LE(12);
+      const json = JSON.parse(
+        bytes.subarray(20, 20 + length).toString('utf8')
+      ) as {
+        nodes: {
+          name: string;
+          rotation?: number[];
+          translation?: number[];
+        }[];
+      };
+      const model = new Object3D();
 
-    // Read the node transforms straight from the glTF JSON chunk, independently of the loader.
-    const bytes = readFileSync(file);
-    const length = bytes.readUInt32LE(12);
-    const json = JSON.parse(
-      bytes.subarray(20, 20 + length).toString('utf8')
-    ) as {
-      nodes: {
-        name: string;
-        rotation?: number[];
-        translation?: number[];
-      }[];
-    };
-    const model = new Object3D();
+      for (const entry of json.nodes) {
+        if (!DIRIGIBLE_EMITTER_NODES.some((name) => name === entry.name)) {
+          continue;
+        }
 
-    for (const entry of json.nodes) {
-      if (!DIRIGIBLE_EMITTER_NODES.some((name) => name === entry.name)) {
-        continue;
+        const node = new Object3D();
+
+        node.name = entry.name;
+        node.position.set(...(entry.translation as [number, number, number]));
+        node.quaternion.set(
+          ...(entry.rotation as [number, number, number, number])
+        );
+        model.add(node);
       }
 
-      const node = new Object3D();
+      const right = torqueNode(model, 'right_engine');
 
-      node.name = entry.name;
-      node.position.set(...(entry.translation as [number, number, number]));
-      node.quaternion.set(
-        ...(entry.rotation as [number, number, number, number])
-      );
-      model.add(node);
+      // `right_engine` is at glTF (9.3158, -4.2019, 21.6): Torque (-x, z, y) maps back to (-9.3158, 21.6, -4.2019).
+      expect(right?.position[0]).toBeCloseTo(-9.31579, 4);
+      expect(right?.position[1]).toBeCloseTo(21.6, 3);
+      expect(right?.position[2]).toBeCloseTo(-4.20195, 4);
+      // The node's rotation is a half turn about (0, 1, 1)/sqrt2, which carries +Y onto +Z.
+      expect(right?.rotation[1]).toBeCloseTo(0, 5);
+      expect(right?.rotation[4]).toBeCloseTo(0, 5);
+      expect(right?.rotation[7]).toBeCloseTo(1, 5);
+      expect(torqueNode(model, 'missing')).toBeNull();
     }
-
-    const right = torqueNode(model, 'right_engine');
-
-    // `right_engine` is at glTF (9.3158, -4.2019, 21.6): Torque (-x, z, y) maps back to (-9.3158, 21.6, -4.2019).
-    expect(right?.position[0]).toBeCloseTo(-9.31579, 4);
-    expect(right?.position[1]).toBeCloseTo(21.6, 3);
-    expect(right?.position[2]).toBeCloseTo(-4.20195, 4);
-    // The node's rotation is a half turn about (0, 1, 1)/sqrt2, which carries +Y onto +Z.
-    expect(right?.rotation[1]).toBeCloseTo(0, 5);
-    expect(right?.rotation[4]).toBeCloseTo(0, 5);
-    expect(right?.rotation[7]).toBeCloseTo(1, 5);
-    expect(torqueNode(model, 'missing')).toBeNull();
-  });
+  );
 });
 
 describe.skipIf(!assetsPresent)('the Rust rules through WebAssembly', () => {

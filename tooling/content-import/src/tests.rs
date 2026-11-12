@@ -1,8 +1,9 @@
 //! Oracle tests for T-046: the importer's output equals the committed fixture, every value has a recorded
 //! origin, and a broken or missing source fails the import instead of yielding a default.
 //!
-//! The sources live under `work/` (git-ignored, INV-ORIGINALS-001), so the tests that read them skip with a
-//! warning on a machine without them, unless `BOTZIN_REQUIRE_SOURCES` is set.
+//! The sources live under `work/` (git-ignored, INV-ORIGINALS-001), so the tests that read them are `#[ignore]`d in a
+//! clean checkout and fail, not pass, when forced without them (T-255):
+//! `cargo test -p botzin-content-import -- --ignored`.
 
 use botzin_game_schema::content::ContentPack;
 use botzin_game_schema::validate::validate_content;
@@ -23,34 +24,21 @@ mod native {
     use super::FIXTURE;
     use crate::{Sources, diff, import};
 
-    /// The decompiled scripts and the executable, or `None` (with a warning) when `work/` is not populated.
-    fn sources() -> Option<Sources> {
+    /// The decompiled scripts and the executable; the `#[ignore]`d tests that call it fail when `work/` is not populated.
+    fn sources() -> Sources {
         let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
-        let loaded = Sources::load(
+        Sources::load(
             &root.join("work/scripts/decompiled"),
             &root.join("work/unpacked/botzin.patch.exe"),
-        );
-        match loaded {
-            Ok(sources) => Some(sources),
-            Err(error) => {
-                assert!(
-                    std::env::var_os("BOTZIN_REQUIRE_SOURCES").is_none(),
-                    "BOTZIN_REQUIRE_SOURCES is set but the sources are not loadable: {error}"
-                );
-                botzin_log::logger::warn(
-                    "content-import",
-                    "skipping: sources not available",
-                    &[error.to_string().as_str().into()],
-                );
-                None
-            }
-        }
+        )
+        .unwrap_or_else(|error| panic!("the sources are not loadable: {error}"))
     }
 
     /// T-046 oracle: the importer's output equals the committed fixture and validates.
     #[test]
+    #[ignore = "reads the decompiled scripts and the unpacked executable from work/ (git-ignored)"]
     fn generated_content_equals_the_committed_fixture() {
-        let Some(sources) = sources() else { return };
+        let sources = sources();
         let imported = import(&sources).unwrap();
         assert_eq!(validate_content(&imported.content), Ok(()));
         let differences = diff::against_fixture(&imported.content, FIXTURE).unwrap();
@@ -63,8 +51,9 @@ mod native {
 
     /// Every non-default leaf of the generated content has a recorded origin: nothing is typed in.
     #[test]
+    #[ignore = "reads the decompiled scripts and the unpacked executable from work/ (git-ignored)"]
     fn every_value_has_an_origin() {
-        let Some(sources) = sources() else { return };
+        let sources = sources();
         let imported = import(&sources).unwrap();
         let json: Value =
             serde_json::from_str(&serde_json::to_string(&imported.content).unwrap()).unwrap();
@@ -116,8 +105,9 @@ mod native {
 
     /// A source that loses the code around a value makes the import fail, never fall back to a default.
     #[test]
+    #[ignore = "reads the decompiled scripts and the unpacked executable from work/ (git-ignored)"]
     fn a_missing_anchor_fails_the_import() {
-        let Some(sources) = sources() else { return };
+        let sources = sources();
         for (path, anchor) in [
             ("base/server/game.cs", "%dmgClient.incScore("),
             ("base/server/player.cs", "datablock PlayerData(Bot01Shape"),
@@ -142,8 +132,9 @@ mod native {
 
     /// T-224: the maps are the `MissionList` entries with a terrain, and `world_2` is refused naming T-239.
     #[test]
+    #[ignore = "reads the decompiled scripts and the unpacked executable from work/ (git-ignored)"]
     fn every_mission_list_stem_is_imported_but_world_2() {
-        let Some(sources) = sources() else { return };
+        let sources = sources();
         let list = sources.text("base/missionList.cs").unwrap();
         let stems = crate::mission::stems(list).unwrap();
         assert_eq!(stems.len(), 10);
@@ -169,8 +160,9 @@ mod native {
     /// T-224: a mission with no `emptySquares` has no holes (`deadcolony`), and a `TerrainBlock` with no
     /// `detailTexture` has none in the content (`swamp`): no default is invented.
     #[test]
+    #[ignore = "reads the decompiled scripts and the unpacked executable from work/ (git-ignored)"]
     fn optional_terrain_fields_stay_absent() {
-        let Some(sources) = sources() else { return };
+        let sources = sources();
         let imported = import(&sources).unwrap();
         let content = &imported.content;
         assert_eq!(
@@ -195,8 +187,9 @@ mod native {
 
     /// T-224: every datablock an object names is captured, with the chain it names in turn.
     #[test]
+    #[ignore = "reads the decompiled scripts and the unpacked executable from work/ (git-ignored)"]
     fn particle_actor_lightning_and_shape_datablocks_are_captured() {
-        let Some(sources) = sources() else { return };
+        let sources = sources();
         let imported = import(&sources).unwrap();
         let datablocks = |map: &str| -> Vec<(String, String)> {
             imported.content.environments[map]
@@ -224,8 +217,9 @@ mod native {
 
     /// The 34 `TSStatic` shapes of `world_1` are imported, in file order, with the five unnamed ones kept.
     #[test]
+    #[ignore = "reads the decompiled scripts and the unpacked executable from work/ (git-ignored)"]
     fn world_1_has_its_34_statics() {
-        let Some(sources) = sources() else { return };
+        let sources = sources();
         let imported = import(&sources).unwrap();
         let map = &imported.content.maps["world_1"];
         assert_eq!(map.statics.len(), 34);

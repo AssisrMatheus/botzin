@@ -115,7 +115,7 @@ describe('swampSmoke and swampSmokeEmitter (chimneyfire.cs:101-135)', () => {
   });
 });
 
-describe('every value equals the script', () => {
+describe.skipIf(!scriptPresent)('every value equals the script', () => {
   const blockNames = [
     ['VolcanoSmokeEmitter', 'world_4'],
     ['MagmaSmokeEmitter', 'world_4'],
@@ -125,8 +125,6 @@ describe('every value equals the script', () => {
   ] as const;
 
   test.each(blockNames)('%s', (name, map) => {
-    if (!scriptPresent) return;
-
     const block = emittersOf(map).blocks.find((found) => found.name === name);
 
     expect(block).toBeDefined();

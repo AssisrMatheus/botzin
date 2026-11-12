@@ -399,7 +399,7 @@ mod tests {
 #[cfg(test)]
 #[cfg(not(target_arch = "wasm32"))]
 mod native_tests {
-    //! Reads the real `Arial_14.gft` when `work/` is present (T-115 oracle item 2).
+    //! Reads the real `Arial_14.gft` from `work/` (T-115 oracle item 2); `#[ignore]`d where `work/` is absent (T-255).
 
     use std::path::PathBuf;
 
@@ -407,12 +407,11 @@ mod native_tests {
 
     /// `Player (1)` advances 47 px and the capital `P` is 8 rows tall (T-109's measurements).
     #[test]
+    #[ignore = "reads the original Arial_14.gft from work/assets (git-ignored)"]
     fn arial_14_matches_t109() {
         let path = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
             .join("../../work/assets/client/ui/cache/Arial_14.gft");
-        let Ok(bytes) = std::fs::read(path) else {
-            return;
-        };
+        let bytes = std::fs::read(path).expect("work/assets Arial_14.gft is readable");
         let font = parse(&bytes).expect("Arial_14.gft parses");
         assert_eq!(font.string_width("Player (1)"), 47);
         assert_eq!(font.glyph(b'P').map(|g| g.height), Some(8));

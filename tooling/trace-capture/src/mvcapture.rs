@@ -568,14 +568,12 @@ mod tests {
         assert_eq!(resolve("other", &[10]), None);
     }
 
-    /// The T-082 action files parse (skipped when `work/` is absent).
+    /// The T-082 action files parse (`#[ignore]`d when `work/` is absent).
     #[test]
+    #[ignore = "reads work/t-082/actions (git-ignored)"]
     #[cfg(not(target_arch = "wasm32"))]
     fn t082_action_files_parse() {
         let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../work/t-082/actions");
-        if !dir.is_dir() {
-            return;
-        }
         for number in 1..=10 {
             let text = std::fs::read_to_string(dir.join(format!("action-{number}.txt"))).unwrap();
             let action = parse_action(&text, false).unwrap();

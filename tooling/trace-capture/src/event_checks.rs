@@ -2794,15 +2794,14 @@ mod tests {
         assert!(script_state_names("nothing\n").is_err());
     }
 
-    /// The original's `SingleCannon` script has the 11 names the model uses (skipped when `work/` is absent).
+    /// The original's `SingleCannon` script has the 11 names the model uses (`#[ignore]`d when `work/` is absent).
     #[test]
+    #[ignore = "reads the decompiled singlecannon.cs from work/scripts (git-ignored)"]
     #[cfg(not(target_arch = "wasm32"))]
     fn original_script_names() {
         let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
             .join("../../work/scripts/decompiled/base/server/weapons/singlecannon.cs");
-        let Ok(text) = std::fs::read_to_string(path) else {
-            return;
-        };
+        let text = std::fs::read_to_string(path).unwrap();
         assert_eq!(script_state_names(&text).unwrap(), NAMES);
     }
 }

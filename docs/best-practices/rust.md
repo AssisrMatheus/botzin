@@ -71,6 +71,11 @@ listing the root Rust configs as inputs. Copy `packages/hello-wasm`.
 | `pnpm --filter @botzin/rust-gate start setup`    | Installs the pinned `cargo-deny`, `cargo-machete` and `wasm-bindgen-cli`                                                                                |
 | `pnpm --filter @botzin/rust-gate start negative` | Proves each gate fails on its fault (T-023 oracle)                                                                                                      |
 
+**Tests that read original data (T-255).** A test that needs a file under `work/` (a `.ter`, `.mis`, `.dts`, `.dif`,
+`.ml`, a decompiled script, a capture) is `#[ignore = "<what it reads>"]`, and it fails, with no early `return`, when the file
+is missing. So `cargo test` lists it as `ignored` and a clean checkout never shows an `ok` with nothing checked; on a host
+with `work/`, run `cargo test -- --ignored`. `BOTZIN_REQUIRE_SOURCES` no longer exists.
+
 First-time setup on any OS: install rustup (<https://rustup.rs>, user level), then run `rust-gate setup`. The
 pinned toolchain installs itself on the first cargo command. Windows needs the MSVC build tools and macOS the
 Xcode command-line tools, for `cargo install`.

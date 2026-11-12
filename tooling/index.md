@@ -72,14 +72,15 @@ Format notes and findings: [`docs/research/asset-formats.md`](../docs/research/a
 Runs on Windows, Linux and macOS (INV-PLATFORM-005): `node:path` only, output paths printed with `/`; `sharp` ships
 prebuilt binaries for all three.
 
-| Argument / option           | Default                   | Meaning                                                                                              |
-| --------------------------- | ------------------------- | ---------------------------------------------------------------------------------------------------- |
-| `convert <file.dts \| dir>` | n/a                       | Convert one DTS, or every DTS under a directory, mirroring the input layout under `--out`            |
-| `verify <dir>`              | n/a                       | Check every DTS under `<dir>` against its `.glb` in `--out`                                          |
-| `--out <dir>`               | `work/converted`          | Output root; refused unless inside `work/` (INV-ORIGINALS-002)                                       |
-| `--format <webp\|avif>`     | `webp`                    | Texture format; `avif` is written but the validator cannot check `EXT_texture_avif`                  |
-| `--scripts <dir>`           | `work/scripts/decompiled` | Scripts whose `TSShapeConstructor` blocks name the sequences; a missing directory skips the renaming |
-| `--limit <n>`               | `20`                      | Rows of failures and notes to print (verify)                                                         |
+| Argument / option           | Default                   | Meaning                                                                                               |
+| --------------------------- | ------------------------- | ----------------------------------------------------------------------------------------------------- |
+| `convert <file.dts \| dir>` | n/a                       | Convert one DTS, or every DTS under a directory, mirroring the input layout under `--out`             |
+| `verify <dir>`              | n/a                       | Check every DTS under `<dir>` against its `.glb` in `--out`                                           |
+| `--out <dir>`               | `work/converted`          | Output root; refused unless inside `work/` (INV-ORIGINALS-002)                                        |
+| `--format <webp\|avif>`     | `webp`                    | Texture format; `avif` is written but the validator cannot check `EXT_texture_avif`                   |
+| `--scripts <dir>`           | `work/scripts/decompiled` | Scripts whose `TSShapeConstructor` blocks name the sequences; a missing directory skips the renaming  |
+| `--limit <n>`               | `20`                      | Rows of failures and notes to print (verify)                                                          |
+| `--only <name>`             | every file                | Base name of a `.dts` or `.dsq` to check, repeatable (verify); the rest of `<dir>` is ignored (T-240) |
 
 Example: `pnpm --filter @botzin/dts-to-gltf start convert work/assets && pnpm --filter @botzin/dts-to-gltf start verify work/assets`
 
@@ -364,7 +365,7 @@ recorded match's setup (T-191; `world_1` replays are byte for byte what they wer
 
 `derive` writes the data the re-simulating validator holds (INV-NET-010) into `--out` (`manifest.json`, `content.json`,
 `terrain.ter`, `shapes.blob`): the terrain with only its heights, each static's DTS with only its `Collision-N` meshes, the content pack
-unchanged, and a manifest mapping the SHA-256 of the originals (what a replay names) to them. A map with `interiors` (T-228) also puts each `.dif` it places into `shapes.blob` as a compact `BZIC` collision document (the BSP tree, convex hulls with their poly-list strings and coordinate bins, nothing a renderer could draw from; read from `--interiors-dir`, default `--shapes-dir`, key as in the content, e.g. `buildings/platform/platform.dif`). Before it writes it proves the
+unchanged, and a manifest mapping the SHA-256 of the originals (what a replay names) to them. A map with `replicators` (T-230) also puts each replicated shape's DTS into the blob like a static's (so the server's placement and its collision re-run on the derived documents), and `derive` finds a file whose path differs from the content's only in case (`Rocks/` for `rocks/`, as the original's case-insensitive lookup does). A map with `interiors` (T-228) also puts each `.dif` it places into `shapes.blob` as a compact `BZIC` collision document (the BSP tree, convex hulls with their poly-list strings and coordinate bins, nothing a renderer could draw from; read from `--interiors-dir`, default `--shapes-dir`, key as in the content, e.g. `buildings/platform/platform.dif`). Before it writes it proves the
 result equal to the originals (same heights; same hull planes bit for bit; same casts; for an interior the same tables, hull polygons, hull queries and 4000 casts). `fixtures` also records a match of `<n>` ticks
 between two rollback peers over a 60 ms, 2 % loss link and writes `peer0.replay`, `peer1.replay`, the tamper set
 (`case-<name>.replay`) and `cases.json` (name, verdict code, tick, corrupted document byte). With `--sim-wasm` the peers are the shipped
@@ -401,13 +402,14 @@ Schema v6 (T-224): the maps are every entry of `MissionList` (`base/missionList.
 (`Islands.mis:836`) reads the empty string, and `environments.<map>.datablocks` also holds the `LightningData`, `ParticleEmitterNodeData` / `ParticleEmitterData` / `ParticleData` chain, `ActorData` (with its emitters)
 and `StaticShapeData` the objects name (`base/server/{environment,chimneyfire,fxdata}.cs`), after the earlier `PrecipitationData` and `AudioProfile` entries.
 Schema v8 (T-228): each map with `InteriorInstance`s holds `maps.<map>.interiors[]` (`interior` = `interiorFile` without `~/data/interiors/`, `position`, `rotation`, `scale`, optional `name`; omitted for a map with none, so `world_1` and `iceland` are byte for byte as before).
+Schema v9 (T-230): each map with `fxShapeReplicator`s holds `maps.<map>.replicators[]` (every field `CreateShapes` reads, as the mission writes it: `shape` = `shapeFile` without `~/data/shapes/`, `seed`, `shapeCount`, `shapeRetries`, the radii, the `allowOn*` flags, `alignToTerrain`, `interactions`, the slope, scale and rotation ranges, `offsetZ`; plus `staticsBefore` and `interiorsBefore`, the `TSStatic` and `InteriorInstance` blocks before it in the file, which the server's placement sees; omitted when empty; a missing field is an error, no constructor default is guessed).
 Schema v7 (T-227): each `maps.<map>.water[]` block also holds `waveMagnitude` and `removeWetEdges` (`WaterBlock` fields; a missing field takes the stock constructor value 1.0 / false, recorded as a declared constant).
 `generate` writes the pack (default: the fixture; `--out` is refused outside `work/` unless it is the fixture, INV-ORIGINALS-002),
 then run `pnpm format`. `check` compares generated and committed JSON by value and lists every difference; `facts` prints one line per
 value with its `script:<path>:<line>`, `bin:0x<address>` or declared-constant origin. The last line is `PASS` or `FAIL`; exit code 1 on
-`FAIL`, 2 on a usage or I/O error. Tests (`pnpm --filter @botzin/content-import test`) fail when the fixture drifts, when a value has
-no recorded origin, or when a missing anchor does not fail the import; they skip with a warning when `work/` is absent, unless
-`BOTZIN_REQUIRE_SOURCES=1`. Logs through `botzin-log`.
+`FAIL`, 2 on a usage or I/O error. Tests fail when the fixture drifts, when a value has no recorded origin, or when a missing anchor does not fail the
+import. They read `work/`, so they are `#[ignore]`d (listed as ignored with their reason, never `ok`) in a clean checkout; run
+them with `cargo test -p botzin-content-import -- --ignored`, which fails when `work/` is absent (T-255). Logs through `botzin-log`.
 
 | Argument / option | Default                                          | Meaning                            |
 | ----------------- | ------------------------------------------------ | ---------------------------------- |
@@ -435,7 +437,7 @@ Roots: the mission `world_1` (every property of every object), the datablocks `B
 datablock names, parents and the functions of a datablock's namespaces, expands `~/`, `./` and `base/` paths the way the engine
 does (extension-less textures try `.jpg`, `.png`, `.gif`, `.bmp`; names match ignoring case), and adds the textures a `.ter` and a `.dml`
 name and the `.dsq` files a `TSShapeConstructor` names. `build` writes under `work/converted` (refused outside `work/`,
-INV-ORIGINALS-002): `.glb` through `dts-to-gltf` (run when missing, then its `verify` per directory), lossless WebP (lossy for JPEG)
+INV-ORIGINALS-002): `.glb` through `dts-to-gltf` (run when missing, then its `verify --only` per directory, naming just the shapes and `.dsq` files the plan lists, so a fresh output folder passes: T-240), lossless WebP (lossy for JPEG)
 compared with the source after decoding, KTX2 textures and `.ktx2.glb` copies checked as described in the README (`ktx2-manifest.json` keeps the entries of earlier builds whose file still exists: building one mission no longer drops another's textures, T-234), Ogg copied unchanged and decoded to the end, a JSON manifest for the `.dml`; the `.ter` is
 read directly (`packages/terrain`), the `.mv` is read directly once `asset-headers file` (`decodeMv`, T-013, through `pnpm`; needs Bun and the unpacked exe) decodes it to the last byte, and DIF waits on T-012. A reference with no file in the install is `absent`, not
 missing. The last line is `PASS` (0 missing and the mission's 34 `TSStatic` objects equal the content pack's) or `FAIL`; exit code 1 on `FAIL`,

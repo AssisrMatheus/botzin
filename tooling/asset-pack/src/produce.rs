@@ -2,7 +2,7 @@
 //!
 //! | Kind | Output | Check |
 //! | --- | --- | --- |
-//! | shape | `.glb` from `dts-to-gltf` (converted when missing) | container structure, then the Khronos validator |
+//! | shape | `.glb` from `dts-to-gltf` (converted when missing) | container structure, then the Khronos validator on the listed shapes only (T-240) |
 //! | animation | merged into its shape's `.glb` | the `.dsq` exists and the `.glb` holds at least as many animations |
 //! | image | lossless WebP (lossy for JPEG) | decoded and compared with the source |
 //! | sound | `.ogg` copied unchanged | decoded to the end |
@@ -35,6 +35,10 @@ const MOVIE_LOADER_FILE: &str = "tooling/asset-headers/src/mv.ts";
 /// The loader that reads a `.ter` directly (`packages/terrain`, T-014).
 pub const TERRAIN_LOADER: &str = "packages/terrain/src/terrain-wasm.ts (TerrainWasm, T-014)";
 
+/// The shapes and `.dsq` files the plan lists, by folder: the file names `dts-to-gltf verify --only` checks, and the
+/// source paths of the shapes the folder's check needs converted first (T-240).
+type Listed = BTreeMap<String, (Vec<String>, Vec<String>)>;
+
 /// Converted shapes by lower-case source path: the `.glb` path and what its structure holds.
 type Glbs = BTreeMap<String, (String, GlbInfo)>;
 
@@ -47,12 +51,18 @@ pub trait ShapeTool {
     /// If the tool cannot run or fails.
     fn convert(&self, shape: &Path, output_root: &Path) -> Result<(), PackError>;
 
-    /// Verifies every `.glb` of the shapes in `input_dir` against `output_dir`; the first line of its report.
+    /// Verifies the `.glb` of the shapes named in `only` (file names of `.dts` and `.dsq` files in `input_dir`)
+    /// against `output_dir`; the first line of its report. Files of `input_dir` that are not named are not checked.
     ///
     /// # Errors
     ///
     /// If the tool cannot run.
-    fn verify(&self, input_dir: &Path, output_dir: &Path) -> Result<String, PackError>;
+    fn verify(
+        &self,
+        input_dir: &Path,
+        output_dir: &Path,
+        only: &[String],
+    ) -> Result<String, PackError>;
 }
 
 /// `tooling/dts-to-gltf`, run through `pnpm` from the repository root.
@@ -93,10 +103,20 @@ impl ShapeTool for DtsToGltf {
         }
     }
 
-    fn verify(&self, input_dir: &Path, output_dir: &Path) -> Result<String, PackError> {
+    fn verify(
+        &self,
+        input_dir: &Path,
+        output_dir: &Path,
+        only: &[String],
+    ) -> Result<String, PackError> {
         let input = input_dir.to_string_lossy();
         let out = output_dir.to_string_lossy();
-        let report = self.run(&["verify", &input, "--out", &out])?;
+        let mut args = vec!["verify", &*input, "--out", &*out];
+        for name in only {
+            args.push("--only");
+            args.push(name);
+        }
+        let report = self.run(&args)?;
         report
             .lines()
             .find(|line| line.starts_with("PASS") || line.starts_with("FAIL"))
@@ -213,6 +233,19 @@ fn write(path: &Path, bytes: &[u8]) -> Result<(), PackError> {
 pub fn produce(context: &Context<'_>, plan: &Plan) -> Result<Vec<Entry>, PackError> {
     let mut validated: BTreeMap<String, String> = BTreeMap::new();
     let mut glbs = Glbs::new();
+    let mut listed = Listed::new();
+    for asset in &plan.assets {
+        let Some(source) = asset.source.as_deref() else {
+            continue;
+        };
+        if matches!(asset.kind, Kind::Shape | Kind::Animation) {
+            let (names, shapes) = listed.entry(directory(source).to_owned()).or_default();
+            names.push(source.rsplit('/').next().unwrap_or(source).to_owned());
+            if asset.kind == Kind::Shape {
+                shapes.push(source.to_owned());
+            }
+        }
+    }
     let mut entries = Vec::new();
     // Shapes first, so their animations can look at the result.
     let mut order: Vec<&Asset> = plan.assets.iter().collect();
@@ -223,11 +256,9 @@ pub fn produce(context: &Context<'_>, plan: &Plan) -> Result<Vec<Entry>, PackErr
         .filter_map(|asset| asset.source.as_ref().map(|s| s.to_ascii_lowercase()))
         .collect();
     for asset in order {
-        let outcome =
-            one(context, asset, &known, &mut validated, &mut glbs).unwrap_or_else(|error| {
-                Outcome::Failed {
-                    why: error.to_string(),
-                }
+        let outcome = one(context, asset, &known, &listed, &mut validated, &mut glbs)
+            .unwrap_or_else(|error| Outcome::Failed {
+                why: error.to_string(),
             });
         logger::debug(
             "asset-pack",
@@ -253,6 +284,7 @@ fn one(
     context: &Context<'_>,
     asset: &Asset,
     known: &BTreeSet<String>,
+    listed: &Listed,
     validated: &mut BTreeMap<String, String>,
     glbs: &mut Glbs,
 ) -> Result<Outcome, PackError> {
@@ -268,7 +300,7 @@ fn one(
         Kind::Image => image(context, source),
         Kind::Sound => sound(context, source),
         Kind::List => list(context, source, known),
-        Kind::Shape => shape(context, source, validated, glbs),
+        Kind::Shape => shape(context, source, listed, validated, glbs),
         Kind::Animation => animation(context, asset, source, glbs),
     }
 }
@@ -434,6 +466,7 @@ fn list(
 fn shape(
     context: &Context<'_>,
     source: &str,
+    listed: &Listed,
     validated: &mut BTreeMap<String, String>,
     glbs: &mut Glbs,
 ) -> Result<Outcome, PackError> {
@@ -451,9 +484,20 @@ fn shape(
     })?;
     let folder = directory(source).to_owned();
     if !validated.contains_key(&folder) {
+        let (names, shapes) = listed.get(&folder).cloned().unwrap_or_default();
+        // The check covers the folder's listed shapes, so each must have been converted before it runs; a shape that
+        // fails here fails again, and is reported, when its own turn comes.
+        for other in &shapes {
+            if !os_path(context.out, &with_extension(other, "glb")).is_file() {
+                let _ = context
+                    .shapes
+                    .convert(&os_path(context.assets, other), context.out);
+            }
+        }
         let line = context.shapes.verify(
             &os_path(context.assets, &folder),
             &os_path(context.out, &folder),
+            &names,
         )?;
         let _ = validated.insert(folder.clone(), line);
     }

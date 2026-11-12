@@ -140,9 +140,12 @@ const fakeShape = (probe: number[], sizes: number[]): StaticShape => {
 };
 
 describe.skipIf(!present)('world_1 TSStatic objects against the scene', () => {
-  const mission = missionStatics(readFileSync(MISSION, 'utf8'));
+  // Bun runs a skipped describe's body too, so the reads wait for the data to be there.
+  const mission = present ? missionStatics(readFileSync(MISSION, 'utf8')) : [];
   const probe = [1.5, -2.25, 3.75];
-  const content: unknown = JSON.parse(readFileSync(CONTENT, 'utf8'));
+  const content: unknown = present
+    ? JSON.parse(readFileSync(CONTENT, 'utf8'))
+    : undefined;
   const entries = readStaticEntries(content, 'world_1');
 
   test('the mission places 34 TSStatic objects: 29 named and 5 unnamed moai', () => {
@@ -170,8 +173,17 @@ describe.skipIf(!present)('world_1 TSStatic objects against the scene', () => {
       'scene/woodbridge.dts',
       'scene/woodbridge2.dts'
     ]);
+  });
 
-    if (existsSync(CONVERTED)) {
+  test.skipIf(!existsSync(CONVERTED))(
+    'every mission shape has a converted file under work/converted',
+    () => {
+      const shapes = new Set(
+        mission.map((entry) =>
+          entry.shapeName.replace('~/data/shapes/scene/', 'scene/')
+        )
+      );
+
       for (const shape of shapes) {
         expect(
           existsSync(
@@ -180,7 +192,7 @@ describe.skipIf(!present)('world_1 TSStatic objects against the scene', () => {
         ).toBe(true);
       }
     }
-  });
+  );
 
   test('the content pack and the scene hold every mission object with its shape, name, position, rotation and scale', () => {
     expect(entries).not.toBeInstanceOf(Error);

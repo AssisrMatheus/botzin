@@ -385,7 +385,12 @@ mod native {
             })
         }
 
-        fn verify(&self, _input_dir: &Path, _output_dir: &Path) -> Result<String, PackError> {
+        fn verify(
+            &self,
+            _input_dir: &Path,
+            _output_dir: &Path,
+            _only: &[String],
+        ) -> Result<String, PackError> {
             Err(PackError::Tool {
                 tool: "none".to_owned(),
                 what: "not expected".to_owned(),
@@ -557,6 +562,106 @@ mod native {
         assert_eq!(outcome("gone"), Some(Outcome::Absent));
     }
 
+    /// A shape tool that writes a minimal `.glb` for each conversion and records each verify call.
+    struct RecordingShapes {
+        /// The `only` list and the `.glb` files present when each `verify` ran.
+        calls: std::cell::RefCell<Vec<(Vec<String>, Vec<bool>)>>,
+    }
+
+    impl ShapeTool for RecordingShapes {
+        fn convert(&self, shape: &Path, output_root: &Path) -> Result<(), PackError> {
+            let name = shape.file_name().and_then(|n| n.to_str()).unwrap_or("");
+            let target = output_root
+                .join("data/shapes")
+                .join(name.replace(".dts", ".glb"));
+            let json = br#"{"asset":{"version":"2.0"}}  "#;
+            let mut body = u32::try_from(json.len())
+                .unwrap_or_default()
+                .to_le_bytes()
+                .to_vec();
+            body.extend_from_slice(b"JSON");
+            body.extend_from_slice(json);
+            body.extend_from_slice(&0_u32.to_le_bytes());
+            body.extend_from_slice(b"BIN\0");
+            let mut out = b"glTF".to_vec();
+            out.extend(2_u32.to_le_bytes());
+            out.extend(
+                u32::try_from(12 + body.len())
+                    .unwrap_or_default()
+                    .to_le_bytes(),
+            );
+            out.extend(body);
+            fs::create_dir_all(output_root.join("data/shapes")).unwrap_or_default();
+            fs::write(target, out).map_err(|e| PackError::io(output_root, e))
+        }
+
+        fn verify(
+            &self,
+            _input_dir: &Path,
+            output_dir: &Path,
+            only: &[String],
+        ) -> Result<String, PackError> {
+            let present = ["a.glb", "b.glb"]
+                .iter()
+                .map(|glb| output_dir.join(glb).is_file())
+                .collect();
+            self.calls.borrow_mut().push((only.to_vec(), present));
+            Ok("PASS recorded".to_owned())
+        }
+    }
+
+    /// T-240: the folder check names exactly the shapes and `.dsq` files the plan lists, and runs once, after every
+    /// listed shape of the folder has been converted (a fresh output folder holds nothing else).
+    #[test]
+    fn the_shape_check_covers_only_the_listed_files_after_converting_them_all() {
+        let scratch = Scratch::new();
+        let assets = scratch.0.join("assets");
+        let out = scratch.0.join("out");
+        fs::create_dir_all(assets.join("data/shapes")).unwrap_or_default();
+        for name in ["a.dts", "b.dts", "a_run.dsq", "unlisted.dts"] {
+            fs::write(assets.join("data/shapes").join(name), b"").unwrap_or_default();
+        }
+        let mut dsq = asset(Kind::Animation, "data/shapes/a_run.dsq");
+        dsq.part_of = Some("base/data/shapes/a.dts".to_owned());
+        dsq.sequence_name = Some("run".to_owned());
+        let plan = Plan {
+            assets: vec![
+                asset(Kind::Shape, "data/shapes/a.dts"),
+                asset(Kind::Shape, "data/shapes/b.dts"),
+                dsq,
+            ],
+        };
+        let tool = RecordingShapes {
+            calls: std::cell::RefCell::new(Vec::new()),
+        };
+        let context = Context {
+            root: &scratch.0,
+            assets: &assets,
+            out: &out,
+            shapes: &tool,
+            movies: &FakeMovies,
+        };
+        let entries = produce(&context, &plan).unwrap_or_default();
+        assert!(
+            entries
+                .iter()
+                .filter(|e| e.asset.kind == Kind::Shape)
+                .all(|e| matches!(e.outcome, Outcome::Converted { .. })),
+            "{entries:?}"
+        );
+        let calls = tool.calls.borrow();
+        assert_eq!(calls.len(), 1, "one check per folder");
+        let (only, present) = calls.first().cloned().unwrap_or_default();
+        let mut only = only;
+        only.sort();
+        assert_eq!(only, ["a.dts", "a_run.dsq", "b.dts"]);
+        assert_eq!(
+            present,
+            [true, true],
+            "both shapes converted before the check"
+        );
+    }
+
     /// A layout over a scratch directory holding one script, one language PNG and one base PNG.
     fn hud_layout(scratch: &Scratch, with_token: bool) -> crate::Layout {
         let scripts = scratch.0.join("scripts");
@@ -676,17 +781,11 @@ mod native {
     }
 
     #[test]
+    #[ignore = "reads the original Ogg file from work/assets (git-ignored)"]
     fn real_ogg_files_decode_when_the_install_copy_exists() {
         let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
         let file = root.join("work/assets/data/sound/weapons/singlecannon_firing.ogg");
-        let Ok(bytes) = fs::read(&file) else {
-            assert!(
-                std::env::var_os("BOTZIN_REQUIRE_SOURCES").is_none(),
-                "BOTZIN_REQUIRE_SOURCES is set but {} is missing",
-                file.display()
-            );
-            return;
-        };
+        let bytes = fs::read(&file).unwrap_or_else(|e| panic!("{}: {e}", file.display()));
         let info = decode_ogg(&bytes).unwrap_or_else(|e| panic!("{e}"));
         assert_eq!((info.channels, info.sample_rate), (1, 22050));
         let mut truncated = bytes.clone();
@@ -698,20 +797,13 @@ mod native {
     }
 
     /// T-192: `--mission iceland` adds the snow map's terrain textures, sky faces and statics to the plan and
-    /// leaves the default plan alone; an unknown mission is refused. Reads `work/`, so it skips without it.
+    /// leaves the default plan alone; an unknown mission is refused. Reads `work/`, so it is `#[ignore]`d without it (T-255).
     #[test]
+    #[ignore = "reads the original assets and decompiled scripts from work/ (git-ignored)"]
     fn a_second_mission_adds_its_assets_and_the_default_plan_is_unchanged() {
         let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
-        let Ok(layout) = crate::Layout::new(&root, None) else {
-            return;
-        };
-        let Ok(base) = crate::resolve(&layout) else {
-            assert!(
-                std::env::var_os("BOTZIN_REQUIRE_SOURCES").is_none(),
-                "BOTZIN_REQUIRE_SOURCES is set but the sources are not loadable"
-            );
-            return;
-        };
+        let layout = crate::Layout::new(&root, None).unwrap();
+        let base = crate::resolve(&layout).unwrap();
         let paths = |resolved: &crate::Resolved| -> Vec<String> {
             resolved
                 .plan

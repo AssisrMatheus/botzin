@@ -2272,15 +2272,14 @@ mod tests {
         assert_eq!(Goals::parse("# nothing\n").unwrap(), Goals::default());
     }
 
-    /// The T-082 scenario file parses (skipped when `work/` is absent, as the asset tests are).
+    /// The T-082 scenario file parses (`#[ignore]`d when `work/` is absent, as the asset tests are).
     #[test]
+    #[ignore = "reads work/t-082/scenario.txt (git-ignored)"]
     #[cfg(not(target_arch = "wasm32"))]
     fn t082_scenario_file_parses() {
         let path =
             std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../work/t-082/scenario.txt");
-        let Ok(text) = std::fs::read_to_string(path) else {
-            return;
-        };
+        let text = std::fs::read_to_string(path).unwrap();
         let goals = Goals::parse(&text).unwrap();
         assert_eq!(goals.places.len(), 3);
         assert_eq!(goals.rules.len(), 7);

@@ -307,6 +307,9 @@ Catch infrastructure exceptions as `unknown`, narrow them, and turn them into a 
 - **Simulation code is deterministic.** It takes time, tick count and random seeds as arguments. No `Date.now()`,
   `performance.now()`, `Math.random()` or timers; `@botzin/eslint-config/simulation` enforces this.
 - **Renderer code imports from `three/webgpu`** and writes shaders in TSL (INV-PLATFORM-001).
+- **Tests that read original data (`work/`) skip visibly (T-255).** Use `test.skipIf(!existsSync(path))` or
+  `describe.skipIf(...)`, never `if (!existsSync(path)) return;` inside a test (it reports a pass with nothing checked).
+  Bun runs a skipped `describe` body too, so read the files only when the data is there.
 - **Packages are runtime-neutral or clearly one side.** Never mix browser-only and Node-only code in one module.
 
 ## General rules

@@ -209,32 +209,31 @@ describe('readSky reads every volume as Sky::onAdd counts them', () => {
     expect(countFogVolumes([])).toBe(0);
   });
 
-  test('the cited .mis files carry the literals above', () => {
-    const dir = join(
-      import.meta.dir,
-      '../../../../work/scripts/embedded/base/data/missions'
-    );
+  const dir = join(
+    import.meta.dir,
+    '../../../../work/scripts/embedded/base/data/missions'
+  );
 
-    if (!existsSync(join(dir, 'swamp.mis'))) {
-      return;
+  test.skipIf(!existsSync(join(dir, 'swamp.mis')))(
+    'the cited .mis files carry the literals above',
+    () => {
+      for (const [name, sky] of Object.entries(SKIES)) {
+        const text = readFileSync(join(dir, `${name}.mis`), 'utf8');
+        /** One field of the mission's `Sky` block as written. */
+        const field = (key: string) =>
+          new RegExp(`\\b${key} = "([^"]*)";`, 'u').exec(text)?.[1];
+
+        expect([1, 2, 3].map((n) => field(`fogVolume${String(n)}`))).toEqual([
+          ...sky.volumes
+        ]);
+        expect([1, 2, 3].map((n) => field(`fogStorm${String(n)}`))).toEqual([
+          ...sky.storm
+        ]);
+        expect(field('fogDistance')).toBe(sky.fogDistance);
+        expect(field('visibleDistance')).toBe(sky.visibleDistance);
+      }
     }
-
-    for (const [name, sky] of Object.entries(SKIES)) {
-      const text = readFileSync(join(dir, `${name}.mis`), 'utf8');
-      /** One field of the mission's `Sky` block as written. */
-      const field = (key: string) =>
-        new RegExp(`\\b${key} = "([^"]*)";`, 'u').exec(text)?.[1];
-
-      expect([1, 2, 3].map((n) => field(`fogVolume${String(n)}`))).toEqual([
-        ...sky.volumes
-      ]);
-      expect([1, 2, 3].map((n) => field(`fogStorm${String(n)}`))).toEqual([
-        ...sky.storm
-      ]);
-      expect(field('fogDistance')).toBe(sky.fogDistance);
-      expect(field('visibleDistance')).toBe(sky.visibleDistance);
-    }
-  });
+  );
 });
 
 describe('setupFog bands (bin:0x5e00f0)', () => {

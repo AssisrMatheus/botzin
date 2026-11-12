@@ -2,8 +2,9 @@
 //!
 //! The synthetic tests pin the rule of the decompiled functions on small terrains: every expected value is worked out
 //! from the decompiled code (cited per test), not from running the port. The `world_4` test reads original data from
-//! `work/` (git-ignored, INV-ORIGINALS-001): `world_4.ter` and the decompiled mission. It is `#[ignore]`d in a clean
-//! checkout: `cargo test -p botzin-sim --test fluid_mask -- --ignored --nocapture`.
+//! `work/` (git-ignored, INV-ORIGINALS-001): `world_4.ter` and the decompiled mission; the fixture test reads the nine
+//! `.ter` files. Those tests are `#[ignore]`d in a clean checkout and fail, not pass, when forced without the data (T-255):
+//! `cargo test -p botzin-sim --test fluid_mask -- --ignored --nocapture`.
 #![cfg(not(target_arch = "wasm32"))]
 
 use std::collections::HashMap;
@@ -257,18 +258,14 @@ fn bad_input_is_an_error() {
 const FIXTURE: &str = "packages/game-schema/fixtures/fluid-mask.nine-maps.json";
 
 /// The accepted blocks of every water block of the content's maps, built from each map's `.ter` and content like the live
-/// sim does (`TerrainWorld::from_content`); `None` when a `.ter` is not unpacked under `work/` (git-ignored).
-fn fixture_value() -> Check<Option<serde_json::Value>> {
+/// sim does (`TerrainWorld::from_content`); an error when a `.ter` is not unpacked under `work/` (git-ignored), so the
+/// `#[ignore]`d test that calls it fails instead of passing with nothing checked (T-255).
+fn fixture_value() -> Check<serde_json::Value> {
     let pack: ContentPack = serde_json::from_str(CONTENT)?;
     let mut maps = serde_json::Map::new();
 
     for (id, map) in &pack.maps {
         let path = root().join(format!("work/assets/data/missions/{id}.ter"));
-
-        if !path.exists() {
-            return Ok(None);
-        }
-
         let ter = botzin_terrain::parse(&fs::read(path)?)?;
         let world = TerrainWorld::from_content(&ter, map)?;
         let mut blocks = Vec::new();
@@ -296,22 +293,21 @@ fn fixture_value() -> Check<Option<serde_json::Value>> {
             serde_json::json!({ "squareSize": map.terrain.square_size, "water": blocks }),
         );
     }
-    Ok(Some(serde_json::Value::Object(maps)))
+    Ok(serde_json::Value::Object(maps))
 }
 
 #[test]
+#[ignore = "reads the nine .ter files from work/ (git-ignored)"]
 /// T-243: the committed fixture is what `FluidMask` builds for every water block of every map (T-227's rule over each
 /// map's `.ter`). `BOTZIN_WRITE_FIXTURE=1` rewrites it (then run prettier on the file); the renderer's
-/// `water-mask.test.ts` asserts that `fluidAcceptedBlocks` gives the same blocks. Skips when the `.ter` files are not
-/// unpacked under `work/`.
+/// `water-mask.test.ts` asserts that `fluidAcceptedBlocks` gives the same blocks. `#[ignore]`d where the `.ter` files
+/// are not unpacked under `work/`, and fails there when forced (T-255).
 #[expect(
     clippy::panic_in_result_fn,
     reason = "the assertion is the test; the Result only carries setup failures"
 )]
 fn the_shared_fixture_holds_every_water_block_the_sim_builds() -> Check<()> {
-    let Some(value) = fixture_value()? else {
-        return Ok(());
-    };
+    let value = fixture_value()?;
     let path = root().join(FIXTURE);
 
     if std::env::var_os("BOTZIN_WRITE_FIXTURE").is_some() {

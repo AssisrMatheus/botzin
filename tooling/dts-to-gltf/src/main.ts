@@ -22,7 +22,7 @@ synopsis: dts-to-gltf <convert|verify|validate> <input> [options]
 
 - convert <file.dts|dir>: write one .glb per DTS, with the DSQ files beside it that fit its nodes; a DSQ that the
   shape's TSShapeConstructor (in --scripts) lists takes the name given there
-- verify <dir>: the T-011 oracle; checks every DTS under <dir> against its .glb in --out
+- verify <dir>: the T-011 oracle; checks every DTS under <dir> against its .glb in --out (with --only: just the files named)
 - validate <dir>: Khronos glTF validator over every .glb under <dir> (any converter's output, e.g. dif-to-gltf, T-012); 0 errors each
 
 ## Options
@@ -33,6 +33,7 @@ synopsis: dts-to-gltf <convert|verify|validate> <input> [options]
 | --format <webp|avif> | webp | Texture format; the Khronos validator supports EXT_texture_webp only |
 | --scripts <dir> | work/scripts/decompiled | Decompiled scripts whose TSShapeConstructor blocks name the sequences; a missing directory skips the renaming |
 | --limit <n> | 20 | Rows of failures or notes to print (verify) |
+| --only <name> | every file | Base name of a .dts or .dsq to check, repeatable (verify); the rest of <dir> is ignored, so a folder where only some shapes were converted can pass (T-240) |
 | --help | | Print this help |
 
 ## Example
@@ -71,6 +72,7 @@ const { positionals, values } = parseArgs({
     format: { default: 'webp', type: 'string' },
     help: { type: 'boolean' },
     limit: { default: String(DEFAULT_LIMIT), type: 'string' },
+    only: { multiple: true, type: 'string' },
     out: { default: 'work/converted', type: 'string' },
     scripts: { default: 'work/scripts/decompiled', type: 'string' }
   }
@@ -116,7 +118,11 @@ if (command === 'validate') {
 }
 
 if (command === 'verify') {
-  const { failures, notes, summary } = await verifyConversions(inputPath, out);
+  const { failures, notes, summary } = await verifyConversions(
+    inputPath,
+    out,
+    values.only ?? []
+  );
   const limit = Number(values.limit);
 
   console.log(summary);
