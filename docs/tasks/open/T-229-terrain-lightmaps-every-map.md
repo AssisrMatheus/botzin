@@ -6,7 +6,7 @@
   original's `<stem>_<hash>.ml` cache is captured from one load of the mission under Proton (`flock work/.proton.lock`),
   decoded by `asset-pack lighting` and checked byte for byte against the original's live terrain bitmap, as T-195 did for
   iceland; provenance per map in `work/t-229/`.
-- **Attempts:** 2/3
+- **Attempts:** 3/3
 - **Depends on:** owner approval of the Proton launches (T-223 Questions)
 
 ## Objective
@@ -16,9 +16,9 @@ lumel until then). Parent: [T-223](T-223-all-missions.md); inventory: [`research
 
 ## Done when
 
-- [ ] One load per mission of the original, its `.ml` written (Islands and world_5 done, attempt 1; world_4 and swamp done, attempt 2; world_3, metalworld_2, deadcolony remain)
-- [ ] `asset-pack lighting` accepts each cache layout (refuses unknown ones) (accepts Islands, world_5, world_4 and swamp unchanged)
-- [ ] Byte-exact check per map (T-195 method, `research/world-lighting.md`) (Islands PASS, world_5 PASS, world_4 PASS, swamp PASS)
+- [x] One load per mission of the original, its `.ml` written (Islands and world_5 done, attempt 1; world_4 and swamp done, attempt 2; world_3, metalworld_2, deadcolony done, attempt 3)
+- [ ] `asset-pack lighting` accepts each cache layout (refuses unknown ones) (accepts Islands, world_5, world_4, swamp and world_3 unchanged; **refuses the two interior layouts**, metalworld_2 and deadcolony: a tooling change is needed, see attempt 3)
+- [x] Byte-exact check per map (T-195 method, `research/world-lighting.md`) (Islands, world_5, world_4, swamp, world_3 PASS on the original cache; metalworld_2 and deadcolony PASS on a derived two-chunk copy of the terrain chunk, because the unchanged tool refuses the full file)
 
 ## Notes / evidence
 
@@ -72,3 +72,42 @@ lumel until then). Parent: [T-223](T-223-all-missions.md); inventory: [`research
   so the mask setup used 1024, not 2048. Settles the `HYPOTHESIS` at `packages/sim/src/fluid_mask.rs:41-42`: **no value change**; the doc comment may drop `HYPOTHESIS` and cite
   `docs/research/player-water.md` ("T-229 attempt 2"). Rust not edited.
 - **Provenance:** `work/t-229/provenance.md`, "Attempt 2". **Left:** `world_3`, `metalworld_2`, `deadcolony` (`world_2` has no terrain).
+
+### Attempt 3 (re-analyst, 2026-11-12): world_3, metalworld_2, deadcolony
+
+- **Method.** Attempt 2's harness (`work/t-229/run.py`, previous copy `run.py.attempt2`) with: per-stem tables, explicit bot z for interior spots (`t229b.txt`), a console flush at the end (300 padded
+  `echo` lines; attempt 2 lost the last `T229REC` per run to the kill), a copy of the game's `console.log`, shorter waits, a render-stop timeout handler. Every launch under `flock work/.heavy.lock flock
+work/.proton.lock`, muted, 16 GB cap. All launches were cache misses (stop `bin:0x5db077`). Launches: world_3 three (frames), metalworld_2 two (one frame lost to the map's killertrigger),
+  deadcolony one. Full list of script overrides and harness changes: `work/t-229/provenance.md`, "Attempt 3". No frame of these maps existed under `work/*/` to reuse. Nothing under `vendor/`, no git, no tooling edit.
+- **Cache and byte-exact result.**
+  | Map                                                                                                                                                                     | `.ml`                     | Bytes   | SHA-256           | Chunks                                              | Result                                                                          |
+  | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------- | ------- | ----------------- | --------------------------------------------------- | ------------------------------------------------------------------------------- |
+  | world_3                                                                                                                                                                 | `world_3_26224d87.ml`     | 132215  | `8bdb2614...6784` | 2 (version 16, mission, terrain; PNG ends the file) | `asset-pack lighting` PASS; `cmp` equal to the live bitmap `f8bebf2b...61d2`    |
+  | metalworld_2                                                                                                                                                            | `metalworld_2_d9ae051.ml` | 419989  | `43d377ea...f200` | 7: mission, terrain, 5 interiors                    | tool **refuses**; derived two-chunk file PASS, `cmp` equal to `be71209e...4e49` |
+  | deadcolony                                                                                                                                                              | `deadcolony_561bd144.ml`  | 1543863 | `f386b157...9f32` | 10: mission, terrain, 8 interiors                   | tool **refuses**; derived two-chunk file PASS, `cmp` equal to `de694144...fd0e` |
+  | Three world_3 loads and two metalworld_2 loads wrote byte-identical `.ml` files and gave identical live bitmaps: the original's lighting is deterministic across loads. |
+- **Interior layout** (walked with `work/t-229/mlwalk.py` to the last byte, consistent with stock `sceneLighting.cc:263-336, 380-470`): version 16, count, then per chunk `u32 type` (0/1/2) and `u32 crc`;
+  the terrain chunk (type 2) is chunk 1, a PNG with no length field, followed by one type-1 chunk per `InteriorInstance` (minichunk size, detail lightmap counts and indices, k PNG lightmaps, zip block of
+  vertex colours). `asset-pack lighting` refuses with "expected version 16 with a mission chunk and one terrain chunk" (`lighting.rs:57-67`: count must be 2, PNG must end the file). A change needs: accept
+  count `2 + n` with chunk 1 type 2; end the PNG at its `IEND`; skip or refuse the interior tail by the sizes above; the terrain decode is unchanged. Not done (no tooling edits in this pass);
+  `work/t-229/mlterrain.py` makes the two-chunk copy the check used.
+- **Frames** (`work/t-229/<stem>/frames/`, `cameras.json`, `cameras.md`; chase camera). world_3: `ruins-columns` (ruin columns, whale movie actor, bubble emitters, wreck, kelp), `ship-bubbles` (steelship wreck,
+  bubbles, whale tail), `ruin-high` (high ruin columns on a slope), `ruins-far` (screen grab only, **no camera matrix and no REC line**; see the stall below). All four are underwater (filter, fog volumes); no frame
+  above the surface (surface z 291.8, every bot spawn is about 145 below). metalworld_2: `platform-pier`, `platform-far` (platform decks, pier, hologram sign, three-volume haze), `inside-acid` (under the
+  surface at z 12.3, underwater filter; the acid smoke emitters at z -76..-91 are below the terrain and not visible), `dirigible-sky` (white deck edge, green sky and haze; the dirigible is not in view).
+  deadcolony: `bdd-flare`, `bda-spawn`, `bdb-lightning`, `rocks-terrain` (towers and interiors at several scales, replicator rocks, TSStatic cages, hazy fog). **Not seen:** the sun flare, a lightning bolt, the
+  three cloud layers as distinct layers (chase camera, overcast gradient), the dirigible actors. Each `cameras.md` says what its frame shows.
+- **Problems.** (1) world_3 stalled after the 4th placement in all three launches (the game spins at 385% CPU but reaches neither the heartbeat nor the render breakpoint and the screen freezes) regardless of
+  the spot; `HYPOTHESIS`: a match event near 140 s of sim, which a shorter start wait avoided in metalworld_2 and deadcolony. The retry limit was reached, so world_3 has no fourth matrix. (2) world_3 launch 1 used the
+  terrain ray z at its spots and two bots died or fell; later launches used spawn coordinates. (3) metalworld_2's `killertrigger` (`mission:335-341`, `fxdata.cs:2438-2447`) kills any bot under the acid surface;
+  a script override of `KillTrigger::onEnterTrigger` let the bot live for `inside-acid`. (4) The original deletes other maps' `.ml` caches when it writes one (`Removing lighting file ...` in `console.log`).
+- **T-227 extra reads** (`water.json`): world_3 `squareX0/Y0` 50/132, metalworld_2 86/20, both with `+0x508` = 1024.0 (equal to (position + 1024) / 8): same result as attempt 2.
+- **Status.** The task cannot be closed: the second Done-when box (`asset-pack lighting` accepts every cache layout) is open for the two interior layouts, which needs a tooling change (re-architect or a follow-up
+  task). Attempts 3/3 and the byte-exact oracle passes for all eight maps on the terrain bitmap, so the remaining work is that tooling change, the webp copies to `work/converted/data/terrains/` and the wiring.
+
+### Orchestrator note (2026-11-12)
+
+Attempts 1 to 3 each succeeded on their maps; none failed, so the task is not blocked. Left: `asset-pack lighting` reads
+the interior layouts (chunk count 2 + interiors, PNG ended at its `IEND`, interior chunks skipped by size, `mlwalk.py`),
+checked on the full metalworld_2 and deadcolony caches; then the Opus validator. world_3's `ruins-far` has no camera
+matrix (the original stalls after the fourth placement in three launches); its three other frames carry matrices.
