@@ -60,3 +60,33 @@ interiors. Parent: [T-223](T-223-all-missions.md); inventory: [`research/all-map
   not edited). (2) `tooling/sim-derive/src/tests.rs` phase-B hook-up (a `metalworld_2` case in `check_map_derives_and_validates`
   style; `interior_tests.rs` already covers the same checks). (3) `world_2` (`spacemap.dif`) needs T-239 for terrain-less maps.
   (4) Opus validator re-run.
+
+### Validation (re-architect Opus, 2026-11-12)
+
+- **Verdict: PASS.** `cargo test -p botzin-sim -p botzin-dif -p botzin-sim-derive -- --include-ignored` all green: sim unit
+  321, `tests/interiors.rs` 7/7, `sim-derive` 20/20 including the `interior_tests` 4000-tick `metalworld_2` and
+  `deadcolony` native/wasm replays (log `work/t-012-228-val/cargo-test.log`; the tree also held another task's uncommitted
+  `sim-derive/src/tests.rs` and `sim/tests/world_5.rs`).
+- **world_1 / iceland hashes, against a pre-change build.** `git archive 9141857^` into `work/t-012-228-val/pre/`, and the
+  same scratch probe (`work/t-012-228-val/probe-{pre,post}`: 4000-tick scripted shooting matches, 3 seeds per map, each
+  tree's own content fixture) printed identical final hashes and per-tick hash folds on both maps
+  (`hash-pre.log` = `hash-post.log`). `content.mvp.json` in `9141857` is not only the version bump: it also adds
+  `interiors[]` to `deadcolony` and `metalworld_2`. The `world_1` and `iceland` blocks are untouched. No stored hash
+  constants exist (`snapshot.mvp.json`, goldens), and the golden tests pass.
+- **Addresses (REA/Ghidra) confirmed:** `0x58be60` sets `this[10] = 0x4000009`; `0x5fbff0` uses the world-to-object matrix
+  (`+0xdc`), divides by the scale (`+0x11c`), calls vtable `+0x8c`, keeps a hit only when `t` is strictly smaller, then
+  interpolates; `0x588c30` calls `0x580730`, then `0x5a7810(mObjToWorld +0x9c, scale +0x11c, (n, 0))`; `0x580730`
+  computes `t` with the `1e-6` double at `0x73bd10`; `0x580070`: the nine side codes, the on/on non-leaf rule and the
+  solid-leaf normal rules match `cast_node` line for line; `0x572960` uses `+-0.005f` (`0x73b9e0`/`0x73b9dc`); `0x58ad70`
+  checks the `0x10000` vehicle mask and calls `0x5809e0`; `0x5809e0` uses 16 x 16 bins with floor/ceil clamped to 0..16,
+  a per-hull search tag and the inclusive box test, all matching `interior_world.rs`.
+- **99% seam threshold.** This is acceptable as a secondary check, not as the oracle. The port walks the original's own
+  BSP with the original's rule, so a ray where the brute-force surface test disagrees is a limit of that second model
+  (edge tolerance 1e-3 on an unnormalised cross product) and not a divergence from the original. The disagreeing rays
+  (up to 6 of 1600 on `bdb`) were not classified one by one, so "seam graze" stays a `HYPOTHESIS`.
+- **Ground height `HYPOTHESIS`.** It is harmless to match results: no sim rule calls `ground_height`; only
+  `scenario.rs` and the `flight.rs`/`player_move.rs` forwarders do.
+- **Open items are outside this oracle.** `shape-blob.ts` interior keys are shell wiring that T-237's oracle
+  (`?map=metalworld_2` starts) needs, but no task names it yet. `world_2` belongs to T-239.
+- **Minor.** `SEEN_HULLS = 256` overflows silently: past 256 distinct hulls a hull can be emitted twice, which the
+  original's search tag never does. Only player-sized queries reach it today.

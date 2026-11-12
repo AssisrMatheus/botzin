@@ -196,17 +196,17 @@ Worlds 4 and 3 are close; world_4 has the single riskiest open question (#7), wh
 
 ### Files read
 
-- `/home/assisr/Developer/botzin/docs/research/second-map.md`
-- `/home/assisr/Developer/botzin/work/scripts/decompiled/base/data/missions/{Islands,world_3,world_4,world_5}.mis`
-- `/home/assisr/Developer/botzin/work/scripts/decompiled/base/{missionList.cs,server/chimneyfire.cs,server/fxdata.cs,server/audioProfiles.cs,server/game.cs}`
-- `/home/assisr/Developer/botzin/tooling/content-import/src/{mission,environment,lib,sources}.rs`
-- `/home/assisr/Developer/botzin/apps/game/src/renderer/{map-environment,map-scenery,foliage-wasm,match-engine}.ts`
-- `/home/assisr/Developer/botzin/apps/game/astro.config.mjs`
-- `/home/assisr/Developer/botzin/packages/sim/src/{hazard,liquid,spawn,player_move}.rs`
+- `docs/research/second-map.md`
+- `work/scripts/decompiled/base/data/missions/{Islands,world_3,world_4,world_5}.mis`
+- `work/scripts/decompiled/base/{missionList.cs,server/chimneyfire.cs,server/fxdata.cs,server/audioProfiles.cs,server/game.cs}`
+- `tooling/content-import/src/{mission,environment,lib,sources}.rs`
+- `apps/game/src/renderer/{map-environment,map-scenery,foliage-wasm,match-engine}.ts`
+- `apps/game/astro.config.mjs`
+- `packages/sim/src/{hazard,liquid,spawn,player_move}.rs`
 
 ## Inventory: swamp, metalworld_2, deadcolony, world_2
 
-Everything below was read from files; nothing was launched or edited. Line numbers are `work/scripts/decompiled/base/…`. "Port" cites are paths under `/home/assisr/Developer/botzin`. I did not run content-import on these maps. The rejection claims come from reading its code.
+Everything below was read from files; nothing was launched or edited. Line numbers are `work/scripts/decompiled/base/…`. "Port" cites are repository paths. I did not run content-import on these maps. The rejection claims come from reading its code.
 
 **Legend:** S = supported (port code already reads and draws or uses it). D = data only (code path exists, new data or assets needed). N = new code.
 
@@ -421,15 +421,15 @@ Alternative: world_2 uses only one small DIF (`spacemap`, 193 KB) and could go t
 
 Key files read:
 
-- `/home/assisr/Developer/botzin/tooling/content-import/src/mission.rs`
-- `/home/assisr/Developer/botzin/tooling/content-import/src/environment.rs`
-- `/home/assisr/Developer/botzin/tooling/content-import/src/sources.rs`
-- `/home/assisr/Developer/botzin/apps/game/src/renderer/map-environment.ts`
-- `/home/assisr/Developer/botzin/apps/game/src/renderer/map-scenery.ts`
-- `/home/assisr/Developer/botzin/packages/sim/src/ffi.rs`
-- `/home/assisr/Developer/botzin/packages/sim/src/statics_world.rs`
-- `/home/assisr/Developer/botzin/packages/sim/src/player_physics.rs`
-- `/home/assisr/Developer/botzin/packages/sim/src/hazard.rs`
-- `/home/assisr/Developer/botzin/docs/tasks/open/T-012-dif-to-gltf.md`
-- `/home/assisr/Developer/botzin/docs/tasks/open/T-203-classic-lightning.md`
-- `/home/assisr/Developer/botzin/docs/tasks/done/T-204-classic-fog-volumes.md`
+- `tooling/content-import/src/mission.rs`
+- `tooling/content-import/src/environment.rs`
+- `tooling/content-import/src/sources.rs`
+- `apps/game/src/renderer/map-environment.ts`
+- `apps/game/src/renderer/map-scenery.ts`
+- `packages/sim/src/ffi.rs`
+- `packages/sim/src/statics_world.rs`
+- `packages/sim/src/player_physics.rs`
+- `packages/sim/src/hazard.rs`
+- `docs/tasks/done/T-012-dif-to-gltf.md`
+- `docs/tasks/open/T-203-classic-lightning.md`
+- `docs/tasks/done/T-204-classic-fog-volumes.md`

@@ -31,6 +31,9 @@ a full match. Parent: [T-223](T-223-all-missions.md); inventory: [`research/all-
 - [ ] Lightmap byte-exact (T-229)
 - [ ] Environment unit tests re-read the `.mis`
 - [ ] Frame by the cell rule, owner-approved
+- T-228 validator (2026-11-12): the shell's shape blob (`apps/game/src/match/shape-blob.ts`) does not yet carry a map's
+  interior `.dif` keys, so `?map=` cannot hand the sim its interiors; add them generically before the e2e item. Render
+  side: the `.glb` from `tooling/dif-to-gltf` (T-012) still has to reach the asset pack and the renderer.
 
 ## Questions
 
