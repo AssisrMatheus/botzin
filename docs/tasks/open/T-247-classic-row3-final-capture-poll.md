@@ -21,6 +21,8 @@ sometimes not applied yet when row 3's `final` frame is read.
 ## Notes / evidence
 
 - T-242 validation, `work/t-242-val/` (Classic run 2, row 3).
+- Keep row 3's evidence (T-242 validator): the row reports only the script's last line and every run overwrites
+  `work/t-130/pose/port/`; write each run's captures and the full compare output beside the Classic log.
 
 ## Questions
 
