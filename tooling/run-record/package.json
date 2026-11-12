@@ -1,0 +1,15 @@
+{
+  "description": "Computes the run-record key of a suite and does use-the-record-else-run under the record lock (T-283)",
+  "devDependencies": {
+    "@botzin/rust-gate": "workspace:*"
+  },
+  "name": "@botzin/run-record",
+  "private": true,
+  "scripts": {
+    "lint": "rust-gate cargo machete && rust-gate licences && rust-gate cargo deny --log-level error check advisories bans sources && rust-gate cargo clippy --all-targets --locked -- -D warnings",
+    "start": "rust-gate cargo run --locked --quiet --package botzin-run-record --",
+    "test": "rust-gate cargo test --locked",
+    "typecheck": "rust-gate cargo check --all-targets --locked && RUSTDOCFLAGS='-D warnings' rust-gate cargo doc --no-deps --document-private-items --locked"
+  },
+  "type": "module"
+}

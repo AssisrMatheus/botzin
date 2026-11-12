@@ -898,6 +898,12 @@ importers:
         specifier: workspace:*
         version: link:../rust-gate
 
+  tooling/run-record:
+    devDependencies:
+      '@botzin/rust-gate':
+        specifier: workspace:*
+        version: link:../rust-gate
+
   tooling/rust-gate:
     devDependencies:
       '@botzin/eslint-config':

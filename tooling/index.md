@@ -27,6 +27,7 @@ levels: [`docs/architecture/logging.md`](../docs/architecture/logging.md). `cite
 | [dif-to-gltf](#dif-to-gltf)           | `@botzin/dif-to-gltf`      | Rust             | Parses every Torque DIF v44 interior to its last byte through the `botzin-dif` library (`packages/dif`, which the sim reuses for interior collision, T-228) and writes detail level 0 as `.glb` (one primitive per material, texgen UVs, embedded PNG/JPEG textures, `_SURFACE` index per vertex); `verify` reads the surface count back from each `.glb` (T-012 oracle; the Khronos check is `dts-to-gltf validate`)                                                                                                                                               |
 | [frame-compare](#frame-compare)       | `@botzin/frame-compare`    | Rust             | Scores a port frame against a capture of the original by the 95% look rule (`docs/architecture/validation.md`): share of compared pixels within a per-channel tolerance (default 24), with named rectangle masks (HUD), key-colour masks and a bright-speck mask (random snowflakes) counted apart, a per-cell grid, the mean bias, a diff image and port, original and diff side by side; `cells` scores by the owner's cell rule (T-215); `--masked-out <dir>` on `cells` writes each frame with the masked pixels 60% blue; `region` prints mean colours (T-197) |
 | [review-board](#review-board)         | `@botzin/review-board`     | Rust             | Serves a manifest of visual decisions (items with images, highlighted regions, drag-needle compares with a masked version, choice buttons, notes) as one local web page for the owner to review from another machine; prints each answer on stdout (`READY`, `OPEN`, `ANSWER`, `RESULT`, `DONE`) and exits when the owner submits                                                                                                                                                                                                                                   |
+| [run-record](#run-record)             | `@botzin/run-record`       | Rust             | Computes the run-record key of a suite (short HEAD hash plus 16-hex sha256 of the diff, untracked files, lockfiles, built WASM, browser version, adapter and `work/` input listing) and does "use the record, else run" under `work/runs/<key>/<suite>.lock`, tee-ing `<suite>.log` and writing `<suite>.result` (T-283)                                                                                                                                                                                                                                            |
 | [portability-scan](#portability-scan) | `@botzin/portability-scan` | Rust             | Scans package scripts, `.husky` hooks, `lint-staged.config.mjs` and the sources of every workspace for constructs that run on one OS only (POSIX utilities, `VAR=x cmd`, `cargo` by name, `/tmp`, `/proc`, `setsid`, `sha256sum`, slash-joined paths, `HOME`, `.cmd` shims) and prints each with `file:line`; one PASS or FAIL line (T-025 oracle)                                                                                                                                                                                                                  |
 | [sim-derive](#sim-derive)             | `@botzin/sim-derive`       | Rust             | Reduces the original terrain to its heights, each static's DTS to its collision meshes and each placed `.dif` to its collision document (`derive`), checks the result against the originals through the sim's readers (heights equal, hull planes bit for bit, 4000 casts per shape), and records two-peer test replays plus the validator's tamper set (`fixtures`); the validator's CLI is `botzin-validate` in `packages/validator` (T-135)                                                                                                                      |
 
@@ -354,6 +355,27 @@ stdout, one line each, flushed at once: `READY http://<host>:<port>/`; `OPEN <Br
 `ANSWER {"id":..,"choice":..,"note":..}` per change; on submit `RESULT [<answers>]` (one-line JSON array in item order)
 then `DONE`; on timeout `TIMEOUT [<answers>]`. The final array is also written to `review-result.json` beside the
 manifest. Gates: `pnpm --filter @botzin/review-board lint|typecheck|test`.
+
+### run-record
+
+`pnpm --filter @botzin/run-record start key [--root <dir>] [--adapter <name>] [--input <path>]...`
+`pnpm --filter @botzin/run-record start run --suite <name> [--adapter <name>] [--input <path>]... [--timing] [--timeout <secs>] [--wait <secs>] [--summary <text>] -- <command> [args]...`
+
+Implements AGENTS.md "Jobs", "Speed". `key` prints `key: <short HEAD>-<16 hex>` and the digest of each input
+(diff, untracked, lockfiles, wasm, browser, adapter, work-inputs), so a changed key shows which input moved. `run` holds
+`work/runs/<key>/<suite>.lock`, then prints `USED` and the valid `<suite>.result`, or runs the command (stdout and
+stderr teed to `<suite>.log`) and prints `RAN` and the new `<suite>.result` (summary line, exact command as JSON, exit
+code, status, start and end time). `--wait` bounds the lock wait (default 1800 s; then a `LOCK TIMEOUT` line and exit 3). Its exit code is the recorded one (1 when none), 2 on a usage or I/O error. A
+record is invalid, and the command runs again, when the key, the command or its flags differ; the run was killed
+(signal or exit 137), timed out (`--timeout`) or has no summary line; or `--timing` is set and the exit code is
+non-zero. The exit code decides pass or fail, never a summary line. The summary line is `--summary <text>` (last line
+containing it) or, built in: `PASS|FAIL game e2e`, the last `... summary: ...` line (Classic, MVP, restart), cargo's `test result:` line (the first `FAILED`, else the last with passed tests), bun's `N pass` line, else the last
+`PASS`/`FAIL` line. `--input` lists the `work/` inputs the suite reads
+(Classic: its goldens and captures; maps: `work/converted/`); without it the listing part is empty. Wrap it in the
+slice job as any heavy job: `systemd-run ... run-record run --suite <s> -- <command>`. Gates:
+`pnpm --filter @botzin/run-record lint|typecheck|test`.
+
+Example: `pnpm --filter @botzin/run-record start run --suite unit-sim --adapter rtx3070 -- cargo test -p botzin-sim`
 
 ### sim-derive
 

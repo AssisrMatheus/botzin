@@ -143,6 +143,7 @@ more. They are host rules for agents on this Linux machine. Repo scripts never c
   `pnpm-lock.yaml`, `packages/*/dist/*.wasm`, the `agent-browser --version` line, the adapter (real GPU or
   SwiftShader), and a size-and-mtime listing of the `work/` inputs the suite reads (Classic: its goldens and
   captures; maps: `work/converted/`).
+- The tool `tooling/run-record` computes the key and does "use the record, else run" ([`tooling/index.md`](tooling/index.md#run-record)).
 - Before a run, recompute the key. If `<suite>.result` exists for it, use it, validators included. Hold
   `flock work/runs/<key>/<suite>.lock` around "use the record, else run": a second agent asking for the same run waits
   on that lock and reads the same result.
