@@ -18,8 +18,8 @@ draw but the cells stay (crater-rim 51, bridges-lava 50 failing).
 ## Done when
 
 - [x] Cause cited (attempt 1: the capture wind differed; emitter rules match)
-- [ ] Port and test
-- [ ] Both frames score; owner approves
+- [x] Port and test (no port change needed: the emitter matches the original; test added, `CAPTURE_WIND`)
+- [x] Both frames score; owner approves (`crater-rim` approved 2026-11-12; `bridges-lava` split out by the owner: glow to T-279, lower-right effect to T-280)
 
 ## Notes / evidence
 
@@ -83,3 +83,7 @@ draw but the cells stay (crater-rim 51, bridges-lava 50 failing).
   - `crater-rim` is approved by the owner. Its 15 cells are T-263/T-279 lava glow, the sun and the frame edge.
   - `bridges-lava` was rejected, and its two gaps are filed (T-279 glow, T-280 lower-right effect).
   - The "Port and test" box can be ticked as "no port change needed, test added". The emitter matched the original, and attempt 1's pixel samples show it.
+
+### 2026-11-12 orchestrator: closed
+
+The owner's split is recorded: `crater-rim` approved; `bridges-lava`'s two gaps belong to T-279 (far plane and lava-smoke glow) and T-280 (the destroyed bot's explosion, a capture artefact). T-275's own scope is done; moved to `done/`.

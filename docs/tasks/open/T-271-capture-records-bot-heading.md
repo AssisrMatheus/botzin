@@ -26,3 +26,10 @@ the original's faces away. The bot is masked in every cell score, so no score ch
 ## Questions
 
 ## Attempt log
+
+### 2026-11-12 orchestrator: owner raised it
+
+Owner review of the capture calibrations (`work/review-1112-calib/review-result.json`): "the bot is facing wrong
+direction on port compared with original. It's harder to control the original, so the goal is to always control the
+port to match original instead." Priority raised: every capture sets the port's bot pose from the original's record,
+never the reverse.

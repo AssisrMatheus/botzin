@@ -107,3 +107,7 @@ settle.
   1. Particle colour and alpha quantisation through `packData` (0.496 and 11/127 against 0.5 and 0.1, about 13% less light) is already **T-248** (`docs/tasks/open/T-248-particle-datablock-quantisation.md`). Add this trace's values (calls 16511769 onward) to it as golden data.
   2. Re-blessing `world_5/bridge-near` from a frame that carries the smoke is the owner's call. Proposed task: "world_5 bridge-near reference frame re-captured under the HUD-read wind (T-275 method)".
   3. The owner's swamp `under-fog`/`smoke-water` question ("Original has no smoke inside water") is still open. No swamp frame was traced, and T-276 covers only `east-island`'s fog. Proposed task: "swamp smoke-water/under-fog smoke checked under the HUD-read wind (T-275 `wind.json`, swamp 44 KM/H) against the emitter placement". A wind-matched capture may settle it the way it settled world_4.
+
+### 2026-11-12 orchestrator: closed as refuted
+
+The validator allowed closing: the original draws the swamp smoke, so no below-water hiding rule exists. The proposals above are filed by the orchestrator in the T-223 planning step. Moved to `done/`.

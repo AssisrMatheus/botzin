@@ -18,9 +18,9 @@ _Last updated: 2026-11-12_
 
 | State   | Count |
 | ------- | ----- |
-| Open    | 40    |
+| Open    | 45    |
 | Blocked | 1     |
-| Done    | 232   |
+| Done    | 237   |
 
 ## Queued
 
@@ -102,15 +102,17 @@ _Last updated: 2026-11-12_
 - Waiting: T-119 (parked by ADR 0017).
 - Parked: T-078, T-104.
 - Deferred: T-002, T-008, T-010, T-033, T-036, T-098.
+- 2026-11-12 (T-223 orchestrator): T-270 and T-275 done; T-266 done, refuted. Filed T-282 (e2e harness on the real GPU) and T-283 (run-record tool); T-268 moved up. T-281's oracle item (1) rewritten for AGENTS.md "Jobs"; its slice relaunch awaits the owner (Q-HARNESS1).
 - Post-MVP: T-214 (per-frame and per-tick allocation in the port's code; owner, 2026-11-11: heap may grow with the app, but nothing allocates per frame).
 
 ## Running
 
-| Task                              | Worker            | Started    |
-| --------------------------------- | ----------------- | ---------- |
-| T-227 (wiring)                    | Sonnet re-analyst | 2026-11-11 |
-| T-229 (Islands, world_5 captures) | Sonnet re-analyst | 2026-11-11 |
-| T-226                             | Sonnet re-analyst | 2026-11-11 |
+| Task                                            | Worker            | Started    |
+| ----------------------------------------------- | ----------------- | ---------- |
+| T-279 (far plane wired, Classic row 1 re-bless) | Sonnet re-analyst | 2026-11-12 |
+| T-283 (run-record tool)                         | Sonnet re-analyst | 2026-11-12 |
+| T-233, T-236, T-238 (batched validator)         | Opus re-architect | 2026-11-12 |
+| Capture-calibrations review item (owner)        | Sonnet re-analyst | 2026-11-12 |
 
 ## Milestones
 

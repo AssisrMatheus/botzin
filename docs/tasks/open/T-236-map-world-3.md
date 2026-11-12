@@ -65,3 +65,35 @@ a full match. Parent: [T-223](T-223-all-missions.md); inventory: [`research/all-
 - **Review board.** `work/review-t236/manifest.json` (3 items); `botzin-review-board serve ... --port 8798`: started, HTTP checked, stopped.
 - **Proposed follow-up tasks.** (1) "Ambient actors (whales) are lit and fogged as in the original (world_3 `ruins-columns`, `ship-bubbles`)"; (2) "World_3 whale audio: `PlayAudio(0, SFX_Whales)` from movie script keys, 3D loop"; (3) "Kelp placement matches the original's positions on world_3 (kelp bush at `ruins-columns` (320,390))"; (4) "Far water surface from below at ship-bubbles: R +15 strip (T-253 sweep)"; (5) add `world_3` to `work/t-275/wind.json`; (6) `ruins-far` has no camera matrix (T-229) and is unscored; (7) actors pick their detail level by projected size.
 - **Files changed:** `packages/sim/tests/world_3.rs` (new), `packages/terrain/src/foliage_ground.rs`, `packages/terrain/src/foliage_content.rs`, `apps/game/e2e/run.ts`, `apps/game/e2e/map-match.ts`, `apps/game/src/renderer/map-environment.ts`, `map-environment.test.ts`, `map-scenery.ts`, `map-scenery.test.ts`, `match-scene-objects.ts`, `foliage-wasm.ts`, `foliage-placement.ts`, `match-engine.ts`, `tooling/sim-derive/src/tests.rs`, this file; under `work/` (git-ignored): `t-236/`, `t-236-pack.log`, `review-t236/`, `converted/` (pack, `world_3_light.webp`), `packages/terrain/dist/botzin_terrain.wasm` rebuilt.
+
+### Validation (re-architect, Opus, 2026-11-12): items 1-5 PASS; item 6 FAIL (defects) and awaiting owner
+
+Scope: `6a7bf26` (diff of the world_3 parts), the Attempt 1 logs, the three heat frames under `work/t-236/score/`. Re-ran headless:
+`cargo test -p botzin-sim --test world_3 ... -- --ignored` 11/11 (`work/runs/8befc27-45fe11bc15fef4c4/sim-maps.result`),
+`cargo test -p botzin-terrain foliage` 6/6 (`terrain-foliage.result`), `bun test map-environment.test.ts
+map-scenery.test.ts` 43 pass and eslint clean on the touched renderer and e2e files (`bun-maps.result`; the lint/tsc
+errors T-238 reported in world_3 code pass eslint now; tsc was not re-run, because `match-engine.ts` is being edited). No browser, no Proton.
+
+- **Item 1 PASS** (`work/t-236-pack.log`, `rust-gates.log` read). **Item 4 PASS.**
+- **Item 3 PASS.** Spot check against `work/scripts/embedded/base/data/missions/world_3.mis`: `WaterBlock` at :400
+  (z -508.2, scale z 800: surface 291.8), `Trigger` at :730-737 (position y 833.491, polyhedron y -1, scale 700 700 50,
+  z 4: box y 133.5..833.5, z 4..54, `DeepWater`), as the test pins. `whaleActorData` -> `whale.dts` at `fxdata.cs:89`, as cited.
+- **Item 2 PASS, with a process note.** The worker edited `e2e/map-match.ts`, the shared check that is this item's oracle.
+  I reviewed the edit as validator: it replaces the hard-coded "above the surface" clause (a property of the earlier maps,
+  not a rule of the game) with "the side the mission's spawn spheres are on", read from the content; earlier maps keep
+  `z > surface` unchanged, and the world_3 clause `z < surface` agrees with the sim test
+  `every_spawn_is_above_the_terrain_and_fully_under_the_water`. Not a loosening; accepted. Next time, file the edit for the
+  validator instead of making it. Log `work/t-236/e2e.log` 7/7; re-run after T-279 (below).
+- **Item 5 PASS** (32 tests in the file pass; world_3 joins the per-line loop).
+- **Calibrations kept out of game code: PASS.** The whale clock (sim minus 102 s) and the wind `(0.351,-0.937)` live only in
+  `work/t-236/capture.ts`; `sceneTime` is the pre-existing T-110 dev seam (`match-engine.ts`), and the diff has no such constant.
+- **Port code notes (not blocking):** `AMBIENT_ACTOR_DATABLOCKS` (`map-scenery.ts`) names `whaleActorData` as ambient by a
+  constant with no citation to what in the original separates it from the blimp (smoke, engine loop); the largest-detail
+  choice and the kelp water hit are labelled `HYPOTHESIS`. Whale audio (`PlayAudio(0,SFX_Whales)`) is not played.
+- **Item 6 FAIL (defects; the owner has not reviewed these frames).** Viewed the heat frames:
+  `ruins-columns` 17 failing cells (whale body brighter and bluer in the port, dG +20..+39, dB +27..+54; cell 153: the
+  original's kelp bush at about (320,390) is absent in the port); `ship-bubbles` 10 (whale cell 74; open water x 700-850,
+  y 50-200, dR +14..+17); `ruin-high` 0. Gaps: (a) the ambient actor's lighting and fog, (b) kelp placement
+  against the original's, (c) the far-water strip, untested against T-253. The whale clock is a capture calibration
+  that the owner still has to accept. File the proposed follow-ups (1)-(6) of Attempt 1 before attempt 2. `ruins-far` is unscored (no camera record).
+- **Browser check for the orchestrator (after T-279):** `e2e/run.ts --mode map-world_3`.

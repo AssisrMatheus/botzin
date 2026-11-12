@@ -63,16 +63,16 @@ Shared (one worker at a time on the tooling crates):
 | [T-263](../done/T-263-world4-sky-brightness.md)             | world_4's sky as bright as the original's                                                                                        | world_4                               |
 | [T-264](../done/T-264-interiors-replicas-reach-the-app.md)  | Interiors and replicated shapes reach the browser app                                                                            | metalworld_2, deadcolony, world_2     |
 | [T-265](../done/T-265-sim-derive-tests-report-skips.md)     | sim-derive's real-original tests report a skip                                                                                   | all                                   |
-| [T-266](T-266-emitters-below-water-hidden.md)               | World emitters below their water surface hidden as the original                                                                  | world_5, swamp, metalworld_2          |
+| [T-266](../done/T-266-emitters-below-water-hidden.md)       | World emitters below their water surface hidden as the original                                                                  | world_5, swamp, metalworld_2          |
 | [T-267](T-267-bone-static-edge-t089.md)                     | The bone static's edge at the T-089 camera                                                                                       | world_1                               |
 | [T-268](T-268-e2e-dev-cache-cleanup.md)                     | e2e dev caches swept at start, template swapped atomically                                                                       | all (harness)                         |
 | [T-269](T-269-shadow-warmup-visible-holder.md)              | Shadow warm-up waits for a visible holder                                                                                        | all                                   |
-| [T-270](T-270-interior-lighting-ml.md)                      | Interiors lit from the `.ml` interior chunks                                                                                     | metalworld_2, deadcolony, world_2     |
+| [T-270](../done/T-270-interior-lighting-ml.md)              | Interiors lit from the `.ml` interior chunks                                                                                     | metalworld_2, deadcolony, world_2     |
 | [T-271](T-271-capture-records-bot-heading.md)               | Port captures set the bot's heading from the records                                                                             | all (captures)                        |
 | [T-272](T-272-water-haze-near-volume-top.md)                | Water haze near the camera just above a live volume                                                                              | swamp                                 |
 | [T-273](T-273-swamp-sky-brightness.md)                      | swamp's sky as bright as the original's                                                                                          | swamp                                 |
 | [T-274](T-274-e2e-inspector-and-loop-regression.md)         | e2e inspector and real-time-loop checks pass again                                                                               | all                                   |
-| [T-275](T-275-world4-smoke-visibility.md)                   | world_4's smoke and fog show as in the original                                                                                  | world_4                               |
+| [T-275](../done/T-275-world4-smoke-visibility.md)           | world_4's smoke and fog show as in the original                                                                                  | world_4                               |
 | [T-276](T-276-swamp-fog.md)                                 | swamp's fog as the original's                                                                                                    | swamp                                 |
 | [T-277](T-277-metalworld2-inside-acid.md)                   | metalworld_2's view under the acid                                                                                               | metalworld_2                          |
 | [T-278](T-278-loop-check-margin.md)                         | The real-time loop check passes with a robust margin                                                                             | all                                   |
@@ -127,3 +127,12 @@ Per map, in order of how few new features each needs (one or two maps at a time,
   `.ml` cache and taking the synced frame snapshots in the same run, as each map's turn comes.
 
 ## Attempt log
+
+### 2026-11-12 orchestrator: owner accepts the capture calibrations
+
+Owner review (`work/review-1112-calib/review-result.json`, one item, three before/after pairs): "yes, all three are fair
+comparisons": the HUD-read wind (T-275, `work/t-275/wind.json`), world_3's fitted whale movie time (T-236) and the
+fitted water wave phase (T-253). They stay capture inputs only, never port constants. The owner added: the port's bot
+faces the wrong way against the original; "the goal is to always control the port to match original instead" (T-271,
+raised). The review host on `server` was restored (Caddyfile from `Caddyfile.bak-2026-11-12-calib`, container and files
+removed; calibre answers 200).

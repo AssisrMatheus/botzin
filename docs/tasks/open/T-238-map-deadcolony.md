@@ -64,3 +64,29 @@ a full match. Parent: [T-223](T-223-all-missions.md); inventory: [`research/all-
 - **Review board.** `work/review-t238/manifest.json` (4 items, highlights per failing cell); `botzin-review-board serve ... --port 8799` printed `READY`, `manifest.json` answered 200, stopped (`pgrep` empty).
 - **Proposed follow-ups.** (1) Interior haze with the camera inside the interior's box (`bda-spawn`): the `osCamVector` branch against the original's `bin:0x579220`, with a test; (2) the upper band of `rocks-terrain` and the upper sky of `bda-spawn` (+14 / -13): isolate sky, fog volume or terrain haze at those cameras; (3) the capture script's destroyed-bot explosion (move it out of view or advance past it).
 - **Files changed:** `packages/sim/tests/deadcolony.rs` (new), `apps/game/src/renderer/map-environment.test.ts`, `apps/game/e2e/run.ts`, `apps/game/e2e/map-match.ts`, this task file; `work/` (git-ignored): `t-238/`, `review-t238/`, `converted/data/terrains/deadcolony_light.webp`, pack output.
+
+### Validation (re-architect, Opus, 2026-11-12): items 1-5 PASS; item 6 FAIL (defects) and awaiting owner
+
+Scope: `6a7bf26` (the deadcolony parts), the Attempt 1 logs, the four heat/pair frames under `work/t-238/score/`. Re-ran headless:
+`cargo test -p botzin-sim --test deadcolony ... -- --ignored` 8/8 (`work/runs/8befc27-45fe11bc15fef4c4/sim-maps.result`),
+`bun test map-environment.test.ts map-scenery.test.ts` 43 pass, eslint clean on the touched files (`bun-maps.result`).
+No browser, no Proton.
+
+- **Item 1 PASS** (`work/t-238/pack.log`, `derive-fixtures.out` read). **Item 4 PASS** (`lighting.log`: `WEBP_IDENTICAL`,
+  `RGB5551_IDENTICAL`).
+- **Item 3 PASS.** Spot check: `deadcolony.mis:579-588` Lightning `position 106.038 -101.95 320.3`, `scale 400 400 800`,
+  `strikesPerMinute 5`, `chanceToHitTarget 1`, as pinned. The HUD reading is consistent with the code: 22 KM/H is
+  `mCeil(ST * factor * 2)` for ST 3 (`script:base/client/game.cs:52-55`).
+- **Item 2 PASS** on `work/t-238/e2e.log` (7/7, lightning strike at tick 381, `surface: null` handled). The edit to
+  `e2e/map-match.ts` is T-236's (reviewed there); re-run after T-279 (below).
+- **Item 5 PASS** (2 deadcolony tests in the 32-test file; re-run green).
+- **Calibrations kept out of game code: PASS.** The wind `(-0.9998,0.0215)`, speed 3 is only in `work/t-238/` capture inputs.
+  The extra `bdd-flare` mask covers the capture harness's own explosion (particles, cell rule 2); accepted.
+- **Item 6 FAIL (defects; the owner's only look was "something is missing").** Frames captured 11:00, after T-270
+  (`44d8672`, 09:52). `bda-spawn` 88/186 failing (floor and walls about -12 per channel, upper sky -13) and `rocks-terrain`
+  18/123 (upper band +14..+21) are real gaps, causes `HYPOTHESIS` (interior fog with the eye inside the interior's box,
+  `bin:0x579220`; sky or haze at those cameras). **New finding hidden by the bot mask:** in `pair-bda-spawn.png` /
+  `heat-bda-spawn.png`, the port draws the bot standing on `bda.dif` almost black, while the original's bot is fully lit.
+  Possible cause (`HYPOTHESIS`): the shape's light comes from the terrain lightmap under the interior instead of the
+  interior's own lighting. It is a defect, not random content; file it with the follow-ups (1)-(3) of Attempt 1.
+- **Browser check for the orchestrator (after T-279):** `e2e/run.ts --mode map-deadcolony`.

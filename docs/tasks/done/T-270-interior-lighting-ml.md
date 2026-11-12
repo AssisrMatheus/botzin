@@ -82,3 +82,7 @@ Interiors draw with the scene's sun and ambient (T-264) and look brighter than t
 
 - **Classic 10/10** on the same HEAD (`work/batch-1112-val/classic.log`), so world_1 is unchanged.
 - **Open `HYPOTHESIS`, recorded:** the texture-path fog renderer was picked over `bin:0x599660` from the measured haze. No GL capture backs it. That does not block closing.
+
+### 2026-11-12 orchestrator: closed
+
+The batch validator allowed closing (entry above). Moved to `done/`.

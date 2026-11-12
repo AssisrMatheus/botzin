@@ -43,3 +43,8 @@ in `engine-version.md`. Q4 (no scripts beyond the 160 embedded DSOs) is in `scri
 
 - **Q-HUD1. (2026-11-08) Are the radar, player list and chat part of the MVP HUD?** Owner, 2026-11-08: the radar and the player list are MVP (T-160, T-161); chat is not.
   - **Owner delegated, 2026-11-08 (orchestrator decision):** the heap bound is per drawn frame (at most 128 KB) plus at most 2.2 MB/s real-clock, measured on the dev server's match; 1 MB/s at 240 Hz moved to post-MVP T-165 (T-158 Notes).
+
+## Harnesses
+
+- **Q-HARNESS1. (2026-11-12, T-281) May a browser harness relaunch itself into `botzin.slice` on Linux?** It would call `systemd-run --user --scope --slice=botzin.slice` when an env marker says it is not already inside, with a documented no-op on Windows and macOS. AGENTS.md "Jobs" says repo scripts never call `systemd-run` (INV-PLATFORM-005). Until the owner answers, callers launch harnesses in the slice.
+  - **Owner, 2026-11-12:** "for now, we are on linux, ignore windows and mac. browser harness launch depends on system resources." Yes: on Linux the harness relaunches itself into `botzin.slice`; elsewhere it runs directly (it must still run there, INV-PLATFORM-005). Recorded in T-281's oracle.

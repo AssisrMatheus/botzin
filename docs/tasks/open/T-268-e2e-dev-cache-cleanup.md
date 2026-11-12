@@ -29,3 +29,8 @@ of the one failed run `c9-5`); preview mode copies it without using it.
 ## Questions
 
 ## Attempt log
+
+### 2026-11-12 orchestrator: priority raised
+
+Moved up (owner's orchestrator prompt, 2026-11-12): parallel browser runs under AGENTS.md "Jobs" depend on the atomic
+template; until it lands, a browser run whose log shows a page reload is invalid. T-282 depends on it.

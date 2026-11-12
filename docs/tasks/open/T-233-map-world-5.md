@@ -75,3 +75,33 @@ a full match. Parent: [T-223](T-223-all-missions.md); inventory: [`research/all-
 - **Review board.** `work/review-t233/manifest.json` (4 items); started `botzin-review-board serve` on 8798: `READY http://127.0.0.1:8798/`, HTTP 200, stopped. Nothing left running.
 - **Concurrency note for the orchestrator.** Sky-band cells did not fail here, so T-245's ban blend was not needed for world_5 (space sky, horizon cells equal). `sky.ts` and `levers.ts` untouched.
 - **Files.** Changed: `apps/game/e2e/run.ts`, `apps/game/src/renderer/map-environment.test.ts`, `tooling/sim-derive/src/tests.rs`, this task file, `docs/research/all-maps.md`. Created: `packages/sim/tests/world_5.rs`; under `work/` (git-ignored): `t-233/` (scripts, logs, frames, score, derived, fixtures), `review-t233/`, `t-233-pack.log`, `converted/data/movies/dirigible5.json`, `converted/data/terrains/world_5_light.webp`.
+
+### Validation (re-architect, Opus, 2026-11-12): PASS; one browser re-check after T-279
+
+Scope: `e84b9e9` (diff), the Attempt 1 logs, the four T-233 score/heat frames, the owner's review result. Re-ran headless only:
+`cargo test -p botzin-sim --test world_5 --test world_3 --test deadcolony -- --ignored` (world_5 9/9; record
+`work/runs/8befc27-45fe11bc15fef4c4/sim-maps.result`), `bun test map-environment.test.ts map-scenery.test.ts` 43 pass
+plus eslint on the touched files clean (`bun-maps.result`). No browser, no Proton.
+
+- **Item 1 PASS.** `work/t-233-pack.log` and `derive.log` read; `world_5_derives_and_its_replays_validate` is the Islands
+  body factored into `check_map_derives_and_validates` with the Islands shape list kept literally (no loosening).
+  `tooling/asset-pack/src/lighting.rs` in the same commit is T-255's change and tightens its test (skip becomes ignore plus
+  "all nine required").
+- **Item 2 PASS** on `work/t-233/e2e.log` (6/6, written before `6a7bf26` changed `e2e/map-match.ts`; the world_5 clause
+  `z > surface` is unchanged by that edit). Re-run in the batch suite after T-279 (below).
+- **Item 3 PASS.** Re-run 9/9 on the current key; the replay test runs 4000 ticks (`TICKS`), no early return on missing data.
+- **Item 4 PASS** (cmp-identical webp and rgb5551, log read).
+- **Item 5 PASS.** Spot checks: stock `sun.cc` clamps elevation to -360..360 only (`vendor/Torque-Marble-Blast-Gold/engine/terrain/sun.cc:95-96`), as cited;
+  the Botzin-only water fields: `specularMaskTex` has one copy at file `0x346ac0` (VA `0x7476c0`) with exactly one pointer
+  to it in the binary, while every copy of `floodFill` (`0x392322`, `0x39c28e`, `0x3a0cdd`, `0x3a8a81`, `0x3bf7d4`) and
+  `seedPoints` has zero pointers (checked on `work/unpacked/botzin.patch.exe`). "Inert" holds. Elevation 170 without clamp
+  stays labelled `HYPOTHESIS` (Botzin's `bin:0x612cc0` not decompiled); acceptable, flagged in the test.
+- **Item 6 PASS (owner).** Owner approved all four frames on 2026-11-12 (`work/review-1112-owner/review-result.json`), with
+  the smoke, blimp and banner masks (random content under cell rule 2). By the cell rule alone `bridge-near` (8) and
+  `north-spawn` (2) still fail; T-258 traced the bridge-near cells (and north-spawn 185) to the swamp smoke plumes
+  drawn under the water (T-266, done), not terrain, and the owner assigned them to T-266. Fog-volume carry (T-204):
+  argued from the volume's height (z 0-5, never in view) and `?fogstart=500` byte-identical; accepted.
+- **Calibrations:** none of this task's capture inputs (wind) are in game code (grep of the diff).
+- **Browser check for the orchestrator (after T-279 lands):** `e2e/run.ts --mode map-world_5`, and one re-score of
+  `bridge-near`/`north-spawn` with T-233's masks to confirm that T-266 cleared those cells. A FAIL there reopens item 6;
+  the frames I scored predate T-266, T-270 and T-279. The `world_1`/`iceland` suites still wait on the orchestrator.
