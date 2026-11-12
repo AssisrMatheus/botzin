@@ -52,7 +52,7 @@ Shared (one worker at a time on the tooling crates):
 | [T-203](T-203-classic-lightning.md)                         | Lightning                                                                                                                        | swamp, deadcolony                     |
 | [T-204](../done/T-204-classic-fog-volumes.md)               | Live fog volumes, volumes 2 and 3 too                                                                                            | seven maps                            |
 | [T-244](../done/T-244-fog-volume-consumers.md)              | Fog volumes reach shadows and the statics cull, allocation-free                                                                  | live-volume maps                      |
-| [T-245](T-245-sky-ban-encoded-blend.md)                     | The sky's fog bans blend on encoded 8-bit values                                                                                 | all (shows on Islands)                |
+| [T-245](../done/T-245-sky-ban-encoded-blend.md)             | The sky's fog bans blend on encoded 8-bit values                                                                                 | all (shows on Islands)                |
 | [T-246](../done/T-246-underwater-filter-from-binary.md)     | The underwater view filter as the original draws it                                                                              | all water maps                        |
 | [T-253](../done/T-253-water-surface-from-below.md)          | The water surface seen from below, shaded as the original draws it                                                               | all water maps                        |
 | [T-254](../done/T-254-shadow-fog-wiring-test.md)            | A test pins the projected shadow's raw haze; fog research note current                                                           | live-volume maps                      |
@@ -72,6 +72,9 @@ Shared (one worker at a time on the tooling crates):
 | [T-272](T-272-water-haze-near-volume-top.md)                | Water haze near the camera just above a live volume                                                                              | swamp                                 |
 | [T-273](T-273-swamp-sky-brightness.md)                      | swamp's sky as bright as the original's                                                                                          | swamp                                 |
 | [T-274](T-274-e2e-inspector-and-loop-regression.md)         | e2e inspector and real-time-loop checks pass again                                                                               | all                                   |
+| [T-275](T-275-world4-smoke-visibility.md)                   | world_4's smoke and fog show as in the original                                                                                  | world_4                               |
+| [T-276](T-276-swamp-fog.md)                                 | swamp's fog as the original's                                                                                                    | swamp                                 |
+| [T-277](T-277-metalworld2-inside-acid.md)                   | metalworld_2's view under the acid                                                                                               | metalworld_2                          |
 | [T-248](T-248-particle-datablock-quantisation.md)           | Particle datablock values quantised as the client holds them                                                                     | emitter maps                          |
 | [T-249](../done/T-249-translucent-order-allocation-free.md) | Translucent order allocation-free                                                                                                | emitter maps with water               |
 | [T-250](T-250-restart-oracle-map-parameter.md)              | Restart and allocation checks on any map                                                                                         | emitter maps                          |
@@ -79,16 +82,16 @@ Shared (one worker at a time on the tooling crates):
 
 Per map, in order of how few new features each needs (one or two maps at a time, owner 2026-11-11):
 
-| Order | Task                               | Map            | Needs                                           |
-| ----- | ---------------------------------- | -------------- | ----------------------------------------------- |
-| 1     | [T-232](T-232-map-islands.md)      | `Islands`      | T-224, T-226, T-204, T-229, T-244, T-245, T-246 |
-| 2     | [T-233](T-233-map-world-5.md)      | `world_5`      | T-224, T-225, T-226, T-229                      |
-| 3     | [T-234](T-234-map-world-4.md)      | `world_4`      | T-224, T-225, T-226, T-227, T-229               |
-| 4     | [T-235](T-235-map-swamp.md)        | `swamp`        | T-224, T-225, T-203, T-204, T-229               |
-| 5     | [T-236](T-236-map-world-3.md)      | `world_3`      | T-224, T-225, T-226, T-204, T-229               |
-| 6     | [T-237](T-237-map-metalworld-2.md) | `metalworld_2` | T-012, T-228, T-225, T-204, T-229               |
-| 7     | [T-238](T-238-map-deadcolony.md)   | `deadcolony`   | T-012, T-228, T-230, T-231, T-203, T-204, T-229 |
-| 8     | [T-239](T-239-map-world-2.md)      | `world_2`      | T-012, T-228, T-231, T-225                      |
+| Order | Task                                  | Map            | Needs                                           |
+| ----- | ------------------------------------- | -------------- | ----------------------------------------------- |
+| 1     | [T-232](../done/T-232-map-islands.md) | `Islands`      | T-224, T-226, T-204, T-229, T-244, T-245, T-246 |
+| 2     | [T-233](T-233-map-world-5.md)         | `world_5`      | T-224, T-225, T-226, T-229                      |
+| 3     | [T-234](T-234-map-world-4.md)         | `world_4`      | T-224, T-225, T-226, T-227, T-229               |
+| 4     | [T-235](T-235-map-swamp.md)           | `swamp`        | T-224, T-225, T-203, T-204, T-229               |
+| 5     | [T-236](T-236-map-world-3.md)         | `world_3`      | T-224, T-225, T-226, T-204, T-229               |
+| 6     | [T-237](T-237-map-metalworld-2.md)    | `metalworld_2` | T-012, T-228, T-225, T-204, T-229               |
+| 7     | [T-238](T-238-map-deadcolony.md)      | `deadcolony`   | T-012, T-228, T-230, T-231, T-203, T-204, T-229 |
+| 8     | [T-239](T-239-map-world-2.md)         | `world_2`      | T-012, T-228, T-231, T-225                      |
 
 ## Child oracle (every map task)
 

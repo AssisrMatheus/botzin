@@ -29,6 +29,8 @@ Interiors draw with the scene's sun and ambient (T-264) and look brighter than t
 
 ## Questions
 
+- **Owner, 2026-11-12 (review-board `work/review-1112-owner/review-result.json`):** metalworld_2 decks: "Missing some tint on the floor, not sure where it's from (texture, lightmap, point light, sun)"; deadcolony: "Missing some lighting, maybe baked lightmaps or AO. something is indeed missing" (that frame predates attempt 1). Attempt 2 owns both.
+
 ## Attempt log
 
 ### Attempt 1 (re-analyst, 2026-11-12)

@@ -30,6 +30,8 @@ existing T-229 frames cannot separate the hypotheses (water over the smoke, or a
 
 ## Questions
 
+- **Owner, 2026-11-12 (review-board `work/review-1112-owner/review-result.json`):** `t266-proton`: allow one more world_5 launch. Also swamp `under-fog`: "Original has no smoke inside water, maybe this smoke is in the wrong place?" — the same rule (smoke below the water surface).
+
 - 2026-11-12 (orchestrator, for the owner): if static analysis cannot settle it, may a second Proton launch of world_5
   read the emitter's state (beyond the one-launch-per-map approval)?
 

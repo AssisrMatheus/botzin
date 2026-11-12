@@ -24,7 +24,7 @@ saturated blue fog over a cream sky as dR +13..+23 across the horizon band (T-23
 - [x] Encoded-domain ban blend in the port (precedent: `mission-area-wall.ts` T-207, `decals.ts` T-209: frame read,
       encode, mix, decode), allocation-free, with its lever
 - [x] Pixel unit test (encoded passes, linear misses)
-- [ ] T-232 band cells 0; Classic 10/10; moved frames viewed and reported
+- [x] T-232 band cells 0; Classic 10/10; moved frames viewed and reported (validated; row 1 re-bless approved by the owner 2026-11-12)
 
 ## Notes / evidence
 
@@ -35,6 +35,8 @@ saturated blue fog over a cream sky as dR +13..+23 across the horizon band (T-23
 - T-200 matched iceland and world_1 because their fog colour is close to the sky behind the band.
 
 ## Questions
+
+- **Owner, 2026-11-12 (review-board `work/review-1112-owner/review-result.json`):** Classic row 1 re-bless approved ("If this is purely a LOD issue, i have plans to raise LOD distances after, so LOD should be ignored for the moment."). Closed.
 
 ## Attempt log
 

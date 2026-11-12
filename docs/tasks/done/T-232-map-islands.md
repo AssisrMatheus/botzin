@@ -35,9 +35,11 @@ a full match. Parent: [T-223](T-223-all-missions.md); inventory: [`research/all-
 - [x] Sim determinism and replay validation tests
 - [x] Lightmap byte-exact (T-229)
 - [x] Environment unit tests re-read the `.mis`
-- [x] Frame by the cell rule, including the fog-volume check (T-204 carry): 3 frames 0 failing cells, ruins-near 7 failing, all T-253; **owner approval still pending** (review-board `work/review-t232/`)
+- [x] Frame by the cell rule, including the fog-volume check (T-204 carry): 3 frames 0 failing cells, ruins-near 7 failing, all T-253; **owner-approved 2026-11-12** (all four frames; fitted clock for ruins-near)
 
 ## Questions
+
+- **Owner, 2026-11-12 (review-board `work/review-1112-owner/review-result.json`):** `Islands-west-water` approve; `Islands-east-far` approve; `Islands-south-sea` approve; `Islands-ruins-near` approve; underside cells: `islands-underside` use the fitted clock in captures (T-253: fed water clock 8.81 s for the ruins-near capture; capture calibration only, never a port constant). Item 6 approved.
 
 - 2026-11-11 (orchestrator, from attempt 2): `west-water` cells 215, 232, 233, 234 are near-water ripple highlights whose
   phase cannot be synced to the original's shot (the record's sim time made every frame worse). Mask them as animated

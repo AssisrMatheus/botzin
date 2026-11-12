@@ -44,6 +44,8 @@ a full match. Parent: [T-223](T-223-all-missions.md); inventory: [`research/all-
 
 ## Questions
 
+- **Owner, 2026-11-12 (review-board `work/review-1112-owner/review-result.json`):** `world_4-crater-rim` reject ("I don't see smoke on the port on world 4 like I see the green smoke on world 5"); `world_4-masked-rect` approve; `world_4-under-lava` approve; `world_4-bridges-lava` reject ("Yeah world 4 is missing a fog or smoke "). The two rejections are T-275 (world_4's smoke/fog missing).
+
 - 2026-11-12 (attempt 1, frame check): masks used beyond HUD and bot box, each justified; the owner decides. (a) `crater-rim`
   `banner-outdoorflash-animated` `[585,415,95,70]` (animated Greenland banner, as T-233). (b) `bridges-lava` `blimp-original-position`
   `[715,140,309,170]` and `blimp-port-position` `[940,70,84,130]` (`Movie(dirigible4)` position differs by clock). (c) `under-lava`

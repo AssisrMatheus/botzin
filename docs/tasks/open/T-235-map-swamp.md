@@ -41,6 +41,8 @@ a full match. Parent: [T-223](T-223-all-missions.md); inventory: [`research/all-
 
 ## Questions
 
+- **Owner, 2026-11-12 (review-board `work/review-1112-owner/review-result.json`):** `swamp-shore-tomb` approve ("Thats just fog"); `swamp-smoke-water` reject ("water is broken"); `swamp-east-island` reject ("fog seems different between the two"); `swamp-under-fog` reject ("Original has no smoke inside water, maybe this smoke is in the wrong place?"). smoke-water is T-272; east-island is T-276; under-fog's smoke inside the water is T-266.
+
 - 2026-11-12 (re-analyst, attempt 1, frame check): masks beyond HUD and bot box: `shore-tomb` `blimp-original-position` `[830,268,160,75]` and `east-island` `blimp-port-position` `[245,282,115,50]` (`Movie(dirigible6)` position differs by clock, as T-233/T-234). No other mask. The three failing frames fail on real differences, not masked content (see log). Review board `work/review-t235/manifest.json`. Approve the two blimp masks?
 
 ## Notes

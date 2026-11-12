@@ -51,6 +51,8 @@ the original puts them.
 
 ## Questions
 
+- **Owner, 2026-11-12 (review-board `work/review-1112-owner/review-result.json`):** row 1 re-bless approved; "If this is purely a LOD issue, i have plans to raise LOD distances after, so LOD should be ignored for the moment." — LOD distances will be raised later by the owner; ignore LOD-only differences for now.
+
 None yet.
 
 ## Attempt log

@@ -39,6 +39,8 @@ a full match. Parent: [T-223](T-223-all-missions.md); inventory: [`research/all-
 
 ## Questions
 
+- **Owner, 2026-11-12 (review-board `work/review-1112-owner/review-result.json`):** `world_5-bridge-near` approve; `world_5-south-far` approve; `world_5-west-wide` approve; `world_5-north-spawn` approve. Item 6 approved (the smoke and blimp/banner masks included); the bridge-near smoke cells stay T-266's.
+
 - 2026-11-12 (re-analyst, attempt 1): frames `south-far` and `west-wide` pass the cell rule only with large random-content masks (smoke plumes, blimp at both positions, animated banner; 109 and 118 of 336 cells compared). Are the plume rectangles acceptable, or should the emitters be seeded to the original's particle state? Mask list in `work/t-233/extra-masks.json`; review board `work/review-t233/manifest.json`.
 
 ## Notes

@@ -37,6 +37,8 @@ a full match. Parent: [T-223](T-223-all-missions.md); inventory: [`research/all-
 
 ## Questions
 
+- **Owner, 2026-11-12 (review-board `work/review-1112-owner/review-result.json`):** `metalworld_2-platform-pier` reject ("Missing some tint on the floor, not sure where it's from (texture, lightmap, point light, sun)"); `metalworld_2-platform-far` reject ("Same missing tint as before"); `metalworld_2-inside-acid` reject ("Not sure what effect this is"); `metalworld_2-dirigible-sky` approve ("Might just be a smoke or fog that is rendered on a different place over time?"). The deck tint is T-270; inside-acid's effect is T-277.
+
 ## Attempt log
 
 ### Attempt 1 (re-analyst, 2026-11-12): items 1-5 PASS; item 6 FAIL (not approved), causes classified
