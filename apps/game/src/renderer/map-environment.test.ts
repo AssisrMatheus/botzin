@@ -31,7 +31,8 @@ const missionsPresent =
   existsSync(join(MISSIONS, 'world_1.mis')) &&
   existsSync(join(MISSIONS, 'iceland.mis')) &&
   existsSync(join(MISSIONS, 'Islands.mis')) &&
-  existsSync(join(MISSIONS, 'world_5.mis'));
+  existsSync(join(MISSIONS, 'world_5.mis')) &&
+  existsSync(join(MISSIONS, 'world_4.mis'));
 
 /** The environment of a map, which must read. */
 const environmentOf = (mapId: string) => {
@@ -177,6 +178,8 @@ const BLOCK_LINES = {
   iceland: { fxSunLight: 416, sky: 18, sun: 49, terrain: 59, water: 473 },
   Islands: { fxSunLight: 779, sky: 17, sun: 47, terrain: 57, water: 311 },
   world_1: { fxSunLight: 808, sky: 18, sun: 49, terrain: 60, water: 865 },
+  // world_4: the first WaterBlock is `Magma_1`; `Magma_2` is read in its own test.
+  world_4: { fxSunLight: 312, sky: 18, sun: 48, terrain: 58, water: 515 },
   // world_5 has no fxSunLight (`block` reports line 0 for an absent header).
   world_5: { fxSunLight: 0, sky: 17, sun: 47, terrain: 57, water: 530 }
 } as const;
@@ -184,7 +187,13 @@ const BLOCK_LINES = {
 describe.skipIf(!missionsPresent)(
   'every value read for each map is on its line of the .mis',
   () => {
-    for (const mapId of ['world_1', 'iceland', 'Islands', 'world_5'] as const) {
+    for (const mapId of [
+      'world_1',
+      'iceland',
+      'Islands',
+      'world_5',
+      'world_4'
+    ] as const) {
       test(mapId, () => {
         const lines = readFileSync(
           join(MISSIONS, `${mapId}.mis`),
@@ -425,6 +434,81 @@ describe('world_5 reads from the content (T-233)', () => {
     expect(metal.sun.direction[2]).toBeLessThan(0);
     // Not the mission's stale `direction` line (`world_5.mis:51 "0.57735 0.57735 -0.57735"`), which no registered field reads.
     expect(metal.sun.direction[0]).not.toBeCloseTo(0.57735, 2);
+  });
+});
+
+describe('world_4 reads from the content (T-234)', () => {
+  const lava = environmentOf('world_4');
+
+  test('the volcano has its red sky, a low sun, lava detail terrain and two lava blocks', () => {
+    // `world_4.mis:18-47` (Sky), `:48-57` (Sun), `:58-70` (TerrainBlock), `:312` (fxSunLight), `:515-576` (WaterBlock x 2).
+    expect(lava.sun.azimuth).toBe(120);
+    expect(lava.sun.elevation).toBe(19);
+    expect(lava.sun.color).toEqual([0.7, 0.7, 0.65]);
+    expect(lava.sun.ambient).toEqual([0.4, 0.4, 0.3]);
+    expect(lava.sky.materialList).toBe('data/skies/sky_redsky.dml');
+    expect(skyManifestRoute(lava.sky)).toBe('/environment/sky_redsky.json');
+    expect(lava.sky.visibleDistance).toBe(500);
+    expect(lava.sky.fogDistance).toBe(300);
+    expect(lava.sky.fogColor).toEqual([0.65, 0.337, 0]);
+    // Volume 1 `20 190 197`; volumes 2 and 3 are `0 0 0` (visible distance 0 ends the list, `Sky::onAdd`).
+    expect(
+      lava.sky.fogVolumes.map((volume) => [
+        volume.visibleDistance,
+        volume.minHeight,
+        volume.maxHeight
+      ])
+    ).toEqual([[20, 190, 197]]);
+    expect(lava.terrain.detailTexture).toBe('data/terrains/lavadetail');
+    expect(terrainRoute(lava)).toBe('/world_4.ter');
+    expect(lava.terrain.emptySquares).toEqual([
+      99_744, 443_522, 443_778, 444_034
+    ]);
+    expect(lava.movie?.name).toBe('dirigible4');
+    expect(lava.precipitation).toHaveLength(0);
+  });
+
+  test('both blocks are lava, drawn without the depth mask, and only the first block is `water`', () => {
+    const [one, two] = lava.waters;
+
+    expect(lava.waters).toHaveLength(2);
+    expect(lava.water).toBe(one);
+    expect(one?.name).toBe('Magma_1');
+    expect(one?.position).toEqual([-512, -512, 90]);
+    expect(one?.scale).toEqual([2048, 2048, 102]);
+    expect(one?.removeWetEdges).toBe(false);
+    expect(two?.name).toBe('Magma_2');
+    expect(two?.position).toEqual([0, -288, 221.504]);
+    expect(two?.scale).toEqual([128, 128, 40]);
+    expect(two?.removeWetEdges).toBe(true);
+    for (const block of [one, two]) {
+      expect(block?.liquidType).toBe('Lava');
+      expect(block?.useDepthMap).toBe(false);
+      expect(block?.surfaceTexture).toBe('data/textures/lavapool');
+      expect(block?.waveMagnitude).toBe(1);
+    }
+  });
+
+  test('every Magma_2 value is on its line of the .mis, and raiseLevelAmount is not read', () => {
+    if (!missionsPresent) return;
+    const lines = readFileSync(join(MISSIONS, 'world_4.mis'), 'utf8').split(
+      '\n'
+    );
+    const magma = block(lines, 'new WaterBlock(Magma_2)');
+    const two = lava.waters[1];
+
+    expect(magma.line).toBe(547);
+    expect(numbers(magma.fields.get('position')?.value)).toEqual([
+      ...(two?.position ?? [])
+    ]);
+    expect(numbers(magma.fields.get('scale')?.value)).toEqual([
+      ...(two?.scale ?? [])
+    ]);
+    expect(magma.fields.get('liquidtype')?.value).toBe(two?.liquidType);
+    expect(magma.fields.get('removewetedges')?.value).toBe('1');
+    // `raiseLevelAmount` (`world_4.mis:544`) is read only by `updateCataclism` (`game.cs:309`), off with `useCataclism 0`.
+    expect(lava.water).not.toHaveProperty('raiseLevelAmount');
+    expect(lava.water).not.toHaveProperty('raiseLevelMinTime');
   });
 });
 

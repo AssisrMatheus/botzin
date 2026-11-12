@@ -29,10 +29,10 @@ a full match. Parent: [T-223](T-223-all-missions.md); inventory: [`research/all-
 ## Done when
 
 - [x] Pack builds; content and sim-derive blob for `world_4`
-- [ ] Match starts and plays to a verdict by `?map=world_4`
+- [x] Match starts and plays to a verdict by `?map=world_4`
 - [x] Sim determinism and replay validation tests (the sim-derive unit test waits for phase B)
 - [x] Lightmap byte-exact (T-229)
-- [ ] Environment unit tests re-read the `.mis`
+- [x] Environment unit tests re-read the `.mis`
 - [ ] Frame by the cell rule, owner-approved
 - T-225 validator (2026-11-11): `?map=` does not start yet: a sky texture is missing from the KTX2 manifest (`work/t-225-val/restart-swamp.log`, `diag.log`).
 - T-246 validator (2026-11-11): the lava filter `(1, 0, 0, 0.6)` (`bin:0x484854..0x484873`) is unit-tested only; this map's frame
@@ -43,6 +43,13 @@ a full match. Parent: [T-223](T-223-all-missions.md); inventory: [`research/all-
   hidden (`HYPOTHESIS`).
 
 ## Questions
+
+- 2026-11-12 (attempt 1, frame check): masks used beyond HUD and bot box, each justified; the owner decides. (a) `crater-rim`
+  `banner-outdoorflash-animated` `[585,415,95,70]` (animated Greenland banner, as T-233). (b) `bridges-lava` `blimp-original-position`
+  `[715,140,309,170]` and `blimp-port-position` `[940,70,84,130]` (`Movie(dirigible4)` position differs by clock). (c) `under-lava`
+  `lava-surface-animated-phase` `[600,50,200,100]` (3 cells, the lava surface seen from below near the top: texture phase, dR +-20..26;
+  like the ripples ruled animation on Islands, T-232). Not masked: the smoke plumes (see attempt log, they look like a port defect, not
+  random content) and the far lava. Approve these three masks? Review board: `work/review-t234/manifest.json`.
 
 ## Attempt log
 
@@ -80,3 +87,30 @@ a full match. Parent: [T-223](T-223-all-missions.md); inventory: [`research/all-
   `world_4_derives_and_its_replays_validate` unit test in `tooling/sim-derive/src/tests.rs` (statics shape `scene/ironbridge.dts`), item 6 (frames).
   `work/t-229/world_4/frames/` has three frames (`bridges-lava`, `crater-rim`, `under-lava`), not four.
 - **Files:** `tooling/asset-pack/src/ktx_pack.rs`, `tooling/asset-pack/README.md`, `tooling/index.md`, `packages/sim/tests/world_4.rs` (new), this task file; under `work/` (git-ignored): `t-234-pack.log`, `t-234-world_4.rgb5551`, `t-234/`, `converted/` (pack output, `world_4_light.webp`).
+
+### Attempt 1, phase B (re-analyst, 2026-11-12): items 2 and 5 PASS, sim-derive unit test PASS; item 6 FAIL on three frames
+
+- **Item 2 PASS.** New mode `map-world_4` (`e2e/run.ts`, `DEV_ONLY` and `groups`, same `mapMatchChecks` as T-232/T-233): `bun run e2e/run.ts --mode map-world_4` under the locks:
+  `?map=world_4` ready, 4 bots alive (the first on the second `spawnpoint_9` sphere (63.8, -189.5, 231.5), inside `Magma_2`'s rectangle and alive: the mask spares it), inside the area above 192, first turn starts, killing client 1's bots ends
+  the match with team 1 winning, console and page errors empty (`work/t-234/e2e.log`). The first run failed on `dev asset /movies/dirigible4.json answered 404`: `asset-pack` reads `.mv` files
+  "directly" but writes no JSON, so `asset-headers movie work/assets/data/movies/dirigible4.mv --out work/converted/data/movies/dirigible4.json` (PASS, 11 keys) was run as for `dirigible7` (T-232).
+- **Item 5 PASS.** `map-environment.test.ts` (20 tests): `world_4` joins the "every value is on its line" loop (sky 18, sun 48, fxSunLight 312, first WaterBlock 515, terrain 58) and a `describe('world_4 reads from the content')`: red sky list `sky_redsky.dml`,
+  fog `.65 .337 0` at 300/500, volume `20 190 197`, `lavadetail`, four `emptySquares`, `dirigible4`, both lava blocks (names, positions, scales, `removeWetEdges`, `UseDepthMask 0`, `lavapool`), `Magma_2` on line 547, and no raise-level field. Prettier and eslint clean.
+- **sim-derive unit test PASS.** `world_4_derives_and_its_replays_validate` (`check_map_derives_and_validates("world_4", "world_4.ter", ["scene/ironbridge.dts"])`): ok (34 s).
+- **Item 6 FAIL (not approved).** `work/t-234/capture.ts` (port at the four camera records of `work/t-229/world_4/frames/cameras.md`: there are four frames, `crater-rim`, `masked-rect`, `under-lava`, `bridges-lava`; my phase-A note of three was wrong), 1024x768, `work/t-234/frames/`; masks `work/t-234/make_masks.py extra` (HUD x 1.28, bot box, `extra-masks.json`); scores `work/t-234/score/` (`score.sh`, cells 50 px, bound 13). All eight PNGs viewed.
+
+  | Frame        | Compared | Failing | Verdict | Masks beyond HUD and bot                                                  |
+  | ------------ | -------- | ------- | ------- | ------------------------------------------------------------------------- |
+  | under-lava   | 161      | 0       | PASS    | animated lava surface seen from below `[600,50,200,100]` (3 cells before) |
+  | masked-rect  | 169      | 15      | FAIL    | none                                                                      |
+  | crater-rim   | 161      | 61      | FAIL    | animated banner                                                           |
+  | bridges-lava | 147      | 58      | FAIL    | blimp (both positions)                                                    |
+  - **The lava filter passes.** `under-lava`: the whole frame is red-tinted as the original, bot, terrain and the player-list box included; the only failing cells were the 3 of the lava texture seen from below (masked, question above). The camera under `Magma_1` (z 177.6 < 192) is read as submerged by the port.
+  - **`masked-rect` (the camera inside `Magma_2`'s rectangle but outside the accepted block): no tint in either frame, as the mask rule says (T-227 verified in the port).** Its 15 cells: a strip along the lit cliff wall (x 250-400, dL +11..+22) and 3 at the far right ground: the lighter steep faces of T-258 (world_5), not new.
+  - **Diagnosis A, far lava (`crater-rim` left band, `bridges-lava` right half, ~100 cells): from pixels.** On `bridges-lava` rows y 340-380, x 800-1000, the port is exactly `(166, 86, 0)` = the sky fog colour `(.65, .337, 0)` x 255 (`world_4.mis:31`, flat: fully fogged); the original is `(254, 120, 29)` (R saturated, varying: lava texture, not fogged to the fog colour). `crater-rim` left band y 300-500: port `(178, 93, 5)`, original `(254, 167, 80)`. The sky above the lava on the right is also ~10 % brighter in the original (`(233,105,25)` vs `(209,96,18)`). `HYPOTHESIS`: the original's distant `Magma_1` surface is not fogged to the sky fog colour (the fluid draws its own colour; `visibleDistance 500`, `fogDistance 300`, lava plane to x/y 1536), while the port fogs it to the full fog colour. Not checked in the binary: next worker, `fluid::Render` fog state around `bin:0x60ab..`, `docs/research/sky-water.md` "fog on shapes and water" (T-105).
+  - **Diagnosis B, smoke the original does not show (`bridges-lava`, bottom right and a pink patch at x 330-490, y 335-420).** The port draws a large bright plume near the ground at the bottom right and a pink patch on the horizon; the original shows no smoke in any of the four frames. The `MagmaSmoke` nodes sit at z 70.4-90.6 (`world_4.mis:585-616`), below the terrain (about 200 here) and below `Magma_1` (192); the eye is above both, so `world-emitters.ts` draws them before the water (T-251) and the terrain should depth-hide them. `HYPOTHESIS`: they show because the exact-additive layer (ADR 0022) composites after the scene without the terrain's depth. Left unmasked (it looks like a port defect, not random content). `crater-rim` also shows no volcano plume in the port where the original has a bright cone above the crater: `HYPOTHESIS` same layer or emitter phase; not isolated.
+  - `apps/game/src/` was frozen for this phase, so none of A or B was fixed.
+
+- **Review board.** `work/review-t234/manifest.json` (4 items); `botzin-review-board serve ... --port 8797`: `READY`, HTTP 200, stopped. Nothing left running (`pgrep` empty).
+- **Proposed follow-ups.** (1) "Distant lava is not fogged to the sky fog colour in the original (world_4 `crater-rim`, `bridges-lava`)"; (2) "World emitter smoke under the terrain or the lava surface is visible in the port (world_4 `bridges-lava`)"; (3) `asset-pack build` writes the `.mv` movie JSON (`dirigible4.json` was a manual step, as `dirigible7`); (4) T-258 gains `masked-rect` cells 28, 49, 70, 90, 91, 111, 112, 132, 152, 153, 173, 174, 186-188.
+- **Files changed (phase B):** `apps/game/e2e/run.ts`, `apps/game/src/renderer/map-environment.test.ts`, `tooling/sim-derive/src/tests.rs`, this task file; under `work/` (git-ignored): `t-234/` (capture, masks, scores, e2e log, diag), `review-t234/`, `converted/data/movies/dirigible4.json`.

@@ -753,3 +753,12 @@ fn world_5_derives_and_its_replays_validate() {
         ],
     );
 }
+
+#[test]
+/// T-234: the validator's documents for `world_4` (INV-NET-010), as for `Islands`. The map's 12 statics name one shape
+/// (`maps.world_4.statics`, from `script:base/data/missions/world_4.mis:370-514`: `ironbridge`, scaled up to `1 2 1.5`);
+/// the derived terrain keeps all 65 536 heights of `world_4.ter`, and the replays name `"mapId":"world_4"`. Skipped where
+/// the original files are not extracted under `work/assets`.
+fn world_4_derives_and_its_replays_validate() {
+    check_map_derives_and_validates("world_4", "world_4.ter", &["scene/ironbridge.dts"]);
+}

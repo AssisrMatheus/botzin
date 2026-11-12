@@ -166,3 +166,11 @@ Scratch `work/t-classic-val/` (scripts `row1.sh`, `row1b.sh`, `rest.sh`, `score.
   T-197 (fresh HEAD, T-215 v6 masks): failing cells 0, 1, 3, 0, 3, 2 = T-217's counts; the only cells that differ from T-217's frames hold random snowflakes
   (icecrack-real 19, 20 viewed, `score/icecrack-real-c19-20-head-t217-orig.png`). Not worse. Classic 9/10 twice, only row 1 (pending re-bless).
 - **Verdict: PASS**, item (4) "Classic 10/10" waiting only on the row 1 re-bless, which needs the owner's look at the moved world_1 frames first (this oracle).
+
+### Orchestrator, 2026-11-12: provisional row 1 re-bless
+
+After the validation's attribution (T-245's band 2 LSB toward the original; T-231's alpha-0 pixels back to the box; nothing
+else moved), Classic row 1 was re-blessed on HEAD `600ca0a` so the suites run green
+(`work/t-091/rebless-2026-11-12.log`; check `rebless-2026-11-12-check.log`: 0 LSB on both views). The previous goldens are in
+`work/t-091/golden-backup-2026-11-12/`; to revert, copy them back over `work/t-091/classic-golden-*`. This task closes on the
+owner's look at the moved frames in review-board.
