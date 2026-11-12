@@ -27,10 +27,10 @@ import type { SkyDesc } from './map-environment.ts';
 import { WORLD_1_SKY } from './world-environment.ts';
 import { createFogOriginNode, objectFogHaze } from './world-fog-shapes.ts';
 import {
-  buildFogBands,
-  type FogBands,
-  MAX_FOG_BANDS,
-  packBands
+  buildFogBandsInto,
+  createPackedFogBands,
+  hazeAndFogPacked,
+  MAX_FOG_BANDS
 } from './world-fog-volumes.ts';
 
 /**
@@ -60,6 +60,10 @@ export const fogFactorOf =
 
 /** Evaluates world_1's haze. */
 export const worldFogFactor = fogFactorOf(WORLD_1_SKY);
+
+/** world_1's whole haze in the {@link FogModel.hazeAt} shape: its volumes are all at percentage 0, so the ramp alone. */
+export const worldFogHaze = (_cameraZ: number, distance: number) =>
+  worldFogFactor(distance);
 
 /** The `?debug&fogstart=<distance>` parameter's value, or `undefined` when it is absent or not a finite number. */
 export const parseDevFogStart = (search: string) => {
@@ -120,22 +124,20 @@ export const createWorldFogModel = (sky: FogSky = WORLD_1_SKY) => {
       uniform(new Vector2())
     )
   };
-  const packed = {
-    negative: new Float32Array(MAX_FOG_BANDS * 2),
-    positive: new Float32Array(MAX_FOG_BANDS * 2)
-  };
+  /** The packed bands, rebuilt in place: the shader's uniforms and the CPU haze both read them. */
+  const packed = createPackedFogBands();
   let builtAt = Number.NaN;
-  /** Rebuilds the band uniforms for a camera at Torque height `cameraZ` (no allocation when the height is unchanged). */
+  /**
+   * Rebuilds the band uniforms for a camera at Torque height `cameraZ`. Allocates nothing: `buildFogBandsInto` writes
+   * the packed arrays in place and the uniforms' vectors are set, never replaced.
+   */
   const setCameraHeight = (cameraZ: number) => {
     if (cameraZ === builtAt) {
       return;
     }
 
     builtAt = cameraZ;
-    const bands: FogBands = buildFogBands(volumes, cameraZ);
-
-    packBands(bands.positive, packed.positive);
-    packBands(bands.negative, packed.negative);
+    buildFogBandsInto(volumes, cameraZ, packed);
 
     for (let index = 0; index < MAX_FOG_BANDS; index += 1) {
       bandNodes.positive[index]?.value.set(
@@ -147,6 +149,13 @@ export const createWorldFogModel = (sky: FogSky = WORLD_1_SKY) => {
         packed.negative[index * 2 + 1] ?? 0
       );
     }
+  };
+  /** The distance ramp on numbers, from the same start and span the shader reads (so `setFog` moves both). */
+  const rampNumber = (distance: number) => {
+    const remaining =
+      1 - Math.max(0, Math.min(1, (distance - start.value) / span.value));
+
+    return 1 - remaining * remaining;
   };
 
   if (volumesLive) {
@@ -224,6 +233,24 @@ export const createWorldFogModel = (sky: FogSky = WORLD_1_SKY) => {
      * shapes (by their origin), the foliage and the water (by its vertices) all call this.
      */
     hazeAndFog: hazeAndFogNode,
+    /**
+     * The whole haze on numbers, for the CPU consumers (the statics' cull, the projected shadows):
+     * `SceneState::getHazeAndFog(dist, deltaZ)` (`bin:0x5df920`) with the bands of a camera at Torque height `cameraZ`
+     * (scene Y; rebuilt in place when it changed). The ramp alone when no volume is live. Allocates nothing.
+     */
+    hazeAt: (cameraZ: number, distance: number, deltaZ: number) => {
+      if (!volumesLive) {
+        return rampNumber(distance);
+      }
+
+      setCameraHeight(cameraZ);
+
+      return hazeAndFogPacked(rampNumber, packed, distance, deltaZ);
+    },
+    /** The packed bands as built for the last camera height (read-only view, for tests and the Inspector). */
+    packedBands: packed,
+    /** Rebuilds the bands for a camera height now; the shader's own update does this once per render. */
+    setCameraHeight,
     /**
      * Dev inspector only: moves the haze start, its end (the visible distance) and its sRGB-encoded colour. Every
      * consumer of {@link FogModel} follows, because they all read these uniforms.

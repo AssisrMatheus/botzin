@@ -9,8 +9,11 @@ import { type MissionObjectData, readSky } from './map-environment.ts';
 import { skyBans, skyBox } from './sky-state.ts';
 import {
   buildFogBands,
+  buildFogBandsInto,
   countFogVolumes,
+  createPackedFogBands,
   hazeAndFog,
+  hazeAndFogPacked,
   MAX_FOG_BANDS,
   packBands,
   volumeHaze,
@@ -459,5 +462,116 @@ describe('the sky bans with several volumes (calcAlphas_Heights, bin:0x60bed0)',
 
     expect(bans.lower).toBe(0);
     expect(bans.upper).toBe(60);
+  });
+});
+
+describe('the allocation-free rebuild (T-244)', () => {
+  test('buildFogBandsInto writes exactly the packed bands of buildFogBands, for every map and camera height', () => {
+    const into = createPackedFogBands();
+
+    for (const name of Object.keys(SKIES)) {
+      const sky = skyOf(name);
+
+      // Heights in and between every volume, and a sweep that revisits earlier ones (stale slots must be re-padded).
+      for (const camZ of [
+        250, -20, 0, 8, 20, 30, 45, 70, 75, 150, 160, 9, 250
+      ]) {
+        const bands = buildFogBands(sky.fogVolumes, camZ);
+
+        buildFogBandsInto(sky.fogVolumes, camZ, into);
+
+        expect(into.positive).toEqual(packBands(bands.positive));
+        expect(into.negative).toEqual(packBands(bands.negative));
+      }
+    }
+  });
+
+  test('a fresh storage is all pads, so the haze is the ramp alone until bands are built', () => {
+    const fresh = createPackedFogBands();
+    const ramp = fogFactorOf(skyOf('swamp'));
+
+    expect(fresh.positive).toEqual(packBands([]));
+    expect(hazeAndFogPacked(ramp, fresh, 100, 20)).toBe(ramp(100));
+  });
+
+  test('hazeAndFogPacked equals hazeAndFog on the loop bands', () => {
+    const into = createPackedFogBands();
+
+    for (const name of Object.keys(SKIES)) {
+      const sky = skyOf(name);
+      const ramp = fogFactorOf(sky);
+
+      for (const camZ of [-20, 8, 30, 70, 160]) {
+        buildFogBandsInto(sky.fogVolumes, camZ, into);
+
+        for (const distance of [1, 9, 40, 100, 333, 900]) {
+          for (const deltaZ of [-90, -4, 3, 20, 130]) {
+            expect(hazeAndFogPacked(ramp, into, distance, deltaZ)).toBeCloseTo(
+              hazeAndFog(
+                ramp,
+                buildFogBands(sky.fogVolumes, camZ),
+                distance,
+                deltaZ
+              ),
+              4
+            );
+          }
+        }
+      }
+    }
+  });
+
+  test('changing the camera height allocates nothing: no array grown, no typed array made, the storage written in place', () => {
+    const sky = skyOf('metalworld_2');
+    const into = createPackedFogBands();
+    const positive = into.positive;
+    const negative = into.negative;
+    const counts = { pushes: 0, typedArrays: 0 };
+    const push = Array.prototype.push;
+    const Original = globalThis.Float32Array;
+
+    // A counter, not a heap reading: the collector decides when a heap reading moves, so it cannot tell the two
+    // paths apart. Every band the old path made went through `push`, and the packed storage is a `Float32Array`.
+    /** Counts the calls that grow an array. */
+    Array.prototype.push = function counted(
+      this: unknown[],
+      ...items: never[]
+    ) {
+      counts.pushes += 1;
+
+      return push.apply(this, items);
+    };
+    /** Counts the typed arrays made. */
+    globalThis.Float32Array = class Counted extends Original {
+      /** Counts, then builds as the original does. */
+      constructor(...args: ConstructorParameters<typeof Original>) {
+        super(...args);
+        counts.typedArrays += 1;
+      }
+    };
+
+    try {
+      // The control: the old path (`buildFogBands`, `packBands`) is seen by the counters.
+      const old = buildFogBands(sky.fogVolumes, 30);
+
+      packBands(old.positive);
+      expect(counts.pushes).toBeGreaterThan(0);
+      expect(counts.typedArrays).toBe(1);
+
+      counts.pushes = 0;
+      counts.typedArrays = 0;
+
+      for (let round = 0; round < 50_000; round += 1) {
+        buildFogBandsInto(sky.fogVolumes, (round % 97) - 20.5, into);
+      }
+
+      expect(counts).toEqual({ pushes: 0, typedArrays: 0 });
+    } finally {
+      Array.prototype.push = push;
+      globalThis.Float32Array = Original;
+    }
+
+    expect(into.positive).toBe(positive);
+    expect(into.negative).toBe(negative);
   });
 });

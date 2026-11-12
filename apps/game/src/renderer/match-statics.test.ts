@@ -14,6 +14,8 @@ import {
   staticModelUrl,
   type StaticShape
 } from './match-statics.ts';
+import { WORLD_1_SKY } from './world-environment.ts';
+import { createWorldFogModel } from './world-fog.ts';
 
 const ROOT = join(import.meta.dir, '../../../..');
 const MISSION = join(
@@ -306,5 +308,55 @@ describe.skipIf(!present)('detail level at the T-089 original camera', () => {
       ['ribon_5', 64],
       ['ribon_6', 64]
     ]);
+  });
+});
+
+describe('the statics cull on the full haze (TSStatic::prepRenderImage, bin:0x4e0720, tsStatic.cc:175)', () => {
+  /** Two statics 50 away from a camera 30 up: one level with it, one 100 above (outside the volume). */
+  const build = (fog: ReturnType<typeof createWorldFogModel>) => {
+    /** One static of the probe shape at Torque `(50, 0, z)`. */
+    const entry = (name: string, z: number) => ({
+      name,
+      position: [50, 0, z],
+      rotation: [0, 0, 1, 0],
+      scale: [1, 1, 1],
+      shape: 'scene/probe.dts'
+    });
+    const shapes = new Map([
+      ['scene/probe.dts', fakeShape([0, 0, 0], [128, 64])]
+    ]);
+    const statics = createMatchStatics(
+      [entry('level', 30), entry('high', 130)],
+      shapes,
+      fog.hazeAt
+    );
+
+    if (statics instanceof Error) {
+      throw statics;
+    }
+
+    // Torque (0, 0, 30) is scene (0, 30, 0).
+    const camera = new PerspectiveCamera(60);
+
+    camera.position.set(0, 30, 0);
+    statics.update(camera, 800, 600);
+
+    return statics.group.children.map((holder) => holder.visible);
+  };
+
+  test('a static inside a live volume is culled where the distance ramp alone would draw it', () => {
+    // A volume (visible distance 15, heights 10 to 41) around a camera at 30.
+    const live = createWorldFogModel({
+      ...WORLD_1_SKY,
+      fogVolumes: [
+        { maxHeight: 41, minHeight: 10, percentage: 1, visibleDistance: 15 }
+      ]
+    });
+
+    // level: distance 50, deltaZ 0 stays in the band: 50 / 15 = 3.3, clamped to 1, above 0.99: culled. high: distance
+    // hypot(50, 100) = 111.8, deltaZ 100: the 11-high band takes 111.8 * 11 / 100 = 12.3 of the distance, and
+    // 12.3 / 15 = 0.82 is under 0.99: drawn. The ramp alone (0 inside 300) draws both.
+    expect(build(live)).toEqual([false, true]);
+    expect(build(createWorldFogModel(WORLD_1_SKY))).toEqual([true, true]);
   });
 });

@@ -73,7 +73,7 @@ import {
   type ShapeBounds
 } from './projected-shadow.ts';
 import { DETAIL_VIEWPORT_WIDTH, detailScale } from './static-detail.ts';
-import { shapeFogAmount } from './world-fog-shapes.ts';
+import { type HazeAt, shapeFogAmount } from './world-fog-shapes.ts';
 
 /** Shadows the receiver and the atlas hold: the match's four bots with room to spare. */
 export const MAX_SHADOWS = 8;
@@ -101,8 +101,8 @@ const vec4Uniform = (x = 0, y = 0, z = 0, w = 0) =>
 
 /** The options of the system. */
 export type ProjectedShadowOptions = {
-  /** The haze of a distance, 0 to 1 (`fogFactorOf(sky)`). */
-  readonly haze: (distance: number) => number;
+  /** The whole haze, volumes included, 0 to 1 (`FogModel.hazeAt`, `SceneState::getHazeAndFog`). */
+  readonly haze: HazeAt;
   /** The light's travel direction in Torque axes (the sun's `mDirection`); read every frame so the dev sun moves it. */
   readonly lightDirection: () => readonly [number, number, number];
   readonly renderer: WebGPURenderer;
@@ -441,7 +441,7 @@ export const createProjectedShadows = (options: ProjectedShadowOptions) => {
       {
         detail,
         dist,
-        fogAmount: shapeFogAmount(dist, haze),
+        fogAmount: shapeFogAmount(dist, -dy, camera.position.y, haze),
         lightDir: light,
         pixelsPerUnit,
         radius: caster.radius,

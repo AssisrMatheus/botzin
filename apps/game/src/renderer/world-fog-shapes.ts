@@ -24,17 +24,26 @@ import { type Node, type Object3D, Vector3, Vector4 } from 'three/webgpu';
 /** Fog below this amount is off (`TSShapeInstance::setupFog`: `fogOn = fogAmount > 1.0 / 64.0f`, `bin:0x644e40`). */
 export const SHAPE_FOG_CUTOFF = 1 / 64;
 
+/** The scene's `getHazeAndFog` on numbers for a camera at Torque height `cameraZ` (`FogModel.hazeAt`). */
+export type HazeAt = (
+  cameraZ: number,
+  distance: number,
+  deltaZ: number
+) => number;
+
 /**
- * The fog amount a shape is drawn with: `haze` (the scene's `getHazeAndFog`, `worldFogFactor` for the distance ramp) of
- * the distance from the camera to the shape's origin, or 0 when that is at most {@link SHAPE_FOG_CUTOFF}. The fog
- * volumes' terms are 0 in world_1 (`research/sky-water.md`, "Sky"); a map with live volumes passes a haze that includes
- * them (`world-fog.ts`, `hazeAndFog`).
+ * The fog amount a shape is drawn with: `haze` (the scene's `getHazeAndFog`, volumes included) of the distance from the
+ * camera to the shape's origin and the origin's height above the camera (`deltaZ`, Torque Z), or 0 when that is at
+ * most {@link SHAPE_FOG_CUTOFF}. `ShapeBase::renderObject` (`bin:0x4ce0a0`) hands the full `getHazeAndFog` result on to
+ * `renderShadow` (stock `shapeBase.cc:2493,2520`), so the projected shadow fades by the same amount as the shape.
  */
 export const shapeFogAmount = (
   originDistance: number,
-  haze: (distance: number) => number
+  deltaZ: number,
+  cameraZ: number,
+  haze: HazeAt
 ) => {
-  const amount = haze(originDistance);
+  const amount = haze(cameraZ, originDistance, deltaZ);
 
   return amount > SHAPE_FOG_CUTOFF ? amount : 0;
 };

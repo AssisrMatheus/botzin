@@ -174,7 +174,6 @@ import { animationSeconds } from './water-clock.ts';
 import { createWebGpuRenderer } from './webgpu.ts';
 import { createWindArrow, type WindArrow } from './wind-arrow.ts';
 import { markFogOrigin } from './world-fog-shapes.ts';
-import { fogFactorOf } from './world-fog.ts';
 import { createWorldLabels } from './world-labels.ts';
 
 const log = createLogger().scope('match');
@@ -478,7 +477,7 @@ export const createMatchEngine = async ({
   const scene = new Scene();
   // The original's projected shadows (T-216): the stock `Shadow` class, drawn over the terrain by the lightmap material.
   const projectedShadows = createProjectedShadows({
-    haze: fogFactorOf(mapEnvironment.sky),
+    haze: fogModel.hazeAt,
     /** The sun's travel direction in Torque axes: the stock shadow light. */
     lightDirection: () => lighting.sunDirection,
     renderer,
@@ -525,7 +524,7 @@ export const createMatchEngine = async ({
     setup.mapId,
     ktx,
     lighting,
-    fogFactorOf(mapEnvironment.sky)
+    fogModel.hazeAt
   ).catch((error: unknown) =>
     error instanceof Error ? error : new MatchStartError(String(error))
   );

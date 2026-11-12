@@ -175,8 +175,28 @@ The volume term of the haze, ported from the binary (`apps/game/src/renderer/wor
   hacked volume (visible distance 60, heights 60 to 200, camera at 80; `work/t-204/vol/`): terrain, foliage, statics, bots and the sky bans fog together. No
   live-volume map loads in the port yet, so the comparison with the originals' frames (`work/t-229/<map>/frames/`) waits for T-232, T-233, T-235.
 - **Known limit.** The terrain's volume term in the original comes from a 64x64 fog texture (distance by height rows, `bin:0x5cd890`); the port
-  evaluates it exactly per fragment, so it differs by the texture's quantisation only. The CPU `fogFactor(distance)` the statics use for the
-  all-but-opaque cull is the ramp alone (it under-estimates the haze when a volume is live, so it culls less, never wrongly).
+  evaluates it exactly per fragment, so it differs by the texture's quantisation only.
+- **`buildFogTextureSpecial` and `$specialFog` (T-244).** The band colour has one reader: `buildFogTextureSpecial` `bin:0x5cdcf0` (stock
+  `sceneGraph.cc:361`), which reads the colours through `SceneState::getFogs` `bin:0x5df5e0` (thunk `bin:0x406edd`). Its only caller is the render
+  function `bin:0x5cf570`, at `bin:0x5cf923`, behind `cmp byte [0x9b28f4], 0` (`bin:0x5cf910`, `jnz` at `bin:0x5cf91a`): the byte is `SceneGraph::useSpecial`
+  (stock `sceneGraph.cc:98`, `= false`; zero in the unpacked image at `bin:0x9b28f4`), and the console variable `$specialFog` (string at
+  `bin:0x72345c`; the registration is `HYPOTHESIS` from stock, Ghidra shows no direct xref to the string) switches it. The other branch, `bin:0x5cf91c`, is the
+  ordinary `buildFogTexture` path the port ports. No script under `work/scripts` sets `$specialFog`, so the switch is off in every match and the band
+  colours stay unread.
+- **The CPU consumers take the full haze (T-244).** Three call sites use `getHazeAndFog(dist, deltaZ)` with the volume term, and the port gave
+  the first two the ramp alone until T-244:
+  - _Statics cull._ `TSStatic::prepRenderImage` is `bin:0x4e0720` (not a Ghidra function; reached from the vtable `bin:0x72b5b8` slot through the thunk `bin:0x403594`;
+    the slot before it, `bin:0x72b5b4`, is `renderObject` `bin:0x4e11d0`). It raises a distance under 0.01 to 0.01 (`bin:0x4e07fa`), calls
+    `getHazeAndFog` (thunk `bin:0x40cc57`, `bin:0x4e0818`) with the object's origin height minus the camera's (`[esp+0x10]`) and returns false when the
+    result exceeds `0.99f` (`fcomp` against the double at `bin:0x726798` = `0x3fefae1480000000`, `bin:0x4e081d`; stock `tsStatic.cc:175`). `ShapeBase::prepRenderImage`
+    `bin:0x4ca840` does the same against the same constant.
+  - _Projected shadows._ `ShapeBase::renderObject` `bin:0x4ce0a0` computes the origin distance and `getHazeAndFog` of it (`bin:0x5df920`) and passes the whole
+    amount to the shadow call at its end (`bin:0x4cae90`, `renderShadow(dist, fogAmount)`; stock `shapeBase.cc:2493,2520`). The shadow therefore fades by the same
+    volume-included amount as the shape. `HYPOTHESIS`: the decompiler drops the height argument at `bin:0x4ce0a0`; stock passes `cameraOffset.z`, and the
+    prepRenderImage twins above do too.
+  - The port: `FogModel.hazeAt(cameraZ, distance, deltaZ)` is `getHazeAndFog` on the packed bands (no allocation), used by `match-statics.ts` (cull) and
+    `projected-shadow-view.ts` (`shapeFogAmount`); the water already passed `sFogZ` (`water.ts`, `world-fog-water.ts`), now with a test on a live volume
+    (`world-fog.test.ts`). The band rebuild writes in place (`buildFogBandsInto`), proved by a counter test, not a heap reading (the collector hides heap growth).
 
 ### Fog, held-camera measurement (T-089 attempt 2, 2026-10-31)
 

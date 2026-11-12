@@ -23,8 +23,11 @@ import {
   type ShapeHeader,
   staticPixelSize
 } from './static-detail.ts';
-import { markFogOrigin } from './world-fog-shapes.ts';
-import { worldFogFactor } from './world-fog.ts';
+import { type HazeAt, markFogOrigin } from './world-fog-shapes.ts';
+import { worldFogHaze } from './world-fog.ts';
+
+/** `TSStatic::prepRenderImage` raises a distance under 0.01 to 0.01 before fogging it (`bin:0x4e0720`, `tsStatic.cc:172`). */
+const MIN_FOG_DISTANCE = 0.01;
 
 /** One mission `TSStatic` as the content pack holds it (`tooling/content-import` `statics`). */
 export type StaticEntry = {
@@ -49,9 +52,11 @@ class MatchStaticsError extends Error {
   readonly name = 'MatchStaticsError';
 }
 
-/** The shapes the dev server serves and the converter produced. */
-const SHAPE_FILE =
-  /^scene\/(alientree|moai|ribon|skull|woodbridge|woodbridge2)\.dts$/;
+/**
+ * A static's shape key: a `scene/` DTS named by word characters only (the dev server's `/shapes/` and `.ktx2.glb`
+ * routes take the same pattern, so a mission cannot name a path outside them; T-232: any map's shapes, not a list).
+ */
+const SHAPE_FILE = /^scene\/\w+\.dts$/;
 
 /** Reads a finite vector of the expected length from content. */
 const vector = (value: unknown, length: number) => {
@@ -179,8 +184,8 @@ export const detailSizesOf = (model: Object3D) => {
 export const createMatchStatics = (
   entries: readonly StaticEntry[],
   shapes: ReadonlyMap<string, StaticShape>,
-  /** The map's haze by distance (`fogFactorOf` of its `Sky`); world_1's by default. */
-  fogFactor: (distance: number) => number = worldFogFactor
+  /** The map's whole haze (`FogModel.hazeAt`, volumes included); world_1's distance ramp by default. */
+  fogHaze: HazeAt = worldFogHaze
 ) => {
   const group = new Group();
   const items: {
@@ -246,8 +251,15 @@ export const createMatchStatics = (
           pixelsPerUnit
         )
       );
-      // A static whose fog is all but opaque is skipped before its detail is chosen.
-      const drawn = fogFactor(distance) <= FOG_CULL;
+      // A static whose fog is all but opaque is skipped before its detail is chosen: `TSStatic::prepRenderImage` takes
+      // `getHazeAndFog(dist, cameraOffset.z)` with the distance at least 0.01 and returns at once above 0.99
+      // (`bin:0x4e0720`, stock `tsStatic.cc:175`); the height difference is the volumes' input.
+      const drawn =
+        fogHaze(
+          camera.position.y,
+          Math.max(distance, MIN_FOG_DISTANCE),
+          item.holder.position.y - camera.position.y
+        ) <= FOG_CULL;
 
       item.holder.visible = drawn;
       if (size !== item.detail) {
@@ -315,7 +327,7 @@ export const loadMatchStatics = async (
   mapId: string,
   ktx: KTX2Loader,
   lighting: SceneLighting,
-  fogFactor: (distance: number) => number = worldFogFactor
+  fogHaze: HazeAt = worldFogHaze
 ) => {
   const entries = readStaticEntries(content, mapId);
   if (entries instanceof Error) return entries;
@@ -336,5 +348,5 @@ export const loadMatchStatics = async (
       sizes: detailSizesOf(gltf.scene)
     });
   }
-  return createMatchStatics(entries, shapes, fogFactor);
+  return createMatchStatics(entries, shapes, fogHaze);
 };

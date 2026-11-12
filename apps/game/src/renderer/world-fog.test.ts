@@ -14,7 +14,8 @@ import {
   blendFogEncoded,
   createWorldFogModel,
   parseDevFogStart,
-  worldFogFactor
+  worldFogFactor,
+  worldFogHaze
 } from './world-fog.ts';
 
 test('world_1 haze follows the binary quadratic and its zero storm volume', () => {
@@ -51,11 +52,14 @@ test('T-105: a shape fogs by one amount from its origin, off at or below 1/64 (b
   const edge = 300 + 200 * (1 - Math.sqrt(1 - 1 / 64));
 
   expect(SHAPE_FOG_CUTOFF).toBe(0.015625);
-  expect(shapeFogAmount(250, worldFogFactor)).toBe(0);
-  expect(shapeFogAmount(edge - 0.01, worldFogFactor)).toBe(0);
-  expect(shapeFogAmount(edge + 0.01, worldFogFactor)).toBeCloseTo(1 / 64, 3);
-  expect(shapeFogAmount(350, worldFogFactor)).toBe(0.4375);
-  expect(shapeFogAmount(500, worldFogFactor)).toBe(1);
+  expect(shapeFogAmount(250, 0, 80, worldFogHaze)).toBe(0);
+  expect(shapeFogAmount(edge - 0.01, 0, 80, worldFogHaze)).toBe(0);
+  expect(shapeFogAmount(edge + 0.01, 0, 80, worldFogHaze)).toBeCloseTo(
+    1 / 64,
+    3
+  );
+  expect(shapeFogAmount(350, 0, 80, worldFogHaze)).toBe(0.4375);
+  expect(shapeFogAmount(500, 0, 80, worldFogHaze)).toBe(1);
 });
 
 test('T-105: a mounted weapon takes the fog origin of the bot it hangs from', () => {
@@ -139,5 +143,89 @@ test('a sky with a live volume builds the band walk', () => {
   // A function call node (its body is built with the material), not the ramp's expression tree.
   expect(nodeCount(model.hazeAndFog(distance, deltaZ))).not.toBe(
     nodeCount(model.factor(distance))
+  );
+});
+
+/** A sky with one live volume from height 10 to 41 and a visible distance of `distance` (swamp-like, T-204). */
+const volumeSky = (distance: number) => ({
+  ...WORLD_1_SKY,
+  fogVolumes: [
+    {
+      maxHeight: 41,
+      minHeight: 10,
+      percentage: 1,
+      visibleDistance: distance
+    }
+  ]
+});
+
+test('T-244: the CPU haze of a live volume is getHazeAndFog (bin:0x5df920), by hand', () => {
+  const model = createWorldFogModel(volumeSky(15));
+
+  // Camera 30, inside the volume: the up band has cap 41 - 30 = 11 and factor 1 / 15. A point 6 away and level with
+  // the camera stays inside it: 6 / 15 = 0.4 (the ramp is 0 inside the fog distance 300).
+  expect(model.hazeAt(30, 6, 0)).toBeCloseTo(0.4, 6);
+  expect(model.hazeAt(30, 6, 5)).toBeCloseTo(0.4, 6);
+  // 30 away: 2, clamped to 1.
+  expect(model.hazeAt(30, 30, 0)).toBe(1);
+  // Past the visible distance the ramp is 1 before the volumes are read.
+  expect(model.hazeAt(30, 600, 0)).toBe(1);
+  // A camera above the top (50) looking up sees no band: the ramp alone.
+  expect(model.hazeAt(50, 6, 20)).toBe(0);
+});
+
+test('T-244: a projected shadow fades by the full haze, as ShapeBase::renderObject hands it on (bin:0x4ce0a0, shapeBase.cc:2493,2520)', () => {
+  const live = createWorldFogModel(volumeSky(15));
+  const plain = createWorldFogModel(WORLD_1_SKY);
+
+  // A bot 6 away inside the volume: fogAmount 0.4, where the distance ramp alone gives 0 (no fade at all).
+  expect(shapeFogAmount(6, 0, 30, live.hazeAt)).toBeCloseTo(0.4, 6);
+  expect(shapeFogAmount(6, 0, 30, plain.hazeAt)).toBe(0);
+  // A bot level with the camera's own height, 0.5 away: 0.5 / 15 = 0.0333, above the 1/64 cutoff.
+  expect(shapeFogAmount(0.5, 0, 30, live.hazeAt)).toBeCloseTo(0.5 / 15, 6);
+});
+
+test('T-244: the camera height rebuilds the bands in place and moves the shader uniforms, with no new array', () => {
+  const model = createWorldFogModel(volumeSky(15));
+  const { negative, positive } = model.packedBands;
+
+  model.setCameraHeight(30);
+  expect(positive[0]).toBeCloseTo(11, 6);
+  expect(positive[1]).toBeCloseTo(1 / 15, 6);
+  expect(negative[0]).toBeCloseTo(20, 6);
+
+  // Above the volume: nothing above, one band below (cap 50 - 41 gap, then 31 of fog).
+  model.setCameraHeight(50);
+  expect(positive[0]).toBeGreaterThan(1e29);
+  expect(negative[0]).toBeCloseTo(9, 6);
+  expect(negative[2]).toBeCloseTo(31, 6);
+  expect(model.packedBands.positive).toBe(positive);
+  expect(model.packedBands.negative).toBe(negative);
+});
+
+test('T-244: the water fogs by the volume: the haze of a vertex is getHazeAndFog(distance, surfaceZ - eyeZ)', () => {
+  const model = createWorldFogModel(volumeSky(200));
+  const base = { origin: [0, 0], squareSize: 8, surfaceZ: 0 } as const;
+  const eye = [3, 4, 30] as const;
+  /** The water's call: the whole haze at the camera's height. */
+  const haze = (distance: number, deltaZ: number) =>
+    model.hazeAt(eye[2], distance, deltaZ);
+  const corner = Math.hypot(3, 4, 30);
+  // Camera 30 inside the volume (10 to 41); the water is 30 below: the down band is 30 - 10 = 20 high, so a ray of
+  // height 30 takes 20 / 30 of the distance in fog: haze = d * (2 / 3) / 200.
+  const expected = (corner * (2 / 3)) / 200;
+
+  expect(waterBlockHaze({ ...base, eye, x: 0, y: 0 }, haze)).toBeCloseTo(
+    expected,
+    6
+  );
+  // The distance ramp alone (what the water did before the volume term) is 0 at this range.
+  expect(waterBlockHaze({ ...base, eye, x: 0, y: 0 }, worldFogHaze)).toBe(0);
+  // Away from a corner the block interpolates its vertices' volume haze, a plain mean on an edge.
+  const other = (Math.hypot(64 - 3, 0 - 4, 30) * (2 / 3)) / 200;
+
+  expect(waterBlockHaze({ ...base, eye, x: 32, y: 0 }, haze)).toBeCloseTo(
+    (expected + other) / 2,
+    6
   );
 });

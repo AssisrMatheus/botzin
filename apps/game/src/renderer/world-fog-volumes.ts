@@ -146,6 +146,117 @@ export const buildFogBands = (
   return { negative, positive };
 };
 
+/** The packed band lists the shader reads and the CPU haze walks: `[cap, factor]` pairs, {@link MAX_FOG_BANDS} each. */
+export type PackedFogBands = {
+  readonly negative: Float32Array;
+  readonly positive: Float32Array;
+};
+
+/** A fresh packed storage, every slot a pad (`PAD_CAP`, 0): the haze is the ramp alone until bands are built. */
+export const createPackedFogBands = (): PackedFogBands => {
+  const packed = {
+    negative: new Float32Array(MAX_FOG_BANDS * 2),
+    positive: new Float32Array(MAX_FOG_BANDS * 2)
+  };
+
+  for (let index = 0; index < MAX_FOG_BANDS; index += 1) {
+    packed.negative[index * 2] = PAD_CAP;
+    packed.positive[index * 2] = PAD_CAP;
+  }
+
+  return packed;
+};
+
+/**
+ * {@link buildFogBands} and {@link packBands} in one pass, straight into preallocated storage: the same bands, written
+ * as `[cap, factor]` pairs (a gap band's factor 0) and padded, with no array or object made. The renderer calls it
+ * whenever the camera's height changes (`SceneState::setupFog` runs once per frame, `bin:0x5e00f0`), so it allocates
+ * nothing (`docs/best-practices/threejs.md`, "Allocate nothing per frame").
+ */
+export const buildFogBandsInto = (
+  volumes: readonly SkyFogVolume[],
+  camZ: number,
+  into: PackedFogBands,
+  visFactor = 1
+) => {
+  const count = Math.min(volumes.length, MAX_FOG_VOLUMES);
+  let used = 0;
+  let index = 0;
+  /** Writes one band at the next slot of `list`. */
+  const put = (list: Float32Array, cap: number, factor: number) => {
+    list[used * 2] = cap;
+    list[used * 2 + 1] = factor;
+    used += 1;
+  };
+
+  // Up: the first volume whose top is above the camera (`bin:0x5e00f0`, `camZ < maxHeight`).
+  while (index < count && !(camZ < (volumes[index]?.maxHeight ?? 0))) {
+    index += 1;
+  }
+
+  let previous = camZ;
+
+  for (; index < count; index += 1) {
+    const volume = volumes[index];
+
+    if (volume === undefined) {
+      break;
+    }
+
+    if (previous < volume.minHeight) {
+      put(into.positive, volume.minHeight - previous, 0);
+      previous = volume.minHeight;
+    }
+
+    put(
+      into.positive,
+      volume.maxHeight - previous,
+      (1 / (volume.visibleDistance * visFactor)) * volume.percentage
+    );
+    previous = volume.maxHeight;
+  }
+
+  for (let slot = used; slot < MAX_FOG_BANDS; slot += 1) {
+    into.positive[slot * 2] = PAD_CAP;
+    into.positive[slot * 2 + 1] = 0;
+  }
+
+  // Down: the highest volume whose bottom is below the camera (`camZ > minHeight`), then downward.
+  used = 0;
+  index = count - 1;
+
+  while (index >= 0 && !(camZ > (volumes[index]?.minHeight ?? 0))) {
+    index -= 1;
+  }
+
+  previous = camZ;
+
+  for (; index >= 0; index -= 1) {
+    const volume = volumes[index];
+
+    if (volume === undefined) {
+      break;
+    }
+
+    if (previous > volume.maxHeight) {
+      put(into.negative, previous - volume.maxHeight, 0);
+      previous = volume.maxHeight;
+    }
+
+    put(
+      into.negative,
+      previous - volume.minHeight,
+      (1 / (volume.visibleDistance * visFactor)) * volume.percentage
+    );
+    previous = volume.minHeight;
+  }
+
+  for (let slot = used; slot < MAX_FOG_BANDS; slot += 1) {
+    into.negative[slot * 2] = PAD_CAP;
+    into.negative[slot * 2 + 1] = 0;
+  }
+};
+
 /** The scene's own ramp (`SceneState::getHaze`, `bin:0x5cd630`): 0 to the fog distance, 1 past the visible distance. */
 export type DistanceHaze = (distance: number) => number;
 
@@ -260,4 +371,26 @@ export const volumeHazeFixed = (
   }
 
   return haze;
+};
+
+/**
+ * `SceneState::getHazeAndFog` (`bin:0x5df920`) on the packed bands, the CPU twin of the shader: the distance ramp, then
+ * {@link volumeHazeFixed}'s walk, clamped to 1; past the visible distance it is 1 before the volumes are read.
+ * Allocation-free, for the per-frame consumers that cull and fade by it (statics, projected shadows).
+ */
+export const hazeAndFogPacked = (
+  ramp: DistanceHaze,
+  packed: PackedFogBands,
+  distance: number,
+  deltaZ: number
+) => {
+  const base = ramp(distance);
+
+  if (base >= 1) {
+    return 1;
+  }
+
+  const haze = base + volumeHazeFixed(packed, distance, deltaZ);
+
+  return haze > 1 ? 1 : haze;
 };
