@@ -9,7 +9,7 @@
   (5) `research/sky-water.md` cites `buildFogTextureSpecial` `bin:0x5cdcf0` (called at `bin:0x5cf923`, reads band colours
   through `getFogs` `bin:0x5df5e0`) and the `$specialFog` switch, off by default and set by no script; world_1 and iceland
   frames unchanged (Classic 10/10, readback compare).
-- **Attempts:** 1/3
+- **Attempts:** 2/3
 - **Depends on:** T-204
 
 ## Objective
@@ -23,7 +23,7 @@ Close the T-204 validator's findings before the first live-volume map's frame ch
 - [x] Statics cull on the full fog (`match-statics.ts`)
 - [x] Water test with a live volume
 - [x] `$specialFog` citation (`research/sky-water.md`)
-- [ ] Classic 10/10, world_1 readback unchanged (readback PASS; Classic 9/10, row 9 fails on an item-timing flake, see attempt 1)
+- [ ] Classic 10/10, world_1 readback unchanged (readback PASS; Classic 9/10 in one run, row 3 flaked (T-247) and passed alone; needs the validator)
 
 ## Notes / evidence
 
@@ -168,3 +168,30 @@ Close the T-204 validator's findings before the first live-volume map's frame ch
 4. `research/sky-water.md`: drop the two `HYPOTHESIS` labels the validator resolved (`bin:0x4ce3d5`, `bin:0x487531`).
 5. Re-run Classic 10/10 and the world_1 readback; if item 2 moves a Classic frame, view and report it (no re-bless
    without the orchestrator).
+
+### Attempt 2 (re-analyst, 2026-11-11)
+
+- **Tried:** the five scope items.
+  1. `putBand(list, used, cap, factor): number` at module scope in `world-fog-volumes.ts` replaces the `put` closure. New oracle
+     `world-fog-alloc.test.ts` + `world-fog-alloc-probe.ts`: a Node subprocess runs 2,000,000 rebuilds (camera height changing every call, three
+     volumes) under `--trace-gc` and the test counts `Scavenge` lines between markers, for four loops. Scavenges: baseline 15, closure-free control 30-31,
+     attempt-1 closure shape 214, real `buildFogBandsInto` 30 (about 8, 16, 112 and 16 B per call, calibrated on the validator's 224.6 MB / 214).
+     The test asserts `closure > 3 x control`, `rebuild <= control + 10`, `rebuild < closure / 3`. It FAILS on the attempt-1 code: the same
+     test pointed at the HEAD `world-fog-volumes.ts` (copy in `work/t-244/old/`) gives rebuild 214 and `Expected: <= 41, Received: 214`
+     (`work/t-244/old-code-test.log`). The old counter test (push/Float32Array spies) stays.
+  2. `shadowFogAmount` (raw `getHazeAndFog`, no 1/64 cutoff; `bin:0x4ce3e9` stored, `bin:0x4ce51a` reloaded, validator disassembly) in
+     `world-fog-shapes.ts`; `projected-shadow-view.ts` uses it; `shapeFogAmount` keeps the cutoff (its doc comment no longer claims the shadow
+     takes it). Test: haze 0.1/15 = 0.0067 under 1/64: shape 0, shadow the raw value.
+  3. `FOG_CULL = Math.fround(0.99)` (`bin:0x726798`) in `static-detail.ts` (the constant lives there, outside the listed files; the only other user
+     is `match-statics.ts`). Edge test in `match-statics.test.ts`: hazes 0.99, 0.9900000095 and fround(0.99) draw, fround(0.99)+1e-9 culls.
+  4. `docs/research/sky-water.md`: both `HYPOTHESIS` labels resolved (height argument `bin:0x4ce3d5`; registration `bin:0x487531`-`0x48753d`, callee
+     name and type id 3 kept as `HYPOTHESIS`).
+  5. Classic and readback below.
+- **Oracle:** unit: `bun test src/renderer/world-fog src/renderer/match-statics src/renderer/projected-shadow src/renderer/static-detail` 70 pass, 0 fail.
+  eslint and prettier clean on every file I changed; `pnpm --filter @botzin/game typecheck` shows errors only in `underwater-filter.test.ts` and
+  `water-eye.test.ts` (T-246's uncommitted work). World_1 readback compare against the validator's HEAD base `t244val-base`:
+  PASS, 0 of 921,600 pixels differ (`work/t-244/a2-rb-cmp.log`). Classic (`work/t-244/a2-classic.log`): 9/10, rows 1-2, 4-10 PASS (row 9 PASS,
+  so item 2 moved no frame); row 3 FAIL `compare-numbers.py final` in the full run, PASS when re-run alone (`work/t-244/a2-row3.log`): the T-247
+  host-load flake, nothing in this change touches poses. Classic 10/10 was not reached in one run; row 3 passed on its re-run.
+- **Output:** `apps/game/src/renderer/{world-fog-volumes,world-fog-shapes,projected-shadow-view,static-detail}.ts`, `world-fog-alloc-probe.ts` (new),
+  `world-fog-alloc.test.ts` (new), `{world-fog,match-statics}.test.ts`; `docs/research/sky-water.md`; `work/t-244/`.

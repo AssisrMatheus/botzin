@@ -180,7 +180,8 @@ The volume term of the haze, ported from the binary (`apps/game/src/renderer/wor
   `sceneGraph.cc:361`), which reads the colours through `SceneState::getFogs` `bin:0x5df5e0` (thunk `bin:0x406edd`). Its only caller is the render
   function `bin:0x5cf570`, at `bin:0x5cf923`, behind `cmp byte [0x9b28f4], 0` (`bin:0x5cf910`, `jnz` at `bin:0x5cf91a`): the byte is `SceneGraph::useSpecial`
   (stock `sceneGraph.cc:98`, `= false`; zero in the unpacked image at `bin:0x9b28f4`), and the console variable `$specialFog` (string at
-  `bin:0x72345c`; the registration is `HYPOTHESIS` from stock, Ghidra shows no direct xref to the string) switches it. The other branch, `bin:0x5cf91c`, is the
+  `bin:0x72345c`, registered at `bin:0x487531`-`0x48753d`, which pushes `0x9b28f4`, type id 3 and that string and calls `0x4063fc`: the stock
+  `Con::addVariable("specialFog", TypeBool, &useSpecial)` shape, found by `objdump`, which Ghidra missed; the callee's name and the type id's meaning stay `HYPOTHESIS`) switches it. The other branch, `bin:0x5cf91c`, is the
   ordinary `buildFogTexture` path the port ports. No script under `work/scripts` sets `$specialFog`, so the switch is off in every match and the band
   colours stay unread.
 - **The CPU consumers take the full haze (T-244).** Three call sites use `getHazeAndFog(dist, deltaZ)` with the volume term, and the port gave
@@ -192,8 +193,8 @@ The volume term of the haze, ported from the binary (`apps/game/src/renderer/wor
     `bin:0x4ca840` does the same against the same constant.
   - _Projected shadows._ `ShapeBase::renderObject` `bin:0x4ce0a0` computes the origin distance and `getHazeAndFog` of it (`bin:0x5df920`) and passes the whole
     amount to the shadow call at its end (`bin:0x4cae90`, `renderShadow(dist, fogAmount)`; stock `shapeBase.cc:2493,2520`). The shadow therefore fades by the same
-    volume-included amount as the shape. `HYPOTHESIS`: the decompiler drops the height argument at `bin:0x4ce0a0`; stock passes `cameraOffset.z`, and the
-    prepRenderImage twins above do too.
+    volume-included amount as the shape, except that it gets the raw value (stored `bin:0x4ce3e9`, reloaded unchanged `bin:0x4ce51a`): the 1/64 cut-off is
+    `TSShapeInstance::setupFog` only. The height argument is passed (`bin:0x4ce3d5`, T-244 validation).
   - The port: `FogModel.hazeAt(cameraZ, distance, deltaZ)` is `getHazeAndFog` on the packed bands (no allocation), used by `match-statics.ts` (cull) and
     `projected-shadow-view.ts` (`shapeFogAmount`); the water already passed `sFogZ` (`water.ts`, `world-fog-water.ts`), now with a test on a live volume
     (`world-fog.test.ts`). The band rebuild writes in place (`buildFogBandsInto`), proved by a counter test, not a heap reading (the collector hides heap growth).

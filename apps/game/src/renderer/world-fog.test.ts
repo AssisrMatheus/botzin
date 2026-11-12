@@ -6,6 +6,7 @@ import { WORLD_1_SKY } from './world-environment.ts';
 import {
   fogOriginOf,
   markFogOrigin,
+  shadowFogAmount,
   SHAPE_FOG_CUTOFF,
   shapeFogAmount
 } from './world-fog-shapes.ts';
@@ -179,10 +180,20 @@ test('T-244: a projected shadow fades by the full haze, as ShapeBase::renderObje
   const plain = createWorldFogModel(WORLD_1_SKY);
 
   // A bot 6 away inside the volume: fogAmount 0.4, where the distance ramp alone gives 0 (no fade at all).
-  expect(shapeFogAmount(6, 0, 30, live.hazeAt)).toBeCloseTo(0.4, 6);
-  expect(shapeFogAmount(6, 0, 30, plain.hazeAt)).toBe(0);
+  expect(shadowFogAmount(6, 0, 30, live.hazeAt)).toBeCloseTo(0.4, 6);
+  expect(shadowFogAmount(6, 0, 30, plain.hazeAt)).toBe(0);
   // A bot level with the camera's own height, 0.5 away: 0.5 / 15 = 0.0333, above the 1/64 cutoff.
-  expect(shapeFogAmount(0.5, 0, 30, live.hazeAt)).toBeCloseTo(0.5 / 15, 6);
+  expect(shadowFogAmount(0.5, 0, 30, live.hazeAt)).toBeCloseTo(0.5 / 15, 6);
+});
+
+test('T-244: the shadow gets the raw haze, no 1/64 cut-off, where the shape itself is unfogged (bin:0x4ce3e9 -> bin:0x4ce51a)', () => {
+  const live = createWorldFogModel(volumeSky(15));
+  // 0.1 away, level: 0.1 / 15 = 0.00667, under 1/64 = 0.015625.
+  const haze = live.hazeAt(30, 0.1, 0);
+
+  expect(haze).toBeCloseTo(0.1 / 15, 6);
+  expect(shapeFogAmount(0.1, 0, 30, live.hazeAt)).toBe(0);
+  expect(shadowFogAmount(0.1, 0, 30, live.hazeAt)).toBe(haze);
 });
 
 test('T-244: the camera height rebuilds the bands in place and moves the shader uniforms, with no new array', () => {

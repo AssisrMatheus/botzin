@@ -7,6 +7,8 @@ import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { Object3D, PerspectiveCamera, Vector3 } from 'three/webgpu';
 
+import type { HazeAt } from './world-fog-shapes.ts';
+
 import {
   createMatchStatics,
   detailSizesOf,
@@ -14,6 +16,7 @@ import {
   staticModelUrl,
   type StaticShape
 } from './match-statics.ts';
+import { FOG_CULL } from './static-detail.ts';
 import { WORLD_1_SKY } from './world-environment.ts';
 import { createWorldFogModel } from './world-fog.ts';
 
@@ -313,7 +316,7 @@ describe.skipIf(!present)('detail level at the T-089 original camera', () => {
 
 describe('the statics cull on the full haze (TSStatic::prepRenderImage, bin:0x4e0720, tsStatic.cc:175)', () => {
   /** Two statics 50 away from a camera 30 up: one level with it, one 100 above (outside the volume). */
-  const build = (fog: ReturnType<typeof createWorldFogModel>) => {
+  const build = (fogHaze: HazeAt) => {
     /** One static of the probe shape at Torque `(50, 0, z)`. */
     const entry = (name: string, z: number) => ({
       name,
@@ -328,7 +331,7 @@ describe('the statics cull on the full haze (TSStatic::prepRenderImage, bin:0x4e
     const statics = createMatchStatics(
       [entry('level', 30), entry('high', 130)],
       shapes,
-      fog.hazeAt
+      fogHaze
     );
 
     if (statics instanceof Error) {
@@ -356,7 +359,21 @@ describe('the statics cull on the full haze (TSStatic::prepRenderImage, bin:0x4e
     // level: distance 50, deltaZ 0 stays in the band: 50 / 15 = 3.3, clamped to 1, above 0.99: culled. high: distance
     // hypot(50, 100) = 111.8, deltaZ 100: the 11-high band takes 111.8 * 11 / 100 = 12.3 of the distance, and
     // 12.3 / 15 = 0.82 is under 0.99: drawn. The ramp alone (0 inside 300) draws both.
-    expect(build(live)).toEqual([false, true]);
-    expect(build(createWorldFogModel(WORLD_1_SKY))).toEqual([true, true]);
+    expect(build(live.hazeAt)).toEqual([false, true]);
+    expect(build(createWorldFogModel(WORLD_1_SKY).hazeAt)).toEqual([
+      true,
+      true
+    ]);
+  });
+
+  test('the cull compares against (double)0.99f, strictly greater (bin:0x726798, bin:0x4e081d)', () => {
+    // 0x3fefae1480000000 is 0.9900000095367432: a haze above the double 0.99 but not above it is still drawn.
+    const above = Math.fround(0.99) + 1e-9;
+
+    expect(FOG_CULL).toBe(0.9900000095367432);
+    expect(build(() => 0.99)).toEqual([true, true]);
+    expect(build(() => 0.9900000095)).toEqual([true, true]);
+    expect(build(() => Math.fround(0.99))).toEqual([true, true]);
+    expect(build(() => above)).toEqual([false, false]);
   });
 });

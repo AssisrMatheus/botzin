@@ -168,6 +168,23 @@ export const createPackedFogBands = (): PackedFogBands => {
 };
 
 /**
+ * Writes one band at slot `used` of `list` and returns the next free slot. Module-level and pure, not a closure inside
+ * {@link buildFogBandsInto}: a closure that captures `used` costs V8 a closure and a context object on every call
+ * (about 100 B, measured by `world-fog-alloc-probe.ts`).
+ */
+const putBand = (
+  list: Float32Array,
+  used: number,
+  cap: number,
+  factor: number
+) => {
+  list[used * 2] = cap;
+  list[used * 2 + 1] = factor;
+
+  return used + 1;
+};
+
+/**
  * {@link buildFogBands} and {@link packBands} in one pass, straight into preallocated storage: the same bands, written
  * as `[cap, factor]` pairs (a gap band's factor 0) and padded, with no array or object made. The renderer calls it
  * whenever the camera's height changes (`SceneState::setupFog` runs once per frame, `bin:0x5e00f0`), so it allocates
@@ -182,12 +199,6 @@ export const buildFogBandsInto = (
   const count = Math.min(volumes.length, MAX_FOG_VOLUMES);
   let used = 0;
   let index = 0;
-  /** Writes one band at the next slot of `list`. */
-  const put = (list: Float32Array, cap: number, factor: number) => {
-    list[used * 2] = cap;
-    list[used * 2 + 1] = factor;
-    used += 1;
-  };
 
   // Up: the first volume whose top is above the camera (`bin:0x5e00f0`, `camZ < maxHeight`).
   while (index < count && !(camZ < (volumes[index]?.maxHeight ?? 0))) {
@@ -204,12 +215,13 @@ export const buildFogBandsInto = (
     }
 
     if (previous < volume.minHeight) {
-      put(into.positive, volume.minHeight - previous, 0);
+      used = putBand(into.positive, used, volume.minHeight - previous, 0);
       previous = volume.minHeight;
     }
 
-    put(
+    used = putBand(
       into.positive,
+      used,
       volume.maxHeight - previous,
       (1 / (volume.visibleDistance * visFactor)) * volume.percentage
     );
@@ -239,12 +251,13 @@ export const buildFogBandsInto = (
     }
 
     if (previous > volume.maxHeight) {
-      put(into.negative, previous - volume.maxHeight, 0);
+      used = putBand(into.negative, used, previous - volume.maxHeight, 0);
       previous = volume.maxHeight;
     }
 
-    put(
+    used = putBand(
       into.negative,
+      used,
       previous - volume.minHeight,
       (1 / (volume.visibleDistance * visFactor)) * volume.percentage
     );

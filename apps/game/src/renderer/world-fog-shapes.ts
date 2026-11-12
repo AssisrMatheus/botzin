@@ -34,8 +34,8 @@ export type HazeAt = (
 /**
  * The fog amount a shape is drawn with: `haze` (the scene's `getHazeAndFog`, volumes included) of the distance from the
  * camera to the shape's origin and the origin's height above the camera (`deltaZ`, Torque Z), or 0 when that is at
- * most {@link SHAPE_FOG_CUTOFF}. `ShapeBase::renderObject` (`bin:0x4ce0a0`) hands the full `getHazeAndFog` result on to
- * `renderShadow` (stock `shapeBase.cc:2493,2520`), so the projected shadow fades by the same amount as the shape.
+ * most {@link SHAPE_FOG_CUTOFF} (`TSShapeInstance::setupFog`). The projected shadow does not use this: see
+ * {@link shadowFogAmount}.
  */
 export const shapeFogAmount = (
   originDistance: number,
@@ -47,6 +47,20 @@ export const shapeFogAmount = (
 
   return amount > SHAPE_FOG_CUTOFF ? amount : 0;
 };
+
+/**
+ * The fog amount a projected shadow is given: the raw `getHazeAndFog` result, with no cut-off. `ShapeBase::renderObject`
+ * (`bin:0x4ce0a0`) stores the call's result at `bin:0x4ce3e9` (`[esp+0x14]`) and reloads it unchanged at `bin:0x4ce51a` as
+ * the second argument of `renderShadow(dist, fogAmount)` (thunk `bin:0x40f650`, call `bin:0x4ce52e`; stock
+ * `shapeBase.cc:2493,2520`); the 1/64 cut-off lives only in `TSShapeInstance::setupFog` (`bin:0x644e40`), which the
+ * shadow does not reach. So a haze in (0, 1/64] still fades the shadow while the shape itself draws unfogged.
+ */
+export const shadowFogAmount = (
+  originDistance: number,
+  deltaZ: number,
+  cameraZ: number,
+  haze: HazeAt
+) => haze(cameraZ, originDistance, deltaZ);
 
 /** Marks the object whose origin fogs everything below it: a static's holder, a bot's holder, a projectile's holder. */
 export const markFogOrigin = (object: Object3D) => {

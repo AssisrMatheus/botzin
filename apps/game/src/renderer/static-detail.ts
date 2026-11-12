@@ -21,8 +21,12 @@ export const DETAIL_VIEWPORT_WIDTH = 800;
 const REFERENCE_WIDTH = 640;
 /** Smallest distance the engine uses for a static (`TSStatic::prepRenderImage`, `tsStatic.cc:141`). */
 const MIN_DISTANCE = 0.01;
-/** A static whose fog amount exceeds this is not drawn (`tsStatic.cc:145`). */
-export const FOG_CULL = 0.99;
+/**
+ * A static whose fog amount exceeds this is not drawn (`tsStatic.cc:175`): the double `0x3fefae1480000000` at
+ * `bin:0x726798`, which is `(double)0.99f` = 0.9900000095367432, not the double 0.99 (`TSStatic::prepRenderImage`
+ * `bin:0x4e0720`, `fcomp` at `bin:0x4e081d`, then `test ah,0x41` / `je`, so the cull is strictly greater).
+ */
+export const FOG_CULL = Math.fround(0.99);
 
 /** The shape facts the detail choice needs. */
 export type ShapeHeader = {

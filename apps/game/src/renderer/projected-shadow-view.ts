@@ -73,7 +73,7 @@ import {
   type ShapeBounds
 } from './projected-shadow.ts';
 import { DETAIL_VIEWPORT_WIDTH, detailScale } from './static-detail.ts';
-import { type HazeAt, shapeFogAmount } from './world-fog-shapes.ts';
+import { type HazeAt, shadowFogAmount } from './world-fog-shapes.ts';
 
 /** Shadows the receiver and the atlas hold: the match's four bots with room to spare. */
 export const MAX_SHADOWS = 8;
@@ -441,7 +441,7 @@ export const createProjectedShadows = (options: ProjectedShadowOptions) => {
       {
         detail,
         dist,
-        fogAmount: shapeFogAmount(dist, -dy, camera.position.y, haze),
+        fogAmount: shadowFogAmount(dist, -dy, camera.position.y, haze),
         lightDir: light,
         pixelsPerUnit,
         radius: caster.radius,
