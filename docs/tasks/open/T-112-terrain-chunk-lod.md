@@ -123,3 +123,39 @@ off. Against the original, the same terrain improved (the cell and silhouette nu
 
 **Open.** (a) Independent comparison (item 4). (b) f at the bone edge is a static question, not the LOD's. (c) The world_4 cliff band stays about 10% bright: c in the original
 is lower than any vertex weight the port computes (T-258). (d) Not ported: frustum culling of chunks (only the screen-border chunks' edge points differ), holes, the far clip, block tiling.
+
+### Validation (re-architect Opus, 2026-11-12)
+
+**Verdict: items 1 to 4 PASS; item 5 waits on the row 1 re-bless (recommended) and on `test:e2e` and the completion line, which nobody ran.**
+Every browser run used a tree exported from HEAD `59e6de4` (`git archive`, so other workers' uncommitted `apps/game` edits are left out).
+Scratch files: `work/t-112-261-val/` (`drive.sh`, `drive2.sh`, `scripts/{row1,held,closer}.py`, `logs/`, `summary*.txt`). No source edits.
+
+1. **Code, cited: PASS.** Read with `objdump -d` on `work/t-183/botzin.patch.exe`. Ghidra was not opened because instruction-level reads settle these.
+   - `emitTerrChunk` `0x620010..0x6201f5` matches stock `terrRender.cc:426-458` instruction for instruction: it starts from `1e6` (`0x73062c`); `squareDistance < 1` gives level -1 (`0x620124..0x620151`); the loop runs `edx = 2..0` with `heightDeviance * 0.03125` (`0x7232d0`) `/ mPixelError` (`0x9b4f00`), clamps to the minimum, breaks when the distance is at least that value, clamps at `* 0.75` (`0x722ea8`) and computes grow `= (d - clamp) / (0.25 (0x7252b0) * sub)`.
+   - `mPixelError` `0x6258dd..0x62591e`: `mScreenError >= 0.001` (double at `0x7241f8`) ? `1 / dglProjectRadius(screenError, 1)` : `1e-6` (`0x72165c`). This is stock `:1789-1791`.
+   - `fixEdge` `0x621650`: the min, max and grow merge of `c1` and `c2`, then `minLevel == 2` gives `pointCount = 0` (`0x6216b9..0x6216ca`). This is stock `:715` onwards.
+   - `renderChunkOutline` `0x622970`: each of the four anchors writes `6` (`GL_TRIANGLE_FAN`) and `10`, as stock `:1345-1499` does.
+   - Weight loop `0x6263d4..0x62646c`: `clamp((zdd - d) / zdd, 0, 1) * (1 - haze) * 255 (0x71fe30) + 0.5 (0x71c730)`, then `fistp`. That is the 8-bit per-vertex weight.
+   - The remaining `HYPOTHESIS` (the bodies of `fixEdge` and `renderChunkOutline` past these anchors are stock) is low risk: every anchor and both full functions I read equal stock. It can stay labelled; it does not block this task.
+2. **Pure test: PASS.** `cargo test -p botzin-terrain -- --include-ignored` passes (11 unit tests, plus `lod_world1`, `lod_detail_world4` and `assets`; `logs/cargo.log`). I re-derived two rows with my own transcription of stock `buildChunkDeviance` (`terrData.cc:1388-1433`), `getSquareDistance` and the loop above, without `hand.py`. Both match the test's values exactly:
+   - (36, 11): `[50, 171, 171]`, 474.6338, level 0, grow 0.700848.
+   - (39, 38): `[77, 77, 241]`, 580.2506, level 1, grow 0.
+3. **Held camera: PASS for the terrain.** The fresh HEAD captures (`held/`) reproduce the worker's numbers exactly.
+   - Silhouette: 120/120 columns within 1 px with the LOD (mean -0.24, max 1), 89/120 with the full mesh.
+   - f, 31 patches with original f > 0.75 and x >= 900, textured included: mean |df| 0.0282 (LOD) against 0.0403 (full mesh); 6 patches are over 0.03 (17 with the full mesh).
+   - The 6 are (936,372) (936,378) (942,384) (948,390) (954,396) (954,402). They straddle the white bone static's right edge (viewed: `held-bone-crop.png`), and their f with the full mesh is within 0.01 of the LOD value. The terrain LOD does not cause them. The literal "every patch" clause fails only there. See the finding below.
+4. **Independent comparison:** this entry.
+5. **Classic on HEAD, twice** (`logs/classic-{1,2}.log`): 9/10 both times. Rows 2 to 10 PASS, row 9 with no first-start step (`programsSize` 346997 | 347016 x3). Row 1 FAILs with shot 141 and tick0 142 LSB.
+   - **Row 1 attribution (`scripts/row1.py`):** HEAD with `?debug&terrainlod=off` is **byte-identical** to the golden in both views (max 0 LSB). Every changed pixel comes from the LOD switch, which covers the geometry and the per-vertex weight. T-261 and the other commits since the golden move nothing.
+     - shot: 30262 px over 1 LSB (4929 over 8) at x 7-1279, y 251-719. The large deltas are on the mid-distance hill and its ridge edge (x 476-1279, y 251-408); the small ones are on near ground.
+     - tick0: 78694 px over 1 (15449 over 8) at y 338-575, on far and mid terrain and ridge lines.
+     - The bot, the sky and the HUD do not move. Images viewed: `row1-{shot,tick0}-golden-on-diff.png`.
+   - **Against the original** (row 1's own view has no original frame, so `scripts/closer.py` compares, over the pixels the switch moves, two cameras that do have one):
+     - T-089 camera (`s2_on.png`), 26428 px: mean abs error is (10.4, 11.0, 11.7) with the LOD and (13.1, 13.7, 14.0) with the full mesh; the LOD frame is closer on 65% of the pixels and the full mesh on 29%. Fog off (`s1_off.png`): 63% against 31%.
+     - T-087 camera (`sky-water.png`; HUD, bot and blimp masked), 40081 px: (6.5, 5.8, 4.5) against (7.9, 7.0, 6.0), LOD closer on 66% against 28%. Above y 330, the far ridges: 92%.
+   - **Recommendation: re-bless row 1 on HEAD.** The move is entirely T-112's, and it moves the terrain toward the original.
+
+**Findings.**
+
+- (a) At the T-089 camera the bone static's right edge sits about 1 px off the original's. This is the only reason item 3's f clause has 6 patches over 0.03. Proposed task: "White bone static edge at the T-089 camera: projection or shape-detail offset (6 f patches)".
+- (b) `test:e2e` and the completion line are still to run after the re-bless.
