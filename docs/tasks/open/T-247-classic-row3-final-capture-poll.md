@@ -1,0 +1,27 @@
+# T-247: Classic row 3's `final` capture waits for its held state instead of a fixed delay
+
+- **Goal:** G1
+- **Agent:** re-analyst
+- **Oracle:** PASS when the row 3 `final` capture polls for the held pose's state (as the `fire` capture does since T-216,
+  `a03047a`) instead of a fixed 2.5 s wait, its blessed frame is unchanged, and `bun run e2e/classic.ts` passes 5 runs in a
+  row under the locks.
+- **Attempts:** 0/3
+- **Depends on:** none
+
+## Objective
+
+Remove a host-load flake found by the T-242 validator (2026-11-11): on a loaded host the held pose's root time scale is
+sometimes not applied yet when row 3's `final` frame is read.
+
+## Done when
+
+- [ ] `final` capture polls for the held state
+- [ ] Classic 5/5 in a row
+
+## Notes / evidence
+
+- T-242 validation, `work/t-242-val/` (Classic run 2, row 3).
+
+## Questions
+
+## Attempt log

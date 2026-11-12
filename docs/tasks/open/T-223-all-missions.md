@@ -51,12 +51,15 @@ Shared (one worker at a time on the tooling crates):
 | [T-231](T-231-sky-cloud-layers-flare-blend.md)           | Sky cloud layers, bottom face and no bans; flare `BlendMode 2`                                                                   | deadcolony, world_2                   |
 | [T-203](T-203-classic-lightning.md)                      | Lightning                                                                                                                        | swamp, deadcolony                     |
 | [T-204](../done/T-204-classic-fog-volumes.md)            | Live fog volumes, volumes 2 and 3 too                                                                                            | seven maps                            |
+| [T-244](T-244-fog-volume-consumers.md)                   | Fog volumes reach shadows and the statics cull, allocation-free                                                                  | live-volume maps                      |
+| [T-245](T-245-sky-ban-encoded-blend.md)                  | The sky's fog bans blend on encoded 8-bit values                                                                                 | all (shows on Islands)                |
+| [T-246](T-246-underwater-filter-from-binary.md)          | The underwater view filter as the original draws it                                                                              | all water maps                        |
 
 Per map, in order of how few new features each needs (one or two maps at a time, owner 2026-11-11):
 
 | Order | Task                               | Map            | Needs                                           |
 | ----- | ---------------------------------- | -------------- | ----------------------------------------------- |
-| 1     | [T-232](T-232-map-islands.md)      | `Islands`      | T-224, T-226, T-204, T-229                      |
+| 1     | [T-232](T-232-map-islands.md)      | `Islands`      | T-224, T-226, T-204, T-229, T-244, T-245, T-246 |
 | 2     | [T-233](T-233-map-world-5.md)      | `world_5`      | T-224, T-225, T-226, T-229                      |
 | 3     | [T-234](T-234-map-world-4.md)      | `world_4`      | T-224, T-225, T-226, T-227, T-229               |
 | 4     | [T-235](T-235-map-swamp.md)        | `swamp`        | T-224, T-225, T-203, T-204, T-229               |

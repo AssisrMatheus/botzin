@@ -68,3 +68,103 @@ Close the T-204 validator's findings before the first live-volume map's frame ch
   `docs/research/sky-water.md`; `work/t-244/` (snapshots, scripts, frames, logs).
 - **Checks:** `pnpm --filter @botzin/game typecheck` PASS; `bun test src` 951 pass, 0 fail (with `agent-browser` on PATH); game lint: only `e2e/mvp.ts` (not this task's)
   fails; prettier check on this task's files PASS. Not done: the original-frames comparison for a real live-volume map (T-232, T-233, T-235).
+
+### Validation (re-architect Opus, 2026-11-11)
+
+**Verdict: FAIL** (item 1). Items 2 to 6 PASS. Logs: `work/t-244-val/`.
+
+1. **Allocation-free band rebuild: FAIL.** The unit tests pass (`work/t-244-val/unit.log`, 61 pass), and `buildFogBandsInto`
+   matches `packBands(buildFogBands)` byte for byte. But `buildFogBandsInto` still allocates on every call: it creates the
+   `put` closure inside the function body (`world-fog-volumes.ts`, `const put = (list, cap, factor) => {...}`), and that
+   closure captures `used`, so V8 allocates a closure plus a context per call. The counter test only spies on
+   `Array.prototype.push` and the `Float32Array` constructor, so it cannot see this allocation. It does not test the
+   oracle's claim ("no allocation"). Probe (`work/t-244-val/probe/alloc-probe.mts`, `variant.mts`; Node 24.22 / V8,
+   2,000,000 calls, camera height changing every call, three live volumes; `work/t-244-val/alloc-probe.log`):
+   optimised V8 shows 214 scavenges and 112.3 B per call, while the same logic with `put` inlined (`variant.mts`) shows
+   30 scavenges and 15.9 B per call, against an 8.0 B-per-call loop baseline. So the closure costs about 100 B per
+   rebuild. A rebuild runs every frame in which the camera's height changes on a live-volume map, and it can run more
+   than once a frame: the band uniforms' `onRenderUpdate` rebuilds for whatever camera renders them, then
+   `hazeAt(camera.position.y, ...)` rebuilds back. That is per-frame allocation in port code
+   (`best-practices/threejs.md`, memory note T-214). **Fix:** move `put` to module scope as a pure function (for
+   example `putBand(list, used, cap, factor)` returning `used + 1`) or inline it, and replace or extend the test with
+   a check that can see a closure. The GC-trace probe above can do that: allocated bytes per call under
+   `--trace-gc-nvp`, compared with an inlined control.
+2. **Shadows take `hazeAndFog`: PASS.** Disassembly of `work/t-183/botzin.patch.exe` (`work/t-244-val/shapebase-render.asm`):
+   `ShapeBase::renderObject` `bin:0x4ce0a0` subtracts the camera position from the render transform's column 3
+   (`bin:0x4ce351`-`0x4ce395`, `+0x174/+0x184/+0x194` minus `[edi+0x118/0x11c/0x120]`) and takes the square root
+   (`bin:0x4ce3bf`). It then calls `getHazeAndFog` through thunk `bin:0x40cc57` (`jmp 0x5df920`) at `bin:0x4ce3e4`, with
+   `[esp]` = dist and `[esp+4]` = the z offset (`bin:0x4ce3d5`), and stores the result at `[esp+0x14]`
+   (`bin:0x4ce3e9`). At `bin:0x4ce51a` it reloads that value unchanged as the second argument, with dist as the first,
+   and calls thunk `bin:0x40f650` (`jmp 0x4cae90`) at `bin:0x4ce52e`. Stock `shapeBase.cc:2493,2520` has the same shape.
+   This **resolves the attempt's `HYPOTHESIS`**: the height argument is passed (`bin:0x4ce3d5`), so
+   `research/sky-water.md` can drop that label. In the port, `projected-shadow-view.ts` passes
+   `shapeFogAmount(dist, -dy, camera.position.y, haze)`, where `-dy` = holder Y minus camera Y (Torque object z minus
+   camera z), which is correct. Finding (not a regression; present since T-216 `e5aae50`): the port applies the shape's
+   1/64 cutoff (`SHAPE_FOG_CUTOFF`) to the shadow's `fogAmount`, while the original hands the raw value to the shadow
+   (no cutoff between `bin:0x4ce3e9` and `bin:0x4ce51a`; the cutoff lives only in `TSShapeInstance::setupFog`). The
+   shadow therefore fades up to 1/64 less than the original whenever the haze is in (0, 1/64] and above `pseudoFog`.
+   The new doc comment on `shapeFogAmount` ("hands the full result ... fades by the same amount as the shape") is
+   inaccurate for that range. Follow-up below.
+3. **Statics cull on full fog above 0.99: PASS.** `work/t-244-val/tsstatic-prep.asm`: at `bin:0x4e07ed`-`0x4e0800` a
+   distance below the double at `bin:0x721900` (`0x3f847ae147ae147b` = 0.01) becomes the float at `bin:0x7247c4`
+   (0.01). Then `getHazeAndFog(dist, objZ - camZ)` is called at `bin:0x4e0818` (thunk `bin:0x40cc57`, which is
+   `jmp 0x5df920`). The `fcomp` at `bin:0x4e081d` against `bin:0x726798` (`0x3fefae1480000000` = `(double)0.99f` =
+   0.9900000095367432) is followed by `test ah,0x41` / `je bin:0x4e093f`, which returns false (`xor al,al`) only when the
+   haze is strictly greater. That is stock `tsStatic.cc:175`. The port (`match-statics.ts`) applies the same floor, the
+   same `deltaZ` sign and a strict `> FOG_CULL`. The unit test discriminates: the live volume gives `[false, true]` and
+   the ramp gives `[true, true]`. `ShapeBase::prepRenderImage` `bin:0x4ca840` calls `getHazeAndFog` at `bin:0x4ca9d0` and
+   compares against `bin:0x726798` at `bin:0x4caa71` (confirmed). Minor, pre-existing: `FOG_CULL = 0.99` (double) differs
+   from `0.99f` by 9.5e-9, so a haze in (0.99, 0.9900000095] is culled in the port and drawn in the original.
+4. **Water with a live volume: PASS.** The hand-worked value checks out: camera 30, volume 10 to 41, down band
+   30 - 10 = 20, `deltaZ` -30, haze `d * (20/30) / 200`, ramp 0 below 300. The test exercises the CPU twin
+   `waterBlockHaze` with `hazeAt`; `water.ts:397` feeds `scene.fog.hazeAndFog(distance, deltaZ)` to the node form, whose
+   band walk T-204 validated. Acceptable as an oracle.
+5. **`$specialFog` citation: PASS.** `bin:0x5cf910` is `cmp byte [0x9b28f4], 0`. At `bin:0x5cf91a`, `jnz` goes to
+   `bin:0x5cf923`, which calls `0x402676` (`jmp 0x5cdcf0`); otherwise `bin:0x5cf91c` calls `0x4016d1` (`jmp 0x5cd890`,
+   `buildFogTexture`). `bin:0x5cf923` is the only call to `0x402676` in the full disassembly
+   (`work/t-244-val/full.asm`). `0x5cdcf0` calls `getFogs` through `0x406edd` (`jmp 0x5df5e0`) at `bin:0x5ce03a`, before
+   its first `ret` at `bin:0x5ce439`. Byte `0x9b28f4` sits in section `GLP1` at raw offset 0x10a8f4 and is 0. No file
+   among the 482 under `work/scripts` contains `specialFog` (`grep -rail`, binary `.dso` included). This **resolves the
+   doc's registration `HYPOTHESIS`**: `bin:0x487531`-`0x48753d` pushes `0x9b28f4`, `3` and the string `0x72345c`
+   ("specialFog"), then calls `0x4063fc`. That is the stock `Con::addVariable("specialFog", TypeBool, &useSpecial)`
+   shape; the function name and type ID 3 stay `HYPOTHESIS`. Ghidra missed that xref, and `objdump` finds it.
+6. **world_1 and iceland unchanged: PASS.** Classic `bun run e2e/classic.ts` on the current tree (HEAD `e5b160c`, which
+   includes `5b592e9`) gives **10/10 PASS**, row 9 included (`work/t-244-val/classic.log`). World_1 readback compares
+   the current `apps/game` with the same tree minus `5b592e9` (reverse-applied in `work/t-244-val/base/`;
+   `work/t-244-val/t244.patch`): 0 of 921,600 pixels differ (`work/t-244-val/rb-cmp.log`). Iceland: its single volume
+   has percentage 0 (`world-fog-volumes.test.ts:180`), so `volumesLive` is false and `hazeAt` returns `rampNumber`. That
+   function equals `fogFactorOf(sky)` whenever `visibleDistance > fogDistance`, which holds for the real data.
+   `tsc --noEmit` and eslint on the nine changed files: clean (`work/t-244-val/typecheck.log`, `eslint.log`).
+
+**Diff review, other findings.**
+
+- Scope: `5b592e9` also widens `SHAPE_FILE` in `match-statics.ts` to `/^scene\/\w+\.dts$/`. That is T-232 work ("any
+  map's shapes") committed under T-244. The change is harmless: `\w+` still blocks path traversal, and world_1 is
+  unaffected (readback 0 px). Still, the commit mixes two tasks.
+- `hazeAt` rebuilds the bands whenever its `cameraZ` differs from the last build, and the band uniforms'
+  `onRenderUpdate` rebuilds for any camera that renders a fogged material. If a shadow-atlas pass draws one, the bands
+  flip between two heights within a frame. The CPU consumers stay correct because they always rebuild first; the cost
+  is repeated rebuilds, and with item 1 unfixed, repeated allocation.
+- No per-map constants were found. Citations match the binary, apart from the two `HYPOTHESIS` labels resolved above.
+
+**Proposed follow-ups.**
+
+- In this task (attempt 2): hoist or inline `put` in `buildFogBandsInto`, and make the allocation oracle able to see
+  closures (GC-trace bytes per call against an inlined control).
+- New task: "Projected shadow takes the raw getHazeAndFog, no 1/64 cutoff (bin:0x4ce3e9 -> bin:0x4ce51a)".
+- New task: "FOG_CULL compares against (double)0.99f (bin:0x726798), not 0.99".
+- Doc fix (`research/sky-water.md`): drop the two `HYPOTHESIS` labels (height argument `bin:0x4ce3d5`; `$specialFog`
+  registration `bin:0x487538`).
+
+### Attempt 2 scope (orchestrator, 2026-11-11, from the validation above)
+
+1. `buildFogBandsInto`: hoist `put` to a module-scope pure function (or inline it) so a rebuild allocates nothing; the
+   allocation oracle becomes allocated bytes per call from a GC trace (`--trace-gc-nvp`, the validator's
+   `work/t-244-val/probe/`), within a small margin of an inlined control and of the empty-loop baseline.
+2. Shadows take the raw `getHazeAndFog` value: drop `SHAPE_FOG_CUTOFF` from the shadow's `fogAmount`
+   (`bin:0x4ce3e9` -> `bin:0x4ce51a`, no cutoff; the cutoff is `TSShapeInstance::setupFog` only); fix the
+   `shapeFogAmount` doc comment. Pre-existing since T-216, in scope because this task owns fog to shadows.
+3. `FOG_CULL` compares against `(double)0.99f` (`bin:0x726798`, `Math.fround(0.99)`), with a unit test on the edge.
+4. `research/sky-water.md`: drop the two `HYPOTHESIS` labels the validator resolved (`bin:0x4ce3d5`, `bin:0x487531`).
+5. Re-run Classic 10/10 and the world_1 readback; if item 2 moves a Classic frame, view and report it (no re-bless
+   without the orchestrator).
