@@ -45,8 +45,19 @@ colours 7 bits, sizes 14, key times 8, velocities in hundredths).
 `ParticleEmitter::prepRenderImage` is `bin:0x509240`: when `isObjectRendered` (`0x4048ef`) holds it makes ONE image of `0x60` bytes, `isTranslucent = 1`,
 sort type 3 (point) with the reference point of `setImageRefPoint` (`0x407072`), and inserts it (`0x401424` -> `0x5deb40`). `SceneState::insertRenderImage`
 (`0x5deb40`) files translucent images into four lists by sort type (4 plane `+0x24`, 3 point `+0x30`, 6 begin `+0x3c`, else end `+0x48`), and `insertIntoNode`
-(`0x5decc0`) is the stock BSP insertion (`mask == 0xf` front). So the stock translucent BSP is in the binary; `renderNode` (a node draws the side the eye is not on, then
-its own image, then the eye's side, `sceneState.cc:393`) is `HYPOTHESIS` from the stock source (not read in the binary).
+(`0x5decc0`) is the stock BSP insertion (`mask == 0xf` front). **Confirmed in the binary (T-251, 2026-11-12, Ghidra on `work/t-183/botzin.patch.exe`):**
+`renderCurrentImages` is `bin:0x5dff30`; it calls the three sorts (`0x5ddf50`; the plane list `this+0x24` with `cmpPlaneImageFunc` `0x5dd510`, `x = b.polyArea(+0x50) - a.polyArea`,
+`-1` for `x < 0`, so the largest area first), `buildTranslucentBSP` (`0x5defe0`: every plane image through `insertIntoNode`, then each point image descends from the root
+by `plane . poly[0] < 0` back, else front, into the leaf's list `+0x10`, chained through `+0x5c`), then draws the opaque images (`+0x18`), the begin images (`+0x3c`),
+`renderNode` (`0x5dfc60`, on the root `this+8`) and the end images (`+0x48`). `renderNode`: eye `plane . eye < 0.0` (`0x71c578` = 0.0) draws the front subtree, the node's image
+(`+0x18` of the node, when set), then the back subtree; otherwise the back, the image, the front; a leaf sorts its point images by squared eye distance (farthest first) and draws them.
+`WaterBlock::prepRenderImage` is `bin:0x6296c0` (`isTranslucent` 1, sort type 4, plane `(0, 0, 1, -mSurfaceZ)` from `+0x504`, polygon from the object box times the scale through
+`objToWorld`, `polyArea` = half of the diagonals' cross product). `setImageRefPoint` is `bin:0x5dd900` (the eye `+0x118` to object space, divide by the scale, the box's closest point,
+times the scale, back to world, into `poly[0]`). All of it equals stock (`sceneState.cc:55`, `:353`, `:393`, `:978`).
+
+**The order for an emitter point P (reference z) against one water surface Z (`renderNode` above):** eye above or on the surface (`eye >= Z`): P below Z is drawn BEFORE the water, P at or above Z
+after it. Eye below Z: P at or above Z is BEFORE the water, P below it after. (Same side as the eye: after; the other side: before.) Two blocks: the larger polygon is the root, the other
+is its front child when its surface is `>=` the root's; each node draws the side the eye is not on first, so an emitter has between 0 and 2 water images before it.
 
 - The emitter's object box starts as the point at the origin (`SceneObject` ctor) and grows to hold each **emission point** (`updateBBox(pos)` with the
   node's position, not the offset particle: `particleEngine.cc:1220`, `:1265`). A node's box is therefore `[min(0, p), max(0, p)]` on each axis.
@@ -55,11 +66,13 @@ its own image, then the eye's side, `sceneState.cc:393`) is `HYPOTHESIS` from th
 - Result for the maps: swamp and metalworld_2 nodes (z -76.8 to -91.6, boxes up to z 0) are always behind the surface (40.3 and 33.7); with the eye above, the
   smoke is drawn **before** the water, so the water covers it (swamp `surfaceOpacity 1`); with the eye under the surface it is drawn after. world_3's bubbles
   are under its 291.8 surface (boxes z 0 to 199). world_4's MagmaSmoke boxes (z up to 90.6) are under Magma_1 (192); the volcano node (z 259.2) straddles it, so its
-  order depends on the eye height.
-- The port: `translucent-order.ts` runs the BSP walk; an emitter drawn before every water block is a scene-pass mesh with `renderOrder -1` (water is 0); any other is
-  drawn after it, on the exact additive layer (ADR 0022: composited after the whole scene, which is what an image after the water gives) when that is on. An
-  emitter between two water blocks (0 < before < N) is drawn after them (limitation: the water meshes have no per-block order here). The box is also the
-  frustum test (`isObjectRendered`).
+  order depends on the eye height (T-251 below).
+- **world_4 (two blocks, T-251):** root `Magma_1` (area 2048 x 2048, surface 192), front child `Magma_2` (128 x 128, surface 261.504). The `MagmaSmoke` nodes (z <= 90.582) are behind
+  both: eye >= 192 draws them before both blocks, eye < 192 after both. The volcano node (z 259.195, reference z = eye clamped to 0..259.195, so always behind Magma_2 and in front of Magma_1 for
+  eye >= 192): eye >= 261.504 gives Magma_1, the smoke, then Magma_2 (**between the blocks**: the lava of the crater covers the smoke below its surface); eye in 192..261.504 gives Magma_1, Magma_2,
+  the smoke; eye < 192 gives Magma_2, Magma_1, the smoke. Pinned in `translucent-order.test.ts`.
+- The port: `translucent-order.ts` runs the BSP walk (it equals the binary rule above); an emitter drawn before every water block is a scene-pass mesh with `renderOrder -1` (water is 0); any other is
+  drawn after it, on the exact additive layer (ADR 0022: composited after the whole scene, which is what an image after the water gives) when that is on. **Between two water blocks (T-251):** each frame `world-emitters.ts` sets every water mesh's `renderOrder` to `2 * waterRank` (its place in `renderNode`'s order for the eye, `translucent-order.ts` `waterRank`) and an emitter with `before` water images ahead of it (`0 < before < N`) to `2 * before - 1`, so the volcano node draws between Magma_1 and Magma_2 for an eye above both (before 0: order -1; after all: 5). The water meshes are wired from `match-engine.ts` (`environment.tuning.waters[i].mesh`). Pinned by `world-emitters.test.ts` (world_4, three eye bands) and `translucent-order.test.ts`. Whether the smoke below Magma_2's surface is then hidden by it depends on the water blending, not on the order (not checked: `HYPOTHESIS`). Gap: an emitter on the exact additive layer (ADR 0022) composites after the whole scene, so a between-blocks emitter there is still drawn after both blocks. The box is also the frustum test (`isObjectRendered`).
 
 ## GPU path, pools, levers
 

@@ -43,7 +43,11 @@ const load = async ({
 }: {
   readonly exact?: boolean;
   readonly map: string;
-  readonly waters: { readonly area: number; readonly surfaceZ: number }[];
+  readonly waters: {
+    readonly area: number;
+    readonly drawable?: { renderOrder: number };
+    readonly surfaceZ: number;
+  }[];
 }) => {
   const wasm = await loadMovieWasm(readFileSync(WASM));
 
@@ -269,6 +273,52 @@ describe.skipIf(!present)('world_3 bubbles', () => {
     // 3968 ms of life at 100 ms: about 38 to 42 a node.
     expect(emitters.stats().particles).toBeGreaterThan(10 * 30);
     expect(emitters.stats().particles).toBeLessThan(10 * 46);
+    emitters.dispose();
+  });
+});
+
+describe.skipIf(!present)('world_4: two lava blocks (T-251)', () => {
+  /** `Magma_1` (192) and `Magma_2` (261.504), each with a stand-in draw object. */
+  const blocks = () => ({
+    first: { renderOrder: 0 },
+    second: { renderOrder: 0 }
+  });
+  /** A camera at `z` above the volcano node, looking at it. */
+  const volcanoAt = (z: number) =>
+    cameraAt([42.7, -256, z], [42.7, -256, 259.195]);
+
+  test('the volcano node is drawn between the blocks with the eye above both, after both between them, and the blocks swap below', async () => {
+    const { first, second } = blocks();
+    const emitters = await load({
+      map: 'world_4',
+      waters: [
+        { area: 2048 * 2048, drawable: first, surfaceZ: 192 },
+        { area: 128 * 128, drawable: second, surfaceZ: 261.504 }
+      ]
+    });
+
+    run(emitters, 12);
+    // `renderNode` `bin:0x5dfc60`: the root's back side, Magma_1, then its front side (the eye is in front of Magma_2's plane
+    // too: its back side, Magma_2, its front side). The volcano node (box z up to 259.195) is in Magma_2's back side.
+    emitters.render({ camera: volcanoAt(300), wind: WIND });
+    expect([first.renderOrder, second.renderOrder]).toEqual([0, 2]);
+
+    const orders = emitters.group.children
+      .filter((child) => child.visible)
+      .map((child) => child.renderOrder);
+
+    expect(orders).toContain(1);
+    // Eye between the blocks: Magma_1, Magma_2, then the volcano node.
+    emitters.render({ camera: volcanoAt(220), wind: WIND });
+    expect([first.renderOrder, second.renderOrder]).toEqual([0, 2]);
+    expect(
+      emitters.group.children
+        .filter((child) => child.visible)
+        .map((child) => child.renderOrder)
+    ).not.toContain(1);
+    // Eye below the big block: Magma_2 first.
+    emitters.render({ camera: volcanoAt(150), wind: WIND });
+    expect([first.renderOrder, second.renderOrder]).toEqual([2, 0]);
     emitters.dispose();
   });
 });

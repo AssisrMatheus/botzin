@@ -1008,8 +1008,10 @@ export const createMatchEngine = async ({
       /** Whether the exact additive accumulation is on. */
       exact: () => effects?.exactAdditive() ?? false,
       wasm: sceneObjects.wasm,
-      waters: mapEnvironment.waters.map(({ position, scale }) => ({
+      waters: mapEnvironment.waters.map(({ position, scale }, index) => ({
         area: scale[0] * scale[1],
+        /** The block's mesh, so the frame orders it among the emitters (`environment.tuning.waters` is in the same order). */
+        drawable: environment.tuning.waters[index]?.mesh,
         surfaceZ: fluidRegion(position, scale).surfaceZ
       }))
     }).catch((error: unknown) =>

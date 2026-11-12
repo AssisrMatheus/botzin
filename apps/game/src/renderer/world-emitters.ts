@@ -49,6 +49,7 @@ import {
 import {
   buildTranslucentTree,
   closestOnAxis,
+  waterRank,
   watersBefore
 } from './translucent-order.ts';
 
@@ -297,6 +298,12 @@ export const loadWorldEmitters = async ({
     const eyeZ = eye.y;
     const exactOn = exact();
 
+    for (const plane of waters) {
+      if (plane.drawable !== undefined) {
+        plane.drawable.renderOrder = 2 * waterRank(tree, eyeZ, plane);
+      }
+    }
+
     additiveDrawn = 0;
     drawnMeshes = 0;
     for (const placed of placedAll) {
@@ -321,9 +328,13 @@ export const loadWorldEmitters = async ({
       const before = watersBefore(tree, waters.length, eyeZ, referenceZ);
       const aheadOfWater = waters.length > 0 && before === 0;
 
+      // Water image `k` of the eye's draw order is at `2 * k`; an emitter with `before` water images ahead of it is at
+      // `2 * before - 1`, between the images (`renderNode`: Magma_1, the volcano node, Magma_2 for an eye above both).
       layer.mesh.renderOrder = aheadOfWater
         ? BEFORE_WATER_ORDER
-        : AFTER_WATER_ORDER;
+        : before > 0 && before < waters.length
+          ? 2 * before - 1
+          : AFTER_WATER_ORDER;
       if (!aheadOfWater && !placed.useInverseAlpha && exactOn) {
         layer.mesh.layers.set(additive.layer);
         additiveDrawn += count;

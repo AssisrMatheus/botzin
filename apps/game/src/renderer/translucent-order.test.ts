@@ -6,6 +6,7 @@ import { describe, expect, test } from 'bun:test';
 import {
   buildTranslucentTree,
   closestOnAxis,
+  waterRank,
   watersBefore
 } from './translucent-order.ts';
 
@@ -68,6 +69,56 @@ describe('two water blocks (world_4: Magma_1 and Magma_2)', () => {
     expect(watersBefore(tree, 2, 220, 100)).toBe(0);
     expect(watersBefore(tree, 2, 220, 280)).toBe(1);
     expect(watersBefore(tree, 2, 220, 200)).toBe(2);
+  });
+  // `renderNode` `bin:0x5dfc60`, `buildTranslucentBSP` `bin:0x5defe0`: the nodes of `world_4.mis`. The volcano node (z 259.195) has
+  // a box z of 0 to 259.195, so its reference z is the eye height clamped to that (`setImageRefPoint`, `bin:0x5dd900`).
+  /** The volcano node's reference z for an eye height. */
+  const volcano = (eyeZ: number) => closestOnAxis(eyeZ, 0, 259.195);
+  // Each `MagmaSmoke` node is at most z 90.582: behind both blocks for any eye.
+  /** A MagmaSmoke node's reference z for an eye height. */
+  const smoke = (eyeZ: number) => closestOnAxis(eyeZ, 0, 90.582);
+
+  test('the volcano node is between the two blocks only while the eye is above the small one (z 261.504)', () => {
+    expect(watersBefore(tree, 2, 300, volcano(300))).toBe(1);
+    expect(watersBefore(tree, 2, 261.6, volcano(261.6))).toBe(1);
+    expect(watersBefore(tree, 2, 261.5, volcano(261.5))).toBe(2);
+    expect(watersBefore(tree, 2, 220, volcano(220))).toBe(2);
+    expect(watersBefore(tree, 2, 150, volcano(150))).toBe(2);
+  });
+
+  test('the MagmaSmoke nodes are before both blocks with the eye over the big one, after both below it', () => {
+    expect(watersBefore(tree, 2, 300, smoke(300))).toBe(0);
+    expect(watersBefore(tree, 2, 192, smoke(192))).toBe(0);
+    expect(watersBefore(tree, 2, 191.9, smoke(191.9))).toBe(2);
+    expect(watersBefore(tree, 2, 50, smoke(50))).toBe(2);
+  });
+});
+
+describe('the water images in `renderNode` order (world_4)', () => {
+  const small = { area: 128 * 128, surfaceZ: 261.504 };
+  const big = { area: 2048 * 2048, surfaceZ: 192 };
+  const tree = buildTranslucentTree([small, big]);
+
+  test('eye above both: Magma_1 then Magma_2; between: the same; below: Magma_2 then Magma_1', () => {
+    expect([waterRank(tree, 300, big), waterRank(tree, 300, small)]).toEqual([
+      0, 1
+    ]);
+    expect([waterRank(tree, 220, big), waterRank(tree, 220, small)]).toEqual([
+      0, 1
+    ]);
+    expect([waterRank(tree, 100, big), waterRank(tree, 100, small)]).toEqual([
+      1, 0
+    ]);
+  });
+
+  test('an emitter with `before` images ahead of it sits between rank before-1 and rank before', () => {
+    // The volcano node at eye 300: one image (Magma_1) ahead, so between Magma_1 (rank 0) and Magma_2 (rank 1).
+    const eye = 300;
+    const before = watersBefore(tree, 2, eye, closestOnAxis(eye, 0, 259.195));
+
+    expect(before).toBe(1);
+    expect(waterRank(tree, eye, big)).toBeLessThan(before);
+    expect(waterRank(tree, eye, small)).toBeGreaterThanOrEqual(before);
   });
 });
 

@@ -18,13 +18,23 @@
 // result is how many water images the frame draws before an emitter's image; the renderer draws an emitter with none before
 // it ahead of the water and one with all of them after it behind.
 //
-// `HYPOTHESIS`: `renderNode`, `buildTranslucentBSP` and `cmpPlaneImageFunc` are the stock bodies (the three lists, the node
-// split and the insertion are confirmed above; the draw order of a node was not read in the binary).
+// Confirmed in Botzin's binary (T-251, `work/t-183/botzin.patch.exe`, Ghidra): `renderCurrentImages` `bin:0x5dff30` sorts
+// (`0x5ddf50`: the plane list `this+0x24` with `cmpPlaneImageFunc`, `0x5dd510`: `polyArea` `+0x50`, largest first), builds the
+// BSP (`buildTranslucentBSP` `0x5defe0`: planes through `insertIntoNode` `0x5decc0`, then each point image descends by
+// `plane . poly[0] < 0` back, else front, into a leaf list), draws the opaque images (`this+0x18`), the begin images (`+0x3c`),
+// `renderNode` (`0x5dfc60`) and the end images (`+0x48`). `renderNode`: with the eye's `plane . eye < 0.0` (`0x71c578`) the front
+// subtree, the node's image (when set), then the back subtree; otherwise the back, the image, the front; a leaf sorts its point
+// images by squared eye distance, farthest first. `WaterBlock::prepRenderImage` is `bin:0x6296c0` (`isTranslucent` 1, sort type 4,
+// plane `(0, 0, 1, -mSurfaceZ)` from `+0x504`, polygon from the object box times the scale, `polyArea` = half the diagonal
+// cross product); `ParticleEmitter::prepRenderImage` `0x509240` is sort type 3 with `setImageRefPoint` `0x5dd900` (the eye to
+// object space, the closest point of the box, back to world space, into `poly[0]`). Every step equals the stock source.
 
 /** One water block's translucent image. */
 export type WaterPlane = {
   /** The polygon's area (`WaterBlock::prepRenderImage`: half the cross product of the diagonals; here `scale.x * scale.y`). */
   readonly area: number;
+  /** The water block's draw object, when the caller orders it: the frame sets its `renderOrder` to `2 * waterRank`. */
+  readonly drawable?: { renderOrder: number };
   /** The surface height, `position.z + scale.z`. */
   readonly surfaceZ: number;
 };
@@ -104,6 +114,40 @@ export const watersBefore = (
 
   return Math.min(before, size);
 };
+
+/**
+ * The place of a water image in `renderNode`'s draw order for an eye at `eyeZ`: how many water images the walk draws before it
+ * (0 is first). `plane` is one of the planes the tree was built from; the descent follows `insertIntoNode`, so it finds the
+ * node by the side its surface is on, then compares by identity. Allocation-free (T-249).
+ */
+export const waterRank = (
+  tree: TranslucentTree,
+  eyeZ: number,
+  plane: WaterPlane
+) => {
+  let rank = 0;
+  let node = tree;
+
+  while (node !== undefined && node.plane !== plane) {
+    const eyeFront = eyeZ >= node.plane.surfaceZ;
+    const planeFront = plane.surfaceZ >= node.plane.surfaceZ;
+    const first = eyeFront ? node.back : node.front;
+    const second = eyeFront ? node.front : node.back;
+
+    if (eyeFront !== planeFront) {
+      node = first;
+    } else {
+      rank += count(first) + 1;
+      node = second;
+    }
+  }
+
+  return node === undefined ? rank : rank + countBeforeSelf(node, eyeZ);
+};
+
+/** The water images a node draws before its own image: the side the eye is not on. */
+const countBeforeSelf = (node: Node, eyeZ: number) =>
+  count(eyeZ >= node.plane.surfaceZ ? node.back : node.front);
 
 /** The coordinate of a box's closest point to a reference (`Box3F::getClosestPoint`, one axis). */
 export const closestOnAxis = (reference: number, min: number, max: number) => {

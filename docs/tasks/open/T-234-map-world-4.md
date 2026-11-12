@@ -37,6 +37,10 @@ a full match. Parent: [T-223](T-223-all-missions.md); inventory: [`research/all-
 - T-225 validator (2026-11-11): `?map=` does not start yet: a sky texture is missing from the KTX2 manifest (`work/t-225-val/restart-swamp.log`, `diag.log`).
 - T-246 validator (2026-11-11): the lava filter `(1, 0, 0, 0.6)` (`bin:0x484854..0x484873`) is unit-tested only; this map's frame
   check includes a camera under a lava surface.
+- T-251 (2026-11-12): the scene pass draws the volcano node between `Magma_1` and `Magma_2` for an eye above 261.504, as
+  the original's BSP does; with the exact additive layer on (ADR 0022) it still composites after both blocks. Check the
+  crater-rim frame (`work/t-229/world_4/frames/crater-rim.png`) for it, and whether the smoke below `Magma_2`'s surface is
+  hidden (`HYPOTHESIS`).
 
 ## Questions
 
