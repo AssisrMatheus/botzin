@@ -52,6 +52,7 @@ import {
   type SingleCannonEffects
 } from '../effects/singlecannon-effects.ts';
 import { createWaterVolume } from '../effects/water-volume.ts';
+import { readWorldEmitters } from '../effects/world-emitter-data.ts';
 import {
   type CameraMode,
   type CameraPose,
@@ -171,8 +172,10 @@ import {
 import { createUnderwaterSync } from './underwater-filter.ts';
 import { renderObjectCounts, trackUniformGroups } from './uniform-groups.ts';
 import { animationSeconds } from './water-clock.ts';
+import { fluidRegion } from './water-depth.ts';
 import { createWebGpuRenderer } from './webgpu.ts';
 import { createWindArrow, type WindArrow } from './wind-arrow.ts';
+import { loadWorldEmitters, type WorldEmitterSet } from './world-emitters.ts';
 import { markFogOrigin } from './world-fog-shapes.ts';
 import { createWorldLabels } from './world-labels.ts';
 
@@ -954,12 +957,23 @@ export const createMatchEngine = async ({
 
   scene.add(decals.group);
 
+  // The additive pass is shared by SingleCannon's particles and the world's emitters: each reports whether it has an additive
+  // particle alive, and the pass runs when either does (T-225).
+  let cannonAdditive = false;
+  let worldEmitters: undefined | WorldEmitterSet;
+
   // SingleCannon's projectile, explosion, debris, splash and shake (T-150). Optional: a checkout without the converted
   // shapes and particle textures keeps the plain projectile ball and no explosion.
   const loadedEffects = await loadSingleCannonEffects({
     additive: {
       layer: ADDITIVE_LAYER,
-      setActive: pipeline.setAdditiveActive,
+      /** Remembers the cannon's state and runs the pass when either source has additive particles. */
+      setActive: (alive: boolean) => {
+        cannonAdditive = alive;
+        pipeline.setAdditiveActive(
+          alive || (worldEmitters?.additiveAlive() ?? false)
+        );
+      },
       setEnabled: pipeline.setExactAdditive
     },
     castRay: rayCast,
@@ -980,6 +994,39 @@ export const createMatchEngine = async ({
   } else {
     scene.add(loadedEffects.group);
   }
+
+  // The mission's `ParticleEmitterNode`s (T-225), drawn from the datablocks in the content. Optional like the effects: a
+  // missing particle texture or module leaves the map without them.
+  const emitterData = readWorldEmitters(content, map);
+
+  if (emitterData instanceof Error) {
+    log.warn('world emitters not read', { message: emitterData.message });
+  } else if (emitterData.nodes.length > 0) {
+    const loadedEmitters = await loadWorldEmitters({
+      additive: { layer: ADDITIVE_LAYER },
+      data: emitterData,
+      /** Whether the exact additive accumulation is on. */
+      exact: () => effects?.exactAdditive() ?? false,
+      wasm: sceneObjects.wasm,
+      waters: mapEnvironment.waters.map(({ position, scale }) => ({
+        area: scale[0] * scale[1],
+        surfaceZ: fluidRegion(position, scale).surfaceZ
+      }))
+    }).catch((error: unknown) =>
+      error instanceof Error ? error : new MatchStartError(String(error))
+    );
+
+    if (loadedEmitters instanceof Error) {
+      log.warn('world emitters not loaded', {
+        message: loadedEmitters.message
+      });
+    } else {
+      worldEmitters = loadedEmitters;
+      scene.add(loadedEmitters.group);
+    }
+  }
+  /** The wind the world emitters last drew with, Torque axes. */
+  const emitterWind: [number, number, number] = [0, 0, 0];
 
   // The trajectory aid (`GuiTrajectoryHud`, T-156): the dots along the turn client's predicted shot, up to the room's ceiling.
   // Optional: the original's `reticle.png` comes from the dev server only (INV-ORIGINALS-002), so a production build or a
@@ -1287,6 +1334,7 @@ export const createMatchEngine = async ({
 
     entities.clear();
     effects?.reset();
+    worldEmitters?.reset();
     decals.reset();
     footprints.reset();
     labels.dispose();
@@ -1918,6 +1966,16 @@ export const createMatchEngine = async ({
     for (const drops of precipitation) {
       drops.update(renderer, clockSeconds, camera, skyWind, appliedHorizontal);
     }
+    if (worldEmitters !== undefined) {
+      // `ParticleEngine::windVelocity` as the cannon's particles take it (`singlecannon-effects.ts` `onTick`).
+      emitterWind[0] = windDirection[0] * windSpeed;
+      emitterWind[1] = windDirection[1] * windSpeed;
+      emitterWind[2] = windDirection[2] * windSpeed;
+      worldEmitters.render({ camera, wind: emitterWind });
+      pipeline.setAdditiveActive(
+        cannonAdditive || worldEmitters.additiveAlive()
+      );
+    }
     syncUnderwaterFilter();
     labels.update(camera, viewport.deviceHeight);
     plates.update(camera, viewport.deviceWidth, viewport.deviceHeight);
@@ -2019,6 +2077,7 @@ export const createMatchEngine = async ({
       }
 
       effects?.advance(delta, latest);
+      worldEmitters?.advance(delta);
       decals.advance(delta);
     }
 
@@ -2352,6 +2411,7 @@ export const createMatchEngine = async ({
     sceneObjects.dispose();
     for (const drops of precipitation) drops.dispose();
     effects?.dispose();
+    worldEmitters?.dispose();
     decals.dispose();
     aid?.dispose();
     // Engine-life resources no module disposes itself (T-220): the shadow targets and atlas, the loaded shape templates, the
@@ -2476,10 +2536,19 @@ export const createMatchEngine = async ({
       });
     };
 
+    /** The cannon's layers and the world emitters' are all in the warm-up frame. */
+    const drawAll = () => {
+      if (worldEmitters === undefined) {
+        drawWarm();
+      } else {
+        worldEmitters.warm(drawWarm);
+      }
+    };
+
     if (effects === undefined) {
-      drawWarm();
+      drawAll();
     } else {
-      effects.warm(drawWarm);
+      effects.warm(drawAll);
     }
     await gpuIdle(renderer);
   }
@@ -2675,6 +2744,7 @@ export const createMatchEngine = async ({
           advance(Math.min(left, MAX_FRAME_MS));
           // The effects age with the same slices, as a frame would age them (T-150).
           effects?.advance(Math.min(left, MAX_FRAME_MS), latest);
+          worldEmitters?.advance(Math.min(left, MAX_FRAME_MS));
           decals.advance(Math.min(left, MAX_FRAME_MS));
         }
 
@@ -3073,7 +3143,9 @@ export const createMatchEngine = async ({
       sceneChildren: scene.children.length,
       shadows: projectedShadows.stats(),
       shadowSlots: projectedShadows.activeCount(),
-      uniformGroups: uniformTracker?.counts() ?? {}
+      uniformGroups: uniformTracker?.counts() ?? {},
+      // The world's `ParticleEmitterNode`s (T-225): `null` on a map without any.
+      worldEmitters: worldEmitters?.stats() ?? null
     })
   };
 };

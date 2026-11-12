@@ -19,7 +19,7 @@
 use core::ffi::c_void;
 
 use crate::flare::{Channel, Flare, FlareConfig, MAX_KEYS};
-use crate::particles::{Effects, EmitterData, ORIENTED_FLOATS, ParticleData, RENDER_FLOATS};
+use crate::particles::{Effects, EmitterData, Node, ORIENTED_FLOATS, ParticleData, RENDER_FLOATS};
 
 /// The most emitter slots one layer holds (a port-only pool bound, not an engine value): 64 since T-183, when a destroyed bot's
 /// 22 debris pieces each keep their own trail emitter (`WeaponDebrisTrailEmitter1`); it was 16.
@@ -250,6 +250,10 @@ struct ParticleHandle {
     input: [f32; EMIT_FLOATS],
     /// The records of the last [`botzin_particles_render`].
     output: Vec<f32>,
+    /// The per-slot regions of [`botzin_particles_step_nodes`], sized once by [`botzin_particles_slots_prepare`].
+    slot_records: Vec<f32>,
+    /// The per-slot counts that go with them.
+    slot_counts: Vec<u32>,
 }
 
 /// A built flare with the shell's scratch blocks.
@@ -281,6 +285,8 @@ pub unsafe extern "C" fn botzin_particles_create(ptr: *const u8, len: usize) -> 
             effects,
             input: [0.0; EMIT_FLOATS],
             output: Vec::new(),
+            slot_records: Vec::new(),
+            slot_counts: Vec::new(),
         }))
         .cast::<c_void>()
     })
@@ -324,6 +330,110 @@ pub unsafe extern "C" fn botzin_particles_emit(handle: *mut c_void, slot: u32, m
             ms,
         );
     }
+}
+
+/// Places a mission `ParticleEmitterNode` in `slot` from the input block: position (3), rotation axis (3), rotation
+/// angle in degrees, the node's `velocity` field, and its datablock's `timeMultiple` (see [`Node::new`]).
+///
+/// # Safety
+/// `handle` must be null or a live pointer from [`botzin_particles_create`] not used on another thread.
+#[expect(
+    unsafe_code,
+    reason = "stable export and handle access at the FFI boundary"
+)]
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn botzin_particles_place(handle: *mut c_void, slot: u32) {
+    // SAFETY: forwarded from this function's contract.
+    if let Some(handle) = unsafe { handle.cast::<ParticleHandle>().as_mut() } {
+        let [px, py, pz, ax, ay, az, degrees, speed, time_multiple] = handle.input;
+
+        handle.effects.place(
+            usize::try_from(slot).unwrap_or(usize::MAX),
+            Node::new([px, py, pz], [ax, ay, az], degrees, speed, time_multiple),
+        );
+    }
+}
+
+/// One frame of `ms` milliseconds for every placed node: each emits, then every particle ages (see
+/// [`Effects::step_nodes`]); with the regions prepared ([`botzin_particles_slots_prepare`]) it then writes every slot's records.
+///
+/// # Safety
+/// `handle` must be null or a live pointer from [`botzin_particles_create`] not used on another thread.
+#[expect(
+    unsafe_code,
+    reason = "stable export and handle access at the FFI boundary"
+)]
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn botzin_particles_step_nodes(handle: *mut c_void, ms: u32) {
+    // SAFETY: forwarded from this function's contract.
+    if let Some(handle) = unsafe { handle.cast::<ParticleHandle>().as_mut() } {
+        handle.effects.step_nodes(ms);
+        // Only after `botzin_particles_slots_prepare`: the regions then hold every slot's records for this frame.
+        let stride = handle.effects.slot_capacity() * RENDER_FLOATS;
+
+        if handle.slot_records.len() == handle.effects.slots() * stride {
+            handle.effects.render_slots_into(
+                &mut handle.slot_records,
+                &mut handle.slot_counts,
+                stride,
+            );
+        }
+    }
+}
+
+/// Sizes the per-slot regions [`botzin_particles_step_nodes`] fills (once; the pointers stay valid until
+/// [`botzin_particles_free`]) and returns the floats of one slot's region (its capacity times nine); 0 for a null handle.
+///
+/// # Safety
+/// `handle` must be null or a live pointer from [`botzin_particles_create`] not used on another thread.
+#[expect(
+    unsafe_code,
+    reason = "stable export and handle access at the FFI boundary"
+)]
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn botzin_particles_slots_prepare(handle: *mut c_void) -> u32 {
+    // SAFETY: forwarded from this function's contract.
+    let Some(handle) = (unsafe { handle.cast::<ParticleHandle>().as_mut() }) else {
+        return 0;
+    };
+    let stride = handle.effects.slot_capacity() * RENDER_FLOATS;
+
+    handle
+        .slot_records
+        .resize(handle.effects.slots() * stride, 0.0);
+    handle.slot_counts.resize(handle.effects.slots(), 0);
+
+    u32::try_from(stride).unwrap_or(0)
+}
+
+/// The pointer to the per-slot regions of [`botzin_particles_step_nodes`]; null for a null handle.
+///
+/// # Safety
+/// `handle` must be null or a live pointer from [`botzin_particles_create`].
+#[expect(
+    unsafe_code,
+    reason = "stable export and handle access at the FFI boundary"
+)]
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn botzin_particles_slot_records(handle: *const c_void) -> *const f32 {
+    // SAFETY: forwarded from this function's contract.
+    unsafe { handle.cast::<ParticleHandle>().as_ref() }
+        .map_or(core::ptr::null(), |handle| handle.slot_records.as_ptr())
+}
+
+/// The pointer to the per-slot particle counts of [`botzin_particles_step_nodes`] (`u32` each); null for a null handle.
+///
+/// # Safety
+/// `handle` must be null or a live pointer from [`botzin_particles_create`].
+#[expect(
+    unsafe_code,
+    reason = "stable export and handle access at the FFI boundary"
+)]
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn botzin_particles_slot_counts(handle: *const c_void) -> *const u32 {
+    // SAFETY: forwarded from this function's contract.
+    unsafe { handle.cast::<ParticleHandle>().as_ref() }
+        .map_or(core::ptr::null(), |handle| handle.slot_counts.as_ptr())
 }
 
 /// Starts a new emitter in `slot` (`new ParticleEmitter`), dropping the particles of the one it replaces.

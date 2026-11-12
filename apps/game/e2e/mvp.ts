@@ -36,6 +36,10 @@ const BOOT_TIMEOUT_MS = 90_000;
 const JOIN_TIMEOUT_MS = 120_000;
 /** Bots per player in the MVP match (`requirements.md` "Match size"; `?bots=`, T-159). */
 const BOTS_PER_PLAYER = 2;
+/** `fieldItems.maxItems`: `respawnItems` adds one item per turn end until 4 exist (`script:base/server/game.cs:1540`, `docs/research/match-rules.md` row 59). */
+const MAX_FIELD_ITEMS = 4;
+/** Readings (about 1 s each) the restart check waits for a settled match: `MAX_FIELD_ITEMS` turn ends and a margin. */
+const SETTLE_ATTEMPTS = 120;
 
 // T-153 (orchestrator-approved): T-144's round limit ends a no-kill match at about tick 30 236-32 394, past 720 s.
 const PLAY_TIMEOUT_MS = 1_200_000;
@@ -911,31 +915,43 @@ const measureRestarts = async (
   options: { readonly plant?: boolean }
 ) => {
   const browser = createBrowser({ launchArgs });
-  /** Advances the match until the counters stop changing, then returns them flat. */
+  /**
+   * Advances the match until the counters stop changing with every field item the rules allow alive, then returns them flat.
+   * T-242: a start gains one item per turn end (about every 10 s, 2461 ticks for the fourth) until `MAX_FIELD_ITEMS`. The old
+   * loop compared the raw text, which never stayed equal, so it ran to its 40-reading cap and returned the last reading: it
+   * fell just before the fourth spawn, or on it (3 items in most rounds, 4 and a live timeout in one:
+   * `work/t-226-val/restart.log`). Now the reading is taken at a defined point (the gated counters equal for 4 readings,
+   * with every item alive), and a match that never gets there fails instead of returning an unsettled reading.
+   */
   const settle = async () => {
     let previous = '';
     let equal = 0;
 
-    for (let attempt = 0; attempt < 40; attempt += 1) {
+    for (let attempt = 0; attempt < SETTLE_ATTEMPTS; attempt += 1) {
       await browser.evaluate('window.botzin.match.advance(1000)');
       await Bun.sleep(1000);
       // T-153 (orchestrator-approved, 2026-11-08): field items respawn at every turn end
       // (`script:base/server/game.cs:339`, `:1534-1540`), so their count is read beside the resources.
-      const now = JSON.stringify(
-        await browser.evaluate(
-          "({ ...window.botzin.resources(), items: window.botzin.match.snapshot().entities.filter((e) => e.kind === 'item').length, live: window.botzin.live?.counts() ?? null })"
-        )
-      );
+      const reading = (await browser.evaluate(
+        "({ ...window.botzin.resources(), items: window.botzin.match.snapshot().entities.filter((e) => e.kind === 'item').length, live: window.botzin.live?.counts() ?? null })"
+      )) as Record<string, unknown>;
+      // Only the gated numbers decide whether the match is still moving: the shadow slots' float centres and the draw calls
+      // change at every reading (T-242, `work/t-242/diag2.log`), so comparing the raw text never settled and the cap
+      // returned whatever reading came last.
+      const now = JSON.stringify(gatedCounters(reading));
+      const items = Number(gatedCounters(reading).items ?? 0);
 
       equal = now === previous ? equal + 1 : 0;
       previous = now;
 
-      if (equal >= 4) {
-        break;
+      if (equal >= 4 && items >= MAX_FIELD_ITEMS) {
+        return reading;
       }
     }
 
-    return JSON.parse(previous) as Record<string, unknown>;
+    throw new Error(
+      `restart check: the match did not settle at ${String(MAX_FIELD_ITEMS)} field items in ${String(SETTLE_ATTEMPTS)} readings; last gated counters ${previous}`
+    );
   };
 
   try {

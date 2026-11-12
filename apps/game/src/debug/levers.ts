@@ -96,7 +96,8 @@ export const installLevers = async ({
       particles: cell(effectsParams, 'particles'),
       shakeScale: cell(effectsParams, 'shakeScale'),
       shapes: cell(effectsParams, 'shapes'),
-      trail: cell(effectsParams, 'trail')
+      trail: cell(effectsParams, 'trail'),
+      worldEmitters: cell(effectsParams, 'worldEmitters')
     }),
     // T-156: the trajectory aid; the aid reads `trajectoryAidParams` each frame.
     registry.bind(trajectoryAidLevers, {

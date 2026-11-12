@@ -87,6 +87,8 @@ export type LayerRule = {
     ms: number
   ) => void;
   readonly orientedRecords: () => Float32Array;
+  /** How many of the `records` are live, when the rule hands over a fixed region (a world emitter's, T-225); else all of them. */
+  readonly recordCount?: () => number;
   readonly records: () => Float32Array;
   readonly reset: () => void;
   readonly restart: (slot: number) => void;
@@ -269,7 +271,10 @@ export const createParticleLayer = ({
     }
 
     const found = oriented ? rule.orientedRecords() : rule.records();
-    const count = Math.min(capacity, Math.floor(found.length / stride));
+    const count = Math.min(
+      capacity,
+      rule.recordCount?.() ?? Math.floor(found.length / stride)
+    );
 
     if (count === 0 && drawn === 0) {
       awake = !lazy;

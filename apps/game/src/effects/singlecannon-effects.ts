@@ -1368,6 +1368,8 @@ export const loadSingleCannonEffects = async ({
     applyShake,
     describe,
     dispose,
+    /** Whether the exact additive accumulation is on: the world emitters (`world-emitters.ts`) draw by the same switch. */
+    exactAdditive: () => exactOn,
     group,
     onTick,
     render,

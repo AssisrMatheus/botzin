@@ -1,0 +1,274 @@
+// T-225: the world emitters over the real Rust module (`packages/movie/dist`, skipped when it is not built): the swamp's four
+// nodes and world_3's ten emit from their datablocks, each node is its own draw, the draw order against the water follows the
+// translucent BSP (`translucent-order.ts`), and a restart returns the pools to where a fresh load starts.
+import { loadMovieWasm } from '@botzin/movie/movie-wasm';
+import { describe, expect, test } from 'bun:test';
+import { existsSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { DataTexture, PerspectiveCamera, RGBAFormat } from 'three/webgpu';
+
+import {
+  readWorldEmitters,
+  type WorldEmitters
+} from '../effects/world-emitter-data.ts';
+import {
+  AFTER_WATER_ORDER,
+  BEFORE_WATER_ORDER,
+  loadWorldEmitters
+} from './world-emitters.ts';
+
+const ROOT = join(import.meta.dir, '../../../..');
+const WASM = join(ROOT, 'packages/movie/dist/botzin_movie.wasm');
+const CONTENT = join(ROOT, 'packages/game-schema/fixtures/content.mvp.json');
+const present = existsSync(WASM);
+const content: unknown = JSON.parse(readFileSync(CONTENT, 'utf8'));
+const ADDITIVE = 7;
+/** The swamp's one water block: surface -59.6687 + 100. */
+const SWAMP_WATER = [{ area: 1024 * 1024, surfaceZ: 40.3313 }];
+
+/** The map's emitters, which must read. */
+const dataOf = (map: string): WorldEmitters => {
+  const read = readWorldEmitters(content, map);
+
+  if (read instanceof Error) throw read;
+
+  return read;
+};
+
+/** Loads a map's emitters over the real module, with a plain texture. */
+const load = async ({
+  exact = false,
+  map,
+  waters
+}: {
+  readonly exact?: boolean;
+  readonly map: string;
+  readonly waters: { readonly area: number; readonly surfaceZ: number }[];
+}) => {
+  const wasm = await loadMovieWasm(readFileSync(WASM));
+
+  if (wasm instanceof Error) throw wasm;
+
+  const emitters = await loadWorldEmitters({
+    additive: { layer: ADDITIVE },
+    data: dataOf(map),
+    /** Whether the exact additive accumulation is on. */
+    exact: () => exact,
+    /** A plain white texture. */
+    loadTexture: () =>
+      Promise.resolve(
+        new DataTexture(new Uint8Array([255, 255, 255, 255]), 1, 1, RGBAFormat)
+      ),
+    wasm,
+    waters
+  });
+
+  if (emitters instanceof Error) throw emitters;
+
+  return emitters;
+};
+
+/** A camera at Torque `(x, y, z)` looking at Torque `(tx, ty, tz)` (scene `(x, z, -y)`). */
+const cameraAt = (
+  from: readonly [number, number, number],
+  to: readonly [number, number, number]
+) => {
+  const camera = new PerspectiveCamera(90, 1, 0.1, 5000);
+
+  camera.position.set(from[0], from[2], -from[1]);
+  camera.lookAt(to[0], to[2], -to[1]);
+  camera.updateMatrixWorld(true);
+  camera.updateProjectionMatrix();
+
+  return camera;
+};
+
+/** Runs frames of `frameMs` (fractions allowed) for `seconds`. */
+const run = (
+  emitters: Awaited<ReturnType<typeof load>>,
+  seconds: number,
+  frameMs = 16.7
+) => {
+  for (let elapsed = 0; elapsed < seconds * 1000; elapsed += frameMs) {
+    emitters.advance(frameMs);
+  }
+};
+
+const WIND = [0, 0, 0] as const;
+
+describe.skipIf(!present)('the swamp emitters over the real module', () => {
+  test('four nodes, four draws, each holding what its datablock makes', async () => {
+    const emitters = await load({ map: 'swamp', waters: SWAMP_WATER });
+    // Above the water, looking at the nodes' area.
+    const camera = cameraAt([0, -200, 120], [60, -350, -80]);
+
+    expect(emitters.stats()).toMatchObject({
+      effects: 1,
+      nodes: 4,
+      storageBuffers: 4
+    });
+    // 12 s: more than the smoke's 6976 ms life, so the pools are at their steady state: one particle per 190 +- 2 ms for
+    // 6976 +- 224 ms is 33 to 40 live per node (the quantised client lifetime, `clientLifetime`).
+    run(emitters, 12);
+    emitters.render({ camera, wind: WIND });
+
+    const { particles } = emitters.stats();
+
+    expect(particles).toBeGreaterThan(4 * 30);
+    expect(particles).toBeLessThan(4 * 42);
+    emitters.dispose();
+  });
+
+  test('a node below the water is drawn before it with the eye above, and after it with the eye below', async () => {
+    const emitters = await load({ map: 'swamp', waters: SWAMP_WATER });
+
+    run(emitters, 2);
+    // The eye at z 120 over the water at 40.33: the reference point (the box [min(0, p), max(0, p)] around the origin and the
+    // node, z -91.6 to 0) is below the surface.
+    const above = cameraAt([60, -300, 120], [60, -350, -80]);
+
+    emitters.render({ camera: above, wind: WIND });
+
+    const meshes = emitters.group.children.filter((child) => child.visible);
+
+    expect(meshes.length).toBeGreaterThan(0);
+    expect(
+      meshes.every((mesh) => mesh.renderOrder === BEFORE_WATER_ORDER)
+    ).toBe(true);
+
+    // The eye under the surface looking down: the BSP draws the back side (below) after the water image.
+    const below = cameraAt([60, -300, -20], [60, -350, -80]);
+
+    emitters.render({ camera: below, wind: WIND });
+
+    const under = emitters.group.children.filter((child) => child.visible);
+
+    expect(under.length).toBeGreaterThan(0);
+    expect(under.every((mesh) => mesh.renderOrder === AFTER_WATER_ORDER)).toBe(
+      true
+    );
+    emitters.dispose();
+  });
+
+  test('an emitter after the water joins the exact additive accumulation, one before it stays in the scene pass', async () => {
+    const emitters = await load({
+      exact: true,
+      map: 'swamp',
+      waters: SWAMP_WATER
+    });
+
+    run(emitters, 2);
+    emitters.render({
+      camera: cameraAt([60, -300, 120], [60, -350, -80]),
+      wind: WIND
+    });
+    expect(emitters.additiveAlive()).toBe(false);
+    expect(
+      emitters.group.children.every((mesh) => mesh.layers.isEnabled(0))
+    ).toBe(true);
+    emitters.render({
+      camera: cameraAt([60, -300, -20], [60, -350, -80]),
+      wind: WIND
+    });
+    expect(emitters.additiveAlive()).toBe(true);
+    expect(
+      emitters.group.children
+        .filter((mesh) => mesh.visible)
+        .every(
+          (mesh) => mesh.layers.isEnabled(ADDITIVE) && !mesh.layers.isEnabled(0)
+        )
+    ).toBe(true);
+    emitters.dispose();
+  });
+
+  test('an emitter whose box is out of view is not drawn (`isObjectRendered`)', async () => {
+    const emitters = await load({ map: 'swamp', waters: SWAMP_WATER });
+
+    run(emitters, 2);
+    // Looking away from the area: +Y, while the boxes lie at negative y.
+    emitters.render({
+      camera: cameraAt([600, 600, 120], [600, 1600, 120]),
+      wind: WIND
+    });
+    expect(emitters.group.children.some((child) => child.visible)).toBe(false);
+    emitters.dispose();
+  });
+
+  test('a restart leaves the pools and GPU counts where a fresh load has them, and replays the same particles', async () => {
+    const emitters = await load({ map: 'swamp', waters: SWAMP_WATER });
+    const camera = cameraAt([0, -200, 120], [60, -350, -80]);
+    const fresh = emitters.stats();
+
+    run(emitters, 9);
+    emitters.render({ camera, wind: WIND });
+
+    const first = emitters.stats();
+
+    expect(first.particles).toBeGreaterThan(0);
+    emitters.reset();
+    expect(emitters.stats()).toEqual(fresh);
+    run(emitters, 9);
+    emitters.render({ camera, wind: WIND });
+    // The generator is reseeded, so the same frames give the same particles; the node, effect and buffer counts never moved.
+    expect(emitters.stats()).toEqual(first);
+    emitters.dispose();
+  });
+
+  test('the sky wind reaches the particles: the smoke (windCoefficient 1) drifts along it', async () => {
+    const still = await load({ map: 'swamp', waters: SWAMP_WATER });
+    const blown = await load({ map: 'swamp', waters: SWAMP_WATER });
+    const camera = cameraAt([0, -200, 120], [60, -350, -80]);
+
+    run(still, 6);
+    still.render({ camera, wind: [0, 0, 0] });
+    blown.render({ camera, wind: [8, 0, 0] });
+    run(blown, 6);
+    blown.render({ camera, wind: [8, 0, 0] });
+
+    /** The mean Torque x of the live particles of the first node. */
+    const centre = (set: typeof still) => {
+      const buffer = set.group.children[0] as unknown as {
+        geometry: { getAttribute: (name: string) => { array: Float32Array } };
+      };
+      const records = buffer.geometry.getAttribute('particleRecords').array;
+      let total = 0;
+      let live = 0;
+
+      for (let index = 0; index + 8 < records.length; index += 9) {
+        if ((records[index + 3] ?? 0) > 0) {
+          total += records[index] ?? 0;
+          live += 1;
+        }
+      }
+
+      return total / Math.max(1, live);
+    };
+
+    // A wind of 8 m/s along +X over the particles' life moves their mean well along +X (the records are in Torque axes).
+    expect(centre(blown) - centre(still)).toBeGreaterThan(20);
+    still.dispose();
+    blown.dispose();
+  });
+});
+
+describe.skipIf(!present)('world_3 bubbles', () => {
+  test('ten nodes make ten draws, each a bubble every 100 +- 2 ms for 3968 +- 224 ms', async () => {
+    const emitters = await load({
+      map: 'world_3',
+      waters: [{ area: 2048 * 2048, surfaceZ: -508.2 + 800 }]
+    });
+    const camera = cameraAt([-230, 300, 160], [-230, 400, 150]);
+
+    expect(emitters.stats()).toMatchObject({
+      effects: 1,
+      nodes: 10,
+      storageBuffers: 10
+    });
+    run(emitters, 6);
+    emitters.render({ camera, wind: WIND });
+    // 3968 ms of life at 100 ms: about 38 to 42 a node.
+    expect(emitters.stats().particles).toBeGreaterThan(10 * 30);
+    expect(emitters.stats().particles).toBeLessThan(10 * 46);
+    emitters.dispose();
+  });
+});

@@ -40,6 +40,10 @@ export const effectsLevers = defineLevers(
     trail: {
       cite: 'script:base/server/weapons/singlecannon.cs:93 "particleEmitter = WeaponBoltEmitter5"',
       flag: true
+    },
+    worldEmitters: {
+      cite: 'script:base/server/chimneyfire.cs:1-199 (the `ParticleEmitterNode` datablocks the missions place: volcano, magma, swamp and acid smoke, bubbles); T-225',
+      flag: true
     }
   },
   { scope: 'presentation', source: 'apps/game/src/effects/effects-params.ts' }

@@ -503,6 +503,29 @@ export const loadMovieWasm = async (bytes: BufferSource) => {
           );
         },
         /**
+         * Places a mission `ParticleEmitterNode` in `slot` (`Node::new`, `particles.rs`): its `position`, its `rotation`
+         * (an axis and an angle in degrees), its `velocity` field and its datablock's `timeMultiple`.
+         */
+        place: (
+          slot: number,
+          node: {
+            readonly axis: readonly [number, number, number];
+            readonly degrees: number;
+            readonly point: readonly [number, number, number];
+            readonly speed: number;
+            readonly timeMultiple: number;
+          }
+        ) => {
+          const block = emitView(emitInput, 9);
+
+          block.set(node.point, 0);
+          block.set(node.axis, 3);
+          block[6] = node.degrees;
+          block[7] = node.speed;
+          block[8] = node.timeMultiple;
+          run('botzin_particles_place', handle, slot);
+        },
+        /**
          * The live particles as records of {@link PARTICLE_RECORD_FLOATS} floats, valid until the next call: a view into
          * the module's memory, so nothing is copied.
          */
@@ -521,6 +544,54 @@ export const loadMovieWasm = async (bytes: BufferSource) => {
         /** Starts a new emitter in `slot` (`new ParticleEmitter`), dropping the one it replaces. */
         restart: (slot: number) => {
           run('botzin_particles_restart', handle, slot);
+        },
+        /**
+         * Sizes the per-slot regions once and returns the readers of the particles `stepNodes` leaves in them: `view(slot)` is
+         * the region of that slot (valid until the module's memory grows, which `view` checks) and `count(slot)` how many of
+         * its records are live. Nothing is allocated after this call.
+         */
+        slots: (slots: number) => {
+          const stride = must('botzin_particles_slots_prepare', handle);
+          const recordsAt = must('botzin_particles_slot_records', handle);
+          const countsAt = must('botzin_particles_slot_counts', handle);
+          const views: (Float32Array | undefined)[] = Array.from(
+            { length: slots },
+            () => undefined
+          );
+          let counts = new Uint32Array(memory.buffer, countsAt, slots);
+
+          return {
+            /** The live records of `slot`. */
+            count: (slot: number) => {
+              if (counts.buffer !== memory.buffer) {
+                counts = new Uint32Array(memory.buffer, countsAt, slots);
+              }
+
+              return counts[slot] ?? 0;
+            },
+            /** The region of `slot`: `stride` floats, of which the first `count(slot)` records are live. */
+            view: (slot: number) => {
+              let found = views[slot];
+
+              if (found?.buffer !== memory.buffer) {
+                found = new Float32Array(
+                  memory.buffer,
+                  recordsAt + slot * stride * Float32Array.BYTES_PER_ELEMENT,
+                  stride
+                );
+                views[slot] = found;
+              }
+
+              return found;
+            }
+          };
+        },
+        /**
+         * One frame of `ms` whole milliseconds for every placed node: each emits (`ParticleEmitterNode::advanceTime`), then the
+         * particles age (`ParticleEmitter::advanceTime`); the regions of {@link slots} are refreshed.
+         */
+        stepNodes: (ms: number) => {
+          run('botzin_particles_step_nodes', handle, ms);
         },
         /**
          * Sets the sky's wind (Torque axes, m/s) every later advance applies: each particle accelerates along it times its

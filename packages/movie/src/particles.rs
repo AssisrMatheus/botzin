@@ -734,6 +734,67 @@ fn update_particle(particle: &mut Particle, block: &ParticleData, ms: u32, wind:
     particle.size = block.sizes[KEYS - 1];
 }
 
+/// A mission's `ParticleEmitterNode` as `ParticleEmitterNode::advanceTime` reads it (Botzin `bin:0x505f30`; stock
+/// `vendor/tge14/$HWNDPARENT/engine/game/fx/particleEmitter.cc:180`): where it emits, along which axis and how fast.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Node {
+    /// The emission axis: the node's transform applied to `(0, 0, 1)` (`bin:0x505f30`: the `(0, 0, 1)` vector is built
+    /// at `[esp+0x14..0x1c]` and sent through the matrix `mulV` at `this + 0x9c`).
+    axis: [f32; 3],
+    /// The node's position, column 3 of its transform (`bin:0x505f66`: `[edi+0xc]`, `[edi+0x1c]`, `[edi+0x2c]`).
+    point: [f32; 3],
+    /// `ParticleEmitterNodeData::timeMultiple` (`bin:0x505fc7`: `[datablock + 0x40]`), clamped to `0.01..=100`
+    /// as stock `ParticleEmitterNodeData::onAdd` does (`particleEmitter.cc:45`; `HYPOTHESIS` that the binary clamps).
+    time_multiple: f32,
+    /// The velocity handed to the emitter: the axis times the node's `velocity` field (`bin:0x505f81`:
+    /// `[esi+0x27c]`, multiplied into the axis at `bin:0x505f8f`).
+    velocity: [f32; 3],
+}
+
+impl Node {
+    /// The node of a mission object: `point` is its `position`, and `axis`, `degrees` its `rotation` field (an axis and an
+    /// angle in degrees, `AngAxisF`), `speed` its `velocity` field and `time_multiple` its datablock's.
+    #[must_use]
+    pub fn new(
+        point: [f32; 3],
+        axis: [f32; 3],
+        degrees: f32,
+        speed: f32,
+        time_multiple: f32,
+    ) -> Self {
+        let radians = narrow(wide(degrees) * (core::f64::consts::PI / 180.0));
+        let emit_axis = rotated([0.0, 0.0, 1.0], axis, radians);
+
+        Self {
+            axis: emit_axis,
+            point,
+            time_multiple: time_multiple.clamp(0.01, 100.0),
+            velocity: scale(emit_axis, speed),
+        }
+    }
+
+    /// The emission axis.
+    #[must_use]
+    pub const fn axis(&self) -> [f32; 3] {
+        self.axis
+    }
+
+    /// The milliseconds the node emits over a frame of `ms`: `(U32)(dt * timeMultiple * 1000)` (`bin:0x505fc7..0x505ff2`,
+    /// `fmul` by `timeMultiple`, `fmul` by 1000.0 at `bin:0x7212c0`, `fistp` with round-to-zero). The original's `dt` is a
+    /// free float; here the frame is whole milliseconds already, so the product is taken exactly.
+    #[must_use]
+    #[expect(
+        clippy::cast_possible_truncation,
+        clippy::cast_sign_loss,
+        reason = "a floor of a non-negative product, clamped below `u32::MAX`, which the stock code casts to U32"
+    )]
+    pub fn emit_ms(&self, ms: u32) -> u32 {
+        (f64::from(ms) * wide(self.time_multiple))
+            .floor()
+            .min(f64::from(u32::MAX)) as u32
+    }
+}
+
 /// Every emitter of one effect, with the generator they share and the cap on live particles.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Effects {
@@ -743,6 +804,8 @@ pub struct Effects {
     data: EmitterData,
     /// The emitters, one per slot.
     emitters: Vec<Emitter>,
+    /// The mission nodes driving the slots ([`Effects::place`]); a slot with none is driven by its caller.
+    nodes: Vec<Option<Node>>,
     /// The shared generator (`sgRandom`).
     rng: Lcg,
     /// `ParticleEngine::windVelocity`, handed to every emitter ([`Effects::set_wind`]).
@@ -760,6 +823,7 @@ impl Effects {
             cap: (cap / slots.max(1)).max(1),
             data,
             emitters,
+            nodes: vec![None; slots],
             rng,
             wind: [0.0; 3],
         }
@@ -842,6 +906,45 @@ impl Effects {
         }
     }
 
+    /// Places a mission node in `slot` ([`Effects::step_nodes`] then emits from it every frame). A slot out of range is
+    /// ignored.
+    pub fn place(&mut self, slot: usize, node: Node) {
+        if let Some(entry) = self.nodes.get_mut(slot) {
+            *entry = Some(node);
+        }
+    }
+
+    /// One frame of `ms` whole milliseconds for every placed node: `ParticleEmitterNode::advanceTime` (Botzin
+    /// `bin:0x505f30`) emits from each node's point to the same point along its axis and velocity over
+    /// [`Node::emit_ms`], by the start-to-end `emitParticles` (`bin:0x50b1e0`, `particleEmitter.cc:197`), then
+    /// `ParticleEmitter::advanceTime` (`bin:0x509f30`) ages and moves the particles by the frame's own `ms`.
+    ///
+    /// The order is the process list's: a node is added to it when it is, its emitter when it first emits
+    /// (`particleEngine.cc:1296` `gClientProcessList.addObject(this)`), so the node runs first (`HYPOTHESIS`: the
+    /// engine's list order).
+    pub fn step_nodes(&mut self, ms: u32) {
+        for slot in 0..self.nodes.len() {
+            let Some(Some(node)) = self.nodes.get(slot).copied() else {
+                continue;
+            };
+
+            if let Some(emitter) = self.emitters.get_mut(slot) {
+                // `start == end`: the call that takes two points ignores the last position (`:1174`).
+                emitter.emit(
+                    &self.data,
+                    &mut self.rng,
+                    self.cap,
+                    node.point,
+                    false,
+                    node.axis,
+                    node.velocity,
+                    node.emit_ms(ms),
+                );
+            }
+        }
+        self.advance(ms);
+    }
+
     /// Forgets every particle and restarts every emitter, with the generator reseeded (for a rewind).
     pub fn reset(&mut self) {
         self.rng = Lcg::new(SEED);
@@ -891,6 +994,61 @@ impl Effects {
         }
     }
 
+    /// Writes every slot's live particles into its own fixed region of `regions` (slot `i` at `i * stride`, [`RENDER_FLOATS`]
+    /// floats each, at most `stride / RENDER_FLOATS` of them) and its count into `counts[i]`: one call a frame feeds a
+    /// draw per slot, the way every `ParticleEmitter` is its own draw (`renderObject`), without moving or allocating.
+    pub fn render_slots_into(&self, regions: &mut [f32], counts: &mut [u32], stride: usize) {
+        let room = stride / RENDER_FLOATS;
+
+        for ((slot, emitter), count) in self.emitters.iter().enumerate().zip(counts.iter_mut()) {
+            let mut written = 0;
+            let start = slot * stride;
+
+            for particle in emitter.particles().take(room) {
+                let [px, py, pz] = particle.position();
+                let [red, green, blue, alpha] = particle.color();
+                let record = [
+                    px,
+                    py,
+                    pz,
+                    particle.size(),
+                    red,
+                    green,
+                    blue,
+                    alpha,
+                    particle.spin_radians(),
+                ];
+
+                if let Some(target) = regions.get_mut(start + written * RENDER_FLOATS..)
+                    && record.iter().all(|value| value.is_finite())
+                    && let Some(out) = target.get_mut(..RENDER_FLOATS)
+                {
+                    out.copy_from_slice(&record);
+                    written += 1;
+                }
+            }
+            *count = u32::try_from(written).unwrap_or(0);
+        }
+    }
+
+    /// The most particles one slot can hold: the capacity of each slot's region ([`Effects::render_slots_into`]).
+    #[must_use]
+    pub const fn slot_capacity(&self) -> usize {
+        self.cap
+    }
+
+    /// How many slots there are.
+    #[must_use]
+    pub const fn slots(&self) -> usize {
+        self.emitters.len()
+    }
+
+    /// How many particles `slot` holds.
+    #[must_use]
+    pub fn len_slot(&self, slot: usize) -> usize {
+        self.emitters.get(slot).map_or(0, Emitter::len)
+    }
+
     /// Writes every live particle as [`RENDER_FLOATS`] floats into `out` (cleared first), skipping any whose values are
     /// not finite.
     pub fn render_into(&self, out: &mut Vec<f32>) {
@@ -920,7 +1078,7 @@ impl Effects {
 #[cfg(test)]
 mod tests {
     //! The rules against hand-worked values and the stock formulas, with synthetic datablocks.
-    use super::{Effects, Emitter, EmitterData, Lcg, ParticleData};
+    use super::{Effects, Emitter, EmitterData, Lcg, Node, ParticleData};
 
     /// The dirigible's `DirigibleParticle` (`script:base/server/fxdata.cs:34`), as the shell would pass it.
     fn smoke() -> ParticleData {
@@ -1254,5 +1412,235 @@ mod tests {
         effects.emit_burst(0, [0.0; 3], [0.0, 0.0, 1.0], 1.0, [0.0; 3], 3);
         effects.render_oriented_into(&mut records);
         assert_eq!(records.len(), 3 * super::ORIENTED_FLOATS);
+    }
+    /// The swamp, magma and acid smoke's `ParticleData` as `script:base/server/chimneyfire.cs:101-117 "datablock
+    /// ParticleData(swampSmoke)"` writes it: three keys (the fourth is the stock default: white, size 1, time 2, `particleEngine.cc:487`) and the
+    /// script's `dragCoeffiecient` misspelling leaves the drag at the stock 0.
+    fn swamp_smoke() -> ParticleData {
+        ParticleData {
+            colors: [
+                [0.5, 0.5, 0.5, 0.1],
+                [0.5, 0.5, 0.5, 0.08],
+                [0.5, 0.5, 0.5, 0.0],
+                [1.0, 1.0, 1.0, 1.0],
+            ],
+            constant_acceleration: 0.0,
+            drag_coefficient: 0.0,
+            gravity_coefficient: -0.3,
+            inherited_vel_factor: 0.0,
+            lifetime_ms: 7000,
+            lifetime_variance_ms: 250,
+            sizes: [30.0, 40.0, 50.0, 1.0],
+            spin_random_max: 0.0,
+            spin_random_min: 0.0,
+            spin_speed: 0.0,
+            times: [0.0, 0.5, 1.0, 2.0],
+            wind_coefficient: 1.0,
+        }
+    }
+
+    /// `swampSmokeEmitter` (`chimneyfire.cs:118-130 "datablock ParticleEmitterData(swampSmokeEmitter)"`).
+    fn swamp_emitter() -> EmitterData {
+        EmitterData {
+            ejection_offset: 100.0,
+            ejection_period_ms: 190,
+            ejection_velocity: 2.0,
+            lifetime_ms: 0,
+            lifetime_variance_ms: 0,
+            override_advance: false,
+            particle: swamp_smoke(),
+            period_variance_ms: 2,
+            phi_reference_vel: 0.0,
+            phi_variance: 360.0,
+            theta_max: 25.0,
+            theta_min: 0.0,
+            velocity_variance: 0.0,
+        }
+    }
+
+    /// The records of one slot, as the shell's per-slot regions hold them.
+    fn slot_records(effects: &Effects, slot: usize, out: &mut Vec<f32>) {
+        let stride = effects.slot_capacity() * super::RENDER_FLOATS;
+        let mut regions = vec![0.0; effects.slots() * stride];
+        let mut counts = vec![0_u32; effects.slots()];
+
+        effects.render_slots_into(&mut regions, &mut counts, stride);
+        out.clear();
+        let start = slot * stride;
+        let len = counts[slot] as usize * super::RENDER_FLOATS;
+        out.extend_from_slice(&regions[start..start + len]);
+    }
+
+    /// The node's axis is its transform applied to `(0, 0, 1)` (`bin:0x505f30`); the rotation is `AngAxisF::setMatrix`
+    /// through the stock quaternion matrix (`mQuat.cc`), whose third column for a quarter turn about X is `+Y`.
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn a_node_emits_along_its_transforms_z() {
+        let up = Node::new([1.0, 2.0, 3.0], [1.0, 0.0, 0.0], 0.0, 1.0, 1.0);
+        assert_eq!(up.axis(), [0.0, 0.0, 1.0]);
+        let flipped = Node::new([0.0; 3], [1.0, 0.0, 0.0], 180.0, 1.0, 1.0);
+        assert!(close(flipped.axis()[2], -1.0) && close(flipped.axis()[1], 0.0));
+        // `world_3.mis`'s `Bubbles_3`: a turn about -Z keeps the axis up.
+        let spun = Node::new([0.0; 3], [0.0, 0.0, -1.0], 72.1927, 1.0, 1.0);
+        assert!(close(spun.axis()[2], 1.0) && close(spun.axis()[0], 0.0));
+        let quarter = Node::new([0.0; 3], [1.0, 0.0, 0.0], 90.0, 2.0, 1.0);
+        assert!(close(quarter.axis()[1], 1.0) && close(quarter.axis()[2], 0.0));
+        // The velocity is the axis times the node's `velocity` field.
+        assert!(close(quarter.velocity[1], 2.0));
+    }
+
+    /// `(U32)(dt * timeMultiple * 1000)`: the multiple scales the emission time alone, `0.01..=100` (`particleEmitter.cc:45`).
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn the_time_multiple_scales_the_emission_time() {
+        let node = |multiple: f32| Node::new([0.0; 3], [0.0, 0.0, 1.0], 0.0, 1.0, multiple);
+        assert_eq!(node(1.0).emit_ms(17), 17);
+        assert_eq!(node(2.0).emit_ms(16), 32);
+        assert_eq!(node(0.5).emit_ms(15), 7);
+        assert_eq!(node(1000.0).emit_ms(10), 1000);
+        assert!(close(node(0.0).time_multiple, 0.01) && close(node(1000.0).time_multiple, 100.0));
+    }
+
+    /// A node's first particle is `ejectionOffset` from the node along a direction within `thetaMax` of its axis.
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn a_node_ejects_inside_its_cone_at_the_offset() {
+        let Some(data) = swamp_emitter().validated().ok() else {
+            return;
+        };
+        let mut effects = Effects::new(data, 1, 1024);
+        let mut records = Vec::new();
+        let point = [120.59, -437.748, -91.6];
+
+        effects.place(0, Node::new(point, [1.0, 0.0, 0.0], 0.0, 1.0, 1.0));
+        // 1 ms frames until the first particle: the period is 190 +- 2 ms.
+        let mut frames = 0_u32;
+        while effects.is_empty() && frames < 400 {
+            effects.step_nodes(1);
+            frames += 1;
+        }
+        assert!((188..=192).contains(&frames), "{frames}");
+        slot_records(&effects, 0, &mut records);
+        assert_eq!(records.len(), super::RENDER_FLOATS);
+        let offset = [
+            records[0] - point[0],
+            records[1] - point[1],
+            records[2] - point[2],
+        ];
+        let length = offset.iter().map(|value| value * value).sum::<f32>().sqrt();
+        // The offset (100) plus one 1 ms step at 2 m/s and the gravity key.
+        assert!((length - 100.0).abs() < 0.01, "{length}");
+        assert!(
+            offset[2] / length >= 25.0_f32.to_radians().cos() - 1e-3,
+            "{offset:?}"
+        );
+        // The colour and size of age 1 ms (`times[0]` is 0): the first key almost unchanged.
+        assert!((records[3] - 30.0).abs() < 0.01, "{records:?}");
+    }
+
+    /// The stock integrator (`PEngine::updateSingleParticle`): `v += a h` then `p += v h` per step, with the gravity key
+    /// `a_z = -9.81 * gravityCoefficient` (`bin:0x508410`). Five 100 ms steps of the swamp's `-0.3` from a 2 m/s start:
+    /// `h (5 v0 + a h 15)`.
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn a_node_particle_follows_the_stock_integrator() {
+        let mut data = swamp_emitter();
+        data.ejection_offset = 0.0;
+        data.theta_max = 0.0;
+        data.ejection_period_ms = 100;
+        data.period_variance_ms = 0;
+        data.particle.lifetime_variance_ms = 0;
+        data.particle.wind_coefficient = 0.0;
+        let Some(data) = data.validated().ok() else {
+            return;
+        };
+        let mut effects = Effects::new(data, 1, 64);
+        let mut records = Vec::new();
+
+        effects.place(0, Node::new([0.0; 3], [0.0, 0.0, 1.0], 0.0, 1.0, 1.0));
+        // One frame of 100 ms: the particle is born at its end and aged by the emitter's own advance (one step).
+        effects.step_nodes(100);
+        assert_eq!(effects.len(), 1);
+        for _ in 0..4 {
+            effects.advance(100);
+        }
+        slot_records(&effects, 0, &mut records);
+        let (h, a, v0) = (0.1_f32, 9.81_f32 * 0.3, 2.0_f32);
+
+        assert!(
+            close(records[2], h * (5.0 * v0 + a * h * 15.0)),
+            "{records:?}"
+        );
+        assert!(
+            close(records[0], 0.0) && close(records[1], 0.0),
+            "{records:?}"
+        );
+        // Age 500 of 7000 ms: between keys 0 and 1 (times 0, 0.5): size 30 + 10 * (500 / 7000) / 0.5.
+        let along = (500.0_f32 / 7000.0) / 0.5;
+        assert!(close(records[3], 30.0 + 10.0 * along), "{records:?}");
+        assert!(close(records[7], 0.1 + (0.08 - 0.1) * along), "{records:?}");
+    }
+
+    /// Colour and size at three quarters of the life of the swamp smoke: halfway between keys 1 and 2.
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn swamp_smoke_keys_over_its_life() {
+        let mut data = swamp_emitter();
+        data.ejection_period_ms = 100;
+        data.period_variance_ms = 0;
+        data.particle.lifetime_variance_ms = 0;
+        let Some(data) = data.validated().ok() else {
+            return;
+        };
+        let mut effects = Effects::new(data, 1, 64);
+        let mut records = Vec::new();
+
+        effects.place(0, Node::new([0.0; 3], [0.0, 0.0, 1.0], 0.0, 1.0, 1.0));
+        effects.step_nodes(100);
+        effects.advance(5150);
+        slot_records(&effects, 0, &mut records);
+        // Age 5250 of 7000 ms is 0.75.
+        assert!(close(records[3], 45.0), "{records:?}");
+        assert!(close(records[7], 0.04), "{records:?}");
+    }
+
+    /// Each slot draws alone, a slot without a node does not emit, and a reset keeps the nodes and the sequence.
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn slots_draw_alone_and_a_reset_replays() {
+        let Some(data) = swamp_emitter().validated().ok() else {
+            return;
+        };
+        let mut effects = Effects::new(data, 3, 3072);
+        let mut first = Vec::new();
+        let mut second = Vec::new();
+
+        effects.place(
+            0,
+            Node::new([0.0, 0.0, 0.0], [0.0, 0.0, 1.0], 0.0, 1.0, 1.0),
+        );
+        effects.place(
+            2,
+            Node::new([500.0, 0.0, 0.0], [0.0, 0.0, 1.0], 0.0, 1.0, 1.0),
+        );
+        for _ in 0..200 {
+            effects.step_nodes(16);
+        }
+        assert!(effects.len_slot(0) > 10);
+        assert_eq!(effects.len_slot(1), 0);
+        assert!(effects.len_slot(2) > 10);
+        slot_records(&effects, 2, &mut first);
+        assert!(
+            first
+                .chunks(super::RENDER_FLOATS)
+                .all(|record| record[0] > 300.0)
+        );
+        effects.reset();
+        assert!(effects.is_empty());
+        for _ in 0..200 {
+            effects.step_nodes(16);
+        }
+        slot_records(&effects, 2, &mut second);
+        assert_eq!(first, second);
     }
 }
