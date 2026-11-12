@@ -30,6 +30,9 @@ The task file is the main channel. A subagent's final report is a draft. What co
 
 ## The loop
 
+The orchestrator's `/loop` prompt is [`orchestrator-prompt.md`](orchestrator-prompt.md); every command runs under
+[`AGENTS.md`](../../AGENTS.md) "Jobs".
+
 1. **Pick.** Choose an open task whose dependencies are done and whose oracle exists. Prefer the smallest scope
    and the strongest oracle. One task file has one writer at a time; parallel workers get disjoint tasks and paths.
 2. **Brief.** Give the worker the task file path, the invariants that apply, and the scope. The brief points at

@@ -76,24 +76,14 @@ Full page: [`docs/architecture/tooling.md`](docs/architecture/tooling.md).
 - Every binary, tool, script, hook and server runs on Windows, Linux and macOS (INV-PLATFORM-005): no POSIX-only
   shell, no hard-coded paths, no single-OS utilities.
 - Browser automation (e2e tests, oracles, captures) uses `agent-browser` (INV-PLATFORM-006); load the `agent-browser`
-  skill. GPU timing on the real GPU uses Claude in Chrome instead (the test browser renders on
-  SwiftShader; INV-PLATFORM-006 exception, owner 2026-11-07). Existing Playwright tests move over in T-039.
+  skill. It renders on the real GPU where it can ("Jobs" below). Real-GPU timing uses Claude in Chrome
+  (INV-PLATFORM-006 exception, owner 2026-11-07). Existing Playwright tests move over in T-039.
   **Every agent-browser session opens muted (owner, 2026-11-08):** the e2e harness passes `--mute-audio`
   (`apps/game/e2e/browser.ts`); an ad-hoc session sets `AGENT_BROWSER_ARGS=--mute-audio` (keep it in any other args
   you pass). Audio checks read the Web Audio graph, never the speakers.
   **Reuse frames (owner, 2026-11-08):** before opening the port or the original only to take a screenshot, look for
   frames other tasks already saved under `work/*/` (captures of the original, Classic frames, task frames) and reuse
   one that shows the needed state; capture fresh only when none does, and name the frame you reused.
-- Run one browser e2e suite at a time: before `test:e2e`, wait until `pgrep -f '^\S*bun (run )?e2e/run\.ts'` finds nothing (anchored, so a waiting shell whose own command line holds the pattern does not match itself), and run the suite under `flock work/.e2e.lock <command>` so two waiting workers cannot start together, and close only
-  the browser sessions you started. Concurrent runs overload the host and fail timing checks.
-- **Host memory (owner, 2026-11-07, after the host ran out of RAM; amended 2026-11-08):** at most three workers at a
-  time, and a new one starts only while `MemAvailable` in `/proc/meminfo` is at least 8 GB. Heavy jobs (any `cargo`
-  build or test of the sim or WebAssembly, a browser) run under `flock work/.heavy.lock <command>`, with
-  `CARGO_BUILD_JOBS=4` and no `--release` unless the check needs it. A dev server (`astro dev`, which serves the
-  prebuilt WASM and builds none) is light, about 600 MB measured on 2026-11-07, and needs no lock (owner, 2026-11-07).
-  A script that starts a dev server, relay or browser stops it before it exits; never leave one running.
-  **Lock order (2026-11-08, after two deadlocks):** a command that needs both locks takes them in one order, heavy
-  first: `flock work/.heavy.lock flock work/.e2e.lock <command>`. Never nest them the other way round.
 - Only one Proton/Wine launch of the original at a time: wrap every launch in `flock work/.proton.lock <command>`
   (it waits for the other launch to finish), and never kill Wine processes you did not start.
 - New tools under `tooling/` are Rust (INV-STRUCTURE-006); existing TypeScript tools stay until a scheduled rewrite.
@@ -101,6 +91,83 @@ Full page: [`docs/architecture/tooling.md`](docs/architecture/tooling.md).
   once. Check [`tooling/index.md`](tooling/index.md) first; it lists every tool with its options. A new or changed
   tool updates that index in the same commit. Output is plain, organised, markdown-like text for agents. Full page:
   [`docs/best-practices/tooling-scripts.md`](docs/best-practices/tooling-scripts.md).
+
+## Jobs: memory, speed, GPU and waiting (owner, 2026-11-12)
+
+These rules replace the heavy lock, the e2e lock, the `pgrep` wait and the `MemAvailable` check. Do not use those any
+more. They are host rules for agents on this Linux machine. Repo scripts never call `systemd-run`
+(INV-PLATFORM-005); on Windows or macOS, run the command directly.
+
+**Memory: one shared slice, no lock.**
+
+- Every heavy job (cargo, WASM build, dev server, browser, Proton, the completion line, any whole-repo lint or
+  typecheck) runs in `botzin.slice`:
+  `systemd-run --user --scope --collect -q --slice=botzin.slice --unit=bz-<task>-<what> -p RuntimeMaxSec=<about 2x its usual time> <command>`.
+  The slice (`~/.config/systemd/user/botzin.slice`) holds all jobs together to 18 GB soft (they slow down), 20 GB hard
+  (the kernel kills one job process, never a Claude session) and 8 GB of zram swap. Jobs run side by side; nothing
+  waits for a turn.
+- A job that ends by SIGKILL (exit 137) while the slice's `memory.events` `oom_kill` count went up was killed for
+  memory: its result is invalid, never a FAIL. Run it again.
+- When a job ends, `systemctl --user stop bz-<task>-<what>.scope` (no error if it is already gone) removes the dev
+  servers and browsers it left behind, and nobody else's. A script that starts a server, relay or browser still stops
+  it itself.
+- cargo: `CARGO_BUILD_JOBS=4`, the repository's shared target directory (never a fresh `CARGO_TARGET_DIR`), no
+  `--release` unless the check needs it. Parallel cargo commands queue on cargo's own build-directory lock.
+- Up to four agents at once, validators included.
+
+**Locks: only where two jobs truly conflict.**
+
+- Commits and anything that replaces built WASM under `packages/*/dist/` take `flock -x work/.tree.lock`. Browser jobs
+  that serve the working tree take `flock -s work/.tree.lock` (shared: they never block each other).
+- Proton: `work/.proton.lock`, above.
+- Run records: `work/runs/<key>/<suite>.lock`, below.
+- Until T-268 lands (atomic dev-cache template), a browser run whose log shows a page reload is invalid: run it again.
+
+**No waiting.**
+
+- Start the job itself as a background command; its exit is the notification. Never `sleep`, `until … done`,
+  `while pgrep …` or `timeout N sh -c 'until …'` loops.
+- A lock wait is `flock -w <seconds> <lock> <command>` inside that background command: it wakes the moment the lock is
+  free and fails loudly when the time runs out.
+- Stop on the first FAIL (follow the log with Monitor for `^FAIL`) instead of waiting for the whole suite.
+- While a job runs, do other work (Attempt log, docs, the next step); with nothing to do, end the turn.
+
+**Speed: compute each result once.**
+
+- Iterate with the narrowest check (one `bun test` file, `cargo test -p <crate> <filter>`, one e2e `--mode` or
+  `--only`, Classic `--rows`). The closing suites run once per batch of validated tasks, not once per task, each suite
+  its own job, side by side.
+- Every oracle or suite run writes `work/runs/<key>/<suite>.log` and `<suite>.result` (summary line, exact command,
+  exit code, start and end time). `<key>` is the short HEAD hash plus a 16-hex sha256 of everything the run reads:
+  `git diff HEAD --binary` and the untracked files under `apps/`, `packages/` and `tooling/`, `Cargo.lock`,
+  `pnpm-lock.yaml`, `packages/*/dist/*.wasm`, the `agent-browser --version` line, the adapter (real GPU or
+  SwiftShader), and a size-and-mtime listing of the `work/` inputs the suite reads (Classic: its goldens and
+  captures; maps: `work/converted/`).
+- Before a run, recompute the key. If `<suite>.result` exists for it, use it, validators included. Hold
+  `flock work/runs/<key>/<suite>.lock` around "use the record, else run": a second agent asking for the same run waits
+  on that lock and reads the same result.
+- A record is **invalid**, and the run is done again, when the key differs (any source, lockfile, built WASM,
+  browser, adapter or `work/` input changed, uncommitted edits included); the run was killed, timed out or has no
+  summary line; the command or flags differ; or it is a wall-clock timing FAIL (run it once more). A worker that edits
+  anything after its last run has invalidated its own record and runs again before reporting.
+- "N in a row" means N passing runs on one key; they may run at the same time.
+
+**GPU: the real GPU before SwiftShader.**
+
+- Agent-browser sessions render on the real GPU (RTX 3070): headed on the real display, with DISPLAY and
+  WAYLAND_DISPLAY kept and `AGENT_BROWSER_ARGS` set to `--mute-audio`, `--enable-unsafe-webgpu`,
+  `--ozone-platform=wayland`, `--enable-features=Vulkan`, `--disable-backgrounding-occluded-windows`,
+  `--disable-renderer-backgrounding` and `--disable-background-timer-throttling` (one per line). Never `--native`.
+- Pages need a secure origin (`http://127.0.0.1:<port>`) for WebGPU; a `data:` URL has no `navigator.gpu`. Check the
+  adapter: `requestAdapter()` info must not say `swiftshader`.
+- Covered windows keep full speed; a minimized window draws no frames. Never minimize a test window (measured
+  2026-11-12, `work/fps-test/result3.log`).
+- Browser jobs may run while the owner uses the machine: timing is not 1:1 parity.
+- The e2e harness still launches SwiftShader until its real-GPU task lands. Goldens are per adapter: compare a frame
+  only with a golden blessed on the same adapter, and re-bless only with the owner's approval.
+- If the real-GPU route fails, run on SwiftShader, record the adapter in the run record, and say so.
+- Claude in Chrome is for real-GPU timing only, run by the orchestrator: `list_connected_browsers` must show this
+  host's Helium, and `work/orch-kwin/activate.sh "<tab title>"` raises its window before measuring.
 
 ## three.js references
 
@@ -289,6 +356,7 @@ $S cancel t-004-dts
 | Running a repeatable command, or writing a tool | `tooling/index.md`, `docs/best-practices/tooling-scripts.md` |
 | Checking a result, or writing an oracle | `docs/architecture/validation.md` |
 | Running or briefing agents on a task | `docs/architecture/agent-loop.md` |
+| Starting an orchestrator session | `docs/architecture/orchestrator-prompt.md` |
 | Making or revisiting a hard-to-reverse decision | `docs/adr/index.md` |
 | Working on the WASM ↔ three.js split, networking or hosting | `docs/architecture/index.md`, `docs/requirements.md` |
 

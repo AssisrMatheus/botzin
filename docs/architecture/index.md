@@ -12,6 +12,7 @@
 | [`reverse-engineering.md`](reverse-engineering.md) | How we analyse the original game: evidence, safety, models                                    |
 | [`validation.md`](validation.md)                   | Oracles: how a task's result is checked, and how checks are protected                         |
 | [`agent-loop.md`](agent-loop.md)                   | How agents exchange work through task files and handoffs                                      |
+| [`orchestrator-prompt.md`](orchestrator-prompt.md) | The orchestrator's `/loop` prompt, and what to set up before a session                        |
 | [`levers.md`](levers.md)                           | Dev and debug levers: grouped parameter panels and variant switchers for humans and agents    |
 | [`scenarios.md`](scenarios.md)                     | Match scenarios: set spawns, facing, wind and starting round to reproduce a situation (T-164) |
 | [`logging.md`](logging.md)                         | Log levels, line format, colours, redaction and filter, in TS, Rust and C++                   |
