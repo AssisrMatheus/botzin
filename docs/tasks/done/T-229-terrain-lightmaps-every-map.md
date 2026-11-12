@@ -124,3 +124,21 @@ matrix (the original stalls after the fourth placement in three launches); its t
   swamp and Islands also `cmp` equal. Every `_light.webp` from the CLI is `cmp`-identical to the existing `work/t-229/<stem>/<stem>_light.webp` (sha256 prefixes in `work/t-229/before-webp.sha`), so the
   metalworld_2 and deadcolony webps made from the full caches equal those from the derived copies; none overwritten.
 - **Left:** copy the webps to `work/converted/data/terrains/` and wire them (another task); Opus validator.
+
+### Validation (re-architect Opus, 2026-11-12)
+
+- **Verdict: PASS.** Re-ran, did not trust the log: `BOTZIN_REQUIRE_SOURCES=1 cargo test -p botzin-asset-pack` (heavy lock, 16 GB scope, 4 jobs) 32 passed,
+  no `SKIP`, `real_caches_equal_the_live_bitmaps` found all nine files (`work/t-229-251-val/cargo-test.log`). The CLI (debug build of `ed746e0`) decoded the
+  seven **full** caches (Islands, world_5, world_4, swamp, world_3, metalworld_2 with 5 interiors, deadcolony with 8) and each `.rgb5551` is `cmp`-equal to
+  `work/t-229/<stem>/original-terrain.rgb5551` (`work/t-229-251-val/t-229-cmp.log`); world_1 (T-093) and iceland (T-195) still decode `cmp`-equal to their
+  live bitmaps, so all nine terrain maps (every map but world_2; the oracle's "eight" is the nine minus iceland) are byte-exact.
+- Reader: refuses a wrong chunk type, a cut chunk, a trailing byte, a count too small, too large and 1 (`refuses_bad_interior_layouts`); terrain decode unchanged;
+  the stock `sceneLighting.cc:263-336, 339-352, 380-470` citations point at `PersistInfo::read`, `PersistChunk::read/write` and the interior chunk read.
+- Provenance: ten launches listed with times (Islands, world_5, world_4, swamp, world_3 x3, metalworld_2 x2, deadcolony x1), every run-time write listed (int3s,
+  `Con::evaluate` script incl. the `setDamageDt` and `KillTrigger::onEnterTrigger` overrides), working copy under `work/`; `find vendor -newer
+work/t-229/launch-Islands.sh` finds no file.
+- Attempt count 4: attempts 1-3 each passed the oracle on their own maps (no failed attempt), attempt 4 closed the tooling box, so the 3-failed-attempts rule
+  is not hit. Agreed with the orchestrator note.
+- Minor: in `real_caches_equal_the_live_bitmaps` the `checked == 0 ||` term comes first, so with `BOTZIN_REQUIRE_SOURCES` set and no file found the test
+  passes; dropping that term makes require mode mean what it says. Not a blocker (the files exist here and were all checked).
+- Left (not T-229): copy the webps and wire them per map (T-232..T-238).

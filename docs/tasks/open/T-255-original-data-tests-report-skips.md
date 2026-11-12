@@ -24,6 +24,8 @@ visible.
 ## Notes / evidence
 
 - T-243 validation entry (`tasks/done/T-243-water-citations-shared-mask-fixture.md`).
+- T-229 validator (2026-11-12): `real_caches_equal_the_live_bitmaps` (`tooling/asset-pack`) passes with
+  `BOTZIN_REQUIRE_SOURCES` set and no cache present (the `checked == 0 ||` term comes first); require mode must fail then.
 
 ## Questions
 

@@ -46,7 +46,7 @@ Shared (one worker at a time on the tooling crates):
 | [T-227](../done/T-227-fluid-accept-mask.md)                 | The water block's fluid accept mask and `removeWetEdges` in the sim                                                              | world_4 (all water maps)              |
 | [T-012](T-012-dif-to-gltf.md)                               | DIF v44 to glTF (resume trigger met)                                                                                             | metalworld_2, deadcolony, world_2     |
 | [T-228](T-228-interior-collision-sim.md)                    | Interior collision in the sim                                                                                                    | metalworld_2, deadcolony, world_2     |
-| [T-229](T-229-terrain-lightmaps-every-map.md)               | Each map's `.ml` lighting cache from the original, decoded byte-exact                                                            | all eight                             |
+| [T-229](../done/T-229-terrain-lightmaps-every-map.md)       | Each map's `.ml` lighting cache from the original, decoded byte-exact                                                            | all eight                             |
 | [T-230](T-230-fx-shape-replicator.md)                       | `fxShapeReplicator` placement, drawing and collision                                                                             | deadcolony                            |
 | [T-231](T-231-sky-cloud-layers-flare-blend.md)              | Sky cloud layers, bottom face and no bans; flare `BlendMode 2`                                                                   | deadcolony, world_2                   |
 | [T-203](T-203-classic-lightning.md)                         | Lightning                                                                                                                        | swamp, deadcolony                     |
@@ -59,7 +59,7 @@ Shared (one worker at a time on the tooling crates):
 | [T-248](T-248-particle-datablock-quantisation.md)           | Particle datablock values quantised as the client holds them                                                                     | emitter maps                          |
 | [T-249](../done/T-249-translucent-order-allocation-free.md) | Translucent order allocation-free                                                                                                | emitter maps with water               |
 | [T-250](T-250-restart-oracle-map-parameter.md)              | Restart and allocation checks on any map                                                                                         | emitter maps                          |
-| [T-251](T-251-translucent-draw-order-binary.md)             | Translucent draw order from the binary                                                                                           | world_4, swamp, metalworld_2          |
+| [T-251](../done/T-251-translucent-draw-order-binary.md)     | Translucent draw order from the binary                                                                                           | world_4, swamp, metalworld_2          |
 
 Per map, in order of how few new features each needs (one or two maps at a time, owner 2026-11-11):
 
