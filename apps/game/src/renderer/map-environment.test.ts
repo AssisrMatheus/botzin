@@ -29,7 +29,8 @@ const MISSIONS = join(ROOT, 'work/scripts/decompiled/base/data/missions');
 const content: unknown = JSON.parse(readFileSync(CONTENT, 'utf8'));
 const missionsPresent =
   existsSync(join(MISSIONS, 'world_1.mis')) &&
-  existsSync(join(MISSIONS, 'iceland.mis'));
+  existsSync(join(MISSIONS, 'iceland.mis')) &&
+  existsSync(join(MISSIONS, 'Islands.mis'));
 
 /** The environment of a map, which must read. */
 const environmentOf = (mapId: string) => {
@@ -120,6 +121,32 @@ describe('iceland reads from the content', () => {
   });
 });
 
+describe('Islands reads from the content (T-232)', () => {
+  const islands = environmentOf('Islands');
+
+  test('the islands have their own sun, sky list, translucent water and the three fog volumes', () => {
+    // `Islands.mis:47-56` (Sun), `:17-45` (Sky), `:311-340` (WaterBlock), `:779` (fxSunLight).
+    expect(islands.sun.azimuth).toBe(240);
+    expect(islands.sun.elevation).toBe(25);
+    expect(islands.sun.color).toEqual([0.7, 0.7, 0.7]);
+    expect(islands.sun.ambient).toEqual([0.3, 0.3, 0.3]);
+    expect(islands.sky.materialList).toBe('data/skies/sky_day.dml');
+    expect(skyManifestRoute(islands.sky)).toBe('/environment/sky_day.json');
+    expect(islands.sky.visibleDistance).toBe(1000);
+    expect(islands.sky.fogDistance).toBe(100);
+    expect(
+      islands.sky.fogVolumes.map((volume) => volume.visibleDistance)
+    ).toEqual([100, 300, 300]);
+    expect(islands.water?.position).toEqual([-624, 32, -559.4]);
+    expect(islands.water?.scale).toEqual([2048, 2048, 800]);
+    expect(islands.water?.useDepthMap).toBe(false);
+    expect(islands.flare?.input.sunElevation).toBe(35);
+    expect(terrainRoute(islands)).toBe('/Islands.ter');
+    expect(islands.movie?.name).toBe('dirigible7');
+    expect(islands.precipitation).toHaveLength(0);
+  });
+});
+
 /** The fields of the first block opened by `header`, keyed in lower case, with their 1-based line numbers. */
 const block = (lines: readonly string[], header: string) => {
   const start = lines.findIndex((line) => line.includes(header));
@@ -147,13 +174,14 @@ const numbers = (value: string | undefined) =>
 /** Where each map's blocks start (`docs/research/second-map.md`, "Renderer environment"). */
 const BLOCK_LINES = {
   iceland: { fxSunLight: 416, sky: 18, sun: 49, terrain: 59, water: 473 },
+  Islands: { fxSunLight: 779, sky: 17, sun: 47, terrain: 57, water: 311 },
   world_1: { fxSunLight: 808, sky: 18, sun: 49, terrain: 60, water: 865 }
 } as const;
 
 describe.skipIf(!missionsPresent)(
-  'every value read for both maps is on its line of the .mis',
+  'every value read for each map is on its line of the .mis',
   () => {
-    for (const mapId of ['world_1', 'iceland'] as const) {
+    for (const mapId of ['world_1', 'iceland', 'Islands'] as const) {
       test(mapId, () => {
         const lines = readFileSync(
           join(MISSIONS, `${mapId}.mis`),
@@ -162,7 +190,7 @@ describe.skipIf(!missionsPresent)(
         const environment = environmentOf(mapId);
         const at = BLOCK_LINES[mapId];
         const sky = block(lines, 'new Sky(Sky)');
-        const sun = block(lines, 'new Sun()');
+        const sun = block(lines, 'new Sun(');
         const flare = block(lines, 'new fxSunLight(');
         const water = block(lines, 'new WaterBlock(');
         const terrain = block(lines, 'new TerrainBlock(Terrain)');

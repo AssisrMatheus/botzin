@@ -27,6 +27,12 @@ test('hazards pick the kill pair with an impulse client and the dead pair withou
   );
 });
 
+test('the empty damage type of a KillTrigger without one names no hazard and has no killer: the suicide line (fxdata.cs:2446, game.cs:937-946)', () => {
+  // Islands' trigger (`Islands.mis:836`) sets no `damageType`, so `Damage` gets "" and `lastDmg[client]` is "0".
+  expect(killLine({ ...base, damageType: '', killer: null })).toBeNull();
+  expect(selfLine('Beto', false, 99)).toBe('Beto becomes bored with life!');
+});
+
 test('a credited kill picks Common, Dual, Radius or BullsEye (game.cs:918-932)', () => {
   expect(killLine({ ...base, amount: 19, damageType: 'Shell' })).toBe(
     'Ana killed Beto with a blow.'

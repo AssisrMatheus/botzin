@@ -63,6 +63,7 @@ import {
   leverChecks,
   leverProductionChecks
 } from './levers.ts';
+import { mapMatchChecks } from './map-match.ts';
 import { matchChecks } from './match.ts';
 import { materialChecks } from './materials.ts';
 import { missionAudioChecks } from './mission-audio.ts';
@@ -102,7 +103,8 @@ const DEV_ONLY = [
   'difficulty',
   'scenario',
   'allocation',
-  'mission-audio'
+  'mission-audio',
+  'map-islands'
 ];
 const BOOT_TIMEOUT_MS = 60_000;
 const POLL_MS = 150;
@@ -909,6 +911,8 @@ const groups = (): Group[] => {
     ...dev('audio', audioChecks),
     // T-221: the second map's own music and emitters, read from its mission data.
     ...dev('mission-audio', missionAudioChecks),
+    // T-232: `?map=Islands` plays a 2 clients x 2 bots match to a verdict (T-223 child oracle item 2).
+    ...dev('map-islands', mapMatchChecks('Islands')),
     // T-150: SingleCannon's projectile, explosion, debris and pools.
     ...dev('effects', effectsChecks, { weight: 60 }),
     // T-156: the three rooms' trajectory ceilings and the aid.
