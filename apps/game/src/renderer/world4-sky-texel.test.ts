@@ -22,6 +22,12 @@ const ADDITIVE_SMOKE = {
   redOverGreen: SMOKE_COLOUR[0] / SMOKE_COLOUR[1]
 } as const;
 
+/** The original's particle datablocks; the test that reads them skips where `work/` has no copy (T-265). */
+const CHIMNEYFIRE = join(
+  import.meta.dir,
+  '../../../../work/scripts/embedded/base/server/chimneyfire.cs'
+);
+
 type Rgb = readonly [number, number, number];
 type Row = {
   readonly camera: 'bridges-lava' | 'crater-rim';
@@ -130,26 +136,20 @@ describe('what the original adds over the sky is the smoke layer', () => {
     }
   });
 
-  test('the smoke datablocks read from the original scripts carry (1, 0.2, 0.2) and additive blending', () => {
-    const script = join(
-      import.meta.dir,
-      '../../../../work/scripts/embedded/base/server/chimneyfire.cs'
-    );
+  test.skipIf(!existsSync(CHIMNEYFIRE))(
+    'the smoke datablocks read from the original scripts carry (1, 0.2, 0.2) and additive blending',
+    () => {
+      const text = readFileSync(CHIMNEYFIRE, 'utf8');
 
-    if (!existsSync(script)) {
-      return;
+      for (const name of ['VolcanoSmoke', 'MagmaSmoke']) {
+        const block =
+          text
+            .slice(text.indexOf(`datablock ParticleData(${name})`))
+            .split('};')[0] ?? '';
+
+        expect(block).toContain('useInvAlpha = "0"');
+        expect(block).toContain('colors["0"] = "1 0.2 0.2 0.26"');
+      }
     }
-
-    const text = readFileSync(script, 'utf8');
-
-    for (const name of ['VolcanoSmoke', 'MagmaSmoke']) {
-      const block =
-        text
-          .slice(text.indexOf(`datablock ParticleData(${name})`))
-          .split('};')[0] ?? '';
-
-      expect(block).toContain('useInvAlpha = "0"');
-      expect(block).toContain('colors["0"] = "1 0.2 0.2 0.26"');
-    }
-  });
+  );
 });

@@ -7,7 +7,7 @@
   `apps/game/src/renderer/world4-sky-texel.test.ts` (early `return` without `chimneyfire.cs`) report a visible skip by the
   T-255 pattern (`#[ignore = "<reason>"]` and a hard failure when the data is missing; `test.skipIf` in Bun); proven with
   the originals present (they run and pass with `--ignored`) and hidden (they fail; Bun skips), as T-255 did.
-- **Attempts:** 0/3
+- **Attempts:** 1/3
 - **Depends on:** T-255
 
 ## Objective
@@ -16,8 +16,8 @@ Finish T-255's rule for the files it could not touch (T-255 validation, 2026-11-
 
 ## Done when
 
-- [ ] sim-derive tests and the sky-texel test follow the T-255 pattern
-- [ ] Proof with and without originals
+- [x] sim-derive tests and the sky-texel test follow the T-255 pattern
+- [x] Proof with and without originals
 
 ## Notes / evidence
 
@@ -26,3 +26,21 @@ Finish T-255's rule for the files it could not touch (T-255 validation, 2026-11-
 ## Questions
 
 ## Attempt log
+
+### Attempt 1 (re-analyst, 2026-11-12)
+
+- **Change.** `tooling/sim-derive/src/tests.rs`: `native_and_wasm_agree_on_every_tick_of_the_real_world`, `iceland_`, `islands_`,
+  `world_5_` and `world_4_derives_and_its_replays_validate` are `#[ignore = "<what it reads>"]`; `real_originals` returns
+  `Result<Originals, String>` naming the missing file; `check_map_derives_and_validates` and the iceland test panic on `Err`;
+  the world test panics on a missing content, `.ter` or shape file. No early `return` is left. Docs that said "Skipped where"
+  now say `#[ignore]`d and fails. `apps/game/src/renderer/world4-sky-texel.test.ts`: the `chimneyfire.cs` test is
+  `test.skipIf(!existsSync(CHIMNEYFIRE))`, the path a module constant.
+- **Proof** (logs in `work/t-265/`).
+  - Plain `cargo test -p botzin-sim-derive`: 11 ok, 10 ignored, the five converted ones listed `ignored, <reason>`.
+  - With originals, `-- --ignored` (`proof.log`): all 10 ignored tests `ok` (the five converted plus the five `interior_tests`).
+    Bun, originals present: 16 pass.
+  - Originals hidden (empty tmpfs over `work/` in `unshare -Urm`; the real `work/` has 336 entries before and after):
+    `--ignored --no-fail-fast`: 10 FAILED, 0 ok (`hidden-ignored.log`); plain run still lists them ignored. Bun: 15 pass, 1 skip,
+    0 fail (`hidden-bun.log`).
+  - clippy `-D warnings --all-targets` and `cargo fmt --check` clean on `botzin-sim-derive`; `eslint`, `prettier` and
+    `tsc --noEmit` on the TS file clean (see the run notes in the reply).

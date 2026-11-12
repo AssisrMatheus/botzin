@@ -5,7 +5,7 @@
 - **Oracle:** PASS when deadcolony's two `fxShapeReplicator`s place their shapes by the original's seeded rule (ported from the
   binary, Rust, deterministic), draw instanced, and the `Interactions 1` set collides in the sim; Rust tests pin placed
   positions against the decompiled rule.
-- **Attempts:** 1/3
+- **Attempts:** 2/3
 - **Depends on:** T-224
 
 ## Objective
@@ -104,3 +104,21 @@ replicators ...]` (`work/t-230-255-val/origin-test.log`). `tooling/content-impor
   `deadcolony.mis:365-397`.
 - **Draw instanced.** The unit test is enough for T-230. T-264 owns the rest: the shapes reach the app (oracle items 3 and 4) and a
   viewed deadcolony frame (item 5), and it depends on T-230. Tick the box as "unit-tested; frame in T-264".
+
+### Attempt 2 (re-analyst, 2026-11-12)
+
+- **Correction to attempt 1.** The Hashes bullet's "also equal to T-228's logs" is wrong: no T-228 log holds that hash (validator,
+  above). Only `hash-pre.log` = `hash-post.log` is supported; read the claim that way.
+- **Cause of the origin failure.** `replicators()` did record origins, but under the `.mis` key (`/replicators/0/Seed`) instead of the
+  content pointer (`seed`), the radii were recorded as `InnerRadiusX` and not `innerRadius/0`, `shapeFile` not `shape`, and the two
+  derived counts had none.
+- **Change** (`tooling/content-import/src/mission.rs`, no content change): a `camel` helper makes the pointer the schema's camelCase of the
+  key; `radius` records `InnerRadiusX/Y` and `OuterRadiusX/Y` under `innerRadius/0..1` and `outerRadius/0..1`; `shape` is recorded
+  for `shapeFile`; `staticsBefore` and `interiorsBefore` are recorded at the replicator block's own `.mis` line (they count the
+  `TSStatic` and `InteriorInstance` blocks above it in that file).
+- **Proof** (logs in `work/t-265/`). `cargo test -p botzin-content-import -- --include-ignored`: 16 passed, including
+  `every_value_has_an_origin` and `generated_content_equals_the_committed_fixture` (the importer's output still equals the committed
+  fixture, so the content JSON is unchanged; the fixture was not touched). `cargo test -p botzin-sim replicator -- --include-ignored`:
+  8/8 lib; `--test replicator -- --include-ignored`: 2/2 on real data. `botzin-sim-derive deadcolony -- --include-ignored`:
+  `deadcolony_derives_and_its_replays_validate` ok (48.7 s). Clippy `-D warnings --all-targets` and `cargo fmt --check` clean on the
+  content-import and sim-derive crates.
