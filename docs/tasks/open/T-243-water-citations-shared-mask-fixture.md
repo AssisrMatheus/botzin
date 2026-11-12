@@ -24,6 +24,9 @@ Keep what the bot feels (sim) and what is drawn (renderer) on one rule, and fix 
 ## Notes / evidence
 
 - T-226 validation entry in `tasks/done/T-226-water-blocks-liquid-types.md`.
+- T-229 attempt 2 (2026-11-11) read `+0x508` = 1024.0 on Magma_1, Magma_2 and swamp_water (world_5 too): drop the
+  `HYPOTHESIS` at `packages/sim/src/fluid_mask.rs:41-42` and cite `research/player-water.md`, "T-229 attempt 2" (no value
+  change). What writes 1024.0 over the constructor's 2048.0 is untraced.
 
 ## Questions
 

@@ -6,7 +6,7 @@
   original's `<stem>_<hash>.ml` cache is captured from one load of the mission under Proton (`flock work/.proton.lock`),
   decoded by `asset-pack lighting` and checked byte for byte against the original's live terrain bitmap, as T-195 did for
   iceland; provenance per map in `work/t-229/`.
-- **Attempts:** 1/3
+- **Attempts:** 2/3
 - **Depends on:** owner approval of the Proton launches (T-223 Questions)
 
 ## Objective
@@ -16,9 +16,9 @@ lumel until then). Parent: [T-223](T-223-all-missions.md); inventory: [`research
 
 ## Done when
 
-- [ ] One load per mission of the original, its `.ml` written (Islands and world_5 done, attempt 1; six maps remain)
-- [ ] `asset-pack lighting` accepts each cache layout (refuses unknown ones) (accepts Islands and world_5 unchanged)
-- [ ] Byte-exact check per map (T-195 method, `research/world-lighting.md`) (Islands PASS, world_5 PASS)
+- [ ] One load per mission of the original, its `.ml` written (Islands and world_5 done, attempt 1; world_4 and swamp done, attempt 2; world_3, metalworld_2, deadcolony remain)
+- [ ] `asset-pack lighting` accepts each cache layout (refuses unknown ones) (accepts Islands, world_5, world_4 and swamp unchanged)
+- [ ] Byte-exact check per map (T-195 method, `research/world-lighting.md`) (Islands PASS, world_5 PASS, world_4 PASS, swamp PASS)
 
 ## Notes / evidence
 
@@ -52,3 +52,23 @@ lumel until then). Parent: [T-223](T-223-all-missions.md); inventory: [`research
 - **T-227.** Live `WaterBlock+0x508` on world_5 is `1024.0` (see `research/player-water.md`).
 - **Left:** six maps (world_3, world_4, swamp, metalworld_2, deadcolony; `world_2` has no terrain), then the layouts of any map with interiors; copy the two webp files to
   `work/converted/data/terrains/` and wire them in the port (another task).
+
+### Attempt 2 (re-analyst, 2026-11-11): `world_4` and `swamp` (two launches, one per map)
+
+- **Method.** Attempt 1's harness (`work/t-229/run.py`, attempt-1 copy `run.py.attempt1`): per-stem click counts and spots, `water_search` extended with a list of surface heights and the words
+  `WaterBlock+0x240..0x26c` (`+0x250`, `+0x254`). No `.ml` existed for either map (both cache misses; stop `bin:0x5db077`). One launch each under `flock work/.heavy.lock flock work/.proton.lock`,
+  muted, `launch-world_4.sh`, `launch-swamp.sh`. world_4 only: one script line overriding `ShapeBase::setDamageDt` so the bot survives under lava (`player.cs:1388`, `shapeBase.cs:24`; provenance).
+  No original frames of either map existed under `work/*/` to reuse (`find work -iname '*world_4*' -o -iname '*swamp*'` finds only mission assets).
+- **Result: PASS for both.** `asset-pack lighting` (release binary, no edit) accepted both caches and its packed output equals the live terrain bitmap byte for byte (`cmp`).
+  world_4 `world_4_51a985f8.ml`, 112233 bytes, SHA-256 `6399157d3d0859062283755911181d6b7bc36d8cd84ebb4253289de6827ea507`, bitmap `3fc20ad31cd8c80fe2b06f0eed49755e906356b49360e5c7bf9884b493a341f9`
+  (`0x487ddc0`+`0x80000`); swamp `swamp_6be45340.ml`, 52268 bytes, SHA-256 `15ddea10a738948fac3d612e67450c1739fb34f4ea85f4dd784f859bbe8c7008`, bitmap
+  `fadc028ff64891b7781e2c337c8d8506668793f540ef46fc8b7bf0fa36207dc4` (`0x46ba740`+`0x80000`). Both are version 16, two chunks, PNG `IEND` ends the file (no layout difference).
+  Outputs `work/t-229/<stem>/<stem>_light.webp` (not copied to `work/converted/`; wiring is another task).
+- **Frames** (`work/t-229/<stem>/frames/`, `cameras.json`, `cameras.md`; the camera is the game's chase camera): world_4 `crater-rim` (Magma_2 crater, volcano_smoke emitter), `masked-rect` (below
+  Magma_2's surface, inside its rectangle, outside the accepted block: no tint), `under-lava` (camera z 177.56 under Magma_1's 192: red tint, the T-234 lava-filter frame, `bin:0x484854..0x484873`),
+  `bridges-lava` (ironbridge statics, lava horizon). swamp `shore-tomb` (water, tombs, lightning, fog haze), `smoke-water` (fog layer on the water), `east-island` (tomb statics, fog haze),
+  `under-fog` (underwater inside fogVolume1 `15 10 41`, camera z 35.55). The swampsmoke emitters are at z -76..-91, below the terrain, so no frame shows them.
+- **T-227 question (`+0x250`, `+0x508`).** All five live blocks read `+0x508 = 1024.0`; `squareX0`/`squareY0` equal `(position + 1024) / 8` (Magma_1 64/64, Magma_2 128/92, swamp_water 86/20),
+  so the mask setup used 1024, not 2048. Settles the `HYPOTHESIS` at `packages/sim/src/fluid_mask.rs:41-42`: **no value change**; the doc comment may drop `HYPOTHESIS` and cite
+  `docs/research/player-water.md` ("T-229 attempt 2"). Rust not edited.
+- **Provenance:** `work/t-229/provenance.md`, "Attempt 2". **Left:** `world_3`, `metalworld_2`, `deadcolony` (`world_2` has no terrain).
