@@ -18,9 +18,9 @@ _Last updated: 2026-11-11_
 
 | State   | Count |
 | ------- | ----- |
-| Open    | 36    |
+| Open    | 38    |
 | Blocked | 1     |
-| Done    | 202   |
+| Done    | 205   |
 
 ## Queued
 
@@ -82,6 +82,10 @@ _Last updated: 2026-11-11_
   world_1 and iceland byte-identical. T-227 attempt 1: fluid accept mask recovered and ported (`fluid_mask.rs`), world_4's
   `spawnpoint_9` spheres lie outside `Magma_2`'s accepted block; wiring into the live sim in progress. Owner approved one
   Proton launch per map (lightmap cache and synced frames).
+- 2026-11-11 (later): T-224, T-227, T-226, T-204 done and passed by the Opus validator (owner rule: every task ends with
+  an Opus `re-architect` check). T-244, T-225, T-242 worker-done, validators pending. Islands plays (`?map=Islands`, T-232:
+  sim, replay, lightmap, environment pass; frame check and owner review next). Filed T-240 to T-244. Paused for a KWin
+  restart. Handoff: `handoff/2026-11-11-t223-all-maps-start.md`.
 - INV-PLATFORM-007 (owner, 2026-11-09): the sim steps at its tick; everything drawn moves at the frame rate.
 - T-132 done: bloom on-minus-off +0.75 ms GPU on the RTX 3070 in Helium (unlocked clocks, owner accepted).
 - GPU timing on the real GPU uses Claude in Chrome.
