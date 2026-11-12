@@ -482,6 +482,10 @@ pub struct MapDef {
     /// and convex hulls; absent (and omitted when written) for a map without any.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub interiors: Vec<InteriorInstance>,
+    /// `fxShapeReplicator` objects in file order (schema v9, T-230): shapes the game places itself from a seed. The
+    /// sim places those with `interactions` (they collide); absent (and omitted when written) for a map without any.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub replicators: Vec<ShapeReplicator>,
 }
 
 /// The mission's `TerrainBlock` placement: the fields of the object that the `.ter` file does not hold (schema v3).
@@ -596,6 +600,75 @@ pub struct InteriorInstance {
     pub rotation: [f32; 4],
     /// Scale per axis (`mObjScale`; the mission's `scale`).
     pub scale: Vec3,
+}
+
+/// An `fxShapeReplicator`: the fields `fxShapeReplicator::CreateShapes` (`bin:0x4f9f90`) reads, as the mission writes
+/// them, plus where the object sits among the mission's colliding objects (schema v9, T-230).
+///
+/// The seed, the radii, the slope and the counts are integer fields of the original (`TypeS32`, stored as `U32` or
+/// `S32`); the scale, rotation and alignment fields are `Point3F`.
+#[derive(Clone, Debug, Deserialize, JsonSchema, PartialEq, Serialize)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "the independent flags are fields of the original replicator"
+)]
+pub struct ShapeReplicator {
+    /// Object name, when the mission names it (`rocks`).
+    pub name: Option<String>,
+    /// `shapeFile` without its `~/data/shapes/` prefix, as written (`Rocks/Rock1/rock1.dts`).
+    pub shape: String,
+    /// The replicator's position (`mObjToWorld`'s translation); placement is relative to it.
+    pub position: Vec3,
+    /// The replicator's rotation as axis and angle in degrees.
+    pub rotation: [f32; 4],
+    /// `Seed`: the `MRandomLCG` seed.
+    pub seed: i32,
+    /// `ShapeCount`.
+    pub shape_count: u32,
+    /// `ShapeRetries`: candidate positions tried per shape.
+    pub shape_retries: u32,
+    /// `InnerRadiusX` and `InnerRadiusY`.
+    pub inner_radius: [u32; 2],
+    /// `OuterRadiusX` and `OuterRadiusY`.
+    pub outer_radius: [u32; 2],
+    /// `AllowOnTerrain`.
+    pub allow_on_terrain: bool,
+    /// `AllowOnInteriors`.
+    pub allow_on_interiors: bool,
+    /// `AllowOnStatics`.
+    pub allow_on_statics: bool,
+    /// `AllowOnWater`.
+    pub allow_on_water: bool,
+    /// `AllowWaterSurface`.
+    pub allow_water_surface: bool,
+    /// `AlignToTerrain`: the rotation comes from the surface normal and no rotation is drawn.
+    pub align_to_terrain: bool,
+    /// `Interactions`: the server creates (collidable) shapes too.
+    pub interactions: bool,
+    /// `AllowedTerrainSlope` in degrees.
+    pub allowed_terrain_slope: i32,
+    /// `TerrainAlignment`: the per-axis weight of the normal when aligning.
+    pub terrain_alignment: Vec3,
+    /// `FixShapeAspect`: one scale draw for all three axes.
+    pub fix_shape_aspect: bool,
+    /// `ShapeScaleMin`.
+    pub shape_scale_min: Vec3,
+    /// `ShapeScaleMax`.
+    pub shape_scale_max: Vec3,
+    /// `ShapeRotateMin` in degrees.
+    pub shape_rotate_min: Vec3,
+    /// `ShapeRotateMax` in degrees.
+    pub shape_rotate_max: Vec3,
+    /// `OffsetZ`: added to the surface height.
+    pub offset_z: i32,
+    /// `HideReplications`: nothing is created.
+    pub hide_replications: bool,
+    /// How many `TSStatic` objects precede this one in the mission file: the server creates its shapes when the
+    /// replicator is added, so a ray meets only those (the client creates them after the whole mission is loaded).
+    pub statics_before: u32,
+    /// How many `InteriorInstance` objects precede this one in the mission file (as `statics_before`).
+    pub interiors_before: u32,
 }
 
 /// What a mission file places for the renderer and the audio: sky, sun, lens flare, water look, foliage,

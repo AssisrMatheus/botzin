@@ -235,7 +235,8 @@ fn check_interior_map(map_id: &str, terrain: &str, shipped: usize) {
             } else {
                 "shapes"
             };
-            let bytes = fs::read(root().join("work/assets/data").join(dir).join(&key)).unwrap();
+            let from = root().join("work/assets/data").join(dir);
+            let bytes = fs::read(crate::cli::original_path(&from, &key)).unwrap();
 
             (key, bytes)
         })
@@ -315,10 +316,12 @@ fn metalworld_2_derives_and_its_replays_validate() {
     check_interior_map("metalworld_2", "metalworld_2.ter", 2);
 }
 
-/// T-228 for `deadcolony`: eight scaled interiors (`bda`, `bdb`, `bdc`, `bdd`; scale 0.5 to 1) and two `TSStatic`s.
+/// T-228 for `deadcolony`: eight scaled interiors (`bda`, `bdb`, `bdc`, `bdd`; scale 0.5 to 1), two `TSStatic`s, and (T-230)
+/// the two `fxShapeReplicator`s' shapes, `rock1.dts` and `little_rocks.dts`: the server's 100 `rocks` collide, so the 4000-tick
+/// match and the validators run over them.
 #[cfg(not(target_arch = "wasm32"))]
 #[test]
 #[ignore = "reads the original DIF, DTS and TER files from work/ (git-ignored)"]
 fn deadcolony_derives_and_its_replays_validate() {
-    check_interior_map("deadcolony", "deadcolony.ter", 5);
+    check_interior_map("deadcolony", "deadcolony.ter", 7);
 }

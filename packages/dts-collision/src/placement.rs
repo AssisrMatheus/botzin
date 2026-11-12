@@ -131,6 +131,23 @@ pub fn collide_line(bounds: &[Vec3; 2], start: Vec3, end: Vec3) -> bool {
     true
 }
 
+/// The object-to-world matrix the engine builds from a mission's `position` and axis-angle `rotation` (degrees):
+/// `AngAxisF::setMatrix` ([`quat_matrix`] of `(axis * sin(a/2), cos(a/2))`), then the translation column.
+#[must_use]
+pub fn mission_matrix(position: Vec3, rotation: [f32; 4]) -> Affine {
+    let [ax, ay, az, degrees] = rotation;
+    let (sin, cos) = {
+        let half = degrees * DEG_TO_RAD * 0.5;
+        (libm::sinf(half), libm::cosf(half))
+    };
+    let mut object_to_world = quat_matrix(ax * sin, ay * sin, az * sin, cos);
+
+    for (row, value) in object_to_world.iter_mut().zip(position) {
+        row[3] = value;
+    }
+    object_to_world
+}
+
 impl StaticObject {
     /// Places `shape` at `position` with the mission's axis-angle `rotation` (degrees) and `scale`. `None` when
     /// the scale has a zero or non-finite component, or the transform is not invertible.
@@ -141,18 +158,20 @@ impl StaticObject {
         rotation: [f32; 4],
         scale: Vec3,
     ) -> Option<Self> {
+        Self::from_matrix(shape, mission_matrix(position, rotation), scale)
+    }
+
+    /// Places `shape` at the object-to-world matrix `object_to_world` (rotation rows and translation column) with
+    /// `scale`: what `setTransform` and `setScale` leave on a shape whose transform the game computed rather than
+    /// read from the mission (`fxShapeReplicator`, T-230). `None` as [`Self::new`].
+    #[must_use]
+    pub fn from_matrix(
+        shape: Arc<CollisionShape>,
+        object_to_world: Affine,
+        scale: Vec3,
+    ) -> Option<Self> {
         if scale.iter().any(|s| *s == 0.0 || !s.is_finite()) {
             return None;
-        }
-        let [ax, ay, az, degrees] = rotation;
-        let (sin, cos) = {
-            let half = degrees * DEG_TO_RAD * 0.5;
-            (libm::sinf(half), libm::cosf(half))
-        };
-        let mut object_to_world = quat_matrix(ax * sin, ay * sin, az * sin, cos);
-
-        for (row, value) in object_to_world.iter_mut().zip(position) {
-            row[3] = value;
         }
         let world_box = world_box(&shape.bounds(), &object_to_world, scale);
 
@@ -163,6 +182,18 @@ impl StaticObject {
             scale,
             world_box,
         })
+    }
+
+    /// `mObjToWorld`.
+    #[must_use]
+    pub const fn object_to_world(&self) -> &Affine {
+        &self.object_to_world
+    }
+
+    /// `mObjScale`.
+    #[must_use]
+    pub const fn scale(&self) -> Vec3 {
+        self.scale
     }
 
     /// The shape.

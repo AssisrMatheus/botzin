@@ -9,8 +9,8 @@
 //! by data and nothing here names a map.
 
 use botzin_game_schema::content::{
-    InteriorInstance, KillVolume, MapDef, MissionArea, SpawnSphere, TerrainDef, TsStatic,
-    WaterBlock,
+    InteriorInstance, KillVolume, MapDef, MissionArea, ShapeReplicator, SpawnSphere, TerrainDef,
+    TsStatic, WaterBlock,
 };
 
 use crate::Importer;
@@ -178,6 +178,7 @@ pub fn map(imp: &mut Importer<'_>, stem: &str) -> Result<MapDef, ImportError> {
         water: water(imp, &base, root)?,
         statics: statics(imp, &base, root)?,
         interiors: interiors(imp, &base, root)?,
+        replicators: replicators(imp, &base, root)?,
     })
 }
 
@@ -494,4 +495,136 @@ fn interiors(
         });
     }
     Ok(placed)
+}
+
+/// One numeric field of a replicator, recorded under `at`.
+fn replicator_number(
+    imp: &mut Importer<'_>,
+    at: &str,
+    block: &Block,
+    key: &str,
+) -> Result<Found<f64>, ImportError> {
+    let found = block.number(key)?;
+    imp.record(&format!("{at}/{key}"), &found);
+    Ok(found)
+}
+
+/// One three-number field of a replicator, recorded under `at`.
+fn replicator_vec3(
+    imp: &mut Importer<'_>,
+    at: &str,
+    block: &Block,
+    key: &str,
+) -> Result<[f32; 3], ImportError> {
+    let found = block.numbers(key, 3)?;
+    imp.record(&format!("{at}/{key}"), &found);
+    vec3(&found)
+}
+
+/// The `fxShapeReplicator` objects, in file order (T-230): the fields `CreateShapes` reads (`bin:0x4f9f90`) and the
+/// number of `TSStatic` and `InteriorInstance` objects before each in the file, because the server places its
+/// shapes when the replicator is added. Every field must be present: the importer does not guess the class's
+/// constructor defaults. Nothing is map-specific.
+fn replicators(
+    imp: &mut Importer<'_>,
+    base: &str,
+    root: &Block,
+) -> Result<Vec<ShapeReplicator>, ImportError> {
+    let mut placed = Vec::new();
+    let (mut statics_before, mut interiors_before) = (0_u32, 0_u32);
+
+    for block in root.descendants() {
+        match block.class.as_str() {
+            "TSStatic" => statics_before += 1,
+            "InteriorInstance" => interiors_before += 1,
+            "fxShapeReplicator" => {
+                let at = format!("{base}/replicators/{}", placed.len());
+                placed.push(replicator(
+                    imp,
+                    &at,
+                    block,
+                    (statics_before, interiors_before),
+                )?);
+            }
+            _ => {}
+        }
+    }
+    Ok(placed)
+}
+
+/// One `fxShapeReplicator` block; `before` counts the `TSStatic` and `InteriorInstance` blocks that precede it.
+fn replicator(
+    imp: &mut Importer<'_>,
+    at: &str,
+    block: &Block,
+    before: (u32, u32),
+) -> Result<ShapeReplicator, ImportError> {
+    if block.name.is_some() {
+        imp.record_line(&format!("{at}/name"), &block.path, block.line);
+    }
+    let file = block.text("shapeFile")?;
+    imp.record(&format!("{at}/shapeFile"), &file);
+    let shape = file
+        .value
+        .strip_prefix(SHAPES)
+        .ok_or_else(|| ImportError::BadValue {
+            path: file.path.clone(),
+            line: file.line,
+            expected: format!("shapeFile under `{SHAPES}`, not `{}`", file.value),
+        })?;
+    let position = block.numbers("position", 3)?;
+    let rotation = block.numbers("rotation", 4)?;
+    imp.record(&format!("{at}/position"), &position);
+    imp.record(&format!("{at}/rotation"), &rotation);
+    let [rx, ry, rz, angle] = <[f64; 4]>::try_from(rotation.value.as_slice())
+        .map_err(|_| ImportError::Inconsistent("rotation is not four numbers".to_owned()))?;
+    let mut number = |key: &str| replicator_number(imp, at, block, key);
+    let seed = number("Seed")?;
+    let shape_count = number("ShapeCount")?;
+    let shape_retries = number("ShapeRetries")?;
+    let inner = [number("InnerRadiusX")?, number("InnerRadiusY")?];
+    let outer = [number("OuterRadiusX")?, number("OuterRadiusY")?];
+    let slope = number("AllowedTerrainSlope")?;
+    let offset_z = number("OffsetZ")?;
+    let mut on = |key: &str| number(key).map(|found| flag(found.value));
+    let allow_on_terrain = on("AllowOnTerrain")?;
+    let allow_on_interiors = on("AllowOnInteriors")?;
+    let allow_on_statics = on("AllowOnStatics")?;
+    let allow_on_water = on("AllowOnWater")?;
+    let allow_water_surface = on("AllowWaterSurface")?;
+    let align_to_terrain = on("AlignToTerrain")?;
+    let interactions = on("Interactions")?;
+    let fix_shape_aspect = on("FixShapeAspect")?;
+    let hide_replications = on("HideReplications")?;
+    let mut vector = |key: &str| replicator_vec3(imp, at, block, key);
+
+    Ok(ShapeReplicator {
+        name: block.name.clone(),
+        shape: shape.to_owned(),
+        position: vec3(&position)?,
+        rotation: [to_f32(rx), to_f32(ry), to_f32(rz), to_f32(angle)],
+        seed: int(&seed)?,
+        shape_count: int(&shape_count)?,
+        shape_retries: int(&shape_retries)?,
+        inner_radius: [int(&inner[0])?, int(&inner[1])?],
+        outer_radius: [int(&outer[0])?, int(&outer[1])?],
+        allow_on_terrain,
+        allow_on_interiors,
+        allow_on_statics,
+        allow_on_water,
+        allow_water_surface,
+        align_to_terrain,
+        interactions,
+        allowed_terrain_slope: int(&slope)?,
+        terrain_alignment: vector("TerrainAlignment")?,
+        fix_shape_aspect,
+        shape_scale_min: vector("ShapeScaleMin")?,
+        shape_scale_max: vector("ShapeScaleMax")?,
+        shape_rotate_min: vector("ShapeRotateMin")?,
+        shape_rotate_max: vector("ShapeRotateMax")?,
+        offset_z: int(&offset_z)?,
+        hide_replications,
+        statics_before: before.0,
+        interiors_before: before.1,
+    })
 }

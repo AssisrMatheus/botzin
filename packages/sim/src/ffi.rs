@@ -110,6 +110,9 @@ struct Run {
     content: ContentPack,
     /// The static world: the terrain and the mission's statics.
     world: StaticsWorld,
+    /// The shapes every client's `fxShapeReplicator`s create ([`crate::replicator::flatten`], T-230): computed once at
+    /// the start, empty for a map without a replicator or a session without shape files.
+    replicas: Vec<f32>,
     /// The content key positions the snapshot writer needs.
     index: ContentIndex,
     /// The latest state.
@@ -163,6 +166,38 @@ fn warn(title: &str, detail: &str) {
     botzin_log::logger::warn("sim.ffi", title, &[Value::from(detail)]);
 }
 
+/// The static world of `map` over `terrain`, and the shapes every client's replicators create ([`Run::replicas`]). `shapes`
+/// is the optional blob of original DTS files ([`ShapeLibrary::from_blob`]): empty means no statics and no replicas.
+fn static_world(
+    terrain: TerrainWorld,
+    map: &botzin_game_schema::content::MapDef,
+    shapes: &[u8],
+) -> Result<(StaticsWorld, Vec<f32>), u32> {
+    if shapes.is_empty() {
+        return Ok((StaticsWorld::terrain_only(terrain), Vec::new()));
+    }
+    let library = ShapeLibrary::from_blob(shapes).map_err(|error| {
+        warn("shape files rejected", &error.to_string());
+        STATICS
+    })?;
+    let world = StaticsWorld::from_content(terrain, map, &library).map_err(|error| {
+        warn("statics rejected", &error.to_string());
+        STATICS
+    })?;
+    let replicas = crate::replicator::flatten(&crate::replicator::client_replicas(
+        map,
+        world.terrain(),
+        world
+            .statics()
+            .get(..map.statics.len())
+            .unwrap_or_else(|| world.statics()),
+        world.interiors(),
+        &library,
+    ));
+
+    Ok((world, replicas))
+}
+
 /// Builds the match from the documents; the failure is the code to report. `shapes` is the optional blob of
 /// original DTS files ([`ShapeLibrary::from_blob`]): empty means the map's statics are not collided with.
 fn build(content: &[u8], terrain: &[u8], setup: &[u8], shapes: &[u8]) -> Result<Run, u32> {
@@ -194,19 +229,7 @@ fn build(content: &[u8], terrain: &[u8], setup: &[u8], shapes: &[u8]) -> Result<
         warn("terrain does not fit the map", &error.to_string());
         TERRAIN
     })?;
-    let world = if shapes.is_empty() {
-        StaticsWorld::terrain_only(world)
-    } else {
-        let library = ShapeLibrary::from_blob(shapes).map_err(|error| {
-            warn("shape files rejected", &error.to_string());
-            STATICS
-        })?;
-
-        StaticsWorld::from_content(world, map, &library).map_err(|error| {
-            warn("statics rejected", &error.to_string());
-            STATICS
-        })?
-    };
+    let (world, replicas) = static_world(world, map, shapes)?;
     let config = MatchConfig {
         map_id: document.map_id,
         settings: document.settings,
@@ -243,6 +266,7 @@ fn build(content: &[u8], terrain: &[u8], setup: &[u8], shapes: &[u8]) -> Result<
         state,
         content: pack,
         world,
+        replicas,
         tick_buffers: TickBuffers::new(256, 256, 256),
         pending: Vec::new(),
         next_event_id: 1,
@@ -942,6 +966,12 @@ impl Session {
         self.run.as_ref().map_or(&[], |run| run.path.as_slice())
     }
 
+    /// The replicated shapes every client creates ([`crate::replicator::REPLICA_FLOATS`] floats each).
+    #[must_use]
+    pub fn replicas(&self) -> &[f32] {
+        self.run.as_ref().map_or(&[], |run| run.replicas.as_slice())
+    }
+
     /// Milliseconds per tick of the content, 0 for a failed session.
     #[must_use]
     pub fn tick_ms(&self) -> u32 {
@@ -1269,6 +1299,38 @@ pub unsafe extern "C" fn botzin_sim_trajectory_ptr(handle: *mut c_void) -> *cons
     unsafe { session(handle) }.map_or(core::ptr::null(), |found| {
         found.trajectory_samples().as_ptr()
     })
+}
+
+/// The number of floats [`botzin_sim_replicas_ptr`] points at: [`crate::replicator::REPLICA_FLOATS`] per replicated shape
+/// of the map's `fxShapeReplicator`s, as every client places them (T-230), or 0.
+///
+/// # Safety
+/// `handle` must be null or a live handle from [`botzin_sim_create`] or [`botzin_net_create`].
+#[expect(
+    unsafe_code,
+    reason = "`no_mangle` keeps the export name stable for the shell (FFI boundary)"
+)]
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn botzin_sim_replicas_len(handle: *mut c_void) -> u32 {
+    // SAFETY: forwarded from this function's contract.
+    unsafe { session(handle) }.map_or(0, |found| {
+        u32::try_from(found.replicas().len()).unwrap_or(0)
+    })
+}
+
+/// The address of the replicated shapes (per shape: the replicator's index, the 3 x 4 object-to-world matrix row by row,
+/// the scale, a zero), or null for a null handle. Valid until the session is freed.
+///
+/// # Safety
+/// `handle` must be null or a live handle from [`botzin_sim_create`] or [`botzin_net_create`].
+#[expect(
+    unsafe_code,
+    reason = "`no_mangle` keeps the export name stable for the shell (FFI boundary)"
+)]
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn botzin_sim_replicas_ptr(handle: *mut c_void) -> *const f32 {
+    // SAFETY: forwarded from this function's contract.
+    unsafe { session(handle) }.map_or(core::ptr::null(), |found| found.replicas().as_ptr())
 }
 
 /// The address of the end record the last [`botzin_sim_trajectory`] wrote (8 floats: `hit` 1 or 0, the hit point, the

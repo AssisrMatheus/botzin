@@ -46,6 +46,7 @@ mod player_sweep;
 pub mod players;
 pub mod projectile;
 pub mod render;
+pub mod replicator;
 pub mod respawn;
 pub mod rng;
 pub mod rollback;

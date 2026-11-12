@@ -912,6 +912,13 @@
           "description": "The sky disables wind (`Sky.noWind`).",
           "type": "boolean"
         },
+        "replicators": {
+          "description": "`fxShapeReplicator` objects in file order (schema v9, T-230): shapes the game places itself from a seed. The\nsim places those with `interactions` (they collide); absent (and omitted when written) for a map without any.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/ShapeReplicator"
+          }
+        },
         "skyWind": {
           "description": "The sky's wind before the server overwrites it.",
           "type": "array",
@@ -1413,6 +1420,216 @@
       },
       "additionalProperties": false,
       "required": ["killEnemy", "killedByEnemy", "teamKill", "selfKill"]
+    },
+    "ShapeReplicator": {
+      "description": "An `fxShapeReplicator`: the fields `fxShapeReplicator::CreateShapes` (`bin:0x4f9f90`) reads, as the mission writes\nthem, plus where the object sits among the mission's colliding objects (schema v9, T-230).\n\nThe seed, the radii, the slope and the counts are integer fields of the original (`TypeS32`, stored as `U32` or\n`S32`); the scale, rotation and alignment fields are `Point3F`.",
+      "type": "object",
+      "properties": {
+        "alignToTerrain": {
+          "description": "`AlignToTerrain`: the rotation comes from the surface normal and no rotation is drawn.",
+          "type": "boolean"
+        },
+        "allowOnInteriors": {
+          "description": "`AllowOnInteriors`.",
+          "type": "boolean"
+        },
+        "allowOnStatics": {
+          "description": "`AllowOnStatics`.",
+          "type": "boolean"
+        },
+        "allowOnTerrain": {
+          "description": "`AllowOnTerrain`.",
+          "type": "boolean"
+        },
+        "allowOnWater": {
+          "description": "`AllowOnWater`.",
+          "type": "boolean"
+        },
+        "allowWaterSurface": {
+          "description": "`AllowWaterSurface`.",
+          "type": "boolean"
+        },
+        "allowedTerrainSlope": {
+          "description": "`AllowedTerrainSlope` in degrees.",
+          "type": "integer",
+          "format": "int32"
+        },
+        "fixShapeAspect": {
+          "description": "`FixShapeAspect`: one scale draw for all three axes.",
+          "type": "boolean"
+        },
+        "hideReplications": {
+          "description": "`HideReplications`: nothing is created.",
+          "type": "boolean"
+        },
+        "innerRadius": {
+          "description": "`InnerRadiusX` and `InnerRadiusY`.",
+          "type": "array",
+          "items": {
+            "type": "integer",
+            "format": "uint32",
+            "minimum": 0
+          },
+          "maxItems": 2,
+          "minItems": 2
+        },
+        "interactions": {
+          "description": "`Interactions`: the server creates (collidable) shapes too.",
+          "type": "boolean"
+        },
+        "interiorsBefore": {
+          "description": "How many `InteriorInstance` objects precede this one in the mission file (as `statics_before`).",
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "name": {
+          "description": "Object name, when the mission names it (`rocks`).",
+          "type": ["string", "null"]
+        },
+        "offsetZ": {
+          "description": "`OffsetZ`: added to the surface height.",
+          "type": "integer",
+          "format": "int32"
+        },
+        "outerRadius": {
+          "description": "`OuterRadiusX` and `OuterRadiusY`.",
+          "type": "array",
+          "items": {
+            "type": "integer",
+            "format": "uint32",
+            "minimum": 0
+          },
+          "maxItems": 2,
+          "minItems": 2
+        },
+        "position": {
+          "description": "The replicator's position (`mObjToWorld`'s translation); placement is relative to it.",
+          "type": "array",
+          "items": {
+            "type": "number",
+            "format": "float"
+          },
+          "maxItems": 3,
+          "minItems": 3
+        },
+        "rotation": {
+          "description": "The replicator's rotation as axis and angle in degrees.",
+          "type": "array",
+          "items": {
+            "type": "number",
+            "format": "float"
+          },
+          "maxItems": 4,
+          "minItems": 4
+        },
+        "seed": {
+          "description": "`Seed`: the `MRandomLCG` seed.",
+          "type": "integer",
+          "format": "int32"
+        },
+        "shape": {
+          "description": "`shapeFile` without its `~/data/shapes/` prefix, as written (`Rocks/Rock1/rock1.dts`).",
+          "type": "string"
+        },
+        "shapeCount": {
+          "description": "`ShapeCount`.",
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "shapeRetries": {
+          "description": "`ShapeRetries`: candidate positions tried per shape.",
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "shapeRotateMax": {
+          "description": "`ShapeRotateMax` in degrees.",
+          "type": "array",
+          "items": {
+            "type": "number",
+            "format": "float"
+          },
+          "maxItems": 3,
+          "minItems": 3
+        },
+        "shapeRotateMin": {
+          "description": "`ShapeRotateMin` in degrees.",
+          "type": "array",
+          "items": {
+            "type": "number",
+            "format": "float"
+          },
+          "maxItems": 3,
+          "minItems": 3
+        },
+        "shapeScaleMax": {
+          "description": "`ShapeScaleMax`.",
+          "type": "array",
+          "items": {
+            "type": "number",
+            "format": "float"
+          },
+          "maxItems": 3,
+          "minItems": 3
+        },
+        "shapeScaleMin": {
+          "description": "`ShapeScaleMin`.",
+          "type": "array",
+          "items": {
+            "type": "number",
+            "format": "float"
+          },
+          "maxItems": 3,
+          "minItems": 3
+        },
+        "staticsBefore": {
+          "description": "How many `TSStatic` objects precede this one in the mission file: the server creates its shapes when the\nreplicator is added, so a ray meets only those (the client creates them after the whole mission is loaded).",
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "terrainAlignment": {
+          "description": "`TerrainAlignment`: the per-axis weight of the normal when aligning.",
+          "type": "array",
+          "items": {
+            "type": "number",
+            "format": "float"
+          },
+          "maxItems": 3,
+          "minItems": 3
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "shape",
+        "position",
+        "rotation",
+        "seed",
+        "shapeCount",
+        "shapeRetries",
+        "innerRadius",
+        "outerRadius",
+        "allowOnTerrain",
+        "allowOnInteriors",
+        "allowOnStatics",
+        "allowOnWater",
+        "allowWaterSurface",
+        "alignToTerrain",
+        "interactions",
+        "allowedTerrainSlope",
+        "terrainAlignment",
+        "fixShapeAspect",
+        "shapeScaleMin",
+        "shapeScaleMax",
+        "shapeRotateMin",
+        "shapeRotateMax",
+        "offsetZ",
+        "hideReplications",
+        "staticsBefore",
+        "interiorsBefore"
+      ]
     },
     "ShotRules": {
       "description": "Shot hand-off timing.",

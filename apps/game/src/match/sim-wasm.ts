@@ -372,6 +372,25 @@ export const loadSimWasm = async (bytes: BufferSource) => {
       return target[0] === 1;
     };
 
+    /**
+     * The shapes every client's `fxShapeReplicator`s create (T-230), as a copy: `REPLICA_FLOATS` (17) floats each, the
+     * replicator's index, the 3 x 4 object-to-world rows, the scale and a zero (`packages/sim/src/replicator.rs`). Empty for
+     * a map without replicators or a session without shape files. Called once when the scene is built.
+     */
+    const replicas = () => {
+      const length = must('botzin_sim_replicas_len', handle);
+
+      if (length === 0) {
+        return new Float32Array(0);
+      }
+
+      return new Float32Array(
+        memory.buffer,
+        must('botzin_sim_replicas_ptr', handle),
+        length
+      ).slice();
+    };
+
     /** Releases the match. The session must not be used afterwards. */
     const free = () => {
       invoke('botzin_sim_free', handle);
@@ -385,6 +404,7 @@ export const loadSimWasm = async (bytes: BufferSource) => {
       frame,
       frameBytes,
       free,
+      replicas,
       snapshot,
       tick,
       tickMs,

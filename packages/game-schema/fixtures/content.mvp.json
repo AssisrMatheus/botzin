@@ -6079,6 +6079,66 @@
       "missionType": null,
       "nameKey": "Map_DeadColony_name",
       "noWind": false,
+      "replicators": [
+        {
+          "alignToTerrain": false,
+          "allowOnInteriors": false,
+          "allowOnStatics": false,
+          "allowOnTerrain": true,
+          "allowOnWater": false,
+          "allowWaterSurface": false,
+          "allowedTerrainSlope": 10,
+          "fixShapeAspect": false,
+          "hideReplications": false,
+          "innerRadius": [0, 0],
+          "interactions": true,
+          "interiorsBefore": 0,
+          "name": "rocks",
+          "offsetZ": -1,
+          "outerRadius": [200, 200],
+          "position": [155.93, -105.183, 103.521],
+          "rotation": [1, 0, 0, 0],
+          "seed": 1376312589,
+          "shape": "Rocks/Rock1/rock1.dts",
+          "shapeCount": 100,
+          "shapeRetries": 100,
+          "shapeRotateMax": [180, 180, 180],
+          "shapeRotateMin": [0, 0, 0],
+          "shapeScaleMax": [1, 1, 1],
+          "shapeScaleMin": [0.2, 0.2, 0.2],
+          "staticsBefore": 0,
+          "terrainAlignment": [1, 1, 1]
+        },
+        {
+          "alignToTerrain": true,
+          "allowOnInteriors": false,
+          "allowOnStatics": false,
+          "allowOnTerrain": true,
+          "allowOnWater": false,
+          "allowWaterSurface": false,
+          "allowedTerrainSlope": 10,
+          "fixShapeAspect": false,
+          "hideReplications": false,
+          "innerRadius": [0, 0],
+          "interactions": false,
+          "interiorsBefore": 0,
+          "name": "LittleRocks",
+          "offsetZ": 0,
+          "outerRadius": [200, 200],
+          "position": [64.785, -93.719, 99.9063],
+          "rotation": [1, 0, 0, 0],
+          "seed": 1376312589,
+          "shape": "Rocks/Little_Rocks/little_rocks.dts",
+          "shapeCount": 70,
+          "shapeRetries": 100,
+          "shapeRotateMax": [180, 180, 180],
+          "shapeRotateMin": [0, 0, 0],
+          "shapeScaleMax": [1, 1, 1],
+          "shapeScaleMin": [1, 1, 1],
+          "staticsBefore": 0,
+          "terrainAlignment": [1, 1, 1]
+        }
+      ],
       "skyWind": [-3.28942, -5.01794, 0],
       "spawns": [
         {
@@ -8405,7 +8465,7 @@
       "minSpeed": 1
     }
   },
-  "schemaVersion": 8,
+  "schemaVersion": 9,
   "weapons": {
     "AssaultRifle": {
       "ammo": {

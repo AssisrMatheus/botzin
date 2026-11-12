@@ -104,11 +104,12 @@ pub fn shape_keys(content: &[u8], map_id: &str) -> Result<Vec<String>, DeriveErr
 }
 
 /// Every key of the shape blob for map `map_id`: the shape keys of its statics ([`shape_keys`]), then the interior
-/// keys of its `interiors` (T-228), once each in order of first use. A map without `interiors` adds none.
+/// keys of its `interiors` (T-228), then the shapes of its `replicators` (T-230), once each in order of first use. A map
+/// without `interiors` or `replicators` adds none.
 ///
 /// # Errors
 ///
-/// [`DeriveError::Content`] as [`shape_keys`], or when an interior has no `interior` key.
+/// [`DeriveError::Content`] as [`shape_keys`], or when an interior has no `interior` key or a replicator no `shape`.
 pub fn blob_keys(content: &[u8], map_id: &str) -> Result<Vec<String>, DeriveError> {
     let mut keys = shape_keys(content, map_id)?;
     let json: serde_json::Value =
@@ -124,6 +125,22 @@ pub fn blob_keys(content: &[u8], map_id: &str) -> Result<Vec<String>, DeriveErro
             .get("interior")
             .and_then(serde_json::Value::as_str)
             .ok_or_else(|| DeriveError::Content("an interior has no file".to_owned()))?;
+
+        if !keys.iter().any(|known| known == key) {
+            keys.push(key.to_owned());
+        }
+    }
+    let replicators = json
+        .get("maps")
+        .and_then(|maps| maps.get(map_id))
+        .and_then(|map| map.get("replicators"))
+        .and_then(serde_json::Value::as_array);
+
+    for entry in replicators.into_iter().flatten() {
+        let key = entry
+            .get("shape")
+            .and_then(serde_json::Value::as_str)
+            .ok_or_else(|| DeriveError::Content("a replicator has no shape".to_owned()))?;
 
         if !keys.iter().any(|known| known == key) {
             keys.push(key.to_owned());

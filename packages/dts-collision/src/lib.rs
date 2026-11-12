@@ -20,5 +20,5 @@ mod tests;
 
 pub use error::ShapeError;
 pub use math::{Affine, Vec3, inverse, mul_point, mul_vector, quat_matrix};
-pub use placement::{StaticHit, StaticObject, collide_line, world_box};
+pub use placement::{StaticHit, StaticObject, collide_line, mission_matrix, world_box};
 pub use shape::{CollisionShape, ShapeHit};

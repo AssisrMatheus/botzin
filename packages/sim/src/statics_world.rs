@@ -191,7 +191,7 @@ impl ShapeLibrary {
 pub struct StaticsWorld {
     /// The terrain object.
     terrain: TerrainWorld,
-    /// The `TSStatic` objects in mission-file order.
+    /// The `TSStatic` objects in mission-file order, then the shapes of the server's `fxShapeReplicator`s (T-230).
     statics: Vec<StaticObject>,
     /// The polygons of each static's collision mesh in world space, with the box around them, in the same order.
     faces: Vec<StaticFaces>,
@@ -268,7 +268,7 @@ impl StaticsWorld {
         map: &MapDef,
         shapes: &ShapeLibrary,
     ) -> Result<Self, StaticsError> {
-        let statics = map
+        let mut statics = map
             .statics
             .iter()
             .map(|placed| {
@@ -290,7 +290,6 @@ impl StaticsWorld {
             })
             .collect::<Result<Vec<_>, _>>()?;
 
-        let faces = build_faces(&statics);
         let interiors = map
             .interiors
             .iter()
@@ -315,6 +314,29 @@ impl StaticsWorld {
                 })
             })
             .collect::<Result<Vec<_>, _>>()?;
+
+        // The shapes the server's `fxShapeReplicator`s make when added (T-230) collide like any `TSStatic`; they follow the
+        // mission's own statics in `statics`.
+        let replicas =
+            crate::replicator::server_replicas(map, &terrain, &statics, &interiors, shapes)?;
+
+        for (fields, set) in map.replicators.iter().zip(&replicas) {
+            let Some(shape) = shapes.get(&fields.shape) else {
+                continue;
+            };
+
+            for replica in set {
+                statics.push(
+                    StaticObject::from_matrix(
+                        shape.clone(),
+                        replica.object_to_world,
+                        replica.scale,
+                    )
+                    .ok_or_else(|| StaticsError::Placement(fields.shape.clone()))?,
+                );
+            }
+        }
+        let faces = build_faces(&statics);
 
         Ok(Self {
             terrain,

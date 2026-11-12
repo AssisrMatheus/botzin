@@ -141,7 +141,7 @@ fn originals(options: &Options) -> Result<Originals, String> {
                 dir
             };
 
-            read(&from.join(&key)).map(|bytes| (key, bytes))
+            read(&original_path(from, &key)).map(|bytes| (key, bytes))
         })
         .collect::<Result<Vec<_>, _>>()?;
 
@@ -387,4 +387,30 @@ pub fn run(args: &[String], cwd: &Path, out: &mut impl Write) -> io::Result<Exit
             Ok(ExitCode::from(1))
         }
     }
+}
+
+/// The file `key` names under `dir`, matching each path component without regard to case when the exact path is absent:
+/// the original resolves resources case-insensitively (Windows), and a mission writes `Rocks/Rock1/rock1.dts` for the
+/// directory the unpacked game holds as `rocks/Rock1/rock1.dts` (T-230).
+#[must_use]
+pub fn original_path(dir: &Path, key: &str) -> PathBuf {
+    let exact = dir.join(key);
+
+    if exact.exists() {
+        return exact;
+    }
+    let mut path = dir.to_path_buf();
+
+    for part in key.split('/') {
+        let direct = path.join(part);
+        let found = fs::read_dir(&path).ok().and_then(|entries| {
+            entries
+                .filter_map(Result::ok)
+                .map(|entry| entry.file_name())
+                .find(|name| name.to_string_lossy().eq_ignore_ascii_case(part))
+        });
+
+        path = found.map_or(direct, |name| path.join(name));
+    }
+    path
 }
