@@ -1,7 +1,7 @@
 // T-130 oracle (ADR 0018 Decision 3 and Decision 7 (c)): the Classic fidelity suite. One command,
 // `pnpm --filter @botzin/game test:classic`, runs every row of the Classic fidelity table and prints one PASS, FAIL or
 // SKIP line per row plus a summary. It validates from the code and from stored original captures; it never plays a
-// match. Dev server only (the world loads from work/, INV-ORIGINALS-002). Wrap a real run in `flock work/.e2e.lock`.
+// match. Dev server only (the world loads from work/, INV-ORIGINALS-002).
 //
 //   bun run e2e/classic.ts [--bless] [--rows 1,5,6] [--browser PATH] [--evidence DIR]
 //
@@ -30,6 +30,7 @@ import type { Browser } from './browser.ts';
 
 import { createBrowser } from './browser.ts';
 import { devCache } from './dev-cache.ts';
+import { enterHarness, trackProcess } from './harness-lifecycle.ts';
 import { materialChecks } from './materials.ts';
 import { memoryStep } from './mvp.ts';
 import { jobsFromArguments, runJobs } from './pool.ts';
@@ -100,29 +101,31 @@ const startServer = async () => {
   const port = freePort();
   // T-252: the e2e config (dev toolbar off, watcher off) and a Vite cache of this server's own, as `run.ts`.
   const cache = devCache(port);
-  const child = Bun.spawn(
-    [
-      'bun',
-      'run',
-      'dev',
-      '--host',
-      '127.0.0.1',
-      '--ignore-lock',
-      '--port',
-      String(port),
-      '--config',
-      'e2e/astro.e2e.config.mjs'
-    ],
-    {
-      cwd: APP,
-      env: {
-        ...process.env,
-        ...cache.env,
-        ASTRO_TELEMETRY_DISABLED: '1'
-      },
-      stderr: 'pipe',
-      stdout: 'pipe'
-    }
+  const child = trackProcess(
+    Bun.spawn(
+      [
+        'bun',
+        'run',
+        'dev',
+        '--host',
+        '127.0.0.1',
+        '--ignore-lock',
+        '--port',
+        String(port),
+        '--config',
+        'e2e/astro.e2e.config.mjs'
+      ],
+      {
+        cwd: APP,
+        env: {
+          ...process.env,
+          ...cache.env,
+          ASTRO_TELEMETRY_DISABLED: '1'
+        },
+        stderr: 'pipe',
+        stdout: 'pipe'
+      }
+    )
   );
   const url = `http://127.0.0.1:${String(port)}/`;
   const deadline = Date.now() + BOOT_TIMEOUT_MS;
@@ -981,6 +984,8 @@ const main = async () => {
 
   return count('FAIL') > 0 ? 1 : 0;
 };
+
+await enterHarness('classic', 3600);
 
 const code = await main();
 

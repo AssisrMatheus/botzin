@@ -96,7 +96,9 @@ Full page: [`docs/architecture/tooling.md`](docs/architecture/tooling.md).
 
 These rules replace the heavy lock, the e2e lock, the `pgrep` wait and the `MemAvailable` check. Do not use those any
 more. They are host rules for agents on this Linux machine. Repo scripts never call `systemd-run`
-(INV-PLATFORM-005); on Windows or macOS, run the command directly.
+(INV-PLATFORM-005), with one owner exception (2026-11-12, T-281): the browser harnesses under `apps/game/e2e/` relaunch
+themselves into `botzin.slice` on Linux (`harness-lifecycle.ts`), skipped on Windows and macOS, inside the slice already,
+or when `systemd-run --user` or the slice is missing.
 
 **Memory: one shared slice, no lock.**
 
@@ -109,8 +111,11 @@ more. They are host rules for agents on this Linux machine. Repo scripts never c
 - A job that ends by SIGKILL (exit 137) while the slice's `memory.events` `oom_kill` count went up was killed for
   memory: its result is invalid, never a FAIL. Run it again.
 - When a job ends, `systemctl --user stop bz-<task>-<what>.scope` (no error if it is already gone) removes the dev
-  servers and browsers it left behind, and nobody else's. A script that starts a server, relay or browser still stops
-  it itself.
+  servers and browsers it left behind, and nobody else's. A browser harness (`e2e/run.ts`, `classic.ts`, `presets.ts`,
+  `waiting-camera.ts`, `readback.ts`, `perf.ts`) already enforces this itself (T-281): it lands in the slice when
+  launched bare, is always muted, stops its server and browser sessions on every exit path, ends at a hard timeout
+  (`--timeout <seconds>`, exit 124 and a `TIMED OUT` summary line) and sweeps orphans of crashed runs at start. Wrap
+  it in a named scope only when you want the scope's own `RuntimeMaxSec`.
 - cargo: `CARGO_BUILD_JOBS=4`, the repository's shared target directory (never a fresh `CARGO_TARGET_DIR`), no
   `--release` unless the check needs it. Parallel cargo commands queue on cargo's own build-directory lock.
 - Up to four agents at once, validators included.

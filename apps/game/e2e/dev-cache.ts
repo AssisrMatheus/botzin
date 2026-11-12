@@ -8,6 +8,8 @@ import { cpSync, existsSync, readFileSync, renameSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
+import { track } from './harness-lifecycle.ts';
+
 const MODULES = fileURLToPath(new URL('../node_modules/', import.meta.url));
 const TEMPLATE = join(MODULES, '.vite-e2e');
 const METADATA = join('deps', '_metadata.json');
@@ -34,6 +36,11 @@ export const devCache = (port: number | undefined) => {
   if (existsSync(TEMPLATE)) {
     cpSync(TEMPLATE, dir, { recursive: true });
   }
+
+  // T-281: a harness that dies before `remove` leaves no directory behind (the template is not promoted on that path).
+  track(() => {
+    rmSync(dir, { force: true, recursive: true });
+  });
 
   return {
     dir,

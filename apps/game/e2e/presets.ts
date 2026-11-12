@@ -1,6 +1,6 @@
 // T-132 oracle, ADR 0018 Decision 7 (e) items (2), (3) and (4): the Classic -> Modern -> Classic preset switch through
 // console commands only (`window.botzin.match.preset(id)`, `window.botzin.resources()`; INV-LEVERS-002). Dev server only
-// (the world loads from work/, INV-ORIGINALS-002). Wrap a real run in the heavy and e2e locks.
+// (the world loads from work/, INV-ORIGINALS-002).
 //
 //   bun run e2e/presets.ts [--browser PATH] [--shot DIR]
 //
@@ -16,6 +16,7 @@ import { fileURLToPath } from 'node:url';
 import type { Browser } from './browser.ts';
 
 import { createBrowser } from './browser.ts';
+import { enterHarness, trackProcess } from './harness-lifecycle.ts';
 
 const APP = fileURLToPath(new URL('../', import.meta.url));
 const ROOT = fileURLToPath(new URL('../../../', import.meta.url));
@@ -65,23 +66,25 @@ const freePort = () => {
 /** Starts `astro dev` on a free port and waits until it answers. */
 const startServer = async () => {
   const port = freePort();
-  const child = Bun.spawn(
-    [
-      'bun',
-      'run',
-      'dev',
-      '--host',
-      '127.0.0.1',
-      '--ignore-lock',
-      '--port',
-      String(port)
-    ],
-    {
-      cwd: APP,
-      env: { ...process.env, ASTRO_TELEMETRY_DISABLED: '1' },
-      stderr: 'pipe',
-      stdout: 'pipe'
-    }
+  const child = trackProcess(
+    Bun.spawn(
+      [
+        'bun',
+        'run',
+        'dev',
+        '--host',
+        '127.0.0.1',
+        '--ignore-lock',
+        '--port',
+        String(port)
+      ],
+      {
+        cwd: APP,
+        env: { ...process.env, ASTRO_TELEMETRY_DISABLED: '1' },
+        stderr: 'pipe',
+        stdout: 'pipe'
+      }
+    )
   );
   const url = `http://127.0.0.1:${String(port)}/`;
   const deadline = Date.now() + BOOT_TIMEOUT_MS;
@@ -352,5 +355,7 @@ const main = async () => {
 
   return results.every((result) => result.ok) ? 0 : 1;
 };
+
+await enterHarness('presets', 900);
 
 process.exit(await main());

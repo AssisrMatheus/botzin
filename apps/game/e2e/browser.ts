@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 
+import { trackSession } from './harness-lifecycle.ts';
 import { recordCommand } from './timing.ts';
 
 /**
@@ -63,6 +64,9 @@ export const createBrowser = ({
       : [];
 
   let launched = false;
+
+  // T-281: the session is closed on every exit path of the harness, even when the check never reaches its own close.
+  trackSession(session);
 
   /** Runs one CLI command and returns its output; a non-zero exit throws with both streams. */
   const run = async (args: string[]) => {

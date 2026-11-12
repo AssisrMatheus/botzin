@@ -54,6 +54,7 @@ import { cameraChecks, cameraProductionChecks } from './camera.ts';
 import { devCache } from './dev-cache.ts';
 import { aidPlacementChecks, difficultyChecks } from './difficulty.ts';
 import { effectsChecks } from './effects.ts';
+import { enterHarness, trackProcess } from './harness-lifecycle.ts';
 import {
   inspectorChecks,
   inspectorDefaultChecks,
@@ -200,35 +201,37 @@ const startServer = async (
   const port = freePort();
   // T-252: a dev server has a Vite cache of its own, so a parallel run cannot reload its pages.
   const cache = devCache(port);
-  const child = Bun.spawn(
-    [
-      'bun',
-      'run',
-      mode,
-      '--host',
-      '127.0.0.1',
-      '--ignore-lock',
-      '--port',
-      String(port),
-      ...(mode === 'dev' ? ['--config', 'e2e/astro.e2e.config.mjs'] : [])
-    ],
-    {
-      cwd: APP,
-      env: {
-        ...process.env,
-        ...networkEnv,
-        ASTRO_TELEMETRY_DISABLED: '1',
-        ...(mode === 'dev' ? cache.env : {}),
-        ...(relayUrl === undefined
-          ? {}
-          : {
-              PUBLIC_BOTZIN_RELAY_ALLOWLIST: '',
-              PUBLIC_BOTZIN_RELAY_URL: relayUrl
-            })
-      },
-      stderr: 'pipe',
-      stdout: 'pipe'
-    }
+  const child = trackProcess(
+    Bun.spawn(
+      [
+        'bun',
+        'run',
+        mode,
+        '--host',
+        '127.0.0.1',
+        '--ignore-lock',
+        '--port',
+        String(port),
+        ...(mode === 'dev' ? ['--config', 'e2e/astro.e2e.config.mjs'] : [])
+      ],
+      {
+        cwd: APP,
+        env: {
+          ...process.env,
+          ...networkEnv,
+          ASTRO_TELEMETRY_DISABLED: '1',
+          ...(mode === 'dev' ? cache.env : {}),
+          ...(relayUrl === undefined
+            ? {}
+            : {
+                PUBLIC_BOTZIN_RELAY_ALLOWLIST: '',
+                PUBLIC_BOTZIN_RELAY_URL: relayUrl
+              })
+        },
+        stderr: 'pipe',
+        stdout: 'pipe'
+      }
+    )
   );
   const url = `http://127.0.0.1:${String(port)}/`;
   const deadline = Date.now() + BOOT_TIMEOUT_MS;
@@ -1523,6 +1526,8 @@ const main = async () => {
     )
   };
 };
+
+await enterHarness('e2e', 3600);
 
 const { lines, ok } = await main();
 

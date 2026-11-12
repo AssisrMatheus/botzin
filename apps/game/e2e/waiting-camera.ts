@@ -18,6 +18,7 @@ import { fileURLToPath } from 'node:url';
 import type { Browser } from './browser.ts';
 
 import { createBrowser } from './browser.ts';
+import { enterHarness, trackProcess } from './harness-lifecycle.ts';
 
 const APP = fileURLToPath(new URL('../', import.meta.url));
 const BOOT_TIMEOUT_MS = 90_000;
@@ -85,32 +86,34 @@ const freePort = () => {
 /** Starts `astro dev` on a free port, with the relay as the only transport. */
 const startDev = async (relayUrl: string) => {
   const port = freePort();
-  const child = Bun.spawn(
-    [
-      'bun',
-      'run',
-      'dev',
-      '--host',
-      '127.0.0.1',
-      '--ignore-lock',
-      '--port',
-      String(port),
-      '--config',
-      'e2e/astro.e2e.config.mjs'
-    ],
-    {
-      cwd: APP,
-      env: {
-        ...process.env,
-        ASTRO_TELEMETRY_DISABLED: '1',
-        PUBLIC_BOTZIN_ICE_MODE: '',
-        PUBLIC_BOTZIN_RELAY_ALLOWLIST: '',
-        PUBLIC_BOTZIN_RELAY_URL: relayUrl,
-        PUBLIC_BOTZIN_TURN_SERVERS: ''
-      },
-      stderr: 'pipe',
-      stdout: 'pipe'
-    }
+  const child = trackProcess(
+    Bun.spawn(
+      [
+        'bun',
+        'run',
+        'dev',
+        '--host',
+        '127.0.0.1',
+        '--ignore-lock',
+        '--port',
+        String(port),
+        '--config',
+        'e2e/astro.e2e.config.mjs'
+      ],
+      {
+        cwd: APP,
+        env: {
+          ...process.env,
+          ASTRO_TELEMETRY_DISABLED: '1',
+          PUBLIC_BOTZIN_ICE_MODE: '',
+          PUBLIC_BOTZIN_RELAY_ALLOWLIST: '',
+          PUBLIC_BOTZIN_RELAY_URL: relayUrl,
+          PUBLIC_BOTZIN_TURN_SERVERS: ''
+        },
+        stderr: 'pipe',
+        stdout: 'pipe'
+      }
+    )
   );
   const url = `http://127.0.0.1:${String(port)}/`;
   const deadline = Date.now() + BOOT_TIMEOUT_MS;
@@ -390,6 +393,7 @@ export const waitingCameraChecks = async (
 };
 
 if (import.meta.main) {
+  await enterHarness('waiting-camera', 900);
   const relay = await startRelay();
   const server = await startDev(relay.url);
   const executablePath = arg('browser') ?? process.env.BOTZIN_CHROMIUM;

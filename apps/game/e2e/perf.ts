@@ -1,11 +1,14 @@
 // T-078: Chrome mid-tier CPU throttle and a landscape mobile viewport; see shell.md for limitations.
 import { createBrowser } from './browser.ts';
+import { enterHarness, trackProcess } from './harness-lifecycle.ts';
 import { collectClocks } from './perf-clocks.ts';
 import {
   TEXTURE_UPLOAD_PROBE,
   type TextureUpload,
   textureUploadBytes
 } from './texture-bytes.ts';
+
+await enterHarness('perf', 900);
 
 const native = process.argv.includes('--native');
 const realDisplay = process.argv.includes('--real-display');
@@ -29,21 +32,24 @@ const { port } = reservation;
 void reservation.stop(true);
 const base = `http://127.0.0.1:${String(port)}/`;
 const page = `${base}?match&debug`;
-const server = Bun.spawn(
-  [
-    'bun',
-    'run',
-    'dev',
-    '--host',
-    '127.0.0.1',
-    '--port',
-    String(port),
-    '--ignore-lock'
-  ],
-  {
-    stderr: 'ignore',
-    stdout: 'ignore'
-  }
+const server = trackProcess(
+  Bun.spawn(
+    [
+      'bun',
+      'run',
+      'dev',
+      '--host',
+      '127.0.0.1',
+      '--port',
+      String(port),
+      '--ignore-lock'
+    ],
+    {
+      env: process.env,
+      stderr: 'ignore',
+      stdout: 'ignore'
+    }
+  )
 );
 
 let clocks: ReturnType<typeof collectClocks> | undefined;

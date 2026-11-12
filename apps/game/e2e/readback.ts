@@ -10,6 +10,7 @@ import { mkdir } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 
 import { createBrowser } from './browser.ts';
+import { enterHarness, trackProcess } from './harness-lifecycle.ts';
 
 const APP = fileURLToPath(new URL('../', import.meta.url));
 const OUT = fileURLToPath(new URL('../../../work/t-091/', import.meta.url));
@@ -45,23 +46,25 @@ const freePort = () => {
 /** Starts `astro dev` on a free port and waits until it answers. */
 const startServer = async () => {
   const port = freePort();
-  const child = Bun.spawn(
-    [
-      'bun',
-      'run',
-      'dev',
-      '--host',
-      '127.0.0.1',
-      '--ignore-lock',
-      '--port',
-      String(port)
-    ],
-    {
-      cwd: APP,
-      env: { ...process.env, ASTRO_TELEMETRY_DISABLED: '1' },
-      stderr: 'pipe',
-      stdout: 'pipe'
-    }
+  const child = trackProcess(
+    Bun.spawn(
+      [
+        'bun',
+        'run',
+        'dev',
+        '--host',
+        '127.0.0.1',
+        '--ignore-lock',
+        '--port',
+        String(port)
+      ],
+      {
+        cwd: APP,
+        env: { ...process.env, ASTRO_TELEMETRY_DISABLED: '1' },
+        stderr: 'pipe',
+        stdout: 'pipe'
+      }
+    )
   );
   const url = `http://127.0.0.1:${String(port)}/`;
   const deadline = Date.now() + BOOT_TIMEOUT_MS;
@@ -284,6 +287,8 @@ const compare = async (a: string, b: string) => {
 
   return report.verdict === 'PASS';
 };
+
+await enterHarness('readback', 600);
 
 const [command, first, second] = process.argv.slice(2);
 /** The view of `save` and `determinism`: the third argument, or the shot. */
