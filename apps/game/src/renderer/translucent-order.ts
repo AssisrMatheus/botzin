@@ -69,6 +69,10 @@ export const buildTranslucentTree = (planes: readonly WaterPlane[]) => {
 /** The tree of a map's water. */
 export type TranslucentTree = ReturnType<typeof buildTranslucentTree>;
 
+/** The number of images in a subtree; at module scope so that `watersBefore` makes no closure per call (T-249). */
+const count = (node: Node | undefined): number =>
+  node === undefined ? 0 : 1 + count(node.back) + count(node.front);
+
 /**
  * How many water images are drawn before the point image at `pointZ` when the eye is at `eyeZ`: the nodes the point is
  * behind or in front of, in `renderNode`'s order. `size` is the number of planes the tree holds.
@@ -79,9 +83,6 @@ export const watersBefore = (
   eyeZ: number,
   pointZ: number
 ) => {
-  /** The number of images in a subtree. */
-  const count = (node: Node | undefined): number =>
-    node === undefined ? 0 : 1 + count(node.back) + count(node.front);
   let before = 0;
   let node = tree;
 
