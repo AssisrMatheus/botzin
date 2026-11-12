@@ -475,3 +475,12 @@ the material). The tests re-read every mission's blocks from the content fixture
   of the original settles which is right.
 
 - **Sun flare blend domain (T-217).** The sky is white around a low sun because the flare quad is added to the encoded bytes: `fxSunLight::renderObject` `bin:0x5004e0`, mode 0 `glBlendFunc(GL_SRC_ALPHA, GL_ONE)` at `bin:0x50068a..0x500691`, into the 8-bit sRGB-encoded framebuffer. In linear light the same term (21 bytes on a G 227 sky) moves the pixel by one byte instead of 21. The port's flare now reads the frame, adds `texel * colour`, clamps at 1 and decodes (`sun-flare.ts`, lever `sunFlare.encodedBlend`); iceland cells 42-43 and Islands `west-water` cell 27 pass. Open `HYPOTHESIS`: the port's flare is about 1.6 times the original's at the sampled pixels, the animated brightness phase.
+
+### Lava is fogged like water (T-260, 2026-11-12)
+
+`fluid::Render` (`bin:0x607e20`) has no liquid-type branch. Lava blocks (`UseDepthMask 0`) take the single-texture path (`bin:0x608ee7..0x6092a0`), whose last
+phase is the stock fog phase: `glBlendFunc(0x302, 0x303)`, vertex colour array at `vertices + 0x34` (fog colour, alpha = `getHazeAndFog`), drawn when `m_ShowFog`
+(`+0x238`) is set; `fluid::fluid` (`bin:0x6097c0`, `MOV [ESI+0x238], EBX` at `0x6098c7`, `EBX = 1`) sets it. So a lava vertex past the visible distance is exactly
+the fog colour (world_4: `(166,86,0)`). The world_4 frames' brighter horizon is not distant lava: the checked pixels are above the horizon or past the lava
+block's edge, and the original is at or above the fog colour in 99.8 % of the port's flat fog pixels (additive emitter light, `HYPOTHESIS`; T-261). Test:
+`apps/game/src/renderer/water-lava-fog.test.ts`; numbers in `docs/tasks/open/T-260-lava-distance-fog.md`.
