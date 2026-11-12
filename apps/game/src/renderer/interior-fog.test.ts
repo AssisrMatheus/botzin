@@ -2,11 +2,16 @@
 // coordinates read it as `bin:0x579220` does. Values are worked by hand from the code's formulas (metalworld_2's sky:
 // `visibleDistance` 1200, `fogDistance` 1000, volumes `100 0 20`, `200 20 40`, `100 40 60`).
 import { describe, expect, test } from 'bun:test';
+import { BoxGeometry, Mesh, Object3D } from 'three/webgpu';
 
 import {
   buildFogTexels,
   FOG_TEXTURE_SIZE,
-  terrainHeightRange
+  HAZE_LIVE_THRESHOLD,
+  hazeIsLive,
+  interiorBox,
+  terrainHeightRange,
+  vertexHaze
 } from './interior-fog.ts';
 import { createWorldFogModel } from './world-fog.ts';
 
@@ -76,5 +81,89 @@ describe('terrainHeightRange', () => {
       heightOffset: 1,
       heightRange: 5
     });
+  });
+});
+
+describe('interiorBox (T-287)', () => {
+  test('is the box in the root frame, whatever sits above the root or turns it', () => {
+    // A cube spanning x 1..3, y 0..2, z 4..6 in the root's frame, under a root turned half a turn about Y (as
+    // `match-interiors.ts` does) inside a holder at (100, 0, 0) with scale 0.5: `Box3.setFromObject` would give x 98.5..99.5.
+    const holder = new Object3D();
+    const root = new Object3D();
+    const mesh = new Mesh(new BoxGeometry(2, 2, 2));
+
+    mesh.position.set(2, 1, 5);
+    root.rotation.y = Math.PI;
+    root.add(mesh);
+    holder.position.set(100, 0, 0);
+    holder.scale.setScalar(0.5);
+    holder.add(root);
+
+    const box = interiorBox(root);
+
+    expect(box.min.toArray().map((v) => Math.round(v * 1e4) / 1e4)).toEqual([
+      1, 0, 4
+    ]);
+    expect(box.max.toArray().map((v) => Math.round(v * 1e4) / 1e4)).toEqual([
+      3, 2, 6
+    ]);
+  });
+});
+
+describe('vertexHaze (T-287)', () => {
+  // Read from the running original at deadcolony's bda-spawn (`work/t-287/original/run/probe.json`, `points0.bin`): the bda instance
+  // (scale 0.5, position z 130.175) with the camera inside its box, `rPoint` (-33.49917, 5.475494, 26.5738), `osCamVector`
+  // (-0.997495, 0.0707372, 0), camera z 143.4619, `osZVec` (0, 0, 0.5); `bin:0x579220` wrote these `w` into the points. Sky: visible 800,
+  // fog distance 55, one volume `700 0 700` at percentage 1 (`deadcolony.mis`, T-238).
+  const model = createWorldFogModel({
+    fogColor: [0.43, 0.43, 0.35] as const,
+    fogDistance: 55,
+    fogVolumes: [
+      { maxHeight: 700, minHeight: 0, percentage: 1, visibleDistance: 700 }
+    ],
+    visibleDistance: 800
+  });
+  const n = [-0.9974949955940247, 0.07073719799518585, 0] as const;
+  const closest = [
+    -33.499168395996094, 5.475494384765625, 26.57379150390625
+  ] as const;
+  const inputs = {
+    boxDistance: 0,
+    cameraZ: 143.4619,
+    normalOverScale: [n[0] / 0.5, n[1] / 0.5, n[2] / 0.5] as const,
+    offset: -(n[0] * closest[0] + n[1] * closest[1] + n[2] * closest[2])
+  };
+  /**
+   *
+   */
+  /** The haze of a vertex at `(x, y, z)` in the interior's own frame, its world height from the instance placement. */
+  const atPoint = (x: number, y: number, z: number) =>
+    vertexHaze(model, [x, y, z], z * 0.5 + 130.175, inputs);
+
+  test.each([
+    [-39.5, 24, -4.5, 0.06959117949008942],
+    [-46.5, 24, 1.75, 0.10874588042497635],
+    [-46.75, 24, 1.5, 0.1107836663722992],
+    [-39.75, 24, 1.75, 0.06984809041023254]
+  ])(
+    'point (%f, %f, %f) has the haze the original stored (%f)',
+    (x, y, z, w) => {
+      expect(atPoint(x, y, z)).toBeCloseTo(w, 3);
+    }
+  );
+});
+
+describe('hazeIsLive (T-287)', () => {
+  // `Interior::setupActivePolyList` (`interior.cc:1118`): `if (maxFog < 1.0/255.0f)` skips the fog; `bin:0x728100` holds the
+  // double 1/255 (bytes `10 10 10 10 10 10 70 3f`, `work/bin/botzin.patch.exe` file offset 0x327500).
+  test('the threshold is 1/255', () => {
+    expect(HAZE_LIVE_THRESHOLD).toBe(1 / 255);
+  });
+
+  test('a corner exactly at the threshold keeps the pass; below it, and zero, skip it', () => {
+    expect(hazeIsLive(1 / 255)).toBe(true);
+    expect(hazeIsLive(0.5)).toBe(true);
+    expect(hazeIsLive(0.0039)).toBe(false);
+    expect(hazeIsLive(0)).toBe(false);
   });
 });

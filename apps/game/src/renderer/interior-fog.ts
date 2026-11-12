@@ -18,6 +18,7 @@
 // vector. The pass is drawn only when some corner of the box has a haze above `bin:0x728100` (`DAT_009495ff`).
 import { HEIGHT_SCALE } from '@botzin/terrain-view/terrain-mesh';
 import {
+  cameraPosition,
   clamp,
   float,
   positionLocal,
@@ -29,10 +30,12 @@ import {
 } from 'three/tsl';
 import {
   Box3,
+  type BufferGeometry,
   ClampToEdgeWrapping,
   DataTexture,
   LinearFilter,
   Matrix4,
+  Mesh,
   type Node,
   type Object3D,
   RedFormat,
@@ -41,6 +44,8 @@ import {
 } from 'three/webgpu';
 
 import type { FogModel } from './world-fog.ts';
+
+import { DEBUG_BUILD } from '../debug/debug-build.ts';
 
 /** The fog texture's side (`new GBitmap(64, 64)`, `sceneGraph.cc:223`). */
 export const FOG_TEXTURE_SIZE = 64;
@@ -111,15 +116,48 @@ export const buildFogTexels = (
   }
 };
 
-/** One placed interior's fog inputs: shared by the materials of the instance, updated once per render. */
-export const createInteriorFog = (
+/**
+ * Which of the original's two interior fog renderers the haze follows (`bin:0x576350`: the fog-coordinate renderer
+ * `bin:0x599660` when the driver has the extension, else the texture renderer `bin:0x598aa0`). A read of the running
+ * original (T-287, `work/t-287/original/run/probe.json`, `points0.bin`) shows `bin:0x579220` writing the per-vertex haze
+ * `getHazeAndFog(|p . n / scale - n . closest| + boxDistance, z - cameraZ)` into the points' `w` (0.0696 at 48.4 m, 0.1087 at
+ * 62.4 m for deadcolony's bda), so the fog-coordinate path is the one the frames show: `'fogCoord'` (the default).
+ */
+export type InteriorFogPath = 'fogCoord' | 'texture';
+
+/** What `bin:0x579220` reads for one vertex of the fog-coordinate branch. */
+export type VertexHazeInputs = {
+  /** The box distance, `distOffset` (0 with the camera inside the box). */
+  readonly boxDistance: number;
+  /** The camera's height (Torque Z). */
+  readonly cameraZ: number;
+  /** The plane normal over the scale, `n / scale` (the plane the distance is measured to). */
+  readonly normalOverScale: readonly [number, number, number];
+  /** The plane's offset, `-n . closest`. */
+  readonly offset: number;
+};
+
+/**
+ * The haze `bin:0x579220` stores in a vertex's `w` on the fog-coordinate path: `getHazeAndFog(|p . n / scale + d| + boxDistance,
+ * (p . osZVec + worldZ) - cameraZ)`, with the point in the interior's own frame and its world height `worldZ`.
+ */
+export const vertexHaze = (
   fog: FogModel,
-  root: Object3D,
-  box: Box3,
-  terrain: { readonly heightOffset: number; readonly heightRange: number }
+  point: readonly [number, number, number],
+  worldHeight: number,
+  inputs: VertexHazeInputs
 ) => {
-  const bytes = new Uint8Array(FOG_TEXTURE_SIZE * FOG_TEXTURE_SIZE);
-  const fogTexture = new DataTexture(
+  const [nx, ny, nz] = inputs.normalOverScale;
+  const distance =
+    Math.abs(point[0] * nx + point[1] * ny + point[2] * nz + inputs.offset) +
+    inputs.boxDistance;
+
+  return fog.hazeAt(inputs.cameraZ, distance, worldHeight - inputs.cameraZ);
+};
+
+/** The 64 x 64 one-byte fog texture over `bytes` (texture path only). */
+const createFogTexture = (bytes: Uint8Array) => {
+  const texture = new DataTexture(
     bytes,
     FOG_TEXTURE_SIZE,
     FOG_TEXTURE_SIZE,
@@ -127,12 +165,75 @@ export const createInteriorFog = (
     UnsignedByteType
   );
 
-  fogTexture.magFilter = LinearFilter;
-  fogTexture.minFilter = LinearFilter;
-  fogTexture.wrapS = ClampToEdgeWrapping;
-  fogTexture.wrapT = ClampToEdgeWrapping;
-  fogTexture.generateMipmaps = false;
-  fogTexture.needsUpdate = true;
+  texture.magFilter = LinearFilter;
+  texture.minFilter = LinearFilter;
+  texture.wrapS = ClampToEdgeWrapping;
+  texture.wrapT = ClampToEdgeWrapping;
+  texture.generateMipmaps = false;
+  texture.needsUpdate = true;
+
+  return texture;
+};
+
+/** `1.0 / 255.0f` of `Interior::setupActivePolyList` (`interior.cc:1118`; the double at `bin:0x728100`, 0.00392156862745098). */
+export const HAZE_LIVE_THRESHOLD = 1 / 255;
+
+/**
+ * Whether the fog pass runs: the original skips it (`sgFogActive = false`) when the largest corner haze is below
+ * `1 / 255` (`if (maxFog < 1.0/255.0f)`), so a corner exactly at the threshold keeps it.
+ */
+export const hazeIsLive = (corner: number) => corner >= HAZE_LIVE_THRESHOLD;
+
+/** One interior's dev readout (the uniform values after the last render update). */
+export type InteriorFogReadout = () => {
+  readonly boxDistance: number;
+  readonly live: number;
+  readonly normalOverScale: number[];
+  readonly offset: number;
+  readonly rootWorld: number[];
+  /** Shows or hides the interior's whole holder (to find which instance draws a surface). */
+  readonly show: (visible: boolean) => void;
+};
+
+const readouts = new Set<InteriorFogReadout>();
+
+/**
+ * Dev and debug builds only (INV-LEVERS-002, callers gate on `DEBUG_BUILD`): registers an interior's readout; read them all
+ * with `window.__interiorFog()` and show or hide one holder with `window.__interiorFogShow(index, visible)`. Returns the unregister function.
+ */
+const registerInteriorFogReadout = (read: InteriorFogReadout) => {
+  readouts.add(read);
+
+  const hook = globalThis as {
+    __interiorFog?: () => unknown[];
+    __interiorFogShow?: (index: number, visible: boolean) => void;
+  };
+
+  /** Every interior's readout, in registration order. */
+  hook.__interiorFog = () => [...readouts].map((one) => one());
+  /** Shows or hides the holder of the interior at `index`. */
+  hook.__interiorFogShow = (index, visible) => {
+    [...readouts][index]?.().show(visible);
+  };
+
+  return () => {
+    readouts.delete(read);
+  };
+};
+
+/** One placed interior's fog inputs: shared by the materials of the instance, updated once per render. */
+export const createInteriorFog = (
+  fog: FogModel,
+  root: Object3D,
+  box: Box3,
+  terrain: { readonly heightOffset: number; readonly heightRange: number },
+  path: InteriorFogPath = 'fogCoord'
+) => {
+  // The fog texture exists only on the texture path: the fog-coordinate path never samples it (T-287).
+  const bytes = new Uint8Array(
+    path === 'texture' ? FOG_TEXTURE_SIZE * FOG_TEXTURE_SIZE : 0
+  );
+  const fogTexture = path === 'texture' ? createFogTexture(bytes) : undefined;
 
   const normalOverScale = uniform(new Vector3(0, 0, 1));
   const offset = uniform(0);
@@ -203,20 +304,43 @@ export const createInteriorFog = (
     let any = false;
 
     for (let index = 0; index < 8 && !any; index += 1) {
-      any = cornerHaze(index, cameraY) > 0;
+      any = hazeIsLive(cornerHaze(index, cameraY));
     }
 
     live.value = any ? 1 : 0;
 
-    if (cameraY !== builtAt) {
+    if (path === 'texture' && cameraY !== builtAt) {
       builtAt = cameraY;
       buildFogTexels(bytes, fog, { cameraZ: cameraY, ...terrain });
-      fogTexture.needsUpdate = true;
+
+      if (fogTexture !== undefined) {
+        fogTexture.needsUpdate = true;
+      }
     }
   });
 
   /** The interpolated `(u, v)` of a vertex and the haze the fog texture gives at them, per fragment. */
   const hazeNode = (): Node<'float'> => {
+    if (path === 'fogCoord') {
+      // `bin:0x579220` (fog-coordinate branch, `0x5798e8..`): `|p . n' + d| + boxDistance` with the plane's `d`, and the height
+      // difference `(p . osZVec + worldZ) - cameraZ` (the point's world height minus the camera's); one haze per vertex, which
+      // `GL_FOG` on the fog coordinate (`bin:0x597a30`) interpolates across the polygon.
+      const distance = positionLocal
+        .dot(normalOverScale)
+        .add(offset)
+        .abs()
+        .add(boxDistance);
+      const height = positionWorld.y.sub(cameraPosition.y);
+
+      return clamp(vertexStage(fog.hazeAndFog(distance, height)), 0, 1).mul(
+        live
+      );
+    }
+
+    if (fogTexture === undefined) {
+      throw new Error('the texture path holds a fog texture');
+    }
+
     const depth = positionLocal
       .dot(normalOverScale)
       .add(offset)
@@ -232,15 +356,63 @@ export const createInteriorFog = (
 
   /** Frees the fog texture. */
   const dispose = () => {
-    fogTexture.dispose();
+    fogTexture?.dispose();
+    unregister?.();
   };
+
+  /** Dev-only: the values the uniforms hold after the last render update (T-287 readout). */
+  const readout = () => ({
+    boxDistance: boxDistance.value,
+    live: live.value,
+    normalOverScale: normalOverScale.value.toArray(),
+    offset: offset.value,
+    rootWorld: root.matrixWorld.elements.slice(),
+    /** Shows or hides the interior's holder. */
+    show: (visible: boolean) => {
+      const holder = root.parent ?? root;
+
+      holder.visible = visible;
+    }
+  });
+  const unregister = DEBUG_BUILD
+    ? registerInteriorFogReadout(readout)
+    : undefined;
 
   return { dispose, hazeNode };
 };
 
-/** The interior's box in its own frame, from its meshes (identity transforms: `dif-to-gltf` writes the points in place). */
+/**
+ * The interior's box in the root's own frame (`Interior::getBoundingBox`, the frame `osPoint` and the points live in). Every
+ * mesh's geometry box goes through `root`'s inverse world matrix, so the placement above the root and the root's own
+ * rotation (`match-interiors.ts` turns the clone half a turn about Y) leave the box where the points are:
+ * `Box3.setFromObject` would return it in world space.
+ */
 export const interiorBox = (root: Object3D) => {
-  root.updateWorldMatrix(false, true);
+  root.updateWorldMatrix(true, true);
 
-  return new Box3().setFromObject(root);
+  const toRoot = new Matrix4().copy(root.matrixWorld).invert();
+  const toRootFromMesh = new Matrix4();
+  const part = new Box3();
+  const box = new Box3();
+
+  root.traverse((object) => {
+    if (!(object instanceof Mesh)) {
+      return;
+    }
+
+    const geometry = object.geometry as BufferGeometry;
+
+    if (geometry.boundingBox === null) {
+      geometry.computeBoundingBox();
+    }
+
+    const geometryBox = geometry.boundingBox;
+
+    if (geometryBox !== null) {
+      toRootFromMesh.multiplyMatrices(toRoot, object.matrixWorld);
+      box.union(part.copy(geometryBox).applyMatrix4(toRootFromMesh));
+    }
+  });
+
+  return box;
 };

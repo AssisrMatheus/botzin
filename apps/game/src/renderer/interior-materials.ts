@@ -32,8 +32,15 @@ import {
 
 import type { FogModel } from './world-fog.ts';
 
+import { DEBUG_BUILD } from '../debug/debug-build.ts';
 import { createInteriorFog, interiorBox } from './interior-fog.ts';
 import { SHAPE_TEXENV_RGB_SCALE } from './shape-light.ts';
+
+/** Dev and debug builds only: `?interiorhazeonly` draws interiors black under the haze (T-287 readout). */
+const HAZE_ONLY =
+  DEBUG_BUILD &&
+  typeof location !== 'undefined' &&
+  new URLSearchParams(location.search).has('interiorhazeonly');
 
 /**
  * The original's base texture is a byte bitmap whose mip levels are averaged in bytes (stock `extrudeMipLevels`, the
@@ -109,7 +116,12 @@ class LightmappedMaterial extends MeshBasicNodeMaterial {
     ) as Node<'vec3'>;
     const lumel = texture(this.lightmap, uv(1)).rgb;
 
-    const lit = encoded.mul(lumel).mul(SHAPE_TEXENV_RGB_SCALE).clamp(0, 1);
+    const litColour = encoded
+      .mul(lumel)
+      .mul(SHAPE_TEXENV_RGB_SCALE)
+      .clamp(0, 1);
+    // Dev only (`?interiorhazeonly`, T-287): black lit colour, so a pixel is the fog colour times the haze.
+    const lit = HAZE_ONLY ? (vec3(0) as Node<'vec3'>) : litColour;
     // `GL_FOG` blends the encoded colour with the fog colour by the interpolated per-vertex haze (`interior-fog.ts`).
     const fogged = this.fogging
       ? mix(lit, vec3(this.fogging.model.colorEncodedNode), this.fogging.haze())
