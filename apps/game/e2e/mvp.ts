@@ -932,14 +932,21 @@ const measureRestarts = async (
       await Bun.sleep(1000);
       // T-153 (orchestrator-approved, 2026-11-08): field items respawn at every turn end
       // (`script:base/server/game.cs:339`, `:1534-1540`), so their count is read beside the resources.
-      const reading = (await browser.evaluate(
+      const reading = await browser.evaluate<Record<string, unknown>>(
         "({ ...window.botzin.resources(), items: window.botzin.match.snapshot().entities.filter((e) => e.kind === 'item').length, live: window.botzin.live?.counts() ?? null })"
-      )) as Record<string, unknown>;
+      );
+
+      if (reading === undefined) {
+        throw new Error(
+          'restart check: the page returned no resources reading'
+        );
+      }
       // Only the gated numbers decide whether the match is still moving: the shadow slots' float centres and the draw calls
       // change at every reading (T-242, `work/t-242/diag2.log`), so comparing the raw text never settled and the cap
       // returned whatever reading came last.
-      const now = JSON.stringify(gatedCounters(reading));
-      const items = Number(gatedCounters(reading).items ?? 0);
+      const counters = gatedCounters(reading);
+      const now = JSON.stringify(counters);
+      const items = counters.items ?? 0;
 
       equal = now === previous ? equal + 1 : 0;
       previous = now;
