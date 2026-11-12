@@ -78,7 +78,17 @@ Shared (one worker at a time on the tooling crates):
 | [T-278](T-278-loop-check-margin.md)                         | The real-time loop check passes with a robust margin                                                                             | all                                   |
 | [T-279](T-279-world4-far-lava-horizon-glow.md)              | world_4's far lava and horizon glow                                                                                              | world_4                               |
 | [T-280](T-280-world4-lower-right-effect.md)                 | world_4 bridges-lava's extra lower-right effect                                                                                  | world_4                               |
-| [T-281](T-281-harness-enforces-caps-and-cleanup.md)         | Browser harnesses enforce the locks, the memory cap and their own cleanup                                                        | all (harness)                         |
+| [T-281](T-281-harness-enforces-caps-and-cleanup.md)         | Browser harnesses time out, run in the slice and clean up after themselves                                                       | all (harness)                         |
+| [T-282](T-282-e2e-harness-real-gpu.md)                      | The e2e harness renders on the real GPU                                                                                          | all                                   |
+| [T-284](T-284-world-3-whale-lighting.md)                    | Whales lit and fogged as the original                                                                                            | world_3                               |
+| [T-285](T-285-world-3-kelp-placement.md)                    | Kelp where the original's is                                                                                                     | world_3                               |
+| [T-286](T-286-world-3-far-water-from-below.md)              | Far water surface from below                                                                                                     | world_3                               |
+| [T-287](T-287-deadcolony-interior-haze.md)                  | Interior haze with the eye inside the box                                                                                        | deadcolony                            |
+| [T-288](T-288-deadcolony-bot-dark-on-interior.md)           | Bot on an interior lit as the original                                                                                           | deadcolony                            |
+| [T-289](T-289-deadcolony-upper-band.md)                     | Upper sky band at rocks-terrain and bda-spawn                                                                                    | deadcolony                            |
+| [T-291](T-291-recapture-under-hud-wind.md)                  | Port frames re-captured under the HUD wind                                                                                       | world_5, swamp                        |
+| [T-294](T-294-world-3-wind-record.md)                       | world_3 in the HUD-read wind table                                                                                               | world_3                               |
+| [T-295](T-295-actor-detail-by-size.md)                      | Actor detail by projected size                                                                                                   | world_3, all                          |
 | [T-248](T-248-particle-datablock-quantisation.md)           | Particle datablock values quantised as the client holds them                                                                     | emitter maps                          |
 | [T-249](../done/T-249-translucent-order-allocation-free.md) | Translucent order allocation-free                                                                                                | emitter maps with water               |
 | [T-250](T-250-restart-oracle-map-parameter.md)              | Restart and allocation checks on any map                                                                                         | emitter maps                          |
@@ -89,7 +99,7 @@ Per map, in order of how few new features each needs (one or two maps at a time,
 | Order | Task                                  | Map            | Needs                                           |
 | ----- | ------------------------------------- | -------------- | ----------------------------------------------- |
 | 1     | [T-232](../done/T-232-map-islands.md) | `Islands`      | T-224, T-226, T-204, T-229, T-244, T-245, T-246 |
-| 2     | [T-233](T-233-map-world-5.md)         | `world_5`      | T-224, T-225, T-226, T-229                      |
+| 2     | [T-233](../done/T-233-map-world-5.md) | `world_5`      | T-224, T-225, T-226, T-229                      |
 | 3     | [T-234](T-234-map-world-4.md)         | `world_4`      | T-224, T-225, T-226, T-227, T-229               |
 | 4     | [T-235](T-235-map-swamp.md)           | `swamp`        | T-224, T-225, T-203, T-204, T-229               |
 | 5     | [T-236](T-236-map-world-3.md)         | `world_3`      | T-224, T-225, T-226, T-204, T-229               |

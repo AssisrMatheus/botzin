@@ -105,3 +105,10 @@ plus eslint on the touched files clean (`bun-maps.result`). No browser, no Proto
 - **Browser check for the orchestrator (after T-279 lands):** `e2e/run.ts --mode map-world_5`, and one re-score of
   `bridge-near`/`north-spawn` with T-233's masks to confirm that T-266 cleared those cells. A FAIL there reopens item 6;
   the frames I scored predate T-266, T-270 and T-279. The `world_1`/`iceland` suites still wait on the orchestrator.
+
+### 2026-11-12 orchestrator: closed
+
+Opus validator PASS (entry above); the browser check it asked for after T-279 passes: `e2e/run.ts --mode map-world_5`
+PASS game e2e (run record `work/runs/180fc2f-8935822206a4f472/e2e-map-world_5.result`). Item 6 passes on the owner's approval of all four frames. The
+residual cells on `bridge-near` and `north-spawn` come from the random per-turn wind (T-266 refuted the hiding rule);
+re-capturing them under the HUD wind is filed as T-291. Moved to `done/`.
