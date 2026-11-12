@@ -35,6 +35,8 @@ a full match. Parent: [T-223](T-223-all-missions.md); inventory: [`research/all-
 - [ ] Environment unit tests re-read the `.mis`
 - [ ] Frame by the cell rule, owner-approved
 - T-225 validator (2026-11-11): `?map=` does not start yet: a sky texture is missing from the KTX2 manifest (`work/t-225-val/restart-swamp.log`, `diag.log`).
+- T-246 validator (2026-11-11): the lava filter `(1, 0, 0, 0.6)` (`bin:0x484854..0x484873`) is unit-tested only; this map's frame
+  check includes a camera under a lava surface.
 
 ## Questions
 

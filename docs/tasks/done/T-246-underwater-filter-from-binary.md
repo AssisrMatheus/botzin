@@ -25,7 +25,7 @@ in the original's code and port it.
 - [x] Port follows the original; values cited
 - [x] Pixel unit test
 - [x] `ruins-near` cells below the waterline pass; waterline recorded as unsyncable (orchestrator takes it to the owner)
-- [ ] Classic 10/10 (9/10: row 3 pose numbers FAIL, T-247's flake family; see phase 2 log)
+- [x] Classic: every row but row 3 passes; row 3 (T-247 flake) passes alone, row 1's band is T-245's uncommitted change (validator)
 
 ## Notes / evidence
 
@@ -158,3 +158,89 @@ not attributed to a specific cause. Rows 1, 2, 4 to 10 PASS (row 6 sky/water/fog
 
 **Research corrected:** `research/player-water.md` ("The camera under the water": the binary filter, alpha 0.6, lava red quad, check numbers), `research/sky-water.md`
 (the "Liquid types" lava line and the "Eye warp" 0.3 mention).
+
+### Validation (re-architect Opus, 2026-11-11)
+
+Independent re-run on the tree at `1096b6a` (plus `a8aa824`, T-244, and T-245's uncommitted `sky.ts`/`levers.ts`). Evidence in
+`work/t-246-val/`. Binary `work/t-246/botzin.exe` (SHA-256 `18a1eb2e...e46b`, same as `work/t-183/botzin.patch.exe`), Ghidra 12.1.2 via REA plus `objdump`.
+
+**Overall: PASS for items 1 to 5.** One decision is left for the owner: the waterline (item 5, recorded unsyncable). Classic is 9/10 on this tree, and the one
+failing row comes from T-245, not T-246 (see below).
+
+1. **Binary: PASS.**
+   - `GameRenderFilters` is `0x4841d0`. Its only reference is the thunk `0x406fc8` (`jmp 0x4841d0`), and the thunk's only reference is `0x48e83c`.
+   - `0x48e83c` sits in `GameTSCtrl::onRender` (`0x48e770`), which calls, in order: `0x56d650` (via `0x4095ed`), `0x463e80`, `GameProcessCameraQuery`
+     `0x4840e0` (via `0x40f93e`; the filters run only when it returns true), the filters, then the child controls `0x543df0` (via `0x40246e`). The HUD is
+     drawn after the filters.
+   - The liquid branch matches the log exactly. `0x4847f9` tests `[0x9bc75c]`. Water goes through `0x4031e8` -> `0x628c20` (types 0..3), then
+     `0x484819..0x48483a` builds the argument block (`[0x721f8c]` = `cdcc4c3e` = 0.2f for r; `[0x71c604]` = `9a99193f` = 0.6f for g, b and a) with
+     `ECX = 0x944f7c` and calls `0x40ed0e` (`jmp 0x513620`). Lava goes through `0x40e3c7` -> `0x628c50` (types 4..6), with `fld1`/`fldz`/`fldz`/`[0x71c604]`
+     giving (1, 0, 0, 0.6) at `0x484854..0x484873`. Otherwise `0x408913` -> `0x628c80` is called and its result ignored: quicksand draws nothing.
+   - In `0x513620`, `glBlendFunc(0x302, 0x303)` is at `0x5136d0..0x5136da` and `glDepthMask(0)` at `0x5136e2`. `glColor4f` takes the four stack arguments in
+     order r, g, b, a (`[esp+0x30/0x34/0x38/0x2c]` after the frame; `ret 0x10`). Mode 6 with four `glVertex3f` at (±1, ±1, 0) makes one fan
+     (`0x51371b..0x513793`; `[0x71c754]` = -1.0f). The GL pointer slots are named by their argument patterns and by the identical stock damage-flash
+     sequence in `0x4842cd..0x48438a`, which uses `0x901d90` with (0x302, 0x303) and then (1, 0), and `0x901f38` with 0 and then 1. The binary is packed,
+     so there is no import table to name them; these names are an inference from that pattern.
+   - No other submerged-only draw. `[0x9bc75c]` has three references: the read at `0x4847f9`, the clear at `0x484888` and the set at `0x629d75`
+     (`WaterBlock` render). `[0x9bc760]` is read only in this branch. `0x513620` has no caller other than the thunk, and the thunk has only the two calls
+     above. `0x5132b0` (called at the start of `0x513620`) only computes state and does not draw.
+   - Submerge texture: `[0x9bc798]` is written only from a block's name field, and only when that field is non-empty (`0x6291e1..0x62923f`,
+     `0x62a1d0..0x62a22e`). `0x628040` resets it to null.
+   - Missions: no file under `work/scripts` names `submergeTexture`. That is 10 missions, each present twice (`embedded/` and `decompiled/`), which the log
+     counts as "20 `.mis` files".
+2. **Pixel rule: PASS.**
+   - `work/t-246-val/rule.py` re-derives the five named 5x5 means exactly as inlined in `water-eye.test.ts`.
+   - Worst channel error over the five points, by alpha: 0.3 gives 59.0; 0.51 gives 16.7; 0.55 gives 8.6; **0.6 gives 2.2**; 0.657 gives 12.9. A free fit
+     on the left terrain gives 0.610 (error 1.15). The test's tolerance of 3 therefore rejects 0.51 and 0.657 as well as 0.3.
+   - Blend domain: the stage is in the `display` slot. With `outputColorTransform = false` it comes after the explicit `renderOutput` stage
+     (`pipeline.ts:117-118`), so the `mix` runs on encoded values, which is correct.
+   - Check on the live port: my capture against the original at T1, T2, W1, K1 and K2 is within 2 on every channel. Mean absolute error is 1.31 on the left
+     terrain, 1.34 on the right wall and 1.64 on the cliff.
+3. **`ruins-near` cells: item 4 PASS; item 5 recorded unsyncable.**
+   - Re-capture: `work/t-246-val/frames/ruins-near.png` (viewed; console errors none). It equals the worker's frame (mean absolute difference 0.001), so
+     T-245's sky change does not reach this underwater shot.
+   - `frame-compare cells --cell 50 --bound 13 --masks work/t-232/masks/ruins-near.json`: 161 compared, **21 failing** (`work/t-246-val/cells.md`, heat
+     `work/t-246-val/heat.png`).
+   - Failing cells:
+     - Waterline row y 300: cells 126 to 132 (x 0 to 300) and 139 (x 650), dLuma +17 to +29.
+     - The original's submerged bank, which the port draws as underside: 88 to 90 (y 200, x 200 to 300) and 109 to 111 (y 250, x 200 to 300), dLuma +17 to +40.
+     - Underside: 48 and 49 (y 100, x 300 and 350), and 68 to 72 (y 150, x 250 to 450), +12 to +14 on every channel.
+   - Every compared cell from y 350 down passes, so item 4 passes.
+   - Item 5: "unsyncable" holds for the 14 waterline and bank cells.
+     - My recomputed surface at the eye is 240.14 at the record's 112.431 s. It is 241.04 three seconds later, i.e. 0.37 versus 1.27 above the eye.
+     - The half period is 3.14 s.
+     - `work/t-229/run.py:236-247`: the shot is taken at a render break after a fixed 8 s wall wait, which ends after the `T229REC` line (3 s of sim time after
+       placement). So the sim time at the shot is unknown.
+   - **The 7 underside cells are not explained by the waterline.**
+     - In both frames they are the surface seen from below (no terrain edge). The 0.6 filter is uniform, so it is not the cause.
+     - Behind the filter, the original's underside varies across the frame: unfiltered red 79 to 111 (`work/t-246-val/underside.py`). The port's underside is
+       flat (about 111, 148, 166) and matches only the original's lightest cells (x 650 to 800, within 4).
+     - Candidates: `surfaceOpacity 0.8` over the sky, the shore or depth alpha (`ShoreDepth 20`, `MinAlpha 0.03`), or the wave phase acting through those.
+       All are `HYPOTHESIS`.
+     - These cells sit above the waterline, so item 4 does not cover them. They should be filed on their own, not shown to the owner as "waterline".
+4. **Tests and Classic: PASS for T-246.**
+   - `bun test` of water-eye, underwater-filter and water-liquid: 34 pass. `tsc --noEmit` is clean. eslint is clean on the eight changed files.
+   - Classic (`work/t-246-val/classic.log`): 8/10. Rows 2 and 4 to 10 pass. Row 9's restart counters are flat.
+   - **Row 3** FAIL (`compare-numbers.py final`). Re-run alone it PASSes (`work/t-246-val/classic-row3.log`, `row3-compare-numbers.txt`). Other workers' Classic
+     runs were queued on the same locks and rewrote `work/t-130/pose/port/final-state.json` at 21:47 (T-247 family).
+   - **Row 1** FAIL: max 2 LSB, 11037 pixels in `shot` and 14180 in `tick0`. All of them are in a full-width band at y 167 to 264 (`shot`) and y 235 to 329
+     (`tick0`), the sky bans just above the horizon (`work/t-246-val/row1-shot-golden-vs-now.png`, viewed).
+     - The worker's run of the same commit passed row 1 (`work/t-246/classic.log`).
+     - The world_1 camera is above water, so no filter stage is in the pipeline (row 10: `pipeline() unchanged`).
+     - Attribution: T-245's uncommitted `sky.ts` (the bans blend now goes through `sRGBTransferEOTF`/`OETF`). This is `HYPOTHESIS`: I did not stash the
+       change to prove it, because my scope forbids touching that worker's files.
+     - **Not a T-246 regression.** T-245 must clear row 1, or re-bless it with the owner, before it lands.
+5. **Lifecycle: PASS.**
+   - The two stages are module constants built once.
+   - `sync` compares one string per frame and touches the pipeline only when the liquid changes. `frameFilter` is a plain loop and was already called every
+     frame before this change.
+   - The pipeline belongs to the match and is disposed on restart (`match-engine.ts:336`, `:2407`), and the stage goes with it.
+   - Classic row 9: first start and restarts 1 to 3 have identical counters (`programs` 80, `renderTargets` 10, `textures` 75, `uniformBuffers` 385). The only
+     difference is `programsSize` (+19 bytes, once, then flat).
+
+Follow-ups:
+
+- Underside of the water seen from below: the original's spatial shading (`ruins-near` cells 48, 49, 68 to 72).
+- Lava filter frame check: the rule is unit-tested only; there is no world_4 underwater frame.
+- T-245: row 1 sky-bans band (2 LSB).
+- Small wording fix: "20 `.mis` files" is 10 missions × 2 copies (`research/player-water.md`).

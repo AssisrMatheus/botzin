@@ -10,7 +10,7 @@
   review-board. `world_1` and `iceland` unchanged (suites, run by the orchestrator).
 - **Attempts:** 2/3
 - **Depends on:** T-224, T-226, T-204 (volumes 2/3 accepted or drawn), T-229, T-244 (frame check), T-245 (ban blend),
-  T-246 (underwater filter)
+  T-246 (underwater filter, done), T-253 (surface from below)
 
 ## Objective
 
@@ -45,6 +45,11 @@ a full match. Parent: [T-223](T-223-all-missions.md); inventory: [`research/all-
   **Answer (owner, 2026-11-11, review-board `work/review-t232-ripples/review-result.json`):** mask them as animated
   ripples ("it's just animation"). Masks `ripples-owner-2026-11-11-c215/c232/c233/c234` in `work/t-232/extra-masks.json`,
   applied by `make_masks.py extra`.
+
+- 2026-11-11 (orchestrator, from T-246): Islands `ruins-near`'s 14 waterline and bank cells (y 300 row x 0-300 and 650; y 200-250,
+  x 200-300) follow the wave phase, which the original's shot cannot be synced to (T-246 validation). Mask them?
+  **Answer (owner, 2026-11-11, review-board `work/review-t246-waterline/review-result.json`):** mask them ("it's just the wave
+  moving"). Masks `wave-owner-2026-11-11-<x>-<y>` in `work/t-232/extra-masks.json`. The 7 surface-from-below cells are T-253.
 
 ## Attempt log
 
