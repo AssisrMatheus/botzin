@@ -367,3 +367,38 @@ describe.skipIf(!present)('world_4: two lava blocks (T-251)', () => {
     emitters.dispose();
   });
 });
+
+describe.skipIf(!present)(
+  'world_4 smoke under the original capture wind (T-275)',
+  () => {
+    /**
+     * The wind the original's world_4 frames were taken under: the HUD text 22 KM/H is `mCeil(ST * 3.6 * 2)`, so `ST` 3
+     * (`script:base/client/game.cs:52`), and its arrow turned toward the player camera's left in `crater-rim` and toward the
+     * camera in `bridges-lava`: about `+y`. `updateWind` makes the wind `dir * ST` (`script:base/server/game.cs:1497`).
+     */
+    const CAPTURE_WIND = [0, 3, 0] as const;
+    /** The `crater-rim` eye (`work/t-229/world_4/frames/cameras.json`), looking along +x. */
+    const CRATER_EYE = [11.5394, -252.1986, 291.5314] as const;
+
+    test('the volcano plume is in view of the crater-rim eye in steady state under the original wind', async () => {
+      const emitters = await load({ map: 'world_4', waters: [] });
+      const camera = cameraAt(CRATER_EYE, [
+        CRATER_EYE[0] + 100,
+        CRATER_EYE[1],
+        CRATER_EYE[2]
+      ]);
+
+      run(emitters, 20);
+      emitters.render({ camera, wind: CAPTURE_WIND });
+      run(emitters, 8);
+      emitters.render({ camera, wind: CAPTURE_WIND });
+
+      const visible = emitters.group.children.filter((child) => child.visible);
+
+      // The node (31 m ahead) and its plume in the view: at least one draw, holding the steady count (7 s over 190 ms).
+      expect(visible.length).toBeGreaterThanOrEqual(1);
+      expect(emitters.stats().drawn).toBeGreaterThanOrEqual(1);
+      expect(emitters.stats().particles).toBeGreaterThan(150);
+    });
+  }
+);
