@@ -25,7 +25,7 @@ The sky near the sun looks like the original's.
 
 - [x] Cause cited (the flare's `GL_SRC_ALPHA, GL_ONE` add on the original's encoded bytes, `bin:0x50068a`), ported with a parity test
 - [x] Iceland sun cells 42 and 43 pass in all six frames (T-215 v6 masks); Islands `west-water` cell 27 passes
-- [ ] Opus validator re-runs the oracle
+- [x] Opus validator re-runs the oracle (PASS, 2026-11-12)
 
 ## Questions
 
@@ -75,3 +75,17 @@ The flare's brightness animates 0.1..0.8 over `BrightnessTime` 10 s (`scene-obje
 Lint, prettier, `tsc` clean on my files; `bun test src/debug src/renderer/sun src/renderer/sky src/renderer/effects.test.ts` 46 pass.
 
 **Result:** READY FOR VALIDATION (Opus re-run of the oracle).
+
+### Validation (re-architect Opus, 2026-11-12)
+
+- **Citation: PASS.** `objdump` of `work/t-183/botzin.patch.exe`: `fxSunLight::renderObject` starts at `0x5004e0`; the switch at `0x500660` on `[ebp+0x2b0]`
+  sends mode 0 to `push 1; push 0x302; call [0x901d90]` at `0x50068a..0x500691` (`GL_SRC_ALPHA, GL_ONE`), mode 1 to `0x5007b0` (`0x303`), mode 2 to `0x5007a7`
+  (`1, 1`), other values print `0x72eb54` and fall into mode 0.
+- **Test: PASS** (`sun-flare-blend.test.ts`, `sun-flare.test.ts`). Its rows are the port's own frames (self-consistency of the byte add); the parity with the
+  original rests on the cell scores below, which is the stated oracle.
+- **Cells: PASS.** Fresh HEAD capture (`work/t-classic-val/iceland/`, copy of `work/t-217/iceland-capture.ts`), T-215 v6 masks: cells 42 and 43 pass in all six
+  frames; failing cells snow-real 0, snow-pink 1 (57, blimp), snow_rock-real 3 (24, 25, 41), snow_rock-pink 0, icecrack-real 3 (19, 20 snowflakes, 127),
+  icecrack-pink 2 (116, 155). Sun pixels (520,110), (540,100), (500,120), (600,110) equal T-217's frames within 1 LSB; HEAD vs T-217 frames differ only on
+  snowflakes (`score/iceland-head-vs-t217.png`, viewed). Islands west-water: 0 failing (cell 27 and the cell 264 the worker flagged both pass).
+- Row 1 not moved by this commit (`802e1b0 -> 6a373eb^`: 0 pixels). **Verdict: PASS.** Open `HYPOTHESIS` (flare term about 1.6 times the original's, the
+  animation phase) stands as the worker wrote it.

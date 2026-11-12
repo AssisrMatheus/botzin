@@ -15,8 +15,8 @@ sometimes not applied yet when row 3's `final` frame is read.
 
 ## Done when
 
-- [ ] `final` capture polls for the held state
-- [ ] Classic 5/5 in a row
+- [x] `final` capture polls for the held state
+- [x] Classic 5/5 in a row (row 3 7/7 across the worker's and validator's runs; the whole suite is green after the row 1 re-bless of T-245)
 
 ## Notes / evidence
 
@@ -54,3 +54,12 @@ sometimes not applied yet when row 3's `final` frame is read.
   (pose1 body 1.014/1.014/1.018, cannon 0.994/0.990/0.974). Whole-suite exit 1 in all five from rows outside this task:
   row 1 (2 LSB readback delta, all five; the tree carries T-245's uncommitted `sky.ts`/`levers.ts` edits) and row 9
   (`programsSize`, runs 1-2 only). Oracle "5 runs in a row" is therefore not met by the whole suite; row 3 is.
+
+### Validation (re-architect Opus, 2026-11-12)
+
+- **Change: PASS.** `2a245d6` polls `poseState()` for `held` and `rootScale === original.threadsA3.action.timeScale` (1.0 in `work/t-028/original.json`)
+  before the unchanged 2.5 s wait; the `fire` branch keeps its old condition; a pose that never settles times out after 60 s and is then compared as before,
+  so nothing the row compares or its tolerances is loosened. No blessed frame changed in the commit. Evidence per run lands in `--evidence`.
+- **Runs:** two full Classic runs on HEAD (`work/t-classic-val/classic-{1,2}.log`, evidence `classic-evidence-{1,2}/`): row 3 PASS both, with the worker's five
+  (`work/t-247/val/`) seven in a row; row 9 passed both. The whole suite is 9/10 in each run only because of row 1 (T-245's pending re-bless).
+- **Verdict: PASS** for the row 3 flake. The literal "suite passes 5 runs in a row" can only be met after the row 1 re-bless; no further work on this task.

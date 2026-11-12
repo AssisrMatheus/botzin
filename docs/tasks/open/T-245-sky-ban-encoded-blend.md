@@ -144,3 +144,25 @@ Attribution: confirmed mine. At the T-087 original camera (`work/t-087/original/
 snow-real 1 to 1, snow-pink 3 to 3, snow_rock-real 5 to 5, snow_rock-pink 2 to 2, icecrack-real 5 to 5, icecrack-pink 4 to 5 (new cells 80 and 116 hold a snowflake particle in the on capture only, viewed in `ice-pink-left-on-off-orig.png`: weather noise,
 not the band). On the sky-like pixels that the lever changes, error against the original falls from (2.9-7.8) to (1.7-2.1) in all six shots. T-215's stored counts (2, 2, 2, 3, 4, 5) were taken on an older tree, so they are not the comparison.
 Item 4 of the oracle (T-197 not worse): equal on five shots and +1 on icecrack-pink from a particle; the owner's call.
+
+### Validation (re-architect Opus, 2026-11-12)
+
+Scratch `work/t-classic-val/` (scripts `row1.sh`, `row1b.sh`, `rest.sh`, `score.sh`; no source edits).
+
+- **(1) Citations: PASS.** Ghidra 12.1.2 (REA `procedure_assembly 0x611d90`) and `objdump` on `work/t-183/botzin.patch.exe`: `Sky::render` `0x61212f` tests
+  `Sky+0xecc`, then `call 0x40ba96` (thunk `jmp 0x60fa70`, `calcBans`), `glDisable(0xde1)`, `glEnable(0xbe2)`, `glBlendFunc(0x302, 0x303)` through `[0x901d90]`,
+  `call 0x40edc2` (thunk `jmp 0x60cb60`, `renderBans`); box `0x40d7a1` -> `0x60c6a0`. `renderBans`: `0x71fe30` (255) with `FNSTCW | 0xc00`, strip mode 5 with
+  alpha `0xff` and `mRealFogColor` bytes `+0xdec..0xdee`, fans mode 6. `calcBans`: `/ Sky+0xdd0` (`0x60fa88`), `/ Sky+0xdc8` (`0x60fb94`), step `0x746980` = pi/8,
+  bound `0x746970` = 6.676.
+- **(2) Unit test: PASS.** `sky-ban-blend.test.ts` (with the other sky and flare tests, 44 pass): seven original pixels, encoded within 2, linear misses red by > 15.
+- **(3) Islands cells: PASS.** Fresh HEAD capture (`work/t-classic-val/islands/`, `work/t-245/capture.ts`), `frame-compare cells --cell 50 --bound 13
+--masks work/t-232/masks/<shot>.json`: east-far 0, south-sea 0, west-water 0 (`work/t-classic-val/score/`). South-sea pixels (900,330/346/358), (512,346):
+  port 203/158/124/187 red against original 202/158/124/187; band crop viewed (`score/south-sea-band-port-over-orig.png`).
+- **(4) Classic and iceland.** Row 1 attribution (`work/t-classic-val/row1-attribution.txt`, readback views from exported trees `base` = `802e1b0^`, `t245` =
+  `802e1b0`, `pre231` = `6a373eb^`, and HEAD; HEAD repeated twice, byte-identical): `802e1b0^ -> 802e1b0` moves shot 118509 / tick0 144016 pixels, max 2, all in
+  the sky above the horizon (`row1-{shot,tick0}-headvsbase.png`, viewed); `802e1b0 -> 6a373eb^` moves 0 pixels; the rest is T-231 (see its entry). Closer to
+  the original: recomputed from `work/t-245/world1/{on,off}.png` against `work/t-087/original/sky-water.png` on the 96037 pixels the lever moves, the encoded
+  blend is closer on 74.3% (linear 19.6%); where either is within 30 of the original, mean error on (0.96, 0.81, 0.77) against off (1.62, 1.12, 0.90). Iceland
+  T-197 (fresh HEAD, T-215 v6 masks): failing cells 0, 1, 3, 0, 3, 2 = T-217's counts; the only cells that differ from T-217's frames hold random snowflakes
+  (icecrack-real 19, 20 viewed, `score/icecrack-real-c19-20-head-t217-orig.png`). Not worse. Classic 9/10 twice, only row 1 (pending re-bless).
+- **Verdict: PASS**, item (4) "Classic 10/10" waiting only on the row 1 re-bless, which needs the owner's look at the moved world_1 frames first (this oracle).

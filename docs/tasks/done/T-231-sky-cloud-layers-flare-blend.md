@@ -17,7 +17,7 @@ Draw the sky and flare variants deadcolony and world_2 use. Parent: [T-223](T-22
 - [x] Cloud layers from the eighth `.dml` entry on (`sky.ts:3-4`): rules cited, ported in TSL, unit-tested; seen on world_1 through the dev preview; no deadcolony frame yet (interiors pending)
 - [x] Bottom face and no bans: cited, ported, unit-tested (the formula against the box geometry); no world_2 frame yet
 - [x] Flare blend mode 2: cited (all three modes), ported, unit-tested; no deadcolony frame yet
-- [ ] world_1 and iceland frames unchanged: world_1 Classic row 1 byte-identical to the pre-change run; iceland frames compared (see the attempt log, the sun halo differs and is time-state dependent); for the validator
+- [x] world_1 and iceland frames unchanged (validator 2026-11-12: T-231's 378/520 row 1 pixels return T-245's 1-LSB alpha-0 pixels to the box's own output; the iceland halo difference is snowflakes): world_1 Classic row 1 byte-identical to the pre-change run; iceland frames compared (see the attempt log, the sun halo differs and is time-state dependent); for the validator
 
 ## Notes / evidence
 
@@ -67,3 +67,21 @@ REA/Ghidra 12.1.2 on `work/t-183/botzin.patch.exe` (sha256 `18a1eb2e...e46b`), s
   the wind-direction timing `HYPOTHESIS`; `renderBottomTexture` and `noRenderBans` and flare mode 2 have no frame (world_2 and deadcolony cannot load yet).
 - **Next:** when deadcolony loads, convert `sky_wz.dml` and capture its sky for the look comparison against `work/t-229/deadcolony/frames/`; the validator
   should rebuild HEAD without my files for the iceland halo and the 1-LSB top rows.
+
+### Validation (re-architect Opus, 2026-11-12)
+
+- **Citations (sample): PASS.** `Sky::render` (REA `0x611d90`): cloud loop at `0x6120fa`, layers at `Sky+0x2f0` stride `0x368`, count `min([0x904e30],
+Sky+0xed4)`, gated by `[0x904e2c]`, `Sky+0xee8`, `[0x904e2d]`, each `call 0x40c856` (thunk `jmp 0x611790`), between the box and the `Sky+0xecc` ban test.
+  `0x61185e FADD [ESI+0x1b8]` (v; u adds `+0x1b4` at `0x611880`). `calcAlpha` `0x60dec0`: `/ [0x9b4840]`, `0x746828` = 1.3, clamps `0x728c98` = 0.4,
+  `0x7278b8` = 0.8. `renderSkyBox` tests `Sky+0xe2d` at `0x60c6e9`, `0x60ca3b` and `Sky+0xecc` at `0x60c787`. Flare switch `0x500660` (see T-217's entry).
+  Correction for `docs/research/sky-water.md` "Cloud layers": the added y offset is a difference from stock **1.4** only; the 1.2-based MBG tree adds it too
+  (`vendor/Torque-Marble-Blast-Gold/engine/terrain/sky.cc:1428-1429`), consistent with a pre-1.4 engine. The port's `+y` is right either way.
+- **Tests: PASS** (`sky-cloud-rules`, `sky-bottom`, `sun-flare-modes`, `sky-cloud-fields`; 44 with the sky and flare tests).
+- **Wind `HYPOTHESIS`: acceptable as labelled.** `setWindVelocity` `0x60b090` stores `Sky+0xed8..0xee0` and the global `0x94488c..0x944894` and does not call
+  `initSkyData`, so the per-round wind cannot turn the layers; which wind the client's `initSkyData` sees stays unproven until a deadcolony frame exists.
+- **Frames unchanged:** world_1 readback `6a373eb^ -> HEAD` moves shot 378 / tick0 520 pixels, max 1, rows 0-140 / 0-213. Every one of them is a pixel T-245
+  had moved by 1 LSB and HEAD now equals the pre-T-245 value (`work/t-classic-val/row1-attribution.txt`): the bans' alpha-0 fragments are discarded, so the
+  sky box's own output shows there again, which is what `glBlendFunc(0x302, 0x303)` with alpha 0 leaves in the original's buffer. Explained, not a regression.
+  Iceland: the sun halo equals T-217's frames within 1 LSB; the "4 to 5 G" difference was snowflakes (`score/iceland-head-vs-t217.png`).
+- **Verdict: PASS** for what can be checked today. Cloud, bottom-face, `noRenderBans` and mode-2 looks stay unverified against the original until deadcolony
+  and world_2 load.

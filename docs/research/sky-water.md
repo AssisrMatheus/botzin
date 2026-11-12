@@ -71,7 +71,7 @@ nothing here decompiled `Sky::render` or `fluid::Render` in the binary.
   `+0, +5, +6, +1`, clipped to the four planes `(+-sin a, 0, cos a)`, `(0, +-sin a, cos a)` with `a = atan(lowerBan / half)` (`Sky::render`
   `bin:0x611d90`), colour `(1, 1, 1, vertexAlpha)` `GL_MODULATE` with the RGBA texel (`0x2100`, `0x2200`, `0x2300`), `glBlendFunc(0x302, 0x303)` (call
   `0x901d90`). Texture coordinate of grid point `(x, y)`: `(x + base.x, y + base.y)` (scale 1: the constructor `bin:0x60dade`; `setTextPer` is never
-  called, `bin:0x60e190` is not even a function). **The y offset is added** (`FADD [ESI + 0x1b8]`, `bin:0x61185e`); stock 1.4 `sky.cc:1505` subtracts it.
+  called, `bin:0x60e190` is not even a function). **The y offset is added** (`FADD [ESI + 0x1b8]`, `bin:0x61185e`); stock 1.4 `sky.cc:1505` subtracts it, while the 1.2-based Marble Blast Gold tree adds it too (`sky.cc:1428-1429`), which fits a pre-1.4 engine (T-231 validation).
   `Cloud::updateCoord` `bin:0x60dc50`: `base += speed * offset`, each axis wrapped to `[0, 1)` (toward `(-1, 0]` for a negative speed), `offset =
 (now - last) / 32` ms (`0x7232d0`), 1 on a layer's first draw. Layers `0 .. min(smNumCloudsOn, count)` draw when `smCloudsOn && mStormCloudsOn && smSkyOn`
   (`bin:0x904e2c..0x904e30` = 1, 1, 1, 3), after the box and before the bans, while `alphaBan[1] < 1 || depthInFog < 0`. The clip cone `z >=
