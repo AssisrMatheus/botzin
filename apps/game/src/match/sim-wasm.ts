@@ -312,6 +312,40 @@ export const loadSimWasm = async (bytes: BufferSource) => {
         axis
       );
 
+    /**
+     * The bot strike `index` ends on in the latest state (`botzin_sim_lightning_target`, T-235; `lightning::pick_bot_target`):
+     * writes its centre (Torque x, y, z) into `out` and returns true, or returns false for no target. `rule` is the
+     * lightning bridge's parameter block. It reads the state and the world only and allocates nothing.
+     */
+    const lightningTarget = (
+      rule: { readonly length: number; readonly pointer: number },
+      seed: readonly [number, number],
+      index: number,
+      out: Float32Array
+    ) => {
+      /** One number of the answer (`axis` 0 is the found flag, 1 to 3 the centre). */
+      const read = (axis: number) =>
+        must(
+          'botzin_sim_lightning_target',
+          handle,
+          rule.pointer,
+          rule.length,
+          seed[0] >>> 0,
+          seed[1] >>> 0,
+          index,
+          axis
+        );
+
+      if (read(0) !== 1) {
+        return false;
+      }
+      out[0] = read(1);
+      out[1] = read(2);
+      out[2] = read(3);
+
+      return true;
+    };
+
     /** A byte view of linear memory for the frame flags, kept until memory grows. */
     let frameView: Uint8Array | undefined;
 
@@ -404,6 +438,7 @@ export const loadSimWasm = async (bytes: BufferSource) => {
       frame,
       frameBytes,
       free,
+      lightningTarget,
       replicas,
       snapshot,
       tick,
@@ -720,6 +755,8 @@ export const loadSimWasm = async (bytes: BufferSource) => {
         ),
       /** The record buffer of the last `emit`, valid until the next call. */
       records: () => current().records,
+      /** Where the parameter block lies in linear memory, for a session's `lightningTarget`. */
+      ruleBuffer: block,
       /** Writes the parameter block (`lightning::Rule::from_le_bytes`). */
       setRule: (floats: Float32Array) => {
         current().block.set(floats);

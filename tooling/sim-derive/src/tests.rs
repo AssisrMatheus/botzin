@@ -738,6 +738,25 @@ fn islands_derives_and_its_replays_validate() {
 }
 
 #[test]
+#[ignore = "reads work/assets (swamp original files) and records 4000 ticks on native and wasm peers; run with --ignored where the originals are extracted"]
+/// T-235: the validator's documents for `swamp` (INV-NET-010), as for `world_5`. The map's 65 statics name four shapes
+/// (`maps.swamp.statics`, from `script:base/data/missions/swamp.mis:370-1155`: `tomb`, `tombstone1`, `tombstone2`, `tree`);
+/// the derived terrain keeps all 65 536 heights of `swamp.ter`, and the replays name `"mapId":"swamp"`.
+/// `#[ignore]`d (T-265); it fails, not passes, where the original files are not extracted under `work/assets`.
+fn swamp_derives_and_its_replays_validate() {
+    check_map_derives_and_validates(
+        "swamp",
+        "swamp.ter",
+        &[
+            "scene/tomb.dts",
+            "scene/tombstone1.dts",
+            "scene/tombstone2.dts",
+            "scene/tree.dts",
+        ],
+    );
+}
+
+#[test]
 #[ignore = "reads work/assets (world_5 original files) and records 4000 ticks on native and wasm peers; run with --ignored where the originals are extracted"]
 /// T-233: the validator's documents for `world_5` (INV-NET-010), as for `Islands`. The map's 19 statics name three shapes
 /// (`maps.world_5.statics`, from `script:base/data/missions/world_5.mis:282-529`: `ironbridge`, `pipe1`, `reserv`, scaled 1

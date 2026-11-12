@@ -1358,7 +1358,15 @@ export const createMatchEngine = async ({
         sound.playOneShot(cue.profile, cue.delaySeconds, cue.position);
       },
       rule,
-      seed
+      seed,
+      /** The bot the strike ends on, read from the session's state on the tick that fires it (T-235). */
+      target: (index, out) =>
+        (session ?? netSession)?.lightningTarget(
+          bridge.ruleBuffer,
+          seed,
+          index,
+          out
+        ) ?? false
     });
 
     scene.add(strikes.mesh);
@@ -1384,6 +1392,9 @@ export const createMatchEngine = async ({
   /** Sends a tick's report to the HUD through the bus, and its events to the log and the test seam. */
   const onTick = (report: TickReport) => {
     sound.handleTick(report);
+    for (const strikes of lightnings) {
+      strikes.onTick(report.snapshot.tick);
+    }
     effects?.onTick(report.snapshot, report.events);
     footprints.onTick(report.snapshot);
     if (aid !== undefined) {

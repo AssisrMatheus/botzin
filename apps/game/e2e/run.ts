@@ -107,7 +107,9 @@ const DEV_ONLY = [
   'mission-audio',
   'map-islands',
   'map-world_5',
-  'map-world_4'
+  'map-world_4',
+  'map-metalworld_2',
+  'map-swamp'
 ];
 const BOOT_TIMEOUT_MS = 60_000;
 const POLL_MS = 150;
@@ -925,6 +927,10 @@ const groups = (): Group[] => {
     ...dev('map-world_5', mapMatchChecks('world_5')),
     // T-234: `?map=world_4` (two lava blocks) plays a 2 clients x 2 bots match to a verdict.
     ...dev('map-world_4', mapMatchChecks('world_4')),
+    // T-237: `?map=metalworld_2` (five interiors, three fog volumes, an acid kill volume) plays a 2 clients x 2 bots match to a verdict.
+    ...dev('map-metalworld_2', mapMatchChecks('metalworld_2')),
+    // T-235: `?map=swamp` (lightning, a live fog volume, water) plays a 2 clients x 2 bots match to a verdict.
+    ...dev('map-swamp', mapMatchChecks('swamp')),
     // T-150: SingleCannon's projectile, explosion, debris and pools.
     ...dev('effects', effectsChecks, { weight: 60 }),
     // T-156: the three rooms' trajectory ceilings and the aid.

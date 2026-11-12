@@ -917,6 +917,27 @@ impl Session {
             .unwrap_or(0.0)
     }
 
+    /// The bot strike `index` ends on in the latest state (`lightning::pick_bot_target`, T-235): its centre, or `None`
+    /// for no target, a failed session or a strike that finds none. It reads the state and the world only.
+    #[must_use]
+    pub fn lightning_target(
+        &self,
+        rule: &crate::lightning::Rule,
+        seed: [u32; 2],
+        index: u32,
+    ) -> Option<[f32; 3]> {
+        let run = self.run.as_ref()?;
+
+        crate::lightning::pick_bot_target(
+            &run.state,
+            &run.content,
+            seed,
+            index,
+            rule,
+            &|from, to| run.world.cast(from, to).map(|hit| hit.point[2]),
+        )
+    }
+
     /// `Container::castRay` over the terrain alone (the footprint's ray, T-185: the client's `updateActionThread` casts with
     /// `TerrainObjectType | InteriorObjectType | VehicleObjectType`, which a `TSStatic` is not in): the fraction `t` of the
     /// segment `from -> to` at the terrain surface, or `-1` for a miss or a failed session. It reads the world only.
@@ -1822,6 +1843,49 @@ pub extern "C" fn botzin_lightning_strikes_by_tick(strikes_per_minute: u32, tick
 #[unsafe(no_mangle)]
 pub extern "C" fn botzin_lightning_death_age() -> f32 {
     crate::lightning::STRIKE_DEATH_AGE
+}
+
+/// One number of the bot strike `index` ends on (`lightning::pick_bot_target`, T-235) for the session's latest state:
+/// `axis` 0 is 1 when a bot is struck and 0 when none is, 1, 2 and 3 are the target centre's x, y and z (0 for no
+/// target). `params_ptr` is the parameter block of `lightning::Rule::from_le_bytes`. It reads the state and the world and
+/// changes neither; a strike is presentation (INV-NET-002), and every peer's state at the strike's tick gives the same
+/// answer. `0` for a null handle, a failed session, a bad block or another axis.
+///
+/// # Safety
+/// `handle` must be null or a live handle from [`botzin_sim_create`] or [`botzin_net_create`]; `params_ptr` must address
+/// `params_len` readable bytes, or the length must be zero.
+#[expect(
+    unsafe_code,
+    reason = "`no_mangle` keeps the export name stable for the shell (FFI boundary)"
+)]
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn botzin_sim_lightning_target(
+    handle: *mut c_void,
+    params_ptr: *const u8,
+    params_len: usize,
+    seed_low: u32,
+    seed_high: u32,
+    index: u32,
+    axis: u32,
+) -> f32 {
+    // SAFETY: forwarded from this function's contract.
+    let params = unsafe { input(params_ptr, params_len) };
+    let Some(rule) = crate::lightning::Rule::from_le_bytes(params) else {
+        return 0.0;
+    };
+    // SAFETY: forwarded from this function's contract.
+    let Some(found) = (unsafe { session(handle) }) else {
+        return 0.0;
+    };
+    let target = found.lightning_target(&rule, lightning_seed(seed_low, seed_high), index);
+
+    match (axis, target) {
+        (0, Some(_)) => 1.0,
+        (1, Some(center)) => center[0],
+        (2, Some(center)) => center[1],
+        (3, Some(center)) => center[2],
+        _ => 0.0,
+    }
 }
 
 /// Writes where strike `index` goes (`lightning::strike_geometry`) as eight little-endian `f32` at `out_ptr`: the

@@ -129,6 +129,47 @@ export const mapMatchChecks =
       JSON.stringify(turn)
     );
 
+    // T-235: a map with a `Lightning` fires its strikes on the sim clock (`bin:0x504a20`: 5 a minute strikes at tick 376), and
+    // each strike asks the session for its target on the tick that fires it. Maps without one report `null` and pass.
+    const hasStorm = await browser.evaluate<boolean>(
+      `window.botzin.match.lightning().length > 0`
+    );
+
+    if (hasStorm) {
+      await browser.evaluate(`(() => {
+        const m = window.botzin.match;
+        for (let i = 0; i < ${String(MAX_STEPS)} && m.snapshot().tick < 380; i += 1) m.advance(${String(STEP_MS)});
+        return m.snapshot().tick;
+      })()`);
+      // The animation loop draws the latest snapshot, which is what starts the strike (`advance` draws nothing): wait for a
+      // frame that has seen it (a software-rendered frame can take a second).
+      for (
+        let waited = 0;
+        waited < 10_000 &&
+        ((await browser.evaluate<number>(
+          `window.botzin.match.lightning()[0].spawned`
+        )) ?? 0) < 1;
+        waited += POLL_MS
+      ) {
+        await Bun.sleep(POLL_MS);
+      }
+    }
+    const storm = hasStorm
+      ? await browser.evaluate<{
+          readonly spawned: number;
+          readonly tick: number;
+        }>(
+          `({ spawned: window.botzin.match.lightning()[0].spawned, tick: window.botzin.match.snapshot().tick })`
+        )
+      : null;
+
+    add(
+      'a map with a Lightning fires its first strike on the sim clock',
+      storm === null ||
+        ((storm?.tick ?? 0) >= 376 && (storm?.spawned ?? 0) >= 1),
+      JSON.stringify(storm)
+    );
+
     const verdict = await browser.evaluate<{
       killed: number;
       phase: string;

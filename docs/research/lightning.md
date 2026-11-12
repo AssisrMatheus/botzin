@@ -1,6 +1,6 @@
 # Lightning (T-203)
 
-> **Status:** Built (Classic, bolts and thunder; targets and the frame check on swamp are open, see "Open")
+> **Status:** Built (Classic, bolts and thunder; targets wired to the match, T-235)
 
 Botzin's `Lightning` and `LightningData` against stock Torque, what a strike does to the game, the rules the port runs, and
 the evidence. Port code: `packages/sim/src/lightning.rs` (rules, tests), `apps/game/src/renderer/lightning.ts` (drawing),
@@ -74,8 +74,7 @@ sequence.
   for `[0, 1]`: it is in the binary, `bin:0x503e1b`). `client_point` scales that unit back into the box. A strike that hits no
   object therefore lands where the wrapped coordinate says, a different point from the server's choice; both are computed and
   `strike_geometry` reports both. The ray (`ray_heights`) runs from `scale.z / 2 + position.z` to `position.z - scale.z / 2`.
-- **Target choice** (`pick_target`, `query_box`, `boxes_overlap`): ported and tested over a candidate list; **not wired** to the
-  match (it needs the bots' world boxes and an occlusion ray per candidate), so a strike never ends on a bot. A strike with
+- **Target choice** (`pick_target`, `query_box`, `boxes_overlap`): ported and tested over a candidate list, wired to the match by T-235 (below). A strike with
   no target ends on the ground; the original ends on the target's centre when one is picked (every bolt `endPoint =
 strikePoint`). Cosmetic either way.
 - **Thunder** (`thunder_for`, `thunder_pick`): `t = dist_xy / 330`, at most 0.03 plays at once, else after `t`; the sound is
@@ -120,12 +119,33 @@ decoded (lever `decodeColour`, default on); over a dark sky this lands on the sa
 - The instance buffer holds 6800 segments (4 strikes x 1700, the worst case of three bolts of 27 segments and 135 splits of 4);
   a normal strike is about 270.
 
+## Target wired to the match (T-235, 2026-11-12)
+
+`lightning::pick_bot_target` (`packages/sim/src/lightning.rs`) runs `strikeRandomPoint`'s target choice over the session's state; the export
+`botzin_sim_lightning_target` (`ffi.rs`, read-only) answers one number per call (flag, x, y, z), `SimSession.lightningTarget` calls it, and
+`createLightning.onTick(tick)` asks once on the sim tick that fires strike `index` (`strikes_by_tick` increments), storing the answer in a ring of 8;
+the draw a frame later ends the bolts and the thunder on the bot's centre (`processEvent`: `strikePoint = objectCenter`). So the choice is a pure
+function of the state at the strike's tick and the seed: peers with equal state agree; a rollback below the strike tick asks again.
+
+- Candidates: bots `Alive` or `Dead` (`HYPOTHESIS`: `Destroyed` and `Parked` bots leave the container); box `WorldBox::player_yawed`, centre `(x, y, z + h/2)`.
+- Occlusion: the ray at the centre meets the bot first when no terrain or static surface lies above its box top and no taller bot box holds the ray's x, y
+  (`HYPOTHESIS`: the engine casts against collision meshes and every object).
+- **Only the turn client's bot can be struck.** `playerInWarmup` is "no controlling client" (`bin:0x503cc2..0x503dbf`, stock `lightning.cc:797`); Botzin's scripts give a control
+  object to the turn client only (`controlPlayer` `game.cs:228`, `:1021-1062`; others get the camera, `:526`, `:850-862`; a `follow` projectile takes it 800 ms after the
+  shot, `weapon.cs:172`; `processStageEnd` returns it to the camera, `game.cs:340-352`). `controlled_bot`: the turn client's `Player` in phases Starting, Active, Releasing,
+  and Flying with nothing followed (`HYPOTHESIS`: the first 800 ms of a followed flight).
+- Tests: `packages/sim/tests/swamp.rs` `a_strike_ends_on_the_bot_the_turn_client_controls`; `lightning.test.ts` (ring, rollback); e2e `map-swamp` (a strike fires on the sim clock);
+  browser check `work/t-235/diag.ts`: swamp strike 0 for seed `[2, 3]` has server point (-136.29, -332.69); with the turn bot placed there the strike reports `targeted: true`, end z 40.776 (bot z + h/2); without it `targeted: false`, end on the ground at the client point.
+
+## The "bolt" in `shore-tomb` is the trajectory aid (T-235)
+
+The ribbon with blue-white edges, green fill and dark segments in `work/t-229/swamp/frames/shore-tomb.png` is not a strike: the port frame at the same camera shows the
+same shape with `match.lightning()` reporting `drawn 0` (no strike alive), so it is the trajectory aid (T-156) in both frames. `Lightning::renderObject` (`bin:0x5046c0`) is
+additive as ported: `glBlendFunc(GL_SRC_ALPHA, GL_ONE)` (`push 1; push 0x302` at `0x504722`), `GL_MODULATE`, depth mask off; the binary has no `glBlendEquation`; an empty
+strike texture binds name 0 (`0x50483f..0x504858`). No stored original frame holds a bolt, so the bolt's look stays unchecked against the original.
+
 ## Open
 
-- **Swamp and deadcolony do not load in the port**, so the frame check on those maps is T-235's; the dev path proves the draw
-  on world_1 (`work/t-203/frames/strike-*.png`, `capture.ts`).
-- The target rule is not wired (needs bot boxes and occlusion rays); the strike ends on the ground.
+- No original frame with a known strike exists (width and fade unchecked numerically).
 - The thunder sounds are not in the content pack's swamp datablocks (only `SFX_*` profiles are captured): the port plays them
   from its audio table by profile name; `content-import` could capture the profiles a `LightningData` names.
-- A frame of the original with a known strike (age, position) would let the width and the fade be compared numerically; none
-  of the stored frames has one.

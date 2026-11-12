@@ -320,6 +320,94 @@ describe('the strikes', () => {
     expect(described.capacity).toBe(MAX_STRIKES * RECORDS_PER_STRIKE);
   });
 
+  test('a strike ends on the bot the sim tick chose (T-235): the bolt, the thunder and the point', () => {
+    const fake = fakeBridge();
+    const cues: ThunderCue[] = [];
+    const asked: number[] = [];
+    const lightning = createLightning({
+      bridge: fake.bridge,
+      /** The ground 100 units under the box top (not used for a targeted strike). */
+      groundAt: (_x, _y, top) => top - 100,
+      /** Records the cue. */
+      onThunder: (cue) => {
+        cues.push(cue);
+      },
+      rule: ruleOf('swamp'),
+      seed: [1, 2],
+      /** Strike 0 finds a bot at (3, 4, 5); the others find none. Records each question. */
+      target: (index, out) => {
+        asked.push(index);
+        out.set([3, 4, 5]);
+
+        return index === 0;
+      }
+    });
+
+    // The sim ticks 98, 99: nothing due, nothing asked. Tick 100 fires strike 0: asked once, at that tick.
+    lightning.onTick(98);
+    lightning.onTick(99);
+    expect(asked).toEqual([]);
+    lightning.onTick(100);
+    lightning.onTick(100);
+    expect(asked).toEqual([0]);
+    // The draw a frame later begins the strike on the chosen target, not on the ray's ground.
+    lightning.update(0, 100, camera);
+    expect(lightning.describe().active).toMatchObject([
+      { end: [3, 4, 5], index: 0, targeted: true }
+    ]);
+    expect(cues[0]?.position).toEqual([3, 4, 0]);
+    // Strike 1 finds no bot: it ends on the ground at the point of the module's geometry.
+    lightning.onTick(200);
+    lightning.update(1, 200, camera);
+    expect(asked).toEqual([0, 1]);
+    expect(lightning.describe().active[1]).toMatchObject({
+      end: [11, 20, 687.7],
+      index: 1,
+      targeted: false
+    });
+  });
+
+  test('a tick that goes back chooses the strikes after it again, a map without a target source asks nothing', () => {
+    const asked: number[] = [];
+    const fake = fakeBridge();
+    const lightning = createLightning({
+      bridge: fake.bridge,
+      /** Ground at 0. */
+      groundAt: () => 0,
+      /** Ignores the cue. */
+      onThunder: () => undefined,
+      rule: ruleOf('swamp'),
+      seed: [1, 2],
+      /** Records the question and finds nothing. */
+      target: (index) => {
+        asked.push(index);
+
+        return false;
+      }
+    });
+
+    lightning.onTick(100);
+    lightning.onTick(150);
+    // A rollback to before the strike, then forward again: the strike is chosen again from the corrected state.
+    lightning.onTick(99);
+    lightning.onTick(100);
+    expect(asked).toEqual([0, 0]);
+
+    const plain = createLightning({
+      bridge: fakeBridge().bridge,
+      /** Ground at 0. */
+      groundAt: () => 0,
+      /** Ignores the cue. */
+      onThunder: () => undefined,
+      rule: ruleOf('swamp'),
+      seed: [1, 2]
+    });
+
+    plain.onTick(100);
+    plain.update(0, 100, camera);
+    expect(plain.describe().active).toMatchObject([{ targeted: false }]);
+  });
+
   test('a map with no schedule never strikes on its own, the dev path strikes at a point', () => {
     const fake = fakeBridge();
     const lightning = createLightning({

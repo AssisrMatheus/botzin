@@ -25,7 +25,11 @@
 //! [`crate::rng::draw_keyed`] of `(seed, strike, bolt, purpose, counter)`, with the stock rule for every use.
 
 use botzin_game_schema::common::Vec3;
+use botzin_game_schema::content::ContentPack;
+use botzin_game_schema::state::{Life, MatchState, TurnPhase};
 
+use crate::access::turn_client_id;
+use crate::damage_model::WorldBox;
 use crate::dmath::{cosf, sin_cosf};
 use crate::rng::draw_keyed;
 
@@ -997,6 +1001,111 @@ pub fn emit_strike(
 )]
 fn jitter_frame(elapsed: f32, hz: f32) -> u32 {
     (elapsed.max(0.0) * hz) as u32
+}
+
+/// The bot a strike ends on, or `None` (`Lightning::strikeRandomPoint`, `bin:0x503b61..0x503dbf`, T-235): the server's
+/// strike point for `index` ([`server_point`]), the Players (bots) whose world box meets the query box, kept when the
+/// downward ray at their centre meets them first, the highest centre wins, and the `chanceToHitTarget` draw decides
+/// ([`pick_target`]). Returns the winner's centre, where every bolt ends (`processEvent`: `strikePoint = objectCenter`).
+///
+/// What a Player is here: a bot that is `Alive` or `Dead` (a `Destroyed` bot is blown up and a `Parked` one hidden,
+/// `HYPOTHESIS`: both leave the container). Its world box is `WorldBox::player_yawed` (the box the engine writes at
+/// `Player::setPosition`) and its centre `getObjBox().getCenter()` (`(0, 0, height / 2)` in object space) moved to the
+/// position (a z rotation leaves it on the axis). The ray runs from `scale.z / 2 + position.z` to `position.z - scale.z /
+/// 2` at the centre's x and y; `ground` gives the `z` of the first terrain or static surface on a segment. The ray meets
+/// the bot first when no such surface lies above the bot's box top and no taller bot's box holds the ray's x and y
+/// (`HYPOTHESIS`: the engine casts against the shapes' collision meshes and every object, not boxes; items and
+/// projectiles would also block).
+///
+/// A bot with no controlling client is `playerInWarmup` (`bin:0x503cc2..0x503dbf`): found, but never struck. Botzin's
+/// scripts give a control object to the turn client only (`controlPlayer`, `script:base/server/game.cs:228`, `:1021-1062`;
+/// every other client's control object is its camera, `:526`, `:850-862`), so [`controlled_bot`] is the only bot that can
+/// be struck.
+#[must_use]
+pub fn pick_bot_target(
+    state: &MatchState,
+    content: &ContentPack,
+    seed: [u32; 2],
+    index: u32,
+    rule: &Rule,
+    ground: &dyn Fn(Vec3, Vec3) -> Option<f32>,
+) -> Option<Vec3> {
+    let controlled = controlled_bot(state);
+    let (top, bottom) = ray_heights(rule);
+    let mut found: Vec<(u32, WorldBox)> = Vec::with_capacity(state.bots.len());
+
+    for bot in &state.bots {
+        if !matches!(bot.life, Life::Alive | Life::Dead) {
+            continue;
+        }
+        let Some(definition) = content.bots.get(&bot.def_id) else {
+            continue;
+        };
+
+        found.push((
+            bot.id,
+            WorldBox::player_yawed(bot.position, definition.armor.bounding_box, bot.yaw),
+        ));
+    }
+
+    let candidates: Vec<Candidate> = found
+        .iter()
+        .map(|&(id, world)| {
+            let center = world.center();
+            let blocked = ground([center[0], center[1], top], [center[0], center[1], bottom])
+                .is_some_and(|z| z > world.max[2])
+                || found.iter().any(|&(other, higher)| {
+                    other != id
+                        && higher.max[2] > world.max[2]
+                        && higher.min[0] <= center[0]
+                        && center[0] <= higher.max[0]
+                        && higher.min[1] <= center[1]
+                        && center[1] <= higher.max[1]
+                });
+
+            Candidate {
+                box_min: world.min,
+                box_max: world.max,
+                center,
+                visible: !blocked,
+                warmup: controlled != Some(id),
+            }
+        })
+        .collect();
+    let at = pick_target(
+        seed,
+        index,
+        rule,
+        server_point(seed, index, rule),
+        &candidates,
+    )?;
+
+    candidates.get(at).map(|candidate| candidate.center)
+}
+
+/// The bot the turn client controls, the only Player with a controlling client (see [`pick_bot_target`]): the turn
+/// client's `Player` from `nextTurn` (`controlPlayer`) until the camera takes the control: a `follow` projectile takes it
+/// 800 ms after the shot (`script:base/server/weapon.cs:172`) and `processStageEnd` gives it to the camera
+/// (`game.cs:340-352`). So: while the turn starts, runs, releases, and flies with nothing followed. `HYPOTHESIS`: the
+/// first 800 ms of a followed flight count as camera control.
+#[must_use]
+pub fn controlled_bot(state: &MatchState) -> Option<u32> {
+    let held = match state.turn.phase {
+        TurnPhase::Starting | TurnPhase::Active | TurnPhase::Releasing => true,
+        TurnPhase::Flying => state.turn.followed_projectile.is_none(),
+        TurnPhase::Pending | TurnPhase::Ending | TurnPhase::Over => false,
+    };
+
+    if !held {
+        return None;
+    }
+    let client = turn_client_id(state)?;
+
+    state
+        .clients
+        .iter()
+        .find(|candidate| candidate.id == client)?
+        .player
 }
 
 #[cfg(test)]

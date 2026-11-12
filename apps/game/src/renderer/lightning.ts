@@ -84,6 +84,8 @@ export type LightningBridge = {
   ) => number;
   /** The record buffer of the last `emit` (valid until the next call). */
   readonly records: () => Float32Array;
+  /** Where the parameter block lies in the module's memory (a session's `lightningTarget` reads it there). */
+  readonly ruleBuffer?: { readonly length: number; readonly pointer: number };
   /** Writes the parameter block the other calls read. */
   readonly setRule: (block: Float32Array) => void;
   /** Writes the eight floats of `lightning::strike_geometry` into `out`; 0 on success. */
@@ -150,7 +152,12 @@ type StrikeSlot = {
   index: number;
   /** Records written at the last update. */
   records: number;
+  /** Whether the strike ends on a bot (T-235). */
+  targeted: boolean;
 };
+
+/** Strikes whose target the sim tick has chosen and the draw has not begun yet (a strike begins within a frame of its tick). */
+const TARGET_RING = 8;
 
 /** The block the module reads: the rule's fields in `lightning::Rule::from_le_bytes`' order. */
 export const ruleBlock = (rule: LightningDesc, target: Float32Array) => {
@@ -180,7 +187,8 @@ export const createLightning = ({
   groundAt,
   onThunder,
   rule,
-  seed
+  seed,
+  target
 }: {
   readonly bridge: LightningBridge;
   readonly groundAt: (
@@ -192,6 +200,11 @@ export const createLightning = ({
   readonly onThunder: (cue: ThunderCue) => void;
   readonly rule: LightningDesc;
   readonly seed: readonly [number, number];
+  /**
+   * Writes the centre of the bot strike `index` ends on into `out` and returns true (`lightning::pick_bot_target` over the
+   * session's state, T-235), or returns false for no target; asked once per strike, on the sim tick that fires it.
+   */
+  readonly target?: (index: number, out: Float32Array) => boolean;
 }) => {
   const block = new Float32Array(PARAM_FLOATS);
   const geometry = new InstancedBufferGeometry();
@@ -276,8 +289,15 @@ export const createLightning = ({
     begun: 0,
     end: [0, 0, 0],
     index: 0,
-    records: 0
+    records: 0,
+    targeted: false
   }));
+  /** The targets chosen on the strike ticks: index, whether a bot is struck, its centre (a ring: no allocation per strike). */
+  const chosenIndex = new Int32Array(TARGET_RING).fill(-1);
+  const chosenHit = new Uint8Array(TARGET_RING);
+  const chosenPoint = new Float32Array(TARGET_RING * 3);
+  const targetOut = new Float32Array(3);
+  let noted = 0;
   const geometryOut = new Float32Array(8);
   const thunderOut = new Float32Array(3);
   const scratch = new Vector3();
@@ -292,7 +312,15 @@ export const createLightning = ({
   bridge.setRule(block);
 
   /** Starts a strike with the given shape index at the Torque point `(x, y)`: the ray, the thunder, a pooled slot. */
-  const begin = (index: number, x: number, y: number, seconds: number) => {
+  const begin = (
+    index: number,
+    pointX: number,
+    pointY: number,
+    seconds: number
+  ) => {
+    let x = pointX;
+    let y = pointY;
+
     const slot = slots[nextSlot];
 
     if (slot === undefined) {
@@ -303,12 +331,24 @@ export const createLightning = ({
     const top = rule.scale[2] * 0.5 + rule.position[2];
     const bottom = rule.position[2] + -rule.scale[2] * 0.5;
 
+    const place = index % TARGET_RING;
+    // `processEvent` with a target: `strikePoint = objectCenter` (the bolts end on the bot's centre, the thunder is placed
+    // there); without one, the ray's ground.
+    const targeted = chosenIndex[place] === index && chosenHit[place] === 1;
+
+    if (targeted) {
+      x = chosenPoint[place * 3] ?? x;
+      y = chosenPoint[place * 3 + 1] ?? y;
+    }
     slot.active = true;
     slot.begun = seconds;
     slot.index = index;
+    slot.targeted = targeted;
     slot.end[0] = x;
     slot.end[1] = y;
-    slot.end[2] = groundAt(x, y, top, bottom);
+    slot.end[2] = targeted
+      ? (chosenPoint[place * 3 + 2] ?? 0)
+      : groundAt(x, y, top, bottom);
 
     // `scheduleThunder`: nothing without thunder sounds; the camera is the listener's place.
     if (rule.thunderSounds.length === 0) {
@@ -399,6 +439,33 @@ export const createLightning = ({
   };
 
   /**
+   * The sim tick `tick` was simulated: when it fires a strike, chooses its target from the session's state at that very
+   * tick (`strikeRandomPoint` runs in the server's tick), so every peer holding the same state picks the same bot
+   * (T-235). The draw begins the strike a frame later and reads this choice.
+   */
+  const onTick = (tick: number) => {
+    if (target === undefined) {
+      return;
+    }
+    const due = bridge.strikesByTick(rule.strikesPerMinute, tick);
+
+    // The tick went back (a rollback, a restart): the strikes after it are chosen again.
+    noted = Math.min(noted, due);
+    // A jump past the pool starts only the last strike (as `update` does).
+    noted = Math.max(noted, due - 1);
+    while (noted < due) {
+      const place = noted % TARGET_RING;
+
+      chosenIndex[place] = noted;
+      chosenHit[place] = target(noted, targetOut) ? 1 : 0;
+      chosenPoint[place * 3] = targetOut[0] ?? 0;
+      chosenPoint[place * 3 + 1] = targetOut[1] ?? 0;
+      chosenPoint[place * 3 + 2] = targetOut[2] ?? 0;
+      noted += 1;
+    }
+  };
+
+  /**
    * The dev path: starts a strike now at the Torque point `(x, y)` (a shape index of its own, so it is not one the schedule
    * will use), for a map with no `Lightning` or between scheduled strikes.
    */
@@ -414,7 +481,8 @@ export const createLightning = ({
       .map((slot) => ({
         end: [...slot.end],
         index: slot.index,
-        records: slot.records
+        records: slot.records,
+        targeted: slot.targeted
       })),
     capacity: CAPACITY,
     drawn,
@@ -432,7 +500,7 @@ export const createLightning = ({
     bridge.dispose();
   };
 
-  return { describe, dispose, mesh, strikeAt, update };
+  return { describe, dispose, mesh, onTick, strikeAt, update };
 };
 
 /** One drawn `Lightning`. */
