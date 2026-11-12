@@ -2,9 +2,12 @@
 // a bare launch lands in botzin.slice and a wrapped one does not nest.
 import { expect, test } from 'bun:test';
 import { spawnSync } from 'node:child_process';
+import { existsSync, mkdirSync, mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import { sweepMarked, TIMEOUT_EXIT } from './harness-lifecycle.ts';
+import { sweepCaches, sweepMarked, TIMEOUT_EXIT } from './harness-lifecycle.ts';
 
 const FIXTURE = fileURLToPath(
   new URL('./harness-lifecycle.fixture.ts', import.meta.url)
@@ -176,3 +179,26 @@ test.skipIf(process.platform !== 'linux')(
     process.kill(live);
   }
 );
+
+test('the cache sweep removes only the directories of dead harnesses', () => {
+  const root = mkdtempSync(join(tmpdir(), 'botzin-cache-'));
+  const names = {
+    dead: '.vite-e2e-999999-4000',
+    deadOld: '.vite-e2e-old-999999-4000',
+    live: `.vite-e2e-${String(process.pid)}-4001`,
+    template: '.vite-e2e',
+    unrelated: '.vite'
+  };
+
+  for (const name of Object.values(names)) {
+    mkdirSync(join(root, name, 'deps'), { recursive: true });
+  }
+
+  sweepCaches(root);
+  expect(existsSync(join(root, names.dead))).toBe(false);
+  expect(existsSync(join(root, names.deadOld))).toBe(false);
+  expect(existsSync(join(root, names.live))).toBe(true);
+  expect(existsSync(join(root, names.template))).toBe(true);
+  expect(existsSync(join(root, names.unrelated))).toBe(true);
+  rmSync(root, { force: true, recursive: true });
+});

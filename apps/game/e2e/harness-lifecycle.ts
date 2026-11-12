@@ -14,6 +14,7 @@ import {
 } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 
 /** Set in the environment of a run that is already inside `botzin.slice` (or that must not relaunch). */
 export const SLICE_MARKER = 'BOTZIN_IN_SLICE';
@@ -21,6 +22,10 @@ export const SLICE_MARKER = 'BOTZIN_IN_SLICE';
 export const TIMEOUT_EXIT = 124;
 /** Environment variable holding the pid of the harness that started a process, for the sweep. */
 export const OWNER_MARKER = 'BOTZIN_HARNESS_OWNER';
+/** Where the per-server Vite caches live (`dev-cache.ts`); each is `.vite-e2e-<harness pid>-<port>`, a retired template is `.vite-e2e-old-<harness pid>-<n>`. */
+export const CACHE_ROOT = fileURLToPath(
+  new URL('../node_modules/', import.meta.url)
+);
 const SLICE = 'botzin.slice';
 const LEASES = join(tmpdir(), 'botzin-harness');
 
@@ -253,6 +258,33 @@ const ownerOf = (pid: number) => {
 };
 
 /**
+ * T-268: removes the per-server cache directories of harnesses that are no longer alive (`.vite-e2e-<pid>-...` in `root`).
+ * The same owner rule as the process sweep: a directory whose harness is alive, or is this one, is never touched; the
+ * shared template (`.vite-e2e`, no pid) is never touched either.
+ */
+export const sweepCaches = (root: string = CACHE_ROOT) => {
+  let names: string[] = [];
+
+  try {
+    names = readdirSync(root);
+  } catch {
+    return;
+  }
+
+  for (const name of names) {
+    const owner = /^\.vite-e2e-(?:old-)?(\d+)-/.exec(name)?.[1];
+
+    if (
+      owner !== undefined &&
+      Number(owner) !== process.pid &&
+      !alive(Number(owner))
+    ) {
+      rmSync(join(root, name), { force: true, recursive: true });
+    }
+  }
+};
+
+/**
  * Kills every process whose environment carries `OWNER_MARKER` naming a harness that is no longer alive (its servers,
  * agent-browser daemons, Chrome and Xvfb all inherit the marker). A process without the marker, or whose harness is
  * alive, is never touched: sessions and servers started by anyone else are safe.
@@ -265,6 +297,8 @@ export const sweepMarked = (table: Row[] = processTable()) => {
       killTree(row.pid, table);
     }
   }
+
+  sweepCaches();
 };
 
 /**
