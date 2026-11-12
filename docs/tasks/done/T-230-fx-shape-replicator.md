@@ -122,3 +122,15 @@ replicators ...]` (`work/t-230-255-val/origin-test.log`). `tooling/content-impor
   8/8 lib; `--test replicator -- --include-ignored`: 2/2 on real data. `botzin-sim-derive deadcolony -- --include-ignored`:
   `deadcolony_derives_and_its_replays_validate` ok (48.7 s). Clippy `-D warnings --all-targets` and `cargo fmt --check` clean on the
   content-import and sim-derive crates.
+
+### Validation (re-architect Opus, 2026-11-12)
+
+- **Verdict: PASS** (attempt 2; with attempt 1's other items PASS, T-230 passes overall). Logs: `work/t-252-val/cargo.log`, `cargo2.log`.
+- `cargo test -p botzin-content-import -- --include-ignored`: 16 passed, including `every_value_has_an_origin` and
+  `generated_content_equals_the_committed_fixture`. `cargo test -p botzin-sim replicator -- --include-ignored`: 8/8 lib;
+  `--test replicator -- --include-ignored`: 2/2 on real data. `deadcolony_derives_and_its_replays_validate`: ok (48.8 s).
+- Fixture: `git diff 236de54 HEAD -- packages/game-schema/fixtures` is empty, so the content JSON did not change after attempt 1.
+- The change (`camel` pointer, `radius` under `innerRadius/0..1` and `outerRadius/0..1`, `shape`, block-line origins for
+  `staticsBefore` and `interiorsBefore`) matches the attempt log. The code landed in `59e6de4` (T-261's commit), not `0fd388f`,
+  which holds only docs and the Bun test. This affects history only.
+- Minor: `content-import` test `the_committed_fixture_is_schema_v8` checks `SCHEMA_VERSION`, which is 9 since attempt 1. Its name is stale.

@@ -48,3 +48,19 @@ warm every body detail level at boot as T-220 did for the statics).
   `programsSize` steps once (346997 to 347016, as before). Before that batch: 4 passes then `c9-5.log` FAIL, a harness error from two
   page reloads (dev-cache template still being completed, T-252), no counter difference. Earlier 1 pass (`old/classic9-1.log`). Planted
   `--mode restart --plant --strict` FAIL (`planted-1.log`). Other Classic rows were not run, so no row moved (row 1 not touched, no re-bless).
+
+### Validation (re-architect Opus, 2026-11-12)
+
+- **Verdict: PASS.** Logs: `work/t-252-val/c9-1.log`..`c9-3.log`, `classic-full.log`, `restart-1.log`.
+- Classic row 9: 3/3 PASS, 0 reloads. Full Classic: 10/10 PASS (HEAD `031575f`, docs-only past `94111ad`, plus uncommitted T-264
+  files); row 1 passed at 0 LSB this run. The planted control FAILs (`planted-1.log`). In every reading each body
+  detail level has 4 silhouette render objects (one per shadow slot), which confirms the cause.
+- Nature of the fix: a port-side warm-up of WebGPU render objects, not original behaviour, and nothing drawn changes. The warm
+  bitmap goes to the slot's target. In the same `update`, `prepareSlot` redraws that target, because `lastBitmap` is `-Infinity`
+  and `bmpDim` is reset to 0 at `acquire`. Generic and supplied tiles do not sample the target. Classic frames are unchanged
+  (rows 1, 4, 7 PASS). Allocation: `revealDetailLevels` allocates two arrays and a closure once per caster spawn. After
+  `slot.warmed` the check is one branch per slot per frame with no allocation. `shape-detail.test.ts` 10/10.
+- Latent gap: the warm-up does not check `holder.visible`. A caster hidden at its first update would be marked warmed without
+  drawing, which is not the case today (bot holders are visible when added). It also relies on bot `SkinnedMesh`es having
+  `frustumCulled = false`, because the warm draw aims at the slot's previous centre. Proposed task (low priority): "T-257
+  warm-up waits for a visible holder and aims at the caster".

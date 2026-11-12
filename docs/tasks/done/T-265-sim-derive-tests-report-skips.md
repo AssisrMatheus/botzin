@@ -44,3 +44,15 @@ Finish T-255's rule for the files it could not touch (T-255 validation, 2026-11-
     0 fail (`hidden-bun.log`).
   - clippy `-D warnings --all-targets` and `cargo fmt --check` clean on `botzin-sim-derive`; `eslint`, `prettier` and
     `tsc --noEmit` on the TS file clean (see the run notes in the reply).
+
+### Validation (re-architect Opus, 2026-11-12)
+
+- **Verdict: PASS.** Logs: `work/t-252-val/cargo.log`, `hidden-ignored.log`, `bun-sky.log`.
+- With originals: `cargo test -p botzin-sim-derive tests:: -- --ignored`: 10/10 ok (the five converted plus the five `interior_tests`). A plain run
+  lists the 10 as `ignored, <reason>` (11 passed).
+- Hidden (empty tmpfs over `work/` in `unshare -Urm`; the real `work/` read 337 entries before and after): `cargo test --no-fail-fast
+-p botzin-sim-derive -- --ignored`: 10 FAILED, 0 passed. Each panic names the missing `.ter` or DIF. A plain run is still
+  11 passed, 10 ignored. Bun `world4-sky-texel.test.ts`: 16 pass with originals; 15 pass, 1 skip, 0 fail when hidden.
+- No early `return` on missing data is left in `tests.rs`. The Rust change landed in `59e6de4` (T-261's commit), not `0fd388f`.
+- Provenance note: `work/t-265/proof.sh` passes `--no-fail-fast` after `--`, which libtest rejects ("Unrecognized option"),
+  so that script as written does not produce `hidden-ignored.log`. The result reproduces with the flag on the cargo side.

@@ -47,3 +47,20 @@ Two hardening items from the T-242 validation (2026-11-11, `tasks/done/T-242-res
   (`planted-1.log`: `geometries 102..105`, `live.intervals 0..3`, `uniformBuffers 422..425`); Classic row 9 see T-257.
 - Note: runs 2 and 3 of the first batch (`work/t-252/old/`) failed because another worker changed `content.mvp.json` (02:18) before
   the sim wasm was rebuilt (02:29): "the simulation refused to start". Not this task.
+
+### Validation (re-architect Opus, 2026-11-12)
+
+- **Verdict: PASS.** Logs: `work/t-252-val/restart-1.log`, `restart-2.log`, `planted-1.log` (run on `94111ad` plus other workers'
+  uncommitted T-264 files; no failure came from them).
+- `--mode restart --strict` 2/2 PASS: 0 page reloads, `live.timeouts=0`, `maxItems: 4` in the reading, flat at 422 uniform buffers.
+  Only `programsSize` steps once, as before. `--plant --strict` FAILs on the planted growth (geometries 102 to 105,
+  attributes 169 to 172).
+- Code: `maxItems` is in the `import.meta.env.DEV` block of `match-engine.ts` and comes from content `fieldItems.maxItems`.
+  `settle` throws when it is not a number and still waits for `items >= maxItems` with 4 equal readings, so the gate is not
+  looser. The dev toolbar is off only in `e2e/astro.e2e.config.mjs`, and Classic now uses that config.
+- `dev-cache.ts`: a missing template is safe (no copy, so a cold cache, which the harness's reload retry covers). Each
+  cache is removed or promoted in `stop` and on the start-failure path, and no per-server directory was left after my 7 runs.
+  Gaps: (1) a harness killed before `stop` leaves its `node_modules/.vite-e2e-<pid>-<port>` (about 19 MB), and nothing
+  sweeps stale ones; (2) `remove` deletes and renames the template while another server of the same run may be copying it
+  (the likely cause of `c9-5`, still a `HYPOTHESIS`); (3) `run.ts` copies the template in preview mode too, where the copy is
+  unused. Proposed task: "e2e dev cache: sweep stale per-server directories at start and swap the template atomically".
