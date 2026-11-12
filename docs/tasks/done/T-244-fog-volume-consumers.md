@@ -23,7 +23,7 @@ Close the T-204 validator's findings before the first live-volume map's frame ch
 - [x] Statics cull on the full fog (`match-statics.ts`)
 - [x] Water test with a live volume
 - [x] `$specialFog` citation (`research/sky-water.md`)
-- [ ] Classic 10/10, world_1 readback unchanged (readback PASS; Classic 9/10 in one run, row 3 flaked (T-247) and passed alone; needs the validator)
+- [x] Classic 10/10, world_1 readback unchanged (readback PASS; Classic 9/10 in one run, row 3 flaked (T-247) and passed alone; validation 2 PASS)
 
 ## Notes / evidence
 
@@ -195,3 +195,62 @@ Close the T-204 validator's findings before the first live-volume map's frame ch
   host-load flake, nothing in this change touches poses. Classic 10/10 was not reached in one run; row 3 passed on its re-run.
 - **Output:** `apps/game/src/renderer/{world-fog-volumes,world-fog-shapes,projected-shadow-view,static-detail}.ts`, `world-fog-alloc-probe.ts` (new),
   `world-fog-alloc.test.ts` (new), `{world-fog,match-statics}.test.ts`; `docs/research/sky-water.md`; `work/t-244/`.
+
+### Validation 2 (re-architect Opus, 2026-11-11)
+
+**Verdict: PASS** (all five scope items; items 2 to 6 of the original oracle still hold). Commit checked: `a8aa824`. Logs:
+`work/t-244-val2/`.
+
+1. **Allocation-free band rebuild: PASS.** `world-fog-alloc.test.ts` passed 5 of 5 serial runs (scavenges baseline 15,
+   control 30-31, closure 214, rebuild 30-31; `alloc-test-5x.log`). It also passed 4 runs in parallel and one with
+   `NODE_OPTIONS=--max-semi-space-size=64`, with the same counts (`alloc-robustness.log`). The counts are driven by
+   allocation, not by time, so CPU noise does not move them. The thresholds are sound. One boxed number per call
+   (12 B x 2e6 is about 23 scavenges) already exceeds `control + 10`. A V8 that optimised the closure away would fail
+   `closure > 3 x control`, a loud false FAIL rather than a silent PASS. Against the attempt-1 file (extracted myself:
+   `git show a8aa824^:…/world-fog-volumes.ts` to `work/t-244-val2/old/`), the probe's `rebuild` mode gives 214
+   scavenges; HEAD's file gives 30 (`probe-old-vs-new.log`). The probe imports the real module
+   (`world-fog-volumes.ts` by default, or the path given). The earlier validator's probe on the new code gives
+   `into` 30 = `inlined` 30, down from 214 (`val1-probe-new.log`). Stronger check of my own
+   (`probe/smi-probe.mts`): integer camera heights remove the caller's argument boxing, and over 4e6 calls the new
+   rebuild shows **0** scavenges (baseline 0) against 367 for the attempt-1 file (`smi-probe.log`). So the function
+   itself allocates nothing; the 15 B per call left in the test's control and rebuild loops is the caller boxing
+   `-20.5`-style heights.
+2. **Shadows take the raw haze: PASS.** `work/t-244-val/shapebase-render.asm`: `getHazeAndFog` (thunk `0x40cc57` →
+   `jmp 0x5df920`, `work/t-244-val/thunks.asm:9655`) is a thiscall that pops its 8 bytes, and its result is stored at
+   `bin:0x4ce3e9` (`fstp [esp+0x14]`). Every later stack write up to `bin:0x4ce51a` lands elsewhere (`[esp+0x30..0x40]`
+   after the two pushes, `[esp]`, `[esp+0x44/0x48]`). `bin:0x4ce51a` reloads `[esp+0x14]` unchanged into the second
+   argument of `0x40f650` (→ `jmp 0x4cae90`) at `bin:0x4ce52e`. There is no compare against 1/64 in between. The port's
+   `shadowFogAmount` returns `haze(cameraZ, dist, deltaZ)` unchanged, and `projected-shadow-view.ts:444` uses it. The
+   unit test discriminates the two functions: at haze 0.1/15 the shape gets 0 and the shadow the raw value. Gap
+   (follow-up): no test sees the wiring. HEAD's tests with `projected-shadow-view.ts` reverted to `shapeFogAmount`
+   still pass, 29 of 29 (`mutation.log`).
+3. **`FOG_CULL = Math.fround(0.99)`: PASS.** The bytes at `bin:0x726798` are `00000080 14aeef3f`, the double
+   0.9900000095367432, and `Math.fround(0.99)` is identical (`fogcull-bytes.log`). `bin:0x4e081d` does
+   `fcomp qword [0x726798]`, then `test ah,0x41` and `je 0x4e093f`, which reaches `xor al,al` (return false) only
+   when the haze is strictly greater. The port draws `<= FOG_CULL`. The edge test discriminates: HEAD's tests on the
+   attempt-1 `static-detail.ts` (0.99) FAIL (`mutation.log`, and 0.9900000095 would also be culled there). Unit tests
+   pass (`unit.log`, 53).
+4. **`research/sky-water.md` HYPOTHESIS changes: PASS.** `bin:0x487531` `push 0x9b28f4`, `bin:0x487536` `push 3`,
+   `bin:0x487538` `push 0x72345c`, then `call 0x4063fc` (→ `jmp 0x43dd30`); after a second identical call,
+   `add esp,0x18` (cdecl). The string at `0x72345c` is `specialFog` (`specialfog-reg.log`). The height argument at
+   `bin:0x4ce3d5` is confirmed in item 2. Two stale phrases remain in the same paragraph (lines 199-200, follow-up):
+   it still says `projected-shadow-view.ts` (`shapeFogAmount`), and "proved by a counter test", which predates the
+   GC-trace test.
+5. **Classic and the world_1 readback: PASS.** I ran on snapshots, not the live tree, because the uncommitted T-245
+   `sky.ts` change sits in the live tree. `work/t-244-val2/head/` is `git archive` of HEAD `1096b6a` (includes
+   `a8aa824` and T-246). `base/` is the same minus `a8aa824`, reverse-applied with `patch -R -p1`
+   (`a8aa824-game.patch`, `snapshot-diff.txt`). Classic on `head/` gave 9/10 (`classic.log`). Row 3 failed on
+   `compare-numbers.py final` (T-247), and alone `--rows 3` it PASSES (`classic-row3.log`). `a8aa824` touches fog,
+   shadow fog and the statics cull, not poses, so row 3 is not this change. Row 9 PASSES. The world_1 readback compare
+   `t244val2-base` vs `t244val2-head`: **PASS, 0 of 921,600 pixels differ** (`rb-cmp.log`,
+   `work/t-091/diff-t244val2-base-t244val2-head.json`). eslint and prettier are clean on the commit's files, and
+   `tsc --noEmit` exits 0 (`static-checks.log`). Note: the `exit` codes in `browser-summary.txt` are my script's
+   mistake (`$(date)` ran before `$?` was read), so each run was judged from its log's PASS/FAIL lines.
+
+**Proposed follow-ups.**
+
+- "Projected shadow view: a test that the slot's fog is the raw haze" (a revert to `shapeFogAmount` passes every unit
+  test today).
+- Doc fix, `research/sky-water.md:199-200`: `shapeFogAmount` → `shadowFogAmount`, and name `world-fog-alloc.test.ts`
+  (the GC-trace oracle) beside the counter test.
+- T-247 (already filed): row 3 failed again in the full run and passed alone.
