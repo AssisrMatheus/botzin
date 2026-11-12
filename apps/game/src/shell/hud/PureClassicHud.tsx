@@ -22,6 +22,7 @@ import {
   botHudShown,
   clockSeconds,
   degrees,
+  directionDegrees,
   mountedNameVisible,
   weaponName,
   windSpeedText
@@ -294,7 +295,7 @@ export const PureClassicHud = ({
           font: 'Ozone_14',
           justify: 'right',
           testId: 'hud-direction',
-          text: hasBot ? degrees(match?.yaw ?? 0) : ''
+          text: hasBot ? directionDegrees(match?.yaw ?? 0) : ''
         })}
         {/* The arrow is a 3D shape the renderer draws into the canvas at this rectangle (T-157, `renderer/wind-arrow.ts`);
           the element stays so the HUD and the tests know where it is and whether it shows. */}

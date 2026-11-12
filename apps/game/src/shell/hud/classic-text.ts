@@ -11,6 +11,17 @@ export const degrees = (radians: number) =>
   ((radians * 180) / Math.PI).toFixed(1);
 
 /**
+ * The direction box's text (`GuiAngleHud` axis 2, `bin:0x4e2ea0`, T-296). The original reads the control object's
+ * transform (vtable +0x17c) and takes `A = atan2(-m[0][1], m[1][1])` (FPU `atan2`, 0x6a764a), which is the stored
+ * rotation about z (`-rot` of `setTransform("0 0 1" rot)`, i.e. the port's `yaw`), wrapped to (-pi, pi]. Axis 2 then
+ * prints `(-A * 180) / pi + 180: `-A * 180 / pi + 180`, with the constants read at 0x720e58 (double 180.0) and
+ * 0x71fae8 (double pi), through `"%4.1f"` (0x7252d8). So the box reads `180 - degrees(wrapped yaw)`, in [0, 360).
+ * Samples from the original's frames: rot -2.2 prints 53.9; rot -0.94 prints 126.1.
+ */
+export const directionDegrees = (yaw: number) =>
+  (180 - (Math.atan2(Math.sin(yaw), Math.cos(yaw)) * 180) / Math.PI).toFixed(1);
+
+/**
  * The turn clock's text: whole seconds left, two digits (`GuiClockHud` `format = "SS"`, `playGui.gui:200`; the original
  * prints `00` while no turn runs and `15` after, `work/t-169/frames/hud-bottom.png`; the zero pad is read from that
  * capture, the rounding up is a `HYPOTHESIS`).

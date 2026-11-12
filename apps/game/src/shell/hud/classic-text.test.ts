@@ -4,6 +4,7 @@ import {
   botControlled,
   botHudShown,
   clockSeconds,
+  directionDegrees,
   mountedNameVisible,
   weaponName,
   windSpeedText
@@ -81,5 +82,17 @@ describe('the bot HUD of a waiting player (HideInv)', () => {
     expect(botHudShown('flying', 1, 1)).toBe(false);
     expect(botHudShown('active', 0, null)).toBe(true);
     expect(botHudShown('active', null, 1)).toBe(true);
+  });
+});
+
+describe('the direction box text (GuiAngleHud axis 2, bin:0x4e2ea0)', () => {
+  test('reads 180 + rot for the original frames: rot -2.2 -> 53.9, rot -0.94 -> 126.1', () => {
+    // The port's stored yaw is -rot (work/t-271/port-yaw.ts).
+    expect(directionDegrees(2.2)).toBe('53.9');
+    expect(directionDegrees(0.94)).toBe('126.1');
+  });
+  test('wraps the yaw like the matrix atan2 does', () => {
+    expect(directionDegrees(2.2 + 2 * Math.PI)).toBe('53.9');
+    expect(directionDegrees(0)).toBe('180.0');
   });
 });
