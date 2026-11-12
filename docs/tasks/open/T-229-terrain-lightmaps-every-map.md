@@ -6,7 +6,7 @@
   original's `<stem>_<hash>.ml` cache is captured from one load of the mission under Proton (`flock work/.proton.lock`),
   decoded by `asset-pack lighting` and checked byte for byte against the original's live terrain bitmap, as T-195 did for
   iceland; provenance per map in `work/t-229/`.
-- **Attempts:** 3/3
+- **Attempts:** 4 (attempts 1-3 each succeeded on their maps; see the orchestrator note)
 - **Depends on:** owner approval of the Proton launches (T-223 Questions)
 
 ## Objective
@@ -17,8 +17,8 @@ lumel until then). Parent: [T-223](T-223-all-missions.md); inventory: [`research
 ## Done when
 
 - [x] One load per mission of the original, its `.ml` written (Islands and world_5 done, attempt 1; world_4 and swamp done, attempt 2; world_3, metalworld_2, deadcolony done, attempt 3)
-- [ ] `asset-pack lighting` accepts each cache layout (refuses unknown ones) (accepts Islands, world_5, world_4, swamp and world_3 unchanged; **refuses the two interior layouts**, metalworld_2 and deadcolony: a tooling change is needed, see attempt 3)
-- [x] Byte-exact check per map (T-195 method, `research/world-lighting.md`) (Islands, world_5, world_4, swamp, world_3 PASS on the original cache; metalworld_2 and deadcolony PASS on a derived two-chunk copy of the terrain chunk, because the unchanged tool refuses the full file)
+- [x] `asset-pack lighting` accepts each cache layout (refuses unknown ones) (all seven caches, including the two interior layouts, attempt 4)
+- [x] Byte-exact check per map (T-195 method, `research/world-lighting.md`) (Islands, world_5, world_4, swamp, world_3 PASS on the original cache; metalworld_2 and deadcolony PASS on a derived two-chunk copy of the terrain chunk, because the unchanged tool refuses the full file); attempt 4: metalworld_2 and deadcolony also PASS on the full original caches
 
 ## Notes / evidence
 
@@ -111,3 +111,16 @@ Attempts 1 to 3 each succeeded on their maps; none failed, so the task is not bl
 the interior layouts (chunk count 2 + interiors, PNG ended at its `IEND`, interior chunks skipped by size, `mlwalk.py`),
 checked on the full metalworld_2 and deadcolony caches; then the Opus validator. world_3's `ruins-far` has no camera
 matrix (the original stalls after the fourth placement in three launches); its three other frames carry matrices.
+
+### Attempt 4 (re-analyst, 2026-11-12): interior layouts
+
+- **Change** (`tooling/asset-pack/src/lighting.rs`, help text in `cli.rs`): `terrain_lumels` accepts version 16, count `n >= 2`, chunk 0 type 0, chunk 1 type 2 (PNG ended at its `IEND`), chunks 2..n of type 1
+  skipped by their sizes (mini-chunk size word, `c` + counts, `i` + indices, `l` PNGs each ended at `IEND`, `z` + zip bytes: `work/t-229/mlwalk.py`, stock `sceneLighting.cc:263-336, 339-352, 380-470` reference only),
+  and requires the file to end at the last chunk. Unknown type, cut chunk, count mismatch and trailing byte give an error. Interior lighting is not decoded (T-012). Terrain decode unchanged.
+- **Tests.** `cargo test -p botzin-asset-pack`: 32 passed. New in `lighting.rs`: `skips_interior_chunks` (2 and 1 interiors, output equals the two-chunk output), `refuses_bad_interior_layouts` (bad type, truncated,
+  trailing byte, count too small, count too large, count 1), `real_caches_equal_the_live_bitmaps` (all nine real files, prints `SKIP` per missing file; with `BOTZIN_REQUIRE_SOURCES` set it fails if not all nine are found). clippy
+  `-D warnings` and `cargo fmt --check` clean.
+- **Byte-exact** (CLI debug binary, outputs in `work/t-229/attempt4/`): the full `metalworld_2_d9ae051.ml` and `deadcolony_561bd144.ml` give `.rgb5551` `cmp`-equal to `original-terrain.rgb5551`; world_3, world_4, world_5,
+  swamp and Islands also `cmp` equal. Every `_light.webp` from the CLI is `cmp`-identical to the existing `work/t-229/<stem>/<stem>_light.webp` (sha256 prefixes in `work/t-229/before-webp.sha`), so the
+  metalworld_2 and deadcolony webps made from the full caches equal those from the derived copies; none overwritten.
+- **Left:** copy the webps to `work/converted/data/terrains/` and wire them (another task); Opus validator.

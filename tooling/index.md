@@ -403,9 +403,10 @@ Example: `pnpm --filter @botzin/content-import start check`
 `pnpm --filter @botzin/asset-pack start [build|list|encoders|sounds|hud] [--root <repo>] [--out <dir>] [--lang <dir>] [--ktx <path>] [--mission <stem>]...`
 
 `pnpm --filter @botzin/asset-pack start lighting --input <cache.ml> --out <work/output.webp>` decodes a
-version 16 mission-plus-terrain cache (one mission chunk, one terrain chunk whose PNG ends the file: the layout of
-`world_1` and `iceland`, each checked against the running original, T-093 and T-195) into a 512×512 lossless WebP containing the original five-bit lumel channels in display order (red = bits 5-1, green = bits 10-6, blue = bits 15-11; `bin:0x603e02`).
-The output is restricted to `work/` and is not a display-colour image. Other cache layouts (other chunk tags, bytes after the PNG) are refused.
+version 16 cache (one mission chunk, one terrain chunk whose PNG is ended by its `IEND`, then zero or more interior
+chunks, type 1, skipped by their sizes and **not decoded**: that is the DIF/interior work, T-012; the walk and its
+evidence are in `docs/research/world-lighting.md`, "Interior layouts") into a 512×512 lossless WebP containing the original five-bit lumel channels in display order (red = bits 5-1, green = bits 10-6, blue = bits 15-11; `bin:0x603e02`).
+The output is restricted to `work/` and is not a display-colour image. Other layouts (an unknown chunk type, a cut chunk, a chunk count that does not match, a byte after the last chunk) are refused. Checked byte-exact on every map's cache (T-229).
 The port's dev server serves `work/converted/data/terrains/<map>_light.webp` for each map (`world_1`, `iceland`, `Islands`: T-232, `--input`/`--out` as absolute paths because pnpm runs in the package directory).
 Use an `.rgb5551` output suffix to write the packed little-endian bitmap for comparison with an original memory dump.
 

@@ -30,8 +30,8 @@ synopsis: asset-pack [build|list|encoders|lighting|sounds|hud] [--root <repo>] [
 - hud             copy the in-match HUD's PNGs to client/ui/hud/ after checking the script line that names each
                   (build runs it too when the language copy exists); reads --lang (default: work/lang/en-us, a copy of
                   the install's lang/en-us folder) before work/assets
-- lighting        decode a mission-lighting cache's 5-bit terrain PNG (the mission-plus-terrain layout of world_1 and
-                  iceland; other layouts are refused); requires --input and --out
+- lighting        decode a mission-lighting cache's 5-bit terrain PNG (mission chunk, terrain chunk, then any
+                  interior chunks, skipped by size and not decoded; other layouts are refused); requires --input and --out
 - --root <repo>   repository root (default: found from the current directory)
 - --lang <dir>    copy of the install's lang/en-us folder (default: work/lang/en-us)
 - --out <dir>     output root (default: work/converted); refused outside work/

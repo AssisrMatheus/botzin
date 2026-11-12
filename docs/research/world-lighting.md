@@ -29,8 +29,8 @@ iceland's cache `iceland_95f9a6e5.ml` (93,663 bytes, SHA-256 `6b8fe7da...fb12`, 
 mission load, copied to `work/t-189/iceland.ml`) has the same layout as world_1's: version 16, two chunks, a mission
 chunk (tag 0, one CRC word `0x53e44637`) and a terrain chunk (tag 2, CRC word `0x4b0daa2c`, then a 512×512 RGB8 PNG).
 In both files the PNG's `IEND` chunk ends the file (iceland 93,663, world_1 85,015 bytes), so neither carries a further
-chunk; iceland has no interiors. `asset-pack lighting` now also requires the PNG to end the file and refuses any other
-layout (other tags or counts, bytes after `IEND`, a cut PNG).
+chunk; iceland has no interiors. `asset-pack lighting` requires the PNG to end where its `IEND` ends and (T-229 attempt 4) skips interior chunks by size; see
+"Interior layouts" below.
 
 A live read on the original, one Proton launch with only a breakpoint at `bin:0x5dacaa` (`work/t-195/provenance.md`),
 walked the same chain as T-093 (SceneLighting vtable `0x743c7c`, one terrain proxy with vtable `0x743d30`, terrain
@@ -342,3 +342,18 @@ original: (1) the heap buffer and the console script `action-1.txt` that equips 
 (2) a 1024-byte scratch buffer from the engine's return-buffer allocator `bin:0x40f817` at 0x1d46830, written by the GL getters; (3) a
 `glActiveTextureARB` call per unit that was not active, restoring the active unit (0x84c0) after each dump. The state reads are
 GL getters only; no code or data was patched.
+
+## Interior layouts (T-229 attempt 4)
+
+`metalworld_2_d9ae051.ml` (419,989 bytes: mission, terrain, 5 interiors) and `deadcolony_561bd144.ml` (1,543,863 bytes: mission, terrain, 8 interiors) hold interior chunks. Layout, walked to the last
+byte of both files with `work/t-229/mlwalk.py` (shape per stock `sceneLighting.cc:263-336` `PersistInfo`, `:339-352` `PersistChunk`, `:380-470` `InteriorChunk`, reference only): `u32` version 16, `u32` count `n`,
+then per chunk `u32` type (0 mission, 1 interior, 2 terrain) and `u32` CRC. Mission: nothing more. Terrain (always chunk 1): a PNG with no length field, ended by `IEND`. Interior: `u32` mini-chunk size,
+`u32` c and c detail-lightmap counts, `u32` i and i indices, `u32` l and l PNG lightmaps, `u32` z and z bytes (zipped vertex-light block).
+
+`asset-pack lighting` (`tooling/asset-pack/src/lighting.rs`) now takes `n >= 2` with chunk 1 of type 2 and chunks 2..n of type 1, ends the terrain PNG at its `IEND`, skips each interior by the sizes above
+and requires the file to end exactly at the last chunk; an unknown type, a cut chunk, a count mismatch or a trailing byte is an error. Interior lightmaps and vertex colours are **not decoded** (T-012). The
+terrain decode is unchanged.
+
+Results: the full caches decode to output `cmp`-equal to the live bitmaps (`work/t-229/<stem>/original-terrain.rgb5551`; metalworld_2 `be71209e...4e49`, deadcolony `de694144...fd0e`), and `_light.webp`
+from the full caches is byte-identical to the one made from the derived two-chunk copy (`work/t-229/before-webp.sha`, all seven maps unchanged). The unit test `real_caches_equal_the_live_bitmaps` repeats the
+`cmp` for all seven caches (and the two derived copies) and prints `SKIP` lines when `work/t-229` is absent.
