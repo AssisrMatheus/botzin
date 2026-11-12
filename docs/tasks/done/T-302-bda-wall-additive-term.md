@@ -51,3 +51,9 @@ It is additive, not a multiplicative lighting factor (T-287 attempt 2's "x2.2" r
 ### 2026-11-12 orchestrator: closed
 
 Opus validator PASS (entry above): the wall term is T-289's local flare, committed with this task. Moved to `done/`.
+
+### 2026-11-12 orchestrator: closure in doubt
+
+T-289 attempt 2 found the captures compared a 1024-wide port against an 800-wide original; at a matched width the local
+flare may be one flare too many. If T-289's Proton read shows the local flare does not draw at `bda-spawn`, reopen this
+task (move it back to `open/`): the wall's additive term would then need another cause.

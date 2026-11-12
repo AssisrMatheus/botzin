@@ -4,7 +4,7 @@
 - **Agent:** re-analyst
 - **Oracle:** PASS when the upper band of `rocks-terrain` (+14..+21) and the upper sky of `bda-spawn` (-13) are traced to sky, fog
   volume or terrain haze in the original's cited code and data, fixed with a test, and those cells pass the cell rule.
-- **Attempts:** 1/3
+- **Attempts:** 2/3
 - **Depends on:** T-238
 
 ## Objective
@@ -51,3 +51,24 @@ deadcolony's upper sky band at rocks-terrain and bda-spawn, ported from the orig
 - **Tests.** `bun test` on sun-flare, effects and map-environment: 47 pass. eslint and prettier are clean on the four files and both task files. `tsc --noEmit` fails only at `e2e/inspector.ts:585`, which is in T-274's uncommitted lines, not this change. Job: `bz-t302v-checks`.
 - **No-FlareTP maps unchanged.** With `flareThirdPerson` false, `localMesh` is undefined and no cast runs (test 1). The remote material is the same node graph, moved into `makeMaterial`. Classic row 1 (world_1, `fxSunLight`, `FlareTP 0`) reads 0 LSB against its golden, and row 2's audit (which includes `sunFlare`) passes. Re-run record: `work/runs/fc2dc40-7b7c5280c9a43c78/t289-classic-full.result`, 10/10, SwiftShader. bdd-flare and bdb-lightning are deadcolony (`FlareTP 1`), so they do not test this point; their 0 failing cells only show the change does no harm there.
 - **Frames read.** `work/t-289/after/bda-spawn.png` and `heat-bda-spawn.png` against the original: the walls pass. The left sky is too bright and the cells around x 450 too dark, so the original's glow is broader and centred further right than the port's. This is the open radius question.
+
+### Attempt 2 (2026-11-12, re-analyst) - radius explained; oracle not met (handoff ordered mid-run)
+
+- **The radius is not a port bug: the original rendered 800 wide, the port frames 1024 wide.** `renderObject` `bin:0x5004e0` computes `size(+0x35c) * ((|sun - eye| / dglGetPixelScale) * 0.5)` (`bin:0x500788..0x5007a1`; the 0.5 is the double at `bin:0x71c730`). `dglGetPixelScale` `bin:0x463f70` returns the float at `bin:0x939750`, which `bin:0x463ee0` stores as `viewport width / 640.0` (double at `bin:0x7205a0` = 640). So it is stock (`dglMatrix.cc:120`, `fxSunLight.cc:1828`), and `sun-flare.ts` already follows it. The original ran the game at 800x600 upscaled to the screen (`work/t-229/provenance.md`: `prefs.cs` 800x600), so its pixelScale is 1.25 and the port's capture at 1024 uses 1.6: ratio 1.28. Measured: with the port's centre (-17,-41) the original's sky glow fits one linear cone `A (1 - r/R)` at rms 0.61 with `R = 679` px (A 86); the port's fits `R = 533` (A 161): 1.274, equal to 1.28. On-screen radius is `size * 160` px at any width with a 90 degree field (test), a larger share of an 800 frame. Distance term `|sun - eye|` is the same in both flares (`bin:0x500726..0x500777`); local and remote share the radius formula, the local one times the fade `+0x26c` (at most 1).
+- **Amplitude is the open part.** At 800 wide the port draws two flares (local + remote) of the larger radius: the 800x600 capture upscaled to 1024 (`work/t-289/after800/bda-spawn.up.png`, `score/bda-spawn.after800.txt`) fails 41 cells, all port too bright (+13..+52). The original's fit has the amplitude of one flare (A 86 against the port's single 80), so in the original capture the local flare most probably did not draw (`HYPOTHESIS`: its `TestLOS` `bin:0x5001a0` returned false or its fade was 0; the port's cast says clear). A clock scan to separate the two models at 800 failed (the readback has padded rows; scan rows came back null), so it is not shown.
+- **Validator's notes.** `TestLOS` mask `0x0100c80d` = bits 0 static, 2 terrain, 3 interior, 11 ShapeBase, 14 Player, 15 Item, 24 StaticTS = stock `losMask` (`fxSunLight.cc:1953-1958`), so players and items do block, and the original disables the control object's collision only in first person; the port's cast covers terrain and statics only (gap, bots rarely in the way). The eye is `getControlCameraTransform` (the chase camera), matching the port. Local texture: `+0x25c` for local, `+0x260` for remote (`bin:0x5008b6..0x5008be`); the port samples the remote map for both, equal here (both `lightFalloffMono`), a gap for another mission.
+- **Changed.** `apps/game/src/renderer/sun-flare.ts`: comment only (the width rule and the 800 vs 1024 evidence). `sun-flare.test.ts`: 2 tests (named inputs: 799.2 world units, widths 640/800/1024, size 2: half-size `799.2 / 1.25` against `/ 1.6`, ratio 1.28; 320 px on axis at every width). `bun test` 7 pass, eslint and prettier clean. Scratch in `work/t-289/` only: `capture800.ts`, `run800.sh`, `upscale.py`, `score.sh`, `scan800.ts`, `runscan800.sh`.
+- **Run records** (SwiftShader, `target/debug/run-record`): `work/runs/5d0a2d2-*/t289-cap800-bda.result` (800 capture, exit 0; after1 earlier attempts exited 1 from a page reload and a sync-capture error and are invalid), `work/runs/072922d-*/t289-scan800-bda.result` (the last scan: exit 0 but its data are null, so no evidence). Not run (handoff order): world_1 row 1, a second fxSunLight map, full Classic; nothing in the renderer behaviour changed this attempt, so the attempt-1 Classic records stand.
+- **Left.** (1) Decide whether the original's local flare drew at `bda-spawn`: read `+0x26c` and `TestLOS` at the original's draw (needs one Proton launch, ask the owner), or fix the scan's padded-row stride (`f.pixels.length / f.height / 4` came back wrong at 800) and compare one-flare against two-flare means. (2) Score at 800 wide with the right flare count; the 1024 capture can never match the radius. (3) Rocks-terrain bars (T-288). Boxes unticked: oracle not met.
+
+### 2026-11-12 orchestrator: open question on the committed local flare
+
+Attempt 2 shows the original was captured 800 wide (`work/t-229/provenance.md`) and the port 1024; the flare's size
+scales with the width (`dglGetPixelScale` `bin:0x463f70`, width/640), ratio 1.28 against a measured 1.274. At a matched
+800 width the port with both flares is too bright (41 cells, +13..+52), and the original's glow has one flare's amplitude.
+So `5d0a2d2` (local flare drawn when `FlareTP`) and T-302's closure may be one error compensating another (two flares at
+1024 looking like one at 800). Next: a Proton read of the local flare's fade (`+0x26c`) and line of sight at
+`bda-spawn`, then score at 800 wide with the right flare count. If the local flare does not draw there, revert or gate
+`5d0a2d2`'s draw and reopen T-302. Also check every capture's width against the original's (800) before trusting cell
+scores of size-dependent effects. Attempt 2's test and comment edits (`sun-flare.ts`, `sun-flare.test.ts`) are
+uncommitted and unvalidated.

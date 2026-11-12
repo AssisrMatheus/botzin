@@ -18,8 +18,8 @@ _Last updated: 2026-11-12_
 
 | State   | Count |
 | ------- | ----- |
-| Open    | 55    |
-| Blocked | 1     |
+| Open    | 54    |
+| Blocked | 2     |
 | Done    | 248   |
 
 ## Queued
@@ -109,13 +109,8 @@ _Last updated: 2026-11-12_
 
 ## Running
 
-| Task                                    | Worker            | Started    |
-| --------------------------------------- | ----------------- | ---------- |
-| T-274 attempt 3/3 (interpolation flake) | Sonnet re-analyst | 2026-11-12 |
-| T-289 attempt 2 (flare radius)          | Sonnet re-analyst | 2026-11-12 |
-| T-282 (e2e harness on the real GPU)     | Sonnet re-analyst | 2026-11-12 |
-| T-303 (first-start counter step)        | Sonnet re-analyst | 2026-11-12 |
-| T-284 (parked until T-274 lands)        | none              | 2026-11-12 |
+None. Uncommitted, unvalidated work left in the tree: T-274 (blocked), T-303, T-282, T-289, T-284 (see
+`handoff/2026-11-12-t223-afternoon.md`).
 
 ## Milestones
 

@@ -7,7 +7,7 @@
   frame reads back deterministically with the panel attached, restoring its controls gives the baseline frame bit for
   bit, the interpolation toggle check passes, and the real-time loop feeds time at the expected rate; Classic 10/10 and
   restart `--strict` unchanged.
-- **Attempts:** 2/3
+- **Attempts:** 3/3
 - **Depends on:** none
 
 ## Objective
@@ -136,3 +136,46 @@ Run on HEAD `1274c63`, with a clean `apps/game` tree, under the locks. Logs are 
   - My first two full `pnpm test` runs started that browser test without the e2e lock or mute (the root test task spawns it). They left no process behind. The later runs used both locks.
 - **Next (attempt 3 of 3):** follow the `HYPOTHESIS` above. The oracle is unchanged.
 - **Proposed task:** "Tests that spawn `cargo run` inside a bun test run under its 5 s default timeout" (terrain, snapshot). They should build once and run, or set an explicit timeout. They fail whenever turbo compiles in parallel.
+
+### 2026-11-12 orchestrator: "under the locks" now reads "in the slice"
+
+The heavy and e2e locks were removed (AGENTS.md "Jobs", owner, 2026-11-12); since T-281 the harness relaunches itself
+into `botzin.slice`. The oracle's "3 runs in a row on HEAD under the locks" is met by 3 passing runs on one run-record key
+(`tooling/run-record`). The bar is unchanged.
+
+### Attempt 3 (re-analyst, 2026-11-12) - ORACLE NOT MET (no 3-in-a-row, no Classic, no restart run)
+
+- **Cause found (evidence).** `capture` (`apps/game/src/renderer/match-engine.ts`) re-did only part of `draw`'s per-frame
+  updates (place, frameCamera, terrain LOD, sceneObjects, environment, labels, plates). It skipped `effects.render`,
+  `aid.update`, `statics.update(camera)`, the precipitation and strike updates, `worldEmitters.render` and
+  `projectedShadows.update`. Those keep the state of whichever animation frame ran last (the clock is manual, but rAF still
+  calls `draw`), so a capture depended on frame timing: which rAF drew between the toggles. Measured with a diagnostic
+  (the check, plus 2 extra captures `a2`, `c`, and pixel diffs): a frame equals an identical-state frame (`a == a2`, 0 px)
+  but after interpolation off then on, 74 pixels differ by 1 LSB, box x 562..637, y 370..446 (`work/t-274/pre/`,
+  `d2a/`, `d2c/`, `d2d/`, `fix1/`). It is sporadic: pre-change 2 of 30 on/off cycles in shadow-on runs
+  (`0,0,0,0,74,0` twice); that box is the "third frame" of the earlier validators' failures (`blendBack` != `withBlend`).
+- **Refuted:** the projected-shadow bitmap alone. Adding only `projectedShadows.update` to `capture` left the box
+  (`fix1/`, `d2b/`); with the projected shadows control off the box still appeared (74 px, 3 of 12 cycles), though I did not
+  verify that the `enabled` row I toggled is the shadow one. So the exact object in the box is not identified.
+- **Change.** `capture` now calls `draw(latest, false)` (new `present` parameter: stops before `pipeline.render`,
+  plates, wind arrow and radar), so a capture runs every per-frame update at its fixed clock, then `readFrame` renders.
+  Files: `apps/game/src/renderer/match-engine.ts` only. `apps/game/e2e/inspector.ts` is back to HEAD (diagnostics removed).
+- **Rate after.** 3 runs x 20 cycles = 0 of 60 differing (`work/t-274/d2e/a3-d2-{1,2,3}.log`, `CYCLES` lines), against 2 of 30
+  before. That is evidence, not a pass: the oracle itself was NOT run on the final code.
+- **Not done / NOT MET.** No `bun run e2e/run.ts` 3-in-a-row on one key, no Classic 10/10, no restart `--strict` on the
+  change. Risk: Classic and other look checks use `capture`; it now also runs effects, statics, drops, strikes, emitters,
+  so their goldens could move (not checked). Diagnostic runs on the shared live tree were hit by other workers' reloads
+  (several runs failed on page reload or `mapAsync` abort, unrelated). A `git archive` copy under `work/t-274/tree/` did
+  not get the match ready (cause not found), so no isolated run exists.
+- **Next.** Run Classic first (the capture change), then the default mode 3x on one key, restart `--strict`. Then
+  the loop-margin task of the attempt 1 validator. Typecheck, eslint and prettier are clean for `match-engine.ts`.
+
+### 2026-11-12 orchestrator: blocked at 3/3, escalate to re-architect
+
+Attempt 3 found a likely cause and has a fix in the working tree (uncommitted, unvalidated): `capture` in
+`match-engine.ts` now runs all of `draw`'s per-frame updates through `draw(latest, false)` (new `present` flag). Diagnostic
+off/on cycles: 2/30 differing before, 0/60 after (`work/t-274/d2e/a3-d2-{1,2,3}.log`, not run records). The oracle
+(default mode 3 in a row on one key, Classic 10/10, restart `--strict`) was not run on it; Classic is the main risk,
+since captures now also update effects, statics, drops and emitters. A `git archive` copy under `work/t-274/tree/` never
+reached match-ready (cause unknown). Next session: an Opus `re-architect` takes it from `blocked/`, runs the oracle on a
+clean copy, and either lands the fix or finds what attempt 3 missed. T-112 and T-284's wiring wait on it.
