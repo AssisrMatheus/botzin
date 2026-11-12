@@ -1,0 +1,14 @@
+{
+  "name": "@botzin/dif",
+  "private": true,
+  "description": "Rust reader of Torque DIF v44 interior resources (T-012); the sim reuses it for interior collision (T-228)",
+  "devDependencies": {
+    "@botzin/rust-gate": "workspace:*"
+  },
+  "scripts": {
+    "lint": "rust-gate lint",
+    "lint:fix": "rust-gate format",
+    "test": "rust-gate test",
+    "typecheck": "rust-gate typecheck"
+  }
+}

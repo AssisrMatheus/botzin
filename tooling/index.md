@@ -24,6 +24,7 @@ levels: [`docs/architecture/logging.md`](../docs/architecture/logging.md). `cite
 | [asset-pack](#asset-pack)             | `@botzin/asset-pack`       | Rust             | Lists every asset that the MVP (`world_1`, `Bot01Shape`, `SingleCannon`, the field items `BoobyTrap`, `DoubleDamage`, `HealthPack`) names, each with its `script:` citation; converts shapes (through `dts-to-gltf`), images (WebP) and sounds (Ogg copied) into `work/converted`; checks every output; prints one PASS or FAIL line with counts (T-060 oracle)                                                                                                                                                                                                     |
 | [trace-capture](trace-capture)        | `@botzin/trace-capture`    | Rust             | Captures golden traces from the original under Proton by breakpoints on the WineDbg GDB proxy (`capture`) checks a stored run (`verify`: the T-042 conditions, hardened in T-053, plus `--scenario`), and rebuilds an older run's missing records from its `gdb.log` (`amend`).                                                                                                                                                                                                                                                                                     |
 | [gft-convert](#gft-convert)           | `@botzin/gft-convert`      | Rust             | Reads Torque `.gft` bitmap fonts strictly (stock `GFont` v1) and writes the PNG sheet plus a metrics JSON (`convert`); `measure` prints a string's advance and glyph rows (T-115 oracle 2: `Player (1)` is 47 px, `P` 8 rows)                                                                                                                                                                                                                                                                                                                                       |
+| [dif-to-gltf](#dif-to-gltf)           | `@botzin/dif-to-gltf`      | Rust             | Parses every Torque DIF v44 interior to its last byte through the `botzin-dif` library (`packages/dif`, which the sim reuses for interior collision, T-228) and writes detail level 0 as `.glb` (one primitive per material, texgen UVs, embedded PNG/JPEG textures, `_SURFACE` index per vertex); `verify` reads the surface count back from each `.glb` (T-012 oracle; the Khronos check is `dts-to-gltf validate`)                                                                                                                                               |
 | [frame-compare](#frame-compare)       | `@botzin/frame-compare`    | Rust             | Scores a port frame against a capture of the original by the 95% look rule (`docs/architecture/validation.md`): share of compared pixels within a per-channel tolerance (default 24), with named rectangle masks (HUD), key-colour masks and a bright-speck mask (random snowflakes) counted apart, a per-cell grid, the mean bias, a diff image and port, original and diff side by side; `cells` scores by the owner's cell rule (T-215); `--masked-out <dir>` on `cells` writes each frame with the masked pixels 60% blue; `region` prints mean colours (T-197) |
 | [review-board](#review-board)         | `@botzin/review-board`     | Rust             | Serves a manifest of visual decisions (items with images, highlighted regions, drag-needle compares with a masked version, choice buttons, notes) as one local web page for the owner to review from another machine; prints each answer on stdout (`READY`, `OPEN`, `ANSWER`, `RESULT`, `DONE`) and exits when the owner submits                                                                                                                                                                                                                                   |
 | [portability-scan](#portability-scan) | `@botzin/portability-scan` | Rust             | Scans package scripts, `.husky` hooks, `lint-staged.config.mjs` and the sources of every workspace for constructs that run on one OS only (POSIX utilities, `VAR=x cmd`, `cargo` by name, `/tmp`, `/proc`, `setsid`, `sha256sum`, slash-joined paths, `HOME`, `.cmd` shims) and prints each with `file:line`; one PASS or FAIL line (T-025 oracle)                                                                                                                                                                                                                  |
@@ -241,6 +242,25 @@ ran `pnpm`. Output is original-derived: keep it under `work/` (INV-ORIGINALS-002
 usage or I/O error. A library, so its tests also run under WebAssembly. Gates: `pnpm --filter @botzin/gft-convert lint|typecheck|test`.
 
 Example: `pnpm --filter @botzin/gft-convert start convert work/assets/client/ui/cache/Arial_14.gft --out work/converted/client/ui/cache`
+
+### dif-to-gltf
+
+`pnpm --filter @botzin/dif-to-gltf start convert <dif-file-or-dir> --out <dir> [--textures <dir>]` and
+`pnpm --filter @botzin/dif-to-gltf start verify <dif-dir> <glb-dir>`
+
+`convert` parses each `.dif` with `botzin-dif` (fails on any unread byte), converts detail level 0 and writes
+`<dir>/<path relative to the input>.glb`: one primitive per material, positions and normals in glTF axes (`(x, y, z) ->
+(-x, z, y)`, as `dts-to-gltf`), texture coordinates from the surface texgen planes, polygons re-wound counter-clockwise,
+PNG or JPEG textures found beside the DIF and in its parents up to `--textures` (default: the nearest `interiors`
+ancestor) embedded unchanged, and a custom `_SURFACE` attribute holding each vertex's source surface index. Lightmaps are
+deferred (see [`docs/research/asset-formats.md`](../docs/research/asset-formats.md), "DIF"). `verify` re-parses each DIF
+and reads the `_SURFACE` values and `extras.botzin.surfaces` back from its `.glb`: PASS when the distinct surface count
+equals the parsed count. Structure check with the Khronos validator, which the Rust tool does not embed:
+`pnpm --filter @botzin/dts-to-gltf start validate <glb-dir>` (new `validate` command, 0 errors required per file).
+Output is original-derived: keep it under `work/` (INV-ORIGINALS-002). Last line `PASS` or `FAIL`; exit 0, 1, or 2 on a
+usage or I/O error. Gates: `pnpm --filter @botzin/dif-to-gltf lint|typecheck|test` (and `@botzin/dif`).
+
+Example: `pnpm --filter @botzin/dif-to-gltf start convert work/assets/data/interiors --out work/converted/interiors`
 
 ### frame-compare
 

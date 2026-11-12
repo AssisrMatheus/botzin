@@ -1,6 +1,6 @@
 # Asset formats and renderer routes (T-004)
 
-> **Status:** Partial. Header versions and structure are verified for every DTS, DSQ, TER, `.mv` and `.fnf` file; DIF is verified at header level only; `.mv` is decoded to the last byte (T-013).
+> **Status:** Partial. Header versions and structure are verified for every DTS, DSQ, TER, `.mv` and `.fnf` file; DIF is parsed to the last byte (T-012); `.mv` is decoded to the last byte (T-013).
 
 All paths are relative to the install's `base/` directory, copied to `work/assets/` (1305 files, 62 MB; INV-ORIGINALS-001
 is kept, nothing under `vendor/` was touched). Counts come from the reusable tool
@@ -60,9 +60,99 @@ reverse engineering; the formats are reproduced from those readers' behaviour.
 
 ### DIF
 
-Header only. `spacemap.dif` has 1 detail level (minPixels 250, bounds -100 -70 -8 to 100 70 34); the six building and
-pier interiors have 3 or 4 (minPixels 128 or 256). Sizes 193 KB to 3 MB. `HYPOTHESIS`: Botzin's DIFs contain no
-Synapse-specific extension in the interior body, since the version words match stock; this needs a full parse to confirm.
+Parsed to the last byte, all 7 files (T-012): `botzin-dif` in `packages/dif`, converter `tooling/dif-to-gltf`.
+
+**Verdict: stock Torque, no Botzin or Synapse extension in the interior body** (this closes the earlier `HYPOTHESIS`).
+The layout stock TGE 1.4 writes (`vendor/tge14/$HWNDPARENT/engine/interior/interiorRes.cc`, `interiorIO.cc`,
+`interiorResObjects.cc`, `forceField.cc`) reads all seven files with zero unread bytes, so the Lighting Pack adds nothing
+to the persisted format (its lighting lives in the `.ml` caches, T-229).
+
+| File           | Bytes read / total | Detail levels (surfaces at L0) | Lightmaps at L0 | Materials at L0 |
+| -------------- | ------------------ | ------------------------------ | --------------- | --------------- |
+| `bda.dif`      | 1176891 / 1176891  | 4 (4090)                       | 6               | 16              |
+| `bdb.dif`      | 311693 / 311693    | 3 (976)                        | 2               | 13              |
+| `bdc.dif`      | 2292402 / 2292402  | 4 (8235)                       | 9               | 16              |
+| `bdd.dif`      | 3069002 / 3069002  | 3 (13341)                      | 14              | 22              |
+| `pier.dif`     | 647101 / 647101    | 4 (1798)                       | 2               | 9               |
+| `platform.dif` | 493134 / 493134    | 4 (1253)                       | 2               | 12              |
+| `spacemap.dif` | 193545 / 193545    | 1 (1111)                       | 2               | 10              |
+
+None has a preview PNG, sub-object, trigger, path follower, force field, AI node or game entity; all carry the vehicle
+collision block (the `1` word before the entity word) and the extended lightmap block with border size 2, except
+`spacemap.dif` (no extended block). Interior version words are 0, resource version 44 (earlier row).
+
+**Binary readers** (`work/t-183/botzin.patch.exe`, Ghidra 12.1.2 via REA; function entries from the string cross
+references, each function is the stock reader named): `InteriorResource::read` `0x59c260` (error string
+`InteriorResource::read: incompatible file version found.` at `0x73c750`, one xref `0x59c2ad`); `Interior::read`
+`0x591610` (`Interior::read: incompatible file version found.` at `0x73c4dc`, xref `0x591634`); `Interior::readVehicleCollision`
+`0x590470` (same string, xref `0x590492`; 2216 bytes against 5994 for `Interior::read`); `ForceField::read` error string at
+`0x73b9e7`; `Unable to read detail level %d in interior resource` at `0x73ca2c`; `Bad key in subObject stream!` at `0x73cbd0`.
+**Not done:** a field-by-field decompilation of each function. The per-section layout below is stock's, accepted because it
+consumes all seven files exactly (a wrong width or order would desynchronise the counted vectors within a few fields and
+fail on the first), not because each section was compared with the binary's pseudocode. A later task that needs a
+section's decompiled behaviour (T-228 for collision) can open the addresses above.
+
+**Layout** (little-endian; `vector<T>` is a `u32` count then the elements):
+
+1. Resource: `u32` version 44, `u8` preview flag (PNG if set), `vector<Interior>` detail levels, `vector<Interior>`
+   sub-objects (mirrors, translucencies), `vector<Trigger>`, `vector<PathFollower>`, `vector<ForceField>`,
+   `vector<AISpecialNode>`, `u32` flag `1` then the vehicle-collision block of detail level 0, `u32` flag `2` then a
+   `vector<GameEntity>` and one more `u32` (stock `interiorRes.cc:read`).
+2. Interior (`Interior::read`): `u32` version 0, `u32` detail level, `u32` min pixels, bounding box (6 `f32`), sphere (4
+   `f32`), `bool` alarm state, `u32` light-state entries; planes as a unique-normal table plus `(u16 index, f32 d)` per
+   plane; points (3 `f32`); point visibility (`u8`); texgen planes (8 `f32` per entry); BSP nodes (3 `u16`); solid leaves
+   (`u32`, `u16`); a `MaterialList` (`u8` version 1, names as `u8`-length strings, path prefixes stripped); windings
+   (`u32` point indices); winding runs (`u32`, `u32`); zones (`u16, u16, u32, u16, u16`); zone surfaces and zone portal
+   list (`u16`); portals (`u16, u16, u32, u16, u16`); surfaces (`u32 windingStart, u8 windingCount, u16 plane,
+u16 texture, u32 texGen, u8 flags, u32 fanMask`, a packed lightmap texgen `u16 + 2 f32`, `u16 lightCount, u32
+lightStateInfoStart`, four `u8` map offset and size); normal and alarm lightmap indices (`u8` per surface); null
+   surfaces (`u32, u16, u8, u8`); lightmaps (a whole PNG then a `bool` keep flag each); solid-leaf surfaces (`u32`);
+   animated lights, light states, state data, the state data buffer (with a `u32` flags word), the name buffer;
+   sub-objects (`u32` key 1 = mirror, 4 words and a centroid); convex hulls (`u32, u16, 6 f32, u32, u16, u32, u32, u32,
+u32`), hull emit strings, hull, hull-plane (`u16`), hull-emit-string, hull-surface indices, poly-list planes (`u16`),
+   points (`u32`) and strings; 16 x 16 coordinate bins (`u32, u32`), bin indices (`u16`), bin mode; two ambient colours
+   (4 bytes each: stock stores `ColorF` through `ColorI`); three zero words; an extended-lightmap flag with the border
+   size and one more zero word when it is 1.
+3. Surfaces are polygons stored in triangle-strip order: the polygon order is `0, 1, 3, 5, ..., then the even indices
+downward` (`Interior::fullWindingFromSurface`, `interiorCollision.cc`). A plane index has bit 15 set when the plane
+   is used flipped. Texture coordinates are `(planeX . p + dX, planeY . p + dY)` per `mTexGenEQs[texGenIndex]`; no V flip
+   (GL convention, row 0 of the bitmap is `t = 0`; same as glTF).
+4. Winding. Polygons run **clockwise seen from the plane normal** (stock draws interiors with `GL_CW` front faces,
+   `HYPOTHESIS`: not read from the binary). Measured from the first three vertices of every surface: `platform.dif` 1174
+   clockwise of 1188 with a measurable area (14 collinear first triples), `spacemap.dif` 977 of 1002. The converter's
+   area-vector (Newell) test found **0 exceptions in all 7 files**, so the converter reverses every polygon once.
+
+**Render conversion** (`dif-to-gltf`, detail level 0): 7 of 7 convert, every surface has at least three vertices (0
+degenerate), textures resolve for every used material (PNGs beside the DIF for the buildings, the JPGs in
+`data/interiors/` for `spacemap.dif`; the engine strips path prefixes and tries `png`, `jpg`, ... in order).
+
+| `.glb`     | Surfaces (parsed = in file) | Triangles | Materials used | Bytes   |
+| ---------- | --------------------------- | --------- | -------------- | ------- |
+| `bda`      | 4090 = 4090                 | 10468     | 12             | 3514288 |
+| `bdb`      | 976 = 976                   | 2594      | 9              | 2035548 |
+| `bdc`      | 8235 = 8235                 | 19510     | 12             | 4513792 |
+| `bdd`      | 13341 = 13341               | 31378     | 18             | 6664700 |
+| `pier`     | 1798 = 1798                 | 5052      | 5              | 1039704 |
+| `platform` | 1253 = 1253                 | 3437      | 8              | 1833528 |
+| `spacemap` | 1111 = 1111                 | 3360      | 6              | 354840  |
+
+Khronos validator (`gltf-validator` 2.0.0-dev.3.10, through `dts-to-gltf validate`): 0 errors in 7 of 7; warnings are
+`IMAGE_FEATURES_UNSUPPORTED` on the four building PNGs of `bda`, `bdb`, `bdc`, `bdd` (colour-space chunks), none on
+`pier`, `platform`, `spacemap`. The converter embeds PNG and JPEG unchanged; WebP/AVIF re-encoding (INV-ASSETS) belongs to
+the asset-pack step.
+
+**Lightmaps: deferred, with the data kept.** The DIF carries pages of 256 x 256 (or 128 x 256) PNG (`platform.dif`,
+whole file: 7 pages over its 4 detail levels, 2 at level 0, keep flags false), referenced per surface by `normal_lmap_indices`
+(max 1 at level 0) plus `mapOffset/mapSize` and the unpacked lightmap texgen (`Surface::lm_tex_gen`). Their decoded PNG
+data is almost entirely zero bytes after the PNG filter (about 220 non-zero of 196864 in `platform.dif` page 0), so they
+are not the baked scene lighting (`HYPOTHESIS`: the DIF holds the mission-lighter's unlit placeholder; real lighting
+comes from the `.ml` caches the engine relights from, T-229 found one lighting chunk per interior there). Converting the
+DIF's own pages would therefore show nothing useful, and the right lightmap comes from the `.ml` cache, which is T-229's
+data and a separate conversion. The parser exposes everything needed (`Interior::lightmaps`, surface maps and texgen).
+
+**For T-228.** `botzin-dif` keeps the collision tables exactly as stored: planes (flip bit unresolved until
+`Interior::flipped_plane`), points, windings, BSP nodes and solid leaves, convex hulls with their index lists and
+poly-list planes, points and strings, coordinate bins, null surfaces, and the vehicle-collision block (`VehicleCollision`).
 
 ### TER
 

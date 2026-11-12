@@ -11,17 +11,19 @@ import {
 } from './convert.ts';
 import { shownPath } from './paths.ts';
 import { TEXTURE_FORMATS, type TextureFormat } from './textures.ts';
+import { validateGlbs } from './validate.ts';
 import { verifyConversions } from './verify.ts';
 
 const HELP = `# dts-to-gltf: convert Torque DTS and DSQ files to glTF binary
 
-synopsis: dts-to-gltf <convert|verify> <input> [options]
+synopsis: dts-to-gltf <convert|verify|validate> <input> [options]
 
 ## Commands
 
 - convert <file.dts|dir>: write one .glb per DTS, with the DSQ files beside it that fit its nodes; a DSQ that the
   shape's TSShapeConstructor (in --scripts) lists takes the name given there
 - verify <dir>: the T-011 oracle; checks every DTS under <dir> against its .glb in --out
+- validate <dir>: Khronos glTF validator over every .glb under <dir> (any converter's output, e.g. dif-to-gltf, T-012); 0 errors each
 
 ## Options
 
@@ -92,6 +94,27 @@ if (!isInside(out, workRoot)) {
 
 const inputPath = fromInvocation(input);
 
+if (command === 'validate') {
+  const results = await validateGlbs(inputPath);
+  const bad = results.filter((result) => result.errors > 0);
+
+  console.log(`# dts-to-gltf validate: ${shownPath(root, inputPath)}\n`);
+  console.log(
+    '| File | Errors | Warnings | First error |\n| --- | --- | --- | --- |'
+  );
+
+  for (const result of results) {
+    console.log(
+      `| ${shownPath(root, result.file)} | ${String(result.errors)} | ${String(result.warnings)} | ${result.first || '-'} |`
+    );
+  }
+
+  console.log(
+    `\n${bad.length > 0 || results.length === 0 ? 'FAIL' : 'PASS'} validate: ${String(results.length - bad.length)}/${String(results.length)} files with 0 errors`
+  );
+  process.exit(bad.length > 0 || results.length === 0 ? 1 : 0);
+}
+
 if (command === 'verify') {
   const { failures, notes, summary } = await verifyConversions(inputPath, out);
   const limit = Number(values.limit);
@@ -125,7 +148,7 @@ if (command !== 'convert') {
   exitWithError(
     `unknown command "${command}"`,
     command,
-    'use convert or verify'
+    'use convert, verify or validate'
   );
 }
 

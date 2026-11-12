@@ -208,6 +208,24 @@ dependencies = [
 ]
 
 [[package]]
+name = "botzin-dif"
+version = "0.1.0"
+dependencies = [
+ "thiserror",
+ "wasm-bindgen-test",
+]
+
+[[package]]
+name = "botzin-dif-to-gltf"
+version = "0.1.0"
+dependencies = [
+ "botzin-dif",
+ "serde_json",
+ "thiserror",
+ "wasm-bindgen-test",
+]
+
+[[package]]
 name = "botzin-dts-collision"
 version = "0.1.0"
 dependencies = [

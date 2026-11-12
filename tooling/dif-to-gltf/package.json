@@ -1,0 +1,15 @@
+{
+  "description": "Converts Torque DIF v44 interiors to glb (T-012)",
+  "devDependencies": {
+    "@botzin/rust-gate": "workspace:*"
+  },
+  "name": "@botzin/dif-to-gltf",
+  "private": true,
+  "scripts": {
+    "lint": "rust-gate lint",
+    "start": "rust-gate cargo run --locked --quiet --package botzin-dif-to-gltf --",
+    "test": "rust-gate test",
+    "typecheck": "rust-gate typecheck"
+  },
+  "type": "module"
+}
