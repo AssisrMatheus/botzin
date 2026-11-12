@@ -154,3 +154,30 @@ describe('createMatchInteriors', () => {
     expect(materialsFreed).toBe(1);
   });
 });
+
+describe('rawBaseTexture (T-270)', () => {
+  test('is the same image as plain bytes with a mip chain, one per source, freed with it', async () => {
+    const { NoColorSpace, SRGBColorSpace, Texture } =
+      await import('three/webgpu');
+    const { rawBaseTexture } = await import('./interior-materials.ts');
+    const image = { height: 1, width: 1 };
+    const map = new Texture(image as unknown as HTMLImageElement);
+
+    map.colorSpace = SRGBColorSpace;
+
+    const raw = rawBaseTexture(map);
+
+    expect(raw.image).toBe(image as unknown as HTMLImageElement);
+    expect(raw.colorSpace).toBe(NoColorSpace);
+    expect(raw.generateMipmaps).toBe(true);
+    expect(rawBaseTexture(map)).toBe(raw);
+
+    let freed = false;
+
+    raw.addEventListener('dispose', () => {
+      freed = true;
+    });
+    map.dispose();
+    expect(freed).toBe(true);
+  });
+});

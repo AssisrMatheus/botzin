@@ -8,10 +8,12 @@
 import {
   diffuseColor,
   materialColor,
+  mix,
   sRGBTransferEOTF,
   sRGBTransferOETF,
   texture,
-  uv
+  uv,
+  vec3
 } from 'three/tsl';
 import {
   DataTexture,
@@ -24,14 +26,61 @@ import {
   type Node,
   type Object3D,
   RGBAFormat,
-  type Texture,
+  Texture,
   UnsignedByteType
 } from 'three/webgpu';
 
+import type { FogModel } from './world-fog.ts';
+
+import { createInteriorFog, interiorBox } from './interior-fog.ts';
 import { SHAPE_TEXENV_RGB_SCALE } from './shape-light.ts';
+
+/**
+ * The original's base texture is a byte bitmap whose mip levels are averaged in bytes (stock `extrudeMipLevels`, the
+ * ordinary extruder the interior's texture type uses; `docs/research/world-lighting.md`, "Interior lighting (T-270)"), and
+ * the fixed-function pipeline multiplies those bytes. A glTF colour texture is an sRGB texture, whose hardware mip chain
+ * averages in linear light and so reads brighter at a distance (a bright texel dominates). The raw copy holds the same
+ * bytes as plain data: the chain is then averaged in bytes and the sample is already the encoded value the product needs.
+ * One per source texture, freed with it.
+ */
+const rawBaseTextures = new WeakMap<Texture, Texture>();
+
+/** Returns the byte-domain copy of an sRGB base texture (same image, no colour conversion, the original's filter). */
+export const rawBaseTexture = (map: Texture) => {
+  let raw = rawBaseTextures.get(map);
+
+  if (raw === undefined) {
+    raw = new Texture(map.image as HTMLImageElement);
+    raw.colorSpace = NoColorSpace;
+    raw.flipY = map.flipY;
+    raw.wrapS = map.wrapS;
+    raw.wrapT = map.wrapT;
+    raw.magFilter = map.magFilter;
+    raw.minFilter = map.minFilter;
+    raw.anisotropy = map.anisotropy;
+    raw.generateMipmaps = true;
+    raw.needsUpdate = true;
+    rawBaseTextures.set(map, raw);
+
+    const freed = raw;
+
+    map.addEventListener('dispose', () => {
+      rawBaseTextures.delete(map);
+      freed.dispose();
+    });
+  }
+
+  return raw;
+};
 
 /** The base texture times the instance's lightmap page, in the encoded domain. */
 class LightmappedMaterial extends MeshBasicNodeMaterial {
+  /** The base texture's byte-domain copy, when the material has one. */
+  base: Texture | undefined;
+
+  /** The instance's per-vertex haze and the fog colour it blends to (`interior-fog.ts`), when the interior fogs per vertex. */
+  fogging: undefined | { haze: () => Node<'float'>; model: FogModel };
+
   /** The instance's lightmap atlas (`TEXCOORD_1` of the converted model addresses it). */
   readonly lightmap: Texture;
 
@@ -44,20 +93,29 @@ class LightmappedMaterial extends MeshBasicNodeMaterial {
   /**
    * Gives each instance its own shader cache entry. three.js builds a node graph once per cache key and clones its
    * bindings from that first build, and a texture binding points at the first graph's texture node: instances that share
-   * a model (so a cache key) would all sample the first instance's atlas.
+   * a model (so a cache key) would all sample the first instance's atlas; the same holds for the base texture of each
+   * material, which this graph samples directly.
    */
   override customProgramCacheKey() {
-    return `interior-lightmap-${String(this.lightmap.id)}`;
+    return `interior-lightmap-${String(this.lightmap.id)}-${String(this.base?.id)}`;
   }
 
   /** Computes the outgoing colour; three.js still applies alpha, clipping and fog around it. */
   override setupLighting() {
-    const encoded = sRGBTransferOETF(diffuseColor.rgb) as Node<'vec3'>;
+    const encoded = (
+      this.base
+        ? texture(this.base, uv()).rgb
+        : sRGBTransferOETF(diffuseColor.rgb)
+    ) as Node<'vec3'>;
     const lumel = texture(this.lightmap, uv(1)).rgb;
 
-    return sRGBTransferEOTF(
-      encoded.mul(lumel).mul(SHAPE_TEXENV_RGB_SCALE).clamp(0, 1)
-    ) as Node<'vec3'>;
+    const lit = encoded.mul(lumel).mul(SHAPE_TEXENV_RGB_SCALE).clamp(0, 1);
+    // `GL_FOG` blends the encoded colour with the fog colour by the interpolated per-vertex haze (`interior-fog.ts`).
+    const fogged = this.fogging
+      ? mix(lit, vec3(this.fogging.model.colorEncodedNode), this.fogging.haze())
+      : lit;
+
+    return sRGBTransferEOTF(fogged) as Node<'vec3'>;
   }
 }
 
@@ -127,8 +185,22 @@ export const prepareLightmapAtlas = (map: Texture) => {
  */
 export const convertLightmappedMaterials = (
   root: Object3D,
-  lightmap: Texture
+  lightmap: Texture,
+  fogging?: {
+    readonly model: FogModel;
+    readonly terrain: {
+      readonly heightOffset: number;
+      readonly heightRange: number;
+    };
+  }
 ) => {
+  const interiorFog = fogging
+    ? createInteriorFog(fogging.model, root, interiorBox(root), fogging.terrain)
+    : undefined;
+  const fog =
+    fogging && interiorFog
+      ? { haze: interiorFog.hazeNode, model: fogging.model }
+      : undefined;
   const converted = new Map<Material, LightmappedMaterial>();
   /** Uses the same property transfer as three.js's WebGPU NodeLibrary, as `convertNodeMaterials` does. */
   const convert = (material: MeshStandardMaterial) => {
@@ -137,6 +209,23 @@ export const convertLightmappedMaterials = (
     if (node === undefined) {
       node = Object.assign(new LightmappedMaterial(lightmap), material);
       node.colorNode = materialColor;
+
+      if (fog && interiorFog) {
+        node.fogging = fog;
+        node.fog = false;
+        node.addEventListener('dispose', interiorFog.dispose);
+      }
+
+      if (
+        material.map &&
+        !material.transparent &&
+        material.alphaTest === 0 &&
+        material.map.image
+      ) {
+        node.base = rawBaseTexture(material.map);
+        node.map = null;
+      }
+
       converted.set(material, node);
     }
 

@@ -30,7 +30,8 @@ import {
   buildFogBandsInto,
   createPackedFogBands,
   hazeAndFogPacked,
-  MAX_FOG_BANDS
+  MAX_FOG_BANDS,
+  volumeHazeFixed
 } from './world-fog-volumes.ts';
 
 /**
@@ -249,6 +250,8 @@ export const createWorldFogModel = (sky: FogSky = WORLD_1_SKY) => {
     },
     /** The packed bands as built for the last camera height (read-only view, for tests and the Inspector). */
     packedBands: packed,
+    /** `SceneState::getHaze(distance)` (`bin:0x5cd630`) alone: the ramp without the volume term, on numbers. */
+    rampAt: rampNumber,
     /** Rebuilds the bands for a camera height now; the shader's own update does this once per render. */
     setCameraHeight,
     /**
@@ -266,6 +269,15 @@ export const createWorldFogModel = (sky: FogSky = WORLD_1_SKY) => {
       encodedNode.value.set(...settings.color);
     },
     visibleDistance,
+    /**
+     * `SceneState::getFog(distance, deltaZ)` (`bin:0x5df840`): the volume term alone, unclamped, for a camera at Torque
+     * height `cameraZ`. The fog texture builder (`bin:0x5cd890`) sums it with {@link rampAt} per texel.
+     */
+    volumeAt: (cameraZ: number, distance: number, deltaZ: number) => {
+      setCameraHeight(cameraZ);
+
+      return volumeHazeFixed(packed, distance, deltaZ);
+    },
     /** Whether any volume has a non-zero percentage, so {@link hazeAndFog} is more than the ramp. */
     volumesLive
   };

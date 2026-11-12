@@ -21,14 +21,7 @@ import {
 } from 'three/webgpu';
 
 import type { SceneLighting } from './scene-lighting.ts';
-
-import {
-  convertLightmappedMaterials,
-  loadLightmapAtlas
-} from './interior-materials.ts';
-import { disposeShapeResources } from './match-model.ts';
-import { placeStatic } from './match-statics.ts';
-import { convertNodeMaterials } from './node-materials.ts';
+import type { FogModel } from './world-fog.ts';
 
 /** One mission `InteriorInstance` as the content pack holds it (`tooling/content-import` `interiors`, schema v8). */
 export type InteriorEntry = {
@@ -38,6 +31,23 @@ export type InteriorEntry = {
   readonly position: readonly number[];
   readonly rotation: readonly number[];
   readonly scale: readonly number[];
+};
+
+import {
+  convertLightmappedMaterials,
+  loadLightmapAtlas
+} from './interior-materials.ts';
+import { disposeShapeResources } from './match-model.ts';
+import { placeStatic } from './match-statics.ts';
+import { convertNodeMaterials } from './node-materials.ts';
+
+/** What the interiors' fog pass reads beside the scene's fog model: the terrain's height range (`mHeightOffset`, `mInvHeightRange`). */
+export type InteriorFogInputs = {
+  readonly model: FogModel;
+  readonly terrain: {
+    readonly heightOffset: number;
+    readonly heightRange: number;
+  };
 };
 
 /** Indicates that the interior placement data is invalid, or its model did not load. */
@@ -140,6 +150,7 @@ export const createMatchInteriors = (
   light?: {
     /** One lightmap atlas per entry, in entry order; `undefined` for an instance the pack holds none for. */
     readonly atlases: readonly (Texture | undefined)[];
+    readonly fog?: InteriorFogInputs;
     readonly lighting: SceneLighting;
   }
 ) => {
@@ -180,7 +191,9 @@ export const createMatchInteriors = (
     const atlas = light?.atlases[index];
 
     if (light && atlas) {
-      instanceMaterials.push(...convertLightmappedMaterials(clone, atlas));
+      instanceMaterials.push(
+        ...convertLightmappedMaterials(clone, atlas, light.fog)
+      );
     } else if (light) {
       instanceMaterials.push(...convertNodeMaterials(clone, light.lighting));
     }
@@ -230,7 +243,8 @@ export const loadMatchInteriors = async (
   content: unknown,
   mapId: string,
   ktx: KTX2Loader,
-  lighting: SceneLighting
+  lighting: SceneLighting,
+  fog?: InteriorFogInputs
 ) => {
   const entries = readInteriorEntries(content, mapId);
 
@@ -259,5 +273,5 @@ export const loadMatchInteriors = async (
     );
   }
 
-  return createMatchInteriors(entries, models, { atlases, lighting });
+  return createMatchInteriors(entries, models, { atlases, fog, lighting });
 };

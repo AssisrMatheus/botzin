@@ -123,6 +123,7 @@ import { createFoliage } from './foliage.ts';
 import { changedPixels } from './frame-diff.ts';
 import { type GuiFont, loadGuiFont } from './gui-font.ts';
 import { weaponImageOf } from './image-animation.ts';
+import { terrainHeightRange } from './interior-fog.ts';
 import {
   createKtxLoader,
   loadPackTexture,
@@ -578,7 +579,8 @@ export const createMatchEngine = async ({
     content,
     setup.mapId,
     ktx,
-    lighting
+    lighting,
+    { model: fogModel, terrain: terrainHeightRange(terrainData.heights) }
   ).catch((error: unknown) =>
     error instanceof Error ? error : new MatchStartError(String(error))
   );
