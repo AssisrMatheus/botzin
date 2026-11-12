@@ -67,7 +67,7 @@ export const createTerrainView = async ({
   }
 
   const [originX, originY] = position;
-  const { mesh } = await createTerrainMesh({
+  const { lod, mesh } = await createTerrainMesh({
     data,
     position: [originX, originY],
     squareSize,
@@ -94,6 +94,10 @@ export const createTerrainView = async ({
 
   /** Draws the frame to the canvas. */
   const render = () => {
+    lod?.update(
+      camera.position,
+      renderer.domElement.height / (2 * Math.tan((camera.fov * Math.PI) / 360))
+    );
     renderer.render(scene, camera);
   };
 
@@ -104,6 +108,10 @@ export const createTerrainView = async ({
 
     target.texture.colorSpace = SRGBColorSpace;
     renderer.setRenderTarget(target);
+    lod?.update(
+      camera.position,
+      height / (2 * Math.tan((camera.fov * Math.PI) / 360))
+    );
     renderer.render(scene, camera);
     renderer.setRenderTarget(null);
 

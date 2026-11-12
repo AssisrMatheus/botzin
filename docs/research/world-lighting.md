@@ -246,6 +246,32 @@ draws the full mesh (`packages/terrain-view` `buildTerrainGeometry`); the effect
 0.01 in the fog amount (`research/sky-water.md`, "High-haze terrain residual", model `work/t-105/lod/lodmodel.py`). The per-texel lighting
 filter above already follows the chunk's level; the geometry does not.
 
+### T-112: the level of detail ported, and what it moves
+
+`packages/terrain/src/lod.rs` ports the rule and the triangulation (rustdoc table: addresses). Binary: `emitTerrChunk` `bin:0x620010`
+(constants `bin:0x7232d0` 0.03125, `0x722ea8` 0.75, `0x7252b0` 0.25, `0x73062c` 1e6; level -1 under distance 1), `mPixelError`
+`bin:0x6258dd..0x62591e` (`screenError >= 0.001` at `bin:0x7241f8`, else 1e-6 at `bin:0x72165c`; `mScreenError` `bin:0x9ba48c`),
+`fixEdge` `bin:0x621650` (levels at `+0x10`, grow at `+0x14`, `minLevel == 2` gives no points at `0x6216b9`), `renderChunkOutline`
+`bin:0x622970` (the four level-0 fans at `0x6235e2`, `0x6237b6`, `0x623976`, `0x623b34`), and the per-vertex detail weight over the
+transformed vertex list at `bin:0x6263d4..0x62646c` (vertex stride 0x20, distance at `+0x14`). All match stock `terrRender.cc`.
+
+- **Levels (T-089 camera, `world_1`).** 89 level -1, 31 level 0, 55 level 1, 3921 level 2: T-105's model, now from the code
+  (`packages/terrain/tests/lod_world1.rs`, 24 hand-worked rows from `work/t-112/hand.py`). The whole block is 19826 triangles
+  against 131072 for the full grid (23086 vertices).
+- **Level -1 is the full grid** (each 2 by 2 block is a fan of eight triangles whose diagonals are Torque's split), so the LOD mesh
+  differs from the full mesh only where a chunk is coarser. Level 0 is four fans around the quadrant centres, level 1 and 2 one fan; the
+  chunk centre is always a real height, the quadrant and inner edge points morph by `grow` toward the average of their two anchors.
+- **Far ridge (held camera, `work/t-089/run3/s2_on.png`, `s1_off.png`).** With the LOD mesh the fog-off silhouette at x 900-1019 is
+  within 1 pixel of the original in 120 of 120 columns (mean -0.24 px, max 1); the full mesh was 89 of 120 (mean -1.04, max 5).
+  f-map patches with original f > 0.75 and x >= 900: mean |df| 0.0403 -> 0.0282, patches over 0.03 17 -> 6 (`work/t-112/`).
+  The remaining six are the diagonal edge of the white bone static (x 936-954, y 372-402; sd 20-72), unchanged by the LOD
+  (e.g. (954, 402) 0.980 / 0.756 with and without it).
+- **T-258 cause B is only partly the LOD.** The hit chunk of world_4 `masked-rect`'s cliff band is **level -1** (deviance 398-803
+  raw, 12-25 units), not a coarse fan, so the per-vertex weight differs from the per-fragment one only through the steep full-grid
+  triangles (c 0.375 against 0.453 at (336, 250), `lod_detail_world4.rs`). Port/original there goes from 1.12-1.20 (full mesh) to
+  1.10-1.13 (LOD): about half of the excess; the rest is not the triangulation (the original's implied c at 30-35 units is
+  about 0.17-0.32, an apparent fade distance of 44 instead of 60: `HYPOTHESIS`, open in T-258).
+
 ## T-107: how a player and its mounted image are lit
 
 Read from the running original, offline `world_1`, `Bot01Shape` holding `SingleCannon` (four launches under Proton, scripts and

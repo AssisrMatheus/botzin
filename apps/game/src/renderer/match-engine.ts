@@ -428,8 +428,13 @@ export const createMatchEngine = async ({
   /** Maps a terrain material of the `.ter` header to the chosen local asset, in the pack directory the header names. */
   const terrainTextureUrl = (material: string) =>
     packTextureUrl(selectedTexture(selections, terrainMaterialPath(material)));
+  // Dev only (T-112): `?debug&terrainlod=off` draws the full-resolution mesh with the per-fragment detail weight, for A/B captures.
+  const fullTerrain =
+    import.meta.env.DEV &&
+    new URLSearchParams(location.search).has('debug') &&
+    new URLSearchParams(location.search).get('terrainlod') === 'off';
   const terrain = await createTerrainMesh({
-    data: terrainData,
+    data: fullTerrain ? { ...terrainData, createLod: undefined } : terrainData,
     /** Loads and retains each selected layer for the lighting graph. */
     loadTexture: async (url) => {
       const texture = await loadTexture(url);
@@ -503,6 +508,7 @@ export const createMatchEngine = async ({
       ? undefined
       : {
           fog: fogModel,
+          perVertex: terrain.lod !== undefined,
           squareSize: placement.squareSize,
           texture: detailTexture
         },
@@ -2027,6 +2033,16 @@ export const createMatchEngine = async ({
 
   /** The sky's wind velocity this frame, Torque axes (one array for the match). */
   const skyWind: [number, number, number] = [0, 0, 0];
+  /**
+   * Rebuilds the terrain's triangles at the original's chunk level of detail for the camera as framed (T-112); a camera
+   * that did not move leaves them. The scale is `dglProjectRadius(1, 1)` of the scene pass: its height over `2 tan(fov / 2)`.
+   */
+  const updateTerrainLod = () => {
+    terrain.lod?.update(
+      camera.position,
+      renderer.domElement.height / (2 * Math.tan((camera.fov * Math.PI) / 360))
+    );
+  };
   /** Draws the latest snapshot: place the objects, frame the camera, scale the labels, render. */
   const draw = (snapshot: RenderSnapshot) => {
     place(snapshot);
@@ -2034,6 +2050,7 @@ export const createMatchEngine = async ({
     // `$pref::TrajectoryMode` 1 hides the aid (`script:base/client/default.bind.cs:353-356`).
     aid?.update(aidVisible(controls.view().trajectoryMode));
     frameCamera(snapshot);
+    updateTerrainLod();
     const detailHeight =
       viewport.deviceWidth > 0
         ? (DETAIL_VIEWPORT_WIDTH * viewport.deviceHeight) / viewport.deviceWidth
@@ -2514,6 +2531,7 @@ export const createMatchEngine = async ({
       }
     }
 
+    terrain.lod?.dispose();
     disposeShapeResources(terrain.mesh);
     disposeShapeResources(statics.group);
 
@@ -2899,6 +2917,7 @@ export const createMatchEngine = async ({
         clockSeconds = seconds;
         place(latest);
         frameCamera(latest);
+        updateTerrainLod();
         // The blimp and the panels' clips are functions of the clock too (T-110), so the same clock gives the same frame.
         sceneObjects.update(clockSeconds, sceneView(latest));
         environment.follow(camera.position, clockSeconds);

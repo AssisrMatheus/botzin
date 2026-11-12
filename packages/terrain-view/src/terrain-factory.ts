@@ -1,24 +1,46 @@
 // Renderer-free terrain mesh (T-059): the mesh and material of one Torque terrain block, built from the arrays the
 // Rust loader returned. It owns no renderer, scene or camera, so an application that already has them (the game
 // shell) adds the mesh to its own scene; `createTerrainView` is the stand-alone viewer built on the same parts.
-import type { TerrainData } from '@botzin/terrain/terrain-wasm';
+import type { TerrainData, TerrainLod } from '@botzin/terrain/terrain-wasm';
 
 import { HEIGHT_SCALE } from '@botzin/terrain/terrain-wasm';
 import {
   BufferAttribute,
   BufferGeometry,
+  DynamicDrawUsage,
   Mesh,
+  Sphere,
   type Texture,
-  TextureLoader
+  TextureLoader,
+  Vector3
 } from 'three/webgpu';
 
 import { createTerrainMaterial } from './terrain-material.ts';
 import { buildTerrainGeometry } from './terrain-mesh.ts';
 
+/**
+ * `pref::Terrain::screenError`, the pixel error the original's chunk level of detail allows (`bin:0x61f800` registers it,
+ * default `bin:0x722820`; the prefs of the reference install keep 4).
+ */
+export const SCREEN_ERROR = 4;
+
+/** Drives the chunk level of detail of a terrain mesh (T-112). */
+export type TerrainLodDriver = {
+  /** Releases the Rust state. */
+  dispose: () => void;
+  /**
+   * Rebuilds the mesh's triangles for the camera, if it or the projection moved since the last call. `worldToScreen` is
+   * `dglProjectRadius(1, 1)`: the viewport height over `2 tan(fov / 2)`. Allocates nothing.
+   */
+  update: (camera: Vector3, worldToScreen: number) => void;
+};
+
 /** The terrain's mesh and the world height of its highest point. */
 export type TerrainMesh = {
   /** World height of the highest sample, for placing things above the terrain. */
   heightMax: number;
+  /** The level-of-detail driver; absent when the data has no WebAssembly level-of-detail state. */
+  lod?: TerrainLodDriver;
   /** The block, positioned in three.js space (Torque `(x, y, z)` is `(x, z, -y)`). */
   mesh: Mesh;
 };
@@ -37,6 +59,145 @@ export type TerrainMeshOptions = {
   textureUrl: (material: string) => string;
 };
 
+/** The full-resolution mesh: every square, no level of detail. */
+const fullGeometry = (heights: Uint16Array, squareSize: number) => {
+  const { indices, positions, uvs } = buildTerrainGeometry(heights, squareSize);
+  const geometry = new BufferGeometry();
+
+  geometry.setAttribute('position', new BufferAttribute(positions, 3));
+  geometry.setAttribute('uv', new BufferAttribute(uvs, 2));
+  geometry.setIndex(new BufferAttribute(indices, 1));
+  geometry.computeVertexNormals();
+
+  return geometry;
+};
+
+/** A mesh whose buffers are sized for the largest level-of-detail update; {@link lodDriver} fills them. */
+const lodGeometry = (
+  lod: TerrainLod,
+  squareSize: number,
+  heightMax: number
+) => {
+  const geometry = new BufferGeometry();
+  const { indices, vertices } = lod.capacity;
+  const attributes = [
+    ['position', new BufferAttribute(new Float32Array(vertices * 3), 3)],
+    ['uv', new BufferAttribute(new Float32Array(vertices * 2), 2)],
+    ['normal', new BufferAttribute(new Float32Array(vertices * 3), 3)]
+  ] as const;
+
+  for (const [name, attribute] of attributes) {
+    attribute.setUsage(DynamicDrawUsage);
+    geometry.setAttribute(name, attribute);
+  }
+
+  const index = new BufferAttribute(new Uint32Array(indices), 1);
+
+  index.setUsage(DynamicDrawUsage);
+  geometry.setIndex(index);
+  geometry.setDrawRange(0, 0);
+  geometry.boundingSphere = blockSphere(squareSize, heightMax);
+
+  return geometry;
+};
+
+/** Where the block's corner sits, which is not a free parameter of the block's size. */
+const BLOCK_SIDE = 256;
+
+/** Rebuilds `mesh`'s triangles from the Rust level of detail when the camera or the projection changes. */
+const lodDriver = (
+  lod: TerrainLod,
+  mesh: Mesh,
+  origin: readonly [number, number]
+): TerrainLodDriver => {
+  const { geometry } = mesh;
+  const position = geometry.getAttribute('position');
+  const uv = geometry.getAttribute('uv');
+  const normal = geometry.getAttribute('normal');
+  const { index } = geometry;
+  let key = Number.NaN;
+  let lastX = Number.NaN;
+  let lastY = Number.NaN;
+  let lastZ = Number.NaN;
+
+  if (
+    !(position instanceof BufferAttribute) ||
+    !(uv instanceof BufferAttribute) ||
+    !(normal instanceof BufferAttribute) ||
+    index === null
+  ) {
+    throw new Error('the level-of-detail geometry lost an attribute');
+  }
+
+  const positions = position.array as Float32Array;
+  const uvs = uv.array as Float32Array;
+  const normals = normal.array as Float32Array;
+  const indices = index.array as Uint32Array;
+
+  /** Releases the Rust state. */
+  const dispose = () => {
+    lod.dispose();
+  };
+  /** Rebuilds the triangles for the camera when it or the projection moved. */
+  const update = (camera: Vector3, worldToScreen: number) => {
+    // The block's own Torque space: x east, y north (scene -z), z up (scene y), relative to the block's corner.
+    const x = camera.x - origin[0];
+    const y = -camera.z - origin[1];
+    const z = camera.y;
+
+    if (x === lastX && y === lastY && z === lastZ && worldToScreen === key) {
+      return;
+    }
+
+    lastX = x;
+    lastY = y;
+    lastZ = z;
+    key = worldToScreen;
+
+    const frame = lod.update(
+      x,
+      y,
+      z,
+      lod.pixelError(SCREEN_ERROR, worldToScreen)
+    );
+
+    lod.copyTo(positions, uvs, normals, indices);
+
+    for (const [attribute, width] of [
+      [position, 3],
+      [uv, 2],
+      [normal, 3]
+    ] as const) {
+      attribute.clearUpdateRanges();
+      attribute.addUpdateRange(0, frame.vertexCount * width);
+      attribute.needsUpdate = true;
+    }
+
+    index.clearUpdateRanges();
+    index.addUpdateRange(0, frame.indexCount);
+    index.needsUpdate = true;
+    geometry.setDrawRange(0, frame.indexCount);
+  };
+
+  return { dispose, update };
+};
+
+/** The sphere around a block of `squareSize` grid spacing and the given height, for ray casts against the moving mesh. */
+const blockSphere = (squareSize: number, heightMax: number) =>
+  new Sphere(
+    // (x, y, z) of the block's centre in the mesh's own space: x east, up, z south.
+    new Vector3(
+      (BLOCK_SIDE * squareSize) / 2,
+      heightMax / 2,
+      (-BLOCK_SIDE * squareSize) / 2
+    ),
+    Math.hypot(
+      (BLOCK_SIDE * squareSize) / 2,
+      (BLOCK_SIDE * squareSize) / 2,
+      heightMax
+    )
+  );
+
 /**
  * Builds the terrain mesh. The block's south-west corner sits at `position` (default world_1's
  * `TerrainBlock`, `world_1.mis`); the geometry is `buildTerrainGeometry`'s, the material `createTerrainMaterial`'s.
@@ -51,25 +212,35 @@ export const createTerrainMesh = async ({
   const textures = await Promise.all(
     data.materials.map((name) => loadTexture(textureUrl(name)))
   );
-  const { indices, positions, uvs } = buildTerrainGeometry(
-    data.heights,
-    squareSize
-  );
-  const geometry = new BufferGeometry();
-
-  geometry.setAttribute('position', new BufferAttribute(positions, 3));
-  geometry.setAttribute('uv', new BufferAttribute(uvs, 2));
-  geometry.setIndex(new BufferAttribute(indices, 1));
-  geometry.computeVertexNormals();
-
-  const mesh = new Mesh(
-    geometry,
-    createTerrainMaterial(data.alphaMaps, textures)
-  );
   const [originX, originY] = position;
+  const mesh = new Mesh();
+  const lodState = data.createLod?.(squareSize);
+  const lod =
+    lodState === undefined || lodState instanceof Error ? undefined : lodState;
+  const material = createTerrainMaterial(data.alphaMaps, textures);
+
+  mesh.material = material;
+  mesh.geometry =
+    lod === undefined
+      ? fullGeometry(data.heights, squareSize)
+      : lodGeometry(lod, squareSize, data.heightMax * HEIGHT_SCALE);
+  mesh.frustumCulled = lod === undefined;
 
   // Torque (x, y) -> three.js (x, -y): the block's corner is its south-west corner.
   mesh.position.set(originX, 0, -originY);
 
-  return { heightMax: data.heightMax * HEIGHT_SCALE, mesh };
+  const driver =
+    lod === undefined ? undefined : lodDriver(lod, mesh, [originX, originY]);
+
+  // Until the first frame moves the camera the block is drawn as seen from far above its centre (all coarse).
+  driver?.update(
+    new Vector3(
+      originX + (BLOCK_SIDE * squareSize) / 2,
+      10_000,
+      -originY - (BLOCK_SIDE * squareSize) / 2
+    ),
+    512
+  );
+
+  return { heightMax: data.heightMax * HEIGHT_SCALE, lod: driver, mesh };
 };

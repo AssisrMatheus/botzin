@@ -1,10 +1,11 @@
 import {
   HEIGHT_SCALE,
   SIDE,
-  type TerrainData
+  type TerrainData,
+  type TerrainLod
 } from '@botzin/terrain/terrain-wasm';
 import { describe, expect, test } from 'bun:test';
-import { Texture } from 'three/webgpu';
+import { Texture, Vector3 } from 'three/webgpu';
 
 import { createTerrainMesh } from './terrain-factory.ts';
 
@@ -48,5 +49,60 @@ describe('createTerrainMesh', () => {
     expect(mesh.position.toArray()).toEqual([-1024, 0, 512]);
     expect(positions.count).toBe((SIDE + 1) * (SIDE + 1));
     expect(positions.getX(1)).toBe(8);
+  });
+
+  test('drives the level-of-detail mesh from the camera and skips an unchanged one (T-112)', async () => {
+    const updates: number[][] = [];
+    /** Fills the destination arrays with one triangle. */
+    const copyTo: TerrainLod['copyTo'] = (positions, uvs, normals, indices) => {
+      positions.set([1, 2, 3, 4, 5, 6, 7, 8, 9]);
+      uvs.set([0, 0, 1, 0, 0, 1]);
+      normals.set([0, 1, 0, 0, 1, 0, 0, 1, 0]);
+      indices.set([0, 1, 2]);
+    };
+    /** Records the call and reports the triangle. */
+    const update: TerrainLod['update'] = (x, y, z, pixelError) => {
+      updates.push([x, y, z, pixelError]);
+
+      return { indexCount: 3, vertexCount: 3 };
+    };
+    /** Releases nothing. */
+    const dispose = () => undefined;
+    /** The rule's pixel error without Rust. */
+    const pixelError: TerrainLod['pixelError'] = (screenError, worldToScreen) =>
+      screenError / worldToScreen;
+    /** A stub of the Rust state: one triangle per update. */
+    const lod: TerrainLod = {
+      capacity: { indices: 6, vertices: 4 },
+      copyTo,
+      dispose,
+      pixelError,
+      update
+    };
+    /** Hands out the stub. */
+    const createLod = () => lod;
+    /** An empty texture. */
+    const loadTexture = () => Promise.resolve(new Texture());
+    /** The material path as the URL. */
+    const textureUrl = (name: string) => name;
+    const { lod: driver, mesh } = await createTerrainMesh({
+      data: { ...data(), createLod },
+      loadTexture,
+      position: [-1024, -512],
+      squareSize: 8,
+      textureUrl
+    });
+
+    expect(driver).toBeDefined();
+    // The construction pass drew once; a camera above the block's centre.
+    expect(updates).toHaveLength(1);
+    expect(mesh.geometry.drawRange).toEqual({ count: 3, start: 0 });
+    expect(mesh.geometry.getAttribute('position').getX(0)).toBe(1);
+
+    // Scene (x, y, z) is Torque (x, -z, y); the block's corner is (-1024, -512) in Torque.
+    driver?.update(new Vector3(-1000, 90, -400), 512);
+    expect(updates[1]).toEqual([24, 912, 90, 4 / 512]);
+    driver?.update(new Vector3(-1000, 90, -400), 512);
+    expect(updates).toHaveLength(2);
   });
 });

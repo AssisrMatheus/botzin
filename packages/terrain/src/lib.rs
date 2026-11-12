@@ -8,6 +8,7 @@ pub mod ffi;
 pub mod foliage;
 mod foliage_content;
 pub mod foliage_ground;
+pub mod lod;
 
 /// Side length of the periodic height field.
 pub const SIDE: usize = 256;

@@ -12,6 +12,7 @@ import {
   screenSize,
   sRGBTransferOETF,
   texture,
+  varying,
   vec2,
   vec4
 } from 'three/tsl';
@@ -79,6 +80,8 @@ export const detailBlend = (dst: number, texel: number, weight: number) =>
 /** What the detail pass needs from the match: the loaded `detail1` and the terrain's grid spacing. */
 export type TerrainDetailInput = {
   readonly fog: FogModel;
+  /** The mesh is the original's level-of-detail triangulation (T-112): evaluate the weight per vertex, as it does. */
+  readonly perVertex?: boolean;
   readonly squareSize: number;
   readonly texture: Texture;
 };
@@ -96,13 +99,15 @@ const sizeOf = (map: Texture) => {
 
 /**
  * The detail pass as a colour factor in the encoded domain, to multiply into the terrain colour after the lightmap.
- * The weight is computed per fragment from the Euclidean distance to the camera (`terrRender.cc:2026`) and the fade
+ * The weight is computed per fragment (over the full-resolution grid) or, with `perVertex`, per vertex of the
+ * level-of-detail mesh, from the Euclidean distance to the camera (`terrRender.cc:2026`) and the fade
  * distance of the current projection and viewport. The original computes it per vertex of its level-of-detail
  * triangles and interpolates; per vertex over the port's full-resolution grid darkened the nearest ground too little
  * (`work/t-099/port-2.png`, 1.2x too bright against 0.85-1.09x per fragment), so the port evaluates it per pixel.
  */
 export const terrainDetailFactor = ({
   fog,
+  perVertex = false,
   squareSize,
   texture: map
 }: TerrainDetailInput): Node<'vec3'> => {
@@ -124,13 +129,17 @@ export const terrainDetailFactor = ({
     .sub(Math.floor(squareSize / 2))
     .max(1e-3);
   const falloff = fade.sub(distance).div(fade).clamp(0, 1);
-  const weight = floor(
+  // The weight is the vertex alpha of the original's level-of-detail triangles (`bin:0x6263f8-0x62646c`, over every vertex
+  // of the frame's transformed vertex list): the mesh's vertices are those triangles' (T-112, `lod.rs`), so evaluating
+  // it in the vertex stage and letting the rasteriser interpolate it is what GL does.
+  const exact = floor(
     float(1)
       .sub(fog.hazeAndFog(distance, positionWorld.y.sub(cameraPosition.y)))
       .mul(falloff)
       .mul(255)
       .add(0.5)
   ).div(255);
+  const weight = perVertex ? varying(exact, 'terrainDetailWeight') : exact;
   // Object space is the terrain block's own, so the pattern is anchored to the block like the original's. The stock
   // texgen is s = x * 62 / width, t = y * 62 / height (`terrRender.cc:1730-1735`) with row 0 of the image at t = 0; a
   // KTX2 sampled without a flip has row 0 at v = 0, so no flip is applied (T-102 attempt 2: with the flip the port's

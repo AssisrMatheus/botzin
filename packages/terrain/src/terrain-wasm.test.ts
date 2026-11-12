@@ -6,6 +6,7 @@ import { fileURLToPath } from 'node:url';
 import {
   loadTerrainWasm,
   type TerrainData,
+  type TerrainLod,
   TerrainParseError
 } from './terrain-wasm.ts';
 
@@ -102,6 +103,39 @@ describe('loadTerrainWasm', () => {
     expect(data.heightMax).toBe(4095);
     expect(data.flags.every((flag) => flag === 0x81)).toBe(true);
     expect(data.alphaMaps.map((map) => map[0])).toEqual([255, 7]);
+  });
+
+  test('builds the level-of-detail triangles through the Rust exports (T-112)', async () => {
+    const { loadTerrain } = await load();
+    const { bytes } = fixture();
+    const data = loadTerrain(bytes) as TerrainData;
+    const lod = data.createLod?.(8);
+
+    expect(lod).toBeDefined();
+    expect(lod).not.toBeInstanceOf(Error);
+
+    const state = lod as TerrainLod;
+
+    // dglProjectRadius(1, 1) = 512 for 1024 pixels at 90 degrees: the pixel error is 4 / 512.
+    expect(state.pixelError(4, 512)).toBeCloseTo(1 / 128, 9);
+
+    const frame = state.update(1024, 1024, 100_000, state.pixelError(4, 512));
+    const positions = new Float32Array(state.capacity.vertices * 3);
+    const uvs = new Float32Array(state.capacity.vertices * 2);
+    const normals = new Float32Array(state.capacity.vertices * 3);
+    const indices = new Uint32Array(state.capacity.indices);
+
+    state.copyTo(positions, uvs, normals, indices);
+    expect(frame.vertexCount).toBeGreaterThan(0);
+    expect(frame.vertexCount).toBeLessThanOrEqual(state.capacity.vertices);
+    expect(frame.indexCount % 3).toBe(0);
+    // Every index names a vertex of the frame.
+    expect(
+      indices.subarray(0, frame.indexCount).every((i) => i < frame.vertexCount)
+    ).toBe(true);
+    // The first vertex is the first chunk's top-left corner, (0, height, -4 squares).
+    expect([positions[0], positions[2]]).toEqual([0, -32]);
+    state.dispose();
   });
 
   test('returns the parser error as a value', async () => {

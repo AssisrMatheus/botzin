@@ -332,6 +332,191 @@ pub unsafe extern "C" fn botzin_terrain_alpha_ptr(
         .map_or(core::ptr::null(), Vec::as_ptr)
 }
 
+/// Builds the chunk level-of-detail state (`lod.rs`) from the raw heights, `len` bytes of little-endian `u16` samples at
+/// `ptr` (a buffer from [`botzin_terrain_alloc`]), or returns null when they are not the 65536 samples of a block.
+/// Release the handle with [`botzin_terrain_lod_free`].
+///
+/// # Safety
+/// `ptr` must point to `len` readable bytes, or `len` must be zero.
+#[expect(
+    unsafe_code,
+    reason = "`no_mangle` keeps the export name stable for the shell (FFI boundary)"
+)]
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn botzin_terrain_lod_create(
+    ptr: *const u8,
+    len: usize,
+    square_size: f32,
+) -> *mut c_void {
+    // SAFETY: forwarded from this function's contract.
+    let bytes = unsafe { input(ptr, len) };
+    let heights: Vec<u16> = bytes
+        .as_chunks::<2>()
+        .0
+        .iter()
+        .copied()
+        .map(u16::from_le_bytes)
+        .collect();
+    crate::lod::TerrainLod::new(&heights, square_size).map_or(core::ptr::null_mut(), |state| {
+        Box::into_raw(Box::new(state)).cast::<c_void>()
+    })
+}
+
+/// Borrows the level-of-detail state behind a handle, or `None` for a null handle.
+///
+/// # Safety
+/// `handle` must be null or a live pointer from [`botzin_terrain_lod_create`], with no other live reference.
+#[expect(
+    unsafe_code,
+    reason = "unsafe helper at the FFI boundary: it rebuilds references from the shell's pointers"
+)]
+unsafe fn lod<'a>(handle: *mut c_void) -> Option<&'a mut crate::lod::TerrainLod> {
+    // SAFETY: the caller guarantees the handle is null or a live `TerrainLod` from `botzin_terrain_lod_create`.
+    unsafe { handle.cast::<crate::lod::TerrainLod>().as_mut() }
+}
+
+/// Selects the chunk levels for a block-local camera and rebuilds the vertices and triangles; returns the vertex count
+/// (read the index count with [`botzin_terrain_lod_index_count`]).
+///
+/// # Safety
+/// `handle` must be null or a live handle from [`botzin_terrain_lod_create`].
+#[expect(
+    unsafe_code,
+    reason = "`no_mangle` keeps the export name stable for the shell (FFI boundary)"
+)]
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn botzin_terrain_lod_update(
+    handle: *mut c_void,
+    x: f32,
+    y: f32,
+    z: f32,
+    pixel_error: f32,
+) -> u32 {
+    // SAFETY: forwarded from this function's contract.
+    unsafe { lod(handle) }.map_or(0, |state| {
+        let (vertices, _) = state.update([x, y, z], pixel_error);
+        u32::try_from(vertices).unwrap_or(u32::MAX)
+    })
+}
+
+/// Returns the number of indices of the last update, or zero for a null handle.
+///
+/// # Safety
+/// `handle` must be null or a live handle from [`botzin_terrain_lod_create`].
+#[expect(
+    unsafe_code,
+    reason = "`no_mangle` keeps the export name stable for the shell (FFI boundary)"
+)]
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn botzin_terrain_lod_index_count(handle: *mut c_void) -> u32 {
+    // SAFETY: forwarded from this function's contract.
+    unsafe { lod(handle) }.map_or(0, |state| {
+        u32::try_from(state.indices().len()).unwrap_or(u32::MAX)
+    })
+}
+
+/// Returns the address of the last update's `f32` positions (three per vertex), valid until the next update.
+///
+/// # Safety
+/// `handle` must be null or a live handle from [`botzin_terrain_lod_create`].
+#[expect(
+    unsafe_code,
+    reason = "`no_mangle` keeps the export name stable for the shell (FFI boundary)"
+)]
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn botzin_terrain_lod_positions_ptr(handle: *mut c_void) -> *const f32 {
+    // SAFETY: forwarded from this function's contract.
+    unsafe { lod(handle) }.map_or(core::ptr::null(), |state| state.positions().as_ptr())
+}
+
+/// Returns the address of the last update's `f32` texture coordinates (two per vertex).
+///
+/// # Safety
+/// `handle` must be null or a live handle from [`botzin_terrain_lod_create`].
+#[expect(
+    unsafe_code,
+    reason = "`no_mangle` keeps the export name stable for the shell (FFI boundary)"
+)]
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn botzin_terrain_lod_uvs_ptr(handle: *mut c_void) -> *const f32 {
+    // SAFETY: forwarded from this function's contract.
+    unsafe { lod(handle) }.map_or(core::ptr::null(), |state| state.uvs().as_ptr())
+}
+
+/// Returns the address of the last update's `f32` normals (three per vertex).
+///
+/// # Safety
+/// `handle` must be null or a live handle from [`botzin_terrain_lod_create`].
+#[expect(
+    unsafe_code,
+    reason = "`no_mangle` keeps the export name stable for the shell (FFI boundary)"
+)]
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn botzin_terrain_lod_normals_ptr(handle: *mut c_void) -> *const f32 {
+    // SAFETY: forwarded from this function's contract.
+    unsafe { lod(handle) }.map_or(core::ptr::null(), |state| state.normals().as_ptr())
+}
+
+/// Returns the address of the last update's `u32` triangle indices.
+///
+/// # Safety
+/// `handle` must be null or a live handle from [`botzin_terrain_lod_create`].
+#[expect(
+    unsafe_code,
+    reason = "`no_mangle` keeps the export name stable for the shell (FFI boundary)"
+)]
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn botzin_terrain_lod_indices_ptr(handle: *mut c_void) -> *const u32 {
+    // SAFETY: forwarded from this function's contract.
+    unsafe { lod(handle) }.map_or(core::ptr::null(), |state| state.indices().as_ptr())
+}
+
+/// Returns the most vertices an update can produce.
+#[expect(
+    unsafe_code,
+    reason = "`no_mangle` keeps the export name stable for the shell (FFI boundary)"
+)]
+#[unsafe(no_mangle)]
+pub extern "C" fn botzin_terrain_lod_max_vertices() -> usize {
+    crate::lod::TerrainLod::capacity().0
+}
+
+/// Returns the most indices an update can produce.
+#[expect(
+    unsafe_code,
+    reason = "`no_mangle` keeps the export name stable for the shell (FFI boundary)"
+)]
+#[unsafe(no_mangle)]
+pub extern "C" fn botzin_terrain_lod_max_indices() -> usize {
+    crate::lod::TerrainLod::capacity().1
+}
+
+/// Returns the rule's pixel error for a screen error and `dglProjectRadius(1, 1)` (`lod::pixel_error`).
+#[expect(
+    unsafe_code,
+    reason = "`no_mangle` keeps the export name stable for the shell (FFI boundary)"
+)]
+#[unsafe(no_mangle)]
+pub extern "C" fn botzin_terrain_lod_pixel_error(screen_error: f32, world_to_screen: f32) -> f32 {
+    crate::lod::pixel_error(screen_error, world_to_screen)
+}
+
+/// Releases a level-of-detail handle.
+///
+/// # Safety
+/// `handle` must be null or a live handle from [`botzin_terrain_lod_create`] and not used again.
+#[expect(
+    unsafe_code,
+    reason = "`no_mangle` keeps the export name stable for the shell (FFI boundary)"
+)]
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn botzin_terrain_lod_free(handle: *mut c_void) {
+    if !handle.is_null() {
+        // SAFETY: the caller passes a live handle returned by `botzin_terrain_lod_create`.
+        drop(unsafe { Box::from_raw(handle.cast::<crate::lod::TerrainLod>()) });
+    }
+}
+
 #[cfg(test)]
 mod tests {
     //! Round trip through the exports. `cargo test` runs them natively; the `wasm-bindgen-test-runner` runs the
