@@ -130,3 +130,27 @@ describe('the camera filter', () => {
     expect(b).toBeCloseTo(40, 9);
   });
 });
+
+describe('the underside of the surface depends on the wave phase (T-253)', () => {
+  // Islands `ruins-near` (`work/t-229/Islands/frames/cameras.json`): eye (-143.5809, 315.4612, 239.7728), block surface
+  // z = -559.4 + 800 = 240.6, `waveMagnitude 2` (factor 0.5). The original's shot time is not recorded (T-246), so the
+  // water phase is the one capture input left free. `work/t-253/sweep*/`: the port's `ruins-near` frame passes the cell rule
+  // everywhere (0 of 147 cells failing, including the 7 underside cells) only for fed times of 8.74 to 8.87 s; at the
+  // default fed 6.314 s, 7 cells fail. The binary's single-texture path is stock (`fluid::Render` `bin:0x607e20`).
+  const EYE = [-143.5809, 315.4612, 239.7728] as const;
+  /** The surface height over the eye at `seconds`. */
+  const surfaceAt = (seconds: number) =>
+    surfaceAtEye(EYE[0], EYE[1], seconds, 240.6, 0.5);
+
+  test('at the fitted phase the surface is 1.29 above the eye, inside the 0.9 to 1.9 the original waterline needs (T-246)', () => {
+    const above = surfaceAt(8.81) - EYE[2];
+
+    expect(above).toBeCloseTo(1.287, 2);
+    expect(above).toBeGreaterThan(0.9);
+    expect(above).toBeLessThan(1.9);
+  });
+
+  test('at the default capture phase it is 0.43 above the eye (the waterline then sits near y 340, T-246)', () => {
+    expect(surfaceAt(6.314) - EYE[2]).toBeCloseTo(0.433, 2);
+  });
+});
