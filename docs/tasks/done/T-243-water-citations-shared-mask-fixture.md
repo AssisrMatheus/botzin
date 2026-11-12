@@ -50,3 +50,25 @@ Keep what the bot feels (sim) and what is drawn (renderer) on one rule, and fix 
   the constructor's 2048.0 stays untraced, noted there). No value change.
 - **Gates:** Rust `rustfmt` on the two touched files, `cargo clippy -p botzin-sim --all-targets -- -D warnings` clean, `cargo test -p botzin-sim --test fluid_mask` 8 pass, 1 ignored (the old `world_4` one);
   eslint, prettier, game typecheck clean, 54 renderer tests across the six touched suites pass (`work/t-249-254-243/fix2.log`, `rustfix` run). I did not run the full task-completion line (other workers' files are mid-edit).
+
+### Validation (re-architect Opus, 2026-11-12)
+
+- **Verdict: PASS** on the fixture, test and citation checks. The full completion line was not re-run: the launcher scoped it out, and the tree holds other
+  workers' uncommitted edits.
+- **Rust:** `cargo test -p botzin-sim --test fluid_mask` (heavy lock, `MemoryMax=16G`, `CARGO_BUILD_JOBS=4`): 8 pass, 1 ignored (`work/t-249-val/t243-cargo.log`).
+  All nine `.ter` files (`Islands`, `deadcolony`, `iceland`, `metalworld_2`, `swamp`, `world_1`, `world_3`, `world_4`, `world_5`) are present under
+  `work/assets/data/missions/`, so the compare path ran on all nine maps. It did not return early.
+- **Regeneration without touching the committed file:** a scratch crate (`work/t-249-val/regen/`, the body of `fixture_value` and a different output path)
+  rebuilt the fixture into `work/t-249-val/fluid-mask.regen.json`. It reports `maps: 9; equal to committed (serde Value): true`, and after prettier it is
+  byte-identical to `packages/game-schema/fixtures/fluid-mask.nine-maps.json` (`work/t-249-val/t243-regen.log`).
+- **TS:** `water-mask.test.ts`: 28 pass, 0 fail (`t243-ts-current.log`). Mutation on a scratch copy of the fixture (`world_1` `River` row 0, first `1` set to `0`):
+  `(fail) ... world_1: fluidAcceptedBlocks equals the sim's accepted blocks`, 27 pass 1 fail (`t243-ts-mutation.log`). A missing fixture exits 1 (`t243-missing-fixture.log`).
+- **Citations:** the specular-mask range `0x6089bb..0x6089d7` / `0x6089dd..0x6089f1`, `0x721f8c`, `[esi+0x128]`, `0x6088f8` and the tiling `0x607520`,
+  `0x607610..0x6077c8` match the T-226 validation entry (`T-226-water-blocks-liquid-types.md:58-59`). No stale `0x609076` citation is left; `sky-water.md` names it only as the old range.
+  `submergedFilter` cites `bin:0x4841d0` (T-246). The `fluid_mask.rs` comment matches `docs/research/player-water.md:180-196` (1024.0 on the three blocks
+  and `Acid`; the writer stays untraced). No new disassembly was needed.
+- **Derived data:** the fixture holds only block names, integer square origins and sizes, the square size, and `0`/`1` accept strings that the sim
+  computes. It contains no `.ter` bytes, consistent with `content.mvp.json` and the other fixtures there.
+- **Findings:** (1) in a checkout without the `.ter` files, the Rust test reports `ok` (an early `return Ok(())`) and the TS cases skip, so CI proves
+  nothing there. This is a known property of the work-dependent tests, but the Rust one is silent where `#[ignore]` would say so. (2) The TS test takes
+  `squareSize` from the fixture rather than the content; the Rust side writes it from the content, so this does not weaken the check today.

@@ -35,3 +35,14 @@ research note predate attempt 2.
   `(fail) ... a haze at or under 1/64 still fades the shadow`, 1 pass 1 fail. The file was restored (`git diff` of it is empty). Unmutated: 2 pass.
 - **Research note:** `docs/research/sky-water.md` (the T-244 "The port" bullet) now names `shadowFogAmount`, `projected-shadow-view.test.ts`, and `world-fog-alloc.test.ts` beside the counter test.
 - eslint, prettier and typecheck clean (`work/t-249-254-243/fix2.log`).
+
+### Validation (re-architect Opus, 2026-11-12)
+
+- **Verdict: PASS.**
+- **Re-run:** `bun test src/renderer/projected-shadow-view.test.ts`: 2 pass, 0 fail (`work/t-249-val/t254-current.log`).
+- **Mutation (scratch copy `work/t-249-val/r254/renderer/`, import and call at line 444 switched to `shapeFogAmount`):** `Expected: 0.0078125, Received: 0`,
+  `(fail) ... a haze at or under 1/64 still fades the shadow`, 1 pass 1 fail (`work/t-249-val/t254-mutation.log`). The test drives the real
+  `createProjectedShadows` (`acquire`, `update`, `readout().fog`), not a copy of the rule.
+- **Research note:** `docs/research/sky-water.md` now names `shadowFogAmount`, `projected-shadow-view.test.ts` and `world-fog-alloc.test.ts` (which exists)
+  beside the counter test.
+- **Finding:** the bullet sits at lines 207-208 now, not the oracle's 199-200 (the file grew above it). The content is right.
