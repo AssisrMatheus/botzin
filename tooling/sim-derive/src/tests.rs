@@ -630,17 +630,14 @@ fn iceland_derives_and_its_replays_validate() {
     }
 }
 
-#[test]
-/// T-232: the validator's documents for `Islands` (INV-NET-010). The map's 36 statics name five shapes
-/// (`maps.Islands.statics`, from `script:base/data/missions/Islands.mis:343-831`); the derived terrain keeps all 65 536
-/// heights of `Islands.ter` and each derived shape builds the original's hulls plane for plane. A 4000-tick match on `Islands`, recorded by
-/// native peers and by `.wasm` peers (`wasmtime`, the shipped module), has the same confirmed hash at every tick,
-/// its replays name `"mapId":"Islands"`, and the native validator and the `.wasm` validator accept them over the
-/// derived documents. Skipped where the original files are not extracted under `work/assets`.
-fn islands_derives_and_its_replays_validate() {
+/// The checks behind one map's validator test (INV-NET-010): derives `map`'s documents from the original `ter` and the
+/// `shapes` its statics name, verifies the terrain and every shape against the originals, records a 4000-tick match on
+/// native peers and on `.wasm` peers, and validates every replay over the derived documents with both engines. Returns
+/// without checking where the original files are not extracted under `work/assets`.
+fn check_map_derives_and_validates(map: &str, ter: &str, shapes: &[&str]) {
     use botzin_validator::host::{WasmEngine, WasmModule};
 
-    let Some(originals) = real_originals("Islands", "Islands.ter") else {
+    let Some(originals) = real_originals(map, ter) else {
         return;
     };
     let keys: Vec<&str> = originals
@@ -652,16 +649,7 @@ fn islands_derives_and_its_replays_validate() {
     let mut sorted = keys.clone();
 
     sorted.sort_unstable();
-    assert_eq!(
-        sorted,
-        [
-            "scene/column.dts",
-            "scene/moai.dts",
-            "scene/palmtree.dts",
-            "scene/ruin.dts",
-            "scene/tomb.dts"
-        ]
-    );
+    assert_eq!(sorted, shapes);
     let derived = derive(&originals).unwrap();
 
     assert_eq!(
@@ -670,7 +658,7 @@ fn islands_derives_and_its_replays_validate() {
     );
     let blob = crate::docs::decode_blob(&derived.shapes).unwrap();
 
-    assert_eq!(blob.len(), 5);
+    assert_eq!(blob.len(), shapes.len());
     for (key, original) in &originals.shapes {
         let planes = verify_shape(original, &blob[key]).unwrap();
 
@@ -679,8 +667,8 @@ fn islands_derives_and_its_replays_validate() {
     let ticks = 4000;
     let wasm = sim_wasm();
     let build = botzin_validator::docs::sha256_hex(&wasm);
-    let native = record(&originals, "Islands", &build, [2, 3], ticks).unwrap();
-    let browser = crate::record::record_wasm(&originals, "Islands", &wasm, [2, 3], ticks).unwrap();
+    let native = record(&originals, map, &build, [2, 3], ticks).unwrap();
+    let browser = crate::record::record_wasm(&originals, map, &wasm, [2, 3], ticks).unwrap();
 
     for peer in 0..2 {
         assert_eq!(native.hashes[peer].len(), ticks as usize);
@@ -698,7 +686,7 @@ fn islands_derives_and_its_replays_validate() {
             decode_replay(replay)
                 .unwrap()
                 .setup
-                .contains(r#""mapId":"Islands""#)
+                .contains(&format!(r#""mapId":"{map}""#))
         );
         let verdict = validate(
             &mut WasmEngine::instantiate(&module).unwrap(),
@@ -726,4 +714,42 @@ fn islands_derives_and_its_replays_validate() {
 
         assert!(matches!(verdict, Verdict::Valid(_)), "{verdict}");
     }
+}
+
+#[test]
+/// T-232: the validator's documents for `Islands` (INV-NET-010). The map's 36 statics name five shapes
+/// (`maps.Islands.statics`, from `script:base/data/missions/Islands.mis:343-831`); the derived terrain keeps all 65 536
+/// heights of `Islands.ter` and each derived shape builds the original's hulls plane for plane. A 4000-tick match on `Islands`, recorded by
+/// native peers and by `.wasm` peers (`wasmtime`, the shipped module), has the same confirmed hash at every tick,
+/// its replays name `"mapId":"Islands"`, and the native validator and the `.wasm` validator accept them over the
+/// derived documents. Skipped where the original files are not extracted under `work/assets`.
+fn islands_derives_and_its_replays_validate() {
+    check_map_derives_and_validates(
+        "Islands",
+        "Islands.ter",
+        &[
+            "scene/column.dts",
+            "scene/moai.dts",
+            "scene/palmtree.dts",
+            "scene/ruin.dts",
+            "scene/tomb.dts",
+        ],
+    );
+}
+
+#[test]
+/// T-233: the validator's documents for `world_5` (INV-NET-010), as for `Islands`. The map's 19 statics name three shapes
+/// (`maps.world_5.statics`, from `script:base/data/missions/world_5.mis:282-529`: `ironbridge`, `pipe1`, `reserv`, scaled 1
+/// to 4); the derived terrain keeps all 65 536 heights of `world_5.ter`, and the replays name `"mapId":"world_5"`.
+/// Skipped where the original files are not extracted under `work/assets`.
+fn world_5_derives_and_its_replays_validate() {
+    check_map_derives_and_validates(
+        "world_5",
+        "world_5.ter",
+        &[
+            "scene/ironbridge.dts",
+            "scene/pipe1.dts",
+            "scene/reserv.dts",
+        ],
+    );
 }

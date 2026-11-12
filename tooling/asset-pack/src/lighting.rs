@@ -265,13 +265,11 @@ mod tests {
         Ok(())
     }
 
-    /// The real caches under `work/t-229/` (skips visibly without `work/`): the output is byte-identical to the
-    /// live terrain bitmap the original held (`original-terrain.rgb5551`, T-229), with and without interior chunks.
+    /// The real caches under `work/t-229/` (`#[ignore]`d without `work/`, and all nine must be there when forced, T-255):
+    /// the output is byte-identical to the live terrain bitmap the original held (`original-terrain.rgb5551`, T-229),
+    /// with and without interior chunks.
     #[test]
-    #[expect(
-        clippy::print_stderr,
-        reason = "a skipped check must be visible in the test output"
-    )]
+    #[ignore = "reads the nine lightmap caches and live bitmaps from work/t-229 (git-ignored)"]
     fn real_caches_equal_the_live_bitmaps() {
         const CASES: [(&str, &str); 9] = [
             ("world_3", "world_3_26224d87"),
@@ -288,11 +286,13 @@ mod tests {
         let mut checked = 0_u32;
         for (map, stem) in CASES {
             let dir = work.join(map);
-            let (Ok(cache), Ok(live)) = (
-                std::fs::read(dir.join(format!("{stem}.ml"))),
-                std::fs::read(dir.join("original-terrain.rgb5551")),
-            ) else {
-                eprintln!("SKIP real cache {map}/{stem}: not under work/t-229");
+            let cache = std::fs::read(dir.join(format!("{stem}.ml")));
+            let live = std::fs::read(dir.join("original-terrain.rgb5551"));
+            assert!(
+                cache.is_ok() && live.is_ok(),
+                "real cache {map}/{stem} is not under work/t-229"
+            );
+            let (Ok(cache), Ok(live)) = (cache, live) else {
                 continue;
             };
             let image = terrain_lumels(&cache);
@@ -303,8 +303,8 @@ mod tests {
             }
         }
         assert!(
-            checked == 0 || std::env::var_os("BOTZIN_REQUIRE_SOURCES").is_none() || checked == 9,
-            "BOTZIN_REQUIRE_SOURCES is set but only {checked} real caches were found"
+            checked == 9,
+            "only {checked} of the nine real caches were found"
         );
     }
 }

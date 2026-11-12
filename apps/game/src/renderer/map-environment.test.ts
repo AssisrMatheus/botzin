@@ -30,7 +30,8 @@ const content: unknown = JSON.parse(readFileSync(CONTENT, 'utf8'));
 const missionsPresent =
   existsSync(join(MISSIONS, 'world_1.mis')) &&
   existsSync(join(MISSIONS, 'iceland.mis')) &&
-  existsSync(join(MISSIONS, 'Islands.mis'));
+  existsSync(join(MISSIONS, 'Islands.mis')) &&
+  existsSync(join(MISSIONS, 'world_5.mis'));
 
 /** The environment of a map, which must read. */
 const environmentOf = (mapId: string) => {
@@ -175,13 +176,15 @@ const numbers = (value: string | undefined) =>
 const BLOCK_LINES = {
   iceland: { fxSunLight: 416, sky: 18, sun: 49, terrain: 59, water: 473 },
   Islands: { fxSunLight: 779, sky: 17, sun: 47, terrain: 57, water: 311 },
-  world_1: { fxSunLight: 808, sky: 18, sun: 49, terrain: 60, water: 865 }
+  world_1: { fxSunLight: 808, sky: 18, sun: 49, terrain: 60, water: 865 },
+  // world_5 has no fxSunLight (`block` reports line 0 for an absent header).
+  world_5: { fxSunLight: 0, sky: 17, sun: 47, terrain: 57, water: 530 }
 } as const;
 
 describe.skipIf(!missionsPresent)(
   'every value read for each map is on its line of the .mis',
   () => {
-    for (const mapId of ['world_1', 'iceland', 'Islands'] as const) {
+    for (const mapId of ['world_1', 'iceland', 'Islands', 'world_5'] as const) {
       test(mapId, () => {
         const lines = readFileSync(
           join(MISSIONS, `${mapId}.mis`),
@@ -294,28 +297,39 @@ describe.skipIf(!missionsPresent)(
         expect(value(water, 'surfaceTexture')).toBe(`~/${w.surfaceTexture}`);
         expect(value(water, 'ShoreTexture')).toBe(`~/${w.shoreTexture}`);
 
-        // fxSunLight.
-        const flareDesc = environment.flare;
+        // fxSunLight: a map without one (world_5) has no flare, and the reader leaves it undefined.
+        if (at.fxSunLight === 0) {
+          expect(environment.flare).toBeUndefined();
+          expect(lines.some((line) => line.includes('new fxSunLight('))).toBe(
+            false
+          );
+        } else {
+          const flareDesc = environment.flare;
 
-        if (flareDesc === undefined) throw new Error('no fxSunLight read');
+          if (flareDesc === undefined) throw new Error('no fxSunLight read');
 
-        const { input } = flareDesc;
+          const { input } = flareDesc;
 
-        expect(value(flare, 'LocalFlareBitmap')).toBe(
-          `~/data/${flareDesc.bitmap}`
-        );
-        expect(Number(value(flare, 'SunAzimuth'))).toBe(input.sunAzimuth);
-        expect(Number(value(flare, 'SunElevation'))).toBe(input.sunElevation);
-        expect(Number(value(flare, 'Brightness'))).toBe(input.brightnessStatic);
-        expect(Number(value(flare, 'FlareSize'))).toBe(input.flareSize);
-        expect(Number(value(flare, 'MinBrightness'))).toBe(
-          input.brightness.min
-        );
-        expect(Number(value(flare, 'MaxBrightness'))).toBe(
-          input.brightness.max
-        );
-        expect(Number(value(flare, 'MinSize'))).toBe(input.size.min);
-        expect(value(flare, 'LockToRealSun') === '1').toBe(input.lockToRealSun);
+          expect(value(flare, 'LocalFlareBitmap')).toBe(
+            `~/data/${flareDesc.bitmap}`
+          );
+          expect(Number(value(flare, 'SunAzimuth'))).toBe(input.sunAzimuth);
+          expect(Number(value(flare, 'SunElevation'))).toBe(input.sunElevation);
+          expect(Number(value(flare, 'Brightness'))).toBe(
+            input.brightnessStatic
+          );
+          expect(Number(value(flare, 'FlareSize'))).toBe(input.flareSize);
+          expect(Number(value(flare, 'MinBrightness'))).toBe(
+            input.brightness.min
+          );
+          expect(Number(value(flare, 'MaxBrightness'))).toBe(
+            input.brightness.max
+          );
+          expect(Number(value(flare, 'MinSize'))).toBe(input.size.min);
+          expect(value(flare, 'LockToRealSun') === '1').toBe(
+            input.lockToRealSun
+          );
+        }
 
         // TerrainBlock: the placement the content carries, the detail texture the content carries (T-224).
         expect(Number(value(terrain, 'squareSize'))).toBe(
@@ -337,6 +351,82 @@ describe.skipIf(!missionsPresent)(
     }
   }
 );
+
+describe('world_5 reads from the content (T-233)', () => {
+  const metal = environmentOf('world_5');
+
+  test('the metal world has its own space sky, an elevation-170 sun, no flare and the acid water', () => {
+    // `world_5.mis:17-46` (Sky), `:47-56` (Sun), `:530-567` (WaterBlock).
+    expect(metal.sun.azimuth).toBe(59);
+    expect(metal.sun.elevation).toBe(170);
+    expect(metal.sun.color).toEqual([0.85, 0.85, 0.75]);
+    expect(metal.sun.ambient).toEqual([0.4, 0.4, 0.4]);
+    expect(metal.sky.materialList).toBe('data/skies/sky_space.dml');
+    expect(skyManifestRoute(metal.sky)).toBe('/environment/sky_space.json');
+    expect(metal.sky.visibleDistance).toBe(500);
+    expect(metal.sky.fogDistance).toBe(400);
+    expect(metal.sky.fogColor).toEqual([0.67, 0.53, 0.28]);
+    // Volume 1 `300 0 5`; volumes 2 and 3 are `0 0 0` (visible distance 0 ends the list, `Sky::onAdd`).
+    expect(
+      metal.sky.fogVolumes.map((volume) => [
+        volume.visibleDistance,
+        volume.minHeight,
+        volume.maxHeight
+      ])
+    ).toEqual([[300, 0, 5]]);
+    expect(metal.flare).toBeUndefined();
+    // The Botzin-only water fields (`world_5.mis:555-562`) are no registered field of the engine: the reader holds none.
+    for (const key of [
+      'extent',
+      'floodFill',
+      'params0',
+      'seedPoints',
+      'textureSize'
+    ]) {
+      expect(metal.water).not.toHaveProperty(key);
+    }
+    expect(metal.water?.name).toBe('Acid');
+    expect(metal.water?.position).toEqual([-336, -864, -66.2687]);
+    expect(metal.water?.scale).toEqual([1024, 1024, 100]);
+    expect(metal.water?.liquidType).toBe('OceanWater');
+    expect(metal.water?.useDepthMap).toBe(true);
+    expect(metal.water?.surfaceOpacity).toBe(0.75);
+    expect(metal.water?.specularMaskTexture).toBe('data/textures/water_green');
+    expect(metal.terrain.detailTexture).toBe('data/terrains/detail2');
+    expect(terrainRoute(metal)).toBe('/world_5.ter');
+    expect(metal.movie?.name).toBe('dirigible5');
+    expect(metal.precipitation).toHaveLength(0);
+  });
+
+  test('an elevation past 90 degrees is the stock sun vector, not a clamp', () => {
+    // Stock `Sun` (`terrain/sun.cc:95-99`): `Yaw = degToRad(clamp(azimuth, 0, 359))`, `Pitch = degToRad(clamp(elevation,
+    // -360, 360))`, `getVectorFromAngles` (`math/mathUtils.cc:112-128`) rotates (0, 1, 0) by `EulerF(-pitch, 0, 0)` then by
+    // `EulerF(0, 0, yaw)` (rows of `m_matF_set_euler_C`, `math/mMath_C.cc:203-227` for x and its z counterpart), and the
+    // light travels along `-vector`. Botzin registers `azimuth` and `elevation` as stock does (`bin:0x612cc0`, `world-lighting.md`).
+    const pitch = (170 * Math.PI) / 180;
+    const yaw = (59 * Math.PI) / 180;
+    // Rotation about x by -pitch, row-major: row 1 = (0, cos, sin), row 2 = (0, -sin, cos) with sin = sin(-pitch).
+    const sx = Math.sin(-pitch);
+    const cx = Math.cos(-pitch);
+    const afterX = [0, cx, -sx];
+    // Rotation about z by yaw: x' = cos * x + sin * y, y' = -sin * x + cos * y.
+    const vector = [
+      Math.cos(yaw) * (afterX[0] ?? 0) + Math.sin(yaw) * (afterX[1] ?? 0),
+      -Math.sin(yaw) * (afterX[0] ?? 0) + Math.cos(yaw) * (afterX[1] ?? 0),
+      afterX[2] ?? 0
+    ];
+
+    // The sun sits 10 degrees above the horizon on the far side of azimuth 59 (z = sin 170 > 0): the light goes down.
+    expect(vector[2]).toBeCloseTo(Math.sin(pitch), 12);
+    expect(vector[2]).toBeGreaterThan(0);
+    for (const [axis, value] of metal.sun.direction.entries()) {
+      expect(value).toBeCloseTo(-(vector[axis] ?? Number.NaN), 12);
+    }
+    expect(metal.sun.direction[2]).toBeLessThan(0);
+    // Not the mission's stale `direction` line (`world_5.mis:51 "0.57735 0.57735 -0.57735"`), which no registered field reads.
+    expect(metal.sun.direction[0]).not.toBeCloseTo(0.57735, 2);
+  });
+});
 
 describe('every map of the content reads (T-224)', () => {
   const maps = Object.keys(

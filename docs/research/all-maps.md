@@ -163,7 +163,8 @@ All line numbers are in `work/scripts/decompiled/base/data/missions/<stem>.mis`.
 - **world_3 is fully submerged play.** All 20 spawns sit about 145 units below the surface. T-198's drag and underwater speeds apply, and the camera-underwater filter (`water-eye.ts`) is supported. Nothing else was verified; a parity test on a map where every bot is at coverage 1 does not exist (HYPOTHESIS).
 - **Fog volumes 2/3 (Islands, world_3):** treat as the ambiguity above until `sky.cc` or the binary confirms.
 - **`UseDepthMask` and `surfaceOpacity`:** read or ignored per above. HYPOTHESIS: `UseDepthMask 0` changes the fluid's alpha model (`fluid::SetInfo` takes the flag, `waterBlock.cc:133`).
-- **world_5 `extent` / `floodFill` / `params*` / `seedPoints` / `textureSize`:** registered in the binary, absent in stock. Effect unknown.
+- **world_5 `extent` / `floodFill` / `params*` / `seedPoints` / `textureSize`:** NOT registered fields (T-233): the names occur only as unreferenced copies in script string tables of the executable (`file 0x392322`, `0x39c28e`, `0x3a0cdd`, `0x3a8a81`, `0x3bf7d4`), so they are dynamic fields no code reads; inert. The `WaterBlock` field table is at `bin:0x7476xx`.
+- **world_5 sun elevation 170 (T-233):** stock `sun.cc:95-99` clamps to -360..360 only; the light is `-getVectorFromAngles(59, 170)` = (0.844, 0.507, -0.174), the sun 10 degrees above the horizon at azimuth 239. world_5 has no `fxSunLight`, so no flare.
 - **`world_4` and `world_5` have no `Precipitation`, `Lightning` or `Interior`.** None of the four missions has an `Interior`, so T-012 is not needed.
 
 ### Combined "new code" list

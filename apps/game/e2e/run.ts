@@ -104,7 +104,8 @@ const DEV_ONLY = [
   'scenario',
   'allocation',
   'mission-audio',
-  'map-islands'
+  'map-islands',
+  'map-world_5'
 ];
 const BOOT_TIMEOUT_MS = 60_000;
 const POLL_MS = 150;
@@ -913,6 +914,8 @@ const groups = (): Group[] => {
     ...dev('mission-audio', missionAudioChecks),
     // T-232: `?map=Islands` plays a 2 clients x 2 bots match to a verdict (T-223 child oracle item 2).
     ...dev('map-islands', mapMatchChecks('Islands')),
+    // T-233: `?map=world_5` plays a 2 clients x 2 bots match to a verdict (T-223 child oracle item 2).
+    ...dev('map-world_5', mapMatchChecks('world_5')),
     // T-150: SingleCannon's projectile, explosion, debris and pools.
     ...dev('effects', effectsChecks, { weight: 60 }),
     // T-156: the three rooms' trajectory ceilings and the aid.
