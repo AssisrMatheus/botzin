@@ -75,3 +75,23 @@ a default Classic run on this tree fails row 1 with "no golden"**: run Classic w
 owner the frames, get approval; validator to re-run `work/t-282/three.ts` (covered fps 128.5/119.3/104.6 against 160
 earlier) and judge "full frame rate". `agent-browser session list` shows `t057-*` sessions nobody here attributes; not
 killed.
+
+### 2026-11-12 orchestrator: real-GPU goldens blessed (owner asked); Classic 7/10 on the real GPU
+
+On the owner's word ("make real gpu golden"), the orchestrator blessed Classic row 1 on the RTX 3070 into
+`work/t-091/classic-golden-rtx3070-{shot,tick0}.{rgba,json}` (new files; SwiftShader goldens untouched). The tree was
+HEAD `1a7969f` plus only T-282's diff: the other tasks' uncommitted changes were parked in
+`work/orch-1112/parked-tasks.patch` during the bless and restored after. Every session reported `nvidia/ampere` (the
+`t057-*` session names are the harness's own prefix, not strays). Record:
+`work/runs/1a7969f-*/t282-bless-rtx3070.result`.
+
+- **The new golden against the SwiftShader one** (`work/orch-1112/golden-rtx3070-shot.png`, `golden-shot.png`, both
+  viewed): visually identical; 3,155 of 921,600 pixels differ by more than 8 levels (edges and fine texture filtering).
+- **Full Classic on the real GPU** (`work/orch-1112/classic-rtx.out`, record `t282-classic-rtx3070`): 7/10.
+  - Row 1 PASS at 0 LSB against the new goldens.
+  - Row 9 FAILs on T-303's item-culling flicker; its fix is parked in the tree.
+  - **Rows 4 and 7 FAIL on the real GPU only:** the shape and terrain shading ratios against the original, ±10% band.
+    The blue channel runs high: cannon 1.157 (pose1) and 1.098 (fire); terrain 1.125 to 1.151. SwiftShader passes both.
+    This is a new finding: find whether the real GPU's colour path (sRGB or dither, texture format, blending precision)
+    differs from SwiftShader's, or the bands were tuned on one adapter. Do not widen the band.
+- Not done: the owner's approval of the frames and making them Classic's default. Validate T-282 after that.
