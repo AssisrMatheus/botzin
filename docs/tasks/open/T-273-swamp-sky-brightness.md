@@ -27,3 +27,5 @@ T-235 attempt 1 (2026-11-12): `HYPOTHESIS` the original's sky fog bans are on at
 ## Questions
 
 ## Attempt log
+
+- T-289 attempt 1 (2026-11-12): deadcolony's sky residue is the missing local sun flare (`FlareTP 1`), a rule swamp cannot share: swamp has no `fxSunLight`. Swamp's +12..+15 needs its own cause.

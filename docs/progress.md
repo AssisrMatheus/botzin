@@ -20,7 +20,7 @@ _Last updated: 2026-11-12_
 | ------- | ----- |
 | Open    | 55    |
 | Blocked | 1     |
-| Done    | 239   |
+| Done    | 248   |
 
 ## Queued
 
@@ -104,14 +104,18 @@ _Last updated: 2026-11-12_
 - Deferred: T-002, T-008, T-010, T-033, T-036, T-098.
 - 2026-11-12 (T-223 orchestrator): T-270 and T-275 done; T-266 done, refuted. Filed T-282 (e2e harness on the real GPU) and T-283 (run-record tool); T-268 moved up. T-281's oracle item (1) rewritten for AGENTS.md "Jobs"; its slice relaunch awaits the owner (Q-HARNESS1).
 - 2026-11-12: T-279 far plane wired (`7be47de`, Classic row 1 re-blessed; the golden also takes in T-236's world_1 foliage shift). T-283 run-record tool done (`180fc2f`). T-233 world_5 done (validator PASS, `map-world_5` PASS). T-236 and T-238: items 1-5 PASS, frames open; their gaps filed as T-284 to T-289. The owner accepted the three capture calibrations; T-271 raised. Filed T-290 to T-295.
+- 2026-11-12 afternoon: T-281, T-283, T-268 (harness lifecycle, run records, dev cache); T-279 far plane; T-288, T-287, T-289 part, T-302 (deadcolony bot light, interior haze, local flare); T-272 (near water layout), T-276 (fog equals the original's), T-296 (HUD direction), T-271, T-233 done. Handoff: `handoff/2026-11-12-t223-afternoon.md`.
 - Post-MVP: T-214 (per-frame and per-tick allocation in the port's code; owner, 2026-11-11: heap may grow with the app, but nothing allocates per frame).
 
 ## Running
 
-| Task                                 | Worker            | Started    |
-| ------------------------------------ | ----------------- | ---------- |
-| T-281 (harness lifecycle and slice)  | Sonnet re-analyst | 2026-11-12 |
-| T-271 (port bot heading in captures) | Sonnet re-analyst | 2026-11-12 |
+| Task                                    | Worker            | Started    |
+| --------------------------------------- | ----------------- | ---------- |
+| T-274 attempt 3/3 (interpolation flake) | Sonnet re-analyst | 2026-11-12 |
+| T-289 attempt 2 (flare radius)          | Sonnet re-analyst | 2026-11-12 |
+| T-282 (e2e harness on the real GPU)     | Sonnet re-analyst | 2026-11-12 |
+| T-303 (first-start counter step)        | Sonnet re-analyst | 2026-11-12 |
+| T-284 (parked until T-274 lands)        | none              | 2026-11-12 |
 
 ## Milestones
 
