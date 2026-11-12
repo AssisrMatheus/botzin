@@ -25,8 +25,18 @@ export class MapSceneryError extends Error {
  */
 export const ACTOR_DATABLOCK_SHAPES: Readonly<Record<string, string>> = {
   /** `script:base/server/fxdata.cs:69 "~/data/shapes/scene/dirigible.dts"`. */
-  DirigibleActorData: 'scene/dirigible.dts'
+  DirigibleActorData: 'scene/dirigible.dts',
+  /** `script:base/server/fxdata.cs:89` (`world_3`'s two whales, `world_3.mis:834-871`, T-236): `whale.dts`. */
+  whaleActorData: 'scene/whale.dts'
 };
+
+/**
+ * The actor datablocks whose movie is an ambient actor, not the blimp: no smoke trail and no engine loop, only the
+ * movie's pose and the thread its script keys start (`whale1.mv` tick 0: `playThread(0, "ambient")`).
+ */
+const AMBIENT_ACTOR_DATABLOCKS: ReadonlySet<string> = new Set([
+  'whaleActorData'
+]);
 
 /**
  * The `StaticShapeData` datablocks a `StaticShape` may name, and the shape each draws. Both maps place two
@@ -57,6 +67,9 @@ export type SceneMovie = {
 
 /** What the scene objects draw for a map: its movie (if any) and its static shapes. */
 export type SceneScenery = {
+  /** The ambient actors (`world_3`'s whales): every `Movie` whose datablock is not the blimp's, in file order (T-236). */
+  readonly actors: readonly SceneMovie[];
+  /** The blimp's movie (`DirigibleActorData`), or `undefined` on a map with none. */
   readonly movie: SceneMovie | undefined;
   readonly shapes: readonly SceneStaticShape[];
 };
@@ -68,6 +81,7 @@ export type SceneStaticShape = Omit<WorldStaticShape, 'line'> & {
 
 /** world_1's scenery: the constants the port drew before T-194. */
 export const WORLD_1_SCENERY: SceneScenery = {
+  actors: [],
   movie: WORLD_1_MOVIE,
   shapes: WORLD_1_STATIC_SHAPES
 };
@@ -78,22 +92,50 @@ export const WORLD_1_SCENERY: SceneScenery = {
  */
 export const sceneryOf = (environment: {
   readonly movie: MovieDesc | undefined;
+  /** Every `Movie` of the mission (`movie` is the first); absent, `movie` alone. */
+  readonly movies?: readonly MovieDesc[];
   readonly staticShapes: readonly StaticShapeDesc[];
 }): MapSceneryError | SceneScenery => {
-  const { movie } = environment;
-  const actorShape =
-    movie === undefined
-      ? undefined
-      : ACTOR_DATABLOCK_SHAPES[movie.actor.dataBlock];
+  const movies =
+    environment.movies ??
+    (environment.movie === undefined ? [] : [environment.movie]);
+  const scene: SceneMovie[] = [];
 
-  if (movie !== undefined && actorShape === undefined) {
-    return new MapSceneryError(
-      `Movie ${movie.name}: no shape for the actor datablock ${movie.actor.dataBlock}`
-    );
+  for (const movie of movies) {
+    const actorShape = ACTOR_DATABLOCK_SHAPES[movie.actor.dataBlock];
+
+    if (actorShape === undefined) {
+      return new MapSceneryError(
+        `Movie ${movie.name}: no shape for the actor datablock ${movie.actor.dataBlock}`
+      );
+    }
+    if (!movie.autoPlay) {
+      return new MapSceneryError(
+        `Movie ${movie.name}: autoPlay is off; the port plays autoPlay movies only`
+      );
+    }
+    scene.push({
+      actor: {
+        cyclic: movie.actor.cyclic,
+        id: movie.actor.id,
+        lengthTicks: movie.actor.lengthTicks,
+        shape: actorShape
+      },
+      autoPlay: movie.autoPlay,
+      fileName: movie.fileName,
+      name: movie.name,
+      pivot: movie.pivot
+    });
   }
-  if (movie?.autoPlay === false) {
+
+  /** Whether the movie at `index` plays an ambient actor (a whale), not the blimp. */
+  const isAmbient = (movie: SceneMovie, index: number) =>
+    AMBIENT_ACTOR_DATABLOCKS.has(movies[index]?.actor.dataBlock ?? '');
+  const blimps = scene.filter((movie, index) => !isAmbient(movie, index));
+
+  if (blimps.length > 1) {
     return new MapSceneryError(
-      `Movie ${movie.name}: autoPlay is off; the port plays autoPlay movies only`
+      `${String(blimps.length)} blimp movies; the port plays one`
     );
   }
 
@@ -111,21 +153,8 @@ export const sceneryOf = (environment: {
   }
 
   return {
-    movie:
-      movie === undefined || actorShape === undefined
-        ? undefined
-        : {
-            actor: {
-              cyclic: movie.actor.cyclic,
-              id: movie.actor.id,
-              lengthTicks: movie.actor.lengthTicks,
-              shape: actorShape
-            },
-            autoPlay: movie.autoPlay,
-            fileName: movie.fileName,
-            name: movie.name,
-            pivot: movie.pivot
-          },
+    actors: scene.filter((movie, index) => isAmbient(movie, index)),
+    movie: blimps[0],
     shapes
   };
 };

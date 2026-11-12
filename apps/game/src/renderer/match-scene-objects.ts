@@ -6,6 +6,7 @@ import type { KTX2Loader } from 'three/addons/loaders/KTX2Loader.js';
 
 import { loadMovieWasm, type MoviePose } from '@botzin/movie/movie-wasm';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { clone } from 'three/addons/utils/SkeletonUtils.js';
 import { materialColor } from 'three/tsl';
 import {
   AdditiveBlending,
@@ -36,7 +37,7 @@ import {
   type SceneScenery,
   WORLD_1_SCENERY
 } from './map-scenery.ts';
-import { placeStatic } from './match-statics.ts';
+import { detailSizesOf, placeStatic } from './match-statics.ts';
 import { createMissionWall, loadWallTexture } from './mission-area-wall.ts';
 import { movieMatrix } from './movie-pose.ts';
 import { convertNodeMaterials } from './node-materials.ts';
@@ -57,6 +58,14 @@ import {
 } from './world-effects.ts';
 import { WORLD_1_SKY, WORLD_1_SUN } from './world-environment.ts';
 import { STATIC_SHAPE_AMBIENT } from './world-scene-objects.ts';
+
+/** One ambient actor: its shape, the Rust movie that moves it, and the threads its movie's script keys start. */
+export type ActorAssets = {
+  readonly movie: MoviePlayer;
+  readonly shape: SceneShape;
+  /** The sequence names the movie's `playThread(slot, "name")` keys start (`whale1.mv` tick 0: `ambient`). */
+  readonly threads: readonly string[];
+};
 
 /** Something that gives the blimp's pose a given time after playback began (the Rust movie, or a stand-in). */
 export type MoviePlayer = {
@@ -90,6 +99,8 @@ export type SceneEffects = {
  * `StaticShape`s no `outdoor`.
  */
 export type SceneObjectAssets = {
+  /** The ambient actors' shapes and movies, in the order of `scenery.actors` (`world_3`'s whales, T-236). */
+  readonly actors?: readonly ActorAssets[];
   readonly blimp?: SceneShape;
   readonly effects?: SceneEffects;
   readonly movie?: MoviePlayer;
@@ -181,6 +192,27 @@ const hideNonVisual = (model: Object3D) => {
 };
 
 /**
+ * Keeps the largest detail level of a model visible and hides the smaller ones (`TSShape::details` is sorted
+ * largest first, `detailSizesOf`). `HYPOTHESIS`: the engine picks the level from the projected size every frame
+ * (`ShapeBase::prepRenderImage`); an ambient actor in view is large on screen, so its largest level is the one drawn.
+ */
+const keepLargestDetail = (model: Object3D) => {
+  const [largest] = detailSizesOf(model);
+
+  model.traverse((node) => {
+    const { dtsDetailSize } = node.userData as Record<string, unknown>;
+
+    if (
+      largest !== undefined &&
+      typeof dtsDetailSize === 'number' &&
+      dtsDetailSize < largest
+    ) {
+      node.visible = false;
+    }
+  });
+};
+
+/**
  * Builds the scene objects from prepared assets: the blimp under its own holder (moved each frame), and one holder
  * per mission `StaticShape` with the shape's `ambient` clip looping (`StaticShapeData::onAdd` plays it at time scale
  * 1, `script:base/server/fxdata.cs:2436 "ambient"`). `scenery` is the map's (`sceneryOf`); world_1's by default.
@@ -220,6 +252,44 @@ export const createMatchSceneObjects = (
   }
 
   const mixers: AnimationMixer[] = [];
+  // The ambient actors (`world_3`'s whales): each is moved by its own movie and plays the thread its script key starts
+  // (`playThread(0, "ambient")` at tick 0 of `whale1.mv`, `Actor::advanceTime` runs the key, `bin:0x473790`).
+  const actors = (assets.actors ?? []).flatMap((actor, index) => {
+    const entry = scenery.actors[index];
+
+    if (entry === undefined) return [];
+
+    const holder = new Group();
+    // The whale is a skinned shape (`JOINTS_0`/`WEIGHTS_0`): `Object3D.clone` would lose its skeleton, so the skeleton-aware clone.
+    const model = clone(actor.shape.model);
+
+    holder.name = entry.name;
+    holder.userData = {
+      class: 'Actor',
+      movie: entry.name,
+      shape: entry.actor.shape
+    };
+    holder.matrixAutoUpdate = false;
+    hideNonVisual(model);
+    keepLargestDetail(model);
+    model.rotation.y = Math.PI;
+    holder.add(model);
+    group.add(holder);
+    for (const name of actor.threads) {
+      const clip = actor.shape.clips.find(
+        (candidate) => candidate.name === name
+      );
+
+      if (clip !== undefined) {
+        const mixer = new AnimationMixer(model);
+
+        mixer.clipAction(clip).play();
+        mixers.push(mixer);
+      }
+    }
+
+    return [{ holder, movie: actor.movie }];
+  });
   const { outdoor } = assets;
   const shapes =
     outdoor === undefined
@@ -342,6 +412,16 @@ export const createMatchSceneObjects = (
       blimp.matrix.copy(movieMatrix(pose, scratch));
       blimp.matrixWorldNeedsUpdate = true;
     }
+    for (const actor of actors) {
+      const actorPose = actor.movie.pose(elapsed * 1000);
+
+      if (actorPose instanceof Error) {
+        failure = actorPose;
+      } else {
+        actor.holder.matrix.copy(movieMatrix(actorPose, scratch));
+        actor.holder.matrixWorldNeedsUpdate = true;
+      }
+    }
     for (const mixer of mixers) {
       mixer.setTime(elapsed);
     }
@@ -390,6 +470,25 @@ export const createMatchSceneObjects = (
               .toArray()
           }
         ]),
+    ...actors.map(({ holder }) => ({
+      class: 'Actor',
+      /** The meshes drawn now: the largest detail level's only. */
+      drawnMeshes: (() => {
+        let count = 0;
+
+        holder.traverseVisible((node) => {
+          if ('isMesh' in node) count += 1;
+        });
+
+        return count;
+      })(),
+      name: holder.name,
+      position: holder.position.toArray(),
+      shape: String(holder.userData.shape),
+      worldPosition: new Vector3()
+        .setFromMatrixPosition(holder.matrix)
+        .toArray()
+    })),
     ...shapes.map((holder) => ({
       class: 'StaticShape',
       name: holder.name,
@@ -614,6 +713,40 @@ const WORLD_1_SCENE_OBJECTS: SceneObjectMap = {
   visibleDistance: WORLD_1_SKY.visibleDistance
 };
 
+type MovieWasm = Exclude<Awaited<ReturnType<typeof loadMovieWasm>>, Error>;
+
+/** The Rust movie of a mission `Movie`: its keys, loop and `MoviePivot` (`Movie::addActor`, `Actor::advanceTime`). */
+const createPlayer = (
+  wasm: MovieWasm,
+  sceneMovie: NonNullable<SceneScenery['movie']>,
+  transforms: Parameters<MovieWasm['createMovie']>[0]['keys']
+) =>
+  wasm.createMovie({
+    cyclic: sceneMovie.actor.cyclic,
+    keys: transforms,
+    lengthTicks: sceneMovie.actor.lengthTicks,
+    pivot: {
+      axis: [
+        sceneMovie.pivot.rotation[0],
+        sceneMovie.pivot.rotation[1],
+        sceneMovie.pivot.rotation[2]
+      ],
+      degrees: sceneMovie.pivot.rotation[3],
+      position: sceneMovie.pivot.position
+    }
+  });
+
+/** The sequence names a movie's script keys start with `playThread(slot, "name")` (`whale1.mv` tick 0: `ambient`). */
+const threadsOf = (scripts: readonly { readonly script: string }[]) => [
+  ...new Set(
+    scripts.flatMap(({ script }) =>
+      [...script.matchAll(/playThread\(\s*\d+\s*,\s*"([^"]+)"/gi)].map(
+        (match) => match[1] ?? ''
+      )
+    )
+  )
+];
+
 /** Loads the movie, the Rust module and the models, and builds the scene objects, or reports why it cannot. */
 export const loadMatchSceneObjects = async (
   ktx: KTX2Loader,
@@ -657,22 +790,56 @@ export const loadMatchSceneObjects = async (
   const movie =
     keys === undefined || sceneMovie === undefined
       ? undefined
-      : wasm.createMovie({
-          cyclic: sceneMovie.actor.cyclic,
-          keys: keys.transforms,
-          lengthTicks: sceneMovie.actor.lengthTicks,
-          pivot: {
-            axis: [
-              sceneMovie.pivot.rotation[0],
-              sceneMovie.pivot.rotation[1],
-              sceneMovie.pivot.rotation[2]
-            ],
-            degrees: sceneMovie.pivot.rotation[3],
-            position: sceneMovie.pivot.position
-          }
-        });
+      : createPlayer(wasm, sceneMovie, keys.transforms);
 
   if (movie instanceof Error) return movie;
+
+  // The ambient actors' movies (`world_3`'s two whales): one Rust movie each, from its own decoded keys.
+  const actorMovies = await Promise.all(
+    map.scenery.actors.map(async (actor) => {
+      const route = movieJsonRoute(actor.fileName);
+
+      if (route === undefined) {
+        return new SceneObjectsError(
+          `the movie file ${actor.fileName} has no decoded route`
+        );
+      }
+
+      const text = await fetchDevText(route);
+
+      if (text instanceof Error) return text;
+
+      const read = readMovieJson(text, actor.actor.id);
+
+      if (read instanceof Error) return read;
+
+      const player = createPlayer(wasm, actor, read.transforms);
+
+      return player instanceof Error
+        ? player
+        : {
+            /** Frees the Rust movie. */
+            dispose: () => {
+              player.dispose();
+            },
+            player,
+            threads: threadsOf(read.scripts)
+          };
+    })
+  );
+  const failedActor = actorMovies.find((entry) => entry instanceof Error);
+
+  if (failedActor !== undefined) {
+    for (const entry of actorMovies) {
+      if (!(entry instanceof Error)) entry.dispose();
+    }
+    movie?.dispose();
+
+    return failedActor;
+  }
+  const actorPlayers = actorMovies.filter(
+    (entry): entry is Exclude<typeof entry, Error> => !(entry instanceof Error)
+  );
 
   // The sun flare and the blimp's smoke trail: the Rust rules and the two textures (`corona`, `smoke2`).
   const flareRule =
@@ -705,6 +872,11 @@ export const loadMatchSceneObjects = async (
   ) {
     return new SceneObjectsError(`unsupported MissionArea texture ${wallPath}`);
   }
+  const actorShapes = await Promise.all(
+    map.scenery.actors.map((actor) =>
+      loadShape(loader, shapeStem(actor.actor.shape), lighting)
+    )
+  );
   const [blimp, outdoor, coronaMap, smokeMap, wallMap] = await Promise.all([
     movie === undefined || sceneMovie === undefined
       ? undefined
@@ -730,6 +902,22 @@ export const loadMatchSceneObjects = async (
   ]);
   const objects = createMatchSceneObjects(
     {
+      actors: actorPlayers.flatMap((entry, index) => {
+        const shape = actorShapes[index];
+
+        return shape === undefined
+          ? []
+          : [
+              {
+                movie: {
+                  /** The actor's pose at a movie time. */
+                  pose: (elapsedMs: number) => entry.player.pose(elapsedMs)
+                },
+                shape,
+                threads: entry.threads
+              }
+            ];
+      }),
       ...(blimp === undefined ? {} : { blimp }),
       effects: {
         ...(flareRule === undefined || coronaMap === undefined
@@ -770,6 +958,7 @@ export const loadMatchSceneObjects = async (
     dispose: () => {
       objects.dispose();
       movie?.dispose();
+      for (const entry of actorPlayers) entry.dispose();
     },
     /** The movie's loop length in milliseconds; 0 on a map without a movie. */
     durationMs: movie?.durationMs ?? 0,

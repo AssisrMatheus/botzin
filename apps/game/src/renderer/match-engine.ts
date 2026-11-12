@@ -675,7 +675,16 @@ export const createMatchEngine = async ({
           {
             heights: terrainData.heights,
             origin: placement.position,
-            squareSize: placement.squareSize
+            squareSize: placement.squareSize,
+            // The replicator's ray meets each water block's surface (`WaterBlock::castRay`): world_3's kelp (T-236).
+            water: mapEnvironment.waters.map((block) => ({
+              max: [
+                block.position[0] + block.scale[0],
+                block.position[1] + block.scale[1]
+              ],
+              min: [block.position[0], block.position[1]],
+              surface: block.position[2] + block.scale[2]
+            }))
           },
           statics.group,
           foliageTexture,

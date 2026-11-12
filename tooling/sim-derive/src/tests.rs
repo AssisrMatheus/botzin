@@ -783,3 +783,22 @@ fn world_5_derives_and_its_replays_validate() {
 fn world_4_derives_and_its_replays_validate() {
     check_map_derives_and_validates("world_4", "world_4.ter", &["scene/ironbridge.dts"]);
 }
+
+#[test]
+#[ignore = "reads work/assets (world_3 original files) and records 4000 ticks on native and wasm peers; run with --ignored where the originals are extracted"]
+/// T-236: the water world (`world_3`) derives and its replays validate. Its 14 statics use four shapes
+/// (`maps.world_3.statics`, from `script:base/data/missions/world_3.mis:403-570`: `column`, `ruin`, `steelship`,
+/// `steelship2`); the derived terrain keeps all 65 536 heights of `world_3.ter`, and the replays name `"mapId":"world_3"`.
+/// `#[ignore]`d (T-265); it fails where the original files are not extracted under `work/assets`.
+fn world_3_derives_and_its_replays_validate() {
+    check_map_derives_and_validates(
+        "world_3",
+        "world_3.ter",
+        &[
+            "scene/column.dts",
+            "scene/ruin.dts",
+            "scene/steelship.dts",
+            "scene/steelship2.dts",
+        ],
+    );
+}

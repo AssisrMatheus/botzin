@@ -34,7 +34,8 @@ const missionsPresent =
   existsSync(join(MISSIONS, 'world_5.mis')) &&
   existsSync(join(MISSIONS, 'world_4.mis')) &&
   existsSync(join(MISSIONS, 'metalworld_2.mis')) &&
-  existsSync(join(MISSIONS, 'swamp.mis'));
+  existsSync(join(MISSIONS, 'swamp.mis')) &&
+  existsSync(join(MISSIONS, 'world_3.mis'));
 
 /** The environment of a map, which must read. */
 const environmentOf = (mapId: string) => {
@@ -184,6 +185,8 @@ const BLOCK_LINES = {
   // swamp has no fxSunLight either.
   swamp: { fxSunLight: 0, sky: 17, sun: 47, terrain: 57, water: 1156 },
   world_1: { fxSunLight: 808, sky: 18, sun: 49, terrain: 60, water: 865 },
+  // world_3: one WaterBlock (`Water`), an fxSunLight, and an `fxFoliageReplicator(kelp)`.
+  world_3: { fxSunLight: 573, sky: 17, sun: 47, terrain: 57, water: 371 },
   // world_4: the first WaterBlock is `Magma_1`; `Magma_2` is read in its own test.
   world_4: { fxSunLight: 312, sky: 18, sun: 48, terrain: 58, water: 515 },
   // world_5 has no fxSunLight (`block` reports line 0 for an absent header).
@@ -200,7 +203,8 @@ describe.skipIf(!missionsPresent)(
       'world_5',
       'world_4',
       'metalworld_2',
-      'swamp'
+      'swamp',
+      'world_3'
     ] as const) {
       test(mapId, () => {
         const lines = readFileSync(
@@ -708,6 +712,154 @@ describe('metalworld_2 reads from the content (T-237)', () => {
   });
 });
 
+describe('deadcolony reads from the content (T-238)', () => {
+  const dead = environmentOf('deadcolony');
+  const present = existsSync(join(MISSIONS, 'deadcolony.mis'));
+  /** The fields of the object whose header line contains `header`, to its own `};` (the 'block' helper ends at a two-space `};`, so a nested object runs on). */
+  const object = (lines: readonly string[], header: string) => {
+    const start = lines.findIndex((line) => line.includes(header));
+    const fields = new Map<string, { line: number; value: string }>();
+
+    for (let index = start + 1; index < lines.length; index += 1) {
+      const line = lines[index] ?? '';
+
+      if (line.trim() === '};') break;
+
+      const match = /^\s+(\w+(?:\["\d"\])?)\s*=\s*"(.*)";/.exec(line);
+
+      if (match?.[1] !== undefined && match[2] !== undefined) {
+        fields.set(match[1].toLowerCase(), {
+          line: index + 1,
+          value: match[2]
+        });
+      }
+    }
+
+    return { fields, line: start + 1 };
+  };
+
+  test('the dead colony sky, three cloud layers, one live fog volume, the BlendMode 2 flare, a Lightning and no water', () => {
+    // `deadcolony.mis:16-45` (Sky), `:46-55` (Sun), `:56-66` (TerrainBlock), `:280-336` (fxSunLight), `:535-548` (Lightning).
+    expect(dead.sun.azimuth).toBe(30);
+    expect(dead.sun.elevation).toBe(60);
+    expect(dead.sun.color).toEqual([0.58, 0.58, 0.55]);
+    expect(dead.sun.ambient).toEqual([0.1, 0.1, 0.1]);
+    expect(dead.sky.materialList).toBe('data/skies/deadcolony/sky_wz.dml');
+    expect(dead.sky.visibleDistance).toBe(800);
+    expect(dead.sky.fogDistance).toBe(55);
+    expect(dead.sky.fogColor).toEqual([0.43, 0.43, 0.35]);
+    expect(
+      dead.sky.fogVolumes.map((volume) => [
+        volume.visibleDistance,
+        volume.minHeight,
+        volume.maxHeight,
+        volume.percentage
+      ])
+    ).toEqual([[700, 0, 700, 1]]);
+    // The three cloud layers (T-231): heights, speeds and the wind that sets their scroll direction.
+    expect(dead.sky.cloudHeightPer).toEqual([0.5, 0.2, 0.1]);
+    expect(dead.sky.cloudSpeed).toEqual([0.011, 0.015, 0.004]);
+    expect(dead.sky.wind).toEqual([-3.28942, -5.01794]);
+    expect(dead.sky.noRenderBans).toBe(false);
+    expect(dead.sky.renderBottomTexture).toBe(false);
+    expect(dead.flare?.blendMode).toBe(2);
+    expect(dead.flare?.enabled).toBe(true);
+    expect(dead.flare?.input.lockToRealSun).toBe(true);
+    expect(dead.flare?.input.brightnessStatic).toBe(5);
+    expect(dead.flare?.input.flareSize).toBe(2);
+    expect(dead.flare?.input.fadeTime).toBe(1);
+    expect(dead.flare?.flareThirdPerson).toBe(true);
+    expect(dead.flare?.bitmap).toBe('lighting/lightFalloffMono');
+    expect(dead.terrain.detailTexture).toBe('data/terrains/detail1');
+    expect(terrainRoute(dead)).toBe('/deadcolony.ter');
+    // No `emptySquares` (T-224) and no WaterBlock.
+    expect(dead.terrain.emptySquares).toEqual([]);
+    expect(dead.waters).toHaveLength(0);
+    expect(dead.water).toBeUndefined();
+    expect(dead.lightning).toHaveLength(1);
+    expect(dead.precipitation).toHaveLength(0);
+    expect(dead.staticShapes.map((shape) => shape.dataBlock)).toEqual([]);
+  });
+
+  test('every value above is on its line of the .mis', () => {
+    if (!present) return;
+    const lines = readFileSync(join(MISSIONS, 'deadcolony.mis'), 'utf8').split(
+      '\n'
+    );
+    const sky = object(lines, 'new Sky(Sky)');
+    const sun = object(lines, 'new Sun(');
+    const flare = object(lines, 'new fxSunLight(SkyGlobe3)');
+    const terrain = object(lines, 'new TerrainBlock(Terrain)');
+    const storm = object(lines, 'new Lightning(LightBoltz)');
+    /** A field's value, which must exist. */
+    const value = (of: ReturnType<typeof object>, key: string): string => {
+      const field = of.fields.get(key.toLowerCase());
+
+      expect(field).toBeDefined();
+
+      return field?.value ?? '';
+    };
+
+    expect([sky.line, sun.line, terrain.line, flare.line]).toEqual([
+      16, 46, 56, 280
+    ]);
+    expect(value(sky, 'materialList')).toBe(`~/${dead.sky.materialList}`);
+    expect(Number(value(sky, 'visibleDistance'))).toBe(
+      dead.sky.visibleDistance
+    );
+    expect(Number(value(sky, 'fogDistance'))).toBe(dead.sky.fogDistance);
+    expect(numbers(value(sky, 'fogColor')).slice(0, 3)).toEqual([
+      ...dead.sky.fogColor
+    ]);
+    expect(numbers(value(sky, 'fogVolume1'))).toEqual([700, 0, 700]);
+    expect(value(sky, 'fogStorm1')).toBe('0');
+    expect(numbers(value(sky, 'fogVolume2'))).toEqual([0, 0, 0]);
+    expect(numbers(value(sky, 'fogVolume3'))).toEqual([0, 0, 0]);
+    expect(sky.fields.has('fogvolume4')).toBe(false);
+    expect(
+      [0, 1, 2].map((index) =>
+        Number(value(sky, `cloudHeightPer["${String(index)}"]`))
+      )
+    ).toEqual([...dead.sky.cloudHeightPer]);
+    expect(
+      [1, 2, 3].map((index) => Number(value(sky, `cloudSpeed${String(index)}`)))
+    ).toEqual([...dead.sky.cloudSpeed]);
+    expect(numbers(value(sky, 'windVelocity')).slice(0, 2)).toEqual([
+      ...dead.sky.wind
+    ]);
+    expect(value(sky, 'noRenderBans')).toBe('0');
+    expect(value(sky, 'renderBottomTexture')).toBe('0');
+    expect(Number(value(sun, 'azimuth'))).toBe(dead.sun.azimuth);
+    expect(Number(value(sun, 'elevation'))).toBe(dead.sun.elevation);
+    expect(numbers(value(sun, 'color')).slice(0, 3)).toEqual([
+      ...dead.sun.color
+    ]);
+    expect(numbers(value(sun, 'ambient')).slice(0, 3)).toEqual([
+      ...dead.sun.ambient
+    ]);
+    expect(Number(value(flare, 'BlendMode'))).toBe(
+      dead.flare?.blendMode ?? Number.NaN
+    );
+    expect(Number(value(flare, 'Brightness'))).toBe(
+      dead.flare?.input.brightnessStatic ?? Number.NaN
+    );
+    expect(value(flare, 'LocalFlareBitmap')).toBe(
+      `~/data/${dead.flare?.bitmap ?? ''}`
+    );
+    expect(terrain.fields.has('emptysquares')).toBe(false);
+    expect(value(terrain, 'detailTexture')).toBe(
+      `~/${dead.terrain.detailTexture ?? ''}`
+    );
+    expect(Number(value(terrain, 'squareSize'))).toBe(dead.terrain.squareSize);
+    expect(storm.line).toBe(535);
+    expect(numbers(value(storm, 'position'))).toEqual([
+      ...(dead.lightning[0]?.position ?? [])
+    ]);
+    expect(lines.some((line) => line.includes('new WaterBlock('))).toBe(false);
+    expect(lines.some((line) => line.includes('new Trigger('))).toBe(false);
+  });
+});
+
 describe('every map of the content reads (T-224)', () => {
   const maps = Object.keys(
     (content as { maps: Record<string, unknown> }).maps
@@ -774,5 +926,97 @@ describe('every map of the content reads (T-224)', () => {
     expect(
       environment instanceof Error ? 0 : environment.terrain.detailTexture
     ).toBeUndefined();
+  });
+});
+
+describe('world_3 reads from the content (T-236)', () => {
+  const sea = environmentOf('world_3');
+
+  test('the water world has its own sky fog, a blue-green sun and one translucent ocean block', () => {
+    // `world_3.mis:17-46` (Sky), `:47-56` (Sun), `:57-69` (TerrainBlock), `:371-400` (WaterBlock), `:573` (fxSunLight).
+    expect(sea.sun.azimuth).toBe(240);
+    expect(sea.sun.elevation).toBe(25);
+    expect(sea.sun.color).toEqual([0.4, 0.6, 0.7]);
+    expect(sea.sun.ambient).toEqual([0.1, 0.2, 0.4]);
+    expect(sea.sky.materialList).toBe('data/skies/sky_day.dml');
+    expect(skyManifestRoute(sea.sky)).toBe('/environment/sky_day.json');
+    expect(sea.sky.visibleDistance).toBe(1000);
+    expect(sea.sky.fogDistance).toBe(100);
+    expect(sea.sky.fogColor).toEqual([0, 0.5, 1]);
+    // Volume 1 `100 0 75`; volumes 2 and 3 are `300 150 150` (`world_3.mis:36-38`): three volumes, as `Sky::onAdd` counts.
+    expect(
+      sea.sky.fogVolumes.map((volume) => [
+        volume.visibleDistance,
+        volume.minHeight,
+        volume.maxHeight
+      ])
+    ).toEqual([
+      [100, 0, 75],
+      [300, 150, 150],
+      [300, 150, 150]
+    ]);
+    expect(sea.terrain.detailTexture).toBe('data/terrains/detail1');
+    expect(terrainRoute(sea)).toBe('/world_3.ter');
+    expect(sea.terrain.emptySquares).toEqual([99_744]);
+    expect(sea.waters).toHaveLength(1);
+    expect(sea.water?.name).toBe('Water');
+    expect(sea.water?.position).toEqual([-624, 32, -508.2]);
+    expect(sea.water?.scale).toEqual([2048, 2048, 800]);
+    // The surface is `position.z + scale.z` (`waterBlock.cc:123`): every spawn (z 134 to 148) is far under it.
+    expect(
+      (sea.water?.position[2] ?? 0) + (sea.water?.scale[2] ?? 0)
+    ).toBeCloseTo(291.8, 6);
+    expect(sea.water?.liquidType).toBe('OceanWater');
+    expect(sea.water?.useDepthMap).toBe(false);
+    expect(sea.water?.surfaceOpacity).toBe(0.4);
+    expect(sea.water?.envMapOverTexture).toBe('data/skies/sky_05');
+    expect(sea.precipitation).toHaveLength(0);
+    expect(sea.staticShapes.map((shape) => shape.dataBlock)).toEqual([
+      'outdoorflash',
+      'outdoorflash'
+    ]);
+  });
+
+  test('the kelp replicator and the whale movie are read from their lines', () => {
+    if (!missionsPresent) return;
+    const lines = readFileSync(join(MISSIONS, 'world_3.mis'), 'utf8').split(
+      '\n'
+    );
+    const kelp = block(lines, 'new fxFoliageReplicator(kelp)');
+    /** The kelp field's value on its `.mis` line. */
+    const field = (key: string) => kelp.fields.get(key.toLowerCase())?.value;
+    const foliage = sea.foliage;
+
+    // `world_3.mis:630-681`: placed on water (not on the terrain, interiors or statics), not at the surface.
+    expect(kelp.line).toBe(630);
+    expect(foliage?.allowOnTerrain).toBe(field('AllowOnTerrain') === '1');
+    expect(foliage?.allowOnWater).toBe(field('AllowOnWater') === '1');
+    expect(foliage?.allowWaterSurface).toBe(field('AllowWaterSurface') === '1');
+    expect(foliage?.allowOnInteriors).toBe(field('AllowOnInteriors') === '1');
+    expect(foliage?.allowOnStatics).toBe(field('AllowOnStatics') === '1');
+    expect([
+      foliage?.allowOnTerrain,
+      foliage?.allowOnWater,
+      foliage?.allowWaterSurface
+    ]).toEqual([false, true, false]);
+    expect(foliage?.foliageCount).toBe(Number(field('FoliageCount')));
+    expect(`~/${foliage?.foliageFile ?? ''}`).toBe(
+      field('FoliageFile') ?? '<missing>'
+    );
+    expect(foliage?.allowedTerrainSlope).toBe(
+      Number(field('AllowedTerrainSlope'))
+    );
+
+    // `world_3.mis:834-871`: two `Movie` objects, both on `whaleActorData`; the reader returns the first (whale1).
+    const movies = lines.filter((line) => line.includes('new Movie('));
+
+    expect(movies).toHaveLength(2);
+    const whale = block(lines, 'new Movie(whale1)');
+
+    expect(whale.line).toBe(834);
+    expect(sea.movie?.name).toBe('whale1');
+    expect(sea.movie?.fileName).toBe(whale.fields.get('filename')?.value);
+    expect(sea.movie?.actor.dataBlock).toBe('whaleActorData');
+    expect(sea.movie?.actor.lengthTicks).toBe(1471);
   });
 });

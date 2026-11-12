@@ -6,7 +6,13 @@ import { loadMovieWasm } from '@botzin/movie/movie-wasm';
 import { describe, expect, test } from 'bun:test';
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { Mesh, Object3D, Vector3 } from 'three/webgpu';
+import {
+  AnimationClip,
+  Mesh,
+  Object3D,
+  Vector3,
+  VectorKeyframeTrack
+} from 'three/webgpu';
 
 import { readMapEnvironment } from './map-environment.ts';
 import {
@@ -357,7 +363,7 @@ describe('scenery the port cannot draw is an error', () => {
       sceneryOf({
         movie: {
           ...movie,
-          actor: { ...movie.actor, dataBlock: 'whaleActorData' }
+          actor: { ...movie.actor, dataBlock: 'TurretActorData' }
         },
         staticShapes: []
       })
@@ -379,5 +385,120 @@ describe('scenery the port cannot draw is an error', () => {
       })
     ).toBeInstanceOf(Error);
     expect(movieJsonRoute('base/data/other/x.mv')).toBeUndefined();
+  });
+});
+
+describe('world_3 scenery (T-236)', () => {
+  const environment = readMapEnvironment(content, 'world_3');
+
+  test('two whale movies are ambient actors, and no blimp is drawn', () => {
+    if (environment instanceof Error) throw environment;
+
+    // `world_3.mis:834-871`: `Movie(whale1)` and `Movie(whale2)`, both on `whaleActorData` (`fxdata.cs:89`, `whale.dts`).
+    expect(environment.movies.map((movie) => movie.name)).toEqual([
+      'whale1',
+      'whale2'
+    ]);
+    const scenery = sceneryOf(environment);
+
+    if (scenery instanceof Error) throw scenery;
+
+    expect(scenery.movie).toBeUndefined();
+    expect(scenery.actors.map((actor) => actor.name)).toEqual([
+      'whale1',
+      'whale2'
+    ]);
+    expect(scenery.actors.map((actor) => actor.actor.shape)).toEqual([
+      'scene/whale.dts',
+      'scene/whale.dts'
+    ]);
+    expect(scenery.actors.map((actor) => actor.actor.lengthTicks)).toEqual([
+      1471, 1271
+    ]);
+    expect(scenery.shapes).toHaveLength(2);
+  });
+
+  test('a blimp map keeps its one movie and has no ambient actors', () => {
+    const iceland = readMapEnvironment(content, 'iceland');
+
+    if (iceland instanceof Error) throw iceland;
+
+    const scenery = sceneryOf(iceland);
+
+    if (scenery instanceof Error) throw scenery;
+
+    expect(scenery.actors).toEqual([]);
+    expect(scenery.movie?.name).toBe('dirigible8');
+  });
+
+  test('the scene draws each whale at its own movie pose, the largest detail, with the ambient clip running', () => {
+    if (environment instanceof Error) throw environment;
+
+    const whales = sceneryOf(environment);
+
+    if (whales instanceof Error) throw whales;
+
+    /** A whale stand-in: four detail levels (`whale.dts`: 240, 120, 64, 32) under one root. */
+    const model = () => {
+      const root = new Object3D();
+
+      for (const size of [240, 120, 64, 32]) {
+        const visual = new Mesh();
+
+        visual.userData = { dtsDetailSize: size, role: 'visual' };
+        root.add(visual);
+      }
+
+      return root;
+    };
+    const ambient = new AnimationClip('ambient', 1, [
+      new VectorKeyframeTrack('.position', [0, 1], [0, 0, 0, 0, 0, 0])
+    ]);
+    const objects = createMatchSceneObjects(
+      {
+        actors: [10, 20].map((x) => ({
+          movie: {
+            /** A pose at `x` along the scene's x axis. */
+            pose: () => ({
+              position: [x, 0, 5],
+              rotation: [1, 0, 0, 0, 1, 0, 0, 0, 1]
+            })
+          },
+          shape: { clips: [ambient], model: model() },
+          threads: ['ambient']
+        })),
+        outdoor: { clips: [], model: model() }
+      },
+      whales
+    );
+
+    objects.update(0.5);
+    expect(objects.group.children.map((child) => child.name)).toEqual([
+      'whale1',
+      'whale2',
+      'outdoorflash',
+      'outdoorflash'
+    ]);
+    const described = objects.describe();
+
+    // Torque (x, y, z) is scene (x, z, -y).
+    expect(described.slice(0, 2).map((entry) => entry.worldPosition)).toEqual([
+      [10, 5, -0],
+      [20, 5, -0]
+    ]);
+    expect(described[0]?.shape).toBe('scene/whale.dts');
+    expect(described[0]?.class).toBe('Actor');
+    // Only the 240 level shows.
+    const holder = objects.group.children[0];
+    const shown: number[] = [];
+
+    holder?.traverse((node) => {
+      const size = (node.userData as { dtsDetailSize?: number }).dtsDetailSize;
+
+      if (size !== undefined && node.visible) shown.push(size);
+    });
+    expect(shown).toEqual([240]);
+    expect(objects.failure()).toBeUndefined();
+    objects.dispose();
   });
 });

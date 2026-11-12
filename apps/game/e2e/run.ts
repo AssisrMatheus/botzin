@@ -107,8 +107,10 @@ const DEV_ONLY = [
   'mission-audio',
   'map-islands',
   'map-world_5',
+  'map-world_3',
   'map-world_4',
   'map-metalworld_2',
+  'map-deadcolony',
   'map-swamp'
 ];
 const BOOT_TIMEOUT_MS = 60_000;
@@ -925,10 +927,14 @@ const groups = (): Group[] => {
     ...dev('map-islands', mapMatchChecks('Islands')),
     // T-233: `?map=world_5` plays a 2 clients x 2 bots match to a verdict (T-223 child oracle item 2).
     ...dev('map-world_5', mapMatchChecks('world_5')),
+    // T-236: `?map=world_3` (every spawn under the water, kelp, two whale movies) plays a 2 clients x 2 bots match to a verdict.
+    ...dev('map-world_3', mapMatchChecks('world_3')),
     // T-234: `?map=world_4` (two lava blocks) plays a 2 clients x 2 bots match to a verdict.
     ...dev('map-world_4', mapMatchChecks('world_4')),
     // T-237: `?map=metalworld_2` (five interiors, three fog volumes, an acid kill volume) plays a 2 clients x 2 bots match to a verdict.
     ...dev('map-metalworld_2', mapMatchChecks('metalworld_2')),
+    // T-238: `?map=deadcolony` (eight interiors, replicators, lightning, no water) plays a 2 clients x 2 bots match to a verdict.
+    ...dev('map-deadcolony', mapMatchChecks('deadcolony')),
     // T-235: `?map=swamp` (lightning, a live fog volume, water) plays a 2 clients x 2 bots match to a verdict.
     ...dev('map-swamp', mapMatchChecks('swamp')),
     // T-150: SingleCannon's projectile, explosion, debris and pools.

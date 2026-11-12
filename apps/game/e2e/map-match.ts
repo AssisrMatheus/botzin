@@ -38,7 +38,8 @@ type Start = {
     readonly life: string;
     readonly position: readonly number[];
   }[];
-  readonly surface: number;
+  readonly spawnsBelow: boolean;
+  readonly surface: null | number;
 };
 
 /** Polls a page expression until it is truthy. */
@@ -77,10 +78,14 @@ export const mapMatchChecks =
       const content = await (await fetch('/__dev/content.json')).json();
       const mapDef = content.maps[${JSON.stringify(map)}];
       const water = mapDef.water[0];
+      // A map may have no WaterBlock (deadcolony, T-238): nothing to stay above.
       return {
         area: mapDef.missionArea.area,
         bots: window.botzin.sim.bots(),
-        surface: water.position[2] + water.scale[2]
+        // Every spawn sphere under the surface (world_3, T-236): the match is played under the water.
+        spawnsBelow: water !== undefined && mapDef.spawns.length > 0 &&
+          mapDef.spawns.every((s) => s.position[2] < water.position[2] + water.scale[2]),
+        surface: water === undefined ? null : water.position[2] + water.scale[2]
       };
     })()`);
     const bots = start?.bots ?? [];
@@ -99,7 +104,7 @@ export const mapMatchChecks =
       JSON.stringify(bots)
     );
     add(
-      'every bot is inside the mission area and above the water surface',
+      'every bot is inside the mission area and on the side of the water surface its spawns are on (above, or all under)',
       bots.every((bot) => {
         const [x = NaN, y = NaN, z = NaN] = bot.position;
 
@@ -108,10 +113,16 @@ export const mapMatchChecks =
           x <= areaX + width &&
           y >= areaY &&
           y <= areaY + height &&
-          z > (start?.surface ?? Infinity)
+          (start?.spawnsBelow === true
+            ? z < (start.surface ?? Infinity)
+            : z > (start?.surface ?? -Infinity))
         );
       }),
-      JSON.stringify({ area: start?.area, surface: start?.surface })
+      JSON.stringify({
+        area: start?.area,
+        spawnsBelow: start?.spawnsBelow,
+        surface: start?.surface
+      })
     );
 
     const turn = await browser.evaluate<{ clock: null | number; turn: number }>(

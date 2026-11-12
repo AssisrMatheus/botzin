@@ -61,8 +61,13 @@ const encode = (
   statics: Object3D
 ) => {
   const triangles = staticTriangles(statics);
+  const water = terrain.water ?? [];
   const buffer = new ArrayBuffer(
-    20 + 15 * 4 + terrain.heights.length * 2 + triangles.length * 4
+    20 +
+      15 * 4 +
+      terrain.heights.length * 2 +
+      triangles.length * 4 +
+      (water.length === 0 ? 0 : 4 + water.length * 5 * 4)
   );
   const view = new DataView(buffer);
   let cursor = 0;
@@ -112,6 +117,15 @@ const encode = (
     cursor += 2;
   }
   for (const value of triangles) float(value);
+  // The optional water section: a block count, then the low corner, the high corner and the surface of each block.
+  if (water.length > 0) {
+    word(water.length);
+    for (const block of water) {
+      for (const value of [...block.min, ...block.max, block.surface]) {
+        float(value);
+      }
+    }
+  }
   return new Uint8Array(buffer);
 };
 

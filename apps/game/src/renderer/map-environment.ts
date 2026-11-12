@@ -709,9 +709,17 @@ export const readMapEnvironment = (content: unknown, mapId: string) => {
   const terrain = readTerrain(map, environment, mapId);
   if (terrain instanceof Error) return terrain;
 
-  const movieObject = first('Movie');
-  const movie = movieObject === undefined ? undefined : readMovie(movieObject);
-  if (movie instanceof Error) return movie;
+  // Every `Movie` is read (`world_3` has two whales, T-236); `movie` is the first, as before.
+  const movies = list
+    .filter((object) => object.class === 'Movie')
+    .map((object) => readMovie(object));
+  const badMovie = movies.find((candidate) => candidate instanceof Error);
+  if (badMovie !== undefined) return badMovie;
+  const readMovies = movies.filter(
+    (candidate): candidate is Exclude<typeof candidate, Error> =>
+      !(candidate instanceof Error)
+  );
+  const [movie] = readMovies;
   const staticShapes = list
     .filter((object) => object.class === 'StaticShape')
     .map((object) => readStaticShape(object));
@@ -740,6 +748,8 @@ export const readMapEnvironment = (content: unknown, mapId: string) => {
     mapId,
     /** The mission's `Movie` (the blimp), read for the scene objects (T-194, `match-scene-objects.ts`). */
     movie,
+    /** Every `Movie` of the mission in file order (`movie` is the first): `world_3` plays two whales (T-236). */
+    movies: readMovies,
     /**
      * The mission's `Precipitation` objects with the `PrecipitationData` they name (`HeavyRain` on iceland,
      * `iceland.mis:640`, `script:base/server/environment.cs:1`) and the rule `precipitation.ts` draws (T-196).

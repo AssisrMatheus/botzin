@@ -220,6 +220,18 @@ export type TerrainGround = {
   /** The block's south-west corner in world x and y (`maps.<id>.terrain.position`). */
   readonly origin: readonly [number, number];
   readonly squareSize: number;
+  /** The mission's water blocks, which the replicator's ray meets (`WaterBlock::castRay`); none on a map without water. */
+  readonly water?: readonly WaterSurface[];
+};
+
+/** A water block as the replicator's ray meets it: the surface plane inside the block's rectangle (T-236). */
+export type WaterSurface = {
+  /** The high corner in world x and y (exclusive). */
+  readonly max: readonly [number, number];
+  /** The low corner in world x and y. */
+  readonly min: readonly [number, number];
+  /** `position.z + scale.z` (`waterBlock.cc:123`). */
+  readonly surface: number;
 };
 
 /** The terrain surface under `(x, y)`: height and normal `z`, from the two-triangle split of the square. */
