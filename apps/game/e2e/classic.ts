@@ -3,7 +3,10 @@
 // SKIP line per row plus a summary. It validates from the code and from stored original captures; it never plays a
 // match. Dev server only (the world loads from work/, INV-ORIGINALS-002). Wrap a real run in `flock work/.e2e.lock`.
 //
-//   bun run e2e/classic.ts [--bless] [--rows 1,5,6] [--browser PATH]
+//   bun run e2e/classic.ts [--bless] [--rows 1,5,6] [--browser PATH] [--evidence DIR]
+//
+// Row 3 and 4 evidence (the port's pose captures and row 3's full compare output) is kept per run in `--evidence DIR`
+// (default `work/t-130/evidence/<UTC stamp>/`), not only in the shared `work/t-130/pose/port/` that every run overwrites.
 //
 // Rows (Decision 3 table, plus the Resolution bullet's DPR 2 run):
 //   1 readback        e2e/readback.ts at 1280x720, DPR 1, views shot and tick0, against the stored golden (<= 1 LSB)
@@ -19,7 +22,7 @@
 //
 // `--bless` stores the row 1 golden from the current tree (work/t-091/classic-golden-*): do it only for a tree whose
 // look is the reference. A row whose inputs under work/ are missing prints SKIP and does not count as a FAIL.
-import { copyFileSync, existsSync, mkdirSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { inflateSync } from 'node:zlib';
 
@@ -72,6 +75,10 @@ const arg = (name: string) => {
 const executablePath = arg('browser') ?? process.env.BOTZIN_CHROMIUM;
 const launchArgs =
   executablePath === undefined ? [] : ['--executable-path', executablePath];
+/** Where this run keeps its row 3 and 4 captures and row 3's compare output (T-247). */
+const EVIDENCE_DIR =
+  arg('evidence') ??
+  `${OUT}evidence/${new Date().toISOString().replaceAll(/[:.]/g, '-')}/`;
 
 /** Reserves a free local port. */
 const freePort = () => {
@@ -543,16 +550,28 @@ const capturePose = async (
     typeof p.imageState === 'string' ? p.imageState.toLowerCase() : '';
   const wantedSequence =
     typeof p.imageSequence === 'string' ? p.imageSequence.toLowerCase() : '';
+  const wantedRootScale = (
+    original as { threadsA3?: { action?: { timeScale?: number } } }
+  ).threadsA3?.action?.timeScale;
   const settleBy = Date.now() + 60_000;
 
-  while (
-    kind === 'fire' &&
-    wantedState !== '' &&
-    Date.now() < settleBy &&
-    !(await browser.evaluate<boolean>(
-      `(() => { const s = window.botzin.match.poseState(); return s !== null && s.held === true && String(s.imageState ?? '').toLowerCase() === ${JSON.stringify(wantedState)} && (${JSON.stringify(wantedSequence)} === '' || String(s.imageSequence ?? '').toLowerCase() === ${JSON.stringify(wantedSequence)}); })()`
-    ))
-  ) {
+  // `final` waits for the held pose's root time scale: `rootScale` reads 0 while the body thread is scrubbed by the sim's
+  // body sequence, and the animator leaves that state only on the frame after the pin (`sync` runs before `pin` in the
+  // match engine's frame, `bot-animator.ts` `syncBodyThread`, `match-engine.ts` `applyDevPose`), so a loaded host that
+  // drew one frame in 2.5 s read it scrubbed (T-247).
+  /** Whether the held pose shows the state the check compares. */
+  const settled = async () =>
+    kind === 'fire'
+      ? wantedState !== '' &&
+        (await browser.evaluate<boolean>(
+          `(() => { const s = window.botzin.match.poseState(); return s !== null && s.held === true && String(s.imageState ?? '').toLowerCase() === ${JSON.stringify(wantedState)} && (${JSON.stringify(wantedSequence)} === '' || String(s.imageSequence ?? '').toLowerCase() === ${JSON.stringify(wantedSequence)}); })()`
+        ))
+      : wantedRootScale === undefined ||
+        (await browser.evaluate<boolean>(
+          `(() => { const s = window.botzin.match.poseState(); return s !== null && s.held === true && s.rootScale === ${JSON.stringify(wantedRootScale)}; })()`
+        ));
+
+  while (Date.now() < settleBy && !(await settled())) {
     await Bun.sleep(200);
   }
 
@@ -603,6 +622,19 @@ const poseCaptures = async (url: string) => {
     await browser.run(['close']).catch(() => undefined);
   }
 
+  mkdirSync(EVIDENCE_DIR, { recursive: true });
+
+  for (const name of [
+    'final-state.json',
+    'final.png',
+    'fire-state.json',
+    'fire.png'
+  ]) {
+    if (existsSync(`${POSE_DIR}port/${name}`)) {
+      copyFileSync(`${POSE_DIR}port/${name}`, `${EVIDENCE_DIR}${name}`);
+    }
+  }
+
   return { missing: [] };
 };
 
@@ -627,6 +659,13 @@ const poseRow = async (
   ] as const) {
     const { code, text } = await exec([python, '-I', script, name], POSE_DIR);
     const last = text.trim().split('\n').at(-1) ?? '';
+
+    mkdirSync(EVIDENCE_DIR, { recursive: true });
+    writeFileSync(
+      `${EVIDENCE_DIR}row3-${script.replace('.py', '')}-${name}.txt`,
+      text
+    );
+
     const passed = code === 0 && last.startsWith('PASS');
 
     parts.push(`${script} ${name}: ${last.slice(0, 80)}`);
