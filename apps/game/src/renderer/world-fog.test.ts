@@ -10,7 +10,7 @@ import {
   SHAPE_FOG_CUTOFF,
   shapeFogAmount
 } from './world-fog-shapes.ts';
-import { waterBlockHaze } from './world-fog-water.ts';
+import { waterBlockHaze, waterBlockTriangle } from './world-fog-water.ts';
 import {
   blendFogEncoded,
   createWorldFogModel,
@@ -232,11 +232,86 @@ test('T-244: the water fogs by the volume: the haze of a vertex is getHazeAndFog
   );
   // The distance ramp alone (what the water did before the volume term) is 0 at this range.
   expect(waterBlockHaze({ ...base, eye, x: 0, y: 0 }, worldFogHaze)).toBe(0);
-  // Away from a corner the block interpolates its vertices' volume haze, a plain mean on an edge.
+  // The eye is within 150 of the corners, so the block has the 25-vertex layout (T-272): a point is interpolated between
+  // the vertices of its own quarter cell.
   const other = (Math.hypot(64 - 3, 0 - 4, 30) * (2 / 3)) / 200;
 
+  // The eye is inside 150 of the block's corners, so the block has 25 vertices (T-272): (32, 0) is one of them, so it
+  // holds the haze of its own distance, not the mean of its two corners.
   expect(waterBlockHaze({ ...base, eye, x: 32, y: 0 }, haze)).toBeCloseTo(
-    (expected + other) / 2,
+    (Math.hypot(32 - 3, 0 - 4, 30) * (2 / 3)) / 200,
     6
+  );
+  expect(other).toBeGreaterThan(0);
+});
+
+test('T-272: a block near the eye has the 25-vertex layout and a block edge half near the transition layout (bin:0x604cd0, 0x606d80)', () => {
+  const all = [true, true, true, true] as const;
+
+  // 25 vertices: a point on a vertex is that vertex; (0.25, 0.25) is a vertex of the quarter grid.
+  expect(waterBlockTriangle(0.25, 0.25, all)).toContainEqual([0.25, 0.25]);
+  // The checkerboard: cell (0,0) has its diagonal (0,0)-(1,1) (HighLODIndices 0,1,6 / 6,5,0), cell (1,0) the other (2,7,6 / 6,1,2).
+  expect(waterBlockTriangle(0.2, 0.05, all)).toEqual([
+    [0, 0],
+    [0.25, 0],
+    [0.25, 0.25]
+  ]);
+  expect(waterBlockTriangle(0.3, 0.05, all)).toEqual([
+    [0.25, 0],
+    [0.5, 0],
+    [0.25, 0.25]
+  ]);
+  // No corner near: the five-vertex layout, whole edges.
+  expect(waterBlockTriangle(0.5, 0.1, [false, false, false, false])).toEqual([
+    [0.5, 0.5],
+    [0, 0],
+    [1, 0]
+  ]);
+  // Transition: the bottom edge has quarter vertices only when both its corners (0 and 1) are near.
+  expect(waterBlockTriangle(0.5, 0.1, [true, true, false, false])).toEqual([
+    [0.5, 0.5],
+    [0.5, 0],
+    [0.75, 0]
+  ]);
+  expect(waterBlockTriangle(0.5, 0.1, [true, false, false, false])).toEqual([
+    [0.5, 0.5],
+    [0, 0],
+    [1, 0]
+  ]);
+});
+
+test('T-272: swamp smoke-water, eye 0.28 above the volume top: the water 4 units from a vertex is not saturated', () => {
+  // swamp: volume 15 10 41 at percentage 1, eye z 41.2829, surface 40.3313 (work/t-235/frames cameras.md).
+  const model = createWorldFogModel({
+    ...WORLD_1_SKY,
+    fogVolumes: [
+      { maxHeight: 41, minHeight: 10, percentage: 1, visibleDistance: 15 }
+    ]
+  });
+  const eyeZ = 41.28;
+  const surfaceZ = 40.33;
+
+  model.setCameraHeight(eyeZ);
+  /** The water's call: the whole haze at the camera's height. */
+  const haze = (distance: number, deltaZ: number) =>
+    model.hazeAt(eyeZ, distance, deltaZ);
+  /** The band rule by hand: a 0.28 gap, then the fog band of factor 1/15 for the rest of the 0.95 drop. */
+  const byHand = (distance: number) =>
+    Math.min(1, ((distance * 0.67) / 0.95) * (1 / 15));
+  const eye = [64 + 2, 0, eyeZ] as const;
+  const base = { eye, origin: [0, 0], squareSize: 8, surfaceZ } as const;
+
+  // On a vertex of the 25-vertex layout: 2 units out in x, 0.95 down, so about 0.1 (the old five-vertex block gave 1).
+  expect(waterBlockHaze({ ...base, x: 64, y: 0 }, haze)).toBeCloseTo(
+    byHand(Math.hypot(2, 0, 0.95)),
+    5
+  );
+  expect(byHand(Math.hypot(2, 0, 0.95))).toBeLessThan(0.11);
+  // 4 units along the block edge: 3/4 of the vertex at (64, 0) and 1/4 of the vertex at (64, 16) (the cell's triangle
+  // (0,0) (1,1) (0,1) in quarter-cell coordinates).
+  expect(waterBlockHaze({ ...base, x: 64, y: 4 }, haze)).toBeCloseTo(
+    0.75 * byHand(Math.hypot(2, 0, 0.95)) +
+      0.25 * byHand(Math.hypot(2, 16, 0.95)),
+    5
   );
 });

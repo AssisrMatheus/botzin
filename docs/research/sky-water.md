@@ -240,6 +240,23 @@ The volume term of the haze, ported from the binary (`apps/game/src/renderer/wor
     `projected-shadow-view.ts` (`shadowFogAmount`, the raw haze with no 1/64 cut-off; `projected-shadow-view.test.ts` pins it, T-254); the water already passed `sFogZ` (`water.ts`, `world-fog-water.ts`), now with a test on a live volume
     (`world-fog.test.ts`). The band rebuild writes in place (`buildFogBandsInto`), proved by the counter test and by `world-fog-alloc.test.ts` (a GC-trace of 2,000,000 rebuilds against a closure-free control, which sees a per-call closure), not a heap reading (the collector hides heap growth).
 
+### Water vertex layout near the eye (T-272, 2026-11-12)
+
+The T-105 text above says any block with haze is a far block (five vertices). That holds only without a live fog volume. With one
+(swamp: eye 0.28 above the `15 10 41` volume) the near water is fogged within a few units, so the layouts of the blocks near the eye
+matter. From the binary: `fluid::ComputeLOD` is `bin:0x604cd0` (`d > 150` gives 0, `d < 75` gives 1, else `(150 - d) / 75`; floats
+150.0 `0x74652c`, 75.0 `0x727528`, doubles `0x721f80`, `0x746520`). The node loop `bin:0x607250..0x60742f` calls it for the four block
+corners (`bin:0x6073c0..0x6073f3`) and calls `ProcessBlock` (thunk `bin:0x40413d`, body `bin:0x606d80`, block LODs at `+0x20..0x2c`):
+all four above 0 gives the 25-vertex layout (`bin:0x6058e0` all 1, `bin:0x605b20` otherwise, the morph), some above 0 the transition layout
+(`bin:0x606000`), none the five-vertex layout (`bin:0x606bd0`); as stock `fluidQuadTree.cc:423-486`. `SetupVert` (`bin:0x6050d0`) stores the fog colour
+(`this+0xa4..0xac` to vertex `+0x34..0x3c`) and the alpha from the indirect call `bin:0x60525b` (`this+0x140` = `getHazeAndFog`, second
+argument the static `bin:0x9b480c` = `sFogZ`) at vertex `+0x40`: this closes the earlier `HYPOTHESIS` on `SetupVert`. The morph blends Z
+and UV only (stock `InterpolateVerts`), never the alpha. Port: `waterBlockTriangle` and `waterBlockHaze` (`world-fog-water.ts`) pick the
+triangle of the layout that holds the fragment (checkerboard quarter cells for 25 vertices; centre fan with quarter vertices on an edge only when
+both its corners are near for the transition) and interpolate the three vertex hazes; the TSL node does the same. Tests:
+`world-fog.test.ts` (T-272). Result: swamp `smoke-water` failing cells 94 to 26, `shore-tomb` 21 to 10 (the water haze cells pass; the rest are sky,
+the bot's shadow on the water, and the port's splash particles).
+
 ### Fog, held-camera measurement (T-089 attempt 2, 2026-10-31)
 
 - **The formula is unchanged.** `world-fog.ts` already had the cited haze `1 - (1 - clamp((d - 300) / 200))^2`, zero
