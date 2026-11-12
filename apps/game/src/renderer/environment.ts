@@ -260,11 +260,8 @@ export const loadEnvironment = async ({
         texture.dispose();
       }
     },
-    /**
-     * Whether the camera is under water that tints the view (`EyeSubmerged`, T-184; `GameRenderFilters` tints water, not lava:
-     * `water-liquid.ts`).
-     */
-    eyeSubmerged: () => frameFilter(waters) === 'water',
+    /** The camera filter of the liquid the eye is in (`EyeSubmerged`, T-184; `GameRenderFilters` `bin:0x4841d0`, T-246: `water-liquid.ts`). */
+    eyeFilter: () => frameFilter(waters),
     /** Centres the sky on the camera, fogs it for the camera's height and advances every block's clock. */
     follow: (camera: Vector3Like, clockSeconds: number) => {
       sky.follow(camera);

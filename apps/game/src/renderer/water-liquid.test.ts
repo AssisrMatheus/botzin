@@ -213,6 +213,14 @@ describe('liquid types and the camera filter', () => {
     expect(submergedFilter('OceanWater')).toBe('water');
   });
 
+  test('lava gets the red quad and quicksand none (bin:0x484854, 0x408913)', () => {
+    expect(submergedFilter('Lava')).toBe('lava');
+    expect(submergedFilter('HotLava')).toBe('lava');
+    expect(submergedFilter('CrustyLava')).toBe('lava');
+    expect(submergedFilter('OceanWater')).toBe('water');
+    expect(submergedFilter('Quicksand')).toBe('none');
+  });
+
   test('the block the eye is in last decides the filter', () => {
     /** One block with the filter its liquid gives and whether the eye is in it. */
     const block = (filter: 'lava' | 'none' | 'water', inside: boolean) => ({

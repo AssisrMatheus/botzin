@@ -383,9 +383,9 @@ the material). The tests re-read every mission's blocks from the content fixture
   with that rule. The `ShoreTexture` (`this+0x11c`) is its own handle, loaded separately; it equals the surface texture in every mission.
 - **Liquid types.** `liquidType` changes no pixel of the surface: stock `WaterBlock::renderObject` only records `mSubmergedType` for an eye inside
   (`waterBlock.cc:668-671`) and `GameRenderFilters` picks the effect (`game.cc:803-840`): the cyan tint for `isWater`, `gLavaFX` for `isLava`, nothing for quicksand.
-  `gLavaFX` (`underLava.cc:52-80`) draws only a block's `submergeTexture`, which no mission sets, so a camera in lava shows no tint and no effect. The port
-  shows the tint only when the block the eye is in is water (`frameFilter`). `HYPOTHESIS` that the binary's `GameRenderFilters` equals stock (not found, see
-  `player-water.md`). The lava look is therefore `lavapool` at opacity 1 on the single-texture path, `waveMagnitude 1`, `DistortMag` unused.
+  **Corrected by T-246:** the binary's `GameRenderFilters` (`bin:0x4841d0`) is not stock: water gets a (0.2, 0.6, 0.6) quad at alpha 0.6, and **lava gets a (1, 0, 0) quad at alpha 0.6**
+  (`bin:0x484854..0x484873`), quicksand nothing (`player-water.md`, "The camera under the water"); the earlier "a camera in lava shows no tint" followed stock `gLavaFX`, which draws only a
+  `submergeTexture` no mission sets. The port draws both quads (`water-eye.ts`, `underwater-filter.ts`, `frameFilter`). The lava look is therefore `lavapool` at opacity 1 on the single-texture path, `waveMagnitude 1`, `DistortMag` unused.
 - **Accept mask and tiling (`water-mask.ts`).** `fluid::RunQuadTree` draws only the 8 x 8-square blocks that have a wet grid point (`bin:0x60a140`, with the
   `removeWetEdges` flood fill `bin:0x609dc0`; the sim's copy is T-227's `fluid_mask.rs`), and pushes the nine terrain periods around the eye
   (`bin:0x607610..0x6077c8`; stock `fluidQuadTree.cc:206-236`: reps `I - 1 .. I + 1`, `I = trunc(eyeX / 2048)`, 0 for any eye inside the terrain). Botzin has no "outside the
@@ -412,8 +412,8 @@ the material). The tests re-read every mission's blocks from the content fixture
   does. The first version mixed in linear light and measured too much haze in the middle of the ramp (see "Fog, held-camera
   measurement"). The per-fragment curve still does not reproduce the original's 64-by-64 fog texture sampling and vertex
   interpolation (`bin:0x5cd890`, stock `terrRender.cc:306`).
-- **Eye warp and underside (T-184).** The surface is flattened near the eye, drawn from below when `EyeSubmerged`, and a camera under it gets the stock `.2 .6 .6 .3`
-  filter (`player-water.md`, "The camera under the water"); the match camera in world_1 stays far above the surface (camera z 79 to 88 against 43.2), so the match
+- **Eye warp and underside (T-184).** The surface is flattened near the eye, drawn from below when `EyeSubmerged`, and a camera under it gets the binary's `.2 .6 .6 .6`
+  filter (T-246; stock is 0.3) (`player-water.md`, "The camera under the water"); the match camera in world_1 stays far above the surface (camera z 79 to 88 against 43.2), so the match
   never shows it, and only the debug camera does.
 - **Sky clip seam.** The sky's side texture `v` after the lower-ban clip differs from the original's by under 0.002.
 - **World fog.** The world materials use the same scene fog node (marked statics, bots, weapons and projectiles by their

@@ -139,11 +139,17 @@ for every bot datablock; a bot dropped 1.5 over it falls tick by tick by the rul
 - `fluid::SetupVert` (`fluidQuadTree.cc:845-887`): within `m_Step[2]` (16) of the eye a vertex is held a quarter metre under the eye (eye above) or over it
   (eye below) when it would cross that height; fully within `m_Step[1]` (8), blended `(16 - d) / 8` between (high resolution block, `fluidSupport.cc:499-503`;
   the 512-unit block is one, `water-depth.ts`).
-- `GameRenderFilters` (`game.cc:661`, `USEOLDFILTERS 1`): `WaterBlock::mCameraSubmerged` (set by `WaterBlock::renderObject`, `waterBlock.cc:668`) with a water liquid type draws a
-  full-screen quad `glColor4f(.2, .6, .6, .3)`, `GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA`. **The original has this tint**, and no separate underwater fog beyond the fluid's own
-  fog. `HYPOTHESIS` that the binary's filter equals stock: **not found after** searching the float constants. `0.3f` (`0x3e99999a`) occurs once in `.rdata`, at `0x7228b4` (15 code references), `0.6f` at `0x71c604` (9) and `0.2f` at `0x721f8c` (19), and no Ghidra-recognised function reads all three (`0x546d80` is GUI line drawing; `0x4810d0`, `0x4841d0`, `0x485660`, `0x4e8b40` each hold one or two); no `push` of the three immediates sits together. The shipped `GameRenderFilters` is probably in code Ghidra did not disassemble (as the `PlayerData` field table was), or loads the colour from another constant. The MBG source (`game.cc:885-899`) and stock 1.4 agree.
+- `GameRenderFilters` is **`bin:0x4841d0`** (T-246; stock `game.cc:661`, `USEOLDFILTERS 1`). The earlier "not found" was a search miss: it was among the functions that hold one or two of the constants. It is called once per frame at
+  `bin:0x48e83c` from `FUN_0048e770` (`GameTSCtrl::onRender`: the world through `0x56d650`, then `GameProcessCameraQuery` `0x4840e0`, then the filters, then the child controls `0x543df0`, so the HUD is not tinted). After the damage,
+  whiteout and invincibility quads (`0x484255..0x4847f9`) it tests `WaterBlock::mCameraSubmerged` (`[0x9bc75c]`) and the type (`[0x9bc760]`) and calls `0x513620` (a colour-taking copy of stock `UnderLavaFX::render`, `underLava.cc`):
+  water (liquid types 0 to 3, `0x628c20`): colour (0.2, 0.6, 0.6) = `[0x721f8c]` 0.2f and `[0x71c604]` 0.6f, **alpha 0.6** = `[0x71c604]` (`0x484819..0x48483a`; **stock and the earlier port: 0.3**);
+  lava (types 4 to 6, `0x40e3c7`): colour (1, 0, 0), alpha 0.6 (`0x484854..0x484873`; **stock draws the `gLavaFX` texture grid instead, so lava does get a tint in the binary**); quicksand: nothing (`0x408913`).
+  `0x513620`: texture 0 bound (null name when the block has no submerge texture), `GL_BLEND`, `glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA)` (`0x5136d0..0x5136da`), `glDepthMask(0)`, `glColor4f(r, g, b, a)`, one `GL_TRIANGLE_FAN` of (-1,-1), (-1,1), (1,1), (1,-1)
+  (`0x51371b..0x513793`, `[0x71c754]` = -1.0f); a textured grid per submerge texture only if one is set (none of the 20 `.mis` files under `work/scripts` names `submergeTexture`). **One quad, no further underwater fog quad.**
+  Check: the port's frame (one 0.3 quad) turned into the original's by `S = (port - 0.3 C) / 0.7`, `orig = 0.4 S + 0.6 C` (encoded bytes) matches `ruins-near` to a mean absolute error of 1.3 to 1.6 on terrain, wall and cliff
+  (`work/t-246/predict.py`); two or three 0.3 quads (0.51, 0.657) do not (8.0, 4.6). The old fit "0.63" of T-232 was this alpha. The waterline of that shot cannot be synced (the wave phase `Sim::getCurrentTime` at the shot is unknown, T-246 attempt 1).
 - Port: `renderer/water-eye.ts` (the tests' rules), `water.ts` (`setEye`: the face, the `eyeAbove` uniform, the vertex node's warp, the filter quad), `environment.ts` `follow`
-  (the camera position each frame). The filter blends in linear light where the original blends encoded 8-bit values: a few percent of difference in the tint.
+  (the camera position each frame). The filter stage is in the encoded `display` slot, so it blends the original's way (`underwater-filter.ts`, `water-eye.ts` `applyFilter`).
 
 ## Frames (`work/t-184/frames/`, agent-browser, 960x540, `?match&debug&clock=manual&camera=...`)
 

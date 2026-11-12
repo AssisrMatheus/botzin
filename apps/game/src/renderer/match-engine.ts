@@ -1938,7 +1938,7 @@ export const createMatchEngine = async ({
    */
   /** Called every frame after the water has placed the eye. */
   const syncUnderwaterFilter = () => {
-    underwaterFilter.sync(environment.eyeSubmerged());
+    underwaterFilter.sync(environment.eyeFilter());
   };
 
   /** The sky's wind velocity this frame, Torque axes (one array for the match). */

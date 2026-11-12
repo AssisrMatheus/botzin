@@ -9,8 +9,9 @@
 //
 // `liquidType` does not change how a block is drawn: stock `WaterBlock::renderObject` (`waterBlock.cc:668-671`) only
 // records the type of the liquid the eye is in (`mSubmergedType`), and `GameRenderFilters` (`game.cc:803-840`) picks the
-// camera effect from it: the cyan tint for `isWater`, `gLavaFX` for `isLava` (it draws nothing unless the block names a
-// `submergeTexture`, which none of the missions does: `underLava.cc:52-80`), nothing for quicksand.
+// camera effect from it. The binary's `GameRenderFilters` is `bin:0x4841d0` (T-246): a (0.2, 0.6, 0.6) quad at alpha 0.6 for
+// `isWater` (types 0 to 3, `bin:0x628c20`), a (1, 0, 0) quad at alpha 0.6 for `isLava` (types 4 to 6, `bin:0x40e3c7`;
+// stock draws the `gLavaFX` texture grid, `underLava.cc:52-80`, which would show nothing here), nothing for quicksand.
 
 /** The block fields the look depends on. */
 export type LookInput = {
@@ -20,7 +21,7 @@ export type LookInput = {
   readonly useDepthMap: boolean;
 };
 
-/** Which camera filter the eye in this liquid gets (`game.cc:803-840`). */
+/** Which camera filter the eye in this liquid gets (`bin:0x4841d0`; stock `game.cc:803-840`). */
 export type SubmergedFilter = 'lava' | 'none' | 'water';
 
 /**

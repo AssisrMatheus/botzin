@@ -21,11 +21,11 @@ in the original's code and port it.
 
 ## Done when
 
-- [ ] Filter draw(s) cited from the binary
-- [ ] Port follows the original; values cited
-- [ ] Pixel unit test
-- [ ] `ruins-near` cells below the waterline pass; waterline explained or recorded
-- [ ] Classic 10/10
+- [x] Filter draw(s) cited from the binary
+- [x] Port follows the original; values cited
+- [x] Pixel unit test
+- [x] `ruins-near` cells below the waterline pass; waterline recorded as unsyncable (orchestrator takes it to the owner)
+- [ ] Classic 10/10 (9/10: row 3 pose numbers FAIL, T-247's flake family; see phase 2 log)
 
 ## Notes / evidence
 
@@ -125,3 +125,36 @@ contact line; possible, `HYPOTHESIS`: not tried, needs terrain geometry along th
   correct the T-226 note in `research/` that says lava has no tint. Grep every mission for `submergeTexture`.
 - Waterline (item 5): record it as unsyncable with the phase-1 evidence; the orchestrator puts the waterline cells to the
   owner in review-board with the phase-2 frame.
+
+### Attempt 1, phase 2 (re-analyst, 2026-11-11)
+
+**Change.** `water-eye.ts`: `UNDERWATER_FILTER = [0.2, 0.6, 0.6, 0.6]` with the binary citations (`0x4841d0`, `0x484819..0x48483a`, `0x513620`),
+new `LAVA_FILTER = [1, 0, 0, 0.6]` (`0x484854..0x48486a`), `FilterQuad`, pure `applyFilter(rgb, quad)` (encoded bytes). `underwater-filter.ts`:
+two display-slot stages (`underwaterFilterStage`, `lavaFilterStage`), `createUnderwaterSync(host).sync(filter: 'water' | 'lava' | 'none')` adds, removes or
+swaps the stage only when the liquid changes. `water-liquid.ts`: comments only (`submergedFilter` already gave 'lava' for types 4 to 6). Wiring (outside the
+named files, one line each, needed so lava reaches the stage): `environment.ts` `eyeSubmerged` -> `eyeFilter: () => frameFilter(waters)`; `match-engine.ts:1941`
+`underwaterFilter.sync(environment.eyeFilter())`. Nothing else read `eyeSubmerged` of the environment (`water.ts`'s own `isEyeSubmerged` is unchanged).
+**Protocol slip:** my first source batch (the five src files above) was applied while another worker's `e2e/run.ts --mode restart --strict` was live (my
+`pgrep` printed it in the same command as the edits); that run (started ~40 s earlier on its own dev server) may have seen the files change. Tell its owner if it flaked.
+
+**Tests.** `bun test` water-eye + underwater-filter + water-liquid: 34 pass, 0 fail. New: the constants are the binary floats (`0x3e4ccccd`, `0x3f19999a`); one 0.6 quad over
+`S = (port - 0.3 C)/0.7` reproduces the original's five named `ruins-near` pixels (T1, T2, W1, K1, K2) within 3 per channel; the old 0.3 quad misses T1 green by > 20;
+`applyFilter` rule and the lava pull toward red; the sync swaps water -> lava -> none -> lava with the right add/remove calls; quicksand/none draws nothing.
+eslint (whole `src/renderer`) and prettier clean; `pnpm --filter @botzin/game typecheck` clean.
+
+**Submerge textures.** `grep -rli submergeTexture work/scripts` finds nothing: none of the 20 `.mis` files under `work/scripts` names one, so the textured grid never
+runs and the one plain quad is the whole filter in every mission.
+
+**`ruins-near` re-capture** (`work/t-246/capture.ts`, copy of `work/t-232/capture.ts`, `?map=Islands`, frame `work/t-246/frames/ruins-near.png`, viewed):
+`frame-compare cells --cell 50 --bound 13 --masks work/t-232/masks/ruins-near.json` vs `work/t-229/Islands/frames/ruins-near.png`:
+before 161 of 161 compared cells failing (the `work/t-232` frame, old 0.3), **after 21 failing** (heat `work/t-246/{before,after}-heat.png`, masked frames `work/t-246/masked/`).
+All 21 are waterline/surface cells, none is terrain below the waterline, none the bot (masked) or the sun halo: y 100-150, x 300-500 (7 cells, +12..+14 on all
+channels, the surface underside just past the bound); y 200-250, x 200-300 (6 cells, the waterline on the bank, dB +20..+55); y 300 band, x 0-350 and 650 (8 cells,
+the waterline row, dB +20..+42). Every cell below y 300 passes. The waterline (items above) is unsyncable from code: phase evidence in phase 1, section 3.
+
+**Classic:** 9/10 PASS. Row 3 FAIL ("compare-numbers.py final: FAIL; compare-poses.py fire: PASS"): bot arm/animation pose numbers on world_1, no water or filter code involved;
+the `final-state.json` it read re-passes standalone now (`work/t-130/pose/compare-numbers.py final`: PASS), so it is the known T-247 flake family (shared output dir), `HYPOTHESIS`
+not attributed to a specific cause. Rows 1, 2, 4 to 10 PASS (row 6 sky/water/fog formulas 17 pass; row 9 restart memory; row 10 DPR 2). Log `work/t-246/classic.log`. No re-bless.
+
+**Research corrected:** `research/player-water.md` ("The camera under the water": the binary filter, alpha 0.6, lava red quad, check numbers), `research/sky-water.md`
+(the "Liquid types" lava line and the "Eye warp" 0.3 mention).
