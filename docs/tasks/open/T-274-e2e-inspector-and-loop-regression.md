@@ -7,7 +7,7 @@
   frame reads back deterministically with the panel attached, restoring its controls gives the baseline frame bit for
   bit, the interpolation toggle check passes, and the real-time loop feeds time at the expected rate; Classic 10/10 and
   restart `--strict` unchanged.
-- **Attempts:** 0/3
+- **Attempts:** 1/3
 - **Depends on:** none
 
 ## Objective
@@ -21,8 +21,8 @@ change of the night (T-231 cloud scroll, T-261 emitter box, T-264 interiors).
 
 ## Done when
 
-- [ ] Commit that broke each check found (bisect on exports)
-- [ ] Fixed; e2e 3/3; Classic and restart unchanged
+- [x] Commit that broke each check found (bisect on exports): `802e1b0` (T-245), all of them
+- [x] Fixed; e2e 3/3; Classic and restart unchanged (validator re-run pending)
 
 ## Notes / evidence
 
@@ -31,3 +31,34 @@ change of the night (T-231 cloud scroll, T-261 emitter box, T-264 interiors).
 ## Questions
 
 ## Attempt log
+
+### Attempt 1 (re-analyst, 2026-11-12)
+
+- **Reproduced** on HEAD `16eeddc` (`bun run e2e/run.ts --mode inspector`: the determinism and restore checks fail; the
+  interpolation check is flaky, it failed on 236de54 and in one full run and passed alone). Two causes, one commit.
+- **Bisect** (exports under `work/t-274/<sha>/`, the app tree at each commit against the live packages; inspector group, and
+  `--only dev:match` for the loop). `e5b160c` PASS, `78343af` PASS, `1096b6a` PASS (loop: 86 ticks / 2783 ms fed),
+  `802e1b0` FAIL (inspector; loop 47 ticks / 1533 ms), then FAIL on `d27de0c`, `6a373eb`, `236de54`, HEAD. So the breaking
+  commit is `802e1b0` (t-245 sky bans blend on encoded 8-bit values) for the readback checks and the loop check. T-112
+  (`9e1291e`) is not a cause: HEAD with `createLod` forced off still failed the inspector checks (and LOD cut the triangle
+  count 139081 to 28609).
+- **Cause 1, readback (inspector determinism, restore, interpolation):** the ban material samples the box along the fragment's
+  ray with the face chosen per fragment (`rayFace`). A pixel quad that straddles a box edge has implicit derivatives that jump
+  between two faces' uv mappings, so the mip level at those pixels was not stable. A diagnostic edit of the e2e check on a
+  HEAD export (two `capture(1)` frames compared) showed 8 pixels in column x = 545 (y 212..239, max 16 per channel) differing;
+  with `.level(0)` they were 0. The sky faces have 9 mip levels (`work/converted/data/skies/sky_01.ktx2`), so `.level(0)`
+  would change non-seam pixels; the fix gives the ban samples exact gradients instead (`slope`, `texture.grad`).
+  `skyBans.encodedBlend` off made the check pass too (the uniform mix then ignores the sample).
+- **Cause 2, loop:** the shared `skyTexel` ran the box fetches for fragments the clip then discarded, and the view-ray
+  expressions (`direction`, `sideAxis`, `coords`) were plain nodes inlined at every use. Replacing the box with a constant
+  colour on the 802e1b0 export took the 4 s window from 9 frames to 15, so the box shader was the cost (the bans alone: 9 to 10).
+  The match page renders on SwiftShader (CPU), so shader work shows directly in the frame time.
+- **Fix** (`apps/game/src/renderer/sky.ts` only): `direction`, `sideAxis` and `coords` are variables (`toVar`); the box discards
+  clipped fragments (`drawnFace`) before any fetch, as before 802e1b0; the ban path samples through `makeSkyTexel(true)`: exact
+  gradients, one fetch per fragment via an `If`/`ElseIf` chain, the alpha-0 discard first. The box path keeps implicit
+  derivatives, so its pixels are unchanged. No oracle, golden or tolerance was edited.
+- **Results:** `bun run e2e/run.ts` x3 exit 0 (`work/t-274/final-{1,2,3}.log`; the loop check 71 ticks from 2283 ms fed in about
+  4035 ms, 12 alphas, each run; the threshold is 2018 ms, so the margin is 13%); Classic 10/10 (`work/t-274/classic.log`);
+  restart `--strict` 1/1 PASS (`restart.log`); completion line green (`completion.log`, 1100 game tests).
+- **Not measured / open:** the loop margin is 13%; 1096b6a gave 2783 ms, so about 480 ms of the 4 s window is still lost to
+  other commits of the night (the box fetches are the remaining cost; a smaller loop window cost is a later optimisation).

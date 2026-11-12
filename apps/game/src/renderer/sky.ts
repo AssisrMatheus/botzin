@@ -9,6 +9,8 @@ import {
   bool,
   cameraProjectionMatrixInverse,
   cameraWorldMatrix,
+  dFdx,
+  dFdy,
   Discard,
   float,
   Fn,
@@ -150,8 +152,14 @@ export const createSky = ({
   // same ray, because the box and the bans are both centred on the camera (T-245).
   const coord = vec2(screenUV.x.mul(2).sub(1), screenUV.y.mul(-2).add(1));
   const view = cameraProjectionMatrixInverse.mul(vec4(coord, 1, 1));
-  const direction = cameraWorldMatrix.mul(vec4(view.xyz, 0)).xyz;
-  const sideAxis = direction.x.abs().max(direction.z.abs());
+  // Variables, so the matrix products run once per fragment: as plain expressions every use below would repeat them.
+  const direction = cameraWorldMatrix
+    .mul(vec4(view.xyz, 0))
+    .xyz.toVar('skyDirection');
+  const sideAxis = direction.x
+    .abs()
+    .max(direction.z.abs())
+    .toVar('skySideAxis');
   // The same ray in Torque axes (x, y forward, z up), which the cloud layers' points use.
   const torqueDirection = vec3(direction.x, direction.z.negate(), direction.y);
 
@@ -193,90 +201,193 @@ export const createSky = ({
    * or the bottom without `renderBottomTexture`), so the viewport still holds the clear colour. `gate` lets a caller skip the
    * cloud cast for fragments it will discard.
    */
-  const skyTexel = Fn(([faceIndex, gate]: [Node<'float'>, Node<'bool'>]) => {
-    const isTop = faceIndex.greaterThan(3.5);
-    const axis = isTop.select(direction.y.abs(), sideAxis);
-    const uDir = faceIndex
-      .lessThan(0.5)
-      .select(
-        direction.x,
-        faceIndex
-          .lessThan(1.5)
-          .select(
-            direction.z.negate(),
-            faceIndex
-              .lessThan(2.5)
-              .select(
-                direction.x.negate(),
-                faceIndex.lessThan(3.5).select(direction.z, direction.x)
-              )
-          )
-      );
-    // The top runs `v` along scene z, the bottom against it (`P[5], P[6], P[7], P[8]` take texture (0, 0), (1, 0), (1, 1), (0, 1)).
-    const vDir = isTop.select(
-      faceIndex.greaterThan(4.5).select(direction.z.negate(), direction.z),
-      direction.y.negate()
-    );
-    const lo = 0.5 / textureSize;
-    const hi = 1 - lo;
-    const vBottom = (2 * half) / Math.floor(2 * half);
-    const vMax = isTop.select(hi, vBottom);
-    const coords = vec2(
-      uDir
-        .div(axis)
-        .mul(0.5)
-        .add(0.5)
-        .mul(hi - lo)
-        .add(lo),
-      vDir.div(axis).mul(0.5).add(0.5).mul(vMax.sub(lo)).add(lo)
-    );
-
-    /** Samples one face at its camera-ray intersection. */
-    const sample = (index: number) =>
-      textureNode((index === 5 ? bottom : faces[index]) ?? first, coords);
-    const upper = faceIndex
-      .lessThan(3.5)
-      .select(sample(3), faceIndex.lessThan(4.5).select(sample(4), sample(5)));
-    const picked = faceIndex
-      .lessThan(0.5)
-      .select(
-        sample(0),
-        faceIndex
-          .lessThan(1.5)
-          .select(sample(1), faceIndex.lessThan(2.5).select(sample(2), upper))
-      );
-    // Sides: clipped at the lower ban unless `noRenderBans` (`bin:0x60c6a0`: `sgUtil_clipToPlane` only while `Sky+0xecc`
-    // is 0); the top always; the bottom only with its texture.
-    const sideDrawn = noRenderBans ? bool(true) : cloudKeep;
-    const drawn = faceIndex
+  /**
+   * Whether the original draws a ray's face: sides are clipped at the lower ban unless `noRenderBans` (`bin:0x60c6a0`:
+   * `sgUtil_clipToPlane` only while `Sky+0xecc` is 0); the top always; the bottom only with its texture. Cheap, so the box
+   * discards before it fetches any texel (the fragments below the lower ban are most of a frame).
+   */
+  const drawnFace = (faceIndex: Node<'float'>) =>
+    faceIndex
       .greaterThan(3.5)
       .select(
         faceIndex.lessThan(4.5).or(bool(bottom !== undefined)),
-        sideDrawn
+        noRenderBans ? bool(true) : cloudKeep
       );
-    const boxed = picked.rgb;
-    const clouded = cloudLayers.reduce(
-      (destination, layer) =>
-        layer.composite(
-          destination,
-          torqueDirection,
-          cloudKeep,
-          gate,
-          cloudEncoded
-        ),
-      boxed
-    );
 
-    return vec4(clouded, drawn.select(float(1), float(0)));
-  });
+  /**
+   * The sky texel function along the fragment's ray. `analytic` samples with exact gradients (the bans, whose face is picked
+   * per fragment); otherwise the implicit derivatives (the box, one face per primitive).
+   */
+  const makeSkyTexel = (analytic: boolean) =>
+    Fn(([faceIndex, gate]: [Node<'float'>, Node<'bool'>]) => {
+      const isTop = faceIndex.greaterThan(3.5);
+      const axis = isTop.select(direction.y.abs(), sideAxis);
+      const uDir = faceIndex
+        .lessThan(0.5)
+        .select(
+          direction.x,
+          faceIndex
+            .lessThan(1.5)
+            .select(
+              direction.z.negate(),
+              faceIndex
+                .lessThan(2.5)
+                .select(
+                  direction.x.negate(),
+                  faceIndex.lessThan(3.5).select(direction.z, direction.x)
+                )
+            )
+        );
+      // The top runs `v` along scene z, the bottom against it (`P[5], P[6], P[7], P[8]` take texture (0, 0), (1, 0), (1, 1), (0, 1)).
+      const vDir = isTop.select(
+        faceIndex.greaterThan(4.5).select(direction.z.negate(), direction.z),
+        direction.y.negate()
+      );
+      const lo = 0.5 / textureSize;
+      const hi = 1 - lo;
+      const vBottom = (2 * half) / Math.floor(2 * half);
+      const vMax = isTop.select(hi, vBottom);
+      const coords = vec2(
+        uDir
+          .div(axis)
+          .mul(0.5)
+          .add(0.5)
+          .mul(hi - lo)
+          .add(lo),
+        vDir.div(axis).mul(0.5).add(0.5).mul(vMax.sub(lo)).add(lo)
+      ).toVar('skyCoords');
+
+      // The ban path picks the face per fragment (`rayFace`), so a pixel quad can straddle a box edge, where the implicit
+      // derivatives of `coords` jump between two faces' mappings and the mip level (and so the pixel) is not stable from
+      // frame to frame (T-274: eight pixels of one column differed between two identical captures). The gradients below are
+      // the exact derivatives of this face's mapping along the ray, which is smooth across the quad, so the level is the one
+      // the box draw (one face per fragment, implicit derivatives) selects.
+      /** The change of the mapping's `(u, v)` along one screen axis, for the ray direction's change `d` along it. */
+      const slope = (d: Node<'vec3'>) => {
+        const uChange = faceIndex
+          .lessThan(0.5)
+          .select(
+            d.x,
+            faceIndex
+              .lessThan(1.5)
+              .select(
+                d.z.negate(),
+                faceIndex
+                  .lessThan(2.5)
+                  .select(
+                    d.x.negate(),
+                    faceIndex.lessThan(3.5).select(d.z, d.x)
+                  )
+              )
+          );
+        const vChange = isTop.select(
+          faceIndex.greaterThan(4.5).select(d.z.negate(), d.z),
+          d.y.negate()
+        );
+        const sideComponent = faceIndex
+          .lessThan(0.5)
+          .or(faceIndex.greaterThan(1.5).and(faceIndex.lessThan(2.5)))
+          .select(direction.z.sign().mul(d.z), direction.x.sign().mul(d.x));
+        const axisChange = isTop.select(
+          direction.y.sign().mul(d.y),
+          sideComponent
+        );
+        const squared = axis.mul(axis);
+
+        return vec2(
+          uChange
+            .mul(axis)
+            .sub(uDir.mul(axisChange))
+            .div(squared)
+            .mul(0.5 * (hi - lo)),
+          vChange
+            .mul(axis)
+            .sub(vDir.mul(axisChange))
+            .div(squared)
+            .mul(0.5)
+            .mul(vMax.sub(lo))
+        );
+      };
+      const gradX = slope(dFdx(direction));
+      const gradY = slope(dFdy(direction));
+      /** Samples one face at its camera-ray intersection. */
+      const sample = (index: number) => {
+        const node = textureNode(
+          (index === 5 ? bottom : faces[index]) ?? first,
+          coords
+        );
+
+        return analytic ? node.grad(gradX, gradY) : node;
+      };
+      const picked = vec4(0, 0, 0, 1).toVar();
+
+      if (analytic) {
+        // Explicit gradients need no quad neighbours, so one fetch per fragment: the selects below fetch all six faces.
+        /** Assigns one face's texel. */
+        const take = (index: number) => () => {
+          picked.assign(sample(index));
+        };
+
+        If(faceIndex.lessThan(0.5), take(0))
+          .ElseIf(faceIndex.lessThan(1.5), take(1))
+          .ElseIf(faceIndex.lessThan(2.5), take(2))
+          .ElseIf(faceIndex.lessThan(3.5), take(3))
+          .ElseIf(faceIndex.lessThan(4.5), take(4))
+          .Else(take(5));
+      } else {
+        picked.assign(
+          faceIndex
+            .lessThan(0.5)
+            .select(
+              sample(0),
+              faceIndex
+                .lessThan(1.5)
+                .select(
+                  sample(1),
+                  faceIndex
+                    .lessThan(2.5)
+                    .select(
+                      sample(2),
+                      faceIndex
+                        .lessThan(3.5)
+                        .select(
+                          sample(3),
+                          faceIndex.lessThan(4.5).select(sample(4), sample(5))
+                        )
+                    )
+                )
+            )
+        );
+      }
+      const drawn = drawnFace(faceIndex);
+      const boxed = picked.rgb;
+      const clouded = cloudLayers.reduce(
+        (destination, layer) =>
+          layer.composite(
+            destination,
+            torqueDirection,
+            cloudKeep,
+            gate,
+            cloudEncoded
+          ),
+        boxed
+      );
+
+      return vec4(clouded, drawn.select(float(1), float(0)));
+    });
+  /** The box draws one face per fragment, so its implicit derivatives are exact. */
+  const skyTexel = makeSkyTexel(false);
+  /** The bans pick the face per fragment (`rayFace`): analytic gradients, stable across box edges. */
+  const banSkyTexel = makeSkyTexel(true);
 
   // One draw for five faces.
   boxMaterial.colorNode = Fn(() => {
-    const texel = skyTexel(face, bool(true));
-
-    If(texel.a.lessThan(0.5), () => {
+    // Clipped fragments leave before any fetch, as the stock draw's clip plane does (T-274: the fetches first cost a third of the frame).
+    If(drawnFace(face).not(), () => {
       Discard();
     });
+
+    const texel = skyTexel(face, bool(true));
 
     return vec4(texel.rgb, 1);
   })();
@@ -326,7 +437,11 @@ export const createSky = ({
   // T-231: a ban fragment of alpha 0 leaves the destination as it is (`dst * 1 + fog * 0`), so it is discarded and the cloud
   // cast runs only where a ban shows (the top fan and the upper strip are alpha 0 on a clear camera).
   banMaterial.colorNode = Fn(() => {
-    const banTexel = skyTexel(rayFace, banAlpha.greaterThan(0));
+    If(banAlpha.lessThanEqual(0), () => {
+      Discard();
+    });
+
+    const banTexel = banSkyTexel(rayFace, banAlpha.greaterThan(0));
     const backdrop = mix(color, banTexel.rgb, banTexel.a);
     const encodedColor = sRGBTransferEOTF(
       mix(
@@ -335,10 +450,6 @@ export const createSky = ({
         banAlpha
       )
     ) as Node<'vec3'>;
-
-    If(banAlpha.lessThanEqual(0), () => {
-      Discard();
-    });
 
     return vec4(
       mix(color, encodedColor, encodedBlend),
