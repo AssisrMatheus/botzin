@@ -25,3 +25,8 @@ sometimes not applied yet when row 3's `final` frame is read.
 ## Questions
 
 ## Attempt log
+
+- T-242 validator (2026-11-11): `rootScale` reads 0 whenever the body thread is scrubbed by the sim's body sequence
+  (`bot-animator.ts:174`, `:459`); row 3 failed in 3 of 4 Classic runs on HEAD `1cf61f8`-era trees under load with four
+  agents, while the T-242 worker's three runs (before `fc56fd1`) passed. First step: run row 3 on the commit before
+  `fc56fd1` and on HEAD under the same load, to tell a regression from load; then fix the capture (or the cause).

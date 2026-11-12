@@ -33,6 +33,7 @@ a full match. Parent: [T-223](T-223-all-missions.md); inventory: [`research/all-
 - [ ] Lightmap byte-exact (T-229)
 - [ ] Environment unit tests re-read the `.mis`
 - [ ] Frame by the cell rule, owner-approved, including the fog-volume check (T-204 carry; after T-244)
+- T-225 validator (2026-11-11): `?map=` does not start yet: a sky texture is missing from the KTX2 manifest (`work/t-225-val/restart-swamp.log`, `diag.log`).
 
 ## Questions
 
