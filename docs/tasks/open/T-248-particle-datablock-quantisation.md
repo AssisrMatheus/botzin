@@ -25,6 +25,8 @@ ones; colours differ by up to 5.5%.
 ## Notes / evidence
 
 - T-225 validation entry (`tasks/done/T-225-particle-emitter-nodes.md`), `work/t-225-val/quant.log`.
+- T-266 launch (2026-11-12, `work/t-229/provenance.md` "T-266"): the original's client holds swampSmoke grey 0.496 and
+  alpha keys 0.0866, 0.0709 (7-bit quantised) where the port uses 0.5, 0.1, 0.08 - measured values for this task's test.
 
 ## Questions
 
