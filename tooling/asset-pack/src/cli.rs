@@ -19,7 +19,7 @@ use botzin_log::{Value, logger};
 const HELP: &str = "\
 # asset-pack: the MVP asset pack (T-060)
 
-synopsis: asset-pack [build|list|encoders|lighting|sounds|hud] [--root <repo>] [--out <path>] [--lang <dir>] [--input <file>] [--ktx <path>] [--mission <stem>]...
+synopsis: asset-pack [build|list|encoders|lighting|interior-lighting|sounds|hud] [--root <repo>] [--out <path>] [--lang <dir>] [--input <file>] [--ktx <path>] [--mission <stem>]...
 
 - build           (default) resolve every asset the MVP names, convert what the renderer cannot load, check each
                   output, print the table and one PASS or FAIL line
@@ -32,6 +32,13 @@ synopsis: asset-pack [build|list|encoders|lighting|sounds|hud] [--root <repo>] [
                   the install's lang/en-us folder) before work/assets
 - lighting        decode a mission-lighting cache's 5-bit terrain PNG (mission chunk, terrain chunk, then any
                   interior chunks, skipped by size and not decoded; other layouts are refused); requires --input and --out
+- interior-lighting  rebuild each placed interior's lightmaps from the interior chunks of a mission-lighting cache
+                  (base page + stored diff, the original's `bin:0x5d6c10`; T-270): requires --input <cache.ml>,
+                  --mission <stem> (the output name), --out <dir> and one --dif <file> per interior chunk, in the
+                  mission's `InteriorInstance` order; writes <dir>/<stem>_interior<k>_lm.webp, the pages of detail
+                  level 0 stacked as `botzin_dif::atlas_layout` places them (lossless); refuses a CRC, size or count
+                  mismatch
+- --dif <file>    a `.dif` copy under work/ for `interior-lighting` (repeatable)
 - --root <repo>   repository root (default: found from the current directory)
 - --lang <dir>    copy of the install's lang/en-us folder (default: work/lang/en-us)
 - --out <dir>     output root (default: work/converted); refused outside work/
@@ -66,6 +73,8 @@ enum Request {
         input: Option<PathBuf>,
         /// Extra missions to resolve, by file stem.
         missions: Vec<String>,
+        /// The interiors of `interior-lighting`, in chunk order.
+        difs: Vec<PathBuf>,
     },
 }
 
@@ -74,6 +83,7 @@ fn parse_args(args: impl Iterator<Item = String>) -> Result<Request, String> {
     let (mut command, mut root, mut out, mut lang, mut ktx, mut input) =
         (None, None, None, None, None, None);
     let mut missions = Vec::new();
+    let mut difs = Vec::new();
     let mut args = args;
     while let Some(arg) = args.next() {
         match arg.as_str() {
@@ -82,6 +92,7 @@ fn parse_args(args: impl Iterator<Item = String>) -> Result<Request, String> {
             "--out" => out = Some(args.next().ok_or("--out needs a directory")?.into()),
             "--lang" => lang = Some(args.next().ok_or("--lang needs a directory")?.into()),
             "--ktx" => ktx = Some(args.next().ok_or("--ktx needs an executable path")?.into()),
+            "--dif" => difs.push(args.next().ok_or("--dif needs a file")?.into()),
             "--input" => input = Some(args.next().ok_or("--input needs a file")?.into()),
             "--mission" => {
                 let stem = args.next().ok_or("--mission needs a mission file stem")?;
@@ -92,7 +103,9 @@ fn parse_args(args: impl Iterator<Item = String>) -> Result<Request, String> {
                 }
                 missions.push(stem);
             }
-            "build" | "list" | "encoders" | "lighting" | "sounds" | "hud" if command.is_none() => {
+            "build" | "list" | "encoders" | "lighting" | "interior-lighting" | "sounds" | "hud"
+                if command.is_none() =>
+            {
                 command = Some(arg);
             }
             other => return Err(format!("unknown argument: {other}")),
@@ -106,6 +119,7 @@ fn parse_args(args: impl Iterator<Item = String>) -> Result<Request, String> {
         ktx,
         input,
         missions,
+        difs,
     })
 }
 
@@ -120,7 +134,7 @@ fn find_repo_root(start: &Path) -> Option<PathBuf> {
 /// Runs the tool and returns its exit code, or an I/O error from writing the report.
 fn run() -> io::Result<ExitCode> {
     let mut out = io::stdout().lock();
-    let (command, root, output, lang, ktx, input, missions) =
+    let (command, root, output, lang, ktx, input, missions, difs) =
         match parse_args(std::env::args().skip(1)) {
             Ok(Request::Help) => {
                 write!(out, "{HELP}")?;
@@ -134,7 +148,8 @@ fn run() -> io::Result<ExitCode> {
                 ktx,
                 input,
                 missions,
-            }) => (command, root, out, lang, ktx, input, missions),
+                difs,
+            }) => (command, root, out, lang, ktx, input, missions, difs),
             Err(message) => {
                 logger::error("asset-pack", "bad arguments", &[message.as_str().into()]);
                 writeln!(io::stderr().lock(), "{message}\n\n{HELP}")?;
@@ -148,16 +163,12 @@ fn run() -> io::Result<ExitCode> {
     );
     if command == "lighting" {
         let result = lighting(&root, input.as_deref(), output.as_deref());
-        return match result {
-            Ok(message) => {
-                writeln!(out, "# asset-pack lighting\n\n{message}\n\nPASS lighting")?;
-                Ok(ExitCode::SUCCESS)
-            }
-            Err(message) => {
-                writeln!(out, "# asset-pack lighting\n\nFAIL lighting: {message}")?;
-                Ok(ExitCode::from(1))
-            }
-        };
+        return report_command(&mut out, "lighting", result);
+    }
+    if command == "interior-lighting" {
+        let stem = missions.first().map(String::as_str);
+        let result = interior_lighting(&root, input.as_deref(), output.as_deref(), stem, &difs);
+        return report_command(&mut out, "interior-lighting", result);
     }
     let layout = match Layout::new(&root, output.map(|path| cwd.join(path)).as_deref()) {
         Ok(mut layout) => {
@@ -219,6 +230,107 @@ fn run() -> io::Result<ExitCode> {
         return encoders(&mut out, &layout, &resolved, &ktx);
     }
     build(&mut out, &layout, &resolved, &ktx)
+}
+
+/// Prints one command's result as a report ending in `PASS <name>` or `FAIL <name>: <message>`.
+fn report_command(
+    out: &mut impl Write,
+    name: &str,
+    result: Result<String, String>,
+) -> io::Result<ExitCode> {
+    match result {
+        Ok(message) => {
+            writeln!(out, "# asset-pack {name}\n\n{message}\n\nPASS {name}")?;
+            Ok(ExitCode::SUCCESS)
+        }
+        Err(message) => {
+            writeln!(out, "# asset-pack {name}\n\nFAIL {name}: {message}")?;
+            Ok(ExitCode::from(1))
+        }
+    }
+}
+
+/// Rebuilds each interior's lightmap atlas from the cache's interior chunks (T-270) and writes one lossless WebP each.
+fn interior_lighting(
+    root: &Path,
+    input: Option<&Path>,
+    output: Option<&Path>,
+    stem: Option<&str>,
+    difs: &[PathBuf],
+) -> Result<String, String> {
+    let input = input.ok_or("interior-lighting requires --input")?;
+    let output = output.ok_or("interior-lighting requires --out")?;
+    let stem = stem.ok_or("interior-lighting requires --mission <stem>")?;
+    let work = root
+        .join("work")
+        .canonicalize()
+        .map_err(|error| error.to_string())?;
+    std::fs::create_dir_all(output).map_err(|error| error.to_string())?;
+    let output = output.canonicalize().map_err(|error| error.to_string())?;
+    if !output.starts_with(&work) {
+        return Err("output must be under work/".into());
+    }
+    let input = input.canonicalize().map_err(|error| error.to_string())?;
+    if !input.starts_with(&work) {
+        return Err("input must be a copy under work/".into());
+    }
+    let cache = std::fs::read(&input).map_err(|error| error.to_string())?;
+    let chunks = asset_pack::interior_lighting::interior_chunks(&cache)?;
+    if chunks.len() != difs.len() {
+        return Err(format!(
+            "the cache has {} interior chunks, {} --dif given",
+            chunks.len(),
+            difs.len()
+        ));
+    }
+    let mut report = Vec::new();
+    for (index, (chunk, dif)) in chunks.iter().zip(difs).enumerate() {
+        let dif = dif
+            .canonicalize()
+            .map_err(|error| format!("{}: {error}", dif.display()))?;
+        if !dif.starts_with(&work) {
+            return Err("a --dif must be a copy under work/".into());
+        }
+        let bytes = std::fs::read(&dif).map_err(|error| error.to_string())?;
+        let crc = asset_pack::interior_lighting::torque_crc(&bytes);
+        if crc != chunk.crc {
+            return Err(format!(
+                "interior {index}: {} has CRC {crc:#x}, the chunk {:#x}",
+                dif.display(),
+                chunk.crc
+            ));
+        }
+        let resource = botzin_dif::InteriorResource::parse(&bytes)
+            .map_err(|error| format!("{}: {error}", dif.display()))?;
+        let base: Vec<Vec<Vec<u8>>> = resource
+            .detail_levels
+            .iter()
+            .map(|level| level.lightmaps.clone())
+            .collect();
+        let pages = asset_pack::interior_lighting::instance_pages(chunk, &base)
+            .map_err(|error| format!("interior {index}: {error}"))?;
+        let atlas = asset_pack::interior_lighting::stack_pages(&pages)?;
+        let path = output.join(format!("{stem}_interior{index}_lm.webp"));
+        atlas
+            .save_with_format(&path, image::ImageFormat::WebP)
+            .map_err(|error| error.to_string())?;
+        let check = image::open(&path)
+            .map_err(|error| error.to_string())?
+            .into_rgb8();
+        if check != atlas {
+            return Err(format!("{} does not read back identical", path.display()));
+        }
+        report.push(format!(
+            "- interior {index}: {} -> {} ({}x{}, {} pages, {} lit)",
+            dif.display(),
+            path.display(),
+            atlas.width(),
+            atlas.height(),
+            pages.len(),
+            chunk.detail_counts.first().copied().unwrap_or(0)
+        ));
+    }
+    Ok(report.join("\n"))
 }
 
 /// Decode the cache to a PNG under work; the pixels remain raw five-bit lumels.

@@ -423,7 +423,7 @@ Example: `pnpm --filter @botzin/content-import start check`
 
 ### asset-pack
 
-`pnpm --filter @botzin/asset-pack start [build|list|encoders|sounds|hud] [--root <repo>] [--out <dir>] [--lang <dir>] [--ktx <path>] [--mission <stem>]...`
+`pnpm --filter @botzin/asset-pack start [build|list|encoders|lighting|interior-lighting|sounds|hud] [--root <repo>] [--out <dir>] [--lang <dir>] [--ktx <path>] [--mission <stem>]...`
 
 `pnpm --filter @botzin/asset-pack start lighting --input <cache.ml> --out <work/output.webp>` decodes a
 version 16 cache (one mission chunk, one terrain chunk whose PNG is ended by its `IEND`, then zero or more interior
@@ -432,6 +432,13 @@ evidence are in `docs/research/world-lighting.md`, "Interior layouts") into a 51
 The output is restricted to `work/` and is not a display-colour image. Other layouts (an unknown chunk type, a cut chunk, a chunk count that does not match, a byte after the last chunk) are refused. Checked byte-exact on every map's cache (T-229).
 The port's dev server serves `work/converted/data/terrains/<map>_light.webp` for each map (`world_1`, `iceland`, `Islands`: T-232, `--input`/`--out` as absolute paths because pnpm runs in the package directory).
 Use an `.rgb5551` output suffix to write the packed little-endian bitmap for comparison with an original memory dump.
+
+`pnpm --filter @botzin/asset-pack start interior-lighting --input <cache.ml> --mission <stem> --out <dir> --dif <file>...` (T-270)
+rebuilds each placed interior's lightmaps from the cache's interior chunks (type 1, in the mission's `InteriorInstance` order):
+one `--dif` (a copy under `work/`) per interior chunk, in chunk order; each chunk's CRC must match its `.dif`
+(CRC-32, initial `0xFFFFFFFF`, no final complement), and its page counts and sizes must match. Each instance's pages are
+`base + diff` per byte, wrapping at 8 bits (`bin:0x5d6c10`), written as one lossless WebP atlas per instance
+(`<stem>_interior<k>_lm.webp`). Rule and evidence: `docs/research/world-lighting.md`, "Interior lighting (T-270)".
 
 Roots: the mission `world_1` (every property of every object), the datablocks `Bot01Shape`, `SingleCannon`, `BoobyTrap`, `DoubleDamage`, `HealthPack`, and the client's `new AudioProfile(AudioClockEnding)` (the 2D clock warning, `gui/timeout.ogg`, T-142). It follows
 datablock names, parents and the functions of a datablock's namespaces, expands `~/`, `./` and `base/` paths the way the engine

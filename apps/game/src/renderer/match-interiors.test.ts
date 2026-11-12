@@ -3,12 +3,16 @@
 import { describe, expect, test } from 'bun:test';
 import {
   BoxGeometry,
+  DataTexture,
   Mesh,
   MeshBasicMaterial,
+  MeshStandardMaterial,
   Object3D,
   Quaternion,
   Vector3
 } from 'three/webgpu';
+
+import type { SceneLighting } from './scene-lighting.ts';
 
 import {
   createMatchInteriors,
@@ -110,5 +114,43 @@ describe('createMatchInteriors', () => {
 
   test('reports a file with no model', () => {
     expect(createMatchInteriors([entry], new Map())).toBeInstanceOf(Error);
+  });
+
+  test('draws an instance with an atlas through its own lightmapped materials, and frees them and the atlas', () => {
+    const shared = new Object3D();
+    const standard = new MeshStandardMaterial();
+
+    shared.add(new Mesh(new BoxGeometry(1, 1, 1), standard));
+    const atlas = new DataTexture(new Uint8Array([51, 64, 51, 255]), 1, 1);
+    let freed = 0;
+    let materialsFreed = 0;
+
+    atlas.addEventListener('dispose', () => {
+      freed += 1;
+    });
+    // `lighting` is read only for an instance without an atlas.
+    const drawn = createMatchInteriors(
+      [entry, { ...entry, name: 'again' }],
+      new Map([[entry.interior, shared]]),
+      { atlases: [atlas, undefined], lighting: {} as SceneLighting }
+    );
+
+    if (drawn instanceof Error) throw drawn;
+    const meshes: Mesh[] = [];
+
+    drawn.group.traverse((node) => {
+      if (node instanceof Mesh) meshes.push(node as Mesh);
+    });
+    const lit = meshes[0]?.material as MeshStandardMaterial;
+
+    expect(lit).not.toBe(standard);
+    expect((lit as unknown as { lightmap: unknown }).lightmap).toBe(atlas);
+    expect(standard.map).toBeNull();
+    lit.addEventListener('dispose', () => {
+      materialsFreed += 1;
+    });
+    drawn.dispose();
+    expect(freed).toBe(1);
+    expect(materialsFreed).toBe(1);
   });
 });

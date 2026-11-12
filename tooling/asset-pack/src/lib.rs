@@ -15,6 +15,7 @@ pub mod encode;
 pub mod encode_ktx2;
 pub mod error;
 pub mod hud;
+pub mod interior_lighting;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod ktx_pack;
 pub mod lighting;

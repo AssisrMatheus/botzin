@@ -32,14 +32,14 @@ use std::io::Cursor;
 const SIDE: u32 = 512;
 
 /// Reads one little-endian word without trusting an input offset.
-fn word(bytes: &[u8], offset: usize) -> Option<u32> {
+pub(crate) fn word(bytes: &[u8], offset: usize) -> Option<u32> {
     let data: [u8; 4] = bytes.get(offset..offset.checked_add(4)?)?.try_into().ok()?;
     Some(u32::from_le_bytes(data))
 }
 
 /// The byte length of the PNG at the start of `png` (signature through the `IEND` chunk), or `None` if its chunk
 /// list is cut short.
-fn png_length(png: &[u8]) -> Option<usize> {
+pub(crate) fn png_length(png: &[u8]) -> Option<usize> {
     const SIGNATURE: &[u8] = b"\x89PNG\r\n\x1a\n";
     if png.get(..SIGNATURE.len())? != SIGNATURE {
         return None;

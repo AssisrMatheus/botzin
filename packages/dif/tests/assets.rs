@@ -71,8 +71,32 @@ fn all_seven_files_parse_to_the_last_byte() -> Check<()> {
         let level0 = resource.detail_levels.first().ok_or("no detail level")?;
         let mut polygons = 0;
         for level in &resource.detail_levels {
+            let atlas = level
+                .lightmap_atlas()?
+                .ok_or("a detail level without lightmap pages")?;
             for surface in 0..level.surfaces.len() {
                 let polygon = level.polygon(surface)?;
+                // T-270: every point's lightmap coordinate lies inside its surface's page, as stock
+                // `rebuildVertexColors` asserts (0.5 to size - 0.5 texels; here with a 0.01 texel tolerance).
+                let page = level
+                    .normal_lmap_indices
+                    .get(surface)
+                    .and_then(|p| atlas.pages.get(usize::from(*p)))
+                    .ok_or("page")?;
+                for point in &polygon.points {
+                    let [u, v] = level.lightmap_coordinate(&atlas, surface, *point)?;
+                    let texels =
+                        |value: u32| -> Check<f32> { Ok(f32::from(u16::try_from(value)?)) };
+                    let (x, y) = (u * texels(atlas.width)?, v * texels(atlas.height)?);
+                    let (left, top) = (texels(page.x)?, texels(page.y)?);
+                    let (right, bottom) =
+                        (texels(page.x + page.width)?, texels(page.y + page.height)?);
+                    let inside = x >= left + 0.49
+                        && x <= right - 0.49
+                        && y >= top + 0.49
+                        && y <= bottom - 0.49;
+                    ensure(inside, "a lightmap coordinate outside its page")?;
+                }
                 let count = level
                     .surfaces
                     .get(surface)

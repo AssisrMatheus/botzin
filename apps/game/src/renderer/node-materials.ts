@@ -71,4 +71,6 @@ export const convertNodeMaterials = (
           : material;
     }
   });
+
+  return [...converted.values()];
 };

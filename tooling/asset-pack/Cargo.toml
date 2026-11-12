@@ -19,6 +19,7 @@ test = false
 [dependencies]
 botzin_log = { package = "botzin-log-rs", path = "../../packages/log-rs" }
 botzin_terrain = { package = "botzin-terrain", path = "../../packages/terrain" }
+botzin-dif = { path = "../../packages/dif" }
 image = { version = "0.25", default-features = false, features = ["png", "jpeg", "gif", "bmp", "webp"] }
 lewton = "0.10"
 ogg = "0.8"

@@ -55,6 +55,8 @@ struct Batch {
     normals: Vec<[f32; 3]>,
     /// Texture coordinates.
     uvs: Vec<[f32; 2]>,
+    /// Lightmap atlas coordinates (T-270), empty when the detail level has no lightmap page.
+    lightmap_uvs: Vec<[f32; 2]>,
     /// Source surface index per vertex, as `f32`.
     surface: Vec<f32>,
     /// Triangle indices.
@@ -139,6 +141,7 @@ fn build_batches(level: &Interior) -> Result<(BTreeMap<usize, Batch>, usize, usi
     let mut batches: BTreeMap<usize, Batch> = BTreeMap::new();
     let mut degenerate = 0;
     let mut exceptions = 0;
+    let atlas = level.lightmap_atlas()?;
     for surface in 0..level.surfaces.len() {
         let polygon = level.polygon(surface)?;
         if polygon.points.len() < 3 {
@@ -166,6 +169,11 @@ fn build_batches(level: &Interior) -> Result<(BTreeMap<usize, Batch>, usize, usi
             batch.positions.push(to_y_up(p));
             batch.normals.push(normal);
             batch.uvs.push(level.texture_coordinate(surface, point)?);
+            if let Some(atlas) = &atlas {
+                batch
+                    .lightmap_uvs
+                    .push(level.lightmap_coordinate(atlas, surface, point)?);
+            }
             #[expect(
                 clippy::cast_precision_loss,
                 reason = "surface indices stay below 2^24 (checked by the tests)"
@@ -284,6 +292,17 @@ pub fn convert(
             "VEC2",
             None,
         )?;
+        let lightmap_uv = if batch.lightmap_uvs.is_empty() {
+            None
+        } else {
+            Some(add(
+                &mut |b| push_f32s(b, batch.lightmap_uvs.iter().flatten().copied()),
+                34962,
+                5126,
+                "VEC2",
+                None,
+            )?)
+        };
         let surface = add(
             &mut |b| push_f32s(b, batch.surface.iter().copied()),
             34962,
@@ -301,8 +320,12 @@ pub fn convert(
         }));
         let indices = accessors.len() - 1;
         triangles += batch.indices.len() / 3;
+        let mut attributes = json!({ "POSITION": position, "NORMAL": normal, "TEXCOORD_0": uv, "_SURFACE": surface });
+        if let (Some(index), Some(map)) = (lightmap_uv, attributes.as_object_mut()) {
+            let _previous = map.insert("TEXCOORD_1".to_owned(), json!(index));
+        }
         primitives.push(json!({
-            "attributes": { "POSITION": position, "NORMAL": normal, "TEXCOORD_0": uv, "_SURFACE": surface },
+            "attributes": attributes,
             "indices": indices,
             "material": materials.len() - 1,
             "mode": 4,
@@ -310,6 +333,11 @@ pub fn convert(
     }
 
     let surfaces = level.surfaces.len();
+    // T-270: `TEXCOORD_1` is the lightmap atlas coordinate; the atlas itself is per instance (`.ml` cache).
+    let lightmap_extra = level.lightmap_atlas()?.map_or_else(
+        || json!("none"),
+        |atlas| json!({ "atlas": [atlas.width, atlas.height], "pages": atlas.pages.len() }),
+    );
     let mut root = json!({
         "asset": { "version": "2.0", "generator": "botzin dif-to-gltf (T-012)" },
         "scene": 0,
@@ -324,7 +352,7 @@ pub fn convert(
                 "minPixels": level.min_pixels,
                 "surfaces": surfaces,
                 "degenerateSurfaces": degenerate,
-                "lightmaps": "deferred (see docs/research/asset-formats.md, DIF)",
+                "lightmaps": lightmap_extra,
             } },
         }],
         "materials": materials,

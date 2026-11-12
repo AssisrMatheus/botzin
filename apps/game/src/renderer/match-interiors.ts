@@ -3,16 +3,29 @@
 // `TSStatic`'s: an interior is a `SceneObject` placed by position, rotation and scale (`InteriorInstance::onAdd` takes the
 // transform and scale the mission writes, `bin:0x58be60`; the simulation collides with the same placement, T-228).
 //
-// Not done here, on purpose: the interior's own light. The original lights an interior from the lightmaps the `.ml` file
-// holds (`lighting.rs` skips those chunks, T-264 notes). Each material draws with the shape lighting of the scene's sun and
-// ambient (`convertNodeMaterials`, kind `static`), and fogs per fragment like the terrain, not per object.
+// The interior's light (T-270): the original lights an interior from the lightmaps its `.ml` cache holds, one set per placed
+// instance (`interior-materials.ts`, `docs/research/world-lighting.md`). An instance with an atlas
+// (`/__dev/textures/<map>_interior<k>_lm.webp`, `asset-pack interior-lighting`; `k` is the mission's `InteriorInstance`
+// order) draws base times lightmap; one without draws with the shape lighting of the scene's sun and ambient
+// (`convertNodeMaterials`, kind `static`, the T-264 look). Either way it fogs per fragment like the terrain, not per object.
 import type { KTX2Loader } from 'three/addons/loaders/KTX2Loader.js';
 
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
-import { Group, type Object3D, Quaternion, Vector3 } from 'three/webgpu';
+import {
+  Group,
+  type Material,
+  type Object3D,
+  Quaternion,
+  type Texture,
+  Vector3
+} from 'three/webgpu';
 
 import type { SceneLighting } from './scene-lighting.ts';
 
+import {
+  convertLightmappedMaterials,
+  loadLightmapAtlas
+} from './interior-materials.ts';
 import { disposeShapeResources } from './match-model.ts';
 import { placeStatic } from './match-statics.ts';
 import { convertNodeMaterials } from './node-materials.ts';
@@ -123,16 +136,23 @@ export const readInteriorEntries = (content: unknown, mapId: string) => {
  */
 export const createMatchInteriors = (
   entries: readonly InteriorEntry[],
-  models: ReadonlyMap<string, Object3D>
+  models: ReadonlyMap<string, Object3D>,
+  light?: {
+    /** One lightmap atlas per entry, in entry order; `undefined` for an instance the pack holds none for. */
+    readonly atlases: readonly (Texture | undefined)[];
+    readonly lighting: SceneLighting;
+  }
 ) => {
   const group = new Group();
 
   group.name = 'interiors';
 
   const holders: Group[] = [];
+  /** The materials made for the instances (the model's own are shared and freed with it). */
+  const instanceMaterials: Material[] = [];
   const axis = new Vector3();
 
-  for (const entry of entries) {
+  for (const [index, entry] of entries.entries()) {
     const model = models.get(entry.interior);
 
     if (!model) {
@@ -157,6 +177,14 @@ export const createMatchInteriors = (
 
     const clone = model.clone();
 
+    const atlas = light?.atlases[index];
+
+    if (light && atlas) {
+      instanceMaterials.push(...convertLightmappedMaterials(clone, atlas));
+    } else if (light) {
+      instanceMaterials.push(...convertNodeMaterials(clone, light.lighting));
+    }
+
     clone.rotation.y = Math.PI;
     holder.add(clone);
     group.add(holder);
@@ -178,6 +206,16 @@ export const createMatchInteriors = (
     group.removeFromParent();
     group.clear();
     holders.length = 0;
+
+    for (const material of instanceMaterials) {
+      material.dispose();
+    }
+
+    instanceMaterials.length = 0;
+
+    for (const atlas of light?.atlases ?? []) {
+      atlas?.dispose();
+    }
 
     for (const model of models.values()) {
       disposeShapeResources(model);
@@ -206,9 +244,20 @@ export const loadMatchInteriors = async (
   for (const file of new Set(entries.map((entry) => entry.interior))) {
     const gltf = await loader.loadAsync(interiorModelUrl(file));
 
-    convertNodeMaterials(gltf.scene, lighting);
     models.set(file, gltf.scene);
   }
 
-  return createMatchInteriors(entries, models);
+  // One atlas per instance (T-270); the pack holds them for the maps whose `.ml` cache it decoded, and a missing file
+  // leaves that instance on the scene's sun and ambient. Never a placeholder texture.
+  const atlases: (Texture | undefined)[] = [];
+
+  for (const index of entries.keys()) {
+    atlases.push(
+      await loadLightmapAtlas(
+        `/__dev/textures/${mapId}_interior${String(index)}_lm.webp`
+      ).catch(() => undefined)
+    );
+  }
+
+  return createMatchInteriors(entries, models, { atlases, lighting });
 };

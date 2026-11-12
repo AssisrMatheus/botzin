@@ -8,6 +8,7 @@
 mod error;
 pub mod geometry;
 mod interior;
+mod lightmap;
 mod png;
 mod reader;
 mod resource;
@@ -21,6 +22,7 @@ pub use interior::{
     LightState, MirrorSubObject, NullSurface, Plane, Portal, Sphere, StateData, Surface, TexGen,
     VehicleCollision, WindingRun, Zone,
 };
+pub use lightmap::{Atlas, PageRect, atlas_layout, png_size};
 pub use png::take_png;
 pub use reader::Reader;
 pub use resource::{
