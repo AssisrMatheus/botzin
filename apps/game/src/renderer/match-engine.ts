@@ -103,6 +103,7 @@ import {
 } from './dev-assets.ts';
 import {
   applyDevCamera,
+  applyMatchFarPlane,
   applyMatchFov,
   DEV_CAMERA_MARKER,
   type DevCamera,
@@ -727,6 +728,9 @@ export const createMatchEngine = async ({
 
   // The original's 90 degrees horizontal at every aspect (T-131, ADR 0018 Decision 7 d).
   applyMatchFov(camera);
+  // The original's far plane is the sky's visible distance: `GameProcessCameraQuery` `bin:0x4840e0` stores [sky+0xe44]
+  // as farPlane at `0x484162`, 1000 without a sky (T-279).
+  applyMatchFarPlane(camera, mapEnvironment.sky.visibleDistance);
   const pipeline = createMatchPipeline({
     camera,
     lighting,

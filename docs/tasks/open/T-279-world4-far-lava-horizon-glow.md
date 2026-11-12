@@ -7,7 +7,7 @@
   y 300-450, up to +29 in G and B, x 700-800 up to -20) is found in the original's code and data (fog colour and ramp,
   the live volumes, bans, the lava texture at distance, the sun flare) and ported with a test, and those cells pass the
   cell rule with the wind-matched captures (`work/t-275/a2/`); other maps not worse; Classic 10/10.
-- **Attempts:** 1/3
+- **Attempts:** 2/3
 - **Depends on:** none
 
 ## Objective
@@ -18,7 +18,7 @@ measure before choosing.
 ## Done when
 
 - [x] Cause cited (far plane; the glow cells are random smoke)
-- [ ] Port and test
+- [x] Port and test (far plane wired, attempt 2)
 - [ ] Cells pass; others not worse
 
 ## Notes / evidence
@@ -40,3 +40,36 @@ measure before choosing.
 - **Change in the tree.** `apps/game/src/renderer/dev-camera.ts` (`matchFarPlane`, `applyMatchFarPlane`, `NO_SKY_FAR_PLANE`, cited) and a test in `dev-camera.test.ts` (the far plane value, 1000 without a sky, a point at 499 inside the clip volume and 501 outside); not yet called from the match engine. `packages/terrain/src/lod.rs` module comment corrected. Not ported: the terrain far-sphere clip (euclidean, `terrRender.cc:877-951`); it only removes the corner terrain the planar clip keeps.
 - **Cells (failing) with the unsettled port, HEAD export, original wind.** crater-rim 15 (13 settled), bridges-lava 47 (50 settled; the settle removed the lower puff, T-280). Classic: 9/10 with the hook in the working tree (row 1 fails, above); hook removed afterwards, so the tree is as before.
 - **Review.** `work/review-t279/` (starts, `READY`, manifest 200; stopped). Each item compares the tree as it is and the tree with the far plane against the original.
+
+### Attempt 2 (re-analyst, 2026-11-12): far plane wired into the match engine, Classic row 1 re-blessed (owner-approved)
+
+- `match-engine.ts`: import and call `applyMatchFarPlane(camera, mapEnvironment.sky.visibleDistance)` after `applyMatchFov(camera)`, cited to `GameProcessCameraQuery` `bin:0x4840e0` (`[sky+0xe44]` stored as farPlane at `0x484162`, 1000 without a sky). Typecheck, lint and `dev-camera.test.ts` (8 pass) clean.
+- Backup `work/t-091/golden-backup-2026-11-12d/`; row 1 re-blessed (SwiftShader, `work/t-279/e/bless.log`). Frames `work/t-279/e/{before,after}-{shot,tick0}.png`. tick0 moved 25 LSB (3525 px > 1 LSB, x 109-1140, y 342-588: terrain far field), as expected. shot moved 232 LSB max over 4488 px, not the expected 45: the far terrain is the same, but the grass tufts on the left ridge and the right slope are drawn at different positions (sprites at x 130-210 and 330-370, 750, 910, 1150). HYPOTHESIS: grass replicator placement depends on the camera (far or cull) so the far plane changes which tufts exist; not investigated.
+- Runs (key `8befc27-45fe11bc15fef4c4`, `work/runs/8befc27-45fe11bc15fef4c4/`): Classic 10/10 PASS (`classic.log`, `.result`). e2e `run.ts` FAIL on one check, `[dev] inspector: interpolation toggle` (`blendBack` hash differs from `withBlend`; `e2e.log`, `.result` exit 1). Re-run alone, `--mode inspector` PASS (`work/t-279/e/inspector.log`): looks like a flake under the two side-by-side jobs, not the far plane (HYPOTHESIS; same check passes with the far plane in the tree).
+- Not ticked: "Port and test" is ticked only for the wiring; cells still fail by smoke density (random, attempt 1).
+
+### Validation (re-architect, 2026-11-12): attempt 2 PASS (wiring, citation, re-bless); the tuft shift is T-236's, not the far plane
+
+- **Why the tufts moved (main question).** Not the far plane. The port's foliage reads no camera far: placement is seeded
+  Rust/WASM (`foliage-placement.ts`, seed `1376312289`), and `foliage.ts` fades by distance only (`ViewDistance` 50,
+  `FadeInRegion` 10), `frustumCulled = false`. Stock `fxFoliageReplicator.cc:1429` clips at
+  `min(state->getFarPlane(), ViewDistance + FadeInRegion)` = 60 for any sky distance >= 60, so the original's foliage does
+  not depend on the far plane either. The cause is `6a7bf26` (T-236, 11:40): the replicator's ray now meets water
+  (`foliage_ground.rs`, `foliage-wasm.ts` passes `waters`). world_1's `WaterBlock(River)` (`world_1.mis:865`, x -112..400,
+  y -592..-80, surface 43.2) covers most of the replicator ring (centre -41.9 -282.5, radius 150, `AllowOnWater` 0), so
+  canyon spots are refused and retried, the random sequence shifts and every later tuft moves. Timeline: the old golden
+  (`golden-backup-2026-11-12c` = `d`, written 04:56) and attempt 1's runs (11:16-11:17, `work/t-279/head2` has no water in
+  `foliage-wasm.ts`) predate `6a7bf26`; that is why attempt 1 saw 45 LSB and the bless 232. tick0 has no foliage in view and
+  moved only 25 LSB (no pixel over 40). Verdict: legitimate, the re-bless stands; it also absorbs T-236's world_1 foliage
+  change, which the orchestrator should tell the owner (the approval was for the far plane).
+- **Citation.** `work/t-279/botzin.asm`: `0x484146` loads `[ecx+0xe8]` (sky), `0x484150` `fld [eax+0xe44]`, else
+  `0x484158` `fld [0x722df4]` (= 1000.0f in `work/bin/botzin.patch.exe`), `0x484162` `fstp [esi+8]` (CameraQuery.farPlane;
+  `[esi+4]` nearPlane at `0x48413b`); `0x482ae0` is `fld [ecx+0xe44]; ret`. Matches the code comment.
+- **e2e FAIL.** `[dev] inspector: interpolation toggle` in `work/runs/8befc27-45fe11bc15fef4c4/e2e.log:132` has T-274's
+  signature (`alphaOk` true, `withoutDiffers` true, `blendBackEqualsWith` false); alone `--mode inspector` passes
+  (`work/t-279/e/inspector.log:17`). T-274's known flake, not this change.
+- **Run records.** `8befc27-45fe11bc15fef4c4` is invalid now: HEAD moved to `cafdd64` and the diff changed (and `key.py`
+  hashes browser and adapter as one string, not the AGENTS.md inputs). Re-run with `run-record` (T-283):
+  `work/runs/cafdd64-5d069e01314d98a4/classic.{log,result}`, SwiftShader, `--input work/t-091`: Classic 10/10, row 1 shot 0
+  LSB, tick0 0 LSB. e2e not re-run (only the known flake failed).
+- Task stays open: cells still fail by smoke density (attempt 1).
