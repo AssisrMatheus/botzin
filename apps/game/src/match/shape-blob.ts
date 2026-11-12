@@ -40,6 +40,76 @@ export const staticShapeKeys = (content: unknown, mapId: string) => {
   return [...keys];
 };
 
+/** The entries of a map's list in the content (`interiors`, `replicators`), or none when the map has no such list. */
+const mapList = (content: unknown, mapId: string, list: string) => {
+  const maps =
+    typeof content === 'object' && content !== null && 'maps' in content
+      ? content.maps
+      : undefined;
+  const map: unknown =
+    typeof maps === 'object' && maps !== null
+      ? Reflect.get(maps, mapId)
+      : undefined;
+  const entries: unknown =
+    typeof map === 'object' && map !== null
+      ? Reflect.get(map, list)
+      : undefined;
+
+  return Array.isArray(entries) ? (entries as unknown[]) : [];
+};
+
+/** The string `field` of every entry of a map's list, once each in file order, or undefined when an entry has none. */
+const listedFiles = (
+  content: unknown,
+  mapId: string,
+  list: string,
+  field: string
+) => {
+  const files: string[] = [];
+
+  for (const entry of mapList(content, mapId, list)) {
+    const file: unknown =
+      typeof entry === 'object' && entry !== null
+        ? Reflect.get(entry, field)
+        : undefined;
+
+    if (typeof file !== 'string') {
+      return undefined;
+    }
+
+    files.push(file);
+  }
+
+  return files;
+};
+
+/**
+ * Every file the simulation reads for a map, once each: the statics' `.dts` keys, then the interiors' `.dif` keys
+ * (`interiors[].interior`, T-228) then the replicators' `.dts` keys (`replicators[].shape`, T-230), as `blob_keys` of
+ * `tooling/sim-derive` lists them. Undefined when the content's lists are malformed.
+ */
+export const blobShapeKeys = (content: unknown, mapId: string) => {
+  const statics = staticShapeKeys(content, mapId);
+  const interiors = listedFiles(content, mapId, 'interiors', 'interior');
+  const replicators = listedFiles(content, mapId, 'replicators', 'shape');
+
+  if (
+    statics === undefined ||
+    interiors === undefined ||
+    replicators === undefined
+  ) {
+    return undefined;
+  }
+
+  return [...new Set([...statics, ...interiors, ...replicators])];
+};
+
+/** The dev route of a blob key's original file: an interior's `.dif`, or a shape's `.dts` (`scene/` is implied). */
+export const blobKeyUrl = (key: string) =>
+  key.toLowerCase().endsWith('.dif')
+    ? `/interiors/${key}`
+    : `/shapes/${key.replace('scene/', '')}`;
+
 /** Encodes `shapes` as a MessagePack map of string keys to `bin 32` values. */
 export const encodeShapeBlob = (shapes: ReadonlyMap<string, Uint8Array>) => {
   const encoder = new TextEncoder();

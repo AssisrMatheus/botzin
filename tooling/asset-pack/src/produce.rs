@@ -8,8 +8,8 @@
 //! | sound | `.ogg` copied unchanged | decoded to the end |
 //! | list | `.json` manifest of its textures | every texture is in the list of assets |
 //! | terrain | none, read directly | parsed to the last byte by `botzin-terrain` |
-//! | movie | none, read directly | decoded to the last byte by `@botzin/asset-headers` (`decodeMv`, T-013) |
-//! | interior | none | waiting on the task that decodes it |
+//! | movie | `data/movies/<name>.json`, written by `asset-headers movie` (T-262) | decoded to the last byte by `@botzin/asset-headers` (`decodeMv`, T-013), then the JSON written |
+//! | interior | `.glb` from `tooling/dif-to-gltf` (T-012, T-264) | container structure and embedded images, then `dif-to-gltf verify --only` (surface count read back) |
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
@@ -19,15 +19,13 @@ use std::process::Command;
 use botzin_log::{Value, logger};
 use image::ImageFormat;
 
-use crate::check::{GlbInfo, check_glb, compare_images, decode_ogg};
+use crate::check::{GlbInfo, check_glb, check_interior_glb, compare_images, decode_ogg};
 use crate::encode::{LOSSY_QUALITY, LOSSY_QUALITY_LADDER, encode_webp_at};
 use crate::error::PackError;
 use crate::outcome::{Entry, Outcome};
 use crate::paths::{Kind, join_virtual, os_path};
 use crate::plan::{Asset, Plan};
 
-/// Task that decodes interiors into glTF.
-pub const INTERIOR_TASK: &str = "T-012";
 /// The loader that reads a `.mv` directly (`packages/asset-headers`, T-013).
 pub const MOVIE_LOADER: &str = "tooling/asset-headers/src/mv.ts (decodeMv, T-013)";
 /// The source file of [`MOVIE_LOADER`], relative to the repository root.
@@ -136,6 +134,97 @@ pub trait MovieTool {
     ///
     /// If the tool cannot run, or the decoder rejects the file.
     fn decode(&self, movie: &Path) -> Result<String, PackError>;
+
+    /// Writes the decoded movie as the JSON `packages/movie` plays to `target` (`asset-headers movie`, T-110).
+    ///
+    /// # Errors
+    ///
+    /// If the tool cannot run, or does not report a written file.
+    fn write_json(&self, movie: &Path, target: &Path) -> Result<(), PackError>;
+}
+
+/// The interior converter and checker, as a seam so tests need no cargo.
+pub trait InteriorTool {
+    /// Converts one `.dif` into `output_dir`, as `<output_dir>/<stem>.glb`; the last line of its report.
+    ///
+    /// # Errors
+    ///
+    /// If the tool cannot run or reports a failure.
+    fn convert(&self, dif: &Path, output_dir: &Path) -> Result<String, PackError>;
+
+    /// Re-parses the `.dif` named `only` (a file name) under `input_dir` and checks its `.glb` under `output_dir` holds
+    /// exactly the parsed surfaces; the last line of its report.
+    ///
+    /// # Errors
+    ///
+    /// If the tool cannot run.
+    fn verify(&self, input_dir: &Path, output_dir: &Path, only: &str) -> Result<String, PackError>;
+}
+
+/// `tooling/dif-to-gltf`, run through `pnpm` from the repository root.
+pub struct DifToGltf {
+    /// The repository root.
+    pub root: PathBuf,
+}
+
+impl DifToGltf {
+    /// Runs `pnpm --filter @botzin/dif-to-gltf start <args>` and returns its standard output.
+    fn run(&self, args: &[&str]) -> Result<String, PackError> {
+        let program = if cfg!(windows) { "pnpm.cmd" } else { "pnpm" };
+        let output = Command::new(program)
+            .args(["--filter", "@botzin/dif-to-gltf", "start"])
+            .args(args)
+            .current_dir(&self.root)
+            .output()
+            .map_err(|e| PackError::Tool {
+                tool: "dif-to-gltf".to_owned(),
+                what: format!("cannot run {program}: {e}"),
+            })?;
+        Ok(String::from_utf8_lossy(&output.stdout).into_owned())
+    }
+}
+
+/// The last `PASS` or `FAIL` line of a `dif-to-gltf` report.
+fn verdict_line(report: &str) -> Option<String> {
+    report
+        .lines()
+        .rev()
+        .find(|line| line.starts_with("PASS") || line.starts_with("FAIL"))
+        .map(str::to_owned)
+}
+
+impl InteriorTool for DifToGltf {
+    fn convert(&self, dif: &Path, output_dir: &Path) -> Result<String, PackError> {
+        let report = self.run(&[
+            "convert",
+            &dif.to_string_lossy(),
+            "--out",
+            &output_dir.to_string_lossy(),
+        ])?;
+        match verdict_line(&report) {
+            Some(line) if line.starts_with("PASS") && line.contains("1 file(s), 0 failed") => {
+                Ok(line)
+            }
+            _ => Err(PackError::Tool {
+                tool: "dif-to-gltf".to_owned(),
+                what: report.lines().take(6).collect::<Vec<_>>().join(" | "),
+            }),
+        }
+    }
+
+    fn verify(&self, input_dir: &Path, output_dir: &Path, only: &str) -> Result<String, PackError> {
+        let report = self.run(&[
+            "verify",
+            &input_dir.to_string_lossy(),
+            &output_dir.to_string_lossy(),
+            "--only",
+            only,
+        ])?;
+        verdict_line(&report).ok_or_else(|| PackError::Tool {
+            tool: "dif-to-gltf".to_owned(),
+            what: "verify printed no PASS or FAIL line".to_owned(),
+        })
+    }
 }
 
 /// `tooling/asset-headers`, run through `pnpm` from the repository root; its `file` command calls `decodeMv`.
@@ -165,6 +254,41 @@ impl MovieTool for AssetHeaders {
                 .unwrap_or("it printed no decoded mv fields")
                 .to_owned(),
         })
+    }
+
+    fn write_json(&self, movie: &Path, target: &Path) -> Result<(), PackError> {
+        let report = self.write(movie, target)?;
+        if report.contains("result: PASS") && target.is_file() {
+            Ok(())
+        } else {
+            Err(PackError::Tool {
+                tool: "asset-headers".to_owned(),
+                what: report
+                    .lines()
+                    .find_map(|line| line.strip_prefix("what: "))
+                    .unwrap_or("movie wrote no JSON")
+                    .to_owned(),
+            })
+        }
+    }
+}
+
+impl AssetHeaders {
+    /// Runs `pnpm --filter @botzin/asset-headers start movie <movie> --out <target>` and returns its standard output.
+    fn write(&self, movie: &Path, target: &Path) -> Result<String, PackError> {
+        let program = if cfg!(windows) { "pnpm.cmd" } else { "pnpm" };
+        let output = Command::new(program)
+            .args(["--filter", "@botzin/asset-headers", "start", "movie"])
+            .arg(movie)
+            .arg("--out")
+            .arg(target)
+            .current_dir(&self.root)
+            .output()
+            .map_err(|e| PackError::Tool {
+                tool: "asset-headers".to_owned(),
+                what: format!("cannot run {program}: {e}"),
+            })?;
+        Ok(String::from_utf8_lossy(&output.stdout).into_owned())
     }
 }
 
@@ -202,6 +326,8 @@ pub struct Context<'a> {
     pub shapes: &'a dyn ShapeTool,
     /// The `.mv` decoder.
     pub movies: &'a dyn MovieTool,
+    /// The interior converter.
+    pub interiors: &'a dyn InteriorTool,
 }
 
 /// Replaces the extension of a `/`-separated path.
@@ -292,9 +418,7 @@ fn one(
         return Ok(Outcome::Absent);
     };
     match asset.kind {
-        Kind::Interior => Ok(Outcome::Waiting {
-            task: INTERIOR_TASK.to_owned(),
-        }),
+        Kind::Interior => interior(context, source),
         Kind::Movie => movie(context, source),
         Kind::Terrain => terrain(context, source),
         Kind::Image => image(context, source),
@@ -305,7 +429,8 @@ fn one(
     }
 }
 
-/// A `.mv` is read directly: the decoder must read it to the last byte, and its source must exist in the repository.
+/// A `.mv` is decoded to the last byte, and its JSON (`data/movies/<name>.json`, the file `packages/movie` plays) is
+/// written by the same tool and command as `asset-headers movie` (T-262), so the two outputs are one.
 fn movie(context: &Context<'_>, source: &str) -> Result<Outcome, PackError> {
     if !context.root.join(MOVIE_LOADER_FILE).is_file() {
         return Err(PackError::Check {
@@ -313,10 +438,56 @@ fn movie(context: &Context<'_>, source: &str) -> Result<Outcome, PackError> {
             what: format!("the decoder {MOVIE_LOADER_FILE} does not exist"),
         });
     }
-    let detail = context.movies.decode(&os_path(context.assets, source))?;
-    Ok(Outcome::Direct {
-        loader: MOVIE_LOADER.to_owned(),
-        detail,
+    let input = os_path(context.assets, source);
+    let detail = context.movies.decode(&input)?;
+    let output = with_extension(source, "json");
+    let target = os_path(context.out, &output);
+    if let Some(parent) = target.parent() {
+        fs::create_dir_all(parent).map_err(|e| PackError::io(parent, e))?;
+    }
+    context.movies.write_json(&input, &target)?;
+    let size = fs::metadata(&target)
+        .map_err(|e| PackError::io(&target, e))?
+        .len();
+    Ok(Outcome::Converted {
+        output,
+        detail: format!("{MOVIE_LOADER}: {detail}; JSON {size} bytes"),
+    })
+}
+
+/// An interior becomes a `.glb` (`dif-to-gltf`, converted when missing); its structure and embedded images are checked
+/// here and the converter's `verify` reads the surface count back from the file (T-012 oracle).
+fn interior(context: &Context<'_>, source: &str) -> Result<Outcome, PackError> {
+    let output = with_extension(source, "glb");
+    let glb_path = os_path(context.out, &output);
+    let folder = directory(source);
+    let folder_out = os_path(context.out, folder);
+    if !glb_path.is_file() {
+        let _ = context
+            .interiors
+            .convert(&os_path(context.assets, source), &folder_out)?;
+    }
+    let bytes = fs::read(&glb_path).map_err(|e| PackError::io(&glb_path, e))?;
+    let info = check_interior_glb(&bytes).map_err(|what| PackError::Check {
+        path: output.clone(),
+        what,
+    })?;
+    let name = source.rsplit('/').next().unwrap_or(source);
+    let verdict = context
+        .interiors
+        .verify(&os_path(context.assets, folder), &folder_out, name)?;
+    if !verdict.starts_with("PASS") || verdict.contains(" 0 file(s)") {
+        return Err(PackError::Check {
+            path: output,
+            what: format!("dif-to-gltf verify of {source}: {verdict}"),
+        });
+    }
+    Ok(Outcome::Converted {
+        output,
+        detail: format!(
+            "{} meshes, {}/{} materials textured, {} embedded images, {verdict}",
+            info.meshes, info.textured, info.materials, info.images
+        ),
     })
 }
 

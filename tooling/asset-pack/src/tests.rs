@@ -372,7 +372,7 @@ mod native {
     use crate::outcome::Outcome;
     use crate::paths::{Kind, find_case_insensitive, locate};
     use crate::plan::Plan;
-    use crate::produce::{Context, MovieTool, ShapeTool, movie_detail, produce};
+    use crate::produce::{Context, InteriorTool, MovieTool, ShapeTool, movie_detail, produce};
 
     /// A shape tool that must not be called: no test here converts a shape.
     struct NoShapes;
@@ -411,6 +411,51 @@ mod native {
                     what: "bad-structure".to_owned(),
                 })
             }
+        }
+
+        fn write_json(&self, _movie: &Path, target: &Path) -> Result<(), PackError> {
+            fs::write(target, b"{}").map_err(|e| PackError::io(target, e))
+        }
+    }
+
+    /// An interior tool that writes a minimal `.glb` beside the requested folder and passes a verify of one file.
+    struct FakeInteriors;
+
+    impl InteriorTool for FakeInteriors {
+        fn convert(&self, dif: &Path, output_dir: &Path) -> Result<String, PackError> {
+            let stem = dif.file_stem().and_then(|n| n.to_str()).unwrap_or_default();
+            fs::create_dir_all(output_dir).map_err(|e| PackError::io(output_dir, e))?;
+            let json = br#"{"asset":{"version":"2.0"},"meshes":[{}],"nodes":[{}]}  "#;
+            let mut body = u32::try_from(json.len())
+                .unwrap_or_default()
+                .to_le_bytes()
+                .to_vec();
+            body.extend_from_slice(b"JSON");
+            body.extend_from_slice(json);
+            body.extend_from_slice(&0_u32.to_le_bytes());
+            body.extend_from_slice(b"BIN\0");
+            let mut out = b"glTF".to_vec();
+            out.extend(2_u32.to_le_bytes());
+            out.extend(
+                u32::try_from(12 + body.len())
+                    .unwrap_or_default()
+                    .to_le_bytes(),
+            );
+            out.extend(body);
+            fs::write(output_dir.join(format!("{stem}.glb")), out)
+                .map_err(|e| PackError::io(output_dir, e))?;
+            Ok("PASS dif-to-gltf convert: 1 file(s), 0 failed".to_owned())
+        }
+
+        fn verify(
+            &self,
+            _input_dir: &Path,
+            _output_dir: &Path,
+            only: &str,
+        ) -> Result<String, PackError> {
+            Ok(format!(
+                "PASS dif-to-gltf verify: 1 file(s) ({only}), 0 failed"
+            ))
         }
     }
 
@@ -532,6 +577,7 @@ mod native {
             out: &out,
             shapes: &NoShapes,
             movies: &FakeMovies,
+            interiors: &FakeInteriors,
         };
         let entries = produce(&context, &plan).unwrap_or_default();
         let outcome = |path: &str| {
@@ -553,11 +599,17 @@ mod native {
         assert!(matches!(outcome("bad.ogg"), Some(Outcome::Failed { .. })));
         assert_eq!(
             outcome("house.dif"),
-            Some(Outcome::Waiting {
-                task: "T-012".to_owned()
+            Some(Outcome::Converted {
+                output: "data/house.glb".to_owned(),
+                detail: "1 meshes, 0/0 materials textured, 0 embedded images, PASS dif-to-gltf verify: 1 file(s) (house.dif), 0 failed".to_owned()
             })
         );
-        assert!(matches!(outcome("clip.mv"), Some(Outcome::Direct { .. })));
+        assert!(out.join("data/house.glb").is_file());
+        assert!(matches!(
+            outcome("clip.mv"),
+            Some(Outcome::Converted { .. })
+        ));
+        assert!(out.join("data/clip.json").is_file());
         assert!(matches!(outcome("bad.mv"), Some(Outcome::Failed { .. })));
         assert_eq!(outcome("gone"), Some(Outcome::Absent));
     }
@@ -640,6 +692,7 @@ mod native {
             out: &out,
             shapes: &tool,
             movies: &FakeMovies,
+            interiors: &FakeInteriors,
         };
         let entries = produce(&context, &plan).unwrap_or_default();
         assert!(

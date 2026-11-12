@@ -10,7 +10,7 @@ use asset_pack::hud::produce_hud;
 use asset_pack::outcome::{Entry, Outcome};
 use asset_pack::paths::Kind;
 use asset_pack::plan::{Citation, Plan};
-use asset_pack::produce::{AssetHeaders, Context, DtsToGltf, produce};
+use asset_pack::produce::{AssetHeaders, Context, DifToGltf, DtsToGltf, produce};
 use asset_pack::report::{Summary, render};
 use asset_pack::{Layout, Resolved, compare, encode_ktx2, ktx_pack, resolve};
 use botzin_log::{Value, logger};
@@ -342,12 +342,16 @@ fn sounds(out: &mut impl Write, layout: &Layout, resolved: &Resolved) -> io::Res
     let movies = AssetHeaders {
         root: layout.root.clone(),
     };
+    let interiors = DifToGltf {
+        root: layout.root.clone(),
+    };
     let context = Context {
         root: &layout.root,
         assets: &layout.assets,
         out: &layout.out,
         shapes: &tool,
         movies: &movies,
+        interiors: &interiors,
     };
     let plan = Plan {
         assets: resolved
@@ -490,12 +494,16 @@ fn build(
     let movies = AssetHeaders {
         root: layout.root.clone(),
     };
+    let interiors = DifToGltf {
+        root: layout.root.clone(),
+    };
     let context = Context {
         root: &layout.root,
         assets: &layout.assets,
         out: &layout.out,
         shapes: &tool,
         movies: &movies,
+        interiors: &interiors,
     };
     match produce(&context, &resolved.plan) {
         Ok(entries) => {

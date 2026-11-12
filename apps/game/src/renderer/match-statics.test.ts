@@ -389,3 +389,28 @@ describe('the statics cull on the full haze (TSStatic::prepRenderImage, bin:0x4e
     expect(build(() => above)).toEqual([false, false]);
   });
 });
+
+describe('static shape keys (T-264)', () => {
+  /** A content with one static of the given shape. */
+  const placed = (shape: string) => ({
+    maps: {
+      m: {
+        statics: [
+          {
+            position: [0, 0, 0],
+            rotation: [1, 0, 0, 0],
+            scale: [1, 1, 1],
+            shape
+          }
+        ]
+      }
+    }
+  });
+
+  test('accept a shape outside scene/ and refuse one that leaves the shapes folder', () => {
+    expect(
+      readStaticEntries(placed('Rubble/ChunkOBars/chunkobars.dts'), 'm')
+    ).toHaveLength(1);
+    expect(readStaticEntries(placed('../x.dts'), 'm')).toBeInstanceOf(Error);
+  });
+});

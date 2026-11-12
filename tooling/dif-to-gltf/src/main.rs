@@ -17,8 +17,9 @@ synopsis:
       parse every .dif to its last byte and write <dir>/<relative path>.glb (detail level 0, one primitive per
       material, texgen UVs, embedded PNG/JPEG textures found beside the DIF and in its parents up to --textures,
       default: the nearest ancestor named `interiors`)
-  dif-to-gltf verify <dif-dir> <glb-dir>
-      re-parse each DIF and check its .glb holds exactly the parsed surfaces (reads `_SURFACE` back from the file)
+  dif-to-gltf verify <dif-dir> <glb-dir> [--only <name.dif>]...
+      re-parse each DIF and check its .glb holds exactly the parsed surfaces (reads `_SURFACE` back from the file);
+      with --only, just the DIFs of those file names (the asset pack checks the interiors a mission lists, T-264)
 
 Structure check with the Khronos validator: pnpm --filter @botzin/dts-to-gltf start validate <glb-dir>
 Output is original-derived: keep it under work/ (INV-ORIGINALS-002). Last line is PASS or FAIL.
@@ -125,14 +126,31 @@ fn run_convert(
     Ok((lines, failed == 0))
 }
 
+/// The names of `--only <name>` pairs, or `None` when `args` holds anything else.
+fn only_names<'a>(args: &[&'a str]) -> Option<Vec<&'a str>> {
+    args.chunks(2)
+        .map(|pair| match pair {
+            ["--only", name] => Some(*name),
+            _ => None,
+        })
+        .collect()
+}
+
 /// `PASS` or `FAIL`.
 const fn verdict(ok: bool) -> &'static str {
     if ok { "PASS" } else { "FAIL" }
 }
 
 /// Checks every DIF's `.glb` surface count; returns the report lines and whether every file passed.
-fn run_verify(input: &Path, glbs: &Path) -> Result<(Vec<String>, bool), String> {
-    let difs = files::find_difs(input).map_err(|e| format!("{}: {e}", input.display()))?;
+fn run_verify(input: &Path, glbs: &Path, only: &[&str]) -> Result<(Vec<String>, bool), String> {
+    let mut difs = files::find_difs(input).map_err(|e| format!("{}: {e}", input.display()))?;
+    if !only.is_empty() {
+        difs.retain(|dif| {
+            dif.file_name()
+                .and_then(|n| n.to_str())
+                .is_some_and(|n| only.iter().any(|wanted| wanted.eq_ignore_ascii_case(n)))
+        });
+    }
     let mut lines = Vec::new();
     let mut failed = 0;
     for dif in &difs {
@@ -208,7 +226,13 @@ fn run() -> io::Result<ExitCode> {
         ["convert", input, "--out", dir, "--textures", tex] => {
             run_convert(&cwd.join(input), &cwd.join(dir), Some(&cwd.join(tex)))
         }
-        ["verify", input, glbs] => run_verify(&cwd.join(input), &cwd.join(glbs)),
+        ["verify", input, glbs, rest @ ..] => {
+            let Some(only) = only_names(rest) else {
+                writeln!(io::stderr().lock(), "bad arguments\n\n{HELP}")?;
+                return Ok(ExitCode::from(2));
+            };
+            run_verify(&cwd.join(input), &cwd.join(glbs), &only)
+        }
         _ => {
             writeln!(io::stderr().lock(), "bad arguments\n\n{HELP}")?;
             return Ok(ExitCode::from(2));

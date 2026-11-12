@@ -247,7 +247,7 @@ Example: `pnpm --filter @botzin/gft-convert start convert work/assets/client/ui/
 ### dif-to-gltf
 
 `pnpm --filter @botzin/dif-to-gltf start convert <dif-file-or-dir> --out <dir> [--textures <dir>]` and
-`pnpm --filter @botzin/dif-to-gltf start verify <dif-dir> <glb-dir>`
+`pnpm --filter @botzin/dif-to-gltf start verify <dif-dir> <glb-dir> [--only <name.dif>]...` (`--only` checks just those file names; the asset pack uses it per interior, T-264)
 
 `convert` parses each `.dif` with `botzin-dif` (fails on any unread byte), converts detail level 0 and writes
 `<dir>/<path relative to the input>.glb`: one primitive per material, positions and normals in glTF axes (`(x, y, z) ->
@@ -439,7 +439,7 @@ does (extension-less textures try `.jpg`, `.png`, `.gif`, `.bmp`; names match ig
 name and the `.dsq` files a `TSShapeConstructor` names. `build` writes under `work/converted` (refused outside `work/`,
 INV-ORIGINALS-002): `.glb` through `dts-to-gltf` (run when missing, then its `verify --only` per directory, naming just the shapes and `.dsq` files the plan lists, so a fresh output folder passes: T-240), lossless WebP (lossy for JPEG)
 compared with the source after decoding, KTX2 textures and `.ktx2.glb` copies checked as described in the README (`ktx2-manifest.json` keeps the entries of earlier builds whose file still exists: building one mission no longer drops another's textures, T-234), Ogg copied unchanged and decoded to the end, a JSON manifest for the `.dml`; the `.ter` is
-read directly (`packages/terrain`), the `.mv` is read directly once `asset-headers file` (`decodeMv`, T-013, through `pnpm`; needs Bun and the unpacked exe) decodes it to the last byte, and DIF waits on T-012. A reference with no file in the install is `absent`, not
+read directly (`packages/terrain`), the `.mv` is decoded to the last byte by `asset-headers file` (`decodeMv`, T-013, through `pnpm`; needs Bun and the unpacked exe) and written as `data/movies/<name>.json` by `asset-headers movie` (the same command, so the output is byte-identical to a hand run, T-262), and each `.dif` goes through `dif-to-gltf` to `data/interiors/<path>.glb` beside the shapes (embedded original PNG/JPEG textures, structure and embedded images checked, `dif-to-gltf verify --only` reads the surface count back; T-264). A reference with no file in the install is `absent`, not
 missing. The last line is `PASS` (0 missing and the mission's 34 `TSStatic` objects equal the content pack's) or `FAIL`; exit code 1 on `FAIL`,
 2 on a usage or I/O error. `start` is a release build, and needs `pnpm install` once. Encoder comparison and choices:
 [`tooling/asset-pack/README.md`](asset-pack/README.md). Logs through `botzin-log`.

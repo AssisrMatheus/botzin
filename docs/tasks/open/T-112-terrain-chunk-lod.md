@@ -159,3 +159,12 @@ Scratch files: `work/t-112-261-val/` (`drive.sh`, `drive2.sh`, `scripts/{row1,he
 
 - (a) At the T-089 camera the bone static's right edge sits about 1 px off the original's. This is the only reason item 3's f clause has 6 patches over 0.03. Proposed task: "White bone static edge at the T-089 camera: projection or shape-detail offset (6 f patches)".
 - (b) `test:e2e` and the completion line are still to run after the re-bless.
+
+### Orchestrator, 2026-11-12: provisional row 1 re-bless
+
+On the validator's recommendation (row 1 byte-identical to the previous golden with `terrainlod=off`; the LOD frame
+closer to the original on 65-92% of moved pixels), Classic row 1 was re-blessed from an export of HEAD `94111ad`
+(`work/rebless-1112b/`, check 0 LSB on both views). The previous goldens are in `work/t-091/golden-backup-2026-11-12b/`
+(the ones before T-245's re-bless in `golden-backup-2026-11-12/`); to revert, copy them back over
+`work/t-091/classic-golden-*`. Item 5 (`test:e2e` and the completion line) runs in the session's closing suites; the
+owner reviews the moved terrain in review-board.

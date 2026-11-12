@@ -191,6 +191,55 @@ fn word(bytes: &[u8], at: usize) -> Option<u32> {
 ///
 /// With the first structural problem found.
 pub fn check_glb(bytes: &[u8]) -> Result<GlbInfo, String> {
+    check_glb_images(bytes, false)
+}
+
+/// [`check_glb`] for an interior (`dif-to-gltf`, T-012), whose textures are the install's own PNG and JPEG files
+/// embedded unchanged (INV-ASSETS-001 lets the renderer load an original image): those images must decode too.
+///
+/// # Errors
+///
+/// With the first structural problem found.
+pub fn check_interior_glb(bytes: &[u8]) -> Result<GlbInfo, String> {
+    check_glb_images(bytes, true)
+}
+
+/// Checks one embedded image of a glTF: it names a buffer view of the binary chunk and decodes (WebP), or carries the KTX2
+/// identifier, or, with `originals`, decodes as the PNG or JPEG it is.
+fn check_image(
+    number: usize,
+    image: &Value,
+    ranges: &[&[u8]],
+    originals: bool,
+) -> Result<(), String> {
+    let view = image
+        .get("bufferView")
+        .and_then(Value::as_u64)
+        .ok_or_else(|| format!("image {number} has no bufferView"))?;
+    let data = usize::try_from(view)
+        .ok()
+        .and_then(|v| ranges.get(v))
+        .ok_or_else(|| format!("image {number}: bad bufferView"))?;
+    let format = match image.get("mimeType").and_then(Value::as_str) {
+        Some("image/ktx2") => {
+            return if data.starts_with(b"\xABKTX 20\xBB\r\n\x1A\n") {
+                Ok(())
+            } else {
+                Err(format!("image {number}: invalid KTX2 identifier"))
+            };
+        }
+        Some("image/webp") => ImageFormat::WebP,
+        Some("image/png") if originals => ImageFormat::Png,
+        Some("image/jpeg") if originals => ImageFormat::Jpeg,
+        _ => return Err(format!("image {number}: unsupported mimeType")),
+    };
+    decode_rgba(data, Some(format))
+        .map(|_| ())
+        .map_err(|e| format!("image {number}: {e}"))
+}
+
+/// The checks of [`check_glb`] and [`check_interior_glb`]; `originals` also accepts embedded PNG and JPEG.
+fn check_glb_images(bytes: &[u8], originals: bool) -> Result<GlbInfo, String> {
     if word(bytes, 0) != Some(0x4654_6C67) || word(bytes, 4) != Some(2) {
         return Err("not a glTF 2 binary (magic or version)".to_owned());
     }
@@ -237,26 +286,7 @@ pub fn check_glb(bytes: &[u8]) -> Result<GlbInfo, String> {
     }
     let mut images = 0;
     for (number, image) in list("images").iter().enumerate() {
-        let view = image
-            .get("bufferView")
-            .and_then(Value::as_u64)
-            .ok_or_else(|| format!("image {number} has no bufferView"))?;
-        let data = usize::try_from(view)
-            .ok()
-            .and_then(|v| ranges.get(v))
-            .ok_or_else(|| format!("image {number}: bad bufferView"))?;
-        match image.get("mimeType").and_then(Value::as_str) {
-            Some("image/ktx2") => {
-                if !data.starts_with(b"\xABKTX 20\xBB\r\n\x1A\n") {
-                    return Err(format!("image {number}: invalid KTX2 identifier"));
-                }
-            }
-            Some("image/webp") => {
-                let _ = decode_rgba(data, Some(ImageFormat::WebP))
-                    .map_err(|e| format!("image {number}: {e}"))?;
-            }
-            _ => return Err(format!("image {number}: unsupported mimeType")),
-        }
+        check_image(number, image, &ranges, originals)?;
         images += 1;
     }
     let materials = list("materials");

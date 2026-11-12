@@ -60,16 +60,16 @@ that folder under `work/lang/en-us` first (INV-ORIGINALS-001: a copy, never the 
 
 ## What each kind becomes
 
-| Kind                   | Output under `work/converted`                        | Check                                                                                                                                       |
-| ---------------------- | ---------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------- |
-| shape (`.dts`)         | `.glb` from `tooling/dts-to-gltf` (run when missing) | container structure, every embedded WebP decodes, then `dts-to-gltf verify` (Khronos validator, node and mesh counts, facing) per directory |
-| animation (`.dsq`)     | inside its shape's `.glb`                            | the file exists; the constructor's sequence name is compared with the glTF animation names                                                  |
-| image                  | WebP and, where eligible, KTX2                       | WebP compared to source; KTX2 validated, decoded, quality checked and rebuilt identically                                                   |
-| sound (`.ogg`)         | copied unchanged                                     | decoded to the end; sample count within one block of the last granule position                                                              |
-| material list (`.dml`) | `.json` manifest of its textures                     | every texture is an asset of the pack                                                                                                       |
-| terrain (`.ter`)       | none: read directly by `packages/terrain` (T-014)    | parsed to the last byte; the loader exists                                                                                                  |
-| interior (`.dif`)      | none                                                 | waiting on T-012                                                                                                                            |
-| movie (`.mv`)          | none, read directly                                  | decoded to the last byte by `asset-headers` (T-013)                                                                                         |
+| Kind                   | Output under `work/converted`                                          | Check                                                                                                                                       |
+| ---------------------- | ---------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------- |
+| shape (`.dts`)         | `.glb` from `tooling/dts-to-gltf` (run when missing)                   | container structure, every embedded WebP decodes, then `dts-to-gltf verify` (Khronos validator, node and mesh counts, facing) per directory |
+| animation (`.dsq`)     | inside its shape's `.glb`                                              | the file exists; the constructor's sequence name is compared with the glTF animation names                                                  |
+| image                  | WebP and, where eligible, KTX2                                         | WebP compared to source; KTX2 validated, decoded, quality checked and rebuilt identically                                                   |
+| sound (`.ogg`)         | copied unchanged                                                       | decoded to the end; sample count within one block of the last granule position                                                              |
+| material list (`.dml`) | `.json` manifest of its textures                                       | every texture is an asset of the pack                                                                                                       |
+| terrain (`.ter`)       | none: read directly by `packages/terrain` (T-014)                      | parsed to the last byte; the loader exists                                                                                                  |
+| interior (`.dif`)      | `.glb` from `tooling/dif-to-gltf` (T-012), `data/interiors/<path>.glb` | container structure, embedded PNG/JPEG decode, then `dif-to-gltf verify --only` (surface count read back, T-264)                            |
+| movie (`.mv`)          | `data/movies/<name>.json` from `asset-headers movie`                   | decoded to the last byte by `asset-headers` (T-013), then the JSON written by the same command (byte-identical to a hand run, T-262)        |
 
 A reference that resolves to no file in the install is `absent` (here `fps/data/skies/sunset_0007`, the water's
 `envMapTexture`; the original reads the same install). It is counted separately, not as missing. `missing` counts

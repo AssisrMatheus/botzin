@@ -32,6 +32,52 @@ const STATIC_SHAPE_URL = /^\/shapes\/(\w+(?:\/\w+)*)\.dts$/;
 // T-145: `itempack_g2` is the shape of the field items (`BoobyTrap`, `DoubleDamage`, `HealthPack`).
 // T-110: the dirigible actor and the `outdoorflash` static shape are scene objects beside the statics.
 const STATIC_URL = /^\/(\w+(?:\/\w+)*)\.ktx2\.glb$/;
+// T-264: an `InteriorInstance`'s files: `/interiors/<path>.dif` is the install's original (the shell's shape blob, for the
+// simulation's collision, T-228) and `/interiors/<path>.glb` the converted model (`asset-pack`, `dif-to-gltf`), both below
+// `data/interiors/`. `<path>` is the content's `interior` key without its extension (`buildings/platform/platform`).
+const INTERIOR_SOURCES = `${ROOT}work/assets/data/interiors`;
+const INTERIOR_MODELS = `${ROOT}work/converted/data/interiors`;
+const INTERIOR_URL = /^\/interiors\/(\w+(?:\/\w+)*)\.(glb|dif)$/;
+/**
+ * Finds a file below `root` by a relative path whose case may differ from the disk's: the content writes a replicator's shape
+ * as the mission does (`Rocks/Rock1/rock1.dts`) and the install's folder is `rocks`, which the original's file system ignores.
+ * Segments are `\w` only (the routes' patterns), so no path leaves `root`.
+ * @param {string} root the directory
+ * @param {string} relative the `/`-separated path below it
+ * @returns {string | undefined} the path as the disk spells it, when it exists
+ */
+const findIgnoringCase = (root, relative) => {
+  let current = root;
+
+  for (const segment of relative.split('/')) {
+    if (!existsSync(current)) {
+      return undefined;
+    }
+
+    const lower = segment.toLowerCase();
+    const found = readdirSync(current).find(
+      (name) => name.toLowerCase() === lower
+    );
+
+    if (found === undefined) {
+      return undefined;
+    }
+
+    current = `${current}/${found}`;
+  }
+
+  return current;
+};
+/**
+ * The first of `roots` that holds `relative`, ignoring case.
+ * @param {string[]} roots the directories, in order
+ * @param {string} relative the `/`-separated path below one of them
+ * @returns {string | undefined} the path, when one root holds it
+ */
+const findInRoots = (roots, relative) =>
+  roots
+    .map((root) => findIgnoringCase(root, relative))
+    .find((path) => path !== undefined);
 // T-110: the Rust movie module and the decoded `dirigible2.mv` (`asset-headers movie`).
 const MOVIE_WASM = `${ROOT}packages/movie/dist/botzin_movie.wasm`;
 const MOVIE_JSON = `${ROOT}work/converted/data/movies/dirigible2.json`;
@@ -156,6 +202,7 @@ const devAssets = () => ({
       const terrainFile = TERRAIN_FILE_URL.exec(pathname)?.[1];
       const staticModel = STATIC_URL.exec(pathname)?.[1];
       const staticShape = STATIC_SHAPE_URL.exec(pathname)?.[1];
+      const interior = INTERIOR_URL.exec(pathname);
       const environmentName = ENVIRONMENT_URL.exec(pathname)?.[1];
       const weapon = WEAPON_URL.exec(pathname);
       const particle = PARTICLE_URL.exec(pathname)?.[1];
@@ -224,16 +271,19 @@ const devAssets = () => ({
             : `${TEXTURES}/${texture[1]}.${texture[2]}`) ??
         (staticModel === undefined
           ? undefined
-          : [
-              `${STATIC_MODELS}/${staticModel}.ktx2.glb`,
-              `${CONVERTED_SHAPES}/${staticModel}.ktx2.glb`
-            ].find((path) => existsSync(path))) ??
+          : findInRoots(
+              [STATIC_MODELS, CONVERTED_SHAPES],
+              `${staticModel}.ktx2.glb`
+            )) ??
         (staticShape === undefined
           ? undefined
-          : [
-              `${STATIC_SHAPES}/${staticShape}.dts`,
-              `${SHAPES}/${staticShape}.dts`
-            ].find((path) => existsSync(path)));
+          : findInRoots([STATIC_SHAPES, SHAPES], `${staticShape}.dts`)) ??
+        (interior === null
+          ? undefined
+          : findInRoots(
+              [interior[2] === 'glb' ? INTERIOR_MODELS : INTERIOR_SOURCES],
+              `${interior[1]}.${interior[2]}`
+            ));
 
       if (pathname === '/manifest.json') {
         response.setHeader('content-type', 'application/json');

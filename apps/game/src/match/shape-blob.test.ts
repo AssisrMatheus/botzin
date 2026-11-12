@@ -1,6 +1,11 @@
 import { describe, expect, test } from 'bun:test';
 
-import { encodeShapeBlob, staticShapeKeys } from './shape-blob.ts';
+import {
+  blobKeyUrl,
+  blobShapeKeys,
+  encodeShapeBlob,
+  staticShapeKeys
+} from './shape-blob.ts';
 
 describe('encodeShapeBlob', () => {
   test('writes a fixmap of string keys to bin 32 values', () => {
@@ -63,5 +68,49 @@ describe('staticShapeKeys', () => {
     expect(
       staticShapeKeys({ maps: { m: { statics: [{ shape: 3 }] } } }, 'm')
     ).toBeUndefined();
+  });
+});
+
+describe('blobShapeKeys', () => {
+  const content = {
+    maps: {
+      m: {
+        interiors: [
+          { interior: 'buildings/platform/platform.dif' },
+          { interior: 'buildings/platform/platform.dif' }
+        ],
+        replicators: [{ shape: 'Rocks/Rock1/rock1.dts' }],
+        statics: [{ shape: 'scene/a.dts' }]
+      },
+      plain: { statics: [{ shape: 'scene/a.dts' }] }
+    }
+  };
+
+  test('lists statics, interiors and replicator shapes once each, in that order', () => {
+    expect(blobShapeKeys(content, 'm')).toEqual([
+      'scene/a.dts',
+      'buildings/platform/platform.dif',
+      'Rocks/Rock1/rock1.dts'
+    ]);
+  });
+
+  test('a map without interiors or replicators lists its statics alone', () => {
+    expect(blobShapeKeys(content, 'plain')).toEqual(['scene/a.dts']);
+  });
+
+  test('reports a list entry without its file as undefined', () => {
+    expect(
+      blobShapeKeys({ maps: { m: { interiors: [{}], statics: [] } } }, 'm')
+    ).toBeUndefined();
+  });
+
+  test('routes a .dif to the interior route and a .dts to the shape route', () => {
+    expect(blobKeyUrl('buildings/pier/pier.dif')).toBe(
+      '/interiors/buildings/pier/pier.dif'
+    );
+    expect(blobKeyUrl('scene/a.dts')).toBe('/shapes/a.dts');
+    expect(blobKeyUrl('Rocks/Rock1/rock1.dts')).toBe(
+      '/shapes/Rocks/Rock1/rock1.dts'
+    );
   });
 });

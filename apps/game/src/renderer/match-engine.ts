@@ -80,7 +80,11 @@ import { createNetDriver } from '../match/net-driver.ts';
 import { createNetLink } from '../match/net-link.ts';
 import { chooseRoom, shareUrl } from '../match/room.ts';
 import { createFireScript } from '../match/scripted-inputs.ts';
-import { encodeShapeBlob, staticShapeKeys } from '../match/shape-blob.ts';
+import {
+  blobKeyUrl,
+  blobShapeKeys,
+  encodeShapeBlob
+} from '../match/shape-blob.ts';
 import {
   loadSimWasm,
   type NetSession,
@@ -140,12 +144,14 @@ import {
   terrainRoute
 } from './map-environment.ts';
 import { sceneryOf } from './map-scenery.ts';
+import { loadMatchInteriors } from './match-interiors.ts';
 import {
   disposeShapeResources,
   loadBotModel,
   loadItemModel,
   loadWeaponModel
 } from './match-model.ts';
+import { loadMatchReplicas } from './match-replicas.ts';
 import { loadMatchSceneObjects } from './match-scene-objects.ts';
 import { loadMatchStatics } from './match-statics.ts';
 import { readMissionWall } from './mission-area-wall.ts';
@@ -566,6 +572,36 @@ export const createMatchEngine = async ({
     return fail(statics);
   }
 
+  // The map's interiors (T-264: the `.glb` of each `.dif`, placed as the mission places it) and the models of its
+  // `fxShapeReplicator` shapes (the replicas themselves are drawn once the simulation has placed them, `startMatch`).
+  const interiors = await loadMatchInteriors(
+    content,
+    setup.mapId,
+    ktx,
+    lighting
+  ).catch((error: unknown) =>
+    error instanceof Error ? error : new MatchStartError(String(error))
+  );
+
+  if (interiors instanceof Error) {
+    return fail(interiors);
+  }
+
+  const replicas = await loadMatchReplicas(
+    content,
+    setup.mapId,
+    ktx,
+    lighting
+  ).catch((error: unknown) =>
+    error instanceof Error ? error : new MatchStartError(String(error))
+  );
+
+  if (replicas instanceof Error) {
+    interiors.dispose();
+
+    return fail(replicas);
+  }
+
   // The ambient dirigible movie and the `outdoorflash` static shapes (T-110), read from the map's data (T-194), and
   // the map's sun flare.
   const scenery = sceneryOf(mapEnvironment);
@@ -648,8 +684,9 @@ export const createMatchEngine = async ({
     return fail(foliage);
   }
 
-  // The statics collide in the simulation: it gets the original DTS files of the shapes the map places.
-  const shapeKeys = staticShapeKeys(content, setup.mapId);
+  // The statics, interiors and replicated shapes collide in the simulation: it gets the original DTS and DIF files the map
+  // places (T-228, T-230, T-264).
+  const shapeKeys = blobShapeKeys(content, setup.mapId);
 
   if (shapeKeys === undefined) {
     return fail(new MatchStartError('the content has no statics for the map'));
@@ -657,7 +694,7 @@ export const createMatchEngine = async ({
 
   const shapeFiles = await Promise.all(
     shapeKeys.map(async (key) => ({
-      bytes: await fetchDevBytes(`/shapes/${key.replace('scene/', '')}`),
+      bytes: await fetchDevBytes(blobKeyUrl(key)),
       key
     }))
   );
@@ -839,6 +876,7 @@ export const createMatchEngine = async ({
     ...lighting.objects,
     terrain.mesh,
     statics.group,
+    interiors.group,
     sceneObjects.group,
     ...(foliage === undefined ? [] : [foliage.mesh]),
     ...environment.objects,
@@ -1462,6 +1500,18 @@ export const createMatchEngine = async ({
     }
 
     session = created;
+    // The replicated shapes (T-264): placed by the simulation's rule, the same on every start, so drawn once.
+    if (replicas.any) {
+      const drawn = replicas.draw(created.replicas());
+
+      if (drawn instanceof Error) {
+        return drawn;
+      }
+
+      if (drawn?.group.parent === null) {
+        scene.add(drawn.group);
+      }
+    }
 
     const inputs: InputSource = createInputSource({
       clientIds: clientIdsOf(setup),
@@ -2551,6 +2601,8 @@ export const createMatchEngine = async ({
     terrain.lod?.dispose();
     disposeShapeResources(terrain.mesh);
     disposeShapeResources(statics.group);
+    interiors.dispose();
+    replicas.dispose();
 
     for (const texture of terrainTextures.values()) {
       texture.dispose();
@@ -2578,6 +2630,7 @@ export const createMatchEngine = async ({
     layers: [
       { name: 'terrain', object: terrain.mesh },
       { name: 'statics', object: statics.group },
+      { name: 'interiors', object: interiors.group },
       { name: 'sceneObjects', object: sceneObjects.group },
       ...(foliage === undefined
         ? []
@@ -2986,6 +3039,8 @@ export const createMatchEngine = async ({
       /** Recent frame alphas (real-time mode) and counters of the loop. */
       frames: () => ({ ...driver?.stats(), alphas: [...alphas] }),
       inspect,
+      /** The mission interiors as the scene built them: file and placement (T-264). */
+      interiors: () => interiors.describe(),
       /** The map's lightning: the pool, the strikes started and the live ones (T-203). */
       lightning: () => lightnings.map((strikes) => strikes.describe()),
       /**
