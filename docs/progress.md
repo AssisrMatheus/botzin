@@ -4,7 +4,7 @@
 
 Update this file whenever a task changes state. Figures come from `tasks/`, never from estimates.
 
-_Last updated: 2026-11-11_
+_Last updated: 2026-11-12_
 
 | Goal                          | Status                                                                                                                                                                | Tasks                                    |
 | ----------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------- |
@@ -18,9 +18,9 @@ _Last updated: 2026-11-11_
 
 | State   | Count |
 | ------- | ----- |
-| Open    | 38    |
+| Open    | 40    |
 | Blocked | 1     |
-| Done    | 205   |
+| Done    | 232   |
 
 ## Queued
 
@@ -86,13 +86,22 @@ _Last updated: 2026-11-11_
   an Opus `re-architect` check). T-244, T-225, T-242 worker-done, validators pending. Islands plays (`?map=Islands`, T-232:
   sim, replay, lightmap, environment pass; frame check and owner review next). Filed T-240 to T-244. Paused for a KWin
   restart. Handoff: `handoff/2026-11-11-t223-all-maps-start.md`.
+- 2026-11-12 (overnight, owner asleep; lean Opus validators): seven maps start by `?map=` (Islands, world_5, world_4,
+  swamp, metalworld_2, deadcolony with world_1 and iceland); world_3 untried, world_2 needs terrain-less maps. Done and
+  validated: T-012 (DIF parser), T-228 (interior collision), T-230 (shape replicator), T-264 (interiors reach the app),
+  T-229 (nine terrain lightmaps byte-exact), T-112 (terrain chunk LOD), T-245/T-217 (bans, sun flare on 8-bit values),
+  T-246 (underwater 0.6, lava red), T-231 (cloud layers), T-251, T-261, T-225, T-244, T-242, T-247, T-252, T-257, T-255,
+  T-265, T-240, T-262, T-243, T-249, T-254, T-253; T-260/T-263 refuted, T-258 split. Map checks 1-5 pass on Islands
+  (validated), world_5, world_4, swamp, metalworld_2; frame checks open (Islands waits on the owner). Classic row 1
+  re-blessed after T-245 and T-112 (validators recommended; owner to approve, backups kept). Owner review package:
+  `work/review-1112-owner/` (24 items). Handoff: `handoff/2026-11-12-t223-night-maps.md`.
 - INV-PLATFORM-007 (owner, 2026-11-09): the sim steps at its tick; everything drawn moves at the frame rate.
 - T-132 done: bloom on-minus-off +0.75 ms GPU on the RTX 3070 in Helium (unlocked clocks, owner accepted).
 - GPU timing on the real GPU uses Claude in Chrome.
 - T-158 (2/3) waits until the MVP features land (owner, 2026-11-08): its 1.1 s stall is Chrome's WebGPU presentation on this host, noted and skipped; the heap bound is measured on a production build (2.49 MB/s against 1).
 - Waiting: T-119 (parked by ADR 0017).
-- Parked: T-078, T-104, T-112.
-- Deferred: T-002, T-008, T-010, T-012, T-033, T-036, T-098.
+- Parked: T-078, T-104.
+- Deferred: T-002, T-008, T-010, T-033, T-036, T-098.
 - Post-MVP: T-214 (per-frame and per-tick allocation in the port's code; owner, 2026-11-11: heap may grow with the app, but nothing allocates per frame).
 
 ## Running
