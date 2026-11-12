@@ -21,6 +21,10 @@ import {
 import { radarLevers, radarParams } from '../renderer/radar-params.ts';
 import { skyBansLevers, skyBansParams } from '../renderer/sky-params.ts';
 import {
+  sunFlareLevers,
+  sunFlareParams
+} from '../renderer/sun-flare-params.ts';
+import {
   trajectoryAidLevers,
   trajectoryAidParams
 } from '../renderer/trajectory-aid-params.ts';
@@ -115,6 +119,10 @@ export const installLevers = async ({
     // T-245: the sky bans' blend domain; the sky reads `skyBansParams` each frame.
     registry.bind(skyBansLevers, {
       encodedBlend: cell(skyBansParams, 'encodedBlend')
+    }),
+    // T-217: the sun flare's blend domain; the flare reads `sunFlareParams` each frame.
+    registry.bind(sunFlareLevers, {
+      encodedBlend: cell(sunFlareParams, 'encodedBlend')
     }),
     // T-132: selective bloom; the bloom node reads `bloomParams` each frame.
     registry.bind(bloomLevers, {

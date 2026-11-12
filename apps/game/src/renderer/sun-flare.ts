@@ -9,16 +9,16 @@ import type { FlareFrame } from '@botzin/movie/movie-wasm';
 // * the billboard's half-size is `(distance / pixelScale) / 2 * size` world units, `pixelScale` being the drawing width
 //   over 640 (`fxSunLight.cc:1828`, `dglMatrix.cc:120`), so a size 1 flare is as wide in pixels as a 640-wide frame's
 //   `160 / tan(horizontal fov / 2)`;
-// * a blend of `GL_SRC_ALPHA, GL_ONE` (additive), the texture modulated by the colour, no depth write, the depth test on
+// * a blend of `GL_SRC_ALPHA, GL_ONE` (additive) on the encoded bytes (T-217), the texture modulated by the colour, no depth write, the depth test on
 //   for the remote sun (`fxSunLight.cc:1771-1795`), and no fog (the stock function sets none);
 // * the frame's alpha is left as it is (T-199). The original's back buffer is shown opaque, so its blend's alpha term
 //   never reaches the screen; this canvas is composited premultiplied (`WebGPUBackend.js:354`), and three's
 //   `AdditiveBlending` adds `1 * 1` to the destination alpha (`WebGPUPipelineUtils.js`, `_getBlending`). Where the sky's
 //   fog bans leave the frame's alpha below 1, that sum made the quad's rectangle opaque inside a haze the page still
 //   showed through: a lighter box on a low sun;
-// * the texture's colour is multiplied by the flare colour in the original's encoded values and then drawn as light, since
-//   the original blends bytes: the product is `sRGB -> linear` converted at the output (`HYPOTHESIS` for how closely the
-//   additive sum in this renderer's linear target matches the original's sum of encoded bytes).
+// * the texture's colour is multiplied by the flare colour and added to the framebuffer's encoded bytes, clamped at 255
+//   (T-217): the material reads the frame, adds in the encoded domain and writes the decoded result, as the wall (T-207)
+//   and the decals (T-209) do. Rule and fixture: `sun-flare-blend.ts`;
 //
 // The stock class draws two flares per frame. The remote one (this) always draws, depth tested, so the terrain and
 // statics hide it. The local one (no depth test) draws only while the control object is first person or `FlareTP` is set
@@ -27,32 +27,33 @@ import type { FlareFrame } from '@botzin/movie/movie-wasm';
 import {
   cameraWorldMatrix,
   cos,
+  mix,
   positionGeometry,
   sin,
   sRGBTransferEOTF,
+  sRGBTransferOETF,
   texture,
   uniform,
   uv,
   vec2,
-  vec4
+  vec4,
+  viewportSharedTexture
 } from 'three/tsl';
 import {
   BufferAttribute,
   BufferGeometry,
-  CustomBlending,
   DoubleSide,
   Mesh,
   MeshBasicNodeMaterial,
+  NoBlending,
   NoColorSpace,
   type Node,
-  OneFactor,
   type PerspectiveCamera,
-  SrcAlphaFactor,
   type Texture,
-  Vector3,
-  ZeroFactor
+  Vector3
 } from 'three/webgpu';
 
+import { sunFlareParams } from './sun-flare-params.ts';
 import {
   SUN_FLARE_DISTANCE_FACTOR,
   SUN_FLARE_REFERENCE_WIDTH
@@ -149,20 +150,31 @@ export const createSunFlare = ({
   material.positionNode = centre
     .add(right.mul(turned.x.mul(half)))
     .add(up.mul(turned.y.mul(half)));
-  material.colorNode = vec4(
-    sRGBTransferEOTF(sample.rgb.mul(colour)) as Node<'vec3'>,
-    sample.a
+  // The original blends `GL_SRC_ALPHA, GL_ONE` into an 8-bit framebuffer of sRGB-encoded bytes (T-217, `bin:0x5004e0`),
+  // so the flare adds `texel * colour` to the encoded bytes and clamps at 255. A fixed-function add in this linear target
+  // sums light instead, which leaves a mid-tone sky far darker than the byte sum (iceland's pink sky next to the low sun
+  // reaches white in the original). Like the wall (T-207) and the decals (T-209), the material reads the frame drawn so far,
+  // adds in the encoded domain and writes the decoded result with blending off. The alpha is the frame's (T-199: the
+  // original's back buffer has no alpha, so the flare adds nothing to it).
+  const frame = viewportSharedTexture();
+  const backdrop = frame.rgb;
+  const source = sample.rgb.mul(colour);
+  const encoded = sRGBTransferEOTF(
+    (sRGBTransferOETF(backdrop) as Node<'vec3'>)
+      .add(source.mul(sample.a))
+      .min(1)
+  ) as Node<'vec3'>;
+  const linear = backdrop.add(
+    (sRGBTransferEOTF(source) as Node<'vec3'>).mul(sample.a)
   );
+  const encodedBlend = uniform(1);
+
+  material.colorNode = vec4(mix(linear, encoded, encodedBlend), frame.a);
   material.transparent = true;
-  // Colour: `GL_SRC_ALPHA, GL_ONE` (`fxSunLight.cc:1785`, blend mode 0). Alpha: the destination's, untouched (T-199).
-  material.blending = CustomBlending;
-  material.blendSrc = SrcAlphaFactor;
-  material.blendDst = OneFactor;
-  material.blendSrcAlpha = ZeroFactor;
-  material.blendDstAlpha = OneFactor;
+  material.blending = NoBlending;
+  material.side = DoubleSide;
   material.depthWrite = false;
   material.depthTest = true;
-  material.side = DoubleSide;
   // T-165: one flat quad, drawn once whichever way it faces: one draw instead of three's two-pass default, same pixels.
   material.forceSinglePass = true;
   material.fog = false;
@@ -207,6 +219,7 @@ export const createSunFlare = ({
     angle.value = (frame.rotationDegrees * Math.PI) / 180;
     colour.value.set(frame.colour[0], frame.colour[1], frame.colour[2]);
     // A flare of no size draws nothing (`BBRadius > 0`, `fxSunLight.cc:1898`).
+    encodedBlend.value = sunFlareParams.encodedBlend ? 1 : 0;
     mesh.visible = half.value > 0;
   };
 

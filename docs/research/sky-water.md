@@ -441,3 +441,5 @@ the material). The tests re-read every mission's blocks from the content fixture
   `sky_01.png` (right of centre) lies on the south-east side of the box by that mapping while the `Sun` object's
   direction (`script:base/data/missions/world_1.mis:54 "direction"`) points the light from the south-west; a capture
   of the original settles which is right.
+
+- **Sun flare blend domain (T-217).** The sky is white around a low sun because the flare quad is added to the encoded bytes: `fxSunLight::renderObject` `bin:0x5004e0`, mode 0 `glBlendFunc(GL_SRC_ALPHA, GL_ONE)` at `bin:0x50068a..0x500691`, into the 8-bit sRGB-encoded framebuffer. In linear light the same term (21 bytes on a G 227 sky) moves the pixel by one byte instead of 21. The port's flare now reads the frame, adds `texel * colour`, clamps at 1 and decodes (`sun-flare.ts`, lever `sunFlare.encodedBlend`); iceland cells 42-43 and Islands `west-water` cell 27 pass. Open `HYPOTHESIS`: the port's flare is about 1.6 times the original's at the sampled pixels, the animated brightness phase.

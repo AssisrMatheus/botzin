@@ -4,13 +4,10 @@
 // sky's fog bans had left the alpha below 1 (iceland's low sun, `work/t-193/frames/iceland.png`).
 import { describe, expect, test } from 'bun:test';
 import {
-  CustomBlending,
   MeshBasicNodeMaterial,
-  OneFactor,
+  NoBlending,
   PerspectiveCamera,
-  SrcAlphaFactor,
-  Texture,
-  ZeroFactor
+  Texture
 } from 'three/webgpu';
 
 import { createSunFlare, flareHalfSize } from './sun-flare.ts';
@@ -39,17 +36,14 @@ const flareOf = (size: number) =>
   });
 
 describe('sun flare (T-199)', () => {
-  test('blends the colour as GL_SRC_ALPHA, GL_ONE and leaves the frame alpha as it was', () => {
+  test('adds the colour in the shader and leaves the frame alpha as it was', () => {
     const flare = flareOf(0.7);
     const { material } = flare.mesh;
 
     expect(material).toBeInstanceOf(MeshBasicNodeMaterial);
-    expect(material.blending).toBe(CustomBlending);
-    expect(material.blendSrc).toBe(SrcAlphaFactor);
-    expect(material.blendDst).toBe(OneFactor);
-    // The alpha term: the destination's alpha, times one, plus nothing from the flare.
-    expect(material.blendSrcAlpha).toBe(ZeroFactor);
-    expect(material.blendDstAlpha).toBe(OneFactor);
+    // T-217: `GL_SRC_ALPHA, GL_ONE` on encoded bytes is done in the material (frame read), so no fixed-function blend runs
+    // and the frame's alpha (T-199) is written back as it was.
+    expect(material.blending).toBe(NoBlending);
     // Remote flare: depth tested, no depth write, no fog (`fxSunLight.cc:1773-1779`).
     expect(material.depthTest).toBe(true);
     expect(material.depthWrite).toBe(false);
