@@ -48,9 +48,18 @@ const fn mix(value: u64) -> u64 {
 /// Draw `counter` of `stream` for `seed`, as 64 random bits. Pure: no state, no clock.
 #[must_use]
 pub fn draw(seed: [u32; 2], stream: Stream, counter: u32) -> u64 {
+    draw_keyed(seed, stream_id(stream), counter)
+}
+
+/// Draw `counter` of the stream named by a raw `stream_key`, for `seed`: what [`draw`] computes for a [`Stream`]. For
+/// rules that are a pure function of an index and keep no counter in [`RngState`], such as the lightning strikes
+/// (T-203), so adding them changes neither the state nor its hash. Keys of `1 << 63` and above never meet a
+/// [`Stream`] id.
+#[must_use]
+pub fn draw_keyed(seed: [u32; 2], stream_key: u64, counter: u32) -> u64 {
     let key = (u64::from(seed[0]) << 32) | u64::from(seed[1]);
 
-    mix(mix(key ^ stream_id(stream).wrapping_mul(0xD6E8_FEB8_6659_FD93)) ^ u64::from(counter))
+    mix(mix(key ^ stream_key.wrapping_mul(0xD6E8_FEB8_6659_FD93)) ^ u64::from(counter))
 }
 
 /// The counter of `stream` in `rng`.

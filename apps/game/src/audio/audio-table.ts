@@ -99,6 +99,15 @@ export const DESCRIPTIONS = {
     positional: true,
     referenceDistance: 20,
     volume: 1
+  },
+  AudioThunder3d: {
+    channel: 'sim',
+    cite: 'script:base/server/environment.cs:12-20 (volume 1, isLooping 0, is3D 1, referenceDistance 500, maxDistance 8000, type $SimAudioType)',
+    isLooping: false,
+    maxDistance: 8000,
+    positional: true,
+    referenceDistance: 500,
+    volume: 1
   }
 } as const satisfies Record<string, Description>;
 
@@ -203,6 +212,26 @@ export const PROFILES = {
     cite: 'script:base/server/weapons/singlecannon.cs:1-5',
     description: 'AudioClose3d',
     file: 'weapons/singlecannon_firing.ogg'
+  },
+  ThunderCrash1Sound: {
+    cite: 'script:base/server/environment.cs:21-25 (thunder1.ogg, AudioThunder3d), named by `LightningStorm.thunderSounds[0]` (:44)',
+    description: 'AudioThunder3d',
+    file: 'environment/thunder1.ogg'
+  },
+  ThunderCrash2Sound: {
+    cite: 'script:base/server/environment.cs:26-30 (thunder2.ogg, AudioThunder3d), named by `LightningStorm.thunderSounds[1]` (:45)',
+    description: 'AudioThunder3d',
+    file: 'environment/thunder2.ogg'
+  },
+  ThunderCrash3Sound: {
+    cite: 'script:base/server/environment.cs:31-35 (thunder3.ogg, AudioThunder3d), named by `LightningStorm.thunderSounds[2]` (:46)',
+    description: 'AudioThunder3d',
+    file: 'environment/thunder3.ogg'
+  },
+  ThunderCrash4Sound: {
+    cite: 'script:base/server/environment.cs:36-40 (thunder4.ogg, AudioThunder3d), named by `LightningStorm.thunderSounds[3]` (:47)',
+    description: 'AudioThunder3d',
+    file: 'environment/thunder4.ogg'
   },
   WeaponUseSound: {
     cite: 'script:base/server/weapon.cs:1-5 (weapon_switch.ogg, AudioClose3d), played by `serverPlay3D(WeaponUseSound, %obj.getTransform())` at :52',

@@ -31,6 +31,13 @@ export const PATH_END_FLOATS = 8;
 /** The most samples the aid keeps (`MAX_SAMPLES` in `packages/sim/src/trajectory.rs`). */
 export const PATH_MAX_SAMPLES = 80;
 
+/** Floats of the lightning parameter block (`PARAM_FLOATS` in `packages/sim/src/lightning.rs`). */
+const LIGHTNING_PARAM_FLOATS = 20;
+/** Floats of one lightning segment record (`RECORD_FLOATS` in `packages/sim/src/lightning.rs`). */
+const LIGHTNING_RECORD_FLOATS = 20;
+/** Floats of the lightning exports' small output (a strike's eight, a thunder's three). */
+const LIGHTNING_SMALL_FLOATS = 8;
+
 /** The step code that means "cannot advance yet", which is not a failure. */
 const STALLED = 10;
 
@@ -610,7 +617,153 @@ export const loadSimWasm = async (bytes: BufferSource) => {
     };
   };
 
-  return { createNetSession, createSession, ok: true as const };
+  /**
+   * The pure lightning rules (T-203, `packages/sim/src/lightning.rs`): the strike clock and points, the thunder and the
+   * bolt segments as the module's `botzin_lightning_*` exports compute them from the match seed. `capacity` is the most
+   * segment records one `emit` may write. The bridge owns three scratch buffers in linear memory, freed by `dispose`; a
+   * view over one is kept while memory keeps its buffer. Nothing here reads a session or changes one.
+   */
+  const createLightningBridge = (capacity: number) => {
+    const block = put(new Uint8Array(LIGHTNING_PARAM_FLOATS * 4));
+    const small = put(new Uint8Array(LIGHTNING_SMALL_FLOATS * 4));
+    const records = put(new Uint8Array(capacity * LIGHTNING_RECORD_FLOATS * 4));
+
+    if ([block, small, records].some((buffer) => buffer.pointer % 4 !== 0)) {
+      return new SimExportError('botzin_sim_alloc (4-byte aligned)');
+    }
+
+    let views:
+      | undefined
+      | {
+          block: Float32Array;
+          buffer: ArrayBufferLike;
+          records: Float32Array;
+          small: Float32Array;
+        };
+    /** The views over the three buffers, made again only when memory has grown. */
+    const current = () => {
+      if (views?.buffer !== memory.buffer) {
+        views = {
+          block: new Float32Array(
+            memory.buffer,
+            block.pointer,
+            LIGHTNING_PARAM_FLOATS
+          ),
+          buffer: memory.buffer,
+          records: new Float32Array(
+            memory.buffer,
+            records.pointer,
+            capacity * LIGHTNING_RECORD_FLOATS
+          ),
+          small: new Float32Array(
+            memory.buffer,
+            small.pointer,
+            LIGHTNING_SMALL_FLOATS
+          )
+        };
+      }
+
+      return views;
+    };
+    /** Strike seeds are two `u32`s. */
+    const word = (value: number) => value >>> 0;
+
+    return {
+      /** `Strike::deathAge`, seconds. */
+      deathAge: () => must('botzin_lightning_death_age'),
+      /** Frees the scratch buffers; the bridge must not be used afterwards. */
+      dispose: () => {
+        release(block);
+        release(small);
+        release(records);
+      },
+      /** Writes the segments of strike `index` at `age` and returns how many records; read them with `records`. */
+      emit: (
+        seed: readonly [number, number],
+        index: number,
+        age: number,
+        end: readonly [number, number, number]
+      ) =>
+        must(
+          'botzin_lightning_emit',
+          block.pointer,
+          block.length,
+          word(seed[0]),
+          word(seed[1]),
+          index,
+          age,
+          end[0],
+          end[1],
+          end[2],
+          records.pointer,
+          records.length
+        ),
+      /** The record buffer of the last `emit`, valid until the next call. */
+      records: () => current().records,
+      /** Writes the parameter block (`lightning::Rule::from_le_bytes`). */
+      setRule: (floats: Float32Array) => {
+        current().block.set(floats);
+      },
+      /** Strike `index`'s eight geometry floats (`lightning::strike_geometry`) into `out`; the module's code, 0 on success. */
+      strike: (
+        seed: readonly [number, number],
+        index: number,
+        out: Float32Array
+      ) => {
+        const code = must(
+          'botzin_lightning_strike',
+          block.pointer,
+          block.length,
+          word(seed[0]),
+          word(seed[1]),
+          index,
+          small.pointer,
+          small.length
+        );
+
+        out.set(current().small.subarray(0, 8));
+
+        return code;
+      },
+      /** Strikes fired after `ticks` server ticks. */
+      strikesByTick: (perMinute: number, ticks: number) =>
+        must('botzin_lightning_strikes_by_tick', perMinute, ticks) >>> 0,
+      /** The thunder of strike `index` (`after`, seconds, sound) into `out`; the module's code, 0 on success. */
+      thunder: (
+        seed: readonly [number, number],
+        index: number,
+        camera: readonly [number, number],
+        strike: readonly [number, number],
+        sounds: number,
+        out: Float32Array
+      ) => {
+        const code = must(
+          'botzin_lightning_thunder',
+          word(seed[0]),
+          word(seed[1]),
+          index,
+          camera[0],
+          camera[1],
+          strike[0],
+          strike[1],
+          sounds,
+          small.pointer,
+          small.length
+        );
+
+        out.set(current().small.subarray(0, 3));
+
+        return code;
+      }
+    };
+  };
+
+  return {
+    createLightningBridge,
+    createNetSession,
+    createSession,
+    ok: true as const
+  };
 };
 
 /** A rollback session: the success value of `createNetSession`. */

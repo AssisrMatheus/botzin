@@ -15,6 +15,10 @@ import {
   toneParams
 } from '../renderer/features/tone-params.ts';
 import {
+  lightningLevers,
+  lightningParams
+} from '../renderer/lightning-params.ts';
+import {
   missionWallLevers,
   missionWallParams
 } from '../renderer/mission-area-wall-params.ts';
@@ -110,6 +114,13 @@ export const installLevers = async ({
       halfSize: cell(trajectoryAidParams, 'halfSize'),
       opacity: cell(trajectoryAidParams, 'opacity'),
       show: cell(trajectoryAidParams, 'show')
+    }),
+    // T-203: the lightning bolt; `lightning.ts` reads `lightningParams` each frame.
+    registry.bind(lightningLevers, {
+      decodeColour: cell(lightningParams, 'decodeColour'),
+      intensity: cell(lightningParams, 'intensity'),
+      jitterHz: cell(lightningParams, 'jitterHz'),
+      widthScale: cell(lightningParams, 'widthScale')
     }),
     // T-207: the mission area wall; the wall reads `missionWallParams` each frame.
     registry.bind(missionWallLevers, {

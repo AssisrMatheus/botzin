@@ -531,6 +531,26 @@ export const createMatchAudio = ({
     }
   };
 
+  /**
+   * Plays one profile once, `delaySeconds` from now, at a Torque point (the thunder, T-203: `alxPlay(profile, &transform)`
+   * at the strike's x and y with z 0, `bin:0x502690`). Heard only once a gesture has created the context; a name the
+   * table lacks is ignored.
+   */
+  const playOneShot = (
+    profile: string,
+    delaySeconds: number,
+    position: Vec3
+  ) => {
+    if (context !== undefined && !disposed && profile in PROFILES) {
+      playProfile(
+        context,
+        profile as ProfileName,
+        Math.max(0, delaySeconds) * 1000,
+        position
+      );
+    }
+  };
+
   /** Stops listening for gestures and closes the context; sounds still loading are dropped. */
   const dispose = () => {
     disposed = true;
@@ -562,5 +582,5 @@ export const createMatchAudio = ({
     tracked: tracked.length
   });
 
-  return { dispose, handleTick, stats, trackLoop };
+  return { dispose, handleTick, playOneShot, stats, trackLoop };
 };

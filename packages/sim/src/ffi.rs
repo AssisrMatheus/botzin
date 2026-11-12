@@ -1713,3 +1713,182 @@ pub unsafe extern "C" fn botzin_sim_free(handle: *mut c_void) {
     // SAFETY: the caller passes a handle made by `botzin_sim_create`, which is a boxed `Session`.
     drop(unsafe { Box::from_raw(handle.cast::<Session>()) });
 }
+
+/// Error code of the `botzin_lightning_*` exports: the parameter block is short or not positive (see
+/// `lightning::Rule::from_le_bytes`).
+const LIGHTNING_PARAMS: u32 = 1;
+/// Error code of the `botzin_lightning_*` exports: the output buffer is too small.
+const LIGHTNING_OUTPUT: u32 = 2;
+
+/// Borrows `len` writable bytes at `ptr`, or an empty slice for a null pointer or a zero length.
+///
+/// # Safety
+/// `ptr` must point to `len` writable bytes that nothing else uses meanwhile, or `len` must be zero.
+#[expect(
+    unsafe_code,
+    reason = "unsafe helper at the FFI boundary: it rebuilds a slice from the shell's pointer"
+)]
+unsafe fn output<'a>(ptr: *mut u8, len: usize) -> &'a mut [u8] {
+    if ptr.is_null() || len == 0 {
+        return &mut [];
+    }
+    // SAFETY: the caller guarantees `ptr` addresses `len` writable bytes and it is non-null here.
+    unsafe { core::slice::from_raw_parts_mut(ptr, len) }
+}
+
+/// The match seed from the two halves the shell passes.
+const fn lightning_seed(low: u32, high: u32) -> [u32; 2] {
+    [low, high]
+}
+
+/// How many `Lightning` strikes have fired after `ticks` server ticks at `strikes_per_minute` (`lightning::strikes_by_tick`,
+/// the closed form of `Lightning::processTick`'s clock, `bin:0x504a20`). A pure function: it reads no session.
+#[expect(
+    unsafe_code,
+    reason = "`no_mangle` keeps the export name stable for the shell (FFI boundary)"
+)]
+#[unsafe(no_mangle)]
+pub extern "C" fn botzin_lightning_strikes_by_tick(strikes_per_minute: u32, ticks: u32) -> u32 {
+    crate::lightning::strikes_by_tick(strikes_per_minute, ticks)
+}
+
+/// The age in seconds at which a strike is removed (`Strike::deathAge`, `bin:0x72f31c`).
+#[expect(
+    unsafe_code,
+    reason = "`no_mangle` keeps the export name stable for the shell (FFI boundary)"
+)]
+#[unsafe(no_mangle)]
+pub extern "C" fn botzin_lightning_death_age() -> f32 {
+    crate::lightning::STRIKE_DEATH_AGE
+}
+
+/// Writes where strike `index` goes (`lightning::strike_geometry`) as eight little-endian `f32` at `out_ptr`: the
+/// server's point (x, y), the client's point (x, y), the ray's top and bottom `z`, the two ten-bit units. `params_ptr`
+/// is the parameter block of `lightning::Rule::from_le_bytes` (`20 * 4` bytes). Returns 0, or 1 for a bad block, 2 for
+/// an output under 32 bytes.
+///
+/// # Safety
+/// Each pointer must address its length of readable (`params_ptr`) or writable (`out_ptr`) bytes, or the length must
+/// be zero.
+#[expect(
+    unsafe_code,
+    reason = "`no_mangle` keeps the export name stable for the shell (FFI boundary)"
+)]
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn botzin_lightning_strike(
+    params_ptr: *const u8,
+    params_len: usize,
+    seed_low: u32,
+    seed_high: u32,
+    index: u32,
+    out_ptr: *mut u8,
+    out_len: usize,
+) -> u32 {
+    // SAFETY: forwarded from this function's contract.
+    let params = unsafe { input(params_ptr, params_len) };
+    // SAFETY: forwarded from this function's contract.
+    let out = unsafe { output(out_ptr, out_len) };
+    let Some(rule) = crate::lightning::Rule::from_le_bytes(params) else {
+        return LIGHTNING_PARAMS;
+    };
+    let geometry =
+        crate::lightning::strike_geometry(lightning_seed(seed_low, seed_high), index, &rule);
+
+    if crate::lightning::write_floats(out, &geometry) {
+        0
+    } else {
+        LIGHTNING_OUTPUT
+    }
+}
+
+/// Writes the thunder of strike `index` (`lightning::thunder_for`, `lightning::thunder_pick`) as three little-endian
+/// `f32` at `out_ptr`: 0 when it plays at once or 1 when it plays after the delay, the delay in seconds, and the index of
+/// the sound among `sounds` (`randI(0, numThunders - 1)`). Returns 0, or 2 for an output under 12 bytes.
+///
+/// # Safety
+/// `out_ptr` must address `out_len` writable bytes, or the length must be zero.
+#[expect(
+    unsafe_code,
+    reason = "`no_mangle` keeps the export name stable for the shell (FFI boundary)"
+)]
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn botzin_lightning_thunder(
+    seed_low: u32,
+    seed_high: u32,
+    index: u32,
+    camera_x: f32,
+    camera_y: f32,
+    strike_x: f32,
+    strike_y: f32,
+    sounds: u32,
+    out_ptr: *mut u8,
+    out_len: usize,
+) -> u32 {
+    // SAFETY: forwarded from this function's contract.
+    let out = unsafe { output(out_ptr, out_len) };
+    let (after, seconds) =
+        match crate::lightning::thunder_for([camera_x, camera_y], [strike_x, strike_y]) {
+            crate::lightning::Thunder::Now => (0.0_f32, 0.0_f32),
+            crate::lightning::Thunder::After(seconds) => (1.0_f32, seconds),
+        };
+    let sound = crate::lightning::thunder_pick(
+        lightning_seed(seed_low, seed_high),
+        index,
+        usize::try_from(sounds).unwrap_or(0),
+    );
+    #[expect(
+        clippy::cast_precision_loss,
+        reason = "a sound index of at most a few is exact"
+    )]
+    let sound = sound as f32;
+
+    if crate::lightning::write_floats(out, &[after, seconds, sound]) {
+        0
+    } else {
+        LIGHTNING_OUTPUT
+    }
+}
+
+/// Writes the bolt segments of strike `index`, `age` seconds old, ending at `(end_x, end_y, end_z)`
+/// (`lightning::emit_strike`) into `out_ptr` as 80-byte records, and returns how many fit and were written; a bad
+/// parameter block writes nothing and returns 0.
+///
+/// # Safety
+/// Each pointer must address its length of readable (`params_ptr`) or writable (`out_ptr`) bytes, or the length must
+/// be zero.
+#[expect(
+    unsafe_code,
+    reason = "`no_mangle` keeps the export name stable for the shell (FFI boundary)"
+)]
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn botzin_lightning_emit(
+    params_ptr: *const u8,
+    params_len: usize,
+    seed_low: u32,
+    seed_high: u32,
+    index: u32,
+    age: f32,
+    end_x: f32,
+    end_y: f32,
+    end_z: f32,
+    out_ptr: *mut u8,
+    out_len: usize,
+) -> u32 {
+    // SAFETY: forwarded from this function's contract.
+    let params = unsafe { input(params_ptr, params_len) };
+    // SAFETY: forwarded from this function's contract.
+    let out = unsafe { output(out_ptr, out_len) };
+    let Some(rule) = crate::lightning::Rule::from_le_bytes(params) else {
+        return 0;
+    };
+    let count = crate::lightning::emit_strike(
+        lightning_seed(seed_low, seed_high),
+        index,
+        age,
+        &rule,
+        [end_x, end_y, end_z],
+        out,
+    );
+
+    u32::try_from(count).unwrap_or(u32::MAX)
+}

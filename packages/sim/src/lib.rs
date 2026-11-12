@@ -34,6 +34,7 @@ pub mod hash;
 pub mod hazard;
 pub mod image;
 mod input_legality;
+pub mod lightning;
 pub mod liquid;
 mod muzzle_rig;
 mod muzzle_root;

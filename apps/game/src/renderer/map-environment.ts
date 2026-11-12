@@ -544,6 +544,79 @@ const readPrecipitation = (
   windEffect: flagOr(sky, 'windEffectPrecipitation', false)
 });
 
+/**
+ * One `Lightning` and the `LightningData` it names (T-203). Absent fields keep the stock constructor's values
+ * (`bin:0x501260`, `lightning.cc:297-305`); the field tables are stock in Botzin's binary (`bin:0x501150`: the names,
+ * types and offsets). `thunderSounds` lists the datablock's `thunderSounds[i]` profile names in index order
+ * (`LightningData::preload` counts the non-empty ones, `lightning.cc:249`). Rotation is not read: the engine uses the
+ * position and the scale alone (`processEvent`, `bin:0x505480`).
+ */
+const readLightning = (
+  object: MissionObjectData,
+  datablock: MissionObjectData | undefined
+) => {
+  const read = reader(object);
+  /** A three-number field that may be absent: its numbers, or `fallback`. */
+  const vector = (key: string, fallback: Vec3) => {
+    const values = read.optionalNumbers(key);
+
+    return values !== undefined &&
+      values.length >= 3 &&
+      values.every((value) => Number.isFinite(value))
+      ? ([values[0] ?? 0, values[1] ?? 0, values[2] ?? 0] as const)
+      : fallback;
+  };
+  /** A four-number colour field that may be absent: its numbers, or `fallback`. */
+  const colour = (
+    key: string,
+    fallback: readonly [number, number, number, number]
+  ) => {
+    const values = read.optionalNumbers(key);
+
+    return values !== undefined &&
+      values.length >= 4 &&
+      values.every((value) => Number.isFinite(value))
+      ? ([
+          values[0] ?? 0,
+          values[1] ?? 0,
+          values[2] ?? 0,
+          values[3] ?? 0
+        ] as const)
+      : fallback;
+  };
+  const sounds = Object.entries(datablock?.fields ?? {})
+    .map(([key, value]) => ({
+      index: /^thunderSounds\["?(\d+)"?\]$/i.exec(key)?.[1],
+      value
+    }))
+    .filter((entry) => entry.index !== undefined && entry.value !== '')
+    .sort((a, b) => Number(a.index) - Number(b.index))
+    .map((entry) => entry.value);
+
+  return {
+    boltStartRadius: numberOr(object, 'boltStartRadius', 20),
+    chanceToHitTarget: numberOr(object, 'chanceToHitTarget', 0.5),
+    color: colour('color', [1, 1, 1, 1]),
+    fadeColor: colour('fadeColor', [0.1, 0.1, 1, 1]),
+    name: object.name ?? 'unnamed',
+    position: vector('position', [0, 0, 0]),
+    scale: vector('scale', [512, 512, 300]),
+    strikeRadius: numberOr(object, 'strikeRadius', 20),
+    strikesPerMinute: Math.max(
+      0,
+      Math.trunc(numberOr(object, 'strikesPerMinute', 12))
+    ),
+    /** `strikeTextures[0]` as the pack names it (`data/environment/lightning.dml`), `''` when none. */
+    strikeTexture: (fieldText(datablock, 'strikeTextures["0"]') ?? '').replace(
+      /^~\//,
+      ''
+    ),
+    strikeWidth: numberOr(object, 'strikeWidth', 2.5),
+    thunderSounds: sounds,
+    useFog: flagOr(object, 'useFog', true)
+  };
+};
+
 /** Every `WaterBlock` among the objects, in file order, or the error naming the first one that cannot be read. */
 const readWaterBlocks = (list: readonly MissionObjectData[]) => {
   const waters = list
@@ -631,6 +704,22 @@ export const readMapEnvironment = (content: unknown, mapId: string) => {
   return {
     flare,
     foliage,
+    /**
+     * The mission's `Lightning` objects with the `LightningData` they name (`LightningStorm` on swamp and deadcolony,
+     * `swamp.mis:1430`, `script:base/server/environment.cs:41`) and the rule `lightning.ts` draws (T-203); none on a map
+     * without one.
+     */
+    lightning: list
+      .filter((object) => object.class === 'Lightning')
+      .map((object) => {
+        const datablock = Array.isArray(datablocks)
+          ? datablocks
+              .filter(isMissionObject)
+              .find((block) => block.name === object.fields.dataBlock)
+          : undefined;
+
+        return readLightning(object, datablock);
+      }),
     mapId,
     /** The mission's `Movie` (the blimp), read for the scene objects (T-194, `match-scene-objects.ts`). */
     movie,
@@ -670,6 +759,8 @@ export const readMapEnvironment = (content: unknown, mapId: string) => {
 
 /** The `fxSunLight` part. */
 export type FlareDesc = NonNullable<MapEnvironment['flare']>;
+/** One `Lightning` with its datablock's thunder profiles (T-203). */
+export type LightningDesc = ReturnType<typeof readLightning>;
 /** A map's environment: the success value of {@link readMapEnvironment}. */
 export type MapEnvironment = Exclude<
   ReturnType<typeof readMapEnvironment>,

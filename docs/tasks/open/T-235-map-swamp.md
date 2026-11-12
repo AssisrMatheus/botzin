@@ -34,6 +34,10 @@ a full match. Parent: [T-223](T-223-all-missions.md); inventory: [`research/all-
 - [ ] Environment unit tests re-read the `.mis`
 - [ ] Frame by the cell rule, owner-approved, including the fog-volume check (T-204 carry; after T-244)
 - T-225 validator (2026-11-11): `?map=` does not start yet: a sky texture is missing from the KTX2 manifest (`work/t-225-val/restart-swamp.log`, `diag.log`).
+- T-203 (2026-11-12): lightning is ported as presentation (no game effect, `bin:0x501a90`); for this map's frame check: wire
+  the target rule to the match (ported and tested, not wired: a strike never ends on a bot yet), and compare the bolt with
+  `work/t-229/swamp/frames/shore-tomb.png`, whose dark segments an additive blend cannot make (check `renderObject`
+  `bin:0x5046c0` blend state and the empty strike texture `HYPOTHESIS`).
 
 ## Questions
 
