@@ -18,12 +18,14 @@
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
+use botzin_dif::{DifError, InteriorResource};
 use botzin_dts_collision::{CollisionShape, ShapeError, StaticObject};
 use botzin_game_schema::common::Vec3;
 use botzin_game_schema::content::MapDef;
 use rmpv::Value;
 use thiserror::Error;
 
+use crate::interior_world::{InteriorCollision, InteriorError, InteriorObject};
 use crate::terrain_world::TerrainWorld;
 use crate::world::{CollisionPoly, WorldHit, WorldQuery};
 
@@ -44,16 +46,46 @@ pub enum StaticsError {
         /// Why.
         error: ShapeError,
     },
-    /// A static has a zero or non-finite scale, or a transform that cannot be inverted.
+    /// A static or an interior has a zero or non-finite scale, or a transform that cannot be inverted.
     #[error("static {0} has an unusable transform")]
     Placement(String),
+    /// An interior's DIF is not in the blob.
+    #[error("no interior file for {0}")]
+    MissingInterior(String),
+    /// An interior file did not parse.
+    #[error("interior {name}: {error}")]
+    Interior {
+        /// The interior's key.
+        name: String,
+        /// Why.
+        error: DifError,
+    },
+    /// An interior parsed but its collision tables are inconsistent.
+    #[error("interior {name}: {error}")]
+    InteriorTables {
+        /// The interior's key.
+        name: String,
+        /// Why.
+        error: InteriorError,
+    },
 }
 
-/// The parsed collision shapes by their content key (`scene/woodbridge2.dts`).
+/// True for a blob key that names an interior (`buildings/platform/platform.dif`): the shapes are `.dts`.
+fn is_interior_key(key: &str) -> bool {
+    key.len()
+        .checked_sub(4)
+        .and_then(|at| key.get(at..))
+        .is_some_and(|tail| tail.eq_ignore_ascii_case(".dif"))
+}
+
+/// The parsed collision shapes by their content key (`scene/woodbridge2.dts`) and the interiors' collision tables
+/// by theirs (`buildings/platform/platform.dif`); a key ending in `.dif` is an interior (T-228).
 #[derive(Clone, Debug, Default)]
 pub struct ShapeLibrary {
     /// Shapes by key.
     shapes: BTreeMap<String, Arc<CollisionShape>>,
+    /// Interiors by key.
+    interiors: BTreeMap<String, Arc<InteriorCollision>>,
 }
 
 impl ShapeLibrary {
@@ -66,8 +98,30 @@ impl ShapeLibrary {
         files: impl IntoIterator<Item = (&'a str, &'a [u8])>,
     ) -> Result<Self, StaticsError> {
         let mut shapes = BTreeMap::new();
+        let mut interiors = BTreeMap::new();
 
         for (name, bytes) in files {
+            if is_interior_key(name) {
+                // The original DIF (a local peer) or the compact collision document derived from it (the validator).
+                let collision = if InteriorCollision::is_derived(bytes) {
+                    InteriorCollision::decode(bytes)
+                } else {
+                    let resource =
+                        InteriorResource::parse(bytes).map_err(|error| StaticsError::Interior {
+                            name: name.to_owned(),
+                            error,
+                        })?;
+
+                    InteriorCollision::from_resource(&resource)
+                }
+                .map_err(|error| StaticsError::InteriorTables {
+                    name: name.to_owned(),
+                    error,
+                })?;
+
+                let _ = interiors.insert(name.to_owned(), Arc::new(collision));
+                continue;
+            }
             let shape = CollisionShape::parse(bytes).map_err(|error| StaticsError::Shape {
                 name: name.to_owned(),
                 error,
@@ -75,7 +129,7 @@ impl ShapeLibrary {
 
             let _ = shapes.insert(name.to_owned(), Arc::new(shape));
         }
-        Ok(Self { shapes })
+        Ok(Self { shapes, interiors })
     }
 
     /// Reads the shell's blob: one `MessagePack` map from shape key (string) to the DTS file's bytes.
@@ -119,6 +173,17 @@ impl ShapeLibrary {
     pub fn get(&self, name: &str) -> Option<&Arc<CollisionShape>> {
         self.shapes.get(name)
     }
+
+    /// The interior's collision tables for `name`.
+    #[must_use]
+    pub fn interior(&self, name: &str) -> Option<&Arc<InteriorCollision>> {
+        self.interiors.get(name)
+    }
+
+    /// Adds an interior built elsewhere (a derived or synthetic one) under `name`.
+    pub fn insert_interior(&mut self, name: &str, collision: InteriorCollision) {
+        let _ = self.interiors.insert(name.to_owned(), Arc::new(collision));
+    }
 }
 
 /// The terrain plus the statics.
@@ -130,6 +195,8 @@ pub struct StaticsWorld {
     statics: Vec<StaticObject>,
     /// The polygons of each static's collision mesh in world space, with the box around them, in the same order.
     faces: Vec<StaticFaces>,
+    /// The `InteriorInstance`s in mission-file order (T-228).
+    interiors: Vec<InteriorObject>,
 }
 
 /// One static's collision polygons and the world box around them.
@@ -186,6 +253,7 @@ impl StaticsWorld {
             terrain,
             statics: Vec::new(),
             faces: Vec::new(),
+            interiors: Vec::new(),
         }
     }
 
@@ -223,12 +291,43 @@ impl StaticsWorld {
             .collect::<Result<Vec<_>, _>>()?;
 
         let faces = build_faces(&statics);
+        let interiors = map
+            .interiors
+            .iter()
+            .map(|placed| {
+                let collision = shapes
+                    .interior(&placed.interior)
+                    .ok_or_else(|| StaticsError::MissingInterior(placed.interior.clone()))?;
+
+                InteriorObject::new(
+                    collision.clone(),
+                    placed.position,
+                    placed.rotation,
+                    placed.scale,
+                )
+                .ok_or_else(|| {
+                    StaticsError::Placement(
+                        placed
+                            .name
+                            .clone()
+                            .unwrap_or_else(|| placed.interior.clone()),
+                    )
+                })
+            })
+            .collect::<Result<Vec<_>, _>>()?;
 
         Ok(Self {
             terrain,
             statics,
             faces,
+            interiors,
         })
+    }
+
+    /// The interiors, in mission-file order.
+    #[must_use]
+    pub fn interiors(&self) -> &[InteriorObject] {
+        &self.interiors
     }
 
     /// The statics, in mission-file order.
@@ -262,6 +361,18 @@ impl StaticsWorld {
                 });
             }
         }
+        self.cast_interiors(from, to, best)
+    }
+
+    /// Folds the interiors into `best`: the object whose `t` is strictly smaller wins (`Container::castRay`).
+    fn cast_interiors(&self, from: Vec3, to: Vec3, mut best: Option<WorldHit>) -> Option<WorldHit> {
+        for object in &self.interiors {
+            if let Some(hit) = object.cast_ray(from, to)
+                && best.is_none_or(|current| hit.t < current.t)
+            {
+                best = Some(hit);
+            }
+        }
         best
     }
 }
@@ -286,6 +397,16 @@ impl WorldQuery for StaticsWorld {
                 polys.extend(faces.polys.iter().cloned());
             }
         }
+        for object in &self.interiors {
+            object.visit_faces(min, max, &mut |face| {
+                polys.push(CollisionPoly {
+                    vertices: face.vertices.to_vec(),
+                    normal: face.normal,
+                    d: face.d,
+                    is_static: face.is_static,
+                });
+            });
+        }
         Some(polys)
     }
 
@@ -307,6 +428,9 @@ impl WorldQuery for StaticsWorld {
                 }
             }
         }
+        for object in &self.interiors {
+            object.visit_faces(min, max, visit);
+        }
         Some(())
     }
 
@@ -315,9 +439,10 @@ impl WorldQuery for StaticsWorld {
         self.cast(from, to)
     }
 
-    /// Coverage excludes `TSStatic` (`bin:0x4e20b7`).
+    /// Coverage excludes `TSStatic` (`bin:0x4e20b7`) but not interiors: the mask names `InteriorObjectType`
+    /// (`script:base/server/radiusDamage.cs:27`) and an `InteriorInstance` has it (`bin:0x58bf09`).
     fn cast_coverage(&self, from: Vec3, to: Vec3) -> Option<WorldHit> {
-        self.terrain.cast_hit(from, to)
+        self.cast_interiors(from, to, self.terrain.cast_hit(from, to))
     }
 
     /// See [`TerrainWorld`].
@@ -325,8 +450,17 @@ impl WorldQuery for StaticsWorld {
         self.terrain.inside_mission_area(position)
     }
 
-    /// The terrain's height: the flight seam asks about the ground, and a static is not ground.
+    /// The terrain's height, or an interior's highest surface under `(x, y)` when that is higher: the flight seam
+    /// asks about the ground, and a static is not ground. `HYPOTHESIS` for the interiors, see
+    /// [`InteriorObject::top_height`].
     fn ground_height(&self, x: f32, y: f32) -> Option<f32> {
-        self.terrain.ground_height(x, y)
+        let ground = self.terrain.ground_height(x, y);
+
+        self.interiors
+            .iter()
+            .filter_map(|object| object.top_height(x, y))
+            .fold(ground, |best, height| {
+                Some(best.map_or(height, |current| current.max(height)))
+            })
     }
 }

@@ -28,7 +28,7 @@ levels: [`docs/architecture/logging.md`](../docs/architecture/logging.md). `cite
 | [frame-compare](#frame-compare)       | `@botzin/frame-compare`    | Rust             | Scores a port frame against a capture of the original by the 95% look rule (`docs/architecture/validation.md`): share of compared pixels within a per-channel tolerance (default 24), with named rectangle masks (HUD), key-colour masks and a bright-speck mask (random snowflakes) counted apart, a per-cell grid, the mean bias, a diff image and port, original and diff side by side; `cells` scores by the owner's cell rule (T-215); `--masked-out <dir>` on `cells` writes each frame with the masked pixels 60% blue; `region` prints mean colours (T-197) |
 | [review-board](#review-board)         | `@botzin/review-board`     | Rust             | Serves a manifest of visual decisions (items with images, highlighted regions, drag-needle compares with a masked version, choice buttons, notes) as one local web page for the owner to review from another machine; prints each answer on stdout (`READY`, `OPEN`, `ANSWER`, `RESULT`, `DONE`) and exits when the owner submits                                                                                                                                                                                                                                   |
 | [portability-scan](#portability-scan) | `@botzin/portability-scan` | Rust             | Scans package scripts, `.husky` hooks, `lint-staged.config.mjs` and the sources of every workspace for constructs that run on one OS only (POSIX utilities, `VAR=x cmd`, `cargo` by name, `/tmp`, `/proc`, `setsid`, `sha256sum`, slash-joined paths, `HOME`, `.cmd` shims) and prints each with `file:line`; one PASS or FAIL line (T-025 oracle)                                                                                                                                                                                                                  |
-| [sim-derive](#sim-derive)             | `@botzin/sim-derive`       | Rust             | Reduces the original terrain to its heights and each static's DTS to its collision meshes (`derive`), checks the result against the originals through the sim's readers (heights equal, hull planes bit for bit, 4000 casts per shape), and records two-peer test replays plus the validator's tamper set (`fixtures`); the validator's CLI is `botzin-validate` in `packages/validator` (T-135)                                                                                                                                                                    |
+| [sim-derive](#sim-derive)             | `@botzin/sim-derive`       | Rust             | Reduces the original terrain to its heights, each static's DTS to its collision meshes and each placed `.dif` to its collision document (`derive`), checks the result against the originals through the sim's readers (heights equal, hull planes bit for bit, 4000 casts per shape), and records two-peer test replays plus the validator's tamper set (`fixtures`); the validator's CLI is `botzin-validate` in `packages/validator` (T-135)                                                                                                                      |
 
 ## Usage
 
@@ -356,7 +356,7 @@ manifest. Gates: `pnpm --filter @botzin/review-board lint|typecheck|test`.
 
 ### sim-derive
 
-`pnpm --filter @botzin/sim-derive start derive --content <json> --terrain <.ter> --shapes-dir <dir> --out <dir> [--map world_1]` and
+`pnpm --filter @botzin/sim-derive start derive --content <json> --terrain <.ter> --shapes-dir <dir> [--interiors-dir <dir>] --out <dir> [--map world_1]` and
 `pnpm --filter @botzin/sim-derive start fixtures --out <dir> --ticks <n> (--sim-wasm <file> | --sim-build <sha256>) [--synthetic | <derive options>] [--map world_1]`
 
 `--map` is the content's map id (the mission stem): whose statics' shapes are read and, for `fixtures`, the `mapId` of the
@@ -364,8 +364,8 @@ recorded match's setup (T-191; `world_1` replays are byte for byte what they wer
 
 `derive` writes the data the re-simulating validator holds (INV-NET-010) into `--out` (`manifest.json`, `content.json`,
 `terrain.ter`, `shapes.blob`): the terrain with only its heights, each static's DTS with only its `Collision-N` meshes, the content pack
-unchanged, and a manifest mapping the SHA-256 of the originals (what a replay names) to them. Before it writes it proves the
-result equal to the originals (same heights; same hull planes bit for bit; same casts). `fixtures` also records a match of `<n>` ticks
+unchanged, and a manifest mapping the SHA-256 of the originals (what a replay names) to them. A map with `interiors` (T-228) also puts each `.dif` it places into `shapes.blob` as a compact `BZIC` collision document (the BSP tree, convex hulls with their poly-list strings and coordinate bins, nothing a renderer could draw from; read from `--interiors-dir`, default `--shapes-dir`, key as in the content, e.g. `buildings/platform/platform.dif`). Before it writes it proves the
+result equal to the originals (same heights; same hull planes bit for bit; same casts; for an interior the same tables, hull polygons, hull queries and 4000 casts). `fixtures` also records a match of `<n>` ticks
 between two rollback peers over a 60 ms, 2 % loss link and writes `peer0.replay`, `peer1.replay`, the tamper set
 (`case-<name>.replay`) and `cases.json` (name, verdict code, tick, corrupted document byte). With `--sim-wasm` the peers are the shipped
 sim `.wasm` run by `wasmtime` (the replay the `.wasm` validator accepts; the native sim differs in the last bit of `sin`/`cos`/`acos` on the
@@ -400,6 +400,7 @@ Schema v6 (T-224): the maps are every entry of `MissionList` (`base/missionList.
 `environments.<map>.terrainDetailTexture` is the `TerrainBlock.detailTexture` as written and absent when the mission sets none (`swamp`: no default is invented), a `KillTrigger` with no `damageType`
 (`Islands.mis:836`) reads the empty string, and `environments.<map>.datablocks` also holds the `LightningData`, `ParticleEmitterNodeData` / `ParticleEmitterData` / `ParticleData` chain, `ActorData` (with its emitters)
 and `StaticShapeData` the objects name (`base/server/{environment,chimneyfire,fxdata}.cs`), after the earlier `PrecipitationData` and `AudioProfile` entries.
+Schema v8 (T-228): each map with `InteriorInstance`s holds `maps.<map>.interiors[]` (`interior` = `interiorFile` without `~/data/interiors/`, `position`, `rotation`, `scale`, optional `name`; omitted for a map with none, so `world_1` and `iceland` are byte for byte as before).
 Schema v7 (T-227): each `maps.<map>.water[]` block also holds `waveMagnitude` and `removeWetEdges` (`WaterBlock` fields; a missing field takes the stock constructor value 1.0 / false, recorded as a declared constant).
 `generate` writes the pack (default: the fixture; `--out` is refused outside `work/` unless it is the fixture, INV-ORIGINALS-002),
 then run `pnpm format`. `check` compares generated and committed JSON by value and lists every difference; `facts` prints one line per

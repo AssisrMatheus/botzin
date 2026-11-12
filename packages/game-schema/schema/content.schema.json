@@ -738,6 +738,52 @@
         "reloadMs"
       ]
     },
+    "InteriorInstance": {
+      "description": "An `InteriorInstance`: a building placed from a `.dif` (schema v8, T-228).",
+      "type": "object",
+      "properties": {
+        "interior": {
+          "description": "`interiorFile` without its `~/data/interiors/` prefix (`buildings/platform/platform.dif`).",
+          "type": "string"
+        },
+        "name": {
+          "description": "Object name, when the mission names it.",
+          "type": ["string", "null"]
+        },
+        "position": {
+          "description": "Position in world units.",
+          "type": "array",
+          "items": {
+            "type": "number",
+            "format": "float"
+          },
+          "maxItems": 3,
+          "minItems": 3
+        },
+        "rotation": {
+          "description": "Rotation as Torque's axis and angle: `x y z` of the axis, then the angle in degrees.",
+          "type": "array",
+          "items": {
+            "type": "number",
+            "format": "float"
+          },
+          "maxItems": 4,
+          "minItems": 4
+        },
+        "scale": {
+          "description": "Scale per axis (`mObjScale`; the mission's `scale`).",
+          "type": "array",
+          "items": {
+            "type": "number",
+            "format": "float"
+          },
+          "maxItems": 3,
+          "minItems": 3
+        }
+      },
+      "additionalProperties": false,
+      "required": ["interior", "position", "rotation", "scale"]
+    },
     "KillVolume": {
       "description": "A kill `Trigger`: an oriented box given by Torque's polyhedron (origin and three edges) times `scale`.",
       "type": "object",
@@ -826,6 +872,13 @@
           "format": "uint8",
           "maximum": 255,
           "minimum": 0
+        },
+        "interiors": {
+          "description": "`InteriorInstance` buildings in file order (schema v8, T-228). They collide through the original DIF's BSP\nand convex hulls; absent (and omitted when written) for a map without any.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/InteriorInstance"
+          }
         },
         "killVolumes": {
           "description": "Kill triggers.",

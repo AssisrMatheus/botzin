@@ -478,6 +478,10 @@ pub struct MapDef {
     /// `TSStatic` scenery shapes in file order (schema v2). They collide and render; the mission's
     /// lighting fields on them are renderer concerns and are not imported.
     pub statics: Vec<TsStatic>,
+    /// `InteriorInstance` buildings in file order (schema v8, T-228). They collide through the original DIF's BSP
+    /// and convex hulls; absent (and omitted when written) for a map without any.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub interiors: Vec<InteriorInstance>,
 }
 
 /// The mission's `TerrainBlock` placement: the fields of the object that the `.ter` file does not hold (schema v3).
@@ -575,6 +579,22 @@ pub struct TsStatic {
     /// Rotation as Torque's axis and angle: `x y z` of the axis, then the angle in degrees.
     pub rotation: [f32; 4],
     /// Scale per axis.
+    pub scale: Vec3,
+}
+
+/// An `InteriorInstance`: a building placed from a `.dif` (schema v8, T-228).
+#[derive(Clone, Debug, Deserialize, JsonSchema, PartialEq, Serialize)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
+pub struct InteriorInstance {
+    /// Object name, when the mission names it.
+    pub name: Option<String>,
+    /// `interiorFile` without its `~/data/interiors/` prefix (`buildings/platform/platform.dif`).
+    pub interior: String,
+    /// Position in world units.
+    pub position: Vec3,
+    /// Rotation as Torque's axis and angle: `x y z` of the axis, then the angle in degrees.
+    pub rotation: [f32; 4],
+    /// Scale per axis (`mObjScale`; the mission's `scale`).
     pub scale: Vec3,
 }
 

@@ -372,6 +372,7 @@ dependencies = [
  "allocation-counter",
  "botzin-ballistics-ref",
  "botzin-codec-rs",
+ "botzin-dif",
  "botzin-dts-collision",
  "botzin-game-schema",
  "botzin-input-codec",
@@ -393,6 +394,7 @@ version = "0.1.0"
 dependencies = [
  "allocation-counter",
  "botzin-codec-rs",
+ "botzin-dif",
  "botzin-dts-collision",
  "botzin-game-schema",
  "botzin-input-codec",

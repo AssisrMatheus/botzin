@@ -7,6 +7,7 @@ use rmpv::Value;
 use thiserror::Error;
 
 use crate::dts::{DtsError, derive_shape};
+use crate::interior::{InteriorDeriveError, derive_interior};
 use crate::terrain::derive_terrain;
 
 /// Why the documents could not be derived.
@@ -29,6 +30,23 @@ pub enum DeriveError {
     /// A shape the map's statics name was not supplied.
     #[error("no file for shape {0}")]
     MissingShape(String),
+    /// An interior file does not reduce (T-228).
+    #[error("interior {name}: {error}")]
+    Interior {
+        /// The interior's key.
+        name: String,
+        /// Why.
+        error: InteriorDeriveError,
+    },
+}
+
+/// True for a blob key that names an interior (`buildings/platform/platform.dif`); the shapes are `.dts`.
+#[must_use]
+pub fn is_interior_key(key: &str) -> bool {
+    key.len()
+        .checked_sub(4)
+        .and_then(|at| key.get(at..))
+        .is_some_and(|tail| tail.eq_ignore_ascii_case(".dif"))
 }
 
 /// The documents the peers played with, as the shell loads them: the content pack JSON, the original `.ter`, and
@@ -77,6 +95,35 @@ pub fn shape_keys(content: &[u8], map_id: &str) -> Result<Vec<String>, DeriveErr
             .get("shape")
             .and_then(serde_json::Value::as_str)
             .ok_or_else(|| DeriveError::Content("a static has no shape".to_owned()))?;
+
+        if !keys.iter().any(|known| known == key) {
+            keys.push(key.to_owned());
+        }
+    }
+    Ok(keys)
+}
+
+/// Every key of the shape blob for map `map_id`: the shape keys of its statics ([`shape_keys`]), then the interior
+/// keys of its `interiors` (T-228), once each in order of first use. A map without `interiors` adds none.
+///
+/// # Errors
+///
+/// [`DeriveError::Content`] as [`shape_keys`], or when an interior has no `interior` key.
+pub fn blob_keys(content: &[u8], map_id: &str) -> Result<Vec<String>, DeriveError> {
+    let mut keys = shape_keys(content, map_id)?;
+    let json: serde_json::Value =
+        serde_json::from_slice(content).map_err(|error| DeriveError::Content(error.to_string()))?;
+    let interiors = json
+        .get("maps")
+        .and_then(|maps| maps.get(map_id))
+        .and_then(|map| map.get("interiors"))
+        .and_then(serde_json::Value::as_array);
+
+    for entry in interiors.into_iter().flatten() {
+        let key = entry
+            .get("interior")
+            .and_then(serde_json::Value::as_str)
+            .ok_or_else(|| DeriveError::Content("an interior has no file".to_owned()))?;
 
         if !keys.iter().any(|known| known == key) {
             keys.push(key.to_owned());
@@ -142,6 +189,14 @@ pub fn derive(originals: &Originals) -> Result<Derived, DeriveError> {
         .shapes
         .iter()
         .map(|(name, bytes)| {
+            if is_interior_key(name) {
+                return derive_interior(bytes)
+                    .map(|derived| (name.clone(), derived))
+                    .map_err(|error| DeriveError::Interior {
+                        name: name.clone(),
+                        error,
+                    });
+            }
             derive_shape(bytes)
                 .map(|derived| (name.clone(), derived))
                 .map_err(|error| DeriveError::Shape {

@@ -6009,6 +6009,64 @@
     "deadcolony": {
       "dbIndex": 10,
       "generation": 2,
+      "interiors": [
+        {
+          "interior": "buildings/building_a/bda.dif",
+          "name": null,
+          "position": [38.4081, -254.096, 130.175],
+          "rotation": [1, 0, 0, 0],
+          "scale": [0.5, 0.5, 0.5]
+        },
+        {
+          "interior": "buildings/building_d/bdd.dif",
+          "name": null,
+          "position": [147.163, -84.684, 111.447],
+          "rotation": [1, 0, 0, 0],
+          "scale": [0.7, 0.7, 0.7]
+        },
+        {
+          "interior": "buildings/building_c/bdc.dif",
+          "name": null,
+          "position": [172.128, -160.035, 103.842],
+          "rotation": [1, 0, 0, 0],
+          "scale": [0.5, 0.5, 0.5]
+        },
+        {
+          "interior": "buildings/building_a/bda.dif",
+          "name": null,
+          "position": [231.123, -92.2813, 105.522],
+          "rotation": [1, 0, 0, 0],
+          "scale": [0.5, 0.5, 0.5]
+        },
+        {
+          "interior": "buildings/building_c/bdc.dif",
+          "name": null,
+          "position": [20.5279, 62.9669, 108.333],
+          "rotation": [1, 0, 0, 0],
+          "scale": [0.5, 0.5, 0.5]
+        },
+        {
+          "interior": "buildings/building_a/bda.dif",
+          "name": null,
+          "position": [117.096, 7.65672, 104.959],
+          "rotation": [1, 0, 0, 0],
+          "scale": [0.5, 0.5, 0.5]
+        },
+        {
+          "interior": "buildings/building_b/bdb.dif",
+          "name": null,
+          "position": [42.1997, -68.3245, 119.637],
+          "rotation": [0, 0, 1, 90.5273],
+          "scale": [1, 1, 1]
+        },
+        {
+          "interior": "buildings/building_b/bdb.dif",
+          "name": null,
+          "position": [-65.8475, -102.96, 158.826],
+          "rotation": [0, 0, 1, 177.617],
+          "scale": [1, 1, 1]
+        }
+      ],
       "killVolumes": [],
       "listIndex": 9,
       "missionArea": {
@@ -6329,6 +6387,43 @@
     "metalworld_2": {
       "dbIndex": 9,
       "generation": 2,
+      "interiors": [
+        {
+          "interior": "buildings/platform/platform.dif",
+          "name": null,
+          "position": [54.5683, -310.631, 50.4813],
+          "rotation": [1, 0, 0, 0],
+          "scale": [1, 1, 1]
+        },
+        {
+          "interior": "buildings/pier/pier.dif",
+          "name": null,
+          "position": [26.8192, -324.26, 34.9519],
+          "rotation": [0, 0, 1, 89.9544],
+          "scale": [1, 1, 1]
+        },
+        {
+          "interior": "buildings/platform/platform.dif",
+          "name": null,
+          "position": [-22.1829, -370.171, 50.4019],
+          "rotation": [0, 0, 1, 179.909],
+          "scale": [1, 1, 1]
+        },
+        {
+          "interior": "buildings/pier/pier.dif",
+          "name": null,
+          "position": [13.0828, -333.94, 45.2519],
+          "rotation": [0, 0, 1, 179.909],
+          "scale": [1, 1, 1]
+        },
+        {
+          "interior": "buildings/platform/platform.dif",
+          "name": null,
+          "position": [65.8095, -386.547, 52.2019],
+          "rotation": [0, 0, -1, 89.9544],
+          "scale": [1, 1, 1]
+        }
+      ],
       "killVolumes": [
         {
           "damageType": "AcidWater",
@@ -8310,7 +8405,7 @@
       "minSpeed": 1
     }
   },
-  "schemaVersion": 7,
+  "schemaVersion": 8,
   "weapons": {
     "AssaultRifle": {
       "ammo": {

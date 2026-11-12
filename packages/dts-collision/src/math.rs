@@ -5,7 +5,7 @@
 pub type Vec3 = [f32; 3];
 
 /// A 3 x 4 affine matrix, row-major: three rows of `[m0, m1, m2, translation]`.
-pub(crate) type Affine = [[f32; 4]; 3];
+pub type Affine = [[f32; 4]; 3];
 
 /// The identity transform.
 pub(crate) const IDENTITY: Affine = [
@@ -46,7 +46,7 @@ pub(crate) fn normalize(v: Vec3) -> Vec3 {
 
 /// `MatrixF::mulP`: `M * (p, 1)`.
 #[must_use]
-pub(crate) fn mul_point(m: &Affine, p: Vec3) -> Vec3 {
+pub fn mul_point(m: &Affine, p: Vec3) -> Vec3 {
     let row = |r: &[f32; 4]| r[0] * p[0] + r[1] * p[1] + r[2] * p[2] + r[3];
 
     [row(&m[0]), row(&m[1]), row(&m[2])]
@@ -54,7 +54,7 @@ pub(crate) fn mul_point(m: &Affine, p: Vec3) -> Vec3 {
 
 /// `MatrixF::mulV`: `M * (v, 0)`.
 #[must_use]
-pub(crate) fn mul_vector(m: &Affine, v: Vec3) -> Vec3 {
+pub fn mul_vector(m: &Affine, v: Vec3) -> Vec3 {
     let row = |r: &[f32; 4]| r[0] * v[0] + r[1] * v[1] + r[2] * v[2];
 
     [row(&m[0]), row(&m[1]), row(&m[2])]
@@ -86,7 +86,7 @@ pub(crate) fn mul(a: &Affine, b: &Affine) -> Affine {
 /// The inverse of an affine matrix (`MatrixF::inverse` for an affine matrix), or `None` when the 3 x 3 part is
 /// singular.
 #[must_use]
-pub(crate) fn inverse(m: &Affine) -> Option<Affine> {
+pub fn inverse(m: &Affine) -> Option<Affine> {
     let [r0, r1, r2] = *m;
     let det = r0[0] * (r1[1] * r2[2] - r1[2] * r2[1]) - r0[1] * (r1[0] * r2[2] - r1[2] * r2[0])
         + r0[2] * (r1[0] * r2[1] - r1[1] * r2[0]);
@@ -127,7 +127,7 @@ pub(crate) fn inverse(m: &Affine) -> Option<Affine> {
 /// quaternion `(x, y, z, w)`, identity when the vector part is tiny. Torque's matrix for a quaternion is the
 /// transpose of the usual column-vector rotation, so a positive angle about +Z turns clockwise seen from above.
 #[must_use]
-pub(crate) fn quat_matrix(x: f32, y: f32, z: f32, w: f32) -> Affine {
+pub fn quat_matrix(x: f32, y: f32, z: f32, w: f32) -> Affine {
     if x * x + y * y + z * z < 10E-20 {
         return IDENTITY;
     }

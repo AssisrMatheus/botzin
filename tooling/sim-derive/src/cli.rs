@@ -8,7 +8,8 @@ use std::process::ExitCode;
 use botzin_log::logger;
 use botzin_validator::docs::sha256_hex;
 
-use crate::docs::{Derived, Originals, derive, encode_blob, shape_keys};
+use crate::docs::{Derived, Originals, blob_keys, derive, encode_blob, is_interior_key};
+use crate::interior::verify_interior;
 use crate::record::{record, record_wasm};
 use crate::synthetic;
 use crate::tamper::tamper_set;
@@ -19,7 +20,8 @@ pub const HELP: &str = "\
 # sim-derive: derive the validator's simulation-only data from the original files (T-135)
 
 synopsis:
-  sim-derive derive --content <json> --terrain <.ter> --shapes-dir <dir> --out <dir> [--map world_1]
+  sim-derive derive --content <json> --terrain <.ter> --shapes-dir <dir> [--interiors-dir <dir>] --out <dir>
+                    [--map world_1]
   sim-derive fixtures --out <dir> --ticks <n> (--sim-wasm <file> | --sim-build <sha256>) [--synthetic | <derive options>]
                      [--map world_1]
 
@@ -27,6 +29,8 @@ derive    reduces the terrain to its heights and each static's DTS to its Collis
           against the originals (heights equal, hull planes bit for bit, 4000 casts per shape), and writes
           manifest.json, content.json, terrain.ter and shapes.blob into --out (keep it under work/: the original
           shapes' hull data is original-derived, INV-ORIGINALS-002 applies to your copy, never commit it).
+          A map with `interiors` (T-228) also reduces each `.dif` (read from --interiors-dir, default --shapes-dir)
+          to its collision document (BSP, hulls, bins) and checks tables, polygons, hull queries and casts.
 fixtures  records a two-peer match of <n> ticks through the FFI session with the T-134 recorder, derives the
           documents, and writes the derived documents, both peers' replays (peer0.replay, peer1.replay), the
           tamper set (case-<name>.replay) and cases.json (name, code, tick, corruption) into --out. --synthetic
@@ -51,6 +55,8 @@ struct Options {
     terrain: Option<PathBuf>,
     /// The directory of the original shapes, holding `<shape key>`.
     shapes_dir: Option<PathBuf>,
+    /// The directory of the original interiors, holding `<interior key>` (defaults to the shapes directory).
+    interiors_dir: Option<PathBuf>,
     /// The output directory.
     out: Option<PathBuf>,
     /// The map.
@@ -87,6 +93,7 @@ fn options(args: &[&str], cwd: &Path) -> Option<Options> {
             "--content" => parsed.content = Some(cwd.join(value)),
             "--terrain" => parsed.terrain = Some(cwd.join(value)),
             "--shapes-dir" => parsed.shapes_dir = Some(cwd.join(value)),
+            "--interiors-dir" => parsed.interiors_dir = Some(cwd.join(value)),
             "--out" => parsed.out = Some(cwd.join(value)),
             "--map" => (*value).clone_into(&mut parsed.map),
             "--ticks" => parsed.ticks = value.parse().ok()?,
@@ -124,10 +131,18 @@ fn originals(options: &Options) -> Result<Originals, String> {
         );
     };
     let content = read(content)?;
-    let shapes = shape_keys(&content, &options.map)
+    let shapes = blob_keys(&content, &options.map)
         .map_err(|error| error.to_string())?
         .into_iter()
-        .map(|key| read(&dir.join(&key)).map(|bytes| (key, bytes)))
+        .map(|key| {
+            let from = if is_interior_key(&key) {
+                options.interiors_dir.as_deref().unwrap_or(dir)
+            } else {
+                dir
+            };
+
+            read(&from.join(&key)).map(|bytes| (key, bytes))
+        })
         .collect::<Result<Vec<_>, _>>()?;
 
     Ok(Originals {
@@ -185,17 +200,33 @@ fn derive_checked(originals: &Originals, lines: &mut Vec<String>) -> Result<Deri
         let reduced = blob
             .get(name)
             .ok_or_else(|| format!("shape {name} missing from the derived blob"))?;
-        let count =
-            verify_shape(original, reduced).map_err(|error| format!("shape {name}: {error}"))?;
+        let count = if is_interior_key(name) {
+            verify_interior(original, reduced)
+                .map_err(|error| format!("interior {name}: {error}"))?
+        } else {
+            verify_shape(original, reduced).map_err(|error| format!("shape {name}: {error}"))?
+        };
 
         planes += count;
         lines.push(format!(
-            "shape {name}: {} -> {} bytes, {count} hull planes equal",
+            "{} {name}: {} -> {} bytes, {count} {} equal",
+            if is_interior_key(name) {
+                "interior"
+            } else {
+                "shape"
+            },
             original.len(),
-            reduced.len()
+            reduced.len(),
+            if is_interior_key(name) {
+                "hull polygons"
+            } else {
+                "hull planes"
+            }
         ));
     }
-    lines.push(format!("shapes: {planes} hull planes equal in total"));
+    lines.push(format!(
+        "shapes: {planes} hull planes and polygons equal in total"
+    ));
     Ok(derived)
 }
 

@@ -152,7 +152,7 @@ data and a separate conversion. The parser exposes everything needed (`Interior:
 
 **For T-228.** `botzin-dif` keeps the collision tables exactly as stored: planes (flip bit unresolved until
 `Interior::flipped_plane`), points, windings, BSP nodes and solid leaves, convex hulls with their index lists and
-poly-list planes, points and strings, coordinate bins, null surfaces, and the vehicle-collision block (`VehicleCollision`).
+poly-list planes, points and strings, coordinate bins, null surfaces, and the vehicle-collision block (`VehicleCollision`). T-228 ported the collision from them (BSP `castRay`, convex hulls and coordinate bins for the player sweep): [`interior-collision.md`](interior-collision.md).
 
 ### TER
 

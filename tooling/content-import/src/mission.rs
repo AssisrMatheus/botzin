@@ -9,7 +9,8 @@
 //! by data and nothing here names a map.
 
 use botzin_game_schema::content::{
-    KillVolume, MapDef, MissionArea, SpawnSphere, TerrainDef, TsStatic, WaterBlock,
+    InteriorInstance, KillVolume, MapDef, MissionArea, SpawnSphere, TerrainDef, TsStatic,
+    WaterBlock,
 };
 
 use crate::Importer;
@@ -24,6 +25,8 @@ const LIST: &str = "base/missionList.cs";
 const MISSIONS: &str = "base/data/missions/";
 /// Where shapes named `~/data/shapes/...` live, as the schema writes them.
 const SHAPES: &str = "~/data/shapes/";
+/// Where an `InteriorInstance`'s `interiorFile` lives.
+const INTERIORS: &str = "~/data/interiors/";
 
 /// A three-number field as the schema's vector.
 fn vec3(found: &Found<Vec<f64>>) -> Result<[f32; 3], ImportError> {
@@ -174,6 +177,7 @@ pub fn map(imp: &mut Importer<'_>, stem: &str) -> Result<MapDef, ImportError> {
         kill_volumes: kill_volumes(imp, &base, root)?,
         water: water(imp, &base, root)?,
         statics: statics(imp, &base, root)?,
+        interiors: interiors(imp, &base, root)?,
     })
 }
 
@@ -444,4 +448,50 @@ fn statics(imp: &mut Importer<'_>, base: &str, root: &Block) -> Result<Vec<TsSta
         });
     }
     Ok(shapes)
+}
+
+/// The `InteriorInstance` buildings, in file order (T-228): the file, position, rotation and scale the engine's
+/// `InteriorInstance` takes from the mission. Nothing is map-specific.
+fn interiors(
+    imp: &mut Importer<'_>,
+    base: &str,
+    root: &Block,
+) -> Result<Vec<InteriorInstance>, ImportError> {
+    let mut placed = Vec::new();
+    for block in root
+        .descendants()
+        .into_iter()
+        .filter(|b| b.class == "InteriorInstance")
+    {
+        let at = format!("{base}/interiors/{}", placed.len());
+        if block.name.is_some() {
+            imp.record_line(&format!("{at}/name"), &block.path, block.line);
+        }
+        let file = block.text("interiorFile")?;
+        let position = block.numbers("position", 3)?;
+        let rotation = block.numbers("rotation", 4)?;
+        let scale = block.numbers("scale", 3)?;
+        imp.record(&format!("{at}/interior"), &file);
+        imp.record(&format!("{at}/position"), &position);
+        imp.record(&format!("{at}/rotation"), &rotation);
+        imp.record(&format!("{at}/scale"), &scale);
+        let relative = file
+            .value
+            .strip_prefix(INTERIORS)
+            .ok_or_else(|| ImportError::BadValue {
+                path: file.path.clone(),
+                line: file.line,
+                expected: format!("interiorFile under `{INTERIORS}`, not `{}`", file.value),
+            })?;
+        let [rx, ry, rz, angle] = <[f64; 4]>::try_from(rotation.value.as_slice())
+            .map_err(|_| ImportError::Inconsistent("rotation is not four numbers".to_owned()))?;
+        placed.push(InteriorInstance {
+            name: block.name.clone(),
+            interior: relative.to_owned(),
+            position: vec3(&position)?,
+            rotation: [to_f32(rx), to_f32(ry), to_f32(rz), to_f32(angle)],
+            scale: vec3(&scale)?,
+        });
+    }
+    Ok(placed)
 }

@@ -61,7 +61,8 @@ const DEG_TO_RAD: f32 = core::f32::consts::PI / 180.0;
 
 /// `SceneObject::resetWorldBox`: the box scaled by `scale`, then `MatrixF::mul(Box3F)` (the axis-aligned box of
 /// the transformed box, summed row by row from the translation).
-fn world_box(bounds: &[Vec3; 2], to_world: &Affine, scale: Vec3) -> [Vec3; 2] {
+#[must_use]
+pub fn world_box(bounds: &[Vec3; 2], to_world: &Affine, scale: Vec3) -> [Vec3; 2] {
     let (low, high) = (
         [
             bounds[0][0] * scale[0],
@@ -90,7 +91,8 @@ fn world_box(bounds: &[Vec3; 2], to_world: &Affine, scale: Vec3) -> [Vec3; 2] {
 }
 
 /// `Box3F::collideLine(start, end)` (`math/mBox.cc:9`): the segment meets the box, ends inclusive.
-fn collide_line(bounds: &[Vec3; 2], start: Vec3, end: Vec3) -> bool {
+#[must_use]
+pub fn collide_line(bounds: &[Vec3; 2], start: Vec3, end: Vec3) -> bool {
     let (mut first, mut last) = (0.0_f32, 1.0_f32);
 
     let axes = start.iter().zip(&end).zip(bounds[0].iter().zip(&bounds[1]));
