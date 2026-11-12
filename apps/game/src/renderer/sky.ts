@@ -7,9 +7,13 @@ import {
   cameraProjectionMatrixInverse,
   cameraWorldMatrix,
   Discard,
+  float,
   Fn,
   If,
+  mix,
   screenUV,
+  sRGBTransferEOTF,
+  sRGBTransferOETF,
   texture as textureNode,
   uniform,
   vec2,
@@ -25,6 +29,7 @@ import {
   Group,
   Mesh,
   MeshBasicNodeMaterial,
+  type Node,
   OneFactor,
   OneMinusSrcAlphaFactor,
   SrcAlphaFactor,
@@ -33,6 +38,7 @@ import {
   ZeroFactor
 } from 'three/webgpu';
 
+import { skyBansParams } from './sky-params.ts';
 import {
   BAN_VERTEX_CAPACITY,
   skyBanMesh,
@@ -102,36 +108,51 @@ export const createSky = ({ faces, fog, params, textureSize }: SkyOptions) => {
   const face = attribute('face', 'float');
   const boxMaterial = new MeshBasicNodeMaterial();
 
-  // One draw for five faces. Reconstruct the ray in the fragment: the interpolated box UVs distort on the T-211
-  // wall-angle cameras even though its vertices and world matrix match the recorded GL draw (T-218).
-  boxMaterial.colorNode = Fn(() => {
-    const coord = vec2(screenUV.x.mul(2).sub(1), screenUV.y.mul(-2).add(1));
-    const view = cameraProjectionMatrixInverse.mul(vec4(coord, 1, 1));
-    const direction = cameraWorldMatrix.mul(vec4(view.xyz, 0)).xyz;
-    const sideAxis = direction.x.abs().max(direction.z.abs());
-    If(
-      face
-        .lessThan(3.5)
-        .and(direction.y.mul(half).div(sideAxis).lessThan(lower)),
-      () => {
-        Discard();
-      }
+  // The view ray through the fragment, rebuilt from the screen position: the interpolated box UVs distort on the T-211
+  // wall-angle cameras even though its vertices and world matrix match the recorded GL draw (T-218). The bans use the
+  // same ray, because the box and the bans are both centred on the camera (T-245).
+  const coord = vec2(screenUV.x.mul(2).sub(1), screenUV.y.mul(-2).add(1));
+  const view = cameraProjectionMatrixInverse.mul(vec4(coord, 1, 1));
+  const direction = cameraWorldMatrix.mul(vec4(view.xyz, 0)).xyz;
+  const sideAxis = direction.x.abs().max(direction.z.abs());
+
+  // The box face a ray leaves through: sides 0 to 3 are the box planes z = +half, x = +half, z = -half and x = -half in
+  // scene axes (`skyFaces`), 4 the top, 5 the bottom (not drawn: `renderBottomTexture` is off).
+  const rayFace = direction.y
+    .abs()
+    .greaterThan(sideAxis)
+    .select(
+      direction.y.greaterThan(0).select(float(4), float(5)),
+      direction.x
+        .abs()
+        .greaterThanEqual(direction.z.abs())
+        .select(
+          direction.x.greaterThan(0).select(float(1), float(3)),
+          direction.z.greaterThan(0).select(float(0), float(2))
+        )
     );
-    const isTop = face.greaterThan(3.5);
+
+  /**
+   * The box's texel for a face index along the fragment's ray, with a validity flag in `a`: 0 where the original draws no
+   * box (a side below the lower ban, which `sgUtil_clipToPlane` removes, `sky.cc:861`, or the bottom), so the
+   * viewport still holds the clear colour.
+   */
+  const skyTexel = Fn(([faceIndex]: [Node<'float'>]) => {
+    const isTop = faceIndex.greaterThan(3.5);
     const axis = isTop.select(direction.y.abs(), sideAxis);
-    const uDir = face
+    const uDir = faceIndex
       .lessThan(0.5)
       .select(
         direction.x,
-        face
+        faceIndex
           .lessThan(1.5)
           .select(
             direction.z.negate(),
-            face
+            faceIndex
               .lessThan(2.5)
               .select(
                 direction.x.negate(),
-                face.lessThan(3.5).select(direction.z, direction.x)
+                faceIndex.lessThan(3.5).select(direction.z, direction.x)
               )
           )
       );
@@ -153,24 +174,42 @@ export const createSky = ({ faces, fog, params, textureSize }: SkyOptions) => {
     /** Samples one face at its camera-ray intersection. */
     const sample = (index: number) =>
       textureNode(faces[index] ?? first, coords);
-    const picked = face
+    const picked = faceIndex
       .lessThan(0.5)
       .select(
         sample(0),
-        face
+        faceIndex
           .lessThan(1.5)
           .select(
             sample(1),
-            face
+            faceIndex
               .lessThan(2.5)
               .select(
                 sample(2),
-                face.lessThan(3.5).select(sample(3), sample(4))
+                faceIndex.lessThan(3.5).select(sample(3), sample(4))
               )
           )
       );
+    const drawn = faceIndex
+      .lessThan(4.5)
+      .and(
+        faceIndex
+          .greaterThan(3.5)
+          .or(direction.y.mul(half).div(sideAxis).greaterThanEqual(lower))
+      );
 
-    return vec4(picked.rgb, 1);
+    return vec4(picked.rgb, drawn.select(float(1), float(0)));
+  });
+
+  // One draw for five faces.
+  boxMaterial.colorNode = Fn(() => {
+    const texel = skyTexel(face);
+
+    If(texel.a.lessThan(0.5), () => {
+      Discard();
+    });
+
+    return vec4(texel.rgb, 1);
   })();
   boxMaterial.depthTest = false;
   boxMaterial.depthWrite = false;
@@ -207,7 +246,28 @@ export const createSky = ({ faces, fog, params, textureSize }: SkyOptions) => {
   const banMaterial = new MeshBasicNodeMaterial();
   const color = uniform(realFogColor(fog));
 
-  banMaterial.colorNode = vec4(color, attribute('alpha', 'float'));
+  // T-245: the original blends the bans into its 8-bit framebuffer of sRGB-encoded bytes (`glBlendFunc(0x302, 0x303)`,
+  // `Sky::render` `bin:0x611d90`), where the scene target here is linear. The bans draw right after the box with the
+  // depth test off, so what lies under a ban fragment is the box texel along its ray (the clear colour where no box is
+  // drawn): the material recomputes it, mixes the encoded values and writes the decoded result with alpha 1, which the
+  // unchanged `SrcAlpha, OneMinusSrcAlpha` state turns into a plain write of the colour (`blendDstAlpha One` keeps the
+  // frame's alpha, T-200). With the lever off it returns the fog colour and the ban alpha as before.
+  const encodedBlend = uniform(1);
+  const banAlpha = attribute('alpha', 'float');
+  const banTexel = skyTexel(rayFace);
+  const backdrop = mix(color, banTexel.rgb, banTexel.a);
+  const encodedColor = sRGBTransferEOTF(
+    mix(
+      sRGBTransferOETF(backdrop) as Node<'vec3'>,
+      sRGBTransferOETF(color) as Node<'vec3'>,
+      banAlpha
+    )
+  ) as Node<'vec3'>;
+
+  banMaterial.colorNode = vec4(
+    mix(color, encodedColor, encodedBlend),
+    mix(banAlpha, float(1), encodedBlend)
+  );
   banMaterial.blending = CustomBlending;
   banMaterial.blendSrc = SrcAlphaFactor;
   banMaterial.blendDst = OneMinusSrcAlphaFactor;
@@ -242,6 +302,7 @@ export const createSky = ({ faces, fog, params, textureSize }: SkyOptions) => {
     const state = skyBans(params, torqueZ);
     const key = `${String(state.lower)}|${String(state.upper)}|${String(state.alphaLower)}|${String(state.alphaUpper)}`;
 
+    encodedBlend.value = skyBansParams.encodedBlend ? 1 : 0;
     box.visible = state.drawBox && layers.box;
     bans.visible = state.drawBans && layers.bans;
     lower.value = state.lower;

@@ -52,6 +52,15 @@ nothing here decompiled `Sky::render` or `fluid::Render` in the binary.
   `encode(c / A) * A`, darker than its colour (`scene-objects.md`, "Frame alpha"). At the original captures' cameras
   (5x5 means): iceland (960, 300) was 171, now 196, original 195 (`work/t-185/original/frames/snow-real.png`); (60, 320)
   169, now 193, original 190; world_1 (250, 320) was 206, now 215, original 214 (`work/t-087/original/sky-water.png`).
+- **Ban blend domain and geometry (T-245).** The bans are drawn with `glBlendFunc(0x302, 0x303)` into the 8-bit sRGB-encoded back buffer
+  (`Sky::render` `bin:0x611d90`: box `0x60c6a0`, clouds, then `calcBans` `0x60fa70` and `renderBans` `0x60cb60`), so the result is
+  `dst * (1 - a) + fog * a` on encoded bytes. The strip is **not** on the box: it is a 16-facet cone ring of radius `half` (height 0) to
+  `half * sqrt(1 - (60/half)^2)` (height 60), `half = visibleDistance * 0.95 / sqrt 3` (`0x60fa88`, `0x60fb94`; constants `0x746970`, `0x746980`),
+  alpha 255 at the lower ring to `(U8)(alpha * 255)` at the upper (round toward zero, `bin:0x60cb7e..0x60cbc0`), and the box's height at the same ray
+  gives a different alpha (Islands south-sea (900, 330): 0.256 on the ring, 0.045 on the box). Check at seven pixels of
+  `work/t-229/Islands/frames/south-sea.png` (`work/t-245/ban_pixels.py`): the encoded blend is within 1.6 bytes of the original, the linear one misses
+  red by 23 to 41. The port's ban material recomputes the box texel along its ray (`skyTexel`, `sky.ts`) and mixes encoded
+  (`sky-ban-blend.ts` is the rule, `skyBans.encodedBlend` the lever). Clouds sit between box and bans in the original; no current map has a layer (T-231).
 - **Seen in the match:** the camera sits about 5 above a bot (z 79 to 88 in world_1), above the fog line, so the
   default 0/60 bans apply.
 
@@ -402,7 +411,7 @@ the material). The tests re-read every mission's blocks from the content fixture
 - **Framebuffer space.** The original blends each pass into an 8-bit sRGB-encoded framebuffer. three.js composites in a
   linear half-float target and encodes at the end (`Renderer.needsFrameBufferTarget`, three r186). The water
   composes its six passes in the encoded domain in the shader and converts once, as a premultiplied blend; opaque water
-  preserves the pass blend domain, while translucent shallows approximate it. The fog bans blend in linear space.
+  preserves the pass blend domain, while translucent shallows approximate it. The fog bans blend on the encoded bytes (T-245, "Ban blend domain" above).
 - **Water grid.** UVs, specular and environment are per vertex in the original's quadtree (`fluidQuadTree.cc`); the port
   interpolates them on a regular grid of the binary's high-detail spacing. The original morphs and coarsens blocks beyond
   75 units (`bin:0x604cd0`), which remains unported. The fog uses the low-LOD block corners and centre

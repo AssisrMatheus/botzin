@@ -20,10 +20,10 @@ saturated blue fog over a cream sky as dR +13..+23 across the horizon band (T-23
 
 ## Done when
 
-- [ ] Ban draw and blend state cited from the binary
-- [ ] Encoded-domain ban blend in the port (precedent: `mission-area-wall.ts` T-207, `decals.ts` T-209: frame read,
+- [x] Ban draw and blend state cited from the binary
+- [x] Encoded-domain ban blend in the port (precedent: `mission-area-wall.ts` T-207, `decals.ts` T-209: frame read,
       encode, mix, decode), allocation-free, with its lever
-- [ ] Pixel unit test (encoded passes, linear misses)
+- [x] Pixel unit test (encoded passes, linear misses)
 - [ ] T-232 band cells 0; Classic 10/10; moved frames viewed and reported
 
 ## Notes / evidence
@@ -106,3 +106,41 @@ Phase 1 result: criterion (1) done, criterion (2) fixture computed (the test its
   `skyTexel` approach, check whether the port draws any cloud layer on any map today (and what T-231 will add): where a
   cloud layer is under a ban, the destination is box plus clouds, not the box texel. The approach must hold for those maps
   or name the gap in T-231.
+
+### Attempt 1, phase 2 (re-analyst, 2026-11-11)
+
+**Cloud check.** The port draws no cloud layer on any map today: world_1, Islands, iceland (7 `.dml` entries each; clouds start at the eighth,
+`environment.ts:76`), nightsky and greenclouds have none; only deadcolony has three (`all-maps.md:305`). Stock `Sky::onAdd` sets `mStormCloudsOn = true` (`sky.cc:101`) so
+they draw by default there. `skyTexel` therefore holds for every current map; for deadcolony it must also composite the cloud layers (one line in T-231 Notes).
+
+**Change** (all in `apps/game/src`, applied under `flock work/.heavy.lock flock work/.e2e.lock`):
+
+- `renderer/sky.ts`: the view ray and a ray-to-face pick (`rayFace`) are shared nodes; the box's body is a shared `skyTexel(face)` returning the texel and a drawn flag
+  (0 below the lower ban, on the bottom face); the box discards on the flag. The ban material computes
+  `sRGBTransferEOTF(mix(OETF(box texel or fog), OETF(fog), alpha))` and outputs alpha 1, so the unchanged `SrcAlpha, OneMinusSrcAlpha` state writes the colour and
+  `blendDstAlpha One` keeps the frame's alpha (T-200). The lever off outputs the old fog colour and ban alpha.
+- `renderer/sky-params.ts` (new): lever group `skyBans.encodedBlend` (default true); bound in `debug/levers.ts`.
+- `renderer/sky-ban-blend.ts` and `.test.ts` (new): the byte rule and the seven fixture rows (encoded within 2 of the original on all channels; linear misses red by more than 15). `sky.test.ts` (T-200) passes unchanged.
+- `docs/research/sky-water.md`: the "Ban blend domain and geometry (T-245)" bullet and the framebuffer-space sentence.
+- Allocation-free: the shader nodes are built once; per frame only `encodedBlend.value` is written.
+- Checks: eslint, prettier clean on my files; `pnpm --filter @botzin/game typecheck` clean; `bun test src/renderer/sky*` 18 pass.
+
+**Islands cells** (`frame-compare cells --cell 50 --bound 13 --masks work/t-232/masks/<shot>.json`, frames `work/t-245/frames/`, before = `work/t-232/frames/`, both scored with the current masks):
+
+| frame      | before | after                                                        |
+| ---------- | ------ | ------------------------------------------------------------ |
+| west-water | 17     | 1 (cell 27, the sun halo, dB -13.4: failure B, not the band) |
+| east-far   | 23     | 0 PASS                                                       |
+| south-sea  | 24     | 0 PASS                                                       |
+
+All three port/original pairs viewed (`work/t-245/score/pair-*.png`): the horizon band now matches.
+
+**Classic** (`bun run e2e/classic.ts`, `work/t-245/classic.log`): 8/10. Row 3 FAIL `compare-numbers.py final` (the T-247 flake, not mine; `compare-poses` PASS). **Row 1 FAIL at 2 LSB**
+(rerun alone, `work/t-245/classic-row1.log`): shot 120558 pixels differ, 11037 by 2, rows 167-264; tick0 144030 differ, 14180 by 2, rows 235-329, all columns: the world_1 ban band.
+Attribution: confirmed mine. At the T-087 original camera (`work/t-087/original/README.md`, `work/t-245/world1-capture.ts`) with `?levers={"skyBans.encodedBlend":false}` the band is 1 to 2 LSB higher than with the lever on; against
+`work/t-087/original/sky-water.png`, over 86135 pixels where the two differ and the sky matches, mean abs error on = (0.80, 0.66, 0.67), off = (1.51, 1.02, 0.81); the encoded result is closer on 74.7% of them, the linear on 18.7%
+(signed bias on = +0.3, off = +1.3 in red). Frames viewed (`work/t-245/score/classic-{shot,tick0}-golden-now.png`, `world1-on-off-orig.png`): no visible change. Not re-blessed.
+**Iceland T-197** (`work/t-245/iceland/` after, `iceland-off/` lever off, same tree, `frame-compare cells` with `work/t-215/masks/<shot>.v6.json --specks 25 --speck-radius 14 --grow 4`): failing cells off to on:
+snow-real 1 to 1, snow-pink 3 to 3, snow_rock-real 5 to 5, snow_rock-pink 2 to 2, icecrack-real 5 to 5, icecrack-pink 4 to 5 (new cells 80 and 116 hold a snowflake particle in the on capture only, viewed in `ice-pink-left-on-off-orig.png`: weather noise,
+not the band). On the sky-like pixels that the lever changes, error against the original falls from (2.9-7.8) to (1.7-2.1) in all six shots. T-215's stored counts (2, 2, 2, 3, 4, 5) were taken on an older tree, so they are not the comparison.
+Item 4 of the oracle (T-197 not worse): equal on five shots and +1 on icecrack-pink from a particle; the owner's call.
