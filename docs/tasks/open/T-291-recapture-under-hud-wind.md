@@ -7,7 +7,7 @@
   the record (T-271), scored by the cell rule against the existing original frames, and put to the owner in review-
   board; no Proton launch.
 - **Attempts:** 0/3
-- **Depends on:** T-271
+- **Depends on:** T-271 (done)
 
 ## Objective
 
