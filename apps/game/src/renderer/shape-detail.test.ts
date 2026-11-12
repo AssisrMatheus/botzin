@@ -7,6 +7,7 @@ import type { ShapeHeader } from './static-detail.ts';
 
 import {
   createShapeDetail,
+  revealDetailLevels,
   selectShapeLevel,
   SHAPE_FACTS,
   SHAPE_OWNER_KEY,
@@ -213,5 +214,51 @@ describe('shape facts (T-108)', () => {
         expect(header.smallestVisibleSize).toBe(expected.smallestVisibleSize);
       }
     }
+  });
+});
+
+describe('revealDetailLevels (T-257)', () => {
+  /** A holder with one mesh per level of a bot's body, and the `LOD` node `createShapeDetail` returns. */
+  const bodyOf = () => {
+    const holder = new Group();
+    const model = new Group();
+
+    for (const size of [145, 30, 12]) {
+      const mesh = new Mesh();
+
+      mesh.userData = { dtsDetailSize: size, role: 'visual' };
+      model.add(mesh);
+    }
+
+    const collision = new Mesh();
+
+    collision.userData = { dtsDetailSize: -1, role: 'collision' };
+    collision.visible = false;
+    model.add(collision);
+    holder.add(model);
+
+    const detail = createShapeDetail(model, SHAPE_FACTS.bot01);
+
+    holder.add(detail.lod);
+
+    return { collision, detail, holder, model };
+  };
+
+  test('shows every visual level, keeps the others hidden, and puts everything back', () => {
+    const { collision, detail, holder, model } = bodyOf();
+    const levels = model.children.filter((node) => node !== collision);
+
+    expect(levels.map((node) => node.visible)).toEqual([true, false, false]);
+
+    const restore = revealDetailLevels(holder);
+
+    expect(levels.map((node) => node.visible)).toEqual([true, true, true]);
+    expect(collision.visible).toBe(false);
+    expect(detail.lod.autoUpdate).toBe(false);
+
+    restore();
+
+    expect(levels.map((node) => node.visible)).toEqual([true, false, false]);
+    expect(detail.lod.autoUpdate).toBe(true);
   });
 });

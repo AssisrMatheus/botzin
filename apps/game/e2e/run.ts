@@ -51,6 +51,7 @@ import { botsChecks } from './bots.ts';
 import { createBrowser } from './browser.ts';
 import { cameraFollowChecks } from './camera-follow.ts';
 import { cameraChecks, cameraProductionChecks } from './camera.ts';
+import { devCache } from './dev-cache.ts';
 import { aidPlacementChecks, difficultyChecks } from './difficulty.ts';
 import { effectsChecks } from './effects.ts';
 import {
@@ -193,6 +194,8 @@ const startServer = async (
   networkEnv: Record<string, string> = {}
 ) => {
   const port = freePort();
+  // T-252: a dev server has a Vite cache of its own, so a parallel run cannot reload its pages.
+  const cache = devCache(port);
   const child = Bun.spawn(
     [
       'bun',
@@ -211,6 +214,7 @@ const startServer = async (
         ...process.env,
         ...networkEnv,
         ASTRO_TELEMETRY_DISABLED: '1',
+        ...(mode === 'dev' ? cache.env : {}),
         ...(relayUrl === undefined
           ? {}
           : {
@@ -232,6 +236,7 @@ const startServer = async (
           /** Stops the server process. */
           stop: () => {
             child.kill();
+            cache.remove();
           },
           url
         };
@@ -244,6 +249,7 @@ const startServer = async (
   }
 
   child.kill();
+  cache.remove();
   throw new Error(`astro ${mode} did not answer on ${url}`);
 };
 

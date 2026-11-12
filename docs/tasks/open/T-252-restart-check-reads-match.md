@@ -7,7 +7,7 @@
   `MAX_FIELD_ITEMS`, and `live.*` no longer counts timers outside app code (the Astro dev-toolbar audit debounce, T-242
   `work/t-242/diag.log`), either by disabling the toolbar for e2e pages or by registering only app timers; restart
   `--strict` passes 3 in a row and the planted control still FAILs.
-- **Attempts:** 0/3
+- **Attempts:** 1/3
 - **Depends on:** none
 
 ## Objective
@@ -16,9 +16,9 @@ Two hardening items from the T-242 validation (2026-11-11, `tasks/done/T-242-res
 
 ## Done when
 
-- [ ] Limit read from the match
-- [ ] Toolbar timers out of `live.*`
-- [ ] Restart 3/3, planted FAIL
+- [x] Limit read from the match
+- [x] Toolbar timers out of `live.*`
+- [x] Restart 3/3, planted FAIL (per-server Vite cache done too)
 
 ## Notes / evidence
 
@@ -29,3 +29,21 @@ Two hardening items from the T-242 validation (2026-11-11, `tasks/done/T-242-res
 ## Questions
 
 ## Attempt log
+
+### Attempt 1 (re-analyst, 2026-11-12)
+
+- **Limit.** `window.botzin.match.maxItems` (dev only, read-only) is `fieldItems.maxItems` of the loaded content
+  (`fieldItemLimit`, `apps/game/src/renderer/match-engine.ts`; content `fieldItems.maxItems` 4 = `$Game::MaxItems`, `game.cs:6`).
+  `settle` (`e2e/mvp.ts`) reads it with each reading, throws when it is not a number, and waits for that many items; the
+  `MAX_FIELD_ITEMS` copy is gone.
+- **Toolbar.** `e2e/astro.e2e.config.mjs` sets `devToolbar: { enabled: false }`; Classic's server now starts with that config too
+  (it used the app's). In every run `live.timeouts=0` (`work/t-252/c9-*.log`, `restart-*.log`).
+- **Vite cache.** Each e2e dev server has its own `cacheDir` (`e2e/dev-cache.ts`, env `BOTZIN_E2E_VITE_CACHE`, read by the e2e
+  config), copied from a template `node_modules/.vite-e2e` that the first server to stop leaves (a cold cache reloads the page: two
+  reloads in `work/t-252/` first run; the app's `.vite` is no seed because the toolbar-less config changes Vite's config hash).
+  One Classic run in 15 (`c9-5.log`) still hit two reloads then a harness error while the template was still being completed;
+  a template-less first server is the likely cause (`HYPOTHESIS`; later runs: 0 reloads).
+- **Results** (`work/t-252/`): `--mode restart --strict` 3/3 PASS (`restart-1..3.log`, 0 reloads); `--plant --strict` FAIL as required
+  (`planted-1.log`: `geometries 102..105`, `live.intervals 0..3`, `uniformBuffers 422..425`); Classic row 9 see T-257.
+- Note: runs 2 and 3 of the first batch (`work/t-252/old/`) failed because another worker changed `content.mvp.json` (02:18) before
+  the sim wasm was rebuilt (02:29): "the simulation refused to start". Not this task.

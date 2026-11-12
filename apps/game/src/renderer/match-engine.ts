@@ -215,6 +215,23 @@ const gpuIdle = async (renderer: WebGPURenderer) => {
 
   await device?.queue?.onSubmittedWorkDone?.();
 };
+/**
+ * The match's field-item limit: `fieldItems.maxItems` of the loaded content (`$Game::MaxItems`, `script:base/server/game.cs:6`),
+ * or `null` when the content has none.
+ */
+const fieldItemLimit = (content: unknown) => {
+  const items: unknown =
+    typeof content === 'object' && content !== null
+      ? Reflect.get(content, 'fieldItems')
+      : undefined;
+  const limit: unknown =
+    typeof items === 'object' && items !== null
+      ? Reflect.get(items, 'maxItems')
+      : undefined;
+
+  return typeof limit === 'number' ? limit : null;
+};
+
 /** The most wall-clock time one frame feeds the loop, in milliseconds; a longer gap is a stall, not play time. */
 const MAX_FRAME_MS = 250;
 /**
@@ -2838,6 +2855,12 @@ export const createMatchEngine = async ({
         : {}),
       ...(import.meta.env.DEV
         ? {
+            /**
+             * The field-item limit of the running match, read-only: `fieldItems.maxItems` of the loaded content, which is
+             * `$Game::MaxItems` (`script:base/server/game.cs:6`). The restart check (`e2e/mvp.ts` `settle`) waits for this
+             * many items instead of a copy of it (T-252).
+             */
+            maxItems: fieldItemLimit(content),
             /** Overrides a plate label for captures without changing the simulation. */
             plateName: (id: number, text: null | string) => {
               plateNameOverride = text === null ? null : { id, text };

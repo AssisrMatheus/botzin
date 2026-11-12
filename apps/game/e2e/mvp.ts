@@ -36,9 +36,7 @@ const BOOT_TIMEOUT_MS = 90_000;
 const JOIN_TIMEOUT_MS = 120_000;
 /** Bots per player in the MVP match (`requirements.md` "Match size"; `?bots=`, T-159). */
 const BOTS_PER_PLAYER = 2;
-/** `fieldItems.maxItems`: `respawnItems` adds one item per turn end until 4 exist (`script:base/server/game.cs:1540`, `docs/research/match-rules.md` row 59). */
-const MAX_FIELD_ITEMS = 4;
-/** Readings (about 1 s each) the restart check waits for a settled match: `MAX_FIELD_ITEMS` turn ends and a margin. */
+/** Readings (about 1 s each) the restart check waits for a settled match: the field-item limit's turn ends (4 on world_1) and a margin. */
 const SETTLE_ATTEMPTS = 120;
 
 // T-153 (orchestrator-approved): T-144's round limit ends a no-kill match at about tick 30 236-32 394, past 720 s.
@@ -917,7 +915,7 @@ const measureRestarts = async (
   const browser = createBrowser({ launchArgs });
   /**
    * Advances the match until the counters stop changing with every field item the rules allow alive, then returns them flat.
-   * T-242: a start gains one item per turn end (about every 10 s, 2461 ticks for the fourth) until `MAX_FIELD_ITEMS`. The old
+   * T-242: a start gains one item per turn end (about every 10 s, 2461 ticks for the fourth) until the match's field-item limit (`window.botzin.match.maxItems`, T-252). The old
    * loop compared the raw text, which never stayed equal, so it ran to its 40-reading cap and returned the last reading: it
    * fell just before the fourth spawn, or on it (3 items in most rounds, 4 and a live timeout in one:
    * `work/t-226-val/restart.log`). Now the reading is taken at a defined point (the gated counters equal for 4 readings,
@@ -926,6 +924,7 @@ const measureRestarts = async (
   const settle = async () => {
     let previous = '';
     let equal = 0;
+    let limit = 0;
 
     for (let attempt = 0; attempt < SETTLE_ATTEMPTS; attempt += 1) {
       await browser.evaluate('window.botzin.match.advance(1000)');
@@ -933,7 +932,7 @@ const measureRestarts = async (
       // T-153 (orchestrator-approved, 2026-11-08): field items respawn at every turn end
       // (`script:base/server/game.cs:339`, `:1534-1540`), so their count is read beside the resources.
       const reading = await browser.evaluate<Record<string, unknown>>(
-        "({ ...window.botzin.resources(), items: window.botzin.match.snapshot().entities.filter((e) => e.kind === 'item').length, live: window.botzin.live?.counts() ?? null })"
+        "({ ...window.botzin.resources(), items: window.botzin.match.snapshot().entities.filter((e) => e.kind === 'item').length, maxItems: window.botzin.match.maxItems ?? null, live: window.botzin.live?.counts() ?? null })"
       );
 
       if (reading === undefined) {
@@ -947,17 +946,26 @@ const measureRestarts = async (
       const counters = gatedCounters(reading);
       const now = JSON.stringify(counters);
       const items = counters.items ?? 0;
+      const { maxItems } = reading;
+
+      // T-252: the limit is the running match's own (`fieldItems.maxItems` of its content, `$Game::MaxItems`).
+      if (typeof maxItems !== 'number') {
+        throw new Error(
+          'restart check: the match reports no field-item limit (window.botzin.match.maxItems)'
+        );
+      }
 
       equal = now === previous ? equal + 1 : 0;
       previous = now;
+      limit = maxItems;
 
-      if (equal >= 4 && items >= MAX_FIELD_ITEMS) {
+      if (equal >= 4 && items >= maxItems) {
         return reading;
       }
     }
 
     throw new Error(
-      `restart check: the match did not settle at ${String(MAX_FIELD_ITEMS)} field items in ${String(SETTLE_ATTEMPTS)} readings; last gated counters ${previous}`
+      `restart check: the match did not settle at ${String(limit)} field items in ${String(SETTLE_ATTEMPTS)} readings; last gated counters ${previous}`
     );
   };
 

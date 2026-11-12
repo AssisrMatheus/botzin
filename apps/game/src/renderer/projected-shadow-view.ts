@@ -72,6 +72,7 @@ import {
   shadowRadiusOf,
   type ShapeBounds
 } from './projected-shadow.ts';
+import { revealDetailLevels } from './shape-detail.ts';
 import { DETAIL_VIEWPORT_WIDTH, detailScale } from './static-detail.ts';
 import { type HazeAt, shadowFogAmount } from './world-fog-shapes.ts';
 
@@ -158,6 +159,8 @@ type Slot = {
     readonly light: Vec4Uniform;
     readonly posR: Vec4Uniform;
   };
+  /** The caster's silhouette pass has drawn every detail level once (`update`, T-257). */
+  warmed: boolean;
 };
 
 /** Creates the system: the receiver node for the terrain, the casters' slots and the per-frame update. */
@@ -209,7 +212,8 @@ export const createProjectedShadows = (options: ProjectedShadowOptions) => {
         axisZ: vec4Uniform(),
         light: vec4Uniform(),
         posR: vec4Uniform()
-      }
+      },
+      warmed: false
     });
   }
 
@@ -566,6 +570,21 @@ export const createProjectedShadows = (options: ProjectedShadowOptions) => {
         renderer.setClearColor(0x00_00_00, 1);
       }
 
+      // T-257: the silhouette pass makes a render object (and its uniform buffers) for each mesh it draws, so a caster's first
+      // pass draws every detail level of it once; otherwise a level's object appears the first time a frame shows that level
+      // to this slot, and the count of render objects after a start depends on where the bots and the camera were.
+      if (!slot.warmed && slot.holder?.parent != null && slot.caster) {
+        const restore = revealDetailLevels(slot.holder);
+
+        try {
+          renderBitmap(slot, slot.holder, slot.caster.radius);
+        } finally {
+          restore();
+        }
+
+        slot.warmed = true;
+      }
+
       const drawn = prepareSlot(slot, camera, now, pixelsPerUnit);
 
       any ||= drawn;
@@ -601,6 +620,7 @@ export const createProjectedShadows = (options: ProjectedShadowOptions) => {
     slot.caster = caster;
     slot.holder = holder;
     slot.lastBitmap = Number.NEGATIVE_INFINITY;
+    slot.warmed = false;
     slot.bmpDim = 0;
     slot.blur = 0;
     slot.generic = false;

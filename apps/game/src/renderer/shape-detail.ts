@@ -170,3 +170,37 @@ export const createShapeDetail = (model: Object3D, header: ShapeHeader) => {
 
   return { level: current, lod, select, sizes };
 };
+
+/**
+ * Shows every detail level under `root` and stops its `LOD` nodes choosing, for a warm-up draw that must make the render
+ * objects of all levels (T-257). Returns the function that puts back what each node showed and each `LOD`'s `autoUpdate`.
+ * The engine draws one level of a shape per frame, chosen by distance (`selectShapeLevel`), so a render object of a level
+ * is otherwise made the first time a frame draws that level; which levels a bot meets before a reading depends on where the
+ * camera and the other bots are.
+ */
+export const revealDetailLevels = (root: Object3D) => {
+  const shown: { node: Object3D; visible: boolean }[] = [];
+  const lods: { auto: boolean; lod: { autoUpdate: boolean } }[] = [];
+
+  root.traverse((node) => {
+    if (node instanceof LOD) {
+      lods.push({ auto: node.autoUpdate, lod: node });
+      node.autoUpdate = false;
+    }
+
+    if (detailSizeOf(node) !== undefined) {
+      shown.push({ node, visible: node.visible });
+      node.visible = true;
+    }
+  });
+
+  return () => {
+    for (const { node, visible } of shown) {
+      node.visible = visible;
+    }
+
+    for (const { auto, lod } of lods) {
+      lod.autoUpdate = auto;
+    }
+  };
+};

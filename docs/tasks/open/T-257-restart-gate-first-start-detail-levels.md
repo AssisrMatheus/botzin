@@ -4,7 +4,7 @@
 - **Agent:** re-analyst
 - **Oracle:** PASS when Classic row 9 (restart memory, `e2e/mvp.ts` `measureRestarts`) passes 10 runs in a row with the cause
   of the first-start step found and fixed (not a looser gate), and the planted-leak control still FAILs.
-- **Attempts:** 0/3
+- **Attempts:** 1/3
 - **Depends on:** none
 
 ## Objective
@@ -18,8 +18,8 @@ warm every body detail level at boot as T-220 did for the statics).
 
 ## Done when
 
-- [ ] Cause found
-- [ ] Fixed; row 9 10/10; planted control FAILs
+- [x] Cause found
+- [x] Fixed; row 9 10/10 (runs c9-6..10, c9b-1..5); planted control FAILs
 
 ## Notes / evidence
 
@@ -28,3 +28,23 @@ warm every body detail level at boot as T-220 did for the statics).
 ## Questions
 
 ## Attempt log
+
+### Attempt 1 (re-analyst, 2026-11-12)
+
+- **Cause.** `renderObjects.playerdts/bodymesh-DetailN:MeshBasicNodeMaterial` is the projected shadow's silhouette pass
+  (`projected-shadow-view.ts`: `scene.overrideMaterial = white`, a `MeshBasicNodeMaterial`; `renderBitmap` draws the caster from the slot's
+  own orthographic camera, so each slot x mesh gets its own render object and 2 uniform buffers: `uniformBuffers +4` for two objects).
+  The body shows one detail level per frame, chosen from the main camera's distance (`selectShapeLevel`, `shape-detail.ts`; the shadow's
+  orthographic camera never re-selects: `lod.update` returns early for a non-perspective camera). A render object of a level is made
+  the first time that pass draws it, so a first reading lacked the levels (12, 18) the bots had not been at yet; after restart 1 they existed
+  and the counts were flat. Not a leak. The T-220 warm-up draws statics and the weapon only, never a bot's shadow pass.
+- **Fix** (no gate change). `revealDetailLevels` (`shape-detail.ts`) shows every `role: 'visual'` detail node under a holder and stops its `LOD`
+  `autoUpdate`, and returns the restore function. `projected-shadow-view.ts` `update` calls it once per caster, on its first update after
+  `acquire` (`slot.warmed`), around one `renderBitmap`; the next normal bitmap overwrites the slot's target (`lastBitmap` is still
+  `-Infinity`). It runs for every bot spawn, boot and restart alike, so the first start and every restart hold the same objects (a boot-only
+  warm would have made restarts lower than the first start). Unit test: `shape-detail.test.ts` "revealDetailLevels".
+  Baseline moved by the extra objects: `uniformBuffers` 381 to 422 (`c9-1.log`; geometries 99 to 102 also reflects other workers' changes).
+- **Results** (`work/t-252/`): Classic row 9 PASS in `c9-6..10` and `c9b-1..5` (10 in a row, 0 page reloads), flat at 422 buffers, only
+  `programsSize` steps once (346997 to 347016, as before). Before that batch: 4 passes then `c9-5.log` FAIL, a harness error from two
+  page reloads (dev-cache template still being completed, T-252), no counter difference. Earlier 1 pass (`old/classic9-1.log`). Planted
+  `--mode restart --plant --strict` FAIL (`planted-1.log`). Other Classic rows were not run, so no row moved (row 1 not touched, no re-bless).
