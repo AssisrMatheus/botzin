@@ -62,3 +62,32 @@ change of the night (T-231 cloud scroll, T-261 emitter box, T-264 interiors).
   restart `--strict` 1/1 PASS (`restart.log`); completion line green (`completion.log`, 1100 game tests).
 - **Not measured / open:** the loop margin is 13%; 1096b6a gave 2783 ms, so about 480 ms of the 4 s window is still lost to
   other commits of the night (the box fetches are the remaining cost; a smaller loop window cost is a later optimisation).
+
+### Validation (re-architect Opus, 2026-11-12)
+
+**Verdict: FAIL (not done). The two causes are fixed, but the interpolation toggle check still fails intermittently.**
+Run on HEAD `1274c63`, with a clean `apps/game` tree, under the locks. Logs are in `work/t-274-val/`. No source edits.
+
+- **Diff: PASS.**
+  - The ban gradients are the exact quotient-rule derivatives of the box mapping, `d(n/a) = (dn·a - n·da)/a²`, scaled by `0.5(hi-lo)` and `0.5(vMax-lo)`. `da` uses the sign of the axis component that `rayFace` takes, so away from face edges they equal the implicit derivatives to first order.
+  - The box path keeps its implicit derivatives and now discards on `drawnFace` before any fetch.
+  - three r186 emits `diagnostic(off, derivative_uniformity)`, so `dFdx`/`textureSampleGrad` inside the `If` chain compile.
+  - The commit touches only `sky.ts` and this file. The goldens (`work/t-091/classic-golden-*`, 04:56) predate it.
+- **e2e x2:**
+  - Run 1 (`e2e-1.log`): exit 1. One FAIL, `[dev] inspector: interpolation toggle …` (alpha 0.5/0.5, so a hash clause failed). Determinism and restore were `ok`.
+  - Run 2 (`e2e-2.log`): exit 0.
+  - Loop check in both runs: 71 ticks, 2300 and 2283 ms fed (threshold `0.5 × elapsed`, 2025 and 2018 ms), margin 12-13%.
+- **Classic: 10/10** (`classic.log`). Row 1 is 0 LSB on shot and tick0.
+- **Completion line: exit 0** (`completion.log`; lint, format:check, typecheck, test).
+
+**Findings.**
+
+- (a) The interpolation flake is not explained by cause 1. It failed in this run while the determinism check passed. In the attempt's own logs it also failed on `236de54`, `6a373eb`, `head-off` (LOD off) and `full-1`, and never on the single runs before `802e1b0`, which is too few to clear them. The check's detail prints only the alphas, so it does not show which clause failed: `blendBack === withBlend` (nondeterminism) or `withoutBlend !== withBlend` (the toggle moved nothing).
+- (b) The loop margin is not robust. Frames on SwiftShader exceed `MAX_FRAME_MS` (250, `match-engine.ts:242`), so `fedMs` grows by about 250 ms per frame, and the margin is one capped frame. One slower frame under host load fails it. `fed` is also the driver's cumulative total (`t0.fed` is read and not subtracted), so the check compares the time fed since match start with the window's elapsed time.
+
+**Next attempt (attempt 2):**
+
+1. With the orchestrator's approval, make a detail-only change to the oracle: print the three hashes and each clause's boolean. The PASS condition stays as it is.
+2. Run `--mode inspector` 10 times on HEAD and 10 times on an export of `1096b6a` to see whether the flake predates `802e1b0`. Fix whichever clause fails.
+3. Oracle unchanged: 3 consecutive full passes, Classic 10/10, restart `--strict`.
+4. File the loop margin as its own task: windowed `fed` and the per-frame box cost on SwiftShader. The oracle is the same check with at least 25% margin over 3 runs.

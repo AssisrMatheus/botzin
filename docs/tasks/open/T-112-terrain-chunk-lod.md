@@ -170,3 +170,13 @@ closer to the original on 65-92% of moved pixels), Classic row 1 was re-blessed 
 (the ones before T-245's re-bless in `golden-backup-2026-11-12/`); to revert, copy them back over
 `work/t-091/classic-golden-*`. Item 5 (`test:e2e` and the completion line) runs in the session's closing suites; the
 owner reviews the moved terrain in review-board.
+
+### Item 5 (re-architect Opus, 2026-11-12)
+
+**Item 5 is not met yet; the only blocker is T-274's interpolation flake.** On HEAD `1274c63` (logs in `work/t-274-val/`):
+
+- The completion line passes (`completion.log`; it includes `@botzin/game test`).
+- Classic is 10/10 with row 1 at 0 LSB against the re-blessed golden (`classic.log`).
+- `test:e2e` passed 1 run of 2. Run 1 failed only `[dev] inspector: interpolation toggle …` (`e2e-1.log`).
+
+That check also fails with the terrain LOD forced off (`work/t-274/head-off-inspector.log`), so the failure is not T-112's. The item's literal clause still needs a green `test:e2e`. The T-078 static budgets passed in attempt 1. Tick item 5 and close T-112 once T-274's attempt 2 gives 3 consecutive passes. Nothing else about T-112 needs work.
