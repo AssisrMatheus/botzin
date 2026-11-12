@@ -14,6 +14,12 @@
 //! chunk does not list keeps the base page. The base pages are the lightmaps embedded in the `.dif` (nearly empty:
 //! `docs/research/world-lighting.md`), so the diff carries the light.
 //!
+//! **Vertex colours (T-288).** The same block is what a dynamic shape standing on the interior takes its ambient colour
+//! from: `bin:0x5d6c10` copies the persisted block to the instance for every detail level (`memcpy` of `count * 4` bytes
+//! into the instance's normal-colour vector, and the alarm vector when the block has an alarm state), whatever
+//! `DAT_009b2a99` says, and stock `SceneObject::getLightingAmbientColor` reads it by winding-list index.
+//! [`vertex_colors`] inflates it and returns detail level 0 as RGB bytes.
+//!
 //! The chunk's CRC is the file CRC of the `.dif` as the engine computes it: CRC-32 with the initial value `0xFFFFFFFF`
 //! and no final complement (`platform.dif` gives `0xeb31528e`, `pier.dif` `0x1ed46525`, as in `metalworld_2`'s chunks).
 
@@ -34,6 +40,49 @@ pub struct InteriorChunk {
     pub diffs: Vec<RgbImage>,
     /// The zipped vertex-colour block, not decoded.
     pub vertex_zip: Vec<u8>,
+}
+
+/// The vertex colours of detail level 0 as RGB bytes, three per winding-list entry (stock `sceneLighting.cc:425-483`).
+///
+/// The block is a raw deflate stream of `u32` alarm flag, `u32` detail count `n`, `n` per-detail vertex counts, then per detail
+/// its colours (four bytes each, `ColorI`) and, with an alarm state, the alarm flag and colours; detail 0 comes first.
+///
+/// # Errors
+/// A message when the stream does not inflate, is cut, or holds no detail level.
+pub fn vertex_colors(chunk: &InteriorChunk) -> Result<Vec<u8>, String> {
+    // `ZipSubWStream` writes raw deflate data (no zlib header or Adler-32; checked on the real caches: a zlib decoder
+    // refuses the block and a raw one inflates it). The reader stops where the data ends, so the end is not required.
+    let deflate = chunk.vertex_zip.as_slice();
+    let raw = miniz_oxide::inflate::decompress_to_vec(deflate).or_else(|error| {
+        if error.output.is_empty() {
+            Err(format!(
+                "the vertex-colour block does not inflate: {:?}",
+                error.status
+            ))
+        } else {
+            Ok(error.output)
+        }
+    })?;
+    let cut = || "the vertex-colour block is cut".to_owned();
+    let (head, at) = words(&raw, 0, 2).ok_or_else(cut)?;
+    let details = head.get(1).copied().ok_or_else(cut)?;
+    let (counts, at) = words(&raw, at, details).ok_or_else(cut)?;
+    let first = *counts
+        .first()
+        .ok_or("the vertex-colour block holds no detail level")?;
+    let bytes = usize::try_from(first)
+        .ok()
+        .and_then(|n| n.checked_mul(4))
+        .ok_or_else(cut)?;
+    let colors = raw
+        .get(at..at.checked_add(bytes).ok_or_else(cut)?)
+        .ok_or_else(cut)?;
+    Ok(colors
+        .as_chunks::<4>()
+        .0
+        .iter()
+        .flat_map(|c| [c[0], c[1], c[2]])
+        .collect())
 }
 
 /// The CRC the engine stores for a file: standard CRC-32 without the final complement.
@@ -237,7 +286,9 @@ pub fn stack_pages(pages: &[RgbImage]) -> Result<RgbImage, String> {
 mod tests {
     //! Tests of the interior chunk reader and the base + diff rule.
 
-    use super::{InteriorChunk, instance_pages, interior_chunks, stack_pages, torque_crc};
+    use super::{
+        InteriorChunk, instance_pages, interior_chunks, stack_pages, torque_crc, vertex_colors,
+    };
     use image::{ImageFormat, Rgb, RgbImage};
     use std::io::Cursor;
     use std::path::Path;
@@ -370,6 +421,83 @@ mod tests {
         assert_eq!(
             atlas.as_ref().map(|atlas| atlas.get_pixel(3, 3).0),
             Ok([0, 0, 0])
+        );
+    }
+
+    /// The vertex-colour block of a made-up chunk: a raw deflate stream of the alarm flag 0, two details with 3 and 2 colours and
+    /// their four-byte colours; detail level 0 comes back as three RGB bytes per entry, the alpha dropped.
+    #[test]
+    fn vertex_colours_of_detail_zero_are_rgb_triples() {
+        let mut raw = Vec::new();
+        words(&mut raw, &[0, 2, 3, 2]);
+        raw.extend([10, 20, 30, 255, 40, 50, 60, 255, 70, 80, 90, 255]);
+        raw.extend([1, 2, 3, 255, 4, 5, 6, 255]);
+        let chunk = InteriorChunk {
+            crc: 0,
+            detail_counts: vec![],
+            indices: vec![],
+            diffs: vec![],
+            vertex_zip: miniz_oxide::deflate::compress_to_vec(&raw, 6),
+        };
+        assert_eq!(
+            vertex_colors(&chunk),
+            Ok(vec![10, 20, 30, 40, 50, 60, 70, 80, 90])
+        );
+    }
+
+    /// A block that is not a deflate stream, and one cut inside the colours, are refused.
+    #[test]
+    fn a_bad_vertex_colour_block_is_refused() {
+        let mut chunk = InteriorChunk {
+            crc: 0,
+            detail_counts: vec![],
+            indices: vec![],
+            diffs: vec![],
+            vertex_zip: vec![1, 2, 3],
+        };
+        assert!(vertex_colors(&chunk).is_err());
+        let mut raw = Vec::new();
+        words(&mut raw, &[0, 1, 5]);
+        raw.extend([1, 2, 3, 255]);
+        chunk.vertex_zip = miniz_oxide::deflate::compress_to_vec(&raw, 6);
+        assert!(vertex_colors(&chunk).is_err());
+    }
+
+    /// The real `deadcolony` cache's first interior (`bda.dif`): its detail-0 block has one colour per winding entry of the
+    /// `.dif`'s detail level 0, and the first colours are the ones read with `work/t-288/vcol.py` (Python `zlib`, raw inflate):
+    /// (26, 26, 26) three times, then (74, 74, 71).
+    #[test]
+    #[ignore = "reads work/t-229 and work/assets (git-ignored)"]
+    fn named_vertex_colours_of_the_real_cache() {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+        let cache = std::fs::read(root.join("work/t-229/deadcolony/deadcolony_561bd144.ml"));
+        let dif =
+            std::fs::read(root.join("work/assets/data/interiors/buildings/building_a/bda.dif"));
+        assert!(
+            cache.is_ok() && dif.is_ok(),
+            "real files are not under work/"
+        );
+        let (Ok(cache), Ok(dif)) = (cache, dif) else {
+            return;
+        };
+        let chunks = interior_chunks(&cache).unwrap_or_default();
+        let colors = chunks.first().map(vertex_colors);
+        let Some(Ok(colors)) = colors else {
+            panic!("vertex colours")
+        };
+        assert_eq!(
+            &colors[..12],
+            &[26, 26, 26, 26, 26, 26, 26, 26, 26, 74, 74, 71]
+        );
+        let resource = botzin_dif::InteriorResource::parse(&dif);
+        assert!(resource.is_ok());
+        let Ok(resource) = resource else { return };
+        assert_eq!(
+            Some(colors.len() / 3),
+            resource
+                .detail_levels
+                .first()
+                .map(|level| level.windings.len())
         );
     }
 

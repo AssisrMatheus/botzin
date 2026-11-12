@@ -22,6 +22,7 @@ botzin_terrain = { package = "botzin-terrain", path = "../../packages/terrain" }
 botzin-dif = { path = "../../packages/dif" }
 image = { version = "0.25", default-features = false, features = ["png", "jpeg", "gif", "bmp", "webp"] }
 lewton = "0.10"
+miniz_oxide = "0.8"
 ogg = "0.8"
 serde_json = "1.0.154"
 thiserror = "2.0.21"

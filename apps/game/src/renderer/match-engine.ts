@@ -124,6 +124,7 @@ import { createFoliage } from './foliage.ts';
 import { changedPixels } from './frame-diff.ts';
 import { type GuiFont, loadGuiFont } from './gui-font.ts';
 import { weaponImageOf } from './image-animation.ts';
+import { createInteriorProbe, terrainHeightAt } from './interior-ambient.ts';
 import { terrainHeightRange } from './interior-fog.ts';
 import {
   createKtxLoader,
@@ -588,6 +589,21 @@ export const createMatchEngine = async ({
 
   if (interiors instanceof Error) {
     return fail(interiors);
+  }
+
+  // A shape standing on an interior takes the interior's vertex light, not the terrain's (T-288, `interior-ambient.ts`).
+  if (interiors.grounds.length > 0) {
+    lighting.setInteriorProbe(
+      createInteriorProbe(interiors.grounds, (x, y) =>
+        terrainHeightAt(
+          terrainData.heights,
+          placement.squareSize,
+          placement.position,
+          x,
+          y
+        )
+      )
+    );
   }
 
   const replicas = await loadMatchReplicas(

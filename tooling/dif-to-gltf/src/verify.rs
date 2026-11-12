@@ -126,3 +126,67 @@ pub fn read_surfaces(glb: &[u8]) -> Result<GlbSurfaces, GlbError> {
         degenerate,
     })
 }
+
+/// Reads one scalar `f32` vertex attribute (`_SURFACE`, `_WINDING`) of every primitive, in primitive order.
+///
+/// # Errors
+/// [`GlbError::Malformed`] when the container or the attribute does not parse.
+pub fn read_scalar_attribute(glb: &[u8], name: &str) -> Result<Vec<f32>, GlbError> {
+    if glb.get(..4) != Some(b"glTF") {
+        return Err(GlbError::Malformed("magic"));
+    }
+    let json_len = u32_at(glb, 12)?;
+    let json_bytes = glb
+        .get(20..20 + json_len)
+        .ok_or(GlbError::Malformed("json chunk"))?;
+    let root: Value =
+        serde_json::from_slice(json_bytes).map_err(|_| GlbError::Malformed("json"))?;
+    let bin_header = 20 + json_len;
+    let bin_len = u32_at(glb, bin_header)?;
+    let bin = glb
+        .get(bin_header + 8..bin_header + 8 + bin_len)
+        .ok_or(GlbError::Malformed("bin chunk"))?;
+    let accessors = root
+        .get("accessors")
+        .and_then(Value::as_array)
+        .ok_or(GlbError::Malformed("accessors"))?;
+    let views = root
+        .get("bufferViews")
+        .and_then(Value::as_array)
+        .ok_or(GlbError::Malformed("bufferViews"))?;
+    let mut values = Vec::new();
+    for mesh in root
+        .get("meshes")
+        .and_then(Value::as_array)
+        .ok_or(GlbError::Malformed("meshes"))?
+    {
+        for primitive in mesh
+            .get("primitives")
+            .and_then(Value::as_array)
+            .into_iter()
+            .flatten()
+        {
+            let index = primitive
+                .get("attributes")
+                .and_then(|a| a.get(name))
+                .and_then(Value::as_u64)
+                .and_then(|n| usize::try_from(n).ok())
+                .ok_or(GlbError::Malformed("attribute"))?;
+            let accessor = accessors
+                .get(index)
+                .ok_or(GlbError::Malformed("accessor index"))?;
+            let view = views
+                .get(number(accessor, "bufferView"))
+                .ok_or(GlbError::Malformed("view index"))?;
+            let start = number(view, "byteOffset") + number(accessor, "byteOffset");
+            for i in 0..number(accessor, "count") {
+                let bytes: [u8; 4] = bin
+                    .get(start + i * 4..start + i * 4 + 4)
+                    .and_then(|s| s.try_into().ok())
+                    .ok_or(GlbError::Malformed("attribute data"))?;
+                values.push(f32::from_le_bytes(bytes));
+            }
+        }
+    }
+    Ok(values)
+}

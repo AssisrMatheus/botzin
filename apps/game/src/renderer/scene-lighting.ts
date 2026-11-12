@@ -33,6 +33,8 @@ import {
   type WebGPURenderer
 } from 'three/webgpu';
 
+import type { GroundHit } from './interior-ambient.ts';
+
 import {
   groundColorAt,
   type GroundLightmap,
@@ -158,6 +160,9 @@ export const createSceneLighting = (
   let disposed = false;
   /** The terrain's lightmap for the ground colour under dynamic shapes; set by `applyTerrainLightmap`. */
   let ground: GroundLightmap | undefined;
+  /** The interior ground probe (T-288): the vertex colour under a shape standing on an interior, else `undefined`. */
+  let interiorProbe:
+    ((from: Vector3) => Readonly<GroundHit> | undefined) | undefined;
 
   const [x, y, z] = desc.direction;
   sun.position.set(-x, -z, y);
@@ -198,7 +203,7 @@ export const createSceneLighting = (
     const position = new Vector3();
 
     groundColor.onObjectUpdate(({ object }) => {
-      if (ground === undefined || object === null) {
+      if (object === null) {
         lit.value = 0;
 
         return;
@@ -206,6 +211,21 @@ export const createSceneLighting = (
 
       // The scene is (x, z, -y) of Torque (`match-engine.ts` `toScene`).
       object.getWorldPosition(position);
+
+      const hit = interiorProbe?.(position);
+
+      if (hit !== undefined) {
+        groundColor.value.set(hit.r, hit.g, hit.b);
+        lit.value = 1;
+
+        return;
+      }
+
+      if (ground === undefined) {
+        lit.value = 0;
+
+        return;
+      }
 
       const [r, g, b] = groundColorAt(ground, position.x, -position.z);
 
@@ -220,6 +240,7 @@ export const createSceneLighting = (
     const fromSun = ambientColorNode.add(
       sunColorNode.mul(attenuationNode).mul(diffuse)
     );
+    // An interior's vertex colour is the same `X`: the binary's `installLights` (`bin:0x65bbb0`) has no interior branch.
     const light = lit.greaterThan(0.5).select(fromGround, fromSun).clamp(0, 1);
     const encoded = sRGBTransferOETF(diffuseColor.rgb) as Node<'vec3'>;
 
@@ -406,6 +427,7 @@ export const createSceneLighting = (
       terrainMaterials.clear();
       registered.clear();
       ground = undefined;
+      interiorProbe = undefined;
       ambient.removeFromParent();
       sun.removeFromParent();
       sun.dispose();
@@ -421,6 +443,10 @@ export const createSceneLighting = (
       return count;
     },
     register,
+    /** Sets (or clears) the interior ground probe the dynamic shapes read (T-288); the caller owns the probe's data. */
+    setInteriorProbe: (probe: typeof interiorProbe) => {
+      interiorProbe = probe;
+    },
     setShadows,
     /**
      * Dev inspector only: moves the sun's colour and direction (Torque travel direction) and the ambient term. The

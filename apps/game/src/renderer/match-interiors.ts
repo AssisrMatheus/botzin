@@ -14,6 +14,7 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import {
   Group,
   type Material,
+  Mesh,
   type Object3D,
   Quaternion,
   type Texture,
@@ -32,6 +33,8 @@ export type InteriorEntry = {
   readonly rotation: readonly number[];
   readonly scale: readonly number[];
 };
+
+import type { InteriorGround } from './interior-ambient.ts';
 
 import {
   convertLightmappedMaterials,
@@ -150,6 +153,12 @@ export const createMatchInteriors = (
   light?: {
     /** One lightmap atlas per entry, in entry order; `undefined` for an instance the pack holds none for. */
     readonly atlases: readonly (Texture | undefined)[];
+    /**
+     * One vertex-colour list per entry (`asset-pack interior-lighting`, `<map>_interior<k>_vc.bin`: three bytes per winding
+     * entry of detail level 0), `undefined` for an instance the pack holds none for. A shape standing on the interior takes
+     * its ambient colour from it (`interior-ambient.ts`, T-288).
+     */
+    readonly colors?: readonly (Uint8Array | undefined)[];
     readonly fog?: InteriorFogInputs;
     readonly lighting: SceneLighting;
   }
@@ -161,6 +170,8 @@ export const createMatchInteriors = (
   const holders: Group[] = [];
   /** The materials made for the instances (the model's own are shared and freed with it). */
   const instanceMaterials: Material[] = [];
+  /** The instances a shape can stand on: their meshes and vertex colours, for the ambient-colour probe (T-288). */
+  const grounds: InteriorGround[] = [];
   const axis = new Vector3();
 
   for (const [index, entry] of entries.entries()) {
@@ -196,6 +207,17 @@ export const createMatchInteriors = (
       );
     } else if (light) {
       instanceMaterials.push(...convertNodeMaterials(clone, light.lighting));
+    }
+
+    const colors = light?.colors?.[index];
+
+    if (colors) {
+      const meshes: Mesh[] = [];
+
+      clone.traverse((object) => {
+        if (object instanceof Mesh) meshes.push(object as Mesh);
+      });
+      grounds.push({ colors, meshes });
     }
 
     clone.rotation.y = Math.PI;
@@ -235,7 +257,7 @@ export const createMatchInteriors = (
     }
   };
 
-  return { describe, dispose, group };
+  return { describe, dispose, grounds, group };
 };
 
 /** Loads the map's interior models, once per file, and builds its interiors; none for a map without any. */
@@ -273,5 +295,24 @@ export const loadMatchInteriors = async (
     );
   }
 
-  return createMatchInteriors(entries, models, { atlases, fog, lighting });
+  // The vertex colours a shape standing on the interior is lit from (T-288); a missing file leaves the shape on the terrain's
+  // ground colour, as before.
+  const colors: (Uint8Array | undefined)[] = [];
+
+  for (const index of entries.keys()) {
+    colors.push(
+      await fetch(`/__dev/textures/${mapId}_interior${String(index)}_vc.bin`)
+        .then(async (response) =>
+          response.ok ? new Uint8Array(await response.arrayBuffer()) : undefined
+        )
+        .catch(() => undefined)
+    );
+  }
+
+  return createMatchInteriors(entries, models, {
+    atlases,
+    colors,
+    fog,
+    lighting
+  });
 };

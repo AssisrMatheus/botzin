@@ -141,6 +141,7 @@ dependencies = [
  "botzin-terrain",
  "image",
  "lewton",
+ "miniz_oxide 0.8.9",
  "ogg",
  "serde_json",
  "thiserror",

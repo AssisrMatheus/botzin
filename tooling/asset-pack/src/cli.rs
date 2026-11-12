@@ -35,7 +35,7 @@ synopsis: asset-pack [build|list|encoders|lighting|interior-lighting|sounds|hud]
 - interior-lighting  rebuild each placed interior's lightmaps from the interior chunks of a mission-lighting cache
                   (base page + stored diff, the original's `bin:0x5d6c10`; T-270): requires --input <cache.ml>,
                   --mission <stem> (the output name), --out <dir> and one --dif <file> per interior chunk, in the
-                  mission's `InteriorInstance` order; writes <dir>/<stem>_interior<k>_lm.webp, the pages of detail
+                  mission's `InteriorInstance` order; writes <dir>/<stem>_interior<k>_vc.bin (detail 0's vertex colours, RGB bytes per winding entry; T-288) and <dir>/<stem>_interior<k>_lm.webp, the pages of detail
                   level 0 stacked as `botzin_dif::atlas_layout` places them (lossless); refuses a CRC, size or count
                   mismatch
 - --dif <file>    a `.dif` copy under work/ for `interior-lighting` (repeatable)
@@ -320,6 +320,20 @@ fn interior_lighting(
         if check != atlas {
             return Err(format!("{} does not read back identical", path.display()));
         }
+        let colors = asset_pack::interior_lighting::vertex_colors(chunk)
+            .map_err(|error| format!("interior {index}: {error}"))?;
+        let windings = resource
+            .detail_levels
+            .first()
+            .map_or(0, |level| level.windings.len());
+        if colors.len() != windings * 3 {
+            return Err(format!(
+                "interior {index}: {} vertex colours for {windings} winding entries",
+                colors.len() / 3
+            ));
+        }
+        let colors_path = output.join(format!("{stem}_interior{index}_vc.bin"));
+        std::fs::write(&colors_path, &colors).map_err(|error| error.to_string())?;
         report.push(format!(
             "- interior {index}: {} -> {} ({}x{}, {} pages, {} lit)",
             dif.display(),
@@ -328,6 +342,11 @@ fn interior_lighting(
             atlas.height(),
             pages.len(),
             chunk.detail_counts.first().copied().unwrap_or(0)
+        ));
+        report.push(format!(
+            "  vertex colours: {} ({} winding entries)",
+            colors_path.display(),
+            windings
         ));
     }
     Ok(report.join("\n"))

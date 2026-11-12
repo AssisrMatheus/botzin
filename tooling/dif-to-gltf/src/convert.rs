@@ -59,6 +59,8 @@ struct Batch {
     lightmap_uvs: Vec<[f32; 2]>,
     /// Source surface index per vertex, as `f32`.
     surface: Vec<f32>,
+    /// Winding-list index per vertex, as `f32` (T-288): the index of the per-vertex light the original reads.
+    winding: Vec<f32>,
     /// Triangle indices.
     indices: Vec<u32>,
 }
@@ -152,15 +154,22 @@ fn build_batches(level: &Interior) -> Result<(BTreeMap<usize, Batch>, usize, usi
         // `platform.dif`, 977 of 1002 of `spacemap.dif`); glTF front faces are counter-clockwise, so the order is
         // reversed. The area vector (Newell) decides the few that run the other way.
         let mut order = polygon.points.clone();
+        let mut reversed = false;
         if newell_dot(level, &order, &polygon.plane) > 0.0 {
             exceptions += 1;
         } else {
+            reversed = true;
             order.reverse();
         }
         let batch = batches.entry(polygon.material).or_default();
         let base = u32::try_from(batch.positions.len()).map_err(|_| ConvertError::TooLarge)?;
         let normal = to_y_up([polygon.plane[0], polygon.plane[1], polygon.plane[2]]);
-        for &point in &order {
+        // `order` is the polygon order, reversed unless the polygon is an exception: the slots follow the same order.
+        let mut slots = polygon.winding_slots.clone();
+        if reversed {
+            slots.reverse();
+        }
+        for (&point, &slot) in order.iter().zip(&slots) {
             let p = level
                 .points
                 .get(usize::try_from(point).unwrap_or(usize::MAX))
@@ -179,6 +188,11 @@ fn build_batches(level: &Interior) -> Result<(BTreeMap<usize, Batch>, usize, usi
                 reason = "surface indices stay below 2^24 (checked by the tests)"
             )]
             batch.surface.push(surface as f32);
+            #[expect(
+                clippy::cast_precision_loss,
+                reason = "winding indices stay below 2^24 (checked by the tests)"
+            )]
+            batch.winding.push(slot as f32);
         }
         let count = u32::try_from(order.len()).map_err(|_| ConvertError::TooLarge)?;
         for i in 1..count - 1 {
@@ -310,6 +324,13 @@ pub fn convert(
             "SCALAR",
             None,
         )?;
+        let winding = add(
+            &mut |b| push_f32s(b, batch.winding.iter().copied()),
+            34962,
+            5126,
+            "SCALAR",
+            None,
+        )?;
         let index_start = bin.len();
         for i in &batch.indices {
             bin.extend_from_slice(&i.to_le_bytes());
@@ -320,7 +341,7 @@ pub fn convert(
         }));
         let indices = accessors.len() - 1;
         triangles += batch.indices.len() / 3;
-        let mut attributes = json!({ "POSITION": position, "NORMAL": normal, "TEXCOORD_0": uv, "_SURFACE": surface });
+        let mut attributes = json!({ "POSITION": position, "NORMAL": normal, "TEXCOORD_0": uv, "_SURFACE": surface, "_WINDING": winding });
         if let (Some(index), Some(map)) = (lightmap_uv, attributes.as_object_mut()) {
             let _previous = map.insert("TEXCOORD_1".to_owned(), json!(index));
         }

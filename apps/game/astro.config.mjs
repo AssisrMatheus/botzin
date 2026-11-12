@@ -180,7 +180,7 @@ const DATA_TEXTURE_URL = /^\/data\/textures\/(\w+)\.(ktx2|webp)$/;
 const SCENARIO_DIR = `${ROOT}apps/game/scenarios`;
 const SCENARIO_URL = /^\/scenarios\/([\w-]+)\.json$/;
 const TEXTURES = `${ROOT}work/converted/data/terrains`;
-const TEXTURE_URL = /^\/textures\/(\w+)\.(ktx2|webp|png)$/;
+const TEXTURE_URL = /^\/textures\/(\w+)\.(ktx2|webp|png|bin)$/;
 
 /**
  * Serves the demo scene's and the match's inputs from `work/` and the built packages, in the dev server only. Original and

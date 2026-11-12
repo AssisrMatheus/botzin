@@ -18,6 +18,9 @@ pub struct Polygon {
     pub plane: Plane,
     /// Point indices in polygon (not strip) order.
     pub points: Vec<u32>,
+    /// For each of `points`, its position in the interior's winding list (`winding_start` plus the strip slot): the index
+    /// stock's per-vertex colour list is read with (`sceneObject.cc` `srcIndices`).
+    pub winding_slots: Vec<u32>,
 }
 
 /// Looks up `index` in `table`, naming the table in the error.
@@ -69,8 +72,10 @@ impl Interior {
         let start = usize::try_from(s.winding_start).unwrap_or(usize::MAX);
         let order = polygon_order(usize::from(s.winding_count));
         let mut points = Vec::with_capacity(order.len());
+        let mut winding_slots = Vec::with_capacity(order.len());
         for slot in order {
-            let winding = *at(&self.windings, start.saturating_add(slot), "winding")?;
+            let position = start.saturating_add(slot);
+            let winding = *at(&self.windings, position, "winding")?;
             // Validate the point now so callers can index without re-checking.
             let _point = at(
                 &self.points,
@@ -78,12 +83,14 @@ impl Interior {
                 "point",
             )?;
             points.push(winding);
+            winding_slots.push(u32::try_from(position).unwrap_or(u32::MAX));
         }
         Ok(Polygon {
             surface,
             material: usize::from(s.texture_index),
             plane: self.flipped_plane(s.plane_index)?,
             points,
+            winding_slots,
         })
     }
 

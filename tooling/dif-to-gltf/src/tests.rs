@@ -4,7 +4,7 @@ use botzin_dif::{Bounds, BspNode, Interior, InteriorResource, Sphere, Surface, T
 
 use crate::{
     convert::{Texture, convert},
-    verify::read_surfaces,
+    verify::{read_scalar_attribute, read_surfaces},
 };
 
 /// A detail level with one quad surface (and one two-vertex degenerate surface) on the z = 0 plane.
@@ -120,6 +120,30 @@ fn quad_converts_and_counts_read_back() {
     let read = read_surfaces(&converted.glb).expect("reads back");
     assert_eq!(read.distinct + read.degenerate, read.recorded);
     assert_eq!(read.distinct, 1);
+}
+
+/// Every vertex carries the winding-list index it was read from (T-288). The quad's strip slots 0, 1, 2, 3 give the polygon
+/// order 0, 1, 3, 2; this polygon runs counter-clockwise about its normal, so it is one of the exceptions the converter
+/// does not reverse, and the slots follow the vertices in that order.
+#[test]
+fn vertices_carry_their_winding_list_index() {
+    let converted = convert(&quad_resource(), "quad", &|_| None).expect("converts");
+    assert_eq!(converted.exceptions, 1);
+    let winding = read_scalar_attribute(&converted.glb, "_WINDING").expect("reads back");
+    let surface = read_scalar_attribute(&converted.glb, "_SURFACE").expect("reads back");
+    assert_eq!(surface, vec![0.0; 4]);
+    assert_eq!(winding, vec![0.0, 1.0, 3.0, 2.0]);
+}
+
+/// A polygon clockwise about its normal is reversed, and its winding indices are reversed with it.
+#[test]
+fn reversed_polygons_reverse_their_winding_indices() {
+    let mut resource = quad_resource();
+    resource.detail_levels[0].planes = vec![[0.0, 0.0, -1.0, 0.0]];
+    let converted = convert(&resource, "quad", &|_| None).expect("converts");
+    assert_eq!(converted.exceptions, 0);
+    let winding = read_scalar_attribute(&converted.glb, "_WINDING").expect("reads back");
+    assert_eq!(winding, vec![2.0, 3.0, 1.0, 0.0]);
 }
 
 /// A found texture is embedded and the material reports it.
