@@ -7,7 +7,7 @@
   frame reads back deterministically with the panel attached, restoring its controls gives the baseline frame bit for
   bit, the interpolation toggle check passes, and the real-time loop feeds time at the expected rate; Classic 10/10 and
   restart `--strict` unchanged.
-- **Attempts:** 1/3
+- **Attempts:** 2/3
 - **Depends on:** none
 
 ## Objective
@@ -91,3 +91,24 @@ Run on HEAD `1274c63`, with a clean `apps/game` tree, under the locks. Logs are 
 2. Run `--mode inspector` 10 times on HEAD and 10 times on an export of `1096b6a` to see whether the flake predates `802e1b0`. Fix whichever clause fails.
 3. Oracle unchanged: 3 consecutive full passes, Classic 10/10, restart `--strict`.
 4. File the loop margin as its own task: windowed `fed` and the per-frame box cost on SwiftShader. The oracle is the same check with at least 25% margin over 3 runs.
+
+### Attempt 2 (re-analyst, 2026-11-12)
+
+- **Oracle change (diagnostics only, orchestrator-approved, uncommitted):** `apps/game/e2e/inspector.ts`, the interpolation
+  check's detail now also prints `alphaOk`, the first 16 hex digits of `withBlend`, `withoutBlend` and `blendBack`,
+  `blendBackEqualsWith`, `blendFlag` and `withoutDiffers`. The pass condition is byte for byte the same. Reason: the old
+  detail printed only the alphas, so a failure did not say which clause failed.
+- **Runs** (inspector mode, `--mode inspector`; exported trees under `work/t-274/head-a2` (HEAD `4c42ca6`) and
+  `work/t-274/1096b6a-a2`, both with `apps/game/node_modules` linked and the diagnostic copied in; logs
+  `work/t-274/a2-head-N.log`, `a2-old-N.log`): HEAD 10/10 PASS, `1096b6a` 10/10 PASS. Every run printed the same hashes
+  (HEAD: with `7089298b01b327f7`, without `e00c735126b22087`, back `7089298b01b327f7`; `1096b6a`: with `d5a90b2ddaa9a7fa`,
+  without `80eaf9c2b08d9539`, back equal), alpha 0.5 / 0.5, flag false. Full default mode on the HEAD export 3/3 PASS
+  (`work/t-274/a2full-head-N.log`).
+- **Not reproduced.** In 23 clean runs the flake never appeared, so it neither predates `802e1b0` as measured here nor
+  shows on HEAD. The earlier failures (attempt 1: `236de54`, `6a373eb`, LOD off, `full-1`; the validator's run 1) all ran on
+  the live tree or on exports while other workers' jobs loaded the host. `HYPOTHESIS`: a load-dependent race in the check
+  (`setControl` waits a fixed 700 ms for the deferred toggle; a slow SwiftShader frame under load could leave `withoutBlend`
+  equal to `withBlend`, or `blendBack` captured before the toggle back applied). Unverified: no failing run was captured with
+  the new detail. No port or check change was made beyond the diagnostics. Next: leave the diagnostic in; if the flake shows
+  again its log names the failing clause.
+- Not done: Classic 10/10 and the restart `--strict` were not re-run (no code changed).

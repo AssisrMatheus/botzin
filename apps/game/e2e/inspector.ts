@@ -563,7 +563,17 @@ export const inspectorChecks = async (browser: Browser, url: string) => {
       blendFlag === false &&
       blendBack === withBlend &&
       withoutBlend !== withBlend,
-    JSON.stringify({ alphaShown, alphaSnapshot })
+    JSON.stringify({
+      alphaOk: Math.abs(alphaShown - (alphaSnapshot ?? -1)) < 1e-3,
+      alphaShown,
+      alphaSnapshot,
+      blendBack: String(blendBack).slice(0, 16),
+      blendBackEqualsWith: blendBack === withBlend,
+      blendFlag,
+      withBlend: String(withBlend).slice(0, 16),
+      withoutBlend: String(withoutBlend).slice(0, 16),
+      withoutDiffers: withoutBlend !== withBlend
+    })
   );
 
   // 5. Simulation values are read-only and live.
