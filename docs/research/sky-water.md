@@ -205,8 +205,8 @@ The volume term of the haze, ported from the binary (`apps/game/src/renderer/wor
     volume-included amount as the shape, except that it gets the raw value (stored `bin:0x4ce3e9`, reloaded unchanged `bin:0x4ce51a`): the 1/64 cut-off is
     `TSShapeInstance::setupFog` only. The height argument is passed (`bin:0x4ce3d5`, T-244 validation).
   - The port: `FogModel.hazeAt(cameraZ, distance, deltaZ)` is `getHazeAndFog` on the packed bands (no allocation), used by `match-statics.ts` (cull) and
-    `projected-shadow-view.ts` (`shapeFogAmount`); the water already passed `sFogZ` (`water.ts`, `world-fog-water.ts`), now with a test on a live volume
-    (`world-fog.test.ts`). The band rebuild writes in place (`buildFogBandsInto`), proved by a counter test, not a heap reading (the collector hides heap growth).
+    `projected-shadow-view.ts` (`shadowFogAmount`, the raw haze with no 1/64 cut-off; `projected-shadow-view.test.ts` pins it, T-254); the water already passed `sFogZ` (`water.ts`, `world-fog-water.ts`), now with a test on a live volume
+    (`world-fog.test.ts`). The band rebuild writes in place (`buildFogBandsInto`), proved by the counter test and by `world-fog-alloc.test.ts` (a GC-trace of 2,000,000 rebuilds against a closure-free control, which sees a per-call closure), not a heap reading (the collector hides heap growth).
 
 ### Fog, held-camera measurement (T-089 attempt 2, 2026-10-31)
 
@@ -386,7 +386,7 @@ the material). The tests re-read every mission's blocks from the content fixture
     additive environment pass adds nothing: `envMapOverTexture sky_05` (Islands, world_3) and `envMapUnderTexture lavapool` (world_4) never show. A
     future block with a positive intensity would need `UV3` (`fluidQuadTree.cc:925-966`) and the environment texture; the port does not build the pass.
 - **Specular mask (`specularMaskTex`).** The depth-map specular pass binds the handle at `this+0x128` on unit 0, modulated with the vertex specular colour, at
-  `UV1` through `R(30) S(0.2)` and no drift (`bin:0x6088f8..0x609099`; scale constant `0x721f8c` = 0.2f). world_5 and metalworld_2 name `water_green`,
+  `UV1` through `R(30) S(0.2)` and no drift (`bin:0x6089bb..0x6089f1`: `glRotatef(30)`, then `glScalef(0.2)` from `0x721f8c`, on `UV1`; mask handle `[esi+0x128]`, bound at `bin:0x6088f8`; T-243 corrected the range, which had pointed at the single-texture second-layer rotate `0x609076`). world_5 and metalworld_2 name `water_green`,
   swamp `water_brown`; the port multiplies the mask's RGB and alpha into the specular colour. A block that names none (world_1, iceland) keeps the null
   handle, drawn as white: the T-205 audit stands, and `T-087`'s measured camera match (original (136.4, 166.8, 181.7), port (137.0, 167.6, 183.4)) was taken
   with that rule. The `ShoreTexture` (`this+0x11c`) is its own handle, loaded separately; it equals the surface texture in every mission.

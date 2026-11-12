@@ -39,7 +39,8 @@ const SQUARES_PER_BLOCK: usize = 8;
 const MAX_SQUARES: i32 = 256;
 
 /// Fluid space is the world plus 1024 on x and y (stock `waterBlock.cc:120`; Botzin's `bin:0x628a00` adds the float at
-/// `WaterBlock+0x508`, `HYPOTHESIS`: 1024 as in stock, `docs/research/player-water.md`).
+/// `WaterBlock+0x508`: read back as 1024.0 on `Magma_1`, `Magma_2`, `swamp_water` and `world_5`'s `Acid`, after the constructor's
+/// 2048.0; `docs/research/player-water.md`, "T-229 attempt 2". What writes 1024.0 over it is untraced).
 const FLUID_OFFSET: f32 = 1024.0;
 
 /// `fluid` `+0x10` is the terrain square size; `bin:0x739d8c` holds `16.0` and selects shift 7 (`bin:0x60abd0`).
@@ -278,6 +279,28 @@ impl FluidMask {
     #[must_use]
     pub const fn size_squares(&self) -> (i32, i32) {
         (self.squares_x, self.squares_y)
+    }
+
+    /// The accept bits of the block's own rectangle, one row per block row (`rows[block_y][block_x]`, `block_y`
+    /// growing with the fluid-space `y`): the layout the renderer's `fluidAcceptedBlocks` returns and the shared
+    /// fixture `packages/game-schema/fixtures/fluid-mask.nine-maps.json` stores.
+    #[must_use]
+    pub fn accepted_rows(&self) -> Vec<Vec<bool>> {
+        let columns = index(self.squares_x) / SQUARES_PER_BLOCK;
+        let rows = index(self.squares_y) / SQUARES_PER_BLOCK;
+
+        (0..rows)
+            .map(|block_y| {
+                (0..columns)
+                    .map(|block_x| {
+                        self.accept
+                            .get(block_y * MASK_AXIS + block_x)
+                            .copied()
+                            .unwrap_or(false)
+                    })
+                    .collect()
+            })
+            .collect()
     }
 
     /// How many of the 32 x 32 mask blocks accept water.

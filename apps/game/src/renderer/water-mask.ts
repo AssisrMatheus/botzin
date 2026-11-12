@@ -197,7 +197,8 @@ export const acceptsFluidSpace = (
 
 /**
  * The grid cells the original draws for a block: its accepted blocks, repeated in the nine terrain periods around the eye
- * (`fluid::RunQuadTree` pushes reps `I - 1 .. I + 1` by `J - 1 .. J + 1`, `fluidQuadTree.cc:206-236`, with `I` and `J` the
+ * (`fluid::RunQuadTree` pushes reps `I - 1 .. I + 1` by `J - 1 .. J + 1`, `fluidQuadTree.cc:206-236`; Botzin's setup `bin:0x607520` does the same at
+ * `bin:0x607610..0x6077c8`, `I = ftol(eyeX / [fluid+0x14])`, with `I` and `J` the
  * eye's period: 0 for any eye inside the terrain), and cut to the part within `reach` of the terrain's period (the eye
  * cannot leave it; the original's frustum stops at the visible distance, so what lies farther draws nothing).
  *

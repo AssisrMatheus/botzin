@@ -253,6 +253,83 @@ fn bad_input_is_an_error() {
     );
 }
 
+/// The fixture the renderer's `water-mask.test.ts` reads: the accepted blocks of every water block of every map.
+const FIXTURE: &str = "packages/game-schema/fixtures/fluid-mask.nine-maps.json";
+
+/// The accepted blocks of every water block of the content's maps, built from each map's `.ter` and content like the live
+/// sim does (`TerrainWorld::from_content`); `None` when a `.ter` is not unpacked under `work/` (git-ignored).
+fn fixture_value() -> Check<Option<serde_json::Value>> {
+    let pack: ContentPack = serde_json::from_str(CONTENT)?;
+    let mut maps = serde_json::Map::new();
+
+    for (id, map) in &pack.maps {
+        let path = root().join(format!("work/assets/data/missions/{id}.ter"));
+
+        if !path.exists() {
+            return Ok(None);
+        }
+
+        let ter = botzin_terrain::parse(&fs::read(path)?)?;
+        let world = TerrainWorld::from_content(&ter, map)?;
+        let mut blocks = Vec::new();
+
+        for (block, mask) in map.water.iter().zip(world.fluid_masks()) {
+            let (squares_x, squares_y) = mask.size_squares();
+            let (origin_x, origin_y) = mask.origin_squares();
+            let rows: Vec<String> = mask
+                .accepted_rows()
+                .iter()
+                .map(|row| row.iter().map(|bit| if *bit { '1' } else { '0' }).collect())
+                .collect();
+
+            blocks.push(serde_json::json!({
+                "name": block.name,
+                "rows": rows,
+                "squareX0": origin_x,
+                "squareY0": origin_y,
+                "squaresX": squares_x,
+                "squaresY": squares_y,
+            }));
+        }
+        let _ = maps.insert(
+            id.clone(),
+            serde_json::json!({ "squareSize": map.terrain.square_size, "water": blocks }),
+        );
+    }
+    Ok(Some(serde_json::Value::Object(maps)))
+}
+
+#[test]
+/// T-243: the committed fixture is what `FluidMask` builds for every water block of every map (T-227's rule over each
+/// map's `.ter`). `BOTZIN_WRITE_FIXTURE=1` rewrites it (then run prettier on the file); the renderer's
+/// `water-mask.test.ts` asserts that `fluidAcceptedBlocks` gives the same blocks. Skips when the `.ter` files are not
+/// unpacked under `work/`.
+#[expect(
+    clippy::panic_in_result_fn,
+    reason = "the assertion is the test; the Result only carries setup failures"
+)]
+fn the_shared_fixture_holds_every_water_block_the_sim_builds() -> Check<()> {
+    let Some(value) = fixture_value()? else {
+        return Ok(());
+    };
+    let path = root().join(FIXTURE);
+
+    if std::env::var_os("BOTZIN_WRITE_FIXTURE").is_some() {
+        fs::write(
+            &path,
+            format!("{}\n", serde_json::to_string_pretty(&value)?),
+        )?;
+    }
+
+    let committed: serde_json::Value = serde_json::from_str(&fs::read_to_string(&path)?)?;
+
+    assert_eq!(
+        committed, value,
+        "{FIXTURE} is stale: rerun with BOTZIN_WRITE_FIXTURE=1"
+    );
+    Ok(())
+}
+
 /// The repository root.
 fn root() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../..")

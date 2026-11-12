@@ -5,7 +5,7 @@
 - **Oracle:** PASS when a test fails if `projected-shadow-view.ts` passes the slot's fog through `shapeFogAmount` instead of
   `shadowFogAmount` (mutation shown in the log: revert the call, the test fails), and `docs/research/sky-water.md:199-200`
   names `shadowFogAmount` and the GC-trace test `world-fog-alloc.test.ts` beside the counter test.
-- **Attempts:** 0/3
+- **Attempts:** 1/3
 - **Depends on:** none
 
 ## Objective
@@ -16,11 +16,22 @@ research note predate attempt 2.
 
 ## Done when
 
-- [ ] Wiring test with the mutation shown
-- [ ] Research note lines updated
+- [x] Wiring test with the mutation shown
+- [x] Research note lines updated
 
 ## Notes / evidence
 
 ## Questions
 
 ## Attempt log
+
+### Attempt 1 (re-analyst, 2026-11-12)
+
+- **Test:** `apps/game/src/renderer/projected-shadow-view.test.ts` builds the real `createProjectedShadows` with a stub renderer (the renderer calls `update` makes, as no-ops),
+  acquires a slot for a caster 10 units from the camera, runs one `update`, and reads `readout().fog`. With a haze of `SHAPE_FOG_CUTOFF / 2` (inside (0, 1/64]) the slot must
+  read exactly that haze (`shadowFogAmount`; `shapeFogAmount` would give 0). A second case with 0.25 reads 0.25 either way. Evidence for the rule: `bin:0x4ce3e9` stored,
+  `bin:0x4ce51a` reloaded, `bin:0x4ce52e` call (`world-fog-shapes.ts` comment, T-244).
+- **Mutation (`work/t-249-254-243/mut254.log`):** `projected-shadow-view.ts` with the import and the call switched to `shapeFogAmount`: `Expected: 0.0078125, Received: 0`,
+  `(fail) ... a haze at or under 1/64 still fades the shadow`, 1 pass 1 fail. The file was restored (`git diff` of it is empty). Unmutated: 2 pass.
+- **Research note:** `docs/research/sky-water.md` (the T-244 "The port" bullet) now names `shadowFogAmount`, `projected-shadow-view.test.ts`, and `world-fog-alloc.test.ts` beside the counter test.
+- eslint, prettier and typecheck clean (`work/t-249-254-243/fix2.log`).

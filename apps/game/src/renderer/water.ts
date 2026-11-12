@@ -340,7 +340,7 @@ export const createWater = ({
       )
     );
     // The specular mask is modulated into the vertex colour on texture unit 0, at `UV1` through `R(30) * S(0.2)`
-    // (`bin:0x609076..0x609099`, `bin:0x608a7f` pass; stock `fluidRender.cc:462-474`). A null mask is GL name 0: white.
+    // (`bin:0x6089bb..0x6089f1`: `glRotatef(30)` then `glScalef(0.2)` on `UV1`, mask handle `[esi+0x128]`; `bin:0x608a7f` pass; stock `fluidRender.cc:462-474`). A null mask is GL name 0: white.
     const mask =
       specularMask === undefined
         ? undefined

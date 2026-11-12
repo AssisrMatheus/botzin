@@ -183,6 +183,144 @@ describe('every mission block: the mask and the mesh region agree', () => {
   );
 });
 
+/** The shared fixture's path: the Rust `fluid_mask.rs` writes it (`packages/sim/tests/fluid_mask.rs`, T-243). */
+const FIXTURE = join(
+  ROOT,
+  'packages/game-schema/fixtures/fluid-mask.nine-maps.json'
+);
+
+/** One water block of the fixture: the sim's mask of it. */
+type FixtureBlock = {
+  readonly name: string;
+  readonly rows: readonly string[];
+  readonly squaresX: number;
+  readonly squaresY: number;
+  readonly squareX0: number;
+  readonly squareY0: number;
+};
+
+/** A map of the fixture. */
+type FixtureMap = {
+  readonly squareSize: number;
+  readonly water: readonly FixtureBlock[];
+};
+
+/** Whether a value is a non-null object, so its keys can be read. */
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  typeof value === 'object' && value !== null;
+
+/** Reads one block of the fixture, or `undefined` when a field is missing or mistyped. */
+const readFixtureBlock = (value: unknown): FixtureBlock | undefined => {
+  if (!isRecord(value)) return undefined;
+
+  const { name, rows, squaresX, squaresY, squareX0, squareY0 } = value;
+
+  return typeof name === 'string' &&
+    Array.isArray(rows) &&
+    rows.every((row) => typeof row === 'string') &&
+    typeof squareX0 === 'number' &&
+    typeof squareY0 === 'number' &&
+    typeof squaresX === 'number' &&
+    typeof squaresY === 'number'
+    ? { name, rows, squaresX, squaresY, squareX0, squareY0 }
+    : undefined;
+};
+
+/** The fixture: map id to its square size and water blocks. */
+const readFixture = () => {
+  const parsed: unknown = JSON.parse(readFileSync(FIXTURE, 'utf8'));
+  const maps = new Map<string, FixtureMap>();
+
+  if (!isRecord(parsed)) throw new Error('the fixture is not an object');
+
+  for (const [id, map] of Object.entries(parsed)) {
+    if (!isRecord(map) || !Array.isArray(map.water)) {
+      throw new Error(`the fixture's ${id} is malformed`);
+    }
+
+    const water = map.water.map(readFixtureBlock);
+
+    if (typeof map.squareSize !== 'number' || water.includes(undefined)) {
+      throw new Error(`the fixture's ${id} is malformed`);
+    }
+
+    maps.set(id, {
+      squareSize: map.squareSize,
+      water: water.filter((block) => block !== undefined)
+    });
+  }
+
+  return maps;
+};
+
+describe('the sim and the renderer share one rule (T-243: packages/sim fluid_mask.rs writes the fixture)', () => {
+  const fixture = readFixture();
+
+  test('the fixture holds the nine terrain maps and a block count that matches the content', () => {
+    expect([...fixture.keys()].toSorted()).toEqual(
+      [
+        'Islands',
+        'deadcolony',
+        'iceland',
+        'metalworld_2',
+        'swamp',
+        'world_1',
+        'world_3',
+        'world_4',
+        'world_5'
+      ].toSorted()
+    );
+
+    for (const [map, entry] of fixture) {
+      const waters = readMapWaters(content, map);
+
+      if (waters instanceof Error) {
+        throw waters;
+      }
+
+      expect(entry.water.map((block) => block.name)).toEqual(
+        waters.map((water) => water.name)
+      );
+    }
+  });
+
+  for (const [map, entry] of fixture) {
+    test.skipIf(!existsSync(TER(map)))(
+      `${map}: fluidAcceptedBlocks equals the sim's accepted blocks for every water block`,
+      () => {
+        const waters = readMapWaters(content, map);
+
+        if (waters instanceof Error) {
+          throw waters;
+        }
+
+        const heights = heightsOf(map);
+
+        for (const [index, water] of waters.entries()) {
+          const expected = entry.water[index];
+          const mask = fluidAcceptedBlocks(heights, water, entry.squareSize);
+          const rows = Array.from({ length: mask.blocksY }, (_, blockY) =>
+            Array.from(
+              mask.accepted.subarray(
+                blockY * mask.blocksX,
+                (blockY + 1) * mask.blocksX
+              ),
+              (bit) => String(bit)
+            ).join('')
+          );
+
+          expect(expected?.name).toBe(water.name);
+          expect(mask.squareX0).toBe(expected?.squareX0 ?? -1);
+          expect(mask.squareY0).toBe(expected?.squareY0 ?? -1);
+          expect(mask.squaresX).toBe(expected?.squaresX ?? -1);
+          expect(mask.squaresY).toBe(expected?.squaresY ?? -1);
+          expect(rows).toEqual([...(expected?.rows ?? [])]);
+        }
+      }
+    );
+  }
+});
+
 describe('the fluid query and its tiling (bin:0x60abc0; fluid::RunQuadTree reps)', () => {
   /** One accepted 64-unit block at fluid-space (400, 400). */
   const lone = fluidAcceptedBlocks(

@@ -51,7 +51,7 @@ export const isLavaLiquid = (liquidType: string) =>
     (name) => name.toLowerCase() === liquidType.toLowerCase()
   );
 
-/** The camera effect of an eye submerged in this liquid (`GameRenderFilters`, `game.cc:803-840`). */
+/** The camera effect of an eye submerged in this liquid (`GameRenderFilters`, `game.cc:803-840`; the binary's is `bin:0x4841d0`, T-246, see the header). */
 export const submergedFilter = (liquidType: string): SubmergedFilter => {
   if (isWaterLiquid(liquidType)) return 'water';
 
@@ -162,7 +162,7 @@ export const singlePassLayers = (
 
 /**
  * The specular mask's coordinates on the depth-map path: the surface coordinates `UV1` through the texture matrix
- * `R(30 degrees) * S(0.2)` (`bin:0x609076..0x60907f` rotates, `bin:0x7282d8`; `0x721f8c` is `0.2f` for the scale; stock
+ * `R(30 degrees) * S(0.2)` (`bin:0x6089bb..0x6089d7` rotates by 30 degrees, `bin:0x7282d8`; `bin:0x6089dd..0x6089f1` scales by `0x721f8c`, `0.2f`, on `UV1`, mask handle `[esi+0x128]`; stock
  * `fluidRender.cc:469-474`). No drift enters it.
  */
 export const specularMaskCoordinates = (
