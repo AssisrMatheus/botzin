@@ -117,3 +117,28 @@ Attempts 1-3 were progress on the map (loading, then two found causes, then fixe
 - **Item 6:** ticked as "passes the cell rule except owner-masked and T-253 cells". **Owner approval is still pending** and T-253 must land for ruins-near to pass without exception; the task stays in `open/`.
 - **Review board.** Rebuilt `work/review-t232/manifest.json` (4 items; masked views, failing cells outlined red, owner masks outlined orange). Validated: `botzin-review-board serve ... --port 8798` printed `READY http://127.0.0.1:8798/`, then was stopped; no review board, dev server or browser of mine is left (a Chrome started 02:26 by another job was not touched).
 - **Files:** `work/t-232/frames-a3/`, `work/t-232/score-a3/`, `work/t-232/run-capture-a3.sh`, `work/t-232/capture-a3.log`, `work/t-232/masks/*.json` (regenerated, same content), `work/review-t232/`, this file.
+
+### Validation (re-architect Opus, 2026-11-12)
+
+**Items 1-5 PASS, item 6 ready for the owner.** Run on HEAD (1f961ed; `apps/game` from `git archive HEAD` in
+`work/t-232-val/head/`, because other workers have uncommitted renderer edits; WASM from the main tree's `packages/*/dist`).
+
+- Item 3: `cargo test -p botzin-sim --test islands -- --ignored` 9/9 ok (`work/t-232-val/sim-islands.log`);
+  `cargo test -p botzin-sim-derive islands_derives_and_its_replays_validate -- --ignored` ok (`sim-derive.log`).
+- Item 2: `bun run e2e/run.ts --mode map-islands` (export) `PASS game e2e`: 2 killed, phase `over`, winner 1, console
+  and page errors empty (`e2e-map-islands.log`).
+- Item 4: `asset-pack lighting` on `work/t-229/Islands/Islands_5012219a.ml`: `.rgb5551` `cmp`-identical to
+  `original-terrain.rgb5551`; `.webp` identical to T-229's and to the served `work/converted/data/terrains/Islands_light.webp`
+  (`lightmap.log`).
+- Item 5: `map-environment.test.ts` 20/20 on the export (Islands: 2 tests, 124 expects; `env-tests.log`).
+- Item 6: re-captured the four frames (`work/t-232/capture.ts` unchanged, `work/t-232-val/frames/`), scored with
+  `work/t-232/masks/*.json` (`work/t-232-val/score/`): west-water 165 compared / 0 failing, east-far 161/0, south-sea
+  162/0, ruins-near 147/7. The 7 are cells 48, 49, 68-72 with dR +12.0..+13.2, dLuma +12.5..+13.7, identical to
+  attempt 3 within 0.1: exactly T-253's cells. Masks checked: ruins-near masks HUD, bot box and the 14 owner wave cells,
+  nothing over y 100-150 x 250-450; west-water the 4 owner ripple cells. All four pairs viewed
+  (`score/pair-*.png`): no unmasked difference beyond the ruins-near waterline height.
+- Note: Islands frames are 1024x768 (T-229's native captures), so the grid is 21x16, not the 16x12 the cell rule
+  quotes for T-211's 800x600 frames; the rule's bound and cell size are applied unchanged.
+- **Left:** the owner's review-board approval (`work/review-t232/`) and the T-253 mask-or-clock answer. If the owner
+  picks the clock, `work/t-232-val/frames-t253/ruins-near.png` (fed 8.81 s) passes 147/0; if the mask, the 7 cells join
+  `extra-masks.json`. Either way item 6 then passes with no port change.

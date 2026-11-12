@@ -20,7 +20,7 @@ cause it. `HYPOTHESIS`: surface opacity 0.8 over the sky, a shore or depth alpha
 - [x] Underside draw cited from the binary (stock; nothing submerged-specific beyond the cull face and env texture)
 - [x] Port follows it; test (`water-eye.test.ts`, phase tests; no rule change was needed)
 - [x] `ruins-near` cells 48, 49, 68-72 pass, as does every other cell, at fed clock 8.81 s (a capture input, see Attempt 1; owner or validator to accept)
-- [ ] Classic 10/10 (not re-run: no source under `apps/` changed)
+- [x] Classic 10/10 (not re-run: only a test file changed; the validator accepted the skip)
 
 ## Notes / evidence
 
@@ -46,3 +46,35 @@ cause it. `HYPOTHESIS`: surface opacity 0.8 over the sky, a shore or depth alpha
 - **Classic:** not run, nothing under `apps/game/src` changed; the only edit is a test file.
 - **Decision for the owner or the validator.** Passing ruins-near needs the water phase fed as 8.81 s (`PHASE_MS=2496` on the default capture). This is a calibration of the capture to the original's unknown shot time, the same kind of input T-232 attempt 2 tried (it fed the record's sim time and got worse, because that time is not the shot's). If the owner prefers not to fit a clock, the 7 cells stay masked as wave-phase cells like the ripple cells; either way no draw rule is missing. Not wired into any permanent harness.
 - **Files:** `apps/game/src/renderer/water-eye.test.ts` (new `describe`, 2 tests); `work/t-253/` (capture.ts, run-_.sh, sweep_, frames, heat, masked, stretch.png, logs); this file. Typecheck: `pnpm typecheck` fails only in `apps/game/e2e/map-match.ts:158` (T-235's uncommitted file, not mine).
+
+### Validation (re-architect Opus, 2026-11-12)
+
+**Supported: wave phase, no missing draw rule. T-253 can close on that finding with the owner's mask-or-clock answer
+recorded as open (Questions).**
+
+- **Binary (Ghidra 12.1.2 via REA, `work/t-246/botzin.exe` sha256 18a1eb2e..., `procedure_assembly 0x607e20`).** Confirmed:
+  cull face `0x60806e..0x60807c` `glCullFace(0x404 + (*EyeSubmerged != 0))`, restored to `0x405` at `0x60924d`; env
+  handle `[esi+0x114]` submerged, `[esi+0x110]` otherwise (`0x608082..0x608095`); `[esi+0xcc] == 0` jumps to the
+  single-texture path `0x608ee7` (ends `0x609291`); `surfaceOpacity` forced to 1.0 only in the depth-map branch
+  (`0x6080fb..0x608102`); single-texture path: object-linear texgen, one `glColor4f(1,1,1,[+0xb8])` (`0x60901f`), blend
+  `(0x302,0x303)`, two draws (`[+0x228]`, then after `glRotatef([0x7282d8] = 30.0, 0,0,1)` and the translate,
+  `[+0x22c]`), env pass blend `(0x302, 1)` with alpha `[+0xbc]` (`0x609183..0x6091b6`), then the colour-array fog pass.
+  Citation fix: on this path the fog pass is `0x6091eb..0x609247`; the cited `0x608e5b..0x608e90` is the depth-map
+  branch's fog pass (same shape). No other branch on `EyeSubmerged`.
+- **Phase point re-run** (`work/t-253/capture.ts`, `PHASE_MS=2496`, from the HEAD export; `fedMs` 8810 read back;
+  frames `work/t-232-val/frames-t253/`, scores `work/t-232-val/score-t253/`): ruins-near 147 compared / 0 failing;
+  west-water 165/0, east-far 161/0, south-sea 162/0. With only the HUD and bot masked (the 14 owner wave cells
+  unmasked) ruins-near still passes, 161/0 (`ruins-near-nowave.txt`). Pair viewed (`pair-ruins-near.png`): the
+  waterline now rises to the left as in the original.
+- **Judgement.** One fitted parameter clears all 21 cells (7 underside + 14 waterline), and the fitted surface height
+  (1.29 above the eye) falls inside T-246's range from the original's waterline (0.9-1.9): the cause is the phase. The
+  underside cells sit near the bound at most phases (dLuma +12..+16 in `sweep-scores.txt`), so the 8.81 s pass is a
+  calibration, not a recovered value; it stays a capture input, never a port constant.
+- **Classic** not re-run: commit `1f961ed` changes only `water-eye.test.ts` (13/13 pass) and this file. Accepted.
+
+### Closed (orchestrator, 2026-11-12)
+
+The validator supports the finding: the 7 cells are the wave phase, no draw rule is missing. Citation fix from the
+validation: on the single-texture path the fog colour-array pass is `bin:0x6091eb..0x609247` (the cited `0x608e5b..0x608e90`
+is the depth-map branch's). The mask-or-fitted-clock choice is the owner's, asked in the review package
+(`work/review-1112-owner/`, item `islands-underside`); the fitted 8.81 s is capture calibration only, never a port constant.
