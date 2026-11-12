@@ -23,6 +23,10 @@ import {
   missionWallParams
 } from '../renderer/mission-area-wall-params.ts';
 import { radarLevers, radarParams } from '../renderer/radar-params.ts';
+import {
+  skyCloudLevers,
+  skyCloudParams
+} from '../renderer/sky-cloud-params.ts';
 import { skyBansLevers, skyBansParams } from '../renderer/sky-params.ts';
 import {
   sunFlareLevers,
@@ -130,6 +134,13 @@ export const installLevers = async ({
     // T-245: the sky bans' blend domain; the sky reads `skyBansParams` each frame.
     registry.bind(skyBansLevers, {
       encodedBlend: cell(skyBansParams, 'encodedBlend')
+    }),
+    // T-231: the sky's cloud layers; the sky reads `skyCloudParams` each frame (`preview` when the environment loads).
+    registry.bind(skyCloudLevers, {
+      enabled: cell(skyCloudParams, 'enabled'),
+      encodedBlend: cell(skyCloudParams, 'encodedBlend'),
+      maxLayers: cell(skyCloudParams, 'maxLayers'),
+      preview: cell(skyCloudParams, 'preview')
     }),
     // T-217: the sun flare's blend domain; the flare reads `sunFlareParams` each frame.
     registry.bind(sunFlareLevers, {

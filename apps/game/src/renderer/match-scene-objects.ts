@@ -71,6 +71,8 @@ export type MoviePlayer = {
 /** The effects of the scene objects: the sun flare and the blimp's smoke trail (each is left out when its assets are not loaded). */
 export type SceneEffects = {
   readonly flare?: {
+    /** The mission's `BlendMode` (`fxSunLight + 0x2b0`; `sun-flare-blend.ts`). */
+    readonly blendMode?: number;
     /** The sun light's direction in Torque axes (the way the light travels). */
     readonly lightDirection: readonly [number, number, number];
     readonly map: Texture;
@@ -734,6 +736,7 @@ export const loadMatchSceneObjects = async (
           ? {}
           : {
               flare: {
+                blendMode: map.flare?.blendMode,
                 lightDirection: map.sun.direction,
                 map: coronaMap,
                 rule: flareRule,

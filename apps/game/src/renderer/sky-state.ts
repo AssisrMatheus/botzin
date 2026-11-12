@@ -54,14 +54,18 @@ const ring = (half: number, z: number): Vec3[] => [
 ];
 
 /**
- * The five textured faces (`renderBottomTexture` off): four sides (`Sky::renderSkyBox`, `sky.cc:887-931`: corners
+ * The five textured faces, or six with `renderBottom` (`renderBottomTexture`): four sides (`Sky::renderSkyBox`, `sky.cc:887-931`: corners
  * `P[i]`, `P[i+1]`, bottom `P[i+1]`, bottom `P[i]`) and the top (`P[3]`, `P[2]`, `P[1]`, `P[0]`). `u` runs 0.5/d to
  * 1 - 0.5/d (`sky.cc:1203`); a side's `v` runs from 0.5/d at the top to `2 half / floor(2 half)` at the bottom
  * (`calcTexCoords`, `sky.cc:865`; the original recomputes the bottom `v` after clipping at the lower ban, which moves it
  * by less than 0.002), the top uses the table's `v`. The shader clips the sides at the lower ban. Each quad is two
  * triangles.
  */
-export const skyFaces = (half: number, textureSize: number) => {
+export const skyFaces = (
+  half: number,
+  textureSize: number,
+  renderBottom = false
+) => {
   const top = ring(half, half);
   const bottom = ring(half, -half);
   const lo = 0.5 / textureSize;
@@ -128,6 +132,26 @@ export const skyFaces = (half: number, textureSize: number) => {
       [lo, hi]
     ]
   );
+
+  // side 5 (`renderBottomTexture`, `Sky::renderSkyBox` `bin:0x60c6a0`: `index = 5, val = 1`): P[5] (tc0), P[6] (tc1), P[7] (tc3),
+  // P[8] (tc2), the bottom ring in the top's order.
+  if (renderBottom) {
+    quad(
+      5,
+      [
+        bottom[0] ?? [0, 0, 0],
+        bottom[1] ?? [0, 0, 0],
+        bottom[2] ?? [0, 0, 0],
+        bottom[3] ?? [0, 0, 0]
+      ],
+      [
+        [lo, lo],
+        [hi, lo],
+        [hi, hi],
+        [lo, hi]
+      ]
+    );
+  }
 
   return {
     faces: Float32Array.from(faces),

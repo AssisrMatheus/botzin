@@ -27,6 +27,7 @@ import type { FlareFrame } from '@botzin/movie/movie-wasm';
 import {
   cameraWorldMatrix,
   cos,
+  float,
   mix,
   positionGeometry,
   sin,
@@ -53,6 +54,7 @@ import {
   Vector3
 } from 'three/webgpu';
 
+import { flareBlendMode } from './sun-flare-blend.ts';
 import { sunFlareParams } from './sun-flare-params.ts';
 import {
   SUN_FLARE_DISTANCE_FACTOR,
@@ -101,11 +103,14 @@ const scratch = new Vector3();
  * `HYPOTHESIS`, the mission's rotation is 0).
  */
 export const createSunFlare = ({
+  blendMode = 0,
   lightDirection,
   map,
   rule,
   visibleDistance
 }: {
+  /** The mission's `BlendMode` (`fxSunLight + 0x2b0`): 0 `SRC_ALPHA, ONE`, 1 `SRC_ALPHA, ONE_MINUS_SRC_ALPHA`, 2 `ONE, ONE`. */
+  readonly blendMode?: number;
   readonly lightDirection: readonly [number, number, number];
   readonly map: Texture;
   readonly rule: FlareRule;
@@ -159,14 +164,20 @@ export const createSunFlare = ({
   const frame = viewportSharedTexture();
   const backdrop = frame.rgb;
   const source = sample.rgb.mul(colour);
+  // T-231: the blend function's factors per mode (`bin:0x500660`): mode 0 adds `src * alpha`, mode 1 mixes `dst * (1 - alpha) +
+  // src * alpha`, mode 2 adds `src` (`GL_ONE, GL_ONE`), all clamped at 255.
+  const mode = flareBlendMode(blendMode);
+  const sourceFactor = mode === 2 ? float(1) : sample.a;
+  const destinationFactor = mode === 1 ? float(1).sub(sample.a) : float(1);
   const encoded = sRGBTransferEOTF(
     (sRGBTransferOETF(backdrop) as Node<'vec3'>)
-      .add(source.mul(sample.a))
+      .mul(destinationFactor)
+      .add(source.mul(sourceFactor))
       .min(1)
   ) as Node<'vec3'>;
-  const linear = backdrop.add(
-    (sRGBTransferEOTF(source) as Node<'vec3'>).mul(sample.a)
-  );
+  const linear = backdrop
+    .mul(destinationFactor)
+    .add((sRGBTransferEOTF(source) as Node<'vec3'>).mul(sourceFactor));
   const encodedBlend = uniform(1);
 
   material.colorNode = vec4(mix(linear, encoded, encodedBlend), frame.a);

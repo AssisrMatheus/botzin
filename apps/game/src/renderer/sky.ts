@@ -1,9 +1,12 @@
-// The sky as three/tsl node materials (T-087), after the stock `Sky::render` (`vendor/tge14/$HWNDPARENT/engine/terrain/sky.cc:682`):
-// the viewport clears to the fog colour, five textured faces of a camera-centred box (sides clipped at the lower ban
-// height) draw with the depth test off, then the fog bans blend over them. world_1's material list has no cloud
-// layer (`work/converted/data/skies/sky_day.json`: seven entries, clouds start at the eighth, `sky.cc:1242`).
+// The sky as three/tsl node materials (T-087), after the stock `Sky::render` (`vendor/tge14/$HWNDPARENT/engine/terrain/sky.cc:682`;
+// Botzin's own is `bin:0x611d90`, the same order): the viewport clears to the fog colour, the textured faces of a
+// camera-centred box (five, or six with `renderBottomTexture`; sides clipped at the lower ban height unless `noRenderBans`)
+// draw with the depth test off, then the cloud layers (T-231, `sky-clouds.ts`), then the fog bans blend over them (none with
+// `noRenderBans`). world_1's material list has no cloud layer (`work/converted/data/skies/sky_day.json`: seven entries,
+// clouds start at the eighth, `sky.cc:1242`).
 import {
   attribute,
+  bool,
   cameraProjectionMatrixInverse,
   cameraWorldMatrix,
   Discard,
@@ -17,6 +20,7 @@ import {
   texture as textureNode,
   uniform,
   vec2,
+  vec3,
   vec4
 } from 'three/tsl';
 import {
@@ -38,6 +42,9 @@ import {
   ZeroFactor
 } from 'three/webgpu';
 
+import { skyCloudParams } from './sky-cloud-params.ts';
+import { cloudSpeed, windDirection } from './sky-cloud-rules.ts';
+import { createCloudLayer } from './sky-clouds.ts';
 import { skyBansParams } from './sky-params.ts';
 import {
   BAN_VERTEX_CAPACITY,
@@ -80,21 +87,51 @@ const toScene = (positions: ArrayLike<number>) => {
   return out;
 };
 
+/** One cloud layer of a `.dml` (`cloudHeightPer[i]`, `cloudSpeed<i + 1>`, the layer's texture). */
+export type SkyCloudLayer = {
+  /** `cloudHeightPer[i]`. */
+  readonly heightPer: number;
+  /** `cloudSpeed<i + 1>`: texture units per 32 ms tick along the wind. */
+  readonly speed: number;
+  /** The layer's RGBA texture (repeating, sRGB, not flipped); the caller owns it. */
+  readonly texture: Texture;
+};
+
 /** What the sky is built from. */
 export type SkyOptions = {
+  /** The sixth face (`renderBottomTexture`), loaded like the others; the box has no bottom without it. */
+  readonly bottom?: Texture;
+  /**
+   * The cloud layers, in `.dml` order, and the wind's xy that `Sky::initSkyData` normalises into the scroll direction
+   * (`bin:0x6108a0`).
+   */
+  readonly clouds?: {
+    readonly layers: readonly SkyCloudLayer[];
+    readonly wind: readonly [number, number];
+  };
   /** The five face textures, sides 0 to 3 then the top, already loaded (clamped, not flipped). */
   readonly faces: readonly [Texture, Texture, Texture, Texture, Texture];
   readonly fog: readonly [number, number, number];
+  /** `noRenderBans`: no fog bans, and the box sides are not clipped at the lower ban (`Sky::renderSkyBox` `bin:0x60c6a0`). */
+  readonly noRenderBans?: boolean;
   readonly params: SkyParams;
   /** The face textures' width, which sets the clamp border of the texture coordinates (`sky.cc:1198`). */
   readonly textureSize: number;
 };
 
 /** Creates the sky: a group at the camera that `follow` keeps centred and re-fogs for the camera's height. */
-export const createSky = ({ faces, fog, params, textureSize }: SkyOptions) => {
-  const { half } = skyBox(params.visibleDistance);
+export const createSky = ({
+  bottom,
+  clouds,
+  faces,
+  fog,
+  noRenderBans = false,
+  params,
+  textureSize
+}: SkyOptions) => {
+  const { half, radius } = skyBox(params.visibleDistance);
   const [first] = faces;
-  const boxData = skyFaces(half, textureSize);
+  const boxData = skyFaces(half, textureSize, bottom !== undefined);
   const geometry = new BufferGeometry();
 
   geometry.setAttribute(
@@ -115,9 +152,11 @@ export const createSky = ({ faces, fog, params, textureSize }: SkyOptions) => {
   const view = cameraProjectionMatrixInverse.mul(vec4(coord, 1, 1));
   const direction = cameraWorldMatrix.mul(vec4(view.xyz, 0)).xyz;
   const sideAxis = direction.x.abs().max(direction.z.abs());
+  // The same ray in Torque axes (x, y forward, z up), which the cloud layers' points use.
+  const torqueDirection = vec3(direction.x, direction.z.negate(), direction.y);
 
   // The box face a ray leaves through: sides 0 to 3 are the box planes z = +half, x = +half, z = -half and x = -half in
-  // scene axes (`skyFaces`), 4 the top, 5 the bottom (not drawn: `renderBottomTexture` is off).
+  // scene axes (`skyFaces`), 4 the top, 5 the bottom (drawn only with `renderBottomTexture`).
   const rayFace = direction.y
     .abs()
     .greaterThan(sideAxis)
@@ -132,12 +171,29 @@ export const createSky = ({ faces, fog, params, textureSize }: SkyOptions) => {
         )
     );
 
+  // The cloud layers (T-231) and their blend domain: the original blends them on its 8-bit framebuffer.
+  const cloudLayers = (clouds?.layers ?? []).map((layer) =>
+    createCloudLayer({
+      heightPer: layer.heightPer,
+      radius,
+      speed: cloudSpeed(
+        windDirection(clouds?.wind[0] ?? 0, clouds?.wind[1] ?? 0),
+        layer.speed
+      ),
+      texture: layer.texture
+    })
+  );
+  const cloudEncoded = uniform(1);
+  // A ray's cloud clip: the four planes of `Sky::render` keep a point where `z >= lower / half * max(|x|, |y|)`.
+  const cloudKeep = direction.y.mul(half).div(sideAxis).greaterThanEqual(lower);
+
   /**
-   * The box's texel for a face index along the fragment's ray, with a validity flag in `a`: 0 where the original draws no
-   * box (a side below the lower ban, which `sgUtil_clipToPlane` removes, `sky.cc:861`, or the bottom), so the
-   * viewport still holds the clear colour.
+   * The box's texel for a face index along the fragment's ray, with the cloud layers drawn over it, and a validity flag in
+   * `a`: 0 where the original draws no box (a side below the lower ban, which `sgUtil_clipToPlane` removes, `sky.cc:861`,
+   * or the bottom without `renderBottomTexture`), so the viewport still holds the clear colour. `gate` lets a caller skip the
+   * cloud cast for fragments it will discard.
    */
-  const skyTexel = Fn(([faceIndex]: [Node<'float'>]) => {
+  const skyTexel = Fn(([faceIndex, gate]: [Node<'float'>, Node<'bool'>]) => {
     const isTop = faceIndex.greaterThan(3.5);
     const axis = isTop.select(direction.y.abs(), sideAxis);
     const uDir = faceIndex
@@ -156,7 +212,11 @@ export const createSky = ({ faces, fog, params, textureSize }: SkyOptions) => {
               )
           )
       );
-    const vDir = isTop.select(direction.z, direction.y.negate());
+    // The top runs `v` along scene z, the bottom against it (`P[5], P[6], P[7], P[8]` take texture (0, 0), (1, 0), (1, 1), (0, 1)).
+    const vDir = isTop.select(
+      faceIndex.greaterThan(4.5).select(direction.z.negate(), direction.z),
+      direction.y.negate()
+    );
     const lo = 0.5 / textureSize;
     const hi = 1 - lo;
     const vBottom = (2 * half) / Math.floor(2 * half);
@@ -173,37 +233,46 @@ export const createSky = ({ faces, fog, params, textureSize }: SkyOptions) => {
 
     /** Samples one face at its camera-ray intersection. */
     const sample = (index: number) =>
-      textureNode(faces[index] ?? first, coords);
+      textureNode((index === 5 ? bottom : faces[index]) ?? first, coords);
+    const upper = faceIndex
+      .lessThan(3.5)
+      .select(sample(3), faceIndex.lessThan(4.5).select(sample(4), sample(5)));
     const picked = faceIndex
       .lessThan(0.5)
       .select(
         sample(0),
         faceIndex
           .lessThan(1.5)
-          .select(
-            sample(1),
-            faceIndex
-              .lessThan(2.5)
-              .select(
-                sample(2),
-                faceIndex.lessThan(3.5).select(sample(3), sample(4))
-              )
-          )
+          .select(sample(1), faceIndex.lessThan(2.5).select(sample(2), upper))
       );
+    // Sides: clipped at the lower ban unless `noRenderBans` (`bin:0x60c6a0`: `sgUtil_clipToPlane` only while `Sky+0xecc`
+    // is 0); the top always; the bottom only with its texture.
+    const sideDrawn = noRenderBans ? bool(true) : cloudKeep;
     const drawn = faceIndex
-      .lessThan(4.5)
-      .and(
-        faceIndex
-          .greaterThan(3.5)
-          .or(direction.y.mul(half).div(sideAxis).greaterThanEqual(lower))
+      .greaterThan(3.5)
+      .select(
+        faceIndex.lessThan(4.5).or(bool(bottom !== undefined)),
+        sideDrawn
       );
+    const boxed = picked.rgb;
+    const clouded = cloudLayers.reduce(
+      (destination, layer) =>
+        layer.composite(
+          destination,
+          torqueDirection,
+          cloudKeep,
+          gate,
+          cloudEncoded
+        ),
+      boxed
+    );
 
-    return vec4(picked.rgb, drawn.select(float(1), float(0)));
+    return vec4(clouded, drawn.select(float(1), float(0)));
   });
 
   // One draw for five faces.
   boxMaterial.colorNode = Fn(() => {
-    const texel = skyTexel(face);
+    const texel = skyTexel(face, bool(true));
 
     If(texel.a.lessThan(0.5), () => {
       Discard();
@@ -254,20 +323,28 @@ export const createSky = ({ faces, fog, params, textureSize }: SkyOptions) => {
   // frame's alpha, T-200). With the lever off it returns the fog colour and the ban alpha as before.
   const encodedBlend = uniform(1);
   const banAlpha = attribute('alpha', 'float');
-  const banTexel = skyTexel(rayFace);
-  const backdrop = mix(color, banTexel.rgb, banTexel.a);
-  const encodedColor = sRGBTransferEOTF(
-    mix(
-      sRGBTransferOETF(backdrop) as Node<'vec3'>,
-      sRGBTransferOETF(color) as Node<'vec3'>,
-      banAlpha
-    )
-  ) as Node<'vec3'>;
+  // T-231: a ban fragment of alpha 0 leaves the destination as it is (`dst * 1 + fog * 0`), so it is discarded and the cloud
+  // cast runs only where a ban shows (the top fan and the upper strip are alpha 0 on a clear camera).
+  banMaterial.colorNode = Fn(() => {
+    const banTexel = skyTexel(rayFace, banAlpha.greaterThan(0));
+    const backdrop = mix(color, banTexel.rgb, banTexel.a);
+    const encodedColor = sRGBTransferEOTF(
+      mix(
+        sRGBTransferOETF(backdrop) as Node<'vec3'>,
+        sRGBTransferOETF(color) as Node<'vec3'>,
+        banAlpha
+      )
+    ) as Node<'vec3'>;
 
-  banMaterial.colorNode = vec4(
-    mix(color, encodedColor, encodedBlend),
-    mix(banAlpha, float(1), encodedBlend)
-  );
+    If(banAlpha.lessThanEqual(0), () => {
+      Discard();
+    });
+
+    return vec4(
+      mix(color, encodedColor, encodedBlend),
+      mix(banAlpha, float(1), encodedBlend)
+    );
+  })();
   banMaterial.blending = CustomBlending;
   banMaterial.blendSrc = SrcAlphaFactor;
   banMaterial.blendDst = OneMinusSrcAlphaFactor;
@@ -286,13 +363,15 @@ export const createSky = ({ faces, fog, params, textureSize }: SkyOptions) => {
   bans.frustumCulled = false;
 
   // Dev inspector switches: a layer the inspector hides stays hidden whatever the camera height says.
-  const layers = { bans: true, box: true };
+  const layers = { bans: true, box: true, clouds: true };
   const group = new Group();
 
   group.name = 'sky';
   group.add(box, bans);
 
   let lastKey = '';
+  /** Whether the last camera height draws the cloud layers (`alphaBan[1] < 1 || depthInFog < 0`). */
+  let drawClouds = false;
 
   /**
    * Applies the state for a camera at Torque height `torqueZ` and rebuilds the ban triangles when it changed their
@@ -303,9 +382,25 @@ export const createSky = ({ faces, fog, params, textureSize }: SkyOptions) => {
     const key = `${String(state.lower)}|${String(state.upper)}|${String(state.alphaLower)}|${String(state.alphaUpper)}`;
 
     encodedBlend.value = skyBansParams.encodedBlend ? 1 : 0;
+    cloudEncoded.value = skyCloudParams.encodedBlend ? 1 : 0;
     box.visible = state.drawBox && layers.box;
-    bans.visible = state.drawBans && layers.bans;
+    bans.visible = state.drawBans && layers.bans && !noRenderBans;
     lower.value = state.lower;
+    drawClouds = state.drawBans;
+
+    // `Sky::render` draws layers `0 .. min(smNumCloudsOn, mNumCloudLayers)` while `smCloudsOn` holds.
+    for (let index = 0; index < cloudLayers.length; index += 1) {
+      const layer = cloudLayers[index];
+
+      if (layer !== undefined) {
+        layer.enabled.value =
+          skyCloudParams.enabled &&
+          layers.clouds &&
+          index < skyCloudParams.maxLayers
+            ? 1
+            : 0;
+      }
+    }
 
     if (key === lastKey) {
       return;
@@ -335,10 +430,22 @@ export const createSky = ({ faces, fog, params, textureSize }: SkyOptions) => {
       boxMaterial.dispose();
       banMaterial.dispose();
     },
-    /** Centres the sky on the camera (three.js coordinates, so the Torque height is `y`) and re-fogs for its height. */
-    follow: (position: { x: number; y: number; z: number }) => {
+    /**
+     * Centres the sky on the camera (three.js coordinates, so the Torque height is `y`) and re-fogs for its height. With the
+     * clock `seconds` it also scrolls the cloud layers a layer that draws this frame (`Cloud::render` then `updateCoord`).
+     */
+    follow: (
+      position: { x: number; y: number; z: number },
+      seconds?: number
+    ) => {
       group.position.set(position.x, position.y, position.z);
       setCameraHeight(position.y);
+
+      if (seconds !== undefined && drawClouds && skyCloudParams.enabled) {
+        for (const layer of cloudLayers) {
+          layer.step(seconds * 1000);
+        }
+      }
     },
     group,
     /** Dev inspector switches for the sky box and the bans. */

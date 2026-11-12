@@ -60,7 +60,39 @@ nothing here decompiled `Sky::render` or `fluid::Render` in the binary.
   gives a different alpha (Islands south-sea (900, 330): 0.256 on the ring, 0.045 on the box). Check at seven pixels of
   `work/t-229/Islands/frames/south-sea.png` (`work/t-245/ban_pixels.py`): the encoded blend is within 1.6 bytes of the original, the linear one misses
   red by 23 to 41. The port's ban material recomputes the box texel along its ray (`skyTexel`, `sky.ts`) and mixes encoded
-  (`sky-ban-blend.ts` is the rule, `skyBans.encodedBlend` the lever). Clouds sit between box and bans in the original; no current map has a layer (T-231).
+  (`sky-ban-blend.ts` is the rule, `skyBans.encodedBlend` the lever). Clouds sit between box and bans in the original (T-231 below).
+- **Cloud layers (T-231).** Botzin's `Cloud` code is stock TGE 1.4 with one change. `Sky::loadDml` takes every material from the eighth entry on as a
+  layer (`CloudMaterialOffset` 7, clamp off, at most 3). `Sky::initSkyData` `bin:0x6108a0` sets per layer `setHeights(h, h - 0.05, 0.05)`
+  (`h` = `cloudHeightPer[i]`; `0x722090` double 0.05, `0x7289d4` float 0.05) and `setSpeed(windDir * cloudSpeed[i])` with `windDir` the wind's xy
+  normalised. `Cloud::setPoints` `bin:0x60ffb0`: a 5 x 5 grid over `[-R, R]` (`R = visibleDistance * 0.95`, `Cloud::mRadius` `bin:0x9b4840`), z from the
+  stock `zValue[25]` table (edge `0.05 R`, ring `(h - 0.05) R`, centre `h R`), the four corners moved onto the plane of their neighbours (so for
+  `h = 0.5` they sit at z = -0.35 R, below the horizon; the clip planes remove that part). `Cloud::calcAlpha` `bin:0x60dec0`: `1.3 - |xy| / R`,
+  under 0.4 -> 0, over 0.8 -> 1 (`0x746828`, `0x728c98`, `0x7278b8`). `Cloud::render` `bin:0x611790`: 16 quads, each a `GL_TRIANGLE_FAN` of grid points
+  `+0, +5, +6, +1`, clipped to the four planes `(+-sin a, 0, cos a)`, `(0, +-sin a, cos a)` with `a = atan(lowerBan / half)` (`Sky::render`
+  `bin:0x611d90`), colour `(1, 1, 1, vertexAlpha)` `GL_MODULATE` with the RGBA texel (`0x2100`, `0x2200`, `0x2300`), `glBlendFunc(0x302, 0x303)` (call
+  `0x901d90`). Texture coordinate of grid point `(x, y)`: `(x + base.x, y + base.y)` (scale 1: the constructor `bin:0x60dade`; `setTextPer` is never
+  called, `bin:0x60e190` is not even a function). **The y offset is added** (`FADD [ESI + 0x1b8]`, `bin:0x61185e`); stock 1.4 `sky.cc:1505` subtracts it.
+  `Cloud::updateCoord` `bin:0x60dc50`: `base += speed * offset`, each axis wrapped to `[0, 1)` (toward `(-1, 0]` for a negative speed), `offset =
+(now - last) / 32` ms (`0x7232d0`), 1 on a layer's first draw. Layers `0 .. min(smNumCloudsOn, count)` draw when `smCloudsOn && mStormCloudsOn && smSkyOn`
+  (`bin:0x904e2c..0x904e30` = 1, 1, 1, 3), after the box and before the bans, while `alphaBan[1] < 1 || depthInFog < 0`. The clip cone `z >=
+lower / half * max(|x|, |y|)` is the box sides' clip, so a ray keeps its cloud exactly where it keeps its box texel.
+  **Wind (`HYPOTHESIS` on the timing):** the client's first `initSkyData` (`bin:0x610af0`, the InitMask block) runs before the packet's wind is read, with the
+  constructor wind (1, 0, 0); the VisibilityMask block calls it again after, so the scroll direction is the wind the server sent when the sky ghosted,
+  which the port takes as the mission's `windVelocity` (`setWindVelocity` `bin:0x60b090` writes `Sky + 0xed8` and never recomputes `mWindDir`, so the
+  per-round `updateWind()` wind of `game.cs:1500` does not turn the clouds).
+  Port: `sky-cloud-rules.ts` (pure rules and a CPU ray cast), `sky-clouds.ts` (TSL: the view ray against the layer's 16 cells, slab test then two triangles, vertex
+  alpha and grid coordinate interpolated, texture read at level 0), composited inside `skyTexel` in the encoded domain (`skyClouds.encodedBlend`), so a fog
+  ban's recomputed destination already holds the clouds (T-245's note) and the bans discard fragments of alpha 0 (the top fan on a clear camera) instead of
+  recomputing them. `sky-clouds.ts` needs one scrolled uniform per layer, updated from the match clock only while the layers draw.
+- **`renderBottomTexture` and `noRenderBans` (T-231).** `Sky::renderSkyBox` `bin:0x60c6a0` loops `side < (Sky+0xe2d != 0) + 5`; side 5 draws `index = 5`,
+  `val = 1`: `P[5], P[6], P[7], P[8]` with texture `(0, 0), (1, 0), (1, 1), (0, 1)` (stock `sky.cc:921`), so the bottom's `u = x / |y|`, `v = -z / |y|` in scene
+  axes. `sgUtil_clipToPlane` of the sides at the lower ban runs only while `Sky+0xecc` (`mNoRenderBans`) is 0 (`bin:0x60c6a0`), so with `noRenderBans` the sides
+  draw whole, down to the box bottom; `Sky::render` skips `calcBans`/`renderBans` (`bin:0x611d90`: `if (*(char *)(Sky + 0xecc) == 0)`). The clouds are clipped by their
+  own planes either way.
+- **`fxSunLight` `BlendMode` (T-231).** The switch at `bin:0x500660` reads `fxSunLight + 0x2b0`: 0 -> `glBlendFunc(0x302, 1)` (`bin:0x50068a`), 1 ->
+  `(0x302, 0x303)` (`bin:0x5007b0`), 2 -> `(1, 1)` = `GL_ONE, GL_ONE` (`bin:0x5007a7`), else the message `Invalid Blend Mode Selected` (`bin:0x72eb54`) and mode 0.
+  The source is texture times the flare colour with alpha the texture's (`glColor3f`), so mode 2 adds `src` whatever the alpha. `sun-flare-blend.ts` is the byte rule;
+  `sun-flare.ts` builds the factors at material creation (the mode is a mission constant).
 - **Seen in the match:** the camera sits about 5 above a bot (z 79 to 88 in world_1), above the fog line, so the
   default 0/60 bans apply.
 

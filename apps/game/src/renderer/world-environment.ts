@@ -11,6 +11,10 @@ export const WORLD_1_MISSION = 'base/data/missions/world_1.mis';
 
 /** The `Sky` object (`script:base/data/missions/world_1.mis:18 "new Sky(Sky)"`). */
 export const WORLD_1_SKY = {
+  /** `script:base/data/missions/world_1.mis:23-25 "cloudHeightPer"`; inert: `sky_day.dml` has no cloud layer (T-231). */
+  cloudHeightPer: [0.349971, 0.25, 0.199973] as const,
+  /** `script:base/data/missions/world_1.mis:26-28 "cloudSpeed1"` to `"cloudSpeed3"`; inert as above. */
+  cloudSpeed: [0.0001, 0.0002, 0.0003] as const,
   /** `script:base/data/missions/world_1.mis:31 "fogColor"`; the sky clears to its 8-bit ceiling (`sky.cc:174`). */
   fogColor: [0.82, 0.82, 0.82] as const,
   /** `script:base/data/missions/world_1.mis:30 "fogDistance"`. */
@@ -40,7 +44,9 @@ export const WORLD_1_SKY = {
   /** `script:base/data/missions/world_1.mis:29 "visibleDistance"`. */
   visibleDistance: 500,
   /** `script:base/client/defaults.cs:47 "$pref::visibleDistanceMod"`: scales the sky radius (`sky.cc:1170`). */
-  visibleDistanceMod: 1
+  visibleDistanceMod: 1,
+  /** `script:base/data/missions/world_1.mis:41 "windVelocity"` xy: the clouds' scroll direction (`Sky::initSkyData`); inert here. */
+  wind: [6.10326, 3.42787] as const
 } as const;
 
 /**

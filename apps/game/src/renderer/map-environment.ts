@@ -193,7 +193,22 @@ export const readSky = (object: MissionObjectData) => {
     return fogVolumes;
   }
 
+  // The cloud layers' fields (T-231), each optional as in the engine, whose constructor sets the defaults: height 0, speed
+  // `0.0001 * (1 + i)` (`sky.cc:79-80`) and wind (1, 0, 0) (`sky.cc:58`).
+  const cloudHeightPer: readonly number[] = [0, 1, 2].map(
+    (index) =>
+      read.optionalNumbers(`cloudHeightPer["${String(index)}"]`)?.[0] ?? 0
+  );
+  const cloudSpeed: readonly number[] = [1, 2, 3].map(
+    (number) =>
+      read.optionalNumbers(`cloudSpeed${String(number)}`)?.[0] ??
+      0.0001 * number
+  );
+  const [windX = 1, windY = 0] = read.optionalNumbers('windVelocity') ?? [];
+
   return finish(read, 'Sky', {
+    cloudHeightPer,
+    cloudSpeed,
     fogColor: read.rgb('fogColor'),
     fogDistance: read.number('fogDistance'),
     fogVolumes,
@@ -202,7 +217,9 @@ export const readSky = (object: MissionObjectData) => {
     renderBottomTexture: read.flag('renderBottomTexture'),
     useSkyTextures: read.flag('useSkyTextures'),
     visibleDistance: read.number('visibleDistance'),
-    visibleDistanceMod: VISIBLE_DISTANCE_MOD
+    visibleDistanceMod: VISIBLE_DISTANCE_MOD,
+    /** `windVelocity` xy: `Sky::initSkyData` (`bin:0x6108a0`) normalises it into the clouds' scroll direction. */
+    wind: [windX, windY] as const
   });
 };
 

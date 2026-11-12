@@ -229,10 +229,10 @@ Everything below was read from files; nothing was launched or edited. Line numbe
 - `readSky` rejects any non-zero `fogVolume2` or `fogVolume3` ("the port draws one fog volume"). **metalworld_2 is rejected** (`metalworld_2.mis:35-37`: `100 0 20`, `200 20 40`, `100 40 60`). T-204 only lists volume 1 for this map.
 - `fogStorm1=0` on swamp, metalworld_2 and deadcolony makes the volume live. `world-fog.ts` ignores live volumes, so those maps load but the fog looks wrong until T-204.
 - `TERRAIN_DETAIL_TEXTURE` is hard-coded to `detail1` (`map-environment.ts:22`). metalworld_2 uses `detail2` (`metalworld_2.mis:59`). Swamp has no `detailTexture` field at all (`swamp.mis:57-67`). The engine default for that is a `HYPOTHESIS`.
-- `noRenderBans` and `renderBottomTexture` are read (`map-environment.ts:167-168`) but not consumed. The sky is always five faces with bans (`environment.ts:32`). world_2 sets both to 1.
+- `noRenderBans` and `renderBottomTexture` are read (`map-environment.ts:167-168`) and, since T-231, consumed: `environment.ts` loads the sixth face and `sky.ts` draws it and drops the bans and the side clip (`research/sky-water.md`). world_2 sets both to 1; the maps with the pack textures still need their manifests.
 - `StaticShape` datablocks resolve only through `STATIC_SHAPE_DATABLOCK_SHAPES = {outdoorflash}` (`map-scenery.ts:34`). world_2's `station_part1` would fail with "no shape for the datablock".
-- `readFlare` reads `BlendMode`, but only mode 0 is drawn (`world-effects.ts:11`). Stock mode 2 is `glBlendFunc(GL_ONE,GL_ONE)` (`vendor/tge14/…/game/fx/fxSunLight.cc:1789`).
-- `sky.ts` draws no cloud layers. Clouds start at the eighth `.dml` entry (`sky.ts:3-4`, citing `sky.cc:1242`).
+- `readFlare` reads `BlendMode`; since T-231 modes 0, 1 and 2 are drawn (`sun-flare-blend.ts`; mode 2 is `glBlendFunc(GL_ONE, GL_ONE)`, `bin:0x5007a7`).
+- Since T-231 `sky.ts` draws the `.dml`'s cloud layers (from the eighth entry; `sky-clouds.ts`, `research/sky-water.md`); `readSky` reads `cloudHeightPer`, `cloudSpeed1-3` and `windVelocity`. deadcolony's `sky_wz` pack manifest and textures are still to convert.
 
 **Sim (`packages/sim/src`)**
 

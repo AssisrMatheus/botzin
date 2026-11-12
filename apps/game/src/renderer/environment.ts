@@ -20,6 +20,8 @@ import type { FogModel } from './world-fog.ts';
 import { fetchDevText } from './dev-assets.ts';
 import { applyPackColorSpace, selectedTexture } from './ktx-textures.ts';
 import { skyManifestRoute } from './map-environment.ts';
+import { skyCloudParams } from './sky-cloud-params.ts';
+import { cloudLayerCount } from './sky-cloud-rules.ts';
 import { createSky, realFogColor } from './sky.ts';
 import { buildDepthMaps, emptySquareMask } from './water-depth.ts';
 import { frameFilter } from './water-liquid.ts';
@@ -31,8 +33,41 @@ const ENVIRONMENT_ROUTE = '/__dev/environment';
 /** Sky material list layout (`Sky::loadDml`, `sky.cc:1214`): six faces, the environment map, then cloud layers. */
 const FACES_IN_LIST = 6;
 const ENVIRONMENT_MAP_ENTRY = 1;
-/** The sky box draws five faces while `renderBottomTexture` is off (`sky.cc:887`). */
+/** The sky box draws five faces while `renderBottomTexture` is off (`sky.cc:887`); the sixth is the bottom. */
 const DRAWN_FACES = 5;
+const BOTTOM_FACE = 5;
+/**
+ * The dev preview (`skyClouds.preview`): the layers a map without any is given, each from the sky's own `cloud1` entry, with
+ * deadcolony's values (`deadcolony.mis:24-29`: `cloudHeightPer` .5 .2 .1, `cloudSpeed1-3` .011 .015 .004).
+ */
+const PREVIEW_LAYERS = [
+  { heightPer: 0.5, speed: 0.011 },
+  { heightPer: 0.2, speed: 0.015 },
+  { heightPer: 0.1, speed: 0.004 }
+] as const;
+
+/**
+ * The `skyClouds.preview` value of the page's `?levers=` JSON. The registry installs after the match is built, so the
+ * layers that value asks for must be read here, where the environment loads (dev only, like the loader).
+ */
+const urlPreviewLayers = () => {
+  if (typeof location === 'undefined') {
+    return 0;
+  }
+
+  try {
+    const raw = new URLSearchParams(location.search).get('levers');
+    const levers: unknown = raw === null ? null : JSON.parse(raw);
+    const value =
+      typeof levers === 'object' && levers !== null
+        ? (levers as Record<string, unknown>)['skyClouds.preview']
+        : undefined;
+
+    return typeof value === 'number' && value > 0 ? Math.floor(value) : 0;
+  } catch {
+    return 0;
+  }
+};
 
 /** Indicates that the sky material list or a texture was unusable. */
 export class EnvironmentError extends Error {
@@ -72,10 +107,18 @@ export const parseSkyManifest = (value: unknown) => {
     );
   }
 
+  const cloudLayers = cloudLayerCount(files.length);
+
   return {
     // Material entries from the eighth on are cloud layers (`CloudMaterialOffset`, `sky.h:176`); world_1 has none.
-    cloudLayers: files.length - FACES_IN_LIST - ENVIRONMENT_MAP_ENTRY,
-    faces: files.slice(0, DRAWN_FACES)
+    cloudLayers,
+    // The cloud textures of those entries, and the sixth face (`renderBottomTexture`), by file name.
+    clouds: files.slice(
+      FACES_IN_LIST + ENVIRONMENT_MAP_ENTRY,
+      FACES_IN_LIST + ENVIRONMENT_MAP_ENTRY + cloudLayers
+    ),
+    faces: files.slice(0, DRAWN_FACES),
+    sixth: files[BOTTOM_FACE] ?? ''
   };
 };
 
@@ -140,12 +183,28 @@ export const loadEnvironment = async ({
       ])
     )
   ];
+  // The extra sky textures (T-231): the sixth face with `renderBottomTexture`, then each cloud layer's texture (the `.dml`'s,
+  // or the dev preview's `cloud1` where the `.dml` has none). A map without them loads none, as before.
+  const previewLayers =
+    manifest.cloudLayers === 0 && manifest.sixth !== ''
+      ? Math.min(
+          Math.max(skyCloudParams.preview, urlPreviewLayers()),
+          PREVIEW_LAYERS.length
+        )
+      : 0;
+  const extraFiles = [
+    ...(skyDesc.renderBottomTexture ? [manifest.sixth] : []),
+    ...(previewLayers > 0 ? [manifest.sixth] : manifest.clouds)
+  ];
   const loaded = await Promise.all([
     ...manifest.faces.map((file) =>
       loadTexture(routeOf(selectedTexture(selections, file)))
     ),
     ...texturePaths.map((path) =>
       loadTexture(routeOf(selectedTexture(selections, `${path}.webp`)))
+    ),
+    ...extraFiles.map((file) =>
+      loadTexture(routeOf(selectedTexture(selections, file)))
     )
   ]);
   const faces = loaded.slice(0, DRAWN_FACES);
@@ -162,6 +221,9 @@ export const loadEnvironment = async ({
     }
   }
 
+  const extras = loaded.slice(DRAWN_FACES + texturePaths.length);
+  const bottom = skyDesc.renderBottomTexture ? extras[0] : undefined;
+  const cloudTextures = extras.slice(skyDesc.renderBottomTexture ? 1 : 0);
   const [first, second, third, fourth, fifth] = faces;
 
   if (
@@ -170,7 +232,8 @@ export const loadEnvironment = async ({
     third === undefined ||
     fourth === undefined ||
     fifth === undefined ||
-    !waterTexturesLoaded
+    !waterTexturesLoaded ||
+    (skyDesc.renderBottomTexture && bottom === undefined)
   ) {
     return new EnvironmentError('a sky or water texture did not load');
   }
@@ -183,6 +246,21 @@ export const loadEnvironment = async ({
     face.wrapT = ClampToEdgeWrapping;
   }
 
+  // The sixth face clamps like the others; the cloud layers repeat (`Sky::loadDml` `setClamp(false)`, `sky.cc:1244`) and carry alpha.
+  for (const texture of [...(bottom === undefined ? [] : [bottom])]) {
+    texture.flipY = false;
+    applyPackColorSpace(texture, SRGBColorSpace);
+    texture.wrapS = ClampToEdgeWrapping;
+    texture.wrapT = ClampToEdgeWrapping;
+  }
+
+  for (const texture of cloudTextures) {
+    texture.flipY = false;
+    applyPackColorSpace(texture, SRGBColorSpace);
+    texture.wrapS = RepeatWrapping;
+    texture.wrapT = RepeatWrapping;
+  }
+
   // The water composes in the encoded domain (see `water.ts`), so its textures are read raw.
   for (const texture of waterTextures.values()) {
     texture.flipY = false;
@@ -191,9 +269,26 @@ export const loadEnvironment = async ({
     texture.wrapT = RepeatWrapping;
   }
 
+  const cloudLayerList =
+    previewLayers > 0
+      ? PREVIEW_LAYERS.slice(0, previewLayers).flatMap((layer) =>
+          cloudTextures[0] === undefined
+            ? []
+            : [{ ...layer, texture: cloudTextures[0] }]
+        )
+      : cloudTextures.map((texture, index) => ({
+          heightPer: skyDesc.cloudHeightPer[index] ?? 0,
+          speed: skyDesc.cloudSpeed[index] ?? 0,
+          texture
+        }));
   const sky = createSky({
+    ...(bottom === undefined ? {} : { bottom }),
+    ...(cloudLayerList.length === 0
+      ? {}
+      : { clouds: { layers: cloudLayerList, wind: skyDesc.wind } }),
     faces: [first, second, third, fourth, fifth],
     fog: skyDesc.fogColor,
+    noRenderBans: skyDesc.noRenderBans,
     params: {
       fogVolumes: skyDesc.fogVolumes,
       visibleDistance: skyDesc.visibleDistance * skyDesc.visibleDistanceMod
@@ -243,7 +338,7 @@ export const loadEnvironment = async ({
   return {
     /** What the viewport clears to: the fog colour, rounded up to 8 bits (`Sky::renderObject`). */
     background: realFogColor(skyDesc.fogColor),
-    cloudLayers: manifest.cloudLayers,
+    cloudLayers: cloudLayerList.length,
     /** Releases the geometry, materials and textures. */
     dispose: () => {
       sky.dispose();
@@ -256,6 +351,14 @@ export const loadEnvironment = async ({
         texture.dispose();
       }
 
+      // The cloud previews share one texture; disposing a texture twice is harmless.
+      for (const texture of [
+        ...(bottom === undefined ? [] : [bottom]),
+        ...cloudTextures
+      ]) {
+        texture.dispose();
+      }
+
       for (const texture of waterTextures.values()) {
         texture.dispose();
       }
@@ -264,7 +367,7 @@ export const loadEnvironment = async ({
     eyeFilter: () => frameFilter(waters),
     /** Centres the sky on the camera, fogs it for the camera's height and advances every block's clock. */
     follow: (camera: Vector3Like, clockSeconds: number) => {
-      sky.follow(camera);
+      sky.follow(camera, clockSeconds);
 
       for (const water of waters) {
         water.update(clockSeconds);
