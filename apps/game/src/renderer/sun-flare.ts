@@ -21,9 +21,12 @@ import type { FlareFrame } from '@botzin/movie/movie-wasm';
 //   and the decals (T-209) do. Rule and fixture: `sun-flare-blend.ts`;
 //
 // The stock class draws two flares per frame. The remote one (this) always draws, depth tested, so the terrain and
-// statics hide it. The local one (no depth test) draws only while the control object is first person or `FlareTP` is set
-// and has line of sight (`TestLOS`, `fxSunLight.cc:1927`, `bin:0x5001a0`); the mission sets `FlareTP 0` and the port has no
-// first-person camera, so the local flare's fade stays 0 and it is not drawn.
+// statics hide it. The local one (sort type 5: depth test off, `bin:0x5004e0`) draws only while the control object is first person or
+// `FlareTP` is set (`fxSunLight + 0x291`, read by `TestLOS` `bin:0x5001a0`, stock `fxSunLight.cc:1927`) and the eye has line of sight to the
+// sun. Its quad is the remote one's (same sun position, colour, rotation and size, the `LocalFlareBitmap`) with the radius times the fade
+// `mLocalFlareScale` (`fxSunLight + 0x26c`, `+= elapsed / FadeTime` while in sight, `bin:0x5004e0`), blended the same way, so it adds the
+// flare a second time. The port has no first-person camera: the local flare draws only for a mission with `FlareTP 1` (deadcolony, T-289;
+// every other mission sets 0 and the local flare's fade stays 0).
 import {
   cameraWorldMatrix,
   cos,
@@ -77,6 +80,14 @@ export type FlareView = {
   readonly camera: PerspectiveCamera;
   /** The drawing buffer's width in pixels (the original's viewport width). */
   readonly drawingWidth: number;
+  /**
+   * Whether the segment from `from` to `to` (Torque axes) is clear of terrain and statics (`TestLOS`, `bin:0x5001a0`); absent
+   * where the match has no collision world, which counts as blocked.
+   */
+  readonly lineOfSight?: (
+    from: [number, number, number],
+    to: [number, number, number]
+  ) => boolean;
 };
 
 /** The sun flare's half-size in world units at `distance` (`fxSunLight.cc:1828`, `:1831`). */
@@ -104,6 +115,7 @@ const scratch = new Vector3();
  */
 export const createSunFlare = ({
   blendMode = 0,
+  flareThirdPerson = false,
   lightDirection,
   map,
   rule,
@@ -111,6 +123,8 @@ export const createSunFlare = ({
 }: {
   /** The mission's `BlendMode` (`fxSunLight + 0x2b0`): 0 `SRC_ALPHA, ONE`, 1 `SRC_ALPHA, ONE_MINUS_SRC_ALPHA`, 2 `ONE, ONE`. */
   readonly blendMode?: number;
+  /** The mission's `FlareTP` (`fxSunLight + 0x291`): the local flare also draws in third person. */
+  readonly flareThirdPerson?: boolean;
   readonly lightDirection: readonly [number, number, number];
   readonly map: Texture;
   readonly rule: FlareRule;
@@ -140,8 +154,9 @@ export const createSunFlare = ({
   const colour = uniform(new Vector3(1, 1, 1));
   const centre = uniform(new Vector3());
   const half = uniform(0);
+  const localHalf = uniform(0);
   const angle = uniform(0);
-  const material = new MeshBasicNodeMaterial();
+  const encodedBlend = uniform(1);
   const sample = texture(map, uv());
   // The camera's right and up axes in the world: its world matrix applied to (1, 0, 0) and (0, 1, 0).
   const right = cameraWorldMatrix.mul(vec4(1, 0, 0, 0)).xyz;
@@ -152,44 +167,54 @@ export const createSunFlare = ({
     sin(angle).mul(corner.x).add(cos(angle).mul(corner.y))
   );
 
-  material.positionNode = centre
-    .add(right.mul(turned.x.mul(half)))
-    .add(up.mul(turned.y.mul(half)));
-  // The original blends `GL_SRC_ALPHA, GL_ONE` into an 8-bit framebuffer of sRGB-encoded bytes (T-217, `bin:0x5004e0`),
-  // so the flare adds `texel * colour` to the encoded bytes and clamps at 255. A fixed-function add in this linear target
-  // sums light instead, which leaves a mid-tone sky far darker than the byte sum (iceland's pink sky next to the low sun
-  // reaches white in the original). Like the wall (T-207) and the decals (T-209), the material reads the frame drawn so far,
-  // adds in the encoded domain and writes the decoded result with blending off. The alpha is the frame's (T-199: the
-  // original's back buffer has no alpha, so the flare adds nothing to it).
-  const frame = viewportSharedTexture();
-  const backdrop = frame.rgb;
-  const source = sample.rgb.mul(colour);
-  // T-231: the blend function's factors per mode (`bin:0x500660`): mode 0 adds `src * alpha`, mode 1 mixes `dst * (1 - alpha) +
-  // src * alpha`, mode 2 adds `src` (`GL_ONE, GL_ONE`), all clamped at 255.
-  const mode = flareBlendMode(blendMode);
-  const sourceFactor = mode === 2 ? float(1) : sample.a;
-  const destinationFactor = mode === 1 ? float(1).sub(sample.a) : float(1);
-  const encoded = sRGBTransferEOTF(
-    (sRGBTransferOETF(backdrop) as Node<'vec3'>)
-      .mul(destinationFactor)
-      .add(source.mul(sourceFactor))
-      .min(1)
-  ) as Node<'vec3'>;
-  const linear = backdrop
-    .mul(destinationFactor)
-    .add((sRGBTransferEOTF(source) as Node<'vec3'>).mul(sourceFactor));
-  const encodedBlend = uniform(1);
+  /**
+   * One flare quad's material: the remote flare is depth tested, the local one is not (`bin:0x5004e0`: the depth test is
+   * disabled for sort type 5). Both add in the encoded domain and read the frame as drawn so far, so the local quad adds
+   * over the remote one.
+   */
+  const makeMaterial = (halfSize: typeof half, depthTest: boolean) => {
+    const material = new MeshBasicNodeMaterial();
 
-  material.colorNode = vec4(mix(linear, encoded, encodedBlend), frame.a);
-  material.transparent = true;
-  material.blending = NoBlending;
-  material.side = DoubleSide;
-  material.depthWrite = false;
-  material.depthTest = true;
-  // T-165: one flat quad, drawn once whichever way it faces: one draw instead of three's two-pass default, same pixels.
-  material.forceSinglePass = true;
-  material.fog = false;
-  material.toneMapped = false;
+    material.positionNode = centre
+      .add(right.mul(turned.x.mul(halfSize)))
+      .add(up.mul(turned.y.mul(halfSize)));
+    // The original blends `GL_SRC_ALPHA, GL_ONE` into an 8-bit framebuffer of sRGB-encoded bytes (T-217, `bin:0x5004e0`),
+    // so the flare adds `texel * colour` to the encoded bytes and clamps at 255. A fixed-function add in this linear target
+    // sums light instead, which leaves a mid-tone sky far darker than the byte sum (iceland's pink sky next to the low sun
+    // reaches white in the original). Like the wall (T-207) and the decals (T-209), the material reads the frame drawn so far,
+    // adds in the encoded domain and writes the decoded result with blending off. The alpha is the frame's (T-199: the
+    // original's back buffer has no alpha, so the flare adds nothing to it).
+    const frame = viewportSharedTexture();
+    const backdrop = frame.rgb;
+    const source = sample.rgb.mul(colour);
+    // T-231: the blend function's factors per mode (`bin:0x500660`): mode 0 adds `src * alpha`, mode 1 mixes `dst * (1 - alpha) +
+    // src * alpha`, mode 2 adds `src` (`GL_ONE, GL_ONE`), all clamped at 255.
+    const mode = flareBlendMode(blendMode);
+    const sourceFactor = mode === 2 ? float(1) : sample.a;
+    const destinationFactor = mode === 1 ? float(1).sub(sample.a) : float(1);
+    const encoded = sRGBTransferEOTF(
+      (sRGBTransferOETF(backdrop) as Node<'vec3'>)
+        .mul(destinationFactor)
+        .add(source.mul(sourceFactor))
+        .min(1)
+    ) as Node<'vec3'>;
+    const linear = backdrop
+      .mul(destinationFactor)
+      .add((sRGBTransferEOTF(source) as Node<'vec3'>).mul(sourceFactor));
+    material.colorNode = vec4(mix(linear, encoded, encodedBlend), frame.a);
+    material.transparent = true;
+    material.blending = NoBlending;
+    material.side = DoubleSide;
+    material.depthWrite = false;
+    material.depthTest = depthTest;
+    // T-165: one flat quad, drawn once whichever way it faces: one draw instead of three's two-pass default, same pixels.
+    material.forceSinglePass = true;
+    material.fog = false;
+    material.toneMapped = false;
+
+    return material;
+  };
+  const material = makeMaterial(half, true);
 
   const mesh = new Mesh(geometry, material);
 
@@ -198,6 +223,26 @@ export const createSunFlare = ({
   mesh.frustumCulled = false;
   mesh.visible = false;
   mesh.userData = { class: 'fxSunLight' };
+
+  // The local flare (`FlareTP` only): the same quad with its own radius and no depth test, drawn after the remote one
+  // (`prepRenderImage` inserts the remote sort type 6 and the local 5, both translucent, in the same position).
+  const localMaterial = flareThirdPerson
+    ? makeMaterial(localHalf, false)
+    : undefined;
+  const localMesh =
+    localMaterial === undefined ? undefined : new Mesh(geometry, localMaterial);
+
+  if (localMesh !== undefined) {
+    localMesh.name = 'sunFlareLocal';
+    localMesh.frustumCulled = false;
+    localMesh.visible = false;
+    localMesh.renderOrder = mesh.renderOrder + 1;
+    localMesh.userData = { class: 'fxSunLight' };
+  }
+
+  /** The ray's ends in Torque axes, reused every frame. */
+  const rayFrom: [number, number, number] = [0, 0, 0];
+  const rayTo: [number, number, number] = [0, 0, 0];
 
   /** The frame last computed, for the debug seam. */
   let last: FlareFrame | undefined;
@@ -217,7 +262,29 @@ export const createSunFlare = ({
       started = true;
     }
 
-    const frame = rule.frame(seconds - previous, lightDirection, false);
+    // `TestLOS` (`bin:0x5001a0`) casts from the control camera's eye to the sun's position of the frame before (the quad is
+    // placed after the rule runs, one frame apart at most); it passes in third person only when `FlareTP` is set.
+    let lineOfSight = false;
+
+    if (
+      flareThirdPerson &&
+      view.lineOfSight !== undefined &&
+      last !== undefined
+    ) {
+      const { position } = view.camera;
+      const reach = visibleDistance * SUN_FLARE_DISTANCE_FACTOR;
+
+      // The scene's `(x, y, z)` is Torque's `(x, -z, y)`; the direction is Torque's.
+      rayFrom[0] = position.x;
+      rayFrom[1] = -position.z;
+      rayFrom[2] = position.y;
+      rayTo[0] = rayFrom[0] + last.direction[0] * reach;
+      rayTo[1] = rayFrom[1] + last.direction[1] * reach;
+      rayTo[2] = rayFrom[2] + last.direction[2] * reach;
+      lineOfSight = view.lineOfSight(rayFrom, rayTo);
+    }
+
+    const frame = rule.frame(seconds - previous, lightDirection, lineOfSight);
 
     previous = seconds;
     last = frame;
@@ -232,6 +299,12 @@ export const createSunFlare = ({
     // A flare of no size draws nothing (`BBRadius > 0`, `fxSunLight.cc:1898`).
     encodedBlend.value = sunFlareParams.encodedBlend ? 1 : 0;
     mesh.visible = half.value > 0;
+
+    if (localMesh !== undefined) {
+      // `BBRadius *= mLocalFlareScale` (`bin:0x5004e0`); a flare of no size draws nothing.
+      localHalf.value = half.value * frame.localScale;
+      localMesh.visible = localHalf.value > 0;
+    }
   };
 
   /**
@@ -240,6 +313,10 @@ export const createSunFlare = ({
    */
   const prime = (on: boolean) => {
     mesh.visible = on || half.value > 0;
+
+    if (localMesh !== undefined) {
+      localMesh.visible = on || localHalf.value > 0;
+    }
   };
 
   /** What the flare drew last, for the debug seam and tests: the quad's centre and half-size in scene axes. */
@@ -248,6 +325,7 @@ export const createSunFlare = ({
     colour: last === undefined ? null : [...last.colour],
     direction: last === undefined ? null : [...last.direction],
     halfSize: half.value,
+    localHalfSize: localHalf.value,
     localScale: last?.localScale ?? 0,
     position: centre.value.toArray(),
     size: last?.size ?? 0,
@@ -258,8 +336,9 @@ export const createSunFlare = ({
   const dispose = () => {
     geometry.dispose();
     material.dispose();
+    localMaterial?.dispose();
     rule.dispose();
   };
 
-  return { describe, dispose, mesh, prime, update };
+  return { describe, dispose, localMesh, mesh, prime, update };
 };

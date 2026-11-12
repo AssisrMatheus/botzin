@@ -82,6 +82,8 @@ export type SceneEffects = {
   readonly flare?: {
     /** The mission's `BlendMode` (`fxSunLight + 0x2b0`; `sun-flare-blend.ts`). */
     readonly blendMode?: number;
+    /** The mission's `FlareTP` (`fxSunLight + 0x291`): the local flare draws in third person too (T-289). */
+    readonly flareThirdPerson?: boolean;
     /** The sun light's direction in Torque axes (the way the light travels). */
     readonly lightDirection: readonly [number, number, number];
     readonly map: Texture;
@@ -114,6 +116,11 @@ export type SceneView = {
   readonly drawingWidth: number;
   /** The control object's eye in scene axes; the mission wall measures from it (T-207), else from the camera. */
   readonly eye?: undefined | { readonly x: number; readonly z: number };
+  /** `TestLOS`'s ray over the match's terrain and statics (T-289); absent counts as blocked. */
+  readonly lineOfSight?: (
+    from: [number, number, number],
+    to: [number, number, number]
+  ) => boolean;
 };
 
 /** `(x, y, z) -> (-x, z, y)` of the converter, and its own inverse: Torque shape axes and a converted shape's axes. */
@@ -379,6 +386,10 @@ export const createMatchSceneObjects = (
 
   if (flare !== undefined) {
     group.add(flare.mesh);
+
+    if (flare.localMesh !== undefined) {
+      group.add(flare.localMesh);
+    }
   }
 
   const scratch = new Matrix4();
@@ -925,6 +936,7 @@ export const loadMatchSceneObjects = async (
           : {
               flare: {
                 blendMode: map.flare?.blendMode,
+                flareThirdPerson: map.flare?.flareThirdPerson,
                 lightDirection: map.sun.direction,
                 map: coronaMap,
                 rule: flareRule,

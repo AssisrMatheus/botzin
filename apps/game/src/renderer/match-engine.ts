@@ -2100,10 +2100,16 @@ export const createMatchEngine = async ({
     camera: typeof camera;
     drawingWidth: number;
     eye: undefined | Vector3;
+    lineOfSight: (
+      from: [number, number, number],
+      to: [number, number, number]
+    ) => boolean;
   } = {
     camera,
     drawingWidth: 0,
-    eye: undefined
+    eye: undefined,
+    /** `fxSunLight::TestLOS` (`bin:0x5001a0`): the eye-to-sun ray over terrain and statics is clear when it hits nothing (T-289). */
+    lineOfSight: (from, to) => rayCast.t(from, to) < 0
   };
   /** The control object's eye in scene axes, refilled each frame for the mission wall (T-207). */
   const controlEye = new Vector3();

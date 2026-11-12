@@ -70,3 +70,113 @@ describe('sun flare (T-199)', () => {
     none.dispose();
   });
 });
+
+/** A flare over a recording rule: the sun straight ahead (Torque +Y), `localScale` 0.5, every `lineOfSight` argument kept. */
+const localFlareOf = (flareThirdPerson: boolean) => {
+  const seen: boolean[] = [];
+  const flare = createSunFlare({
+    flareThirdPerson,
+    lightDirection: [0, 0, -1],
+    map: new Texture(),
+    rule: {
+      /** Test double. */
+      dispose: () => undefined,
+      /** Test double. */
+      frame: (_dt, _direction, lineOfSight) => {
+        seen.push(lineOfSight);
+
+        return {
+          colour: [0.5, 0.5, 0.5],
+          direction: [0, 1, 0],
+          localScale: 0.5,
+          rotationDegrees: 0,
+          size: 2
+        };
+      },
+      /** Test double. */
+      reset: () => undefined
+    },
+    visibleDistance: 800
+  });
+
+  return { flare, seen };
+};
+
+describe('local sun flare (T-289, FlareTP 1)', () => {
+  test('a mission with FlareTP 0 has no local quad and never casts', () => {
+    const { flare, seen } = localFlareOf(false);
+    let casts = 0;
+    const camera = new PerspectiveCamera();
+
+    flare.update(1, {
+      camera,
+      drawingWidth: 1024,
+      /** Test double. */
+      lineOfSight: () => {
+        casts += 1;
+
+        return true;
+      }
+    });
+    flare.update(2, {
+      camera,
+      drawingWidth: 1024,
+      /** Test double. */
+      lineOfSight: () => true
+    });
+    expect(flare.localMesh).toBeUndefined();
+    expect(casts).toBe(0);
+    expect(seen).toEqual([false, false]);
+    flare.dispose();
+  });
+
+  test('FlareTP 1 adds a quad with no depth test whose half-size is the remote one times the fade (bin:0x5004e0)', () => {
+    const { flare } = localFlareOf(true);
+    const camera = new PerspectiveCamera();
+
+    expect(flare.localMesh?.material).toBeInstanceOf(MeshBasicNodeMaterial);
+    expect(flare.localMesh?.material).toHaveProperty('depthTest', false);
+    expect(flare.mesh.material.depthTest).toBe(true);
+    flare.update(1, { camera, drawingWidth: 1024 });
+    // 800 * 0.999 from the eye, `/ (1024 / 640) / 2 * size 2` = 499.5; the local radius times `localScale` 0.5.
+    expect(flare.describe().halfSize).toBeCloseTo(
+      flareHalfSize(800 * SUN_FLARE_DISTANCE_FACTOR, 1024, 2),
+      3
+    );
+    expect(flare.describe().localHalfSize).toBeCloseTo(
+      0.5 * flareHalfSize(800 * SUN_FLARE_DISTANCE_FACTOR, 1024, 2),
+      3
+    );
+    expect(flare.localMesh?.visible).toBe(true);
+    flare.dispose();
+  });
+
+  test('the line of sight is the clear cast from the eye toward the sun in Torque axes, once the sun is known', () => {
+    const { flare, seen } = localFlareOf(true);
+    const camera = new PerspectiveCamera();
+    const rays: number[][] = [];
+    /** A view whose cast answers `clear`. */
+    const view = (clear: boolean) => ({
+      camera,
+      drawingWidth: 1024,
+      /** Test double. */
+      lineOfSight: (from: number[], to: number[]) => {
+        rays.push([...from, ...to]);
+
+        return clear;
+      }
+    });
+
+    camera.position.set(10, 20, -30); // scene axes: Torque (10, 30, 20)
+    flare.update(1, view(true)); // no sun position yet: no cast, no sight
+    flare.update(2, view(true)); // casts toward +Y (the rule's direction), clear
+    flare.update(3, view(false)); // casts, blocked
+    flare.update(4, { camera, drawingWidth: 1024 }); // no cast function counts as blocked
+    expect(seen).toEqual([false, true, false, false]);
+    expect(rays).toEqual([
+      [10, 30, 20, 10, 30 + 800 * SUN_FLARE_DISTANCE_FACTOR, 20],
+      [10, 30, 20, 10, 30 + 800 * SUN_FLARE_DISTANCE_FACTOR, 20]
+    ]);
+    flare.dispose();
+  });
+});
