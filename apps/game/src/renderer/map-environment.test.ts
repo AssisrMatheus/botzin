@@ -32,7 +32,9 @@ const missionsPresent =
   existsSync(join(MISSIONS, 'iceland.mis')) &&
   existsSync(join(MISSIONS, 'Islands.mis')) &&
   existsSync(join(MISSIONS, 'world_5.mis')) &&
-  existsSync(join(MISSIONS, 'world_4.mis'));
+  existsSync(join(MISSIONS, 'world_4.mis')) &&
+  existsSync(join(MISSIONS, 'metalworld_2.mis')) &&
+  existsSync(join(MISSIONS, 'swamp.mis'));
 
 /** The environment of a map, which must read. */
 const environmentOf = (mapId: string) => {
@@ -177,6 +179,10 @@ const numbers = (value: string | undefined) =>
 const BLOCK_LINES = {
   iceland: { fxSunLight: 416, sky: 18, sun: 49, terrain: 59, water: 473 },
   Islands: { fxSunLight: 779, sky: 17, sun: 47, terrain: 57, water: 311 },
+  // metalworld_2 has no fxSunLight; its one WaterBlock is `Acid`.
+  metalworld_2: { fxSunLight: 0, sky: 17, sun: 47, terrain: 57, water: 297 },
+  // swamp has no fxSunLight either.
+  swamp: { fxSunLight: 0, sky: 17, sun: 47, terrain: 57, water: 1156 },
   world_1: { fxSunLight: 808, sky: 18, sun: 49, terrain: 60, water: 865 },
   // world_4: the first WaterBlock is `Magma_1`; `Magma_2` is read in its own test.
   world_4: { fxSunLight: 312, sky: 18, sun: 48, terrain: 58, water: 515 },
@@ -192,7 +198,9 @@ describe.skipIf(!missionsPresent)(
       'iceland',
       'Islands',
       'world_5',
-      'world_4'
+      'world_4',
+      'metalworld_2',
+      'swamp'
     ] as const) {
       test(mapId, () => {
         const lines = readFileSync(
@@ -353,9 +361,14 @@ describe.skipIf(!missionsPresent)(
         expect(value(terrain, 'terrainFile')).toBe(
           `./${environment.terrain.terrainFile}`
         );
-        expect(value(terrain, 'detailTexture')).toBe(
-          `~/${environment.terrain.detailTexture ?? ''}`
-        );
+        // A mission with no `detailTexture` field (swamp) reads as no detail texture (the engine's default is a null name).
+        if (environment.terrain.detailTexture === undefined) {
+          expect(terrain.fields.has('detailtexture')).toBe(false);
+        } else {
+          expect(value(terrain, 'detailTexture')).toBe(
+            `~/${environment.terrain.detailTexture}`
+          );
+        }
       });
     }
   }
@@ -437,6 +450,93 @@ describe('world_5 reads from the content (T-233)', () => {
   });
 });
 
+describe('swamp reads from the content (T-235)', () => {
+  const swamp = environmentOf('swamp');
+
+  test('the swamp has its night sky, an elevation-170 sun, a live fog volume, brown water and a Lightning', () => {
+    // `swamp.mis:17-46` (Sky), `:47-56` (Sun), `:57-66` (TerrainBlock), `:1156-1193` (WaterBlock), `:1430-1444` (Lightning).
+    expect(swamp.sun.azimuth).toBe(180);
+    expect(swamp.sun.elevation).toBe(170);
+    expect(swamp.sun.color).toEqual([0.45, 0.4, 1]);
+    expect(swamp.sun.ambient).toEqual([0.2, 0.2, 0.2]);
+    expect(swamp.sky.materialList).toBe('data/skies/sky_nightsky.dml');
+    expect(skyManifestRoute(swamp.sky)).toBe('/environment/sky_nightsky.json');
+    expect(swamp.sky.visibleDistance).toBe(500);
+    expect(swamp.sky.fogDistance).toBe(200);
+    expect(swamp.sky.fogColor).toEqual([0.4, 0.4, 0.5]);
+    // Volume 1 `15 10 41` with `fogStorm1 0` (live); volumes 2 and 3 are `0 0 0` (visible distance 0 ends the list).
+    expect(
+      swamp.sky.fogVolumes.map((volume) => [
+        volume.visibleDistance,
+        volume.minHeight,
+        volume.maxHeight,
+        volume.percentage
+      ])
+    ).toEqual([[15, 10, 41, 1]]);
+    expect(swamp.flare).toBeUndefined();
+    expect(terrainRoute(swamp)).toBe('/swamp.ter');
+    expect(swamp.terrain.emptySquares).toEqual([
+      99_744, 443_522, 443_778, 444_034
+    ]);
+    expect(swamp.water?.name).toBe('swamp_water');
+    expect(swamp.water?.position).toEqual([-336, -864, -59.6687]);
+    expect(swamp.water?.scale).toEqual([1024, 1024, 100]);
+    expect(swamp.water?.liquidType).toBe('OceanWater');
+    expect(swamp.water?.surfaceTexture).toBe('data/textures/water_brown');
+    expect(swamp.water?.specularMaskTexture).toBe('data/textures/water_brown');
+    expect(swamp.waters).toHaveLength(1);
+    expect(swamp.movie?.name).toBe('dirigible6');
+    expect(swamp.precipitation).toHaveLength(0);
+    expect(swamp.lightning).toHaveLength(1);
+    expect(swamp.lightning[0]).toMatchObject({
+      boltStartRadius: 20,
+      chanceToHitTarget: 1,
+      color: [1, 1, 1, 1],
+      fadeColor: [0.1, 0.1, 1, 1],
+      name: 'LightBoltz',
+      position: [13.985, -344.408, 387.7],
+      scale: [500, 500, 800],
+      strikeRadius: 30,
+      strikesPerMinute: 5,
+      strikeWidth: 0.5,
+      useFog: true
+    });
+  });
+
+  test('the missing detailTexture field is no detail texture: the engine default is a null name', () => {
+    // `swamp.mis:57-66` sets no `detailTexture`. The constructor of `TerrainBlock` (`bin:0x61ac9e`, `mov [esi+0x2f0], ebx` with
+    // `ebx` 0, next to the field `detailTexture` registered at `bin:0x617bce..0x617bd3` with offset `0x2f0`, type 9 (filename))
+    // leaves the name null, as stock `terrData.cc:62 mDetailTextureName = NULL`; `onAdd` (`bin:0x61bac2..0x61bb04`:
+    // `test eax, eax` and `cmp byte [eax], 0`) builds the detail texture handle (`DetailTexture`, type 0xa, into `+0x2f4`)
+    // only for a non-empty name (stock `terrData.cc:854`). So swamp's terrain has no detail pass, and the reader invents none.
+    expect(swamp.terrain.detailTexture).toBeUndefined();
+    expect(
+      readFileSync(join(MISSIONS, 'swamp.mis'), 'utf8').includes(
+        'detailTexture'
+      )
+    ).toBe(false);
+  });
+
+  test('an elevation past 90 degrees is the stock sun vector, as on world_5', () => {
+    // Stock `Sun` (`terrain/sun.cc:95-99`) and `getVectorFromAngles` (`math/mathUtils.cc:112-128`): the sun is
+    // (cos P sin A, cos P cos A, sin P) and the light its negative. Azimuth 180, elevation 170: sin A 0, cos A -1.
+    const pitch = (170 * Math.PI) / 180;
+    const yaw = (180 * Math.PI) / 180;
+    const vector = [
+      Math.cos(pitch) * Math.sin(yaw),
+      Math.cos(pitch) * Math.cos(yaw),
+      Math.sin(pitch)
+    ];
+
+    for (const [axis, value] of swamp.sun.direction.entries()) {
+      expect(value).toBeCloseTo(-(vector[axis] ?? Number.NaN), 12);
+    }
+    expect(swamp.sun.direction[2]).toBeLessThan(0);
+    // Not the mission's stale `direction` line (`swamp.mis:51 "0.57735 0.57735 -0.57735"`), which no registered field reads.
+    expect(swamp.sun.direction[0]).not.toBeCloseTo(0.57735, 2);
+  });
+});
+
 describe('world_4 reads from the content (T-234)', () => {
   const lava = environmentOf('world_4');
 
@@ -509,6 +609,102 @@ describe('world_4 reads from the content (T-234)', () => {
     // `raiseLevelAmount` (`world_4.mis:544`) is read only by `updateCataclism` (`game.cs:309`), off with `useCataclism 0`.
     expect(lava.water).not.toHaveProperty('raiseLevelAmount');
     expect(lava.water).not.toHaveProperty('raiseLevelMinTime');
+  });
+});
+
+describe('metalworld_2 reads from the content (T-237)', () => {
+  const metal = environmentOf('metalworld_2');
+
+  test('the green sky, three stacked fog volumes, the Acid water and no flare', () => {
+    // `metalworld_2.mis:17-46` (Sky), `:47-56` (Sun), `:57-66` (TerrainBlock), `:297-334` (WaterBlock), `:495-513` (Movie).
+    expect(metal.sun.azimuth).toBe(59);
+    expect(metal.sun.elevation).toBe(45);
+    expect(metal.sun.color).toEqual([0.7, 0.7, 0.7]);
+    expect(metal.sun.ambient).toEqual([0.2, 0.25, 0.2]);
+    expect(metal.sky.materialList).toBe('data/skies/sky_greenclouds.dml');
+    expect(skyManifestRoute(metal.sky)).toBe(
+      '/environment/sky_greenclouds.json'
+    );
+    expect(metal.sky.visibleDistance).toBe(1200);
+    expect(metal.sky.fogDistance).toBe(1000);
+    expect(metal.sky.fogColor).toEqual([0.4, 0.7, 0.4]);
+    // Three live volumes (`fogVolume1..3`, visible distance, minimum and maximum height), none a storm (`fogStorm1..3 = 0`).
+    expect(
+      metal.sky.fogVolumes.map((volume) => [
+        volume.visibleDistance,
+        volume.minHeight,
+        volume.maxHeight,
+        volume.percentage
+      ])
+    ).toEqual([
+      [100, 0, 20, 1],
+      [200, 20, 40, 1],
+      [100, 40, 60, 1]
+    ]);
+    expect(metal.flare).toBeUndefined();
+    expect(metal.terrain.detailTexture).toBe('data/terrains/detail2');
+    expect(terrainRoute(metal)).toBe('/metalworld_2.ter');
+    expect(metal.terrain.emptySquares).toEqual([
+      99_744, 443_522, 443_778, 444_034
+    ]);
+    expect(metal.movie?.name).toBe('dirigible5');
+    expect(metal.precipitation).toHaveLength(0);
+    expect(metal.lightning).toHaveLength(0);
+    expect(metal.waters).toHaveLength(1);
+    expect(metal.water?.name).toBe('Acid');
+    expect(metal.water?.position).toEqual([-336, -864, -66.2687]);
+    expect(metal.water?.scale).toEqual([2048, 2048, 100]);
+    expect(metal.water?.liquidType).toBe('OceanWater');
+    expect(metal.water?.surfaceTexture).toBe('data/textures/water_green');
+    expect(metal.water?.useDepthMap).toBe(true);
+    expect(metal.staticShapes.map((shape) => shape.dataBlock)).toEqual([
+      'outdoorflash',
+      'outdoorflash'
+    ]);
+  });
+
+  test('the fog volumes, the movie pivot and the outdoorflash statics are on their lines of the .mis', () => {
+    if (!missionsPresent) return;
+    const lines = readFileSync(
+      join(MISSIONS, 'metalworld_2.mis'),
+      'utf8'
+    ).split('\n');
+    const sky = block(lines, 'new Sky(Sky)');
+
+    for (const [index, volume] of metal.sky.fogVolumes.entries()) {
+      const n = String(index + 1);
+
+      expect(numbers(sky.fields.get(`fogvolume${n}`)?.value)).toEqual([
+        volume.visibleDistance,
+        volume.minHeight,
+        volume.maxHeight
+      ]);
+      expect(sky.fields.get(`fogvolumecolor${n}`)?.value).toBe(
+        '0.400000 0.700000 0.400000 1.000000'
+      );
+      expect(sky.fields.get(`fogstorm${n}`)?.value).toBe('0');
+      expect(sky.fields.get(`fogvolume${n}`)?.line).toBe(34 + index);
+    }
+    expect(sky.fields.has('fogvolume4')).toBe(false);
+    // The pivot's `position` is the line after its header (`:498-499`); `block` ends at a two-space `};`, so a nested block's fields would be overwritten by the Actor's.
+    const pivotLine = lines.findIndex((line) =>
+      line.includes('new MoviePivot(')
+    );
+
+    expect(pivotLine + 1).toBe(498);
+    expect(numbers(lines[pivotLine + 1]?.split('"')[1])).toEqual([
+      ...(metal.movie?.pivot.position ?? [])
+    ]);
+    // `outdoor_1` is nested (`:282-288`), so read its lines directly: its `position` follows the header.
+    const flashLine = lines.findIndex((line) =>
+      line.includes('new StaticShape(outdoor_1)')
+    );
+
+    expect(flashLine + 1).toBe(282);
+    expect(numbers(lines[flashLine + 1]?.split('"')[1])).toEqual([
+      ...(metal.staticShapes[0]?.position ?? [])
+    ]);
+    expect(lines[flashLine + 4]).toContain('dataBlock = "outdoorflash"');
   });
 });
 
