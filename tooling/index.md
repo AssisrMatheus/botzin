@@ -406,7 +406,7 @@ Example: `pnpm --filter @botzin/content-import start check`
 version 16 mission-plus-terrain cache (one mission chunk, one terrain chunk whose PNG ends the file: the layout of
 `world_1` and `iceland`, each checked against the running original, T-093 and T-195) into a 512×512 lossless WebP containing the original five-bit lumel channels in display order (red = bits 5-1, green = bits 10-6, blue = bits 15-11; `bin:0x603e02`).
 The output is restricted to `work/` and is not a display-colour image. Other cache layouts (other chunk tags, bytes after the PNG) are refused.
-The port's dev server serves `work/converted/data/terrains/<map>_light.webp` for each map (`world_1`, `iceland`).
+The port's dev server serves `work/converted/data/terrains/<map>_light.webp` for each map (`world_1`, `iceland`, `Islands`: T-232, `--input`/`--out` as absolute paths because pnpm runs in the package directory).
 Use an `.rgb5551` output suffix to write the packed little-endian bitmap for comparison with an original memory dump.
 
 Roots: the mission `world_1` (every property of every object), the datablocks `Bot01Shape`, `SingleCannon`, `BoobyTrap`, `DoubleDamage`, `HealthPack`, and the client's `new AudioProfile(AudioClockEnding)` (the 2D clock warning, `gui/timeout.ogg`, T-142). It follows

@@ -65,6 +65,34 @@ All line numbers are in `work/scripts/decompiled/base/data/missions/<stem>.mis`.
 
 **Assets.** The `.ter` is `work/assets/data/missions/Islands.ter`, 393 645 bytes. Its materials are `base/data/terrains/sand` (converted), `base/data/textures/stone` and `base/data/textures/stones` (PNG exist; convert 2). The sky faces `sky_01..05` and `cloud1` are converted. Music is `bgm/world_3.ogg` (original present, only `world_1.ogg` converted).
 
+#### Islands as ported (T-232)
+
+- **`KillTrigger` with no `damageType` (`Islands.mis:836-841`).** `KillTrigger::onEnterTrigger` runs
+  `%obj.Damage("0", "0 0 0", "9999", %trigger.damageType)` (`script:base/server/fxdata.cs:2446`); an absent dynamic field
+  reads as `""`, which `content-import` stores (T-224). `Armor::Damage` (`script:base/server/player.cs:1235`) takes any type:
+  `lastDmg[type] = ""` (`:1276`), `lastDmg[client] = "0"` (`:1274`, no source), then `onDeath`
+  (`script:base/server/game.cs:874`) matches none of `DeepSpace`, `Lava`, `DeepWater`, `AcidWater`, `MissionArea`,
+  `BoobyTrap` (`:888-912`), finds no `%dmgClient` (`isObject("0")`, `:914`), prints the suicide line (`:937-946`, "becomes
+  bored with life!") and scores a self kill (`:979`), or credits the last pusher through `impulseClient` (`:963`). The sim and
+  `kill-lines.ts` already do exactly that for any type string; no new code, pinned by
+  `a_bot_in_the_kill_volume_without_a_damage_type_dies_with_an_empty_type` (`packages/sim/tests/islands.rs`) and the
+  `kill-lines.test.ts` case. The kill volume spans z `153.16` to `230.64`, the mission area's `bottom` is `191`, the water
+  surface `240.6` (`-559.4 + 800`), so a bot between `230.64` and `240.6` is alive and covered (10 above the top: more
+  than iceland's 1.07).
+- **Spawns 1 and 3 cast into the air.** `getTerrainLevel` casts from `z + floor(radius)` down to `z - floor(radius * 8)`
+  (`script:base/server/game.cs:617-618`) and keeps the sphere's `z` when the ray misses (`:621-622`). The radius-2 spheres
+  `spawnpoint_1` and `spawnpoint_3` sit 16.3 and 18.4 above the ground, so the cast (16 down) misses and a bot would
+  start in the air at `z + offset`. The sim is the same code (`spawn.rs:183-189`); the test pins both cases. Two spheres are
+  named `spawnpoint_6` (`Islands.mis:145`, `:295`), so tests match mission objects by order, not name.
+- **Statics.** The scene-shape allow-list in `match-statics.ts` named only iceland's and world_1's shapes (`alientree` ...);
+  Islands' `palmtree`, `column`, `ruin`, `tomb` read as "invalid static shape". It is now any `scene/<word>.dts`, the
+  dev server's own route pattern. Palm trunks derive 5 collision hull planes (`sim-derive`), not 6.
+- **Pack.** `asset-pack build --mission Islands --mission iceland` PASS (110 assets); the lightmap is
+  `asset-pack lighting --input work/t-229/Islands/Islands_5012219a.ml --out work/converted/data/terrains/Islands_light.webp`
+  (absolute paths: pnpm runs in the package directory), identical to T-229's file; `.rgb5551` output equals the original's
+  memory dump byte for byte. `dirigible7.mv` is read by `asset-headers movie` (`work/converted/data/movies/dirigible7.json`).
+  Needs KTX-Software 4.4.2 on `PATH` (`~/.local/opt/ktx-4.4.2/bin` and its `lib` on `LD_LIBRARY_PATH` on this host).
+
 ### world_3 (`world_3.mis`, `num 2`, dbIndex 3, Water World)
 
 | Object                              | Lines            | Key values                                                                                                                                                       | Datablock / source                                                                                                                                          | Status                                                                                                                                                                                                                                                                                                                                                                                                               |
