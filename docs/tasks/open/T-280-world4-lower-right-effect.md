@@ -7,7 +7,8 @@
   place or that shouldn't be rendered at all") is identified (which object or emitter draws there, from the port's draw
   list) and made to follow the original's code and data (emitter placement and offset, the billboard against the terrain
   depth, the emission box, culling), cited, with a test; the cells pass under the wind-matched capture
-  (`work/t-275/a2/world_4/`), and the owner approves.
+  (settled capture `work/t-279/s/bridges-lava.png`, oracle moved 2026-11-14, see the orchestrator entry; was
+  `work/t-275/a2/world_4/`), and the owner approves.
 - **Attempts:** 1/3
 - **Depends on:** T-275
 
@@ -37,3 +38,18 @@ the terrain) that no original frame shows. `HYPOTHESIS`: random placement, or a 
 - **Particle rules checked, no departure.** Emitter node and offset: `ejectionOffset` along the ejection direction (`particles.rs:715`, stock `addParticle`), `MagmaSmokeEmitter` 100 m, 190 ms; sprite size 30 to 50, depth test against the terrain with depth write off, the box = live particles (T-261). The port's world smoke at this camera is random per instant (T-275 var frames: 91, 18, 29, 19, 24 failing cells); nothing was changed.
 - **Cells.** With the puff gone (settled capture) `bridges-lava` is 50 failing (random smoke density in the sky, the horizon right, the cliff), not better than the 47 of the unsettled instant, because the cells that fail are the smoke's. The 241-269 cells are clean.
 - **Change.** None in the port. The capture protocol now settles after the destroy (`work/t-279/cap.ts` `SETTLE`). Owner approval is still needed (review set `work/review-t279/`, both items).
+
+### Validation (2026-11-14, Opus re-architect) - attempt 1's identification: PASS; T-280 stays open (owner, oracle capture)
+
+- **Citations.** No binary claim to check. `work/t-275/cap-world_4.ts:52` calls `window.botzin.sim.destroy(other)`, and line 53 settles only when `SETTLE` is set: matches.
+- **Oracle.** Not met: the cells under `work/t-275/a2/world_4/` (`score2/a2-bridges-lava.txt`: FAIL, 47 cells) and the owner's approval. No run records exist: these were ad hoc captures (`work/t-279/d/`, `s/`), so the frames below are the evidence.
+- **Frames.** I viewed `work/t-275/a2/world_4/bridges-lava.png` (puff at the lower right), `work/t-279/d/bridges-lava.off.png` (world emitters off: same puff, sky smoke gone), `work/t-279/s/bridges-lava.png` (settled: no puff, `@Player` Botz 0) and the original `work/t-229/world_4/frames/bridges-lava.png` (no puff). Measured: in the puff region (x 300-1000, y 540-680) lever on against off is 0/0/0 while the sky moves 25/6/6; settled minus original is +4/+3/+2, and puff minus original is +55/+54/+48. The `var` scores lose cells 241-269 from `v2` (+2.2 s) on. The claim holds; naming the exact effect stays `HYPOTHESIS`, as written.
+- **Diff.** None in the port. The second box says "test", but no test was written. That is acceptable only because nothing changed; reword it on the next edit.
+- **Verdict.** PASS on the identification: no port change is due. The oracle's named capture (`a2`, taken 15 s after the destroy with no settle) contains the explosion, so cells 241-269 can never pass on it. The orchestrator should move the oracle to the settled protocol (`SETTLE`, `work/t-279/s/`) as a recorded oracle change, then get the owner's approval (`work/review-t279/`).
+
+### 2026-11-14 orchestrator: oracle moved to the settled capture
+
+The 2026-11-14 validator confirmed the puff is the destroyed bot's explosion caught in the `a2` capture, so cells 241-269
+can never pass on that frame. With the validator's agreement the oracle now names the settled capture
+`work/t-279/s/bridges-lava.png` (no explosion; the original's `work/t-229/world_4/frames/bridges-lava.png` against it
++4/+3/+2 in the region). What is left: score it at 800x600 once T-306 lands, then the owner's approval.

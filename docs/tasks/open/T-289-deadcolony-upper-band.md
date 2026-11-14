@@ -80,3 +80,12 @@ entry; the committed part goes to this session's validator batch. Every T-229 ma
 upscaled to a 1024x768 screen (`work/t-229/provenance.md:12`), while the map scores used 1024-wide port frames: T-306
 moves every map capture to 800x600. This task's next step is unchanged (Proton read of `+0x26c` and `TestLOS` at
 `bda-spawn`, then score at 800 with the right flare count) and its score waits on T-306.
+
+### Validation (2026-11-14, Opus re-architect) - PASS for commit `de63bdc`; T-289 stays open
+
+- **Citations.** objdump on `work/bin/botzin.patch.exe`. `0x463f70` = `fld [0x939750]; ret` (`dglGetPixelScale`, reached through the thunk `0x40c13a` called at `0x500788`). `dglSetViewport` `0x463e80` stores `extent.x` at `0x939780`; `0x463ed2..0x463ee0` divides it by the double at `0x7205a0` (640.0) and stores the result at `0x939750`. `0x463ee0` is that store instruction, not a function entry: the citation is right, but name `0x463e80` as the function. `0x500726..0x500777`: `|sun - eye|` (sqrt `0x6a5a10`). `0x500788..0x5007a1`: `distance / pixelScale * [0x71c730] (0.5) * [+0x35c]` (size). All match.
+- **Oracle.** Not met and not claimed. `bun test src/renderer/sun-flare.test.ts` passes (12 with shape-light, 2026-11-14, HEAD `013147d`). No suite record applies.
+- **Frames.** None compared: the commit changes no drawing.
+- **Diff.** A comment plus two tests with named inputs (799.2, widths 640/800/1024, size 2). No per-map constant. The second test checks only the formula, not the render; that is fine for a unit test.
+- **Open question (5d0a2d2, evidence only).** Plausible, yes. At a matched radius the original's glow has one flare's amplitude (A 86 against the port's 80 per flare), and the port at 800 with both flares fails 41 cells, all too bright. Local and remote share the radius and colour, so the frame cannot show which flare the original lacked. One port gap fits a local flare that never drew. `TestLOS`'s control-object gate `0x5001f5` (`0x15000` = Camera, Player, Vehicle) is stock and passes for `$P`. Its mask `0x0100c80d` covers ShapeBase, Player and Item, and it keeps the control object's collision in third person. The port's cast (`statics_world.rs:372`) covers only terrain, statics and interiors. That is a candidate, not a finding: at bda-spawn the sun is off the top-left corner, away from the bot. Do not revert `5d0a2d2` on this alone. The deciding read is still `+0x26c` (local fade) at bda-spawn, scored at 800 (T-306).
+- **Verdict.** PASS: the committed part is correct, cited and generic; it stays in the tree.
