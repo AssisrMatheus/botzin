@@ -128,13 +128,30 @@ fn browser_version() -> String {
 }
 
 /// Adds the size-and-mtime entries of `path` (recursively for a directory) to `out`.
+///
+/// A symbolic link is never followed (T-308): it is listed once, as `<path> -> <target>`, with the link's own size and
+/// mtime. A Proton prefix holds `pfx -> .` and `dosdevices/z: -> /`, which a following walk never finishes.
 fn list_path(root: &Path, path: &Path, out: &mut Vec<ListingEntry>) {
     let shown = path
         .strip_prefix(root)
         .unwrap_or(path)
         .to_string_lossy()
         .replace('\\', "/");
-    match fs::metadata(path) {
+    match fs::symlink_metadata(path) {
+        Ok(meta) if meta.file_type().is_symlink() => {
+            let target = fs::read_link(path)
+                .map(|t| t.to_string_lossy().replace('\\', "/"))
+                .unwrap_or_default();
+            out.push(ListingEntry {
+                path: format!("{shown} -> {target}"),
+                size: Some(meta.len()),
+                mtime_ns: meta
+                    .modified()
+                    .ok()
+                    .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
+                    .map(|d| d.as_nanos()),
+            });
+        }
         Ok(meta) if meta.is_dir() => {
             if let Ok(entries) = fs::read_dir(path) {
                 for entry in entries.flatten() {
@@ -311,5 +328,30 @@ mod tests {
         file.set_modified(std::time::SystemTime::UNIX_EPOCH + std::time::Duration::from_secs(5))
             .expect("set mtime");
         assert_ne!(before, work_listing(dir.path(), &inputs));
+    }
+
+    /// A self-loop link and a link to `/` are each listed once as a link and never followed (T-308).
+    #[cfg(unix)]
+    #[test]
+    fn listing_does_not_follow_symlinks() {
+        use std::os::unix::fs::symlink;
+
+        let dir = Scratch::new();
+        dir.write("work/pfx/real.txt", b"abc");
+        let base = dir.path().join("work/pfx");
+        symlink(".", base.join("pfx")).expect("loop link");
+        fs::create_dir_all(base.join("dosdevices")).expect("dir");
+        symlink("/", base.join("dosdevices/z:")).expect("root link");
+        let listing = work_listing(dir.path(), &[PathBuf::from("work/pfx")]);
+        let mut paths: Vec<&str> = listing.iter().map(|e| e.path.as_str()).collect();
+        paths.sort_unstable();
+        assert_eq!(
+            paths,
+            [
+                "work/pfx/dosdevices/z: -> /",
+                "work/pfx/pfx -> .",
+                "work/pfx/real.txt"
+            ]
+        );
     }
 }

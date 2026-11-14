@@ -97,10 +97,11 @@ Full page: [`docs/architecture/tooling.md`](docs/architecture/tooling.md).
 
 These rules replace the heavy lock, the e2e lock, the `pgrep` wait and the `MemAvailable` check. Do not use those any
 more. They are host rules for agents on this Linux machine. Repo scripts never call `systemd-run`
-(INV-PLATFORM-005), with two owner exceptions, each skipped on Windows and macOS, inside the slice already, or when
+(INV-PLATFORM-005), with three owner exceptions, each skipped on Windows and macOS, inside the slice already, or when
 `systemd-run --user` or the slice is missing: the browser harnesses under `apps/game/e2e/` relaunch themselves into
 `botzin.slice` (2026-11-12, T-281, `harness-lifecycle.ts`), and the Claude Code hooks put heavy commands and their own
-checks there (2026-11-14, `.claude/hooks/`).
+checks there (2026-11-14, `.claude/hooks/`), and `run-record run` relaunches itself into the slice
+(2026-11-14, T-308, `tooling/run-record/src/slice.rs`).
 
 **Hooks (Claude Code, `.claude/settings.json`).** They enforce these rules, so you run commands plainly and never run
 the end-of-work checks yourself. Each failure reaches you as exit 2 with what to do; details in

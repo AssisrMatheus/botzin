@@ -371,8 +371,12 @@ record is invalid, and the command runs again, when the key, the command or its 
 non-zero. The exit code decides pass or fail, never a summary line. The summary line is `--summary <text>` (last line
 containing it) or, built in: `PASS|FAIL game e2e`, the last `... summary: ...` line (Classic, MVP, restart), cargo's `test result:` line (the first `FAILED`, else the last with passed tests), bun's `N pass` line, else the last
 `PASS`/`FAIL` line. `--input` lists the `work/` inputs the suite reads
-(Classic: its goldens and captures; maps: `work/converted/`); without it the listing part is empty. Wrap it in the
-slice job as any heavy job: `systemd-run ... run-record run --suite <s> -- <command>`. Gates:
+(Classic: its goldens and captures; maps: `work/converted/`); without it the listing part is empty. `--input` never follows symlinks: a link is listed once as `<path> -> <target>`
+(a Proton prefix holds `pfx -> .` and `z: -> /`; T-308). On Linux, `run` outside `botzin.slice` relaunches itself
+into it with `systemd-run --user --scope` (unit `bz-run-record-<pid>`, `RuntimeMaxSec` twice `--timeout` plus 120 s,
+default `--timeout` 1800 s); skipped on Windows and macOS, inside the slice, with `BOTZIN_NO_SLICE=1`, or when
+`systemd-run --user` or the slice is missing. The Claude Code hook also classes any `run-record run|key` call, by
+any path or `pnpm --filter @botzin/run-record start`, as a heavy job. Gates:
 `pnpm --filter @botzin/run-record lint|typecheck|test`.
 
 Example: `pnpm --filter @botzin/run-record start run --suite unit-sim --adapter rtx3070 -- cargo test -p botzin-sim`

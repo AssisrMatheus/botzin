@@ -57,6 +57,16 @@ const RULES: Rule[] = [
 type Heavy = { name: string; test: RegExp; timeout: number };
 
 const HEAVY: Heavy[] = [
+  // `run-record` runs a whole suite under it (so it is listed first: the wrapped suite command names e2e or cargo), however it is started: the binary by any path, or the pnpm `start` script.
+  {
+    name: 'run-record',
+    test: new RegExp(
+      // The program being run, by any path, at the start of a command or after a separator, `do`, `then` or env
+      // assignments; never the word as an argument (grep, ls, cat, rg).
+      String.raw`(^|[;&|(]|\bdo\b|\bthen\b)\s*(\w+=\S*\s+)*([\w.~-]*/)*run-record\s+(run|key|--help)\b|@botzin/run-record\s+(run\s+)?start\b`
+    ),
+    timeout: 1200
+  },
   {
     name: 'mvp',
     test: /\bbun\s+(run\s+)?e2e\/run\.ts\b[^\n]*--mode\s+mvp|\btest:e2e:mvp\b/,

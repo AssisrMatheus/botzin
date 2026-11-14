@@ -85,7 +85,7 @@ run once, at the end of a task or turn, and only for the files the agent itself 
 
 - **`job.ts`** runs a command in `botzin.slice` on Linux (a `bz-<class>-*` scope, stopped afterwards so nothing it
   started survives), with a time limit per class (Classic 600 s, e2e 720 s, MVP 1200 s, cargo and suites 900 s,
-  `bun test`, `tsc` and `eslint` 300 s, Proton 1800 s, servers none). A foreground call stops ten seconds before the
+  `run-record` 1200 s (the binary by any path, or `pnpm --filter @botzin/run-record start`; T-308), `bun test`, `tsc` and `eslint` 300 s, Proton 1800 s, servers none). A foreground call stops ten seconds before the
   Bash tool's own timeout. It exits 0 on success and 2 on any failure, timeout or memory kill, with a one-line reason.
   Servers must run in the background; `agent-browser` commands are not wrapped, because its browser outlives the call.
 - **The gates** keep their state in `work/.claude-hooks/` (per session and agent: the edited files, the last fingerprint

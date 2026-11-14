@@ -9,6 +9,7 @@ pub mod gather;
 pub mod key;
 pub mod record;
 pub mod runner;
+pub mod slice;
 
 use std::io;
 use std::path::PathBuf;

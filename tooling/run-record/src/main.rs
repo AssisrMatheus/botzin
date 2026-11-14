@@ -244,8 +244,14 @@ fn report(
 /// Program entry point.
 fn main() -> ExitCode {
     let mut out = io::stdout();
-    let result =
-        parse_args(std::env::args().skip(1)).and_then(|request| execute(request, &mut out));
+    let parsed = parse_args(std::env::args().skip(1));
+    // T-308: a suite run is heavy, so it goes into botzin.slice first (Linux, owner exception 2026-11-14).
+    if let Ok(Request::Run { timeout, .. }) = &parsed
+        && let Some(code) = run_record::slice::relaunch_if_needed(*timeout)
+    {
+        return ExitCode::from(u8::try_from(code.clamp(0, 255)).unwrap_or(1));
+    }
+    let result = parsed.and_then(|request| execute(request, &mut out));
     match result {
         Ok(code) => code,
         Err(message) => {
