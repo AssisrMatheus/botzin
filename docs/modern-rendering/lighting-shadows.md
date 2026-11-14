@@ -3,7 +3,7 @@
 > **Status:** Planned
 
 The sun as a real-time shadow-casting light, short-lived local lights for shots and explosions, and the shadow
-techniques for each: cascaded shadow maps, filtering, terrain horizon shadow, screen-space contact shadows.
+techniques for each: cascaded shadow maps, filtering, static sun shadow (the former terrain horizon shadow), screen-space contact shadows.
 Rasterised only; no ray tracing. Ambient and bounced light are on
 [`global-illumination.md`](global-illumination.md). Tier values are in [`quality-tiers.md`](quality-tiers.md).
 
@@ -42,18 +42,19 @@ sections 4 to 6):
 
 **What is particular to this game**, and what the design takes from it:
 
-1. **The sun does not move during a match.** It is fixed for the match and comes from the simulation's sky state, the
-   mission's `Sun` by default ([`time-of-day-weather.md`](time-of-day-weather.md), "1.1 The sky state: in the simulation, the original's look by default"). So anything that
-   depends only on the sun and on static geometry can be computed once at load and kept: terrain self-shadowing in
-   particular. Such a bake is listed in the `SKY_DEPENDENTS` registry and re-runs once, into the same storage, on a
-   sky-state change (a developer's `SetSky` lever in a local debug match; [`time-of-day-weather.md`](time-of-day-weather.md), "3.3 Changing
-   the sun or the weather in a running match (developer levers)").
-2. **The terrain is a heightfield that changes rarely** (craters). Whether a terrain point is shadowed **by the
-   terrain** is a function of the height grid and the sun direction alone. That is a 2D texture, recomputed in
-   compute over the tiles a crater touched. It reaches to the horizon at no per-frame cost, where a shadow map would
-   need a cascade 2 km wide (`squareSize 8` x 256 squares, `research/second-map.md`).
+1. **The sun changes only on events.** It comes from the simulation's sky state, the mission's `Sun` by default
+   ([`time-of-day-weather.md`](time-of-day-weather.md), "1.1 The sky state: in the simulation, the original's look
+   by default"), and changes only through discrete events (a gameplay event, a developer's `SetSky`), any number per
+   match, never on a clock (owner, 2026-11-14; ADR 0028). So anything that depends only on the sun and on static
+   geometry is baked: at load, then once per change, spread over frames and blended in
+   ([`lighting-rebakes.md`](lighting-rebakes.md)). Terrain self-shadowing in particular.
+2. **The geometry never changes** (T-143, [`../research/terrain-damage.md`](../research/terrain-damage.md)): no
+   explosion deforms the terrain or touches a static. Whether a ground point is shadowed **by static geometry**
+   (terrain, interiors, shapes) is a function of that geometry and the sun direction alone. That is a 2D texture,
+   traced against the static BVH (ADR 0027) per sun change. It reaches to the horizon at no per-frame cost, where a
+   shadow map would need a cascade 2 km wide (`squareSize 8` x 256 squares, `research/second-map.md`).
 3. **Views are long.** An artillery camera follows a shell far across the map. Cascades cover the near field where
-   bots and props are; the terrain horizon shadow covers the rest.
+   bots and props are; the static sun shadow covers the rest.
 4. **Lights appear and vanish.** Explosions and muzzle flashes last a fraction of a second. In three.js a change in
    the set of lights recompiles every lit material by default (the lights node's cache key hashes each light,
    `three-lights` `LightsNode.js:147-175`), which would hitch on every shot. The design must make light count
@@ -61,14 +62,14 @@ sections 4 to 6):
 
 ## Techniques chosen and rejected
 
-| Need                               | Chosen                                                                                                                                                                                                                                                                           | Rejected, and why                                                                                                                                                                                                                                                                                                                |
-| ---------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Sun shadow, near field             | Cascaded shadow maps, 1 to 4 cascades by tier (`three-csm`)                                                                                                                                                                                                                      | A single map over the play area: at 2048 m even 4096x4096 is 0.5 m per texel, too coarse for a bot's shadow (`msdn-csm`: near the eye "even a 4096 x 4096 shadow map is insufficient"). Virtual shadow maps: a three.js add-on was closed as "completely broken" on one machine and 30 fps on another (`three-pr-35358`)         |
-| Sun shadow, terrain to the horizon | A terrain **horizon shadow** texture from the height grid, in compute                                                                                                                                                                                                            | A far cascade: a second scene render for a soft result the height grid gives exactly. The reference's cached virtual shadow map plays this role for arbitrary geometry; for a heightfield the horizon texture is the same idea, cached and updated only where a crater changed it, at a fraction of the machinery                |
-| Filter                             | Percentage-closer filtering: the built-in 5-tap rotated disc, a wider optimised kernel, then contact-hardening on `ultra`                                                                                                                                                        | Variance shadow maps as the default: in three.js every receiver becomes a caster, which adds the whole terrain to the shadow pass (`three-constants` `constants.js:79`), and overlapping casters leak light (`mjp-shadows`). Kept as an option only for very wide soft shadows, as the maintainers suggest (`three-issue-32779`) |
-| Fine contact detail                | Screen-space contact shadows (`three-sss`)                                                                                                                                                                                                                                       | A higher-resolution cascade: costs fill and memory everywhere for detail that is visible only at contacts                                                                                                                                                                                                                        |
-| Local lights                       | **The reference's light buffer** where the pre-pass exists (`medium` and up): instanced screen rectangles, Lambert from the pre-pass normal, added into a half-float target the materials read through the GI context. On `low`, a fixed batched pool (`three-dynamic-lighting`) | Per-light shader code (the default path): recompiles on every explosion. Clustered forward shading for the opaque pass: the reference keeps clusters for fog and transparents only, and a light buffer costs nothing in material shaders                                                                                         |
-| Local light shadows                | None by default; one cube map for the single most important light on `ultra`                                                                                                                                                                                                     | A cube map per light: six scene renders each (`three-point-shadow`), for lights that live a few frames                                                                                                                                                                                                                           |
+| Need                                       | Chosen                                                                                                                                                                                                                                                                           | Rejected, and why                                                                                                                                                                                                                                                                                                                |
+| ------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Sun shadow, near field                     | Cascaded shadow maps, 1 to 4 cascades by tier (`three-csm`)                                                                                                                                                                                                                      | A single map over the play area: at 2048 m even 4096x4096 is 0.5 m per texel, too coarse for a bot's shadow (`msdn-csm`: near the eye "even a 4096 x 4096 shadow map is insufficient"). Virtual shadow maps: a three.js add-on was closed as "completely broken" on one machine and 30 fps on another (`three-pr-35358`)         |
+| Sun shadow, static geometry to the horizon | A **static sun shadow** texture over the terrain grid, traced against the static BVH per sun change                                                                                                                                                                              | A far cascade: a second scene render every frame for a result that changes only when the sun does. The reference's cached virtual shadow map plays this role for arbitrary geometry; with static geometry and an event-driven sun, one texture baked per sun change is the same idea at a fraction of the machinery              |
+| Filter                                     | Percentage-closer filtering: the built-in 5-tap rotated disc, a wider optimised kernel, then contact-hardening on `ultra`                                                                                                                                                        | Variance shadow maps as the default: in three.js every receiver becomes a caster, which adds the whole terrain to the shadow pass (`three-constants` `constants.js:79`), and overlapping casters leak light (`mjp-shadows`). Kept as an option only for very wide soft shadows, as the maintainers suggest (`three-issue-32779`) |
+| Fine contact detail                        | Screen-space contact shadows (`three-sss`)                                                                                                                                                                                                                                       | A higher-resolution cascade: costs fill and memory everywhere for detail that is visible only at contacts                                                                                                                                                                                                                        |
+| Local lights                               | **The reference's light buffer** where the pre-pass exists (`medium` and up): instanced screen rectangles, Lambert from the pre-pass normal, added into a half-float target the materials read through the GI context. On `low`, a fixed batched pool (`three-dynamic-lighting`) | Per-light shader code (the default path): recompiles on every explosion. Clustered forward shading for the opaque pass: the reference keeps clusters for fog and transparents only, and a light buffer costs nothing in material shaders                                                                                         |
+| Local light shadows                        | None by default; one cube map for the single most important light on `ultra`                                                                                                                                                                                                     | A cube map per light: six scene renders each (`three-point-shadow`), for lights that live a few frames                                                                                                                                                                                                                           |
 
 One idea of the reference is **deferred** to a measured second step: resolving the sun's shadow in a full-screen
 pass into a mask. It removes shadow filtering from overdrawn pixels and lets PCSS run once per pixel. The port's scenes
@@ -103,41 +104,47 @@ per draw call (`three-issue-30560`), so casters are instanced or batched, and fa
 (below).
 
 **Who casts, who receives.** Registered through `createSceneLighting().register( object, { cast, receive } )`
-(ADR 0015 Decision 5). Terrain: receives always; casts only on tiers without the horizon shadow, because its
+(ADR 0015 Decision 5). Terrain: receives always; casts only on tiers without the static sun shadow, because its
 self-shadow comes from that texture. Props and bots: cast and receive. Water, particles, the sky: neither casts.
 Water receives (a shadow on water is a visible cue of the reference's canal frames).
 
-**Caching (second step, measured before it is built).** With a fixed sun, a far cascade's content changes only when
-the camera moves the cascade or a dynamic caster moves inside it. Each cascade has its own `LightShadow`
+**Caching (second step, measured before it is built).** With static geometry and a sun that changes only on events,
+a far cascade's content changes only when the camera moves the cascade, a dynamic caster moves inside it, or a
+lighting change moves the sun (entry 12 of [`lighting-rebakes.md`](lighting-rebakes.md) marks it stale). A static-caster
+layer cached per sun and a dynamic-caster layer drawn over it each frame is the form this takes if a profile asks
+for it. Each cascade has its own `LightShadow`
 (`CSMShadowNode.js:170-186`), so `autoUpdate = false` plus `needsUpdate = true` every N frames is expressible, but
 the cascade's camera must be frozen for the same N frames or the stale map is sampled with a new matrix
 (`HYPOTHESIS`: needs a change around `updateFrustums`). The gain is draw submission, so it is worth doing only if a
 profile shows shadow submission in the CPU frame.
 
-### 2. Terrain horizon shadow
+### 2. Static sun shadow (formerly the terrain horizon shadow)
 
-A one-channel texture over the terrain grid: **how much of the sun's disc the terrain hides from each ground
-point**.
+A one-channel value over the terrain grid: **how much of the sun's disc static geometry (terrain, interiors, static
+shapes) hides from each ground point**.
 
-- **Computation.** For each texel, walk the height grid toward the sun (one azimuth) and keep the highest elevation
-  angle to any sample, exactly the per-direction step of the sky-visibility pass
-  ([`global-illumination.md`](global-illumination.md), "Terrain sky visibility"; the two share one compute kernel
-  and differ in the direction set). The texel stores `smoothstep` of the sun's elevation against that horizon over
-  the sun's angular size, so the edge has a penumbra that widens with distance from the occluder, which is what a
-  real sun does and what percentage-closer soft shadows approximate (`fernando-pcss`).
-- **Range.** The whole map: the walk continues until the ray is above the map's maximum height.
+- **Computation.** For each texel, from the terrain surface offset by a small bias along its normal, trace
+  `shadows.staticSunRays` rays (proposal 8) toward fixed points on the sun's disc with `bvh_RaycastAnyHit` against
+  the static BVH (ADR 0027; [`global-illumination.md`](global-illumination.md), "0. The static BVH"). The texel
+  stores the fraction that reach the sky. The disc sampling gives a penumbra that widens with the distance from the
+  occluder, which is what a real sun does and what percentage-closer soft shadows approximate (`fernando-pcss`). The
+  disc points are a fixed set, never indexed by the frame.
+- **Range.** Unbounded: an any-hit ray stops at the first occluder or leaves the BVH's bounds.
 - **Resolution.** Two texels per terrain square (4 m), the grid of the original's own terrain lightmap (512x512,
-  `research/world-lighting.md`). This is the Modern preset's replacement for that lightmap's shadow content, and
-  unlike it, it follows craters.
-- **Update.** At load and on a sky-state change (a `SKY_DEPENDENTS` entry, whole map); on a crater, for
-  the strip of texels down-sun of the crater; never per frame.
-- **Use.** Terrain and everything on it multiply the sun by `min( cascadeShadow, horizonShadow )`. Objects above
-  the ground fade the horizon term out with height, as sky visibility does. Beyond `shadows.distance` the horizon
-  term is the only sun shadow.
-- **`low` tier.** The horizon texture is the terrain's only shadow, and cascades (one) hold bots and props only.
+  `research/world-lighting.md`). This is the Modern preset's replacement for that lightmap's shadow content; unlike
+  the height-grid horizon map of the previous plan, it includes bridges, interiors and shapes.
+- **Update.** Entry 11 of [`lighting-rebakes.md`](lighting-rebakes.md): at load, then on each lighting change that
+  sets the `Sun` bit, in 64x64 tiles within the frame budget, blended from the previous result. Never per frame,
+  never for anything that moves. Storage: `rgba8unorm` (no core storage binding for `r8unorm`), display, target and
+  previous copies.
+- **Use.** Terrain and everything on it multiply the sun by `min( cascadeShadow, staticSunShadow )`. Objects above
+  the ground fade the static term out with height, as sky visibility does. Beyond `shadows.distance` the static term
+  is the only sun shadow.
+- **`low` tier.** The static texture is the terrain's only shadow, and cascades (one) hold bots and props only.
 
-It is a 2D compute job with a CPU fallback and a CPU reference, under the rules of
-[`compute-and-threads.md`](compute-and-threads.md).
+It is a 2D compute job under the rules of [`compute-and-threads.md`](compute-and-threads.md). Its CPU reference is the
+same rays through the CPU `raycastFirst` of the same trees. A terrain-only BVH must agree with the height-grid march
+toward the sun (the fallback of [`global-illumination.md`](global-illumination.md)).
 
 ### 3. Filtering
 
@@ -386,7 +393,8 @@ writes `normalView` unpacked in [`frame.md`](frame.md)'s sketch; if it is writte
 | `shadows.filter`         | `pcf`, `pcf-wide`, `pcss`                                                               | enum                        | `rebuild`                                   |
 | `shadows.softness`       | Penumbra radius, world units                                                            | 0 to 0.5                    | `live`                                      |
 | `shadows.sunAngularSize` | For `pcss`, degrees                                                                     | 0.5 to 6                    | `live`                                      |
-| `shadows.terrainHorizon` | The terrain horizon shadow texture                                                      | boolean                     | `rebuild`                                   |
+| `shadows.terrainHorizon` | The static sun shadow texture (key name kept)                                           | boolean                     | `rebuild`                                   |
+| `shadows.staticSunRays`  | Rays per texel toward the sun's disc                                                    | 1 to 32                     | `rebake` (Sun)                              |
 | `shadows.contact`        | Contact shadows: `off`, or `{ scale, maxDistance }`                                     | scale 0.5 to 1              | `rebuild` for on/off and scale, else `live` |
 | `lights.maxLocal`        | Size of the local light pool                                                            | 0 to 64                     | `rebuild` (pool and array sizes)            |
 | `lights.mode`            | `pool` (batched lights in materials) or `buffer` (the light buffer, needs the pre-pass) | enum                        | `rebuild`                                   |
@@ -436,8 +444,10 @@ Beyond the shared oracles in [`frame.md`](frame.md):
    stated ratio, and the footprint's centroid is within a stated distance of the prediction.
 2. **Stability.** Moving the camera by sub-texel steps along a straight line for 60 frames: the count of pixels
    whose shadow state flips between consecutive frames, outside the moving silhouette, is zero.
-3. **Horizon shadow against a CPU reference** on three grids (flat: no shadow; a wall: shadow length equals height
-   over the sun's elevation tangent; a pit), within 2 of 255; and the incremental update equals a full recompute.
+3. **Static sun shadow against a CPU reference** on three grids (flat: no shadow; a wall: shadow length equals height
+   over the sun's elevation tangent; a pit) and a bridge deck over flat ground (its shadow is on the ground), within 2
+   of 255 against the same rays traced on the CPU; and a bake split into tiles at `rebake.frameBudgetMs` 0.25 equals
+   one run in a single frame.
 4. **No double darkening.** On terrain in real-time mode, the baked term's uniform reads as off in `describe()`.
 5. **No recompile on a shot.** Firing and exploding 20 times in an agent-browser run leaves `renderer.info.memory`
    `programs` unchanged.

@@ -84,7 +84,7 @@ the spatial tiers.
 **The sky cube.** A small cube (64 to 128 per face, half-float, with mips) rendered by the port at load from the
 Modern sky ([ADR 0025](../adr/0025-modern-sky.md), accepted with conditions R1 to R9) plus the clouds
 ([`clouds.md`](clouds.md), section 9), kept current for the wind as that section says, and re-rendered once on a
-sky-state change (a `SKY_DEPENDENTS` entry). It is also the source of the sky ambient's shape
+sky-state change (a `LIGHTING_DEPENDENTS` ([`lighting-rebakes.md`](lighting-rebakes.md)) entry). It is also the source of the sky ambient's shape
 ([`global-illumination.md`](global-illumination.md), "Sky ambient"), so it is one shared resource of the lighting
 feature. Its mips are a box-filtered chain (`mipmapsAutoUpdate`). The sky library's own PMREM runs after each of its
 cube bakes, at load and on a sky-state change, never per frame, and the port does not read it (ADR 0025 R2;

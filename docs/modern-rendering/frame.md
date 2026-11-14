@@ -33,11 +33,14 @@ So the Modern frame is: **shadow maps, pre-pass, screen-space inputs, one forwar
 ## Pass order
 
 ```text
- at load, sky change   sky tables + cube + unused PMREM · port sky cube + SH · sun-dependent bakes   compute, 2D; renders
- on change only        terrain-derived maps (sky visibility, horizon shadow)        compute, 2D
+ at load only          static BVH (worker) · sky visibility · probe placement, distance tiles   compute; CPU build
+ at load, and in chunks after each lighting change event (lighting-rebakes.md, ADR 0028):
+                       sky tables + cube + unused PMREM · port sky cube + SH · cloud maps ·
+                       static sun shadow · cached static shadow maps · probe GI bounces      compute; renders
+ during a rebake's blend   display = mix( previous, target, t ) per blended resource            compute, small
  ───────────────────────────────────────────────────────────────────────────────────────────────
  per frame
-  1  compute           probe GI trace and update · GPU particles                    compute, 1D
+  1  compute           rebake chunks within rebake.frameBudgetMs (only while one runs) · GPU particles   compute
                        weather maps: rain simulation (1D) · flash map (2D, while a flash is live)
   2  shadow maps       sun cascades (each on its own cadence) · point-light cubes   depth only
   3  compute           fog volume (high, ultra): inject layers + sun, integrate     compute, 3D then 2D
@@ -74,20 +77,20 @@ frame is step 7, 11 and nothing else, which is the Classic frame.
 
 ### Where each step comes from
 
-| Step             | Reference frame does                                                                           | three.js r186 piece                                            | Feature page                                             |
-| ---------------- | ---------------------------------------------------------------------------------------------- | -------------------------------------------------------------- | -------------------------------------------------------- |
-| 1 probe GI       | Probes traced in compute against a software BVH, before the frame; the largest cost            | TSL compute; no ready node                                     | [`global-illumination.md`](global-illumination.md)       |
-| light buffer     | Point lights as screen rectangles, additive, before the forward pass                           | an instanced `NodeMaterial` draw                               | [`lighting-shadows.md`](lighting-shadows.md)             |
-| 2 shadow maps    | Four cascades in one depth array                                                               | `CSMShadowNode` or `SunLight` (`three-csm`, `three-sun-light`) | [`lighting-shadows.md`](lighting-shadows.md)             |
-| 3 fog volume     | All fog and shafts: 320x144x192 cubic-sliced volume over 5 km, 4 dispatches, full-screen apply | `Storage3DTexture` + TSL compute; no ready node                | [`volumetrics.md`](volumetrics.md)                       |
-| 4 pre-pass       | Depth + normals, 316 draws, before anything else                                               | `pass()` with `setMRT( mrt( { output: normalView } ) )`        | this page                                                |
-| 5 AO             | Deinterleaved half-resolution AO with edge-aware blur                                          | `ssao()`, `ao()`, `ssgi()`                                     | [`ambient-occlusion.md`](ambient-occlusion.md)           |
-| 6, 7b reflection | Screen-space rays over a min/max depth pyramid, sky-cube fallback; no planar pass              | a TSL march; `reflector()` on `ultra`                          | [`reflections.md`](reflections.md)                       |
-| 7 scene pass     | One forward pass, half-float colour                                                            | `pass()` + `contextNode`                                       | every page                                               |
-| 8 light shafts   | None separate: shafts come from the volume; a radial-blur mask is built and unused             | `godrays()` + `bilateralBlur()` + `depthAwareBlend()`          | [`volumetrics.md`](volumetrics.md)                       |
-| 9 resolve        | Spatial upscale and sharpen; no temporal accumulation                                          | `traa()`, `taau()`, `fsr1()`                                   | [`temporal-aa.md`](temporal-aa.md)                       |
-| 10 bloom         | Six-level down and up chain in a packed float format                                           | `bloom()` (built, T-132)                                       | (built)                                                  |
-| 11 output        | One tone-curve pass                                                                            | `renderOutput()`                                               | [`roadmap.md`](roadmap.md), "Decisions that need an ADR" |
+| Step             | Reference frame does                                                                                                              | three.js r186 piece                                            | Feature page                                             |
+| ---------------- | --------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------- | -------------------------------------------------------- |
+| 1 probe GI       | Probes baked against the static BVH at load and per lighting change (ADR 0027, 0028); per frame only the gather in the scene pass | TSL compute with `three-mesh-bvh/webgpu`                       | [`global-illumination.md`](global-illumination.md)       |
+| light buffer     | Point lights as screen rectangles, additive, before the forward pass                                                              | an instanced `NodeMaterial` draw                               | [`lighting-shadows.md`](lighting-shadows.md)             |
+| 2 shadow maps    | Four cascades in one depth array                                                                                                  | `CSMShadowNode` or `SunLight` (`three-csm`, `three-sun-light`) | [`lighting-shadows.md`](lighting-shadows.md)             |
+| 3 fog volume     | All fog and shafts: 320x144x192 cubic-sliced volume over 5 km, 4 dispatches, full-screen apply                                    | `Storage3DTexture` + TSL compute; no ready node                | [`volumetrics.md`](volumetrics.md)                       |
+| 4 pre-pass       | Depth + normals, 316 draws, before anything else                                                                                  | `pass()` with `setMRT( mrt( { output: normalView } ) )`        | this page                                                |
+| 5 AO             | Deinterleaved half-resolution AO with edge-aware blur                                                                             | `ssao()`, `ao()`, `ssgi()`                                     | [`ambient-occlusion.md`](ambient-occlusion.md)           |
+| 6, 7b reflection | Screen-space rays over a min/max depth pyramid, sky-cube fallback; no planar pass                                                 | a TSL march; `reflector()` on `ultra`                          | [`reflections.md`](reflections.md)                       |
+| 7 scene pass     | One forward pass, half-float colour                                                                                               | `pass()` + `contextNode`                                       | every page                                               |
+| 8 light shafts   | None separate: shafts come from the volume; a radial-blur mask is built and unused                                                | `godrays()` + `bilateralBlur()` + `depthAwareBlend()`          | [`volumetrics.md`](volumetrics.md)                       |
+| 9 resolve        | Spatial upscale and sharpen; no temporal accumulation                                                                             | `traa()`, `taau()`, `fsr1()`                                   | [`temporal-aa.md`](temporal-aa.md)                       |
+| 10 bloom         | Six-level down and up chain in a packed float format                                                                              | `bloom()` (built, T-132)                                       | (built)                                                  |
+| 11 output        | One tone-curve pass                                                                                                               | `renderOutput()`                                               | [`roadmap.md`](roadmap.md), "Decisions that need an ADR" |
 
 ## Buffers
 

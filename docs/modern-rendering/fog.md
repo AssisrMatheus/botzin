@@ -226,7 +226,7 @@ Every `layers[k]` value is a **look value** (the same on every tier), tuned at t
 original's fog (`Sky.fogColor`). For a sun moved by a sky-state change, `ambient` and `sunColor` are multiplied by the
 sky's ratio against the mission's sun: `skyIrradiance( horizon, now ) / skyIrradiance( horizon, mission )` and
 `T( layer height, mu ) / T( layer height, mu0 )`, both 1 at the mission's sun. They are written as uniforms at load
-and again, once, on a sky-state change (a `SKY_DEPENDENTS` entry; [`time-of-day-weather.md`](time-of-day-weather.md), "1.5 Fog follows the
+and again, once, on a sky-state change (a `LIGHTING_DEPENDENTS` ([`lighting-rebakes.md`](lighting-rebakes.md)) entry; [`time-of-day-weather.md`](time-of-day-weather.md), "1.5 Fog follows the
 sky, anchored to the mission" and "3.3 Changing the sun or the weather in a running match (developer levers)"). `fog.evaluator`, `fog.marchSteps` and `fog.maxLayers` are the tier
 values.
 

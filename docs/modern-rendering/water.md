@@ -769,7 +769,7 @@ where water is drawn. Reflection stays whatever the material has (none today); i
    colour and intensity and `N.L`. It is added after the refracted, absorbed and scattered colour, so bloom can halo
    it. `L` comes from the lighting's sun uniform, not Classic's mission constant (`water.ts:223-228`). The colour is
    the anchored sun colour at the ground: the mission's `Sun.color` at the mission's sun, times
-   `T( 0, mu ) / T( 0, mu0 )` for a moved sun; set at load and again on a sky-state change as a `SKY_DEPENDENTS`
+   `T( 0, mu ) / T( 0, mu0 )` for a moved sun; set at load and again on a sky-state change as a `LIGHTING_DEPENDENTS` ([`lighting-rebakes.md`](lighting-rebakes.md))
    entry ([`time-of-day-weather.md`](time-of-day-weather.md), "1.3 Sun colour per altitude, anchored to the mission's sun" and section 3.3,
    entry 9).
 

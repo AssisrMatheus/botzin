@@ -2,6 +2,13 @@
 
 > **Status:** Built (research notes, 2026-11-09/10). Evidence paths under `work/` are local, git-ignored exports; see [`index.md`](index.md) for how to regenerate them.
 
+> **Correction (2026-11-14).** Botzin's map never changes: no explosion deforms terrain, leaves a crater or changes a
+> static (T-143, [`../../research/terrain-damage.md`](../../research/terrain-damage.md); owner, 2026-11-14). Lighting
+> changes only by discrete events, each followed by a debounced rebake (ADR 0028). Statements below that assume
+> craters, destructible terrain or dirty-tile updates are kept as the research record but no longer hold; the spec
+> pages ([`../global-illumination.md`](../global-illumination.md), [`../lighting-rebakes.md`](../lighting-rebakes.md))
+> are current.
+
 Status: COMPLETE (research pass of 2026-11-09). Docs-only input for the post-MVP "Modern" preset.
 Target: three.js r186 (`three@0.186.1` installed) `WebGPURenderer` + TSL, WebGPU only.
 Body claims cite a `Key` from the register in section 0. "Ours" marks a recommendation or inference of this report,
@@ -242,7 +249,7 @@ technique"; "soft shadows with VSM perform better than PCF with a high radius an
   elevation exceeds it. Snyder and Nowrouzezahrai compute this on the GPU with a height pyramid, about 57 Hz for a
   256² dynamic heightfield on a GeForce 8800 Ultra, heightfields up to 1024² (`snyder-2008-heightfield`,
   search-only). For one sun direction a single-azimuth horizon texture, recomputed in compute only for the terrain
-  tiles a crater changed, gives terrain self-shadow beyond the last cascade (ours).
+  tiles a crater changed (moot: no craters, T-143), gives terrain self-shadow beyond the last cascade (ours).
 
 ### 2.5 Many dynamic point lights in a forward renderer
 
@@ -601,7 +608,7 @@ resizable compute resources leak GPU memory unless sized once at maximum (ours, 
 | Draw submission          | 20,000 non-instanced meshes: about 15 fps in `WebGPURenderer` against 60 fps in WebGL on an M1 Pro, from per-object uniform buffer updates                                                                                                                  | `three-issue-30560`                                    |
 
 What to parallelise (ours): asset decode and KTX2 transcode (already in workers); the WASM simulation in its own
-worker, feeding the main thread a snapshot buffer; heightfield re-meshing after craters; light scoring and CPU
+worker, feeding the main thread a snapshot buffer; heightfield re-meshing after craters (moot: no craters, T-143); light scoring and CPU
 culling only if a profile shows them. What not to: command encoding (one device, one thread today), anything that
 would move the renderer and so the Inspector levers off the main thread, and any parallel float reduction inside the
 simulation, where thread scheduling could change summation order and break determinism. Cross-origin isolation also
@@ -610,14 +617,14 @@ ADR before WASM threads are assumed.
 
 ### 5.6 Compute work that fits this game (ours)
 
-| Job                                            | Shape                                 | Tier                                 |
-| ---------------------------------------------- | ------------------------------------- | ------------------------------------ |
-| Light clustering                               | 1D over clusters (three.js built-in)  | medium and up                        |
-| Particles (explosions, snow, debris)           | 1D, workgroup 64, indirect draw count | all (count scales)                   |
-| Terrain horizon shadow update                  | 2D, 8x8, dirty tiles only             | high and up                          |
-| Crater stamping into height and splat textures | 2D, 8x8, read-write or ping-pong      | all                                  |
-| Water simulation                               | 2D ping-pong                          | high and up                          |
-| Depth min/max pyramid for SDSM-style fitting   | 2D reduce                             | ultra, if cascades stop being static |
+| Job                                                                         | Shape                                 | Tier                                 |
+| --------------------------------------------------------------------------- | ------------------------------------- | ------------------------------------ |
+| Light clustering                                                            | 1D over clusters (three.js built-in)  | medium and up                        |
+| Particles (explosions, snow, debris)                                        | 1D, workgroup 64, indirect draw count | all (count scales)                   |
+| Terrain horizon shadow update                                               | 2D, 8x8, dirty tiles only             | high and up                          |
+| Crater stamping into height and splat textures (dropped: no craters, T-143) | 2D, 8x8, read-write or ping-pong      | all                                  |
+| Water simulation                                                            | 2D ping-pong                          | high and up                          |
+| Depth min/max pyramid for SDSM-style fitting                                | 2D reduce                             | ultra, if cascades stop being static |
 
 ## 6. Not verified in this pass
 

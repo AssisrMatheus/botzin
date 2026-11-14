@@ -18,7 +18,7 @@ _Last updated: 2026-11-14_
 
 | State   | Count |
 | ------- | ----- |
-| Open    | 61    |
+| Open    | 66    |
 | Blocked | 1     |
 | Done    | 254   |
 
@@ -112,6 +112,7 @@ _Last updated: 2026-11-14_
 - 2026-11-14: T-311 done: real-GPU screenshots are raw sRGB (Chrome's Wayland colour management off in the harness; profile guard), like the original's Xvfb frames. Map re-scores on the real GPU: world_3 17/5/0 (was 189 each); Classic rows 4 and 7 pass on both adapters (T-307's blue was the encoding). T-310's canvas tag rejected. Filed T-312 (refusal check window on the owner's display).
 - 2026-11-14: T-274 escalation: cause found (capture reused bone matrices outside a node frame), fixed in `match-engine.ts` (uncommitted); back to open with a narrowed oracle. Filed T-313 (labels), T-314 (allocation at real-GPU rates), T-315 (GPU memory errors), T-316 (capture history).
 - 2026-11-14: T-274 done (validator PASS, real GPU). T-303 attempt 1 FAIL (`drawAlways` steadies a counter; warm at boot instead). T-282 boxes 1, 2, 4 PASS; box 3 waits on T-303. Handoff: `handoff/2026-11-14-t223-reconcile-captures.md`.
+- 2026-11-14: Modern rendering revision (re-architect, docs only): the map never changes (T-143) and lighting rebakes per change event, not per match (owner). ADR 0027 (`three-mesh-bvh` bake-time tracing) and ADR 0028 (event-driven rebakes; supersedes ADR 0025 in part), both Proposed; new spec `modern-rendering/lighting-rebakes.md`; GI rewritten. Filed T-317 (ADR review) to T-321.
 - Post-MVP: T-214 (per-frame and per-tick allocation in the port's code; owner, 2026-11-11: heap may grow with the app, but nothing allocates per frame).
 
 ## Running

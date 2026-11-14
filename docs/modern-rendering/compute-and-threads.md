@@ -28,8 +28,9 @@ Three things follow for the port.
 2. **Compute cost does not shrink with render resolution.** A 160 x 90 x 64 fog volume costs the same at any render
    scale. That is the point of it (a march per screen pixel would not be affordable), and it is why
    [`dynamic-resolution.md`](dynamic-resolution.md) leaves compute out of its signal.
-3. **Work that changes rarely is done rarely.** Terrain-derived maps are recomputed when a crater lands, over the
-   tiles it touched, not every frame.
+3. **Work that changes rarely is done rarely.** The map never changes (T-143), so geometry-only results are baked
+   once at load; lighting-dependent results are rebaked only on a lighting change event, in chunks under a frame
+   budget ([`lighting-rebakes.md`](lighting-rebakes.md), ADR 0028), never every frame.
 
 ## WebGPU limits that shape the design
 
@@ -192,7 +193,7 @@ export const createPingPong = (size: number) => {
     },
     /** The map holding the latest result. */
     front: () => maps[front],
-    /** Runs one step and swaps. Called on a terrain change, not per frame. */
+    /** Runs one step and swaps. Called by a bake, not per frame. */
     run: (renderer: WebGPURenderer) => {
       renderer.compute(front === 0 ? forward : backward);
       front = 1 - front;
@@ -218,17 +219,19 @@ The 3D version of the same pattern is the fog volume: [`volumetrics.md`](volumet
 
 ## The compute jobs of the Modern preset
 
-| Job                                      | Shape and size                                       | Runs                                                   | Page                                               |
-| ---------------------------------------- | ---------------------------------------------------- | ------------------------------------------------------ | -------------------------------------------------- |
-| Clustered light cull                     | 1D over clusters (three.js built-in)                 | Every frame                                            | [`lighting-shadows.md`](lighting-shadows.md)       |
-| Fog volume: inject and light             | 3D, 4 x 4 x 4 groups, grid of the tier               | Every frame                                            | [`volumetrics.md`](volumetrics.md)                 |
-| Fog volume: integrate                    | 2D, 8 x 8 groups, loop over depth                    | Every frame                                            | [`volumetrics.md`](volumetrics.md)                 |
-| Terrain sky visibility                   | 2D, 8 x 8 groups, terrain grid                       | At load and on a crater, dirty tiles                   | [`global-illumination.md`](global-illumination.md) |
-| Terrain horizon shadow                   | 2D, 8 x 8 groups, terrain grid                       | At load, on a crater, on sun change                    | [`lighting-shadows.md`](lighting-shadows.md)       |
-| GPU particles (extra, presentation only) | 1D, 64                                               | Every frame                                            | T-126, ADR 0018 Decision 2.2                       |
-| Sky SH reduction (`sky: sh`)             | 2D, 8 x 8 groups, the sky cube's six faces (6 x 64²) | At load, after each cube update, on a sky-state change | [`time-of-day-weather.md`](time-of-day-weather.md) |
-| Rain simulation (weather maps)           | 1D, 64, the level's drop pool                        | Every frame on rain maps                               | [`time-of-day-weather.md`](time-of-day-weather.md) |
-| Flash map (storm maps)                   | 2D, 8 x 8 groups, 128² to 512²                       | Only on frames with a live flash                       | [`time-of-day-weather.md`](time-of-day-weather.md) |
+| Job                                      | Shape and size                                       | Runs                                             | Page                                               |
+| ---------------------------------------- | ---------------------------------------------------- | ------------------------------------------------ | -------------------------------------------------- |
+| Clustered light cull                     | 1D over clusters (three.js built-in)                 | Every frame                                      | [`lighting-shadows.md`](lighting-shadows.md)       |
+| Fog volume: inject and light             | 3D, 4 x 4 x 4 groups, grid of the tier               | Every frame                                      | [`volumetrics.md`](volumetrics.md)                 |
+| Fog volume: integrate                    | 2D, 8 x 8 groups, loop over depth                    | Every frame                                      | [`volumetrics.md`](volumetrics.md)                 |
+| Terrain sky visibility (BVH rays)        | 2D, 8 x 8 groups, terrain grid, 64x64 tiles          | At load only (geometry-only)                     | [`global-illumination.md`](global-illumination.md) |
+| Static sun shadow (BVH any-hit rays)     | 2D, 8 x 8 groups, terrain grid, 64x64 tiles          | At load; on a lighting change with the `Sun` bit | [`lighting-shadows.md`](lighting-shadows.md)       |
+| Probe GI bake (BVH rays, per bounce)     | 1D, 64, probe blocks of 256                          | At load; on a lighting change (entry 13)         | [`global-illumination.md`](global-illumination.md) |
+| Rebake blend                             | 1D or 2D, per blended resource                       | Only during a blend                              | [`lighting-rebakes.md`](lighting-rebakes.md)       |
+| GPU particles (extra, presentation only) | 1D, 64                                               | Every frame                                      | T-126, ADR 0018 Decision 2.2                       |
+| Sky SH reduction (`sky: sh`)             | 2D, 8 x 8 groups, the sky cube's six faces (6 x 64²) | At load; on a lighting change (entry 8)          | [`time-of-day-weather.md`](time-of-day-weather.md) |
+| Rain simulation (weather maps)           | 1D, 64, the level's drop pool                        | Every frame on rain maps                         | [`time-of-day-weather.md`](time-of-day-weather.md) |
+| Flash map (storm maps)                   | 2D, 8 x 8 groups, 128² to 512²                       | Only on frames with a live flash                 | [`time-of-day-weather.md`](time-of-day-weather.md) |
 
 ## CPU threads
 
@@ -240,7 +243,7 @@ that owns the device, not sharing the device.
 | -------------------------------------------- | ---------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Texture transcoding (KTX2)                   | Worker pool                                          | Already so: `KTX2Loader` transcodes in workers (`three-ktx2`, ADR 0016)                                                                                                                                                                                     |
 | Asset parsing and geometry building          | Worker, result transferred as `ArrayBuffer`          | Allowed. Transfer, never copy                                                                                                                                                                                                                               |
-| Terrain re-meshing after a crater            | Worker                                               | Allowed. Input is a copy of the changed height tiles; output is vertex buffers                                                                                                                                                                              |
+| BVH build (`three-mesh-bvh`)                 | Worker (`GenerateMeshBVHWorker`)                     | At load only, one tree per geometry, on bake-only copies (ADR 0027). The map never changes, so nothing is re-meshed or rebuilt in a match                                                                                                                   |
 | The simulation (WebAssembly)                 | Its own worker                                       | Decided by the simulation's ADRs, not here. This page only notes what it would need: a shared or transferred frame buffer (ADR 0024) and no rendering code (INV-PLATFORM-003)                                                                               |
 | Parallel work **inside** the simulation      | Nowhere, by default                                  | Thread scheduling must never change a result. Parallel float reduction can change summation order, which breaks determinism (INV-NETWORKING rollback). Any use needs its own ADR                                                                            |
 | The renderer itself, on an `OffscreenCanvas` | A worker is possible in WebGPU (`mdn-offscreen-ctx`) | **Not for this port now.** The three.js Inspector cannot run in a worker (`three-issue-33251`), and the levers are built on it (ADR 0019). It would also move every DOM read (canvas size, input) across a thread boundary. Revisit only with a measurement |

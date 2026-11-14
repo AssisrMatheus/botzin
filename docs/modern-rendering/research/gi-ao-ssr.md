@@ -2,6 +2,13 @@
 
 > **Status:** Built (research notes, 2026-11-09/10). Evidence paths under `work/` are local, git-ignored exports; see [`index.md`](index.md) for how to regenerate them.
 
+> **Correction (2026-11-14).** Botzin's map never changes: no explosion deforms terrain, leaves a crater or changes a
+> static (T-143, [`../../research/terrain-damage.md`](../../research/terrain-damage.md); owner, 2026-11-14). Lighting
+> changes only by discrete events, each followed by a debounced rebake (ADR 0028). Statements below that assume
+> craters, destructible terrain or dirty-tile updates are kept as the research record but no longer hold; the spec
+> pages ([`../global-illumination.md`](../global-illumination.md), [`../lighting-rebakes.md`](../lighting-rebakes.md))
+> are current.
+
 Date: 2026-11-09. Scope: three.js r186 (`0.186.1`, tag published 2026-09-24) `WebGPURenderer` + TSL, WebGPU only.
 Docs-only planning input; nothing here is implemented. Body claims cite a `Key` from the register in section 0.
 "Proposal" marks my own recommendation (derived from the cited numbers, not a source claim). `UNVERIFIED` marks
@@ -148,7 +155,7 @@ Why this shape:
 - The sky is the main indirect light in a small outdoor map, so occluding the ambient term correctly is worth more
   than a bounce. The bitmask authors say the same about directional ambient occlusion: "Much cheaper to compute than
   a GI bounce, yet it accounts for most of the 'Wow' effect" (`therrien-2023-slides`).
-- Destructible terrain rules out anything that needs a rebuild of a scene-wide structure per change: three.js's own
+- (Premise withdrawn 2026-11-14: the terrain is not destructible, T-143.) Destructible terrain rules out anything that needs a rebuild of a scene-wide structure per change: three.js's own
   VXGI needs re-voxelization that is "too expensive for per-frame animation" (`three-vxgi-r186`), and Lumen's
   machinery (mesh SDFs, global SDF clipmaps, a 4096x4096 surface cache) costs 2.8-11.3 ms on a PS5 at 1080p internal
   resolution (`wright-2022-lumen`). A heightfield, however, is the one representation whose sky visibility can be
@@ -311,7 +318,7 @@ leaking. No AO estimation"; VXGI has "Best overall lighting quality" but "Works 
   directions, sweep the grid along that direction keeping a small stack of horizon candidates (the upper convex hull
   of heights seen so far); each texel reads its horizon elevation in O(1) amortised; convert the horizon to visible
   sky fraction and accumulate. Cost is linear in texels x directions; each height is read once per direction.
-- Incremental update: a crater changes heights in a disc of radius r; only texels within the occlusion range of
+- Incremental update (moot: no craters, T-143): a crater changes heights in a disc of radius r; only texels within the occlusion range of
   that disc can change, so re-sweep a padded rectangle. Clamp the horizon search distance to bound the dirty region
   (design decision to test).
 - Props: stamp a precomputed blob per static prop into the same texture, or leave props to screen-space AO.
@@ -349,17 +356,17 @@ leaking. No AO estimation"; VXGI has "Best overall lighting quality" but "Works 
 
 | Tier   | Ambient / GI stack                                                                                                                                           | Per-frame cost driver                                                                             |
 | ------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------- |
-| low    | SH or hemisphere sky ambient x heightfield sky visibility (one texture read)                                                                                 | none (sweep runs at load and on craters)                                                          |
+| low    | SH or hemisphere sky ambient x heightfield sky visibility (one texture read)                                                                                 | none (sweep runs at load; no craters, T-143)                                                      |
 | medium | low + prop stamps + `ssao()`                                                                                                                                 | SSAO half-res                                                                                     |
 | high   | medium, with `ssgi()` 1x12 + TRAA taking over AO and adding the near-field bounce                                                                            | SSGI full-res in r186, half-res after an upgrade                                                  |
 | ultra  | high with `ssgi()` 2x8, plus a coarse `LightProbeGrid` (e.g. one probe per few metres, 2-3 layers high) for the off-screen sun bounce, rebaked incrementally | SSGI + probe sampling (1.2-3.1 ms in three.js demos) + a few probe captures per frame while dirty |
 
 Argument:
 
-1. **Low/medium get the largest visual term for no per-frame cost.** Sky visibility is static between craters and
+1. **Low/medium get the largest visual term for no per-frame cost.** Sky visibility is static (no craters, T-143) and
    linear to recompute (`timonen-2010-heightfield`); screen-space AO then only has to add contact detail, where a
    half-res disk sampler is enough (`three-pr-33921`).
-2. **SSGI is the cheapest bounce that survives destruction**, because it has no persistent scene structure
+2. **SSGI is the cheapest bounce that survives destruction** (moot: no destruction, T-143), because it has no persistent scene structure
    (`three-pr-34402`). Its known failure (off-screen light) matters less outdoors where the missing term is mostly
    sky, which the heightfield term already supplies. It replaces `ao()` rather than stacking with it, since it
    outputs AO from the same samples.

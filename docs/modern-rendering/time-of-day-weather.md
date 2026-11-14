@@ -37,6 +37,16 @@ Then, on this page's second draft:
 10. "yes, flashes inside clouds for thunder as realism": storm maps also get in-cloud flashes between the original's
     strikes.
 
+Then, on 2026-11-14 (revising answers 1 and 2; [`lighting-rebakes.md`](lighting-rebakes.md), ADR 0028):
+
+11. "the per match bake is actally a per-change bake. In a match, things might still change, like, the sun position
+    could change. BUT, it wont be per frame or on real time, but maybe, for gameplay purposes, an event might teleport
+    the sun to make a map darker, or add a moon, etc. (...) its an event that might happen, which triggers those
+    rebuilds on a debouncer(similar to if the dev are modifying levers/controls)". **The sun and the other lighting
+    inputs change only through discrete events, any number per match, never on a clock**; each change runs a
+    debounced, amortised rebake that blends in. Still no clock and no real-time motion.
+12. The map never changes: no craters, no static changes (T-143).
+
 The research and its sources are [`research/time-of-day-weather.md`](research/time-of-day-weather.md); source keys in
 backticks (`patry-2021`) are rows of its register. The TypeScript reference functions were run under Bun in
 `work/time-of-day/check.ts` (not in the app); every TSL sketch is a **reference sketch, not run**. Every number marked
@@ -50,10 +60,12 @@ backticks (`patry-2021`) are rows of its register. The TypeScript reference func
 object, `LightningStorm`, on swamp and deadcolony, with four thunder sounds (`tge-lightning`, `botzin-missions`),
 which T-203 reproduces for Classic. Classic keeps all of it exactly.
 
-**What stays true from the other pages.** They all bake on "the sun does not move during a match", and it still does
-not. What changes is **where the sun comes from**: the simulation's sky state (D1), which today always holds the mission's
-`Sun`; and **where the light's colours come from**: the sky model at load, not the mission's `Sun.color` and
-`Sun.ambient`. Every sun-dependent bake still runs once, at match load, for that match's sun.
+**What stays true from the other pages, and what changed on 2026-11-14.** The sun never moves on a clock. It does
+change, by event (answer 11): each sun-dependent bake runs at load and again after each lighting change event, through
+one debounced scheduler ([`lighting-rebakes.md`](lighting-rebakes.md)). Where older wording on a page says "once per
+match" or "at load", read "at load and on each lighting change". **Where the sun comes from:** the simulation's sky
+state (D1), which today holds the mission's `Sun` unless `SetSky` (or, later, a gameplay event) changes it.
+**Where the light's colours come from:** the sky model, not the mission's `Sun.color` and `Sun.ambient` directly.
 
 **What is new.** A physically based sky that matches the original at the mission's sun and stays correct when a
 developer's lever (or a later authored look) moves the sun to dawn, dusk or night; sun colours that change with
@@ -69,19 +81,19 @@ histories, through one 2D "flash map" and the existing light buffer.
 
 Each is a **proposal** unless marked as the owner's or ADR 0025's.
 
-| #   | Decision                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
-| --- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| D1  | **The sky state is simulation state** (owner): an optional `sky` field of the match setup (sun azimuth and elevation, cloud coverage, wetness), copied into `MatchState`, hashed by the desync check, written to the frame for the renderer, never read by game logic. Absent, the default, means the mission's own sun and the map's own weather, as in Classic (section 1.1)                                                                                                          |
-| D2  | **Everything sun-dependent bakes once at match load** for that sun: the sky tables and cube, the sky SH, the cloud map's sun optical depth, the cloud shadow map, the terrain horizon shadow, the GI's sky and sun terms. A developer lever (Inspector or console, owner) re-runs every one of them once per change, from one registry, into the same resources, with one swap (section 3.3). Never driven by time                                                                      |
-| D3  | **The sky is `@pmndrs/sky` 0.6.0**, baked at load at a fixed view height, aerial perspective off, its PMREM an unused but unavoidable load-time pass; a custom TSL Hillaire 2020 sky is the fallback ([ADR 0025](../adr/0025-modern-sky.md), accepted with conditions R1 to R9)                                                                                                                                                                                                         |
-| D4  | **Colours are anchored to the original** (orchestrator, from the owner's "follow original map's look"): at the mission's sun the ground's sun colour and ambient are the mission's `Sun.color` and `Sun.ambient`, as Classic; the atmosphere supplies only relative variation (with altitude, with a lever-moved sun, between zenith and horizon)                                                                                                                                       |
-| D5  | **Night uses the same one `DirectionalLight`** (ADR 0015 Decision 5) placed at the moon when the sun is below -6 degrees, with the sky library's stars and a readable night fill. No map's original sun is at night; this serves the levers and later looks                                                                                                                                                                                                                             |
-| D6  | **Exposure is set on the CPU once per match** from the ground's sun and sky illuminance, compressed so night reads darker than day; flashes are excluded                                                                                                                                                                                                                                                                                                                                |
-| D7  | **Gameplay wind** drives clouds, rain slant and, on Ultra, the wave direction, through the cloud page's existing `easeWind` (owner: "with gameplay wind")                                                                                                                                                                                                                                                                                                                               |
-| D8  | **Weather is each map's own** (owner). Modern draws the map's rain and lightning with modern techniques; cloud coverage and overcast come from the map's cloud description; maps without weather have none                                                                                                                                                                                                                                                                              |
-| D9  | **Modern lightning follows T-203's strikes**: the same times, places and bolts, from the simulation's seed and clock (or from the simulation, if strikes affect the game). Modern adds the flash map in the clouds, the flash on the ground through the light buffer (Medium up) or an ambient lift (Low), and a modern bolt. Storm maps also get **in-cloud flashes between strikes** (owner), local glows scheduled from the same seed and clock (4.5). No `PointLight` is ever added |
-| D10 | **"Reduce flashing" is an accessibility option, off by default** (owner). The WCAG 2.3.1 cap (`wcag-231`) applies only when it is on, so the default look follows the original's strikes; the default schedule still keeps every one-second window at three flashes or fewer (4.5)                                                                                                                                                                                                      |
-| D11 | **The sky levers are simulation debug commands** (`SetSky`), so the drawn sky always equals the hashed state; like every sim debug command they work in a local debug match only and are read-only against a peer (INV-LEVERS-001, `docs/architecture/levers.md`, "Simulation debug commands")                                                                                                                                                                                          |
+| #   | Decision                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
+| --- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| D1  | **The sky state is simulation state** (owner): an optional `sky` field of the match setup (sun azimuth and elevation, cloud coverage, wetness), copied into `MatchState`, hashed by the desync check, written to the frame for the renderer, never read by game logic. Absent, the default, means the mission's own sun and the map's own weather, as in Classic (section 1.1)                                                                                                                                                |
+| D2  | **Everything sun-dependent bakes at load and again after each lighting change event** (owner answer 11; ADR 0028): the sky tables and cube, the sky SH, the cloud map's sun optical depth, the cloud shadow map, the static sun shadow, probe GI. One scheduler takes the events (the sky block's revision, `rebake` levers, settings), debounces them, runs the dependent entries in chunks under a frame budget into target copies, and blends them in ([`lighting-rebakes.md`](lighting-rebakes.md)). Never driven by time |
+| D3  | **The sky is `@pmndrs/sky` 0.6.0**, baked at load at a fixed view height, aerial perspective off, its PMREM an unused but unavoidable load-time pass; a custom TSL Hillaire 2020 sky is the fallback ([ADR 0025](../adr/0025-modern-sky.md), accepted with conditions R1 to R9)                                                                                                                                                                                                                                               |
+| D4  | **Colours are anchored to the original** (orchestrator, from the owner's "follow original map's look"): at the mission's sun the ground's sun colour and ambient are the mission's `Sun.color` and `Sun.ambient`, as Classic; the atmosphere supplies only relative variation (with altitude, with a lever-moved sun, between zenith and horizon)                                                                                                                                                                             |
+| D5  | **Night uses the same one `DirectionalLight`** (ADR 0015 Decision 5) placed at the moon when the sun is below -6 degrees, with the sky library's stars and a readable night fill. No map's original sun is at night; this serves the levers and later looks                                                                                                                                                                                                                                                                   |
+| D6  | **Exposure is set on the CPU at load and on each lighting change** from the ground's sun and sky illuminance, compressed so night reads darker than day; flashes are excluded                                                                                                                                                                                                                                                                                                                                                 |
+| D7  | **Gameplay wind** drives clouds, rain slant and, on Ultra, the wave direction, through the cloud page's existing `easeWind` (owner: "with gameplay wind")                                                                                                                                                                                                                                                                                                                                                                     |
+| D8  | **Weather is each map's own** (owner). Modern draws the map's rain and lightning with modern techniques; cloud coverage and overcast come from the map's cloud description; maps without weather have none                                                                                                                                                                                                                                                                                                                    |
+| D9  | **Modern lightning follows T-203's strikes**: the same times, places and bolts, from the simulation's seed and clock (or from the simulation, if strikes affect the game). Modern adds the flash map in the clouds, the flash on the ground through the light buffer (Medium up) or an ambient lift (Low), and a modern bolt. Storm maps also get **in-cloud flashes between strikes** (owner), local glows scheduled from the same seed and clock (4.5). No `PointLight` is ever added                                       |
+| D10 | **"Reduce flashing" is an accessibility option, off by default** (owner). The WCAG 2.3.1 cap (`wcag-231`) applies only when it is on, so the default look follows the original's strikes; the default schedule still keeps every one-second window at three flashes or fewer (4.5)                                                                                                                                                                                                                                            |
+| D11 | **The sky levers are simulation debug commands** (`SetSky`), so the drawn sky always equals the hashed state; like every sim debug command they work in a local debug match only and are read-only against a peer (INV-LEVERS-001, `docs/architecture/levers.md`, "Simulation debug commands")                                                                                                                                                                                                                                |
 
 ## Conventions
 
@@ -93,16 +105,16 @@ The module loads behind `DEBUG_BUILD` until the settings screen ships it; Classi
 
 ### Files a code task creates
 
-| File                                                   | Holds                                                                                                       |
-| ------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------- |
-| `apps/game/src/renderer/features/sky-time-params.ts`   | The `sky` and `weather` lever groups (they send `SetSky`), exposure key, night fill                         |
-| `apps/game/src/renderer/features/sky-time-math.ts`     | Sky state to sun, anchored colours, transmittance (the port's copy), exposure (pure, tested under Bun)      |
-| `apps/game/src/renderer/features/sky-time.ts`          | The sky (ADR 0025), the light, the sky cube and its SH, the `SKY_DEPENDENTS` registry and its re-bake (3.3) |
-| `apps/game/src/renderer/features/weather-params.ts`    | The `weather` lever group (pure data)                                                                       |
-| `apps/game/src/renderer/features/weather-math.ts`      | Flash envelope from a strike, the WCAG cap (pure)                                                           |
-| `apps/game/src/renderer/features/weather-rain.ts`      | Rain compute, streak draw, splashes, ripple stamps, the Low composite                                       |
-| `apps/game/src/renderer/features/weather-lightning.ts` | Flash map compute, the modern bolt, light-buffer and ambient hooks                                          |
-| `apps/game/src/renderer/features/*.test.ts`            | Bun tests beside each                                                                                       |
+| File                                                   | Holds                                                                                                  |
+| ------------------------------------------------------ | ------------------------------------------------------------------------------------------------------ |
+| `apps/game/src/renderer/features/sky-time-params.ts`   | The `sky` and `weather` lever groups (they send `SetSky`), exposure key, night fill                    |
+| `apps/game/src/renderer/features/sky-time-math.ts`     | Sky state to sun, anchored colours, transmittance (the port's copy), exposure (pure, tested under Bun) |
+| `apps/game/src/renderer/features/sky-time.ts`          | The sky (ADR 0025), the light, the sky cube and its SH, the sky entries of `LIGHTING_DEPENDENTS` (3.3) |
+| `apps/game/src/renderer/features/weather-params.ts`    | The `weather` lever group (pure data)                                                                  |
+| `apps/game/src/renderer/features/weather-math.ts`      | Flash envelope from a strike, the WCAG cap (pure)                                                      |
+| `apps/game/src/renderer/features/weather-rain.ts`      | Rain compute, streak draw, splashes, ripple stamps, the Low composite                                  |
+| `apps/game/src/renderer/features/weather-lightning.ts` | Flash map compute, the modern bolt, light-buffer and ambient hooks                                     |
+| `apps/game/src/renderer/features/*.test.ts`            | Bun tests beside each                                                                                  |
 
 ## 1. Time of day
 
@@ -203,7 +215,7 @@ replace `missionSunColour`.
 **The function is the port's own (ADR 0025 R1).** `transmittanceToSun` is not exported by `@pmndrs/sky` 0.6.0, so
 the port copies it (MIT; `core/sunTransmittance.ts:32-83` at `v0.6.0`, 40 steps, offset 0.3) into
 `sky-time-math.ts`, fed from the library's atmosphere parameters, with a parity test against the table below and the
-library's values. It runs at load and on a sky lever change, at three heights: the ground (the `DirectionalLight`'s
+library's values. It runs at load and on a lighting change, at three heights: the ground (the `DirectionalLight`'s
 colour), the cloud base and the cloud top (cloud uniforms). The raw transmittance:
 
 | Sun elevation (deg) | Ground RGB        | 1.5 km base RGB   | 2.1 km top RGB    |
@@ -283,11 +295,11 @@ and keeps the custom sky as the fallback). Configured for this game, as the revi
   `{ background: false, environment: false }` and the library cube at 16 per face; or the library's cube as
   `scene.background` (one cube tap per pixel).
 - **The PMREM is unused but runs (R2).** The library always builds its PMREM and runs it after each of its cube bakes
-  (about 1.1 ms on r186's atlas, `pmndrs-sky-pmrem`): a load-time pass, and again on a sky lever change, never per
+  (about 1.1 ms on r186's atlas, `pmndrs-sky-pmrem`): a load-time pass, and again on a lighting change, never per
   frame. The port does not read it.
 - **Bakes:** `setSunDirection` from the sky state (its azimuth is a compass bearing from the library's `north` unless
   `raw` is set: a unit test checks the sky's sun against the lighting seam's sun, R8), then
-  `Sky.update( fixedHeightCamera, SHARED_OPTS )` at load and on a sky lever change only (R6: a shared options object,
+  `Sky.update( fixedHeightCamera, SHARED_OPTS )` at load and on a lighting change only (R6: a shared options object,
   since omitting it allocates one per call). The first bake renders all three tables (transmittance 256x64,
   multi-scattering 32x32, sky-view 192x108; `pmndrs-sky-luts`), the cube and the PMREM.
 - **The view height is held fixed** at the map's mean terrain height through that stand-in camera: the library
@@ -299,7 +311,8 @@ and keeps the custom sky as the fallback). Configured for this game, as the revi
 - **The port's sky cube** (64 to 128 per face, `reflections.md`) is rendered by the port at load from the sky plus the
   clouds (`clouds.md` section 9), then kept current for the wind as that section says. Its nine SH coefficients come
   from a 2D compute reduction over the six faces (6 x 64² texels, `sky: sh`), written to a storage buffer the ambient
-  reads: no readback. It runs at load and after each cube update.
+  reads: no readback. It runs at load and on each lighting change (entry 8 of
+  [`lighting-rebakes.md`](lighting-rebakes.md)); a wind-driven face update does not re-run it.
 - **The sky dome's own colours** are look values tuned toward the map's original painted skybox (D4).
 - Install exactly (`-E`), ship the MIT notice, and keep one `Sky` across restarts or pass the leak check (R9).
 
@@ -316,12 +329,12 @@ sky term at the horizon = the sky's own colour at the horizon (a look value tune
 ```
 
 At the mission's sun both ratios are 1, so the fog is exactly its tuned look. Both are `live` parameters already: a
-uniform write at load and on a sky lever change, no rebuild.
+uniform write at load and on a lighting change, no rebuild.
 
 ### 1.6 Exposure per time of day
 
 The reference sets exposure on the CPU (`port-tone`, `reference-frame.md`, "Tone and grade"); Tsushima's exposure is
-illuminance-based (`patry-2021`). At load and on a sky lever change:
+illuminance-based (`patry-2021`). At load and on a lighting change:
 
 ```text
 E        = luminance( sunColour( 0, mu ) ) x max( mu, 0 ) + luminance( ambient( up ) ) + moon and night fill
@@ -337,7 +350,7 @@ looks, after ADR B.
 ## 2. Clouds and sky follow the time of day
 
 Owner (2026-11-10): "if it's sunrise, clouds receive pink-ish light underneath and gradient to blue hue at the top".
-Four changes to `clouds.md`, each per level, all computed once per match.
+Four changes to `clouds.md`, each per level, all computed at load and on each lighting change.
 
 ### 2.1 Sun colour at the cloud's altitude
 
@@ -420,40 +433,41 @@ times that of cloud tops (`f` above 0.8), and the tops' R/B is lower than the sa
 60 degrees). On Low, where `f_low` stands in, the same comparison holds on `f_low`'s bins, and the base R/B at dawn is
 at least 2 times its noon value.
 
-## 3. The bakes, per match
+## 3. The bakes, per lighting change
 
 ### 3.1 What each sun-dependent bake does now
 
-The sun is fixed for the match (D1), so every bake on the other pages keeps its "once at load" design; only its input
-comes from the simulation's sky state (the mission's `Sun` by default), and its colours stay anchored to the mission's constants (D4).
+Every bake on the other pages runs at load and again on each lighting change event (D2,
+[`lighting-rebakes.md`](lighting-rebakes.md)); its input comes from the simulation's sky state (the mission's `Sun` by
+default), and its colours stay anchored to the mission's constants (D4).
 
-| Bake (page)                                             | Input before                          | Input now                                                                                                  | When                                       |
-| ------------------------------------------------------- | ------------------------------------- | ---------------------------------------------------------------------------------------------------------- | ------------------------------------------ |
-| Terrain horizon shadow (`lighting-shadows.md` 2)        | Mission `Sun` direction               | The sky state's sun direction                                                                              | At load; on a crater, dirty tiles          |
-| Cascaded shadows (`lighting-shadows.md` 1)              | Mission `Sun` direction               | The sky state's sun (or moon) direction                                                                    | Every frame, as specified                  |
-| Cached far cascade (`lighting-shadows.md` 1, "Caching") | Fixed sun                             | Fixed for the match                                                                                        | As specified                               |
-| Volumetric shadow map (`volumetrics.md`)                | Mission `Sun` direction               | The sky state's sun direction                                                                              | As specified                               |
-| Sun light colour (`lighting-shadows.md`)                | Mission `Sun.color`                   | Anchored: `Sun.color` at the mission's sun, `x T( 0, mu ) / T( 0, mu0 )` otherwise (1.3), or the moonlight | At load                                    |
-| Sky ambient (`global-illumination.md` 1)                | Skybox projected to SH, `Sun.ambient` | `Sun.ambient` level, the sky cube's SH shape (1.4, 2.3)                                                    | At load                                    |
-| Terrain sky visibility (`global-illumination.md` 2)     | Height grid                           | Unchanged: it does not depend on the sun                                                                   | At load; on a crater                       |
-| Probe GI (`global-illumination.md` 3)                   | Mission sun, skybox misses            | The sky state's sun, anchored colour; misses read the new sky cube                                         | Every frame, as specified                  |
-| Sky cube (`reflections.md`, `clouds.md` 9)              | The Classic skybox                    | The Modern sky plus clouds                                                                                 | At load; faces for the wind as `clouds.md` |
-| Cloud map B, cloud shadow map (`clouds.md` 3, 8)        | Mission `Sun`                         | The sky state's sun                                                                                        | At load                                    |
-| Fog colours (`fog.md`)                                  | Look colours                          | Tuned at the mission's sun, times the sky's ratio for a moved sun (1.5)                                    | At load                                    |
+| Bake (page)                                             | Input before                          | Input now                                                                                                  | When                                                    |
+| ------------------------------------------------------- | ------------------------------------- | ---------------------------------------------------------------------------------------------------------- | ------------------------------------------------------- |
+| Static sun shadow (`lighting-shadows.md` 2)             | Mission `Sun` direction               | The sky state's sun direction                                                                              | At load; on a change with the `Sun` bit                 |
+| Cascaded shadows (`lighting-shadows.md` 1)              | Mission `Sun` direction               | The sky state's sun (or moon) direction                                                                    | Every frame, as specified                               |
+| Cached far cascade (`lighting-shadows.md` 1, "Caching") | Fixed sun                             | Fixed for the match                                                                                        | As specified                                            |
+| Volumetric shadow map (`volumetrics.md`)                | Mission `Sun` direction               | The sky state's sun direction                                                                              | As specified                                            |
+| Sun light colour (`lighting-shadows.md`)                | Mission `Sun.color`                   | Anchored: `Sun.color` at the mission's sun, `x T( 0, mu ) / T( 0, mu0 )` otherwise (1.3), or the moonlight | At load                                                 |
+| Sky ambient (`global-illumination.md` 1)                | Skybox projected to SH, `Sun.ambient` | `Sun.ambient` level, the sky cube's SH shape (1.4, 2.3)                                                    | At load                                                 |
+| Terrain sky visibility (`global-illumination.md` 2)     | Height grid                           | Static geometry (BVH); not the sun                                                                         | At load only (geometry-only)                            |
+| Probe GI (`global-illumination.md` 3)                   | Mission sun, skybox misses            | The sky state's sun, anchored colour; misses read the new sky cube                                         | At load; on each lighting change (baked, not per frame) |
+| Sky cube (`reflections.md`, `clouds.md` 9)              | The Classic skybox                    | The Modern sky plus clouds                                                                                 | At load; faces for the wind as `clouds.md`              |
+| Cloud map B, cloud shadow map (`clouds.md` 3, 8)        | Mission `Sun`                         | The sky state's sun                                                                                        | At load                                                 |
+| Fog colours (`fog.md`)                                  | Look colours                          | Tuned at the mission's sun, times the sky's ratio for a moved sun (1.5)                                    | At load                                                 |
 
 ### 3.2 Load-time cost
 
 All **estimates** from texel and tap counts, host GPU (`frame.md`, "GPU budget"); measured by the first task, which
 records them in the load profile.
 
-| Bake                                                     | Work                                                                                                   | Estimate     |
-| -------------------------------------------------------- | ------------------------------------------------------------------------------------------------------ | ------------ |
-| Sky tables, the library's cube and its PMREM (R2)        | Tables 0.2 ms, cube 0.3 ms, PMREM about 1.1 ms on an M5 Pro (`pmndrs-sky-roadmap`, `pmndrs-sky-pmrem`) | under 2 ms   |
-| Port's sky cube (6 faces of 128) and SH reduction        | 6 small renders, 98k texels reduced                                                                    | under 0.5 ms |
-| Terrain horizon shadow (512², up to 200 steps)           | 52M height reads                                                                                       | about 0.5 ms |
-| Cloud map B (1024², 32 steps)                            | 33M taps                                                                                               | about 0.3 ms |
-| Cloud shadow map (512², 32 steps through the 3D density) | 8M 3D taps                                                                                             | about 0.1 ms |
-| Sun colours, exposure (CPU)                              | 3 marches of 40 steps                                                                                  | negligible   |
+| Bake                                                     | Work                                                                                                   | Estimate               |
+| -------------------------------------------------------- | ------------------------------------------------------------------------------------------------------ | ---------------------- |
+| Sky tables, the library's cube and its PMREM (R2)        | Tables 0.2 ms, cube 0.3 ms, PMREM about 1.1 ms on an M5 Pro (`pmndrs-sky-roadmap`, `pmndrs-sky-pmrem`) | under 2 ms             |
+| Port's sky cube (6 faces of 128) and SH reduction        | 6 small renders, 98k texels reduced                                                                    | under 0.5 ms           |
+| Static sun shadow (512², 8 rays to the sun disc)         | 2.1M BVH any-hit rays                                                                                  | to be measured (T-320) |
+| Cloud map B (1024², 32 steps)                            | 33M taps                                                                                               | about 0.3 ms           |
+| Cloud shadow map (512², 32 steps through the 3D density) | 8M 3D taps                                                                                             | about 0.1 ms           |
+| Sun colours, exposure (CPU)                              | 3 marches of 40 steps                                                                                  | negligible             |
 
 A few milliseconds of GPU at load, behind the loading screen, with the compute pipelines compiled by
 `compileComputeAsync` before the first dispatch (as `clouds.md` section 3).
@@ -477,73 +491,24 @@ await window.botzin.levers.setMany({ 'sky.azimuth': 95, 'sky.elevation': 2 });
 await window.botzin.levers.set('weather.coverage', 0.8);
 ```
 
-Nothing moves over time: there is no clock and no per-frame motion. A value changes only when a developer sets it,
-and each change re-runs its dependents **once**.
+Nothing moves over time: there is no clock and no per-frame motion. A value changes only when a developer sets it
+or (owner answer 11) a gameplay event changes the sky state, and each change re-runs its dependents once.
 
-**One registry of dependents.** The code mirrors this table as one registry (`SKY_DEPENDENTS` in `sky-time.ts`): each
-entry names its input, its stage and its owner module, and a change of an input runs every entry that reads it, in the
-table's order. A test checks that every sun-dependent resource created by a Modern feature is registered (the feature
-contract lists them), so none is left stale.
+**The scheduler, the dependency table, the debounce, the frame budget, the blend and the memory** moved to
+[`lighting-rebakes.md`](lighting-rebakes.md) (ADR 0028). In short:
 
-| Order | Entry                                                            | Reads             | Re-run                                                                                  | Owner                 |
-| ----- | ---------------------------------------------------------------- | ----------------- | --------------------------------------------------------------------------------------- | --------------------- |
-| 1     | Sun and light: direction, moon hand-over (1.2)                   | sun               | CPU: the `DirectionalLight` to the sun or, below -6 degrees, the moon                   | `sky-time.ts`         |
-| 2     | Sun colour per altitude, anchored: ground, cloud base, top (1.3) | sun               | CPU: the port's copy of `transmittanceToSun`, three heights                             | `sky-time.ts`         |
-| 3     | Sky tables, the library's cube and its unused PMREM (R2)         | sun               | `setSunDirection`, then `Sky.update( fixedHeightCamera, SHARED_OPTS )` (1.4)            | `sky-time.ts`         |
-| 4     | Cloud map: R, G, A (density, thickness, ambient)                 | coverage          | `clouds: bake shape` (`clouds.md` 3)                                                    | clouds                |
-| 5     | Cloud map: B (sun optical depth)                                 | sun, coverage     | `clouds: bake sun` (`clouds.md` 3, 2.2 here)                                            | clouds                |
-| 6     | Cloud shadow map (High, Ultra)                                   | sun, coverage     | The ground-space march (`clouds.md` 8)                                                  | clouds                |
-| 7     | Sky cube (six faces, sky plus clouds)                            | sun, coverage     | Six face renders (`clouds.md` 9)                                                        | `sky-time.ts`         |
-| 8     | Sky SH and the anchored ambient `up`, `side`, `down` (2.3)       | sun, coverage     | `sky: sh` reduction (1.4), then the ambient uniforms with the mission's `k`             | `sky-time.ts`         |
-| 9     | Fog colours (1.5) and the water glint colour                     | sun, coverage     | Uniform writes                                                                          | fog, water            |
-| 10    | Exposure (1.6)                                                   | sun, coverage     | CPU, uniform write                                                                      | `sky-time.ts`         |
-| 11    | Terrain horizon shadow (`lighting-shadows.md` 2)                 | sun               | Whole-map compute                                                                       | lighting              |
-| 12    | Cached far cascade, volumetric shadow map                        | sun               | Marked stale; re-rendered on the next frame (`lighting-shadows.md` 1, `volumetrics.md`) | lighting, volumetrics |
-| 13    | Probe GI (High, Ultra)                                           | sun, coverage     | Probe history reset and a settle run (below)                                            | GI                    |
-| 14    | Wetness, puddle mask (rain maps)                                 | wetness           | Uniform write; puddle mask unchanged (it depends on the terrain only)                   | weather               |
-| 15    | Fog densities (rain and storm maps)                              | coverage, wetness | Uniform write                                                                           | fog                   |
+- `SKY_DEPENDENTS` is now `LIGHTING_DEPENDENTS`, which adds the static sun shadow, the cached static shadow maps,
+  probe GI and the static light list to this page's entries.
+- An Inspector drag or a burst of events is debounced (`rebake.debounceMs`, `rebake.maxWaitMs`), replacing this
+  section's earlier coalescing rule.
+- Every rebake runs in chunks under `rebake.frameBudgetMs` into target copies while the old result stays on screen,
+  then crossfades over `rebake.blendMs`. This replaces both the earlier one-frame mode and the `sky.sliced` mode with
+  its single swap.
+- The target and previous copies exist in every build, because gameplay events can happen in production.
+- Probe GI is a bake with fixed ray sets, so it needs no history reset and no settle: a rebake equals a fresh load.
 
-Cascaded shadows need no entry: they render every frame from the light's direction (entry 1).
-
-**No reallocation.** Every entry writes into the textures and buffers created at load, which are sized for the
-largest level (ADR 0017 item 8, `compute-and-threads.md` rule 2). A lever change allocates nothing, so memory after
-any number of changes equals memory after load.
-
-**Coalescing.** An Inspector drag sends many values. The registry keeps only the latest value of each input. If no
-re-bake is running, the latest value starts one; if one is running, the newest value is held and one more pass runs
-after it, with whatever is latest then. So a drag of a hundred values bakes at most twice: the first and the last.
-
-**How it runs, and what the frame shows.**
-
-- **At load:** one blocking pass of every entry, behind the loading screen.
-- **At run time, one frame (default):** the whole registry runs between two frames, writing in place; the frame that
-  follows is the first to draw the new sun, and no frame draws a mix. That frame is late by the re-bake's cost.
-- **At run time, time-sliced (`sky.sliced`, on by default on Low and Medium devices):** the GPU entries run a few
-  chunks per frame (horizon tiles of 64x64, cloud-map rows, shadow-map rows, cube faces) into **back copies**, while
-  the frame keeps drawing the old result from the front copies with the old uniforms. When the last chunk is done,
-  every front and back copy and every uniform of the registry swap together at a frame boundary: one swap, never a
-  mix. The back copies exist only in debug and development builds, are allocated once at match load beside the
-  front ones, and are released with the match, so a production build carries none and memory returns to its baseline
-  after the match.
-
-**Expected time** (estimates, from section 3.2's counts; a device class's slowness from `frame.md`, "GPU budget": the
-Low class about 21.5 times slower than the host, Medium about 6, High about 2):
-
-| Level of the settings | Full re-bake, host GPU | On that class's device | Default mode                   | Time-sliced, frames until the swap |
-| --------------------- | ---------------------- | ---------------------- | ------------------------------ | ---------------------------------- |
-| Low                   | about 2.5 ms           | about 55 ms            | sliced, 2 ms of work per frame | about 28                           |
-| Medium                | about 3 ms             | about 18 ms            | sliced, 2 ms of work per frame | about 9                            |
-| High                  | about 3.5 ms           | about 7 ms             | one frame                      | —                                  |
-| Ultra                 | about 4 ms             | about 4 ms             | one frame                      | —                                  |
-
-**Probe GI after a change.** Probe GI keeps history, so a sun change resets it: the probe history is cleared and the
-probes run `gi.settleFrames` (60, proposal) update frames with no hysteresis and a ray rotation indexed from the reset,
-not from the global frame count. The probe state after the settle is then a function of the sun and the scene only,
-which is what makes "change and back" exact (oracle 4). During the settle the frame shows the old probe result; the
-swap rule above treats the settle as the last chunk.
-
-**The weather levers** use the same command and registry: `weather.coverage` re-runs entries 4 to 10, 13 and 15;
-`weather.wetness` entries 14 and 15. On a map without rain, `weather.wetness` builds nothing (the resources do not
+**The weather levers** use the same command and scheduler: `weather.coverage` sets the `Coverage` bit and
+`weather.wetness` the `Wetness` bit. On a map without rain, `weather.wetness` builds nothing (the resources do not
 exist) and the lever is hidden.
 
 ## 4. Weather: each map's own, modernised
@@ -601,7 +566,8 @@ so Modern rain is the map's rain, denser and lit.
   roughness matters only where a specular term exists (the terrain's sun specular).
 - **Puddles** (High, Ultra): where the terrain is concave (the sky-visibility texture's bent normal and a curvature
   term), a puddle mask blends to water: roughness 0, F0 0.02, flat normal, the sky cube and the screen reflection of
-  `reflections.md`. Baked once at load from the height grid; a crater re-runs it on its dirty tiles.
+  `reflections.md`. Baked once at load from the height grid and the sky-visibility texture; the map never changes
+  (T-143), so it is never re-run.
 - **Fog.** The rain map's fog layers carry their own density (look values, seeded from the mission, section 4.6);
   the rain raises the density near the ground by the `weather.rainFogGain` lever (section 4.6). Nothing changes over
   the match.
@@ -939,15 +905,15 @@ unchanged, and `test:perf` per level (`frame.md`, "Oracles every feature task ca
    cube face beyond the wind rule, horizon tile, cloud map or cloud shadow map is re-rendered (counted by the feature's
    own counters).
 4. **Lever re-bake (each level, manual clock, both modes).** (i) _Complete:_ the registry test fails if a Modern
-   feature creates a sun- or weather-dependent resource that `SKY_DEPENDENTS` does not list; after a `sky.azimuth`
-   change, every entry's run counter has risen by exactly one. (ii) _Fresh-load parity:_ the frame after the swap
-   (and the probe settle) equals a fresh load of the same match at that sun within 1 LSB per channel. (iii) _There and
+   feature creates a sun- or weather-dependent resource that `LIGHTING_DEPENDENTS` does not list; after a `sky.azimuth`
+   change, every entry's run counter has risen by exactly one. (ii) _Fresh-load parity:_ the frame after the blend
+   ends equals a fresh load of the same match at that sun within 1 LSB per channel. (iii) _There and
    back:_ setting the sun to B and back to A gives the frame of A before the change within 1 LSB. (iv) _No
    reallocation:_ after 100 changes, the renderer's texture and buffer counts and bytes (`renderer.info.memory`, the
-   Inspector) equal those after load; after the match ends, they equal the pre-match baseline. (v) _Coalescing:_ 100
-   values set in one frame run at most two re-bakes, and the result equals the last value's. (vi) _One swap:_ in the
-   time-sliced mode, every frame between the change and the swap equals the frame before the change, and no frame
-   differs from both the old and the new result. (vii) _Never over time:_ with no lever change, 10,000 frames run no
+   Inspector) equal those after load; after the match ends, they equal the pre-match baseline. (v) _Debounce:_ 100
+   values set within `rebake.maxWaitMs` run at most two re-bakes, and the result equals the last value's. (vi) _Old
+   result until the blend:_ every frame between the change and the blend's start equals the frame before the change;
+   the blend itself passes [`lighting-rebakes.md`](lighting-rebakes.md) oracle 5 (no pop). (vii) _Never over time:_ with no lever change, 10,000 frames run no
    entry.
 5. **Dawn clouds (each Clouds level).** Section 2.6.
 6. **Rain (Medium up, iceland).** The same seed and frame times give the same drop buffer; a run at 30 fps and one at
@@ -998,11 +964,13 @@ unchanged, and `test:perf` per level (`frame.md`, "Oracles every feature task ca
 
 ## Changes to other pages
 
-What the orchestrator should edit on each page. "The sun does not move during a match" stays true everywhere. Two
+What the orchestrator should edit on each page. "The sun does not move during a match" was revised on 2026-11-14:
+the sun never moves on a clock, but it may change by event (owner answer 11). Two
 additions apply to every page below that bakes something from the sun or the weather: the sun comes from the
 simulation's sky state (D1), the mission's `Sun` by default, and the resource is listed in the `SKY_DEPENDENTS`
-registry (section 3.3) and re-runs once, into the same storage, when the sky state's revision changes (a developer's
-`sky` or `weather` lever in a local debug match); "at load" becomes "at load and on a sky-state change".
+registry, now `LIGHTING_DEPENDENTS` ([`lighting-rebakes.md`](lighting-rebakes.md)), and re-runs into the same storage
+on each lighting change event (a developer's `sky` or `weather` lever, or later a gameplay event); "at load" becomes
+"at load and on each lighting change".
 
 **The first row comes first:** the clouds, lighting-shadows, global-illumination and fog edits already applied with
 "colours from the sky model" must change to the anchored form of D4.

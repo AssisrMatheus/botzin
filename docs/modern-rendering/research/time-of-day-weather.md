@@ -3,6 +3,13 @@
 > **Status:** Built (research notes, 2026-11-10). Evidence paths under `work/` are local, git-ignored exports; see
 > [`index.md`](index.md).
 
+> **Correction (2026-11-14).** Botzin's map never changes: no explosion deforms terrain, leaves a crater or changes a
+> static (T-143, [`../../research/terrain-damage.md`](../../research/terrain-damage.md); owner, 2026-11-14). Lighting
+> changes only by discrete events, each followed by a debounced rebake (ADR 0028). Statements below that assume
+> craters, destructible terrain or dirty-tile updates are kept as the research record but no longer hold; the spec
+> pages ([`../global-illumination.md`](../global-illumination.md), [`../lighting-rebakes.md`](../lighting-rebakes.md))
+> are current.
+
 Date: 2026-11-10. Scope: three.js r186 `WebGPURenderer` and TSL, WebGPU only; small outdoor artillery maps (a
 heightfield about 2 km across, a water plane); the owner's direction of 2026-11-10: real-time lighting for sunrise,
 sunset, rain and thunder ("voxelized/chunkified" accepted), clouds that drift with the gameplay wind, clouds and sky
@@ -208,7 +215,7 @@ The lessons: separate what depends on the sun's **direction** (horizon shadow, c
 cached shadows) from what depends on its **colour** (everything else, a uniform); bake the first on a schedule and
 blend; never recompute the second. For a heightfield, a horizon map that stores several azimuths is the classic way
 to serve any sun direction at no re-bake (`sloan-2000-horizon`, `timonen-2010`); at 16 sectors it costs 16 times the
-memory and 16 times the crater update of a single azimuth. A three-slot ring of single-azimuth maps costs 3 times and
+memory and 16 times the crater update (moot: no craters, T-143) of a single azimuth. A three-slot ring of single-azimuth maps costs 3 times and
 re-bakes one map per keyframe. Which is cheaper depends on the time scale; the spec picks the ring and keeps the
 sectors as the alternative. **Proposal.**
 

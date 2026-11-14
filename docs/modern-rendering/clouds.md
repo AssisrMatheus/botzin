@@ -42,11 +42,12 @@ silver-lining term, the same drawn into a small fogged sky cube for reflections 
 [`research/capture-fog-volumetrics-underwater.md`](research/capture-fog-volumetrics-underwater.md), section 4). Its
 haze over the sky is the far end of the fog volume. So "realistic" at Low means beating a lit texture layer cheaply.
 
-**What makes this cheaper than it looks: the sun does not move during a match.** It is fixed for the match and comes
+**What makes this cheaper than it looks: the sun never moves on a clock.** It changes only through discrete events
+(owner, 2026-11-14; [`lighting-rebakes.md`](lighting-rebakes.md)) and comes
 from the simulation's sky state (`MatchState.sky`, absent by default: the mission's own sun) ([`time-of-day-weather.md`](time-of-day-weather.md), "1.1 The sky state: in the simulation, the original's look by default").
 Light through a cloud toward the sun, cloud self-shadowing and the cloud shadow on the ground depend on the sun and
-the cloud's shape, not on the camera. They can be **baked once per match**, at load and again only on a sky-state change
-(a developer's `SetSky` lever in a local debug match), leaving only wind motion per frame. Unity's HDRP Cloud Layer bakes its
+the cloud's shape, not on the camera. They can be **baked**, at load and again only on a lighting change event
+(a developer's `SetSky` lever, or later a gameplay event), leaving only wind motion per frame. Unity's HDRP Cloud Layer bakes its
 self-shadow into a texture, Frostbite bakes cloud shadows into a 2D transmittance texture, and Ghost of Tsushima
 raymarches its clouds into a sky map refreshed over 60 frames while two others scroll and blend
 ([`research/clouds-sky.md`](research/clouds-sky.md), sections 1 and 4).
@@ -336,7 +337,7 @@ from its "overhead depth".
 
 **When it runs.** Once at match start (compiled with `renderer.compileComputeAsync` during loading, not on the first
 frame), and again when a `SHAPE_LEVERS` lever or the level changes. The sun pass also re-runs, once, on a sky-state
-change: both passes are entries of the `SKY_DEPENDENTS` registry and write into the same maps
+change: both passes are entries of the `LIGHTING_DEPENDENTS` ([`lighting-rebakes.md`](lighting-rebakes.md)) registry and write into the same maps
 ([`time-of-day-weather.md`](time-of-day-weather.md), "3.3 Changing the sun or the weather in a running match (developer levers)"). Two dispatches, because one step may not read what
 it writes: `clouds: bake shape` writes R and G into a scratch map; `clouds: bake sun` samples the scratch map and
 writes R, G, B and A into the cloud map. The scratch map is kept for re-bakes (sizes never change, ADR 0017 item 8).
@@ -1036,7 +1037,7 @@ overcast mean below 5 degrees of sun elevation (proposal) and to none below the 
 
 **High and Ultra bake a 512² sun-space transmittance map** over the play area (`hillaire-2016`'s 2D transmittance
 texture): one compute pass marching the 3D density toward the sun from each texel's ground point, baked at load for
-the match's sun, re-baked only when the shape changes or on a sky-state change (a `SKY_DEPENDENTS` entry),
+the match's sun, re-baked only when the shape changes or on a sky-state change (a `LIGHTING_DEPENDENTS` ([`lighting-rebakes.md`](lighting-rebakes.md)) entry),
 and scrolled with the wind otherwise.
 
 **The hook, and why it waits for M-02.**

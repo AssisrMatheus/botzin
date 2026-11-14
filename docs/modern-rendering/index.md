@@ -30,6 +30,11 @@ budget and how it is measured, and the oracle a task should carry.
 - **Implementation base:** three.js r186 `WebGPURenderer` and TSL only (ADR 0002, INV-PLATFORM-001). GPU compute uses
   TSL compute nodes first (ADR 0017). Every three.js fact cites the installed source by `path:line`
   ([`research/threejs-r186-inventory.md`](research/threejs-r186-inventory.md)).
+- **The map never changes, and lighting changes only by event** (owner, 2026-11-14; T-143, ADR 0028). No crater,
+  no static change. What depends on geometry alone is baked once at load; what depends on lighting is baked at load
+  and again after each lighting change event, debounced, in chunks, blended in
+  ([`lighting-rebakes.md`](lighting-rebakes.md)). Older wording of "once per match" or "at load" on a page reads
+  "at load and on each lighting change".
 - **Nothing here feeds the simulation** (INV-LEVERS-001, ADR 0018). Lighting, fog and reflections are presentation.
   The simulation's terrain heights are an input to some passes and are never written by them.
 - **The captures are a reference for technique, not a source of code.** No shader, texture or image from them enters
@@ -51,7 +56,8 @@ budget and how it is measured, and the oracle a task should carry.
 | [`quality-tiers.md`](quality-tiers.md)             | The per-setting quality levels, every parameter's values, the settings schema, first-run choice                                |
 | [`lighting-shadows.md`](lighting-shadows.md)       | Real-time sun and local lights, cascaded shadow maps, filtering, contact shadows                                               |
 | [`ambient-occlusion.md`](ambient-occlusion.md)     | Screen-space ambient occlusion                                                                                                 |
-| [`global-illumination.md`](global-illumination.md) | Sky ambient, terrain sky visibility, screen-space bounce, probe grid                                                           |
+| [`global-illumination.md`](global-illumination.md) | Sky ambient, the static BVH, terrain sky visibility and probe GI baked against it, screen-space bounce                         |
+| [`lighting-rebakes.md`](lighting-rebakes.md)       | Lighting change events, the dependency table of every bake, debounce, frame budget, blend, memory                              |
 | [`reflections.md`](reflections.md)                 | Water reflection (sky, screen-space, planar) and screen-space reflections on other surfaces                                    |
 | [`emissives.md`](emissives.md)                     | What glows: the emissive attachment and its consumers, an inventory of the original's glowing sources, the pass and its oracle |
 | [`fog.md`](fog.md)                                 | Analytic distance and height fog with sun in-scatter, underwater fog                                                           |

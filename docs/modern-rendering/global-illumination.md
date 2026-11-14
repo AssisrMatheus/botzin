@@ -5,7 +5,15 @@
 Everything that lights a surface other than the direct sun and local lights: the sky's ambient light, how much of
 the sky each point can see, and light bounced from nearby surfaces. Screen-space ambient occlusion, which adds
 contact detail to the same term, is on [`ambient-occlusion.md`](ambient-occlusion.md). Tier values are in
-[`quality-tiers.md`](quality-tiers.md).
+[`quality-tiers.md`](quality-tiers.md). When the bakes on this page run is decided on
+[`lighting-rebakes.md`](lighting-rebakes.md) (ADR 0028); what they trace is the static BVH of
+[ADR 0027](../adr/0027-three-mesh-bvh-bake-time-tracing.md).
+
+**Revised 2026-11-14** for two owner facts: the map never changes (T-143,
+[`../research/terrain-damage.md`](../research/terrain-damage.md)), and lighting changes only through discrete events,
+each followed by a debounced rebake. The previous plan traced probes every frame against the height grid and proxy
+boxes and recomputed terrain maps where a crater landed; it is kept below only as the fallback ("Fallback: the
+height-grid tracer").
 
 ## Reasoning
 
@@ -24,63 +32,87 @@ DDGI-like design (`majercik-2019-ddgi`) with a software ray tracer.
 - It is the largest single cost of every frame: 2.9 ms in the park, 4.0 ms at the harbour, 5.6 ms in the lamp-lit
   town (update plus gather), out of 10.5 to 14 ms.
 
-So the reference look **includes a dynamic bounce**, and it gets it without hardware ray tracing, by tracing few
-rays per frame and accumulating over time. That is exactly the shape that fits WebGPU compute.
+The reference pays every frame because its world moves (a day cycle, moving objects). **Botzin's does not.**
+
+**What this game's scene allows.**
+
+- **The geometry is static for the whole match.** No explosion deforms the terrain or touches a static (T-143), so
+  terrain, interiors and static shapes can be put in one bounding-volume hierarchy at load and never rebuilt or
+  refitted (ADR 0027).
+- **The lighting changes only on events** (owner, 2026-11-14): a sun teleported to darken a map, a moon added, any
+  number per match, never on a clock. Indirect light is a function of static geometry and those inputs, so it is
+  **baked**: at load, then once per change, spread over frames and blended in ([`lighting-rebakes.md`](lighting-rebakes.md)).
+- **What moves is small.** Bots, projectiles and particles are small and fast and barely change diffuse light; they
+  receive GI and never contribute to it. Short-lived lights (explosions, lightning) are added per frame through the
+  light buffer, outside every bake.
 
 **What matters most in an outdoor map.** The sky is the dominant indirect light, so occluding it correctly is worth
 more than adding a bounce. The authors of the screen-space bounce technique three.js ships say so themselves:
 directional ambient occlusion is "much cheaper to compute than a GI bounce, yet it accounts for most of the 'Wow'
 effect" (`therrien-2023-slides`).
 
-**What this game's scene allows.** The terrain is a heightfield, and it changes at run time when a shot leaves a
-crater. That rules out anything that needs a scene-wide structure rebuilt per change, and it makes one thing
-unusually cheap: how much sky a point on a heightfield sees can be computed from the height grid alone, in time
-linear in its size, and recomputed for just the tiles a crater touched (`timonen-2010-heightfield`,
-`reusser-2026-linesweep`).
+**So the plan:**
 
-**Why this game can afford the reference's method more cheaply than the reference.** The reference traces
-against arbitrary instanced meshes through a BVH. Botzin's scene is a heightfield plus a few dozen static shapes and a
-handful of bots. A ray against a heightfield is a 2D march with a height compare; a static shape can stand in as one
-or a few boxes; bots are too small and fast to matter for diffuse light. The tracer is therefore a small,
-special-purpose compute kernel, and craters need no rebuild: the next rays simply see the new heights.
-
-So the plan spends in this order: **sky ambient and terrain sky visibility on every tier (free per frame),
-screen-space contact AO from `medium`, probe GI traced in compute from `high`**, with the screen-space bounce as an
-optional near-field addition on `ultra`.
+- **On every tier:** sky ambient, and a terrain sky-visibility texture baked against the static BVH. Its per-frame
+  cost is a texture read.
+- **From `medium`:** screen-space contact AO.
+- **On `high` and `ultra`:** probe GI baked against the static BVH with many rays per probe. Its per-frame cost is
+  only the gather.
+- **On `ultra`, optional:** the screen-space bounce, for the dynamic near field (bots, effects) the static probes
+  cannot hold.
 
 ## Options considered
 
-| Option                                                                                           | Verdict                        | Why                                                                                                                                                                                                                                                                                               |
-| ------------------------------------------------------------------------------------------------ | ------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Sky ambient: the mission's level, the Modern sky's shape (hemisphere or spherical harmonics)     | **Chosen, every tier**         | Free, stable, and what the reference's ambient amounts to                                                                                                                                                                                                                                         |
-| Terrain sky visibility from the heightfield                                                      | **Chosen, every tier**         | A texture read per fragment; recomputed only when the terrain changes. The one piece three.js does not ship                                                                                                                                                                                       |
-| Screen-space bounce (`ssgi()`, visibility bitmask)                                               | **Optional, `ultra`**          | The cheapest bounce that survives destruction: it has no persistent scene data (`three-pr-34402`). Published cost 1.2 to 4.3 ms at full 1080p on an RTX 2080 (`therrien-2023-bitmask`); r186's node has no resolution scale (`three-ssgi`)                                                        |
-| Probe grid baked by cube renders (`LightProbeGrid`)                                              | Not chosen as the update path  | Exists in r186 and can rebake a few probes per frame (`three-pr-34486`), but each probe is six scene renders (`three-probe-grid` `LightProbeGrid.js:660-690`): a dynamic update would cost far more than tracing a few rays. Its 3D-texture shading node remains a candidate for the shading side |
-| Probe GI traced in compute (DDGI-like, `majercik-2019-ddgi`)                                     | **Chosen, `high` and `ultra`** | The reference's method (`cap-*`). Software tracing against the heightfield and prop proxies; few rays per frame with hysteresis; survives craters with no rebuild. The paper's 2.6 ms is with hardware rays on an RTX 2080 Ti and 64 rays per probe; the reference uses 6 to 12                   |
-| Radiance cascades (`sannikov-rc`)                                                                | Not chosen, watch              | An unpublished draft with no reference 3D implementation for WebGPU. Its screen-space production variant is reported at 3 ms on a GTX 1050, which makes it the first thing to revisit if the screen-space bounce disappoints                                                                      |
-| Voxel cone tracing (`crassin-2011-vct`, `VXGINode`)                                              | Not chosen                     | Every crater means re-voxelising; three.js's own note is that objects "should stay static" and that a dense grid is "no good candidate for large scenes with a lot of open space" (`three-vxgi-r186`, `three-pr-34402`)                                                                           |
-| Reflective shadow map + light propagation volume (`dachsbacher-2005-rsm`, `kaplanyan-2010-clpv`) | Not chosen                     | A second custom compute system for a low-frequency result that its own authors describe as bleeding through thin geometry and flickering with shadow-map resolution (`kaplanyan-2009-lpv`)                                                                                                        |
-| Lumen-style software tracing (`wright-2022-lumen`)                                               | Not chosen                     | Mesh distance fields, a global distance field, a 4096x4096 surface cache, and still 2.8 to 11.3 ms on a PS5 at 1080p. One idea is kept for later: it traces terrain as a heightfield, which is the tracer a probe update here would use                                                           |
-| Baked lightmaps for indirect light                                                               | Not chosen                     | The terrain changes during play, and the Modern preset replaces the original's baked term on purpose (ADR 0015 Decision 5)                                                                                                                                                                        |
+| Option                                                                                            | Verdict                          | Why                                                                                                                                                                                                                                                   |
+| ------------------------------------------------------------------------------------------------- | -------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Sky ambient: the mission's level, the Modern sky's shape (hemisphere or spherical harmonics)      | **Chosen, every tier**           | Free, stable, and what the reference's ambient amounts to                                                                                                                                                                                             |
+| Terrain sky visibility traced against the static BVH                                              | **Chosen, every tier**           | Geometry-only, so baked once at load; sees interiors and shapes (bridges, arches), which a height grid cannot. A texture read per fragment                                                                                                            |
+| Probe GI baked against the static BVH (`three-mesh-bvh/webgpu`, ADR 0027)                         | **Chosen, `high` and `ultra`**   | The reference's structure (probes, sky misses, sun at hits, more than one bounce) with the tracing moved from every frame to each lighting change. Exact static geometry, 64 to 128 rays per probe instead of 6 to 12 per frame, no history to settle |
+| Screen-space bounce (`ssgi()`, visibility bitmask)                                                | **Optional, `ultra`**            | The only term that sees moving things (`three-pr-34402`). Published cost 1.2 to 4.3 ms at full 1080p on an RTX 2080 (`therrien-2023-bitmask`); r186's node has no resolution scale (`three-ssgi`)                                                     |
+| Probe GI traced in compute every frame, height grid plus proxy boxes (the plan before 2026-11-14) | **Fallback** (ADR 0027 triggers) | No dependency; but it pays every frame for a change that happens a few times per match, proxies miss interiors, and a sun change needed a special settle. Kept below as the fallback tracer                                                           |
+| Probe grid baked by cube renders (`LightProbeGrid`)                                               | Not chosen as the bake           | Six scene renders per probe (`three-probe-grid` `LightProbeGrid.js:660-690`): about 74,000 renders for the `high` grid per rebake. Its 3D-texture shading node remains a candidate for the shading side                                               |
+| Radiance cascades (`sannikov-rc`)                                                                 | Not chosen, watch                | An unpublished draft with no reference 3D implementation for WebGPU                                                                                                                                                                                   |
+| Voxel cone tracing (`crassin-2011-vct`, `VXGINode`)                                               | Not chosen                       | A dense grid is "no good candidate for large scenes with a lot of open space" (`three-vxgi-r186`, `three-pr-34402`); a 2 km map with a thin band of geometry is that case                                                                             |
+| Reflective shadow map + light propagation volume (`dachsbacher-2005-rsm`, `kaplanyan-2010-clpv`)  | Not chosen                       | A second custom compute system for a low-frequency result that its own authors describe as bleeding through thin geometry and flickering with shadow-map resolution (`kaplanyan-2009-lpv`)                                                            |
+| Baked lightmaps for indirect light (UV2 atlases)                                                  | Not chosen                       | The static world would allow them, but they need a second UV set on every mesh and an atlas per tier, and the Modern preset replaces the original's baked term on purpose (ADR 0015 Decision 5). Probes light bots and shapes with the same data      |
+| An offline bake in the content pipeline                                                           | Not chosen now                   | Fits only the geometry-only part (sky visibility); lighting changes at run time with events, so the GPU bake is needed anyway. A cache of the geometry-only bakes keyed by map and setting is a later load-time optimisation                          |
 
 ## Specification
 
+### 0. The static BVH
+
+One `BVHComputeData` per match (ADR 0027 Decisions 2 to 5), wrapped by `static-bvh.ts`:
+
+- **Contents:** the terrain at full resolution (LOD 0, whatever the drawn chunk LOD is; any repeat the renderer
+  draws as an instance of the same geometry), interiors (DIF render geometry), and static shapes that never move.
+  Never bots, projectiles, items, particles, water or path-animated shapes. Cut-out materials are left out by default
+  (`bake.cutouts`).
+- **Attributes:** `position`, `albedo` (linear mean albedo: the terrain's blended material at its lowest mip per
+  vertex, one mean colour per shape material), `emissive` (static emitters, [`emissives.md`](emissives.md)), all
+  `vec4f`.
+- **Build:** each geometry's tree in `GenerateMeshBVHWorker` with `indirect: true` on a bake-only copy, then one
+  `update()`. At load, behind the loading screen. Never refitted, never rebuilt in the match.
+- **Queries used:** `bvh_RaycastFirstHit` (probe rays, sky-visibility rays with a range), `bvh_RaycastAnyHit` (sun
+  visibility at hits and for the static sun shadow), `bvh_sampleTrianglePoint` (albedo and emissive at a hit).
+
 ### 1. Sky ambient
 
-The ambient light is a function of the surface normal, built once per match: its level is the mission's, its shape the Modern sky's.
+The ambient light is a function of the surface normal, built at load and again on each lighting change that touches
+the sun, the coverage or the sky look (entry 8 of [`lighting-rebakes.md`](lighting-rebakes.md)): its level is the
+mission's, its shape the Modern sky's.
 
 - **Source.** The ambient is **anchored to the mission**: its level is the mission's `Sun.ambient`, as Classic, and
   its directional shape comes from the Modern sky cube (the `@pmndrs/sky` sky of
   [ADR 0025](../adr/0025-modern-sky.md), accepted with conditions R1 to R9, plus the clouds) for the simulation's sky
-  state, the mission's `Sun` by default. At load, a 2D compute reduction over the cube's six faces (`sky: sh`) gives
+  state, the mission's `Sun` by default. A 2D compute reduction over the cube's six faces (`sky: sh`) gives
   second-order spherical harmonics (nine coefficients) in a storage buffer, with no readback; they are scaled per
   channel so that at the mission's sun their mean irradiance is the mission's `Sun.ambient`, and the scale is kept
-  when a sky-state change moves the sun ([`time-of-day-weather.md`](time-of-day-weather.md), "1.4 The sky (ADR 0025, with its review's
-  conditions)" and "2.3 Ambient by height in the cloud"). It re-runs once, into the same buffer, after each cube
-  update and on a sky-state change (a `SKY_DEPENDENTS` entry). No light of the sky library enters the scene (ADR 0025
-  R5): the ambient is the port's own. The lower hemisphere, which a sky does not light meaningfully, is replaced by a
-  **ground colour**: the terrain's mean albedo times the sun's colour times its elevation sine, a one-number
-  stand-in for the ground bounce.
+  when a lighting change moves the sun ([`time-of-day-weather.md`](time-of-day-weather.md), "1.4 The sky (ADR 0025,
+  with its review's conditions)" and "2.3 Ambient by height in the cloud"). A wind-driven update of cube faces does
+  not re-run it (wind is not a lighting change, [`lighting-rebakes.md`](lighting-rebakes.md), "Pitfalls"). No light
+  of the sky library enters the scene (ADR 0025 R5): the ambient is the port's own. The lower hemisphere, which a sky
+  does not light meaningfully, is replaced by a **ground colour**: the terrain's mean albedo times the sun's colour
+  times its elevation sine, a one-number stand-in for the ground bounce.
 - **Model.** `ambient.model`: `hemisphere` (two colours blended by the normal's up component) or `sh` (the nine
   coefficients). Both are evaluated per fragment in the lighting model as irradiance, so the existing AO and GI
   contexts scale them.
@@ -97,46 +129,39 @@ object is still owned by `createSceneLighting` (ADR 0015 Decision 5); the Modern
 ### 2. Terrain sky visibility
 
 One texture over the terrain grid that answers, for a point on the ground, **what fraction of the sky it sees and
-from which direction**.
+from which direction**. It depends on geometry only, so it is baked once at load and again only when its resolution
+or ray count changes. No lighting change touches it.
 
-**Contents** (`rgba8unorm`, one texel per terrain square or finer):
+**Contents** (`rgba8unorm`, write-only storage, one texel per terrain square or finer):
 
-| Channel | Holds                                                                                   |
-| ------- | --------------------------------------------------------------------------------------- |
-| `rg`    | Horizontal components of the bent normal (mean unoccluded direction), packed to 0..1    |
-| `b`     | Sky visibility: cosine-weighted fraction of the upper hemisphere not blocked by terrain |
-| `a`     | Prop occlusion: extra darkening stamped from static props (1 where there is none)       |
+| Channel | Holds                                                                                                         |
+| ------- | ------------------------------------------------------------------------------------------------------------- |
+| `rg`    | Horizontal components of the bent normal (mean unoccluded direction), packed to 0..1                          |
+| `b`     | Sky visibility at the ground: cosine-weighted fraction of the upper hemisphere not blocked by static geometry |
+| `a`     | The same at `skyVisibility.liftRange` above the ground (a bot's head under a bridge deck)                     |
 
-**Algorithm.** For each texel and each of `N` azimuth directions, walk the height grid outwards up to `R` texels
-and keep the largest elevation angle to any height sample: that is the horizon in that direction. The unoccluded
-arc above the horizon, weighted by cosine, is that direction's share of visibility; its centre is that direction's
-contribution to the bent normal. This is horizon-based ambient occlusion (`bavoil-2008-hbao`) run on the height grid
-instead of the depth buffer, in world space. It is trivially parallel: one invocation per texel.
+**Algorithm.** For each texel, from the terrain surface (and from `liftRange` above it for `a`), trace
+`skyVisibility.rays` rays over the upper hemisphere with `bvh_RaycastFirstHit`, cosine-weighted, from a fixed
+low-discrepancy set (the same set for every texel, rotated by a hash of the texel coordinate, never by the frame).
+`ray.maxDist` is `skyVisibility.range`: beyond it a hill does not darken the valley, and in fog the distant horizon
+carries little light anyway. A ray that reaches `maxDist` is open; its direction adds to the bent normal. This is
+the same quantity as horizon-based ambient occlusion on the height grid (`bavoil-2008-hbao`), but it sees interiors
+and shapes, so the old prop stamp is gone: a bridge, an arch or a rock shades the ground under it from the real
+geometry.
 
-- A line-sweep formulation does the same in time linear in the grid per direction, with a small stack of horizon
-  candidates (`timonen-2010-heightfield`). It is cheaper for long ranges and awkward to express in compute; one
-  author who tried it in WebGPU compute fell back to CPU workers (`reusser-2026-linesweep`). The brute-force form is
-  specified because the range here is short and bounded. At 256x256 texels, 16 directions and 24 steps it is 25
-  million height reads for the **whole** map, done once at load.
-- **Range `R` is clamped.** Beyond it a hill does not darken the valley. This bounds the dirty region of an update,
-  and in fog the distant horizon carries little light anyway.
-
-**Updates.** A crater changes heights inside a disc. Only texels within `R` of the disc can change. The compute
-step runs over the padded rectangle, a few 8x8 tiles per frame if it is large
-([`compute-and-threads.md`](compute-and-threads.md), "Pitfalls"), so one explosion never costs a visible hitch. The
-heights the pass reads are a **copy** the shell uploads from the simulation's terrain record; the pass never writes
-them (INV-LEVERS-001).
-
-**Props.** At load, each static shape's footprint is stamped into channel `a` as a soft disc sized from its bounds.
-It gives trees and rocks a patch of shade on the ground on tiers with no screen-space AO, and it is static: props
-do not move, and a destroyed prop clears its disc.
+- **Cost** (proposal, measured by T-320): 256x256 texels x 2 heights x 32 rays is 4.2 million ray queries, once
+  at load. At the `HYPOTHESIS` throughput of ADR 0027 that is tens of milliseconds on the host, behind the loading
+  screen.
+- **Two-sided triangles.** A ray starting exactly on the terrain hits it at distance zero; origins are offset by
+  `skyVisibility.bias` along the terrain normal.
 
 **Use in shading.**
 
 ```text
 vis    = sample( skyVisibility, worldPosition.xz )
-lift   = saturate( ( worldPosition.y - terrainHeight ) / liftRange )     a bot's head sees more sky than its feet
-sky    = mix( vis.b x vis.a, 1, lift )
+h      = worldPosition.y - terrainHeight
+sky    = mix( vis.b, vis.a, saturate( h / liftRange ) )            ground to head height, bridges included
+sky    = mix( sky, 1, saturate( ( h - liftRange ) / liftRange ) )   high above the ground, a flying shell sees the sky
 ambient irradiance at this fragment  =  skyAmbient( mix( normal, bentNormal, bend ) )  x  sky
 ```
 
@@ -144,205 +169,153 @@ The scalar `sky` enters the lighting model as the ambient-occlusion factor, mult
 that is on. Bending the lookup normal toward the bent normal (`bend`, 0 to 1) is what makes a slope facing an open
 valley brighter than one facing a cliff; it is optional and off on `low`.
 
-**Fallback without compute.** The same function in TypeScript in a worker, over the same grid. It is the CPU
-reference the oracle needs anyway, and it is what a device without usable compute gets.
+**Fallback and CPU reference.** The CPU reference is the same rays through `three-mesh-bvh`'s CPU `raycastFirst`
+on the same trees (kept in debug builds, ADR 0027 Consequences): the oracle compares texel by texel. A device
+without usable compute keeps the previous plan's height-grid march in a worker (below), terrain only.
 
 #### Code sketch
 
-Written against the installed r186 API; not run. The loops are plain TSL `Loop`s with runtime bounds, so a tier
-change is a `live` update of two uniforms followed by a recompute.
+Written against `three-mesh-bvh` 0.9.18 and three r186; not run. The kernel is a `wgslFn`, as the library's own
+WebGPU example writes it (`example/webgpu_gpuPathTracingSimple.js` at `v0.9.18`), so the BVH functions are called by
+their WGSL names. One invocation per texel and height; a chunk is one 64x64 tile through an offset uniform.
 
 ```ts
-import {
-  atan,
-  cos,
-  float,
-  Fn,
-  globalId,
-  If,
-  int,
-  ivec2,
-  Loop,
-  max,
-  Return,
-  sin,
-  textureLoad,
-  textureStore,
-  uniform,
-  vec2,
-  vec4
-} from 'three/tsl';
-import {
-  StorageTexture,
-  type DataTexture,
-  type WebGPURenderer
-} from 'three/webgpu';
+import { globalId, textureStore, uniform, wgslFn } from 'three/tsl';
+import { StorageTexture } from 'three/webgpu';
+import type { StaticBvh } from './static-bvh';
 
-const GROUP = 8;
-
-/** Builds the sky-visibility map of a `size` x `size` height grid whose squares are `squareSize` metres. */
-export const createSkyVisibility = (
-  heights: DataTexture,
-  size: number,
-  squareSize: number
+/** Bakes the sky-visibility map over a `size` x `size` grid; `heights` is the port's height texture copy. */
+export const createSkyVisibilityBake = (
+  bvh: StaticBvh,
+  heights: HeightTexture,
+  size: number
 ) => {
-  const map = new StorageTexture(size, size); // rgba8unorm: write-only storage is core WebGPU
-  const directions = uniform(16, 'int');
-  const steps = uniform(24, 'int');
-
-  const kernel = Fn(() => {
-    const cell = ivec2(globalId.xy);
-    If(cell.x.greaterThanEqual(size).or(cell.y.greaterThanEqual(size)), () => {
-      Return();
-    });
-    const here = textureLoad(heights, cell).r;
-    const visibility = float(0).toVar();
-    const bent = vec2(0).toVar();
-
-    Loop({ end: directions, start: int(0), type: 'int' }, ({ i }) => {
-      const angle = float(i)
-        .add(0.5)
-        .div(float(directions))
-        .mul(Math.PI * 2);
-      const direction = vec2(cos(angle), sin(angle));
-      const horizon = float(0).toVar(); // tangent of the highest elevation seen
-
-      Loop({ end: steps, start: int(1), type: 'int' }, ({ i: step }) => {
-        const offset = direction.mul(float(step));
-        const sample = cell.add(ivec2(offset)).clamp(ivec2(0), ivec2(size - 1));
-        const rise = textureLoad(heights, sample).r.sub(here);
-        horizon.assign(max(horizon, rise.div(float(step).mul(squareSize))));
-      });
-
-      // Cosine-weighted visible arc above the horizon angle h: 1 - sin^2(h) = cos^2(h).
-      const h = atan(horizon);
-      const open = cos(h).mul(cos(h));
-      visibility.addAssign(open);
-      // An open direction pulls the bent normal toward itself.
-      bent.addAssign(direction.mul(open));
-    });
-
-    const count = float(directions);
-    const packed = bent.div(count).mul(0.5).add(0.5);
-    // Channel a (prop occlusion) is written by the stamp step; this step leaves it at 1.
-    textureStore(
-      map,
-      cell,
-      vec4(packed, visibility.div(count), 1)
-    ).toWriteOnly();
-  });
-
-  const compute = kernel()
-    .compute([Math.ceil(size / GROUP), Math.ceil(size / GROUP)], [GROUP, GROUP])
-    .setName('terrain sky visibility');
-
-  return {
-    dispose: () => {
-      compute.dispose();
-      map.dispose();
-    },
-    map,
-    /** Whole-map recompute; the dirty-rectangle variant passes an offset uniform and a smaller dispatch. */
-    run: (renderer: WebGPURenderer) => renderer.compute(compute),
-    setQuality: (nextDirections: number, nextSteps: number) => {
-      directions.value = nextDirections;
-      steps.value = nextSteps;
-    }
+  const map = new StorageTexture(size, size); // rgba8unorm, write-only
+  const params = {
+    out: textureStore(map),
+    heights: heights.node,
+    tileOrigin: uniform(new Vector2()), //   chunk offset, written before each dispatch
+    rays: uniform(32, 'uint'),
+    range: uniform(64),
+    liftRange: uniform(2),
+    bias: uniform(0.05),
+    gid: globalId
   };
+
+  const kernel = wgslFn(
+    /* wgsl */ `
+    fn bake( out: texture_storage_2d<rgba8unorm, write>, heights: texture_2d<f32>, tileOrigin: vec2u,
+             rays: u32, range: f32, liftRange: f32, bias: f32, gid: vec3u ) -> void {
+      let cell = tileOrigin + gid.xy;
+      let ground = terrainPoint( heights, cell );          // world position of the texel on the terrain
+      let up = terrainNormal( heights, cell );
+      var open = vec2f( 0.0 );                              // ground, head
+      var bent = vec2f( 0.0 );
+      for ( var i = 0u; i < rays; i++ ) {
+        let d = cosineHemisphere( up, i, rays, hashCell( cell ) );   // fixed set, never the frame index
+        for ( var k = 0u; k < 2u; k++ ) {
+          var ray: Ray;
+          ray.origin = ground + up * bias + vec3f( 0.0, f32( k ) * liftRange, 0.0 );
+          ray.direction = d;
+          ray.maxDist = range;
+          var hit: IntersectionResult;
+          if ( !bvh_RaycastFirstHit( ray, &hit ) ) {
+            open[ k ] += 1.0;
+            if ( k == 0u ) { bent += d.xz; }
+          }
+        }
+      }
+      let n = f32( rays );
+      textureStore( out, cell, vec4f( bent / n * 0.5 + 0.5, open.x / n, open.y / n ) );
+    }
+  `,
+    [
+      bvh.fns.raycastFirstHit,
+      terrainPoint,
+      terrainNormal,
+      cosineHemisphere,
+      hashCell
+    ]
+  );
+
+  const compute = kernel(params)
+    .computeKernel([8, 8, 1])
+    .setName('gi: sky visibility');
+  return { compute, map, dispose: () => (compute.dispose(), map.dispose()) };
 };
 ```
 
-Wiring into lighting, in the scene-pass feature:
+`terrainPoint`, `terrainNormal`, `cosineHemisphere` and `hashCell` are the feature's WGSL helpers; `StaticBvh`,
+`HeightTexture` and `Vector2` are the port's types and three's. The scheduler dispatches it per tile with a
+preallocated dispatch size ([`lighting-rebakes.md`](lighting-rebakes.md), "The scheduler"); at load it runs every
+tile.
 
-```ts
-import { builtinAOContext, positionWorld, texture } from 'three/tsl';
+### 3. Probe GI baked against the static BVH (`high`, `ultra`)
 
-// World XZ to the map's UV; evaluated in every lit material's fragment stage.
-const uv = positionWorld.xz.sub(terrainOrigin).div(terrainExtent);
-const vis = texture(skyVisibility.map, uv);
-const lift = positionWorld.y.sub(terrainHeightAt(uv)).div(liftRange).saturate();
-const sky = vis.b.mul(vis.a).mix(1, lift);
+Diffuse light arriving at points in the air above the terrain, stored in a grid of probes, **baked at load and on
+each lighting change** (entry 13 of [`lighting-rebakes.md`](lighting-rebakes.md)), and read by every lit material as
+its ambient term. It replaces the sky ambient and the screen-space AO's role as the large-scale indirect light; AO
+still darkens it at contact scale.
 
-// Screen-space AO, when on, multiplies in; the context scales only the indirect term of lit, opaque materials.
-scenePass.contextNode = builtinAOContext(
-  screenSpaceAo === undefined ? sky : sky.mul(screenSpaceAo)
-);
-```
-
-`terrainOrigin`, `terrainExtent`, `liftRange` and `terrainHeightAt` are the port's; `terrainHeightAt` reads the same
-height texture the compute step reads.
-
-### 3. Probe GI traced in compute (`high`, `ultra`)
-
-Diffuse light arriving at points in the air above the terrain, stored in a grid of probes, updated a little every
-frame by tracing rays in compute, and read by every lit material as its ambient term. It replaces the sky ambient
-and the screen-space AO's role as the large-scale indirect light; AO still darkens it at contact scale.
-
-**The reference's structure, kept:** few rays per probe per frame, a long running average, the sky cube for misses,
-the sun for hits, and a separate low-resolution volume for transparents (`cap-*`,
-`research/capture-lighting-shadows-ao.md`, section 6). **What differs:** the tracer and the probe layout, both
-specialised to a heightfield scene.
+**The reference's structure, kept:** probes, the sky cube for misses, the sun at hits, more than one bounce, a
+visibility term against leaks, and a separate path for transparents (`cap-*`,
+`research/capture-lighting-shadows-ao.md`, section 6). **What differs:** the tracing runs per lighting change with
+many rays per probe and no history, against the exact static geometry.
 
 #### Probe layout: a 2.5D grid that follows the terrain
 
 Probes sit on a horizontal grid over the play area, in a few **layers at fixed heights above the terrain** (for
 example 1, 4 and 12 m), not in a world-aligned box. A probe is therefore never inside the terrain, which is the main
-source of light leaks in probe GI (`majercik-2019-ddgi`), and no probes are spent on empty sky or solid ground. A
-crater lowers the probes above it by the same amount, so they stay in the air.
+source of light leaks in probe GI (`majercik-2019-ddgi`), and no probes are spent on empty sky or solid ground.
 
-| Tier    | Horizontal spacing | Layers | Probes over a 512 m square                  | Rays per probe per frame |
-| ------- | ------------------ | ------ | ------------------------------------------- | ------------------------ |
-| `high`  | 8 m                | 3      | 12,288                                      | 6                        |
-| `ultra` | 4 m                | 3      | 49,152 (or 4 m near the camera, 8 m beyond) | 12                       |
+| Tier    | Horizontal spacing | Layers | Probes over a 512 m square                  | Rays per probe per bake | Bounces |
+| ------- | ------------------ | ------ | ------------------------------------------- | ----------------------- | ------- |
+| `high`  | 8 m                | 3      | 12,288                                      | 64                      | 2       |
+| `ultra` | 4 m                | 3      | 49,152 (or 4 m near the camera, 8 m beyond) | 128                     | 3       |
 
-The counts are proposals of the same order as the reference's 7,800 to 21,800 active probes. Probes inside a
-prop's proxy box are moved out of it to the nearest face, as DDGI's probe relocation does.
+The counts are proposals of the same order as the reference's 7,800 to 21,800 active probes; the reference's
+running average over 6 to 12 rays per frame with a hysteresis of 0.78 to 0.96 amounts to a few tens of effective
+rays, which 64 to 128 match in one bake.
 
-#### Tracing
+**Relocation and visibility (geometry-only, at load).** A probe inside an interior or shape is found by its rays:
+more than `gi.backfaceRatio` (proposal 25%) of its first hits on back faces (`hit.side`) means it is inside. It is
+moved toward the mean direction of its front-face misses by up to half the spacing, as DDGI's relocation does, or
+switched off if it stays inside. On `ultra` the same load pass writes each probe's 16x16 octahedral hit-distance
+tile (mean and mean square, for DDGI's Chebyshev test). Both depend on geometry only: one copy each, never rebaked
+by a lighting change.
 
-One compute pass, one invocation per ray (1D dispatch, workgroup 64), directions from a low-discrepancy set rotated
-per probe and per frame so that successive frames cover the sphere:
+#### Bake
 
-1. **Terrain.** March the ray over the height grid in steps of one terrain square; a hit is the first sample where
-   the ray's height falls below the terrain height, refined by one interpolation between the last sample above and
-   the first below, as Lumen traces its landscape (`wright-2022-lumen`). A max-height mip chain of the height grid
-   lets the march skip several squares while the ray is above the local maximum, the same idea as the depth pyramid
-   walk of [`reflections.md`](reflections.md).
-2. **Props.** Each static shape has one to four oriented proxy boxes, built from its collision hull at load (the
-   simulation's derived collision meshes, `sim-derive`, give the shapes; the renderer reads a copy and never writes
-   them). A ray is tested against the boxes of the cells it crosses in a coarse 2D grid of the play area; with 34 to
-   100 shapes this is a handful of box tests per ray.
-3. **Bots, projectiles and particles** are not traced: small and fast, they barely change diffuse light.
-4. **Shading a hit:** the hit surface's albedo (terrain: the low mip of its blended material texture at the hit;
-   props: one average colour per shape, computed at load) times the light there: the sun, in the anchored sun colour
-   ([`time-of-day-weather.md`](time-of-day-weather.md), "1.3 Sun colour per altitude, anchored to the mission's sun"), times its visibility (the
-   terrain horizon shadow at the hit, or the volumetric shadow map), plus **last frame's probe irradiance** at the
-   hit (this is what gives more than one bounce over time, as in DDGI), plus local light from the light pool when
-   it is close.
-5. **Misses** take the Modern sky cube in the ray's direction.
+One bounce pass per bounce, each a 1D dispatch over `probes x rays` (workgroup 64) in probe blocks of 256 per chunk:
 
-**No lightning flash in probe GI.** A flash lasts tens of milliseconds and the probes keep a running average, so a
-flash injected into the rays would leave a trail. Storm maps add a strike's flash per frame through the light buffer or an
-ambient lift, outside the probes; the in-cloud flashes between strikes light the clouds and
-the fog near them only ([`time-of-day-weather.md`](time-of-day-weather.md), "9. Pitfalls"). A sky-state change resets the probe history and runs a settle, as that
-page's section 3.3 says.
+1. **Ray directions** come from a fixed spherical low-discrepancy set, rotated by a hash of the probe index, never by
+   the frame: the bake is a function of its inputs only ([`lighting-rebakes.md`](lighting-rebakes.md), oracle 4).
+2. **Hit** with `bvh_RaycastFirstHit`. At a hit, `bvh_sampleTrianglePoint` gives the albedo and emissive there.
+3. **Shade a hit:** `albedo x ( sun x sunVisibility x N.L + previousBounce( hit ) ) + emissive + staticLights( hit )`.
+   - `sunVisibility` is one `bvh_RaycastAnyHit` toward the sun (or the moon), times the cloud layer's **mean** sun
+     transmittance for the coverage (not the drifting cloud-shadow map).
+   - The sun colour is the anchored one ([`time-of-day-weather.md`](time-of-day-weather.md), "1.3 Sun colour per
+     altitude, anchored to the mission's sun").
+   - `previousBounce` is the irradiance of the previous bounce pass, interpolated at the hit from the probes; it is
+     zero in the first pass.
+   - `staticLights` are the static and event lights of entry 16, a short list evaluated with one any-hit ray each.
+4. **Miss:** the sky in the ray's direction from the new sky SH (entry 8), which includes the clouds.
+5. **Project:** the pass reduces each probe's rays to its storage (below) in the **target** copy; the next bounce
+   reads it.
 
-Each ray writes radiance and hit distance to a ray buffer sized once for the largest tier.
+No lightning flash, explosion or moving object enters a bake ([`lighting-rebakes.md`](lighting-rebakes.md),
+"Pitfalls"); storm maps add a strike's flash per frame through the light buffer or an ambient lift
+([`time-of-day-weather.md`](time-of-day-weather.md), "9. Pitfalls").
 
-#### Update
+**Storage**, per probe: **second-order spherical harmonics** of irradiance (nine RGB coefficients in seven RGBA16F
+texels) on `high`; an 8x8 octahedral irradiance tile (RGBA16F) plus the load-time 16x16 hit-distance tile on
+`ultra`. Display, target and previous copies of the irradiance ([`lighting-rebakes.md`](lighting-rebakes.md),
+"Memory"); the shaders read only the display copy, so the blend needs no material change.
 
-A second pass, one invocation per probe texel, blends the frame's rays into the probe's stored irradiance:
-
-```text
-stored = mix( new, stored, hysteresis )        hysteresis 0.85 to 0.97 (reference: 0.78 to 0.96)
-```
-
-Storage, per probe: **second-order spherical harmonics** of irradiance (nine RGB coefficients, packed in three
-half-float RGBA textures) for `high`; an 8x8 octahedral irradiance tile plus a 16x16 octahedral distance tile
-(mean and mean square of hit distance, for DDGI's visibility test) for `ultra`. Two copies, read last frame's and
-write this frame's (ping-pong, write-only storage). When a crater lands, the hysteresis of the probes within its
-radius drops to about 0.5 for a few frames, so the new light settles quickly where it changed and stays stable
-everywhere else.
+**Cost of a bake** (proposal): `high` is 12,288 x 64 x 2 bounces, about 1.6 million first-hit queries plus as many
+any-hit sun rays; `ultra` 49,152 x 128 x 3, about 19 million of each. At `rebake.frameBudgetMs` 1 ms and the
+`HYPOTHESIS` throughput of ADR 0027, `high` finishes in tens of frames; `ultra` may need the latency rule's raised
+budget. T-321 measures both and sets the defaults.
 
 #### Shading
 
@@ -354,97 +327,32 @@ In every lit, opaque material's lighting, as irradiance through the GI context (
    `ultra` by DDGI's Chebyshev visibility from the distance tile (a probe that cannot see the fragment gets none).
 3. Sum their irradiance in the direction of the fragment's normal; multiply by albedo in the lighting model.
 
-That is 8 probes x 3 texture reads on `high` (spherical harmonics), 8 x 2 on `ultra` (octahedral). The reference
-instead gathers at half resolution in a screen pass and resolves at full resolution (0.7 to 0.8 ms); per-fragment
-evaluation is simpler in three.js, and the screen gather is the measured fallback if it proves slower.
+That is 8 probes x 3 texture reads on `high` (spherical harmonics), 8 x 2 on `ultra` (octahedral), the whole
+per-frame cost of probe GI. The reference instead gathers at half resolution in a screen pass and resolves at full
+resolution (0.7 to 0.8 ms); per-fragment evaluation is simpler in three.js, and the screen gather is the measured
+fallback if it proves slower.
 
 **Transparents** (water, particles) read the same probes once per vertex, or from a small volume as the reference
 does; the context skips them, so their materials sample it directly.
 
+**Bots and dynamic objects** read the probes like any lit material and never write them.
+
 #### Why not reuse r186's `LightProbeGrid`
 
 Its shading node reads a world-aligned 3D grid of second-order spherical harmonics in seven trilinear lookups
-(`three-probe-grid`), which is close to the `high` storage above, and it could be fed by this compute pass instead
-of by its cube-render bake. Two things argue against: its grid is a box, so a terrain-following layout wastes most
-of its probes on empty space or solid ground, and it has no visibility term. The first implementation task tries
-it anyway, writing the coefficients from compute, because reusing a shipped shading node removes the most error-prone
-code; it switches to the port's own node if the box grid costs more than a stated share of the budget.
-
-#### Code sketch: the terrain part of the tracer
-
-Written against the installed r186 API; not run. Props, the max-mip skip and the probe-texel update are left out.
-
-```ts
-import {
-  Break,
-  float,
-  Fn,
-  If,
-  instanceIndex,
-  int,
-  Loop,
-  mix,
-  storage,
-  texture,
-  uniform,
-  vec4
-} from 'three/tsl';
-import { StorageBufferAttribute } from 'three/webgpu';
-
-/** One ray per invocation: probe = index / raysPerProbe; writes ( radiance, hitDistance ) to the ray buffer. */
-export const createTerrainTracer = (
-  maxRays: number,
-  heights: Texture,
-  extent: number,
-  squareSize: number
-) => {
-  const rays = storage(new StorageBufferAttribute(maxRays, 4), 'vec4', maxRays);
-  const raysPerProbe = uniform(6, 'uint');
-  const maxSteps = uniform(96, 'int');
-
-  const trace = Fn(() => {
-    const ray = instanceIndex;
-    const probe = ray.div(raysPerProbe);
-    const origin = probePosition(probe); // the 2.5D grid: (x, terrain height + layer height, z)
-    const direction = rayDirection(probe, ray.mod(raysPerProbe), frameIndex); // rotated low-discrepancy set
-    const radiance = skyCube(direction).toVar(); // a miss sees the sky
-    const hit = float(-1).toVar();
-
-    Loop({ end: maxSteps, start: int(1), type: 'int' }, ({ i }) => {
-      const t = float(i).mul(squareSize);
-      const p = origin.add(direction.mul(t));
-      const ground = texture(heights, p.xz.div(extent).add(0.5)).r;
-      If(p.y.lessThan(ground), () => {
-        // Refine between the last sample above and this one below (Lumen's landscape trace).
-        const previous = origin.add(direction.mul(t.sub(squareSize)));
-        const above = previous.y.sub(
-          texture(heights, previous.xz.div(extent).add(0.5)).r
-        );
-        const below = ground.sub(p.y);
-        const at = mix(t.sub(squareSize), t, above.div(above.add(below)));
-        const point = origin.add(direction.mul(at));
-        radiance.assign(shadeTerrainHit(point)); // albedo x ( sun x horizonShadow + last frame's probes )
-        hit.assign(at);
-        Break();
-      });
-    });
-
-    rays.element(ray).assign(vec4(radiance, hit));
-  });
-
-  return trace().compute(maxRays).setName('probe GI trace');
-};
-```
-
-`probePosition`, `rayDirection`, `skyCube` and `shadeTerrainHit` are the feature's helpers; `Texture` is three's
-type, and `frameIndex` the shared frame counter.
+(`three-probe-grid`), which is close to the `high` storage above, and it could be fed by this bake instead of by its
+cube renders. Two things argue against: its grid is a box, so a terrain-following layout wastes most of its probes
+on empty space or solid ground, and it has no visibility term. The first implementation task tries it anyway,
+writing the coefficients from compute, because reusing a shipped shading node removes the most error-prone code; it
+switches to the port's own node if the box grid costs more than a stated share of the budget.
 
 ### 4. Screen-space bounce (`ultra`, optional)
 
 `ssgi( beauty, depth, normal, camera )` from r186 (`three-ssgi` `SSGINode.js:691`), which implements the visibility
 bitmask method (`therrien-2023-bitmask`): per pixel, a few slices through the hemisphere; along each, march the depth
 buffer, mark which of 32 angular sectors each sample blocks, and add the sample's lit colour for the sectors it
-newly covers. One pass gives both an ambient-occlusion value and one bounce of nearby light.
+newly covers. One pass gives both an ambient-occlusion value and one bounce of nearby light. It is the only GI term
+that sees what moves: light between a bot and the wall it stands against, an explosion's glow on the ground.
 
 - **Inputs.** Pre-pass depth and normals, and the **previous frame's lit scene colour**
   (`scenePass.getPreviousTextureNode( 'output' )`), because this frame's is not shaded yet. One frame of lag on
@@ -461,56 +369,83 @@ newly covers. One pass gives both an ambient-occlusion value and one bounce of n
   (`three-pr-35229`), with a fix for dark silhouettes at reduced size (`three-pr-35361`). Until three is upgraded
   the feature is `ultra` only, with its measured cost against the budget deciding its default.
 - **Known limits** (`therrien-2023-bitmask`): light disappears when its source leaves the screen, hidden surfaces leak,
-  and thickness is a guess. With probe GI underneath, the screen-space pass only adds the near-field bounce the probes
-  are too coarse for (light between a bot and the wall it stands against); the far field and off-screen light come
-  from the probes.
+  and thickness is a guess. With probe GI underneath, the screen-space pass only adds the near field; the far field
+  and off-screen light come from the probes.
+
+### Fallback: the height-grid tracer
+
+The plan before 2026-11-14, kept for ADR 0027's fallback triggers and for a device without usable compute
+(sky visibility only, in a worker). Its full text and code sketches are in this page's history (commit `ddd121d`).
+
+- **Sky visibility:** per texel and per azimuth, walk the height grid outward up to `R` texels and keep the highest
+  elevation angle; the cosine-weighted open arc gives visibility, its centre the bent normal (`bavoil-2008-hbao` on the
+  height grid; the line-sweep form is `timonen-2010-heightfield`). Static shapes are stamped as soft discs. Terrain
+  only: a bridge or interior casts no sky occlusion under it.
+- **Probe tracing:** a ray marches the height grid one square per step, with a max-height mip chain to skip, refined
+  by one interpolation as Lumen traces its landscape (`wright-2022-lumen`); each static shape is one to four proxy
+  boxes from its collision hull. Under the event model it runs as a bake, like section 3, not per frame.
+- **Also its oracle:** with a BVH that holds the terrain only, section 2's result and this march agree within a stated
+  tolerance on three test grids (flat, pit, ridge), which cross-checks the BVH bake against an independent method.
 
 ## Parameters
 
-| Parameter                  | Meaning                                                                   | Range           | Apply                    |
-| -------------------------- | ------------------------------------------------------------------------- | --------------- | ------------------------ |
-| `ambient.model`            | `hemisphere` or `sh`                                                      | enum            | `rebuild`                |
-| `ambient.intensity`        | Scale of the sky ambient                                                  | 0 to 4          | `live`                   |
-| `ambient.groundBounce`     | Scale of the lower-hemisphere ground colour                               | 0 to 2          | `live`                   |
-| `skyVisibility.enabled`    | The terrain sky-visibility texture                                        | boolean         | `rebuild`                |
-| `skyVisibility.resolution` | Texels per terrain square, per axis                                       | 1, 2            | `rebuild` (new texture)  |
-| `skyVisibility.directions` | Azimuth directions per texel                                              | 8 to 32         | `live`, then a recompute |
-| `skyVisibility.range`      | Horizon search distance, metres                                           | 16 to 128       | `live`, then a recompute |
-| `skyVisibility.bend`       | How far the ambient lookup follows the bent normal                        | 0 to 1          | `live`                   |
-| `skyVisibility.props`      | Stamp static props                                                        | boolean         | `live`, then a recompute |
-| `gi.kind`                  | `none`, `probes`, `probes+ssgi`                                           | enum            | `rebuild`                |
-| `gi.probeSpacing`          | Horizontal probe spacing, metres                                          | 2 to 16         | `rebuild` (storage)      |
-| `gi.probeLayers`           | Heights of the probe layers above the terrain, metres                     | 1 to 4 layers   | `rebuild`                |
-| `gi.raysPerProbe`          | Rays traced per probe per frame                                           | 4 to 16         | `live`                   |
-| `gi.hysteresis`            | Weight of the running average                                             | 0.7 to 0.98     | `live`                   |
-| `gi.storage`               | `sh` (second-order spherical harmonics) or `octahedral` (with visibility) | enum            | `rebuild`                |
-| `gi.intensity`             | Scale of the bounce (look value)                                          | 0 to 2          | `live`                   |
-| `gi.slices`, `gi.steps`    | SSGI sampling (`probes+ssgi`)                                             | 1 to 4, 4 to 32 | `live`                   |
-| `gi.radius`                | SSGI world radius, metres                                                 | 1 to 25         | `live`                   |
+| Parameter                  | Meaning                                                                   | Range           | Apply                                      |
+| -------------------------- | ------------------------------------------------------------------------- | --------------- | ------------------------------------------ |
+| `ambient.model`            | `hemisphere` or `sh`                                                      | enum            | `rebuild`                                  |
+| `ambient.intensity`        | Scale of the sky ambient                                                  | 0 to 4          | `live`                                     |
+| `ambient.groundBounce`     | Scale of the lower-hemisphere ground colour                               | 0 to 2          | `rebake` (AmbientLook)                     |
+| `skyVisibility.enabled`    | The terrain sky-visibility texture                                        | boolean         | `rebuild`                                  |
+| `skyVisibility.resolution` | Texels per terrain square, per axis                                       | 1, 2            | `rebuild`, then the geometry-only bake     |
+| `skyVisibility.rays`       | Rays per texel and height                                                 | 8 to 64         | geometry-only bake                         |
+| `skyVisibility.range`      | Ray range, metres                                                         | 16 to 128       | geometry-only bake                         |
+| `skyVisibility.liftRange`  | Height of channel `a` and of the lift to open sky, metres                 | 1 to 8          | geometry-only bake                         |
+| `skyVisibility.bend`       | How far the ambient lookup follows the bent normal                        | 0 to 1          | `live`                                     |
+| `bake.cutouts`             | Cut-out materials in the BVH: `exclude` or `solid`                        | enum            | `rebuild` (the BVH), then every bake       |
+| `gi.kind`                  | `none`, `probes`, `probes+ssgi`                                           | enum            | `rebuild`                                  |
+| `gi.probeSpacing`          | Horizontal probe spacing, metres                                          | 2 to 16         | `rebuild` (storage), then every probe bake |
+| `gi.probeLayers`           | Heights of the probe layers above the terrain, metres                     | 1 to 4 layers   | `rebuild`, then every probe bake           |
+| `gi.raysPerProbe`          | Rays per probe per bounce pass                                            | 16 to 256       | `rebake` (GiLook)                          |
+| `gi.bounces`               | Bounce passes per bake                                                    | 1 to 4          | `rebake` (GiLook)                          |
+| `gi.backfaceRatio`         | Share of back-face hits that marks a probe inside geometry                | 0.1 to 0.5      | geometry-only bake                         |
+| `gi.storage`               | `sh` (second-order spherical harmonics) or `octahedral` (with visibility) | enum            | `rebuild`                                  |
+| `gi.intensity`             | Scale of the probe irradiance (look value)                                | 0 to 2          | `live`                                     |
+| `gi.slices`, `gi.steps`    | SSGI sampling (`probes+ssgi`)                                             | 1 to 4, 4 to 32 | `live`                                     |
+| `gi.radius`                | SSGI world radius, metres                                                 | 1 to 25         | `live`                                     |
+
+`rebake` levers go through the scheduler with the input bit in brackets ([`lighting-rebakes.md`](lighting-rebakes.md),
+"Levers"). "Geometry-only bake" re-runs the load-time bake of that resource through the same scheduler with the
+`Size` bit.
 
 ## Cost
 
-| Item                              | Per frame                                                                                         | Other                                                                 | Source                                             |
-| --------------------------------- | ------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------- | -------------------------------------------------- |
-| Sky ambient                       | A few arithmetic operations                                                                       | `sky: sh` reduction of the sky cube at load and on a sky-state change | (arithmetic)                                       |
-| Sky visibility                    | One texture read per fragment                                                                     | Whole-map compute at load; dirty tiles on a crater; 256 KB at 256x256 | this spec, to be measured                          |
-| Screen-space bounce, 2 slices x 8 | 1.2 to 4.3 ms at full 1080p on an RTX 2080; about 1.1 ms at half resolution                       | Two targets at render size                                            | `therrien-2023-bitmask`                            |
-| Probe GI in the reference         | 2.9 to 5.6 ms (update 2.1 to 4.8, gather 0.7 to 0.8) at 2720x1288, RTX 3070                       | Two 4096x2048 half-float atlases                                      | `cap-*`, `research/capture-lighting-shadows-ao.md` |
-| Probe GI, port, `high`            | Proposal: 0.6 ms (74,000 rays of up to 96 height reads, plus the update and per-fragment shading) | About 12,000 probes x 9 coefficients x 8 bytes x 2 copies: 1.7 MB     | this spec, to be measured                          |
+| Item                              | Per frame                                                                   | Per bake (load or lighting change)                                  | Source                                             |
+| --------------------------------- | --------------------------------------------------------------------------- | ------------------------------------------------------------------- | -------------------------------------------------- |
+| Static BVH                        | Nothing                                                                     | Load only: CPU build in a worker, one upload                        | ADR 0027, to be measured (T-318)                   |
+| Sky ambient                       | A few arithmetic operations                                                 | `sky: sh` reduction of the sky cube                                 | (arithmetic)                                       |
+| Sky visibility                    | One texture read per fragment                                               | Load only: about 4 million ray queries at 256x256; 256 KB           | this spec, to be measured (T-320)                  |
+| Screen-space bounce, 2 slices x 8 | 1.2 to 4.3 ms at full 1080p on an RTX 2080; about 1.1 ms at half resolution | None                                                                | `therrien-2023-bitmask`                            |
+| Probe GI in the reference         | 2.9 to 5.6 ms (update 2.1 to 4.8, gather 0.7 to 0.8) at 2720x1288, RTX 3070 | (no bake: traced every frame)                                       | `cap-*`, `research/capture-lighting-shadows-ao.md` |
+| Probe GI, port, `high`            | The gather only: proposal 0.3 ms                                            | About 3 million ray queries, amortised under `rebake.frameBudgetMs` | this spec, to be measured (T-321)                  |
 
-Budget share (proposal, [`frame.md`](frame.md)): nothing on `low` and `medium` beyond the texture read; 0.8 ms on
-`high` and 2.5 ms on `ultra` for probe GI, plus up to 1 ms on `ultra` for the optional screen-space bounce.
+Budget share (proposal, [`frame.md`](frame.md)): nothing on `low` and `medium` beyond the texture read; 0.3 ms on
+`high` and 0.6 ms on `ultra` for the probe gather, plus up to 1 ms on `ultra` for the optional screen-space bounce,
+plus `rebake.frameBudgetMs` on the frames of a rebake only. The per-frame saving against the old plan (0.8 ms on
+`high`, 2.5 ms on `ultra`) is what may later bring probe GI to `medium`, measured by T-321 (open, not decided here).
 
 ## Pitfalls
 
 - **Double darkening.** Painted textures already contain shading, and the original's baked terrain lightmap
   contains sun shadows. The Modern lighting model turns the baked term off (ADR 0015 Decision 5). Sky visibility
   and AO then act on the ambient term only, never on the lit colour.
-- **Indoors.** A heightfield cannot see a roof. A bridge or an interior casts no sky occlusion on the ground under
-  it; the prop stamp covers the common case and screen-space AO the rest.
-- **Lift range.** Without the height lift a flying projectile over a valley would be as dark as the valley floor.
-- **Update latency.** A crater's visibility is recomputed over several frames. The delay is hidden by the
-  explosion's own light and smoke; the recompute must still finish within a stated number of frames.
+- **Cut-outs.** A built-in BVH query treats an alpha-tested quad as solid (ADR 0027). Left out by default, foliage
+  casts no sky occlusion or probe shadow; screen-space AO covers the contact. `bake.cutouts = solid` is the
+  comparison frame for deciding whether a leaf test is worth writing.
+- **Drawn geometry untouched.** The BVH is built on bake-only copies with `indirect: true`; building it on a drawn
+  geometry would reorder its index buffer and so the draw order of translucent triangles, which Classic's fidelity
+  check would catch.
+- **Lift range.** Without the lift a flying projectile over a valley would be as dark as the valley floor.
+- **No frame-indexed randomness.** Any use of the frame counter in a bake breaks "change and back"
+  ([`lighting-rebakes.md`](lighting-rebakes.md), oracle 4).
 - **Screen-space bounce and transparents.** The context skips transparent materials (`three-context`
   `ContextNode.js:252-268`), so water and particles get no bounce and no AO, which is correct for them.
 - **Colour space.** Ambient colours from the mission are display-referred values; the lighting works in linear.
@@ -518,25 +453,24 @@ Budget share (proposal, [`frame.md`](frame.md)): nothing on `low` and `medium` b
 
 ## Oracle additions
 
-Beyond the shared oracles in [`frame.md`](frame.md):
+Beyond the shared oracles in [`frame.md`](frame.md) and [`lighting-rebakes.md`](lighting-rebakes.md):
 
-1. **CPU reference.** The TypeScript sky-visibility function and the compute result agree within 2 of 255 on every
-   texel of three test grids: flat (all texels 1.0 visibility, bent normal straight up), a single pit (centre
-   darker than rim, by the analytic value for a cone of that slope), a ridge (the two sides' bent normals point
-   away from the ridge).
-2. **Incremental equals full.** After a crater, the dirty-rectangle update and a whole-map recompute give identical
-   textures.
-3. **No simulation coupling.** A replay's state hashes are identical with the feature on and off (the existing
+1. **GPU against CPU, same BVH.** For 10,000 random rays over the world_1 static BVH, `bvh_RaycastFirstHit` and the
+   CPU `raycastFirst` of the same trees agree on hit or miss for every ray and on distance within 1 mm, and
+   `bvh_RaycastAnyHit` agrees with hit or miss.
+2. **Sky visibility against its CPU reference.** The baked texture and the same rays traced on the CPU agree within
+   2 of 255 on every texel of three test scenes: flat (visibility 1.0, bent normal straight up), a single pit, a
+   ridge; and a bridge deck over flat ground, where `b` under the deck is lower than beside it by a stated ratio.
+3. **Terrain-only cross-check.** With the BVH holding only terrain, the bake and the height-grid march (fallback)
+   agree within a stated tolerance on the three test grids.
+4. **No simulation coupling.** A replay's state hashes are identical with the feature on and off (the existing
    determinism check, run with the Modern preset).
-4. **Frame check.** In a fixed frame with a known pit, mean luminance of ambient-only lighting (sun off by lever)
+5. **Frame check.** In a fixed frame with a known pit, mean luminance of ambient-only lighting (sun off by lever)
    inside the pit is lower than on the flat ground beside it by a stated ratio.
-5. **Bounce present.** With a strongly coloured prop next to a white wall under the sun, the wall's mean chroma
+6. **Bounce present.** With a strongly coloured prop next to a white wall under the sun, the wall's mean chroma
    toward the prop's hue is higher with `gi.kind = probes` than with `none`, and zero difference is a FAIL.
-6. **Tracer against a CPU reference.** For 1,000 random rays over three test height grids and two proxy boxes, the
-   compute tracer's hit distances equal a TypeScript tracer's within half a terrain square, and hit or miss agree on
-   every ray.
-7. **Convergence and craters.** With a static scene, probe irradiance changes by less than 1% between frames 300 and
-   600; after a crater, the probes above it reach within 5% of their new converged value within a stated number of
-   frames, and probes beyond the crater's radius change by less than 1%.
-8. **No leak through terrain.** A probe layer over a ridge: the irradiance of a fragment on the ridge's shadowed side
-   is lower than on its sunlit side by a stated ratio.
+7. **Bake determinism.** Two bakes at the same state give identical probe textures (bitwise, same GPU), and a bake
+   split at `rebake.frameBudgetMs` 0.25 equals one run in a single frame.
+8. **No leak through terrain or interiors.** A probe layer over a ridge: the irradiance of a fragment on the ridge's
+   shadowed side is lower than on its sunlit side by a stated ratio; a probe placed inside a test box is relocated or
+   switched off.

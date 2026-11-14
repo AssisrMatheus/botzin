@@ -71,9 +71,11 @@ lost detail was not visible in participating media (`wronski-2014`).
 The port renders **one more sun shadow map**: orthographic, covering the fog volume's range and the play area, at
 512 to 1024 texels, casters only from the props and terrain. It is the map the shaft march and the volume read. It
 changes only when the camera moves its fit or a caster moves, so it renders at the slow cadence of the far cascade.
-The sun is the simulation's sky state's, the mission's `Sun` by default, fixed for the match
-([`time-of-day-weather.md`](time-of-day-weather.md), "1.1 The sky state: in the simulation, the original's look by default"); a sky-state change marks the map stale and it re-renders on the
-next frame (a `SKY_DEPENDENTS` entry).
+The sun is the simulation's sky state's, the mission's `Sun` by default
+([`time-of-day-weather.md`](time-of-day-weather.md), "1.1 The sky state: in the simulation, the original's look by default"),
+and changes only on a lighting change event; such an event marks the map stale and it re-renders on the next frame,
+following the blend's light direction (entry 12 of [`lighting-rebakes.md`](lighting-rebakes.md)). Its casters are
+static (the map never changes, T-143), so nothing else re-renders it.
 Its light is a second `DirectionalLight` that shares the sun's direction and casts only into this map; it adds no
 light to surfaces (zero intensity on the lit layers, or excluded by layer). `HYPOTHESIS`: a zero-intensity
 directional light still renders its shadow map in r186; the first task confirms it, or renders the map with a plain

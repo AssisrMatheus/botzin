@@ -227,7 +227,8 @@ for probes, Local lights, Fog and volumetrics, Reflections).
    plumes may bloom. Colours and masks still come from the data (the pass, step 3).
 2. **Baked lights** (`world_2`'s `sgUniversalStaticLight`, the interiors' lights): the owner asked for what performs
    best. Decision: read them from the data once at load and bake them into the static lighting (lightmap and GI probes);
-   no per-frame light for a static source. A static light costs nothing per frame this way, where a runtime light costs
+   no per-frame light for a static source. (2026-11-14: "baked" now means at load and on each lighting change event,
+   entries 13 and 16 of [`lighting-rebakes.md`](lighting-rebakes.md); a static source still costs nothing per frame.) A static light costs nothing per frame this way, where a runtime light costs
    every frame at every tier. Only short-lived sources (projectiles, explosions, lightning, item pulses) use pool lights.
 3. **`outdoorflash` `advertise` panel and the acid pools:** they glow at High and Ultra; at Low and Medium they stay
    additive and green with no emissive output (a per-tier setting, for performance).

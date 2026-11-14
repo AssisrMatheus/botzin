@@ -48,3 +48,14 @@ in `engine-version.md`. Q4 (no scripts beyond the 160 embedded DSOs) is in `scri
 
 - **Q-HARNESS1. (2026-11-12, T-281) May a browser harness relaunch itself into `botzin.slice` on Linux?** It would call `systemd-run --user --scope --slice=botzin.slice` when an env marker says it is not already inside, with a documented no-op on Windows and macOS. AGENTS.md "Jobs" says repo scripts never call `systemd-run` (INV-PLATFORM-005). Until the owner answers, callers launch harnesses in the slice.
   - **Owner, 2026-11-12:** "for now, we are on linux, ignore windows and mac. browser harness launch depends on system resources." Yes: on Linux the harness relaunches itself into `botzin.slice`; elsewhere it runs directly (it must still run there, INV-PLATFORM-005). Recorded in T-281's oracle.
+
+## Modern lighting (2026-11-14)
+
+- **Q15. How late may a peer draw a lighting change?** Each peer draws a lighting change event when its own rebake
+  finishes, bounded by `rebake.maxLatencyMs` (proposal 2 s; ADR 0028, `modern-rendering/lighting-rebakes.md`, "Open
+  questions"). A faster machine sees a darkened map earlier. Is the bound acceptable in competitive play, or must the
+  drawn change wait for a fixed tick after the event on every peer? Owner.
+- **Q16. Which gameplay events change lighting, and what do they carry?** Owner, 2026-11-14: "an event might
+  teleport the sun to make a map darker, or add a moon, etc." Each event kind needs a hashed field in the
+  simulation's sky block before the renderer can follow it; the renderer reserves the `Lights` and `SkyLook` inputs.
+  Owner, when the first such event is designed.

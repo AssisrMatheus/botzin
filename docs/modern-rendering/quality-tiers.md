@@ -133,16 +133,16 @@ illumination.
 | `ambient.model`                 | `hemisphere` | `sh`     | `sh`     | `sh`                              |
 | `skyVisibility.enabled`         | yes          | yes      | yes      | yes                               |
 | `skyVisibility.resolution`      | 1            | 1        | 2        | 2                                 |
-| `skyVisibility.directions`      | 8            | 16       | 16       | 32                                |
+| `skyVisibility.rays`            | 16           | 32       | 32       | 64                                |
 | `skyVisibility.bend`            | 0            | 0.5      | 1        | 1                                 |
-| `skyVisibility.props`           | yes          | yes      | yes      | yes                               |
 | `ao.kind`                       | —            | `ssao`   | `gtao`   | `gtao`                            |
 | `ao.scale`                      | —            | 0.5      | 0.5      | 0.5                               |
 | `ao.samples`                    | —            | 8        | 16       | 32                                |
 | `ao.multiBounce`                | —            | yes      | yes      | yes                               |
 | `gi.kind`                       | —            | —        | `probes` | `probes` (`probes+ssgi` optional) |
 | `gi.probeSpacing` (m) x layers  | —            | —        | 8 x 3    | 4 x 3                             |
-| `gi.raysPerProbe`, `gi.storage` | —            | —        | 6, `sh`  | 12, `octahedral`                  |
+| `gi.raysPerProbe`, `gi.storage` | —            | —        | 64, `sh` | 128, `octahedral`                 |
+| `gi.bounces`                    | —            | —        | 2        | 3                                 |
 
 ### Reflections ([`reflections.md`](reflections.md))
 
@@ -280,9 +280,8 @@ The resolved parameter object for "every setting High" (abridged):
   "ambient": { "model": "sh" },
   "skyVisibility": {
     "resolution": 2,
-    "directions": 16,
-    "bend": 1,
-    "props": true
+    "rays": 32,
+    "bend": 1
   },
   "fog": {
     "model": "layers",
@@ -297,7 +296,8 @@ The resolved parameter object for "every setting High" (abridged):
       "kind": "probes",
       "probeSpacing": 8,
       "probeLayers": [1, 4, 12],
-      "raysPerProbe": 6,
+      "raysPerProbe": 64,
+      "bounces": 2,
       "storage": "sh"
     },
     "lights": { "mode": "buffer", "maxLocal": 16 },
