@@ -109,3 +109,9 @@ Port rendered at 800x600 from the T-229 record and bilinear-scaled to 1024x768 (
 | ruin-high     | 189      | 189     |
 
 All cells fail: a uniform red offset of about +20 over the whole frame against T-236's own 1024 frame (red mean 72.8 vs 52.8 on y 300-700), identical on a native 1024 render, so it is not the scaler. `HYPOTHESIS`: a port change since T-236's capture on 2026-11-12 (T-284 `62dd41f`, ambient for shape light, landed 2026-11-14); not isolated.
+
+### Re-score on the real GPU with sRGB screenshots (T-311 phase 2, 2026-11-14)
+
+`map-capture.ts run world_3` on the RTX 3070 (`nvidia/ampere`), launched with the sRGB output switches, no embedded profile; failing cells per
+shot, T-306's real-GPU number in brackets: ruins-columns 17 (was 189), ship-bubbles 5 (189), ruin-high 0 (189). Record `work/runs/707daf5-1448200c9ff812c2/t311-world_3.result` (frames `work/t-311/maps/world_3/`). Failing cells are the map's own
+gaps, not oracle failures.

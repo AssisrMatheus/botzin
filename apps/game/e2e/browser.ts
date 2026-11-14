@@ -40,15 +40,26 @@ export const goldenName = (view: string) =>
     ? `classic-golden-${view}`
     : `classic-golden-rtx3070-${view}`;
 
-/** Flags of the real-GPU route (AGENTS.md "Jobs", "GPU"): never `--native`, never a minimized window. */
-const REAL_GPU_ARGS = [
+/**
+ * Switches that make a real-GPU screenshot plain sRGB (T-311, `docs/research/screenshot-colour-srgb.md`): on Wayland
+ * Chrome takes the display's wide-gamut colour space from the compositor (`WaylandWpColorManagerV1`) and encodes an
+ * extended-range canvas, and with it the whole screenshot, in it; `--force-color-profile` alone does not change that.
+ */
+export const SRGB_OUTPUT_ARGS = [
+  '--disable-features=WaylandWpColorManagerV1',
+  '--force-color-profile=srgb'
+];
+
+/** Flags of the real-GPU route (AGENTS.md "Jobs", "GPU"): never `--native`, never a minimized window; sRGB output. */
+export const REAL_GPU_ARGS = [
   '--mute-audio',
   '--enable-unsafe-webgpu',
   '--ozone-platform=wayland',
   '--enable-features=Vulkan',
   '--disable-backgrounding-occluded-windows',
   '--disable-renderer-backgrounding',
-  '--disable-background-timer-throttling'
+  '--disable-background-timer-throttling',
+  ...SRGB_OUTPUT_ARGS
 ];
 
 /** True when this run launches headed: the real display, or the virtual one of SwiftShader and the refusal check. */

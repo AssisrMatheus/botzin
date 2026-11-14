@@ -52,3 +52,9 @@ blessed with the shift, so a re-bless needs the owner.
 The cause is the capture, not the port: the real-GPU screenshots embed a Display P3 ICC profile that `map-capture.ts` drops, and
 `frame-compare` reads P3 numbers as sRGB. `tagCanvasColorSpace` and its test were removed (`webgpu.ts` equals HEAD); the oracle runs
 above measured that rejected tag and do not count. Capture fix: T-311. See `docs/research/webgpu-canvas-colour-p3.md` (corrected).
+
+### Note from T-311 (2026-11-14, not an attempt)
+
+With the sRGB capture switches in `browser.ts`, `classic.ts --rows 4,7` passes on the RTX 3070 (`work/runs/707daf5-95c440c1b083943b/t311-classic-real`: row 4 cannon 0.998/0.994/0.979 and
+1.012/1.014/1.028, row 7 terrain 0.984 to 1.075) and on SwiftShader (`707daf5-b91c2e8f37c56267/t311-classic-swift`); the blue excess was the P3-encoded screenshot
+(`docs/research/screenshot-colour-srgb.md`). Still to do here: 3 passing runs on one key, and the cause line.

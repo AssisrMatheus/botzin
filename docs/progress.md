@@ -18,9 +18,9 @@ _Last updated: 2026-11-14_
 
 | State   | Count |
 | ------- | ----- |
-| Open    | 56    |
+| Open    | 57    |
 | Blocked | 2     |
-| Done    | 252   |
+| Done    | 253   |
 
 ## Queued
 
@@ -109,6 +109,7 @@ _Last updated: 2026-11-14_
 - 2026-11-14: host OOM killed the orchestrator tab: `run-record --input work/t-229` walked the Proton prefix's symlinks, launched through a wrapper script the hook did not wrap. T-308 done: listings never follow symlinks, the hook wraps every run-record form, `run-record run` relaunches into the slice (owner exception).
 - 2026-11-14: T-306 done: map frames scored at the original's 800x600 (bilinear upscale, fitted; control 0 cells). Re-scores per map in T-234 to T-238; world_3 and world_4 `under-lava` regressed (T-309 filed).
 - 2026-11-14: T-309 done (refuted): no commit regressed world_3 or `under-lava`; the old map baselines were SwiftShader and the real GPU renders under-fluid views grey and red-heavy (T-310 filed, sibling of T-307).
+- 2026-11-14: T-311 done: real-GPU screenshots are raw sRGB (Chrome's Wayland colour management off in the harness; profile guard), like the original's Xvfb frames. Map re-scores on the real GPU: world_3 17/5/0 (was 189 each); Classic rows 4 and 7 pass on both adapters (T-307's blue was the encoding). T-310's canvas tag rejected. Filed T-312 (refusal check window on the owner's display).
 - Post-MVP: T-214 (per-frame and per-tick allocation in the port's code; owner, 2026-11-11: heap may grow with the app, but nothing allocates per frame).
 
 ## Running

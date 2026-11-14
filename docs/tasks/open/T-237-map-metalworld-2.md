@@ -75,3 +75,9 @@ Port rendered at 800x600 from the T-229 record and bilinear-scaled to 1024x768 (
 | platform-far  | 116      | 36      |
 | inside-acid   | 161      | 118     |
 | dirigible-sky | 169      | 133     |
+
+### Re-score on the real GPU with sRGB screenshots (T-311 phase 2, 2026-11-14)
+
+`map-capture.ts run metalworld_2` on the RTX 3070 (`nvidia/ampere`), launched with the sRGB output switches, no embedded profile; failing cells per
+shot, T-306's real-GPU number in brackets: platform-pier 11 (was 88), platform-far 2 (36), inside-acid 40 (118), dirigible-sky 95 (133). Record `work/runs/707daf5-1587b3778c25e2dc/t311-metalworld_2.result` (frames `work/t-311/maps/metalworld_2/`). Failing cells are the map's own
+gaps, not oracle failures.

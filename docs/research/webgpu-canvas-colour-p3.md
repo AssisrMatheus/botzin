@@ -1,5 +1,7 @@
 # Real-GPU screenshots carry a Display P3 profile that the capture drops (T-310)
 
+> **Cause (T-311):** see [`screenshot-colour-srgb.md`](screenshot-colour-srgb.md): the profile appears only for the extended-range `rgba16float` canvas; `--disable-features=WaylandWpColorManagerV1` removes it.
+>
 > **Correction (validator, 2026-11-14):** the first reading below, that the port's canvas was wrongly converted, is wrong. The real-GPU
 > screenshots embed a "Display P3 Gamut with sRGB Transfer" ICC profile; converted by it, the unfixed (82, 151, 152) is exactly sRGB
 > (51, 153, 153). Chrome colour-managed correctly. `map-capture.ts` drops the profile and `frame-compare` reads P3 numbers as sRGB,

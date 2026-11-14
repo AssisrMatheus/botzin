@@ -185,3 +185,143 @@ clean copy, and either lands the fix or finds what attempt 3 missed. T-112 and T
 Attempt 3's `match-engine.ts` change (`capture` runs every per-frame update of `draw`) landed as `8146bfc` on 2026-11-14
 with no Validation entry and its oracle still not met (no 3-in-a-row on one key, no Classic, no restart `--strict`). The
 task stays blocked; the re-architect escalation is started this session and judges the committed change against the oracle.
+
+### Escalation (re-architect Opus, 2026-11-14) - in progress
+
+- **Records left by the killed escalation agent (HEAD `dab75b0`, each on its own key, so none is 3-in-a-row):** real GPU
+  `t274-e2e-{1,2,3}` all FAIL, but on checks outside this task (label placement and HUD Labels button, VRAM
+  `VK_ERROR_OUT_OF_DEVICE_MEMORY` / device lost, allocation 15-17 MB/s at real-GPU frame rates, bots=2), none on the
+  inspector checks; SwiftShader `t274-e2e-swiftshader-1` FAIL (loop 2033 ms fed in 4102 ms, threshold 2051; and the
+  interpolation toggle with `blendBack` a third frame `40b2c416…`, so `8146bfc` did not remove the flake),
+  `t274-e2e-swiftshader-2` PASS, `-3` killed (invalid); Classic `--swiftshader` 10/10; restart `--strict` 1/1 PASS. Its
+  diagnostic (`work/t-274/arch/diag-1.log`, 30 off/on cycles with 700 ms waits, inspector mode alone) showed 0 of 30
+  differing: the flake needs load, that is fewer animation frames between the toggles and the captures.
+- **Code reading (`HYPOTHESIS`, being tested):** the projected-shadow bitmaps keep history. `projected-shadow-view.ts:516-525`
+  redraws a slot's bitmap only on a property change or when `now - slot.lastBitmap > frameExpiration` (25 or 100 ms,
+  `projected-shadow.ts:36-58`, `Shadow::prepare`). With `clock=manual`, an animation frame passes `now = fedMs`
+  (`water-clock.ts`), which after the inspector's fire loop (`inspector.ts:313`, up to 600 x 32 ms) is past 1000, while a
+  capture passes `now = 1000`: a capture never redraws (negative delta) and shows the bitmap the last animation frame drew.
+  The bitmap's light basis depends on the camera distance (`DEFAULT_DISTANCE_DETAILS` skew, `projected-shadow.ts:28-33`), and
+  the camera moves with the interpolation toggle. With interpolation off, a frame redraws the bitmap at the off camera; if no
+  frame runs between "on" and the capture (a loaded SwiftShader frame takes longer than `setControl`'s 700 ms), the capture
+  shows the off bitmap under the on uniforms: the third frame (`21ef…`, `40b2…`). This also explains why `8146bfc` did not
+  help: its `projectedShadows.update(camera, 1000)` in the capture cannot expire a bitmap drawn at `now > 1000`.
+- **Diagnostic (temporary `T274-DIAG` in `inspector.ts`):** 12 cycles of toggle-and-capture inside one page task (no
+  animation frame between a toggle and its capture), then the same capture after 900 ms of frames;
+  `work/t-274/arch/diag-norace.log`.
+- **Reproducer result** (`work/t-274/arch/diag-norace.log`, record `work/runs/dab75b0-4fb41a019cac23c5/t274-diag-norace.*`,
+  SwiftShader): 12 of 12 cycles, toggle off then on with captures in the same page task, the capture after "on" differs from
+  the baseline by 74 px, 1 LSB, box x 562..637, y 370..446 (the exact box of attempt 3 and the third frame); two captures in a
+  row are equal (0 px) and a capture after 900 ms of animation frames is equal again (0 px). So the flake is deterministic
+  given the frame timing: the state the capture sees converges only through later animation frames. Frames did run in the
+  fast window (12), so "no frame at all" is not the condition; next run alternates the projected shadows off and on and
+  logs their per-slot state (`diag-shadows.log`).
+- **Projected shadows refuted again** (`work/t-274/arch/diag-shadows.log`): `fedMs` is 7440 at the check (so the shadow
+  clocks do go backwards at a capture, as read above), but with `shadowLevers.setEnabled(false)` the same 74 px box appears,
+  and each shadow slot's prepared state is equal at the baseline and at the "third" capture. The expiry mismatch is real
+  but is not this flake. Next: count the animation frames the frame needs to converge, in three orders (no frame while off,
+  two frames while off, two frames after on), and save the two frames (`diag-a.png`, `diag-c.png`).
+- **New `HYPOTHESIS` (three r186 source):** a skinned mesh's bone matrices are recomputed once per node frame:
+  `nodes/accessors/Skinning.js:240-262` skips `skeleton.update()` when `_skeletonsUpdated.get(skeleton) === frameId`, and
+  `frameId` advances only in the renderer's animation loop (`renderers/common/Animation.js:83`, `NodeFrame.update`) or in
+  `compileAsync` (`Renderer.js:949`). `capture` renders outside the loop, so it reuses the bone matrices of the last animation
+  frame. With interpolation off a frame skins the bots at alpha 1 (`place`, `animator.sync(..., alpha)`); toggled back on,
+  a capture before the next frame draws the on-state scene with the off-state bones: a bot-sized 1 LSB box. Any later frame
+  re-skins them, so the capture converges. `8146bfc` cannot fix this (it changes what `capture` updates on the CPU, not the
+  node frame). The bots are `SkinnedMesh` (`match-model.ts:94`).
+- **Confirmed** (`work/t-274/arch/diag-converge.log`, frames `diag-a.png`, `diag-c.png`, `diag-a-box.png`): the 74 px box is
+  the near bot's helmet (a `SkinnedMesh`), and the capture converges after exactly one animation frame (`[74,0,0,0,0,0,0]`)
+  whether frames ran while interpolation was off or not. (That run then broke on a page reload: my edit of
+  `match-engine.ts` below reached its Vite dev server; the two cycles before it are valid.)
+- **Fix (`match-engine.ts`, uncommitted):** `capture` no longer renders from outside the loop. It queues a request; the next
+  animation frame (`frame`) renders it in place of that frame's present: `clockSeconds` = the capture's seconds,
+  `draw(latest, false)`, `readFrame()`. A capture is then a node frame of its own, so three re-skins the bots for it.
+  `dispose` resolves pending captures with `undefined`. No oracle, golden or tolerance changed.
+- **Fix verified on the flake** (`work/t-274/arch/diag-fix3.log`): the three orders give `[0,0,0,0,0,0,0]` (before: 74 px
+  then 0). **But the in-loop capture can stall:** runs `diag-fix`, `diag-fix2` had a capture resolve `undefined` (the
+  pending request settled by `dispose`) and `diag-fix3` timed out in CDP at the diagnostic's fourth cycle. The capture now
+  rejects if the draw throws (`reject` in the request), and the diagnostic prints its step after 20 s
+  (`diag-fix4.log`). Under investigation.
+- **In-loop capture dropped.** `diag-fix4.log`: a capture queued for the loop stalled at the sixth capture in a row (50
+  frames counted, then no answer; the harness retried the page). Rather than chase the loop's scheduling, `capture` stays
+  synchronous as before and starts its own node frame: `startNodeFrame()` calls the renderer's `_nodes.nodeFrame.update()`
+  (three r186 private field, read with `Reflect.get` like the backend's `device`; a missing field throws), exactly what
+  `Animation.js:83` does each animation frame. Then `draw(latest, false)` and `readFrame()` as in `8146bfc`. The port uses no
+  TSL `time`/`deltaTime` node (grep), so the node frame's timer fields change nothing drawn. Run: `diag-nodeframe.log`.
+- **Node-frame fix verified** (`work/t-274/arch/diag-nodeframe.log`, SwiftShader): 6 of 6 cycles in all three orders
+  `[0,0,0,0,0,0,0]`; the inspector group's own checks pass (determinism, restore, interpolation toggle with
+  `blendBack == withBlend`). `T274-DIAG` removed; `apps/game/e2e/inspector.ts` equals HEAD. Oracle runs on the real GPU
+  (orchestrator, 2026-11-14; T-311's `WaylandWpColorManagerV1` change is in `browser.ts`): `t274-e2e-real-{1,2,3}`,
+  `t274-classic-real`, `t274-restart-strict-real`.
+- **Classic, real GPU, first run** (`work/t-274/arch/classic-real.out`, record `t274-classic-real`, `nvidia/ampere`): 4/10.
+  Rows 2, 7, 9 and 10 are harness errors (`agent-browser open: Resource temporarily unavailable (os error 11)`, and row 9's
+  restart did not settle): the host ran my e2e and Classic side by side with other agents' browsers. Row 4 is out of band
+  (T-307's). **Row 1 FAILs: shot max 247 LSB, tick0 max 99 LSB, about half the pixels at 1 LSB**
+  (`work/t-091/diff-classic-golden-rtx3070-*-classic-now-*.json`) against the goldens blessed at `1a7969f` (T-282 note,
+  0 LSB then). Not yet known whether this tree's capture change, T-311's browser flags or another commit since `1a7969f`
+  moved it; an A/B on the real GPU (row 1 with and without the `match-engine.ts` diff) is the next step, after the e2e runs.
+- **e2e real GPU run 1** (record `work/runs/707daf5-64fc65b18b6f0bf4/t274-e2e-real-1.*`, `nvidia/ampere`): exit 1, but every
+  T-274 check is `ok`: loop 129 ticks / 4159 ms fed in 4067 ms; inspector determinism, restore (all `backEqual`), and the
+  interpolation toggle (`blendBack == withBlend`). The FAILs are the same as on `dab75b0` before this change: label placement
+  and the HUD Labels button (label heights 0), `VK_ERROR_OUT_OF_DEVICE_MEMORY`, allocation about 17 MB/s at real-GPU frame
+  rates, bots=2 `createBuffer` errors. None touches `capture`.
+- **Restart `--strict`, real GPU** (`work/t-274/arch/restart-real.out`, record key `707daf5-72e98b247f1886b0`,
+  `nvidia/ampere`): 0/1, a one-time step between the first start and restarts 1-3 (attributes 169 | 186 | 186 | 186,
+  geometries 102 | 109, programs 80 | 81). That is T-303's first-start family (open), and the restart check never calls
+  `capture` (only `readback.ts`, `inspector.ts` and `presets.ts` do), so it is not this change's. SwiftShader restart
+  `--strict` passed on `dab75b0` with `8146bfc` in.
+- **Row 1's FAIL above is a harness error, not a pixel change.** Its `save` of `classic-now-*` failed under the same
+  agent-browser overload, so `compare` read the stale `work/t-091/classic-now-*.rgba` of 14:37 (the killed agent's
+  SwiftShader run) against the RTX golden: 3,155 pixels over 8 levels, exactly T-282's measured RTX-vs-SwiftShader
+  difference (`row1-real-diff-*.png`). Classic real GPU rerun alone after the e2e runs. e2e real run 2
+  (`707daf5-d8f19ac38a2ded3b`): T-274 checks all `ok`, same out-of-scope FAILs. Every run so far got its own key: other
+  agents' uncommitted edits change the diff hash, so "3 in a row on one key" needs a quiet tree.
+- **e2e real GPU run 3** (`707daf5-e28b896bbc5e899e`): T-274 checks all `ok` (loop 129 ticks / 4150 ms in 4037 ms); same
+  out-of-scope FAILs (labels, allocation). So on the real GPU the four checks this task names pass 3 of 3, on three keys.
+- **Classic real GPU, alone** (`work/t-274/arch/classic-real-2.out`, record key `707daf5-0d5db2ff1cc9e159`,
+  `nvidia/ampere`): **9/10**. Row 1 is 0 LSB on shot and tick0 against the RTX goldens, so the node-frame capture moves no
+  pixel of the readback. Rows 4 and 7 pass now that T-311's flags are in `browser.ts`. Row 9 FAILs on T-303's first-start
+  step (attributes 183 | 186 | 186 | 183). SwiftShader second opinion: Classic `--swiftshader` 10/10 on `dab75b0` (with
+  `8146bfc`); the node-frame change itself was checked there by the inspector group (`diag-nodeframe.log`, PASS).
+
+**Escalation verdict (re-architect, 2026-11-14).**
+
+- **Root cause of the interpolation flake:** three r186 re-skins a `SkinnedMesh` once per node frame (`Skinning.js:240-262`),
+  and only the animation loop advances the node frame (`Animation.js:83`). `capture` renders outside the loop, so it reused
+  the bone matrices of the last animation frame: after interpolation off then on, a capture taken before the next frame
+  showed the helmet of the near bot posed at alpha 1 (74 px, 1 LSB). Load decides whether a frame runs in between, hence
+  the flake. Reproduced 12 of 12 and 24 of 24, fixed 6 of 6 in all three orders.
+- **Fix (uncommitted, `apps/game/src/renderer/match-engine.ts` only):** `capture` calls `startNodeFrame()` (the renderer's
+  `_nodes.nodeFrame.update()`, as the loop does) before `draw(latest, false)` and `readFrame()`. No oracle, golden or
+  tolerance was changed; the diagnostic is removed and `inspector.ts` equals HEAD.
+- **`8146bfc` is correct port behaviour but did not fix the flake.** A read-back is a debug seam, not a game rule; running
+  every per-frame update of `draw` for it is what any frame the loop draws gets, and it changes no simulation value
+  (presentation only). The flake survived it (`t274-e2e-swiftshader-1` on `dab75b0`). On under-fluid captures: T-309
+  measured HEAD with `8146bfc` reverted pixel-identical on world_3 (`docs/tasks/done/T-309-underwater-capture-regression.md`),
+  so it does not change what an underwater capture shows. Residual history in captures, not hit by any check today: the
+  projected-shadow bitmap expiry compares a capture's `now` (its water clock, 1000 ms) with frames' `now` (`fedMs`, 7440 ms
+  in the inspector), so a capture never redraws a bitmap (`projected-shadow-view.ts:516-525`), and precipitation advances by
+  `max(0, seconds - lastSeconds)` (`precipitation.ts:427`). Both give the same pixels for the same history, but not for any
+  history. Proposed task below.
+- **Oracle as written cannot pass, for reasons outside this task**, so the task should not close on "default mode 3 in a
+  row": on the real GPU every default run FAILs on label placement and the HUD Labels button (label heights 0), the
+  allocation check (about 17 MB/s at real-GPU frame rates against 2.2), and VRAM or `createBuffer` errors in bots=2;
+  restart `--strict` and Classic row 9 FAIL on T-303; and the run-record key changes with every other agent's uncommitted
+  edit, so 3 runs on one key need a quiet tree.
+
+**New approach (move back to `open/`):**
+
+1. Oracle, narrowed to what this task owns: on the real GPU (`nvidia/ampere` in each record), the four named checks
+   (`inspector: the frame reads back deterministically`, `inspector: restoring those controls`, `inspector: interpolation
+   toggle`, `match: real time drives the fixed 32 ms loop`) are `ok` in 3 default-mode runs on one run-record key, taken on
+   a tree quiet enough to hold one key; plus `bun run e2e/run.ts --mode inspector --swiftshader` 3/3 as the second opinion;
+   Classic row 1 0 LSB on both adapters. Already met on three separate keys (`707daf5-64fc…`, `-d8f1…`, `-e28b…`).
+2. The loop margin stays T-278. Restart `--strict` and Classic row 9 stay T-303.
+3. File (orchestrator): (a) the real-GPU label failures (`label follows the object at DPR 1/2`, `HUD Labels button`,
+   `terrain frame still shows label`: label heights 0, the object 250 px from where the check expects it); (b) the
+   allocation check at real-GPU frame rates (16.8-17 MB/s, 2,400 frames per window); (c) `VK_ERROR_OUT_OF_DEVICE_MEMORY` and
+   `createBuffer ... too large` in bots=2 under parallel jobs; (d) captures independent of frame history: the
+   projected-shadow expiry and precipitation steps above, oracle the T-274 off/on reproducer with a shadow caster in view
+   and precipitation on.
+- Stop-hook check: `loaded-world.test.ts` failed once while three browser jobs ran at once; alone it passes 1/1
+  (`work/t-274/arch/loaded-world.out`). It does not call `capture`.

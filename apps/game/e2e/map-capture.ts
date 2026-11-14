@@ -24,6 +24,7 @@ import { createBrowser } from './browser.ts';
 import { devCache } from './dev-cache.ts';
 import { waitFrames } from './frames.ts';
 import { enterHarness, trackProcess } from './harness-lifecycle.ts';
+import { assertNoProfile } from './srgb-capture.ts';
 
 const APP = fileURLToPath(new URL('../', import.meta.url));
 const ROOT = fileURLToPath(new URL('../../../', import.meta.url));
@@ -577,7 +578,12 @@ const capture = async (
 
       await browser.run(['screenshot', raw]);
 
-      const image = decodePng(readFileSync(raw));
+      // T-311: the browser is launched with sRGB output; a screenshot with a display profile is raw P3, never scored.
+      const shotBytes = readFileSync(raw);
+
+      assertNoProfile(shotBytes, shot.name);
+
+      const image = decodePng(shotBytes);
 
       if (image.width !== size.width || image.height !== size.height) {
         throw new Error(
@@ -587,9 +593,7 @@ const capture = async (
 
       writeFileSync(
         join(out, `${shot.name}.png`),
-        native
-          ? readFileSync(raw)
-          : encodePng(resize(image, SCREEN.width, SCREEN.height))
+        encodePng(native ? image : resize(image, SCREEN.width, SCREEN.height))
       );
       log.push({
         cameraState: await browser.evaluate<unknown>(

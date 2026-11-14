@@ -129,3 +129,9 @@ Port rendered at 800x600 from the T-229 record and bilinear-scaled to 1024x768 (
 | masked-rect  | 169      | 67      |
 | under-lava   | 153      | 153     |
 | bridges-lava | 147      | 92      |
+
+### Re-score on the real GPU with sRGB screenshots (T-311 phase 2, 2026-11-14)
+
+`map-capture.ts run world_4` on the RTX 3070 (`nvidia/ampere`), launched with the sRGB output switches, no embedded profile; failing cells per
+shot, T-306's real-GPU number in brackets: crater-rim 59 (was 119), masked-rect 0 (67), under-lava 0 (153), bridges-lava 46 (92). Record `work/runs/707daf5-e9fd5fae82a4df80/t311-world_4.result` (frames `work/t-311/maps/world_4/`). Failing cells are the map's own
+gaps, not oracle failures.

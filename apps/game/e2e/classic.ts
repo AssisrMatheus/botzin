@@ -22,7 +22,13 @@
 //
 // `--bless` stores the row 1 golden from the current tree (work/t-091/classic-golden-*): do it only for a tree whose
 // look is the reference. A row whose inputs under work/ are missing prints SKIP and does not count as a FAIL.
-import { copyFileSync, existsSync, mkdirSync, writeFileSync } from 'node:fs';
+import {
+  copyFileSync,
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  writeFileSync
+} from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { inflateSync } from 'node:zlib';
 
@@ -34,6 +40,7 @@ import { enterHarness, trackProcess } from './harness-lifecycle.ts';
 import { materialChecks } from './materials.ts';
 import { memoryStep } from './mvp.ts';
 import { jobsFromArguments, runJobs } from './pool.ts';
+import { assertNoProfile } from './srgb-capture.ts';
 import { timingReport } from './timing.ts';
 
 const APP = fileURLToPath(new URL('../', import.meta.url));
@@ -603,6 +610,7 @@ const capturePose = async (
     "document.querySelectorAll('[data-testid$=-print]').forEach((e) => { e.style.visibility = 'hidden'; })"
   );
   await browser.run(['screenshot', `${prefix}.png`]);
+  assertNoProfile(readFileSync(`${prefix}.png`), `${prefix}.png`);
 };
 
 /** Fresh port captures at the two T-028 poses, once per run (rows 3 and 4 share them). */
@@ -762,6 +770,7 @@ const terrainRow = async (url: string): Promise<RowResult> => {
     );
     await Bun.sleep(2000);
     await browser.run(['screenshot', `${OUT}terrain-port.png`]);
+    assertNoProfile(readFileSync(`${OUT}terrain-port.png`), 'terrain-port.png');
   } finally {
     await browser.run(['close']).catch(() => undefined);
   }

@@ -88,3 +88,9 @@ Port rendered at 800x600 from the T-229 record and bilinear-scaled to 1024x768 (
 | smoke-water | 161      | 99      |
 | east-island | 167      | 12      |
 | under-fog   | 161      | 41      |
+
+### Re-score on the real GPU with sRGB screenshots (T-311 phase 2, 2026-11-14)
+
+`map-capture.ts run swamp` on the RTX 3070 (`nvidia/ampere`), launched with the sRGB output switches, no embedded profile; failing cells per
+shot, T-306's real-GPU number in brackets: shore-tomb 10 (was 16), smoke-water 98 (99), east-island 10 (12), under-fog 0 (41). Record `work/runs/707daf5-ae040e8a5a56e307/t311-swamp.result` (frames `work/t-311/maps/swamp/`). Failing cells are the map's own
+gaps, not oracle failures.

@@ -61,6 +61,13 @@ reading the agent's reasoning.
      passes.
   4. **A gap is real only when it fails the cell rule.** A region that passes needs no port change; a task whose
      region passes closes on that score.
+  5. **Same colour path on both sides (owner, 2026-11-14).** Both frames hold raw sRGB with no display colour
+     management. The original's frames are raw (Xvfb, `import -window root`, no profile: `work/t-229/run.py`); the
+     port's harness browsers turn off Chrome's Wayland colour management on the Linux real-GPU route
+     (`SRGB_OUTPUT_ARGS` in `apps/game/e2e/browser.ts`, T-311), and the scoring harnesses (`map-capture.ts`,
+     `classic.ts`) refuse a screenshot that carries an ICC profile. A
+     difference that appears on one adapter only is checked against the capture's colour path before the renderer is
+     changed ([`research/screenshot-colour-srgb.md`](../research/screenshot-colour-srgb.md)).
 - **Strong or weak.** A strong oracle is mechanical and repeatable. A weak oracle is a second opinion: another
   decompiler, another agent, or a reading of the code. A result checked only by a weak oracle stays a `HYPOTHESIS`.
 - **One line, then the detail.** An oracle prints `PASS` or `FAIL` on its first line, then a short diff or error the

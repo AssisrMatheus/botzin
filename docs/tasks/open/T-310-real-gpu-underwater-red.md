@@ -109,3 +109,30 @@ dark blue-grey): check `--rows 4,7` once Classic is free.
 The cause is the capture, not the port: the real-GPU screenshots embed a Display P3 ICC profile that `map-capture.ts` drops, and
 `frame-compare` reads P3 numbers as sRGB. `tagCanvasColorSpace` and its test were removed (`webgpu.ts` equals HEAD); the oracle runs
 above measured that rejected tag and do not count. Capture fix: T-311. See `docs/research/webgpu-canvas-colour-p3.md` (corrected).
+
+#### Validation addendum (2026-11-14, same validator, after the owner's direction: same colour path both sides)
+
+- **Where the conversion enters (Q1).** Only the composited screenshot: `map-capture.ts:578` `browser.run(['screenshot', ...])`
+  (and Classic rows 4 and 7, `classic.ts:605`, `:764`). The renderer readback is untouched by it. Within the screenshot the
+  conversion is not uniform: the WebGPU canvas is converted sRGB -> P3, while a 2D canvas on the same page keeps its raw
+  numbers (`probe7-real/v.canvas2d.png` reads (51, 153, 153) under the same P3 profile). So converting the whole screenshot
+  back by its ICC profile would fix the 3D view and shift the DOM HUD; that route is second best.
+- **(a) Raw sRGB port capture: yes.** `match-engine.ts` `readFrame` (HEAD line 2850 region) renders the pipeline into an
+  8-bit `NoColorSpace` `RenderTarget` (the `output` stage encodes sRGB in the shader, ADR 0015) and reads it with
+  `renderer.readRenderTargetPixelsAsync`: a GPU copy before canvas presentation, so no Chrome colour management on any
+  display. It is exposed as `window.botzin.match.capture(seconds)` (HEAD `match-engine.ts:3044`; used by `e2e/readback.ts`,
+  `presets.ts:151`, and T-274's `inspector.ts`). map-capture would call it in place of `screenshot` and encode the RGBA
+  bytes (no ICC, like the original's). It holds the WebGPU view and nameplate `plates`, not the DOM HUD; the map masks
+  already cover the HUD (`work/t-232/masks/ruins-near.json`: `hud-top`, `player-list`, `radar`, `speed`, ...); the harness
+  task must confirm every DOM HUD region is masked in each map's mask set. T-274 is changing `capture` (renders inside
+  the animation loop), so the harness change waits for T-274 to land.
+- **(b) The original's capture is raw.** It is not XWayland: `work/t-229/run.py:32,43-44` set `DISPLAY=:229` and drop
+  `WAYLAND_DISPLAY`, `:200` starts `Xvfb :229 -screen 0 1024x768x24`, and `:95` shoots `import -display :229 -window root`
+  (provenance lines 11, 34, 53, 89). Xvfb is a memory framebuffer with no colour management and no display profile, so
+  the PNGs hold the bytes Wine's GL wrote. The frames carry no ICC profile, only ImageMagick's default sRGB `cHRM`
+  (`work/t-229/world_3/frames/ship-bubbles.png`, `ruins-columns.png`, `world_4/frames/crater-rim.png`).
+- **Correction to the entry above.** Classic row 1 (`classic-golden-rtx3070-*`) is a `match.capture` readback, so it never had
+  the shift and does not move. Rows 4 and 7 take screenshots and compare against the original's captures, so they need
+  the same raw path and no re-bless. T-307 (rows 4 and 7, blue on the real GPU only) fits this cause: `HYPOTHESIS` until
+  those rows run on the raw path.
+- **Q3 unchanged.** Records are stale for the current tree, and five world_3/world_4 shots were not re-scored.

@@ -101,3 +101,9 @@ Port rendered at 800x600 from the T-229 record and bilinear-scaled to 1024x768 (
 | bda-spawn     | 186      | 40      |
 | bdb-lightning | 185      | 0       |
 | rocks-terrain | 169      | 23      |
+
+### Re-score on the real GPU with sRGB screenshots (T-311 phase 2, 2026-11-14)
+
+`map-capture.ts run deadcolony` on the RTX 3070 (`nvidia/ampere`), launched with the sRGB output switches, no embedded profile; failing cells per
+shot, T-306's real-GPU number in brackets: bdd-flare 0, bda-spawn 40, bdb-lightning 0, rocks-terrain 23 (unchanged from T-306: 0, 40, 0, 23). Record `work/runs/707daf5-b95041237c5b8aa6/t311-deadcolony.result` (frames `work/t-311/maps/deadcolony/`). Failing cells are the map's own
+gaps, not oracle failures.
