@@ -90,3 +90,14 @@ No browser, no Proton.
   Possible cause (`HYPOTHESIS`): the shape's light comes from the terrain lightmap under the interior instead of the
   interior's own lighting. It is a defect, not random content; file it with the follow-ups (1)-(3) of Attempt 1.
 - **Browser check for the orchestrator (after T-279):** `e2e/run.ts --mode map-deadcolony`.
+
+### T-306 re-score at 800x600 (2026-11-14, worker note, not an attempt)
+
+Port rendered at 800x600 from the T-229 record and bilinear-scaled to 1024x768 (`apps/game/e2e/map-capture.ts`, scaler: `docs/research/original-capture-scaling.md`), `frame-compare cells` with this task's `work/t-238/masks`, real GPU. Run record `work/runs/a161dbf-59a2acafd7f07d90/t306-deadcolony.result` (log `work/t-306/rr-deadcolony.log`; frames `work/t-306/deadcolony/`).
+
+| Frame         | Compared | Failing |
+| ------------- | -------- | ------- |
+| bdd-flare     | 181      | 0       |
+| bda-spawn     | 186      | 40      |
+| bdb-lightning | 185      | 0       |
+| rocks-terrain | 169      | 23      |

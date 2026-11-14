@@ -118,3 +118,14 @@ a full match. Parent: [T-223](T-223-all-missions.md); inventory: [`research/all-
 - **Review board.** `work/review-t234/manifest.json` (4 items); `botzin-review-board serve ... --port 8797`: `READY`, HTTP 200, stopped. Nothing left running (`pgrep` empty).
 - **Proposed follow-ups.** (1) "Distant lava is not fogged to the sky fog colour in the original (world_4 `crater-rim`, `bridges-lava`)"; (2) "World emitter smoke under the terrain or the lava surface is visible in the port (world_4 `bridges-lava`)"; (3) `asset-pack build` writes the `.mv` movie JSON (`dirigible4.json` was a manual step, as `dirigible7`); (4) T-258 gains `masked-rect` cells 28, 49, 70, 90, 91, 111, 112, 132, 152, 153, 173, 174, 186-188.
 - **Files changed (phase B):** `apps/game/e2e/run.ts`, `apps/game/src/renderer/map-environment.test.ts`, `tooling/sim-derive/src/tests.rs`, this task file; under `work/` (git-ignored): `t-234/` (capture, masks, scores, e2e log, diag), `review-t234/`, `converted/data/movies/dirigible4.json`.
+
+### T-306 re-score at 800x600 (2026-11-14, worker note, not an attempt)
+
+Port rendered at 800x600 from the T-229 record and bilinear-scaled to 1024x768 (`apps/game/e2e/map-capture.ts`, scaler: `docs/research/original-capture-scaling.md`), `frame-compare cells` with this task's `work/t-234/masks`, real GPU. Run record `work/runs/a161dbf-62edcec343a8a013/t306-world_4.result` (log `work/t-306/rr-world_4.log`; frames `work/t-306/world_4/`).
+
+| Frame        | Compared | Failing |
+| ------------ | -------- | ------- |
+| crater-rim   | 161      | 119     |
+| masked-rect  | 169      | 67      |
+| under-lava   | 153      | 153     |
+| bridges-lava | 147      | 92      |

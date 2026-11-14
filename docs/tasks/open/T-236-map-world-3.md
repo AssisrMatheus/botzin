@@ -97,3 +97,15 @@ errors T-238 reported in world_3 code pass eslint now; tsc was not re-run, becau
   against the original's, (c) the far-water strip, untested against T-253. The whale clock is a capture calibration
   that the owner still has to accept. File the proposed follow-ups (1)-(6) of Attempt 1 before attempt 2. `ruins-far` is unscored (no camera record).
 - **Browser check for the orchestrator (after T-279):** `e2e/run.ts --mode map-world_3`.
+
+### T-306 re-score at 800x600 (2026-11-14, worker note, not an attempt)
+
+Port rendered at 800x600 from the T-229 record and bilinear-scaled to 1024x768 (`apps/game/e2e/map-capture.ts`, scaler: `docs/research/original-capture-scaling.md`), `frame-compare cells` with this task's `work/t-236/masks`, real GPU. Run record `work/runs/a161dbf-890d7936aaba8f31/t306-world_3.result` (log `work/t-306/rr-world_3.log`; frames `work/t-306/world_3/`).
+
+| Frame         | Compared | Failing |
+| ------------- | -------- | ------- |
+| ruins-columns | 189      | 189     |
+| ship-bubbles  | 189      | 189     |
+| ruin-high     | 189      | 189     |
+
+All cells fail: a uniform red offset of about +20 over the whole frame against T-236's own 1024 frame (red mean 72.8 vs 52.8 on y 300-700), identical on a native 1024 render, so it is not the scaler. `HYPOTHESIS`: a port change since T-236's capture on 2026-11-12 (T-284 `62dd41f`, ambient for shape light, landed 2026-11-14); not isolated.

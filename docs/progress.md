@@ -20,7 +20,7 @@ _Last updated: 2026-11-14_
 | ------- | ----- |
 | Open    | 56    |
 | Blocked | 2     |
-| Done    | 250   |
+| Done    | 251   |
 
 ## Queued
 
@@ -107,6 +107,7 @@ _Last updated: 2026-11-14_
 - 2026-11-12 afternoon: T-281, T-283, T-268 (harness lifecycle, run records, dev cache); T-279 far plane; T-288, T-287, T-289 part, T-302 (deadcolony bot light, interior haze, local flare); T-272 (near water layout), T-276 (fog equals the original's), T-296 (HUD direction), T-271, T-233 done. Handoff: `handoff/2026-11-12-t223-afternoon.md`.
 - 2026-11-14: the afternoon's tree landed without validators (`8146bfc` T-274, `c41586f` T-303, `62dd41f` T-284, `de63bdc` T-289, `99afdf7` T-282); task files reconciled and validators started. Filed T-306 (map frames at the original's 800x600) and T-307 (Classic rows 4 and 7 on the real GPU).
 - 2026-11-14: host OOM killed the orchestrator tab: `run-record --input work/t-229` walked the Proton prefix's symlinks, launched through a wrapper script the hook did not wrap. T-308 done: listings never follow symlinks, the hook wraps every run-record form, `run-record run` relaunches into the slice (owner exception).
+- 2026-11-14: T-306 done: map frames scored at the original's 800x600 (bilinear upscale, fitted; control 0 cells). Re-scores per map in T-234 to T-238; world_3 and world_4 `under-lava` regressed (T-309 filed).
 - Post-MVP: T-214 (per-frame and per-tick allocation in the port's code; owner, 2026-11-11: heap may grow with the app, but nothing allocates per frame).
 
 ## Running

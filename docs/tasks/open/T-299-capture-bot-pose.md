@@ -29,3 +29,9 @@ original.
 ## Questions
 
 ## Attempt log
+
+### 2026-11-14 orchestrator: the turn shows on every map
+
+The T-306 validator (2026-11-14) saw the port's bot turned about 90 degrees from the original's in every re-scored map
+frame (`work/t-306/<map>/`), not only deadcolony `bda-spawn`; the bot is masked, so scores are unaffected. Captures now
+go through `apps/game/e2e/map-capture.ts` (T-306): pose the bot there.

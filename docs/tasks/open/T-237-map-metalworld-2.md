@@ -64,3 +64,14 @@ a full match. Parent: [T-223](T-223-all-missions.md); inventory: [`research/all-
 - **Review board.** `work/review-t237/manifest.json` (4 items); `botzin-review-board serve ... --port 8798`: `READY`, HTTP 200, stopped (`pgrep` empty). Browser session closed.
 - **Proposed follow-ups.** (1) far fluid fog (world_4 and metalworld_2); (2) a phase-aligned capture of the sky clouds (first-draw time of the original's clouds from the binary); (3) `match.capture` draws interiors dark (shadow state), a capture-path bug.
 - **Files changed:** `apps/game/e2e/run.ts`, `apps/game/src/renderer/map-environment.test.ts`, `packages/sim/tests/metalworld_2.rs` (new), this task file; `work/` (git-ignored): `t-237/`, `review-t237/`, `converted/data/terrains/metalworld_2_light.webp`, pack output.
+
+### T-306 re-score at 800x600 (2026-11-14, worker note, not an attempt)
+
+Port rendered at 800x600 from the T-229 record and bilinear-scaled to 1024x768 (`apps/game/e2e/map-capture.ts`, scaler: `docs/research/original-capture-scaling.md`), `frame-compare cells` with this task's `work/t-237/masks`, real GPU. Run record `work/runs/a161dbf-8cb0c4e2575f2a5f/t306-metalworld_2.result` (log `work/t-306/rr-metalworld_2.log`; frames `work/t-306/metalworld_2/`).
+
+| Frame         | Compared | Failing |
+| ------------- | -------- | ------- |
+| platform-pier | 159      | 88      |
+| platform-far  | 116      | 36      |
+| inside-acid   | 161      | 118     |
+| dirigible-sky | 169      | 133     |

@@ -36,6 +36,7 @@ slowest commands. Read them before changing a harness.
 | Iterate on one group (same servers, same setup)         | `bun run e2e/run.ts --only dev:effects` (substring of `mode:name`; `--mode dev`) |
 | One dev group by mode name                              | `--mode inspector\|effects\|difficulty\|scenario\|allocation`                    |
 | Iterate on some Classic rows                            | `bun run e2e/classic.ts --rows 1,4`                                              |
+| Render a map's frames at 800x600 and score them (T-306) | `bun run e2e/map-capture.ts run <map>`; `control` for the scaler self-control    |
 | Change how many sessions run at once (default 3)        | `--jobs N` or `BOTZIN_E2E_JOBS=N`; `--jobs 1` is the old sequential order        |
 | Write the check names and verdicts (for a before/after) | `--report FILE` (JSON `{ mode, name, ok }` per check)                            |
 

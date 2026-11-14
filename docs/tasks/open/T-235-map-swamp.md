@@ -77,3 +77,14 @@ a full match. Parent: [T-223](T-223-all-missions.md); inventory: [`research/all-
 - **Classic:** not run (orchestrator); `world_1` and `iceland` files untouched; no re-bless.
 - **Review board.** `work/review-t235/manifest.json` (4 items): `botzin-review-board serve` on 8799: `READY`, HTTP 200, stopped; nothing left running.
 - **Files changed:** `packages/sim/src/lightning.rs`, `packages/sim/src/ffi.rs`, `packages/sim/tests/swamp.rs` (new), `tooling/sim-derive/src/tests.rs`, `apps/game/e2e/run.ts`, `apps/game/e2e/map-match.ts`, `apps/game/src/match/sim-wasm.ts`, `apps/game/src/renderer/lightning.ts`, `apps/game/src/renderer/lightning.test.ts`, `apps/game/src/renderer/match-engine.ts`, `apps/game/src/renderer/map-environment.test.ts`, `docs/research/lightning.md`, this file; under `work/` (git-ignored): `t-235/`, `review-t235/`, `converted/` (pack output, `swamp_light.webp`, `dirigible6.json`), `t-235-pack.log`, `packages/sim/dist/botzin_sim.wasm` rebuilt.
+
+### T-306 re-score at 800x600 (2026-11-14, worker note, not an attempt)
+
+Port rendered at 800x600 from the T-229 record and bilinear-scaled to 1024x768 (`apps/game/e2e/map-capture.ts`, scaler: `docs/research/original-capture-scaling.md`), `frame-compare cells` with this task's `work/t-235/masks`, real GPU. Run record `work/runs/a161dbf-41bee6985df2331a/t306-swamp.result` (log `work/t-306/rr-swamp.log`; frames `work/t-306/swamp/`).
+
+| Frame       | Compared | Failing |
+| ----------- | -------- | ------- |
+| shore-tomb  | 155      | 16      |
+| smoke-water | 161      | 99      |
+| east-island | 167      | 12      |
+| under-fog   | 161      | 41      |
