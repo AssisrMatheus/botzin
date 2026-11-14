@@ -107,6 +107,10 @@ This applies only to presentation: anything the simulation reads stays in the de
   `instanceMatrix.needsUpdate = true` only when something moved. To upload part of the buffer, call
   `instanceMatrix.addUpdateRange(start, count)`. `setUsage(DynamicDrawUsage)` is a WebGL hint; the WebGPU backend
   ignores it.
+- **Per-instance features (owner, 2026-11-14; ADR 0026):** when copies of one geometry need per-instance culling or
+  a BVH, visibility, opacity, sorting, LOD, shadow LOD or uniforms, use `InstancedMesh2` from
+  `@three.ez/instanced-mesh` 1.x (WebGPU and TSL; never 0.3.x, which is WebGL-only). Small pools that are always in
+  view stay on `InstancedMesh`.
 - **Culling instanced meshes:** the whole `InstancedMesh` is culled as one object against a bounding sphere that is
   computed once, lazily, and then cached. If instances move, call `computeBoundingSphere()` after moving them or set
   `frustumCulled = false`; otherwise the mesh vanishes when its first-frame sphere leaves the view.
