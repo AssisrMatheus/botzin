@@ -66,8 +66,7 @@ What that means when writing code:
   made "for speed" with no figure is a style change.
 - **When a rule on this page costs measured time in a hot path, performance wins.** Take the faster form with
   `#[expect(lint, reason = "measured: <figure and where it is recorded>")]` on the smallest item. This does not reach
-  item 1, and it does not reach `unsafe`: undefined behaviour is a wrong result, so [`unsafe`](#unsafe) stays in
-  `ffi.rs`.
+  item 1. It does reach `unsafe`, under the conditions in [Measured `unsafe` in a hot path](#measured-unsafe-in-a-hot-path).
 
 ## Ownership follows the data
 
@@ -88,7 +87,7 @@ owns each field and which system reads or writes it, then code to that.
 | `Rc<RefCell<T>>`, or an object that keeps a reference back to its owner                    | Borrow panics at run time, pointer chasing, state that rollback cannot copy as data | Typed ids into flat `Vec`s owned by the state (INV-DATA-001). Where a slot is reused, the id carries a generation, so a stale id fails instead of reading the new tenant                    |
 | A buffer cloned (or wrapped in a new `Arc`) to hand it to another thread or across the FFI | The whole buffer allocated and copied per frame                                     | A small pool of fixed buffers: ownership moves out and the buffer comes back for reuse                                                                                                      |
 | Read and write of the same collection in one pass, made legal by copying it first          | The copy, again                                                                     | Two phases: gather the decisions into a reused scratch buffer, then apply them. Keep the original's order of effects                                                                        |
-| `'static`, `Box::leak` or `unsafe` used to make a lifetime error go away                   | The compiler stops checking the thing it was asked about                            | Never. Fix the ownership                                                                                                                                                                    |
+| `'static`, `Box::leak` or `unsafe` used to make a lifetime error go away                   | The compiler stops checking the thing it was asked about                            | Never, measured or not. Fix the ownership                                                                                                                                                   |
 | An allocation moved where it is harder to see (a helper, an iterator adaptor, a small-vec) | The same allocation                                                                 | Remove it. The allocation count is the check, not the absence of the word `clone`                                                                                                           |
 
 **Scratch checkout.** Moving a buffer out of its owner and back is allowed for scratch storage that holds no
@@ -106,12 +105,35 @@ covers it.
 
 ## `unsafe`
 
-- `unsafe_code` is denied for the workspace. Only an FFI boundary module (`ffi.rs`) may opt in, item by item, with
-  `#[expect(unsafe_code, reason = "...")]`. In edition 2024, `#[unsafe(no_mangle)]` on an export counts.
+- `unsafe_code` is denied for the workspace. Two places may opt in, item by item, with
+  `#[expect(unsafe_code, reason = "...")]`: an FFI boundary module (`ffi.rs`), and a hot path where it is measured
+  to be faster (below). In edition 2024, `#[unsafe(no_mangle)]` on an export counts.
 - Every `unsafe` block has a `// SAFETY:` comment above it saying why each requirement holds, and does one unsafe
   operation (`clippy::undocumented_unsafe_blocks`, `multiple_unsafe_ops_per_block`). Every `unsafe fn` documents its
   contract in a `# Safety` section.
 - Inside an `unsafe fn`, unsafe operations still need their own block (`unsafe_op_in_unsafe_fn`).
+
+### Measured `unsafe` in a hot path
+
+`unsafe` is allowed in a hot path when it is measured to be faster and extensively unit-tested (owner, 2026-11-14).
+All of these hold, or the safe form stays:
+
+- **Measured.** The safe form was written first and measured against the `unsafe` one as
+  [Performance wins](#performance-wins) requires. The `reason` of the `#[expect(unsafe_code, ...)]` carries the
+  figure and where it is recorded. Try the safe fixes first (a better data layout, iterators or one hoisted length
+  check that lets the compiler drop the bounds checks); they often give the same speed.
+- **Small and wrapped.** The `unsafe` sits in the smallest function that needs it, behind a safe signature. The
+  function itself establishes every requirement its `// SAFETY:` comment names; none is left to callers.
+- **Never on untrusted input.** Offsets and lengths from files, the network or the shell are validated with checked
+  reads before they reach it.
+- **Extensively unit-tested.** Tests beside the function cover each requirement in the `// SAFETY:` comment at its
+  edges (empty, one element, the last valid index, the largest size), and compare its results with the safe form,
+  kept under `#[cfg(test)]`, over those cases and a seeded sweep of inputs. They run natively and in WebAssembly,
+  and the parity tests of the code it replaces still pass.
+- **Not for lifetimes.** `unsafe` that only quiets a borrow or lifetime error is still rejected
+  ([Ownership follows the data](#ownership-follows-the-data)).
+
+Undefined behaviour is a wrong result, so a failure of any of these tests removes the `unsafe`, whatever it saved.
 
 ## The WebAssembly boundary
 
@@ -163,7 +185,8 @@ Xcode command-line tools, for `cargo install`.
 - [ ] No `#[allow]` (the negative check proves it fails); each `#[expect]` has a reason and sits on the smallest item.
 - [ ] Expected failures are `Result` with a `thiserror` enum; no `unwrap`/`expect`/`panic!` outside tests.
 - [ ] Untrusted bytes are read with checked accessors; no indexing on external offsets.
-- [ ] `unsafe` only in `ffi.rs`, each block with `// SAFETY:`.
+- [ ] `unsafe` only in `ffi.rs` or a measured hot path, each block with `// SAFETY:`; a hot-path one has its
+      figure, a safe wrapper, edge tests and a comparison with the safe form.
 - [ ] Simulation code takes time, tick and seeds as arguments; overflow is explicit.
 - [ ] No allocation in a hot path, in any form; a new hot path has an allocation count.
 - [ ] No `clone`, `collect` or `mem::take` whose only job is to end a borrow; state is split so functions take the

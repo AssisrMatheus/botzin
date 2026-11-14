@@ -16,7 +16,8 @@ rust-version = "1.99"
 [workspace.lints.rust]
 # Documentation is mandatory, as JSDoc is in TypeScript.
 missing_docs = "deny"
-# `unsafe` only at FFI boundaries, opted into per item with #[expect(unsafe_code, reason = "...")].
+# `unsafe` only at FFI boundaries and in measured hot paths (docs/best-practices/rust.md), opted into per item with
+# #[expect(unsafe_code, reason = "...")].
 unsafe_code = "deny"
 unsafe_op_in_unsafe_fn = "deny"
 unreachable_pub = "deny"
