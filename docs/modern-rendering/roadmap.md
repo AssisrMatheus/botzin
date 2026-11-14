@@ -160,6 +160,13 @@ Third round, on time of day and weather, the same day ([`time-of-day-weather.md`
 
 Deferred (owner, 2026-11-10): Classic and Modern fairness for a non-mission sky, "a problem for the future".
 
+## Future required features (owner, 2026-11-14)
+
+Required, but not specified, ordered or filed as tasks yet: **water caustics**, **small shader-driven fish inside the
+water**, **water particles** (spray, droplets, splashes) and **bubbles**. What the owner asked for, the starting
+techniques and the rules they keep are in [`water.md`](water.md), "Future required features". Each gets a spec pass
+and tasks when the water work reaches it.
+
 ## Open questions
 
 1. **Whether T-203's strikes affect the game** decides whether Modern reads them from the simulation or from the
