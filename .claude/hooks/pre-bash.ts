@@ -1,0 +1,147 @@
+// PreToolUse(Bash): keeps every shell command inside the AGENTS.md "Jobs" rules before it runs. Waiting loops, the
+// retired heavy and e2e locks and a few unsafe forms are refused with the command to use instead (exit 2). Heavy
+// commands are rewritten to run through `job.ts`, which puts them in `botzin.slice` with a hard timeout and turns any
+// failure into exit 2 with a one-line reason.
+import { block, readEvent, reply, ROOT } from './lib.ts';
+
+/** A refused pattern and what the agent should do instead. */
+type Rule = { reason: string; test: (command: string) => boolean };
+
+const RULES: Rule[] = [
+  {
+    reason:
+      'No waiting (AGENTS.md "Jobs"): do not sleep or poll. Start the job itself with run_in_background: true; you are notified when it exits. Wait for a lock with `flock -w <seconds> <lock> <command>`, and for a log line with the Monitor tool.',
+    /** True when the command matches this rule. */
+    test: (command) =>
+      /\bsleep\s+[0-9.]*[1-9]/.test(command) ||
+      /\b(while|until)\s+!?\s*pgrep\b/.test(command) ||
+      /\b(while|until)\b[\s\S]*?\bdo\b[\s\S]*?\bsleep\b/.test(command)
+  },
+  {
+    reason:
+      'The heavy and e2e locks are retired: remove the flock. Heavy commands run in botzin.slice automatically (this hook wraps them); the only locks left are work/.tree.lock, work/.proton.lock and the run-record locks.',
+    /** True when the command matches this rule. */
+    test: (command) => /\.(heavy|e2e)\.lock\b/.test(command)
+  },
+  {
+    reason:
+      'Never bypass the commit hook. Fix what it reports, or ask the worker whose file breaks it.',
+    /** True when the command matches this rule. */
+    test: (command) =>
+      /\bgit\b[^|;&]*\bcommit\b[^|;&]*(--no-verify|\s-n\b)/.test(command)
+  },
+  {
+    reason:
+      "Use the repository's shared cargo target directory: a fresh CARGO_TARGET_DIR rebuilds everything from scratch.",
+    /** True when the command matches this rule. */
+    test: (command) => /\bCARGO_TARGET_DIR=/.test(command)
+  },
+  {
+    reason:
+      'Launch the original only under `flock -w 3600 work/.proton.lock <command>`, one launch at a time, muted.',
+    /** True when the command matches this rule. */
+    test: (command) =>
+      /(^|[;&|(]\s*|\b(exec|env|flock\s+\S+)\s+)(umu-run|wine64|wine|proton)\s/.test(
+        command
+      ) && !command.includes('.proton.lock')
+  },
+  {
+    reason:
+      "Anchor `pkill -f` patterns with ^ (for example `pkill -f '^node .*astro.mjs dev'`): an unanchored pattern also matches your own shell.",
+    /** True when the command matches this rule. */
+    test: (command) => /\bpkill\b[^|;&]*\s-f\s+['"]?[^'"^\s]/.test(command)
+  }
+];
+
+/** A class of heavy command and its time limit in seconds (0: no limit, for servers). */
+type Heavy = { name: string; test: RegExp; timeout: number };
+
+const HEAVY: Heavy[] = [
+  {
+    name: 'mvp',
+    test: /\bbun\s+(run\s+)?e2e\/run\.ts\b[^\n]*--mode\s+mvp|\btest:e2e:mvp\b/,
+    timeout: 1200
+  },
+  {
+    name: 'classic',
+    test: /\bbun\s+(run\s+)?e2e\/classic\.ts\b|\btest:classic\b/,
+    timeout: 600
+  },
+  {
+    name: 'e2e',
+    test: /\bbun\s+(run\s+)?e2e\/\S+\.ts\b|\btest:e2e\b|\btest:perf\b/,
+    timeout: 720
+  },
+  {
+    name: 'cargo',
+    test: /\bcargo\s+(\+\S+\s+)?(build|test|run|clippy|check|nextest|bench|doc)\b/,
+    timeout: 900
+  },
+  { name: 'wasm', test: /\bwasm-pack\b|\bbuild:wasm\b/, timeout: 900 },
+  {
+    name: 'suite',
+    test: /\bpnpm\s+(-w\s+)?(lint|typecheck|test|format|build)\b|\bturbo\s+run\b|\bpnpm\s+(--filter|-F)\s+\S+\s+(run\s+)?(lint|typecheck|test|build)\b/,
+    timeout: 900
+  },
+  // The pre-commit hook typechecks the whole tree.
+  { name: 'commit', test: /\bgit\s+commit\b/, timeout: 900 },
+  { name: 'test', test: /\bbun\s+test\b|\btsc\b|\beslint\b/, timeout: 300 },
+  {
+    name: 'proton',
+    test: /(^|[;&|(]\s*|\bflock\s+(-w\s+\d+\s+)?\S+\s+)(umu-run|wine64|wine)\s/,
+    timeout: 1800
+  },
+  {
+    name: 'server',
+    test: /\bastro\s+(dev|preview)\b|\bbun\s+run\s+(dev|preview)\b|\breview-board\b/,
+    timeout: 0
+  }
+];
+
+const event = readEvent();
+const input = event.tool_input ?? {};
+const command = typeof input.command === 'string' ? input.command : '';
+
+for (const rule of RULES)
+  if (rule.test(command)) block([`Command refused: ${rule.reason}`]);
+
+const already =
+  /\bsystemd-run\b|\.claude\/hooks\/job\.ts\b|\bagent-browser\b/.test(command);
+const heavy = already
+  ? undefined
+  : HEAVY.find((entry) => entry.test.test(command));
+
+if (heavy === undefined) process.exit(0);
+
+const background = input.run_in_background === true;
+
+if (heavy.name === 'server' && !background) {
+  block([
+    'Command refused: a server never ends; start it with run_in_background: true and stop it when you are done.'
+  ]);
+}
+
+// A foreground call is cut by the Bash tool's own timeout (milliseconds, default two minutes): stop a little earlier, so
+// the agent gets the exit-2 reason instead of a silent kill.
+const toolLimit = Math.floor(Number(input.timeout ?? 120_000) / 1000) - 10;
+const limit =
+  background || heavy.timeout === 0
+    ? heavy.timeout
+    : Math.max(30, Math.min(heavy.timeout, toolLimit));
+const label = command.replace(/\s+/g, ' ').slice(0, 120);
+const job = `${ROOT.replaceAll('\\', '/').replace(/\/$/, '')}/.claude/hooks/job.ts`;
+const wrapped = `bun "${job}" --name ${heavy.name} --timeout ${String(limit)} --background ${String(background)} --cmd ${Buffer.from(command).toString('base64')}  # ${label}`;
+
+reply({
+  hookSpecificOutput: {
+    hookEventName: 'PreToolUse',
+    // The rewrite only adds the slice and a timeout; keep the user's own approval step unless they bypass prompts.
+    permissionDecision:
+      (event as { permission_mode?: string }).permission_mode ===
+      'bypassPermissions'
+        ? 'allow'
+        : 'ask',
+    permissionDecisionReason: `Runs in botzin.slice with a ${limit === 0 ? 'no' : `${String(limit)} s`} time limit (AGENTS.md "Jobs").`,
+    updatedInput: { ...input, command: wrapped }
+  }
+});
