@@ -1,6 +1,8 @@
 //! Oracle tests for T-044: the MVP fixtures parse, validate and match the committed JSON Schemas, and
 //! every MVP rule of `docs/research/game-rules.md` maps to a field.
 
+mod state_clone;
+
 use std::collections::BTreeMap;
 
 use serde::Serialize;

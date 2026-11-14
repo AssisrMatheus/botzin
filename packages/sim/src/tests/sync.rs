@@ -888,3 +888,60 @@ fn text_pool_returns_to_baseline_after_restart() {
     }
     panic!("the fixture did not reach a mission restart");
 }
+
+#[test]
+#[cfg(not(target_arch = "wasm32"))]
+/// T-305: `SnapshotRing::save` and `restore` copy into storage that already holds a state, so once every slot and the
+/// restore target have held the golden match's states (a first pass), a second pass over the same 10 000 ticks
+/// allocates nothing. Each tick saves its state and restores the one saved `WINDOW` ticks earlier, as a rollback session
+/// does.
+#[expect(
+    clippy::print_stdout,
+    reason = "the oracle requires the allocation count in test output"
+)]
+fn snapshot_ring_save_and_restore_allocate_nothing_once_warm() {
+    let _log_guard = LOG_TEST_LOCK
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    let content = rich_content();
+    let world = world_of(&content);
+    let stepper = KillOnTurns {
+        inner: FixedFlight { flight_ms: 0 },
+        turns: &[5, 14],
+    };
+    let reference = recorded_match(&content, &world, &stepper, 10_000, [11, 12]);
+    let window = crate::net::delay::WINDOW;
+    let mut ring = SnapshotRing::new(usize::try_from(window).unwrap(), &reference.initial);
+    let mut target = reference.initial.clone();
+    let mut buffers = crate::tick::TickBuffers::new(256, 256, 128);
+    let mut counts = [0_u64; 2];
+    let mut busy_ticks = 0_u32;
+
+    for pass in 0..2 {
+        let mut state = reference.initial.clone();
+
+        ring.save(&state);
+        counts = [0, 0];
+        busy_ticks = 0;
+        for input in &reference.inputs {
+            crate::tick::tick_with(&content, &mut state, input, &world, &stepper, &mut buffers)
+                .unwrap();
+            let back = state.tick.saturating_sub(window);
+            let save = allocation_counter::measure(|| ring.save(&state));
+            let restore = allocation_counter::measure(|| ring.restore(back, &mut target).unwrap());
+
+            counts[0] += save.count_total;
+            counts[1] += restore.count_total;
+            busy_ticks += u32::from(save.count_total + restore.count_total > 0);
+            if pass == 1 {
+                assert_eq!(target.tick, back);
+            }
+        }
+        assert_eq!(state, reference.last);
+    }
+    println!(
+        "snapshot ring over 10000 ticks after warm-up: save {} allocations, restore {} allocations, {busy_ticks} ticks with any",
+        counts[0], counts[1]
+    );
+    assert_eq!(counts, [0, 0]);
+}

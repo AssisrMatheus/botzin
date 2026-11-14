@@ -1,7 +1,8 @@
 //! Rollback support: the snapshot ring and the sync test (ADR 0006, ADR 0011 "Rollback state").
 //!
-//! The rollback state is `MatchState` and nothing else. A save is a `clone_from` into a preallocated ring of
-//! `window + 1` slots; a restore is the reverse. The sync test is GGPO's: after every tick, roll back and
+//! The rollback state is `MatchState` and nothing else. A save copies the state into a preallocated ring of
+//! `window + 1` slots and a restore copies it back, both through a [`StateCopier`], so neither allocates once every
+//! slot has held a state (T-305). The sync test is GGPO's: after every tick, roll back and
 //! re-simulate, and require the same hash and the same events.
 
 use botzin_game_schema::content::ContentPack;
@@ -11,14 +12,17 @@ use botzin_game_schema::state::MatchState;
 use crate::error::SimError;
 use crate::hash::state_hash;
 use crate::projectile::ProjectileStep;
+use crate::state_copy::StateCopier;
 use crate::tick::{TickBuffers, tick_with};
 use crate::world::WorldQuery;
 
 /// A ring of saved states, one slot per tick modulo its length.
-#[derive(Clone, Debug)]
+#[derive(Debug)]
 pub struct SnapshotRing {
     /// The slots, all preallocated from the same initial state.
     slots: Vec<MatchState>,
+    /// The spares of the copies into and out of the slots.
+    copier: StateCopier,
 }
 
 impl SnapshotRing {
@@ -27,6 +31,7 @@ impl SnapshotRing {
     pub fn new(window: usize, initial: &MatchState) -> Self {
         Self {
             slots: vec![initial.clone(); window.saturating_add(1)],
+            copier: StateCopier::new(),
         }
     }
 
@@ -40,7 +45,7 @@ impl SnapshotRing {
         let index = self.slot_index(state.tick);
 
         if let Some(slot) = self.slots.get_mut(index) {
-            slot.clone_from(state);
+            self.copier.copy(slot, state);
         }
     }
 
@@ -49,10 +54,12 @@ impl SnapshotRing {
     /// # Errors
     ///
     /// [`SimError::SnapshotMissing`] when the slot holds another tick (too old, or never saved).
-    pub fn restore(&self, tick: u32, into: &mut MatchState) -> Result<(), SimError> {
-        match self.slots.get(self.slot_index(tick)) {
+    pub fn restore(&mut self, tick: u32, into: &mut MatchState) -> Result<(), SimError> {
+        let index = self.slot_index(tick);
+
+        match self.slots.get(index) {
             Some(slot) if slot.tick == tick => {
-                into.clone_from(slot);
+                self.copier.copy(into, slot);
                 Ok(())
             }
             _ => Err(SimError::SnapshotMissing(tick)),

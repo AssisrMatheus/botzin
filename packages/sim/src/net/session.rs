@@ -7,7 +7,7 @@
 //! longer change, and is what the peers compare. The session never reads a clock: the caller passes a monotonic
 //! `now_ms`, which only the delay controller uses (INV-NET-005).
 
-use std::collections::{BTreeMap, VecDeque};
+use std::collections::VecDeque;
 
 use botzin_game_schema::input::{ClientInput, TickInputs};
 use botzin_game_schema::state::MatchState;
@@ -17,9 +17,10 @@ use super::delay::{DelayController, WINDOW};
 use super::error::NetError;
 use super::message::{MAX_FRAMES, MAX_HASHES, NetMessage};
 use super::replay::{Recorder, ReplayHeader, ReplayLimits};
-use crate::events::TickEvent;
+use crate::events::{TickEvent, TickEventKind};
 use crate::hash::state_hash;
 use crate::rollback::SnapshotRing;
+use crate::state_copy::StateCopier;
 use crate::tick::{TickBuffers, tick_with};
 
 /// Checkpoint hashes are exchanged for ticks that are a multiple of this (ADR 0006: every 30 ticks).
@@ -32,6 +33,10 @@ const HASH_LOG_CAP: usize = 65_536;
 const MAX_AHEAD: u32 = 256;
 /// Remote checkpoint hashes held until our own tick is confirmed.
 const MAX_PENDING_HASHES: usize = 16;
+/// Events one tick's storage is first given room for; the storage is reused, and grows only in a busier tick.
+const EVENTS_PER_TICK: usize = 64;
+/// Unconfirmed ticks the session is first given room for: the window, plus the tick being stepped.
+const RECORDS: usize = WINDOW as usize + 2;
 
 /// What the simulation needs besides the state: the content, the static world and the projectile stepper.
 pub struct Env<'a> {
@@ -96,16 +101,125 @@ pub struct Desync {
 }
 
 /// One simulated tick that is not confirmed yet.
-#[derive(Clone, Debug)]
+#[derive(Debug)]
 struct Record {
     /// The tick.
     tick: u32,
     /// The state hash after it.
     hash: u64,
-    /// The events it produced.
+    /// The events it produced, moved out of the tick's buffers (their text returns to the pool when the record is
+    /// replaced or its events are taken).
     events: Vec<TickEvent>,
     /// The inputs it was simulated with, in client order.
-    used: Vec<ClientInput>,
+    used: [ClientInput; 2],
+}
+
+/// Inputs by tick, ascending: what a `BTreeMap<u32, ClientInput>` answered, in a deque that is reused instead of
+/// allocating a node per insert and a tree per split (T-305). Ticks are dense and arrive almost in order, so lookups
+/// are a binary search over a few dozen entries and inserts land at the back.
+#[derive(Debug)]
+struct TickInputMap {
+    /// `(tick, input)`, ascending by tick, one entry per tick.
+    entries: VecDeque<(u32, ClientInput)>,
+}
+
+impl TickInputMap {
+    /// An empty map with room for `capacity` ticks.
+    fn with_capacity(capacity: usize) -> Self {
+        Self {
+            entries: VecDeque::with_capacity(capacity),
+        }
+    }
+
+    /// Where `tick` is, or where it would go.
+    fn find(&self, tick: u32) -> Result<usize, usize> {
+        self.entries.binary_search_by_key(&tick, |(at, _)| *at)
+    }
+
+    /// The input for `tick`.
+    fn get(&self, tick: u32) -> Option<&ClientInput> {
+        self.find(tick)
+            .ok()
+            .and_then(|index| self.entries.get(index))
+            .map(|(_, input)| input)
+    }
+
+    /// Whether `tick` has an input.
+    fn contains(&self, tick: u32) -> bool {
+        self.find(tick).is_ok()
+    }
+
+    /// Sets the input for `tick`, replacing one already there (`BTreeMap::insert`).
+    fn insert(&mut self, tick: u32, input: ClientInput) {
+        match self.find(tick) {
+            Ok(index) => {
+                if let Some(entry) = self.entries.get_mut(index) {
+                    entry.1 = input;
+                }
+            }
+            Err(index) => self.entries.insert(index, (tick, input)),
+        }
+    }
+
+    /// Sets the input for `tick` unless it has one (`BTreeMap::entry(tick).or_insert(input)`).
+    fn insert_absent(&mut self, tick: u32, input: ClientInput) {
+        if let Err(index) = self.find(tick) {
+            self.entries.insert(index, (tick, input));
+        }
+    }
+
+    /// The input of the latest tick before `tick` (`BTreeMap::range(..tick).next_back()`).
+    fn last_before(&self, tick: u32) -> Option<&ClientInput> {
+        let end = self.find(tick).unwrap_or_else(|index| index);
+
+        end.checked_sub(1)
+            .and_then(|index| self.entries.get(index))
+            .map(|(_, input)| input)
+    }
+
+    /// Drops every tick before `floor` (`*map = map.split_off(&floor)`).
+    fn retain_from(&mut self, floor: u32) {
+        while self.entries.front().is_some_and(|(tick, _)| *tick < floor) {
+            let _ = self.entries.pop_front();
+        }
+    }
+}
+
+/// Checkpoint hashes of the peer held until our tick is confirmed: at most [`MAX_PENDING_HASHES`], in storage sized
+/// once (a `BTreeMap` allocated a node each time it went from empty to one entry).
+#[derive(Debug)]
+struct PendingHashes {
+    /// `(tick, hash)`, one entry per tick, in no order.
+    entries: Vec<(u32, u64)>,
+}
+
+impl PendingHashes {
+    /// Room for [`MAX_PENDING_HASHES`] entries.
+    fn new() -> Self {
+        Self {
+            entries: Vec::with_capacity(MAX_PENDING_HASHES),
+        }
+    }
+
+    /// How many are held.
+    const fn len(&self) -> usize {
+        self.entries.len()
+    }
+
+    /// Holds `hash` for `tick`, replacing one already held for it.
+    fn insert(&mut self, tick: u32, hash: u64) {
+        match self.entries.iter_mut().find(|(at, _)| *at == tick) {
+            Some(entry) => entry.1 = hash,
+            None => self.entries.push((tick, hash)),
+        }
+    }
+
+    /// Takes the hash held for `tick`.
+    fn remove(&mut self, tick: u32) -> Option<u64> {
+        let index = self.entries.iter().position(|(at, _)| *at == tick)?;
+
+        Some(self.entries.swap_remove(index).1)
+    }
 }
 
 /// The held state of an input with every edge action removed (ADR 0010: a filler is not a new press).
@@ -138,6 +252,13 @@ const fn merge(carried: Option<ClientInput>, newer: ClientInput) -> ClientInput 
     }
 }
 
+/// Refills `scratch` with the inputs of `tick`, keeping its storage.
+fn fill(scratch: &mut TickInputs, tick: u32, used: &[ClientInput; 2]) {
+    scratch.tick = tick;
+    scratch.inputs.clear();
+    scratch.inputs.extend_from_slice(used);
+}
+
 /// A neutral input for `client_id`.
 const fn neutral(client_id: u8) -> ClientInput {
     ClientInput {
@@ -159,7 +280,7 @@ pub struct NetSession {
     /// The other peer's client.
     remote: u8,
     /// Both client ids, ascending: the order of `TickInputs.inputs`.
-    order: Vec<u8>,
+    order: [u8; 2],
     /// The latest (possibly speculative) state.
     state: MatchState,
     /// The state one tick earlier, for interpolation.
@@ -167,13 +288,19 @@ pub struct NetSession {
     /// The last `WINDOW + 1` states.
     ring: SnapshotRing,
     /// This peer's stamped inputs by tick, kept until the peer acknowledged them.
-    local_inputs: BTreeMap<u32, ClientInput>,
+    local_inputs: TickInputMap,
     /// The peer's inputs by tick, kept until confirmed.
-    remote_inputs: BTreeMap<u32, ClientInput>,
+    remote_inputs: TickInputMap,
     /// Reusable storage for tick calculations.
     tick_buffers: TickBuffers,
+    /// The inputs handed to the tick, refilled for every tick instead of built anew.
+    tick_inputs: TickInputs,
+    /// The spares of the copy into [`NetSession::prev`].
+    copier: StateCopier,
     /// Unconfirmed ticks, oldest first.
     records: VecDeque<Record>,
+    /// Emptied event storage of confirmed or replaced records, handed to the next record.
+    spare_events: Vec<Vec<TickEvent>>,
     /// Every tick up to here has real inputs for both clients.
     confirmed: u32,
     /// Every remote input up to here is held, without gaps.
@@ -195,7 +322,7 @@ pub struct NetSession {
     /// Checkpoints (multiples of [`HASH_EVERY`]) to send, newest last.
     checkpoints: VecDeque<(u32, u64)>,
     /// The peer's checkpoints that arrived before our tick was confirmed.
-    pending_hashes: BTreeMap<u32, u64>,
+    pending_hashes: PendingHashes,
     /// Events of confirmed ticks, not yet taken by the caller.
     confirmed_events: Vec<TickEvent>,
     /// The first checkpoint mismatch.
@@ -217,6 +344,10 @@ pub struct NetSession {
     /// Every confirmed tick's inputs, for the reference replay in tests.
     #[cfg(test)]
     pub(crate) confirmed_log: Vec<TickInputs>,
+    /// Whether [`NetSession::confirmed_log`] and [`NetSession::stamp_log`] are kept (tests only; the allocation count
+    /// turns them off, since keeping them allocates).
+    #[cfg(test)]
+    pub(crate) test_logs: bool,
     /// Every stamped local input in stamping order, for the stream checks in tests.
     #[cfg(test)]
     pub(crate) stamp_log: Vec<(u32, ClientInput)>,
@@ -240,22 +371,23 @@ impl NetSession {
     ///
     /// [`NetError::Setup`] unless the state has exactly two clients and `local` is one of them.
     pub fn new(initial: &MatchState, local: u8, tick_ms: u32) -> Result<Self, NetError> {
-        let mut order: Vec<u8> = initial.clients.iter().map(|client| client.id).collect();
-
-        order.sort_unstable();
-        let [first, second] = order.as_slice() else {
+        let mut ids = initial.clients.iter().map(|client| client.id);
+        let (Some(one), Some(other), None) = (ids.next(), ids.next(), ids.next()) else {
             return Err(NetError::Setup(
                 "a rollback session needs exactly two clients",
             ));
         };
-        let remote = if *first == local {
-            *second
-        } else if *second == local {
-            *first
+        let order = [one.min(other), one.max(other)];
+        let [first, second] = order;
+        let remote = if first == local {
+            second
+        } else if second == local {
+            first
         } else {
             return Err(NetError::Setup("the local client is not in the match"));
         };
         let window = usize::try_from(WINDOW).unwrap_or(8);
+        let ahead = usize::try_from(MAX_AHEAD).unwrap_or(256);
 
         Ok(Self {
             local,
@@ -264,10 +396,18 @@ impl NetSession {
             state: initial.clone(),
             prev: initial.clone(),
             ring: SnapshotRing::new(window, initial),
-            local_inputs: BTreeMap::new(),
-            remote_inputs: BTreeMap::new(),
+            local_inputs: TickInputMap::with_capacity(ahead),
+            remote_inputs: TickInputMap::with_capacity(ahead + 2),
             tick_buffers: TickBuffers::new(256, 256, 256),
-            records: VecDeque::new(),
+            tick_inputs: TickInputs {
+                tick: initial.tick,
+                inputs: Vec::with_capacity(order.len()),
+            },
+            copier: StateCopier::new(),
+            records: VecDeque::with_capacity(RECORDS),
+            spare_events: (0..RECORDS)
+                .map(|_| Vec::with_capacity(EVENTS_PER_TICK))
+                .collect(),
             confirmed: initial.tick,
             remote_contiguous: initial.tick,
             remote_ack: initial.tick,
@@ -276,10 +416,11 @@ impl NetSession {
             last_stamped: neutral(local),
             carried: None,
             controller: DelayController::new(tick_ms),
-            hash_log: Vec::new(),
-            checkpoints: VecDeque::new(),
-            pending_hashes: BTreeMap::new(),
-            confirmed_events: Vec::new(),
+            // Room for the most the log holds (it halves past the cap), so confirming a tick never grows it.
+            hash_log: Vec::with_capacity(HASH_LOG_CAP + 1),
+            checkpoints: VecDeque::with_capacity(MAX_HASHES + 1),
+            pending_hashes: PendingHashes::new(),
+            confirmed_events: Vec::with_capacity(EVENTS_PER_TICK * RECORDS),
             desync: None,
             stalling: false,
             left: false,
@@ -290,6 +431,8 @@ impl NetSession {
             recorder: None,
             #[cfg(test)]
             confirmed_log: Vec::new(),
+            #[cfg(test)]
+            test_logs: true,
             #[cfg(test)]
             stamp_log: Vec::new(),
         })
@@ -354,17 +497,12 @@ impl NetSession {
         header: ReplayHeader,
         limits: ReplayLimits,
     ) -> Result<(), NetError> {
-        let (Some(first), Some(second), true) = (
-            self.order.first().copied(),
-            self.order.get(1).copied(),
-            self.hash_log.is_empty(),
-        ) else {
+        if !self.hash_log.is_empty() {
             return Err(NetError::Setup(
                 "recording must start before a tick is confirmed",
             ));
-        };
-
-        self.recorder = Some(Recorder::new(header, [first, second], limits));
+        }
+        self.recorder = Some(Recorder::new(header, self.order, limits));
 
         Ok(())
     }
@@ -393,9 +531,21 @@ impl NetSession {
         &mut self.controller
     }
 
-    /// Takes the events of ticks confirmed since the last call.
+    /// Takes the events of ticks confirmed since the last call. The session's event storage goes with them; a caller
+    /// that runs every tick uses [`Self::drain_events`] and [`Self::recycle_event`] instead, which allocate nothing.
     pub fn take_events(&mut self) -> Vec<TickEvent> {
         core::mem::take(&mut self.confirmed_events)
+    }
+
+    /// Moves out the events of ticks confirmed since the last call, keeping their storage. Hand the text of a game
+    /// event back with [`Self::recycle_event`] once it is used, so the next ticks reuse it.
+    pub fn drain_events(&mut self) -> std::vec::Drain<'_, TickEvent> {
+        self.confirmed_events.drain(..)
+    }
+
+    /// Returns the text of a game event taken with [`Self::drain_events`] to the tick's pool.
+    pub fn recycle_event(&mut self, event: botzin_game_schema::snapshot::GameEvent) {
+        self.tick_buffers.recycle_event(TickEventKind::Game(event));
     }
 
     /// Stops simulating beyond `tick` (`None` lifts it): a pause that keeps messages flowing.
@@ -422,13 +572,13 @@ impl NetSession {
 
     /// Whether the real input of the remote client for `tick` is held.
     fn remote_known(&self, tick: u32) -> bool {
-        self.left || self.remote_inputs.contains_key(&tick)
+        self.left || self.remote_inputs.contains(tick)
     }
 
     /// The remote client's input for `tick`: the real one, neutral after it left, else the prediction (its last
     /// input before `tick` with the edge actions removed).
     pub(crate) fn remote_for(&self, tick: u32) -> ClientInput {
-        if let Some(input) = self.remote_inputs.get(&tick) {
+        if let Some(input) = self.remote_inputs.get(tick) {
             return *input;
         }
         if self.left {
@@ -436,31 +586,27 @@ impl NetSession {
         }
 
         self.remote_inputs
-            .range(..tick)
-            .next_back()
-            .map_or_else(|| neutral(self.remote), |(_, last)| held(*last))
+            .last_before(tick)
+            .map_or_else(|| neutral(self.remote), |last| held(*last))
     }
 
     /// The local client's input for `tick`: stamped inputs always cover the ticks being simulated.
     fn local_for(&self, tick: u32) -> ClientInput {
         self.local_inputs
-            .get(&tick)
+            .get(tick)
             .copied()
             .unwrap_or_else(|| neutral(self.local))
     }
 
     /// The inputs the simulation should use for `tick`, in client order.
-    fn desired(&self, tick: u32) -> Vec<ClientInput> {
-        self.order
-            .iter()
-            .map(|id| {
-                if *id == self.local {
-                    self.local_for(tick)
-                } else {
-                    self.remote_for(tick)
-                }
-            })
-            .collect()
+    fn desired(&self, tick: u32) -> [ClientInput; 2] {
+        self.order.map(|id| {
+            if id == self.local {
+                self.local_for(tick)
+            } else {
+                self.remote_for(tick)
+            }
+        })
     }
 
     /// Stamps a local sample for the delay in force: the input of tick `n` is stamped for `n + D` (ADR 0010, rule 4).
@@ -500,8 +646,10 @@ impl NetSession {
         };
 
         #[cfg(test)]
-        self.stamp_log.push((tick, stamped));
-        let _ = self.local_inputs.insert(tick, stamped);
+        if self.test_logs {
+            self.stamp_log.push((tick, stamped));
+        }
+        self.local_inputs.insert(tick, stamped);
         self.stamped_through = tick;
         self.last_stamped = stamped;
     }
@@ -566,19 +714,17 @@ impl NetSession {
         if !self.remote_known(next) {
             self.stats.predicted += 1;
         }
-        self.prev.clone_from(&self.state);
+        self.copier.copy(&mut self.prev, &self.state);
+        fill(&mut self.tick_inputs, next, &used);
         tick_with(
             env.content,
             &mut self.state,
-            &TickInputs {
-                tick: next,
-                inputs: used.clone(),
-            },
+            &self.tick_inputs,
             env.world,
             env.projectiles,
             &mut self.tick_buffers,
         )?;
-        let events = self.tick_buffers.events.clone();
+        let events = self.take_tick_events();
 
         self.ring.save(&self.state);
         self.records.push_back(Record {
@@ -618,17 +764,12 @@ impl NetSession {
                 && matches!(frame.inputs.as_slice(), [only] if only.client_id == self.remote);
 
             match (valid, frame.inputs.first()) {
-                (true, Some(input)) => {
-                    let _ = self.remote_inputs.entry(frame.tick).or_insert(*input);
-                }
+                (true, Some(input)) => self.remote_inputs.insert_absent(frame.tick, *input),
                 (false, _) if frame.tick > self.confirmed => self.stats.rejected += 1,
                 _ => {}
             }
         }
-        while self
-            .remote_inputs
-            .contains_key(&(self.remote_contiguous + 1))
-        {
+        while self.remote_inputs.contains(self.remote_contiguous + 1) {
             self.remote_contiguous += 1;
         }
         self.reconcile(env)?;
@@ -664,31 +805,39 @@ impl NetSession {
         self.ring.restore(before, &mut self.state)?;
         for tick in from..=latest {
             let used = self.desired(tick);
+
+            fill(&mut self.tick_inputs, tick, &used);
             tick_with(
                 env.content,
                 &mut self.state,
-                &TickInputs {
-                    tick,
-                    inputs: used.clone(),
-                },
+                &self.tick_inputs,
                 env.world,
                 env.projectiles,
                 &mut self.tick_buffers,
             )?;
-            let events = self.tick_buffers.events.clone();
+            let events = self.take_tick_events();
             let hash = state_hash(&self.state);
             let base = self.records.front().map_or(tick, |record| record.tick);
             let index = usize::try_from(tick - base).unwrap_or(usize::MAX);
 
             self.ring.save(&self.state);
-            if let Some(record) = self.records.get_mut(index) {
-                *record = Record {
-                    tick,
-                    hash,
-                    events,
-                    used,
-                };
-            }
+            let replaced = match self.records.get_mut(index) {
+                Some(record) => {
+                    core::mem::replace(
+                        record,
+                        Record {
+                            tick,
+                            hash,
+                            events,
+                            used,
+                        },
+                    )
+                    .events
+                }
+                None => events,
+            };
+
+            self.give_back_events(replaced);
         }
         self.ring.restore(latest - 1, &mut self.prev)?;
         self.stats.rollbacks += 1;
@@ -697,6 +846,23 @@ impl NetSession {
         self.controller.note_rollback(depth);
 
         Ok(())
+    }
+
+    /// Moves the events of the tick just run out of the tick's buffers into spare storage, without copying them; the
+    /// buffers keep the emptied storage for the next tick.
+    fn take_tick_events(&mut self) -> Vec<TickEvent> {
+        let mut events = self.spare_events.pop().unwrap_or_default();
+
+        core::mem::swap(&mut events, &mut self.tick_buffers.events);
+        events
+    }
+
+    /// Returns the text of `events` (a replaced record's) to the tick's pool and keeps their storage as a spare.
+    fn give_back_events(&mut self, mut events: Vec<TickEvent>) {
+        for event in events.drain(..) {
+            self.tick_buffers.recycle_event(event.kind);
+        }
+        self.spare_events.push(events);
     }
 
     /// Confirms every leading tick whose inputs are all real, then drops what is no longer needed.
@@ -714,27 +880,32 @@ impl NetSession {
             if let Some(recorder) = self.recorder.as_mut() {
                 recorder.record(record.tick, record.hash, &record.used);
             }
-            self.confirmed_events.extend(record.events);
+            let mut events = record.events;
+
+            self.confirmed_events.append(&mut events);
+            self.spare_events.push(events);
             #[cfg(test)]
-            self.confirmed_log.push(TickInputs {
-                tick: record.tick,
-                inputs: record.used,
-            });
+            if self.test_logs {
+                self.confirmed_log.push(TickInputs {
+                    tick: record.tick,
+                    inputs: record.used.to_vec(),
+                });
+            }
             if record.tick % HASH_EVERY == 0 {
                 self.checkpoints.push_back((record.tick, record.hash));
                 while self.checkpoints.len() > MAX_HASHES {
                     let _ = self.checkpoints.pop_front();
                 }
-                if let Some(remote) = self.pending_hashes.remove(&record.tick) {
+                if let Some(remote) = self.pending_hashes.remove(record.tick) {
                     self.compare(record.tick, record.hash, remote);
                 }
             }
         }
         self.remote_contiguous = self.remote_contiguous.max(self.confirmed);
-        self.remote_inputs = self.remote_inputs.split_off(&self.confirmed);
+        self.remote_inputs.retain_from(self.confirmed);
         let floor = self.confirmed.min(self.remote_ack);
 
-        self.local_inputs = self.local_inputs.split_off(&floor);
+        self.local_inputs.retain_from(floor);
     }
 
     /// Checks the peer's checkpoint hash against ours, or keeps it until our tick is confirmed.
@@ -749,7 +920,7 @@ impl NetSession {
                 }
             }
             Err(_) if tick > self.confirmed && self.pending_hashes.len() < MAX_PENDING_HASHES => {
-                let _ = self.pending_hashes.insert(tick, remote);
+                self.pending_hashes.insert(tick, remote);
             }
             Err(_) => {}
         }
@@ -794,7 +965,7 @@ impl NetSession {
         );
         let frames = (first..=last)
             .filter_map(|tick| {
-                self.local_inputs.get(&tick).map(|input| TickInputs {
+                self.local_inputs.get(tick).map(|input| TickInputs {
                     tick,
                     inputs: vec![*input],
                 })

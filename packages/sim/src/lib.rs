@@ -54,6 +54,7 @@ pub mod scenario;
 pub mod score;
 pub mod setup;
 pub mod spawn;
+pub mod state_copy;
 pub mod statics_world;
 pub mod terrain_world;
 pub mod tick;

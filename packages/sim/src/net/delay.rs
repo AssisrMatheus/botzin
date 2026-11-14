@@ -54,6 +54,9 @@ struct Advert {
 struct Link {
     /// `(arrival ms, round trip ms)` of recent samples.
     rtt: VecDeque<(u32, u32)>,
+    /// The round trips of [`Link::rtt`], ascending: kept sorted as samples come and go, so the median is read without
+    /// sorting a copy (T-305).
+    sorted_rtt: Vec<u32>,
     /// RFC 3550 interarrival jitter on the one-way transit, ms.
     jitter: f64,
     /// The previous transit `arrival - sent`, for the jitter step.
@@ -73,6 +76,9 @@ impl Link {
             let rtt = now.saturating_sub(echo.sent).saturating_sub(echo.hold);
 
             self.rtt.push_back((now, rtt));
+            let at = self.sorted_rtt.partition_point(|sample| *sample < rtt);
+
+            self.sorted_rtt.insert(at, rtt);
         }
         let transit = i64::from(now) - i64::from(message.sent);
 
@@ -100,8 +106,11 @@ impl Link {
     fn trim(&mut self, now: u32) {
         let floor = now.saturating_sub(SIGNAL_WINDOW_MS);
 
-        while self.rtt.front().is_some_and(|(at, _)| *at < floor) {
+        while let Some((_, rtt)) = self.rtt.front().copied().filter(|(at, _)| *at < floor) {
             let _ = self.rtt.pop_front();
+            if let Ok(at) = self.sorted_rtt.binary_search(&rtt) {
+                let _ = self.sorted_rtt.remove(at);
+            }
         }
         while self.arrivals.front().is_some_and(|(at, _)| *at < floor) {
             let _ = self.arrivals.pop_front();
@@ -110,9 +119,7 @@ impl Link {
 
     /// Median round trip of the window, ms, when there is a sample.
     fn median_rtt(&self) -> Option<f64> {
-        let mut samples: Vec<u32> = self.rtt.iter().map(|(_, rtt)| *rtt).collect();
-
-        samples.sort_unstable();
+        let samples = &self.sorted_rtt;
         let middle = samples.len() / 2;
 
         if samples.is_empty() {

@@ -10,8 +10,41 @@ use serde::{Deserialize, Serialize};
 
 use crate::common::{Attributes, SimMs, Vec3};
 
+/// Implements `Clone` for a state struct field by field, with a `clone_from` that copies into the fields already there,
+/// so every `String`, `Vec` and `Option` keeps its allocation (T-305: the rollback ring and the shell's tick copy a whole
+/// state every tick). `copy` lists the `Copy` fields and `clone` the others. Both methods name every field without
+/// `..`, so a field added to the struct and left out here does not compile instead of being skipped.
+///
+/// ```ignore
+/// state_clone!(InventoryEntry { copy: [count], clone: [item] });
+/// ```
+macro_rules! state_clone {
+    ($ty:ident { copy: [$($copy:ident),* $(,)?], clone: [$($clone:ident),* $(,)?] $(,)? }) => {
+        impl Clone for $ty {
+            /// A field-by-field copy.
+            fn clone(&self) -> Self {
+                Self {
+                    $($copy: self.$copy,)*
+                    $($clone: self.$clone.clone(),)*
+                }
+            }
+
+            /// Copies `source` into `self` field by field, reusing the storage `self` already holds.
+            fn clone_from(&mut self, source: &Self) {
+                let Self {
+                    $($copy,)*
+                    $($clone,)*
+                } = self;
+
+                $(*$copy = source.$copy;)*
+                $($clone.clone_from(&source.$clone);)*
+            }
+        }
+    };
+}
+
 /// One match.
-#[derive(Clone, Debug, Deserialize, JsonSchema, PartialEq, Serialize)]
+#[derive(Debug, Deserialize, JsonSchema, PartialEq, Serialize)]
 #[serde(deny_unknown_fields, rename_all = "camelCase")]
 pub struct MatchState {
     /// Version of this schema.
@@ -236,7 +269,7 @@ pub struct WindState {
 }
 
 /// One client (a player's connection).
-#[derive(Clone, Debug, Deserialize, JsonSchema, PartialEq, Serialize)]
+#[derive(Debug, Deserialize, JsonSchema, PartialEq, Serialize)]
 #[serde(deny_unknown_fields, rename_all = "camelCase")]
 pub struct ClientState {
     /// Client id, unique in the match.
@@ -284,7 +317,7 @@ pub struct ClientState {
 }
 
 /// One bot entity.
-#[derive(Clone, Debug, Deserialize, JsonSchema, PartialEq, Serialize)]
+#[derive(Debug, Deserialize, JsonSchema, PartialEq, Serialize)]
 #[serde(deny_unknown_fields, rename_all = "camelCase")]
 pub struct BotState {
     /// Entity id.
@@ -471,7 +504,7 @@ pub enum Life {
 }
 
 /// One inventory slot.
-#[derive(Clone, Debug, Deserialize, JsonSchema, PartialEq, Eq, Serialize)]
+#[derive(Debug, Deserialize, JsonSchema, PartialEq, Eq, Serialize)]
 #[serde(deny_unknown_fields, rename_all = "camelCase")]
 pub struct InventoryEntry {
     /// Item: a weapon key, or `<weapon>Ammo`.
@@ -543,7 +576,7 @@ pub enum ImageStateName {
 }
 
 /// The last hit recorded by `Armor::Damage`.
-#[derive(Clone, Debug, Deserialize, JsonSchema, PartialEq, Serialize)]
+#[derive(Debug, Deserialize, JsonSchema, PartialEq, Serialize)]
 #[serde(deny_unknown_fields, rename_all = "camelCase")]
 pub struct LastDamage {
     /// Amount applied.
@@ -571,7 +604,7 @@ pub enum DamageKind {
 }
 
 /// One projectile in flight.
-#[derive(Clone, Debug, Deserialize, JsonSchema, PartialEq, Serialize)]
+#[derive(Debug, Deserialize, JsonSchema, PartialEq, Serialize)]
 #[serde(deny_unknown_fields, rename_all = "camelCase")]
 pub struct ProjectileState {
     /// Entity id.
@@ -600,7 +633,7 @@ pub struct ProjectileState {
 
 /// A field item: an `Item` object created by `respawnItems` (`script:base/server/game.cs:1564`), non-static, so it
 /// falls to the ground and is deleted when picked up (T-145).
-#[derive(Clone, Debug, Deserialize, JsonSchema, PartialEq, Serialize)]
+#[derive(Debug, Deserialize, JsonSchema, PartialEq, Serialize)]
 #[serde(deny_unknown_fields, rename_all = "camelCase")]
 pub struct FieldItemState {
     /// Entity id.
@@ -622,3 +655,119 @@ pub struct FieldItemState {
     /// When the item is deleted (`%obj.schedule("500", delete)`), or `null`.
     pub delete_at_ms: Option<SimMs>,
 }
+
+state_clone!(MatchState {
+    copy: [
+        schema_version,
+        tick,
+        rng,
+        settings,
+        run_stage,
+        turn,
+        schedules,
+        limits,
+        team_mix,
+        winner_team,
+        wind,
+        next_entity_id,
+        scenario_wind
+    ],
+    clone: [
+        content_version,
+        map_id,
+        playing_order,
+        clients,
+        spawn_use,
+        bots,
+        projectiles,
+        items
+    ],
+});
+
+state_clone!(ClientState {
+    copy: [
+        id,
+        team,
+        is_admin,
+        connected,
+        ready,
+        base_attributes,
+        score,
+        kills,
+        num_spawns,
+        player,
+        player_num
+    ],
+    clone: [name_base, bot_def, items, spawn_history, bots, parked_bots],
+});
+
+state_clone!(BotState {
+    copy: [
+        id,
+        client_id,
+        slot,
+        life,
+        damage,
+        position,
+        velocity,
+        yaw,
+        pitch,
+        move_locked,
+        image,
+        last_impulse_client,
+        destroy_at_ms,
+        remove_at_ms,
+        fade_until_ms,
+        in_liquid,
+        liquid_damage_at_ms,
+        recovering,
+        recover_ticks,
+        reverse_pending,
+        repair_reserve,
+        jump_delay,
+        jump_surface_last_contact,
+        jump_surface_normal,
+        action,
+        action_playback
+    ],
+    clone: [def_id, name, mounted_weapon, inventory, last_damage],
+});
+
+state_clone!(InventoryEntry {
+    copy: [count],
+    clone: [item],
+});
+
+state_clone!(LastDamage {
+    copy: [amount, source_client, kind],
+    clone: [damage_type],
+});
+
+state_clone!(ProjectileState {
+    copy: [
+        id,
+        owner_client,
+        owner_bot,
+        position,
+        velocity,
+        spawned_at_ms,
+        counter,
+        exploded_at_ms,
+        follow
+    ],
+    clone: [weapon_id],
+});
+
+state_clone!(FieldItemState {
+    copy: [
+        id,
+        created_at_ms,
+        position,
+        velocity,
+        at_rest,
+        at_rest_counter,
+        picked,
+        delete_at_ms
+    ],
+    clone: [item],
+});

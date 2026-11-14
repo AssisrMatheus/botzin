@@ -20,12 +20,14 @@ mod naming;
 mod rules;
 mod scenario;
 mod spawning;
+mod state_copy;
 mod statics;
 mod sync;
 mod tray;
 mod turns;
 mod wind;
 mod world;
+mod wrapper_timing;
 
 /// Adapts event-owning legacy assertions to the caller-buffer tick API.
 pub(crate) fn tick_with_compat(

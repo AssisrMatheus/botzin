@@ -689,3 +689,62 @@ fn debug_commands_are_deterministic_and_refuse_nonsense() {
         b.session.state().unwrap().tick + 1
     );
 }
+
+#[test]
+#[cfg(not(target_arch = "wasm32"))]
+/// T-305: the shell's tick (`Session::step`, the C ABI's `botzin_sim_step`) with a frame written after every tick, as the
+/// shell does. Inputs move the active client's bot, fire on a pattern and press tray key 1 while its turn is starting or
+/// active, so ticks carry shots and equip events. After 2 000 ticks of warm-up, the next 2 000 allocate nothing in the
+/// tick wrapper; the input decoder (`botzin-input-codec`, outside this crate) is counted on its own.
+#[expect(
+    clippy::print_stdout,
+    reason = "the oracle requires the allocation count in test output"
+)]
+fn the_shell_tick_allocates_nothing_once_warm() {
+    /// Ticks before counting.
+    const WARM: u32 = 2_000;
+    /// Ticks counted.
+    const MEASURED: u32 = 2_000;
+    let mut session = session();
+    let mut counted = [0_u64; 2];
+
+    for tick in 1..=WARM + MEASURED {
+        let state = session.state().unwrap();
+        let turn = crate::access::turn_client_id(state);
+        let playing = matches!(state.turn.phase, TurnPhase::Starting | TurnPhase::Active);
+        let inputs = TickInputs {
+            tick,
+            inputs: (0..2)
+                .map(|client_id| ClientInput {
+                    client_id,
+                    axes: [0.0, if tick % 50 < 20 { 1.0 } else { 0.0 }, 0.0],
+                    yaw: 0.0,
+                    pitch: 0.0,
+                    fire: tick % 90 < 12,
+                    jump: false,
+                    equip_slot: (playing && turn == Some(client_id)).then_some(0),
+                })
+                .collect(),
+        };
+        let bytes = encode_tick_inputs(&inputs).unwrap();
+        let mut code = 0;
+        let step = allocation_counter::measure(|| code = session.step(&bytes));
+        let decode = allocation_counter::measure(|| {
+            drop(botzin_input_codec::decode_tick_inputs(&bytes).unwrap());
+        });
+
+        assert_eq!(code, 0, "tick {tick}");
+        assert_eq!(session.frame(0.5), 0, "tick {tick}");
+        if tick > WARM {
+            counted[0] += step.count_total;
+            counted[1] += decode.count_total;
+        }
+    }
+    let wrapper = counted[0] - counted[1];
+
+    println!(
+        "shell tick over {MEASURED} ticks after warm-up: {} allocations, of which the input decoder {}; the wrapper {wrapper}",
+        counted[0], counted[1]
+    );
+    assert_eq!(wrapper, 0);
+}

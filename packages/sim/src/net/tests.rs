@@ -1251,3 +1251,208 @@ fn polling_a_full_window_counts_one_stall_episode() {
     a.set_limit(Some(3));
     assert_eq!(a.stall(), Some(Stall::Limit), "the limit is checked first");
 }
+
+/// What [`session_step_and_resimulate_allocate_nothing_once_warm`] counted over its measured rounds.
+#[cfg(not(target_arch = "wasm32"))]
+#[derive(Debug, Default)]
+struct SessionAllocations {
+    /// Allocations inside [`NetSession::step`].
+    step: u64,
+    /// Allocations inside [`NetSession::receive`], which re-simulates on a late input.
+    receive: u64,
+    /// Ticks stepped.
+    steps: u32,
+    /// Messages received.
+    received: u32,
+    /// Rollbacks performed while measuring.
+    rollbacks: u32,
+}
+
+/// Takes a session's confirmed events as the shell does (`ffi.rs`, `Run::sync_net`) and hands their text back.
+#[cfg(not(target_arch = "wasm32"))]
+fn consume_events(peer: &mut NetSession, drained: &mut Vec<crate::events::TickEvent>) {
+    drained.extend(peer.drain_events());
+    for event in drained.drain(..) {
+        if let crate::events::TickEventKind::Game(game) = event.kind {
+            peer.recycle_event(game);
+        }
+    }
+}
+
+#[test]
+#[cfg(not(target_arch = "wasm32"))]
+/// T-305: two peers over a fixed asymmetric lag (peer 0's messages arrive one tick later, peer 1's three), so peer 0
+/// predicts peer 1's changing stick and edge presses wrongly and rolls back. After 3 600 rounds of warm-up (by then the
+/// match has reached its most field items, so every saved state has held the largest state), the next 12 000 allocate
+/// nothing inside `step` (stamp, tick, save, record, confirm, delay evaluation) or inside `receive` (which
+/// re-simulates), and both peers still agree on every confirmed hash.
+#[expect(
+    clippy::print_stdout,
+    reason = "the oracle requires the allocation count in test output"
+)]
+fn session_step_and_resimulate_allocate_nothing_once_warm() {
+    /// Rounds before counting.
+    const WARM: u32 = 3_600;
+    /// Rounds counted.
+    const MEASURED: u32 = 12_000;
+    /// Delivery lag in rounds of the messages each peer sends.
+    const LAG: [u32; 2] = [1, 3];
+    let fixture = fixture();
+    let env = fixture.env();
+    let mut peers = [
+        NetSession::new(&fixture.initial, 0, TICK_MS).unwrap(),
+        NetSession::new(&fixture.initial, 1, TICK_MS).unwrap(),
+    ];
+    let mut queues: [std::collections::VecDeque<(u32, NetMessage)>; 2] = [
+        std::collections::VecDeque::with_capacity(64),
+        std::collections::VecDeque::with_capacity(64),
+    ];
+    let mut counted = SessionAllocations::default();
+    let mut drained = Vec::with_capacity(256);
+
+    for peer in &mut peers {
+        peer.test_logs = false;
+    }
+    for round in 1..=WARM + MEASURED {
+        let now = round * TICK_MS;
+        let measuring = round > WARM;
+        let rollbacks = peers[0].stats().rollbacks + peers[1].stats().rollbacks;
+
+        for (to, queue) in queues.iter_mut().enumerate() {
+            while queue.front().is_some_and(|(at, _)| *at <= now) {
+                let (_, message) = queue.pop_front().unwrap();
+                let peer = &mut peers[to];
+                let info =
+                    allocation_counter::measure(|| peer.receive(&env, now, &message).unwrap());
+
+                if measuring {
+                    counted.receive += info.count_total;
+                    counted.received += 1;
+                }
+                consume_events(peer, &mut drained);
+            }
+        }
+        for index in 0..2 {
+            let peer = &mut peers[index];
+            let input = sample(peer.local(), peer.state(), true);
+            let mut outcome = None;
+            let info = allocation_counter::measure(|| {
+                outcome = Some(peer.step(&env, now, input).unwrap());
+            });
+
+            if measuring {
+                counted.step += info.count_total;
+                counted.steps += u32::from(outcome == Some(StepOutcome::Advanced));
+            }
+            consume_events(peer, &mut drained);
+            if let Some(message) = peer.outgoing(now) {
+                queues[1 - index].push_back((now + LAG[index] * TICK_MS, message));
+            }
+        }
+        if measuring {
+            counted.rollbacks +=
+                peers[0].stats().rollbacks + peers[1].stats().rollbacks - rollbacks;
+        }
+    }
+    println!("rollback session over {MEASURED} rounds after warm-up: {counted:?}");
+    let common = peers[0].hashes().len().min(peers[1].hashes().len());
+
+    assert!(common > 4_000, "only {common} confirmed ticks");
+    assert_eq!(
+        peers[0].hashes().get(..common),
+        peers[1].hashes().get(..common)
+    );
+    assert_eq!(peers[0].desync(), None);
+    assert!(counted.rollbacks > 1_000, "{counted:?}");
+    assert!(counted.steps > 20_000, "{counted:?}");
+    assert_eq!((counted.step, counted.receive), (0, 0), "{counted:?}");
+}
+
+#[test]
+#[cfg(not(target_arch = "wasm32"))]
+/// T-305: the shell's rollback tick through the safe `Session` API (`net_step`, `net_receive`, then a frame, as the shell
+/// calls them), over a link of one tick one way and three the other. After 3 600 rounds of warm-up the next 3 000
+/// allocate nothing in the wrappers: what `net_step` and `net_receive` allocate is exactly what their decoders
+/// (`botzin-input-codec`, `net::message`) allocate on the same bytes, counted on their own.
+#[expect(
+    clippy::print_stdout,
+    reason = "the oracle requires the allocation count in test output"
+)]
+fn the_shell_rollback_tick_allocates_nothing_but_its_decoders_once_warm() {
+    use crate::ffi::Session;
+
+    /// Rounds before counting.
+    const WARM: u32 = 3_600;
+    /// Rounds counted.
+    const MEASURED: u32 = 3_000;
+    /// Delivery lag in rounds of the messages each peer sends.
+    const LAG: [u32; 2] = [1, 3];
+    let terrain = flat_terrain();
+    let mut peers = [
+        Session::create_net(CONTENT.as_bytes(), &terrain, SETUP.as_bytes(), 0),
+        Session::create_net(CONTENT.as_bytes(), &terrain, SETUP.as_bytes(), 1),
+    ];
+    let mut queues: [std::collections::VecDeque<(u32, Vec<u8>)>; 2] = Default::default();
+    // [net_step, input decoder, net_receive, message decoder]
+    let mut counted = [0_u64; 4];
+
+    for peer in &mut peers {
+        // The tests' log of confirmed inputs allocates; the shell has none.
+        peer.net_mut().unwrap().test_logs = false;
+    }
+
+    for round in 1..=WARM + MEASURED {
+        let now = round * TICK_MS;
+        let measuring = round > WARM;
+
+        for (to, queue) in queues.iter_mut().enumerate() {
+            while queue.front().is_some_and(|(at, _)| *at <= now) {
+                let (_, bytes) = queue.pop_front().unwrap();
+                let mut code = 0;
+                let receive =
+                    allocation_counter::measure(|| code = peers[to].net_receive(now, &bytes));
+                let decode = allocation_counter::measure(|| drop(decode_message(&bytes).unwrap()));
+
+                assert_eq!(code, 0);
+                if measuring {
+                    counted[2] += receive.count_total;
+                    counted[3] += decode.count_total;
+                }
+            }
+        }
+        for (index, peer) in peers.iter_mut().enumerate() {
+            let local = u8::try_from(index).unwrap();
+            let tick = peer.state().unwrap().tick + 1;
+            let bytes = encoded_sample(local, tick, tick % 90 < 12 + u32::from(local) * 3);
+            let mut code = 0;
+            let step = allocation_counter::measure(|| code = peer.net_step(now, &bytes));
+            let decode = allocation_counter::measure(|| {
+                drop(botzin_input_codec::decode_tick_inputs(&bytes).unwrap());
+            });
+
+            assert!(code == 0 || code == 10, "unexpected code {code}");
+            assert_eq!(peer.frame(0.5), 0);
+            if measuring {
+                counted[0] += step.count_total;
+                counted[1] += decode.count_total;
+            }
+            assert_eq!(peer.net_outgoing(now), 0);
+            let message = peer.outgoing_bytes().to_vec();
+
+            if !message.is_empty() {
+                queues[1 - index].push_back((now + LAG[index] * TICK_MS, message));
+            }
+        }
+    }
+    let wrappers = [counted[0] - counted[1], counted[2] - counted[3]];
+
+    println!(
+        "shell rollback tick over {MEASURED} rounds after warm-up: net_step {} (input decoder {}), net_receive {} (message decoder {}); the wrappers {wrappers:?}",
+        counted[0], counted[1], counted[2], counted[3]
+    );
+    let stats = peers[0].net().unwrap().stats();
+
+    assert!(stats.rollbacks > 100, "{stats:?}");
+    assert_eq!(peers[0].net().unwrap().desync(), None);
+    assert_eq!(wrappers, [0, 0]);
+}

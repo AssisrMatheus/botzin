@@ -34,6 +34,26 @@ fn recycle_string(pool: &mut Vec<String>, value: String) {
     }
 }
 
+/// Returns the text an event carries (a weapon key or a damage type) to the pool.
+fn recycle_event_text(pool: &mut Vec<String>, kind: TickEventKind) {
+    match kind {
+        TickEventKind::Game(
+            botzin_game_schema::snapshot::GameEvent::ShotFired { weapon_id, .. }
+            | botzin_game_schema::snapshot::GameEvent::WeaponEquipped { weapon_id, .. }
+            | botzin_game_schema::snapshot::GameEvent::Explosion { weapon_id, .. },
+        ) => {
+            recycle_string(pool, weapon_id);
+        }
+        TickEventKind::Game(botzin_game_schema::snapshot::GameEvent::Damaged {
+            damage_type,
+            ..
+        }) => {
+            recycle_string(pool, damage_type);
+        }
+        _ => {}
+    }
+}
+
 /// What the rules read and write during one tick besides the state: the content, the static world, the
 /// events being reported and the tick being simulated.
 pub struct Ctx<'a> {
@@ -403,6 +423,12 @@ pub struct TickBuffers {
 }
 
 impl TickBuffers {
+    /// Returns the text of an event a caller moved out of [`TickBuffers::events`] to the pool, as the next tick does for
+    /// the events it finds there (T-305: callers that keep a tick's events move them instead of copying them).
+    pub fn recycle_event(&mut self, kind: TickEventKind) {
+        recycle_event_text(&mut self.strings, kind);
+    }
+
     /// Number of currently free text buffers, used by the match-restart pool check.
     #[cfg(test)]
     pub(crate) fn free_strings(&self) -> usize {
@@ -510,22 +536,7 @@ pub fn tick_with(
         .checked_mul(content.ruleset.tick_ms)
         .ok_or(SimError::TimeOverflow)?;
     for event in events.drain(..) {
-        match event.kind {
-            TickEventKind::Game(
-                botzin_game_schema::snapshot::GameEvent::ShotFired { weapon_id, .. }
-                | botzin_game_schema::snapshot::GameEvent::WeaponEquipped { weapon_id, .. }
-                | botzin_game_schema::snapshot::GameEvent::Explosion { weapon_id, .. },
-            ) => {
-                recycle_string(strings, weapon_id);
-            }
-            TickEventKind::Game(botzin_game_schema::snapshot::GameEvent::Damaged {
-                damage_type,
-                ..
-            }) => {
-                recycle_string(strings, damage_type);
-            }
-            _ => {}
-        }
+        recycle_event_text(strings, event.kind);
     }
     for shot in shots.drain(..) {
         recycle_string(strings, shot.weapon_id);

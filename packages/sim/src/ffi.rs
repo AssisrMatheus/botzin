@@ -37,6 +37,7 @@ use crate::net::replay::{ReplayHeader, ReplayLimits};
 use crate::net::{Env, NetSession, StepOutcome};
 use crate::render::{View, event_view, render_snapshot};
 use crate::setup::{ClientSetup, MatchConfig, start_match_with};
+use crate::state_copy::StateCopier;
 use crate::statics_world::{ShapeLibrary, StaticsWorld};
 use crate::terrain_world::TerrainWorld;
 use crate::tick::{TickBuffers, tick_with};
@@ -104,6 +105,9 @@ struct Setup {
     scenario: Option<crate::scenario::Scenario>,
 }
 
+/// Room for the game events of one snapshot tail; it grows only when more wait (ticks run without a frame).
+const PENDING_EVENTS: usize = 64;
+
 /// A running match and everything the exports hand out.
 struct Run {
     /// The content pack.
@@ -119,10 +123,18 @@ struct Run {
     state: MatchState,
     /// The state one tick earlier.
     prev: MatchState,
+    /// Where a local match's tick runs: a copy of [`Run::state`] made before each tick, so a failed tick leaves the
+    /// state as it was. After a tick the three states rotate (previous, latest, scratch) instead of being copied again.
+    next: MatchState,
+    /// The spares of the copies into [`Run::next`], [`Run::state`] and [`Run::prev`].
+    copier: StateCopier,
     /// Reusable tick scratch and events.
     tick_buffers: TickBuffers,
     /// Events produced since the last snapshot with a tail.
     pending: Vec<botzin_game_schema::snapshot::EventView>,
+    /// The storage of the events of the last written tail, emptied (their text went back to the tick's pool) and
+    /// waiting to become [`Run::pending`] again.
+    pending_spare: Vec<botzin_game_schema::snapshot::EventView>,
     /// The next event id.
     next_event_id: u32,
     /// The tick of the last snapshot whose tail was written.
@@ -263,12 +275,15 @@ fn build(content: &[u8], terrain: &[u8], setup: &[u8], shapes: &[u8]) -> Result<
     let mut run = Run {
         index: ContentIndex::from_pack(&pack),
         prev: state.clone(),
+        next: state.clone(),
+        copier: StateCopier::new(),
         state,
         content: pack,
         world,
         replicas,
         tick_buffers: TickBuffers::new(256, 256, 256),
-        pending: Vec::new(),
+        pending: Vec::with_capacity(PENDING_EVENTS),
+        pending_spare: Vec::with_capacity(PENDING_EVENTS),
         next_event_id: 1,
         tail_tick: None,
         tail_stale: false,
@@ -285,19 +300,34 @@ fn build(content: &[u8], terrain: &[u8], setup: &[u8], shapes: &[u8]) -> Result<
         debug_log: Vec::new(),
     };
 
-    run.collect(&events);
+    for event in events {
+        if let TickEventKind::Game(game) = event.kind {
+            queue_event(&mut run.pending, &mut run.next_event_id, event.tick, game);
+        }
+    }
     Ok(run)
 }
 
-impl Run {
-    /// Keeps the game events of a tick for the next snapshot tail.
-    fn collect(&mut self, events: &[crate::events::TickEvent]) {
-        for event in events {
-            if let TickEventKind::Game(game) = &event.kind {
-                let id = self.next_event_id;
+/// Numbers a game event of `tick` and queues it for the next snapshot tail.
+fn queue_event(
+    pending: &mut Vec<botzin_game_schema::snapshot::EventView>,
+    next_event_id: &mut u32,
+    tick: u32,
+    game: botzin_game_schema::snapshot::GameEvent,
+) {
+    let id = *next_event_id;
 
-                self.next_event_id = id.wrapping_add(1);
-                self.pending.push(event_view(id, event.tick, game.clone()));
+    *next_event_id = id.wrapping_add(1);
+    pending.push(event_view(id, tick, game));
+}
+
+impl Run {
+    /// Moves the game events of the local tick just run out of the tick's buffers into the next snapshot tail
+    /// (their text returns to the pool once the tail is written, [`Run::recycle_tail`]).
+    fn queue_tick_events(&mut self) {
+        for event in self.tick_buffers.events.drain(..) {
+            if let TickEventKind::Game(game) = event.kind {
+                queue_event(&mut self.pending, &mut self.next_event_id, event.tick, game);
             }
         }
     }
@@ -305,16 +335,34 @@ impl Run {
     /// Copies the rollback session's state into what the snapshot writer reads, and takes the events of the
     /// ticks it confirmed since the last call (a speculative tick's events could still change).
     fn sync_net(&mut self) {
-        let events = self.net.as_mut().map(|net| {
-            // A rollback can change the latest tick's state without moving the tick: the tail (HUD) is then stale.
-            self.tail_stale |= self.state != *net.state();
-            self.state.clone_from(net.state());
-            self.prev.clone_from(net.prev());
-            net.take_events()
-        });
+        let Some(net) = self.net.as_mut() else {
+            return;
+        };
 
-        if let Some(events) = events {
-            self.collect(&events);
+        // A rollback can change the latest tick's state without moving the tick: the tail (HUD) is then stale.
+        self.tail_stale |= self.state != *net.state();
+        self.copier.copy(&mut self.state, net.state());
+        self.copier.copy(&mut self.prev, net.prev());
+        for event in net.drain_events() {
+            if let TickEventKind::Game(game) = event.kind {
+                queue_event(&mut self.pending, &mut self.next_event_id, event.tick, game);
+            }
+        }
+    }
+
+    /// Hands the text of a written tail's events back to the pool they came from, and keeps their storage for the
+    /// next tail.
+    fn recycle_tail(&mut self, mut events: Vec<botzin_game_schema::snapshot::EventView>) {
+        for view in events.drain(..) {
+            match self.net.as_mut() {
+                Some(net) => net.recycle_event(view.event),
+                None => self
+                    .tick_buffers
+                    .recycle_event(TickEventKind::Game(view.event)),
+            }
+        }
+        if events.capacity() >= self.pending_spare.capacity() {
+            self.pending_spare = events;
         }
     }
 
@@ -426,12 +474,12 @@ impl Run {
                 Err(_) => return INPUTS,
             }
         };
-        let mut next = self.state.clone();
         let stepper = BallisticFlight;
 
+        self.copier.copy(&mut self.next, &self.state);
         match tick_with(
             &self.content,
-            &mut next,
+            &mut self.next,
             &inputs,
             &self.world,
             &stepper,
@@ -440,27 +488,24 @@ impl Run {
             Ok(()) => {
                 if !self.debug_pending.is_empty() {
                     // T-183: debug commands run after the tick, on the state it made, and their events follow the tick's.
-                    let events = std::mem::take(&mut self.tick_buffers.events);
-                    self.collect(&events);
-                    self.tick_buffers.events = events;
-                    self.tick_buffers.events.clear();
+                    self.queue_tick_events();
                     for command in std::mem::take(&mut self.debug_pending) {
                         if let Err(error) = crate::tick::apply_debug_command(
                             &self.content,
-                            &mut next,
+                            &mut self.next,
                             &self.world,
                             &mut self.tick_buffers,
                             &command,
                         ) {
                             warn("debug command failed", &error.to_string());
                         }
-                        self.debug_log.push((next.tick, command));
+                        self.debug_log.push((self.next.tick, command));
                     }
                 }
-                self.prev = core::mem::replace(&mut self.state, next);
-                let events = std::mem::take(&mut self.tick_buffers.events);
-                self.collect(&events);
-                self.tick_buffers.events = events;
+                // previous <- latest <- the tick's result; the old previous state becomes the next tick's scratch.
+                core::mem::swap(&mut self.prev, &mut self.state);
+                core::mem::swap(&mut self.state, &mut self.next);
+                self.queue_tick_events();
                 0
             }
             Err(error) => {
@@ -519,7 +564,9 @@ impl Run {
         let fresh =
             self.tail_stale || self.tail_tick != Some(self.state.tick) || !self.pending.is_empty();
         let events = if fresh {
-            core::mem::take(&mut self.pending)
+            let spare = core::mem::take(&mut self.pending_spare);
+
+            core::mem::replace(&mut self.pending, spare)
         } else {
             Vec::new()
         };
@@ -553,31 +600,28 @@ impl Run {
     fn write_frame(&mut self, alpha: f32) -> u32 {
         let (fresh, events) = self.take_tail();
         let snapshot = self.view(alpha, events);
-        let head = match write(&snapshot, &self.index, TailMode::Skip) {
-            Ok(bytes) => bytes,
-            Err(error) => {
-                warn("frame write failed", &error.to_string());
-                return SNAPSHOT;
-            }
-        };
+        let written = write(&snapshot, &self.index, TailMode::Skip)
+            .map_err(|error| warn("frame write failed", &error.to_string()))
+            .and_then(|head| {
+                crate::frame::write_frame(
+                    &mut self.frame,
+                    &mut self.frame_pool,
+                    &head,
+                    &snapshot,
+                    fresh,
+                )
+                .map_err(|error| warn("frame write failed", error.0))
+            });
 
-        match crate::frame::write_frame(
-            &mut self.frame,
-            &mut self.frame_pool,
-            &head,
-            &snapshot,
-            fresh,
-        ) {
+        self.recycle_tail(snapshot.events);
+        match written {
             Ok(()) => {
                 if fresh {
                     self.tail_written();
                 }
                 0
             }
-            Err(error) => {
-                warn("frame write failed", error.0);
-                SNAPSHOT
-            }
+            Err(()) => SNAPSHOT,
         }
     }
 
@@ -591,7 +635,10 @@ impl Run {
             TailMode::Skip
         };
 
-        match write(&snapshot, &self.index, mode) {
+        let written = write(&snapshot, &self.index, mode);
+
+        self.recycle_tail(snapshot.events);
+        match written {
             Ok(bytes) => {
                 self.snapshot = bytes;
                 if fresh {
@@ -705,6 +752,12 @@ impl Session {
     #[must_use]
     pub fn net(&self) -> Option<&NetSession> {
         self.run.as_ref().and_then(|run| run.net.as_deref())
+    }
+
+    /// The rollback session, for tests that change its test-only settings (the native allocation counts).
+    #[cfg(all(test, not(target_arch = "wasm32")))]
+    pub(crate) fn net_mut(&mut self) -> Option<&mut NetSession> {
+        self.run.as_mut().and_then(|run| run.net.as_deref_mut())
     }
 
     /// Fills and returns the counters as words: `tick`, `confirmedTick`, `delay`, `rollbacks`, `resimulated`,
