@@ -21,9 +21,10 @@ JOB: <one paragraph: the goal, the parent task, what is on hold>.
 DONE: <the stop condition: which tasks pass, which suites pass on the final tree>. Owner review is not part of DONE:
 it runs alongside (OWNER REVIEW).
 
-JOBS. AGENTS.md "Jobs: memory, speed, GPU and waiting" is the rule for every command you and your agents run: the
-shared botzin.slice instead of locks, no waiting loops, run records instead of re-runs, the real GPU before
-SwiftShader. Follow it yourself and name it in every brief.
+JOBS. The hooks (AGENTS.md "Jobs", "Hooks") put heavy commands in botzin.slice with time limits, refuse waiting
+loops and the retired locks, and run lint, typecheck and tests on what each agent edited when it completes a task or
+stops. You and your agents run commands plainly and never run those checks by hand. What the hooks cannot do is yours:
+run records instead of re-runs, and the real GPU before SwiftShader.
 
 EACH ITERATION
 1. Read, briefly: docs/progress.md, docs/tasks/index.md, docs/mail/orchestrator.md. Open a task file only when you act
@@ -47,8 +48,8 @@ EACH ITERATION
 WORKER BRIEF (25 lines at most; paths, never pasted contents): the task file (read its Attempt log and
 docs/mail/T-NNN.md first; don't repeat a failed approach); the invariants that apply; the evidence rules (AGENTS.md
 reverse-engineering section); the exact scope, the files it may write and the other workers' files it must not touch;
-the narrow checks it runs itself; "follow AGENTS.md Jobs: slice, no waiting loops, run records, real GPU"; "stop with
-READY FOR VALIDATION and the run-record paths". Before finishing: append to the Attempt log, bump Attempts once per
+the narrow checks it runs while it iterates (the hooks run the rest at the end); "write run records; use the real
+GPU"; "stop with READY FOR VALIDATION and the run-record paths". Before finishing: append to the Attempt log, bump Attempts once per
 dispatch, tick Done-when only from check output, update every doc and index it changed. Workers never commit. Reply in
 8 lines or fewer.
 
@@ -62,13 +63,13 @@ VALIDATION
   reason in the task.
 
 SUITES. The closing suites (Classic, e2e, restart and its planted control, MVP twice, presets, waiting camera, map
-modes, the completion line, cargo test --workspace -- --ignored) run once per batch of validated tasks, not per task:
+modes, cargo test --workspace -- --ignored) run once per batch of validated tasks, not per task:
 one background script, each suite its own job in the slice, side by side, valid run records skipped. On a FAIL,
 attribute it to its task, fix, and re-run only that suite.
 
 COMMITS. You commit; workers never run git add, commit, restore, mv or stash. One Conventional Commit per finished task
 (scope = workspace dir, attribution lines), under flock -x work/.tree.lock, with git commit -F <file>, staging only that
-task's paths. Never --no-verify. If another worker's unfinished file breaks the hook, tell that worker and commit later.
+task's paths. If another worker's unfinished file breaks the hook, tell that worker and commit later.
 
 OWNER REVIEW. Visual or closing decisions go into a tooling/review-board manifest served at http://192.168.18.32:4321/
 (--host 0.0.0.0 --port 4321, never SSH). Waiting for me never blocks other work: the task stays open as "awaiting

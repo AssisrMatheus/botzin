@@ -47,7 +47,9 @@ pnpm format
 pnpm --filter @botzin/<dir> <script>   # one workspace
 ```
 
-**Task-completion line:** `pnpm lint && pnpm format && pnpm typecheck && pnpm test`
+**Task-completion line:** `pnpm lint && pnpm format && pnpm typecheck && pnpm test`. In Claude Code the hooks run the
+parts that cover your edits ("Hooks" below), so do not run it yourself; Codex and people run it before saying work is
+done.
 
 ### Ports and LAN access
 
@@ -96,14 +98,30 @@ Full page: [`docs/architecture/tooling.md`](docs/architecture/tooling.md).
 
 These rules replace the heavy lock, the e2e lock, the `pgrep` wait and the `MemAvailable` check. Do not use those any
 more. They are host rules for agents on this Linux machine. Repo scripts never call `systemd-run`
-(INV-PLATFORM-005), with one owner exception (2026-11-12, T-281): the browser harnesses under `apps/game/e2e/` relaunch
-themselves into `botzin.slice` on Linux (`harness-lifecycle.ts`), skipped on Windows and macOS, inside the slice already,
-or when `systemd-run --user` or the slice is missing.
+(INV-PLATFORM-005), with two owner exceptions, each skipped on Windows and macOS, inside the slice already, or when
+`systemd-run --user` or the slice is missing: the browser harnesses under `apps/game/e2e/` relaunch themselves into
+`botzin.slice` (2026-11-12, T-281, `harness-lifecycle.ts`), and the Claude Code hooks put heavy commands and their own
+checks there (2026-11-14, `.claude/hooks/`).
+
+**Hooks (Claude Code, `.claude/settings.json`).** They enforce these rules, so you run commands plainly and never run
+the end-of-work checks yourself. Each failure reaches you as exit 2 with what to do; details in
+[`docs/architecture/tooling.md`](docs/architecture/tooling.md#claude-code-hooks).
+
+- Every edit: Prettier or rustfmt formats the file at once.
+- Every Bash command: waiting loops, the retired locks, `--no-verify`, a fresh `CARGO_TARGET_DIR`, an unlocked Proton
+  launch and unanchored `pkill -f` are refused; heavy commands (cargo, e2e harnesses, pnpm and Turbo suites, `bun test`,
+  servers, Proton) run in the slice with a time limit (Classic 600 s, e2e 720 s, MVP 1200 s, cargo and suites 900 s,
+  `bun test` 300 s, Proton 1800 s; a foreground call stops just before the Bash tool's own timeout), and any failure,
+  timeout or memory kill exits 2.
+- Every Agent call: a `model` argument for a project agent is refused (the agent file pins it).
+- A task marked completed: the tests beside the files you edited, then the edited crates' `cargo test`.
+- Stop and a subagent's stop: ESLint on the files you edited, Rust lint, then typecheck and tests of the edited
+  workspaces and their dependents (Turbo, cached). Nothing runs when your files have not changed since the last pass.
 
 **Memory: one shared slice, no lock.**
 
 - Every heavy job (cargo, WASM build, dev server, browser, Proton, the completion line, any whole-repo lint or
-  typecheck) runs in `botzin.slice`:
+  typecheck) runs in `botzin.slice`; the Bash hook moves it there. Outside Claude Code:
   `systemd-run --user --scope --collect -q --slice=botzin.slice --unit=bz-<task>-<what> -p RuntimeMaxSec=<about 2x its usual time> <command>`.
   The slice (`~/.config/systemd/user/botzin.slice`) holds all jobs together to 18 GB soft (they slow down), 20 GB hard
   (the kernel kills one job process, never a Claude session) and 8 GB of zram swap. Jobs run side by side; nothing
@@ -130,8 +148,8 @@ or when `systemd-run --user` or the slice is missing.
 
 **No waiting.**
 
-- Start the job itself as a background command; its exit is the notification. Never `sleep`, `until … done`,
-  `while pgrep …` or `timeout N sh -c 'until …'` loops.
+- Start the job itself as a background command; its exit is the notification. The Bash hook refuses `sleep`,
+  `until … done`, `while pgrep …` and `timeout N sh -c 'until …'` loops.
 - A lock wait is `flock -w <seconds> <lock> <command>` inside that background command: it wakes the moment the lock is
   free and fails loudly when the time runs out.
 - Stop on the first FAIL (follow the log with Monitor for `^FAIL`) instead of waiting for the whole suite.
@@ -295,7 +313,7 @@ REA (`rea-agents`) is the static-analysis front end for Ghidra and Hopper. Setup
 | Architecture, ADRs, tasks blocked after 3 attempts | `re-architect` | Opus | xhigh |
 
 Each agent exists twice, with the same instructions: `.claude/agents/<name>.md` for Claude Code and
-`.codex/agents/<name>.toml` for Codex. **Change one, change the other in the same commit.** Codex files set no
+`.codex/agents/<name>.toml` for Codex. **Change one, change the other in the same commit**, except for lines about checks the Claude Code hooks run: Codex has no hooks, so its files keep them. Codex files set no
 `model`, so they use the project default `gpt-6.1-terra` (`.codex/config.toml`); `sandbox_mode` in them is ignored by Codex, so `re-explorer` is
 read-only by instruction only.
 

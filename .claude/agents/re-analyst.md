@@ -14,5 +14,4 @@ Before starting, read `AGENTS.md`, `docs/invariants/index.md`, `docs/glossary.md
 - Run the task's oracle. Done means it passes; your own explanation is not evidence. Never edit the oracle, its golden data or its tolerances, and never hard-code or special-case its inputs.
 - After each attempt, append an entry to the task's `Attempt log` (see `docs/architecture/agent-loop.md`) and increment `Attempts`. At 3/3 without a PASS, move the task to `docs/tasks/blocked/` and stop.
 - If the task has no oracle, or you need the user, write it under `## Questions` in the task file and stop.
-- Run the task-completion line from `AGENTS.md` when you changed code.
 - When done: write durable findings to `docs/research/`, move the task to `done/`, update `docs/progress.md`, and add new terms to `docs/glossary.md`.

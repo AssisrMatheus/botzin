@@ -16,7 +16,8 @@ Who owns what in the repository's tooling.
 | `pnpm format` / `pnpm format:check`    | Prettier over the repository, then `cargo fmt --all` (`rust-gate format`)    |
 | `pnpm --filter @botzin/<dir> <script>` | One workspace while iterating                                                |
 
-**Task-completion line**, run before saying work is done:
+**Task-completion line**. In Claude Code the [hooks](#claude-code-hooks) run the parts that cover your edits; Codex and
+people run it before saying work is done:
 
 ```sh
 pnpm lint && pnpm format && pnpm typecheck && pnpm test
@@ -65,6 +66,35 @@ restored an old `botzin_sim.wasm`, which then refused the new content (sim-creat
 `turbo.json` therefore lists, in the `inputs` of its tasks, the sources of every workspace crate it depends on
 (dev-dependencies included, because `test` reads them), minus `dist`, `node_modules` and `.turbo`. `rust-gate inputs`
 checks that list against `cargo metadata` and `--fix` writes it; never edit those globs by hand.
+
+## Claude Code hooks
+
+`.claude/settings.json` wires the scripts in `.claude/hooks/` (TypeScript run by Bun, Node built-ins only, so they run
+on Windows, Linux and macOS). They tell the agent what to do instead of leaving it to instructions: a problem goes back
+to the agent as exit 2 with stderr, which Claude Code shows it. The cheap checks run on every call; the expensive ones
+run once, at the end of a task or turn, and only for the files the agent itself edited.
+
+| Event                  | Script                  | What it does                                                                                                                                                                              | Cost                    |
+| ---------------------- | ----------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------- |
+| `SessionStart`         | `session-start.ts`      | Tells the agent what the hooks do, and lists orphaned dev servers, running `bz-*` jobs and the slice's memory                                                                             | about 30 ms             |
+| `PreToolUse` Bash      | `pre-bash.ts`, `job.ts` | Refuses waiting loops, the retired locks, `--no-verify`, a fresh `CARGO_TARGET_DIR`, an unlocked Proton launch and unanchored `pkill -f`; rewrites heavy commands to run through `job.ts` | about 12 ms per command |
+| `PreToolUse` Agent     | `pre-agent.ts`          | Refuses a `model` argument for `re-analyst`, `re-explorer` and `re-architect`                                                                                                             | about 10 ms             |
+| `PostToolUse` edits    | `post-edit.ts`          | Formats the file (Prettier, rustfmt) and records it for the gates                                                                                                                         | about 130 ms            |
+| `TaskCompleted`        | `gate.ts task`          | `bun test` of the tests beside the edited files, then `cargo test -p` of the edited crates                                                                                                | seconds to minutes      |
+| `Stop`, `SubagentStop` | `gate.ts stop`          | ESLint on the edited files, Rust lint, then `turbo run typecheck test --filter=...<workspace>`                                                                                            | seconds to minutes      |
+
+- **`job.ts`** runs a command in `botzin.slice` on Linux (a `bz-<class>-*` scope, stopped afterwards so nothing it
+  started survives), with a time limit per class (Classic 600 s, e2e 720 s, MVP 1200 s, cargo and suites 900 s,
+  `bun test`, `tsc` and `eslint` 300 s, Proton 1800 s, servers none). A foreground call stops ten seconds before the
+  Bash tool's own timeout. It exits 0 on success and 2 on any failure, timeout or memory kill, with a one-line reason.
+  Servers must run in the background; `agent-browser` commands are not wrapped, because its browser outlives the call.
+- **The gates** keep their state in `work/.claude-hooks/` (per session and agent: the edited files, the last fingerprint
+  that passed or failed). They skip work when the edited files have not changed since the last pass, and let a stop
+  through when the agent stops again on a state it was already told about (the loop guard from the hooks reference).
+  Heavy steps run through the slice with the same time limits.
+- **Lint and format** ignore `.claude/` (as for `.claude/scripts/`). After changing a hook, run
+  `node_modules/.bin/tsc -p .claude/hooks`, `node_modules/.bin/eslint --no-ignore --max-warnings 0 .claude/hooks/*.ts`
+  and Prettier with `--ignore-path .gitignore`.
 
 ## Ownership
 
