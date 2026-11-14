@@ -34,3 +34,8 @@ On the real GPU, rows 4 and 7 fail with the blue channel high: cannon 1.157 (pos
 ## Questions
 
 ## Attempt log
+
+### 2026-11-14 orchestrator: a red sibling on the real GPU
+
+T-309 found under-fluid map views red-heavy on the real GPU only (T-310). Look for one colour-path cause shared by both
+before fixing either.
