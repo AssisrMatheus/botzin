@@ -98,8 +98,8 @@ Full page: [`docs/architecture/tooling.md`](docs/architecture/tooling.md).
   compact output as the complete result; when it is unusable, use the `rtk recall` hint it prints or rerun as
   `rtk bypass <command>`. For "where is X / what calls Y / how does Z work", run `graphify query "<question>"`,
   `graphify explain "<symbol>"` or `graphify path "<A>" "<B>"` before grepping or reading files one by one, and put
-  that rule in every brief for a subagent that explores code. The graph (`graphify-out/`, code only, git-ignored)
-  rebuilds itself after commits. Never run `rtk init` or `graphify <agent> install` here.
+  that rule in every brief for a subagent that explores code. The graph (`graphify-out/`: code, plus doc headings and
+  links; git-ignored) rebuilds itself after commits. Never run `rtk init` or `graphify <agent> install` here.
 
 ## Jobs: memory, speed, GPU and waiting (owner, 2026-11-12)
 

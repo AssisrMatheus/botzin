@@ -28,6 +28,7 @@ they fit, and is transparent to agents and people. Full description:
 
 - The hook-trust bypass in `codex-agent.sh` follows the `--yolo` owner rule; revert that one line if you would rather
   approve the hook once in the TUI.
-- graphify's docs pass (Markdown, images) needs an LLM and is not automatic; the graph is code only.
+- The graph holds the code, plus Markdown by structure (headings, links, cited ids); what a doc's prose says, and
+  images, need graphify's LLM pass, which is not automatic.
 - rtk's `cap` step shortens very long output (the full text stays available through `rtk recall`). If an agent misses
   a detail in a capped log, it can recall it or rerun with `rtk bypass`.

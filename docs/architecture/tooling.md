@@ -138,13 +138,16 @@ summaries kept, noise dropped).
 - When filtered output is not enough: `rtk recall <hash>` (the hint is printed in the output), or rerun the command as
   `rtk bypass <command>`. `rtk gain` shows the savings.
 
-**graphify** ([Graphify-Labs/graphify](https://github.com/Graphify-Labs/graphify)) builds a knowledge graph of the code
-(tree-sitter AST: local, no LLM, nothing leaves the machine) in `graphify-out/`, git-ignored and rebuilt on each machine.
+**graphify** ([Graphify-Labs/graphify](https://github.com/Graphify-Labs/graphify)) builds a knowledge graph in
+`graphify-out/`, git-ignored and rebuilt on each machine, locally and without an LLM (nothing leaves the machine): the
+Rust and TypeScript code from its syntax tree (functions, types, calls, imports), Markdown by structure (headings, the
+links between files, the ADR and task ids they cite), and the keys of JSON and TOML configs.
 
 - `graphify query "<question>"`, `graphify explain "<symbol>"`, `graphify path "<A>" "<B>"` return the files, lines and
   relations that matter; `graphify-out/GRAPH_REPORT.md` is the architecture overview.
 - [`.graphifyignore`](../../.graphifyignore) keeps `originals/` out: graphify would parse its TorqueScript `.cs` files as
-  C#. Docs, images and PDFs need an LLM pass (the `graphify` skill, `/graphify . --update`), which is not automatic.
+  C#. What the prose of a doc says (its concepts and rationale), and images and PDFs, need an LLM pass (the `graphify`
+  skill, `/graphify . --update`), which is not automatic.
 - Freshness: `.husky/graphify-update.sh` rebuilds in the background after a commit, merge or branch checkout (about
   15 s, AST only), and `graphify.ts` starts the same rebuild whenever the graph is missing or older than git's HEAD log,
   which covers commits made inside a `job.ts` scope and the first build on a new clone. Both share the lock
