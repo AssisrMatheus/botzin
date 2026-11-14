@@ -133,10 +133,12 @@
   ([ADR 0027](0027-three-mesh-bvh-bake-time-tracing.md)). The per-frame list shrinks to what truly moves: bots,
   projectiles, effects, water, clouds drifting with the gameplay wind, cascades, screen-space passes and the fog
   volume.
+- Gameplay lighting events are future and partly undecided (owner, 2026-11-14), but the model must support any number
+  of them per match, on any input, without changes outside each event's own sim field and input bits.
 - Production builds carry the target and previous copies: a fixed memory cost per tier, listed per entry in
   `lighting-rebakes.md`.
 - Peers apply a change at slightly different wall-clock times, by their bake speed, bounded by
-  `rebake.maxLatencyMs`. Whether that bound is acceptable for competitive matches is an open question for the owner
-  (`lighting-rebakes.md`, "Open questions").
+  `rebake.maxLatencyMs`. The owner accepted this for competitive matches (2026-11-14): no shared display tick
+  (`lighting-rebakes.md`, "Owner answers").
 - Lever `apply` gains a `rebake` value beside ADR 0019's `live`, `rebuild` and `restart` (ADR 0019 is Proposed): the
   registry calls the lever's write, then the scheduler with the lever's input bits. The lever panel needs no change.

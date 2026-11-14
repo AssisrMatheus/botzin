@@ -214,13 +214,13 @@ stays RGBA16F.
 7. **No simulation coupling.** A replay's state hashes are identical with Modern on and off, with ten `SetSky`
    changes in the debug log (the existing determinism check).
 
-## Open questions
+## Owner answers (2026-11-14)
 
-Also in [`../research/open-questions.md`](../research/open-questions.md) as Q15 and Q16.
-
-1. **Owner: the latency bound in competitive play.** Peers apply a change when their own bake finishes, so a faster
-   machine draws a darkened map up to `rebake.maxLatencyMs` before a slower one. Is 2 s acceptable, or must the drawn
-   change be tied to a match tick (each peer displays at `event tick + N`, as late as the slowest allowed device)?
-2. **Owner: which gameplay events change lighting**, and what they carry (an extra light, a forced moon, a sky look).
-   Each one becomes a field of the simulation's sky block (hashed) before the renderer can follow it; this page only
-   reserves the `Lights` and `SkyLook` bits for them.
+1. **Latency in competitive play: accepted.** Each peer draws a lighting change when its own bake finishes, within
+   `rebake.maxLatencyMs`. A faster machine may draw it earlier; no shared display tick is needed (owner: "that is
+   acceptable").
+2. **Gameplay lighting events: future, partly undecided, but the system must support them.** No event is designed
+   now. The scheduler, the change record and the dependency table must accept any number of events per match,
+   changing any of the inputs (sun, moon, extra lights, sky look), with no code change outside the new event's own
+   sim field and its input bits. Each event still becomes a hashed field of the simulation's sky block when it is
+   designed; the `Lights` and `SkyLook` bits stay reserved for them.
