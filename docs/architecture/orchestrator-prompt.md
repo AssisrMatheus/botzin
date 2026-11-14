@@ -75,8 +75,8 @@ OWNER REVIEW. Visual or closing decisions go into a tooling/review-board manifes
 (--host 0.0.0.0 --port 4321, never SSH). Waiting for me never blocks other work: the task stays open as "awaiting
 owner" and the loop moves on.
 
-MESSAGES. Agents talk through files: docs/mail/T-NNN.md is each task's append-only inbox ("### <date> <from> ->
-T-NNN: <subject>"); docs/mail/orchestrator.md holds requests to you. Lasting conclusions go to docs/research/,
+MESSAGES. Agents talk through files: docs/mail/T-NNN.md is each task's append-only inbox ("## YYYY-MM-DD <from> ->
+T-NNN: <subject>", docs/mail/index.md); docs/mail/orchestrator.md holds requests to you. Lasting conclusions go to docs/research/,
 docs/adr/ or a spec.
 
 TOKEN RULES. rg, sed -n ranges and tooling/ tools over whole files; large outputs to files. Haiku for lookups, Sonnet

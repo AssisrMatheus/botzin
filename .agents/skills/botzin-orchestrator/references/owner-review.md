@@ -19,7 +19,7 @@ and other work goes on.
 
 - On the LAN (the default): run in the background
   `pnpm --filter @botzin/review-board start serve "$PWD/work/review-<date>-<topic>/manifest.json" --host 0.0.0.0 --port 4321`
-  and give the owner `http://192.168.18.32:4321/`. Never suggest an SSH tunnel for the review board. Port 4321 is
+  and give the owner `http://192.168.18.32:4321/`. Port 4321 is
   also the Astro dev server's, so check that no dev server holds it.
 - The owner off the LAN: follow the user memory `reference-remote-review-hosting` (a borrowed route behind basic
   auth on their server). Never send many rapid requests to that server: about 100 quick connections tripped its

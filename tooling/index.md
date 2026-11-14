@@ -298,8 +298,8 @@ Example (T-197): `pnpm --filter @botzin/frame-compare start compare work/t-197/p
 `pnpm --filter @botzin/review-board start serve <manifest.json> [--host 127.0.0.1] [--port 8790] [--timeout-min 120]`
 
 The owner reviews visual decisions in a browser on another machine; the agent that launched the tool reads its stdout
-and the tool exits by itself. Default bind is loopback: the owner tunnels with `ssh -L 8790:localhost:8790 <host>` and
-opens `http://localhost:8790/`; `--host 0.0.0.0` serves the LAN (the page needs no CDN). Run it in the background and
+and the tool exits by itself. Default bind is loopback; `--host 0.0.0.0` serves the LAN, where the owner opens
+`http://<lan-ip>:<port>/` (the page needs no CDN). Run it in the background and
 read the log. Never leave it running: it exits 0 on submit, 3 on timeout, 2 on a usage or manifest error.
 
 Manifest (unknown fields are errors; paths are absolute or relative to the manifest; every listed file must exist):

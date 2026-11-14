@@ -59,13 +59,11 @@ done.
 | 4321 (TCP) | Astro dev server (`@botzin/game`, `astro dev`) | localhost |
 | 8787 (TCP) | Room relay (`@botzin/relay`, `botzin-relay --port`) | 127.0.0.1 |
 
-To reach them from another machine on the LAN, prefer an SSH tunnel from that machine:
-`ssh -L 4321:localhost:4321 -L 8787:localhost:8787 <user>@<host>`, then open `http://localhost:4321`. The browser
-needs a secure context for WebGPU, and the relay client accepts `ws://` only to loopback
+The browser needs a secure context for WebGPU, and the relay client accepts `ws://` only to loopback
 (`packages/relay-transport/src/relay.ts`), so a plain `http://<lan-ip>:4321` page has no `navigator.gpu` and cannot use
-a `ws://` relay. Exposing the ports directly instead means `astro dev --host`, `botzin-relay --host 0.0.0.0 --origin
-http://<lan-ip>:4321`, a firewall rule scoped to the LAN (`ufw allow from <lan>/24 to any port 4321 proto tcp`), and
-either HTTPS/`wss://` or Chrome's `unsafely-treat-insecure-origin-as-secure` flag on the other machine.
+a `ws://` relay. Reaching them from another machine on the LAN means `astro dev --host`, `botzin-relay --host 0.0.0.0
+--origin http://<lan-ip>:4321`, a firewall rule scoped to the LAN (`ufw allow from <lan>/24 to any port 4321 proto
+tcp`), and either HTTPS/`wss://` or Chrome's `unsafely-treat-insecure-origin-as-secure` flag on the other machine.
 
 ## Tooling rules agents break most
 
@@ -142,7 +140,7 @@ the end-of-work checks yourself. Each failure reaches you as exit 2 with what to
 **Locks: only where two jobs truly conflict.**
 
 - Commits and anything that replaces built WASM under `packages/*/dist/` take `flock -x work/.tree.lock`. Browser jobs
-  that serve the working tree take `flock -s work/.tree.lock` (shared: they never block each other).
+  take no lock.
 - Proton: `work/.proton.lock`, above.
 - Run records: `work/runs/<key>/<suite>.lock`, below.
 
