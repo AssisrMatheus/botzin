@@ -8,7 +8,10 @@ import type { FlareFrame } from '@botzin/movie/movie-wasm';
 // * the sun sits `visibleDistance * 0.999` from the eye in the rule's direction (`AnimateSun`, `fxSunLight.cc:1403`);
 // * the billboard's half-size is `(distance / pixelScale) / 2 * size` world units, `pixelScale` being the drawing width
 //   over 640 (`fxSunLight.cc:1828`, `dglMatrix.cc:120`), so a size 1 flare is as wide in pixels as a 640-wide frame's
-//   `160 / tan(horizontal fov / 2)`;
+//   `160 / tan(horizontal fov / 2)`. The width is the real drawing width, as in the original (`bin:0x463ee0` stores
+//   `viewport width / 640.0`, `0x7205a0`): the original's 800 wide render (`prefs.cs`) draws the flare 1.28 times the
+//   share of the frame a 1024 wide one does (T-289: the cone radius 679 against 533 px measured on `deadcolony`
+//   `bda-spawn`; compare a 1024 wide port frame with an original frame only after rendering the port at 800 wide);
 // * a blend of `GL_SRC_ALPHA, GL_ONE` (additive) on the encoded bytes (T-217), the texture modulated by the colour, no depth write, the depth test on
 //   for the remote sun (`fxSunLight.cc:1771-1795`), and no fog (the stock function sets none);
 // * the frame's alpha is left as it is (T-199). The original's back buffer is shown opaque, so its blend's alpha term

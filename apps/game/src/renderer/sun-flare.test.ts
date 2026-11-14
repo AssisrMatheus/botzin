@@ -180,3 +180,28 @@ describe('local sun flare (T-289, FlareTP 1)', () => {
     flare.dispose();
   });
 });
+
+describe('sun flare radius follows the render width (T-289)', () => {
+  const distance = 800 * SUN_FLARE_DISTANCE_FACTOR;
+
+  test("the original's 800 wide render (prefs.cs, `work/t-229/provenance.md`) gives pixelScale 1.25 and a radius 1.28 times the 1024 wide one", () => {
+    // `dglGetPixelScale` is the viewport width over the double at `bin:0x7205a0` (= 640.0), set by `bin:0x463ee0`;
+    // `renderObject` (`bin:0x5004e0`) takes `size * (distance / pixelScale * 0.5)` (`bin:0x71c730` = 0.5).
+    expect(flareHalfSize(distance, 800, 2)).toBeCloseTo(799.2 / 1.25, 6);
+    expect(flareHalfSize(distance, 1024, 2)).toBeCloseTo(799.2 / 1.6, 6);
+    expect(
+      flareHalfSize(distance, 800, 2) / flareHalfSize(distance, 1024, 2)
+    ).toBeCloseTo(1.28, 6);
+  });
+
+  test('the on-screen radius in pixels is the same fraction of the width times size * 160 whatever the width', () => {
+    // With a 90 degree horizontal field the focal length is width / 2: the quad's radius on the axis is
+    // `halfSize / distance * width / 2` = `size * 160` pixels at any width, so the flare is a larger share of a narrower frame.
+    for (const width of [640, 800, 1024]) {
+      const pixels =
+        (flareHalfSize(distance, width, 2) / distance) * (width / 2);
+
+      expect(pixels).toBeCloseTo(320, 6);
+    }
+  });
+});
