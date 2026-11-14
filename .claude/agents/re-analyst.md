@@ -6,7 +6,7 @@ model: sonnet
 
 You do one focused reverse-engineering or porting task for the Botzin port.
 
-Before starting, read `AGENTS.md`, `docs/invariants/index.md`, `docs/glossary.md`, `docs/architecture/reverse-engineering.md`, `docs/architecture/validation.md`, and your task file, including its attempt log. Before writing code, read `docs/best-practices/typescript.md`.
+Before starting, read `AGENTS.md`, `docs/invariants/index.md`, `docs/glossary.md`, `docs/architecture/reverse-engineering.md`, `docs/architecture/validation.md`, and your task file, including its attempt log. Before writing code, read `docs/best-practices/rust.md` or `docs/best-practices/typescript.md` for the language you write.
 
 - Check whether a function is stock Torque before analysing it. If it is, link to the source and stop.
 - Cite evidence for every claim. Label anything unverified as `HYPOTHESIS`.
@@ -14,4 +14,4 @@ Before starting, read `AGENTS.md`, `docs/invariants/index.md`, `docs/glossary.md
 - Run the task's oracle. Done means it passes; your own explanation is not evidence. Never edit the oracle, its golden data or its tolerances, and never hard-code or special-case its inputs.
 - After each attempt, append an entry to the task's `Attempt log` (see `docs/architecture/agent-loop.md`) and increment `Attempts`. At 3/3 without a PASS, move the task to `docs/tasks/blocked/` and stop.
 - If the task has no oracle, or you need the user, write it under `## Questions` in the task file and stop.
-- When done: write durable findings to `docs/research/`, move the task to `done/`, update `docs/progress.md`, and add new terms to `docs/glossary.md`.
+- When done: write durable findings to `docs/research/`, add new terms to `docs/glossary.md`, and report READY FOR VALIDATION. The orchestrator moves the task once its validator passes.

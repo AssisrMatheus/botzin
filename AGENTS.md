@@ -9,7 +9,7 @@
    user which one and why.
 2. [`docs/progress.md`](docs/progress.md) and the latest note in [`docs/handoff/`](docs/handoff/index.md).
 3. Before writing code: [`docs/best-practices/typescript.md`](docs/best-practices/typescript.md); for Rust,
-   `docs/best-practices/rust.md` (written by T-023; same bar: rustdoc on every item, clippy, rustfmt, all enforced).
+   [`docs/best-practices/rust.md`](docs/best-practices/rust.md) (same bar: rustdoc on every item, clippy, rustfmt, all enforced).
 4. Turborepo questions: `pnpm exec turbo docs "<query>"` searches the docs of the installed version.
 
 ## The repo
@@ -23,7 +23,7 @@ CDN/serverless hosting. Full detail: [`docs/requirements.md`](docs/requirements.
 | Path | Owns | Kind |
 | --- | --- | --- |
 | `apps/*` | Deployable apps: the Astro host that serves the game; later any serverless service (signaling, accounts) | `@botzin/<dir>` |
-| `packages/*` | Reusable code, including ported game modules. Today: `eslint-config` | `@botzin/<name>` |
+| `packages/*` | Reusable code, including ported game modules (`sim`, `dif`, `terrain`, `codec`, `eslint-config`, …) | `@botzin/<name>` |
 | `tooling/*` | Scripts, CLIs, mini apps and automation for the process (re-exporters, extractors, Ghidra helpers). Never deployed | `@botzin/<name>` |
 | `vendor/` | External sources, git-ignored: `Botzin!!!` (Wine prefix with the original game), `Botzin.OpenMASE` (server emulator, GPL-3.0), `Torque-Marble-Blast-Gold` (closest TGE source, 1.2 base) and `tge14` (stock TGE 1.4 SDK), both unlicensed and read-only references; `Torque Engine DTS Unwrap parser` (closed-source Ultimate Unwrap3D DTS/DSQ plugin, a format reference that may be reverse-engineered) | Not a workspace |
 | `work/` | Scratch: dumps, extracted scripts, converted assets. Git-ignored | Not a workspace |
@@ -79,7 +79,7 @@ Full page: [`docs/architecture/tooling.md`](docs/architecture/tooling.md).
   shell, no hard-coded paths, no single-OS utilities.
 - Browser automation (e2e tests, oracles, captures) uses `agent-browser` (INV-PLATFORM-006); load the `agent-browser`
   skill. It renders on the real GPU where it can ("Jobs" below). Real-GPU timing uses Claude in Chrome
-  (INV-PLATFORM-006 exception, owner 2026-11-07). Existing Playwright tests move over in T-039.
+  (INV-PLATFORM-006 exception, owner 2026-11-07).
   **Every agent-browser session opens muted (owner, 2026-11-08):** the e2e harness passes `--mute-audio`
   (`apps/game/e2e/browser.ts`); an ad-hoc session sets `AGENT_BROWSER_ARGS=--mute-audio` (keep it in any other args
   you pass). Audio checks read the Web Audio graph, never the speakers.
@@ -144,7 +144,6 @@ the end-of-work checks yourself. Each failure reaches you as exit 2 with what to
   that serve the working tree take `flock -s work/.tree.lock` (shared: they never block each other).
 - Proton: `work/.proton.lock`, above.
 - Run records: `work/runs/<key>/<suite>.lock`, below.
-- Until T-268 lands (atomic dev-cache template), a browser run whose log shows a page reload is invalid: run it again.
 
 **No waiting.**
 
