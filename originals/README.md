@@ -15,4 +15,5 @@ Not here, and never committed: `botzin.exe`, `botzin.gll` (the packed engine), `
 `DefOpenAL32.dll`, `wrap_oal.dll`, the uninstaller, the installers and `botzin.patch.exe`.
 
 Tools and docs still read the copies under `vendor/` and `work/`; this folder is a backup for other machines. To use
-it on a fresh clone, run `git lfs install` before cloning, or `git lfs pull` afterwards.
+it on a fresh clone, install `git-lfs`, run `git lfs install --local --skip-repo` in the clone (husky owns the hooks;
+`.husky/pre-push`, `post-checkout`, `post-commit` and `post-merge` call Git LFS), then `git lfs pull`.

@@ -1,0 +1,3 @@
+# Git LFS uploads the originals/ objects a push references (INV-ORIGINALS-005).
+command -v git-lfs >/dev/null 2>&1 || { echo >&2 "git-lfs is not installed: install it, run git lfs install --local --skip-repo, then push again."; exit 2; }
+git lfs pre-push "$@"

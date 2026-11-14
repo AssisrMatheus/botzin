@@ -1,0 +1,3 @@
+# Git LFS keeps originals/ checked out as files, not pointers (INV-ORIGINALS-005); a clone without git-lfs skips it.
+command -v git-lfs >/dev/null 2>&1 || exit 0
+git lfs post-merge "$@"
