@@ -287,6 +287,19 @@ export const loadWeaponModel = async (
 };
 
 /**
+ * Turns frustum culling off for every mesh under `root` (T-303). The renderer makes a mesh's render object (and its uniform
+ * buffers) the first time a frame draws it, so with culling on, the number of render objects after a start depended on which
+ * field items the camera happened to see (Classic row 9: `itempack_g2` `body01`, `center01`, `flashlight01` 4, 3 or 1 in
+ * different readings of the same start). A field item is a handful of small meshes, so drawing all of them costs nothing
+ * measurable; the pixels are the same, because an off-screen mesh covers none.
+ */
+export const drawAlways = (root: Object3D) => {
+  root.traverse((node) => {
+    node.frustumCulled = false;
+  });
+};
+
+/**
  * Loads the field-item shape (`itempack_g2.dts`, T-145): a template cloned per item. An `Item` is never turned
  * (`rotate = 0`, `Item::setTransform` keeps a yaw of 0), so its model stands as a bot's does (the same half turn from
  * the converter's axes to the scene's). `playThread("0", "ambient")` (`item.cs` `onAdd`) loops the shape's `ambient`
@@ -309,6 +322,7 @@ export const loadItemModel = async (
     const mixer = new AnimationMixer(model);
     const ambient = shape.clip('ambient');
 
+    drawAlways(model);
     pivot.rotation.y = Math.PI;
     pivot.add(model);
     holder.add(pivot);
