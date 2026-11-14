@@ -4,9 +4,8 @@
 - **Agent:** re-analyst
 - **Oracle:** PASS when Classic rows 4 and 7 (`apps/game/e2e/classic.ts`, shape and terrain shading against the stored
   original, the ±10% band unchanged) pass on the RTX 3070 three times on one key (`--rows 4,7`, adapter
-  `nvidia/ampere`, run records), still pass on SwiftShader (`--swiftshader --rows 4,7`), and the cause of the real-GPU
-  blue excess is cited (the colour path that differs between the adapters: canvas or texture format, sRGB conversion,
-  dithering, blend precision, or a band tuned on one adapter), with the port following the original's colour path.
+  `nvidia/ampere`, run records), and the cause of the real-GPU blue excess is cited (T-311: the P3-encoded screenshot,
+  now raw sRGB), with the port following the original's colour path (SwiftShader clauses removed 2026-11-14, owner: real GPU only).
 - **Attempts:** 0/3
 - **Depends on:** T-311 (captures in sRGB), T-282
 
@@ -20,7 +19,6 @@ On the real GPU, rows 4 and 7 fail with the blue channel high: cannon 1.157 (pos
 
 - [ ] Cause cited
 - [ ] Rows 4 and 7 pass 3 in a row on the RTX 3070
-- [ ] Rows 4 and 7 still pass on SwiftShader
 
 ## Notes / evidence
 

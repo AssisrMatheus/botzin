@@ -2,8 +2,7 @@
 
 - **Goal:** G1
 - **Agent:** re-analyst
-- **Oracle:** PASS when the e2e allocation check passes in 3 real-GPU runs on one key (adapter `nvidia/ampere`) and on
-  `--swiftshader`, its bound unchanged unless the owner agrees, with the source of the 16.8-17 MB/s measured on the real
+- **Oracle:** PASS when the e2e allocation check passes in 3 real-GPU runs on one key (adapter `nvidia/ampere`), its bound unchanged unless the owner agrees, with the source of the 16.8-17 MB/s measured on the real
   GPU (about 2,400 frames per window) named per allocation site (heap snapshot or allocation profile, recorded) and any
   per-frame allocation in port code removed (owner rule: nothing allocated per frame; heap may grow with the app).
 - **Attempts:** 0/3

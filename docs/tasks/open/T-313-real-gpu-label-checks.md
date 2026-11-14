@@ -3,7 +3,7 @@
 - **Goal:** G1
 - **Agent:** re-analyst
 - **Oracle:** PASS when `label follows the object at DPR 1/2`, `HUD Labels button` and `terrain frame still shows label`
-  are `ok` in 3 real-GPU `e2e/run.ts` runs on one run-record key (adapter `nvidia/ampere`), still `ok` on `--swiftshader`,
+  are `ok` in 3 real-GPU `e2e/run.ts` runs on one run-record key (adapter `nvidia/ampere`),
   with the cause cited (why label heights read 0 and the object sits 250 px from where the check expects it on the real
   GPU only) and the checks' expectations unchanged.
 - **Attempts:** 0/3
@@ -17,7 +17,7 @@ these label checks FAIL on the real GPU and pass on SwiftShader. Find which is w
 ## Done when
 
 - [ ] Cause cited
-- [ ] 3 real-GPU runs on one key; SwiftShader still passes
+- [ ] 3 real-GPU runs on one key
 
 ## Notes / evidence
 

@@ -3,12 +3,9 @@
 - **Goal:** G1
 - **Agent:** re-analyst
 - **Oracle:** PASS when world_3 `ship-bubbles` and world_4 `under-lava` captured with `apps/game/e2e/map-capture.ts` on the
-  RTX 3070 (adapter `nvidia/ampere`, run records) score no worse than the same frames on SwiftShader at the same tree
-  (today world_3 10/189 failing, `under-lava` 0/153: `work/runs/a161dbf-2b9dc2ac5b9b4c3d/t309-head-swift-world_3`,
-  `a161dbf-0a55cba0c0aabc44/t309-head-swift-world_4`), the cause is cited (which stage differs between the adapters and
-  why: texture or render-target format, sRGB conversion, blend precision, a float path such as the underwater filter
-  `bin:0x4841d0` or the fog under it), the port follows the original's colour path on both adapters, and no other map
-  frame (T-306 records) or Classic row gets worse on either adapter.
+  RTX 3070 (adapter `nvidia/ampere`, run records) fail at most 10 of 189 and 0 of 153 cells (the scores T-309 measured
+  on SwiftShader, kept as fixed bounds), the cause is cited (T-311: the P3-encoded screenshot), and no other map frame
+  (T-311 records) or Classic row gets worse on the real GPU (SwiftShader clauses removed 2026-11-14, owner: real GPU only).
 - **Attempts:** 1/3
 - **Depends on:** T-311 (captures in sRGB), T-306, T-309
 
@@ -22,13 +19,13 @@ levels), on SwiftShader they match. Make the real-GPU render right.
 
 - [x] Stage that differs between adapters found and cited: the canvas presentation, not a render stage (`docs/research/webgpu-canvas-colour-p3.md`)
 - [x] Port fixed, with a test (`apps/game/src/renderer/webgpu.test.ts`)
-- [ ] Both frames no worse on the real GPU than on SwiftShader (done, below); no other map frame worse (done); Classic rows NOT run yet (T-274 holds Classic)
+- [ ] Both frames within the fixed bounds on the real GPU; no other map frame or Classic row worse (T-311 re-scores: world_3 17/5/0, Classic rows 4 and 7 pass; to be judged by a validator)
 
 ## Notes / evidence
 
 - T-307 (Classic rows 4 and 7 blue-high on the real GPU only) may share the cause: check the colour path both use first
   and say whether one fix covers both. If it does, report it in both tasks.
-- Captures: `bun run --cwd apps/game e2e/map-capture.ts ...` (T-306), `--swiftshader` for the other adapter; narrow
+- Captures: `bun run --cwd apps/game e2e/map-capture.ts ...` (T-306), real GPU only; narrow
   `--input` dirs only.
 - Write paths: the renderer files the cause points to (granted per attempt; `match-engine.ts` only when T-274 has
   reported), `work/t-310/`.

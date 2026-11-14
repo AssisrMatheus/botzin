@@ -59,3 +59,37 @@ Attempt 1's `drawAlways` for item clones landed as `c41586f` on 2026-11-14 (`mat
 with no Validation entry. The closing checks named above (restart `--strict`, the planted-leak control) are still owed,
 and the validator must still settle whether turning culling off is the original's behaviour. Validator started this
 session.
+
+### Validation (2026-11-14, Opus re-architect) - FAIL
+
+- **Citations.** `c41586f` (`match-model.ts` `drawAlways`, called on every item clone in `loadItemModel.create`;
+  `match-model.test.ts`). Culling in the engine the original is built on: stock TGE culls every scene object against the view
+  frustum before it draws (`vendor/Torque-Marble-Blast-Gold/engine/sceneGraph/sceneState.cc:550` `SceneState::isObjectRendered`,
+  called from `game/shapeBase.cc:2147` `ShapeBase::prepRenderImage`). Botzin's binary was not opened for this, so "the original
+  culls items" is stock-Torque evidence, `HYPOTHESIS` for Botzin. `drawAlways` is therefore not the original's behaviour. It
+  changes no pixel (an off-screen mesh covers none) but adds draw calls for every item every frame, to make a counter steady.
+  The repo already has a pattern for this family that costs nothing after boot: draw the object once in the warm-up frame
+  (`match-engine.ts:2732-2760`, T-158, T-220, T-257).
+- **Oracle.** Not met on the real GPU, on trees that contain `c41586f`:
+  - `work/runs/707daf5-72e98b247f1886b0/t274-restart-strict-real.result`: `restart summary: 0/1 PASS, 1 FAIL`. It is a one-time
+    step between the first start and restarts 1-3 (attributes 169 | 186 | 186 | 186; geometries 102 | 109; programs 80 | 81;
+    textures 75 | 81). `undefined | 1 | 1 | 1` render objects for `advertise`, `fx_base`, `checkpoints`, `bodymesh-Detail30`,
+    `pulse`, `ray_left`, `ray_right`; lips 5 | 6.
+  - `work/runs/707daf5-0d5db2ff1cc9e159/t274-classic-real-2.log:14`: Classic row 9 FAIL (attributes 183 | 186 | 186 | 183;
+    `bodymesh-Detail30` 1 | 2 | 1 | undefined). It also shows `audio.emitters 0 | 7 | 7 | 7`, `audio.tracked 0 | 1` and
+    `live.listeners 15 | 13`, which are not render objects at all.
+  - Items are steady now (`items per reading 4 | 4 | 4 | 4`, item render objects 4 everywhere), so `c41586f` removed the item
+    member only.
+  - The 10/10 box rests on SwiftShader at `072922d` (`fixa-1..10`). Restart `--strict` and the planted-leak control were never run.
+- **Frames.** None: the check compares counters.
+- **Diff.** The test and code are clean. Owner rules: a render change made to steady a check, not the original's behaviour.
+- **Verdict.** FAIL. The next attempt must close these gaps:
+  1. Find the cause of the first-start step on the real GPU: objects first drawn only after a restart (the advertise, fx_base,
+     checkpoint, pulse and ray shapes, body LOD 30, lips), and the audio-emitter and listener steps.
+  2. Fix it at the cause. The candidate is warming each of those in the boot warm-up frame, as T-257 did.
+  3. Replace `drawAlways` with the same warm-up for items, or justify it with a measured cost and an ADR.
+  4. Meet the oracle on the real GPU: Classic row 9 10/10 on one key, restart `--strict` PASS, and the planted-leak control still FAILs.
+
+### 2026-11-14 orchestrator: after the validator
+
+Attempt 1 FAIL (validator, 2026-11-14). `c41586f` (`drawAlways` for item clones) is a render change that steadies a counter, not the original's behaviour (stock Torque culls items: `sceneState.cc:550`, `shapeBase.cc:2147`). Next attempt: remove `drawAlways` and warm every object first drawn only after a restart at boot (as T-257 did: advertise, fx_base, checkpoint, pulse, rays, body LOD 30, lips; audio emitters 0 to 7, listeners 15 to 13), then restart `--strict` 10/10 on one key on the real GPU and the planted-leak control.
