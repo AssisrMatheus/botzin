@@ -8,6 +8,10 @@ How Rust is written in this repository. Rust is the language of new app code out
 [`typescript.md`](typescript.md): every item documented, linted and formatted, and static tools enforce it, not
 review alone. Run the gates before reviewing by eye.
 
+**Performance wins.** When two rules or two designs pull apart, the faster one is chosen
+([Performance wins](#performance-wins)). The gates say the code is safe and documented; they say nothing about how
+fast it is.
+
 ## TypeScript rule → Rust equivalent
 
 | TypeScript                                      | Rust                                                                                                                                                                                                                   | Enforced by                                                                                                                         |
@@ -28,6 +32,77 @@ review alone. Run the gates before reviewing by eye.
 | Pinned Node and package manager                 | Pinned toolchain in `rust-toolchain.toml` (1.99.1, clippy, rustfmt, `wasm32-unknown-unknown`); `rust-version` in the workspace                                                                                         | rustup reads it on every command                                                                                                    |
 | `allowBuilds`, reviewed dependencies            | Any licence is allowed, but every dependency declares one (`license` or `license-file`); RustSec advisories, wildcard versions and unknown sources checked                                                             | `rust-gate licences` and `cargo deny check advisories bans sources` in `rust-gate lint`, `deny.toml`                                |
 | Unused imports and dependencies                 | Unused dependencies, lifetimes and macro rules fail; lifetimes elided in paths are written out                                                                                                                         | `cargo machete` in `rust-gate lint`; `unused_lifetimes`, `redundant_lifetimes`, `unused_macro_rules`, `rust_2018_idioms` (deny)     |
+
+## Performance wins
+
+The order of priority for Rust in this repository (owner, 2026-11-14):
+
+1. **Invariants and the original's results.** Determinism, the same values and the same order of effects
+   ([`docs/invariants/`](../invariants/index.md), "Rewrite freely, keep the logic" in `AGENTS.md`). Speed never buys
+   a different result.
+2. **Performance.** Time per tick and per frame, allocation, memory and the size of what ships.
+3. **Everything else on this page:** idiom, brevity, abstraction, and the shape a lint prefers.
+
+What that means when writing code:
+
+- **"It compiles, and the parity tests pass" is not done.** Both hold for slow code. The case study this section
+  comes from (["borrow-checker appeasement debt"](https://www.reddit.com/r/rust/comments/1xryklf/we_designed_rust_to_fix_40_years_of_c_tech_debt/), r/rust, 2026) matched 3,091 of 3,091 replay hashes while it cloned
+  or collected 175 times per tick; fixing the data layout made the simulation 1.9 times faster with the same hashes.
+- **Hot paths** are the simulation tick, rollback save, restore and resimulation, snapshot and input encoding, the
+  per-tick and per-frame calls in `ffi.rs`, and per-frame presentation code (`packages/movie`). Setup, loading,
+  tools and tests are not hot: clear code wins there, and a `clone` is fine.
+- **Nothing is allocated in a hot path.** That covers every form, not only `clone`: `to_vec`, `to_owned`,
+  `to_string`, `format!`, `collect`, `vec![]`, `Vec::new()` followed by `push`, `Box::new`, and a small-vector type
+  that spills to the heap. Storage is sized at setup, then `clear()`ed and reused. The tick is held to zero
+  allocations by `golden_match_tick_allocations` (`packages/sim/src/tests/sync.rs`, T-125); a new hot path gets the
+  same kind of count.
+- **Static dispatch in the loop.** Generics and enums, not `Box<dyn Trait>`; dense ids index a `Vec`, and a map is
+  for sparse keys only (`BTreeMap` where the simulation iterates, since `HashMap` order is not deterministic).
+- **No threads spawned per tick or per frame.** A worker lives as long as the job it serves. Simulation crates have
+  no threads at all (table above).
+- **A performance claim is a measurement.** Before and after, on the same host, the same input and the profile that
+  ships (`--release`, and `wasm32-unknown-unknown` when the code runs in the browser), with the command and the
+  figures in the task's Attempt log. Say what the limiting factor is: why the result is X and not half of X. A change
+  made "for speed" with no figure is a style change.
+- **When a rule on this page costs measured time in a hot path, performance wins.** Take the faster form with
+  `#[expect(lint, reason = "measured: <figure and where it is recorded>")]` on the smallest item. This does not reach
+  item 1, and it does not reach `unsafe`: undefined behaviour is a wrong result, so [`unsafe`](#unsafe) stays in
+  `ffi.rs`.
+
+## Ownership follows the data
+
+A borrow error says two pieces of code want the same data at once. That is a fact about the design, and the fix is
+in the shape of the data. Making one line compile (with a copy, a checkout or a runtime borrow) leaves the design
+wrong and adds a cost to every tick. Agents are the ones who do this at scale: each error is cheap to silence
+alone, and no gate fails.
+
+Decide ownership before writing a port. The original is C++ where objects hold pointers to each other and to the
+simulation; that shape does not exist in safe Rust and is not copied. For each module, write down which sub-struct
+owns each field and which system reads or writes it, then code to that.
+
+| Appeasement (rejected in a hot path)                                                       | What it costs                                                                       | Do this                                                                                                                                                                                     |
+| ------------------------------------------------------------------------------------------ | ----------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `clone`, `to_vec` or `collect` before a loop, so the borrow of `self` ends at the brace    | An allocation and a copy on every pass                                              | Split the state into disjoint sub-structs and borrow the fields apart (`let Self { map, players, scratch } = self;`). Pass a function the fields it uses, not `&mut self`. Or loop by index |
+| One state struct with every system as another `impl` block on it                           | Each method borrows everything, so every pair of systems conflicts; slow rebuilds   | One module per system, as free functions that take exactly the sub-structs they read and write. The signature then states the data flow                                                     |
+| `std::mem::take` of live state while helpers run on `&mut self`, put back at the end       | The field is empty during those calls and nothing says so: a reader gets wrong data | Checkout is for scratch storage only (below). Live state is split so the helper never needs the whole struct                                                                                |
+| `Rc<RefCell<T>>`, or an object that keeps a reference back to its owner                    | Borrow panics at run time, pointer chasing, state that rollback cannot copy as data | Typed ids into flat `Vec`s owned by the state (INV-DATA-001). Where a slot is reused, the id carries a generation, so a stale id fails instead of reading the new tenant                    |
+| A buffer cloned (or wrapped in a new `Arc`) to hand it to another thread or across the FFI | The whole buffer allocated and copied per frame                                     | A small pool of fixed buffers: ownership moves out and the buffer comes back for reuse                                                                                                      |
+| Read and write of the same collection in one pass, made legal by copying it first          | The copy, again                                                                     | Two phases: gather the decisions into a reused scratch buffer, then apply them. Keep the original's order of effects                                                                        |
+| `'static`, `Box::leak` or `unsafe` used to make a lifetime error go away                   | The compiler stops checking the thing it was asked about                            | Never. Fix the ownership                                                                                                                                                                    |
+| An allocation moved where it is harder to see (a helper, an iterator adaptor, a small-vec) | The same allocation                                                                 | Remove it. The allocation count is the check, not the absence of the word `clone`                                                                                                           |
+
+**Scratch checkout.** Moving a buffer out of its owner and back is allowed for scratch storage that holds no
+simulation state, as `TickBuffers` does (`take_collision` / `return_collision` in `packages/sim/src/tick.rs`). The
+rules: the buffer means nothing between ticks, nothing called in between reads the emptied field, and it is returned
+on every path out of the function, early `?` returns included. A checkout of state that the simulation hashes or
+rollback saves is the rejected form above.
+
+**When the fix is bigger than the task.** If a borrow error in a hot path can only be cleared by restructuring
+state outside the task's scope, do not clone to get past it. Stop, describe the conflict (which two borrows, which
+struct) in the Attempt log and report it; the split becomes its own task.
+
+Enforced by the T-125 allocation count for the tick, and by review for the rest, until a lint or benchmark gate
+covers it.
 
 ## `unsafe`
 
@@ -52,8 +127,10 @@ ADR 0007, decision 2–3.
   `-Cpanic=abort`, and the prebuilt `std` matches only one Emscripten version and flag set
   ([rustc platform support](https://doc.rust-lang.org/rustc/platform-support/wasm32-unknown-emscripten.html)). T-026
   settles the panic strategy and the emsdk pin for the whole workspace (ADR 0007, H1 and H2); crates do not choose.
-- Per-tick hot paths may mutate in place (the same performance exception as TypeScript). State that rollback must
-  restore lives in plain data, not in globals or thread-locals (INV-DATA-001, INV-NET-002).
+- Per-tick hot paths mutate in place and allocate nothing ([Performance wins](#performance-wins)). State that
+  rollback must restore lives in plain data, not in globals or thread-locals (INV-DATA-001, INV-NET-002).
+- Buffers that cross the boundary every tick or frame are allocated once and reused; the shell reads them in place
+  from linear memory.
 
 ## Crate layout and commands
 
@@ -88,6 +165,11 @@ Xcode command-line tools, for `cargo install`.
 - [ ] Untrusted bytes are read with checked accessors; no indexing on external offsets.
 - [ ] `unsafe` only in `ffi.rs`, each block with `// SAFETY:`.
 - [ ] Simulation code takes time, tick and seeds as arguments; overflow is explicit.
+- [ ] No allocation in a hot path, in any form; a new hot path has an allocation count.
+- [ ] No `clone`, `collect` or `mem::take` whose only job is to end a borrow; state is split so functions take the
+      sub-structs they use. Checkout only for scratch storage, returned on every path.
+- [ ] No `Rc<RefCell<_>>` or back-references in game state; ids into flat storage.
+- [ ] Every speed claim has before and after figures on the shipped profile, recorded in the Attempt log.
 - [ ] Exports are `extern "C"`, scalar, `botzin_<crate>_` prefixed; no wasm-bindgen in shipped code.
 - [ ] Tests sit beside the code and run natively and in WebAssembly; none weakened or skipped.
 - [ ] New dependency: declares a licence, is used, and is justified in the commit.
