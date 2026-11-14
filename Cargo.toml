@@ -77,4 +77,5 @@ unwrap_used = "deny"
 panic = "abort"
 codegen-units = 1
 lto = true
-opt-level = "s"
+# Speed over size (owner, 2026-11-14; figures in docs/best-practices/rust.md, "Performance wins").
+opt-level = 3

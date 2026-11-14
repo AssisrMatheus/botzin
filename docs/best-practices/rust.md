@@ -14,24 +14,24 @@ fast it is.
 
 ## TypeScript rule → Rust equivalent
 
-| TypeScript                                      | Rust                                                                                                                                                                                                                   | Enforced by                                                                                                                         |
-| ----------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
-| One-line intent JSDoc on every function         | A rustdoc comment on **every** item, public and private: `//!` for crates and modules, `///` for items, tests included                                                                                                 | `missing_docs`, `clippy::missing_docs_in_private_items` (deny)                                                                      |
-| JSDoc links and types stay valid                | Intra-doc links resolve; no bare URLs or broken code blocks                                                                                                                                                            | `[workspace.lints.rustdoc]` (deny), `cargo doc` with `-D warnings`                                                                  |
-| ESLint, `--max-warnings 0`                      | clippy: `all` and `pedantic` denied, plus chosen `restriction` lints, `-D warnings`                                                                                                                                    | `rust-gate lint`                                                                                                                    |
-| Never turn a rule `off`; suppress with a reason | No `#[allow]`. Use `#[expect(lint, reason = "...")]` on the smallest item; an expectation that no longer fires is itself an error                                                                                      | `clippy::allow_attributes`, `clippy::allow_attributes_without_reason`                                                               |
-| Prettier                                        | rustfmt with the root `rustfmt.toml` (stable options only)                                                                                                                                                             | `pnpm format`, `pnpm format:check`, lint-staged                                                                                     |
-| `tsc --noEmit`                                  | `cargo check --all-targets`, on the host and on `wasm32-unknown-unknown`, then `cargo doc --document-private-items`                                                                                                    | `rust-gate typecheck`                                                                                                               |
-| Bun tests beside their source                   | `#[cfg(test)] mod tests` beside the code (or `tests/` for cross-module tests), run natively **and** compiled to WebAssembly                                                                                            | `rust-gate test`                                                                                                                    |
-| Errors as values, domain `Error` subclasses     | `Result<T, E>` with one `thiserror` enum per module or operation, defined beside the operation. No `unwrap`, `expect`, `panic!`, `unreachable!` or `process::exit` outside tests                                       | `clippy::unwrap_used`, `expect_used`, `get_unwrap`, `panic`, `panic_in_result_fn`, `unwrap_in_result`, `unreachable`, `exit` (deny) |
-| No `any`; untrusted data is parsed              | Bytes from files, the network or WebAssembly memory are parsed with bounds-checked reads (`get`, `split_at_checked`, `try_into`) that return `Result`; never index a slice, or slice a `str`, with an untrusted offset | `clippy::indexing_slicing`, `string_slice` (deny)                                                                                   |
-| `as` only for provable narrowing                | Prefer `From`/`TryFrom` to `as`; a lossy `as` cast needs a reason; a cast to the same type is an error                                                                                                                 | `clippy::pedantic` (`cast_possible_truncation`, `cast_sign_loss`, …), `trivial_casts`, `trivial_numeric_casts`                      |
-| Simulation code is deterministic                | No wall clock, threads or unseeded randomness in simulation crates; time, tick and seeds are arguments. Integer overflow is explicit (`wrapping_*`, `checked_*`). No fast-math, no relaxed SIMD                        | Review, until a simulation lint set exists (as `@botzin/eslint-config/simulation`)                                                  |
-| TODOs name an owner                             | `// TODO(T-NNN): …`; no `todo!()` or `unimplemented!()` in committed code                                                                                                                                              | `clippy::todo`, `clippy::unimplemented` (deny)                                                                                      |
-| No `console.log` in libraries                   | No `println!`, `eprintln!` or `dbg!` in library code; return data, let the shell log                                                                                                                                   | `clippy::print_stdout`, `print_stderr`, `dbg_macro` (deny)                                                                          |
-| Pinned Node and package manager                 | Pinned toolchain in `rust-toolchain.toml` (1.99.1, clippy, rustfmt, `wasm32-unknown-unknown`); `rust-version` in the workspace                                                                                         | rustup reads it on every command                                                                                                    |
-| `allowBuilds`, reviewed dependencies            | Any licence is allowed, but every dependency declares one (`license` or `license-file`); RustSec advisories, wildcard versions and unknown sources checked                                                             | `rust-gate licences` and `cargo deny check advisories bans sources` in `rust-gate lint`, `deny.toml`                                |
-| Unused imports and dependencies                 | Unused dependencies, lifetimes and macro rules fail; lifetimes elided in paths are written out                                                                                                                         | `cargo machete` in `rust-gate lint`; `unused_lifetimes`, `redundant_lifetimes`, `unused_macro_rules`, `rust_2018_idioms` (deny)     |
+| TypeScript                                      | Rust                                                                                                                                                                                                                                               | Enforced by                                                                                                                         |
+| ----------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
+| One-line intent JSDoc on every function         | A rustdoc comment on **every** item, public and private: `//!` for crates and modules, `///` for items, tests included                                                                                                                             | `missing_docs`, `clippy::missing_docs_in_private_items` (deny)                                                                      |
+| JSDoc links and types stay valid                | Intra-doc links resolve; no bare URLs or broken code blocks                                                                                                                                                                                        | `[workspace.lints.rustdoc]` (deny), `cargo doc` with `-D warnings`                                                                  |
+| ESLint, `--max-warnings 0`                      | clippy: `all` and `pedantic` denied, plus chosen `restriction` lints, `-D warnings`                                                                                                                                                                | `rust-gate lint`                                                                                                                    |
+| Never turn a rule `off`; suppress with a reason | No `#[allow]`. Use `#[expect(lint, reason = "...")]` on the smallest item; an expectation that no longer fires is itself an error                                                                                                                  | `clippy::allow_attributes`, `clippy::allow_attributes_without_reason`                                                               |
+| Prettier                                        | rustfmt with the root `rustfmt.toml` (stable options only)                                                                                                                                                                                         | `pnpm format`, `pnpm format:check`, lint-staged                                                                                     |
+| `tsc --noEmit`                                  | `cargo check --all-targets`, on the host and on `wasm32-unknown-unknown`, then `cargo doc --document-private-items`                                                                                                                                | `rust-gate typecheck`                                                                                                               |
+| Bun tests beside their source                   | `#[cfg(test)] mod tests` beside the code (or `tests/` for cross-module tests), run natively **and** compiled to WebAssembly                                                                                                                        | `rust-gate test`                                                                                                                    |
+| Errors as values, domain `Error` subclasses     | `Result<T, E>` with one `thiserror` enum per module or operation, defined beside the operation. No `unwrap`, `expect`, `panic!`, `unreachable!` or `process::exit` outside tests                                                                   | `clippy::unwrap_used`, `expect_used`, `get_unwrap`, `panic`, `panic_in_result_fn`, `unwrap_in_result`, `unreachable`, `exit` (deny) |
+| No `any`; untrusted data is parsed              | Bytes from files, the network or WebAssembly memory are parsed with bounds-checked reads (`get`, `split_at_checked`, `try_into`) that return `Result`; never index a slice, or slice a `str`, with an untrusted offset                             | `clippy::indexing_slicing`, `string_slice` (deny)                                                                                   |
+| `as` only for provable narrowing                | Prefer `From`/`TryFrom` to `as`; a lossy `as` cast needs a reason; a cast to the same type is an error                                                                                                                                             | `clippy::pedantic` (`cast_possible_truncation`, `cast_sign_loss`, …), `trivial_casts`, `trivial_numeric_casts`                      |
+| Simulation code is deterministic                | No wall clock or unseeded randomness in simulation crates, and no threads inside a tick ([Parallelism](#parallelism)); time, tick and seeds are arguments. Integer overflow is explicit (`wrapping_*`, `checked_*`). No fast-math, no relaxed SIMD | Review, until a simulation lint set exists (as `@botzin/eslint-config/simulation`)                                                  |
+| TODOs name an owner                             | `// TODO(T-NNN): …`; no `todo!()` or `unimplemented!()` in committed code                                                                                                                                                                          | `clippy::todo`, `clippy::unimplemented` (deny)                                                                                      |
+| No `console.log` in libraries                   | No `println!`, `eprintln!` or `dbg!` in library code; return data, let the shell log                                                                                                                                                               | `clippy::print_stdout`, `print_stderr`, `dbg_macro` (deny)                                                                          |
+| Pinned Node and package manager                 | Pinned toolchain in `rust-toolchain.toml` (1.99.1, clippy, rustfmt, `wasm32-unknown-unknown`); `rust-version` in the workspace                                                                                                                     | rustup reads it on every command                                                                                                    |
+| `allowBuilds`, reviewed dependencies            | Any licence is allowed, but every dependency declares one (`license` or `license-file`); RustSec advisories, wildcard versions and unknown sources checked                                                                                         | `rust-gate licences` and `cargo deny check advisories bans sources` in `rust-gate lint`, `deny.toml`                                |
+| Unused imports and dependencies                 | Unused dependencies, lifetimes and macro rules fail; lifetimes elided in paths are written out                                                                                                                                                     | `cargo machete` in `rust-gate lint`; `unused_lifetimes`, `redundant_lifetimes`, `unused_macro_rules`, `rust_2018_idioms` (deny)     |
 
 ## Performance wins
 
@@ -56,10 +56,16 @@ What that means when writing code:
   that spills to the heap. Storage is sized at setup, then `clear()`ed and reused. The tick is held to zero
   allocations by `golden_match_tick_allocations` (`packages/sim/src/tests/sync.rs`, T-125); a new hot path gets the
   same kind of count.
-- **Static dispatch in the loop.** Generics and enums, not `Box<dyn Trait>`; dense ids index a `Vec`, and a map is
-  for sparse keys only (`BTreeMap` where the simulation iterates, since `HashMap` order is not deterministic).
-- **No threads spawned per tick or per frame.** A worker lives as long as the job it serves. Simulation crates have
-  no threads at all (table above).
+- **Static dispatch in the loop.** Generics and enums, not `Box<dyn Trait>` ([Traits](#traits)); dense ids index a
+  `Vec`, and a map is for sparse keys only (`BTreeMap` where the simulation iterates, since `HashMap` order is not
+  deterministic).
+- **No threads spawned per tick or per frame.** A worker lives as long as the job it serves
+  ([Parallelism](#parallelism)).
+- **The release profile is built for speed, not size** (owner, 2026-11-14): `opt-level = 3`, LTO, one codegen unit,
+  for the whole workspace; a crate does not override it. Measured against `opt-level = "s"` with
+  `botzin-validate bench` on a 4,000-tick synthetic replay, 15 runs each: WebAssembly 10.2 to 7.2 µs per tick,
+  native 2.6 to 1.8 µs, the sim `.wasm` 1,735,658 to 1,477,715 bytes, and the same final hash from both builds
+  (`work/opt-level/`).
 - **A performance claim is a measurement.** Before and after, on the same host, the same input and the profile that
   ships (`--release`, and `wasm32-unknown-unknown` when the code runs in the browser), with the command and the
   figures in the task's Attempt log. Say what the limiting factor is: why the result is X and not half of X. A change
@@ -102,6 +108,87 @@ struct) in the Attempt log and report it; the split becomes its own task.
 
 Enforced by the T-125 allocation count for the tick, and by review for the rest, until a lint or benchmark gate
 covers it.
+
+## Traits
+
+Use a trait wherever one applies and is at least as fast as the alternative
+([the Book, ch. 10.2](https://doc.rust-lang.org/book/ch10-02-traits.html),
+[Rust by Example: traits](https://doc.rust-lang.org/rust-by-example/trait.html)). A trait names shared behaviour
+once, and with generics the compiler writes a separate, inlinable copy for each type: abstraction at no run-time
+cost.
+
+- **Shared behaviour is a trait, not copied functions or a flag argument.** Two types that answer the same question
+  (a world that can be queried, a ground that gives a height, an engine that runs a replay) implement one trait, as
+  `WorldQuery`, `Ground` and `Engine` do. Callers are generic over it: `fn step<W: WorldQuery>(world: &W)` or
+  `world: &impl WorldQuery`, with a `where` clause when the bounds grow.
+- **Generic, not `dyn`, in a hot path.** `&dyn Trait` and `Box<dyn Trait>` call through a table and cannot be
+  inlined. Keep them for cold code where one compiled copy is worth more than speed (setup, tools, error paths), or
+  for a set of types that is open at run time. In a hot path a `dyn` needs a measurement.
+- **A closed set is an enum.** When every variant is known in this crate, a `match` is as fast as a generic and
+  keeps the data plain. Choose the trait when other crates or tests add implementations.
+- **Implement the standard traits before inventing a method.** `From`/`TryFrom` for conversions, `Default`,
+  `Iterator` (callers get every adaptor, without a `Vec` in between), `Display` for text, `AsRef` for borrowed views,
+  and `#[derive]` for `Clone`, `Copy`, `PartialEq`, `Eq`, `Ord`, `Hash` and `Debug`. Small plain values are `Copy`.
+- **Default methods and associated items carry what implementations share.** A default method is written once; an
+  associated `const` or type is resolved at compile time.
+- **Traits abstract code, not game content.** What a bot, a weapon or a map is stays data (INV-DATA-001). A
+  per-bot value is read from its definition, never fixed in an `impl` for that bot.
+- **No trait for its own sake.** One implementor and no second caller, test double or crate boundary in sight is a
+  plain function. When a trait and a plain form differ in speed, the faster one stays, with its figure.
+
+## Macros
+
+Macros are the second tool for zero-cost reuse: code written once and expanded at compile time
+([the Book, ch. 20.5](https://doc.rust-lang.org/book/ch20-05-macros.html),
+[Rust by Example: macros](https://doc.rust-lang.org/rust-by-example/macros.html)). Reach for one when it removes
+repetition or run-time work that a function, a generic or a `const` cannot.
+
+- **Order of tools:** a function, then a generic over a trait, then a `const fn` or `const` table, then
+  `macro_rules!`. A macro is harder to read and to debug than the others, so it is used where they cannot do the
+  job: the same `impl` for a list of types, a table and the code that reads it generated from one list, a family of
+  FFI exports or tests that differ by a name, or a variable number of arguments.
+- **Generate at compile time what would otherwise be computed, looked up or branched on at run time.** One list
+  expanded into an enum, its names and its dispatch `match` cannot drift apart and costs nothing per tick.
+- **Derive before hand-writing.** Standard derives first. A derive or attribute macro from a crate is a dependency
+  like any other (licence, use, build time, justified in the commit); a `proc-macro` crate of our own only when
+  `macro_rules!` cannot express it.
+- **A macro's output meets every rule on this page.** Expanded code is linted like written code: it documents the
+  items it creates, hides no allocation, `unwrap` or `unsafe`, and an `unsafe` it does emit carries its `// SAFETY:`
+  at the call that justifies it.
+- **Hygiene and scope.** Refer to items as `$crate::path`, keep the macro private to its module or crate unless
+  another crate calls it, give it a rustdoc comment with an example, and leave no unused arm
+  (`unused_macro_rules`).
+- **Tested through its expansions.** At least one test per arm calls the generated code; a macro that builds a table
+  has a test that the table and the hand-checked values agree.
+
+## Parallelism
+
+Prefer several threads wherever the work splits into independent parts and the result does not depend on which
+thread finishes first ([the Book, ch. 21.2](https://doc.rust-lang.org/book/ch21-02-multithreaded.html)). Tools that
+convert many files, importers and bakes, the validator across replays, the relay and test harnesses are the first
+places to look.
+
+- **A pool that lives as long as the job, never a thread per item.** Size it from
+  `std::thread::available_parallelism()`, feed it through a channel or a shared work index, and shut it down by
+  closing the channel and joining every handle, on the error path too. `std::thread::scope` lends borrowed data to
+  threads without an `Arc` and joins them for you.
+- **Divide the data, do not share it.** Give each thread its own part (`chunks_mut`, `split_at_mut`, one output
+  slot per input) so the hot loop takes no lock. Ownership moves through channels. An `Arc<Mutex<_>>` held inside
+  the loop turns the threads back into one; it is for rare coordination only.
+- **Results are merged in input order.** Output, logs and hashes are identical with one thread and with sixteen.
+  Anything a test or a run record compares is ordered by input, never by completion.
+- **The simulation's result never depends on threads.** Whole simulations run side by side (replays, matches,
+  resimulation for a check). Inside one tick the order of effects is the original's and stays on one thread: the
+  tick costs about 7 µs in WebAssembly, less than waking a thread. Splitting it would need identical hashes on every
+  platform and a measured gain, and no global or thread-local state (INV-NET-002).
+- **In the browser, a module instance has one thread.** `wasm32-unknown-unknown` as built here has no threads.
+  Parallel work in the page is a Web Worker with its own instance, owned by the shell
+  ([`game-loop.md`](game-loop.md)). Shared-memory WebAssembly threads need cross-origin isolation headers on the host
+  and a different build, so they are an ADR, not a crate's choice.
+- **Measured, like every other speed claim.** Threads move work; they also add handoff and contention. Record one
+  thread against many, and keep one thread when the job is too small to win.
+- **A thread-pool crate is a dependency** (licence, use, justified in the commit). `std::thread` covers a scoped
+  fan-out; pick a crate when work stealing or nested parallelism is measured to pay.
 
 ## `unsafe`
 
@@ -192,6 +279,12 @@ Xcode command-line tools, for `cargo install`.
 - [ ] No `clone`, `collect` or `mem::take` whose only job is to end a borrow; state is split so functions take the
       sub-structs they use. Checkout only for scratch storage, returned on every path.
 - [ ] No `Rc<RefCell<_>>` or back-references in game state; ids into flat storage.
+- [ ] Shared behaviour is a trait with generic callers; no `dyn` in a hot path without a figure; standard traits
+      implemented or derived before new methods.
+- [ ] Repetition a function or generic cannot remove is a documented, tested `macro_rules!`; its output passes
+      every gate.
+- [ ] Independent work runs in parallel on a long-lived pool with divided data and input-ordered results; nothing
+      inside a tick depends on threads.
 - [ ] Every speed claim has before and after figures on the shipped profile, recorded in the Attempt log.
 - [ ] Exports are `extern "C"`, scalar, `botzin_<crate>_` prefixed; no wasm-bindgen in shipped code.
 - [ ] Tests sit beside the code and run natively and in WebAssembly; none weakened or skipped.
