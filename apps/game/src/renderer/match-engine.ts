@@ -2158,8 +2158,11 @@ export const createMatchEngine = async ({
       renderer.domElement.height / (2 * Math.tan((camera.fov * Math.PI) / 360))
     );
   };
-  /** Draws the latest snapshot: place the objects, frame the camera, scale the labels, render. */
-  const draw = (snapshot: RenderSnapshot) => {
+  /**
+   * Draws the latest snapshot: place the objects, frame the camera, scale the labels, render. `present` false stops before
+   * the render (a read-back's capture renders into its own target).
+   */
+  const draw = (snapshot: RenderSnapshot, present = true) => {
     place(snapshot);
     effects?.render();
     // `$pref::TrajectoryMode` 1 hides the aid (`script:base/client/default.bind.cs:353-356`).
@@ -2201,6 +2204,11 @@ export const createMatchEngine = async ({
     plates.update(camera, viewport.deviceWidth, viewport.deviceHeight);
     toneGrade?.sync(activePreset.id === 'modern');
     projectedShadows.update(camera, clockSeconds * 1000);
+
+    if (!present) {
+      return;
+    }
+
     pipeline.render();
     // The GUI text goes over the encoded frame, as the original draws its GUI after the 3D view (T-115).
     plates.render(renderer);
@@ -3039,15 +3047,10 @@ export const createMatchEngine = async ({
         }
 
         clockSeconds = seconds;
-        place(latest);
-        frameCamera(latest);
-        updateTerrainLod();
-        // The blimp and the panels' clips are functions of the clock too (T-110), so the same clock gives the same frame.
-        sceneObjects.update(clockSeconds, sceneView(latest));
-        environment.follow(camera.position, clockSeconds);
-        syncUnderwaterFilter();
-        labels.update(camera, viewport.deviceHeight);
-        plates.update(camera, viewport.deviceWidth, viewport.deviceHeight);
+        // Every per-frame update `draw` makes, at this clock, then the read-back's own render. A capture that skipped some
+        // showed the state of whichever animation frame last ran (emitter billboards, static detail and shadow bitmaps
+        // follow the camera as framed), a function of frame timing (T-274).
+        draw(latest, false);
 
         return {
           height: viewport.deviceHeight,
