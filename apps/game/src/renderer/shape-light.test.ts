@@ -4,8 +4,10 @@ import {
   groundColorAt,
   LIGHTMAP_SIZE,
   lumelChannel,
+  NO_GROUND_AMBIENT,
   SHAPE_TEXENV_RGB_SCALE,
-  shapeLightChannel
+  shapeLightChannel,
+  terrainInReach
 } from './shape-light.ts';
 
 test('a lumel channel is U8(v5 * 255 / 31) / 255, as the original read it', () => {
@@ -47,4 +49,21 @@ test('a shape pixel is the texel times the lit colour times the combiner scale 2
   expect(SHAPE_TEXENV_RGB_SCALE).toBe(2);
   expect(Math.min(1, SHAPE_TEXENV_RGB_SCALE * 0.5 * 0.9)).toBeCloseTo(0.9, 10);
   expect(Math.min(1, SHAPE_TEXENV_RGB_SCALE * 0.8 * 0.9)).toBe(1);
+});
+
+test('the ambient ray reaches 100 units down from the box centre and no further', () => {
+  // world_3 `ruins-columns` whale at movie time 20 s: box centre z 182.5, terrain 46.7 below the whale (work/t-284 numbers).
+  expect(terrainInReach(182.485, 46.656)).toBe(false);
+  expect(terrainInReach(182.485, 83)).toBe(true);
+  expect(terrainInReach(182.485, 82)).toBe(false);
+  expect(terrainInReach(100, 100.5)).toBe(false);
+  expect(terrainInReach(100, 100)).toBe(true);
+  // With nothing below, the colour is the constructor's 0.5, so light = 0.5 * (0.2 + 0.8 N.L) before the combiner's 2.
+  expect(NO_GROUND_AMBIENT).toBe(0.5);
+  expect(
+    shapeLightChannel(NO_GROUND_AMBIENT, 1) * SHAPE_TEXENV_RGB_SCALE
+  ).toBeCloseTo(1, 10);
+  expect(
+    shapeLightChannel(NO_GROUND_AMBIENT, 0) * SHAPE_TEXENV_RGB_SCALE
+  ).toBeCloseTo(0.2, 10);
 });

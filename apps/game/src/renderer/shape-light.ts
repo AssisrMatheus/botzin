@@ -75,3 +75,25 @@ export const shapeLightChannel = (ground: number, cosine: number) =>
           SHAPE_LIGHT_DIFFUSE_SHARE * Math.max(cosine, 0))
     )
   );
+
+/**
+ * `cRayLength`: the ray of `getLightingAmbientColor` runs from the object's world-box centre this far straight down
+ * (`bin:0x5fef40`: the end point is `centre.z - [bin:0x72b6a0]`, 100.0; stock `sceneObject.cc:1888`).
+ */
+export const AMBIENT_RAY_DOWN = 100;
+
+/**
+ * The colour channel `getLightingAmbientColor` returns when the ray meets no interior or terrain (T-284). Stock returns
+ * false there and `installLights` keeps the sun's vector lights (`sceneObject.cc:2146-2189`); Botzin's `bin:0x5fef40` returns
+ * 1 in every case: with no hit (`this+0x54` clear) it returns the stored last colour `this+0x80..0x8c`, which the
+ * constructor leaves at the value `bin:0x5fd9c0` stores (`[bin:0x71c89c]`, 0.5) and `bin:0x65bbb0` (slot 51, ShapeBase
+ * family and `Actor`: the same vtable thunk `bin:0x402b80` at `bin:0x721150`) installs `0.8 X` diffuse, `0.2 X` ambient.
+ */
+export const NO_GROUND_AMBIENT = 0.5;
+
+/**
+ * Whether the downward ray from a world-box centre at height `centreZ` meets a terrain whose surface there is
+ * `terrainZ`: the segment runs from `centreZ` to `centreZ - AMBIENT_RAY_DOWN`.
+ */
+export const terrainInReach = (centreZ: number, terrainZ: number) =>
+  terrainZ <= centreZ && terrainZ >= centreZ - AMBIENT_RAY_DOWN;
