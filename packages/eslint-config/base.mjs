@@ -81,6 +81,7 @@ export default defineConfig([
     '**/coverage/**',
     'vendor/**/*',
     'work/**/*',
+    'originals/**/*',
     'pnpm-lock.yaml',
     'AGENTS.md',
     '**/AGENTS.md',

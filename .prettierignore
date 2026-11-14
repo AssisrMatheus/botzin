@@ -15,5 +15,6 @@ AGENTS.md
 CLAUDE.md
 vendor/**/*
 work/**/*
+originals/**/*
 binaries/**/*
 packages/fonts/**/*.html

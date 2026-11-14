@@ -1,0 +1,18 @@
+# Original game files
+
+Assets and scripts of **Botzin!!!** v1.17 (Green Land Studios, 2007), used under the owners' permission to
+reverse-engineer the game. Every file here except this README is stored through Git LFS, byte for byte.
+This folder may live only in the private repository and in no published build (INV-ORIGINALS-005).
+
+| Path | Source |
+| --- | --- |
+| `game/` | The install, `vendor/Botzin!!!/drive_c/Program Files (x86)/Green Land Studios/BOTZIN/`: `base/`, `lang/`, `lang.bin`, `version.bin`, `news.txt` |
+| `scripts/embedded/` | The 160 compiled scripts (`.dso`) extracted from the unpacked game image (`docs/research/scripts.md`), from `work/scripts/embedded/` |
+| `scripts/decompiled/` | Those scripts decompiled to TorqueScript by `tooling/dso-decompile`, from `work/scripts/decompiled/` |
+| `scripts/patch/` | The patch's scripts, from `work/scripts/patch/` |
+
+Not here, and never committed: `botzin.exe`, `botzin.gll` (the packed engine), `botzin.gau` (the updater),
+`DefOpenAL32.dll`, `wrap_oal.dll`, the uninstaller, the installers and `botzin.patch.exe`.
+
+Tools and docs still read the copies under `vendor/` and `work/`; this folder is a backup for other machines. To use
+it on a fresh clone, run `git lfs install` before cloning, or `git lfs pull` afterwards.

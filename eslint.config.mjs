@@ -12,6 +12,7 @@ export default defineConfig([
     'packages/**',
     'tooling/**',
     'vendor/**',
+    'originals/**',
     'binaries/**',
     'target/**',
     // Written by the skills installer (`.agents/skills/`); generated, so its key order is not ours.

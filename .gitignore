@@ -10,8 +10,10 @@ node_modules/
 !**/.env.example
 .DS_Store
 
-# External sources and the original game. The original game is proprietary and
-# is never committed; cloned repositories keep their own history.
+# External sources and the original game install. The original game is
+# proprietary: its assets and scripts are committed only under originals/ through
+# Git LFS, its executables never (INV-ORIGINALS-005); cloned repositories keep
+# their own history.
 /vendor/*
 
 # Scratch space for unpacked binaries, extracted scripts and downloaded tools.

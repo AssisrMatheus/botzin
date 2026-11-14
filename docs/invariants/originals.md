@@ -11,7 +11,8 @@ Wine prefix's own runtime state (registry, caches) changing while the game runs 
 
 ## INV-ORIGINALS-002: Original game files are never committed or redistributed
 
-> **Status:** Active · **Decided:** 2026-10-30, project setup session
+> **Status:** Retired 2026-11-14, replaced by INV-ORIGINALS-005 (owner: original assets may be stored in the private
+> repository through Git LFS) · **Decided:** 2026-10-30, project setup session
 
 The original binaries and assets belong to Green Land Studios. They are used under the owners' permission to
 reverse-engineer the game, and that permission does not cover redistribution. They stay out of git and out of
@@ -36,3 +37,18 @@ never run natively on the host.
 - Owner preference (2026-10-30): on Linux, run them with Proton through Lutris (`umu-run` with a GE-Proton or
   UMU-Proton build) where it works, and plain Wine only where Proton does not. Proton is Wine-based, so a Proton
   prefix counts as "the Wine prefix" in this rule.
+
+## INV-ORIGINALS-005: Original game assets live only in the private repository, through Git LFS, and are never redistributed
+
+> **Status:** Active · **Decided:** 2026-11-14, owner rule (replaces INV-ORIGINALS-002)
+
+- The original game's assets and scripts may be committed under `originals/`, stored through Git LFS, to the
+  private repository `AssisrMatheus/botzin` only. They cover shapes and sequences, interiors, terrains, missions,
+  textures and images, sounds, fonts, GUI and language files, and the compiled (`.dso`) and decompiled scripts.
+- Original executables and packed or dumped binaries are never committed: `botzin.exe`, `botzin.gll` (the packed
+  engine), `botzin.gau` (the updater), the installers, `botzin.patch.exe`, the uninstaller and the DLLs.
+- Scratch output under `work/` stays git-ignored, converted assets included.
+- The originals belong to Green Land Studios and are used under the owners' permission to reverse-engineer the game.
+  Nothing original, raw or converted, goes into a public repository or any published build unless the owners grant
+  that separately.
+- The copies in git are not the install: INV-ORIGINALS-001 still holds for `vendor/Botzin!!!/`.

@@ -1,5 +1,5 @@
 import { lstatSync } from 'node:fs';
-import { basename, extname } from 'node:path';
+import { basename, extname, relative, resolve, sep } from 'node:path';
 
 const eslintExtensions = new Set([
   '.astro',
@@ -64,6 +64,17 @@ const isRustFile = (file) =>
 const isSymlink = (file) => lstatSync(file).isSymbolicLink();
 
 /**
+ * Reports whether a staged path is an original game file under `originals/` (Git LFS, INV-ORIGINALS-005). Those are
+ * the original's own bytes, so nothing formats or lints them.
+ * @param {string} file - Staged file path, absolute or relative to the repository root.
+ * @returns {boolean} True for paths inside `originals/`.
+ */
+const isOriginal = (file) =>
+  relative(import.meta.dirname, resolve(import.meta.dirname, file)).startsWith(
+    `originals${sep}`
+  );
+
+/**
  * Formats and lints the Rust workspace when Rust files are staged, fixes
  * lintable staged files, then formats every staged text file. ESLint
  * runs once from the root and resolves the `eslint.config.mjs` nearest to each
@@ -72,7 +83,9 @@ const isSymlink = (file) => lstatSync(file).isSymbolicLink();
  * @returns {string[]} Ordered ESLint and Prettier commands.
  */
 const createCommitChecks = (files) => {
-  const regularFiles = files.filter((file) => !isSymlink(file));
+  const regularFiles = files.filter(
+    (file) => !isOriginal(file) && !isSymlink(file)
+  );
   const eslintFiles = regularFiles.filter((file) =>
     eslintExtensions.has(extname(file))
   );
