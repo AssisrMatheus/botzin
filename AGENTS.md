@@ -364,6 +364,15 @@ $S cancel t-004-dts
   installed for the user to drive Codex interactively. It resumes only the latest thread per repository, so agents
   use the script.
 
+## Skills
+
+Project skills live in `.agents/skills/<name>/` (Codex reads them there); `.claude/skills/<name>` is a symlink to each.
+A new skill gets its symlink in the same commit. They hold procedure and link to the docs for facts:
+`botzin-orchestrator` (the loop, briefs, commits, suites, owner review), `botzin-validation` (roles, oracles, the
+validator pass, run records, frames), `botzin-docs` (tasks, ADRs, specs, research, invariants, handoffs),
+`botzin-mail` (inboxes, Attempt log, replies), `botzin-browser` (real-GPU agent-browser behind other windows),
+`botzin-best-practices`, `botzin-architecture` and `botzin-reverse-engineering`.
+
 ## Documentation
 
 | You are… | Read first |
