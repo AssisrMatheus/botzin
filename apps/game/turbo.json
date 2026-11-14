@@ -8,6 +8,14 @@
         "$TURBO_DEFAULT$",
         "$TURBO_ROOT$/packages/game-schema/fixtures/**",
         "$TURBO_ROOT$/packages/input-codec/fixtures/**"
+      ],
+      "passThroughEnv": [
+        "AGENT_BROWSER_ARGS",
+        "BOTZIN_ADAPTER",
+        "BOTZIN_HEADLESS",
+        "DISPLAY",
+        "WAYLAND_DISPLAY",
+        "XDG_RUNTIME_DIR"
       ]
     }
   }
