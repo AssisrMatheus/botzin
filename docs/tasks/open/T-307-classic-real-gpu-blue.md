@@ -8,7 +8,7 @@
   blue excess is cited (the colour path that differs between the adapters: canvas or texture format, sRGB conversion,
   dithering, blend precision, or a band tuned on one adapter), with the port following the original's colour path.
 - **Attempts:** 0/3
-- **Depends on:** T-282
+- **Depends on:** T-311 (captures in sRGB), T-282
 
 ## Objective
 
@@ -39,3 +39,16 @@ On the real GPU, rows 4 and 7 fail with the blue channel high: cannon 1.157 (pos
 
 T-309 found under-fluid map views red-heavy on the real GPU only (T-310). Look for one colour-path cause shared by both
 before fixing either.
+
+### 2026-11-14 T-310 analyst: probable shared cause (append only)
+
+T-310 found the real-GPU WebGPU canvas converted from sRGB to Display-P3 by Chrome (`docs/research/webgpu-canvas-colour-p3.md`), fixed in
+`apps/game/src/renderer/webgpu.ts` (`tagCanvasColorSpace`). `HYPOTHESIS`: it also causes rows 4 and 7's blue excess (the matrix raises
+blue and red in blue-grey shades). Classic was not run (T-274 holds it). Run `--rows 4,7` on the real GPU first; real-GPU goldens were
+blessed with the shift, so a re-bless needs the owner.
+
+### Attempt 1 closing note (2026-11-14, after the validator's FAIL)
+
+The cause is the capture, not the port: the real-GPU screenshots embed a Display P3 ICC profile that `map-capture.ts` drops, and
+`frame-compare` reads P3 numbers as sRGB. `tagCanvasColorSpace` and its test were removed (`webgpu.ts` equals HEAD); the oracle runs
+above measured that rejected tag and do not count. Capture fix: T-311. See `docs/research/webgpu-canvas-colour-p3.md` (corrected).
