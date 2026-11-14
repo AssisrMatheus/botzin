@@ -50,7 +50,8 @@ cheaper parts: two-phase flowing normal maps (`Water2Mesh`), refraction with dep
 3. **A baked loop for Low.** Bandwidth arithmetic puts eight live 256x256 cascades at about 1.3 ms on a phone. Low
    bakes a looping FFT animation once at load (frequencies quantised so it loops exactly), or falls back to two
    flowing normal maps, which is the reference's own older water look.
-4. **No caustics by default.** The reference draws none, even under water. They are an Ultra option, off by default.
+4. **Caustics are a required future feature** (owner, 2026-11-14), though the reference draws none, even under water.
+   They are not specified yet (see "Future required features" below), so their tier and cost are open.
 5. **The spectrum is built on the CPU, the rest on the GPU** (T-202 spec pass, 2026-11-10). The initial amplitudes
    change only when a wave lever changes; building four 256x256 cascades in TypeScript took 76 ms in Bun
    (`work/t-202/check2.ts`), acceptable at load and on a debug lever change, and it makes the GPU input bit-identical
@@ -128,7 +129,7 @@ units. A 512x512 `RedFormat` half-float `DataTexture` over the same region and t
 | Refraction          | Classic alpha by depth                              | colour copy, slope offset, depth rejection              | same                                       | same                                            |
 | Absorption, scatter | per channel by the depth texture; constant tint     | by view thickness; sun x phase                          | + sky ambient, height colour shift         | same                                            |
 | Underside           | Classic filter                                      | Classic filter                                          | Snell's window + total internal reflection | same                                            |
-| Caustics            | —                                                   | —                                                       | —                                          | option, off by default                          |
+| Caustics            | —                                                   | —                                                       | —                                          | required, not specified yet (see below)         |
 | Target cost         | about 0.4 ms on a phone                             | 0.5 ms on an integrated GPU                             | 0.8 ms on a mid-range GPU                  | 1.0 ms; with reflection, the reference's 1.2 ms |
 
 **Per-level numbers** (look values, tuned against the reference shots; lengths related by `phi^3 ~ 4.236` so the
@@ -1044,7 +1045,7 @@ and the assembly in TypeScript, about 32 x 2 x 4 FFTs of 128^2) and uploads `Dat
 - **Camera-window foam with blur feedback** (`ang-sot`): a 256^2 foam field sharing the ripple window's origin and
   wrap rule; each step it takes `max( 0.98 x blur3x3( previous ), stamps + shoreline + ripple crests )`, so foam
   disperses; the water adds it to the foam weight.
-- **Caustics**: an option, off by default (Decision 4); not specified further until asked.
+- **Caustics**: required, not specified yet (Decision 4, "Future required features").
 
 ### Foam
 
@@ -1172,6 +1173,28 @@ Checks for the bake and the look: the texture tiles (the wrap-edge difference eq
 10%, as measured on Foam 002 in the research); the mean of R is below G is below B; in a fixed frame the foam's edge
 is at most two pixels wide at 10 m and at 200 m (a frame probe across an edge); raising `f` grows the foam area
 without changing its edge width; the far water shows no sparkle in a frame viewed by eye.
+
+### Future required features (owner, 2026-11-14)
+
+The owner added these as required Modern water features. They are **recorded, not specified or scheduled**: each gets
+its own spec pass, tier placement, levers and tasks when the water work reaches it. Nothing here is a decision yet.
+
+| Feature             | What the owner asked for                                                              | Starting points for the spec pass (not decisions)                                                                                                                                                                                                                                                                                                        |
+| ------------------- | ------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Caustics**        | Light patterns on the terrain and statics under the water, and in the underwater view | The surface's own FFT slopes refracted along the sun direction into a caustics texture, or a tiling animated pattern; the `ultra` caustics shafts already sketched in [`volumetrics.md`](volumetrics.md) (`three-volume-caustics`). The pattern follows the sun, so a sun-change event updates it (the event-driven rebake model, ADR 0028, in progress) |
+| **Small fish**      | Little fish swimming inside the water, drawn and animated by shaders                  | Instanced, with the swim cycle as TSL vertex animation (no skeletons), and schooling or wander updated by a compute node in a storage buffer ([`../best-practices/threejs.md`](../best-practices/threejs.md), "Prefer the GPU"); kept inside each `WaterBlock`'s volume and above the terrain                                                            |
+| **Water particles** | Particles in and on the water: spray, droplets, splashes                              | GPU particles on compute. They add to, never replace, the original's own splash and water emitters, which stay exactly as the Classic port draws them                                                                                                                                                                                                    |
+| **Bubbles**         | Bubbles rising under the water                                                        | GPU particles on compute, rising to the surface and popping there; the original's `Bubbles` emitter ([`emissives.md`](emissives.md)) stays as ported                                                                                                                                                                                                     |
+
+Rules every one of them keeps when specified:
+
+- Presentation only. Nothing the simulation reads, and no effect on determinism. Fish do not react to gameplay unless
+  a spec pass decides they do, and then only from the sim frame they read, never back into it.
+- On the GPU: instancing and compute, no per-frame CPU loops, and no per-frame allocation. Pools are sized at load and
+  return to baseline after a match restart.
+- Each feature is a lever group (ADR 0019) and a per-tier setting with a target cost, like the rows of the levels
+  table.
+- They are not in the reference frames, so they are judged by owner review on the review board, not by frame parity.
 
 ### Feature module and wiring
 
