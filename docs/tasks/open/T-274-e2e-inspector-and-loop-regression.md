@@ -2,12 +2,14 @@
 
 - **Goal:** G1
 - **Agent:** re-analyst
-- **Oracle:** PASS when `bun run e2e/run.ts` (default mode) passes 3 runs in a row on HEAD under the locks, with the cause of
-  tonight's four failures found by bisecting the night's commits on exported trees and fixed (not masked): the inspector's
-  frame reads back deterministically with the panel attached, restoring its controls gives the baseline frame bit for
-  bit, the interpolation toggle check passes, and the real-time loop feeds time at the expected rate; Classic 10/10 and
-  restart `--strict` unchanged.
-- **Attempts:** 3/3
+- **Oracle:** (narrowed 2026-11-14 by the orchestrator on the re-architect's proposal; the earlier oracle is kept in the
+  Attempt log) PASS when, on the real GPU (`nvidia/ampere` in each record), the four checks `inspector: the frame reads
+back deterministically`, `inspector: restoring those controls`, `inspector: interpolation toggle` and `match: real time
+drives the fixed 32 ms loop` are `ok` in 3 default-mode `e2e/run.ts` runs on one run-record key, on a quiet tree;
+  `bun run e2e/run.ts --mode inspector --swiftshader` passes 3/3 as the second opinion; and Classic row 1 is 0 LSB on
+  both adapters. Other checks that fail in those runs belong to T-278 (loop margin), T-303 (restart `--strict`, row 9),
+  T-313 (labels), T-314 (allocation) and T-315 (GPU memory errors).
+- **Attempts:** 3/3 (escalation by re-architect, 2026-11-14)
 - **Depends on:** none
 
 ## Objective
@@ -313,7 +315,7 @@ task stays blocked; the re-architect escalation is started this session and judg
 
 1. Oracle, narrowed to what this task owns: on the real GPU (`nvidia/ampere` in each record), the four named checks
    (`inspector: the frame reads back deterministically`, `inspector: restoring those controls`, `inspector: interpolation
-   toggle`, `match: real time drives the fixed 32 ms loop`) are `ok` in 3 default-mode runs on one run-record key, taken on
+toggle`, `match: real time drives the fixed 32 ms loop`) are `ok` in 3 default-mode runs on one run-record key, taken on
    a tree quiet enough to hold one key; plus `bun run e2e/run.ts --mode inspector --swiftshader` 3/3 as the second opinion;
    Classic row 1 0 LSB on both adapters. Already met on three separate keys (`707daf5-64fc…`, `-d8f1…`, `-e28b…`).
 2. The loop margin stays T-278. Restart `--strict` and Classic row 9 stay T-303.
@@ -323,5 +325,13 @@ task stays blocked; the re-architect escalation is started this session and judg
    `createBuffer ... too large` in bots=2 under parallel jobs; (d) captures independent of frame history: the
    projected-shadow expiry and precipitation steps above, oracle the T-274 off/on reproducer with a shadow caster in view
    and precipitation on.
+
 - Stop-hook check: `loaded-world.test.ts` failed once while three browser jobs ran at once; alone it passes 1/1
   (`work/t-274/arch/loaded-world.out`). It does not call `capture`.
+
+### 2026-11-14 orchestrator: back to open with the narrowed oracle
+
+Earlier oracle (for the record): the whole default-mode e2e 3 in a row, Classic 10/10 and restart `--strict`. The
+escalation found the cause (bone matrices reused outside a node frame) and fixed it in `match-engine.ts` (uncommitted).
+The parts of the old oracle it does not own are now T-278, T-303, T-313, T-314 and T-315; T-316 covers the other
+history dependences. Next: validator.

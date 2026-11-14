@@ -59,3 +59,7 @@ growth is not the gate; allocation that repeats every frame or tick in the port'
 ## Questions
 
 ## Attempt log
+
+### 2026-11-14 orchestrator: measured where it shows
+
+On the real GPU the e2e allocation check fails at about 17 MB/s (T-274's escalation); that measurement is T-314.
