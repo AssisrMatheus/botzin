@@ -2256,6 +2256,22 @@ export const createMatchEngine = async ({
         features: { has: (name: string) => boolean };
         queue: { onSubmittedWorkDone: () => Promise<void> };
       };
+  /**
+   * Starts a node frame as the renderer's animation loop does (three r186 `Animation.js`: `nodeFrame.update()`), so a
+   * read-back rendered outside the loop is a frame of its own. `nodeFrame` is the renderer's private `_nodes.nodeFrame`.
+   */
+  const startNodeFrame = () => {
+    const nodes = Reflect.get(renderer, '_nodes') as
+      undefined | { nodeFrame?: { update: () => void } };
+
+    if (nodes?.nodeFrame === undefined) {
+      throw new Error(
+        'three renderer has no node frame (Renderer._nodes.nodeFrame)'
+      );
+    }
+
+    nodes.nodeFrame.update();
+  };
   const timestampSupported =
     debugPerformance && device?.features.has('timestamp-query') === true;
 
@@ -3046,10 +3062,12 @@ export const createMatchEngine = async ({
           return undefined;
         }
 
+        // Every per-frame update `draw` makes, at this clock, then the read-back's own render, as a node frame of its own:
+        // three re-skins a skinned mesh once per `frameId` (`Skinning.js`), which only its animation loop advances
+        // (`Animation.js`), so a capture rendered within the last frame's id reused that frame's bone matrices, a function
+        // of frame timing (T-274).
+        startNodeFrame();
         clockSeconds = seconds;
-        // Every per-frame update `draw` makes, at this clock, then the read-back's own render. A capture that skipped some
-        // showed the state of whichever animation frame last ran (emitter billboards, static detail and shadow bitmaps
-        // follow the camera as framed), a function of frame timing (T-274).
         draw(latest, false);
 
         return {

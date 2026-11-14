@@ -6,8 +6,7 @@
   Attempt log) PASS when, on the real GPU (`nvidia/ampere` in each record), the four checks `inspector: the frame reads
 back deterministically`, `inspector: restoring those controls`, `inspector: interpolation toggle` and `match: real time
 drives the fixed 32 ms loop` are `ok` in 3 default-mode `e2e/run.ts` runs on one run-record key, on a quiet tree;
-  `bun run e2e/run.ts --mode inspector --swiftshader` passes 3/3 as the second opinion; and Classic row 1 is 0 LSB on
-  both adapters. Other checks that fail in those runs belong to T-278 (loop margin), T-303 (restart `--strict`, row 9),
+  and Classic row 1 is 0 LSB on the real GPU (SwiftShader clauses removed 2026-11-14, owner: real GPU only). Other checks that fail in those runs belong to T-278 (loop margin), T-303 (restart `--strict`, row 9),
   T-313 (labels), T-314 (allocation) and T-315 (GPU memory errors).
 - **Attempts:** 3/3 (escalation by re-architect, 2026-11-14)
 - **Depends on:** none
@@ -335,3 +334,39 @@ Earlier oracle (for the record): the whole default-mode e2e 3 in a row, Classic 
 escalation found the cause (bone matrices reused outside a node frame) and fixed it in `match-engine.ts` (uncommitted).
 The parts of the old oracle it does not own are now T-278, T-303, T-313, T-314 and T-315; T-316 covers the other
 history dependences. Next: validator.
+
+### 2026-11-14 orchestrator: SwiftShader clauses removed
+
+Owner: no SwiftShader runs; the oracle is the real GPU (AGENTS.md "GPU"). SwiftShader only if the real-GPU route fails.
+
+### Validation (2026-11-14, Opus re-architect) - PASS
+
+- **Citations.** three r186 in `apps/game/node_modules/three/src`: `renderers/common/Animation.js:83` (`nodes.nodeFrame.update()`
+  each animation frame), `nodes/accessors/Skinning.js:240-262` (`skeleton.update()` only when `_skeletonsUpdated` differs from
+  `frameId`), `nodes/core/NodeFrame.js` `update()` (frameId++, timers). They say what the escalation claims. **Public way:** none
+  that does the same job. `renderer.compileAsync` also calls `nodeFrame.update()` (`Renderer.js:949`) but compiles pipelines,
+  is async and would be a side-effect hack; `skeleton.update()` is public but fixes only skinning, not other frame-keyed node
+  updates; `renderer.info` and `render`/`compute` never advance `frameId`. Reading `_nodes` with `Reflect.get`, throwing when it
+  is missing, follows the file's existing `Reflect.get(renderer.backend, 'device')` and names r186: acceptable.
+- **Debug-only.** `startNodeFrame` is called only from `match.capture`; `match` reaches the page only under
+  `DEBUG_BUILD && ?debug` (`shell/Game.tsx:163`). The live loop is untouched. The extra `frameId` re-runs only idempotent
+  `onFrameUpdate` lever uniforms (`features/bloom.ts:35-41`, `features/tone-grade.ts:156-171`); no TSL `time`/`deltaTime` node
+  in the port. `8146bfc` (capture runs `draw(latest, false)`) changes no simulation value.
+- **Oracle (real GPU, HEAD `36207f6` + the uncommitted `match-engine.ts`).** One key `36207f6-c5cf9e088bdd34ea`:
+  `t274-val-e2e-real-{1,2,3}` (exit 1 each, every session `nvidia/ampere`). In all three the four named checks are `ok`: loop
+  129/128/128 ticks from 4146/4108/4104 ms fed in about 4040 ms; determinism hash `8d93e514…` each run; restore `backEqual`
+  everywhere; interpolation `blendBack == withBlend` (`906ec94d…`). The FAILs in each run are only label placement / HUD Labels
+  button (label heights 0; T-313) and allocation 16.7-17.0 MB/s (T-314), so the narrowing is borne out; no VRAM error this time
+  (T-315). Restart `--strict` and row 9 on the real GPU fail on counters that `capture` never touches (records
+  `707daf5-72e98b247f1886b0`, `707daf5-0d5db2ff1cc9e159`; T-303). Classic row 1 real GPU: `36207f6-48b648e82d2f5bec/t274-val-classic-r1-real`,
+  `Classic summary: 1/1 rows PASS`, shot and tick0 0 LSB against `classic-golden-rtx3070-*`. (Before the owner's
+  real-GPU-only ruling, SwiftShader inspector 2/2 PASS and row 1 0 LSB, `36207f6-042a7cc6691e5a11`, `36207f6-19afe4eeafbfce71`; the
+  third inspector run was stopped on that ruling, not a result.)
+- **Frames.** `work/t-274/val/classic-now-shot-real.png` (row 1 shot, real GPU): bot, lens flare, label and plate drawn
+  normally; diff JSON 0 pixels differing.
+- **Diff.** None against invariants or owner rules. The oracle, goldens and `e2e/inspector.ts` are unchanged (`git status`).
+- **Verdict.** PASS. The `match-engine.ts` change is still uncommitted: commit it as is (any edit invalidates this record).
+
+### 2026-11-14 orchestrator: closed
+
+Validation PASS on the narrowed oracle (real GPU, `work/runs/36207f6-c5cf9e088bdd34ea/t274-val-e2e-real-{1,2,3}`, row 1 `36207f6-48b648e82d2f5bec`). The fix in `match-engine.ts` is committed with this move.
