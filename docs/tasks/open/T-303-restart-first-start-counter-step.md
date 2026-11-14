@@ -52,3 +52,10 @@ item meshes are frustum-culled, so the render-object count depends on what the c
 change the render to steady a check (the original's culling of items, cited, decides; a counter that excludes culled
 objects may be the right fix instead)? Not run: restart `--strict`, the planted-leak control, lint/typecheck/format. Its
 "10/10 on one key" box was ticked by the worker; the other closing checks are still owed.
+
+### 2026-11-14 orchestrator: committed without a validator
+
+Attempt 1's `drawAlways` for item clones landed as `c41586f` on 2026-11-14 (`match-model.ts`, `match-model.test.ts`)
+with no Validation entry. The closing checks named above (restart `--strict`, the planted-leak control) are still owed,
+and the validator must still settle whether turning culling off is the original's behaviour. Validator started this
+session.

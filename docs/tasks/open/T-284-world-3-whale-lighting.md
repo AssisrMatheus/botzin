@@ -41,3 +41,11 @@ Attempt 1 found the rule (entry above) and ported the pure part (`shape-light.ts
 `match-engine.ts` (T-274 has uncommitted lines there) and `match-scene-objects.ts` (T-289 attempt 2 may edit it). It
 resumes with both granted once T-274 is committed. The dirigible `Actor` shares the vtable, so the change also moves every
 map's blimp and Classic's frames: a re-bless needs the owner's approval, with the moved frames shown.
+
+### 2026-11-14 orchestrator: pure part committed; park lifted
+
+Attempt 1's pure part (`AMBIENT_RAY_DOWN`, `NO_GROUND_AMBIENT`, `terrainInReach` in `shape-light.ts`, with tests)
+landed as `62dd41f` on 2026-11-14 with no Validation entry. T-274's `match-engine.ts` lines are committed (`8146bfc`), so
+the park condition is met: the wiring (`match-scene-objects.ts`, `match-engine.ts`, `scene-lighting.ts`) can resume once
+T-274's escalation no longer holds `match-engine.ts`. The blimp and Classic re-bless still needs the owner's approval with
+the moved frames shown. The committed part goes to this session's validator batch.

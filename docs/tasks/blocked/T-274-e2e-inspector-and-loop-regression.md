@@ -179,3 +179,9 @@ off/on cycles: 2/30 differing before, 0/60 after (`work/t-274/d2e/a3-d2-{1,2,3}.
 since captures now also update effects, statics, drops and emitters. A `git archive` copy under `work/t-274/tree/` never
 reached match-ready (cause unknown). Next session: an Opus `re-architect` takes it from `blocked/`, runs the oracle on a
 clean copy, and either lands the fix or finds what attempt 3 missed. T-112 and T-284's wiring wait on it.
+
+### 2026-11-14 orchestrator: attempt 3's change committed without a validator
+
+Attempt 3's `match-engine.ts` change (`capture` runs every per-frame update of `draw`) landed as `8146bfc` on 2026-11-14
+with no Validation entry and its oracle still not met (no 3-in-a-row on one key, no Classic, no restart `--strict`). The
+task stays blocked; the re-architect escalation is started this session and judges the committed change against the oracle.

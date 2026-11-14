@@ -4,7 +4,7 @@
 
 Update this file whenever a task changes state. Figures come from `tasks/`, never from estimates.
 
-_Last updated: 2026-11-12_
+_Last updated: 2026-11-14_
 
 | Goal                          | Status                                                                                                                                                                | Tasks                                    |
 | ----------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------- |
@@ -18,7 +18,7 @@ _Last updated: 2026-11-12_
 
 | State   | Count |
 | ------- | ----- |
-| Open    | 54    |
+| Open    | 56    |
 | Blocked | 2     |
 | Done    | 249   |
 
@@ -105,12 +105,15 @@ _Last updated: 2026-11-12_
 - 2026-11-12 (T-223 orchestrator): T-270 and T-275 done; T-266 done, refuted. Filed T-282 (e2e harness on the real GPU) and T-283 (run-record tool); T-268 moved up. T-281's oracle item (1) rewritten for AGENTS.md "Jobs"; its slice relaunch awaits the owner (Q-HARNESS1).
 - 2026-11-12: T-279 far plane wired (`7be47de`, Classic row 1 re-blessed; the golden also takes in T-236's world_1 foliage shift). T-283 run-record tool done (`180fc2f`). T-233 world_5 done (validator PASS, `map-world_5` PASS). T-236 and T-238: items 1-5 PASS, frames open; their gaps filed as T-284 to T-289. The owner accepted the three capture calibrations; T-271 raised. Filed T-290 to T-295.
 - 2026-11-12 afternoon: T-281, T-283, T-268 (harness lifecycle, run records, dev cache); T-279 far plane; T-288, T-287, T-289 part, T-302 (deadcolony bot light, interior haze, local flare); T-272 (near water layout), T-276 (fog equals the original's), T-296 (HUD direction), T-271, T-233 done. Handoff: `handoff/2026-11-12-t223-afternoon.md`.
+- 2026-11-14: the afternoon's tree landed without validators (`8146bfc` T-274, `c41586f` T-303, `62dd41f` T-284, `de63bdc` T-289, `99afdf7` T-282); task files reconciled and validators started. Filed T-306 (map frames at the original's 800x600) and T-307 (Classic rows 4 and 7 on the real GPU).
 - Post-MVP: T-214 (per-frame and per-tick allocation in the port's code; owner, 2026-11-11: heap may grow with the app, but nothing allocates per frame).
 
 ## Running
 
-None. Uncommitted, unvalidated work left in the tree: T-274 (blocked), T-303, T-282, T-289, T-284 (see
-`handoff/2026-11-12-t223-afternoon.md`).
+| Task                | Agent                    | Since      | What                                                          |
+| ------------------- | ------------------------ | ---------- | ------------------------------------------------------------- |
+| T-274 (blocked)     | re-architect             | 2026-11-14 | Escalation; judges `8146bfc`; owns the browser suites for now |
+| T-284, T-289, T-280 | re-architect (validator) | 2026-11-14 | Committed partials `62dd41f`, `de63bdc`; T-280 attempt 1      |
 
 ## Milestones
 

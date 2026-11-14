@@ -72,3 +72,11 @@ So `5d0a2d2` (local flare drawn when `FlareTP`) and T-302's closure may be one e
 `5d0a2d2`'s draw and reopen T-302. Also check every capture's width against the original's (800) before trusting cell
 scores of size-dependent effects. Attempt 2's test and comment edits (`sun-flare.ts`, `sun-flare.test.ts`) are
 uncommitted and unvalidated.
+
+### 2026-11-14 orchestrator: attempt 2's test committed; T-306 filed
+
+Attempt 2's `sun-flare.ts` comment and `sun-flare.test.ts` tests landed as `de63bdc` on 2026-11-14 with no Validation
+entry; the committed part goes to this session's validator batch. Every T-229 map frame is the game's 800x600 render
+upscaled to a 1024x768 screen (`work/t-229/provenance.md:12`), while the map scores used 1024-wide port frames: T-306
+moves every map capture to 800x600. This task's next step is unchanged (Proton read of `+0x26c` and `TestLOS` at
+`bda-spawn`, then score at 800 with the right flare count) and its score waits on T-306.

@@ -11,7 +11,7 @@
   goldens (the owner approves the re-bless); SwiftShader stays selectable by a flag and is recorded as the adapter when
   used.
 - **Attempts:** 1/3
-- **Depends on:** T-268 (parallel browser runs), T-281 (cleanup on every exit path)
+- **Depends on:** T-268 (parallel browser runs), T-281 (cleanup on every exit path), T-303 (Classic row 9), T-307 (Classic rows 4 and 7)
 
 ## Objective
 
@@ -95,3 +95,10 @@ HEAD `1a7969f` plus only T-282's diff: the other tasks' uncommitted changes were
     This is a new finding: find whether the real GPU's colour path (sRGB or dither, texture format, blending precision)
     differs from SwiftShader's, or the bands were tuned on one adapter. Do not widen the band.
 - Not done: the owner's approval of the frames and making them Classic's default. Validate T-282 after that.
+
+### 2026-11-14 orchestrator: committed; rows 4 and 7 split out
+
+T-282's harness diff landed as `99afdf7` on 2026-11-14 with no Validation entry. The real-GPU goldens were blessed on the
+owner's word (entry above). Classic on the RTX 3070 is still 7/10: row 9 is T-303's (fix `c41586f`), and rows 4 and 7
+(blue channel high against the original, real GPU only) are filed as T-307, on which this task's third box now depends.
+Validator started this session for boxes 1, 2 and 4 and for the commit; box 3 waits on T-303 and T-307.
