@@ -4,21 +4,69 @@ import { trackSession } from './harness-lifecycle.ts';
 import { recordCommand } from './timing.ts';
 
 /**
- * Environment for a headed Chrome on a virtual display: WebGPU needs a real surface, and under Wayland Chrome
- * finds no adapter, so Linux runs drop the display variables and let agent-browser start Xvfb. Set
- * `BOTZIN_HEADLESS` to keep the caller's display (macOS and Windows never need this).
+ * Which GPU a run renders on (T-282). `real` (the default on Linux): headed on the caller's display with the AGENTS.md
+ * "Jobs" flags, the host GPU. `swiftshader`: a headed Chrome on a virtual display (Xvfb, started by agent-browser),
+ * the software adapter; selected by `--swiftshader` on the harness command line or `BOTZIN_ADAPTER=swiftshader`.
+ * `refusal` (`adapter: false`): no adapter at all, for the WebGPU refusal check. Windows and macOS have one route.
  */
-const browserEnvironment = (adapter: boolean, realDisplay: boolean) => {
+export type GpuMode = 'real' | 'refusal' | 'swiftshader';
+
+// A `--swiftshader` flag also reaches the child harnesses (Classic spawns `readback.ts`) through the environment.
+if (process.argv.includes('--swiftshader')) {
+  process.env.BOTZIN_ADAPTER = 'swiftshader';
+}
+
+/** The GPU mode of this run (see `GpuMode`). */
+export const gpuMode = (adapter = true, realDisplay = false): GpuMode => {
+  if (realDisplay) return 'real';
+  if (!adapter) return 'refusal';
+
+  return process.env.BOTZIN_ADAPTER === 'swiftshader' ? 'swiftshader' : 'real';
+};
+
+/**
+ * Name of the adapter a run asked for, as `tooling/run-record --adapter` takes it: `rtx3070` for the real GPU of this
+ * host, `swiftshader`. The adapter a page really got is read from `requestAdapter()` and logged per session.
+ */
+export const adapterName = () =>
+  gpuMode() === 'swiftshader' ? 'swiftshader' : 'rtx3070';
+
+/**
+ * Golden file name of one Classic view, per adapter (goldens are per adapter, AGENTS.md "Jobs"): the SwiftShader set
+ * keeps its original names, the real-GPU set sits beside it under `classic-golden-rtx3070-*`.
+ */
+export const goldenName = (view: string) =>
+  gpuMode() === 'swiftshader'
+    ? `classic-golden-${view}`
+    : `classic-golden-rtx3070-${view}`;
+
+/** Flags of the real-GPU route (AGENTS.md "Jobs", "GPU"): never `--native`, never a minimized window. */
+const REAL_GPU_ARGS = [
+  '--mute-audio',
+  '--enable-unsafe-webgpu',
+  '--ozone-platform=wayland',
+  '--enable-features=Vulkan',
+  '--disable-backgrounding-occluded-windows',
+  '--disable-renderer-backgrounding',
+  '--disable-background-timer-throttling'
+];
+
+/** True when this run launches headed: the real display, or the virtual one of SwiftShader and the refusal check. */
+const headedRun = (mode: GpuMode) =>
+  mode === 'real' ||
+  (process.platform === 'linux' && process.env.BOTZIN_HEADLESS === undefined);
+
+/**
+ * Environment of one agent-browser command. Real GPU: DISPLAY and WAYLAND_DISPLAY stay, so the window opens on the
+ * owner's display (covered, never minimized). SwiftShader and refusal: WebGPU finds no adapter under Wayland here, so
+ * Linux runs drop the display variables and let agent-browser start Xvfb. Set `BOTZIN_HEADLESS` to keep the caller's
+ * display (macOS and Windows never need this).
+ */
+const browserEnvironment = (mode: GpuMode) => {
   const env = { ...process.env };
 
-  if (realDisplay) {
-    // Real display and GPU (T-132 item 5): keep DISPLAY and WAYLAND_DISPLAY, headed, muted.
-    env.AGENT_BROWSER_ARGS = [
-      '--mute-audio',
-      '--enable-unsafe-webgpu',
-      '--ozone-platform=wayland',
-      '--enable-features=Vulkan'
-    ].join('\n');
+  if (process.platform === 'linux' && mode === 'real') {
+    env.AGENT_BROWSER_ARGS = REAL_GPU_ARGS.join('\n');
   } else if (
     process.platform === 'linux' &&
     env.BOTZIN_HEADLESS === undefined
@@ -27,9 +75,10 @@ const browserEnvironment = (adapter: boolean, realDisplay: boolean) => {
     delete env.WAYLAND_DISPLAY;
     env.XDG_SESSION_TYPE = 'x11';
     // Without the x11 ozone flag Chrome here exposes `navigator.gpu` but finds no adapter: the refusal path.
-    env.AGENT_BROWSER_ARGS = adapter
-      ? '--ozone-platform=x11\n--mute-audio'
-      : '--mute-audio';
+    env.AGENT_BROWSER_ARGS =
+      mode === 'swiftshader'
+        ? '--ozone-platform=x11\n--mute-audio'
+        : '--mute-audio';
   } else {
     // Test browsers never play sound on the host (owner, 2026-11-07); audio checks read the Web Audio graph.
     const callerArgs = env.AGENT_BROWSER_ARGS ?? '';
@@ -40,6 +89,15 @@ const browserEnvironment = (adapter: boolean, realDisplay: boolean) => {
 
   return env;
 };
+
+/** The page expression that reads the adapter; it returns a one-line description or `none`. */
+const ADAPTER_EXPRESSION = `(async () => {
+  if (!navigator.gpu) return 'no-webgpu (insecure origin or no navigator.gpu)';
+  const adapter = await navigator.gpu.requestAdapter();
+  if (!adapter) return 'none';
+  const i = adapter.info ?? {};
+  return [i.vendor, i.architecture, i.device, i.description].filter(Boolean).join('/') + (adapter.isFallbackAdapter ? ' (fallback)' : '');
+})()`;
 
 /**
  * Creates an isolated agent-browser session. `webgpu: false` launches the stock browser without the WebGPU
@@ -57,32 +115,31 @@ export const createBrowser = ({
   webgpu?: boolean;
 } = {}) => {
   const session = `t057-${randomUUID()}`;
-  const headed =
-    realDisplay ||
-    (process.platform === 'linux' && process.env.BOTZIN_HEADLESS === undefined)
-      ? ['--headed']
-      : [];
+  const mode = gpuMode(adapter, realDisplay);
+  const headed = headedRun(mode) ? ['--headed'] : [];
 
   let launched = false;
+  let adapterLogged = false;
 
   // T-281: the session is closed on every exit path of the harness, even when the check never reaches its own close.
   trackSession(session);
 
   /** Runs one CLI command and returns its output; a non-zero exit throws with both streams. */
-  const run = async (args: string[]) => {
+  const run = async (args: string[]): Promise<string> => {
     const begin = performance.now();
     const child = Bun.spawn(
       [
         'agent-browser',
         '--session',
         session,
-        ...(webgpu ? ['--webgpu'] : []),
+        // The preset forces SwiftShader on Linux; the real route gets WebGPU from the AGENTS.md flags instead.
+        ...(webgpu && mode !== 'real' ? ['--webgpu'] : []),
         ...headed,
         ...launchArgs,
         ...args
       ],
       {
-        env: browserEnvironment(adapter, realDisplay),
+        env: browserEnvironment(mode),
         stderr: 'pipe',
         stdout: 'pipe'
       }
@@ -104,11 +161,13 @@ export const createBrowser = ({
       throw new Error(`agent-browser ${args[0] ?? ''}: ${stderr} ${stdout}`);
     }
 
+    if (args[0] === 'open' && !adapterLogged) await logAdapter();
+
     return stdout;
   };
 
   /** Evaluates a JSON-serialisable page expression; a promise is awaited by the page, not the CLI. */
-  const evaluate = async <T>(expression: string) => {
+  const evaluate = async <T>(expression: string): Promise<T | undefined> => {
     const response = JSON.parse(await run(['eval', '--json', expression])) as {
       data?: { result?: T };
       error?: string;
@@ -124,7 +183,27 @@ export const createBrowser = ({
     return response.data?.result;
   };
 
-  return { evaluate, run };
+  /**
+   * Reads the adapter from `requestAdapter()` and prints one `ADAPTER` line (once per session) so every run log names
+   * it. The real-GPU route throws when the page got a software adapter: a run labelled real must not be SwiftShader.
+   */
+  const logAdapter = async () => {
+    if (adapterLogged || !webgpu || mode === 'refusal') return;
+
+    adapterLogged = true;
+
+    const info = (await evaluate<string>(ADAPTER_EXPRESSION)) ?? 'none';
+
+    console.error(`ADAPTER [${mode}] ${session}: ${info}`);
+
+    if (mode === 'real' && /swiftshader|llvmpipe|\bnone\b/i.test(info)) {
+      throw new Error(
+        `real-GPU run got adapter "${info}" (T-282); fix the display or pass --swiftshader`
+      );
+    }
+  };
+
+  return { evaluate, logAdapter, mode, run };
 };
 
 /** The browser handle the checks use. */

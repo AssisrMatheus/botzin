@@ -28,7 +28,7 @@ import { inflateSync } from 'node:zlib';
 
 import type { Browser } from './browser.ts';
 
-import { createBrowser } from './browser.ts';
+import { createBrowser, goldenName } from './browser.ts';
 import { devCache } from './dev-cache.ts';
 import { enterHarness, trackProcess } from './harness-lifecycle.ts';
 import { materialChecks } from './materials.ts';
@@ -237,7 +237,7 @@ const readbackRow = async (bless: boolean): Promise<RowResult> => {
     exec(['bun', 'run', 'e2e/readback.ts', ...args], APP);
   /** Captures one view and compares it with its golden (or blesses it); the views are independent, so they run at once. */
   const one = async (view: 'shot' | 'tick0') => {
-    const golden = `classic-golden-${view}`;
+    const golden = goldenName(view);
     const now = `classic-now-${view}`;
     const goldenFile = `${ROOT}work/t-091/${golden}.rgba`;
 

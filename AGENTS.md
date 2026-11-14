@@ -186,8 +186,10 @@ the end-of-work checks yourself. Each failure reaches you as exit 2 with what to
 - Covered windows keep full speed; a minimized window draws no frames. Never minimize a test window (measured
   2026-11-12, `work/fps-test/result3.log`).
 - Browser jobs may run while the owner uses the machine: timing is not 1:1 parity.
-- The e2e harness still launches SwiftShader until its real-GPU task lands. Goldens are per adapter: compare a frame
-  only with a golden blessed on the same adapter, and re-bless only with the owner's approval.
+- The e2e harnesses (`apps/game/e2e/browser.ts`, T-282) open agent-browser headed and muted on the real GPU with the
+  flags above, windows covered by others, never minimized; `--swiftshader` (or `BOTZIN_ADAPTER=swiftshader`) selects
+  SwiftShader on Xvfb. Goldens are per adapter: compare a frame only with a golden blessed on the same adapter, and
+  re-bless only with the owner's approval.
 - If the real-GPU route fails, run on SwiftShader, record the adapter in the run record, and say so.
 - Claude in Chrome is for real-GPU timing only, run by the orchestrator: `list_connected_browsers` must show this
   host's Helium, and `work/orch-kwin/activate.sh "<tab title>"` raises its window before measuring.
