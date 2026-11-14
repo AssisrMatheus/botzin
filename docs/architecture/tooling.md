@@ -75,14 +75,17 @@ on Windows, Linux and macOS). They tell the agent what to do instead of leaving 
 to the agent as exit 2 with stderr, which Claude Code shows it. The cheap checks run on every call; the expensive ones
 run once, at the end of a task or turn, and only for the files the agent itself edited.
 
-| Event                  | Script                  | What it does                                                                                                                                                                              | Cost                    |
-| ---------------------- | ----------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------- |
-| `SessionStart`         | `session-start.ts`      | Tells the agent what the hooks do, and lists orphaned dev servers, running `bz-*` jobs and the slice's memory                                                                             | about 30 ms             |
-| `PreToolUse` Bash      | `pre-bash.ts`, `job.ts` | Refuses waiting loops, the retired locks, `--no-verify`, a fresh `CARGO_TARGET_DIR`, an unlocked Proton launch and unanchored `pkill -f`; rewrites heavy commands to run through `job.ts` | about 12 ms per command |
-| `PreToolUse` Agent     | `pre-agent.ts`          | Refuses a `model` argument for `re-analyst`, `re-explorer` and `re-architect`                                                                                                             | about 10 ms             |
-| `PostToolUse` edits    | `post-edit.ts`          | Formats the file (Prettier, rustfmt) and records it for the gates                                                                                                                         | about 130 ms            |
-| `TaskCompleted`        | `gate.ts task`          | `bun test` of the tests beside the edited files, then `cargo test -p` of the edited crates                                                                                                | seconds to minutes      |
-| `Stop`, `SubagentStop` | `gate.ts stop`          | ESLint on the edited files, Rust lint, then `turbo run typecheck test --filter=...<workspace>`                                                                                            | seconds to minutes      |
+| Event                                                              | Script                  | What it does                                                                                                                                                                              | Cost                    |
+| ------------------------------------------------------------------ | ----------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------- |
+| `SessionStart`                                                     | `session-start.ts`      | Tells the agent what the hooks do, and lists orphaned dev servers, running `bz-*` jobs and the slice's memory                                                                             | about 30 ms             |
+| `PreToolUse` Bash                                                  | `pre-bash.ts`, `job.ts` | Refuses waiting loops, the retired locks, `--no-verify`, a fresh `CARGO_TARGET_DIR`, an unlocked Proton launch and unanchored `pkill -f`; rewrites heavy commands to run through `job.ts` | about 12 ms per command |
+| `PreToolUse` Bash                                                  | `pre-bash.ts`           | Asks rtk for the command's compact form (`git status` → `rtk git status`, [below](#agent-token-tools-rtk-and-graphify)); a heavy command runs that form inside `job.ts`                   | about 15 ms with rtk    |
+| `PreToolUse` Bash, Grep, Read, Glob                                | `graphify.ts`           | graphify's guard: at most a few pointers per session to `graphify query` before a search or source read; starts a background graph rebuild when the graph is older than HEAD              | about 50–150 ms         |
+| `PreToolUse` Agent                                                 | `pre-agent.ts`          | Refuses a `model` argument for `re-analyst`, `re-explorer` and `re-architect`                                                                                                             | about 10 ms             |
+| `PostToolUse` Bash, Monitor, Grep, Glob, Read, WebFetch, WebSearch | `post-tool.ts`          | rtk `rtk:posthook`: may replace the result with a compressed copy (ANSI, progress bars and repeated lines removed; very long output capped, full text by `rtk recall`)                    | a few ms                |
+| `PostToolUse` edits                                                | `post-edit.ts`          | Formats the file (Prettier, rustfmt) and records it for the gates                                                                                                                         | about 130 ms            |
+| `TaskCompleted`                                                    | `gate.ts task`          | `bun test` of the tests beside the edited files, then `cargo test -p` of the edited crates                                                                                                | seconds to minutes      |
+| `Stop`, `SubagentStop`                                             | `gate.ts stop`          | ESLint on the edited files, Rust lint, then `turbo run typecheck test --filter=...<workspace>`                                                                                            | seconds to minutes      |
 
 - **`job.ts`** runs a command in `botzin.slice` on Linux (a `bz-<class>-*` scope, stopped afterwards so nothing it
   started survives), with a time limit per class (Classic 600 s, e2e 720 s, MVP 1200 s, cargo and suites 900 s,
@@ -96,6 +99,59 @@ run once, at the end of a task or turn, and only for the files the agent itself 
 - **Lint and format** ignore `.claude/` (as for `.claude/scripts/`). After changing a hook, run
   `node_modules/.bin/tsc -p .claude/hooks`, `node_modules/.bin/eslint --no-ignore --max-warnings 0 .claude/hooks/*.ts`
   and Prettier with `--ignore-path .gitignore`.
+
+## Agent token tools: rtk and graphify
+
+Two tools cut the tokens agents spend on command output and code search. Agents and people use the repository exactly
+as before: nobody types `rtk` or changes a command, the hooks do it. Both are optional; without them, or with
+`BOTZIN_RTK=0` / `BOTZIN_GRAPHIFY=0`, every hook behaves as it did before they existed.
+
+**Install once per machine** (both run on Windows, Linux and macOS):
+
+```sh
+# rtk: Linux/macOS `curl -fsSL https://raw.githubusercontent.com/rtk-ai/rtk/refs/heads/master/install.sh | sh`
+# (checksummed, into ~/.local/bin); macOS `brew install rtk`; Windows `winget install rtk-ai.rtk`
+rtk trust --yes                    # in the repository: enable .rtk/pipeline.toml (again after every edit of it)
+uv tool install "graphifyy[mcp,watch]"   # the PyPI package is graphifyy, double y; the command is graphify
+```
+
+Do not run `rtk init` or `graphify claude install` / `graphify codex install` here: they register second copies of the
+hooks below (with absolute paths) and append their own sections to `AGENTS.md`. The repository wires both by hand.
+
+**rtk** ([rtk-ai/rtk](https://github.com/rtk-ai/rtk)) runs a command and prints its output filtered (failures and
+summaries kept, noise dropped).
+
+- The pipeline is [`.rtk/pipeline.toml`](../../.rtk/pipeline.toml): `rtk:posthook` (the rewrite plus output
+  compression after a tool runs) and two passthrough rules. The root `pnpm lint` stays as it is (`rtk lint` would run
+  ESLint without Turbo), and `git diff` / `git show` stay verbatim for reviewers. Not adopted: `rtk:proxy` (Claude Code
+  sets its own cache breakpoints, so it adds nothing), `rtk:delegate-reads` (it would send repository files to a
+  third-party model) and `rtk:terse` (it changes what agents write, not what they read).
+- Claude Code: `pre-bash.ts` is the only hook that rewrites Bash commands, so the rtk form and the `job.ts` slice
+  wrapper compose (`cargo test` runs as `rtk cargo test` inside the slice). A background command is left raw: its log is
+  read while it runs. `post-tool.ts` passes results to rtk's post-tool processor.
+- Codex: [`.codex/hooks.json`](../../.codex/hooks.json) runs `.claude/hooks/codex-bash.ts`, which asks rtk's Claude Code
+  processor (rtk's own Codex processor skips the pipeline's passthrough rules) and answers in Codex's form. Codex
+  rewrites only the command; it cannot replace a tool's output. Interactive Codex asks once to trust the project hook;
+  `codex-agent.sh` runs pass `--dangerously-bypass-hook-trust`, as they already pass `--yolo`.
+- Prompt cache: every transform depends only on the output itself, so the same output always reads the same, and
+  nothing is added to `AGENTS.md` or the session-start text per call.
+- When filtered output is not enough: `rtk recall <hash>` (the hint is printed in the output), or rerun the command as
+  `rtk bypass <command>`. `rtk gain` shows the savings.
+
+**graphify** ([Graphify-Labs/graphify](https://github.com/Graphify-Labs/graphify)) builds a knowledge graph of the code
+(tree-sitter AST: local, no LLM, nothing leaves the machine) in `graphify-out/`, git-ignored and rebuilt on each machine.
+
+- `graphify query "<question>"`, `graphify explain "<symbol>"`, `graphify path "<A>" "<B>"` return the files, lines and
+  relations that matter; `graphify-out/GRAPH_REPORT.md` is the architecture overview.
+- [`.graphifyignore`](../../.graphifyignore) keeps `originals/` out: graphify would parse its TorqueScript `.cs` files as
+  C#. Docs, images and PDFs need an LLM pass (the `graphify` skill, `/graphify . --update`), which is not automatic.
+- Freshness: `.husky/graphify-update.sh` rebuilds in the background after a commit, merge or branch checkout (about
+  15 s, AST only), and `graphify.ts` starts the same rebuild whenever the graph is missing or older than git's HEAD log,
+  which covers commits made inside a `job.ts` scope and the first build on a new clone. Both share the lock
+  `graphify-out/.update.lock`. Uncommitted edits reach the graph at the next commit, or with `graphify update .`.
+- The repository's own tools are in the graph like any other code: a tool under `tooling/` shows up in
+  `graphify query` as soon as it is committed. For rtk, a tool should print plain text without ANSI colours or
+  progress bars ([`../best-practices/tooling-scripts.md`](../best-practices/tooling-scripts.md)).
 
 ## Ownership
 

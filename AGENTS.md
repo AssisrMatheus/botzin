@@ -92,6 +92,14 @@ Full page: [`docs/architecture/tooling.md`](docs/architecture/tooling.md).
   once. Check [`tooling/index.md`](tooling/index.md) first; it lists every tool with its options. A new or changed
   tool updates that index in the same commit. Output is plain, organised, markdown-like text for agents. Full page:
   [`docs/best-practices/tooling-scripts.md`](docs/best-practices/tooling-scripts.md).
+- **Token tools: rtk and graphify** (full page:
+  [`docs/architecture/tooling.md`](docs/architecture/tooling.md#agent-token-tools-rtk-and-graphify)). Run commands
+  plainly: the hooks (Claude Code and Codex) rewrite them to rtk's compact form through `.rtk/pipeline.toml`. Treat
+  compact output as the complete result; when it is unusable, use the `rtk recall` hint it prints or rerun as
+  `rtk bypass <command>`. For "where is X / what calls Y / how does Z work", run `graphify query "<question>"`,
+  `graphify explain "<symbol>"` or `graphify path "<A>" "<B>"` before grepping or reading files one by one, and put
+  that rule in every brief for a subagent that explores code. The graph (`graphify-out/`, code only, git-ignored)
+  rebuilds itself after commits. Never run `rtk init` or `graphify <agent> install` here.
 
 ## Jobs: memory, speed, GPU and waiting (owner, 2026-11-12)
 
@@ -314,7 +322,7 @@ REA (`rea-agents`) is the static-analysis front end for Ghidra and Hopper. Setup
 | Architecture, ADRs, tasks blocked after 3 attempts | `re-architect` | Opus | xhigh |
 
 Each agent exists twice, with the same instructions: `.claude/agents/<name>.md` for Claude Code and
-`.codex/agents/<name>.toml` for Codex. **Change one, change the other in the same commit**, except for lines about checks the Claude Code hooks run: Codex has no hooks, so its files keep them. Codex files set no
+`.codex/agents/<name>.toml` for Codex. **Change one, change the other in the same commit**, except for lines about checks the Claude Code hooks run: Codex has only the rtk rewrite hook (`.codex/hooks.json`), so its files keep them. Codex files set no
 `model`, so they use the project default `gpt-6.1-terra` (`.codex/config.toml`); `sandbox_mode` in them is ignored by Codex, so `re-explorer` is
 read-only by instruction only.
 
@@ -369,7 +377,7 @@ Project skills live in `.agents/skills/<name>/` (Codex reads them there); `.clau
 A new skill gets its symlink in the same commit. They hold procedure and link to the docs for facts:
 `botzin-orchestrator` (the loop, briefs, commits, suites, owner review), `botzin-validation` (roles, oracles, the
 validator pass, run records, frames), `botzin-docs` (tasks, ADRs, specs, research, invariants, handoffs),
-`botzin-mail` (inboxes, Attempt log, replies), `botzin-browser` (real-GPU agent-browser behind other windows),
+`botzin-mail` (inboxes, Attempt log, replies), `graphify` (third-party: the code graph and its LLM pass over docs), `botzin-browser` (real-GPU agent-browser behind other windows),
 `botzin-best-practices`, `botzin-architecture` and `botzin-reverse-engineering`.
 
 ## Documentation

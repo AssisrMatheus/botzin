@@ -24,3 +24,6 @@ node_modules/
 
 # Cargo build output for the root workspace (Cargo.toml).
 /target/
+
+# Code knowledge graph (graphify): rebuilt locally by the git hooks, never committed.
+/graphify-out/

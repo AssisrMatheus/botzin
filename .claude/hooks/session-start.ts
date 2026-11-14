@@ -7,7 +7,8 @@ import { existsSync, readFileSync } from 'node:fs';
 const lines = [
   'Hooks in this repository (.claude/hooks/, AGENTS.md "Jobs"):',
   '- Every edit is formatted at once (Prettier, rustfmt). Linting, typecheck and tests of what you edited run when you mark a task completed and when you stop; a failure comes back to you. Do not run those checks yourself at the end.',
-  '- Heavy commands (cargo, e2e harnesses, pnpm and turbo suites, bun test, servers, Proton) are moved into botzin.slice with a time limit; any failure exits 2 with a one-line reason. Run them plainly: no systemd-run, no flock for memory, no waiting loops.'
+  '- Heavy commands (cargo, e2e harnesses, pnpm and turbo suites, bun test, servers, Proton) are moved into botzin.slice with a time limit; any failure exits 2 with a one-line reason. Run them plainly: no systemd-run, no flock for memory, no waiting loops.',
+  '- Commands are rewritten to rtk\'s compact output and searches get pointers to the code graph (`graphify query "<question>"`) when those tools are installed; run commands plainly (AGENTS.md "Token tools").'
 ];
 
 if (process.platform === 'linux') {

@@ -1,7 +1,10 @@
 // PreToolUse(Bash): keeps every shell command inside the AGENTS.md "Jobs" rules before it runs. Waiting loops, the
 // retired heavy and e2e locks and a few unsafe forms are refused with the command to use instead (exit 2). Heavy
 // commands are rewritten to run through `job.ts`, which puts them in `botzin.slice` with a hard timeout and turns any
-// failure into exit 2 with a one-line reason.
+// failure into exit 2 with a one-line reason. In between, rtk (`.rtk/pipeline.toml`) may rewrite the command to its
+// compact form (`git status` to `rtk git status`); this is the only hook that rewrites Bash commands, so the rtk form
+// and the slice wrapper compose instead of racing.
+import { rtkHook } from './agent-tools.ts';
 import { block, readEvent, reply, ROOT } from './lib.ts';
 
 /** A refused pattern and what the agent should do instead. */
@@ -120,10 +123,35 @@ const already =
 const heavy = already
   ? undefined
   : HEAVY.find((entry) => entry.test.test(command));
-
-if (heavy === undefined) process.exit(0);
-
 const background = input.run_in_background === true;
+const bypass =
+  (event as { permission_mode?: string }).permission_mode ===
+  'bypassPermissions';
+
+// rtk prints a command's output once it ends, filtered; a background command's log is read while it runs (Monitor on
+// `^FAIL`), so it keeps its raw, streaming output.
+const compact =
+  already || background ? undefined : rtkHook(event)?.hookSpecificOutput;
+const rewritten = compact?.updatedInput?.command;
+const run =
+  typeof rewritten === 'string' && rewritten !== '' ? rewritten : command;
+
+if (heavy === undefined) {
+  if (run === command) process.exit(0);
+  reply({
+    hookSpecificOutput: {
+      hookEventName: 'PreToolUse',
+      // rtk allows the rewrite only when an allow rule covers the command; otherwise the usual approval step runs.
+      ...(bypass || compact?.permissionDecision === 'allow'
+        ? { permissionDecision: 'allow' }
+        : {}),
+      permissionDecisionReason: 'rtk compact output (.rtk/pipeline.toml).',
+      updatedInput: { ...input, command: run }
+    }
+  });
+}
+// `reply` never returns; this narrows `heavy` for the compiler.
+if (heavy === undefined) process.exit(0);
 
 if (heavy.name === 'server' && !background) {
   block([
@@ -140,17 +168,13 @@ const limit =
     : Math.max(30, Math.min(heavy.timeout, toolLimit));
 const label = command.replace(/\s+/g, ' ').slice(0, 120);
 const job = `${ROOT.replaceAll('\\', '/').replace(/\/$/, '')}/.claude/hooks/job.ts`;
-const wrapped = `bun "${job}" --name ${heavy.name} --timeout ${String(limit)} --background ${String(background)} --cmd ${Buffer.from(command).toString('base64')}  # ${label}`;
+const wrapped = `bun "${job}" --name ${heavy.name} --timeout ${String(limit)} --background ${String(background)} --cmd ${Buffer.from(run).toString('base64')}  # ${label}`;
 
 reply({
   hookSpecificOutput: {
     hookEventName: 'PreToolUse',
     // The rewrite only adds the slice and a timeout; keep the user's own approval step unless they bypass prompts.
-    permissionDecision:
-      (event as { permission_mode?: string }).permission_mode ===
-      'bypassPermissions'
-        ? 'allow'
-        : 'ask',
+    permissionDecision: bypass ? 'allow' : 'ask',
     permissionDecisionReason: `Runs in botzin.slice with a ${limit === 0 ? 'no' : `${String(limit)} s`} time limit (AGENTS.md "Jobs").`,
     updatedInput: { ...input, command: wrapped }
   }

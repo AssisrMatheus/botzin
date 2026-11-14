@@ -1,0 +1,24 @@
+# The rtk pipeline for this repository (docs/architecture/tooling.md "Agent token tools"). rtk compresses command and
+# tool output before an agent reads it. Every transform is a pure function of the output, so the same output always
+# reads the same and the prompt cache keeps hitting. Trust-gated: after editing this file, run `rtk trust --yes`.
+schema_version = 1
+
+[pipeline]
+name = "botzin"
+# rtk:default (rewrite `git status` to `rtk git status`, and so on) plus PostToolUse compression of Bash, Grep and
+# lockfile reads in Claude Code. Not adopted: rtk:proxy (Claude Code sets its own cache breakpoints, so it adds
+# nothing), rtk:delegate-reads (would send repository files to a third-party model), rtk:terse (changes what agents
+# write, not what they read).
+extends = "rtk:posthook"
+
+# The root `pnpm lint` runs Turbo over every workspace and then the root ESLint; `rtk lint` would run ESLint alone.
+[[hook.before_tool.shell]]
+name = "botzin-root-lint"
+when = { command_matches = "(^|[;&|]\\s*)pnpm\\s+(-w\\s+)?lint(\\s|$)" }
+action = "passthrough"
+
+# Validators and reviewers read diffs line by line with their context; `rtk git diff` keeps only changed lines.
+[[hook.before_tool.shell]]
+name = "botzin-keep-diffs"
+when = { command_matches = "(^|[;&|]\\s*)git\\s+(diff|show)\\b" }
+action = "passthrough"

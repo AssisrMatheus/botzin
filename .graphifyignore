@@ -1,0 +1,11 @@
+# Paths graphify (the code knowledge graph, docs/architecture/tooling.md "Agent token tools") never indexes.
+# .gitignore already keeps vendor/, work/, binaries/, target/ and build output out.
+
+# The original game's assets and decompiled TorqueScript: graphify would parse its `.cs` files as C#.
+originals/
+
+# Generated or third-party files.
+**/dist/
+**/dist-debug/
+**/pkg/
+graphify-out/

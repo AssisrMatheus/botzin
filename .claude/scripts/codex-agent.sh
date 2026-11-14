@@ -9,6 +9,9 @@ ROOT="$(git -C "$(dirname "$0")" rev-parse --show-toplevel)"
 RUNS="$ROOT/work/codex"
 # Codex always runs with --yolo (owner rule): no approvals and no sandbox, so MCP tools such as rea work.
 YOLO=--dangerously-bypass-approvals-and-sandbox
+# The repository's own Codex hooks (.codex/hooks.json: the rtk rewrite) run without the one-time trust prompt of the
+# interactive TUI; they are repository files, trusted as much as the code these runs already execute.
+HOOK_TRUST=--dangerously-bypass-hook-trust
 # Codex binary; CODEX_AGENT_BIN overrides it (used to test the script with a fake codex).
 CODEX="${CODEX_AGENT_BIN:-codex}"
 # Default cap of automatic continuation turns after a turn ends with "SCOPE: PARTIAL" (-r overrides; 0 = off).
@@ -78,7 +81,7 @@ cmd__run() {
   while :; do
     local args=("$CODEX" exec)
     [[ "$mode" == resume ]] && args+=(resume)
-    args+=("$YOLO")
+    args+=("$YOLO" "$HOOK_TRUST")
     [[ -f "$d/model" ]] && args+=(-m "$(cat "$d/model")")
     [[ -f "$d/effort" ]] && args+=(-c "model_reasoning_effort=\"$(cat "$d/effort")\"")
     if [[ "$mode" == resume ]]; then
