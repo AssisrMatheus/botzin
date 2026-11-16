@@ -166,3 +166,18 @@ Moved to `blocked/` after attempt 3 (`work/runs/f87d1c8-1d286bdd1684c96a/t331-al
 (camera-rig, `isBeyondMaxAt`, `placeListener`), and own residue (`frame-reader` `readEntities`/`entityAt`/`writePose`,
 `match-audio handleTick`) suspected boxed at a lower tier: the same question as T-327 and T-330. `tick-inputs.ts` is
 T-335's (implementation now), `radar-rule.ts` T-327's.
+
+### Attempt 4 (re-architect, 2026-11-16, shared with T-327): cause found, stopped at handoff (owner)
+
+- Same investigation as T-327 attempt 4 (`work/t-327/exp/out/`): the first shot events of the match fall inside the
+  gate's window and deopt the frame functions to Sparkplug (warm-up). Separately, a double stored into a Vector3
+  `x`/`y` or into a plain `{ x, y }` object allocates in TurboFan in the running match (`P1.json`, `P3.json`).
+- Steady after 120 s of shooting (`L2.heapprofile`, `bins.mjs`): `frame-reader readEntities` 165 B/frame,
+  `fillMatchHud` 47, `match-audio handleTick` 42, `readTail` 19, `healthRows` 20, `footprints onTick` 10. These are
+  real code-shape residue for a worker: number fields of pooled records must be initialised as doubles and never set
+  to `null`, or kept in typed arrays; no doubles across calls that are not inlined.
+- Done for this task in `renderer/match-engine.ts`: the per-tick spread dispatch is replaced by
+  `matchHudFeed.tick(...)`. Not done: the out-param forms of the engine `position()` closures, and the `camera-rig`
+  scalar getters (`eyeElevation`, `headYaw`, `orbitYaw`, `orbitElevation` return doubles from closures). Both need
+  `match/camera-rig.ts` and the audio files, which are this task's.
+- Next: the gate change (T-327 entry), then a worker on the sites above, then the gate twice on one key.

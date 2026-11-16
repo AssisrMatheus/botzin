@@ -138,3 +138,26 @@ manual-clock unaccepted sites; largest the `world-fog-shapes.ts` fog-origin call
 T-327 that probes outside the match don't reproduce; one investigation covers both. Values-exact gap: `Math.hypot` was
 replaced by sqrt of the sum (last-bit differences); use T-328's bit-identical `hypot3` (`apps/game/src/effects/hypot.ts`)
 or keep `Math.hypot`.
+
+### Attempt 4 (re-architect, 2026-11-16, shared with T-327): cause found, one fix, stopped at handoff (owner)
+
+- Same investigation as T-327 attempt 4: read it, with evidence under `work/t-327/exp/out/`. Warm-up: first shot
+  events deopt `place`, `stepEntity`, `prepareShadow`, `prepareSlot` and the fog-origin callback (`t4.json`,
+  `t4-deopt-bursts.txt`). They are TurboFan after 120 s of shooting (`L2.json`).
+- Steady in TurboFan after 120 s of shooting, flat (`L2.heapprofile`, `node work/t-327/exp/bins.mjs`):
+  `projected-shadow-view renderBitmap` 873 B/frame and `update` 626, `world-fog-shapes` callback 747, `scene-lighting`
+  callback 709, `stepEntity` 526, `place` 351, `skyBanMeshInto` 210, `frameCamera` 133, `t` 69, `frame` 52.
+- Likely shared cause (measured, `P1.json`/`P2.json`): in the running match every Vector3 `x`/`y` store of a double
+  allocates 12 B (Vector3 fields Tagged since the first frame, `rend/renderer-2713845.log:10682`). The callbacks do
+  3 Vector3 stores per object per frame (`setFromMatrixPosition` into a scratch, `groundColor.value.set`,
+  `holder.position.set`). Vector4, Color and typed arrays do not allocate (0 B/store). Fix shape: keep per-object
+  numbers in `Float64Array` cells or a `Vector4`, and read `matrixWorld.elements[12..14]` directly. Or remove the
+  generalisation at its source (T-327 next step 3).
+- Changed `renderer/match-engine.ts`: the per-tick `bus.dispatch({ match: { ...toMatchHud(...), ...hudFeeds.onTick(report) } })`
+  is now `matchHudFeed.tick(report, controls.view().playerList)` (`createMatchHudFeed` from T-331's
+  `match/match-hud-feed.ts`, made once beside `hudFeeds`). `match-hud-feed.test.ts` passes. No gate or Classic run after
+  this edit.
+- Not done: Math.hypot values. `projected-shadow.ts` still uses `Math.sqrt` of the sum (last-bit differences). Revert to
+  `Math.hypot` or use `effects/hypot.ts` `hypot3`. The engine `position()` out-param forms are also not done.
+- Next: the gate change (T-327 entry), then one worker per site family above with the cells technique, then the gate
+  twice on one key, Classic 10/10, MVP and the restart suite.

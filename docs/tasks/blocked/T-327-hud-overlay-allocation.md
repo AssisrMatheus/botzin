@@ -178,3 +178,41 @@ Moved to `blocked/` after attempt 3 (gate h1/h2 on `f87d1c8-6997c393fda92d30`: r
 Classic rows 1-4, 8 pass). The same code allocates nothing in node or headless Chrome; open question is whether V8
 deoptimises these functions in the real match (or the sampling profiler changes optimisation). Re-architect owns it
 now, with the T-327 write paths plus a harness option for V8 flags in `apps/game/e2e/browser.ts`.
+
+### Attempt 4 (re-architect, 2026-11-16): cause found, partial fix, stopped at handoff (owner)
+
+- **Not the profiler (hypothesis b refuted).** Tier logs with no heap profiler running (`work/t-327/exp/out/n3.json`,
+  `t3.json`, `t4.json`) show the same deopt waves as with it (`p1.json`). Method: opt-in `BOTZIN_JS_FLAGS`
+  (`apps/game/e2e/browser.ts`), `%GetOptimizationStatus` polled every 20 ms on functions found by
+  `Runtime.queryObjects(Function.prototype)` (`work/t-327/exp/opt.ts`, decoder `dec.mjs`; Chrome 156 bits 8 opt,
+  16 Maglev, 32 TurboFan, 16384 Sparkplug).
+- **Cause 1, warm-up in the window (a + c).** The gate's settle fires no shot, so the window holds the match's first
+  `shotFired`, `damaged` and `explosion`. Each first event deopts `nameplate.update`, `radar.build`, `radarAngleFrame`,
+  `sameFrame`, `pose3d` (and T-330's `place`, `stepEntity`, `prepareShadow`, `prepareSlot`) at the same moment:
+  wrong map, insufficient feedback, "dependent prototype chain changed", "dependent field representation changed"
+  (`work/t-327/exp/out/t4-deopt-bursts.txt`, `deopt-t1.log`). They then run in Sparkplug for 200 to 1000 frames, where
+  every double is a HeapNumber, and never reach TurboFan in the window. Chrome 156 thresholds read from the browser:
+  Maglev 400, TurboFan 3000 invocations.
+- **With 120 s of shooting before the window** (`L1.json`, `L2.json`, `L2.heapprofile`; frame bins by `bins.mjs`):
+  every function is TurboFan; `radar.build`, `radarAngleFrame`, `changed`, `sameFrame` are absent; `pose3d` shows only
+  as a burst after a first `windChanged` (warm-up). Steady and flat: `nameplate.update` 65 B/frame (was 333) and
+  `placeFrame` 26 B/frame.
+- **Cause 2, steady state.** In-page probe (`P1.json`, `P3.json`): a double stored into a Vector3 `x`/`y` or into a
+  plain `{ x, y }` object allocates 12 B per store in TurboFan; Vector2, Vector4, Color, Quaternion,
+  `Material.opacity` and typed arrays allocate 0. Vector3's `x` and `y` go Tagged at the first frame
+  (`--trace-generalization` captured through `--renderer-cmd-prefix`, `work/t-327/exp/out/rend/renderer-2713845.log:10682`;
+  map log `M1-vector3-maps.txt`). The exact store that does it is not found yet (`HYPOTHESIS`: a three.js `Vector3.set`
+  right after `_renderScene` generalises `width`/`height`).
+- **Changed:** `shell/hud/radar-rule.ts` and `renderer/radar.ts`. The marker offset is written to `RadarFrame` cells 6
+  and 7 (`createRadarFrame` is now 8 long), not to a `{ x, y }` object; `botMarker`/`targetMarker` copy into `out`. The
+  values are the same doubles. `radar-rule.test.ts` 15/15 and the T-327 tests 55/55 pass. No gate run after this edit.
+  Docs: `docs/best-practices/threejs.md` "Diagnosing a site".
+- **Next:** (1) the gate change (settle fires shots), proposed below and to go to `docs/mail/T-314.md`; owner or
+  validator decision; T-327 cannot pass the current gate. (2) A worker bisects the 65 B/frame of `nameplate.update`
+  in TurboFan with `opt.ts` (`SETTLE_SHOOT=1 SETTLE_MS=120000 PROFILE=1`) on a copy of the tree under
+  `work/t-327/`. (3) Find the Vector3 Tagged store: an init script that wraps `Vector3.prototype.set` when
+  `Vector3.prototype.isVector3 = true` runs (`three/src/math/Vector3.js:40`) and logs the stack for a non-number
+  argument. (4) Then run the gate twice on one key, plus Classic rows 1, 2, 3, 4, 8.
+- **Proposed gate change (T-314):** start the 2 s trigger at READY, so the settle holds at least one full shot cycle
+  (shot, damage, explosion, turn change), and open the window only after N shot events as well as 3000 frames.
+  It applies to every site alike. A flat steady residue still shows (L2 above).
