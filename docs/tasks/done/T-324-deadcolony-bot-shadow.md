@@ -39,6 +39,9 @@ The owner saw no bot shadow in the port's deadcolony frames (2026-11-16 review);
 
 ## Questions
 
+- **2026-11-16 owner (third owner review 2026-11-16 (`work/review-2026-11-16-third/review-result.json`, real-GPU 800x600, served remotely)):** item `t324-bot-shadow`: approve: the bot shadow on interiors (bda-spawn, metalworld_2).
+- **2026-11-16 owner (third owner review 2026-11-16 (`work/review-2026-11-16-third/review-result.json`, real-GPU 800x600, served remotely)):** item `deadcolony-after-t301-t324`: approve (all four deadcolony shots).
+
 ## Attempt log
 
 ### Attempt 1 (re-analyst, 2026-11-16)

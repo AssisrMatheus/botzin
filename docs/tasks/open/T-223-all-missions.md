@@ -142,6 +142,8 @@ Per map, in order of how few new features each needs (one or two maps at a time,
 
 ## Questions
 
+- **2026-11-16 owner (third owner review 2026-11-16 (`work/review-2026-11-16-third/review-result.json`, real-GPU 800x600, served remotely)):** approved all four items: T-301 moved frames, T-324 bot shadow, deadcolony after T-301 and T-324, world_3 after T-285. No golden moved.
+
 - 2026-11-11: may the orchestrator launch the original under Proton (`flock work/.proton.lock`) to load each of the eight
   missions once, for the `.ml` lightmap caches (T-229) and synced frames (T-211 style)?
   **Answer (owner, 2026-11-11):** yes, all eight maps: one launch per map, muted, under `work/.proton.lock`, keeping the

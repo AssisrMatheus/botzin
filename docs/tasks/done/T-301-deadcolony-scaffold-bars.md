@@ -25,6 +25,8 @@ T-289 attempt 1 (2026-11-12): the `rocks-terrain` band is the scaffold bars, not
 
 ## Questions
 
+- **2026-11-16 owner (third owner review 2026-11-16 (`work/review-2026-11-16-third/review-result.json`, real-GPU 800x600, served remotely)):** item `t301-moved-frames`: approve: the bars and every moved frame (deadcolony rocks-terrain, metalworld_2 platform-far, swamp x3, world_4 crater-rim).
+
 - **2026-11-16 owner (second owner review 2026-11-16 (`work/review-2026-11-16-second/review-result.json`, SwiftShader frames)):** "rocks-terrain is indeed failing" (22 failing cells at HEAD `efc0a66`, `work/review-2026-11-16-second/maps/deadcolony/score/rocks-terrain.txt`).
 - **2026-11-16 owner (review-board `work/review-2026-11-16-owner/` (real-GPU 800x600 frames, T-311 records)):** "rocks-terrain: the lighting is incorrect on the structure" (the `chunkobars.dts` scaffold bars).
 

@@ -27,6 +27,8 @@ world_3's kelp sits where the original's does, ported from the original's code a
 
 ## Questions
 
+- **2026-11-16 owner (third owner review 2026-11-16 (`work/review-2026-11-16-third/review-result.json`, real-GPU 800x600, served remotely)):** item `world_3-after-t285`: approve: the kelp and world_3 now.
+
 - **2026-11-16 owner (second owner review 2026-11-16 (`work/review-2026-11-16-second/review-result.json`, SwiftShader frames)):** "Missing kelp underwater" again on world_3 `ruins-columns` (cell 153).
 
 ## Attempt log
