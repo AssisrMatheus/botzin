@@ -39,6 +39,7 @@ a full match. Parent: [T-223](T-223-all-missions.md); inventory: [`research/all-
 
 ## Questions
 
+- **2026-11-16 owner (review-board `work/review-2026-11-16-owner/` (real-GPU 800x600 frames, T-311 records)):** deadcolony: only the `bda-spawn` sky (T-289), the bot heading (T-299) and the `rocks-terrain` bars (T-301) are wrong.
 - **Owner, 2026-11-12 (review-board `work/review-1112-owner/review-result.json`):** first look: something looks wrong (note it) ("Missing some lighting, maybe baked lightmaps or AO. something is indeed missing"). The frame predates T-270's interior lighting; T-270 attempt 2 re-checks.
 
 ## Attempt log

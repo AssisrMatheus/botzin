@@ -38,6 +38,8 @@ a full match. Parent: [T-223](T-223-all-missions.md); inventory: [`research/all-
 
 ## Questions
 
+- **2026-11-16 owner (review-board `work/review-2026-11-16-owner/` (real-GPU 800x600 frames, T-311 records)):** world_3: only the whale (T-284) and the kelp (T-285) are wrong; also the bot orientation is wrong on `ship-bubbles` ("we should work to fix that", T-299).
+
 ## Attempt log
 
 ### Attempt 1 (re-analyst, 2026-11-12): items 1-5 PASS; item 6 FAIL on two of three frames (not approved)

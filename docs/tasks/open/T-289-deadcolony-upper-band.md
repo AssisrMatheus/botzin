@@ -23,6 +23,10 @@ deadcolony's upper sky band at rocks-terrain and bda-spawn, ported from the orig
 
 ## Questions
 
+- **2026-11-16 owner (review-board `work/review-2026-11-16-owner/` (real-GPU 800x600 frames, T-311 records)):** "bda-spawn: there's a flare that doesn't exist on the original, but I'm not sure if it's related to something that's on a different timer or really a leak". The Proton read must separate the two: local flare not drawn (fade `+0x26c`, `TestLOS`) against a flare clock or phase difference (T-259).
+- **2026-11-16 owner:** one Proton launch of the original is approved (muted, under `flock work/.proton.lock`, copies
+  under `work/`) to read the local flare's fade `+0x26c` and `TestLOS` at `bda-spawn`.
+
 ## Attempt log
 
 ### Attempt 1 (2026-11-12, re-analyst) - cause found; port not done (outside my write paths)

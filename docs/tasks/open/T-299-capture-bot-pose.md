@@ -28,6 +28,8 @@ original.
 
 ## Questions
 
+- **2026-11-16 owner (review-board `work/review-2026-11-16-owner/` (real-GPU 800x600 frames, T-311 records)):** the bot orientation is wrong on world_3 `ship-bubbles` (deadcolony `bda-spawn` also faces away); "we should work to fix that". Moved up.
+
 ## Attempt log
 
 ### 2026-11-14 orchestrator: the turn shows on every map

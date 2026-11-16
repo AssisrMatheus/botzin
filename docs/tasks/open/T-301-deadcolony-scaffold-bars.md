@@ -25,4 +25,6 @@ T-289 attempt 1 (2026-11-12): the `rocks-terrain` band is the scaffold bars, not
 
 ## Questions
 
+- **2026-11-16 owner (review-board `work/review-2026-11-16-owner/` (real-GPU 800x600 frames, T-311 records)):** "rocks-terrain: the lighting is incorrect on the structure" (the `chunkobars.dts` scaffold bars).
+
 ## Attempt log

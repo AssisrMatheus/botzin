@@ -29,6 +29,8 @@ the terrain) that no original frame shows. `HYPOTHESIS`: random placement, or a 
 
 ## Questions
 
+- **2026-11-16 owner (review-board `work/review-2026-11-16-owner/` (real-GPU 800x600 frames, T-311 records)):** close T-280: "Settled capture is correct now". The settled frame (`work/t-279/s/bridges-lava.png`) fails 0 cells below y 450 (`work/review-2026-11-16-owner/score/settled-bridges-lava.txt`); the unsettled T-311 capture fails 16 (cells 242-269). Follow-up: `apps/game/e2e/map-capture.ts` has no `settleMs` for world_4 `bridges-lava`, so its captures still catch the explosion.
+
 ## Attempt log
 
 ### Attempt 1 (re-analyst, 2026-11-12): the lower-right effect is the destroyed second bot's explosion in the capture, not a world emitter; no port change

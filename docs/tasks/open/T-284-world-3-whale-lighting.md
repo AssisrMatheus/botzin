@@ -26,6 +26,9 @@ world_3's whales are lit and fogged as in the original, ported from the original
 
 ## Questions
 
+- **2026-11-16 owner:** wiring the whale/Actor light rule is approved. The moved goldens (each map's blimp, Classic
+  rows) are re-blessed only after the owner sees the moved frames in review-board; this task never re-blesses.
+
 ## Attempt log
 
 ### Attempt 1 (re-analyst, 2026-11-12)
