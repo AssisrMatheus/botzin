@@ -50,8 +50,8 @@ Nothing. The tree is clean after this note's commit.
 
 1. T-301 scaffold bars (owner's go pending; the comparison and hypothesis are in its Attempt log).
 2. T-324 bot shadow in deadcolony captures (check the bot masks first; T-269 is a candidate).
-3. T-285 kelp, then T-323 whale cells (re-score on the real GPU first: the owner says the whale looks right),
-   T-322 team colour, T-235 swamp `smoke-water` re-score (its settle now stacks on the frame age), then the 2026-11-14
+3. T-285 kelp, then T-323 whale cells (real-GPU scores now in its Attempt log; the owner says the whale looks right),
+   T-313 labels and T-314 allocation (the only real-GPU e2e failures), T-322 team colour, T-235 swamp `smoke-water` re-score (its settle now stacks on the frame age), then the 2026-11-14
    handoff's list (T-303, T-307, T-310, the other map gaps, harness tasks). Modern tasks T-317 to T-321 stay on hold.
 
 ## Notes
