@@ -4,7 +4,7 @@
 
 Update this file whenever a task changes state. Figures come from `tasks/`, never from estimates.
 
-_Last updated: 2026-11-14_
+_Last updated: 2026-11-16_
 
 | Goal                          | Status                                                                                                                                                                | Tasks                                    |
 | ----------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------- |
@@ -18,9 +18,9 @@ _Last updated: 2026-11-14_
 
 | State   | Count |
 | ------- | ----- |
-| Open    | 66    |
+| Open    | 64    |
 | Blocked | 1     |
-| Done    | 254   |
+| Done    | 261   |
 
 ## Queued
 
@@ -123,6 +123,11 @@ _Last updated: 2026-11-14_
 - 2026-11-16: second owner review submitted (`work/review-2026-11-16-second/review-result.json`, SwiftShader): whale "looks right", blimp frames and world_3 approved, deadcolony still wrong (`rocks-terrain` scaffold lighting, T-301: port bars about twice as bright and neutral, original dark and warm; bot shadow missing, filed T-324). Kelp again (T-285). Answers in T-236, T-238, T-284, T-285, T-301, T-323.
 - 2026-11-16: closing suites (SwiftShader, no monitor): Classic 10/10, presets, waiting camera, `cargo test --workspace -- --ignored`, restart PASS; planted restart control FAIL as required; MVP pass 1 7/7; MVP twice 7/7 on one key (`cfb0da7-a7972860dfe6da35`); e2e default one wall-clock FAIL (`dev:match` fixed-loop timing under SwiftShader load), re-run alone PASS (same key). All closing suites pass on the final tree.
 - 2026-11-16: monitor attached (HDMI, RTX 3070, 1440p): real-GPU reruns pass (Classic 10/10, presets, waiting camera, restart, MVP twice 7/7, `bda-spawn` 0 failing); default e2e fails only T-313 (labels) and T-314 (allocation 6.27 MB/s). Leftover orchestrator diagnostic browsers had held 5.6 GB of VRAM (stopped).
+- 2026-11-16: T-324 done (`b760bae`, validator PASS): the bot's shadow lands on interiors as in the original (mask Terrain|Interior `bin:0x8fc274`); deadcolony `bda-spawn` shadow band +5.85 -> +2.37 luma; metalworld_2 patches match the original's darkening. A repo-root `bun test <file>` hung at 14.6 GB in the slice (stopped); run app tests from `apps/game`.
+- 2026-11-16: T-285 done (`502dc32`, validator PASS): world_3's kelp list equals the original's memory read (1000 of 1000, 1.2e-4); the terrain answers replicator rays 2 squares past its block (measured; mechanism filed as T-325); `ruins-columns` cell 153 passes. Owner's widening: no other replicator missing on any MissionList map (`work/t-285/inventory.md`).
+- 2026-11-16: T-301 attempt 2 validation FAIL only on the TSStatic registration (world_1 platform planks darker, Classic row 1 tick0 25 LSB); the bars fix (zero stored normals drawn with GL_NORMALIZE off, per-vertex `_DTS_DIFFUSE`) accepted, rocks-terrain 23 -> 0 failing. Attempt 3 lands the bars without the registration; filed T-326 (TSStatic light wiring, read the platforms in the original).
+- 2026-11-16: T-301 attempt 3 validation FAIL only on inertness (the unused TSStatic branch in `shapeColor` still costs a per-mesh callback and a shader varying); Classic row 1 back to 0 LSB, deadcolony 0 failing. Moved to blocked/ at 3/3; re-architect removes the branch (T-326 owns the wiring).
+- 2026-11-16: T-301 done (`f9aece0`, validation 3 PASS after a re-architect fix at 3/3): zero stored normals take no diffuse (per-vertex `_DTS_DIFFUSE` from dts-to-gltf; original draws the stored array with GL_NORMALIZE off); deadcolony `rocks-terrain` 23 -> 0 failing, all four shots pass; Classic row 1 0 LSB. TSStatic light wiring filed as T-326.
 - Post-MVP: T-214 (per-frame and per-tick allocation in the port's code; owner, 2026-11-11: heap may grow with the app, but nothing allocates per frame).
 
 ## Running
