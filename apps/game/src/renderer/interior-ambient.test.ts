@@ -121,6 +121,22 @@ test('the probe reports an interior only when it is above the terrain under the 
   expect(below(from)).toBeUndefined();
 });
 
+test('a terrain surface above the ray start is no hit, so the interior under it is', () => {
+  // stock `TerrainBlock::castRayBlock` takes a plane crossing inside the segment: a shape under an overhang does not cross it.
+  const ground = { colors, meshes: [floor(5)] };
+  const from = new Vector3(2, 9, 2);
+
+  expect(createInteriorProbe([ground], () => 12)(from)?.height).toBeCloseTo(
+    5,
+    6
+  );
+  // A terrain more than the ray's length below the start is not crossed either.
+  expect(createInteriorProbe([ground], () => -200)(from)?.height).toBeCloseTo(
+    5,
+    6
+  );
+});
+
 test('the terrain height follows the collision diagonal of each square', () => {
   const heights = new Uint16Array(256 * 256);
 

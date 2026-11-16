@@ -111,3 +111,67 @@ export const NO_GROUND_AMBIENT = 0.5;
  */
 export const terrainInReach = (centreZ: number, terrainZ: number) =>
   terrainZ <= centreZ && terrainZ >= centreZ - AMBIENT_RAY_DOWN;
+
+// The light a mission `TSStatic` is drawn with (T-301).
+//
+// `TSStatic`'s vtable is `bin:0x72b514` (the constructor `bin:0x4e2060` stores it after the `SceneObject` constructor thunk
+// `bin:0x4047aa`; `getClassRep` `bin:0x4e0100` returns the `TSStatic` rep `bin:0x8fcc70`, name at `bin:0x72b688`). Its slot 51
+// is the thunk `bin:0x40277f` -> `bin:0x65eb70`, not the `bin:0x65bbb0` the ShapeBase family and `Actor` share, and its slot
+// `+0xd4` is the same `getLightingAmbientColor` `bin:0x5fef40`. The fields it reads are the Synapse lighting fields
+// `initPersistFields` registers at `bin:0x65e680..0x65e72e`: `receiveSunLight` (`this+0x2a8`), `receiveLMLighting`
+// (`this+0x24c`, the byte `bin:0x5fef40` tests at `bin:0x5ffa8f` to give black when clear), `useAdaptiveSelfIllumination`
+// (`+0x2a9`), `useCustomAmbientLighting` (`+0x2aa`), `customAmbientSelfIllumination` (`+0x2ab`), `customAmbientLighting`
+// (`+0x2ac`, a colour).
+
+/**
+ * The share of X a `TSStatic`'s light gives as diffuse (`LightInfo::mColor`, `bin:0x904744`): `bin:0x65ec6b` loads the double
+ * `bin:0x723008` = 0.3 and `bin:0x65ec7b..0x65ecb6` multiply the colour channels by it into `bin:0x904744..0x904750`.
+ */
+export const TS_STATIC_DIFFUSE_SHARE = 0.3;
+
+/**
+ * The share of X a `TSStatic`'s light gives as ambient (`LightInfo::mAmbient`, `bin:0x904754`): the double `bin:0x749568`
+ * = 0.7 (`bin:0x65ecc2..0x65ed0f`). Note the split is the reverse of an `Actor`'s (0.8 diffuse, 0.2 ambient).
+ */
+export const TS_STATIC_AMBIENT_SHARE = 0.7;
+
+/**
+ * The direction the `TSStatic` light travels, in Torque world axes: `bin:0x65ec2f..0x65ec66` store `[bin:0x749574]` (0.57735)
+ * twice and `[bin:0x72c7c4]` (-0.57735) into the light's `mDirection` (`bin:0x904738..0x904740`), a fixed vector, not the
+ * mission sun's (deadcolony's `Sun` direction is (0.635, 0.635, -0.44)). The light type stored is 3 (`bin:0x65ec71`).
+ */
+export const TS_STATIC_LIGHT_DIRECTION: readonly [number, number, number] = [
+  Math.fround(0.57735),
+  Math.fround(0.57735),
+  -Math.fround(0.57735)
+];
+
+/**
+ * The sum of the colour's channels at or below which `bin:0x65eb70` installs no light (`bin:0x65ec1e`: `fcomp` against the
+ * double `bin:0x721900` = 0.01, `bin:0x65ec29` jumps over the install).
+ */
+export const TS_STATIC_MIN_COLOUR_SUM = 0.01;
+
+/**
+ * Whether a `TSStatic` keeps the sun's lights instead of installing its own (`bin:0x65ebe6..0x65ec01`): the ambient ray's last
+ * hit was terrain (`this+0x94` = 1; its value before a first hit is uninitialised, `HYPOTHESIS`: 0; stored by `bin:0x5ffa21` in the terrain branch only; the interior branches store 0), the
+ * object takes sun light (`this+0x2a8`) and the colour is not the custom one (`useCustomAmbientLighting` set and
+ * `customAmbientSelfIllumination` clear, `bin:0x65eb84..0x65eb9d`).
+ */
+export const tsStaticKeepsSun = (
+  terrainHit: boolean,
+  receiveSunLight: boolean,
+  customAmbient: boolean
+) => terrainHit && receiveSunLight && !customAmbient;
+
+/** The fixed-function light of one channel of a `TSStatic` that installs its own light: `X * (0.7 + 0.3 max(N.L, 0))`. */
+export const tsStaticLightChannel = (ground: number, cosine: number) =>
+  Math.min(
+    1,
+    Math.max(
+      0,
+      ground *
+        (TS_STATIC_AMBIENT_SHARE +
+          TS_STATIC_DIFFUSE_SHARE * Math.max(cosine, 0))
+    )
+  );

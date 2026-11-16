@@ -35,6 +35,7 @@ import {
 
 import type { GroundHit } from './interior-ambient.ts';
 
+import { dtsDiffuse } from './dts-diffuse.ts';
 import {
   groundColorAt,
   groundColorInto,
@@ -244,9 +245,14 @@ export const createSceneLighting = (
     1 - (desc.ambient[0] + desc.ambient[1] + desc.ambient[2]) / 3
   );
 
-  /** Fixed-function directional lighting of a DTS vertex (`bin:0x5cc680`, stock lightManager.cc). */
+  /**
+   * Fixed-function directional lighting of a DTS vertex (`bin:0x5cc680`, stock lightManager.cc). A vertex whose stored
+   * normal is zero takes no diffuse (`dtsDiffuse`, T-301).
+   */
   const shapeColor = () => {
-    const diffuse = vertexStage(max(normalWorld.dot(sunToLight), 0));
+    const diffuse = vertexStage(
+      max(normalWorld.dot(sunToLight), 0).mul(dtsDiffuse())
+    );
     const light = ambientColorNode
       .add(sunColorNode.mul(attenuationNode).mul(diffuse))
       .clamp(0, 1);
@@ -311,7 +317,9 @@ export const createSceneLighting = (
       lit.value = 1;
     });
 
-    const diffuse = vertexStage(max(normalWorld.dot(sunToLight), 0));
+    const diffuse = vertexStage(
+      max(normalWorld.dot(sunToLight), 0).mul(dtsDiffuse())
+    );
     const fromGround = groundColor.mul(
       diffuse.mul(SHAPE_LIGHT_DIFFUSE_SHARE).add(SHAPE_LIGHT_AMBIENT_SHARE)
     );

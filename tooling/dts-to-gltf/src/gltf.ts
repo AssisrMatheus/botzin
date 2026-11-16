@@ -14,6 +14,11 @@ import { basename } from 'node:path';
 
 import { buildAnimations, type SequenceSource } from './animation.ts';
 import { multiplyQuaternions, toYUp, Z_UP_TO_Y_UP } from './axes.ts';
+import {
+  DIFFUSE_ATTRIBUTE,
+  diffuseMask,
+  MIN_NORMAL_LENGTH
+} from './diffuse-mask.ts';
 import { NO_MATERIAL, triangulate } from './mesh.ts';
 import { decodeQuat16, type Shape } from './shape.ts';
 import {
@@ -130,9 +135,6 @@ const packInfluences = (
 
   return { joints, truncated, unweighted, weights };
 };
-
-/** Vectors shorter than this are treated as zero, below the precision the validator accepts as unit length. */
-const MIN_NORMAL_LENGTH = 1e-4;
 
 /**
  * Returns unit-length normals. The exporter left zero or denormal normals on a few vertices (the validator rejects
@@ -353,6 +355,9 @@ export const buildDocument = async (
   const skinCache = new Map<object, ReturnType<Document['createSkin']>>();
   let unweightedVertices = 0;
 
+  /** The mask accessor of each source normal array, shared like the others. */
+  const diffuseCache = new Map<object, Accessor>();
+
   /** Creates an accessor once per source typed array, so LODs that share arrays share accessors. */
   const cached = (key: object, create: () => Accessor) => {
     const found = accessorCache.get(key);
@@ -437,6 +442,13 @@ export const buildDocument = async (
         repairNormals(positions, normals, [...groups.values()], vertexCount)
       )
     );
+    const mask = diffuseMask(normals, vertexCount);
+    // Meshes that share their arrays with a parent share one mask accessor too.
+    const diffuse =
+      mask === undefined
+        ? undefined
+        : (diffuseCache.get(normals) ??
+          diffuseCache.set(normals, makeAccessor('SCALAR', mask)).get(normals));
     const texCoord = cached(mesh.texCoords, () => {
       const uv = new Float32Array(vertexCount * 2);
 
@@ -527,6 +539,10 @@ export const buildDocument = async (
         .setAttribute('NORMAL', normal)
         .setAttribute('TEXCOORD_0', texCoord)
         .setIndices(makeAccessor('SCALAR', indexArray));
+
+      if (diffuse) {
+        primitive.setAttribute(DIFFUSE_ATTRIBUTE, diffuse);
+      }
 
       if (joints && weights) {
         primitive

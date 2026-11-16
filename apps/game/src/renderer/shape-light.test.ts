@@ -7,7 +7,13 @@ import {
   NO_GROUND_AMBIENT,
   SHAPE_TEXENV_RGB_SCALE,
   shapeLightChannel,
-  terrainInReach
+  terrainInReach,
+  TS_STATIC_AMBIENT_SHARE,
+  TS_STATIC_DIFFUSE_SHARE,
+  TS_STATIC_LIGHT_DIRECTION,
+  TS_STATIC_MIN_COLOUR_SUM,
+  tsStaticKeepsSun,
+  tsStaticLightChannel
 } from './shape-light.ts';
 
 test('a lumel channel is U8(v5 * 255 / 31) / 255, as the original read it', () => {
@@ -66,4 +72,28 @@ test('the ambient ray reaches 100 units down from the box centre and no further'
   expect(
     shapeLightChannel(NO_GROUND_AMBIENT, 0) * SHAPE_TEXENV_RGB_SCALE
   ).toBeCloseTo(0.2, 10);
+});
+
+test('a TSStatic installs diffuse 0.3 X and ambient 0.7 X, the reverse of an Actor, from the fixed direction (0.577, 0.577, -0.577)', () => {
+  // bin:0x65eb70: doubles bin:0x723008 (0.3, into LightInfo::mColor) and bin:0x749568 (0.7, mAmbient); floats bin:0x749574 /
+  // bin:0x72c7c4 (+-0.57735) into mDirection; the install is skipped when the channel sum is at most bin:0x721900 (0.01).
+  expect(TS_STATIC_DIFFUSE_SHARE).toBe(0.3);
+  expect(TS_STATIC_AMBIENT_SHARE).toBe(0.7);
+  expect(TS_STATIC_LIGHT_DIRECTION).toEqual([
+    Math.fround(0.57735),
+    Math.fround(0.57735),
+    -Math.fround(0.57735)
+  ]);
+  expect(TS_STATIC_MIN_COLOUR_SUM).toBe(0.01);
+  expect(tsStaticLightChannel(0.5, 0)).toBeCloseTo(0.35, 10);
+  expect(tsStaticLightChannel(0.5, 1)).toBeCloseTo(0.5, 10);
+  expect(tsStaticLightChannel(0.5, -1)).toBe(tsStaticLightChannel(0.5, 0));
+});
+
+test('a TSStatic keeps the sun only after a terrain hit with receiveSunLight and no custom ambient colour', () => {
+  // bin:0x65ebe6..0x65ec01: this+0x94 == 1 (terrain branch of bin:0x5fef40 only), this+0x2a8, and the bin:0x65eb84 byte clear.
+  expect(tsStaticKeepsSun(true, true, false)).toBe(true);
+  expect(tsStaticKeepsSun(false, true, false)).toBe(false);
+  expect(tsStaticKeepsSun(true, false, false)).toBe(false);
+  expect(tsStaticKeepsSun(true, true, true)).toBe(false);
 });

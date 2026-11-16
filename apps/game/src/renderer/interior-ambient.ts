@@ -189,10 +189,15 @@ export const createInteriorProbe = (
       }
     }
 
-    // The terrain wins when it is above the interior hit (the cast returns the nearest, and the shape is above both).
-    return found && best.height >= terrainHeight(from.x, -from.z)
-      ? best
-      : undefined;
+    if (!found) return undefined;
+
+    // The terrain wins when the ray crosses it above the interior hit: the cast returns the nearest, and the terrain's
+    // plane test only counts a crossing between the ray's ends (`terrCollision.cc` `castRayBlock`, `t` in the segment), so a
+    // terrain surface above the start (a shape under an overhang) is no hit and the interior is.
+    const terrain = terrainHeight(from.x, -from.z);
+    const crossed = terrain <= from.y && terrain >= from.y - AMBIENT_RAY_LENGTH;
+
+    return crossed && best.height < terrain ? undefined : best;
   };
 };
 
