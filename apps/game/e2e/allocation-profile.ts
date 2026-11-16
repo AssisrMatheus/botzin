@@ -22,13 +22,31 @@ export type ProfileNode = {
   readonly selfSize: number;
 };
 
+/** One sample of a CDP sampling heap profile: `ordinal` is V8's sample id, so ordinal order is allocation order. */
+export type ProfileSample = {
+  readonly nodeId: number;
+  readonly ordinal: number;
+  readonly size: number;
+};
+
 /** A CDP sampling heap profile (`HeapProfiler.stopSampling`'s `profile`). */
 export type SamplingProfile = {
   readonly head: ProfileNode;
+  /** Absent in a hand-built profile: the sites then carry no per-frame statistics and every one counts as RECURRING. */
+  readonly samples?: readonly ProfileSample[];
 };
+
+/** The harness's per-frame marker function (`allocation.ts`): its allocation, one per drawn frame, splits the samples into frames. */
+export const FRAME_MARK = '__allocFrameMark';
+/** The smallest sample that is a frame mark (the marker's elements store is 8 KB; its array header is 16 B). */
+const MARK_MIN_SAMPLE = 4096;
+/** Timeline bins per site (T-333, rule v2 part A). */
+export const BINS = 10;
 
 /** One allocation site: a leaf-side chain below the innermost port frame. */
 export type Site = {
+  /** Timeline: samples per tenth of the window's frames (all zero without sample data). */
+  bins: number[];
   /** Bytes allocated at this site over the window, as the sampler scaled them. */
   bytes: number;
   /** The first frame below the innermost port frame (what the port called, or the port frame itself when it allocated), `file:line function`. */
@@ -37,21 +55,35 @@ export type Site = {
   readonly calleeKey: string;
   /** True when this allocation is the engine's: a port call into a listed three.js entry point (decided per allocation). */
   readonly engine: boolean;
+  /** The first and the last frame index with a sample (-1 without sample data). */
+  firstFrame: number;
   /** The innermost port frame, `file:line function`. */
   readonly frame: string;
+  /** Distinct frames that hold a sample of this site (0 without sample data). */
+  frames: number;
   /** The stable key the accepted list uses: `file function => callee file function`, no line numbers. */
   readonly key: string;
+  lastFrame: number;
   /** The leaf of the biggest allocation under this site, `file:line function`. */
   leaf: string;
   /** The owning module: the first directory under `src` (or the package) of the innermost port frame. */
   readonly module: string;
   /** Who made the allocation: the port's own code, three.js, or the browser and runtime. */
   readonly origin: 'browser' | 'port' | 'three';
+  /** Samples of this site (0 without sample data). */
+  samples: number;
+  /** Sample sizes as the sampler scaled them, size to count. */
+  sizes: Record<string, number>;
   /** The full stack, root first, `function (file:line)`. */
   readonly stack: readonly string[];
   /** Size of that biggest allocation, bytes. */
   top: number;
+  /** The frames the window held (the marker's samples; 0 without sample data). */
+  windowFrames: number;
 };
+
+/** Rule v2's class of a site (`work/t-314-gate/proposal.md` section 5 C). */
+export type SiteClass = 'ONE-OFF' | 'RECURRING' | 'SINGLE';
 
 /** A frame's source as a path from the repository root, or the raw URL when it has none. */
 export const sourcePath = (url: string) => {
@@ -175,6 +207,106 @@ const isEngineCall = (callee: ProfileNode) => {
   });
 };
 
+/** Ids of every node at or below a function named `name`. */
+const nodesUnder = (head: ProfileNode, name: string) => {
+  const ids = new Set<number>();
+  /** Collects one subtree, flagged or not. */
+  const walk = (node: ProfileNode, inside: boolean) => {
+    const now = inside || node.callFrame.functionName === name;
+
+    if (now) ids.add(node.id);
+
+    for (const child of node.children) walk(child, now);
+  };
+
+  walk(head, false);
+
+  return ids;
+};
+
+/** The harness's frame marks in a profile: the ordinals (ascending) and the bytes of its samples. */
+export const frameMarks = (profile: SamplingProfile) => {
+  const ids = nodesUnder(profile.head, FRAME_MARK);
+  const ordinals: number[] = [];
+  let bytes = 0;
+
+  for (const sample of profile.samples ?? []) {
+    // Only the 8 KB elements store is a mark: the 16 B array header allocated beside it is sampled too, under the same node.
+    if (ids.has(sample.nodeId) && sample.size >= MARK_MIN_SAMPLE) {
+      ordinals.push(sample.ordinal);
+      bytes += sample.size;
+    }
+  }
+
+  ordinals.sort((a, b) => a - b);
+
+  return { bytes, ordinals };
+};
+
+/** Index of the first element of the ascending `values` that is at least `value`. */
+const lowerBound = (values: readonly number[], value: number) => {
+  let low = 0;
+  let high = values.length;
+
+  while (low < high) {
+    const mid = (low + high) >>> 1;
+
+    if ((values[mid] ?? 0) < value) low = mid + 1;
+    else high = mid;
+  }
+
+  return low;
+};
+
+/**
+ * Gives every site its samples' frames (rule v2 part B): the samples between two marker samples are one frame, so a
+ * sample's frame is the number of marker samples before it. Samples of the marker itself belong to no site.
+ */
+const addSamples = (
+  profile: SamplingProfile,
+  nodeSite: ReadonlyMap<number, Site>,
+  sites: ReadonlyMap<string, Site>
+) => {
+  if (profile.samples === undefined) return;
+
+  const { ordinals } = frameMarks(profile);
+  const windowFrames = ordinals.length;
+  const frameSets = new Map<Site, Set<number>>();
+
+  for (const site of sites.values()) site.windowFrames = windowFrames;
+
+  for (const sample of profile.samples) {
+    const site = nodeSite.get(sample.nodeId);
+
+    if (site === undefined) continue;
+
+    const frame = lowerBound(ordinals, sample.ordinal);
+    let set = frameSets.get(site);
+
+    if (set === undefined) {
+      set = new Set();
+      frameSets.set(site, set);
+    }
+
+    set.add(frame);
+    site.samples += 1;
+    site.sizes[String(sample.size)] =
+      (site.sizes[String(sample.size)] ?? 0) + 1;
+    site.firstFrame =
+      site.firstFrame < 0 ? frame : Math.min(site.firstFrame, frame);
+    site.lastFrame = Math.max(site.lastFrame, frame);
+
+    const bin = Math.min(
+      BINS - 1,
+      Math.floor((frame * BINS) / Math.max(1, windowFrames))
+    );
+
+    site.bins[bin] = (site.bins[bin] ?? 0) + 1;
+  }
+
+  for (const [site, set] of frameSets) site.frames = set.size;
+};
+
 /**
  * Walks the profile and returns every allocating call-tree node with a port frame in its stack as one site per
  * (innermost port frame, leaf), merging nodes that reach the same pair through different stacks. `bytes` is the
@@ -182,6 +314,7 @@ const isEngineCall = (callee: ProfileNode) => {
  */
 export const portSites = (profile: SamplingProfile) => {
   const sites = new Map<string, Site>();
+  const nodeSite = new Map<number, Site>();
   const stack: ProfileNode[] = [];
 
   /** Depth-first walk of the call tree. */
@@ -221,18 +354,24 @@ export const portSites = (profile: SamplingProfile) => {
 
         if (existing === undefined) {
           sites.set(siteKey, {
+            bins: Array.from({ length: BINS }, () => 0),
             bytes: node.selfSize,
             callee: describeFrame(calleeNode),
             calleeKey: keyOf(calleeNode),
             engine,
+            firstFrame: -1,
             frame: describeFrame(innerNode),
+            frames: 0,
             key,
+            lastFrame: -1,
             leaf: describeFrame(node),
             module: moduleOf(path),
             origin:
               calleeNode === innerNode
                 ? 'port'
                 : originOf(calleeNode.callFrame.url),
+            samples: 0,
+            sizes: {},
             stack: stack.map((item) =>
               [
                 item.callFrame.functionName === ''
@@ -245,7 +384,8 @@ export const portSites = (profile: SamplingProfile) => {
                 ')'
               ].join('')
             ),
-            top: node.selfSize
+            top: node.selfSize,
+            windowFrames: 0
           });
         } else {
           existing.bytes += node.selfSize;
@@ -255,6 +395,10 @@ export const portSites = (profile: SamplingProfile) => {
             existing.leaf = describeFrame(node);
           }
         }
+
+        const site = sites.get(siteKey);
+
+        if (site !== undefined) nodeSite.set(node.id, site);
       }
     }
 
@@ -264,6 +408,7 @@ export const portSites = (profile: SamplingProfile) => {
   };
 
   visit(profile.head);
+  addSamples(profile, nodeSite, sites);
 
   return [...sites.values()].sort((a, b) => b.bytes - a.bytes);
 };
@@ -281,7 +426,7 @@ export const acceptedFor = (
     ? ENGINE_ENTRYPOINTS.find((entry) => entry.key === site.calleeKey)
     : undefined);
 
-/** Total bytes allocated over every node of the profile (port or not). */
+/** Total bytes allocated over every node of the profile (port or not), the harness's own frame marks subtracted. */
 export const totalBytes = (profile: SamplingProfile) => {
   let total = 0;
   /** Adds one node and its children. */
@@ -292,11 +437,135 @@ export const totalBytes = (profile: SamplingProfile) => {
 
   walk(profile.head);
 
-  return total;
+  return total - frameMarks(profile).bytes;
 };
 
-/** Sites with a port frame that no accepted entry covers: the gate's failures. */
+/**
+ * Rule v2's class (part C): one sample is SINGLE; two or more samples all in one frame are ONE-OFF; the rest, and every
+ * site of a profile with no sample data, are RECURRING. No sample-count floor.
+ */
+export const classOf = (site: Site): SiteClass => {
+  if (site.samples === 0) return 'RECURRING';
+
+  if (site.samples === 1) return 'SINGLE';
+
+  return site.frames <= 1 ? 'ONE-OFF' : 'RECURRING';
+};
+
+/** Triage note for a RECURRING site (never changes the verdict): its samples all fall in one half of the window. */
+export const noteOf = (site: Site) => {
+  if (site.samples === 0 || site.windowFrames === 0) return '';
+
+  const half = site.windowFrames / 2;
+
+  if (site.lastFrame < half) return 'DECAYING';
+
+  return site.firstFrame >= half ? 'LATE' : '';
+};
+
+/** A warm-up entry's reason must cite the recorded diagnostic run, a path under `work/`. */
+export const citesRecordedRun = (entry: AcceptedSite) =>
+  /(?:^|[\s(])work\/[^\s)]+/.test(entry.reason);
+
+/** The gate's verdict on one site and why. */
+export type Verdict = {
+  readonly fail: boolean;
+  /** `accepted`, `engine`, `one-off`, or what failed. */
+  readonly why: string;
+};
+
+/** Rule v2's verdict on one site (parts C, D and F). */
+export const verdictOf = (
+  site: Site,
+  accepted: readonly AcceptedSite[] = ACCEPTED_SITES
+): Verdict => {
+  const entry = acceptedFor(site, accepted);
+
+  if (entry !== undefined && site.engine) {
+    return { fail: false, why: 'engine' };
+  }
+
+  if (entry === undefined) {
+    const kind = classOf(site);
+
+    return kind === 'ONE-OFF'
+      ? { fail: false, why: 'one-off' }
+      : { fail: true, why: `unaccepted ${kind}` };
+  }
+
+  // A hand-built profile has no sample data: a listed site is accepted as before.
+  if (site.samples === 0) return { fail: false, why: 'accepted' };
+
+  if (entry.kind === 'warm-up') {
+    if (!citesRecordedRun(entry)) {
+      return {
+        fail: true,
+        why: 'warm-up entry cites no recorded run of 120 s or more under work/'
+      };
+    }
+
+    return site.lastFrame >= site.windowFrames / 2
+      ? {
+          fail: true,
+          why: `warm-up site has a sample in the window's second half (last frame ${String(site.lastFrame)} of ${String(site.windowFrames)})`
+        }
+      : { fail: false, why: 'accepted warm-up' };
+  }
+
+  if (entry.maxFrames === undefined || entry.trigger === undefined) {
+    return { fail: true, why: 'accepted without maxFrames and trigger' };
+  }
+
+  return site.frames > entry.maxFrames
+    ? {
+        fail: true,
+        why: `accepted site spans ${String(site.frames)} frames, above its maxFrames ${String(entry.maxFrames)}`
+      }
+    : { fail: false, why: 'accepted' };
+};
+
+/** Sites the gate fails: no accepted entry covers them and they are SINGLE or RECURRING, or an accepted bound is broken. */
 export const unacceptedSites = (
   sites: readonly Site[],
   accepted: readonly AcceptedSite[] = ACCEPTED_SITES
-) => sites.filter((site) => acceptedFor(site, accepted) === undefined);
+) => sites.filter((site) => verdictOf(site, accepted).fail);
+
+/** What a window must show to be a measurement of a running match (rule v2 part B). */
+export type WindowState = {
+  readonly startOrigin: number;
+  /** The HUD status text at STOP. */
+  readonly status: string;
+  readonly stopOrigin: number;
+  /** Console messages starting `[vite]` or `[hmr]` that report a hot update, a reload or a lost server. */
+  readonly updates: readonly string[];
+};
+
+/**
+ * Vite's client prints these when it applies an update or reloads (`vite/dist/client/client.mjs` r8.3.5: `hot updated:`
+ * :664, `css hot updated:` :1075, `invalidate` :532, `server connection lost` :1090, and `[hmr] ... Reloading page`
+ * in `importUpdatedModule`). A page reload prints no such line and starts a new document, which `performance.timeOrigin` shows.
+ */
+export const VITE_UPDATE_LINE =
+  /^\[vite\] (?:css hot updated|hot updated|invalidate|server connection lost)|^\[hmr\] /;
+
+/** The reasons the window is not a valid measurement; empty when it is. */
+export const invalidReasons = (state: WindowState) => {
+  const reasons: string[] = [];
+
+  for (const line of state.updates) {
+    if (VITE_UPDATE_LINE.test(line))
+      reasons.push(`vite: ${line.slice(0, 120)}`);
+  }
+
+  if (state.startOrigin !== state.stopOrigin) {
+    reasons.push(
+      `page reloaded (timeOrigin ${String(state.startOrigin)} to ${String(state.stopOrigin)})`
+    );
+  }
+
+  if (state.status !== 'ready') {
+    reasons.push(`HUD status ${JSON.stringify(state.status)} at STOP`);
+  }
+
+  return reasons;
+};

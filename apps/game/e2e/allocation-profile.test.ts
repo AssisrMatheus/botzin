@@ -3,11 +3,18 @@ import { describe, expect, test } from 'bun:test';
 
 import {
   acceptedFor,
+  classOf,
+  frameMarks,
+  invalidReasons,
   moduleOf,
+  noteOf,
   portSites,
   type ProfileNode,
+  type ProfileSample,
   sourcePath,
-  unacceptedSites
+  totalBytes,
+  unacceptedSites,
+  verdictOf
 } from './allocation-profile.ts';
 
 /** A call-tree node. */
@@ -150,5 +157,210 @@ describe('allocation sites', () => {
     expect(sites[0]?.origin).toBe('port');
     expect(sites[0]?.module).toBe('game/renderer');
     expect(unacceptedSites(sites)).toHaveLength(1);
+  });
+});
+
+describe('allocation rule v2 (T-333)', () => {
+  /** The marker's node. */
+  const marker = (id: number) => node(id, '', '__allocFrameMark', 820_000);
+  /** A port allocation site. */
+  const siteNode = (id: number, name = 'update', size = 516) =>
+    node(id, hud, name, size);
+  /** A profile with a marker (node 10) and the given site nodes (ids 20...), and the samples. */
+  const profileOf = (nodes: ProfileNode[], samples: ProfileSample[]) => ({
+    head: node(1, '', '(root)', 0, [marker(10), ...nodes]),
+    samples
+  });
+  /** One marker sample per frame 1..frames, ordinals 10, 20, ...; a site sample in frame f has ordinal 10*f - 5. */
+  const marks = (frames: number): ProfileSample[] =>
+    Array.from({ length: frames }, (_, i) => ({
+      nodeId: 10,
+      ordinal: 10 * (i + 1),
+      size: 8200
+    }));
+  /** One sample of a site in frame `frame`. */
+  const at = (nodeId: number, frame: number): ProfileSample => ({
+    nodeId,
+    ordinal: 10 * frame - 5,
+    size: 516
+  });
+  /** The one site of a profile. */
+  const only = (profile: ReturnType<typeof profileOf>) => {
+    const site = portSites(profile).at(0);
+
+    if (site === undefined) throw new Error('no site');
+
+    return site;
+  };
+
+  test('splits the samples into frames at the marker and keeps the marker out of the sites', () => {
+    const profile = profileOf(
+      [siteNode(20)],
+      [...marks(100), at(20, 5), at(20, 5), at(20, 60)]
+    );
+    const sites = portSites(profile);
+
+    expect(frameMarks(profile).ordinals).toHaveLength(100);
+    expect(sites).toHaveLength(1);
+    expect(sites[0]?.samples).toBe(3);
+    // The frame index is the number of marker samples before the sample.
+    expect(sites[0]?.frames).toBe(2);
+    expect(sites[0]?.firstFrame).toBe(4);
+    expect(sites[0]?.lastFrame).toBe(59);
+    expect(sites[0]?.sizes).toEqual({ '516': 3 });
+    expect(sites[0]?.bins.reduce((a, b) => a + b, 0)).toBe(3);
+    expect(sites[0]?.bins[0]).toBe(2);
+    expect(sites[0]?.bins[5]).toBe(1);
+    // The marker's bytes are not in the totals.
+    expect(totalBytes(profile)).toBe(516);
+  });
+
+  test('ONE-OFF: two samples in one frame print and never fail', () => {
+    const site = only(
+      profileOf([siteNode(20)], [...marks(50), at(20, 7), at(20, 7)])
+    );
+
+    expect(classOf(site)).toBe('ONE-OFF');
+    expect(verdictOf(site).fail).toBe(false);
+    expect(unacceptedSites([site])).toHaveLength(0);
+  });
+
+  test('SINGLE: one sample fails unless accepted', () => {
+    const site = only(profileOf([siteNode(20)], [...marks(50), at(20, 7)]));
+
+    expect(classOf(site)).toBe('SINGLE');
+    expect(verdictOf(site).fail).toBe(true);
+    expect(
+      verdictOf(site, [
+        { key: site.key, maxFrames: 1, reason: 'lazy init', trigger: 'a.ts:1' }
+      ]).fail
+    ).toBe(false);
+  });
+
+  test('RECURRING: two distinct frames fail, with no sample-count floor', () => {
+    const site = only(
+      profileOf([siteNode(20)], [...marks(50), at(20, 7), at(20, 8)])
+    );
+
+    expect(classOf(site)).toBe('RECURRING');
+    expect(verdictOf(site).fail).toBe(true);
+    expect(verdictOf(site).why).toBe('unaccepted RECURRING');
+  });
+
+  test('notes a RECURRING site that decays or starts late, and the verdict stays', () => {
+    const early = only(
+      profileOf(
+        [siteNode(20)],
+        [...marks(100), at(20, 3), at(20, 9), at(20, 20)]
+      )
+    );
+    const late = only(
+      profileOf([siteNode(20)], [...marks(100), at(20, 70), at(20, 90)])
+    );
+
+    expect(noteOf(early)).toBe('DECAYING');
+    expect(noteOf(late)).toBe('LATE');
+    expect(verdictOf(early).fail).toBe(true);
+    expect(verdictOf(late).fail).toBe(true);
+  });
+
+  test('an accepted site fails above its maxFrames and without a bound', () => {
+    const site = only(
+      profileOf(
+        [siteNode(20)],
+        [...marks(100), at(20, 3), at(20, 9), at(20, 20)]
+      )
+    );
+    const entry = { key: site.key, reason: 'once per turn', trigger: 'a.ts:1' };
+
+    expect(verdictOf(site, [{ ...entry, maxFrames: 3 }]).fail).toBe(false);
+    expect(verdictOf(site, [{ ...entry, maxFrames: 2 }]).fail).toBe(true);
+    expect(verdictOf(site, [{ ...entry, maxFrames: 2 }]).why).toContain(
+      'maxFrames'
+    );
+    expect(verdictOf(site, [entry]).fail).toBe(true);
+    expect(
+      verdictOf(site, [{ key: site.key, maxFrames: 9, reason: 'x' }]).why
+    ).toBe('accepted without maxFrames and trigger');
+  });
+
+  test('warm-up: passes when decayed, fails on a sample in the second half', () => {
+    /** A warm-up entry citing a recorded run. */
+    const entry = (key: string) => ({
+      key,
+      kind: 'warm-up' as const,
+      reason: 'JIT warm-up; absent in work/t-333/diagnostic-120s'
+    });
+    const decayed = only(
+      profileOf([siteNode(20)], [...marks(100), at(20, 3), at(20, 30)])
+    );
+    const flat = only(
+      profileOf(
+        [siteNode(20)],
+        [...marks(100), at(20, 3), at(20, 30), at(20, 80)]
+      )
+    );
+
+    expect(verdictOf(decayed, [entry(decayed.key)]).fail).toBe(false);
+    expect(verdictOf(flat, [entry(flat.key)]).fail).toBe(true);
+    expect(verdictOf(flat, [entry(flat.key)]).why).toContain('second half');
+  });
+
+  test('warm-up: fails when the reason cites no recorded run under work/', () => {
+    const site = only(
+      profileOf([siteNode(20)], [...marks(100), at(20, 3), at(20, 30)])
+    );
+    const verdict = verdictOf(site, [
+      { key: site.key, kind: 'warm-up', reason: 'V8 tier-up' }
+    ]);
+
+    expect(verdict.fail).toBe(true);
+    expect(verdict.why).toContain('recorded run');
+  });
+
+  test('maxFrames: a bound of 1 fails a site that recurs, one of 12 passes a per-turn site', () => {
+    const site = only(
+      profileOf(
+        [siteNode(20)],
+        [...marks(200), ...[5, 40, 90, 150].map((f) => at(20, f))]
+      )
+    );
+    const base = { key: site.key, reason: 'r', trigger: 't' };
+
+    expect(verdictOf(site, [{ ...base, maxFrames: 1 }]).fail).toBe(true);
+    expect(verdictOf(site, [{ ...base, maxFrames: 12 }]).fail).toBe(false);
+  });
+
+  test('INVALID: a Vite update, a reload or a HUD status other than ready', () => {
+    const good = {
+      startOrigin: 5,
+      status: 'ready',
+      stopOrigin: 5,
+      updates: ['[vite] connected.', '[vite] connecting...']
+    };
+
+    expect(invalidReasons(good)).toEqual([]);
+    expect(
+      invalidReasons({
+        ...good,
+        updates: ['[vite] hot updated: /src/renderer/radar.ts']
+      })
+    ).toHaveLength(1);
+    expect(
+      invalidReasons({
+        ...good,
+        updates: ['[vite] css hot updated: /x.css', '[hmr] a failed']
+      })
+    ).toHaveLength(2);
+    expect(
+      invalidReasons({
+        ...good,
+        updates: ['[vite] server connection lost. Polling for restart...']
+      })
+    ).toHaveLength(1);
+    expect(invalidReasons({ ...good, stopOrigin: 6 })[0]).toContain('reloaded');
+    expect(invalidReasons({ ...good, status: 'loading' })[0]).toContain(
+      'HUD status'
+    );
   });
 });

@@ -3,12 +3,27 @@
 // allocate per frame or per tick). To accept a site: add `{ key, reason }` where `key` is the `key` the check prints
 // for it (`file function => leaf file function`, no line numbers), and `reason` says why it is acceptable
 // (allocated once per turn, only on a change, or an engine allocation with a cited line from
-// `apps/game/node_modules/three/src/`). Mirror it under "Accepted sites" in `docs/tasks/open/T-214-*.md`.
+// `apps/game/node_modules/three/src/`), plus `maxFrames` and `trigger` (rule v2, below). Mirror it under "Accepted sites" in `docs/tasks/open/T-214-*.md`.
 
-/** One accepted site. */
+/**
+ * One accepted site (rule v2, T-333; `work/t-314-gate/proposal.md` section 5 D and F).
+ *
+ * - A `steady` entry (the default) is accepted only with `maxFrames` and `trigger`: the most distinct frames its cited
+ *   trigger can produce in one window (once per turn: the turns in the window plus 1; a HUD text that changes once per
+ *   second: 11; a lazy init: 1), derived from code. The gate fails the entry when its site spans more frames.
+ * - A `warm-up` entry is JIT warm-up, not port behaviour. It needs a recorded diagnostic run with a settle of at least
+ *   120 s in which the site is absent (the record path, under `work/`, goes in `reason`), and the gate fails it on any
+ *   sample in the second half of the window.
+ */
 export type AcceptedSite = {
   readonly key: string;
+  /** `steady` (default) or `warm-up`. */
+  readonly kind?: 'steady' | 'warm-up';
+  /** The most distinct frames the trigger can produce in one window (required for a `steady` port entry). */
+  readonly maxFrames?: number;
   readonly reason: string;
+  /** A code citation (`file:line`) for what makes the site allocate. */
+  readonly trigger?: string;
 };
 
 /** An engine entry point: an accepted site plus an optional frame that must lie below the call in the stack. */

@@ -30,8 +30,12 @@ import { createSocket } from 'node:dgram';
 // preview, the debug build and the dev server, by `eval` only.
 // `--mode effects` runs only the T-150 effects checks (`effects.ts`) against the dev server, for quick reruns; the full `dev`
 // pass includes them too.
-// `--mode allocation` runs only the T-158 steady-state allocation checks (`allocation.ts`) against the dev server, for quick
-// reruns; the full `dev` pass includes them too.
+// `--mode allocation` runs only the T-158 steady-state allocation checks (`allocation.ts`, rule v2 of T-333) against the dev
+// server, for quick reruns; the full `dev` pass includes them too. `--server debug` (or `BOTZIN_ALLOCATION_SERVER=debug`)
+// builds `build:debug` and serves that instead (no match loads there: `?match` is dev only). `--plant` opens the pages with
+// `?leak=alloc`, the positive control (a 16 B per-frame allocation in port code, which must FAIL as RECURRING). A window
+// that a Vite update, a reload or a HUD status other than `ready` spoiled ends INVALID: summary line `allocation summary:
+// INVALID`, exit code 3, never PASS or FAIL.
 // `--mode bots` runs only the T-159 two-bots-per-player relay match (`bots.ts`); `both` includes it.
 // `--mode difficulty` runs only the T-156 room checks (`difficulty.ts`) against the dev server: the ceiling each room gives, the aid drawn up to it, and a frame per room under `work/t-156/` (or `--shot DIR`).
 // `--mode scenario` runs only the T-164 match-scenario checks (`scenario.ts`) against the dev server.
@@ -44,7 +48,11 @@ import { fileURLToPath } from 'node:url';
 import type { Browser } from './browser.ts';
 import type { Job } from './pool.ts';
 
-import { allocationChecks } from './allocation.ts';
+import {
+  allocationChecks,
+  allocationInvalid,
+  INVALID_EXIT_CODE
+} from './allocation.ts';
 import { animationChecks } from './animation.ts';
 import { audioChecks } from './audio.ts';
 import { botsChecks } from './bots.ts';
@@ -788,6 +796,10 @@ type Mode = 'bots' | 'debug' | 'dev' | 'preview';
 /** A served page's address. */
 type Served = { readonly url: string };
 
+/** Whether the allocation gate runs on the built debug bundle (`--server debug`, T-333) instead of the dev server. */
+const allocationOnBuild = () =>
+  arg('server') === 'debug' || process.env.BOTZIN_ALLOCATION_SERVER === 'debug';
+
 /** The groups of the three passes, in the order their checks are printed. Register a new group here. */
 const groups = (): Group[] => {
   const terrainExpected = TERRAIN_INPUTS.every((path) => existsSync(path));
@@ -954,7 +966,20 @@ const groups = (): Group[] => {
     // T-164: the match scenarios.
     ...dev('scenario', scenarioChecks, { weight: 30 }),
     // T-158: the steady state's allocation, measured alone: other sessions would add to the garbage collector's work.
-    ...dev('allocation', allocationChecks, { exclusive: true }),
+    // T-333: on the built debug bundle when asked (`--server debug`), otherwise on the dev server.
+    ...(allocationOnBuild() && matchExpected
+      ? [
+          {
+            exclusive: true,
+            mode: 'debug' as const,
+            name: 'allocation',
+            /** Runs the allocation gate against the built debug bundle. */
+            run: (server: Served) =>
+              withBrowser((browser) => allocationChecks(browser, server.url)),
+            weight: 0
+          }
+        ]
+      : dev('allocation', allocationChecks, { exclusive: true })),
     // T-159: two bots per player over the relay (own relay and dev server).
     {
       mode: 'bots',
@@ -1435,8 +1460,22 @@ const main = async () => {
   }
 
   if (DEV_ONLY.includes(requested)) {
+    // T-333: the allocation gate may run on the built debug bundle (`--server debug`).
+    const mode =
+      requested === 'allocation' && allocationOnBuild() ? 'debug' : 'dev';
+
+    if (mode === 'debug') {
+      const debugBuild = await phase('build:debug', () =>
+        runScript(['build:debug'])
+      );
+
+      if (debugBuild.code !== 0) {
+        return { lines: [debugBuild.text.slice(-600)], ok: false };
+      }
+    }
+
     const checks =
-      (await runGroups(['dev'], `dev:${requested}`)).get('dev') ?? [];
+      (await runGroups([mode], `${mode}:${requested}`)).get(mode) ?? [];
 
     await writeReport(
       checks.map((check) => ({
@@ -1531,7 +1570,16 @@ await enterHarness('e2e', 3600);
 
 const { lines, ok } = await main();
 
-console.log(ok ? 'PASS game e2e' : 'FAIL game e2e');
+const invalidWindows = allocationInvalid();
+
+// T-333 rule v2 part B: a spoiled allocation window is neither a PASS nor a FAIL: its own summary line and exit code.
+console.log(
+  invalidWindows.length > 0
+    ? `allocation summary: INVALID (${invalidWindows.join(' | ')}); run again without editing files`
+    : ok
+      ? 'PASS game e2e'
+      : 'FAIL game e2e'
+);
 console.log(lines.join('\n'));
 console.log(timingReport());
-process.exit(ok ? 0 : 1);
+process.exit(invalidWindows.length > 0 ? INVALID_EXIT_CODE : ok ? 0 : 1);

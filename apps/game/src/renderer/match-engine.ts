@@ -801,6 +801,7 @@ export const createMatchEngine = async ({
   if (DEBUG_BUILD && new URL(page.href).searchParams.has('leak')) {
     void import('../debug/planted-leak.ts').then((module) => {
       planted = module.plantLeak;
+      module.plantFrameAllocation(scene, page.href);
     });
   }
   const labels = createWorldLabels();

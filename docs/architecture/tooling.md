@@ -49,12 +49,16 @@ How the harness is fast (and what stays slow on purpose):
 - Groups are independent (a fresh browser session each, as before) and run three at a time on one dev server, longest
   first. A group marked `exclusive` (`dev:match`, whose last check feeds real time to the loop, and `dev:allocation`)
   runs alone after the rest. The Classic rows run the same way; row 9 (restart memory) is exclusive.
-- `dev:allocation` (T-214) gates per allocation site, not per MB/s: it takes a CDP sampling heap profile over a 10 s
-  window after a 6 s settle (real clock, then manual clock), lists every site whose stack has a port-code frame, and
-  fails on one that is not in `e2e/allocation-sites.ts` (`ACCEPTED_SITES`, or `ENGINE_ENTRYPOINTS` for a three.js
-  entry point with a cited line). MB/s and KB per frame are printed as `ALLOCATION [...] report-only` lines (owner rule,
-  2026-11-11). `BOTZIN_ALLOCATION_DIR` sets where the raw `.heapprofile` and `.sites.json` are written (default
-  `work/allocation`). How to accept a site: [`threejs.md`](../best-practices/threejs.md#memory-leaks-and-object-pools).
+- `dev:allocation` (T-214, rule v2 by T-333) gates per allocation site, not per MB/s: it takes a CDP sampling heap
+  profile over a 10 s window (real clock, then manual clock) that opens after 6 s and 3000 drawn frames since READY,
+  gives every sample a frame through a per-frame marker, and classes each site with a port-code frame as ONE-OFF
+  (printed), SINGLE or RECURRING (fail unless in `e2e/allocation-sites.ts`: `ACCEPTED_SITES` with `maxFrames` and
+  `trigger`, optionally `kind: 'warm-up'`; `ENGINE_ENTRYPOINTS` for a three.js entry point with a cited line). A window
+  with a Vite update, a reload or a HUD status other than `ready` is `INVALID` (summary `allocation summary: INVALID`,
+  exit code 3). `--plant` is the positive control (`?leak=alloc`), `--server debug` serves a built debug bundle.
+  MB/s and KB per frame are `ALLOCATION [...] report-only` lines (owner rule, 2026-11-11). `BOTZIN_ALLOCATION_DIR` sets
+  where the raw `.heapprofile` and `.sites.json` are written (default `work/allocation`). Rules and how to accept a
+  site: [`threejs.md`](../best-practices/threejs.md#memory-leaks-and-object-pools).
 - A fixed sleep that stood for "a few drawn frames" is `waitFrames` (`e2e/frames.ts`): it polls the frame counter, so a
   loaded host waits longer and a fast one does not. Sleeps that are the check (timeline recording, real-time loops, relay
   waits) stay.

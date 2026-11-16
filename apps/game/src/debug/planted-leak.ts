@@ -20,3 +20,29 @@ export const plantLeak = (scene: Scene) => {
   setInterval(() => undefined, 3_600_000);
   window.addEventListener(PLANTED_LEAK_MARKER, () => undefined);
 };
+
+/** What the planted per-frame allocation stores, so the object escapes and V8 cannot drop it. */
+const plantedSink: { value: unknown } = { value: undefined };
+
+/**
+ * The allocation gate's positive control (T-333): `?leak=alloc` adds a mesh drawn every frame whose `onBeforeRender` allocates one
+ * 16 B object (`{ a }`: map, properties, elements, one field, pointer-compressed) per call, in port code. The gate must FAIL it as
+ * RECURRING on both clocks (`e2e/allocation.ts --plant`). Dev and debug builds only (INV-LEVERS-001).
+ */
+export const plantFrameAllocation = (scene: Scene, href: string) => {
+  if (new URL(href).searchParams.get('leak') !== 'alloc') return;
+
+  const mesh = new Mesh(
+    new BoxGeometry(0.01, 0.01, 0.01),
+    new MeshBasicMaterial()
+  );
+  let count = 0;
+
+  mesh.frustumCulled = false;
+  /** The 16 B allocation, once per draw of the mesh. */
+  mesh.onBeforeRender = function plantedFrameAllocation() {
+    count += 1;
+    plantedSink.value = { a: count };
+  };
+  scene.add(mesh);
+};

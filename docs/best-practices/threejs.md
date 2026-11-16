@@ -70,16 +70,40 @@ nothing.
 7. **Remove listeners and observers** (`resize`, `ResizeObserver`, bus subscriptions, the animation loop) in the same
    `dispose`.
 
-**The allocation gate (T-214).** `apps/game/e2e/allocation.ts` (`--mode allocation`) takes a V8 sampling heap profile
-(`HeapProfiler.startSampling`, 512 B, freed objects included) of a steady-state dev match on the real GPU, once on the
-real clock and once on the manual clock, and fails on any allocation site whose stack holds a port-code frame
-(`apps/*/src`, `packages/*/src`, WASM glue) that is not accepted. The heap may grow with the app (owner, 2026-11-11);
-only allocation that repeats per frame or per tick in port code fails, so the MB/s and KB-per-frame figures are
-printed as report-only and never gate. To accept a site, add `{ key, reason }` to `ACCEPTED_SITES` in
-`apps/game/e2e/allocation-sites.ts` (the `key` is the printed `file function => callee file function`) with a reason
-that says why it is not per-frame (once per turn, only on a change); an engine entry point goes in
-`ENGINE_ENTRYPOINTS` with a cited line of `apps/game/node_modules/three/src/`. Mirror both under "Accepted sites" in
-the task file. Raw profiles and site lists land in `BOTZIN_ALLOCATION_DIR` (default `work/allocation`).
+**The allocation gate (T-214, rule v2 by T-333).** `apps/game/e2e/allocation.ts` (`--mode allocation`) takes a V8
+sampling heap profile (`HeapProfiler.startSampling`, 512 B, freed objects included) of a steady-state dev match on the
+real GPU, once on the real clock and once on the manual clock, and judges every allocation site whose stack holds a
+port-code frame (`apps/*/src`, `packages/*/src`, WASM glue). The heap may grow with the app (owner, 2026-11-11); only
+allocation that repeats per frame or per tick in port code fails, so MB/s and KB-per-frame are report-only and never
+gate. Rule v2 (`work/t-314-gate/proposal.md` section 5):
+
+- **Frames.** A harness marker (`__allocFrameMark`, one 8 KB array per drawn frame) gives each sample a frame index; its
+  own samples are excluded from sites and subtracted from totals. Each site line prints B/frame, samples, distinct
+  frames, frame span, sample sizes, a 10-bin timeline and the origin, not a rounded KB figure.
+- **Classes.** ONE-OFF (2 or more samples, all in one frame) is printed and never fails. SINGLE (1 sample) and RECURRING
+  (2 or more distinct frames) fail unless accepted. There is no sample-count floor; DECAYING and LATE are triage notes
+  and never change the verdict.
+- **Accepting.** `{ key, reason, maxFrames, trigger }` in `ACCEPTED_SITES` (`apps/game/e2e/allocation-sites.ts`):
+  `maxFrames` is the most distinct frames the cited trigger gives in one window (once per turn: turns plus 1; a text
+  that changes once a second: 11; a lazy init: 1); the gate fails the entry above it. `kind: 'warm-up'` is JIT warm-up
+  only: it needs a recorded diagnostic run with a settle of 120 s or more where the site is absent (its `work/` path in
+  `reason`), and fails on any sample in the window's second half. A flat rate is real allocation, never warm-up. An
+  engine entry point goes in `ENGINE_ENTRYPOINTS` with a cited three.js line. Mirror entries in the task file.
+- **Settle.** The window opens after 6 s and 3000 drawn frames since READY (V8's TurboFan invocation threshold); the
+  real-clock window must still hold a shot. A default `?match` fires none (idle turns time out: probe, `work/t-333`), so the
+  harness presses the trigger every 2 s during the real-clock window (tray key 1, mouse button 0, as the player's hands do)
+  and counts the shot events the HUD shows (`hud-last-event`: `shotFired`, `explosion`, `damaged`, `killed`, `destroyed`),
+  a witness independent of any allocation site. The window is lengthened by 10 s, up to twice, when it holds none, and is
+  `INVALID` when it still holds none.
+- **INVALID.** A `[vite]` hot update or `[hmr]` line, a changed `performance.timeOrigin` or a HUD status other than
+  `ready` at STOP ends the run `INVALID`: summary line `allocation summary: INVALID`, exit code 3, never PASS or FAIL;
+  run it again without editing files.
+- **Control.** `--plant` opens the pages with `?leak=alloc` (`src/debug/planted-leak.ts`, dev and debug builds only), a
+  16 B allocation per drawn frame in port code, which must FAIL as RECURRING on both clocks.
+- **Server.** The dev server (default) or, with `--server debug`, a built debug bundle; see the T-333 measurement
+  (`docs/research/allocation-gate-built-vs-dev.md`).
+
+Raw profiles and site lists land in `BOTZIN_ALLOCATION_DIR` (default `work/allocation`).
 
 **Checking it:** every task adding pooled or GPU objects names their cleanup path and adds a check that pool sizes and
 `renderer.info.memory` counts return to baseline after a match restart. A leak test runs N match start/stop cycles and asserts that `renderer.info.memory` returns to its
