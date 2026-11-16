@@ -365,9 +365,9 @@ Implements AGENTS.md "Jobs", "Speed". `key` prints `key: <short HEAD>-<16 hex>` 
 (diff, untracked, lockfiles, wasm, browser, adapter, work-inputs), so a changed key shows which input moved. `run` holds
 `work/runs/<key>/<suite>.lock`, then prints `USED` and the valid `<suite>.result`, or runs the command (stdout and
 stderr teed to `<suite>.log`) and prints `RAN` and the new `<suite>.result` (summary line, exact command as JSON, exit
-code, status, start and end time). `--wait` bounds the lock wait (default 1800 s; then a `LOCK TIMEOUT` line and exit 3). Its exit code is the recorded one (1 when none), 2 on a usage or I/O error. A
+code, status, start and end time). `--wait` bounds the lock wait (default 1800 s; then a `LOCK TIMEOUT` line and exit 4, never 0, 1, 2 or 3). Its exit code is the recorded one (1 when none; 3 is an INVALID run, see below), 2 on a usage or I/O error. A
 record is invalid, and the command runs again, when the key, the command or its flags differ; the run was killed
-(signal or exit 137), timed out (`--timeout`) or has no summary line; or `--timing` is set and the exit code is
+(signal or exit 137), timed out (`--timeout`) or has no summary line; it exited 3 with `INVALID` in its summary line (T-334: a run that measured nothing, such as the allocation gate's spoiled window); or `--timing` is set and the exit code is
 non-zero. The exit code decides pass or fail, never a summary line. The summary line is `--summary <text>` (last line
 containing it) or, built in: `PASS|FAIL game e2e`, the last `... summary: ...` line (Classic, MVP, restart), cargo's `test result:` line (the first `FAILED`, else the last with passed tests), bun's `N pass` line, else the last
 `PASS`/`FAIL` line. `--input` lists the `work/` inputs the suite reads

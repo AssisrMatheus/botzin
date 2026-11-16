@@ -77,7 +77,12 @@ pub enum Invalid {
     NoSummary,
     /// A wall-clock timing suite that failed: run it once more.
     TimingFail,
+    /// The run ended `INVALID` (exit 3 and an `INVALID` summary line): it is no result, so run it again.
+    InvalidRun,
 }
+
+/// The exit code of a run that ended `INVALID` (T-333: the allocation gate's spoiled window).
+pub const INVALID_RUN_EXIT: i32 = 3;
 
 impl fmt::Display for Invalid {
     /// One plain sentence for the reason.
@@ -90,6 +95,7 @@ impl fmt::Display for Invalid {
             Self::TimedOut => "run timed out",
             Self::NoSummary => "log has no PASS or FAIL summary line",
             Self::TimingFail => "wall-clock timing FAIL, run it once more",
+            Self::InvalidRun => "run ended INVALID (exit 3), run it again",
         })
     }
 }
@@ -173,6 +179,15 @@ impl Record {
         }
         if self.summary.is_none() {
             return Err(Invalid::NoSummary);
+        }
+        // An INVALID run measured nothing: exit 3 plus the word in its summary (T-334).
+        if self.exit_code == Some(INVALID_RUN_EXIT)
+            && self
+                .summary
+                .as_deref()
+                .is_some_and(|s| s.contains("INVALID"))
+        {
+            return Err(Invalid::InvalidRun);
         }
         // The exit code decides pass or fail, never a summary line.
         if (self.timing || timing_requested) && self.exit_code != Some(0) {
@@ -372,6 +387,23 @@ mod tests {
     }
 
     /// A wall-clock timing FAIL (non-zero exit) is invalid, whether the record or the caller says it is timing; an
+    /// An exit-3 run with an `INVALID` summary is never reused; exit 3 without the word, and `INVALID` with another code, are.
+    #[test]
+    fn invalid_run() {
+        let mut record = base();
+        record.exit_code = Some(3);
+        record.summary = Some("allocation summary: INVALID (real-clock: page reloaded)".into());
+        assert_eq!(
+            record.validity("abc-0123", &cmd(), false),
+            Err(Invalid::InvalidRun)
+        );
+        record.summary = Some("FAIL game e2e".into());
+        assert_eq!(record.validity("abc-0123", &cmd(), false), Ok(()));
+        record.summary = Some("allocation summary: INVALID".into());
+        record.exit_code = Some(1);
+        assert_eq!(record.validity("abc-0123", &cmd(), false), Ok(()));
+    }
+
     /// exit 0 is fine whatever the summary text says.
     #[test]
     fn timing_fail() {

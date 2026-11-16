@@ -5,12 +5,14 @@ import {
   acceptedFor,
   classOf,
   frameMarks,
+  invalidLine,
   invalidReasons,
   moduleOf,
   noteOf,
   portSites,
   type ProfileNode,
   type ProfileSample,
+  reportedChecks,
   sourcePath,
   totalBytes,
   unacceptedSites,
@@ -362,5 +364,25 @@ describe('allocation rule v2 (T-333)', () => {
     expect(invalidReasons({ ...good, status: 'loading' })[0]).toContain(
       'HUD status'
     );
+  });
+
+  test('an INVALID run prints INVALID lines and no line starting FAIL (T-334)', () => {
+    const line = invalidLine(
+      'real-clock',
+      ['page reloaded', 'no shot'],
+      'work/p.json'
+    );
+
+    expect(line.startsWith('INVALID ')).toBe(true);
+    expect(line).toContain('page reloaded; no shot');
+    expect(line.startsWith('FAIL')).toBe(false);
+
+    const failing = [
+      { detail: '{}', name: 'a valid window failed', ok: false }
+    ];
+
+    // The run ended INVALID: the valid window's FAIL check is not reported, so run.ts prints no `FAIL [dev] ...` line.
+    expect(reportedChecks(failing, true)).toEqual([]);
+    expect(reportedChecks(failing, false)).toEqual(failing);
   });
 });

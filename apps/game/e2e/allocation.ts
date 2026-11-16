@@ -37,19 +37,20 @@ import type { Browser } from './browser.ts';
 import {
   classOf,
   frameMarks,
+  invalidLine,
   invalidReasons,
   noteOf,
   portSites,
+  reportedChecks,
   type SamplingProfile,
   type Site,
   totalBytes,
   verdictOf
 } from './allocation-profile.ts';
 
-/** One check's verdict. `invalid` marks a window that is no measurement (rule v2 part B): not a PASS and not a FAIL. */
+/** One check's verdict. A spoiled window (rule v2 part B) is no check: it prints `INVALID` lines and the summary (T-334). */
 export type AllocationCheck = {
   readonly detail: string;
-  readonly invalid?: boolean;
   readonly name: string;
   readonly ok: boolean;
 };
@@ -518,8 +519,8 @@ export const allocationChecks = async (
 ) => {
   const checks: AllocationCheck[] = [];
   /** Records one check. */
-  const add = (name: string, ok: boolean, detail: string, invalid = false) => {
-    checks.push({ detail, invalid, name, ok });
+  const add = (name: string, ok: boolean, detail: string) => {
+    checks.push({ detail, name, ok });
   };
 
   await browser.run(['set', 'viewport', '960', '540']);
@@ -565,15 +566,7 @@ export const allocationChecks = async (
 
     if (invalid.length > 0) {
       invalidWindows.push(`${label}: ${invalid.join('; ')}`);
-      console.error(
-        `ALLOCATION [${label}] INVALID: ${invalid.join('; ')}; profile ${base}`
-      );
-      add(
-        `allocation: a ${label} window is valid`,
-        false,
-        JSON.stringify({ invalid, profile: base }),
-        true
-      );
+      console.error(invalidLine(label, invalid, base));
 
       break;
     }
@@ -653,5 +646,5 @@ export const allocationChecks = async (
     );
   }
 
-  return checks;
+  return reportedChecks(checks, invalidWindows.length > 0);
 };

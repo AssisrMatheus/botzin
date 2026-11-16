@@ -107,3 +107,26 @@ pub(crate) mod testutil {
         }
     }
 }
+
+/// The exit code of `run` when its own lock wait ran out (T-334). It is not 0 (pass), 1 (fail), 2 (usage or I/O error)
+/// or 3 (a run that ended `INVALID`), so a caller never mistakes "no result, the lock was busy" for another outcome.
+pub const LOCK_TIMEOUT_EXIT: u8 = 4;
+
+#[cfg(test)]
+mod exit_tests {
+    use super::{Error, LOCK_TIMEOUT_EXIT};
+    use crate::record::INVALID_RUN_EXIT;
+
+    /// The lock-timeout code differs from every other code `run` exits with.
+    #[test]
+    fn lock_timeout_exit_is_its_own() {
+        for taken in [0, 1, 2, INVALID_RUN_EXIT] {
+            assert_ne!(i32::from(LOCK_TIMEOUT_EXIT), taken);
+        }
+        let error = Error::LockTimeout {
+            path: "x.lock".into(),
+            secs: 1,
+        };
+        assert!(error.to_string().starts_with("LOCK TIMEOUT"));
+    }
+}

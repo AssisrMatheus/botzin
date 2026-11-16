@@ -377,6 +377,25 @@ mod tests {
         assert_eq!(again.rejected, Some(Invalid::Killed));
     }
 
+    /// A run that exits 3 with an `INVALID` summary is run again, never used; a plain exit-1 FAIL is still a result.
+    #[test]
+    fn invalid_run_is_run_again() {
+        let dir = Scratch::new();
+        let script = format!(
+            "echo ran >> {}/count.txt; echo allocation summary: INVALID; exit 3",
+            dir.path().display()
+        );
+        let mut req = request(&dir, "x");
+        req.command = sh(&script);
+        let first = go(&req);
+        assert_eq!(first.record.exit_code, Some(3));
+        assert!(first.rejected.is_none());
+        let again = go(&req);
+        assert!(!again.used);
+        assert_eq!(again.rejected, Some(Invalid::InvalidRun));
+        assert_eq!(runs(&dir), 2);
+    }
+
     /// A held lock makes a second caller give up with `LockTimeout` after `lock_wait`, without running.
     #[test]
     fn lock_wait_is_bounded() {

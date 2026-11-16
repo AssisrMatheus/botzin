@@ -5,11 +5,11 @@ use std::path::PathBuf;
 use std::process::ExitCode;
 use std::time::Duration;
 
-use run_record::Error;
 use run_record::gather::{gather, repo_root};
 use run_record::key::compute_key;
 use run_record::record::Record;
 use run_record::runner::{RunRequest, use_record_else_run};
+use run_record::{Error, LOCK_TIMEOUT_EXIT};
 
 /// Usage text printed for `--help` and after an argument error.
 const HELP: &str = "\
@@ -30,13 +30,13 @@ synopsis:
 - --summary  text the summary line contains (the last such line); without it the tool recognises Classic/MVP/restart
              `... summary: ...`, `PASS|FAIL game e2e`, cargo `test result:`, bun `N pass` and `PASS|FAIL ...` lines
 - --timing   the suite measures wall-clock time: a record with a non-zero exit is never reused
-- --wait     give up waiting for the suite lock after this many seconds (default 1800); exit 3 with a LOCK TIMEOUT line
+- --wait     give up waiting for the suite lock after this many seconds (default 1800); exit 4 with a LOCK TIMEOUT line
 - --timeout  kill the command after this many seconds; the record is then invalid
 
 A record is invalid, and the run is done again, when the key, the command or its flags differ; the run was killed
-(signal or exit 137), timed out or has no summary line in its log; or it is a timing suite with a non-zero exit.
+(signal or exit 137), timed out or has no summary line in its log; it ended INVALID (exit 3 and an INVALID summary line); or it is a timing suite with a non-zero exit.
 The exit code decides pass or fail, never the summary text.
-Exit: the recorded exit code (1 when none), 3 on a lock timeout, 2 on a usage or I/O error.
+Exit: the recorded exit code (1 when none; 3 is an INVALID run), 4 on a lock timeout, 2 on a usage or I/O error.
 ";
 
 /// Options shared by both subcommands.
@@ -203,7 +203,7 @@ fn execute(request: Request, out: &mut impl Write) -> Result<ExitCode, String> {
         Ok(outcome) => outcome,
         Err(error @ Error::LockTimeout { .. }) => {
             writeln!(out, "{error}").map_err(|e| e.to_string())?;
-            return Ok(ExitCode::from(3));
+            return Ok(ExitCode::from(LOCK_TIMEOUT_EXIT));
         }
         Err(error) => return Err(error.to_string()),
     };

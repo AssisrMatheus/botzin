@@ -569,3 +569,22 @@ export const invalidReasons = (state: WindowState) => {
 
   return reasons;
 };
+
+/**
+ * The line printed for a spoiled window (T-334). It starts with `INVALID`, never `FAIL`, so a `^FAIL` monitor does not
+ * fire on a run that is no measurement.
+ */
+export const invalidLine = (
+  label: string,
+  reasons: readonly string[],
+  profile: string
+) => `INVALID [${label}] ${reasons.join('; ')}; profile ${profile}`;
+
+/**
+ * The checks the run reports (T-334). A run with a spoiled window is INVALID as a whole: it reports no check, so the
+ * valid window's verdict never prints as a `FAIL` line beside the `INVALID` summary.
+ */
+export const reportedChecks = <T>(
+  checks: readonly T[],
+  invalid: boolean
+): T[] => (invalid ? [] : [...checks]);
