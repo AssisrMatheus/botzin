@@ -29,6 +29,8 @@ It is additive, not a multiplicative lighting factor (T-287 attempt 2's "x2.2" r
 
 ## Questions
 
+- **2026-11-16 (T-289 attempt 3):** no reopen needed. The original's local flare does draw at `bda-spawn`: `TestLOS` (`bin:0x5007d0`, `al`) read 1 and the fade `+0x26c` read 1.0 (`work/t-289/proton/run/sun.json`), so `5d0a2d2` stays; the wall term is the local flare as this task found. What remains is the flare clock (T-259) and scoring at 800 wide.
+
 ## Attempt log
 
 ### Attempt 1 (2026-11-12, Sonnet) - wall cells pass; the term is the local sun flare (T-289's code), no interior change

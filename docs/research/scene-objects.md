@@ -288,3 +288,7 @@ from the debug seam `match.sceneObjects()`): the T-087 camera (`port-t087-19s.pn
 (`port-t028-pose1-<0..36 step 6>s.png`, 1024 x 768) and a camera facing the sun (`port-sun-view-19.2s.png`, `-30s.png`; Torque position
 (33.65, -313.23, 88.45) aimed at (-50.9, -360.0, 114.3), vertical fov 55). Scratch script: `work/t-110/capture.ts`. The sun-facing frame shows
 the corona over the sky, the blimp with its pale exhaust streaks, a panel and a skull claw.
+
+## fxSunLight local flare and clock at deadcolony `bda-spawn` (T-289 attempt 3, 2026-11-16)
+
+Read from the running original (`work/t-289/proton/run/sun.json`): the local flare's `TestLOS` (`bin:0x5001a0`, result at `bin:0x5007d0`) is 1 and its fade (`+0x26c`) is 1.0 at `bda-spawn` and `bdd-flare`; `FlareTP` 1, `FadeTime` 1.0, size 2. Both flares draw at full strength there. Flare clock at `bda-spawn` (sim 102.86 s of that launch): colour elapsed `+0x368` 8.37 s, brightness elapsed `+0x36c` 18.37 s (colour and brightness clocks start together, 10 s apart after one colour wrap), colour `.285 .252 .215`, brightness `.811`. Object fields used: `+0x264` frame dt, `+0x268` last render ms, `+0x270` sun position, `+0x344..0x34c` colour, `+0x354` brightness, `+0x358` rotation, `+0x35c` size, `+0x368..0x37c` elapsed times. Provenance: `work/t-289/provenance.md`.
