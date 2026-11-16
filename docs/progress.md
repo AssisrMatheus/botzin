@@ -18,9 +18,9 @@ _Last updated: 2026-11-16_
 
 | State   | Count |
 | ------- | ----- |
-| Open    | 68    |
-| Blocked | 1     |
-| Done    | 262   |
+| Open    | 66    |
+| Blocked | 4     |
+| Done    | 265   |
 
 ## Queued
 
@@ -132,14 +132,24 @@ _Last updated: 2026-11-16_
 - Post-MVP: T-214 (per-frame and per-tick allocation in the port's code; owner, 2026-11-11: heap may grow with the app, but nothing allocates per frame).
 - 2026-11-16 (allocation session): JOB = T-214 (profile, list, per-site gate), then T-314 children per module, then T-078 oracle re-scope. Baseline: 16.7 MB/s over 2409 frames, 6.27 MB/s over 601 frames (bound 2.2). T-214 oracle updated (retired locks, real GPU); attempt 1 dispatched.
 - 2026-11-16: T-214 done (`c2183ea`, validator PASS after 4 checks): per-site allocation gate (`--mode allocation`, CDP sampling heap profile, real and manual clock); MB/s report-only. Real GPU: 16.7-16.9 MB/s over 2406 frames, 311 unaccepted port sites (real clock), 78 (manual, 2183 frames); 47 KB/frame three.js's own render, engine-attributed. Record `work/runs/c390e5e-890fc321cfacb9d2/t214-allocation.result`. T-314 split into T-327 to T-331 (one module each); T-327, T-328, T-330 dispatched.
+- 2026-11-16: gate ruling (re-architect, `work/t-314-gate/proposal.md`): ~80% of "0 KB/frame" sites recur (per-frame or per-tick, hidden by rounding); flat boxed-double residue is real allocation. Owner approved a frame-counted settle (6 s and 3000 frames) and a `warm-up` acceptance kind with both checks; asked about a built server (T-333 measures). Filed T-332 (e2e server hot-updated despite `watch: null`: Vite's mergeConfig drops null) and T-333 (gate v2). T-327 to T-331 wait for v2.
+- 2026-11-16: T-332 done (`0b22109`, validator PASS): the e2e server ignores every path (`watch: { ignored: ['**'] }`; Vite's mergeConfig drops `watch: null`); `e2e/hot-reload.ts` check; Classic row 9 passes beside a byte-identical touch loop (`work/runs/3de24ab-a1150198cb8a97d0/`). Workers may now edit `apps/game` while browser checks run.
+- 2026-11-16: Classic row 1 FAIL (218/235 LSB) on the shared tree: the "Player (1)" nameplate and health bar are missing (`work/t-314-gate/row1-tick0-diff.png`); sent to T-327 (nameplate skip-when-unchanged suspected). Frames must not move.
+- 2026-11-16: T-333 done (`8dc4245`, validator PASS): allocation gate v2 (ONE-OFF/SINGLE/RECURRING, `maxFrames`, frame-counted settle, fire every 2 s with a HUD shot witness, INVALID exit 3, warm-up kind, `--plant` control). Owner's built-server question: a build loads no match and names no port file (`research/allocation-gate-built-vs-dev.md`); the dev server stays. Row 1 FAIL earlier was T-327's bisect edit, not a real regression (rows 1-4, 8 pass, `work/runs/8dc4245-955fee1122cd5149/`). Filed T-334 (run-record and INVALID runs).
+- 2026-11-16: T-334 done (`f87d1c8`, validator PASS): run-record re-runs an INVALID (exit 3) record; its lock timeout exits 4; an INVALID allocation window prints no FAIL line.
+- 2026-11-16: T-327 blocked at 3/3 (real-clock nameplate 335 and radar 140 B/frame that node and headless Chrome don't show) -> re-architect (deopt trace). T-331 attempt 2: ruling that INV-DATA-001 does not require per-tick state replacement; bus and frame-reader redesigned in attempt 3; tick-input msgpackr encoding filed as T-335 (re-architect design first).
+- 2026-11-16: handoff on the owner's word (no new task or agent): `handoff/2026-11-16-allocation-t214-t314.md`. T-327, T-330, T-331 blocked at 3/3 with one re-architect; T-329 worker still running; T-335 designed (ADR 0029), not implemented. Children's code uncommitted and unvalidated.
 
 ## Running
 
-| Task  | Agent                          | Since      | Scope                                                                                      | Writes               |
-| ----- | ------------------------------ | ---------- | ------------------------------------------------------------------------------------------ | -------------------- |
-| T-327 | re-analyst (Sonnet), attempt 1 | 2026-11-16 | 3D HUD overlays: wind arrow, radar, nameplates                                             | see task write paths |
-| T-328 | re-analyst (Sonnet), attempt 1 | 2026-11-16 | Effects, particles, smoke trail                                                            | see task write paths |
-| T-330 | re-analyst (Sonnet), attempt 1 | 2026-11-16 | Renderer core, shadows, lighting, sky, water, terrain (holds match-engine.ts, pipeline.ts) | see task write paths |
+| Task  | Agent                                                  | Since      | Scope                                                                                                                            | Writes                                       |
+| ----- | ------------------------------------------------------ | ---------- | -------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------- |
+| T-327 | re-architect (Opus), blocked at 3/3                    | 2026-11-16 | Nameplate/radar real-clock residue (330 and 140 B/frame) that node and headless Chrome don't show; deopt trace in the real match | T-327 paths, `e2e/browser.ts` V8-flag option |
+| T-330 | re-architect (Opus, with T-327), blocked at 3/3        | 2026-11-16 | Per-object callbacks (fog origin, dynamic-shape light, shadow prepare) flat residue; hypot exactness                             | T-330 paths                                  |
+| T-331 | re-architect (Opus, with T-327, T-330), blocked at 3/3 | 2026-11-16 | Bus/frame-reader redesign done; residue: match-engine toMatchHud spread, engine closure doubles, frame-reader/match-audio boxing | T-331 paths except match/ input path (T-335) |
+| T-335 | open, implementation not started (stopped for handoff) | 2026-11-16 | ADR 0029 (Proposed)                                                                                                              | task Notes                                   |
+| T-328 | waiting (attempt 2 done, 1 left)                       | 2026-11-16 | Effects: debris cluster left; after T-331's footsteps                                                                            | task write paths                             |
+| T-329 | waiting (attempt 2)                                    | 2026-11-16 | Needs a valid v2 run; sites in match-engine (T-330) and smoke-trail (done by T-328)                                              | task write paths                             |
 
 ## Milestones
 

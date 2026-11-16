@@ -43,3 +43,22 @@ oracle: T-214's gate shows no unaccepted site in its files on both clocks, 2 run
 MVP and restart pass. Accepted sites are proposed in each child file and moved into
 `apps/game/e2e/allocation-sites.ts` by the orchestrator after validation (one writer for that file). T-314 itself
 closes on the allocation check passing 3 real-GPU runs on one key, bound unchanged.
+
+### 2026-11-16 orchestrator: gate rule v2 (T-333), owner decisions
+
+The re-architect's ruling (`work/t-314-gate/proposal.md`): about 80% of the sites that printed "0 KB/frame" recur
+across the window (all of them on the manual clock), so they are per-frame or per-tick allocation, not one-offs; the
+flat "tier-up boxing" residue is allocation by optimised code and is removed, not accepted. Rule v2: a per-frame
+marker gives every sample a frame; ONE-OFF (all samples in one frame) never fails, SINGLE and RECURRING fail unless
+accepted; accepted sites carry `maxFrames` and a cited trigger; a reload or hot update makes a run INVALID. Owner
+(2026-11-16): settle counted in frames (6 s and 3000 drawn frames) approved; a `warm-up` acceptance kind approved with
+both checks; asked whether to run the gate on a built server (T-333 measures it). T-333 implements v2; the children
+T-327 to T-331 resume under it, their oracles then read "no unaccepted SINGLE or RECURRING site of these files".
+
+### 2026-11-16 orchestrator: lever check to settle at batch validation
+
+T-333's validator ran `--mode levers` on the shared tree (`work/runs/0b22109-6b4538b0b51004f5/t333-val-levers.log`):
+"list() and toJSON() read every lever, with source" FAILs in dev and debug (it expects the 4 test levers, the page
+lists 64 game levers). No earlier `levers` run record exists, so whether HEAD passes is unknown. The batch validator
+of T-327 to T-331 runs `--mode levers` on HEAD (git export under work/) and on the tree, and attributes a difference
+to the child that registered levers at that page (INV-LEVERS-001).
