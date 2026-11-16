@@ -114,11 +114,17 @@ _Last updated: 2026-11-14_
 - 2026-11-14: T-274 done (validator PASS, real GPU). T-303 attempt 1 FAIL (`drawAlways` steadies a counter; warm at boot instead). T-282 boxes 1, 2, 4 PASS; box 3 waits on T-303. Handoff: `handoff/2026-11-14-t223-reconcile-captures.md`.
 - 2026-11-14: Modern rendering revision (re-architect, docs only): the map never changes (T-143) and lighting rebakes per change event, not per match (owner). ADR 0027 (`three-mesh-bvh` bake-time tracing) and ADR 0028 (event-driven rebakes; supersedes ADR 0025 in part), both Proposed; new spec `modern-rendering/lighting-rebakes.md`; GI rewritten. Filed T-317 (ADR review) to T-321.
 - 2026-11-16: owner review answers committed (`3b48e6d`). T-280 done (owner approved; settled frame 0 failing cells below y 450); its `bridges-lava` settle goes to T-299.
+- 2026-11-16: T-299 oracle widened to world_3 `ship-bubbles` and the world_4 `bridges-lava` settle (owner review). Dispatched T-284 (wiring), T-289 (Proton read, 3/3), T-299 (bot pose).
+- 2026-11-16: real-GPU captures blocked: the PC had no monitor connected (all DRM connectors `disconnected`), so headed Chrome on Wayland never painted and agent-browser failed with os error 11 (not contention; headless worked). Owner chose the SwiftShader fallback for this session's T-284, T-289 and T-299 captures; adapter recorded in each run record. T-289's Proton read done: the original's local flare draws at `bda-spawn` (TestLOS 1, fade 1.0), `5d0a2d2` kept, clock values filed in T-259.
 - Post-MVP: T-214 (per-frame and per-tick allocation in the port's code; owner, 2026-11-11: heap may grow with the app, but nothing allocates per frame).
 
 ## Running
 
-None.
+| Task  | Agent                               | Since      | Scope                                                                                                              | Writes                                                                                            |
+| ----- | ----------------------------------- | ---------- | ------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------- |
+| T-284 | re-analyst (Sonnet), attempt 2      | 2026-11-16 | Wire the whale/Actor light rule; score world_3 whale cells; moved frames, no re-bless                              | `shape-light.ts`, `match-scene-objects.ts`, `match-engine.ts`, `scene-lighting.ts`, `work/t-284/` |
+| T-289 | waiting on T-299 (`map-capture.ts`) | 2026-11-16 | New oracle: posed flare clock, 0 failing vs the Proton frame; `flare.rs` ghost colour fix uncommitted, unvalidated | `packages/movie/src/flare.rs` (uncommitted)                                                       |
+| T-299 | re-analyst (Sonnet), attempt 1      | 2026-11-16 | Bot pose in captures (`bda-spawn`, `ship-bubbles`, oracle widened); `bridges-lava` settle                          | `apps/game/e2e/map-capture.ts` and helpers, `work/t-299/`                                         |
 
 ## Milestones
 
