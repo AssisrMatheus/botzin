@@ -70,7 +70,9 @@ From stock `Shadow` (`shadow.cc`) and confirmed call by call in `work/t-211/orig
 The dark shape under the bot in `snow-real` and the pink one in `snow-pink` are the bot's footprint decal (`research/footprints.md`),
 not its shadow.
 
-No interior of the port's maps (`world_1`, `iceland`) has an `InteriorInstance`, so the port draws terrain receivers only.
+`world_1` and `iceland` have no `InteriorInstance`; deadcolony (8) and metalworld_2 do, so since T-324 the port draws the shadow on
+terrain and on lightmapped interiors ("Interior receivers" below). An interior without a lightmap atlas takes no shadow; whether any
+map has one is a `HYPOTHESIS`.
 
 ## Port
 
@@ -85,7 +87,7 @@ bitmap, not a shadow map, so it does not conflict with the seam; `lighting.shado
 Deviations, each inside the 95% look rule: the receiver multiplies per fragment instead of drawing clipped polygons, so the nearest-surface
 partition is replaced by the plane test alone (equal on a heightfield except where a ray crosses the ground twice while facing the light);
 the bitmap is rendered from the visible detail level, not level 2; redraws follow the stock expiry on the render clock; the `shadowNode` offset
-reads the pelvis bone's local translation (`HYPOTHESIS`: the pelvis' parent adds no translation); interiors are not receivers.
+reads the pelvis bone's local translation (`HYPOTHESIS`: the pelvis' parent adds no translation); interiors take the same receiver since T-324 (lightmapped materials only).
 
 Two orientation facts cost a debugging round and are worth keeping: a three.js render target's first memory row is the top of the image,
 so the receiver reads the bitmap at `v = 0.5 - 0.5 z / r` (the original's rows grow with `z`); and the receiver is a TSL term of the terrain's lightmap
@@ -111,3 +113,10 @@ Before this task T-215's unmasked frames failed cells 149 to 152 on the spots (p
 bytes of `apitrace dump --blobs`; `work/t-216/scores-origbitmap/`) every shadow-zone cell passes on all three frames except 151 of `snow-real` (+18.5, the
 footprint). The three cells above come from the bot's silhouette: the port poses the bot in its idle thread while the original's frame holds
 another (legs apart, one arm out), so the bitmaps differ (`work/t-216/tiles-snow-pink.png`). That is T-215's "animation threads of the record are not loaded".
+
+## Interior receivers (T-324)
+
+Deadcolony's `bda-spawn` puts the bot on `bda.dif`; the original darkens that interior floor (port brighter by 8 to 10 luma under the
+feet, `work/t-324/before/diff.png`), the port does not, because the receiver node is applied to the terrain material only. Stock
+`smShadowMask` holds `InteriorObjectType` (`shadow.cc:17`). Fixed in T-324: `receiver` is multiplied into the lightmapped interior material before the haze; the bda-spawn band is +2.57 luma from the original (was +6.05). The
+cell rule passes unmasked (bound 13) in spite of the gap, so a visual check on the `diff.png` is needed.

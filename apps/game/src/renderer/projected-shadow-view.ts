@@ -17,8 +17,8 @@
 // Differences, all kept to what the 95% look comparison tolerates: the stock polygons are depth-partitioned so a ray's
 // second light-facing surface is dropped (the heightfield's first one is the only one the port draws on); the bitmap is
 // rendered at the shape's visible detail level, not the stock level 2; it is redrawn on the stock expiry (25 or 100 ms) but
-// from the render clock. Interior receivers (`smShadowMask` also holds `InteriorObjectType`) are not ported: no map of the
-// port has an interior. Presentation only (INV-STRUCTURE-005); it never feeds the simulation.
+// from the render clock. Interior receivers (`smShadowMask` also holds `InteriorObjectType`) take the same `receiver` node in
+// the lightmapped interior material (`interior-materials.ts`, T-324). Presentation only (INV-STRUCTURE-005); it never feeds the simulation.
 import {
   cross,
   dFdx,

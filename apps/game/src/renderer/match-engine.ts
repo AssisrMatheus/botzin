@@ -582,7 +582,8 @@ export const createMatchEngine = async ({
     setup.mapId,
     ktx,
     lighting,
-    { model: fogModel, terrain: terrainHeightRange(terrainData.heights) }
+    { model: fogModel, terrain: terrainHeightRange(terrainData.heights) },
+    projectedShadows.receiver
   ).catch((error: unknown) =>
     error instanceof Error ? error : new MatchStartError(String(error))
   );

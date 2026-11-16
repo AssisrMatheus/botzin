@@ -91,6 +91,12 @@ class LightmappedMaterial extends MeshBasicNodeMaterial {
   /** The instance's lightmap atlas (`TEXCOORD_1` of the converted model addresses it). */
   readonly lightmap: Texture;
 
+  /**
+   * The projected shadows' multiplier (`projected-shadow-view.ts` `receiver`), applied to the lit colour before the haze:
+   * `Shadow::smShadowMask` holds `InteriorObjectType` (stock `shadow.cc:17`), T-324.
+   */
+  shadow: Node<'vec3'> | undefined;
+
   /** Binds the atlas. */
   constructor(lightmap: Texture) {
     super();
@@ -104,7 +110,7 @@ class LightmappedMaterial extends MeshBasicNodeMaterial {
    * material, which this graph samples directly.
    */
   override customProgramCacheKey() {
-    return `interior-lightmap-${String(this.lightmap.id)}-${String(this.base?.id)}`;
+    return `interior-lightmap-${String(this.lightmap.id)}-${String(this.base?.id)}-${this.shadow === undefined ? 'plain' : 'shadow'}`;
   }
 
   /** Computes the outgoing colour; three.js still applies alpha, clipping and fog around it. */
@@ -121,7 +127,8 @@ class LightmappedMaterial extends MeshBasicNodeMaterial {
       .mul(SHAPE_TEXENV_RGB_SCALE)
       .clamp(0, 1);
     // Dev only (`?interiorhazeonly`, T-287): black lit colour, so a pixel is the fog colour times the haze.
-    const lit = HAZE_ONLY ? (vec3(0) as Node<'vec3'>) : litColour;
+    const shaded = this.shadow ? litColour.mul(this.shadow) : litColour;
+    const lit = HAZE_ONLY ? (vec3(0) as Node<'vec3'>) : shaded;
     // `GL_FOG` blends the encoded colour with the fog colour by the interpolated per-vertex haze (`interior-fog.ts`).
     const fogged = this.fogging
       ? mix(lit, vec3(this.fogging.model.colorEncodedNode), this.fogging.haze())
@@ -204,7 +211,8 @@ export const convertLightmappedMaterials = (
       readonly heightOffset: number;
       readonly heightRange: number;
     };
-  }
+  },
+  shadow?: Node<'vec3'>
 ) => {
   const interiorFog = fogging
     ? createInteriorFog(fogging.model, root, interiorBox(root), fogging.terrain)
@@ -221,6 +229,7 @@ export const convertLightmappedMaterials = (
     if (node === undefined) {
       node = Object.assign(new LightmappedMaterial(lightmap), material);
       node.colorNode = materialColor;
+      node.shadow = shadow;
 
       if (fog && interiorFog) {
         node.fogging = fog;

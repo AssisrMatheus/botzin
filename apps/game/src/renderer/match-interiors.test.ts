@@ -1,12 +1,14 @@
 // T-264: interiors are placed as a `TSStatic` is placed, read from the content's `interiors` list, drawn from shared models, and
 // a restart frees what the draw owns.
 import { describe, expect, test } from 'bun:test';
+import { vec3 } from 'three/tsl';
 import {
   BoxGeometry,
   DataTexture,
   Mesh,
   MeshBasicMaterial,
   MeshStandardMaterial,
+  type Node,
   Object3D,
   Quaternion,
   Vector3
@@ -152,6 +154,32 @@ describe('createMatchInteriors', () => {
     drawn.dispose();
     expect(freed).toBe(1);
     expect(materialsFreed).toBe(1);
+  });
+});
+
+describe('interior shadow receiver (T-324)', () => {
+  test('a lightmapped interior takes the projected shadows receiver; stock smShadowMask holds InteriorObjectType', () => {
+    const shared = new Object3D();
+
+    shared.add(new Mesh(new BoxGeometry(1, 1, 1), new MeshStandardMaterial()));
+    const receiver = vec3(0.5, 0.5, 0.5) as Node<'vec3'>;
+    const atlas = new DataTexture(new Uint8Array([51, 64, 51, 255]), 1, 1);
+    const drawn = createMatchInteriors(
+      [entry],
+      new Map([[entry.interior, shared]]),
+      { atlases: [atlas], lighting: {} as SceneLighting, shadow: receiver }
+    );
+
+    if (drawn instanceof Error) throw drawn;
+    const meshes: Mesh[] = [];
+
+    drawn.group.traverse((node) => {
+      if (node instanceof Mesh) meshes.push(node as Mesh);
+    });
+    expect((meshes[0]?.material as unknown as { shadow: unknown }).shadow).toBe(
+      receiver
+    );
+    drawn.dispose();
   });
 });
 

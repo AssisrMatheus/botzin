@@ -15,6 +15,7 @@ import {
   Group,
   type Material,
   Mesh,
+  type Node,
   type Object3D,
   Quaternion,
   type Texture,
@@ -161,6 +162,8 @@ export const createMatchInteriors = (
     readonly colors?: readonly (Uint8Array | undefined)[];
     readonly fog?: InteriorFogInputs;
     readonly lighting: SceneLighting;
+    /** The projected shadows' receiver node, multiplied into each lightmapped interior's lit colour (T-324). */
+    readonly shadow?: Node<'vec3'>;
   }
 ) => {
   const group = new Group();
@@ -203,7 +206,7 @@ export const createMatchInteriors = (
 
     if (light && atlas) {
       instanceMaterials.push(
-        ...convertLightmappedMaterials(clone, atlas, light.fog)
+        ...convertLightmappedMaterials(clone, atlas, light.fog, light.shadow)
       );
     } else if (light) {
       instanceMaterials.push(...convertNodeMaterials(clone, light.lighting));
@@ -266,7 +269,8 @@ export const loadMatchInteriors = async (
   mapId: string,
   ktx: KTX2Loader,
   lighting: SceneLighting,
-  fog?: InteriorFogInputs
+  fog?: InteriorFogInputs,
+  shadow?: Node<'vec3'>
 ) => {
   const entries = readInteriorEntries(content, mapId);
 
@@ -313,6 +317,7 @@ export const loadMatchInteriors = async (
     atlases,
     colors,
     fog,
-    lighting
+    lighting,
+    ...(shadow === undefined ? {} : { shadow })
   });
 };
