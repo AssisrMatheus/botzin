@@ -16,6 +16,7 @@ import { fileURLToPath } from 'node:url';
 import type { Browser } from './browser.ts';
 
 import { createBrowser } from './browser.ts';
+import { devCache } from './dev-cache.ts';
 import { enterHarness, trackProcess } from './harness-lifecycle.ts';
 
 const APP = fileURLToPath(new URL('../', import.meta.url));
@@ -66,6 +67,8 @@ const freePort = () => {
 /** Starts `astro dev` on a free port and waits until it answers. */
 const startServer = async () => {
   const port = freePort();
+  // T-332: the e2e config (watcher off, toolbar off) and a Vite cache of this server's own, as run.ts.
+  const cache = devCache(port);
   const child = trackProcess(
     Bun.spawn(
       [
@@ -76,11 +79,13 @@ const startServer = async () => {
         '127.0.0.1',
         '--ignore-lock',
         '--port',
-        String(port)
+        String(port),
+        '--config',
+        'e2e/astro.e2e.config.mjs'
       ],
       {
         cwd: APP,
-        env: { ...process.env, ASTRO_TELEMETRY_DISABLED: '1' },
+        env: { ...process.env, ...cache.env, ASTRO_TELEMETRY_DISABLED: '1' },
         stderr: 'pipe',
         stdout: 'pipe'
       }
@@ -96,6 +101,7 @@ const startServer = async () => {
           /** Stops the server process. */
           stop: () => {
             child.kill();
+            cache.remove();
           },
           url
         };
@@ -108,6 +114,7 @@ const startServer = async () => {
   }
 
   child.kill();
+  cache.remove();
   throw new Error(`astro dev did not answer on ${url}`);
 };
 

@@ -42,7 +42,10 @@ const server = trackProcess(
       '127.0.0.1',
       '--port',
       String(port),
-      '--ignore-lock'
+      '--ignore-lock',
+      // T-332: the e2e config, so a file another worker saves cannot hot-update the timed page.
+      '--config',
+      'e2e/astro.e2e.config.mjs'
     ],
     {
       env: process.env,

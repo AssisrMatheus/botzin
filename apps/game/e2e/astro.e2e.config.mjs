@@ -17,6 +17,11 @@ export default {
   vite: {
     ...app.vite,
     ...(cacheDir === undefined || cacheDir === '' ? {} : { cacheDir }),
-    server: { ...app.vite?.server, watch: null }
+    // T-332: `watch: null` is dropped, not applied: Astro's own `server.watch` (`{ ignored: undefined }`, `astro/dist/core/create-vite.js`
+    // "server") is merged with the user's `vite.server` by Vite's `mergeConfig`, whose `mergeConfigRecursively` does
+    // `if (value == null) continue` on every override (`vite/dist/node/chunks/node.js`), so the watcher stayed on and
+    // hot-updated pages. An ignore-everything watcher (chokidar `ignored`, the same option Astro sets to `['**']` for a
+    // build) is a real value, and merges over Astro's `undefined`.
+    server: { ...app.vite?.server, watch: { ignored: ['**'] } }
   }
 };

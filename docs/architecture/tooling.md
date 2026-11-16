@@ -59,6 +59,14 @@ How the harness is fast (and what stays slow on purpose):
   loaded host waits longer and a fast one does not. Sleeps that are the check (timeline recording, real-time loops, relay
   waits) stay.
 - The production and debug builds take about a second each, so they are not cached.
+- **The e2e server never hot-updates a page (T-332).** Every harness starts its server with `--config
+e2e/astro.e2e.config.mjs` (`run.ts`, `classic.ts`, `waiting-camera.ts`, `map-capture.ts`, `presets.ts`, `readback.ts`,
+  `perf.ts`); the app's own dev server keeps hot updates. The config sets `server.watch: { ignored: ['**'] }`, not `watch:
+null`: Vite's `mergeConfig` skips a `null` override (`if (value == null) continue`), so Astro's own `server.watch`
+  stayed and a file another worker saved hot-updated the page mid-check. `bun run e2e/hot-reload.ts` is the check: it
+  rewrites two HUD files, a renderer file and an effects file with their current bytes (Node `fs`, no POSIX tool) beside
+  an open match, and fails on a `[vite]` update line, a lost `window` marker or a missing `window.botzin`
+  (`--config PATH` runs it against another config).
 - The completion line and cargo: Turbo caches `lint`, `typecheck` and `test` per workspace (a second run with no change
   is cache hits); `cargo` shares one `target/`; for one crate use `cargo test -p botzin-sim <name-filter>` (host only,
   no WebAssembly pass) instead of `pnpm test`. See the times in `docs/tasks/` T-162.
