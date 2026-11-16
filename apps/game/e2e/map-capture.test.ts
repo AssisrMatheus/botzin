@@ -116,6 +116,7 @@ describe('the record reader', () => {
     expect(shots).toEqual([
       {
         bot: [15.9965, -252.005, 290.259],
+        frameAgeMs: 139355 - (118933 - 3000),
         matrix,
         name: 'a',
         sim: 118933,
@@ -129,6 +130,59 @@ describe('the record reader', () => {
         yaw: 1.5708
       }
     ]);
+  });
+
+  test('keeps the z the script placed the bot at (the spot z, 149.9 for deadcolony bda-spawn) and none for a null one', () => {
+    const [placed, none] = readShots(
+      JSON.stringify([
+        {
+          ...card('p', 'T229REC p sim=1 tr=1 2 3 0 0 1 1.5', matrix),
+          spot: [1, 2, 1.5, 149.9]
+        },
+        {
+          ...card('n', 'T229REC n sim=1 tr=1 2 3 0 0 1 1.5', matrix),
+          spot: [1, 2, 1.5, null]
+        }
+      ])
+    );
+
+    expect(placed?.spotZ).toBe(149.9);
+    expect(none?.spotZ).toBeUndefined();
+  });
+
+  test('the frame age is the next placement minus this one (deadcolony bda-spawn 5502 ms, world_3 ship-bubbles 8255 ms)', () => {
+    const [bda, bdb] = readShots(
+      JSON.stringify([
+        card(
+          'bda-spawn',
+          'T229REC bda-spawn sim=105676 tr=26.1528 -251.127 142.185 0 0 1 1.5',
+          matrix
+        ),
+        card(
+          'bdb-lightning',
+          'T229REC bdb-lightning sim=111178 tr=-40.3103 -121.527 138.7 0 0 -1 0.94',
+          matrix
+        )
+      ])
+    );
+    const [ship] = readShots(
+      JSON.stringify([
+        card(
+          'ship-bubbles',
+          'T229REC ship-bubbles sim=129816 tr=-148.672 505.702 129.076 0 0 1 1.1',
+          matrix
+        ),
+        card(
+          'ruin-high',
+          'T229PLACE ruin-high sim=135071 tr=-314.474 346.368 136.76 1 0 0 0',
+          undefined
+        )
+      ])
+    );
+
+    expect(bda?.frameAgeMs).toBe(5502);
+    expect(bdb?.frameAgeMs).toBeUndefined();
+    expect(ship?.frameAgeMs).toBe(8255);
   });
 
   test('skips a record with no matrix or no line (world_3 ruins-far)', () => {

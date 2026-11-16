@@ -94,3 +94,9 @@ Port rendered at 800x600 from the T-229 record and bilinear-scaled to 1024x768 (
 `map-capture.ts run swamp` on the RTX 3070 (`nvidia/ampere`), launched with the sRGB output switches, no embedded profile; failing cells per
 shot, T-306's real-GPU number in brackets: shore-tomb 10 (was 16), smoke-water 98 (99), east-island 10 (12), under-fog 0 (41). Record `work/runs/707daf5-ae040e8a5a56e307/t311-swamp.result` (frames `work/t-311/maps/swamp/`). Failing cells are the map's own
 gaps, not oracle failures.
+
+### 2026-11-16 orchestrator: capture timing changed under this map (T-299)
+
+`apps/game/e2e/map-capture.ts` now takes every shot at the original frame's age from the record (T-299, validated).
+`smoke-water`'s `settleMs` 3000 (T-235 attempt 1) was tuned at the old 3000 ms timing and now adds to the shot's age:
+re-score `smoke-water`, then cite the settle from the record or drop it.
