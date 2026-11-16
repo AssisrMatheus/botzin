@@ -26,3 +26,9 @@ these label checks FAIL on the real GPU and pass on SwiftShader. Find which is w
 ## Questions
 
 ## Attempt log
+
+### 2026-11-16 orchestrator: still failing on the real GPU
+
+Default e2e alone on a clean GPU (`work/runs/442e9f8-761a622d4ea2f490/e2e-real-clean.result`, `nvidia/ampere`): "label
+follows the object at DPR 1/2", "HUD Labels button reaches the renderer" and "terrain frame still shows label" fail in
+debug and dev (label heights 0).

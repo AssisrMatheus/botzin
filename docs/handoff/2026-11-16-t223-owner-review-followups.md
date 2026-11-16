@@ -12,11 +12,14 @@ SwiftShader fallback for the rest of the session, so every frame, score and suit
   the frames (T-301 Attempt log, crops `work/orch-2026-11-16/sheets/rt-zoom.png`). The port's bars are about twice as
   bright and neutral grey with sun-lit faces; the original's are dark and warm. `HYPOTHESIS`: static shapes take the
   same downward-ray shape light T-284 ported for Actors. Waiting for the owner's go to dispatch.
-- **Real-GPU reruns owed** when a monitor is attached: T-289 `bda-spawn`, T-323's whale cells, and one closing-suite
-  batch on the real GPU (goldens are per adapter).
-- **Stop-gate noise while headless:** `apps/game/src/renderer/loaded-world.test.ts` opens a headed real-GPU browser,
-  so the Stop hook fails it on every agent stop while no monitor is attached (it passes with
-  `BOTZIN_ADAPTER=swiftshader`). Hooks unchanged; the owner decides.
+- **Real-GPU reruns done** after the owner attached an HDMI monitor to the RTX 3070 (2560x1440 @ 59.95 Hz):
+  `loaded-world.test.ts` pass; Classic 10/10; presets, waiting camera, restart pass; planted control FAIL as required;
+  MVP twice 7/7 on key `442e9f8-fe639ed85a44362f`; deadcolony `bda-spawn` 0 failing (T-289 confirmed), `rocks-terrain`
+  23 (T-301); world_3 7 / 5 / 0 (T-323, T-285). Default e2e fails only the known real-GPU tasks: labels (T-313) and
+  allocation 6.27 MB/s (T-314). An earlier e2e run hit `VK_ERROR_OUT_OF_DEVICE_MEMORY`: three leftover diagnostic
+  browser sessions of the orchestrator held 5.6 GB of VRAM; stopped, then the clean run above.
+- **If the monitor goes again,** headed agent-browser fails with os error 11 and the Stop hook's
+  `loaded-world.test.ts` fails with it (passes with `BOTZIN_ADAPTER=swiftshader`).
 
 ## What landed
 

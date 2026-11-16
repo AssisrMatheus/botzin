@@ -236,3 +236,8 @@ the WASM rebuild and the record. Attempts reset to 0/3 under the new oracle.
 
 Validator PASS on the 2026-11-16 oracle (SwiftShader, owner decision: no monitor). Owed: one real-GPU rerun of
 `bda-spawn` when a monitor is attached (listed in the handoff). `bda-spawn` goes to the owner's second review pass.
+
+### 2026-11-16 orchestrator: real-GPU rerun (monitor attached)
+
+`bda-spawn` scores 0 of 186 failing on the real GPU (`nvidia/ampere`, HDMI monitor at 2560x1440), record
+`work/runs/442e9f8-*/map-deadcolony-real.result`; `bdb-lightning` and `bdd-flare` 0, `rocks-terrain` 23 (T-301).

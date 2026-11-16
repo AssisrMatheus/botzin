@@ -41,3 +41,10 @@ The whale lighting wiring (T-284) is in; the whale cells left are found and fixe
 - **2026-11-16 owner (second owner review 2026-11-16 (`work/review-2026-11-16-second/review-result.json`, SwiftShader frames)):** "Whale looks right" (choice: whale looks right). The listed cells still fail by score on SwiftShader; re-score on the real GPU when a monitor is attached before working them.
 
 ## Attempt log
+
+### 2026-11-16 orchestrator: real-GPU scores (monitor attached)
+
+`work/runs/442e9f8-*/map-world_3-real.result` (`nvidia/ampere`), frames `work/real-2026-11-16/maps/world_3/`:
+`ruins-columns` 7 failing (25 +20/+28/+20, 26 -16/-18/-14, 47 +22/+32/+21, 70 +9/+14/+10, 76 -11/-15/-9, 77 -13/-19/-10,
+and kelp cell 153, T-285); `ship-bubbles` 5 (whale cell 54 -6/-18/-5; right-edge cells 37, 57, 58, 79 at about +4 blue
+only); `ruin-high` 0. The listed whale cells fail on the real GPU too.

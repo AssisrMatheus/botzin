@@ -27,3 +27,8 @@ shows.
 ## Questions
 
 ## Attempt log
+
+### 2026-11-16 orchestrator: still failing on the real GPU
+
+Default e2e alone on a clean GPU (`work/runs/442e9f8-761a622d4ea2f490/e2e-real-clean.result`, `nvidia/ampere`):
+6.27 MB/s against the 2.2 MB/s bound (601 frames).
