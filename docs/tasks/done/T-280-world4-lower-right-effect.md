@@ -21,7 +21,9 @@ the terrain) that no original frame shows. `HYPOTHESIS`: random placement, or a 
 
 - [x] Effect identified (the destroyed bot's explosion in the capture)
 - [x] Follows the original, cited; test (nothing to change in the port; capture settles)
-- [ ] Cells pass; owner approves
+- [x] Cells pass; owner approves (settled frame `work/t-279/s/bridges-lava.png`: 0 failing cells at y >= 450, cells
+      241-269 included, `work/review-2026-11-16-owner/score/settled-bridges-lava.txt`; its 50 failing cells are all above
+      y 450, sky and far terrain outside this task; owner approved 2026-11-16)
 
 ## Notes / evidence
 
@@ -55,3 +57,10 @@ The 2026-11-14 validator confirmed the puff is the destroyed bot's explosion cau
 can never pass on that frame. With the validator's agreement the oracle now names the settled capture
 `work/t-279/s/bridges-lava.png` (no explosion; the original's `work/t-229/world_4/frames/bridges-lava.png` against it
 +4/+3/+2 in the region). What is left: score it at 800x600 once T-306 lands, then the owner's approval.
+
+### 2026-11-16 orchestrator: closed
+
+The owner approved closing ("Settled capture is correct now", `work/review-2026-11-16-owner/review-result.json`). The
+last box is ticked from `work/review-2026-11-16-owner/score/settled-bridges-lava.txt`: 0 of its 50 failing cells sit at
+y >= 450. The capture follow-up (no `settleMs` for world_4 `bridges-lava` in `apps/game/e2e/map-capture.ts`) moves to
+T-299.
