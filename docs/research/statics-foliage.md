@@ -142,3 +142,27 @@ world_1 places one `fxFoliageReplicator` (`world_1.mis:316`), and no `fxShapeRep
 - The Rust/WASM generator's 800 outputs match the captured positions, dimensions and flips within 0.000115 world units
   (`work/t-100/rust-wasm-diff.txt`; `work/t-100/predict-colliders.ts` reconstructs the scene from converted collision
   meshes). The old TypeScript placement module remains as the T-097 test reference and is not imported at runtime.
+
+## world_3's kelp (T-285)
+
+`world_3.mis:677` `fxFoliageReplicator(kelp)`: seed 1376312589, 1000 items, radius 512 around (-52.7, 651.7), `AllowOnTerrain 0`,
+`AllowOnWater 1`, `AllowWaterSurface 0`, `AllowedTerrainSlope 20`. Same class and generator as world_1's foliage, so the placement
+rule is the one above; what the water map adds:
+
+- The ray meets the water block first (`WaterBlock::castRay`, `waterBlock.cc:967`; surface 291.8, rectangle x -624..1424,
+  y 32..2080), the type check passes (`AllowOnWater`), and because `AllowWaterSurface` is 0 the ray is cast again without water
+  (`bin:0x4f2dd8..0x4f2e00`, mask 0xd): the hit is the seabed or a static, accepted without a second type check. Terrain
+  above the surface is the higher hit and is refused (`AllowOnTerrain 0`).
+- Slope test: `sin(deg2rad(90 - slope)) <= normal.z` (`bin:0x4f2e07..0x4f2e52`, stock; `slope` is an `S32`, `fild [ebp+0x3e8]`).
+  world_1 sets 90, so its capture never exercised it; world_3's 20 refuses 59% of the candidates.
+- **The terrain answers a replicator ray in its block and 2 squares of the tiled copy** (measured, mechanism `HYPOTHESIS`): the original's 1000
+  kelp items, read from its memory at `bin:0x4f3336` (`work/t-285/orig/foliage.json`, `work/t-285/run.py`), reach y 1037.2 (the block ends at
+  1024); replaying the stream labels 2617 candidates and every candidate at y >= 1040.08 that the ground would otherwise accept was refused
+  (82 of 82). With that margin the port's list equals the original's (1000, 1.2e-4). Code read: `TerrainBlock::onAdd` `bin:0x61b880` gives the
+  block a +-1e8 box (`bin:0x61ba34..0x61ba60`), `Container::castRay` `bin:0x5fbff0` has an overflow loop and a `collideLine` bin walk without a
+  global-bounds clause, `castRayI` `bin:0x6160c0` and `getNormalAndHeight` `bin:0x6173a0` tile without a limit; none stops a ray at y 1040.
+  Test: `apps/game/src/renderer/world-foliage-world3.test.ts` (positions against the memory read).
+- The candidate stream re-synchronises within a few items after a different accept/reject decision (draws are 3 per candidate
+  and 2 per item), so a placement is robust to a small number of wrong decisions, and a frame fits only the decisions near it.
+- Inventory of every replicator in the 10 MissionList missions: `work/t-285/inventory.md` (world_1 and world_3 foliage,
+  deadcolony shapes; no others).

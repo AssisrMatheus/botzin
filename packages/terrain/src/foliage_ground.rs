@@ -22,8 +22,10 @@ pub struct Scene<'a> {
 /// point the fluid accepts (`mFluid.IsFluidAtXY`), with the hit at the surface and a vertical normal. The accept mask is
 /// wet where the terrain lies under the surface (`docs/research/player-water.md`, "The fluid accept mask"), and the
 /// ray returns the highest hit, so a terrain point above the surface wins over the surface: the rectangle and the
-/// surface height are what this needs (`HYPOTHESIS`: no block of the rectangle is refused where the terrain is under
-/// the surface, which holds without `removeWetEdges`).
+/// surface height are what this needs. A block the mask refuses holds only terrain at or above the wet level (`surface`
+/// plus half the wave height), where the terrain is the higher hit anyway, so the rectangle gives the same answer as the
+/// mask unless `removeWetEdges` dries wet ground (T-285: `world_3` sets none; its terrain reaches 340.8, over its
+/// surface 291.8, and those rays meet the terrain first).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Water {
     /// World x and y of the low corner.
@@ -33,6 +35,18 @@ pub struct Water {
     /// Surface height, `position.z + scale.z` (`waterBlock.cc:123`).
     pub surface: f32,
 }
+
+/// How far past the terrain block's edge (in squares) a replicator ray still meets the tiled terrain.
+///
+/// Measured, not read from code (T-285): the 1000 kelp items of `world_3` read from the original's memory
+/// (`work/t-285/orig/foliage.json`, `CreateFoliage`'s end `bin:0x4f3336`) include candidates up to y 1037.2 (the block ends at
+/// 1024, square row 256) and refuse every candidate with y >= 1040.08 (row 258) that the ground would otherwise accept (82 of
+/// 82, none accepted); 2617 candidates reconstruct the original's decisions exactly. The stock and the binary's terrain
+/// code tile without a limit (`terrData.cc:507`, `bin:0x6173a0`, `bin:0x6160c0`), and the binary's `TerrainBlock::onAdd`
+/// gives the block a box of +-1e8 (`bin:0x61ba34`), so the mechanism is `HYPOTHESIS` (open); the margin is a data value
+/// between 1037.2 and 1040.08, taken as the square edge 1040 = 2 squares. Only the high side is measured: no shipped
+/// replicator reaches the low side.
+const TILE_MARGIN_SQUARES: f64 = 2.0;
 
 impl Scene<'_> {
     /// Sample the terrain's alternating triangle split.
@@ -51,6 +65,15 @@ impl Scene<'_> {
     fn terrain(&self, x: f32, y: f32) -> Option<Hit> {
         let gx = f64::from((x - self.origin[0]) / self.square_size);
         let gy = f64::from((y - self.origin[1]) / self.square_size);
+        // The block and a margin of its tiled copy answer a ray (see `TILE_MARGIN_SQUARES`).
+        #[expect(
+            clippy::cast_precision_loss,
+            reason = "the block side is 256 squares, exact in f64"
+        )]
+        let side = crate::SIDE as f64 + TILE_MARGIN_SQUARES;
+        if !(0.0..side).contains(&gx) || !(0.0..side).contains(&gy) {
+            return None;
+        }
         let sx = gx.floor() as i32;
         let sy = gy.floor() as i32;
         let fx = gx - f64::from(sx);
@@ -96,12 +119,19 @@ impl Scene<'_> {
 
 impl Ground for Scene<'_> {
     /// Return the highest hit between z = 2000 and z = -2000; a water surface counts unless `skip_water`.
+    ///
+    /// The terrain answers only inside its block and `TILE_MARGIN_SQUARES` squares of its tiled copy (T-285, measured on
+    /// the original's kelp list; the mechanism is `HYPOTHESIS`). A ray with no terrain, static or water hit returns `None`.
     #[expect(
         clippy::many_single_char_names,
         reason = "the ray-triangle equations use the conventional vector components"
     )]
     fn ray(&self, x: f32, y: f32, skip_water: bool) -> Option<Hit> {
-        let mut best = self.terrain(x, y)?;
+        let mut best = self.terrain(x, y).unwrap_or(Hit {
+            surface: Surface::Terrain,
+            z: f32::NEG_INFINITY,
+            normal_z: 0.0,
+        });
         for &[a, b, c] in self.triangles {
             let ux = b[0] - a[0];
             let uy = b[1] - a[1];
@@ -148,7 +178,7 @@ impl Ground for Scene<'_> {
                 }
             }
         }
-        Some(best)
+        (best.z > f32::NEG_INFINITY).then_some(best)
     }
 }
 
@@ -224,5 +254,40 @@ mod tests {
             land.ray(50.0, 50.0, false).map(|value| value.surface),
             Some(Surface::Terrain)
         );
+    }
+
+    /// Past the block plus its tiled margin (`origin + 2048 + 16`) the periodic heights are not a hit: the water surface still
+    /// is, and below it there is nothing, so a kelp candidate there fails (T-285, measured on the original's list).
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn terrain_answers_inside_its_block_and_a_tiled_margin() {
+        let heights = vec![3200; crate::CELLS];
+        let water = [Water {
+            min: [-1000.0, 0.0],
+            max: [1000.0, 2000.0],
+            surface: 150.0,
+        }];
+        let scene = Scene {
+            heights: &heights,
+            origin: [-1024.0, -1024.0],
+            square_size: 8.0,
+            triangles: &[],
+            water: &water,
+        };
+        // The block and 2 squares of the tiled copy answer (y 1039.9 is row 257).
+        for y in [0.0, 1023.9, 1024.0, 1039.9] {
+            assert_eq!(
+                scene.ray(0.0, y, true).map(|value| value.surface),
+                Some(Surface::Terrain),
+                "y {y}"
+            );
+        }
+        // Beyond (row 258, y 1040): the water is met, and the ray below it finds nothing.
+        assert_eq!(
+            scene.ray(0.0, 1040.0, false).map(|value| value.surface),
+            Some(Surface::Water)
+        );
+        assert_eq!(scene.ray(0.0, 1040.0, true), None);
+        assert_eq!(scene.ray(-1024.5, 0.0, true), None);
     }
 }
