@@ -39,7 +39,7 @@ fn parse(text: &str) -> (Vec<Entry>, Vec<Stale>) {
         let mut parts = trimmed.splitn(3, char::is_whitespace);
         let path = parts.next().unwrap_or_default();
         let kind = parts.next().and_then(Kind::from_name);
-        let label = parts.next().map(str::trim).unwrap_or_default();
+        let label = parts.next().map_or_default(str::trim);
         match kind {
             Some(kind) if !label.is_empty() => entries.push(Entry {
                 line,

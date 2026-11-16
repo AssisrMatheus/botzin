@@ -50,7 +50,7 @@ fn world_1_levels_at_the_t089_camera() {
     assert!(bytes.is_ok(), "world_1.ter is missing: {bytes:?}");
     let terrain = botzin_terrain::parse(&bytes.unwrap_or_default());
     assert!(terrain.is_ok(), "{terrain:?}");
-    let heights = terrain.map(|t| t.heights).unwrap_or_default();
+    let heights = terrain.map_or_default(|t| t.heights);
     let lod = TerrainLod::new(&heights, 8.0);
     assert!(lod.is_some());
     let Some(mut lod) = lod else { return };

@@ -948,8 +948,7 @@ mod tests {
             },
             mem,
         )
-        .map(|step| step.tbreaks)
-        .unwrap_or_default()
+        .map_or_default(|step| step.tbreaks)
     }
 
     /// Stops at `pc` with `EAX` set, for the `MissionArea` read.

@@ -46,12 +46,11 @@ fn css_of(json: &Json) -> Rendered {
         args: json
             .get("args")
             .and_then(Json::as_array)
-            .map(|args| {
+            .map_or_default(|args| {
                 args.iter()
                     .map(|arg| arg.as_str().unwrap_or_default().to_owned())
                     .collect()
-            })
-            .unwrap_or_default(),
+            }),
         format: field(json, "format").to_owned(),
     }
 }
@@ -87,8 +86,7 @@ fn fixture_records_render_byte_for_byte() {
         let data: Vec<Value> = entry
             .get("data")
             .and_then(Json::as_array)
-            .map(|items| items.iter().map(revive).collect())
-            .unwrap_or_default();
+            .map_or_default(|items| items.iter().map(revive).collect());
         let record = Record {
             data: &data,
             level: Level::parse(field(entry, "level")).unwrap_or(Level::Error),
@@ -184,11 +182,7 @@ fn logger_filters_and_writes() {
     logger.log_at(0, Level::Info, Some("net"), "hidden", &[]);
     logger.log_at(0, Level::Warn, Some("net"), "shown", &[Value::Int(1)]);
 
-    let seen = capture
-        .0
-        .lock()
-        .map(|lines| lines.clone())
-        .unwrap_or_default();
+    let seen = capture.0.lock().map_or_default(|lines| lines.clone());
 
     assert_eq!(seen.len(), 1);
     assert_eq!(

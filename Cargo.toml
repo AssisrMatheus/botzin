@@ -11,7 +11,7 @@ resolver = "3"
 [workspace.package]
 edition = "2024"
 publish = false
-rust-version = "1.99"
+rust-version = "1.100"
 
 [workspace.lints.rust]
 # Documentation is mandatory, as JSDoc is in TypeScript.

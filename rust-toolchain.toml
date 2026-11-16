@@ -1,6 +1,6 @@
 # Pinned toolchain: rustup installs exactly this on first use, on every platform. Bump it in its own commit.
 [toolchain]
-channel = "1.99.1"
+channel = "1.100.0"
 components = ["clippy", "rustfmt"]
 profile = "minimal"
 targets = ["wasm32-unknown-unknown"]

@@ -430,7 +430,7 @@ pub fn inherited<'a>(chain: &[&'a Block], key: &str) -> Result<&'a Block, Import
         .find(|block| block.field(key).is_some())
         .copied()
         .ok_or_else(|| {
-            let first = chain.first().map(|b| b.label()).unwrap_or_default();
+            let first = chain.first().map_or_default(|b| b.label());
             ImportError::Inconsistent(format!("`{key}` is set by neither {first} nor its parents"))
         })
 }

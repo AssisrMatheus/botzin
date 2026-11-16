@@ -114,8 +114,7 @@ fn cite(asset: &Asset) -> String {
     let first = asset
         .cites
         .first()
-        .map(crate::plan::Citation::render)
-        .unwrap_or_default();
+        .map_or_default(crate::plan::Citation::render);
     match asset.cites.len() {
         0 | 1 => first,
         n => format!("{first} (+{} more)", n - 1),

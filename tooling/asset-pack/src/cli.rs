@@ -424,11 +424,7 @@ fn list(out: &mut impl Write, resolved: &Resolved) -> io::Result<ExitCode> {
             "{} {} <- {} via {}",
             asset.kind.label(),
             asset.source.as_deref().unwrap_or(&asset.install_path),
-            asset
-                .cites
-                .first()
-                .map(Citation::render)
-                .unwrap_or_default(),
+            asset.cites.first().map_or_default(Citation::render),
             asset.via.join(" > ")
         )?;
     }
@@ -514,12 +510,7 @@ fn sounds(out: &mut impl Write, layout: &Layout, resolved: &Resolved) -> io::Res
                         .as_deref()
                         .unwrap_or(&entry.asset.install_path),
                     verdict,
-                    entry
-                        .asset
-                        .cites
-                        .first()
-                        .map(Citation::render)
-                        .unwrap_or_default()
+                    entry.asset.cites.first().map_or_default(Citation::render)
                 )?;
             }
             if failed == 0 {

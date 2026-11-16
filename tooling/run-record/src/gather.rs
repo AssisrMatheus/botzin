@@ -139,9 +139,8 @@ fn list_path(root: &Path, path: &Path, out: &mut Vec<ListingEntry>) {
         .replace('\\', "/");
     match fs::symlink_metadata(path) {
         Ok(meta) if meta.file_type().is_symlink() => {
-            let target = fs::read_link(path)
-                .map(|t| t.to_string_lossy().replace('\\', "/"))
-                .unwrap_or_default();
+            let target =
+                fs::read_link(path).map_or_default(|t| t.to_string_lossy().replace('\\', "/"));
             out.push(ListingEntry {
                 path: format!("{shown} -> {target}"),
                 size: Some(meta.len()),

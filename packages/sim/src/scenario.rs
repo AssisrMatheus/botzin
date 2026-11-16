@@ -222,9 +222,7 @@ fn apply_bot(
     if entry.damage.is_some_and(|damage| damage >= max_damage) {
         return Err(refuse("scenario: damage is not below the bot's maximum"));
     }
-    let weapons = client(state, entry.client)
-        .map(|owner| owner.items.clone())
-        .unwrap_or_default();
+    let weapons = client(state, entry.client).map_or_default(|owner| owner.items.clone());
 
     if let Some(count) = entry.ammo {
         for item in &weapons {
