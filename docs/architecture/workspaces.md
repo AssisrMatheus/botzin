@@ -42,8 +42,8 @@ The contract every new app, package or tooling workspace follows. Record any dev
   "name": "@botzin/<dir>",
   "private": true,
   "scripts": {
-    "lint": "eslint . --max-warnings 0 --cache --cache-strategy content",
-    "lint:fix": "eslint . --fix --max-warnings 0 --cache --cache-strategy content",
+    "lint": "bun lint --no-script --max-warnings 0",
+    "lint:fix": "bun lint --no-script --fix --max-warnings 0",
     "test": "bun test",
     "typecheck": "tsc --noEmit"
   },
@@ -142,8 +142,8 @@ ADR 0007, [`best-practices/rust.md`](../best-practices/rust.md). Template: `pack
   ```json
   {
     "build": "rust-gate build-wasm",
-    "lint": "rust-gate lint && eslint . --max-warnings 0 --cache --cache-strategy content",
-    "lint:fix": "rust-gate format && eslint . --fix --max-warnings 0 --cache --cache-strategy content",
+    "lint": "rust-gate lint && bun lint --no-script --max-warnings 0",
+    "lint:fix": "rust-gate format && bun lint --no-script --fix --max-warnings 0",
     "test": "rust-gate test && bun test src",
     "typecheck": "rust-gate typecheck && tsc --noEmit"
   }

@@ -20,6 +20,12 @@ export const ROOT =
   process.env.CLAUDE_PROJECT_DIR ??
   fileURLToPath(new URL('../../', import.meta.url));
 
+/**
+ * The repository's pinned Bun (root devDependency `bun`), which has `bun lint` and `bun fmt`. The hooks themselves run
+ * on whatever `bun` is on PATH; the npm package names its binary `bun.exe` on every platform.
+ */
+export const REPO_BUN = join(ROOT, 'node_modules', 'bun', 'bin', 'bun.exe');
+
 /** The exit code that makes Claude Code show stderr to the agent and block or continue. */
 export const BLOCK = 2;
 

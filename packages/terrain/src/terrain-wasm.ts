@@ -127,7 +127,8 @@ const callNumber = (
 
 /** Instantiates the terrain module from its bytes and returns its API. */
 export const loadTerrainWasm = async (bytes: BufferSource) => {
-  const instance = await WebAssembly.instantiate(
+  // Typed explicitly: `bun lint`'s type checker loses this overload's return type.
+  const instance: WebAssembly.Instance = await WebAssembly.instantiate(
     await WebAssembly.compile(bytes)
   );
   const { exports } = instance;

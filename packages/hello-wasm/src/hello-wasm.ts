@@ -50,7 +50,8 @@ const callNumber = (
 
 /** Instantiates the hello-world module from its bytes and returns its API. */
 export const loadHelloWasm = async (bytes: BufferSource) => {
-  const instance = await WebAssembly.instantiate(
+  // Typed explicitly: `bun lint`'s type checker loses this overload's return type.
+  const instance: WebAssembly.Instance = await WebAssembly.instantiate(
     await WebAssembly.compile(bytes)
   );
   const { exports } = instance;

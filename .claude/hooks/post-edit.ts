@@ -1,7 +1,7 @@
-// PostToolUse(Edit|Write|MultiEdit|NotebookEdit): formats the edited file at once (Prettier, or rustfmt for Rust; well
-// under a second) and remembers it, so the end-of-task gates check only what this agent changed. A file the formatter
-// cannot parse is reported back with exit 2. Linting is batched at the end (`gate.ts`): type-aware ESLint costs about
-// 3.5 s per process, too slow for every edit.
+// PostToolUse(Edit|Write|MultiEdit|NotebookEdit): formats the edited file at once (`bun fmt`, which reads `.prettierrc`
+// and hands `.astro` files to the installed Prettier, or rustfmt for Rust; well under a second) and remembers it, so the
+// end-of-task gates check only what this agent changed. A file the formatter cannot parse is reported back with exit 2.
+// Linting is batched at the end (`gate.ts`).
 import { spawnSync } from 'node:child_process';
 import { appendFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -10,6 +10,7 @@ import {
   block,
   isSkipped,
   readEvent,
+  REPO_BUN,
   repoPath,
   ROOT,
   stateFile,
@@ -35,16 +36,13 @@ const result = rel.endsWith('.rs')
     })
   : /\.(ts|tsx|js|mjs|cjs|json|md|astro|css|ya?ml|html)$/.test(rel)
     ? spawnSync(
-        process.execPath,
-        [
-          join(ROOT, 'node_modules', 'prettier', 'bin', 'prettier.cjs'),
-          '--write',
-          '--ignore-unknown',
-          '--log-level',
-          'warn',
-          file
-        ],
-        { cwd: ROOT, encoding: 'utf8', timeout: 20_000 }
+        REPO_BUN,
+        ['fmt', '--ignore-unknown', '--log-level', 'warn', file],
+        {
+          cwd: ROOT,
+          encoding: 'utf8',
+          timeout: 20_000
+        }
       )
     : undefined;
 

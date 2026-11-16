@@ -13,9 +13,26 @@ shellEmulator: true
 # (ERR_PNPM_IGNORED_BUILDS).
 # - agent-browser: its postinstall downloads the native binary only when the package does not ship one for the
 #   platform; browser automation needs it (INV-PLATFORM-006).
+# - bun: its postinstall links the platform binary from its optional dependency; `bun lint` and `bun fmt` run from it.
 # - msgpackr-extract: an optional native speed-up; msgpackr falls back to its JavaScript decoder without it.
 # - unrs-resolver ships prebuilt binaries; its script is only a fallback.
 allowBuilds:
   agent-browser: true
+  bun: true
   msgpackr-extract: false
   unrs-resolver: false
+
+minimumReleaseAgeExclude:
+  - '@oven/bun-darwin-aarch64@1.4.4-canary.20261115.1'
+  - '@oven/bun-darwin-x64@1.4.4-canary.20261115.1'
+  - '@oven/bun-freebsd-aarch64@1.4.4-canary.20261115.1'
+  - '@oven/bun-freebsd-x64@1.4.4-canary.20261115.1'
+  - '@oven/bun-linux-aarch64-android@1.4.4-canary.20261115.1'
+  - '@oven/bun-linux-aarch64-musl@1.4.4-canary.20261115.1'
+  - '@oven/bun-linux-aarch64@1.4.4-canary.20261115.1'
+  - '@oven/bun-linux-x64-android@1.4.4-canary.20261115.1'
+  - '@oven/bun-linux-x64-musl@1.4.4-canary.20261115.1'
+  - '@oven/bun-linux-x64@1.4.4-canary.20261115.1'
+  - '@oven/bun-windows-aarch64@1.4.4-canary.20261115.1'
+  - '@oven/bun-windows-x64@1.4.4-canary.20261115.1'
+  - bun@1.4.4-canary.20261115.1

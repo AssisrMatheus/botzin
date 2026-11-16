@@ -9,7 +9,7 @@
   "private": true,
   "scripts": {
     "gate": "bun run gate.js",
-    "lint": "rust-gate lint && eslint . --max-warnings 0",
+    "lint": "rust-gate lint && bun lint --no-script --max-warnings 0",
     "test": "CARGO_TARGET_DIR=../../target/rollback-gate rust-gate test",
     "typecheck": "rust-gate typecheck"
   },

@@ -146,7 +146,9 @@ export const placeFoliageWasm = async (
   const bytes = await fetchDevBytes('/terrain.wasm');
   if (bytes instanceof Error) return bytes;
   const module = await WebAssembly.compile(bytes);
-  const { exports } = await WebAssembly.instantiate(module);
+  // Typed explicitly: `bun lint`'s type checker loses this overload's return type.
+  const instance: WebAssembly.Instance = await WebAssembly.instantiate(module);
+  const { exports } = instance;
   const { memory } = exports;
   if (!(memory instanceof WebAssembly.Memory))
     return new FoliageWasmError('terrain WASM has no memory');

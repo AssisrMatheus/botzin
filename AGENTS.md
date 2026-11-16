@@ -115,7 +115,7 @@ checks there (2026-11-14, `.claude/hooks/`), and `run-record run` relaunches its
 the end-of-work checks yourself. Each failure reaches you as exit 2 with what to do; details in
 [`docs/architecture/tooling.md`](docs/architecture/tooling.md#claude-code-hooks).
 
-- Every edit: Prettier or rustfmt formats the file at once.
+- Every edit: `bun fmt` (Prettier style, `.prettierrc`) or rustfmt formats the file at once.
 - Every Bash command: waiting loops, the retired locks, `--no-verify`, a fresh `CARGO_TARGET_DIR`, an unlocked Proton
   launch and unanchored `pkill -f` are refused; heavy commands (cargo, e2e harnesses, pnpm and Turbo suites, `bun test`,
   servers, Proton) run in the slice with a time limit (Classic 600 s, e2e 720 s, MVP 1200 s, cargo and suites 900 s,
@@ -123,8 +123,9 @@ the end-of-work checks yourself. Each failure reaches you as exit 2 with what to
   timeout or memory kill exits 2.
 - Every Agent call: a `model` argument for a project agent is refused (the agent file pins it).
 - A task marked completed: the tests beside the files you edited, then the edited crates' `cargo test`.
-- Stop and a subagent's stop: ESLint on the files you edited, Rust lint, then typecheck and tests of the edited
-  workspaces and their dependents (Turbo, cached). Nothing runs when your files have not changed since the last pass.
+- Stop and a subagent's stop: `bun lint` (the ESLint configs) on the files you edited, Rust lint, then typecheck and
+  tests of the edited workspaces and their dependents (Turbo, cached). Nothing runs when your files have not changed
+  since the last pass.
 
 **Memory: one shared slice, no lock.**
 

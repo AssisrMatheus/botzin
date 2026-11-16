@@ -12,7 +12,7 @@ export default defineConfig([
   {
     files: ['**/content.config.{js,mjs,ts,mts}'],
     settings: {
-      'import-x/core-modules': ['astro:content']
+      'import/core-modules': ['astro:content']
     }
   },
   {

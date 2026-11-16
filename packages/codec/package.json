@@ -17,8 +17,8 @@
   "name": "@botzin/codec",
   "private": true,
   "scripts": {
-    "lint": "eslint . --max-warnings 0 --cache --cache-strategy content",
-    "lint:fix": "eslint . --fix --max-warnings 0 --cache --cache-strategy content",
+    "lint": "bun lint --no-script --max-warnings 0",
+    "lint:fix": "bun lint --no-script --fix --max-warnings 0",
     "test": "bun test",
     "typecheck": "tsc --noEmit"
   },

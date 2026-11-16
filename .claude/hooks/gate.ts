@@ -4,7 +4,7 @@
 // with a time limit (`lib.ts` `run`).
 //
 //   bun gate.ts task   TaskCompleted: the tests next to the edited files, then the edited crates' cargo tests.
-//   bun gate.ts stop   Stop and SubagentStop: ESLint on the edited files, Rust lint, then typecheck and tests of the
+//   bun gate.ts stop   Stop and SubagentStop: `bun lint` on the edited files, Rust lint, then typecheck and tests of the
 //                      edited workspaces and their dependents (Turbo, cached).
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -16,6 +16,7 @@ import {
   nearest,
   readEvent,
   readState,
+  REPO_BUN,
   ROOT,
   run,
   tail,
@@ -143,7 +144,8 @@ if (mode === 'task') {
     );
   }
 } else {
-  // 1. ESLint on the edited files, one process per ESLint configuration (about 3.5 s each).
+  // 1. `bun lint` on the edited files, one process per ESLint configuration, run from that config's directory so the
+  //    nearest tsconfig.json gives the type-aware rules their types (about 0.5 s each).
   const lintable = edits.filter((rel) =>
     /\.(ts|tsx|js|mjs|cjs|astro|md|json)$/.test(rel)
   );
@@ -152,10 +154,11 @@ if (mode === 'task') {
     nearest(rel, 'eslint.config.mjs')
   )) {
     step(
-      `eslint (${dir || 'root'})`,
+      `bun lint (${dir || 'root'})`,
       [
-        bun,
-        join(ROOT, 'node_modules', 'eslint', 'bin', 'eslint.js'),
+        REPO_BUN,
+        'lint',
+        '--no-script',
         '--max-warnings',
         '0',
         '--no-warn-ignored',

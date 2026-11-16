@@ -98,7 +98,11 @@ const HEAVY: Heavy[] = [
   },
   // The pre-commit hook typechecks the whole tree.
   { name: 'commit', test: /\bgit\s+commit\b/, timeout: 900 },
-  { name: 'test', test: /\bbun\s+test\b|\btsc\b|\beslint\b/, timeout: 300 },
+  {
+    name: 'test',
+    test: /\bbun\s+test\b|\btsc\b|\beslint\b|\bbun(\.exe)?\s+(lint|fmt)\b/,
+    timeout: 300
+  },
   {
     name: 'proton',
     test: /(^|[;&|(]\s*|\bflock\s+(-w\s+\d+\s+)?\S+\s+)(umu-run|wine64|wine)\s/,

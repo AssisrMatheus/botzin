@@ -6,15 +6,15 @@ Who owns what in the repository's tooling.
 
 ## Commands
 
-| Command                                | Does                                                                         |
-| -------------------------------------- | ---------------------------------------------------------------------------- |
-| `pnpm install`                         | Installs every workspace                                                     |
-| `pnpm lint`                            | `turbo run lint` in every workspace, then ESLint over root files and `docs/` |
-| `pnpm lint:fix`                        | The same, with `--fix`                                                       |
-| `pnpm typecheck`                       | `turbo run typecheck`                                                        |
-| `pnpm test`                            | `turbo run test` (Bun; `cargo test` natively and in WebAssembly for crates)  |
-| `pnpm format` / `pnpm format:check`    | Prettier over the repository, then `cargo fmt --all` (`rust-gate format`)    |
-| `pnpm --filter @botzin/<dir> <script>` | One workspace while iterating                                                |
+| Command                                | Does                                                                             |
+| -------------------------------------- | -------------------------------------------------------------------------------- |
+| `pnpm install`                         | Installs every workspace                                                         |
+| `pnpm lint`                            | `turbo run lint` in every workspace, then `bun lint` over root files and `docs/` |
+| `pnpm lint:fix`                        | The same, with `--fix`                                                           |
+| `pnpm typecheck`                       | `turbo run typecheck`                                                            |
+| `pnpm test`                            | `turbo run test` (Bun; `cargo test` natively and in WebAssembly for crates)      |
+| `pnpm format` / `pnpm format:check`    | `bun fmt` over the repository, then `cargo fmt --all` (`rust-gate format`)       |
+| `pnpm --filter @botzin/<dir> <script>` | One workspace while iterating                                                    |
 
 **Task-completion line**. In Claude Code the [hooks](#claude-code-hooks) run the parts that cover your edits; Codex and
 people run it before saying work is done:
@@ -83,13 +83,13 @@ run once, at the end of a task or turn, and only for the files the agent itself 
 | `PreToolUse` Bash, Grep, Read, Glob                                | `graphify.ts`           | graphify's guard: at most a few pointers per session to `graphify query` before a search or source read; starts a background graph rebuild when the graph is older than HEAD              | about 50–150 ms         |
 | `PreToolUse` Agent                                                 | `pre-agent.ts`          | Refuses a `model` argument for `re-analyst`, `re-explorer` and `re-architect`                                                                                                             | about 10 ms             |
 | `PostToolUse` Bash, Monitor, Grep, Glob, Read, WebFetch, WebSearch | `post-tool.ts`          | rtk `rtk:posthook`: may replace the result with a compressed copy (ANSI, progress bars and repeated lines removed; very long output capped, full text by `rtk recall`)                    | a few ms                |
-| `PostToolUse` edits                                                | `post-edit.ts`          | Formats the file (Prettier, rustfmt) and records it for the gates                                                                                                                         | about 130 ms            |
+| `PostToolUse` edits                                                | `post-edit.ts`          | Formats the file (`bun fmt`, rustfmt) and records it for the gates                                                                                                                        | about 130 ms            |
 | `TaskCompleted`                                                    | `gate.ts task`          | `bun test` of the tests beside the edited files, then `cargo test -p` of the edited crates                                                                                                | seconds to minutes      |
-| `Stop`, `SubagentStop`                                             | `gate.ts stop`          | ESLint on the edited files, Rust lint, then `turbo run typecheck test --filter=...<workspace>`                                                                                            | seconds to minutes      |
+| `Stop`, `SubagentStop`                                             | `gate.ts stop`          | `bun lint` on the edited files, Rust lint, then `turbo run typecheck test --filter=...<workspace>`                                                                                        | seconds to minutes      |
 
 - **`job.ts`** runs a command in `botzin.slice` on Linux (a `bz-<class>-*` scope, stopped afterwards so nothing it
   started survives), with a time limit per class (Classic 600 s, e2e 720 s, MVP 1200 s, cargo and suites 900 s,
-  `run-record` 1200 s (the binary by any path, or `pnpm --filter @botzin/run-record start`; T-308), `bun test`, `tsc` and `eslint` 300 s, Proton 1800 s, servers none). A foreground call stops ten seconds before the
+  `run-record` 1200 s (the binary by any path, or `pnpm --filter @botzin/run-record start`; T-308), `bun test`, `tsc`, `eslint`, `bun lint` and `bun fmt` 300 s, Proton 1800 s, servers none). A foreground call stops ten seconds before the
   Bash tool's own timeout. It exits 0 on success and 2 on any failure, timeout or memory kill, with a one-line reason.
   Servers must run in the background; `agent-browser` commands are not wrapped, because its browser outlives the call.
 - **The gates** keep their state in `work/.claude-hooks/` (per session and agent: the edited files, the last fingerprint
@@ -97,8 +97,8 @@ run once, at the end of a task or turn, and only for the files the agent itself 
   through when the agent stops again on a state it was already told about (the loop guard from the hooks reference).
   Heavy steps run through the slice with the same time limits.
 - **Lint and format** ignore `.claude/` (as for `.claude/scripts/`). After changing a hook, run
-  `node_modules/.bin/tsc -p .claude/hooks`, `node_modules/.bin/eslint --no-ignore --max-warnings 0 .claude/hooks/*.ts`
-  and Prettier with `--ignore-path .gitignore`.
+  `node_modules/.bin/tsc -p .claude/hooks`, `node_modules/.bin/bun lint --no-script --no-ignore --max-warnings 0 .claude/hooks/*.ts`
+  and `node_modules/.bin/bun fmt --ignore-path .gitignore .claude/hooks`.
 
 ## Agent token tools: rtk and graphify
 
@@ -162,13 +162,43 @@ links between files, the ADR and task ids they cite), and the keys of JSON and T
 | ----------- | ---------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | pnpm        | `package.json` (`packageManager`), `pnpm-workspace.yaml`                                                                                       | pnpm only. Workspaces: `apps/*`, `packages/*`, `tooling/*`. Install scripts must be allowed or denied explicitly in `allowBuilds`                                                                                                                                                               |
 | Turborepo   | `turbo.json`, workspace `turbo.json` files                                                                                                     | Root scripts only delegate to `turbo run`. `lint`, `typecheck` and `test` depend on `transit`, never on `^lint` or `^typecheck`. Codegen is a cached `generate` task. Every env variable a task reads is in its `env` list                                                                      |
-| ESLint      | `packages/eslint-config`, one `eslint.config.mjs` per workspace, root `eslint.config.mjs` for root files and `docs/`                           | Never turn a rule `off` to get green. A suppression is `eslint-disable-next-line <rule> -- <reason>`                                                                                                                                                                                            |
-| Prettier    | `.prettierrc`, `.prettierignore` (root only)                                                                                                   | One style for the repository                                                                                                                                                                                                                                                                    |
+| `bun lint`  | ESLint flat config: `packages/eslint-config`, one `eslint.config.mjs` per workspace, root `eslint.config.mjs` for root files and `docs/`       | Run by the pinned Bun ([below](#lint-and-format-bun-lint-and-bun-fmt)). Never turn a rule `off` to get green. A suppression is `eslint-disable-next-line <rule> -- <reason>`                                                                                                                    |
+| `bun fmt`   | `.prettierrc`, `.prettierignore` (root only)                                                                                                   | One style for the repository; Prettier 3 output. `.astro` files go to the installed Prettier and `prettier-plugin-astro`                                                                                                                                                                        |
 | Git hooks   | `.husky/`                                                                                                                                      | `pre-commit`: `pnpm typecheck` (includes `cargo check` and `cargo doc`), then lint-staged. `commit-msg`: commitlint (Conventional Commits)                                                                                                                                                      |
-| lint-staged | `lint-staged.config.mjs` (root only)                                                                                                           | ESLint runs once from the root and resolves each file's nearest config; Prettier runs last. Symlinks (`CLAUDE.md`) are skipped. A staged `.rs` file or Rust config first runs `rust-gate format` and `rust-gate lint` on the Cargo workspace                                                    |
+| lint-staged | `lint-staged.config.mjs` (root only)                                                                                                           | `bun lint --fix` runs once from the root and resolves each file's nearest config; `bun fmt` runs last. Symlinks (`CLAUDE.md`) are skipped. A staged `.rs` file or Rust config first runs `rust-gate format` and `rust-gate lint` on the Cargo workspace                                         |
 | Tests       | Bun, per workspace                                                                                                                             | Test APIs come from `bun:test`; tests sit beside the file they test                                                                                                                                                                                                                             |
 | Rust        | Root `Cargo.toml` (`[workspace.lints]`), `rustfmt.toml`, `clippy.toml`, `deny.toml`, `rust-toolchain.toml`; `tooling/rust-gate` runs the gates | ADR 0007 and [`../best-practices/rust.md`](../best-practices/rust.md). One Cargo workspace, one `Cargo.lock`. Crate scripts call `rust-gate` (`lint`, `typecheck`, `test`, `build-wasm`); never `#[allow]`, use `#[expect(lint, reason)]`. Build output in `/target/` (git- and ESLint-ignored) |
 | Editor      | `.editorconfig`, `.vscode/`                                                                                                                    | LF, 2 spaces, final newline                                                                                                                                                                                                                                                                     |
+
+## Lint and format: `bun lint` and `bun fmt`
+
+`bun lint` reads the ESLint flat configs and `bun fmt` reads `.prettierrc`; neither has its own config here. Both exist
+only in Bun canaries so far, so the root pins one as the `bun` devDependency (`node_modules/bun/bin/bun.exe` on every
+platform; pnpm scripts find it on PATH). The global `bun` that runs the Claude hooks may be older; the hooks call the
+pinned one. Always pass `--no-script` to `bun lint` outside a `lint` script: with a `lint` script in `package.json`, a
+bare `bun lint` runs that script instead.
+
+- **Native first, plugins after.** `bun lint` runs ESLint core, typescript-eslint (type-aware rules included),
+  `import`, `json` and `markdown` natively. The config therefore loads `eslint-plugin-import` under its own `import`
+  name (not `eslint-plugin-import-x`: a renamed plugin runs in JavaScript) and sorts JSON keys with `json/sort-keys`
+  (not `jsonc/sort-keys`). Rules with no native version run from their installed plugins in JavaScript: jsdoc,
+  perfectionist, astro, and `jsonc/comma-dangle` (which sends the JSONC files, `tsconfig.json` and `*.jsonc`, to the
+  installed ESLint). `bun lint --no-script --doctor` shows the split.
+- **Still installed:** `eslint` (JSONC and `.astro` files go to it, and the configs import it), `typescript` (`tsc`
+  for `typecheck`; the configs load typescript-eslint), `prettier`, `prettier-plugin-astro` and
+  `prettier-plugin-organize-imports` (`.astro` files go to the installed Prettier; Bun has organize-imports built in).
+- **Type information** comes from Bun's own checker, which behaves like TypeScript 7, not from the installed
+  TypeScript 5.9. Where it loses a type that `tsc` resolves, the type-aware rules report an "error typed" value. Give
+  the value an explicit type (a `WebAssembly.Instance` annotation on `WebAssembly.instantiate`, explicit
+  `Bun.Subprocess<…>` generics instead of `ReturnType<typeof Bun.spawn>`) or declare the missing lib in `tsconfig.json`
+  (`ESNext.Float16` where `Float16Array` appears); never turn the rule off. Known upstream reports:
+  [oven-sh/bun#47707](https://github.com/oven-sh/bun/issues/47707),
+  [oven-sh/bun#45479](https://github.com/oven-sh/bun/issues/45479).
+- **Install.** The `bun` package's postinstall moves the platform binary out of `@oven/bun-<platform>`, so a second run
+  of it fails ("Failed to find package @oven/bun-…"). `pnpm install --force` restores it.
+- **Upgrading.** Change the pinned version, run `pnpm install` (pnpm's release-age rule needs the new version in
+  `minimumReleaseAgeExclude` while it is a fresh canary), then `bun lint --no-script --doctor` and `bun fmt --doctor`,
+  and a full `pnpm lint` and `pnpm format:check`.
 
 ## Reverse-engineering tools
 

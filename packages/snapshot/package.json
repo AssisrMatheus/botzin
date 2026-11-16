@@ -22,8 +22,8 @@
   "private": true,
   "scripts": {
     "build": "rust-gate build-wasm",
-    "lint": "rust-gate lint && eslint . --max-warnings 0 --cache --cache-strategy content",
-    "lint:fix": "rust-gate format && eslint . --fix --max-warnings 0 --cache --cache-strategy content",
+    "lint": "rust-gate lint && bun lint --no-script --max-warnings 0",
+    "lint:fix": "rust-gate format && bun lint --no-script --fix --max-warnings 0",
     "setup:browsers": "agent-browser install",
     "test": "rust-gate test && bun test src",
     "test:e2e": "bun run e2e/run.ts",

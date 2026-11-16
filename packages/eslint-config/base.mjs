@@ -2,7 +2,7 @@ import eslint from '@eslint/js';
 import json from '@eslint/json';
 import markdown from '@eslint/markdown';
 import eslintConfigPrettier from 'eslint-config-prettier/flat';
-import { importX } from 'eslint-plugin-import-x';
+import importPlugin from 'eslint-plugin-import';
 import jsdocPlugin from 'eslint-plugin-jsdoc';
 import eslintPluginJsonc from 'eslint-plugin-jsonc';
 import { configs as perfectionistConfigs } from 'eslint-plugin-perfectionist';
@@ -81,6 +81,8 @@ export default defineConfig([
     '**/coverage/**',
     'vendor/**/*',
     'work/**/*',
+    'graphify-out/',
+    '**/graphify-out/**',
     'originals/**/*',
     'pnpm-lock.yaml',
     'AGENTS.md',
@@ -108,18 +110,23 @@ export default defineConfig([
     }
   },
 
+  // `eslint-plugin-import` under its own `import` name, so `bun lint` runs these rules natively; a renamed copy such
+  // as `import-x` would run in JavaScript (docs/architecture/tooling.md, "Lint and format").
   {
-    ...importX.flatConfigs.recommended,
     files: JS_TS_FILES,
-    settings: {
-      ...importX.flatConfigs.recommended.settings,
-      // Bun builtins the resolver cannot see on disk.
-      'import-x/core-modules': ['bun:test']
-    }
+    // Rules and plugin only: the preset's `languageOptions` pin `ecmaVersion: 2018`, which rejects `import.meta`.
+    plugins: importPlugin.flatConfigs.recommended.plugins,
+    rules: importPlugin.flatConfigs.recommended.rules
   },
   {
-    ...importX.flatConfigs.typescript,
-    files: JS_TS_FILES
+    ...importPlugin.flatConfigs.typescript,
+    files: JS_TS_FILES,
+    settings: {
+      ...importPlugin.flatConfigs.typescript.settings,
+      // Bun builtins the resolver cannot see on disk.
+      'import/core-modules': ['bun:test'],
+      'import/resolver': { typescript: true }
+    }
   },
 
   ...tseslintConfigs.strictTypeChecked.map((config) => ({
@@ -154,9 +161,10 @@ export default defineConfig([
     files: ['**/*.json'],
     ignores: JSONC_NAMED_JSON_FILES,
     language: 'json/json',
-    plugins: { json, jsonc: eslintPluginJsonc },
+    plugins: { json },
     rules: {
-      'jsonc/sort-keys': 'error'
+      // `json/sort-keys` rather than `jsonc/sort-keys`: Bun runs it natively, with the same defaults.
+      'json/sort-keys': 'error'
     }
   },
   {
@@ -168,8 +176,9 @@ export default defineConfig([
     },
     plugins: { json, jsonc: eslintPluginJsonc },
     rules: {
-      'jsonc/comma-dangle': ['error', 'never'],
-      'jsonc/sort-keys': 'error'
+      'json/sort-keys': 'error',
+      // Bun has no native trailing-comma rule for JSONC, so this one still runs from eslint-plugin-jsonc.
+      'jsonc/comma-dangle': ['error', 'never']
     }
   },
 

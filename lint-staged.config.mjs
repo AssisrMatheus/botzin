@@ -1,7 +1,7 @@
 import { lstatSync } from 'node:fs';
 import { basename, extname, relative, resolve, sep } from 'node:path';
 
-const eslintExtensions = new Set([
+const lintExtensions = new Set([
   '.astro',
   '.cjs',
   '.cts',
@@ -56,7 +56,7 @@ const isRustFile = (file) =>
   extname(file) === '.rs' || rustFiles.has(basename(file));
 
 /**
- * Reports whether a staged path is a symlink. Prettier errors on a symlink
+ * Reports whether a staged path is a symlink. `bun fmt` errors on a symlink
  * passed explicitly, and `CLAUDE.md` is one.
  * @param {string} file - Staged file path.
  * @returns {boolean} True when the path is a symbolic link.
@@ -76,30 +76,31 @@ const isOriginal = (file) =>
 
 /**
  * Formats and lints the Rust workspace when Rust files are staged, fixes
- * lintable staged files, then formats every staged text file. ESLint
+ * lintable staged files, then formats every staged text file. `bun lint`
  * runs once from the root and resolves the `eslint.config.mjs` nearest to each
- * file, so every workspace is linted by its own config.
+ * file, so every workspace is linted by its own config; `bun fmt` reads
+ * `.prettierrc` and hands `.astro` files to the installed Prettier.
  * @param {string[]} files - Staged file paths to process.
- * @returns {string[]} Ordered ESLint and Prettier commands.
+ * @returns {string[]} Ordered `bun lint` and `bun fmt` commands.
  */
 const createCommitChecks = (files) => {
   const regularFiles = files.filter(
     (file) => !isOriginal(file) && !isSymlink(file)
   );
-  const eslintFiles = regularFiles.filter((file) =>
-    eslintExtensions.has(extname(file))
+  const lintFiles = regularFiles.filter((file) =>
+    lintExtensions.has(extname(file))
   );
-  const eslintCommand =
-    eslintFiles.length === 0
+  const lintCommand =
+    lintFiles.length === 0
       ? []
       : [
-          `eslint --flag v10_config_lookup_from_file --fix --no-warn-ignored --cache --cache-strategy content ${eslintFiles.map(quoteArgument).join(' ')}`
+          `bun lint --no-script --fix --no-warn-ignored ${lintFiles.map(quoteArgument).join(' ')}`
         ];
-  const prettierCommand =
+  const formatCommand =
     regularFiles.length === 0
       ? []
       : [
-          `prettier --write --ignore-unknown ${regularFiles.map(quoteArgument).join(' ')}`
+          `bun fmt --ignore-unknown ${regularFiles.map(quoteArgument).join(' ')}`
         ];
 
   // Cargo checks whole crates, not single files, so a staged Rust file formats and lints the Cargo workspace
@@ -108,7 +109,7 @@ const createCommitChecks = (files) => {
     ? ['rust-gate format', 'rust-gate lint']
     : [];
 
-  return [...rustCommand, ...eslintCommand, ...prettierCommand];
+  return [...rustCommand, ...lintCommand, ...formatCommand];
 };
 
 export default { '*': createCommitChecks };

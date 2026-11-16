@@ -104,9 +104,11 @@ const isWasmFunction = (
 
 /** Instantiates the simulation module from its bytes and returns its API. */
 export const loadSimWasm = async (bytes: BufferSource) => {
-  const { exports } = await WebAssembly.instantiate(
+  // Typed explicitly: `bun lint`'s type checker loses this overload's return type.
+  const instance: WebAssembly.Instance = await WebAssembly.instantiate(
     await WebAssembly.compile(bytes)
   );
+  const { exports } = instance;
   const { memory } = exports;
 
   if (!(memory instanceof WebAssembly.Memory)) {

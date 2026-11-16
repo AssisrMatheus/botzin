@@ -8,7 +8,7 @@ export const collectClocks = () => {
     time: number;
   }[] = [];
   const errors: string[] = [];
-  let child: ReturnType<typeof Bun.spawn> | undefined;
+  let child: Bun.Subprocess<'ignore', 'pipe', 'pipe'> | undefined;
   try {
     child = Bun.spawn(
       [
@@ -84,7 +84,7 @@ export const collectClocks = () => {
   /** Drains stdout as lines so receipt time is measured before buffering can conceal delays. */
   const read = async () => {
     const stdout = child?.stdout;
-    if (!stdout || typeof stdout === 'number') return;
+    if (!stdout) return;
     const reader = stdout.pipeThrough(new TextDecoderStream()).getReader();
     let pending = '';
     let chunk = await reader.read();
