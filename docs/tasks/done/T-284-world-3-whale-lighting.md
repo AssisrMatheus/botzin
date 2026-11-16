@@ -32,6 +32,7 @@ world_3's whales are lit and fogged as in the original, ported from the original
 
 ## Questions
 
+- **2026-11-16 owner (second owner review 2026-11-16 (`work/review-2026-11-16-second/review-result.json`, SwiftShader frames)):** whale "looks right"; blimp frames approve. No golden re-bless was needed (Classic 10/10 unchanged).
 - **2026-11-16 owner:** wiring the whale/Actor light rule is approved. The moved goldens (each map's blimp, Classic
   rows) are re-blessed only after the owner sees the moved frames in review-board; this task never re-blesses.
 

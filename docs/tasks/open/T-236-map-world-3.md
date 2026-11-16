@@ -38,6 +38,7 @@ a full match. Parent: [T-223](T-223-all-missions.md); inventory: [`research/all-
 
 ## Questions
 
+- **2026-11-16 owner (second owner review 2026-11-16 (`work/review-2026-11-16-second/review-result.json`, SwiftShader frames)):** world_3 after T-284 and T-299: approve. Whale: "Whale looks right. Missing kelp underwater" (T-285). Remaining: kelp (T-285), whale cells by score (T-323), the `ship-bubbles` right red band (untriaged).
 - **2026-11-16 owner (review-board `work/review-2026-11-16-owner/` (real-GPU 800x600 frames, T-311 records)):** world_3: only the whale (T-284) and the kelp (T-285) are wrong; also the bot orientation is wrong on `ship-bubbles` ("we should work to fix that", T-299).
 
 ## Attempt log

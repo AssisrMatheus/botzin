@@ -38,4 +38,6 @@ The whale lighting wiring (T-284) is in; the whale cells left are found and fixe
 
 ## Questions
 
+- **2026-11-16 owner (second owner review 2026-11-16 (`work/review-2026-11-16-second/review-result.json`, SwiftShader frames)):** "Whale looks right" (choice: whale looks right). The listed cells still fail by score on SwiftShader; re-score on the real GPU when a monitor is attached before working them.
+
 ## Attempt log
