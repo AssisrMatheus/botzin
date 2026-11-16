@@ -199,10 +199,36 @@ impl Channel {
     }
 }
 
+/// A colour as the client's ghost holds it: `fxSunLight::packUpdate` writes `Colour`, `MinColour` and `MaxColour` with
+/// `Stream::write(const ColorF&)`, which sends `ColorI` bytes `U8(c * 255.0f + 0.5)` (`nStream.cc:139`, `color.h:467`),
+/// and `unpackUpdate` reads them back as `byte * (1.0f / 255.0f)` (`nStream.cc:155`, `color.h:475`;
+/// `fxSunLight.cc:2016`, `:2039-:2040`, `:2104`, `:2127-:2128`). The original's client object shows it (T-289 Proton read,
+/// `work/t-289/proton/run/sun.json`, `this = 0x566d040`): deadcolony's `MinColour` red 0.25 is `+0x2c4 = 0x3e808081`
+/// (64 / 255) and `Colour` green 0.9 is `+0x298 = 0x3f65e5e7` (229 / 255), so the rounding is `+ 0.5` (63.75 rounds to 64).
+fn ghost_colour(colour: [f32; 3]) -> [f32; 3] {
+    colour.map(|channel| {
+        // The product is kept wide (`HYPOTHESIS`: the x87 code's extended precision; the read confirms the result): 0.9 * 255 is 229.4999939 there (229, as read) but rounds to
+        // 229.5 in single precision (230). A channel outside 0..1 saturates, where the C cast would be undefined.
+        #[expect(
+            clippy::cast_possible_truncation,
+            clippy::cast_sign_loss,
+            reason = "the stock `U8(red * 255.0f + 0.5)` truncates to a byte"
+        )]
+        let byte = (wide(channel) * 255.0 + 0.5) as u8;
+
+        f32::from(byte) * (1.0 / 255.0)
+    })
+}
+
 impl Flare {
-    /// A flare at the start of its animation (`InitialiseAnimation`: clocks zero, local scale zero).
+    /// A flare at the start of its animation (`InitialiseAnimation`: clocks zero, local scale zero), with the colours
+    /// the client receives (`ghost_colour`).
     #[must_use]
-    pub fn new(config: FlareConfig) -> Self {
+    pub fn new(mut config: FlareConfig) -> Self {
+        config.colour_static = ghost_colour(config.colour_static);
+        config.min_colour = ghost_colour(config.min_colour);
+        config.max_colour = ghost_colour(config.max_colour);
+
         Self {
             clocks: [0.0; 6],
             local_scale: 0.0,
@@ -464,6 +490,116 @@ mod tests {
             "{:?}",
             frame.colour
         );
+    }
+
+    /// `deadcolony.mis:304-361` `fxSunLight` (`SkyGlobe3`): colour per channel (`SingleColourKeys 0`, all `AZA`, 10 s),
+    /// brightness `AZAGAGAZA` over 60 s between 0.8 and 0.9, rotation `AZA` over 46 s, size off, azimuth and elevation
+    /// `AZ` over 5 s.
+    fn deadcolony() -> FlareConfig {
+        let channel = |keys: &[u8], cycle: f32, min: f32, max: f32| Channel {
+            animate: true,
+            cycle_seconds: cycle,
+            interpolate: true,
+            keys: keys.to_vec(),
+            max,
+            min,
+        };
+
+        FlareConfig {
+            azimuth: channel(b"AZ", 5.0, 40.0, 40.0),
+            blue_keys: b"AZA".to_vec(),
+            brightness: channel(b"AZAGAGAZA", 60.0, 0.8, 0.9),
+            brightness_static: 5.0,
+            colour: channel(b"AZA", 10.0, 0.0, 1.0),
+            colour_static: [1.0, 0.9, 0.8],
+            elevation: channel(b"AZ", 5.0, 30.0, 30.0),
+            fade_time: 1.0,
+            flare_size: 2.0,
+            green_keys: b"AZA".to_vec(),
+            link_flare_size: false,
+            lock_to_real_sun: true,
+            max_colour: [0.56, 0.54, 0.4],
+            min_colour: [0.25, 0.2, 0.2],
+            rotation: channel(b"AZA", 46.0, 90.0, 359.0),
+            single_colour_keys: false,
+            size: Channel {
+                animate: false,
+                ..channel(b"AZA", 10.0, 0.7, 0.8)
+            },
+            sun_azimuth: 0.0,
+            sun_elevation: 30.0,
+        }
+    }
+
+    /// Parity with the original's `AnimateSun` (`bin:0x4fe2b0`) on deadcolony, read from the live client object at two
+    /// stops of one Proton launch (T-289, `work/t-289/proton/run/sun.json`, `this = 0x566d040`): `mAnimationColour`
+    /// `+0x344..+0x34c` (already times the brightness, stock `fxSunLight.cc:1107`) and `mAnimationBrightness` `+0x354`,
+    /// at the brightness clock `+0x36c`. All six clocks started together (`+0x368` colour is `+0x36c` mod 10, `+0x378`
+    /// azimuth is it mod 5), so one flare clock poses them. The colours match only with the ghost's byte rounding
+    /// (`ghost_colour`); the raw mission floats miss red by 7e-4.
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn deadcolony_colour_matches_the_original_read() {
+        // `bdd-flare` stop: `+0x36c = 0x41493727`; `bda-spawn` stop: `+0x36c = 0x4192f5a8`.
+        let reads: [(f32, [f32; 3], f32); 2] = [
+            (
+                f32::from_bits(0x4149_3727),
+                [
+                    f32::from_bits(0x3eae_f8ca),
+                    f32::from_bits(0x3ea0_226a),
+                    f32::from_bits(0x3e81_23ac),
+                ],
+                f32::from_bits(0x3f55_12f4),
+            ),
+            (
+                f32::from_bits(0x4192_f5a8),
+                [
+                    f32::from_bits(0x3e92_1d25),
+                    f32::from_bits(0x3e81_324f),
+                    f32::from_bits(0x3e5c_2e79),
+                ],
+                f32::from_bits(0x3f4f_8f88),
+            ),
+        ];
+        let light = [0.0, -0.866, -0.5];
+
+        for (clock, colour, brightness) in reads {
+            let mut flare = Flare::new(deadcolony());
+            let frame = flare.frame(clock, light, true);
+
+            for (got, want) in frame.colour.iter().zip(colour) {
+                assert!(
+                    (got - want).abs() < 1e-5,
+                    "clock {clock}: {:?} vs {colour:?}",
+                    frame.colour
+                );
+            }
+            // The brightness alone: the blue channel over its colour (min 0.2 + key fraction * 0.2).
+            let config = deadcolony();
+            let mut colour_clock = 0.0;
+            let only = Flare::animated_colour(
+                &Flare::new(config.clone()).config,
+                config
+                    .colour
+                    .position(&mut colour_clock, clock)
+                    .unwrap_or((0, 0, 0.0)),
+            );
+            assert!(
+                (frame.colour[2] / only[2] - brightness).abs() < 1e-5,
+                "clock {clock}: brightness {} vs {brightness}",
+                frame.colour[2] / only[2]
+            );
+            assert!(close(frame.size, 2.0), "{}", frame.size);
+        }
+        // The rounding: `MinColour` red 0.25 is received as 64 / 255.
+        assert!(close(
+            super::ghost_colour([0.25, 0.9, 0.56])[0],
+            64.0 / 255.0
+        ));
+        assert!(close(
+            super::ghost_colour([0.25, 0.9, 0.56])[1],
+            229.0 / 255.0
+        ));
     }
 
     /// The flare points at the real sun through the engine's angle conversion; the local flare fades at `1 / FadeTime`.

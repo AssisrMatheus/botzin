@@ -278,10 +278,21 @@ export const resize = (image: Image, width: number, height: number): Image => {
 type MapSpec = {
   /** Calibrations the map's own task applied to the port (`work/t-23x/run-capture.sh`); the owner accepts them. */
   calibration: {
+    /**
+     * Per-shot flare clock (T-289): scene seconds fed to `sceneTime` after the frame age and settle, so the sun flare is at
+     * the phase the original was read at. deadcolony `bda-spawn`: `fxSunLight` `+0x36c` = 18.369949 s in the Proton read
+     * (`work/t-289/proton/run/sun.json`).
+     */
+    sceneSeconds?: Record<string, number>;
     sceneT0?: number;
     settleMs?: Record<string, number>;
     wind?: { direction: [number, number]; speed: number };
   };
+  /**
+   * Per-shot original frame, relative to the repository root, where it is not the map's T-229 frame (T-289: the Proton
+   * launch's frame, taken at the same stop as the flare read, so its flare phase is known).
+   */
+  reference?: Record<string, string>;
   task: string;
 };
 
@@ -292,7 +303,11 @@ type MapSpec = {
  */
 export const MAPS: Record<string, MapSpec> = {
   deadcolony: {
-    calibration: { wind: { direction: [-0.9998, 0.0215], speed: 3 } },
+    calibration: {
+      sceneSeconds: { 'bda-spawn': 18.369949 },
+      wind: { direction: [-0.9998, 0.0215], speed: 3 }
+    },
+    reference: { 'bda-spawn': 'work/t-289/proton/frames/bda-spawn.png' },
     task: 't-238'
   },
   metalworld_2: { calibration: {}, task: 't-237' },
@@ -392,6 +407,15 @@ export const readShots = (text: string): Shot[] => {
 
 /** `work/t-229/<map>/frames/` */
 const recordDir = (map: string) => join(ROOT, 'work', 't-229', map, 'frames');
+
+/** The original frame a shot is scored against: the map's `reference` for it, else its T-229 frame. */
+const referenceOf = (map: string, shot: string) => {
+  const reference = MAPS[map]?.reference?.[shot];
+
+  return reference === undefined
+    ? join(recordDir(map), `${shot}.png`)
+    : join(ROOT, reference);
+};
 
 /** The shots of a map's record. */
 const shotsOf = (map: string) =>
@@ -642,6 +666,14 @@ const capture = async (
 
       const view = `${eye.join(',')};${eye.map((v, i) => v + (forward[i] ?? 0)).join(',')};90h`;
 
+      const sceneSeconds = calibration.sceneSeconds?.[shot.name];
+
+      if (sceneSeconds !== undefined) {
+        await browser.evaluate(
+          `window.botzin.match.sceneTime(${String(sceneSeconds)})`
+        );
+      }
+
       if (calibration.sceneT0 !== undefined) {
         await browser.evaluate(
           `window.botzin.match.sceneTime(${String(shot.sim / 1000 - calibration.sceneT0)})`
@@ -657,6 +689,10 @@ const capture = async (
         anim: animation,
         camera: await browser.evaluate<unknown>(
           `window.botzin.match.camera(${JSON.stringify(view)})`
+        ),
+        // T-289: the flare's colour, brightness and clock as drawn, to show the phase the shot was taken at.
+        flare: await browser.evaluate<unknown>(
+          'window.botzin.match.sceneObjects().effects'
         ),
         me,
         other,
@@ -835,7 +871,7 @@ const score = (
 
     const result = cells(
       join(out, `${shot.name}.png`),
-      join(recordDir(map), `${shot.name}.png`),
+      referenceOf(map, shot.name),
       masks,
       join(scoreDir, shot.name)
     );

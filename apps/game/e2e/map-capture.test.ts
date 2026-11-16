@@ -4,6 +4,7 @@ import { describe, expect, test } from 'bun:test';
 import {
   decodePng,
   encodePng,
+  MAPS,
   portYaw,
   readShots,
   resize
@@ -198,5 +199,17 @@ describe('the record reader', () => {
 
   test('the port yaw is the negated heading', () => {
     expect(portYaw(1.5)).toBe(-1.5);
+  });
+});
+
+describe('the deadcolony bda-spawn flare calibration (T-289)', () => {
+  test('poses the flare clock to the Proton read and scores against its frame', () => {
+    const spec = MAPS.deadcolony;
+
+    // `work/t-289/proton/run/sun.json` `+0x36c` (brightness elapsed) = 18.369949 s.
+    expect(spec?.calibration.sceneSeconds).toEqual({ 'bda-spawn': 18.369949 });
+    expect(spec?.reference).toEqual({
+      'bda-spawn': 'work/t-289/proton/frames/bda-spawn.png'
+    });
   });
 });

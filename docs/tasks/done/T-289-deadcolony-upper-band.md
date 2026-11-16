@@ -13,7 +13,7 @@
   by T-301. Was: "the upper band of `rocks-terrain` (+14..+21) and the upper sky of `bda-spawn` (-13) are traced to
   sky, fog volume or terrain haze in the original's cited code and data, fixed with a test, and those cells pass the
   cell rule.")
-- **Attempts:** 0/3 (reset 2026-11-16 by re-architect: new scope and oracle proposed below; was 3/3)
+- **Attempts:** 1/3 (reset 2026-11-16 by re-architect: new scope and oracle proposed below; was 3/3)
 - **Depends on:** T-238, T-299 (`map-capture.ts`)
 
 ## Objective
@@ -22,9 +22,9 @@ deadcolony's upper sky band at rocks-terrain and bda-spawn, ported from the orig
 
 ## Done when
 
-- [ ] Cause cited from the original's code or data
-- [ ] Port and test
-- [ ] Oracle passes
+- [x] Cause cited from the original's code or data (flare phase, re-architect entry; Proton read)
+- [x] Port and test (`ghost_colour` parity test, `map-capture` calibration test)
+- [x] Oracle passes (`work/runs/f933da8-47a835b64c192f7f/t289-bda-posed.result`)
 
 ## Notes / evidence
 
@@ -214,3 +214,25 @@ the sky.
 
 The scratch run above already passes this oracle's frame part with today's tree, so the remaining work is the harness change,
 the WASM rebuild and the record. Attempts reset to 0/3 under the new oracle.
+
+### Attempt 1 under the 2026-11-16 oracle (re-analyst, SwiftShader by owner decision) - PASS
+
+- `map-capture.ts`: `calibration.sceneSeconds` (deadcolony `bda-spawn` 18.369949, `sun.json` `+0x36c`), applied after the frame age and settle with `sceneTime`; `MapSpec.reference` (`bda-spawn` -> `work/t-289/proton/frames/bda-spawn.png`, used by `score` via `referenceOf`; `control` still uses the T-229 frames); the shot's `sceneObjects().effects` is logged as `flare` in `capture.<shot>.json`. Test: `bun test e2e/map-capture.test.ts` 12 pass.
+- Movie: `cargo test -p botzin-movie flare` 4 pass (`deadcolony_colour_matches_the_original_read` included); dist rebuilt under `flock -x work/.tree.lock` (`pnpm --filter @botzin/movie build`, sha256 938479...f87).
+- Oracle: `target/debug/run-record run --suite t289-bda-posed --adapter swiftshader -- bun run --cwd apps/game e2e/map-capture.ts run deadcolony --shot bda-spawn --swiftshader --out <abs>/work/t-289/posed` -> `work/runs/f933da8-47a835b64c192f7f/t289-bda-posed.result`, summary `PASS map-capture score deadcolony/bda-spawn: 1 frame(s), 0 failing cell(s)` (186 compared). Logged flare colour `.28538 .25234 .21502` against the read `.2854 .2523 .2150`. Use an absolute `--out` (a relative one lands under `apps/game/` because of `--cwd`).
+- Classic row 1: `work/runs/f933da8-65216c37a2c42cc9/t289-classic-1.result`, 1/1 PASS (SwiftShader).
+- Not done: step 4 (file `rocks-terrain`'s `chunkobars.dts` band, T-301 per the oracle note) is the orchestrator's; real-GPU rerun when a monitor is back.
+
+### Validation (2026-11-16, Opus re-architect) - PASS (oracle of 2026-11-16, SwiftShader by owner decision)
+
+- **Citations.** `ghost_colour` is the stock Torque conversion. In `vendor/Torque-Marble-Blast-Gold/engine/core/nStream.cc:139-142`, `Stream::write(const ColorF&)` converts to `ColorI` and writes bytes. `:155-160` reads them back. `core/color.h:467-470` has `U8(c * 255.0f + 0.5)`, and the reverse is `F32(byte) * (1.0f / 255.0f)`. `fxSunLight.cc:2016,2039-2040,2104,2127-2128` write and read `mFlareColour`/`mMinColour`/`mMaxColour` that way. Stock 1.4 writes floats, so the byte path belongs to the MBG-era base. The original confirms it: in `work/t-289/proton/run/gdb.log`'s dump of `this = 0x566d040`, `+0x2c4` = `0x3e808081` (64/255), `+0x298` = `0x3f65e5e7` (229/255), MaxColour `+0x2d4..` = 143, 138 and 102 /255, and MinColour green `+0x2c8` = `0x3e4cccce` (51 × f32(1/255), the f32 multiply the port does). The wide product, needed for 229 rather than 230, stays `HYPOTHESIS` (x87), as labelled; the read settles the value. The parity test uses the raw `+0x36c`, colour and brightness bits of **both** stops (`bdd-flare` `0x41493727`, `bda-spawn` `0x4192f5a8`) at 1e-5, plus the two byte cases. `cargo test -p botzin-movie flare`: 4 pass. The code is generic: `Flare::new` applies it to every mission. Of the six `fxSunLight` missions (deadcolony, iceland, Islands, world_1, world_3, world_4), only deadcolony has colours other than 0/1, where the conversion is the identity (0 → 0, 1 → 255/255).
+- **Harness.** `calibration.sceneSeconds` is per-shot data (deadcolony `bda-spawn` 18.369949 = `+0x36c` `0x4192f5a8`). It is applied with `sceneTime` after the frame age and `settleMs` steps, and before the view and capture (`map-capture.ts` capture loop). `reference` is per-shot data read by `referenceOf`, with T-229's frame still the default. The capture JSON logs `sceneObjects().effects` as `flare`. The posed run logged colour `.28537938 .25233784 .21502154` against the read `.28537860 .25233695 .21502103`, so the rebuilt dist carries `ghost_colour`: the scratch run without it gave red .2846. Sun position 466.56/543.03/-278.82 matches the read's `+0x270` (axes swapped). No shot or map is special-cased in code. Minor, not blocking: a map with both `sceneT0` and a shot's `sceneSeconds` would let `sceneT0` win, so put the per-shot value last if that ever happens. The `map-capture.test.ts` addition asserts data only (weak, adequate for a calibration table). `docs/architecture/tooling.md` is updated.
+- **Oracle.** `work/runs/f933da8-47a835b64c192f7f/t289-bda-posed.result` (`PASS map-capture score deadcolony/bda-spawn: 1 frame(s), 0 failing cell(s)`, exit 0). Its key had drifted by docs-only edits after the run; the code and dist mtimes predate it. I re-ran the same command through `run-record` on the current tree: `work/runs/f933da8-2d4de32548a0607f/t289-bda-posed.result`, the same first line, `ADAPTER [swiftshader]`, `compared 186 failing 0`. Classic row 1: `work/runs/f933da8-65216c37a2c42cc9/t289-classic-1.result`, `1/1 rows PASS` (world_1, colours 0/1). Both records are SwiftShader by owner decision; a real-GPU rerun is due when a monitor is back.
+- **Frames.** Viewed `work/t-289/posed/score/bda-spawn-heat.png` (port | Proton original | heat). Same camera, bot pose, walls and rock. The upper-left glow now matches, and every unmasked cell is green. Masked differences (scoreboard, speed dial, the red local-player tag inside the bot mask, which is T-322's) are outside the oracle.
+- **Diff.** None against invariants or owner rules. The calibration is an owner-accepted posing input and does not enter game code; the `flare.rs` change is cited and generic. `rocks-terrain` left this oracle for T-301 (orchestrator, recorded in the Oracle line).
+- **Verdict.** PASS. T-289 may close.
+
+### 2026-11-16 orchestrator: closed
+
+Validator PASS on the 2026-11-16 oracle (SwiftShader, owner decision: no monitor). Owed: one real-GPU rerun of
+`bda-spawn` when a monitor is attached (listed in the handoff). `bda-spawn` goes to the owner's second review pass.

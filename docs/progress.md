@@ -119,13 +119,13 @@ _Last updated: 2026-11-14_
 - 2026-11-16: T-289 re-architect: the 1.3 flare gain is the flare phase; posed, `bda-spawn` 0 of 186 failing vs the Proton frame; oracle moved (`260829f`), back to open, waits on T-299. T-299 settle and `bridges-lava` accepted; attempt 3 on the `bda-spawn` body side. Filed T-322 (local player team colour, from T-299 cell 136).
 - 2026-11-16: T-284 done (wiring validated, binary-checked; `ruins-columns` 17 -> 7 failing on SwiftShader; Classic 10/10, no re-bless); whale cells moved to T-323. T-299 blocked at 3/3 (cell 178 only); the 3 s place-to-shot of the original cut `bda-spawn` world cells 31 -> 2.
 - 2026-11-16: T-299 done (re-architect fix, validation 3 PASS): every map shot is taken at the original frame's age from the record (`bda-spawn` 5502 ms, `ship-bubbles` 8255 ms); Bot01's 10 s idle sway explained the turned body; no fitted yaw. T-235 must re-score swamp `smoke-water` (its settle now stacks on the age).
+- 2026-11-16: T-289 done (validator PASS, SwiftShader): flare clock posed per shot from the Proton read, `bda-spawn` 0 of 186 failing against the same-instant original frame; `flare.rs` sends flare colours as the original's ghost bytes (`U8(c*255+.5)`). Real-GPU rerun owed when a monitor is attached.
 - Post-MVP: T-214 (per-frame and per-tick allocation in the port's code; owner, 2026-11-11: heap may grow with the app, but nothing allocates per frame).
 
 ## Running
 
-| Task  | Agent                               | Since      | Scope                                                                                                              | Writes                                      |
-| ----- | ----------------------------------- | ---------- | ------------------------------------------------------------------------------------------------------------------ | ------------------------------------------- |
-| T-289 | waiting on T-299 (`map-capture.ts`) | 2026-11-16 | New oracle: posed flare clock, 0 failing vs the Proton frame; `flare.rs` ghost colour fix uncommitted, unvalidated | `packages/movie/src/flare.rs` (uncommitted) |
+| Task | Agent | Since | Scope | Writes |
+| ---- | ----- | ----- | ----- | ------ |
 
 ## Milestones
 
