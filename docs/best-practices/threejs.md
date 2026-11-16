@@ -70,6 +70,17 @@ nothing.
 7. **Remove listeners and observers** (`resize`, `ResizeObserver`, bus subscriptions, the animation loop) in the same
    `dispose`.
 
+**The allocation gate (T-214).** `apps/game/e2e/allocation.ts` (`--mode allocation`) takes a V8 sampling heap profile
+(`HeapProfiler.startSampling`, 512 B, freed objects included) of a steady-state dev match on the real GPU, once on the
+real clock and once on the manual clock, and fails on any allocation site whose stack holds a port-code frame
+(`apps/*/src`, `packages/*/src`, WASM glue) that is not accepted. The heap may grow with the app (owner, 2026-11-11);
+only allocation that repeats per frame or per tick in port code fails, so the MB/s and KB-per-frame figures are
+printed as report-only and never gate. To accept a site, add `{ key, reason }` to `ACCEPTED_SITES` in
+`apps/game/e2e/allocation-sites.ts` (the `key` is the printed `file function => callee file function`) with a reason
+that says why it is not per-frame (once per turn, only on a change); an engine entry point goes in
+`ENGINE_ENTRYPOINTS` with a cited line of `apps/game/node_modules/three/src/`. Mirror both under "Accepted sites" in
+the task file. Raw profiles and site lists land in `BOTZIN_ALLOCATION_DIR` (default `work/allocation`).
+
 **Checking it:** every task adding pooled or GPU objects names their cleanup path and adds a check that pool sizes and
 `renderer.info.memory` counts return to baseline after a match restart. A leak test runs N match start/stop cycles and asserts that `renderer.info.memory` returns to its
 baseline: the counts (`geometries`, `textures`, `renderTargets`, `programs`) and the byte sizes (`texturesSize`,

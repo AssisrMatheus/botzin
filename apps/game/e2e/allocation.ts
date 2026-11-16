@@ -1,17 +1,29 @@
-// T-158 oracle item 3, browser part: a match's steady state allocates no more than a set bound. Dev server only
-// (`?match` is dev only, INV-ORIGINALS-002). The page's own heap counter (`performance.memory.usedJSHeapSize`) is sampled
-// every 100 ms; the allocation is the sum of its rises (a drop is a collection, which does not undo what was allocated).
+// T-214 oracle item 2 (after T-158): the steady state of a dev match allocates nothing per frame or per tick in the
+// port's own code. Dev server only (`?match` is dev only, INV-ORIGINALS-002).
 //
-//   1. a real-clock match, 10 s after the first seconds: the heap rises by at most RATE_BOUND_MB_PER_S. Before T-158 the
-//      same run rose by 4.7 to 5.0 MB/s here (the HUD rebuilt its React tree every tick; the nameplate redrew a canvas),
-//      and 1.4 to 1.7 MB/s after.
-//   2. a manual-clock match (no tick runs, only drawn frames), 10 s: the heap rises by at most FRAME_BOUND_KB per drawn
-//      frame (measured 89 to 103 KB, mostly three.js's own per-object work). It isolates the per-frame work (placing, effects, nameplates, the renderer's own bookkeeping) from the
-//      per-tick work, so the bound holds whatever the machine's frame rate.
+// THE GATE is per site (owner rule, 2026-11-11: "It's ok for allocation to grow as the app grows, it just cannot
+// allocate per frame"): a V8 sampling heap profile (CDP `HeapProfiler.startSampling`, samplingInterval 512 B, freed
+// objects included) is taken over a 10 s window after a 6 s settle, once on the real clock (ticks and frames) and once
+// on the manual clock (frames only). Every allocation site whose stack holds a port-code frame (`allocation-profile.ts`)
+// must be in `allocation-sites.ts` (`ACCEPTED_SITES`, mirrored in the T-214 task file) with a cited reason; any other
+// fails, and the check names it. Raw profiles are written to `BOTZIN_ALLOCATION_DIR` (default `work/allocation`).
 //
-// The test browser renders on SwiftShader at about 10 frames a second, so the first run is dominated by the per-tick
-// work and the second is the only reading of the per-frame work; the real-GPU re-measure is the orchestrator's.
+// REPORT-ONLY, never failing (owner rule above): the page's heap counter (`performance.memory.usedJSHeapSize`),
+// sampled every 100 ms, summed as MB per second (real clock) and KB per drawn frame (manual clock). They replace
+// T-158's `RATE_BOUND_MB_PER_S` (2.2) and `FRAME_BOUND_KB` (128) as gates; a fixed ceiling on growth is not the rule.
+import { mkdirSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+
 import type { Browser } from './browser.ts';
+
+import {
+  acceptedFor,
+  portSites,
+  type SamplingProfile,
+  type Site,
+  totalBytes,
+  unacceptedSites
+} from './allocation-profile.ts';
 
 /** One check's verdict. */
 export type AllocationCheck = {
@@ -29,17 +41,8 @@ const READY =
 const SETTLE_MS = 6000;
 /** The measured window. */
 const WINDOW_MS = 10_000;
-/**
- * The most heap a real-clock match may allocate, in MB per second (measured 1.4 to 1.7 after T-158, 4.7 before; T-158
- * attempt 3, orchestrator-approved 2026-11-08: tightened from 3 to 2.2 after its cuts, dev reading 1.70).
- */
-export const RATE_BOUND_MB_PER_S = 2.2;
-/**
- * The most heap a drawn frame may allocate with no tick running, in KB. Measured 89 to 103 KB here, about 85% of it three.js's
- * own per-object bookkeeping (`pipeline.render`: uniform and binding updates, cache keys); the bound stops any new per-frame
- * allocation of ours, and cutting the renderer's share needs fewer or batched objects (T-158 notes).
- */
-export const FRAME_BOUND_KB = 128;
+/** The sampling heap profiler's interval (T-214 oracle item 1). */
+const SAMPLING_INTERVAL_BYTES = 512;
 
 /** Starts the sampler on the page; `window.__alloc` holds the heap rises and the drawn frames. */
 const START = `(() => {
@@ -75,30 +78,160 @@ const waitFor = async (browser: Browser, expression: string, what: string) => {
 
   throw new Error(`timed out waiting for ${what}`);
 };
+/** One CDP connection to the page of an agent-browser session. */
+const connectCdp = async (browser: Browser) => {
+  const endpoint = new URL((await browser.run(['get', 'cdp-url'])).trim());
+  const targets = (await (
+    await fetch(`http://${endpoint.host}/json/list`)
+  ).json()) as { type: string; url: string; webSocketDebuggerUrl: string }[];
+  const target = targets.find((item) => item.type === 'page');
 
-/** Opens `query`, lets it settle, and measures the heap rises over the window. */
+  if (target === undefined) throw new Error('no CDP page');
+
+  const socket = new WebSocket(target.webSocketDebuggerUrl);
+
+  await new Promise<void>((resolve, reject) => {
+    socket.addEventListener(
+      'open',
+      () => {
+        resolve();
+      },
+      { once: true }
+    );
+    socket.addEventListener(
+      'error',
+      () => {
+        reject(new Error('CDP connection failed'));
+      },
+      { once: true }
+    );
+  });
+
+  let next = 0;
+  /** Sends one command and resolves with its result. */
+  const send = <T>(method: string, params: object = {}) =>
+    new Promise<T>((resolve, reject) => {
+      next += 1;
+      const id = next;
+      const timer = setTimeout(() => {
+        reject(new Error(`CDP ${method} timed out`));
+      }, 120_000);
+      /** Matches the response to this command. */
+      const receive = (event: MessageEvent) => {
+        const message = JSON.parse(String(event.data)) as {
+          error?: unknown;
+          id?: number;
+          result?: T;
+        };
+
+        if (message.id !== id) return;
+
+        clearTimeout(timer);
+        socket.removeEventListener('message', receive);
+
+        if (message.error === undefined) resolve(message.result as T);
+        else reject(new Error(JSON.stringify(message.error)));
+      };
+
+      socket.addEventListener('message', receive);
+      socket.send(JSON.stringify({ id, method, params }));
+    });
+
+  /** Closes the connection. */
+  const close = () => {
+    socket.close();
+  };
+
+  return { close, send };
+};
+
+/** What one window returned. */
+type Window = {
+  readonly frames: number;
+  readonly profile: SamplingProfile;
+  readonly rises: number;
+  readonly samples: number;
+};
+
+/** Opens `query`, lets it settle, and samples the heap profile and the heap rises over the window. */
 const measure = async (browser: Browser, url: string, query: string) => {
   await browser.run(['open', `${url}?${query}`]);
   await waitFor(browser, READY, 'the match');
   await Bun.sleep(SETTLE_MS);
 
-  if (!(await browser.evaluate<boolean>(START))) {
-    throw new Error('performance.memory is unavailable');
+  const cdp = await connectCdp(browser);
+
+  try {
+    await cdp.send('HeapProfiler.enable');
+    await cdp.send('HeapProfiler.startSampling', {
+      includeObjectsCollectedByMajorGC: true,
+      includeObjectsCollectedByMinorGC: true,
+      samplingInterval: SAMPLING_INTERVAL_BYTES
+    });
+
+    if (!(await browser.evaluate<boolean>(START))) {
+      throw new Error('performance.memory is unavailable');
+    }
+
+    await Bun.sleep(WINDOW_MS);
+
+    const totals = await browser.evaluate<{
+      frames: number;
+      rises: number;
+      samples: number;
+    }>(STOP);
+    const { profile } = await cdp.send<{ profile: SamplingProfile }>(
+      'HeapProfiler.stopSampling'
+    );
+
+    if (totals === undefined) {
+      throw new Error('the heap sampler returned nothing');
+    }
+
+    return { ...totals, profile } satisfies Window;
+  } finally {
+    cdp.close();
   }
+};
 
-  await Bun.sleep(WINDOW_MS);
+/** Bytes per drawn frame as KB, one decimal. */
+const kbPerFrame = (bytes: number, frames: number) =>
+  Number((bytes / 1e3 / Math.max(1, frames)).toFixed(1));
 
-  const totals = await browser.evaluate<{
-    frames: number;
-    rises: number;
-    samples: number;
-  }>(STOP);
+/** A site's printed line: frame, leaf, KB per frame and who allocated. */
+const siteLine = (site: Site, frames: number) =>
+  `${site.module} | ${site.frame} => ${site.callee} (leaf ${site.leaf}) | ${String(kbPerFrame(site.bytes, frames))} KB/frame | ${site.origin}`;
 
-  if (totals === undefined) {
-    throw new Error('the heap sampler returned nothing');
-  }
+/** Writes the raw profile and the site list of one window; returns the file written. */
+const record = (label: string, window: Window, sites: readonly Site[]) => {
+  const dir = process.env.BOTZIN_ALLOCATION_DIR ?? join('work', 'allocation');
 
-  return totals;
+  mkdirSync(dir, { recursive: true });
+
+  const base = join(
+    dir,
+    `${label}-${new Date().toISOString().replaceAll(':', '-')}`
+  );
+
+  writeFileSync(`${base}.heapprofile`, JSON.stringify(window.profile));
+  writeFileSync(
+    `${base}.sites.json`,
+    JSON.stringify(
+      {
+        frames: window.frames,
+        sites: sites.map((site) => ({
+          ...site,
+          kbPerFrame: kbPerFrame(site.bytes, window.frames)
+        })),
+        totalBytes: totalBytes(window.profile),
+        windowMs: WINDOW_MS
+      },
+      null,
+      2
+    )
+  );
+
+  return base;
 };
 
 /** Runs the two windows. */
@@ -111,31 +244,53 @@ export const allocationChecks = async (browser: Browser, url: string) => {
 
   await browser.run(['set', 'viewport', '960', '540']);
 
-  const real = await measure(browser, url, 'match');
-  const rate = real.rises / 1e6 / (WINDOW_MS / 1000);
+  for (const [label, query] of [
+    ['real-clock', 'match'],
+    ['manual-clock', 'match&clock=manual']
+  ] as const) {
+    const window = await measure(browser, url, query);
+    const sites = portSites(window.profile);
+    const failing = unacceptedSites(sites);
+    const base = record(label, window, sites);
+    const rate = window.rises / 1e6 / (WINDOW_MS / 1000);
 
-  add(
-    `allocation: a real-clock match allocates at most ${String(RATE_BOUND_MB_PER_S)} MB/s in steady state`,
-    real.samples > 50 && rate <= RATE_BOUND_MB_PER_S,
-    JSON.stringify({
-      frames: real.frames,
-      mbPerSecond: Number(rate.toFixed(2)),
-      samples: real.samples
-    })
-  );
+    // Report-only (owner rule, 2026-11-11): printed, never failing.
+    console.error(
+      `ALLOCATION [${label}] report-only: ${rate.toFixed(2)} MB/s, ${String(kbPerFrame(window.rises, window.frames))} KB/frame (heap counter), ${String(window.frames)} frames in ${String(WINDOW_MS / 1000)} s; profile ${base}`
+    );
 
-  const manual = await measure(browser, url, 'match&clock=manual');
-  const perFrameKb = manual.rises / 1e3 / Math.max(1, manual.frames);
+    for (const site of failing) {
+      console.error(
+        `ALLOCATION [${label}] UNACCEPTED ${siteLine(site, window.frames)}`
+      );
+    }
 
-  add(
-    `allocation: a drawn frame with no tick allocates at most ${String(FRAME_BOUND_KB)} KB`,
-    manual.samples > 50 && manual.frames > 20 && perFrameKb <= FRAME_BOUND_KB,
-    JSON.stringify({
-      frames: manual.frames,
-      kbPerFrame: Number(perFrameKb.toFixed(1)),
-      samples: manual.samples
-    })
-  );
+    for (const site of sites) {
+      const entry = acceptedFor(site);
+
+      if (entry !== undefined) {
+        console.error(
+          `ALLOCATION [${label}] accepted ${siteLine(site, window.frames)}: ${entry.reason}`
+        );
+      }
+    }
+
+    add(
+      `allocation: a ${label} match has no unaccepted allocation site with a port-code frame`,
+      window.samples > 50 && window.frames > 20 && failing.length === 0,
+      JSON.stringify({
+        frames: window.frames,
+        kbPerFrame: kbPerFrame(window.rises, window.frames),
+        mbPerSecond: Number(rate.toFixed(2)),
+        profile: base,
+        samples: window.samples,
+        unaccepted: failing.length,
+        unacceptedSites: failing
+          .slice(0, 6)
+          .map((site) => siteLine(site, window.frames))
+      })
+    );
+  }
 
   return checks;
 };
