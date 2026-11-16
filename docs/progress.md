@@ -18,9 +18,9 @@ _Last updated: 2026-11-16_
 
 | State   | Count |
 | ------- | ----- |
-| Open    | 64    |
+| Open    | 68    |
 | Blocked | 1     |
-| Done    | 261   |
+| Done    | 262   |
 
 ## Queued
 
@@ -130,11 +130,16 @@ _Last updated: 2026-11-16_
 - 2026-11-16: T-301 done (`f9aece0`, validation 3 PASS after a re-architect fix at 3/3): zero stored normals take no diffuse (per-vertex `_DTS_DIFFUSE` from dts-to-gltf; original draws the stored array with GL_NORMALIZE off); deadcolony `rocks-terrain` 23 -> 0 failing, all four shots pass; Classic row 1 0 LSB. TSStatic light wiring filed as T-326.
 - 2026-11-16: closing suites on `a3b3f89`, real GPU (`work/runs/a3b3f89-*`): Classic 10/10, restart PASS, planted control FAIL as required, MVP 7/7 twice on `a3b3f89-249d178cbb44f29f`, presets, waiting camera, `cargo test --workspace -- --ignored` PASS; default e2e fails only T-313 (labels) and T-314 (allocation 16.7 MB/s); its `dev:match` wall-clock timing FAIL passed on the rerun alone. Owner review of T-301/T-324/T-285 served remotely (owner off-LAN, `calibre.assisr.com` route, `work/review-2026-11-16-third/`).
 - Post-MVP: T-214 (per-frame and per-tick allocation in the port's code; owner, 2026-11-11: heap may grow with the app, but nothing allocates per frame).
+- 2026-11-16 (allocation session): JOB = T-214 (profile, list, per-site gate), then T-314 children per module, then T-078 oracle re-scope. Baseline: 16.7 MB/s over 2409 frames, 6.27 MB/s over 601 frames (bound 2.2). T-214 oracle updated (retired locks, real GPU); attempt 1 dispatched.
+- 2026-11-16: T-214 done (`c2183ea`, validator PASS after 4 checks): per-site allocation gate (`--mode allocation`, CDP sampling heap profile, real and manual clock); MB/s report-only. Real GPU: 16.7-16.9 MB/s over 2406 frames, 311 unaccepted port sites (real clock), 78 (manual, 2183 frames); 47 KB/frame three.js's own render, engine-attributed. Record `work/runs/c390e5e-890fc321cfacb9d2/t214-allocation.result`. T-314 split into T-327 to T-331 (one module each); T-327, T-328, T-330 dispatched.
 
 ## Running
 
-| Task | Agent | Since | Scope | Writes |
-| ---- | ----- | ----- | ----- | ------ |
+| Task  | Agent                          | Since      | Scope                                                                                      | Writes               |
+| ----- | ------------------------------ | ---------- | ------------------------------------------------------------------------------------------ | -------------------- |
+| T-327 | re-analyst (Sonnet), attempt 1 | 2026-11-16 | 3D HUD overlays: wind arrow, radar, nameplates                                             | see task write paths |
+| T-328 | re-analyst (Sonnet), attempt 1 | 2026-11-16 | Effects, particles, smoke trail                                                            | see task write paths |
+| T-330 | re-analyst (Sonnet), attempt 1 | 2026-11-16 | Renderer core, shadows, lighting, sky, water, terrain (holds match-engine.ts, pipeline.ts) | see task write paths |
 
 ## Milestones
 

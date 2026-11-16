@@ -32,3 +32,14 @@ shows.
 
 Default e2e alone on a clean GPU (`work/runs/442e9f8-761a622d4ea2f490/e2e-real-clean.result`, `nvidia/ampere`):
 6.27 MB/s against the 2.2 MB/s bound (601 frames).
+
+### 2026-11-16 orchestrator: split into per-module children
+
+T-214's site list (`work/t-214/*.sites.json`, per file in `work/t-214/by-file.txt`) grouped by owning files, write
+paths disjoint: T-327 (3D HUD overlays: wind arrow, radar, nameplates, labels), T-328 (effects, particles, smoke
+trail), T-329 (bot pose, movie, scene objects; `packages/movie`), T-330 (renderer core, shadows, lighting, sky,
+water, terrain; holds `match-engine.ts` and `pipeline.ts`), T-331 (React HUD, match glue, audio, codec). Each child's
+oracle: T-214's gate shows no unaccepted site in its files on both clocks, 2 runs on one key; module tests, Classic,
+MVP and restart pass. Accepted sites are proposed in each child file and moved into
+`apps/game/e2e/allocation-sites.ts` by the orchestrator after validation (one writer for that file). T-314 itself
+closes on the allocation check passing 3 real-GPU runs on one key, bound unchanged.
