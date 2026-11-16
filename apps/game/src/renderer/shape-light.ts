@@ -43,25 +43,39 @@ export type GroundLightmap = {
 };
 
 /**
- * The ground colour at a Torque-space point: the lumel of the lightmap at `floor((p - origin) / lmapSize)` wrapped to the
- * map, with `lmapSize = squareSize * 256 / 512` (`sceneObject.cc:2108-2121`).
+ * The ground colour at a Torque-space point, written into `out` (no allocation): the lumel of the lightmap at
+ * `floor((p - origin) / lmapSize)` wrapped to the map, with `lmapSize = squareSize * 256 / 512` (`sceneObject.cc:2108-2121`).
  */
-export const groundColorAt = (
+export const groundColorInto = (
   map: GroundLightmap,
   x: number,
-  y: number
-): readonly [number, number, number] => {
+  y: number,
+  out: { b: number; g: number; r: number }
+) => {
   const lumelSize = (map.squareSize * 256) / LIGHTMAP_SIZE;
   const mask = LIGHTMAP_SIZE - 1;
   const px = Math.floor((x - map.origin[0]) / lumelSize) & mask;
   const py = Math.floor((y - map.origin[1]) / lumelSize) & mask;
   const at = (py * LIGHTMAP_SIZE + px) * 3;
 
-  return [
-    lumelChannel(map.v5[at] ?? 0),
-    lumelChannel(map.v5[at + 1] ?? 0),
-    lumelChannel(map.v5[at + 2] ?? 0)
-  ];
+  out.r = lumelChannel(map.v5[at] ?? 0);
+  out.g = lumelChannel(map.v5[at + 1] ?? 0);
+  out.b = lumelChannel(map.v5[at + 2] ?? 0);
+
+  return out;
+};
+
+const scratchGround = { b: 0, g: 0, r: 0 };
+
+/** The ground colour at a Torque-space point as a tuple (see {@link groundColorInto}). */
+export const groundColorAt = (
+  map: GroundLightmap,
+  x: number,
+  y: number
+): readonly [number, number, number] => {
+  const { b, g, r } = groundColorInto(map, x, y, scratchGround);
+
+  return [r, g, b];
 };
 
 /** The fixed-function light of one channel for a surface whose normal makes `cosine` with the sun, before clamping. */

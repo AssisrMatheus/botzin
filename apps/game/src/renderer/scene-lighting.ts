@@ -37,11 +37,14 @@ import type { GroundHit } from './interior-ambient.ts';
 
 import {
   groundColorAt,
+  groundColorInto,
   type GroundLightmap,
   LIGHTMAP_SIZE,
+  NO_GROUND_AMBIENT,
   SHAPE_LIGHT_AMBIENT_SHARE,
   SHAPE_LIGHT_DIFFUSE_SHARE,
-  SHAPE_TEXENV_RGB_SCALE
+  SHAPE_TEXENV_RGB_SCALE,
+  terrainInReach
 } from './shape-light.ts';
 import {
   terrainDetailFactor,
@@ -136,6 +139,18 @@ export const terrainBaseChannel = (blend: number, lumel: number) =>
 /** What an object registered with the lighting does once shadows are on. */
 export type ShadowRole = { readonly cast: boolean; readonly receive: boolean };
 
+/**
+ * The cached `getLightingAmbientColor` result of one ambient `Actor` (T-284): the colour `X` its shape is lit with, the
+ * shape's local box centre the ray starts from, and the dirty flag (`this+0x55`, `bin:0x5fefc1`).
+ */
+type AmbientActor = {
+  /** The shape's world-box centre in the holder's space. */
+  readonly centre: Vector3;
+  /** The last colour (`this+0x80..0x88`): the constructor's 0.5 until a ray hits something. */
+  readonly colour: Vector3;
+  dirty: boolean;
+};
+
 /** Every material of a mesh, whether it has one or several. */
 const materialsOf = (mesh: Mesh): readonly Material[] =>
   Array.isArray(mesh.material) ? mesh.material : [mesh.material];
@@ -163,6 +178,58 @@ export const createSceneLighting = (
   /** The interior ground probe (T-288): the vertex colour under a shape standing on an interior, else `undefined`. */
   let interiorProbe:
     ((from: Vector3) => Readonly<GroundHit> | undefined) | undefined;
+
+  /** The terrain's height at a Torque (x, y), for the ambient ray (`getLightingAmbientColor`, T-284). */
+  let terrainHeight: ((x: number, y: number) => number) | undefined;
+  const ambientActors = new Map<Object3D, AmbientActor>();
+  const rayStart = new Vector3();
+  const rayGround = { b: 0, g: 0, r: 0 };
+
+  /**
+   * `SceneObject::getLightingAmbientColor` for an ambient `Actor` (`bin:0x5fef40`): a ray from the world-box centre 100
+   * units down against interiors and terrain (mask 0xc); a hit sets the colour, a miss keeps the last one (0.5 from the
+   * constructor `bin:0x5fd9c0`), and the call returns 1 either way. It runs only while the dirty byte is set.
+   */
+  const refreshAmbient = (holder: Object3D, actor: AmbientActor) => {
+    actor.dirty = false;
+    rayStart.copy(actor.centre).applyMatrix4(holder.matrixWorld);
+
+    const hit = interiorProbe?.(rayStart);
+
+    if (hit !== undefined) {
+      actor.colour.set(hit.r, hit.g, hit.b);
+
+      return;
+    }
+
+    if (
+      ground !== undefined &&
+      terrainHeight !== undefined &&
+      terrainInReach(rayStart.y, terrainHeight(rayStart.x, -rayStart.z))
+    ) {
+      groundColorInto(ground, rayStart.x, -rayStart.z, rayGround);
+      actor.colour.set(rayGround.r, rayGround.g, rayGround.b);
+    }
+  };
+
+  /** The ambient actor an object belongs to (itself or the nearest registered ancestor), if any. */
+  const ambientActorOf = (object: Object3D) => {
+    let node: null | Object3D = object;
+
+    while (node !== null) {
+      const actor = ambientActors.get(node);
+
+      if (actor !== undefined) {
+        if (actor.dirty) refreshAmbient(node, actor);
+
+        return actor;
+      }
+
+      node = node.parent;
+    }
+
+    return undefined;
+  };
 
   const [x, y, z] = desc.direction;
   sun.position.set(-x, -z, y);
@@ -205,6 +272,17 @@ export const createSceneLighting = (
     groundColor.onObjectUpdate(({ object }) => {
       if (object === null) {
         lit.value = 0;
+
+        return;
+      }
+
+      // An ambient `Actor` is lit from its cached ray result, recomputed only when its transform changed (T-284).
+      const actor =
+        ambientActors.size === 0 ? undefined : ambientActorOf(object);
+
+      if (actor !== undefined) {
+        groundColor.value.copy(actor.colour);
+        lit.value = 1;
 
         return;
       }
@@ -413,6 +491,9 @@ export const createSceneLighting = (
   });
 
   return {
+    /** The colour `X` an ambient actor is lit with now (recomputed first when dirty); `undefined` when not registered. */
+    ambientColour: (holder: Object3D): Readonly<Vector3> | undefined =>
+      ambientActorOf(holder)?.colour,
     applyTerrainLightmap,
     describe,
     /** Releases the materials and alpha textures created by the lighting seam. */
@@ -428,11 +509,22 @@ export const createSceneLighting = (
       registered.clear();
       ground = undefined;
       interiorProbe = undefined;
+      terrainHeight = undefined;
+      ambientActors.clear();
       ambient.removeFromParent();
       sun.removeFromParent();
       sun.dispose();
     },
     dynamicShapeColor,
+    /**
+     * Marks the ambient actor `holder` dirty: its transform changed (`SceneObject::setTransform`, stock
+     * `sceneObject.cc:577`), so the next draw casts its ray again. A holder that is not registered is ignored.
+     */
+    markAmbientDirty: (holder: Object3D) => {
+      const actor = ambientActors.get(holder);
+
+      if (actor !== undefined) actor.dirty = true;
+    },
     /** The lights to add to the scene: the ambient light and the sun. */
     objects: [ambient, sun] satisfies Object3D[],
     /** Counts the lights and disposable terrain resources owned by this lighting seam. */
@@ -443,9 +535,25 @@ export const createSceneLighting = (
       return count;
     },
     register,
+    /**
+     * Registers an ambient `Actor` (a whale, the blimp): the shapes under `holder` light from the ray of its world-box
+     * centre, `centre` being that centre in the holder's space. The colour starts at the constructor's 0.5.
+     */
+    registerAmbientActor: (holder: Object3D, centre: Vector3) => {
+      ambientActors.set(holder, {
+        centre: centre.clone(),
+        colour: new Vector3(
+          NO_GROUND_AMBIENT,
+          NO_GROUND_AMBIENT,
+          NO_GROUND_AMBIENT
+        ),
+        dirty: true
+      });
+    },
     /** Sets (or clears) the interior ground probe the dynamic shapes read (T-288); the caller owns the probe's data. */
     setInteriorProbe: (probe: typeof interiorProbe) => {
       interiorProbe = probe;
+      for (const actor of ambientActors.values()) actor.dirty = true;
     },
     setShadows,
     /**
@@ -464,6 +572,11 @@ export const createSceneLighting = (
       ambient.color.setRGB(...light.ambient);
       sun.position.set(-lx, -lz, ly);
     },
+    /** Sets (or clears) the terrain height the ambient ray tests against; the caller owns the data. */
+    setTerrainHeight: (height: typeof terrainHeight) => {
+      terrainHeight = height;
+      for (const actor of ambientActors.values()) actor.dirty = true;
+    },
     shapeColor,
     sun,
     /** Light travel direction in Torque coordinates, also consumed by the water. */
@@ -471,6 +584,10 @@ export const createSceneLighting = (
     /** Forgets a registered root (an entity that left the match), so the lighting does not keep it alive. */
     unregister: (root: Object3D) => {
       registered.delete(root);
+    },
+    /** Forgets an ambient actor registered by `registerAmbientActor`. */
+    unregisterAmbientActor: (holder: Object3D) => {
+      ambientActors.delete(holder);
     }
   };
 };

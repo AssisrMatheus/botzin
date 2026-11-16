@@ -592,6 +592,16 @@ export const createMatchEngine = async ({
   }
 
   // A shape standing on an interior takes the interior's vertex light, not the terrain's (T-288, `interior-ambient.ts`).
+  // The ambient ray of an `Actor` also tests the terrain height (`getLightingAmbientColor`, mask 0xc, T-284).
+  lighting.setTerrainHeight((x, y) =>
+    terrainHeightAt(
+      terrainData.heights,
+      placement.squareSize,
+      placement.position,
+      x,
+      y
+    )
+  );
   if (interiors.grounds.length > 0) {
     lighting.setInteriorProbe(
       createInteriorProbe(interiors.grounds, (x, y) =>

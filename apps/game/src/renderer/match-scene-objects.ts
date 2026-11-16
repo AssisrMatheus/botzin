@@ -12,6 +12,7 @@ import {
   AdditiveBlending,
   type AnimationClip,
   AnimationMixer,
+  Box3,
   Group,
   type Material,
   Matrix4,
@@ -40,7 +41,7 @@ import {
 import { detailSizesOf, placeStatic } from './match-statics.ts';
 import { createMissionWall, loadWallTexture } from './mission-area-wall.ts';
 import { movieMatrix } from './movie-pose.ts';
-import { convertNodeMaterials } from './node-materials.ts';
+import { convertNodeMaterials, type ShapeKind } from './node-materials.ts';
 import {
   createSmokeMesh,
   createTrailDriver,
@@ -57,6 +58,7 @@ import {
   WORLD_1_SUN_FLARE
 } from './world-effects.ts';
 import { WORLD_1_SKY, WORLD_1_SUN } from './world-environment.ts';
+import { markFogOrigin } from './world-fog-shapes.ts';
 import { STATIC_SHAPE_AMBIENT } from './world-scene-objects.ts';
 
 /** One ambient actor: its shape, the Rust movie that moves it, and the threads its movie's script keys start. */
@@ -226,7 +228,8 @@ const keepLargestDetail = (model: Object3D) => {
  */
 export const createMatchSceneObjects = (
   assets: SceneObjectAssets,
-  scenery: SceneScenery = WORLD_1_SCENERY
+  scenery: SceneScenery = WORLD_1_SCENERY,
+  lighting?: SceneLighting
 ) => {
   const group = new Group();
   group.name = 'sceneObjects';
@@ -236,6 +239,23 @@ export const createMatchSceneObjects = (
       : createMissionWall(assets.wall.mission, assets.wall.map);
   if (wall !== undefined) group.add(wall.group);
 
+  /** The ambient `Actors` registered with the lighting, to forget on dispose. */
+  const ambientHolders: Group[] = [];
+  /**
+   * An `Actor` takes `ShapeBase::renderObject`'s fog of its origin and `getLightingAmbientColor`'s ray from its world-box
+   * centre (T-284, `bin:0x5fef40`); the shape's box centre is taken at the identity pose, which the movie then carries.
+   */
+  const ambientActor = (holder: Group) => {
+    markFogOrigin(holder);
+    if (lighting === undefined) return;
+    holder.updateMatrixWorld(true);
+
+    const box = new Box3().setFromObject(holder, true);
+
+    if (box.isEmpty()) return;
+    lighting.registerAmbientActor(holder, box.getCenter(new Vector3()));
+    ambientHolders.push(holder);
+  };
   const blimp = new Group();
   const actorShape = scenery.movie?.actor.shape ?? '';
   blimp.name = scenery.movie?.name ?? '';
@@ -256,6 +276,7 @@ export const createMatchSceneObjects = (
     blimpModel.rotation.y = Math.PI;
     blimp.add(blimpModel);
     group.add(blimp);
+    ambientActor(blimp);
   }
 
   const mixers: AnimationMixer[] = [];
@@ -282,6 +303,7 @@ export const createMatchSceneObjects = (
     model.rotation.y = Math.PI;
     holder.add(model);
     group.add(holder);
+    ambientActor(holder);
     for (const name of actor.threads) {
       const clip = actor.shape.clips.find(
         (candidate) => candidate.name === name
@@ -393,6 +415,14 @@ export const createMatchSceneObjects = (
   }
 
   const scratch = new Matrix4();
+  /** Sets an actor's transform; a changed one dirties its ambient ray (`SceneObject::setTransform`, stock `sceneObject.cc:577`). */
+  const moveAmbient = (holder: Group, matrix: Matrix4) => {
+    if (!holder.matrix.equals(matrix)) {
+      holder.matrix.copy(matrix);
+      lighting?.markAmbientDirty(holder);
+    }
+    holder.matrixWorldNeedsUpdate = true;
+  };
   /** The last pose error, so a failing movie is visible to a test instead of silently freezing the blimp. */
   let failure: Error | undefined;
   /** The clock reading at the first draw: the movie starts playing when the match is running (`Movie::play`). */
@@ -420,8 +450,7 @@ export const createMatchSceneObjects = (
     if (pose instanceof Error) {
       failure = pose;
     } else if (pose !== undefined) {
-      blimp.matrix.copy(movieMatrix(pose, scratch));
-      blimp.matrixWorldNeedsUpdate = true;
+      moveAmbient(blimp, movieMatrix(pose, scratch));
     }
     for (const actor of actors) {
       const actorPose = actor.movie.pose(elapsed * 1000);
@@ -429,8 +458,7 @@ export const createMatchSceneObjects = (
       if (actorPose instanceof Error) {
         failure = actorPose;
       } else {
-        actor.holder.matrix.copy(movieMatrix(actorPose, scratch));
-        actor.holder.matrixWorldNeedsUpdate = true;
+        moveAmbient(actor.holder, movieMatrix(actorPose, scratch));
       }
     }
     for (const mixer of mixers) {
@@ -511,6 +539,8 @@ export const createMatchSceneObjects = (
 
   /** Frees the GPU resources of the clones and the effects and stops the clips; the assets belong to the loader. */
   const dispose = () => {
+    for (const holder of ambientHolders)
+      lighting?.unregisterAmbientActor(holder);
     wall?.dispose();
     for (const mixer of mixers) {
       mixer.stopAllAction();
@@ -578,8 +608,12 @@ const hasDtsFlag = (material: Material, flag: string) => {
  * materials, and an additive one blends `GL_SRC_ALPHA, GL_ONE` (`vendor/tge14/$HWNDPARENT/engine/ts/tsMesh.cc:849`;
  * a translucent one already stops writing depth, `tsMesh.cc:826`).
  */
-const prepareMaterials = (root: Object3D, lighting: SceneLighting) => {
-  convertNodeMaterials(root, lighting);
+const prepareMaterials = (
+  root: Object3D,
+  lighting: SceneLighting,
+  kind: ShapeKind
+) => {
+  convertNodeMaterials(root, lighting, kind);
 
   const converted = new Map<Material, Material>();
   /** Returns the node-material form of a material, once per shared material. */
@@ -620,11 +654,12 @@ const prepareMaterials = (root: Object3D, lighting: SceneLighting) => {
 const loadShape = async (
   loader: GLTFLoader,
   name: string,
-  lighting: SceneLighting
+  lighting: SceneLighting,
+  kind: ShapeKind = 'static'
 ) => {
   const gltf = await loader.loadAsync(modelUrl(name));
 
-  prepareMaterials(gltf.scene, lighting);
+  prepareMaterials(gltf.scene, lighting, kind);
 
   return { clips: gltf.animations, model: gltf.scene } satisfies SceneShape;
 };
@@ -885,13 +920,18 @@ export const loadMatchSceneObjects = async (
   }
   const actorShapes = await Promise.all(
     map.scenery.actors.map((actor) =>
-      loadShape(loader, shapeStem(actor.actor.shape), lighting)
+      loadShape(loader, shapeStem(actor.actor.shape), lighting, 'dynamic')
     )
   );
   const [blimp, outdoor, coronaMap, smokeMap, wallMap] = await Promise.all([
     movie === undefined || sceneMovie === undefined
       ? undefined
-      : loadShape(loader, shapeStem(sceneMovie.actor.shape), lighting),
+      : loadShape(
+          loader,
+          shapeStem(sceneMovie.actor.shape),
+          lighting,
+          'dynamic'
+        ),
     outdoorShape === undefined
       ? undefined
       : loadShape(loader, shapeStem(outdoorShape), lighting),
@@ -961,7 +1001,8 @@ export const loadMatchSceneObjects = async (
         ? {}
         : { wall: { map: wallMap, mission: map.missionWall } })
     },
-    map.scenery
+    map.scenery,
+    lighting
   );
 
   return {
