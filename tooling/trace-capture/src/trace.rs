@@ -81,7 +81,7 @@ impl Rec {
 /// The rectangle and floor of the `MissionArea` object, as the clamp at `bin:0x4b5bde` tests them.
 ///
 /// `x y w h` are the `i32` fields at object `+0x4c`, `+0x50`, `+0x54`, `+0x58` and `bottom` the `f32` at `+0x68`, all
-/// read by `0x497b60` (`docs/tasks/open/T-054-golden-2-long-arcs-second-bot.md`, Notes "Counter clamp rule").
+/// read by `0x497b60` (`T-054`, Notes "Counter clamp rule").
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct AreaBounds {
     /// Left edge (`+0x4c`).

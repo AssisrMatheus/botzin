@@ -47,7 +47,7 @@
 //!
 //! A `<move>` is `null` (no move: an object the server does not drive and that has no AI move) or 15 tokens:
 //! `x y z yaw pitch roll` (f32 bit words), then `freelook fp blimp t0 t1 t2 t3 t4 t5` (`0` or `1`), the `Move` layout
-//! of `docs/tasks/open/T-005-observe-gameplay.md` (Phase 1, (f)). `dt`, `delay` are f32 bit words; `slot` is `0..=3`.
+//! of `T-005` (Phase 1, (f)). `dt`, `delay` are f32 bit words; `slot` is `0..=3`.
 //!
 //! **Process list.** `GameBase::onAdd` links a server object before the head of the server process list
 //! (`bin:0x48605f push 0x93c5b8; call 0x402973`, thunk to `plLinkBefore` `bin:0x485bc0`: `next(+0x25c) = head`,

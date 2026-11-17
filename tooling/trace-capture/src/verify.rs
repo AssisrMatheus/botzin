@@ -1,6 +1,6 @@
 //! `trace-capture verify`: the mechanical checks of the T-042 oracle (hardened by T-053), run on a stored run directory.
 //!
-//! Four checks mirror the numbered conditions of the oracle line in `docs/tasks/blocked/T-042-wine-trace-capture.md`:
+//! Four checks mirror the numbered conditions of the oracle line in `T-042`:
 //! provenance, shots, one server trajectory per shot, and damage at the damage call. A fifth, `scenario`, runs only with
 //! `--scenario` ([`crate::scenario`]). A failure names the shot, the tick and the field that broke the check. A run may
 //! still PASS with limits that the format cannot yet remove; each one is printed as a `caveat` line, never hidden.

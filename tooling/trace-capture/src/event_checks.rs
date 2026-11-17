@@ -5,7 +5,7 @@
 //! that runs out of ammunition) fails when the run never produced it, so a check cannot pass vacuously. Findings that
 //! the checks measured (observed timeouts, tick counts, queue ties) are returned as `finding` lines.
 //!
-//! The derivations, with their evidence (`docs/tasks/open/T-005-observe-gameplay.md`, Phase 1):
+//! The derivations, with their evidence (`T-005`, Phase 1):
 //!
 //! - **Filter.** `Player::processTick` (`bin:0x4b0120`) with `disableMove` (`+0x830`, tested at `bin:0x4b01ec`) copies
 //!   the move, zeroes `x y z` (`0x4b0200..0x4b0208`) and the six triggers (`0x4b020c..0x4b0218`), keeps the rest, and

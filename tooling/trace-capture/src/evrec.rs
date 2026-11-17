@@ -9,7 +9,7 @@
 //! the registers, the raw `lastTick` (`bin:0x93c828`) and, for the program counter that stopped, the reads of that
 //! record. [`parse_stop`] turns the output into a [`Stop`], and [`EvRecorder::handle`] writes the records.
 //!
-//! **Binding conditions of the round-3 freeze review** (`docs/tasks/open/T-005-observe-gameplay.md`), and where they are
+//! **Binding conditions of the round-3 freeze review** (`T-005`), and where they are
 //! kept:
 //!
 //! 1. `orderList` runs for the client list too. The entry stop (`bin:0x48dbd0`) remembers whether `ECX == 0x93c5b8`, and
