@@ -104,6 +104,33 @@ const lodGeometry = (
 /** Where the block's corner sits, which is not a free parameter of the block's size. */
 const BLOCK_SIDE = 256;
 
+/** Leaves an attribute's update ranges as they are. */
+const keepRanges = () => undefined;
+
+/**
+ * Gives an attribute one update range that stays: three's WebGPU upload calls `clearUpdateRanges` after every upload
+ * (`WebGPUAttributeUtils.js:272`), which empties the array, and the next `addUpdateRange` then makes a new range object and
+ * a new backing store each time the camera moves. Here the range is made once, and the attribute's own
+ * `clearUpdateRanges` leaves it in place (T-330); {@link markUpdated} rewrites its count.
+ */
+const keepOneRange = (attribute: BufferAttribute) => {
+  attribute.clearUpdateRanges();
+  attribute.addUpdateRange(0, 0);
+  attribute.clearUpdateRanges = keepRanges;
+};
+
+/** Marks the first `count` values of an attribute as the only range to upload, without allocating. */
+const markUpdated = (attribute: BufferAttribute, count: number) => {
+  const only = attribute.updateRanges[0];
+
+  if (only !== undefined) {
+    only.start = 0;
+    only.count = count;
+  }
+
+  attribute.needsUpdate = true;
+};
+
 /** Rebuilds `mesh`'s triangles from the Rust level of detail when the camera or the projection changes. */
 const lodDriver = (
   lod: TerrainLod,
@@ -115,10 +142,17 @@ const lodDriver = (
   const uv = geometry.getAttribute('uv');
   const normal = geometry.getAttribute('normal');
   const { index } = geometry;
-  let key = Number.NaN;
-  let lastX = Number.NaN;
-  let lastY = Number.NaN;
-  let lastZ = Number.NaN;
+  // The last camera and projection: fields of one object, not captured `let`s (a double stored into a closure variable is a
+  // new heap number per write) (T-340).
+  const last = { key: Number.NaN, x: Number.NaN, y: Number.NaN, z: Number.NaN };
+  /** The inputs of one level-of-detail update, refilled in place. */
+  const args = {
+    screenError: SCREEN_ERROR,
+    worldToScreen: 0,
+    x: 0,
+    y: 0,
+    z: 0
+  };
 
   if (
     !(position instanceof BufferAttribute) ||
@@ -128,6 +162,11 @@ const lodDriver = (
   ) {
     throw new Error('the level-of-detail geometry lost an attribute');
   }
+
+  keepOneRange(position);
+  keepOneRange(uv);
+  keepOneRange(normal);
+  keepOneRange(index);
 
   const positions = position.array as Float32Array;
   const uvs = uv.array as Float32Array;
@@ -141,41 +180,33 @@ const lodDriver = (
   /** Rebuilds the triangles for the camera when it or the projection moved. */
   const update = (camera: Vector3, worldToScreen: number) => {
     // The block's own Torque space: x east, y north (scene -z), z up (scene y), relative to the block's corner.
-    const x = camera.x - origin[0];
-    const y = -camera.z - origin[1];
-    const z = camera.y;
+    args.x = camera.x - origin[0];
+    args.y = -camera.z - origin[1];
+    args.z = camera.y;
+    args.worldToScreen = worldToScreen;
 
-    if (x === lastX && y === lastY && z === lastZ && worldToScreen === key) {
+    if (
+      args.x === last.x &&
+      args.y === last.y &&
+      args.z === last.z &&
+      worldToScreen === last.key
+    ) {
       return;
     }
 
-    lastX = x;
-    lastY = y;
-    lastZ = z;
-    key = worldToScreen;
+    last.x = args.x;
+    last.y = args.y;
+    last.z = args.z;
+    last.key = worldToScreen;
 
-    const frame = lod.update(
-      x,
-      y,
-      z,
-      lod.pixelError(SCREEN_ERROR, worldToScreen)
-    );
+    const frame = lod.updateBlock(args);
 
     lod.copyTo(positions, uvs, normals, indices);
 
-    for (const [attribute, width] of [
-      [position, 3],
-      [uv, 2],
-      [normal, 3]
-    ] as const) {
-      attribute.clearUpdateRanges();
-      attribute.addUpdateRange(0, frame.vertexCount * width);
-      attribute.needsUpdate = true;
-    }
-
-    index.clearUpdateRanges();
-    index.addUpdateRange(0, frame.indexCount);
-    index.needsUpdate = true;
+    markUpdated(position, frame.vertexCount * 3);
+    markUpdated(uv, frame.vertexCount * 2);
+    markUpdated(normal, frame.vertexCount * 3);
+    markUpdated(index, frame.indexCount);
     geometry.setDrawRange(0, frame.indexCount);
   };
 

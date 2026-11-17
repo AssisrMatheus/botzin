@@ -71,13 +71,22 @@ describe('createTerrainMesh', () => {
     /** The rule's pixel error without Rust. */
     const pixelError: TerrainLod['pixelError'] = (screenError, worldToScreen) =>
       screenError / worldToScreen;
+    /** The block form of the update: records the same call. */
+    const updateBlock: TerrainLod['updateBlock'] = (args) =>
+      update(
+        args.x,
+        args.y,
+        args.z,
+        pixelError(args.screenError, args.worldToScreen)
+      );
     /** A stub of the Rust state: one triangle per update. */
     const lod: TerrainLod = {
       capacity: { indices: 6, vertices: 4 },
       copyTo,
       dispose,
       pixelError,
-      update
+      update,
+      updateBlock
     };
     /** Hands out the stub. */
     const createLod = () => lod;
