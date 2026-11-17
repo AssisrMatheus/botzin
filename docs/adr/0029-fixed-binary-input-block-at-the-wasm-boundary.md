@@ -1,6 +1,6 @@
 # 0029. The shell writes tick inputs as fixed records into a module-owned block; the wire stays MessagePack
 
-- **Status:** Proposed (re-architect, T-335, 2026-11-16); needs the independent review. Extends
+- **Status:** Accepted (2026-11-17), after the independent `re-architect` review with T-335's validation (two text fixes applied). Extends
   [0024](0024-fixed-binary-frame-at-the-wasm-boundary.md) to the input direction. Supersedes nothing: `TickInputs` stays
   the schema ([0011](0011-mvp-simulation-in-rust-content-state-snapshot.md)) and the network message
   ([0009](0009-msgpack-implementation-per-language.md), INV-NET-004); only its in-process handoff from the shell to the
@@ -80,22 +80,28 @@ cover it. ADR 0024 already uses this for the per-frame read.
    - an unknown flag bit is set;
    - an f32 is NaN or infinite.
 
-   It turns `-0.0` into `+0.0` (`value + 0.0`). The MessagePack path does the same, because both codecs write `-0` as
-   `0`. Without this, a local peer would simulate with `-0` while the remote peer decodes `+0` from the wire, and the
-   two could diverge. The tick is the `tick` argument, checked by `tick_with` as today (`SimError::InputTick`, 7). A net
+   It turns `-0.0` into `+0.0` (`value + 0.0`). Both codecs write `-0` as `0`: the shell's old MessagePack encoder
+   (`Math.fround(v) + 0`) and `botzin-codec-rs` (`packages/codec-rs/src/lib.rs:166`, `:201-212`, pinned by
+   `packages/input-codec/src/tests.rs:235`). The block carries raw f32 bits, so it must normalise too: the net session
+   encodes the decoded sample, and without this a local peer would simulate with `-0` while the remote peer decodes `+0`
+   from the wire, and the two could diverge. The tick is the `tick` argument, checked by `tick_with` as today (`SimError::InputTick`, 7). A net
    session takes no tick: it stamps its own, as it ignores the label today (ADR 0010).
 
-4. **The shell writes and never encodes.** `apps/game/src/match/input-block.ts` holds the layout constants and one
-   writer, `writeInputs(view, base, inputs)`, which writes through `DataView.setUint32` / `setFloat32(…, true)`.
-   `sim-wasm.ts` does the following:
+4. **The shell writes and never encodes.** `apps/game/src/match/input-block.ts` holds the layout constants, a
+   `DataView` writer `writeInputs(view, base, inputs)` (tests and tools) and `createInputImage(clients)`: a record image in
+   the block's layout, written through `Uint32Array` / `Float32Array` views of one `ArrayBuffer` (T-335 attempt 3: an
+   object field per value boxed doubles below V8's optimising tiers). `input-source.ts` writes each tick's inputs into
+   its image (`InputBatch.image`; the batch's `ClientInput` entries are views of it). `sim-wasm.ts` does the following:
    - checks the layout version once when a session opens, and throws `SimExportError` on a mismatch;
-   - keeps one `DataView` over `memory.buffer`, rebuilt only when the buffer changes after memory grows (the
-     `frameView` pattern);
+   - copies the image into the block with one `Uint8Array.set`, over a byte view of `memory.buffer` rebuilt only when the
+     buffer changes after memory grows (the `frameView` pattern); a batch without an image goes through `writeInputs`;
    - exposes `step(tick, inputs)` and `step(nowMs, inputs)` (net).
 
-   `setFloat32` rounds ties to even, as `Math.fround` does, so the module reads the same f32 the MessagePack path
-   carried. `match-driver.ts` and `net-driver.ts` call the new `step`. `encodeTickInputs` and the `@botzin/codec`
-   import leave `tick-inputs.ts`, which keeps `ClientInput` and `neutralInput`.
+   The layout is written in three places (Rust `input_block.rs`, `writeInputs`, `createInputImage`); the byte-equality
+   tests (`input-block.test.ts`, the Rust twins) pin all three to one another. A `Float32Array` store and `setFloat32`
+   round ties to even, as `Math.fround` does, so the module reads the same f32 the MessagePack path carried.
+   `match-driver.ts` and `net-driver.ts` call the new `step`. `encodeTickInputs` and the `@botzin/codec` import leave
+   `tick-inputs.ts`, which keeps `ClientInput` and `neutralInput`.
 
 5. **`botzin_sim_step` and `botzin_net_step` stay** with their MessagePack contract, unchanged. The validator, sim-derive,
    the Rust tests and earlier released builds use them (INV-NET-010: a released build stays re-simulable through the

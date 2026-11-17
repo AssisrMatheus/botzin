@@ -1,0 +1,135 @@
+# Boxed doubles in three.js vectors and `{ x, y }` objects (T-327)
+
+Why a double stored into a three.js `Vector3` `x`/`y`, or into a plain `{ x, y }` object, allocates a 12 B HeapNumber per
+store in the running match, even in TurboFan code, while `Vector2`, `Vector4`, `Color`, `Quaternion` and typed arrays do
+not; and what workers do about it. Found by the re-architect for T-327 (attempts 4 and 5), shared by the T-314 children
+T-327 to T-331. Evidence lives in `work/t-327/exp/` (scripts) and `work/t-327/exp/out/` (runs); real GPU
+(`nvidia/ampere`), Chrome 156, dev server.
+
+## The mechanism (V8)
+
+- V8 keeps one field representation per property per map tree: Smi, Double or Tagged. A Double field holds a mutable
+  HeapNumber box that a store overwrites in place; a Tagged field holds any value, so a double stored into it needs a
+  fresh HeapNumber (12 B with pointer compression) on every store, in every tier.
+- A field goes Tagged the first time any object of that map tree stores a non-number into it (`undefined`, an object, a
+  BigInt), and it never goes back for the life of the page. Every instance of the class is affected, not only the one
+  that took the bad value.
+- Reproduced in node (`work/t-327/exp/v3tag.mjs undefined`, `litshare.mjs bigint`): one store of `undefined` into one
+  `Vector3`'s `x`, or one `{ x: 1n, y: 2n }` literal anywhere, makes later double stores into other objects of the same
+  tree box (in `litshare.mjs`, `x` and `y` end up holding the same HeapNumber, which a Double field never does).
+  Accessors defined on one instance (`clip-sampler.ts` `expose`) normalise that instance only and do not generalise the
+  class (`v3tag.mjs accessor`: 0 B/store).
+
+## Cause 1: `Vector3` (three.js r186, found)
+
+`Vector3.prototype.set` stores `undefined` into `x` and `y` at the first frame, from three.js's own canvas depth
+texture:
+
+1. `CanvasTarget` makes `this.depthTexture = new DepthTexture()` with no size (`three/src/renderers/common/CanvasTarget.js:92`);
+   its image is `{ width: undefined, height: undefined, depth: 1 }` (`three/src/textures/DepthTexture.js:36`).
+2. The first `WebGPUBackend.beginRender` asks `WebGPUTextureUtils.getDepthBuffer` for the default depth buffer, which
+   compares `depthTexture.width === width` (`three/src/renderers/webgpu/utils/WebGPUTextureUtils.js:582`).
+3. `Texture.width` is `this.source.getSize(_tempVec3).x` (`three/src/textures/Texture.js:387`), and
+   `TextureSource.getSize` runs `target.set(data.width, data.height, data.depth || 0)`
+   (`three/src/textures/TextureSource.js:97`): `set(undefined, undefined, 1)` on a shared `Vector3`.
+
+Evidence:
+
+- `work/t-327/exp/out/V2.json` (probe `work/t-327/exp/v3probe.ts`: an init script traps
+  `Vector3.prototype.isVector3 = true`, wraps every `Vector3` method and logs the stack when a component is not a number
+  afterwards). In a 25 s shooting match, 3.6 million wrapped calls, exactly one site: `set` with arguments
+  `undefined, undefined, number`, stack `TextureSource.getSize <- get width <- WebGPUTextureUtils.getDepthBuffer <-
+WebGPUBackend._getDefaultRenderPassDescriptor <- beginRender <- WebGPURenderer._renderScene <- render <- QuadMesh.render
+<- RenderPipeline.render <- pipeline.ts:144 <- match-engine.ts draw`, 1.2 s after load (the first frame).
+- `work/t-327/exp/out/rend/renderer-2713845.log:10682` (`--trace-generalization`): `x:d->t` at `set+12` and `y:d->t` at
+  `set+18` in `three.core.js`, right after `_renderScene`; `z` stays Double because `data.depth || 0` is a number.
+- `work/t-327/exp/out/M1-vector3-maps.txt`: `Vector3` maps carry `x:d y:d` until 4.29 s and `x:t y:t z:d` from 4.54 s.
+- `work/t-327/exp/out/P3.json` (before the fix): a TurboFan store loop into a fresh `Vector3` allocates
+  5.9 B per store on average over `x` and `y` (`literalProbe.freshVector3`); a fresh `Vector2` 0.
+
+The values are not used: `getDepthBuffer` only compares them with `===` against the drawing-buffer size and then writes
+the real size into `image` (`WebGPUTextureUtils.js:612-628`). So seeding the canvas depth texture's image with a number
+that no drawing buffer has (`-1`) before the first render changes no comparison result and no drawn frame.
+
+**The fix (our code, `apps/game/src/renderer/webgpu.ts`, `createWebGpuRenderer`, owned by the T-314 worker that holds
+that file):** right after `new WebGPURenderer(...)` and before `renderer.init()`, write
+`const image = renderer.getCanvasTarget().depthTexture.image; image.width = -1; image.height = -1;`, citing this page.
+Verified with a fix simulation ("Verification" below): every `Vector3` store drops from 12 B to 0. The same seed applies to any
+other `WebGPURenderer` the match page makes (`packages/terrain-view/src/terrain-view.ts:56` is not on the match page).
+Report it upstream to three.js as well: `TextureSource.getSize` should not pass `undefined` to `Vector3.set`.
+
+## Cause 2: plain `{ x, y }` objects (found, not ours)
+
+Every object literal with the same number of properties starts from one cached map, and its fields are added by name,
+so all `{ x, y }` literals in the page share the representation of `x` and `y`. `@noble/curves` (through trystero's
+Nostr transport, `packages/transport/src/trystero.ts`) returns `{ x: bigint, y: bigint }` from `toAffine`
+(`apps/game/node_modules/.vite/deps/trystero_nostr.js:319-330`), and the trace logs `x:s->t` and `y:s->t` at
+`toAffine+128/+147` (`work/t-327/exp/out/rend/renderer-*.log`). The fields stay Tagged; `P3.json` `literalXY`: 5.9 B per
+store. A literal `{ x: component(0), ... }` of descriptors (`sun-flare.ts`, T-329) does the same to `{ x, y, z }`
+literals. This cannot be fixed at the source (a third-party library, and any future literal can do it again), so
+per-frame doubles never live in `{ x, y }` literals.
+
+`P3.json` `classXY` (a class with `x`, `y` fields, 6.1 B/store) is a probe artefact, `HYPOTHESIS`: the probe built two
+different classes for the warm-up and the measured object, so the optimised code deoptimised. A class of our own whose
+constructor writes numbers has its own map tree and is not reached by a literal elsewhere; still prefer the cells below.
+
+## Verification
+
+`work/t-327/exp/out/P5.json`: `opt.ts` with `PROBE=1` and the init script `work/t-327/exp/out/fixtrap.js`, which gives
+every `DepthTexture` made without a size an image of `-1 x -1` at construction (what the seed does; it fired 5 times).
+Same match, same probe as `P3.json`:
+
+| Store probe (TurboFan, 200 000 stores)                                         | `P3` (three.js as shipped) | `P5` (seeded)                 |
+| ------------------------------------------------------------------------------ | -------------------------- | ----------------------------- |
+| `x` of each `Vector3` map group in the page (4275 / 4245 instances, 12 groups) | 11.6 to 12.2 B/store       | 0                             |
+| fresh `Vector3`, `x` and `y`                                                   | 5.9 B/store                | 0                             |
+| `Vector2`, `Vector4` groups, fresh `Vector2`                                   | 0                          | 0                             |
+| `{ x, y }` literal, `{ x, y, z }` literal                                      | 5.9, 5.9                   | 6.0, 5.8 (cause 2, unchanged) |
+
+## Technique per case
+
+| Case                                                                                   | Do                                                                                                                                                                                                                                                 |
+| -------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| The bad store is ours (a non-number into a numeric field of a shared class)            | Fix it at the source: write a number. Never write `undefined`, `null` or an object into a field that also holds doubles                                                                                                                            |
+| The bad store is three.js's and has a harmless numeric stand-in                        | Seed the value before the first render, once, cited (the canvas depth texture above)                                                                                                                                                               |
+| Per-frame doubles that now live in `{ x, y }` literals or in a field we cannot protect | Per-object numbers in `Float64Array` cells (a module-level array, an index per object)                                                                                                                                                             |
+| A three.js value the renderer reads (uniform, position)                                | `Vector4`/`Vector2`/`Color` fields are Double today (`P3.json` probes); a `UniformNode.value` is one Tagged field for every uniform type (`nodes/core/InputNode.js:42`), so write a scalar uniform through a `Vector2` field (`scalar-uniform.ts`) |
+| Reading an object's world position or axis per frame                                   | Read `matrixWorld.elements[12..14]` directly into locals or cells instead of `setFromMatrixPosition` into a scratch `Vector3` (until the seed lands)                                                                                               |
+
+Accessors over a `Float64Array` on a three.js vector do not help: three.js's reads go through the getter and box the
+returned double (T-327 attempt 3, `packed-vector.ts get` 217 B/frame).
+
+## Checklist per site
+
+1. Read the site's tier first (`docs/best-practices/threejs.md`, "Diagnosing a site"): a Sparkplug function boxes every
+   double; warm it before judging the code shape.
+2. Name the object each double is stored into and its class or literal shape.
+3. A `{ x, y }`/`{ x, y, z }` literal is Tagged (cause 2); a `Vector3` `x`/`y` is Tagged until the depth-texture seed
+   is in `webgpu.ts`. Anything else: check with `--trace-generalization` or the `P3`-style store probe.
+4. Fix a bad store at its source if it is ours; else move the value into `Float64Array` cells, a `Vector2`/`Vector4`
+   field, or locals, and read `matrixWorld.elements` directly.
+5. Prove nothing else changed: same doubles in the same order (parity or comparison test), then the gate on one key twice.
+
+## Experiment tools and a remaining case (T-327 attempt 7)
+
+- Variants without touching the tree: `work/t-327/exp/variant.config.mjs` is the e2e dev-server config plus a Vite pre-plugin that serves
+  `VARIANT_SRC` in place of one port file (`VARIANT_FILE`); `optv.ts` and `runv.sh <tag> <variant>` run the heap-profile diagnostic
+  against it; `sites.mjs` counts the samples per site. Compare variants per window frame and at the same tier (a 120 s settle gives
+  TurboFan, a 50 s settle catches Maglev time after each shot deopt).
+- `BOTZIN_JS_FLAGS` with newline-separated extra switches (`--no-sandbox`, `--no-zygote`, `--renderer-cmd-prefix=work/t-327/exp/redirect.sh`)
+  keeps the renderer's V8 output; `--trace-allocation-stack-interval=N` prints the JS stack of every Nth allocation. Optimised frames show an
+  address, not a line, so it counts sites and clusters but does not name the value.
+- Checked and clean in TurboFan (store probe, `P7.json`): `Vector2.y`, `Vector4.x/y/z/w`, `Vector3.z`, `Material.opacity` (0 B/store);
+  `Matrix4.elements` is PACKED_DOUBLE (`M4a.json`, 11.5 million wrapped calls, no non-number element).
+- Open: `nameplate.ts update` allocates about 90 B/frame in steady TurboFan in the per-plate loop; the value is not named
+  (`docs/tasks/open/T-327-hud-overlay-allocation.md`, Attempt 7).
+
+## Two more cases (T-340)
+
+- **A typed-array read needs `?? 0`, which makes the double a tagged value.** `cells[i] ?? 0` boxes in Sparkplug and Maglev code
+  (`rig.sample` fell from 12 B to 0 when the input moved to a plain-object field). Write results into typed arrays, but pass
+  inputs and keep state in fields of a plain object (`{ alpha: 0 }`) and read them without `??`.
+- **A double stored into a node's `uniform(0).value` is a new heap number per store.** Use `uniform(new Vector4()).x` and store into
+  the vector's field (decals clock, water seconds), or write the value only when it changed (`sky.ts` `lower`).
+- **A field that ever held `undefined` is tagged for good.** `CloudScroll.lastMs: number | undefined` boxed every store: keep a
+  `drawn` flag and a number (`sky-cloud-rules.ts`). A function that returns a whole number as a double boxes it: `| 0` returns a small integer.

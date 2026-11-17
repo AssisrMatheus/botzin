@@ -1,6 +1,6 @@
 # 0030. Checked links between code, tests and docs
 
-- **Status:** Proposed (2026-11-17); needs the independent `re-architect` review.
+- **Status:** Accepted (2026-11-17), after the independent `re-architect` review (orchestrator session 2026-11-17).
 - **Date:** 2026-11-17
 
 ## Context
@@ -30,6 +30,7 @@ drift register) and finds drift by audit.
    graph as `EXTRACTED` edges (`cites`, `validates`, `covers`, `references`) after each rebuild (`graph`).
 4. The commit-msg hook runs `doc-links commit`: broken links in staged files fail, and so does staged code covered by
    an unstaged spec, unless the message carries `Spec-unchanged: <why>`.
+5. Root `pnpm lint` ends with `doc-links check`, so a broken citation fails lint as well as the commit.
 
 Details: [`architecture/doc-links.md`](../architecture/doc-links.md).
 
@@ -53,4 +54,5 @@ Details: [`architecture/doc-links.md`](../architecture/doc-links.md).
 - Covered code cannot change silently: each such commit updates the spec or states why it still holds.
 - Agents get the spec of a function and the code of a spec from the graph or from `doc-links refs`, without grep.
 - `doc-links matrix` shows which invariants and specs no test pins (19 of 33 invariants on 2026-11-17).
-- The commit gate adds one cargo run to every commit.
+- The commit gate adds one `doc-links` run (about 0.1 s) to every commit; Cargo rebuilds the tool only when its
+  sources changed.

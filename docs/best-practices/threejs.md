@@ -105,6 +105,23 @@ gate. Rule v2 (`work/t-314-gate/proposal.md` section 5):
 
 Raw profiles and site lists land in `BOTZIN_ALLOCATION_DIR` (default `work/allocation`).
 
+**Diagnosing a site (T-327).** `BOTZIN_JS_FLAGS="<flags>"` adds one `--js-flags=` switch to every harness browser
+(`apps/game/e2e/browser.ts`); unset, nothing changes. A run with V8 flags is a diagnostic, never an oracle run.
+`--allow-natives-syntax` lets a CDP script read `%GetOptimizationStatus(fn)` of a port function found with
+`Runtime.queryObjects(Function.prototype)` (recipe: `work/t-327/exp/opt.ts`; Chrome 156 bits: 8 optimised,
+16 Maglev, 32 TurboFan, 16384 Sparkplug baseline). `--log-deopt --logfile=<abs>/v8-%p-%t.log --no-logfile-per-isolate`
+writes every deopt with its source position and reason; the renderer's stdout is `/dev/null`, so `--trace-*` output
+is lost, and the log file needs the renderer sandbox off (an experiment-only switch). A function sitting in Sparkplug
+boxes every double it computes: read its tier before changing its code shape.
+
+**Boxed stores in optimised code (T-327).** A function in TurboFan still allocates 12 B per double stored into a field
+whose representation went Tagged, and V8 tracks that per property across a whole class or literal shape for the life
+of the page. In the match, three.js's unsized canvas `DepthTexture` makes `Vector3` `x`/`y` Tagged at the first frame
+(`TextureSource.getSize` calls `set(undefined, undefined, 1)`), and a BigInt `{ x, y }` in a networking dependency does
+the same to every `{ x, y }` literal. The cause, the seed that fixes `Vector3`, the technique per case (per-object
+numbers in `Float64Array` cells, `Vector2`/`Vector4` fields, `matrixWorld.elements` read directly) and a five-step
+checklist per site: [`docs/research/hud-allocation.md`](../research/hud-allocation.md).
+
 **Checking it:** every task adding pooled or GPU objects names their cleanup path and adds a check that pool sizes and
 `renderer.info.memory` counts return to baseline after a match restart. A leak test runs N match start/stop cycles and asserts that `renderer.info.memory` returns to its
 baseline: the counts (`geometries`, `textures`, `renderTargets`, `programs`) and the byte sizes (`texturesSize`,
