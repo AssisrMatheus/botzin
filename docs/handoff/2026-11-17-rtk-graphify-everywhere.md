@@ -10,9 +10,11 @@ duplicate hooks).
 
 - **graphify MCP server** for both agents: `.mcp.json` (Claude Code, pre-approved through `enabledMcpjsonServers` and
   a `mcp__graphify` allow rule) and `[mcp_servers.graphify]` in `.codex/config.toml`. `claude mcp get graphify` reports
-  Connected. Codex lists it, but asks before each tool call; a `codex exec` run without approvals refuses the call.
-  Pre-approving it in Codex (`default_tools_approval_mode = "approve"`) was blocked by Claude Code's auto-mode
-  classifier and is left to the owner.
+  Connected. Codex calls it under `--yolo`, which every Codex run uses (owner rule, restated 2026-11-17 after a check
+  run used `-s read-only` and its MCP call was refused).
+- **Codex from a subdirectory:** `.codex/hooks.json` ran `bun .claude/hooks/codex-bash.ts` relative to the session
+  directory, so a Codex session started below the root got "Module not found" and no rtk rewrite, and the MCP server
+  looked for `graphify-out/` there too. Both now launch through a Bun one-liner that walks up to the repository root.
 - **Instructions:** `AGENTS.md` "Token tools" now carries rtk's own `rtk-instructions` text, says to prefix `rtk` where
   no hook runs (background commands, scripts, terminals, Codex without trusted hooks), and gives graphify's
   query-first rules with the MCP tool names. All six agent files (`.claude/agents/*.md`, `.codex/agents/*.toml`) got
@@ -25,7 +27,8 @@ duplicate hooks).
 
 - `rtk hook claude` rewrites ordinary commands (`cat`, `head`, `grep`, `rg`, `find`, `ls`, `cd x && git …`, `env`
   prefixes, `cargo`, `bun`, `npx tsc`, `curl`, `jq`); the pipeline is trusted at its current hash.
-- A real `codex exec` run in the repository ran `rtk git log -2 --oneline .`: the Codex hook rewrite works.
+- `codex exec --yolo` from `work/codex/rtk-graphify-check/` ran `rtk git log -2 --oneline` and its `query_graph` call
+  returned the repository graph (19,688 nodes); before the fix the same run got neither.
 - `graphify-mcp` answers `query_graph` in about 1.3 s on the 19,688-node graph and starts without a graph.
 
 ## Open

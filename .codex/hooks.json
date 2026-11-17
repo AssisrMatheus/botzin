@@ -4,7 +4,7 @@
       {
         "hooks": [
           {
-            "command": "bun .claude/hooks/codex-bash.ts",
+            "command": "bun -e \"const p=require('node:path'),f=require('node:fs');let d=process.cwd();while(!f.existsSync(p.join(d,'.claude','hooks','codex-bash.ts'))&&p.dirname(d)!==d)d=p.dirname(d);await import(p.join(d,'.claude','hooks','codex-bash.ts'))\"",
             "type": "command"
           }
         ],

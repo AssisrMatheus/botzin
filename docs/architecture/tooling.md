@@ -184,8 +184,11 @@ links between files, the ADR and task ids they cite), and the keys of JSON and T
   [`.codex/config.toml`](../../.codex/config.toml); both resolve the path from the repository root, where their sessions
   start. The server reloads `graph.json` whenever a rebuild replaces it, and starts without one (its tools then report
   no graph until the first build). Project subagents with a fixed tool list (`re-explorer`) use the CLI through Bash.
-  Codex asks before each MCP tool call: `codex-agent.sh` runs (`--yolo`) never ask, an interactive session asks the
-  person, and a `codex exec` run without approvals refuses the call, so its agent uses the CLI instead.
+  Codex always runs with `--yolo` (owner rule, `AGENTS.md` "Codex agents"), which lets it call these tools without a
+  prompt; a sandboxed run (`-s read-only`, no approvals) refuses MCP calls. Codex starts MCP servers and hooks in the
+  session directory, which may be a subdirectory, so `.codex/config.toml` and `.codex/hooks.json` launch through a Bun
+  one-liner that walks up to the repository root first (a relative `bun .claude/hooks/codex-bash.ts` failed there with
+  "Module not found", and Codex then ran the command unrewritten).
 - Codex gets no graphify `PreToolUse` advice (Codex rejects extra context on that hook, so graphify's own Codex hook is a
   no-op); `AGENTS.md`, the agent files and the MCP tools carry it. `codex-bash.ts` still starts the stale-graph rebuild.
 - [`.graphifyignore`](../../.graphifyignore) keeps `originals/` out: graphify would parse its TorqueScript `.cs` files as
