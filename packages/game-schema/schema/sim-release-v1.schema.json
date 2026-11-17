@@ -1,0 +1,37 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://botzin.local/schema/sim-release-v1.schema.json",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["sim", "client", "abi", "contentVersion", "files"],
+  "properties": {
+    "sim": {
+      "type": "string",
+      "pattern": "^(dev|[0-9]{4}\\.[0-9]{2}\\.[0-9]{2}\\.[1-9][0-9]*)$"
+    },
+    "client": { "type": "string", "minLength": 1 },
+    "abi": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["frame", "input"],
+      "properties": {
+        "frame": { "type": "integer", "minimum": 1 },
+        "input": { "type": "integer", "minimum": 1 }
+      }
+    },
+    "contentVersion": { "type": "string", "minLength": 1 },
+    "files": {
+      "type": "object",
+      "minProperties": 4,
+      "additionalProperties": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["bytes", "sha256"],
+        "properties": {
+          "bytes": { "type": "integer", "minimum": 0 },
+          "sha256": { "type": "string", "pattern": "^[0-9a-f]{64}$" }
+        }
+      }
+    }
+  }
+}

@@ -350,6 +350,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "botzin-release"
+version = "0.1.0"
+dependencies = [
+ "botzin-asset-pack",
+ "botzin-sim",
+ "botzin-sim-derive",
+ "botzin-validator",
+ "jsonschema",
+ "semver",
+ "serde_json",
+ "sha2",
+]
+
+[[package]]
 name = "botzin-review-board"
 version = "0.1.0"
 dependencies = [

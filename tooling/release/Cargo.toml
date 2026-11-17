@@ -1,0 +1,29 @@
+[package]
+name = "botzin-release"
+version = "0.1.0"
+description = "Builds and checks the local CDN release layout"
+edition.workspace = true
+publish.workspace = true
+rust-version.workspace = true
+
+[lib]
+name = "release"
+doctest = false
+
+[[bin]]
+name = "botzin-release"
+path = "src/main.rs"
+test = false
+
+[dependencies]
+serde_json = "1.0.154"
+sha2 = "0.10.9"
+semver = "1.0"
+jsonschema = { version = "0.60.2", default-features = false }
+sim_derive = { package = "botzin-sim-derive", path = "../sim-derive" }
+botzin-validator = { path = "../../packages/validator" }
+botzin-sim = { path = "../../packages/sim" }
+asset_pack = { package = "botzin-asset-pack", path = "../asset-pack" }
+
+[lints]
+workspace = true

@@ -1,0 +1,898 @@
+//! Build, check and serve the local CDN release layout.
+
+use serde_json::{Value, json};
+use sha2::{Digest, Sha256};
+use std::collections::{BTreeMap, BTreeSet};
+use std::fs;
+use std::path::{Component, Path, PathBuf};
+
+/// Sim release schema.
+const SIM_SCHEMA: &str =
+    include_str!("../../../packages/game-schema/schema/sim-release-v1.schema.json");
+/// Client release schema.
+const CLIENT_SCHEMA: &str =
+    include_str!("../../../packages/game-schema/schema/client-release-v1.schema.json");
+/// Client index schema.
+const RELEASES_SCHEMA: &str =
+    include_str!("../../../packages/game-schema/schema/releases-v1.schema.json");
+/// Channel schema.
+const CHANNEL_SCHEMA: &str =
+    include_str!("../../../packages/game-schema/schema/channel-v1.schema.json");
+
+/// Reads bytes with a path in the error.
+fn read(path: &Path) -> Result<Vec<u8>, String> {
+    fs::read(path).map_err(|e| format!("{}: {e}", path.display()))
+}
+/// Reads JSON and validates it before returning any fields.
+fn document(path: &Path, schema: &str) -> Result<Value, String> {
+    let value: Value =
+        serde_json::from_slice(&read(path)?).map_err(|e| format!("{}: {e}", path.display()))?;
+    let schema: Value = serde_json::from_str(schema).map_err(|e| e.to_string())?;
+    jsonschema::validator_for(&schema)
+        .map_err(|e| e.to_string())?
+        .validate(&value)
+        .map_err(|e| format!("{}: {e}", path.display()))?;
+    Ok(value)
+}
+/// Writes bytes and creates parent directories.
+fn write(path: &Path, bytes: &[u8]) -> Result<(), String> {
+    fs::create_dir_all(path.parent().ok_or("missing parent")?).map_err(|e| e.to_string())?;
+    fs::write(path, bytes).map_err(|e| format!("{}: {e}", path.display()))
+}
+/// Writes readable JSON.
+fn write_json(path: &Path, value: &Value) -> Result<(), String> {
+    write(
+        path,
+        serde_json::to_string_pretty(value)
+            .map_err(|e| e.to_string())?
+            .as_bytes(),
+    )
+}
+/// Checks a portable, relative path without links or URL escapes.
+fn relative(path: &str) -> Result<PathBuf, String> {
+    if path.is_empty()
+        || path.contains(['\\', ':', '?', '#', '%'])
+        || path
+            .split('/')
+            .any(|part| part.is_empty() || part == "." || part == "..")
+    {
+        return Err(format!("unsafe path: {path}"));
+    }
+    let path = PathBuf::from(path);
+    if !path.components().all(|c| matches!(c, Component::Normal(_))) {
+        return Err("unsafe path".into());
+    }
+    Ok(path)
+}
+/// Reads a regular file under its canonical root.
+fn read_under(root: &Path, path: &str) -> Result<Vec<u8>, String> {
+    let relative = relative(path)?;
+    let base = root.canonicalize().map_err(|e| e.to_string())?;
+    let requested = base.join(relative);
+    let file = requested
+        .canonicalize()
+        .map_err(|e| format!("{}: {e}", requested.display()))?;
+    if !file.starts_with(&base) {
+        return Err("path escapes release".into());
+    }
+    read(&file)
+}
+/// Validates a dated release ID.
+fn release_id(id: &str) -> bool {
+    let parts: Vec<_> = id.split('.').collect();
+    let Some(year) = parts.first().and_then(|s| s.parse::<u32>().ok()) else {
+        return false;
+    };
+    let Some(month) = parts.get(1).and_then(|s| s.parse::<u8>().ok()) else {
+        return false;
+    };
+    let Some(day) = parts.get(2).and_then(|s| s.parse::<u8>().ok()) else {
+        return false;
+    };
+    let leap = year.is_multiple_of(4) && (!year.is_multiple_of(100) || year.is_multiple_of(400));
+    let max_day = match month {
+        1 | 3 | 5 | 7 | 8 | 10 | 12 => 31,
+        4 | 6 | 9 | 11 => 30,
+        2 if leap => 29,
+        2 => 28,
+        _ => 0,
+    };
+    parts.len() == 4
+        && parts
+            .first()
+            .is_some_and(|s| s.len() == 4 && s.bytes().all(|b| b.is_ascii_digit()))
+        && parts
+            .get(1)
+            .is_some_and(|s| s.len() == 2 && s.bytes().all(|b| b.is_ascii_digit()))
+        && parts
+            .get(2)
+            .is_some_and(|s| s.len() == 2 && s.bytes().all(|b| b.is_ascii_digit()))
+        && (1..=max_day).contains(&day)
+        && parts.get(3).is_some_and(|s| {
+            !s.is_empty() && !s.starts_with('0') && s.bytes().all(|b| b.is_ascii_digit())
+        })
+}
+/// Validates a semantic version.
+fn client_version(version: &str) -> Result<(), String> {
+    semver::Version::parse(version)
+        .map(|_| ())
+        .map_err(|e| format!("invalid client version: {e}"))
+}
+/// Validates a client range in the spec's form: comparators separated by spaces (`">=0.4.0 <0.5.0"`), the syntax
+/// npm's `semver` reads. A comma (the Rust crate's own separator) is refused, so every client can parse the range.
+// spec: docs/specs/release/versions.md#who-requires-whom
+fn range(value: &str) -> Result<(), String> {
+    if value.contains(',') {
+        return Err("invalid client range: separate comparators with spaces, not commas".into());
+    }
+    let normalized = value.split_whitespace().collect::<Vec<_>>().join(", ");
+    semver::VersionReq::parse(&normalized)
+        .map(|_| ())
+        .map_err(|e| format!("invalid client range: {e}"))
+}
+/// SHA-256 in lowercase hexadecimal.
+fn hash(bytes: &[u8]) -> String {
+    format!("{:x}", Sha256::digest(bytes))
+}
+/// Names all regular files under a directory; refuses symbolic links.
+fn files(dir: &Path, prefix: &Path, out: &mut BTreeSet<String>) -> Result<(), String> {
+    for entry in fs::read_dir(dir).map_err(|e| format!("{}: {e}", dir.display()))? {
+        let entry = entry.map_err(|e| e.to_string())?;
+        let ty = entry.file_type().map_err(|e| e.to_string())?;
+        let name = prefix.join(entry.file_name());
+        if ty.is_dir() {
+            files(&entry.path(), &name, out)?;
+        } else if ty.is_file() {
+            let _ = out.insert(name.to_str().ok_or("non-UTF-8 path")?.replace('\\', "/"));
+        } else {
+            return Err(format!("not a regular file: {}", entry.path().display()));
+        }
+    }
+    Ok(())
+}
+/// Lists all regular files in a release folder.
+fn file_set(dir: &Path) -> Result<BTreeSet<String>, String> {
+    let mut out = BTreeSet::new();
+    files(dir, Path::new(""), &mut out)?;
+    Ok(out)
+}
+/// Checks terrain and every shape are already simulation-only output.
+// spec: docs/specs/release/versions.md#what-belongs-to-which
+fn derived(terrain: &[u8], blob: &[u8]) -> Result<(), String> {
+    let reduced = sim_derive::terrain::derive_terrain(terrain).map_err(|e| e.to_string())?;
+    if reduced != terrain {
+        return Err("terrain contains original material data".into());
+    }
+    let shapes = sim_derive::docs::decode_blob(blob).ok_or("invalid shapes blob")?;
+    for (name, bytes) in shapes {
+        let reduced = if sim_derive::docs::is_interior_key(&name) {
+            botzin_sim::interior_world::InteriorCollision::decode(&bytes)
+                .map_err(|e| e.to_string())?
+                .encode()
+        } else {
+            sim_derive::dts::derive_shape(&bytes).map_err(|e| e.to_string())?
+        };
+        if reduced != bytes {
+            return Err(format!("{name} contains original presentation data"));
+        }
+    }
+    Ok(())
+}
+/// Returns one required string member after schema validation.
+fn string<'a>(value: &'a Value, key: &str) -> Result<&'a str, String> {
+    value
+        .get(key)
+        .and_then(Value::as_str)
+        .ok_or_else(|| format!("missing {key}"))
+}
+/// Checks a sim folder and every file hash.
+// spec: docs/specs/release/versions.md#integrity
+fn check_sim(dir: &Path, version: &str) -> Result<(), String> {
+    if !release_id(version) {
+        return Err(format!("invalid sim version: {version}"));
+    }
+    let doc = document(&dir.join("release.json"), SIM_SCHEMA)?;
+    if string(&doc, "sim")? != version {
+        return Err("sim folder/version mismatch".into());
+    }
+    range(string(&doc, "client")?)?;
+    let listed = doc
+        .get("files")
+        .and_then(Value::as_object)
+        .ok_or("missing files")?;
+    let mut expected = BTreeSet::from(["release.json".to_owned()]);
+    for (name, meta) in listed {
+        let bytes = read_under(dir, name)?;
+        if meta.get("bytes").and_then(Value::as_u64) != u64::try_from(bytes.len()).ok()
+            || meta.get("sha256").and_then(Value::as_str) != Some(hash(&bytes).as_str())
+        {
+            return Err(format!("sim file hash or size mismatch: {name}"));
+        }
+        let _ = expected.insert(name.clone());
+    }
+    if file_set(dir)? != expected {
+        return Err("unlisted or missing sim file".into());
+    }
+    let wasm = read_under(dir, "botzin_sim.wasm")?;
+    if !wasm.starts_with(b"\0asm\x01\0\0\0") {
+        return Err("invalid wasm header".into());
+    }
+    let content: Value =
+        serde_json::from_slice(&read_under(dir, "content.json")?).map_err(|e| e.to_string())?;
+    if string(&content, "contentVersion")? != string(&doc, "contentVersion")? {
+        return Err("content version mismatch".into());
+    }
+    let mut maps = 0;
+    for name in listed.keys() {
+        if let Some(map) = name
+            .strip_prefix("maps/")
+            .and_then(|s| s.strip_suffix("/terrain.ter"))
+        {
+            if map.contains('/') {
+                return Err("invalid map name".into());
+            }
+            derived(
+                &read_under(dir, name)?,
+                &read_under(dir, &format!("maps/{map}/shapes.blob"))?,
+            )?;
+            maps += 1;
+        } else if let Some(map) = name
+            .strip_prefix("maps/")
+            .and_then(|s| s.strip_suffix("/shapes.blob"))
+        {
+            if map.contains('/') || !listed.contains_key(&format!("maps/{map}/terrain.ter")) {
+                return Err(format!("unpaired shape blob: {name}"));
+            }
+        } else if name != "botzin_sim.wasm" && name != "content.json" {
+            return Err(format!("unexpected sim file: {name}"));
+        }
+    }
+    validate_map_count(maps, listed)
+}
+/// Requires at least one paired map and no other simulation files.
+fn validate_map_count(maps: usize, listed: &serde_json::Map<String, Value>) -> Result<(), String> {
+    if maps == 0 || listed.len() != 2 + maps * 2 {
+        return Err("sim must contain only paired derived maps, content and wasm".into());
+    }
+    Ok(())
+}
+/// A temporary publication claim and staging directory, removed on failure.
+struct Stage {
+    /// Exclusive claim for the version.
+    lock: PathBuf,
+    /// Unpublished temporary directory.
+    stage: PathBuf,
+}
+impl Drop for Stage {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(&self.stage);
+        let _ = fs::remove_dir(&self.lock);
+    }
+}
+/// Atomically publishes a new immutable folder under an exclusive claim.
+// spec: docs/specs/release/versions.md#serving
+fn publish(
+    base: &Path,
+    version: &str,
+    build: impl FnOnce(&Path) -> Result<(), String>,
+) -> Result<(), String> {
+    fs::create_dir_all(base).map_err(|e| e.to_string())?;
+    let lock = base.join(format!(".{version}.lock"));
+    fs::create_dir(&lock).map_err(|e| format!("cannot claim {version}: {e}"))?;
+    let stage = base.join(format!(".{version}.stage"));
+    let guard = Stage { lock, stage };
+    if base.join(version).exists() {
+        return Err(format!("version already exists: {version}"));
+    }
+    fs::create_dir(&guard.stage).map_err(|e| e.to_string())?;
+    build(&guard.stage)?;
+    if base.join(version).exists() {
+        return Err(format!("version already exists: {version}"));
+    }
+    fs::rename(&guard.stage, base.join(version)).map_err(|e| e.to_string())?;
+    Ok(())
+}
+/// Copies a tree without symlinks.
+fn copy_tree(src: &Path, dst: &Path) -> Result<(), String> {
+    for name in file_set(src)? {
+        write(&dst.join(relative(&name)?), &read_under(src, &name)?)?;
+    }
+    Ok(())
+}
+/// Reads a command-line flag, with an optional default.
+fn option<'a>(options: &'a BTreeMap<String, String>, key: &str) -> Result<&'a str, String> {
+    options
+        .get(key)
+        .map(String::as_str)
+        .ok_or_else(|| format!("missing --{key}"))
+}
+/// Reads numeric ABI options.
+fn number(options: &BTreeMap<String, String>, key: &str) -> Result<u32, String> {
+    option(options, key)?
+        .parse()
+        .map_err(|e| format!("invalid --{key}: {e}"))
+}
+/// Writes a sim release from a verified `sim-derive` output and the sim module.
+// spec: docs/specs/release/versions.md#release-files
+fn sim(root: &Path, opt: &BTreeMap<String, String>) -> Result<(), String> {
+    let version = option(opt, "version")?;
+    if !release_id(version) {
+        return Err("invalid sim release id".into());
+    }
+    let requirement = option(opt, "client")?;
+    range(requirement)?;
+    let map = option(opt, "map")?;
+    let _ = relative(map)?;
+    if map.contains('/') {
+        return Err("map must be one path component".into());
+    }
+    let source = Path::new(option(opt, "derived")?);
+    let manifest = botzin_validator::docs::Manifest::parse(&read(&source.join("manifest.json"))?)?;
+    let content = read(&source.join("content.json"))?;
+    let terrain = read(&source.join("terrain.ter"))?;
+    let shapes = read(&source.join("shapes.blob"))?;
+    if hash(&content) != manifest.content.sha256
+        || hash(&terrain) != manifest.terrain.sha256
+        || hash(&shapes) != manifest.shapes.sha256
+    {
+        return Err("derived document hash mismatch".into());
+    }
+    derived(&terrain, &shapes)?;
+    let wasm = read(Path::new(option(opt, "wasm")?))?;
+    let content_json: Value = serde_json::from_slice(&content).map_err(|e| e.to_string())?;
+    let content_version = string(&content_json, "contentVersion")?;
+    let entries = [
+        ("botzin_sim.wasm".to_owned(), wasm),
+        ("content.json".to_owned(), content),
+        (format!("maps/{map}/terrain.ter"), terrain),
+        (format!("maps/{map}/shapes.blob"), shapes),
+    ];
+    publish(&root.join("sim"), version, |stage| {
+        let mut metadata = serde_json::Map::new();
+        for (name, bytes) in &entries {
+            write(&stage.join(relative(name)?), bytes)?;
+            let _ = metadata.insert(
+                name.clone(),
+                json!({"bytes":bytes.len(),"sha256":hash(bytes)}),
+            );
+        }
+        write_json(
+            &stage.join("release.json"),
+            &json!({"sim":version,"client":requirement,"abi":{"frame":number(opt,"frame")?,"input":number(opt,"input")?},"contentVersion":content_version,"files":metadata}),
+        )?;
+        check_sim(stage, version)
+    })
+}
+/// Publishes a client and refreshes the client index.
+// spec: docs/specs/release/versions.md#serving
+fn client(root: &Path, opt: &BTreeMap<String, String>) -> Result<(), String> {
+    let version = option(opt, "version")?;
+    client_version(version)?;
+    let assets = option(opt, "assets")?;
+    if !release_id(assets) {
+        return Err("invalid assets release id".into());
+    }
+    let _ = asset_pack::bundles::check(&root.join("assets"), Some(assets))?;
+    let source = Path::new(option(opt, "build")?);
+    let expected = json!({"client":version,"assets":assets,"abi":{"frame":[number(opt,"frame")?],"input":[number(opt,"input")?]}});
+    let built = document(&source.join("client.json"), CLIENT_SCHEMA)?;
+    if built != expected {
+        return Err(
+            "client build declaration does not match requested version, assets or ABI".into(),
+        );
+    }
+    let base = root.join("client");
+    publish(&base, version, |stage| {
+        copy_tree(source, stage)?;
+        write_json(&stage.join("client.json"), &expected)?;
+        let _ = document(&stage.join("client.json"), CLIENT_SCHEMA)?;
+        Ok(())
+    })?;
+    update_index(&base)
+}
+/// Enumerates valid client versions and writes the versioned index.
+fn update_index(base: &Path) -> Result<(), String> {
+    let mut versions = Vec::new();
+    for entry in fs::read_dir(base).map_err(|e| e.to_string())? {
+        let entry = entry.map_err(|e| e.to_string())?;
+        if entry.file_type().map_err(|e| e.to_string())?.is_dir() {
+            let name = entry
+                .file_name()
+                .into_string()
+                .map_err(|_| "non-UTF-8 folder")?;
+            if semver::Version::parse(&name).is_ok() {
+                versions.push(name);
+            }
+        }
+    }
+    versions.sort_by_key(|s| semver::Version::parse(s).ok());
+    write_json(
+        &base.join("releases.json"),
+        &json!({"format":1,"clients":versions}),
+    )
+}
+/// Writes one mutable channel after verifying its target.
+// spec: docs/specs/release/versions.md#serving
+fn channel(root: &Path, opt: &BTreeMap<String, String>) -> Result<(), String> {
+    let kind = option(opt, "kind")?;
+    if !matches!(kind, "sim" | "client") {
+        return Err("kind must be sim or client".into());
+    }
+    let name = option(opt, "name")?;
+    if !name
+        .bytes()
+        .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
+        || name.is_empty()
+    {
+        return Err("invalid channel name".into());
+    }
+    let version = option(opt, "version")?;
+    if kind == "sim" {
+        if !release_id(version) {
+            return Err("invalid sim version".into());
+        }
+    } else {
+        client_version(version)?;
+    }
+    let base = root.join(kind);
+    if !base.join(version).is_dir() {
+        return Err("channel target missing".into());
+    }
+    let mut doc = serde_json::Map::new();
+    let _ = doc.insert(kind.to_owned(), json!(version));
+    write_json(
+        &base.join("channels").join(format!("{name}.json")),
+        &Value::Object(doc),
+    )
+}
+/// Checks every local release and its references.
+// spec: docs/specs/release/versions.md#release-files
+fn check(root: &Path) -> Result<(), String> {
+    let assets = root.join("assets");
+    for entry in fs::read_dir(&assets).map_err(|e| format!("{}: {e}", assets.display()))? {
+        let entry = entry.map_err(|e| e.to_string())?;
+        let name = entry
+            .file_name()
+            .into_string()
+            .map_err(|_| "non-UTF-8 folder")?;
+        if name.starts_with('.') {
+            continue;
+        }
+        if !entry.file_type().map_err(|e| e.to_string())?.is_dir() || !release_id(&name) {
+            return Err(format!("unexpected assets entry {name}"));
+        }
+        let _ = asset_pack::bundles::check(&assets, Some(&name))?;
+    }
+    for kind in ["sim", "client"] {
+        let base = root.join(kind);
+        if !base.exists() {
+            continue;
+        }
+        let mut versions = BTreeSet::new();
+        for entry in fs::read_dir(&base).map_err(|e| e.to_string())? {
+            let entry = entry.map_err(|e| e.to_string())?;
+            let name = entry
+                .file_name()
+                .into_string()
+                .map_err(|_| "non-UTF-8 folder")?;
+            if !entry.file_type().map_err(|e| e.to_string())?.is_dir() || name == "channels" {
+                continue;
+            }
+            if name.starts_with('.') {
+                continue;
+            }
+            if kind == "sim" {
+                check_sim(&entry.path(), &name)?;
+            } else {
+                client_version(&name)?;
+                let doc = document(&entry.path().join("client.json"), CLIENT_SCHEMA)?;
+                if string(&doc, "client")? != name {
+                    return Err("client folder/version mismatch".into());
+                }
+                let pinned = string(&doc, "assets")?;
+                if !release_id(pinned) {
+                    return Err("invalid assets pin".into());
+                }
+                let _ = asset_pack::bundles::check(&assets, Some(pinned))?;
+            }
+            let _ = versions.insert(name);
+        }
+        if kind == "client" {
+            let index = document(&base.join("releases.json"), RELEASES_SCHEMA)?;
+            let listed: BTreeSet<_> = index
+                .get("clients")
+                .and_then(Value::as_array)
+                .ok_or("missing clients")?
+                .iter()
+                .map(|v| v.as_str().unwrap_or_default().to_owned())
+                .collect();
+            if listed != versions {
+                return Err("client releases index differs from folders".into());
+            }
+        }
+        let channels = base.join("channels");
+        if channels.exists() {
+            for entry in fs::read_dir(channels).map_err(|e| e.to_string())? {
+                let entry = entry.map_err(|e| e.to_string())?;
+                let doc = document(&entry.path(), CHANNEL_SCHEMA)?;
+                if !versions.contains(string(&doc, kind)?) {
+                    return Err("channel target missing".into());
+                }
+            }
+        }
+    }
+    Ok(())
+}
+/// Cache policy for mutable channels and immutable version folders.
+// spec: docs/specs/release/versions.md#serving
+#[cfg(not(target_arch = "wasm32"))]
+fn cache(path: &str) -> &'static str {
+    let mut parts = path.trim_start_matches('/').split('/');
+    let base = parts.next().unwrap_or_default();
+    let version = parts.next().unwrap_or_default();
+    if matches!(base, "sim" | "assets") && release_id(version)
+        || base == "client" && semver::Version::parse(version).is_ok()
+    {
+        "public, max-age=31536000, immutable"
+    } else {
+        "no-cache"
+    }
+}
+/// Runs the HTTP server on a local address.
+#[cfg(not(target_arch = "wasm32"))]
+fn serve(root: &Path, address: &str) -> Result<(), String> {
+    let address: std::net::SocketAddr = address
+        .parse()
+        .map_err(|e| format!("invalid address: {e}"))?;
+    if !address.ip().is_loopback() {
+        return Err("local CDN must listen on loopback".into());
+    }
+    let listener = std::net::TcpListener::bind(address).map_err(|e| e.to_string())?;
+    for stream in listener.incoming() {
+        let _ = respond(root, &mut stream.map_err(|e| e.to_string())?);
+    }
+    Ok(())
+}
+/// Responds to one local HTTP request: GET, or HEAD (GET's headers, no body); any other method gets 404.
+#[cfg(not(target_arch = "wasm32"))]
+fn respond(root: &Path, stream: &mut std::net::TcpStream) -> Result<(), String> {
+    use std::io::{Read, Write};
+    stream
+        .set_read_timeout(Some(std::time::Duration::from_secs(5)))
+        .map_err(|e| e.to_string())?;
+    let mut buffer = Vec::new();
+    let mut chunk = [0; 1024];
+    while !buffer.ends_with(b"\r\n\r\n") {
+        let count = stream.read(&mut chunk).map_err(|e| e.to_string())?;
+        if count == 0 || buffer.len() + count > 8192 {
+            return Err("invalid HTTP headers".into());
+        }
+        buffer.extend_from_slice(chunk.get(..count).ok_or("invalid HTTP read")?);
+    }
+    let request = std::str::from_utf8(&buffer).map_err(|e| e.to_string())?;
+    let mut line = request
+        .lines()
+        .next()
+        .unwrap_or_default()
+        .split_whitespace();
+    let method = line.next().unwrap_or_default();
+    let url = line.next().unwrap_or_default();
+    // A reload keeps the query (`?scene=…`, `?room=…`); it never names a file, nor does a fragment.
+    // spec: docs/specs/release/versions.md#opening-the-game-during-a-match
+    let url = url.split(['?', '#']).next().unwrap_or_default();
+    let mut path = url.trim_start_matches('/').to_owned();
+    if path.is_empty() {
+        if let Ok(channel) = document(&root.join("client/channels/stable.json"), CHANNEL_SCHEMA)
+            && let Ok(version) = string(&channel, "client")
+            && client_version(version).is_ok()
+        {
+            path = format!("client/{version}/index.html");
+        }
+    } else if path.ends_with('/') {
+        path.push_str("index.html");
+    }
+    let content = if matches!(method, "GET" | "HEAD") {
+        read_under(root, &path)
+    } else {
+        Err("method".into())
+    };
+    let (status, body) = content.map_or_else(
+        |_| ("404 Not Found", b"not found".to_vec()),
+        |body| ("200 OK", body),
+    );
+    let mime = match Path::new(&path).extension().and_then(|s| s.to_str()) {
+        Some("html") => "text/html; charset=utf-8",
+        Some("js" | "mjs") => "text/javascript; charset=utf-8",
+        Some("css") => "text/css; charset=utf-8",
+        Some("json") => "application/json",
+        Some("wasm") => "application/wasm",
+        Some("ogg") => "audio/ogg",
+        Some("png") => "image/png",
+        Some("webp") => "image/webp",
+        Some("glb") => "model/gltf-binary",
+        Some("ktx2") => "image/ktx2",
+        _ => "application/octet-stream",
+    };
+    let policy = if status == "200 OK" {
+        cache(url)
+    } else {
+        "no-cache"
+    };
+    let header = format!(
+        "HTTP/1.1 {status}\r\nContent-Type: {mime}\r\nContent-Length: {}\r\nCache-Control: {}\r\nConnection: close\r\n\r\n",
+        body.len(),
+        policy
+    );
+    // HEAD answers with GET's headers, `Content-Length` included, and no body.
+    let mut sent = body.as_slice();
+    if method == "HEAD" {
+        sent = &[];
+    }
+    stream
+        .write_all(header.as_bytes())
+        .and_then(|()| stream.write_all(sent))
+        .map_err(|e| e.to_string())
+}
+/// WebAssembly does not provide a local TCP listener.
+#[cfg(target_arch = "wasm32")]
+fn serve(_root: &Path, _address: &str) -> Result<(), String> {
+    Err("serve requires a host".into())
+}
+/// Resolves a local CDN path against a specified repository root.
+fn local_root_from(cwd: &Path, path: &Path) -> Result<PathBuf, String> {
+    let work = cwd.join("work").canonicalize().map_err(|e| e.to_string())?;
+    let absolute = if path.is_absolute() {
+        path.to_path_buf()
+    } else {
+        cwd.join(path)
+    };
+    let suffix = absolute
+        .strip_prefix(cwd.join("work"))
+        .map_err(|_| "CDN root must be under work/")?;
+    let mut current = work.clone();
+    for component in suffix.components() {
+        let Component::Normal(name) = component else {
+            return Err("unsafe CDN root".into());
+        };
+        current.push(name);
+        if current.exists() {
+            current = current.canonicalize().map_err(|e| e.to_string())?;
+            if !current.starts_with(&work) {
+                return Err("CDN root escapes work/".into());
+            }
+        } else {
+            fs::create_dir(&current).map_err(|e| e.to_string())?;
+        }
+    }
+    Ok(current)
+}
+/// Runs a release command.
+///
+/// # Errors
+/// Returns a diagnostic if the arguments, input, validation or publication fails.
+pub fn run(args: &[String]) -> Result<String, String> {
+    let cwd = std::env::current_dir().map_err(|e| e.to_string())?;
+    run_in(&cwd, args)
+}
+/// Runs a release command with `cwd` as the repository root, so `--root` resolves under `<cwd>/work/`.
+// spec: docs/specs/release/versions.md#local-now-cdn-later
+fn run_in(cwd: &Path, args: &[String]) -> Result<String, String> {
+    let (command, rest) = args
+        .split_first()
+        .ok_or("expected sim, client, channel, check or serve")?;
+    if matches!(command.as_str(), "--help" | "-h" | "help") {
+        return Ok("# release\n\nsim --version <id> --client <range> --frame <n> --input <n> --map <id> --derived <directory> --wasm <file>\nclient --version <semver> --assets <id> --frame <n> --input <n> --build <directory>\nchannel --kind <sim|client> --name <name> --version <version>\ncheck\nserve [--address 127.0.0.1:8765]\n\nAll commands accept --root <directory under work/>.\nPASS release help".into());
+    }
+    let mut options = BTreeMap::new();
+    for pair in rest.chunks(2) {
+        let [key, value] = pair else {
+            return Err("options require values".into());
+        };
+        let key = key.strip_prefix("--").ok_or("expected --option")?;
+        if options.insert(key.to_owned(), value.clone()).is_some() {
+            return Err(format!("duplicate option {key}"));
+        }
+    }
+    let root = local_root_from(
+        cwd,
+        Path::new(options.get("root").map_or("work/cdn", String::as_str)),
+    )?;
+    match command.as_str() {
+        "sim" => sim(&root, &options)?,
+        "client" => client(&root, &options)?,
+        "channel" => channel(&root, &options)?,
+        "check" => check(&root)?,
+        "serve" => serve(
+            &root,
+            options
+                .get("address")
+                .map_or("127.0.0.1:8765", String::as_str),
+        )?,
+        _ => return Err("expected sim, client, channel, check or serve".into()),
+    }
+    Ok(format!("PASS release {command}"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A second publication cannot alter the first version.
+    // spec: docs/specs/release/versions.md#serving
+    #[test]
+    fn refuses_second_version_write() -> Result<(), String> {
+        let root =
+            std::env::temp_dir().join(format!("botzin-release-publish-{}", std::process::id()));
+        fs::create_dir_all(&root).map_err(|e| e.to_string())?;
+        publish(&root, "2026.11.17.1", |stage| {
+            write(&stage.join("test"), b"first")
+        })?;
+        let built_again = std::cell::Cell::new(false);
+        let error = publish(&root, "2026.11.17.1", |stage| {
+            built_again.set(true);
+            write(&stage.join("test"), b"second")
+        })
+        .err()
+        .ok_or("second write was accepted")?;
+        if built_again.get()
+            || !error.contains("version already exists: 2026.11.17.1")
+            || read(&root.join("2026.11.17.1/test"))? != b"first"
+        {
+            return Err("a second write changed the release".into());
+        }
+        let collision = publish(&root, "2026.11.18.1", |stage| {
+            write(&stage.join("test"), b"stage")?;
+            write(&root.join("2026.11.18.1/test"), b"other publisher")
+        })
+        .err()
+        .ok_or("collision was accepted")?;
+        if !collision.contains("version already exists: 2026.11.18.1") {
+            return Err(collision);
+        }
+        fs::remove_dir_all(root).map_err(|e| e.to_string())
+    }
+
+    /// The server returns real HTTP responses with the CDN's two cache policies.
+    // spec: docs/specs/release/versions.md#serving
+    #[cfg(not(target_arch = "wasm32"))]
+    #[test]
+    fn server_cache_headers() -> Result<(), String> {
+        use std::io::{Read, Write};
+        let root = std::env::temp_dir().join(format!("botzin-release-http-{}", std::process::id()));
+        write(&root.join("sim/2026.11.17.1/release.json"), b"version")?;
+        write(&root.join("sim/channels/stable.json"), b"channel")?;
+        write(&root.join("client/0.4.2/client.json"), b"client")?;
+        write(&root.join("assets/2026.11.17.1/index.json"), b"assets")?;
+        write(&root.join("client/releases.json"), b"index")?;
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").map_err(|e| e.to_string())?;
+        let addr = listener.local_addr().map_err(|e| e.to_string())?;
+        let server_root = root.clone();
+        let server = std::thread::spawn(move || -> Result<(), String> {
+            for _ in 0..6 {
+                let (mut stream, _) = listener.accept().map_err(|e| e.to_string())?;
+                respond(&server_root, &mut stream)?;
+            }
+            Ok(())
+        });
+        for (path, expected) in [
+            (
+                "/sim/2026.11.17.1/release.json",
+                "public, max-age=31536000, immutable",
+            ),
+            ("/sim/channels/stable.json", "no-cache"),
+            (
+                "/client/0.4.2/client.json",
+                "public, max-age=31536000, immutable",
+            ),
+            (
+                "/assets/2026.11.17.1/index.json",
+                "public, max-age=31536000, immutable",
+            ),
+            ("/client/releases.json", "no-cache"),
+            ("/", "no-cache"),
+        ] {
+            let mut stream = std::net::TcpStream::connect(addr).map_err(|e| e.to_string())?;
+            write!(stream, "GET {path} HTTP/1.1\r\nHost: localhost\r\n\r\n")
+                .map_err(|e| e.to_string())?;
+            let mut reply = String::new();
+            let _ = stream
+                .read_to_string(&mut reply)
+                .map_err(|e| e.to_string())?;
+            let status = if path == "/" {
+                "HTTP/1.1 404 Not Found"
+            } else {
+                "HTTP/1.1 200 OK"
+            };
+            if !reply.starts_with(status)
+                || !reply.contains(&format!("Cache-Control: {expected}\r\n"))
+            {
+                return Err(format!("unexpected HTTP response: {reply}"));
+            }
+        }
+        server.join().map_err(|_| "server thread failed")??;
+        fs::remove_dir_all(root).map_err(|e| e.to_string())
+    }
+
+    /// The advertised semver range is accepted, while invalid requirements fail.
+    // spec: docs/specs/release/versions.md#who-requires-whom
+    #[test]
+    fn semver_ranges() {
+        assert!(range(">=0.4.0 <0.5.0").is_ok());
+        assert!(range("not a version").is_err());
+        assert!(range(">=0.4.0").is_ok() && range("^0.4.0").is_ok());
+        assert!(
+            range(">=0.4.0, <0.5.0").is_err_and(|e| e.contains("not commas")),
+            "the comma form is not the spec's range syntax"
+        );
+        assert!(relative("../secret").is_err());
+    }
+
+    /// Original presentation data is rejected even when the enclosing hashes are correct.
+    // spec: docs/specs/release/versions.md#what-belongs-to-which
+    #[test]
+    fn original_terrain_and_shapes_are_rejected() -> Result<(), String> {
+        let originals = sim_derive::synthetic::originals().map_err(|e| e.to_string())?;
+        let reduced = sim_derive::docs::derive(&originals).map_err(|e| e.to_string())?;
+        derived(&reduced.terrain, &reduced.shapes)?;
+        if derived(&originals.terrain, &reduced.shapes).is_ok()
+            || derived(
+                &reduced.terrain,
+                &sim_derive::docs::encode_blob(&originals.shapes),
+            )
+            .is_ok()
+        {
+            return Err("original presentation data was accepted".into());
+        }
+        Ok(())
+    }
+
+    /// Rehashing an original terrain does not make it a valid sim release.
+    // spec: docs/specs/release/versions.md#integrity
+    #[test]
+    fn sim_checker_rejects_rehashed_original() -> Result<(), String> {
+        let root =
+            std::env::temp_dir().join(format!("botzin-release-original-{}", std::process::id()));
+        let originals = sim_derive::synthetic::originals().map_err(|e| e.to_string())?;
+        let data = sim_derive::docs::derive(&originals).map_err(|e| e.to_string())?;
+        let source = root.join("input");
+        write(
+            &source.join("manifest.json"),
+            data.manifest.to_json()?.as_bytes(),
+        )?;
+        write(&source.join("content.json"), &data.content)?;
+        write(&source.join("terrain.ter"), &data.terrain)?;
+        write(&source.join("shapes.blob"), &data.shapes)?;
+        let wasm = root.join("sim.wasm");
+        write(&wasm, b"\0asm\x01\0\0\0")?;
+        let options = BTreeMap::from([
+            ("version".into(), "2026.11.17.1".into()),
+            ("client".into(), ">=0.4.0 <0.5.0".into()),
+            ("frame".into(), "1".into()),
+            ("input".into(), "1".into()),
+            ("map".into(), "world_1".into()),
+            ("derived".into(), source.to_string_lossy().into_owned()),
+            ("wasm".into(), wasm.to_string_lossy().into_owned()),
+        ]);
+        sim(&root, &options)?;
+        let dir = root.join("sim/2026.11.17.1");
+        let path = "maps/world_1/terrain.ter";
+        write(&dir.join(path), &originals.terrain)?;
+        let mut release = document(&dir.join("release.json"), SIM_SCHEMA)?;
+        let entries = release
+            .get_mut("files")
+            .and_then(Value::as_object_mut)
+            .ok_or("missing files")?;
+        let _ = entries.insert(
+            path.to_owned(),
+            json!({"bytes":originals.terrain.len(),"sha256":hash(&originals.terrain)}),
+        );
+        write_json(&dir.join("release.json"), &release)?;
+        if check_sim(&dir, "2026.11.17.1").is_ok() {
+            return Err("rehashed original was accepted".into());
+        }
+        fs::remove_dir_all(root).map_err(|e| e.to_string())
+    }
+}
+
+#[cfg(all(test, not(target_arch = "wasm32")))]
+mod check_tests;

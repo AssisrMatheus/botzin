@@ -1,0 +1,15 @@
+{
+  "description": "Build and serve local CDN releases",
+  "devDependencies": {
+    "@botzin/rust-gate": "workspace:*"
+  },
+  "name": "@botzin/release",
+  "private": true,
+  "scripts": {
+    "lint": "rust-gate lint",
+    "start": "rust-gate cargo run --locked --release --quiet --package botzin-release --",
+    "test": "rust-gate test",
+    "typecheck": "rust-gate typecheck"
+  },
+  "type": "module"
+}

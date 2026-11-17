@@ -1,0 +1,33 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://botzin.local/schema/client-release-v1.schema.json",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["client", "assets", "abi"],
+  "properties": {
+    "client": { "type": "string", "minLength": 1 },
+    "assets": {
+      "type": "string",
+      "pattern": "^(dev|[0-9]{4}\\.[0-9]{2}\\.[0-9]{2}\\.[1-9][0-9]*)$"
+    },
+    "abi": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["frame", "input"],
+      "properties": {
+        "frame": {
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": { "type": "integer", "minimum": 1 }
+        },
+        "input": {
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": { "type": "integer", "minimum": 1 }
+        }
+      }
+    }
+  }
+}

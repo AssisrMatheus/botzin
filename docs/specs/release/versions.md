@@ -78,9 +78,10 @@ sim version ──accepts a range of──▶ client versions   (which clients m
    clients the sim accepts (usually the newest); it is in the room's settings and the start record, and it does not
    change while the match lasts.
 3. **A sim version accepts a range of client versions**, written in its `release.json` as a semver range
-   (`">=0.4.0 <0.5.0"`). The range says which clients may create or join a match on that sim; it is how a client fix
-   ships without a new sim: new matches pick the fixed client, running matches keep theirs. The range is the human
-   promise; the [ABI check](#the-abi-check) is the mechanical backstop.
+   (`">=0.4.0 <0.5.0"`). Comparators are separated by spaces, never commas, the form npm's `semver` reads, so the
+   client and the release tool read the same range. The range says which clients may create or join a match on that
+   sim; it is how a client fix ships without a new sim: new matches pick the fixed client, running matches keep theirs.
+   The range is the human promise; the [ABI check](#the-abi-check) is the mechanical backstop.
 4. **A client version pins exactly one assets version** (INV-RELEASE-002), baked into the build. Shipping new assets
    means shipping a client that pins them, even when its code did not change; a client never runs against an assets
    set it was not tested with, because a different texture or shape is a visual parity change. A match's assets are
@@ -243,3 +244,8 @@ released room, and a released page never loads a `dev` sim.
 ## Covers
 
 - `apps/game/src/engine/versions/versions.ts` the `Versions` type and `VersionMismatchError`
+- `tooling/release/src/` — local release publication, validation and serving.
+- `packages/game-schema/schema/sim-release-v1.schema.json` — sim release schema.
+- `packages/game-schema/schema/client-release-v1.schema.json` — client release schema.
+- `packages/game-schema/schema/releases-v1.schema.json` — client release index schema.
+- `packages/game-schema/schema/channel-v1.schema.json` — channel schema.

@@ -1,0 +1,15 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://botzin.local/schema/releases-v1.schema.json",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["format", "clients"],
+  "properties": {
+    "format": { "const": 1 },
+    "clients": {
+      "type": "array",
+      "uniqueItems": true,
+      "items": { "type": "string", "minLength": 1 }
+    }
+  }
+}

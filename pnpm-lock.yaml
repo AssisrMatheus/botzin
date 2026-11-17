@@ -904,6 +904,12 @@ importers:
         specifier: workspace:*
         version: link:../rust-gate
 
+  tooling/release:
+    devDependencies:
+      '@botzin/rust-gate':
+        specifier: workspace:*
+        version: link:../rust-gate
+
   tooling/review-board:
     devDependencies:
       '@botzin/rust-gate':
