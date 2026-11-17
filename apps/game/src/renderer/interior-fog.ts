@@ -43,7 +43,7 @@ import {
   Vector3
 } from 'three/webgpu';
 
-import type { FogModel } from './world-fog.ts';
+import type { FogModel } from '../render-kit/stack/world-fog.ts';
 
 import { DEBUG_BUILD } from '../debug/debug-build.ts';
 

@@ -1,0 +1,167 @@
+// The render stack: a scene's lighting, fog model and render pipeline, built from a graphics preset. Two scenes built
+// with the same preset and the same content draw the same image; that is what "draws like the match" rests on.
+
+import type { GraphicsPreset } from '@botzin/graphics-presets/preset';
+
+import {
+  type Camera,
+  NoColorSpace,
+  RenderTarget,
+  type Scene,
+  UnsignedByteType,
+  type WebGPURenderer
+} from 'three/webgpu';
+
+import type { Disposer } from '../../engine/disposer.ts';
+import type { LightingDesc } from './scene-lighting.ts';
+import type { FogSky } from './world-fog.ts';
+
+import { WORLD_1_SKY } from '../../renderer/world-environment.ts';
+import { FEATURES } from './features/registry.ts';
+import { createMatchPipeline } from './pipeline.ts';
+
+/** A scene's render stack. */
+// spec: docs/specs/game/engine/render-kit.md#same-preset-same-pixels
+export type RenderStack = {
+  /** Frees the pipeline, the fog node and the lighting (also run by the scene's disposer). */
+  readonly dispose: () => void;
+  /** The fog model shapes, water and the sky read. */
+  readonly fog: ReturnType<typeof FEATURES.fog.create>['model'];
+  /** The lighting materials are prepared for. */
+  readonly lighting: ReturnType<typeof FEATURES.lighting.create>;
+  /** The render pipeline (stages, features, `describe`). */
+  readonly pipeline: ReturnType<typeof createMatchPipeline>;
+  /**
+   * Renders one frame offscreen at the current camera and reads the pixels back (the test seam; it allocates, so it is
+   * never on the frame path). `overlay` draws on the same target after the pipeline (the match's nameplates).
+   */
+  readonly readFrame: (
+    width: number,
+    height: number,
+    overlay?: (renderer: WebGPURenderer) => void
+  ) => Promise<Uint8Array>;
+  /** Draws one frame to the canvas. */
+  readonly render: () => void;
+};
+
+/** What the stack draws with: the page's one renderer, and the scene's own scene, camera and disposer. */
+// spec: docs/specs/game/engine/render-kit.md#same-preset-same-pixels
+export type RenderStackContext = {
+  /** The scene's camera; the pipeline's scene pass is built over it. */
+  readonly camera: Camera;
+  /** Everything the stack creates is registered here and dies with the scene. */
+  readonly disposer: Disposer;
+  /** The page's one renderer (engine-and-scene.md, "One renderer per page"). */
+  readonly renderer: WebGPURenderer;
+  /** The scene's three.js scene; the stack installs the fog on it. */
+  readonly scene: Scene;
+};
+
+/** The map's light and sky, which the lighting and the fog model are built from; both default to the match's. */
+export type RenderStackEnvironment = {
+  /** Dev only: the haze's start distance instead of the sky's fog distance (`?debug&fogstart=`, parsed by the scene). */
+  readonly fogStart?: number;
+  /** The sky's fog distances and volumes (`map-environment.ts` `sky`). */
+  readonly sky?: FogSky;
+  /** The sun's direction and colours (`map-environment.ts` `sun`). */
+  readonly sun?: LightingDesc;
+};
+
+/** Thrown when a preset asks for a feature the stack does not build yet. */
+export class UnsupportedPresetError extends Error {
+  override name = 'UnsupportedPresetError';
+}
+
+/**
+ * Builds the lighting, the fog model and the pipeline from a preset. Only the Classic features exist so far (baked
+ * lighting, no shadows, the original fog); a preset asking for others is an error rather than a different look.
+ */
+// spec: docs/specs/game/engine/render-kit.md#same-preset-same-pixels
+export const createRenderStack = (
+  context: RenderStackContext,
+  preset: GraphicsPreset,
+  environment: RenderStackEnvironment = {}
+): RenderStack | UnsupportedPresetError => {
+  if (
+    preset.lighting.model !== 'baked' ||
+    preset.lighting.shadows !== 'off' ||
+    preset.fog.model !== 'original'
+  )
+    return new UnsupportedPresetError('unsupported Classic features');
+
+  const { camera, disposer, renderer, scene } = context;
+  const lighting = FEATURES.lighting.create(
+    renderer,
+    undefined,
+    environment.sun
+  );
+
+  const disposeLighting = disposer.add(() => {
+    lighting.dispose();
+  });
+
+  const fog = FEATURES.fog.create(
+    environment.fogStart === undefined
+      ? environment.sky
+      : { ...(environment.sky ?? WORLD_1_SKY), fogStart: environment.fogStart }
+  );
+
+  const disposeFog = disposer.add(() => {
+    fog.dispose();
+  });
+  fog.install(scene);
+
+  const pipeline = createMatchPipeline({
+    camera,
+    lighting,
+    preset,
+    renderer,
+    scene
+  });
+  const disposePipeline = disposer.add(() => {
+    pipeline.dispose();
+  });
+
+  return {
+    /** Runs the three teardowns now, once; the disposer will not run them again. */
+    dispose: () => {
+      // Each remover runs its teardown once, so the scene's disposer will not run it again.
+      disposePipeline();
+      disposeFog();
+      disposeLighting();
+    },
+    fog: fog.model,
+    lighting,
+    pipeline,
+    // The target is 8-bit and not `SRGBColorSpace`: the pipeline's `output` stage already encodes in the shader, so an
+    // sRGB target would encode a second time (ADR 0015).
+    /** Renders offscreen into an 8-bit target and reads the pixels back. */
+    readFrame: async (width, height, overlay) => {
+      const target = new RenderTarget(width, height, {
+        type: UnsignedByteType
+      });
+
+      target.texture.colorSpace = NoColorSpace;
+      renderer.setRenderTarget(target);
+      pipeline.render();
+      overlay?.(renderer);
+      renderer.setRenderTarget(null);
+
+      const pixels = await renderer.readRenderTargetPixelsAsync(
+        target,
+        0,
+        0,
+        width,
+        height
+      );
+
+      target.dispose();
+
+      return Uint8Array.from(pixels);
+    },
+    /** Draws one frame to the canvas through the pipeline. */
+    render: () => {
+      pipeline.render();
+    }
+  };
+};

@@ -36,6 +36,8 @@ import {
   type WebGPURenderer
 } from 'three/webgpu';
 
+import { revealDetailLevels } from '../render-kit/shapes/shape-detail.ts';
+import { type HazeCells } from '../render-kit/stack/world-fog-shapes.ts';
 import { lookCameraAt } from './camera-look.ts';
 // The original's projected shadows on the GPU (T-216). Stock `Shadow` (`projected-shadow.ts` holds its rules) rasterises the
 // caster into a 64 by 64 bit bitmap seen along the sun, blurs it (`BitRender::bitTo8Bit_3`) and draws it as a texture over
@@ -75,9 +77,7 @@ import {
   shadowRadiusCell,
   type ShapeBounds
 } from './projected-shadow.ts';
-import { revealDetailLevels } from './shape-detail.ts';
 import { DETAIL_VIEWPORT_WIDTH, detailScale } from './static-detail.ts';
-import { type HazeCells } from './world-fog-shapes.ts';
 
 /** Shadows the receiver and the atlas hold: the match's four bots with room to spare. */
 export const MAX_SHADOWS = 8;

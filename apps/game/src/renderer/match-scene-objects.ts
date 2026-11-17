@@ -12,29 +12,30 @@ import {
 } from '@botzin/movie/movie-wasm';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { clone } from 'three/addons/utils/SkeletonUtils.js';
-import { materialColor } from 'three/tsl';
 import {
-  AdditiveBlending,
   type AnimationClip,
   AnimationMixer,
   Box3,
   Group,
-  type Material,
   Matrix4,
-  Mesh,
-  MeshBasicMaterial,
-  MeshBasicNodeMaterial,
   type Object3D,
   type PerspectiveCamera,
   type Texture,
   Vector3
 } from 'three/webgpu';
 
+import type { SceneLighting } from '../render-kit/stack/scene-lighting.ts';
+import type { MissionWall } from '../render-kit/world/mission-area-wall.ts';
 import type { ClipSampler } from './clip-sampler.ts';
 import type { FlareDesc, SunDesc } from './map-environment.ts';
-import type { MissionWall } from './mission-area-wall.ts';
-import type { SceneLighting } from './scene-lighting.ts';
 
+import { loadConvertedShape } from '../render-kit/shapes/shape-template.ts';
+import { markFogOrigin } from '../render-kit/stack/world-fog-shapes.ts';
+import {
+  createMissionWall,
+  loadWallTexture
+} from '../render-kit/world/mission-area-wall.ts';
+import { detailSizesOf, placeStatic } from '../render-kit/world/static-view.ts';
 import { createClipSampler } from './clip-sampler.ts';
 import { fetchDevBytes, fetchDevText } from './dev-assets.ts';
 import { loadPackTexture } from './ktx-textures.ts';
@@ -45,10 +46,7 @@ import {
   type SceneScenery,
   WORLD_1_SCENERY
 } from './map-scenery.ts';
-import { detailSizesOf, placeStatic } from './match-statics.ts';
-import { createMissionWall, loadWallTexture } from './mission-area-wall.ts';
 import { movieMatrix } from './movie-pose.ts';
-import { convertNodeMaterials, type ShapeKind } from './node-materials.ts';
 import {
   createSmokeMesh,
   createTrailDriver,
@@ -65,7 +63,6 @@ import {
   WORLD_1_SUN_FLARE
 } from './world-effects.ts';
 import { WORLD_1_SKY, WORLD_1_SUN } from './world-environment.ts';
-import { markFogOrigin } from './world-fog-shapes.ts';
 import { STATIC_SHAPE_AMBIENT } from './world-scene-objects.ts';
 
 /** One ambient actor: its shape, the Rust movie that moves it, and the threads its movie's script keys start. */
@@ -753,75 +750,6 @@ const shapeStem = (shape: string) =>
 /** The URL of a scene object's converted model. */
 const modelUrl = (name: string) => `/__dev/${name}.ktx2.glb`;
 
-/** Whether a converted DTS material carries a flag (`extras.dts.dtsFlagNames`, which glTF keeps in `userData`). */
-const hasDtsFlag = (material: Material, flag: string) => {
-  const { dts } = material.userData as { dts?: { dtsFlagNames?: unknown } };
-
-  return Array.isArray(dts?.dtsFlagNames) && dts.dtsFlagNames.includes(flag);
-};
-
-/**
- * Gives a converted shape's materials the match lighting, then the two things the shape materials of the outdoor
- * panel need: the self-illuminated ones arrive as unlit `MeshBasicMaterial` (`KHR_materials_unlit`) and become node
- * materials, and an additive one blends `GL_SRC_ALPHA, GL_ONE` (`vendor/tge14/$HWNDPARENT/engine/ts/tsMesh.cc:849`;
- * a translucent one already stops writing depth, `tsMesh.cc:826`).
- */
-const prepareMaterials = (
-  root: Object3D,
-  lighting: SceneLighting,
-  kind: ShapeKind
-) => {
-  convertNodeMaterials(root, lighting, kind);
-
-  const converted = new Map<Material, Material>();
-  /** Returns the node-material form of a material, once per shared material. */
-  const prepare = (material: Material) => {
-    let result = converted.get(material);
-
-    if (result === undefined) {
-      result =
-        material instanceof MeshBasicMaterial &&
-        !(material instanceof MeshBasicNodeMaterial)
-          ? Object.assign(new MeshBasicNodeMaterial(), material)
-          : material;
-      if (result instanceof MeshBasicNodeMaterial) {
-        result.colorNode = materialColor;
-      }
-      if (hasDtsFlag(result, 'additive')) {
-        result.blending = AdditiveBlending;
-        result.depthWrite = false;
-      }
-      converted.set(material, result);
-    }
-
-    return result;
-  };
-
-  root.traverse((node) => {
-    if (node instanceof Mesh) {
-      const mesh = node as Mesh;
-
-      mesh.material = Array.isArray(mesh.material)
-        ? mesh.material.map((item: Material) => prepare(item))
-        : prepare(mesh.material);
-    }
-  });
-};
-
-/** Loads one converted shape with its clips and gives its materials the match lighting. */
-const loadShape = async (
-  loader: GLTFLoader,
-  name: string,
-  lighting: SceneLighting,
-  kind: ShapeKind = 'static'
-) => {
-  const gltf = await loader.loadAsync(modelUrl(name));
-
-  prepareMaterials(gltf.scene, lighting, kind);
-
-  return { clips: gltf.animations, model: gltf.scene } satisfies SceneShape;
-};
-
 /**
  * Reads decoded movie JSON (one actor record per slot, keys with ticks): the transform and script keys of the record
  * whose slot is the `Actor`'s `id` (`Movie::addActor`, `bin:0x499d74`).
@@ -1078,21 +1006,26 @@ export const loadMatchSceneObjects = async (
   }
   const actorShapes = await Promise.all(
     map.scenery.actors.map((actor) =>
-      loadShape(loader, shapeStem(actor.actor.shape), lighting, 'dynamic')
+      loadConvertedShape(
+        loader,
+        modelUrl(shapeStem(actor.actor.shape)),
+        lighting,
+        'dynamic'
+      )
     )
   );
   const [blimp, outdoor, coronaMap, smokeMap, wallMap] = await Promise.all([
     movie === undefined || sceneMovie === undefined
       ? undefined
-      : loadShape(
+      : loadConvertedShape(
           loader,
-          shapeStem(sceneMovie.actor.shape),
+          modelUrl(shapeStem(sceneMovie.actor.shape)),
           lighting,
           'dynamic'
         ),
     outdoorShape === undefined
       ? undefined
-      : loadShape(loader, shapeStem(outdoorShape), lighting),
+      : loadConvertedShape(loader, modelUrl(shapeStem(outdoorShape)), lighting),
     map.flare === undefined
       ? undefined
       : loadPackTexture(

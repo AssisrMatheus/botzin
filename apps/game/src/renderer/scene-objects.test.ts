@@ -12,8 +12,8 @@ import {
   VectorKeyframeTrack
 } from 'three/webgpu';
 
+import { placeStatic } from '../render-kit/world/static-view.ts';
 import { createMatchSceneObjects } from './match-scene-objects.ts';
-import { placeStatic } from './match-statics.ts';
 import { movieMatrix } from './movie-pose.ts';
 import {
   STATIC_SHAPE_AMBIENT,
@@ -82,7 +82,10 @@ const missionObjects = (text: string) => {
 
 /** How the port covers each class the mission places, with the evidence that decides it. */
 const COVERAGE = {
-  Actor: { module: 'match-scene-objects.ts', port: 'scene object' },
+  Actor: {
+    module: './match-scene-objects.ts',
+    port: 'scene object'
+  },
   AudioEmitter: {
     evidence:
       'stock `AudioEmitter::prepRenderImage` draws only while editing (`vendor/tge14/$HWNDPARENT/engine/game/audioEmitter.cc:357 "gEditingMission"`); sound is `apps/game/src/audio`',
@@ -90,29 +93,41 @@ const COVERAGE = {
   },
   fxFoliageReplicator: { module: 'foliage.ts', port: 'foliage' },
   fxSunLight: { module: 'sun-flare.ts', port: 'sun flare' },
-  MissionArea: { module: 'mission-area-wall.ts', port: 'wall' },
-  Movie: { module: 'match-scene-objects.ts', port: 'scene object' },
-  MoviePivot: { module: 'match-scene-objects.ts', port: 'pivot of the movie' },
+  MissionArea: {
+    module: '../render-kit/world/mission-area-wall.ts',
+    port: 'wall'
+  },
+  Movie: {
+    module: './match-scene-objects.ts',
+    port: 'scene object'
+  },
+  MoviePivot: {
+    module: './match-scene-objects.ts',
+    port: 'pivot of the movie'
+  },
   ScriptObject: {
     evidence: 'a data holder, no scene object',
     port: 'not drawn'
   },
   SimGroup: { evidence: 'a container, no scene object', port: 'not drawn' },
-  Sky: { module: 'sky.ts', port: 'sky' },
+  Sky: { module: '../render-kit/stack/sky.ts', port: 'sky' },
   SpawnSphere: {
     evidence:
       'stock `MissionMarker::onAdd` adds a marker to the scene only when `gEditingMission` (`vendor/tge14/$HWNDPARENT/engine/game/missionMarker.cc:32`)',
     port: 'not drawn'
   },
-  StaticShape: { module: 'match-scene-objects.ts', port: 'scene object' },
-  Sun: { module: 'scene-lighting.ts', port: 'light' },
+  StaticShape: {
+    module: './match-scene-objects.ts',
+    port: 'scene object'
+  },
+  Sun: { module: '../render-kit/stack/scene-lighting.ts', port: 'light' },
   TerrainBlock: { module: 'demo-terrain.ts', port: 'terrain' },
   Trigger: {
     evidence:
       'stock `Trigger` clears `Ghostable` (`vendor/tge14/$HWNDPARENT/engine/game/trigger.cc:117`), so no client object exists outside the editor (`HYPOTHESIS` for Botzin: the binary was not checked)',
     port: 'not drawn'
   },
-  TSStatic: { module: 'match-statics.ts', port: 'statics' },
+  TSStatic: { module: '../render-kit/world/static-view.ts', port: 'statics' },
   WaterBlock: { module: 'water.ts', port: 'water' }
 } as const satisfies Record<
   string,

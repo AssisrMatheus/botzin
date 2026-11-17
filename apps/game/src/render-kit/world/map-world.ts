@@ -1,0 +1,284 @@
+// A map's world, built from the kit: the terrain with its baked light and detail pass, the sky and the water, the
+// statics and the interiors, lit and fogged by a render stack. The match and any other scene that shows a map build it
+// the same way, so the same preset and camera draw the same frame (render-kit.md, "Same preset, same pixels").
+
+import type { TerrainData } from '@botzin/terrain/terrain-wasm';
+import type { KTX2Loader } from 'three/addons/loaders/KTX2Loader.js';
+import type { Node, PerspectiveCamera, Texture } from 'three/webgpu';
+
+import { createLogger } from '@botzin/log/logger';
+import { createTerrainMesh } from '@botzin/terrain-view/terrain-factory';
+
+import type { Disposer } from '../../engine/disposer.ts';
+import type { TextureSelections } from '../../renderer/ktx-textures.ts';
+import type { MapEnvironment } from '../../renderer/map-environment.ts';
+import type { RenderStack } from '../stack/render-stack.ts';
+
+import { loadEnvironment } from '../../renderer/environment.ts';
+import {
+  createInteriorProbe,
+  terrainHeightAt
+} from '../../renderer/interior-ambient.ts';
+import { terrainHeightRange } from '../../renderer/interior-fog.ts';
+import { selectedTexture } from '../../renderer/ktx-textures.ts';
+import {
+  packTextureUrl,
+  terrainMaterialPath
+} from '../../renderer/map-environment.ts';
+import { DETAIL_VIEWPORT_WIDTH } from '../../renderer/static-detail.ts';
+import { disposeShapeResources } from '../shapes/shape-template.ts';
+import { neutralLightmap } from '../stack/scene-lighting.ts';
+import { loadMatchInteriors } from './interior-view.ts';
+import { loadMatchStatics } from './static-view.ts';
+
+const log = createLogger().scope('map-world');
+
+/** A map's world: the parts a scene adds to its three.js scene and reads. Its resources die with the given disposer. */
+export type MapWorld = Readonly<{
+  /** The sky, the water, the background colour and their tuning. */
+  environment: Exclude<Awaited<ReturnType<typeof loadEnvironment>>, Error>;
+  /** The map's interiors (T-264). */
+  interiors: Exclude<Awaited<ReturnType<typeof loadMatchInteriors>>, Error>;
+  /** The map's statics (T-064). */
+  statics: Exclude<Awaited<ReturnType<typeof loadMatchStatics>>, Error>;
+  /** The terrain block. */
+  terrain: Awaited<ReturnType<typeof createTerrainMesh>>;
+  /** The terrain's baked light, or the neutral lumel on a map without one. */
+  terrainLightmap: Texture;
+  /**
+   * The world's per-frame work for a camera: the terrain's triangles at the original's chunk level of detail (T-112), the
+   * statics' detail levels (T-108) and the sky and water around the eye at the water clock. `view` holds the
+   * `WORLD_*` cells, so no double is passed to the call (T-330). Allocates nothing.
+   */
+  update: (
+    camera: PerspectiveCamera,
+    clock: { readonly seconds: number },
+    view: Float64Array
+  ) => void;
+}>;
+
+/** What a map's world is built from: the map's content and environment, its terrain data and the texture sources. */
+export type MapWorldInputs = {
+  /** The map's content (`content.json`), which places the statics and the interiors. */
+  readonly content: unknown;
+  /** The map's sky, sun, water and terrain placement (`readMapEnvironment`). */
+  readonly environment: MapEnvironment;
+  /** Dev only (T-112): the full-resolution terrain mesh with the per-fragment detail weight, for A/B captures. */
+  readonly fullTerrain: boolean;
+  /** The engine's KTX2 loader the shapes and interiors decode through. */
+  readonly ktx: KTX2Loader;
+  /** Whether the pack holds a baked terrain light for this map (the dev manifest's `lightmaps`). */
+  readonly lightmap: boolean;
+  /** Loads a selected texture through the engine's shared loader. */
+  readonly loadTexture: (url: string) => Promise<Texture>;
+  /** The map's id (`world_1`). */
+  readonly map: string;
+  /** The pack's explicit texture choices. */
+  readonly selections: TextureSelections;
+  /** The projected shadows' receiver node the terrain and the interiors multiply in (T-216, T-324). */
+  readonly shadowReceiver?: Node<'vec3'>;
+  /** The map's terrain heights, alpha maps and material names. */
+  readonly terrainData: TerrainData;
+};
+
+/** `update`'s view cell: the canvas height in device pixels (the terrain's level of detail). */
+export const WORLD_CANVAS_HEIGHT = 0;
+/** `update`'s view cell: the original's detail viewport height, `800` wide at the canvas aspect (the statics' levels). */
+export const WORLD_DETAIL_HEIGHT = 1;
+/** The cells of `update`'s view array. */
+export const WORLD_VIEW_CELLS = 2;
+
+/** Thrown into a `MapWorld` load when a part of the world could not be built. */
+export class MapWorldError extends Error {
+  override name = 'MapWorldError';
+}
+
+/** Turns a rejection into an error value. */
+const asError = (error: unknown) =>
+  error instanceof Error ? error : new MapWorldError(String(error));
+
+/**
+ * Builds a map's world with a render stack's lighting and fog. Everything it loads is registered with `disposer`, so the
+ * scene's teardown frees it; on an error, what was built so far is freed by the same disposer.
+ */
+// spec: docs/specs/game/engine/render-kit.md#shape-templates-and-views
+export const loadMapWorld = async (
+  stack: Pick<RenderStack, 'fog' | 'lighting'>,
+  disposer: Disposer,
+  inputs: MapWorldInputs
+): Promise<Error | MapWorld> => {
+  const { environment: mapEnvironment, terrainData } = inputs;
+  const { fog, lighting } = stack;
+  const { ktx, loadTexture, map, selections } = inputs;
+  const placement = {
+    position: mapEnvironment.terrain.position,
+    squareSize: mapEnvironment.terrain.squareSize
+  };
+  const terrainTextures = new Map<string, Texture>();
+
+  disposer.add(() => {
+    for (const texture of terrainTextures.values()) {
+      texture.dispose();
+    }
+  });
+
+  /** Maps a terrain material of the `.ter` header to the chosen local asset, in the pack directory the header names. */
+  const terrainTextureUrl = (material: string) =>
+    packTextureUrl(selectedTexture(selections, terrainMaterialPath(material)));
+  const terrain = await createTerrainMesh({
+    data: inputs.fullTerrain
+      ? { ...terrainData, createLod: undefined }
+      : terrainData,
+    /** Loads and retains each selected layer for the lighting graph. */
+    loadTexture: async (url) => {
+      const texture = await loadTexture(url);
+
+      terrainTextures.set(url, texture);
+
+      return texture;
+    },
+    position: placement.position,
+    squareSize: placement.squareSize,
+    /** Selects the terrain texture chosen by the pack. */
+    textureUrl: terrainTextureUrl
+  }).catch(asError);
+
+  if (terrain instanceof Error) return terrain;
+  disposer.add(() => {
+    terrain.lod?.dispose();
+    disposeShapeResources(terrain.mesh);
+  });
+
+  // The map's baked terrain light (T-093 world_1, T-195 iceland). A map the pack has none for draws the neutral lumel.
+  const terrainLightmap = inputs.lightmap
+    ? await loadTexture(`/__dev/textures/${map}_light.webp`).catch(asError)
+    : neutralLightmap();
+
+  if (terrainLightmap instanceof Error) return terrainLightmap;
+  disposer.add(() => {
+    terrainLightmap.dispose();
+  });
+  if (!inputs.lightmap) {
+    log.warn('no baked terrain light for the map; drawing it unlit', { map });
+  }
+
+  const layers = terrainData.materials.map((name) =>
+    terrainTextures.get(terrainTextureUrl(name))
+  );
+
+  if (layers.some((layer) => layer === undefined))
+    return new MapWorldError('a terrain texture is missing');
+
+  // `TerrainBlock.detailTexture` (`~/data/terrains/detail1` on world_1, `lavadetail` on world_4), from the map's content
+  // (T-224); the engine loads the `.jpg` (T-099). A mission that sets none (`swamp.mis`) has no detail texture and no
+  // detail pass (`mapEnvironment.terrain.detailTexture`, `map-environment.ts`).
+  const detailPath = mapEnvironment.terrain.detailTexture;
+  const detailTexture =
+    detailPath === undefined
+      ? undefined
+      : await loadTexture(terrainTextureUrl(detailPath)).catch(asError);
+
+  if (detailTexture instanceof Error) return detailTexture;
+  disposer.add(() => {
+    detailTexture?.dispose();
+  });
+  lighting.applyTerrainLightmap(
+    terrain.mesh,
+    terrainLightmap,
+    terrainData.alphaMaps,
+    layers as Texture[],
+    detailTexture === undefined
+      ? undefined
+      : {
+          fog,
+          perVertex: terrain.lod !== undefined,
+          squareSize: placement.squareSize,
+          texture: detailTexture
+        },
+    inputs.shadowReceiver
+  );
+
+  // The sky and the river (T-087): TSL node materials, textures from the local asset pack.
+  const environment = await loadEnvironment({
+    environment: mapEnvironment,
+    fog,
+    heights: terrainData.heights,
+    loadTexture,
+    selections,
+    sunDirection: lighting.sunDirection
+  }).catch(asError);
+
+  if (environment instanceof Error) return environment;
+  disposer.add(() => {
+    environment.dispose();
+  });
+
+  const statics = await loadMatchStatics(
+    inputs.content,
+    map,
+    ktx,
+    lighting,
+    fog.hazeAt
+  ).catch(asError);
+
+  if (statics instanceof Error) return statics;
+  disposer.add(() => {
+    disposeShapeResources(statics.group);
+  });
+
+  // The map's interiors (T-264: the `.glb` of each `.dif`, placed as the mission places it).
+  const interiors = await loadMatchInteriors(
+    inputs.content,
+    map,
+    ktx,
+    lighting,
+    { model: fog, terrain: terrainHeightRange(terrainData.heights) },
+    inputs.shadowReceiver
+  ).catch(asError);
+
+  if (interiors instanceof Error) return interiors;
+  disposer.add(() => {
+    interiors.dispose();
+  });
+
+  /** The terrain's height under a Torque `(x, y)`. */
+  const heightAt = (x: number, y: number) =>
+    terrainHeightAt(
+      terrainData.heights,
+      placement.squareSize,
+      placement.position,
+      x,
+      y
+    );
+
+  // A shape standing on an interior takes the interior's vertex light, not the terrain's (T-288, `interior-ambient.ts`).
+  // The ambient ray of an `Actor` also tests the terrain height (`getLightingAmbientColor`, mask 0xc, T-284).
+  lighting.setTerrainHeight(heightAt);
+  if (interiors.grounds.length > 0) {
+    lighting.setInteriorProbe(createInteriorProbe(interiors.grounds, heightAt));
+  }
+
+  return {
+    environment,
+    interiors,
+    statics,
+    terrain,
+    terrainLightmap,
+    /** The terrain's level of detail, the statics' levels, the sky and water around the eye. */
+    update: (camera, clock, view) => {
+      // A camera that did not move leaves the terrain's triangles. The scale is `dglProjectRadius(1, 1)` of the scene
+      // pass: its height over `2 tan(fov / 2)`.
+      terrain.lod?.update(
+        camera.position,
+        (view[WORLD_CANVAS_HEIGHT] ?? 0) /
+          (2 * Math.tan((camera.fov * Math.PI) / 360))
+      );
+      statics.update(
+        camera,
+        DETAIL_VIEWPORT_WIDTH,
+        view[WORLD_DETAIL_HEIGHT] ?? 0
+      );
+      environment.follow(camera.position, clock);
+    }
+  };
+};

@@ -7,12 +7,16 @@ import type { AnimationAction, AnimationClip, Object3D } from 'three/webgpu';
 
 import { LoopOnce } from 'three/webgpu';
 
+import type {
+  BotInstance,
+  WeaponModel
+} from '../render-kit/shapes/shape-template.ts';
 import type { ClipPlayer } from './clip-sampler.ts';
 import type { PoseImageState } from './dev-pose.ts';
 import type { ImageThread } from './image-animation.ts';
-import type { BotInstance, WeaponModel } from './match-model.ts';
 import type { BlendThread } from './thread-pose.ts';
 
+import { MOUNT_NODE } from '../render-kit/shapes/shape-template.ts';
 import {
   bodySequenceName,
   bodyThreadPositionFrom,
@@ -440,7 +444,7 @@ export const createBotAnimator = (bot: BotInstance, content: unknown) => {
       bot.mount !== undefined
     ) {
       weapon = model.create();
-      bot.mount.add(weapon.root);
+      bot.view.mount(weapon.root, MOUNT_NODE);
       pendingEntry = thread?.sequence !== undefined;
     }
   };
@@ -467,8 +471,10 @@ export const createBotAnimator = (bot: BotInstance, content: unknown) => {
     const moving = pinned?.imageState === 'moving';
 
     if (weapon !== undefined) {
-      weapon.root.visible = weaponVisible(
-        moving ? 'moving' : (pinned?.imageState ?? entity.imageState)
+      weapon.view.setVisible(
+        weaponVisible(
+          moving ? 'moving' : (pinned?.imageState ?? entity.imageState)
+        )
       );
     }
 

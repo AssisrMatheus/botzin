@@ -1,0 +1,615 @@
+// The scene's lights as one object (ADR 0015, decision 5): exactly one sun and one ambient light.
+import {
+  diffuseColor,
+  float,
+  max,
+  normalWorld,
+  sRGBTransferEOTF,
+  sRGBTransferOETF,
+  texture,
+  uniform,
+  uv,
+  vec2,
+  vec3,
+  vertexStage
+} from 'three/tsl';
+import {
+  AmbientLight,
+  Color,
+  DataTexture,
+  DirectionalLight,
+  LinearFilter,
+  type Material,
+  type Mesh,
+  MeshStandardNodeMaterial,
+  NoColorSpace,
+  type Node,
+  type Object3D,
+  RedFormat,
+  RepeatWrapping,
+  type Texture,
+  UnsignedByteType,
+  Vector3,
+  type WebGPURenderer
+} from 'three/webgpu';
+
+import type { GroundHit } from '../../renderer/interior-ambient.ts';
+
+import { dtsDiffuse } from '../../renderer/dts-diffuse.ts';
+import {
+  groundColorAtSceneInto,
+  groundColorInto,
+  type GroundLightmap,
+  LIGHTMAP_SIZE,
+  NO_GROUND_AMBIENT,
+  SHAPE_LIGHT_AMBIENT_SHARE,
+  SHAPE_LIGHT_DIFFUSE_SHARE,
+  SHAPE_TEXENV_RGB_SCALE,
+  terrainInReach
+} from '../../renderer/shape-light.ts';
+import {
+  terrainDetailFactor,
+  type TerrainDetailInput
+} from '../../renderer/terrain-detail.ts';
+import { WORLD_1_SUN } from '../../renderer/world-environment.ts';
+
+/** The lights as data: one sun and the ambient term. */
+export type LightingDesc = {
+  readonly ambient: readonly [number, number, number];
+  readonly color: readonly [number, number, number];
+  /** The direction light travels in Torque coordinates. */
+  readonly direction: readonly [number, number, number];
+};
+
+/** Mission `Sun` (`world_1.mis:49-54`); the direction comes from its azimuth and elevation, not its `direction` line. */
+export const MATCH_LIGHTING: LightingDesc = WORLD_1_SUN;
+
+/**
+ * A one-lumel terrain light for a map whose baked cache the pack lacks (no `<map>_light.webp`): every lumel is 16, the
+ * blender's unity (`bin:0x603e02`, {@link TERRAIN_LUMEL_SCALE}), so the terrain draws its textures unlit. Not the
+ * original's look (`HYPOTHESIS`: visibly off, `docs/research/second-map.md`); the caller owns and disposes it. Its size
+ * is not the lightmap's, so dynamic shapes take the sun's vector light (`applyTerrainLightmap`, `readLumels`).
+ */
+export const neutralLightmap = () => {
+  const lumel = 16;
+  const map = new DataTexture(new Uint8Array([lumel, lumel, lumel, 255]), 1, 1);
+
+  map.needsUpdate = true;
+
+  return map;
+};
+
+/** Applies the detail blend and the normalized framebuffer's saturation to one encoded channel. */
+export const terrainFramebufferChannel = (lit: number, factor: number) =>
+  Math.min(1, Math.max(0, lit * factor));
+
+/** Reads the terrain lightmap's 5-bit lumels from its decoded image, or undefined when no 2D canvas is available. */
+const readLumels = (image: unknown) => {
+  if (
+    typeof OffscreenCanvas === 'undefined' ||
+    typeof image !== 'object' ||
+    image === null ||
+    !('width' in image) ||
+    image.width !== LIGHTMAP_SIZE ||
+    !('height' in image) ||
+    image.height !== LIGHTMAP_SIZE
+  ) {
+    return undefined;
+  }
+
+  const context = new OffscreenCanvas(LIGHTMAP_SIZE, LIGHTMAP_SIZE).getContext(
+    '2d',
+    { colorSpace: 'srgb', willReadFrequently: true }
+  );
+
+  if (context === null) return undefined;
+
+  context.drawImage(image as CanvasImageSource, 0, 0);
+
+  const rgba = context.getImageData(0, 0, LIGHTMAP_SIZE, LIGHTMAP_SIZE).data;
+  const v5 = new Uint8Array(LIGHTMAP_SIZE * LIGHTMAP_SIZE * 3);
+
+  for (let lumel = 0; lumel < LIGHTMAP_SIZE * LIGHTMAP_SIZE; lumel += 1) {
+    v5[lumel * 3] = rgba[lumel * 4] ?? 0;
+    v5[lumel * 3 + 1] = rgba[lumel * 4 + 1] ?? 0;
+    v5[lumel * 3 + 2] = rgba[lumel * 4 + 2] ?? 0;
+  }
+
+  return v5;
+};
+
+/**
+ * The terrain blender's lumel scale. `bin:0x603e02` multiplies a texel by the 5-bit lumel `v` as
+ * `4 * ((t * v << 10) >> 16)` per channel, saturated to a byte, which is `t * v / 16`: lumel 16 is unity.
+ * The lightmap texture holds `v / 255`, so the factor is 255 / 16.
+ */
+const TERRAIN_LUMEL_SCALE = 255 / 16;
+
+/**
+ * The blender writes each texel as RGBA5551 (`bin:0x603d0b-0x603d1a`: mask `0xf8` per channel, shift into 5-bit fields,
+ * constants `bin:0x904c64-0x904c7c`), which the GL expands to `c5 / 31`. A texel byte is `4 * floor(t * lane / 65536)`
+ * (`PMULHW`, `PADDW`, `PADDUSB`, `bin:0x603cbd-0x603ced`), so `c5 = floor(byte / 8)`. The framebuffer interpolates
+ * between those texels, so the port keeps the smooth value and takes the mean of the floor: `x - 1/2`.
+ */
+export const terrainBaseChannel = (blend: number, lumel: number) =>
+  Math.min(
+    31,
+    Math.max(0, blend * lumel * TERRAIN_LUMEL_SCALE * (255 / 8) - 0.5)
+  ) / 31;
+
+/** What an object registered with the lighting does once shadows are on. */
+export type ShadowRole = { readonly cast: boolean; readonly receive: boolean };
+
+/**
+ * The cached `getLightingAmbientColor` result of one ambient `Actor` (T-284): the colour `X` its shape is lit with, the
+ * shape's local box centre the ray starts from, and the dirty flag (`this+0x55`, `bin:0x5fefc1`).
+ */
+type AmbientActor = {
+  /** The shape's world-box centre in the holder's space. */
+  readonly centre: Vector3;
+  /** The last colour (`this+0x80..0x88`): the constructor's 0.5 until a ray hits something. */
+  readonly colour: Vector3;
+  dirty: boolean;
+};
+
+/** Every material of a mesh, whether it has one or several. */
+const materialsOf = (mesh: Mesh): readonly Material[] =>
+  Array.isArray(mesh.material) ? mesh.material : [mesh.material];
+
+/** Creates the scene lighting over a renderer. Shadows start off; no light casts and no object receives. */
+export const createSceneLighting = (
+  renderer: WebGPURenderer,
+  desc: LightingDesc
+) => {
+  const sun = new DirectionalLight(new Color().setRGB(...desc.color), 1);
+  const ambient = new AmbientLight(new Color().setRGB(...desc.ambient), 1);
+  const registered = new Map<Object3D, ShadowRole>();
+  const terrainMaterials = new Map<
+    Mesh,
+    {
+      alphas: DataTexture[];
+      baked: MeshStandardNodeMaterial;
+      dynamic: MeshStandardNodeMaterial;
+    }
+  >();
+  let shadows = false;
+  let disposed = false;
+  /** The terrain's lightmap for the ground colour under dynamic shapes; set by `applyTerrainLightmap`. */
+  let ground: GroundLightmap | undefined;
+  /** The interior ground probe (T-288): the vertex colour under a shape standing on an interior, else `undefined`. */
+  let interiorProbe:
+    ((from: Vector3) => Readonly<GroundHit> | undefined) | undefined;
+
+  /** The terrain's height at a Torque (x, y), for the ambient ray (`getLightingAmbientColor`, T-284). */
+  let terrainHeight: ((x: number, y: number) => number) | undefined;
+  const ambientActors = new Map<Object3D, AmbientActor>();
+  const rayStart = new Vector3();
+  const rayGround = { b: 0, g: 0, r: 0 };
+
+  /**
+   * `SceneObject::getLightingAmbientColor` for an ambient `Actor` (`bin:0x5fef40`): a ray from the world-box centre 100
+   * units down against interiors and terrain (mask 0xc); a hit sets the colour, a miss keeps the last one (0.5 from the
+   * constructor `bin:0x5fd9c0`), and the call returns 1 either way. It runs only while the dirty byte is set.
+   */
+  const refreshAmbient = (holder: Object3D, actor: AmbientActor) => {
+    actor.dirty = false;
+    rayStart.copy(actor.centre).applyMatrix4(holder.matrixWorld);
+
+    const hit = interiorProbe?.(rayStart);
+
+    if (hit !== undefined) {
+      actor.colour.set(hit.r, hit.g, hit.b);
+
+      return;
+    }
+
+    if (
+      ground !== undefined &&
+      terrainHeight !== undefined &&
+      terrainInReach(rayStart.y, terrainHeight(rayStart.x, -rayStart.z))
+    ) {
+      groundColorInto(ground, rayStart.x, -rayStart.z, rayGround);
+      actor.colour.set(rayGround.r, rayGround.g, rayGround.b);
+    }
+  };
+
+  /** The ambient actor an object belongs to (itself or the nearest registered ancestor), if any. */
+  const ambientActorOf = (object: Object3D) => {
+    let node: null | Object3D = object;
+
+    while (node !== null) {
+      const actor = ambientActors.get(node);
+
+      if (actor !== undefined) {
+        if (actor.dirty) refreshAmbient(node, actor);
+
+        return actor;
+      }
+
+      node = node.parent;
+    }
+
+    return undefined;
+  };
+
+  const [x, y, z] = desc.direction;
+  sun.position.set(-x, -z, y);
+
+  // The sun and ambient terms of the DTS shading as uniforms (the dev inspector moves them through `setSunLight`); the
+  // start values are the mission's, so the shader result is the same as with constants.
+  const sunToLight = uniform(new Vector3(-x, -z, y).normalize());
+  const sunColorNode = uniform(new Vector3(...desc.color));
+  const ambientColorNode = uniform(new Vector3(...desc.ambient));
+  // Vector lights are attenuated by one minus the mean ambient (`lightManager.cc`, `installGLLight`).
+  const attenuationNode = uniform(
+    1 - (desc.ambient[0] + desc.ambient[1] + desc.ambient[2]) / 3
+  );
+
+  /**
+   * Fixed-function directional lighting of a DTS vertex (`bin:0x5cc680`, stock lightManager.cc). A vertex whose stored
+   * normal is zero takes no diffuse (`dtsDiffuse`, T-301).
+   */
+  const shapeColor = () => {
+    const diffuse = vertexStage(
+      max(normalWorld.dot(sunToLight), 0).mul(dtsDiffuse())
+    );
+    const light = ambientColorNode
+      .add(sunColorNode.mul(attenuationNode).mul(diffuse))
+      .clamp(0, 1);
+    const encoded = sRGBTransferOETF(diffuseColor.rgb) as Node<'vec3'>;
+    // Unit 0's combiner at every shape draw is `GL_COMBINE`, `GL_MODULATE` of texture and lit colour, `GL_RGB_SCALE` 2.0
+    // (read live, T-107 attempt 2; set by `bin:0x65c570` at the end of `bin:0x633b10`), saturating at 1.
+    const result = sRGBTransferEOTF(
+      encoded.mul(light).mul(SHAPE_TEXENV_RGB_SCALE).clamp(0, 1)
+    ) as Node<'vec3'>;
+    return result;
+  };
+
+  /**
+   * The light of a player and the image it mounts (T-107): `X * (0.2 + 0.8 * max(N.L, 0))` with `X` the lightmap
+   * colour under the object (`shape-light.ts`), times `SHAPE_TEXENV_RGB_SCALE`. Without a lightmap the shape gets the sun's
+   * stock vector light, which is what the original installs for an object with no ground under it.
+   */
+  const dynamicShapeColor = () => {
+    const groundColor = uniform(new Vector3(1, 1, 1));
+    const lit = uniform(0);
+    const position = new Vector3();
+
+    groundColor.onObjectUpdate(({ object }) => {
+      if (object === null) {
+        lit.value = 0;
+
+        return;
+      }
+
+      // An ambient `Actor` is lit from its cached ray result, recomputed only when its transform changed (T-284).
+      const actor =
+        ambientActors.size === 0 ? undefined : ambientActorOf(object);
+
+      if (actor !== undefined) {
+        groundColor.value.copy(actor.colour);
+        lit.value = 1;
+
+        return;
+      }
+
+      // The scene is (x, z, -y) of Torque (`match-engine.ts` `toScene`).
+      // `matrixWorld` is current inside a render (the scene's update ran), so no `updateWorldMatrix` is needed (T-330).
+      // Field stores from the matrix, not `setFromMatrixPosition`: no call that could box the doubles (T-360, P2).
+      const world = object.matrixWorld.elements;
+
+      position.x = world[12];
+      position.y = world[13];
+      position.z = world[14];
+
+      const hit = interiorProbe?.(position);
+
+      const colour = groundColor.value;
+
+      if (hit !== undefined) {
+        colour.x = hit.r;
+        colour.y = hit.g;
+        colour.z = hit.b;
+        lit.value = 1;
+
+        return;
+      }
+
+      if (ground === undefined) {
+        lit.value = 0;
+
+        return;
+      }
+
+      groundColorAtSceneInto(ground, position, rayGround);
+      colour.x = rayGround.r;
+      colour.y = rayGround.g;
+      colour.z = rayGround.b;
+      lit.value = 1;
+    });
+
+    const diffuse = vertexStage(
+      max(normalWorld.dot(sunToLight), 0).mul(dtsDiffuse())
+    );
+    const fromGround = groundColor.mul(
+      diffuse.mul(SHAPE_LIGHT_DIFFUSE_SHARE).add(SHAPE_LIGHT_AMBIENT_SHARE)
+    );
+    const fromSun = ambientColorNode.add(
+      sunColorNode.mul(attenuationNode).mul(diffuse)
+    );
+    // An interior's vertex colour is the same `X`: the binary's `installLights` (`bin:0x65bbb0`) has no interior branch.
+    const light = lit.greaterThan(0.5).select(fromGround, fromSun).clamp(0, 1);
+    const encoded = sRGBTransferOETF(diffuseColor.rgb) as Node<'vec3'>;
+
+    return sRGBTransferEOTF(
+      encoded.mul(light).mul(SHAPE_TEXENV_RGB_SCALE).clamp(0, 1)
+    ) as Node<'vec3'>;
+  };
+
+  /** Modulates the terrain texture with its baked RGB5551 lumels (`blender.cc:680-795`). */
+  const applyTerrainLightmap = (
+    mesh: Mesh,
+    map: Texture,
+    alphas: readonly Uint8Array[],
+    layers: readonly Texture[],
+    detail?: TerrainDetailInput,
+    projectedShadow?: Node<'vec3'>
+  ) => {
+    const previous = terrainMaterials.get(mesh);
+    if (previous !== undefined) {
+      if (mesh.material === previous.baked) mesh.material = previous.dynamic;
+      previous.baked.dispose();
+      for (const alpha of previous.alphas) alpha.dispose();
+      terrainMaterials.delete(mesh);
+    }
+    const source = mesh.material;
+    if (
+      !(source instanceof MeshStandardNodeMaterial) ||
+      source.colorNode === null
+    ) {
+      throw new Error(
+        'terrain requires one standard node material with a colour graph'
+      );
+    }
+    const lumels = readLumels(map.image);
+
+    ground =
+      lumels === undefined
+        ? undefined
+        : {
+            // `createTerrainMesh` places the mesh at (origin x, 0, -origin y) (`terrain-factory.ts`).
+            origin: [mesh.position.x, -mesh.position.z],
+            squareSize: detail?.squareSize ?? 8,
+            v5: lumels
+          };
+    map.colorSpace = NoColorSpace;
+    map.flipY = false;
+    map.wrapS = RepeatWrapping;
+    map.wrapT = RepeatWrapping;
+    map.magFilter = LinearFilter;
+    map.minFilter = LinearFilter;
+    map.generateMipmaps = false;
+    map.needsUpdate = true;
+    const alphaTextures: DataTexture[] = [];
+    const material = new MeshStandardNodeMaterial();
+    material.lights = false;
+    const coords = uv()
+      .sub(vec2(0.5 / 256))
+      .add(vec2(0.5 / 512));
+    const baked = texture(map, coords).rgb.mul(TERRAIN_LUMEL_SCALE);
+    // The mesh UV sits on texel centres so the alpha maps line up with the vertices; the material tiles start at the
+    // square's corner, eight squares per repeat (`blender.cc:925-945`, `bin:0x602a46`: `(x & 7) << texelsLog2`).
+    const tiled = uv()
+      .sub(vec2(0.5 / 256))
+      .mul(32);
+    let encoded: Node<'vec3'> = vec3(0);
+    for (const [index, alpha] of alphas.entries()) {
+      const layer = layers[index];
+      if (layer === undefined) continue;
+      const alphaMap = new DataTexture(
+        alpha,
+        256,
+        256,
+        RedFormat,
+        UnsignedByteType
+      );
+      alphaTextures.push(alphaMap);
+      alphaMap.wrapS = RepeatWrapping;
+      alphaMap.wrapT = RepeatWrapping;
+      alphaMap.magFilter = LinearFilter;
+      alphaMap.minFilter = LinearFilter;
+      alphaMap.needsUpdate = true;
+      const layerUv =
+        'isCompressedTexture' in layer && layer.isCompressedTexture === true
+          ? tiled
+          : vec2(tiled.x, float(1).sub(tiled.y));
+      const layerEncoded = sRGBTransferOETF(
+        texture(layer, layerUv).rgb
+      ) as Node<'vec3'>;
+      encoded = encoded.add(layerEncoded.mul(texture(alphaMap, uv()).r));
+    }
+    // The detail pass blends over the lit base colour, after its 8-bit clamp (`terrRender.cc`, T-099).
+    const lit = encoded
+      .mul(baked)
+      .mul(255 / 8)
+      .sub(0.5)
+      .clamp(0, 31)
+      .div(31);
+    const factor =
+      detail === undefined ? undefined : terrainDetailFactor(detail);
+    const detailed = factor === undefined ? lit : lit.mul(factor).clamp(0, 1);
+
+    // The projected shadows draw after the terrain's passes and multiply the framebuffer, `GL_ZERO, GL_ONE_MINUS_SRC_COLOR`
+    // (`shadow.cc:Shadow::render`), so the factor `1 - shadow` scales the encoded colour (T-216).
+    material.colorNode = sRGBTransferEOTF(
+      projectedShadow === undefined ? detailed : detailed.mul(projectedShadow)
+    ) as Node<'vec3'>;
+    if (factor !== undefined) {
+      // The dynamic material retains three.js lighting; detail modulates its diffuse input in the encoded domain.
+      const sourceEncoded = sRGBTransferOETF(source.colorNode) as Node<'vec3'>;
+      source.colorNode = sRGBTransferEOTF(
+        sourceEncoded.mul(factor).clamp(0, 1)
+      ) as Node<'vec3'>;
+    }
+    terrainMaterials.set(mesh, {
+      alphas: alphaTextures,
+      baked: material,
+      dynamic: source
+    });
+    mesh.material = shadows ? source : material;
+  };
+
+  /** Sets the shadow flags of every mesh under `root`; off means no mesh casts or receives. */
+  const apply = (root: Object3D, role: ShadowRole) => {
+    root.traverse((node) => {
+      if (!('isMesh' in node)) {
+        return;
+      }
+
+      const mesh = node as Mesh;
+
+      mesh.castShadow = shadows && role.cast;
+      mesh.receiveShadow = shadows && role.receive;
+
+      for (const material of materialsOf(mesh)) {
+        // The shadow nodes are part of the compiled pipeline, so a flag that flips at run time needs a rebuild.
+        material.needsUpdate = true;
+      }
+    });
+  };
+
+  /** Registers a caster and receiver root. The flags apply to the meshes under it now, and again on `setShadows`. */
+  const register = (root: Object3D, role: ShadowRole) => {
+    registered.set(root, role);
+
+    if (shadows) {
+      apply(root, role);
+    }
+  };
+
+  /** Switches real-time shadows on or off for the renderer, the sun and every registered root. */
+  const setShadows = (enabled: boolean) => {
+    shadows = enabled;
+    for (const [mesh, material] of terrainMaterials) {
+      mesh.material = enabled ? material.dynamic : material.baked;
+    }
+    renderer.shadowMap.enabled = enabled;
+    sun.castShadow = enabled;
+
+    for (const [root, role] of registered) {
+      apply(root, role);
+    }
+  };
+
+  /** The state a test reads: the single sun and whether shadows are on. */
+  const describe = () => ({
+    ambient: { intensity: ambient.intensity },
+    registered: registered.size,
+    shadows: { enabled: shadows, rendererEnabled: renderer.shadowMap.enabled },
+    sun: { castShadow: sun.castShadow, intensity: sun.intensity }
+  });
+
+  return {
+    /** The colour `X` an ambient actor is lit with now (recomputed first when dirty); `undefined` when not registered. */
+    ambientColour: (holder: Object3D): Readonly<Vector3> | undefined =>
+      ambientActorOf(holder)?.colour,
+    applyTerrainLightmap,
+    describe,
+    /** Releases the materials and alpha textures created by the lighting seam. */
+    dispose: () => {
+      if (disposed) return;
+      disposed = true;
+      for (const [mesh, entry] of terrainMaterials) {
+        if (mesh.material === entry.baked) mesh.material = entry.dynamic;
+        entry.baked.dispose();
+        for (const alpha of entry.alphas) alpha.dispose();
+      }
+      terrainMaterials.clear();
+      registered.clear();
+      ground = undefined;
+      interiorProbe = undefined;
+      terrainHeight = undefined;
+      ambientActors.clear();
+      ambient.removeFromParent();
+      sun.removeFromParent();
+      sun.dispose();
+    },
+    dynamicShapeColor,
+    /**
+     * Marks the ambient actor `holder` dirty: its transform changed (`SceneObject::setTransform`, stock
+     * `sceneObject.cc:577`), so the next draw casts its ray again. A holder that is not registered is ignored.
+     */
+    markAmbientDirty: (holder: Object3D) => {
+      const actor = ambientActors.get(holder);
+
+      if (actor !== undefined) actor.dirty = true;
+    },
+    /** The lights to add to the scene: the ambient light and the sun. */
+    objects: [ambient, sun] satisfies Object3D[],
+    /** Counts the lights and disposable terrain resources owned by this lighting seam. */
+    ownedResources: () => {
+      let count = disposed ? 0 : 2;
+      for (const entry of terrainMaterials.values())
+        count += 1 + entry.alphas.length;
+      return count;
+    },
+    register,
+    /**
+     * Registers an ambient `Actor` (a whale, the blimp): the shapes under `holder` light from the ray of its world-box
+     * centre, `centre` being that centre in the holder's space. The colour starts at the constructor's 0.5.
+     */
+    registerAmbientActor: (holder: Object3D, centre: Vector3) => {
+      ambientActors.set(holder, {
+        centre: centre.clone(),
+        colour: new Vector3(
+          NO_GROUND_AMBIENT,
+          NO_GROUND_AMBIENT,
+          NO_GROUND_AMBIENT
+        ),
+        dirty: true
+      });
+    },
+    /** Sets (or clears) the interior ground probe the dynamic shapes read (T-288); the caller owns the probe's data. */
+    setInteriorProbe: (probe: typeof interiorProbe) => {
+      interiorProbe = probe;
+      for (const actor of ambientActors.values()) actor.dirty = true;
+    },
+    setShadows,
+    /**
+     * Dev inspector only: moves the sun's colour and direction (Torque travel direction) and the ambient term. The
+     * DTS shading and the lights follow; the terrain's baked lightmap and the water's specular do not.
+     */
+    setSunLight: (light: LightingDesc) => {
+      const [lx, ly, lz] = light.direction;
+
+      sunToLight.value.set(-lx, -lz, ly).normalize();
+      sunColorNode.value.set(...light.color);
+      ambientColorNode.value.set(...light.ambient);
+      attenuationNode.value =
+        1 - (light.ambient[0] + light.ambient[1] + light.ambient[2]) / 3;
+      sun.color.setRGB(...light.color);
+      ambient.color.setRGB(...light.ambient);
+      sun.position.set(-lx, -lz, ly);
+    },
+    /** Sets (or clears) the terrain height the ambient ray tests against; the caller owns the data. */
+    setTerrainHeight: (height: typeof terrainHeight) => {
+      terrainHeight = height;
+      for (const actor of ambientActors.values()) actor.dirty = true;
+    },
+    shapeColor,
+    sun,
+    /** Light travel direction in Torque coordinates, also consumed by the water. */
+    sunDirection: desc.direction,
+    /** Forgets a registered root (an entity that left the match), so the lighting does not keep it alive. */
+    unregister: (root: Object3D) => {
+      registered.delete(root);
+    },
+    /** Forgets an ambient actor registered by `registerAmbientActor`. */
+    unregisterAmbientActor: (holder: Object3D) => {
+      ambientActors.delete(holder);
+    }
+  };
+};
+
+/** The scene lighting: the success value of {@link createSceneLighting}. */
+export type SceneLighting = ReturnType<typeof createSceneLighting>;

@@ -13,16 +13,16 @@ import {
   type Vector3Like
 } from 'three/webgpu';
 
+import type { FogModel } from '../render-kit/stack/world-fog.ts';
 import type { TextureSelections } from './ktx-textures.ts';
 import type { MapEnvironment } from './map-environment.ts';
-import type { FogModel } from './world-fog.ts';
 
+import { skyCloudParams } from '../render-kit/stack/sky-cloud-params.ts';
+import { cloudLayerCount } from '../render-kit/stack/sky-cloud-rules.ts';
+import { createSky, realFogColor } from '../render-kit/stack/sky.ts';
 import { fetchDevText } from './dev-assets.ts';
 import { applyPackColorSpace, selectedTexture } from './ktx-textures.ts';
 import { skyManifestRoute } from './map-environment.ts';
-import { skyCloudParams } from './sky-cloud-params.ts';
-import { cloudLayerCount } from './sky-cloud-rules.ts';
-import { createSky, realFogColor } from './sky.ts';
 import { buildDepthMaps, emptySquareMask } from './water-depth.ts';
 import { frameFilter } from './water-liquid.ts';
 import { fluidAcceptedBlocks } from './water-mask.ts';

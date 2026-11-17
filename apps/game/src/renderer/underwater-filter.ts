@@ -8,7 +8,7 @@
 import { mix, vec3, vec4 } from 'three/tsl';
 import { type Node } from 'three/webgpu';
 
-import type { PipelineStage } from './pipeline.ts';
+import type { PipelineStage } from '../render-kit/stack/pipeline.ts';
 import type { SubmergedFilter } from './water-liquid.ts';
 
 import {

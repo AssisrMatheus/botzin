@@ -65,6 +65,28 @@ export const groundColorInto = (
   return out;
 };
 
+/**
+ * {@link groundColorInto} at a scene-space position (`(x, y, z)` of the scene is Torque `(x, z, -y)`), read from the
+ * object, so the per-frame lighting callback passes no double to a call (T-360 allocation investigation, P2).
+ */
+export const groundColorAtSceneInto = (
+  map: GroundLightmap,
+  position: { readonly x: number; readonly z: number },
+  out: { b: number; g: number; r: number }
+) => {
+  const lumelSize = (map.squareSize * 256) / LIGHTMAP_SIZE;
+  const mask = LIGHTMAP_SIZE - 1;
+  const px = Math.floor((position.x - map.origin[0]) / lumelSize) & mask;
+  const py = Math.floor((-position.z - map.origin[1]) / lumelSize) & mask;
+  const at = (py * LIGHTMAP_SIZE + px) * 3;
+
+  out.r = lumelChannel(map.v5[at] ?? 0);
+  out.g = lumelChannel(map.v5[at + 1] ?? 0);
+  out.b = lumelChannel(map.v5[at + 2] ?? 0);
+
+  return out;
+};
+
 const scratchGround = { b: 0, g: 0, r: 0 };
 
 /** The ground colour at a Torque-space point as a tuple (see {@link groundColorInto}). */

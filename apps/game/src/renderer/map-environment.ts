@@ -8,10 +8,10 @@
 // Shell only (INV-STRUCTURE-005): it turns mission text into the numbers the renderer draws with; no rule reads it.
 import type { FlareChannelInput, FlareInput } from '@botzin/movie/movie-wasm';
 
-import type { SkyFogVolume } from './sky-state.ts';
+import type { SkyFogVolume } from '../render-kit/stack/sky-state.ts';
 
+import { countFogVolumes } from '../render-kit/stack/world-fog-volumes.ts';
 import { sunDirectionFromAngles } from './world-environment.ts';
-import { countFogVolumes } from './world-fog-volumes.ts';
 import { WORLD_1_FOLIAGE } from './world-foliage.ts';
 
 /** The map a match without `?map=` plays (the port's only map before T-189). */

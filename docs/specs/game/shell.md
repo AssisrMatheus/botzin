@@ -190,7 +190,7 @@ wall clock -> fixed-loop (tickMs) -> encode TickInputs -> botzin_sim_step -> bot
 | Tick loop     | `match/fixed-loop.ts`                                                                                     | `tickMs` comes from the module (`ruleset.tickMs`, 32), never a constant in TypeScript. A frame feeds at most 250 ms and runs at most 10 ticks; a longer stall is dropped, not replayed. The loop is pure and tested to give the same ticks however time is sliced                                                                                                                                                                                                                                                                                                   |
 | Interpolation | `match/interpolation.ts`                                                                                  | `lerp(prev, curr, alpha)`; headings take the short arc. Torque `(x, y, z)` is scene `(x, z, -y)`, the mapping of the terrain mesh                                                                                                                                                                                                                                                                                                                                                                                                                                   |
 | Terrain       | `@botzin/terrain-view/terrain-factory`                                                                    | The placement (`position`, `squareSize`) is read from `maps.<id>.terrain` in the content (T-058). The mesh splits each square along the diagonal the engine's collision uses, `((x ^ y) & 1) == 0` is `Split45` (`terrData.cc:1552`), so a body standing on the simulation's ground stands on the drawn surface                                                                                                                                                                                                                                                     |
-| Bots          | `renderer/match-model.ts`                                                                                 | The converted `player.glb` (T-011, T-041: model faces +Z, Z-up mapped to `(-x, z, y)`), reduced to the largest detail level per DTS object, one `SkeletonUtils.clone` per bot, the `root` sequence looping. A holder is moved and turned to the interpolated pose; the model inside is turned half a turn so it faces the scene's -Z, where Torque's +Y points. A projectile is an orange sphere. Animation threads: see Animation. `HYPOTHESIS`: the opacity of a respawn fade and the other action sequences (`gr*`, `die1`, `impact`, strafe) are not mapped yet |
+| Bots          | `render-kit/shapes/shape-template.ts`                                                                     | The converted `player.glb` (T-011, T-041: model faces +Z, Z-up mapped to `(-x, z, y)`), reduced to the largest detail level per DTS object, one `SkeletonUtils.clone` per bot, the `root` sequence looping. A holder is moved and turned to the interpolated pose; the model inside is turned half a turn so it faces the scene's -Z, where Torque's +Y points. A projectile is an orange sphere. Animation threads: see Animation. `HYPOTHESIS`: the opacity of a respawn fade and the other action sequences (`gr*`, `die1`, `impact`, strafe) are not mapped yet |
 | Camera        | `match-engine.ts`                                                                                         | Behind and above `camera.follow` of the snapshot, which the simulation chooses (the active bot, then the followed projectile after `shot.cameraFollowDelayMs`)                                                                                                                                                                                                                                                                                                                                                                                                      |
 | HUD           | `game-bus.ts` `match/update`, `PureHud.tsx` `MatchPanel`                                                  | The bus carries `MatchHud`: phase, turn, active client, clock, each bot's health, ammo, power, tick, last event kind. It changes at tick rate and is replaced only when a shown value changed (`sameMatch`). Health is read from a separate export, `botzin_sim_health_ptr`, because snapshot v2 carries no damage (see Open)                                                                                                                                                                                                                                       |
 | Input         | `match/input-source.ts`, `scripted-inputs.ts`                                                             | Hot-seat: the space bar is the trigger and goes to every client; the simulation counts only the active client's. `?script=fire` holds the trigger for 10 ticks once, in the first active phase, for the browser test                                                                                                                                                                                                                                                                                                                                                |
@@ -210,7 +210,7 @@ with the time the loop was fed, not with the wall clock.
 
 ## Animation
 
-T-065. `renderer/image-animation.ts` (the mapping, as data), `bot-animator.ts` (the three.js mixers) and `match-model.ts`
+T-065. `renderer/image-animation.ts` (the mapping, as data), `bot-animator.ts` (the three.js mixers) and `render-kit/shapes/shape-template.ts`
 (shape loading). The simulation decides the image state; the shell only names the clip it selects (INV-STRUCTURE-005).
 The original has two separate sets of threads, and the port keeps them apart:
 
@@ -501,14 +501,14 @@ agent-browser on the path, as `pnpm test` provides).
 
 ## Render pipeline (T-091, ADR 0015)
 
-The match frame goes through one `RenderPipeline` (`renderer/pipeline.ts`); nothing calls `renderer.render(scene,
+The match frame goes through one `RenderPipeline` (`render-kit/stack/pipeline.ts`, built by `render-kit/stack/render-stack.ts`); nothing calls `renderer.render(scene,
 camera)` for it (`pipeline-seams.test.ts` scans for that). With no effect enabled the look is the one the port drew
 before; it is unchanged by at most 1 LSB per channel (`work/t-091/`, below).
 
 - **Scene pass.** `pass(scene, camera)` renders into a linear half-float target with the renderer's MSAA and a depth
   texture. Its `updateBeforeType` is `RENDER`, not the default `FRAME`: three.js renders a pass once per animation frame,
   so a readback in the same animation frame would otherwise show the screen's stale scene.
-- **Stages.** `pipeline-stages.ts` (no three.js import) holds the ordered, toggleable list. Slots run `scene`,
+- **Stages.** `render-kit/stack/pipeline-stages.ts` (no three.js import) holds the ordered, toggleable list. Slots run `scene`,
   `volumetrics`, `godrays`, `bloom`, `output`, `display`; inside a slot, in the order added. `scene` and `output` are
   required stages that always run; a disabled stage is left out of the graph. `addStage`, `setStage` and `describe` are
   on the pipeline object, and a change rebuilds `outputNode` and sets `needsUpdate`. No effect stage exists yet.
@@ -516,7 +516,7 @@ before; it is unchanged by at most 1 LSB per channel (`work/t-091/`, below).
   `HalfFloatType` on the renderer, and the `output` stage calls `renderOutput` with the same values, with
   `outputColorTransform = false`. Tone mapping is whole-frame in r186 (`Material.toneMapped` is ignored), so a filmic
   operator would also change the sky and the water: it needs its own ADR.
-- **Lighting.** `scene-lighting.ts` `createSceneLighting(renderer, MATCH_LIGHTING)` owns the mission Sun and ambient;
+- **Lighting.** `render-kit/stack/scene-lighting.ts` `createSceneLighting(renderer, MATCH_LIGHTING)` owns the mission Sun and ambient;
   water reads its direction, shape materials use its per-vertex directional and ambient terms, and terrain uses the
   decoded mission cache through the lighting seam (`research/world-lighting.md`). To prepare the dev texture, run
   `pnpm --filter @botzin/asset-pack start lighting --input <world_1-cache.ml> --out <repo>/work/converted/data/terrains/world_1_light.webp`.
@@ -542,7 +542,7 @@ before; it is unchanged by at most 1 LSB per channel (`work/t-091/`, below).
 
 ## Sky and water (T-087)
 
-The match's world materials use a `three/tsl` scene fog node (`renderer/world-fog.ts`): world_1's 300–500 distance
+The match's world materials use a `three/tsl` scene fog node (`render-kit/stack/world-fog.ts`): world_1's 300–500 distance
 haze and zero-intensity storm volume. The fog is one model (`createWorldFogModel`): the scene's `fogNode` and the water's
 last pass both call its `factor`, and the water blends the model's encoded colour in its own encoded domain. The sky
 bans still carry their own per-vertex alpha and do not call `factor` (T-091 left them; ADR 0015, decision 6). The

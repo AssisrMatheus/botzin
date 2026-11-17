@@ -6,9 +6,9 @@ import type { KTX2Loader } from 'three/addons/loaders/KTX2Loader.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { type Object3D } from 'three/webgpu';
 
-import type { SceneLighting } from './scene-lighting.ts';
+import type { SceneLighting } from '../render-kit/stack/scene-lighting.ts';
 
-import { disposeShapeResources } from './match-model.ts';
+import { disposeShapeResources } from '../render-kit/shapes/shape-template.ts';
 import { convertNodeMaterials } from './node-materials.ts';
 import {
   createReplicatedShapes,

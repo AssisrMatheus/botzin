@@ -4,6 +4,7 @@
 import { describe, expect, test } from 'bun:test';
 import { BoxGeometry, Mesh, Object3D } from 'three/webgpu';
 
+import { createWorldFogModel } from '../render-kit/stack/world-fog.ts';
 import {
   buildFogTexels,
   FOG_TEXTURE_SIZE,
@@ -13,7 +14,6 @@ import {
   terrainHeightRange,
   vertexHaze
 } from './interior-fog.ts';
-import { createWorldFogModel } from './world-fog.ts';
 
 const sky = {
   fogColor: [0.4, 0.7, 0.4] as const,

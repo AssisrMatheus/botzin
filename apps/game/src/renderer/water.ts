@@ -56,8 +56,9 @@ import {
   Vector4
 } from 'three/webgpu';
 
-import type { FogModel } from './world-fog.ts';
+import type { FogModel } from '../render-kit/stack/world-fog.ts';
 
+import { waterBlockHazeNode } from '../render-kit/stack/world-fog-water.ts';
 import { DEPTH_MAP_RESOLUTION, fluidRegion } from './water-depth.ts';
 import { createEyeTest, WARP_MARGIN } from './water-eye.ts';
 import {
@@ -78,7 +79,6 @@ import {
   waterSpecularVertex
 } from './water-reflection.ts';
 import { FLUID_SPACE_OFFSET } from './world-environment.ts';
-import { waterBlockHazeNode } from './world-fog-water.ts';
 
 /** `m_WaveFactor = m_WaveAmplitude * 0.25` (`fluidSupport.cc:433`). */
 const WAVE_FACTOR = 0.25;

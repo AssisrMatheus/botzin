@@ -13,7 +13,7 @@ import {
   Vector3
 } from 'three/webgpu';
 
-import { placeStatic } from './match-statics.ts';
+import { placeStatic } from '../render-kit/world/static-view.ts';
 import {
   createReplicatedShapes,
   REPLICA_FLOATS,

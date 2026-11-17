@@ -2,6 +2,7 @@ import { expect, test } from 'bun:test';
 
 import {
   groundColorAt,
+  groundColorAtSceneInto,
   LIGHTMAP_SIZE,
   lumelChannel,
   NO_GROUND_AMBIENT,
@@ -39,6 +40,26 @@ test('the ground colour reads the lumel under the point, four units per lumel on
   expect(color.map((channel) => Math.round(channel * 255))).toEqual([
     205, 205, 172
   ]);
+});
+
+test('the ground colour at a scene position reads the lumel under Torque (x, -z), as the Torque lookup does', () => {
+  const v5 = new Uint8Array(LIGHTMAP_SIZE * LIGHTMAP_SIZE * 3);
+  const at = (174 * LIGHTMAP_SIZE + 262) * 3;
+
+  v5.set([25, 25, 21], at);
+
+  const out = { b: 0, g: 0, r: 0 };
+
+  // Scene `(x, y, z)` is Torque `(x, z, -y)`: Torque y = -327.86 is scene z = 327.86.
+  groundColorAtSceneInto(
+    { origin: [-1024, -1024], squareSize: 8, v5 },
+    { x: 25.319828033447266, z: 327.860107421875 },
+    out
+  );
+
+  expect(
+    [out.r, out.g, out.b].map((channel) => Math.round(channel * 255))
+  ).toEqual([205, 205, 172]);
 });
 
 test('the shape light is 0.2 ambient plus 0.8 diffuse of the ground colour', () => {

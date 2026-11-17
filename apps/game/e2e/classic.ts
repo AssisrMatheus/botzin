@@ -910,7 +910,7 @@ const main = async () => {
       case 6: {
         return unitRow([
           'src/renderer/world-environment.test.ts',
-          'src/renderer/world-fog.test.ts'
+          'src/render-kit/stack/world-fog.test.ts'
         ]);
       }
       case 7: {

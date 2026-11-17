@@ -13,7 +13,7 @@ import {
   type Object3D
 } from 'three/webgpu';
 
-import type { BotInstance } from './match-model.ts';
+import type { BotInstance } from '../render-kit/shapes/shape-template.ts';
 
 import { BOT01_SEQUENCES, TICK_SECONDS } from './body-animation.ts';
 import { createBotAnimator } from './bot-animator.ts';

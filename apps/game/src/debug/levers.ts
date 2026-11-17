@@ -6,28 +6,34 @@ import { createRegistry } from '@botzin/levers/registry';
 import { createLogger } from '@botzin/log/logger';
 
 import { effectsLevers, effectsParams } from '../effects/effects-params.ts';
-import { cameraLevers, cameraParams } from '../renderer/camera-params.ts';
-import { bloomLevers, bloomParams } from '../renderer/features/bloom-params.ts';
+import {
+  bloomLevers,
+  bloomParams
+} from '../render-kit/stack/features/bloom-params.ts';
 import {
   gradeLevers,
   gradeParams,
   toneLevers,
   toneParams
-} from '../renderer/features/tone-params.ts';
+} from '../render-kit/stack/features/tone-params.ts';
+import {
+  skyCloudLevers,
+  skyCloudParams
+} from '../render-kit/stack/sky-cloud-params.ts';
+import {
+  skyBansLevers,
+  skyBansParams
+} from '../render-kit/stack/sky-params.ts';
+import {
+  missionWallLevers,
+  missionWallParams
+} from '../render-kit/world/mission-area-wall-params.ts';
+import { cameraLevers, cameraParams } from '../renderer/camera-params.ts';
 import {
   lightningLevers,
   lightningParams
 } from '../renderer/lightning-params.ts';
-import {
-  missionWallLevers,
-  missionWallParams
-} from '../renderer/mission-area-wall-params.ts';
 import { radarLevers, radarParams } from '../renderer/radar-params.ts';
-import {
-  skyCloudLevers,
-  skyCloudParams
-} from '../renderer/sky-cloud-params.ts';
-import { skyBansLevers, skyBansParams } from '../renderer/sky-params.ts';
 import {
   sunFlareLevers,
   sunFlareParams

@@ -7,7 +7,7 @@
 // cells 42 and 43 of the sky pass the cell rule with the encoded add and fail without it, `work/t-217/score/`).
 import { describe, expect, test } from 'bun:test';
 
-import { decodeByte, encodeLinear } from './sky-ban-blend.ts';
+import { decodeByte, encodeLinear } from '../render-kit/stack/sky-ban-blend.ts';
 import { encodedFlareAdd } from './sun-flare-blend.ts';
 
 /** What the port's flare did before T-217: the add in linear light. */

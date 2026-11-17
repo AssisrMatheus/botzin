@@ -4,6 +4,7 @@ import { describe, expect, test } from 'bun:test';
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
+import { countFogVolumes } from '../render-kit/stack/world-fog-volumes.ts';
 import {
   packTextureUrl,
   readMapEnvironment,
@@ -20,7 +21,6 @@ import {
   WORLD_1_SUN,
   WORLD_1_WATER
 } from './world-environment.ts';
-import { countFogVolumes } from './world-fog-volumes.ts';
 import { WORLD_1_FOLIAGE } from './world-foliage.ts';
 
 const ROOT = join(import.meta.dir, '../../../..');

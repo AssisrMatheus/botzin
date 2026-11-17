@@ -71,8 +71,8 @@ for levers.
 
 Two lever groups try a tone curve and a colour grade on the **Modern** preset before ADR B decides the Modern output
 (ADR 0015 Decision 4 keeps the shipped output at identity). Both are off by default; Classic never builds them, even
-with the levers on. Schema: `apps/game/src/renderer/features/tone-params.ts`; the nodes:
-`apps/game/src/renderer/features/tone-grade.ts`, loaded by `await import()` behind `DEBUG_BUILD` in `match-engine.ts`.
+with the levers on. Schema: `apps/game/src/render-kit/stack/features/tone-params.ts`; the nodes:
+`apps/game/src/render-kit/stack/features/tone-grade.ts`, loaded by `await import()` behind `DEBUG_BUILD` in `match-engine.ts`.
 
 | Lever                                                              | Values                                                                | What it does                                                                                      |
 | ------------------------------------------------------------------ | --------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------- |

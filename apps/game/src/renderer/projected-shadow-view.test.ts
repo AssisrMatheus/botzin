@@ -9,8 +9,8 @@ import type { WebGPURenderer } from 'three/webgpu';
 import { describe, expect, test } from 'bun:test';
 import { Object3D, PerspectiveCamera, Scene } from 'three/webgpu';
 
+import { SHAPE_FOG_CUTOFF } from '../render-kit/stack/world-fog-shapes.ts';
 import { createProjectedShadows } from './projected-shadow-view.ts';
-import { SHAPE_FOG_CUTOFF } from './world-fog-shapes.ts';
 
 /** A renderer call that does nothing. */
 const nothing = () => undefined;

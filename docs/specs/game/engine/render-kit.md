@@ -1,6 +1,6 @@
 # Render kit
 
-> **Status:** Planned. Page 8 of the [engine series](index.md). Depends on [`engine-and-scene.md`](engine-and-scene.md)
+> **Status:** Partly built (the stack, shape templates and world views, T-368; the drivers, T-370). Page 8 of the [engine series](index.md). Depends on [`engine-and-scene.md`](engine-and-scene.md)
 > and [`asset-loading.md`](asset-loading.md). Pipeline: ADR 0015. Presets: ADR 0018. Textures: ADR 0016. Instancing:
 > ADR 0026.
 
@@ -10,9 +10,17 @@ what they return, and drives it from its own `frame`. The kit decides how things
 
 ## Same preset, same pixels
 
-- `createRenderStack(context, preset)` builds a scene's lighting, fog model, sky and render pipeline from a graphics
-  preset (ADR 0018), with the pipeline's fixed stage slots (ADR 0015). It returns `render(scene, camera)`, `resize`,
-  `readFrame` (offscreen render and readback, as the match's test seam does today) and `dispose`.
+- `createRenderStack(context, preset, environment)` builds a scene's lighting, fog model and render pipeline from a
+  graphics preset (ADR 0018), with the pipeline's fixed stage slots (ADR 0015). `context` is the page's renderer and
+  the scene's own three.js scene, camera and disposer; `environment` is the map's sun and sky fog (the match's defaults
+  when absent). It returns `render()`, `readFrame` (offscreen render and readback, the test seam; it allocates, so it is
+  never on the frame path), `dispose`, and the `lighting`, `fog` and `pipeline` that views and the sky are built with.
+- The pipeline's scene pass is built over the scene and camera at creation, so `render()` takes no arguments. There is
+  no `resize`: the renderer belongs to the engine, and the pipeline's targets follow the canvas size.
+- The sky is map content, not part of the stack: a scene builds it (`render-kit/stack/sky.ts`) with the stack's fog
+  model, as it builds terrain and interiors.
+- A preset asking for a feature the stack does not build yet (lighting other than baked, shadows, a fog model other than
+  the original) returns an `UnsupportedPresetError` rather than a different look.
 - Two scenes built with the same preset and the same scene content produce the same image (visual parity, 95%, as
   `architecture/validation.md` defines). That is the guarantee "draws exactly like the match" rests on: the customisation
   scene passes the Classic preset and gets the match's lighting, fog model, tone mapping and output.
@@ -24,14 +32,15 @@ what they return, and drives it from its own `frame`. The kit decides how things
 ## Shape templates and views
 
 - **Template**, built once per shape and cached by the engine ([asset-loading.md](asset-loading.md#gpu-content-caches)):
-  geometry, materials prepared for the lighting model, the detail-level table (`renderer/shape-detail.ts`), the node
+  geometry, materials prepared for the lighting model, the detail-level table (`render-kit/shapes/shape-detail.ts`), the node
   and bone layout, and the [animation data](animation.md#shared-per-shape-data).
 - **View**, instantiated from a template (the Prototype pattern): its own node tree and bone matrices, sharing the
   template's geometry and materials. Instantiation allocates, so it happens on the action path: at `create`, or when a
   scene spawns something.
-- A view exposes **write methods only**: `setTransform`, `setVisible`, `setDetail`, `setTint`, `mount(child, node)`
-  (a weapon on `Mount0`), and the pose writes of [animation.md](animation.md). It holds no timers, subscribes to
-  nothing, reads no state.
+- A view exposes **write methods only**: `setTransform`, `setVisible`, `setDetail`, `mount(child, node)` (a weapon on
+  `Mount0`), and the pose writes of [animation.md](animation.md). It holds no timers, subscribes to nothing, reads no
+  state. `setTint` waits for the first scene that tints a view (the customisation scene's team colour): the match has
+  none today, and a method nobody calls has no test to keep it right.
 - Terrain views and interior views follow the same split: data from the sim release or the bundle, a view with write
   methods, owned by the scene.
 - Repeated static geometry uses instancing (ADR 0026) inside the view factory; a scene asks for "the statics of this
@@ -94,19 +103,31 @@ a part on the customisation bot. The scene owns that hierarchy; there is no gene
 - Per-instance differences (tint, fade, team colour) are instance attributes or uniforms the view writes, not per-view
   material clones.
 
-## What exists today
+## Where it lives
 
-The pieces exist inside the match and are cut out when the match becomes a scene:
+The pieces were cut out of the match (T-368); the match itself becomes a scene in T-370.
 
-| Today                                                                              | Becomes                            |
-| ---------------------------------------------------------------------------------- | ---------------------------------- |
-| `renderer/pipeline.ts`, `scene-lighting.ts`, `world-fog*.ts`, `sky*.ts`            | the render stack                   |
-| `renderer/match-scene-objects.ts` `loadShape`, `match-model.ts`, `shape-detail.ts` | shape templates and views          |
-| `renderer/match-statics.ts`, `match-interiors.ts`, `@botzin/terrain-view`          | static, interior and terrain views |
-| The placement code in `match-engine.ts`                                            | the match driver                   |
+| Code                                                                                                  | Is                                  |
+| ----------------------------------------------------------------------------------------------------- | ----------------------------------- |
+| `render-kit/stack/render-stack.ts`                                                                    | the render stack                    |
+| `render-kit/stack/pipeline*.ts`, `features/`, `scene-lighting.ts`, `world-fog*.ts`                    | its pipeline, features, light, fog  |
+| `render-kit/stack/sky*.ts`                                                                            | the sky, built with the stack's fog |
+| `render-kit/shapes/shape-template.ts`, `shape-view.ts`, `shape-detail.ts`                             | shape templates and views           |
+| `render-kit/world/map-world.ts`                                                                       | a map's world, built and updated    |
+| `render-kit/world/static-view.ts`, `interior-view.ts`, `mission-area-wall.ts`; `@botzin/terrain-view` | static, interior and terrain views  |
+| The placement code in `renderer/match-engine.ts` and `renderer/match-scene-objects.ts`                | the match driver (T-370)            |
 
 ## Rules
 
 - No allocation in a view's write methods or a driver's loop.
 - A kit factory registers everything it creates with the disposer it is given.
 - The kit reads no URL, no bus and no settings store; the scene passes what it needs.
+
+## Covers
+
+- `apps/game/src/render-kit/stack/` the render stack: `render-stack.ts`, the pipeline and its stages, the feature
+  registry and features, lighting, the fog model and the sky
+- `apps/game/src/render-kit/shapes/` shape templates, views and the detail-level table
+- `apps/game/src/render-kit/world/` the map world (`map-world.ts`: terrain, sky and water, statics, interiors), static, interior and
+  mission-area-wall views
+- `apps/game/src/debug/kit-frame.ts` the kit test scene, and `apps/game/e2e/kit-scene.ts` its check against the match

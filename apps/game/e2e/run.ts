@@ -68,6 +68,7 @@ import {
   inspectorDefaultChecks,
   inspectorProductionChecks
 } from './inspector.ts';
+import { kitChecks } from './kit-scene.ts';
 import {
   leverBundleChecks,
   leverChecks,
@@ -918,6 +919,8 @@ const groups = (): Group[] => {
     ...dev('animation', animationChecks),
     // T-084: every material in the loaded scene is a TSL node material.
     ...dev('materials', materialChecks),
+    // T-368: a scene built from the render kit alone draws the match's world frame.
+    ...dev('kit', kitChecks),
     // T-096: the dev camera seam and its reference captures.
     ...dev('camera', cameraChecks, { weight: 20 }),
     // T-151: the mouse turns the bot and the chase camera follows.

@@ -40,7 +40,7 @@ import {
 } from 'three/webgpu';
 
 import type { RayCast } from '../match/camera-rig.ts';
-import type { SceneLighting } from '../renderer/scene-lighting.ts';
+import type { SceneLighting } from '../render-kit/stack/scene-lighting.ts';
 import type {
   DebrisBlock,
   ProjectileBlock,

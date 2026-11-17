@@ -24,7 +24,7 @@ import {
   type Texture
 } from 'three/webgpu';
 
-import type { FogModel } from './world-fog.ts';
+import type { FogModel } from '../render-kit/stack/world-fog.ts';
 
 import { applyPackColorSpace } from './ktx-textures.ts';
 

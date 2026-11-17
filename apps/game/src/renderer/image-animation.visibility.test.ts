@@ -1,8 +1,13 @@
 import { describe, expect, test } from 'bun:test';
 import { AnimationMixer, Group, Object3D } from 'three/webgpu';
 
-import type { BotInstance, WeaponModel } from './match-model.ts';
+import type {
+  BotInstance,
+  WeaponModel
+} from '../render-kit/shapes/shape-template.ts';
 
+import { MOUNT_NODE } from '../render-kit/shapes/shape-template.ts';
+import { createShapeView } from '../render-kit/shapes/shape-view.ts';
 import { createBotAnimator } from './bot-animator.ts';
 
 /** A clip lookup that finds nothing: the rig has no sequences. */
@@ -11,12 +16,14 @@ const noClip = () => undefined;
 /** Makes the mounted weapon of the rig: a bare shape and the group a bot mounts. */
 const makeWeapon = () => {
   const weaponModel = new Group();
+  const root = new Group();
 
   return {
     clip: noClip,
     mixer: new AnimationMixer(weaponModel),
     model: weaponModel,
-    root: new Group()
+    root,
+    view: createShapeView(root, weaponModel)
   };
 };
 
@@ -27,16 +34,22 @@ const noMeshes = () => 0;
 const rig = () => {
   const model = new Group();
   const mount = new Object3D();
+  const holder = new Group();
+
+  mount.name = MOUNT_NODE;
+  model.add(mount);
+
   const bot = {
     bones: [],
     clip: noClip,
-    holder: new Group(),
+    holder,
     mixer: new AnimationMixer(model),
     model,
     mount,
     rig: undefined,
     /** No sequences in this rig. */
-    sequenceIndex: () => -1
+    sequenceIndex: () => -1,
+    view: createShapeView(holder, model)
   } as unknown as BotInstance;
   const weapon = {
     create: makeWeapon,

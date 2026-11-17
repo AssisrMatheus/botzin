@@ -68,8 +68,9 @@ describe('allocation sites', () => {
     ).toHaveLength(1);
   });
 
-  const pipeline = 'http://127.0.0.1:4321/src/renderer/pipeline.ts';
-  const lighting = 'http://127.0.0.1:4321/src/renderer/scene-lighting.ts';
+  const pipeline = 'http://127.0.0.1:4321/src/render-kit/stack/pipeline.ts';
+  const lighting =
+    'http://127.0.0.1:4321/src/render-kit/stack/scene-lighting.ts';
 
   const radar = 'http://127.0.0.1:4321/src/renderer/radar.ts';
 

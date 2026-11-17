@@ -6,10 +6,13 @@ import { describe, expect, test } from 'bun:test';
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
+import {
+  buildFogBands,
+  hazeAndFog
+} from '../render-kit/stack/world-fog-volumes.ts';
+import { fogFactorOf } from '../render-kit/stack/world-fog.ts';
 import { readMapWaters } from './map-environment.ts';
 import { lookOf } from './water-liquid.ts';
-import { buildFogBands, hazeAndFog } from './world-fog-volumes.ts';
-import { fogFactorOf } from './world-fog.ts';
 
 const ROOT = join(import.meta.dir, '../../../..');
 const CONTENT = join(ROOT, 'packages/game-schema/fixtures/content.mvp.json');
