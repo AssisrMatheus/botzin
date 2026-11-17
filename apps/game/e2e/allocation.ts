@@ -13,10 +13,13 @@
 //   C. a port site is ONE-OFF (2 or more samples, all in one frame: printed, never fails), SINGLE (1 sample) or
 //      RECURRING (2 or more distinct frames); the last two fail unless accepted. No sample-count floor;
 //   D. an accepted site carries `maxFrames` and `trigger` and fails when it spans more frames (`allocation-sites.ts`);
-//   E. the window opens once 6 s AND 3000 drawn frames have passed since READY (V8's TurboFan invocation threshold), and
-//      the real-clock window must still hold a shot: the harness presses the trigger every 2 s (tray key 1, mouse button 0, as
-//      the player's hands do) and counts shot events the HUD shows (`hud-last-event`: `shotFired`, `explosion`, `damaged`,
-//      ...), a witness independent of any allocation site; the window is lengthened up to twice when it holds none and
+//   E. the window opens once 6 s, 3000 drawn frames (V8's TurboFan invocation threshold) AND, on the real clock, 10 shot
+//      events have passed since READY (T-336, owner 2026-11-17; the first shot, damage and explosion deoptimise the hot frame
+//      functions for 200 to 1000 frames, T-327 attempt 4). The harness presses the trigger from READY on, every 2 s (tray key 1,
+//      mouse button 0, as the player's hands do), and counts shot events the HUD shows (`hud-last-event`: `shotFired`,
+//      `explosion`, `damaged`, ...), a witness independent of any allocation site. A settle that reaches the harness
+//      timeout (3 min) without 10 shot events is INVALID (exit 3). The manual clock fires nothing and settles on 6 s and
+//      3000 frames only. The real-clock window must still hold a shot: it is lengthened up to twice when it holds none and
 //      INVALID when it still holds none; no site is ever accepted to make it pass;
 //   F. a `warm-up` entry needs a recorded run of 120 s or more where the site is absent, and no sample in the window's
 //      second half.
@@ -60,10 +63,14 @@ const POLL_MS = 150;
 /** The HUD's status text: the match runs without the debug handle, whose own bookkeeping (marks, GPU timing) would allocate. */
 const READY =
   "document.querySelector('[data-testid=hud-status]')?.textContent === 'ready'";
-/** Part E: the window opens once this many ms AND this many drawn frames have passed since READY. */
+/** Part E: the window opens once this many ms, this many drawn frames AND (real clock) `SETTLE_SHOTS` shot events have passed since READY. */
 const SETTLE_MS = 6000;
 /** V8's `--invocation-count-for-turbofan` default (node v24.22.2 `node --v8-options`; Chrome's value is a HYPOTHESIS, same V8 family). */
 const SETTLE_FRAMES = 3000;
+/** Shot events the HUD must show during the settle, real clock (T-336, owner decisions 2026-11-17: N = 3, raised to 10 because per-shot camera and audio code stayed in a low V8 tier after 3). */
+const SETTLE_SHOTS = 10;
+/** The settle's own timeout: reaching it without `SETTLE_SHOTS` shot events is INVALID, not a FAIL. 3 events took 18 to 26 s, so 10 need about 60 to 90 s; 180 s keeps 2x margin and, over `WINDOW_TRIES` settles plus the manual clock, stays under the 720 s e2e job limit (T-336). */
+const SETTLE_TIMEOUT_MS = BOOT_TIMEOUT_MS * 3;
 /** The measured window; lengthened by `WINDOW_STEP_MS` per retry when the real clock misses its shot (part E). */
 const WINDOW_MS = 10_000;
 const WINDOW_STEP_MS = 10_000;
@@ -148,12 +155,39 @@ const STOP = `(() => {
   };
 })()`;
 
-/** Counts drawn frames from READY on, for the settle (part E); stopped when the window opens. */
-const SETTLE_START = `(() => {
-  const state = { frames: 0, stop: false };
+/**
+ * Counts drawn frames from READY on, for the settle (part E); stopped when the window opens. With `shoot` it also presses the
+ * trigger and counts HUD shot events from READY (T-336), so the settle holds whole shot cycles.
+ */
+const settleStart = (shoot: boolean) => `(() => {
+  const state = { frames: 0, shots: 0, stop: false };
   window.__allocSettle = state;
   const tick = () => { if (state.stop) return; state.frames += 1; requestAnimationFrame(tick); };
   requestAnimationFrame(tick);
+  if (${String(shoot)}) {
+    const shotKinds = ${SHOT_EVENTS};
+    let lastEvent = '';
+    window.__allocSettleShotTimer = setInterval(() => {
+      const now = document.querySelector('[data-testid=hud-last-event]')?.textContent ?? '';
+      if (now !== lastEvent && shotKinds.includes(now)) state.shots += 1;
+      lastEvent = now;
+    }, 25);
+    const fire = () => {
+      for (const type of ['keydown', 'keyup']) window.dispatchEvent(new KeyboardEvent(type, { bubbles: true, code: 'Digit1' }));
+      window.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, button: 0 }));
+      setTimeout(() => window.dispatchEvent(new MouseEvent('mouseup', { bubbles: true, button: 0 })), ${String(FIRE_HOLD_MS)});
+    };
+    fire();
+    window.__allocSettleFireTimer = setInterval(fire, ${String(FIRE_EVERY_MS)});
+  }
+  return true;
+})()`;
+
+/** Stops the settle's counters and trigger timers (the window's own start again). */
+const SETTLE_STOP = `(() => {
+  window.__allocSettle.stop = true;
+  clearInterval(window.__allocSettleShotTimer);
+  clearInterval(window.__allocSettleFireTimer);
   return true;
 })()`;
 
@@ -268,12 +302,19 @@ type Window = {
   readonly profile: SamplingProfile;
   readonly rises: number;
   readonly samples: number;
-  readonly settle: { readonly frames: number; readonly ms: number };
-  /** Frames drawn and ms elapsed from READY to the window's start. */
+  /** Frames drawn, ms elapsed and shot events seen from READY to the window's start. */
+  readonly settle: {
+    readonly frames: number;
+    readonly ms: number;
+    readonly shots: number;
+  };
   /** Shots the HUD showed over the window (`shotFired` or `explosion` events). */
   readonly shots: number;
   readonly windowMs: number;
 };
+
+/** The settle reached its timeout without the shot events it needs: INVALID (T-336 oracle item 2). */
+class SettleShort extends Error {}
 
 /** The page's document changed under the run: its harness state is gone (a reload), so the window is no measurement. */
 class StateLost extends Error {}
@@ -297,7 +338,7 @@ const spoiled = (reasons: readonly string[], windowMs: number): Window => ({
   },
   rises: 0,
   samples: 0,
-  settle: { frames: 0, ms: 0 },
+  settle: { frames: 0, ms: 0, shots: 0 },
   shots: 0,
   windowMs
 });
@@ -323,27 +364,51 @@ const measure = async (
 
     const readyAt = Date.now();
 
-    await browser.evaluate<boolean>(SETTLE_START);
+    await browser.evaluate<boolean>(settleStart(shoot));
 
+    const neededShots = shoot ? SETTLE_SHOTS : 0;
     let settleFrames = 0;
+    let settleShots = 0;
 
-    while (Date.now() - readyAt < SETTLE_MS || settleFrames < SETTLE_FRAMES) {
+    while (
+      Date.now() - readyAt < SETTLE_MS ||
+      settleFrames < SETTLE_FRAMES ||
+      settleShots < neededShots
+    ) {
       await Bun.sleep(POLL_MS);
-      settleFrames =
-        (await browser.evaluate<number>(
-          'window.__allocSettle?.frames ?? -1'
-        )) ?? -1;
 
-      if (settleFrames < 0) throw new StateLost('the settle counter is gone');
+      const counters = await browser.evaluate<null | {
+        frames: number;
+        shots: number;
+      }>(
+        'window.__allocSettle === undefined ? null : { frames: window.__allocSettle.frames, shots: window.__allocSettle.shots }'
+      );
 
-      if (Date.now() - readyAt > BOOT_TIMEOUT_MS * 3) {
+      if (counters === undefined || counters === null) {
+        throw new StateLost('the settle counter is gone');
+      }
+
+      settleFrames = counters.frames;
+      settleShots = counters.shots;
+
+      if (Date.now() - readyAt > SETTLE_TIMEOUT_MS) {
+        if (settleFrames >= SETTLE_FRAMES && settleShots < neededShots) {
+          throw new SettleShort(
+            `the settle saw ${String(settleShots)} of ${String(neededShots)} shot events in ${String(SETTLE_TIMEOUT_MS / 1000)} s (${String(settleFrames)} frames)`
+          );
+        }
+
         throw new Error(`the settle drew ${String(settleFrames)} frames only`);
       }
     }
 
-    await browser.evaluate<boolean>('window.__allocSettle.stop = true');
+    await browser.evaluate<boolean>(SETTLE_STOP);
 
-    const settle = { frames: settleFrames, ms: Date.now() - readyAt };
+    const settle = {
+      frames: settleFrames,
+      ms: Date.now() - readyAt,
+      shots: settleShots
+    };
     const startOrigin =
       (await browser.evaluate<number>('performance.timeOrigin')) ?? 0;
 
@@ -417,7 +482,11 @@ const measure = async (
       )
       .catch(() => '');
 
-    if (error instanceof StateLost || origin !== readyOrigin) {
+    if (
+      error instanceof StateLost ||
+      error instanceof SettleShort ||
+      origin !== readyOrigin
+    ) {
       return spoiled(
         [
           ...invalidReasons({
@@ -580,7 +649,7 @@ export const allocationChecks = async (
 
     // Report-only (owner rule, 2026-11-11): printed, never failing.
     console.error(
-      `ALLOCATION [${label}] report-only: ${rate.toFixed(2)} MB/s, ${String(kbPerFrame(rises, window.frames))} KB/frame (heap counter, frame marker subtracted), ${String(window.frames)} frames (${String(marks)} marked) in ${String(window.windowMs / 1000)} s after a settle of ${String(window.settle.ms)} ms and ${String(window.settle.frames)} frames; profile ${base}`
+      `ALLOCATION [${label}] report-only: ${rate.toFixed(2)} MB/s, ${String(kbPerFrame(rises, window.frames))} KB/frame (heap counter, frame marker subtracted), ${String(window.frames)} frames (${String(marks)} marked) in ${String(window.windowMs / 1000)} s after a settle of ${String(window.settle.ms)} ms, ${String(window.settle.frames)} frames and ${String(window.settle.shots)} shot events; profile ${base}`
     );
 
     const failing = sites.filter((site) => verdictOf(site).fail);

@@ -50,7 +50,9 @@ How the harness is fast (and what stays slow on purpose):
   first. A group marked `exclusive` (`dev:match`, whose last check feeds real time to the loop, and `dev:allocation`)
   runs alone after the rest. The Classic rows run the same way; row 9 (restart memory) is exclusive.
 - `dev:allocation` (T-214, rule v2 by T-333) gates per allocation site, not per MB/s: it takes a CDP sampling heap
-  profile over a 10 s window (real clock, then manual clock) that opens after 6 s and 3000 drawn frames since READY,
+  profile over a 10 s window (real clock, then manual clock) that opens after 6 s and 3000 drawn frames since READY
+  (real clock: and 10 HUD shot events, the harness pressing the trigger from READY on; a settle without them by its
+  3 min timeout is `INVALID`, T-336),
   gives every sample a frame through a per-frame marker, and classes each site with a port-code frame as ONE-OFF
   (printed), SINGLE or RECURRING (fail unless in `e2e/allocation-sites.ts`: `ACCEPTED_SITES` with `maxFrames` and
   `trigger`, optionally `kind: 'warm-up'`; `ENGINE_ENTRYPOINTS` for a three.js entry point with a cited line). A window
