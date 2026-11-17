@@ -19,18 +19,16 @@ import type { RenderSnapshot, Vec3 } from '@botzin/snapshot/types';
 // light per kind. `reset` returns every pool to its baseline (a match restart); `dispose` frees every GPU resource.
 import type { KTX2Loader } from 'three/addons/loaders/KTX2Loader.js';
 
-import { loadMovieWasm } from '@botzin/movie/movie-wasm';
+import { loadMovieWasm, TRAIL, TRAIL_MODE } from '@botzin/movie/movie-wasm';
 import { attribute, texture, vec4 } from 'three/tsl';
 import {
   AdditiveBlending,
-  type AnimationAction,
   BufferAttribute,
   BufferGeometry,
   type Camera,
   DoubleSide,
   DynamicDrawUsage,
   Group,
-  LoopOnce,
   Mesh,
   MeshBasicNodeMaterial,
   type Object3D,
@@ -55,7 +53,6 @@ import type {
 } from './explosion-director.ts';
 import type { ParticleLayer } from './particle-layer.ts';
 
-import { toScene } from '../match/interpolation.ts';
 import { fetchDevBytes } from '../renderer/dev-assets.ts';
 import { WORLD_1_WATER } from '../renderer/world-environment.ts';
 import {
@@ -76,6 +73,7 @@ import {
   SPLASHES
 } from './datablocks.ts';
 import { createDebris } from './debris.ts';
+import { createEffectClips } from './effect-clips.ts';
 import {
   clipOpacity,
   loadEffectShape,
@@ -87,6 +85,7 @@ import {
   explosionScale,
   orientFromDirection
 } from './explosion-director.ts';
+import { hypotInto } from './hypot.ts';
 import {
   createParticleLayer,
   encodedAdditive,
@@ -339,10 +338,20 @@ export const loadSingleCannonEffects = async ({
     }
   }
 
+  /** The layers as an array made once (`layers` never changes after this), walked by index each frame (T-158). */
+  const layerList = [...layers.values()];
   const random = createRandom();
   const water = createWaterVolume(waterBlock);
   const shakes = createCameraShake(random);
   const ZERO: readonly [number, number, number] = [0, 0, 0];
+  /** The explosion's shake with its amplitude scaled, rewritten per shake (no object per shake). */
+  const scaledShake: {
+    amp: number[];
+    duration: number;
+    falloff: number;
+    freq: readonly number[];
+    radius: number;
+  } = { amp: [0, 0, 0], duration: 0, falloff: 0, freq: [], radius: 0 };
   const UP: readonly [number, number, number] = [0, 0, 1];
   /** Where the control object is, in Torque coordinates: the followed bot, or none. */
   let control: undefined | Vec3;
@@ -393,36 +402,46 @@ export const loadSingleCannonEffects = async ({
           return;
         }
 
-        const distance = Math.hypot(
-          control[0] - position[0],
-          control[1] - position[1],
-          control[2] - position[2]
-        );
+        shakeSpan[0] = control[0] - position[0];
+        shakeSpan[1] = control[1] - position[1];
+        shakeSpan[2] = control[2] - position[2];
+        hypotInto(shakeSpan, lengthCell);
 
-        shakes.start(
-          { ...block, amp: block.amp.map((a) => a * effectsParams.shakeScale) },
-          distance
-        );
+        const distance = lengthCell[0] ?? 0;
+
+        for (let axis = 0; axis < scaledShake.amp.length; axis += 1) {
+          scaledShake.amp[axis] =
+            (block.amp[axis] ?? 0) * effectsParams.shakeScale;
+        }
+        scaledShake.duration = block.duration;
+        scaledShake.falloff = block.falloff;
+        scaledShake.freq = block.freq;
+        scaledShake.radius = block.radius;
+        shakes.start(scaledShake, distance);
       }
     },
     random
   });
 
+  /** The ray's result cells for `debrisHooks.cast`: `t`, then the normal (T-340). */
+  const castCells = new Float64Array(4);
   /** What every debris system asks of the world (the same for each datablock). */
   const debrisHooks: DebrisHooks = {
     begin,
     /** The simulation's ray: the fraction and normal of the first surface. */
     cast: (from, to, found) => {
-      const t = castRay.t(from, to);
+      castRay.into(from, to, castCells);
+
+      const t = castCells[0] ?? -1;
 
       if (t < 0) {
         return false;
       }
 
       found.t = t;
-      for (let axis = 0; axis < 3; axis += 1) {
-        found.normal[axis] = castRay.normal(from, to, axis);
-      }
+      found.normal[0] = castCells[1] ?? 0;
+      found.normal[1] = castCells[2] ?? 0;
+      found.normal[2] = castCells[3] ?? 0;
 
       return true;
     },
@@ -563,22 +582,18 @@ export const loadSingleCannonEffects = async ({
       made.holder.visible = false;
       group.add(made.holder);
 
-      const playing: AnimationAction | undefined =
-        clip === undefined ? undefined : made.mixer.clipAction(clip);
-
-      if (playing !== undefined) {
-        playing.setLoop(LoopOnce, 1);
-        playing.clampWhenFinished = true;
-        playing.play();
-        playing.paused = true;
-      }
+      // `LoopOnce`, clamped: the player holds the first and last key outside the clip (`createClipPlayer`, no mixer, T-328).
+      const player =
+        clip === undefined ? undefined : createEffectClips(made.model);
+      const clipIndex = clip === undefined ? -1 : (player?.add(clip) ?? -1);
 
       return {
         ...made,
-        action: playing,
+        clipIndex,
         duration,
         file,
         owner: -1,
+        player,
         used: false,
         visibility
       };
@@ -607,23 +622,21 @@ export const loadSingleCannonEffects = async ({
   // Projectile shapes: `activate` once, then `maintain` looping.
   const activateClip = projectileShape.clip(ACTIVATE);
   const maintainClip = projectileShape.clip(MAINTAIN);
+  /** The time handed to a clip player: a typed cell, so no double is boxed for the call (T-328). */
+  const clipClock = new Float64Array(1);
   const projectileVisuals = Array.from({ length: POOLS.projectiles }, () => {
     const made = projectileShape.create({ ownMaterials: false });
+    const player = createEffectClips(made.model);
 
     made.holder.visible = false;
 
     return {
       ...made,
-      activate:
-        activateClip === undefined
-          ? undefined
-          : made.mixer.clipAction(activateClip),
+      activateIndex: activateClip === undefined ? -1 : player.add(activateClip),
       busy: false,
       light: new Vector3(),
-      maintain:
-        maintainClip === undefined
-          ? undefined
-          : made.mixer.clipAction(maintainClip),
+      maintainIndex: maintainClip === undefined ? -1 : player.add(maintainClip),
+      player,
       seconds: 0
     };
   });
@@ -647,20 +660,43 @@ export const loadSingleCannonEffects = async ({
     {
       drySlot: number;
       emitting: boolean;
+      id: number;
       inWater: boolean;
+      seen: boolean;
       wetSlot: number;
     }
   >();
+  /** The states of `flying` in insertion order, walked by index each tick (no `Map` iterator). */
+  const flyingList: {
+    drySlot: number;
+    emitting: boolean;
+    id: number;
+    inWater: boolean;
+    seen: boolean;
+    wetSlot: number;
+  }[] = [];
   /** The launch point of a projectile seen for the second tick (scratch, no per-tick allocation). */
   const launch: [number, number, number] = [0, 0, 0];
-  const flyingSeen = new Set<number>();
+  /**
+   * The Rust trail block: `emitTrail` writes a projectile's segment into its cells and the module does the velocity, the axis
+   * and the emits (`packages/movie/src/trail.rs`), so no 31 Hz TypeScript computes doubles (T-328).
+   */
+  const trail = wasm.createTrail();
+  /** The projectile emitters' handles, read once: the layers never change after setup. */
+  const dryTrailHandle =
+    layers.get(PROJECTILE.particleEmitter)?.rule.handle ?? 0;
+  const wetTrailHandle =
+    layers.get(PROJECTILE.particleWaterEmitter)?.rule.handle ?? 0;
   const crossing: [number, number, number] = [0, 0, 0];
+  /** The result cell of `hypotInto` and the shake's offset (a returned double is boxed when the callee is not inlined, T-328). */
+  const lengthCell = new Float64Array(1);
+  const shakeSpan: Vector = [0, 0, 0];
   /** Whether any projectile in flight is in water: the projectile light's colour (`hasWaterLight`). */
   let anyInWater = false;
 
   /** The water or dry explosion of a projectile datablock at `position`. */
   const explode = (position: Vec3, normal: Vec3) => {
-    const name = water.contains(position[0], position[1], position[2])
+    const name = water.containsAt(position)
       ? PROJECTILE.underwaterExplosion
       : PROJECTILE.explosion;
 
@@ -688,36 +724,25 @@ export const loadSingleCannonEffects = async ({
 
     blowUpPoint(snapshot, entityId, position, blowUpAt);
     director.spawn(
-      blowUpExplosion(
-        entry,
-        water.contains(blowUpAt[0], blowUpAt[1], blowUpAt[2])
-      ),
+      blowUpExplosion(entry, water.containsAt(blowUpAt)),
       blowUpAt,
       BLOW_UP_NORMAL,
       1
     );
   };
 
-  /** `Projectile::emitParticles` of one tick's segment. */
+  /**
+   * `Projectile::emitParticles` of one tick's segment: the water tests decide what the segment emits, the segment goes into
+   * the trail block and the Rust module emits (the velocity is the displacement over the tick, the axis the negated unit
+   * velocity, `trail.rs`).
+   */
   const emitTrail = (
     state: { drySlot: number; inWater: boolean; wetSlot: number },
     from: Vec3,
     to: Vec3
   ) => {
-    const velocity: Vector = [
-      (to[0] - from[0]) / (TICK_MS / 1000),
-      (to[1] - from[1]) / (TICK_MS / 1000),
-      (to[2] - from[2]) / (TICK_MS / 1000)
-    ];
-    const length = Math.hypot(velocity[0], velocity[1], velocity[2]);
-    const axis: Vector =
-      length === 0
-        ? [0, 0, 1]
-        : [-velocity[0] / length, -velocity[1] / length, -velocity[2] / length];
-    const dry = layerOf(PROJECTILE.particleEmitter);
-    const wet = layerOf(PROJECTILE.particleWaterEmitter);
-    const fromWater = water.contains(from[0], from[1], from[2]);
-    const toWater = water.contains(to[0], to[1], to[2]);
+    const fromWater = water.containsAt(from);
+    const toWater = water.containsAt(to);
 
     if (!effectsParams.trail) {
       state.inWater = toWater;
@@ -725,27 +750,64 @@ export const loadSingleCannonEffects = async ({
       return;
     }
 
+    let mode: number = TRAIL_MODE.none;
+
     if (!fromWater && !toWater) {
-      dry?.rule.emit(state.drySlot, to, axis, velocity, TICK_MS);
+      mode = TRAIL_MODE.dry;
     } else if (fromWater && toWater) {
-      wet?.rule.emit(state.wetSlot, to, axis, velocity, TICK_MS);
+      mode = TRAIL_MODE.wet;
     } else if (water.surfaceCrossing(from, to, crossing)) {
       // Entering or leaving: a splash at the surface point, and each emitter takes its part of the segment.
       splashes.spawn(crossing);
-      if (fromWater) {
-        dry?.rule.emit(state.drySlot, to, axis, velocity, TICK_MS);
-        wet?.rule.emit(state.wetSlot, crossing, axis, velocity, TICK_MS);
-      } else {
-        dry?.rule.emit(state.drySlot, crossing, axis, velocity, TICK_MS);
-        wet?.rule.emit(state.wetSlot, to, axis, velocity, TICK_MS);
-      }
+      mode = fromWater ? TRAIL_MODE.leaving : TRAIL_MODE.entering;
     }
+
+    const cells = trail.cells();
+
+    cells[TRAIL.mode] = mode;
+    cells[TRAIL.dryHandle] = dryTrailHandle;
+    cells[TRAIL.drySlot] = state.drySlot;
+    cells[TRAIL.wetHandle] = wetTrailHandle;
+    cells[TRAIL.wetSlot] = state.wetSlot;
+    cells[TRAIL.ms] = TICK_MS;
+    // Literal indices: `from[axis] ?? 0` over a loop index is a tagged value that the lower tiers box (T-331).
+    cells[TRAIL.from] = from[0];
+    cells[TRAIL.from + 1] = from[1];
+    cells[TRAIL.from + 2] = from[2];
+    cells[TRAIL.to] = to[0];
+    cells[TRAIL.to + 1] = to[1];
+    cells[TRAIL.to + 2] = to[2];
+    cells[TRAIL.crossing] = crossing[0];
+    cells[TRAIL.crossing + 1] = crossing[1];
+    cells[TRAIL.crossing + 2] = crossing[2];
+    trail.emit();
     state.inWater = toWater;
   };
 
   // The wind last sent to the particle layers, and how many layers there were (NaN: nothing sent yet).
   const windSent: [number, number, number] = [Number.NaN, 0, 0];
   let windLayers = 0;
+
+  /** The `defId` of the entity `id` in `entities`, or an empty string (a named lookup: no closure per event). */
+  const defIdOf = (entities: RenderSnapshot['entities'], id: number) => {
+    for (
+      let entityAt = 0, entityCount = entities.length;
+      entityAt < entityCount;
+      entityAt += 1
+    ) {
+      const entity = entities[entityAt];
+
+      if (entity === undefined) {
+        continue;
+      }
+
+      if (entity.id === id) {
+        return entity.defId;
+      }
+    }
+
+    return '';
+  };
 
   /** One simulation tick: the trail of every projectile in flight, the control object, and the tick's explosions. */
   const onTick = (
@@ -774,26 +836,68 @@ export const loadSingleCannonEffects = async ({
       windSent[1] = wy;
       windSent[2] = wz;
       windLayers = layers.size;
-      for (const layer of layers.values()) {
+      for (
+        let layerAt = 0, layerCount = layerList.length;
+        layerAt < layerCount;
+        layerAt += 1
+      ) {
+        const layer = layerList[layerAt];
+
+        if (layer === undefined) {
+          continue;
+        }
+
         layer.rule.wind(wx, wy, wz);
       }
     }
 
+    const { entities } = snapshot;
+
     control = undefined;
-    for (const entity of snapshot.entities) {
+    for (
+      let entityAt = 0, entityCount = entities.length;
+      entityAt < entityCount;
+      entityAt += 1
+    ) {
+      const entity = entities[entityAt];
+
+      if (entity === undefined) {
+        continue;
+      }
+
       if (entity.id === snapshot.camera.follow) {
         control = entity.kind === 'bot' ? entity.curr.position : undefined;
         break;
       }
     }
-    flyingSeen.clear();
+    for (
+      let knownAt = 0, knownCount = flyingList.length;
+      knownAt < knownCount;
+      knownAt += 1
+    ) {
+      const known = flyingList[knownAt];
 
-    for (const entity of snapshot.entities) {
-      if (entity.kind !== 'projectile' || entity.defId !== EFFECT_WEAPON) {
+      if (known === undefined) {
         continue;
       }
 
-      flyingSeen.add(entity.id);
+      known.seen = false;
+    }
+
+    for (
+      let entityAt = 0, entityCount = entities.length;
+      entityAt < entityCount;
+      entityAt += 1
+    ) {
+      const entity = entities[entityAt];
+
+      if (entity === undefined) {
+        continue;
+      }
+
+      if (entity.kind !== 'projectile' || entity.defId !== EFFECT_WEAPON) {
+        continue;
+      }
 
       let state = flying.get(entity.id);
 
@@ -801,11 +905,15 @@ export const loadSingleCannonEffects = async ({
         state = {
           drySlot: begin(PROJECTILE.particleEmitter),
           emitting: false,
+          id: entity.id,
           inWater: false,
+          seen: true,
           wetSlot: begin(PROJECTILE.particleWaterEmitter)
         };
         flying.set(entity.id, state);
+        flyingList.push(state);
       }
+      state.seen = true;
 
       // The original's trail starts at the launch point, one tick of flight before the first position the snapshot
       // shows: read from its memory (work/t-154/a8/run-*/particles.json, emitter at projectile + 0x758, particle list at
@@ -815,8 +923,12 @@ export const loadSingleCannonEffects = async ({
       // taken one tick back along the flight (`prev - (curr - prev)`) and the emitters start there (a 0 ms emit), then
       // emit the launch segment and this tick's (`Projectile::emitParticles(from, to, vel, 32)`, `bin:0x4b57c0`).
       if (!state.emitting) {
-        const [px, py, pz] = entity.prev.position;
-        const [cx, cy, cz] = entity.curr.position;
+        const px = entity.prev.position[0];
+        const py = entity.prev.position[1];
+        const pz = entity.prev.position[2];
+        const cx = entity.curr.position[0];
+        const cy = entity.curr.position[1];
+        const cz = entity.curr.position[2];
 
         if (px === cx && py === cy && pz === cz) {
           continue;
@@ -846,15 +958,41 @@ export const loadSingleCannonEffects = async ({
     }
 
     anyInWater = false;
-    for (const [id, state] of flying) {
-      if (flyingSeen.has(id)) {
+
+    let kept = 0;
+
+    for (
+      let stateAt = 0, stateCount = flyingList.length;
+      stateAt < stateCount;
+      stateAt += 1
+    ) {
+      const state = flyingList[stateAt];
+
+      if (state === undefined) {
+        continue;
+      }
+
+      if (state.seen) {
         anyInWater ||= state.inWater;
+        flyingList[kept] = state;
+        kept += 1;
       } else {
-        flying.delete(id);
+        flying.delete(state.id);
       }
     }
+    flyingList.length = kept;
 
-    for (const { event } of events) {
+    for (
+      let eventAt = 0, eventCount = events.length;
+      eventAt < eventCount;
+      eventAt += 1
+    ) {
+      const event = events[eventAt]?.event;
+
+      if (event === undefined) {
+        continue;
+      }
+
       if (event.kind === 'explosion' && event.weaponId === EFFECT_WEAPON) {
         explode(event.position, event.normal);
       } else if (event.kind === 'destroyed') {
@@ -862,10 +1000,7 @@ export const loadSingleCannonEffects = async ({
           snapshot,
           event.botId,
           event.position,
-          BOT_BLOW_UPS[
-            snapshot.entities.find((entity) => entity.id === event.botId)
-              ?.defId ?? ''
-          ]
+          BOT_BLOW_UPS[defIdOf(entities, event.botId)]
         );
       } else if (event.kind === 'boobyTrapExploded') {
         blowUp(snapshot, event.itemId, event.position, ITEM_BLOW_UPS.BoobyTrap);
@@ -888,21 +1023,41 @@ export const loadSingleCannonEffects = async ({
     }
 
     if (snapshot !== undefined) {
-      playerWater.update(snapshot.entities, snapshot.alpha, ms);
+      playerWater.update(snapshot.entities, snapshot, ms);
     }
     director.advance(ms);
-    debris.advance(ms / 1000, ms);
-    botDebris.advance(ms / 1000, ms);
+    debris.advance(ms);
+    botDebris.advance(ms);
     splashes.advance(ms);
-    shakes.update(ms / 1000);
+    shakes.update(ms);
 
-    for (const layer of layerList) {
+    for (
+      let layerAt = 0, layerCount = layerList.length;
+      layerAt < layerCount;
+      layerAt += 1
+    ) {
+      const layer = layerList[layerAt];
+
+      if (layer === undefined) {
+        continue;
+      }
+
       if (layer.awake()) {
         layer.rule.advance(ms);
       }
     }
 
-    for (const visual of projectileVisuals) {
+    for (
+      let visualAt = 0, visualCount = projectileVisuals.length;
+      visualAt < visualCount;
+      visualAt += 1
+    ) {
+      const visual = projectileVisuals[visualAt];
+
+      if (visual === undefined) {
+        continue;
+      }
+
       if (!visual.busy) {
         continue;
       }
@@ -912,20 +1067,17 @@ export const loadSingleCannonEffects = async ({
 
       if (visual.seconds + dt < duration) {
         visual.seconds += dt;
-        if (visual.activate !== undefined) {
-          visual.activate.paused = true;
-          visual.activate.time = visual.seconds;
+        if (visual.activateIndex >= 0) {
+          clipClock[0] = visual.seconds;
+          visual.player.apply(visual.activateIndex, clipClock, true);
         }
-      } else if (visual.maintain !== undefined) {
+      } else if (visual.maintainIndex >= 0) {
         // `Projectile::advanceTime`: the activate thread is left once it would pass its end; `maintain` then loops.
-        visual.activate?.stop();
-        visual.maintain.play();
-        visual.maintain.paused = true;
         visual.seconds += dt;
-        visual.maintain.time =
+        clipClock[0] =
           (visual.seconds - duration) % (maintainClip?.duration ?? 1);
+        visual.player.apply(visual.maintainIndex, clipClock, true);
       }
-      visual.mixer.update(0);
     }
   };
 
@@ -935,15 +1087,37 @@ export const loadSingleCannonEffects = async ({
       return;
     }
 
-    const shape =
-      explosionShapes.find(
-        (candidate) => candidate.owner === explosion.index
-      ) ??
-      explosionShapes.find(
-        (candidate) =>
-          candidate.owner === -1 &&
+    // The shape this explosion already owns, else the first free one of its file (a loop, not two `find` closures, T-328).
+    let shape: (typeof explosionShapes)[number] | undefined;
+
+    for (
+      let shapeAt = 0, shapeCount = explosionShapes.length;
+      shapeAt < shapeCount;
+      shapeAt += 1
+    ) {
+      if (explosionShapes[shapeAt]?.owner === explosion.index) {
+        shape = explosionShapes[shapeAt];
+        break;
+      }
+    }
+
+    if (shape === undefined) {
+      for (
+        let shapeAt = 0, shapeCount = explosionShapes.length;
+        shapeAt < shapeCount;
+        shapeAt += 1
+      ) {
+        const candidate = explosionShapes[shapeAt];
+
+        if (
+          candidate?.owner === -1 &&
           candidate.file === explosion.block.explosionShape
-      );
+        ) {
+          shape = candidate;
+          break;
+        }
+      }
+    }
 
     if (shape === undefined) {
       return;
@@ -971,14 +1145,24 @@ export const loadSingleCannonEffects = async ({
 
     const seconds = Math.min(shape.duration, explosion.animationSeconds);
 
-    if (shape.action !== undefined) {
-      shape.action.time = seconds;
-      shape.mixer.update(0);
+    if (shape.player !== undefined) {
+      clipClock[0] = seconds;
+      shape.player.apply(shape.clipIndex, clipClock, false);
     }
 
     const opacity = clipOpacity(shape.visibility, seconds, shape.duration);
 
-    for (const material of shape.materials) {
+    for (
+      let materialAt = 0, materialCount = shape.materials.length;
+      materialAt < materialCount;
+      materialAt += 1
+    ) {
+      const material = shape.materials[materialAt];
+
+      if (material === undefined) {
+        continue;
+      }
+
       material.opacity = opacity;
     }
   };
@@ -1000,19 +1184,30 @@ export const loadSingleCannonEffects = async ({
 
     // The radius and the colour go linearly from start to end over the age.
     const t = Math.min(1, explosion.currentMs / explosion.endingMs);
-    /** One colour channel at the explosion's age. */
-    const lerp = (axis: number) =>
-      (light.startColor[axis] ?? 0) +
-      ((light.endColor[axis] ?? 0) - (light.startColor[axis] ?? 0)) * t;
-    const [x, y, z] = toScene(explosion.position);
+    const { endColor, startColor } = light;
+    const { position } = explosion;
 
-    explosionLight.position.set(x, y, z);
+    // `toScene` and `Vector3.set`/`Color.setRGB` written out: no array, no closure, no boxed call arguments (T-328). The
+    // light's colour is in the working colour space, so `setRGB`'s conversion (`ColorManagement.convert`) returns early.
+    explosionLight.position.x = position[0];
+    explosionLight.position.y = position[2];
+    explosionLight.position.z = -position[1];
     explosionLight.distance =
       light.startRadius + (light.endRadius - light.startRadius) * t;
-    explosionLight.color.setRGB(lerp(0), lerp(1), lerp(2));
+    explosionLight.color.r =
+      (startColor[0] ?? 0) + ((endColor[0] ?? 0) - (startColor[0] ?? 0)) * t;
+    explosionLight.color.g =
+      (startColor[1] ?? 0) + ((endColor[1] ?? 0) - (startColor[1] ?? 0)) * t;
+    explosionLight.color.b =
+      (startColor[2] ?? 0) + ((endColor[2] ?? 0) - (startColor[2] ?? 0)) * t;
     explosionLight.intensity = effectsParams.lightGain;
     explosionLit = true;
   };
+
+  /** A debris body's basis columns (scratch: no array per body per frame). */
+  const bodyI: Vector = [0, 0, 0];
+  const bodyJ: Vector = [0, 0, 0];
+  const bodyK: Vector = [0, 0, 0];
 
   /** Places one debris body of `bodies`. */
   const placeBody = (bodies: typeof debrisBodies, body: VisibleBody) => {
@@ -1024,13 +1219,22 @@ export const loadSingleCannonEffects = async ({
 
     const o = body.orientation;
 
+    bodyI[0] = o[0] ?? 0;
+    bodyI[1] = o[3] ?? 0;
+    bodyI[2] = o[6] ?? 0;
+    bodyJ[0] = o[1] ?? 0;
+    bodyJ[1] = o[4] ?? 0;
+    bodyJ[2] = o[7] ?? 0;
+    bodyK[0] = o[2] ?? 0;
+    bodyK[1] = o[5] ?? 0;
+    bodyK[2] = o[8] ?? 0;
     made.holder.visible = effectsParams.debris;
     setTorqueBasis(
       made.holder.matrix,
-      [o[0] ?? 0, o[3] ?? 0, o[6] ?? 0],
-      [o[1] ?? 0, o[4] ?? 0, o[7] ?? 0],
-      [o[2] ?? 0, o[5] ?? 0, o[8] ?? 0],
-      [1, 1, 1],
+      bodyI,
+      bodyJ,
+      bodyK,
+      unit,
       body.position
     );
     made.holder.matrixWorldNeedsUpdate = true;
@@ -1045,7 +1249,6 @@ export const loadSingleCannonEffects = async ({
   };
 
   // The per-frame loops walk arrays made once: a `Map` iterator or an array literal per frame is garbage (T-158).
-  const layerList = [...layers.values()];
   const splashAttributes = ['position', 'uv', 'splashColour'].map(
     (name) => splashGeometry.getAttribute(name) as BufferAttribute
   );
@@ -1060,20 +1263,60 @@ export const loadSingleCannonEffects = async ({
 
   /** Places and uploads everything for one drawn frame. */
   const render = () => {
-    for (const shape of explosionShapes) {
+    for (
+      let shapeAt = 0, shapeCount = explosionShapes.length;
+      shapeAt < shapeCount;
+      shapeAt += 1
+    ) {
+      const shape = explosionShapes[shapeAt];
+
+      if (shape === undefined) {
+        continue;
+      }
+
       shape.used = false;
     }
-    for (const made of debrisBodies) {
+    for (
+      let madeAt = 0, madeCount = debrisBodies.length;
+      madeAt < madeCount;
+      madeAt += 1
+    ) {
+      const made = debrisBodies[madeAt];
+
+      if (made === undefined) {
+        continue;
+      }
+
       made.holder.visible = false;
     }
-    for (const made of botDebrisBodies) {
+    for (
+      let madeAt = 0, madeCount = botDebrisBodies.length;
+      madeAt < madeCount;
+      madeAt += 1
+    ) {
+      const made = botDebrisBodies[madeAt];
+
+      if (made === undefined) {
+        continue;
+      }
+
       made.holder.visible = false;
     }
 
     explosionLit = false;
     explosionLight.intensity = 0;
     director.visit(showExplosion);
-    for (const shape of explosionShapes) {
+    for (
+      let shapeAt = 0, shapeCount = explosionShapes.length;
+      shapeAt < shapeCount;
+      shapeAt += 1
+    ) {
+      const shape = explosionShapes[shapeAt];
+
+      if (shape === undefined) {
+        continue;
+      }
+
       if (!shape.used) {
         shape.owner = -1;
         shape.holder.visible = false;
@@ -1084,7 +1327,17 @@ export const loadSingleCannonEffects = async ({
 
     // The projectile's own light follows its shape (`Projectile::registerLights`).
     projectileLight.intensity = 0;
-    for (const visual of projectileVisuals) {
+    for (
+      let visualAt = 0, visualCount = projectileVisuals.length;
+      visualAt < visualCount;
+      visualAt += 1
+    ) {
+      const visual = projectileVisuals[visualAt];
+
+      if (visual === undefined) {
+        continue;
+      }
+
       if (!visual.busy) {
         continue;
       }
@@ -1110,7 +1363,17 @@ export const loadSingleCannonEffects = async ({
 
     let additiveAlive = 0;
 
-    for (const layer of layerList) {
+    for (
+      let layerAt = 0, layerCount = layerList.length;
+      layerAt < layerCount;
+      layerAt += 1
+    ) {
+      const layer = layerList[layerAt];
+
+      if (layer === undefined) {
+        continue;
+      }
+
       const drawn = layer.upload();
 
       // T-165: a layer with no live particle draws nothing, so it is hidden: three r186 still does its per-object work
@@ -1124,7 +1387,17 @@ export const loadSingleCannonEffects = async ({
     additive?.setActive(exactOn && additiveAlive > 0);
 
     splashes.write(splashPositions, splashUvs, splashColours);
-    for (const attribute of splashAttributes) {
+    for (
+      let attributeAt = 0, attributeCount = splashAttributes.length;
+      attributeAt < attributeCount;
+      attributeAt += 1
+    ) {
+      const attribute = splashAttributes[attributeAt];
+
+      if (attribute === undefined) {
+        continue;
+      }
+
       attribute.needsUpdate = true;
     }
   };
@@ -1141,12 +1414,10 @@ export const loadSingleCannonEffects = async ({
     visual.seconds = 0;
     visual.holder.visible = false;
     group.add(visual.holder);
-    visual.maintain?.stop();
-    if (visual.activate !== undefined) {
-      visual.activate.reset().play();
-      visual.activate.paused = true;
+    if (visual.activateIndex >= 0) {
+      clipClock[0] = 0;
+      visual.player.apply(visual.activateIndex, clipClock, true);
     }
-    visual.mixer.update(0);
 
     return {
       /**
@@ -1252,6 +1523,7 @@ export const loadSingleCannonEffects = async ({
     playerWater.clear();
     shakes.clear();
     flying.clear();
+    flyingList.length = 0;
     control = undefined;
     for (const layer of layers.values()) {
       layer.reset();
@@ -1342,6 +1614,7 @@ export const loadSingleCannonEffects = async ({
     for (const layer of layers.values()) {
       layer.dispose();
     }
+    trail.dispose();
     splashGeometry.dispose();
     splashMaterial.dispose();
     for (const shape of explosionShapes) {

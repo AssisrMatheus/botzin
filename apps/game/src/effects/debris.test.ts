@@ -81,7 +81,7 @@ describe('debris', () => {
 
     debris.launch([0, 0, z], [0, 0, 0]);
     for (let step = 0; step < 30; step += 1) {
-      debris.advance(1 / 30, 33);
+      debris.advance(33);
     }
     debris.visit((body) => {
       z = body.position[2];
@@ -90,7 +90,7 @@ describe('debris', () => {
     expect(z).toBeLessThan(5 - 1.5);
     expect(z).toBeGreaterThan(5 - 3);
     for (let step = 0; step < 30 * 6; step += 1) {
-      debris.advance(1 / 30, 33);
+      debris.advance(33);
     }
     expect(debris.live()).toBe(0);
   });
@@ -102,7 +102,7 @@ describe('debris', () => {
     debris.launch([0, 0, 0], [0, 0, 1]);
     // The datablock speed is 1 +- 0.5 up the launch direction; after 2.3 s of falling the cap holds.
     for (let step = 0; step < 70; step += 1) {
-      debris.advance(1 / 30, 33);
+      debris.advance(33);
       debris.visit((body) => {
         heights.push(body.position[2]);
       });
@@ -121,7 +121,7 @@ describe('debris', () => {
       debris.launch([launch, 0, 0.2], [0, 0, -3]);
     }
     for (let step = 0; step < 200 && debris.live() > 0; step += 1) {
-      debris.advance(1 / 60, 16);
+      debris.advance(16);
     }
     // `numBounces` 1 +- 1: a body with 0 or 1 bounces explodes at its first bounce; the debris explosion is the datablock's.
     expect(log.explosions.length).toBeGreaterThan(0);
@@ -139,7 +139,7 @@ describe('debris', () => {
     for (const [index, { debris }] of [a, b].entries()) {
       debris.launch([1, 2, 3], [0.3, 0.2, 0.9]);
       for (let step = 0; step < 20; step += 1) {
-        debris.advance(1 / 30, 33);
+        debris.advance(33);
       }
       debris.visit((body) => {
         positions[index]?.push(...body.position);

@@ -19,6 +19,8 @@
 import type { SplashBlock } from './datablocks.ts';
 import type { Vector } from './explosion-director.ts';
 
+import { hypot3 } from './hypot.ts';
+
 /** The most splashes alive at once (a port-only pool rule). */
 export const MAX_SPLASHES = 4;
 
@@ -64,6 +66,8 @@ type Splash = {
   currentMs: number;
   dead: boolean;
   elapsedSeconds: number;
+  /** The emitter slots `hooks.begin` gave, one per datablock emitter (`mSplashEmitter[]`). */
+  emitterSlots: number[];
   endingMs: number;
   position: Vector;
   rings: Ring[];
@@ -87,6 +91,7 @@ export const createSplashes = ({
     currentMs: 0,
     dead: false,
     elapsedSeconds: 0,
+    emitterSlots: [],
     endingMs: 0,
     position: [0, 0, 0],
     rings: Array.from({ length: MAX_RINGS }, () => ({
@@ -101,7 +106,6 @@ export const createSplashes = ({
     sinceRing: 0,
     velocity: 0
   }));
-  const slots = new Map<Splash, number[]>();
   let tickMs = 0;
 
   /** `createRing` then `updateRing(ring, t)`: a ring made `lead` seconds ago. */
@@ -119,7 +123,11 @@ export const createSplashes = ({
     ring.block = block;
     ring.elapsed = 0;
     ring.lifetime = block.ringLifetime;
-    ring.color = [...(block.colors[0] ?? [1, 1, 1, 1])] as Ring['color'];
+    const first = block.colors[0];
+
+    for (let channel = 0; channel < 4; channel += 1) {
+      ring.color[channel] = first?.[channel] ?? 1;
+    }
     ring.v = block.texFactor * (splash.elapsedSeconds % 1);
 
     const theta = (block.ejectionAngle * Math.PI) / 180;
@@ -159,7 +167,7 @@ export const createSplashes = ({
       let vz = ring.points[at + 5] ?? 0;
 
       if (splash.dead) {
-        const length = Math.hypot(vx, vy, vz);
+        const length = hypot3(vx, vy, vz);
 
         if (length > 0) {
           vx += (vx / length) * block.acceleration * dt;
@@ -228,13 +236,23 @@ export const createSplashes = ({
     splash.position[2] = position[2];
     splash.sinceRing = 1 / data.ejectionFreq;
     splash.velocity = data.velocity;
-    for (const ring of splash.rings) {
+    for (
+      let ringAt = 0, ringCount = splash.rings.length;
+      ringAt < ringCount;
+      ringAt += 1
+    ) {
+      const ring = splash.rings[ringAt];
+
+      if (ring === undefined) {
+        continue;
+      }
+
       ring.active = false;
     }
-    slots.set(
-      splash,
-      data.emitters.map((name) => hooks.begin(name))
-    );
+    splash.emitterSlots.length = data.emitters.length;
+    for (let index = 0; index < data.emitters.length; index += 1) {
+      splash.emitterSlots[index] = hooks.begin(data.emitters[index] ?? '');
+    }
 
     return true;
   };
@@ -250,7 +268,17 @@ export const createSplashes = ({
     tickMs += ms;
     while (tickMs >= 32) {
       tickMs -= 32;
-      for (const splash of pool) {
+      for (
+        let splashAt = 0, splashCount = pool.length;
+        splashAt < splashCount;
+        splashAt += 1
+      ) {
+        const splash = pool[splashAt];
+
+        if (splash === undefined) {
+          continue;
+        }
+
         if (splash.active) {
           const { block } = splash;
 
@@ -263,7 +291,17 @@ export const createSplashes = ({
       }
     }
 
-    for (const splash of pool) {
+    for (
+      let splashAt = 0, splashCount = pool.length;
+      splashAt < splashCount;
+      splashAt += 1
+    ) {
+      const splash = pool[splashAt];
+
+      if (splash === undefined) {
+        continue;
+      }
+
       if (!splash.active) {
         continue;
       }
@@ -272,15 +310,25 @@ export const createSplashes = ({
 
       splash.elapsedSeconds += dt;
       splash.velocity += block.acceleration * dt;
-      block.emitters.forEach((name, index) => {
-        const slot = slots.get(splash)?.[index] ?? -1;
+      for (let index = 0; index < block.emitters.length; index += 1) {
+        const slot = splash.emitterSlots[index] ?? -1;
 
         if (slot >= 0) {
-          hooks.emit(name, slot, splash.position, ms);
+          hooks.emit(block.emitters[index] ?? '', slot, splash.position, ms);
         }
-      });
+      }
 
-      for (const ring of splash.rings) {
+      for (
+        let ringAt = 0, ringCount = splash.rings.length;
+        ringAt < ringCount;
+        ringAt += 1
+      ) {
+        const ring = splash.rings[ringAt];
+
+        if (ring === undefined) {
+          continue;
+        }
+
         if (!ring.active) {
           continue;
         }
@@ -368,12 +416,32 @@ export const createSplashes = ({
   ) => {
     let vertex = 0;
 
-    for (const splash of pool) {
+    for (
+      let splashAt = 0, splashCount = pool.length;
+      splashAt < splashCount;
+      splashAt += 1
+    ) {
+      const splash = pool[splashAt];
+
+      if (splash === undefined) {
+        continue;
+      }
+
       let found = 0;
 
       ordered.fill(undefined);
       if (splash.active) {
-        for (const ring of splash.rings) {
+        for (
+          let ringAt = 0, ringCount = splash.rings.length;
+          ringAt < ringCount;
+          ringAt += 1
+        ) {
+          const ring = splash.rings[ringAt];
+
+          if (ring === undefined) {
+            continue;
+          }
+
           if (ring.active) {
             ordered[found] = ring;
             found += 1;
@@ -421,7 +489,17 @@ export const createSplashes = ({
 
   /** Ends every splash (a match restart). */
   const clear = () => {
-    for (const splash of pool) {
+    for (
+      let splashAt = 0, splashCount = pool.length;
+      splashAt < splashCount;
+      splashAt += 1
+    ) {
+      const splash = pool[splashAt];
+
+      if (splash === undefined) {
+        continue;
+      }
+
       splash.active = false;
     }
     tickMs = 0;

@@ -8,7 +8,13 @@
 // debris uses the shapes' own lighting (`convertNodeMaterials`, kind `dynamic`). The converter's axes are turned half a
 // turn about the vertical to the scene's, as a bot's model is (`match-model.ts`).
 import type { KTX2Loader } from 'three/addons/loaders/KTX2Loader.js';
-import type { AnimationClip, Color, Material, Object3D } from 'three/webgpu';
+import type {
+  AnimationClip,
+  Color,
+  Material,
+  Matrix4,
+  Object3D
+} from 'three/webgpu';
 
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { clone } from 'three/addons/utils/SkeletonUtils.js';
@@ -17,7 +23,6 @@ import {
   AdditiveBlending,
   AnimationMixer,
   Group,
-  Matrix4,
   Mesh,
   MeshBasicNodeMaterial,
   NormalBlending,
@@ -237,8 +242,6 @@ export const clipOpacity = (
   return a + (b - a) * (at - low);
 };
 
-const BASIS = new Matrix4();
-
 /**
  * Sets `matrix` to the scene transform of a Torque object frame: columns `ex`, `ey`, `ez` (the images of the local x, y
  * and z axes) scaled by `sx`, `sy`, `sz`, at the Torque point `p`. The scene maps Torque `(x, y, z)` to `(x, z, -y)`, so
@@ -252,27 +255,30 @@ export const setTorqueBasis = (
   scale: readonly number[],
   p: readonly number[]
 ) => {
-  const [sx = 1, sy = 1, sz = 1] = scale;
+  const sx = scale[0] ?? 1;
+  const sy = scale[1] ?? 1;
+  const sz = scale[2] ?? 1;
 
-  BASIS.set(
-    (ex[0] ?? 0) * sx,
-    (ez[0] ?? 0) * sz,
-    -(ey[0] ?? 0) * sy,
-    p[0] ?? 0,
-    (ex[2] ?? 0) * sx,
-    (ez[2] ?? 0) * sz,
-    -(ey[2] ?? 0) * sy,
-    p[2] ?? 0,
-    -(ex[1] ?? 0) * sx,
-    -(ez[1] ?? 0) * sz,
-    (ey[1] ?? 0) * sy,
-    -(p[1] ?? 0),
-    0,
-    0,
-    0,
-    1
-  );
-  matrix.copy(BASIS);
+  // `Matrix4.set(n11 ... n44)` row by row, written straight into the column-major elements: a call with sixteen number
+  // arguments boxes each of them (the allocation gate's `setTorqueBasis` site, T-328).
+  const e = matrix.elements;
+
+  e[0] = (ex[0] ?? 0) * sx;
+  e[4] = (ez[0] ?? 0) * sz;
+  e[8] = -(ey[0] ?? 0) * sy;
+  e[12] = p[0] ?? 0;
+  e[1] = (ex[2] ?? 0) * sx;
+  e[5] = (ez[2] ?? 0) * sz;
+  e[9] = -(ey[2] ?? 0) * sy;
+  e[13] = p[2] ?? 0;
+  e[2] = -(ex[1] ?? 0) * sx;
+  e[6] = -(ez[1] ?? 0) * sz;
+  e[10] = (ey[1] ?? 0) * sy;
+  e[14] = -(p[1] ?? 0);
+  e[3] = 0;
+  e[7] = 0;
+  e[11] = 0;
+  e[15] = 1;
 
   return matrix;
 };

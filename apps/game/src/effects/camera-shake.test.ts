@@ -30,7 +30,7 @@ describe('the camera shake', () => {
 
       shake.start(DRY, distance);
       // The first axis has time offset 0, so after a quarter period of its 10 Hz it is at its peak: sin(pi / 2).
-      const effect = shake.update(0.025);
+      const effect = shake.update(25);
       const fade = 1 / (1 + (0.025 / 0.5) * 10) ** 2;
 
       expect(effect.translation[0]).toBeCloseTo(expected * fade, 6);
@@ -42,14 +42,14 @@ describe('the camera shake', () => {
 
     shake.start(DRY, 0);
     // x peaks again 0.1 s later (period 0.1 s): t = 0.125 s.
-    shake.update(0.025);
-    const effect = shake.update(0.1);
+    shake.update(25);
+    const effect = shake.update(100);
 
     expect(effect.translation[0]).toBeCloseTo(
       1 / (1 + (0.125 / 0.5) * 10) ** 2,
       6
     );
-    shake.update(0.4);
+    shake.update(400);
     expect(shake.live()).toBe(0);
     expect(shake.update(0).translation).toEqual([0, 0, 0]);
   });
@@ -58,7 +58,7 @@ describe('the camera shake', () => {
     const shake = createCameraShake(createRandom());
 
     shake.start(WET, 0);
-    const effect = shake.update(1 / (4 * 8));
+    const effect = shake.update(31.25);
 
     expect(effect.angles[0]).toBeCloseTo(
       (effect.translation[0] * 10 * Math.PI) / 180,

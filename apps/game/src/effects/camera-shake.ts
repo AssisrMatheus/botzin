@@ -62,11 +62,36 @@ export const createCameraShake = (random: Random) => {
       return false;
     }
 
-    const shake =
-      shakes.find((candidate) => !candidate.active) ??
-      shakes.reduce((oldest, candidate) =>
-        candidate.elapsed > oldest.elapsed ? candidate : oldest
-      );
+    // The first free shake, else the one that has run longest (the first of equals).
+    let free: Shake | undefined;
+    let oldest: Shake | undefined;
+
+    for (
+      let candidateAt = 0, candidateCount = shakes.length;
+      candidateAt < candidateCount;
+      candidateAt += 1
+    ) {
+      const candidate = shakes[candidateAt];
+
+      if (candidate === undefined) {
+        continue;
+      }
+
+      if (!candidate.active) {
+        free = candidate;
+        break;
+      }
+      if (oldest === undefined || candidate.elapsed > oldest.elapsed) {
+        oldest = candidate;
+      }
+    }
+
+    const shake = free ?? oldest;
+
+    if (shake === undefined) {
+      return false;
+    }
+
     const ratio = distance / block.radius;
     const fall = 1 + ratio * 10;
     const falloff = 1 / (fall * fall);
@@ -91,14 +116,27 @@ export const createCameraShake = (random: Random) => {
    * approximated by the sum of the translations and of the angles (`HYPOTHESIS`: each is below 1 m and 0.2 rad, where the
    * product's cross terms are second order).
    */
-  const update = (seconds: number) => {
+  const update = (ms: number) => {
+    // WHY: the caller passes whole milliseconds; the division is here so no derived double crosses the call (T-328).
+    const seconds = ms / 1000;
+
     current.translation[0] =
       current.translation[1] =
       current.translation[2] =
         0;
     current.angles[0] = current.angles[1] = current.angles[2] = 0;
 
-    for (const shake of shakes) {
+    for (
+      let shakeAt = 0, shakeCount = shakes.length;
+      shakeAt < shakeCount;
+      shakeAt += 1
+    ) {
+      const shake = shakes[shakeAt];
+
+      if (shake === undefined) {
+        continue;
+      }
+
       if (!shake.active) {
         continue;
       }
@@ -134,7 +172,17 @@ export const createCameraShake = (random: Random) => {
 
   /** Ends every shake (the engine clears them when the control object is dead, `player.cc:1217`, and on a restart). */
   const clear = () => {
-    for (const shake of shakes) {
+    for (
+      let shakeAt = 0, shakeCount = shakes.length;
+      shakeAt < shakeCount;
+      shakeAt += 1
+    ) {
+      const shake = shakes[shakeAt];
+
+      if (shake === undefined) {
+        continue;
+      }
+
       shake.active = false;
     }
     current.translation.fill(0);

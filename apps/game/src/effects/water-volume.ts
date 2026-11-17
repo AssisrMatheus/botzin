@@ -13,18 +13,24 @@ export type WaterPlacement = {
   readonly scale: readonly [number, number, number];
 };
 
+/** Scratch point of `contains`. */
+const probe = new Float64Array(3);
+
 /** The test for one water block (`isPointSubmergedSimple`, `waterBlock.cc:949`). */
 const blockVolume = ({ position, scale }: WaterPlacement) => {
   const region = fluidRegion(position, scale);
 
-  /** `isPointSubmergedSimple` for a world point in Torque coordinates. */
-  const contains = (x: number, y: number, z: number) => {
-    if (z > region.surfaceZ) {
+  /**
+   * `isPointSubmergedSimple` for the point `p` (Torque coordinates). It takes the point's array, not three numbers: a double
+   * argument is boxed when the callee is not inlined (T-328, `work/t-329/exp/out/callbox.txt`).
+   */
+  const containsAt = (p: ArrayLike<number>) => {
+    if ((p[2] ?? 0) > region.surfaceZ) {
       return false;
     }
 
-    const fx = x + FLUID_SPACE_OFFSET;
-    const fy = y + FLUID_SPACE_OFFSET;
+    const fx = (p[0] ?? 0) + FLUID_SPACE_OFFSET;
+    const fy = (p[1] ?? 0) + FLUID_SPACE_OFFSET;
 
     return (
       fx >= region.x0 &&
@@ -32,6 +38,15 @@ const blockVolume = ({ position, scale }: WaterPlacement) => {
       fy >= region.y0 &&
       fy < region.y0 + region.sizeY
     );
+  };
+
+  /** The same test for three loose numbers. */
+  const contains = (x: number, y: number, z: number) => {
+    probe[0] = x;
+    probe[1] = y;
+    probe[2] = z;
+
+    return containsAt(probe);
   };
 
   /**
@@ -63,7 +78,7 @@ const blockVolume = ({ position, scale }: WaterPlacement) => {
     return contains(x, y, above);
   };
 
-  return { contains, surfaceCrossing, surfaceZ: region.surfaceZ };
+  return { contains, containsAt, surfaceCrossing, surfaceZ: region.surfaceZ };
 };
 
 /**
@@ -83,8 +98,38 @@ export const createWaterVolume = (
   // Plain loops: these run per projectile and per bot each frame, so they allocate no closure (`docs/best-practices/game-loop.md`).
   /** Whether any block holds the point. */
   const contains = (x: number, y: number, z: number) => {
-    for (const volume of volumes) {
+    for (
+      let volumeAt = 0, volumeCount = volumes.length;
+      volumeAt < volumeCount;
+      volumeAt += 1
+    ) {
+      const volume = volumes[volumeAt];
+
+      if (volume === undefined) {
+        continue;
+      }
+
       if (volume.contains(x, y, z)) {
+        return true;
+      }
+    }
+
+    return false;
+  };
+  /** Whether any block holds the point `p` (an array: no number crosses the call). */
+  const containsAt = (p: ArrayLike<number>) => {
+    for (
+      let volumeAt = 0, volumeCount = volumes.length;
+      volumeAt < volumeCount;
+      volumeAt += 1
+    ) {
+      const volume = volumes[volumeAt];
+
+      if (volume === undefined) {
+        continue;
+      }
+
+      if (volume.containsAt(p)) {
         return true;
       }
     }
@@ -97,7 +142,17 @@ export const createWaterVolume = (
     to: readonly [number, number, number],
     out: [number, number, number]
   ) => {
-    for (const volume of volumes) {
+    for (
+      let volumeAt = 0, volumeCount = volumes.length;
+      volumeAt < volumeCount;
+      volumeAt += 1
+    ) {
+      const volume = volumes[volumeAt];
+
+      if (volume === undefined) {
+        continue;
+      }
+
       if (volume.surfaceCrossing(from, to, out)) {
         return true;
       }
@@ -108,6 +163,7 @@ export const createWaterVolume = (
 
   return {
     contains,
+    containsAt,
     surfaceCrossing,
     surfaceZ: volumes[0]?.surfaceZ ?? Number.NEGATIVE_INFINITY
   };

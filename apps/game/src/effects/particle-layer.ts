@@ -86,10 +86,16 @@ export type LayerRule = {
     velocity: readonly [number, number, number],
     ms: number
   ) => void;
+  /** The emitters' handle in the Rust module, which a trail block names (`createParticles`); a rule made elsewhere has none. */
+  readonly handle?: number;
   readonly orientedRecords: () => Float32Array;
+  /** Copies the oriented records into `target` and returns how many are live: no view per call (T-329); taken when present. */
+  readonly orientedRecordsInto?: (target: Float32Array) => number;
   /** How many of the `records` are live, when the rule hands over a fixed region (a world emitter's, T-225); else all of them. */
   readonly recordCount?: () => number;
   readonly records: () => Float32Array;
+  /** Copies the records into `target` and returns how many are live: no view per call (T-329); taken when present. */
+  readonly recordsInto?: (target: Float32Array) => number;
   readonly reset: () => void;
   readonly restart: (slot: number) => void;
   /** The sky's wind for every later advance (Torque axes, m/s; `particles.rs` `set_wind`). */
@@ -268,6 +274,27 @@ export const createParticleLayer = ({
   const upload = () => {
     if (!awake) {
       return 0;
+    }
+
+    const into = oriented ? rule.orientedRecordsInto : rule.recordsInto;
+
+    if (into !== undefined) {
+      // The copy lands in `recordArray` itself (`min(count * floats, length)` floats).
+      const live = oriented
+        ? (rule.orientedRecordsInto?.(recordArray) ?? 0)
+        : (rule.recordsInto?.(recordArray) ?? 0);
+      const taken = Math.min(capacity, live);
+
+      if (taken === 0 && drawn === 0) {
+        awake = !lazy;
+
+        return 0;
+      }
+      geometry.instanceCount = taken;
+      recordsBuffer.needsUpdate = true;
+      drawn = taken;
+
+      return taken;
     }
 
     const found = oriented ? rule.orientedRecords() : rule.records();

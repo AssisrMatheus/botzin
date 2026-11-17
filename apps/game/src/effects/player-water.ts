@@ -20,6 +20,8 @@ import type { EntityView } from '@botzin/snapshot/types';
 import type { Vector } from './explosion-director.ts';
 import type { WaterVolume } from './water-volume.ts';
 
+import { hypot3 } from './hypot.ts';
+
 /**
  * `PlayerData` of `DefaultShape` (`script:base/server/player.cs:581`; every `BotNNShape` inherits it): the water fields.
  * `footstepSplashHeight` (`:660`) is the foot sound's height (`player.cc:4012`), not an emitter's; T-185 owns it.
@@ -74,10 +76,7 @@ export const splashesInto = (
     return false;
   }
 
-  if (
-    !water.contains(current[0], current[1], current[2]) ||
-    water.contains(last[0], last[1], last[2])
-  ) {
+  if (!water.containsAt(current) || water.containsAt(last)) {
     return false;
   }
 
@@ -113,6 +112,7 @@ export type PlayerWaterHooks = {
 /** What the rules keep of one bot: `Player::mLastPos`, `mBubbleEmitterTime`, `mSplashEmitter[]`, `mLastWaterPos`. */
 type BotWater = {
   bubbleTime: number;
+  readonly id: number;
   lastPosition: Vector;
   seeded: boolean;
   seen: boolean;
@@ -128,6 +128,8 @@ export const createPlayerWater = ({
   readonly water: WaterVolume;
 }) => {
   const bots = new Map<number, BotWater>();
+  /** The same states in insertion order (the order a `Map` walks), so a frame walks them by index, no iterator. */
+  const botList: BotWater[] = [];
   const velocity: Vector = [0, 0, 0];
   const render: Vector = [0, 0, 0];
   const top: Vector = [0, 0, 0];
@@ -216,25 +218,47 @@ export const createPlayerWater = ({
   };
 
   /**
-   * One frame: `Player::advanceTime` of every bot in `entities`, at `alpha` between its last two ticks, for `ms` whole
+   * One frame: `Player::advanceTime` of every bot in `entities`, at `frame.alpha` between its last two ticks, for `ms` whole
    * milliseconds (`(U32)(dt * 1000)`).
    */
   const update = (
     entities: readonly EntityView[],
-    alpha: number,
+    frame: { readonly alpha: number },
     deltaMs: number
   ) => {
+    // WHY: `alpha` is read here from the snapshot, not passed as a number: a double passed to a call that is not inlined is boxed (T-328).
+    const { alpha } = frame;
     const ms = Math.max(0, Math.trunc(deltaMs));
 
     if (ms === 0) {
       return;
     }
 
-    for (const state of bots.values()) {
-      state.seen = false;
+    for (
+      let knownAt = 0, knownCount = botList.length;
+      knownAt < knownCount;
+      knownAt += 1
+    ) {
+      const known = botList[knownAt];
+
+      if (known === undefined) {
+        continue;
+      }
+
+      known.seen = false;
     }
 
-    for (const entity of entities) {
+    for (
+      let entityAt = 0, entityCount = entities.length;
+      entityAt < entityCount;
+      entityAt += 1
+    ) {
+      const entity = entities[entityAt];
+
+      if (entity === undefined) {
+        continue;
+      }
+
       if (
         entity.kind !== 'bot' ||
         (entity.life !== 'alive' && entity.life !== 'dead')
@@ -249,12 +273,14 @@ export const createPlayerWater = ({
       if (state === undefined) {
         state = {
           bubbleTime: PLAYER_WATER.initialBubbleTime,
+          id: entity.id,
           lastPosition: [current[0], current[1], current[2]],
           seeded: false,
           seen: true,
           slots: [-1, -1, -1]
         };
         bots.set(entity.id, state);
+        botList.push(state);
       }
       state.seen = true;
 
@@ -267,7 +293,7 @@ export const createPlayerWater = ({
           (before[axis] ?? 0) +
           ((current[axis] ?? 0) - (before[axis] ?? 0)) * alpha;
       }
-      const speed = Math.hypot(velocity[0], velocity[1], velocity[2]);
+      const speed = hypot3(velocity[0], velocity[1], velocity[2]);
       const height = BOT_HEIGHT[entity.defId] ?? 0;
       here[0] = current[0];
       here[1] = current[1];
@@ -280,17 +306,34 @@ export const createPlayerWater = ({
       state.lastPosition[2] = here[2];
     }
 
-    for (const [id, state] of bots) {
-      if (!state.seen) {
-        bots.delete(id);
+    let kept = 0;
+
+    for (
+      let stateAt = 0, stateCount = botList.length;
+      stateAt < stateCount;
+      stateAt += 1
+    ) {
+      const state = botList[stateAt];
+
+      if (state === undefined) {
+        continue;
+      }
+
+      if (state.seen) {
+        botList[kept] = state;
+        kept += 1;
+      } else {
+        bots.delete(state.id);
       }
     }
+    botList.length = kept;
   };
 
   return {
     /** Forgets every bot (a match restart). */
     clear: () => {
       bots.clear();
+      botList.length = 0;
     },
     update
   };

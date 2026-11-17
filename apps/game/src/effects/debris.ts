@@ -17,6 +17,7 @@ import type { DebrisBlock } from './datablocks.ts';
 import type { Random } from './random.ts';
 
 import { type Vector } from './explosion-director.ts';
+import { hypotInto } from './hypot.ts';
 
 /** What debris asks of the world. */
 export type DebrisHooks = {
@@ -75,7 +76,16 @@ const START_RADIUS = 0.2;
 const GRAVITY = 9.81;
 
 /** The stock `m_matF_set_euler` rotation `Rz * Rx * Ry` as a row-major 3x3 (`mMath_C.cc:203`, `HYPOTHESIS` for the order). */
-const eulerMatrix = (x: number, y: number, z: number, out: number[]) => {
+const eulerMatrix = (
+  rotation: readonly number[],
+  dt: Float64Array,
+  out: number[]
+) => {
+  // The angles `rotation[i] * dt * RAD` (the same products as the caller made, in the same order) are formed here, so no
+  // number crosses a call: a double argument is boxed when the callee is not inlined (T-328).
+  const x = (rotation[0] ?? 0) * (dt[0] ?? 0) * RAD;
+  const y = (rotation[1] ?? 0) * (dt[0] ?? 0) * RAD;
+  const z = (rotation[2] ?? 0) * (dt[0] ?? 0) * RAD;
   const sx = Math.sin(x);
   const cx = Math.cos(x);
   const sy = Math.sin(y);
@@ -127,6 +137,19 @@ export const createDebris = ({
   const axis: Vector = [0, 0, 1];
   const spin: number[] = [1, 0, 0, 0, 1, 0, 0, 0, 1];
   const product: number[] = [1, 0, 0, 0, 1, 0, 0, 0, 1];
+  /** The one record `visit` hands out, rewritten per body (no object per body per frame). */
+  const seen: { -readonly [K in keyof Visible]: Visible[K] } = {
+    index: 0,
+    life: 0,
+    orientation: pool[0]?.orientation ?? [],
+    position: [0, 0, 0]
+  };
+  /** The step's seconds, read by `bounce` (a cell: a number argument to a call that is not inlined is boxed). */
+  const step = new Float64Array(1);
+  /** The result cell of `hypotInto` (a returned double is boxed when the callee is not inlined, T-328). */
+  const lengthCell = new Float64Array(1);
+  /** `extent - position` of `bounce`. */
+  const span: Vector = [0, 0, 0];
   let launched = 0;
 
   /** `Debris::init` and `onAdd`: a body leaves `position` with `velocity`. */
@@ -144,7 +167,9 @@ export const createDebris = ({
     body.lastPosition[0] = position[0];
     body.lastPosition[1] = position[1];
     body.lastPosition[2] = position[2];
-    body.orientation.splice(0, 9, 1, 0, 0, 0, 1, 0, 0, 0, 1);
+    for (let index = 0; index < 9; index += 1) {
+      body.orientation[index] = index % 4 === 0 ? 1 : 0;
+    }
     body.radius = START_RADIUS;
     launched += 1;
 
@@ -165,7 +190,9 @@ export const createDebris = ({
     body.friction = block.friction;
 
     // The velocity keeps its direction and takes the datablock's speed (`:520`).
-    const length = Math.hypot(velocity[0], velocity[1], velocity[2]);
+    hypotInto(velocity, lengthCell);
+
+    const length = lengthCell[0] ?? 0;
     const speed =
       block.velocity !== 0
         ? block.velocity +
@@ -191,20 +218,24 @@ export const createDebris = ({
     body.rotation[0] = xSpin;
     body.rotation[1] = 0;
     body.rotation[2] = zSpin;
-    block.emitters.forEach((name, index) => {
-      body.slots[index] = hooks.begin(name);
-    });
+    for (let index = 0; index < block.emitters.length; index += 1) {
+      body.slots[index] = hooks.begin(block.emitters[index] ?? '');
+    }
 
     return true;
   };
 
   /** `Debris::bounce` (`:675`): true, and the body moved, when the segment to `next` meets a surface. */
-  const bounce = (body: Body, dt: number) => {
+  const bounce = (body: Body) => {
+    const dt = step[0] ?? 0;
+
     direction[0] = next[0] - body.position[0];
     direction[1] = next[1] - body.position[1];
     direction[2] = next[2] - body.position[2];
 
-    const moveDist = Math.hypot(direction[0], direction[1], direction[2]);
+    hypotInto(direction, lengthCell);
+
+    const moveDist = lengthCell[0] ?? 0;
 
     if (moveDist === 0) {
       return false;
@@ -217,11 +248,12 @@ export const createDebris = ({
     extent[1] = next[1] + direction[1] * body.radius;
     extent[2] = next[2] + direction[2] * body.radius;
 
-    const totalDist = Math.hypot(
-      extent[0] - body.position[0],
-      extent[1] - body.position[1],
-      extent[2] - body.position[2]
-    );
+    span[0] = extent[0] - body.position[0];
+    span[1] = extent[1] - body.position[1];
+    span[2] = extent[2] - body.position[2];
+    hypotInto(span, lengthCell);
+
+    const totalDist = lengthCell[0] ?? 0;
     const movePercent = moveDist / totalDist;
 
     if (!hooks.cast(body.position, extent, hit)) {
@@ -230,7 +262,9 @@ export const createDebris = ({
 
     // The segment's length is `totalDist`; the engine's `rayInfo.t` is a fraction of it and is then multiplied by the
     // move fraction again (`:711`), which this keeps.
-    const [nx, ny, nz] = hit.normal;
+    const nx = hit.normal[0];
+    const ny = hit.normal[1];
+    const nz = hit.normal[2];
     const vx = body.velocity[0];
     const vy = body.velocity[1];
     const vz = body.velocity[2];
@@ -262,9 +296,26 @@ export const createDebris = ({
     return true;
   };
 
-  /** `Debris::advanceTime(dt)` for every body; `ms` is the whole milliseconds the emitters get. */
-  const advance = (dt: number, ms: number) => {
-    for (const body of pool) {
+  /**
+   * `Debris::advanceTime(dt)` for every body, `dt` being `ms / 1000`: `ms` is the whole milliseconds the emitters get. The
+   * seconds are formed here, so the caller passes no derived double to a call that is not inlined (T-328).
+   */
+  const advance = (ms: number) => {
+    const dt = ms / 1000;
+
+    step[0] = dt;
+
+    for (
+      let bodyAt = 0, bodyCount = pool.length;
+      bodyAt < bodyCount;
+      bodyAt += 1
+    ) {
+      const body = pool[bodyAt];
+
+      if (body === undefined) {
+        continue;
+      }
+
       if (!body.active) {
         continue;
       }
@@ -282,12 +333,7 @@ export const createDebris = ({
       body.lastPosition[2] = body.position[2];
 
       // `rotate`: the orientation turns by the Euler angles of this step.
-      eulerMatrix(
-        body.rotation[0] * dt * RAD,
-        body.rotation[1] * dt * RAD,
-        body.rotation[2] * dt * RAD,
-        spin
-      );
+      eulerMatrix(body.rotation, step, spin);
       for (let row = 0; row < 3; row += 1) {
         for (let column = 0; column < 3; column += 1) {
           product[row * 3 + column] =
@@ -305,11 +351,9 @@ export const createDebris = ({
       next[1] = body.position[1];
       next[2] = body.position[2];
 
-      const speed = Math.hypot(
-        body.velocity[0],
-        body.velocity[1],
-        body.velocity[2]
-      );
+      hypotInto(body.velocity, lengthCell);
+
+      const speed = lengthCell[0] ?? 0;
 
       if (block.terminalVelocity > 0.0001 && speed > block.terminalVelocity) {
         const factor = block.terminalVelocity / speed;
@@ -325,7 +369,7 @@ export const createDebris = ({
       next[1] += body.velocity[1] * dt;
       next[2] += body.velocity[2] * dt;
 
-      if (bounce(body, dt)) {
+      if (bounce(body)) {
         body.bounces -= 1;
 
         if (body.bounces <= 0) {
@@ -352,7 +396,9 @@ export const createDebris = ({
       axis[1] = -body.velocity[1];
       axis[2] = -body.velocity[2];
 
-      const length = Math.hypot(axis[0], axis[1], axis[2]);
+      hypotInto(axis, lengthCell);
+
+      const length = lengthCell[0] ?? 0;
 
       if (length === 0) {
         axis[0] = 0;
@@ -364,12 +410,12 @@ export const createDebris = ({
         axis[2] /= length;
       }
 
-      block.emitters.forEach((name, index) => {
+      for (let index = 0; index < block.emitters.length; index += 1) {
         const slot = body.slots[index] ?? -1;
 
         if (slot >= 0) {
           hooks.emit(
-            name,
+            block.emitters[index] ?? '',
             slot,
             body.lastPosition,
             body.position,
@@ -378,27 +424,38 @@ export const createDebris = ({
             ms
           );
         }
-      });
+      }
     }
   };
 
   /** Calls `visit` for every live body. */
   const visit = (visitor: (body: Visible) => void) => {
-    pool.forEach((body, index) => {
-      if (body.active) {
-        visitor({
-          index,
-          life: body.life,
-          orientation: body.orientation,
-          position: body.position
-        });
+    for (let index = 0; index < pool.length; index += 1) {
+      const body = pool[index];
+
+      if (body?.active) {
+        seen.index = index;
+        seen.life = body.life;
+        seen.orientation = body.orientation;
+        seen.position = body.position;
+        visitor(seen);
       }
-    });
+    }
   };
 
   /** Removes every body (a match restart). */
   const clear = () => {
-    for (const body of pool) {
+    for (
+      let bodyAt = 0, bodyCount = pool.length;
+      bodyAt < bodyCount;
+      bodyAt += 1
+    ) {
+      const body = pool[bodyAt];
+
+      if (body === undefined) {
+        continue;
+      }
+
       body.active = false;
     }
   };

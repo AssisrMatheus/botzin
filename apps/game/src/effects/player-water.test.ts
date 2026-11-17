@@ -206,8 +206,16 @@ describe('the bot enters the water (updateSplash)', () => {
     const { emissions, rules, splashes } = setup();
 
     // Seen above the water first (`mLastPos`), then a tick that falls 0.5 m under: 15.6 m/s straight down.
-    rules.update([bot([X, Y, SURFACE + 1], [X, Y, SURFACE + 1])], 1, 16);
-    rules.update([bot([X, Y, SURFACE + 1], [X, Y, SURFACE - 0.5])], 1, 16);
+    rules.update(
+      [bot([X, Y, SURFACE + 1], [X, Y, SURFACE + 1])],
+      { alpha: 1 },
+      16
+    );
+    rules.update(
+      [bot([X, Y, SURFACE + 1], [X, Y, SURFACE - 0.5])],
+      { alpha: 1 },
+      16
+    );
     expect(splashes).toHaveLength(1);
     expect(splashes[0]?.[2]).toBeCloseTo(SURFACE, 9);
     expect(splashes[0]?.[0]).toBeCloseTo(X, 6);
@@ -224,22 +232,42 @@ describe('the bot enters the water (updateSplash)', () => {
     const { rules, splashes } = setup();
 
     // 0.1 m in a tick = 3.1 m/s.
-    rules.update([bot([X, Y, SURFACE + 0.05], [X, Y, SURFACE + 0.05])], 1, 16);
-    rules.update([bot([X, Y, SURFACE + 0.05], [X, Y, SURFACE - 0.05])], 1, 16);
+    rules.update(
+      [bot([X, Y, SURFACE + 0.05], [X, Y, SURFACE + 0.05])],
+      { alpha: 1 },
+      16
+    );
+    rules.update(
+      [bot([X, Y, SURFACE + 0.05], [X, Y, SURFACE - 0.05])],
+      { alpha: 1 },
+      16
+    );
     expect(splashes).toHaveLength(0);
 
     // Fast but nearly level: dot with straight down 0.1 < 67 / 360.
-    rules.update([bot([X, Y, SURFACE + 0.1], [X, Y, SURFACE + 0.1], 2)], 1, 16);
+    rules.update(
+      [bot([X, Y, SURFACE + 0.1], [X, Y, SURFACE + 0.1], 2)],
+      { alpha: 1 },
+      16
+    );
     rules.update(
       [bot([X, Y, SURFACE + 0.1], [X + 1, Y, SURFACE - 0.01], 2)],
-      1,
+      { alpha: 1 },
       16
     );
     expect(splashes).toHaveLength(0);
 
     // Already in the water at the last tick.
-    rules.update([bot([X, Y, SURFACE - 1], [X, Y, SURFACE - 1], 3)], 1, 16);
-    rules.update([bot([X, Y, SURFACE - 1], [X, Y, SURFACE - 3], 3)], 1, 16);
+    rules.update(
+      [bot([X, Y, SURFACE - 1], [X, Y, SURFACE - 1], 3)],
+      { alpha: 1 },
+      16
+    );
+    rules.update(
+      [bot([X, Y, SURFACE - 1], [X, Y, SURFACE - 3], 3)],
+      { alpha: 1 },
+      16
+    );
     expect(splashes).toHaveLength(0);
   });
 
@@ -248,10 +276,10 @@ describe('the bot enters the water (updateSplash)', () => {
     const above = bot([X, Y, SURFACE + 1], [X, Y, SURFACE + 1]);
     const falling = bot([X, Y, SURFACE + 1], [X, Y, SURFACE - 0.5]);
 
-    rules.update([above], 1, 16);
-    rules.update([falling], 0.2, 16);
-    rules.update([falling], 0.6, 16);
-    rules.update([falling], 1, 16);
+    rules.update([above], { alpha: 1 }, 16);
+    rules.update([falling], { alpha: 0.2 }, 16);
+    rules.update([falling], { alpha: 0.6 }, 16);
+    rules.update([falling], { alpha: 1 }, 16);
     expect(splashes).toHaveLength(1);
   });
 });
@@ -261,8 +289,16 @@ describe('the bubbles and the foam (updateFroth)', () => {
   const splashed = () => {
     const world = setup();
 
-    world.rules.update([bot([X, Y, SURFACE + 1], [X, Y, SURFACE + 1])], 1, 16);
-    world.rules.update([bot([X, Y, SURFACE + 1], [X, Y, SURFACE - 3])], 1, 16);
+    world.rules.update(
+      [bot([X, Y, SURFACE + 1], [X, Y, SURFACE + 1])],
+      { alpha: 1 },
+      16
+    );
+    world.rules.update(
+      [bot([X, Y, SURFACE + 1], [X, Y, SURFACE - 3])],
+      { alpha: 1 },
+      16
+    );
     world.emissions.length = 0;
 
     return world;
@@ -275,7 +311,7 @@ describe('the bubbles and the foam (updateFroth)', () => {
 
     // 16 ms frames: bubbleTime is 0.016 after the splash frame, so 23 more frames stay under 0.4.
     while (frames < 40) {
-      rules.update([sunk], 1, 16);
+      rules.update([sunk], { alpha: 1 }, 16);
       frames += 1;
     }
     const emitting = emissions.filter(
@@ -287,14 +323,18 @@ describe('the bubbles and the foam (updateFroth)', () => {
 
     const fresh = setup();
 
-    fresh.rules.update([sunk], 1, 16);
+    fresh.rules.update([sunk], { alpha: 1 }, 16);
     expect(fresh.emissions).toHaveLength(0);
   });
 
   test('a fully submerged bot makes no foam, only the bubbles; the surface is cut when the box straddles it', () => {
     const { emissions, rules } = splashed();
 
-    rules.update([bot([X, Y, SURFACE - 3], [X, Y, SURFACE - 3])], 1, 16);
+    rules.update(
+      [bot([X, Y, SURFACE - 3], [X, Y, SURFACE - 3])],
+      { alpha: 1 },
+      16
+    );
     expect(emissions.some((entry) => entry.name === 'PlayerFoamEmitter')).toBe(
       false
     );
@@ -302,7 +342,7 @@ describe('the bubbles and the foam (updateFroth)', () => {
     // Feet 0.5 m under, head 1.032 m over: the ray from the head to the feet meets the surface.
     rules.update(
       [bot([X + 2, Y, SURFACE - 0.5], [X + 2.1, Y, SURFACE - 0.5], 9)],
-      1,
+      { alpha: 1 },
       16
     );
     const foam = emissions.filter((entry) =>
@@ -319,9 +359,9 @@ describe('the bubbles and the foam (updateFroth)', () => {
     const speed = 0.1 / 0.032;
     const at = SURFACE - 0.5;
 
-    rules.update([bot([X + 5, Y, at], [X + 5, Y, at])], 1, 20);
+    rules.update([bot([X + 5, Y, at], [X + 5, Y, at])], { alpha: 1 }, 20);
     emissions.length = 0;
-    rules.update([bot([X + 5, Y, at], [X + 5.1, Y, at])], 1, 20);
+    rules.update([bot([X + 5, Y, at], [X + 5.1, Y, at])], { alpha: 1 }, 20);
     const expected = Math.trunc(speed * PLAYER_WATER.splashFreqMod * 0.02);
     const foam = emissions.filter(
       (entry) => entry.name === 'PlayerFoamEmitter' && entry.ms > 0
@@ -332,7 +372,7 @@ describe('the bubbles and the foam (updateFroth)', () => {
     emissions.length = 0;
 
     // 0.015 m in a tick = 0.47 m/s < 0.6: the emission count is 0.
-    rules.update([bot([X + 5, Y, at], [X + 5.015, Y, at])], 1, 20);
+    rules.update([bot([X + 5, Y, at], [X + 5.015, Y, at])], { alpha: 1 }, 20);
     expect(
       emissions
         .filter((entry) => entry.name === 'PlayerFoamEmitter')
@@ -343,7 +383,11 @@ describe('the bubbles and the foam (updateFroth)', () => {
   test('the bubbles are emitted at the position interpolated at the frame alpha (INV-PLATFORM-007)', () => {
     const { emissions, rules } = splashed();
 
-    rules.update([bot([X, Y, SURFACE - 3], [X + 1, Y, SURFACE - 3])], 0.25, 16);
+    rules.update(
+      [bot([X, Y, SURFACE - 3], [X + 1, Y, SURFACE - 3])],
+      { alpha: 0.25 },
+      16
+    );
     const bubble = emissions.filter(
       (entry) => entry.name === 'PlayerBubbleEmitter' && entry.ms > 0
     );

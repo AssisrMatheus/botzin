@@ -20,6 +20,8 @@
 import type { ExplosionBlock } from './datablocks.ts';
 import type { Random } from './random.ts';
 
+import { hypotInto } from './hypot.ts';
+
 /** A vector. */
 export type Vector = [number, number, number];
 
@@ -90,9 +92,14 @@ type Instance = {
   slots: number[];
 };
 
+/** The result cell of `hypotInto`: a double returned by a call that is not inlined is boxed (T-328). */
+const lengthCell = new Float64Array(1);
+
 /** Normalises a vector in place; a zero vector is left as it is (`Point3F::normalize`). */
 const normalise = (v: Vector) => {
-  const length = Math.hypot(v[0], v[1], v[2]);
+  hypotInto(v, lengthCell);
+
+  const length = lengthCell[0] ?? 0;
 
   if (length > 0) {
     v[0] /= length;
@@ -112,7 +119,8 @@ export const orientFromDirection = (
   i[1] = -direction[0];
   i[2] = 0;
 
-  if (Math.hypot(i[0], i[1], i[2]) === 0) {
+  hypotInto(i, lengthCell);
+  if (lengthCell[0] === 0) {
     i[0] = 0;
     i[1] = -1;
     i[2] = 0;
@@ -187,6 +195,20 @@ export const createExplosionDirector = ({
   const direction: Vector = [0, 0, 0];
   const velocity: Vector = [0, 0, 0];
   const start: Vector = [0, 0, 0];
+  /** The one record `visit` hands out, rewritten per explosion (a visitor must not keep it). */
+  const seen: Omit<{ -readonly [K in keyof Visible]: Visible[K] }, 'block'> & {
+    block: undefined | Visible['block'];
+  } = {
+    animationSeconds: 0,
+    block: undefined,
+    currentMs: 0,
+    endingMs: 0,
+    exploded: false,
+    hasShape: false,
+    index: 0,
+    normal: [0, 0, 1],
+    position: [0, 0, 0]
+  };
   const thetaAxis: Vector = [0, 0, 0];
   const turned: Vector = [0, 0, 0];
   const offset: Vector = [0, 0, 0];
@@ -254,7 +276,17 @@ export const createExplosionDirector = ({
     instance.exploded = true;
     launchDebris(instance, block);
 
-    for (const name of block.subExplosions) {
+    for (
+      let nameAt = 0, nameCount = block.subExplosions.length;
+      nameAt < nameCount;
+      nameAt += 1
+    ) {
+      const name = block.subExplosions[nameAt];
+
+      if (name === undefined) {
+        continue;
+      }
+
       spawn(name, instance.position, instance.normal, 1);
     }
 
@@ -281,11 +313,13 @@ export const createExplosionDirector = ({
       );
     }
 
-    block.emitters.forEach((name, index) => {
-      if (index < MAX_EMITTERS) {
-        instance.slots[index] = hooks.begin(name);
-      }
-    });
+    for (
+      let index = 0;
+      index < block.emitters.length && index < MAX_EMITTERS;
+      index += 1
+    ) {
+      instance.slots[index] = hooks.begin(block.emitters[index] ?? '');
+    }
   };
 
   /** `new Explosion` with `setInitialState` and `onAdd` (`:655`); `fade` is 1 except for a faded shot. */
@@ -360,7 +394,17 @@ export const createExplosionDirector = ({
 
   /** `processTick` of every explosion (`:942`). */
   const processTick = () => {
-    for (const instance of pool) {
+    for (
+      let instanceAt = 0, instanceCount = pool.length;
+      instanceAt < instanceCount;
+      instanceAt += 1
+    ) {
+      const instance = pool[instanceAt];
+
+      if (instance === undefined) {
+        continue;
+      }
+
       if (!instance.active || instance.block === undefined) {
         continue;
       }
@@ -391,7 +435,17 @@ export const createExplosionDirector = ({
       processTick();
     }
 
-    for (const instance of pool) {
+    for (
+      let instanceAt = 0, instanceCount = pool.length;
+      instanceAt < instanceCount;
+      instanceAt += 1
+    ) {
+      const instance = pool[instanceAt];
+
+      if (instance === undefined) {
+        continue;
+      }
+
       if (
         !instance.active ||
         !instance.exploded ||
@@ -401,38 +455,58 @@ export const createExplosionDirector = ({
       }
 
       instance.animationSeconds += (ms / 1000) * instance.block.playSpeed;
-      instance.block.emitters.forEach((name, index) => {
+
+      const { emitters } = instance.block;
+
+      for (let index = 0; index < emitters.length; index += 1) {
         const slot = instance.slots[index] ?? -1;
 
         if (slot >= 0) {
-          hooks.emit(name, slot, instance.position, instance.normal, ms);
+          hooks.emit(
+            emitters[index] ?? '',
+            slot,
+            instance.position,
+            instance.normal,
+            ms
+          );
         }
-      });
+      }
     }
   };
 
   /** Calls `visit` for every live explosion. */
   const visit = (visitor: (explosion: Visible) => void) => {
-    pool.forEach((instance, index) => {
-      if (instance.active && instance.block !== undefined) {
-        visitor({
-          animationSeconds: instance.animationSeconds,
-          block: instance.block,
-          currentMs: instance.currentMs,
-          endingMs: instance.endingMs,
-          exploded: instance.exploded,
-          hasShape: instance.hasShape,
-          index,
-          normal: instance.normal,
-          position: instance.position
-        });
+    for (let index = 0; index < pool.length; index += 1) {
+      const instance = pool[index];
+
+      if (instance !== undefined && instance.active && instance.block) {
+        seen.animationSeconds = instance.animationSeconds;
+        seen.block = instance.block;
+        seen.currentMs = instance.currentMs;
+        seen.endingMs = instance.endingMs;
+        seen.exploded = instance.exploded;
+        seen.hasShape = instance.hasShape;
+        seen.index = index;
+        seen.normal = instance.normal;
+        seen.position = instance.position;
+        visitor(seen as Visible);
       }
-    });
+    }
   };
 
   /** Ends every explosion (a match restart). */
   const clear = () => {
-    for (const instance of pool) {
+    for (
+      let instanceAt = 0, instanceCount = pool.length;
+      instanceAt < instanceCount;
+      instanceAt += 1
+    ) {
+      const instance = pool[instanceAt];
+
+      if (instance === undefined) {
+        continue;
+      }
+
       instance.active = false;
     }
 

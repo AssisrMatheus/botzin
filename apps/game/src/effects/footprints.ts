@@ -25,6 +25,7 @@
 import type { RenderSnapshot } from '@botzin/snapshot/types';
 
 import { createFootstepTracker, type Foot } from '../audio/footsteps.ts';
+import { hypot3 } from './hypot.ts';
 
 /** A `DecalData` of `script:base/server/player.cs:541-555`: half sizes in metres and the texture of `data/shapes/player`. */
 export type DecalBlock = {
@@ -144,8 +145,8 @@ export const decalCorners = (
   let yx = ny * xz - nz * xy;
   let yy = nz * xx - nx * xz;
   let yz = nx * xy - ny * xx;
-  const xLength = Math.hypot(xx, xy, xz) || 1;
-  const yLength = Math.hypot(yx, yy, yz) || 1;
+  const xLength = hypot3(xx, xy, xz) || 1;
+  const yLength = hypot3(yx, yy, yz) || 1;
   const xScale = (scale * decal.sizeX) / xLength;
   const yScale = (scale * decal.sizeY) / yLength;
 
@@ -156,7 +157,7 @@ export const decalCorners = (
   yy *= yScale;
   yz *= yScale;
 
-  const normalLength = Math.hypot(nx, ny, nz) || 1;
+  const normalLength = hypot3(nx, ny, nz) || 1;
   const lift = FOOTPRINT_RULES.lift / normalLength;
   const cx = position[0] + nx * lift;
   const cy = position[1] + ny * lift;
@@ -290,16 +291,24 @@ export const createFootprints = ({
    * `HYPOTHESIS`; a print is static once placed).
    */
   const onTick = (snapshot: RenderSnapshot) => {
-    const ids = new Set<number>();
+    const { entities } = snapshot;
 
-    for (const bot of snapshot.entities) {
+    for (
+      let botAt = 0, botCount = entities.length;
+      botAt < botCount;
+      botAt += 1
+    ) {
+      const bot = entities[botAt];
+
+      if (bot === undefined) {
+        continue;
+      }
+
       if (bot.kind !== 'bot') {
         continue;
       }
 
-      ids.add(bot.id);
-
-      const foot = tracker.step(bot.id, bot.bodySequence, bot.bodyPosition);
+      const foot = tracker.step(bot);
 
       if (foot !== undefined) {
         print(
@@ -313,7 +322,7 @@ export const createFootprints = ({
       }
     }
 
-    tracker.keepOnly(ids);
+    tracker.endTick();
   };
 
   /** Forgets every bot's thread (a match restart). */
