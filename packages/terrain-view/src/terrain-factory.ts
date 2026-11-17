@@ -7,7 +7,6 @@ import { HEIGHT_SCALE } from '@botzin/terrain/terrain-wasm';
 import {
   BufferAttribute,
   BufferGeometry,
-  DynamicDrawUsage,
   Mesh,
   Sphere,
   type Texture,
@@ -86,14 +85,14 @@ const lodGeometry = (
     ['normal', new BufferAttribute(new Float32Array(vertices * 3), 3)]
   ] as const;
 
+  // Uploaded when `needsUpdate` bumps its version, not every render: three.js re-uploads a `DynamicDrawUsage`
+  // attribute on every render (`renderers/common/Attributes.js:162`), its only effect on WebGPU (T-374).
   for (const [name, attribute] of attributes) {
-    attribute.setUsage(DynamicDrawUsage);
     geometry.setAttribute(name, attribute);
   }
 
   const index = new BufferAttribute(new Uint32Array(indices), 1);
 
-  index.setUsage(DynamicDrawUsage);
   geometry.setIndex(index);
   geometry.setDrawRange(0, 0);
   geometry.boundingSphere = blockSphere(squareSize, heightMax);

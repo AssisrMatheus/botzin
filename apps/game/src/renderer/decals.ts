@@ -29,7 +29,6 @@ import {
   BufferAttribute,
   BufferGeometry,
   DoubleSide,
-  DynamicDrawUsage,
   Group,
   Mesh,
   MeshBasicNodeMaterial,
@@ -105,10 +104,9 @@ export const createDecals = (
     }
 
     const geometry = new BufferGeometry();
-    const position = new BufferAttribute(positions, 3).setUsage(
-      DynamicDrawUsage
-    );
-    const birth = new BufferAttribute(births, 1).setUsage(DynamicDrawUsage);
+    // Uploaded when `needsUpdate` bumps the version (a decal placed or moved), not every render (T-374).
+    const position = new BufferAttribute(positions, 3);
+    const birth = new BufferAttribute(births, 1);
 
     geometry.setAttribute('position', position);
     geometry.setAttribute('uv', new BufferAttribute(uvs, 2));

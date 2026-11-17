@@ -113,3 +113,11 @@ No attempt counted (docs only). All `/r186/` GitHub links moved to `/r187/` (eve
   Its cause is outside this task: the sim stores the tick fraction as `f32`, which rounds any fraction above
   `1 - 2^-25` to 1.0 (filed as T-375; the check now prints the alpha range it saw).
 - **Totals so far:** three.js allocation per frame, real clock about 56 to 40 KB, manual about 42 to 22 KB.
+- **E6, `DynamicDrawUsage` dropped (main loop):** the terrain's level-of-detail buffers
+  (`packages/terrain-view/src/terrain-factory.ts`), the sky's bans, decals, lightning and the cannon's splash already
+  bump their version when their data changes, so the flag's only effect on WebGPU was a re-upload every render (for the
+  terrain, of the whole capacity, since its partial-update ranges are cleared after each upload). Classic 10/10 and
+  `test:e2e` 230 ok on `work/runs/e0ca1e9-ebe82bb6250eff9a/` (the real-time check failed on T-375's alpha of exactly 1).
+  Allocation per frame barely moves (real 40.4 to 39.4 KB, manual 22.2 to 21.9): the gain is GPU upload bandwidth.
+- **Left in this task:** E5 (projected shadows render a slot only when it changed) and E3 (measure a bundle or merged
+  draws for the static world).

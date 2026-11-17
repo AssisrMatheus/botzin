@@ -27,7 +27,6 @@ import {
   BufferGeometry,
   type Camera,
   DoubleSide,
-  DynamicDrawUsage,
   Group,
   Mesh,
   MeshBasicNodeMaterial,
@@ -530,15 +529,12 @@ export const loadSingleCannonEffects = async ({
   splashGeometry.setIndex(splashIndices);
   splashGeometry.setAttribute(
     'position',
-    new BufferAttribute(splashPositions, 3).setUsage(DynamicDrawUsage)
+    new BufferAttribute(splashPositions, 3)
   );
-  splashGeometry.setAttribute(
-    'uv',
-    new BufferAttribute(splashUvs, 2).setUsage(DynamicDrawUsage)
-  );
+  splashGeometry.setAttribute('uv', new BufferAttribute(splashUvs, 2));
   splashGeometry.setAttribute(
     'splashColour',
-    new BufferAttribute(splashColours, 4).setUsage(DynamicDrawUsage)
+    new BufferAttribute(splashColours, 4)
   );
   const splashMap = textureOf(SPLASH.texture);
 

@@ -37,7 +37,6 @@ import {
   BufferAttribute,
   CustomBlending,
   DoubleSide,
-  DynamicDrawUsage,
   InstancedBufferGeometry,
   InstancedInterleavedBuffer,
   InterleavedBufferAttribute,
@@ -211,7 +210,6 @@ export const createLightning = ({
   const instances = new Float32Array(CAPACITY * RECORD_FLOATS);
   const buffer = new InstancedInterleavedBuffer(instances, RECORD_FLOATS, 1);
 
-  buffer.setUsage(DynamicDrawUsage);
   // The quad: x picks the segment's end, y the side of the ribbon.
   geometry.setAttribute(
     'position',

@@ -30,6 +30,8 @@ The tick fraction a frame carries stays in `[0, 1)`, as the fixed loop produces 
   `[0, 32)` (division by 32 is exact), so the loop's alpha is below 1; the sim stores it as `f32`
   (`packages/sim/src/render.rs:29`, `ffi.rs:681,695,724,996`), and any alpha above `1 - 2^-25` rounds to `1.0`,
   which fails the check's `alpha < 1`.
+- Confirmed in a failing run (`work/runs/e0ca1e9-ebe82bb6250eff9a/t374-e6-e2e.log`): 128 ticks from 4108 ms fed in
+  4039 ms elapsed (inside the check's tolerance), alpha range `[0.0031250000465661287, 1]`: the maximum is exactly 1.
 - Fix candidates: clamp to the largest `f32` below 1 (`0.99999994`) where the alpha crosses into the sim (the TypeScript
   wrapper or the Rust entry), or keep it as `f64`. Drawing at alpha 1 equals drawing the current tick, so the visible
   effect is nil; the point is the contract and a reliable check.

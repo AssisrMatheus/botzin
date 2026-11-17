@@ -31,7 +31,6 @@ import {
   Color,
   CustomBlending,
   DoubleSide,
-  DynamicDrawUsage,
   Group,
   Mesh,
   MeshBasicNodeMaterial,
@@ -419,8 +418,6 @@ export const createSky = ({
     1
   );
 
-  banPositions.setUsage(DynamicDrawUsage);
-  banAlphas.setUsage(DynamicDrawUsage);
   banGeometry.setAttribute('position', banPositions);
   banGeometry.setAttribute('alpha', banAlphas);
 
