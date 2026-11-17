@@ -180,14 +180,20 @@ export const advanceCoordinate = (
 
 /** The scroll of one layer: its base offset and the time of its last draw. */
 export type CloudScroll = {
-  lastMs: number | undefined;
+  /** Whether the layer has drawn: a flag, not `lastMs: undefined`, which makes the field tagged and boxes every store (T-340). */
+  drawn: boolean;
+  lastMs: number;
+  /** The time of the draw in progress, written by the caller before {@link advanceScroll}. */
+  nowMs: number;
   x: number;
   y: number;
 };
 
 /** A fresh scroll (`mBaseOffset (0, 0)`, `mLastTime 0`: never drawn). */
 export const createCloudScroll = (): CloudScroll => ({
-  lastMs: undefined,
+  drawn: false,
+  lastMs: 0,
+  nowMs: 0,
   x: 0,
   y: 0
 });
@@ -198,11 +204,39 @@ export const stepCloudScroll = (
   speed: readonly [number, number],
   nowMs: number
 ) => {
-  const offset = cloudOffset(nowMs, scroll.lastMs);
+  scroll.nowMs = nowMs;
+  advanceScroll(scroll, speed);
+};
 
-  scroll.lastMs = nowMs;
-  scroll.x = advanceCoordinate(scroll.x, speed[0], offset);
-  scroll.y = advanceCoordinate(scroll.y, speed[1], offset);
+/** {@link stepCloudScroll} at `time.seconds` (times 1000), read from an object so no double is passed (T-340). */
+export const stepCloudScrollTo = (
+  scroll: CloudScroll,
+  speed: readonly [number, number],
+  time: { readonly seconds: number }
+) => {
+  scroll.nowMs = time.seconds * 1000;
+  advanceScroll(scroll, speed);
+};
+
+/** The step itself, at `scroll.nowMs`: `cloudOffset` and `advanceCoordinate` written inline (the same operations). */
+const advanceScroll = (
+  scroll: CloudScroll,
+  speed: readonly [number, number]
+) => {
+  const offset = scroll.drawn
+    ? (scroll.nowMs - scroll.lastMs) / CLOUD_TICK_MS
+    : 1;
+
+  scroll.drawn = true;
+  scroll.lastMs = scroll.nowMs;
+
+  const movedX = scroll.x + speed[0] * offset;
+  const movedY = scroll.y + speed[1] * offset;
+
+  scroll.x =
+    speed[0] < 0 ? movedX - Math.ceil(movedX) : movedX - Math.floor(movedX);
+  scroll.y =
+    speed[1] < 0 ? movedY - Math.ceil(movedY) : movedY - Math.floor(movedY);
 };
 
 /** The texture coordinate of grid point `(x, y)` (`bin:0x611790`: scale 1, the y offset added). */

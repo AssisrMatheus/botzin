@@ -28,8 +28,24 @@ export type SkyParams = {
   readonly visibleDistance: number;
 };
 
-/** The sky box's size values (`Sky::calcPoints`, `sky.cc:1162`). */
+/** The sky box's size values (`Sky::calcPoints`, `sky.cc:1162`), memoised on the last visible distance. */
 export const skyBox = (visibleDistance: number) => {
+  // The sky asks for the one visible distance every frame: the result is made on a change only (T-330).
+  if (visibleDistance === boxDistance && boxMemo !== undefined) {
+    return boxMemo;
+  }
+
+  boxDistance = visibleDistance;
+  boxMemo = computeSkyBox(visibleDistance);
+
+  return boxMemo;
+};
+
+let boxDistance = Number.NaN;
+let boxMemo: ReturnType<typeof computeSkyBox> | undefined;
+
+/** {@link skyBox} computed fresh. */
+const computeSkyBox = (visibleDistance: number) => {
   const radius = visibleDistance * RADIUS_FRACTION;
   // `tpt(1,1,1).normalize(radius)`: every corner coordinate is radius / sqrt(3).
   const half = radius / Math.sqrt(3);
@@ -160,34 +176,56 @@ export const skyFaces = (
   };
 };
 
-/** The ban heights and alphas for one camera height (`Sky::render`, `sky.cc:682-740`). */
-export type SkyBans = {
+/** {@link SkyBans} with writable fields, the shape {@link skyBansInto} fills in place. */
+export type MutableSkyBans = {
   /** `alphaBan[0]` and `alphaBan[1]`: the outer and the inner ban alpha, 0 to 1. */
-  readonly alphaLower: number;
-  readonly alphaUpper: number;
+  alphaLower: number;
+  alphaUpper: number;
   /** Camera depth inside the fog volumes, positive when the camera is below the fog line. */
-  readonly depthInFog: number;
+  depthInFog: number;
   /** Whether the bans (and clouds) are drawn (`alphaBan[1] < 1 || depthInFog < 0`). */
-  readonly drawBans: boolean;
+  drawBans: boolean;
   /** Whether the textured box is drawn (`alphaBan[1] < 1 || no fog volumes`). */
-  readonly drawBox: boolean;
+  drawBox: boolean;
   /** `banHeights[0]` and `banHeights[1]`: the lower and the upper ban's height above the camera. */
-  readonly lower: number;
-  readonly upper: number;
+  lower: number;
+  upper: number;
 };
+
+/** The ban heights and alphas for one camera height (`Sky::render`, `sky.cc:682-740`). */
+export type SkyBans = Readonly<MutableSkyBans>;
 
 /**
  * Ban heights and alphas for a camera at world height `cameraZ`. The fog line is the highest volume top
  * (`calcPoints`, `sky.cc:1196`). A camera under it is in fog and `calcAlphas_Heights` (`sky.cc:777`) decides the
  * bans; the final heights are scaled by the first volume's percentage, which is 0 in world_1.
  */
-export const skyBans = (params: SkyParams, cameraZ: number): SkyBans => {
+export const skyBans = (params: SkyParams, cameraZ: number): SkyBans =>
+  skyBansInto(params, cameraZ, {
+    alphaLower: 0,
+    alphaUpper: 0,
+    depthInFog: 0,
+    drawBans: false,
+    drawBox: false,
+    lower: 0,
+    upper: 0
+  });
+
+/** {@link skyBans} written into `out` and returned, so the per-frame call allocates nothing (T-330). */
+export const skyBansInto = (
+  params: SkyParams,
+  cameraZ: number,
+  out: MutableSkyBans
+): SkyBans => {
   const { half, sphereHeight } = skyBox(params.visibleDistance);
   const volumes = params.fogVolumes;
-  const fogLine = volumes.reduce(
-    (line, volume) => Math.max(line, volume.maxHeight),
-    0
-  );
+  let fogLine = 0;
+
+  // eslint-disable-next-line @typescript-eslint/prefer-for-of -- a `for of` makes an iterator per call on the frame path (T-330)
+  for (let index = 0; index < volumes.length; index += 1) {
+    fogLine = Math.max(fogLine, volumes[index]?.maxHeight ?? 0);
+  }
+
   const depthInFog = volumes.length > 0 ? -(cameraZ - fogLine) : 0;
   let lower = HORIZON;
   let upper = HORIZON + OFFSET_HEIGHT;
@@ -195,7 +233,7 @@ export const skyBans = (params: SkyParams, cameraZ: number): SkyBans => {
   let alphaUpper = 0;
 
   if (depthInFog > 0) {
-    const last = volumes.at(-1);
+    const last = volumes[volumes.length - 1];
     const first = volumes[0];
     const setVis =
       params.visibleDistance +
@@ -204,7 +242,13 @@ export const skyBans = (params: SkyParams, cameraZ: number): SkyBans => {
         (last?.percentage ?? 1);
     let visDis = setVis;
 
-    for (const volume of volumes.slice(0, -1)) {
+    for (let index = 0; index < volumes.length - 1; index += 1) {
+      const volume = volumes[index];
+
+      if (volume === undefined) {
+        continue;
+      }
+
       const distance =
         params.visibleDistance +
         (volume.visibleDistance - params.visibleDistance) * volume.percentage;
@@ -273,15 +317,15 @@ export const skyBans = (params: SkyParams, cameraZ: number): SkyBans => {
     upper = sphereHeight;
   }
 
-  return {
-    alphaLower,
-    alphaUpper,
-    depthInFog,
-    drawBans: alphaUpper < 1 || depthInFog < 0,
-    drawBox: alphaUpper < 1 || volumes.length === 0,
-    lower,
-    upper
-  };
+  out.alphaLower = alphaLower;
+  out.alphaUpper = alphaUpper;
+  out.depthInFog = depthInFog;
+  out.drawBans = alphaUpper < 1 || depthInFog < 0;
+  out.drawBox = alphaUpper < 1 || volumes.length === 0;
+  out.lower = lower;
+  out.upper = upper;
+
+  return out;
 };
 
 /** The ban triangles: Torque positions and the alpha of each vertex (the fog colour is a constant). */
@@ -381,6 +425,145 @@ export const skyBanMesh = (params: SkyParams, bans: SkyBans): BanMesh => {
   }
 
   return { alphas, positions };
+};
+
+const RING_POINTS = FOG_BAN_DETAIL * 2 + 1;
+const lowerRingScratch = new Float64Array(RING_POINTS * 3);
+const upperRingScratch = new Float64Array(RING_POINTS * 3);
+const FAN_POINTS = FOG_BAN_DETAIL / 2 + 1 + 3;
+const fanScratch = new Float64Array(FAN_POINTS * 3);
+const turnedScratch = new Float64Array(FAN_POINTS * 3);
+/** `renderBans`' four corner turns, 0, 90, 270 and 180 degrees, with their cosines and sines made once. */
+const CORNER_COS = Float64Array.from([0, 90, 270, 180], (degrees) =>
+  Math.cos((degrees * Math.PI) / 180)
+);
+const CORNER_SIN = Float64Array.from([0, 90, 270, 180], (degrees) =>
+  Math.sin((degrees * Math.PI) / 180)
+);
+
+/** {@link banRing} written into `out` as `x, y, z` triples. */
+const banRingInto = (out: Float64Array, half: number, height: number) => {
+  const value = height / half;
+  const radius = Math.sqrt(Math.max(0, 1 - value * value)) * half;
+  const step = (2 * Math.PI) / (FOG_BAN_DETAIL * 2);
+
+  for (let index = 0; index < RING_POINTS; index += 1) {
+    const angle = index * step;
+
+    out[index * 3] = -radius * Math.cos(angle);
+    out[index * 3 + 1] = radius * Math.sin(angle);
+    out[index * 3 + 2] = height;
+  }
+};
+
+/** Where {@link vertexAt} writes, set by {@link skyBanMeshInto}. */
+let writePositions: Float32Array = new Float32Array(0);
+let writeAlphas: Float32Array = new Float32Array(0);
+let writeCount = 0;
+
+/**
+ * The three alphas a ban vertex takes, by slot: a double passed to `vertexAt` is boxed when the call is not inlined, so the
+ * alphas travel in cells and the call takes a small integer (T-330).
+ */
+const alphaCells = new Float64Array(3);
+const ALPHA_ONE = 0;
+const ALPHA_LOWER = 1;
+const ALPHA_UPPER = 2;
+
+/** Appends one vertex of the point at triple `at` of `points`, in three.js axes `(x, z, -y)`. */
+const vertexAt = (points: Float64Array, at: number, alphaSlot: number) => {
+  const base = writeCount * 3;
+
+  writePositions[base] = points[at * 3] ?? 0;
+  writePositions[base + 1] = points[at * 3 + 2] ?? 0;
+  writePositions[base + 2] = -(points[at * 3 + 1] ?? 0);
+  writeAlphas[writeCount] = alphaCells[alphaSlot] ?? 0;
+  writeCount += 1;
+};
+
+/**
+ * {@link skyBanMesh} written straight into three.js buffers (`positions` as `(x, z, -y)` triples, one alpha per vertex),
+ * the same triangles in the same order; returns the vertex count. Allocates nothing (T-330): the rings are module scratch.
+ */
+export const skyBanMeshInto = (
+  params: SkyParams,
+  bans: SkyBans,
+  positions: Float32Array,
+  alphas: Float32Array
+) => {
+  const { half, sphereHeight } = skyBox(params.visibleDistance);
+
+  writePositions = positions;
+  writeAlphas = alphas;
+  writeCount = 0;
+  alphaCells[ALPHA_ONE] = 1;
+  alphaCells[ALPHA_LOWER] = bans.alphaLower;
+  alphaCells[ALPHA_UPPER] = bans.alphaUpper;
+  banRingInto(lowerRingScratch, half, bans.lower);
+  banRingInto(upperRingScratch, half, bans.upper);
+
+  if (bans.lower < sphereHeight) {
+    for (let index = 0; index < RING_POINTS - 1; index += 1) {
+      vertexAt(lowerRingScratch, index, ALPHA_ONE);
+      vertexAt(upperRingScratch, index, ALPHA_LOWER);
+      vertexAt(lowerRingScratch, index + 1, ALPHA_ONE);
+      vertexAt(lowerRingScratch, index + 1, ALPHA_ONE);
+      vertexAt(upperRingScratch, index, ALPHA_LOWER);
+      vertexAt(upperRingScratch, index + 1, ALPHA_LOWER);
+    }
+  }
+
+  for (let index = 0; index < RING_POINTS - 1; index += 1) {
+    // The top fan's centre is `(0, 0, half)`: the fan scratch's first slot holds it for these triangles only.
+    fanScratch[0] = 0;
+    fanScratch[1] = 0;
+    fanScratch[2] = half;
+    vertexAt(fanScratch, 0, ALPHA_UPPER);
+    vertexAt(upperRingScratch, index, ALPHA_LOWER);
+    vertexAt(upperRingScratch, index + 1, ALPHA_LOWER);
+  }
+
+  // The filler fan: (-half, half), (-half, 0), the lower ring's first quarter, (0, half); all at `lower - 1`
+  // except the ring points (`sky.cc:966-972`).
+  const fillerZ = bans.lower - 1;
+  const quarter = FOG_BAN_DETAIL / 2 + 1;
+
+  fanScratch[0] = -half;
+  fanScratch[1] = half;
+  fanScratch[2] = fillerZ;
+  fanScratch[3] = -half;
+  fanScratch[4] = 0;
+  fanScratch[5] = fillerZ;
+
+  for (let index = 0; index < quarter * 3; index += 1) {
+    fanScratch[6 + index] = lowerRingScratch[index] ?? 0;
+  }
+
+  fanScratch[6 + quarter * 3] = 0;
+  fanScratch[7 + quarter * 3] = half;
+  fanScratch[8 + quarter * 3] = fillerZ;
+
+  for (let corner = 0; corner < CORNER_COS.length; corner += 1) {
+    const cos = CORNER_COS[corner] ?? 1;
+    const sin = CORNER_SIN[corner] ?? 0;
+
+    for (let point = 0; point < FAN_POINTS; point += 1) {
+      const x = fanScratch[point * 3] ?? 0;
+      const y = fanScratch[point * 3 + 1] ?? 0;
+
+      turnedScratch[point * 3] = x * cos - y * sin;
+      turnedScratch[point * 3 + 1] = x * sin + y * cos;
+      turnedScratch[point * 3 + 2] = fanScratch[point * 3 + 2] ?? 0;
+    }
+
+    for (let point = 1; point < FAN_POINTS - 1; point += 1) {
+      vertexAt(turnedScratch, 0, ALPHA_ONE);
+      vertexAt(turnedScratch, point, ALPHA_ONE);
+      vertexAt(turnedScratch, point + 1, ALPHA_ONE);
+    }
+  }
+
+  return writeCount;
 };
 
 /** The most vertices {@link skyBanMesh} can produce: side strip, top fan and four corner fans of six triangles. */

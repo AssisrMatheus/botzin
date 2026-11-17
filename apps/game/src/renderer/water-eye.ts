@@ -80,11 +80,48 @@ export const createEyeTest = ({
   readonly waveFactor: number;
 }) => {
   const region = fluidRegion(position, scale);
+  /** Whether the last {@link place}d eye is above the surface at its own x and y. */
+  let above = false;
 
   return {
+    /** Whether the eye {@link place} last tested is above the surface at its own x and y (`sSurfaceAtEye`). */
+    eyeAbove: () => above,
     /** The surface height at the eye (`sSurfaceAtEye`). */
     heightAt: (x: number, y: number, seconds: number) =>
       surfaceAtEye(x, y, seconds, region.surfaceZ, waveFactor),
+    /**
+     * {@link submerged} and the above test for a scene-axes eye (`x`, `y` up, `z` is Torque `-y`) at `time.seconds`, read from
+     * objects so no double is boxed for the call (T-340). The surface height is computed once: both tests evaluated it with
+     * the same arguments, so the value is the same. Returns whether the eye is submerged.
+     */
+    place: (
+      eye: { readonly x: number; readonly y: number; readonly z: number },
+      time: { readonly seconds: number }
+    ) => {
+      const surface = surfaceAtEye(
+        eye.x,
+        -eye.z,
+        time.seconds,
+        region.surfaceZ,
+        waveFactor
+      );
+
+      above = eye.y > surface;
+
+      if (!(eye.y < surface)) {
+        return false;
+      }
+
+      const fx = eye.x + FLUID_SPACE_OFFSET;
+      const fy = -eye.z + FLUID_SPACE_OFFSET;
+
+      return accepts === undefined
+        ? fx >= region.x0 &&
+            fx < region.x0 + region.sizeX &&
+            fy >= region.y0 &&
+            fy < region.y0 + region.sizeY
+        : accepts(fx, fy);
+    },
     /** `EyeSubmerged` for an eye at Torque `(x, y, z)`. */
     submerged: (x: number, y: number, z: number, seconds: number) => {
       const fx = x + FLUID_SPACE_OFFSET;

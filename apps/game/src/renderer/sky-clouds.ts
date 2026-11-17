@@ -36,7 +36,7 @@ import {
   cloudPoints,
   createCloudScroll,
   packCloudLayer,
-  stepCloudScroll
+  stepCloudScrollTo
 } from './sky-cloud-rules.ts';
 
 /** What one layer is built from. */
@@ -211,10 +211,12 @@ export const createCloudLayer = ({
     return mix(linear, encoded, encodedBlend);
   };
 
-  /** One draw of the layer at `nowMs`: scrolls it (`Cloud::updateCoord`), in place. */
-  const step = (nowMs: number) => {
-    stepCloudScroll(scroll, speed, nowMs);
-    offset.value.set(scroll.x, scroll.y);
+  /** One draw of the layer at `time.seconds` (times 1000): scrolls it (`Cloud::updateCoord`), in place. */
+  const step = (time: { readonly seconds: number }) => {
+    stepCloudScrollTo(scroll, speed, time);
+    // Field stores: `set(x, y)` boxes its doubles when not inlined (T-340).
+    offset.value.x = scroll.x;
+    offset.value.y = scroll.y;
   };
 
   return {

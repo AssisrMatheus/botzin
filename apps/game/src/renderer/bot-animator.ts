@@ -3,10 +3,11 @@
 // for the image state. Which sequence each one plays is `image-animation.ts`; this file only drives three.js mixers
 // (INV-STRUCTURE-005).
 import type { ImageStateName } from '@botzin/snapshot/types';
-import type { AnimationAction } from 'three/webgpu';
+import type { AnimationAction, AnimationClip, Object3D } from 'three/webgpu';
 
 import { LoopOnce } from 'three/webgpu';
 
+import type { ClipPlayer } from './clip-sampler.ts';
 import type { PoseImageState } from './dev-pose.ts';
 import type { ImageThread } from './image-animation.ts';
 import type { BotInstance, WeaponModel } from './match-model.ts';
@@ -14,21 +15,37 @@ import type { BlendThread } from './thread-pose.ts';
 
 import {
   bodySequenceName,
-  bodyThreadPosition,
-  bodyTransitionProgress,
+  bodyThreadPositionFrom,
+  bodyTransitionProgressFrom,
   isRootSequence,
+  THREAD_ALPHA,
+  THREAD_BLEND,
+  THREAD_DURATION,
+  THREAD_POSITION,
+  THREAD_TIME_SCALE,
   TICK_SECONDS
 } from './body-animation.ts';
+import { createClipPlayer } from './clip-sampler.ts';
 import {
   bodySequences,
   imageTimeoutMs,
   imageTimeScale,
-  lookPositions,
-  stepImageThread,
+  newImageThread,
+  placeLookThreadsFrom,
+  stepImageThreadInto,
   weaponVisible
 } from './image-animation.ts';
-import { createComposer } from './thread-pose.ts';
+import { BODY_POSITION, BODY_PROGRESS, createComposer } from './thread-pose.ts';
 import { torqueNodeMatrices } from './torque-nodes.ts';
+
+/** Slots of the animator's `lastCells`. */
+/** The cells of `syncFromCells`'s input: the look pitch and the frame's fraction of a tick (T-330: no double is passed to the call). */
+export const SYNC_PITCH = 0;
+export const SYNC_ALPHA = 1;
+const LAST_BLEND = 0;
+const LAST_DURATION = 1;
+const LAST_POSITION = 2;
+const LAST_TIME_SCALE = 3;
 
 /** What the animator reads of one snapshot entity. */
 export type AnimatedEntity = {
@@ -73,47 +90,154 @@ const LOOK_SEQUENCE = 'look';
  */
 const BLEND_ORDER = ['arm', 'look'] as const;
 
+/**
+ * Takes over a bone's local transform: from now on {@link poseBoneMatrix} writes its `matrix` and the bone's
+ * `matrixAutoUpdate` is off, so the world matrix is built from that matrix. `position.x/y/z` read the matrix's translation
+ * (the shadow follows the pelvis, `match-engine.ts` `shadowNodeOffset`), and `quaternion` and `rotation` are no longer kept:
+ * their setters run the bone's change callbacks (an Euler solve), and a three.js vector or quaternion stores each component
+ * in a field, which the browser boxes per store when the field has gone generic (T-329: the 1.9 KB per frame of `pose`).
+ */
+const adoptBone = (bone: Object3D) => {
+  const te = bone.matrix.elements;
+
+  bone.matrixAutoUpdate = false;
+  for (const [axis, at] of [
+    ['x', 12],
+    ['y', 13],
+    ['z', 14]
+  ] as const) {
+    Object.defineProperty(bone.position, axis, {
+      configurable: true,
+      enumerable: true,
+      /** Reads the translation from the matrix. */
+      get: () => te[at],
+      /** Writes the translation to the matrix. */
+      set: (value: number) => {
+        te[at] = value;
+      }
+    });
+  }
+};
+
+/**
+ * Writes a bone's local matrix from a rotation (four floats `x, y, z, w` at `rotationAt`) and a translation (three floats at
+ * `translationAt`): the arithmetic of `Matrix4.compose` (`three/src/math/Matrix4.js`), through the matrix's elements only.
+ */
+const poseBoneMatrix = (
+  bone: Object3D,
+  rotation: Float32Array,
+  rotationAt: number,
+  translation: Float32Array,
+  translationAt: number
+) => {
+  const x = rotation[rotationAt] ?? 0;
+  const y = rotation[rotationAt + 1] ?? 0;
+  const z = rotation[rotationAt + 2] ?? 0;
+  const w = rotation[rotationAt + 3] ?? 1;
+  const { scale } = bone;
+  const te = bone.matrix.elements;
+  const x2 = x + x;
+  const y2 = y + y;
+  const z2 = z + z;
+  const xx = x * x2;
+  const xy = x * y2;
+  const xz = x * z2;
+  const yy = y * y2;
+  const yz = y * z2;
+  const zz = z * z2;
+  const wx = w * x2;
+  const wy = w * y2;
+  const wz = w * z2;
+
+  te[0] = (1 - (yy + zz)) * scale.x;
+  te[1] = (xy + wz) * scale.x;
+  te[2] = (xz - wy) * scale.x;
+  te[3] = 0;
+  te[4] = (xy - wz) * scale.y;
+  te[5] = (1 - (xx + zz)) * scale.y;
+  te[6] = (yz + wx) * scale.y;
+  te[7] = 0;
+  te[8] = (xz + wy) * scale.z;
+  te[9] = (yz - wx) * scale.z;
+  te[10] = (1 - (xx + yy)) * scale.z;
+  te[11] = 0;
+  te[12] = translation[translationAt] ?? 0;
+  te[13] = translation[translationAt + 1] ?? 0;
+  te[14] = translation[translationAt + 2] ?? 0;
+  te[15] = 1;
+  bone.matrixWorldNeedsUpdate = true;
+};
+
 /** Creates the animator of one bot over its composer, and the content it reads state timeouts from. */
 export const createBotAnimator = (bot: BotInstance, content: unknown) => {
   const composer = bot.rig === undefined ? undefined : createComposer(bot.rig);
   const { bones } = bot;
   /** The arm thread (`Player+0x8c0`): never advances, the look pitch scrubs it. */
-  const arm: BlendThread = { position: 0.5, sequence: -1 };
+  const arm: BlendThread = { cell: Float64Array.of(0.5), sequence: -1 };
   /** The `look` thread (`Player+0x8c4`), the same. */
-  const look: BlendThread = { position: 0.5, sequence: -1 };
+  const look: BlendThread = { cell: Float64Array.of(0.5), sequence: -1 };
 
   composer?.setBlends(BLEND_ORDER.map((name) => (name === 'arm' ? arm : look)));
 
   let rootName: string | undefined;
+  /** The rig index of {@link rootName}, kept so no frame looks the name up (`sequenceIndex` lowercases it): -1 before one is set. */
+  let rootIndex = -1;
   let armName: string | undefined;
-  /** The sim's body thread as of the last sync, to see a sequence change or a transition restarting. */
-  let lastBody:
-    | undefined
-    | {
-        blend: number;
-        cyclic: boolean;
-        duration: number;
-        /** The index in the rig. */
-        index: number;
-        position: number;
-        /** The sim's sequence index. */
-        sim: number;
-        timeScale: number;
-      };
+  /**
+   * The sim's body thread as of the last sync, to see a sequence change or a transition restarting. One record rewritten
+   * in place (a frame makes none), valid while `hasLastBody`.
+   */
+  const lastBody = {
+    cyclic: false,
+    /** The index in the rig. */
+    index: 0,
+    /** The sim's sequence index. */
+    sim: 0
+  };
+  /**
+   * The last body record's doubles (`LAST_*`): a double stored into a plain object's field allocates 12 B in optimised code
+   * once the field is tagged, a store into a typed array does not (T-329, `docs/research/hud-allocation.md`).
+   */
+  const lastCells = new Float64Array(4);
+  let hasLastBody = false;
+  /** The body thread's position and transition progress of the frame, computed into a typed pair (`BODY_*` slots). */
+  const bodyCells = new Float64Array(2);
+  /** The inputs of the body thread's position and transition (`THREAD_*` slots of `bodyThreadPositionFrom`). */
+  const threadCells = new Float64Array(5);
+  /** The look pitch of the frame, for `placeLookThreadsFrom`. */
+  const lookPitch = new Float64Array(1);
+  /** The entity's body position of the frame, for `setBodyAt` and `transitionBodyAt`. */
+  const entityPosition = new Float64Array(1);
+  /** Whether the bones' transforms are taken over (`adoptBone`), done at the first pose. */
+  let adopted = false;
   /** The sim's body sequence index of the last sync, to see when the action changed. */
   let bodyIndex: null | number = null;
-  let armPos = 0.5;
-  let lookPos = 0.5;
   /** Whether the action thread plays the root action, which decides which look thread follows the pitch. */
   let onRootAction = true;
   /** Whether the body thread follows the snapshot (the sim decides its timing) or plays in real time. */
   let scrubbedBody = false;
   let thread: ImageThread | undefined;
+  /** The two records the image thread alternates between on a state entry (`stepImageThreadInto` reads one, writes the other). */
+  const threadRecords = [newImageThread(), newImageThread()] as const;
   let weaponKey: null | string = null;
   let weapon: ReturnType<WeaponModel['create']> | undefined;
   let imageAction: AnimationAction | undefined;
+  /** The clip player of the mounted weapon's shape, made with its first image clip. */
+  let weaponPlayer: ClipPlayer | undefined;
+  /** The player's index of each image clip met (-1: the mixer plays it). */
+  const playerClips = new Map<AnimationClip, number>();
+  /** The player's index of the image clip playing, -1 when the mixer (or nothing) does. */
+  let imageIndex = -1;
+  /** The image clip's time in seconds, in a typed cell: it moves every frame. */
+  const imageTime = new Float64Array(1);
+  /** The playing image clip's length in seconds (`ClipPlayer.duration`), kept when it starts so a frame does not ask for it. */
+  const imageLength = new Float64Array(1);
   let imageClip: string | undefined;
-  let imageTimeScaleValue = 1;
+  /**
+   * The image clip's playback speed (`imageTimeScale`), in a typed cell: a double written to a closure variable is boxed on
+   * every write, and a state entry writes it (T-329).
+   */
+  const imageScaleCell = Float64Array.of(1);
   /** An entered sequence waiting for the weapon shape to arrive (it loads after the bot appears). */
   let pendingEntry = false;
   /** Threads a dev pose holds still (dev only); `undefined` plays them in real time. */
@@ -138,10 +262,11 @@ export const createBotAnimator = (bot: BotInstance, content: unknown) => {
 
       if (index >= 0) {
         rootName = rootWanted;
+        rootIndex = index;
 
         if (!followsSim) {
           composer.setBody(index, 0);
-          lastBody = undefined;
+          hasLastBody = false;
         }
       }
     }
@@ -169,13 +294,12 @@ export const createBotAnimator = (bot: BotInstance, content: unknown) => {
   const syncBodyThread = (
     entity: AnimatedEntity,
     scrubbed: boolean,
-    alpha: number
+    inputs: Float64Array
   ) => {
     scrubbedBody = scrubbed && entity.bodySequence !== null;
 
     const sim = entity.bodySequence;
-    const index =
-      composer === undefined ? -1 : bot.sequenceIndex(rootName ?? '');
+    const index = composer === undefined ? -1 : rootIndex;
     const sequence = bot.rig?.sequences[index];
 
     if (
@@ -184,65 +308,69 @@ export const createBotAnimator = (bot: BotInstance, content: unknown) => {
       sim === null ||
       sequence === undefined
     ) {
-      lastBody = undefined;
+      hasLastBody = false;
 
       return;
     }
 
     const previous = lastBody;
+
+    // The entity's position in a cell, for the calls that take it (a pooled record's field is an unboxed double, T-329).
+    entityPosition[0] = entity.bodyPosition;
     // A different sequence, or the same one restarted (the transition's progress went back to the start).
     const changed =
-      previous !== undefined &&
-      (previous.index !== index || entity.bodyBlend < previous.blend);
+      hasLastBody &&
+      (previous.index !== index ||
+        entity.bodyBlend < (lastCells[LAST_BLEND] ?? 0));
 
-    if (previous === undefined || (changed && entity.bodyBlend >= 1)) {
-      composer.setBody(index, entity.bodyPosition);
+    if (!hasLastBody || (changed && entity.bodyBlend >= 1)) {
+      composer.setBodyAt(index, entityPosition, 0);
     } else if (changed) {
       // The old thread as it stood when the sim switched, then the transition from that pose.
-      composer.setBodyState(
-        bodyThreadPosition(
-          previous.cyclic,
-          previous.position,
-          previous.timeScale,
-          previous.duration,
-          1
-        ),
-        bodyTransitionProgress(
-          previous.sim,
-          previous.blend,
-          previous.timeScale,
-          1
-        ),
-        previous.blend < 1
+      threadCells[THREAD_POSITION] = lastCells[LAST_POSITION] ?? 0;
+      threadCells[THREAD_TIME_SCALE] = lastCells[LAST_TIME_SCALE] ?? 0;
+      threadCells[THREAD_DURATION] = lastCells[LAST_DURATION] ?? 0;
+      threadCells[THREAD_ALPHA] = 1;
+      threadCells[THREAD_BLEND] = lastCells[LAST_BLEND] ?? 0;
+      bodyThreadPositionFrom(
+        bodyCells,
+        BODY_POSITION,
+        previous.cyclic,
+        threadCells
       );
-      composer.transitionBody(index, entity.bodyPosition);
+      bodyTransitionProgressFrom(
+        bodyCells,
+        BODY_PROGRESS,
+        previous.sim,
+        threadCells
+      );
+      composer.setBodyStateCells(bodyCells, (lastCells[LAST_BLEND] ?? 0) < 1);
+      composer.transitionBodyAt(index, entityPosition, 0);
     }
 
-    lastBody = {
-      blend: entity.bodyBlend,
-      cyclic: sequence.cyclic,
-      duration: sequence.duration,
-      index,
-      position: entity.bodyPosition,
-      sim,
-      timeScale: entity.bodyTimeScale
-    };
-    composer.setBodyState(
-      bodyThreadPosition(
-        sequence.cyclic,
-        entity.bodyPosition,
-        entity.bodyTimeScale,
-        sequence.duration,
-        alpha
-      ),
-      bodyTransitionProgress(
-        sim,
-        entity.bodyBlend,
-        entity.bodyTimeScale,
-        alpha
-      ),
-      entity.bodyBlend < 1
+    lastCells[LAST_BLEND] = entity.bodyBlend;
+    lastBody.cyclic = sequence.cyclic;
+    lastCells[LAST_DURATION] = sequence.duration;
+    lastBody.index = index;
+    lastCells[LAST_POSITION] = entity.bodyPosition;
+    lastBody.sim = sim;
+    lastCells[LAST_TIME_SCALE] = entity.bodyTimeScale;
+    hasLastBody = true;
+    // The entity's numbers go through `threadCells`: the records are pooled and rewritten in place, so their fields hold
+    // unboxed doubles, and passing one to a call that is not inlined boxes it (T-329).
+    threadCells[THREAD_POSITION] = entity.bodyPosition;
+    threadCells[THREAD_TIME_SCALE] = entity.bodyTimeScale;
+    threadCells[THREAD_DURATION] = sequence.duration;
+    threadCells[THREAD_ALPHA] = inputs[SYNC_ALPHA] ?? 0;
+    threadCells[THREAD_BLEND] = entity.bodyBlend;
+    bodyThreadPositionFrom(
+      bodyCells,
+      BODY_POSITION,
+      sequence.cyclic,
+      threadCells
     );
+    bodyTransitionProgressFrom(bodyCells, BODY_PROGRESS, sim, threadCells);
+    composer.setBodyStateCells(bodyCells, entity.bodyBlend < 1);
   };
 
   /** Starts the image thread's sequence on the weapon shape, scaled to the state's timeout (`shapeImage.cc:1591`). */
@@ -258,16 +386,38 @@ export const createBotAnimator = (bot: BotInstance, content: unknown) => {
     }
 
     imageAction?.stop();
-    imageTimeScaleValue = imageTimeScale(
+    imageAction = undefined;
+    imageScaleCell[0] = imageTimeScale(
       clip.duration,
       imageTimeoutMs(content, weaponKey, state)
     );
+    imageClip = clip.name;
+
+    // A clip of linear position, rotation and scale tracks plays through the clip player: the mixer's per-track evaluation
+    // allocated 240 B per frame while a state's clip was held (T-329). Any other clip keeps the mixer.
+    weaponPlayer ??= createClipPlayer(mounted.model);
+
+    let index = playerClips.get(clip);
+
+    if (index === undefined) {
+      index = weaponPlayer.add(clip);
+      playerClips.set(clip, index);
+    }
+
+    imageIndex = index;
+
+    if (index >= 0) {
+      imageTime[0] = 0;
+      weaponPlayer.durationInto(index, imageLength, 0);
+
+      return;
+    }
+
     imageAction = mounted.mixer.clipAction(clip);
     imageAction.setLoop(LoopOnce, 1);
     imageAction.clampWhenFinished = true;
     imageAction.reset().play();
-    imageAction.timeScale = imageTimeScaleValue;
-    imageClip = clip.name;
+    imageAction.timeScale = imageScaleCell[0];
   };
 
   /** Mounts or unmounts the weapon shape on `Mount0` so it follows the entity's mounted weapon. */
@@ -277,6 +427,9 @@ export const createBotAnimator = (bot: BotInstance, content: unknown) => {
       weapon = undefined;
       imageAction = undefined;
       imageClip = undefined;
+      imageIndex = -1;
+      weaponPlayer = undefined;
+      playerClips.clear();
     }
 
     weaponKey = mounted;
@@ -293,11 +446,10 @@ export const createBotAnimator = (bot: BotInstance, content: unknown) => {
   };
 
   /** Brings every thread to the entity's weapon, image state and look pitch. */
-  const sync = (
+  const syncFromCells = (
     entity: AnimatedEntity,
-    pitch: number,
-    model?: WeaponModel,
-    alpha = 0
+    inputs: Float64Array,
+    model?: WeaponModel
   ) => {
     const body = bodySequences(entity.mountedWeapon);
     const named =
@@ -309,7 +461,7 @@ export const createBotAnimator = (bot: BotInstance, content: unknown) => {
         : root === body.root;
     setBody(root, body.arm, named !== undefined);
     bodyIndex = entity.bodySequence;
-    syncBodyThread(entity, named !== undefined, alpha);
+    syncBodyThread(entity, named !== undefined, inputs);
     syncWeapon(entity.mountedWeapon, model);
 
     const moving = pinned?.imageState === 'moving';
@@ -324,23 +476,42 @@ export const createBotAnimator = (bot: BotInstance, content: unknown) => {
       pinned?.imageState === undefined || pinned.imageState === 'moving'
         ? undefined
         : pinned.imageState;
-    const step = stepImageThread(
-      thread,
-      entity.mountedWeapon,
-      pinnedState ?? entity.imageState
-    );
+    const imageState = pinnedState ?? entity.imageState;
+    // The thread changes only on entering a state or another weapon, into whichever of the two records is not the current
+    // one (`stepImageThreadInto`), so neither a frame nor a state entry makes an object (T-329).
+    let stepped: ImageThread;
+    let entered = false;
+
+    if (
+      thread?.weapon !== entity.mountedWeapon ||
+      thread.state !== imageState
+    ) {
+      const target =
+        thread === threadRecords[0] ? threadRecords[1] : threadRecords[0];
+
+      entered = stepImageThreadInto(
+        thread,
+        entity.mountedWeapon,
+        imageState,
+        target
+      );
+      stepped = target;
+    } else {
+      stepped = thread;
+    }
+
     const forced =
       pinned?.imageSequence ?? (moving ? MOVING_SEQUENCE : undefined);
 
     thread =
-      forced === undefined || forced === step.thread.sequence
-        ? step.thread
+      forced === undefined || forced === stepped.sequence
+        ? stepped
         : {
-            ...step.thread,
+            ...stepped,
             sequence: forced,
-            sequenceState: step.thread.state
+            sequenceState: stepped.state
           };
-    pendingEntry ||= step.entered || thread !== step.thread;
+    pendingEntry ||= entered || thread !== stepped;
 
     if (
       pendingEntry &&
@@ -352,13 +523,11 @@ export const createBotAnimator = (bot: BotInstance, content: unknown) => {
       pendingEntry = false;
     }
 
-    const positions = lookPositions(pinned?.pitch ?? pitch, onRootAction);
-
-    armPos = positions.arm;
-    lookPos = positions.look;
-
-    arm.position = armPos;
-    look.position = lookPos;
+    lookPitch[0] = inputs[SYNC_PITCH] ?? 0;
+    if (pinned?.pitch !== undefined) {
+      lookPitch[0] = pinned.pitch;
+    }
+    placeLookThreadsFrom(lookPitch, onRootAction, arm, look);
     holdPinned();
     pose();
   };
@@ -375,10 +544,21 @@ export const createBotAnimator = (bot: BotInstance, content: unknown) => {
       const bone = bones[node];
 
       if (bone !== undefined) {
-        bone.quaternion.fromArray(composer.rotation, node * 4);
-        bone.position.fromArray(composer.translation, node * 3);
+        if (!adopted) {
+          adoptBone(bone);
+        }
+
+        poseBoneMatrix(
+          bone,
+          composer.rotation,
+          node * 4,
+          composer.translation,
+          node * 3
+        );
       }
     }
+
+    adopted = true;
   };
 
   /** Puts the pinned threads at their positions and poses the meshes there (dev pose only). */
@@ -389,7 +569,10 @@ export const createBotAnimator = (bot: BotInstance, content: unknown) => {
 
     composer?.setBodyState(pinned.rootPosition, 1, false);
 
-    if (imageAction !== undefined) {
+    if (imageIndex >= 0 && weaponPlayer !== undefined) {
+      imageTime[0] = pinned.imagePosition * weaponPlayer.duration(imageIndex);
+      weaponPlayer.apply(imageIndex, imageTime, false);
+    } else if (imageAction !== undefined) {
       imageAction.time = pinned.imagePosition * imageAction.getClip().duration;
     }
 
@@ -408,6 +591,20 @@ export const createBotAnimator = (bot: BotInstance, content: unknown) => {
     holdPinned();
   };
 
+  /** The cells `sync` fills for {@link syncFromCells}. */
+  const syncInputs = new Float64Array(2);
+  /** {@link syncFromCells} with the look pitch and the tick fraction as numbers (tests and the dev pose). */
+  const sync = (
+    entity: AnimatedEntity,
+    pitch: number,
+    model?: WeaponModel,
+    alpha = 0
+  ) => {
+    syncInputs[SYNC_PITCH] = pitch;
+    syncInputs[SYNC_ALPHA] = alpha;
+    syncFromCells(entity, syncInputs, model);
+  };
+
   /** Advances the playing threads by real time; a pinned bot stays where it is held. */
   const update = (seconds: number) => {
     if (pinned !== undefined) {
@@ -415,45 +612,57 @@ export const createBotAnimator = (bot: BotInstance, content: unknown) => {
     }
 
     const sequence =
-      composer === undefined
-        ? undefined
-        : bot.rig?.sequences[bot.sequenceIndex(rootName ?? '')];
+      composer === undefined ? undefined : bot.rig?.sequences[rootIndex];
 
-    // A root thread the sim does not drive plays in real time.
+    // A root thread the sim does not drive plays in real time. Its numbers go through `threadCells`: a double read from a
+    // field and passed to a call that is not inlined is boxed at the call, one copied into a typed array is not (T-329).
     if (composer !== undefined && !scrubbedBody && sequence !== undefined) {
-      composer.setBodyState(
-        bodyThreadPosition(
-          sequence.cyclic,
-          composer.body.position,
-          1,
-          sequence.duration,
-          seconds / TICK_SECONDS
-        ),
-        1,
-        false
+      threadCells[THREAD_POSITION] = composer.body.position;
+      threadCells[THREAD_TIME_SCALE] = 1;
+      threadCells[THREAD_DURATION] = sequence.duration;
+      threadCells[THREAD_ALPHA] = seconds / TICK_SECONDS;
+      bodyThreadPositionFrom(
+        bodyCells,
+        BODY_POSITION,
+        sequence.cyclic,
+        threadCells
       );
+      bodyCells[BODY_PROGRESS] = 1;
+      composer.setBodyStateCells(bodyCells, false);
     }
 
-    weapon?.mixer.update(seconds);
+    if (imageIndex >= 0 && weaponPlayer !== undefined) {
+      // `AnimationAction._updateTime` for a clip that plays once and holds its end. The clip's length was kept in a cell
+      // when it started (`startImage`): `duration` returns a double, boxed when the call is not inlined (T-329).
+      const length = imageLength[0] ?? 0;
+      const next = (imageTime[0] ?? 0) + seconds * (imageScaleCell[0] ?? 1);
+
+      imageTime[0] = next > length ? length : next;
+      weaponPlayer.apply(imageIndex, imageTime, false);
+    } else {
+      weapon?.mixer.update(seconds);
+    }
   };
 
   /** The clips the threads are on, for the log and the test seam. */
   const active = () => ({
     armClip: armName ?? null,
-    armPosition: armPos,
+    armPosition: arm.cell[0] ?? 0,
     bodySequence: bodyIndex,
     fading: composer?.body.inTransition ?? false,
     imageClip: imageClip ?? null,
     imagePosition:
-      imageAction === undefined
-        ? null
-        : Math.min(1, imageAction.time / imageAction.getClip().duration),
-    imageScale: pinned?.imageScale ?? imageTimeScaleValue,
+      imageIndex >= 0 && weaponPlayer !== undefined
+        ? Math.min(1, (imageTime[0] ?? 0) / weaponPlayer.duration(imageIndex))
+        : imageAction === undefined
+          ? null
+          : Math.min(1, imageAction.time / imageAction.getClip().duration),
+    imageScale: pinned?.imageScale ?? imageScaleCell[0] ?? 1,
     imageSequence: thread?.sequence ?? null,
     imageState:
       pinned?.imageState === 'moving' ? 'moving' : (thread?.state ?? null),
     lookClip: bot.rig?.sequences[look.sequence]?.name ?? null,
-    lookPosition: lookPos,
+    lookPosition: look.cell[0] ?? 0,
     rootClip: rootName ?? null,
     rootPosition: composer?.body.position ?? null,
     rootScale: composer === undefined ? null : scrubbedBody ? 0 : 1,
@@ -467,5 +676,5 @@ export const createBotAnimator = (bot: BotInstance, content: unknown) => {
     weapon: weapon === undefined ? null : torqueNodeMatrices(weapon.model)
   });
 
-  return { active, nodes, pin, sync, update };
+  return { active, nodes, pin, sync, syncFromCells, update };
 };

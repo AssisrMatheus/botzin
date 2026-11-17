@@ -3,17 +3,22 @@
 // that matter here: a mounted image is sized at its owner's distance, and the level of a shape instance is last
 // written by the shadow pass, which is why a memory read between frames sees another level than the draw. Shell code:
 // it picks which converted meshes are visible, it decides no game rule (INV-STRUCTURE-005).
-import type { Camera, Object3D } from 'three/webgpu';
+import type { Camera, Matrix4, Object3D } from 'three/webgpu';
 
-import { LOD, PerspectiveCamera, Vector3 } from 'three/webgpu';
+import { LOD, PerspectiveCamera } from 'three/webgpu';
 
 import type { ShapeHeader } from './static-detail.ts';
 
 import {
   DETAIL_VIEWPORT_WIDTH,
-  detailScale,
-  selectDetailSize,
-  staticPixelSize
+  detailScaleInto,
+  PIXEL_DISTANCE,
+  PIXEL_LARGEST_SCALE,
+  PIXEL_PER_UNIT,
+  PIXEL_SIZE,
+  PIXEL_SLOTS,
+  selectDetailSizeFrom,
+  staticPixelSizeInto
 } from './static-detail.ts';
 
 /** `userData` key a bot's holder carries: the object a mounted image takes its distance and scale from. */
@@ -60,19 +65,45 @@ export const selectShapeLevel = (
   largestScale: number,
   view: DetailView
 ) => {
-  const size = selectDetailSize(
-    sizes,
-    staticPixelSize(
-      header,
-      distance,
-      largestScale,
-      detailScale(
-        DETAIL_VIEWPORT_WIDTH,
-        DETAIL_VIEWPORT_WIDTH / view.aspect,
-        view.fov
-      )
-    )
-  );
+  levelCells[PIXEL_DISTANCE] = distance;
+  levelCells[PIXEL_LARGEST_SCALE] = largestScale;
+
+  return selectShapeLevelFrom(header, sizes, levelCells, view);
+};
+
+/** The inputs of the level choice, `PIXEL_*` slots: {@link selectShapeLevel} fills them from its arguments. */
+const levelCells = new Float64Array(PIXEL_SLOTS);
+
+/** The last view's aspect and field of view and the pixels per unit they gave, so a frame at the same view does not solve it again. */
+const viewCells = Float64Array.of(Number.NaN, Number.NaN, 0);
+
+/**
+ * {@link selectShapeLevel} with the distance and the largest scale in `cells` (`PIXEL_DISTANCE`, `PIXEL_LARGEST_SCALE`), for
+ * the per-frame choice: no number is passed boxed (T-329). The pixels per unit are the same expression, kept while the view
+ * does not change.
+ */
+export const selectShapeLevelFrom = (
+  header: ShapeHeader,
+  sizes: readonly number[],
+  cells: Float64Array,
+  view: DetailView
+) => {
+  if (viewCells[0] !== view.aspect || viewCells[1] !== view.fov) {
+    detailScaleInto(
+      viewCells,
+      2,
+      DETAIL_VIEWPORT_WIDTH,
+      DETAIL_VIEWPORT_WIDTH / view.aspect,
+      view.fov
+    );
+    viewCells[0] = view.aspect;
+    viewCells[1] = view.fov;
+  }
+
+  cells[PIXEL_PER_UNIT] = viewCells[2] ?? 0;
+  staticPixelSizeInto(header, cells);
+
+  const size = selectDetailSizeFrom(sizes, cells, PIXEL_SIZE);
 
   return size === undefined ? 0 : Math.max(0, sizes.indexOf(size));
 };
@@ -97,9 +128,25 @@ const ownerOf = (node: Object3D) => {
   return node;
 };
 
-const worldPosition = new Vector3();
-const cameraPosition = new Vector3();
-const worldScale = new Vector3();
+/**
+ * The largest axis scale of a world matrix, as `Matrix4.decompose` takes it (`three/src/math/Matrix4.js`: the length of
+ * each basis column, the first negated when the determinant is negative), without the position and quaternion it also
+ * builds, and with no vector made.
+ */
+const largestAxisScaleInto = (
+  matrix: Matrix4,
+  cells: Float64Array,
+  at: number
+) => {
+  const te = matrix.elements;
+  const sx = Math.sqrt(te[0] * te[0] + te[1] * te[1] + te[2] * te[2]);
+  const sy = Math.sqrt(te[4] * te[4] + te[5] * te[5] + te[6] * te[6]);
+  const sz = Math.sqrt(te[8] * te[8] + te[9] * te[9] + te[10] * te[10]);
+  const det = matrix.determinantAffine();
+
+  // A singular matrix has the scale (1, 1, 1) (`decompose`).
+  cells[at] = det === 0 ? 1 : Math.max(det < 0 ? -sx : sx, sy, sz);
+};
 
 /**
  * Makes the node that shows only the detail level the engine would draw. `model` holds the converted visual meshes of
@@ -121,14 +168,24 @@ export const createShapeDetail = (model: Object3D, header: ShapeHeader) => {
     (a, b) => b - a
   );
   const lod = new LOD();
+  /** This shape's inputs of the level choice (a shape's own, so two never share a frame's numbers). */
+  const selectCells = new Float64Array(PIXEL_SLOTS);
   let level = 0;
 
   /** Shows the meshes of one level and hides the others. */
   const show = (next: number) => {
     level = next;
 
-    for (const { node, size } of visuals) {
-      node.visible = size === sizes[next];
+    const shown = sizes[next];
+
+    // Indexed, not `for...of`: the iterator is an object per frame (T-329).
+    // eslint-disable-next-line @typescript-eslint/prefer-for-of -- `for...of` makes an iterator object every frame (T-329)
+    for (let index = 0; index < visuals.length; index += 1) {
+      const visual = visuals[index];
+
+      if (visual !== undefined) {
+        visual.node.visible = visual.size === shown;
+      }
     }
   };
 
@@ -140,18 +197,18 @@ export const createShapeDetail = (model: Object3D, header: ShapeHeader) => {
 
     const owner = ownerOf(lod);
 
-    owner.getWorldPosition(worldPosition);
-    camera.getWorldPosition(cameraPosition);
-    owner.getWorldScale(worldScale);
-    show(
-      selectShapeLevel(
-        header,
-        sizes,
-        cameraPosition.distanceTo(worldPosition),
-        Math.max(worldScale.x, worldScale.y, worldScale.z),
-        camera
-      )
-    );
+    // `getWorldPosition` and `getWorldScale` each update the world matrix up the parent chain and make their result from it.
+    // This runs from the renderer's `projectObject` (the `LOD` hook), after `render` updated every world matrix, so the
+    // matrices are current: read their elements, with no update and no vector made (T-329).
+    const own = owner.matrixWorld.elements;
+    const eye = camera.matrixWorld.elements;
+    const dx = eye[12] - own[12];
+    const dy = eye[13] - own[13];
+    const dz = eye[14] - own[14];
+
+    selectCells[PIXEL_DISTANCE] = Math.sqrt(dx * dx + dy * dy + dz * dz);
+    largestAxisScaleInto(owner.matrixWorld, selectCells, PIXEL_LARGEST_SCALE);
+    show(selectShapeLevelFrom(header, sizes, selectCells, camera));
 
     return level;
   };

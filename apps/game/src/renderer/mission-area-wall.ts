@@ -120,12 +120,23 @@ export const wallDistances = (
   area: MissionWall['area'],
   x: number,
   y: number
-): readonly [number, number, number, number] => [
-  Math.abs(y - area[1]),
-  Math.abs(y - (area[1] + area[3])),
-  Math.abs(x - area[0]),
-  Math.abs(x - (area[0] + area[2]))
-];
+): readonly [number, number, number, number] =>
+  wallDistancesInto(area, x, y, [0, 0, 0, 0]);
+
+/** {@link wallDistances} written into `out` and returned, so the per-frame call makes no array (T-330). */
+export const wallDistancesInto = (
+  area: MissionWall['area'],
+  x: number,
+  y: number,
+  out: [number, number, number, number]
+): readonly [number, number, number, number] => {
+  out[0] = Math.abs(y - area[1]);
+  out[1] = Math.abs(y - (area[1] + area[3]));
+  out[2] = Math.abs(x - area[0]);
+  out[3] = Math.abs(x - (area[0] + area[2]));
+
+  return out;
+};
 
 /**
  * A side's alpha: `1 - distance / 40` below 40 (bin:0x497e09..0x497e4a), else the side is not drawn (0). The colour is
@@ -256,19 +267,53 @@ export const createMissionWall = (wall: MissionWall, map: Texture) => {
   mesh.name = 'missionAreaWall';
   mesh.frustumCulled = false;
   mesh.visible = false;
-  /** Updates each side's fade (0 beyond 40 units, drawn by nothing) from the eye's scene position, in place. */
-  const update = (sceneX: number, sceneZ: number) => {
-    const distances = wallDistances(wall.area, sceneX, -sceneZ);
+  /** The eye's scene `x` and `z`, in cells so no double is passed boxed to `apply` (T-330). */
+  const eyeCells = new Float64Array(2);
+  const [area0, area1, area2, area3] = wall.area;
+  /** Updates each side's fade from the cells' eye position: the expressions of {@link wallDistancesInto} and {@link wallAlpha}. */
+  const apply = () => {
+    const x = eyeCells[0] ?? 0;
+    // Torque `y` is scene `-z`.
+    const y = -(eyeCells[1] ?? 0);
     const reach = missionWallParams.fadeDistance;
     encodedBlend.value = missionWallParams.encodedBlend ? 1 : 0;
     let any = false;
-    for (let side = 0; side < distances.length; side += 1) {
-      const fade = wallAlpha(distances[side] ?? reach, reach);
-      fades.fill(fade, side * 4, side * 4 + 4);
+    for (let side = 0; side < 4; side += 1) {
+      // spec: docs/research/mission-area-wall.md (distance to each side, then `1 - distance / 40`)
+      // WHY: the four distances inline, and the four fade vertices by index: a call or `fill` with a non-small double boxes it (T-330).
+      let distance = Math.abs(x - area0);
+
+      if (side === 0) {
+        distance = Math.abs(y - area1);
+      } else if (side === 1) {
+        distance = Math.abs(y - (area1 + area3));
+      } else if (side === 3) {
+        distance = Math.abs(x - (area0 + area2));
+      }
+
+      const fade = distance < reach ? 1 - distance / reach : 0;
+      const base = side * 4;
+
+      fades[base] = fade;
+      fades[base + 1] = fade;
+      fades[base + 2] = fade;
+      fades[base + 3] = fade;
       any ||= fade > 0;
     }
     fadeAttribute.needsUpdate = true;
     mesh.visible = any;
+  };
+  /** Updates each side's fade (0 beyond 40 units, drawn by nothing) from the eye's scene position, in place. */
+  const update = (sceneX: number, sceneZ: number) => {
+    eyeCells[0] = sceneX;
+    eyeCells[1] = sceneZ;
+    apply();
+  };
+  /** {@link update} from an object that has `x` and `z`: the numbers are read here, so the caller passes none boxed (T-330). */
+  const updateFrom = (eye: { readonly x: number; readonly z: number }) => {
+    eyeCells[0] = eye.x;
+    eyeCells[1] = eye.z;
+    apply();
   };
   /** Frees the wall's geometry, material and texture. */
   const dispose = () => {
@@ -276,5 +321,5 @@ export const createMissionWall = (wall: MissionWall, map: Texture) => {
     material.dispose();
     map.dispose();
   };
-  return { dispose, fades, group: mesh, update };
+  return { dispose, fades, group: mesh, update, updateFrom };
 };

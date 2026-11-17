@@ -36,7 +36,8 @@ import {
   NoBlending,
   NoColorSpace,
   type Node,
-  type Texture
+  type Texture,
+  Vector4
 } from 'three/webgpu';
 
 import {
@@ -65,7 +66,9 @@ export const createDecals = (
   textures: Readonly<Partial<Record<DecalTextureName, Texture>>>
 ) => {
   const queue = createDecalQueue(MAX_DECALS);
-  const clock = uniform(0);
+  // The clock lives in a `Vector4` field: a double stored into a node's tagged `value` property is a new heap number per frame (T-340).
+  const clockVector = new Vector4();
+  const clock = uniform(clockVector).x;
   const group = new Group();
 
   group.name = 'decals';
@@ -74,7 +77,6 @@ export const createDecals = (
   const owner: (number | undefined)[] = new Array<number | undefined>(
     MAX_DECALS
   ).fill(undefined);
-  let now = 0;
   /** The centre of the newest print in Torque coordinates, for the test seam. */
   const newest = [0, 0, 0];
 
@@ -189,7 +191,7 @@ export const createDecals = (
       return;
     }
 
-    const slot = queue.add(now, now - ageMs);
+    const slot = queue.add(clockVector.x, clockVector.x - ageMs);
     const previous = owner[slot];
 
     if (previous !== undefined && previous !== kind) {
@@ -206,7 +208,7 @@ export const createDecals = (
       out[at] = corners[corner * 3] ?? 0;
       out[at + 1] = corners[corner * 3 + 2] ?? 0;
       out[at + 2] = -(corners[corner * 3 + 1] ?? 0);
-      found.birth.array[slot * 4 + corner] = now - ageMs;
+      found.birth.array[slot * 4 + corner] = clockVector.x - ageMs;
     }
 
     // The centre is the mean of the first and third corners.
@@ -219,9 +221,8 @@ export const createDecals = (
 
   /** Ages every decal by the frame's milliseconds (the clock is a uniform: no buffer is touched). */
   const advance = (deltaMs: number) => {
-    now += deltaMs;
-    clock.value = now;
-    queue.purge(now);
+    clockVector.x += deltaMs;
+    queue.purge(clockVector.x);
   };
 
   /** Forgets every decal (a match restart): the pool goes back to baseline. */

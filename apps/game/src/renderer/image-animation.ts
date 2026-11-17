@@ -232,16 +232,31 @@ export const weaponImageOf = (
     ? WEAPON_IMAGES[weapon as keyof typeof WEAPON_IMAGES]
     : undefined;
 
+/** The body sequence names of each weapon met, made once: a bot asks for them every frame (T-329). */
+const BODY_SEQUENCES = new Map<
+  string,
+  { readonly arm: string; readonly root: string }
+>();
+
 /** The body's root and arm sequence names for a mounted weapon (`setItemAnim`) or none (`setNormalAnim`). */
 export const bodySequences = (weapon: null | string) => {
   const image = weaponImageOf(weapon);
 
-  return image === undefined
-    ? NORMAL
-    : {
-        arm: `shot${image.itemType}look`,
-        root: `shot${image.itemType}root`
-      };
+  if (image === undefined || weapon === null) {
+    return NORMAL;
+  }
+
+  let names = BODY_SEQUENCES.get(weapon);
+
+  if (names === undefined) {
+    names = {
+      arm: `shot${image.itemType}look`,
+      root: `shot${image.itemType}root`
+    };
+    BODY_SEQUENCES.set(weapon, names);
+  }
+
+  return names;
 };
 
 /** The sequence a weapon plays on entering `state`, or `undefined` when the state has none (the clip is kept). */
@@ -253,6 +268,14 @@ export const imageSequence = (
 /** Playback speed of a state's sequence: `duration / timeout`, or 1 without a timeout (`shapeImage.cc:1595`). */
 export const imageTimeScale = (durationS: number, timeoutMs: number) =>
   timeoutMs > 0 ? durationS / (timeoutMs / 1000) : 1;
+
+/** The content key of each state's timeout; one table, so a state entry makes no object (T-329). */
+const TIMEOUT_KEYS: Partial<Record<ImageStateName, string>> = {
+  activate: 'activateMs',
+  fire: 'fireMs',
+  reload: 'reloadMs',
+  startFire: 'startFireMs'
+};
 
 /** The state's timeout in the content (`ImageDef`), 0 for the states that wait for the trigger or the ammo. */
 export const imageTimeoutMs = (
@@ -275,25 +298,22 @@ export const imageTimeoutMs = (
     typeof entry === 'object' && entry !== null && 'image' in entry
       ? (entry.image as Record<string, unknown>)
       : undefined;
-  const key = (
-    {
-      activate: 'activateMs',
-      fire: 'fireMs',
-      reload: 'reloadMs',
-      startFire: 'startFireMs'
-    } as Partial<Record<ImageStateName, string>>
-  )[state];
+  const key = TIMEOUT_KEYS[state];
   const value = key === undefined ? undefined : image?.[key];
 
   return typeof value === 'number' ? value : 0;
 };
 
-/** Where a paused look thread sits for a look pitch, 0 to 1 (`Player::updateLookAnimation`, `player.cc:1772`). */
-export const armPosition = (pitch: number) =>
-  Math.min(
-    1,
-    Math.max(0, (pitch - ARM_RANGE.min) / (ARM_RANGE.max - ARM_RANGE.min))
-  );
+/**
+ * Where a paused look thread sits for a look pitch, 0 to 1 (`Player::updateLookAnimation`, `player.cc:1772`). The clamp is
+ * written without `Math.min`/`Math.max` (they box their arguments in a lower tier); `+ 0` turns a clamped -0 into +0 as
+ * `Math.max(0, -0)` does, and NaN stays NaN (T-329).
+ */
+export const armPosition = (pitch: number) => {
+  const position = (pitch - ARM_RANGE.min) / (ARM_RANGE.max - ARM_RANGE.min);
+
+  return (position < 0 ? 0 : position > 1 ? 1 : position) + 0;
+};
 
 /** The thread the arm and the `look` sequences rest at while the other one follows the pitch (`bin:0x71c89c`, 0.5f). */
 const LOOK_REST = 0.5;
@@ -314,6 +334,49 @@ export const lookPositions = (pitch: number, rootAction: boolean) => {
     : { arm: LOOK_REST, look: follow };
 };
 
+/** A thread position the look rule sets. */
+type Positioned = { readonly cell: Float64Array };
+
+/**
+ * {@link lookPositions} written onto the two threads, for a bot that poses every frame: the same rule, no object made
+ * (T-329).
+ */
+export const placeLookThreads = (
+  pitch: number,
+  rootAction: boolean,
+  arm: Positioned,
+  look: Positioned
+) => {
+  pitchCell[0] = pitch;
+  placeLookThreadsFrom(pitchCell, rootAction, arm, look);
+};
+
+/** The pitch cell of {@link placeLookThreads}. */
+const pitchCell = new Float64Array(1);
+
+/**
+ * {@link placeLookThreads} with the pitch in `pitch[0]`: a pitch read from a pooled pose record is an unboxed double, and
+ * passing it to a call that is not inlined boxes it; a typed cell does not (T-329). The same rule.
+ */
+export const placeLookThreadsFrom = (
+  pitch: Float64Array,
+  rootAction: boolean,
+  arm: Positioned,
+  look: Positioned
+) => {
+  const follow = armPosition(pitch[0] ?? 0);
+
+  // One store per branch: `rootAction ? follow : LOOK_REST` merges the computed double with a constant, which the optimised
+  // code boxes before the store (T-329).
+  if (rootAction) {
+    arm.cell[0] = follow;
+    look.cell[0] = LOOK_REST;
+  } else {
+    arm.cell[0] = LOOK_REST;
+    look.cell[0] = follow;
+  }
+};
+
 /**
  * Advances the image thread to the snapshot's state. Only entering a different state (or a different weapon) changes
  * it, and `entered` says to restart the clip; a state with no sequence keeps the previous one, as the original does.
@@ -322,22 +385,50 @@ export const stepImageThread = (
   previous: ImageThread | undefined,
   weapon: null | string,
   state: ImageStateName | null
-) => {
+): { entered: boolean; thread: ImageThread } => {
   if (previous?.weapon === weapon && previous.state === state) {
     return { entered: false, thread: previous };
   }
 
+  const thread = newImageThread();
+
+  return {
+    entered: stepImageThreadInto(previous, weapon, state, thread),
+    thread
+  };
+};
+
+/** An {@link ImageThread} that {@link stepImageThreadInto} rewrites. */
+export type MutableImageThread = {
+  -readonly [K in keyof ImageThread]: ImageThread[K];
+};
+
+/** A blank thread record, for {@link stepImageThreadInto}. */
+export const newImageThread = (): MutableImageThread => ({
+  sequence: undefined,
+  sequenceState: null,
+  state: null,
+  weapon: null
+});
+
+/**
+ * {@link stepImageThread}'s entry into a different state or weapon, written into `target` (never `previous`): the animator
+ * keeps two records and alternates them, so entering a state makes no object (T-329). Returns `entered`.
+ */
+export const stepImageThreadInto = (
+  previous: ImageThread | undefined,
+  weapon: null | string,
+  state: ImageStateName | null,
+  target: MutableImageThread
+) => {
   const sequence = state === null ? undefined : imageSequence(weapon, state);
   const kept = previous?.weapon === weapon ? previous : undefined;
 
-  return {
-    entered: sequence !== undefined,
-    thread: {
-      sequence: sequence ?? kept?.sequence,
-      sequenceState:
-        sequence === undefined ? (kept?.sequenceState ?? null) : state,
-      state,
-      weapon
-    } satisfies ImageThread
-  };
+  target.sequence = sequence ?? kept?.sequence;
+  target.sequenceState =
+    sequence === undefined ? (kept?.sequenceState ?? null) : state;
+  target.state = state;
+  target.weapon = weapon;
+
+  return sequence !== undefined;
 };

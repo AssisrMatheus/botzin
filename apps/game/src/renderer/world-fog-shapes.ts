@@ -62,6 +62,12 @@ export const shadowFogAmount = (
   haze: HazeAt
 ) => haze(cameraZ, originDistance, deltaZ);
 
+/**
+ * {@link shadowFogAmount} with cells: `cells[0]` the camera's Torque height, `cells[1]` the distance, `cells[2]` the origin's
+ * height above the camera; the raw haze comes back in `cells[3]` (`hazeInto` of the fog model, T-340).
+ */
+export type HazeCells = (cells: Float64Array) => void;
+
 /** Marks the object whose origin fogs everything below it: a static's holder, a bot's holder, a projectile's holder. */
 export const markFogOrigin = (object: Object3D) => {
   object.userData.fogOrigin = true;
@@ -94,7 +100,7 @@ export const createFogOriginNode = () => {
     if (root === undefined) {
       node.value.set(0, 0, 0, 0);
     } else {
-      root.getWorldPosition(scratch);
+      scratch.setFromMatrixPosition(root.matrixWorld);
       node.value.set(scratch.x, scratch.y, scratch.z, 1);
     }
   });

@@ -15,7 +15,8 @@
 
 /** A thread that holds a sequence at a position and plays no transition: the arm and `look` threads. */
 export type BlendThread = {
-  position: number;
+  /** The thread's position, 0 to 1 of its sequence, in `cell[0]`: a typed cell, so setting it each frame boxes no number (T-329). */
+  readonly cell: Float64Array;
   sequence: number;
 };
 
@@ -53,15 +54,26 @@ export type TrackSet = {
 /** A track that is missing, for the lookups that cannot fail. */
 const EMPTY = new Float32Array(0);
 
+/** The slots of the cell pair `setBodyStateCells` reads. */
+export const BODY_POSITION = 0;
+export const BODY_PROGRESS = 1;
+
+/**
+ * The clip time and the lerp factor of the sample being taken, in typed cells: passing a freshly computed double to a function
+ * that is not inlined boxes it, once per call and per node (T-329).
+ */
+const timeCell = new Float64Array(1);
+const kCell = new Float64Array(1);
+
 /** Writes the key of `values` at `at` between keys `lo` and `lo + 1` into `out`, a rotation (nlerp) when `width` is 4. */
 const sampleInto = (
   times: Float32Array,
   values: Float32Array,
   width: 3 | 4,
-  time: number,
   out: Float32Array,
   outAt: number
 ) => {
+  const time = timeCell[0] ?? 0;
   const last = times.length - 1;
   let lo = 0;
 
@@ -86,6 +98,8 @@ const sampleInto = (
   const t0 = times[lo] ?? 0;
   const t1 = times[hi] ?? 0;
   const k = hi === lo || t1 === t0 ? 0 : (time - t0) / (t1 - t0);
+
+  kCell[0] = k;
   const a = lo * width;
   const b = hi * width;
 
@@ -99,7 +113,7 @@ const sampleInto = (
     return;
   }
 
-  nlerp(values, a, values, b, k, out, outAt);
+  nlerpCell(values, a, values, b, out, outAt);
 };
 
 /**
@@ -115,6 +129,20 @@ export const nlerp = (
   out: Float32Array,
   outAt: number
 ) => {
+  kCell[0] = k;
+  nlerpCell(q1, at1, q2, at2, out, outAt);
+};
+
+/** {@link nlerp} with the factor read from `kCell`. */
+const nlerpCell = (
+  q1: Float32Array,
+  at1: number,
+  q2: Float32Array,
+  at2: number,
+  out: Float32Array,
+  outAt: number
+) => {
+  const k = kCell[0] ?? 0;
   const x1 = q1[at1] ?? 0;
   const y1 = q1[at1 + 1] ?? 0;
   const z1 = q1[at1 + 2] ?? 0;
@@ -146,8 +174,25 @@ export const nlerp = (
 };
 
 /** The clip time of a thread: its position over the sequence, 0 to 1, times the duration. */
-const clipTime = (sequence: SequenceData, position: number) =>
-  Math.min(1, Math.max(0, position)) * sequence.duration;
+const setClipTime = (
+  sequence: SequenceData,
+  thread: { readonly position: number }
+) => {
+  // The thread is passed, not its position: a double read from a field and passed to a call that is not inlined is boxed
+  // (T-329, the action-change path runs cold).
+  const { position } = thread;
+
+  timeCell[0] =
+    (position < 0 ? 0 : position > 1 ? 1 : position) * sequence.duration;
+};
+
+/** {@link setClipTime} for a blend thread, whose position is in its cell. */
+const setThreadClipTime = (sequence: SequenceData, thread: BlendThread) => {
+  const position = thread.cell[0] ?? 0;
+
+  timeCell[0] =
+    (position < 0 ? 0 : position > 1 ? 1 : position) * sequence.duration;
+};
 
 /** Creates the composer of one shape instance. */
 export const createComposer = (rig: RigData) => {
@@ -181,8 +226,9 @@ export const createComposer = (rig: RigData) => {
 
   /** Marks the nodes `tracks` animates in `mask`. */
   const mark = (mask: Uint8Array, tracks: TrackSet) => {
-    for (const node of tracks.nodes) {
-      mask[node] = 1;
+    // eslint-disable-next-line @typescript-eslint/prefer-for-of -- `for...of` over a typed array makes an iterator object (T-329)
+    for (let at = 0; at < tracks.nodes.length; at += 1) {
+      mask[tracks.nodes[at] ?? 0] = 1;
     }
   };
 
@@ -197,14 +243,13 @@ export const createComposer = (rig: RigData) => {
       return;
     }
 
-    const time = clipTime(sequence, body.position);
+    setClipTime(sequence, body);
 
     for (let i = 0; i < sequence.rotations.nodes.length; i++) {
       sampleInto(
         sequence.rotations.times[i] ?? EMPTY,
         sequence.rotations.values[i] ?? EMPTY,
         4,
-        time,
         currentRotation,
         (sequence.rotations.nodes[i] ?? 0) * 4
       );
@@ -215,7 +260,6 @@ export const createComposer = (rig: RigData) => {
         sequence.translations.times[i] ?? EMPTY,
         sequence.translations.values[i] ?? EMPTY,
         3,
-        time,
         currentTranslation,
         (sequence.translations.nodes[i] ?? 0) * 3
       );
@@ -227,12 +271,12 @@ export const createComposer = (rig: RigData) => {
 
     for (let node = 0; node < count; node++) {
       if (transitionRotation[node] === 1) {
-        nlerp(
+        kCell[0] = body.progress;
+        nlerpCell(
           referenceRotation,
           node * 4,
           currentRotation,
           node * 4,
-          body.progress,
           currentRotation,
           node * 4
         );
@@ -258,7 +302,7 @@ export const createComposer = (rig: RigData) => {
       return;
     }
 
-    const time = clipTime(sequence, thread.position);
+    setThreadClipTime(sequence, thread);
     const { rotations, translations } = sequence;
     // A node animated in both channel sets takes its rotation and translation delta together: `mat` holds both, and the node
     // is multiplied once. The two lists are walked in ascending node order.
@@ -282,7 +326,6 @@ export const createComposer = (rig: RigData) => {
           translations.times[t] ?? EMPTY,
           translations.values[t] ?? EMPTY,
           3,
-          time,
           scratch,
           0
         );
@@ -308,7 +351,6 @@ export const createComposer = (rig: RigData) => {
           rotations.times[r] ?? EMPTY,
           rotations.values[r] ?? EMPTY,
           4,
-          time,
           scratch,
           0
         );
@@ -347,9 +389,21 @@ export const createComposer = (rig: RigData) => {
    * thread that plays alone, or the first sequence a bot is seen on.
    */
   const setBody = (sequence: number, position: number) => {
+    positionCell[0] = position;
+    setBodyAt(sequence, positionCell, 0);
+  };
+
+  /** The position cell of {@link setBody} and {@link transitionBody}. */
+  const positionCell = new Float64Array(1);
+
+  /**
+   * {@link setBody} with the position in `cells[at]`: a position read from a pooled entity record is an unboxed double, and
+   * passing it to a call that is not inlined boxes it (T-329).
+   */
+  const setBodyAt = (sequence: number, cells: Float64Array, at: number) => {
     clearTransition();
     body.sequence = sequence;
-    body.position = position;
+    body.position = cells[at] ?? 0;
   };
 
   /**
@@ -362,12 +416,27 @@ export const createComposer = (rig: RigData) => {
     progress: number,
     running: boolean
   ) => {
-    body.position = position;
+    stateCells[BODY_POSITION] = position;
+    stateCells[BODY_PROGRESS] = progress;
+    setBodyStateCells(stateCells, running);
+  };
+
+  /** The position and progress of {@link setBodyState}, passed on as a cell pair. */
+  const stateCells = new Float64Array(2);
+
+  /**
+   * {@link setBodyState} with the position and the progress in `cells[BODY_POSITION]` and `cells[BODY_PROGRESS]`: the caller
+   * computes them into a typed array, so no freshly computed number is passed boxed each frame (T-329).
+   */
+  const setBodyStateCells = (cells: Float64Array, running: boolean) => {
+    body.position = cells[BODY_POSITION] ?? 0;
 
     if (!running) {
       clearTransition();
     } else if (body.inTransition) {
-      body.progress = Math.min(1, Math.max(0, progress));
+      const progress = cells[BODY_PROGRESS] ?? 0;
+
+      body.progress = (progress < 0 ? 0 : progress > 1 ? 1 : progress) + 0;
     }
   };
 
@@ -377,6 +446,16 @@ export const createComposer = (rig: RigData) => {
    * new sequences, and the nodes of the sequence just left join those of an earlier transition still running.
    */
   const transitionBody = (sequence: number, position: number) => {
+    positionCell[0] = position;
+    transitionBodyAt(sequence, positionCell, 0);
+  };
+
+  /** {@link transitionBody} with the position in `cells[at]` (T-329). */
+  const transitionBodyAt = (
+    sequence: number,
+    cells: Float64Array,
+    at: number
+  ) => {
     evaluateBody();
 
     const left = rig.sequences[body.sequence];
@@ -419,7 +498,7 @@ export const createComposer = (rig: RigData) => {
     }
 
     body.sequence = sequence;
-    body.position = position;
+    body.position = cells[at] ?? 0;
     body.progress = 0;
     body.inTransition = true;
   };
@@ -443,8 +522,14 @@ export const createComposer = (rig: RigData) => {
       }
     }
 
-    for (const thread of blends) {
-      applyBlend(thread);
+    // Indexed, not `for...of`: its iterator is an object per frame (T-329).
+    // eslint-disable-next-line @typescript-eslint/prefer-for-of -- `for...of` makes an iterator object every frame (T-329)
+    for (let index = 0; index < blends.length; index += 1) {
+      const thread = blends[index];
+
+      if (thread !== undefined) {
+        applyBlend(thread);
+      }
     }
   };
 
@@ -454,8 +539,11 @@ export const createComposer = (rig: RigData) => {
     rotation,
     setBlends,
     setBody,
+    setBodyAt,
     setBodyState,
+    setBodyStateCells,
     transitionBody,
+    transitionBodyAt,
     translation
   };
 };

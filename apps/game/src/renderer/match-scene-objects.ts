@@ -4,7 +4,12 @@
 // (`@botzin/movie`: the engine's `Actor::advanceTime` rule); this file places and draws.
 import type { KTX2Loader } from 'three/addons/loaders/KTX2Loader.js';
 
-import { loadMovieWasm, type MoviePose } from '@botzin/movie/movie-wasm';
+import {
+  loadMovieWasm,
+  type MoviePose,
+  type MutableMoviePose,
+  PARTICLE_RECORD_FLOATS
+} from '@botzin/movie/movie-wasm';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { clone } from 'three/addons/utils/SkeletonUtils.js';
 import { materialColor } from 'three/tsl';
@@ -25,10 +30,12 @@ import {
   Vector3
 } from 'three/webgpu';
 
+import type { ClipSampler } from './clip-sampler.ts';
 import type { FlareDesc, SunDesc } from './map-environment.ts';
 import type { MissionWall } from './mission-area-wall.ts';
 import type { SceneLighting } from './scene-lighting.ts';
 
+import { createClipSampler } from './clip-sampler.ts';
 import { fetchDevBytes, fetchDevText } from './dev-assets.ts';
 import { loadPackTexture } from './ktx-textures.ts';
 import {
@@ -77,6 +84,55 @@ export type MoviePlayer = {
    */
   readonly emitterMs?: readonly number[];
   readonly pose: (elapsedMs: number) => Error | MoviePose;
+  /** {@link MoviePlayer.poseInto} with the time in `cell[0]` ms, a typed cell: no freshly computed number is passed boxed. */
+  readonly poseFrom?: (
+    cell: Float64Array,
+    target: MutableMoviePose
+  ) => Error | true;
+  /**
+   * The same pose written into `target`, which the scene makes once: the frame then allocates nothing (`pose` makes a
+   * record, an array and an object per call, T-329). A player without it is read through `pose`.
+   */
+  readonly poseInto?: (
+    elapsedMs: number,
+    target: MutableMoviePose
+  ) => Error | true;
+};
+
+/** A pose target for {@link MoviePlayer.poseInto}: three position numbers and nine rotation numbers. */
+const poseTarget = (): MutableMoviePose => ({
+  position: [0, 0, 0],
+  rotation: [1, 0, 0, 0, 1, 0, 0, 0, 1]
+});
+
+/** A player's pose at a time: into `target` when the player can, else the player's own object. */
+const poseOf = (
+  player: MoviePlayer,
+  elapsedMs: number,
+  target: MutableMoviePose
+): Error | MoviePose => {
+  if (player.poseInto === undefined) {
+    return player.pose(elapsedMs);
+  }
+
+  const result = player.poseInto(elapsedMs, target);
+
+  return result === true ? target : result;
+};
+
+/** {@link poseOf} with the time in `cell[0]` ms. */
+const poseOfCell = (
+  player: MoviePlayer,
+  cell: Float64Array,
+  target: MutableMoviePose
+): Error | MoviePose => {
+  if (player.poseFrom === undefined) {
+    return poseOf(player, cell[0] ?? 0, target);
+  }
+
+  const result = player.poseFrom(cell, target);
+
+  return result === true ? target : result;
 };
 
 /** The effects of the scene objects: the sun flare and the blimp's smoke trail (each is left out when its assets are not loaded). */
@@ -94,7 +150,13 @@ export type SceneEffects = {
   };
   readonly smoke?: {
     readonly map: Texture;
-    readonly rule: ParticleRule;
+    readonly rule: ParticleRule & {
+      /**
+       * The live records written to the start of `target` and how many are live (the Rust rule's `recordsInto`, T-329); a rule
+       * without it is read through `records()`.
+       */
+      readonly recordsInto?: (target: Float32Array) => number;
+    };
   };
 };
 
@@ -189,6 +251,9 @@ class SceneObjectsError extends Error {
   readonly name = 'SceneObjectsError';
 }
 
+/** What a scene without a movie reports when asked for the blimp's pose, made once so the report allocates nothing. */
+const NO_MOVIE = new SceneObjectsError('the scene has no movie');
+
 /** What a model's nodes are: the visual meshes stay, every other role (collision, detail markers) is hidden. */
 const hideNonVisual = (model: Object3D) => {
   model.traverse((node) => {
@@ -279,7 +344,36 @@ export const createMatchSceneObjects = (
     ambientActor(blimp);
   }
 
-  const mixers: AnimationMixer[] = [];
+  /**
+   * The clip mixers and each clip's length. `setTime(elapsed)` with a time past the clip's end makes three.js wrap the time
+   * and dispatch a `loop` event object every frame (`AnimationAction.js:829`); a time already inside the clip does not, and
+   * the pose is the same, so the frame sets the time modulo the length (T-329).
+   */
+  const mixers: { readonly mixer: AnimationMixer; readonly period: number }[] =
+    [];
+  /** The clips `clip-sampler.ts` plays (linear position, quaternion and scale tracks): no mixer, no allocation. */
+  const samplers: ClipSampler[] = [];
+  /** The clock the samplers read, a typed cell so no number is boxed per call. */
+  const clockCell = new Float64Array(1);
+  /** The movie time in ms, for the trail driver (`advanceToCell`). */
+  const clockMsCell = new Float64Array(1);
+  /** Plays `clip` on `model`: by a sampler when the clip allows it, else by a mixer that `update` sets the time of. */
+  const playClip = (model: Object3D, clip: AnimationClip) => {
+    const sampler = createClipSampler(model, clip);
+
+    if (sampler !== undefined) {
+      samplers.push(sampler);
+
+      return;
+    }
+
+    const mixer = new AnimationMixer(model);
+
+    mixer.clipAction(clip).play();
+    mixers.push({ mixer, period: clip.duration });
+  };
+  /** The blimp's pose, written by every read of the player (`poseInto`) and read before the next one. */
+  const blimpPose = poseTarget();
   // The ambient actors (`world_3`'s whales): each is moved by its own movie and plays the thread its script key starts
   // (`playThread(0, "ambient")` at tick 0 of `whale1.mv`, `Actor::advanceTime` runs the key, `bin:0x473790`).
   const actors = (assets.actors ?? []).flatMap((actor, index) => {
@@ -310,14 +404,11 @@ export const createMatchSceneObjects = (
       );
 
       if (clip !== undefined) {
-        const mixer = new AnimationMixer(model);
-
-        mixer.clipAction(clip).play();
-        mixers.push(mixer);
+        playClip(model, clip);
       }
     }
 
-    return [{ holder, movie: actor.movie }];
+    return [{ holder, movie: actor.movie, pose: poseTarget() }];
   });
   const { outdoor } = assets;
   const shapes =
@@ -354,10 +445,7 @@ export const createMatchSceneObjects = (
           );
 
           if (clip !== undefined) {
-            const mixer = new AnimationMixer(model);
-
-            mixer.clipAction(clip).play();
-            mixers.push(mixer);
+            playClip(model, clip);
           }
 
           return holder;
@@ -383,8 +471,9 @@ export const createMatchSceneObjects = (
             nodes: engineNodes,
             /** The actor's pose at a movie time (`assets.movie`, the Rust rule). */
             pose: (ms) =>
-              assets.movie?.pose(ms) ??
-              new SceneObjectsError('the scene has no movie'),
+              assets.movie === undefined
+                ? NO_MOVIE
+                : poseOf(assets.movie, ms, blimpPose),
             rule: assets.effects.smoke.rule
           }),
           mesh: createSmokeMesh({
@@ -415,6 +504,22 @@ export const createMatchSceneObjects = (
   }
 
   const scratch = new Matrix4();
+  /** The smoke records of the frame, and the views of its live prefix by count. */
+  const smokeScratch = new Float32Array(
+    DIRIGIBLE_PARTICLES.cap * PARTICLE_RECORD_FLOATS
+  );
+  const smokeViews: Float32Array[] = [];
+  /** The view of the first `count` records of {@link smokeScratch}, made the first time that count is seen. */
+  const smokeView = (count: number) => {
+    let found = smokeViews[count];
+
+    if (found === undefined) {
+      found = smokeScratch.subarray(0, count * PARTICLE_RECORD_FLOATS);
+      smokeViews[count] = found;
+    }
+
+    return found;
+  };
   /** Sets an actor's transform; a changed one dirties its ambient ray (`SceneObject::setTransform`, stock `sceneObject.cc:577`). */
   const moveAmbient = (holder: Group, matrix: Matrix4) => {
     if (!holder.matrix.equals(matrix)) {
@@ -440,20 +545,37 @@ export const createMatchSceneObjects = (
     if (view !== undefined) {
       const eye = view.eye ?? view.camera.position;
 
-      wall?.update(eye.x, eye.z);
+      wall?.updateFrom(eye);
     }
     origin ??= clockSeconds;
 
-    const elapsed = held ?? clockSeconds - origin;
-    const pose = assets.movie?.pose(elapsed * 1000);
+    // The frame's time in seconds and in ms, computed into typed cells and passed on as cells: no number is boxed (T-329).
+    // One store per branch: `held ?? clockSeconds - origin` merges a value that may be `undefined` with a computed double,
+    // which the optimised code boxes before the store (12 B per frame while the clock runs).
+    if (held === undefined) {
+      clockCell[0] = clockSeconds - origin;
+    } else {
+      clockCell[0] = held;
+    }
+    clockMsCell[0] = clockCell[0] * 1000;
+
+    const pose =
+      assets.movie === undefined
+        ? undefined
+        : poseOfCell(assets.movie, clockMsCell, blimpPose);
 
     if (pose instanceof Error) {
       failure = pose;
     } else if (pose !== undefined) {
       moveAmbient(blimp, movieMatrix(pose, scratch));
     }
-    for (const actor of actors) {
-      const actorPose = actor.movie.pose(elapsed * 1000);
+    // eslint-disable-next-line @typescript-eslint/prefer-for-of -- `for...of` makes an iterator object every frame (T-329)
+    for (let index = 0; index < actors.length; index += 1) {
+      const actor = actors[index];
+
+      if (actor === undefined) continue;
+
+      const actorPose = poseOfCell(actor.movie, clockMsCell, actor.pose);
 
       if (actorPose instanceof Error) {
         failure = actorPose;
@@ -461,15 +583,43 @@ export const createMatchSceneObjects = (
         moveAmbient(actor.holder, movieMatrix(actorPose, scratch));
       }
     }
-    for (const mixer of mixers) {
-      mixer.setTime(elapsed);
+    // eslint-disable-next-line @typescript-eslint/prefer-for-of -- `for...of` makes an iterator object every frame (T-329)
+    for (let index = 0; index < samplers.length; index += 1) {
+      samplers[index]?.apply(clockCell);
+    }
+    // eslint-disable-next-line @typescript-eslint/prefer-for-of -- `for...of` makes an iterator object every frame (T-329)
+    for (let index = 0; index < mixers.length; index += 1) {
+      const entry = mixers[index];
+
+      if (entry !== undefined) {
+        const elapsed = clockCell[0];
+
+        entry.mixer.setTime(
+          entry.period > 0
+            ? elapsed - Math.floor(elapsed / entry.period) * entry.period
+            : elapsed
+        );
+      }
     }
     if (smoke !== undefined) {
-      smoke.driver.advanceTo(elapsed * 1000);
-      smoke.mesh.upload(smoke.rule.records());
+      smoke.driver.advanceToCell(clockMsCell);
+      const { rule } = smoke;
+
+      if (rule.recordsInto === undefined) {
+        smoke.mesh.upload(rule.records());
+      } else {
+        // The Rust records land in one scratch array; the mesh takes a view of the live prefix, one per count seen (a
+        // trail's count moves within a small range), so a frame makes no array and no view (T-329).
+        const count = Math.min(
+          DIRIGIBLE_PARTICLES.cap,
+          rule.recordsInto(smokeScratch)
+        );
+
+        smoke.mesh.upload(smokeView(count));
+      }
     }
     if (flare !== undefined && view !== undefined) {
-      flare.update(elapsed, view);
+      flare.updateFrom(clockCell, view);
     }
   };
 
@@ -542,7 +692,7 @@ export const createMatchSceneObjects = (
     for (const holder of ambientHolders)
       lighting?.unregisterAmbientActor(holder);
     wall?.dispose();
-    for (const mixer of mixers) {
+    for (const { mixer } of mixers) {
       mixer.stopAllAction();
       mixer.uncacheRoot(mixer.getRoot());
     }
@@ -550,6 +700,9 @@ export const createMatchSceneObjects = (
     smoke?.rule.dispose();
     flare?.dispose();
   };
+
+  // The literal holds fractions so the array is a double array from the start (no Smi to double transition at the first call).
+  const blimpAt: [number, number, number] = [0.5, 0.5, 0.5];
 
   /** The blimp's Torque position now (what the engine sound follows); `undefined` before the first pose. */
   const blimpPosition = (): [number, number, number] | undefined => {
@@ -559,8 +712,13 @@ export const createMatchSceneObjects = (
 
     const { elements } = blimp.matrix;
 
-    // The holder's matrix is in scene axes: Torque `(x, y, z)` is `(x, z, -y)`.
-    return [elements[12], -elements[14], elements[13]];
+    // The holder's matrix is in scene axes: Torque `(x, y, z)` is `(x, z, -y)`. One array, rewritten each call: the engine
+    // loop reads it at once (T-329).
+    blimpAt[0] = elements[12];
+    blimpAt[1] = -elements[14];
+    blimpAt[2] = elements[13];
+
+    return blimpAt;
   };
 
   /** What the effects drew: the sun flare and the trail's particle count, for the debug seam. */
@@ -962,7 +1120,13 @@ export const loadMatchSceneObjects = async (
               {
                 movie: {
                   /** The actor's pose at a movie time. */
-                  pose: (elapsedMs: number) => entry.player.pose(elapsedMs)
+                  pose: (elapsedMs: number) => entry.player.pose(elapsedMs),
+                  /** The actor's pose written into a target. */
+                  poseFrom: (cell: Float64Array, target: MutableMoviePose) =>
+                    entry.player.poseFrom(cell, target),
+                  /** The actor's pose written into a target. */
+                  poseInto: (elapsedMs: number, target: MutableMoviePose) =>
+                    entry.player.poseInto(elapsedMs, target)
                 },
                 shape,
                 threads: entry.threads
@@ -993,7 +1157,13 @@ export const loadMatchSceneObjects = async (
             movie: {
               ...(events === undefined ? {} : { emitterMs: events.emitterMs }),
               /** The Rust movie's pose (`Actor::advanceTime`). */
-              pose: (elapsedMs: number) => movie.pose(elapsedMs)
+              pose: (elapsedMs: number) => movie.pose(elapsedMs),
+              /** The actor's pose from a time cell. */
+              poseFrom: (cell: Float64Array, target: MutableMoviePose) =>
+                movie.poseFrom(cell, target),
+              /** The Rust movie's pose written into a target. */
+              poseInto: (elapsedMs: number, target: MutableMoviePose) =>
+                movie.poseInto(elapsedMs, target)
             }
           }),
       ...(outdoor === undefined ? {} : { outdoor }),

@@ -61,6 +61,17 @@ export const createWebGpuRenderer = async (
   renderer.toneMappingExposure = OUTPUT_SETTINGS.exposure;
   renderer.outputColorSpace = OUTPUT_SETTINGS.colorSpace;
   renderer.setPixelRatio(1);
+
+  // spec: docs/research/hud-allocation.md#cause-1-vector3-threejs-r186-found
+  // WHY: three.js r186 gives the canvas depth texture an image of `{ width: undefined, height: undefined }`
+  // (CanvasTarget.js:92, DepthTexture.js:36); the first render's `getDepthBuffer` reads it through
+  // `TextureSource.getSize` -> `Vector3.set(undefined, undefined, 1)` (TextureSource.js:97,
+  // WebGPUTextureUtils.js:582), which makes every Vector3 `x`/`y` field Tagged and boxes each double stored later.
+  // The values are only compared with `===` against the drawing-buffer size, so -1 (never a size) changes no frame.
+  const depthImage = renderer.getCanvasTarget().depthTexture.image;
+  depthImage.width = -1;
+  depthImage.height = -1;
+
   await renderer.init();
 
   // Not `constructor.name`: production builds minify class names.

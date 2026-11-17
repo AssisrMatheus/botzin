@@ -105,10 +105,17 @@ export const SECOND_LAYER_DEGREES = 30;
 export const baseDrift = (
   seconds: number,
   out: [number, number] = [0, 0]
+): [number, number] => baseDriftOf({ seconds }, out);
+
+/** {@link baseDrift} at `time.seconds`, read from an object so no double is passed (T-340). */
+export const baseDriftOf = (
+  time: { readonly seconds: number },
+  out: [number, number]
 ): [number, number] => {
-  out[0] = seconds * BASE_DRIFT_RATE;
+  out[0] = time.seconds * BASE_DRIFT_RATE;
   out[1] =
-    Math.cos((seconds * BASE_DRIFT_PHASE_RATE) % TWO_PI) * BASE_DRIFT_SCALAR;
+    Math.cos((time.seconds * BASE_DRIFT_PHASE_RATE) % TWO_PI) *
+    BASE_DRIFT_SCALAR;
 
   return out;
 };
@@ -122,11 +129,19 @@ export const flowDrift = (
   flowAngleDegrees: number,
   seconds: number,
   out: [number, number] = [0, 0]
-): [number, number] => {
-  const radians = (flowAngleDegrees * Math.PI) / 180;
+): [number, number] =>
+  flowDriftOf({ angle: flowAngleDegrees, rate: flowRate }, { seconds }, out);
 
-  out[0] = flowRate * seconds * Math.cos(radians);
-  out[1] = flowRate * seconds * Math.sin(radians);
+/** {@link flowDrift} for a flow `{ rate, angle }` and `time.seconds`, read from objects so no double is passed (T-340). */
+export const flowDriftOf = (
+  flow: { readonly angle: number; readonly rate: number },
+  time: { readonly seconds: number },
+  out: [number, number]
+): [number, number] => {
+  const radians = (flow.angle * Math.PI) / 180;
+
+  out[0] = flow.rate * time.seconds * Math.cos(radians);
+  out[1] = flow.rate * time.seconds * Math.sin(radians);
 
   return out;
 };
@@ -194,8 +209,11 @@ export const frameFilter = (
 ): SubmergedFilter => {
   let filter: SubmergedFilter = 'none';
 
-  for (const block of blocks) {
-    if (block.isEyeSubmerged()) filter = block.filter;
+  // eslint-disable-next-line @typescript-eslint/prefer-for-of -- a `for of` makes an iterator per call on the frame path (T-330)
+  for (let index = 0; index < blocks.length; index += 1) {
+    const block = blocks[index];
+
+    if (block?.isEyeSubmerged() === true) filter = block.filter;
   }
 
   return filter;

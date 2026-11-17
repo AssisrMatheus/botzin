@@ -63,10 +63,14 @@ const drawLabel = (text: string, dpr: number) => {
 
 /** Creates the label layer for one scene. */
 export const createWorldLabels = () => {
-  const labels = new Map<
-    string,
-    { drawn: ReturnType<typeof drawLabel>; sprite: Sprite; text: string }
-  >();
+  type Label = {
+    drawn: ReturnType<typeof drawLabel>;
+    sprite: Sprite;
+    text: string;
+  };
+  const labels = new Map<string, Label>();
+  // The same labels in insertion order, for the per-frame loop: a Map iterator would be allocated every pass.
+  const labelList: Label[] = [];
   let dpr = 1;
   let visible = true;
 
@@ -88,7 +92,10 @@ export const createWorldLabels = () => {
     sprite.renderOrder = 1000;
     sprite.visible = visible;
     anchor.add(sprite);
-    labels.set(id, { drawn, sprite, text });
+    const label: Label = { drawn, sprite, text };
+
+    labels.set(id, label);
+    labelList.push(label);
   };
 
   /** Removes a label and frees its texture. */
@@ -103,6 +110,7 @@ export const createWorldLabels = () => {
     label.sprite.material.dispose();
     label.drawn.texture.dispose();
     labels.delete(id);
+    labelList.splice(labelList.indexOf(label), 1);
   };
 
   /** Redraws every label's text for a new pixel ratio. */
@@ -142,7 +150,16 @@ export const createWorldLabels = () => {
 
     const perPixel = 2 / (deviceHeight * camera.projectionMatrix.elements[5]);
 
-    for (const { drawn, sprite } of labels.values()) {
+    // eslint-disable-next-line @typescript-eslint/prefer-for-of -- an indexed loop: `for...of` allocates an iterator and a result object per step in V8's baseline optimising tier (`work/t-327/bench`).
+    for (let index = 0; index < labelList.length; index += 1) {
+      const label = labelList[index];
+
+      if (label === undefined) {
+        continue;
+      }
+
+      const { drawn, sprite } = label;
+
       sprite.scale.set(drawn.width * perPixel, drawn.height * perPixel, 1);
       // Bottom edge sits `gapPx` above the anchor, centred horizontally.
       sprite.center.set(0.5, -(LOOK.gapPx * dpr) / drawn.height);

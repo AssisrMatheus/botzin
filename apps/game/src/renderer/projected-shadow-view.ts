@@ -1,24 +1,3 @@
-// The original's projected shadows on the GPU (T-216). Stock `Shadow` (`projected-shadow.ts` holds its rules) rasterises the
-// caster into a 64 by 64 bit bitmap seen along the sun, blurs it (`BitRender::bitTo8Bit_3`) and draws it as a texture over
-// the terrain polygons inside the shadow box, `GL_ZERO, GL_ONE_MINUS_SRC_COLOR`, each vertex coloured `1.3 - y / length` (clamped, read from the capture)
-// (`work/t-211/original/snow-pink/calls.txt` 17514740-17514783; `vendor/tge14/$HWNDPARENT/engine/game/shadow.cc`, read,
-// nothing copied). The port keeps the same three steps with no per-frame allocation and no CPU polygons:
-//
-//  1. The caster's meshes (a layer per slot) draw white into a 64 by 64 target from an orthographic camera along the sun
-//     (`renderToBitmap`: the stock rasteriser fills every opaque triangle, double sided, no shading).
-//  2. One pass blurs every slot's target into a shared atlas: corners 17, sides 34, centre 51 of 255 and a set bit worth 63 (the
-//     binary's `bitTable` holds `0x3f`, `bin:0x78c1e0`; the captured bitmap peaks at 63), edge texels 0 (`bitTo8Bit_3`); the
-//     32 texel tier copies unblurred, and the generic tier draws the 32 by 32 disk of `generateGenericShadowBitmap`
-//     (`180 - 180 d^2`).
-//  3. The terrain material multiplies its encoded colour by `1 - tex * (1.3 - y / length) * (1 - fog)` at every fragment inside
-//     a slot's box, on a polygon that faces the light by more than `MIN_Y_DOT` (the `DepthSortList` filter). The factor is
-//     the one `glBlendFunc(GL_ZERO, GL_ONE_MINUS_SRC_COLOR)` gives, computed in the encoded domain the original blends in.
-//
-// Differences, all kept to what the 95% look comparison tolerates: the stock polygons are depth-partitioned so a ray's
-// second light-facing surface is dropped (the heightfield's first one is the only one the port draws on); the bitmap is
-// rendered at the shape's visible detail level, not the stock level 2; it is redrawn on the stock expiry (25 or 100 ms) but
-// from the render clock. Interior receivers (`smShadowMask` also holds `InteriorObjectType`) take the same `receiver` node in
-// the lightmapped interior material (`interior-materials.ts`, T-324). Presentation only (INV-STRUCTURE-005); it never feeds the simulation.
 import {
   cross,
   dFdx,
@@ -57,24 +36,48 @@ import {
   type WebGPURenderer
 } from 'three/webgpu';
 
+import { lookCameraAt } from './camera-look.ts';
+// The original's projected shadows on the GPU (T-216). Stock `Shadow` (`projected-shadow.ts` holds its rules) rasterises the
+// caster into a 64 by 64 bit bitmap seen along the sun, blurs it (`BitRender::bitTo8Bit_3`) and draws it as a texture over
+// the terrain polygons inside the shadow box, `GL_ZERO, GL_ONE_MINUS_SRC_COLOR`, each vertex coloured `1.3 - y / length` (clamped, read from the capture)
+// (`work/t-211/original/snow-pink/calls.txt` 17514740-17514783; `vendor/tge14/$HWNDPARENT/engine/game/shadow.cc`, read,
+// nothing copied). The port keeps the same three steps with no per-frame allocation and no CPU polygons:
+//
+//  1. The caster's meshes (a layer per slot) draw white into a 64 by 64 target from an orthographic camera along the sun
+//     (`renderToBitmap`: the stock rasteriser fills every opaque triangle, double sided, no shading).
+//  2. One pass blurs every slot's target into a shared atlas: corners 17, sides 34, centre 51 of 255 and a set bit worth 63 (the
+//     binary's `bitTable` holds `0x3f`, `bin:0x78c1e0`; the captured bitmap peaks at 63), edge texels 0 (`bitTo8Bit_3`); the
+//     32 texel tier copies unblurred, and the generic tier draws the 32 by 32 disk of `generateGenericShadowBitmap`
+//     (`180 - 180 d^2`).
+//  3. The terrain material multiplies its encoded colour by `1 - tex * (1.3 - y / length) * (1 - fog)` at every fragment inside
+//     a slot's box, on a polygon that faces the light by more than `MIN_Y_DOT` (the `DepthSortList` filter). The factor is
+//     the one `glBlendFunc(GL_ZERO, GL_ONE_MINUS_SRC_COLOR)` gives, computed in the encoded domain the original blends in.
+//
+// Differences, all kept to what the 95% look comparison tolerates: the stock polygons are depth-partitioned so a ray's
+// second light-facing surface is dropped (the heightfield's first one is the only one the port draws on); the bitmap is
+// rendered at the shape's visible detail level, not the stock level 2; it is redrawn on the stock expiry (25 or 100 ms) but
+// from the render clock. Interior receivers (`smShadowMask` also holds `InteriorObjectType`) take the same `receiver` node in
+// the lightmapped interior material (`interior-materials.ts`, T-324). Presentation only (INV-STRUCTURE-005); it never feeds the simulation.
 import {
   BLUR_KERNEL,
   createLightBasis,
   createPrepared,
   GENERIC_SHADOW_DIM,
   GLOBAL_SHADOW_DETAIL,
+  hypot3Cells,
+  HYPOT_CELLS,
   lightBasisInto,
   MIN_FACING,
   type Prepared,
   prepareShadow,
   SHADOW_BIT_LEVEL,
   SHADOW_VALUE_BASE,
-  shadowRadiusOf,
+  shadowRadiusCell,
   type ShapeBounds
 } from './projected-shadow.ts';
 import { revealDetailLevels } from './shape-detail.ts';
 import { DETAIL_VIEWPORT_WIDTH, detailScale } from './static-detail.ts';
-import { type HazeAt, shadowFogAmount } from './world-fog-shapes.ts';
+import { type HazeCells } from './world-fog-shapes.ts';
 
 /** Shadows the receiver and the atlas hold: the match's four bots with room to spare. */
 export const MAX_SHADOWS = 8;
@@ -96,14 +99,20 @@ const TILE_SUPPLIED = 4;
 /** A `vec4` uniform node. */
 type Vec4Uniform = ReturnType<typeof vec4Uniform>;
 
+/** The haze call's cells: the camera's Torque height, the distance, the height difference, then the haze (T-340). */
+const HAZE_CELLS = new Float64Array(4);
+
 /** Makes a `vec4` uniform of zeros. */
 const vec4Uniform = (x = 0, y = 0, z = 0, w = 0) =>
   uniform(new Vector4(x, y, z, w));
 
 /** The options of the system. */
 export type ProjectedShadowOptions = {
-  /** The whole haze, volumes included, 0 to 1 (`FogModel.hazeAt`, `SceneState::getHazeAndFog`). */
-  readonly haze: HazeAt;
+  /**
+   * The whole haze, volumes included, 0 to 1 (`FogModel.hazeInto`, `SceneState::getHazeAndFog`), raw: the projected shadow
+   * takes no 1/64 cut-off (`shadowFogAmount`, `bin:0x4ce51a`).
+   */
+  readonly haze: HazeCells;
   /** The light's travel direction in Torque axes (the sun's `mDirection`); read every frame so the dev sun moves it. */
   readonly lightDirection: () => readonly [number, number, number];
   readonly renderer: WebGPURenderer;
@@ -360,6 +369,17 @@ export const createProjectedShadows = (options: ProjectedShadowOptions) => {
   const eye = new Vector3();
   const clear = new Color();
   const scratchPosition = new Vector3();
+  const prepareInput = {
+    detail: GLOBAL_SHADOW_DETAIL,
+    dist: 0,
+    fogAmount: 0,
+    lightDir: light,
+    pixelsPerUnit: 0,
+    radius: 0,
+    scale: 1,
+    shadowRadius: 0,
+    shapeSmallestVisible: 0
+  };
   let enabled = true;
   let detail = GLOBAL_SHADOW_DETAIL;
   let strength = 1;
@@ -395,7 +415,7 @@ export const createProjectedShadows = (options: ProjectedShadowOptions) => {
     camera.position.copy(lookAt).addScaledVector(eye, -(radius + 0.1));
     up.set(basis.z[0], basis.z[2], -basis.z[1]);
     camera.up.copy(up);
-    camera.lookAt(lookAt);
+    lookCameraAt(camera, lookAt);
     camera.updateMatrixWorld();
 
     renderer.setRenderTarget(slot.target);
@@ -422,7 +442,13 @@ export const createProjectedShadows = (options: ProjectedShadowOptions) => {
     const dx = camera.position.x - scratchPosition.x;
     const dy = camera.position.y - scratchPosition.y;
     const dz = camera.position.z - scratchPosition.z;
-    const dist = Math.hypot(dx, dy, dz);
+    // `hypot3` equals `Math.hypot(dx, dy, dz)` bit for bit (T-328) without its allocation; the original code was `Math.hypot` (T-330).
+    HYPOT_CELLS[0] = dx;
+    HYPOT_CELLS[1] = dy;
+    HYPOT_CELLS[2] = dz;
+    hypot3Cells();
+
+    const dist = HYPOT_CELLS[0];
     const yaw = holder.rotation.y;
     const cos = Math.cos(yaw);
     const sin = Math.sin(yaw);
@@ -435,26 +461,28 @@ export const createProjectedShadows = (options: ProjectedShadowOptions) => {
     slot.centre[1] = -scratchPosition.z + shapeX * sin + shapeY * cos;
     slot.centre[2] = scratchPosition.y + center[2];
 
-    const [lx, ly, lz] = lightDirection();
+    const sun = lightDirection();
 
-    light[0] = lx;
-    light[1] = ly;
-    light[2] = lz;
+    light[0] = sun[0];
+    light[1] = sun[1];
+    light[2] = sun[2];
 
-    const drawn = prepareShadow(
-      {
-        detail,
-        dist,
-        fogAmount: shadowFogAmount(dist, -dy, camera.position.y, haze),
-        lightDir: light,
-        pixelsPerUnit,
-        radius: caster.radius,
-        scale: 1,
-        shadowRadius: shadowRadiusOf(caster.bounds),
-        shapeSmallestVisible: caster.smallestVisibleSize
-      },
-      prepared
-    );
+    // One input object refilled for every slot (`prepareShadow` reads it and keeps nothing).
+    prepareInput.detail = detail;
+    prepareInput.dist = dist;
+    // The camera's Torque height is scene Y; the origin's height above the camera is `-dy` (`shadowFogAmount`).
+    HAZE_CELLS[0] = camera.position.y;
+    HAZE_CELLS[1] = dist;
+    HAZE_CELLS[2] = -dy;
+    haze(HAZE_CELLS);
+    prepareInput.fogAmount = HAZE_CELLS[3] ?? 0;
+    prepareInput.pixelsPerUnit = pixelsPerUnit;
+    prepareInput.radius = caster.radius;
+    shadowRadiusCell(caster.bounds);
+    prepareInput.shadowRadius = HYPOT_CELLS[0];
+    prepareInput.shapeSmallestVisible = caster.smallestVisibleSize;
+
+    const drawn = prepareShadow(prepareInput, prepared);
 
     if (!drawn) {
       return false;
@@ -464,25 +492,28 @@ export const createProjectedShadows = (options: ProjectedShadowOptions) => {
 
     const { axisX, axisZ, light: lightUniform, posR } = uniforms;
 
-    posR.value.set(
-      slot.centre[0],
-      slot.centre[1],
-      slot.centre[2],
-      prepared.radius
-    );
-    axisX.value.set(basis.x[0], basis.x[1], basis.x[2], 0);
-    axisZ.value.set(
-      basis.z[0],
-      basis.z[1],
-      basis.z[2],
-      1 / Math.max(prepared.length, 1)
-    );
-    lightUniform.value.set(
-      basis.y[0],
-      basis.y[1],
-      basis.y[2],
-      (1 - prepared.fog) * strength
-    );
+    // WHY: field stores, not `set(a, b, c, d)`: a call that is not inlined boxes each double argument (T-330).
+    const posValue = posR.value;
+    const axisXValue = axisX.value;
+    const axisZValue = axisZ.value;
+    const lightValue = lightUniform.value;
+
+    posValue.x = slot.centre[0];
+    posValue.y = slot.centre[1];
+    posValue.z = slot.centre[2];
+    posValue.w = prepared.radius;
+    axisXValue.x = basis.x[0];
+    axisXValue.y = basis.x[1];
+    axisXValue.z = basis.x[2];
+    axisXValue.w = 0;
+    axisZValue.x = basis.z[0];
+    axisZValue.y = basis.z[1];
+    axisZValue.z = basis.z[2];
+    axisZValue.w = 1 / Math.max(prepared.length, 1);
+    lightValue.x = basis.y[0];
+    lightValue.y = basis.y[1];
+    lightValue.z = basis.y[2];
+    lightValue.w = (1 - prepared.fog) * strength;
 
     // `Shadow::prepare` step 3: a bitmap is drawn again when it expired or its properties changed.
     const supplies = suppliedActive && slot === slots[0];
@@ -558,8 +589,11 @@ export const createProjectedShadows = (options: ProjectedShadowOptions) => {
     renderer.getClearColor(clear);
     const previousAlpha = renderer.getClearAlpha();
 
-    for (const slot of slots) {
-      if (!slot.active) {
+    // eslint-disable-next-line @typescript-eslint/prefer-for-of -- a `for of` makes an iterator per call on the frame path (T-330)
+    for (let index = 0; index < slots.length; index += 1) {
+      const slot = slots[index];
+
+      if (!slot?.active) {
         continue;
       }
 

@@ -63,17 +63,79 @@ export const bodyThreadPosition = (
   durationSeconds: number,
   alpha: number
 ) => {
+  bodyThreadPositionInto(
+    resultCell,
+    0,
+    cyclic,
+    position,
+    timeScale,
+    durationSeconds,
+    alpha
+  );
+
+  return resultCell[0] ?? 0;
+};
+
+/** The cell of the returning forms below. */
+const resultCell = new Float64Array(1);
+
+/**
+ * {@link bodyThreadPosition} written to `out[at]`: a function that returns a freshly computed double boxes it when it is not
+ * inlined, and a bot asks for this every frame (T-329). The same expression ({@link bodyThreadPositionFrom}).
+ */
+export const bodyThreadPositionInto = (
+  out: Float64Array,
+  at: number,
+  cyclic: boolean,
+  position: number,
+  timeScale: number,
+  durationSeconds: number,
+  alpha: number
+) => {
+  threadInput[THREAD_POSITION] = position;
+  threadInput[THREAD_TIME_SCALE] = timeScale;
+  threadInput[THREAD_DURATION] = durationSeconds;
+  threadInput[THREAD_ALPHA] = alpha;
+  bodyThreadPositionFrom(out, at, cyclic, threadInput);
+};
+
+/** The transition's blend (`bodyBlend`) in the input cells of {@link bodyTransitionProgressFrom}. */
+export const THREAD_BLEND = 4;
+
+/** The slots of the input cells {@link bodyThreadPositionFrom} reads. */
+export const THREAD_POSITION = 0;
+export const THREAD_TIME_SCALE = 1;
+export const THREAD_DURATION = 2;
+export const THREAD_ALPHA = 3;
+
+/** The input cells of {@link bodyThreadPositionInto} and {@link bodyTransitionProgressInto} (`THREAD_*` slots). */
+const threadInput = new Float64Array(5);
+
+/**
+ * {@link bodyThreadPosition} with its numbers read from `input` (`THREAD_*` slots) and written to `out[at]`. A double read
+ * from an object field and passed to a function that is not inlined is boxed at the call; one stored into a typed array is
+ * not, so the frame path copies its inputs into cells and passes none (T-329). The same expression.
+ */
+export const bodyThreadPositionFrom = (
+  out: Float64Array,
+  at: number,
+  cyclic: boolean,
+  input: Float64Array
+) => {
+  const position = input[THREAD_POSITION] ?? 0;
+  const timeScale = input[THREAD_TIME_SCALE] ?? 0;
+  const durationSeconds = input[THREAD_DURATION] ?? 0;
+  const alpha = input[THREAD_ALPHA] ?? 0;
   const ahead =
     durationSeconds > 0
       ? (alpha * TICK_SECONDS * timeScale) / durationSeconds
       : 0;
   const next = position + ahead;
 
-  if (cyclic) {
-    return next - Math.floor(next);
-  }
-
-  return Math.min(1, Math.max(0, next));
+  // The clamp without `Math.min`/`Math.max`, which box their arguments in a lower tier; `+ 0` keeps a clamped -0 a +0 as they do.
+  out[at] = cyclic
+    ? next - Math.floor(next)
+    : (next < 0 ? 0 : next > 1 ? 1 : next) + 0;
 };
 
 /**
@@ -95,13 +157,52 @@ export const bodyTransitionProgress = (
   blend: number,
   timeScale: number,
   alpha: number
-) =>
-  blend >= 1
-    ? 1
-    : Math.min(
-        1,
-        blend +
+) => {
+  bodyTransitionProgressInto(resultCell, 0, sequence, blend, timeScale, alpha);
+
+  return resultCell[0] ?? 0;
+};
+
+/** {@link bodyTransitionProgress} written to `out[at]` (T-329). The same expression ({@link bodyTransitionProgressFrom}). */
+export const bodyTransitionProgressInto = (
+  out: Float64Array,
+  at: number,
+  sequence: number,
+  blend: number,
+  timeScale: number,
+  alpha: number
+) => {
+  threadInput[THREAD_BLEND] = blend;
+  threadInput[THREAD_TIME_SCALE] = timeScale;
+  threadInput[THREAD_ALPHA] = alpha;
+  bodyTransitionProgressFrom(out, at, sequence, threadInput);
+};
+
+/**
+ * {@link bodyTransitionProgress} with the blend, time scale and alpha read from `input` (`THREAD_BLEND`,
+ * `THREAD_TIME_SCALE`, `THREAD_ALPHA`) and written to `out[at]`: no double crosses the call (T-329). The same expression.
+ */
+export const bodyTransitionProgressFrom = (
+  out: Float64Array,
+  at: number,
+  sequence: number,
+  input: Float64Array
+) => {
+  const blend = input[THREAD_BLEND] ?? 0;
+  const timeScale = input[THREAD_TIME_SCALE] ?? 0;
+  const alpha = input[THREAD_ALPHA] ?? 0;
+
+  out[at] =
+    blend >= 1
+      ? 1
+      : blend +
+            Math.abs(
+              (alpha * TICK_SECONDS * timeScale) / transitionSeconds(sequence)
+            ) >
+          1
+        ? 1
+        : blend +
           Math.abs(
             (alpha * TICK_SECONDS * timeScale) / transitionSeconds(sequence)
-          )
-      );
+          );
+};

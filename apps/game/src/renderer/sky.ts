@@ -50,8 +50,9 @@ import { createCloudLayer } from './sky-clouds.ts';
 import { skyBansParams } from './sky-params.ts';
 import {
   BAN_VERTEX_CAPACITY,
-  skyBanMesh,
-  skyBans,
+  type MutableSkyBans,
+  skyBanMeshInto,
+  skyBansInto,
   skyBox,
   skyFaces,
   type SkyParams
@@ -480,7 +481,20 @@ export const createSky = ({
   group.name = 'sky';
   group.add(box, bans);
 
-  let lastKey = '';
+  // The last ban values the mesh was built for (NaN until the first build); the mesh is rebuilt on a change only.
+  let lastLower = Number.NaN;
+  let lastUpper = Number.NaN;
+  let lastAlphaLower = Number.NaN;
+  let lastAlphaUpper = Number.NaN;
+  const bansScratch: MutableSkyBans = {
+    alphaLower: 0,
+    alphaUpper: 0,
+    depthInFog: 0,
+    drawBans: false,
+    drawBox: false,
+    lower: 0,
+    upper: 0
+  };
   /** Whether the last camera height draws the cloud layers (`alphaBan[1] < 1 || depthInFog < 0`). */
   let drawClouds = false;
 
@@ -489,14 +503,12 @@ export const createSky = ({
    * heights or alphas. The ban buffers are mutated in place: this runs every frame and holds a few hundred floats.
    */
   const setCameraHeight = (torqueZ: number) => {
-    const state = skyBans(params, torqueZ);
-    const key = `${String(state.lower)}|${String(state.upper)}|${String(state.alphaLower)}|${String(state.alphaUpper)}`;
+    const state = skyBansInto(params, torqueZ, bansScratch);
 
     encodedBlend.value = skyBansParams.encodedBlend ? 1 : 0;
     cloudEncoded.value = skyCloudParams.encodedBlend ? 1 : 0;
     box.visible = state.drawBox && layers.box;
     bans.visible = state.drawBans && layers.bans && !noRenderBans;
-    lower.value = state.lower;
     drawClouds = state.drawBans;
 
     // `Sky::render` draws layers `0 .. min(smNumCloudsOn, mNumCloudLayers)` while `smCloudsOn` holds.
@@ -513,19 +525,32 @@ export const createSky = ({
       }
     }
 
-    if (key === lastKey) {
+    if (
+      state.lower === lastLower &&
+      state.upper === lastUpper &&
+      state.alphaLower === lastAlphaLower &&
+      state.alphaUpper === lastAlphaUpper
+    ) {
       return;
     }
 
-    lastKey = key;
+    lastLower = state.lower;
+    // Only when it changed: a double stored into a node's tagged `value` is a new heap number per store (T-340).
+    lower.value = state.lower;
+    lastUpper = state.upper;
+    lastAlphaLower = state.alphaLower;
+    lastAlphaUpper = state.alphaUpper;
 
-    const mesh = skyBanMesh(params, state);
+    const count = skyBanMeshInto(
+      params,
+      state,
+      banPositions.array as Float32Array,
+      banAlphas.array as Float32Array
+    );
 
-    banPositions.array.set(toScene(mesh.positions));
-    banAlphas.array.set(mesh.alphas);
     banPositions.needsUpdate = true;
     banAlphas.needsUpdate = true;
-    banGeometry.setDrawRange(0, mesh.alphas.length);
+    banGeometry.setDrawRange(0, count);
   };
 
   // Above every fog volume until the first frame names the camera.
@@ -543,18 +568,22 @@ export const createSky = ({
     },
     /**
      * Centres the sky on the camera (three.js coordinates, so the Torque height is `y`) and re-fogs for its height. With the
-     * clock `seconds` it also scrolls the cloud layers a layer that draws this frame (`Cloud::render` then `updateCoord`).
+     * clock `clock.seconds` (an object, so no double is boxed for the call, T-340) it also scrolls the cloud layers a layer that draws this frame (`Cloud::render` then `updateCoord`).
      */
     follow: (
       position: { x: number; y: number; z: number },
-      seconds?: number
+      clock?: { readonly seconds: number }
     ) => {
-      group.position.set(position.x, position.y, position.z);
+      // Field stores: `set(x, y, z)` is a call that boxes its doubles when not inlined (T-340).
+      group.position.x = position.x;
+      group.position.y = position.y;
+      group.position.z = position.z;
       setCameraHeight(position.y);
 
-      if (seconds !== undefined && drawClouds && skyCloudParams.enabled) {
-        for (const layer of cloudLayers) {
-          layer.step(seconds * 1000);
+      if (clock !== undefined && drawClouds && skyCloudParams.enabled) {
+        // eslint-disable-next-line @typescript-eslint/prefer-for-of -- a `for of` makes an iterator per call on the frame path (T-330)
+        for (let index = 0; index < cloudLayers.length; index += 1) {
+          cloudLayers[index]?.step(clock);
         }
       }
     },

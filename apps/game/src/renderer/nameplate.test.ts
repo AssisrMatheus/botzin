@@ -7,8 +7,10 @@ import {
   coneThreshold,
   DAMAGE_RECT,
   healthBar,
+  plateAnchorF32,
   plateAnchorPixel,
   plateAnchorScaled,
+  plateBox,
   plateFields,
   plateOpacity,
   plateScale,
@@ -226,4 +228,101 @@ test('T-176 anchor: the projected point is cut to the 800x600 grid of the box, t
   const near = plateAnchorScaled(0.0001, -0.0001, 1366, 768);
 
   expect(near.x).toBeCloseTo(171 + 400 * 1.28, 6);
+});
+
+test('T-341 vertex-stage pixel: the f32 formula lands on the f64 rule except within a few thousandths of a grid cut, by one grid step', () => {
+  // A deterministic spread of cameras, eyes and window sizes; the f64 rule is `Vector3.project` then `plateAnchorScaled`.
+  let seed = 12_345;
+  /** The next number of a fixed linear congruential sequence in [0, 1). */
+  const random = () => {
+    seed = (seed * 1_664_525 + 1_013_904_223) % 4_294_967_296;
+
+    return seed / 4_294_967_296;
+  };
+  const sizes = [
+    [800, 600],
+    [1024, 768],
+    [1366, 768],
+    [1920, 1080],
+    [2732, 1536]
+  ] as const;
+  let total = 0;
+  let different = 0;
+
+  for (const [width, height] of sizes) {
+    for (let cameraIndex = 0; cameraIndex < 12; cameraIndex += 1) {
+      const aspect = width / height;
+      const camera = new PerspectiveCamera(
+        45 + random() * 50,
+        aspect,
+        0.1,
+        1000
+      );
+
+      camera.position.set(
+        (random() - 0.5) * 600,
+        10 + random() * 90,
+        (random() - 0.5) * 600
+      );
+      camera.lookAt(
+        camera.position.x + (random() - 0.5) * 50,
+        camera.position.y - random() * 20,
+        camera.position.z - 20 - random() * 50
+      );
+      camera.updateMatrixWorld();
+
+      for (let index = 0; index < 60; index += 1) {
+        const eye = new Vector3(
+          camera.position.x + (random() - 0.5) * 80,
+          camera.position.y + (random() - 0.5) * 20,
+          camera.position.z - 5 - random() * 200
+        );
+        const raised = eye.clone().add(new Vector3(0, 0.6, 0));
+        const ndc = raised.clone().project(camera);
+
+        if (ndc.z < -1 || ndc.z > 1 || Math.abs(ndc.x) > 1.2) {
+          continue;
+        }
+
+        const reference = plateAnchorScaled(ndc.x, ndc.y, width, height);
+        const gpu = plateAnchorF32(
+          camera.matrixWorldInverse.elements,
+          camera.projectionMatrix.elements,
+          [eye.x, eye.y, eye.z],
+          { height, width },
+          { scale: 1, x: 0, y: 0, z: 0 }
+        );
+
+        total += 1;
+
+        // The same cell unless the cut falls the other way: values equal to f32 rounding are not a difference.
+        if (
+          Math.abs(gpu.x - reference.x) > reference.scale / 2 ||
+          Math.abs(gpu.y - reference.y) > reference.scale / 2
+        ) {
+          different += 1;
+          // One grid step at most, and only beside a cut: the f64 position, in grid pixels, within 0.02 of a whole number.
+          expect(Math.abs(gpu.x - reference.x)).toBeLessThanOrEqual(
+            reference.scale + 1e-3
+          );
+          expect(Math.abs(gpu.y - reference.y)).toBeLessThanOrEqual(
+            reference.scale + 1e-3
+          );
+
+          const box = plateBox(width, height);
+          const gridX = (((ndc.x + 1) / 2) * width - box.left) / box.scale;
+          const gridY = (((1 - ndc.y) / 2) * height - box.top) / box.scale;
+          /** Whether `value` lies within 0.02 of a whole number. */
+          const nearCut = (value: number) =>
+            Math.abs(value - Math.round(value)) < 0.02;
+
+          expect(nearCut(gridX) || nearCut(gridY)).toBe(true);
+        }
+      }
+    }
+  }
+
+  expect(total).toBeGreaterThan(1500);
+  // `different / total` is the share of positions a boundary decides: well under 1 percent of them.
+  expect(different / total).toBeLessThan(0.01);
 });

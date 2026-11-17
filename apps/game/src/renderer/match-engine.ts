@@ -35,6 +35,7 @@ import {
 
 import type { InputSource, TickReport } from '../match/match-driver.ts';
 import type { GameBus } from '../shell/game-bus.ts';
+import type { ClipSampler } from './clip-sampler.ts';
 import type { createToneGrade } from './features/tone-grade.ts';
 
 import { createMatchAudio } from '../audio/match-audio.ts';
@@ -61,10 +62,16 @@ import {
   createModeReadout,
   orbitPose,
   type RayCast,
+  SAMPLE_EYE_ELEVATION,
+  SAMPLE_HEAD_YAW,
+  SAMPLE_ORBIT_ELEVATION,
+  SAMPLE_ORBIT_YAW,
+  SAMPLE_POS,
   thirdPersonPose,
   type Vec3
 } from '../match/camera-rig.ts';
 import { createControls } from '../match/controls.ts';
+import { createTimeBlock } from '../match/fixed-loop.ts';
 import { createHudWiring } from '../match/hud-wiring.ts';
 import { createInputSource } from '../match/input-source.ts';
 import {
@@ -74,7 +81,7 @@ import {
   toScene
 } from '../match/interpolation.ts';
 import { createMatchDriver } from '../match/match-driver.ts';
-import { toMatchHud } from '../match/match-hud.ts';
+import { createMatchHudFeed } from '../match/match-hud-feed.ts';
 import { clientIdsOf, hotSeatSetup } from '../match/match-setup.ts';
 import { createNetDriver } from '../match/net-driver.ts';
 import { createNetLink } from '../match/net-link.ts';
@@ -92,7 +99,8 @@ import {
 } from '../match/sim-wasm.ts';
 import { planTransport } from '../net/select-transport.ts';
 import { chat } from '../shell/hud/chat-store.ts';
-import { createBotAnimator } from './bot-animator.ts';
+import { createBotAnimator, SYNC_ALPHA, SYNC_PITCH } from './bot-animator.ts';
+import { lookCameraAt } from './camera-look.ts';
 import { cameraParams } from './camera-params.ts';
 import { createDecals } from './decals.ts';
 import {
@@ -518,7 +526,7 @@ export const createMatchEngine = async ({
   const scene = new Scene();
   // The original's projected shadows (T-216): the stock `Shadow` class, drawn over the terrain by the lightmap material.
   const projectedShadows = createProjectedShadows({
-    haze: fogModel.hazeAt,
+    haze: fogModel.hazeInto,
     /** The sun's travel direction in Torque axes: the stock shadow light. */
     lightDirection: () => lighting.sunDirection,
     renderer,
@@ -886,10 +894,15 @@ export const createMatchEngine = async ({
   type EntityObject = {
     animator?: ReturnType<typeof createBotAnimator>;
     holder: Group;
+    /** A field item's `ambient` thread through the clip sampler (T-330) and its clock in seconds (cell 0), set with the model. */
+    itemSampler?: ClipSampler;
+    itemTime?: Float64Array;
     /** A field item's `ambient` thread (T-145), set once its shape has loaded. */
     mixer?: AnimationMixer;
     /** A bot's plate id and the input its fields are written into each frame (T-158: no object per bot per frame). */
     plate?: { readonly id: string; readonly input: Mutable<PlateInput> };
+    /** The `place` pass that last saw this entity (an integer epoch; `Set.clear` allocates a new table, T-330). */
+    seen?: number;
     /** A bot's projected shadow slot (T-216), released with the entity. */
     shadow?: NonNullable<ReturnType<ProjectedShadows['acquire']>>;
     /** A projectile's shape from the effects (T-150), released with the entity. */
@@ -960,6 +973,8 @@ export const createMatchEngine = async ({
   let appliedHorizontal = MATCH_HORIZONTAL_FOV;
   const eyeTorque: Vec3 = [0, 0, 0];
   const eyeScene = new Vector3();
+  /** The point the camera looks at, refilled by `placeCamera`. */
+  const lookTarget = new Vector3();
   const centerTorque: Vec3 = [0, 0, 0];
   // A projectile's flight direction, refilled per projectile per frame (T-158).
   const flight: Vec3 = [0, 0, 0];
@@ -972,10 +987,26 @@ export const createMatchEngine = async ({
     yaw: 0
   };
   let paused = false;
-  let lastMs: number | undefined;
+  // Frame time lives in cells, not captured `let`s: a double in a closure variable is a new heap number per write (T-340).
+  const last = { ms: 0 };
+  let hasLast = false;
   /** The animation clock the water reads, in seconds: set once per frame so two draws in a test see the same water. */
-  let clockSeconds = 0;
-  const alphas: number[] = [];
+  const clock = { seconds: 0 };
+  /** The time block of the driver: the frame's milliseconds in, the tick fraction out (`fixed-loop.ts`). */
+  const timeBlock = createTimeBlock();
+  /** The latest frame alphas as a ring, so a frame pushes no array growth (T-330). */
+  const alphas = new Float64Array(ALPHA_TRAIL);
+  let alphaCount = 0;
+
+  /** The recent frame alphas, oldest first (the debug seam only). */
+  const recentAlphas = () => {
+    const kept = Math.min(alphaCount, ALPHA_TRAIL);
+
+    return Array.from(
+      { length: kept },
+      (_unused, index) => alphas[(alphaCount - kept + index) % ALPHA_TRAIL] ?? 0
+    );
+  };
 
   /** Entities by id, as the debug seam and the camera need them. */
   const holderOf = (id: number): Object3D | undefined =>
@@ -984,7 +1015,10 @@ export const createMatchEngine = async ({
   // The match: a session, its driver and the input source. `restart` builds new ones.
   let session: SimSession | undefined;
   let driver:
-    | Pick<ReturnType<typeof createMatchDriver>, 'advance' | 'latest' | 'stats'>
+    | Pick<
+        ReturnType<typeof createMatchDriver>,
+        'advanceBlock' | 'latest' | 'stats'
+      >
     | undefined;
   let latest: RenderSnapshot | undefined;
   let failure: Error | undefined;
@@ -993,27 +1027,30 @@ export const createMatchEngine = async ({
 
   /** The pull-in ray over the running session's terrain and statics (`botzin_sim_cast_ray`). */
   const rayCast: RayCast = {
-    /** One component of the hit surface's normal. */
-    normal: (from, to, axis) =>
-      (session ?? netSession)?.castRayNormal(
-        from[0],
-        from[1],
-        from[2],
-        to[0],
-        to[1],
-        to[2],
-        axis
-      ) ?? 0,
-    /** The fraction of the segment at the first surface. */
-    t: (from, to) =>
-      (session ?? netSession)?.castRay(
-        from[0],
-        from[1],
-        from[2],
-        to[0],
-        to[1],
-        to[2]
-      ) ?? -1
+    /** The fraction at the first surface and its unit normal, written into `out` (`-1` and zeros for a miss). */
+    into: (from, to, out) => {
+      const active = session ?? netSession;
+
+      if (active === undefined) {
+        out[0] = -1;
+        out[1] = 0;
+        out[2] = 0;
+        out[3] = 0;
+
+        return;
+      }
+
+      active.castRayInto(from, to, out);
+    }
+  };
+
+  /** The result cells of the calls below that read only the fraction: `t`, then the normal. */
+  const rayOut = new Float64Array(4);
+  /** The fraction of `from -> to` at the first terrain or static surface, `-1` for none (events and tests only). */
+  const rayT = (from: Vec3, to: Vec3) => {
+    rayCast.into(from, to, rayOut);
+
+    return rayOut[0] ?? -1;
   };
 
   /** The footprint's ray over the running session's terrain alone (`botzin_sim_cast_terrain_ray`, T-185). */
@@ -1140,6 +1177,8 @@ export const createMatchEngine = async ({
   }
   /** The wind the world emitters last drew with, Torque axes. */
   const emitterWind: [number, number, number] = [0, 0, 0];
+  /** `worldEmitters.render`'s argument, refilled in place each frame (T-330). */
+  const emitterFrame = { camera, wind: emitterWind };
 
   // The trajectory aid (`GuiTrajectoryHud`, T-156): the dots along the turn client's predicted shot, up to the room's ceiling.
   // Optional: the original's `reticle.png` comes from the dev server only (INV-ORIGINALS-002), so a production build or a
@@ -1193,6 +1232,22 @@ export const createMatchEngine = async ({
     snapshot.hud.turnClient !== null &&
     snapshot.hud.turnClient !== localClient;
 
+  /** The snapshot's entity with `id`, found by index so no closure or iterator is made per call (T-330). */
+  const entityById = (snapshot: RenderSnapshot, id: number) => {
+    const { entities: list } = snapshot;
+
+    // eslint-disable-next-line @typescript-eslint/prefer-for-of -- a `for of` makes an iterator per call on the frame path (T-330)
+    for (let index = 0; index < list.length; index += 1) {
+      const candidate = list[index];
+
+      if (candidate?.id === id) {
+        return candidate;
+      }
+    }
+
+    return undefined;
+  };
+
   /**
    * What the rig reads of a snapshot: the followed entity and, for a bot, its aim elevation. A projectile starts the
    * orbit along its own orientation, pitched by `cameraRotOffset` (`bin:0x47a473`); after its removal the camera holds
@@ -1200,10 +1255,7 @@ export const createMatchEngine = async ({
    */
   const rigTarget = (snapshot: RenderSnapshot) => {
     const id = snapshot.camera.follow;
-    const entity =
-      id === null
-        ? undefined
-        : snapshot.entities.find((candidate) => candidate.id === id);
+    const entity = id === null ? undefined : entityById(snapshot, id);
     const projectile = entity?.kind === 'projectile';
 
     if (entity !== undefined && projectile) {
@@ -1307,11 +1359,9 @@ export const createMatchEngine = async ({
     sinceLastReceivedMs: () => netLink?.sinceLastReceivedMs() ?? null,
     /** The session's terrain and static ray cast. */
     terrainT: (from, to) =>
-      rayCast.t(
-        from as [number, number, number],
-        to as [number, number, number]
-      )
+      rayT(from as [number, number, number], to as [number, number, number])
   });
+  const matchHudFeed = createMatchHudFeed({ bus, hudFeed: hudFeeds.onTick });
   const netEvents: {
     botId: null | number;
     event: GameEvent;
@@ -1362,7 +1412,7 @@ export const createMatchEngine = async ({
     lightningTo[0] = x;
     lightningTo[1] = y;
     lightningTo[2] = bottom;
-    const fraction = rayCast.t(lightningFrom, lightningTo);
+    const fraction = rayT(lightningFrom, lightningTo);
     let ground = fraction >= 0 ? top + (bottom - top) * fraction : Number.NaN;
 
     if (
@@ -1435,8 +1485,9 @@ export const createMatchEngine = async ({
   /** Sends a tick's report to the HUD through the bus, and its events to the log and the test seam. */
   const onTick = (report: TickReport) => {
     sound.handleTick(report);
-    for (const strikes of lightnings) {
-      strikes.onTick(report.snapshot.tick);
+    // eslint-disable-next-line @typescript-eslint/prefer-for-of -- a `for of` makes an iterator per call on the frame path (T-330)
+    for (let index = 0; index < lightnings.length; index += 1) {
+      lightnings[index]?.onTick(report.snapshot.tick);
     }
     effects?.onTick(report.snapshot, report.events);
     footprints.onTick(report.snapshot);
@@ -1455,15 +1506,20 @@ export const createMatchEngine = async ({
         aidEnd
       );
     }
-    bus.dispatch({
-      match: {
-        ...toMatchHud(report, bus.getState().match, controls.view().playerList),
-        ...hudFeeds.onTick(report)
-      },
-      type: 'match/update'
-    });
+    // One scratch `MatchHud` per match, copied by the bus only when a drawn value changed (T-331 `match-hud-feed.ts`): the
+    // spread of `toMatchHud` and the feed made two objects per tick.
+    matchHudFeed.tick(report, controls.view().playerList);
 
-    for (const { event, id, tick } of report.events) {
+    // eslint-disable-next-line @typescript-eslint/prefer-for-of -- a `for of` makes an iterator per call on the frame path (T-330)
+    for (let index = 0; index < report.events.length; index += 1) {
+      const entry = report.events[index];
+
+      if (entry === undefined) {
+        continue;
+      }
+
+      const { event, id, tick } = entry;
+
       log.debug('game event', { event: event.kind, id, tick });
       inspector?.log('info', `botzin: tick ${String(tick)} ${event.kind}`);
       netEvents.push({
@@ -1608,7 +1664,12 @@ export const createMatchEngine = async ({
   }
 
   /** Gives a field item its model, now or when the first load ends (a failed load leaves the holder empty). */
-  const dressItem = (object: { holder: Group; mixer?: AnimationMixer }) => {
+  const dressItem = (object: {
+    holder: Group;
+    itemSampler?: ClipSampler;
+    itemTime?: Float64Array;
+    mixer?: AnimationMixer;
+  }) => {
     if (itemShape === undefined) {
       itemShape = loadItemModel(
         '/__dev/itempack_g2.ktx2.glb',
@@ -1633,7 +1694,7 @@ export const createMatchEngine = async ({
     if (
       itemShape === null ||
       itemShape instanceof Promise ||
-      object.mixer !== undefined
+      object.itemTime !== undefined
     ) {
       return;
     }
@@ -1642,6 +1703,8 @@ export const createMatchEngine = async ({
 
     object.holder.add(made.holder);
     object.mixer = made.mixer;
+    object.itemSampler = made.sampler;
+    object.itemTime = new Float64Array(1);
   };
 
   /** Makes the object for an entity the snapshot introduces: a bot model with a label, a projectile ball or an item. */
@@ -1729,15 +1792,18 @@ export const createMatchEngine = async ({
     const pelvis = bot.bones[index];
     const rest = bot.rig?.restTranslation;
 
+    // The animator writes each bone's `matrix` only (T-329: `position` is an accessor over `matrix.elements[12..14]`), so the
+    // translation is read from the elements: the same numbers without an accessor call.
     return (out: [number, number]) => {
-      out[0] =
-        pelvis === undefined || rest === undefined
-          ? 0
-          : pelvis.position.x - (rest[index * 3] ?? 0);
-      out[1] =
-        pelvis === undefined || rest === undefined
-          ? 0
-          : pelvis.position.y - (rest[index * 3 + 1] ?? 0);
+      if (pelvis === undefined || rest === undefined) {
+        out[0] = 0;
+        out[1] = 0;
+
+        return;
+      }
+
+      out[0] = pelvis.matrix.elements[12] - (rest[index * 3] ?? 0);
+      out[1] = pelvis.matrix.elements[13] - (rest[index * 3 + 1] ?? 0);
     };
   };
 
@@ -1777,33 +1843,58 @@ export const createMatchEngine = async ({
     weaponModelFor(entity.mountedWeapon);
 
   /** The ids this frame's snapshot holds, kept between frames so `place` allocates no set. */
-  const present = new Set<number>();
+  let placeEpoch = 0;
+  /** The frame's blend fraction (`1` when interpolation is off), in a cell so no branch merges a double (a tagged phi in Maglev code, T-330). */
+  const blendCell = new Float64Array(1);
+  /** The look pitch and tick fraction `animator.syncFromCells` reads, so no double is passed to the call (T-330). */
+  const syncInputs = new Float64Array(2);
   const poseScratch = createPoseScratch();
+  /** Drops the entity object of an id the latest snapshot no longer holds (`place`'s second pass). */
+  const dropIfGone = (object: EntityObject, id: number) => {
+    if (object.seen !== placeEpoch) {
+      object.shadow?.release();
+      object.shape?.release();
+      releaseHolder(object.holder);
+      labels.remove(`bot-${String(id)}`);
+      plates.remove(`bot-${String(id)}`);
+      entities.delete(id);
+    }
+  };
   /** Moves every entity object to `lerp(prev, curr, alpha)` of the snapshot, and drops the ones that left it. */
   const place = (snapshot: RenderSnapshot) => {
-    present.clear();
+    placeEpoch += 1;
+    blendCell[0] = snapshot.alpha;
+    if (!presentation.interpolate) {
+      blendCell[0] = 1;
+    }
 
-    for (const entity of snapshot.entities) {
-      present.add(entity.id);
+    const list = snapshot.entities;
+
+    // eslint-disable-next-line @typescript-eslint/prefer-for-of -- a `for of` makes an iterator per call on the frame path (T-330)
+    for (let index = 0; index < list.length; index += 1) {
+      const entity = list[index];
+
+      if (entity === undefined) {
+        continue;
+      }
 
       const object = entities.get(entity.id) ?? createEntity(entity);
 
       entities.set(entity.id, object);
+      object.seen = placeEpoch;
 
       presentation.alpha = snapshot.alpha;
 
-      const pose = blendPoseInto(
-        poseScratch,
-        entity.prev,
-        entity.curr,
-        presentation.interpolate ? snapshot.alpha : 1
-      );
+      poseScratch.alpha = blendCell[0];
+
+      const pose = blendPoseInto(poseScratch, entity.prev, entity.curr);
       // Torque `(x, y, z)` to scene `(x, z, -y)`, as `toScene`, without its array.
-      object.holder.position.set(
-        pose.position[0],
-        pose.position[2],
-        -pose.position[1]
-      );
+      // WHY: field stores, not `set(a, b, c)`: a call that is not inlined boxes each double argument (T-330).
+      const holderPosition = object.holder.position;
+
+      holderPosition.x = pose.position[0];
+      holderPosition.y = pose.position[2];
+      holderPosition.z = -pose.position[1];
       object.holder.rotation.y = pose.yaw;
       if (object.shape !== undefined) {
         // `createOrientFromDir(velocity)`: the shape flies nose first (`Projectile::interpolateTick`).
@@ -1814,12 +1905,9 @@ export const createMatchEngine = async ({
         flight[2] = Math.sin(pose.pitch);
         object.shape.place(pose.position, flight);
       }
-      object.animator?.sync(
-        entity,
-        pose.pitch,
-        weaponModelOf(entity),
-        presentation.interpolate ? snapshot.alpha : 1
-      );
+      syncInputs[SYNC_PITCH] = pose.pitch;
+      syncInputs[SYNC_ALPHA] = blendCell[0];
+      object.animator?.syncFromCells(entity, syncInputs, weaponModelOf(entity));
 
       if (devPose?.bot === entity.id) {
         applyDevPose(object, devPose);
@@ -1856,16 +1944,8 @@ export const createMatchEngine = async ({
       }
     }
 
-    for (const [id, object] of entities) {
-      if (!present.has(id)) {
-        object.shadow?.release();
-        object.shape?.release();
-        releaseHolder(object.holder);
-        labels.remove(`bot-${String(id)}`);
-        plates.remove(`bot-${String(id)}`);
-        entities.delete(id);
-      }
-    }
+    // `forEach` with a callback made once: a `for of` over the map makes an iterator and an entry array per entity.
+    entities.forEach(dropIfGone);
   };
 
   /** Holds a bot at a dev pose: its place, its heading and the positions of its root and image threads (T-028). */
@@ -1896,22 +1976,29 @@ export const createMatchEngine = async ({
 
   /** Puts the three.js camera at a Torque pose. */
   const placeCamera = (pose: CameraPose) => {
-    const [px, py, pz] = toScene(pose.position);
+    // Torque `(x, y, z)` to scene `(x, z, -y)`, as `toScene`, without its array.
+    const px = pose.position[0];
+    const py = pose.position[2];
+    const pz = -pose.position[1];
 
+    // WHY: field stores and `lookAt(Vector3)`, not `set(a, b, c)`/`lookAt(a, b, c)`: a call that is not inlined boxes each double (T-330).
     camera.up.set(0, 1, 0);
-    camera.position.set(px, py, pz);
-    camera.lookAt(
-      px + pose.forward[0],
-      py + pose.forward[2],
-      pz - pose.forward[1]
-    );
+    camera.position.x = px;
+    camera.position.y = py;
+    camera.position.z = pz;
+    lookTarget.x = px + pose.forward[0];
+    lookTarget.y = py + pose.forward[2];
+    lookTarget.z = pz - pose.forward[1];
+    // `camera.lookAt` on numbers: three's call boxes doubles per frame (`camera-look.ts`, bit-identical).
+    lookCameraAt(camera, lookTarget);
   };
 
   /** Writes the world position of a bot holder's `Eye` node (its render eye transform) into `eyeTorque`. */
   const eyeOf = (holder: Object3D) => {
     const eye = holder.getObjectByName('Eye') ?? holder;
 
-    eye.getWorldPosition(eyeScene);
+    // The caller has updated the holder's matrices (`updateMatrixWorld(true)`), so the world position is the matrix's.
+    eyeScene.setFromMatrixPosition(eye.matrixWorld);
     // `sceneToTorque` without its arrays: scene `(x, y, z)` is Torque `(x, -z, y)`.
     eyeTorque[0] = eyeScene.x;
     eyeTorque[1] = -eyeScene.z;
@@ -1978,9 +2065,14 @@ export const createMatchEngine = async ({
     if (target.kind === 'bot' && holder !== undefined) {
       holder.updateMatrixWorld(true);
       eyeOf(holder);
-      chaseInput.elevation = rig.eyeElevation(snapshot.alpha);
-      chaseInput.pos = rig.pos();
-      chaseInput.yaw = holder.rotation.y + rig.headYaw(snapshot.alpha);
+      // spec: docs/research/hud-allocation.md (T-331 `rig.sample`: the readouts in one Float64Array, no boxed returns)
+      rig.sampleInput.alpha = snapshot.alpha;
+
+      const cells = rig.sample();
+
+      chaseInput.elevation = cells[SAMPLE_EYE_ELEVATION] ?? 0;
+      chaseInput.pos = cells[SAMPLE_POS] ?? 0;
+      chaseInput.yaw = holder.rotation.y + (cells[SAMPLE_HEAD_YAW] ?? 0);
       thirdPersonPose(
         cameraParams,
         rayCast,
@@ -1989,7 +2081,7 @@ export const createMatchEngine = async ({
         cameraPose
       );
       // `renderFirstPerson = "0"` (`player.cs:582`): the controlled bot is not drawn from its own eye.
-      holder.visible &&= rig.pos() !== 0;
+      holder.visible &&= cells[SAMPLE_POS] !== 0;
     } else {
       if (holder !== undefined) {
         // `Camera::processTick`: the centre is the orbited object's render eye transform (stock `camera.cc:198`).
@@ -2009,8 +2101,12 @@ export const createMatchEngine = async ({
       centerTorque[0] = director.center[0];
       centerTorque[1] = director.center[1];
       centerTorque[2] = director.center[2];
-      orbitInput.elevation = rig.orbitElevation(snapshot.alpha);
-      orbitInput.yaw = rig.orbitYaw(snapshot.alpha);
+      rig.sampleInput.alpha = snapshot.alpha;
+
+      const cells = rig.sample();
+
+      orbitInput.elevation = cells[SAMPLE_ORBIT_ELEVATION] ?? 0;
+      orbitInput.yaw = cells[SAMPLE_ORBIT_YAW] ?? 0;
       // `max - min` of the orbited object's datablock: the bot (player.cs:586), an item (item.cs:182), the projectile.
       orbitInput.distance =
         target.mode === 'botOrbit'
@@ -2121,7 +2217,11 @@ export const createMatchEngine = async ({
     drawingWidth: 0,
     eye: undefined,
     /** `fxSunLight::TestLOS` (`bin:0x5001a0`): the eye-to-sun ray over terrain and statics is clear when it hits nothing (T-289). */
-    lineOfSight: (from, to) => rayCast.t(from, to) < 0
+    lineOfSight: (from, to) => {
+      rayCast.into(from, to, rayOut);
+
+      return (rayOut[0] ?? -1) < 0;
+    }
   };
   /** The control object's eye in scene axes, refilled each frame for the mission wall (T-207). */
   const controlEye = new Vector3();
@@ -2136,7 +2236,9 @@ export const createMatchEngine = async ({
       flareView.eye = undefined;
     } else {
       holder.updateMatrixWorld(true);
-      (holder.getObjectByName('Eye') ?? holder).getWorldPosition(controlEye);
+      controlEye.setFromMatrixPosition(
+        (holder.getObjectByName('Eye') ?? holder).matrixWorld
+      );
       flareView.eye = controlEye;
     }
 
@@ -2186,27 +2288,35 @@ export const createMatchEngine = async ({
         ? (DETAIL_VIEWPORT_WIDTH * viewport.deviceHeight) / viewport.deviceWidth
         : 600;
     statics.update(camera, DETAIL_VIEWPORT_WIDTH, detailHeight);
-    sceneObjects.update(clockSeconds, sceneView(snapshot));
-    environment.follow(camera.position, clockSeconds);
+    sceneObjects.update(clock.seconds, sceneView(snapshot));
+    environment.follow(camera.position, clock);
     // The drops advance by the frame's time around this frame's eye, in the sky's wind (T-196).
     const { windDirection, windSpeed } = snapshot.hud;
     const blowing = windSpeed > 0 ? windSpeed : 0;
     skyWind[0] = windDirection[0] * blowing;
     skyWind[1] = windDirection[1] * blowing;
     skyWind[2] = windDirection[2] * blowing;
-    for (const drops of precipitation) {
-      drops.update(renderer, clockSeconds, camera, skyWind, appliedHorizontal);
+    // eslint-disable-next-line @typescript-eslint/prefer-for-of -- a `for of` makes an iterator per call on the frame path (T-330)
+    for (let index = 0; index < precipitation.length; index += 1) {
+      precipitation[index]?.update(
+        renderer,
+        clock.seconds,
+        camera,
+        skyWind,
+        appliedHorizontal
+      );
     }
     // The strikes the sim tick has reached, drawn at their age (T-203).
-    for (const strikes of lightnings) {
-      strikes.update(clockSeconds, snapshot.tick, camera);
+    // eslint-disable-next-line @typescript-eslint/prefer-for-of -- a `for of` makes an iterator per call on the frame path (T-330)
+    for (let index = 0; index < lightnings.length; index += 1) {
+      lightnings[index]?.update(clock.seconds, snapshot.tick, camera);
     }
     if (worldEmitters !== undefined) {
       // `ParticleEngine::windVelocity` as the cannon's particles take it (`singlecannon-effects.ts` `onTick`).
       emitterWind[0] = windDirection[0] * windSpeed;
       emitterWind[1] = windDirection[1] * windSpeed;
       emitterWind[2] = windDirection[2] * windSpeed;
-      worldEmitters.render({ camera, wind: emitterWind });
+      worldEmitters.render(emitterFrame);
       pipeline.setAdditiveActive(
         cannonAdditive || worldEmitters.additiveAlive()
       );
@@ -2215,7 +2325,7 @@ export const createMatchEngine = async ({
     labels.update(camera, viewport.deviceHeight);
     plates.update(camera, viewport.deviceWidth, viewport.deviceHeight);
     toneGrade?.sync(activePreset.id === 'modern');
-    projectedShadows.update(camera, clockSeconds * 1000);
+    projectedShadows.update(camera, clock.seconds * 1000);
 
     if (!present) {
       return;
@@ -2240,12 +2350,12 @@ export const createMatchEngine = async ({
   };
 
   /** Feeds wall-clock time to the driver and keeps the snapshot it returns. */
-  const advance = (deltaMs: number) => {
+  const advance = () => {
     if (driver === undefined || failure !== undefined) {
       return;
     }
 
-    const result = driver.advance(deltaMs);
+    const result = driver.advanceBlock(timeBlock);
 
     if (result instanceof Error) {
       stop(result);
@@ -2306,31 +2416,48 @@ export const createMatchEngine = async ({
     }
   };
 
+  /** The seconds the frame's entity step advances by, read by `stepEntity` (a callback made once, not per frame). */
+  const step = { seconds: 0 };
+  /** Advances one entity's animator and mixer by `stepSeconds`. */
+  const stepEntity = ({
+    animator,
+    itemSampler,
+    itemTime,
+    mixer
+  }: EntityObject) => {
+    animator?.update(step.seconds);
+    mixer?.update(step.seconds);
+    if (itemSampler !== undefined && itemTime !== undefined) {
+      itemTime[0] = (itemTime[0] ?? 0) + step.seconds;
+      itemSampler.apply(itemTime);
+    }
+  };
+
   /** One animation frame: real time into the fixed loop unless paused or manual, then draw. */
   const frame = (milliseconds: number) => {
-    const delta =
-      lastMs === undefined ? 0 : Math.min(milliseconds - lastMs, MAX_FRAME_MS);
+    const delta = hasLast ? Math.min(milliseconds - last.ms, MAX_FRAME_MS) : 0;
 
-    lastMs = milliseconds;
+    last.ms = milliseconds;
+    hasLast = true;
     // The chase camera eases in and out of first person at `cameraSpeed` per second (`mCameraPos`).
     rig.advance(delta / 1000, controls.view().firstPerson);
-    clockSeconds = animationSeconds({
-      fedMs: driver?.stats().fedMs ?? 0,
+    // `stats()` builds an object: only the manual clock reads the fed time (`animationSeconds`).
+    clock.seconds = animationSeconds(
+      manualClock ? (driver?.stats().fedMs ?? 0) : 0,
       manualClock,
-      wallMs: milliseconds
-    });
+      milliseconds
+    );
 
     if (debugPerformance) performance.mark('botzin:sim:start');
     if (!manualClock && !paused) {
       // A rollback match runs on its own timer (`pump`), not on the draw rate.
       if (room.kind === 'local') {
-        advance(delta);
+        timeBlock.deltaMs = delta;
+        advance();
       }
 
-      for (const { animator, mixer } of entities.values()) {
-        animator?.update(delta / 1000);
-        mixer?.update(delta / 1000);
-      }
+      step.seconds = delta / 1000;
+      entities.forEach(stepEntity);
 
       effects?.advance(delta, latest);
       worldEmitters?.advance(delta);
@@ -2344,11 +2471,8 @@ export const createMatchEngine = async ({
       performance.clearMarks('botzin:sim:end');
     }
     if (latest !== undefined) {
-      alphas.push(latest.alpha);
-
-      if (alphas.length > ALPHA_TRAIL) {
-        alphas.shift();
-      }
+      alphas[alphaCount % ALPHA_TRAIL] = latest.alpha;
+      alphaCount += 1;
 
       const submitStart = debugPerformance ? performance.now() : 0;
       if (debugPerformance) performance.mark('botzin:render:start');
@@ -2501,7 +2625,15 @@ export const createMatchEngine = async ({
       },
       session: created
     });
-    driver = netDriver;
+    // The net driver takes the milliseconds as a number (a rollback match runs on its own timer, not on the draw rate).
+    const net = netDriver;
+
+    driver = {
+      /** Feeds the frame's milliseconds to the rollback driver, which takes them as a number. */
+      advanceBlock: (block) => net.advance(block.deltaMs),
+      latest: net.latest,
+      stats: net.stats
+    };
 
     const first = netDriver.latest();
 
@@ -2577,7 +2709,8 @@ export const createMatchEngine = async ({
       return;
     }
 
-    advance(delta);
+    timeBlock.deltaMs = delta;
+    advance();
 
     if (nowMs - lastNetPublish >= NET_HUD_MS) {
       lastNetPublish = nowMs;
@@ -2708,7 +2841,7 @@ export const createMatchEngine = async ({
     cameraFrozen: () => devCamera !== null,
     cameraOffset: CAMERA_OFFSET,
     /** The match clock in seconds. */
-    clockSeconds: () => clockSeconds,
+    clockSeconds: () => clock.seconds,
     environment: environment.tuning,
     fog: fogModel,
     layers: [
@@ -3008,7 +3141,8 @@ export const createMatchEngine = async ({
       advance: (milliseconds: number) => {
         // In slices the loop accepts, as that many frames would: one frame never runs more than a few ticks.
         for (let left = milliseconds; left > 0; left -= MAX_FRAME_MS) {
-          advance(Math.min(left, MAX_FRAME_MS));
+          timeBlock.deltaMs = Math.min(left, MAX_FRAME_MS);
+          advance();
           // The effects age with the same slices, as a frame would age them (T-150).
           effects?.advance(Math.min(left, MAX_FRAME_MS), latest);
           worldEmitters?.advance(Math.min(left, MAX_FRAME_MS));
@@ -3079,7 +3213,7 @@ export const createMatchEngine = async ({
         // (`Animation.js`), so a capture rendered within the last frame's id reused that frame's bone matrices, a function
         // of frame timing (T-274).
         startNodeFrame();
-        clockSeconds = seconds;
+        clock.seconds = seconds;
         draw(latest, false);
 
         return {
@@ -3118,7 +3252,7 @@ export const createMatchEngine = async ({
           item.flipped
         ]),
       /** Recent frame alphas (real-time mode) and counters of the loop. */
-      frames: () => ({ ...driver?.stats(), alphas: [...alphas] }),
+      frames: () => ({ ...driver?.stats(), alphas: recentAlphas() }),
       inspect,
       /** The mission interiors as the scene built them: file and placement (T-264). */
       interiors: () => interiors.describe(),
@@ -3357,7 +3491,7 @@ export const createMatchEngine = async ({
           lightnings[0] ??
           makeLightning({ ...STOCK_LIGHTNING, strikesPerMinute: 0, ...fields });
 
-        strikes?.strikeAt(x, y, clockSeconds);
+        strikes?.strikeAt(x, y, clock.seconds);
       },
       /** The trajectory aid as drawn now (T-156): the dots shown, whether the mesh is visible; `null` without it. */
       trajectoryAid: () =>

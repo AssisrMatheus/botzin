@@ -12,6 +12,9 @@ import {
   genericShadowTexel,
   GLOBAL_SHADOW_DETAIL,
   globalShadowSettings,
+  hypot2Cells,
+  hypot3Cells,
+  HYPOT_CELLS,
   lightBasisInto,
   type PrepareInput,
   prepareShadow,
@@ -259,4 +262,38 @@ describe('shape bounds (T-216)', () => {
 
     expect(bounds).toEqual(SHAPE_BOUNDS.bot01);
   });
+});
+
+/**
+ * `Math.hypot` as V8 returns it (node 24; `work/t-330/hypot-v8.mjs` compared 3 million random inputs of each form: 0 differences).
+ * Bun's `Math.hypot` differs in the last bit, so the test holds V8's values.
+ */
+const hypot2Of = (x: number, y: number) => {
+  HYPOT_CELLS[0] = x;
+  HYPOT_CELLS[1] = y;
+  hypot2Cells();
+
+  return HYPOT_CELLS[0];
+};
+/** {@link hypot3Cells} through its cells. */
+const hypot3Of = (x: number, y: number, z: number) => {
+  HYPOT_CELLS[0] = x;
+  HYPOT_CELLS[1] = y;
+  HYPOT_CELLS[2] = z;
+  hypot3Cells();
+
+  return HYPOT_CELLS[0];
+};
+
+test('hypot2Cells and hypot3Cells return the values V8 gives Math.hypot (T-330)', () => {
+  expect(hypot2Of(3, 4)).toBe(5);
+  expect(hypot2Of(0.1, 0.2)).toBe(0.223_606_797_749_979);
+  expect(hypot2Of(0.3, 0.7)).toBe(0.761_577_310_586_390_8);
+  expect(hypot2Of(0, 0)).toBe(0);
+  expect(hypot2Of(Infinity, Number.NaN)).toBe(Infinity);
+  expect(hypot2Of(Number.NaN, 1)).toBeNaN();
+  expect(hypot3Of(1, 2, 3)).toBe(3.741_657_386_773_941);
+  expect(hypot3Of(0.3, 0.7, 0.11)).toBe(0.769_480_344_128_425_4);
+  expect(hypot3Of(123.456, -78.9, 0.001)).toBe(146.514_824_973_447_67);
+  expect(hypot3Of(0, 0, 0)).toBe(0);
 });

@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import { CanvasTexture } from 'three/webgpu';
 
 import { glyphLayout, glyphOf, parseGuiFontMetrics } from './gui-font.ts';
-import { glyphGeometry } from './nameplate.ts';
+import { glyphBatchGeometry } from './nameplate.ts';
 
 const ROOT = join(import.meta.dir, '../../../..');
 const CONVERTED = join(ROOT, 'work/converted/client/ui/cache/Arial_14.json');
@@ -65,8 +65,8 @@ test('glyph geometry: the black copy of every glyph, then the colour copy one pi
     texture,
     width: 32
   };
-  const geometry = glyphGeometry(font, 'AA', 0, 0);
-  const positions = geometry.getAttribute('position');
+  const geometry = glyphBatchGeometry(font, [{ team: 1, text: 'AA' }]);
+  const positions = geometry.getAttribute('offset');
   const shades = Array.from(geometry.getAttribute('shade').array);
   const quads = shades.length / 4;
 

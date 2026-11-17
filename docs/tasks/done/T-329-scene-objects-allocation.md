@@ -11,7 +11,7 @@
      `apps/game/e2e/allocation-sites.ts`. The gate's output for this task's files is read with those entries set aside.
   3. The module's own unit and parity tests, Classic 10/10 with no re-bless, MVP 7/7 and the restart suite (pools back
      to baseline, planted control still FAILs) pass. Logic, values and drawn frames unchanged.
-- **Attempts:** 2/3
+- **Attempts:** 3/3
 - **Depends on:** T-214 (the gate and the site list)
 
 ## Objective
@@ -22,7 +22,7 @@ with the app; per-frame allocation in port code may not).
 ## Done when
 
 - [ ] Gate shows no site of these files on either clock, 2 runs on one key (record paths)
-- [ ] Accepted sites (proposed), if any, each with a cited reason
+- [x] Accepted sites (proposed), if any, each with a cited reason
 - [ ] Module tests, Classic 10/10, MVP 7/7, restart and planted control pass
 
 ## Notes / evidence
@@ -53,6 +53,29 @@ Per the coordinator's ruling (`work/t-314-gate/proposal.md` sections 2 and 6) th
 
 - `match-scene-objects.ts update => (native) subarray` (SINGLE): the smoke trail's `smokeView(count)` makes one `subarray` view the first time each particle count is seen (`match-scene-objects.ts` `smokeView`); at most `DIRIGIBLE_PARTICLES.cap` + 1 distinct counts over a match, so at most that many frames, `maxFrames` 1 per window in practice (HYPOTHESIS: the trail's count moves inside a small range). Trigger: `smokeViews[count] === undefined`.
 - `packages/movie/src/movie-wasm.ts call => call` (SINGLE, 0.3 to 1.2 B/frame, one sample at a different frame each run): the one sample is a WebAssembly call boundary object (`js-to-wasm` frame, run r7 frame 649; r5 frame 2133); no per-frame trigger in the code (`call` allocates nothing: fixed arity). HYPOTHESIS: a one-off from the browser; not accepted yet, listed so the validator can judge it.
+- **(attempt 4) movie-wasm views re-made after the movie module's memory grows** (SINGLE, one sample each, often in the
+  same frame): keys `packages/movie/src/movie-wasm.ts poseFrom => packages/movie/src/movie-wasm.ts poseFrom`,
+  `... frameFrom => ... frameFrom`, `... (anonymous) => ... (anonymous)` (the reader `floatViewer` returns), `... recordsInto
+=> ... recordsInto` (`copyFloats`), `... emit => ... emit` (the emit block's viewer, l2). Trigger: `movie-wasm.ts` `floatViewer` (`cached?.buffer === memory.buffer` false),
+  `copyFloats` (`memoryFloats?.buffer !== memory.buffer`), `poseFrom` (`timeView?.buffer !== memory.buffer`): each makes
+  one view the first call after `memory.buffer` was replaced. Evidence: `work/t-329/exp/growth.ts`, log
+  `work/t-329/growth-b.out` (record `t329-growth-b`): the instance that exports `botzin_flare_create` grows from 1 769 472
+  to 2 621 440 bytes in 45 s, one to four 64 KiB pages at a `shotFired`, `damaged` or `explosion` event, while the
+  terrain and sim memories stay fixed. maxFrames: 1 per growth per viewer; growths seen per 10 s window: up to 3
+  (`HYPOTHESIS` as a bound). **Preferred over acceptance:** reserve the particle storage at creation in
+  `packages/movie/src/particles.rs` (`Emitter.particles: VecDeque::new()`, `:415`) and `effects_ffi.rs` (`output`,
+  `slot_records`: `Vec::new()`, `:289-292`) to each pool's `cap`, so the module's memory stops growing in play and
+  these entries are never needed (capacity only: same values). Whether the growth plateaus or leaks is not settled.
+- **(attempt 4) `thread-pose.ts transitionBodyAt => thread-pose.ts transitionBodyAt`, kind `warm-up`** (RECURRING/DECAYING,
+  5 to 7 samples in 2 frames at frames 104 to 158 of l1 and l2, none later): the action-change path
+  (`bot-animator.ts syncBodyThread` -> `composer.transitionBodyAt` when the sim's body sequence changes) runs only on a
+  change, so the first ones after the settle run cold. The 120 s diagnostic `work/runs/dc77178-f43977252bde6b67/t329-warm120h.result`
+  (`SETTLE_SHOOT=1 SETTLE_MS=120000 PROFILE=1`, profile `work/t-329/exp/out/t329-warm-h.heapprofile`, 43 HUD events,
+  trigger still firing in the window) has no sample of any T-329 file, this one included (rule F).
+- **(attempt 4) `clip-sampler.ts add => three parseTrackName`** (SINGLE, frame 0 of g1's window): the first play of an
+  image clip registers it with the weapon's `ClipPlayer` (`bot-animator.ts startImage`, `playerClips.get(clip) ===
+undefined` -> `weaponPlayer.add(clip)` -> `PropertyBinding.parseTrackName`); once per clip per animator per match (a lazy
+  init). maxFrames: the image clips of the mounted weapon shapes not yet played, per bot.
 
 ## Questions
 
@@ -99,3 +122,91 @@ Residue of my files (real clock, B/frame in c1 / c2; the manual clock lists only
 - `movie-wasm.ts poseFrom` 10 / 12: the `elapsed` argument of the `botzin_movie_pose` export is boxed at the wasm call; the fix is a Rust export that reads the time from the module's memory (not done: needs a wasm rebuild).
 - `bot-animator.ts update` 11 / 8, `blimpPosition` 7, `clip-sampler.ts` setup costs when a clip is first registered (`add`, `expose`: once per weapon clip per bot; ONE-OFF in a longer window), `stepImageThread`/`imageTimeoutMs` singles on a state entry.
   Classic rows 1, 3, 4, 8 and 9 (row 9 is the restart memory check, pools back to baseline): 5/5 PASS, no re-bless (`work/t-329/classic6.out`, record `t329-classic-c`). Lint clean, `bun test src/renderer` all pass but `loaded-world.test.ts` (ENOENT launching the browser).
+
+### 2026-11-17 attempt 3 (re-analyst): wasm time cell, ClipPlayer parity test, warm-up diagnostic; gate v2 not clean, awaiting the Vector3 seed
+
+Did:
+
+- `packages/movie/src/ffi.rs`: new exports `botzin_movie_time_cell(handle) -> *mut f64` (the handle's time cell in linear memory) and `botzin_movie_pose_cell(handle)` (same pose and null result as `botzin_movie_pose`); Rust test `pose_cell_matches_pose` (cargo test: 29 pass). `movie-wasm.ts` `poseFrom` writes `cell[0]` into a `Float64Array` view of that cell and calls `botzin_movie_pose_cell(handle)`, so no double crosses the call; falls back to the old export when the module lacks them. Built under `flock -x work/.tree.lock` (`packages/movie/dist/botzin_movie.wasm`, sha256 `c33ac245...`); `bun test` movie 4 pass (poseInto vs pose bit-equal). Gate d1: `movie-wasm poseFrom` no longer listed (was 10-12 B/frame).
+- `clip-sampler.test.ts`: `clip player against the mixer it replaced` (2 tests): a synthetic clip and every clip of `work/converted/data/shapes/weapons/singlecannon/weapon.glb` played once and held (`LoopOnce`, `clampWhenFinished`, the action `bot-animator.ts` used before) match `ClipPlayer.apply(index, cell, false)` to 1e-9 on every node matrix, at times before 0, inside and past the clip end. 6 pass in the file.
+- `bot-animator.ts`: `lastBody`'s four doubles moved to `lastCells` (Float64Array); `match-scene-objects.ts`: `blimpAt` seeded with fractions so it is a double array from the start. Same values.
+- Warm-up diagnostic (120 s of shooting before the window, `work/t-329/exp/opt.ts` copy of T-327's, `SETTLE_SHOOT=1 SETTLE_MS=120000 PROFILE=1`; record `work/runs/dc77178-440eea14943cf10a/t329-warm120c`, profile `work/t-329/exp/out/t329-warm.heapprofile`): `clip-sampler sampleTrack`, `syncBodyThread` own, `bodyThreadPositionInto`, `bot-animator update`, `thread-pose transitionBody`, `movie-wasm` all absent. Steady residue of this task's files then: `bot-animator sync` 25.5 B/frame, `match-scene-objects update` 22.1, `blimpPosition` 4.4, `match-statics update` 0.4. These are the 12 B Vector3 stores of `docs/research/hud-allocation.md`; the seed in `webgpu.ts` had not landed when I stopped (no `depthTexture` in that file), so not re-measured.
+- Gate v2 as is (`work/t-329/d1.out`, record `work/runs/dc77178-6e1e10ecc5965c3c/t329-allocation-d1`, FAIL, run before the `lastCells` edit): real clock still lists `syncBodyThread` 59, `sampleTrack` 57 (18 frames), `match-scene-objects update` 28, `bodyThreadPositionInto` 23, `bot-animator update` 15, `blimpPosition` 8, small `clip-sampler add/duration/expose` setup entries. All are first-shot cold code or the Vector3 boxing. Not run twice on one key.
+- A no-inlining profile (`work/t-329/exp/out/t329-noinl.heapprofile`, record `t329-noinline`) shows `mission-area-wall.ts update` (not a T-329 path, 52 B/frame there) beside `match-scene-objects update`: a candidate for part of that site's 22 B, `wall?.update(eye.x, eye.z)`; its owner should check.
+  Not done: gate clean twice on one key, MVP 7/7, restart suite, Done-when ticks. Next (a successor, since this is 3/3): re-run the gate once the seed and T-336's gate change are in; if `sync`/`update` remain, give `mission-area-wall.ts` `update` typed cells and bisect `sync` with `opt.ts`.
+  Classic rows 1,3,4,8,9 after the edits: see `work/t-329/classic7.out`, record `t329-classic-d`.
+
+### 2026-11-17 orchestrator: blocked at 3/3, to a re-architect with T-327's residue
+
+Attempt 3 ended before its dependencies landed: the `webgpu.ts` Vector3 seed (T-330, applied 2026-11-17) and the
+gate settle change (T-336, in validation). Re-architect scope: re-measure on the seed (and T-336 once validated), then
+the steady residue of the 120 s diagnostic (`bot-animator sync` 25.5, `match-scene-objects update` 22.1,
+`blimpPosition` 4.4 B/frame) by `docs/research/hud-allocation.md`; check whether `mission-area-wall.ts update`
+(T-330's file) is inlined into `match-scene-objects update`; then MVP and the restart suite.
+
+### 2026-11-17 attempt 4 (re-architect): every recurring site of these files removed; left: proposed entries, one key, MVP
+
+Did (all values bit-identical; every new form is pinned by an `Object.is` test against the expression it replaces):
+
+- Mechanism found after the `webgpu.ts` seed made `Vector3` fields Double: a double read from a field, or computed, and
+  passed to a call that is not inlined is boxed at the call, charged to the caller (`work/t-329/exp/callbox.mjs`, output
+  `out/callbox.txt`); a `??`/`?:` that merges such a double with `undefined` or a constant before a typed store is
+  boxed too; a double written to a closure `let` is boxed per write. Located with a partial-inlining diagnostic
+  (`BOTZIN_JS_FLAGS="--max-inlined-bytecode-size=60"`, record `t329-inline60`), which keeps small helpers inlined.
+- `bot-animator.ts`: `update` and `syncBodyThread` pass their numbers through `threadCells` (new
+  `bodyThreadPositionFrom`, `bodyTransitionProgressFrom` in `body-animation.ts`, `THREAD_*` slots), `setBodyAt`/
+  `transitionBodyAt` (`thread-pose.ts`) take the entity position from a cell, the look pitch goes through `lookPitch`
+  (`placeLookThreadsFrom`, `image-animation.ts`, one store per branch), the image clip's length and speed live in
+  `imageLength`/`imageScaleCell` (`ClipPlayer.durationInto`, `clip-sampler.ts`), and a state entry writes one of two
+  alternating records (`stepImageThreadInto`, `newImageThread`) instead of making one; `imageTimeoutMs`' key table is a
+  module constant; `armPosition` clamps without `Math.min`/`Math.max` (`+ 0`, NaN kept); `setClipTime` takes the thread.
+- `match-scene-objects.ts update`: the clock is stored per branch (`held ?? clockSeconds - origin` boxed 12 B/frame on the
+  real clock). The wall call's two boxed arguments (24 B/frame) were fixed by T-330 from `docs/mail/T-314.md`
+  (`mission-area-wall.ts` `updateFrom(eye)`, and the one-line call here under the grant in that mail).
+- Pooled records: T-331 made `frame-reader.ts` rewrite entity and pose records in place mid-attempt, which moved boxing
+  into `sync` (gate i1/i2: `sync` 22 B, `placeLookThreads` 24 to 31 B/frame); the cell forms above removed it.
+- Tests added: `body-animation.test.ts` (position and transition cell forms against the T-149/T-155 expressions over a
+  grid with -0), `image-animation.test.ts` (`armPosition` against the `Math` form with -0, NaN and infinities;
+  `placeLookThreadsFrom`; two alternating records against `stepImageThread` across states and weapons). Renderer tests:
+  630 pass, 1 fail (`loaded-world.test.ts`, ENOENT launching agent-browser under bare `bun test`, as before).
+  Lint, typecheck and Prettier clean on the edited files; `pnpm --filter @botzin/doc-links start check`: `PASS doc-links
+check: 2922 citations in 660 files, 14 Covers entries, 0 broken`.
+
+Gate (real GPU `nvidia/ampere`, settle with 3 shots; `work/t-329/<run>.out`, records
+`work/runs/<key>/t329-allocation-<run>.result`):
+
+| Run                                                                       | `match-scene-objects update` real / manual | other T-329 sites                                                                                                                               |
+| ------------------------------------------------------------------------- | ------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------- |
+| e5, e6 (start)                                                            | 32.6-37.3 / 22.7-23.6                      | `bot-animator update` 10.8-13.6; singles                                                                                                        |
+| h1, h2 (clock fix)                                                        | 18.4-24.0 / 24.8-25.5 (the wall call)      | none recurring                                                                                                                                  |
+| l1 `dc77178-61ea923175a28004`, l2 `dc77178-ae678e192ce01925` (final code) | gone                                       | `thread-pose transitionBodyAt` 5-7 samples in 2 frames, DECAYING (proposed `warm-up`); l2 one `movie-wasm emit` SINGLE (proposed memory growth) |
+
+With the proposed entries set aside, l1 and l2 list no site of these files on either clock. **Not one key:** other
+workers edited the shared tree between every pair (T-327, T-330, T-331); the two runs of each pair have different keys.
+The 120 s diagnostic on the final code (`work/runs/dc77178-f43977252bde6b67/t329-warm120h.result`) has no sample of any
+T-329 file.
+
+Suites on the final code: Classic row 1 `work/runs/dc77178-35ab2006f54a8e92/t329-classic-row1.result` PASS (0 LSB both
+views); rows 1, 3, 4, 8, 9 `work/runs/dc77178-f43977252bde6b67/t329-classic-f.result` 4/5, row 1 FAIL there was T-327's
+`nameplate.ts` saved mid-run (09:45:14), the 40 x 6 px health bar only (`work/t-329/frames/row1-tick0-*.png`), PASS on
+rerun; restart `work/runs/dc77178-35ab2006f54a8e92/t329-restart-b.result` 1/1 PASS; planted control
+`work/runs/dc77178-294daeb603d4cc59/t329-restart-plant-b.result` FAIL as expected. MVP
+`work/runs/dc77178-7d5632e81d595b34/t329-mvp.log`: TIMED OUT (INVALID), the match still running at turn 57 with no
+winner; T-335's MVP runs on this tree time out the same way (`work/t-335/mvp2.out`), so not these files.
+
+Also found: the movie module's linear memory grows by one to four 64 KiB pages per shot, damage or explosion
+(`work/t-329/growth-b.out`); that is the trigger of the view re-make singles. Reserving the particle storage at creation
+(see "Accepted sites (proposed)") would remove them without an entry.
+
+Not done: two gate runs on one key (needs a quiet tree, or the orchestrator's batch run once the entries land), MVP 7/7
+(blocked by the tree-wide timeout), Classic rows 2, 5, 6, 7, 10 (not in this scope).
+
+### Validation (2026-11-17, Opus re-architect) - PASS
+
+- **Citations.** Question (b): `clip-sampler.test.ts` re-run with the worst difference printed (`work/t-314-final/clips/`): `ClipPlayer`/`createClipSampler` against `AnimationMixer` gave 0 on every node matrix. That covers every `singlecannon` weapon clip, the item `itempack_g2.glb ambient`, the scene clips and the synthetic clips: exact, not just within 1e-9. The 120 s warm-up record `work/runs/dc77178-f43977252bde6b67/t329-warm120h` (profile `work/t-329/exp/out/t329-warm-h.heapprofile`) has no `transitionBodyAt` node. `pnpm --filter @botzin/doc-links start check`: `PASS doc-links check: 3058 citations in 670 files, 14 Covers entries, 0 broken`. New files (`effects/hypot.ts`, `effects/effect-clips.ts`, `renderer/camera-look.ts`, `packages/movie/src/trail.rs`) cite only `T-NNN` history; no spec covers them (no spec exists for these modules), a gap for the docs, not this oracle.
+- **Oracle.** Gate 3 runs on one key `dc77178-2ec7cc94d8f4eff9` (frozen tree, real GPU `nvidia/ampere`, 10-shot settle, `flock work/.gpu-measure{,.2}.lock`): `work/runs/dc77178-2ec7cc94d8f4eff9/val-gate-{1,2,3}.result`, all `FAIL game e2e` (real clock 111 / 120 / 107 unaccepted sites, 887 / 927 / 949 B/frame summed; manual 4 each, 131 / 143 / 138). Every site, owner, cause class and entry verdict: `work/t-314-final/residue.md`. Classic `val-classic.result` 10/10 PASS (no re-bless), restart `val-restart.result` 1/1 PASS, planted control `val-restart-plant.result`, MVP `val-mvp.result`, levers `val-levers.result` (same directory).
+- **Harness defect found.** The gate writes its heap profiles to `apps/game/work/allocation/` (cwd-relative, untracked, not ignored); `run-record` hashes untracked files under `apps/`, so each gate run changes the next run's key. Runs 1-2 shared the key by running side by side; run 3 shared it after moving the two runs' profiles to `work/t-314-final/profiles/`. Earlier "keys differ, peers edited" pairs are at least partly this.
+- **Oracle (this task).** Item 1: the only site of these files in 3 runs on one key is `thread-pose.ts:280 transitionBodyAt`: 1.8 and 1.5 B/frame in 2 frames (frames 163..194 and 103..111, first half of the window), absent in run 1. The proposed `warm-up` entry is valid on both checks. The movie-wasm view entries are no longer needed (T-339: no growth, no key). The `smokeView` subarray, the `movie-wasm call` single and `clip-sampler add` do not appear. Item 2: the `transitionBodyAt` warm-up entry, valid as proposed (the orchestrator lands it in `allocation-sites.ts`). Item 3: renderer tests pass, plus Classic, MVP, restart and plant (below). Classic `work/runs/dc77178-2ec7cc94d8f4eff9/val-classic.result` 10/10 PASS, no re-bless; restart `val-restart.result` 1/1 PASS; planted control `val-restart-plant.result` FAILs as expected; MVP `val-mvp.result` 7/7 PASS; levers `val-levers.result` PASS (all key `dc77178-2ec7cc94d8f4eff9`).
+- **Frames.** Viewed this run's Classic frames `work/t-130/evidence/2026-11-17T16-58-59-462Z/final.png` and `fire.png`: bot, terrain, sky, HUD and the plate `Player.1 (1)` with its bar, as before.
+- **Diff.** none against invariants; every cell form is pinned by an `Object.is` test. Oracle files: `git diff HEAD --stat -- apps/game/e2e` lists only `allocation-sites.ts` (orchestrator, the approved additive-pass engine entry), `allocation.ts` and `levers.ts` (T-336, validated) and `browser.ts` (`BOTZIN_JS_FLAGS`, owner-accepted); no worker edited its oracle.
+- **Verdict.** PASS once the orchestrator lands the `transitionBodyAt` warm-up entry, citing the record above. With it, no site of these files is listed, and every suite passes on the frozen tree. Out of blocked.

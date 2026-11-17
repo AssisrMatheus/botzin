@@ -11,7 +11,7 @@
      `apps/game/e2e/allocation-sites.ts`. The gate's output for this task's files is read with those entries set aside.
   3. The module's own unit and parity tests, Classic 10/10 with no re-bless, MVP 7/7 and the restart suite (pools back
      to baseline, planted control still FAILs) pass. Logic, values and drawn frames unchanged.
-- **Attempts:** 3/3
+- **Attempts:** 2/3 (second budget from 2026-11-17; the first 3/3 is in the log)
 - **Depends on:** T-214 (the gate and the site list)
 
 ## Objective
@@ -216,3 +216,86 @@ now, with the T-327 write paths plus a harness option for V8 flags in `apps/game
 - **Proposed gate change (T-314):** start the 2 s trigger at READY, so the settle holds at least one full shot cycle
   (shot, damage, explosion, turn change), and open the window only after N shot events as well as 3000 frames.
   It applies to every site alike. A flat steady residue still shows (L2 above).
+
+### Attempt 5 (re-architect, 2026-11-17): technique step, Vector3 store found (Attempts not bumped)
+
+- **Found the store that makes `Vector3` `x`/`y` Tagged.** It is three.js r186, not our code: `CanvasTarget` makes an
+  unsized `new DepthTexture()` (`three/src/renderers/common/CanvasTarget.js:92`, image `{ width: undefined, height:
+undefined, depth: 1 }`, `DepthTexture.js:36`); the first `getDepthBuffer` reads `depthTexture.width`
+  (`WebGPUTextureUtils.js:582`), which is `source.getSize(_tempVec3).x` (`Texture.js:387`), and `TextureSource.getSize`
+  calls `target.set(undefined, undefined, 1)` (`TextureSource.js:97`). Probe `work/t-327/exp/v3probe.ts` (init script
+  through `AGENT_BROWSER_INIT_SCRIPTS`, traps `Vector3.prototype.isVector3`, wraps every method): one site in 3.6 million
+  calls over a 25 s shooting match, stack `getSize <- get width <- getDepthBuffer <- beginRender <- _renderScene <-
+pipeline.ts:144 <- match-engine.ts draw` at the first frame (`work/t-327/exp/out/V2.json`, real GPU `nvidia/ampere`).
+- **Fix verified by simulation.** `work/t-327/exp/out/fixtrap.js` gives every unsized `DepthTexture` a `-1 x -1` image at
+  construction; with it (`P5.json`) every `Vector3` map group in the page stores at 0 B (was 11.6 to 12.2 B/store in
+  `P3.json`), fresh `Vector3` 0 (was 5.9). The fix to land, in `apps/game/src/renderer/webgpu.ts` `createWebGpuRenderer`
+  (not a T-327 write path; the T-314 child or orchestrator that owns it): after `new WebGPURenderer(...)`, before
+  `init()`, `const image = renderer.getCanvasTarget().depthTexture.image; image.width = -1; image.height = -1;` citing
+  `docs/research/hud-allocation.md`. `getDepthBuffer` only compares these with `===` and overwrites them
+  (`WebGPUTextureUtils.js:612-628`), so no result or frame changes.
+- **`{ x, y }` literals stay Tagged:** `@noble/curves` `toAffine` (trystero Nostr) returns `{ x: bigint, y: bigint }`
+  (trace `toAffine+128/+147`; node repro `work/t-327/exp/litshare.mjs bigint`); `P5` `literalXY` still 6.0 B/store. Per-frame
+  doubles never live in `{ x, y }` literals: `Float64Array` cells, as attempt 4 did for `RadarFrame`.
+- Wrote `docs/research/hud-allocation.md` (cause, evidence, technique per case, five-step checklist), a paragraph in
+  `docs/best-practices/threejs.md` ("Boxed stores in optimised code"), the research index row. `shell/live-text.ts` left
+  as is: its rule is the React per-tick render (T-331), which the new page does not cover. `pnpm --filter @botzin/doc-links
+start check`: PASS, 0 broken.
+- **Next for the T-327 worker:** once the seed lands, re-run attempt 4's `L2`-style diagnostic (`opt.ts`,
+  `SETTLE_SHOOT=1 SETTLE_MS=120000 PROFILE=1`) to see what remains of `nameplate.update` 65 B/frame and `placeFrame`
+  26 B/frame; apply the checklist to what remains. The gate settle change (attempt 4) is still needed for warm-up.
+
+### 2026-11-17 orchestrator: back to open, second budget
+
+Technique: `docs/research/hud-allocation.md` (attempt 5). T-330 applies the `webgpu.ts` depth-texture seed first.
+Then: the last 65 B/frame of `nameplate.update` and `placeFrame` 26 B/frame, by the note's checklist (Vector3 stores
+should be gone; any `{ x, y }` literal goes to `Float64Array` cells). Owner accepted (2026-11-17) the radar cells and
+`BOTZIN_JS_FLAGS` in `e2e/browser.ts`; they land with this task.
+
+### Attempt 6 (re-analyst, 2026-11-17): second budget 1/3, nameplate.update 65-88 B/frame still open
+
+- Re-measure (seed and 10-shot settle in the tree; real clock settle 10 shots; manual clock settle shows 0 shot events, not my files): gate `g5-1.out` (record `work/runs/dc77178-d68d214a823f2a7f/t327-g1.result`, FAIL on others' sites). My files, real clock: `nameplate.ts update` 64.4 B/frame (516 B samples, flat), `gui-font glyphLayout` 16.7 (9 to 14 frames, on a plate text redraw), `wind-arrow.ts setBasis` 6.1 (LATE). Manual clock: none of my files. `pose3d`, `radar.build`, `placeFrame`, `sameFrame` are gone.
+- Changed: `nameplate.update` writes `screen` and `textBox` by field instead of `Vector2.set`/`Vector4.set`; `wind-arrow.ts` `toScene` by field stores and `setBasis` writes the 16 matrix elements as `makeBasis` does. Tests 23/23. Gate `g5-2.out` (`dc77178-f8c2a51b9d61be27/t327-g2`, with the `nameplate`/`toScene` edit only, before the `setBasis` write): `update` 87.7 B/frame (not lower), `setBasis` 6.0.
+- Partial-inlining diagnostic (`BOTZIN_JS_FLAGS=--max-inlined-bytecode-size=60`, `work/t-327/g5-inl.out`): `update` stays its own leaf at 85.8 B/frame, so the boxes are in `update`'s own body, not in a non-inlined callee; `makeBasis` (three.core.js:8063) shows as its own frame at 8.5 B/frame, which the `setBasis` edit removes (not yet re-measured). Wind-arrow pose frames appear only as decaying warm-up there.
+- `HYPOTHESIS` (untested): the three `mesh.matrix.elements[12..14] = n[0..2]` stores per shown plate box when `Matrix4.elements` has a generic (PACKED_ELEMENTS) kind. Experiment A (those stores removed) was started in the shared tree for a few seconds (14:45:05 to 14:45:14 UTC, `nameplate.ts`) and stopped and restored at the coordinator's order; its run never measured (empty log). Restored file equals `work/t-327/nameplate.good.ts`. Further experiments go on a copy only.
+- Not done: Classic rows, second same-key gate run, Accepted-sites proposal. `glyphLayout` is a per-redraw array (on change): proposed below if it stays after the other sites are clear.
+
+## Accepted sites (proposed), attempts 6 and 7 (proposals; the orchestrator moves validated ones)
+
+- `gui-font.ts glyphLayout`, kind: on a change. One `xs` array and one result object per plate text redraw (`nameplate.ts:104` `drawPlate` and `:216`, called when a plate's text or health changes). Measured: 11 frames in both full-settle runs (frames 1002..1809 in a 2381-frame window, two bursts at bins 5 and 7), 10.4 and 10.9 B/frame, sizes 520 to 540 B (an array growing by `push`). Proposed `maxFrames`: 20 (3 to 15 seen over 6 runs).
+- `nameplate.ts update => (native):0 atan / tan / abs`, kind: warm-up (the gate's DECAYING class). 0.4 to 1.3 B/frame in the first two bins (frames 137 to 306) of the window only: `update` is in Maglev there, where the `Math.atan/tan/abs` builtin calls box (`work/t-327/bench/mm.mjs`); flat and gone once TurboFan has it. Proposed: accept a DECAYING site whose last sample lies in the first 30 percent of the window and whose function reaches status 41 in the window; `maxFrames` 400. This is an oracle rule change (owner), not a code change.
+
+### Attempt 6, continuation (same attempt, coordinator messages): bisect done, oracle item 1 not met
+
+- Matrix4 hypothesis refuted: `work/t-327/exp/m4probe.ts` (`out/M4a.json`, real GPU, 11.5 million wrapped calls): fresh `new Matrix4().elements` is PACKED_DOUBLE (`%HasDoubleElements`), no non-number element in any call. `makeBasis` still boxes as an argument-passing site; `setBasis` now writes the 16 elements.
+- Bisect without touching the tree: `work/t-327/exp/variant.config.mjs` serves a variant of `nameplate.ts` from `work/t-327/variants/` through a Vite pre-plugin; `optv.ts`, `runv.sh`, `sites.mjs`. Update samples per window frame (516 B each), 120 s settle (all TurboFan, `L0`..`L3`, `M1`, `M2`): whole `update` 0.19; stopped before the projection 0.106; stopped before the first `dx` 0.0; no sqrt (M1) 0.098; sqrt called but unread (M2) 0.25. So the residue sits between the eye read and the visibility result (the `dx..distance` arithmetic and the `sqrtSlot(root)` call inside the per-plate loop), plus about 0.09 after it (project, anchor, quad, rect). `occluded` and `toTorque` are not it (V1 unchanged). `update` is Maglev until frame about 10700 in the real match (tier log `out/V0.json`), which the 50 s settle windows partly catch.
+- Tried and reverted: `Math.sqrt` for the plate loop distance. Gates `g6-1`, `g6-2` (key `dc77178-ffb7e064f0ff040f`, records `work/runs/dc77178-ffb7e064f0ff040f/t327-h1.result`, `t327-h2.result`; two gates at once cut the settle to 3972 and 3138 frames, so tiers differed): `update` 93.8 and 99.2 B/frame, no better. The tree holds the `sqrtSlot` version again (equal to `work/t-327/nameplate.good.ts`).
+- Final tree: Classic rows 1, 2, 3, 4, 8: 5/5 PASS, no re-bless (`work/runs/dc77178-4099bdb3156f76a0/t327-classic-g.result`). Tests 23/23 (nameplate, wind-arrow). Oracle item 1 NOT met, item 3 partial (MVP, restart not run).
+- Residue as proposed sites, none yet justified as "once per turn or only on a change":
+  - `nameplate.ts update` (profile line 437), 65 to 100 B/frame real clock, flat: not accepted (steady per-frame); cause inside the per-plate loop, cut points above.
+  - `wind-arrow.ts setBasis` 6 to 24 B/frame, `wind-arrow-pose.ts poseWindArrow`, `orientFromDir`, `torqueAxesOfCamera` 18 to 58 B/frame (LATE: after a wind change or camera move; the pose rebuilds on a change, but the functions run in Maglev for a long window in the loaded runs).
+  - `gui-font.ts glyphLayout` 10 to 38 B/frame in 8 to 15 frames: a plate text redraw (on a health or name change), one array and one result per call; trigger: `drawPlate` -> `glyphLayout` on a text change (`nameplate.ts:104`, `:216`).
+- Next, for a re-architect: the per-plate loop of `update` in TurboFan (variants in `work/t-327/variants/`), or a gate that holds the tiers (the manual clock shows none of these files).
+
+### Attempt 7 (re-analyst, 2026-11-17): full-settle gate, cause of the per-plate residue not named, two sites proposed
+
+- Step 1, gate under `work/.gpu-measure.lock` with a full settle (11501 and 11564 frames, 10 shots; keys `dc77178-e18aa5e3f5044dfb` and `dc77178-8629f269c0ea4b73`, they differ because peers edited; `work/t-327/g7-1.out`, `g7-2.out`, records `work/runs/<key>/t327-i1.result`, `t327-i2.result`): `wind-arrow.ts setBasis`, `wind-arrow-pose.ts` (`poseWindArrow`, `orientFromDir`, `torqueAxesOfCamera`), `radar`, `world-labels`, `trajectory-aid` are absent on both clocks. They only listed in the earlier runs that held a short settle (3000 to 4000 frames, two gates at once): a tier effect, not code. Left on the real clock: `nameplate.ts update` 195.1 and 198.7 B/frame (bins `322 263 25 47 45 ...` and `362 225 41 44 62 ...`: two heavy bins at the start of the window, then flat at about 40 samples per bin, about 90 B/frame), `gui-font.ts glyphLayout` 10.4 and 10.9 B/frame (11 frames in both), and `update => atan/tan/abs` 0.4 to 1.3 B/frame DECAYING (frames 137 to 306). Manual clock: none of these files.
+- Step 2, why `nameplate.update` stays. Evidence (all `work/t-327/exp/out/`):
+  - Tier: at the window's start `update` is Maglev (status 25, `V0.json` tier log: Maglev from frame 213, TurboFan only at about 10694, every shot deopts it back, `update 16385/25` at frames 821, 1043, 1897, 2518); the two heavy bins are that Maglev time, where each `Math.atan/tan/abs` builtin call boxes (the DECAYING lines) and every double result is boxed.
+  - Steady state in TurboFan (120 s settle, all `update` status 41): 0.19 samples per frame (about 98 B/frame, `L0`); stopped before the first `dx` 0.0 (`L3`); stopped before the projection 0.106 (`L2`); no sqrt 0.098 (`M1`); `sqrtSlot` called but unread 0.25 (`M2`). So the boxes are between the eye read and the visibility result and again after the projection; `occluded` and `toTorque` are not them (`V1`), nor is the `Matrix4` elements kind (`M4a.json`: `PACKED_DOUBLE`) nor any numeric field of `Vector2/3/4` or `Material.opacity` (`P7.json`, store probe on `x`, `y`, `z`, `w`, `opacity`, TurboFan: 0 B/store).
+  - Allocation stacks (`--trace-allocation-stack-interval=3000`, `S1`, last quarter of the log): the top frame is an optimised `update` at about 20 distinct code addresses, in clusters of 3 to 4 allocations spaced about 40 bytes apart (`0x...5a63, 5a86, 5aae, 5ad8` and `600a, 6054, 6095`): a run of boxed double stores, not one call. The optimised frames carry no source line, so the value is not named. `HYPOTHESIS` (untested): per-plate doubles flowing through `plate.*` fields or `const` locals live across the non-inlined `sqrtSlot`/`plateVisibilityOf`/`projectSlots` calls. Value-level cause: NOT established.
+- Step 3, classification:
+  - (a) fix: `wind-arrow.ts` `toScene`/`setBasis` (done, `makeBasis` boxed its 16 arguments), `nameplate.ts` `screen`/`textBox` field stores (done, no measured effect).
+  - (b) proposals, in "Accepted sites (proposed)" below and in `docs/mail/T-314.md`: `glyphLayout` (on a text change, `maxFrames` 20), and the DECAYING `update => atan/tan/abs` Maglev warm-up lines.
+  - (c) open, not proposed for acceptance: `nameplate.update` steady about 90 B/frame; it is a per-frame site. Next step for a re-architect: the `--print-opt-code` or `--trace-turbo` disassembly of `update` at the clustered addresses, or the Turbofan graph of the plate loop.
+- Step 4: two full-settle gate runs above (both FAIL on `nameplate.update`, `glyphLayout`, the DECAYING lines, and on other workers' sites); Classic rows 1, 2, 3, 4, 8 5/5 PASS no re-bless (`work/runs/dc77178-4099bdb3156f76a0/t327-classic-g.result`, tree unchanged since). MVP and restart not run (oracle item 3 partial). Tree: `sqrtSlot` restored, equals `work/t-327/nameplate.good.ts` plus nothing else.
+
+### Validation (2026-11-17, Opus re-architect) - FAIL
+
+- **Citations.** Read the T-327 log, attempts 1-7, and the T-341 hand-over. `pnpm --filter @botzin/doc-links start check`: `PASS doc-links check: 3058 citations in 670 files, 14 Covers entries, 0 broken`. New files (`effects/hypot.ts`, `effects/effect-clips.ts`, `renderer/camera-look.ts`, `packages/movie/src/trail.rs`) cite only `T-NNN` history; no spec covers them (no spec exists for these modules), a gap for the docs, not this oracle.
+- **Oracle.** Gate 3 runs on one key `dc77178-2ec7cc94d8f4eff9` (frozen tree, real GPU `nvidia/ampere`, 10-shot settle, `flock work/.gpu-measure{,.2}.lock`): `work/runs/dc77178-2ec7cc94d8f4eff9/val-gate-{1,2,3}.result`, all `FAIL game e2e` (real clock 111 / 120 / 107 unaccepted sites, 887 / 927 / 949 B/frame summed; manual 4 each, 131 / 143 / 138). Every site, owner, cause class and entry verdict: `work/t-314-final/residue.md`. Classic `val-classic.result` 10/10 PASS (no re-bless), restart `val-restart.result` 1/1 PASS, planted control `val-restart-plant.result`, MVP `val-mvp.result`, levers `val-levers.result` (same directory).
+- **Harness defect found.** The gate writes its heap profiles to `apps/game/work/allocation/` (cwd-relative, untracked, not ignored); `run-record` hashes untracked files under `apps/`, so each gate run changes the next run's key. Runs 1-2 shared the key by running side by side; run 3 shared it after moving the two runs' profiles to `work/t-314-final/profiles/`. Earlier "keys differ, peers edited" pairs are at least partly this.
+- **Oracle (this task).** Item 1: none of `wind-arrow*`, `radar`, `nameplate*`, `world-labels`, `trajectory-aid` lists a site in 3 runs on one key (only the `ok RECURRING engine` render lines). Still listed in a write path: `gui-font.ts:18 glyphLayout`, 12.5 / 15.8 / 12.8 B/frame in 13 / 14 / 12 frames. All of its bytes come from the React HUD, not the plates: the heap profiles (`work/t-314-final/profiles/real-clock-*.heapprofile`, `node work/t-314-final/callers.mjs <profile> glyphLayout`) put them under `Chat.tsx:133` > `chat-rules.ts:145 wrapLine` (26-35 KB), `CenterPrint` and `GuiTextView`. The `nameplate.ts update => atan/tan/abs` warm-up proposal is moot (that code left with T-341). Item 3: tests pass (apps/game 1185 pass bar the browser test). Classic `work/runs/dc77178-2ec7cc94d8f4eff9/val-classic.result` 10/10 PASS, no re-bless; restart `val-restart.result` 1/1 PASS; planted control `val-restart-plant.result` FAILs as expected; MVP `val-mvp.result` 7/7 PASS; levers `val-levers.result` PASS (all key `dc77178-2ec7cc94d8f4eff9`).
+- **Frames.** Viewed this run's Classic frames `work/t-130/evidence/2026-11-17T16-58-59-462Z/final.png` and `fire.png`: bot, terrain, sky, HUD and the plate `Player.1 (1)` with its bar, as before.
+- **Diff.** none against invariants or owner rules. Oracle files: `git diff HEAD --stat -- apps/game/e2e` lists only `allocation-sites.ts` (orchestrator, the approved additive-pass engine entry), `allocation.ts` and `levers.ts` (T-336, validated) and `browser.ts` (`BOTZIN_JS_FLAGS`, owner-accepted); no worker edited its oracle.
+- **Verdict.** FAIL on item 1 only: `gui-font.ts glyphLayout` is listed. The `glyphLayout` maxFrames 20 proposal is rejected: it names the wrong trigger and its count is observed, not from code. The fix is in T-331's paths: wrap each chat line once when it arrives, not on every HUD render. No T-327 code needs to change. The task closes when the gate stops listing the site.

@@ -366,12 +366,15 @@ export const loadEnvironment = async ({
     /** The camera filter of the liquid the eye is in (`EyeSubmerged`, T-184; `GameRenderFilters` `bin:0x4841d0`, T-246: `water-liquid.ts`). */
     eyeFilter: () => frameFilter(waters),
     /** Centres the sky on the camera, fogs it for the camera's height and advances every block's clock. */
-    follow: (camera: Vector3Like, clockSeconds: number) => {
-      sky.follow(camera, clockSeconds);
+    follow: (camera: Vector3Like, clock: { readonly seconds: number }) => {
+      sky.follow(camera, clock);
 
-      for (const water of waters) {
-        water.update(clockSeconds);
-        water.setEye(camera.x, camera.y, camera.z);
+      // eslint-disable-next-line @typescript-eslint/prefer-for-of -- a `for of` makes an iterator per call on the frame path (T-330)
+      for (let index = 0; index < waters.length; index += 1) {
+        const water = waters[index];
+
+        water?.update(clock);
+        water?.setEye(camera);
       }
     },
     objects: [

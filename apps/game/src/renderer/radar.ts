@@ -49,18 +49,19 @@ import {
 } from 'three/webgpu';
 
 import {
-  botMarker,
+  botMarkerFrame,
   createMarkerOffset,
+  createRadarFrame,
   RADAR_CENTRE_COLOUR,
   RADAR_TARGET_COLOUR,
   radarCentre,
-  radarHeading,
-  radarRadius,
+  radarHeadingFrame,
   radarRect,
   radarTeamColour,
-  targetMarker
+  targetMarkerFrame
 } from '../shell/hud/radar-rule.ts';
 import { radarParams } from './radar-params.ts';
+import { type ScalarNode, scalarUniform } from './scalar-uniform.ts';
 
 /** The dev routes of the two bitmaps (`apps/game/astro.config.mjs` `HUD_IMAGE_URL`; local only). */
 const BASE_ROUTE = '/__dev/hud/radar_base.png';
@@ -151,9 +152,7 @@ export const createRadar = async () => {
   const scene = new Scene();
   // The control's pixels, y down, in device pixels: the camera maps (0, 0) to the canvas's top-left.
   const camera = new OrthographicCamera(0, 1, 0, 1, 0.1, 10);
-  const compassAlpha = uniform(0.7);
-  /** A scalar the shaders read: a uniform float. */
-  type FloatUniform = typeof compassAlpha;
+  const compassAlpha = scalarUniform(0.7);
   const textures: Texture[] = [base, compass];
   const materials: MeshBasicNodeMaterial[] = [];
   const geometries: BufferGeometry[] = [];
@@ -162,7 +161,7 @@ export const createRadar = async () => {
   camera.updateMatrixWorld();
 
   /** A quad textured with one bitmap, drawn at `opacity` times the bitmap's alpha. */
-  const bitmapQuad = (map: Texture, opacity: FloatUniform) => {
+  const bitmapQuad = (map: Texture, opacity: ScalarNode) => {
     const geometry = new PlaneGeometry(1, 1);
     const material = new MeshBasicNodeMaterial({
       ...BLEND,
@@ -186,7 +185,7 @@ export const createRadar = async () => {
   };
 
   /** A pool of smooth round points: GL_POINT_SMOOTH's disc of `size` pixels, coloured per instance. */
-  const pointPool = (capacity: number, size: FloatUniform) => {
+  const pointPool = (capacity: number, size: ScalarNode) => {
     const geometry = new PlaneGeometry(1, 1);
     const colours = new Float32Array(capacity * 3);
     const material = new MeshBasicNodeMaterial(BLEND);
@@ -208,15 +207,17 @@ export const createRadar = async () => {
     return { colours, mesh };
   };
 
-  const baseQuad = bitmapQuad(base, uniform(1));
-  const compassQuad = bitmapQuad(compass, compassAlpha);
-  const botSize = uniform(3);
-  const targetSize = uniform(6);
-  const bots = pointPool(MAX_BOTS + 1, botSize);
-  const targetPoint = pointPool(1, targetSize);
+  const baseQuad = bitmapQuad(base, scalarUniform(1).node);
+  const compassQuad = bitmapQuad(compass, compassAlpha.node);
+  const botSize = scalarUniform(3);
+  const targetSize = scalarUniform(6);
+  const bots = pointPool(MAX_BOTS + 1, botSize.node);
+  const targetPoint = pointPool(1, targetSize.node);
 
   // The original's order: base, points, compass.
   baseQuad.renderOrder = 0;
+  // The compass turns every frame: its matrix is written by `render` (see there), not composed from `rotation`.
+  compassQuad.matrixAutoUpdate = false;
   bots.mesh.renderOrder = 1;
   targetPoint.mesh.renderOrder = 2;
   compassQuad.renderOrder = 3;
@@ -280,7 +281,6 @@ export const createRadar = async () => {
 
   // Scratch state: nothing is allocated per frame.
   const place = new Matrix4();
-  const offset = createMarkerOffset();
   const centre = createMarkerOffset();
   const cameraPosition: [number, number] = [0, 0];
   const botPosition: [number, number] = [0, 0];
@@ -288,24 +288,247 @@ export const createRadar = async () => {
   let css = radarRect(1, 1);
   let stageWidth = 0;
   let stageHeight = 0;
+  // The compass's turn about z in radians (what `rotation.z` held).
+  const turn = new Float64Array(1);
+  let compassScaleX = 1;
+  let compassScaleY = 1;
+  let layoutScale = 0;
+  let layoutDrawingWidth = 0;
+  let layoutDrawingHeight = 0;
+  let bx = 0;
+  let by = 0;
+  let cx = 0;
+  let cy = 0;
   let width = 0;
   let height = 0;
   let disposed = false;
 
-  /** Puts instance `index` of a pool at the pixel `(x, y)` with the colour. */
+  // The point being placed: x, y and the side in pixels. Numbers cross `setPoint` in this array, not as arguments: a double
+  // passed to a function that is not inlined is boxed in a new HeapNumber.
+  const point = new Float64Array(3);
+  // The frame's heading, range and radius and the marker scratch (`radar-rule.ts` `RadarFrame`).
+  const frame = createRadarFrame();
+  // A float32 slot: `Math.fround` without the call.
+  const single = new Float32Array(1);
+
+  // `place` is `Matrix4.set(side, 0, 0, x, 0, side, 0, y, 0, 0, 1, 0, 0, 0, 0, 1)`: only these four elements change.
+  place.identity();
+
+  /** Puts instance `index` of a pool at `point` (x, y, side) with the colour. */
   const setPoint = (
     pool: { colours: Float32Array; mesh: InstancedMesh },
     index: number,
-    x: number,
-    y: number,
-    side: number,
     colour: readonly [number, number, number]
   ) => {
-    place.set(side, 0, 0, x, 0, side, 0, y, 0, 0, 1, 0, 0, 0, 0, 1);
+    const te = place.elements;
+
+    te[0] = point[2] ?? 0;
+    te[5] = point[2] ?? 0;
+    te[12] = point[0] ?? 0;
+    te[13] = point[1] ?? 0;
     pool.mesh.setMatrixAt(index, place);
     pool.colours[index * 3] = colour[0] / 255;
     pool.colours[index * 3 + 1] = colour[1] / 255;
     pool.colours[index * 3 + 2] = colour[2] / 255;
+  };
+
+  // What `build` last read, as unboxed numbers: the camera's heading and position elements, the levers, the aim, the layout
+  // scale, then per drawn bot its x, y and team. `build` is a function of these alone, so a frame whose inputs equal them
+  // keeps the points it has (the overlay target is still cleared and drawn each frame).
+  const radarSig = new Float64Array(16 + (MAX_BOTS + 1) * 3);
+  let radarSigCount = -1;
+  let radarSigBots = 0;
+
+  /** Compares one value with its saved slot and saves it; true when it differed. */
+  const differs = (slot: number, value: number) => {
+    if (radarSig[slot] === value) {
+      return false;
+    }
+
+    radarSig[slot] = value;
+
+    return true;
+  };
+
+  /** Whether any input of `build` differs from the last call's (the new values are saved either way). */
+  const changed = (
+    cameraElements: ArrayLike<number>,
+    entities: readonly RadarEntity[],
+    controlId: null | number,
+    scale: number,
+    aim: null | readonly [number, number]
+  ) => {
+    const params = radarParams;
+    let moved = false;
+
+    moved = differs(0, cameraElements[2] ?? 0) || moved;
+    moved = differs(1, cameraElements[10] ?? 0) || moved;
+    moved = differs(2, cameraElements[12] ?? 0) || moved;
+    moved = differs(3, cameraElements[14] ?? 0) || moved;
+    moved = differs(4, params.show ? 1 : 0) || moved;
+    moved = differs(5, params.range) || moved;
+    moved = differs(6, params.radiusScale) || moved;
+    moved = differs(7, params.compassAlpha) || moved;
+    moved = differs(8, params.botPointSize) || moved;
+    moved = differs(9, params.targetPointSize) || moved;
+    moved = differs(10, scale) || moved;
+    moved = differs(11, css.width) || moved;
+    moved = differs(12, aim === null ? Number.NaN : aim[0]) || moved;
+    moved = differs(13, aim === null ? Number.NaN : aim[1]) || moved;
+    moved = differs(14, bx * 65_536 + by) || moved;
+    moved = differs(15, cx * 65_536 + cy) || moved;
+
+    let bots = 0;
+
+    // eslint-disable-next-line @typescript-eslint/prefer-for-of -- an indexed loop: `for...of` allocates an iterator and a result object per step in V8's baseline optimising tier (`work/t-327/bench`).
+    for (let index = 0; index < entities.length; index += 1) {
+      const entity = entities[index];
+
+      if (
+        entity?.kind !== 'bot' ||
+        entity.id === controlId ||
+        (entity.life !== 'alive' && entity.life !== 'dead')
+      ) {
+        continue;
+      }
+
+      if (bots <= MAX_BOTS) {
+        const slot = 16 + bots * 3;
+
+        moved = differs(slot, entity.curr.position[0]) || moved;
+        moved = differs(slot + 1, entity.curr.position[1]) || moved;
+        moved = differs(slot + 2, entity.team ?? Number.NaN) || moved;
+      }
+
+      bots += 1;
+    }
+
+    if (bots !== radarSigBots || radarSigCount < 0) {
+      radarSigBots = bots;
+      radarSigCount = 0;
+      moved = true;
+    }
+
+    return moved;
+  };
+
+  /** Builds the points (the compass turn, the centre, the bots and the target) for one set of inputs. */
+  const build = (
+    cameraElements: ArrayLike<number>,
+    entities: readonly RadarEntity[],
+    controlId: null | number,
+    scale: number,
+    aim: null | readonly [number, number]
+  ) => {
+    const params = radarParams;
+    // three column-major elements: right = (0, 1, 2), back = (8, 9, 10), translation = (12, 13, 14); Torque
+    // `(tx, ty, tz) = (sx, -sz, sy)`, so the matrix row 1 is `(right.y, forward.y) = (-e[2], e[10])`
+    // (`wind-arrow-pose.ts` `torqueAxesOfCamera`).
+    // `radarHeading(-e[2], e[10])` is `radarAngle(e[2], -e[10])`: the numbers cross the calls in `frame`, not as
+    // arguments or results (a double passed to a function that is not inlined is boxed).
+    frame[3] = cameraElements[2] ?? 0;
+    frame[4] = -(cameraElements[10] ?? 0);
+    radarHeadingFrame(frame);
+    // `radarRadius(css.width, radiusScale)`: `fround(fround(width * 0.5) * scale)` (`bin:0x5606dd-0x5606ff`).
+    frame[1] = params.range;
+    single[0] = css.width * 0.5;
+    single[0] = single[0] * params.radiusScale;
+    frame[2] = single[0];
+
+    cameraPosition[0] = cameraElements[12] ?? 0;
+    cameraPosition[1] = -(cameraElements[14] ?? 0);
+
+    baseQuad.visible = params.show;
+    // `glRotatef(-heading, 0, 0, 1)` in the y-down GUI projection is the same rotation as this mesh's in its local axes.
+    // Written as `Object3D.updateMatrix` would (`compose` of the position, the quaternion of an Euler turn about z, and the
+    // scale; three r186 `Matrix4.compose`, `Quaternion.setFromEuler`), so the matrix is the same without the Euler and
+    // quaternion callbacks running every frame.
+    turn[0] = (-(frame[0] ?? 0) * Math.PI) / 180;
+
+    const half = turn[0] * 0.5;
+    const qz = Math.sin(half);
+    const qw = Math.cos(half);
+    const qz2 = qz + qz;
+    const zz = qz * qz2;
+    const wz = qw * qz2;
+    const compass = compassQuad.matrix.elements;
+
+    compass[0] = (1 - zz) * compassScaleX;
+    compass[1] = wz * compassScaleX;
+    compass[4] = -wz * compassScaleY;
+    compass[5] = (1 - zz) * compassScaleY;
+    compassQuad.matrixWorldNeedsUpdate = true;
+    compassAlpha.holder.x = params.compassAlpha;
+    botSize.holder.x = params.botPointSize * scale;
+    targetSize.holder.x = params.targetPointSize * scale;
+
+    // The centre point first, then the bots (`bin:0x560d60-0x560f71`).
+    let count = 0;
+
+    if (params.show) {
+      point[0] = cx;
+      point[1] = cy;
+      point[2] = botSize.holder.x + 2;
+      setPoint(bots, count, RADAR_CENTRE_COLOUR);
+      count += 1;
+
+      // eslint-disable-next-line @typescript-eslint/prefer-for-of -- an indexed loop: `for...of` allocates an iterator and a result object per step in V8's baseline optimising tier (`work/t-327/bench`).
+      for (let index = 0; index < entities.length; index += 1) {
+        const entity = entities[index];
+
+        if (
+          entity === undefined ||
+          count > MAX_BOTS ||
+          entity.kind !== 'bot' ||
+          entity.id === controlId ||
+          (entity.life !== 'alive' && entity.life !== 'dead')
+        ) {
+          continue;
+        }
+
+        botPosition[0] = entity.curr.position[0];
+        botPosition[1] = entity.curr.position[1];
+
+        if (!botMarkerFrame(frame, cameraPosition, botPosition)) {
+          continue;
+        }
+
+        const colour = radarTeamColour(entity.team);
+
+        point[0] = (centre.x + (frame[6] ?? 0)) * scale - bx;
+        point[1] = (centre.y + (frame[7] ?? 0)) * scale - by;
+        point[2] = botSize.holder.x + 2;
+        setPoint(bots, count, colour);
+        count += 1;
+      }
+    }
+
+    bots.mesh.count = count;
+    bots.mesh.instanceMatrix.needsUpdate = true;
+    (
+      bots.mesh.geometry.getAttribute('aColour') as InstancedBufferAttribute
+    ).needsUpdate = true;
+
+    // The control vehicle's target point (`bin:0x560fab`), drawn only when a target is given.
+    targetPoint.mesh.count = 0;
+
+    if (
+      params.show &&
+      aim !== null &&
+      targetMarkerFrame(frame, cameraPosition, aim)
+    ) {
+      point[0] = (centre.x + (frame[6] ?? 0)) * scale - bx;
+      point[1] = (centre.y + (frame[7] ?? 0)) * scale - by;
+      point[2] = targetSize.holder.x + 2;
+      setPoint(targetPoint, 0, RADAR_TARGET_COLOUR);
+      targetPoint.mesh.count = 1;
+      targetPoint.mesh.instanceMatrix.needsUpdate = true;
+      (
+        targetPoint.mesh.geometry.getAttribute(
+          'aColour'
+        ) as InstancedBufferAttribute
+      ).needsUpdate = true;
+    }
   };
 
   /**
@@ -336,23 +559,41 @@ export const createRadar = async () => {
 
     const scale = drawingSize.x / stage.cssWidth;
 
-    if (stage.cssWidth !== stageWidth || stage.cssHeight !== stageHeight) {
+    // The layout (the control's box in device pixels, the centre and the two quads' placement) depends only on the stage,
+    // the drawing size and the scale: it is rebuilt when one changes, not every frame.
+    if (
+      stage.cssWidth !== stageWidth ||
+      stage.cssHeight !== stageHeight ||
+      scale !== layoutScale ||
+      drawingSize.x !== layoutDrawingWidth ||
+      drawingSize.y !== layoutDrawingHeight
+    ) {
       stageWidth = stage.cssWidth;
       stageHeight = stage.cssHeight;
+      layoutScale = scale;
+      layoutDrawingWidth = drawingSize.x;
+      layoutDrawingHeight = drawingSize.y;
       css = radarRect(stageWidth, stageHeight);
+      // The control's box in device pixels: the overlay target is exactly this big, and points are placed inside it.
+      bx = Math.round(css.left * scale);
+      by = Math.round(css.top * scale);
+      box.value.set(
+        bx,
+        by,
+        Math.max(1, Math.round(css.width * scale)),
+        Math.max(1, Math.round(css.height * scale))
+      );
+      screen.value.copy(drawingSize);
+      radarCentre(css, centre);
+      cx = centre.x * scale - bx;
+      cy = centre.y * scale - by;
+      baseQuad.position.set(cx, cy, 0);
+      baseQuad.scale.set(css.width * scale, css.height * scale, 1);
+      compassScaleX = css.width * scale;
+      compassScaleY = css.height * scale;
+      compassQuad.matrix.elements[12] = cx;
+      compassQuad.matrix.elements[13] = cy;
     }
-
-    // The control's box in device pixels: the overlay target is exactly this big, and points are placed inside it.
-    const bx = Math.round(css.left * scale);
-    const by = Math.round(css.top * scale);
-
-    box.value.set(
-      bx,
-      by,
-      Math.max(1, Math.round(css.width * scale)),
-      Math.max(1, Math.round(css.height * scale))
-    );
-    screen.value.copy(drawingSize);
 
     if (box.value.z !== width || box.value.w !== height) {
       width = box.value.z;
@@ -363,110 +604,8 @@ export const createRadar = async () => {
       camera.updateProjectionMatrix();
     }
 
-    const params = radarParams;
-    // three column-major elements: right = (0, 1, 2), back = (8, 9, 10), translation = (12, 13, 14); Torque
-    // `(tx, ty, tz) = (sx, -sz, sy)`, so the matrix row 1 is `(right.y, forward.y) = (-e[2], e[10])`
-    // (`wind-arrow-pose.ts` `torqueAxesOfCamera`).
-    const heading = radarHeading(
-      -(cameraElements[2] ?? 0),
-      cameraElements[10] ?? 0
-    );
-    const radius = radarRadius(css.width, params.radiusScale);
-
-    radarCentre(css, centre);
-    cameraPosition[0] = cameraElements[12] ?? 0;
-    cameraPosition[1] = -(cameraElements[14] ?? 0);
-
-    const cx = centre.x * scale - bx;
-    const cy = centre.y * scale - by;
-
-    baseQuad.visible = params.show;
-    baseQuad.position.set(cx, cy, 0);
-    baseQuad.scale.set(css.width * scale, css.height * scale, 1);
-    compassQuad.position.set(cx, cy, 0);
-    compassQuad.scale.set(css.width * scale, css.height * scale, 1);
-    // `glRotatef(-heading, 0, 0, 1)` in the y-down GUI projection is the same rotation as this mesh's in its local axes.
-    compassQuad.rotation.z = (-heading * Math.PI) / 180;
-    compassAlpha.value = params.compassAlpha;
-    botSize.value = params.botPointSize * scale;
-    targetSize.value = params.targetPointSize * scale;
-
-    // The centre point first, then the bots (`bin:0x560d60-0x560f71`).
-    let count = 0;
-
-    if (params.show) {
-      setPoint(bots, count, cx, cy, botSize.value + 2, RADAR_CENTRE_COLOUR);
-      count += 1;
-
-      for (const entity of entities) {
-        if (
-          count > MAX_BOTS ||
-          entity.kind !== 'bot' ||
-          entity.id === controlId ||
-          (entity.life !== 'alive' && entity.life !== 'dead')
-        ) {
-          continue;
-        }
-
-        botPosition[0] = entity.curr.position[0];
-        botPosition[1] = entity.curr.position[1];
-
-        if (
-          !botMarker(
-            offset,
-            heading,
-            cameraPosition,
-            botPosition,
-            params.range,
-            radius
-          )
-        ) {
-          continue;
-        }
-
-        const colour = radarTeamColour(entity.team);
-
-        setPoint(
-          bots,
-          count,
-          (centre.x + offset.x) * scale - bx,
-          (centre.y + offset.y) * scale - by,
-          botSize.value + 2,
-          colour
-        );
-        count += 1;
-      }
-    }
-
-    bots.mesh.count = count;
-    bots.mesh.instanceMatrix.needsUpdate = true;
-    (
-      bots.mesh.geometry.getAttribute('aColour') as InstancedBufferAttribute
-    ).needsUpdate = true;
-
-    // The control vehicle's target point (`bin:0x560fab`), drawn only when a target is given.
-    targetPoint.mesh.count = 0;
-
-    if (
-      params.show &&
-      aim !== null &&
-      targetMarker(offset, heading, cameraPosition, aim, params.range, radius)
-    ) {
-      setPoint(
-        targetPoint,
-        0,
-        (centre.x + offset.x) * scale - bx,
-        (centre.y + offset.y) * scale - by,
-        targetSize.value + 2,
-        RADAR_TARGET_COLOUR
-      );
-      targetPoint.mesh.count = 1;
-      targetPoint.mesh.instanceMatrix.needsUpdate = true;
-      (
-        targetPoint.mesh.geometry.getAttribute(
-          'aColour'
-        ) as InstancedBufferAttribute
-      ).needsUpdate = true;
+    if (changed(cameraElements, entities, controlId, scale, aim)) {
+      build(cameraElements, entities, controlId, scale, aim);
     }
 
     const autoClear = renderer.autoClear;
@@ -524,7 +663,7 @@ export const createRadar = async () => {
     /** The last frame's draws, for tests and the debug probe: the heading and how many points were drawn. */
     last: () => ({
       botPoints: bots.mesh.count,
-      compassRotation: compassQuad.rotation.z,
+      compassRotation: turn[0],
       rect: css
     }),
     render

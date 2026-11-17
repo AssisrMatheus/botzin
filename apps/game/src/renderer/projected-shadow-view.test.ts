@@ -28,7 +28,9 @@ const noTarget = () => null;
 const state = { amount: 0 };
 
 /** The scene's `getHazeAndFog`, as a constant. */
-const hazeOf = () => state.amount;
+const hazeOf = (cells: Float64Array) => {
+  cells[3] = state.amount;
+};
 
 /** The sun's travel direction, straight down. */
 const lightDown = (): readonly [number, number, number] => [0, 0, -1];

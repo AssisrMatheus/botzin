@@ -7,7 +7,11 @@ import {
   imageTimeoutMs,
   imageTimeScale,
   lookPositions,
+  newImageThread,
+  placeLookThreads,
+  placeLookThreadsFrom,
   stepImageThread,
+  stepImageThreadInto,
   weaponImageOf,
   weaponVisible
 } from './image-animation.ts';
@@ -151,6 +155,74 @@ describe('image states to sequences (T-065)', () => {
     ).toBe('fire');
   });
 
+  test('T-329: the arm position clamp is the Math.min/Math.max form bit for bit, and the cell form places the same threads', () => {
+    const range = (80 * Math.PI) / 180;
+    /** The clamp as it was written before T-329. */
+    const reference = (pitch: number) =>
+      Math.min(1, Math.max(0, (pitch - -range) / (range - -range)));
+    const pitches = [
+      -0,
+      0,
+      -range,
+      range,
+      -range * 1.01,
+      range * 1.01,
+      0.123456789,
+      -0.987654321,
+      Number.NaN,
+      Number.POSITIVE_INFINITY,
+      Number.NEGATIVE_INFINITY
+    ];
+    const cell = new Float64Array(1);
+
+    for (const pitch of pitches) {
+      expect(Object.is(armPosition(pitch), reference(pitch))).toBe(true);
+
+      for (const rootAction of [true, false]) {
+        const arm = { cell: new Float64Array(1) };
+        const look = { cell: new Float64Array(1) };
+        const armCells = { cell: new Float64Array(1) };
+        const lookCells = { cell: new Float64Array(1) };
+
+        placeLookThreads(pitch, rootAction, arm, look);
+        cell[0] = pitch;
+        placeLookThreadsFrom(cell, rootAction, armCells, lookCells);
+        expect(Object.is(armCells.cell[0], arm.cell[0])).toBe(true);
+        expect(Object.is(lookCells.cell[0], look.cell[0])).toBe(true);
+      }
+    }
+  });
+
+  test('T-329: two alternating records give the threads stepImageThread makes, state after state and across weapons', () => {
+    const steps = [
+      ['SingleCannon', 'activate'],
+      ['SingleCannon', 'ready'],
+      ['SingleCannon', 'power'],
+      ['SingleCannon', 'startFire'],
+      ['SingleCannon', 'fire'],
+      ['SingleCannon', 'reload'],
+      ['SingleCannon', 'ready'],
+      ['AssaultRifle', 'ready'],
+      ['AssaultRifle', 'fire'],
+      [null, null],
+      ['SingleCannon', 'moving'],
+      ['SingleCannon', 'noAmmo']
+    ] as const;
+    const records = [newImageThread(), newImageThread()] as const;
+    let made: ReturnType<typeof stepImageThread>['thread'] | undefined;
+    let pooled: (typeof records)[number] | undefined;
+
+    for (const [weapon, state] of steps) {
+      const step = stepImageThread(made, weapon, state);
+      const target = pooled === records[0] ? records[1] : records[0];
+      const entered = stepImageThreadInto(pooled, weapon, state, target);
+
+      made = step.thread;
+      pooled = target;
+      expect([entered, { ...pooled }]).toEqual([step.entered, { ...made }]);
+    }
+  });
+
   test('a new weapon drops the old sequence', () => {
     const first = stepImageThread(undefined, 'SingleCannon', 'fire').thread;
 
@@ -181,5 +253,30 @@ describe('image states to sequences (T-065)', () => {
     expect(hidden).toEqual(['moving']);
     // No image state (nothing mounted yet) is not a reason to hide a weapon that arrives later.
     expect(weaponVisible(null)).toBe(true);
+  });
+});
+
+describe('placeLookThreads (T-329)', () => {
+  test('sets the two threads to what lookPositions returns, for both kinds of action', () => {
+    for (const rootAction of [true, false]) {
+      for (const pitch of [-2, -1.4, -0.3, 0, 0.7, 1.4, 3]) {
+        const arm = { cell: Float64Array.of(9) };
+        const look = { cell: Float64Array.of(9) };
+        const expected = lookPositions(pitch, rootAction);
+
+        placeLookThreads(pitch, rootAction, arm, look);
+        expect(arm.cell[0]).toBe(expected.arm);
+        expect(look.cell[0]).toBe(expected.look);
+      }
+    }
+  });
+
+  test('bodySequences gives the same names every call, and the same object for a weapon', () => {
+    expect(bodySequences('AssaultRifle')).toBe(bodySequences('AssaultRifle'));
+    expect(bodySequences('AssaultRifle')).toEqual({
+      arm: 'shotriflelook',
+      root: 'shotrifleroot'
+    });
+    expect(bodySequences(null)).toEqual({ arm: 'look', root: 'root' });
   });
 });

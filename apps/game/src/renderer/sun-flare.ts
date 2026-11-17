@@ -75,6 +75,12 @@ export type FlareRule = {
     lightDirection: readonly [number, number, number],
     lineOfSight: boolean
   ) => FlareFrame;
+  /** {@link FlareRule.frame} with `dt` in `cell[0]`, for a rule that has the typed-cell form (T-329). */
+  readonly frameFrom?: (
+    cell: Float64Array,
+    lightDirection: readonly [number, number, number],
+    lineOfSight: boolean
+  ) => FlareFrame;
   readonly reset: () => void;
 };
 
@@ -100,14 +106,52 @@ export const flareHalfSize = (
   size: number
 ) => (distance / (drawingWidth / SUN_FLARE_REFERENCE_WIDTH) / 2) * size;
 
-/** Torque `(x, y, z)` is the scene's `(x, z, -y)`. */
-const toScene = (
-  [x, y, z]: readonly [number, number, number],
-  target: Vector3
-) => target.set(x, z, -y);
+/** {@link flareHalfSize} written to `out[at]`, so a frame passes and returns no boxed number (T-329). The same expression. */
+const flareHalfSizeInto = (
+  out: Float64Array,
+  at: number,
+  distance: number,
+  drawingWidth: number,
+  size: number
+) => {
+  out[at] = (distance / (drawingWidth / SUN_FLARE_REFERENCE_WIDTH) / 2) * size;
+};
 
-/** The scratch vector of the frame (no allocation per frame). */
-const scratch = new Vector3();
+/**
+ * A `Vector3` whose components live in a `Float64Array`, for the uniforms the flare rewrites every frame. A plain vector keeps
+ * each component in an object field, and the browser boxes a double stored there (T-329); a typed array does not. The GPU
+ * reads `x`, `y` and `z` as 32-bit floats anyway, so what is uploaded is the same number. Made with `backedVector3`.
+ */
+type BackedVector3 = Vector3 & { cells: Float64Array };
+
+/** The accessor of one component of {@link BackedVector3}. */
+const component = (index: number): PropertyDescriptor => ({
+  configurable: true,
+  /** Reads the component from the cells. */
+  get(this: BackedVector3) {
+    return this.cells[index] ?? 0;
+  },
+  /** Writes the component to the cells, making them on the first write (the vector's constructor sets a component before any field exists). */
+  set(this: BackedVector3, value: number) {
+    const own = this as { cells?: Float64Array };
+
+    own.cells ??= new Float64Array(3);
+    own.cells[index] = value;
+  }
+});
+
+/** The class behind {@link backedVector3}: `Vector3`'s own methods over accessors that read and write the cells. */
+class BackedVector3Class extends Vector3 {}
+
+Object.defineProperties(BackedVector3Class.prototype, {
+  x: component(0),
+  y: component(1),
+  z: component(2)
+});
+
+/** A vector over a `Float64Array` of its own, starting at `(x, y, z)`. */
+const backedVector3 = (x = 0, y = 0, z = 0) =>
+  new BackedVector3Class(x, y, z) as BackedVector3;
 
 /**
  * Builds the flare quad. `lightDirection` is the sun light's direction in Torque axes (the way light travels) and
@@ -154,11 +198,16 @@ export const createSunFlare = ({
   );
   geometry.setIndex([0, 1, 2, 0, 2, 3]);
 
-  const colour = uniform(new Vector3(1, 1, 1));
-  const centre = uniform(new Vector3());
-  const half = uniform(0);
-  const localHalf = uniform(0);
-  const angle = uniform(0);
+  const colourVector = backedVector3(1, 1, 1);
+  const centreVector = backedVector3();
+  const colour = uniform(colourVector);
+  const centre = uniform(centreVector);
+  /** The remote half-size, the local one and the angle: one vector, `x`, `y` and `z`, written through its cells. */
+  const sizeVector = backedVector3();
+  const sizes = uniform(sizeVector);
+  const half = sizes.x;
+  const localHalf = sizes.y;
+  const angle = sizes.z;
   const encodedBlend = uniform(1);
   const sample = texture(map, uv());
   // The camera's right and up axes in the world: its world matrix applied to (1, 0, 0) and (0, 1, 0).
@@ -175,7 +224,7 @@ export const createSunFlare = ({
    * disabled for sort type 5). Both add in the encoded domain and read the frame as drawn so far, so the local quad adds
    * over the remote one.
    */
-  const makeMaterial = (halfSize: typeof half, depthTest: boolean) => {
+  const makeMaterial = (halfSize: Node<'float'>, depthTest: boolean) => {
     const material = new MeshBasicNodeMaterial();
 
     material.positionNode = centre
@@ -251,17 +300,24 @@ export const createSunFlare = ({
   let last: FlareFrame | undefined;
   /** Whether the next update starts the animation (the first draw, or after a rewind). */
   let started = false;
-  let previous = 0;
+  /** The time of the last frame: a typed cell, because a `let` captured by the closure boxes each double it is given (T-329). */
+  const previous = new Float64Array(1);
+  /** The seconds of the frame, passed to the rule as a cell. */
+  const dtCell = new Float64Array(1);
+  /** The time `update` was given, as a cell for `updateFrom`. */
+  const clockCell = new Float64Array(1);
 
   /**
    * Runs one frame at `seconds` on the flare's own clock (the time since playback began) and places the quad
    * `visibleDistance * 0.999` from the camera toward the sun. A time that went backward restarts the animation, then one
    * frame covers the whole elapsed time.
    */
-  const update = (seconds: number, view: FlareView) => {
-    if (!started || seconds < previous) {
+  const updateFrom = (cell: Float64Array, view: FlareView) => {
+    const seconds = cell[0] ?? 0;
+
+    if (!started || seconds < (previous[0] ?? 0)) {
       rule.reset();
-      previous = 0;
+      previous[0] = 0;
       started = true;
     }
 
@@ -287,26 +343,48 @@ export const createSunFlare = ({
       lineOfSight = view.lineOfSight(rayFrom, rayTo);
     }
 
-    const frame = rule.frame(seconds - previous, lightDirection, lineOfSight);
+    dtCell[0] = (cell[0] ?? 0) - (previous[0] ?? 0);
 
-    previous = seconds;
+    const frame =
+      rule.frameFrom === undefined
+        ? rule.frame(dtCell[0], lightDirection, lineOfSight)
+        : rule.frameFrom(dtCell, lightDirection, lineOfSight);
+
+    previous[0] = cell[0] ?? 0;
     last = frame;
 
     const distance = visibleDistance * SUN_FLARE_DISTANCE_FACTOR;
 
-    toScene(frame.direction, scratch);
-    centre.value.copy(view.camera.position).addScaledVector(scratch, distance);
-    half.value = flareHalfSize(distance, view.drawingWidth, frame.size);
-    angle.value = (frame.rotationDegrees * Math.PI) / 180;
-    colour.value.set(frame.colour[0], frame.colour[1], frame.colour[2]);
+    // The centre: the camera's position plus the sun's direction (Torque `(x, y, z)` is the scene's `(x, z, -y)`) times the
+    // distance, written to the cells (`Vector3.copy` then `addScaledVector`, which read each component through an accessor).
+    const eye = view.camera.position;
+    const centreCells = centreVector.cells;
+
+    centreCells[0] = eye.x + frame.direction[0] * distance;
+    centreCells[1] = eye.y + frame.direction[2] * distance;
+    centreCells[2] = eye.z + -frame.direction[1] * distance;
+    const cells = sizeVector.cells;
+
+    flareHalfSizeInto(cells, 0, distance, view.drawingWidth, frame.size);
+
+    const halfSize = cells[0] ?? 0;
+
+    cells[2] = (frame.rotationDegrees * Math.PI) / 180;
+    const colourCells = colourVector.cells;
+
+    colourCells[0] = frame.colour[0];
+    colourCells[1] = frame.colour[1];
+    colourCells[2] = frame.colour[2];
     // A flare of no size draws nothing (`BBRadius > 0`, `fxSunLight.cc:1898`).
     encodedBlend.value = sunFlareParams.encodedBlend ? 1 : 0;
-    mesh.visible = half.value > 0;
+    mesh.visible = halfSize > 0;
 
     if (localMesh !== undefined) {
       // `BBRadius *= mLocalFlareScale` (`bin:0x5004e0`); a flare of no size draws nothing.
-      localHalf.value = half.value * frame.localScale;
-      localMesh.visible = localHalf.value > 0;
+      const local = halfSize * frame.localScale;
+
+      cells[1] = local;
+      localMesh.visible = local > 0;
     }
   };
 
@@ -315,10 +393,10 @@ export const createSunFlare = ({
    * and not when the flare first has a size, seconds into the match (T-158). The next `update` decides again.
    */
   const prime = (on: boolean) => {
-    mesh.visible = on || half.value > 0;
+    mesh.visible = on || (sizeVector.cells[0] ?? 0) > 0;
 
     if (localMesh !== undefined) {
-      localMesh.visible = on || localHalf.value > 0;
+      localMesh.visible = on || (sizeVector.cells[1] ?? 0) > 0;
     }
   };
 
@@ -327,8 +405,8 @@ export const createSunFlare = ({
     class: 'fxSunLight',
     colour: last === undefined ? null : [...last.colour],
     direction: last === undefined ? null : [...last.direction],
-    halfSize: half.value,
-    localHalfSize: localHalf.value,
+    halfSize: sizeVector.cells[0] ?? 0,
+    localHalfSize: sizeVector.cells[1] ?? 0,
     localScale: last?.localScale ?? 0,
     position: centre.value.toArray(),
     size: last?.size ?? 0,
@@ -343,5 +421,11 @@ export const createSunFlare = ({
     rule.dispose();
   };
 
-  return { describe, dispose, localMesh, mesh, prime, update };
+  /** {@link updateFrom} with the time as a number. */
+  const update = (seconds: number, view: FlareView) => {
+    clockCell[0] = seconds;
+    updateFrom(clockCell, view);
+  };
+
+  return { describe, dispose, localMesh, mesh, prime, update, updateFrom };
 };

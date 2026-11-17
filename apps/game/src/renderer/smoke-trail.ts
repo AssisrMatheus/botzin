@@ -78,11 +78,10 @@ export type ParticleRule = {
     ms: number
   ) => void;
   readonly records: () => Float32Array;
+  /** Copies the records into `target` and returns how many are live: no view per call (T-329); taken when present. */
+  readonly recordsInto?: (target: Float32Array) => number;
   readonly reset: () => void;
 };
-
-/** The rows of a Torque matrix. */
-const ROWS = [0, 1, 2] as const;
 
 /** `m[row][column]` of a flat row-major matrix, 0 when absent. */
 const at = (matrix: readonly number[], row: number, column: number) =>
@@ -98,17 +97,19 @@ export const engineEmission = (
   node: EngineNode,
   target: Emission
 ) => {
-  const [nx, ny, nz] = node.position;
+  const nx = node.position[0];
+  const ny = node.position[1];
+  const nz = node.position[2];
   const axisX = at(node.rotation, 0, 1);
   const axisY = at(node.rotation, 1, 1);
   const axisZ = at(node.rotation, 2, 1);
 
-  for (const row of ROWS) {
+  for (let row = 0; row < 3; row += 1) {
     const r0 = at(pose.rotation, row, 0);
     const r1 = at(pose.rotation, row, 1);
     const r2 = at(pose.rotation, row, 2);
 
-    target.point[row] = r0 * nx + r1 * ny + r2 * nz + pose.position[row];
+    target.point[row] = r0 * nx + r1 * ny + r2 * nz + (pose.position[row] ?? 0);
     target.axis[row] = r0 * axisX + r1 * axisY + r2 * axisZ;
   }
 
@@ -139,8 +140,8 @@ export const createTrailDriver = ({
   readonly pose: (ms: number) => ActorPose | Error;
   readonly rule: ParticleRule;
 }) => {
-  /** The simulated time in whole milliseconds since playback began; `undefined` before the first step. */
-  let simulated: number | undefined;
+  /** The simulated time in whole milliseconds since playback began; -1 before the first step (a number, never null). */
+  let simulated = -1;
   const emission: Emission = { axis: [0, 0, 0], point: [0, 0, 0] };
   let failure: Error | undefined;
 
@@ -167,14 +168,8 @@ export const createTrailDriver = ({
    * Brings the trail to `elapsedMs` of movie time. A time before the simulated one, or more than the replay span
    * ahead, restarts the emitters at `elapsedMs` minus the span (a capture holding the scene at a time).
    */
-  const advanceTo = (elapsedMs: number) => {
-    const target = Math.max(0, Math.floor(elapsedMs));
-
-    if (
-      simulated === undefined ||
-      target < simulated ||
-      target - simulated > REPLAY_MS
-    ) {
+  const advanceTarget = (target: number) => {
+    if (simulated < 0 || target < simulated || target - simulated > REPLAY_MS) {
       rule.reset();
       simulated = Math.max(0, target - REPLAY_MS);
     }
@@ -186,10 +181,23 @@ export const createTrailDriver = ({
     }
   };
 
+  /** {@link advanceTarget} for a time in milliseconds. */
+  const advanceTo = (elapsedMs: number) => {
+    advanceTarget(Math.max(0, Math.floor(elapsedMs)));
+  };
+
+  /**
+   * {@link advanceTo} reading the time from `cell[0]` (milliseconds): a caller that keeps its clock in a typed array passes no boxed
+   * number per frame (T-328, T-329).
+   */
+  const advanceToCell = (cell: Float64Array) => {
+    advanceTarget(Math.max(0, Math.floor(cell[0] ?? 0)));
+  };
+
   /** The last pose error, so a failing movie shows in a test instead of freezing the trail. */
   const lastFailure = () => failure;
 
-  return { advanceTo, failure: lastFailure };
+  return { advanceTo, advanceToCell, failure: lastFailure };
 };
 
 /** The mesh and its upload: `capacity` instances of one quad. */

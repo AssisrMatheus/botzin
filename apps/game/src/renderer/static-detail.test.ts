@@ -4,10 +4,18 @@ import { join } from 'node:path';
 
 import {
   detailScale,
+  detailScaleInto,
+  PIXEL_DISTANCE,
+  PIXEL_LARGEST_SCALE,
+  PIXEL_PER_UNIT,
+  PIXEL_SIZE,
+  PIXEL_SLOTS,
   readShapeHeader,
   selectDetailSize,
+  selectDetailSizeFrom,
   ShapeHeaderError,
-  staticPixelSize
+  staticPixelSize,
+  staticPixelSizeInto
 } from './static-detail.ts';
 
 const SHAPES = join(
@@ -86,5 +94,45 @@ describe('detail selection (tsShapeInstance.cc:1396)', () => {
       819.2,
       3
     );
+  });
+});
+
+describe('the typed-cell forms (T-329)', () => {
+  test('staticPixelSizeInto and selectDetailSizeFrom give the numbers of the written formulas', () => {
+    const header = { radius: 1.7320508, smallestVisibleSize: 3 };
+    const cells = new Float64Array(PIXEL_SLOTS);
+
+    for (const distance of [0, 0.005, 1, 7.3, 55, 400, 1e6]) {
+      for (const scale of [0.5, 1, 2.5]) {
+        for (const pixels of [1, 120.7, 900]) {
+          cells[PIXEL_DISTANCE] = distance;
+          cells[PIXEL_LARGEST_SCALE] = scale;
+          cells[PIXEL_PER_UNIT] = pixels;
+          staticPixelSizeInto(header, cells);
+
+          const size =
+            (header.radius / (Math.max(distance, 0.01) / scale)) * pixels;
+          const expected =
+            size <= header.smallestVisibleSize
+              ? header.smallestVisibleSize + 0.01
+              : size;
+
+          expect(cells[PIXEL_SIZE]).toBe(expected);
+          expect(staticPixelSize(header, distance, scale, pixels)).toBe(
+            expected
+          );
+          expect(
+            selectDetailSizeFrom([128, 64, 32, -1], cells, PIXEL_SIZE)
+          ).toBe(selectDetailSize([128, 64, 32, -1], expected));
+        }
+      }
+    }
+  });
+
+  test('detailScaleInto writes what detailScale returns', () => {
+    const out = new Float64Array(2);
+
+    detailScaleInto(out, 1, 800, 600, 60);
+    expect(out[1]).toBe(detailScale(800, 600, 60));
   });
 });

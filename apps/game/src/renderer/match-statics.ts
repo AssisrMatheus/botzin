@@ -16,12 +16,17 @@ import type { SceneLighting } from './scene-lighting.ts';
 import { fetchDevBytes } from './dev-assets.ts';
 import { convertNodeMaterials } from './node-materials.ts';
 import {
-  detailScale,
+  detailScaleInto,
   FOG_CULL,
+  PIXEL_DISTANCE,
+  PIXEL_LARGEST_SCALE,
+  PIXEL_PER_UNIT,
+  PIXEL_SIZE,
+  PIXEL_SLOTS,
   readShapeHeader,
-  selectDetailSize,
+  selectDetailSizeFrom,
   type ShapeHeader,
-  staticPixelSize
+  staticPixelSizeInto
 } from './static-detail.ts';
 import { type HazeAt, markFogOrigin } from './world-fog-shapes.ts';
 import { worldFogHaze } from './world-fog.ts';
@@ -233,24 +238,47 @@ export const createMatchStatics = (
     });
   }
 
+  /** The inputs and result of each static's size, `PIXEL_*` slots. */
+  const pixelCells = new Float64Array(PIXEL_SLOTS);
+
   /** Selects each static's detail level for a camera, as the engine does every frame (`tsStatic.cc:127-153`). */
   const update = (
     camera: PerspectiveCamera,
     deviceWidth: number,
     deviceHeight: number
   ) => {
-    const pixelsPerUnit = detailScale(deviceWidth, deviceHeight, camera.fov);
+    detailScaleInto(
+      pixelCells,
+      PIXEL_PER_UNIT,
+      deviceWidth,
+      deviceHeight,
+      camera.fov
+    );
 
-    for (const item of items) {
-      const distance = camera.position.distanceTo(item.holder.position);
-      const size = selectDetailSize(
+    const eye = camera.position;
+
+    // Indexed loops, not `for...of`: its iterator is an object per frame (T-329).
+    // eslint-disable-next-line @typescript-eslint/prefer-for-of -- `for...of` makes an iterator object every frame (T-329)
+    for (let at = 0; at < items.length; at += 1) {
+      const item = items[at];
+
+      if (item === undefined) continue;
+
+      // `Vector3.distanceTo`, without the call.
+      const dx = eye.x - item.holder.position.x;
+      const dy = eye.y - item.holder.position.y;
+      const dz = eye.z - item.holder.position.z;
+      const distance = Math.sqrt(dx * dx + dy * dy + dz * dz);
+
+      // The size through typed cells: arguments passed to and returned from these functions would be boxed (T-329).
+      pixelCells[PIXEL_DISTANCE] = distance;
+      pixelCells[PIXEL_LARGEST_SCALE] = item.largestScale;
+      staticPixelSizeInto(item.shape.header, pixelCells);
+
+      const size = selectDetailSizeFrom(
         item.shape.sizes,
-        staticPixelSize(
-          item.shape.header,
-          distance,
-          item.largestScale,
-          pixelsPerUnit
-        )
+        pixelCells,
+        PIXEL_SIZE
       );
       // A static whose fog is all but opaque is skipped before its detail is chosen: `TSStatic::prepRenderImage` takes
       // `getHazeAndFog(dist, cameraOffset.z)` with the distance at least 0.01 and returns at once above 0.99
@@ -265,8 +293,12 @@ export const createMatchStatics = (
       item.holder.visible = drawn;
       if (size !== item.detail) {
         item.detail = size;
-        for (const { node, size: nodeSize } of item.visuals)
-          node.visible = nodeSize === size;
+        // eslint-disable-next-line @typescript-eslint/prefer-for-of -- `for...of` makes an iterator object every frame (T-329)
+        for (let visual = 0; visual < item.visuals.length; visual += 1) {
+          const entry = item.visuals[visual];
+
+          if (entry !== undefined) entry.node.visible = entry.size === size;
+        }
       }
     }
   };

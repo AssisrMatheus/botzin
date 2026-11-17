@@ -75,11 +75,25 @@ export const readShapeHeader = (bytes: Uint8Array) => {
 };
 
 /**
+ * The inputs and result of one static's size, in a typed array (T-329): a function that takes freshly computed doubles as
+ * arguments and returns one boxes each of them when it is not inlined, per static per frame. Slots of {@link staticPixelSizeInto}.
+ */
+export const PIXEL_SLOTS = 4;
+
+/** Where `staticPixelSizeInto` reads the distance, the largest scale and the pixels per unit, and writes the size. */
+export const PIXEL_DISTANCE = 0;
+export const PIXEL_LARGEST_SCALE = 1;
+export const PIXEL_PER_UNIT = 2;
+export const PIXEL_SIZE = 3;
+
+/**
  * Pixels per world unit at distance one for a viewport: `dglProjectRadius`'s `worldToScreenScale` times
  * `dglGetPixelScale` times `smDetailAdjust` (`dglMatrix.cc:123,130,142`; `tsShapeInstance.cc:1378`). The engine's
- * `near * width / (right - left)` is `height / 2 / tan(fov / 2)` for square pixels.
+ * `near * width / (right - left)` is `height / 2 / tan(fov / 2)` for square pixels. Written to `out[at]`.
  */
-export const detailScale = (
+export const detailScaleInto = (
+  out: Float64Array,
+  at: number,
   deviceWidth: number,
   deviceHeight: number,
   verticalFovDegrees: number
@@ -87,38 +101,77 @@ export const detailScale = (
   const worldToScreen =
     deviceHeight / 2 / Math.tan((verticalFovDegrees * Math.PI) / 360);
 
-  return worldToScreen * (deviceWidth / REFERENCE_WIDTH) * DETAIL_ADJUST;
+  out[at] = worldToScreen * (deviceWidth / REFERENCE_WIDTH) * DETAIL_ADJUST;
+};
+
+/** The cell of {@link detailScale}. */
+const scaleCell = new Float64Array(1);
+
+/** {@link detailScaleInto}'s number, for a caller that wants it returned. */
+export const detailScale = (
+  deviceWidth: number,
+  deviceHeight: number,
+  verticalFovDegrees: number
+) => {
+  detailScaleInto(scaleCell, 0, deviceWidth, deviceHeight, verticalFovDegrees);
+
+  return scaleCell[0] ?? 0;
 };
 
 /**
  * The projected size of a static in pixels: `radius / distance` scaled, with the distance taken from the camera to
  * the object's origin and divided by the largest object scale (`tsStatic.cc:141-153`, `DetailManager::selectPotential`).
+ * Reads `cells[PIXEL_DISTANCE]`, `cells[PIXEL_LARGEST_SCALE]` and `cells[PIXEL_PER_UNIT]`, writes `cells[PIXEL_SIZE]`.
  */
+export const staticPixelSizeInto = (
+  header: ShapeHeader,
+  cells: Float64Array
+) => {
+  const adjusted =
+    Math.max(cells[PIXEL_DISTANCE] ?? 0, MIN_DISTANCE) /
+    (cells[PIXEL_LARGEST_SCALE] ?? 1);
+  const size = (header.radius / adjusted) * (cells[PIXEL_PER_UNIT] ?? 0);
+
+  // `selectCurrentDetail2` lifts a size at or below the smallest visible one so the last level still draws.
+  cells[PIXEL_SIZE] =
+    size <= header.smallestVisibleSize
+      ? header.smallestVisibleSize + 0.01
+      : size;
+};
+
+/** The cells of {@link staticPixelSize}, which allocates nothing per call but is not for a per-frame loop (its arguments are boxed). */
+const pixelCells = new Float64Array(PIXEL_SLOTS);
+
+/** {@link staticPixelSizeInto} with numbers in and the number out. */
 export const staticPixelSize = (
   header: ShapeHeader,
   distance: number,
   largestScale: number,
   pixelsPerUnit: number
 ) => {
-  const adjusted = Math.max(distance, MIN_DISTANCE) / largestScale;
-  const size = (header.radius / adjusted) * pixelsPerUnit;
+  pixelCells[PIXEL_DISTANCE] = distance;
+  pixelCells[PIXEL_LARGEST_SCALE] = largestScale;
+  pixelCells[PIXEL_PER_UNIT] = pixelsPerUnit;
+  staticPixelSizeInto(header, pixelCells);
 
-  // `selectCurrentDetail2` lifts a size at or below the smallest visible one so the last level still draws.
-  return size <= header.smallestVisibleSize
-    ? header.smallestVisibleSize + 0.01
-    : size;
+  return pixelCells[PIXEL_SIZE] ?? 0;
 };
 
 /**
  * The detail size the engine selects (`TSShapeInstance::selectCurrentDetail(F32)`, `tsShapeInstance.cc:1396`): the
  * first level, largest first, whose size the pixel size exceeds, and the last renderable level when none is smaller.
- * `sizes` are the detail sizes in the shape's order, the utility levels (size below zero) last.
+ * `sizes` are the detail sizes in the shape's order, the utility levels (size below zero) last. Reads the pixel size from
+ * `cells[at]`.
  */
-export const selectDetailSize = (
+export const selectDetailSizeFrom = (
   sizes: readonly number[],
-  pixelSize: number
+  cells: Float64Array,
+  at: number
 ) => {
+  const pixelSize = cells[at] ?? 0;
+
   // An indexed loop: `entries()` allocates an iterator and a pair per call, and this runs per static per frame.
+
   for (let index = 0; index < sizes.length; index += 1) {
     const size = sizes[index];
 
@@ -138,4 +191,14 @@ export const selectDetailSize = (
   }
 
   return undefined;
+};
+
+/** {@link selectDetailSizeFrom} with the pixel size passed in. */
+export const selectDetailSize = (
+  sizes: readonly number[],
+  pixelSize: number
+) => {
+  pixelCells[PIXEL_SIZE] = pixelSize;
+
+  return selectDetailSizeFrom(sizes, pixelCells, PIXEL_SIZE);
 };

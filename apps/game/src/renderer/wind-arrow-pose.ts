@@ -18,6 +18,11 @@
 // So the arrow is neither world-fixed nor camera-fixed: it shows where the wind goes as seen from the camera, and turns
 // as the camera turns. All of it is Torque space (+X right, +Y forward, +Z up). Pure and allocation-free after creation.
 
+import { createSqrtSlots, sqrtSlot } from './sqrt-slot.ts';
+
+/** The slots of this module's square roots (`sqrt-slot.ts`: `Math.sqrt` boxes in the baseline tiers). */
+const rootSlots = createSqrtSlots();
+
 /** The axes of a rotation matrix, as its three columns (`getColumn(0..2)`). */
 export type Axes = {
   readonly x: Mut3;
@@ -103,11 +108,16 @@ export const hudCamera = (
  * `j = dir`, `i = normalize(j x (0,0,1))` (`(0,-1,0)` when that is zero), `k = i x j`; the matrix columns are `i, j, k`.
  */
 export const orientFromDir = (direction: Vec3, out: Axes) => {
-  const [jx, jy, jz] = direction;
+  const jx = direction[0];
+  const jy = direction[1];
+  const jz = direction[2];
   let ix = jy;
   let iy = -jx;
   const iz = 0;
-  let length = Math.hypot(ix, iy, iz);
+  rootSlots[0] = ix * ix + iy * iy + iz * iz;
+  sqrtSlot(rootSlots);
+
+  let length = rootSlots[1] ?? 0;
 
   if (length === 0) {
     ix = 0;
@@ -162,13 +172,18 @@ export const poseWindArrow = (
 ) => {
   const { remembered } = pose;
 
-  if (Math.hypot(wind[0], wind[1], wind[2]) >= WIND_MIN_LENGTH) {
+  rootSlots[0] = wind[0] * wind[0] + wind[1] * wind[1] + wind[2] * wind[2];
+  sqrtSlot(rootSlots);
+
+  if ((rootSlots[1] ?? 0) >= WIND_MIN_LENGTH) {
     remembered[0] = wind[0];
     remembered[1] = wind[1];
     remembered[2] = wind[2];
   }
 
-  const [wx, wy, wz] = remembered;
+  const wx = remembered[0];
+  const wy = remembered[1];
+  const wz = remembered[2];
   let vx = camera.x[0] * wx + camera.x[1] * wy + camera.x[2] * wz;
   let vy = camera.y[0] * wx + camera.y[1] * wy + camera.y[2] * wz;
   let vz = 0;
@@ -179,7 +194,10 @@ export const poseWindArrow = (
     vy = 0;
     vz = 1;
   } else {
-    const factor = 1 / Math.sqrt(squared);
+    rootSlots[0] = squared;
+    sqrtSlot(rootSlots);
+
+    const factor = 1 / (rootSlots[1] ?? 1);
 
     vx *= factor;
     vy *= factor;

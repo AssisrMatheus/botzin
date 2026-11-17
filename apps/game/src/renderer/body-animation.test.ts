@@ -4,9 +4,16 @@ import { existsSync } from 'node:fs';
 import {
   bodySequenceName,
   bodyThreadPosition,
+  bodyThreadPositionFrom,
   bodyTransitionProgress,
+  bodyTransitionProgressFrom,
   BOT01_SEQUENCES,
   isRootSequence,
+  THREAD_ALPHA,
+  THREAD_BLEND,
+  THREAD_DURATION,
+  THREAD_POSITION,
+  THREAD_TIME_SCALE,
   TICK_SECONDS,
   transitionSeconds
 } from './body-animation.ts';
@@ -98,6 +105,86 @@ describe('where inside its clip the body thread is drawn (T-149)', () => {
       (1.5 * TICK_SECONDS) / 0.5,
       9
     );
+  });
+});
+
+describe('the cell form of the body thread position (T-329)', () => {
+  test('bodyThreadPositionFrom gives the same double as the T-149 expression, bit for bit', () => {
+    /** The T-149 expression as it was written before the cell forms, with Math.min/Math.max. */
+    const reference = (
+      cyclic: boolean,
+      position: number,
+      timeScale: number,
+      duration: number,
+      alpha: number
+    ) => {
+      const next =
+        position +
+        (duration > 0 ? (alpha * TICK_SECONDS * timeScale) / duration : 0);
+
+      return cyclic ? next - Math.floor(next) : Math.min(1, Math.max(0, next));
+    };
+    const out = new Float64Array(1);
+    const input = new Float64Array(4);
+
+    for (const cyclic of [true, false]) {
+      for (const position of [-0, 0, 0.001, 0.37, 0.5, 0.99, 1, 1.2]) {
+        for (const timeScale of [-1, 0, 0.5, 1, 1.5]) {
+          for (const duration of [0, 0.5, 0.8333, 1.4]) {
+            for (const alpha of [0, 0.25, 0.6180339887, 1, 1.75]) {
+              input[THREAD_POSITION] = position;
+              input[THREAD_TIME_SCALE] = timeScale;
+              input[THREAD_DURATION] = duration;
+              input[THREAD_ALPHA] = alpha;
+              bodyThreadPositionFrom(out, 0, cyclic, input);
+              expect(
+                Object.is(
+                  out[0],
+                  reference(cyclic, position, timeScale, duration, alpha)
+                )
+              ).toBe(true);
+            }
+          }
+        }
+      }
+    }
+  });
+});
+
+describe('the cell form of the transition progress (T-329)', () => {
+  test('bodyTransitionProgressFrom gives the same double as the T-155 expression, bit for bit', () => {
+    /** The T-155 expression as it was written before the cell forms. */
+    const reference = (
+      sequence: number,
+      blend: number,
+      timeScale: number,
+      alpha: number
+    ) => {
+      if (blend >= 1) return 1;
+      const step = Math.abs(
+        (alpha * TICK_SECONDS * timeScale) / transitionSeconds(sequence)
+      );
+
+      return blend + step > 1 ? 1 : blend + step;
+    };
+    const out = new Float64Array(1);
+    const input = new Float64Array(5);
+
+    for (const sequence of [0, 2, 8, 9, 26]) {
+      for (const blend of [-0, 0, 0.1, 0.5, 0.95, 1, 1.2]) {
+        for (const timeScale of [-1, 0, 0.5, 1, 1.5]) {
+          for (const alpha of [0, 0.25, 0.6180339887, 1, 1.75]) {
+            input[THREAD_BLEND] = blend;
+            input[THREAD_TIME_SCALE] = timeScale;
+            input[THREAD_ALPHA] = alpha;
+            bodyTransitionProgressFrom(out, 0, sequence, input);
+            expect(
+              Object.is(out[0], reference(sequence, blend, timeScale, alpha))
+            ).toBe(true);
+          }
+        }
+      }
+    }
   });
 });
 

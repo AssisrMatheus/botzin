@@ -248,6 +248,30 @@ export const createWorldFogModel = (sky: FogSky = WORLD_1_SKY) => {
 
       return hazeAndFogPacked(rampNumber, packed, distance, deltaZ);
     },
+    /**
+     * {@link hazeAt} with cells in and out, so no double crosses the call (T-340): reads `cells[0]` the camera's Torque
+     * height, `cells[1]` the distance and `cells[2]` the height difference, writes the haze into `cells[3]`. The ramp is
+     * `rampNumber` written inline (the same operations, so the same bits).
+     */
+    hazeInto: (cells: Float64Array) => {
+      if (volumesLive) {
+        setCameraHeight(cells[0] ?? 0);
+        cells[3] = hazeAndFogPacked(
+          rampNumber,
+          packed,
+          cells[1] ?? 0,
+          cells[2] ?? 0
+        );
+
+        return;
+      }
+
+      const remaining =
+        1 -
+        Math.max(0, Math.min(1, ((cells[1] ?? 0) - start.value) / span.value));
+
+      cells[3] = 1 - remaining * remaining;
+    },
     /** The packed bands as built for the last camera height (read-only view, for tests and the Inspector). */
     packedBands: packed,
     /** `SceneState::getHaze(distance)` (`bin:0x5cd630`) alone: the ramp without the volume term, on numbers. */

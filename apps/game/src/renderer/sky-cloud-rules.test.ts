@@ -20,6 +20,7 @@ import {
   createCloudScroll,
   packCloudLayer,
   stepCloudScroll,
+  stepCloudScrollTo,
   windDirection
 } from './sky-cloud-rules.ts';
 
@@ -198,4 +199,24 @@ describe('the layer blend on encoded bytes (GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA
     expect(cloudBlend(200, 100, 0, 1)).toBe(200);
     expect(cloudBlend(200, 100, 1, 1)).toBe(100);
   });
+});
+
+test('T-340: stepCloudScrollTo moves the scroll exactly as stepCloudScroll at seconds * 1000', () => {
+  const byValue = createCloudScroll();
+  const byTime = createCloudScroll();
+  const time = { seconds: 0 };
+
+  for (const [speed, seconds] of [
+    [[0.1, -0.2], 1.25],
+    [[0.1, -0.2], 1.7],
+    [[-0.35, 0.05], 9.123_456],
+    [[0.3, 0.3], 9.2]
+  ] as const) {
+    time.seconds = seconds;
+    stepCloudScroll(byValue, speed, seconds * 1000);
+    stepCloudScrollTo(byTime, speed, time);
+    expect(Object.is(byTime.x, byValue.x)).toBe(true);
+    expect(Object.is(byTime.y, byValue.y)).toBe(true);
+    expect(byTime.lastMs).toBe(byValue.lastMs);
+  }
 });

@@ -182,3 +182,18 @@ The port sets both in Rust: `ClientState.nameBase` in `start_match` (`packages/s
 `pushDisplayText` and the damage and heal numbers (`displayProfile`, `displayOffset`, `displayDistance`, `displayDelay`);
 real player names (a lobby supplies none yet; the port's clients all start as `Player`, see below); interiors in the line of sight (the port has no
 interiors on `world_1`); the `[shape + 0x720]` factor beyond the fade-value `HYPOTHESIS`.
+
+## GPU projection (T-341)
+
+The plate's position is worked out on the GPU. Per frame the CPU writes, per plate, the eye's world position and the plate's own
+opacity (0 when the bot is hidden, beyond the visible distance, behind the camera or behind terrain: the line of sight is the one
+rule that needs the heightfield, so it stays on the CPU) into one `uniformArray` of `vec4`, plus the camera's view and projection
+matrices, position, look direction and the view cone's threshold. The vertex stage computes the distance cut (`0 < d <= visible`),
+the cone (`dot >= radians(fov) / 2 - 0.2`), the fade (`d < fade ? 1 : 1 - (d - fade) / (visible - fade)`), the projection of the eye raised
+by `verticalOffset`, the depth-range test, the cut to a whole pixel of the 800x600 grid that starts at the Classic box's corner and the
+quad corners (`point + offset * scale`, `offset` in authored pixels from the projected point). Bars and glyphs share that stage; text is
+laid out into one geometry only when a plate is added, removed or renamed, and a health change rewrites that plate's cell of the bar atlas.
+Single precision: `nameplate-rules.ts` `plateAnchorF32` mirrors the stage's arithmetic with `Math.fround`; over 3295 positions (five window
+sizes, 60 cameras) it equals the f64 rule's grid cell in every case. The real GPU agrees: the Classic readback of the plate region is
+0 differing pixels. A quad must keep the corners an old per-plate texture quad had, or the rasteriser's 1/256 pixel snapping moves the
+bilinear weights of the bar's edge texels by 1 to 4 LSB (`docs/tasks/open/T-341-nameplates-gpu-projection.md`, Attempt 1).

@@ -21,6 +21,7 @@ import {
 import type { SceneLighting } from './scene-lighting.ts';
 import type { RigData } from './thread-pose.ts';
 
+import { createClipSampler } from './clip-sampler.ts';
 import { convertNodeMaterials } from './node-materials.ts';
 import { extractRig, skeletonNodes } from './rig-data.ts';
 import {
@@ -319,7 +320,6 @@ export const loadItemModel = async (
     const holder = new Group();
     const pivot = new Group();
     const model = clone(shape.scene);
-    const mixer = new AnimationMixer(model);
     const ambient = shape.clip('ambient');
 
     drawAlways(model);
@@ -327,11 +327,19 @@ export const loadItemModel = async (
     pivot.add(model);
     holder.add(pivot);
 
-    if (ambient !== undefined) {
+    // spec: docs/research/hud-allocation.md (T-330): the looping `ambient` thread plays through the clip sampler, which
+    // `clip-sampler.test.ts` holds equal to `AnimationMixer` (an `AnimationMixer.update` allocates per frame inside three.js);
+    // a clip the sampler cannot play (a track that is not linear position, quaternion or scale) keeps the mixer.
+    const sampler =
+      ambient === undefined ? undefined : createClipSampler(model, ambient);
+    let mixer: AnimationMixer | undefined;
+
+    if (ambient !== undefined && sampler === undefined) {
+      mixer = new AnimationMixer(model);
       mixer.clipAction(ambient).play();
     }
 
-    return { holder, mixer };
+    return { holder, mixer, sampler };
   };
 
   /** Frees the template's GPU resources. */

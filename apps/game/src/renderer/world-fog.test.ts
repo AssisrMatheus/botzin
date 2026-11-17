@@ -315,3 +315,25 @@ test('T-272: swamp smoke-water, eye 0.28 above the volume top: the water 4 units
     5
   );
 });
+
+test('T-340: hazeInto writes exactly the bits of hazeAt, with and without live volumes', () => {
+  const cells = new Float64Array(4);
+
+  for (const sky of [WORLD_1_SKY, volumeSky(15)]) {
+    const model = createWorldFogModel(sky);
+
+    for (const camera of [30, 50, 0.37]) {
+      for (const distance of [0, 6, 299.9, 301.25, 450.5, 600, 12_345.678]) {
+        for (const delta of [-4.5, 0, 5, 20.125]) {
+          cells[0] = camera;
+          cells[1] = distance;
+          cells[2] = delta;
+          model.hazeInto(cells);
+          expect(
+            Object.is(cells[3], model.hazeAt(camera, distance, delta))
+          ).toBe(true);
+        }
+      }
+    }
+  }
+});

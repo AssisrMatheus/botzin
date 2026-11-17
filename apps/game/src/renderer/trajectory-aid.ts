@@ -237,7 +237,11 @@ export const createTrajectoryAid = ({
   ) => {
     const length = Math.min(count, MAX_SAMPLES);
 
-    sampleArray.set(path.subarray(0, length * SAMPLE_FLOATS));
+    // A loop, not `set(subarray(...))`: the view would be a new object on every upload.
+    for (let index = 0; index < length * SAMPLE_FLOATS; index += 1) {
+      sampleArray[index] = path[index] ?? 0;
+    }
+
     drawn = visibleSamples(sampleArray, length, ceiling);
 
     // The marker does not depend on the dots: a short shot draws it with none (`0x4e8456..0x4e84d4`); it needs the hit and a

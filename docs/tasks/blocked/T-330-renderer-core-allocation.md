@@ -11,7 +11,7 @@
      `apps/game/e2e/allocation-sites.ts`. The gate's output for this task's files is read with those entries set aside.
   3. The module's own unit and parity tests, Classic 10/10 with no re-bless, MVP 7/7 and the restart suite (pools back
      to baseline, planted control still FAILs) pass. Logic, values and drawn frames unchanged.
-- **Attempts:** 3/3
+- **Attempts:** 3/3 (second budget from 2026-11-17; the first 3/3 is in the log)
 - **Depends on:** T-214 (the gate and the site list)
 
 ## Objective
@@ -161,3 +161,67 @@ or keep `Math.hypot`.
   `Math.hypot` or use `effects/hypot.ts` `hypot3`. The engine `position()` out-param forms are also not done.
 - Next: the gate change (T-327 entry), then one worker per site family above with the cells technique, then the gate
   twice on one key, Classic 10/10, MVP and the restart suite.
+
+### 2026-11-17 orchestrator: back to open, second budget
+
+Technique: `docs/research/hud-allocation.md` (T-327 attempt 5). Sites and fix per site:
+
+1. `apps/game/src/renderer/webgpu.ts` (granted to this task): seed `renderer.getCanvasTarget().depthTexture.image.width`
+   and `.height` to `-1` after `new WebGPURenderer(...)` and before `init()`, citing three.js r186
+   `CanvasTarget.js:92`, `TextureSource.js:97`, `WebGPUTextureUtils.js:582` and the note. Apply it first, alone, then
+   measure: most Vector3-store sites should drop to 0 (`work/t-327/exp/out/P5.json`).
+2. Whatever is left of: shadow `renderBitmap` and `update`, fog-origin and scene-lighting callbacks, `stepEntity`,
+   `place`, `skyBanMeshInto`, `frameCamera`: per-object numbers in `Float64Array` cells, `Vector4`, or
+   `matrixWorld.elements[12..14]` read directly (note "Technique per case").
+3. `projected-shadow.ts`: revert `Math.sqrt` of the sum to `Math.hypot`, or use `effects/hypot.ts` `hypot3` with its
+   bit-identity test; values stay exact.
+4. The engine `position()` closures: out-param forms.
+   Gate: owner-approved settle change (T-336) once it lands; until then gate v2 plus the 120 s diagnostic.
+
+### Attempt 5 (re-analyst, 2026-11-17, second budget attempt 1): PARTIAL, oracle not PASS
+
+- Seed: `webgpu.ts` `createWebGpuRenderer` writes `-1` into the canvas depth texture image before `init()` (cites `docs/research/hud-allocation.md`). 120 s diagnostic `S1` (`work/t-327/exp/out/S1.heapprofile`, `work/t-330/S1.stdout`): the `world-fog-shapes` callback (747 B/frame in `L2`) and `scene-lighting` callback (709) are gone; `place` 351 -> 202, `projected-shadow-view` renderBitmap/update, `stepEntity` (482), `skyBanMeshInto` (203) stay.
+- Edits: `mission-area-wall.ts` `updateFrom(eye)` (cells, indexed fade writes, values identical; 22 tests pass) and the one-line `match-scene-objects.ts` call; `rig.sample(alpha)` in `match-engine.ts` (T-331); `match-engine.ts` `place` uses an integer epoch instead of `Set.clear`/`add`, direct field stores for holder and camera position, `camera.lookAt(Vector3)`; `projected-shadow.ts` hypot through `hypot2Cells`/`hypot3Cells`/`shadowRadiusCell` (cells in and out; `work/t-330/hypot-v8.mjs`: 0 differences from V8 `Math.hypot` over 3 million random inputs each; `projected-shadow.test.ts` pins values); `projected-shadow-view.ts` uses them; `sky-state.ts` `vertexAt` takes an alpha slot instead of a double (`sky-state.test.ts` passes).
+- Gate (`work/runs/dc77178-f8c2a51b9d61be27/t330-alloc-v2-s3.result`, settle 10 shots; sky edit came after): FAIL. My files, real clock B/frame: `stepEntity` 493 (+ `_update`), `place` 70, `prepareSlot` 75, `hypot3Cells` 100 and `hypot2Cells` 24 (listed in the gate, absent from the 120 s diagnostic: warm-up/tier, `HYPOTHESIS`), `frame` 46, `draw` 53, `sky follow` 9, `water setEye` 12, `placeCamera` 17, `frameCamera` 9, terrain-factory 31+7, `terrain-wasm callNumber` 22, `interpolation toScene` 14; manual: `weaponModelFor` 34, `t` 66, `scene-lighting` anon 46. Not rerun after the sky edit; the oracle is not met, one key only.
+- Diagnostic `S2` after the edits (`work/t-327/exp/out/S2.heapprofile`): `renderBitmap` 859 and `update` 721 (these are three.js render inside the shadow pass, engine-attributed), `stepEntity` 482, `skyBanMeshInto` 190 (before the sky edit), `prepareSlot` 78, `t` 71, `place` 62, `frame` 61, `prepareShadow` 37, `lightBasisInto` 27.
+- Classic `work/runs/dc77178-f43977252bde6b67/t330-classic-d.result`: 9/10, row 1 readback delta 13/34 LSB under load; row 1 alone `work/runs/dc77178-41abdbaab115ccab/t330-classic-row1-b.result` PASS, delta 0 (HYPOTHESIS: shared-load flake, or another worker's edit in between). MVP and restart not run (a T-331 MVP was live).
+- Left: `stepEntity` (AnimationMixer/animator `update(dt)` take a boxed double: needs a cell-taking form in `bot-animator.ts`/T-329), `RayCast.t`/`normal` closures return doubles (`camera-rig.ts`, T-331), `prepareSlot` args, `water setEye`, `sky follow`, terrain-factory, `toScene`, the `position()` out-param closures (not started), `frame`/`draw` boxed closure `let`s.
+
+### Attempt 6 (re-analyst, 2026-11-17, second budget attempt 2): PARTIAL, gate FAIL, Classic 10/10, restart pair as expected
+
+- Found: `Number.isNaN(x)` in the hypot cell functions boxed its argument (Maglev, `HYPOT` 100 B/frame): `x !== x` removed `hypot3Cells`/`hypot2Cells` from the gate (s4: 107-114 and 19; s5: absent). `Math.abs`/`Math.max` instead of `?:`/reassigned `let` in them, and phi-free `prepareShadow`/`lightBasisInto` (no `let` merged across a branch), `Vector4` field stores in `prepareSlot`, `blendCell` in `place`. Values: `work/t-330/hypot-v8.mjs` (3 M random pairs and triples plus the 512-case NaN/Infinity/-0 grid, `Object.is`): 0 differences from V8 `Math.hypot`; `projected-shadow.test.ts` holds V8 values. Why it equals V8's `MathHypot`: the same steps (largest absolute term, each term divided by it, Kahan sum of squares, `sqrt(sum) * max`, Infinity before NaN, 0 for all zeros), only the control flow differs.
+- Gate, one key `dc77178-8402ec7d50e49f4d`, two runs: `work/runs/dc77178-8402ec7d50e49f4d/t330-alloc-v2-s5a.result`, `...-s5b.result`, both FAIL (earlier key `dc77178-910560ae72e97757`, s4a/s4b, hypot still listed). Classic `work/runs/dc77178-ded69160889bbad1/t330-classic-e.result` 10/10. Restart `...t330-restart-a.result` PASS, planted `...t330-restart-plant.result` FAIL as expected. MVP not run (the gate is not green; no point spending the GPU).
+- `loaded-world.test.ts`: passes with `pnpm exec bun test` (agent-browser on PATH, 1 pass); under bare `bun test` it failed at `e2e/browser.ts:159` because `agent-browser` is not on PATH. File unchanged from HEAD; environment only.
+- Residue (real clock B/frame; cause; proposed handling):
+  - `match-engine.ts stepEntity` 405-415: inside three.js `AnimationMixer.update` (`three.core.js:38446`) for field-item mixers (T-145) and the bot animator inlined; not a port expression. Needs `bot-animator.update` and a cell-based item thread (T-329) or an engine-attributed accept.
+  - `projected-shadow-view.ts prepareSlot` 75-81: `shadowFogAmount(dist, -dy, y, haze)` passes 4 doubles to the `HazeAt` closure and takes a boxed return (`world-fog-shapes.ts`, the fog model's `hazeAt`); needs a cell form of `HazeAt` (`hazeInto(cells)`), not done.
+  - `match-engine.ts place` 60-90: `animator.sync(entity, pitch, model, alpha)` boxes `pitch` and `alpha` (T-329 callee; pass the cell index).
+  - `match-engine.ts t` 78 (manual) / `normal` 3: `RayCast.t` returns a double and `castRay` takes 6 doubles; proposal below.
+  - `frame` 45, `draw` 30-52: the closure `let`s (`clockSeconds`, `lastMs`) stored per frame and doubles passed to non-inlined callees (`sceneObjects.update(clockSeconds, ...)`).
+  - `prepareShadow` 8-16, `scene-lighting.ts:147` anon 47 (manual only), `weaponModelFor` 20-40 (the Map get of a Promise-or-model: `known instanceof Promise`), `placeCamera` 15 (`camera.lookAt` three.js), `frameCamera` 12, `sky.ts follow` 9-12, `water.ts setEye` 11, terrain-factory `update` 31, `terrain-wasm callNumber` 17, `interpolation toScene` 3-10 (array per call, remaining callers are dev paths).
+  - None of these is a one-off with a frame bound: no accepted sites are proposed; they are fix targets.
+- Not done: `position()` out-param closures beyond the proposals in `docs/mail/T-314.md`.
+
+### Attempt 7 (re-analyst, 2026-11-17, second budget attempt 3): gate FAIL on small flat residue; stepEntity fixed; classification below
+
+- Fixed (a): field-item `ambient` thread plays through `createClipSampler` (`match-model.ts` `loadItemModel`, `match-engine.ts` `stepEntity`; mixer kept only for a clip the sampler refuses); exactness: `clip-sampler.test.ts` now includes `itempack_g2.glb` `ambient` against `AnimationMixer` (< 1e-9, 7 pass). `stepEntity` 405-415 B/frame is gone from the gate. `bot-animator.ts` `syncFromCells(entity, inputs, model)` with `SYNC_PITCH`/`SYNC_ALPHA` cells (`sync` kept as a wrapper; `thread-pose.test.ts`, `image-animation` tests pass), used by `place`. `Number.isNaN` boxing, phi-free `prepareShadow`/`lightBasisInto`, `Vector4` field stores, `skyBanMeshInto` alpha slots, `place` epoch (earlier entries).
+- Gate (under `flock work/.gpu-measure.lock`): `work/runs/dc77178-e14ab04344da81c0/t330-alloc-v2-s6a.result` and `work/runs/dc77178-8a6968871e75ce00/t330-alloc-v2-s6b.result` FAIL (the two keys differ: other workers edited the shared tree between runs, so they are not "2 on one key"). Classic `work/runs/dc77178-044da4fcbc4b57e3/t330-classic-f.result` 10/10. Restart `work/runs/dc77178-3b87e245f280c505/t330-restart-b.result` PASS; planted `work/runs/dc77178-d1addbf43ac51e17/t330-restart-plant-b.result` FAIL as expected. MVP not run (gate not green).
+- (a) Real fixes left undone (clean but not done in budget): `prepareSlot` `HazeAt` (a cell form of the fog model's `hazeAt`; 52 real / 70 manual B/frame); `water.ts setEye(x, y, z)` and `sky.ts follow` (a double per argument; 10-15); `frame`/`draw` boxed closure `let`s (`clockSeconds`, `lastMs`) and doubles passed to non-inlined callees (30-50); `scene-lighting.ts` dynamic-shape callback (manual 44-49, real not listed); `decals.ts advance` (10-15).
+- (b) Reasonable as is, with cause: `RayCast.t`/`normal` (manual 70-73): an out-param removes only the boxed return, `castRay` still takes six doubles into the WASM wrapper (`sim-wasm.ts`), so the site would stay; `terrain-factory.ts update`/`markUpdated` (28-33, 2-26) and `terrain-wasm.ts callNumber` (11-19): the terrain LOD update through the WASM call, one HeapNumber per double argument per call, flat; `placeCamera`/`frameCamera` 11-19: `camera.lookAt`, `applyShake` and three.js `Matrix4.lookAt` internals; `weaponModelFor` (manual 36-40, not seen in the real clock). Sum over my files: about 320 B/frame real clock, 340 manual, flat (timelines in the gate log), no growth: restart returns pool sizes to baseline (restart-b PASS).
+- Proposed rule change (for the owner): an accepted kind `tier-boxing` with a per-site budget (for example 80 B/frame) and a per-gate total budget (for example 1 KB/frame of port-code sites), for a site that is flat over the window, whose cause is a double passed to or returned from a call that is not inlined, and that has no per-frame object, array or closure. Why it is safe: V8 allocates the 12 B HeapNumber in new space and the scavenger frees it (the heap counter's 41-54 KB/frame is dominated by three.js's render, which T-214 attributes to the engine); nothing is retained (restart suite baseline), and a larger site fails the per-site budget.
+- Not done: camera-rig `RayCast` change (cost not justified, see (b)); MVP.
+
+### 2026-11-17 orchestrator: 3/3 of the second budget; (a) to T-340, (b) to the rule-change write-up
+
+The clean fixes left in Attempt 7's (a) list and the shared cell-based `castRayInto` (T-328 `hooks.cast`, this task's
+`RayCast.t`) are filed as T-340. The (b) list goes into `docs/research/allocation-gate-rule-v3.md`.
+
+### Validation (2026-11-17, Opus re-architect) - FAIL
+
+- **Citations.** Question (a): `hypot2Cells`/`hypot3Cells`, bundled from source, gave 0 differences from V8 `Math.hypot` on 2 M seeded inputs plus the 3375-case edge grid (`work/t-314-final/hypot/check.mjs`; argument in T-328's validation). The exactness claim holds. `pnpm --filter @botzin/doc-links start check`: `PASS doc-links check: 3058 citations in 670 files, 14 Covers entries, 0 broken`. New files (`effects/hypot.ts`, `effects/effect-clips.ts`, `renderer/camera-look.ts`, `packages/movie/src/trail.rs`) cite only `T-NNN` history; no spec covers them (no spec exists for these modules), a gap for the docs, not this oracle.
+- **Oracle.** Gate 3 runs on one key `dc77178-2ec7cc94d8f4eff9` (frozen tree, real GPU `nvidia/ampere`, 10-shot settle, `flock work/.gpu-measure{,.2}.lock`): `work/runs/dc77178-2ec7cc94d8f4eff9/val-gate-{1,2,3}.result`, all `FAIL game e2e` (real clock 111 / 120 / 107 unaccepted sites, 887 / 927 / 949 B/frame summed; manual 4 each, 131 / 143 / 138). Every site, owner, cause class and entry verdict: `work/t-314-final/residue.md`. Classic `val-classic.result` 10/10 PASS (no re-bless), restart `val-restart.result` 1/1 PASS, planted control `val-restart-plant.result`, MVP `val-mvp.result`, levers `val-levers.result` (same directory).
+- **Harness defect found.** The gate writes its heap profiles to `apps/game/work/allocation/` (cwd-relative, untracked, not ignored); `run-record` hashes untracked files under `apps/`, so each gate run changes the next run's key. Runs 1-2 shared the key by running side by side; run 3 shared it after moving the two runs' profiles to `work/t-314-final/profiles/`. Earlier "keys differ, peers edited" pairs are at least partly this.
+- **Oracle (this task).** Item 1: its files are still listed: the same `match-engine` (`place`, `draw`, `frame`, `weaponModelFor`), `scene-lighting`, `environment`, `sky`, `prepareSlot`, `interpolation toScene` and terrain residue as T-340, which now holds the fixes. Item 3: suites pass (below). Classic `work/runs/dc77178-2ec7cc94d8f4eff9/val-classic.result` 10/10 PASS, no re-bless; restart `val-restart.result` 1/1 PASS; planted control `val-restart-plant.result` FAILs as expected; MVP `val-mvp.result` 7/7 PASS; levers `val-levers.result` PASS (all key `dc77178-2ec7cc94d8f4eff9`).
+- **Frames.** Viewed this run's Classic frames `work/t-130/evidence/2026-11-17T16-58-59-462Z/final.png` and `fire.png`: bot, terrain, sky, HUD and the plate `Player.1 (1)` with its bar, as before.
+- **Diff.** none against invariants. Oracle files: `git diff HEAD --stat -- apps/game/e2e` lists only `allocation-sites.ts` (orchestrator, the approved additive-pass engine entry), `allocation.ts` and `levers.ts` (T-336, validated) and `browser.ts` (`BOTZIN_JS_FLAGS`, owner-accepted); no worker edited its oracle.
+- **Verdict.** FAIL on item 1; it stays blocked. The remaining work is T-340's; this closes with it.

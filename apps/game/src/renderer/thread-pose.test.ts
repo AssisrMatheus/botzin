@@ -818,12 +818,10 @@ describe('the pose of the running bot against the original node array (T-028 pos
   });
 });
 
-/** Every bone's local rotation and translation, as one list of numbers. */
+/** Every bone's local matrix (the animator writes it, not the bone's quaternion), as one list of numbers. */
 const poseOf = (bot: BotInstance) =>
   bot.bones.flatMap((bone) =>
-    bone === undefined
-      ? []
-      : [...bone.quaternion.toArray(), ...bone.position.toArray()]
+    bone === undefined ? [] : [...bone.matrix.elements]
   );
 
 /** The largest change of any number between two poses. */

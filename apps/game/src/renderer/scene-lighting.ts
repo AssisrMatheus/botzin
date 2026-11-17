@@ -37,7 +37,6 @@ import type { GroundHit } from './interior-ambient.ts';
 
 import { dtsDiffuse } from './dts-diffuse.ts';
 import {
-  groundColorAt,
   groundColorInto,
   type GroundLightmap,
   LIGHTMAP_SIZE,
@@ -294,7 +293,8 @@ export const createSceneLighting = (
       }
 
       // The scene is (x, z, -y) of Torque (`match-engine.ts` `toScene`).
-      object.getWorldPosition(position);
+      // `matrixWorld` is current inside a render (the scene's update ran), so no `updateWorldMatrix` is needed (T-330).
+      position.setFromMatrixPosition(object.matrixWorld);
 
       const hit = interiorProbe?.(position);
 
@@ -311,9 +311,8 @@ export const createSceneLighting = (
         return;
       }
 
-      const [r, g, b] = groundColorAt(ground, position.x, -position.z);
-
-      groundColor.value.set(r, g, b);
+      groundColorInto(ground, position.x, -position.z, rayGround);
+      groundColor.value.set(rayGround.r, rayGround.g, rayGround.b);
       lit.value = 1;
     });
 

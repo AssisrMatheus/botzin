@@ -78,8 +78,31 @@ export const SHADOW_LENGTH_RADII = 10;
 /** A polygon whose plane faces the light by less than this is dropped (`MIN_Y_DOT`, `depthSortList.cc:23,106`). */
 export const MIN_FACING = 0.05;
 
-/** The values `Shadow::setGlobalShadowDetailLevel(d)` writes (`shadow.cc:50-59`). */
+let settingsDetail = Number.NaN;
+let settingsMemo: ReturnType<typeof computeShadowSettings> | undefined;
+
+/** The values `Shadow::setGlobalShadowDetailLevel(d)` writes (`shadow.cc:50-59`), memoised on the last detail. */
 export const globalShadowSettings = (detail: number) =>
+  globalShadowSettingsOf({ detail });
+
+/**
+ * {@link globalShadowSettings} for a source object that holds the detail: the per-frame caller passes its input, because a
+ * double argument is a new heap number for a call that is not inlined (T-340).
+ */
+export const globalShadowSettingsOf = (source: { readonly detail: number }) => {
+  // One result per detail: the frame asks for the same detail every time, so the object is made on a change only (T-330).
+  if (source.detail === settingsDetail && settingsMemo !== undefined) {
+    return settingsMemo;
+  }
+
+  settingsDetail = source.detail;
+  settingsMemo = computeShadowSettings(source.detail);
+
+  return settingsMemo;
+};
+
+/** The values of `globalShadowSettings` for one detail, computed fresh. */
+const computeShadowSettings = (detail: number) =>
   ({
     lightDirSkew: 0.85 * (1 - detail),
     lightLenSkew: (1 - detail) * 0.5,
@@ -105,18 +128,25 @@ export const findDistanceDetail = (
   dist: number,
   out: { directionSkew: number; lengthSkew: number },
   table: readonly DistanceDetail[] = DEFAULT_DISTANCE_DETAILS
+) => findDistanceDetailOf({ dist }, out, table);
+
+/** {@link findDistanceDetail} for a source object that holds the distance (no double argument, T-340). */
+export const findDistanceDetailOf = (
+  source: { readonly dist: number },
+  out: { directionSkew: number; lengthSkew: number },
+  table: readonly DistanceDetail[] = DEFAULT_DISTANCE_DETAILS
 ) => {
   for (let index = 0; index < table.length; index += 1) {
     const row = table[index];
 
-    if (row !== undefined && dist <= row.dist) {
+    if (row !== undefined && source.dist <= row.dist) {
       const previous = table[index - 1];
 
       if (previous === undefined) {
         out.directionSkew = row.directionSkew;
         out.lengthSkew = row.lengthSkew;
       } else {
-        const interp = (dist - row.dist) / (previous.dist - row.dist);
+        const interp = (source.dist - row.dist) / (previous.dist - row.dist);
 
         out.directionSkew =
           interp * previous.directionSkew + (1 - interp) * row.directionSkew;
@@ -140,13 +170,26 @@ export const findDistanceDetail = (
 export const findPixelSizeDetail = (
   pixelSize: number,
   table: readonly PixelSizeDetail[] = DEFAULT_PIXEL_SIZE_DETAILS
+) => findPixelSizeDetailOf({ pixelSize }, table);
+
+/** {@link findPixelSizeDetail} for a source object that holds the pixel size (no double argument, T-340). */
+export const findPixelSizeDetailOf = (
+  source: { readonly pixelSize: number },
+  table: readonly PixelSizeDetail[] = DEFAULT_PIXEL_SIZE_DETAILS
 ) => {
   let found: PixelSizeDetail | undefined;
 
-  for (const row of table) {
+  // eslint-disable-next-line @typescript-eslint/prefer-for-of -- a `for of` makes an iterator per call on the frame path (T-330)
+  for (let index = 0; index < table.length; index += 1) {
+    const row = table[index];
+
+    if (row === undefined) {
+      continue;
+    }
+
     found = row;
 
-    if (pixelSize >= row.size) {
+    if (source.pixelSize >= row.size) {
       return row;
     }
   }
@@ -211,6 +254,9 @@ export const createPrepared = (): Prepared => ({
   radius: 0
 });
 
+/** The default `tables` of {@link prepareShadow}: one object, so a call without tables makes none. */
+const NO_TABLES = {};
+
 const scratchDetail = { directionSkew: 0, lengthSkew: 0 };
 
 /**
@@ -224,9 +270,9 @@ export const prepareShadow = (
   tables: {
     readonly distance?: readonly DistanceDetail[];
     readonly pixelSize?: readonly PixelSizeDetail[];
-  } = {}
+  } = NO_TABLES
 ) => {
-  const settings = globalShadowSettings(input.detail);
+  const settings = globalShadowSettingsOf(input);
   const pixelSize =
     (input.radius / (input.dist / input.scale)) * input.pixelsPerUnit;
   const smallest = Math.max(
@@ -241,22 +287,29 @@ export const prepareShadow = (
   }
 
   // Fade over the distance from the viewer.
-  let pseudoFog = smallest / (pixelSize * settings.shapeDetailScale);
+  // WHY: no `let` reassigned across a branch: a double that merges there is a tagged phi in Maglev code, a HeapNumber per frame (T-330).
+  const rawFog = smallest / (pixelSize * settings.shapeDetailScale);
 
-  pseudoFog = pseudoFog > 0.5 ? 2 * (pseudoFog - 0.5) : 0;
   out.fog = input.fogAmount;
 
-  if (input.fogAmount < pseudoFog) {
-    if (pseudoFog >= 0.99) {
-      return false;
-    }
+  if (rawFog > 0.5) {
+    const pseudoFog = 2 * (rawFog - 0.5);
 
-    out.fog = pseudoFog;
+    if (input.fogAmount < pseudoFog) {
+      if (pseudoFog >= 0.99) {
+        return false;
+      }
+
+      out.fog = pseudoFog;
+    }
+  } else if (input.fogAmount < 0) {
+    // `pseudoFog` is 0 here: a negative amount is raised to it.
+    out.fog = 0;
   }
 
-  findDistanceDetail(input.dist, scratchDetail, tables.distance);
+  findDistanceDetailOf(input, scratchDetail, tables.distance);
 
-  const row = findPixelSizeDetail(pixelSize, tables.pixelSize);
+  const row = findPixelSizeDetailOf(out, tables.pixelSize);
 
   if (row === undefined) {
     return false;
@@ -264,15 +317,22 @@ export const prepareShadow = (
 
   const dirMult =
     (1 - scratchDetail.directionSkew) * (1 - settings.lightDirSkew);
-  const [lx, ly, lightZ] = input.lightDir;
-  let lz = lightZ;
+  const lx = input.lightDir[0];
+  const ly = input.lightDir[1];
 
+  // `lz` lives in cell 2 so no branch merges a double (see above).
+  HYPOT_CELLS[2] = input.lightDir[2];
   if (dirMult < 0.99) {
-    lz *= dirMult;
-    lz -= 1 - dirMult;
+    HYPOT_CELLS[2] = HYPOT_CELLS[2] * dirMult - (1 - dirMult);
   }
 
-  const norm = Math.hypot(lx, ly, lz);
+  const lz = HYPOT_CELLS[2];
+
+  HYPOT_CELLS[0] = lx;
+  HYPOT_CELLS[1] = ly;
+  hypot3Cells();
+
+  const norm = HYPOT_CELLS[0];
 
   out.light[0] = lx / norm;
   out.light[1] = ly / norm;
@@ -283,7 +343,10 @@ export const prepareShadow = (
     (1 - scratchDetail.lengthSkew) *
     (1 - settings.lightLenSkew);
   out.generic = row.genericShadowBmp;
-  out.radius = input.shadowRadius * (out.generic ? GENERIC_RADIUS_SKEW : 1);
+  out.radius = input.shadowRadius;
+  if (out.generic) {
+    out.radius *= GENERIC_RADIUS_SKEW;
+  }
   out.bmpDim = row.bmpDim;
   out.blur = row.blur;
   out.frameExpiration = row.frameExpiration;
@@ -312,33 +375,45 @@ export const lightBasisInto = (
   light: readonly [number, number, number],
   out: LightBasis
 ) => {
-  const [lx, ly, lz] = light;
-  let x: [number, number, number];
-  let z: [number, number, number];
+  const lx = light[0];
+  const ly = light[1];
+  const lz = light[2];
+  const { x, y, z } = out;
 
+  // WHY: each branch writes `out` directly and later lines read it back (the same doubles): a scalar assigned in both branches is a
+  // tagged phi in Maglev code, a HeapNumber per merge (T-330).
   if (Math.abs(lz) > 0.001) {
-    const length = Math.hypot(lz, ly);
+    HYPOT_CELLS[0] = lz;
+    HYPOT_CELLS[1] = ly;
+    hypot2Cells();
 
-    z = [0, lz / length, -ly / length];
-    x = [ly * z[2] - lz * z[1], lz * z[0] - lx * z[2], lx * z[1] - ly * z[0]];
+    const length = HYPOT_CELLS[0];
+
+    z[0] = 0;
+    z[1] = lz / length;
+    z[2] = -ly / length;
+    x[0] = ly * z[2] - lz * z[1];
+    x[1] = lz * z[0] - lx * z[2];
+    x[2] = lx * z[1] - ly * z[0];
   } else {
     // `cross(L, (0, 0, 1))`
-    const cross = [ly, -lx, 0] as const;
-    const length = Math.hypot(cross[0], cross[1]);
+    HYPOT_CELLS[0] = ly;
+    HYPOT_CELLS[1] = lx;
+    hypot2Cells();
 
-    x = [cross[0] / length, cross[1] / length, 0];
-    z = [x[1] * lz - x[2] * ly, x[2] * lx - x[0] * lz, x[0] * ly - x[1] * lx];
+    const length = HYPOT_CELLS[0];
+
+    x[0] = ly / length;
+    x[1] = -lx / length;
+    x[2] = 0;
+    z[0] = x[1] * lz - x[2] * ly;
+    z[1] = x[2] * lx - x[0] * lz;
+    z[2] = x[0] * ly - x[1] * lx;
   }
 
-  out.x[0] = x[0];
-  out.x[1] = x[1];
-  out.x[2] = x[2];
-  out.y[0] = lx;
-  out.y[1] = ly;
-  out.y[2] = lz;
-  out.z[0] = z[0];
-  out.z[1] = z[1];
-  out.z[2] = z[2];
+  y[0] = lx;
+  y[1] = ly;
+  y[2] = lz;
 
   return out;
 };
@@ -378,16 +453,131 @@ export const readShapeBounds = (bytes: Uint8Array): ShapeBounds => {
   };
 };
 
+/** The default object scale of {@link shadowRadiusOf}, one array so a call without a scale makes none. */
+const UNIT_SCALE = [1, 1, 1] as const;
+
+/** The operands and the result of {@link hypot2Cells} and {@link hypot3Cells}: cells `0..2` in, cell `0` out. */
+export const HYPOT_CELLS = new Float64Array(3);
+
+/**
+ * `Math.hypot(x, y)` of cells `0` and `1`, written to cell `0`, as V8 computes it (`src/builtins/math.tq` `MathHypot`: the largest
+ * absolute value, each term divided by it, a Kahan sum of the squares, `sqrt(sum) * max`). Operands and result travel in
+ * {@link HYPOT_CELLS}: a double passed to or returned from a call that is not inlined is boxed on the frame path, and the varargs
+ * `Math.hypot` allocates too (T-330). Two terms, so no third compensation step: it is not {@link hypot3Cells} with a zero.
+ * `projected-shadow.test.ts` pins both against V8's results.
+ */
+export const hypot2Cells = () => {
+  const x = HYPOT_CELLS[0] ?? 0;
+  const y = HYPOT_CELLS[1] ?? 0;
+  const ax = Math.abs(x);
+  const ay = Math.abs(y);
+  // WHY: `Math.abs`/`Math.max`, not `?:` or a reassigned `let`: a double that merges at a branch is a tagged phi in Maglev code
+  // (a HeapNumber per merge), and these run inlined into Maglev callers (T-330). NaN is handled after the infinity test, so
+  // `max` over a NaN term must still be the infinity, as in V8's loop that skips NaN comparisons.
+  if (ax === Infinity || ay === Infinity) {
+    HYPOT_CELLS[0] = Infinity;
+
+    return;
+  }
+
+  const max = Math.max(ax, ay);
+
+  if (max === Infinity) {
+    HYPOT_CELLS[0] = Infinity;
+
+    return;
+  }
+  // `x !== x` is `Number.isNaN(x)`: HYPOTHESIS: Maglev calls the builtin and boxes its argument (T-330).
+  if (x !== x || y !== y) {
+    HYPOT_CELLS[0] = Number.NaN;
+
+    return;
+  }
+  if (max === 0) {
+    HYPOT_CELLS[0] = 0;
+
+    return;
+  }
+
+  let n = ax / max;
+  const first = n * n;
+
+  n = ay / max;
+  HYPOT_CELLS[0] = Math.sqrt(first + n * n) * max;
+};
+
+/** `Math.hypot(x, y, z)` of cells `0..2`, written to cell `0`: the algorithm of `effects/hypot.ts` `hypot3`, in cells (see {@link hypot2Cells}). */
+export const hypot3Cells = () => {
+  const x = HYPOT_CELLS[0] ?? 0;
+  const y = HYPOT_CELLS[1] ?? 0;
+  const z = HYPOT_CELLS[2] ?? 0;
+  const ax = Math.abs(x);
+  const ay = Math.abs(y);
+  const az = Math.abs(z);
+
+  // WHY: see {@link hypot2Cells}: no phi, and an infinite term wins over a NaN one.
+  if (ax === Infinity || ay === Infinity || az === Infinity) {
+    HYPOT_CELLS[0] = Infinity;
+
+    return;
+  }
+
+  const max = Math.max(Math.max(ax, ay), az);
+
+  if (max === Infinity) {
+    HYPOT_CELLS[0] = Infinity;
+
+    return;
+  }
+  if (x !== x || y !== y || z !== z) {
+    HYPOT_CELLS[0] = Number.NaN;
+
+    return;
+  }
+  if (max === 0) {
+    HYPOT_CELLS[0] = 0;
+
+    return;
+  }
+
+  let n = ax / max;
+  let summand = n * n;
+  let preliminary = summand;
+  let compensation = preliminary - summand;
+  let sum = preliminary;
+
+  n = ay / max;
+  summand = n * n - compensation;
+  preliminary = sum + summand;
+  compensation = preliminary - sum - summand;
+  sum = preliminary;
+  n = az / max;
+  summand = n * n - compensation;
+  sum += summand;
+  HYPOT_CELLS[0] = Math.sqrt(sum) * max;
+};
+
 /** `Shadow::setRadius(shapeInstance, scale)` (`shadow.cc:204-211`): half the bounds' diagonal, with each side scaled. */
 export const shadowRadiusOf = (
   bounds: ShapeBounds,
-  scale: readonly [number, number, number] = [1, 1, 1]
-) =>
-  Math.hypot(
-    0.5 * (bounds.max[0] - bounds.min[0]) * scale[0],
-    0.5 * (bounds.max[1] - bounds.min[1]) * scale[1],
-    0.5 * (bounds.max[2] - bounds.min[2]) * scale[2]
-  );
+  scale: readonly [number, number, number] = UNIT_SCALE
+) => {
+  shadowRadiusCell(bounds, scale);
+
+  return HYPOT_CELLS[0] ?? 0;
+};
+
+/** {@link shadowRadiusOf} written to cell `0` of {@link HYPOT_CELLS}, so the per-frame caller takes no boxed return (T-330). */
+export const shadowRadiusCell = (
+  bounds: ShapeBounds,
+  scale: readonly [number, number, number] = UNIT_SCALE
+) => {
+  HYPOT_CELLS[0] = 0.5 * (bounds.max[0] - bounds.min[0]) * scale[0];
+  HYPOT_CELLS[1] = 0.5 * (bounds.max[1] - bounds.min[1]) * scale[1];
+  HYPOT_CELLS[2] = 0.5 * (bounds.max[2] - bounds.min[2]) * scale[2];
+  // `hypot3Cells` is `Math.hypot` bit for bit: the varargs builtin allocates, and `sqrt` of the sum differs in the last bit.
+  hypot3Cells();
+};
 
 /**
  * The shadow's centre in shape space: the shape's centre, moved by the `shadowNode`'s travel in the ground plane

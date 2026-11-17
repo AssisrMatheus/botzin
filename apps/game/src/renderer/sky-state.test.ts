@@ -3,6 +3,7 @@ import { describe, expect, test } from 'bun:test';
 import {
   BAN_VERTEX_CAPACITY,
   skyBanMesh,
+  skyBanMeshInto,
   skyBans,
   skyBox,
   skyFaces
@@ -117,5 +118,30 @@ describe('sky bans (Sky::render and calcAlphas_Heights)', () => {
 
     expect(heights.get(0)).toBe(1);
     expect(heights.get(60)).toBe(0);
+  });
+
+  test('skyBanMeshInto writes the same triangles as skyBanMesh, in three.js axes', () => {
+    for (const z of [80, 60, 20, -40]) {
+      const bans = skyBans(params, z);
+      const mesh = skyBanMesh(params, bans);
+      const positions = new Float32Array(BAN_VERTEX_CAPACITY * 3);
+      const alphas = new Float32Array(BAN_VERTEX_CAPACITY);
+      const count = skyBanMeshInto(params, bans, positions, alphas);
+
+      expect(count).toBe(mesh.alphas.length);
+
+      for (let index = 0; index < count; index += 1) {
+        expect(positions[index * 3]).toBe(
+          Math.fround(mesh.positions[index * 3] ?? 0)
+        );
+        expect(positions[index * 3 + 1]).toBe(
+          Math.fround(mesh.positions[index * 3 + 2] ?? 0)
+        );
+        expect(positions[index * 3 + 2]).toBe(
+          Math.fround(-(mesh.positions[index * 3 + 1] ?? 0))
+        );
+        expect(alphas[index]).toBe(Math.fround(mesh.alphas[index] ?? 0));
+      }
+    }
   });
 });

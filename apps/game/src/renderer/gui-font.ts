@@ -56,9 +56,13 @@ export const glyphLayout = (metrics: GuiFontMetrics, text: string) => {
   const xs: number[] = [];
   let width = 0;
 
-  for (const character of text) {
+  // By code point, as `for (const character of text)` walks it, without the string iterator.
+  for (let index = 0; index < text.length;) {
+    const code = text.codePointAt(index) ?? 0;
+
+    index += code > 0xff_ff ? 2 : 1;
     xs.push(width);
-    width += glyphOf(metrics, character.codePointAt(0) ?? 0)?.xIncrement ?? 0;
+    width += glyphOf(metrics, code)?.xIncrement ?? 0;
   }
 
   return { width, xs };

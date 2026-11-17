@@ -52,7 +52,8 @@ import {
   RedFormat,
   RepeatWrapping,
   type Texture,
-  UnsignedByteType
+  UnsignedByteType,
+  Vector4
 } from 'three/webgpu';
 
 import type { FogModel } from './world-fog.ts';
@@ -60,8 +61,8 @@ import type { FogModel } from './world-fog.ts';
 import { DEPTH_MAP_RESOLUTION, fluidRegion } from './water-depth.ts';
 import { createEyeTest, WARP_MARGIN } from './water-eye.ts';
 import {
-  baseDrift,
-  flowDrift,
+  baseDriftOf,
+  flowDriftOf,
   lookOf,
   SECOND_LAYER_DEGREES,
   TEXGEN_SCALE
@@ -238,7 +239,9 @@ export const createWater = ({
   // step[1] to twice the mission square and step[4] to eight times it (`bin:0x60a682..0x60a6ca`).
   const step = squareSize * 2;
   const warpRange = step * 2;
-  const seconds = uniform(0);
+  // The clock lives in a `Vector4` field: a double stored into a node's tagged `value` is a new heap number per frame (T-340).
+  const secondsVector = new Vector4();
+  const seconds = uniform(secondsVector).x;
   const drift = uniform(vec2(0, 0));
   const driftScratch: [number, number] = [0, 0];
   // Live knobs for the dev inspector: they start as the mission's values and change no pixel until moved.
@@ -526,7 +529,8 @@ export const createWater = ({
     scale: params.scale,
     waveFactor: params.waveMagnitude * WAVE_FACTOR
   });
-  let clock = 0;
+  /** The animation clock in seconds, a field: a captured `let` double is a heap number per write (T-340). */
+  const time = { seconds: 0 };
   let eyeSubmerged = false;
 
   return {
@@ -553,11 +557,15 @@ export const createWater = ({
      * the surface near the eye is flattened to the side it is on, and the camera filter shows while submerged. Returns whether
      * the eye is submerged.
      */
-    setEye: (x: number, y: number, z: number) => {
-      // Torque `(x, y, z)` is scene `(x, z, -y)`.
-      const submerged = eyeTest.submerged(x, -z, y, clock);
+    setEye: (eye: {
+      readonly x: number;
+      readonly y: number;
+      readonly z: number;
+    }) => {
+      // Torque `(x, y, z)` is scene `(x, z, -y)`. The eye comes as an object: three double arguments would be boxed (T-340).
+      const submerged = eyeTest.place(eye, time);
 
-      eyeAbove.value = y > eyeTest.heightAt(x, -z, clock) ? 1 : 0;
+      eyeAbove.value = eyeTest.eyeAbove() ? 1 : 0;
       if (submerged !== eyeSubmerged) {
         material.side = submerged ? BackSide : FrontSide;
       }
@@ -566,18 +574,20 @@ export const createWater = ({
       return submerged;
     },
     /** Advances the animation clock: waves, the distortion and the surface drift (`FlowRate` times seconds). */
-    update: (clockSeconds: number) => {
-      clock = clockSeconds;
-      seconds.value = clockSeconds;
+    update: (clock: { readonly seconds: number }) => {
+      time.seconds = clock.seconds;
+      secondsVector.x = clock.seconds;
       // The depth-map path drifts along `FlowAngle` at `FlowRate`; the single-texture path has its own fixed drift
       // (`water-liquid.ts`, `bin:0x607e92..0x607f4e`).
       if (look.depthMapPasses) {
-        flowDrift(flow.rate, flow.angle, clockSeconds, driftScratch);
+        flowDriftOf(flow, clock, driftScratch);
       } else {
-        baseDrift(clockSeconds, driftScratch);
+        baseDriftOf(clock, driftScratch);
       }
 
-      drift.value.set(driftScratch[0], driftScratch[1]);
+      // Field stores: `set(a, b)` is a call that boxes its doubles when not inlined (T-340).
+      drift.value.x = driftScratch[0];
+      drift.value.y = driftScratch[1];
     },
     /** The wave height factor (`waveMagnitude / 4`), a uniform the inspector may change. */
     waveHeight

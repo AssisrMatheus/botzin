@@ -22,23 +22,26 @@ export const movieMatrix = (pose: MoviePose, target = new Matrix4()) => {
   const m22 = rotation[8] ?? 1;
 
   // `C R C^T` with `C` sending `(x, y, z)` to `(x, z, -y)`: Torque's `m[row][column]` becomes three.js's row `r`
-  // of axis `(x, z, -y)`. `Matrix4.set` takes its arguments row by row.
-  return target.set(
-    m00,
-    m02,
-    -m01,
-    x,
-    m20,
-    m22,
-    -m21,
-    z,
-    -m10,
-    -m12,
-    m11,
-    -y,
-    0,
-    0,
-    0,
-    1
-  );
+  // of axis `(x, z, -y)`. Written into the elements (column major) as `Matrix4.set` would, row by row: `set` takes sixteen
+  // arguments, which a tier that has not optimised it boxes (T-329).
+  const te = target.elements;
+
+  te[0] = m00;
+  te[4] = m02;
+  te[8] = -m01;
+  te[12] = x;
+  te[1] = m20;
+  te[5] = m22;
+  te[9] = -m21;
+  te[13] = z;
+  te[2] = -m10;
+  te[6] = -m12;
+  te[10] = m11;
+  te[14] = -y;
+  te[3] = 0;
+  te[7] = 0;
+  te[11] = 0;
+  te[15] = 1;
+
+  return target;
 };
