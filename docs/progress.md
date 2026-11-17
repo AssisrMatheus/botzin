@@ -4,7 +4,7 @@
 
 Update this file whenever a task changes state. Figures come from `tasks/`, never from estimates.
 
-_Last updated: 2026-11-16_
+_Last updated: 2026-11-17_
 
 | Goal                          | Status                                                                                                                                                                | Tasks                                    |
 | ----------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------- |
@@ -18,9 +18,9 @@ _Last updated: 2026-11-16_
 
 | State   | Count |
 | ------- | ----- |
-| Open    | 66    |
-| Blocked | 4     |
-| Done    | 265   |
+| Open    | 85    |
+| Blocked | 2     |
+| Done    | 270   |
 
 ## Queued
 
@@ -139,17 +139,68 @@ _Last updated: 2026-11-16_
 - 2026-11-16: T-334 done (`f87d1c8`, validator PASS): run-record re-runs an INVALID (exit 3) record; its lock timeout exits 4; an INVALID allocation window prints no FAIL line.
 - 2026-11-16: T-327 blocked at 3/3 (real-clock nameplate 335 and radar 140 B/frame that node and headless Chrome don't show) -> re-architect (deopt trace). T-331 attempt 2: ruling that INV-DATA-001 does not require per-tick state replacement; bus and frame-reader redesigned in attempt 3; tick-input msgpackr encoding filed as T-335 (re-architect design first).
 - 2026-11-16: handoff on the owner's word (no new task or agent): `handoff/2026-11-16-allocation-t214-t314.md`. T-327, T-330, T-331 blocked at 3/3 with one re-architect; T-329 worker still running; T-335 designed (ADR 0029), not implemented. Children's code uncommitted and unvalidated.
+- 2026-11-17: allocation close-out session. Owner: gate settle fires from READY, window after 3 shots (T-336 filed);
+  the re-architect's uncommitted edits accepted; compile-time doc refs, invariants only (T-337 filed). Levers check:
+  the stale "4 levers" assertion (`e2e/levers.ts`, unchanged since T-137 while 13 real groups were added) now checks
+  the 4 test levers and that list() and toJSON() agree on all 64; PASS `work/runs/dc77178-c2c1a35bbe29caa7/e2e-levers.result`
+  (awaits the cheap validator pass).
+- 2026-11-17: technique found (T-327 attempt 5, `research/hud-allocation.md`): three.js r186 stores `undefined` into a
+  Vector3 through the canvas depth texture's size on the first frame, so every Vector3 x/y store boxes a double; a seed
+  of `-1` before `init()` removes it (`work/t-327/exp/out/P5.json`). T-327, T-330, T-331 back to open with a second
+  budget and a site list each; T-330 applies the seed in `webgpu.ts` first.
+- 2026-11-17: T-329 attempt 3 ended at 3/3 before the seed and T-336 landed (movie `poseFrom` cell exports, ClipPlayer
+  matches the mixer to 1e-9, Classic rows 1, 3, 4, 8, 9 pass); to blocked/, then a re-architect.
+- 2026-11-17: T-336 done (validator PASS): the gate's settle fires from READY and opens the window after 3 shots and
+  3000 frames. Levers check change PASS. ADR 0030 accepted with two wording fixes; T-338 filed (portable freshness
+  check in `.husky/doc-links.sh`, INV-PLATFORM-005).
+- 2026-11-17: T-331 second-budget attempt 1: `readEntities`, `healthRows`, footprints `onTick` to 0, `fillMatchHud`
+  47 -> 2.9, Classic 10/10, restart 1/1; per-shot camera and audio code stays cold after 3 shots. Owner: settle N = 10
+  shots; T-336 reopened (attempt 2).
+- 2026-11-17: T-336 attempt 2 done (validator PASS): settle of 10 shots, 48 s on the real clock (`work/runs/dc77178-ed790c4b01b5707b/t336-n10`).
+- 2026-11-17: the MVP time-out on the tree is T-331's frame-reader pooling, not T-335: `scripted-inputs.ts` keeps
+  references to pooled poses across ticks (headless bisect against a `git archive` of HEAD, 10/2 vs 4/0 damaged and
+  killed). T-331 fixes it and audits every consumer that keeps a record across ticks. Owner: finish the scoped tasks,
+  no open-ended probing; workers capped to one more round each.
+- 2026-11-17: owner: keep going to a clean gate. Gate runs, 120 s diagnostics and MVP now take turns under
+  `work/.gpu-measure.lock` (two at once cut the settle to 3000-4000 frames and leave code cold). `Number.isNaN` boxes
+  its argument (T-330). T-328 attempt 3 started.
+- 2026-11-17: owner: find why a gate fails before rewriting code; reasonable residue becomes a rule-change proposal
+  (one Opus write-up of every task's list), not a contortion (`mail/T-314.md`).
+- 2026-11-17: "two gate runs on one key" cannot happen while four workers edit the tree; the batch validator runs the
+  pair (and T-314's three) on the frozen tree after the last worker stops. T-339: growth was bounded (pools filling to
+  their caps), now reserved at creation; movie memory flat at 9.24 MB over 150 s with shots.
+- 2026-11-17: owner: move the nameplate projection to the GPU instead of hunting the boxed value (T-341 filed;
+  `@pmndrs/glyph` considered, not adopted: GFT bitmap fonts, pre-release). T-340 filed (T-330's clean fixes,
+  cell-based `castRayInto`).
+- 2026-11-17: T-341 found and fixed a real behaviour bug on the way: after a match restart the GPU plates vanished
+  (bar mesh not re-added after `scene/reset`; replacing `mesh.geometry` on a drawn mesh keeps the old render object).
+  T-340: cell-based `castRayInto` removed every cast site; `?? 0` on typed-array reads and per-frame
+  `uniform().value` stores also box.
+- 2026-11-17: all workers done; the tree is frozen. Two Opus validators run on it: T-327..T-331, T-339..T-341 (gate 3x
+  on one key, Classic 10/10, MVP, restart + plant, residue table `work/t-314-final/residue.md`) and T-335 with ADR 0029
+  (net e2e baseline against HEAD). No commit until they finish (a commit changes the run key).
+- 2026-11-17 close-out (owner: land all, T-314 open): T-329, T-335 (ADR 0029 accepted), T-336, T-339, T-341 done;
+  T-327, T-328, T-330, T-331, T-340 landed as progress with the gate still failing. Final validation on the frozen
+  tree: Classic 10/10 (no re-bless), MVP 7/7, restart + planted control, levers, hypot and clip-player exactness pass;
+  the net e2e fails on HEAD too (environment-independent, needs its own task). Commits `bdbf1be`..`9554fca`; closing suites on `9554fca` in `handoff/2026-11-17-allocation-closeout.md`. Filed T-342 (net
+  e2e never ready) and T-343 (damage counters, future).
 
 ## Running
 
-| Task  | Agent                                                  | Since      | Scope                                                                                                                            | Writes                                       |
-| ----- | ------------------------------------------------------ | ---------- | -------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------- |
-| T-327 | re-architect (Opus), blocked at 3/3                    | 2026-11-16 | Nameplate/radar real-clock residue (330 and 140 B/frame) that node and headless Chrome don't show; deopt trace in the real match | T-327 paths, `e2e/browser.ts` V8-flag option |
-| T-330 | re-architect (Opus, with T-327), blocked at 3/3        | 2026-11-16 | Per-object callbacks (fog origin, dynamic-shape light, shadow prepare) flat residue; hypot exactness                             | T-330 paths                                  |
-| T-331 | re-architect (Opus, with T-327, T-330), blocked at 3/3 | 2026-11-16 | Bus/frame-reader redesign done; residue: match-engine toMatchHud spread, engine closure doubles, frame-reader/match-audio boxing | T-331 paths except match/ input path (T-335) |
-| T-335 | open, implementation not started (stopped for handoff) | 2026-11-16 | ADR 0029 (Proposed)                                                                                                              | task Notes                                   |
-| T-328 | waiting (attempt 2 done, 1 left)                       | 2026-11-16 | Effects: debris cluster left; after T-331's footsteps                                                                            | task write paths                             |
-| T-329 | waiting (attempt 2)                                    | 2026-11-16 | Needs a valid v2 run; sites in match-engine (T-330) and smoke-trail (done by T-328)                                              | task write paths                             |
+Nothing is running. Open from this session (T-314 stays open; the allocation gate still fails, ~900 B/frame across
+~110 small sites, `work/t-314-final/residue.md`):
+
+| Task  | State                       | Left                                                                                            |
+| ----- | --------------------------- | ----------------------------------------------------------------------------------------------- |
+| T-327 | open, gate                  | `glyphLayout` trigger; Chat re-wrap per render (in T-331's code)                                |
+| T-328 | open, gate (2nd budget 2/3) | `onTick` per-tick residue, per-shot tails                                                       |
+| T-330 | blocked, closes with T-340  | same residue as T-340                                                                           |
+| T-331 | open, gate (2/3)            | React HUD re-renders every tick while aiming or charging, match-driver, match-audio             |
+| T-340 | open, gate (2/3)            | `place`, `draw`, `frame`, `environment follow`; manual clock `scene-lighting`, `weaponModelFor` |
+| T-337 | open                        | invariant ids as types (owner: minimal)                                                         |
+| T-338 | open                        | portable freshness check in `.husky/doc-links.sh`                                               |
+| T-342 | open                        | the net e2e never reaches READY, on HEAD too                                                    |
+| T-343 | open (future)               | damage counters, GPU world space, read from the original                                        |
 
 ## Milestones
 
