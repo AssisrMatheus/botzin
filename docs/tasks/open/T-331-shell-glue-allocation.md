@@ -205,3 +205,9 @@ removes every Vector3-store site. Sites and fix: `frame-reader readEntities` 165
 records initialised as doubles and never set to `null`, or `Float64Array` cells; `camera-rig` getters (`eyeElevation`,
 `headYaw`, `orbitYaw`, `orbitElevation`) to out-param or cell forms. `match-engine.ts:1486-1492` already uses
 `matchHudFeed.tick` (re-architect edit, accepted by the owner 2026-11-17). Owner accepted the radar cells too.
+
+### Attempt (re-analyst, 2026-11-17): audio e2e regression, stale references in the debug handle
+
+- Cause: not the audio code. `e2e/audio.ts` keeps `e.curr.position` of `window.botzin.match.snapshot()` across ticks; the pooled frame-reader records (valid one tick, `frame-reader.ts` header) rewrite those arrays in place, so the expected shooter and runner positions were the last tick's, not the cue's (`botPosition` stale; `atBots: 0`). The panner positions were right.
+- Fix: `match-engine.ts` handle `snapshot: () => structuredClone(latest)` (dev and debug handle only, not on the frame path); frame reader and audio untouched, allocation work kept.
+- Records: `work/runs/55cd22d-7d8c06c1d072cabb/fix-audio.result` (dev:audio all ok, PASS), `.../fix-restart.result`.

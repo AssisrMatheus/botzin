@@ -27,7 +27,10 @@ const PILL = '#ff00ff';
 /** Rasterises text on a pill to a canvas texture, one texel per device pixel. */
 const drawLabel = (text: string, dpr: number) => {
   const canvas = document.createElement('canvas');
-  const context = canvas.getContext('2d');
+  // WHY: a software canvas. On the real-GPU Chrome 156 harness (Wayland, Vulkan) an accelerated 2D canvas reads back
+  // and uploads as all zeros (a bare `fillRect` then `getImageData` returned [0,0,0,0] on a data: page too, 2026-11-17), so the label
+  // texture was empty; `willReadFrequently` keeps the canvas on the CPU, as `gui-font.ts` does.
+  const context = canvas.getContext('2d', { willReadFrequently: true });
 
   if (context === null) {
     throw new Error('2D canvas is unavailable');

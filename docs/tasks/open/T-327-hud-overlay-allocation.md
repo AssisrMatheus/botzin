@@ -299,3 +299,9 @@ should be gone; any `{ x, y }` literal goes to `Float64Array` cells). Owner acce
 - **Frames.** Viewed this run's Classic frames `work/t-130/evidence/2026-11-17T16-58-59-462Z/final.png` and `fire.png`: bot, terrain, sky, HUD and the plate `Player.1 (1)` with its bar, as before.
 - **Diff.** none against invariants or owner rules. Oracle files: `git diff HEAD --stat -- apps/game/e2e` lists only `allocation-sites.ts` (orchestrator, the approved additive-pass engine entry), `allocation.ts` and `levers.ts` (T-336, validated) and `browser.ts` (`BOTZIN_JS_FLAGS`, owner-accepted); no worker edited its oracle.
 - **Verdict.** FAIL on item 1 only: `gui-font.ts glyphLayout` is listed. The `glyphLayout` maxFrames 20 proposal is rejected: it names the wrong trigger and its count is observed, not from code. The fix is in T-331's paths: wrap each chat line once when it arrives, not on every HUD render. No T-327 code needs to change. The task closes when the gate stops listing the site.
+
+### Attempt 8 (re-analyst, 2026-11-17): world-labels regression, environmental canvas cause, fixed
+
+- Cause: not the T-327 edits. Reverting `world-labels.ts` to dc77178 and removing the Vector3 depth seed changed nothing; probes showed the sprite state correct but the label canvas all zeros (`fillRect` then `getImageData` gave `[0,0,0,0]`, also on a bare `data:` page). An accelerated 2D canvas is blank on this Chrome 156 real-GPU harness; `willReadFrequently: true` canvases work.
+- Fix: `world-labels.ts` `drawLabel` uses `getContext('2d', { willReadFrequently: true })` (software canvas, as `gui-font.ts`). No allocation change.
+- Records: `work/runs/55cd22d-d040c7e2d928f0e2/fix-labels-e2e.result` (all 7 label checks ok; remaining FAILs are the same audio and allocation checks as the earlier `close-e2e` record), `fix-labels-classic.result` (rows 1,2,3,4,5,8: 6/6 PASS, no re-bless).

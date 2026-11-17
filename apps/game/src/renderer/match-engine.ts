@@ -3477,8 +3477,13 @@ export const createMatchEngine = async ({
         setEnabled: projectedShadows.setEnabled,
         setStrength: projectedShadows.setStrength
       },
-      /** The latest snapshot the renderer drew from. */
-      snapshot: () => latest,
+      /**
+       * The latest snapshot the renderer drew from, as a copy. The frame reader pools its entity records and rewrites
+       * them each tick (`frame-reader.ts`, T-331), and a test that steps ticks keeps what it reads (`e2e/audio.ts` keeps
+       * each bot's `curr.position`), so the handle hands out a detached copy. Dev and debug only; never on the frame path.
+       */
+      snapshot: () =>
+        latest === undefined ? undefined : structuredClone(latest),
       /** The mission statics as the scene built them: shape, placement and the detail level drawn now (T-097). */
       statics: () => statics.describe(),
       /**
