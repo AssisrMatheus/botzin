@@ -43,7 +43,7 @@ One loop drives the shell. Each frame does the same steps in the same order:
 
 Sources: [Gaffer On Games: Fix your timestep](https://gafferongames.com/post/fix_your_timestep/),
 [MDN: requestAnimationFrame](https://developer.mozilla.org/en-US/docs/Web/API/Window/requestAnimationFrame),
-[three.js Timer (r186)](https://github.com/mrdoob/three.js/blob/r186/docs/pages/Timer.html.md).
+[three.js Timer (r187)](https://github.com/mrdoob/three.js/blob/r187/docs/pages/Timer.html.md).
 
 ## Visibility and pausing
 
@@ -58,7 +58,7 @@ Sources: [Gaffer On Games: Fix your timestep](https://gafferongames.com/post/fix
   at 120 Hz drains the battery for nothing.
 
 Sources: [MDN: Page Visibility API](https://developer.mozilla.org/en-US/docs/Web/API/Page_Visibility_API),
-[three.js manual: Rendering on demand](https://github.com/mrdoob/three.js/blob/r186/manual/pages/rendering-on-demand.html).
+[three.js manual: Rendering on demand](https://github.com/mrdoob/three.js/blob/r187/manual/pages/rendering-on-demand.html).
 
 ## Input
 

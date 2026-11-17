@@ -225,16 +225,16 @@ the end-of-work checks yourself. Each failure reaches you as exit 2 with what to
 
 ## three.js references
 
-Always check three.js code against these sources, read from the GitHub repository at the installed tag (`r186`, the
+Always check three.js code against these sources, read from the GitHub repository at the installed tag (`r187`, the
 `three` version in `apps/game/package.json`; change the tag when three is upgraded), not from threejs.org:
 
 | threejs.org page | GitHub equivalent at the installed tag |
 | --- | --- |
-| [threejs.org/tsl](https://threejs.org/tsl/) | [`docs/pages/TSL.html.md`](https://github.com/mrdoob/three.js/blob/r186/docs/pages/TSL.html.md) |
-| [threejs.org/docs](https://threejs.org/docs/) | [`docs/pages/`](https://github.com/mrdoob/three.js/tree/r186/docs/pages) (one `<Class>.html.md` per class; whole set in [`docs/llms-full.txt`](https://github.com/mrdoob/three.js/blob/r186/docs/llms-full.txt)) |
-| [threejs.org/examples](https://threejs.org/examples/) | [`examples/`](https://github.com/mrdoob/three.js/tree/r186/examples) (`webgpu_*.html` pages; add-ons in [`examples/jsm/`](https://github.com/mrdoob/three.js/tree/r186/examples/jsm)) |
+| [threejs.org/tsl](https://threejs.org/tsl/) | [`docs/pages/TSL.html.md`](https://github.com/mrdoob/three.js/blob/r187/docs/pages/TSL.html.md) |
+| [threejs.org/docs](https://threejs.org/docs/) | [`docs/pages/`](https://github.com/mrdoob/three.js/tree/r187/docs/pages) (one `<Class>.html.md` per class; whole set in [`docs/llms-full.txt`](https://github.com/mrdoob/three.js/blob/r187/docs/llms-full.txt)) |
+| [threejs.org/examples](https://threejs.org/examples/) | [`examples/`](https://github.com/mrdoob/three.js/tree/r187/examples) (`webgpu_*.html` pages; add-ons in [`examples/jsm/`](https://github.com/mrdoob/three.js/tree/r187/examples/jsm)) |
 
-Fetch them with `gh api 'repos/mrdoob/three.js/contents/<path>?ref=r186'` or raw GitHub URLs. The installed source in
+Fetch them with `gh api 'repos/mrdoob/three.js/contents/<path>?ref=r187'` or raw GitHub URLs. The installed source in
 `apps/game/node_modules/three/` (`src/`, `examples/jsm/`) is the final word on what an API does.
 
 Prefer GPU solutions when rendering: instancing, batching, TSL vertex work and compute nodes over per-object meshes
@@ -263,7 +263,7 @@ third-party panel only where ADR 0019 names a need the Inspector cannot meet (ow
 
 **three.js comes first (owner rule, 2026-11-07).** For GPU compute and GPU timing, use three.js (TSL compute nodes,
 storage buffers, the renderer's timestamp tracking and the Inspector) by default. TypeGPU is a supplement, used only
-where three.js r186 cannot do the job, with that reason stated in ADR 0017 (T-118). Read these before any TypeGPU work,
+where three.js r187 cannot do the job, with that reason stated in ADR 0017 (T-118). Read these before any TypeGPU work,
 and check behaviour against the installed `typegpu` package once one is added:
 
 | Topic | Page |

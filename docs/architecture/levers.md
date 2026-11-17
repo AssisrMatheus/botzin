@@ -42,7 +42,7 @@ once, and copy the chosen value back into source. Two families, both dev and deb
 
 ## Tool: the three.js Inspector first (owner rule, 2026-11-07)
 
-Levers use the three.js r186 Inspector's own parameter and settings panels (already in dev, T-095) by default, for
+Levers use the three.js r187 Inspector's own parameter and settings panels (already in dev, T-095) by default, for
 every group, rendering or not. A third-party panel (Leva, dialkit, tweakit, Tweakpane, lil-gui) is used only for a
 need the Inspector cannot meet, named in ADR 0019 (T-124) with the evidence. This rule outranks the pmndrs preference
 for levers.
@@ -77,7 +77,7 @@ with the levers on. Schema: `apps/game/src/render-kit/stack/features/tone-params
 | Lever                                                              | Values                                                                | What it does                                                                                      |
 | ------------------------------------------------------------------ | --------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------- |
 | `tone.enabled`                                                     | boolean                                                               | Adds the curve inside the `output` stage, before the encode (a graph rebuild)                     |
-| `tone.curve`                                                       | `painterly`, `agx`, `aces`, `neutral`, `reinhard`, `none`             | `painterly` is the Lottes curve shaped like the reference's; the others are three.js r186's; live |
+| `tone.curve`                                                       | `painterly`, `agx`, `aces`, `neutral`, `reinhard`, `none`             | `painterly` is the Lottes curve shaped like the reference's; the others are three.js r187's; live |
 | `tone.exposure`                                                    | 0.05 to 8                                                             | Scene multiplier before the curve                                                                 |
 | `tone.saturation`                                                  | 0 to 2                                                                | Mix against luminance before the curve                                                            |
 | `tone.contrast`, `tone.shoulder`, `tone.midOut`, `tone.whitePoint` | Lottes shape                                                          | Defaults fitted to the reference curve (mid grey 0.18 shows at about 0.69)                        |

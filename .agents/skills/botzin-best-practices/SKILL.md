@@ -53,7 +53,7 @@ Read the section you need, not the whole page, unless you are reviewing.
   allocation is what fails.)
 - GPU first: instancing, batching, TSL vertex work and compute nodes over per-object meshes and per-frame CPU loops. A
   CPU path needs a measured reason.
-- WebGPU and TSL only (INV-PLATFORM-001). Check three.js APIs against the r186 sources (`AGENTS.md` "three.js
+- WebGPU and TSL only (INV-PLATFORM-001). Check three.js APIs against the r187 sources (`AGENTS.md` "three.js
   references"); `apps/game/node_modules/three/` is the final word.
 - A tunable value goes into its module's lever group (debug builds only). Sweep it with the lever, then write the
   chosen value back into the source.

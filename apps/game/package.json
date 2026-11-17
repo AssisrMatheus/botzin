@@ -14,7 +14,7 @@
     "astro": "^7.4.4",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
-    "three": "^0.186.1"
+    "three": "^0.187.0"
   },
   "description": "Game app shell (T-057): Astro host, three.js WebGPU canvas, React HUD, one store/event bus",
   "devDependencies": {
@@ -24,7 +24,7 @@
     "@types/node-turn": "0.0.5",
     "@types/react": "^19.3.0",
     "@types/react-dom": "^19.3.0",
-    "@types/three": "^0.186.0",
+    "@types/three": "^0.187.0",
     "agent-browser": "0.41.0",
     "eslint": "^9.39.5",
     "node-turn": "0.0.6",
