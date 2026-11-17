@@ -1,0 +1,656 @@
+//! Produce and validate immutable, versioned asset bundles.
+
+use std::collections::{BTreeMap, BTreeSet};
+use std::fs;
+use std::path::{Component, Path, PathBuf};
+use std::time::{SystemTime, UNIX_EPOCH};
+
+use serde_json::{Value, json};
+use sha2::{Digest, Sha256};
+
+use crate::hud::HUD_IMAGES;
+use crate::paths::Kind;
+use crate::{Layout, resolve};
+
+/// The pinned index schema.
+const INDEX_SCHEMA: &str =
+    include_str!("../../../packages/game-schema/schema/assets-index-v1.schema.json");
+/// The pinned manifest schema.
+const MANIFEST_SCHEMA: &str =
+    include_str!("../../../packages/game-schema/schema/asset-bundle-v1.schema.json");
+/// Required logical bundles produced from the MVP roots.
+const REQUIRED: &[&str] = &[
+    "maps/world_1",
+    "bots/bot01",
+    "weapons/singlecannon",
+    "items/boobytrap",
+    "items/doubledamage",
+    "items/healthpack",
+    "hud/classic",
+    "music/world_1",
+    "effects/common",
+];
+
+/// A bundle before it is written.
+#[derive(Default)]
+struct Bundle {
+    /// Relative file paths and the roles they fulfil.
+    files: BTreeMap<String, BTreeSet<String>>,
+    /// Other logical bundles required by this bundle.
+    dependencies: BTreeSet<String>,
+}
+
+/// Adds a converted file to a bundle.
+fn add(bundles: &mut BTreeMap<String, Bundle>, bundle: &str, path: &str, role: &str) {
+    let _ = bundles
+        .entry(bundle.to_owned())
+        .or_default()
+        .files
+        .entry(path.to_owned())
+        .or_default()
+        .insert(role.to_owned());
+}
+
+/// Today's UTC release ID, with the first daily sequence number.
+fn default_version() -> Result<String, String> {
+    let days = i64::try_from(
+        SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map_err(|e| e.to_string())?
+            .as_secs()
+            / 86400,
+    )
+    .map_err(|e| e.to_string())?;
+    let z = days + 719_468;
+    let era = z / 146_097;
+    let doe = z - era * 146_097;
+    let yoe = (doe - doe / 1460 + doe / 36524 - doe / 146_096) / 365;
+    let mut year = yoe + era * 400;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let day = doy - (153 * mp + 2) / 5 + 1;
+    let month = mp + if mp < 10 { 3 } else { -9 };
+    year += i64::from(month <= 2);
+    Ok(format!("{year:04}.{month:02}.{day:02}.1"))
+}
+
+/// Produces a safe relative path, rejecting URL escapes and platform-specific separators.
+fn relative(path: &str) -> Result<PathBuf, String> {
+    if path.is_empty()
+        || path.contains(['\\', ':', '?', '#', '%'])
+        || path
+            .split('/')
+            .any(|p| p.is_empty() || p == "." || p == "..")
+    {
+        return Err(format!("unsafe relative path: {path}"));
+    }
+    let p = PathBuf::from(path);
+    if !p.components().all(|c| matches!(c, Component::Normal(_))) {
+        return Err(format!("unsafe path: {path}"));
+    }
+    Ok(p)
+}
+
+/// Reads a file only within a root, including after symlink resolution.
+fn read_under(root: &Path, path: &Path) -> Result<Vec<u8>, String> {
+    let root = root
+        .canonicalize()
+        .map_err(|e| format!("{}: {e}", root.display()))?;
+    let full = root
+        .join(path)
+        .canonicalize()
+        .map_err(|e| format!("{}: {e}", root.join(path).display()))?;
+    if !full.starts_with(&root) {
+        return Err(format!("path escapes {}", root.display()));
+    }
+    fs::read(&full).map_err(|e| format!("{}: {e}", full.display()))
+}
+
+/// Validates JSON before its fields are read.
+fn validate(value: &Value, schema: &str) -> Result<(), String> {
+    let schema: Value = serde_json::from_str(schema).map_err(|e| e.to_string())?;
+    let validator = jsonschema::validator_for(&schema).map_err(|e| e.to_string())?;
+    validator.validate(value).map_err(|e| e.to_string())
+}
+
+/// Derives the converted file name corresponding to one planned asset.
+fn output(source: &str, kind: Kind, textures: &Value) -> Option<String> {
+    let extension = match kind {
+        Kind::Shape | Kind::Interior => "glb",
+        Kind::Image => "webp",
+        Kind::Sound => return Some(source.to_owned()),
+        Kind::Movie => "json",
+        Kind::Animation | Kind::Terrain | Kind::List => return None,
+    };
+    let path = Path::new(source)
+        .with_extension(extension)
+        .to_string_lossy()
+        .replace('\\', "/");
+    if kind == Kind::Image {
+        return Some(
+            textures
+                .get(&path)
+                .and_then(Value::as_str)
+                .unwrap_or(&path)
+                .to_owned(),
+        );
+    }
+    if kind == Kind::Shape {
+        let ktx = path.replace(".glb", ".ktx2.glb");
+        return Some(ktx);
+    }
+    Some(path)
+}
+
+/// Chooses a role from the source's use and format.
+fn role(path: &str, kind: Kind) -> &'static str {
+    if path.contains("/skies/") {
+        "sky"
+    } else if path.contains("/terrains/") {
+        "terrain"
+    } else if path.contains("/textures/water") {
+        "water"
+    } else if path.contains("/particles/") {
+        "effects"
+    } else {
+        match kind {
+            Kind::Shape => "shapes",
+            Kind::Interior => "interiors",
+            Kind::Image => "textures",
+            Kind::Sound => "audio",
+            Kind::Movie => "animation",
+            _ => "data",
+        }
+    }
+}
+
+/// Resolves the MVP's bundle membership from the asset plan and existing converted outputs.
+fn plan(root: &Path) -> Result<BTreeMap<String, Bundle>, String> {
+    let layout = Layout::new(root, None).map_err(|e| e.to_string())?;
+    let resolved = resolve(&layout).map_err(|e| e.to_string())?;
+    let ktx: Value =
+        serde_json::from_slice(&read_under(&layout.out, Path::new("ktx2-manifest.json"))?)
+            .map_err(|e| e.to_string())?;
+    let textures = ktx.get("textures").ok_or("missing KTX texture mapping")?;
+    let mut bundles = BTreeMap::new();
+    for asset in resolved.plan.assets {
+        let Some(source) = asset.source.as_deref() else {
+            continue;
+        };
+        let Some(mut path) = output(source, asset.kind, textures) else {
+            continue;
+        };
+        if asset.kind == Kind::Shape && !layout.out.join(&path).is_file() {
+            path = path.replace(".ktx2.glb", ".glb");
+        }
+        let purpose = role(source, asset.kind);
+        for root_name in &asset.roots {
+            let name = match root_name.as_str() {
+                "world_1" if source.contains("/sound/bgm/") => "music/world_1",
+                "world_1" => "maps/world_1",
+                "Bot01Shape" => "bots/bot01",
+                "SingleCannon" => "weapons/singlecannon",
+                "BoobyTrap" => "items/boobytrap",
+                "DoubleDamage" => "items/doubledamage",
+                "HealthPack" => "items/healthpack",
+                "AudioClockEnding" => "hud/classic",
+                _ => continue,
+            };
+            add(&mut bundles, name, &path, purpose);
+        }
+        if purpose == "effects" {
+            add(&mut bundles, "effects/common", &path, purpose);
+        }
+    }
+    for image in HUD_IMAGES {
+        add(
+            &mut bundles,
+            "hud/classic",
+            &format!("client/ui/hud/{}", image.output),
+            "images",
+        );
+    }
+    add(
+        &mut bundles,
+        "maps/world_1",
+        "data/terrains/world_1_light.webp",
+        "terrain_lightmap",
+    );
+    for name in ["bots/bot01", "weapons/singlecannon"] {
+        let _ = bundles
+            .entry(name.to_owned())
+            .or_default()
+            .dependencies
+            .insert("effects/common".to_owned());
+    }
+    for name in REQUIRED {
+        if !bundles.contains_key(*name) {
+            return Err(format!("MVP bundle {name} has no files"));
+        }
+    }
+    Ok(bundles)
+}
+
+/// Identifies the delivered file format.
+fn kind(path: &str) -> Result<&'static str, String> {
+    match Path::new(path).extension().and_then(|s| s.to_str()) {
+        Some("glb") => Ok("gltf"),
+        Some("ktx2") => Ok("ktx2"),
+        Some("webp" | "png" | "avif") => Ok("image"),
+        Some("ogg") => Ok("audio"),
+        Some("json") => Ok("json"),
+        _ => Err(format!("unknown asset format: {path}")),
+    }
+}
+
+/// Builds a manifest from source bytes and their roles.
+fn manifest(root: &Path, name: &str, bundle: &Bundle) -> Result<Value, String> {
+    let mut files = serde_json::Map::new();
+    let mut roles: BTreeMap<&str, Vec<&str>> = BTreeMap::new();
+    for (path, purposes) in &bundle.files {
+        let bytes = read_under(root, &relative(path)?)?;
+        let _ = files.insert(path.clone(), json!({"kind": kind(path)?, "bytes": bytes.len(), "sha256": format!("{:x}", Sha256::digest(&bytes))}));
+        for purpose in purposes {
+            roles.entry(purpose).or_default().push(path);
+        }
+    }
+    Ok(json!({"bundle": name, "dependencies": bundle.dependencies, "files": files, "roles": roles}))
+}
+
+/// Writes JSON consistently, preserving stable manifests for reuse.
+fn write_json(path: &Path, value: &Value) -> Result<(), String> {
+    if let Some(parent) = path.parent() {
+        fs::create_dir_all(parent).map_err(|e| e.to_string())?;
+    }
+    let mut bytes = serde_json::to_vec_pretty(value).map_err(|e| e.to_string())?;
+    bytes.push(b'\n');
+    fs::write(path, bytes).map_err(|e| format!("{}: {e}", path.display()))
+}
+
+/// Lists version directories in descending order.
+fn versions(base: &Path) -> Result<Vec<String>, String> {
+    let mut result = Vec::new();
+    for entry in fs::read_dir(base).map_err(|e| e.to_string())? {
+        let entry = entry.map_err(|e| e.to_string())?;
+        if entry.file_type().map_err(|e| e.to_string())?.is_dir() {
+            let name = entry.file_name().to_string_lossy().into_owned();
+            if name != "dev"
+                && validate(&json!({"assets":name,"bundles":{"x/y":"x"}}), INDEX_SCHEMA).is_ok()
+            {
+                result.push(name);
+            }
+        }
+    }
+    result.sort_by_key(|name| version_key(name));
+    result.reverse();
+    Ok(result)
+}
+
+/// Release identifiers sort by their numeric components, including the daily sequence.
+fn version_key(version: &str) -> Vec<u64> {
+    version
+        .split('.')
+        .map(|part| part.parse().unwrap_or(u64::MAX))
+        .collect()
+}
+
+/// Resolves a local manifest URL, allowing exactly one parent version folder.
+fn manifest_path(version: &str, url: &str) -> Result<PathBuf, String> {
+    if let Some(rest) = url.strip_prefix("../") {
+        let (older, path) = rest.split_once('/').ok_or("bad older version URL")?;
+        if version == "dev" || older == "dev" {
+            return Err("development and released versions cannot reference each other".into());
+        }
+        if version_key(older) >= version_key(version) {
+            return Err("bundle reference must point to an older version".into());
+        }
+        let _ = relative(older)?;
+        Ok(Path::new(older).join(relative(path)?))
+    } else {
+        Ok(Path::new(version).join(relative(url)?))
+    }
+}
+
+/// Reads and validates an index and all of its manifests and files.
+///
+/// # Errors
+///
+/// If a document, path, dependency, role, size or hash fails validation.
+// spec: docs/specs/game/engine/asset-bundles.md#validation
+pub fn check(base: &Path, selected: Option<&str>) -> Result<String, String> {
+    let version = selected.map(str::to_owned).map_or_else(
+        || {
+            versions(base)?
+                .into_iter()
+                .next()
+                .ok_or("no asset versions".to_owned())
+        },
+        Ok,
+    )?;
+    check_folder(base, &version, &version)
+}
+
+/// Checks a version in its own folder or in its unpublished staging folder.
+fn check_folder(base: &Path, version: &str, folder: &str) -> Result<String, String> {
+    let index: Value =
+        serde_json::from_slice(&read_under(base, &Path::new(folder).join("index.json"))?)
+            .map_err(|e| e.to_string())?;
+    validate(&index, INDEX_SCHEMA)?;
+    if index.get("assets").and_then(Value::as_str) != Some(version) {
+        return Err("index version differs from its folder".into());
+    }
+    let bundles = index
+        .get("bundles")
+        .and_then(Value::as_object)
+        .ok_or("missing bundles")?;
+    for required in REQUIRED {
+        if !bundles.contains_key(*required) {
+            return Err(format!("missing MVP bundle {required}"));
+        }
+    }
+    for (name, url) in bundles {
+        let path = manifest_path(version, url.as_str().ok_or("bad manifest URL")?)?;
+        let path = match path.strip_prefix(version) {
+            Ok(local) => Path::new(folder).join(local),
+            Err(_) => path,
+        };
+        let doc: Value =
+            serde_json::from_slice(&read_under(base, &path)?).map_err(|e| e.to_string())?;
+        validate(&doc, MANIFEST_SCHEMA)?;
+        if doc.get("bundle").and_then(Value::as_str) != Some(name) {
+            return Err(format!("wrong bundle name in {}", path.display()));
+        }
+        for dependency in doc
+            .get("dependencies")
+            .and_then(Value::as_array)
+            .ok_or("bad dependencies")?
+        {
+            let dep = dependency.as_str().ok_or("bad dependency")?;
+            if !bundles.contains_key(dep) {
+                return Err(format!("{name}: unknown dependency {dep}"));
+            }
+        }
+        let files = doc
+            .get("files")
+            .and_then(Value::as_object)
+            .ok_or("bad files")?;
+        for (file, metadata) in files {
+            let target = path
+                .parent()
+                .ok_or("manifest has no parent")?
+                .join(relative(file)?);
+            let bytes = read_under(base, &target)?;
+            if metadata["bytes"].as_u64() != u64::try_from(bytes.len()).ok()
+                || metadata["sha256"] != format!("{:x}", Sha256::digest(&bytes))
+                || metadata["kind"] != kind(file)?
+            {
+                return Err(format!("{name}: size, hash or kind mismatch for {file}"));
+            }
+        }
+        for entries in doc
+            .get("roles")
+            .and_then(Value::as_object)
+            .ok_or("bad roles")?
+            .values()
+        {
+            for file in entries.as_array().ok_or("bad role")? {
+                if !files.contains_key(file.as_str().ok_or("bad role file")?) {
+                    return Err(format!("{name}: role references missing file"));
+                }
+            }
+        }
+    }
+    Ok(format!(
+        "version {version}: {} bundles checked",
+        bundles.len()
+    ))
+}
+
+/// Removes an unpublished temporary directory or a release claim on every return path.
+struct TemporaryDirectory(PathBuf);
+
+impl Drop for TemporaryDirectory {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(&self.0);
+    }
+}
+
+/// Stages a release in a sibling and publishes it by one rename after validation.
+// spec: docs/specs/game/engine/asset-bundles.md#producing-bundles
+fn publish(
+    base: &Path,
+    version: &str,
+    write: impl FnOnce(&Path, &str) -> Result<String, String>,
+) -> Result<String, String> {
+    let lock = base.join(format!(".{version}.lock"));
+    fs::create_dir(&lock).map_err(|e| format!("cannot claim version {version}: {e}"))?;
+    let _claim = TemporaryDirectory(lock);
+    let target = base.join(version);
+    if target.exists() {
+        return Err(format!("version already exists: {version}"));
+    }
+    let nonce = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_err(|e| e.to_string())?
+        .as_nanos();
+    let folder = format!(".{version}.tmp-{}-{nonce}", std::process::id());
+    let stage = base.join(&folder);
+    fs::create_dir(&stage).map_err(|e| format!("cannot stage version {version}: {e}"))?;
+    let _stage = TemporaryDirectory(stage.clone());
+    let result = write(&stage, &folder)?;
+    if target.exists() {
+        return Err(format!("version already exists: {version}"));
+    }
+    fs::rename(&stage, &target).map_err(|e| format!("cannot publish version {version}: {e}"))?;
+    Ok(result)
+}
+
+/// Writes one immutable assets version, reusing verified identical older manifests.
+///
+/// # Errors
+///
+/// If the version exists or an input, output or validation fails.
+// spec: docs/specs/game/engine/asset-bundles.md#producing-bundles
+pub fn bundle(root: &Path, base: &Path, selected: Option<&str>) -> Result<String, String> {
+    let version = selected
+        .map(str::to_owned)
+        .map_or_else(default_version, Ok)?;
+    if version == "dev" {
+        return Err("dev is reserved for the development server, not releases".into());
+    }
+    validate(
+        &json!({"assets":version,"bundles":{"x/y":"x"}}),
+        INDEX_SCHEMA,
+    )?;
+    let work = root
+        .join("work")
+        .canonicalize()
+        .map_err(|e| e.to_string())?;
+    let relative_base = base
+        .strip_prefix(root.join("work"))
+        .map_err(|_| "output must be under work/")?;
+    let mut base = work.clone();
+    for component in relative_base.components() {
+        let Component::Normal(part) = component else {
+            return Err("unsafe output path".into());
+        };
+        base.push(part);
+        if !base.exists() {
+            fs::create_dir(&base).map_err(|e| e.to_string())?;
+        }
+        base = base.canonicalize().map_err(|e| e.to_string())?;
+        if !base.starts_with(&work) {
+            return Err("output escapes work/".into());
+        }
+    }
+    let target = base.join(&version);
+    if target.exists() {
+        return Err(format!("version already exists: {version}"));
+    }
+    let bundles = plan(root)?;
+    let converted = root.join("work/converted");
+    let mut manifests = BTreeMap::new();
+    for (name, contents) in &bundles {
+        let doc = manifest(&converted, name, contents)?;
+        validate(&doc, MANIFEST_SCHEMA)?;
+        let _ = manifests.insert(name, doc);
+    }
+    let older = versions(&base)?;
+    let mut entries = serde_json::Map::new();
+    let mut copies = Vec::new();
+    for (name, doc) in &manifests {
+        let mut found = None;
+        for prior in &older {
+            if version_key(prior) >= version_key(&version) || check(&base, Some(prior)).is_err() {
+                continue;
+            }
+            let index: Value =
+                serde_json::from_slice(&read_under(&base, &Path::new(prior).join("index.json"))?)
+                    .map_err(|e| e.to_string())?;
+            let Some(url) = index
+                .get("bundles")
+                .and_then(|value| value.get(*name))
+                .and_then(Value::as_str)
+            else {
+                continue;
+            };
+            let path = manifest_path(prior, url)?;
+            let existing: Value =
+                serde_json::from_slice(&read_under(&base, &path)?).map_err(|e| e.to_string())?;
+            if existing == *doc {
+                found = Some(format!("../{}", path.to_string_lossy().replace('\\', "/")));
+                break;
+            }
+        }
+        let url = found.unwrap_or_else(|| {
+            copies.push(*name);
+            format!("{name}/manifest.json")
+        });
+        let _ = entries.insert((*name).clone(), json!(url));
+    }
+    publish(&base, &version, |target, folder| {
+        for name in copies {
+            let doc = manifests.get(name).ok_or("missing manifest")?;
+            for file in bundles.get(name).ok_or("missing bundle")?.files.keys() {
+                let path = relative(file)?;
+                let bytes = read_under(&converted, &path)?;
+                let destination = target.join(name).join(path);
+                fs::create_dir_all(destination.parent().ok_or("no output parent")?)
+                    .map_err(|e| e.to_string())?;
+                fs::write(destination, bytes).map_err(|e| e.to_string())?;
+            }
+            write_json(&target.join(name).join("manifest.json"), doc)?;
+        }
+        write_json(
+            &target.join("index.json"),
+            &json!({"assets":version,"bundles":entries}),
+        )?;
+        check_folder(&base, &version, folder)
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    // spec: docs/specs/release/versions.md#when-versions-do-not-fit
+    #[test]
+    fn development_index_validates_but_never_mixes_with_releases() {
+        let dir = std::env::temp_dir().join(format!("botzin-bundles-dev-{}", std::process::id()));
+        fs::create_dir_all(&dir).unwrap();
+        let version = "dev";
+        let mut index = serde_json::Map::new();
+        for name in REQUIRED {
+            let folder = dir.join(version).join(name);
+            fs::create_dir_all(&folder).unwrap();
+            fs::write(folder.join("test.ogg"), b"test").unwrap();
+            let doc = json!({"bundle":name,"dependencies":[],"files":{"test.ogg":{"kind":"audio","bytes":4,"sha256":format!("{:x}",Sha256::digest(b"test"))}},"roles":{"audio":["test.ogg"]}});
+            write_json(&folder.join("manifest.json"), &doc).unwrap();
+            let _ = index.insert((*name).to_owned(), json!(format!("{name}/manifest.json")));
+        }
+        write_json(
+            &dir.join(version).join("index.json"),
+            &json!({"assets":version,"bundles":index}),
+        )
+        .unwrap();
+        assert!(check(&dir, Some("dev")).is_ok());
+        assert_eq!(versions(&dir).unwrap(), Vec::<String>::new());
+        assert!(check(&dir, None).is_err());
+        assert!(manifest_path("2026.11.17.1", "../dev/maps/world_1/manifest.json").is_err());
+        assert!(manifest_path("dev", "../2026.11.17.1/maps/world_1/manifest.json").is_err());
+        assert!(bundle(&dir, &dir, Some("dev")).is_err());
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    // spec: docs/specs/game/engine/asset-bundles.md#producing-bundles
+    #[test]
+    fn failed_staging_is_never_published_or_selected() {
+        let dir =
+            std::env::temp_dir().join(format!("botzin-bundles-atomic-{}", std::process::id()));
+        fs::create_dir_all(&dir).unwrap();
+        let version = "2026.11.17.1";
+        let failed = publish(&dir, version, |stage, _| {
+            fs::write(stage.join("partial"), b"partial").unwrap();
+            Err("injected write failure".into())
+        });
+        assert!(failed.is_err());
+        assert!(!dir.join(version).exists());
+        assert_eq!(versions(&dir).unwrap(), Vec::<String>::new());
+        assert_eq!(fs::read_dir(&dir).unwrap().count(), 0);
+        let result = publish(&dir, version, |stage, _| {
+            fs::write(stage.join("complete"), b"complete").unwrap();
+            Ok("complete".into())
+        })
+        .unwrap();
+        assert_eq!(result, "complete");
+        assert_eq!(
+            fs::read(dir.join(version).join("complete")).unwrap(),
+            b"complete"
+        );
+        assert!(publish(&dir, version, |_, _| Ok("overwritten".into())).is_err());
+        assert_eq!(
+            fs::read(dir.join(version).join("complete")).unwrap(),
+            b"complete"
+        );
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    // spec: docs/specs/game/engine/asset-bundles.md#cdn-layout
+    #[test]
+    fn versions_sort_numerically_and_paths_cannot_escape() {
+        assert!(version_key("2026.11.17.10") > version_key("2026.11.17.2"));
+        assert!(relative("../secret").is_err());
+        assert!(relative("a/%2e%2e/b").is_err());
+        assert!(manifest_path("2026.11.17.2", "../2026.11.17.10/a/manifest.json").is_err());
+    }
+
+    // spec: docs/specs/game/engine/asset-bundles.md#validation
+    #[test]
+    fn checker_rejects_tampering_and_dangling_roles() {
+        let dir = std::env::temp_dir().join(format!("botzin-bundles-{}", std::process::id()));
+        fs::create_dir_all(&dir).unwrap();
+        let version = "2026.11.17.1";
+        let mut index = serde_json::Map::new();
+        for name in REQUIRED {
+            let folder = dir.join(version).join(name);
+            fs::create_dir_all(&folder).unwrap();
+            fs::write(folder.join("test.ogg"), b"test").unwrap();
+            let doc = json!({"bundle":name,"dependencies":[],"files":{"test.ogg":{"kind":"audio","bytes":4,"sha256":format!("{:x}",Sha256::digest(b"test"))}},"roles":{"audio":["test.ogg"]}});
+            write_json(&folder.join("manifest.json"), &doc).unwrap();
+            let _ = index.insert((*name).to_owned(), json!(format!("{name}/manifest.json")));
+        }
+        write_json(
+            &dir.join(version).join("index.json"),
+            &json!({"assets":version,"bundles":index}),
+        )
+        .unwrap();
+        assert!(check(&dir, Some(version)).is_ok());
+        fs::write(
+            dir.join(version).join(REQUIRED[0]).join("test.ogg"),
+            b"oops",
+        )
+        .unwrap();
+        assert!(check(&dir, Some(version)).is_err());
+        fs::remove_dir_all(dir).unwrap();
+    }
+}

@@ -477,7 +477,14 @@ Example: `pnpm --filter @botzin/content-import start check`
 
 ### asset-pack
 
-`pnpm --filter @botzin/asset-pack start [build|list|encoders|lighting|interior-lighting|sounds|hud] [--root <repo>] [--out <dir>] [--lang <dir>] [--ktx <path>] [--mission <stem>]...`
+`pnpm --filter @botzin/asset-pack start [build|list|encoders|lighting|interior-lighting|sounds|hud|bundle|check-bundles] [--root <repo>] [--out <dir>] [--version <id>] [--lang <dir>] [--ktx <path>] [--mission <stem>]...`
+
+`bundle --out work/cdn/assets` groups the converted MVP assets into immutable logical bundles, writing their
+manifests and a release index; `check-bundles` validates schemas, dependencies, roles, sizes and hashes. Both default
+to `work/cdn/assets` and accept `--version YYYY.MM.DD.N`; bundling defaults to the current UTC date and sequence 1,
+checking defaults to the latest version. An existing version is refused, and verified unchanged bundles point to an
+older version. Releases are staged and checked before an atomic rename; `dev` is reserved for the development server
+and is never a release or a reuse source. Inputs are the asset plan and `work/converted`; run the pack first.
 
 `pnpm --filter @botzin/asset-pack start lighting --input <cache.ml> --out <work/output.webp>` decodes a
 version 16 cache (one mission chunk, one terrain chunk whose PNG is ended by its `IEND`, then zero or more interior

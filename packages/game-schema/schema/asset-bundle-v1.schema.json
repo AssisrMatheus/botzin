@@ -1,0 +1,40 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://botzin.local/schema/asset-bundle-v1.schema.json",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["bundle", "dependencies", "files", "roles"],
+  "properties": {
+    "bundle": { "type": "string", "pattern": "^[a-z0-9_]+(/[a-z0-9_]+)+$" },
+    "dependencies": {
+      "type": "array",
+      "uniqueItems": true,
+      "items": { "type": "string" }
+    },
+    "files": {
+      "type": "object",
+      "minProperties": 1,
+      "additionalProperties": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["kind", "bytes", "sha256"],
+        "properties": {
+          "kind": { "enum": ["gltf", "ktx2", "image", "audio", "json"] },
+          "bytes": { "type": "integer", "minimum": 0 },
+          "sha256": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
+          "colour": { "enum": ["srgb", "linear"] }
+        }
+      }
+    },
+    "roles": {
+      "type": "object",
+      "minProperties": 1,
+      "additionalProperties": {
+        "type": "array",
+        "minItems": 1,
+        "uniqueItems": true,
+        "items": { "type": "string" }
+      }
+    }
+  }
+}

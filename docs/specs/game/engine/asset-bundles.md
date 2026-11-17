@@ -126,3 +126,10 @@ That change is its own task.
   [`../shell.md`](../shell.md#host)).
 - Original and converted game files are never published unless the original owners grant it (INV-ORIGINALS-005).
   Going public is then a change of the assets base and a publish step; no loader changes.
+
+## Covers
+
+- `tooling/asset-pack/src/bundles.rs` — bundle construction, immutable release writing and checks.
+- `tooling/asset-pack/src/cli.rs` — bundle command dispatch.
+- `packages/game-schema/schema/assets-index-v1.schema.json` — index schema.
+- `packages/game-schema/schema/asset-bundle-v1.schema.json` — manifest schema.

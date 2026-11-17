@@ -18,9 +18,9 @@ _Last updated: 2026-11-17_
 
 | State   | Count |
 | ------- | ----- |
-| Open    | 83    |
+| Open    | 82    |
 | Blocked | 2     |
-| Done    | 272   |
+| Done    | 273   |
 
 ## Queued
 
@@ -194,12 +194,14 @@ _Last updated: 2026-11-17_
 
 Engine refactor T-360 (2026-11-17, orchestrator loop; spec set committed `c184f2b`):
 
-| Task  | State                                           | Who                                  |
-| ----- | ----------------------------------------------- | ------------------------------------ |
-| T-361 | done (validator PASS, 2nd attempt)              | main loop                            |
-| T-362 | attempt 2 (validator gaps fixed); re-validation | main loop                            |
-| T-363 | READY FOR VALIDATION                            | Codex re-analyst `t-363-bundles`     |
-| T-372 | told to rerun its oracle on the settled tree    | Codex re-analyst `t-372-sim-derived` |
+| Task  | State                                                                                         | Who                                  |
+| ----- | --------------------------------------------------------------------------------------------- | ------------------------------------ |
+| T-361 | done (validator PASS, 2nd attempt)                                                            | main loop                            |
+| T-362 | done (validator PASS, 3rd attempt)                                                            | main loop                            |
+| T-364 | oracle passes in `work/t-360/sandbox/`; returns to `apps/` after T-372's run, then validation | main loop                            |
+| T-363 | done (validator PASS, 2nd attempt)                                                            | Codex re-analyst `t-363-bundles`     |
+| T-372 | all checks passed but records invalid (key churn); validator reruns on a still tree           | Codex re-analyst `t-372-sim-derived` |
+| T-365 | paused (turn cancelled) so T-372 can rerun on a still tree; resumes after                     | Codex re-analyst `t-365-release`     |
 
 Earlier: nothing running. Open from the allocation session (T-314 stays open; the allocation gate still fails, ~900 B/frame across
 ~110 small sites, `work/t-314-final/residue.md`):

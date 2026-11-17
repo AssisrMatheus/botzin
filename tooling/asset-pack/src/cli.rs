@@ -19,7 +19,11 @@ use botzin_log::{Value, logger};
 const HELP: &str = "\
 # asset-pack: the MVP asset pack (T-060)
 
-synopsis: asset-pack [build|list|encoders|lighting|interior-lighting|sounds|hud] [--root <repo>] [--out <path>] [--lang <dir>] [--input <file>] [--ktx <path>] [--mission <stem>]...
+synopsis: asset-pack [build|list|encoders|lighting|interior-lighting|sounds|hud|bundle|check-bundles] [--root <repo>] [--out <path>] [--version <id>] [--lang <dir>] [--input <file>] [--ktx <path>] [--mission <stem>]...
+
+- bundle          write an immutable version under work/cdn/assets (or --out)
+- check-bundles   check the latest version (or --version) under work/cdn/assets (or --out)
+- --version <id>  assets release ID YYYY.MM.DD.N (default: today's UTC date, sequence 1)
 
 - build           (default) resolve every asset the MVP names, convert what the renderer cannot load, check each
                   output, print the table and one PASS or FAIL line
@@ -75,6 +79,8 @@ enum Request {
         missions: Vec<String>,
         /// The interiors of `interior-lighting`, in chunk order.
         difs: Vec<PathBuf>,
+        /// Asset release identifier.
+        version: Box<Option<String>>,
     },
 }
 
@@ -84,6 +90,7 @@ fn parse_args(args: impl Iterator<Item = String>) -> Result<Request, String> {
         (None, None, None, None, None, None);
     let mut missions = Vec::new();
     let mut difs = Vec::new();
+    let mut version = None;
     let mut args = args;
     while let Some(arg) = args.next() {
         match arg.as_str() {
@@ -94,6 +101,7 @@ fn parse_args(args: impl Iterator<Item = String>) -> Result<Request, String> {
             "--ktx" => ktx = Some(args.next().ok_or("--ktx needs an executable path")?.into()),
             "--dif" => difs.push(args.next().ok_or("--dif needs a file")?.into()),
             "--input" => input = Some(args.next().ok_or("--input needs a file")?.into()),
+            "--version" => version = Some(args.next().ok_or("--version needs an ID")?),
             "--mission" => {
                 let stem = args.next().ok_or("--mission needs a mission file stem")?;
                 if stem.is_empty() || !stem.chars().all(|c| c.is_ascii_alphanumeric() || c == '_') {
@@ -104,6 +112,7 @@ fn parse_args(args: impl Iterator<Item = String>) -> Result<Request, String> {
                 missions.push(stem);
             }
             "build" | "list" | "encoders" | "lighting" | "interior-lighting" | "sounds" | "hud"
+            | "bundle" | "check-bundles"
                 if command.is_none() =>
             {
                 command = Some(arg);
@@ -120,6 +129,7 @@ fn parse_args(args: impl Iterator<Item = String>) -> Result<Request, String> {
         input,
         missions,
         difs,
+        version: Box::new(version),
     })
 }
 
@@ -134,7 +144,7 @@ fn find_repo_root(start: &Path) -> Option<PathBuf> {
 /// Runs the tool and returns its exit code, or an I/O error from writing the report.
 fn run() -> io::Result<ExitCode> {
     let mut out = io::stdout().lock();
-    let (command, root, output, lang, ktx, input, missions, difs) =
+    let (command, root, output, lang, ktx, input, missions, difs, version) =
         match parse_args(std::env::args().skip(1)) {
             Ok(Request::Help) => {
                 write!(out, "{HELP}")?;
@@ -149,7 +159,10 @@ fn run() -> io::Result<ExitCode> {
                 input,
                 missions,
                 difs,
-            }) => (command, root, out, lang, ktx, input, missions, difs),
+                version,
+            }) => (
+                command, root, out, lang, ktx, input, missions, difs, version,
+            ),
             Err(message) => {
                 logger::error("asset-pack", "bad arguments", &[message.as_str().into()]);
                 writeln!(io::stderr().lock(), "{message}\n\n{HELP}")?;
@@ -161,6 +174,15 @@ fn run() -> io::Result<ExitCode> {
         || find_repo_root(&cwd).unwrap_or_else(|| cwd.clone()),
         |r| cwd.join(r),
     );
+    if let Some(result) = bundles_command(
+        &mut out,
+        &command,
+        &root,
+        output.as_deref(),
+        version.as_deref(),
+    )? {
+        return Ok(result);
+    }
     if command == "lighting" {
         let result = lighting(&root, input.as_deref(), output.as_deref());
         return report_command(&mut out, "lighting", result);
@@ -182,21 +204,7 @@ fn run() -> io::Result<ExitCode> {
             return Ok(ExitCode::from(2));
         }
     };
-    logger::info(
-        "asset-pack",
-        "resolving",
-        &[Value::Map(vec![
-            ("command".to_owned(), command.as_str().into()),
-            (
-                "scripts".to_owned(),
-                layout.scripts.display().to_string().into(),
-            ),
-            (
-                "assets".to_owned(),
-                layout.assets.display().to_string().into(),
-            ),
-        ])],
-    );
+    log_resolving(&command, &layout);
     let resolved = match resolve(&layout) {
         Ok(resolved) => resolved,
         Err(error) => {
@@ -230,6 +238,46 @@ fn run() -> io::Result<ExitCode> {
         return encoders(&mut out, &layout, &resolved, &ktx);
     }
     build(&mut out, &layout, &resolved, &ktx)
+}
+
+/// Logs the plan inputs before resolving them.
+fn log_resolving(command: &str, layout: &Layout) {
+    logger::info(
+        "asset-pack",
+        "resolving",
+        &[Value::Map(vec![
+            ("command".to_owned(), command.into()),
+            (
+                "scripts".to_owned(),
+                layout.scripts.display().to_string().into(),
+            ),
+            (
+                "assets".to_owned(),
+                layout.assets.display().to_string().into(),
+            ),
+        ])],
+    );
+}
+
+/// Dispatches asset bundle release commands before the conversion path.
+// spec: docs/specs/game/engine/asset-bundles.md#producing-bundles
+fn bundles_command(
+    out: &mut impl Write,
+    command: &str,
+    root: &Path,
+    output: Option<&Path>,
+    version: Option<&str>,
+) -> io::Result<Option<ExitCode>> {
+    if command != "bundle" && command != "check-bundles" {
+        return Ok(None);
+    }
+    let base = output.map_or_else(|| root.join("work/cdn/assets"), |path| root.join(path));
+    let result = if command == "bundle" {
+        asset_pack::bundles::bundle(root, &base, version)
+    } else {
+        asset_pack::bundles::check(&base, version)
+    };
+    report_command(out, command, result).map(Some)
 }
 
 /// Prints one command's result as a report ending in `PASS <name>` or `FAIL <name>: <message>`.
