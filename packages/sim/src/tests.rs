@@ -12,6 +12,7 @@ mod gestures;
 mod harness;
 mod hazards;
 mod image_moving;
+mod input_block;
 mod interiors;
 mod match_end;
 mod match_rules;

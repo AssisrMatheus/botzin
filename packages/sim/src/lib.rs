@@ -33,6 +33,7 @@ pub mod frame;
 pub mod hash;
 pub mod hazard;
 pub mod image;
+pub mod input_block;
 mod input_legality;
 pub mod interior_world;
 pub mod lightning;

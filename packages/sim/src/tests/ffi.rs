@@ -493,6 +493,77 @@ fn the_cast_ray_export_hits_the_terrain_and_misses_the_sky() {
     unsafe_code,
     reason = "the test drives the unsafe C ABI the way the shell does"
 )]
+/// T-340: the ray block exports give the same fraction and normal bits as the by-value exports, for both modes, a miss
+/// and a null handle.
+fn the_cast_ray_block_matches_the_by_value_exports() {
+    use crate::ffi::{
+        botzin_sim_cast_block_ptr, botzin_sim_cast_ray, botzin_sim_cast_ray_into,
+        botzin_sim_cast_ray_normal, botzin_sim_cast_terrain_ray,
+        botzin_sim_cast_terrain_ray_normal,
+    };
+
+    let handle = Box::into_raw(Box::new(session())).cast::<core::ffi::c_void>();
+    // SAFETY: `handle` is a live session made above and freed once below.
+    let block = unsafe { botzin_sim_cast_block_ptr(handle) };
+    assert!(!block.is_null());
+    // SAFETY: a null handle is allowed.
+    assert!(unsafe { botzin_sim_cast_block_ptr(core::ptr::null_mut()) }.is_null());
+    // SAFETY: a null handle is allowed and does nothing.
+    unsafe { botzin_sim_cast_ray_into(core::ptr::null_mut(), 0) };
+
+    for (segment, terrain_only) in [
+        ([0.0_f32, 0.0, 10.0, 0.0, 0.0, -10.0], 0_u32),
+        ([0.0, 0.0, 10.0, 0.0, 0.0, 20.0], 0),
+        ([3.5, -2.25, 7.0, 1.0, 2.0, -4.0], 1),
+        ([0.0, 0.0, 10.0, 0.0, 0.0, 20.0], 1),
+    ] {
+        // SAFETY: `block` points at 10 floats of the live session's run.
+        let cells = unsafe { core::slice::from_raw_parts_mut(block, 10) };
+        cells[..6].copy_from_slice(&segment);
+        // SAFETY: the live session.
+        unsafe { botzin_sim_cast_ray_into(handle, terrain_only) };
+        let [x0, y0, z0, x1, y1, z1] = segment;
+        let (t, normal) = if terrain_only == 0 {
+            (
+                // SAFETY: the live session.
+                unsafe { botzin_sim_cast_ray(handle, x0, y0, z0, x1, y1, z1) },
+                [0, 1, 2].map(|axis| {
+                    // SAFETY: the live session.
+                    unsafe { botzin_sim_cast_ray_normal(handle, x0, y0, z0, x1, y1, z1, axis) }
+                }),
+            )
+        } else {
+            (
+                // SAFETY: the live session.
+                unsafe { botzin_sim_cast_terrain_ray(handle, x0, y0, z0, x1, y1, z1) },
+                [0, 1, 2].map(|axis| {
+                    // SAFETY: the live session.
+                    unsafe {
+                        botzin_sim_cast_terrain_ray_normal(handle, x0, y0, z0, x1, y1, z1, axis)
+                    }
+                }),
+            )
+        };
+
+        assert_eq!(cells[6].to_bits(), t.to_bits(), "t of {segment:?}");
+
+        for axis in 0..3 {
+            assert_eq!(
+                cells[7 + axis].to_bits(),
+                normal[axis].to_bits(),
+                "normal {axis} of {segment:?}"
+            );
+        }
+    }
+    // SAFETY: the handle came from `Box::into_raw` above and is not used afterwards.
+    drop(unsafe { Box::from_raw(handle.cast::<Session>()) });
+}
+
+#[test]
+#[expect(
+    unsafe_code,
+    reason = "the test drives the unsafe C ABI the way the shell does"
+)]
 /// T-185: `botzin_sim_cast_terrain_ray` reports the first terrain crossing like `botzin_sim_cast_ray` on terrain (the flat
 /// terrain is at height 0, so a vertical segment from 0.01 down 2.0 crosses at `t = 0.01 / 2.01`), `-1` for a miss and for
 /// a null handle, and its normal is straight up.

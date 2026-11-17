@@ -399,6 +399,41 @@ pub unsafe extern "C" fn botzin_terrain_lod_update(
     })
 }
 
+/// [`botzin_terrain_lod_update`] with its inputs in linear memory (T-340: a double argument is boxed for each call): `args`
+/// points at five `f32`s the shell wrote, the camera `x`, `y`, `z` in the block's space, then the screen error and
+/// `dglProjectRadius(1, 1)` the pixel error is computed from (`lod::pixel_error`, the value
+/// [`botzin_terrain_lod_pixel_error`] returns). Returns the vertex count, or zero for a null handle or pointer.
+///
+/// # Safety
+/// `handle` must be null or a live handle from [`botzin_terrain_lod_create`]; `args` must be null or point at five readable
+/// `f32`s.
+#[expect(
+    unsafe_code,
+    reason = "`no_mangle` keeps the export name stable for the shell (FFI boundary)"
+)]
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn botzin_terrain_lod_update_block(
+    handle: *mut c_void,
+    args: *const f32,
+) -> u32 {
+    if args.is_null() {
+        return 0;
+    }
+    // SAFETY: the caller guarantees `args` points at five readable `f32`s.
+    let block = unsafe { core::slice::from_raw_parts(args, 5) };
+    let &[x, y, z, screen_error, world_to_screen] = block else {
+        return 0;
+    };
+    // SAFETY: forwarded from this function's contract.
+    unsafe { lod(handle) }.map_or(0, |state| {
+        let (vertices, _) = state.update(
+            [x, y, z],
+            crate::lod::pixel_error(screen_error, world_to_screen),
+        );
+        u32::try_from(vertices).unwrap_or(u32::MAX)
+    })
+}
+
 /// Returns the number of indices of the last update, or zero for a null handle.
 ///
 /// # Safety

@@ -159,11 +159,23 @@ struct Run {
     path: Vec<f32>,
     /// The end record of the last trajectory trace, written by [`botzin_sim_trajectory`] (`crate::trajectory::END_FLOATS`).
     path_end: [f32; crate::trajectory::END_FLOATS],
+    /// The ray block of [`botzin_sim_cast_ray_into`]: the segment (6 floats) the shell writes, then `t` and the normal (4
+    /// floats) the cast writes. It lives in the boxed run, so its address is stable.
+    cast_block: [f32; CAST_BLOCK_FLOATS],
     /// Debug commands queued for the next tick (T-183): a local match only.
     debug_pending: Vec<botzin_game_schema::input::DebugCommand>,
     /// Every debug command applied, with the tick it followed: the log a replay re-applies (T-183).
     debug_log: Vec<(u32, botzin_game_schema::input::DebugCommand)>,
+    /// The input block the shell writes one tick's records into ([`crate::input_block`], ADR 0029): sized once, so its
+    /// address stays the same for the session's life.
+    input_block: Box<[u8]>,
+    /// The decoded inputs of the block, reused every tick: its capacity is reserved at creation, and a step takes it
+    /// out and puts it back.
+    input_scratch: TickInputs,
 }
+
+/// Floats in the ray block: the segment `x0, y0, z0, x1, y1, z1`, then `t, nx, ny, nz` ([`botzin_sim_cast_ray_into`]).
+pub const CAST_BLOCK_FLOATS: usize = 10;
 
 /// The handle the shell holds: a failure code, and the match when it started.
 pub struct Session {
@@ -296,8 +308,14 @@ fn build(content: &[u8], terrain: &[u8], setup: &[u8], shapes: &[u8]) -> Result<
         hash_words: Vec::new(),
         path: Vec::with_capacity(crate::trajectory::MAX_SAMPLES * crate::trajectory::SAMPLE_FLOATS),
         path_end: [0.0; crate::trajectory::END_FLOATS],
+        cast_block: [0.0; CAST_BLOCK_FLOATS],
         debug_pending: Vec::new(),
         debug_log: Vec::new(),
+        input_block: vec![0_u8; crate::input_block::BLOCK_BYTES].into_boxed_slice(),
+        input_scratch: TickInputs {
+            tick: 0,
+            inputs: Vec::with_capacity(crate::input_block::MAX_CLIENTS),
+        },
     };
 
     for event in events {
@@ -366,13 +384,9 @@ impl Run {
         }
     }
 
-    /// One rollback step with the local player's encoded input (empty: neutral).
-    fn net_step(&mut self, now_ms: u32, encoded: &[u8]) -> u32 {
-        let Some(net) = self.net.as_mut() else {
-            return WRONG_KIND;
-        };
-        let local = net.local();
-        let neutral = botzin_game_schema::input::ClientInput {
+    /// The neutral input of the local client of the rollback session.
+    fn neutral_input(local: u8) -> botzin_game_schema::input::ClientInput {
+        botzin_game_schema::input::ClientInput {
             client_id: local,
             axes: [0.0; 3],
             yaw: 0.0,
@@ -380,7 +394,16 @@ impl Run {
             fire: false,
             jump: false,
             equip_slot: None,
+        }
+    }
+
+    /// One rollback step with the local player's encoded input (empty: neutral).
+    fn net_step(&mut self, now_ms: u32, encoded: &[u8]) -> u32 {
+        let Some(net) = self.net.as_ref() else {
+            return WRONG_KIND;
         };
+        let local = net.local();
+        let neutral = Self::neutral_input(local);
         let sample = if encoded.is_empty() {
             neutral
         } else {
@@ -393,6 +416,49 @@ impl Run {
                     .unwrap_or(neutral),
                 Err(_) => return INPUTS,
             }
+        };
+
+        self.net_step_decoded(now_ms, sample)
+    }
+
+    /// One rollback step with the first `count` records of the input block (ADR 0029): the local client's record, or
+    /// the neutral input when there is none, as [`Run::net_step`] does.
+    fn net_step_inputs(&mut self, now_ms: u32, count: usize) -> u32 {
+        let Some(net) = self.net.as_ref() else {
+            return WRONG_KIND;
+        };
+        let local = net.local();
+        let neutral = Self::neutral_input(local);
+        let mut scratch = core::mem::replace(
+            &mut self.input_scratch,
+            TickInputs {
+                tick: 0,
+                inputs: Vec::new(),
+            },
+        );
+        let decoded = crate::input_block::decode(&self.input_block, count, &mut scratch.inputs);
+        let sample = scratch
+            .inputs
+            .iter()
+            .find(|input| input.client_id == local)
+            .copied()
+            .unwrap_or(neutral);
+
+        self.input_scratch = scratch;
+        if decoded.is_err() {
+            return INPUTS;
+        }
+        self.net_step_decoded(now_ms, sample)
+    }
+
+    /// The rollback step both input paths share: runs the session with the local client's decoded input.
+    fn net_step_decoded(
+        &mut self,
+        now_ms: u32,
+        sample: botzin_game_schema::input::ClientInput,
+    ) -> u32 {
+        let Some(net) = self.net.as_mut() else {
+            return WRONG_KIND;
         };
         let stepper = BallisticFlight;
         let env = Env {
@@ -474,13 +540,42 @@ impl Run {
                 Err(_) => return INPUTS,
             }
         };
+
+        self.step_decoded(&inputs)
+    }
+
+    /// Advances one tick with the first `count` records of the input block as the inputs of `tick` (ADR 0029).
+    fn step_inputs(&mut self, tick: u32, count: usize) -> u32 {
+        if self.net.is_some() {
+            return WRONG_KIND;
+        }
+        let mut inputs = core::mem::replace(
+            &mut self.input_scratch,
+            TickInputs {
+                tick: 0,
+                inputs: Vec::new(),
+            },
+        );
+
+        inputs.tick = tick;
+        let code = match crate::input_block::decode(&self.input_block, count, &mut inputs.inputs) {
+            Ok(()) => self.step_decoded(&inputs),
+            Err(_) => INPUTS,
+        };
+
+        self.input_scratch = inputs;
+        code
+    }
+
+    /// The local tick both input paths share: runs `inputs` on a copy of the latest state, then rotates the states.
+    fn step_decoded(&mut self, inputs: &TickInputs) -> u32 {
         let stepper = BallisticFlight;
 
         self.copier.copy(&mut self.next, &self.state);
         match tick_with(
             &self.content,
             &mut self.next,
-            &inputs,
+            inputs,
             &self.world,
             &stepper,
             &mut self.tick_buffers,
@@ -874,6 +969,29 @@ impl Session {
             .map_or(NO_SESSION, |run| run.step(encoded))
     }
 
+    /// Advances one tick with the first `count` records of the input block as the inputs of `tick` (see
+    /// [`botzin_sim_step_inputs`]); 0 or an error code.
+    pub fn step_inputs(&mut self, tick: u32, count: usize) -> u32 {
+        self.run
+            .as_mut()
+            .map_or(NO_SESSION, |run| run.step_inputs(tick, count))
+    }
+
+    /// One rollback step with the first `count` records of the input block (see [`botzin_net_step_inputs`]); 0, 10
+    /// (stalled) or an error code.
+    pub fn net_step_inputs(&mut self, now_ms: u32, count: usize) -> u32 {
+        self.run
+            .as_mut()
+            .map_or(NO_SESSION, |run| run.net_step_inputs(now_ms, count))
+    }
+
+    /// The session's input block, which the shell fills before a `*_step_inputs` call (empty without a session).
+    pub fn input_block(&mut self) -> &mut [u8] {
+        self.run
+            .as_mut()
+            .map_or(&mut [], |run| run.input_block.as_mut())
+    }
+
     /// Writes the snapshot (see [`botzin_sim_snapshot`]); 0 or an error code.
     pub fn snapshot(&mut self, alpha: f32) -> u32 {
         self.run
@@ -968,6 +1086,40 @@ impl Session {
             .and_then(|run| run.world.cast(from, to))
             .and_then(|hit| hit.normal.get(axis as usize).copied())
             .unwrap_or(0.0)
+    }
+
+    /// The address of the ray block ([`botzin_sim_cast_ray_into`]), or null for a failed session.
+    #[must_use]
+    pub fn cast_block_ptr(&mut self) -> *mut f32 {
+        self.run
+            .as_mut()
+            .map_or(core::ptr::null_mut(), |run| run.cast_block.as_mut_ptr())
+    }
+
+    /// Casts the segment in the ray block (`terrain_only` 0: terrain and statics as [`Self::cast_ray`]; otherwise the
+    /// terrain alone as [`Self::cast_terrain_ray`]) and writes `t` (`-1` for a miss) and the unit normal (zeros for a miss)
+    /// back into it. The same casts as the by-value exports, so the results are bit-identical.
+    pub fn cast_ray_block(&mut self, terrain_only: u32) {
+        let Some(run) = self.run.as_mut() else {
+            return;
+        };
+        let block = &mut run.cast_block;
+        let from = [block[0], block[1], block[2]];
+        let to = [block[3], block[4], block[5]];
+        let hit = if terrain_only == 0 {
+            run.world.cast(from, to).map(|hit| (hit.t, hit.normal))
+        } else {
+            run.world
+                .terrain()
+                .cast_ray(from, to)
+                .map(|hit| (hit.t, hit.normal))
+        };
+        let (t, normal) = hit.unwrap_or((-1.0, [0.0; 3]));
+
+        block[6] = t;
+        block[7] = normal[0];
+        block[8] = normal[1];
+        block[9] = normal[2];
     }
 
     /// The bot strike `index` ends on in the latest state (`lightning::pick_bot_target`, T-235): its centre, or `None`
@@ -1217,6 +1369,70 @@ pub unsafe extern "C" fn botzin_sim_step(
     found.map_or(NO_SESSION, |active| active.step(bytes))
 }
 
+/// Returns the input block layout version the module reads ([`crate::input_block::LAYOUT_VERSION`]); the shell checks
+/// it when a session opens (ADR 0029).
+#[expect(
+    unsafe_code,
+    reason = "`no_mangle` keeps the export name stable for the shell (FFI boundary)"
+)]
+#[unsafe(no_mangle)]
+pub extern "C" fn botzin_sim_inputs_layout() -> u32 {
+    crate::input_block::LAYOUT_VERSION
+}
+
+/// Returns the address of the session's input block (`capacity` records of 32 bytes), or null for a null handle. The
+/// address stays the same for the session's life; the shell writes records there just before a `*_step_inputs` call.
+///
+/// # Safety
+/// `handle` must be null or a live handle from [`botzin_sim_create`] or [`botzin_net_create`].
+#[expect(
+    unsafe_code,
+    reason = "`no_mangle` keeps the export name stable for the shell (FFI boundary)"
+)]
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn botzin_sim_inputs_ptr(handle: *mut c_void) -> *mut u8 {
+    // SAFETY: forwarded from this function's contract.
+    unsafe { session(handle) }.map_or(core::ptr::null_mut(), |found| {
+        found.input_block().as_mut_ptr()
+    })
+}
+
+/// Returns how many records the input block holds, or 0 for a null handle or a session that never started.
+///
+/// # Safety
+/// `handle` must be null or a live handle from [`botzin_sim_create`] or [`botzin_net_create`].
+#[expect(
+    unsafe_code,
+    reason = "`no_mangle` keeps the export name stable for the shell (FFI boundary)"
+)]
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn botzin_sim_inputs_capacity(handle: *mut c_void) -> usize {
+    // SAFETY: forwarded from this function's contract.
+    unsafe { session(handle) }.map_or(0, |found| {
+        found.input_block().len() / crate::input_block::RECORD_BYTES
+    })
+}
+
+/// Advances the match one tick, like [`botzin_sim_step`], with the first `count` records of the session's input block
+/// (ADR 0029) as the inputs of `tick`, which must be `botzin_sim_tick + 1`. Returns 0, or 6 inputs (a record does not
+/// decode, or `count` is over the capacity), 7 tick, 9 no session, 12 a rollback session.
+///
+/// # Safety
+/// `handle` must be null or a live handle from [`botzin_sim_create`].
+#[expect(
+    unsafe_code,
+    reason = "`no_mangle` keeps the export name stable for the shell (FFI boundary)"
+)]
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn botzin_sim_step_inputs(
+    handle: *mut c_void,
+    tick: u32,
+    count: usize,
+) -> u32 {
+    // SAFETY: forwarded from this function's contract.
+    unsafe { session(handle) }.map_or(NO_SESSION, |active| active.step_inputs(tick, count))
+}
+
 /// Queues a debug command for after the next tick: `ptr` addresses `len` bytes of JSON (`DebugCommand`, T-183). Dev and debug only:
 /// the shell sends it from the debug console commands, which a production build does not contain. A match played against a
 /// peer refuses it. Returns 0, 6 for a command that does not parse, 9 no session, 12 a networked match.
@@ -1460,6 +1676,40 @@ pub unsafe extern "C" fn botzin_sim_cast_ray(
     unsafe { session(handle) }.map_or(-1.0, |found| found.cast_ray([x0, y0, z0], [x1, y1, z1]))
 }
 
+/// The address of the session's ray block (`CAST_BLOCK_FLOATS` floats), or null for a null handle or a failed session. Valid
+/// until the session is freed; the shell writes the segment into floats 0 to 5, calls [`botzin_sim_cast_ray_into`], and reads
+/// `t` from float 6 and the normal from floats 7 to 9 (T-340: no double crosses the call).
+///
+/// # Safety
+/// `handle` must be null or a live handle from [`botzin_sim_create`] or [`botzin_net_create`].
+#[expect(
+    unsafe_code,
+    reason = "`no_mangle` keeps the export name stable for the shell (FFI boundary)"
+)]
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn botzin_sim_cast_block_ptr(handle: *mut c_void) -> *mut f32 {
+    // SAFETY: forwarded from this function's contract.
+    unsafe { session(handle) }.map_or(core::ptr::null_mut(), Session::cast_block_ptr)
+}
+
+/// Casts the segment in the ray block and writes the result into it: `t` (`-1` for a miss) in float 6 and the unit normal
+/// (zeros for a miss) in floats 7 to 9. `terrain_only` 0 casts over the terrain and statics like [`botzin_sim_cast_ray`],
+/// any other value over the terrain alone like [`botzin_sim_cast_terrain_ray`]. Does nothing for a null handle.
+///
+/// # Safety
+/// `handle` must be null or a live handle from [`botzin_sim_create`] or [`botzin_net_create`].
+#[expect(
+    unsafe_code,
+    reason = "`no_mangle` keeps the export name stable for the shell (FFI boundary)"
+)]
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn botzin_sim_cast_ray_into(handle: *mut c_void, terrain_only: u32) {
+    // SAFETY: forwarded from this function's contract.
+    if let Some(found) = unsafe { session(handle) } {
+        found.cast_ray_block(terrain_only);
+    }
+}
+
 /// One component of the unit normal at the surface [`botzin_sim_cast_ray`] hits for the same segment: `axis` 0 is
 /// `x`, 1 is `y`, 2 is `z`; `0` for a miss, another axis, a null handle or a failed session (T-151: the pull-in
 /// adjustment reads `-dot(vec, normal)`).
@@ -1662,6 +1912,26 @@ pub unsafe extern "C" fn botzin_net_step(
     let bytes = unsafe { input(inputs_ptr, inputs_len) };
 
     found.map_or(NO_SESSION, |active| active.net_step(now_ms, bytes))
+}
+
+/// Runs one rollback step like [`botzin_net_step`], with the first `count` records of the session's input block
+/// (ADR 0029): the local client's record is the sample, or the neutral input when no record is the local client's.
+/// Returns 0, 10 (stalled), or 6 inputs, 7 tick, 9 no session, 12 not a rollback session.
+///
+/// # Safety
+/// `handle` must be null or a live handle from [`botzin_net_create`].
+#[expect(
+    unsafe_code,
+    reason = "`no_mangle` keeps the export name stable for the shell (FFI boundary)"
+)]
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn botzin_net_step_inputs(
+    handle: *mut c_void,
+    now_ms: u32,
+    count: usize,
+) -> u32 {
+    // SAFETY: forwarded from this function's contract.
+    unsafe { session(handle) }.map_or(NO_SESSION, |active| active.net_step_inputs(now_ms, count))
 }
 
 /// Returns 1 when the next [`botzin_net_step`] would run a tick, 0 when it would stall (the rollback window is
