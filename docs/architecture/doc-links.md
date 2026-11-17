@@ -65,7 +65,8 @@ by id; the same holds for a spec heading or a requirement. `doc-links` reads whe
 test, end-to-end test) and:
 
 - `doc-links matrix` lists, for every invariant, spec, requirements heading and ADR, how many citations come from
-  code, unit tests and e2e tests, and names the invariants no test cites. A rule only code cites is implemented but
+  code, unit tests and e2e tests (rules nothing cites are named on one line under their table), and names the
+  invariants no test cites. A rule only code cites is implemented but
   not pinned; a task that adds or changes such a rule adds the test that pins it.
 - In the graph, a test's citation is a `validates` edge, so `graphify explain "INV-NET-003"` lists the tests next to
   the code.
@@ -112,6 +113,19 @@ Spec-unchanged: the HUD contract in docs/specs/game/shell.md is the same; only t
 ```
 
 Merges are not checked for drift. Never bypass the gate with `--no-verify`; fix the link or update the spec.
+
+## Speed and where it runs
+
+| Where                       | Runs                                              | Time (2026-11-17, about 930 files) |
+| --------------------------- | ------------------------------------------------- | ---------------------------------- |
+| `.husky/commit-msg`         | `sh .husky/doc-links.sh commit <message file>`    | about 0.1 s                        |
+| `pnpm lint` (last step)     | `pnpm lint:links` (`doc-links check`)             | about 0.2 s                        |
+| `.husky/graphify-update.sh` | `sh .husky/doc-links.sh graph`, in the background | about 1.5 s                        |
+
+`.husky/doc-links.sh` runs the built binary (`target/debug/doc-links`) when it is newer than its sources and the root
+`Cargo.toml` and `Cargo.lock`, so a commit never waits on Cargo's build-directory lock while another job compiles;
+otherwise it goes through `cargo run`, which rebuilds it first (about 2 s once). The crate is built with `opt-level = 2`
+in dev builds (root `Cargo.toml`), which makes the scan about six times faster than an unoptimised build.
 
 ## Code graph edges
 

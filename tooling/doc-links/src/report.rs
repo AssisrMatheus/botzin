@@ -155,10 +155,36 @@ impl Counts {
     fn tested(self) -> bool {
         self.unit + self.e2e > 0
     }
+
+    /// Writes a table row for a cited rule, or records an uncited one for the one-line list under the table.
+    fn row(self, out: &mut String, label: &str, uncited: &mut Vec<String>) {
+        if self.code + self.unit + self.e2e == 0 {
+            uncited.push(label.to_owned());
+        } else {
+            let _ = writeln!(
+                out,
+                "| {label} | {} | {} | {} |",
+                self.code, self.unit, self.e2e
+            );
+        }
+    }
 }
 
-/// The `matrix` report: how much code and how many tests cite each invariant, spec, requirements section and ADR,
-/// and which invariants no test pins.
+/// Appends the one-line list of rules nothing cites, which the table above leaves out.
+fn uncited_line(out: &mut String, uncited: &[String]) {
+    if !uncited.is_empty() {
+        let _ = writeln!(
+            out,
+            "
+Cited by nothing ({}): {}",
+            uncited.len(),
+            uncited.join(", ")
+        );
+    }
+}
+
+/// The `matrix` report: how much code and how many tests cite each invariant, spec, requirements section and ADR
+/// (rules nothing cites are listed on one line under their table), and which invariants no test pins.
 #[must_use]
 pub fn matrix(snapshot: &Snapshot, limit: usize) -> String {
     let mut by_doc: HashMap<String, Counts> = HashMap::new();
@@ -182,6 +208,7 @@ pub fn matrix(snapshot: &Snapshot, limit: usize) -> String {
     out.push_str("\n## Invariants\n\n");
     out.push_str(&header.replace("{}", "Invariant"));
     let mut untested = Vec::new();
+    let mut uncited = Vec::new();
     for (id, home) in &snapshot.catalog.invariants {
         let counts = by_heading
             .get(&(home.doc.clone(), home.anchor.clone()))
@@ -190,12 +217,10 @@ pub fn matrix(snapshot: &Snapshot, limit: usize) -> String {
         if !counts.tested() {
             untested.push(id.as_str());
         }
-        let _ = writeln!(
-            out,
-            "| {id} | {} | {} | {} |",
-            counts.code, counts.unit, counts.e2e
-        );
+        counts.row(&mut out, id, &mut uncited);
     }
+    uncited_line(&mut out, &uncited);
+    uncited.clear();
 
     out.push_str("\n## Specs and requirements\n\n");
     out.push_str(&header.replace("{}", "Doc"));
@@ -211,24 +236,19 @@ pub fn matrix(snapshot: &Snapshot, limit: usize) -> String {
         let counts = by_doc.get(doc).copied().unwrap_or_default();
         specs += 1;
         tested_specs += usize::from(counts.tested());
-        let _ = writeln!(
-            out,
-            "| {doc} | {} | {} | {} |",
-            counts.code, counts.unit, counts.e2e
-        );
+        counts.row(&mut out, doc, &mut uncited);
     }
     requirement_rows(&mut out, snapshot, &by_heading, limit);
+    uncited_line(&mut out, &uncited);
+    uncited.clear();
 
     out.push_str("\n## ADRs\n\n");
     out.push_str(&header.replace("{}", "ADR"));
     for (number, doc) in &snapshot.catalog.adrs {
         let counts = by_doc.get(doc).copied().unwrap_or_default();
-        let _ = writeln!(
-            out,
-            "| ADR {number:04} | {} | {} | {} |",
-            counts.code, counts.unit, counts.e2e
-        );
+        counts.row(&mut out, &format!("ADR {number:04}"), &mut uncited);
     }
+    uncited_line(&mut out, &uncited);
 
     let _ = writeln!(
         out,

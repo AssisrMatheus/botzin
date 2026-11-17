@@ -8,5 +8,5 @@ lock=graphify-out/.update.lock
 # A lock older than ten minutes was left by a killed rebuild.
 find "$lock" -maxdepth 0 -mmin +10 -exec rmdir {} \; 2>/dev/null
 mkdir "$lock" 2>/dev/null || exit 0
-(GRAPHIFY_BACKEND=none graphify update . >/dev/null 2>&1; pnpm --silent --filter @botzin/doc-links start graph >/dev/null 2>&1; rmdir "$lock") </dev/null >/dev/null 2>&1 &
+(GRAPHIFY_BACKEND=none graphify update . >/dev/null 2>&1; sh .husky/doc-links.sh graph >/dev/null 2>&1; rmdir "$lock") </dev/null >/dev/null 2>&1 &
 exit 0

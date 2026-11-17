@@ -373,13 +373,15 @@ line, link, problem) and `PASS|FAIL doc-links check: <n> citations in <m> files,
 `--orphans` adds the pages under `docs/specs/` and `docs/architecture/` no code cites and with no Covers section.
 `refs` prints `## Cites`, `## Covered by` and `## Mentioned by` for a code path (a directory ends with `/`), or
 `## Cited by` (with each citation's role and the line of the item it documents) and `## Covers` for a doc or id.
-`matrix` prints tables of code, unit-test and e2e citations per invariant, spec, cited requirements heading and ADR, the
-invariants no test cites, and a `matrix:` summary line. `commit` (run by `.husky/commit-msg`) fails on a broken link in
+`matrix` prints tables of code, unit-test and e2e citations per invariant, spec, cited requirements heading and ADR (rules
+nothing cites are named on a `Cited by nothing (<n>):` line under their table), the invariants no test cites, and a
+`matrix:` summary line. `check` is the last step of the root `pnpm lint` (`pnpm lint:links`). `commit` (run by `.husky/commit-msg`) fails on a broken link in
 a staged file or pointing at a staged doc, and on staged code covered by an unstaged spec unless the message has a
 `Spec-unchanged: <why>` trailer; merges skip the drift check; prints only a `PASS` line when clean. `graph` (run by
 `.husky/graphify-update.sh` after `graphify update .`) removes the edges of its last run (`_origin: doc-links`) and adds
 `cites`, `validates`, `covers` and `references` edges, written atomically. Exit code 0 on PASS, 1 on FAIL, 2 on a
-usage, git or I/O error (`## Error` with the next step). Host only (it runs git). Gates:
+usage, git or I/O error (`## Error` with the next step). Host only (it runs git). The hooks call it through `.husky/doc-links.sh`, which runs `target/debug/doc-links` directly
+when it is newer than its sources (about 0.1 s) and falls back to `cargo run`. Gates:
 `pnpm --filter @botzin/doc-links lint|typecheck|test`.
 
 ### run-record

@@ -1,4 +1,4 @@
 pnpm exec commitlint --edit "$1"
 # Links between code, tests and docs (docs/architecture/doc-links.md): a broken citation in a staged file, or covered
 # code staged without its spec (unless the message has a `Spec-unchanged: <why>` trailer), fails the commit.
-pnpm --silent --filter @botzin/doc-links start commit "$1"
+sh .husky/doc-links.sh commit "$1"

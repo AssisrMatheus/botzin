@@ -70,6 +70,11 @@ unreachable = "deny"
 unwrap_in_result = "deny"
 unwrap_used = "deny"
 
+# doc-links runs in the commit-msg hook and the root lint: optimised in dev builds it scans the tree in about 0.08 s
+# instead of 0.43 s, for a one-time rebuild of about 2 s (docs/architecture/doc-links.md).
+[profile.dev.package.botzin-doc-links]
+opt-level = 2
+
 [profile.release]
 # T-026 (ADR 0007, H2): Rust panics abort. rustc enables legacy wasm exceptions on wasm32-unknown-emscripten
 # unless the crate builds with panic=abort; abort keeps the module free of Rust unwinding and independent of

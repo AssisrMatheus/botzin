@@ -6,15 +6,15 @@ Who owns what in the repository's tooling.
 
 ## Commands
 
-| Command                                | Does                                                                             |
-| -------------------------------------- | -------------------------------------------------------------------------------- |
-| `pnpm install`                         | Installs every workspace                                                         |
-| `pnpm lint`                            | `turbo run lint` in every workspace, then `bun lint` over root files and `docs/` |
-| `pnpm lint:fix`                        | The same, with `--fix`                                                           |
-| `pnpm typecheck`                       | `turbo run typecheck`                                                            |
-| `pnpm test`                            | `turbo run test` (Bun; `cargo test` natively and in WebAssembly for crates)      |
-| `pnpm format` / `pnpm format:check`    | `bun fmt` over the repository, then `cargo fmt --all` (`rust-gate format`)       |
-| `pnpm --filter @botzin/<dir> <script>` | One workspace while iterating                                                    |
+| Command                                | Does                                                                                                                            |
+| -------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------- |
+| `pnpm install`                         | Installs every workspace                                                                                                        |
+| `pnpm lint`                            | `turbo run lint` in every workspace, `bun lint` over root files and `docs/`, then `doc-links check` ([doc-links](doc-links.md)) |
+| `pnpm lint:fix`                        | The same, with `--fix`                                                                                                          |
+| `pnpm typecheck`                       | `turbo run typecheck`                                                                                                           |
+| `pnpm test`                            | `turbo run test` (Bun; `cargo test` natively and in WebAssembly for crates)                                                     |
+| `pnpm format` / `pnpm format:check`    | `bun fmt` over the repository, then `cargo fmt --all` (`rust-gate format`)                                                      |
+| `pnpm --filter @botzin/<dir> <script>` | One workspace while iterating                                                                                                   |
 
 **Task-completion line**. In Claude Code the [hooks](#claude-code-hooks) run the parts that cover your edits; Codex and
 people run it before saying work is done:
@@ -197,7 +197,8 @@ links between files, the ADR and task ids they cite), and the keys of JSON and T
 - Freshness: `.husky/graphify-update.sh` rebuilds in the background after a commit, merge or branch checkout (about
   15 s, AST only), and `graphify.ts` starts the same rebuild whenever the graph is missing or older than git's HEAD log,
   which covers commits made inside a `job.ts` scope and the first build on a new clone. Both share the lock
-  `graphify-out/.update.lock`. Uncommitted edits reach the graph at the next commit, or with `graphify update .`.
+  `graphify-out/.update.lock`. After the rebuild the hook adds the checked code, test and doc links as `EXTRACTED`
+  edges (`doc-links graph`, [doc-links](doc-links.md#code-graph-edges)). Uncommitted edits reach the graph at the next commit, or with `graphify update .`.
 - The repository's own tools are in the graph like any other code: a tool under `tooling/` shows up in
   `graphify query` as soon as it is committed. For rtk, a tool should print plain text without ANSI colours or
   progress bars ([`../best-practices/tooling-scripts.md`](../best-practices/tooling-scripts.md)).
@@ -210,7 +211,7 @@ links between files, the ADR and task ids they cite), and the keys of JSON and T
 | Turborepo   | `turbo.json`, workspace `turbo.json` files                                                                                                     | Root scripts only delegate to `turbo run`. `lint`, `typecheck` and `test` depend on `transit`, never on `^lint` or `^typecheck`. Codegen is a cached `generate` task. Every env variable a task reads is in its `env` list                                                                      |
 | `bun lint`  | ESLint flat config: `packages/eslint-config`, one `eslint.config.mjs` per workspace, root `eslint.config.mjs` for root files and `docs/`       | Run by the pinned Bun ([below](#lint-and-format-bun-lint-and-bun-fmt)). Never turn a rule `off` to get green. A suppression is `eslint-disable-next-line <rule> -- <reason>`                                                                                                                    |
 | `bun fmt`   | `.prettierrc`, `.prettierignore` (root only)                                                                                                   | One style for the repository; Prettier 3 output. `.astro` files go to the installed Prettier and `prettier-plugin-astro`                                                                                                                                                                        |
-| Git hooks   | `.husky/`                                                                                                                                      | `pre-commit`: `pnpm typecheck` (includes `cargo check` and `cargo doc`), then lint-staged. `commit-msg`: commitlint (Conventional Commits)                                                                                                                                                      |
+| Git hooks   | `.husky/`                                                                                                                                      | `pre-commit`: `pnpm typecheck` (includes `cargo check` and `cargo doc`), then lint-staged. `commit-msg`: commitlint (Conventional Commits), then `doc-links commit` through `.husky/doc-links.sh` ([doc-links](doc-links.md#the-commit-gate))                                                   |
 | lint-staged | `lint-staged.config.mjs` (root only)                                                                                                           | `bun lint --fix` runs once from the root and resolves each file's nearest config; `bun fmt` runs last. Symlinks (`CLAUDE.md`) are skipped. A staged `.rs` file or Rust config first runs `rust-gate format` and `rust-gate lint` on the Cargo workspace                                         |
 | Tests       | Bun, per workspace                                                                                                                             | Test APIs come from `bun:test`; tests sit beside the file they test                                                                                                                                                                                                                             |
 | Rust        | Root `Cargo.toml` (`[workspace.lints]`), `rustfmt.toml`, `clippy.toml`, `deny.toml`, `rust-toolchain.toml`; `tooling/rust-gate` runs the gates | ADR 0007 and [`../best-practices/rust.md`](../best-practices/rust.md). One Cargo workspace, one `Cargo.lock`. Crate scripts call `rust-gate` (`lint`, `typecheck`, `test`, `build-wasm`); never `#[allow]`, use `#[expect(lint, reason)]`. Build output in `/target/` (git- and ESLint-ignored) |

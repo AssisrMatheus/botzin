@@ -41,7 +41,7 @@ another app**. Ported code goes in `packages/` or `apps/`, in the language that 
 
 ```sh
 pnpm install
-pnpm lint          # every workspace, then root files and docs/
+pnpm lint          # every workspace, then root files and docs/, then doc links (doc-links check, ~0.2 s)
 pnpm typecheck
 pnpm test          # Bun
 pnpm format
