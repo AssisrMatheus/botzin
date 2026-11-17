@@ -102,3 +102,14 @@ No attempt counted (docs only). All `/r186/` GitHub links moved to `/r187/` (eve
   links and line numbers moved; behaviour claims rewritten where r187 differs (DynamicDrawUsage uploads, storage buffer
   disposal, compute dispatch size, early-return guard). Two claims spot-checked by the orchestrator
   (`Attributes.js:162`, `Renderer.js:3238-3242`).
+- **E1, change gating (main loop):** each overlay redraws its target only when something its drawing reads changed or
+  the output's size did, and keeps the last drawing otherwise: the radar reuses its `changed` check; the wind arrow's
+  `pose3d` reports changes (HUD camera, pose, light); the nameplates compare 171 inputs in a preallocated
+  `Float64Array` (view and projection matrices, camera position and look, screen and box, each plate's anchor and
+  opacity) and force a redraw after the glyph rebuild and after the warm-up (whose drawing has every plate culled).
+  Allocation per frame: real 43.3 to 40.4 KB, manual 29.8 to 22.2 KB (`work/runs/*/t374-gate-alloc2`). Classic 10/10
+  (`work/runs/7178a46-09bcc1a906c58a51/t374-gate-classic.result`); `test:e2e` 230 ok on that key, the two app-wide
+  allocation checks and the real-time loop check failing; the latter failed again alone and passed on the next run.
+  Its cause is outside this task: the sim stores the tick fraction as `f32`, which rounds any fraction above
+  `1 - 2^-25` to 1.0 (filed as T-375; the check now prints the alpha range it saw).
+- **Totals so far:** three.js allocation per frame, real clock about 56 to 40 KB, manual about 42 to 22 KB.

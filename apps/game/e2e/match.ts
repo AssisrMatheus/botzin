@@ -389,7 +389,7 @@ export const matchChecks = async (browser: Browser, url: string) => {
       t1?.ticks === Math.floor(fed / 32) &&
       distinct.size >= 3 &&
       t1.alphas.every((alpha) => alpha >= 0 && alpha < 1),
-    `${String(t1?.ticks)} ticks from ${fed.toFixed(0)} ms fed in ${elapsed.toFixed(0)} ms elapsed; ${String(distinct.size)} distinct alphas of ${String(t1?.alphas.length)}`
+    `${String(t1?.ticks)} ticks from ${fed.toFixed(0)} ms fed in ${elapsed.toFixed(0)} ms elapsed; ${String(distinct.size)} distinct alphas of ${String(t1?.alphas.length)} in [${String(Math.min(...(t1?.alphas ?? [0])))}, ${String(Math.max(...(t1?.alphas ?? [0])))}]`
   );
 
   // 7. Console and page errors, over both pages' lifetime in this session.

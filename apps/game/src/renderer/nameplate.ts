@@ -438,6 +438,20 @@ export const createNameplates = (
   const cone = scalarUniform(0);
   // Whether the textures are filtered smooth: the original's frame stretch is bilinear, nearest at scale 1 (ADR 0023 Decision 3).
   let smooth = false;
+  // What the overlay's drawing reads, as of its last render (T-374: the target is redrawn only when one changed): the
+  // view and projection matrices (32), the camera's position and look (6), the screen and box (5), and per plate its
+  // anchor and opacity (4 each). `overlayDirty` also takes the glyph rebuilds and the first frame.
+  const drawnInputs = new Float64Array(43 + MAX_PLATES * 4);
+  let overlayDirty = true;
+  let drawnWidth = 0;
+  let drawnHeight = 0;
+  /** Writes `value` into input `at` and marks the overlay dirty when it differs from the last drawing's. */
+  const track = (at: number, value: number) => {
+    if (drawnInputs[at] !== value) {
+      drawnInputs[at] = value;
+      overlayDirty = true;
+    }
+  };
 
   /** Sets one texture's filter for the frame's scale; a change takes effect once the texture is re-uploaded. */
   const filterTexture = (target: Texture) => {
@@ -731,6 +745,7 @@ export const createNameplates = (
 
     if (glyphsDirty) {
       rebuildGlyphs();
+      overlayDirty = true;
     }
 
     textShown = false;
@@ -869,6 +884,38 @@ export const createNameplates = (
       vector.w = plate.input.opacity;
       textShown = true;
     }
+
+    // What the drawing reads, against the last drawing's (indexed loops: no iterator per frame).
+    const view = viewMatrix.elements;
+    const projected = camera.projectionMatrix.elements;
+
+    for (let index = 0; index < 16; index += 1) {
+      track(index, view[index] ?? 0);
+      track(16 + index, projected[index] ?? 0);
+    }
+
+    for (let index = 0; index < 6; index += 1) {
+      track(32 + index, n[index] ?? 0);
+    }
+
+    track(38, screen.value.x);
+    track(39, screen.value.y);
+    track(40, box.value.x);
+    track(41, box.value.y);
+    track(42, box.value.z);
+
+    for (let slot = 0; slot < MAX_PLATES; slot += 1) {
+      const vector = anchorVectors[slot];
+
+      if (vector !== undefined) {
+        const at = 43 + slot * 4;
+
+        track(at, vector.x);
+        track(at + 1, vector.y);
+        track(at + 2, vector.z);
+        track(at + 3, vector.w);
+      }
+    }
   };
 
   /**
@@ -889,6 +936,16 @@ export const createNameplates = (
       return;
     }
 
+    // The target keeps the last drawing: it is redrawn only when an input changed or the output's size did (T-374).
+    if (!overlayDirty && width === drawnWidth && height === drawnHeight) {
+      layer.show(overlay.texture, 0, 0, width, height);
+
+      return;
+    }
+
+    overlayDirty = false;
+    drawnWidth = width;
+    drawnHeight = height;
     overlay.setSize(width, height);
 
     const destination = renderer.getRenderTarget();
@@ -926,11 +983,14 @@ export const createNameplates = (
     }
 
     textShown = true;
+    overlayDirty = true;
 
     try {
       render(renderer, layer, width, height);
     } finally {
       textShown = false;
+      // The warm drawing has every plate culled: the next frame must draw its own.
+      overlayDirty = true;
     }
   };
 

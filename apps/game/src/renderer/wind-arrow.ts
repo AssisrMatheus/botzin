@@ -229,6 +229,8 @@ export const createWindArrow = async () => {
   let css = windArrowRect(1, 1);
   let stageWidth = 0;
   let stageHeight = 0;
+  /** Whether the target holds a drawing yet (the first call always draws). */
+  let drawn = false;
   let width = 0;
   let height = 0;
   let disposed = false;
@@ -236,6 +238,8 @@ export const createWindArrow = async () => {
   /** Poses the camera and the arrow, and loads the light, for this frame's camera and wind. */
   const pose3d = (cameraElements: ArrayLike<number>, wind: Vec3) => {
     const params = windArrowParams;
+    // Whether anything the drawing reads changed: the HUD camera, the arrow's pose, the light (T-374 gates the render).
+    let changed = false;
 
     if (
       params.cameraPitch !== built.cameraPitch ||
@@ -259,6 +263,7 @@ export const createWindArrow = async () => {
       camera.matrixWorldInverse.copy(camera.matrix).invert();
       camera.fov = (params.fov * 180) / Math.PI;
       camera.updateProjectionMatrix();
+      changed = true;
     }
 
     // The arrow's pose is a pure function of the camera's rotation (the elements `torqueAxesOfCamera` reads) and the
@@ -291,6 +296,7 @@ export const createWindArrow = async () => {
       setBasis(orient.matrix, pose.axes.x, pose.axes.y, pose.axes.z, scratch);
       orient.matrixWorldNeedsUpdate = true;
       orient.updateMatrixWorld(true);
+      changed = true;
     }
 
     // The light's direction vector is normalised (`m_point3F_normalize`, `bin:0x4e9095`); the surface is lit by the
@@ -308,11 +314,21 @@ export const createWindArrow = async () => {
         .negate()
         .normalize();
       towardLight.value.copy(eye);
+      changed = true;
     }
 
-    lightColor.holder.x = params.lightColor;
-    ambient.holder.x = params.ambient;
-    rgbScale.holder.x = params.rgbScale;
+    if (
+      lightColor.holder.x !== params.lightColor ||
+      ambient.holder.x !== params.ambient ||
+      rgbScale.holder.x !== params.rgbScale
+    ) {
+      lightColor.holder.x = params.lightColor;
+      ambient.holder.x = params.ambient;
+      rgbScale.holder.x = params.rgbScale;
+      changed = true;
+    }
+
+    return changed;
   };
 
   /**
@@ -359,14 +375,36 @@ export const createWindArrow = async () => {
     const w = box.value.z;
     const h = box.value.w;
 
-    if (w !== width || h !== height) {
+    const resized = w !== width || h !== height;
+
+    if (resized) {
       width = w;
       height = h;
       target.setSize(w, h);
     }
 
-    pose3d(cameraElements, wind);
+    // The target keeps the last drawing: it is redrawn only when the pose, the HUD camera or the light changed, or it
+    // was resized (T-374: a render call allocates inside three.js).
+    if (pose3d(cameraElements, wind) || resized || !drawn) {
+      draw(renderer, destination);
+      drawn = true;
+    }
 
+    // The output stage puts the target over the frame (premultiplied source-over, display values; T-374).
+    layer.show(
+      target.texture,
+      box.value.x,
+      box.value.y,
+      box.value.z,
+      box.value.w
+    );
+  };
+
+  /** Draws the arrow's scene into its target and puts the renderer back on `destination` as it found it. */
+  const draw = (
+    renderer: WebGPURenderer,
+    destination: ReturnType<WebGPURenderer['getRenderTarget']>
+  ) => {
     const autoClear = renderer.autoClear;
     const toneMapping = renderer.toneMapping;
     const clearAlpha = renderer.getClearAlpha();
@@ -381,14 +419,6 @@ export const createWindArrow = async () => {
     renderer.toneMapping = toneMapping;
     renderer.autoClear = autoClear;
     renderer.setClearColor(clearColour, clearAlpha);
-    // The output stage puts the target over the frame (premultiplied source-over, display values; T-374).
-    layer.show(
-      target.texture,
-      box.value.x,
-      box.value.y,
-      box.value.z,
-      box.value.w
-    );
   };
 
   /** Frees the shape's geometry, the materials, the target and the composite. */

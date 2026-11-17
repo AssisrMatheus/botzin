@@ -248,6 +248,8 @@ export const createRadar = async () => {
   let cx = 0;
   let cy = 0;
   let width = 0;
+  /** Whether the target holds a drawing yet (the first call always draws). */
+  let drawn = false;
   let height = 0;
   let disposed = false;
 
@@ -545,7 +547,9 @@ export const createRadar = async () => {
       compassQuad.matrix.elements[13] = cy;
     }
 
-    if (box.value.z !== width || box.value.w !== height) {
+    const resized = box.value.z !== width || box.value.w !== height;
+
+    if (resized) {
       width = box.value.z;
       height = box.value.w;
       target.setSize(width, height);
@@ -554,9 +558,31 @@ export const createRadar = async () => {
       camera.updateProjectionMatrix();
     }
 
-    if (changed(cameraElements, entities, controlId, scale, aim)) {
+    const moved = changed(cameraElements, entities, controlId, scale, aim);
+
+    if (moved) {
       build(cameraElements, entities, controlId, scale, aim);
     }
+
+    // The target keeps the last drawing: it is redrawn only when an input of `build` changed or it was resized (T-374:
+    // a render call allocates inside three.js, and the radar is still on most frames of a turn).
+    if (moved || resized || !drawn) {
+      draw(renderer);
+      drawn = true;
+    }
+
+    layer.show(
+      target.texture,
+      box.value.x,
+      box.value.y,
+      box.value.z,
+      box.value.w
+    );
+  };
+
+  /** Draws the radar's scene into its target, leaving the renderer's state as it found it. */
+  const draw = (renderer: WebGPURenderer) => {
+    const destination = renderer.getRenderTarget();
 
     const autoClear = renderer.autoClear;
     const toneMapping = renderer.toneMapping;
@@ -574,13 +600,6 @@ export const createRadar = async () => {
     renderer.toneMapping = toneMapping;
     renderer.autoClear = autoClear;
     renderer.setClearColor(clearColour, clearAlpha);
-    layer.show(
-      target.texture,
-      box.value.x,
-      box.value.y,
-      box.value.z,
-      box.value.w
-    );
   };
 
   /** Frees the bitmaps, the geometry, the materials and the point pools. */
