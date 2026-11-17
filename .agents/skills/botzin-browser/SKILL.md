@@ -94,3 +94,12 @@ the adapter in the run record. Goldens are per adapter: compare a SwiftShader fr
 | `open` never answers (os error 11)                | Stale agent-browser daemon or session: `close --all` for your session names, then retry |
 | A frame differs only on one adapter               | A golden from the other adapter; compare like with like                          |
 | Orphaned `astro dev` after a crash                | The SessionStart hook lists them; stop only your own                             |
+
+## Code, tests and docs links
+
+Links between code, tests and docs ([`docs/architecture/doc-links.md`](../../../docs/architecture/doc-links.md)): the
+`doc-links` tool checks them (`pnpm --filter @botzin/doc-links start check|refs <path or id>|matrix`). Cite in one
+short form in the comment above the item: `// spec: docs/specs/<area>/<topic>.md#<heading>` (or `INV-<DOMAIN>-NNN`,
+`ADR NNNN`, `T-NNN` for history, never a task's path); a test cites the rule it pins the same way. Every spec has a
+`## Covers` section listing the code it governs. Specs stay spec-anchored: changing covered code updates the spec in
+the same commit, or the message carries `Spec-unchanged: <why the spec still holds>` (the commit-msg hook checks).

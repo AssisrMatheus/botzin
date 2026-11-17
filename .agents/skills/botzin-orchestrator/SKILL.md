@@ -80,7 +80,9 @@ What the hooks cannot do is yours: run records instead of re-runs, and the real 
 - No `model` argument: the agent file pins it, and the hook refuses one. Never `general-purpose` or a fork for task
   work.
 - Two workers whose checks read the same frames (Classic, MVP) run their full suites one after the other.
-- Briefs: [`references/briefs.md`](references/briefs.md). At most 25 lines, paths and never pasted contents.
+- Briefs: [`references/briefs.md`](references/briefs.md). At most 25 lines, paths and never pasted contents. Name
+  the spec or ADR the work follows (`pnpm --filter @botzin/doc-links start refs <path>` finds it), so the worker
+  cites it in code and updates it when the change touches covered code.
 - When a worker's job ended and it did not react, wake it with SendMessage.
 
 ## Prompt caching
@@ -99,7 +101,10 @@ The main session's cache lives an hour; subagents get five minutes. A cache hit 
 ## Commits, suites, owner review, messages
 
 - **Commits:** [`references/commits.md`](references/commits.md). You commit; workers never run `git add`, `commit`,
-  `restore`, `mv` or `stash`.
+  `restore`, `mv` or `stash`. The commit-msg hook runs `doc-links commit`: it fails on a broken citation in a staged
+  file, and on code a spec's `## Covers` lists when the spec is not staged. Fix it by staging the updated spec, or,
+  when the worker reports the spec still holds, add the trailer `Spec-unchanged: <why>` to the message; never
+  `--no-verify` ([`docs/architecture/doc-links.md`](../../../docs/architecture/doc-links.md#the-commit-gate)).
 - **Suites,** once per batch of validated tasks, each its own background job: [`references/suites.md`](references/suites.md).
 - **Owner review** through review-board, never blocking the loop: [`references/owner-review.md`](references/owner-review.md).
 - **Messages** between agents go through files (`botzin-mail`). Lasting conclusions go to `docs/research/`,
@@ -109,3 +114,12 @@ The main session's cache lives an hour; subagents get five minutes. A cache hit 
 
 Write `docs/handoff/YYYY-MM-DD-<topic>.md` (shape in `botzin-docs`): what landed (task ids, run records, commits),
 what is still running, the owner's open questions, the next three tasks.
+
+## Code, tests and docs links
+
+Links between code, tests and docs ([`docs/architecture/doc-links.md`](../../../docs/architecture/doc-links.md)): the
+`doc-links` tool checks them (`pnpm --filter @botzin/doc-links start check|refs <path or id>|matrix`). Cite in one
+short form in the comment above the item: `// spec: docs/specs/<area>/<topic>.md#<heading>` (or `INV-<DOMAIN>-NNN`,
+`ADR NNNN`, `T-NNN` for history, never a task's path); a test cites the rule it pins the same way. Every spec has a
+`## Covers` section listing the code it governs. Specs stay spec-anchored: changing covered code updates the spec in
+the same commit, or the message carries `Spec-unchanged: <why the spec still holds>` (the commit-msg hook checks).

@@ -33,7 +33,9 @@ flock -x work/.tree.lock sh -c 'git add -- <paths> && git commit -q -F <msgfile>
 ## When the hook fails
 
 The pre-commit hook runs `pnpm typecheck` and lint-staged; in Claude Code a failed commit comes back as exit 2 with
-the reason. Never pass `--no-verify` (the Bash hook refuses it).
+the reason. Never pass `--no-verify` (the Bash hook refuses it). The commit-msg hook also runs `doc-links commit`
+([`docs/architecture/doc-links.md`](../../../../docs/architecture/doc-links.md#the-commit-gate)): stage the updated spec, or
+add `Spec-unchanged: <why>` when the spec still holds.
 
 - A failure in **your** task's files: send it back to the worker.
 - A failure in **another worker's** unfinished file: tell that worker to make its file clean, and commit later.

@@ -57,6 +57,12 @@ Owner pages are under `docs/` unless they name another folder.
 | Browser harnesses                        | `apps/game/e2e`                                          | `architecture/tooling.md`, `botzin-browser`                    |
 | Offline tools                            | `tooling/*`                                              | `tooling/index.md`                                             |
 
+The table is a starting point. For one file or one doc, ask the links instead:
+`pnpm --filter @botzin/doc-links start refs <code path | docs/<path>.md | T-NNN | INV-… | ADR NNNN>` lists what the
+code cites and which specs cover or mention it, or which code cites a doc and what it covers; the same links are
+`cites`, `covers` and `references` edges in the code graph
+([`architecture/doc-links.md`](../../../docs/architecture/doc-links.md#finding-links-both-ways)).
+
 ## Content pipeline: from the original to the port
 
 Each step is a tool under `tooling/` with its usage in [`tooling/index.md`](../../../tooling/index.md):
@@ -82,3 +88,14 @@ in the content schema, a reader in the sim or the renderer, and a check that re-
   stays in the Rust sim; JoltPhysics.js is for renderer-side effects only.
 - An app never imports another app; shared code goes into a package (INV-STRUCTURE-001).
 - Check the invariant files for the domain (`docs/invariants/`). A conflict stops the task and goes to the user.
+- A boundary change updates the spec whose `## Covers` section lists the code, in the same commit
+  ([`architecture/doc-links.md`](../../../docs/architecture/doc-links.md#specs-stay-anchored-to-code)).
+
+## Code, tests and docs links
+
+Links between code, tests and docs ([`docs/architecture/doc-links.md`](../../../docs/architecture/doc-links.md)): the
+`doc-links` tool checks them (`pnpm --filter @botzin/doc-links start check|refs <path or id>|matrix`). Cite in one
+short form in the comment above the item: `// spec: docs/specs/<area>/<topic>.md#<heading>` (or `INV-<DOMAIN>-NNN`,
+`ADR NNNN`, `T-NNN` for history, never a task's path); a test cites the rule it pins the same way. Every spec has a
+`## Covers` section listing the code it governs. Specs stay spec-anchored: changing covered code updates the spec in
+the same commit, or the message carries `Spec-unchanged: <why the spec still holds>` (the commit-msg hook checks).

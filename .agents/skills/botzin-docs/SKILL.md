@@ -69,12 +69,22 @@ description: Write Botzin project docs in the right place and shape. Covers fili
 returns, and the checks that pin it. Open with the status marker and a line that names the code and the checks
 (`docs/specs/game/shell.md` is the model). When a spec differs from a reference project or an older plan, say where.
 
+- **Covers.** A spec, and an architecture page that describes code, ends with a `## Covers` section: list items whose
+  first code span is the file or directory (ending in `/`) it governs. Code cites it back with
+  `// spec: docs/<path>.md#<heading>` on the item it governs
+  ([`architecture/doc-links.md`](../../../docs/architecture/doc-links.md#covers-sections)).
+- **Anchored.** A commit that changes covered code changes the spec too, or carries `Spec-unchanged: <why>`; the
+  commit-msg hook checks it. Renaming a heading or moving a doc breaks the citations to it:
+  `pnpm --filter @botzin/doc-links start refs docs/<path>.md` lists them, and `check` must pass after the change.
+
 ## Research
 
 - Every claim cites evidence: `bin:0x5004e0` (virtual address in `botzin.gll`, with the binary copy you read),
   a file offset, `script:<path>:<line>`, a mission line (`deadcolony.mis:315`), or a reproducible observation with
   its provenance. Anything unverified is labelled `HYPOTHESIS`.
 - Write a finding when its oracle has passed. Until then it lives in the task's notes.
+- Research notes describe the original, so they have no `## Covers` section; the ported code cites them by path and
+  heading.
 - When a question in `open-questions.md` is answered, move the answer to the research page or ADR and delete the
   question.
 
@@ -124,5 +134,6 @@ Host problems, stray processes, traps the next session should know.
 
 ## Lint and format
 
-Prettier formats tables on save. markdownlint reads `[a, b]` as a link reference, so wrap it in backticks. Mail and
+Prettier formats tables on save. markdownlint reads `[a, b]` as a link reference, so wrap it in backticks. In code
+and in docs, cite a task as `T-NNN`, never by its file path: task files move between `open/`, `blocked/` and `done/`. Mail and
 log entries use the heading levels in `botzin-mail`.

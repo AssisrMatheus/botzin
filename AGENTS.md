@@ -110,7 +110,16 @@ Full page: [`docs/architecture/tooling.md`](docs/architecture/tooling.md).
     `get_section` for one Markdown section). Read raw files only for lines the graph or an earlier read already
     located. Put this rule in every brief for a subagent that explores code. `graphify-out/GRAPH_REPORT.md` is for
     broad architecture review only. The graph rebuilds itself after commits; run `graphify update .` when your
-    uncommitted edits must be in it.
+    uncommitted edits must be in it, then `pnpm --filter @botzin/doc-links start graph` for the checked code, test and
+    doc links below.
+- **Links between code, tests and docs** (full page: [`docs/architecture/doc-links.md`](docs/architecture/doc-links.md)).
+  Code and tests cite the rule they implement or check in one short form in the comment above the item:
+  `// spec: docs/<path>.md#<heading>`, `INV-<DOMAIN>-NNN`, `ADR NNNN`, and `T-NNN` for history (never a task's file
+  path). Specs stay spec-anchored. Specs list the code they govern
+  in a `## Covers` section. The commit-msg hook fails on a broken citation and on covered code committed without its
+  spec, unless the message carries `Spec-unchanged: <why the spec still holds>`. "Which spec governs this code / which
+  code and tests carry this rule": `pnpm --filter @botzin/doc-links start refs <path or id>`, or the graph's `cites`,
+  `validates` and `covers` edges; `matrix` shows which invariants and specs no test pins.
 
 ## Jobs: memory, speed, GPU and waiting (owner, 2026-11-12)
 
@@ -409,6 +418,7 @@ validator pass, run records, frames), `botzin-docs` (tasks, ADRs, specs, researc
 | Writing the game loop, input, timing or profiling code | `docs/best-practices/game-loop.md` |
 | Running a repeatable command, or writing a tool | `tooling/index.md`, `docs/best-practices/tooling-scripts.md` |
 | Checking a result, or writing an oracle | `docs/architecture/validation.md` |
+| Citing a spec, invariant or ADR from code or a test; adding a spec's `Covers` | `docs/architecture/doc-links.md` |
 | Running or briefing agents on a task | `docs/architecture/agent-loop.md` |
 | Starting an orchestrator session | `docs/architecture/orchestrator-prompt.md` |
 | Making or revisiting a hard-to-reverse decision | `docs/adr/index.md` |

@@ -57,7 +57,12 @@ validator's or the owner's agreement. The orchestrator makes that change, never 
 2. Read the diff of the task's paths (`git diff -- <paths>`; for committed work, `git show <sha>`). Check it against
    the invariants, `AGENTS.md`, `botzin-best-practices`, and "Protecting the oracle" above.
 3. Check every citation the task leans on: open the address, script line or data file and confirm it says what the
-   task claims (the `rea` MCP or `npx rea-agents`, `botzin-reverse-engineering`).
+   task claims (the `rea` MCP or `npx rea-agents`, `botzin-reverse-engineering`). Check the doc links too: new code
+   cites its spec or ADR, the spec's `## Covers` section lists it, and
+   `pnpm --filter @botzin/doc-links start check` prints PASS; quote its last line under **Citations**. A task that
+   adds or changes an invariant, spec or requirement adds the test that cites it (`refs <id>` shows a `unit test` or
+   `e2e test` row)
+   ([`architecture/doc-links.md`](../../../docs/architecture/doc-links.md)).
 4. Use the run records (below). Re-run only what no valid record answers. Run the narrowest check that settles a
    doubt.
 5. View every frame the oracle compares with the Read tool: port, original, diff or heat map. Counting meshes once
@@ -111,3 +116,12 @@ Compute each result once and share it (`AGENTS.md` "Jobs", "Speed"; usage in
   a frame only with a golden blessed on the same adapter.
 - **Re-bless** a golden only with the owner's approval, after you view the new frame next to the old one. Keep a backup
   of the old golden and say where it is.
+
+## Code, tests and docs links
+
+Links between code, tests and docs ([`docs/architecture/doc-links.md`](../../../docs/architecture/doc-links.md)): the
+`doc-links` tool checks them (`pnpm --filter @botzin/doc-links start check|refs <path or id>|matrix`). Cite in one
+short form in the comment above the item: `// spec: docs/specs/<area>/<topic>.md#<heading>` (or `INV-<DOMAIN>-NNN`,
+`ADR NNNN`, `T-NNN` for history, never a task's path); a test cites the rule it pins the same way. Every spec has a
+`## Covers` section listing the code it governs. Specs stay spec-anchored: changing covered code updates the spec in
+the same commit, or the message carries `Spec-unchanged: <why the spec still holds>` (the commit-msg hook checks).

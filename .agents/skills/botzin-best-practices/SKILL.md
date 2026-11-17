@@ -70,6 +70,19 @@ Read the section you need, not the whole page, unless you are reviewing.
   `tooling/index.md` first; a new or changed tool updates the index in the same commit.
 - Nothing under `vendor/` is edited, linted or committed.
 
+**Code and docs**
+
+- Code cites the spec, ADR or invariant it follows, in the comment right above the item it governs:
+  `// spec: docs/<path>.md#<heading>`, `INV-<DOMAIN>-NNN`, `ADR NNNN`, and `T-NNN` for where a change came from, never a
+  task's file path. Reasons go in `WHY:` or `NOTE:` comments. Broken citations fail
+  ([`architecture/doc-links.md`](../../../docs/architecture/doc-links.md#citing-docs-from-code)).
+- Changing code a spec's `## Covers` section lists changes the spec in the same commit, or the message carries
+  `Spec-unchanged: <why the spec still holds>`; the commit-msg hook enforces it
+  ([the commit gate](../../../docs/architecture/doc-links.md#the-commit-gate)).
+- A test that pins a rule cites it the same way, in its name or the comment above it (`INV-NET-003: …`,
+  `// spec: docs/<path>.md#<heading>`); `doc-links matrix` lists the rules no test cites yet
+  ([tests that check the docs](../../../docs/architecture/doc-links.md#tests-that-check-the-docs)).
+
 ## 4. Checks
 
 In Claude Code the hooks format each file on edit and run lint, typecheck and the tests of what you edited when you
