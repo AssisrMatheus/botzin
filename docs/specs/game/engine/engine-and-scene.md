@@ -1,6 +1,6 @@
 # Engine level and scene level
 
-> **Status:** Planned. Page 4 of the [engine series](index.md). Depends on [`state.md`](state.md) and
+> **Status:** Partly built (the disposer and the frame loop, T-361). Page 4 of the [engine series](index.md). Depends on [`state.md`](state.md) and
 > [`../../release/versions.md`](../../release/versions.md). Decision: [ADR 0031](../../../adr/0031-engine-and-scene-architecture.md).
 
 What exists once per page (the **engine**) and what exists once per scene (the **scene**), the context each receives,
@@ -83,6 +83,9 @@ One loop per page, on the renderer's animation loop (`renderer.setAnimationLoop`
 - **The scene renders.** Its `frame` ends with its render stack's render call. Before a scene activates, the loop
   renders nothing.
 - `start()` re-seeds the clock so the first frame after a pause reports a near-zero delta, not the whole gap.
+- The loop is built from injected `schedule` (the engine passes `renderer.setAnimationLoop`) and `now`, so tests drive
+  it without a renderer. `setActive(frame | null)` sets the one function; `stop()` unschedules; `dispose()` stops and
+  drops the frame and every metrics subscriber (`apps/game/src/engine/loop.ts`).
 - **Time is the frame clock, not the wall clock**, for everything presented. Drawn motion follows INV-PLATFORM-007.
 
 ### The simulation's tick inside a scene's frame
@@ -95,7 +98,9 @@ One loop per page, on the renderer's animation loop (`renderer.setAnimationLoop`
 - Because `start()` re-seeds the clock, a stopped loop never hands the fixed loop the whole pause as one delta.
 - In a networked match, the tick schedule and catching up after a hidden tab belong to the net session (the rollback
   session and `match/net-driver.ts` today), not to the frame loop.
-- With a manual clock (`?clock=manual`, debug builds) the loop advances only when a test steps it, as today.
+- With a manual clock (`?clock=manual`, debug builds) the loop advances only when a test steps it, as today:
+  `step(deltaS)` runs one frame with that delta, and scheduled frames still run with a zero delta so a held scene keeps
+  drawing.
 
 ### Frame metrics
 
@@ -118,7 +123,9 @@ unaffected, and notifying would rebuild pipelines while the device is already st
 
 `createDisposer()` returns `{ add(teardown), dispose() }`: teardowns run in reverse order of registration, `dispose`
 is idempotent, and adding after disposal runs the teardown at once. `add` returns a function that runs and removes one
-teardown early.
+teardown early. Every teardown runs even when one throws; `dispose` then rethrows the error, or a `DisposeError`
+(an `AggregateError`) when several threw. `size()` counts teardowns not yet run, for leak checks in tests
+(`apps/game/src/engine/disposer.ts`).
 
 - **Every resource is registered with the disposer of the scope that created it**: listeners, GPU objects, store
   subscriptions, lever bindings, asset leases, audio nodes. A resource created by a scene and registered with the
@@ -141,3 +148,8 @@ teardown early.
 
 1. Hidden tabs. Nothing in the app handles `visibilitychange` today. Whether a scene pauses its loop, its audio or its
    fixed tick when the tab is hidden (and how a networked match catches up) is decided with the net session's rules.
+
+## Covers
+
+- `apps/game/src/engine/disposer.ts` the disposer
+- `apps/game/src/engine/loop.ts` the frame loop and frame metrics

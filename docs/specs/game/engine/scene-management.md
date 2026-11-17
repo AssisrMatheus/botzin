@@ -1,6 +1,6 @@
 # Scene management
 
-> **Status:** Planned. Page 5 of the [engine series](index.md). Depends on [`state.md`](state.md),
+> **Status:** Partly built (the event bus, T-361). Page 5 of the [engine series](index.md). Depends on [`state.md`](state.md),
 > [`../../release/versions.md`](../../release/versions.md) and [`engine-and-scene.md`](engine-and-scene.md).
 
 How scenes are named, how one is loaded with its params, how a transition replaces the previous scene, how a newer
@@ -159,7 +159,11 @@ Events belong to one scene, never to the engine.
   | `scene:error`                                     | A current transition failed; carries the cause                                                                                                          |
   | `pointer:enter`, `pointer:leave`, `pointer:click` | Discrete picking results ([picking.md](picking.md))                                                                                                     |
 
-  A scene adds its own members to its own bus type; widening it to `{ type: string; detail: unknown }` is not allowed.
+  A scene adds its own members to its own bus type; widening it to `{ type: string; detail: unknown }` is not allowed:
+  `createEventBus<Event>()` resolves to `never` for a union whose `type` is plain `string`, so it fails typecheck.
+
+- **Subscription is per type**: `on(type, listener)` narrows the listener to that member and returns the unsubscribe
+  (`apps/game/src/engine/event-bus.ts`).
 
 - **Delivery uses a stable snapshot of listeners**: a listener added or removed during delivery does not change that
   delivery.
@@ -174,3 +178,7 @@ Events belong to one scene, never to the engine.
   so its ordering, supersession, error and abort rules are tested with fake scenes and no GPU.
 - Each scene's `resolve` is tested with valid input, malformed input and mismatched versions; `planAssets` with plain
   data.
+
+## Covers
+
+- `apps/game/src/engine/event-bus.ts` the typed per-scene event bus

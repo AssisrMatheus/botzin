@@ -1,7 +1,7 @@
 # Engine, scenes and assets
 
-> **Status:** Planned. Nothing on these pages is built yet; no code cites them and none of them has a `Covers`
-> section. Each page gains one, and the code gains its `// spec:` citations, in the commit that builds it
+> **Status:** Partly built. The pages whose code has landed have a `Covers` section (T-361 onwards); the others are
+> planned. Each page gains one, and the code gains its `// spec:` citations, in the commit that builds it
 > ([`architecture/doc-links.md`](../../../architecture/doc-links.md)). Decisions: [ADR 0031](../../../adr/0031-engine-and-scene-architecture.md),
 > [ADR 0032](../../../adr/0032-sim-client-and-asset-versions.md).
 

@@ -1,6 +1,6 @@
 # State: reducers for the cold path
 
-> **Status:** Planned. Page 2 of the [engine series](index.md). Decision: [ADR 0031](../../../adr/0031-engine-and-scene-architecture.md).
+> **Status:** Partly built (the store and the purity zone, T-361). Page 2 of the [engine series](index.md). Decision: [ADR 0031](../../../adr/0031-engine-and-scene-architecture.md).
 
 A general pattern for **discrete** state in the TypeScript shell: plain data, changed only by typed actions folded
 through a pure reducer, with side effects described as data and run by the impure code that owns the resources. It is
@@ -67,19 +67,23 @@ without opening the file. The names are fixed in [`file-layout.md`](file-layout.
 - In a folder shared with other code, the pure file is `<owner>.state.ts` (`scope.state.ts`), and its split parts
   `<owner>.<kind>.ts`.
 
-| File           | May import                                               | Owns                                                                        |
-| -------------- | -------------------------------------------------------- | --------------------------------------------------------------------------- |
-| `state.ts`     | types only, or all of the below in one file              | the state type and `initial*State(params)`; by default everything below too |
-| `actions.ts`   | types only                                               | the action union                                                            |
-| `effects.ts`   | types only                                               | the effect and command union                                                |
-| `reducer.ts`   | state, actions, effects                                  | the reducer                                                                 |
-| `selectors.ts` | state types, plain numeric helpers (never three.js math) | `select*` reads                                                             |
-| any other file | anything, three.js included                              | resource ownership, dispatch wiring, the effect runner                      |
+| File           | May import                                                           | Owns                                                                        |
+| -------------- | -------------------------------------------------------------------- | --------------------------------------------------------------------------- |
+| `state.ts`     | types only, or all of the below in one file                          | the state type and `initial*State(params)`; by default everything below too |
+| `actions.ts`   | types only                                                           | the action union                                                            |
+| `effects.ts`   | types only                                                           | the effect and command union                                                |
+| `reducer.ts`   | state, actions, effects                                              | the reducer                                                                 |
+| `selectors.ts` | state types; plain numeric helpers only from another pure-named file | `select*` reads                                                             |
+| any other file | anything, three.js included                                          | resource ownership, dispatch wiring, the effect runner                      |
 
 Pure files never import `three`, the engine, the asset runtime or audio, and never read `Date.now`, `performance.now`,
 `Math.random`, `setTimeout` or `setInterval`. Time reaches a pure file only as an argument. An ESLint zone keyed on
-these file names enforces it when the code lands (`no-restricted-imports`, `no-restricted-globals`,
-`no-restricted-properties` in the app's config). Every other file is the impure side: the owner's factory, its effect
+these file names enforces it (`apps/game/eslint.config.mjs`, T-361): `@typescript-eslint/no-restricted-imports` lets a
+pure file import values only from a relative path to another pure-named file and everything else only with
+`import type`; `no-restricted-globals` refuses `Date`, `performance`, `crypto`, `setTimeout`, `setInterval`,
+`requestAnimationFrame` and `queueMicrotask`; `no-restricted-properties` refuses `Math.random`, `Date.now` and
+`performance.now`. Tests (`*.test.ts`) are outside the zone. Because lint cannot tell a plain numeric helper from an
+impure module, a helper a selector needs is written in the pure file itself or in another pure-named file (T-361). Every other file is the impure side: the owner's factory, its effect
 runner, its frame code.
 
 ## State is plain data
@@ -161,7 +165,9 @@ does the asynchronous work and dispatches the named outcome.
 
 ## The store
 
-`createStore(initialState, reducer, effects)` is the whole runtime, about fifty lines:
+`createStore(initialState, reducer, effects, options)` is the whole runtime, about fifty lines (`apps/game/src/engine/store.ts`).
+`effects` is the caller-owned queue the reducer's `emit` pushes into; `options.freeze` overrides the build default
+(tests set it):
 
 - `getState()`, `dispatch(action)`, `subscribe(listener)` (returns its unsubscribe), `dispose()`.
 - `dispatch` runs the reducer and, only when the reference changed, notifies listeners from a stable snapshot (a
@@ -170,7 +176,7 @@ does the asynchronous work and dispatches the named outcome.
   Immer would give and is never applied on the frame path, where frozen objects can slow property access.
 - Notification is synchronous. A per-dispatch option may defer and coalesce it to a microtask; no call site uses it
   until a notification storm is measured.
-- After `dispose`, `dispatch` does nothing.
+- After `dispose`, `dispatch` does nothing and `subscribe` adds nothing.
 
 ## The frame path never dispatches per frame
 
@@ -211,3 +217,8 @@ one adopts it and says so in its own spec. The one hard limit is the frame path,
 | Immer, Redux Toolkit, middleware, thunks, devtools | The hand-written store is about fifty lines and the shell bus shows it is enough                   | A measured need: deeply nested cold-path state where spread updates become error-prone, or a devtools timeline for a complex flow, in a debug build |
 | Effects parked in state (`pendingEffects`)         | `emit` into a caller-owned queue does the job without a transient outbox in state                  | Effects must survive a reload (an offline queue), where persisting them is the point                                                                |
 | A memoised selector library                        | Its hit rate is near zero against a monotonic clock                                                | An expensive derived value on the action path or in the UI, read many times between changes                                                         |
+
+## Covers
+
+- `apps/game/src/engine/store.ts` the store, `deepFreeze` and the `foldActions` test helper
+- `apps/game/eslint.config.mjs` the purity zone over pure file names

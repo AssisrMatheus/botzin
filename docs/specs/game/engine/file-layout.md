@@ -1,6 +1,6 @@
 # File layout
 
-> **Status:** Planned. Page 17 of the [engine series](index.md); read it after the others, because it places every
+> **Status:** Partly built (the import zones, T-361). Page 17 of the [engine series](index.md); read it after the others, because it places every
 > piece they describe. Workspace rules: [`architecture/workspaces.md`](../../../architecture/workspaces.md). Code
 > rules: [`best-practices/typescript.md`](../../../best-practices/typescript.md).
 
@@ -113,8 +113,12 @@ only to show where they go.
   ([asset-loading.md](asset-loading.md#gpu-content-caches)).
 - A scene reaches another scene only through `scenes/params.ts` types and `context.navigate`
   ([scene-management.md](scene-management.md#navigation)).
-- Enforced when the code lands with `import-x/no-restricted-paths` zones and `import-x/no-cycle` in the app's ESLint
-  config, beside the purity zone of [`state.md`](state.md#purity-by-file-name).
+- Enforced by `import/no-restricted-paths` zones and `import/no-cycle` (over `engine/`, `render-kit/` and `scenes/`)
+  in `apps/game/eslint.config.mjs`, beside the purity zone of [`state.md`](state.md#purity-by-file-name) (T-361). The
+  plugin is `eslint-plugin-import` under its own `import` name, as the shared config loads it, not `import-x`. The
+  config reads the folders under `scenes/` from disk and adds one zone per scene, so a new scene is covered when its
+  folder appears. A glob zone (`shell/**/*.tsx`, the React modules) cannot share a zone with plain paths, so it has
+  its own. The shell's dynamic `import()` of the engine is allowed: no zone stops `shell/` from reaching `engine/`.
 
 ## Naming
 
@@ -228,3 +232,7 @@ task that cuts that piece, with its tests moving beside it; nothing moves on its
    lobby scene is specified.
 2. Whether the generic engine pieces (`store.ts`, `disposer.ts`, `event-bus.ts`, `engine/assets/`) move to a package
    once tooling or a second app wants them.
+
+## Covers
+
+- `apps/game/eslint.config.mjs` the import zones between `engine/`, `render-kit/`, `scenes/` and `shell/`
