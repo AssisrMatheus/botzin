@@ -8,6 +8,8 @@
 // stock `m_matF_set_euler`, `mMath_C.cc:203-262`, same code at `bin:0x5a6520`). Since T-152 the simulation takes the
 // `Move` in those signs (`player_physics.rs` `look`), so `route` hands it the mouse deltas as they are.
 
+import { hypot3 } from '../effects/hypot.ts';
+
 /** The camera values (the lever group `camera`, `renderer/camera-params.ts`). */
 export type CameraParams = {
   readonly botMaxDist: number;
@@ -27,11 +29,16 @@ export type CameraParams = {
   readonly orbitRotPitch: number;
 };
 
-/** The pull-in ray: the fraction of `from -> to` at the first surface (`-1` for none), and a normal component. */
+/**
+ * The pull-in ray: one call writes the fraction of `from -> to` at the first surface into `out[0]` (`-1` for none) and the
+ * hit surface's unit normal into `out[1..3]`. Cells in and out, so no double crosses a call (T-340).
+ */
 export type RayCast = {
-  readonly normal: (from: Vec3, to: Vec3, axis: number) => number;
-  readonly t: (from: Vec3, to: Vec3) => number;
+  readonly into: (from: Vec3, to: Vec3, out: Float64Array) => void;
 };
+
+/** The ray's result cells: `t`, then the normal. One camera pose runs at a time. */
+const rayCells = new Float64Array(4);
 
 /** Three numbers. */
 export type Vec3 = [number, number, number];
@@ -80,7 +87,13 @@ export const thirdPersonPose = (
   const { end, vec } = scratch;
   const { eye } = input;
 
-  forwardOf(input.yaw, input.elevation, out.forward);
+  // `forwardOf` written inline: its yaw and elevation would be double arguments per call (T-331).
+  const flat = Math.cos(input.elevation);
+
+  out.forward[0] = -Math.sin(input.yaw) * flat;
+  out.forward[1] = Math.cos(input.yaw) * flat;
+  out.forward[2] = Math.sin(input.elevation);
+
   const distance = (params.botMaxDist - params.botMinDist) * input.pos;
 
   vec[0] = -out.forward[0] * distance;
@@ -101,26 +114,27 @@ export const thirdPersonPose = (
     return out;
   }
 
-  const t = cast.t(eye, end);
+  cast.into(eye, end, rayCells);
+
+  const t = rayCells[0] ?? -1;
 
   if (t < 0) {
     return out;
   }
 
-  const length = Math.hypot(vec[0], vec[1], vec[2]);
+  // `hypot3` is `Math.hypot` without the varargs call (`effects/hypot.ts`, same algorithm, tested equal).
+  const length = hypot3(vec[0], vec[1], vec[2]);
   const dot =
-    vec[0] * cast.normal(eye, end, 0) +
-    vec[1] * cast.normal(eye, end, 1) +
-    vec[2] * cast.normal(eye, end, 2);
+    vec[0] * (rayCells[1] ?? 0) +
+    vec[1] * (rayCells[2] ?? 0) +
+    vec[2] * (rayCells[3] ?? 0);
   const adjust = length === 0 ? 0 : (-dot / length) * params.collisionAdjust;
   const fraction = Math.max(0, t - adjust);
 
-  for (let axis = 0; axis < 3; axis += 1) {
-    out.position[axis] =
-      fraction === 0
-        ? (eye[axis] ?? 0)
-        : (eye[axis] ?? 0) + (vec[axis] ?? 0) * fraction;
-  }
+  // Unrolled: an indexed read with `?? 0` is a tagged value, which boxes the double (T-331).
+  out.position[0] = fraction === 0 ? eye[0] : eye[0] + vec[0] * fraction;
+  out.position[1] = fraction === 0 ? eye[1] : eye[1] + vec[1] * fraction;
+  out.position[2] = fraction === 0 ? eye[2] : eye[2] + vec[2] * fraction;
 
   return out;
 };
@@ -141,19 +155,31 @@ export const orbitPose = (
 ) => {
   const { far } = scratch;
   const { center, distance } = input;
-  const dir = forwardOf(input.yaw, input.elevation, out.forward);
+  // `forwardOf` written inline (double arguments per call otherwise, T-331).
+  const dir = out.forward;
+  const flat = Math.cos(input.elevation);
+
+  dir[0] = -Math.sin(input.yaw) * flat;
+  dir[1] = Math.cos(input.yaw) * flat;
+  dir[2] = Math.sin(input.elevation);
 
   far[0] = center[0] - dir[0] * ORBIT_RAY_SCALE * distance;
   far[1] = center[1] - dir[1] * ORBIT_RAY_SCALE * distance;
   far[2] = center[2] - dir[2] * ORBIT_RAY_SCALE * distance;
   let reach = distance;
-  const t = distance === 0 ? -1 : cast.t(center, far);
+  rayCells[0] = -1;
+
+  if (distance !== 0) {
+    cast.into(center, far, rayCells);
+  }
+
+  const t = rayCells[0];
 
   if (t >= 0) {
     const dot =
-      dir[0] * cast.normal(center, far, 0) +
-      dir[1] * cast.normal(center, far, 1) +
-      dir[2] * cast.normal(center, far, 2);
+      dir[0] * (rayCells[1] ?? 0) +
+      dir[1] * (rayCells[2] ?? 0) +
+      dir[2] * (rayCells[3] ?? 0);
 
     if (dot > 0.01) {
       // `dot(center - point, dir)` with `point = center + (far - center) * t` and `far - center = -dir * 2.5 d`.
@@ -332,6 +358,17 @@ export const createModeReadout = () => {
   };
 };
 
+/** The look a camera mode that keeps the bot still gives the simulation. */
+const NO_LOOK = { pitch: 0, yaw: 0 } as const;
+
+/** The cells of `rig.sample(alpha)`: the eye elevation, head yaw, orbit elevation, orbit yaw and third-person fraction. */
+export const SAMPLE_EYE_ELEVATION = 0;
+export const SAMPLE_HEAD_YAW = 1;
+export const SAMPLE_ORBIT_ELEVATION = 2;
+export const SAMPLE_ORBIT_YAW = 3;
+export const SAMPLE_POS = 4;
+const SAMPLE_CELLS = 5;
+
 /** Creates the camera state: the head, the orbit angles and the third-person fraction. */
 export const createCameraRig = (params: CameraParams) => {
   // The head, in the port's signs: `headYaw` counter-clockwise from the body, `elevation` up (`Player+0x83c`, `+0x840`).
@@ -344,7 +381,12 @@ export const createCameraRig = (params: CameraParams) => {
   let idle = 0;
   let controlled: null | number = null;
   let orbiting: null | number = null;
-  let pos = 0;
+  // The third-person fraction lives in a field: a captured `let` double is a new heap number per write, and a typed-array read needs `?? 0`, which boxes it (T-331, T-340).
+  const pos = { value: 0 };
+  /** The cells {@link sample} writes, one array per rig. */
+  const sampleCells = new Float64Array(SAMPLE_CELLS);
+  /** The tick fraction {@link sample} reads, written by the caller: a field, not an argument, which would be boxed (T-340). */
+  const sampleInput = { alpha: 0 };
 
   /**
    * Applies one tick of mouse look and returns what the simulation gets (`yaw`, `pitch` in the original's `Move` signs: right and down are positive).
@@ -399,7 +441,7 @@ export const createCameraRig = (params: CameraParams) => {
           (target.start.elevation - orbit.elevation) * params.orbitFollowLerp;
       }
 
-      return { pitch: 0, yaw: 0 };
+      return NO_LOOK;
     }
 
     orbiting = null;
@@ -419,22 +461,44 @@ export const createCameraRig = (params: CameraParams) => {
       head.yaw = clamp(head.yaw - look.yaw, MAX_FREELOOK);
       head.elevation = clamp(head.elevation - look.pitch, LOOK_LIMIT);
 
-      return { pitch: 0, yaw: 0 };
+      return NO_LOOK;
     }
 
     head.yaw *= params.headDecay;
     head.elevation += (target.pitch - head.elevation) * params.headDecay;
 
-    return { pitch: look.pitch, yaw: look.yaw };
+    return look;
   };
 
   /** Moves the third-person fraction towards 1 (or 0 in first person) by `cameraSpeed` per second. */
   const advance = (seconds: number, firstPerson: boolean) => {
-    pos = firstPerson
-      ? Math.max(0, pos - params.cameraSpeed * seconds)
-      : Math.min(1, pos + params.cameraSpeed * seconds);
+    const current = pos.value;
 
-    return pos;
+    pos.value = firstPerson
+      ? Math.max(0, current - params.cameraSpeed * seconds)
+      : Math.min(1, current + params.cameraSpeed * seconds);
+
+    return pos.value;
+  };
+
+  /**
+   * The five tick-fraction readouts in one call, written into {@link RigSample} cells: the getters below return doubles,
+   * which are heap numbers when the call is not inlined into the draw loop (T-331). Same formulas, same values.
+   */
+  const sample = () => {
+    const { alpha } = sampleInput;
+
+    sampleCells[SAMPLE_EYE_ELEVATION] =
+      head.prevElevation + (head.elevation - head.prevElevation) * alpha;
+    sampleCells[SAMPLE_HEAD_YAW] =
+      head.prevYaw + (head.yaw - head.prevYaw) * alpha;
+    sampleCells[SAMPLE_ORBIT_ELEVATION] =
+      orbitPrev.elevation + (orbit.elevation - orbitPrev.elevation) * alpha;
+    sampleCells[SAMPLE_ORBIT_YAW] =
+      orbitPrev.yaw + (orbit.yaw - orbitPrev.yaw) * alpha;
+    sampleCells[SAMPLE_POS] = pos.value;
+
+    return sampleCells;
   };
 
   return {
@@ -457,8 +521,12 @@ export const createCameraRig = (params: CameraParams) => {
     orbitYaw: (alpha: number) =>
       orbitPrev.yaw + (orbit.yaw - orbitPrev.yaw) * alpha,
     /** The third-person fraction (`mCameraPos`). */
-    pos: () => pos,
-    route
+    pos: () => pos.value,
+    route,
+    sample,
+    sampleCells,
+    /** The tick fraction {@link sample} reads (`alpha`). */
+    sampleInput
   };
 };
 

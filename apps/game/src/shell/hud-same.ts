@@ -3,25 +3,30 @@
 // allocated per frame or tick). The container keeps the previous object while these return true.
 import type { MatchHud } from './game-bus.ts';
 
-import { printShown } from './hud/center-print.ts';
-import {
-  botControlled,
-  clockSeconds,
-  degrees,
-  mountedNameVisible
-} from './hud/classic-text.ts';
+import { botControlled, degrees } from './hud/classic-text.ts';
 import { playerListSame } from './hud/player-list.ts';
 
-/** Ticks between refreshes of the dev panel's tick counter (about 4 Hz, like the network panel). */
-export const PANEL_TICK_STRIDE = 8;
+/**
+ * True when both print dialogs hold the same message and show or hide alike (T-168). `printShown`'s rule
+ * (`print !== null && simMs < print.untilMs`) is written inline: a call with `simMs` is a double argument per call (T-331).
+ */
+const printsSame = (previous: MatchHud, next: MatchHud) => {
+  const before = previous.prints;
 
-/** True when both print dialogs hold the same message and show or hide alike (T-168). */
-const printsSame = (previous: MatchHud, next: MatchHud) =>
-  previous.prints === next.prints &&
-  printShown(previous.prints?.center ?? null, previous.simMs) ===
-    printShown(next.prints?.center ?? null, next.simMs) &&
-  printShown(previous.prints?.bottom ?? null, previous.simMs) ===
-    printShown(next.prints?.bottom ?? null, next.simMs);
+  if (before !== next.prints) {
+    return false;
+  }
+
+  const center = before?.center ?? null;
+  const bottom = before?.bottom ?? null;
+
+  return (
+    (center !== null && previous.simMs < center.untilMs) ===
+      (center !== null && next.simMs < center.untilMs) &&
+    (bottom !== null && previous.simMs < bottom.untilMs) ===
+      (bottom !== null && next.simMs < bottom.untilMs)
+  );
+};
 
 /** True when both crosshair inputs draw the same (T-176). */
 const crosshairSame = (previous: MatchHud, next: MatchHud) =>
@@ -29,18 +34,30 @@ const crosshairSame = (previous: MatchHud, next: MatchHud) =>
   previous.crosshair?.mode === next.crosshair?.mode &&
   previous.crosshair?.targetHealth === next.crosshair?.targetHealth;
 
+/** Whether each slot of two same-length trays draws alike; a loop, since `every` makes a closure per call (T-331). */
+const traySlotsSame = (previous: MatchHud, next: MatchHud) => {
+  for (let index = 0; index < previous.tray.length; index += 1) {
+    const before = previous.tray[index];
+    const after = next.tray[index];
+
+    if (
+      before?.item !== after?.item ||
+      before?.mounted !== after?.mounted ||
+      before?.ammo !== after?.ammo
+    ) {
+      return false;
+    }
+  }
+
+  return true;
+};
+
 /** True when both trays draw the same slots: the same number, and each one's weapon, mounted flag and ammo (T-213). */
 const trayDrawn = (previous: MatchHud, next: MatchHud) =>
   previous.tray === next.tray ||
-  (previous.tray.length === next.tray.length &&
-    previous.tray.every(
-      (slot, index) =>
-        slot.item === next.tray[index]?.item &&
-        slot.mounted === next.tray[index].mounted &&
-        slot.ammo === next.tray[index].ammo
-    ));
+  (previous.tray.length === next.tray.length && traySlotsSame(previous, next));
 
-/** True when neither match changes what the Classic HUD draws (`PureClassicHud` reads exactly these values). */
+/** True when neither match changes what the Classic HUD draws (`PureClassicHud` reads exactly these values), except the turn clock, which its own control (`ClassicClock`) follows. */
 export const classicSame = (
   previous: MatchHud | null,
   next: MatchHud | null
@@ -52,20 +69,24 @@ export const classicSame = (
   return (
     previous.teamScores[0] === next.teamScores[0] &&
     previous.teamScores[1] === next.teamScores[1] &&
-    clockSeconds(previous.clockRemainingMs) ===
-      clockSeconds(next.clockRemainingMs) &&
     botControlled(previous.phase) === botControlled(next.phase) &&
     previous.turnClient === next.turnClient &&
-    degrees(previous.pitch) === degrees(next.pitch) &&
-    degrees(previous.yaw) === degrees(next.yaw) &&
+    // The equal-radians test first: `degrees` makes a string, and the aim rarely moves (T-331).
+    (previous.pitch === next.pitch ||
+      degrees(previous.pitch) === degrees(next.pitch)) &&
+    (previous.yaw === next.yaw ||
+      degrees(previous.yaw) === degrees(next.yaw)) &&
     previous.power === next.power &&
     previous.windSpeed === next.windSpeed &&
     previous.windDirection[0] === next.windDirection[0] &&
     previous.windDirection[1] === next.windDirection[1] &&
     previous.windDirection[2] === next.windDirection[2] &&
     previous.weapon === next.weapon &&
-    mountedNameVisible(previous.simMs, previous.weaponNameUntilMs) ===
-      mountedNameVisible(next.simMs, next.weaponNameUntilMs) &&
+    // `mountedNameVisible` inline (a double argument per call otherwise, T-331).
+    (previous.weaponNameUntilMs !== undefined &&
+      previous.simMs < previous.weaponNameUntilMs) ===
+      (next.weaponNameUntilMs !== undefined &&
+        next.simMs < next.weaponNameUntilMs) &&
     previous.weaponNameUntilMs === next.weaponNameUntilMs &&
     previous.ammo === next.ammo &&
     trayDrawn(previous, next) &&
@@ -76,7 +97,33 @@ export const classicSame = (
   );
 };
 
-/** True when the dev panel would show the same text; the tick counter alone refreshes every few ticks. */
+/** Whether two same-length health lists hold the same rows; a loop, since `every` makes a closure per call (T-331). */
+const healthSame = (previous: MatchHud, next: MatchHud) => {
+  for (let index = 0; index < previous.health.length; index += 1) {
+    const before = previous.health[index];
+    const after = next.health[index];
+
+    // No `?.` on the doubles: an optional read is a tagged value, which boxes the double (T-331).
+    if (before === undefined || after === undefined) {
+      return false;
+    }
+
+    if (
+      before.botId !== after.botId ||
+      before.max !== after.max ||
+      before.remaining !== after.remaining
+    ) {
+      return false;
+    }
+  }
+
+  return true;
+};
+
+/**
+ * True when the dev panel's rendered structure would show the same text. The clock, power and tick counter are not
+ * compared: they write their own text each tick (`live-text.ts`, T-331), so a change of them renders nothing.
+ */
 export const panelSame = (previous: MatchHud | null, next: MatchHud | null) => {
   if (previous === null || next === null) {
     return previous === next;
@@ -86,21 +133,20 @@ export const panelSame = (previous: MatchHud | null, next: MatchHud | null) => {
     previous.phase === next.phase &&
     previous.turnNum === next.turnNum &&
     previous.turnClient === next.turnClient &&
-    (previous.clockRemainingMs === null
-      ? next.clockRemainingMs === null
-      : next.clockRemainingMs !== null &&
-        (previous.clockRemainingMs / 1000).toFixed(1) ===
-          (next.clockRemainingMs / 1000).toFixed(1)) &&
     previous.ammo === next.ammo &&
-    previous.power.toFixed(2) === next.power.toFixed(2) &&
     previous.lastEvent === next.lastEvent &&
     previous.health.length === next.health.length &&
-    previous.health.every(
-      (bot, index) =>
-        bot.botId === next.health[index]?.botId &&
-        bot.max === next.health[index].max &&
-        bot.remaining === next.health[index].remaining
-    ) &&
-    Math.abs(next.tick - previous.tick) < PANEL_TICK_STRIDE
+    healthSame(previous, next)
   );
 };
+
+/**
+ * True when neither the dev panel nor the Classic HUD would draw anything different: the bus state keeps the previous
+ * match then, and the per-tick values go to `LiveMatch` instead (T-331). `roundNum` is compared as well; the rest of
+ * `MatchHud` is read by one of the two functions above.
+ */
+export const matchSame = (previous: MatchHud | null, next: MatchHud) =>
+  previous !== null &&
+  previous.roundNum === next.roundNum &&
+  classicSame(previous, next) &&
+  panelSame(previous, next);

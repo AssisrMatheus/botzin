@@ -147,9 +147,11 @@ export const createFireScript = ({
       aimNext = aimDelta(shooter.curr, target);
       holdNext = aimer.hold(shooter.curr.position, target);
       here = {
-        enemy: other.curr.position,
+        // Copies: the reader's records are rewritten in place each tick (`frame-reader.ts`, T-331), and this shot is
+        // read ticks later.
+        enemy: [...other.curr.position] as Vec3,
         hold: holdNext,
-        shooter: shooter.curr.position,
+        shooter: [...shooter.curr.position] as Vec3,
         shooterId: shooter.id
       };
     }
@@ -211,11 +213,11 @@ export const createFireScript = ({
       aidShot = {
         enemy: aimPoint,
         hold: 0,
-        shooter: shooter.curr.position,
+        shooter: [...shooter.curr.position] as Vec3,
         shooterId: shooter.id
       };
       lookOut = aimDelta(shooter.curr, aimPoint);
-      turnSent = shooter.curr;
+      turnSent = { pitch: shooter.curr.pitch, yaw: shooter.curr.yaw };
       turnWait = 0;
       lastAlong = -Infinity;
       flat = 0;
@@ -271,7 +273,7 @@ export const createFireScript = ({
     if (Math.abs(aim.across) > ACROSS_TOLERANCE || raise) {
       // Move pitch is positive downwards (T-152): a raise is negative.
       lookOut = { pitch: raise ? -RAISE_STEP : 0, yaw: aim.yaw };
-      turnSent = shooter.curr;
+      turnSent = { pitch: shooter.curr.pitch, yaw: shooter.curr.yaw };
       turnWait = 0;
 
       return true;

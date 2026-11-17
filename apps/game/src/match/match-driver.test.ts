@@ -77,7 +77,8 @@ const drive = (session: SimSession, shots: number) => {
   const released = () => false;
   /** Keeps every tick's report. */
   const record = (report: TickReport) => {
-    reports.push(report);
+    // The driver reuses one report object (T-331): keep a copy of its two fields.
+    reports.push({ events: report.events, snapshot: report.snapshot });
   };
   const source = createInputSource({
     clientIds: clientIdsOf(hotSeatSetup('world_1', [1, 2])),

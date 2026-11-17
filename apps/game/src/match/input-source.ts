@@ -6,7 +6,12 @@ import type { RenderSnapshot } from '@botzin/snapshot/types';
 import type { ControlSample } from './controls.ts';
 import type { InputSource } from './match-driver.ts';
 
-import { neutralInput } from './tick-inputs.ts';
+import {
+  createInputImage,
+  INPUT_FLAG_FIRE,
+  INPUT_FLAG_JUMP,
+  INPUT_NO_SLOT
+} from './input-block.ts';
 
 /** Creates the input source for the given client ids: neutral inputs, with the trigger when the script or key says. */
 export const createInputSource = ({
@@ -41,6 +46,13 @@ export const createInputSource = ({
     readonly next: (snapshot: RenderSnapshot) => boolean;
   };
 }): InputSource => {
+  /**
+   * The inputs of the latest call, as records in the session block's layout (`input-block.ts`, ADR 0029): one image per
+   * source, rewritten in place by every call and copied into the module by the session, so a tick allocates none and no
+   * double travels through an object field (T-335). The `ClientInput` entries of the batch are views of the image.
+   */
+  const { batch, floats, words } = createInputImage(clientIds.length);
+
   /** Inputs for the next tick. */
   const inputs: InputSource = (snapshot) => {
     // The script advances on every tick even when a key is held, so its hold count is not stalled by the keyboard.
@@ -53,31 +65,60 @@ export const createInputSource = ({
       sampled === undefined ? undefined : look?.(snapshot, sampled);
     const aimed = script?.look?.(snapshot);
 
-    return clientIds.map((clientId) => ({
-      ...(sampled ?? neutralInput(clientId)),
+    for (let index = 0; index < clientIds.length; index += 1) {
+      const base = index * 8;
+
       // The mouse turns the bot whose turn it is; the other client of a hot-seat keyboard keeps its heading.
-      ...(routed === undefined
-        ? {}
-        : clientIds.length === 1 || snapshot.hud.turnClient === clientId
-          ? routed
-          : { pitch: 0, yaw: 0 }),
-      ...(aimed === undefined ||
-      !(clientIds.length === 1 || snapshot.hud.turnClient === clientId)
-        ? {}
-        : {
-            pitch: (routed?.pitch ?? 0) + aimed.pitch,
-            yaw: (routed?.yaw ?? 0) + aimed.yaw
-          }),
-      clientId,
+      const turn =
+        !(routed !== undefined || aimed !== undefined || equip !== null) ||
+        clientIds.length === 1 ||
+        snapshot.hud.turnClient === clientIds[index];
+
+      // One store per branch, never a `??` that merges `undefined` with a double: the merge is tagged and boxes.
+      if (sampled === undefined) {
+        floats[base + 3] = 0;
+        floats[base + 4] = 0;
+        floats[base + 5] = 0;
+        floats[base + 6] = 0;
+        floats[base + 7] = 0;
+      } else {
+        floats[base + 3] = sampled.axes[0];
+        floats[base + 4] = sampled.axes[1];
+        floats[base + 5] = sampled.axes[2];
+        floats[base + 6] = sampled.yaw;
+        floats[base + 7] = sampled.pitch;
+      }
+
+      if (routed !== undefined) {
+        if (turn) {
+          floats[base + 7] = routed.pitch;
+          floats[base + 6] = routed.yaw;
+        } else {
+          floats[base + 7] = 0;
+          floats[base + 6] = 0;
+        }
+      }
+
+      if (aimed !== undefined && turn) {
+        if (routed === undefined) {
+          floats[base + 7] = aimed.pitch;
+          floats[base + 6] = aimed.yaw;
+        } else {
+          floats[base + 7] = routed.pitch + aimed.pitch;
+          floats[base + 6] = routed.yaw + aimed.yaw;
+        }
+      }
+
+      words[base] = clientIds[index] ?? 0;
       // A hot-seat keyboard serves the client whose turn it is: `TabPlayers` runs for any client that sends it
       // (`game.cs:1200`), so it must not reach the others. A page that plays one client always sends its own.
-      equipSlot:
-        equip !== null &&
-        (clientIds.length === 1 || snapshot.hud.turnClient === clientId)
-          ? equip
-          : null,
-      fire
-    }));
+      words[base + 1] = equip !== null && turn ? equip : INPUT_NO_SLOT;
+      words[base + 2] =
+        (fire ? INPUT_FLAG_FIRE : 0) |
+        ((sampled?.jump ?? false) ? INPUT_FLAG_JUMP : 0);
+    }
+
+    return batch;
   };
 
   return inputs;

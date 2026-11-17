@@ -16,7 +16,6 @@ import { createLogger } from '@botzin/log/logger';
 import type { WaterVolume } from '../effects/water-volume.ts';
 import type { TickReport } from '../match/match-driver.ts';
 import type { Cue, Description } from './audio-table.ts';
-import type { Listener } from './listener.ts';
 import type { MissionSounds } from './mission-audio.ts';
 import type {
   LoopSlot,
@@ -34,12 +33,7 @@ import {
   PROFILES
 } from './audio-table.ts';
 import { createFootstepTracker } from './footsteps.ts';
-import {
-  distanceTo,
-  isBeyondMax,
-  listenerOf,
-  ORIGIN_LISTENER
-} from './listener.ts';
+import { createListener, isBeyondMaxAt, moveListener } from './listener.ts';
 import { createWaterSounds } from './water-sounds.ts';
 
 const log = createLogger().scope('audio');
@@ -105,7 +99,11 @@ export const createMatchAudio = ({
 } = {}) => {
   const buffers = new Map<string, Promise<AudioBuffer | Error>>();
   let context: AudioContext | undefined;
-  let listener: Listener = ORIGIN_LISTENER;
+  const listener = createListener();
+  /** The number of the tick being handled, the mark of the bots it saw. */
+  let tickNo = 0;
+  /** The pose last written to the context, so an unchanged value is not written again. */
+  const written = [Number.NaN, 0, 0, 0, 0, 0];
   let disposed = false;
   const created = now();
   /** The foot triggers of every bot's action thread (T-142). */
@@ -116,14 +114,20 @@ export const createMatchAudio = ({
   );
   /** The bots' running loops (`mMoveBubbleHandle`, `mWaterBreathHandle`), by `<id>:<slot>`. */
   const botLoops = new Map<string, { stopped: boolean }>();
-  /** The bots of the latest snapshot, for the loops that follow them. */
-  const seen = new Map<number, EntityView>();
+  /**
+   * The bots of the latest snapshot, for the loops that follow them: one record per bot, rewritten in place, and the same
+   * records in a list so a tick forgets the departed without a cleared `Map` (T-331).
+   */
+  const seen = new Map<number, { bot: EntityView; mark: number }>();
+  const seenList: { bot: EntityView; mark: number }[] = [];
   const missionAudio = mission ?? undefined;
   /** The 3D emitters' gain nodes, for the per-tick silencing beyond the maximum distance. */
   const loops: {
     readonly gain: GainNode;
     readonly maxDistance: number;
     readonly position: Vec3;
+    /** The gain last written (`NaN` before the first), so an unchanged value is not set again. */
+    shown: number;
     readonly volume: number;
   }[] = [];
 
@@ -132,7 +136,10 @@ export const createMatchAudio = ({
     readonly gain: GainNode;
     readonly maxDistance: number;
     readonly panner: PannerNode;
+    /** The gain and the scene position last written (`NaN` before the first), so an unchanged value is not set again. */
+    placed: [number, number, number];
     readonly position: () => undefined | Vec3;
+    shown: number;
     readonly source: AudioBufferSourceNode;
     readonly stop: TrackedLoop['stop'];
     readonly volume: number;
@@ -165,19 +172,50 @@ export const createMatchAudio = ({
     return pending;
   };
 
+  let upSet = false;
+
   /** Writes the listener's pose to the context (Web Audio's `AudioListener` params). */
   const placeListener = (audio: AudioContext) => {
     const { forward, position } = listener;
+    const param = audio.listener;
 
-    audio.listener.positionX.value = position[0];
-    audio.listener.positionY.value = position[1];
-    audio.listener.positionZ.value = position[2];
-    audio.listener.forwardX.value = forward[0];
-    audio.listener.forwardY.value = forward[1];
-    audio.listener.forwardZ.value = forward[2];
-    audio.listener.upX.value = 0;
-    audio.listener.upY.value = 1;
-    audio.listener.upZ.value = 0;
+    if (written[0] !== position[0]) {
+      written[0] = position[0];
+      param.positionX.value = written[0];
+    }
+
+    if (written[1] !== position[1]) {
+      written[1] = position[1];
+      param.positionY.value = written[1];
+    }
+
+    if (written[2] !== position[2]) {
+      written[2] = position[2];
+      param.positionZ.value = written[2];
+    }
+
+    if (written[3] !== forward[0]) {
+      written[3] = forward[0];
+      param.forwardX.value = written[3];
+    }
+
+    if (written[4] !== forward[1]) {
+      written[4] = forward[1];
+      param.forwardY.value = written[4];
+    }
+
+    if (written[5] !== forward[2]) {
+      written[5] = forward[2];
+      param.forwardZ.value = written[5];
+    }
+
+    // The up vector never changes: set once with the first pose.
+    if (!upSet) {
+      upSet = true;
+      param.upX.value = 0;
+      param.upY.value = 1;
+      param.upZ.value = 0;
+    }
   };
 
   /** Starts a decoded buffer through a description's graph, `delayMs` from now. */
@@ -215,8 +253,9 @@ export const createMatchAudio = ({
       panner.positionZ.value = z;
       panner.refDistance = description.referenceDistance;
       panner.rolloffFactor = 1;
-      gain.gain.value = isBeyondMax(
-        distanceTo(listener, position),
+      gain.gain.value = isBeyondMaxAt(
+        listener,
+        position,
         description.maxDistance
       )
         ? 0
@@ -230,6 +269,7 @@ export const createMatchAudio = ({
           gain,
           maxDistance: description.maxDistance,
           position,
+          shown: Number.NaN,
           volume
         });
       }
@@ -252,6 +292,13 @@ export const createMatchAudio = ({
     delayMs: number,
     position: undefined | Vec3
   ) => {
+    // The sound starts when its buffer is decoded, ticks later, and a bot's `position` is a record the frame reader
+    // rewrites in place (T-331): keep the place the cue was triggered at. One array per cue, which is a game event.
+    const at: undefined | Vec3 =
+      position === undefined
+        ? undefined
+        : [position[0], position[1], position[2]];
+
     void load(PROFILES[profile].file, audio).then((buffer) => {
       if (disposed) {
         return;
@@ -268,7 +315,7 @@ export const createMatchAudio = ({
         buffer,
         DESCRIPTIONS[PROFILES[profile].description],
         delayMs,
-        position
+        at
       );
     });
   };
@@ -352,7 +399,9 @@ export const createMatchAudio = ({
         gain,
         maxDistance: description.maxDistance,
         panner,
+        placed: [Number.NaN, Number.NaN, Number.NaN],
         position: loop.position,
+        shown: Number.NaN,
         source,
         stop: loop.stop,
         volume
@@ -432,7 +481,7 @@ export const createMatchAudio = ({
       trackLoop({
         delayMs: 0,
         /** The bot's place in the latest snapshot (`alxSourceMatrixF` every frame). */
-        position: () => seen.get(botId)?.curr.position,
+        position: () => seen.get(botId)?.bot.curr.position,
         profile,
         stop
       });
@@ -451,26 +500,44 @@ export const createMatchAudio = ({
 
   /** Moves the listener to the snapshot's camera entity, then starts the cues of the tick's fresh events. */
   const handleTick = ({ events, snapshot }: TickReport) => {
-    listener = listenerOf(snapshot, listener);
+    moveListener(snapshot, listener);
 
     // The footstep and water bookkeeping runs every tick, heard or not, as the engine's does (it needs the history).
     // The footsteps come first: the thread advances before the tick's script events run (`updateActionThread`).
-    const bots = snapshot.entities.filter((entity) => entity.kind === 'bot');
-    const ids = new Set(bots.map((bot) => bot.id));
+    const { entities } = snapshot;
 
-    seen.clear();
+    for (let at = 0, count = entities.length; at < count; at += 1) {
+      const bot = entities[at];
 
-    for (const bot of bots) {
-      seen.set(bot.id, bot);
-      waterSounds.step(
-        bot,
-        footsteps.step(bot.id, bot.bodySequence, bot.bodyPosition),
-        sink
-      );
+      if (bot?.kind !== 'bot') {
+        continue;
+      }
+
+      let record = seen.get(bot.id);
+
+      if (record === undefined) {
+        record = { bot, mark: tickNo };
+        seen.set(bot.id, record);
+        seenList.push(record);
+      }
+
+      record.bot = bot;
+      record.mark = tickNo;
+      waterSounds.step(bot, footsteps.step(bot), sink);
     }
 
-    footsteps.keepOnly(ids);
-    waterSounds.keepOnly(ids, sink);
+    for (let at = seenList.length - 1; at >= 0; at -= 1) {
+      const record = seenList[at];
+
+      if (record !== undefined && record.mark !== tickNo) {
+        seen.delete(record.bot.id);
+        seenList.splice(at, 1);
+      }
+    }
+
+    footsteps.endTick();
+    waterSounds.endTick(sink);
+    tickNo += 1;
 
     if (context === undefined) {
       return;
@@ -478,10 +545,23 @@ export const createMatchAudio = ({
 
     placeListener(context);
 
-    for (const { gain, maxDistance, position, volume } of loops) {
-      gain.gain.value = isBeyondMax(distanceTo(listener, position), maxDistance)
+    // eslint-disable-next-line @typescript-eslint/prefer-for-of -- a `for of` makes an iterator per tick (T-331)
+    for (let index = 0; index < loops.length; index += 1) {
+      const entry = loops[index];
+
+      if (entry === undefined) {
+        continue;
+      }
+
+      const { gain, maxDistance, position, volume } = entry;
+      const target = isBeyondMaxAt(listener, position, maxDistance)
         ? 0
         : volume;
+
+      if (entry.shown !== target) {
+        entry.shown = target;
+        gain.gain.value = target;
+      }
     }
 
     // A stopped loop leaves the graph (`alxStop`).
@@ -497,25 +577,58 @@ export const createMatchAudio = ({
       }
     }
 
-    for (const { gain, maxDistance, panner, position, volume } of tracked) {
-      const place = position();
+    // eslint-disable-next-line @typescript-eslint/prefer-for-of -- a `for of` makes an iterator per tick (T-331)
+    for (let index = 0; index < tracked.length; index += 1) {
+      const entry = tracked[index];
 
-      if (place === undefined) {
-        gain.gain.value = 0;
+      if (entry === undefined) {
         continue;
       }
 
-      const [x, y, z] = toScene(place);
+      const { gain, maxDistance, panner, placed, position, volume } = entry;
+      const place = position();
 
-      panner.positionX.value = x;
-      panner.positionY.value = y;
-      panner.positionZ.value = z;
-      gain.gain.value = isBeyondMax(distanceTo(listener, place), maxDistance)
-        ? 0
-        : volume;
+      if (place === undefined) {
+        if (entry.shown !== 0) {
+          entry.shown = 0;
+          gain.gain.value = 0;
+        }
+
+        continue;
+      }
+
+      // `toScene`: Torque `(x, y, z)` is scene `(x, z, -y)`.
+      if (placed[0] !== place[0]) {
+        placed[0] = place[0];
+        panner.positionX.value = place[0];
+      }
+
+      if (placed[1] !== place[2]) {
+        placed[1] = place[2];
+        panner.positionY.value = place[2];
+      }
+
+      if (placed[2] !== -place[1]) {
+        placed[2] = -place[1];
+        panner.positionZ.value = -place[1];
+      }
+
+      const target = isBeyondMaxAt(listener, place, maxDistance) ? 0 : volume;
+
+      if (entry.shown !== target) {
+        entry.shown = target;
+        gain.gain.value = target;
+      }
     }
 
-    for (const { event } of events) {
+    // eslint-disable-next-line @typescript-eslint/prefer-for-of -- a `for of` makes an iterator per tick (T-331)
+    for (let at = 0; at < events.length; at += 1) {
+      const event = events[at]?.event;
+
+      if (event === undefined) {
+        continue;
+      }
+
       for (const cue of cuesFor(event)) {
         const bot =
           cue.anchor === 'bot' && 'botId' in event

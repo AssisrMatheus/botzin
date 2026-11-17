@@ -5,6 +5,7 @@ import type { TrayView, TurnPhase } from '@botzin/snapshot/types';
 
 import type { Prints } from './hud/center-print.ts';
 
+import { matchSame } from './hud-same.ts';
 import { hudScale, stepUserScale } from './hud-scale.ts';
 
 /** Every way the state changes. */
@@ -58,6 +59,20 @@ export type GameState = {
 /** Renderer lifecycle as the DOM shows it. */
 export type GameStatus =
   'booting' | 'error' | 'loading' | 'ready' | 'unsupported';
+
+/**
+ * The match values that change on every simulation tick: the turn clock, the charge, the tick and the sim time. They
+ * are not bus state (a state replaced per tick would render the HUD per tick): the match feed writes them in place,
+ * and the text that shows them subscribes with `subscribeLive` and writes its own DOM (T-331).
+ */
+export type LiveMatch = {
+  clockMs: number;
+  clockRunning: boolean;
+  inMatch: boolean;
+  power: number;
+  simMs: number;
+  tick: number;
+};
 
 /**
  * What the match HUD shows, from the latest simulated tick: the turn phase and clock, each bot's health and the
@@ -200,9 +215,11 @@ export const reduce = (state: GameState, action: GameAction): GameState => {
         settings: { ...state.settings, paused: !state.settings.paused }
       };
     case 'match/update':
-      return sameMatch(state.match, action.match)
+      // The values that change every tick (`LiveMatch`) are not state; the match is replaced only when a value the HUD
+      // draws changed (`hud-same.ts matchSame`). `action.match` may be one object its sender reuses, so it is copied.
+      return matchSame(state.match, action.match)
         ? state
-        : { ...state, match: action.match };
+        : { ...state, match: { ...action.match } };
     case 'net/update':
       return sameNet(state.net, action.net)
         ? state
@@ -225,27 +242,6 @@ export const reduce = (state: GameState, action: GameAction): GameState => {
   }
 };
 
-/** Compares two match HUDs field by field, so a tick that changed nothing the HUD shows is not a change. */
-const sameMatch = (a: MatchHud | null, b: MatchHud) =>
-  a !== null &&
-  a.ammo === b.ammo &&
-  a.clockRemainingMs === b.clockRemainingMs &&
-  a.lastEvent === b.lastEvent &&
-  a.phase === b.phase &&
-  a.power === b.power &&
-  a.roundNum === b.roundNum &&
-  a.simMs === b.simMs &&
-  a.tick === b.tick &&
-  a.turnClient === b.turnClient &&
-  a.turnNum === b.turnNum &&
-  a.health.length === b.health.length &&
-  a.health.every(
-    (row, index) =>
-      row.botId === b.health[index]?.botId &&
-      row.max === b.health[index].max &&
-      row.remaining === b.health[index].remaining
-  );
-
 /** Compares two viewports field by field, so a repeated measurement is not a change. */
 const sameViewport = (a: Viewport, b: Viewport) =>
   a.cssHeight === b.cssHeight &&
@@ -260,11 +256,42 @@ const sameViewport = (a: Viewport, b: Viewport) =>
  */
 export const createGameBus = (initial: GameState = INITIAL_STATE) => {
   let state = initial;
+  const live: LiveMatch = {
+    clockMs: 0,
+    clockRunning: false,
+    inMatch: false,
+    power: 0,
+    simMs: 0,
+    tick: 0
+  };
+  const liveListeners = new Set<() => void>();
+  let liveOrder: (() => void)[] | undefined;
   const stateListeners = new Set<() => void>();
   const eventListeners = new Set<(event: GameEvent) => void>();
+  // Delivery runs over a copy, so a listener that unsubscribes mid-delivery is still reached once; the copy is made when
+  // the set changes, not per delivery (T-331).
+  let stateOrder: (() => void)[] | undefined;
+  let eventOrder: ((event: GameEvent) => void)[] | undefined;
 
   /** Applies an action and tells state subscribers when it changed something. */
   const dispatch = (action: GameAction) => {
+    if (action.type === 'match/update') {
+      const { match } = action;
+
+      live.inMatch = true;
+      live.clockRunning = match.clockRemainingMs !== null;
+      live.clockMs = match.clockRemainingMs ?? 0;
+      live.power = match.power;
+      live.simMs = match.simMs;
+      live.tick = match.tick;
+      liveOrder ??= [...liveListeners];
+
+      // eslint-disable-next-line @typescript-eslint/prefer-for-of -- a `for of` makes an iterator per tick (T-331)
+      for (let index = 0; index < liveOrder.length; index += 1) {
+        liveOrder[index]?.();
+      }
+    }
+
     const next = reduce(state, action);
 
     if (next === state) {
@@ -273,14 +300,18 @@ export const createGameBus = (initial: GameState = INITIAL_STATE) => {
 
     state = next;
 
-    for (const listener of [...stateListeners]) {
+    stateOrder ??= [...stateListeners];
+
+    for (const listener of stateOrder) {
       listener();
     }
   };
 
   /** Delivers a one-shot event to every listener, in subscription order. */
   const emit = (event: GameEvent) => {
-    for (const listener of [...eventListeners]) {
+    eventOrder ??= [...eventListeners];
+
+    for (const listener of eventOrder) {
       listener(event);
     }
   };
@@ -291,22 +322,37 @@ export const createGameBus = (initial: GameState = INITIAL_STATE) => {
   /** Subscribes to events; returns the unsubscribe function. */
   const onEvent = (listener: (event: GameEvent) => void) => {
     eventListeners.add(listener);
+    eventOrder = undefined;
 
     return () => {
       eventListeners.delete(listener);
+      eventOrder = undefined;
+    };
+  };
+
+  /** Subscribes to the per-tick live values; returns the unsubscribe function. */
+  const subscribeLive = (listener: () => void) => {
+    liveListeners.add(listener);
+    liveOrder = undefined;
+
+    return () => {
+      liveListeners.delete(listener);
+      liveOrder = undefined;
     };
   };
 
   /** Subscribes to state changes; the shape `useSyncExternalStore` expects. */
   const subscribe = (listener: () => void) => {
     stateListeners.add(listener);
+    stateOrder = undefined;
 
     return () => {
       stateListeners.delete(listener);
+      stateOrder = undefined;
     };
   };
 
-  return { dispatch, emit, getState, onEvent, subscribe };
+  return { dispatch, emit, getState, live, onEvent, subscribe, subscribeLive };
 };
 
 /** The bus type, shared by the HUD, the viewport tracker and the renderer. */

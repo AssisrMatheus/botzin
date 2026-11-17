@@ -2,6 +2,7 @@
 // class, stock Torque has none) puts each marker and how it turns the compass. Every formula is read from that function's
 // disassembly; the evidence is in `docs/research/play-gui.md` "The radar (T-160)". Pure, allocation-free after creation,
 // the float32 stores of the original kept with `Math.fround` where it stores a float.
+import { createSqrtSlots, sqrtSlot } from '../../renderer/sqrt-slot.ts';
 import { classicBox, type Rect, relativeRect } from './classic-layout.ts';
 
 /** The radar control (`script:base/client/ui/playGui.gui:357-370` `GuiRadarCtrl(Radar)`, `position "661 52"`, `extent "128 128"`). */
@@ -42,24 +43,69 @@ export const createMarkerOffset = (): MarkerOffset => ({ x: 0, y: 0 });
  * only show at an exact zero.
  */
 export const radarAngle = (x: number, y: number) => {
+  angleScratch[3] = x;
+  angleScratch[4] = y;
+  radarAngleFrame(angleScratch);
+
+  return angleScratch[5] ?? 0;
+};
+
+/**
+ * The numbers of one marker placement, as a typed array so they cross calls without being boxed: a double passed to or
+ * returned from a function that is not inlined is boxed in a new HeapNumber, which the per-frame radar cannot afford.
+ * Slots: 0 heading, 1 range, 2 radius (inputs the caller fills); 3 and 4 the plane vector `(dx, dy)` or the angle
+ * function's `(x, y)`; 5 the angle result; 6 and 7 the marker offset `(x, y)` the placement writes. The offset lives in the
+ * frame, not in a `{ x, y }` object: in the running match a double stored into a plain object's field was boxed per
+ * store (`work/t-327/exp/out/P3.json` `literalProbe`), a `Float64Array` store never is.
+ */
+export type RadarFrame = Float64Array;
+
+/** Creates a frame to reuse. */
+export const createRadarFrame = (): RadarFrame => new Float64Array(8);
+
+/** The float32 the original stores each intermediate in (`Math.fround` without the call). */
+const single = new Float32Array(1);
+
+/** The slots of the placement's square root (`sqrt-slot.ts`). */
+const rootSlots = createSqrtSlots();
+
+/** The scratch {@link radarAngle} and the number-argument wrappers use. */
+const angleScratch = createRadarFrame();
+
+/** {@link radarAngle} of `(frame[3], frame[4])`, written to `frame[5]`. */
+export const radarAngleFrame = (frame: RadarFrame) => {
+  const x = frame[3] ?? 0;
+  const y = frame[4] ?? 0;
+
   if (x === 0) {
-    return y > 0 ? 0 : y < 0 ? 180 : -1;
+    frame[5] = y > 0 ? 0 : y < 0 ? 180 : -1;
+
+    return;
   }
 
   if (y === 0) {
-    return x > 0 ? 90 : 270;
+    frame[5] = x > 0 ? 90 : 270;
+
+    return;
   }
 
-  const quotient = Math.fround(x / -y);
-  const degrees = Math.fround(
-    Math.fround(Math.atan(quotient)) * DEGREES_PER_RADIAN
-  );
+  // `Math.fround(v)` is `single[0] = v; single[0]`: the builtin is a call that boxes its argument and result in the
+  // baseline tiers, a Float32Array store is not.
+  single[0] = x / -y;
+  single[0] = Math.atan(single[0]);
+  single[0] = single[0] * DEGREES_PER_RADIAN;
+
+  const degrees = single[0];
 
   if (y > 0) {
-    return Math.fround(degrees + 180);
+    single[0] = degrees + 180;
+    frame[5] = single[0];
+  } else if (x <= 0) {
+    single[0] = degrees + 360;
+    frame[5] = single[0];
+  } else {
+    frame[5] = degrees;
   }
-
-  return x <= 0 ? Math.fround(degrees + 360) : degrees;
 };
 
 /**
@@ -69,6 +115,12 @@ export const radarAngle = (x: number, y: number) => {
  */
 export const radarHeading = (rightY: number, forwardY: number) =>
   radarAngle(-rightY, -forwardY);
+
+/** {@link radarHeading} of the camera's row 1 `(rightY, forwardY)` given as `(frame[3], frame[4]) = (-rightY, -forwardY)`, into `frame[0]`. */
+export const radarHeadingFrame = (frame: RadarFrame) => {
+  radarAngleFrame(frame);
+  frame[0] = frame[5] ?? 0;
+};
 
 /** The compass's and the markers' radius: `0.9 * (width / 2)` (`bin:0x5606dd-0x5606ff`, doubles `0.5` and `0.9`). */
 export const radarRadius = (width: number, scale: number) =>
@@ -92,24 +144,52 @@ export const radarCentre = (
  * `(-r sin a, -r cos a)`. For a continuous bearing this is `(r sin(b - h), -r cos(b - h))`: the point's bearing relative
  * to the camera's, with the camera's forward up.
  */
-const place = (
-  out: MarkerOffset,
-  heading: number,
-  dx: number,
-  dy: number,
-  range: number,
-  radius: number
-) => {
-  const angle = radarAngle(dx, -dy);
-  const length = Math.fround(Math.sqrt(Math.fround(dx * dx + dy * dy)));
-  const reach = Math.fround(Math.fround(length * radius) / range);
-  const turn = Math.fround(Math.fround(360 - angle) + heading);
-  const radians = Math.fround((turn / 180) * Math.PI);
+const placeFrame = (frame: RadarFrame) => {
+  const heading = frame[0] ?? 0;
+  const range = frame[1] ?? 0;
+  const radius = frame[2] ?? 0;
+  const dx = frame[3] ?? 0;
+  const dy = frame[4] ?? 0;
 
-  out.x = -Math.fround(Math.fround(Math.sin(radians)) * reach);
-  out.y = -Math.fround(Math.fround(Math.cos(radians)) * reach);
+  frame[4] = -dy;
+  radarAngleFrame(frame);
 
-  return out;
+  const angle = frame[5] ?? 0;
+
+  // Each `Math.fround` of the original's float stores as a `single` store (see `radarAngleFrame`).
+  single[0] = dx * dx + dy * dy;
+  rootSlots[0] = single[0];
+  sqrtSlot(rootSlots);
+  single[0] = rootSlots[1] ?? 0;
+
+  const length = single[0];
+
+  single[0] = length * radius;
+  single[0] = single[0] / range;
+
+  const reach = single[0];
+
+  single[0] = 360 - angle;
+  single[0] = single[0] + heading;
+
+  const turn = single[0];
+
+  single[0] = (turn / 180) * Math.PI;
+
+  const radians = single[0];
+
+  single[0] = Math.sin(radians);
+  single[0] = single[0] * reach;
+  frame[6] = -single[0];
+  single[0] = Math.cos(radians);
+  single[0] = single[0] * reach;
+  frame[7] = -single[0];
+};
+
+/** Copies the offset {@link placeFrame} left in `frame[6..7]` into `out`. */
+const offsetOf = (out: MarkerOffset, frame: RadarFrame) => {
+  out.x = frame[6] ?? 0;
+  out.y = frame[7] ?? 0;
 };
 
 /**
@@ -125,15 +205,45 @@ export const botMarker = (
   range: number,
   radius: number
 ) => {
-  const dx = Math.fround(bot[0] - camera[0]);
-  const dy = Math.fround(bot[1] - camera[1]);
-  const lengthSquared = Math.fround(dx * dx + dy * dy);
+  angleScratch[0] = heading;
+  angleScratch[1] = range;
+  angleScratch[2] = radius;
+
+  if (!botMarkerFrame(angleScratch, camera, bot)) {
+    return false;
+  }
+
+  offsetOf(out, angleScratch);
+
+  return true;
+};
+
+/** {@link botMarker} with the heading, range and radius in `frame[0..2]`; the offset lands in `frame[6..7]`. */
+export const botMarkerFrame = (
+  frame: RadarFrame,
+  camera: readonly [number, number],
+  bot: readonly [number, number]
+) => {
+  const range = frame[1] ?? 0;
+  single[0] = bot[0] - camera[0];
+
+  const dx = single[0];
+
+  single[0] = bot[1] - camera[1];
+
+  const dy = single[0];
+
+  single[0] = dx * dx + dy * dy;
+
+  const lengthSquared = single[0];
 
   if (lengthSquared === 0 || range * range < lengthSquared) {
     return false;
   }
 
-  place(out, heading, dx, dy, range, radius);
+  frame[3] = dx;
+  frame[4] = dy;
+  placeFrame(frame);
 
   return true;
 };
@@ -151,15 +261,45 @@ export const targetMarker = (
   range: number,
   radius: number
 ) => {
-  const dx = Math.fround(target[0] - camera[0]);
-  const dy = Math.fround(target[1] - camera[1]);
-  const lengthSquared = Math.fround(dx * dx + dy * dy);
+  angleScratch[0] = heading;
+  angleScratch[1] = range;
+  angleScratch[2] = radius;
+
+  if (!targetMarkerFrame(angleScratch, camera, target)) {
+    return false;
+  }
+
+  offsetOf(out, angleScratch);
+
+  return true;
+};
+
+/** {@link targetMarker} with the heading, range and radius in `frame[0..2]`; the offset lands in `frame[6..7]`. */
+export const targetMarkerFrame = (
+  frame: RadarFrame,
+  camera: readonly [number, number],
+  target: readonly [number, number]
+) => {
+  const range = frame[1] ?? 0;
+  single[0] = target[0] - camera[0];
+
+  const dx = single[0];
+
+  single[0] = target[1] - camera[1];
+
+  const dy = single[0];
+
+  single[0] = dx * dx + dy * dy;
+
+  const lengthSquared = single[0];
 
   if (range * range <= lengthSquared) {
     return false;
   }
 
-  place(out, heading, dx, dy, range, radius);
+  frame[3] = dx;
+  frame[4] = dy;
+  placeFrame(frame);
 
   return true;
 };

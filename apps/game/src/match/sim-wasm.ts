@@ -2,6 +2,14 @@
 // the content, the terrain and the match setup as bytes, and then only moves bytes: inputs in, snapshot bytes out.
 // No rule lives here (INV-STRUCTURE-005). No wasm-bindgen glue is involved.
 
+import type { InputBatch } from './input-block.ts';
+
+import {
+  INPUT_LAYOUT_VERSION,
+  INPUT_RECORD_BYTES,
+  writeInputs
+} from './input-block.ts';
+
 /** One confirmed tick's state hash, as 16 lower-case hex digits. */
 export type ConfirmedHash = { readonly hash: string; readonly tick: number };
 
@@ -40,6 +48,12 @@ const LIGHTNING_SMALL_FLOATS = 8;
 
 /** The step code that means "cannot advance yet", which is not a failure. */
 const STALLED = 10;
+
+/** The step code for inputs the module does not accept (`INPUTS` in `ffi.rs`). */
+const INPUTS_REFUSED = 6;
+
+/** No inputs: the neutral tick. Shared, so a neutral step allocates no array. */
+const NO_INPUTS: InputBatch = [];
 
 /** What the lobby hands the module: documents it parses itself. */
 export type SimDocuments = {
@@ -137,6 +151,29 @@ export const loadSimWasm = async (bytes: BufferSource) => {
     return result;
   };
 
+  /**
+   * Resolves an export once, for a call made every tick or frame. Calling the returned function directly builds no
+   * rest-argument array per call (`must(name, ...args)` does, and boxes each double argument into it): T-335.
+   */
+  const bind = (name: string) => {
+    const exported = exports[name];
+
+    if (!isWasmFunction(exported)) {
+      throw new SimExportError(name);
+    }
+
+    return exported;
+  };
+
+  /** A result of a bound export that must be a number. */
+  const number = (name: string, result: unknown) => {
+    if (typeof result !== 'number') {
+      throw new SimExportError(name);
+    }
+
+    return result;
+  };
+
   /** Copies bytes into a fresh module buffer; the caller frees it with `botzin_sim_dealloc`. */
   const put = (data: Uint8Array) => {
     const pointer = must('botzin_sim_alloc', data.length);
@@ -193,12 +230,86 @@ export const loadSimWasm = async (bytes: BufferSource) => {
     }
   };
 
+  /** A view of linear memory for writing input records, kept until memory grows (the `frameView` pattern). */
+  let inputView: DataView | undefined;
+
+  /** A byte view of linear memory for copying a source's record image, kept until memory grows. */
+  let inputBytes: Uint8Array | undefined;
+
+  /**
+   * Where a session's input block is (ADR 0029): checks the module's layout version, then reads the block's address and
+   * capacity once (the address stays the same for the session's life). Returns the failure instead when the layout
+   * differs or an export is missing.
+   */
+  const inputBlock = (handle: number, stepName: string) => {
+    try {
+      if (must('botzin_sim_inputs_layout') !== INPUT_LAYOUT_VERSION) {
+        return new SimExportError('botzin_sim_inputs_layout');
+      }
+
+      return {
+        base: must('botzin_sim_inputs_ptr', handle),
+        capacity: must('botzin_sim_inputs_capacity', handle),
+        stepInputs: bind(stepName)
+      };
+    } catch (error) {
+      return error instanceof Error ? error : new Error(String(error));
+    }
+  };
+
+  /**
+   * Writes one tick's inputs into the block and returns how many records it holds, or the refusal when they do not fit.
+   * It allocates nothing: the view is rebuilt only after memory grows.
+   */
+  const stage = (
+    block: { readonly base: number; readonly capacity: number },
+    inputs: InputBatch
+  ) => {
+    const { image } = inputs;
+
+    if (image !== undefined) {
+      // The source already wrote the records: one byte copy, no view and no double read per tick.
+      const records = image.length / INPUT_RECORD_BYTES;
+
+      if (records > block.capacity) {
+        return new SimStepError('step', INPUTS_REFUSED);
+      }
+
+      if (inputBytes?.buffer !== memory.buffer) {
+        inputBytes = new Uint8Array(memory.buffer);
+      }
+
+      inputBytes.set(image, block.base);
+
+      return records;
+    }
+
+    if (inputs.length > block.capacity) {
+      return new SimStepError('step', INPUTS_REFUSED);
+    }
+
+    if (inputView?.buffer !== memory.buffer) {
+      inputView = new DataView(memory.buffer);
+    }
+
+    return writeInputs(inputView, block.base, inputs);
+  };
+
   /** What both kinds of session offer: the tick, the snapshot and the release. */
   const common = (handle: number) => {
     const tickMs = must('botzin_sim_tick_ms', handle);
 
+    const tickExport = bind('botzin_sim_tick');
+    const frameExport = bind('botzin_sim_frame');
+    const framePtrExport = bind('botzin_sim_frame_ptr');
+    const frameLenExport = bind('botzin_sim_frame_len');
+    const castIntoExport = bind('botzin_sim_cast_ray_into');
+    // The ray block: 6 floats of segment the shell writes, then `t` and the normal (`botzin_sim_cast_block_ptr`).
+    const castBlock = must('botzin_sim_cast_block_ptr', handle);
+    let castView: Float32Array | undefined;
+
     /** The latest simulated tick. */
-    const tick = () => must('botzin_sim_tick', handle);
+    const tick = () => number('botzin_sim_tick', tickExport(handle));
 
     /**
      * Writes the snapshot of the latest tick with the tick fraction `alpha` and returns a copy of its bytes (a
@@ -225,15 +336,33 @@ export const loadSimWasm = async (bytes: BufferSource) => {
     const frame = <T>(
       alpha: number,
       read: (memory: ArrayBufferLike, pointer: number, length: number) => T
-    ): SimStepError | T => {
-      const reason = must('botzin_sim_frame', handle, alpha);
+    ): SimStepError | T =>
+      readFrame(number('botzin_sim_frame', frameExport(handle, alpha)), read);
 
+    /**
+     * {@link frame} with the tick fraction in `block.alpha` instead of an argument, so the double is not boxed for the call
+     * (T-340). The same export and the same `f32` rounding.
+     */
+    const frameAt = <T>(
+      block: { readonly alpha: number },
+      read: (memory: ArrayBufferLike, pointer: number, length: number) => T
+    ): SimStepError | T =>
+      readFrame(
+        number('botzin_sim_frame', frameExport(handle, block.alpha)),
+        read
+      );
+
+    /** What both frame calls do after the export ran: the failure, or the frame read in place. */
+    const readFrame = <T>(
+      reason: number,
+      read: (memory: ArrayBufferLike, pointer: number, length: number) => T
+    ): SimStepError | T => {
       if (reason !== 0) {
         return new SimStepError('snapshot', reason);
       }
 
-      const pointer = must('botzin_sim_frame_ptr', handle);
-      const length = must('botzin_sim_frame_len', handle);
+      const pointer = number('botzin_sim_frame_ptr', framePtrExport(handle));
+      const length = number('botzin_sim_frame_len', frameLenExport(handle));
 
       if (frameView?.buffer !== memory.buffer) {
         frameView = new Uint8Array(memory.buffer);
@@ -266,6 +395,34 @@ export const loadSimWasm = async (bytes: BufferSource) => {
       y1: number,
       z1: number
     ) => must('botzin_sim_cast_ray', handle, x0, y0, z0, x1, y1, z1);
+
+    /**
+     * The camera's and the debris' ray in one call with no double crossing it (`botzin_sim_cast_ray_into`, T-340): the segment
+     * goes through the module's ray block (a `Float32Array` store is the same rounding to `f32` as the by-value export's
+     * parameters), and the result comes back into `out`: `out[0]` the fraction (`-1` for a miss), `out[1..3]` the unit normal
+     * (zeros for a miss). It allocates nothing and changes nothing.
+     */
+    const castRayInto = (
+      from: readonly [number, number, number],
+      to: readonly [number, number, number],
+      out: Float64Array
+    ) => {
+      if (castView?.buffer !== memory.buffer) {
+        castView = new Float32Array(memory.buffer, castBlock, 10);
+      }
+
+      castView[0] = from[0];
+      castView[1] = from[1];
+      castView[2] = from[2];
+      castView[3] = to[0];
+      castView[4] = to[1];
+      castView[5] = to[2];
+      castIntoExport(handle, 0);
+      out[0] = castView[6] ?? -1;
+      out[1] = castView[7] ?? 0;
+      out[2] = castView[8] ?? 0;
+      out[3] = castView[9] ?? 0;
+    };
 
     /** One component of the unit normal at the surface `castRay` hits for the same segment (`axis` 0, 1, 2). */
     const castRayNormal = (
@@ -434,10 +591,12 @@ export const loadSimWasm = async (bytes: BufferSource) => {
 
     return {
       castRay,
+      castRayInto,
       castRayNormal,
       castTerrainRay,
       castTerrainRayNormal,
       frame,
+      frameAt,
       frameBytes,
       free,
       lightningTarget,
@@ -458,11 +617,46 @@ export const loadSimWasm = async (bytes: BufferSource) => {
       return handle;
     }
 
+    const block = inputBlock(handle, 'botzin_sim_step_inputs');
+
+    if (block instanceof Error) {
+      invoke('botzin_sim_free', handle);
+
+      return block;
+    }
+
+    const { stepInputs } = block;
+    const latestTick = bind('botzin_sim_tick');
+
     /**
-     * Advances one tick. `inputs` is one MessagePack `TickInputs` for `tick() + 1`; without it the module steps with
-     * neutral inputs.
+     * Advances one tick with `inputs` written into the module's input block (ADR 0029): nothing is encoded or allocated.
+     * `tick` is the tick being run (`tick() + 1`, the default); without inputs the module steps with neutral inputs.
+     * Returns undefined, or the failure.
      */
-    const step = (inputs?: Uint8Array) => {
+    const step = (tick?: number, inputs: InputBatch = NO_INPUTS) => {
+      const count = stage(block, inputs);
+
+      if (count instanceof Error) {
+        return count;
+      }
+
+      const reason = number(
+        'botzin_sim_step_inputs',
+        stepInputs(
+          handle,
+          tick ?? number('botzin_sim_tick', latestTick(handle)) + 1,
+          count
+        )
+      );
+
+      return reason === 0 ? undefined : new SimStepError('step', reason);
+    };
+
+    /**
+     * Advances one tick from one MessagePack `TickInputs` for `tick() + 1` (`botzin_sim_step`, the validator's and the
+     * tools' path); without it the module steps with neutral inputs. Kept for the parity tests; no match path uses it.
+     */
+    const stepEncoded = (inputs?: Uint8Array) => {
       const buffer = inputs === undefined ? undefined : put(inputs);
 
       try {
@@ -502,7 +696,7 @@ export const loadSimWasm = async (bytes: BufferSource) => {
       }
     };
 
-    return { ...common(handle), debug, step };
+    return { ...common(handle), debug, step, stepEncoded };
   };
 
   /** Reads `count` `u32` words the module wrote (`botzin_net_stats` or `botzin_net_hashes`), as a copy. */
@@ -525,6 +719,16 @@ export const loadSimWasm = async (bytes: BufferSource) => {
       return handle;
     }
 
+    const block = inputBlock(handle, 'botzin_net_step_inputs');
+
+    if (block instanceof Error) {
+      invoke('botzin_sim_free', handle);
+
+      return block;
+    }
+
+    const { stepInputs } = block;
+
     /** Whole milliseconds as the unsigned 32-bit number the module takes. */
     const clock = (nowMs: number) => Math.trunc(nowMs) >>> 0;
 
@@ -532,10 +736,36 @@ export const loadSimWasm = async (bytes: BufferSource) => {
     const ready = () => must('botzin_net_ready', handle) === 1;
 
     /**
-     * Runs one tick with the local player's input (one MessagePack `TickInputs`; its tick label is ignored), or
-     * reports `'stalled'` when the module cannot advance yet.
+     * Runs one tick with the local player's input written into the module's input block (ADR 0029; the module takes the
+     * record of the local client, or the neutral input when there is none), or reports `'stalled'` when the module
+     * cannot advance yet. Nothing is encoded or allocated.
      */
-    const step = (nowMs: number, inputs?: Uint8Array) => {
+    const step = (nowMs: number, inputs: InputBatch = NO_INPUTS) => {
+      const count = stage(block, inputs);
+
+      if (count instanceof Error) {
+        return count;
+      }
+
+      const reason = number(
+        'botzin_net_step_inputs',
+        stepInputs(handle, clock(nowMs), count)
+      );
+
+      if (reason === STALLED) {
+        return 'stalled' as const;
+      }
+
+      return reason === 0
+        ? ('advanced' as const)
+        : new SimStepError('step', reason);
+    };
+
+    /**
+     * Runs one tick from one MessagePack `TickInputs` (`botzin_net_step`; its tick label is ignored). Kept for the parity
+     * tests; no match path uses it.
+     */
+    const stepEncoded = (nowMs: number, inputs?: Uint8Array) => {
       const buffer = inputs === undefined ? undefined : put(inputs);
 
       try {
@@ -670,7 +900,8 @@ export const loadSimWasm = async (bytes: BufferSource) => {
       ready,
       receive,
       stats,
-      step
+      step,
+      stepEncoded
     };
   };
 

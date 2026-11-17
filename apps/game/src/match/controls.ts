@@ -115,8 +115,9 @@ export const createControls = ({
   let right = 0;
   let forward = 0;
   let backward = 0;
-  let mvYaw = 0;
-  let mvPitch = 0;
+  // The doubles live in a typed-array cell: a captured `let` holding a double is a new heap number per write (T-331).
+  // Slot 0 is the accumulated yaw, 1 the pitch, 2 the field of view.
+  const cell = new Float64Array([0, 0, prefs.defaultFov]);
   let jumpCount = 0;
   let prevJumpCount = 0;
   let fireCount = 0;
@@ -126,7 +127,6 @@ export const createControls = ({
   let blimpKey = false;
   let blimpMouse = false;
   let freeLook = false;
-  let fov = prefs.defaultFov;
   let trajectoryMode: 0 | 1 | 2 = 0;
   // `PlayGui::onWake` pushes `PlayerListGui` (`playGui.cs:31`): the list starts open.
   let playerList = true;
@@ -151,7 +151,8 @@ export const createControls = ({
    */
   const mouseAmount = (value: number) =>
     value *
-    ((firstPersonKey || firstPersonMouse ? fov : prefs.defaultFov) / 90) *
+    ((firstPersonKey || firstPersonMouse ? (cell[2] ?? 0) : prefs.defaultFov) /
+      90) *
     (firstPersonKey || firstPersonMouse ? 0.002 : 0.005) *
     mouseSensitivity;
 
@@ -194,10 +195,11 @@ export const createControls = ({
         return true;
       case 'KeyR':
         if (down) {
-          fov = fov === prefs.defaultFov / 2 ? prefs.defaultFov / 5 : fov / 2;
-          if (fov < 4) {
-            fov = prefs.defaultFov;
-          }
+          const zoom = cell[2] ?? 0;
+          const halved =
+            zoom === prefs.defaultFov / 2 ? prefs.defaultFov / 5 : zoom / 2;
+
+          cell[2] = halved < 4 ? prefs.defaultFov : halved;
         }
         return true;
       case 'KeyS':
@@ -254,8 +256,8 @@ export const createControls = ({
 
   /** Relative mouse motion (`yaw`, `pitch`: accumulate until the next move is built). */
   const mouseMove = (dx: number, dy: number) => {
-    mvYaw += mouseAmount(dx);
-    mvPitch += mouseAmount(dy);
+    cell[0] = (cell[0] ?? 0) + mouseAmount(dx);
+    cell[1] = (cell[1] ?? 0) + mouseAmount(dy);
   };
 
   /** Wheel (`mouse zaxis` -> `changeWeapon`); the DOM sign is inverted (wheel up is negative `deltaY`). */
@@ -265,36 +267,54 @@ export const createControls = ({
     }
   };
 
+  /** The sample and the view, one object each, rewritten by every call (the callers read them at once). */
+  const sampled = {
+    axes: [0, 0, 0] as [number, number, number],
+    equipSlot: null as null | number,
+    fire: false,
+    jump: false,
+    pitch: 0,
+    yaw: 0
+  };
+  const shown = {
+    blimp: false,
+    firstPerson: false,
+    fov: 0,
+    freeLook: false,
+    playerList: true,
+    trajectoryMode: 0 as 0 | 1 | 2
+  };
+
   /** Builds the next move like `getNextMove` and clears the accumulators it clears. */
   const sample = (): ControlSample => {
-    const axes: [number, number, number] = [
-      quantiseAxis(right - left),
-      quantiseAxis(forward - backward),
-      0
-    ];
-    const yaw = quantiseAngle(mvYaw);
-    const pitch = quantiseAngle(mvPitch);
-    mvYaw = 0;
-    mvPitch = 0;
-    const jump = trigger(jumpCount, prevJumpCount);
-    const fire = trigger(fireCount, prevFireCount);
+    sampled.axes[0] = quantiseAxis(right - left);
+    sampled.axes[1] = quantiseAxis(forward - backward);
+    sampled.axes[2] = 0;
+    sampled.yaw = quantiseAngle(cell[0] ?? 0);
+    sampled.pitch = quantiseAngle(cell[1] ?? 0);
+    cell[0] = 0;
+    cell[1] = 0;
+    sampled.jump = trigger(jumpCount, prevJumpCount);
+    sampled.fire = trigger(fireCount, prevFireCount);
     prevJumpCount = jumpCount;
     prevFireCount = fireCount;
-    const equipSlot = pendingEquip;
+    sampled.equipSlot = pendingEquip;
     pendingEquip = null;
 
-    return { axes, equipSlot, fire, jump, pitch, yaw };
+    return sampled;
   };
 
   /** The camera and HUD toggles. */
-  const view = (): ViewState => ({
-    blimp: blimpKey || blimpMouse,
-    firstPerson: firstPersonKey || firstPersonMouse,
-    fov,
-    freeLook,
-    playerList,
-    trajectoryMode
-  });
+  const view = (): ViewState => {
+    shown.blimp = blimpKey || blimpMouse;
+    shown.firstPerson = firstPersonKey || firstPersonMouse;
+    shown.fov = cell[2] ?? 0;
+    shown.freeLook = freeLook;
+    shown.playerList = playerList;
+    shown.trajectoryMode = trajectoryMode;
+
+    return shown;
+  };
 
   /**
    * Wires DOM events; returns the detach function. The browser's wheel and key defaults are suppressed when bound.

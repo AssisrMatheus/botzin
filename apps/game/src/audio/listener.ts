@@ -43,15 +43,73 @@ export const listenerOf = (snapshot: RenderSnapshot, previous: Listener) => {
   } satisfies Listener;
 };
 
-/** The distance between a Torque position and a scene listener. */
-export const distanceTo = (listener: Listener, position: Vec3) => {
-  const [x, y, z] = toScene(position);
+/** A listener whose arrays are rewritten in place each tick (T-331), so the match makes none. */
+export type MovableListener = {
+  forward: [number, number, number];
+  position: [number, number, number];
+};
 
-  return Math.hypot(
-    x - listener.position[0],
-    y - listener.position[1],
-    z - listener.position[2]
-  );
+/** A new movable listener at the origin facing scene -Z. */
+export const createListener = (): MovableListener => ({
+  forward: [0, 0, -1],
+  position: [0, 0, 0]
+});
+
+/**
+ * {@link listenerOf} written into `listener` instead of returned: the same rule (stand on the followed entity, face as a
+ * bot does, keep the facing for a projectile, keep everything when nothing is followed), with no tuple made.
+ */
+export const moveListener = (
+  snapshot: RenderSnapshot,
+  listener: MovableListener
+) => {
+  const { follow } = snapshot.camera;
+
+  // Indexed: a `for of` makes an iterator per call in the lower tiers (T-331).
+  for (let at = 0, count = snapshot.entities.length; at < count; at += 1) {
+    const entity = snapshot.entities[at];
+
+    if (entity?.id !== follow) {
+      continue;
+    }
+
+    if (entity.kind === 'bot') {
+      listener.forward[0] = -Math.sin(entity.curr.yaw);
+      listener.forward[1] = 0;
+      listener.forward[2] = -Math.cos(entity.curr.yaw);
+    }
+
+    // `toScene`: Torque `(x, y, z)` is scene `(x, z, -y)`.
+    listener.position[0] = entity.curr.position[0];
+    listener.position[1] = entity.curr.position[2];
+    listener.position[2] = -entity.curr.position[1];
+
+    return;
+  }
+};
+
+/** The distance between a Torque position and a scene listener (`toScene` inline, no tuple). */
+export const distanceTo = (listener: Listener, position: Vec3) => {
+  const x = position[0] - listener.position[0];
+  const y = position[2] - listener.position[1];
+  const z = -position[1] - listener.position[2];
+
+  return Math.sqrt(x * x + y * y + z * z);
+};
+
+/**
+ * {@link isBeyondMax} of {@link distanceTo}, as one boolean: no distance is returned, so none is made a heap number.
+ */
+export const isBeyondMaxAt = (
+  listener: Listener,
+  position: Vec3,
+  maxDistance: number
+) => {
+  const x = position[0] - listener.position[0];
+  const y = position[2] - listener.position[1];
+  const z = -position[1] - listener.position[2];
+
+  return Math.sqrt(x * x + y * y + z * z) >= maxDistance;
 };
 
 /**

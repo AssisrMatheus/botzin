@@ -75,56 +75,100 @@ export const FOOT_TRIGGERS: Readonly<Record<number, readonly FootTrigger[]>> = {
 /** The state bit of a state number (`setTriggerStateBit`'s `BIT(state - 1)` form: states 1 and 2 are bits 0 and 1). */
 const bitOf = (state: 1 | 2) => (state === 1 ? 1 : 2);
 
+/** The `[from, to)` range of the next `activate`: doubles passed as arguments would be heap numbers when the call is not inlined (T-331). */
+const range = new Float64Array(2);
+
 /**
  * Applies the triggers whose position is in `[from, to)`, in order, to the state bits
  * (`TSThread::activateTriggers`: the triggers from the first at or after `a` up to, not including, the first at or after `b`).
  */
-const activate = (
-  triggers: readonly FootTrigger[],
-  from: number,
-  to: number,
-  bits: number
-) => {
+const activate = (triggers: readonly FootTrigger[], bits: number) => {
+  const from = range[0] ?? 0;
+  const to = range[1] ?? 0;
   let next = bits;
 
-  for (const { on, pos, state } of triggers) {
-    if (pos >= from && pos < to) {
-      next = on ? next | bitOf(state) : next & ~bitOf(state);
+  // eslint-disable-next-line @typescript-eslint/prefer-for-of -- a `for of` makes an iterator per call on the tick path (T-331)
+  for (let index = 0; index < triggers.length; index += 1) {
+    const trigger = triggers[index];
+
+    if (trigger !== undefined && trigger.pos >= from && trigger.pos < to) {
+      next = trigger.on
+        ? next | bitOf(trigger.state)
+        : next & ~bitOf(trigger.state);
     }
   }
 
   return next;
 };
 
-/** What a tracked bot remembers between ticks: the thread it saw, and the engine's `mTriggerStates` bits. */
-type BotThread = { bits: number; position: number; sequence: null | number };
+/** What `step` reads of a bot: read from the object, so the position is not a double passed across the call. */
+export type FootSource = {
+  readonly bodyPosition: number;
+  readonly bodySequence: null | number;
+  readonly id: number;
+};
+
+/** What a tracked bot remembers between ticks: the thread it saw (`-1`: none), and the engine's `mTriggerStates` bits. */
+type BotThread = {
+  bits: number;
+  readonly id: number;
+  /** The tick number `step` last saw this bot in, so `endTick` can forget the ones a tick did not step. */
+  mark: number;
+  position: number;
+  sequence: number;
+};
 
 /**
  * Replays the trigger bookkeeping of every bot. Each tick `step` gets the bot's sequence and position; the position
  * moves forward from the last tick's (a lower one means the cyclic sequence wrapped, `TSThread::animateTriggers`'
  * `path.loop` case), or from 0 when the sequence changed (`setActionThread` restarts the thread). Then, as the engine
  * does once per tick, the left foot's bit is read and cleared, else the right foot's; a second bit waits for the next tick.
+ * The records are updated in place and walked by index, so a tick allocates nothing (T-331).
  */
 export const createFootstepTracker = () => {
   const bots = new Map<number, BotThread>();
+  /** The same records in a list, for `keepOnly` to walk without an iterator. */
+  const list: BotThread[] = [];
+  /** The number of the tick being stepped. */
+  let tickNo = 0;
 
-  /** One tick of one bot: the foot that stepped, or `undefined`. */
-  const step = (
-    id: number,
-    sequence: null | number,
-    position: number
-  ): Foot | undefined => {
-    const known = bots.get(id) ?? { bits: 0, position: 0, sequence: null };
+  /**
+   * One tick of one bot: the foot that stepped, or `undefined`. The bot's sequence and position are read here, from the
+   * object: passed as arguments the double would be a heap number per call (T-331).
+   */
+  const step = (bot: FootSource): Foot | undefined => {
+    const { id } = bot;
+    const sequence = bot.bodySequence;
+    const position = bot.bodyPosition;
+    let known = bots.get(id);
+
+    if (known === undefined) {
+      known = { bits: 0, id, mark: tickNo, position: 0, sequence: -1 };
+      bots.set(id, known);
+      list.push(known);
+    }
+
+    known.mark = tickNo;
+
+    const code = sequence ?? -1;
     const triggers = sequence === null ? undefined : FOOT_TRIGGERS[sequence];
     let { bits } = known;
 
     if (triggers !== undefined) {
-      const from = known.sequence === sequence ? known.position : 0;
+      const from = known.sequence === code ? known.position : 0;
 
-      bits =
-        position >= from
-          ? activate(triggers, from, position, bits)
-          : activate(triggers, 0, position, activate(triggers, from, 1, bits));
+      if (position >= from) {
+        range[0] = from;
+        range[1] = position;
+        bits = activate(triggers, bits);
+      } else {
+        range[0] = from;
+        range[1] = 1;
+        bits = activate(triggers, bits);
+        range[0] = 0;
+        range[1] = position;
+        bits = activate(triggers, bits);
+      }
     }
 
     let foot: Foot | undefined;
@@ -137,24 +181,35 @@ export const createFootstepTracker = () => {
       foot = 'right';
     }
 
-    bots.set(id, { bits, position, sequence });
+    known.bits = bits;
+    known.position = position;
+    known.sequence = code;
 
     return foot;
   };
 
-  /** Forgets the bots that are not in `ids` (a removed bot's thread is gone). */
-  const keepOnly = (ids: ReadonlySet<number>) => {
-    for (const id of bots.keys()) {
-      if (!ids.has(id)) {
-        bots.delete(id);
+  /**
+   * Ends a tick: forgets the bots `step` did not see in it (a removed bot's thread is gone). A mark per record stands for
+   * the set of the tick's ids, which would be a `Set` cleared (a new table) every tick.
+   */
+  const endTick = () => {
+    for (let index = list.length - 1; index >= 0; index -= 1) {
+      const bot = list[index];
+
+      if (bot !== undefined && bot.mark !== tickNo) {
+        bots.delete(bot.id);
+        list.splice(index, 1);
       }
     }
+
+    tickNo += 1;
   };
 
   /** Forgets every bot (a match restart). */
   const clear = () => {
     bots.clear();
+    list.length = 0;
   };
 
-  return { clear, keepOnly, step };
+  return { clear, endTick, step };
 };

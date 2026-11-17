@@ -135,15 +135,43 @@ export const waterCoverage = (
   position: Readonly<Vector>,
   height: number
 ) => {
+  coverageInto(coverageCell, water, position, height);
+
+  return coverageCell[0] ?? 0;
+};
+
+/** The coverage {@link coverageInto} computed: a cell, because a double returned from a call is a heap number unless the call is inlined (T-331). */
+const coverageCell = new Float64Array(1);
+
+/** {@link waterCoverage} written into `cell[0]` instead of returned: the same rule. */
+const coverageInto = (
+  cell: Float64Array,
+  water: null | WaterVolume,
+  position: Readonly<Vector>,
+  height: number
+) => {
   if (!water?.contains(position[0], position[1], position[2])) {
-    return 0;
+    cell[0] = 0;
+
+    return;
   }
 
   const top = position[2] + height;
 
-  return top <= water.surfaceZ
-    ? 1
-    : Math.min(1, Math.max(0, (water.surfaceZ - position[2]) / height));
+  cell[0] =
+    top <= water.surfaceZ
+      ? 1
+      : Math.min(1, Math.max(0, (water.surfaceZ - position[2]) / height));
+};
+
+/** `alxPlay`: nothing for an unassigned slot. */
+const playSlot = (
+  profile: null | ProfileName,
+  play: (profile: ProfileName) => void
+) => {
+  if (profile !== null) {
+    play(profile);
+  }
 };
 
 /** `playFootstepSound` for an unknown surface: the profiles a step plays, in order (none for a null slot). */
@@ -153,22 +181,15 @@ export const footstepProfiles = (
   foot: Foot,
   play: (profile: ProfileName) => void
 ) => {
-  /** `alxPlay`: nothing for an unassigned slot. */
-  const playSlot = (profile: null | ProfileName) => {
-    if (profile !== null) {
-      play(profile);
-    }
-  };
-
   if (coverage === 0) {
-    playSlot(sounds.footHard);
+    playSlot(sounds.footHard, play);
   } else if (coverage < sounds.footstepSplashHeight) {
-    playSlot(sounds.footShallow);
+    playSlot(sounds.footShallow, play);
   } else if (coverage < 1) {
-    playSlot(sounds.footWading);
+    playSlot(sounds.footWading, play);
   } else if (foot === 'left') {
-    playSlot(sounds.footUnderwater);
-    playSlot(sounds.footBubbles);
+    playSlot(sounds.footUnderwater, play);
+    playSlot(sounds.footBubbles, play);
   }
 };
 
@@ -200,8 +221,14 @@ type BotWaterSounds = {
   breath: boolean;
   bubbles: boolean;
   coverage: number;
+  covered: boolean;
+  /** Where `coverage` was computed, so a bot that has not moved keeps it (`covered` false: none yet). */
+  coveredAt: Vector;
+  coveredValue: number;
   inLiquid: boolean;
   lastPosition: Vector;
+  /** The tick number `step` last saw the bot in, for `endTick`. */
+  mark: number;
 };
 
 /** The water sound rules for every bot, one call per tick. */
@@ -215,6 +242,19 @@ export const createWaterSounds = ({
   readonly water: null | WaterVolume;
 }) => {
   const bots = new Map<number, BotWaterSounds>();
+  /** The same states in a list with their ids, for `keepOnly` to walk without an iterator. */
+  const order: { readonly id: number; readonly state: BotWaterSounds }[] = [];
+  /** The sink and bot of the step in progress, so the footstep's callback is made once, not per step. */
+  let activeBot: EntityView | undefined;
+  let activeSink: undefined | WaterSoundSink;
+  /** Plays a footstep profile at the bot being stepped. */
+  const playFootstep = (profile: ProfileName) => {
+    if (activeBot !== undefined) {
+      activeSink?.play(profile, activeBot);
+    }
+  };
+  /** The number of the tick being stepped. */
+  let tickNo = 0;
   const velocity: Vector = [0, 0, 0];
   const crossing: Vector = [0, 0, 0];
 
@@ -245,7 +285,6 @@ export const createWaterSounds = ({
     const sounds = shapeSounds[bot.defId] ?? DEFAULT_SHAPE_SOUNDS;
     const current = bot.curr.position;
     const before = bot.prev.position;
-    const coverage = waterCoverage(water, current, BOT_HEIGHT[bot.defId] ?? 0);
     const wet = bot.life === 'alive' || bot.life === 'dead';
     let state = bots.get(bot.id);
 
@@ -255,17 +294,46 @@ export const createWaterSounds = ({
         bubbles: false,
         // `ShapeBase`'s constructor starts `mWaterCoverage` at 0 (`shapeBase.cc:602`), `Player`'s `inLiquid` false (`:794`).
         coverage: 0,
+        covered: false,
+        coveredAt: [0, 0, 0],
+        coveredValue: 0,
         inLiquid: false,
-        lastPosition: [current[0], current[1], current[2]]
+        lastPosition: [current[0], current[1], current[2]],
+        mark: tickNo
       };
       bots.set(bot.id, state);
+      order.push({ id: bot.id, state });
     }
+
+    state.mark = tickNo;
+
+    // The coverage is a function of the position (the water and the bot's height do not change), so a bot that has not
+    // moved keeps it: `water.contains` takes three doubles per call (T-331).
+    if (
+      !state.covered ||
+      state.coveredAt[0] !== current[0] ||
+      state.coveredAt[1] !== current[1] ||
+      state.coveredAt[2] !== current[2]
+    ) {
+      coverageInto(coverageCell, water, current, BOT_HEIGHT[bot.defId] ?? 0);
+      state.coveredValue = coverageCell[0] ?? 0;
+      state.coveredAt[0] = current[0];
+      state.coveredAt[1] = current[1];
+      state.coveredAt[2] = current[2];
+      state.covered = true;
+    }
+
+    const coverage = state.coveredValue;
 
     for (let axis = 0; axis < 3; axis += 1) {
       velocity[axis] =
         ((current[axis] ?? 0) - (before[axis] ?? 0)) / TICK_SECONDS;
     }
-    const speed = Math.hypot(velocity[0], velocity[1], velocity[2]);
+    const speed = Math.sqrt(
+      velocity[0] * velocity[0] +
+        velocity[1] * velocity[1] +
+        velocity[2] * velocity[2]
+    );
 
     if (wet) {
       if (!state.inLiquid && state.coverage >= 1) {
@@ -286,9 +354,11 @@ export const createWaterSounds = ({
     state.coverage = coverage;
 
     if (foot !== undefined) {
-      footstepProfiles(sounds, coverage, foot, (profile) => {
-        sink.play(profile, bot);
-      });
+      activeBot = bot;
+      activeSink = sink;
+      footstepProfiles(sounds, coverage, foot, playFootstep);
+      activeBot = undefined;
+      activeSink = undefined;
     }
 
     if (!wet) {
@@ -338,20 +408,29 @@ export const createWaterSounds = ({
     }
   };
 
-  /** Forgets the bots that are not in `ids`, stopping their loops (`HYPOTHESIS`: a removed bot's loops end with it). */
-  const keepOnly = (ids: ReadonlySet<number>, sink: WaterSoundSink) => {
-    for (const [id, state] of bots) {
-      if (!ids.has(id)) {
-        silence(id, state, sink);
-        bots.delete(id);
+  /**
+   * Ends a tick: forgets the bots `step` did not see in it, stopping their loops (`HYPOTHESIS`: a removed bot's loops end
+   * with it). A mark per state stands for the tick's set of ids, which would be a `Set` cleared every tick (T-331).
+   */
+  const endTick = (sink: WaterSoundSink) => {
+    for (let index = order.length - 1; index >= 0; index -= 1) {
+      const entry = order[index];
+
+      if (entry !== undefined && entry.state.mark !== tickNo) {
+        silence(entry.id, entry.state, sink);
+        bots.delete(entry.id);
+        order.splice(index, 1);
       }
     }
+
+    tickNo += 1;
   };
 
   /** Forgets every bot (a match restart); the caller drops the loops' audio. */
   const clear = () => {
     bots.clear();
+    order.length = 0;
   };
 
-  return { clear, keepOnly, step };
+  return { clear, endTick, step };
 };

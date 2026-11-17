@@ -2,12 +2,14 @@
 // place in the module's memory and hands out a `RenderSnapshot`, allocating nothing while the match does not change.
 // It replaces the per-tick copy of the snapshot bytes and the MessagePack tail decode of `@botzin/snapshot`'s reader.
 //
-// What it hands out stays valid the way the old reader's fresh objects were, by two rules:
-//   - every value a consumer may keep (an entity, a pose, a position, the clients and their rows, the team scores, the
-//     wind direction, the events) is immutable: a new object is made only when its values change, and the previous one
-//     is reused while they do not (an idle match makes none);
-//   - the two containers read every frame (the snapshot and its HUD) are two buffers each, used in turn, so the one a
-//     caller holds is rewritten only after the next one has been handed out (the snapshot) or the next tick's (the HUD).
+// Validity (T-331): the entity records (`EntityView`, its `prev` and `curr` poses and their `position` arrays) are pooled, one
+// per entity id, and rewritten in place each frame, so a match in motion makes none. They are valid for one tick only:
+// read what you need during the call that receives the snapshot, and COPY what you keep across ticks (a position, a
+// yaw: `[...pose.position]`, `{ yaw: pose.yaw }`). A reference kept to a record shows the next tick's values.
+// `versionOf(id)` counts the frames that changed an entity, for a consumer that used to compare identity.
+// Still immutable and reused while equal: the clients and their rows, the team scores, the wind direction, the trays and
+// the events (a consumer may keep those). The snapshot and its HUD are two buffers each, used in turn, so the one a caller
+// holds is rewritten only after the next one has been handed out (the snapshot) or the next tick's (the HUD).
 // The shell only reads; it never writes back (INV-STRUCTURE-005, INV-PLATFORM-003).
 import type { ContentKeys } from '@botzin/snapshot/snapshot';
 import type {
@@ -99,10 +101,6 @@ type Text = { bytes: Uint8Array; text: string };
 const codeOf = <T>(table: readonly T[], code: number) =>
   code < table.length ? table[code] : undefined;
 
-/** Whether two vectors hold the same numbers. */
-const sameVec = (a: Vec3, x: number, y: number, z: number) =>
-  a[0] === x && a[1] === y && a[2] === z;
-
 /** A fresh, empty HUD buffer. */
 const emptyHud = (): Mutable<HudView> => ({
   ammo: null,
@@ -158,10 +156,16 @@ export const createFrameReader = (keys: ContentKeys) => {
   const entities = new Map<number, EntityView>();
   /** The names behind those entities. */
   const entityNames = new Map<number, Text>();
+  /** Per entity id, how many frames changed its record (`versionOf`). */
+  const versions = new Map<number, number>();
   /** The entities of the last frame, reused while none changed. */
   let entityList: readonly EntityView[] = [];
-  /** The ids seen in the frame being read, to forget the entities that left. */
-  const seen = new Set<number>();
+  /**
+   * The frame number each entity id was last read in, to forget the entities that left. A cleared `Set` would be a new
+   * table per frame (T-331).
+   */
+  const stamps = new Map<number, number>();
+  let frameNo = 0;
   /** The last client rows and their names, reused like the entities. */
   let clientList: readonly ClientScoreView[] = [];
   /** The rows of the tail being read, before they are known to differ from {@link clientList}. */
@@ -201,8 +205,11 @@ export const createFrameReader = (keys: ContentKeys) => {
     return { bytes: copy, text: NAMES.decode(copy) };
   };
 
-  /** The pose at `at`, reusing `cached` when it holds the same five floats. */
-  const poseAt = (at: number, cached: Pose | undefined): Pose => {
+  /**
+   * Writes the pose at `at` into `target`, in place (T-331): the entity records are pooled plain data, one per id, that the
+   * reader rewrites each frame (ADR 0024 reads the frame in place). Returns whether anything changed.
+   */
+  const writePose = (at: number, target: Mutable<Pose>) => {
     const x = view.getFloat32(at, true);
     const y = view.getFloat32(at + 4, true);
     const z = view.getFloat32(at + 8, true);
@@ -210,14 +217,24 @@ export const createFrameReader = (keys: ContentKeys) => {
     const pitch = view.getFloat32(at + 16, true);
 
     if (
-      cached?.yaw === yaw &&
-      cached.pitch === pitch &&
-      sameVec(cached.position, x, y, z)
+      target.yaw === yaw &&
+      target.pitch === pitch &&
+      target.position[0] === x &&
+      target.position[1] === y &&
+      target.position[2] === z
     ) {
-      return cached;
+      return false;
     }
 
-    return { pitch, position: [x, y, z], yaw };
+    const position = target.position as [number, number, number];
+
+    position[0] = x;
+    position[1] = y;
+    position[2] = z;
+    target.yaw = yaw;
+    target.pitch = pitch;
+
+    return true;
   };
 
   /** Reads the entity record at `at`; returns the entity (reused when unchanged) or an error message. */
@@ -265,58 +282,86 @@ export const createFrameReader = (keys: ContentKeys) => {
     const bodyPosition = view.getFloat32(at + 76, true);
     const bodyTimeScale = view.getFloat32(at + 80, true);
     const bodyBlend = view.getFloat32(at + 84, true);
-    // A moving entity's new `prev` is usually its last `curr`.
-    const prev = poseAt(at + 16, cached?.prev ?? cached?.curr);
-    const curr = poseAt(at + 36, cached?.curr);
 
     entityNames.set(id, name);
 
-    if (
-      cached?.prev === prev &&
-      cached.curr === curr &&
-      cached.name === name.text &&
-      cached.kind === kind &&
-      cached.life === life &&
-      cached.defId === defId &&
-      cached.mountedWeapon === mountedWeapon &&
-      cached.imageState === imageState &&
-      cached.team === team &&
-      cached.corrected === corrected &&
-      cached.opacity === opacity &&
-      cached.health === health &&
-      cached.maxHealth === maxHealth &&
-      cached.bodySequence === bodySequence &&
-      cached.bodyPosition === bodyPosition &&
-      cached.bodyTimeScale === bodyTimeScale &&
-      cached.bodyBlend === bodyBlend
-    ) {
-      return cached;
+    if (cached === undefined) {
+      const entity: EntityView = {
+        bodyBlend,
+        bodyPosition,
+        bodySequence,
+        bodyTimeScale,
+        corrected,
+        curr: { pitch: 0, position: [0, 0, 0], yaw: 0 },
+        defId,
+        health,
+        id,
+        imageState,
+        kind,
+        life,
+        maxHealth,
+        mountedWeapon,
+        name: name.text,
+        opacity,
+        prev: { pitch: 0, position: [0, 0, 0], yaw: 0 },
+        team
+      };
+
+      writePose(at + 16, entity.prev);
+      writePose(at + 36, entity.curr);
+      entities.set(id, entity);
+      versions.set(id, 1);
+
+      return entity;
     }
 
-    const entity: EntityView = {
-      bodyBlend,
-      bodyPosition,
-      bodySequence,
-      bodyTimeScale,
-      corrected,
-      curr,
-      defId,
-      health,
-      id,
-      imageState,
-      kind,
-      life,
-      maxHealth,
-      mountedWeapon,
-      name: name.text,
-      opacity,
-      prev,
-      team
-    };
+    // The record is rewritten in place; `versions` counts the frames in which something in it changed, for a consumer
+    // that needs to see a change (T-331, `versionOf`).
+    const record = cached as Mutable<EntityView>;
+    let changed = writePose(at + 16, record.prev);
 
-    entities.set(id, entity);
+    changed = writePose(at + 36, record.curr) || changed;
 
-    return entity;
+    if (
+      record.name !== name.text ||
+      record.kind !== kind ||
+      record.life !== life ||
+      record.defId !== defId ||
+      record.mountedWeapon !== mountedWeapon ||
+      record.imageState !== imageState ||
+      record.team !== team ||
+      record.corrected !== corrected ||
+      record.opacity !== opacity ||
+      record.health !== health ||
+      record.maxHealth !== maxHealth ||
+      record.bodySequence !== bodySequence ||
+      record.bodyPosition !== bodyPosition ||
+      record.bodyTimeScale !== bodyTimeScale ||
+      record.bodyBlend !== bodyBlend
+    ) {
+      changed = true;
+      record.name = name.text;
+      record.kind = kind;
+      record.life = life;
+      record.defId = defId;
+      record.mountedWeapon = mountedWeapon;
+      record.imageState = imageState;
+      record.team = team;
+      record.corrected = corrected;
+      record.opacity = opacity;
+      record.health = health;
+      record.maxHealth = maxHealth;
+      record.bodySequence = bodySequence;
+      record.bodyPosition = bodyPosition;
+      record.bodyTimeScale = bodyTimeScale;
+      record.bodyBlend = bodyBlend;
+    }
+
+    if (changed) {
+      versions.set(id, (versions.get(id) ?? 0) + 1);
+    }
+
+    return cached;
   };
 
   /** Reads the entity table; returns the list (reused when no entity changed) or the failure. */
@@ -337,7 +382,7 @@ export const createFrameReader = (keys: ContentKeys) => {
 
     let same = count === entityList.length;
 
-    seen.clear();
+    frameNo += 1;
 
     for (let n = 0; n < count; n += 1) {
       const entity = entityAt(table + n * stride, pool, end);
@@ -346,7 +391,7 @@ export const createFrameReader = (keys: ContentKeys) => {
         return new SnapshotError(`entity ${String(n)} ${entity}`);
       }
 
-      seen.add(entity.id);
+      stamps.set(entity.id, frameNo);
       same &&= entityList[n] === entity;
     }
 
@@ -364,9 +409,11 @@ export const createFrameReader = (keys: ContentKeys) => {
       entityList = list;
 
       for (const id of entities.keys()) {
-        if (!seen.has(id)) {
+        if (stamps.get(id) !== frameNo) {
+          stamps.delete(id);
           entities.delete(id);
           entityNames.delete(id);
+          versions.delete(id);
         }
       }
     }
@@ -574,32 +621,32 @@ export const createFrameReader = (keys: ContentKeys) => {
 
     let sameClients = clients === clientList.length;
 
-    rowScratch.length = 0;
-
+    // The scratch is written by index and cut to length only on a change: `length = 0` then `push` frees and regrows the
+    // backing store every tick (T-331).
     for (let n = 0; n < clients; n += 1) {
       const row = clientAt(clientTable + n * CLIENT_STRIDE, pool, n);
 
-      rowScratch.push(row);
+      rowScratch[n] = row;
       sameClients &&= row === clientList[n];
     }
 
     if (!sameClients) {
+      rowScratch.length = clients;
       clientList = [...rowScratch];
       clientNames.length = clients;
     }
 
     let sameTray = trays === trayList.length;
 
-    trayScratch.length = 0;
-
     for (let n = 0; n < trays; n += 1) {
       const row = trayAt(trayTable + n * TRAY_STRIDE, pool, n);
 
-      trayScratch.push(row);
+      trayScratch[n] = row;
       sameTray &&= row === trayList[n];
     }
 
     if (!sameTray) {
+      trayScratch.length = trays;
       trayList = [...trayScratch];
       trayNames.length = trays;
     }
@@ -647,7 +694,12 @@ export const createFrameReader = (keys: ContentKeys) => {
     const wy = view.getFloat32(tail + 28, true);
     const wz = view.getFloat32(tail + 32, true);
 
-    if (!sameVec(windDirection, wx, wy, wz)) {
+    // Inline, not a `sameVec(vector, wx, wy, wz)` call: a double passed to a call that is not inlined is a heap number (T-331).
+    if (
+      windDirection[0] !== wx ||
+      windDirection[1] !== wy ||
+      windDirection[2] !== wz
+    ) {
       windDirection = [wx, wy, wz];
     }
 
@@ -661,18 +713,48 @@ export const createFrameReader = (keys: ContentKeys) => {
     hud.ammo = ammo === NONE_U32 ? null : ammo;
     hud.clients = clientList;
     hud.clockRemainingMs = clock === NONE_U32 ? null : clock;
-    hud.maxTrajectory = view.getFloat32(tail + 40, true);
+    const maxTrajectory = view.getFloat32(tail + 40, true);
+    const power = view.getFloat32(tail + 36, true);
+    const windSpeed = view.getUint8(tail + 2);
+    const roundLimit = view.getUint32(tail + 12, true);
+    const roundNum = view.getUint32(tail + 8, true);
+    const scoreLimit = view.getInt32(tail + 16, true);
+    const turnNum = view.getUint32(tail + 4, true);
+
+    // The number fields are written only when they differ: a store of a double that V8 holds in a tagged field makes a heap
+    // number each time, and most of these do not move from tick to tick (T-331, `docs/research/hud-allocation.md`).
+    if (hud.maxTrajectory !== maxTrajectory) {
+      hud.maxTrajectory = maxTrajectory;
+    }
+
     hud.phase = phase;
-    hud.power = view.getFloat32(tail + 36, true);
-    hud.roundLimit = view.getUint32(tail + 12, true);
-    hud.roundNum = view.getUint32(tail + 8, true);
-    hud.scoreLimit = view.getInt32(tail + 16, true);
+    if (hud.power !== power) {
+      hud.power = power;
+    }
+    if (hud.roundLimit !== roundLimit) {
+      hud.roundLimit = roundLimit;
+    }
+
+    if (hud.roundNum !== roundNum) {
+      hud.roundNum = roundNum;
+    }
+
+    if (hud.scoreLimit !== scoreLimit) {
+      hud.scoreLimit = scoreLimit;
+    }
+
     hud.teamScores = teamScores;
     hud.tray = trayList;
     hud.turnClient = turnClient === NONE_U8 ? null : turnClient;
-    hud.turnNum = view.getUint32(tail + 4, true);
+    if (hud.turnNum !== turnNum) {
+      hud.turnNum = turnNum;
+    }
+
     hud.windDirection = windDirection;
-    hud.windSpeed = view.getUint8(tail + 2);
+    if (hud.windSpeed !== windSpeed) {
+      hud.windSpeed = windSpeed;
+    }
+
     hud.winnerTeam = winnerTeam === NONE_U8 ? null : winnerTeam;
     haveTail = true;
 
@@ -770,7 +852,11 @@ export const createFrameReader = (keys: ContentKeys) => {
     return snapshot;
   };
 
-  return { read };
+  return {
+    read,
+    /** How many frames changed the entity's record (0 for an id not in the last frame); equal numbers mean no change since. */
+    versionOf: (id: number) => versions.get(id) ?? 0
+  };
 };
 
 /**
@@ -783,8 +869,15 @@ export const freshEventsAfter = (
 ): readonly EventView[] => {
   let fresh = 0;
 
-  for (const event of events) {
-    fresh += event.id > lastId ? 1 : 0;
+  // Indexed: a `for of` makes an iterator per call in the lower tiers (T-331).
+  // eslint-disable-next-line @typescript-eslint/prefer-for-of -- a `for of` makes an iterator per call in the lower tiers (T-331)
+  for (let at = 0; at < events.length; at += 1) {
+    const event = events[at];
+
+    // No `?.`/`??` on the id: a tagged value would box (T-331).
+    if (event !== undefined && event.id > lastId) {
+      fresh += 1;
+    }
   }
 
   if (fresh === 0) {

@@ -13,7 +13,6 @@ import { createInputSource } from './input-source.ts';
 import { clientIdsOf, hotSeatSetup } from './match-setup.ts';
 import { createFireScript } from './scripted-inputs.ts';
 import { loadSimWasm } from './sim-wasm.ts';
-import { encodeTickInputs } from './tick-inputs.ts';
 
 // Built by `pnpm build` of `@botzin/sim` (`rust-gate build-wasm`); the app's `test` task depends on `^build`.
 const WASM = new URL(
@@ -123,13 +122,13 @@ describe('the frame reader (T-165)', () => {
       expect(again.entities).toBe(got.entities);
       expect(again.hud).toBe(got.hud);
 
-      const inputs = encodeTickInputs(
-        tick + 1,
-        source(expected, tick + 1).map((input) => ({ ...input, pitch: -0.01 }))
-      );
+      const inputs = source(expected, tick + 1).map((input) => ({
+        ...input,
+        pitch: -0.01
+      }));
 
-      expect(reference.step(inputs)).toBeUndefined();
-      expect(framed.step(inputs)).toBeUndefined();
+      expect(reference.step(tick + 1, inputs)).toBeUndefined();
+      expect(framed.step(tick + 1, inputs)).toBeUndefined();
     }
 
     expect(kinds.has('turnStarted')).toBe(true);

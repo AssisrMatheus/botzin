@@ -88,27 +88,47 @@ export const playerListRows = (clients: readonly PlayerListClient[]) =>
         }) satisfies PlayerListRow
     );
 
+/** True when two client-line arrays draw the same rows (field by field, nothing allocated). */
+export const clientsSame = (
+  previous: readonly PlayerListClient[],
+  next: readonly PlayerListClient[]
+) => {
+  if (previous === next) {
+    return true;
+  }
+
+  if (previous.length !== next.length) {
+    return false;
+  }
+
+  for (let index = 0; index < previous.length; index += 1) {
+    const client = previous[index];
+    const other = next[index];
+
+    if (
+      client?.connected !== other?.connected ||
+      client?.id !== other?.id ||
+      client?.isAdmin !== other?.isAdmin ||
+      client?.name !== other?.name ||
+      client?.numPlayers !== other?.numPlayers ||
+      client?.order !== other?.order ||
+      client?.score !== other?.score ||
+      client?.team !== other?.team
+    ) {
+      return false;
+    }
+  }
+
+  return true;
+};
+
 /** True when two snapshots' client lines draw the same list (field by field, nothing allocated). */
 export const playerListSame = (
   previous: Pick<MatchHud, 'clients' | 'playerList'>,
   next: Pick<MatchHud, 'clients' | 'playerList'>
 ) =>
   previous.playerList === next.playerList &&
-  previous.clients.length === next.clients.length &&
-  previous.clients.every((client, index) => {
-    const other = next.clients[index];
-
-    return (
-      client.connected === other?.connected &&
-      client.id === other.id &&
-      client.isAdmin === other.isAdmin &&
-      client.name === other.name &&
-      client.numPlayers === other.numPlayers &&
-      client.order === other.order &&
-      client.score === other.score &&
-      client.team === other.team
-    );
-  });
+  clientsSame(previous.clients, next.clients);
 
 /** The border bitmap `playerlistHudBorderArray.png` (22x12); its bitmap array is `constructBitmapArray`'s. */
 export const BORDER_IMAGE = { height: 12, width: 22 } as const;

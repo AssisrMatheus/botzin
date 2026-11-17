@@ -12,7 +12,6 @@ import type { NetSession } from './sim-wasm.ts';
 
 import { createFixedLoop } from './fixed-loop.ts';
 import { createFrameReader, freshEventsAfter } from './frame-reader.ts';
-import { encodeTickInputs } from './tick-inputs.ts';
 
 /** The module's code for a peer message it dropped because it did not parse: the match goes on. */
 const MESSAGE_REJECTED = 11;
@@ -92,10 +91,7 @@ export const createNetDriver = ({
     }
 
     const next = session.tick() + 1;
-    const outcome = session.step(
-      now(),
-      encodeTickInputs(next, inputs(latest, next))
-    );
+    const outcome = session.step(now(), inputs(latest, next));
 
     if (outcome instanceof Error || outcome === 'stalled') {
       return outcome;

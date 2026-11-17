@@ -2,7 +2,7 @@
 // centred 4:3 box (ADR 0018 Decision 4, T-141), laid out at the authored 800x600 and scaled uniformly by `box / 800`
 // like the original's window (ADR 0023, T-175). Props in, markup out; every value is a snapshot field copied through
 // the store (INV-STRUCTURE-005). Mapping of controls to elements: `docs/research/play-gui.md`.
-import type { CSSProperties } from 'react';
+import type { CSSProperties, ReactNode } from 'react';
 
 import type { MatchHud } from '../game-bus.ts';
 
@@ -38,7 +38,6 @@ import {
   LAG_ICON_RECT,
   lagIconVisible
 } from './hud-overlays.ts';
-import { playerListRows } from './player-list.ts';
 import { PlayerList } from './PlayerList.tsx';
 import { RADAR_RECT } from './radar-rule.ts';
 import { TRAY_SLOT_HEIGHT, TRAY_SLOT_WIDTH, traySlots } from './tray-slots.ts';
@@ -49,6 +48,11 @@ export type PureClassicHudProps = {
   readonly broadcast?: readonly string[] | undefined;
   /** The chat log and message line (T-176); absent draws no chat. */
   readonly chat?: ChatProps | undefined;
+  /**
+   * The turn clock's text control, when the container draws it itself so a tick of the clock re-renders that control
+   * alone (T-331, `ClassicHud`); absent, this HUD draws the clock from `match`.
+   */
+  readonly clock?: ReactNode;
   /** This machine's client id in a network match, or null when it plays every client (`botHudShown`). */
   readonly localClient?: null | number | undefined;
   /** Whether the connection is local (never shows the lag icon, `serverConnection.cs:21-22`); the default is local. */
@@ -79,6 +83,15 @@ const CONTROLS = {
   windUnit: rect(723, 492, 50, 28) // :404-405 GuiTextCtrl(WindSpeedUnit)
 } as const;
 
+/** The turn clock's text control without its text: the rectangle in the authored frame, and the style (`playGui.gui:200`). */
+export const CLOCK_STYLE = {
+  ...relativeRect(CONTROLS.turnClock, GUI_SIZE),
+  color: 'rgb(0 0 0)',
+  font: 'Ozone_38',
+  justify: 'right',
+  testId: 'hud-turn-clock'
+} as const;
+
 /** `$SpeedUnit[0]`: the default unit name (`script:base/client/game.cs:43`); the factor is in `windSpeedText`. */
 const SPEED_UNIT = { name: 'KM/H' } as const;
 
@@ -94,6 +107,7 @@ const place = ({ height, left, top, width }: Rect) =>
 export const PureClassicHud = ({
   broadcast,
   chat,
+  clock,
   localClient = null,
   localConnection = true,
   match,
@@ -276,13 +290,11 @@ export const PureClassicHud = ({
           testId: 'hud-score-team2',
           text: String(match?.teamScores[1] ?? 0)
         })}
-        {text(CONTROLS.turnClock, {
-          color: 'rgb(0 0 0)',
-          font: 'Ozone_38',
-          justify: 'right',
-          testId: 'hud-turn-clock',
-          text: clockSeconds(match?.clockRemainingMs ?? null)
-        })}
+        {clock ??
+          text(CONTROLS.turnClock, {
+            ...CLOCK_STYLE,
+            text: clockSeconds(match?.clockRemainingMs ?? null)
+          })}
         {text(CONTROLS.angleAxis0, {
           color: 'rgb(0 0 0)',
           font: 'Ozone_14',
@@ -355,7 +367,7 @@ export const PureClassicHud = ({
         )}
         {chat === undefined ? null : <Chat {...chat} />}
         {match?.playerList === true ? (
-          <PlayerList box={box} rows={playerListRows(match.clients)} />
+          <PlayerList box={box} clients={match.clients} />
         ) : null}
         {traySlots(match?.tray, hasBot).map((slot, index) => {
           // The mounted slot keeps the ids the first tray had; the others are numbered.

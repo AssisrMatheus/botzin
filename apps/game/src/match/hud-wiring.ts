@@ -51,6 +51,11 @@ export type HudWiringOptions = {
 export const createHudWiring = (options: HudWiringOptions) => {
   let clients: readonly ChatClient[] = [];
   const seen = new Set<number>();
+  /** The feed returned every tick, rewritten in place; the engine spreads it into the HUD at once. */
+  const feed: { crosshair: MatchHud['crosshair']; lagging: boolean } = {
+    crosshair: undefined,
+    lagging: false
+  };
   /** Supplies opponent client to the match layer. */
   const opponentClient = () => {
     const local = options.localClient();
@@ -73,29 +78,32 @@ export const createHudWiring = (options: HudWiringOptions) => {
   const onTick = ({ events, snapshot }: TickReport) => {
     clients = snapshot.hud.clients;
 
-    const fresh = events.filter(({ id }) => !seen.has(id));
+    // Events are rare: the bookkeeping below runs only on a tick that reported some (T-331).
+    if (events.length > 0) {
+      const fresh = events.filter(({ id }) => !seen.has(id));
 
-    for (const { id } of fresh) {
-      seen.add(id);
-    }
-
-    if (seen.size > SEEN_LIMIT) {
-      const [oldest] = seen;
-
-      if (oldest !== undefined) {
-        seen.delete(oldest);
+      for (const { id } of fresh) {
+        seen.add(id);
       }
-    }
 
-    for (const line of killLines(
-      fresh,
-      {
-        /** Supplies client name to the match layer. */
-        clientName: (client) => clients.find(({ id }) => id === client)?.name
-      },
-      options.random
-    )) {
-      options.chat.push(line);
+      if (seen.size > SEEN_LIMIT) {
+        const [oldest] = seen;
+
+        if (oldest !== undefined) {
+          seen.delete(oldest);
+        }
+      }
+
+      for (const line of killLines(
+        fresh,
+        {
+          /** Supplies client name to the match layer. */
+          clientName: (client) => clients.find(({ id }) => id === client)?.name
+        },
+        options.random
+      )) {
+        options.chat.push(line);
+      }
     }
 
     const view = options.controls();
@@ -134,14 +142,22 @@ export const createHudWiring = (options: HudWiringOptions) => {
       );
     }
 
-    return {
-      crosshair: crosshairFeed(
+    // The same crosshair object while its three values are unchanged, so the tick does not make one.
+    if (
+      feed.crosshair?.firstPerson !== view.firstPerson ||
+      feed.crosshair.mode !== view.trajectoryMode ||
+      feed.crosshair.targetHealth !== targetHealth
+    ) {
+      feed.crosshair = crosshairFeed(
         view.firstPerson,
         view.trajectoryMode,
         targetHealth
-      ),
-      lagging: laggingFeed(options.local, options.sinceLastReceivedMs())
-    } satisfies Pick<MatchHud, 'crosshair' | 'lagging'>;
+      );
+    }
+
+    feed.lagging = laggingFeed(options.local, options.sinceLastReceivedMs());
+
+    return feed;
   };
 
   return {

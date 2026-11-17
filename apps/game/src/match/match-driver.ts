@@ -7,18 +7,21 @@ import type { EventView, RenderSnapshot } from '@botzin/snapshot/types';
 
 import { SnapshotError } from '@botzin/snapshot/snapshot';
 
+import type { InputBatch } from './input-block.ts';
 import type { SimSession } from './sim-wasm.ts';
-import type { ClientInput } from './tick-inputs.ts';
 
-import { createFixedLoop } from './fixed-loop.ts';
+import {
+  createFixedLoop,
+  createTimeBlock,
+  type TimeBlock
+} from './fixed-loop.ts';
 import { createFrameReader, freshEventsAfter } from './frame-reader.ts';
-import { encodeTickInputs } from './tick-inputs.ts';
 
 /** Where each tick's inputs come from: the snapshot of the tick just simulated, and the tick to simulate next. */
 export type InputSource = (
   snapshot: RenderSnapshot,
   nextTick: number
-) => readonly ClientInput[];
+) => InputBatch;
 
 /** What one simulated tick produced. */
 export type TickReport = {
@@ -44,19 +47,47 @@ export const createMatchDriver = ({
   const reader = createFrameReader(keys);
   let lastEventId = 0;
   let latest: Error | RenderSnapshot = new SnapshotError('no snapshot yet');
-  let fedMs = 0;
+  // A typed-array cell, not a captured `let`: a double in a closure variable is a new heap number per write (T-331).
+  const fed = { ms: 0 };
   let framesDrawn = 0;
   let ticksRun = 0;
+  /**
+   * The report handed to `onTick`, rewritten each tick: a literal per tick is garbage at tick rate (T-331). A consumer
+   * reads it during the call and copies what it keeps, as it already must of the snapshot (a reused buffer).
+   */
+  const report: { events: readonly EventView[]; snapshot: RenderSnapshot } = {
+    events: Object.freeze([]),
+    snapshot: undefined as unknown as RenderSnapshot
+  };
+
+  /** Reports one tick to `onTick` through the shared report. */
+  const reportTick = (
+    events: readonly EventView[],
+    snapshot: RenderSnapshot
+  ) => {
+    report.events = events;
+    report.snapshot = snapshot;
+    onTick(report);
+  };
 
   /** Writes the frame of the latest tick and reads it in place (T-165: nothing is copied or decoded per tick). */
   const readSnapshot = (alpha: number) => session.frame(alpha, reader.read);
+
+  /** The same with the tick fraction in `cells` (T-340: no double crosses the call). */
+  const readSnapshotAt = (block: TimeBlock) =>
+    session.frameAt(block, reader.read);
 
   /** The events of `snapshot` that no earlier snapshot reported (a shared empty list when there are none). */
   const freshEvents = (snapshot: RenderSnapshot) => {
     const fresh = freshEventsAfter(snapshot.events, lastEventId);
 
-    for (const event of fresh) {
-      lastEventId = Math.max(lastEventId, event.id);
+    // eslint-disable-next-line @typescript-eslint/prefer-for-of -- a `for of` makes an iterator per call in the lower tiers (T-331)
+    for (let at = 0; at < fresh.length; at += 1) {
+      const event = fresh[at];
+
+      if (event !== undefined && event.id > lastEventId) {
+        lastEventId = event.id;
+      }
     }
 
     return fresh;
@@ -69,7 +100,7 @@ export const createMatchDriver = ({
     }
 
     const next = session.tick() + 1;
-    const failure = session.step(encodeTickInputs(next, inputs(latest, next)));
+    const failure = session.step(next, inputs(latest, next));
 
     if (failure !== undefined) {
       return failure;
@@ -83,20 +114,17 @@ export const createMatchDriver = ({
 
     latest = snapshot;
     ticksRun += 1;
-    onTick({
-      events: freshEvents(snapshot),
-      snapshot
-    });
+    reportTick(freshEvents(snapshot), snapshot);
   };
 
   /**
    * Adds wall-clock time: simulates the whole ticks it makes, then writes the snapshot with the tick fraction
    * left. Returns the snapshot to draw, or the failure that stopped the match.
    */
-  const advance = (deltaMs: number) => {
-    fedMs += Math.max(0, deltaMs);
+  const advanceBlock = (block: TimeBlock) => {
+    fed.ms += Math.max(0, block.deltaMs);
 
-    const { alpha, ticks } = loop.advance(deltaMs);
+    const ticks = loop.advanceBlock(block);
 
     for (let tick = 0; tick < ticks; tick += 1) {
       const failure = stepOnce();
@@ -106,30 +134,38 @@ export const createMatchDriver = ({
       }
     }
 
-    latest = readSnapshot(alpha);
+    latest = readSnapshotAt(block);
     framesDrawn += 1;
 
     return latest;
+  };
+
+  /** Scratch time cells for {@link advance}. */
+  const own = createTimeBlock();
+
+  /** {@link advanceBlock} for a caller that has the milliseconds as a number (tests). */
+  const advance = (deltaMs: number) => {
+    own.deltaMs = deltaMs;
+
+    return advanceBlock(own);
   };
 
   // The state at tick 0 is a snapshot too: the renderer has something to draw before the first tick.
   latest = readSnapshot(0);
 
   if (!(latest instanceof Error)) {
-    onTick({
-      events: freshEvents(latest),
-      snapshot: latest
-    });
+    reportTick(freshEvents(latest), latest);
   }
 
   /** The latest snapshot, or the failure that stopped the match. */
   const current = () => latest;
 
   /** Counters for the browser test. */
-  const stats = () => ({ fedMs, framesDrawn, ticksRun });
+  const stats = () => ({ fedMs: fed.ms, framesDrawn, ticksRun });
 
   return {
     advance,
+    advanceBlock,
     latest: current,
     stats
   };

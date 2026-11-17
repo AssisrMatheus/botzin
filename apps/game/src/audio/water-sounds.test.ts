@@ -363,7 +363,9 @@ describe('createWaterSounds', () => {
     const deep: [number, number, number] = [X, Y, SURFACE - 3];
 
     sounds.step(bot(deep, deep), undefined, sink);
-    sounds.keepOnly(new Set(), sink);
+    // A tick that steps no bot ends: the bot of the tick before is gone.
+    sounds.endTick(sink);
+    sounds.endTick(sink);
 
     expect(log).toEqual(['start waterBreath PlayerGR01', 'stop waterBreath']);
   });

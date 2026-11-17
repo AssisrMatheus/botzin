@@ -11,6 +11,11 @@ import {
   MAX_FREELOOK,
   orbitPose,
   type RayCast,
+  SAMPLE_EYE_ELEVATION,
+  SAMPLE_HEAD_YAW,
+  SAMPLE_ORBIT_ELEVATION,
+  SAMPLE_ORBIT_YAW,
+  SAMPLE_POS,
   thirdPersonPose,
   type Vec3
 } from './camera-rig.ts';
@@ -35,18 +40,22 @@ const params: CameraParams = {
 
 /** A ray that never hits. */
 const open: RayCast = {
-  /** No surface, so no normal. */
-  normal: () => 0,
-  /** No surface. */
-  t: () => -1
+  /** No surface: `t` -1 and a zero normal. */
+  into: (_from, _to, out) => {
+    out.fill(0);
+    out[0] = -1;
+  }
 };
 
 /** A ray that hits at fraction `t` on a surface with `normal`. */
 const wall = (t: number, normal: Vec3): RayCast => ({
-  /** The wall's normal component. */
-  normal: (_from, _to, axis) => normal[axis] ?? 0,
-  /** The wall's hit fraction. */
-  t: () => t
+  /** The wall's hit fraction and normal. */
+  into: (_from, _to, out) => {
+    out[0] = t;
+    out[1] = normal[0];
+    out[2] = normal[1];
+    out[3] = normal[2];
+  }
 });
 
 /** A fresh output pose. */
@@ -584,5 +593,28 @@ describe('the mode readout across a turn hand-over (T-188)', () => {
       'starting',
       0
     ]);
+  });
+});
+
+describe('rig.sample (T-331)', () => {
+  test('writes the same values as the getters', () => {
+    const rig = createCameraRig(params);
+
+    rig.route(
+      { id: 1, kind: 'bot', pitch: 0.3 },
+      { pitch: 0.1, yaw: 0.2 },
+      true
+    );
+    rig.advance(0.2, false);
+
+    rig.sampleInput.alpha = 0.4;
+
+    const cells = rig.sample();
+
+    expect(cells[SAMPLE_EYE_ELEVATION]).toBe(rig.eyeElevation(0.4));
+    expect(cells[SAMPLE_HEAD_YAW]).toBe(rig.headYaw(0.4));
+    expect(cells[SAMPLE_ORBIT_ELEVATION]).toBe(rig.orbitElevation(0.4));
+    expect(cells[SAMPLE_ORBIT_YAW]).toBe(rig.orbitYaw(0.4));
+    expect(cells[SAMPLE_POS]).toBe(rig.pos());
   });
 });

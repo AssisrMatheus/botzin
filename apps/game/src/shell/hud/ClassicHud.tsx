@@ -7,13 +7,40 @@ import type { GameBus } from '../game-bus.ts';
 import { classicSame } from '../hud-same.ts';
 import { useGameState, useGameStateWhere } from '../use-game-state.ts';
 import { chat } from './chat-store.ts';
-import { PureClassicHud } from './PureClassicHud.tsx';
+import { clockSeconds } from './classic-text.ts';
+import { GuiText } from './gui-text.tsx';
+import { CLOCK_STYLE, PureClassicHud } from './PureClassicHud.tsx';
 
 /** `moveMap.bind(keyboard, u, toggleMessageHud)` and `y`, `teamMessageHud` (`script:base/client/default.bind.cs:605-606`). */
 const OPEN_KEYS: Readonly<Record<string, boolean | undefined>> = {
   u: false,
   y: true
 };
+
+/** The text of the last clock value read, so a tick that leaves the second alone makes no string. */
+const lastClock = { seconds: Number.NaN, text: '' };
+
+/** The turn clock's text for the live values (whole seconds, `clockSeconds`), cached by the second. */
+const selectClockText = (live: GameBus['live']) => {
+  const seconds = live.clockRunning ? Math.ceil(live.clockMs / 1000) : 0;
+
+  if (seconds !== lastClock.seconds) {
+    lastClock.seconds = seconds;
+    lastClock.text = clockSeconds(live.clockRunning ? live.clockMs : null);
+  }
+
+  return lastClock.text;
+};
+
+/** The turn clock: follows the live values on its own, so the clock changing re-renders this control and nothing else (T-331). */
+const ClassicClock = memo(({ bus }: { readonly bus: GameBus }) => (
+  <GuiText
+    {...CLOCK_STYLE}
+    text={useSyncExternalStore(bus.subscribeLive, () =>
+      selectClockText(bus.live)
+    )}
+  />
+));
 
 /** Mounts the Classic HUD for one bus; skipped while its parent (the dev panel, 4 Hz) re-renders for other reasons. */
 export const ClassicHud = memo(({ bus }: { readonly bus: GameBus }) => {
@@ -81,6 +108,7 @@ export const ClassicHud = memo(({ bus }: { readonly bus: GameBus }) => {
         },
         open: log.open
       }}
+      clock={<ClassicClock bus={bus} />}
       localClient={localClient}
       match={match}
       stage={{ height, width }}

@@ -32,6 +32,8 @@ export const toScene = ([x, y, z]: Vec3) => [x, z, -y] as const;
 
 /** Where {@link blendPoseInto} writes: one pose reused by every call, so a frame allocates none. */
 export type PoseScratch = {
+  /** The blend fraction {@link blendPoseInto} reads, written by the caller (a field: a double argument would be boxed, T-340). */
+  alpha: number;
   pitch: number;
   position: [number, number, number];
   yaw: number;
@@ -39,23 +41,28 @@ export type PoseScratch = {
 
 /** A scratch for {@link blendPoseInto}. */
 export const createPoseScratch = (): PoseScratch => ({
+  alpha: 0,
   pitch: 0,
   position: [0, 0, 0],
   yaw: 0
 });
 
 /** {@link blendPose} written into `out` (the same values), for the per-frame path. */
-export const blendPoseInto = (
-  out: PoseScratch,
-  prev: Pose,
-  curr: Pose,
-  alpha: number
-) => {
-  out.pitch = lerp(prev.pitch, curr.pitch, alpha);
-  out.position[0] = lerp(prev.position[0], curr.position[0], alpha);
-  out.position[1] = lerp(prev.position[1], curr.position[1], alpha);
-  out.position[2] = lerp(prev.position[2], curr.position[2], alpha);
-  out.yaw = lerpAngle(prev.yaw, curr.yaw, alpha);
+export const blendPoseInto = (out: PoseScratch, prev: Pose, curr: Pose) => {
+  const { alpha } = out;
+
+  // `lerp` and `lerpAngle` written inline: each call with double arguments is a heap number per argument when not inlined (T-340).
+  out.pitch = prev.pitch + (curr.pitch - prev.pitch) * alpha;
+  out.position[0] =
+    prev.position[0] + (curr.position[0] - prev.position[0]) * alpha;
+  out.position[1] =
+    prev.position[1] + (curr.position[1] - prev.position[1]) * alpha;
+  out.position[2] =
+    prev.position[2] + (curr.position[2] - prev.position[2]) * alpha;
+  out.yaw =
+    prev.yaw +
+    (((((curr.yaw - prev.yaw) % TURN) + TURN + Math.PI) % TURN) - Math.PI) *
+      alpha;
 
   return out;
 };

@@ -1,12 +1,13 @@
 // HUD container: reads what the HUD shows from the bus and turns clicks into bus actions and events. It holds no
 // markup decisions; those live in `PureHud`.
-import { useCallback } from 'react';
+import { useCallback, useMemo } from 'react';
 
 import type { GameBus } from './game-bus.ts';
 
 import { selectHudScale } from './game-bus.ts';
 import { panelSame } from './hud-same.ts';
 import { ClassicHud } from './hud/ClassicHud.tsx';
+import { createLiveText } from './live-text.ts';
 import { PureHud } from './PureHud.tsx';
 import {
   useEventCount,
@@ -25,11 +26,15 @@ export const Hud = ({ bus }: { readonly bus: GameBus }) => {
   const scale = useGameState(bus, selectHudScale);
   const status = useGameState(bus, (state) => state.status);
   const terrain = useGameState(bus, (state) => state.sceneTerrain);
-  const device = useGameState(
-    bus,
-    ({ viewport }) =>
-      `${String(viewport.deviceWidth)}x${String(viewport.deviceHeight)} @${String(viewport.dpr)}x`
+  const viewport = useGameState(bus, (state) => state.viewport);
+  // The text is made when the viewport changes, not on every bus read (T-331).
+  const device = useMemo(
+    () =>
+      `${String(viewport.deviceWidth)}x${String(viewport.deviceHeight)} @${String(viewport.dpr)}x`,
+    [viewport]
   );
+  // The clock, power and tick write their own text per tick, so a tick renders nothing here (T-331).
+  const live = useMemo(() => createLiveText(bus), [bus]);
   const laps = useEventCount(bus, 'object/lap');
   // Stable callbacks keep the shell panel's memo valid across the per-tick re-render (T-158).
   const onReset = useCallback(() => {
@@ -55,6 +60,7 @@ export const Hud = ({ bus }: { readonly bus: GameBus }) => {
         device={device}
         labels={labels}
         laps={laps}
+        live={live}
         match={match}
         message={message}
         net={net}

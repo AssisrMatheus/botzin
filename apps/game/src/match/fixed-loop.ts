@@ -9,26 +9,59 @@
  */
 export const MAX_TICKS_PER_FRAME = 10;
 
+/**
+ * The time block of {@link createFixedLoop}'s `advanceBlock`: the wall-clock milliseconds in, the tick fraction out. A plain
+ * object with number fields, not a typed array: an indexed read needs `?? 0`, which makes the double a tagged value that is
+ * boxed in the lower tiers (T-340).
+ */
+export type TimeBlock = { alpha: number; deltaMs: number };
+
+/** Makes a zeroed time block. */
+export const createTimeBlock = (): TimeBlock => ({ alpha: 0, deltaMs: 0 });
+
 /** Creates the accumulator for a tick length in milliseconds (`ruleset.tickMs`, read from the simulation). */
 export const createFixedLoop = (
   tickMs: number,
   maxTicks = MAX_TICKS_PER_FRAME
 ) => {
-  let accumulator = 0;
+  // A closure-captured `let` holding a double is a heap number replaced on every write; a field of a plain object is not, and reading it needs no `?? 0`, which boxes the double in the lower tiers (T-331, T-340).
+  const cell = { left: 0 };
+  /** The result, reused: the caller reads it before the next call. */
+  const result = { alpha: 0, ticks: 0 };
 
-  /** Adds `deltaMs` of wall-clock time; returns the ticks to simulate now and the fraction of a tick left. */
-  const advance = (deltaMs: number) => {
-    accumulator = Math.min(
-      accumulator + Math.max(0, deltaMs),
+  /** Scratch time cells for {@link advance}. */
+  const own = createTimeBlock();
+
+  /**
+   * Adds the wall-clock milliseconds in `block.deltaMs`; returns the ticks to simulate now and writes the fraction of a tick
+   * left into `block.alpha`. No double crosses the call (T-340).
+   */
+  const advanceBlock = (block: TimeBlock) => {
+    const held = Math.min(
+      cell.left + Math.max(0, block.deltaMs),
       maxTicks * tickMs
     );
 
-    const ticks = Math.floor(accumulator / tickMs);
+    // `| 0`: a whole number as an int32 is a small integer when returned, not a heap number (T-340).
+    const ticks = Math.floor(held / tickMs) | 0;
 
-    accumulator -= ticks * tickMs;
+    const left = held - ticks * tickMs;
 
-    return { alpha: accumulator / tickMs, ticks };
+    cell.left = left;
+
+    block.alpha = left / tickMs;
+
+    return ticks;
   };
 
-  return { advance };
+  /** Adds `deltaMs` of wall-clock time; returns the ticks to simulate now and the fraction of a tick left. */
+  const advance = (deltaMs: number) => {
+    own.deltaMs = deltaMs;
+    result.ticks = advanceBlock(own);
+    result.alpha = own.alpha;
+
+    return result;
+  };
+
+  return { advance, advanceBlock };
 };
