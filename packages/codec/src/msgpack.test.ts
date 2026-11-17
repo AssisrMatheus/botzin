@@ -144,3 +144,23 @@ describe('decoder strictness matches odinlite', () => {
     });
   });
 });
+
+describe('encode without copying plain values (T-331)', () => {
+  test('writes the same bytes for nested plain data, a changed entry and a __proto__ key', () => {
+    const nested = { list: [1, 'a', { deep: [true, null] }], tick: 3 };
+    const mixed = { items: [1n, new Map([[1, 2]])], tick: 3 };
+    const proto = JSON.parse('{"__proto__":1,"a":2}') as unknown;
+
+    for (const value of [nested, mixed, proto]) {
+      const first = encode(value);
+
+      expect(encode(value)).toEqual(first);
+      expect(decode(first)).toEqual({ ok: true, value: expect.anything() });
+    }
+
+    // The old path rebuilt every object through `Object.fromEntries`; the bytes must be those of that copy.
+    expect(encode(proto)).toEqual(
+      encode(Object.fromEntries(Object.entries(proto as object)))
+    );
+  });
+});

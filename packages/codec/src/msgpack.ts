@@ -167,7 +167,7 @@ const wrap = (value: unknown, depth: number): unknown => {
   if (typeof value !== 'object' || value === null || value instanceof Date)
     return value;
 
-  if (Array.isArray(value)) return value.map((entry) => wrap(entry, depth + 1));
+  if (Array.isArray(value)) return wrapArray(value, depth);
 
   if (value instanceof Map)
     return frameExtension(MAP, packer.pack(wrap([...value], depth + 1)));
@@ -183,9 +183,75 @@ const wrap = (value: unknown, depth: number): unknown => {
       new Uint8Array(value.buffer, value.byteOffset, value.byteLength)
     );
 
-  return Object.fromEntries(
-    Object.entries(value).map(([key, entry]) => [key, wrap(entry, depth + 1)])
-  );
+  return wrapObject(value, depth);
+};
+
+/**
+ * Wraps an array's entries. Returns the array itself while no entry changed (msgpackr writes the same bytes for it),
+ * so the common message of numbers, strings and plain objects is not copied (T-331).
+ */
+const wrapArray = (value: readonly unknown[], depth: number): unknown => {
+  let copy: undefined | unknown[];
+
+  for (let index = 0; index < value.length; index++) {
+    const entry = value[index];
+    const wrapped = wrap(entry, depth + 1);
+
+    if (copy === undefined && wrapped !== entry) {
+      copy = value.slice(0, index);
+    }
+
+    copy?.push(wrapped);
+  }
+
+  return copy ?? value;
+};
+
+/** Sets an own data property the way `Object.fromEntries` does, so a `__proto__` key stays a key. */
+const define = (
+  target: Record<string, unknown>,
+  key: string,
+  value: unknown
+) => {
+  Object.defineProperty(target, key, {
+    configurable: true,
+    enumerable: true,
+    value,
+    writable: true
+  });
+};
+
+/**
+ * Wraps an object's own enumerable entries, in `Object.entries` order. A plain object whose entries all stay as they
+ * are is returned itself; every other shape (a class instance, a changed entry) is rebuilt as a plain object as before.
+ */
+const wrapObject = (value: object, depth: number): unknown => {
+  const plain =
+    Object.getPrototypeOf(value) === Object.prototype ||
+    Object.getPrototypeOf(value) === null;
+  let copy: Record<string, unknown> | undefined = plain ? undefined : {};
+
+  for (const key in value) {
+    if (!Object.hasOwn(value, key)) continue;
+
+    const entry = (value as Record<string, unknown>)[key];
+    const wrapped = wrap(entry, depth + 1);
+
+    if (copy === undefined && wrapped !== entry) {
+      copy = {};
+
+      for (const earlier in value) {
+        if (earlier === key) break;
+
+        if (Object.hasOwn(value, earlier))
+          define(copy, earlier, (value as Record<string, unknown>)[earlier]);
+      }
+    }
+
+    if (copy !== undefined) define(copy, key, wrapped);
+  }
+
+  return copy ?? value;
 };
 
 /**
@@ -275,7 +341,7 @@ export class InvalidMessageError extends Error {
 
 /** Encodes a value with the shared wire extension table. */
 export const encode = (value: unknown) =>
-  Uint8Array.from(packer.pack(wrap(value, 0)));
+  new Uint8Array(packer.pack(wrap(value, 0)));
 
 /** Decodes one bounded frame and rejects unknown extensions. */
 export const decode = (bytes: ArrayBuffer | Uint8Array) => {
