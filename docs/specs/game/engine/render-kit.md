@@ -1,0 +1,112 @@
+# Render kit
+
+> **Status:** Planned. Page 8 of the [engine series](index.md). Depends on [`engine-and-scene.md`](engine-and-scene.md)
+> and [`asset-loading.md`](asset-loading.md). Pipeline: ADR 0015. Presets: ADR 0018. Textures: ADR 0016. Instancing:
+> ADR 0026.
+
+The rendering code every scene reuses, so a menu backdrop, the customisation turntable and the match draw a bot, a map
+or a weapon exactly the same way. The kit is **code reuse, not a shared system**: a scene calls its factories, owns
+what they return, and drives it from its own `frame`. The kit decides how things look; it never decides what they do.
+
+## Same preset, same pixels
+
+- `createRenderStack(context, preset)` builds a scene's lighting, fog model, sky and render pipeline from a graphics
+  preset (ADR 0018), with the pipeline's fixed stage slots (ADR 0015). It returns `render(scene, camera)`, `resize`,
+  `readFrame` (offscreen render and readback, as the match's test seam does today) and `dispose`.
+- Two scenes built with the same preset and the same scene content produce the same image (visual parity, 95%, as
+  `architecture/validation.md` defines). That is the guarantee "draws exactly like the match" rests on: the customisation
+  scene passes the Classic preset and gets the match's lighting, fog model, tone mapping and output.
+- A scene may pass a different preset (a menu that wants a softer look). It never patches the stack after building it;
+  a variant is a preset value.
+- Each scene has its own stack instance, because the pipeline holds per-scene render targets. The compiled pipelines
+  behind it are shared through the one renderer ([engine-and-scene.md](engine-and-scene.md#one-renderer-per-page)).
+
+## Shape templates and views
+
+- **Template**, built once per shape and cached by the engine ([asset-loading.md](asset-loading.md#gpu-content-caches)):
+  geometry, materials prepared for the lighting model, the detail-level table (`renderer/shape-detail.ts`), the node
+  and bone layout, and the [animation data](animation.md#shared-per-shape-data).
+- **View**, instantiated from a template (the Prototype pattern): its own node tree and bone matrices, sharing the
+  template's geometry and materials. Instantiation allocates, so it happens on the action path: at `create`, or when a
+  scene spawns something.
+- A view exposes **write methods only**: `setTransform`, `setVisible`, `setDetail`, `setTint`, `mount(child, node)`
+  (a weapon on `Mount0`), and the pose writes of [animation.md](animation.md). It holds no timers, subscribes to
+  nothing, reads no state.
+- Terrain views and interior views follow the same split: data from the sim release or the bundle, a view with write
+  methods, owned by the scene.
+- Repeated static geometry uses instancing (ADR 0026) inside the view factory; a scene asks for "the statics of this
+  map", not for instanced meshes.
+
+## Views and drivers
+
+Behaviour is in **drivers**, and drivers are scene code (the Strategy pattern: the same views, different behaviour).
+
+| Scene         | Driver reads                                                             | Driver writes                                          |
+| ------------- | ------------------------------------------------------------------------ | ------------------------------------------------------ |
+| Match         | The sim frame (`match/frame-reader.ts`), interpolated (INV-PLATFORM-007) | Bot, projectile, item and effect views; the camera rig |
+| Customisation | Its reducer state: chosen parts, the turntable angle                     | One bot view, its weapon view, a fixed rig             |
+| Menu          | Its reducer state and the frame clock                                    | A backdrop: a map view, an idle bot                    |
+
+A driver is one function the scene's `frame` calls, looping over flat arrays of views. There is no update callback per
+view and no event between a driver and its views.
+
+### Columns, not objects per element
+
+A kind of element (bots, projectiles, items, menu tiles) keeps its per-instance numbers in typed-array columns indexed by
+a dense slot: transform, flags (hidden, culled, not pickable), pose thread times, a version counter per slot. The owner
+declares the columns, grouped by what they describe, and sizes them at `create`; a driver loops over them with plain
+indexed loops. The three.js objects a view needs live beside the columns, created once per slot. Not every value is a
+separate attachable piece: an element's makeup is decided in code when it is created ([koota.md](koota.md)).
+
+### Appeared and disappeared
+
+Each tick, the match driver compares the sim frame's entity ids with the previous tick's and fills two preallocated
+lists: entities that appeared and entities that disappeared. The scene drains them on the action path: it takes a slot
+and builds or mounts a view for each appeared entity (waiting for its bundle if needed,
+[asset-loading.md](asset-loading.md#readying-a-scene-and-a-behaviour)), and releases the slot of each disappeared one.
+The frame path never creates or destroys a view; it only writes into mounted ones. Other scenes do the same from their
+own state when their elements come and go.
+
+## Parent and child elements
+
+A scene may have elements inside elements: a weapon mounted on a bot, a nameplate over it, a tile inside a menu panel,
+a part on the customisation bot. The scene owns that hierarchy; there is no generic relation system.
+
+- **Transforms follow the three.js graph.** A child view is added under its parent's node (a weapon under `Mount0`), so
+  three.js composes the world transform. The kit's `mount(child, node)` does it.
+- **Logic follows a parent column.** When the scene needs the relationship itself (remove the children of a removed
+  parent, skip the children of a hidden parent), the child's slot has a parent column holding the parent's
+  generation-checked handle ([pools.md](pools.md#handles)). A stale handle means the parent is gone.
+- **Parents first.** Where a loop needs a parent's result before its children (a child placed relative to its parent's
+  computed pose outside the three.js graph), the slots are ordered parents first. The order is rebuilt only when the
+  hierarchy changes, on the action path.
+- **Teardown cascades through the disposer.** A child is created after its parent and registered with the same disposer,
+  which runs in reverse order, so children are released before their parents. Removing one parent at run time releases
+  its children first, then the parent, on the action path.
+- A scene with no hierarchy carries no parent column.
+
+## Materials
+
+- Materials are TSL node materials (the three.js references in AGENTS.md).
+- **A cached material is never edited.** A scene that needs different uniforms clones each distinct material it changes
+  **once per scene**, keeps one clone for every mesh that used the original, and disposes each clone once. Cloning per
+  placement multiplies GPU work; editing the cached one corrupts it for the next scene.
+- Per-instance differences (tint, fade, team colour) are instance attributes or uniforms the view writes, not per-view
+  material clones.
+
+## What exists today
+
+The pieces exist inside the match and are cut out when the match becomes a scene:
+
+| Today                                                                              | Becomes                            |
+| ---------------------------------------------------------------------------------- | ---------------------------------- |
+| `renderer/pipeline.ts`, `scene-lighting.ts`, `world-fog*.ts`, `sky*.ts`            | the render stack                   |
+| `renderer/match-scene-objects.ts` `loadShape`, `match-model.ts`, `shape-detail.ts` | shape templates and views          |
+| `renderer/match-statics.ts`, `match-interiors.ts`, `@botzin/terrain-view`          | static, interior and terrain views |
+| The placement code in `match-engine.ts`                                            | the match driver                   |
+
+## Rules
+
+- No allocation in a view's write methods or a driver's loop.
+- A kit factory registers everything it creates with the disposer it is given.
+- The kit reads no URL, no bus and no settings store; the scene passes what it needs.

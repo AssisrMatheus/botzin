@@ -24,6 +24,11 @@ _Last updated: 2026-11-17_
 
 ## Queued
 
+- Engine, scenes, assets and versions (owner, 2026-11-17): specs `specs/game/engine/` and `specs/release/versions.md`,
+  ADR 0031 and ADR 0032 (accepted with changes after the independent review, changes applied), INV-RELEASE-001 to 003;
+  parent T-360 with children T-361 to T-372. Uncommitted docs only.
+- T-373 filed (owner, 2026-11-17): MessagePack only on the network; move the statics shape blob, the snapshot tail and
+  the MessagePack step exports to fixed layouts, with a guard check. After T-335.
 - MVP push (owner, 2026-11-07; `requirements.md` "MVP definition", "Match size": 2 players x 2 bots).
 - Up to three workers within the memory floor.
 - Session handoff: `handoff/2026-11-08-orchestrator-mvp-milestone.md`.

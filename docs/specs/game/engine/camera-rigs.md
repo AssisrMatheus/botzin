@@ -1,0 +1,48 @@
+# Camera rigs
+
+> **Status:** Planned. Page 11 of the [engine series](index.md). Depends on [`engine-and-scene.md`](engine-and-scene.md).
+> Frame-rate motion: INV-PLATFORM-007.
+
+A **rig** is a camera controller a scene creates and owns: the camera, its projection, how it follows or orbits, and
+its limits. The engine has no camera.
+
+## The contract
+
+```ts
+const rig = createOrbitRig(context, { fov, near, far, limits });
+rig.camera; // the three.js camera; stable for the rig's life
+rig.setTarget(x, y, z); // what to look at, written by the driver
+rig.update(info); // once per frame, from the scene's frame
+rig.cut(); // the next update snaps instead of blending
+rig.onCameraChange(fn); // when the rig swaps its camera (projection change)
+rig.dispose();
+```
+
+- **Created in `create`**, registered with the scene's disposer, updated by the scene's `frame` in the order the scene
+  chooses (after the drivers that move its target, before audio reads the listener and before render).
+- **Subscribes to the viewport** through its context, so its aspect follows the canvas; the subscription ends with the
+  scene.
+- **Limits are relative** to what the rig frames (a multiple of the framed distance, of the scene's radius), so the
+  same rig works on every map without retuning.
+- **Continuous input stays in the rig.** Drag and wheel move the camera inside the rig; they are never dispatched as
+  actions ([state.md](state.md#the-frame-path-never-dispatches-per-frame)).
+- **A projection change swaps the camera live** and calls `onCameraChange` listeners, so the audio listener and picking
+  re-read it instead of keeping a stale camera.
+- **Motion follows INV-PLATFORM-007**: centres and angles move at the frame rate; a cut (new target, respawn, mode
+  change) snaps.
+
+## Rigs
+
+| Rig       | Used by                                                      | Today                                                       |
+| --------- | ------------------------------------------------------------ | ----------------------------------------------------------- |
+| Match     | The match: follow, orbit, the original's camera modes        | `match/camera-rig.ts`, the camera code in `match-engine.ts` |
+| Turntable | Customisation: a fixed distance around one bot, drag to turn | none                                                        |
+| Fixed     | Menus: a placed camera with an optional slow drift           | none                                                        |
+
+The match rig is ported behaviour: its rules come from the original (camera follow chosen by the simulation, the
+original's distances) and stay cited as they are now. The other rigs are presentation the port designs.
+
+## Levers
+
+The match rig keeps today's `camera` group (`renderer/camera-params.ts`); a rig made for one scene alone uses a
+prefixed group (`customize.turntable`). Groups follow the active scene ([scene-levers.md](scene-levers.md)).

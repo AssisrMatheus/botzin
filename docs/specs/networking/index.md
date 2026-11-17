@@ -1,0 +1,8 @@
+# Networking specs
+
+> **Status:** Built
+
+| Page                                     | Covers                                                            |
+| ---------------------------------------- | ----------------------------------------------------------------- |
+| [`relay-protocol.md`](relay-protocol.md) | How the relay client and server talk (T-085, ADR 0013)            |
+| [`nat-test.md`](nat-test.md)             | The NAT verification harness for peer-to-peer connections (T-018) |

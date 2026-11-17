@@ -21,12 +21,70 @@ The task file is the main channel. A subagent's final report is a draft. What co
 
 ## Roles
 
-- **Orchestrator:** the main session. It picks the task, briefs the worker, runs or checks the oracle, records the
-  result and moves the file. It does not do the worker's analysis itself.
-- **Worker:** `re-analyst` (Sonnet or Codex) or `re-explorer`. It makes one attempt on one task.
+- **Orchestrator:** the main session. It picks the task, runs or checks the oracle, records the result and moves the
+  file. It does the work itself when the work shares its context, and delegates the rest
+  ([Main loop first](#main-loop-first)).
+- **Worker:** `re-analyst` (Sonnet or Codex) or `re-explorer`, used for a self-contained piece of work. It makes one
+  attempt on one task.
+- **Validator:** an Opus `re-architect` with fresh context. It checks a finished task against its spec and oracle and
+  never validates work it did ([`validation.md`](validation.md)).
 - **Oracle:** the check named in the task ([`validation.md`](validation.md)). It decides PASS or FAIL.
 - **Escalation:** `re-architect`, for tasks at the retry cap and for tasks without an oracle.
 - **User:** answers the questions in the task file. Only the user changes an invariant.
+
+## Main loop first
+
+> **Status:** Built (owner, 2026-11-17). Source: Anthropic, "Building agents: When to fold subagents into your main
+> agent loop" (2026-10-22,
+> [article](https://claude.com/resources/articles/building-agents-when-to-fold-subagents-into-your-main-agent-loop)).
+
+A single agent with skills often beats a set of subagents on quality, cost and latency: one context holds the whole
+problem, and nothing is lost in a handoff. Subagents still win for verification, parallel work and isolation. So the
+main session does the work by default and delegates only where delegation wins.
+
+**Do it in the main session** when the work shares its context:
+
+- chained tasks on the same files or data, where one task's output feeds the next;
+- anything that would need a long brief going out and a lossy summary coming back;
+- small work that costs less to do than to brief and check.
+
+**Delegate to a subagent** only when one of these holds:
+
+1. **Context bloat.** A self-contained piece would flood the main context (a large sweep, a long investigation), or the
+   main session is measurably degrading.
+2. **Parallel, independent work** with a clean interface and its own oracle, whose context can be thrown away after (a
+   Rust tool, a separate module, a lookup sweep).
+3. **Fresh eyes or a different setup.** Black-box verification: the validator gets the diff, the spec, the oracle and
+   the run records, never the implementer's conclusions. Also work that needs other tools or instructions (Codex).
+
+**How to delegate:**
+
+- **Split by context, never by problem type.** One worker owns one self-contained piece end to end. Never a chain of
+  specialists passing a result along: each handoff loses fidelity.
+- **A subagent is a tool.** The main session keeps the loop and the decisions. It writes a self-contained brief and
+  checks the return against real data (the diff, the run records), never against the summary alone.
+- **Every return has the same shape**, at most 8 lines:
+
+  ```text
+  STATUS: READY FOR VALIDATION | PARTIAL - <what remains> | BLOCKED - <what it needs>
+  Changed: <paths>
+  Checks: <command> -> PASS|FAIL (<run-record path>), one per line
+  Spec: <pages updated> | unchanged: <why>
+  Open: <questions, or none>
+  ```
+
+**Measure, change one thing at a time, keep what holds up.**
+
+- The evaluation set is what the project already has: each task's oracle, the closing suites and the allocation gate.
+  Run a check more than once before trusting a change, and look at which checks flipped, not only the total.
+- Every Attempt log entry names who did the work, so a session can compare: attempts per task, first-pass validation,
+  suites that flipped, wall time.
+- Move one kind of work at a time between the main session and subagents. Keep delegating a kind of work only if doing
+  it in the main session measurably does worse.
+
+**Keep the main context lean with progressive disclosure.** Procedure lives in skills and rules live in specs, loaded
+when needed. A prompt names them instead of restating them. When the main context grows long, write the handoff and
+restart; files are the memory.
 
 ## The loop
 
@@ -35,11 +93,12 @@ The orchestrator's `/loop` prompt is [`orchestrator-prompt.md`](orchestrator-pro
 
 1. **Pick.** Choose an open task whose dependencies are done and whose oracle exists. Prefer the smallest scope
    and the strongest oracle. One task file has one writer at a time; parallel workers get disjoint tasks and paths.
-2. **Brief.** Give the worker the task file path, the invariants that apply, and the scope. The brief points at
+2. **Brief.** When the task is delegated, give the worker the task file path, the invariants that apply, and the scope. The brief points at
    files instead of copying them. The worker reads the attempt log first and does not repeat a failed approach
    unchanged.
-3. **Attempt.** The worker does the work and runs the oracle itself.
-4. **Record.** The worker appends an entry to `## Attempt log` and bumps `Attempts`. A worker that stops without
+3. **Attempt.** The main session or the worker does the work and runs the oracle.
+4. **Record.** Whoever did the work appends an entry to `## Attempt log` (naming "main loop" or the agent and model)
+   and bumps `Attempts`. A worker that stops without
    writing its entry has used up the attempt anyway. The orchestrator writes the entry from what it saw.
 5. **Verify.** The orchestrator re-runs the oracle, or reads its recorded output, and checks the diff against the
    rules in [Protecting the oracle](validation.md#protecting-the-oracle).

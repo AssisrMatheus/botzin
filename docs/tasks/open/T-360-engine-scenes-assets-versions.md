@@ -1,0 +1,67 @@
+# T-360: Engine, scenes, assets and versions (ADR 0031, ADR 0032)
+
+- **Goal:** G1, G4, G5
+- **Agent:** orchestrator: main loop for the chained children, re-analyst for the self-contained ones (see Execution)
+- **Oracle:** PASS when every child below is done (each passes its own oracle) and, on the final tree, every suite
+  (`test:e2e`, Classic, MVP, levers) passes on one key on the real GPU with the allocation gate at zero per-frame
+  allocation, and the match loads and plays from the local CDN (`work/cdn/`) with released versions, not `dev`.
+- **Attempts:** 0/3
+- **Depends on:** none (ADR 0031 and ADR 0032 accepted with changes after the independent review, 2026-11-17)
+
+## Objective
+
+Build the design of the engine series ([`specs/game/engine/`](../../specs/game/engine/index.md)) and the release versions
+([`specs/release/versions.md`](../../specs/release/versions.md)): one engine per page, self-managing scenes, versioned asset bundles served from a
+local CDN directory, and the match as the first scene. Owner request, 2026-11-17.
+
+## Children
+
+| Task                                              | What                                                                              | Depends on                        |
+| ------------------------------------------------- | --------------------------------------------------------------------------------- | --------------------------------- |
+| [T-361](T-361-engine-core.md)                     | Engine core: store, disposer, event bus, frame loop                               | none                              |
+| [T-362](T-362-scene-manager.md)                   | Scene manager, registry, params and navigation                                    | T-361                             |
+| [T-363](T-363-asset-bundles-pack.md)              | Asset bundles: schemas, manifests and an assets index from asset-pack             | none                              |
+| [T-364](T-364-asset-runtime-scope.md)             | Asset runtime and scene asset scope                                               | T-361, T-363                      |
+| [T-365](T-365-release-tool-local-cdn.md)          | Release files and the local CDN                                                   | T-363                             |
+| [T-366](T-366-client-versions.md)                 | Versions in the client: pins, ABI check, active-match record, reload              | T-362, T-365                      |
+| [T-367](T-367-versions-on-the-wire.md)            | Versions on the wire: hello, room settings, start record, replay header           | T-366                             |
+| [T-368](T-368-render-kit-extraction.md)           | Render kit: render stack, shape templates and views, world views                  | T-364                             |
+| [T-369](T-369-animation-kit.md)                   | Animation kit: shared shape data, pose state, sampler with transitions and blends | T-368                             |
+| [T-370](T-370-match-scene.md)                     | The match as a scene                                                              | T-362, T-364, T-366, T-368, T-369 |
+| [T-371](T-371-warm-up-and-decode-measurements.md) | Shader warm-up and audio decode before the first gesture, measured                | T-370                             |
+| [T-372](T-372-sim-from-derived-documents.md)      | The match feeds the sim the derived documents, never the original files           | none                              |
+
+Not filed yet: the customisation and menu scenes. Each needs its own scene spec (its params, state and driver) first.
+
+## Execution
+
+Main loop first ([`agent-loop.md`](../../architecture/agent-loop.md#main-loop-first)): the session does the work that
+shares its context and delegates the rest.
+
+| Who                                | Children                   | Why                                                                                                                                                                |
+| ---------------------------------- | -------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Main loop, in order                | T-361, T-362, T-364, T-366 | One chain in `engine/`: each builds on the last one's types and context (store, scope, assets, versions at boot)                                                   |
+| Main loop, in order                | T-368, T-369, T-370        | One chain over `match-engine.ts` and `renderer/`: the same files and data, each feeding the next. Splitting them would hand off the same large context three times |
+| re-analyst, in parallel            | T-363, T-365               | Rust tools with clean interfaces and their own oracles (`asset-pack`, the release tool); the main loop needs only their output                                     |
+| re-analyst, in parallel            | T-372, T-367               | Self-contained: the sim's inputs, and message fields in `packages/transport`                                                                                       |
+| re-analyst                         | T-371                      | Real-GPU measurement runs whose logs would flood the main context                                                                                                  |
+| re-architect (Opus), fresh context | every child                | Black-box validation: the diff, the spec, the oracle and run records, never the implementer's conclusions                                                          |
+
+Measure as the session goes: each Attempt log entry names who did the work; compare attempts, first-pass validations
+and flipped checks between the main-loop chain and the delegated children, and move a kind of work only when the
+numbers say so, one kind at a time.
+
+## Done when
+
+- [ ] Every child done
+- [ ] The final-tree suites and the local-CDN match pass (oracle)
+- [ ] Every page of the engine series has its `## Covers` section
+
+## Notes / evidence
+
+- Write paths per child are disjoint; T-368, T-369 and T-370 all touch `apps/game/src/renderer/` and run in sequence.
+- Children that move files keep tests beside their modules and move nothing outside their stated paths.
+
+## Questions
+
+## Attempt log

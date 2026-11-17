@@ -1,0 +1,128 @@
+# Asset bundles
+
+> **Status:** Planned. Page 6 of the [engine series](index.md). Depends on
+> [`../../release/versions.md`](../../release/versions.md). Formats: INV-ASSETS-001. Distribution: INV-ORIGINALS-005.
+
+What an asset bundle is, what it contains, how bundles of one assets version sit in CDN folders, and how the client
+names them. This page owns the delivered shape; [`asset-loading.md`](asset-loading.md) owns how the client consumes it.
+
+Today the port has no bundles: the match fetches each file on its own from `/__dev/` routes (`renderer/dev-assets.ts`,
+`ktx-textures.ts`, `match-scene-objects.ts`, `audio/match-audio.ts`), and `tooling/asset-pack` converts files into
+`work/converted` without grouping them.
+
+## What a bundle is
+
+A **bundle** is the unit the client loads, caches and releases: everything needed to present one thing.
+
+| Bundle kind | Example logical name   | Holds                                                                                                                     |
+| ----------- | ---------------------- | ------------------------------------------------------------------------------------------------------------------------- |
+| map         | `maps/world_1`         | Interiors and their lightmaps, static shapes, sky and water textures, the terrain's textures and lightmap, ambient sounds |
+| bot         | `bots/bot01`           | The shape with its clips, its skins, its sounds                                                                           |
+| weapon      | `weapons/singlecannon` | The weapon shape and clips, projectile and effect shapes, its sounds                                                      |
+| item        | `items/healthpack`     | A field item's shape and sounds                                                                                           |
+| effects     | `effects/common`       | Shared particle textures and debris shapes                                                                                |
+| hud         | `hud/classic`          | HUD images and fonts                                                                                                      |
+| music       | `music/world_1`        | One streamed track                                                                                                        |
+
+- **Size is a choice per kind:** a bundle is what one scene decision needs at once. If a scene often needs half of a
+  bundle, split it; if two bundles are always loaded together, merge them.
+- **A bundle may depend on others** (`weapons/singlecannon` on `effects/common`). Dependencies load with it and are
+  released with it ([asset-loading.md](asset-loading.md#the-asset-runtime)).
+- **Nothing the simulation reads is in a bundle.** Terrain heights, collision and the content pack are in the sim
+  release ([versions](../../release/versions.md#what-belongs-to-which)), as data derived for the sim. A scene that draws
+  the terrain takes its shape from the sim release's heights-only `terrain.ter`; its textures and lightmap come from
+  the map bundle.
+
+## Formats
+
+INV-ASSETS-001 decides formats: glTF (`.glb`) for shapes, interiors and clips; KTX2 (Basis Universal, ADR 0016),
+WebP or AVIF for images; Ogg for sounds; JSON for data. An original format is allowed where a loader for it works.
+
+## CDN layout
+
+```text
+<assets base>/
+  2026.11.10.1/                  one assets version: immutable once published
+    index.json                   the version's bundle list
+    maps/world_1/manifest.json
+    maps/world_1/…files
+    bots/bot01/manifest.json
+    …
+  2026.11.17.1/
+    index.json                   may point unchanged bundles at an older folder or another origin
+```
+
+- **The assets version is the folder.** The client knows only its pinned version and the base; it fetches
+  `<assets base>/<version>/index.json` once at boot.
+- **The index maps logical names to manifest URLs.** A URL is resolved against the index's own URL, so it may be
+  relative (`maps/world_1/manifest.json`), point into an older version's folder (`../2026.11.10.1/maps/world_1/manifest.json`)
+  for a bundle that did not change, or be absolute on another origin. This is how bundles of one assets version can sit
+  in several CDN folders while the version stays one value.
+- **Everything under a version folder is immutable** (INV-RELEASE-003), cached for a year with `immutable`. Unchanged
+  bundles are never re-uploaded; a new version's index points at them. So a folder that any retained index references
+  is never retired, and retiring removes a whole folder, never part of one.
+- **Every file has `bytes` and `sha256`.** The loader checks the size as a file arrives; the hash is checked by the
+  release tooling ([versions: integrity](../../release/versions.md#integrity)).
+- **Files are resolved against their manifest's URL**, so a bundle can be moved by changing one line of the index.
+
+```jsonc
+// index.json
+{
+  "assets": "2026.11.17.1",
+  "bundles": {
+    "maps/world_1": "maps/world_1/manifest.json",
+    "bots/bot01": "../2026.11.10.1/bots/bot01/manifest.json"
+  }
+}
+
+// maps/world_1/manifest.json
+{
+  "bundle": "maps/world_1",
+  "dependencies": ["effects/common"],
+  "files": {
+    "interiors/castle.glb": { "kind": "gltf", "bytes": 182733, "sha256": "…" },
+    "textures/sky_01.ktx2": { "kind": "ktx2", "bytes": 65812, "sha256": "…", "colour": "srgb" },
+    "sounds/river_loop.ogg": { "kind": "audio", "bytes": 40211, "sha256": "…" }
+  },
+  "roles": { "sky": ["textures/sky_01.ktx2"], "ambient": ["sounds/river_loop.ogg"] }
+}
+```
+
+- `bytes` lets the loader report progress in bytes before anything arrives. `sha256` identifies the file and lets a
+  build check that an index points at what it claims.
+- `roles` name files by what they are for, so scene code asks for "the sky textures of this map", never for a path it
+  built itself.
+
+## Addressing
+
+- **Bundles are named by logical name, never by URL.** Scene code and plans say `maps/world_1`. The cache key is the
+  manifest URL the index resolves it to, so two names that resolve to the same manifest share one cached bundle.
+- **No path is composed from game data.** A map id or a weapon key becomes a bundle name through a lookup the content
+  or the index provides, never by string concatenation in scene code; a name that does not resolve is an error the
+  scene reports.
+
+## Validation
+
+Every delivered JSON (the index, each manifest, any data file) is untrusted. It is validated against its schema before
+any code reads a field; a document that fails fails the load observably and nothing reads part of it. The schemas live
+with the other game schemas (`packages/game-schema`) and are pinned by version: a new manifest shape is a new schema
+version, never a loosened old one.
+
+## Producing bundles
+
+`tooling/asset-pack` (Rust, INV-STRUCTURE-006) gains a bundle step that groups the converted files by bundle, writes
+each `manifest.json` with sizes and hashes, writes `index.json` for a new assets version, and checks every reference.
+That change is its own task.
+
+## Development and distribution
+
+- **Nothing is served publicly for now, but everything behaves as if it were** (owner, 2026-11-17). Release tooling
+  writes real assets versions (index, manifests, files) into the local CDN directory (`work/cdn/assets/`), served
+  locally with the CDN's headers; the client loads them through its configured assets base exactly as it would from a
+  CDN ([versions: local now, CDN later](../../release/versions.md#local-now-cdn-later)).
+- For quick iteration, the dev server serves a development assets version, `dev`, from `work/converted` under
+  `/__dev/assets/dev/`, through the same index and manifests, so dev, local release and a future CDN share one loader.
+  The production build never contains the dev routes (already checked for today's `/__dev/` routes,
+  [`../shell.md`](../shell.md#host)).
+- Original and converted game files are never published unless the original owners grant it (INV-ORIGINALS-005).
+  Going public is then a change of the assets base and a publish step; no loader changes.

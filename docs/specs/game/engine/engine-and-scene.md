@@ -1,0 +1,143 @@
+# Engine level and scene level
+
+> **Status:** Planned. Page 4 of the [engine series](index.md). Depends on [`state.md`](state.md) and
+> [`../../release/versions.md`](../../release/versions.md). Decision: [ADR 0031](../../../adr/0031-engine-and-scene-architecture.md).
+
+What exists once per page (the **engine**) and what exists once per scene (the **scene**), the context each receives,
+the frame loop that drives them, and how both tear down.
+
+## The split
+
+| Engine (one per page, created at mount)                                                             | Scene (one per transition, created by the scene manager)                                 |
+| --------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------- |
+| The canvas and the one `WebGPURenderer`, so one GPU device                                          | Its own three.js `Scene` graph and background                                            |
+| The frame loop and frame metrics                                                                    | Its camera rig and cameras ([camera-rigs.md](camera-rigs.md))                            |
+| The viewport (size, pixel ratio) and the coalesced pointer source                                   | Its render stack instance: pipeline, lighting, fog, sky ([render-kit.md](render-kit.md)) |
+| The asset runtime and the GPU content caches ([asset-loading.md](asset-loading.md))                 | Its asset scope: the leases it holds                                                     |
+| The one `AudioContext` ([audio.md](audio.md)) and the one `KTX2Loader` (ADR 0016)                   | Its listener, voices and loops                                                           |
+| `Versions` with `client` and `assets` ([versions](../../release/versions.md#carrying-the-versions)) | Its params, with their `Versions` including `sim`                                        |
+| The scene manager ([scene-management.md](scene-management.md))                                      | Its store, its effect queue and its event bus                                            |
+| The binding to the shell bus ([`../shell.md`](../shell.md#one-bus))                                 | Its views, drivers, pools and effect kits                                                |
+| The debug lever registry, in debug builds only                                                      | Its lever groups ([scene-levers.md](scene-levers.md))                                    |
+| The root disposer                                                                                   | Its own disposer                                                                         |
+
+The engine holds **no camera, no scene graph content and no game objects**. A scene that wants none of the match's
+camera, lighting or controls (a 2D menu over a 3D backdrop, a fixed customisation turntable) does not inherit them.
+
+## One renderer per page
+
+Scenes are separate scene graphs drawn by one renderer, not separate renderers.
+
+- A `WebGPURenderer` owns its GPU device. A second renderer means a second device: every compiled pipeline, uploaded
+  texture and transcoded KTX2 image would be rebuilt on each scene switch, and the switch would stall on shader
+  compilation.
+- "Draws exactly like the match" ([render-kit.md](render-kit.md)) needs the same output settings (colour space, tone
+  mapping, pixel ratio policy) for every scene. One renderer gives that by construction.
+- A scene still gets a black box: it owns its graph, its camera, its pipeline instance and everything in them. Only
+  the device and the caches built on it are shared.
+
+## The engine
+
+`createEngine(canvas, options)` is the only entry point. It is imported dynamically after the React island mounts, so
+three.js stays out of the first chunk (as `engine.ts` is today).
+
+- **Options are injected capabilities**: the shell bus, the three CDN bases (client, sim, assets), the build's
+  `Versions`, and in tests a manual clock. The engine performs no navigation of the page except the version reload
+  ([versions](../../release/versions.md#when-versions-do-not-fit)), and no backend I/O of its own.
+- **WebGPU or an accessible refusal** (INV-PLATFORM-001, ADR 0002). When no adapter is found or the backend is not
+  WebGPU, the engine sets the bus status to `unsupported` and returns a handle with the same shape whose `loadScene`
+  resolves and does nothing. Call sites never branch on availability.
+- **Before the first scene**, the engine checks the device's active-match record and reloads into the match's client
+  when it differs from its own (INV-RELEASE-002, [versions](../../release/versions.md#opening-the-game-during-a-match)).
+- **The handle is a facade**: `loadScene(name, params)` and `dispose()`. Everything else is reached through the bus or
+  through a scene.
+
+```ts
+type EngineContext = {
+  readonly canvas: HTMLCanvasElement;
+  readonly renderer: WebGPURenderer;
+  readonly loop: Loop;
+  readonly viewport: Viewport;
+  readonly pointer: PointerSource;
+  readonly assets: AssetRuntime;
+  readonly gpuCache: GpuContentCache;
+  readonly audio: EngineAudio;
+  readonly bus: GameBus;
+  readonly versions: Pick<Versions, 'assets' | 'client'>;
+  readonly disposer: Disposer;
+};
+```
+
+A scene's context is the engine context plus its scope: `signal` (aborted when the transition is superseded or the
+scene is disposed), `disposer`, `assets` (its [asset scope](asset-loading.md#the-scene-asset-scope)), `events` (its
+[event bus](scene-management.md#the-scene-event-bus)), `navigate`, and its `params`.
+
+## The frame loop
+
+One loop per page, on the renderer's animation loop (`renderer.setAnimationLoop`).
+
+- Each frame builds one `FrameInfo` (`deltaS`, `elapsedS`, `frame`), reused, never allocated per frame.
+- **The loop calls exactly one function per frame: the active scene's `frame(info)`.** The scene decides what runs
+  inside it and in which order (sim step, drivers, animation, camera, effects, audio, render). There is no list of
+  per-object update callbacks; a scene with fifty bots runs one loop over fifty bots.
+- **The scene renders.** Its `frame` ends with its render stack's render call. Before a scene activates, the loop
+  renders nothing.
+- `start()` re-seeds the clock so the first frame after a pause reports a near-zero delta, not the whole gap.
+- **Time is the frame clock, not the wall clock**, for everything presented. Drawn motion follows INV-PLATFORM-007.
+
+### The simulation's tick inside a scene's frame
+
+- A scene with a simulation feeds `FrameInfo.deltaS` to its fixed-tick loop (`match/fixed-loop.ts` today) inside its
+  own `frame`. The fixed loop keeps its own rules: at most 250 ms fed per frame and at most `MAX_TICKS_PER_FRAME` (10)
+  ticks run, a longer stall dropped, not replayed.
+- `FrameInfo` carries no interpolation fraction. The scene takes `alpha` from its fixed loop after stepping it and
+  passes it to its driver.
+- Because `start()` re-seeds the clock, a stopped loop never hands the fixed loop the whole pause as one delta.
+- In a networked match, the tick schedule and catching up after a hidden tab belong to the net session (the rollback
+  session and `match/net-driver.ts` today), not to the frame loop.
+- With a manual clock (`?clock=manual`, debug builds) the loop advances only when a test steps it, as today.
+
+### Frame metrics
+
+The loop measures and never acts. After the scene's frame it publishes `cpuMs` (main-thread time for the frame) and
+`intervalMs` (time since the previous frame) to subscribers as two numeric arguments (or one reused record), never a
+new object per frame, and measures nothing when nobody subscribes. GPU time is
+read through the renderer's timestamp tracking and the Inspector (ADR 0017), not here. A policy that reacts to these
+numbers (dynamic resolution, [`modern-rendering/dynamic-resolution.md`](../../../modern-rendering/dynamic-resolution.md))
+subscribes; the loop knows nothing about it.
+
+## Viewport
+
+The shell's viewport tracker (`apps/game/src/shell/viewport.ts`, [`../shell.md`](../shell.md#canvas-sizing)) measures
+the stage. The engine applies the size to the renderer once per change, before notifying subscribers, so a dependent
+always reads an up-to-date renderer. A scene subscribes through its context, and its disposer removes the
+subscription. A change of render scale does not notify subscribers: the canvas keeps its CSS size, so projections are
+unaffected, and notifying would rebuild pipelines while the device is already struggling.
+
+## Disposal
+
+`createDisposer()` returns `{ add(teardown), dispose() }`: teardowns run in reverse order of registration, `dispose`
+is idempotent, and adding after disposal runs the teardown at once. `add` returns a function that runs and removes one
+teardown early.
+
+- **Every resource is registered with the disposer of the scope that created it**: listeners, GPU objects, store
+  subscriptions, lever bindings, asset leases, audio nodes. A resource created by a scene and registered with the
+  engine outlives the scene: that is the leak this rule prevents.
+- **Engine disposal** disposes the active scene, any pending transition, the asset runtime and caches, the audio
+  context, the loop and the renderer, in that order.
+- After a scene is disposed, pool sizes, listener counts and the bundle cache (after its grace period) return to what
+  they were before it was created (the memory rule in AGENTS.md); the tests that add a scene assert it. GPU memory
+  returns to baseline after the GPU content cache is flushed, because that cache keeps unleased templates across scenes
+  on purpose ([asset-loading.md](asset-loading.md#gpu-content-caches)).
+
+## The React boundary
+
+- React imports only the bus and the shell modules eagerly. The engine and every scene are dynamic imports.
+- The engine talks to React **only through the shell bus**: status, the active scene's name and `Versions`, loading
+  progress, asset integrity diagnostics, and whatever UI-boundary state a scene publishes. Per-frame values never cross.
+- Loading progress published to the bus only moves forward; a recalculation that would move it backwards is clamped.
+
+## Open
+
+1. Hidden tabs. Nothing in the app handles `visibilitychange` today. Whether a scene pauses its loop, its audio or its
+   fixed tick when the tab is hidden (and how a networked match catches up) is decided with the net session's rules.

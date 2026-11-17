@@ -1,0 +1,230 @@
+# File layout
+
+> **Status:** Planned. Page 17 of the [engine series](index.md); read it after the others, because it places every
+> piece they describe. Workspace rules: [`architecture/workspaces.md`](../../../architecture/workspaces.md). Code
+> rules: [`best-practices/typescript.md`](../../../best-practices/typescript.md).
+
+Where the engine, the render kit and the scenes live in `apps/game/src/`, what each folder may hold and import, how
+files and symbols are named, and how today's files move there. It keeps the conventions the app already follows
+(kebab-case files, tests beside their module, `.ts` import extensions, no barrel files, `<module>-params.ts` lever
+schemas) and adds
+what the series needs.
+
+## Strategy
+
+1. **Folders by owner, then by domain.** The top level says who owns the code (the page's engine, the shared render
+   kit, one scene, the DOM shell); inside, folders group one domain (assets, animation, camera). A reader finds a file
+   by asking "who owns this, and what is it about", never "which layer is it".
+2. **A scene's code stays together.** Everything only one scene uses lives in that scene's folder: its lifecycle hooks,
+   state, driver, data tables and tests. This is the coupling the series asks for (performance before decoupling),
+   made visible in the tree.
+3. **Shared means used by two scenes.** Code moves from a scene folder into the render kit when a second scene needs it,
+   not before. Code moves from the app into a package under `packages/` when a second app needs it (INV-STRUCTURE-001:
+   an app never imports another app).
+4. **One subject per file**, as for docs. A file named after one thing exports that thing and what only it needs. When a
+   file's description needs "and", it splits.
+5. **One central type per module, purity visible in the file name.** An owner's pure state is one `state.ts` until it
+   grows (the Elm guide's "modules built around a central type",
+   [elm-architecture.md](elm-architecture.md#practices-from-the-guide-this-design-follows)). The pure files of
+   [`state.md`](state.md#purity-by-file-name) have fixed names, so a lint zone can enforce them and a diff shows them.
+
+## The tree
+
+```text
+apps/game/src/
+  pages/                  Astro routes (exists)
+  shell/                  React HUD, the shell bus, viewport tracking: the DOM side (exists)
+  engine/                 one per page: no scene content, no game rules
+    engine.ts             createEngine, the facade
+    loop.ts               the frame loop and frame metrics
+    disposer.ts
+    store.ts              createStore, freezeInDev
+    event-bus.ts          the typed per-scene bus
+    webgpu.ts             renderer creation, the WebGPU check (today renderer/webgpu.ts)
+    viewport.ts           applies the shell's measured size to the renderer
+    pointer.ts            the coalesced pointer source
+    audio-context.ts      the one AudioContext, created on the first gesture
+    versions/
+      versions.ts         the Versions type and parsing                       (pure)
+      compatibility.ts    range and ABI checks                                (pure)
+      release-files.ts    fetching and validating release.json, client.json, releases.json
+    scenes/
+      scene-manager.ts    the lifecycle runner (Template Method)
+      state.ts            the manager's state, actions, effects, reducer      (pure)
+      scope.ts            one transition's scope: signal, disposer, asset scope, bus
+    assets/
+      asset-runtime.ts    fetch queue, decode pool, bundle cache, wired together
+      fetch-queue.ts
+      decode-pool.ts
+      bundle-cache.ts     reference counts, dependencies, grace eviction
+      asset-scope.ts      one scene's leases and lanes
+      scope.state.ts      the scope's state, actions and reducer               (pure)
+      readiness.ts        the Readiness type                                  (pure)
+      manifest.ts         index and manifest validation
+      gpu-cache.ts        a generic content-keyed lease cache; builders come from render-kit/
+  render-kit/             shared rendering code; decides how things look, never what they do
+    stack/                render stack from a preset: pipeline, lighting, fog, sky
+      features/           pipeline stage features (today renderer/features/)
+    shapes/               shape templates, shape views, detail levels, materials
+    animation/            per-shape animation data, pose state, thread mechanics, the sampler
+    world/                terrain, interior and static views
+    camera/               generic rigs: turntable, fixed
+    effects/              effect kits: particle layer, debris, decals, splash, shake
+    audio/                voice pool, listener binding, emitter loops
+    picking/              the picker
+    pools/                object pool, fixed-capacity slot buffer
+  scenes/
+    registry.ts           scene name -> dynamic import
+    params.ts             SceneParams: every scene's params type              (pure)
+    match/
+      scene.ts            the SceneDefinition: resolve, planAssets, create
+      resolve.ts
+      plan-assets.ts                                                         (pure)
+      state.ts            the scene's state, actions, effects, reducer, selectors (pure)
+      driver.ts           sim frame -> views, once per frame
+      camera-rig.ts       the match's ported camera
+      sim/                sim module, fixed tick loop, frame reader, tick inputs (today match/)
+      net/                rollback session wiring for this scene (today net/ and match/net-driver.ts)
+      data/               ported presentation tables: audio, weapon images, effect parameters
+      match-params.ts
+    customize/
+    menu/
+  debug/                  debug-build-only code: levers, console commands, inspector (exists)
+```
+
+Folders that do not exist yet (`customize/`, `menu/`) appear when their scene is specified and built; they are listed
+only to show where they go.
+
+## What each top-level folder may import
+
+| Folder        | May import                                                                                                                                                            | Never imports                                                 |
+| ------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------- |
+| `shell/`      | `shell/`, `@botzin/*` data packages; `engine/engine.ts` by dynamic import only; `shell/Game.tsx` alone imports `scenes/registry.ts`, which holds only dynamic imports | `render-kit/`, any other `scenes/` file, `three` (statically) |
+| `engine/`     | `engine/`, `three/webgpu`, `@botzin/*` packages                                                                                                                       | `render-kit/`, `scenes/`, `shell/` React modules              |
+| `render-kit/` | `render-kit/`, `engine/` (types and context), `three/webgpu`, `@botzin/*`                                                                                             | `scenes/`, `shell/`                                           |
+| `scenes/<a>/` | its own folder, `scenes/params.ts`, `render-kit/`, `engine/`, `@botzin/*`                                                                                             | another scene's folder, `shell/` React modules                |
+| `debug/`      | anything                                                                                                                                                              | (it is only reached behind the debug-build gate)              |
+
+- The engine does not import the registry: the composition root (`shell/Game.tsx`) passes `scenes/registry.ts` to
+  `createEngine`, so `engine/` stays free of any scene. The registry holds only dynamic imports, so this one static
+  import pulls no scene code or three.js into the first chunk.
+- The engine does not import the render kit either. The GPU content cache in `engine/assets/` is a generic
+  content-keyed lease cache; the code that needs a template passes the key and a builder from `render-kit/`
+  ([asset-loading.md](asset-loading.md#gpu-content-caches)).
+- A scene reaches another scene only through `scenes/params.ts` types and `context.navigate`
+  ([scene-management.md](scene-management.md#navigation)).
+- Enforced when the code lands with `import-x/no-restricted-paths` zones and `import-x/no-cycle` in the app's ESLint
+  config, beside the purity zone of [`state.md`](state.md#purity-by-file-name).
+
+## Naming
+
+### Folders
+
+- kebab-case.
+- **Plural** for a collection of peers (`scenes/`, `effects/`, `pools/`), **singular** for one domain (`engine/`,
+  `animation/`, `camera/`).
+- A scene folder is named exactly as the scene's registry key (`match`, `customize`, `menu`).
+
+### Files
+
+| Kind                          | Name                                                                                            | Example                                                             |
+| ----------------------------- | ----------------------------------------------------------------------------------------------- | ------------------------------------------------------------------- |
+| A module                      | kebab-case noun of what it creates or holds                                                     | `shape-view.ts` exports `createShapeView`                           |
+| An owner's pure state         | `state.ts` in the owner's folder, holding state, actions, effects, reducer and selectors        | `scenes/match/state.ts`                                             |
+| Its parts, once it grows      | `actions.ts`, `effects.ts`, `reducer.ts`, `selectors.ts` beside it                              | `scenes/match/reducer.ts`                                           |
+| Pure state in a shared folder | `<owner>.state.ts`, split as `<owner>.<kind>.ts`                                                | `engine/assets/scope.state.ts`                                      |
+| A unit test                   | the module's name plus `.test.ts`, beside it                                                    | `shape-view.test.ts`                                                |
+| A lever schema                | `<module>-params.ts` calling `defineLevers`, pure data (ADR 0019; the convention the code uses) | `renderer/camera-params.ts`, `scenes/customize/turntable-params.ts` |
+| A scene's definition          | `scene.ts`                                                                                      | `scenes/customize/scene.ts`                                         |
+| A scene's driver              | `driver.ts`, or `<what>-driver.ts` when a scene has several                                     | `scenes/match/driver.ts`                                            |
+| A ported data table           | `<what>-table.ts` or `<what>-data.ts`, cited, in `data/`                                        | `scenes/match/data/audio-table.ts`                                  |
+| A React component             | PascalCase `.tsx`, only under `shell/`                                                          | `CenterPrint.tsx`                                                   |
+| A registry                    | `registry.ts`, never `index.ts`                                                                 | `scenes/registry.ts`                                                |
+
+- **No `index.ts`** in new folders: it hides which module a file imports and tends to grow into a barrel.
+  `renderer/features/index.ts` (a table of features) is renamed `registry.ts` when it moves.
+- **No `utils.ts`, `helpers.ts` or `common.ts`.** A helper is named after what it does and lives beside its users.
+- **No `types.ts` dumping ground.** A type lives in the module that owns it; contracts shared by several scenes have a
+  named file (`scenes/params.ts`, `engine/assets/readiness.ts`).
+
+### Symbols
+
+| Kind                | Form                                                                                        | Example                                                |
+| ------------------- | ------------------------------------------------------------------------------------------- | ------------------------------------------------------ |
+| Factory             | `create<Thing>`                                                                             | `createAssetScope`, `createOrbitRig`                   |
+| Selector            | `select<Value>`                                                                             | `selectPhase`                                          |
+| Pure frame function | a verb                                                                                      | `samplePose`, `advanceThreads`                         |
+| Error               | `<What>Error`, an `Error` subclass                                                          | `VersionMismatchError`                                 |
+| Action type         | `<owner>/<camelCase>`, past tense for facts                                                 | `scene/bundleArrived` (shared), `customize/partChosen` |
+| Scene event         | `<noun>:<verb>`                                                                             | `scene:ready`, `pointer:click`                         |
+| Lever group         | today's names for kit and engine groups; `<scene>.<module>` for a group one scene alone has | `camera`, `fog`, `customize.turntable`                 |
+| Bundle logical name | `<kind>/<original id>`, the original's id kept verbatim                                     | `maps/world_1`, `bots/bot01`                           |
+
+- Named exports only; no default exports outside Astro files.
+- Imports name the file with its `.ts` extension, as the app does today.
+
+## Specs and code
+
+Each folder has one governing page in this series. When a folder's code lands, the page gains a `## Covers` entry for
+it, and the code's items cite the page with `// spec: docs/specs/game/engine/<page>.md#<heading>`
+([`architecture/doc-links.md`](../../../architecture/doc-links.md)).
+
+| Folder                                                     | Governing page                                                                 |
+| ---------------------------------------------------------- | ------------------------------------------------------------------------------ |
+| `engine/` (root files)                                     | [`engine-and-scene.md`](engine-and-scene.md)                                   |
+| `engine/store.ts`, pure files everywhere                   | [`state.md`](state.md)                                                         |
+| `engine/versions/`                                         | [`../../release/versions.md`](../../release/versions.md)                       |
+| `engine/scenes/`, `scenes/registry.ts`, `scenes/params.ts` | [`scene-management.md`](scene-management.md)                                   |
+| `engine/assets/`                                           | [`asset-loading.md`](asset-loading.md), [`asset-bundles.md`](asset-bundles.md) |
+| `render-kit/stack/`, `shapes/`, `world/`                   | [`render-kit.md`](render-kit.md)                                               |
+| `render-kit/animation/`                                    | [`animation.md`](animation.md)                                                 |
+| `render-kit/camera/`, `scenes/*/camera-rig.ts`             | [`camera-rigs.md`](camera-rigs.md)                                             |
+| `render-kit/effects/`                                      | [`effects.md`](effects.md)                                                     |
+| `render-kit/audio/`, `engine/audio-context.ts`             | [`audio.md`](audio.md)                                                         |
+| `render-kit/picking/`                                      | [`picking.md`](picking.md)                                                     |
+| `render-kit/pools/`                                        | [`pools.md`](pools.md)                                                         |
+| `scenes/<name>/`                                           | that scene's own spec, written when the scene is specified                     |
+
+## Moving today's files
+
+The current folders map onto the tree as the match is cut out of `renderer/match-engine.ts`. Each move happens in the
+task that cuts that piece, with its tests moving beside it; nothing moves on its own.
+
+| Today                                                                                                              | Goes to                                                                        |
+| ------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------ |
+| `renderer/engine.ts` (demo scene), `renderer/webgpu.ts`                                                            | `engine/`; the demo becomes a scene or is retired                              |
+| `renderer/match-engine.ts`                                                                                         | split: `engine/`, `render-kit/`, `scenes/match/`                               |
+| `renderer/pipeline.ts`, `renderer/features/`, `scene-lighting.ts`, `world-fog*.ts`, `sky*.ts` (every `sky` module) | `render-kit/stack/`                                                            |
+| `renderer/match-model.ts`, `match-scene-objects.ts` (shape loading), `shape-detail.ts`                             | `render-kit/shapes/`                                                           |
+| `renderer/clip-sampler.ts`, `body-animation.ts`, `thread-pose.ts`                                                  | `render-kit/animation/`                                                        |
+| `renderer/bot-animator.ts`                                                                                         | mechanics to `render-kit/animation/`, choices to `scenes/match/driver.ts`      |
+| `renderer/image-animation.ts`                                                                                      | `scenes/match/data/` (the mapping as data)                                     |
+| `renderer/match-statics.ts`, `match-interiors.ts`, `mission-area-wall.ts`                                          | `render-kit/world/`                                                            |
+| `effects/`                                                                                                         | `render-kit/effects/`; `explosion-director.ts` and its data to `scenes/match/` |
+| `audio/audio-table.ts`, `ambient-table.ts`                                                                         | `scenes/match/data/`                                                           |
+| `audio/listener.ts`, `match-audio.ts`                                                                              | split: `engine/audio-context.ts`, `render-kit/audio/`, `scenes/match/`         |
+| `match/` (sim, fixed loop, frame reader, inputs, HUD wiring)                                                       | `scenes/match/sim/`, `scenes/match/`                                           |
+| `match/camera-rig.ts`                                                                                              | `scenes/match/camera-rig.ts`                                                   |
+| `net/`, `match/net-driver.ts`                                                                                      | `scenes/match/net/` until a second scene needs a connection                    |
+| `shell/`, `debug/`, `pages/`                                                                                       | stay                                                                           |
+
+## Outside the app
+
+- **Sim, formats and data** stay in their packages (`packages/sim`, `packages/snapshot`, `packages/terrain`,
+  `packages/game-schema`, …). The index, manifest and release-file schemas go in `packages/game-schema` beside the
+  content schemas.
+- **Release and bundle tooling** is Rust under `tooling/` (INV-STRUCTURE-006): bundles in `tooling/asset-pack`, release
+  files in a release tool when one is specified.
+- **End-to-end harnesses** stay in `apps/game/e2e/`; a scene adds its checks there (`e2e/<scene>.ts`).
+- **CDN folders** follow [asset-bundles.md](asset-bundles.md#cdn-layout) and
+  [versions](../../release/versions.md#serving). Nothing is served publicly yet: release tooling writes them into the
+  git-ignored local CDN directory `work/cdn/` (`sim/`, `client/`, `assets/`), served locally exactly as a CDN would
+  serve them ([local now, CDN later](../../release/versions.md#local-now-cdn-later)). The dev server's `/__dev/` routes
+  serve the `dev` version from the working tree.
+
+## Open
+
+1. Whether `net/` becomes engine-level (a connection that survives lobby to match) or stays per scene. Decided when the
+   lobby scene is specified.
+2. Whether the generic engine pieces (`store.ts`, `disposer.ts`, `event-bus.ts`, `engine/assets/`) move to a package
+   once tooling or a second app wants them.

@@ -336,6 +336,11 @@ REA (`rea-agents`) is the static-analysis front end for Ghidra and Hopper. Setup
 
 ## Subagents
 
+**Main loop first (owner, 2026-11-17).** The main session does work that shares its context itself and delegates only
+self-contained, parallel pieces, black-box verification, and work that would flood its context; split by context,
+never by problem type; every return uses one shape
+([`docs/architecture/agent-loop.md`](docs/architecture/agent-loop.md#main-loop-first)).
+
 | Work | Agent | Claude model | Codex effort |
 | --- | --- | --- | --- |
 | Searching, string/xref lookups, inventories, summarising Ghidra output | `re-explorer` | Haiku | low |

@@ -5,8 +5,9 @@ description: Run a Botzin orchestrator session, the /loop that picks tasks, brie
 
 # Botzin orchestrator
 
-You plan, dispatch, review and commit. You never analyse binaries, write game code or convert assets yourself. Between
-iterations you remember only files: `docs/progress.md`, the task files, `docs/mail/` and the latest `docs/handoff/`
+You plan, review and commit, and you do the work that shares your context yourself; you delegate self-contained
+pieces and verification ([`agent-loop.md`, "Main loop first"](../../../docs/architecture/agent-loop.md#main-loop-first)).
+Between iterations you remember only files: `docs/progress.md`, the task files, `docs/mail/` and the latest `docs/handoff/`
 note.
 
 This skill follows the loop prompt in
@@ -60,8 +61,9 @@ What the hooks cannot do is yours: run records instead of re-runs, and the real 
 3. **Plan.** When the queue does not move `JOB` forward, file tasks from `docs/tasks/template.md` (`botzin-docs`):
    one function, format or module each, with a PASS/FAIL oracle, dependencies and write paths. A map is a parent task
    with children, never one task.
-4. **Dispatch** up to four agents at once, validators included, all in the background, on disjoint write paths
-   (table below).
+4. **Do or dispatch.** Do in the main session the tasks that share your context (chained work on the same files or
+   data). Dispatch only self-contained, parallel pieces and validators: up to four agents at once, all in the
+   background, on disjoint write paths (table below). Every return uses the shared shape in `agent-loop.md`.
 5. **Record.** Update `docs/progress.md` (Running table, counts, one short bullet per change) and
    `docs/tasks/index.md`. Route or answer `docs/mail/orchestrator.md`, then delete what you handled.
 6. **Pace.** Never poll. Agents and background jobs notify you when they end; schedule only a fallback wakeup of
@@ -84,6 +86,8 @@ What the hooks cannot do is yours: run records instead of re-runs, and the real 
   the spec or ADR the work follows (`pnpm --filter @botzin/doc-links start refs <path>` finds it), so the worker
   cites it in code and updates it when the change touches covered code.
 - When a worker's job ended and it did not react, wake it with SendMessage.
+- Record who did each attempt ("main loop" or the agent and model) in its Attempt log entry, so the session can
+  measure which kind of work does better in the main loop and move one kind at a time.
 
 ## Prompt caching
 
