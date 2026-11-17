@@ -228,6 +228,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "botzin-doc-links"
+version = "0.1.0"
+dependencies = [
+ "serde_json",
+ "thiserror",
+]
+
+[[package]]
 name = "botzin-dts-collision"
 version = "0.1.0"
 dependencies = [

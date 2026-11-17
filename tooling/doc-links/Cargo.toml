@@ -1,0 +1,23 @@
+[package]
+name = "botzin-doc-links"
+version = "0.1.0"
+description = "Checks the links between code, tests and docs (doc paths, tasks, invariants, ADRs, Covers sections) and adds them to the code graph."
+edition.workspace = true
+publish.workspace = true
+rust-version.workspace = true
+
+[lib]
+name = "doc_links"
+
+[[bin]]
+name = "doc-links"
+path = "src/main.rs"
+# The binary only parses arguments and prints; the logic and its tests live in the library.
+test = false
+
+[dependencies]
+serde_json = "1.0.154"
+thiserror = "2.0.18"
+
+[lints]
+workspace = true

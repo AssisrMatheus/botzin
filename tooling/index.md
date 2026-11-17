@@ -20,6 +20,7 @@ levels: [`docs/architecture/logging.md`](../docs/architecture/logging.md). `cite
 | [dso-decompile](#dso-decompile)       | `@botzin/dso-decompile`    | TypeScript (Bun) | Decompiles DSO version 33 to `.cs`, and compiles `.cs` back to DSO version 33 with our own compiler (the T-003 fallback oracle: decompile, recompile, byte-identical to the original; PASS or FAIL per file)                                                                                                                                                                                                                                                                                                                                                        |
 | [rust-gate](#rust-gate)               | `@botzin/rust-gate`        | TypeScript (Bun) | Runs the Rust gates for every crate (`lint`, `typecheck`, `test`, `format`, `build-wasm`), installs the pinned cargo tools, and proves each gate bites on an injected fault (T-023 oracle)                                                                                                                                                                                                                                                                                                                                                                          |
 | [cite-check](#cite-check)             | `@botzin/cite-check`       | Rust             | Scans `docs/research/*.md` for `script:<path>:<line> "<token>"` citations and checks each resolves to a line of `work/scripts/decompiled` containing its token; prints failures, then one PASS or FAIL line (T-035 oracle)                                                                                                                                                                                                                                                                                                                                          |
+| [doc-links](#doc-links)               | `@botzin/doc-links`        | Rust             | Checks the links between code, tests and docs: every `docs/<path>.md#<heading>`, `T-NNN`, `INV-<DOMAIN>-NNN` and `ADR NNNN` citation in `apps/`, `packages/` and `tooling/` resolves, and every spec `## Covers` entry is existing code (`check`); both directions for one path or id (`refs`); code, unit-test and e2e citations per invariant, spec and ADR (`matrix`); the commit-msg gate (`commit`); EXTRACTED edges in the graphify graph (`graph`)                                                                                                           |
 | [content-import](#content-import)     | `@botzin/content-import`   | Rust             | Builds `packages/game-schema/fixtures/content.mvp.json` (the MVP content pack) from the decompiled scripts, `world_1.mis` and the unpacked executable: ruleset, `Bot01Shape` and its `PlayerData` (including every value the movement update reads, T-174), `AssaultRifle` and `SingleCannon`, the map with its 34 `TSStatic` shapes, the field items (`respawnItems`, `item.cs`, the bounds of `itempack_g2.dts`; T-145); `check` compares it with the committed fixture, `facts` lists the file and line of every value (T-046 oracle)                            |
 | [asset-pack](#asset-pack)             | `@botzin/asset-pack`       | Rust             | Lists every asset that the MVP (`world_1`, `Bot01Shape`, `SingleCannon`, the field items `BoobyTrap`, `DoubleDamage`, `HealthPack`) names, each with its `script:` citation; converts shapes (through `dts-to-gltf`), images (WebP) and sounds (Ogg copied) into `work/converted`; checks every output; prints one PASS or FAIL line with counts (T-060 oracle)                                                                                                                                                                                                     |
 | [trace-capture](trace-capture)        | `@botzin/trace-capture`    | Rust             | Captures golden traces from the original under Proton by breakpoints on the WineDbg GDB proxy (`capture`) checks a stored run (`verify`: the T-042 conditions, hardened in T-053, plus `--scenario`), and rebuilds an older run's missing records from its `gdb.log` (`amend`).                                                                                                                                                                                                                                                                                     |
@@ -355,6 +356,31 @@ stdout, one line each, flushed at once: `READY http://<host>:<port>/`; `OPEN <Br
 `ANSWER {"id":..,"choice":..,"note":..}` per change; on submit `RESULT [<answers>]` (one-line JSON array in item order)
 then `DONE`; on timeout `TIMEOUT [<answers>]`. The final array is also written to `review-result.json` beside the
 manifest. Gates: `pnpm --filter @botzin/review-board lint|typecheck|test`.
+
+### doc-links
+
+`pnpm --filter @botzin/doc-links start check [--orphans] [--limit <n> | --all]`
+`pnpm --filter @botzin/doc-links start refs <code path | docs/<path>.md[#heading] | T-NNN | INV-<DOMAIN>-NNN | ADR NNNN> [--limit <n> | --all]`
+`pnpm --filter @botzin/doc-links start matrix [--limit <n> | --all]`
+`pnpm --filter @botzin/doc-links start commit <commit message file>`
+`pnpm --filter @botzin/doc-links start graph [--graph <file>]`
+
+Rules and forms: [`docs/architecture/doc-links.md`](../docs/architecture/doc-links.md) (ADR 0030). Reads the working tree
+(tracked and untracked, non-ignored files) through `git ls-files`. Citations are found in `.rs`, `.ts`, `.tsx`, `.mts`,
+`.cts`, `.js`, `.mjs`, `.cjs`, `.astro` and `.wgsl` files; each is code, unit test (`*.test.*`, `*.spec.*`, `tests/`,
+`*_test.rs`, a Rust `#[cfg(test)] mod`) or e2e test (`e2e/`). `check` prints counts, a `## Broken links` table (file,
+line, link, problem) and `PASS|FAIL doc-links check: <n> citations in <m> files, <c> Covers entries, <b> broken`;
+`--orphans` adds the pages under `docs/specs/` and `docs/architecture/` no code cites and with no Covers section.
+`refs` prints `## Cites`, `## Covered by` and `## Mentioned by` for a code path (a directory ends with `/`), or
+`## Cited by` (with each citation's role and the line of the item it documents) and `## Covers` for a doc or id.
+`matrix` prints tables of code, unit-test and e2e citations per invariant, spec, cited requirements heading and ADR, the
+invariants no test cites, and a `matrix:` summary line. `commit` (run by `.husky/commit-msg`) fails on a broken link in
+a staged file or pointing at a staged doc, and on staged code covered by an unstaged spec unless the message has a
+`Spec-unchanged: <why>` trailer; merges skip the drift check; prints only a `PASS` line when clean. `graph` (run by
+`.husky/graphify-update.sh` after `graphify update .`) removes the edges of its last run (`_origin: doc-links`) and adds
+`cites`, `validates`, `covers` and `references` edges, written atomically. Exit code 0 on PASS, 1 on FAIL, 2 on a
+usage, git or I/O error (`## Error` with the next step). Host only (it runs git). Gates:
+`pnpm --filter @botzin/doc-links lint|typecheck|test`.
 
 ### run-record
 

@@ -4,19 +4,20 @@
 
 ## Pages
 
-| Page                                               | Covers                                                                                        |
-| -------------------------------------------------- | --------------------------------------------------------------------------------------------- |
-| [`workspaces.md`](workspaces.md)                   | The contract for a new app, package or tooling workspace                                      |
-| [`tooling.md`](tooling.md)                         | Who owns what: Turbo, ESLint, Prettier, hooks, tests, commands                                |
-| [`vendor.md`](vendor.md)                           | What lives in `vendor/`, licences, and how to use it                                          |
-| [`reverse-engineering.md`](reverse-engineering.md) | How we analyse the original game: evidence, safety, models                                    |
-| [`validation.md`](validation.md)                   | Oracles: how a task's result is checked, and how checks are protected                         |
-| [`agent-loop.md`](agent-loop.md)                   | How agents exchange work through task files and handoffs                                      |
-| [`orchestrator-prompt.md`](orchestrator-prompt.md) | The orchestrator's `/loop` prompt, and what to set up before a session                        |
-| [`levers.md`](levers.md)                           | Dev and debug levers: grouped parameter panels and variant switchers for humans and agents    |
-| [`scenarios.md`](scenarios.md)                     | Match scenarios: set spawns, facing, wind and starting round to reproduce a situation (T-164) |
-| [`logging.md`](logging.md)                         | Log levels, line format, colours, redaction and filter, in TS, Rust and C++                   |
-| [`../specs/game/shell.md`](../specs/game/shell.md) | The game app shell: Astro host, WebGPU canvas, React HUD, one bus, world labels               |
+| Page                                               | Covers                                                                                              |
+| -------------------------------------------------- | --------------------------------------------------------------------------------------------------- |
+| [`workspaces.md`](workspaces.md)                   | The contract for a new app, package or tooling workspace                                            |
+| [`tooling.md`](tooling.md)                         | Who owns what: Turbo, ESLint, Prettier, hooks, tests, commands                                      |
+| [`vendor.md`](vendor.md)                           | What lives in `vendor/`, licences, and how to use it                                                |
+| [`reverse-engineering.md`](reverse-engineering.md) | How we analyse the original game: evidence, safety, models                                          |
+| [`validation.md`](validation.md)                   | Oracles: how a task's result is checked, and how checks are protected                               |
+| [`agent-loop.md`](agent-loop.md)                   | How agents exchange work through task files and handoffs                                            |
+| [`orchestrator-prompt.md`](orchestrator-prompt.md) | The orchestrator's `/loop` prompt, and what to set up before a session                              |
+| [`levers.md`](levers.md)                           | Dev and debug levers: grouped parameter panels and variant switchers for humans and agents          |
+| [`scenarios.md`](scenarios.md)                     | Match scenarios: set spawns, facing, wind and starting round to reproduce a situation (T-164)       |
+| [`logging.md`](logging.md)                         | Log levels, line format, colours, redaction and filter, in TS, Rust and C++                         |
+| [`doc-links.md`](doc-links.md)                     | Links between code, tests and docs: citation forms, `Covers` sections, the commit gate, graph edges |
+| [`../specs/game/shell.md`](../specs/game/shell.md) | The game app shell: Astro host, WebGPU canvas, React HUD, one bus, world labels                     |
 
 ## Repository layout
 
