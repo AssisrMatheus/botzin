@@ -57,6 +57,21 @@ export type TerrainLod = {
     z: number,
     pixelError: number
   ) => TerrainLodFrame;
+  /**
+   * {@link update} with its inputs in an object, written into linear memory for the call (no double is boxed, T-340): the
+   * camera in the block's space, the screen error and `dglProjectRadius(1, 1)`. The pixel error is computed in Rust, with
+   * the rule {@link pixelError} reads.
+   */
+  updateBlock: (args: TerrainLodArgs) => TerrainLodFrame;
+};
+
+/** The inputs of {@link TerrainLod.updateBlock}. */
+export type TerrainLodArgs = {
+  screenError: number;
+  worldToScreen: number;
+  x: number;
+  y: number;
+  z: number;
 };
 
 /** The result of one level-of-detail update: how much of the arrays the frame uses. */
@@ -107,6 +122,17 @@ export class TerrainParseError extends Error {
 const isWasmFunction = (
   value: unknown
 ): value is (...args: number[]) => unknown => typeof value === 'function';
+
+/** Copies the first `count` elements of `from` to the start of `to`, allocating nothing. */
+const copyInto = (
+  to: Float32Array | Uint32Array,
+  from: Float32Array | Uint32Array,
+  count: number
+) => {
+  for (let index = 0; index < count; index += 1) {
+    to[index] = from[index] ?? 0;
+  }
+};
 
 /** Calls one numeric export and checks that it returned a number. */
 const callNumber = (
@@ -195,6 +221,29 @@ export const loadTerrainWasm = async (bytes: BufferSource) => {
       };
       const frame: TerrainLodFrame = { indexCount: 0, vertexCount: 0 };
       let live = true;
+      /** Resolves an export once, for a call made per frame: no rest array per call. */
+      const bind = (name: string) => {
+        const exported = exports[name];
+
+        if (!isWasmFunction(exported)) {
+          throw new MissingExportError(name);
+        }
+
+        return exported;
+      };
+      /** A bound export's result, which must be a number. */
+      const number = (name: string, result: unknown) => {
+        if (typeof result !== 'number') {
+          throw new BadReturnError(name);
+        }
+
+        return result;
+      };
+      const updateBlockExport = bind('botzin_terrain_lod_update_block');
+      const indexCountExport = bind('botzin_terrain_lod_index_count');
+      // Five `f32`s the update reads (`botzin_terrain_lod_update_block`), in linear memory until `dispose`.
+      const argsPointer = must('botzin_terrain_alloc', 20);
+      let argsView = new Float32Array(memory.buffer, argsPointer, 5);
 
       const lod: TerrainLod = {
         capacity,
@@ -230,16 +279,19 @@ export const loadTerrainWasm = async (bytes: BufferSource) => {
             };
           }
 
-          positions.set(sources.positions.subarray(0, frame.vertexCount * 3));
-          uvs.set(sources.uvs.subarray(0, frame.vertexCount * 2));
-          normals.set(sources.normals.subarray(0, frame.vertexCount * 3));
-          indices.set(sources.indices.subarray(0, frame.indexCount));
+          // Index loops, not `set(subarray(..))`: a subarray is a new view object for each of the four arrays on every
+          // call, and this runs whenever the camera moves (T-330).
+          copyInto(positions, sources.positions, frame.vertexCount * 3);
+          copyInto(uvs, sources.uvs, frame.vertexCount * 2);
+          copyInto(normals, sources.normals, frame.vertexCount * 3);
+          copyInto(indices, sources.indices, frame.indexCount);
         },
         /** Releases the Rust state once. */
         dispose: () => {
           if (live) {
             live = false;
             callNumber(exports, 'botzin_terrain_lod_free', handle);
+            callNumber(exports, 'botzin_terrain_dealloc', argsPointer, 20);
           }
         },
         /** The rule's pixel error, computed in Rust. */
@@ -253,6 +305,35 @@ export const loadTerrainWasm = async (bytes: BufferSource) => {
           frame.indexCount = live
             ? must('botzin_terrain_lod_index_count', handle)
             : 0;
+
+          return frame;
+        },
+        /** Selects the levels for the camera and rebuilds the triangles, the inputs written into linear memory. */
+        updateBlock: (args) => {
+          if (!live) {
+            frame.vertexCount = 0;
+            frame.indexCount = 0;
+
+            return frame;
+          }
+
+          if (argsView.buffer !== memory.buffer) {
+            argsView = new Float32Array(memory.buffer, argsPointer, 5);
+          }
+
+          argsView[0] = args.x;
+          argsView[1] = args.y;
+          argsView[2] = args.z;
+          argsView[3] = args.screenError;
+          argsView[4] = args.worldToScreen;
+          frame.vertexCount = number(
+            'botzin_terrain_lod_update_block',
+            updateBlockExport(handle, argsPointer)
+          );
+          frame.indexCount = number(
+            'botzin_terrain_lod_index_count',
+            indexCountExport(handle)
+          );
 
           return frame;
         }

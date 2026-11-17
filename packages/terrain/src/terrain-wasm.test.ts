@@ -138,6 +138,51 @@ describe('loadTerrainWasm', () => {
     state.dispose();
   });
 
+  test('updateBlock gives the arrays of update for the same camera, in the same bits (T-340)', async () => {
+    const { loadTerrain } = await load();
+    const { bytes } = fixture();
+    const data = loadTerrain(bytes) as TerrainData;
+    const byValue = data.createLod?.(8) as TerrainLod;
+    const byBlock = data.createLod?.(8) as TerrainLod;
+    /** Copies the first `count` vertices and indices a LOD state holds, for comparing two paths. */
+    const take = (state: TerrainLod, count: number) => {
+      const positions = new Float32Array(state.capacity.vertices * 3);
+      const uvs = new Float32Array(state.capacity.vertices * 2);
+      const normals = new Float32Array(state.capacity.vertices * 3);
+      const indices = new Uint32Array(state.capacity.indices);
+
+      state.copyTo(positions, uvs, normals, indices);
+
+      return {
+        indices: indices.slice(0, count),
+        positions: positions.slice(0, 30),
+        uvs: uvs.slice(0, 20)
+      };
+    };
+
+    for (const [x, y, z, world] of [
+      [1024, 1024, 100_000, 512],
+      [37.25, 910.5, 220.125, 640.5],
+      [-12.5, 4.75, 9.5, 300]
+    ] as const) {
+      const a = byValue.update(x, y, z, byValue.pixelError(4, world));
+      const b = byBlock.updateBlock({
+        screenError: 4,
+        worldToScreen: world,
+        x,
+        y,
+        z
+      });
+
+      expect(b.vertexCount).toBe(a.vertexCount);
+      expect(b.indexCount).toBe(a.indexCount);
+      expect(take(byBlock, b.indexCount)).toEqual(take(byValue, a.indexCount));
+    }
+
+    byValue.dispose();
+    byBlock.dispose();
+  });
+
   test('returns the parser error as a value', async () => {
     const { loadTerrain } = await load();
     const { bytes } = fixture();
