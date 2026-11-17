@@ -45,6 +45,8 @@ with the app; per-frame allocation in port code may not).
   render or tick paths; GPU paths over per-frame CPU loops. A rewrite keeps its source citations and passes the parity
   tests of the code it replaces.
 
+- **Allocation investigation (T-360, 2026-11-17, [`work/t-360/alloc/report.md`](../../../work/t-360/alloc/report.md)):** E1 the three overlays (radar, wind arrow, nameplates) make six `renderer.render()` calls a frame, ~24 KB/frame of three.js work the gate waives: composite as TSL samples in `render-kit/stack/features/output.ts`, re-render only on change.
+
 ## Accepted sites (proposed)
 
 None. The "cold-tier boxing" acceptances proposed in attempt 1 were rejected by the coordinator ruling

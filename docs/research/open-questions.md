@@ -48,3 +48,30 @@ in `engine-version.md`. Q4 (no scripts beyond the 160 embedded DSOs) is in `scri
 
 - **Q-HARNESS1. (2026-11-12, T-281) May a browser harness relaunch itself into `botzin.slice` on Linux?** It would call `systemd-run --user --scope --slice=botzin.slice` when an env marker says it is not already inside, with a documented no-op on Windows and macOS. AGENTS.md "Jobs" says repo scripts never call `systemd-run` (INV-PLATFORM-005). Until the owner answers, callers launch harnesses in the slice.
   - **Owner, 2026-11-12:** "for now, we are on linux, ignore windows and mac. browser harness launch depends on system resources." Yes: on Linux the harness relaunches itself into `botzin.slice`; elsewhere it runs directly (it must still run there, INV-PLATFORM-005). Recorded in T-281's oracle.
+
+## Engine refactor (T-360)
+
+- **Q-T368a. (2026-11-17) T-368's zero per-frame allocation clause while main still fails the gate.** T-314 is open:
+  `e2e --mode dev` shows 107 unaccepted sites on main and on T-368's tree alike (the one `render-kit/` site is T-314's
+  `scene-lighting.ts:147`, moved). Proposal: T-368 passes when it adds no site main lacks; absolute zero stays a T-360
+  DONE criterion through T-314. Evidence: `tasks/open/T-368-render-kit-extraction.md` Questions,
+  `work/runs/64c247f-e01006137b23e260/t368-e2e-dev.result`.
+  - **Owner, 2026-11-17:** avoid per-frame allocation for real. Not a waiver: the next session dispatches an agent to
+    find why main fails the gate, whether the reorganisation changed allocation, and the fixes.
+  - **Found, 2026-11-17** (`work/t-360/alloc/report.md`): the reorganisation changed nothing measurable; main fails on
+    ~790 B/frame (real) and ~137 B/frame (manual) of small port-code sites, every one routed to an owning task (React
+    HUD: T-331; match frame path: T-370; effects: T-328; shadows, terrain: T-340; the two `render-kit/` sites,
+    scene lighting and the sky follow: fixed in T-368). Orchestrator proposal for T-368: its clause is "no failing site
+    in `render-kit/`"; zero across the app stays a T-360 DONE criterion, reached through those tasks.
+  - **Owner, 2026-11-17:** agreed.
+- **Q-T360-engine. (2026-11-17) Does "avoided, not waived" cover three.js's own per-frame work?** The gate passes
+  58 KB/frame (real clock; 42 KB manual) allocated inside three.js `render` calls our code makes: 29.6 KB in the
+  pipeline's render, 24.3 KB from six overlay `render` calls (radar, wind arrow, nameplates), 6.8 KB binding cache-key
+  strings (fixed upstream in r187, PR #35120), the rest per drawn object and the additive pass. Our code can reduce it
+  (composite overlays as TSL samples, re-render only on change, fewer draws through merging or instancing, upgrade to
+  r187), but zero needs changes inside three.js. Question: keep waiving three.js internals (and file the reductions
+  as tasks), or make them part of the gate? Evidence: `work/t-360/alloc/report.md` (a) and (c) E1-E5,
+  `work/t-360/alloc/engine-real-cur1.txt`.
+  - **Owner, 2026-11-17:** maybe; try to avoid it without a big rewrite or workaround. The gate keeps waiving three.js
+    internals for now; the cheap reductions are T-374 (r187 upgrade, overlays and shadows only on change, a measured
+    bundle or merge for the static world).

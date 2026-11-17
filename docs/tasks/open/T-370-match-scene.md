@@ -27,6 +27,12 @@
 - Writes only: `apps/game/src/scenes/match/`, `apps/game/src/{renderer,match,net,audio,effects}/` (moves out), `apps/game/src/shell/Game.tsx` (composition root).
 - Principles: [`principles.md`](../../specs/game/engine/principles.md): performance first, purely functional, decouple for reuse.
 
+- **Allocation investigation (T-360, 2026-11-17, [`work/t-360/alloc/report.md`](../../../work/t-360/alloc/report.md)):** P1 `weaponModelFor` context per call (`startWeaponLoad`), P3 `frame` (`driver.stats()` object, boxed `delta`), P4 `draw` (`detailHeight`, `clock.seconds * 1000` as doubles), P6 `advanceBlock`/`stepOnce` (`fed.ms` boxing), P7 `engine/loop.ts:70-109` boxes once the match uses it.
+
+- **From T-368 (Validation 1, 2026-11-17):** the kit still imports 19 `renderer/` helpers (`node-materials`, `world-environment`, `map-environment`, `dts-diffuse`, `shape-light`, `terrain-detail`, `interior-ambient`, `webgpu`, `effects/additive-pass`, …) that file-layout.md's zone and moves tables do not place; place them as the match is cut out, and rename `loadMatchStatics`, `loadMatchInteriors` and `createMatchPipeline` to kit names.
+
+- **From T-368 (Validation 2):** the one `render-kit/` allocation-gate line, `SINGLE/LATE createShapeView` at a projectile spawn, clears when the slot pools build each view at `create`; `parseDevFogStart` moves to the scene or `debug/` with the match's cut-out.
+
 ## Questions
 
 ## Attempt log

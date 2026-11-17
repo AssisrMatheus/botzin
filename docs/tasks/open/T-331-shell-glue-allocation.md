@@ -48,6 +48,8 @@ with the app; per-frame allocation in port code may not).
   and `docs/best-practices/threejs.md` (instancing, no per-frame allocation, owner and cleanup path); say in the
   Attempt log which elements moved and why.
 
+- **Allocation investigation (T-360, 2026-11-17, [`work/t-360/alloc/report.md`](../../../work/t-360/alloc/report.md)):** H1 `hud-same.ts` re-renders the Classic HUD on power/pitch/yaw tenths (~470 B/frame), H2 `Chat.tsx` not memoised (~90 B), H3 dev panel (~180 B), H4 `CenterPrint` (~31 B), S one-sample texts.
+
 ## Accepted sites (proposed)
 
 Rule v2 `steady` entries (attempt 6, 2026-11-17; the earlier proposals are replaced). `maxFrames` is the most distinct frames a site was

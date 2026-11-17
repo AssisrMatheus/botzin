@@ -39,6 +39,8 @@ Land the clean fixes T-330 attempt 7 listed as (a) and one cell-based ray cast s
   parts of `apps/game/src/match/sim-wasm.ts` and `match/camera-rig.ts`, `apps/game/src/effects/debris.ts` (the `cast`
   hook call only), tests beside them, `work/t-340/`, this file.
 
+- **Allocation investigation (T-360, 2026-11-17, [`work/t-360/alloc/report.md`](../../../work/t-360/alloc/report.md)):** E5 projected shadows render a slot every frame (1.2 KB engine bytes), T terrain LOD `terrain-wasm.ts:169`, `terrain-factory.ts:56` (~6 B/frame).
+
 ## Questions
 
 ## Attempt log

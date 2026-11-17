@@ -24,6 +24,8 @@ Animation runs on the shared per-shape data and allocation-free sampler, and the
 - Writes only: `apps/game/src/render-kit/animation/`, `apps/game/src/renderer/{clip-sampler,bot-animator,body-animation,thread-pose}.ts`.
 - Principles: [`principles.md`](../../specs/game/engine/principles.md): performance first, purely functional, decouple for reuse.
 
+- **Allocation investigation (T-360, 2026-11-17, [`work/t-360/alloc/report.md`](../../../work/t-360/alloc/report.md)):** D4: the accepted entry `src/renderer/thread-pose.ts transitionBodyAt` in `apps/game/e2e/allocation-sites.ts` is keyed by path; moving the file must update it in the same commit.
+
 ## Questions
 
 ## Attempt log

@@ -49,6 +49,12 @@ asset-bundles,engine-and-scene}.md` and `docs/specs/game/shell.md` (all their un
   the commit hook typechecks every workspace, so any commit before it compiles needs the crate parked (see below).
   Check `$S status`, `$S result t-365-release`.
 
+- **Update after the handoff:** T-365's Codex run ended `SCOPE: DONE`, READY FOR VALIDATION. Oracle record
+  `work/runs/64c247f-30d214639949ea8a/t365-oracle.result`; gates (lint, typecheck, test, format) under
+  `work/runs/64c247f-95f4951718908442/`. Its own caveats: Windows and macOS runs unverified; the checked client is a
+  labelled fixture (game-client integration is T-366). Next session: check its diff and those records (keys are on
+  `64c247f`), then send it to a black-box validator.
+
 ## Questions and requests for the owner
 
 1. **Run-record keys across parallel workers.** The key hashes the whole repository diff, so any concurrent edit

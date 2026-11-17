@@ -39,6 +39,8 @@ with the app; per-frame allocation in port code may not).
   render or tick paths; GPU paths over per-frame CPU loops. A rewrite keeps its source citations and passes the parity
   tests of the code it replaces.
 
+- **Allocation investigation (T-360, 2026-11-17, [`work/t-360/alloc/report.md`](../../../work/t-360/alloc/report.md)):** F effects tails after a shot (~10 B/frame over 16 sites, deopt to a boxing tier).
+
 ## Accepted sites (proposed)
 
 Evidence: gate runs `work/t-328/gate-a.out` (key `dc77178-a134ed2a547ad435`) and `gate-b.out` (key `dc77178-d283a7612f227207`, other workers edited the tree between them), diagnostic `work/t-328/exp/out/d1.json`.
