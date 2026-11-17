@@ -339,6 +339,25 @@ fn queue_event(
     pending.push(event_view(id, tick, game));
 }
 
+/// The largest `f32` below 1 (`0x3F7F_FFFF`, `1 - 2^-24`).
+const ALPHA_MAX: f32 = f32::from_bits(0x3F7F_FFFF);
+
+/// Limits the shell's tick fraction to `[0, 1)`. The frame's `alpha` contract excludes 1 (the loop's `left / tickMs`
+/// is below 1), but the shell passes a double through an `f32` parameter, which rounds anything above `1 - 2^-25` to
+/// exactly 1 before Rust sees it, so only a clamp here can restore the contract. NaN maps to 0. Presentation only;
+/// never sim state (INV-PLATFORM-007).
+// spec: docs/specs/game/shell.md#simulation-loop
+// T-375
+const fn clamp_alpha(alpha: f32) -> f32 {
+    if alpha.is_nan() || alpha < 0.0 {
+        0.0
+    } else if alpha > ALPHA_MAX {
+        ALPHA_MAX
+    } else {
+        alpha
+    }
+}
+
 impl Run {
     /// Moves the game events of the local tick just run out of the tick's buffers into the next snapshot tail
     /// (their text returns to the pool once the tail is written, [`Run::recycle_tail`]).
@@ -675,7 +694,7 @@ impl Run {
         self.tail_stale = false;
     }
 
-    /// Projects the latest state with the tick fraction `alpha` and the events `events`.
+    /// Projects the latest state with the tick fraction `alpha` (limited by [`clamp_alpha`]) and the events `events`.
     fn view(
         &self,
         alpha: f32,
@@ -685,7 +704,7 @@ impl Run {
             content: &self.content,
             curr: &self.state,
             prev: &self.prev,
-            alpha: alpha.clamp(0.0, 1.0),
+            alpha: clamp_alpha(alpha),
             events,
         })
     }

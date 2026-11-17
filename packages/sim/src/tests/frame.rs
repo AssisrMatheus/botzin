@@ -366,6 +366,35 @@ fn frame_carries_the_v5_snapshot() {
 
 #[test]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+/// The tick fraction a frame carries stays in `[0, 1)`: an alpha in `[1 - 2^-24, 1]` (what a double above `1 - 2^-25`
+/// becomes in an `f32` parameter) reads back below 1; below 0 and NaN read back 0; 0.5 is unchanged.
+// spec: docs/specs/game/shell.md#simulation-loop
+// T-375
+fn the_frame_alpha_stays_below_one() {
+    let index = ContentIndex::from_content_json(CONTENT).unwrap();
+    let mut framed = session();
+
+    for (sent, expected) in [
+        (1.0 - f32::EPSILON / 2.0, None),
+        (1.0, None),
+        (2.0, None),
+        (f32::INFINITY, None),
+        (0.5, Some(0.5)),
+        (-1.0, Some(0.0)),
+        (f32::NAN, Some(0.0)),
+    ] {
+        assert_eq!(framed.frame(sent), 0);
+        let alpha = decode(framed.frame_bytes(), &index, None).alpha;
+
+        assert!(alpha < 1.0, "sent {sent}: {alpha}");
+        if let Some(value) = expected {
+            assert!((alpha - value).abs() < f32::EPSILON, "sent {sent}: {alpha}");
+        }
+    }
+}
+
+#[test]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 /// T-183: the two blow-up events survive the byte record: `Destroyed` carries the bot id and the box centre, and
 /// `BoobyTrapExploded` carries the item id (event codes 12 and 4).
 fn the_blow_up_events_round_trip_through_the_event_record() {
