@@ -220,12 +220,29 @@ export const leverChecks = async (
     `${LEVERS}.toJSON()`
   );
 
+  // The registry also holds every real group (camera, effects, ...), so the test fixture is the `test.` subset, and
+  // list() and toJSON() must agree on every path of the whole registry.
+  const own = listed.filter((row) => row.path.startsWith('test.'));
+  const listedPaths = new Set(listed.map((row) => row.path));
+  const jsonPaths = new Set(
+    Object.entries(json).flatMap(([group, keys]) =>
+      Object.keys(keys).map((key) => `${group}.${key}`)
+    )
+  );
+
   record(
     `${prefix}: list() and toJSON() read every lever, with source`,
-    listed.length === 4 &&
-      listed.every((row) => row.source.endsWith('test-levers.ts')) &&
-      json.test?.gain === 1,
-    { json, listed: listed.map((row) => row.path) }
+    own.length === 4 &&
+      own.every((row) => row.source.endsWith('test-levers.ts')) &&
+      json.test?.gain === 1 &&
+      listedPaths.size === listed.length &&
+      listedPaths.size === jsonPaths.size &&
+      [...listedPaths].every((path) => jsonPaths.has(path)),
+    {
+      listed: listed.length,
+      own: own.map((row) => row.path),
+      toJSON: jsonPaths.size
+    }
   );
 
   const set = await evaluate<unknown>(`${LEVERS}.set('test.gain', 2.5)`);
