@@ -18,9 +18,9 @@ _Last updated: 2026-11-17_
 
 | State   | Count |
 | ------- | ----- |
-| Open    | 84    |
+| Open    | 83    |
 | Blocked | 2     |
-| Done    | 271   |
+| Done    | 272   |
 
 ## Queued
 
@@ -194,12 +194,12 @@ _Last updated: 2026-11-17_
 
 Engine refactor T-360 (2026-11-17, orchestrator loop; spec set committed `c184f2b`):
 
-| Task  | State                                                                           | Who                                  |
-| ----- | ------------------------------------------------------------------------------- | ------------------------------------ |
-| T-361 | done (validator PASS, 2nd attempt)                                              | main loop                            |
-| T-362 | attempt 2 (validator gaps fixed); re-validation                                 | main loop                            |
-| T-363 | READY FOR VALIDATION                                                            | Codex re-analyst `t-363-bundles`     |
-| T-372 | blocked on the tree settling (my WIP changed its key); reruns after T-362 lands | Codex re-analyst `t-372-sim-derived` |
+| Task  | State                                           | Who                                  |
+| ----- | ----------------------------------------------- | ------------------------------------ |
+| T-361 | done (validator PASS, 2nd attempt)              | main loop                            |
+| T-362 | attempt 2 (validator gaps fixed); re-validation | main loop                            |
+| T-363 | READY FOR VALIDATION                            | Codex re-analyst `t-363-bundles`     |
+| T-372 | told to rerun its oracle on the settled tree    | Codex re-analyst `t-372-sim-derived` |
 
 Earlier: nothing running. Open from the allocation session (T-314 stays open; the allocation gate still fails, ~900 B/frame across
 ~110 small sites, `work/t-314-final/residue.md`):

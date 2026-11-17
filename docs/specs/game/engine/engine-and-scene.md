@@ -70,7 +70,9 @@ type EngineContext = {
 
 A scene's context is the engine context plus its scope: `signal` (aborted when the transition is superseded or the
 scene is disposed), `disposer`, `assets` (its [asset scope](asset-loading.md#the-scene-asset-scope)), `events` (its
-[event bus](scene-management.md#the-scene-event-bus)), `navigate`, and its `params`.
+[event bus](scene-management.md#the-scene-event-bus)) and `navigate`. Its params reach it as the data `resolve`
+returned, the second argument of `create`, rather than as a context field: `resolve` may add what it fetched, and one
+value is simpler than two that could disagree (T-362, `engine/scenes/scene-definition.ts`).
 
 ## The frame loop
 

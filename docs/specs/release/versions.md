@@ -1,6 +1,6 @@
 # Sim, client and assets versions
 
-> **Status:** Planned. Page 3 of the [engine series](../game/engine/index.md). Decision:
+> **Status:** Partly built (the `Versions` type and `VersionMismatchError`, T-362). Page 3 of the [engine series](../game/engine/index.md). Decision:
 > [ADR 0032](../../adr/0032-sim-client-and-asset-versions.md). Rules: INV-RELEASE-001, INV-RELEASE-002, INV-RELEASE-003
 > ([`invariants/release.md`](../../invariants/release.md)).
 
@@ -239,3 +239,7 @@ released room, and a released page never loads a `dev` sim.
 2. Retirement. A version folder is never edited (INV-RELEASE-003); retiring removes a whole folder, and only when no
    retained index, client, match or replay references it. Clients stay published while a match pinned to them can be
    rejoined and while replays naming them can be opened or challenged (ADR 0032). Who decides retirement is open.
+
+## Covers
+
+- `apps/game/src/engine/versions/versions.ts` the `Versions` type and `VersionMismatchError`

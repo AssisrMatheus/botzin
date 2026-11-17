@@ -1,6 +1,6 @@
 # Scene management
 
-> **Status:** Partly built (the event bus, T-361). Page 5 of the [engine series](index.md). Depends on [`state.md`](state.md),
+> **Status:** Partly built (the event bus, T-361; the manager, scope, navigation, registry and params, T-362). Page 5 of the [engine series](index.md). Depends on [`state.md`](state.md),
 > [`../../release/versions.md`](../../release/versions.md) and [`engine-and-scene.md`](engine-and-scene.md).
 
 How scenes are named, how one is loaded with its params, how a transition replaces the previous scene, how a newer
@@ -48,7 +48,8 @@ const sceneModules = {
 ```
 
 An unknown name is a typecheck error at call sites that pass a literal, and a returned `UnknownSceneError` for a name
-read from a URL.
+read from a URL (`loadSceneDefinition`). The registry is empty until the first scene lands (the match, T-370);
+`UnknownSceneError` lives in `engine/scenes/scene-definition.ts`, so the registry imports no manager code.
 
 ## The scene lifecycle
 
@@ -88,8 +89,15 @@ loadScene(name, input)
 - **`planAssets` is pure**: a function of the resolved data, so a test checks a plan without a network.
 - **`create` may await** what it needs beyond the plan (for example compiling a WebAssembly module from bytes the plan
   loaded), always under the transition's signal.
-- **A scene draws nothing before `activate`.** `create` builds; `activate` attaches the scene's graph and its `frame`
-  to the loop, subscribes to input and publishes its first UI state.
+- **A scene draws nothing before `activate`.** `create` builds; `activate` subscribes to input and publishes its first
+  UI state, and the manager then makes the scene's `frame` the loop's one function.
+- **Hooks use method syntax** in the type, so a definition over its own `Data` fits the registry's
+  `SceneDefinition<unknown, Engine>`. An optional `urlQuery(data)` hook returns the URL-safe params the shell writes
+  (see [Navigation](#navigation)). A hook that throws is a failure like a returned `Error`.
+- **Once a scene activates, its transition cannot fail.** Disposing the previous scene, writing the URL and the
+  `scene:ready` listeners run guarded: an error there goes to `reportError` and the new scene keeps its scope.
+- **`loadScene` never rejects.** It resolves with the outcome: `ready`, `aborted` (superseded or disposed), `failed`
+  (with the error) or `reloading` (a version mismatch).
 
 ## Transitions
 
@@ -109,7 +117,8 @@ loadScene(name, input)
   `Versions`; if the fallback fails too, the error overlay stays.
 - **Failure is cleaned up, then reported.** On an error in any step, the manager disposes the pending scene and its
   scope, sets the bus status to `error`, and publishes `scene:error` with the cause, only if the transition is still
-  the current one. The previous scene, if still alive, keeps running.
+  the current one. The failed scope's bus is gone by then, so `scene:error` goes to the previous scene's bus, which,
+  if still alive, keeps running.
 - **Only meaningful UI state crosses to React**: the bus gets `status`, the scene name, its `Versions` and the loading
   progress of the blocking lane.
 
@@ -138,11 +147,14 @@ A scene sends the player elsewhere with `context.navigate(name, params)`, the on
 - It is a command ([state.md](state.md#commands)): the scene's reducer marks `leaving`, emits
   `{ type: 'navigate', name, params }`, and the effect runner calls `context.navigate`. The manager then runs a normal
   transition. If that transition fails, the current scene stays and receives `scene/navigationFailed`, one of the shared
-  lifecycle actions every scene's union includes ([state.md](state.md#actions)).
+  lifecycle actions every scene's union includes ([state.md](state.md#actions)). `context.navigate` resolves to the
+  failure (or nothing), and `runNavigateCommand` performs the command and dispatches the action.
 - A scene knows only the names and params types of the scenes it can go to, never their code.
 - The page URL follows the active scene: the shell writes the scene name and its URL-safe params into the address bar
   (history `replaceState` or `pushState` as the scene chooses), and the first scene of a page load is resolved from the
-  URL. The `#` fragment is never rewritten, because it carries room secrets (INV-NET-003).
+  URL. The `#` fragment is never rewritten, because it carries room secrets (INV-NET-003). `sceneUrl` sets
+  `scene=<name>` and the scene's `urlQuery`, keeps every other query parameter (debug flags) and copies the fragment
+  byte for byte; the manager calls an injected `writeUrl` after `scene:ready`.
 
 ## The scene event bus
 
@@ -174,11 +186,17 @@ Events belong to one scene, never to the engine.
 
 ## Tests
 
-- The manager is built from injected dependencies (`createScope`, `loadDefinition`, the publish and status functions),
-  so its ordering, supersession, error and abort rules are tested with fake scenes and no GPU.
+- The manager is built from injected dependencies (`createScope`, `createAssets`, `loadDefinition`, `publishStatus`,
+  `setFrame`, `warmUp`, `requestReload`, `writeUrl`, `reportError`, the fallback name), so its ordering, supersession, error and abort
+  rules are tested with fake scenes and no GPU. Its own state (active scene, pending transition, generation) is a
+  reducer in `engine/scenes/state.ts`.
 - Each scene's `resolve` is tested with valid input, malformed input and mismatched versions; `planAssets` with plain
   data.
 
 ## Covers
 
+- `apps/game/src/engine/scenes/` the scene manager, its state, the transition scope, the definition contract and
+  navigation
+- `apps/game/src/scenes/registry.ts` the scene registry
+- `apps/game/src/scenes/params.ts` every scene's params type
 - `apps/game/src/engine/event-bus.ts` the typed per-scene event bus

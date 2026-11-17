@@ -21,6 +21,8 @@
 
 ## Notes / evidence
 
+- From T-362's validation: remove the two `eslint-disable-next-line` lines in `apps/game/src/scenes/registry.ts` and
+  `params.ts` when the match is registered; wire the manager's `writeUrl` (`sceneUrl`) and `reportError` in the engine facade.
 - Spec: [`scene-management.md`](../../specs/game/engine/scene-management.md), [`file-layout.md`](../../specs/game/engine/file-layout.md), [`audio.md`](../../specs/game/engine/audio.md), [`effects.md`](../../specs/game/engine/effects.md), [`camera-rigs.md`](../../specs/game/engine/camera-rigs.md), [`scene-levers.md`](../../specs/game/engine/scene-levers.md). Decisions: ADR 0031, ADR 0032. Rules: INV-STRUCTURE-005, INV-RELEASE-001 to 003 where versions are involved.
 - Writes only: `apps/game/src/scenes/match/`, `apps/game/src/{renderer,match,net,audio,effects}/` (moves out), `apps/game/src/shell/Game.tsx` (composition root).
 - Principles: [`principles.md`](../../specs/game/engine/principles.md): performance first, purely functional, decouple for reuse.

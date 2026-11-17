@@ -22,6 +22,8 @@ The client knows its `Versions`, checks a sim's range and ABI, remembers the act
 
 ## Notes / evidence
 
+- T-362 created `apps/game/src/engine/versions/versions.ts` (the `Versions` type and `VersionMismatchError`); this task
+  builds parsing, compatibility and release files beside it.
 - Spec: [`versions.md`](../../specs/release/versions.md). Decisions: ADR 0031, ADR 0032. Rules: INV-STRUCTURE-005, INV-RELEASE-001 to 003 where versions are involved.
 - Writes only: `apps/game/src/engine/versions/`, `apps/game/src/engine/engine.ts` (boot check only), `apps/game/e2e/versions.ts` (new).
 - Principles: [`principles.md`](../../specs/game/engine/principles.md): performance first, purely functional, decouple for reuse.
