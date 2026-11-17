@@ -80,3 +80,9 @@ is x -232..152, y -480..-96.
 `cargo test -p botzin-sim scenario` (each override, and "no scenario = today's start"), `bun test
 apps/game/src/match/scenario.test.ts` (parsing, validation, the command), `bun run e2e/run.ts --mode scenario`
 (`apps/game/e2e/scenario.ts`: opens the URL forms and the command and reads the snapshot back).
+
+## Covers
+
+- `packages/sim/src/scenario.rs` the sim override
+- `apps/game/src/match/scenario.ts` URL forms and the command
+- `apps/game/e2e/scenario.ts` the e2e check

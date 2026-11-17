@@ -172,3 +172,10 @@ will call it as `info`, `warn` and `error` with scope `torque.console` once the 
   shows its progress on stderr).
 - Never `console.log`, `println!` or `eprintln!` for diagnostics in new code (`clippy::print_stdout` already denies the
   Rust forms). A tool's own report output stays plain.
+
+## Covers
+
+- `packages/log/src/` the TypeScript logger
+- `packages/log-rs/src/` the Rust logger
+- `packages/log-rs/host/log-host.js` the WebAssembly host side
+- `packages/log-rs/include/botzin_log.h` the C++ header

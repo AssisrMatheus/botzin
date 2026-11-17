@@ -105,3 +105,8 @@ pnpm --filter @botzin/game exec bun run e2e/run.ts --mode relay --configuration 
 
 No reconnection (a dropped socket reports every peer as left), no per-connection rate limit, TLS is terminated outside
 the server, keys are not rotated within a match, and `unreliable` is as ordered as TCP makes it.
+
+## Covers
+
+- `apps/relay/src/` the relay server
+- `packages/relay-transport/src/` the relay client

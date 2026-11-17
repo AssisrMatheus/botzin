@@ -563,3 +563,8 @@ original: [`research/sky-water.md`](../../research/sky-water.md)). Both are `Mes
   to have passed. The water's clock is the animation clock (`frame`'s timestamp), so two draws within one frame agree.
 - **Cost.** Three draws and about 33,000 triangles (the water grid) on top of the T-084 scene; `test:perf` static budgets
   still hold (`work/t-087/perf-native.log`).
+
+## Covers
+
+- `apps/game/src/shell/` the shell: store, bus, React HUD, viewport
+- `apps/game/src/renderer/world-labels.ts` world-anchored labels

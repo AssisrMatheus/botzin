@@ -138,3 +138,8 @@ window.botzin.sim.kill(1); // then advance 1 s: `destroyed` fires and BotG1Explo
 window.botzin.sim.spawnItemNear(2, 'BoobyTrap', [0, 0, 0]); // the bot picks it up: BoobyTrapExplosion
 window.botzin.sim.placeBot(1, [-20.5, -298, 17]); // that spot is under the river: an underwater case
 ```
+
+## Covers
+
+- `packages/levers/src/` the lever registry
+- `apps/game/src/debug/` the debug console commands
