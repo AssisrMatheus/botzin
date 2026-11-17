@@ -4,17 +4,17 @@
 
 How the renderer and other three.js code in `apps/game` is written. Read it with [`typescript.md`](typescript.md)
 before touching `apps/game/src/renderer/`, and [`game-loop.md`](game-loop.md) for the loop, input, timing and
-profiling. It targets the installed three.js (`three/webgpu`, r186) with TSL shaders and the WebGPU backend only
+profiling. It targets the installed three.js (`three/webgpu`, r187) with TSL shaders and the WebGPU backend only
 (ADR 0002). The renderer is shell code (INV-STRUCTURE-005): it draws the snapshots the Rust simulation produces and
 owns no game rules.
 
-Every API name on this page was checked against `apps/game/node_modules/three` (r186). When three.js is upgraded,
+Every API name on this page was checked against `apps/game/node_modules/three` (r187). When three.js is upgraded,
 re-check the names in the release notes: the WebGPU renderer still renames things between releases.
 
 **References:** use the three.js GitHub repository at the installed tag instead of threejs.org: TSL in
-[`docs/pages/TSL.html.md`](https://github.com/mrdoob/three.js/blob/r186/docs/pages/TSL.html.md), the API docs in
-[`docs/pages/`](https://github.com/mrdoob/three.js/tree/r186/docs/pages), and the examples in
-[`examples/`](https://github.com/mrdoob/three.js/tree/r186/examples). See AGENTS.md, "three.js references".
+[`docs/pages/TSL.html.md`](https://github.com/mrdoob/three.js/blob/r187/docs/pages/TSL.html.md), the API docs in
+[`docs/pages/`](https://github.com/mrdoob/three.js/tree/r187/docs/pages), and the examples in
+[`examples/`](https://github.com/mrdoob/three.js/tree/r187/examples). See AGENTS.md, "three.js references".
 
 ## Renderer setup
 
@@ -35,8 +35,8 @@ re-check the names in the release notes: the WebGPU renderer still renames thing
    lives in WASM, not on the GPU, so nothing of the game is lost with the device. Test it with `about:gpucrash` in
    Chrome.
 
-Sources: [three.js manual: WebGPURenderer](https://github.com/mrdoob/three.js/blob/r186/manual/pages/webgpurenderer.html),
-[WebGPURenderer API (r186)](https://github.com/mrdoob/three.js/blob/r186/docs/pages/WebGPURenderer.html.md),
+Sources: [three.js manual: WebGPURenderer](https://github.com/mrdoob/three.js/blob/r187/manual/pages/webgpurenderer.html),
+[WebGPURenderer API (r187)](https://github.com/mrdoob/three.js/blob/r187/docs/pages/WebGPURenderer.html.md),
 [Toji: WebGPU device loss](https://toji.dev/webgpu-best-practices/device-loss).
 
 ## Memory leaks and object pools
@@ -51,8 +51,9 @@ nothing.
    that frees each of them: geometries, materials, textures, render targets, skeletons, `RenderPipeline` and its
    effect nodes, and `AnimationMixer` state (`mixer.stopAllAction()`, then `mixer.uncacheRoot(root)`).
 2. **Know what `dispose` does not free.** `material.dispose()` leaves its textures alive (a texture may be shared).
-   `InstancedMesh.dispose()` and `BatchedMesh.dispose()` free the instance data, not the geometry or material you
-   passed in. A texture whose image is an `ImageBitmap` (what `GLTFLoader` produces) also needs
+   `InstancedMesh.dispose()` frees its instance matrix, colour and morph data and `BatchedMesh.dispose()` frees its
+   own geometry and data textures (`InstancedMesh.js:396-410`, `BatchedMesh.js:1542-1566`); neither frees the geometry
+   or material you passed in (`BatchedMesh` copies a geometry you add with `addGeometry`). A texture whose image is an `ImageBitmap` (what `GLTFLoader` produces) also needs
    `bitmap.close()` to free the CPU copy.
 3. **Track ownership, not the scene graph.** Every pool, geometry, material, texture, render target, listener and
    subscription has an owner and a cleanup path for despawn, match end and teardown. Shared resources (a material used by many meshes, a texture from the
@@ -116,8 +117,10 @@ boxes every double it computes: read its tier before changing its code shape.
 
 **Boxed stores in optimised code (T-327).** A function in TurboFan still allocates 12 B per double stored into a field
 whose representation went Tagged, and V8 tracks that per property across a whole class or literal shape for the life
-of the page. In the match, three.js's unsized canvas `DepthTexture` makes `Vector3` `x`/`y` Tagged at the first frame
-(`TextureSource.getSize` calls `set(undefined, undefined, 1)`), and a BigInt `{ x, y }` in a networking dependency does
+of the page. In the match under r186, three.js's unsized canvas `DepthTexture` made `Vector3` `x`/`y` Tagged at the first frame
+(`TextureSource.getSize` passed `undefined` to `Vector3.set`); r187 no longer does: `getSize` writes
+`data.width || 0, data.height || 0, data.depth || 0` (`textures/TextureSource.js:97`, PR #34615), so re-measure
+before applying the `Vector3` seed again. And a BigInt `{ x, y }` in a networking dependency does
 the same to every `{ x, y }` literal. The cause, the seed that fixes `Vector3`, the technique per case (per-object
 numbers in `Float64Array` cells, `Vector2`/`Vector4` fields, `matrixWorld.elements` read directly) and a five-step
 checklist per site: [`docs/research/hud-allocation.md`](../research/hud-allocation.md).
@@ -128,9 +131,9 @@ baseline: the counts (`geometries`, `textures`, `renderTargets`, `programs`) and
 `attributesSize`, `total`), plus the JS heap. Treat a steady rise across cycles as a bug. For a leak the counters
 cannot explain, take two heap snapshots in Chrome DevTools and compare retained `Texture` and `BufferGeometry` objects.
 
-Sources: [three.js manual: How to dispose of objects](https://github.com/mrdoob/three.js/blob/r186/manual/pages/how-to-dispose-of-objects.html),
-[three.js manual: Cleanup](https://github.com/mrdoob/three.js/blob/r186/manual/pages/cleanup.html),
-`three/src/renderers/common/Info.js` (r186).
+Sources: [three.js manual: How to dispose of objects](https://github.com/mrdoob/three.js/blob/r187/manual/pages/how-to-dispose-of-objects.html),
+[three.js manual: Cleanup](https://github.com/mrdoob/three.js/blob/r187/manual/pages/cleanup.html),
+`three/src/renderers/common/Info.js` (r187).
 
 ## Draw calls, instancing and animation
 
@@ -157,8 +160,9 @@ This applies only to presentation: anything the simulation reads stays in the de
 - **Same geometry and material, many copies:** `InstancedMesh`. Allocate `count` for the maximum at load, write
   transforms with `setMatrixAt` and colours with `setColorAt`, lower `mesh.count` to draw fewer, and set
   `instanceMatrix.needsUpdate = true` only when something moved. To upload part of the buffer, call
-  `instanceMatrix.addUpdateRange(start, count)`. `setUsage(DynamicDrawUsage)` is a WebGL hint; the WebGPU backend
-  ignores it.
+  `instanceMatrix.addUpdateRange(start, count)`. Leave the usage at its default: the WebGPU backend does not use
+  `setUsage` to create the buffer, but `Attributes.update` re-uploads an attribute on every render while its usage is
+  `DynamicDrawUsage` (`renderers/common/Attributes.js:162`), whether or not `needsUpdate` was set.
 - **Per-instance features (owner, 2026-11-14; ADR 0026):** when copies of one geometry need per-instance culling or
   a BVH, visibility, opacity, sorting, LOD, shadow LOD or uniforms, use `InstancedMesh2` from
   `@three.ez/instanced-mesh` 1.x (WebGPU and TSL; never 0.3.x, which is WebGL-only). Small pools that are always in
@@ -189,13 +193,13 @@ This applies only to presentation: anything the simulation reads stays in the de
 - **Shadows cost a draw per caster per shadow map.** Set `castShadow` only on objects that need it, and keep shadow
   casters instanced or batched like the main pass.
 
-Sources: [InstancedMesh](https://github.com/mrdoob/three.js/blob/r186/docs/pages/InstancedMesh.html.md),
-[BatchedMesh](https://github.com/mrdoob/three.js/blob/r186/docs/pages/BatchedMesh.html.md),
-[BundleGroup](https://github.com/mrdoob/three.js/blob/r186/docs/pages/BundleGroup.html.md),
+Sources: [InstancedMesh](https://github.com/mrdoob/three.js/blob/r187/docs/pages/InstancedMesh.html.md),
+[BatchedMesh](https://github.com/mrdoob/three.js/blob/r187/docs/pages/BatchedMesh.html.md),
+[BundleGroup](https://github.com/mrdoob/three.js/blob/r187/docs/pages/BundleGroup.html.md),
 [render bundles PR discussion](https://github.com/mrdoob/three.js/pull/28347),
 [GPU Gems 3, ch. 2: animated crowd rendering](https://developer.nvidia.com/gpugems/GPUGems3/gpugems3_ch02.html),
 [Babylon.js: vertex animation textures](https://doc.babylonjs.com/lite/architecture/15-vertex-animation-texture),
-`three/src/math/Frustum.js` and `three/src/renderers/webgpu/utils/WebGPUAttributeUtils.js` (r186).
+`three/src/math/Frustum.js` and `three/src/renderers/webgpu/utils/WebGPUAttributeUtils.js` (r187).
 
 ## Not filling up memory
 
@@ -219,8 +223,8 @@ Sources: [InstancedMesh](https://github.com/mrdoob/three.js/blob/r186/docs/pages
   is reviewed like a behaviour change. If you drive several renders per frame, set `renderer.info.autoReset = false`
   and call `renderer.info.reset()` once per frame.
 
-Sources: [three.js manual: WebGPU post-processing (MRT packing)](https://github.com/mrdoob/three.js/blob/r186/manual/pages/webgpu-postprocessing.html),
-`three/src/renderers/common/Info.js` (r186).
+Sources: [three.js manual: WebGPU post-processing (MRT packing)](https://github.com/mrdoob/three.js/blob/r187/manual/pages/webgpu-postprocessing.html),
+`three/src/renderers/common/Info.js` (r187).
 
 ## Asset loading and streaming
 
@@ -249,8 +253,8 @@ original format the renderer loads directly.
 8. **Cache across sessions** with HTTP caching (content-hashed file names, `Cache-Control: max-age=31536000,
 immutable`) rather than a custom store.
 
-Sources: [GLTFLoader (r186 source)](https://github.com/mrdoob/three.js/blob/r186/examples/jsm/loaders/GLTFLoader.js),
-[KTX2Loader](https://github.com/mrdoob/three.js/blob/r186/docs/pages/KTX2Loader.html.md),
+Sources: [GLTFLoader (r187 source)](https://github.com/mrdoob/three.js/blob/r187/examples/jsm/loaders/GLTFLoader.js),
+[KTX2Loader](https://github.com/mrdoob/three.js/blob/r187/docs/pages/KTX2Loader.html.md),
 [Khronos: KTX 2.0](https://www.khronos.org/ktx/), [meshoptimizer / gltfpack](https://github.com/zeux/meshoptimizer),
 [MDN: Cache-Control](https://developer.mozilla.org/en-US/docs/Web/HTTP/Headers/Cache-Control),
 [forum: compileAsync and first-render lag](https://discourse.threejs.org/t/reduce-first-render-lag-renderer-compileasync-is-not-doing-anything/86191).
@@ -278,7 +282,7 @@ Sources: [GLTFLoader (r186 source)](https://github.com/mrdoob/three.js/blob/r186
 
 **Preparing for the G1 effects** (shadows, god rays, bloom and HDR, fog and volumetrics, `docs/requirements.md`):
 
-| Effect      | r186 building block                                                                                            | Keep in mind now                                                          |
+| Effect      | r187 building block                                                                                            | Keep in mind now                                                          |
 | ----------- | -------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------- |
 | Shadows     | `light.castShadow`, `renderer.shadowMap`, `CSMShadowNode` (`three/addons/csm/`) for the sun                    | Few casters; one directional sun; cascades only where the view needs them |
 | Bloom, HDR  | `bloom()` (`BloomNode`) on an `emissive` MRT output; half-float output buffer                                  | Bright things set `emissive`; materials stay in linear HDR                |
@@ -289,91 +293,103 @@ Sources: [GLTFLoader (r186 source)](https://github.com/mrdoob/three.js/blob/r186
 Each one adds GPU time. Add it behind a quality setting, measure it against the ADR 0012 budget, and keep the MVP look
 (the original's) as the low setting.
 
-Sources: [three.js manual: WebGPU post-processing](https://github.com/mrdoob/three.js/blob/r186/manual/pages/webgpu-postprocessing.html),
-[RenderPipeline](https://github.com/mrdoob/three.js/blob/r186/docs/pages/RenderPipeline.html.md),
-[BloomNode](https://threejs.org/docs/pages/BloomNode.html), [TSL](https://github.com/mrdoob/three.js/blob/r186/docs/pages/TSL.html.md),
+Sources: [three.js manual: WebGPU post-processing](https://github.com/mrdoob/three.js/blob/r187/manual/pages/webgpu-postprocessing.html),
+[RenderPipeline](https://github.com/mrdoob/three.js/blob/r187/docs/pages/RenderPipeline.html.md),
+[BloomNode](https://github.com/mrdoob/three.js/blob/r187/docs/pages/BloomNode.html.md), [TSL](https://github.com/mrdoob/three.js/blob/r187/docs/pages/TSL.html.md),
 [Toji: WebGPU buffer uploads](https://toji.dev/webgpu-best-practices/buffer-uploads).
 
 ## GPU compute and timing
 
-Owner rule (2026-11-07): TypeGPU's performance ideas are the reference for our GPU code, and three.js r186 does the
+Owner rule (2026-11-07): TypeGPU's performance ideas are the reference for our GPU code, and three.js r187 does the
 work ([ADR 0017](../adr/0017-typegpu.md): TypeGPU is not adopted for the MVP). Each idea below comes from TypeGPU's
 [compute shaders](https://docs.swmansion.com/TypeGPU/fundamentals/compute-shaders/) and
 [timestamp queries](https://docs.swmansion.com/TypeGPU/advanced/timestamp-queries/) pages, mapped to the installed
-source (`apps/game/node_modules/three/src`, 0.186.1). A kernel's output is presentation only. Nothing it computes
+source (`apps/game/node_modules/three/src`, 0.187.0). A kernel's output is presentation only. Nothing it computes
 feeds the simulation (INV-STRUCTURE-005).
 
 **Parallelism (TypeGPU: guarded pipelines, `dispatchThreads(n)`, `dispatchWorkgroups`).**
 
-- `Fn(() => { … })().compute(count, workgroupSize)` (`nodes/gpgpu/ComputeNode.js:294`) is the guarded pipeline: with a
-  numeric `count`, three adds `if (instanceIndex >= count) return;` (`ComputeNode.js:216-222`) and dispatches
+- `Fn(() => { … })().compute(count, workgroupSize)` (`nodes/gpgpu/ComputeNode.js:300`) is the guarded pipeline: with a
+  numeric `count`, three adds `if (instanceIndex >= count) return;` (`ComputeNode.js:222-228`) and dispatches
   `ceil(count / workgroupSize)` workgroups, splitting into Y past `maxComputeWorkgroupsPerDimension`
-  (`renderers/webgpu/WebGPUBackend.js:1935-1974`). `instanceIndex` is the thread id (`nodes/core/IndexNode.js:155`).
-- The workgroup size defaults to `[64]`. It must have 1 to 3 positive integers (`ComputeNode.js:251-280`, `computeKernel`).
+  (`renderers/webgpu/WebGPUBackend.js:1958-1996`). The guard is added only while `builder.allowEarlyReturns` is true,
+  and a kernel that holds a `workgroupBarrier()` sets it to false (`nodes/gpgpu/BarrierNode.js:35-39`), so such a
+  kernel has no guard: bounds-check `instanceIndex` yourself and let every thread reach the barrier.
+  `instanceIndex` is the thread id (`nodes/core/IndexNode.js:161`).
+- The workgroup size defaults to `[64]`. It must have 1 to 3 positive integers; a bad one is logged as an error, not
+  thrown (`ComputeNode.js:260-283`, `computeKernel`).
   Keep 64 unless a measurement says otherwise. Use a multiple of 32 and at most 256 threads per group: that is the
   WebGPU default `maxComputeInvocationsPerWorkgroup`, and phones don't raise it.
 - Update `computeNode.count` to change how many threads run. Never build a new node for that: it is read through a
-  uniform (`ComputeNode.js:181-183`), so the pipeline is reused.
-- Share data inside a group with `workgroupArray(type, n)` (`nodes/gpgpu/WorkgroupInfoNode.js:271`) and
-  `workgroupBarrier()` (`nodes/gpgpu/BarrierNode.js:84`). Accumulate across groups with atomics (`atomicAdd`,
-  `nodes/gpgpu/AtomicFunctionNode.js:259`).
+  uniform (`ComputeNode.js:187-191`), so the pipeline is reused.
+- Share data inside a group with `workgroupArray(type, n)` (`nodes/gpgpu/WorkgroupInfoNode.js:277`) and
+  `workgroupBarrier()` (`nodes/gpgpu/BarrierNode.js:90`). Accumulate across groups with atomics (`atomicAdd`,
+  `nodes/gpgpu/AtomicFunctionNode.js:264`).
 
 **Multi-dimensional compute (TypeGPU: `dispatchThreads(x, y, z)`, 2D/3D workgroups).**
 
 - For a grid (a heightmap, a texture, a 3D volume), use a 2D or 3D workgroup, `computeKernel([8, 8])` or `[4, 4, 4]`,
-  and an explicit dispatch: `.compute([gx, gy, gz])`, which sets `dispatchSize` (`ComputeNode.js:294-306`), or
-  `renderer.compute(node, [gx, gy, gz])` (`renderers/common/Renderer.js:2877`). Here `gx = ceil(width / 8)` and so on.
-- Read the coordinate from `globalId` (`nodes/gpgpu/ComputeBuiltinNode.js:211`), the in-group one from `localId`
-  (`:218`), and the group from `workgroupId` and `numWorkgroups` (`:203, :176`). With an explicit dispatch there is
+  and an explicit dispatch: `.compute([gx, gy, gz])`, which sets `dispatchSize` (`ComputeNode.js:300-313`), or
+  `renderer.compute(computeKernel(fn, [8, 8]), [gx, gy, gz])` (`renderers/common/Renderer.js:3218`). Pass a dispatch
+  size to `renderer.compute` only for a node made with `computeKernel()`: for a node made with `compute(count)` or
+  `.compute([…])` it throws (`Renderer.js:3238-3242`). Here `gx = ceil(width / 8)` and so on.
+- Read the coordinate from `globalId` (`nodes/gpgpu/ComputeBuiltinNode.js:217`), the in-group one from `localId`
+  (`:224`), and the group from `workgroupId` and `numWorkgroups` (`:209, :182`). With an explicit dispatch there is
   no automatic guard, so bounds-check `globalId.xy` against the grid size yourself.
-- When the GPU decides the dispatch size, pass an `IndirectStorageBufferAttribute` (`Three.WebGPU.js:26`). The backend
-  calls `dispatchWorkgroupsIndirect` (`WebGPUBackend.js:1923-1929`).
+- When the GPU decides the dispatch size, pass an `IndirectStorageBufferAttribute` (`Three.WebGPU.js:27`). The backend
+  calls `dispatchWorkgroupsIndirect` (`WebGPUBackend.js:1948-1956`), and `renderer.compute` uploads the attribute first
+  (`Renderer.js:3883-3893`, `_updateDispatchSize`).
 
 **Resource swap and management (TypeGPU: typed buffers, `.$usage`, immutable bind groups cached per combination,
 `root.destroy()`).**
 
 - **Create once, reuse.** Storage comes from `instancedArray(count, type)` (`nodes/accessors/Arrays.js:47`) or
-  `storage(new StorageBufferAttribute(…), type, count)` (`nodes/accessors/StorageBufferNode.js:405`). Create it at
+  `storage(new StorageBufferAttribute(…), type, count)` (`nodes/accessors/StorageBufferNode.js:396`). Create it at
   engine or match setup and size it for the largest case. Never create a buffer, node or compute node in a frame or
   tick. Writing `attribute.array` and setting `needsUpdate` re-uploads into the same buffer.
 - **Ping-pong.** For state that reads the last step and writes the next, use two buffers and two compute nodes built
   once (A to B, B to A), and alternate which one you dispatch. This is TypeGPU's "one bind group per combination,
-  cached" rule. Don't swap buffers by changing a storage node's `value`: r186 caches buffer data by `value`
+  cached" rule. Don't swap buffers by changing a storage node's `value`: r187 still caches buffer data by `value`
   (`StorageBufferNode.js:175-183`), and no documented path rebinds it (`HYPOTHESIS` that it would rebuild or go
   stale). Mark inputs
   `.toReadOnly()` (`StorageBufferNode.js:267`).
 - **Read in materials without a copy.** `positions.toAttribute()` or `storage(...).element(instanceIndex)` in a
   `positionNode` reads the compute output in the same frame on the GPU.
-- **Disposal owner.** In r186, `computeNode.dispose()` frees its pipeline and bindings (`Renderer.js:2930-2940`,
-  `Bindings.js:194-201`). It does **not** free storage buffers: `_destroyBindings` frees uniform buffers and samplers
-  only (`Bindings.js:285-310`). A storage attribute's GPU buffer is freed when a rendered geometry that uses it is
-  disposed, its node attributes included (`Geometries.js:184-230`), or when the renderer is disposed. A storage buffer
-  used only by compute therefore lives until `renderer.dispose()`. Give such buffers to the match engine, not to a
-  match, and reset their contents at a restart (a clear pass or an upload) instead of creating new ones. The restart
-  check then holds. `renderer.info.memory.storageAttributes` and `storageAttributesSize`
-  (`renderers/common/Info.js:109-131`) are the counters to add to `window.botzin.resources()`.
+- **Disposal owner.** In r187, `computeNode.dispose()` frees its pipeline and bindings (the `dispose` listener in
+  `Renderer.js:3281-3290`, `Bindings.deleteForCompute` at `Bindings.js:281-289`). It does **not** free storage
+  buffers: `_destroyBindings` frees uniform buffers and samplers only (`Bindings.js:372-422`). What frees a storage
+  buffer's GPU memory is the attribute: `attribute.dispose()` on a `StorageBufferAttribute` now destroys its GPU buffer
+  and removes it from the `renderer.info` counters, through the `dispose` listener `Attributes.update` adds to every
+  buffer attribute (`renderers/common/Attributes.js:144-150`, `delete` at `:75-98`;
+  `renderers/webgpu/utils/WebGPUAttributeUtils.js:439-450`; `Info.js:324-336`; new in r187, PR #34664 and #34666).
+  Disposing a rendered geometry that uses the attribute frees it too (`Geometries.js:206-247`), and so does
+  `renderer.dispose()` (`Renderer.js:3019-3064`, `Attributes.js:174-188`). The compute node never does it, so give each storage buffer an owner
+  that calls `dispose()` on its attribute at teardown. Prefer creating them at engine setup, owned by the match engine,
+  and resetting their contents at a restart (a clear pass or an upload) over creating new ones; the restart check then
+  holds. `renderer.info.memory.storageAttributes` and `storageAttributesSize` (`renderers/common/Info.js:109-131`) are
+  the counters to add to `window.botzin.resources()`.
 
 **Timings (TypeGPU: `withPerformanceCallback`, `createQuerySet('timestamp', n)`, `resolve()` then `read()`, the
 `available` flag).**
 
 - **Per pass.** With `trackTimestamp: true` (`createWebGpuRenderer` in `webgpu.ts`), the backend writes begin and end
-  timestamps for every render pass and every compute group (`WebGPUBackend.js:943, 1866`, `initTimestampQuery`
-  `:2585`), keyed by uid (`renderers/common/TimestampQueryPool.js:86-131`). Name compute nodes with `.setName()`
-  (`ComputeNode.js:119`) so that the Inspector and the logs say which kernel cost what.
-- **Reading.** `renderer.resolveTimestampsAsync('render' | 'compute')` (`Renderer.js:3018`) returns the total.
-  `renderer.backend.getTimestamp(uid)` (`renderers/common/Backend.js:552`) returns one pass, which is what the
-  Inspector shows (`examples/jsm/inspector/RendererInspector.js:324, 359`). There is one resolver per pool. While the
+  timestamps for every render pass and every compute group (`WebGPUBackend.js:944, 1889`, `initTimestampQuery`
+  `:2622`), keyed by uid (`renderers/common/TimestampQueryPool.js:95-131`). Name compute nodes with `.setName()`
+  (`ComputeNode.js:125`) so that the Inspector and the logs say which kernel cost what.
+- **Reading.** `renderer.resolveTimestampsAsync('render' | 'compute')` (`Renderer.js:3369`) returns the total.
+  `renderer.backend.getTimestamp(uid)` (`renderers/common/Backend.js:599`) returns one pass, which is what the
+  Inspector shows (`examples/jsm/inspector/RendererInspector.js:351, 386`). There is one resolver per pool. While the
   Inspector is attached it resolves, and `recordGpu` in `match-engine.ts` stands down (T-095).
 - **Never stall the frame.** Resolves are asynchronous and coalesced: a second call while one is pending returns the
   same promise (`renderers/webgpu/utils/WebGPUTimestampQueryPool.js:96-119`), the same as TypeGPU's `available`
   check. Never `await` a resolve or a readback inside the frame. Fire it, keep the frame id, and drop results that
   overlap (`recordGpu` does this). For compute results the CPU needs (debug and tests only), use
   `renderer.getArrayBufferAsync(attribute, readbackBuffer)` with a `ReadbackBuffer` created once
-  (`Renderer.js:2097`, `renderers/common/ReadbackBuffer.js`). Release it after reading and dispose it at teardown.
+  (`Renderer.js:2420`, `renderers/common/ReadbackBuffer.js`). Release it after reading and dispose it at teardown.
 - **Fallback when the adapter lacks `timestamp-query`.** three requests every feature the adapter has
-  (`WebGPUBackend.js:240-250`) and quietly turns `trackTimestamp` off when the feature is missing (`:298`). The
-  Inspector logs "GPU Timestamp Queries not available" (`examples/jsm/inspector/Inspector.js:313-317`). Check
-  `renderer.hasFeature('timestamp-query')` (`Renderer.js:3033`) once after `init()`. When it is false, report
+  (`WebGPUBackend.js:231-246`) and quietly turns `trackTimestamp` off when the feature is missing (`:298`). The
+  Inspector logs "GPU Timestamp Queries not available" (`examples/jsm/inspector/Inspector.js:314-318`). Check
+  `renderer.hasFeature('timestamp-query')` (`Renderer.js:3384`) once after `init()`. When it is false, report
   `device.queue.onSubmittedWorkDone()` wall time, labelled approximate (`recordGpu`). ADR 0012 budget gates read only
   real timestamps.
 

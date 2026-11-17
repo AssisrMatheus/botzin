@@ -20,8 +20,6 @@ import {
   materialColor,
   max,
   mix,
-  positionGeometry,
-  screenUV,
   select,
   texture,
   uniform,
@@ -35,7 +33,6 @@ import {
   BufferGeometry,
   type Camera,
   Color,
-  ColorManagement,
   CustomBlending,
   DataTexture,
   DoubleSide,
@@ -47,13 +44,11 @@ import {
   MeshBasicNodeMaterial,
   NearestFilter,
   type Node,
-  NoToneMapping,
   type Object3D,
   OneFactor,
   OneMinusSrcAlphaFactor,
   OrthographicCamera,
   PerspectiveCamera,
-  QuadMesh,
   RenderTarget,
   Scene,
   SRGBColorSpace,
@@ -61,9 +56,10 @@ import {
   Vector2,
   Vector3,
   Vector4,
-  type WebGPURenderer,
-  ZeroFactor
+  type WebGPURenderer
 } from 'three/webgpu';
+
+import type { OverlayLayer } from '../render-kit/stack/overlay-layers.ts';
 
 import { cameraViewInverse } from './camera-view.ts';
 import { glyphLayout, glyphOf, type GuiFont } from './gui-font.ts';
@@ -571,31 +567,8 @@ export const createNameplates = (
     minFilter: NearestFilter,
     type: HalfFloatType
   });
-  // Source-over of the premultiplied overlay on the encoded frame, which keeps its own alpha.
-  const compositeMaterial = new MeshBasicNodeMaterial({
-    blendDst: OneMinusSrcAlphaFactor,
-    blendDstAlpha: OneFactor,
-    blending: CustomBlending,
-    blendSrc: OneFactor,
-    blendSrcAlpha: ZeroFactor,
-    depthTest: false,
-    depthWrite: false,
-    transparent: true
-  });
-
-  // The quad's big triangle (-1..3) already holds clip coordinates: its -1..1 square is the whole screen.
-  compositeMaterial.vertexNode = vec4(
-    positionGeometry.x,
-    positionGeometry.y,
-    0,
-    1
-  );
-  compositeMaterial.fragmentNode = texture(overlay.texture, screenUV);
-
-  const composite = new QuadMesh(compositeMaterial);
   // Scratch state for `render`: nothing is allocated per frame.
   const clearColour = new Color();
-  const targetSize = new Vector2();
 
   // `GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA` with the sheet's grey as alpha (`bin:0x463580`), in display values: the colour is
   // the profile's 8-bit `fontColors` entry as written, black for the shadow copy.
@@ -899,29 +872,28 @@ export const createNameplates = (
   };
 
   /**
-   * Draws the text over the frame just rendered into the current target (the canvas, or a readback target): the
-   * glyph quads into the overlay, then the overlay over the frame. Call it after the pipeline's `render`, with the same
-   * render target set; it costs nothing on a frame with no text.
+   * Draws the glyph quads into the overlay target at `width` by `height` device pixels (the output it will be shown
+   * over: the canvas, or a read-back target), and shows it on `layer` over the whole output, where the output stage
+   * composites it over the encoded frame (premultiplied source-over, display values; T-374). Call it before the
+   * pipeline's `render`; with no text it hides the layer and draws nothing.
    */
-  const render = (renderer: WebGPURenderer) => {
+  const render = (
+    renderer: WebGPURenderer,
+    layer: OverlayLayer,
+    width: number,
+    height: number
+  ) => {
     if (!textShown) {
+      layer.hide();
+
       return;
     }
 
+    overlay.setSize(width, height);
+
     const destination = renderer.getRenderTarget();
-
-    if (destination === null) {
-      renderer.getDrawingBufferSize(targetSize);
-    } else {
-      targetSize.set(destination.width, destination.height);
-    }
-
-    overlay.setSize(targetSize.x, targetSize.y);
-
     const autoClear = renderer.autoClear;
     const clearAlpha = renderer.getClearAlpha();
-    const toneMapping = renderer.toneMapping;
-    const outputColorSpace = renderer.outputColorSpace;
 
     renderer.getClearColor(clearColour);
     renderer.setClearColor(0x00_00_00, 0);
@@ -929,18 +901,9 @@ export const createNameplates = (
     renderer.setRenderTarget(overlay);
     renderer.render(overlayScene, overlayCamera);
     renderer.setRenderTarget(destination);
-    // As `RenderPipeline.render` does (r186): no tone mapping and the working colour space, so the composite draws
-    // straight into the canvas, which already holds display values, without the renderer's framebuffer target.
-    renderer.autoClear = false;
-    renderer.toneMapping = NoToneMapping;
-    renderer.outputColorSpace = ColorManagement.workingColorSpace;
-    // `render` on the quad itself, not `QuadMesh.render`, which would swap in its full-screen vertex stage; the quad
-    // still draws as a full-screen pass (r186 `Renderer`: `fullscreenPass`, no MSAA), straight into the target.
-    renderer.render(composite, overlayCamera);
-    renderer.outputColorSpace = outputColorSpace;
-    renderer.toneMapping = toneMapping;
     renderer.autoClear = autoClear;
     renderer.setClearColor(clearColour, clearAlpha);
+    layer.show(overlay.texture, 0, 0, width, height);
   };
 
   /**
@@ -948,7 +911,12 @@ export const createNameplates = (
    * are built in the warm-up and not when a plate first shows (a bot fades in at the turn's start, seconds into the match;
    * T-158). A match without a plate draws nothing.
    */
-  const warm = (renderer: WebGPURenderer) => {
+  const warm = (
+    renderer: WebGPURenderer,
+    layer: OverlayLayer,
+    width: number,
+    height: number
+  ) => {
     if (count === 0) {
       return;
     }
@@ -960,7 +928,7 @@ export const createNameplates = (
     textShown = true;
 
     try {
-      render(renderer);
+      render(renderer, layer, width, height);
     } finally {
       textShown = false;
     }
@@ -976,7 +944,6 @@ export const createNameplates = (
     glyphMesh.geometry.dispose();
     glyphMaterial.dispose();
     overlay.dispose();
-    compositeMaterial.dispose();
     plates.clear();
     bySlot.fill(undefined);
     count = 0;

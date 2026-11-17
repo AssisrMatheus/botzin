@@ -17,6 +17,11 @@ what they return, and drives it from its own `frame`. The kit decides how things
   never on the frame path), `dispose`, and the `lighting`, `fog` and `pipeline` that views and the sky are built with.
 - The pipeline's scene pass is built over the scene and camera at creation, so `render()` takes no arguments. There is
   no `resize`: the renderer belongs to the engine, and the pipeline's targets follow the canvas size.
+- The stack has three **overlay layers** (`render-kit/stack/overlay-layers.ts`): a scene's 2D-over-3D elements render
+  into their own targets and show them on a layer, which the output stage composites over the encoded frame as a
+  texture sample (premultiplied source-over). A layer costs no extra render call, and every stack has the same graph,
+  so two scenes with one preset still draw alike. `readFrame(width, height, layers)` composites only the layers whose
+  bit is set.
 - The sky is map content, not part of the stack: a scene builds it (`render-kit/stack/sky.ts`) with the stack's fog
   model, as it builds terrain and interiors.
 - A preset asking for a feature the stack does not build yet (lighting other than baked, shadows, a fog model other than

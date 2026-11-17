@@ -46,6 +46,59 @@ pipeline (owner, 2026-11-17: "try to avoid it without a big rewrite or workaroun
   number compares in a preallocated array; a skipped render saves ~4 KB and a render pass; savings come from frames
   where the camera is still).
 
+- **E6, found 2026-11-17 (orchestrator):** three.js re-uploads every attribute marked `DynamicDrawUsage` on every render,
+  not only when its version changes (`renderers/common/Attributes.js:162` in r187; the same line in r185 and r186). The
+  port marks six: `packages/terrain-view/src/terrain-factory.ts:90,96` (the terrain's level-of-detail positions and
+  index, which change only when the level of detail changes), `render-kit/stack/sky.ts:422-423` (ban positions and
+  alphas), `renderer/decals.ts:109-111`, `renderer/lightning.ts:214`, `effects/singlecannon-effects.ts:533-541`. Each
+  re-uploads every frame whether or not it changed. Fix: drop `DynamicDrawUsage` where the data changes rarely and
+  rely on `needsUpdate` (version); measure upload bytes and engine allocation before and after.
+
 ## Questions
 
 ## Attempt log
+
+### r187 docs re-check: 2026-11-17, re-analyst (Sonnet)
+
+Re-checked `docs/best-practices/threejs.md` against `apps/game/node_modules/three` 0.187.0 and the r187 release notes.
+No attempt counted (docs only). All `/r186/` GitHub links moved to `/r187/` (every target exists at r187, checked with
+`gh api contents ...?ref=r187`); "r186" and "0.186.1" became r187 and 0.187.0.
+
+- No API name on the page was renamed or removed (`PostProcessing` stays a deprecated alias of `RenderPipeline`,
+  `Three.WebGPU.js:15-17`; `ProxyNodeMaterial` is not on the page).
+- Behaviour claims rewritten: `setUsage(DynamicDrawUsage)` is not ignored (`Attributes.js:162` re-uploads every
+  render); the numeric-count compute guard exists only while `allowEarlyReturns` is true and `workgroupBarrier()`
+  turns it off (`ComputeNode.js:222`, `BarrierNode.js:37`); `renderer.compute(node, dispatchSize)` throws for nodes
+  made with `compute(...)` (`Renderer.js:3238-3242`); `StorageBufferAttribute.dispose()` now frees its GPU buffer
+  (`Attributes.js:144-150`, PR #34664), so a storage buffer needs an owner that disposes its attribute;
+  `TextureSource.getSize` no longer writes `undefined` (`TextureSource.js:97`), so the T-327 `Vector3` Tagged-field cause
+  is gone in r187 (re-measure; `docs/research/hud-allocation.md` still describes r186).
+- Moved line numbers: ComputeNode, WebGPUBackend, Renderer, Backend, TimestampQueryPool, Bindings, Geometries,
+  inspector, builtin and atomic node references.
+- Not rechecked: the other PR #35120 effects (that is this task's E2 measurement).
+
+### Attempt 1: 2026-11-17, main loop
+
+- **E2, r187 (committed `b7eb461`):** three and `@types/three` 0.187.0 (the latest release; no r188 on npm or GitHub).
+  Classic 10/10 with no frame change, `test:e2e` 231 ok (`work/runs/2009b95-8384241308ef5aa3/`). Allocation per frame:
+  real clock 55.5-57.3 KB to 50.4 KB, manual 41.3-42.2 KB to 37.0 KB.
+- **E1, overlays in the output stage:** `render-kit/stack/overlay-layers.ts` (three layers, bottom first: nameplates,
+  wind arrow, radar), composited by the pipeline's output stage over the encoded frame as texture samples
+  (`src + dst * (1 - src.a)`, the former composite draws' blend). The radar, wind arrow and nameplates render only their
+  own target and show it on their layer; the three composite draws are gone. The match renders the overlays before
+  `pipeline.render()`; `stack.readFrame(width, height, layers)` composites only the masked layers (the match's capture:
+  the nameplates, as it always held). Allocation per frame (`work/runs/b7eb461-b290c5f330672053/t374-ovl-e2e`): real
+  50.4 to 42.8 KB, manual 37.0 to 29.8 KB; `test:e2e` 231 ok.
+- **Gate failure and its cause (Classic row 1):** the shot view differed from its golden in 216 pixels of the
+  nameplate's glyph edges (215 by 1 LSB, one by 2; the row allows 1). The former path blended with the GPU's fixed-point
+  hardware blend into the 8-bit target; the shader blend runs on the unquantised frame. Rounding the destination to 8
+  bits in the shader shifted 83 000 pixels by 1 LSB instead (the GPU's unorm conversion differs from `floor(x*255+0.5)`),
+  so it was reverted. Evidence: `work/t-374/row1-{golden-crop,now-crop,diff-x120}.png`.
+- **Owner, 2026-11-17:** re-bless the shot golden. Done with `classic.ts --rows 1 --bless`
+  (`work/runs/b7eb461-*/t374-ovl-bless`), tick0 restored byte-identical from the backup
+  (`work/t-091/golden-backup-2026-11-17-t374/`); the new shot golden differs from the old in exactly those 216 pixels
+  (bounding box x 605-671, y 264-276), viewed.
+- **r187 docs re-check (Sonnet re-analyst):** `docs/best-practices/threejs.md` re-checked against the r187 source;
+  links and line numbers moved; behaviour claims rewritten where r187 differs (DynamicDrawUsage uploads, storage buffer
+  disposal, compute dispatch size, early-return guard). Two claims spot-checked by the orchestrator
+  (`Attributes.js:162`, `Renderer.js:3238-3242`).

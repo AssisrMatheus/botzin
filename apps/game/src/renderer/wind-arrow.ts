@@ -9,20 +9,15 @@ import {
   max,
   min,
   normalWorld,
-  positionGeometry,
-  select,
   texture,
   uniform,
   uv,
-  vec2,
   vec3,
   vec4
 } from 'three/tsl';
 import {
   type BufferGeometry,
   Color,
-  ColorManagement,
-  CustomBlending,
   Group,
   type Matrix4,
   Mesh,
@@ -30,11 +25,7 @@ import {
   NearestFilter,
   NoColorSpace,
   NoToneMapping,
-  OneFactor,
-  OneMinusSrcAlphaFactor,
-  OrthographicCamera,
   PerspectiveCamera,
-  QuadMesh,
   RenderTarget,
   Scene,
   type Texture,
@@ -42,9 +33,10 @@ import {
   Vector2,
   Vector3,
   Vector4,
-  type WebGPURenderer,
-  ZeroFactor
+  type WebGPURenderer
 } from 'three/webgpu';
+
+import type { OverlayLayer } from '../render-kit/stack/overlay-layers.ts';
 
 import { windArrowRect } from '../shell/hud/classic-layout.ts';
 import { scalarUniform } from './scalar-uniform.ts';
@@ -205,52 +197,8 @@ export const createWindArrow = async () => {
 
   target.texture.colorSpace = NoColorSpace;
 
-  // The composite: the target over the frame, premultiplied source-over, covering only the control's rectangle (the
-  // quad's big triangle puts its -1..1 square on the box, and the fragment is clear outside that square).
-  const box = uniform(new Vector4());
-  const screen = uniform(new Vector2(1, 1));
-  const compositeMaterial = new MeshBasicNodeMaterial({
-    blendDst: OneMinusSrcAlphaFactor,
-    blendDstAlpha: OneFactor,
-    blending: CustomBlending,
-    blendSrc: OneFactor,
-    blendSrcAlpha: ZeroFactor,
-    depthTest: false,
-    depthWrite: false,
-    transparent: true
-  });
-
-  compositeMaterial.vertexNode = vec4(
-    box.x
-      .add(positionGeometry.x.mul(0.5).add(0.5).mul(box.z))
-      .div(screen.x)
-      .mul(2)
-      .sub(1),
-    box.y
-      .add(positionGeometry.y.negate().mul(0.5).add(0.5).mul(box.w))
-      .div(screen.y)
-      .mul(-2)
-      .add(1),
-    0,
-    1
-  );
-
-  // The target's first row is its top (WebGPU), so the sample's v runs down from the box's top edge.
-  const local = positionGeometry.xy.mul(0.5).add(0.5);
-  const inside = local.x
-    .greaterThanEqual(0)
-    .and(local.x.lessThanEqual(1))
-    .and(local.y.greaterThanEqual(0))
-    .and(local.y.lessThanEqual(1));
-
-  compositeMaterial.fragmentNode = select(
-    inside,
-    texture(target.texture, vec2(local.x, local.y.oneMinus())),
-    vec4(0, 0, 0, 0)
-  );
-
-  const composite = new QuadMesh(compositeMaterial);
-  const compositeCamera = new OrthographicCamera();
+  // The control's box in device pixels of the output: the output stage shows the target there (T-374).
+  const box = { value: new Vector4() };
   // Scratch state: nothing is allocated per frame.
   const pose = createWindArrowPose();
   const control = createAxes();
@@ -375,11 +323,14 @@ export const createWindArrow = async () => {
    */
   const render = (
     renderer: WebGPURenderer,
+    layer: OverlayLayer,
     cameraElements: ArrayLike<number>,
     wind: Vec3,
     stage: { readonly cssHeight: number; readonly cssWidth: number }
   ) => {
     if (disposed || stage.cssWidth <= 0 || stage.cssHeight <= 0) {
+      layer.hide();
+
       return;
     }
 
@@ -404,7 +355,6 @@ export const createWindArrow = async () => {
       Math.max(1, Math.round(css.width * scale)),
       Math.max(1, Math.round(css.height * scale))
     );
-    screen.value.copy(drawingSize);
 
     const w = box.value.z;
     const h = box.value.w;
@@ -419,7 +369,6 @@ export const createWindArrow = async () => {
 
     const autoClear = renderer.autoClear;
     const toneMapping = renderer.toneMapping;
-    const outputColorSpace = renderer.outputColorSpace;
     const clearAlpha = renderer.getClearAlpha();
 
     renderer.getClearColor(clearColour);
@@ -429,15 +378,17 @@ export const createWindArrow = async () => {
     renderer.setRenderTarget(target);
     renderer.render(scene, camera);
     renderer.setRenderTarget(destination);
-    // As `RenderPipeline.render` does (r186) and the nameplates' composite: no tone mapping and the working colour space,
-    // so the quad draws straight into the canvas, which already holds display values.
-    renderer.autoClear = false;
-    renderer.outputColorSpace = ColorManagement.workingColorSpace;
-    renderer.render(composite, compositeCamera);
-    renderer.outputColorSpace = outputColorSpace;
     renderer.toneMapping = toneMapping;
     renderer.autoClear = autoClear;
     renderer.setClearColor(clearColour, clearAlpha);
+    // The output stage puts the target over the frame (premultiplied source-over, display values; T-374).
+    layer.show(
+      target.texture,
+      box.value.x,
+      box.value.y,
+      box.value.z,
+      box.value.w
+    );
   };
 
   /** Frees the shape's geometry, the materials, the target and the composite. */
@@ -460,8 +411,6 @@ export const createWindArrow = async () => {
     materials.clear();
     maps.clear();
     target.dispose();
-    composite.geometry.dispose();
-    compositeMaterial.dispose();
   };
 
   return {

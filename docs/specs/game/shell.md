@@ -527,6 +527,14 @@ before; it is unchanged by at most 1 LSB per channel (`work/t-091/`, below).
 - **Readback.** The match `readFrame` renders the pipeline into an 8-bit target that is not `SRGBColorSpace` (the
   `output` stage already encodes). The target is device-sized while the scene pass follows the canvas, so above the
   1.75 render DPR cap the pass is stretched to it.
+- **Overlays (T-374).** The nameplates, the wind arrow and the radar render only into their own targets, before the
+  pipeline's `render`, and show them on the render stack's overlay layers (`render-kit/stack/overlay-layers.ts`,
+  bottom first in that order); the `output` stage composites each over the encoded frame (`src + dst * (1 - src.a)`,
+  display values) as a texture sample, instead of one extra composite draw each. The match's `readFrame` composites
+  the nameplates' layer only, as the read-back always held: the HUD's wind arrow and radar stay out of it. The blend
+  in the shader runs on the unquantised frame, where the former composite draws blended over the stored 8-bit values:
+  the nameplate glyph edges moved by up to 2 LSB, and the Classic row 1 shot golden was re-blessed for it (owner,
+  2026-11-17).
 - **Seam.** `window.botzin.match.pipeline()` returns `describe()`: slots and stages (id, slot, enabled, required), the
   scene target (type, colour space, samples, depth), the output settings, whether the fog is installed, and the lighting
   (sun, shadows). `pipelineProbe()` adds an identity `display` stage, toggles it on and off and draws a frame each time.

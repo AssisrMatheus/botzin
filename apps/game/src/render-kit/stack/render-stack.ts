@@ -33,12 +33,13 @@ export type RenderStack = {
   readonly pipeline: ReturnType<typeof createMatchPipeline>;
   /**
    * Renders one frame offscreen at the current camera and reads the pixels back (the test seam; it allocates, so it is
-   * never on the frame path). `overlay` draws on the same target after the pipeline (the match's nameplates).
+   * never on the frame path). Only the overlay layers whose bit is set in `layers` are composited (the match's capture
+   * keeps its nameplates, bit 0, and leaves the HUD's wind arrow and radar out); the others are put back afterwards.
    */
   readonly readFrame: (
     width: number,
     height: number,
-    overlay?: (renderer: WebGPURenderer) => void
+    layers?: number
   ) => Promise<Uint8Array>;
   /** Draws one frame to the canvas. */
   readonly render: () => void;
@@ -136,16 +137,18 @@ export const createRenderStack = (
     // The target is 8-bit and not `SRGBColorSpace`: the pipeline's `output` stage already encodes in the shader, so an
     // sRGB target would encode a second time (ADR 0015).
     /** Renders offscreen into an 8-bit target and reads the pixels back. */
-    readFrame: async (width, height, overlay) => {
+    readFrame: async (width, height, layers = 0) => {
       const target = new RenderTarget(width, height, {
         type: UnsignedByteType
       });
 
       target.texture.colorSpace = NoColorSpace;
+      const shown = pipeline.overlays.only(layers);
+
       renderer.setRenderTarget(target);
       pipeline.render();
-      overlay?.(renderer);
       renderer.setRenderTarget(null);
+      pipeline.overlays.restore(shown);
 
       const pixels = await renderer.readRenderTargetPixelsAsync(
         target,

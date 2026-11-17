@@ -4,23 +4,11 @@
 // `shell/hud/radar-rule.ts` with their evidence; this file owns the GPU side: the two bitmaps (dev-only assets,
 // INV-ORIGINALS-002), the instanced point pool and the pass that draws them over the frame after the nameplates, like
 // the wind arrow (`wind-arrow.ts`). Nothing is allocated per frame.
-import {
-  attribute,
-  clamp,
-  length,
-  positionGeometry,
-  select,
-  texture,
-  uniform,
-  uv,
-  vec2,
-  vec4
-} from 'three/tsl';
+import { attribute, clamp, length, texture, uv, vec4 } from 'three/tsl';
 import {
   type BufferGeometry,
   ClampToEdgeWrapping,
   Color,
-  ColorManagement,
   CustomBlending,
   DoubleSide,
   InstancedBufferAttribute,
@@ -36,7 +24,6 @@ import {
   OneMinusSrcAlphaFactor,
   OrthographicCamera,
   PlaneGeometry,
-  QuadMesh,
   RenderTarget,
   Scene,
   SrcAlphaFactor,
@@ -44,9 +31,10 @@ import {
   UnsignedByteType,
   Vector2,
   Vector4,
-  type WebGPURenderer,
-  ZeroFactor
+  type WebGPURenderer
 } from 'three/webgpu';
+
+import type { OverlayLayer } from '../render-kit/stack/overlay-layers.ts';
 
 import {
   botMarkerFrame,
@@ -234,49 +222,9 @@ export const createRadar = async () => {
 
   target.texture.colorSpace = NoColorSpace;
 
-  const box = uniform(new Vector4());
-  const screen = uniform(new Vector2(1, 1));
-  const compositeMaterial = new MeshBasicNodeMaterial({
-    blendDst: OneMinusSrcAlphaFactor,
-    blendDstAlpha: OneFactor,
-    blending: CustomBlending,
-    blendSrc: OneFactor,
-    blendSrcAlpha: ZeroFactor,
-    depthTest: false,
-    depthWrite: false,
-    transparent: true
-  });
-
-  compositeMaterial.vertexNode = vec4(
-    box.x
-      .add(positionGeometry.x.mul(0.5).add(0.5).mul(box.z))
-      .div(screen.x)
-      .mul(2)
-      .sub(1),
-    box.y
-      .add(positionGeometry.y.negate().mul(0.5).add(0.5).mul(box.w))
-      .div(screen.y)
-      .mul(-2)
-      .add(1),
-    0,
-    1
-  );
-
-  const local = positionGeometry.xy.mul(0.5).add(0.5);
-  const inside = local.x
-    .greaterThanEqual(0)
-    .and(local.x.lessThanEqual(1))
-    .and(local.y.greaterThanEqual(0))
-    .and(local.y.lessThanEqual(1));
-
-  compositeMaterial.fragmentNode = select(
-    inside,
-    texture(target.texture, vec2(local.x, local.y.oneMinus())),
-    vec4(0, 0, 0, 0)
-  );
-
-  const composite = new QuadMesh(compositeMaterial);
-  const compositeCamera = new OrthographicCamera();
+  // The control's box in device pixels of the output: the target is exactly this big, and the output stage shows it
+  // there (`render-kit/stack/overlay-layers.ts`, T-374).
+  const box = { value: new Vector4() };
   const clearColour = new Color();
 
   // Scratch state: nothing is allocated per frame.
@@ -539,6 +487,7 @@ export const createRadar = async () => {
    */
   const render = (
     renderer: WebGPURenderer,
+    layer: OverlayLayer,
     cameraElements: ArrayLike<number>,
     entities: readonly RadarEntity[],
     controlId: null | number,
@@ -546,6 +495,8 @@ export const createRadar = async () => {
     aim: null | readonly [number, number] = null
   ) => {
     if (disposed || stage.cssWidth <= 0 || stage.cssHeight <= 0) {
+      layer.hide();
+
       return;
     }
 
@@ -583,7 +534,6 @@ export const createRadar = async () => {
         Math.max(1, Math.round(css.width * scale)),
         Math.max(1, Math.round(css.height * scale))
       );
-      screen.value.copy(drawingSize);
       radarCentre(css, centre);
       cx = centre.x * scale - bx;
       cy = centre.y * scale - by;
@@ -610,25 +560,27 @@ export const createRadar = async () => {
 
     const autoClear = renderer.autoClear;
     const toneMapping = renderer.toneMapping;
-    const outputColorSpace = renderer.outputColorSpace;
     const clearAlpha = renderer.getClearAlpha();
 
     renderer.getClearColor(clearColour);
-    // The overlay goes into its own transparent target (blended in display space, as the original's 8-bit GL blend does),
-    // then over the frame with a premultiplied source-over, like the wind arrow and the nameplates.
+    // The overlay goes into its own transparent target (blended in display space, as the original's 8-bit GL blend does);
+    // the output stage puts it over the frame with a premultiplied source-over, like the wind arrow and the nameplates.
     renderer.setClearColor(0x00_00_00, 0);
     renderer.autoClear = true;
     renderer.toneMapping = NoToneMapping;
     renderer.setRenderTarget(target);
     renderer.render(scene, camera);
     renderer.setRenderTarget(destination);
-    renderer.autoClear = false;
-    renderer.outputColorSpace = ColorManagement.workingColorSpace;
-    renderer.render(composite, compositeCamera);
-    renderer.outputColorSpace = outputColorSpace;
     renderer.toneMapping = toneMapping;
     renderer.autoClear = autoClear;
     renderer.setClearColor(clearColour, clearAlpha);
+    layer.show(
+      target.texture,
+      box.value.x,
+      box.value.y,
+      box.value.z,
+      box.value.w
+    );
   };
 
   /** Frees the bitmaps, the geometry, the materials and the point pools. */
@@ -637,8 +589,6 @@ export const createRadar = async () => {
     bots.mesh.dispose();
     targetPoint.mesh.dispose();
     target.dispose();
-    composite.geometry.dispose();
-    compositeMaterial.dispose();
 
     for (const geometry of geometries) {
       geometry.dispose();

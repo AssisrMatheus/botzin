@@ -20,6 +20,7 @@ import type { SceneLighting } from './scene-lighting.ts';
 
 import { createAdditivePass } from '../../effects/additive-pass.ts';
 import { FEATURES } from './features/registry.ts';
+import { createOverlayLayers } from './overlay-layers.ts';
 import { createStageList, type Stage, STAGE_SLOTS } from './pipeline-stages.ts';
 
 /** A stage over TSL colour nodes. */
@@ -111,6 +112,9 @@ export const createMatchPipeline = ({
     preset.output
   );
   const output = outputFeature.output;
+  // The scene's overlay layers, composited over the encoded frame in the output pass (T-374): a hidden layer costs a
+  // select of a 1x1 texture, and every scene has the same graph, so two scenes with one preset still draw alike.
+  const overlays = createOverlayLayers();
   const stages = createStageList<Node, StageContext>();
   const pipeline = new RenderPipeline(renderer);
 
@@ -126,7 +130,11 @@ export const createMatchPipeline = ({
       return exactAdditive ? chain.additive.composite(color) : color;
     }
   });
-  stages.add(outputFeature.stage);
+  stages.add({
+    ...outputFeature.stage,
+    /** The encode, then the overlay layers over the encoded frame (premultiplied, display values). */
+    build: (color: Node) => overlays.composite(outputFeature.stage.build(color))
+  });
 
   /** Rebuilds the output node from the enabled stages and tells the pipeline to compile it again. */
   const rebuild = () => {
@@ -182,7 +190,11 @@ export const createMatchPipeline = ({
       chain.additive.dispose();
       chain.feature.dispose();
       outputFeature.dispose();
+      overlays.dispose();
     },
+    /** Draws the frame: the scene pass, the enabled stages, the output transform. Into the current render target. */
+    /** The overlay layers the output stage composites (`overlay-layers.ts`). */
+    overlays,
     /** Live resources each feature instance owns, by feature id (ADR 0018 Decision 5, `resources().features`). */
     ownedResources: () => ({
       bloom: bloom?.ownedResources() ?? 0,
@@ -199,7 +211,7 @@ export const createMatchPipeline = ({
 
       return failure;
     },
-    /** Draws the frame: the scene pass, the enabled stages, the output transform. Into the current render target. */
+    /** Renders the frame through the stages (the overlay layers included). */
     render: () => {
       pipeline.render();
       // The replaced instances are freed only after a frame drew the new graph (ADR 0018 Decision 5).

@@ -24,6 +24,7 @@ import {
   Scene,
   SphereGeometry,
   TextureLoader,
+  Vector2,
   Vector3,
   type WebGPURenderer
 } from 'three/webgpu';
@@ -495,6 +496,12 @@ export const createMatchEngine = async ({
   );
   if (stack instanceof Error) return fail(stack);
   const { lighting, pipeline } = stack;
+  // The overlay layers the output stage composites, bottom first: the nameplates, the wind arrow, the radar (T-374).
+  const [plateLayer, windLayer, radarLayer] = pipeline.overlays.layers;
+  /** The capture's layers: only the nameplates, as the read-back always held (bit 0, `plateLayer`). */
+  const CAPTURE_LAYERS = 0b001;
+  /** The canvas's drawing size, refilled each frame for the nameplates' target. */
+  const overlaySize = new Vector2();
   const fogModel = stack.fog;
   // The original's projected shadows (T-216): the stock `Shadow` class, drawn over the terrain by the lightmap material.
   const projectedShadows = createProjectedShadows({
@@ -715,6 +722,7 @@ export const createMatchEngine = async ({
   const drawRadar = (snapshot: RenderSnapshot) => {
     radar?.render(
       renderer,
+      radarLayer,
       camera.matrixWorld.elements,
       snapshot.entities,
       snapshot.camera.follow,
@@ -727,6 +735,8 @@ export const createMatchEngine = async ({
     const { windDirection, windSpeed } = snapshot.hud;
 
     if (windArrow === undefined || windSpeed <= 0) {
+      windLayer.hide();
+
       return;
     }
 
@@ -735,6 +745,7 @@ export const createMatchEngine = async ({
     windVelocity[2] = windDirection[2] * windSpeed;
     windArrow.render(
       renderer,
+      windLayer,
       camera.matrixWorld.elements,
       windVelocity,
       viewport
@@ -2188,11 +2199,13 @@ export const createMatchEngine = async ({
       return;
     }
 
-    pipeline.render();
-    // The GUI text goes over the encoded frame, as the original draws its GUI after the 3D view (T-115).
-    plates.render(renderer);
+    // The GUI goes over the encoded frame, as the original draws its GUI after the 3D view (T-115): each overlay renders
+    // its own target first, and the pipeline's output stage composites them (T-374).
+    renderer.getDrawingBufferSize(overlaySize);
+    plates.render(renderer, plateLayer, overlaySize.x, overlaySize.y);
     drawWindArrow(snapshot);
     drawRadar(snapshot);
+    pipeline.render();
   };
 
   /** Stops the match with the failure: the HUD shows it and nothing advances. */
@@ -2753,22 +2766,25 @@ export const createMatchEngine = async ({
             scene.add(warmWeapon.root);
           }
 
-          pipeline.render();
-          plates.render(renderer);
-          plates.warm(renderer);
+          renderer.getDrawingBufferSize(overlaySize);
+          plates.render(renderer, plateLayer, overlaySize.x, overlaySize.y);
+          plates.warm(renderer, plateLayer, overlaySize.x, overlaySize.y);
           windArrow?.render(
             renderer,
+            windLayer,
             camera.matrixWorld.elements,
             [0, 1, 0],
             viewport
           );
           radar?.render(
             renderer,
+            radarLayer,
             camera.matrixWorld.elements,
             [],
             null,
             viewport
           );
+          pipeline.render();
           warmWeapon?.root.removeFromParent();
           warmBall.removeFromParent();
         });
@@ -2810,10 +2826,21 @@ export const createMatchEngine = async ({
    * shader, so an sRGB target would encode a second time (ADR 0015, review). It is device-sized, while the scene pass
    * follows the canvas, so above the 1.75 render DPR cap the pass is stretched to it.
    */
-  const readFrame = () =>
-    stack.readFrame(viewport.deviceWidth, viewport.deviceHeight, (target) => {
-      plates.render(target);
-    });
+  const readFrame = () => {
+    // The nameplates at the read-back's size, then the frame with only their layer (`CAPTURE_LAYERS`).
+    plates.render(
+      renderer,
+      plateLayer,
+      viewport.deviceWidth,
+      viewport.deviceHeight
+    );
+
+    return stack.readFrame(
+      viewport.deviceWidth,
+      viewport.deviceHeight,
+      CAPTURE_LAYERS
+    );
+  };
 
   /**
    * For each bot: where its object is in the scene next to the snapshot's position, how far it floats above the
