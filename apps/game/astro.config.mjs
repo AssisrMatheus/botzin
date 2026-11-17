@@ -16,6 +16,9 @@ const MISSION = `${ROOT}work/assets/data/missions/world_1.ter`;
 // does not hold is a 404), not from a list of maps.
 const MISSION_DIR = `${ROOT}work/assets/data/missions`;
 const TERRAIN_FILE_URL = /^\/(\w+)\.ter$/;
+// spec: docs/specs/game/shell.md#simulation-loop
+const SIM_DOCUMENT_URL =
+  /^\/sim\/dev\/(\w+)\/(content\.json|terrain\.ter|shapes\.blob)$/;
 const SIM_WASM = `${ROOT}packages/sim/dist/botzin_sim.wasm`;
 const CONTENT = `${ROOT}packages/game-schema/fixtures/content.mvp.json`;
 const BOT_MODEL = `${ROOT}work/converted/data/shapes/player/bot01/player.ktx2.glb`;
@@ -200,6 +203,7 @@ const devAssets = () => ({
       const texture = TEXTURE_URL.exec(pathname);
       const dataTexture = DATA_TEXTURE_URL.exec(pathname);
       const terrainFile = TERRAIN_FILE_URL.exec(pathname)?.[1];
+      const simDocument = SIM_DOCUMENT_URL.exec(pathname);
       const staticModel = STATIC_URL.exec(pathname)?.[1];
       const staticShape = STATIC_SHAPE_URL.exec(pathname)?.[1];
       const interior = INTERIOR_URL.exec(pathname);
@@ -234,6 +238,9 @@ const devAssets = () => ({
       };
       const file =
         files[pathname] ??
+        (simDocument === null
+          ? undefined
+          : `${ROOT}work/sim/dev/${simDocument[1]}/${simDocument[2]}`) ??
         (terrainFile === undefined
           ? undefined
           : `${MISSION_DIR}/${terrainFile}.ter`) ??

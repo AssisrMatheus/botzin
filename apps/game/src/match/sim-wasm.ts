@@ -61,12 +61,9 @@ export type SimDocuments = {
   readonly content: string;
   /** The match setup JSON (`mapId`, `seed`, `settings`, `clients`). */
   readonly setup: string;
-  /**
-   * The original DTS files of the map's statics as one MessagePack map (`encodeShapeBlob`); without it the statics
-   * are not collided with (T-064).
-   */
+  /** The map's collision documents as one MessagePack blob; without it statics do not collide. */
   readonly shapes?: Uint8Array;
-  /** The `.ter` file. */
+  /** The terrain document; the match supplies the heights-only derived `.ter`. */
   readonly terrain: Uint8Array;
 };
 

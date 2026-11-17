@@ -88,11 +88,6 @@ import { createNetLink } from '../match/net-link.ts';
 import { chooseRoom, shareUrl } from '../match/room.ts';
 import { createFireScript } from '../match/scripted-inputs.ts';
 import {
-  blobKeyUrl,
-  blobShapeKeys,
-  encodeShapeBlob
-} from '../match/shape-blob.ts';
-import {
   loadSimWasm,
   type NetSession,
   type SimSession
@@ -395,8 +390,10 @@ export const createMatchEngine = async ({
     );
   }
 
+  // spec: docs/specs/game/shell.md#simulation-loop
+  const simRoute = `/sim/dev/${encodeURIComponent(map)}`;
   const [contentText, simBytes] = await Promise.all([
-    fetchDevText('/content.json'),
+    fetchDevText(`${simRoute}/content.json`),
     fetchDevBytes('/sim.wasm')
   ]);
 
@@ -412,12 +409,21 @@ export const createMatchEngine = async ({
     return fail(new MatchStartError(mapEnvironment.message));
   }
 
-  const [terrainFile, terrainData] = await Promise.all([
-    fetchDevBytes(terrainRoute(mapEnvironment)),
-    loadTerrainData(terrainRoute(mapEnvironment))
-  ]);
+  const [terrainFile, shapeBlob, terrainShape, terrainMaterials] =
+    await Promise.all([
+      fetchDevBytes(`${simRoute}/terrain.ter`),
+      fetchDevBytes(`${simRoute}/shapes.blob`),
+      loadTerrainData(`${simRoute}/terrain.ter`),
+      loadTerrainData(terrainRoute(mapEnvironment))
+    ]);
 
-  for (const part of [terrainFile, simBytes, terrainData]) {
+  for (const part of [
+    terrainFile,
+    shapeBlob,
+    simBytes,
+    terrainShape,
+    terrainMaterials
+  ]) {
     if (part instanceof Error) {
       return fail(part);
     }
@@ -426,12 +432,19 @@ export const createMatchEngine = async ({
   if (
     !(terrainFile instanceof Uint8Array) ||
     !(simBytes instanceof Uint8Array) ||
-    terrainData instanceof Error ||
-    terrainData instanceof Uint8Array ||
-    typeof terrainData === 'string'
+    !(shapeBlob instanceof Uint8Array) ||
+    terrainShape instanceof Error ||
+    terrainMaterials instanceof Error
   ) {
     return fail(new MatchStartError('a dev asset had an unexpected type'));
   }
+
+  // spec: docs/specs/game/shell.md#simulation-loop
+  const terrainData = {
+    ...terrainShape,
+    alphaMaps: terrainMaterials.alphaMaps,
+    materials: terrainMaterials.materials
+  };
 
   const keys: ContentKeys = contentKeys(
     content as {
@@ -730,32 +743,6 @@ export const createMatchEngine = async ({
   if (foliage instanceof Error) {
     return fail(foliage);
   }
-
-  // The statics, interiors and replicated shapes collide in the simulation: it gets the original DTS and DIF files the map
-  // places (T-228, T-230, T-264).
-  const shapeKeys = blobShapeKeys(content, setup.mapId);
-
-  if (shapeKeys === undefined) {
-    return fail(new MatchStartError('the content has no statics for the map'));
-  }
-
-  const shapeFiles = await Promise.all(
-    shapeKeys.map(async (key) => ({
-      bytes: await fetchDevBytes(blobKeyUrl(key)),
-      key
-    }))
-  );
-  const shapes = new Map<string, Uint8Array>();
-
-  for (const { bytes, key } of shapeFiles) {
-    if (bytes instanceof Error) {
-      return fail(bytes);
-    }
-
-    shapes.set(key, bytes);
-  }
-
-  const shapeBlob = encodeShapeBlob(shapes);
 
   // The scene: sky, light, the terrain mesh and one holder per entity.
   fog.install(scene);
