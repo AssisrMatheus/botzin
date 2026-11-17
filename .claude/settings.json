@@ -10,8 +10,9 @@
       }
     }
   },
+  "enabledMcpjsonServers": ["graphify"],
   "permissions": {
-    "allow": ["Bash(.claude/scripts/codex-agent.sh:*)"]
+    "allow": ["Bash(.claude/scripts/codex-agent.sh:*)", "mcp__graphify"]
   },
   "hooks": {
     "SessionStart": [

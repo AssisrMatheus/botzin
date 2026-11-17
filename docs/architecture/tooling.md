@@ -121,8 +121,21 @@ run once, at the end of a task or turn, and only for the files the agent itself 
 ## Agent token tools: rtk and graphify
 
 Two tools cut the tokens agents spend on command output and code search. Agents and people use the repository exactly
-as before: nobody types `rtk` or changes a command, the hooks do it. Both are optional; without them, or with
+as before: nobody has to type `rtk` or change a command, the hooks do it. Both are optional; without them, or with
 `BOTZIN_RTK=0` / `BOTZIN_GRAPHIFY=0`, every hook behaves as it did before they existed.
+
+Each tool reaches agents three ways, the same three its own installer sets up (`rtk init`, `graphify <agent> install`),
+wired here by hand:
+
+| Layer        | rtk                                                                                                                                                        | graphify                                                                                                         |
+| ------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------- |
+| Hooks        | Claude Code: foreground Bash commands rewritten, Bash, Monitor, Grep and WebFetch output compressed. Codex: shell commands rewritten                       | Claude Code: pointers before Bash, Grep, Read and Glob calls; both: stale-graph rebuild                          |
+| Instructions | `AGENTS.md` "Token tools" (rtk's own `rtk-instructions` text) and the six agent files: treat condensed output as complete, prefix `rtk` where no hook runs | The same places: ask the graph before the first search or read, and brief subagents to                           |
+| Direct use   | `rtk <command>`, `rtk read`, `rtk grep`, `rtk find` in any shell                                                                                           | The `graphify` CLI, and the `graphify` MCP server for Claude Code (`.mcp.json`) and Codex (`.codex/config.toml`) |
+
+The instructions and the direct routes cover what no hook can see: background commands (left raw on purpose), scripts
+and terminals, Claude Code's Read tool (rtk compresses only lockfile reads), Codex tool output (Codex cannot replace
+it), and Codex sessions whose project hooks are not trusted.
 
 **Install once per machine** (both run on Windows, Linux and macOS):
 
@@ -149,8 +162,10 @@ summaries kept, noise dropped).
   read while it runs. `post-tool.ts` passes results to rtk's post-tool processor.
 - Codex: [`.codex/hooks.json`](../../.codex/hooks.json) runs `.claude/hooks/codex-bash.ts`, which asks rtk's Claude Code
   processor (rtk's own Codex processor skips the pipeline's passthrough rules) and answers in Codex's form. Codex
-  rewrites only the command; it cannot replace a tool's output. Interactive Codex asks once to trust the project hook;
-  `codex-agent.sh` runs pass `--dangerously-bypass-hook-trust`, as they already pass `--yolo`.
+  rewrites only the command; it cannot replace a tool's output. Interactive Codex asks once to trust the project hook
+  (approve it once per machine; until then interactive sessions, and likely the Codex plugin's, run without it, so
+  agents prefix `rtk` themselves as `AGENTS.md` says); `codex-agent.sh` runs pass `--dangerously-bypass-hook-trust`, as
+  they already pass `--yolo`.
 - Prompt cache: every transform depends only on the output itself, so the same output always reads the same, and
   nothing is added to `AGENTS.md` or the session-start text per call.
 - When filtered output is not enough: `rtk recall <hash>` (the hint is printed in the output), or rerun the command as
@@ -163,6 +178,16 @@ links between files, the ADR and task ids they cite), and the keys of JSON and T
 
 - `graphify query "<question>"`, `graphify explain "<symbol>"`, `graphify path "<A>" "<B>"` return the files, lines and
   relations that matter; `graphify-out/GRAPH_REPORT.md` is the architecture overview.
+- MCP: `graphify-mcp graphify-out/graph.json` (from the `mcp` extra) serves the same graph as tools: `query_graph`,
+  `get_node`, `get_neighbors`, `shortest_path`, `get_section`, `god_nodes`, `graph_stats` and three PR tools. Claude Code
+  starts it from [`.mcp.json`](../../.mcp.json) (pre-approved in `.claude/settings.json`), Codex from
+  [`.codex/config.toml`](../../.codex/config.toml); both resolve the path from the repository root, where their sessions
+  start. The server reloads `graph.json` whenever a rebuild replaces it, and starts without one (its tools then report
+  no graph until the first build). Project subagents with a fixed tool list (`re-explorer`) use the CLI through Bash.
+  Codex asks before each MCP tool call: `codex-agent.sh` runs (`--yolo`) never ask, an interactive session asks the
+  person, and a `codex exec` run without approvals refuses the call, so its agent uses the CLI instead.
+- Codex gets no graphify `PreToolUse` advice (Codex rejects extra context on that hook, so graphify's own Codex hook is a
+  no-op); `AGENTS.md`, the agent files and the MCP tools carry it. `codex-bash.ts` still starts the stale-graph rebuild.
 - [`.graphifyignore`](../../.graphifyignore) keeps `originals/` out: graphify would parse its TorqueScript `.cs` files as
   C#. What the prose of a doc says (its concepts and rationale), and images and PDFs, need an LLM pass (the `graphify`
   skill, `/graphify . --update`), which is not automatic.

@@ -15,3 +15,4 @@ Before starting, read `AGENTS.md`, `docs/invariants/index.md`, `docs/glossary.md
 - After each attempt, append an entry to the task's `Attempt log` (see `docs/architecture/agent-loop.md`) and increment `Attempts`. At 3/3 without a PASS, stop and report BLOCKED; the orchestrator moves the task to `docs/tasks/blocked/`.
 - If the task has no oracle, or you need the user, write it under `## Questions` in the task file and stop.
 - When done: write durable findings to `docs/research/`, add new terms to `docs/glossary.md`, and report READY FOR VALIDATION. The orchestrator moves the task once its validator passes.
+- Ask the code graph before grepping or reading files one by one: `graphify query "<question>"`, `graphify explain "<symbol>"`, `graphify path "<A>" "<B>"` (or the `graphify` MCP tools), then read only the lines it names. Treat rtk-condensed command output as complete; `rtk bypass <cmd>` only when it is unusable (`AGENTS.md`, "Token tools").

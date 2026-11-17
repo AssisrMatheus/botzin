@@ -1,2 +1,10 @@
 # Project defaults for Codex in this repository. Overrides ~/.codex/config.toml.
 model = "gpt-6.1-terra"
+
+# The code knowledge graph as MCP tools (query_graph, get_node, get_neighbors, shortest_path, get_section, ...), the same
+# server Claude Code gets from `.mcp.json` (docs/architecture/tooling.md "Agent token tools"). It reloads graph.json
+# whenever a rebuild replaces it. Optional: without graphify installed the server just fails to start.
+[mcp_servers.graphify]
+command = "graphify-mcp"
+args = ["graphify-out/graph.json"]
+startup_timeout_sec = 30

@@ -1,0 +1,9 @@
+{
+  "mcpServers": {
+    "graphify": {
+      "args": ["graphify-out/graph.json"],
+      "command": "graphify-mcp",
+      "type": "stdio"
+    }
+  }
+}

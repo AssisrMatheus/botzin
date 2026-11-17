@@ -15,4 +15,5 @@ Before starting, read `AGENTS.md`, `docs/invariants/index.md`, `docs/glossary.md
 - If the task has no oracle, or you need the user, write it under `## Questions` in the task file and stop.
 - Run the task-completion line from `AGENTS.md` when you changed code.
 - When done: write durable findings to `docs/research/`, add new terms to `docs/glossary.md`, and report READY FOR VALIDATION. The orchestrator moves the task once its validator passes.
+- Ask the code graph before grepping or reading files one by one: `graphify query "<question>"`, `graphify explain "<symbol>"`, `graphify path "<A>" "<B>"` (or the `graphify` MCP tools), then read only the lines it names. Treat rtk-condensed command output as complete; `rtk bypass <cmd>` only when it is unusable (`AGENTS.md`, "Token tools").
 """

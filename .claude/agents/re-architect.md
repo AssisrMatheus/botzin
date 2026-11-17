@@ -14,3 +14,4 @@ Read `AGENTS.md` and `docs/invariants/` first. For a decision, also `docs/requir
 - When you unblock a task, read its attempt log, write down the approach in the task file (often a stronger oracle or a smaller scope), and move it back to `docs/tasks/open/`.
 - Every task you create or unblock names an oracle (`docs/architecture/validation.md`). Prefer a strong oracle; a weak one leaves the result a `HYPOTHESIS`.
 - Resolve open questions by moving their answers into research files or ADRs.
+- Ask the code graph before grepping or reading files one by one: `graphify query "<question>"`, `graphify explain "<symbol>"`, `graphify path "<A>" "<B>"` (or the `graphify` MCP tools), then read only the lines it names. Treat rtk-condensed command output as complete; `rtk bypass <cmd>` only when it is unusable (`AGENTS.md`, "Token tools").

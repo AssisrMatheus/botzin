@@ -93,13 +93,24 @@ Full page: [`docs/architecture/tooling.md`](docs/architecture/tooling.md).
   tool updates that index in the same commit. Output is plain, organised, markdown-like text for agents. Full page:
   [`docs/best-practices/tooling-scripts.md`](docs/best-practices/tooling-scripts.md).
 - **Token tools: rtk and graphify** (full page:
-  [`docs/architecture/tooling.md`](docs/architecture/tooling.md#agent-token-tools-rtk-and-graphify)). Run commands
-  plainly: the hooks (Claude Code and Codex) rewrite them to rtk's compact form through `.rtk/pipeline.toml`. Treat
-  compact output as the complete result; when it is unusable, use the `rtk recall` hint it prints or rerun as
-  `rtk bypass <command>`. For "where is X / what calls Y / how does Z work", run `graphify query "<question>"`,
-  `graphify explain "<symbol>"` or `graphify path "<A>" "<B>"` before grepping or reading files one by one, and put
-  that rule in every brief for a subagent that explores code. The graph (`graphify-out/`: code, plus doc headings and
-  links; git-ignored) rebuilds itself after commits. Never run `rtk init` or `graphify <agent> install` here.
+  [`docs/architecture/tooling.md`](docs/architecture/tooling.md#agent-token-tools-rtk-and-graphify)). They apply to
+  every call, not only the ones a hook catches. Never run `rtk init` or `graphify <agent> install` here: the
+  repository wires both by hand.
+  - **rtk.** Command output here is condensed to save tokens, keeping every signal and dropping costly noise. Treat it
+    as the complete result: run commands normally, and batch related commands into one call to avoid extra turns.
+    Truncated results state their recovery path in their own output (`rtk recall <hash>`). Re-run a command as
+    `rtk bypass <cmd>` only when its result is unusable: empty when output was clearly expected, contradicting its exit
+    code, or garbled. The hooks add `rtk` to Claude Code and Codex shell commands (`.rtk/pipeline.toml`); where no hook
+    runs (a background command, a script, a terminal, a Codex session whose project hooks are not trusted), prefix it
+    yourself: `rtk git status`, `rtk cargo test`, `rtk read <file>`, `rtk grep <pattern> <path>`, `rtk find`.
+  - **graphify.** The code graph (`graphify-out/`: code, doc headings and links, config keys; git-ignored) answers
+    "where is X / what calls Y / how does Z work". Before your first grep, search or source-file read for such a
+    question, ask it: `graphify query "<question>"`, `graphify explain "<symbol>"`, `graphify path "<A>" "<B>"` in the
+    shell, or the same through the `graphify` MCP tools (`query_graph`, `get_node`, `get_neighbors`, `shortest_path`,
+    `get_section` for one Markdown section). Read raw files only for lines the graph or an earlier read already
+    located. Put this rule in every brief for a subagent that explores code. `graphify-out/GRAPH_REPORT.md` is for
+    broad architecture review only. The graph rebuilds itself after commits; run `graphify update .` when your
+    uncommitted edits must be in it.
 
 ## Jobs: memory, speed, GPU and waiting (owner, 2026-11-12)
 
