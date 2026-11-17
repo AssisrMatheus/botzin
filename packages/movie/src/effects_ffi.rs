@@ -20,6 +20,10 @@ use core::ffi::c_void;
 
 use crate::flare::{Channel, Flare, FlareConfig, MAX_KEYS};
 use crate::particles::{Effects, EmitterData, Node, ORIENTED_FLOATS, ParticleData, RENDER_FLOATS};
+use crate::trail::{
+    CELL_CROSSING, CELL_DRY_HANDLE, CELL_DRY_SLOT, CELL_FROM, CELL_MODE, CELL_MS, CELL_TO,
+    CELL_WET_HANDLE, CELL_WET_SLOT, Mode, TRAIL_CELLS, narrow, segment_vectors,
+};
 
 /// The most emitter slots one layer holds (a port-only pool bound, not an engine value): 64 since T-183, when a destroyed bot's
 /// 22 debris pieces each keep their own trail emitter (`WeaponDebrisTrailEmitter1`); it was 16.
@@ -283,10 +287,14 @@ pub unsafe extern "C" fn botzin_particles_create(ptr: *const u8, len: usize) -> 
     let bytes = unsafe { crate::ffi::input(ptr, len) };
 
     decode_particles(bytes).map_or(core::ptr::null_mut(), |effects| {
+        // WHY: the largest record is ORIENTED_FLOATS and no more than `capacity` particles live, so the render output
+        // never grows in play (T-339).
+        let output = Vec::with_capacity(effects.capacity().saturating_mul(ORIENTED_FLOATS));
+
         Box::into_raw(Box::new(ParticleHandle {
             effects,
             input: [0.0; EMIT_FLOATS],
-            output: Vec::new(),
+            output,
             slot_records: Vec::new(),
             slot_counts: Vec::new(),
             slot_bounds: Vec::new(),
@@ -742,5 +750,170 @@ pub unsafe extern "C" fn botzin_flare_free(handle: *mut c_void) {
     if !handle.is_null() {
         // SAFETY: the caller passes a handle made by `botzin_flare_create`, which is a boxed `FlareHandle`.
         drop(unsafe { Box::from_raw(handle.cast::<FlareHandle>()) });
+    }
+}
+
+/// The shell's trail block (T-328): the projectile segment's inputs as `f64` cells, see [`crate::trail`].
+struct TrailHandle {
+    /// Where the shell writes a tick's segment.
+    cells: [f64; TRAIL_CELLS],
+}
+
+/// Makes the trail block, zeroed. Release it with [`botzin_trail_free`].
+#[must_use]
+#[expect(unsafe_code, reason = "stable export at the FFI boundary")]
+#[unsafe(no_mangle)]
+pub extern "C" fn botzin_trail_create() -> *mut c_void {
+    Box::into_raw(Box::new(TrailHandle {
+        cells: [0.0; TRAIL_CELLS],
+    }))
+    .cast::<c_void>()
+}
+
+/// Returns the block of [`TRAIL_CELLS`] doubles the shell fills before [`botzin_trail_emit`]; null for a null handle. The
+/// pointer stays valid until [`botzin_trail_free`].
+///
+/// # Safety
+/// `handle` must be null or a live pointer from [`botzin_trail_create`].
+#[expect(
+    unsafe_code,
+    reason = "stable export and handle access at the FFI boundary"
+)]
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn botzin_trail_input(handle: *mut c_void) -> *mut f64 {
+    // SAFETY: forwarded from this function's contract.
+    unsafe { handle.cast::<TrailHandle>().as_mut() }
+        .map_or(core::ptr::null_mut(), |handle| handle.cells.as_mut_ptr())
+}
+
+/// The cell `at` of the block (0 outside it, which the layout never asks for).
+fn cell(cells: &[f64; TRAIL_CELLS], at: usize) -> f64 {
+    cells.get(at).copied().unwrap_or(0.0)
+}
+
+/// Three consecutive cells from `at`.
+fn cell_vector(cells: &[f64; TRAIL_CELLS], at: usize) -> [f64; 3] {
+    [cell(cells, at), cell(cells, at + 1), cell(cells, at + 2)]
+}
+
+/// The particle handle a cell holds (a pointer the shell got from [`botzin_particles_create`]); null for no handle.
+fn cell_handle(value: f64) -> *mut ParticleHandle {
+    // WHY: handles are wasm32 addresses, whole numbers below 2^32; anything else is no handle.
+    #[expect(
+        clippy::cast_possible_truncation,
+        clippy::cast_sign_loss,
+        reason = "a wasm32 address held exactly in an f64"
+    )]
+    let address = if (1.0..4_294_967_296.0).contains(&value) {
+        value as usize
+    } else {
+        0
+    };
+
+    core::ptr::with_exposed_provenance_mut::<ParticleHandle>(address)
+}
+
+/// The slot a cell holds, or `None` for a negative or non-finite value (the emitters ignore a slot they do not have).
+fn cell_slot(value: f64) -> Option<usize> {
+    #[expect(
+        clippy::cast_possible_truncation,
+        clippy::cast_sign_loss,
+        reason = "a slot index held exactly in an f64"
+    )]
+    let slot = value as usize;
+
+    (0.0..4_294_967_296.0).contains(&value).then_some(slot)
+}
+
+/// One emission into the emitter `slot` of `particles` (nothing when either is missing).
+fn emit_into(
+    particles: Option<&mut ParticleHandle>,
+    slot: f64,
+    ms: u32,
+    point: [f64; 3],
+    axis: [f64; 3],
+    velocity: [f64; 3],
+) {
+    if let (Some(particles), Some(slot)) = (particles, cell_slot(slot)) {
+        particles
+            .effects
+            .emit(slot, narrow(point), narrow(axis), narrow(velocity), ms);
+    }
+}
+
+/// One tick's trail emission of a projectile: the segment `from` to `to` in the block, its velocity and axis (in `f64`, see
+/// [`crate::trail`]) and the emits its mode asks for (dry at the end, wet at the end, or one each around the water
+/// crossing). The emitters are the particle handles and slots the block names.
+///
+/// # Safety
+/// `handle` must be null or a live pointer from [`botzin_trail_create`]; the particle handles the block names must be 0 or
+/// live pointers from [`botzin_particles_create`], different from each other, not used on another thread.
+#[expect(
+    unsafe_code,
+    reason = "stable export and handle access at the FFI boundary"
+)]
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn botzin_trail_emit(handle: *mut c_void) {
+    // SAFETY: forwarded from this function's contract.
+    let Some(trail) = (unsafe { handle.cast::<TrailHandle>().as_ref() }) else {
+        return;
+    };
+    let cells = &trail.cells;
+    let mode = Mode::from_cell(cell(cells, CELL_MODE));
+    let dry_cell = cell(cells, CELL_DRY_HANDLE);
+    let wet_cell = cell(cells, CELL_WET_HANDLE);
+
+    // The two handles must differ: two live `&mut` to one handle would alias.
+    if mode == Mode::None || dry_cell.to_bits() == wet_cell.to_bits() {
+        return;
+    }
+
+    let from = cell_vector(cells, CELL_FROM);
+    let to = cell_vector(cells, CELL_TO);
+    let crossing = cell_vector(cells, CELL_CROSSING);
+    let ms_cell = cell(cells, CELL_MS);
+    let (velocity, axis) = segment_vectors(from, to, ms_cell / 1000.0);
+    // WHY: the milliseconds are a whole number of the shell (`TICK_MS`).
+    #[expect(
+        clippy::cast_possible_truncation,
+        clippy::cast_sign_loss,
+        reason = "the tick length, a whole number of milliseconds"
+    )]
+    let ms = ms_cell as u32;
+    let dry_slot = cell(cells, CELL_DRY_SLOT);
+    let wet_slot = cell(cells, CELL_WET_SLOT);
+    // SAFETY: forwarded from this function's contract.
+    let dry = unsafe { cell_handle(dry_cell).as_mut() };
+    // SAFETY: forwarded from this function's contract; the two handles differ (checked above).
+    let wet = unsafe { cell_handle(wet_cell).as_mut() };
+
+    match mode {
+        Mode::None => {}
+        Mode::Dry => emit_into(dry, dry_slot, ms, to, axis, velocity),
+        Mode::Wet => emit_into(wet, wet_slot, ms, to, axis, velocity),
+        Mode::Leaving => {
+            emit_into(dry, dry_slot, ms, to, axis, velocity);
+            emit_into(wet, wet_slot, ms, crossing, axis, velocity);
+        }
+        Mode::Entering => {
+            emit_into(dry, dry_slot, ms, crossing, axis, velocity);
+            emit_into(wet, wet_slot, ms, to, axis, velocity);
+        }
+    }
+}
+
+/// Releases the trail block.
+///
+/// # Safety
+/// `handle` must be null or a pointer from [`botzin_trail_create`] not used afterwards.
+#[expect(
+    unsafe_code,
+    reason = "stable export and handle access at the FFI boundary"
+)]
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn botzin_trail_free(handle: *mut c_void) {
+    if !handle.is_null() {
+        // SAFETY: the caller passes a handle made by `botzin_trail_create`, which is a boxed `TrailHandle`.
+        drop(unsafe { Box::from_raw(handle.cast::<TrailHandle>()) });
     }
 }

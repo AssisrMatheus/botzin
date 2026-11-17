@@ -4,7 +4,12 @@ import { describe, expect, test } from 'bun:test';
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
-import { loadMovieWasm, type MovieInput, type MovieKey } from './movie-wasm.ts';
+import {
+  loadMovieWasm,
+  type MovieInput,
+  type MovieKey,
+  type ParticlesInput
+} from './movie-wasm.ts';
 
 const ROOT = join(import.meta.dir, '../../..');
 const WASM = join(import.meta.dir, '../dist/botzin_movie.wasm');
@@ -145,4 +150,126 @@ describe('movie wasm', () => {
       }) instanceof Error
     ).toBe(true);
   });
+});
+
+/** One emitter and one particle datablock, with values of the right kind (the test compares two readers of one output). */
+const PARTICLES: ParticlesInput = {
+  cap: 64,
+  emitter: {
+    ejectionOffset: 0,
+    ejectionPeriodMs: 20,
+    ejectionVelocity: 2,
+    lifetimeMs: 0,
+    lifetimeVarianceMs: 0,
+    overrideAdvance: false,
+    particle: {
+      colors: [
+        [1, 1, 1, 1],
+        [1, 0.5, 0.25, 0.8],
+        [0.5, 0.5, 0.5, 0.4],
+        [0, 0, 0, 0]
+      ],
+      constantAcceleration: 0,
+      dragCoefficient: 0,
+      gravityCoefficient: 0,
+      inheritedVelFactor: 0,
+      lifetimeMs: 600,
+      lifetimeVarianceMs: 0,
+      sizes: [1, 1.5, 2, 3],
+      spinRandomMax: 0,
+      spinRandomMin: 0,
+      spinSpeed: 0,
+      times: [0, 0.3, 0.6, 1],
+      windCoefficient: 0
+    },
+    periodVarianceMs: 0,
+    phiReferenceVel: 0,
+    phiVariance: 360,
+    thetaMax: 90,
+    thetaMin: 0,
+    velocityVariance: 0
+  },
+  slots: 1
+};
+
+describe('movie wasm without per-call allocation (T-329)', () => {
+  test.skipIf(!dataReady)(
+    'poseInto writes the numbers pose returns, and reports a time that is not finite',
+    async () => {
+      const module = await loadMovieWasm(readFileSync(WASM));
+
+      expect(module instanceof Error).toBe(false);
+
+      if (module instanceof Error) {
+        return;
+      }
+
+      const movie = module.createMovie(dirigible());
+
+      expect(movie instanceof Error).toBe(false);
+
+      if (movie instanceof Error) {
+        return;
+      }
+
+      const target = {
+        position: [0, 0, 0] as [number, number, number],
+        rotation: Array.from({ length: 9 }, () => 0)
+      };
+
+      for (const ms of [0, 1234, 5000, 38_400, 99_999]) {
+        const expected = movie.pose(ms);
+
+        expect(expected instanceof Error).toBe(false);
+        expect(movie.poseInto(ms, target)).toBe(true);
+
+        if (!(expected instanceof Error)) {
+          expect(target.position).toEqual([...expected.position]);
+          expect(target.rotation).toEqual([...expected.rotation]);
+        }
+      }
+
+      expect(movie.poseInto(Number.NaN, target) instanceof Error).toBe(true);
+    }
+  );
+
+  test.skipIf(!wasmReady)(
+    'recordsInto copies the records records() returns, and stops at the target',
+    async () => {
+      const module = await loadMovieWasm(readFileSync(WASM));
+
+      expect(module instanceof Error).toBe(false);
+
+      if (module instanceof Error) {
+        return;
+      }
+
+      const particles = module.createParticles(PARTICLES);
+
+      expect(particles instanceof Error).toBe(false);
+
+      if (particles instanceof Error) {
+        return;
+      }
+
+      particles.emit(0, [0, 0, 0], [0, 0, 1], [0, 0, 0], 200);
+      particles.advance(50);
+
+      const records = [...particles.records()];
+
+      expect(records.length).toBeGreaterThan(0);
+
+      const target = new Float32Array(64 * 9);
+      const count = particles.recordsInto(target);
+
+      expect(count * 9).toBe(records.length);
+      expect([...target.subarray(0, records.length)]).toEqual(records);
+
+      const small = new Float32Array(9);
+
+      expect(particles.recordsInto(small)).toBe(count);
+      expect([...small]).toEqual(records.slice(0, 9));
+      particles.dispose();
+    }
+  );
 });

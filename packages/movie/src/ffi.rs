@@ -25,6 +25,8 @@ struct Handle {
     movie: Movie,
     /// The floats of the last [`botzin_movie_pose`] call.
     pose: [f32; POSE_FLOATS],
+    /// The time [`botzin_movie_pose_cell`] reads, written by the shell through [`botzin_movie_time_cell`].
+    time_ms: f64,
 }
 
 /// Reads one little-endian word, advancing the input.
@@ -154,6 +156,7 @@ pub unsafe extern "C" fn botzin_movie_create(ptr: *const u8, len: usize) -> *mut
         Box::into_raw(Box::new(Handle {
             movie,
             pose: [0.0; POSE_FLOATS],
+            time_ms: 0.0,
         }))
         .cast::<c_void>()
     })
@@ -195,6 +198,40 @@ pub unsafe extern "C" fn botzin_movie_pose(handle: *mut c_void, elapsed_ms: f64)
     handle.pose.as_ptr()
 }
 
+/// Returns the address of the handle's time cell: one `f64` in linear memory the shell writes the elapsed time into, so
+/// [`botzin_movie_pose_cell`] needs no number passed across the call (a double argument is boxed by the browser's
+/// optimised code, 12 B per call; T-329). The address stays valid until [`botzin_movie_free`]; null for a null handle.
+///
+/// # Safety
+/// `handle` must be null or a live pointer from [`botzin_movie_create`].
+#[expect(
+    unsafe_code,
+    reason = "stable export and handle access at the FFI boundary"
+)]
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn botzin_movie_time_cell(handle: *mut c_void) -> *mut f64 {
+    // SAFETY: forwarded from this function's contract.
+    unsafe { handle.cast::<Handle>().as_mut() }
+        .map_or(core::ptr::null_mut(), |handle| &raw mut handle.time_ms)
+}
+
+/// [`botzin_movie_pose`] with the time read from the handle's time cell: the same pose, the same null results.
+///
+/// # Safety
+/// `handle` must be null or a live pointer from [`botzin_movie_create`] that is not used on another thread.
+#[expect(
+    unsafe_code,
+    reason = "stable export and handle access at the FFI boundary"
+)]
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn botzin_movie_pose_cell(handle: *mut c_void) -> *const f32 {
+    // SAFETY: forwarded from this function's contract.
+    let time_ms =
+        unsafe { handle.cast::<Handle>().as_ref() }.map_or(f64::NAN, |handle| handle.time_ms);
+    // SAFETY: forwarded from this function's contract.
+    unsafe { botzin_movie_pose(handle, time_ms) }
+}
+
 /// Releases a handle from [`botzin_movie_create`].
 ///
 /// # Safety
@@ -214,7 +251,11 @@ pub unsafe extern "C" fn botzin_movie_free(handle: *mut c_void) {
 #[cfg(test)]
 mod tests {
     //! The encoding round trip, with synthetic data.
-    use super::{KEY_BYTES, decode};
+    use super::{
+        Handle, KEY_BYTES, POSE_FLOATS, botzin_movie_pose, botzin_movie_pose_cell,
+        botzin_movie_time_cell, decode,
+    };
+    use core::ffi::c_void;
 
     /// Appends one little-endian word.
     fn push(bytes: &mut Vec<u8>, word: u32) {
@@ -267,5 +308,43 @@ mod tests {
         assert!(decode(&encode(0, 1)).is_none());
         assert!(decode(&encode(3, 2)).is_none());
         assert!(decode(&[]).is_none());
+    }
+
+    /// The cell form returns the numbers of the argument form, and null for a time that is not finite.
+    // T-329: the time cell
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    #[expect(
+        unsafe_code,
+        reason = "calls the FFI exports on a handle the test owns"
+    )]
+    fn pose_cell_matches_pose() {
+        let movie = decode(&encode(5, 1)).expect("well-formed");
+        let mut handle = Handle {
+            movie,
+            pose: [0.0; POSE_FLOATS],
+            time_ms: 0.0,
+        };
+        let pointer = (&raw mut handle).cast::<c_void>();
+        // SAFETY: `pointer` is a live handle used on this thread only.
+        let cell = unsafe { botzin_movie_time_cell(pointer) };
+        for ms in [0.0_f64, 33.3, 1234.5, 99_999.0] {
+            // SAFETY: `cell` points at the live handle's time field.
+            unsafe { cell.write(ms) };
+            // SAFETY: the handle is live.
+            let cell_pose = unsafe { botzin_movie_pose_cell(pointer) };
+            // SAFETY: `cell_pose` is the handle's pose array of `POSE_FLOATS`.
+            let from_cell = unsafe { core::slice::from_raw_parts(cell_pose, POSE_FLOATS) }.to_vec();
+            // SAFETY: the handle is live.
+            let arg_pose = unsafe { botzin_movie_pose(pointer, ms) };
+            // SAFETY: `arg_pose` is the handle's pose array of `POSE_FLOATS`.
+            let from_argument =
+                unsafe { core::slice::from_raw_parts(arg_pose, POSE_FLOATS) }.to_vec();
+            assert_eq!(from_cell, from_argument);
+        }
+        // SAFETY: `cell` points at the live handle's time field.
+        unsafe { cell.write(f64::NAN) };
+        // SAFETY: the handle is live.
+        assert!(unsafe { botzin_movie_pose_cell(pointer) }.is_null());
     }
 }

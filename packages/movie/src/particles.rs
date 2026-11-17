@@ -398,6 +398,13 @@ pub struct Emitter {
 impl Emitter {
     /// An emitter as `ParticleEmitter::onAdd` builds it (`:809`): its own lifetime, with the variance drawn.
     pub fn new(data: &EmitterData, rng: &mut Lcg) -> Self {
+        Self::with_capacity(data, rng, 0)
+    }
+
+    /// [`Emitter::new`] with room for `cap` live particles reserved up front, so the pool never grows in play (the
+    /// emitter drops the oldest at `cap`, so it never holds more).
+    // NOTE: capacity only (T-339); the draws from `rng` and every value equal [`Emitter::new`]'s.
+    pub fn with_capacity(data: &EmitterData, rng: &mut Lcg, cap: usize) -> Self {
         let mut lifetime_ms = data.lifetime_ms;
         if data.lifetime_variance_ms != 0 {
             let spread = u32::try_from(2 * data.lifetime_variance_ms + 1).unwrap_or(1);
@@ -412,7 +419,7 @@ impl Emitter {
             last_position: [0.0; 3],
             lifetime_ms,
             next_particle_ms: 0,
-            particles: VecDeque::new(),
+            particles: VecDeque::with_capacity(cap),
             spawned: 0,
             bounds: ([0.0; 3], [0.0; 3]),
             wind: [0.0; 3],
@@ -863,10 +870,13 @@ impl Effects {
     #[must_use]
     pub fn new(data: EmitterData, slots: usize, cap: usize) -> Self {
         let mut rng = Lcg::new(SEED);
-        let emitters = (0..slots).map(|_| Emitter::new(&data, &mut rng)).collect();
+        let cap = (cap / slots.max(1)).max(1);
+        let emitters = (0..slots)
+            .map(|_| Emitter::with_capacity(&data, &mut rng, cap))
+            .collect();
 
         Self {
-            cap: (cap / slots.max(1)).max(1),
+            cap,
             data,
             emitters,
             nodes: vec![None; slots],
@@ -916,7 +926,7 @@ impl Effects {
     /// of the emitter it replaces are dropped (a port-only pool rule: a slot is reused when the pool is full).
     pub fn restart(&mut self, slot: usize) {
         if let Some(emitter) = self.emitters.get_mut(slot) {
-            *emitter = Emitter::new(&self.data, &mut self.rng);
+            *emitter = Emitter::with_capacity(&self.data, &mut self.rng, self.cap);
             emitter.set_wind(self.wind);
         }
     }
@@ -1001,9 +1011,15 @@ impl Effects {
     pub fn reset(&mut self) {
         self.rng = Lcg::new(SEED);
         self.emitters = (0..self.emitters.len())
-            .map(|_| Emitter::new(&self.data, &mut self.rng))
+            .map(|_| Emitter::with_capacity(&self.data, &mut self.rng, self.cap))
             .collect();
         self.set_wind(self.wind);
+    }
+
+    /// The most particles all emitters can hold together (`cap / slots` each).
+    #[must_use]
+    pub fn capacity(&self) -> usize {
+        self.cap.saturating_mul(self.emitters.len())
     }
 
     /// How many particles are alive in all.
@@ -1381,6 +1397,51 @@ mod tests {
         a.reset();
         assert!(a.is_empty());
     }
+
+    /// T-339: reserving each pool's storage changes capacity only. An effect built with reserved pools emits records
+    /// bit-equal to one whose emitters start empty, and its pools never grow while it runs past its cap.
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn reserved_pools_keep_values_and_never_grow() {
+        let Some(data) = emitter().validated().ok() else {
+            return;
+        };
+        let mut reserved = Effects::new(data.clone(), 2, 64);
+        let mut plain = Effects::new(data.clone(), 2, 64);
+        let mut rng = Lcg::new(super::SEED);
+        plain.emitters = (0..2).map(|_| Emitter::new(&data, &mut rng)).collect();
+        let before: Vec<usize> = reserved
+            .emitters
+            .iter()
+            .map(|e| e.particles.capacity())
+            .collect();
+        let (mut left, mut right) = (Vec::new(), Vec::new());
+
+        assert!(before.iter().all(|&room| room >= 32));
+        for step in 0..40_u32 {
+            for effects in [&mut reserved, &mut plain] {
+                effects.emit(0, [1.0, 2.0, 3.0], [0.0, 1.0, 0.0], [0.5; 3], 96);
+                effects.emit_burst(1, [0.0; 3], [0.0, 0.0, 1.0], 0.5, [0.0; 3], 20);
+                effects.advance(16 + step % 5);
+            }
+            reserved.render_into(&mut left);
+            plain.render_into(&mut right);
+            let same = left.len() == right.len()
+                && left
+                    .iter()
+                    .zip(&right)
+                    .all(|(a, b)| a.to_bits() == b.to_bits());
+            assert!(same, "records differ at step {step}");
+        }
+        let after: Vec<usize> = reserved
+            .emitters
+            .iter()
+            .map(|e| e.particles.capacity())
+            .collect();
+        assert_eq!(before, after);
+        assert!(reserved.capacity() >= reserved.len());
+    }
+
     /// The wind accelerates a particle along itself times `windCoefficient` (Botzin `bin:0x5084ca` adds it; stock
     /// `particleEngine.cc:1578` subtracts it). One particle at rest, no drag or gravity, wind (-6, -3, 0), coefficient 1:
     /// after 1000 ms it has moved by `w * t^2` in the stock one-step Euler update (`v += a t; p += v t`).

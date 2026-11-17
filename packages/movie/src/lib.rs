@@ -15,6 +15,7 @@ pub mod effects_ffi;
 pub mod ffi;
 pub mod flare;
 pub mod particles;
+pub mod trail;
 
 /// Milliseconds per key tick: `Actor::advanceTime` stores `tick << 5` and adds `rate * 32` per tick.
 pub const MS_PER_TICK: f32 = 32.0;

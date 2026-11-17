@@ -97,6 +97,12 @@ export type MoviePose = {
   readonly rotation: readonly number[];
 };
 
+/** A pose that a movie's `poseInto` fills: made once by the caller (`position` three numbers, `rotation` nine). */
+export type MutableMoviePose = {
+  readonly position: [number, number, number];
+  readonly rotation: number[];
+};
+
 /** The `ParticleData` fields the Rust emitter reads (`script:base/server/fxdata.cs:34 "datablock ParticleData"`). */
 export type ParticleDataInput = {
   /** Four colour keys, `colors[0..3]`, each red, green, blue, alpha. */
@@ -130,6 +136,32 @@ export const PARTICLE_RECORD_FLOATS = 9;
 /** Floats of one oriented particle record: position (3), size, colour (4), velocity (3) (`ORIENTED_FLOATS`, `particles.rs`). */
 export const ORIENTED_RECORD_FLOATS = 11;
 
+/**
+ * The cells of the trail block `createTrail` hands out (`f64` each, `trail.rs` `CELL_*`): the dry and wet emitters' particle
+ * handles and slots, the mode, the emission's milliseconds, the segment's start and end and the water crossing (3 each).
+ */
+export const TRAIL = {
+  cells: 16,
+  crossing: 12,
+  dryHandle: 0,
+  drySlot: 1,
+  from: 6,
+  mode: 4,
+  ms: 5,
+  to: 9,
+  wetHandle: 2,
+  wetSlot: 3
+} as const;
+
+/** What a tick's trail segment emits (`trail.rs` `Mode`), the value of the {@link TRAIL} `mode` cell. */
+export const TRAIL_MODE = {
+  dry: 1,
+  entering: 4,
+  leaving: 3,
+  none: 0,
+  wet: 2
+} as const;
+
 /** Bytes of one flare key string in the encoded datablock: a count word and sixteen bytes. */
 const FLARE_KEYS_BYTES = 20;
 
@@ -148,6 +180,9 @@ const KEY_BYTES = 36;
 
 /** Floats of one pose record. */
 const POSE_FLOATS = 12;
+
+/** What `poseInto` and `pose` report for a time that is not finite, made once so the report allocates nothing (T-329). */
+const POSE_NOT_FINITE = new MovieWasmError('the pose time is not finite');
 
 /** Narrows an export to a callable. */
 const isWasmFunction = (
@@ -316,20 +351,24 @@ export const loadMovieWasm = async (bytes: BufferSource) => {
     return new MovieWasmError('export memory is missing');
   }
 
-  /** Calls an export; a missing export is a bug in the module and fails the whole load. */
-  const call = (name: string, args: number[]) => {
+  /**
+   * Calls an export with up to four numeric arguments; a missing export is a bug in the module and fails the whole load.
+   * Fixed arity, not rest and spread: those build an array per call, and the particle step, flare frame and movie pose
+   * call this every frame (T-329). A WebAssembly export ignores the arguments past the ones it declares.
+   */
+  const call = (name: string, a: number, b: number, c: number, d: number) => {
     const exported = exports[name];
 
     if (!isWasmFunction(exported)) {
       throw new MovieWasmError(`export ${name} is missing`);
     }
 
-    return exported(...args);
+    return exported(a, b, c, d);
   };
 
   /** Calls a numeric export. */
-  const must = (name: string, ...args: number[]) => {
-    const result = call(name, args);
+  const must = (name: string, a = 0, b = 0, c = 0, d = 0) => {
+    const result = call(name, a, b, c, d);
 
     if (typeof result !== 'number') {
       throw new MovieWasmError(`export ${name} did not return a number`);
@@ -339,8 +378,8 @@ export const loadMovieWasm = async (bytes: BufferSource) => {
   };
 
   /** Calls an export that returns nothing. */
-  const run = (name: string, ...args: number[]) => {
-    call(name, args);
+  const run = (name: string, a = 0, b = 0, c = 0, d = 0) => {
+    call(name, a, b, c, d);
   };
 
   /** Builds a movie in Rust from decoded keys, or reports why it was refused. */
@@ -360,6 +399,68 @@ export const loadMovieWasm = async (bytes: BufferSource) => {
       }
 
       let freed = false;
+      /** The pose record in linear memory, re-made only when memory grew or the record moved. */
+      const poseView = floatViewer();
+      /** The time `poseInto` was given, as a cell for {@link poseFrom}. */
+      const elapsedCell = new Float64Array(1);
+      const poseExport = exports.botzin_movie_pose;
+      const poseCellExport = exports.botzin_movie_pose_cell;
+      const timeCellExport = exports.botzin_movie_time_cell;
+      /** The handle's time cell in linear memory (Rust `botzin_movie_time_cell`), or 0 when the module has none. */
+      const timeCellAddress: unknown = isWasmFunction(timeCellExport)
+        ? timeCellExport(handle)
+        : 0;
+      let timeView: Float64Array | undefined;
+      /**
+       * Writes the pose at `cell[0]` ms into `target`. The time goes into the module's own cell and `botzin_movie_pose_cell`
+       * reads it there, so no double crosses the call (the browser boxes one: 12 B per call, T-329). A module without the
+       * cell exports falls back to `botzin_movie_pose`. Returns `true`, or the error `pose` would.
+       */
+      const poseFrom = (
+        cell: Float64Array,
+        target: MutableMoviePose
+      ): MovieWasmError | true => {
+        let pointer: unknown;
+
+        if (
+          typeof timeCellAddress === 'number' &&
+          timeCellAddress > 0 &&
+          isWasmFunction(poseCellExport)
+        ) {
+          if (timeView?.buffer !== memory.buffer) {
+            timeView = new Float64Array(memory.buffer, timeCellAddress, 1);
+          }
+
+          timeView[0] = cell[0] ?? 0;
+          pointer = poseCellExport(handle);
+        } else {
+          pointer = isWasmFunction(poseExport)
+            ? poseExport(handle, cell[0] ?? 0)
+            : undefined;
+        }
+
+        if (typeof pointer !== 'number') {
+          throw new MovieWasmError(
+            'export botzin_movie_pose did not return a number'
+          );
+        }
+
+        if (pointer === 0) {
+          return POSE_NOT_FINITE;
+        }
+
+        const record = poseView(pointer, POSE_FLOATS);
+        const { position, rotation } = target;
+
+        position[0] = record[0] ?? 0;
+        position[1] = record[1] ?? 0;
+        position[2] = record[2] ?? 0;
+        for (let index = 0; index < 9; index += 1) {
+          rotation[index] = record[3 + index] ?? 0;
+        }
+
+        return true;
+      };
 
       return {
         /** Releases the Rust movie. */
@@ -371,7 +472,7 @@ export const loadMovieWasm = async (bytes: BufferSource) => {
         },
         /** The loop length in milliseconds (`length << 5`). */
         durationMs: must('botzin_movie_duration_ms', handle),
-        /** The pose `elapsedMs` after playback began, at time scale 1. */
+        /** The pose `elapsedMs` after playback began, at time scale 1: a new object each call. */
         pose: (elapsedMs: number): MoviePose | MovieWasmError => {
           const pointer = must('botzin_movie_pose', handle, elapsedMs);
 
@@ -387,6 +488,21 @@ export const loadMovieWasm = async (bytes: BufferSource) => {
           );
 
           return { position: [x, y, z], rotation };
+        },
+        /** {@link poseInto} with the time in `cell[0]`: a typed cell, so no freshly computed number is passed boxed. */
+        poseFrom,
+        /**
+         * The pose `elapsedMs` after playback began, at time scale 1, written into `target` (the same numbers as
+         * {@link pose}). Allocates nothing once `target` exists: `pose` makes a copy of the record, an array and an object
+         * per call (T-329). Returns `true`, or the error `pose` would.
+         */
+        poseInto: (
+          elapsedMs: number,
+          target: MutableMoviePose
+        ): MovieWasmError | true => {
+          elapsedCell[0] = elapsedMs;
+
+          return poseFrom(elapsedCell, target);
         }
       };
     } catch (error: unknown) {
@@ -426,6 +542,27 @@ export const loadMovieWasm = async (bytes: BufferSource) => {
 
       return cached;
     };
+  };
+
+  /** All of linear memory as floats, re-made only when memory grew; the reads of {@link copyFloats} index into it. */
+  let memoryFloats: Float32Array | undefined;
+
+  /**
+   * Copies `count` floats from byte address `pointer` of linear memory to the start of `target`, with no view made per call
+   * (a `Float32Array` over the block would be a new object whenever its length changed, which a particle count does every
+   * frame, T-329). `pointer` is four-byte aligned, as every block the module hands out is.
+   */
+  const copyFloats = (pointer: number, count: number, target: Float32Array) => {
+    if (memoryFloats?.buffer !== memory.buffer) {
+      memoryFloats = new Float32Array(memory.buffer);
+    }
+
+    const all = memoryFloats;
+    const from = pointer / Float32Array.BYTES_PER_ELEMENT;
+
+    for (let index = 0; index < count; index += 1) {
+      target[index] = all[from + index] ?? 0;
+    }
   };
 
   /** Builds the particle emitters in Rust, or reports why they were refused. */
@@ -491,6 +628,8 @@ export const loadMovieWasm = async (bytes: BufferSource) => {
           block.set(velocity, 6);
           run('botzin_particles_emit', handle, slot, ms);
         },
+        /** The emitters' handle in linear memory, which a trail block names (see {@link TRAIL}). */
+        handle,
         /**
          * The live particles as oriented records of {@link ORIENTED_RECORD_FLOATS} floats (an `orientParticles`
          * emitter's), valid until the next call.
@@ -502,6 +641,21 @@ export const loadMovieWasm = async (bytes: BufferSource) => {
             must('botzin_particles_output', handle),
             count * ORIENTED_RECORD_FLOATS
           );
+        },
+        /**
+         * The live oriented records written to the start of `target` (as many as fit), and how many records are live. The
+         * same floats as {@link orientedRecords}; allocates nothing, where that makes a view per call (T-329).
+         */
+        orientedRecordsInto: (target: Float32Array) => {
+          const count = must('botzin_particles_render_oriented', handle);
+
+          copyFloats(
+            must('botzin_particles_output', handle),
+            Math.min(count * ORIENTED_RECORD_FLOATS, target.length),
+            target
+          );
+
+          return count;
         },
         /**
          * Places a mission `ParticleEmitterNode` in `slot` (`Node::new`, `particles.rs`): its `position`, its `rotation`
@@ -537,6 +691,21 @@ export const loadMovieWasm = async (bytes: BufferSource) => {
             must('botzin_particles_output', handle),
             count * PARTICLE_RECORD_FLOATS
           );
+        },
+        /**
+         * The live records written to the start of `target` (as many as fit), and how many records are live. The same floats
+         * as {@link records}; allocates nothing, where that makes a view per call (T-329).
+         */
+        recordsInto: (target: Float32Array) => {
+          const count = must('botzin_particles_render', handle);
+
+          copyFloats(
+            must('botzin_particles_output', handle),
+            Math.min(count * PARTICLE_RECORD_FLOATS, target.length),
+            target
+          );
+
+          return count;
         },
         /** Forgets every particle and restarts the emitters and the generator. */
         reset: () => {
@@ -656,6 +825,41 @@ export const loadMovieWasm = async (bytes: BufferSource) => {
         size: 0
       };
 
+      /** The seconds of `frame`'s `dt`, in a cell for {@link frameFrom}. */
+      const dtCell = new Float64Array(1);
+      /**
+       * Runs one frame with `dt` in `cell[0]`: the caller computes it into a typed cell, so no freshly computed number is passed
+       * boxed (T-329). The returned object is reused by the next call.
+       */
+      const frameFrom = (
+        cell: Float64Array,
+        lightDirection: readonly [number, number, number],
+        lineOfSight: boolean
+      ): FlareFrame => {
+        const block = inputView(frameInput, 5);
+
+        block[0] = cell[0] ?? 0;
+        block.set(lightDirection, 1);
+        block[4] = lineOfSight ? 1 : 0;
+
+        const out = outputView(
+          must('botzin_flare_frame', handle),
+          FLARE_FRAME_FLOATS
+        );
+
+        colour[0] = out[0] ?? 0;
+        colour[1] = out[1] ?? 0;
+        colour[2] = out[2] ?? 0;
+        direction[0] = out[3] ?? 0;
+        direction[1] = out[4] ?? 0;
+        direction[2] = out[5] ?? 0;
+        frame.localScale = out[6] ?? 0;
+        frame.rotationDegrees = out[7] ?? 0;
+        frame.size = out[8] ?? 0;
+
+        return frame;
+      };
+
       return {
         /** Releases the Rust flare. */
         dispose: () => {
@@ -673,29 +877,12 @@ export const loadMovieWasm = async (bytes: BufferSource) => {
           lightDirection: readonly [number, number, number],
           lineOfSight: boolean
         ): FlareFrame => {
-          const block = inputView(frameInput, 5);
+          dtCell[0] = dt;
 
-          block[0] = dt;
-          block.set(lightDirection, 1);
-          block[4] = lineOfSight ? 1 : 0;
-
-          const out = outputView(
-            must('botzin_flare_frame', handle),
-            FLARE_FRAME_FLOATS
-          );
-
-          colour[0] = out[0] ?? 0;
-          colour[1] = out[1] ?? 0;
-          colour[2] = out[2] ?? 0;
-          direction[0] = out[3] ?? 0;
-          direction[1] = out[4] ?? 0;
-          direction[2] = out[5] ?? 0;
-          frame.localScale = out[6] ?? 0;
-          frame.rotationDegrees = out[7] ?? 0;
-          frame.size = out[8] ?? 0;
-
-          return frame;
+          return frameFrom(dtCell, lightDirection, lineOfSight);
         },
+        /** {@link frame} with `dt` in `cell[0]` (a typed cell, T-329). */
+        frameFrom,
         /** Starts the animation over, as a new flare would. */
         reset: () => {
           run('botzin_flare_reset', handle);
@@ -708,5 +895,52 @@ export const loadMovieWasm = async (bytes: BufferSource) => {
     }
   };
 
-  return { createFlare, createMovie, createParticles };
+  /** Makes a double viewer like {@link floatViewer}: re-made only when memory grew or the block moved. */
+  const doubleViewer = () => {
+    let cached: Float64Array | undefined;
+
+    return (pointer: number, count: number) => {
+      if (
+        cached?.buffer === memory.buffer &&
+        cached.byteOffset === pointer &&
+        cached.length === count
+      ) {
+        return cached;
+      }
+
+      cached = new Float64Array(memory.buffer, pointer, count);
+
+      return cached;
+    };
+  };
+
+  /**
+   * Makes a trail block (T-328): the shell writes a projectile segment's cells (`cells()`, indexed by {@link TRAIL}) and calls
+   * `emit()`, which does the velocity, axis and emits in Rust with no number crossing the call. The cells are `f64`, so the
+   * values the shell holds reach the arithmetic unrounded.
+   */
+  const createTrail = () => {
+    const handle = must('botzin_trail_create');
+    const input = must('botzin_trail_input', handle);
+    const view = doubleViewer();
+    let freed = false;
+
+    return {
+      /** The block's cells, valid until memory grows (the call re-makes the view then). */
+      cells: () => view(input, TRAIL.cells),
+      /** Releases the block. */
+      dispose: () => {
+        if (!freed) {
+          freed = true;
+          run('botzin_trail_free', handle);
+        }
+      },
+      /** Emits the segment in the cells. */
+      emit: () => {
+        run('botzin_trail_emit', handle);
+      }
+    };
+  };
+
+  return { createFlare, createMovie, createParticles, createTrail };
 };
