@@ -16,6 +16,11 @@ export type GameAction =
       readonly type: 'renderer/ready';
     }
   | { readonly direction: -1 | 1; readonly type: 'hud/step-scale' }
+  | {
+      readonly loaded: number;
+      readonly total: number;
+      readonly type: 'assets/progress';
+    }
   | { readonly match: MatchHud; readonly type: 'match/update' }
   | {
       readonly message: string;
@@ -37,6 +42,12 @@ export type GameEvent =
 export type GameState = {
   /** Name of the three.js backend, `WebGPUBackend` when the renderer is up. */
   readonly backend: null | string;
+  /**
+   * Share of the loading scene's blocking bundles that has arrived, 0 to 1, or null when nothing is loading. It only
+   * moves forward: a manifest that raises the byte total never lowers the shown share.
+   */
+  // spec: docs/specs/game/engine/engine-and-scene.md#the-react-boundary
+  readonly loading: null | number;
   /** The match HUD values, or null outside a match (the demo scene). */
   readonly match: MatchHud | null;
   /** Human-readable failure for `error` and `unsupported`. */
@@ -168,6 +179,7 @@ export type Viewport = {
 /** The state before anything has been measured or booted. */
 export const INITIAL_STATE = {
   backend: null,
+  loading: null,
   match: null,
   message: '',
   net: null,
@@ -194,6 +206,14 @@ export const selectHudScale = (state: GameState) =>
 /** Pure, deterministic and exhaustive over the action union; returns the same object when nothing changed. */
 export const reduce = (state: GameState, action: GameAction): GameState => {
   switch (action.type) {
+    case 'assets/progress': {
+      // spec: docs/specs/game/engine/engine-and-scene.md#the-react-boundary
+      const share =
+        action.total > 0 ? Math.min(1, action.loaded / action.total) : 0;
+      const loading = Math.max(state.loading ?? 0, share);
+
+      return loading === state.loading ? state : { ...state, loading };
+    }
     case 'hud/step-scale': {
       const userScale = stepUserScale(
         state.settings.userScale,
@@ -227,11 +247,12 @@ export const reduce = (state: GameState, action: GameAction): GameState => {
     case 'renderer/failed':
       return { ...state, message: action.message, status: action.status };
     case 'renderer/loading':
-      return { ...state, status: action.status };
+      return { ...state, loading: 0, status: action.status };
     case 'renderer/ready':
       return {
         ...state,
         backend: action.backend,
+        loading: null,
         sceneTerrain: action.sceneTerrain,
         status: 'ready'
       };

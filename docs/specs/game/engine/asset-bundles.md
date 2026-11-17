@@ -103,7 +103,9 @@ WebP or AVIF for images; Ogg for sounds; JSON for data. An original format is al
 
 ## Validation
 
-Every delivered JSON (the index, each manifest, any data file) is untrusted. It is validated against its schema before
+Every delivered JSON (the index, each manifest, any data file) is untrusted. The client checks the index and each
+manifest in `engine/assets/manifest.ts` against the shape of their schemas, plus two rules the schemas cannot state:
+a manifest names the bundle it was fetched for, and every role lists only files the manifest has (T-364). It is validated against its schema before
 any code reads a field; a document that fails fails the load observably and nothing reads part of it. The schemas live
 with the other game schemas (`packages/game-schema`) and are pinned by version: a new manifest shape is a new schema
 version, never a loosened old one.

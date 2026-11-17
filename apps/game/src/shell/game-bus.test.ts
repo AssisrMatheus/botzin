@@ -313,3 +313,40 @@ describe('PureHud', () => {
     expect(html).toContain('WebGPU');
   });
 });
+
+// spec: docs/specs/game/engine/engine-and-scene.md#the-react-boundary
+describe('loading progress', () => {
+  test('only moves forward, starts at 0 on loading and clears on ready (T-364)', () => {
+    const loading = reduce(INITIAL_STATE, {
+      status: 'loading',
+      type: 'renderer/loading'
+    });
+
+    expect(loading.loading).toBe(0);
+
+    const half = reduce(loading, {
+      loaded: 50,
+      total: 100,
+      type: 'assets/progress'
+    });
+
+    expect(half.loading).toBe(0.5);
+    // A later manifest raises the total: the shown share does not fall back.
+    expect(
+      reduce(half, { loaded: 50, total: 200, type: 'assets/progress' })
+    ).toBe(half);
+    expect(
+      reduce(half, { loaded: 150, total: 200, type: 'assets/progress' }).loading
+    ).toBe(0.75);
+    expect(reduce(half, { loaded: 0, total: 0, type: 'assets/progress' })).toBe(
+      half
+    );
+    expect(
+      reduce(half, {
+        backend: 'webgpu',
+        sceneTerrain: true,
+        type: 'renderer/ready'
+      }).loading
+    ).toBe(null);
+  });
+});

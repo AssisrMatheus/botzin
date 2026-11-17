@@ -18,15 +18,17 @@ _Last updated: 2026-11-17_
 
 | State   | Count |
 | ------- | ----- |
-| Open    | 81    |
+| Open    | 80    |
 | Blocked | 2     |
-| Done    | 274   |
+| Done    | 275   |
 
 ## Queued
 
 - Engine, scenes, assets and versions (owner, 2026-11-17): specs `specs/game/engine/` and `specs/release/versions.md`,
   ADR 0031 and ADR 0032 (accepted with changes after the independent review, changes applied), INV-RELEASE-001 to 003;
   parent T-360 with children T-361 to T-372. Uncommitted docs only.
+- 2026-11-17 engine refactor session 1: T-361, T-362, T-363, T-372 done (`e7e0e60`, `9c0dc3b`, `a089b5b`,
+  `acbbf38`); T-364 done; T-365 running. Handoff: `handoff/2026-11-17-engine-refactor.md`.
 - T-373 filed (owner, 2026-11-17): MessagePack only on the network; move the statics shape blob, the snapshot tail and
   the MessagePack step exports to fixed layouts, with a guard check. After T-335.
 - MVP push (owner, 2026-11-07; `requirements.md` "MVP definition", "Match size": 2 players x 2 bots).
@@ -194,14 +196,14 @@ _Last updated: 2026-11-17_
 
 Engine refactor T-360 (2026-11-17, orchestrator loop; spec set committed `c184f2b`):
 
-| Task  | State                                                                                         | Who                                  |
-| ----- | --------------------------------------------------------------------------------------------- | ------------------------------------ |
-| T-361 | done (validator PASS, 2nd attempt)                                                            | main loop                            |
-| T-362 | done (validator PASS, 3rd attempt)                                                            | main loop                            |
-| T-364 | oracle passes in `work/t-360/sandbox/`; returns to `apps/` after T-372's run, then validation | main loop                            |
-| T-363 | done (validator PASS, 2nd attempt)                                                            | Codex re-analyst `t-363-bundles`     |
-| T-372 | done (validator PASS)                                                                         | Codex re-analyst `t-372-sim-derived` |
-| T-365 | paused (turn cancelled) so T-372 can rerun on a still tree; resumes after                     | Codex re-analyst `t-365-release`     |
+| Task  | State                              | Who                                  |
+| ----- | ---------------------------------- | ------------------------------------ |
+| T-361 | done (validator PASS, 2nd attempt) | main loop                            |
+| T-362 | done (validator PASS, 3rd attempt) | main loop                            |
+| T-364 | done (validator PASS, 2nd attempt) | main loop                            |
+| T-363 | done (validator PASS, 2nd attempt) | Codex re-analyst `t-363-bundles`     |
+| T-372 | done (validator PASS)              | Codex re-analyst `t-372-sim-derived` |
+| T-365 | running (resumed)                  | Codex re-analyst `t-365-release`     |
 
 Earlier: nothing running. Open from the allocation session (T-314 stays open; the allocation gate still fails, ~900 B/frame across
 ~110 small sites, `work/t-314-final/residue.md`):

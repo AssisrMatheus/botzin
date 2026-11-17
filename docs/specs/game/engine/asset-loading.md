@@ -1,6 +1,6 @@
 # Asset loading and lifecycle
 
-> **Status:** Planned. Page 7 of the [engine series](index.md). Depends on [`state.md`](state.md),
+> **Status:** Built (T-364); the engine facade wires it (T-370). Page 7 of the [engine series](index.md). Depends on [`state.md`](state.md),
 > [`scene-management.md`](scene-management.md) and [`asset-bundles.md`](asset-bundles.md).
 
 How the client fetches, decodes, validates, caches and releases [bundles](asset-bundles.md); how a scene declares
@@ -37,6 +37,13 @@ One per engine. It knows the pinned assets version and the three bases, and noth
     cancels the eviction, so a scene swap that asks for the same map again does not fetch it again.
   - A failed load leaves no cache entry and releases whatever dependencies it had already acquired.
 - **Disposal** releases every cached bundle and the decoders.
+- **Built from injected parts** (`createAssetRuntime`): `fetch`, the decoders by file kind (a kind without one keeps
+  its raw bytes; `json` parses by default), the grace scheduler, the base and the pinned version. The index is fetched
+  once, validated, and must name the pinned version, else every load fails with that error. `acquire` is paired with
+  `release` only after it resolved: a rejected acquisition holds no reference.
+- **De-duplication is shared ownership.** Callers of one URL in flight share one request; one caller aborting rejects
+  only its own promise, and the request is aborted when the last caller leaves (also while still queued). A `high`
+  request for a URL queued as `low` moves it to the `high` lane.
 
 ## The scene asset scope
 
@@ -61,7 +68,10 @@ scope.dispose(); // release every lease this scope holds
   lease.
 - `acquireOne` records its lease in the same table as the lanes, so a holder that forgets to release still cannot
   outlive the scene, and a double `releaseOne` cannot release the runtime's count twice.
-- `dispose` aborts what is pending and releases every lease, planned or not.
+- `dispose` aborts what is pending and releases every lease, planned or not. A lease that arrives after dispose is
+  given straight back. The scope also disposes itself when the transition's signal aborts.
+- `releaseOne` gives back only leases `acquireOne` took: a planned lane's lease is the scope's until `dispose`.
+- `AssetPlan` is defined beside the transition scope (`engine/scenes/scope.ts`, T-362), which drives `load`.
 
 ### Readiness outcomes
 
@@ -88,7 +98,10 @@ resolves for every ending cannot become an unhandled rejection when nobody was l
 - **Both lanes start together.** The deferred lane uses the `low` priority, so it fills idle network capacity without
   delaying the blocking lane.
 - **Only the blocking lane moves the loading bar.** Its byte total is known from the manifests before the files arrive;
-  progress only moves forward.
+  progress only moves forward. It counts each planned blocking bundle's own files, not its dependencies'. A bundle
+  another scope was already loading reported its earlier chunks there: the scope tops its count up to the bundle's
+  full size when it is ready. The scope reports progress through `onProgress(loaded, total)`; the engine facade
+  dispatches it as the shell bus's `assets/progress` (wired with the facade, T-370).
 - **A blocking failure fails the transition** ([scene-management.md](scene-management.md#transitions)). **A deferred
   failure never does**: it is a diagnostic the scene reports on the shell bus, and the thing it would have drawn stays
   undrawn.
@@ -150,6 +163,10 @@ engine never imports the render kit ([file-layout.md](file-layout.md#what-each-t
   live leases alone exceed the budget, it logs a diagnostic with the figures and keeps going.
 - **Never mutated.** A scene that needs different uniforms clones the material it changes, once per scene, and owns the
   clone; it never edits the cached one ([render-kit.md](render-kit.md#materials)).
+- **Its shape** (`createGpuContentCache`): `idOf(contentHash)` gives the integer id once; `acquire(id, build)` takes a
+  lease, building the entry the first time from a builder that returns `{ value, bytes, dispose }`; `release(id)`
+  gives one back (a release with none held is ignored); `flush()` frees zero-lease entries; `dispose()` frees all.
+  The over-budget diagnostic goes to an injected `warn`, once.
 
 ## Tests
 
@@ -163,3 +180,8 @@ engine never imports the render kit ([file-layout.md](file-layout.md#what-each-t
   (`gpuCache.flush()`, test and debug builds only) or after engine disposal; then GPU memory returns to the baseline.
 - The budget: entries with zero leases are evicted oldest first when an acquire would pass it; a leased entry never is;
   the over-budget diagnostic is logged once with the figures.
+
+## Covers
+
+- `apps/game/src/engine/assets/` the asset runtime (fetch queue, decode pool, bundle cache), the scene asset scope and
+  its state, readiness, manifest validation, the GPU content cache
