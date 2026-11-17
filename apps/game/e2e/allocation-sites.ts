@@ -33,7 +33,17 @@ export type EngineEntry = AcceptedSite & {
 };
 
 /** Every accepted site. Empty until the sites T-214 lists are judged (T-314's per-module children remove them). */
-export const ACCEPTED_SITES: readonly AcceptedSite[] = [];
+export const ACCEPTED_SITES: readonly AcceptedSite[] = [
+  // T-329, validated 2026-11-17 (work/t-314-final/residue.md "Verdict on the proposed entries").
+  {
+    key: 'src/renderer/thread-pose.ts transitionBodyAt => src/renderer/thread-pose.ts transitionBodyAt',
+    kind: 'warm-up',
+    reason:
+      "The body action-change path (bot-animator.ts syncBodyThread -> composer.transitionBodyAt) runs only when the sim's body sequence changes, so its first calls after the settle run cold. Absent from the 120 s settle record work/runs/dc77178-f43977252bde6b67/t329-warm120h.result; 2 frames in the window's first half in 2 of 3 runs (work/runs/dc77178-2ec7cc94d8f4eff9/val-gate-{2,3}.log)",
+    trigger:
+      'src/renderer/bot-animator.ts syncBodyThread (body sequence change)'
+  }
+];
 
 /**
  * three.js entry points the port calls and whose own allocation is the engine's (oracle item 1: attributed with a cited
@@ -53,5 +63,12 @@ export const ENGINE_ENTRYPOINTS: readonly EngineEntry[] = [
     key: 'vite-deps/three_webgpu.js _renderScene',
     reason:
       'Renderer._renderScene, three/src/renderers/common/Renderer.js:1654, called by Renderer.render: the same engine work'
+  },
+  // Owner approval 2026-11-17 (rule v3, docs/research/allocation-gate-rule-v3.md section 4; T-328 attempt 3).
+  {
+    key: 'vite-deps/three_webgpu.js updateBefore',
+    reason:
+      'PassNode.updateBefore (three/src/nodes/display/PassNode.js:814) renders the additive particle pass with renderer.render at :909 (ADR 0022, src/effects/additive-pass.ts); below it Renderer._renderScene does the per-object bindings work (renderers/common/Bindings.js:146-148, :356-367), the same engine work as the render entry. Skipped while no additive particle lives',
+    requiresBelow: '_renderScene'
   }
 ];

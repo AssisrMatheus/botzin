@@ -27,3 +27,6 @@ node_modules/
 
 # Code knowledge graph (graphify): rebuilt locally by the git hooks, never committed.
 /graphify-out/
+
+# Allocation gate profiles written relative to apps/game (T-314 final validation: they changed every run key)
+apps/*/work/

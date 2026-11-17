@@ -68,6 +68,18 @@ const headedRun = (mode: GpuMode) =>
   (process.platform === 'linux' && process.env.BOTZIN_HEADLESS === undefined);
 
 /**
+ * Opt-in V8 flags for a diagnostic run (T-327): `BOTZIN_JS_FLAGS="--allow-natives-syntax"` adds one
+ * `--js-flags=` switch to the browser's arguments, after the mode's own (the muted real-GPU flags stay as they are).
+ * Unset or blank, nothing changes. A run with V8 flags is a diagnostic, never an oracle run: flags change what V8
+ * compiles.
+ */
+const v8Flags = () => {
+  const flags = process.env.BOTZIN_JS_FLAGS?.trim();
+
+  return flags === undefined || flags === '' ? undefined : flags;
+};
+
+/**
  * Environment of one agent-browser command. Real GPU: DISPLAY and WAYLAND_DISPLAY stay, so the window opens on the
  * owner's display (covered, never minimized). SwiftShader and refusal: WebGPU finds no adapter under Wayland here, so
  * Linux runs drop the display variables and let agent-browser start Xvfb. Set `BOTZIN_HEADLESS` to keep the caller's
@@ -96,6 +108,12 @@ const browserEnvironment = (mode: GpuMode) => {
     env.AGENT_BROWSER_ARGS = callerArgs.includes('--mute-audio')
       ? callerArgs
       : [callerArgs, '--mute-audio'].filter(Boolean).join('\n');
+  }
+
+  const jsFlags = v8Flags();
+
+  if (jsFlags !== undefined) {
+    env.AGENT_BROWSER_ARGS = `${env.AGENT_BROWSER_ARGS}\n--js-flags=${jsFlags}`;
   }
 
   return env;
