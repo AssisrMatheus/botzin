@@ -61,3 +61,16 @@ gone (owner Q13).
 - **Learned:** the sim loop must exist before `loadSingleCannonEffects` (it takes `rayCast`), so it is built where the rays were, with closures over `onTick` and `routeLook` that are first called by `start`.
 - **Merged (orchestrator):** over T-389's `match-engine.ts` (`cd6a435`): the imports joined, the time block and alpha ring removed from the body (T-389 had moved `const clock` above the world), `reset` plants the leak through `matchWorld.plantLeak`.
 - **For the owner at B3:** P6's named cause (`fed.ms` on a shared map) is replaced by a cell and P3's `stats()` object is gone, but the real-clock sites keyed `advanceBlock` (12.9 B/frame) and `stepOnce` (9.6) remain at the B2 level: double arithmetic boxed before tier-up, the kind T-400 owns.
+
+### Validation 1: 2026-11-18, re-architect (batch validator, wave 1)
+
+- **Verdict:** FAIL on test strength, mutants 34/42 (equivalent S24, S28, S39; survivors S13, S19, S25, S40, S41). The cut matches the body at `35ef19f` line by line; a failed first start frees its session; the `advanceBlock` and `stepOnce` real-clock sites are at or below B2 and the evidence supports tier warm-up of double arithmetic (`HYPOTHESIS` until T-400). Findings: `work/par/val-w1/findings.md`; fixed oracle: `work/t380/oracle/`.
+
+### Attempt 1, fixes after Validation 1: 2026-11-18, re-analyst
+
+Tests only, in `scenes/match/sim/sim-loop.test.ts`. Finding 1, S13: the "session error" test asserts `latest()` is still
+the last good snapshot, not an Error. Finding 2, S19: "dispose alone" asserts one `free` straight after the first
+`dispose()`, before any `stop()`. Finding 3, S25: `recordAlpha()` before `start()` leaves `recentAlphas()` empty.
+Finding 4, S40, S41: a new "rollback hand-over" describe hands a stand-in driver to `useDriver` (advance feeds it, keeps
+its snapshot) and a snapshot to `setLatest` (`latest()` returns it). All five KILLED by their test; no production change.
+`bun test src` (minus loaded-world) 1633 pass, tsc and eslint clean.

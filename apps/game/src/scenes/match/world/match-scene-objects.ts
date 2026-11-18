@@ -359,9 +359,9 @@ export const createMatchSceneObjects = (
     [];
   /** The clips `clip-sampler.ts` plays (linear position, quaternion and scale tracks): no mixer, no allocation. */
   const samplers: ClipSampler[] = [];
-  /** The clock the samplers read, a typed cell so no number is boxed per call. */
   /** The clock `step` reads, in seconds. */
   const secondsIn = new Float64Array(1);
+  /** The clock the samplers read, a typed cell so no number is boxed per call. */
   const clockCell = new Float64Array(1);
   /** The movie time in ms, for the trail driver (`advanceToCell`). */
   const clockMsCell = new Float64Array(1);

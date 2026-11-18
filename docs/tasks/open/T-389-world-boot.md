@@ -64,3 +64,21 @@ gone (owner Q13).
   Two body lines move with the world: `const clock` declaration up before `createMatchWorld` (T-380 region), and
   `debug/levers.ts` imports `sun-flare-params.ts` from its new path (T-391 region).
 - **Next:** orchestrator applies the docs patches in `work/t389/docs/`; T-400 owns the app-wide allocation gate.
+
+### Validation 1: 2026-11-18, re-architect (batch validator, wave 1)
+
+- **Verdict:** FAIL on test strength, mutants 46/61 (equivalent W15, W20; 13 survivors: F10, F11, W09, W14, W19, W21, W22, V04, V05, W37, W39, W41, W42). Build order and the frame's call order match `35ef19f` line by line; terrain files fetched once each. Recorded: `readMissionWall`'s own error is returned unwrapped, and a bad content JSON is a `SimFileError`. Findings: `work/par/val-w1/findings.md`; fixed oracle: `work/t389/oracle/`.
+
+### Attempt 1, fixes after Validation 1: 2026-11-18, re-analyst
+
+Tests, plus one doc-comment move (finding 13) in `world/match-scene-objects.ts`; no behaviour change.
+F10, F11 (finding 5, `sim-files.test.ts`): the fake io logs which module instance read which file; a loader that rejects
+only the map's own terrain must stop the boot. W09 (6, `world.test.ts`): `loadBotModel` rejecting with a string gives a
+`MatchWorldError`. W14 (7): world_4's `scene.children` is exactly lighting, terrain, statics, interiors, scene objects,
+environment. W19, W21, W22 (8): two drop sets, each `update` records `skyWind` (4 x (1,2,3) = (4,8,12); zero without
+wind). V04 (9, `scene-objects.test.ts`): `updateFrom(cells, 2)` matches `update(seconds)`. V05 (9, new
+`render-kit/world/map-world.test.ts`, stand-in parts through `mock.module`, restored in `afterAll`): statics get the
+frame's view cells and `DETAIL_VIEWPORT_WIDTH`, the sky the clock, the terrain the canvas scale. W37, W39, W41, W42 (10,
+`world.test.ts`, tone-grade module stood in by `mock.module`, restored): no warning for `preset: 'modern'`; a world
+closed before the module resolves frees the grade at once; dispose after arrival frees it once; `sync(false)` on
+Classic, `sync(true)` on Modern. All 13 KILLED. Not changed: finding 14 (recorded, not a defect).

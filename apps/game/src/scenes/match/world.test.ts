@@ -2,7 +2,15 @@ import { resolve } from '@botzin/graphics-presets/preset';
 // The match's world (`world.ts`): what it builds and in which order, how it releases it (last created first, and
 // part-way on a failure), what an optional part left out looks like, the order of the frame's world updates, the P4
 // cells, the debug switches and the preset switch. The GPU-bound parts are fakes that record their calls.
-import { afterEach, describe, expect, spyOn, test } from 'bun:test';
+import {
+  afterAll,
+  afterEach,
+  describe,
+  expect,
+  mock,
+  spyOn,
+  test
+} from 'bun:test';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { Mesh, Object3D, Texture } from 'three/webgpu';
@@ -17,7 +25,11 @@ import {
   WORLD_CLOCK_MS,
   WORLD_DETAIL_HEIGHT
 } from '../../render-kit/world/world-view-cells.ts';
-import { createMatchWorld, readWorldSwitches } from './world.ts';
+import {
+  createMatchWorld,
+  MatchWorldError,
+  readWorldSwitches
+} from './world.ts';
 
 const ROOT = join(import.meta.dir, '../../../../..');
 const CONTENT: unknown = JSON.parse(
@@ -500,6 +512,34 @@ describe('a map without an optional part builds without it', () => {
     expect(built.scene.children.map((child) => child.name)).not.toContain(
       'drops'
     );
+    // Exactly the parts the body added, in its order, and nothing else (an unnamed extra object fails here).
+    expect(built.scene.children).toHaveLength(
+      built.lighting.objects.length + 4 + built.environment.objects.length
+    );
+    expect([...built.scene.children]).toEqual([
+      ...built.lighting.objects,
+      built.terrain.mesh,
+      built.statics.group,
+      built.interiors.group,
+      built.sceneObjects.group,
+      ...built.environment.objects
+    ]);
+  });
+
+  test('a part that rejects with a string is a MatchWorldError carrying it', async () => {
+    const fakes = rig([]);
+    const built = await createMatchWorld(inputsOf('world_1'), {
+      ...fakes.parts,
+      /** Fake: loadBotModel, rejecting with a bare string. */
+      // eslint-disable-next-line @typescript-eslint/prefer-promise-reject-errors -- the case under test is a non-Error rejection
+      loadBotModel: () => Promise.reject('plain string')
+    });
+
+    expect(built).toBeInstanceOf(MatchWorldError);
+    expect(built).toMatchObject({
+      message: 'plain string',
+      name: 'MatchWorldError'
+    });
   });
 
   test('a drop texture that cannot be loaded leaves the map without drops and does not stop it', async () => {
@@ -568,6 +608,82 @@ describe('the world part of a frame', () => {
       'sceneView',
       'sceneObjects.update',
       'precipitation.update'
+    ]);
+  });
+
+  test('each drop set is updated once per frame, in the sky wind scaled by its speed, zero without wind', async () => {
+    const events: Events = [];
+    const fakes = rig(events);
+    const winds: number[][] = [];
+    const files = filesOf('iceland');
+    const [rule] = files.mapEnvironment.precipitation;
+
+    if (rule === undefined) throw new Error('iceland has no precipitation');
+
+    const built = await createMatchWorld(
+      inputsOf(
+        'iceland',
+        {},
+        {
+          files: {
+            ...files,
+            mapEnvironment: {
+              ...files.mapEnvironment,
+              precipitation: [rule, rule]
+            }
+          }
+        }
+      ),
+      {
+        ...fakes.parts,
+        /** Fake: two drop sets that record the wind they were given. */
+        createPrecipitation: () =>
+          ({
+            /** Fake: describe. */
+            describe: () => ({}),
+            /** Fake: dispose. */
+            dispose: () => undefined,
+            mesh: new Object3D(),
+            /** Fake: update. */
+            update: (
+              _renderer: unknown,
+              _seconds: unknown,
+              _camera: unknown,
+              wind: Iterable<number>
+            ) => {
+              winds.push([...wind]);
+            }
+          }) as never
+      }
+    );
+
+    if (built instanceof Error) throw built;
+    expect(built.precipitation).toHaveLength(2);
+
+    /** Fake: view. */
+    const view = () => ({}) as never;
+    const viewport = { deviceHeight: 600, deviceWidth: 800 };
+
+    built.update(
+      { hud: { windDirection: [1, 2, 3], windSpeed: 4 } } as never,
+      view,
+      viewport,
+      90
+    );
+    expect(winds).toEqual([
+      [4, 8, 12],
+      [4, 8, 12]
+    ]);
+    winds.length = 0;
+    built.update(
+      { hud: { windDirection: [1, 2, 3], windSpeed: 0 } } as never,
+      view,
+      viewport,
+      90
+    );
+    expect(winds).toEqual([
+      [0, 0, 0],
+      [0, 0, 0]
     ]);
   });
 
@@ -737,6 +853,26 @@ describe('the debug switches are params, none read from a URL', () => {
   });
 });
 
+describe('the preset param warning', () => {
+  test('modern and classic are known presets: no warning in a debug build', async () => {
+    for (const preset of ['modern', 'classic']) {
+      warn.mockClear();
+
+      const built = await createMatchWorld(
+        inputsOf('world_4', { preset }, { debugBuild: true }),
+        rig([]).parts
+      );
+
+      if (built instanceof Error) throw built;
+      built.dispose();
+      expect(warn).not.toHaveBeenCalledWith(
+        'preset parameter ignored',
+        expect.anything()
+      );
+    }
+  });
+});
+
 describe('the Modern switch', () => {
   /** A world on `map` with `preset` asked for in a debug build (or not). */
   const built = async (preset: null | string, debugBuild: boolean) => {
@@ -812,6 +948,99 @@ describe('the Modern switch', () => {
 
     expect(world.toneGrade()).toBeUndefined();
     world.dispose();
+    expect(world.toneGrade()).toBeUndefined();
+  });
+});
+
+const TONE_GRADE = '../../render-kit/stack/features/tone-grade.ts';
+const realToneGrade =
+  await import('../../render-kit/stack/features/tone-grade.ts');
+
+/** What the stand-in tone grade saw. */
+type GradeLog = { disposed: number; synced: boolean[] };
+
+/** Replaces the tone grade module with one whose controller reports to `log` (the real one needs a GPU pipeline). */
+const standInGrade = async (log: GradeLog) => {
+  await mock.module(TONE_GRADE, () => ({
+    ...realToneGrade,
+    /** Fake: createToneGrade. */
+    createToneGrade: () => ({
+      /** Fake: dispose. */
+      dispose: () => {
+        log.disposed += 1;
+      },
+      /** Fake: sync. */
+      sync: (modern: boolean) => {
+        log.synced.push(modern);
+      }
+    })
+  }));
+};
+
+afterAll(async () => {
+  await mock.module(TONE_GRADE, () => realToneGrade);
+});
+
+/** Lets the dynamic import of the stand-in module and its `then` run. */
+const settle = async () => {
+  for (let turn = 0; turn < 20; turn += 1) await Bun.sleep(0);
+};
+
+describe('the tone grade of a debug build', () => {
+  /** A debug-build world on world_4 around the stand-in module. */
+  const debugWorld = async (preset: null | string) => {
+    const log: GradeLog = { disposed: 0, synced: [] };
+
+    await standInGrade(log);
+
+    const world = await createMatchWorld(
+      inputsOf('world_4', { preset }, { debugBuild: true }),
+      rig([]).parts
+    );
+
+    if (world instanceof Error) throw world;
+
+    return { log, world };
+  };
+
+  test('it arrives, is synced every frame with whether Modern is active, and is released with the world', async () => {
+    const classic = await debugWorld(null);
+
+    await settle();
+    expect(classic.world.toneGrade()).toBeDefined();
+    classic.world.finish();
+    expect(classic.log.synced).toEqual([false]);
+    expect(classic.log.disposed).toBe(0);
+    classic.world.dispose();
+    expect(classic.log.disposed).toBe(1);
+    expect(classic.world.toneGrade()).toBeUndefined();
+    classic.world.dispose();
+    expect(classic.log.disposed).toBe(1);
+
+    const modern = await debugWorld('modern');
+
+    await settle();
+    modern.world.finish();
+    expect(modern.log.synced).toEqual([true]);
+    modern.world.dispose();
+  });
+
+  test('a world closed before the module arrives releases the grade the moment it is made', async () => {
+    const log: GradeLog = { disposed: 0, synced: [] };
+
+    await standInGrade(log);
+
+    const world = await createMatchWorld(
+      inputsOf('world_4', {}, { debugBuild: true }),
+      rig([]).parts
+    );
+
+    if (world instanceof Error) throw world;
+    // No turn has passed since the build: the dynamic import has not resolved yet.
+    expect(world.toneGrade()).toBeUndefined();
+    world.dispose();
+    await settle();
+    expect(log.disposed).toBe(1);
     expect(world.toneGrade()).toBeUndefined();
   });
 });

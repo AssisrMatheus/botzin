@@ -30,6 +30,8 @@ const ROUTES: Record<SimFilePart, string> = {
  */
 const fakeIo = (override: Record<string, unknown> = {}) => {
   const fetched: string[] = [];
+  /** Which module instance read which file (the file's first byte, its route length). */
+  const loads: { readonly bytes: number; readonly instance: number }[] = [];
   let instantiated = 0;
   const io: SimFileIo = {
     /** Answers a bytes route and counts it. */
@@ -54,14 +56,18 @@ const fakeIo = (override: Record<string, unknown> = {}) => {
 
       return Promise.resolve({
         /** Reads the bytes as the terrain, tagged with the instance that read them. */
-        loadTerrain: (bytes: Uint8Array) => ({
-          alphaMaps: [new Uint8Array([id])],
-          flags: bytes,
-          heightMax: 1,
-          heightMin: 0,
-          heights: new Uint16Array(1),
-          materials: ['material' + String(id)]
-        })
+        loadTerrain: (bytes: Uint8Array) => {
+          loads.push({ bytes: bytes[0] ?? -1, instance: id });
+
+          return {
+            alphaMaps: [new Uint8Array([id])],
+            flags: bytes,
+            heightMax: 1,
+            heightMin: 0,
+            heights: new Uint16Array(1),
+            materials: ['material' + String(id)]
+          };
+        }
       });
     }
   };
@@ -69,7 +75,7 @@ const fakeIo = (override: Record<string, unknown> = {}) => {
   /** The number of module instantiations so far. */
   const count = () => instantiated;
 
-  return { fetched, instantiated: count, io };
+  return { fetched, instantiated: count, io, loads };
 };
 
 const PARTS = Object.keys(ROUTES) as SimFilePart[];
@@ -100,6 +106,17 @@ describe('the boot files of a match', () => {
     expect(files.terrainFile).toEqual(new Uint8Array([ROUTES.terrain.length]));
     expect(files.simBytes).toEqual(new Uint8Array([ROUTES.sim.length]));
     expect(files.shapeBlob).toEqual(new Uint8Array([ROUTES.shapes.length]));
+  });
+
+  test('each terrain file is read by its own module instance, the map terrain by the first', async () => {
+    const { io, loads } = fakeIo();
+    const files = await loadSimFiles('world_1', io);
+
+    if (files instanceof Error) throw files;
+    expect(loads).toEqual([
+      { bytes: ROUTES.terrain.length, instance: 1 },
+      { bytes: ROUTES['terrain materials'].length, instance: 2 }
+    ]);
   });
 
   for (const part of PARTS) {
@@ -159,6 +176,32 @@ describe('the boot files of a match', () => {
     const result = await loadSimFiles('world_1', {
       ...io,
       loadTerrainWasm: rejecting
+    });
+
+    expect(result).toBe(rejected);
+  });
+
+  test('a rejected map terrain stops the boot, though the materials file reads fine', async () => {
+    const { io } = fakeIo();
+    const rejected = new Error('map terrain rejected');
+    const result = await loadSimFiles('world_1', {
+      ...io,
+      /** A module that rejects only the map's own terrain file. */
+      loadTerrainWasm: () =>
+        Promise.resolve({
+          /** Rejects the map terrain's bytes, reads the others. */
+          loadTerrain: (bytes: Uint8Array) =>
+            bytes[0] === ROUTES.terrain.length
+              ? rejected
+              : {
+                  alphaMaps: [],
+                  flags: bytes,
+                  heightMax: 1,
+                  heightMin: 0,
+                  heights: new Uint16Array(1),
+                  materials: []
+                }
+        })
     });
 
     expect(result).toBe(rejected);

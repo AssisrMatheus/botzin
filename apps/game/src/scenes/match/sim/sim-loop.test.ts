@@ -277,6 +277,9 @@ describe('a session error', () => {
     const { failures, loop, spy } = await makeLoop({}, 2);
 
     loop.start();
+
+    const goodLatest = loop.latest();
+
     loop.time.deltaMs = 250;
     loop.advance();
 
@@ -284,6 +287,9 @@ describe('a session error', () => {
       new SimStepError('step', 7).message
     ]);
     expect(loop.failure()).toBe(failures[0]);
+    // The error is never kept as a snapshot: the last good one stays.
+    expect(loop.latest()).not.toBeInstanceOf(Error);
+    expect(loop.latest()).toBe(goodLatest);
 
     const stepsAtFailure = spy.steps;
     const latest = loop.latest();
@@ -380,6 +386,9 @@ describe('stop and dispose', () => {
 
     loop.start();
     loop.dispose();
+    // Straight after the first dispose, before any stop: dispose itself frees.
+    expect(spy.log).toEqual(['create', 'free']);
+    expect(loop.session()).toBeUndefined();
     loop.dispose();
     loop.stop();
     expect(spy.log.filter((entry) => entry === 'free')).toHaveLength(1);
@@ -411,6 +420,9 @@ describe('the time block and the alpha ring', () => {
   test('the ring keeps the last ALPHA_TRAIL alphas, oldest first', async () => {
     const { loop } = await makeLoop();
 
+    // A frame with no snapshot leaves the ring alone.
+    loop.recordAlpha();
+    expect(loop.recentAlphas()).toEqual([]);
     loop.start();
     expect(loop.recentAlphas()).toEqual([]);
     loop.recordAlpha();
@@ -567,5 +579,58 @@ describe('reset', () => {
     expect(between).toBe(0);
     expect(spy.log).toEqual([]);
     expect(loop.failure()).toBeUndefined();
+  });
+});
+
+describe('the rollback hand-over', () => {
+  test('useDriver makes advance feed the stand-in driver and keep its snapshot', async () => {
+    const { loop } = await makeLoop();
+
+    loop.start();
+
+    const real = loop.latest();
+
+    if (real === undefined) {
+      throw new Error('no first snapshot');
+    }
+
+    const fed: number[] = [];
+    const next = { ...real, tick: real.tick + 40 };
+
+    loop.useDriver({
+      /** Fake: advanceBlock. */
+      advanceBlock: (block) => {
+        fed.push(block.deltaMs);
+
+        return next;
+      },
+      fedMs: [0],
+      /** Fake: latest. */
+      latest: () => next,
+      /** Fake: stats. */
+      stats: () => ({ fedMs: 0, framesDrawn: 0, ticksRun: 0 })
+    });
+    expect(loop.driver()).toBeDefined();
+    loop.time.deltaMs = 100;
+    loop.advance();
+    expect(fed).toEqual([100]);
+    expect(loop.latest()).toBe(next);
+  });
+
+  test('setLatest replaces the snapshot the loop reports', async () => {
+    const { loop } = await makeLoop();
+
+    loop.start();
+
+    const real = loop.latest();
+
+    if (real === undefined) {
+      throw new Error('no first snapshot');
+    }
+
+    const other = { ...real, tick: real.tick + 9 };
+
+    loop.setLatest(other);
+    expect(loop.latest()).toBe(other);
   });
 });

@@ -10,10 +10,24 @@ import type { MatchData } from './resolve.ts';
 
 import { installLevers } from '../../debug/levers.ts';
 import { createTestState, testLevers } from '../../debug/test-levers.ts';
+import { effectsParams } from '../../effects/effects-params.ts';
 import { createDisposer } from '../../engine/disposer.ts';
 import { cell } from '../../engine/lever-cell.ts';
+import { bloomParams } from '../../render-kit/stack/features/bloom-params.ts';
+import {
+  gradeParams,
+  toneParams
+} from '../../render-kit/stack/features/tone-params.ts';
+import { skyCloudParams } from '../../render-kit/stack/sky-cloud-params.ts';
+import { skyBansParams } from '../../render-kit/stack/sky-params.ts';
+import { missionWallParams } from '../../render-kit/world/mission-area-wall-params.ts';
+import { cameraParams } from '../../renderer/camera-params.ts';
+import { lightningParams } from '../../renderer/lightning-params.ts';
+import { radarParams } from '../../renderer/radar-params.ts';
+import { trajectoryAidParams } from '../../renderer/trajectory-aid-params.ts';
 import { bindMatchLevers, MATCH_LEVER_GROUPS } from './match-params.ts';
 import { matchSceneOf } from './scene.ts';
+import { sunFlareParams } from './world/sun-flare-params.ts';
 
 /** The one group the engine binds itself (`debug/levers.ts`). */
 const ENGINE_GROUPS = ['test'];
@@ -31,7 +45,7 @@ const rig = (withRegistry: boolean, withDebug = true) => {
   const body: Scene = {
     /** Logs the groups bound at the moment the body activates. */
     activate: () => {
-      log.push(`activate `);
+      log.push('activate ' + groupsOf(registry).join(','));
     },
     /** Logs. */
     dispose: () => {
@@ -135,6 +149,94 @@ describe('the match binds its lever groups with the scene', () => {
     }
   });
 
+  test('every match lever writes the params key of its own name, in its group’s params and nowhere else', async () => {
+    /** The params object each group's levers write. */
+    const paramsOf: Record<string, Record<string, unknown>> = {
+      bloom: bloomParams,
+      camera: cameraParams,
+      effects: effectsParams,
+      grade: gradeParams,
+      lightning: lightningParams,
+      missionAreaWall: missionWallParams,
+      radar: radarParams,
+      skyBans: skyBansParams,
+      skyClouds: skyCloudParams,
+      sunFlare: sunFlareParams,
+      tone: toneParams,
+      trajectoryAid: trajectoryAidParams
+    };
+
+    expect(Object.keys(paramsOf).toSorted()).toEqual(
+      [...MATCH_LEVER_GROUPS].toSorted()
+    );
+
+    const saved = Object.entries(paramsOf).map(
+      ([name, params]) => [name, { ...params }] as const
+    );
+    const registry = createRegistry();
+    const unbinds = bindMatchLevers({ bind: registry.bind });
+
+    try {
+      const rows = registry.commands
+        .list()
+        .filter((row) => row.kind !== 'readout');
+      const record: Record<string, boolean | number | string> = {};
+      const wanted = new Map<string, unknown>();
+
+      for (const row of rows) {
+        const [group = '', key = ''] = row.path.split('.');
+        // The params key's own value, not the lever's reading: a lever bound to the wrong key reads the wrong one.
+        const own = paramsOf[group]?.[key];
+        const candidates: (boolean | number | string)[] =
+          row.kind === 'boolean'
+            ? [true, false]
+            : row.kind === 'colour'
+              ? ['#123456', '#654321']
+              : row.kind === 'number'
+                ? [
+                    row.min ?? 0,
+                    row.max ?? 0,
+                    ((row.min ?? 0) + (row.max ?? 0)) / 2
+                  ]
+                : [...(row.options ?? [])];
+        const value =
+          candidates.find(
+            (candidate) => candidate !== own && candidate !== row.value
+          ) ?? candidates.find((candidate) => candidate !== own);
+
+        // A lever whose new value equals its old one would pass a mislabelled write.
+        expect(value).toBeDefined();
+
+        if (value === undefined) continue;
+        record[row.path] = value;
+        wanted.set(row.path, value);
+      }
+
+      const result = await registry.commands.setMany(record);
+
+      expect(result).toMatchObject({ ok: true });
+
+      for (const row of rows) {
+        const [group = '', key = ''] = row.path.split('.');
+
+        expect([row.path, paramsOf[group]?.[key]]).toEqual([
+          row.path,
+          wanted.get(row.path)
+        ]);
+      }
+
+      expect(rows.length).toBeGreaterThanOrEqual(60);
+    } finally {
+      for (const unbind of unbinds) {
+        unbind();
+      }
+
+      for (const [name, before] of saved) {
+        Object.assign(paramsOf[name] ?? {}, before);
+      }
+    }
+  });
+
   test('nothing is bound before activate; activate binds the groups, then the body activates', async () => {
     const { load, log, registry } = rig(true);
     const { scene } = await load();
@@ -147,7 +249,7 @@ describe('the match binds its lever groups with the scene', () => {
 
     expect(groupsOf(registry)).toEqual(all);
     // The body saw its groups already bound when it activated.
-    expect(log).toEqual([`activate `]);
+    expect(log).toEqual(['activate ' + all.join(',')]);
   });
 
   test('a scene that never activates binds nothing, and its disposal leaves the engine groups alone', async () => {

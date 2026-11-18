@@ -419,6 +419,42 @@ describe.skipIf(!present)('world_1.mis objects against the port scene', () => {
     objects.dispose();
   });
 
+  test('updateFrom reads the clock from the cell it is given, as update reads its number', () => {
+    const clip = new AnimationClip(STATIC_SHAPE_AMBIENT, 1, [
+      new VectorKeyframeTrack('mover.position', [0, 1], [0, 0, 0, 10, 0, 0])
+    ]);
+    /** A scene whose outdoor clip moves a node 10 units in a second. */
+    const sceneAt = () =>
+      createMatchSceneObjects({
+        blimp: { clips: [], model: fakeModel(probe) },
+        movie: {
+          /** A movie that always answers the same pose. */
+          pose: () => ({
+            position: [10, 20, 30],
+            rotation: [1, 0, 0, 0, 1, 0, 0, 0, 1]
+          })
+        },
+        outdoor: { clips: [clip], model: fakeModel(probe) }
+      });
+    /** The mover node's x of the first outdoorflash shape. */
+    const moverX = (objects: ReturnType<typeof sceneAt>) =>
+      objects.group.children[1]?.getObjectByName('mover')?.position.x;
+    const byCell = sceneAt();
+    const byNumber = sceneAt();
+    // The clock sits in cell 2 of a larger block, as the world's view cells do.
+    const cells = new Float64Array([99, 98, 0, 97]);
+
+    byCell.updateFrom(cells, 2);
+    byNumber.update(0);
+    cells[2] = 0.5;
+    byCell.updateFrom(cells, 2);
+    byNumber.update(0.5);
+    expect(moverX(byCell)).toBeCloseTo(5, 5);
+    expect(moverX(byCell)).toBe(moverX(byNumber));
+    byCell.dispose();
+    byNumber.dispose();
+  });
+
   test.skipIf(!existsSync(CONVERTED))(
     'the scene objects the original draws and the converted assets for them are in the pack',
     () => {

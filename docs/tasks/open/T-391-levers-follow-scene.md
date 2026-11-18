@@ -50,3 +50,14 @@ gone (owner Q13).
   the engine's `test` group.
 - **Result:** unit tests 513 PASS, typecheck and lint PASS; real GPU `--mode levers` PASS (bundle grep 0 hits), `--mode restart --reload` PASS, `--only dev:match` PASS (`work/t391/runs/`).
 - **Open:** after a scene reload the Inspector panel keeps the first load's rows (`HYPOTHESIS`); the console and `?levers=` see the rebound groups.
+
+### Validation 1: 2026-11-18, re-architect (batch validator, wave 1)
+
+- **Verdict:** FAIL on test strength, mutants 13/22 (equivalent L03, L09; browser-pinned L16, L17, L23; survivors L12 to L15: nothing checked which params key a lever writes). Bindings unchanged from `35ef19f`; production bundle grep 0 hits. Findings: `work/par/val-w1/findings.md`; fixed oracle: `work/t391/oracle/`.
+
+### Attempt 1, fixes after Validation 1: 2026-11-18, re-analyst
+
+Tests only, in `scenes/match/match-params.test.ts`. L12, L13, L14, L15 (finding 11): one `setMany` over every match lever
+sets each to a value different from both its params key and its reading, then every `<group>Params[<key>]` must equal the
+value written (60 levers; params restored afterwards). Finding 12, L03 (also killed): the body's `activate` logs
+`groupsOf(registry)`, and the test expects every match group bound at that moment. All five KILLED.
