@@ -125,7 +125,8 @@ if (mode === 'task') {
   )) {
     step(
       `bun test (${dir})`,
-      [bun, 'test', ...files.map((rel) => rel.slice(dir.length + 1))],
+      // `./` makes each a path: a bare argument is a name filter, and bun walks the whole tree (work/, vendor/) for it.
+      [bun, 'test', ...files.map((rel) => `./${rel.slice(dir.length + 1)}`)],
       dir,
       300
     );
