@@ -1,0 +1,39 @@
+# T-391: Levers follow the scene
+
+- **Goal:** G1
+- **Agent:** main loop (the orchestrator session itself; [Main loop first](../../architecture/agent-loop.md#main-loop-first)); validator: re-architect
+- **Oracle:** a unit test of bind on activate and unbind on dispose with a fake registry; `bun run e2e/run.ts --mode levers` PASS (bundle grep included: no registry in production).
+- **Attempts:** 0/3
+- **Depends on:** T-379.
+- **Parent:** T-370
+
+## Objective
+
+Levers follow the scene.
+
+## Done when
+
+- [ ] The oracle above passes on the real GPU, each run through `tooling/run-record`
+- [ ] Tests moved beside their module; `pnpm --filter @botzin/doc-links start check` PASS
+- [ ] Moved code keeps its citations and gains `// spec:` lines; the governing spec gains its `## Covers` entry in the same commit (or `Spec-unchanged:`)
+- [ ] `apps/game/e2e/allocation-sites.ts` path keys follow any move in the same commit (D4)
+
+## Notes / evidence
+
+From the T-370 split plan (re-architect, 2026-11-17, `work/t-370-plan/plan.md` "T-370p"; owner answers and
+orchestrator defaults in [T-370](T-370-match-scene.md)):
+
+- **Creates:** `scenes/match/match-params.ts` (Q1 on the name) listing the groups the match binds; the engine owns the
+  registry in debug builds and the match binds its groups at `activate`, unbinds through its disposer (scene-levers.md);
+  `debug/levers.ts` `installLevers` keeps only engine groups. Group names unchanged.
+- **Depends on:** T-379.
+- **Oracle:** a unit test of bind on activate and unbind on dispose with a fake registry; `bun run e2e/run.ts --mode
+levers` PASS (bundle grep included: no registry in production).
+
+"Allocation oracle" means `bun run e2e/run.ts --mode allocation` on the real GPU, judged against a baseline record
+taken at the start of the child on the same harness: no new failing port site, and the sites the child owns are
+gone (owner Q13).
+
+## Questions
+
+## Attempt log

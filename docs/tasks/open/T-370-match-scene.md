@@ -4,7 +4,8 @@
 - **Agent:** main loop (the orchestrator session itself; [Main loop first](../../architecture/agent-loop.md#main-loop-first)); validator: re-architect
 - **Oracle:** Every suite PASS on one key, each its own job on the real GPU: `test:e2e`, Classic, MVP, levers; the allocation gate shows zero per-frame allocation; after a match restart, pool sizes, GPU memory and listener counts return to their baseline
 - **Attempts:** 0/3
-- **Depends on:** T-362, T-364, T-366, T-368, T-369
+- **Depends on:** T-362, T-364, T-368; T-366 only for T-392, T-369 only for T-383 and T-390 (Q16)
+- **Children:** T-376 to T-393 (split plan, 2026-11-17); follow-up T-394
 - **Parent:** T-360
 
 ## Objective
@@ -17,6 +18,17 @@
 - [ ] The engine's loop calls the match scene's `frame` only
 - [ ] Audio split into the engine context, the kit and the scene
 - [ ] `renderer/match-engine.ts` deleted
+- [ ] The match plays a released sim from `work/cdn` and checks each sim file against its `release.json` before
+      running it (`engine/versions/integrity.ts` `verifySimFile`, T-366; versions.md "Integrity"); the local CDN's sim
+      release is republished as a new sim version declaring frame layout 2 (the published `2026.11.17.1` declares 1)
+- [ ] The dev server serves the working tree's assets index at `/__dev/assets/dev/index.json`, and a `dev` build's boot
+      check validates it like a released one (T-366 skips it until then; versions.md "Local now, CDN later")
+- [ ] The shape templates (and their shared animation data, `render-kit/animation/rig-data.ts`) live in the engine's GPU
+      content cache (`engine/assets/gpu-cache.ts`), built once per shape for every scene (animation.md "Shared per-shape
+      data"; deferred from T-369)
+- [ ] The sequence choice (`renderer/bot-animator.ts`: which root, arm and image sequence each thread plays) moves into
+      `scenes/match/driver.ts`; the kit keeps the mechanics (animation.md "Drivers decide what plays"; deferred from
+      T-369)
 - [ ] The governing spec gains its `## Covers` entry for the new code, and the code cites it (`// spec: …`)
 
 ## Notes / evidence
@@ -36,3 +48,58 @@
 ## Questions
 
 ## Attempt log
+
+## Owner answers (2026-11-17, on the split plan `work/t-370-plan/plan.md`)
+
+- **Q2, released sim:** a dev build may load `?sim=<version>` from the local CDN, ABI-checked and every file hashed
+  against `release.json`, the client range skipped in dev only (written into versions.md); the sim is republished
+  declaring frame layout 2; world_1 alone is enough for the check.
+- **Q13, allocation:** T-370 passes when its own sites (P1, P3, P4, P6, P7) are gone and it adds none; zero across the
+  app stays a T-360 DONE criterion, reached through T-331, T-327, T-328 and T-340 (as T-368's clause).
+- **Q17, builds:** the match must work in both the dev and the production build (not a dev-only registry entry).
+- **Q8, trigger queues:** a follow-up task after the match is a scene; T-370 only splits the effects and audio files.
+
+## Children (filed 2026-11-17 from the split plan, `work/t-370-plan/plan.md`)
+
+Move first, then make the match a scene that still runs the old body, then cut one concern at a time out of that
+body, then the cross-scene and release items, then delete. The match plays after every child.
+
+| Phase                           | Children                                                                                                                                                                                              | Batch boundary |
+| ------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------- |
+| A, moves                        | T-376 match code into `scenes/match/`; T-377 renderer helpers into the kit and the engine                                                                                                             | B1 after T-377 |
+| B, a scene running the old body | T-378 params, `resolve`, `planAssets`, state; T-379 engine facade, the match registered                                                                                                               | B2 after T-379 |
+| C, cut concerns out             | T-380 sim loop; T-381 net session and state; T-382 driver; T-383 sequence choice; T-384 pools; T-385 camera rig; T-386 effects split; T-387 audio split; T-388 HUD and overlays; T-389 world and boot | B3 after T-389 |
+| D, cross-scene and cut          | T-390 templates in the GPU cache; T-391 levers follow the scene; T-392 released sim checked, dev assets index; T-393 warm-up, debug seam, `match-engine.ts` deleted                                   | B4 = T-393     |
+
+Order: 376 → 377 → 379 and 376 → 378 → 379; 379 → 380 → 381; 380 → 382 → 383 → 390 (383 and 390 also need T-369
+closed); 382 → 384 → 386 → 387 (387 also needs 379); 382 → 385; 382 → 388; 379 → 389 → 392 (392 also needs T-366);
+379 → 391; everything → 393. T-394 (trigger queues, owner Q8) after T-393.
+
+Risk guards every child keeps (plan section 3): the 250 ms frame clamp stays in the scene and the manual clock path
+is unchanged (R1); `Object.keys(window.botzin.match)` and `.net` stay the recorded list until T-393 (R2); from T-380 on
+`createMatchFrame(parts)` with a `scene.test.ts` pinning the frame's call order (R3); doubles cross module edges in
+`Float64Array` cells (R4); the scene disposes every mesh it made (R5); `writeUrl` copies the `#` fragment byte for byte
+(R6); path-keyed records (allocation sites, citations, Covers) follow moves in the same commit (R7); no commit while an
+e2e job runs (R12).
+
+## Orchestrator defaults (2026-11-17) for the plan's questions the owner has not answered
+
+The planner's proposals, adopted so the children can start; the owner may override any of them.
+
+- **Q1:** lever schema `scenes/match/match-params.ts` (scene-levers.md naming; the Done when's `match.levers.ts` reads as
+  that file); the match scene's spec is `docs/specs/game/scenes/match.md`, its skeleton written in T-376.
+- **Q3:** the dev assets index goes with T-392, whose write list widens to `apps/game/astro.config.mjs` and
+  `engine/engine.ts` once T-366 is committed.
+- **Q4:** a debug-only capability record (`expose(name, seam)`, `levers`) passed by `Game.tsx` into `createEngine` and
+  into the scene context only when `DEBUG_BUILD`; specified in engine-and-scene.md and scene-levers.md in T-379.
+- **Q5:** the demo scene stays a separate `Game.tsx` branch until its own task.
+- **Q6:** `?match` stays the entry, mapped to `loadScene('match')`; the test knobs are match params in a `debug` field.
+- **Q7:** the warm-up stays inside the match until T-393, which wires it through the manager's `warmUp` option.
+- **Q9:** the placements in T-377, T-386, T-388 and T-389 are proposals; file-layout.md's moves table gains each file
+  in the child that moves it.
+- **Q10:** `engine/viewport.ts` takes a render-scale cap the active scene sets on `activate`.
+- **Q11:** the chat store is injected into the match as a capability (no scene → shell import).
+- **Q12:** `ktx` joins `EngineContext`.
+- **Q14:** `match/match-driver.ts` becomes `scenes/match/sim/tick-driver.ts`.
+- **Q15:** the rollback pump stays a `setInterval` (net I/O, not presentation).
+- **Q16:** only T-392 needs T-366; only T-383 and T-390 need T-369 closed.

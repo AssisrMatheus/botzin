@@ -1,0 +1,45 @@
+# T-393: Warm-up hook, debug seam module, `match-engine.ts` deleted
+
+- **Goal:** G1
+- **Agent:** main loop (the orchestrator session itself; [Main loop first](../../architecture/agent-loop.md#main-loop-first)); validator: re-architect
+- **Oracle:** the T-370 oracle: `test:e2e`, Classic, MVP, levers PASS on one key, each its own job on the real GPU; the allocation gate shows zero per-frame port allocation for T-370's sites (R8); `--mode restart` back to baseline; seam shape unchanged; doc-links PASS; `git grep match-engine apps/game` empty.
+- **Attempts:** 0/3
+- **Depends on:** every child above.
+- **Parent:** T-370
+
+## Objective
+
+Warm-up hook, debug seam module, `match-engine.ts` deleted.
+
+## Done when
+
+- [ ] The oracle above passes on the real GPU, each run through `tooling/run-record`
+- [ ] Tests moved beside their module; `pnpm --filter @botzin/doc-links start check` PASS
+- [ ] Moved code keeps its citations and gains `// spec:` lines; the governing spec gains its `## Covers` entry in the same commit (or `Spec-unchanged:`)
+- [ ] `apps/game/e2e/allocation-sites.ts` path keys follow any move in the same commit (D4)
+
+## Notes / evidence
+
+From the T-370 split plan (re-architect, 2026-11-17, `work/t-370-plan/plan.md` "T-370r"; owner answers and
+orchestrator defaults in [T-370](T-370-match-scene.md)):
+
+- **Creates:** `scenes/match/warm-up.ts` (2765-2845, Q7: called through the manager's `warmUp` option or from
+  `create`), `scenes/match/debug-seam.ts` (2864-3555 and the GPU timing 2254-2303, dynamic import behind
+  `DEBUG_BUILD`); `scenes/match/scene.ts` composes every module; `renderer/match-engine.ts` deleted; `Game.tsx`'s
+  `MatchEngine` type import gone. Specs: the match scene spec, `render-kit.md`, `animation.md`, `audio.md`,
+  `effects.md`, `camera-rigs.md`, `scene-levers.md`, `pools.md` Covers and statuses; `shell.md` Covers drops
+  `match-engine.ts`; file-layout.md moves table marked done.
+- **Depends on:** every child above.
+- **Oracle:** the T-370 oracle: `test:e2e`, Classic, MVP, levers PASS on one key, each its own job on the real GPU;
+  the allocation gate shows zero per-frame port allocation for T-370's sites (R8); `--mode restart` back to baseline;
+  seam shape unchanged; doc-links PASS; `git grep match-engine apps/game` empty.
+
+"Allocation oracle" means `bun run e2e/run.ts --mode allocation` on the real GPU, judged against a baseline record
+taken at the start of the child on the same harness: no new failing port site, and the sites the child owns are
+gone (owner Q13).
+
+**Batch boundary B4: this child closes the batch with the T-370 oracle.**
+
+## Questions
+
+## Attempt log
