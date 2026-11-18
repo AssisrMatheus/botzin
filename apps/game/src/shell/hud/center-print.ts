@@ -1,12 +1,12 @@
+import type { MatchHud } from '../game-bus.ts';
+import type { Rect } from './classic-layout.ts';
 // The on-screen turn messages: `centerPrintAll` and `bottomPrintAll` of the server and `clientCmdCenterPrint` /
 // `clientCmdBottomPrint` of the client (T-168). Every number, text and rule is a script line; `script:` paths are
 // under `work/scripts/decompiled/`. Pure: the sim's snapshot and events in, what the two dialogs show out
 // (`docs/research/play-gui.md`, "Center and bottom print").
-import type { GuiFontMetrics } from '../../renderer/gui-font.ts';
-import type { MatchHud } from '../game-bus.ts';
-import type { Rect } from './classic-layout.ts';
+import type { GuiFontMetrics } from './gui-font-metrics.ts';
 
-import { glyphLayout, glyphOf } from '../../renderer/gui-font.ts';
+import { glyphLayout, glyphOf } from './gui-font-metrics.ts';
 
 /** One message on screen: the text (`\n` breaks a line), the sim time it clears at, and its `%size`. */
 export type Print = {

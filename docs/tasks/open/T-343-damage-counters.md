@@ -36,7 +36,7 @@ heal, damage, icons and effects that appear when those events happen, as the ori
   when and how they get spawned."
 - Owner rule (memory `feedback-behaviour-not-implementation`): reproduce the look and behaviour, GPU-first and
   parallel, not Torque's implementation.
-- Prior art in the port: GPU-projected nameplates (T-341, `apps/game/src/renderer/nameplate.ts`,
+- Prior art in the port: GPU-projected nameplates (T-341, `apps/game/src/scenes/match/hud/nameplate.ts`,
   `docs/research/nameplate-hud.md`): anchor projection and pixel offsets in a TSL vertex node, GFT bitmap glyphs, one
   batch; world labels (`world-labels.ts`). The sim already emits `damaged` events (frame-reader event records).
 - Start: search the decompiled scripts and `botzin.gll` for the damage/heal display (strings, GUI controls,

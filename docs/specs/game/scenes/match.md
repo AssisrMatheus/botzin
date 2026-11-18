@@ -16,7 +16,7 @@ draws, and [principles.md](../engine/principles.md) throughout.
 
 | Folder                | Holds                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
 | --------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `scenes/match/`       | the scene module (`scene.ts`), `resolve.ts`, `plan-assets.ts`, `state.ts`, the driver (`driver.ts`), the camera rig, the controls, the HUD wiring and feeds (`hud-wiring.ts`, `hud-feeds.ts`, `match-hud*`), and the world (`world.ts`)                                                                                                                                                                                                                                                 |
+| `scenes/match/`       | the scene module (`scene.ts`), `resolve.ts`, `plan-assets.ts`, `state.ts`, the driver (`driver.ts`), the camera rig, the controls, the HUD wiring and feeds (`hud-wiring.ts`, `hud-feeds.ts`, `match-hud*`), the HUD (`hud.ts`, `hud/`), and the world (`world.ts`)                                                                                                                                                                                                                     |
 | `scenes/match/sim/`   | the lobby's choices and their URL reading rules (`bot-count.ts`, `difficulty.ts`, `items.ts`, `map-param.ts`), the dev scenario (`scenario.ts`, `scenario-load.ts`), the sim's WebAssembly session and its bridges (`sim-wasm.ts`), the match setup (`match-setup.ts`), the shapes blob (`shape-blob.ts`), the fixed loop and the tick driver, the sim loop (`sim-loop.ts`), the boot files (`sim-files.ts`), the input source, the scripted inputs and aim, the frame and input blocks |
 | `scenes/match/world/` | what only the match draws of its map: the scene objects (`match-scene-objects.ts`, `world-scene-objects.ts`, `world-effects.ts`, `movie-pose.ts`, `map-scenery.ts`), the sun flare (`sun-flare*.ts`), the replicated shapes (`match-replicas.ts`, `replicated-shapes.ts`), the precipitation, the projected shadows (`projected-shadow*.ts`) and the world's emitters (`world-emitters.ts`), each with its tests                                                                        |
 | `scenes/match/net/`   | the room, the transport choice, the net link and driver, chat over the link                                                                                                                                                                                                                                                                                                                                                                                                             |
@@ -284,6 +284,37 @@ entity alone, so equal snapshots give equal choices; a sequence starts when its 
 and is not restarted while the state holds; a weapon or state the table does not know plays nothing. The mapping is
 `scenes/match/data/image-animation-table.ts`.
 
+## The HUD
+
+`scenes/match/hud.ts` (`createHud`, T-388) owns what the match draws over the frame and what feeds the HUD: the world
+labels, the GUI font, the nameplates and their height field, the wind arrow, the radar, the trajectory aid, the HUD wiring
+and the match HUD's feed, and the chat's gesture commands. It decides no rule; it draws what the snapshot and the
+controls hold. The overlay modules are placed in `scenes/match/hud/` (`gui-font.ts`, `nameplate.ts`, `nameplate-rules.ts`,
+`radar.ts`, `radar-params.ts`, `wind-arrow*.ts`, `trajectory-aid*.ts`, `world-labels.ts`, with their tests) until a second
+scene draws them. The GUI font's pure metrics and layout (`glyphOf`, `glyphLayout`, `parseGuiFontMetrics`) are
+`shell/hud/gui-font-metrics.ts`, because the DOM HUD reads them too and the shell never imports `scenes/`; `hud/gui-font.ts`
+imports them for the atlas.
+
+- **Build order and release.** `createHud` builds the labels, the font (a font that does not load is the returned error and
+  releases the labels), the wind arrow and the radar (each optional: a missing one is logged and left out), then the
+  nameplates over the match's height field. `loadAid` then loads the aid (dev builds only), puts its mesh in the scene and
+  registers it, and `wire` builds the HUD wiring and the match HUD's feed. Every release is registered with one disposer
+  (`engine/disposer.ts`) when its part is built, so `dispose` runs last created first: gestures, wiring, aid, plates, radar,
+  wind arrow, font, labels. `clear` (a restart) frees the labels and the plates only.
+- **The frame.** `updateAid` (the aid's levers and the `T` mode: mode 1 hides it) runs where the body's `aid?.update` ran;
+  `update` places the labels, then the plates; `render` draws the plates at the drawing buffer's size, the wind arrow (the
+  layer hides when there is no wind or no arrow), then the radar. `warm` draws each overlay once with its warm inputs;
+  `renderPlates` is the read-back's plate draw. All write into preallocated cells and tuples.
+- **The tick.** `onTick(report)` uploads the aid's path (the sim loop's session, else the net session's, through the
+  `session` capability) with the room's ceiling or the lever's override, then feeds the match HUD to the bus. It runs every
+  tick: the aid has no changed-inputs check of its own. Before `wire`, `onTick` and `receive` do nothing, and `wire` itself
+  publishes nothing.
+- **Chat.** The chat store is a capability passed to `createHud` (no scene to shell import). `activate` attaches
+  `/1`..`/10` to the controls' `gesture` (T-181), registered with the disposer so `dispose` detaches it; it does nothing
+  before `wire`.
+- **Parts.** `createHud` takes its GPU- and dev-server-bound parts as a second argument (`HudParts`), the real ones by
+  default; `hud.test.ts` drives it with fakes that record their calls.
+
 ## Covers
 
 - `apps/game/src/scenes/match/` the match scene's files (moved by T-376; the scene's composition follows in T-377 to T-393)
@@ -299,3 +330,6 @@ and is not restarted while the state holds; a weapon or state the table does not
 - `apps/game/src/scenes/match/animation-driver.ts` the animation choices (T-383)
 - `apps/game/src/scenes/match/data/image-animation-table.ts` the image-state mapping (T-383)
 - `apps/game/src/scenes/match/camera-rig.ts` the camera's rules and the match rig (`createMatchRig`, T-385)
+- `apps/game/src/scenes/match/hud.ts` the match's HUD: its build order, disposer, the overlay part of a frame, the aid upload, the wiring and the chat gestures (T-388)
+- `apps/game/src/scenes/match/hud/` the HUD's overlays: GUI font atlas, nameplates and their rules, radar, wind arrow, trajectory aid, world labels, and their params (placed by T-388)
+- `apps/game/src/shell/hud/gui-font-metrics.ts` the GUI font's pure metrics and layout, shared by the canvas overlays and the DOM HUD (split from `renderer/gui-font.ts` by T-388)

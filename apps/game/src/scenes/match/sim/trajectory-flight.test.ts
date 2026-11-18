@@ -7,10 +7,7 @@ import { contentKeys } from '@botzin/snapshot/snapshot';
 import { describe, expect, test } from 'bun:test';
 
 import content from '../../../../../../packages/game-schema/fixtures/content.mvp.json';
-import {
-  effectiveCeiling,
-  visibleSamples
-} from '../../../renderer/trajectory-aid.ts';
+import { effectiveCeiling, visibleSamples } from '../hud/trajectory-aid.ts';
 import { missionTypeOf } from './difficulty.ts';
 import { createInputSource } from './input-source.ts';
 import { clientIdsOf, hotSeatSetup } from './match-setup.ts';

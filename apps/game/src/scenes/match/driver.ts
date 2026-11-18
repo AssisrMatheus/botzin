@@ -17,8 +17,8 @@ import type {
 import type { ShapeView } from '../../render-kit/shapes/shape-view.ts';
 import type { SceneLighting } from '../../render-kit/stack/scene-lighting.ts';
 import type { DevPose } from '../../renderer/dev-pose.ts';
-import type { PlateInput } from '../../renderer/nameplate.ts';
 import type { createBotAnimator } from './animation-driver.ts';
+import type { PlateInput } from './hud/nameplate.ts';
 import type { ShapeBounds } from './world/projected-shadow.ts';
 
 import {
@@ -37,12 +37,9 @@ import {
 } from '../../render-kit/shapes/shape-view.ts';
 import { markFogOrigin } from '../../render-kit/stack/world-fog-shapes.ts';
 import { parseDevPose } from '../../renderer/dev-pose.ts';
-import {
-  plateFields,
-  plateFieldsInto
-} from '../../renderer/nameplate-rules.ts';
 import { SYNC_ALPHA, SYNC_PITCH } from './animation-driver.ts';
 import { weaponImageOf } from './data/image-animation-table.ts';
+import { plateFields, plateFieldsInto } from './hud/nameplate-rules.ts';
 
 /** What the driver reads of a bot model's instance: its holder, its write methods and the bones the shadow follows. */
 export type DriverBot = Pick<BotInstance, 'bones' | 'holder' | 'rig' | 'view'>;

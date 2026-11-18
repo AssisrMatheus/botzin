@@ -128,7 +128,7 @@ Open points:
 
 ## The port
 
-`apps/game/src/renderer/nameplate-rules.ts` holds the pure rules (this page's numbered list, with the constants and
+`apps/game/src/scenes/match/hud/nameplate-rules.ts` holds the pure rules (this page's numbered list, with the constants and
 their citations); `nameplate.ts` draws them; `nameplate.test.ts` pins them (placement of the pose-1 anchor at pixel
 (512, 320) at 1024x768, the truncation, the 32 x 4 and 30 x 2 rectangles at (400, 250), the fill rule, fade, cone, range,
 occlusion, the glyph layout and text origin). A plate is one texture on a unit quad whose corners the vertex stage sends

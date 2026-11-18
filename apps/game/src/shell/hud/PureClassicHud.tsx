@@ -309,7 +309,7 @@ export const PureClassicHud = ({
           testId: 'hud-direction',
           text: hasBot ? directionDegrees(match?.yaw ?? 0) : ''
         })}
-        {/* The arrow is a 3D shape the renderer draws into the canvas at this rectangle (T-157, `renderer/wind-arrow.ts`);
+        {/* The arrow is a 3D shape the renderer draws into the canvas at this rectangle (T-157, `scenes/match/hud/wind-arrow.ts`);
           the element stays so the HUD and the tests know where it is and whether it shows. */}
         {wind > 0 ? (
           <div
@@ -319,7 +319,7 @@ export const PureClassicHud = ({
             style={place(arrow)}
           />
         ) : null}
-        {/* The radar is drawn into the canvas at this rectangle (T-160, `renderer/radar.ts`); the element marks where. */}
+        {/* The radar is drawn into the canvas at this rectangle (T-160, `scenes/match/hud/radar.ts`); the element marks where. */}
         <div
           aria-label="Radar"
           className="classic-image"

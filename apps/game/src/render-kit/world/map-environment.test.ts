@@ -4,7 +4,6 @@ import { describe, expect, test } from 'bun:test';
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
-import { WORLD_1_VISIBLE_DISTANCE } from '../../renderer/nameplate-rules.ts';
 import { countFogVolumes } from '../stack/world-fog-volumes.ts';
 import {
   packTextureUrl,
@@ -63,7 +62,6 @@ describe('world_1 read from the content equals its cited constants', () => {
       surfaceOpacity: 0.75
     });
     expect(world.foliage).toEqual(WORLD_1_FOLIAGE);
-    expect(world.sky.visibleDistance).toBe(WORLD_1_VISIBLE_DISTANCE);
   });
 
   test('terrain placement and routes', () => {

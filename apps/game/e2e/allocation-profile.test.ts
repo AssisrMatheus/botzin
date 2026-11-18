@@ -79,7 +79,7 @@ describe('allocation sites', () => {
   const lighting =
     'http://127.0.0.1:4321/src/render-kit/stack/scene-lighting.ts';
 
-  const radar = 'http://127.0.0.1:4321/src/renderer/radar.ts';
+  const radar = 'http://127.0.0.1:4321/src/scenes/match/hud/radar.ts';
 
   test('attributes a port call into a listed engine render path to the engine', () => {
     const profile = {
@@ -353,7 +353,7 @@ describe('allocation rule v2 (T-333)', () => {
     expect(
       invalidReasons({
         ...good,
-        updates: ['[vite] hot updated: /src/renderer/radar.ts']
+        updates: ['[vite] hot updated: /src/scenes/match/hud/radar.ts']
       })
     ).toHaveLength(1);
     expect(

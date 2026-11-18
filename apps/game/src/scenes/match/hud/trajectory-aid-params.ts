@@ -26,7 +26,7 @@ export const trajectoryAidLevers = defineLevers(
   },
   {
     scope: 'presentation',
-    source: 'apps/game/src/renderer/trajectory-aid-params.ts'
+    source: 'apps/game/src/scenes/match/hud/trajectory-aid-params.ts'
   }
 );
 

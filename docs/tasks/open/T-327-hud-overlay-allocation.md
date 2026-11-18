@@ -29,14 +29,14 @@ with the app; per-frame allocation in port code may not).
 ## Notes / evidence
 
 - Write paths (this task only; other T-314 children hold the rest of `apps/game/src`):
-  - `apps/game/src/renderer/wind-arrow.ts`
-  - `apps/game/src/renderer/wind-arrow-pose.ts`
-  - `apps/game/src/renderer/radar.ts`
-  - `apps/game/src/renderer/nameplate.ts`
-  - `apps/game/src/renderer/nameplate-rules.ts`
-  - `apps/game/src/renderer/world-labels.ts`
-  - `apps/game/src/renderer/gui-font.ts`
-  - `apps/game/src/renderer/trajectory-aid.ts`
+  - `apps/game/src/scenes/match/hud/wind-arrow.ts`
+  - `apps/game/src/scenes/match/hud/wind-arrow-pose.ts`
+  - `apps/game/src/scenes/match/hud/radar.ts`
+  - `apps/game/src/scenes/match/hud/nameplate.ts`
+  - `apps/game/src/scenes/match/hud/nameplate-rules.ts`
+  - `apps/game/src/scenes/match/hud/world-labels.ts`
+  - `apps/game/src/scenes/match/hud/gui-font.ts`
+  - `apps/game/src/scenes/match/hud/trajectory-aid.ts`
   - Tests beside those files, `work/t-327/`, this file, `docs/mail/T-327.md`.
 - Not writable: `apps/game/e2e/` (the gate is the oracle), any other child's paths.
 - Site list: every entry in `work/t-214/*-clock-*.sites.json` (and the T-214 task's "Port-code sites" table) whose

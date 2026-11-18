@@ -1,0 +1,722 @@
+// The match's HUD (`hud.ts`): the order it builds its parts and releases them (last created first), the order of the
+// frame's overlay calls, the aid's upload once per tick, what the wiring publishes and when, the chat gestures at
+// `activate` and their release, and the chat store as a capability (no shell import). The GPU-bound parts are fakes that
+// record their calls.
+import { describe, expect, test } from 'bun:test';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { Object3D, PerspectiveCamera } from 'three/webgpu';
+
+import type { HudChat, HudParts, HudSession, HudWire } from './hud.ts';
+
+import { createHud } from './hud.ts';
+import { trajectoryAidParams } from './hud/trajectory-aid-params.ts';
+
+const SOURCE = readFileSync(join(import.meta.dir, 'hud.ts'), 'utf8');
+
+/** One recorded call: `name` or `name:detail`. */
+type Events = string[];
+
+/** The fakes' shared options. */
+type Options = {
+  aid?: boolean;
+  fontError?: Error;
+  radarError?: Error;
+  windError?: Error;
+};
+
+/** Builds the parts that record into `events`. */
+const partsOf = (events: Events, options: Options = {}) => {
+  const layers = ['plate', 'wind', 'radar'].map((name) => ({
+    /** Records the `hide` call. */
+    hide: () => events.push(name + '.hide')
+  }));
+  const uploads: { ceiling: number; count: number }[] = [];
+  const fed: unknown[] = [];
+  const wirings: {
+    camera: () => { direction: number[]; origin: number[]; range: number };
+  }[] = [];
+  const parts = {
+    /** Records the `createHudWiring` call. */
+    createHudWiring: (wiring: unknown) => {
+      events.push('+wiring');
+      wirings.push(wiring as never);
+
+      return {
+        /** Records the `dispose` call. */
+        dispose: () => events.push('-wiring'),
+        /** Records the `onTick` call. */
+        onTick: () => ({ crosshair: undefined, lagging: false }),
+        /** Records the `receive` call. */
+        receive: (bytes: Uint8Array) =>
+          events.push('receive:' + String(bytes.length)),
+        wiring
+      };
+    },
+    /** Records the `createMatchHudFeed` call. */
+    createMatchHudFeed: (feed: { hudFeed: unknown }) => {
+      events.push('+feed');
+
+      return {
+        /** Records the `tick` call. */
+        tick: (_report: unknown, playerList: boolean) => {
+          fed.push(feed.hudFeed);
+          events.push('feed.tick:' + String(playerList));
+        }
+      };
+    },
+    /** Records the `createNameplates` call. */
+    createNameplates: (
+      font: unknown,
+      occlusion: (from: number[], to: number[]) => boolean,
+      visibleDistance: number
+    ) => {
+      events.push('+plates:' + String(visibleDistance));
+
+      return {
+        /** Records the `dispose` call. */
+        dispose: () => events.push('-plates'),
+        occlusion,
+        /** Records the `render` call. */
+        render: (_r: unknown, layer: unknown, w: number, h: number) =>
+          events.push(
+            'plates.render:' +
+              String(layers.indexOf(layer as never)) +
+              ':' +
+              String(w) +
+              'x' +
+              String(h)
+          ),
+        /** Records the `setVisible` call. */
+        setVisible: (v: boolean) => events.push('plates.visible:' + String(v)),
+        /** Records the `update` call. */
+        update: (_c: unknown, w: number, h: number) =>
+          events.push('plates.update:' + String(w) + 'x' + String(h)),
+        /** Records the `warm` call. */
+        warm: () => events.push('plates.warm')
+      };
+    },
+    /** Records the `createRadar` call. */
+    createRadar: () => {
+      if (options.radarError !== undefined) return options.radarError;
+      events.push('+radar');
+
+      return {
+        /** Records the `dispose` call. */
+        dispose: () => events.push('-radar'),
+        /** Records the `render` call. */
+        render: (
+          _r: unknown,
+          layer: unknown,
+          _m: unknown,
+          entities: unknown[],
+          control: unknown
+        ) =>
+          events.push(
+            'radar.render:' +
+              String(layers.indexOf(layer as never)) +
+              ':' +
+              String(entities.length) +
+              ':' +
+              String(control)
+          )
+      };
+    },
+    /** Records the `createWindArrow` call. */
+    createWindArrow: () => {
+      if (options.windError !== undefined) return options.windError;
+      events.push('+wind');
+
+      return {
+        /** Records the `dispose` call. */
+        dispose: () => events.push('-wind'),
+        /** Records the `last` call. */
+        last: () => undefined,
+        /** Records the `render` call. */
+        render: (_r: unknown, layer: unknown, _m: unknown, wind: number[]) =>
+          events.push(
+            'wind.render:' +
+              String(layers.indexOf(layer as never)) +
+              ':' +
+              wind.join(',')
+          )
+      };
+    },
+    /** Records the `createWorldLabels` call. */
+    createWorldLabels: () => {
+      events.push('+labels');
+
+      return {
+        /** Records the `dispose` call. */
+        dispose: () => events.push('-labels'),
+        /** Records the `setPixelRatio` call. */
+        setPixelRatio: (dpr: number) =>
+          events.push('labels.dpr:' + String(dpr)),
+        /** Records the `setVisible` call. */
+        setVisible: (v: boolean) => events.push('labels.visible:' + String(v)),
+        /** Records the `update` call. */
+        update: (_c: unknown, h: number) =>
+          events.push('labels.update:' + String(h))
+      };
+    },
+    /** Records the `loadAid` call. */
+    loadAid: () => {
+      if (!options.aid) return undefined;
+      events.push('+aid');
+
+      return {
+        /** Records the `dispose` call. */
+        dispose: () => events.push('-aid'),
+        mesh: new Object3D(),
+        /** Records the `update` call. */
+        update: (visible: boolean) =>
+          events.push('aid.update:' + String(visible)),
+        /** Records the `upload` call. */
+        upload: (_p: unknown, count: number, ceiling: number) => {
+          uploads.push({ ceiling, count });
+          events.push('aid.upload');
+        }
+      };
+    },
+    /** Records the `loadGuiFont` call. */
+    loadGuiFont: () => {
+      if (options.fontError !== undefined) return options.fontError;
+      events.push('+font');
+
+      return {
+        /** Records the `dispose` call. */
+        dispose: () => events.push('-font')
+      };
+    }
+  };
+
+  return {
+    fed,
+    layers,
+    parts: parts as never as HudParts,
+    uploads,
+    wirings
+  };
+};
+
+/** The HUD over the fakes, with the viewport and renderer a frame reads. */
+const build = async (options: Options = {}) => {
+  const events: Events = [];
+  const { fed, layers, parts, uploads, wirings } = partsOf(events, options);
+  const added: Object3D[] = [];
+  const gestures: ((gesture: number) => void)[] = [];
+  const chat = {
+    /** Records the `onGesture` call. */
+    onGesture: (listener: (gesture: number) => void) => {
+      gestures.push(listener);
+      events.push('+gesture');
+
+      return () => events.push('-gesture');
+    }
+  } as never as HudChat;
+  const camera = new PerspectiveCamera();
+  const viewport = { deviceHeight: 480, deviceWidth: 640, dpr: 2 };
+  const hud = await createHud(
+    {
+      camera,
+      chat,
+      field: { heights: new Uint16Array(1), origin: [0, 0], squareSize: 8 },
+      layers: layers as never,
+      renderer: {
+        /** Records the `getDrawingBufferSize` call. */
+        getDrawingBufferSize: (out: {
+          set: (x: number, y: number) => void;
+        }) => {
+          out.set(320, 200);
+        }
+      } as never,
+      scene: {
+        /** Records the `add` call. */
+        add: (object: Object3D) => added.push(object)
+      },
+      /** Records the `viewport` call. */
+      viewport: () => viewport as never,
+      visibleDistance: 640
+    },
+    parts
+  );
+
+  if (hud instanceof Error) throw hud;
+
+  return { added, camera, chat, events, fed, gestures, hud, uploads, wirings };
+};
+
+/** What `wire` is given; the dispatched feed is the fake's. */
+const wireOf = (
+  events: Events,
+  trajectoryMode: 0 | 1 | 2 = 0,
+  session?: HudSession
+): HudWire => ({
+  /** Records the `boundingBox` call. */
+  boundingBox: () => undefined,
+  bus: {
+    /** Records the `dispatch` call. */
+    dispatch: () => events.push('dispatch')
+  } as never,
+  controls: {
+    /** Records the `gesture` call. */
+    gesture: () => undefined,
+    /** Records the `view` call. */
+    view: () => ({ firstPerson: false, playerList: true, trajectoryMode })
+  } as never,
+  local: true,
+  /** Records the `localClient` call. */
+  localClient: () => null,
+  /** Records the `sendReliable` call. */
+  sendReliable: () => false,
+  /** Records the `session` call. */
+  session: () => session,
+  /** Records the `sinceLastReceivedMs` call. */
+  sinceLastReceivedMs: () => null,
+  /** Records the `terrainT` call. */
+  terrainT: () => -1
+});
+
+/** A report whose snapshot carries the room's trajectory ceiling. */
+const report = (maxTrajectory = 20) =>
+  ({ events: [], snapshot: { hud: { maxTrajectory } } }) as never;
+
+describe('the build order and the release', () => {
+  test('builds the labels, the font, the wind arrow, the radar and the plates, in that order', async () => {
+    const { events } = await build();
+
+    expect(events).toEqual([
+      '+labels',
+      '+font',
+      '+wind',
+      '+radar',
+      '+plates:640'
+    ]);
+  });
+
+  test('releases last created first, the aid and the wiring included', async () => {
+    const { events, hud } = await build({ aid: true });
+
+    await hud.loadAid();
+    hud.wire(wireOf(events));
+    events.length = 0;
+    hud.activate();
+    hud.dispose();
+
+    expect(events).toEqual([
+      '+gesture',
+      '-gesture',
+      '-wiring',
+      '-aid',
+      '-plates',
+      '-radar',
+      '-wind',
+      '-font',
+      '-labels'
+    ]);
+  });
+
+  test('the aid is built after the plates and put in the scene; none leaves nothing to release', async () => {
+    const withAid = await build({ aid: true });
+
+    await withAid.hud.loadAid();
+    expect(withAid.events.at(-1)).toBe('+aid');
+    expect(withAid.added).toHaveLength(1);
+    expect(withAid.hud.aid()).toBeDefined();
+
+    const without = await build();
+
+    await without.hud.loadAid();
+    expect(without.added).toHaveLength(0);
+    expect(without.hud.aid()).toBeUndefined();
+  });
+
+  test('a missing wind arrow or radar leaves the HUD without it and releases the rest', async () => {
+    const { events, hud } = await build({
+      radarError: new Error('no radar'),
+      windError: new Error('no arrow')
+    });
+
+    expect(events).toEqual(['+labels', '+font', '+plates:640']);
+    expect(hud.windArrow).toBeUndefined();
+    events.length = 0;
+    hud.dispose();
+    expect(events).toEqual(['-plates', '-font', '-labels']);
+  });
+
+  test('a font that fails to load is the error, and what was built is released', async () => {
+    const events: Events = [];
+    const { layers, parts } = partsOf(events, {
+      fontError: new Error('no font')
+    });
+    const result = await createHud(
+      {
+        camera: new PerspectiveCamera(),
+        chat: {} as never,
+        field: { heights: new Uint16Array(1), origin: [0, 0], squareSize: 8 },
+        layers: layers as never,
+        renderer: {} as never,
+        scene: {
+          /** Records the `add` call. */
+          add: () => undefined
+        },
+        /** Records the `viewport` call. */
+        viewport: () => ({}) as never,
+        visibleDistance: 500
+      },
+      parts
+    );
+
+    expect(result).toBeInstanceOf(Error);
+    expect(events).toEqual(['+labels', '-labels']);
+  });
+
+  test('a boot that fails after the HUD was built releases the plates and the labels too (never wired, never activated)', async () => {
+    const { events, hud } = await build({ aid: true });
+
+    await hud.loadAid();
+    events.length = 0;
+    hud.dispose();
+    expect(events).toEqual([
+      '-aid',
+      '-plates',
+      '-radar',
+      '-wind',
+      '-font',
+      '-labels'
+    ]);
+  });
+
+  test('dispose is idempotent', async () => {
+    const { events, hud } = await build();
+
+    hud.dispose();
+    events.length = 0;
+    hud.dispose();
+    expect(events).toEqual([]);
+  });
+});
+
+describe('the frame', () => {
+  test('`update` places the labels, then the plates, at the viewport', async () => {
+    const { events, hud } = await build();
+
+    events.length = 0;
+    hud.update();
+    expect(events).toEqual(['labels.update:480', 'plates.update:640x480']);
+  });
+
+  test('`render` draws the plates at the drawing buffer, then the wind arrow, then the radar', async () => {
+    const { events, hud } = await build();
+    const snapshot = {
+      camera: { follow: 7 },
+      entities: [{}, {}],
+      hud: { windDirection: [1, 0, 0.5], windSpeed: 4 }
+    } as never;
+
+    events.length = 0;
+    hud.render(snapshot);
+    expect(events).toEqual([
+      'plates.render:0:320x200',
+      'wind.render:1:4,0,2',
+      'radar.render:2:2:7'
+    ]);
+  });
+
+  test('no wind hides the arrow layer instead of drawing it', async () => {
+    const { events, hud } = await build();
+
+    events.length = 0;
+    hud.render({
+      camera: { follow: null },
+      entities: [],
+      hud: { windDirection: [1, 0, 0], windSpeed: 0 }
+    } as never);
+    expect(events).toEqual([
+      'plates.render:0:320x200',
+      'wind.hide',
+      'radar.render:2:0:null'
+    ]);
+  });
+
+  test('`warm` draws the plates, warms them, then the arrow and the radar with their warm inputs', async () => {
+    const { events, hud } = await build();
+
+    events.length = 0;
+    hud.warm();
+    expect(events).toEqual([
+      'plates.render:0:320x200',
+      'plates.warm',
+      'wind.render:1:0,1,0',
+      'radar.render:2:0:null'
+    ]);
+  });
+
+  test('`renderPlates` renders the plates at the size it is given', async () => {
+    const { events, hud } = await build();
+
+    events.length = 0;
+    hud.renderPlates(100, 50);
+    expect(events).toEqual(['plates.render:0:100x50']);
+  });
+
+  test('the label toggle and the pixel ratio reach the labels, and the toggle the plates', async () => {
+    const { events, hud } = await build();
+
+    events.length = 0;
+    hud.setLabelsVisible(false);
+    hud.setPixelRatio(1.5);
+    expect(events).toEqual([
+      'labels.visible:false',
+      'plates.visible:false',
+      'labels.dpr:1.5'
+    ]);
+  });
+
+  test('`clear` frees the labels and the plates', async () => {
+    const { events, hud } = await build();
+
+    events.length = 0;
+    hud.clear();
+    expect(events).toEqual(['-labels', '-plates']);
+  });
+
+  test('the aid follows the `T` mode: mode 1 hides it, the others show it', async () => {
+    const hidden = await build({ aid: true });
+
+    await hidden.hud.loadAid();
+    hidden.hud.wire(wireOf(hidden.events, 1));
+    hidden.events.length = 0;
+    hidden.hud.updateAid();
+    expect(hidden.events).toEqual(['aid.update:false']);
+
+    const shown = await build({ aid: true });
+
+    await shown.hud.loadAid();
+    shown.hud.wire(wireOf(shown.events, 2));
+    shown.events.length = 0;
+    shown.hud.updateAid();
+    expect(shown.events).toEqual(['aid.update:true']);
+  });
+
+  test("the plates' occlusion test reads the match's own height field", async () => {
+    const events: Events = [];
+    const { layers, parts } = partsOf(events);
+    let occlusion: ((from: number[], to: number[]) => boolean) | undefined;
+    const real = parts.createNameplates;
+    const wrapped = ((font: never, test: never, distance: never) => {
+      occlusion = test;
+
+      return (real as never as (...a: unknown[]) => unknown)(
+        font,
+        test,
+        distance
+      );
+    }) as never as HudParts['createNameplates'];
+    // A 2 x 2 height field, one square of 10 units, every height 100: a segment under it is blocked, one over it is not.
+    const hud = await createHud(
+      {
+        camera: new PerspectiveCamera(),
+        chat: {} as never,
+        field: {
+          heights: new Uint16Array([100, 100, 100, 100]),
+          origin: [0, 0],
+          squareSize: 10
+        },
+        layers: layers as never,
+        renderer: {} as never,
+        scene: {
+          /** Records the `add` call. */
+          add: () => undefined
+        },
+        /** Records the `viewport` call. */
+        viewport: () => ({}) as never,
+        visibleDistance: 500
+      },
+      { ...parts, createNameplates: wrapped }
+    );
+
+    expect(hud).not.toBeInstanceOf(Error);
+    expect(occlusion?.([1, 1, 1], [9, 9, 1])).toBe(true);
+    expect(occlusion?.([1, 1, 500], [9, 9, 500])).toBe(false);
+  });
+});
+
+describe('the tick, the wiring and the feed', () => {
+  test('before `wire` a tick and a frame publish nothing', async () => {
+    const { events, hud } = await build({ aid: true });
+
+    await hud.loadAid();
+    events.length = 0;
+    hud.onTick(report());
+    hud.receive(new Uint8Array(3));
+    hud.updateAid();
+    expect(events).toEqual([]);
+  });
+
+  test('`wire` publishes nothing itself, and a tick publishes once to the feed with the player list', async () => {
+    const { events, fed, hud } = await build();
+
+    events.length = 0;
+    hud.wire(wireOf(events));
+    expect(events).toEqual(['+wiring', '+feed']);
+    events.length = 0;
+    hud.onTick(report());
+    expect(events).toEqual(['feed.tick:true']);
+    expect(fed).toHaveLength(1);
+    expect(typeof fed[0]).toBe('function');
+  });
+
+  test("the wiring's camera ray is the camera's in Torque axes with the map's visible distance", async () => {
+    const { camera, events, hud, wirings } = await build();
+
+    camera.position.set(1, 2, 3);
+    camera.lookAt(1, 2, 2);
+    camera.updateMatrixWorld(true);
+    hud.wire(wireOf(events));
+    const ray = wirings[0]?.camera();
+
+    // Scene (x, y, z) is Torque (x, -z, y): the camera looks down scene -z, which is Torque +y.
+    expect(ray?.origin).toEqual([1, -3, 2]);
+    expect(ray?.range).toBe(640);
+    expect(ray?.direction[0]).toBeCloseTo(0);
+    expect(ray?.direction[1]).toBeCloseTo(1);
+    expect(ray?.direction[2]).toBeCloseTo(0);
+  });
+
+  test('a reliable frame goes to the wiring', async () => {
+    const { events, hud } = await build();
+
+    hud.wire(wireOf(events));
+    events.length = 0;
+    hud.receive(new Uint8Array(5));
+    expect(events).toEqual(['receive:5']);
+  });
+
+  test("the aid uploads the session's path once per tick with the room's ceiling, before the feed", async () => {
+    const calls: string[] = [];
+    const { events, hud, uploads } = await build({ aid: true });
+    const session: HudSession = {
+      /** Records the `trajectory` call. */
+      trajectory: (out) => {
+        calls.push('path');
+        out[0] = 1;
+
+        return 3;
+      },
+      /** Records the `trajectoryEnd` call. */
+      trajectoryEnd: () => calls.push('end')
+    };
+
+    await hud.loadAid();
+    hud.wire(wireOf(events, 0, session));
+    events.length = 0;
+    hud.onTick(report(12));
+    hud.onTick(report(12));
+
+    expect(calls).toEqual(['path', 'end', 'path', 'end']);
+    expect(events).toEqual([
+      'aid.upload',
+      'feed.tick:true',
+      'aid.upload',
+      'feed.tick:true'
+    ]);
+    expect(uploads).toEqual([
+      { ceiling: 12, count: 3 },
+      { ceiling: 12, count: 3 }
+    ]);
+  });
+
+  test("the ceiling override of the lever wins over the room's", async () => {
+    const { events, hud, uploads } = await build({ aid: true });
+    const saved = trajectoryAidParams.ceilingOverride;
+
+    await hud.loadAid();
+    hud.wire(
+      wireOf(events, 0, {
+        /** Records the `trajectory` call. */
+        trajectory: () => 0,
+        /** Records the `trajectoryEnd` call. */
+        trajectoryEnd: () => undefined
+      })
+    );
+    trajectoryAidParams.ceilingOverride = 5;
+    try {
+      hud.onTick(report(12));
+    } finally {
+      trajectoryAidParams.ceilingOverride = saved;
+    }
+
+    expect(uploads[0]?.ceiling).toBe(5);
+  });
+
+  test('without a session the aid uploads an empty path', async () => {
+    const { events, hud, uploads } = await build({ aid: true });
+
+    await hud.loadAid();
+    hud.wire(wireOf(events));
+    hud.onTick(report());
+    expect(uploads[0]?.count).toBe(0);
+  });
+
+  test('without an aid a tick only feeds', async () => {
+    const { events, hud } = await build();
+
+    hud.wire(wireOf(events));
+    events.length = 0;
+    hud.onTick(report());
+    expect(events).toEqual(['feed.tick:true']);
+  });
+});
+
+describe('the chat gestures', () => {
+  test('`activate` before `wire` attaches nothing', async () => {
+    const { gestures, hud } = await build();
+
+    hud.activate();
+    expect(gestures).toHaveLength(0);
+  });
+
+  test('are not attached before `activate`, attached by it, and released by the disposer', async () => {
+    const { events, gestures, hud } = await build();
+
+    hud.wire(wireOf(events));
+    expect(gestures).toHaveLength(0);
+    hud.activate();
+    expect(gestures).toHaveLength(1);
+    events.length = 0;
+    hud.dispose();
+    expect(events[0]).toBe('-gesture');
+  });
+
+  test('the gestures call the controls the HUD was wired with', async () => {
+    const { chat, events, hud } = await build();
+    const played: number[] = [];
+    const wire = wireOf(events);
+
+    hud.wire({
+      ...wire,
+      controls: {
+        ...wire.controls,
+        /** Records the `gesture` call. */
+        gesture: (n: number) => played.push(n)
+      }
+    });
+    let listener: ((gesture: number) => void) | undefined;
+
+    /** Records the `part` call. */
+    (
+      chat as never as { onGesture: (l: (g: number) => void) => void }
+    ).onGesture = (l) => {
+      listener = l;
+    };
+    hud.activate();
+    listener?.(4);
+    expect(played).toEqual([4]);
+  });
+
+  test("the chat store is a capability: the scene imports nothing of the shell's store (Q11)", () => {
+    expect(SOURCE).not.toMatch(/chat-store/);
+    expect(SOURCE).not.toMatch(/from '\.\.\/\.\.\/shell\/hud\//);
+  });
+});

@@ -2,8 +2,8 @@
 // as pure functions the renderer (`nameplate.ts`) and the unit tests share. Every constant cites the evidence in
 // `docs/research/nameplate-hud.md`; `bin:` addresses are in `work/bin/botzin.patch.exe` (an unpacked `botzin.gll`).
 
-import { classicBox } from '../shell/hud/classic-layout.ts';
-import { createSqrtSlots, sqrtSlot } from './sqrt-slot.ts';
+import { createSqrtSlots, sqrtSlot } from '../../../renderer/sqrt-slot.ts';
+import { classicBox } from '../../../shell/hud/classic-layout.ts';
 
 /** The script's values for the control (`script:base/client/ui/playGui.gui:29-52`, the `ShapeNameHud` object). */
 export const SHAPE_NAME_HUD = {

@@ -18,7 +18,7 @@
 // So the arrow is neither world-fixed nor camera-fixed: it shows where the wind goes as seen from the camera, and turns
 // as the camera turns. All of it is Torque space (+X right, +Y forward, +Z up). Pure and allocation-free after creation.
 
-import { createSqrtSlots, sqrtSlot } from './sqrt-slot.ts';
+import { createSqrtSlots, sqrtSlot } from '../../../renderer/sqrt-slot.ts';
 
 /** The slots of this module's square roots (`sqrt-slot.ts`: `Math.sqrt` boxes in the baseline tiers). */
 const rootSlots = createSqrtSlots();

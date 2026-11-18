@@ -35,7 +35,7 @@ export const radarLevers = defineLevers(
   },
   {
     scope: 'presentation',
-    source: 'apps/game/src/renderer/radar-params.ts'
+    source: 'apps/game/src/scenes/match/hud/radar-params.ts'
   }
 );
 

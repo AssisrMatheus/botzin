@@ -59,11 +59,13 @@ import {
   type WebGPURenderer
 } from 'three/webgpu';
 
-import type { OverlayLayer } from '../render-kit/stack/overlay-layers.ts';
+import type { OverlayLayer } from '../../../render-kit/stack/overlay-layers.ts';
+import type { GuiFont } from './gui-font.ts';
 
-import { scalarUniform } from '../render-kit/stack/scalar-uniform.ts';
-import { cameraViewInverse } from './camera-view.ts';
-import { glyphLayout, glyphOf, type GuiFont } from './gui-font.ts';
+import { scalarUniform } from '../../../render-kit/stack/scalar-uniform.ts';
+import { cameraViewInverse } from '../../../renderer/camera-view.ts';
+import { createSqrtSlots, sqrtSlot } from '../../../renderer/sqrt-slot.ts';
+import { glyphLayout, glyphOf } from '../../../shell/hud/gui-font-metrics.ts';
 import {
   CONE_SLACK,
   DAMAGE_RECT,
@@ -75,7 +77,6 @@ import {
   textOrigin,
   WORLD_1_VISIBLE_DISTANCE
 } from './nameplate-rules.ts';
-import { createSqrtSlots, sqrtSlot } from './sqrt-slot.ts';
 
 /** The drop shadow's reach: the black copy sits one pixel right and down of the colour text (`bin:0x4e5660`). */
 const SHADOW = 1;

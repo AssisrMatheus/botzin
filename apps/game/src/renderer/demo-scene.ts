@@ -13,7 +13,7 @@ import {
   SphereGeometry
 } from 'three/webgpu';
 
-import { createWorldLabels } from './world-labels.ts';
+import { createWorldLabels } from '../scenes/match/hud/world-labels.ts';
 
 /** Cyan; `frame-probe.ts` finds the object by this colour (`OBJECT_RGB`). */
 const OBJECT_COLOUR = 0x00ffff;

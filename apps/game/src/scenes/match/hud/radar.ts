@@ -34,12 +34,12 @@ import {
   type WebGPURenderer
 } from 'three/webgpu';
 
-import type { OverlayLayer } from '../render-kit/stack/overlay-layers.ts';
+import type { OverlayLayer } from '../../../render-kit/stack/overlay-layers.ts';
 
 import {
   type ScalarNode,
   scalarUniform
-} from '../render-kit/stack/scalar-uniform.ts';
+} from '../../../render-kit/stack/scalar-uniform.ts';
 import {
   botMarkerFrame,
   createMarkerOffset,
@@ -51,7 +51,7 @@ import {
   radarRect,
   radarTeamColour,
   targetMarkerFrame
-} from '../shell/hud/radar-rule.ts';
+} from '../../../shell/hud/radar-rule.ts';
 import { radarParams } from './radar-params.ts';
 
 /** The dev routes of the two bitmaps (`apps/game/astro.config.mjs` `HUD_IMAGE_URL`; local only). */

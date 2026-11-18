@@ -14,7 +14,6 @@ import {
   Raycaster,
   SphereGeometry,
   TextureLoader,
-  Vector2,
   Vector3,
   type WebGPURenderer
 } from 'three/webgpu';
@@ -61,8 +60,7 @@ import { createBotAnimator } from '../scenes/match/animation-driver.ts';
 import { CAMERA_OFFSET, createMatchRig } from '../scenes/match/camera-rig.ts';
 import { createControls } from '../scenes/match/controls.ts';
 import { createMatchDriver } from '../scenes/match/driver.ts';
-import { createHudWiring } from '../scenes/match/hud-wiring.ts';
-import { createMatchHudFeed } from '../scenes/match/match-hud-feed.ts';
+import { createHud, type Hud } from '../scenes/match/hud.ts';
 import { createNetDriver } from '../scenes/match/net/net-driver.ts';
 import { createNetLink } from '../scenes/match/net/net-link.ts';
 import { createMatchNet, NET_HUD_MS } from '../scenes/match/net/net-session.ts';
@@ -89,28 +87,13 @@ import { createDecals } from './decals.ts';
 import { devManifest } from './dev-assets.ts';
 import { DEV_CAMERA_MARKER, sceneToTorque } from './dev-camera.ts';
 import { DEV_POSE_MARKER, torqueMatrix } from './dev-pose.ts';
-import { type GuiFont, loadGuiFont } from './gui-font.ts';
 import {
   createLightning,
   type Lightning,
   RECORDS_PER_STRIKE,
   STOCK_LIGHTNING
 } from './lightning.ts';
-import { terrainBlocks } from './nameplate-rules.ts';
-import { createNameplates } from './nameplate.ts';
-import { createRadar, type Radar } from './radar.ts';
 import { bindRenderer } from './renderer-binding.ts';
-import { trajectoryAidParams } from './trajectory-aid-params.ts';
-import {
-  END_FLOATS as AID_END_FLOATS,
-  MAX_SAMPLES as AID_MAX_SAMPLES,
-  SAMPLE_FLOATS as AID_SAMPLE_FLOATS,
-  aidVisible,
-  createTrajectoryAid,
-  effectiveCeiling
-} from './trajectory-aid.ts';
-import { createWindArrow, type WindArrow } from './wind-arrow.ts';
-import { createWorldLabels } from './world-labels.ts';
 
 const log = createLogger().scope('match');
 
@@ -200,11 +183,9 @@ export const createMatchEngine = async (
     ? trackUniformGroups(renderer.info)
     : undefined;
 
-  // The GUI font (T-115) is owned here: freed by `fail` on a failed boot and by `dispose` at teardown.
+  // The HUD (`scenes/match/hud.ts`) and the world are owned here: freed by `fail` on a failed boot and by `dispose` at teardown.
   const owned: {
-    font?: GuiFont;
-    radar?: Radar;
-    windArrow?: WindArrow;
+    hud?: Pick<Hud, 'dispose'>;
     /** The world's teardowns (`createMatchWorld`): the stack, shadows, map world, models and scene objects. */
     world?: Pick<MatchWorld, 'dispose'>;
   } = {};
@@ -221,9 +202,7 @@ export const createMatchEngine = async (
 
     built.length = 0;
     uniformTracker?.dispose();
-    owned.font?.dispose();
-    owned.windArrow?.dispose();
-    owned.radar?.dispose();
+    owned.hud?.dispose();
     owned.world?.dispose();
     inspector?.dispose();
 
@@ -302,93 +281,34 @@ export const createMatchEngine = async (
   } = matchWorld;
   const { devFogStart } = matchWorld.switches;
   const worldInputs = matchWorld.inputs;
-  // The overlay layers the output stage composites, bottom first: the nameplates, the wind arrow, the radar (T-374).
-  const [plateLayer, windLayer, radarLayer] = pipeline.overlays.layers;
-  /** The capture's layers: only the nameplates, as the read-back always held (bit 0, `plateLayer`). */
+  /** The capture's layers: only the nameplates, as the read-back always held (bit 0, the nameplate layer). */
   const CAPTURE_LAYERS = 0b001;
-  /** The canvas's drawing size, refilled each frame for the nameplates' target. */
-  const overlaySize = new Vector2();
   const fogModel = stack.fog;
-  const labels = createWorldLabels();
-  // The original's name and health plate (T-109): the terrain the camera's line of sight can hit is its height field.
-  const guiFont = await loadGuiFont();
+  // The HUD (`scenes/match/hud.ts`): the labels, the GUI font, the wind arrow, the radar and the nameplates (T-109, T-157,
+  // T-160); the overlay layers are the output stage's, bottom first (T-374). The terrain the camera's line of sight can
+  // hit is the plates' height field.
+  const hud = await createHud({
+    camera,
+    chat,
+    field: {
+      heights: terrainData.heights,
+      origin: placement.position,
+      squareSize: placement.squareSize
+    },
+    layers: pipeline.overlays.layers,
+    renderer,
+    scene,
+    /** The viewport the tracker measured, read at each use. */
+    viewport: () => viewport,
+    visibleDistance: mapEnvironment.sky.visibleDistance
+  });
 
-  if (guiFont instanceof Error) {
-    return fail(guiFont);
+  if (hud instanceof Error) {
+    return fail(hud);
   }
 
-  owned.font = guiFont;
+  owned.hud = hud;
 
-  // The wind arrow (T-157): the original's 3D `windarrow.dts` drawn at the HUD's control rectangle. A missing converted
-  // shape leaves the HUD without the arrow; it never stops the match.
-  const windArrowShape = await createWindArrow();
-
-  if (windArrowShape instanceof Error) {
-    log.warn('wind arrow unavailable', { message: windArrowShape.message });
-  } else {
-    owned.windArrow = windArrowShape;
-  }
-
-  const windArrow = owned.windArrow;
-  const windVelocity: [number, number, number] = [0, 0, 0];
-
-  // The radar (T-160): `GuiRadarCtrl` drawn at the HUD's control rectangle from the original's bitmaps (dev only). A
-  // missing bitmap leaves the HUD without it; it never stops the match.
-  const radarBitmaps = await createRadar();
-
-  if (radarBitmaps instanceof Error) {
-    log.warn('radar unavailable', { message: radarBitmaps.message });
-  } else {
-    owned.radar = radarBitmaps;
-  }
-
-  const radar = owned.radar;
-
-  /** Draws the radar over the frame: the camera's heading, the bots in range, the control bot skipped. */
-  const drawRadar = (snapshot: RenderSnapshot) => {
-    radar?.render(
-      renderer,
-      radarLayer,
-      camera.matrixWorld.elements,
-      snapshot.entities,
-      snapshot.camera.follow,
-      viewport
-    );
-  };
-
-  /** Draws the arrow over the frame: the sky's wind velocity is the direction times the speed the server sent. */
-  const drawWindArrow = (snapshot: RenderSnapshot) => {
-    const { windDirection, windSpeed } = snapshot.hud;
-
-    if (windArrow === undefined || windSpeed <= 0) {
-      windLayer.hide();
-
-      return;
-    }
-
-    windVelocity[0] = windDirection[0] * windSpeed;
-    windVelocity[1] = windDirection[1] * windSpeed;
-    windVelocity[2] = windDirection[2] * windSpeed;
-    windArrow.render(
-      renderer,
-      windLayer,
-      camera.matrixWorld.elements,
-      windVelocity,
-      viewport
-    );
-  };
-
-  // One field for the match: the plates' occlusion test runs per plate per frame (T-158).
-  const plateField = {
-    heights: terrainData.heights,
-    origin: placement.position,
-    squareSize: placement.squareSize
-  };
-  const plates = createNameplates(
-    guiFont,
-    (from, to) => terrainBlocks(plateField, from, to),
-    mapEnvironment.sky.visibleDistance
-  );
   // The `Bot n` debug label stays only for `?debug&labels`, where it marks entity ids and teams.
   const debugLabels = debugPerformance && debugParams.labels;
   const projectileGeometry = new SphereGeometry(0.5, 12, 8);
@@ -534,7 +454,7 @@ export const createMatchEngine = async (
     dev: import.meta.env.DEV,
     effects,
     effectWeapon: EFFECT_WEAPON,
-    labels,
+    labels: hud.labels,
     lighting,
     loaders: {
       /** Loads the field item's shape. */
@@ -543,7 +463,7 @@ export const createMatchEngine = async (
       weapon: (url) => loadWeaponModel(url, ktx, lighting)
     },
     maxRenderDpr: preset.render.maxRenderDpr,
-    plates,
+    plates: hud.plates,
     scene,
     shadowBounds: shapeBoundsOf(BOT_SHAPE_URL),
     shadows: projectedShadows,
@@ -608,34 +528,7 @@ export const createMatchEngine = async (
   // The trajectory aid (`GuiTrajectoryHud`, T-156): the dots along the turn client's predicted shot, up to the room's ceiling.
   // Optional: the original's `reticle.png` comes from the dev server only (INV-ORIGINALS-002), so a production build or a
   // checkout without the converted HUD images draws none.
-  const aid = import.meta.env.DEV
-    ? await new TextureLoader()
-        .loadAsync('/__dev/hud/reticle.png')
-        .then(async (map) => {
-          // The end marker's texture (`spotbitmap`, T-172); the aid still draws its dots without it.
-          const spotMap = await new TextureLoader()
-            .loadAsync('/__dev/hud/reticleSpot.png')
-            .catch(() => undefined);
-
-          return createTrajectoryAid({ map, spotMap });
-        })
-        .catch((error: unknown) => {
-          log.warn('trajectory aid not loaded', {
-            message: error instanceof Error ? error.message : String(error)
-          });
-
-          return undefined;
-        })
-    : undefined;
-  /** The aid's path of the latest tick, filled by the module (80 samples of 8 floats). */
-  const aidPath = new Float32Array(AID_MAX_SAMPLES * AID_SAMPLE_FLOATS);
-
-  /** The aid's end record of the latest tick (hit, point, normal), filled by the module. */
-  const aidEnd = new Float32Array(AID_END_FLOATS);
-
-  if (aid !== undefined) {
-    scene.add(aid.mesh);
-  }
+  await hud.loadAid();
 
   // The net session (T-381): the rollback session and its driver exist once the opponent has joined; it owns the
   // match's state (the network status, the active-match record, the failure that stopped it) and the link.
@@ -697,8 +590,7 @@ export const createMatchEngine = async (
     }
   });
   // Chat over the net link, kill lines, the lag icon and the crosshair feeds (T-180).
-  const camDir = new Vector3();
-  const hudFeeds = createHudWiring({
+  hud.wire({
     /** The bot datablock's collision box (`armor.boundingBox` of the content). */
     boundingBox: (defId) =>
       (
@@ -709,35 +601,22 @@ export const createMatchEngine = async (
           >;
         }
       ).bots[defId]?.armor?.boundingBox,
-    /** The camera ray in Torque coordinates (scene `(x, y, z)` is Torque `(x, -z, y)`). */
-    camera: () => {
-      camera.getWorldDirection(camDir);
-
-      return {
-        direction: [camDir.x, -camDir.z, camDir.y],
-        origin: [camera.position.x, -camera.position.z, camera.position.y],
-        range: mapEnvironment.sky.visibleDistance
-      };
-    },
-    chat,
-    /** Supplies controls to the match layer. */
-    controls: () => controls.view(),
+    bus,
+    /** The original's keyboard and mouse bindings. */
+    controls,
     local: room.kind === 'local',
     /** Supplies local client to the match layer. */
     localClient: () => matchNet.localClient(),
-    /** Supplies now to the match layer. */
-    now: () => performance.now(),
-    /** Supplies random to the match layer. */
-    random: () => Math.random() * 100,
     /** Supplies send reliable to the match layer. */
     sendReliable: (bytes) => matchNet.link()?.sendReliable(bytes) ?? false,
+    /** The running session, for the aid's path. */
+    session: () => simLoop.session() ?? matchNet.session(),
     /** Supplies since last received ms to the match layer. */
     sinceLastReceivedMs: () => matchNet.link()?.sinceLastReceivedMs() ?? null,
     /** The session's terrain and static ray cast. */
     terrainT: (from, to) =>
       rayT(from as [number, number, number], to as [number, number, number])
   });
-  const matchHudFeed = createMatchHudFeed({ bus, hudFeed: hudFeeds.onTick });
   const netEvents: {
     botId: null | number;
     event: GameEvent;
@@ -867,24 +746,8 @@ export const createMatchEngine = async (
     }
     effects?.onTick(report.snapshot, report.events);
     footprints.onTick(report.snapshot);
-    if (aid !== undefined) {
-      const active = simLoop.session() ?? matchNet.session();
-      const dots = active?.trajectory(aidPath) ?? 0;
-
-      active?.trajectoryEnd(aidEnd);
-      aid.upload(
-        aidPath,
-        dots,
-        effectiveCeiling(
-          report.snapshot.hud.maxTrajectory,
-          trajectoryAidParams.ceilingOverride
-        ),
-        aidEnd
-      );
-    }
-    // One scratch `MatchHud` per match, copied by the bus only when a drawn value changed (T-331 `match-hud-feed.ts`): the
-    // spread of `toMatchHud` and the feed made two objects per tick.
-    matchHudFeed.tick(report, controls.view().playerList);
+    // The aid's upload and the match HUD's feed (`scenes/match/hud.ts`).
+    hud.onTick(report);
 
     // eslint-disable-next-line @typescript-eslint/prefer-for-of -- a `for of` makes an iterator per call on the frame path (T-330)
     for (let index = 0; index < report.events.length; index += 1) {
@@ -919,8 +782,7 @@ export const createMatchEngine = async (
     worldEmitters?.reset();
     decals.reset();
     footprints.reset();
-    labels.dispose();
-    plates.dispose();
+    hud.clear();
   };
 
   /** Frees the previous session and every entity object. */
@@ -946,12 +808,6 @@ export const createMatchEngine = async (
     },
     () => {
       effects?.dispose();
-    },
-    () => {
-      aid?.dispose();
-    },
-    () => {
-      hudFeeds.dispose();
     },
     () => {
       sound.dispose();
@@ -996,7 +852,7 @@ export const createMatchEngine = async (
     }
 
     matchRig.fit();
-    labels.setPixelRatio(viewport.dpr);
+    hud.setPixelRatio(viewport.dpr);
   };
 
   /** The camera and drawing width the scene objects' sun flare is sized from (`dglGetPixelScale`, T-110). */
@@ -1046,8 +902,7 @@ export const createMatchEngine = async (
   const draw = (snapshot: RenderSnapshot, present = true) => {
     place(snapshot);
     effects?.render();
-    // `$pref::TrajectoryMode` 1 hides the aid (`script:base/client/default.bind.cs:353-356`).
-    aid?.update(aidVisible(controls.view().trajectoryMode));
+    hud.updateAid();
     matchRig.frame(snapshot);
     matchWorld.update(
       snapshot,
@@ -1072,20 +927,15 @@ export const createMatchEngine = async (
       );
     }
     matchWorld.syncFilter();
-    labels.update(camera, viewport.deviceHeight);
-    plates.update(camera, viewport.deviceWidth, viewport.deviceHeight);
+    hud.update();
     matchWorld.finish();
 
     if (!present) {
       return;
     }
 
-    // The GUI goes over the encoded frame, as the original draws its GUI after the 3D view (T-115): each overlay renders
-    // its own target first, and the pipeline's output stage composites them (T-374).
-    renderer.getDrawingBufferSize(overlaySize);
-    plates.render(renderer, plateLayer, overlaySize.x, overlaySize.y);
-    drawWindArrow(snapshot);
-    drawRadar(snapshot);
+    // The GUI goes over the encoded frame, as the original draws its GUI after the 3D view (T-115).
+    hud.render(snapshot);
     pipeline.render();
   };
 
@@ -1266,8 +1116,6 @@ export const createMatchEngine = async (
   let stopResize: () => void = () => undefined;
   /** Removes the key and pointer listeners. */
   let detachControls: () => void = () => undefined;
-  /** Stops routing the chat's gesture commands. */
-  let detachGestures: () => void = () => undefined;
 
   if (room.kind !== 'local' && transportPlan !== undefined) {
     if (room.kind === 'host') {
@@ -1279,7 +1127,7 @@ export const createMatchEngine = async (
       createNetLink({
         ...handlers,
         lagMs,
-        onReliable: hudFeeds.receive,
+        onReliable: hud.receive,
         transport: transportPlan.connect({
           io: gateIoOf(page),
           roomId: room.roomId,
@@ -1293,26 +1141,21 @@ export const createMatchEngine = async (
   const dispose = () => {
     matchRig.dispose();
     matchNet.dispose();
-    hudFeeds.dispose();
     simLoop.dispose();
     detachControls();
-    detachGestures();
     stopResize();
     detach();
     stopMatch();
 
     driver.dispose();
 
-    guiFont.dispose();
-    windArrow?.dispose();
-    radar?.dispose();
+    hud.dispose();
     sound.dispose();
     inspector?.dispose();
     for (const strikes of lightnings) strikes.dispose();
     effects?.dispose();
     worldEmitters?.dispose();
     decals.dispose();
-    aid?.dispose();
 
     // The world last, as it was created first: the stack, the shadow targets and atlas, the terrain and the statics, the
     // loaded shape templates, the replicas, the drops and the scene objects (T-220).
@@ -1395,24 +1238,7 @@ export const createMatchEngine = async (
             scene.add(warmWeapon.root);
           }
 
-          renderer.getDrawingBufferSize(overlaySize);
-          plates.render(renderer, plateLayer, overlaySize.x, overlaySize.y);
-          plates.warm(renderer, plateLayer, overlaySize.x, overlaySize.y);
-          windArrow?.render(
-            renderer,
-            windLayer,
-            camera.matrixWorld.elements,
-            [0, 1, 0],
-            viewport
-          );
-          radar?.render(
-            renderer,
-            radarLayer,
-            camera.matrixWorld.elements,
-            [],
-            null,
-            viewport
-          );
+          hud.warm();
           pipeline.render();
           warmWeapon?.root.removeFromParent();
           warmBall.removeFromParent();
@@ -1454,8 +1280,7 @@ export const createMatchEngine = async (
       },
       /** Shows or hides the debug labels and the nameplates together (the HUD's label toggle). */
       setLabelsVisible: (visible) => {
-        labels.setVisible(visible);
-        plates.setVisible(visible);
+        hud.setLabelsVisible(visible);
       },
       /** Freezes or resumes the simulation clock. */
       setPaused: (next) => {
@@ -1465,11 +1290,11 @@ export const createMatchEngine = async (
     // The engine's viewport sizes the renderer and tells the rig first; the match takes the size and the labels' ratio.
     stopResize = context.viewport.subscribe(() => {
       viewport = context.viewport.current();
-      labels.setPixelRatio(viewport.dpr);
+      hud.setPixelRatio(viewport.dpr);
     });
     detachControls = controls.attach(window, canvas);
     // `/1`..`/10` in the chat plays gesture N through the sim's `playGr` command (T-181).
-    detachGestures = chat.onGesture(controls.gesture);
+    hud.activate();
     // The match's render-scale cap (the engine's viewport holds it while this scene is active), and the size the
     // viewport may have changed to between the warm-up and now.
     disposer.add(context.viewport.setRenderScaleCap(presentation.maxRenderDpr));
@@ -1495,12 +1320,7 @@ export const createMatchEngine = async (
    */
   const readFrame = () => {
     // The nameplates at the read-back's size, then the frame with only their layer (`CAPTURE_LAYERS`).
-    plates.render(
-      renderer,
-      plateLayer,
-      viewport.deviceWidth,
-      viewport.deviceHeight
-    );
+    hud.renderPlates(viewport.deviceWidth, viewport.deviceHeight);
 
     return stack.readFrame(
       viewport.deviceWidth,
@@ -2109,18 +1929,21 @@ export const createMatchEngine = async (
         strikes?.strikeAt(x, y, clock.seconds);
       },
       /** The trajectory aid as drawn now (T-156): the dots shown, whether the mesh is visible; `null` without it. */
-      trajectoryAid: () =>
-        aid === undefined
+      trajectoryAid: () => {
+        const aid = hud.aid();
+
+        return aid === undefined
           ? null
           : {
               dots: aid.count(),
               positions: aid.positions(),
               spot: aid.spotState(),
               visible: aid.mesh.visible
-            },
+            };
+      },
       /** The wind arrow's last pose (T-157): the wind in the camera frame, and the arrow's columns; `null` without the shape. */
       windArrowPose: () => {
-        const last = windArrow?.last();
+        const last = hud.windArrow?.last();
 
         return last === undefined
           ? null

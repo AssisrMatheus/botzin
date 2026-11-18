@@ -4,9 +4,9 @@
 // original fonts (INV-ORIGINALS-002): production keeps the text for readers and draws no glyphs.
 import { memo, useEffect, useState } from 'react';
 
-import { glyphLayout, glyphOf } from '../../renderer/gui-font.ts';
 import { lineOrigin, type Print, printRect } from './center-print.ts';
 import { type FnfFont, fnfSheetName, parseFnf } from './fnf-font.ts';
+import { glyphLayout, glyphOf } from './gui-font-metrics.ts';
 
 /** The font file's stem (`customProfiles.cs:83`, `fontType = "Impact Bold Italic_80.fnf"`). */
 const FONT = 'Impact_Bold_Italic_80';

@@ -13,7 +13,7 @@
 //   2 materials       e2e/materials.ts (every audit and `pipeline()` check, T-084 and T-091)
 //   3 pose numbers    work/t-028 `compare-numbers.py final` and `compare-poses.py fire` on fresh port captures
 //   4 shape shading   T-107 mean RGB over the bot and cannon silhouettes at the two poses, within +-10%
-//   5 nameplate       src/renderer/nameplate.test.ts
+//   5 nameplate       src/scenes/match/hud/nameplate.test.ts
 //   6 sky, water, fog src/render-kit/world/world-environment.test.ts and world-fog.test.ts
 //   7 terrain         T-103 four near points against work/t-102 run-4 detail-on capture, +-10% per channel
 //   8 scene objects   src/scenes/match/world/scene-objects.test.ts
@@ -905,7 +905,7 @@ const main = async () => {
         return poses().then(shapeRow);
       }
       case 5: {
-        return unitRow(['src/renderer/nameplate.test.ts']);
+        return unitRow(['src/scenes/match/hud/nameplate.test.ts']);
       }
       case 6: {
         return unitRow([

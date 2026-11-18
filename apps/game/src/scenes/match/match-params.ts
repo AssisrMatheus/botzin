@@ -35,11 +35,11 @@ import {
   lightningLevers,
   lightningParams
 } from '../../renderer/lightning-params.ts';
-import { radarLevers, radarParams } from '../../renderer/radar-params.ts';
+import { radarLevers, radarParams } from './hud/radar-params.ts';
 import {
   trajectoryAidLevers,
   trajectoryAidParams
-} from '../../renderer/trajectory-aid-params.ts';
+} from './hud/trajectory-aid-params.ts';
 import { sunFlareLevers, sunFlareParams } from './world/sun-flare-params.ts';
 
 /** The groups the match binds, in binding order: what `bindMatchLevers` registers, by name. */

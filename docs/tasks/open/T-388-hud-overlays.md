@@ -1,9 +1,9 @@
 # T-388: HUD and overlays
 
 - **Goal:** G1
-- **Agent:** main loop (the orchestrator session itself; [Main loop first](../../architecture/agent-loop.md#main-loop-first)); validator: re-architect
+- **Agent:** re-analyst (Sonnet, scope-only worktree; owner method 2026-11-18; restarted once after an owner interrupt); validator: re-architect
 - **Oracle:** moved tests PASS; `--only dev:match` (HUD checks), `--mode difficulty` (aid); Classic `--rows` of the HUD rows; allocation oracle.
-- **Attempts:** 0/3
+- **Attempts:** 1/3
 - **Depends on:** T-382.
 - **Parent:** T-370
 
@@ -38,3 +38,35 @@ gone (owner Q13).
 ## Questions
 
 ## Attempt log
+
+### Attempt 1 (re-analyst, Claude Sonnet, 2026-11-18, worktree work/wt/t388; replaces an interrupted worker)
+
+- Cut the labels, GUI font, wind arrow, radar, nameplates and their field, trajectory aid, `createHudWiring`, the match HUD
+  feed, the chat gestures, the aid upload in `onTick` and the overlay calls in `draw`/`warm`/`readFrame` out of
+  `renderer/match-engine.ts` into `scenes/match/hud.ts` (`createHud`, `HudParts` for tests). Body regions touched only where
+  those lived; the viewport stays the body's variable, read through a `viewport()` getter (no subscription line moved);
+  `controls` stays where it was and reaches the HUD in `wire`. One disposer, last created first (gestures, wiring, aid,
+  plates, radar, wind arrow, font, labels); the failed-boot path now frees the HUD's parts too (the plates and labels were not freed there before).
+- Placed `renderer/{gui-font,nameplate,nameplate-rules,radar,radar-params,wind-arrow*,trajectory-aid*,world-labels}` and tests in
+  `scenes/match/hud/`. The pure half of `gui-font.ts` is `shell/hud/gui-font-metrics.ts` (the shell imports it; shell cannot import
+  scenes/), its three metric tests in `gui-font-metrics.test.ts`. `map-environment.test.ts`'s visible-distance case is
+  `hud/nameplate-rules.test.ts`. Importers, lever `source` strings, `classic.ts` row 5's test path and
+  `allocation-profile.test.ts` URLs follow. Chat store: passed in as `HudChat` (Q11); `hud.test.ts` greps the source for no store import.
+- Rule 2 (reworded by the coordinator): the aid uploads once per tick, as in the body.
+- Failed boot freeing the plates and labels is accepted and pinned (`hud.test.ts`, never-wired dispose).
+- Tests: `hud.test.ts` (27). Hand-mutated 28 lines of `hud.ts` (each dispose registration, render/update/warm order, wind hide and gate, wind velocity,
+  radar control id, aid hide mode, upload, ceiling override, scene add, aid dispose, tick guard, activate guard, gesture release,
+  receive, occlusion field, visible-distance range, pixel ratio); all killed except one equivalent (`visibleDistance` to the literal the test uses).
+- Checks (real GPU nvidia/ampere, run records in work/t388/runs/): unit+tsc+eslint PASS (804 tests); `--only dev:match` PASS; `--mode difficulty` PASS;
+  `--mode restart` see report; Classic `--rows 1,5` 2/2 PASS; `--mode allocation` FAIL as its baseline: no new site in a created or moved file (every HUD site
+  existed in `work/t382/runs`, paths mapped); new sites elsewhere are 0.9-6 B/frame noise except `driver.ts place` 142 B (not this task's file).
+
+- **`driver.ts place` allocation site (142 B/frame, 516 B context, ~1 per frame), UNRESOLVED.** Clean `18d2eb1` (run `t388base-allocation`, tree removed afterwards) has no `place` site (`frameCamera` 85.2) and
+  nor has `work/t382/runs` (`frameCamera` 87.1); my tree shows `place` plus `frameCamera` (final run: 143.7 and 79.2). `hud-wiring.ts onTick` 0.9-1.8 B/frame
+  (`events.filter`, one-off at frame 338) is on the clean tree too (0.9, not mine). Stub experiments, `place` B/frame: none 142.2/151.5/143.7; A no `plates.set` 146.3; B also no plate
+  fill 138.5; C `holderOf` at the camera target stubbed 140.5; D also `holderOf` at the wall eye 145.4; E return before the entity loop 14.7; F no `entities.forEach(dropIfGone)` 288.3; G no
+  `hud.updateAid/update/render` 140.3 (`frameCamera` 75.7 present). Ruled out: the plate sink and fill, `holderOf`, the HUD's draw calls. The allocation is in the entity loop (E) and the diff of `driver.ts` against
+  the clean tree is two import paths; cause not found. HYPOTHESIS: a context allocation V8 attributes to `place` after inlining changed by the body's size/shape; it is not an expression of the HUD.
+
+- **Merged (orchestrator):** over T-383, T-385 and the T-381 fix (`0a4a8bf`): three overlaps in `match-engine.ts` (the viewport fit, the frame's `hud.updateAid()` before `matchRig.frame`, `hud.activate()` beside the render-scale cap) and the driver's import paths. The `driver.ts place` allocation site is checked on the merged tree by the orchestrator.
+- **The `place` site, on the merged tree (orchestrator, key `0a4a8bf` plus this merge, `work/t-360/alloc/wave3-merged-allocation.out`):** `driver.ts place` shows at 162.9 B/frame and the camera's `frameCamera`/`camera-rig.ts frame` site (82 to 87 B/frame in every earlier run) is gone. Every sample is the profiler's 516 B sampling unit, not an object of that size. The body's real-clock sites sum to the same total before and after the whole of Phase C so far: B2 had `frameCamera` 82.6 + `weaponModelFor` 46.8 + `draw` 24.1 + `stepEntity` 23.2 + `frame` 10.3 + `sceneView` 10.3 = 197 B/frame; the merged tree has `place` 162.9 + `stepEntity` 29.3 + `frame` 7.8 = 200 B/frame. So the same roughly 200 B/frame of small allocations is attributed to whichever port function the samples land in, and it moves between siblings when the code around them changes; T-388 did not add it, and the site keys that "went" in T-382 and T-385 moved rather than vanished. `HYPOTHESIS`: double temporaries boxed below the optimising tier in the frame's entity and camera arithmetic. For the owner at B3 and for T-400.

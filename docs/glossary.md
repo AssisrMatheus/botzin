@@ -154,6 +154,7 @@ Most of these terms come from `news.txt` (in Portuguese). Meanings are `HYPOTHES
 | WorldQuery                    | The Rust seam for collision and ground queries against static map geometry; rollback never saves what is behind it (ADR 0011).                                                                                                                                                                            |
 | Warm-up draw                  | A frame drawn before the loop with every normally hidden object (effects pools, weapon, plate text, flare, trail, a static of each shape at every detail level) revealed and uncullable, so their pipelines and node builds exist before play (`warm` on each module, T-158)                              |
 | `useGameStateWhere`           | The bus selector that keeps the previous value while an equality function says the new one shows the same thing, so a per-tick value does not render the HUD per tick (T-158)                                                                                                                             |
+| HUD module                    | `scenes/match/hud.ts` (`createHud`): the match's labels, GUI font, nameplates, wind arrow, radar, trajectory aid, HUD wiring and chat gestures behind one disposer (T-388, `specs/game/scenes/match.md#the-hud`).                                                                                         |
 
 ## Simulation terms
 

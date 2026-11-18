@@ -135,5 +135,5 @@ Not modelled: water drag and buoyancy a step box adds when it overlaps a water o
 sets the water coverage that the stock `ShapeBase::updateContainer` computes). `world_1`'s shots end at the water surface, which the cast hits.
 
 Toggle: `T` cycles `$pref::TrajectoryMode` (row 4): mode 1 hides the aid (`TrajectoryHud.visible = 0`, `default.bind.cs:353-356`); the port reads `controls.view().trajectoryMode`.
-Port: the path is the sim's (`botzin_sim_trajectory`, `HudView.maxTrajectory` for the ceiling); `apps/game/src/renderer/trajectory-aid.ts` draws it as one instanced draw call whose vertex shader orients and places
+Port: the path is the sim's (`botzin_sim_trajectory`, `HudView.maxTrajectory` for the ceiling); `apps/game/src/scenes/match/hud/trajectory-aid.ts` draws it as one instanced draw call whose vertex shader orients and places
 each dot; levers `trajectoryAid.*` (`trajectory-aid-params.ts`). Test: `match/trajectory-flight.test.ts` (every sample is a position of the shell the sim then flies, distance 0).

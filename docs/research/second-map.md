@@ -39,7 +39,7 @@ Renderer and app (`apps/game/src`):
 - `render-kit/world/world-foliage.ts` (`WORLD_1_FOLIAGE`, used `foliage.ts:34,91-121`, `foliage-placement.ts:9`).
 - `scenes/match/world/world-effects.ts:8` `WORLD_1_SUN_FLARE`, `scenes/match/world/world-scene-objects.ts:7,53` (`WORLD_1_MOVIE`,
   `WORLD_1_STATIC_SHAPES`), `match-scene-objects.ts:50-51,173-331`.
-- `renderer/nameplate-rules.ts:25` `WORLD_1_VISIBLE_DISTANCE = 500` (same value in iceland, `I:29`; still map data).
+- `scenes/match/hud/nameplate-rules.ts:26` `WORLD_1_VISIBLE_DISTANCE = 500` (same value in iceland, `I:29`; still map data).
 - `scenes/match/sim/match-setup.ts:40` takes `mapId` (good); `scenes/match/sim/shape-blob.ts:7`, `renderer/match-statics.ts:99,320` take `mapId`.
 - No `?map=` exists; `shell/Game.tsx:58` already parses `bots` and `difficulty` params (add `map` there).
 

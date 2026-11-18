@@ -609,7 +609,7 @@ original: [`research/sky-water.md`](../../research/sky-water.md)). Both are `Mes
 - `apps/game/src/shell/` the shell: store, bus, React HUD, viewport
 - `apps/game/src/pages/_page-params.ts` the one read of the page URL into params
 - `apps/game/src/pages/_page.ts` the page's capabilities: reload, share a room, write the scene, page hide
-- `apps/game/src/renderer/world-labels.ts` world-anchored labels
+- `apps/game/src/scenes/match/hud/world-labels.ts` world-anchored labels (moved by T-388)
 - `apps/game/src/scenes/match/sim/sim-wasm.ts` the sim's inputs: the derived documents (T-372)
 - `apps/game/src/scenes/match/sim/sim-files.ts` the match's sim-input loading and terrain shape from the derived heights
   (T-372), until the match becomes a scene (T-370)

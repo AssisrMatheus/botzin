@@ -58,7 +58,7 @@ xIncrement]`). Output goes under `work/converted/client/ui/cache` and is never c
 
 ## In the port
 
-`apps/game/src/renderer/gui-font.ts` loads the converted pair through the dev server (`/__dev/gui-font/Arial_14.*`),
+`apps/game/src/scenes/match/hud/gui-font.ts` loads the converted pair through the dev server (`/__dev/gui-font/Arial_14.*`),
 lays text out with the remap and `xIncrement`, and makes one nearest-filtered atlas with grey as alpha. The match
 engine owns and disposes it. `nameplate.ts` draws each plate's text in one draw: the black copy first, then the colour copy shifted one pixel up
 and left, as the original's two passes do (`bin:0x4e5660`). The glyphs go into a display-space overlay that is blended

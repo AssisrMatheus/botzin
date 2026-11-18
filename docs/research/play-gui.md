@@ -20,7 +20,7 @@
 | Charge           | `GuiChargeProgressCtrl(Charge)` `:187`, profile bitmap `powerbar.png` (`customProfiles.cs:118-122`)                                                       | 116,560 320x28                                               | `powerbar.png` (320x28, yellow to red stripes)                                                                                                                                                                                                                            | `hud.power` 0..1 (`packages/sim/src/image.rs:209`), image clipped to `width x power` (`HYPOTHESIS`: clip, not stretch)                                                                                                                |
 | Weapon, ammo     | `PlayGui::updateInv` (`playGui.cs:57-96`) builds one `PlayGuiItem` (`script:base/client/ui/dynamicObjectsGui.gui:583`, 34x41) per tray in `InvDlg` `:350` | 455,552 340x41; item i at x = 1 + i * 34                     | `base/client/ui/weapons/<strlwr className>_d.png` for the mounted tray (`setValue(1)`, `playGui.cs:82`), `_n.png` for the others (34x41); slot number `i + 1` (`0` from the tenth, `playGui.cs:68-71`) `04B_03` 8 white at (4,-3), ammo `04B_03` 8 black right at (13,-3) | `hud.tray` (T-213, snapshot v6): `{mounted, item, ammo}` per tray in slot order, built by `packages/sim/src/tray.rs` from `Player::getInvString` (`player.cs:1460-1495`); `mountedWeapon` still feeds `MountedName` and the crosshair |
 | Wind             | `GuiWindHud` `:312` (3D `windarrow.dts`), `WindSpeed` `:391`, `WindSpeedUnit` `:404`; `clientCmdSetWind` (`game.cs:49-55`)                                | arrow 707,389 81x81; speed 721,470 53x28; unit 723,492 50x28 | Pixel Ex New 19 and 10, `200 255 0`, centred (`customProfiles.cs:218-233`)                                                                                                                                                                                                | `hud.windSpeed`: `mCeil(ST x 3.6 x 2)` with unit `KM/H` (`$SpeedUnit[0]`, `game.cs:44-45`, default pref assumed). The arrow is the converted `windarrow.dts` drawn in a small 3D view ([The wind arrow](#the-wind-arrow-t-157))       |
-| Radar            | `GuiRadarCtrl` `:416`, `radar_base.png`, `compass.png`                                                                                                    | 661,52 128x128                                               | drawn since T-160 (`renderer/radar.ts`)                                                                                                                                                                                                                                   | not in the MVP list                                                                                                                                                                                                                   |
+| Radar            | `GuiRadarCtrl` `:416`, `radar_base.png`, `compass.png`                                                                                                    | 661,52 128x128                                               | drawn since T-160 (`scenes/match/hud/radar.ts`)                                                                                                                                                                                                                           | not in the MVP list                                                                                                                                                                                                                   |
 
 ## The wind arrow (T-157)
 
@@ -49,10 +49,10 @@ The DTS: 1 node, 2 objects (`Arrow`, `Circle`), 1 material `windarrow.png` (8x8,
 
 ### Port (T-157)
 
-- `apps/game/src/renderer/wind-arrow-pose.ts`: the formulas above, pure and allocation-free; `wind-arrow-pose.test.ts` checks
+- `apps/game/src/scenes/match/hud/wind-arrow-pose.ts`: the formulas above, pure and allocation-free; `wind-arrow-pose.test.ts` checks
   them for several camera and wind headings, a tilted camera, the short-wind memory, the zero-vector edge and the
   three.js-to-Torque camera axes.
-- `apps/game/src/renderer/wind-arrow.ts`: loads `/__dev/windarrow.glb` (`dts-to-gltf convert
+- `apps/game/src/scenes/match/hud/wind-arrow.ts`: loads `/__dev/windarrow.glb` (`dts-to-gltf convert
 work/assets/data/shapes/markers/windarrow.dts`, byte-identical to the file already in `work/converted`; dev only,
   INV-ORIGINALS-002), draws it with the original's `2 * texel * (ambient + colour * max(0, N . -L))` (the `RGB_SCALE 2`
   is `HYPOTHESIS` for this shape) into an 81x81-rectangle MSAA target, and composites the target over the frame at the
@@ -92,9 +92,9 @@ fixed-function GL in the control's pixels.
 
 Port: `shell/hud/radar-rule.ts` (the rules above, pure, float32 stores kept; `radar-rule.test.ts`, 15 tests: axis cases,
 quadrants, heading, several bots and headings against the closed form, range cutoffs, the exact-zero quirk, the rectangle),
-`renderer/radar.ts` (GPU: the two bitmaps decoded without conversion, an instanced point pool, a 4x MSAA target the size of the
+`scenes/match/hud/radar.ts` (GPU: the two bitmaps decoded without conversion, an instanced point pool, a 4x MSAA target the size of the
 control, composited after the nameplates and the wind arrow; the target needs its depth buffer and samples, without them the
-composite wiped the frame), `renderer/radar-params.ts` (lever group `radar`: `range`, `radiusScale`, `compassAlpha`,
+composite wiped the frame), `scenes/match/hud/radar-params.ts` (lever group `radar`: `range`, `radiusScale`, `compassAlpha`,
 `botPointSize`, `targetPointSize`, `show`; bound in `debug/levers.ts`). The control object skipped is the snapshot's
 `camera.follow` bot; dead bots stay drawn until destroyed and parked bots are skipped (`HYPOTHESIS`, as the port draws them).
 The blend is straight alpha (`HYPOTHESIS`: the GUI's state). The `hud-radar` element marks the rectangle for tests.
@@ -474,9 +474,9 @@ task's paths: see the task's Questions).
 
 `GuiShapeNameHud::onRender` draws in the pixels of the 800x600 render (`nameplate-hud.md` "The rules", `damageRect "32 4"`, `playGui.gui:44`),
 and the window scales the whole frame by `box / 800` (T-175, point 3 above), so a plate is the authored plate times the box scale (the
-bar is 41 x 5 on `work/t-028/run/stop-6.png`, 1024x768). Port: `renderer/nameplate-rules.ts` `plateScale(w, h) = classicBox(w, h).scale` (device
+bar is 41 x 5 on `work/t-028/run/stop-6.png`, 1024x768). Port: `scenes/match/hud/nameplate-rules.ts` `plateScale(w, h) = classicBox(w, h).scale` (device
 pixels, so DPR is already in it) and `plateAnchorScaled` (the projected point cut to the 800x600 grid of the box, `(S32)` at `bin:0x4e5d1e`, then
-scaled; `floor` outside the box because the 3D fills the window, ADR 0023 Decision 2); `renderer/nameplate.ts` draws the bar texture and the glyph
+scaled; `floor` outside the box because the 3D fills the window, ADR 0023 Decision 2); `scenes/match/hud/nameplate.ts` draws the bar texture and the glyph
 quads at `texels x scale` and filters bilinear when the scale is not 1 (nearest at 1, as ADR 0023 Decision 3). Tests: `nameplate.test.ts` "T-176 scale"
 and "T-176 anchor". Frames: `work/t-176/port-800-turn.png`, `port-1366-turn.png` (original: `work/t-175/a800-turn.png`, `a1366-turn-stretched.png`; scenes differ
 in camera, the plate sits under the print text in both), crop `work/t-176/nameplate-800-vs-1366.png`.

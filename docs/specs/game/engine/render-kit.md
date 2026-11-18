@@ -138,11 +138,11 @@ out, the kit still reaches into `renderer/` in these places, and nowhere else:
 | Kit file                                                                | Imports from `renderer/`              | Until                                  |
 | ----------------------------------------------------------------------- | ------------------------------------- | -------------------------------------- |
 | `world/environment.ts`, `world/static-view.ts`, `world/foliage-wasm.ts` | `dev-assets.ts` (the `/__dev/` fetch) | the dev assets index places it (T-392) |
-| tests only                                                              | `nameplate-rules.ts`                  | T-388                                  |
+| tests only                                                              | `bot-animator.ts`                     | T-383                                  |
 
 (The water modules and `foliage-wasm.ts` no longer come from `renderer/`; `mission-area-wall.test.ts`'s scene-object
 case moved to `scenes/match/world/mission-wall-eye.test.ts`, and `map-environment.test.ts`'s flare pairing to
-`scenes/match/world/world-effects.test.ts`, so no kit test imports `scenes/` or `match-scene-objects.ts`/`world-effects.ts`.)
+`scenes/match/world/world-effects.test.ts`, so no kit test imports `scenes/` or `match-scene-objects.ts`/`world-effects.ts`. `map-environment.test.ts`'s `WORLD_1_VISIBLE_DISTANCE` assertion moved to `scenes/match/hud/nameplate-rules.test.ts` (T-388), so no kit test imports `nameplate-rules.ts`.)
 
 ## Rules
 

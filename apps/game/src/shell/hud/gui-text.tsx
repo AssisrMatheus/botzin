@@ -1,16 +1,16 @@
 // Text drawn from the original's bitmap fonts (`.gft`, converted by `tooling/gft-convert`), in the DOM: one masked
-// span per glyph, placed as `dglDrawText` does it (T-115, `renderer/gui-font.ts`). Dev only: the sheets come from
+// span per glyph, placed as `dglDrawText` does it (T-115, `shell/hud/gui-font-metrics.ts`). Dev only: the sheets come from
 // the dev server (INV-ORIGINALS-002), so a production build shows nothing visual and keeps the text for readers.
 import { memo, useEffect, useState } from 'react';
 
-import type { GuiFontMetrics } from '../../renderer/gui-font.ts';
+import type { GuiFontMetrics } from './gui-font-metrics.ts';
 
+import { justifiedOrigin, type Justify } from './classic-layout.ts';
 import {
   glyphLayout,
   glyphOf,
   parseGuiFontMetrics
-} from '../../renderer/gui-font.ts';
-import { justifiedOrigin, type Justify } from './classic-layout.ts';
+} from './gui-font-metrics.ts';
 
 /** A converted font: its metrics and the sheet files' names. */
 type LoadedFont = {

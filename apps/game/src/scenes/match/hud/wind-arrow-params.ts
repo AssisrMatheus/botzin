@@ -50,7 +50,7 @@ export const windArrowLevers = defineLevers(
   },
   {
     scope: 'presentation',
-    source: 'apps/game/src/renderer/wind-arrow-params.ts'
+    source: 'apps/game/src/scenes/match/hud/wind-arrow-params.ts'
   }
 );
 

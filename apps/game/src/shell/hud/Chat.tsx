@@ -3,7 +3,6 @@
 // `chat-rules.ts`, `docs/research/play-gui.md` "Chat".
 import { useEffect, useRef, useState } from 'react';
 
-import { glyphLayout } from '../../renderer/gui-font.ts';
 import {
   CHAT_COLOURS,
   CHAT_MAX_LENGTH,
@@ -13,6 +12,7 @@ import {
   rowTops,
   wrapLine
 } from './chat-rules.ts';
+import { glyphLayout } from './gui-font-metrics.ts';
 import { GuiText, useGuiFont } from './gui-text.tsx';
 
 /** The log's profile font (`ChatHudMessageProfile`: Arial 16, `customProfiles.cs:41-43`) and the line's (`ChatHudTextProfile`: the default, Arial 14). */
