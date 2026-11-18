@@ -1,5 +1,5 @@
 // Composes the pose of one shape from its animation threads the way Torque's `TSShapeInstance::animateNodes` does (T-155).
-// Pure arithmetic over typed arrays, no three.js: `rig-data.ts` extracts the data from a loaded shape and `bot-animator.ts`
+// Pure arithmetic over typed arrays, no three.js: `rig-data.ts` extracts the data from a loaded shape and `bot-pose.ts`
 // writes the result onto the bones. The rules (stock reference, `docs/research/bot-animation.md` "Thread composition"):
 //
 // - The non-blend threads set each node they animate (a node of no thread keeps its default); the blend threads come

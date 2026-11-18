@@ -13,13 +13,13 @@ import {
 import type {
   BotInstance,
   WeaponModel
-} from '../render-kit/shapes/shape-template.ts';
+} from '../../render-kit/shapes/shape-template.ts';
 
-import { extractRig } from '../render-kit/animation/rig-data.ts';
-import { MOUNT_NODE } from '../render-kit/shapes/shape-template.ts';
-import { createShapeView } from '../render-kit/shapes/shape-view.ts';
-import { createBotAnimator } from './bot-animator.ts';
-import { armPosition } from './image-animation.ts';
+import { extractRig } from '../../render-kit/animation/rig-data.ts';
+import { MOUNT_NODE } from '../../render-kit/shapes/shape-template.ts';
+import { createShapeView } from '../../render-kit/shapes/shape-view.ts';
+import { createBotAnimator } from './animation-driver.ts';
+import { armPosition } from './data/image-animation-table.ts';
 
 /** Makes a constant blend or an animated root for one synthetic bone. */
 const clip = (
@@ -314,5 +314,54 @@ describe('the dev pose', () => {
     animator.sync(entity, 0, weapon);
     expect(weaponNode.position.z).toBeCloseTo(6);
     expect(animator.active().imagePosition).toBeCloseTo(0.75);
+  });
+});
+
+// Which image sequence plays is the driver's choice from the snapshot alone (T-383 rules 1 to 3).
+describe('the image sequence choice', () => {
+  // spec: docs/specs/game/engine/animation.md#drivers-decide-what-plays
+  test('a state that holds does not restart its sequence', () => {
+    const { animator, weapon } = fixture();
+
+    animator.sync(entity, 0, weapon);
+    animator.update(0.5);
+    animator.sync(entity, 0, weapon);
+    animator.sync(entity, 0, weapon);
+    expect(animator.active().imagePosition).toBeCloseTo(0.5);
+  });
+
+  // spec: docs/specs/game/engine/animation.md#drivers-decide-what-plays
+  test('a change of image state starts its sequence on the tick it changes', () => {
+    const { animator, weapon } = fixture();
+
+    animator.sync(entity, 0, weapon);
+    animator.update(0.5);
+    animator.sync({ ...entity, imageState: 'fire' }, 0, weapon);
+    expect(animator.active().imageSequence).toBe('Fire');
+    expect(animator.active().imagePosition).toBeCloseTo(0);
+  });
+
+  // spec: docs/specs/game/engine/animation.md#drivers-decide-what-plays
+  test('a weapon the table does not know plays no image sequence', () => {
+    const { animator, weapon } = fixture();
+
+    animator.sync({ ...entity, mountedWeapon: 'NoSuchWeapon' }, 0, weapon);
+    expect(animator.active().imageSequence).toBeNull();
+    expect(animator.active().imageClip).toBeNull();
+  });
+
+  // spec: docs/specs/game/engine/animation.md#drivers-decide-what-plays
+  test('equal snapshots give equal choices', () => {
+    const a = fixture();
+    const b = fixture();
+    const steps = [entity, { ...entity, imageState: 'fire' as const }, entity];
+
+    for (const step of steps) {
+      a.animator.sync(step, 0.3, a.weapon, 0.5);
+      b.animator.sync(step, 0.3, b.weapon, 0.5);
+      a.animator.update(0.1);
+      b.animator.update(0.1);
+      expect(a.animator.active()).toEqual(b.animator.active());
+    }
   });
 });

@@ -243,7 +243,7 @@ export const loadWeaponModel = async (
   const shape = await loadShape(url, ktx, lighting);
 
   /**
-   * Makes one mounted weapon: the model its state sequences play on (through the clip player, `bot-animator.ts`).
+   * Makes one mounted weapon: the model its state sequences play on (through the clip player, `scenes/match/animation-driver.ts`).
    *
    * The weapon's own root nodes carry the converter's axis map (`animation.ts:145`, `gltf.ts` root nodes), and the bot's
    * `Mount0` node already has it in its world transform, so mounted as it is the weapon is turned twice (T-028: the

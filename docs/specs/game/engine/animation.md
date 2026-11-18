@@ -1,7 +1,7 @@
 # Animation and skeletons
 
-> **Status:** Partly built (the pose state, mechanics and clip player in `render-kit/animation/`, T-369; the match
-> driver that chooses the sequences, T-370). Page 9 of the [engine series](index.md). Depends on [`render-kit.md`](render-kit.md) and
+> **Status:** Partly built (the pose state, mechanics and clip player in `render-kit/animation/`, T-369; the match's
+> animation driver, T-383). Page 9 of the [engine series](index.md). Depends on [`render-kit.md`](render-kit.md) and
 > [`asset-loading.md`](asset-loading.md). Torque thread rules as ported today: [`../shell.md`](../shell.md#animation).
 > Frame-rate motion: INV-PLATFORM-007.
 
@@ -54,6 +54,10 @@ Plain functions over the pose state, no closures per instance (`render-kit/anima
 - `samplePose(pose)`: samples the action thread (linear vector lerp, normalised quaternion lerp, as
   `TSTransform::interpolate`), lerps its transition, then post-multiplies each blend thread's per-node delta, into the
   pose's `rotation` and `translation`.
+- `render-kit/animation/bot-pose.ts` (T-383): `poseBones(pose, bones, adopt)` samples the pose and writes every bone's
+  local matrix (`poseBoneMatrix`: the arithmetic of `Matrix4.compose`, through the matrix's elements), taking each bone's
+  transform over once (`adoptBone`); `holdBody(pose, cells)` holds the action thread at the position the caller wrote into
+  `cells[BODY_POSITION]` with its transition ended (the dev pose's pin). None of it chooses a sequence.
 
 There is no `advanceThreads`: the action thread's position comes from the simulation each frame (frame-rate motion,
 below), or from real time where the sim does not drive it, which the driver computes (`body-animation.ts`
@@ -75,15 +79,15 @@ cyclic sequence and clamped otherwise, as `render-kit/animation/body-animation.t
 
 ## Drivers decide what plays
 
-| Scene         | Chooses sequences from                                                                                                                                                       |
-| ------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Match         | The sim frame: the mounted weapon's item type picks the root and arm sequences, the image state picks the weapon thread (`renderer/image-animation.ts`, the mapping as data) |
-| Customisation | Its reducer state: idle, a weapon's pose, a preview of a fire sequence on demand                                                                                             |
-| Menu          | A fixed idle loop                                                                                                                                                            |
+| Scene         | Chooses sequences from                                                                                                                                                                      |
+| ------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Match         | The sim frame: the mounted weapon's item type picks the root and arm sequences, the image state picks the weapon thread (`scenes/match/data/image-animation-table.ts`, the mapping as data) |
+| Customisation | Its reducer state: idle, a weapon's pose, a preview of a fire sequence on demand                                                                                                            |
+| Menu          | A fixed idle loop                                                                                                                                                                           |
 
-`renderer/bot-animator.ts` still makes the match's choice: it reads the snapshot entity, picks the sequences and drives
-the kit's pose state and clip player (no `AnimationMixer`). The choice moves into the match driver (T-370); the
-mechanics are already in the kit.
+The match's choice lives in `scenes/match/animation-driver.ts` (`createBotAnimator`, T-383): it reads the snapshot
+entity, picks the root, arm and image sequences from the mapping in `scenes/match/data/image-animation-table.ts`, and
+drives the kit's pose state and clip player (no `AnimationMixer`). The kit holds the mechanics only.
 
 ## Skeletons and instances
 
@@ -99,10 +103,13 @@ mechanics are already in the kit.
 - The sampler against `AnimationMixer` on the same clips (as `clip-sampler.ts`'s tests do): same matrices.
 - Transitions and blends against the values the port's current animation produces.
 - An allocation test: a frame of sampling for every bot of a match allocates nothing (T-214's harness).
+- `render-kit/animation/` imports nothing under `renderer/` or `scenes/` (`kit-imports.test.ts`).
 
 ## Covers
 
 - `apps/game/src/render-kit/animation/` the shared per-shape data (`rig-data.ts`), the pose state and its mechanics
   (`thread-pose.ts`), the thread timing (`body-animation.ts`), the clip player and sampler (`clip-sampler.ts`) and the
   dev-only node matrices of a posed shape (`torque-nodes.ts`)
-- `apps/game/src/renderer/bot-animator.ts` the match's use of them until the match driver takes it over (T-370)
+- `apps/game/src/render-kit/animation/bot-pose.ts` the bone mechanics: taking a bone over, its local matrix, the pinned body position (T-383)
+- `apps/game/src/scenes/match/animation-driver.ts` the match's choice of root, arm and image sequences and the use of the kit's pose state and clip player (T-383)
+- `apps/game/src/scenes/match/data/image-animation-table.ts` the mapping from weapon and image state to sequences, as data (T-383)

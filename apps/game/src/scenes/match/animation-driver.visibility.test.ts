@@ -4,11 +4,11 @@ import { AnimationMixer, Group, Object3D } from 'three/webgpu';
 import type {
   BotInstance,
   WeaponModel
-} from '../render-kit/shapes/shape-template.ts';
+} from '../../render-kit/shapes/shape-template.ts';
 
-import { MOUNT_NODE } from '../render-kit/shapes/shape-template.ts';
-import { createShapeView } from '../render-kit/shapes/shape-view.ts';
-import { createBotAnimator } from './bot-animator.ts';
+import { MOUNT_NODE } from '../../render-kit/shapes/shape-template.ts';
+import { createShapeView } from '../../render-kit/shapes/shape-view.ts';
+import { createBotAnimator } from './animation-driver.ts';
 
 /** A clip lookup that finds nothing: the rig has no sequences. */
 const noClip = () => undefined;

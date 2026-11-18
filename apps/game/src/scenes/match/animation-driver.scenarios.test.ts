@@ -17,13 +17,13 @@ import {
 import type {
   BotInstance,
   WeaponModel
-} from '../render-kit/shapes/shape-template.ts';
+} from '../../render-kit/shapes/shape-template.ts';
 
-import { extractRig } from '../render-kit/animation/rig-data.ts';
-import { MOUNT_NODE } from '../render-kit/shapes/shape-template.ts';
-import { createShapeView } from '../render-kit/shapes/shape-view.ts';
-import { createBotAnimator } from './bot-animator.ts';
-import { armPosition } from './image-animation.ts';
+import { extractRig } from '../../render-kit/animation/rig-data.ts';
+import { MOUNT_NODE } from '../../render-kit/shapes/shape-template.ts';
+import { createShapeView } from '../../render-kit/shapes/shape-view.ts';
+import { createBotAnimator } from './animation-driver.ts';
+import { armPosition } from './data/image-animation-table.ts';
 
 /** A clip of the `bone` node keyed at 0 and 1 (its position, or its quaternion when `rotation`), with `dts` flags. */
 const clip = (

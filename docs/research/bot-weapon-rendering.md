@@ -31,7 +31,7 @@ scales, 1e-4 degrees on the FOV. `apps/game/e2e/pose.ts` pins the same read as c
 seams behind `?debug` (no production code, `DEV_POSE_MARKER` and `DEV_CAMERA_MARKER` are absent from the build):
 
 - `?pose=<bot>;x,y,z;yaw;sequence;rootPos;imagePos` or `match.pose(text|null)`, read back with `match.poseState()`
-  (`apps/game/src/renderer/dev-pose.ts`, `bot-animator.ts` `pin`);
+  (`apps/game/src/renderer/dev-pose.ts`, `apps/game/src/scenes/match/animation-driver.ts` `pin`);
 - `?camera=` of T-096, with `horizontalFovDegrees` added to `match.cameraState()`.
 
 ## Defects found and fixed in the port
@@ -61,8 +61,8 @@ seams behind `?debug` (no production code, `DEV_POSE_MARKER` and `DEV_CAMERA_MAR
    is the mount point index only). Fix: the weapon is mounted in a holder that undoes the map once.
 3. **The image thread could start with the wrong time scale.** The weapon shape loads after the bot; a thread whose
    `Activate` start waited for it was scaled by the timeout of the state current at load (`ready`, none), so it ran
-   at scale 1. `ImageThread.sequenceState` now keeps the state that selected the sequence (`image-animation.ts`, test in
-   `image-animation.test.ts`; stock `shapeImage.cc:1595`).
+   at scale 1. `ImageThread.sequenceState` now keeps the state that selected the sequence (`scenes/match/data/image-animation-table.ts`, test in
+   `scenes/match/data/image-animation-table.test.ts`; stock `shapeImage.cc:1595`).
 
 ## The `look` thread (attempt 2)
 
@@ -82,7 +82,7 @@ the stock range of 80 degrees (`bin:0x8fbabc`, `0xbfb2b8c2` and `0x4032b8c2`) an
 field.) The read of the moving bot confirms the second row: arm 0.5, `look` 0.6074256897 with a pitch of 0.2999891 (`(0.2999891 + 1.3962634)
 / 2.7925268`). The pitch read is `Player+0x7c4` (also `+0x834`), not `+0x68c`, which holds the injected `0.3` exactly: the engine's `look` position
 is the formula applied to `+0x7c4` to 1e-7 and not to `0.3` (4e-6 apart); `HYPOTHESIS`: `+0x7c4` is the render-interpolated head pitch
-(stock `mDelta.head`). Port: `image-animation.ts` `lookPositions` (test `image-animation.test.ts`); `bot-animator.ts` holds the `look` and arm threads as two
+(stock `mDelta.head`). Port: `scenes/match/data/image-animation-table.ts` `lookPositions` (test `scenes/match/data/image-animation-table.test.ts`); `scenes/match/animation-driver.ts` holds the `look` and arm threads as two
 blend threads of `thread-pose.ts` (the arm may also play `look`, `setNormalAnim`: two threads, one sequence). The binary creates `look` (`+0x8c4`, `bin:0x4a3b6b`) before
 the arm thread (`+0x8c0`, `bin:0x4a3bc6`); the port's thread list order after the engine's sort is in `bot-animation.md` "Thread composition".
 
@@ -198,8 +198,8 @@ image slot (`image + 0x2c`) is set when the player's action thread leaves the ro
 `packages/sim/tests/image_moving_golden.rs` runs the capture `work/t-101/capture2` (per-tick action samples and `image_tick` / `image_state`
 records, three stays in `Moving`, 44 `Moving` ticks of 4660) and matches the engine's state on every tick; the countdown values 3 and 5 fail it.
 
-**Renderer.** The weapon is drawn in every image state except `moving` (`image-animation.ts` `weaponVisible`, applied to the weapon's holder in
-`bot-animator.ts`; tests `image-animation.test.ts` and `image-animation.visibility.test.ts`, which mount a weapon on a rig, enter `Moving` and
+**Renderer.** The weapon is drawn in every image state except `moving` (`scenes/match/data/image-animation-table.ts` `weaponVisible`, applied to the weapon's holder in
+`scenes/match/animation-driver.ts`; tests `scenes/match/data/image-animation-table.test.ts` and `scenes/match/animation-driver.visibility.test.ts`, which mount a weapon on a rig, enter `Moving` and
 `Activate`, and read the holder's `visible`; the dev pose's `moving` pin hides it too). Its image thread still runs: `Moving` selects `Deactivate`
 (`stateSequence["7"]`, all 29 datablocks), so the weapon is not at the end of `Activate` when it reappears: `Moving` -> `Activate` restarts `Activate`.
 

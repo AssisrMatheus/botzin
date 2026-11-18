@@ -201,7 +201,7 @@ describe('clip sampler (T-329)', () => {
 
 /**
  * The largest difference of `AnimationMixer` playing `clip` once and holding its last key (the weapon image's action, as
- * `bot-animator.ts` set it up before T-329: `LoopOnce`, `clampWhenFinished`) and {@link createClipPlayer}'s
+ * `animation-driver.ts` set it up before T-329: `LoopOnce`, `clampWhenFinished`) and {@link createClipPlayer}'s
  * `apply(index, cell, false)`, over `times` seconds, which include times before 0 and after the clip's end.
  */
 const weaponWorst = (

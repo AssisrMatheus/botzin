@@ -1,20 +1,20 @@
-// Plays one bot's animation threads from its snapshot entity (T-065): the body's `shot<itemType>root` and
+// The match's animation driver (T-383): plays one bot's animation threads from its snapshot entity (T-065): the body's `shot<itemType>root` and
 // `shot<itemType>look` for the mounted weapon, the `look` thread beside it (T-028), and the weapon's own image thread
-// for the image state. Which sequence each one plays is `image-animation.ts`; this file drives the kit's pose state and
+// for the image state. Which sequence each one plays is chosen here, from the mapping in `data/image-animation-table.ts`; the bones' mechanics are `render-kit/animation/bot-pose.ts`; this file drives the kit's pose state and
 // clip player (`render-kit/animation/`), with no three.js mixer (T-369; INV-STRUCTURE-005).
 import type { ImageStateName } from '@botzin/snapshot/types';
-import type { AnimationClip, Object3D } from 'three/webgpu';
+import type { AnimationClip } from 'three/webgpu';
 
 import { createLogger } from '@botzin/log/logger';
 
-import type { ClipPlayer } from '../render-kit/animation/clip-sampler.ts';
-import type { BlendThread } from '../render-kit/animation/thread-pose.ts';
+import type { ClipPlayer } from '../../render-kit/animation/clip-sampler.ts';
+import type { BlendThread } from '../../render-kit/animation/thread-pose.ts';
 import type {
   BotInstance,
   WeaponModel
-} from '../render-kit/shapes/shape-template.ts';
-import type { PoseImageState } from './dev-pose.ts';
-import type { ImageThread } from './image-animation.ts';
+} from '../../render-kit/shapes/shape-template.ts';
+import type { PoseImageState } from '../../renderer/dev-pose.ts';
+import type { ImageThread } from './data/image-animation-table.ts';
 
 import {
   bodySequenceName,
@@ -27,20 +27,20 @@ import {
   THREAD_POSITION,
   THREAD_TIME_SCALE,
   TICK_SECONDS
-} from '../render-kit/animation/body-animation.ts';
-import { createClipPlayer } from '../render-kit/animation/clip-sampler.ts';
+} from '../../render-kit/animation/body-animation.ts';
+import { holdBody, poseBones } from '../../render-kit/animation/bot-pose.ts';
+import { createClipPlayer } from '../../render-kit/animation/clip-sampler.ts';
 import {
   BODY_POSITION,
   BODY_PROGRESS,
   createPoseState,
-  samplePose,
   setBlendThreads,
   setBodySequence,
   setBodyStateCells,
   transitionBodySequence
-} from '../render-kit/animation/thread-pose.ts';
-import { torqueNodeMatrices } from '../render-kit/animation/torque-nodes.ts';
-import { MOUNT_NODE } from '../render-kit/shapes/shape-template.ts';
+} from '../../render-kit/animation/thread-pose.ts';
+import { torqueNodeMatrices } from '../../render-kit/animation/torque-nodes.ts';
+import { MOUNT_NODE } from '../../render-kit/shapes/shape-template.ts';
 import {
   bodySequences,
   imageTimeoutMs,
@@ -49,7 +49,7 @@ import {
   placeLookThreadsFrom,
   stepImageThreadInto,
   weaponVisible
-} from './image-animation.ts';
+} from './data/image-animation-table.ts';
 
 /** Slots of the animator's `lastCells`. */
 /** The cells of `syncFromCells`'s input: the look pitch and the frame's fraction of a tick (T-330: no double is passed to the call). */
@@ -102,84 +102,6 @@ const LOOK_SEQUENCE = 'look';
  * the order of two equal blend threads to the C runtime's `qsort` (`docs/research/bot-animation.md` "Thread composition").
  */
 const BLEND_ORDER = ['arm', 'look'] as const;
-
-/**
- * Takes over a bone's local transform: from now on {@link poseBoneMatrix} writes its `matrix` and the bone's
- * `matrixAutoUpdate` is off, so the world matrix is built from that matrix. `position.x/y/z` read the matrix's translation
- * (the shadow follows the pelvis, `match-engine.ts` `shadowNodeOffset`), and `quaternion` and `rotation` are no longer kept:
- * their setters run the bone's change callbacks (an Euler solve), and a three.js vector or quaternion stores each component
- * in a field, which the browser boxes per store when the field has gone generic (T-329: the 1.9 KB per frame of `pose`).
- */
-const adoptBone = (bone: Object3D) => {
-  const te = bone.matrix.elements;
-
-  bone.matrixAutoUpdate = false;
-  for (const [axis, at] of [
-    ['x', 12],
-    ['y', 13],
-    ['z', 14]
-  ] as const) {
-    Object.defineProperty(bone.position, axis, {
-      configurable: true,
-      enumerable: true,
-      /** Reads the translation from the matrix. */
-      get: () => te[at],
-      /** Writes the translation to the matrix. */
-      set: (value: number) => {
-        te[at] = value;
-      }
-    });
-  }
-};
-
-/**
- * Writes a bone's local matrix from a rotation (four floats `x, y, z, w` at `rotationAt`) and a translation (three floats at
- * `translationAt`): the arithmetic of `Matrix4.compose` (`three/src/math/Matrix4.js`), through the matrix's elements only.
- */
-const poseBoneMatrix = (
-  bone: Object3D,
-  rotation: Float32Array,
-  rotationAt: number,
-  translation: Float32Array,
-  translationAt: number
-) => {
-  const x = rotation[rotationAt] ?? 0;
-  const y = rotation[rotationAt + 1] ?? 0;
-  const z = rotation[rotationAt + 2] ?? 0;
-  const w = rotation[rotationAt + 3] ?? 1;
-  const { scale } = bone;
-  const te = bone.matrix.elements;
-  const x2 = x + x;
-  const y2 = y + y;
-  const z2 = z + z;
-  const xx = x * x2;
-  const xy = x * y2;
-  const xz = x * z2;
-  const yy = y * y2;
-  const yz = y * z2;
-  const zz = z * z2;
-  const wx = w * x2;
-  const wy = w * y2;
-  const wz = w * z2;
-
-  te[0] = (1 - (yy + zz)) * scale.x;
-  te[1] = (xy + wz) * scale.x;
-  te[2] = (xz - wy) * scale.x;
-  te[3] = 0;
-  te[4] = (xy - wz) * scale.y;
-  te[5] = (1 - (xx + zz)) * scale.y;
-  te[6] = (yz + wx) * scale.y;
-  te[7] = 0;
-  te[8] = (xz + wy) * scale.z;
-  te[9] = (yz - wx) * scale.z;
-  te[10] = (1 - (xx + yy)) * scale.z;
-  te[11] = 0;
-  te[12] = translation[translationAt] ?? 0;
-  te[13] = translation[translationAt + 1] ?? 0;
-  te[14] = translation[translationAt + 2] ?? 0;
-  te[15] = 1;
-  bone.matrixWorldNeedsUpdate = true;
-};
 
 const log = createLogger().scope('animation');
 
@@ -568,26 +490,7 @@ export const createBotAnimator = (
       return;
     }
 
-    samplePose(bodyPose);
-
-    for (let node = 0; node < bones.length; node++) {
-      const bone = bones[node];
-
-      if (bone !== undefined) {
-        if (!adopted) {
-          adoptBone(bone);
-        }
-
-        poseBoneMatrix(
-          bone,
-          bodyPose.rotation,
-          node * 4,
-          bodyPose.translation,
-          node * 3
-        );
-      }
-    }
-
+    poseBones(bodyPose, bones, !adopted);
     adopted = true;
   };
 
@@ -599,8 +502,7 @@ export const createBotAnimator = (
 
     if (bodyPose !== undefined) {
       pinCells[BODY_POSITION] = pinned.rootPosition;
-      pinCells[BODY_PROGRESS] = 1;
-      setBodyStateCells(bodyPose, pinCells, false);
+      holdBody(bodyPose, pinCells);
     }
 
     if (imageIndex >= 0 && weaponPlayer !== undefined) {

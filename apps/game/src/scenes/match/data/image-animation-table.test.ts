@@ -14,7 +14,7 @@ import {
   stepImageThreadInto,
   weaponImageOf,
   weaponVisible
-} from './image-animation.ts';
+} from './image-animation-table.ts';
 
 const content = {
   weapons: {
@@ -75,6 +75,14 @@ describe('image states to sequences (T-065)', () => {
     expect(bodySequences('DualCannon').root).toBe('shotbackpackroot');
     expect(bodySequences(null)).toEqual({ arm: 'look', root: 'root' });
     expect(bodySequences('NotAWeapon')).toEqual({ arm: 'look', root: 'root' });
+  });
+
+  test('an unknown state or weapon names no sequence, rather than a default', () => {
+    expect(
+      imageSequence('SingleCannon', 'noSuchState' as never)
+    ).toBeUndefined();
+    expect(imageSequence('NoSuchWeapon', 'fire')).toBeUndefined();
+    expect(imageSequence(null, 'fire')).toBeUndefined();
   });
 
   test('an unknown key is not in the table, whatever it is called', () => {

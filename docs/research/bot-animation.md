@@ -117,7 +117,7 @@ read as raw bytes and disassembled with `objdump -D -b binary -m i386`, `work/t-
   The earlier port created the arm thread first. Because `compareThreads` returns 0 for two blend threads of equal priority, their final
   order comes from the C runtime's `qsort`, not from the engine. `HYPOTHESIS`: the MSVC CRT's insertion/`shortsort` path for fewer than 9
   elements picks the greatest element by a strict `>` and swaps it to the end, which reverses a tie, so the list is (action, arm, look)
-  when the creation order is (..., look, arm). The port applies arm then look (`bot-animator.ts` `BLEND_ORDER`). The order is not
+  when the creation order is (..., look, arm). The port applies arm then look (`scenes/match/animation-driver.ts` `BLEND_ORDER`). The order is not
   observable in the Bot01 data: for run, aim extremes and every arm sequence the two orders differ by at most 5.4e-4 in any local node
   component, below T-028's 2e-3, and the original's node array matches the port's to 2.2e-4 either way.
 - **Blend translation is in node space.** The converter writes a root node's translation keys of a blend sequence mapped to Y-up, which is

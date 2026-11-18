@@ -56,6 +56,7 @@ import {
 import { ADDITIVE_LAYER } from '../render-kit/stack/features/additive-pass.ts';
 import { animationSeconds } from '../render-kit/world/water-clock.ts';
 import { fluidRegion } from '../render-kit/world/water-depth.ts';
+import { createBotAnimator } from '../scenes/match/animation-driver.ts';
 import {
   type CameraMode,
   type CameraPose,
@@ -96,7 +97,6 @@ import {
   type WorldEmitterSet
 } from '../scenes/match/world/world-emitters.ts';
 import { chat } from '../shell/hud/chat-store.ts';
-import { createBotAnimator } from './bot-animator.ts';
 import { lookCameraAt } from './camera-look.ts';
 import { cameraParams } from './camera-params.ts';
 import { createDecals } from './decals.ts';

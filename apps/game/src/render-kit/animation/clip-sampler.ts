@@ -3,7 +3,7 @@
 // the nodes of a shape without `AnimationMixer` (T-329). The mixer evaluates every track through megamorphic `Interpolant.evaluate` calls and stores
 // each result in object fields, which the browser boxes: 0.5 KB per frame for the world's two `outdoorflash` shapes and
 // the whales (`work/t-329/r4.out`). This sampler does the same arithmetic over typed arrays and writes each node's local
-// `matrix` (the way `bot-animator.ts` `poseBoneMatrix` does a bone), so a frame allocates nothing.
+// `matrix` (the way `bot-pose.ts` `poseBoneMatrix` does a bone), so a frame allocates nothing.
 //
 // What it reproduces (`three/src/animation/AnimationAction.js` `_updateTime`, `math/interpolants/LinearInterpolant.js`,
 // `QuaternionLinearInterpolant.js`, `Quaternion.slerpFlat`, `core/Object3D.js` `updateMatrix`): a repeating action at time

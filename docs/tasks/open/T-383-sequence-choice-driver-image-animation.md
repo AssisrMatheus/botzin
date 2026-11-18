@@ -1,9 +1,9 @@
 # T-383: Sequence choice into the driver; image animation as data
 
 - **Goal:** G1
-- **Agent:** main loop (the orchestrator session itself; [Main loop first](../../architecture/agent-loop.md#main-loop-first)); validator: re-architect
+- **Agent:** re-analyst (Sonnet, scope-only worktree; owner method 2026-11-18); validator: re-architect
 - **Oracle:** `bot-animator.test.ts` and `thread-pose.test.ts` cases moved and PASS unchanged in count; the accepted allocation key `src/renderer/bot-animator.ts syncBodyThread` updated (D4); `--only dev:animation`, `--only dev:pose`; Classic `--rows` of the posed-bot rows (one narrow run); allocation oracle.
-- **Attempts:** 0/3
+- **Attempts:** 1/3
 - **Depends on:** T-382 and **T-369 closed**.
 - **Parent:** T-370
 
@@ -41,3 +41,10 @@ gone (owner Q13).
 ## Questions
 
 ## Attempt log
+
+Attempt 1 (re-analyst, 2026-11-18): READY FOR VALIDATION.
+
+- `renderer/bot-animator.ts` -> `scenes/match/animation-driver.ts` (all choices: `syncBodyThread`, `syncWeapon`, `startImage`, `syncFromCells`); bone mechanics (`adoptBone`, `poseBoneMatrix`, `poseBones`, `holdBody`) -> `render-kit/animation/bot-pose.ts`. `renderer/image-animation.ts` moved whole to `scenes/match/data/image-animation-table.ts` (the pure stepping and look helpers stay beside the mapping; not split further). `render-kit/animation/` imports nothing under `renderer/` or `scenes/` (`kit-imports.test.ts`). `thread-pose.test.ts`'s animator-driven cases moved to `scenes/match/animation-driver.pose.test.ts`.
+- Counts: 54 cases before and after across the six moved files; plus new tests (bot-pose 4, kit-imports 1, driver choice 4, table 1).
+- Checks: tsc clean; eslint clean on touched files; dev:animation, dev:pose, dev:match PASS; Classic rows 3,4 PASS; allocation FAIL on the same sites as the T-382 baseline, none in the moved files (the `syncBodyThread` key now `src/scenes/match/animation-driver.ts`). Real GPU. Records `work/t383/runs/`.
+- Mutants killed: image state hold restart, entry flag, sequence-change test, restart test, root-action inversion, missing-clip guard, unknown-state default, matrix translation, matrix element, matrixAutoUpdate, adopt flag, kit import. Survivors (equivalent): `holdBody`'s `cells[BODY_PROGRESS] = 1` (`setBodyStateCells(..., false)` ends the transition regardless), and adopting every call (`defineProperty` is configurable and idempotent).

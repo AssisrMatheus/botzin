@@ -42,7 +42,7 @@ returns the scene the manager drives:
   `pagehide` handling are the engine's.
 
 The body itself still lives in `renderer/match-engine.ts` (camera, net, audio, effects, HUD, warm-up,
-seam) and is cut into the scene's own modules by T-383 to T-393. Its boot and its world are already out of it:
+seam) and is cut into the scene's own modules by T-384 to T-393. Its boot and its world are already out of it:
 `scenes/match/sim/sim-files.ts` and `scenes/match/world.ts` (below), and so are its sim loop and its entities
 (`scenes/match/sim/sim-loop.ts`, `scenes/match/driver.ts`). A host shares its room through the page's
 `shareRoom`, and a version reload goes through the page's `replace`: the match reads and writes no URL.
@@ -263,10 +263,16 @@ sinks, the scene), so a test drives it with fakes. The body creates one driver a
 - **Debug.** `entities` (read-only), `holderOf`, `devPose`, `setBotsVisible`, `setPlateName` (applies only when the body
   says it is a development build) and `weaponShape` serve the camera, the debug seam and the warm-up.
 
+The choice of which root, arm and image sequence each bot's threads play is `scenes/match/animation-driver.ts`
+(`createBotAnimator`, T-383), called by the entity driver once per bot per frame (`syncFromCells`). It reads the snapshot
+entity alone, so equal snapshots give equal choices; a sequence starts when its state is entered (or the weapon changes)
+and is not restarted while the state holds; a weapon or state the table does not know plays nothing. The mapping is
+`scenes/match/data/image-animation-table.ts`.
+
 ## Covers
 
 - `apps/game/src/scenes/match/` the match scene's files (moved by T-376; the scene's composition follows in T-377 to T-393)
-- `apps/game/src/renderer/match-engine.ts` the match's body, until T-383 to T-393 cut it into the scene's modules
+- `apps/game/src/renderer/match-engine.ts` the match's body, until T-384 to T-393 cut it into the scene's modules
 - `apps/game/src/scenes/match/match-params.ts` the lever groups the match binds
 - `apps/game/src/scenes/match/world.ts` the match's world: its build order, disposer and the world part of a frame
 - `apps/game/src/scenes/match/world/` the match's scenery, scene objects, sun flare, replicas, precipitation, projected shadows and emitters
@@ -275,3 +281,5 @@ sinks, the scene), so a test drives it with fakes. The body creates one driver a
 - `apps/game/src/scenes/match/net/net-session.ts` the match's net session: join, message and leave handling, the rollback pump, the link and the state store with its effect runner (T-381)
 - `apps/game/src/scenes/match/driver.ts` the match's entity driver: views on first sight, placement, the appeared and disappeared lists, the dev pose and the shape loads (T-382)
 - `apps/game/src/scenes/match/sim/tick-driver.ts` the fixed-tick driver (`createTickDriver`, renamed from `createMatchDriver` in T-382)
+- `apps/game/src/scenes/match/animation-driver.ts` the animation choices (T-383)
+- `apps/game/src/scenes/match/data/image-animation-table.ts` the image-state mapping (T-383)
