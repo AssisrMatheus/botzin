@@ -30,3 +30,6 @@ node_modules/
 
 # Allocation gate profiles written relative to apps/game (T-314 final validation: they changed every run key)
 apps/*/work/
+
+# Machine-local Claude Code settings (BOTZIN_HOOK_ALLOW_MODES and personal permissions)
+.claude/settings.local.json

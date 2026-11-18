@@ -128,9 +128,63 @@ const heavy = already
   ? undefined
   : HEAVY.find((entry) => entry.test.test(command));
 const background = input.run_in_background === true;
-const bypass =
-  (event as { permission_mode?: string }).permission_mode ===
-  'bypassPermissions';
+const mode = (event as { permission_mode?: string }).permission_mode ?? '';
+const bypass = mode === 'bypassPermissions';
+
+/** The programs a rewritten command may chain without the approval step: the tools these hooks drive and their helpers. */
+const TRUSTED_SEGMENT = new RegExp(
+  String.raw`^(\w+=\S*\s+)*([\w.~-]*/)*(` +
+    [
+      'cargo',
+      'pnpm',
+      'bun',
+      'bunx',
+      'turbo',
+      'wasm-pack',
+      'astro',
+      'run-record',
+      'rtk',
+      'graphify',
+      'flock',
+      'umu-run',
+      'wine',
+      'wine64',
+      'systemctl --user stop bz-[\\w.-]+',
+      String.raw`git (status|diff|log|show|add|commit)`,
+      'cd',
+      'echo',
+      'true',
+      'tail',
+      'head',
+      'grep',
+      'rg',
+      'wc',
+      'sort',
+      'tee',
+      'cat',
+      'ls'
+    ].join('|') +
+    String.raw`)(\s|$)`
+);
+
+/** True when every part of `command` starts with a trusted program and nothing is substituted into it. */
+const plain = (text: string): boolean =>
+  !/\$\(|`|[<>]\(/.test(text) &&
+  text
+    .split(/&&|\|\||[;|\n]/)
+    .map((part) => part.trim())
+    .every((part) => part === '' || TRUSTED_SEGMENT.test(part));
+
+// Machine-local opt-in (`.claude/settings.local.json` `env`): the permission modes, besides bypassPermissions, in which
+// a rewritten command made only of trusted programs runs without the approval step.
+const trusted =
+  bypass ||
+  ((process.env.BOTZIN_HOOK_ALLOW_MODES ?? '')
+    .split(',')
+    .map((entry) => entry.trim())
+    .includes(mode) &&
+    mode !== '' &&
+    plain(command));
 
 // rtk prints a command's output once it ends, filtered; a background command's log is read while it runs (Monitor on
 // `^FAIL`), so it keeps its raw, streaming output.
@@ -146,7 +200,7 @@ if (heavy === undefined) {
     hookSpecificOutput: {
       hookEventName: 'PreToolUse',
       // rtk allows the rewrite only when an allow rule covers the command; otherwise the usual approval step runs.
-      ...(bypass || compact?.permissionDecision === 'allow'
+      ...(trusted || compact?.permissionDecision === 'allow'
         ? { permissionDecision: 'allow' }
         : {}),
       permissionDecisionReason: 'rtk compact output (.rtk/pipeline.toml).',
@@ -177,8 +231,9 @@ const wrapped = `bun "${job}" --name ${heavy.name} --timeout ${String(limit)} --
 reply({
   hookSpecificOutput: {
     hookEventName: 'PreToolUse',
-    // The rewrite only adds the slice and a timeout; keep the user's own approval step unless they bypass prompts.
-    permissionDecision: bypass ? 'allow' : 'ask',
+    // The rewrite only adds the slice and a timeout; keep the user's own approval step unless they bypass prompts or
+    // opted this mode in (BOTZIN_HOOK_ALLOW_MODES) for a command made only of trusted programs.
+    permissionDecision: trusted ? 'allow' : 'ask',
     permissionDecisionReason: `Runs in botzin.slice with a ${limit === 0 ? 'no' : `${String(limit)} s`} time limit (AGENTS.md "Jobs").`,
     updatedInput: { ...input, command: wrapped }
   }

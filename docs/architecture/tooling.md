@@ -112,6 +112,13 @@ run once, at the end of a task or turn, and only for the files the agent itself 
   `run-record` 1200 s (the binary by any path, or `pnpm --filter @botzin/run-record start`; T-308), `bun test`, `tsc`, `eslint`, `bun lint` and `bun fmt` 300 s, Proton 1800 s, servers none). A foreground call stops ten seconds before the
   Bash tool's own timeout. It exits 0 on success and 2 on any failure, timeout or memory kill, with a one-line reason.
   Servers must run in the background; `agent-browser` commands are not wrapped, because its browser outlives the call.
+- **Approval of rewritten commands.** A `job.ts` rewrite returns `ask`, which overrides settings allow rules and the
+  auto-mode classifier; an rtk rewrite allows only when an allow rule covers the command. `bypassPermissions` skips
+  both. A machine may opt more modes in with `BOTZIN_HOOK_ALLOW_MODES` (comma-separated, for example
+  `auto,acceptEdits`) in the `env` of the git-ignored `.claude/settings.local.json`: in those modes a rewritten command
+  is allowed when every part of it starts with a trusted program (the cargo, pnpm, bun, turbo, rtk, graphify, flock and
+  Proton tools, the read-only and commit git commands, and plain readers such as `tail` and `grep`) and nothing is
+  substituted into it (`$(…)`, backticks). Anything else still asks.
 - **The gates** keep their state in `work/.claude-hooks/` (per session and agent: the edited files, the last fingerprint
   that passed or failed). They skip work when the edited files have not changed since the last pass, and let a stop
   through when the agent stops again on a state it was already told about (the loop guard from the hooks reference).

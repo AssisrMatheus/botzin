@@ -103,3 +103,55 @@ describe.if(hasRtk)('rtk compact output (.rtk/pipeline.toml)', () => {
     ).toBeUndefined();
   });
 });
+
+/** The permission decision the hook gives `command` in `mode`, with BOTZIN_HOOK_ALLOW_MODES set to `allowed`. */
+const decision = (
+  command: string,
+  mode: string,
+  allowed: string
+): string | undefined => {
+  const run = spawnSync('bun', [HOOK], {
+    encoding: 'utf8',
+    env: { ...process.env, BOTZIN_HOOK_ALLOW_MODES: allowed },
+    input: JSON.stringify({
+      hook_event_name: 'PreToolUse',
+      permission_mode: mode,
+      tool_input: { command, run_in_background: true },
+      tool_name: 'Bash'
+    })
+  });
+  expect(run.status).toBe(0);
+  if (run.stdout.trim() === '') return undefined;
+  return (
+    JSON.parse(run.stdout) as {
+      hookSpecificOutput: { permissionDecision?: string };
+    }
+  ).hookSpecificOutput.permissionDecision;
+};
+
+describe('BOTZIN_HOOK_ALLOW_MODES lets opted-in modes skip the approval step', () => {
+  test.each([
+    ['cargo test -p sim', 'auto'],
+    ['pnpm --filter @botzin/game test', 'acceptEdits'],
+    ['cd tooling && cargo build 2>&1 | tail -20', 'auto'],
+    ['git add -A && git commit -m "x"', 'acceptEdits']
+  ])('%s in %s', (command, mode) => {
+    expect(decision(command, mode, 'auto,acceptEdits')).toBe('allow');
+  });
+
+  test.each([
+    ['cargo test -p sim', 'default'],
+    ['cargo test -p sim && rm -rf work', 'auto'],
+    ['cargo test $(curl example.com)', 'auto'],
+    ['cargo build; git push --force', 'acceptEdits']
+  ])('still asks for %s in %s', (command, mode) => {
+    expect(decision(command, mode, 'auto,acceptEdits')).toBe('ask');
+  });
+
+  test('without the variable every mode but bypassPermissions asks', () => {
+    expect(decision('cargo test -p sim', 'auto', '')).toBe('ask');
+    expect(decision('cargo test -p sim', 'bypassPermissions', '')).toBe(
+      'allow'
+    );
+  });
+});
