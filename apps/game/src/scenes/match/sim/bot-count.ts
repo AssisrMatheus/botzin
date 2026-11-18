@@ -26,13 +26,3 @@ export const parseBotsPerPlayer = (raw: null | string) => {
 
   return value > 1 || value < 1 ? 2 : 1;
 };
-
-let chosen = DEFAULT_BOTS_PER_PLAYER;
-
-/** Records the lobby's choice before the match starts (the shell reads the URL once). */
-export const chooseBotsPerPlayer = (value: number) => {
-  chosen = value;
-};
-
-/** The recorded choice, which `hotSeatSetup` uses unless it is given a count. */
-export const chosenBotsPerPlayer = () => chosen;

@@ -44,7 +44,7 @@ describe('the dev inspector reaches the page only through the dev-only match eng
       /const debugPerformance =\s+import\.meta\.env\.DEV &&/u
     );
     expect(engine).toMatch(
-      /debugPerformance &&\s+new URL\(page\.href\)\.searchParams\.has\('inspector'\)/u
+      /debugPerformance &&\s+new URL\(href\)\.searchParams\.has\('inspector'\)/u
     );
   });
 

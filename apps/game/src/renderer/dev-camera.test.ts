@@ -125,10 +125,10 @@ test('the seam lives only behind DEV and ?debug: one importer, which is itself d
   const game = await read('../shell/Game.tsx');
 
   expect(engine).toContain(
-    "import.meta.env.DEV && new URL(page.href).searchParams.has('debug')"
+    "import.meta.env.DEV && new URL(href).searchParams.has('debug')"
   );
   expect(engine).toMatch(
-    /if \(debugPerformance\) \{\s*const requested = new URL\(page\.href\)\.searchParams\.get\('camera'\)/u
+    /if \(debugPerformance\) \{\s*const requested = new URL\(href\)\.searchParams\.get\('camera'\)/u
   );
   expect(game).toMatch(/import\.meta\.env\.DEV && params\.has\('match'\)/u);
   expect(game).toContain("import('../renderer/match-engine.ts')");

@@ -39,16 +39,3 @@ export const parseDifficulty = (raw: null | string): Difficulty => {
     DIFFICULTIES.find((candidate) => candidate === name) ?? DEFAULT_DIFFICULTY
   );
 };
-
-let chosen: Difficulty = DEFAULT_DIFFICULTY;
-
-/** Records the room before the match starts (the shell reads the URL once). */
-export const chooseDifficulty = (difficulty: Difficulty) => {
-  chosen = difficulty;
-};
-
-/** The recorded room, which `hotSeatSetup` uses unless it is given a mission type. */
-export const chosenMissionType = () => missionTypeOf(chosen);
-
-/** The recorded room's name. */
-export const chosenDifficulty = () => chosen;

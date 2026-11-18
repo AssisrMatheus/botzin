@@ -17,7 +17,7 @@ milestone (T-153) and bug repros. It is a dev override: with no scenario every p
   without a scenario has the state and the hash it always had.
 - Both peers of a URL relay match open the same URL (the share URL keeps the query, `room.ts::shareUrl`), so both start
   from the same scenario; equal scenarios give equal hashes.
-- The TypeScript side only parses and validates (`apps/game/src/match/scenario.ts`, a refusal names the value) and hands
+- The TypeScript side only parses and validates (`apps/game/src/scenes/match/sim/scenario.ts`, a refusal names the value) and hands
   the document to the sim. The sim refuses what needs the content (unknown client, position off the map or without
   ground, damage at or above the bot's maximum, ammo above the weapon's maximum).
 - Dev server only: the match page, the loader and the `/__dev/scenarios/` route are not in a production build
@@ -78,11 +78,11 @@ is x -232..152, y -480..-96.
 ## Checks
 
 `cargo test -p botzin-sim scenario` (each override, and "no scenario = today's start"), `bun test
-apps/game/src/match/scenario.test.ts` (parsing, validation, the command), `bun run e2e/run.ts --mode scenario`
+apps/game/src/scenes/match/sim/scenario.test.ts` (parsing, validation, the command), `bun run e2e/run.ts --mode scenario`
 (`apps/game/e2e/scenario.ts`: opens the URL forms and the command and reads the snapshot back).
 
 ## Covers
 
 - `packages/sim/src/scenario.rs` the sim override
-- `apps/game/src/match/scenario.ts` URL forms and the command
+- `apps/game/src/scenes/match/sim/scenario.ts` URL forms and the command
 - `apps/game/e2e/scenario.ts` the e2e check

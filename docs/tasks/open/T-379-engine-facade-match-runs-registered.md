@@ -63,6 +63,10 @@ gone (owner Q13).
 
 **Batch boundary B2: after this child, all four suites on one key, plus `--mode restart` and the allocation oracle.**
 
+- **From T-378 (Validation 1):** `scenes/registry.ts` types its still-empty map `Partial<Record<SceneName, ...>>`;
+  registering the match restores `satisfies Record<SceneName, () => Promise<SceneModule>>` and drops the `undefined`
+  branch in `loadSceneDefinition` (scene-management.md "The registry").
+
 ## Questions
 
 ## Attempt log

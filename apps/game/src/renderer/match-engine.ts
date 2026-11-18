@@ -130,11 +130,12 @@ import { createHudWiring } from '../scenes/match/hud-wiring.ts';
 import { createMatchHudFeed } from '../scenes/match/match-hud-feed.ts';
 import { createNetDriver } from '../scenes/match/net/net-driver.ts';
 import { createNetLink } from '../scenes/match/net/net-link.ts';
-import { chooseRoom, shareUrl } from '../scenes/match/net/room.ts';
-import { planTransport } from '../scenes/match/net/select-transport.ts';
+import { shareUrl } from '../scenes/match/net/room.ts';
+import { localVersions } from '../scenes/match/net/select-transport.ts';
+import { planMatchTransport, resolveMatch } from '../scenes/match/resolve.ts';
 import { createTimeBlock } from '../scenes/match/sim/fixed-loop.ts';
 import { createInputSource } from '../scenes/match/sim/input-source.ts';
-import { clientIdsOf, hotSeatSetup } from '../scenes/match/sim/match-setup.ts';
+import { clientIdsOf } from '../scenes/match/sim/match-setup.ts';
 import { createFireScript } from '../scenes/match/sim/scripted-inputs.ts';
 import {
   loadSimWasm,
@@ -142,7 +143,6 @@ import {
   type SimSession
 } from '../scenes/match/sim/sim-wasm.ts';
 import { createMatchDriver } from '../scenes/match/sim/tick-driver.ts';
-import { DEFAULT_MAP_ID } from '../scenes/params.ts';
 import { chat } from '../shell/hud/chat-store.ts';
 import { createBotAnimator, SYNC_ALPHA, SYNC_PITCH } from './bot-animator.ts';
 import { lookCameraAt } from './camera-look.ts';
@@ -271,32 +271,17 @@ const NET_HUD_MS = 250;
 /** How many events the test seam keeps. */
 const EVENT_TRAIL = 500;
 
-/** What the page's query string asks of the match. */
+/** What the composition root hands the match: the page's bus and canvas, and the untrusted input `resolve` narrows. */
 export type MatchOptions = {
-  /** `?aim=enemy`: the script turns towards the other bot and brackets its charge (T-153; a test knob). */
-  readonly aim?: boolean;
   readonly bus: GameBus;
   readonly canvas: HTMLCanvasElement;
-  /** Own turns the script leaves to the turn clock before it fires (`?idle=`, a test knob; default 0). */
-  readonly idle?: number;
-  readonly lagMs: number;
-  /** The page location: `hash` carries the room id and secret, `host` asks for a fresh room. */
-  readonly location: {
-    readonly hash: string;
-    readonly host: boolean;
-    readonly href: string;
-  };
-  readonly manualClock: boolean;
   /**
-   * The mission stem of the map (`?map=`, T-193): the port's `$Game::Mission.file` (`script:base/server/gamelobby.cs:371`).
-   * Absent plays `world_1`.
+   * The page URL, for what is not a match param yet: the debug switches (`?debug`, `?inspector`, `?labels`, `?leak`,
+   * `?preset`, `?camera`, `?pose`) and the share URL a host writes.
    */
-  readonly map?: string;
-  /** Fire one shot by script instead of waiting for the keyboard (the browser test). */
-  readonly script: boolean;
-  readonly seed: readonly [number, number];
-  /** Shots the script fires per client (`?shots=`, a test knob; default 1). */
-  readonly shots?: number;
+  readonly href: string;
+  /** The match's input as the scene's `resolve` takes it: the page URL's `search` and `hash`, and the versions. */
+  readonly input: unknown;
 };
 
 /** Indicates that the match could not start: missing dev assets, a refused setup or a bad model. */
@@ -307,41 +292,57 @@ export class MatchStartError extends Error {
 
 /** Creates the match engine; resolves to the failure when anything it needs is missing. */
 export const createMatchEngine = async ({
-  aim = false,
   bus,
   canvas,
-  idle = 0,
-  lagMs,
-  location: page,
-  manualClock,
-  map = DEFAULT_MAP_ID,
-  script,
-  seed,
-  shots = 1
+  href,
+  input
 }: MatchOptions) => {
   const preset = resolve({ base: 'classic' }, {});
   if (preset instanceof Error) return preset;
   if (DEBUG_BUILD) {
-    const requested = new URL(page.href).searchParams.get('preset');
+    const requested = new URL(href).searchParams.get('preset');
     if (requested !== null && requested !== 'classic' && requested !== 'modern')
       console.warn('preset parameter ignored', { requested });
   }
-  const room = chooseRoom({ hash: page.hash, host: page.host });
 
-  if (room instanceof Error) {
-    return room;
+  // spec: docs/specs/game/scenes/match.md#resolve
+  // The scene's `resolve` narrows the input, checks the versions and decides the room, the transport and the setup
+  // before anything is allocated; the scene manager makes this call once the match is registered (T-379).
+  const data = await resolveMatch(
+    {
+      /** Fetches a dev text file (the scenario) under the signal. */
+      fetchText: async (url, signal) => {
+        const response = await fetch(url, { signal });
+
+        if (!response.ok) {
+          throw new Error(`HTTP ${String(response.status)}`);
+        }
+
+        return response.text();
+      },
+      planTransport: planMatchTransport,
+      signal: new AbortController().signal,
+      versions: BUILD_RELEASE
+    },
+    // The manager fills the versions of an input that has none (scene-management.md, "Versions on every transition");
+    // a URL match runs this page's client and assets and the working tree's sim.
+    typeof input === 'object' && input !== null && !('versions' in input)
+      ? { ...input, versions: localVersions() }
+      : input
+  );
+
+  if (data instanceof Error) {
+    return data;
   }
 
-  // Local hot-seat matches need no network configuration.
-  const transportPlan =
-    room.kind === 'local' ? undefined : planTransport(page.href);
-
-  if (transportPlan instanceof Error) {
-    return transportPlan;
-  }
+  const { room, setup, transport: transportPlan } = data;
+  const { map } = data.params;
+  const { seed } = data.params.setup;
+  const { aim, idle, lagMs, script, shots } = data.params.debug;
+  const manualClock = data.params.debug.clock === 'manual';
 
   const debugPerformance =
-    import.meta.env.DEV && new URL(page.href).searchParams.has('debug');
+    import.meta.env.DEV && new URL(href).searchParams.has('debug');
   const renderer = await createWebGpuRenderer(canvas, debugPerformance);
 
   if (renderer instanceof Error) {
@@ -351,7 +352,7 @@ export const createMatchEngine = async ({
   // The three.js Inspector, dev only (T-095): `?debug&inspector`. The import sits behind `import.meta.env.DEV`, so a
   // production build never contains the module or the addon.
   const inspector =
-    debugPerformance && new URL(page.href).searchParams.has('inspector')
+    debugPerformance && new URL(href).searchParams.has('inspector')
       ? (await import('../debug/dev-inspector.ts')).attachInspector(renderer)
       : undefined;
 
@@ -462,7 +463,6 @@ export const createMatchEngine = async ({
       weapons: object;
     }
   );
-  const setup = hotSeatSetup(map, seed);
   const placement = {
     position: mapEnvironment.terrain.position,
     squareSize: mapEnvironment.terrain.squareSize
@@ -658,10 +658,7 @@ export const createMatchEngine = async ({
   }
 
   let activePreset = preset;
-  if (
-    DEBUG_BUILD &&
-    new URL(page.href).searchParams.get('preset') === 'modern'
-  ) {
+  if (DEBUG_BUILD && new URL(href).searchParams.get('preset') === 'modern') {
     const next = resolve({ base: 'modern' }, {});
     if (
       !(next instanceof Error) &&
@@ -689,10 +686,10 @@ export const createMatchEngine = async ({
   }
   // The restart check's positive control (T-220): `?leak` makes each restart leak a mesh, an interval and a listener.
   let planted: ((target: Scene) => void) | undefined;
-  if (DEBUG_BUILD && new URL(page.href).searchParams.has('leak')) {
+  if (DEBUG_BUILD && new URL(href).searchParams.has('leak')) {
     void import('../debug/planted-leak.ts').then((module) => {
       planted = module.plantLeak;
-      module.plantFrameAllocation(scene, page.href);
+      module.plantFrameAllocation(scene, href);
     });
   }
   const labels = createWorldLabels();
@@ -777,7 +774,7 @@ export const createMatchEngine = async ({
   );
   // The `Bot n` debug label stays only for `?debug&labels`, where it marks entity ids and teams.
   const debugLabels =
-    debugPerformance && new URL(page.href).searchParams.has('labels');
+    debugPerformance && new URL(href).searchParams.has('labels');
   type EntityObject = {
     animator?: ReturnType<typeof createBotAnimator>;
     holder: Group;
@@ -2041,7 +2038,7 @@ export const createMatchEngine = async ({
   };
 
   if (debugPerformance) {
-    const requested = new URL(page.href).searchParams.get('camera');
+    const requested = new URL(href).searchParams.get('camera');
     const refused = requested === null ? null : setDevCamera(requested);
 
     if (refused !== null) {
@@ -2069,7 +2066,7 @@ export const createMatchEngine = async ({
   };
 
   if (debugPerformance) {
-    const requested = new URL(page.href).searchParams.get('pose');
+    const requested = new URL(href).searchParams.get('pose');
     const refused = requested === null ? null : setDevPose(requested);
 
     if (refused !== null) {
@@ -2648,7 +2645,7 @@ export const createMatchEngine = async ({
   if (room.kind !== 'local' && transportPlan !== undefined) {
     if (room.kind === 'host') {
       // The credentials go in the address bar's fragment, which the browser never sends anywhere (INV-NET-003).
-      history.replaceState(null, '', shareUrl(page.href, room));
+      history.replaceState(null, '', shareUrl(href, room));
     }
 
     netLink = createNetLink({

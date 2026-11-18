@@ -1,14 +1,9 @@
 import { describe, expect, test } from 'bun:test';
 
-import { createScenarioCommands } from '../debug/scenario-command.ts';
-import { hotSeatSetup } from '../scenes/match/sim/match-setup.ts';
+import { createScenarioCommands } from '../../../debug/scenario-command.ts';
+import { hotSeatSetup } from './match-setup.ts';
 import { loadScenario } from './scenario-load.ts';
-import {
-  chooseScenario,
-  parseScenario,
-  type Scenario,
-  ScenarioError
-} from './scenario.ts';
+import { parseScenario, type Scenario, ScenarioError } from './scenario.ts';
 
 const FACING: Scenario = {
   bots: [
@@ -67,11 +62,18 @@ describe('parseScenario', () => {
 });
 
 describe('loadScenario', () => {
-  test('absent clears the choice, JSON and a named file record it', async () => {
+  test('absent gives none, JSON and a named file give the scenario, and the setup carries the one it is given', async () => {
     expect(await loadScenario(null)).toBeUndefined();
+
+    const loaded = await loadScenario(JSON.stringify(FACING));
+
+    expect(loaded).toEqual(FACING);
+    expect(hotSeatSetup('world_1', [1, 2], 1, 1, FACING).scenario).toEqual(
+      FACING
+    );
+    // A loaded scenario is not remembered: the next setup has none unless it is given one.
     expect(hotSeatSetup('world_1', [1, 2]).scenario).toBeUndefined();
-    expect(await loadScenario(JSON.stringify(FACING))).toEqual(FACING);
-    expect(hotSeatSetup('world_1', [1, 2]).scenario).toEqual(FACING);
+    expect('scenario' in hotSeatSetup('world_1', [1, 2])).toBe(false);
     const urls: string[] = [];
 
     await loadScenario('facing-40m', (url) => {
@@ -80,7 +82,6 @@ describe('loadScenario', () => {
       return Promise.resolve(JSON.stringify(FACING));
     });
     expect(urls).toEqual(['/__dev/scenarios/facing-40m.json']);
-    chooseScenario(undefined);
   });
 
   test('a missing file, a path and bad JSON are refused', async () => {
@@ -92,7 +93,6 @@ describe('loadScenario', () => {
     expect((missing as Error).message).toContain('HTTP 404');
     expect(await loadScenario('../secret')).toBeInstanceOf(Error);
     expect(await loadScenario('{"round":0}')).toBeInstanceOf(Error);
-    expect(hotSeatSetup('world_1', [1, 2]).scenario).toBeUndefined();
   });
 });
 

@@ -124,7 +124,7 @@ caller supplies `MatchConfig`), **T-145** (field items, drones, decoys), **dead 
   below 1 gives 2 (`:178`-`:179`), then `commandToAll('NumBotzSelect', ...)` (`:182`) tells every client; the `+`/`-` buttons send
   `NumBotz + dir` (`script:base/client/gamelobby.cs:97`). Only an admin on the lobby may send it (`:171`). The default is 1
   (`:25`). `server.cs:177` sends it with the turn time to a joining client. Port: `setup.rs::select_num_botz`, URL `?bots=1|2`
-  (`apps/game/src/match/bot-count.ts`); the host's share URL keeps the query, so both peers start from one value as they do for `seed`.
+  (`apps/game/src/scenes/match/sim/bot-count.ts`); the host's share URL keeps the query, so both peers start from one value as they do for `seed`.
   `HYPOTHESIS`: a joiner who edits the query would desync, which the state hash reports; there is no setup-hash handshake.
 - Spawn: both bots at the start (`game.cs:537`); `nextTurn` re-adds one for the turn client only while `numPlayers <
 PlayersPerClient` (`:217`, DeathMatch).
@@ -174,7 +174,7 @@ without it is NOVICE (the original's `"Any"`, `script:base/main.cs:319`, gives c
 The room is `MatchSettings.missionType` (`packages/game-schema/src/state.rs`), part of the setup and so of the state hash: two matches that differ
 only in the room hash differently (`the_room_is_part_of_the_setup_and_of_the_state_hash`). A setup that omits it is a NOVICE match. A setup naming a type that
 is not 1 to 3 is refused (`a_setup_with_a_mission_type_that_is_not_a_room_is_refused`). `GOLDEN_HASH_10000` moved because the field is hashed: with the field
-`skip_serializing` the old hash `0x9fda_a816_110a_a2fe` returns, so no simulated value changed. URL: `?difficulty=` (`apps/game/src/match/difficulty.ts`); the
+`skip_serializing` the old hash `0x9fda_a816_110a_a2fe` returns, so no simulated value changed. URL: `?difficulty=` (`apps/game/src/scenes/match/sim/difficulty.ts`); the
 host's share URL keeps the query, so both peers of a URL match start from one value, as they do for `seed` and `bots`. `HYPOTHESIS`: a joiner who edits
 the query desyncs, which the state hash reports (the same limit as `?bots=`).
 

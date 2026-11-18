@@ -103,7 +103,7 @@ The sim does not model player water drag, buoyancy or the underwater speeds (`pl
 
 ## Renderer environment (T-193)
 
-`?map=<stem>` (`shell/map-param.ts`, absent: `world_1`) becomes `hotSeatSetup(map, seed)`; the renderer reads the map's
+`?map=<stem>` (`scenes/match/sim/map-param.ts`, absent: `world_1`) becomes `hotSeatSetup(map, seed)`; the renderer reads the map's
 environment from the content with `readMapEnvironment` (`apps/game/src/render-kit/world/map-environment.ts`): `environments.<map>`
 for `Sky`, `Sun`, `fxSunLight`, `WaterBlock`, `fxFoliageReplicator`, and `maps.<map>` for the terrain placement and
 `terrainFile`. The `WORLD_1_*` constants stay as the cited reference: `map-environment.test.ts` checks that world_1 read

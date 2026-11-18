@@ -48,7 +48,9 @@ const sceneModules = {
 ```
 
 An unknown name is a typecheck error at call sites that pass a literal, and a returned `UnknownSceneError` for a name
-read from a URL (`loadSceneDefinition`). The registry is empty until the first scene lands (the match, T-370);
+read from a URL (`loadSceneDefinition`). The registry is empty until the match is registered (T-379); until then its
+map is typed `Partial<Record<...>>`, because the match's params exist (T-378) before its definition does, and T-379
+restores the full `satisfies Record` above;
 `UnknownSceneError` lives in `engine/scenes/scene-definition.ts`, so the registry imports no manager code.
 
 ## The scene lifecycle
@@ -198,6 +200,6 @@ Events belong to one scene, never to the engine.
 - `apps/game/src/engine/scenes/` the scene manager, its state, the transition scope, the definition contract and
   navigation
 - `apps/game/src/scenes/registry.ts` the scene registry
-- `apps/game/src/scenes/params.ts` every scene's params type, and the constants the shell needs to build a scene's
-  params (`DEFAULT_MAP_ID`); the shell imports this file and the registry, no other `scenes/` file
+- `apps/game/src/scenes/params.ts` every scene's params type; the shell imports this file (types) and the registry, no
+  other `scenes/` file
 - `apps/game/src/engine/event-bus.ts` the typed per-scene event bus

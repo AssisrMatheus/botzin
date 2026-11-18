@@ -7,7 +7,7 @@ import {
   parseScenario,
   ScenarioError,
   validateScenario
-} from '../match/scenario.ts';
+} from '../scenes/match/sim/scenario.ts';
 
 /** The commands `window.botzin.scenario` offers. */
 export type ScenarioCommands = {

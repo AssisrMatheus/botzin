@@ -1,14 +1,12 @@
 import { describe, expect, test } from 'bun:test';
 
-import { hotSeatSetup } from '../scenes/match/sim/match-setup.ts';
 import {
-  chooseDifficulty,
-  chosenMissionType,
   DEFAULT_DIFFICULTY,
   difficultyLabel,
   missionTypeOf,
   parseDifficulty
 } from './difficulty.ts';
+import { hotSeatSetup } from './match-setup.ts';
 
 describe('parseDifficulty', () => {
   test('absent is NOVICE, the owner default', () => {
@@ -41,19 +39,20 @@ describe('parseDifficulty', () => {
 });
 
 describe('the match setup', () => {
-  test('carries the chosen room as settings.missionType', () => {
-    chooseDifficulty('pro');
-    expect(chosenMissionType()).toBe(3);
-    expect(hotSeatSetup('world_1', [1, 2]).settings.missionType).toBe(3);
-    chooseDifficulty('advanced');
-    expect(hotSeatSetup('world_1', [1, 2]).settings.missionType).toBe(2);
-    chooseDifficulty('novice');
-    expect(hotSeatSetup('world_1', [1, 2]).settings.missionType).toBe(1);
+  test('carries the room it is given as settings.missionType', () => {
+    for (const difficulty of ['pro', 'advanced', 'novice'] as const) {
+      const missionType = missionTypeOf(difficulty);
+
+      expect(
+        hotSeatSetup('world_1', [1, 2], 1, missionType).settings.missionType
+      ).toBe(missionType);
+    }
   });
 
-  test('an explicit mission type wins over the recorded room', () => {
-    chooseDifficulty('pro');
-    expect(hotSeatSetup('world_1', [1, 2], 1, 2).settings.missionType).toBe(2);
-    chooseDifficulty('novice');
+  test('without a room it plays the default one, whatever an earlier setup chose', () => {
+    expect(hotSeatSetup('world_1', [1, 2], 1, 3).settings.missionType).toBe(3);
+    expect(hotSeatSetup('world_1', [1, 2]).settings.missionType).toBe(
+      missionTypeOf(DEFAULT_DIFFICULTY)
+    );
   });
 });

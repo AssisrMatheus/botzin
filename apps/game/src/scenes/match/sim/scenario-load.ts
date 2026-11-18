@@ -1,8 +1,8 @@
 // Reads `?scenario=` for a dev match page (T-164): compact JSON in the query, or the name of a file under
 // `apps/game/scenarios/` that the dev route serves (`astro.config.mjs`, `/__dev/scenarios/<name>.json`). The result is
-// recorded for `hotSeatSetup`; a refusal is returned as the error to show, and no match starts.
+// returned for `hotSeatSetup` (the match's `resolve` passes it on); a refusal is returned as the error to show, and no
+// match starts.
 import {
-  chooseScenario,
   isScenarioName,
   parseScenario,
   type Scenario,
@@ -11,7 +11,7 @@ import {
   scenarioUrl
 } from './scenario.ts';
 
-/** Reads and records the scenario of `raw` (the `scenario` query value); undefined when there is none. */
+/** Reads the scenario of `raw` (the `scenario` query value); undefined when there is none. */
 export const loadScenario = async (
   raw: null | string,
   fetchText: (url: string) => Promise<string> = async (url) => {
@@ -25,8 +25,6 @@ export const loadScenario = async (
   }
 ): Promise<Error | Scenario | undefined> => {
   const param = scenarioParam(raw);
-
-  chooseScenario(undefined);
 
   if (param === null) {
     return undefined;
@@ -61,8 +59,6 @@ export const loadScenario = async (
   if (scenario instanceof Error) {
     return scenario;
   }
-
-  chooseScenario(scenario);
 
   return scenario;
 };

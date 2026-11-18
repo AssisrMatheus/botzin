@@ -49,6 +49,20 @@
 
 ## Attempt log
 
+### Batch boundary B1: 2026-11-18, orchestrator (after T-376 and T-377, on `776c74f`)
+
+- Clean scope-only worktree at `776c74f` (`work/par/worktree.py add b1 --clean`), real GPU, one key
+  `776c74f-97ee5c7d1f2375d4`; records in `work/t-360/b1/`.
+- **Classic: 10/10 PASS.**
+- **test:e2e: 231 checks pass, 2 fail**, both `[dev] allocation` (real clock 166 unaccepted sites, manual clock 3). This
+  is the open app-wide gate (T-331, T-327, T-328, T-340; owner Q13), not the moves: the same check on the commit before
+  T-376 (`9ec39bc`, `work/t-360/b1/base/`) fails the same way (123 and 2). Site keys compared after undoing the path
+  moves: the sites only in the new run sit in code neither child touched and belong to events the real-clock match
+  happened to play that time (a debris burst at frames 408 to 440, the player list at frame 347, water steps); under the
+  manual clock the two runs differ by one single-sample site (`frameCamera`, 528 B). No moved file gained a site.
+- A first run of both suites failed for a setup reason only (the worktree had no `work/` inputs: an unsplit link list);
+  it is not a result.
+
 ## Owner answers (2026-11-17, on the split plan `work/t-370-plan/plan.md`)
 
 - **Q2, released sim:** a dev build may load `?sim=<version>` from the local CDN, ABI-checked and every file hashed

@@ -1,0 +1,598 @@
+import {
+  createRoomCredentials,
+  formatRoomFragment
+} from '@botzin/transport/room-url';
+import { describe, expect, test } from 'bun:test';
+
+import type { ResolveContext } from '../../engine/scenes/scene-definition.ts';
+import type { MatchParams } from '../params.ts';
+
+import {
+  VersionMismatchError,
+  type Versions
+} from '../../engine/versions/versions.ts';
+import { configuredRelayUrl, joiningOf } from './net/select-transport.ts';
+import {
+  type MatchCapabilities,
+  type MatchData,
+  MatchInputError,
+  planMatchTransport,
+  readMatchParams,
+  resolveMatch,
+  type TransportPlan,
+  type TransportRequest
+} from './resolve.ts';
+import { type Scenario, ScenarioError } from './sim/scenario.ts';
+
+const VERSIONS: Versions = { assets: 'dev', client: 'dev', sim: 'dev' };
+
+const PARAMS: MatchParams = {
+  debug: {
+    aim: false,
+    clock: 'real',
+    idle: 0,
+    lagMs: 0,
+    script: false,
+    shots: 1
+  },
+  map: 'world_1',
+  room: null,
+  setup: {
+    botsPerPlayer: 1,
+    difficulty: 'novice',
+    items: ['SingleCannon'],
+    scenario: null,
+    seed: [2, 3]
+  },
+  versions: VERSIONS
+};
+
+const FACING: Scenario = {
+  bots: [
+    { client: 0, position: [-20, -300, 40], yaw: -1.5707964 },
+    { client: 1, lookAtClient: 0, position: [20, -300, 40] }
+  ],
+  round: 3,
+  wind: { direction: [1, 0], speed: 0 }
+};
+
+/** A transport plan that connects nothing. */
+const PLAN = {
+  /** Never called: `resolve` only decides. */
+  connect: () => {
+    throw new Error('resolve must not connect');
+  }
+} as unknown as TransportPlan;
+
+/** Every relay a context was asked to plan a transport for, in order. */
+const planned: TransportRequest[] = [];
+
+/** A resolve context whose scenario fetch and transport plan record what they were asked for. */
+const contextOf = (
+  fetched: { signal: AbortSignal; url: string }[] = [],
+  text = JSON.stringify(FACING),
+  versions: Pick<Versions, 'assets' | 'client'> = VERSIONS
+): ResolveContext<MatchCapabilities> => ({
+  /** Records the request and answers with `text`. */
+  fetchText: (url, signal) => {
+    fetched.push({ signal, url });
+
+    return Promise.resolve(text);
+  },
+  /** Records the relay it was asked for; a relay that is not `wss://` is the configuration error. */
+  planTransport: (request) => {
+    planned.push(request);
+
+    return request.relay?.startsWith('ws://') === true
+      ? new Error('relay must be wss://')
+      : PLAN;
+  },
+  signal: new AbortController().signal,
+  versions
+});
+
+/** `PARAMS` with one part replaced, as untrusted input. */
+const withPart = (part: Readonly<Record<string, unknown>>): unknown => ({
+  ...PARAMS,
+  ...part
+});
+
+/** Resolves and expects data. */
+const resolved = async (input: unknown): Promise<MatchData> => {
+  const data = await resolveMatch(contextOf(), input);
+
+  if (data instanceof Error) {
+    throw data;
+  }
+
+  return data;
+};
+
+// spec: docs/specs/game/scenes/match.md#resolve
+describe('resolveMatch: valid input', () => {
+  test('params resolve to a local match with the setup the sim starts from', async () => {
+    const data = await resolved(PARAMS);
+
+    expect(data.params).toEqual(PARAMS);
+    expect(data.room).toEqual({ kind: 'local' });
+    expect(data.transport).toBeUndefined();
+    expect(data.setup.mapId).toBe('world_1');
+    expect(data.setup.seed).toEqual([2, 3]);
+    expect(data.setup.settings).toMatchObject({
+      missionType: 1,
+      playersPerClient: 1
+    });
+    expect(data.setup.clients.map(({ items }) => items)).toEqual([
+      ['SingleCannon'],
+      ['SingleCannon']
+    ]);
+    expect('scenario' in data.setup).toBe(false);
+  });
+
+  test('every lobby choice reaches the setup document', async () => {
+    const data = await resolved(
+      withPart({
+        map: 'iceland',
+        setup: {
+          botsPerPlayer: 2,
+          difficulty: 'pro',
+          items: ['AssaultRifle', 'SingleCannon'],
+          scenario: null,
+          seed: [7, 4_294_967_295]
+        }
+      })
+    );
+
+    expect(data.setup.mapId).toBe('iceland');
+    expect(data.setup.seed).toEqual([7, 4_294_967_295]);
+    expect(data.setup.settings).toMatchObject({
+      missionType: 3,
+      playersPerClient: 2
+    });
+    expect(data.setup.clients.map(({ items }) => items)).toEqual([
+      ['AssaultRifle', 'SingleCannon'],
+      ['AssaultRifle', 'SingleCannon']
+    ]);
+  });
+
+  test('the URL form is read, then checked like any other input', async () => {
+    const data = await resolved({
+      url: {
+        hash: '',
+        search: '?match&map=iceland&bots=2&difficulty=advanced&seed=5&shots=2'
+      },
+      versions: VERSIONS
+    });
+
+    expect(data.params.map).toBe('iceland');
+    expect(data.params.debug.shots).toBe(2);
+    expect(data.setup.seed).toEqual([5, 3]);
+    expect(data.setup.settings).toMatchObject({
+      missionType: 2,
+      playersPerClient: 2
+    });
+
+    const refused = await resolveMatch(contextOf(), {
+      url: { hash: '', search: '?match&seed=x' },
+      versions: VERSIONS
+    });
+
+    expect(refused).toBeInstanceOf(MatchInputError);
+    expect((refused as Error).message).toContain('setup.seed');
+  });
+
+  test('a named scenario is fetched under the transition signal and put in the setup', async () => {
+    const fetched: { signal: AbortSignal; url: string }[] = [];
+    const context = contextOf(fetched);
+    const data = await resolveMatch(
+      context,
+      withPart({ setup: { ...PARAMS.setup, scenario: 'facing-40m' } })
+    );
+
+    expect(data).not.toBeInstanceOf(Error);
+    expect(fetched).toHaveLength(1);
+    expect(fetched[0]?.url).toBe('/__dev/scenarios/facing-40m.json');
+    // The transition's own signal, by identity: a superseded load must abort this fetch.
+    expect(fetched[0]?.signal).toBe(context.signal);
+    expect((data as MatchData).setup.scenario).toEqual(FACING);
+  });
+
+  test('a scenario given as JSON needs no fetch', async () => {
+    const fetched: { signal: AbortSignal; url: string }[] = [];
+    const data = await resolveMatch(
+      contextOf(fetched),
+      withPart({
+        setup: { ...PARAMS.setup, scenario: JSON.stringify(FACING) }
+      })
+    );
+
+    expect(fetched).toEqual([]);
+    expect((data as MatchData).setup.scenario).toEqual(FACING);
+  });
+});
+
+// spec: docs/specs/game/scenes/match.md#resolve
+describe('resolveMatch: the room and the transport', () => {
+  const credentials = createRoomCredentials();
+  const fragment = formatRoomFragment(credentials);
+
+  test('a fragment joins its room through the relay the params name', async () => {
+    const data = await resolved(
+      withPart({
+        room: { fragment, host: false, relay: 'wss://relay.example/room' }
+      })
+    );
+
+    expect(data.room).toEqual({ kind: 'join', ...credentials });
+    expect(data.transport).toBe(PLAN);
+    expect(planned.at(-1)).toEqual({
+      joining: true,
+      relay: 'wss://relay.example/room'
+    });
+  });
+
+  test('host without a fragment makes a fresh room', async () => {
+    const data = await resolved(
+      withPart({ room: { fragment: '', host: true, relay: null } })
+    );
+
+    expect(planned.at(-1)).toEqual({ joining: false, relay: null });
+
+    expect(data.room.kind).toBe('host');
+    expect(data.transport).toBe(PLAN);
+  });
+
+  test('a fragment that is present but unusable is an error, never a local match', async () => {
+    const refused = await resolveMatch(
+      contextOf(),
+      withPart({ room: { fragment: '#r=only', host: false, relay: null } })
+    );
+
+    expect(refused).toBeInstanceOf(Error);
+    expect(refused).not.toBeInstanceOf(MatchInputError);
+  });
+
+  test('a relay that is not secure fails before anything connects', async () => {
+    const refused = await resolveMatch(
+      contextOf(),
+      withPart({
+        room: { fragment, host: false, relay: 'ws://relay.example/room' }
+      })
+    );
+
+    expect(refused).toBeInstanceOf(Error);
+  });
+
+  test('a room request that is neither a fragment nor host is the local match', async () => {
+    const data = await resolved(
+      withPart({ room: { fragment: '', host: false, relay: 'ws://ignored' } })
+    );
+
+    expect(data.room).toEqual({ kind: 'local' });
+    expect(data.transport).toBeUndefined();
+  });
+
+  test('a local match plans no transport at all', async () => {
+    const before = planned.length;
+
+    await resolved(PARAMS);
+    await resolved(
+      withPart({ room: { fragment: '', host: false, relay: 'ws://ignored' } })
+    );
+    expect(planned).toHaveLength(before);
+  });
+
+  test('the page capability reads the relay the params name, and refuses one that is not secure', () => {
+    const insecure = planMatchTransport({
+      joining: false,
+      relay: 'ws://relay.example/room'
+    });
+    const unlisted = planMatchTransport({
+      joining: true,
+      relay: 'wss://relay.example/room'
+    });
+
+    expect(insecure).toBeInstanceOf(Error);
+    // Without a build configuration no relay is on the allowlist: the named relay was read, then refused by name.
+    expect(unlisted).toBeInstanceOf(Error);
+    expect((unlisted as Error).message).toContain('not allowed');
+    expect((insecure as Error).message).not.toBe((unlisted as Error).message);
+  });
+});
+
+// spec: docs/specs/game/scenes/match.md#resolve
+describe('the transport plan reads the two values in place of a page URL', () => {
+  test('joining is taken as given, and from a URL it is the fragment that says so', () => {
+    expect(joiningOf({ joining: true, relay: null })).toBe(true);
+    expect(joiningOf({ joining: false, relay: null })).toBe(false);
+    expect(
+      joiningOf(
+        `https://game.example/?match${formatRoomFragment(createRoomCredentials())}`
+      )
+    ).toBe(true);
+    expect(joiningOf('https://game.example/?match&host')).toBe(false);
+  });
+
+  test('the relay is taken as given: null and empty leave the build value', () => {
+    expect(configuredRelayUrl({ joining: false, relay: null }, 'wss://b')).toBe(
+      'wss://b'
+    );
+    expect(configuredRelayUrl({ joining: false, relay: '' }, 'wss://b')).toBe(
+      'wss://b'
+    );
+    expect(
+      configuredRelayUrl({ joining: false, relay: 'wss://named' }, 'wss://b')
+    ).toBe('wss://named');
+    expect(
+      configuredRelayUrl({ joining: false, relay: null }, undefined)
+    ).toBeUndefined();
+  });
+});
+
+// spec: docs/specs/game/engine/scene-management.md#versions-on-every-transition
+describe('resolveMatch: versions', () => {
+  test('another client is a VersionMismatchError naming the versions the input requires', async () => {
+    const required = { ...VERSIONS, client: '2026-11-17-22.4.9' };
+    const refused = await resolveMatch(
+      contextOf(),
+      withPart({ versions: required })
+    );
+
+    expect(refused).toBeInstanceOf(VersionMismatchError);
+    expect((refused as VersionMismatchError).required).toEqual(required);
+  });
+
+  test('other assets are a VersionMismatchError too', async () => {
+    expect(
+      await resolveMatch(
+        contextOf(),
+        withPart({ versions: { ...VERSIONS, assets: '2026-11-17-22.4.9' } })
+      )
+    ).toBeInstanceOf(VersionMismatchError);
+  });
+
+  test('the comparison is with this page, whatever it runs', async () => {
+    const page = { assets: '2026-11-18-9.0.0', client: '2026-11-18-9.0.1' };
+
+    expect(await resolveMatch(contextOf([], '', page), PARAMS)).toBeInstanceOf(
+      VersionMismatchError
+    );
+    expect(
+      await resolveMatch(
+        contextOf([], '', page),
+        withPart({ versions: { ...page, sim: 'dev' } })
+      )
+    ).not.toBeInstanceOf(Error);
+  });
+
+  test('a sim other than the working tree build is refused until released sims load', async () => {
+    for (const sim of ['2026-11-17-22.4.9', null]) {
+      const refused = await resolveMatch(
+        contextOf(),
+        withPart({ versions: { ...VERSIONS, sim } })
+      );
+
+      expect(refused).toBeInstanceOf(MatchInputError);
+      expect((refused as Error).message).toContain('versions.sim');
+    }
+  });
+
+  test('a version mismatch is reported before the scenario is fetched', async () => {
+    const fetched: { signal: AbortSignal; url: string }[] = [];
+
+    await resolveMatch(
+      contextOf(fetched),
+      withPart({
+        setup: { ...PARAMS.setup, scenario: 'facing-40m' },
+        versions: { ...VERSIONS, client: 'other' }
+      })
+    );
+    expect(fetched).toEqual([]);
+  });
+});
+
+// spec: docs/specs/game/scenes/match.md#resolve
+describe('resolveMatch: malformed input', () => {
+  const debug = PARAMS.debug;
+  const setup = PARAMS.setup;
+  const cases: readonly (readonly [string, unknown, string])[] = [
+    ['not an object', 'match', 'input'],
+    ['null', null, 'input'],
+    ['an array', [PARAMS], 'input'],
+    ['no versions', withPart({ versions: undefined }), 'versions'],
+    [
+      'a numeric client version',
+      withPart({ versions: { ...VERSIONS, client: 1 } }),
+      'versions'
+    ],
+    [
+      'a numeric assets version',
+      withPart({ versions: { ...VERSIONS, assets: 1 } }),
+      'versions'
+    ],
+    [
+      'a numeric sim version',
+      withPart({ versions: { ...VERSIONS, sim: 1 } }),
+      'versions must hold'
+    ],
+    [
+      'no sim version at all',
+      withPart({ versions: { assets: 'dev', client: 'dev' } }),
+      'versions must hold'
+    ],
+    ['a map with a path', withPart({ map: '../world_1' }), 'map'],
+    ['an empty map', withPart({ map: '' }), 'map'],
+    ['a numeric map', withPart({ map: 1 }), 'map'],
+    ['no debug', withPart({ debug: undefined }), 'debug'],
+    ['aim as text', withPart({ debug: { ...debug, aim: 'enemy' } }), 'debug'],
+    [
+      'script as text',
+      withPart({ debug: { ...debug, script: 'fire' } }),
+      'debug'
+    ],
+    [
+      'an unknown clock',
+      withPart({ debug: { ...debug, clock: 'auto' } }),
+      'debug.clock'
+    ],
+    [
+      'no clock',
+      withPart({ debug: { ...debug, clock: undefined } }),
+      'debug.clock'
+    ],
+    [
+      'lag just below zero',
+      withPart({ debug: { ...debug, lagMs: -0.5 } }),
+      'lagMs'
+    ],
+    ['idle NaN', withPart({ debug: { ...debug, idle: Number.NaN } }), 'idle'],
+    ['idle negative', withPart({ debug: { ...debug, idle: -1 } }), 'idle'],
+    [
+      'shots a fraction',
+      withPart({ debug: { ...debug, shots: 1.5 } }),
+      'shots'
+    ],
+    ['shots as text', withPart({ debug: { ...debug, shots: '1' } }), 'shots'],
+    ['lag NaN', withPart({ debug: { ...debug, lagMs: Number.NaN } }), 'lagMs'],
+    ['lag negative', withPart({ debug: { ...debug, lagMs: -5 } }), 'lagMs'],
+    [
+      'lag infinite',
+      withPart({ debug: { ...debug, lagMs: Number.POSITIVE_INFINITY } }),
+      'lagMs'
+    ],
+    ['room as text', withPart({ room: '#r=a&s=b' }), 'room'],
+    [
+      'room without a fragment',
+      withPart({ room: { host: true, relay: null } }),
+      'room'
+    ],
+    [
+      'room host as text',
+      withPart({ room: { fragment: '', host: 'yes', relay: null } }),
+      'room'
+    ],
+    [
+      'room relay as a number',
+      withPart({ room: { fragment: '', host: true, relay: 1 } }),
+      'room'
+    ],
+    ['no setup', withPart({ setup: undefined }), 'setup'],
+    [
+      'three bots',
+      withPart({ setup: { ...setup, botsPerPlayer: 3 } }),
+      'botsPerPlayer'
+    ],
+    [
+      'no bots',
+      withPart({ setup: { ...setup, botsPerPlayer: 0 } }),
+      'botsPerPlayer'
+    ],
+    [
+      'a bot and a half',
+      withPart({ setup: { ...setup, botsPerPlayer: 1.5 } }),
+      'botsPerPlayer'
+    ],
+    [
+      'an unknown difficulty',
+      withPart({ setup: { ...setup, difficulty: 'PRO' } }),
+      'difficulty'
+    ],
+    ['no items', withPart({ setup: { ...setup, items: [] } }), 'items'],
+    [
+      'items as text',
+      withPart({ setup: { ...setup, items: 'SingleCannon' } }),
+      'items'
+    ],
+    [
+      'an item key with a path',
+      withPart({ setup: { ...setup, items: ['SingleCannon', '../x'] } }),
+      'items'
+    ],
+    ['a numeric item', withPart({ setup: { ...setup, items: [1] } }), 'items'],
+    [
+      'a scenario object',
+      withPart({ setup: { ...setup, scenario: FACING } }),
+      'scenario'
+    ],
+    ['a one-number seed', withPart({ setup: { ...setup, seed: [2] } }), 'seed'],
+    [
+      'a three-number seed',
+      withPart({ setup: { ...setup, seed: [2, 3, 4] } }),
+      'seed'
+    ],
+    [
+      'a negative seed',
+      withPart({ setup: { ...setup, seed: [-1, 3] } }),
+      'seed'
+    ],
+    [
+      'a seed above u32',
+      withPart({ setup: { ...setup, seed: [2, 4_294_967_296] } }),
+      'seed'
+    ],
+    [
+      'a fractional seed',
+      withPart({ setup: { ...setup, seed: [2.5, 3] } }),
+      'seed'
+    ],
+    ['a seed as text', withPart({ setup: { ...setup, seed: '2,3' } }), 'seed'],
+    [
+      'a url whose search is not text',
+      { url: { hash: '', search: 1 }, versions: VERSIONS },
+      'map'
+    ],
+    [
+      'a url whose hash is not text',
+      { url: { hash: 1, search: '?match' }, versions: VERSIONS },
+      'map'
+    ]
+  ];
+
+  for (const [name, input, path] of cases) {
+    test(`${name} is refused naming ${path}`, async () => {
+      const refused = await resolveMatch(contextOf(), input);
+
+      expect(refused).toBeInstanceOf(MatchInputError);
+      expect((refused as Error).message).toContain(path);
+      expect((refused as Error).name).toBe('MatchInputError');
+    });
+  }
+
+  test('the boundary values are accepted', () => {
+    expect(
+      readMatchParams(
+        withPart({
+          debug: { ...debug, clock: 'manual', idle: 0, lagMs: 0, shots: 0 },
+          setup: { ...setup, botsPerPlayer: 2, seed: [0, 4_294_967_295] }
+        })
+      )
+    ).not.toBeInstanceOf(Error);
+  });
+
+  test('fields the params do not have are dropped, not carried into the data', () => {
+    const params = readMatchParams(
+      withPart({ extra: 1, setup: { ...setup, extra: 2 } })
+    );
+
+    expect(params).toEqual(PARAMS);
+  });
+
+  test('a scenario that cannot be read is the scenario error, and no match data', async () => {
+    const missing = await resolveMatch(
+      {
+        ...contextOf(),
+        /** A dev server without the file. */
+        fetchText: () => Promise.reject(new Error('HTTP 404'))
+      },
+      withPart({ setup: { ...setup, scenario: 'nope' } })
+    );
+
+    expect(missing).toBeInstanceOf(ScenarioError);
+    expect(
+      await resolveMatch(
+        contextOf(),
+        withPart({ setup: { ...setup, scenario: '{"round":0}' } })
+      )
+    ).toBeInstanceOf(Error);
+  });
+});

@@ -7,11 +7,11 @@ import { contentKeys } from '@botzin/snapshot/snapshot';
 import { describe, expect, test } from 'bun:test';
 
 import content from '../../../../../../packages/game-schema/fixtures/content.mvp.json';
-import { chooseDifficulty, missionTypeOf } from '../../../match/difficulty.ts';
 import {
   effectiveCeiling,
   visibleSamples
 } from '../../../renderer/trajectory-aid.ts';
+import { missionTypeOf } from './difficulty.ts';
 import { createInputSource } from './input-source.ts';
 import { clientIdsOf, hotSeatSetup } from './match-setup.ts';
 import { createFireScript } from './scripted-inputs.ts';
@@ -164,7 +164,6 @@ const nearest = (
 
 describe('the trajectory aid against the simulation flight', () => {
   test('every sample lies on the path the shell then flew, and the fractions rise to the hit', async () => {
-    chooseDifficulty('novice');
     // The path from the session that holds one tick longer, the flight from the one that releases: the same charge.
     const { aimed, count } = shoot(await start(1), 51);
     const { flight } = shoot(await start(1), 50);
@@ -212,7 +211,6 @@ describe('the trajectory aid against the simulation flight', () => {
       ['advanced', 0.5],
       ['pro', 0]
     ] as const) {
-      chooseDifficulty(difficulty);
       const { aimed, ceiling, count } = shoot(
         await start(missionTypeOf(difficulty))
       );
@@ -230,6 +228,5 @@ describe('the trajectory aid against the simulation flight', () => {
     expect(advanced?.drawn).toBeGreaterThan(0);
     expect(advanced?.drawn).toBeLessThan(advanced?.count ?? 0);
     expect(pro?.drawn).toBe(0);
-    chooseDifficulty('novice');
   });
 });

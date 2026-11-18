@@ -15,13 +15,3 @@ export const parseItems = (raw: null | string): readonly string[] => {
 
   return keys.length === 0 ? DEFAULT_ITEMS : keys;
 };
-
-let chosen: readonly string[] = DEFAULT_ITEMS;
-
-/** Records the items before the match starts (the shell reads the URL once). */
-export const chooseItems = (items: readonly string[]) => {
-  chosen = items;
-};
-
-/** The recorded items, which `hotSeatSetup` gives every client. */
-export const chosenItems = () => chosen;

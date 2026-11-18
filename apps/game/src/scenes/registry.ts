@@ -10,13 +10,14 @@ import { UnknownSceneError } from '../engine/scenes/scene-definition.ts';
 /** A scene module: it exports one definition named `scene`. */
 type SceneModule = { readonly scene: AnySceneDefinition<object> };
 
-/** Every scene, by name. Empty until the first scene lands (the match, T-370). */
+/**
+ * Every scene, by name. Still empty, and `Partial`, until the match's definition has its `create` and is registered
+ * (T-379): its params, `resolve` and `planAssets` exist (T-378), the scene does not run through the manager yet.
+ */
 // spec: docs/specs/game/engine/scene-management.md#the-registry
-// eslint-disable-next-line @typescript-eslint/no-generated-empty-object-type -- empty until the first scene lands (T-370)
-export const sceneModules = {} satisfies Record<
-  SceneName,
-  () => Promise<SceneModule>
->;
+export const sceneModules: Partial<
+  Record<SceneName, () => Promise<SceneModule>>
+> = {};
 
 /** Whether `name` is a registered scene (a name read from a URL is untrusted). */
 const isSceneName = (name: string): name is SceneName =>
@@ -31,7 +32,9 @@ export const loadSceneDefinition = async (
     return new UnknownSceneError(name);
   }
 
-  const load: () => Promise<SceneModule> = sceneModules[name];
+  const load = sceneModules[name];
 
-  return (await load()).scene;
+  return load === undefined
+    ? new UnknownSceneError(name)
+    : (await load()).scene;
 };

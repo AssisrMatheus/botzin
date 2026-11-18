@@ -76,8 +76,7 @@ apps/game/src/
     pools/                object pool, fixed-capacity slot buffer
   scenes/
     registry.ts           scene name -> dynamic import
-    params.ts             SceneParams: every scene's params type, and the constants the shell
-                          needs to build them (DEFAULT_MAP_ID)                (pure)
+    params.ts             SceneParams: every scene's params type              (pure)
     match/
       scene.ts            the SceneDefinition: resolve, planAssets, create
       resolve.ts
@@ -99,13 +98,13 @@ only to show where they go.
 
 ## What each top-level folder may import
 
-| Folder        | May import                                                                                                                                                                                                                                                     | Never imports                                                 |
-| ------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------- |
-| `shell/`      | `shell/`, `@botzin/*` data packages; `engine/engine.ts` by dynamic import only; `shell/Game.tsx` alone imports `scenes/registry.ts`, which holds only dynamic imports; `scenes/params.ts` (types, and the constants the shell needs to build a scene's params) | `render-kit/`, any other `scenes/` file, `three` (statically) |
-| `engine/`     | `engine/`, `three/webgpu`, `@botzin/*` packages                                                                                                                                                                                                                | `render-kit/`, `scenes/`, `shell/` React modules              |
-| `render-kit/` | `render-kit/`, `engine/` (types and context), `three/webgpu`, `@botzin/*`                                                                                                                                                                                      | `scenes/`, `shell/`                                           |
-| `scenes/<a>/` | its own folder, `scenes/params.ts`, `render-kit/`, `engine/`, `@botzin/*`                                                                                                                                                                                      | another scene's folder, `shell/` React modules                |
-| `debug/`      | anything                                                                                                                                                                                                                                                       | (it is only reached behind the debug-build gate)              |
+| Folder        | May import                                                                                                                                                                                             | Never imports                                                 |
+| ------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------- |
+| `shell/`      | `shell/`, `@botzin/*` data packages; `engine/engine.ts` by dynamic import only; `shell/Game.tsx` alone imports `scenes/registry.ts`, which holds only dynamic imports; `scenes/params.ts` (types only) | `render-kit/`, any other `scenes/` file, `three` (statically) |
+| `engine/`     | `engine/`, `three/webgpu`, `@botzin/*` packages                                                                                                                                                        | `render-kit/`, `scenes/`, `shell/` React modules              |
+| `render-kit/` | `render-kit/`, `engine/` (types and context), `three/webgpu`, `@botzin/*`                                                                                                                              | `scenes/`, `shell/`                                           |
+| `scenes/<a>/` | its own folder, `scenes/params.ts`, `render-kit/`, `engine/`, `@botzin/*`                                                                                                                              | another scene's folder, `shell/` React modules                |
+| `debug/`      | anything                                                                                                                                                                                               | (it is only reached behind the debug-build gate)              |
 
 - The engine does not import the registry: the composition root (`shell/Game.tsx`) passes `scenes/registry.ts` to
   `createEngine`, so `engine/` stays free of any scene. The registry holds only dynamic imports, so this one static

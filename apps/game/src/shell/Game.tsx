@@ -15,11 +15,9 @@ import type { MatchEngine } from '../renderer/match-engine.ts';
 
 import { DEBUG_BUILD } from '../debug/debug-build.ts';
 import { WebGpuUnavailableError } from '../engine/webgpu-error.ts';
-import { chooseBotsPerPlayer, parseBotsPerPlayer } from '../match/bot-count.ts';
-import { chooseDifficulty, parseDifficulty } from '../match/difficulty.ts';
 import { createGameBus } from './game-bus.ts';
 import { Hud } from './Hud.tsx';
-import { parseMapId } from './map-param.ts';
+import { matchInputOf } from './match-input.ts';
 import { trackViewport } from './viewport.ts';
 
 const log = createLogger().scope('game');
@@ -63,8 +61,6 @@ export const Game = () => {
     }
 
     const params = new URLSearchParams(location.search);
-    chooseBotsPerPlayer(parseBotsPerPlayer(params.get('bots')));
-    chooseDifficulty(parseDifficulty(params.get('difficulty')));
     const stopTracking = trackViewport(stageElement, bus);
     let disposed = false;
     let stopEngine: (() => void) | undefined;
@@ -108,27 +104,6 @@ export const Game = () => {
 
         const manualClock = params.get('clock') === 'manual';
 
-        // A scenario (T-164) overrides the match's start and is read before the setup is built. The match exists only in dev,
-        // so the branch, `scenario.ts` and its dev route vanish from production builds.
-        if (import.meta.env.DEV && params.has('match')) {
-          const items = await import('../match/items.ts');
-
-          items.chooseItems(items.parseItems(params.get('items')));
-
-          const scenario = await (
-            await import('../match/scenario-load.ts')
-          ).loadScenario(params.get('scenario'));
-
-          if (scenario instanceof Error) {
-            bus.dispatch({
-              message: scenario.message,
-              status: 'error',
-              type: 'renderer/failed'
-            });
-
-            return;
-          }
-        }
         // The live timer and listener counts (T-220) wrap the page's registrations before the engine makes any, so they
         // count every one. Same literal gate as the lever registry below (T-137).
         const live =
@@ -146,24 +121,13 @@ export const Game = () => {
             ? await (
                 await import('../renderer/match-engine.ts')
               ).createMatchEngine({
-                aim: params.get('aim') === 'enemy',
                 bus,
                 canvas: canvasElement,
-                idle: Number(params.get('idle') ?? 0),
-                lagMs: Number(params.get('lag') ?? 0),
-                location: {
-                  hash: location.hash,
-                  host: params.has('host'),
-                  href: location.href
-                },
-                manualClock,
-                map: parseMapId(params.get('map')),
-                script: params.get('script') === 'fire',
-                seed: [
-                  Number(params.get('seed') ?? 2),
-                  Number(params.get('seed2') ?? 3)
-                ],
-                shots: Number(params.get('shots') ?? 1)
+                href: location.href,
+                // spec: docs/specs/game/scenes/match.md#params
+                // The match reads and checks its own params (the scene's `resolve`); a refusal, a scenario that
+                // cannot be read included, comes back as the failure shown below.
+                input: matchInputOf(location)
               })
             : await (
                 await import('../renderer/engine.ts')

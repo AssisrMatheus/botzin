@@ -1,6 +1,6 @@
 // Match scenarios (T-164): a dev override of the match's starting state, never a rule of the original. `?scenario=` carries
 // compact JSON or the name of a file under `apps/game/scenarios/`; this module parses and validates it (a bad value is refused
-// with a message, never clamped) and records the choice for `hotSeatSetup`, which puts it into the setup document. The sim
+// with a message, never clamped); `hotSeatSetup` puts the parsed scenario it is given into the setup document. The sim
 // applies it at match start (`packages/sim/src/scenario.rs`), so it is part of the hashed state, and the share URL keeps the
 // query, so both peers of a relay match open the same scenario. Docs: `docs/architecture/scenarios.md`.
 
@@ -315,13 +315,3 @@ export const scenarioParam = (
 
   return text.startsWith('{') ? { json: text } : { name: text };
 };
-
-let chosen: Scenario | undefined;
-
-/** Records the scenario before the match starts (the shell reads the URL once); undefined clears it. */
-export const chooseScenario = (scenario: Scenario | undefined) => {
-  chosen = scenario;
-};
-
-/** The recorded scenario, which `hotSeatSetup` puts into the setup. */
-export const chosenScenario = () => chosen;
