@@ -76,6 +76,16 @@
 - Phase C is prepared, not started (owner): `work/par/phase-c-brief.md` and the rule lists under
   `work/{t380,t389,t391}/oracle/`.
 
+### Phase C, session of 2026-11-18 (orchestrator, workers in scope-only worktrees)
+
+- Done and validated: T-380, T-381, T-382, T-383, T-385, T-388, T-389, T-391 (T-381, T-385 and T-389 closed by the
+  owner on the orchestrator's check after a failed second pass). Committed, not validated: T-384 (`ebadefa`), T-386
+  (`1cc010b`). Not started: T-387. `renderer/match-engine.ts` is 1,939 lines.
+- For B3: the body's real-clock allocation sites sum to about 200 B/frame before and after Phase C and move between
+  sibling functions (`work/t-360/alloc/wave3-merged-allocation.out`); the coded causes of P1, P3, P4 and P6 are
+  removed, the remaining source is not identified. The owner decides whether that residue is T-400's.
+- Detail: [handoff 2026-11-18, session 5](../../handoff/2026-11-18-engine-refactor-6.md).
+
 ## Owner answers (2026-11-17, on the split plan `work/t-370-plan/plan.md`)
 
 - **Q2, released sim:** a dev build may load `?sim=<version>` from the local CDN, ABI-checked and every file hashed
