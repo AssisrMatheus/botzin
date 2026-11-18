@@ -1,0 +1,15 @@
+{
+  "description": "Runs a task's fixed mutation oracle: one mutant at a time, byte-identical restore, scope-only worktree shards (T-397)",
+  "devDependencies": {
+    "@botzin/rust-gate": "workspace:*"
+  },
+  "name": "@botzin/mutate",
+  "private": true,
+  "scripts": {
+    "lint": "rust-gate cargo machete && rust-gate licences && rust-gate cargo deny --log-level error check advisories bans sources && rust-gate cargo clippy --all-targets --locked -- -D warnings",
+    "start": "rust-gate cargo run --locked --quiet --package botzin-mutate --",
+    "test": "rust-gate cargo test --locked",
+    "typecheck": "rust-gate cargo check --all-targets --locked && RUSTDOCFLAGS='-D warnings' rust-gate cargo doc --no-deps --document-private-items --locked"
+  },
+  "type": "module"
+}

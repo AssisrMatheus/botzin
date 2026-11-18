@@ -102,6 +102,26 @@ by a human, a harness, or REA's `capture-*` and `debug-with-*` commands, as long
   regenerated only by its documented capture steps.
 - **Planned:** a CI or pre-commit check that oracle scripts under `tooling/` match a recorded hash.
 
+### Validator rounds (owner, 2026-11-17)
+
+Speed without losing quality: a task gets at most two validator passes, and each pass leaves the evidence that names
+the cause of any FAIL.
+
+- **The first pass fixes the oracle.** The first validator draws its mutation set once, as broadly as it judges the
+  task needs, and writes it under `work/<task>/oracle/`: the mutant list, the runner, and the equivalent mutants with
+  their reasons. The task's Oracle line names that list from then on. The worker kills the survivors; the closing
+  validator runs the same list, judges survivors only against the equivalent list, and draws no new mutants. A defect
+  it finds by reading still fails the task, stated concretely (file and line, the scenario that shows it).
+- **One tool runs the list.** `tooling/mutate` applies one mutant at a time in scope-only worktree shards, runs the check
+  through `run-record` with `--timeout auto`, restores byte for byte, reports KILLED or SURVIVED with the first failing
+  line, duration and log, and passes only when every survivor is on the equivalent list
+  ([`tooling/index.md`](../../tooling/index.md#mutate)); validators do not write their own runner.
+- **Group by batch.** Tasks finished together share one validator run, with one verdict per task.
+- **Logs and profiles for every run.** Each oracle and validator run keeps what a fix needs: its run record (log and
+  result), the failing test names per mutant, for a browser run the console and network logs and a frame of the
+  failing state, the allocation-site report for an allocation gate, and per-test timings or a performance trace for a
+  timing check. A FAIL cites them, so the next attempt starts from the cause, not from a re-run.
+
 ## Models
 
 A strong oracle lets the cheaper agent do the bulk of the work. Run `re-analyst` (Sonnet or Codex) inside the loop

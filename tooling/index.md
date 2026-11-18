@@ -30,6 +30,7 @@ levels: [`docs/architecture/logging.md`](../docs/architecture/logging.md). `cite
 | [review-board](#review-board)         | `@botzin/review-board`     | Rust             | Serves a manifest of visual decisions (items with images, highlighted regions, drag-needle compares with a masked version, choice buttons, notes) as one local web page for the owner to review from another machine; prints each answer on stdout (`READY`, `OPEN`, `ANSWER`, `RESULT`, `DONE`) and exits when the owner submits                                                                                                                                                                                                                                   |
 | [release](#release)                   | `@botzin/release`          | Rust             | Publishes and checks immutable local sim and client releases, channels and the local CDN (T-365)                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
 | [run-record](#run-record)             | `@botzin/run-record`       | Rust             | Computes the run-record key of a suite (short HEAD hash plus 16-hex sha256 of the diff, untracked files, lockfiles, built WASM, browser version, adapter and `work/` input listing) and does "use the record, else run" under `work/runs/<key>/<suite>.lock`, tee-ing `<suite>.log` and writing `<suite>.result` (T-283)                                                                                                                                                                                                                                            |
+| [mutate](#mutate)                     | `@botzin/mutate`           | Rust             | Runs a task's fixed mutation oracle (T-397): reads a mutant list, applies one mutant at a time in scope-only worktree shards, runs the check through `run-record` with `--timeout auto`, restores byte for byte (sha256), prints KILLED or SURVIVED per mutant with the first failing line, duration and log, and judges the survivors against an equivalent list                                                                                                                                                                                                   |
 | [portability-scan](#portability-scan) | `@botzin/portability-scan` | Rust             | Scans package scripts, `.husky` hooks, `lint-staged.config.mjs` and the sources of every workspace for constructs that run on one OS only (POSIX utilities, `VAR=x cmd`, `cargo` by name, `/tmp`, `/proc`, `setsid`, `sha256sum`, slash-joined paths, `HOME`, `.cmd` shims) and prints each with `file:line`; one PASS or FAIL line (T-025 oracle)                                                                                                                                                                                                                  |
 | [sim-derive](#sim-derive)             | `@botzin/sim-derive`       | Rust             | Reduces the original terrain to its heights, each static's DTS to its collision meshes and each placed `.dif` to its collision document (`derive`), checks the result against the originals through the sim's readers (heights equal, hull planes bit for bit, 4000 casts per shape), and records two-peer test replays plus the validator's tamper set (`fixtures`); the validator's CLI is `botzin-validate` in `packages/validator` (T-135)                                                                                                                      |
 
@@ -431,6 +432,56 @@ the same as run-record's own kill. `auto` is resolved before the slice relaunch,
 time (limit plus grace). A run cut by the limit stays a timed-out (invalid) record and is no sample. A fixed `--timeout <secs>` or none behaves as before.
 
 Example: `pnpm --filter @botzin/run-record start run --suite unit-sim --adapter rtx3070 -- cargo test -p botzin-sim`
+
+### mutate
+
+`pnpm --filter @botzin/mutate start run --list <mutants.json>... [--file <key>=<path>]... [options] -- <check command>`
+`pnpm --filter @botzin/mutate start check-list --list <mutants.json>... [--file <key>=<path>]...`
+`pnpm --filter @botzin/mutate start equivalent --results <results.json> --equivalent <file>`
+
+The way to run a validator's fixed oracle (`docs/architecture/validation.md`, "Validator rounds"; T-397). The list is a
+JSON array of `{id, file, find, repl|replace, occ|occurrence, desc, check}`: `file` is a key of a `--file <key>=<path>`
+map or a path under the root; `find` must match the target once, or at `occ` (from 0) when it matches more than once;
+`check` replaces the run's check for that mutant. Several `--list` files join into one run (ids must stay unique).
+Before anything runs, every anchor is checked against the snapshot of the target files (sha256 of each, written to
+`<out>/orig.sha256`; a second start with the same `--out` refuses when a target differs from it), then the
+unmutated check runs as a baseline in each tree (`--no-baseline` skips it), and its duration sets the `auto` limit.
+
+| Option                    | Default                          | Meaning                                                                                                                                                                                        |
+| ------------------------- | -------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `--shards <n>`            | `1`                              | Worktree shards; the list is split round-robin, one thread and one worktree each, results merged in list order                                                                                 |
+| `--in-place`              | off                              | Run in the main tree instead (one worker): the live mutant is in the main tree's files, so use it only when nothing reads them                                                                 |
+| `--suite <name>`          | none                             | Run the check through `run-record run --suite <name> --root <tree> --timeout auto` (records, slice, `{timeout}` rules, T-396)                                                                  |
+| `--timeout <spec>`        | `auto`                           | `<secs>`, `auto` or `auto:<factor>`: run-record's p99 limit when its history has one, else the baseline's duration times 3, at least 30 s (1800 s with no baseline); a hang is KILLED(timeout) |
+| `--cwd <dir>`             | `.`                              | Where the check runs, relative to the tree                                                                                                                                                     |
+| `--scope`, `--paths`      | `apps packages tooling`          | The sparse-checkout cone of a worktree, and the paths whose uncommitted changes and untracked files it carries                                                                                 |
+| `--link`, `--copy`        | none                             | Paths under the root symlinked or copied into every worktree (read-only `work/` inputs)                                                                                                        |
+| `--port <file>=<p>[,<p>]` | none                             | Port literals in `<file>` shift by shard index times `--port-step` (default 10) in each worktree                                                                                               |
+| `--clean`                 | off                              | Worktrees from HEAD alone: no uncommitted diff, untracked file or lockfile is carried; for a main tree that is mid-edit (targets must still equal the main tree's)                             |
+| `--no-install`, `--keep`  | off                              | Skip `pnpm install --frozen-lockfile --prefer-offline` in a worktree; keep the worktrees (logs are archived either way)                                                                        |
+| `--only <id>`             | all                              | Run only these mutants                                                                                                                                                                         |
+| `--equivalent <file>`     | none                             | Text or Markdown list of equivalent survivors (`- V16: reason`, `V20 reason`, `\| T04 \| reason \|`, `R01: deferred: <named later task>`)                                                      |
+| `--out <dir>`             | `work/mutate/<unix time>`        | `results.txt`, `results.json`, `orig.sha256`, and per shard `<id>.log`, the baseline log and `archive/`                                                                                        |
+| `--run-record <path>`     | `<root>/target/debug/run-record` | The run-record binary                                                                                                                                                                          |
+
+A worktree is `git worktree add --no-checkout` at HEAD with a sparse cone, plus the main tree's uncommitted diff, its
+untracked files (`turbo-*.cfg` excepted), both lockfiles, `packages/*/dist` except `*-spike`, `apps/*/.env.local`, the
+links and copies, then `pnpm install`. Every carried file and every target is compared with the main tree's sha256
+before any mutant runs, and the main tree's targets are compared with the snapshot again at the end: a mutant live in
+the main tree when a worktree is made, or any write to it, fails the run. After a shard the logs and run records under
+the worktree's `work/` go to `<out>/shard-<i>/archive/`, then the worktree is removed.
+
+One mutant is live at a time, in one file; the check is a child in its own process group. SIGINT, SIGTERM and SIGHUP
+(and Ctrl-C on Windows) set a flag: the runner ends the check's process group, restores the live mutant, verifies every
+snapshotted file's sha256 and exits 130 with the partial results; the same restore runs on an error or a panic. Nothing
+is killed by name pattern. Per mutant the line is `<id>: KILLED|KILLED(timeout)|SURVIVED [desc] <first failing line>
+(<s> s) <log>`; the first failing line is the first bun `(fail)` line, else a `FAILED`/`FAIL` line, a panic, an
+`error` line, else the last line. The summary lists the killed count, the timed-out ids and the survivors; `PASS` only
+when every mutant is killed, or every survivor is on the `--equivalent` list with a reason (a named deferral counts);
+exit 0 PASS, 1 FAIL, 2 error (an anchor that does not match once, a failing baseline, a snapshot mismatch), 130 stopped.
+`check-list` checks the anchors alone; `equivalent` re-judges a `results.json`.
+
+Gates: `pnpm --filter @botzin/mutate lint|typecheck|test`. The logic and its tests live in the library (`cargo test -p botzin-mutate`).
 
 ### release
 

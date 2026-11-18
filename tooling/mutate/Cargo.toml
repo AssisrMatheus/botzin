@@ -1,0 +1,29 @@
+[package]
+name = "botzin-mutate"
+version = "0.1.0"
+description = "Runs a task's fixed mutation oracle: applies one mutant at a time, restores byte for byte, shards across scope-only worktrees (T-397)."
+edition.workspace = true
+publish.workspace = true
+rust-version.workspace = true
+
+[lib]
+name = "mutate"
+
+[[bin]]
+name = "mutate"
+path = "src/main.rs"
+# The binary only parses arguments and wires the signal handler; the logic and its tests live in the library.
+test = false
+
+[dependencies]
+ctrlc = { version = "3.4", features = ["termination"] }
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0.154"
+sha2 = "0.10.9"
+thiserror = "2.0.18"
+
+[target.'cfg(unix)'.dependencies]
+nix = { version = "0.31", default-features = false, features = ["signal"] }
+
+[lints]
+workspace = true
