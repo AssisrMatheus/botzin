@@ -13,15 +13,15 @@ World and boot.
 
 ## Done when
 
-- [ ] The oracle above passes on the real GPU, each run through `tooling/run-record`
-- [ ] Tests moved beside their module; `pnpm --filter @botzin/doc-links start check` PASS
-- [ ] Moved code keeps its citations and gains `// spec:` lines; the governing spec gains its `## Covers` entry in the same commit (or `Spec-unchanged:`)
-- [ ] `apps/game/e2e/allocation-sites.ts` path keys follow any move in the same commit (D4)
+- [x] The oracle above passes on the real GPU, each run through `tooling/run-record`
+- [x] Tests moved beside their module; `pnpm --filter @botzin/doc-links start check` PASS
+- [x] Moved code keeps its citations and gains `// spec:` lines; the governing spec gains its `## Covers` entry in the same commit (or `Spec-unchanged:`)
+- [x] `apps/game/e2e/allocation-sites.ts` path keys follow any move in the same commit (D4)
 
 ## Notes / evidence
 
 From the T-370 split plan (re-architect, 2026-11-17, `work/t-370-plan/plan.md` "T-370n"; owner answers and
-orchestrator defaults in [T-370](T-370-match-scene.md)):
+orchestrator defaults in [T-370](../open/T-370-match-scene.md)):
 
 - **Creates:** `scenes/match/world.ts` (lines 477-691, 812-827, 2095-2152 and the world part of `draw`: stack,
   projected shadows, map world, replicas, scenery, precipitation, mission wall, scene objects, foliage, Modern switch,
@@ -86,3 +86,7 @@ Classic, `sync(true)` on Modern. All 13 KILLED. Not changed: finding 14 (recorde
 ### Validation 2: 2026-11-18, re-architect (batch validator, wave 1, last pass)
 
 - **Verdict:** FAIL, on test isolation only. Mutants 59/61, both survivors equivalent (W15, W20). The `mock.module` stand-ins of `map-world.test.ts` and `world.test.ts` were never restored: each file kept the module itself, which Bun patches in place, so the `afterAll` restore put the fakes back (probe `work/par/val-w1/leak-probe.test.ts`). No test failed because of it. Fix prepared by the orchestrator (the captures are copies of the exports; the probe then sees the real modules). **Second pass failed: awaiting owner** on how T-389 closes.
+
+### Closed: 2026-11-18, orchestrator (owner decision)
+
+- The owner chose to close on the orchestrator's check, with no third validator pass: the isolation fix is `69522ce`; the validator's probe run after both test files sees the real `createTerrainMesh`, `loadEnvironment`, `loadInteriors`, `loadStatics` and `createToneGrade`; `bun test src` 1638 pass, with only the known `loaded-world.test.ts` failure (agent-browser not on PATH).
