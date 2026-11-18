@@ -167,6 +167,18 @@ water**, **water particles** (spray, droplets, splashes) and **bubbles**. What t
 techniques and the rules they keep are in [`water.md`](water.md), "Future required features". Each gets a spec pass
 and tasks when the water work reaches it.
 
+## After the Modern preset (owner, 2026-11-17)
+
+Last of all, after every feature above and the future required features: **a better upscaler for the
+dynamic-resolution image**. The owner asked about DLSS and AMD FSR 3 and 4 and does not want frame generation.
+
+- DLSS and FSR 4 cannot be reached from a WebGPU page, and the "DLSS 5 in a browser" demo is neither an upscaler
+  nor usable. The FSR 3.1 analytic upscaler is the one design that could be ported, as the project's own TSL.
+- Until then the image is upscaled by `taau` and `fsr1` ([`temporal-aa.md`](temporal-aa.md)), from the render size
+  the render-scale mode sets ([`dynamic-resolution.md`](dynamic-resolution.md), "Modes").
+- Evidence, the comparison and the proposed order (measure `taau` first, then an ADR) are in
+  [`research/upscalers-dlss-fsr.md`](research/upscalers-dlss-fsr.md). No task is filed.
+
 ## Open questions
 
 1. **Whether T-203's strikes affect the game** decides whether Modern reads them from the simulation or from the

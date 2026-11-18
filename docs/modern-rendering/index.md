@@ -21,6 +21,12 @@ budget and how it is measured, and the oracle a task should carry.
 - **Every parameter is a user setting, per feature.** Each setting (shadows, AO, GI, local lights, reflections,
   water, fog, clouds, effects, anti-aliasing, render scale) has its own levels, `low` to `ultra` and off where it
   makes sense; the player tunes each one ([`quality-tiers.md`](quality-tiers.md)). Phones start in Classic.
+- **60 frames per second with everything on (owner, 2026-11-17).** With every Modern setting at its highest level,
+  the game holds a reasonably stable 60 fps on the host (RTX 3070) at 2560x1440. The top level of a setting is therefore sized to fit beside every other
+  top level, not as an option that may break the frame; each effect has a player setting to turn down
+  ([`quality-tiers.md`](quality-tiers.md)), and dynamic resolution is an accepted way to hold the rate
+  ([`dynamic-resolution.md`](dynamic-resolution.md)). The budget and its check are in [`frame.md`](frame.md),
+  "GPU budget".
 - **Classic is not touched.** Every feature is a module that Classic does not load. A disabled feature is out of the
   render graph and owns no resources (ADR 0015 Decision 3, ADR 0018 Decisions 5 and 6), so the Classic fidelity
   contract (ADR 0018 Decision 3) is unaffected by anything on these pages.
@@ -30,6 +36,11 @@ budget and how it is measured, and the oracle a task should carry.
 - **Implementation base:** three.js r186 `WebGPURenderer` and TSL only (ADR 0002, INV-PLATFORM-001). GPU compute uses
   TSL compute nodes first (ADR 0017). Every three.js fact cites the installed source by `path:line`
   ([`research/threejs-r186-inventory.md`](research/threejs-r186-inventory.md)).
+- **Screen space before ray tracing (owner, 2026-11-17).** A per-frame lighting effect (reflections, contact
+  shadows, ambient occlusion, the near-field bounce) is screen-space first. Rays against world geometry are valid
+  in three places only: **global illumination**; a setting whose **ray count is low**; and **warm-up and baking**
+  spread over frames (at load, after a lighting change). They are never the real-time direct lighting. The static
+  BVH (ADR 0027) and the rebake scheduler ([`lighting-rebakes.md`](lighting-rebakes.md)) are that third case.
 - **The map never changes, and lighting changes only by event** (owner, 2026-11-14; T-143, ADR 0028). No crater,
   no static change. What depends on geometry alone is baked once at load; what depends on lighting is baked at load
   and again after each lighting change event, debounced, in chunks, blended in

@@ -372,7 +372,9 @@ caustics and no extra pass (`research/capture-fog-volumetrics-underwater.md`, se
 **caustics pattern** projected from the surface (a tiling animated texture sampled at the cell's position projected up
 to the surface along the sun direction, multiplied into `visibility`) is the optional `ultra` addition that makes rays
 appear over open water; three.js r186's caustics example does the equivalent with a volume material and a caustics
-shadow map at 20 steps and half resolution (`three-volume-caustics`). It is judged by eye against the reference's
+shadow map at 20 steps and half resolution (`three-volume-caustics`). A third, mesh-driven route is in
+`heckel-caustics-2024` (after `wallace-caustics`): refract the light through the surface's normals and brighten by
+the ratio of a light patch's area before and after refraction. It is judged by eye against the reference's
 underwater frames before it is kept.
 
 ## Local fog volumes (`ultra`, later)

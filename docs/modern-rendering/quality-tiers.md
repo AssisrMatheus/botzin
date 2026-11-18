@@ -30,20 +30,20 @@ pages explain each parameter; this page sets their values side by side.
 
 ## The settings
 
-| Setting             | Levels                          | What changes between levels                                                                                                                  | Page                                                   |
-| ------------------- | ------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------ |
-| Render scale        | Automatic, or fixed 50% to 100% | The scene's render size; Automatic is the dynamic-resolution controller                                                                      | [`dynamic-resolution.md`](dynamic-resolution.md)       |
-| Anti-aliasing       | Multisample, FXAA, Temporal     | The resolve family; Temporal picks TRAA or TAAU from the render scale                                                                        | [`temporal-aa.md`](temporal-aa.md)                     |
-| Shadows             | Low, Medium, High, Ultra        | Cascades, map size, distance, filter, contact shadows                                                                                        | [`lighting-shadows.md`](lighting-shadows.md)           |
-| Local lights        | Low, Medium, High, Ultra        | Light count, pool or light buffer                                                                                                            | [`lighting-shadows.md`](lighting-shadows.md)           |
-| Ambient occlusion   | Off, Low, Medium, High, Ultra   | Technique, scale, samples                                                                                                                    | [`ambient-occlusion.md`](ambient-occlusion.md)         |
-| Global illumination | Low, Medium, High, Ultra        | Sky ambient and terrain sky visibility; probe GI from High                                                                                   | [`global-illumination.md`](global-illumination.md)     |
-| Reflections         | Low, Medium, High, Ultra        | Sky only, screen-space, pyramid march, planar fallback                                                                                       | [`reflections.md`](reflections.md)                     |
-| Water               | Low, Medium, High, Ultra        | Wave model, foam, ripples, refraction                                                                                                        | [`water.md`](water.md)                                 |
-| Fog and volumetrics | Low, Medium, High, Ultra        | Per-pixel evaluator, light shafts, the fog volume and its size                                                                               | [`fog.md`](fog.md), [`volumetrics.md`](volumetrics.md) |
-| Clouds              | Low, Medium, High, Ultra        | The cloud technique, from a lighter realistic one at Low to raymarched                                                                       | [`clouds.md`](clouds.md)                               |
-| Weather             | Off, Low, Medium, High, Ultra   | Rain technique and drop count, splashes, ripple stamps, puddles, lightning flash map, lights and fog glow; matters only on maps with weather | [`time-of-day-weather.md`](time-of-day-weather.md)     |
-| Effects             | Off, Low, High                  | Bloom resolution, extra GPU particles                                                                                                        | [`frame.md`](frame.md)                                 |
+| Setting             | Levels                                                        | What changes between levels                                                                                                                  | Page                                                   |
+| ------------------- | ------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------ |
+| Render scale        | Off, fixed 50% to 100%, or Automatic with a target frame rate | The scene's render size; Automatic is the dynamic-resolution controller                                                                      | [`dynamic-resolution.md`](dynamic-resolution.md)       |
+| Anti-aliasing       | Multisample, FXAA, Temporal                                   | The resolve family; Temporal picks TRAA or TAAU from the render scale                                                                        | [`temporal-aa.md`](temporal-aa.md)                     |
+| Shadows             | Low, Medium, High, Ultra                                      | Cascades, map size, distance, filter, contact shadows                                                                                        | [`lighting-shadows.md`](lighting-shadows.md)           |
+| Local lights        | Low, Medium, High, Ultra                                      | Light count, pool or light buffer                                                                                                            | [`lighting-shadows.md`](lighting-shadows.md)           |
+| Ambient occlusion   | Off, Low, Medium, High, Ultra                                 | Technique, scale, samples                                                                                                                    | [`ambient-occlusion.md`](ambient-occlusion.md)         |
+| Global illumination | Low, Medium, High, Ultra                                      | Sky ambient and terrain sky visibility; probe GI from High                                                                                   | [`global-illumination.md`](global-illumination.md)     |
+| Reflections         | Low, Medium, High, Ultra                                      | Sky only, screen-space, pyramid march, planar fallback                                                                                       | [`reflections.md`](reflections.md)                     |
+| Water               | Low, Medium, High, Ultra                                      | Wave model, foam, ripples, refraction                                                                                                        | [`water.md`](water.md)                                 |
+| Fog and volumetrics | Low, Medium, High, Ultra                                      | Per-pixel evaluator, light shafts, the fog volume and its size                                                                               | [`fog.md`](fog.md), [`volumetrics.md`](volumetrics.md) |
+| Clouds              | Low, Medium, High, Ultra                                      | The cloud technique, from a lighter realistic one at Low to raymarched                                                                       | [`clouds.md`](clouds.md)                               |
+| Weather             | Off, Low, Medium, High, Ultra                                 | Rain technique and drop count, splashes, ripple stamps, puddles, lightning flash map, lights and fog glow; matters only on maps with weather | [`time-of-day-weather.md`](time-of-day-weather.md)     |
+| Effects             | Off, Low, High                                                | Bloom resolution, extra GPU particles                                                                                                        | [`frame.md`](frame.md)                                 |
 
 The parameter tables below give each setting's levels as columns. A setting with no Off level always runs in some
 form, because the look depends on it (fog, shadows, sky).
@@ -57,7 +57,10 @@ lightning flashes are capped below the WCAG 2.3.1 threshold.
 
 ## Machine classes and budgets
 
-The budgets are guidance for the automatic choice and the "apply to all" buttons; a player may exceed them.
+The budgets are guidance for the automatic choice and the "apply to all" buttons; a player may exceed them on a
+machine below a level's class. On the class a level is meant for, every setting at that level together must fit its
+row, and every setting at its highest level holds 60 fps (owner, 2026-11-17; [`frame.md`](frame.md), "The all-on
+rule").
 
 | Class                                  | Frame budget, host GPU ms at 1080p (proposal, [`frame.md`](frame.md)) | Default for this class          |
 | -------------------------------------- | --------------------------------------------------------------------- | ------------------------------- |

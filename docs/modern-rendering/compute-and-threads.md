@@ -65,7 +65,9 @@ Support at the time of the research (`web3dsurvey`): `texture-formats-tier1` 93%
   texture in the next step.** This needs no optional feature and gives filtered reads. It is how the fog volume and
   every 2D map on these pages are specified.
 - **Never read and write the same texture in one step.** Use two textures and swap (ping-pong). Read-write storage
-  would save one texture but needs `tier2`.
+  would save one texture but needs `tier2`. A public WebGPU effect made the same choice for a browser reason: it
+  keeps two state textures, one sampled and one write-only, because "Safari does not support" the read-write form
+  (`heckel-motion-2026`).
 - **Never rely on a filtered 32-bit float texture.** A value that needs 32 bits and filtering is stored as
   half-float, or filtered by hand.
 - three.js requests every optional feature the adapter offers (`three-webgpu-backend` `WebGPUBackend.js:229-250`),
@@ -74,6 +76,13 @@ Support at the time of the research (`web3dsurvey`): `texture-formats-tier1` 93%
   the tier's fallback for that feature ([`quality-tiers.md`](quality-tiers.md), "Dependencies").
 
 ## Dispatch shapes in three.js r186
+
+For a first reading of TSL compute (what a workgroup and a dispatch are, `instancedArray`, `instanceIndex` and how
+its meaning depends on the stage, `wgslFn`, `compute` against `computeKernel`), `heckel-tsl-2025` is the gentlest
+public introduction, and it shows the move this project also made: particle state in storage buffers updated by
+compute, in place of the float render target and simulation pass of `heckel-particles-2022`. It states no three.js
+revision, so the installed r186 source cited below decides every detail
+([`research/heckel-articles.md`](research/heckel-articles.md), section 3).
 
 `Fn( ... )().compute( count, workgroupSize )` has two meanings, and confusing them is the easy mistake
 (`three-compute` `ComputeNode.js:294-306`, `three-webgpu-backend` `WebGPUBackend.js:1917-1984`):
@@ -202,6 +211,10 @@ export const createPingPong = (size: number) => {
 };
 ```
 
+A public example of the same shape is the probe atlas of `heckel-gi-2026`: two `StorageTexture`s swapped each
+update, a 1D `Fn().compute( width * height, [ 64 ] )` that derives the texel from `instanceIndex`, `textureLoad` from
+one and `textureStore` into the other, and a separate sky pass dispatched only when the sun changes.
+
 The 3D version of the same pattern is the fog volume: [`volumetrics.md`](volumetrics.md), "Code sketch".
 
 ## Rules for every compute job
@@ -209,7 +222,9 @@ The 3D version of the same pattern is the fog volume: [`volumetrics.md`](volumet
 1. **Named** (`setName`), so it has a row in the Inspector and a key in `test:perf`.
 2. **Sized once.** Storage is created at feature creation for the largest allowed size and disposed with the
    feature. Nothing is allocated per frame or per dispatch.
-3. **No readback in the frame.** Nothing a compute step produces is read on the CPU during a match. A value the
+3. **No readback in the frame.** Nothing a compute step produces is read on the CPU during a match (a public
+   example that reads 192 bytes per frame with `getArrayBufferAsync` calls it bending the rules, and a readback
+   "usually could be quite a performance bottleneck", `heckel-motion-2026`). A value the
    shell needs (auto-exposure, a culled count) stays on the GPU, as a texture or an indirect buffer.
 4. **Never an input to the simulation.** Compute output is presentation. The deterministic simulation never reads it
    (INV-LEVERS-001, ADR 0017 item 4), which is also why GPU float differences between vendors do not matter here.

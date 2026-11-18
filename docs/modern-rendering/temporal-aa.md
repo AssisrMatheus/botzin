@@ -75,7 +75,12 @@ frames use this family ([`reference-frame.md`](reference-frame.md), "The frame, 
 
 Not in r186: FSR 2 or 3, any vendor upscaler, a mip-bias helper, a blue-noise texture
 ([`research/threejs-r186-inventory.md`](research/threejs-r186-inventory.md), 4.9 and 15). A vendor upscaler (DLSS,
-XeSS) is a native library and is not reachable from a web page at all.
+XeSS) is a native library and is not reachable from a web page at all. That was checked again on 2026-11-17 for
+DLSS, FSR 3 and FSR 4 ([`research/upscalers-dlss-fsr.md`](research/upscalers-dlss-fsr.md)): DLSS and FSR 4 stay out
+of reach of a page (`amd-fsr-sdk`, `heise-fsr41`), the "DLSS 5 in a browser" demo is not an upscaler
+(`opendlss-nr`), and the analytic FSR 3.1 upscaler is portable in principle (`amd-fsr3-upscaler`, `wgpu-ffx`). A
+better upscaler for the dynamic-resolution image is the last item of the roadmap, after the whole Modern preset
+([`roadmap.md`](roadmap.md), "After the Modern preset").
 
 ## Specification
 
@@ -111,7 +116,9 @@ Rules:
 
 1. **Velocity for everything that moves.** The scene pass's MRT gains `velocity`. Skinned bots, instanced or batched
    props, the animated water surface and vertex-animated foliage each need a velocity test of their own, because of
-   the reports above. Anything with wrong velocity ghosts.
+   the reports above. Anything with wrong velocity ghosts. (`heckel-motion-2026` shows the hand-built form of such a
+   buffer, screen-space motion in two channels of an off-screen target, and what consumes it besides anti-aliasing:
+   motion blur, which breaks into a wagon-wheel pattern once an object moves too far between samples.)
 2. **Things without velocity.** Particles, the sun flare and other alpha-blended sprites have no meaningful single
    velocity ("translucency is a poor fit for temporal", `karis-2014-taa`). They stay in the scene pass and rely on the
    variance clip, which is what Unreal does for most of them. If a specific effect smears (thin projectile trails

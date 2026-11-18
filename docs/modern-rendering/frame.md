@@ -262,6 +262,10 @@ pipeline.outputNode = renderOutput(withBloom, NoToneMapping, SRGBColorSpace);
 pipeline.needsUpdate = true;
 ```
 
+A walkthrough of this API surface (`pass`, `getTextureNode`, `setMRT`, an output node, and the fact that a named
+attachment such as `emissive` exists only after `setMRT` declares it) is in `heckel-tsl-2025`; the installed r186
+source remains the authority.
+
 In the port this is not one function. Each block is one feature module's `create`, the match pipeline orders the
 stages (`pipeline-stages.ts`), and a preset switch disposes what it replaces (ADR 0018 Decision 5).
 
@@ -296,6 +300,38 @@ reference host (RTX 3070 at reference clocks) at 1920x1080 output, so `test:perf
   3 ms of GPU once, behind the loading screen ([`time-of-day-weather.md`](time-of-day-weather.md), "8. Costs"). A feature's cost is recorded in `test:perf` as on
   minus off, per level
   (ADR 0018 Decision 6). Classic's numbers must not move when a Modern feature is added.
+
+### The all-on rule (owner, 2026-11-17)
+
+Every setting at its highest level, together, holds a reasonably stable 60 fps **on the host (RTX 3070) at
+2560x1440 output** (owner, 2026-11-17): 16.7 ms per frame for the GPU, the CPU and the browser's compositor.
+
+What that means for the table above, whose rows are stated at 1920x1080 for `test:perf` (ADR 0012's convention):
+
+- 2560x1440 is 3.69 million pixels, 1.78 times 1920x1080, and close to the 3.5 million the reference renders in
+  10.5 to 14 ms on the same GPU ([`reference-frame.md`](reference-frame.md)). The reference is therefore the proof
+  that this look fits this budget at this size.
+- Most Modern cost follows the pixel count. A frame that takes the whole `ultra` row (10 ms) at 1080p would take up
+  to about 17.8 ms at 1440p and miss. So the `ultra` row is no longer only guidance, and it is not enough by itself:
+  the all-on frame is budgeted **at 1440p**, at 10 ms of GPU (proposal, leaving 6.7 ms), which for a cost that is
+  all per pixel is about 5.6 ms at 1080p. The task that first measures the all-on frame restates the `ultra` row.
+- Render scale Automatic at its 0.77 step renders 1971x1109 at this output, about the pixel count of 1080p. That is
+  the valve's reach: the 1080p rows are what the frame costs when the valve is at that step.
+
+- **A top level that does not fit is made cheaper, not excused.** In order: fewer samples or steps, a reduced
+  internal resolution with a depth-aware upsample ([`raymarching.md`](raymarching.md)), work amortised over frames
+  (a bake, a history), a screen-space form in place of a traced one. Only then is the feature's top level lowered.
+- **Every cost is a setting.** A feature exposes each value that costs time as a parameter of its setting
+  ([`quality-tiers.md`](quality-tiers.md)) and as a lever in debug builds (INV-LEVERS-001), held in a `uniform()`
+  where the node allows, so a change is a value write and never a new pipeline.
+- **Dynamic resolution is the safety valve, not the plan.** Render scale Automatic may step down to hold the rate
+  ([`dynamic-resolution.md`](dynamic-resolution.md)); the budget is still stated at a fixed 100% scale, so the valve
+  absorbs spikes and slower machines instead of hiding a feature that is too expensive.
+- **Check (proposal).** A `test:perf` scenario `modern-all-on`: every setting at its highest level on world_1 at
+  2560x1440 output on the host. At a fixed 100% render scale the frame's GPU time is at most 10 ms; with Automatic
+  the controller stays at or above the 0.77 step and the 95th-percentile frame time is at most 16.7 ms.
+- **Not an invariant yet.** The owner keeps this and the screen-space rule as rules of these pages until the Modern
+  preset is implemented (2026-11-17); they are proposed to `docs/invariants/` then.
 
 ## Measuring
 

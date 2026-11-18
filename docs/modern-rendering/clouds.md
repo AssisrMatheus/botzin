@@ -802,7 +802,9 @@ and checking that a `Loop` with a constant count and `texture( ... ).level( 0 )`
 ### 4. Lighting
 
 Symbols as `research/clouds-sky.md` section 6: `sigma` extinction per metre, `d` optical depth, `cos theta = v . l`
-with `v` the view direction and `l` toward the sun.
+with `v` the view direction and `l` toward the sun. `heckel-clouds-2023` builds the same terms one at a time in a
+browser (Beer's law, a short march toward the light, one Henyey-Greenstein lobe) and is the readable introduction
+to this table; its constants are a small demo's, not the port's.
 
 | Term                               | Formula                                                                                                                                                                                                                                                                              | Source                                                          |
 | ---------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | --------------------------------------------------------------- |

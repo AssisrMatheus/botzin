@@ -58,6 +58,71 @@ frames, so it probes: step up after a quiet period, step back on the first miss.
 
 ## Specification
 
+### Modes (owner, 2026-11-17)
+
+Render scale is either automatic or set by the user, never both. The user picks one of three modes:
+
+| Mode      | What the user sets                     | What happens                                                                                              |
+| --------- | -------------------------------------- | --------------------------------------------------------------------------------------------------------- |
+| **Off**   | Nothing                                | The scene renders at output size (scale 1). The controller does not run                                   |
+| **Fixed** | A scale, 50% to 100%                   | The scene renders at that scale and stays there. The controller does not run                              |
+| **Auto**  | A target frame rate (30, 60, 120, ...) | The controller moves between the steps below to hold that rate, inside `dynamicResolution.min` and `.max` |
+
+- **Levers now, a settings screen later.** Until the settings screen exists, the mode, the fixed scale and the
+  target frame rate are levers, set through the debug console like every other lever (INV-LEVERS-001):
+  `graphics.render.scaleMode`, `graphics.render.scale`, `graphics.dynamicResolution.targetFps` (names follow the
+  existing `graphics.dynamicResolution.forceStep`; the task that adds them lists them in
+  `architecture/levers.md`). The settings screen later writes the same three values; nothing else changes.
+- **The target is the user's.** Auto holds the frame rate the user asked for, not a rate the game picked. A target
+  above the display's refresh rate is held at the refresh rate, since no frame can be shown sooner. The default is
+  60, the rate the all-on rule is judged at ([`frame.md`](frame.md), "The all-on rule").
+- **Switching is live.** Auto to Fixed keeps the scale the controller was at until the user moves it; Fixed or Off
+  to Auto starts the controller from the current scale with an empty window. A mode change is at most one
+  reallocation of the scaled targets.
+- **Mode and parameters.** The three modes are the user's view of the parameters below; the resolver is pure:
+
+```ts
+/** The three render-scale modes the user chooses between. */
+export type RenderScaleMode = 'off' | 'fixed' | 'auto';
+
+/** What the user sets: a mode, and the one value that mode reads. */
+export interface RenderScaleChoice {
+  readonly mode: RenderScaleMode;
+  /** Fixed mode: linear scale per axis, 0.5 to 1. */
+  readonly scale: number;
+  /** Auto mode: the frame rate to hold. */
+  readonly targetFps: number;
+}
+
+/** What the renderer and the controller read. */
+export interface RenderScaleParams {
+  /** `dynamicResolution.enabled`. */
+  readonly controller: boolean;
+  /** `render.scale`: the scale applied while the controller is off. */
+  readonly scale: number;
+  /** GPU milliseconds the resolution-bound passes may take; unused while the controller is off. */
+  readonly budgetMs: number;
+}
+
+/** Share of the frame interval the resolution-bound passes may use (the controller's default, a proposal). */
+const BUDGET_SHARE = 0.85;
+
+/** Resolves the user's choice. `refreshHz` is the display's measured refresh rate. */
+export const resolveRenderScale = (
+  choice: RenderScaleChoice,
+  refreshHz: number
+): RenderScaleParams => {
+  const fps = Math.min(choice.targetFps, refreshHz);
+  const budgetMs = (BUDGET_SHARE * 1000) / fps;
+  if (choice.mode === 'auto') {
+    return { budgetMs, controller: true, scale: 1 };
+  }
+  const scale =
+    choice.mode === 'off' ? 1 : Math.min(1, Math.max(0.5, choice.scale));
+  return { budgetMs, controller: false, scale };
+};
+```
+
 ### Scale steps
 
 ```text
@@ -75,7 +140,7 @@ Assembled from Unreal's budget, history and panic rules (`ue-dynres`), HDRP's as
 proposals to tune with levers.
 
 ```text
-budget      = tier.frameBudgetMs                     GPU ms the scene may take (default: 0.85 x refresh interval)
+budget      = 0.85 x 1000 / target frame rate        GPU ms the scene may take (Auto mode's target, at most the refresh rate)
 sample      = GPU ms of this frame's passes          (or the frame interval when timestamps are missing)
 
 every frame:
@@ -109,15 +174,17 @@ every frame:
 
 ### Parameters
 
-| Parameter                   | Meaning                                          | Range            | Apply                     |
-| --------------------------- | ------------------------------------------------ | ---------------- | ------------------------- |
-| `dynamicResolution.enabled` | Controller on or off                             | boolean          | `live`                    |
-| `dynamicResolution.min`     | Lowest step allowed                              | one of the steps | `live`                    |
-| `dynamicResolution.max`     | Highest step allowed                             | one of the steps | `live`                    |
-| `dynamicResolution.budget`  | `refresh`, or a frame rate to hold (30, 60, 120) | enum             | `live`                    |
-| `render.scale`              | The fixed scale when the controller is off       | 0.5 to 1.0       | `live` (one reallocation) |
+| Parameter                     | Meaning                                                                            | Range            | Apply                     |
+| ----------------------------- | ---------------------------------------------------------------------------------- | ---------------- | ------------------------- |
+| `render.scaleMode`            | `off`, `fixed` or `auto` ("Modes" above)                                           | enum             | `live` (one reallocation) |
+| `dynamicResolution.enabled`   | Controller on or off: true only in `auto`                                          | boolean          | `live`                    |
+| `dynamicResolution.min`       | Lowest step allowed                                                                | one of the steps | `live`                    |
+| `dynamicResolution.max`       | Highest step allowed                                                               | one of the steps | `live`                    |
+| `dynamicResolution.targetFps` | The frame rate Auto holds (30, 60, 120, ...); capped at the display's refresh rate | number           | `live`                    |
+| `render.scale`                | The scale in `fixed` mode (1 in `off`)                                             | 0.5 to 1.0       | `live` (one reallocation) |
 
-`render.scale` is the user's "render scale" slider. `render.maxRenderDpr` (ADR 0018, owner answer 1) still caps the
+`render.scale` is the user's "render scale" slider. `dynamicResolution.targetFps` replaces the earlier
+`dynamicResolution.budget` (`refresh` or a rate): the user states a rate, and the refresh rate is only its cap. `render.maxRenderDpr` (ADR 0018, owner answer 1) still caps the
 output size first; this scale applies inside it.
 
 ### Code sketch
@@ -239,7 +306,7 @@ adopts the settings model ([`roadmap.md`](roadmap.md)).
   some load on it; watch for this on desktop GPUs when tuning.
 - **Resolution-independent effects.** The fog volume and shadow maps do not get cheaper. A tier whose cost is
   mostly those cannot be rescued by this controller; that is what the tier table is for.
-- **Screenshots and oracles.** Every pixel oracle runs with the controller off and `render.scale` 1.
+- **Screenshots and oracles.** Every pixel oracle runs in Off mode (controller off, `render.scale` 1).
 
 ## Oracle additions
 
@@ -254,5 +321,9 @@ Beyond the shared oracles in [`frame.md`](frame.md):
    unchanged.
 3. **No leak.** Stepping through all six steps and back three times returns `renderer.info.memory` to its starting
    value (texture count and bytes).
-4. **CPU-bound guard.** With an artificial CPU delay injected by a lever and GPU time under budget, the scale does
+4. **Modes.** `resolveRenderScale` unit tests (Bun): `off` gives scale 1 and no controller whatever the other
+   fields hold; `fixed` gives the clamped scale and no controller; `auto` at 60 on a 144 Hz display gives a 14.2 ms
+   budget, and at 120 on a 60 Hz display the 60 Hz budget. In an agent-browser run, setting the three levers in
+   turn changes the scene pass's target size as the mode says, and Auto to Fixed keeps the controller's last scale.
+5. **CPU-bound guard.** With an artificial CPU delay injected by a lever and GPU time under budget, the scale does
    not change over 600 frames.

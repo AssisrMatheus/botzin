@@ -12,18 +12,25 @@ once.
 A raymarch costs `pixels x steps x taps per step`. Every production technique for making one affordable attacks one
 of those three factors, and the sources agree on which levers matter:
 
-| Lever                             | What it does                                                                                                    | Evidence                                                                                                                                                                                                                             |
-| --------------------------------- | --------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| **Fewer pixels**                  | March at half or quarter resolution, then upsample with depth awareness                                         | Killzone marched at half resolution (`valient-2014`); three.js examples use 0.25 to 0.5 (`three-volume-lighting`, `three-godraysnode`); Horizon's clouds went from 20 ms to 2 ms with a quarter-resolution buffer (`schneider-2015`) |
-| **Fewer steps, with jitter**      | Offset each pixel's ray start by a different fraction of a step, so banding becomes noise that a filter removes | A web implementation cut 250 steps to 50 once the start was dithered (`heckel-light-2025`)                                                                                                                                           |
-| **Accumulate over time**          | Change the jitter each frame and average frames                                                                 | Frostbite blends 5% new into its fog volume (`hillaire-2015`); Unreal's history weight is 0.9 (`ue-cvar-history`)                                                                                                                    |
-| **Cheaper taps**                  | One shadow compare per step; a pre-filtered or downsampled shadow map                                           | Assassin's Creed 4 gave up wide PCF in its fog for one downsampled exponential shadow map (`wronski-2014`)                                                                                                                           |
-| **Stop early**                    | End at scene depth, at full opacity, at the volume's bounds                                                     | Nubis: 8.1 ms to 3.3 ms by lighting only non-empty samples (`schneider-2017`)                                                                                                                                                        |
-| **Do not march per pixel at all** | Put the result in a small view-aligned volume and look it up                                                    | The froxel fog volume (`wronski-2014`, `hillaire-2015`); it is what the reference frames do ([`reference-frame.md`](reference-frame.md), "The frame, in order" (steps 14 and 18))                                                    |
+| Lever                             | What it does                                                                                                    | Evidence                                                                                                                                                                                                                                                                                                         |
+| --------------------------------- | --------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Fewer pixels**                  | March at half or quarter resolution, then upsample with depth awareness                                         | Killzone marched at half resolution (`valient-2014`); three.js examples use 0.25 to 0.5 (`three-volume-lighting`, `three-godraysnode`); Horizon's clouds went from 20 ms to 2 ms with a quarter-resolution buffer (`schneider-2015`)                                                                             |
+| **Fewer steps, with jitter**      | Offset each pixel's ray start by a different fraction of a step, so banding becomes noise that a filter removes | A web implementation cut 250 steps to 50 once the start was dithered (`heckel-light-2025`)                                                                                                                                                                                                                       |
+| **Accumulate over time**          | Change the jitter each frame and average frames                                                                 | Frostbite blends 5% new into its fog volume (`hillaire-2015`); Unreal's history weight is 0.9 (`ue-cvar-history`); a web screen-space bounce at 8 rays per pixel is "very noisy" until a running average capped near 128 frames smooths it, and that average resets whenever the camera moves (`heckel-gi-2026`) |
+| **Cheaper taps**                  | One shadow compare per step; a pre-filtered or downsampled shadow map                                           | Assassin's Creed 4 gave up wide PCF in its fog for one downsampled exponential shadow map (`wronski-2014`)                                                                                                                                                                                                       |
+| **Stop early**                    | End at scene depth, at full opacity, at the volume's bounds                                                     | Nubis: 8.1 ms to 3.3 ms by lighting only non-empty samples (`schneider-2017`)                                                                                                                                                                                                                                    |
+| **Do not march per pixel at all** | Put the result in a small view-aligned volume and look it up                                                    | The froxel fog volume (`wronski-2014`, `hillaire-2015`); it is what the reference frames do ([`reference-frame.md`](reference-frame.md), "The frame, in order" (steps 14 and 18))                                                                                                                                |
 
 The last row is the reason the fog volume, not a per-pixel march, carries the fog on the higher tiers
 ([`volumetrics.md`](volumetrics.md)). Per-pixel marches are kept for the things a small volume cannot give: crisp
 sun shafts, reflections, contact shadows.
+
+**Two kinds of march.** A march against a distance field steps by the distance the field returns and stops at a
+surface (sphere tracing; a web tutorial runs 100 steps to a 0.01 surface distance, `heckel-raymarch-2023`). A march
+through a volume or against a depth buffer has no such distance, so it takes fixed steps, and every lever in the
+table above exists because of that (the same author's cloud march: 100 steps of 0.08, then 50 steps of 0.16 once
+the start is offset by blue noise, with 6 steps toward the light, `heckel-clouds-2023`). Every march on these pages
+is of the second kind; nothing in the port's scene is a distance field.
 
 **What is not raymarched.** Clouds and the sky. The maps have a painted skybox; a cloud march needs temporal
 upscaling to be affordable at all, and its own authors say that below their lowest preset "a skybox ... might offer
@@ -57,7 +64,9 @@ One function for the whole port, so every march dithers the same way and the res
 - **Blue noise** converges faster than interleaved gradient noise under temporal averaging (`wolfe-2022`), but r186
   ships no blue-noise texture ([`research/threejs-r186-inventory.md`](research/threejs-r186-inventory.md), 15), and
   a baked 64x64x64 mask is an asset to generate and license. It is a later refinement with a measured before and
-  after, not part of the first version.
+  after, not part of the first version. `heckel-gi-2026` is a worked case: one blue-noise texture, read at an offset
+  that advances with the frame index and on different channels per ray, both draws its ray directions and dithers
+  its march.
 
 ```ts
 import {
