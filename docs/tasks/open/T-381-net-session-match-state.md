@@ -79,3 +79,7 @@ gone (owner Q13).
   "- **Stops.** The session reads the loop it holds (`observe`, called where the loop reports a failure and where a frame
   is drawn): a loop failure (a desync, a sim error) is dispatched as `match/stopped`, and a latest snapshot whose HUD phase
   is `over` as `match/over`; each clears the record the join wrote, once (T-366 mutants #184, #185, #187; N13, N14)."
+
+### Validation 2: 2026-11-18, re-architect (batch validator, wave 2, last pass)
+
+- **Verdict:** FAIL, mutants 52/55 (equivalent N18). N13 and N14 (the two lines inside `observe()`) now die, but the body's two `matchNet.observe()` calls are pinned by nothing (N55 `showFailure`, N56 the frame): no unit test reaches the body and no browser harness ends or stops a networked match. Second finding: `observe()` builds a `match/stopped` action on every frame after a failure (per-frame allocation in new code; the reducer discards it). The message and the repeats are otherwise exact no-ops. The validator's smallest fix: the session calls `observe()` itself (end of `pumpWork`, and after each of its own `fail(...)` calls), with a last-reported guard, and the body's two calls go; the one order change is that the record clear then follows `onFail`'s log line and `renderer/failed` event instead of preceding them. **Second pass failed: awaiting owner.**

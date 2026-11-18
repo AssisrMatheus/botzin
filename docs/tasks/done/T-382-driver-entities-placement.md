@@ -13,15 +13,15 @@ The driver: entities and placement.
 
 ## Done when
 
-- [ ] The oracle above passes on the real GPU, each run through `tooling/run-record`
-- [ ] Tests moved beside their module; `pnpm --filter @botzin/doc-links start check` PASS
-- [ ] Moved code keeps its citations and gains `// spec:` lines; the governing spec gains its `## Covers` entry in the same commit (or `Spec-unchanged:`)
-- [ ] `apps/game/e2e/allocation-sites.ts` path keys follow any move in the same commit (D4)
+- [x] The oracle above passes on the real GPU, each run through `tooling/run-record`
+- [x] Tests moved beside their module; `pnpm --filter @botzin/doc-links start check` PASS
+- [x] Moved code keeps its citations and gains `// spec:` lines; the governing spec gains its `## Covers` entry in the same commit (or `Spec-unchanged:`)
+- [x] `apps/game/e2e/allocation-sites.ts` path keys follow any move in the same commit (D4)
 
 ## Notes / evidence
 
 From the T-370 split plan (re-architect, 2026-11-17, `work/t-370-plan/plan.md` "T-370g"; owner answers and
-orchestrator defaults in [T-370](T-370-match-scene.md)):
+orchestrator defaults in [T-370](../open/T-370-match-scene.md)):
 
 - **Creates:** `scenes/match/driver.ts` `createMatchDriver(…)` (name clash with `sim/match-driver.ts`: rename that one
   `sim/tick-driver.ts` here): `EntityObject`, `createEntity`, `dressItem`, `weaponModelFor` (**P1**: one
@@ -82,3 +82,7 @@ sin(pitch)]` at yaw 0.5, pitch 0.25; 7 (D58) a failed item load, three places wi
   the same); 8 (D64) pin carries `rootPosition` 0.2 and `imagePosition` 0.3.
 - Kill evidence: each of D05 D06 D08 D16 D17 D18 D34 D42 D58 D64 applied by hand to `driver.ts` fails a test
   (`work/par/w2fix/kill.py`); all 10 killed, none claimed equivalent.
+
+### Validation 2: 2026-11-18, re-architect (batch validator, wave 2, last pass)
+
+- **Verdict:** PASS, mutants 81/83 (equivalent D47, D54); the new tests are honest and add no `mock.module` (`work/t382/oracle/run-3.log`).
