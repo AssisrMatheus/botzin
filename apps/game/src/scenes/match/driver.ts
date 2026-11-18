@@ -27,7 +27,7 @@ import {
   blendPoseInto,
   createPoseScratch,
   toScene
-} from '../../match/interpolation.ts';
+} from '../../render-kit/interpolation.ts';
 import { createPool } from '../../render-kit/pools/object-pool.ts';
 import { SHAPE_FACTS } from '../../render-kit/shapes/shape-detail.ts';
 import {

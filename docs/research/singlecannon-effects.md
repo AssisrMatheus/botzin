@@ -1,6 +1,6 @@
 # SingleCannon's effects: projectile, explosion, debris, splash, shake and sounds
 
-> **Status:** Built (T-150). Code: `apps/game/src/effects/`; wiring in `apps/game/src/renderer/match-engine.ts`; two sim events
+> **Status:** Built (T-150). Code: `apps/game/src/render-kit/effects/` (the kits) and `apps/game/src/scenes/match/` (the data and the triggers, T-386); wiring in `apps/game/src/renderer/match-engine.ts`; two sim events
 > in `packages/sim` (`explosion.normal`, `weaponEquipped`); the Rust emitters gained `burst`, `restart` and an oriented
 > record in `packages/movie`. Scope: SingleCannon only (owner, 2026-11-07).
 
@@ -203,7 +203,7 @@ shape fog of the particles (the stock particle draw does not fog). The lights ac
 
 ## Checks
 
-`bun test` (`apps/game/src/effects/*.test.ts`, `audio-table.test.ts`, `match-audio.test.ts`): every datablock field against the decompiled
+`bun test` (`apps/game/src/scenes/match/data/*.test.ts`, `scenes/match/*.test.ts`, `render-kit/effects/*.test.ts`, `audio-table.test.ts`, `match-audio.test.ts`): every datablock field against the decompiled
 script (`singlecannon-data.test.ts`); the explosion's counts, timing and sizes (`explosion-director.test.ts`); debris, shake, splash,
 water volume, generator; the layers over the real Rust emitters (`particle-layer.test.ts`, 75 and 375 burst particles, 250 ms of smoke);
 the cues. `bun run e2e/run.ts --mode effects` (and the `dev` pass): a shot draws the projectile (2 visual meshes, light 4), the

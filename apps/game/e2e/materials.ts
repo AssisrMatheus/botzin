@@ -14,8 +14,8 @@
 //      the shared fog installed, one sun with shadows off; and a stage toggled on and off rebuilds on the real renderer
 import type { Browser } from './browser.ts';
 
-import { EMITTERS } from '../src/effects/datablocks.ts';
-import { DECAL_TEXTURES } from '../src/effects/footprints.ts';
+import { DECAL_TEXTURES } from '../src/render-kit/effects/footprints.ts';
+import { EMITTERS } from '../src/scenes/match/data/datablocks.ts';
 
 /** One check's verdict. */
 export type MaterialCheck = {
@@ -122,7 +122,7 @@ const ENVIRONMENT_OWNERS = [
   'missionAreaWall',
   // T-209 (flagged for orchestrator approval): the footprint decals, `DecalManager::renderDecal` draws them with no GL_FOG toggled
   // in the frame (`work/t-211/original/icecrack-real/draws.tsv`) and blended on the framebuffer's encoded bytes, so each texture's mesh
-  // has its own TSL graph (`renderer/decals.ts`).
+  // has its own TSL graph (`render-kit/effects/decals.ts`).
   ...DECAL_TEXTURES.map((name) => `decals:${name}`)
 ];
 

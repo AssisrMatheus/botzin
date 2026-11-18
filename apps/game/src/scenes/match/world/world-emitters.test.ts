@@ -10,7 +10,7 @@ import { DataTexture, PerspectiveCamera, RGBAFormat } from 'three/webgpu';
 import {
   readWorldEmitters,
   type WorldEmitters
-} from '../../../effects/world-emitter-data.ts';
+} from '../data/world-emitter-data.ts';
 import {
   AFTER_WATER_ORDER,
   BEFORE_WATER_ORDER,

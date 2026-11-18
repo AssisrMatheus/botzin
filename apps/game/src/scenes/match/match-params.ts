@@ -6,7 +6,6 @@
 // of the registry reaches a production bundle (INV-LEVERS-002).
 import type { EngineLevers } from '../../engine/engine.ts';
 
-import { effectsLevers, effectsParams } from '../../effects/effects-params.ts';
 import { cell } from '../../engine/lever-cell.ts';
 import {
   bloomLevers,
@@ -35,6 +34,7 @@ import {
   lightningLevers,
   lightningParams
 } from '../../renderer/lightning-params.ts';
+import { effectsLevers, effectsParams } from './data/effects-params.ts';
 import { radarLevers, radarParams } from './hud/radar-params.ts';
 import {
   trajectoryAidLevers,

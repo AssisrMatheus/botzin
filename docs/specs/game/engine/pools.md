@@ -8,10 +8,10 @@ garbage-collected.
 
 ## Two kinds
 
-| Kind                      | For                                                                            | Shape                                                                                                                              |
-| ------------------------- | ------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------- |
-| **Fixed-capacity buffer** | Many small, uniform things: particles, decals, debris                          | Typed arrays sized once, a free list of indices, drawn by one instanced or storage-buffer draw (`effects/particle-layer.ts` today) |
-| **Object pool**           | Fewer, heavier things with their own objects: projectile views, voices, labels | `createPool({ create, reset, dispose, maxRetained })`                                                                              |
+| Kind                      | For                                                                            | Shape                                                                                                                                         |
+| ------------------------- | ------------------------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Fixed-capacity buffer** | Many small, uniform things: particles, decals, debris                          | Typed arrays sized once, a free list of indices, drawn by one instanced or storage-buffer draw (`render-kit/effects/particle-layer.ts` today) |
+| **Object pool**           | Fewer, heavier things with their own objects: projectile views, voices, labels | `createPool({ create, reset, dispose, maxRetained })`                                                                                         |
 
 Prefer the buffer. An object pool is for things that need their own three.js objects or audio nodes.
 

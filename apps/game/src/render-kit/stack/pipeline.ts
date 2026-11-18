@@ -95,7 +95,7 @@ export const createPipeline = ({
   let bloom: ReturnType<typeof FEATURES.bloom.create> | undefined;
   /** Instances replaced by a switch, freed once the next frame has drawn. */
   let retired: { readonly dispose: () => void }[] = [];
-  // Off until the effects move their additive layers in (`singlecannon-effects.ts`), so a match without them pays nothing.
+  // Off until the effects move their additive layers in (`scenes/match/singlecannon-effects.ts`), so a match without them pays nothing.
   let exactAdditive = false;
 
   const context: StageContext = {

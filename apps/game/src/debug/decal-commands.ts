@@ -4,9 +4,9 @@
 // the match seam to the same `createFootprints` path a live step uses (the terrain ray, `decalCorners`, the pool's blend and
 // fade), so the placed print looks like a live one. `Game.tsx` imports this module behind the debug gate, so a production
 // bundle has none of it. The marker below is what the production bundle grep (`e2e/levers.ts`) looks for.
-import type { DECAL_BLOCKS } from '../effects/footprints.ts';
+import type { DECAL_BLOCKS } from '../render-kit/effects/footprints.ts';
 
-import { DECAL_TIMEOUT_MS } from '../effects/decal-queue.ts';
+import { DECAL_TIMEOUT_MS } from '../render-kit/effects/decal-queue.ts';
 
 /** Present only in this module: the production bundle check (`e2e/levers.ts`) finds it in a debug build and never in a production one. */
 export const DECAL_COMMANDS_MARKER = 'botzin-decal-commands';
@@ -38,7 +38,7 @@ export type DecalDebugSeam = {
   ) => string | undefined;
 };
 
-/** A `DecalData` name of `effects/footprints.ts`. */
+/** A `DecalData` name of `render-kit/effects/footprints.ts`. */
 export type DecalName = keyof typeof DECAL_BLOCKS;
 
 /** Every decal name, for the check of `decal`. */

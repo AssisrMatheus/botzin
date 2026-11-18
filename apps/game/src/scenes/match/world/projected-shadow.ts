@@ -506,7 +506,7 @@ export const hypot2Cells = () => {
   HYPOT_CELLS[0] = Math.sqrt(first + n * n) * max;
 };
 
-/** `Math.hypot(x, y, z)` of cells `0..2`, written to cell `0`: the algorithm of `effects/hypot.ts` `hypot3`, in cells (see {@link hypot2Cells}). */
+/** `Math.hypot(x, y, z)` of cells `0..2`, written to cell `0`: the algorithm of `render-kit/effects/hypot.ts` `hypot3`, in cells (see {@link hypot2Cells}). */
 export const hypot3Cells = () => {
   const x = HYPOT_CELLS[0] ?? 0;
   const y = HYPOT_CELLS[1] ?? 0;

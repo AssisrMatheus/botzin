@@ -14,7 +14,7 @@ import type {
   WaterSoundSink
 } from './water-sounds.ts';
 
-import { createWaterVolume } from '../effects/water-volume.ts';
+import { createWaterVolume } from '../render-kit/effects/water-volume.ts';
 import { WORLD_1_WATER } from '../render-kit/world/world-environment.ts';
 import { PROFILES } from '../scenes/match/data/audio-table.ts';
 import {

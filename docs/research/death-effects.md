@@ -68,7 +68,7 @@ sim state.** The sim's pushes come from the projectile's `radiusImpulse` and `ra
   (48 bodies), a `sphere.dts` pool, five more emitter layers (`LAYER_POOLS`); the movie module's slot bound went from 16 to 64
   so each of 22 pieces keeps its own trail.
 - Tests: `packages/sim/src/tests/rules.rs` (`a_destroyed_bot_reports_its_explosion_once_at_its_box_centre`), `field_items.rs`,
-  `frame.rs` (round trip of both events); `apps/game/src/effects/blow-up.test.ts` and `singlecannon-data.test.ts` (every new
+  `frame.rs` (round trip of both events); `apps/game/src/scenes/match/data/blow-up.test.ts` and `singlecannon-data.test.ts` (every new
   datablock equals its script).
 - `sphere.dts` is loaded from the WebP GLB (`/__dev/particles/sphere.glb`): the asset pack made no KTX2 copy of it.
 - Not done: the first-person damage flash; the G2 bots' `BotG2Explosion` and `debrisShape` (not MVP content); a frame of the

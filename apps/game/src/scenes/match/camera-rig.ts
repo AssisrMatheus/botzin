@@ -15,8 +15,8 @@ import { Vector3 } from 'three/webgpu';
 
 import type { EngineViewport } from '../../engine/viewport.ts';
 
-import { hypot3 } from '../../effects/hypot.ts';
 import { FRAME_DELTA_S, type FrameInfo } from '../../engine/loop.ts';
+import { hypot3 } from '../../render-kit/effects/hypot.ts';
 import { lookCameraAt } from '../../renderer/camera-look.ts';
 import {
   applyDevCamera,
@@ -139,7 +139,7 @@ export const thirdPersonPose = (
     return out;
   }
 
-  // `hypot3` is `Math.hypot` without the varargs call (`effects/hypot.ts`, same algorithm, tested equal).
+  // `hypot3` is `Math.hypot` without the varargs call (`render-kit/effects/hypot.ts`, same algorithm, tested equal).
   const length = hypot3(vec[0], vec[1], vec[2]);
   const dot =
     vec[0] * (rayCells[1] ?? 0) +

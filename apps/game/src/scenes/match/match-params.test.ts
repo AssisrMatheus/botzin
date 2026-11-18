@@ -10,7 +10,6 @@ import type { MatchData } from './resolve.ts';
 
 import { installLevers } from '../../debug/levers.ts';
 import { createTestState, testLevers } from '../../debug/test-levers.ts';
-import { effectsParams } from '../../effects/effects-params.ts';
 import { createDisposer } from '../../engine/disposer.ts';
 import { cell } from '../../engine/lever-cell.ts';
 import { bloomParams } from '../../render-kit/stack/features/bloom-params.ts';
@@ -23,6 +22,7 @@ import { skyBansParams } from '../../render-kit/stack/sky-params.ts';
 import { missionWallParams } from '../../render-kit/world/mission-area-wall-params.ts';
 import { cameraParams } from '../../renderer/camera-params.ts';
 import { lightningParams } from '../../renderer/lightning-params.ts';
+import { effectsParams } from './data/effects-params.ts';
 import { radarParams } from './hud/radar-params.ts';
 import { trajectoryAidParams } from './hud/trajectory-aid-params.ts';
 import { bindMatchLevers, MATCH_LEVER_GROUPS } from './match-params.ts';

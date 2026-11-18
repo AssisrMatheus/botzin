@@ -33,22 +33,17 @@ import {
   renderObjectCounts,
   trackUniformGroups
 } from '../debug/uniform-groups.ts';
+import { FRAME_DELTA_S, FRAME_ELAPSED_S } from '../engine/loop.ts';
+import { BUILD_RELEASE } from '../engine/versions/build-versions.ts';
+import { DEV } from '../engine/versions/compatibility.ts';
+import { createDecals } from '../render-kit/effects/decals.ts';
 import {
   createFootprints,
   type DECAL_BLOCKS,
   DECAL_TEXTURES
-} from '../effects/footprints.ts';
-import {
-  EFFECT_WEAPON,
-  loadSingleCannonEffects,
-  type SingleCannonEffects
-} from '../effects/singlecannon-effects.ts';
-import { createWaterVolume } from '../effects/water-volume.ts';
-import { readWorldEmitters } from '../effects/world-emitter-data.ts';
-import { FRAME_DELTA_S, FRAME_ELAPSED_S } from '../engine/loop.ts';
-import { BUILD_RELEASE } from '../engine/versions/build-versions.ts';
-import { DEV } from '../engine/versions/compatibility.ts';
-import { blendPose, toScene } from '../match/interpolation.ts';
+} from '../render-kit/effects/footprints.ts';
+import { createWaterVolume } from '../render-kit/effects/water-volume.ts';
+import { blendPose, toScene } from '../render-kit/interpolation.ts';
 import {
   loadItemModel,
   loadWeaponModel
@@ -60,7 +55,13 @@ import { createBotAnimator } from '../scenes/match/animation-driver.ts';
 import { CAMERA_OFFSET, createMatchRig } from '../scenes/match/camera-rig.ts';
 import { createControls } from '../scenes/match/controls.ts';
 import { inFlightPeaks } from '../scenes/match/data/in-flight-data.ts';
+import { readWorldEmitters } from '../scenes/match/data/world-emitter-data.ts';
 import { createMatchDriver } from '../scenes/match/driver.ts';
+import {
+  createMatchEffects,
+  createMatchLightning,
+  EFFECT_WEAPON
+} from '../scenes/match/effect-triggers.ts';
 import { createHud, type Hud } from '../scenes/match/hud.ts';
 import { createNetDriver } from '../scenes/match/net/net-driver.ts';
 import { createNetLink } from '../scenes/match/net/net-link.ts';
@@ -74,6 +75,10 @@ import { loadSimFiles } from '../scenes/match/sim/sim-files.ts';
 import { createSimLoop, MAX_FRAME_MS } from '../scenes/match/sim/sim-loop.ts';
 import { loadSimWasm, type NetSession } from '../scenes/match/sim/sim-wasm.ts';
 import {
+  loadSingleCannonEffects,
+  type SingleCannonEffects
+} from '../scenes/match/singlecannon-effects.ts';
+import {
   BOT_SHAPE_URL,
   createMatchWorld,
   type MatchWorld
@@ -85,16 +90,9 @@ import {
 } from '../scenes/match/world/world-emitters.ts';
 import { chat } from '../shell/hud/chat-store.ts';
 import { cameraParams } from './camera-params.ts';
-import { createDecals } from './decals.ts';
 import { devManifest } from './dev-assets.ts';
 import { DEV_CAMERA_MARKER, sceneToTorque } from './dev-camera.ts';
 import { DEV_POSE_MARKER, torqueMatrix } from './dev-pose.ts';
-import {
-  createLightning,
-  type Lightning,
-  RECORDS_PER_STRIKE,
-  STOCK_LIGHTNING
-} from './lightning.ts';
 import { bindRenderer } from './renderer-binding.ts';
 
 const log = createLogger().scope('match');
@@ -650,88 +648,36 @@ export const createMatchEngine = async (
         : createWaterVolume(mapEnvironment.waters)
   });
 
-  // The map's `Lightning` (T-203): swamp's and deadcolony's `Lightning(LightBoltz)`, none on world_1. The strikes are
-  // presentation driven by the match seed and the sim tick (`packages/sim/src/lightning.rs`); the ray that ends a bolt
-  // is `processEvent`'s over the session's terrain and statics, and the map's water.
-  const lightnings: Lightning[] = [];
-  const lightningWater =
-    mapEnvironment.waters.length === 0
-      ? undefined
-      : createWaterVolume(mapEnvironment.waters);
-  const lightningFrom: [number, number, number] = [0, 0, 0];
-  const lightningTo: [number, number, number] = [0, 0, 0];
-  const lightningCrossing: [number, number, number] = [0, 0, 0];
-  /** `z` where a vertical segment first meets a static, the terrain or water, else the terrain's height, else 0. */
-  const lightningGround = (
-    x: number,
-    y: number,
-    top: number,
-    bottom: number
-  ) => {
-    lightningFrom[0] = x;
-    lightningFrom[1] = y;
-    lightningFrom[2] = top;
-    lightningTo[0] = x;
-    lightningTo[1] = y;
-    lightningTo[2] = bottom;
-    const fraction = rayT(lightningFrom, lightningTo);
-    let ground = fraction >= 0 ? top + (bottom - top) * fraction : Number.NaN;
+  // The map's `Lightning`s (T-203) and the effects' drive (`scenes/match/effects.ts`, T-386): the strikes, the cannon's effects,
+  // the world's emitters, the decals and the footprints, called in the order this body always called them.
+  const lightning = createMatchLightning({
+    /** The module's lightning bridge. */
+    createBridge: (capacity) => sim.createLightningBridge(capacity),
+    /** The thunder through the match's audio, at the strike's place (`bin:0x502690`). */
+    onThunder: (cue) => {
+      sound.playOneShot(cue.profile, cue.delaySeconds, cue.position);
+    },
+    /** Logs the module's message. */
+    onUnavailable: (message) => {
+      log.warn('lightning unavailable', { map, message });
+    },
+    rayT,
+    rules: mapEnvironment.lightning,
+    scene,
+    seed,
+    /** The session a strike asks for its bot target (the local one, or the rollback one). */
+    session: () => simLoop.session() ?? matchNet.session(),
+    terrainCast,
+    waters: mapEnvironment.waters
+  });
+  const matchEffects = createMatchEffects({
+    cannon: effects,
+    decals,
+    footprints,
+    lightning
+  });
 
-    if (
-      lightningWater?.surfaceCrossing(
-        lightningFrom,
-        lightningTo,
-        lightningCrossing
-      ) === true &&
-      (Number.isNaN(ground) || lightningCrossing[2] > ground)
-    ) {
-      ground = lightningCrossing[2];
-    }
-    if (!Number.isNaN(ground)) {
-      return ground;
-    }
-    // `findHeight`: the terrain below the box, 0 outside it.
-    lightningTo[2] = -10_000;
-    const below = terrainCast.t(lightningFrom, lightningTo);
-
-    return below >= 0 ? top + (-10_000 - top) * below : 0;
-  };
-  /** Builds one `Lightning` over `rule` and adds it to the scene; `undefined` when the module cannot make its buffers. */
-  const makeLightning = (rule: LightningDesc) => {
-    const bridge = sim.createLightningBridge(RECORDS_PER_STRIKE);
-
-    if (bridge instanceof Error) {
-      log.warn('lightning unavailable', { map, message: bridge.message });
-
-      return undefined;
-    }
-    const strikes = createLightning({
-      bridge,
-      groundAt: lightningGround,
-      /** The thunder through the match's audio, at the strike's place (`bin:0x502690`). */
-      onThunder: (cue) => {
-        sound.playOneShot(cue.profile, cue.delaySeconds, cue.position);
-      },
-      rule,
-      seed,
-      /** The bot the strike ends on, read from the session's state on the tick that fires it (T-235). */
-      target: (index, out) =>
-        (simLoop.session() ?? matchNet.session())?.lightningTarget(
-          bridge.ruleBuffer,
-          seed,
-          index,
-          out
-        ) ?? false
-    });
-
-    scene.add(strikes.mesh);
-    lightnings.push(strikes);
-
-    return strikes;
-  };
-  for (const rule of mapEnvironment.lightning) {
-    makeLightning(rule);
-  }
+  matchEffects.attachWorldEmitters(worldEmitters);
 
   // The blimp's engine loop: the movie's `PlayAudio(0, SFX_Dirigible)` key (tick 4 of `dirigible2.mv`, tick 1 of
   // `dirigible8.mv`), a 3D sound that follows the actor (`script:base/server/audioProfiles.cs:132`, T-110, T-194).
@@ -747,12 +693,7 @@ export const createMatchEngine = async (
   /** Sends a tick's report to the HUD through the bus, and its events to the log and the test seam. */
   const onTick = (report: TickReport) => {
     sound.handleTick(report);
-    // eslint-disable-next-line @typescript-eslint/prefer-for-of -- a `for of` makes an iterator per call on the frame path (T-330)
-    for (let index = 0; index < lightnings.length; index += 1) {
-      lightnings[index]?.onTick(report.snapshot.tick);
-    }
-    effects?.onTick(report.snapshot, report.events);
-    footprints.onTick(report.snapshot);
+    matchEffects.onTick(report);
     // The aid's upload and the match HUD's feed (`scenes/match/hud.ts`).
     hud.onTick(report);
 
@@ -785,10 +726,7 @@ export const createMatchEngine = async (
   /** Releases every entity object and what is drawn of the match. */
   const clearMatch = () => {
     driver.clear();
-    effects?.reset();
-    worldEmitters?.reset();
-    decals.reset();
-    footprints.reset();
+    matchEffects.reset();
     hud.clear();
   };
 
@@ -808,19 +746,10 @@ export const createMatchEngine = async (
       driver.dispose();
     },
     () => {
-      decals.dispose();
-    },
-    () => {
-      worldEmitters?.dispose();
-    },
-    () => {
-      effects?.dispose();
-    },
-    () => {
       sound.dispose();
     },
     () => {
-      for (const strikes of lightnings) strikes.dispose();
+      matchEffects.dispose();
     }
   );
 
@@ -926,12 +855,9 @@ export const createMatchEngine = async (
     );
     const { windDirection, windSpeed } = snapshot.hud;
     // The strikes the sim tick has reached, drawn at their age (T-203).
-    // eslint-disable-next-line @typescript-eslint/prefer-for-of -- a `for of` makes an iterator per call on the frame path (T-330)
-    for (let index = 0; index < lightnings.length; index += 1) {
-      lightnings[index]?.update(clock.seconds, snapshot.tick, camera);
-    }
+    lightning.update(clock.seconds, snapshot.tick, camera);
     if (worldEmitters !== undefined) {
-      // `ParticleEngine::windVelocity` as the cannon's particles take it (`singlecannon-effects.ts` `onTick`).
+      // `ParticleEngine::windVelocity` as the cannon's particles take it (`scenes/match/effect-triggers.ts` `onTick`).
       emitterWind[0] = windDirection[0] * windSpeed;
       emitterWind[1] = windDirection[1] * windSpeed;
       emitterWind[2] = windDirection[2] * windSpeed;
@@ -1045,9 +971,7 @@ export const createMatchEngine = async (
       driver.stepTime.seconds = delta / 1000;
       driver.step();
 
-      effects?.advance(delta, simLoop.latest());
-      worldEmitters?.advance(delta);
-      decals.advance(delta);
+      matchEffects.advance(delta, simLoop.latest());
     }
 
     if (debugPerformance) {
@@ -1166,10 +1090,7 @@ export const createMatchEngine = async (
     hud.dispose();
     sound.dispose();
     inspector?.dispose();
-    for (const strikes of lightnings) strikes.dispose();
-    effects?.dispose();
-    worldEmitters?.dispose();
-    decals.dispose();
+    matchEffects.dispose();
 
     // The world last, as it was created first: the stack, the shadow targets and atlas, the terrain and the statics, the
     // loaded shape templates, the replicas, the drops and the scene objects (T-220).
@@ -1577,9 +1498,7 @@ export const createMatchEngine = async (
           simLoop.time.deltaMs = Math.min(left, MAX_FRAME_MS);
           simLoop.advance();
           // The effects age with the same slices, as a frame would age them (T-150).
-          effects?.advance(Math.min(left, MAX_FRAME_MS), simLoop.latest());
-          worldEmitters?.advance(Math.min(left, MAX_FRAME_MS));
-          decals.advance(Math.min(left, MAX_FRAME_MS));
+          matchEffects.advance(Math.min(left, MAX_FRAME_MS), simLoop.latest());
         }
 
         // No draw here: the animation loop draws the latest snapshot on the next frame (a test that steps thousands of
@@ -1698,7 +1617,7 @@ export const createMatchEngine = async (
       /** The mission interiors as the scene built them: file and placement (T-264). */
       interiors: () => interiors.describe(),
       /** The map's lightning: the pool, the strikes started and the live ones (T-203). */
-      lightning: () => lightnings.map((strikes) => strikes.describe()),
+      lightning: () => lightning.describe(),
       /**
        * Every material in the loaded scene, with its owner, whether it is a node material, and the class of its colour
        * graph (T-084: a TSL node, never a fixed-function colour); `custom` marks graphs other than the default
@@ -1934,11 +1853,7 @@ export const createMatchEngine = async (
        * check on a map that has none); it keeps no schedule of its own (`strikesPerMinute` 0).
        */
       strike: (x: number, y: number, fields?: Partial<LightningDesc>) => {
-        const strikes =
-          lightnings[0] ??
-          makeLightning({ ...STOCK_LIGHTNING, strikesPerMinute: 0, ...fields });
-
-        strikes?.strikeAt(x, y, clock.seconds);
+        lightning.strikeAt(x, y, clock.seconds, fields);
       },
       /** The trajectory aid as drawn now (T-156): the dots shown, whether the mesh is visible; `null` without it. */
       trajectoryAid: () => {

@@ -31,7 +31,7 @@ const TOUCHED = [
   'src/shell/Hud.tsx',
   'src/shell/PureHud.tsx',
   'src/renderer/match-engine.ts',
-  'src/effects/splash.ts'
+  'src/render-kit/effects/splash.ts'
 ];
 const TOUCH_INTERVAL_MS = 500;
 /** What a hot update, a reload or a re-optimisation prints (`vite/dist/client/client.mjs`). */

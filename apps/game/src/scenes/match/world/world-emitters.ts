@@ -1,11 +1,11 @@
 // The world's `ParticleEmitterNode`s (T-225): the volcano, magma, swamp and acid smoke and the bubbles a mission places,
-// drawn from the datablocks the content holds (`effects/world-emitter-data.ts`).
+// drawn from the datablocks the content holds (`scenes/match/data/world-emitter-data.ts`).
 //
 // The rules are Rust (`packages/movie/src/particles.rs`): `Node` and `Effects::step_nodes` run `ParticleEmitterNode::advanceTime`
 // (Botzin `bin:0x505f30`: the node's position, its transform's `(0, 0, 1)` as the axis, `axis * velocity`, `(U32)(dt *
 // timeMultiple * 1000)` ms through `ParticleEmitter::emitParticles`, `bin:0x50b1e0`) and then age the particles by the frame
 // (`ParticleEmitter::advanceTime`, `bin:0x509f30`); this file places the nodes, feeds the frame time and the sky's wind, and
-// draws each emitter as one instanced draw of the shared particle layer (`effects/particle-layer.ts`, the GPU builds each quad
+// draws each emitter as one instanced draw of the shared particle layer (`render-kit/effects/particle-layer.ts`, the GPU builds each quad
 // from a storage buffer, `ParticleEmitter::renderObject`, `particleEngine.cc:910`).
 //
 // One Rust effect holds every node that names the same emitter datablock, so they share one random generator the way the
@@ -33,25 +33,25 @@ import {
 
 import type { WaterPlane } from '../../../render-kit/effects/translucent-order.ts';
 
-import { effectsParams } from '../../../effects/effects-params.ts';
 import {
   createParticleLayer,
   type LayerRule,
   type ParticleLayer,
   whiteTexture
-} from '../../../effects/particle-layer.ts';
-import {
-  type WorldEmitterBlock,
-  WorldEmitterError,
-  type WorldEmitterNode,
-  type WorldEmitters
-} from '../../../effects/world-emitter-data.ts';
+} from '../../../render-kit/effects/particle-layer.ts';
 import {
   buildTranslucentTree,
   closestOnAxis,
   waterRank,
   watersBefore
 } from '../../../render-kit/effects/translucent-order.ts';
+import { effectsParams } from '../data/effects-params.ts';
+import {
+  type WorldEmitterBlock,
+  WorldEmitterError,
+  type WorldEmitterNode,
+  type WorldEmitters
+} from '../data/world-emitter-data.ts';
 
 /** The movie module as the world emitters use it. */
 type MovieWasm = Exclude<Awaited<ReturnType<typeof loadMovieWasm>>, Error>;

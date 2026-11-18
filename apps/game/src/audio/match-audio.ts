@@ -13,7 +13,7 @@ import type { EntityView, Vec3 } from '@botzin/snapshot/types';
 
 import { createLogger } from '@botzin/log/logger';
 
-import type { WaterVolume } from '../effects/water-volume.ts';
+import type { WaterVolume } from '../render-kit/effects/water-volume.ts';
 import type { Cue, Description } from '../scenes/match/data/audio-table.ts';
 import type { TickReport } from '../scenes/match/sim/tick-driver.ts';
 import type { MissionSounds } from './mission-audio.ts';
@@ -24,7 +24,7 @@ import type {
   WaterSoundSink
 } from './water-sounds.ts';
 
-import { toScene } from '../match/interpolation.ts';
+import { toScene } from '../render-kit/interpolation.ts';
 import {
   CHANNEL_VOLUME,
   cuesFor,

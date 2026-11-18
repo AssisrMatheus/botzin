@@ -34,7 +34,7 @@ stock**: velocity through the vtable `+0xe8`, `>= PlayerData+0xbf4` and `isMount
 
 ## In the port
 
-- `apps/game/src/effects/player-water.ts`: the rules above for every bot of the snapshot, presentation only. The splash decision uses the tick's
+- `apps/game/src/render-kit/effects/player-water.ts`: the rules above for every bot of the snapshot, presentation only. The splash decision uses the tick's
   position and velocity (`getPosition()` and `getVelocity()` change once per tick; the velocity is the tick's displacement over 32 ms, `HYPOTHESIS`:
   the snapshot has no velocity); every emission is at the position interpolated at the frame's alpha, for the frame's whole milliseconds
   (INV-PLATFORM-007). A dead bot still makes them (the original's `advanceTime` runs for a dead player); a destroyed or parked one does not.

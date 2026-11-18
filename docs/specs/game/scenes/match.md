@@ -42,10 +42,14 @@ returns the scene the manager drives:
   `pagehide` handling are the engine's.
 
 The body itself still lives in `renderer/match-engine.ts` (camera, net, audio, effects, HUD, warm-up,
-seam) and is cut into the scene's own modules by T-384 to T-393. Its boot and its world are already out of it:
+seam) and is cut into the scene's own modules by T-387 to T-393. Its boot and its world are already out of it:
 `scenes/match/sim/sim-files.ts` and `scenes/match/world.ts` (below), and so are its sim loop and its entities
 (`scenes/match/sim/sim-loop.ts`, `scenes/match/driver.ts`). A host shares its room through the page's
 `shareRoom`, and a version reload goes through the page's `replace`: the match reads and writes no URL.
+
+The effects left the body (T-386): `match-engine.ts` builds the decals, the footprint kit and the cannon's effects, then hands
+them with the lightning to `createMatchEffects` and calls `onTick`, `advance`, `reset` and `dispose` on it; the kits are in
+`render-kit/effects/`.
 
 The match's lever groups (`camera`, `effects`, `trajectoryAid`, `lightning`, `missionAreaWall`, `skyBans`, `skyClouds`,
 `sunFlare`, `bloom`, `tone`, `grade`, `radar`; names and keys unchanged) are listed in `scenes/match/match-params.ts`. The
@@ -326,7 +330,7 @@ imports them for the atlas.
 ## Covers
 
 - `apps/game/src/scenes/match/` the match scene's files (moved by T-376; the scene's composition follows in T-377 to T-393)
-- `apps/game/src/renderer/match-engine.ts` the match's body, until T-384 to T-393 cut it into the scene's modules
+- `apps/game/src/renderer/match-engine.ts` the match's body, until T-387 to T-393 cut it into the scene's modules
 - `apps/game/src/scenes/match/match-params.ts` the lever groups the match binds
 - `apps/game/src/scenes/match/world.ts` the match's world: its build order, disposer and the world part of a frame
 - `apps/game/src/scenes/match/world/` the match's scenery, scene objects, sun flare, replicas, precipitation, projected shadows and emitters
@@ -334,6 +338,10 @@ imports them for the atlas.
 - `apps/game/src/scenes/match/sim/sim-loop.ts` the match's sim loop: session, driver, failure, time block, alpha ring and rays (T-380)
 - `apps/game/src/scenes/match/net/net-session.ts` the match's net session: join, message and leave handling, the rollback pump, the link and the state store with its effect runner (T-381)
 - `apps/game/src/scenes/match/driver.ts` the match's entity driver: views on first sight, placement, the appeared and disappeared lists, the dev pose and the shape loads (T-382)
+- `apps/game/src/scenes/match/effect-triggers.ts` the match's effect triggers: the cannon's (wind, control object, trails, explosion and blow-up events), the footprint steps, the lightning wiring and ground ray, and the drive of the effect parts in one order (T-386)
+- `apps/game/src/scenes/match/singlecannon-effects.ts` the cannon's effects built from the render kit's effect kits and the match's datablocks (T-386)
+- `apps/game/src/scenes/match/explosion-director.ts` the match's explosion rules (T-386)
+- `apps/game/src/scenes/match/data/datablocks.ts`, `data/world-emitter-data.ts`, `data/effects-params.ts` the ported effect datablocks, the world emitters' reader and the `effects` lever group (T-386)
 - `apps/game/src/scenes/match/sim/tick-driver.ts` the fixed-tick driver (`createTickDriver`, renamed from `createMatchDriver` in T-382)
 - `apps/game/src/scenes/match/animation-driver.ts` the animation choices (T-383)
 - `apps/game/src/scenes/match/data/image-animation-table.ts` the image-state mapping (T-383)

@@ -9,13 +9,25 @@ how an effect looks and moves once started; the scene decides when one starts.
 ## Kits and triggers
 
 - An effect kit is a factory the scene calls in `create` (`createParticleLayer`, `createDebris`, `createDecals`,
-  `createSplash`, `createCameraShake`, the pieces in `apps/game/src/effects/` today). It owns its buffers or pool, its
+  `createSplash`, `createCameraShake`, the pieces in `apps/game/src/render-kit/effects/`:
+  `particle-layer`, `debris`, `splash`, `camera-shake`, `blow-up`, `decal-queue`, `decals`, `footprints` (the ray, the corners and the
+  print hook), `player-water`, `water-volume`, `effect-shapes`, `effect-clips`, `hypot`, `random` (T-386)). It owns its buffers or pool, its
   materials and its draws, and returns `start(slot)` (reading one trigger slot), `update(info)` and `dispose`.
 - **The trigger is the scene's.** In the match, the driver reads the sim frame's events (`shotFired`, `explosion`,
   `killed`) and starts effects; in the customisation scene, a button previews a weapon's muzzle effect. A kit never
   reads the sim, the bus or a URL.
 - What an effect looks like for a given event (which emitters, which debris, which sound) is ported data from the
-  original, kept as data beside the kit (`explosion-director.ts` and `effects-params.ts` today), and cited.
+  original, kept as data in the scene that uses it (the match's: `scenes/match/data/datablocks.ts`, `world-emitter-data.ts`,
+  `effects-params.ts` and `scenes/match/explosion-director.ts`, T-386), and cited. The shapes a kit takes (`Vector`,
+  `DebrisBlock`, `SplashBlock`) live in the kit (`render-kit/effects/effect-blocks.ts`); the match's data files re-export them, so a
+  kit imports nothing from `scenes/`.
+- **The match's triggers** are `scenes/match/effect-triggers.ts` (T-386; not named `effects.ts`: that name is a pure
+  reducer part, [state.md](state.md#purity-by-file-name)). `createCannonTriggers` reads the snapshot and the events on the tick
+  they arrive (the wind, the control object, each projectile's trail, `explosion`, `destroyed`, `boobyTrapExploded`) and starts
+  the kits' effects once, in that order; `createMatchLightning` wires the map's strikes (the bridge, the ground ray); and
+  `createMatchEffects` drives the parts in the body's order (a tick: lightning, cannon, footprints; time: cannon, world
+  emitters, decals; a restart: cannon, emitters, decals, footprints; the end: lightning, cannon, emitters, decals). The effect trigger
+  queue below is not built yet (T-394): the triggers call the kits at the point they read the event.
 
 ## The trigger queue, drained once per frame
 
@@ -49,4 +61,8 @@ kit owns only its offset.
 
 ## Covers
 
-- `apps/game/src/render-kit/effects/` the effect mechanics placed in the kit so far: `smoke-trail.ts` (the GPU driver of a smoke trail) and `translucent-order*.ts` (the order of translucent drawables among emitters)
+- `apps/game/src/render-kit/effects/` the effect mechanics: the smoke trail and the translucent order (T-389); the particle layer, debris, splash, camera shake, blow-up, decal queue and decals, footprints, player water, water volume, effect shapes and clips, `hypot`, `random` and `effect-blocks` (T-386)
+- `apps/game/src/render-kit/interpolation.ts` `lerp`, `blendPose` and `toScene`, the frame's blend of two states (moved from `match/` by T-386, owner Q9)
+- `apps/game/src/scenes/match/effect-triggers.ts` the match's effect triggers: the cannon's, the footprint steps, the lightning wiring and the drive of the parts (T-386)
+- `apps/game/src/scenes/match/singlecannon-effects.ts` the match's cannon effects, built from the kits and the match's datablocks (T-386)
+- `apps/game/src/scenes/match/explosion-director.ts` the match's explosion rules over its datablocks (T-386)

@@ -100,15 +100,15 @@ waves, so a wrong scale only changes the look, and `water.windSpeed` absorbs it)
 
 **Inputs the port already has:**
 
-| Input                             | From                                                                                  | Used by                                 |
-| --------------------------------- | ------------------------------------------------------------------------------------- | --------------------------------------- |
-| Water region and surface height   | `fluidRegion( position, scale )` (`water-depth.ts:28`), `region.surfaceZ`             | Grid, depth texture, ripple window      |
-| Terrain height under the water    | `terrainHeightAt` (`water-depth.ts:86`)                                               | The metric depth texture (below)        |
-| The real-time sun                 | `scene-lighting.ts:146-168` (one `DirectionalLight`, `sunColorNode`)                  | Glint, scatter                          |
-| Wind direction                    | `snapshot.hud.windDirection` (the sky already reads it, `match-engine.ts`, `draw`)    | Rotation of the wave frame              |
-| Fog                               | `FogModel.factor( distance )`, `colorLinear` (`world-fog.ts:86-100`)                  | De-fog and re-fog of the refracted path |
-| Bots and projectiles in the water | `effects/player-water.ts` (`splashesInto`, `:62`), `effects/splash.ts` (splash spawn) | Ripple stamps                           |
-| Eye under water                   | `water.isEyeSubmerged()` (`water.ts:358`), `material.side` flip (`water.ts:371`)      | Underside branch                        |
+| Input                             | From                                                                                                        | Used by                                 |
+| --------------------------------- | ----------------------------------------------------------------------------------------------------------- | --------------------------------------- |
+| Water region and surface height   | `fluidRegion( position, scale )` (`water-depth.ts:28`), `region.surfaceZ`                                   | Grid, depth texture, ripple window      |
+| Terrain height under the water    | `terrainHeightAt` (`water-depth.ts:86`)                                                                     | The metric depth texture (below)        |
+| The real-time sun                 | `scene-lighting.ts:146-168` (one `DirectionalLight`, `sunColorNode`)                                        | Glint, scatter                          |
+| Wind direction                    | `snapshot.hud.windDirection` (the sky already reads it, `match-engine.ts`, `draw`)                          | Rotation of the wave frame              |
+| Fog                               | `FogModel.factor( distance )`, `colorLinear` (`world-fog.ts:86-100`)                                        | De-fog and re-fog of the refracted path |
+| Bots and projectiles in the water | `render-kit/effects/player-water.ts` (`splashesInto`, `:62`), `render-kit/effects/splash.ts` (splash spawn) | Ripple stamps                           |
+| Eye under water                   | `water.isEyeSubmerged()` (`water.ts:358`), `material.side` flip (`water.ts:371`)                            | Underside branch                        |
 
 **The metric depth texture** (Modern only, built once per map at load): the Classic depth maps are alpha ramps that
 saturate at `ShoreDepth` (`research/sky-water.md`, lines 70-71), so the depth fade and shallow foam need depth in
@@ -927,12 +927,12 @@ outer 1/16 of the window (the reference's border), which also keeps the edge qui
 
 **Stamps** from presentation events the renderer already has; nothing goes back to the simulation:
 
-| Event                         | Source                                                              | Stamp                                                         |
-| ----------------------------- | ------------------------------------------------------------------- | ------------------------------------------------------------- |
-| Bot wading or swimming        | `effects/player-water.ts` (in-water state, `splashesInto` at `:62`) | Each step while moving: radius 0.6 m, strength ∝ speed x step |
-| Projectile entering the water | `effects/splash.ts` (a splash spawns)                               | Once: radius 1 m, strength 1                                  |
-| Explosion near the water      | the explosion's position, when within its radius of the surface     | Once: a ring, radius from the explosion's datablock           |
-| Raindrop hitting the water    | The rain compute on rain maps (iceland), Medium up                  | Once per drop, at most `weather.rippleStampsPerFrame` a frame |
+| Event                         | Source                                                                         | Stamp                                                         |
+| ----------------------------- | ------------------------------------------------------------------------------ | ------------------------------------------------------------- |
+| Bot wading or swimming        | `render-kit/effects/player-water.ts` (in-water state, `splashesInto` at `:62`) | Each step while moving: radius 0.6 m, strength ∝ speed x step |
+| Projectile entering the water | `render-kit/effects/splash.ts` (a splash spawns)                               | Once: radius 1 m, strength 1                                  |
+| Explosion near the water      | the explosion's position, when within its radius of the surface                | Once: a ring, radius from the explosion's datablock           |
+| Raindrop hitting the water    | The rain compute on rain maps (iceland), Medium up                             | Once per drop, at most `weather.rippleStampsPerFrame` a frame |
 
 **Rain on rain maps** ([`time-of-day-weather.md`](time-of-day-weather.md), "4.2 Rain (iceland)"). A drop that falls
 below the water plane writes a stamp, capped at `weather.rippleStampsPerFrame` per frame (32 on Medium, 64 on High and

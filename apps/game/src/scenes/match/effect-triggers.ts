@@ -1,0 +1,741 @@
+// What the match decides to draw, and when (T-386, spec: docs/specs/game/engine/effects.md#kits-and-triggers): the trigger
+// half of the effects. The kits in `render-kit/effects/` know how an effect looks and moves once started; this file reads the
+// sim's snapshot and events on the tick they arrive and starts the effects, in the body's order, and wires the lightning, the
+// footprints and the decals the match draws. Nothing here is a game rule (INV-STRUCTURE-005): it reads the snapshot's
+// projectile poses and events and calls the kits. The stock `projectile.cc` / `explosion.cc` / `shapeBase.cc` reads are cited
+// where each rule is used below.
+import type { RenderSnapshot, Vec3 } from '@botzin/snapshot/types';
+import type { Object3D, PerspectiveCamera } from 'three/webgpu';
+
+import {
+  type loadMovieWasm,
+  TRAIL,
+  TRAIL_MODE
+} from '@botzin/movie/movie-wasm';
+
+import type {
+  Foot,
+  FootprintShape
+} from '../../render-kit/effects/footprints.ts';
+import type { ParticleLayer } from '../../render-kit/effects/particle-layer.ts';
+import type { createSplashes } from '../../render-kit/effects/splash.ts';
+import type {
+  WaterPlacement,
+  WaterVolume
+} from '../../render-kit/effects/water-volume.ts';
+import type { LightningDesc } from '../../render-kit/world/map-environment.ts';
+import type {
+  Lightning,
+  LightningBridge,
+  ThunderCue
+} from '../../renderer/lightning.ts';
+import type { createExplosionDirector, Vector } from './explosion-director.ts';
+import type { TerrainCast } from './sim/sim-loop.ts';
+import type { SimSession } from './sim/sim-wasm.ts';
+
+import { createFootstepTracker } from '../../audio/footsteps.ts';
+import {
+  type BlowUp,
+  blowUpExplosion,
+  blowUpPoint,
+  BOT_BLOW_UPS,
+  ITEM_BLOW_UPS
+} from '../../render-kit/effects/blow-up.ts';
+import { createWaterVolume } from '../../render-kit/effects/water-volume.ts';
+import {
+  createLightning,
+  RECORDS_PER_STRIKE,
+  STOCK_LIGHTNING
+} from '../../renderer/lightning.ts';
+import { PROJECTILES } from './data/datablocks.ts';
+import { effectsParams } from './data/effects-params.ts';
+
+/** The weapon these effects are for; the owner scoped T-150 to SingleCannon. */
+export const EFFECT_WEAPON = 'SingleCannon';
+
+/** The simulation tick, in milliseconds. */
+const TICK_MS = 32;
+
+const PROJECTILE = PROJECTILES.SingleCannonProjectile.data;
+const ZERO: readonly [number, number, number] = [0, 0, 0];
+const UP: readonly [number, number, number] = [0, 0, 1];
+
+/** What the cannon triggers start effects through: the kit objects the effects file built from the match's data. */
+export type CannonTriggerDeps = {
+  readonly begin: (name: string) => number;
+  readonly director: ReturnType<typeof createExplosionDirector>;
+  readonly dryTrailHandle: number;
+  readonly layerList: readonly ParticleLayer[];
+  readonly layerOf: (name: string) => ParticleLayer | undefined;
+  readonly splashes: ReturnType<typeof createSplashes>;
+  readonly trail: ReturnType<MovieWasm['createTrail']>;
+  readonly view: TriggerView;
+  readonly water: WaterVolume;
+  readonly wetTrailHandle: number;
+};
+
+/** What the trigger half publishes for the kit half to read: the followed bot's place, and whether any shot is in water. */
+export type TriggerView = {
+  /** Whether any projectile in flight is in water: the projectile light's colour (`hasWaterLight`). */
+  anyInWater: boolean;
+  /** Where the control object is, in Torque coordinates: the followed bot, or none. */
+  control: undefined | Vec3;
+};
+
+/** One projectile in flight: the emitter slots it owns, whether it was in water and whether its trail has started. */
+type Flight = {
+  drySlot: number;
+  emitting: boolean;
+  id: number;
+  inWater: boolean;
+  seen: boolean;
+  wetSlot: number;
+};
+
+/** The movie module as the triggers use it (the trail block). */
+type MovieWasm = Exclude<Awaited<ReturnType<typeof loadMovieWasm>>, Error>;
+
+/**
+ * The cannon's triggers: every simulation tick, the trail of each projectile in flight, the control object, the wind, and the
+ * tick's explosions and blow-ups, each started once, on the tick it arrives.
+ */
+export const createCannonTriggers = ({
+  begin,
+  director,
+  dryTrailHandle,
+  layerList,
+  layerOf,
+  splashes,
+  trail,
+  view,
+  water,
+  wetTrailHandle
+}: CannonTriggerDeps) => {
+  /** The projectiles the snapshots show: the emitter slots they own, whether they were in water and whether their trail has started. */
+  const flying = new Map<number, Flight>();
+  /** The states of `flying` in insertion order, walked by index each tick (no `Map` iterator). */
+  const flyingList: Flight[] = [];
+  /** The launch point of a projectile seen for the second tick (scratch, no per-tick allocation). */
+  const launch: [number, number, number] = [0, 0, 0];
+  const crossing: [number, number, number] = [0, 0, 0];
+
+  /** The water or dry explosion of a projectile datablock at `position`. */
+  const explode = (position: Vec3, normal: Vec3) => {
+    const name = water.containsAt(position)
+      ? PROJECTILE.underwaterExplosion
+      : PROJECTILE.explosion;
+
+    director.spawn(name, position as Vector, normal as Vector, 1);
+  };
+
+  /** The point a blow-up is drawn at (scratch: no per-event allocation). */
+  const blowUpAt: [number, number, number] = [0, 0, 0];
+  const BLOW_UP_NORMAL: Vector = [0, 0, 1];
+
+  /**
+   * The client's `ShapeBase::blowUp` (T-183, `blow-up.ts`): the explosion of a destroyed bot or item, at the entity's position
+   * interpolated at this frame's alpha, the underwater datablock only when the point is in water and one exists. The axis
+   * is `damageDir`, (0, 0, 1).
+   */
+  const blowUp = (
+    snapshot: RenderSnapshot,
+    entityId: number,
+    position: Vec3,
+    entry: BlowUp | undefined
+  ) => {
+    if (entry === undefined) {
+      return;
+    }
+
+    blowUpPoint(snapshot, entityId, position, blowUpAt);
+    director.spawn(
+      blowUpExplosion(entry, water.containsAt(blowUpAt)),
+      blowUpAt,
+      BLOW_UP_NORMAL,
+      1
+    );
+  };
+
+  /**
+   * `Projectile::emitParticles` of one tick's segment: the water tests decide what the segment emits, the segment goes into
+   * the trail block and the Rust module emits (the velocity is the displacement over the tick, the axis the negated unit
+   * velocity, `trail.rs`).
+   */
+  const emitTrail = (
+    state: { drySlot: number; inWater: boolean; wetSlot: number },
+    from: Vec3,
+    to: Vec3
+  ) => {
+    const fromWater = water.containsAt(from);
+    const toWater = water.containsAt(to);
+
+    if (!effectsParams.trail) {
+      state.inWater = toWater;
+
+      return;
+    }
+
+    let mode: number = TRAIL_MODE.none;
+
+    if (!fromWater && !toWater) {
+      mode = TRAIL_MODE.dry;
+    } else if (fromWater && toWater) {
+      mode = TRAIL_MODE.wet;
+    } else if (water.surfaceCrossing(from, to, crossing)) {
+      // Entering or leaving: a splash at the surface point, and each emitter takes its part of the segment.
+      splashes.spawn(crossing);
+      mode = fromWater ? TRAIL_MODE.leaving : TRAIL_MODE.entering;
+    }
+
+    const cells = trail.cells();
+
+    cells[TRAIL.mode] = mode;
+    cells[TRAIL.dryHandle] = dryTrailHandle;
+    cells[TRAIL.drySlot] = state.drySlot;
+    cells[TRAIL.wetHandle] = wetTrailHandle;
+    cells[TRAIL.wetSlot] = state.wetSlot;
+    cells[TRAIL.ms] = TICK_MS;
+    // Literal indices: `from[axis] ?? 0` over a loop index is a tagged value that the lower tiers box (T-331).
+    cells[TRAIL.from] = from[0];
+    cells[TRAIL.from + 1] = from[1];
+    cells[TRAIL.from + 2] = from[2];
+    cells[TRAIL.to] = to[0];
+    cells[TRAIL.to + 1] = to[1];
+    cells[TRAIL.to + 2] = to[2];
+    cells[TRAIL.crossing] = crossing[0];
+    cells[TRAIL.crossing + 1] = crossing[1];
+    cells[TRAIL.crossing + 2] = crossing[2];
+    trail.emit();
+    state.inWater = toWater;
+  };
+
+  // The wind last sent to the particle layers, and how many layers there were (NaN: nothing sent yet).
+  const windSent: [number, number, number] = [Number.NaN, 0, 0];
+  let windLayers = 0;
+
+  /** The `defId` of the entity `id` in `entities`, or an empty string (a named lookup: no closure per event). */
+  const defIdOf = (entities: RenderSnapshot['entities'], id: number) => {
+    for (
+      let entityAt = 0, entityCount = entities.length;
+      entityAt < entityCount;
+      entityAt += 1
+    ) {
+      const entity = entities[entityAt];
+
+      if (entity === undefined) {
+        continue;
+      }
+
+      if (entity.id === id) {
+        return entity.defId;
+      }
+    }
+
+    return '';
+  };
+
+  /** One simulation tick: the trail of every projectile in flight, the control object, and the tick's explosions. */
+  const onTick = (
+    snapshot: RenderSnapshot,
+    events: readonly {
+      readonly event: RenderSnapshot['events'][number]['event'];
+    }[]
+  ) => {
+    // `ParticleEngine::windVelocity` is the sky's wind (`Sky::setWindVelocity`, `bin:0x60b090`), which is the direction
+    // times the speed the server sent (`docs/research/play-gui.md`, "Wind source"); every particle accelerates along it
+    // times its `windCoefficient` (`bin:0x5084ca`, `packages/movie/src/particles.rs` `set_wind`).
+    const { windDirection, windSpeed } = snapshot.hud;
+    const wx = windDirection[0] * windSpeed;
+    const wy = windDirection[1] * windSpeed;
+    const wz = windDirection[2] * windSpeed;
+
+    // `wind` sets a value every later advance reads (`particles.rs` `set_wind`), so it is sent only when it changes or a
+    // layer was added: a module call per layer per tick allocates its argument list (T-158).
+    if (
+      wx !== windSent[0] ||
+      wy !== windSent[1] ||
+      wz !== windSent[2] ||
+      layerList.length !== windLayers
+    ) {
+      windSent[0] = wx;
+      windSent[1] = wy;
+      windSent[2] = wz;
+      windLayers = layerList.length;
+      for (
+        let layerAt = 0, layerCount = layerList.length;
+        layerAt < layerCount;
+        layerAt += 1
+      ) {
+        const layer = layerList[layerAt];
+
+        if (layer === undefined) {
+          continue;
+        }
+
+        layer.rule.wind(wx, wy, wz);
+      }
+    }
+
+    const { entities } = snapshot;
+
+    view.control = undefined;
+    for (
+      let entityAt = 0, entityCount = entities.length;
+      entityAt < entityCount;
+      entityAt += 1
+    ) {
+      const entity = entities[entityAt];
+
+      if (entity === undefined) {
+        continue;
+      }
+
+      if (entity.id === snapshot.camera.follow) {
+        view.control = entity.kind === 'bot' ? entity.curr.position : undefined;
+        break;
+      }
+    }
+    for (
+      let knownAt = 0, knownCount = flyingList.length;
+      knownAt < knownCount;
+      knownAt += 1
+    ) {
+      const known = flyingList[knownAt];
+
+      if (known === undefined) {
+        continue;
+      }
+
+      known.seen = false;
+    }
+
+    for (
+      let entityAt = 0, entityCount = entities.length;
+      entityAt < entityCount;
+      entityAt += 1
+    ) {
+      const entity = entities[entityAt];
+
+      if (entity === undefined) {
+        continue;
+      }
+
+      if (entity.kind !== 'projectile' || entity.defId !== EFFECT_WEAPON) {
+        continue;
+      }
+
+      let state = flying.get(entity.id);
+
+      if (state === undefined) {
+        state = {
+          drySlot: begin(PROJECTILE.particleEmitter),
+          emitting: false,
+          id: entity.id,
+          inWater: false,
+          seen: true,
+          wetSlot: begin(PROJECTILE.particleWaterEmitter)
+        };
+        flying.set(entity.id, state);
+        flyingList.push(state);
+      }
+      state.seen = true;
+
+      // The original's trail starts at the launch point, one tick of flight before the first position the snapshot
+      // shows: read from its memory (work/t-154/a8/run-*/particles.json, emitter at projectile + 0x758, particle list at
+      // emitter + 0x270), the oldest batch of eight lies between the muzzle and that first position, and the count is one
+      // batch more than a trail that starts at the first position. A new projectile's snapshot has no earlier pose
+      // (`render.rs` gives it `prev = curr`), so its first tick emits nothing; on its second tick the launch point is
+      // taken one tick back along the flight (`prev - (curr - prev)`) and the emitters start there (a 0 ms emit), then
+      // emit the launch segment and this tick's (`Projectile::emitParticles(from, to, vel, 32)`, `bin:0x4b57c0`).
+      if (!state.emitting) {
+        const px = entity.prev.position[0];
+        const py = entity.prev.position[1];
+        const pz = entity.prev.position[2];
+        const cx = entity.curr.position[0];
+        const cy = entity.curr.position[1];
+        const cz = entity.curr.position[2];
+
+        if (px === cx && py === cy && pz === cz) {
+          continue;
+        }
+        state.emitting = true;
+        launch[0] = 2 * px - cx;
+        launch[1] = 2 * py - cy;
+        launch[2] = 2 * pz - cz;
+        layerOf(PROJECTILE.particleEmitter)?.rule.emit(
+          state.drySlot,
+          launch,
+          UP,
+          ZERO,
+          0
+        );
+        layerOf(PROJECTILE.particleWaterEmitter)?.rule.emit(
+          state.wetSlot,
+          launch,
+          UP,
+          ZERO,
+          0
+        );
+        emitTrail(state, launch, entity.prev.position);
+      }
+
+      emitTrail(state, entity.prev.position, entity.curr.position);
+    }
+
+    view.anyInWater = false;
+
+    let kept = 0;
+
+    for (
+      let stateAt = 0, stateCount = flyingList.length;
+      stateAt < stateCount;
+      stateAt += 1
+    ) {
+      const state = flyingList[stateAt];
+
+      if (state === undefined) {
+        continue;
+      }
+
+      if (state.seen) {
+        view.anyInWater ||= state.inWater;
+        flyingList[kept] = state;
+        kept += 1;
+      } else {
+        flying.delete(state.id);
+      }
+    }
+    flyingList.length = kept;
+
+    for (
+      let eventAt = 0, eventCount = events.length;
+      eventAt < eventCount;
+      eventAt += 1
+    ) {
+      const event = events[eventAt]?.event;
+
+      if (event === undefined) {
+        continue;
+      }
+
+      if (event.kind === 'explosion' && event.weaponId === EFFECT_WEAPON) {
+        explode(event.position, event.normal);
+      } else if (event.kind === 'destroyed') {
+        blowUp(
+          snapshot,
+          event.botId,
+          event.position,
+          BOT_BLOW_UPS[defIdOf(entities, event.botId)]
+        );
+      } else if (event.kind === 'boobyTrapExploded') {
+        blowUp(snapshot, event.itemId, event.position, ITEM_BLOW_UPS.BoobyTrap);
+      }
+    }
+  };
+
+  /** Forgets every projectile in flight and the control object (a match restart). */
+  const reset = () => {
+    flying.clear();
+    flyingList.length = 0;
+    view.control = undefined;
+  };
+
+  return { onTick, reset };
+};
+
+/** `DefaultShape` (`script:base/server/player.cs:631-632`: `DecalData = LightMaleFootprint; decalOffset = 0.25`); every `BotNNShape` inherits it. */
+const DEFAULT_SHAPE = {
+  decal: 'LightMaleFootprint',
+  offset: 0.25
+} as const satisfies FootprintShape;
+
+/** The two G2 shapes that override the decal (`script:base/server/player.cs:847-848`, `:862-863`; the offset is the same 0.25). */
+export const SHAPE_FOOTPRINTS: Readonly<Record<string, FootprintShape>> = {
+  BotG201Shape: { decal: 'FootPrint_g2_01', offset: 0.25 },
+  BotG202Shape: { decal: 'FootPrint_g2_02', offset: 0.25 }
+};
+
+/**
+ * The bots' footprint trigger (T-185, `player.cc:2062-2142`; the kit half is `render-kit/effects/footprints.ts`): one
+ * simulation tick, the bots whose action thread passed a foot trigger leave a print at the pose they were drawn at when the
+ * tick ran (`getRenderTransform()` in `processTick` is the last frame's, the state of the previous tick: `prev`, `HYPOTHESIS`;
+ * a print is static once placed). The foot bookkeeping is `audio/footsteps.ts`.
+ */
+export const createFootprintSteps = ({
+  print
+}: {
+  readonly print: (
+    foot: Foot,
+    shape: FootprintShape,
+    position: Readonly<[number, number, number]>,
+    yaw: number
+  ) => void;
+}) => {
+  const tracker = createFootstepTracker();
+
+  /** One simulation tick of the snapshot's bots. */
+  const onTick = (snapshot: RenderSnapshot) => {
+    const { entities } = snapshot;
+
+    for (
+      let botAt = 0, botCount = entities.length;
+      botAt < botCount;
+      botAt += 1
+    ) {
+      const bot = entities[botAt];
+
+      if (bot === undefined) {
+        continue;
+      }
+
+      if (bot.kind !== 'bot') {
+        continue;
+      }
+
+      const foot = tracker.step(bot);
+
+      if (foot !== undefined) {
+        print(
+          foot,
+          Object.hasOwn(SHAPE_FOOTPRINTS, bot.defId)
+            ? (SHAPE_FOOTPRINTS[bot.defId] ?? DEFAULT_SHAPE)
+            : DEFAULT_SHAPE,
+          bot.prev.position,
+          bot.prev.yaw
+        );
+      }
+    }
+
+    tracker.endTick();
+  };
+
+  /** Forgets every bot's thread (a match restart). */
+  const reset = () => {
+    tracker.clear();
+  };
+
+  return { onTick, reset };
+};
+
+/** The ground under a strike and the bolt's wiring (T-203; the bolt itself is `renderer/lightning.ts`). */
+export type MatchLightningDeps = {
+  /** The module's lightning bridge of `capacity` records, or the error that made it fail (`sim.createLightningBridge`). */
+  readonly createBridge: (capacity: number) =>
+    | Error
+    | (LightningBridge & {
+        readonly ruleBuffer: NonNullable<LightningBridge['ruleBuffer']>;
+      });
+  /** The thunder through the match's audio, at the strike's place (`bin:0x502690`). */
+  readonly onThunder: (cue: ThunderCue) => void;
+  /** Called with the module's message when the bridge cannot be made; that strike pool is then not built. */
+  readonly onUnavailable: (message: string) => void;
+  /** The fraction of a segment at the first static or terrain it meets, `-1` for a miss (the session's ray). */
+  readonly rayT: (from: Vec3Tuple, to: Vec3Tuple) => number;
+  /** The `Lightning`s of the map's mission (swamp's and deadcolony's `Lightning(LightBoltz)`, none on world_1). */
+  readonly rules: readonly LightningDesc[];
+  readonly scene: { readonly add: (object: Object3D) => unknown };
+  readonly seed: readonly [number, number];
+  /** The session a strike asks for its bot target (the local one, or the rollback one). */
+  readonly session: () => Pick<SimSession, 'lightningTarget'> | undefined;
+  /** The simulation's terrain-only ray. */
+  readonly terrainCast: Pick<TerrainCast, 't'>;
+  /** The map's water placements, for a bolt that ends on the surface. */
+  readonly waters: readonly WaterPlacement[];
+};
+
+type Vec3Tuple = [number, number, number];
+
+/**
+ * The map's lightning (T-203): swamp's and deadcolony's `Lightning(LightBoltz)`, none on world_1. The strikes are presentation
+ * driven by the match seed and the sim tick (`packages/sim/src/lightning.rs`); the ray that ends a bolt is `processEvent`'s over
+ * the session's terrain and statics, and the map's water. A map without a `Lightning` builds none.
+ */
+export const createMatchLightning = ({
+  createBridge,
+  onThunder,
+  onUnavailable,
+  rayT,
+  rules,
+  scene,
+  seed,
+  session,
+  terrainCast,
+  waters
+}: MatchLightningDeps) => {
+  const lightnings: Lightning[] = [];
+  const water = waters.length === 0 ? undefined : createWaterVolume(waters);
+  const from: Vec3Tuple = [0, 0, 0];
+  const to: Vec3Tuple = [0, 0, 0];
+  const crossing: Vec3Tuple = [0, 0, 0];
+
+  /** `z` where a vertical segment first meets a static, the terrain or water, else the terrain's height, else 0. */
+  const groundAt = (x: number, y: number, top: number, bottom: number) => {
+    from[0] = x;
+    from[1] = y;
+    from[2] = top;
+    to[0] = x;
+    to[1] = y;
+    to[2] = bottom;
+    const fraction = rayT(from, to);
+    let ground = fraction >= 0 ? top + (bottom - top) * fraction : Number.NaN;
+
+    if (
+      water?.surfaceCrossing(from, to, crossing) === true &&
+      (Number.isNaN(ground) || crossing[2] > ground)
+    ) {
+      ground = crossing[2];
+    }
+    if (!Number.isNaN(ground)) {
+      return ground;
+    }
+    // `findHeight`: the terrain below the box, 0 outside it.
+    to[2] = -10_000;
+    const below = terrainCast.t(from, to);
+
+    return below >= 0 ? top + (-10_000 - top) * below : 0;
+  };
+
+  /** Builds one `Lightning` over `rule` and adds it to the scene; `undefined` when the module cannot make its buffers. */
+  const make = (rule: LightningDesc) => {
+    const bridge = createBridge(RECORDS_PER_STRIKE);
+
+    if (bridge instanceof Error) {
+      onUnavailable(bridge.message);
+
+      return undefined;
+    }
+    const strikes = createLightning({
+      bridge,
+      groundAt,
+      onThunder,
+      rule,
+      seed,
+      /** The bot the strike ends on, read from the session's state on the tick that fires it (T-235). */
+      target: (index, out) =>
+        session()?.lightningTarget(bridge.ruleBuffer, seed, index, out) ?? false
+    });
+
+    scene.add(strikes.mesh);
+    lightnings.push(strikes);
+
+    return strikes;
+  };
+
+  for (const rule of rules) {
+    make(rule);
+  }
+
+  return {
+    /** The strikes' states, for the debug seam. */
+    describe: () => lightnings.map((strikes) => strikes.describe()),
+    /** Frees every strike pool. */
+    dispose: () => {
+      for (const strikes of lightnings) strikes.dispose();
+    },
+    /** One simulation tick: the strike clocks reach `tick`. */
+    onTick: (tick: number) => {
+      // eslint-disable-next-line @typescript-eslint/prefer-for-of -- a `for of` makes an iterator per call on the frame path (T-330)
+      for (let index = 0; index < lightnings.length; index += 1) {
+        lightnings[index]?.onTick(tick);
+      }
+    },
+    /**
+     * The dev path (T-203): starts a strike now at the Torque point `(x, y)`. A map without a `Lightning` gets one over the
+     * stock constructor's values (`STOCK_LIGHTNING`) with `fields` laid on top (a mission's own values, for a look check on a
+     * map that has none); it keeps no schedule of its own (`strikesPerMinute` 0).
+     */
+    strikeAt: (
+      x: number,
+      y: number,
+      seconds: number,
+      fields?: Partial<LightningDesc>
+    ) => {
+      const strikes =
+        lightnings[0] ??
+        make({ ...STOCK_LIGHTNING, strikesPerMinute: 0, ...fields });
+
+      strikes?.strikeAt(x, y, seconds);
+    },
+    /** The strikes the sim tick has reached, drawn at their age (T-203). */
+    update: (seconds: number, tick: number, camera: PerspectiveCamera) => {
+      // eslint-disable-next-line @typescript-eslint/prefer-for-of -- a `for of` makes an iterator per call on the frame path (T-330)
+      for (let index = 0; index < lightnings.length; index += 1) {
+        lightnings[index]?.update(seconds, tick, camera);
+      }
+    }
+  };
+};
+
+/** What the match's effects call on each of its parts (structural: the parts are built where their inputs are). */
+type Part = { readonly dispose: () => void; readonly reset: () => void };
+
+/**
+ * The match's effects as the body drives them: one tick, one frame's time, a restart and the end. The order of each call is
+ * the body's: a tick runs the lightning, the cannon's effects, then the footprints; time advances the cannon's effects, the
+ * world's emitters, then the decals; a restart resets the cannon's effects, the emitters, the decals, then the footprints; the
+ * end frees the lightning, the cannon's effects, the emitters, then the decals.
+ */
+export const createMatchEffects = ({
+  cannon,
+  decals,
+  footprints,
+  lightning
+}: {
+  readonly cannon:
+    | (Part & {
+        readonly advance: (deltaMs: number, snapshot?: RenderSnapshot) => void;
+        readonly onTick: (snapshot: RenderSnapshot, events: TickEvents) => void;
+      })
+    | undefined;
+  readonly decals: Part & { readonly advance: (deltaMs: number) => void };
+  readonly footprints: Parameters<typeof createFootprintSteps>[0];
+  readonly lightning: Pick<
+    ReturnType<typeof createMatchLightning>,
+    'dispose' | 'onTick'
+  >;
+}) => {
+  const steps = createFootprintSteps(footprints);
+  let worldEmitters:
+    (Part & { readonly advance: (deltaMs: number) => void }) | undefined;
+
+  return {
+    /** Frame time: the cannon's effects (with the latest snapshot), the world's emitters, the decals. */
+    advance: (deltaMs: number, snapshot?: RenderSnapshot) => {
+      cannon?.advance(deltaMs, snapshot);
+      worldEmitters?.advance(deltaMs);
+      decals.advance(deltaMs);
+    },
+    /** Hands over the world's emitters once they are loaded (they load after the cannon's effects). */
+    attachWorldEmitters: (set: typeof worldEmitters) => {
+      worldEmitters = set;
+    },
+    /** Frees every part. */
+    dispose: () => {
+      lightning.dispose();
+      cannon?.dispose();
+      worldEmitters?.dispose();
+      decals.dispose();
+    },
+    /** One simulation tick of the match. */
+    onTick: (report: {
+      readonly events: TickEvents;
+      readonly snapshot: RenderSnapshot;
+    }) => {
+      lightning.onTick(report.snapshot.tick);
+      cannon?.onTick(report.snapshot, report.events);
+      steps.onTick(report.snapshot);
+    },
+    /** A match restart: every pool back to its baseline. */
+    reset: () => {
+      cannon?.reset();
+      worldEmitters?.reset();
+      decals.reset();
+      steps.reset();
+    }
+  };
+};
+
+/** The events of one tick, as the effects read them. */
+type TickEvents = readonly {
+  readonly event: RenderSnapshot['events'][number]['event'];
+}[];

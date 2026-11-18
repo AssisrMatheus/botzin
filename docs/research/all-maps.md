@@ -22,7 +22,7 @@ All line numbers are in `work/scripts/decompiled/base/data/missions/<stem>.mis`.
   - `useDepthMap` (`UseDepthMask`) is read (`map-environment.ts:215`) but nothing consumes it. `surfaceOpacity`, `liquidType`, `envMapOver/UnderTexture` and `specularMaskTex` are not read.
   - `match-engine.ts:1167` builds `createWaterVolume` only for `map === 'world_1'`. Splash and bot water sounds are therefore absent on every other map (T-187 note, `second-map.md:369`).
 - **Movies:** only the first `Movie` is read (`map-environment.ts:533`). `ACTOR_DATABLOCK_SHAPES` knows only `DirigibleActorData` (`map-scenery.ts:25`). `STATIC_SHAPE_DATABLOCK_SHAPES` knows only `outdoorflash`.
-- **Particles:** `ParticleEmitterNode` is not consumed by any renderer code. The only emitter datablocks the port has are hard-coded constants (`world-effects.ts`, `effects/datablocks.ts`).
+- **Particles:** `ParticleEmitterNode` is not consumed by any renderer code. The only emitter datablocks the port has are hard-coded constants (`world-effects.ts`, `scenes/match/data/datablocks.ts`).
 - **Sky:** `readSky` (`map-environment.ts:142-153`) returns an error if `fogVolume2` or `fogVolume3` is non-zero. Islands and world_3 both have `300 150 150` there (see Islands, Sky below).
 - **Dev routes** (`apps/game/astro.config.mjs`):
   - Terrain: `:12` `TERRAIN_FILE_URL = /^\/(world_1|iceland)\.ter$/`, and `MAP_STEMS` at `:10`.

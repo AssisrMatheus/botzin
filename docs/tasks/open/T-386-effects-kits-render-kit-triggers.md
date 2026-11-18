@@ -1,9 +1,9 @@
 # T-386: Effects: kits to the render kit, triggers to the scene
 
 - **Goal:** G1
-- **Agent:** main loop (the orchestrator session itself; [Main loop first](../../architecture/agent-loop.md#main-loop-first)); validator: re-architect
+- **Agent:** re-analyst (Sonnet, scope-only worktree; owner method 2026-11-18); validator: re-architect
 - **Oracle:** every moved test PASS with the same count; `render-kit/effects/` imports nothing from `scenes/` (lint zone); `--only dev:effects`, `--mode map-swamp` (lightning, one map); allocation oracle (no new site; T-328 tails unchanged).
-- **Attempts:** 0/3
+- **Attempts:** 1/3
 - **Depends on:** T-384.
 - **Parent:** T-370
 
@@ -41,3 +41,14 @@ gone (owner Q13).
 ## Questions
 
 ## Attempt log
+
+### Attempt 1 (re-analyst, 2026-11-18): READY FOR VALIDATION
+
+- Moved (plain moves, same 112 tests): the twelve kits, `decals`, `footprints` (kit half), `interpolation` to `render-kit/effects/` and `render-kit/`; the match data to `scenes/match/data/` and `scenes/match/` (list in `work/t386/moves.txt`). `Vector`, `DebrisBlock`, `SplashBlock` moved to `render-kit/effects/effect-blocks.ts` so no kit imports `scenes/` (datablocks and director re-export them). Six kit tests that read the match's datablocks moved to `scenes/match/data/` (as T-389 did); `footprints.test.ts` split (4 kit tests; the steps and player.cs data tests to `effect-triggers.test.ts`). Test-relative `ROOT` depths fixed.
+- New `scenes/match/effect-triggers.ts` (not `effects.ts`: that name is a pure reducer part by lint, `PURE_KINDS` in `eslint.config.mjs`, state.md#purity-by-file-name; the task named `effects.ts`, orchestrator to confirm the rename): `createCannonTriggers` (`onTick` cut from `singlecannon-effects.ts`), `createFootprintSteps` (the tracker part of `footprints.ts`), `createMatchLightning` (bridge wiring and ground ray cut from `match-engine.ts`), `createMatchEffects` (tick, advance, reset, dispose in the body's orders). `singlecannon-effects.ts` stays as the cannon's kit assembly in `scenes/match/` and delegates `onTick`/`reset` to the triggers through a `TriggerView` record. `match-engine.ts`: only the lightning block, the onTick/clearMatch/dispose/advance calls and the `lightning` seam entries changed. No trigger queue built.
+- Path-keyed records: no effects entry in `e2e/allocation-sites.ts`; `e2e/hot-reload.ts` TOUCHED path; lever `source` string in `effects-params.ts` (group `effects`, keys unchanged); comment citations.
+- Checks (real GPU, nvidia/ampere, run records in `work/t386/runs/`): `bun test` of the moved files and `effect-triggers.test.ts` PASS (34 tests; moved set 112 = 112 by the same grep); tsc clean; eslint on `src` and `e2e` clean; `dev:effects` PASS, `dev:match` PASS, `map-swamp` PASS, `restart` PASS. `--mode allocation` FAIL as the baseline does (T-328 tails: 130 vs 135 failing site lines). Per area (516 B units): effects+render-kit+scenes/match 66776 B/f before, 67064 after (+0.4%, noise); `game/effects` area empty now; sites in the new file: `effect-triggers.ts emitTrail` (the baseline's `singlecannon-effects.ts emitTrail`, relocated, 1.7 B/f) and `onTick` (one sample, 0.9 B/f, SINGLE/LATE).
+- Unit run exit 1 only from two pre-existing `ENOENT work/t-183/botzin.patch.exe` suites (the exe is not in the worktree link).
+- Mutants killed (hand-applied, test fails, reverted): 28 of 28 after two tests were added (survivors found and fixed: `flyingList.length = kept`, x-only wind change, `tracker.endTick()`, `rayUp`). List: weapon filter, water explosion swap, flyingList trim, wind x term, launch point, `emitting`, same-pose guard, control reset, control kind, anyInWater, trail lever, crossing splash, entering/leaving, ground compare, terrain depth, ray top, tick order, advance order, reset order, steps.reset, dispose order, rules loop, steps.onTick, G2 decal, endTick, foot side, ray up, skew limit, lift.
+- **Name (orchestrator):** the task asked for `scenes/match/effects.ts`; lint treats a file of that name as a pure reducer file (state.md, purity by file name), so the module is `effect-triggers.ts` and the rule stands.
+- **Merged (orchestrator):** over T-384, T-385 and T-388 (`d052207`): two import overlaps.

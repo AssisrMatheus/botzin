@@ -1,7 +1,7 @@
 // Where the listener stands and faces, and whether a 3D sound is heard at all. Pure functions over snapshot data.
 import type { RenderSnapshot, Vec3 } from '@botzin/snapshot/types';
 
-import { toScene } from '../match/interpolation.ts';
+import { toScene } from '../render-kit/interpolation.ts';
 
 /** The listener in scene coordinates: a position and the direction it faces. */
 export type Listener = {
