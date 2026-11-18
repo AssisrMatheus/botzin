@@ -300,10 +300,12 @@ export const createTrajectoryAid = ({
       ] as const;
     });
 
-  /** Frees the geometry and material; the texture belongs to the loader. */
+  /** Frees the geometry, the material and the two textures it was given (T-390: a match loaded again leaves none on the device). */
   const dispose = () => {
     geometry.dispose();
     material.dispose();
+    map.dispose();
+    spotMap?.dispose();
   };
 
   return { count, dispose, mesh, positions, spotState, update, upload };

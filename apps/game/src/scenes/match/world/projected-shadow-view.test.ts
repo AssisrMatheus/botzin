@@ -6,8 +6,8 @@ import type { WebGPURenderer } from 'three/webgpu';
 // validation reverted the view to `shapeFogAmount` and every test still passed (`work/t-244-val2/mutation.log`), so this
 // drives the real view through `acquire`/`update` with a stub renderer and a haze inside (0, 1/64] and reads the fog the
 // slot chose: the raw haze, where the shape's amount would have read 0.
-import { describe, expect, test } from 'bun:test';
-import { Object3D, PerspectiveCamera, Scene } from 'three/webgpu';
+import { describe, expect, spyOn, test } from 'bun:test';
+import { Object3D, PerspectiveCamera, Scene, Texture } from 'three/webgpu';
 
 import { SHAPE_FOG_CUTOFF } from '../../../render-kit/stack/world-fog-shapes.ts';
 import {
@@ -150,5 +150,32 @@ describe('the projected shadow takes the raw haze (shadowFogAmount), not the sha
 
   test('a haze above the cut-off is the same either way', () => {
     expect(fogFor(0.25)).toBe(0.25);
+  });
+});
+
+// spec: docs/specs/game/engine/asset-loading.md#gpu-content-caches
+describe('the projected shadows free their textures (T-390)', () => {
+  test('dispose frees the supplied-bitmap texture, so a match loaded again leaves none on the device', () => {
+    const disposed: string[] = [];
+    const spy = spyOn(Texture.prototype, 'dispose').mockImplementation(
+      function (this: Texture) {
+        const image = this.image as { height?: number; width?: number };
+
+        disposed.push(String(image.width) + 'x' + String(image.height));
+      }
+    );
+
+    try {
+      createProjectedShadows({
+        haze: hazeOf,
+        lightDirection: lightDown,
+        renderer: stubRenderer(),
+        scene: new Scene()
+      }).dispose();
+    } finally {
+      spy.mockRestore();
+    }
+
+    expect(disposed).toContain('64x64');
   });
 });

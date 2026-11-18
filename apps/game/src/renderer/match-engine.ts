@@ -42,10 +42,6 @@ import {
 } from '../render-kit/effects/footprints.ts';
 import { createWaterVolume } from '../render-kit/effects/water-volume.ts';
 import { blendPose, toScene } from '../render-kit/interpolation.ts';
-import {
-  loadItemModel,
-  loadWeaponModel
-} from '../render-kit/shapes/shape-template.ts';
 import { ADDITIVE_LAYER } from '../render-kit/stack/features/additive-pass.ts';
 import { animationSeconds } from '../render-kit/world/water-clock.ts';
 import { fluidRegion } from '../render-kit/world/water-depth.ts';
@@ -67,6 +63,7 @@ import { createNetLink } from '../scenes/match/net/net-link.ts';
 import { createMatchNet, NET_HUD_MS } from '../scenes/match/net/net-session.ts';
 import { gateIoOf } from '../scenes/match/net/select-transport.ts';
 import { holdRenderScaleCap } from '../scenes/match/render-scale-cap.ts';
+import { createShapeLoaders } from '../scenes/match/shape-loaders.ts';
 import { createInputSource } from '../scenes/match/sim/input-source.ts';
 import { clientIdsOf } from '../scenes/match/sim/match-setup.ts';
 import { createFireScript } from '../scenes/match/sim/scripted-inputs.ts';
@@ -138,7 +135,7 @@ const EVENT_TRAIL = 500;
 // spec: docs/specs/game/engine/engine-and-scene.md#the-split
 export type MatchContext = Pick<
   EngineContext,
-  'audio' | 'bus' | 'canvas' | 'ktx' | 'page' | 'renderer' | 'viewport'
+  'audio' | 'bus' | 'canvas' | 'gpu' | 'ktx' | 'page' | 'renderer' | 'viewport'
 > & { readonly disposer: Disposer };
 
 /** Indicates that the match could not start: missing dev assets, a refused setup or a bad model. */
@@ -253,6 +250,7 @@ export const createMatchEngine = async (
     data,
     debugPerformance,
     files,
+    gpu: context.gpu,
     ktx,
     manifest,
     preset,
@@ -455,12 +453,8 @@ export const createMatchEngine = async (
     effectWeapon: EFFECT_WEAPON,
     labels: hud.labels,
     lighting,
-    loaders: {
-      /** Loads the field item's shape. */
-      item: (url) => loadItemModel(url, ktx, lighting),
-      /** Loads a weapon's shape. */
-      weapon: (url) => loadWeaponModel(url, ktx, lighting)
-    },
+    // The item and weapon templates lease from the engine's GPU content cache (T-390).
+    loaders: createShapeLoaders({ gpu: context.gpu, ktx, lighting }),
     /** A view pool that grew past its size says so once. */
     log: (message) => {
       log.warn(message);

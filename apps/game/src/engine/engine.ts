@@ -17,6 +17,10 @@ import type { ManagerEffect } from './scenes/state.ts';
 import type { PageDecision } from './versions/boot.ts';
 import type { VersionMismatchError, Versions } from './versions/versions.ts';
 
+import {
+  createGpuContentCache,
+  type GpuContentCache
+} from './assets/gpu-cache.ts';
 import { createAudioContextSource, type EngineAudio } from './audio-context.ts';
 import { createKtxLoader } from './ktx-textures.ts';
 import { createLoop, type Loop } from './loop.ts';
@@ -80,6 +84,10 @@ export const runBootCheck = async (page: {
 
 const log = createLogger().scope('engine');
 
+/** The GPU content cache's default budget: 256 MiB of geometry, texture and animation bytes (`HYPOTHESIS` until measured on a phone). */
+// spec: docs/specs/game/engine/asset-loading.md#gpu-content-caches
+export const DEFAULT_GPU_BUDGET_BYTES = 256 * 1024 * 1024;
+
 /** The engine's handle: a facade. Everything else is reached through the bus or through a scene. */
 // spec: docs/specs/game/engine/engine-and-scene.md#the-engine
 export type Engine = {
@@ -106,6 +114,8 @@ export type EngineContext = {
   readonly debug: EngineDebug | undefined;
   /** Fetches a text file under a transition's signal; rejects on a failed response. */
   readonly fetchText: (url: string, signal: AbortSignal) => Promise<string>;
+  /** The GPU content cache every scene leases its shape templates from (asset-loading.md, "GPU content caches"). */
+  readonly gpu: GpuContentCache;
   readonly ktx: EngineKtx;
   readonly loop: Loop;
   /** What a scene may ask of the page: the page injects it, nothing below reads or writes the URL itself. */
@@ -153,6 +163,8 @@ export type EngineOptions = {
   ) => Promise<Error | WebGPURenderer>;
   /** The debug capability record (debug builds behind `?debug` only). */
   readonly debug?: EngineDebug;
+  /** The GPU content cache's total byte budget; `DEFAULT_GPU_BUDGET_BYTES` by default. */
+  readonly gpuBudgetBytes?: number;
   /** Loads a scene definition by name: `scenes/registry.ts` `loadSceneDefinition`. */
   readonly loadDefinition: (
     name: string
@@ -192,6 +204,12 @@ export type EnginePage = {
     history: HistoryMode
   ) => void;
 };
+
+/** The debug seam over the GPU content cache (`window.botzin.gpu`): its counters and the flush the baseline check uses. */
+export type GpuSeam = Pick<
+  GpuContentCache,
+  'builds' | 'bytes' | 'entries' | 'flush'
+>;
 
 /** Fetches text under a signal; a failed response rejects with its status. */
 const fetchText = async (url: string, signal: AbortSignal) => {
@@ -243,6 +261,14 @@ export const createEngine = async (
   }
 
   const ktx = (options.createKtx ?? createKtxLoader)(renderer);
+  // spec: docs/specs/game/engine/engine-and-scene.md#disposal
+  const gpu = createGpuContentCache({
+    budgetBytes: options.gpuBudgetBytes ?? DEFAULT_GPU_BUDGET_BYTES,
+    /** The over-budget diagnostic. */
+    warn: (message, data) => {
+      log.warn(message, data);
+    }
+  });
   const loop = createLoop({
     /** The renderer's animation loop drives the page's one frame loop. */
     schedule: (callback) => {
@@ -257,6 +283,7 @@ export const createEngine = async (
     canvas,
     debug,
     fetchText,
+    gpu,
     ktx,
     loop,
     page,
@@ -322,7 +349,17 @@ export const createEngine = async (
   });
   let disposed = false;
 
-  /** Releases the scene, the manager, the audio context, the loop, the KTX2 loader and the GPU device, in that order. */
+  debug?.expose('gpu', {
+    builds: gpu.builds,
+    bytes: gpu.bytes,
+    entries: gpu.entries,
+    flush: gpu.flush
+  } satisfies GpuSeam);
+
+  /**
+   * Releases the scene, the manager, the GPU content cache, the audio context, the loop, the KTX2 loader and the GPU
+   * device, in that order (engine-and-scene.md "Disposal").
+   */
   const dispose = () => {
     if (disposed) {
       return;
@@ -331,6 +368,8 @@ export const createEngine = async (
     disposed = true;
     stopHide();
     manager.dispose();
+    // After the scene has given its leases back, before the loop and the renderer: the cache frees its geometry and textures.
+    gpu.dispose();
     audio.dispose();
     loop.dispose();
     viewport.dispose();

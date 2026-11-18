@@ -40,7 +40,10 @@ import {
   type EngineNode,
   type ParticleRule
 } from '../../../render-kit/effects/smoke-trail.ts';
-import { loadConvertedShape } from '../../../render-kit/shapes/shape-template.ts';
+import {
+  disposeShapeResources,
+  loadConvertedShape
+} from '../../../render-kit/shapes/shape-template.ts';
 import { markFogOrigin } from '../../../render-kit/stack/world-fog-shapes.ts';
 import {
   createMissionWall,
@@ -708,8 +711,19 @@ export const createMatchSceneObjects = (
     }))
   ];
 
-  /** Frees the GPU resources of the clones and the effects and stops the clips; the assets belong to the loader. */
+  // The loaded models are this scene's (T-390): the clones share their geometry, materials and textures and nothing else holds
+  // them, so they are freed here, and a match loaded again leaves nothing of them on the device.
+  /** Frees the GPU resources of the loaded models, the clones' and the effects', and stops the clips. */
   const dispose = () => {
+    for (const actor of assets.actors ?? []) {
+      disposeShapeResources(actor.shape.model);
+    }
+    if (assets.blimp !== undefined) disposeShapeResources(assets.blimp.model);
+    if (assets.outdoor !== undefined) {
+      disposeShapeResources(assets.outdoor.model);
+    }
+    assets.effects?.flare?.map.dispose();
+    assets.effects?.smoke?.map.dispose();
     for (const holder of ambientHolders)
       lighting?.unregisterAmbientActor(holder);
     wall?.dispose();

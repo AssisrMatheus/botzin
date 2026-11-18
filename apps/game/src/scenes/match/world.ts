@@ -12,6 +12,7 @@ import { resolve } from '@botzin/graphics-presets/preset';
 import { createLogger } from '@botzin/log/logger';
 import { PerspectiveCamera, Scene } from 'three/webgpu';
 
+import type { GpuContentCache } from '../../engine/assets/gpu-cache.ts';
 import type { createToneGrade } from '../../render-kit/stack/features/tone-grade.ts';
 import type { DevManifest } from '../../renderer/dev-assets.ts';
 import type { MatchData } from './resolve.ts';
@@ -26,7 +27,10 @@ import {
   loadTextureSelections,
   selectedTexture
 } from '../../engine/ktx-textures.ts';
-import { loadBotModel } from '../../render-kit/shapes/shape-template.ts';
+import {
+  disposeShapeResources,
+  loadBotModel
+} from '../../render-kit/shapes/shape-template.ts';
 import { DETAIL_VIEWPORT_WIDTH } from '../../render-kit/shapes/static-detail.ts';
 import { createRenderStack } from '../../render-kit/stack/render-stack.ts';
 import { createFoliage } from '../../render-kit/world/foliage.ts';
@@ -216,6 +220,8 @@ export type MatchWorldInputs = Readonly<{
   debugPerformance: boolean;
   /** The files the match boots from. */
   files: SimFiles;
+  /** The engine's GPU content cache: the bot template is leased from it and given back by the world's disposer. */
+  gpu: GpuContentCache;
   /** The engine's KTX2 loader. */
   ktx: KTX2Loader;
   /** The dev server's manifest: which maps have a baked terrain light. */
@@ -244,7 +250,7 @@ export const createMatchWorld = async (
   inputs: MatchWorldInputs,
   parts: WorldParts = REAL_PARTS
 ): Promise<Error | MatchWorld> => {
-  const { clock, data, files, ktx, manifest, preset, renderer } = inputs;
+  const { clock, data, files, gpu, ktx, manifest, preset, renderer } = inputs;
   const debugBuild = inputs.debugBuild ?? DEBUG_BUILD;
   const { map } = data.params;
   const debugParams = data.params.debug;
@@ -348,7 +354,7 @@ export const createMatchWorld = async (
 
   const { environment, interiors, statics, terrain } = world;
   const botModel = await parts
-    .loadBotModel(BOT_SHAPE_URL, ktx, lighting)
+    .loadBotModel(BOT_SHAPE_URL, ktx, lighting, gpu)
     .catch(asError);
 
   if (botModel instanceof Error) return fail(botModel);
@@ -459,6 +465,12 @@ export const createMatchWorld = async (
         );
 
   if (foliage instanceof Error) return fail(foliage);
+  if (foliage !== undefined) {
+    // The billboards' geometry and material are this scene's (T-390): a match loaded again leaves nothing of them behind.
+    scope.add(() => {
+      disposeShapeResources(foliage.mesh);
+    });
+  }
 
   let activePreset = preset;
 

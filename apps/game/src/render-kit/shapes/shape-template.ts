@@ -1,3 +1,4 @@
+import type { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import type { KTX2Loader } from 'three/addons/loaders/KTX2Loader.js';
 // The converted bot model (`work/converted/.../player.glb`, dev only): loaded once as a template, then cloned per bot.
 // The detail levels the converter kept all in one file stay when the shape's header facts are known (`shape-detail.ts`,
@@ -5,9 +6,8 @@ import type { KTX2Loader } from 'three/addons/loaders/KTX2Loader.js';
 // are glTF's `(x, y, z) -> (-x, z, y)` (T-041, the model faces +Z); the scene uses `(x, z, -y)` like the terrain, so
 // a bot's model is turned half a turn about the vertical to face the scene's -Z, where Torque's +Y points. The same
 // loader reads a weapon shape (`weapon.glb`), which a bot mounts on its `Mount0` node (T-065).
-import type { AnimationClip, Material, Object3D } from 'three/webgpu';
+import type { Material, Object3D } from 'three/webgpu';
 
-import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { clone } from 'three/addons/utils/SkeletonUtils.js';
 import { materialColor } from 'three/tsl';
 import {
@@ -17,23 +17,25 @@ import {
   Mesh,
   MeshBasicMaterial,
   MeshBasicNodeMaterial,
-  Quaternion,
-  SkinnedMesh,
-  Texture
+  Quaternion
 } from 'three/webgpu';
 
+import type { GpuContentCache } from '../../engine/assets/gpu-cache.ts';
 import type { RigData } from '../animation/thread-pose.ts';
 import type { SceneLighting } from '../stack/scene-lighting.ts';
 
 import { createClipSampler } from '../animation/clip-sampler.ts';
-import { extractRig, skeletonNodes } from '../animation/rig-data.ts';
+import { skeletonNodes } from '../animation/rig-data.ts';
 import { convertNodeMaterials, type ShapeKind } from './node-materials.ts';
+import { createShapeDetail, SHAPE_OWNER_KEY } from './shape-detail.ts';
 import {
-  createShapeDetail,
-  SHAPE_OWNER_KEY,
-  shapeFactsOf
-} from './shape-detail.ts';
+  acquireShapeSource,
+  loadShapeSource,
+  type ShapeLoad
+} from './shape-source.ts';
 import { createShapeView } from './shape-view.ts';
+
+export { disposeShapeResources } from './shape-source.ts';
 
 /** The mount node of the player shape the first image (`mountPoint = "0"`, `singlecannon.cs`) sits on. */
 export const MOUNT_NODE = 'Mount0';
@@ -44,149 +46,63 @@ export const MOUNT_NODE = 'Mount0';
  */
 const Z_UP_TO_Y_UP = new Quaternion(0, Math.SQRT1_2, Math.SQRT1_2, 0);
 
-/** The converter writes the DTS facts of each node into glTF `extras`; three.js keeps them in `userData`. */
-const detailOf = (node: Object3D) => {
-  const { dtsDetailSize, dtsObject, role } = node.userData as Record<
-    string,
-    unknown
-  >;
-
-  return typeof dtsObject === 'number' &&
-    typeof dtsDetailSize === 'number' &&
-    role === 'visual'
-    ? { object: dtsObject, size: dtsDetailSize }
-    : undefined;
-};
-
 /**
- * Loads one shape. A shape with known header facts keeps every visual detail level (the level choice shows one per
- * frame); any other keeps, for every DTS object, only its largest level.
+ * Leases a shape's cached source and gives this scene its copy: a clone whose materials follow `lighting`. The cached
+ * source keeps the loader's materials and is never edited; the clone's materials are this scene's, and its `dispose`
+ * frees them and gives the lease back, once (render-kit.md "Materials", asset-loading.md "GPU content caches").
  */
-const loadShape = async (
+// spec: docs/specs/game/engine/render-kit.md#materials
+const leaseShape = async (
+  cache: GpuContentCache,
   url: string,
   ktx: KTX2Loader,
-  lighting: SceneLighting
+  lighting: SceneLighting,
+  load: ShapeLoad
 ) => {
-  const gltf = await new GLTFLoader().setKTX2Loader(ktx).loadAsync(url);
-  const header = shapeFactsOf(url);
+  const { release, source } = await acquireShapeSource(cache, url, ktx, load);
+  let scene: Object3D;
+  let materials: Material[];
 
-  convertNodeMaterials(gltf.scene, lighting, 'dynamic');
-  const largest = new Map<number, number>();
+  try {
+    scene = clone(source.scene);
+    materials = convertNodeMaterials(scene, lighting, 'dynamic');
+  } catch (error) {
+    release();
 
-  gltf.scene.traverse((node) => {
-    const detail = detailOf(node);
-
-    if (detail !== undefined) {
-      largest.set(
-        detail.object,
-        Math.max(largest.get(detail.object) ?? 0, detail.size)
-      );
-    }
-  });
-
-  const dropped: Object3D[] = [];
-
-  gltf.scene.traverse((node) => {
-    const detail = detailOf(node);
-
-    if (
-      header === undefined &&
-      detail !== undefined &&
-      detail.size !== largest.get(detail.object)
-    ) {
-      dropped.push(node);
-    }
-
-    if (node instanceof SkinnedMesh) {
-      // The bind-pose bounds do not follow the animated skeleton.
-      node.frustumCulled = false;
-    }
-  });
-
-  // Collision and line-of-sight details are not drawn: they carry a negative size, and the engine selects a detail to
-  // render among the visible ones only (`mSmallestVisibleSize` and `mSmallestVisibleDL`, `ts/tsShape.cc:650-651`;
-  // `TSShapeInstance::selectCurrentDetail`, `ts/tsShapeInstance.cc:1399`). T-028: `weapon.glb`'s `Col-Collision-1`
-  // box was drawn as a plain white block around the cannon.
-  gltf.scene.traverse((node) => {
-    const { role } = node.userData as { role?: unknown };
-
-    if (role !== undefined && role !== 'visual') {
-      dropped.push(node);
-    }
-  });
-
-  for (const node of dropped) {
-    node.removeFromParent();
+    throw error;
   }
 
-  // Sequence names are looked up without case, first one wins (`TSShape::findSequence`; `player.glb` holds two `root`).
-  const clips = new Map<string, AnimationClip>();
+  let disposed = false;
 
-  for (const clip of gltf.animations) {
-    const name = clip.name.toLowerCase();
+  return {
+    clip: source.clip,
+    /** Frees this scene's materials and gives the lease back; the geometry and textures stay in the cache. */
+    dispose: () => {
+      if (disposed) return;
 
-    if (!clips.has(name)) {
-      clips.set(name, clip);
-    }
-  }
+      disposed = true;
 
-  /** The clip of a sequence name, or `undefined` when the shape has no such sequence. */
-  const clip = (name: string) => clips.get(name.toLowerCase());
+      for (const material of materials) material.dispose();
 
-  // The data the pose composer reads: the default pose and the sequences, in the same first-wins order as `clip`.
-  const sequenceNames = [...clips.keys()];
-  const rig = extractRig(gltf.scene, [...clips.values()]);
-
-  /** The index of a sequence in `rig.sequences`, or -1 when the shape has none of that name. */
-  const sequenceIndex = (name: string) =>
-    sequenceNames.indexOf(name.toLowerCase());
-
-  /** The number of meshes the shape is drawn with, for the log and the test. */
-  const meshCount = () => {
-    let count = 0;
-
-    gltf.scene.traverse((node) => {
-      count += node instanceof Mesh ? 1 : 0;
-    });
-
-    return count;
+      release();
+    },
+    header: source.header,
+    meshCount: source.meshCount,
+    rig: source.rig,
+    scene,
+    sequenceIndex: source.sequenceIndex
   };
-
-  return { clip, header, meshCount, rig, scene: gltf.scene, sequenceIndex };
-};
-
-/** Frees the geometry, the materials and the textures the materials hold, under `root`: what a loaded shape template owns. */
-export const disposeShapeResources = (root: Object3D) => {
-  root.traverse((node) => {
-    if (!(node instanceof Mesh)) {
-      return;
-    }
-
-    const mesh = node as Mesh;
-
-    mesh.geometry.dispose();
-
-    for (const material of Array.isArray(mesh.material)
-      ? mesh.material
-      : [mesh.material]) {
-      for (const value of Object.values(material)) {
-        if (value instanceof Texture) {
-          value.dispose();
-        }
-      }
-
-      material.dispose();
-    }
-  });
 };
 
 /** Loads the bot model: a template cloned per bot. */
 export const loadBotModel = async (
   url: string,
   ktx: KTX2Loader,
-  lighting: SceneLighting
+  lighting: SceneLighting,
+  cache: GpuContentCache,
+  load: ShapeLoad = loadShapeSource
 ) => {
-  const shape = await loadShape(url, ktx, lighting);
+  const shape = await leaseShape(cache, url, ktx, lighting, load);
 
   /** Makes one bot: a holder the shell moves and turns, around a turned copy of the model (its pose: `render-kit/animation/`). */
   const create = () => {
@@ -225,10 +141,8 @@ export const loadBotModel = async (
 
   return {
     create,
-    /** Frees the template's geometry, materials and textures (T-220); every clone shares them. */
-    dispose: () => {
-      disposeShapeResources(shape.scene);
-    },
+    /** Frees the scene's materials and gives the shape's lease back (T-220, T-390); the cache keeps the geometry and textures. */
+    dispose: shape.dispose,
     hasIdle: shape.clip('root') !== undefined,
     meshCount: shape.meshCount
   };
@@ -238,9 +152,11 @@ export const loadBotModel = async (
 export const loadWeaponModel = async (
   url: string,
   ktx: KTX2Loader,
-  lighting: SceneLighting
+  lighting: SceneLighting,
+  cache: GpuContentCache,
+  load: ShapeLoad = loadShapeSource
 ) => {
-  const shape = await loadShape(url, ktx, lighting);
+  const shape = await leaseShape(cache, url, ktx, lighting, load);
 
   /**
    * Makes one mounted weapon: the model its state sequences play on (through the clip player, `scenes/match/animation-driver.ts`).
@@ -283,10 +199,8 @@ export const loadWeaponModel = async (
 
   return {
     create,
-    /** Frees the template's geometry, materials and textures (T-220); every clone shares them. */
-    dispose: () => {
-      disposeShapeResources(shape.scene);
-    },
+    /** Frees the scene's materials and gives the shape's lease back (T-220, T-390); the cache keeps the geometry and textures. */
+    dispose: shape.dispose,
     meshCount: shape.meshCount
   };
 };
@@ -310,14 +224,16 @@ export const drawAlways = (root: Object3D) => {
  * the converter's axes to the scene's). `playThread("0", "ambient")` (`item.cs` `onAdd`) loops the shape's `ambient`
  * sequence.
  *
- * The template owns its geometry, materials and textures: `dispose` frees them, and every clone shares them.
+ * The template's materials are this scene's: `dispose` frees them and gives the shape's lease back, and every clone shares them.
  */
 export const loadItemModel = async (
   url: string,
   ktx: KTX2Loader,
-  lighting: SceneLighting
+  lighting: SceneLighting,
+  cache: GpuContentCache,
+  load: ShapeLoad = loadShapeSource
 ) => {
-  const shape = await loadShape(url, ktx, lighting);
+  const shape = await leaseShape(cache, url, ktx, lighting, load);
 
   /** Makes one item: a holder the shell moves, around a turned copy of the model, with its looping mixer. */
   const create = () => {
@@ -346,12 +262,7 @@ export const loadItemModel = async (
     return { holder, mixer, sampler, view: createShapeView(holder, model) };
   };
 
-  /** Frees the template's GPU resources. */
-  const dispose = () => {
-    disposeShapeResources(shape.scene);
-  };
-
-  return { create, dispose, meshCount: shape.meshCount };
+  return { create, dispose: shape.dispose, meshCount: shape.meshCount };
 };
 
 /** A bot made by {@link loadBotModel}. */

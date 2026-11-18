@@ -17,6 +17,17 @@ export type GpuContentCache = {
    * evicts zero-lease entries, oldest release first, when the new entry would pass it.
    */
   readonly acquire: <Value>(id: number, build: () => GpuBuild<Value>) => Value;
+  /**
+   * {@link acquire} for a builder that loads: callers of one `id` while it loads share one build, each holds a lease
+   * once it resolves, and a build that rejects leaves no entry and no lease. After `dispose` a finished build is freed
+   * at once and the call rejects.
+   */
+  readonly acquireAsync: <Value>(
+    id: number,
+    build: () => Promise<GpuBuild<Value>>
+  ) => Promise<Value>;
+  /** Builders run so far, loads included (the debug seam's count: a scene loaded again builds nothing it holds). */
+  readonly builds: () => number;
   /** Bytes held by every entry. */
   readonly bytes: () => number;
   /** Frees every entry; the cache is empty after. */
@@ -61,6 +72,13 @@ export const createGpuContentCache = (
   let total = 0;
   let releases = 0;
   let warned = false;
+  let builds = 0;
+  let disposed = false;
+  /** Loads in flight by id, with the callers waiting on each. */
+  const loading = new Map<
+    number,
+    { readonly done: Promise<GpuEntry>; waiters: number }
+  >();
 
   /** Frees one entry. */
   const evict = (id: number, entry: GpuEntry) => {
@@ -115,6 +133,8 @@ export const createGpuContentCache = (
       return existing.build.value as Value;
     }
 
+    builds += 1;
+
     const built = build();
 
     makeRoom(built.bytes);
@@ -122,6 +142,66 @@ export const createGpuContentCache = (
     total += built.bytes;
 
     return built.value;
+  };
+
+  /** Takes one lease, loading the first time; callers of one id in flight share the load. */
+  const acquireAsync = async <Value>(
+    id: number,
+    build: () => Promise<GpuBuild<Value>>
+  ): Promise<Value> => {
+    const existing = entries.get(id);
+
+    if (existing !== undefined) {
+      existing.leases += 1;
+
+      return existing.build.value as Value;
+    }
+
+    let pending = loading.get(id);
+
+    if (pending === undefined) {
+      builds += 1;
+
+      const started: { readonly done: Promise<GpuEntry>; waiters: number } = {
+        done: build().then(
+          (built) => {
+            loading.delete(id);
+
+            if (disposed) {
+              built.dispose();
+              throw new Error('GPU content cache disposed while loading');
+            }
+
+            makeRoom(built.bytes);
+
+            // Every caller waiting holds its lease from the moment the entry exists, so no eviction can take it between.
+            const entry: GpuEntry = {
+              build: built,
+              leases: started.waiters,
+              releasedAt: 0
+            };
+
+            entries.set(id, entry);
+            total += built.bytes;
+
+            return entry;
+          },
+          (error: unknown) => {
+            loading.delete(id);
+
+            throw error;
+          }
+        ),
+        waiters: 0
+      };
+
+      pending = started;
+      loading.set(id, started);
+    }
+
+    pending.waiters += 1;
+
+    return (await pending.done).build.value as Value;
   };
 
   /** Gives one lease back. */
@@ -159,10 +239,14 @@ export const createGpuContentCache = (
 
   return {
     acquire,
+    acquireAsync,
+    /** Builders run so far. */
+    builds: () => builds,
     /** Bytes the cache holds. */
     bytes: () => total,
     /** Releases everything this owner holds; it is inert after. */
     dispose: () => {
+      disposed = true;
       for (const [id, entry] of [...entries]) evict(id, entry);
     },
     /** Entries the cache holds. */

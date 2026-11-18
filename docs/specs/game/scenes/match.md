@@ -70,7 +70,9 @@ projected shadows, the map world, the bot model, the replicated shapes, the scen
 per rule whose drop texture loads), the mission wall, the scene objects and the foliage (only where the map has a
 replicator), then the Modern switch, the tone grade and the planted leak (debug builds), and adds the parts to the scene.
 Every part registers its release with one disposer; `dispose` runs them last created first, and a failure part-way
-releases what was built and returns the error. A map without an optional part builds without it and draws no placeholder.
+releases what was built and returns the error. The foliage billboards' geometry and material and the loaded models of
+the scene objects (the dirigible, the outdoor shapes, the actors) are freed with the world (T-390); before, they stayed on
+the device after a reload. A map without an optional part builds without it and draws no placeholder.
 The world's part of a frame is three calls the body makes at the places it always made them: `update` (the map world, the
 scene objects, the drops), `syncFilter` (the underwater stage) and `finish` (the tone grade, then the projected shadows).
 The map world takes its numbers through the `WORLD_*` cells of `render-kit/world/world-view-cells.ts` (the canvas height,
@@ -243,6 +245,10 @@ holds no game rule; everything it writes is read from the snapshot. The GPU-boun
 model and its animator, the shadows, the effects' projectile, the lighting, the two shape loaders, the plates and label
 sinks, the scene), so a test drives it with fakes. The body creates one driver after the effects and disposes it with the match.
 It also takes `peaks` (`inFlightPeaks(content)`, `scenes/match/data/in-flight-data.ts`) and a growth `log`.
+Its item and weapon loaders are `createShapeLoaders({ gpu, ktx, lighting })` (`scenes/match/shape-loaders.ts`, T-390):
+each template leases its shape from the engine's GPU content cache, and the driver's `dispose` gives the leases back. The
+world leases the bot template the same way (`MatchWorldInputs.gpu`) and its disposer gives it back. A match loaded again
+builds none of them.
 
 `scenes/match/camera-rig.ts` (`createMatchRig`, T-385) is the match's camera rig (the contract of
 [camera-rigs.md](../engine/camera-rigs.md)). It owns the director, the rig target, `routeLook` (the mouse look the
@@ -365,4 +371,5 @@ match in the same page uses it.
 - `apps/game/src/scenes/match/hud.ts` the match's HUD: its build order, disposer, the overlay part of a frame, the aid upload, the wiring and the chat gestures (T-388)
 - `apps/game/src/scenes/match/hud/` the HUD's overlays: GUI font atlas, nameplates and their rules, radar, wind arrow, trajectory aid, world labels, and their params (placed by T-388)
 - `apps/game/src/scenes/match/audio.ts` and `apps/game/src/scenes/match/audio/` the match's audio module and the footsteps, water sounds, mission audio and listener rule it reads the sim through (T-387)
+- `apps/game/src/scenes/match/shape-loaders.ts` the driver's item and weapon template loaders over the GPU content cache (T-390)
 - `apps/game/src/shell/hud/gui-font-metrics.ts` the GUI font's pure metrics and layout, shared by the canvas overlays and the DOM HUD (split from `renderer/gui-font.ts` by T-388)

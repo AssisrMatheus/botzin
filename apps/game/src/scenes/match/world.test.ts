@@ -13,7 +13,13 @@ import {
 } from 'bun:test';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { Mesh, Object3D, Texture } from 'three/webgpu';
+import {
+  BoxGeometry,
+  Mesh,
+  MeshBasicMaterial,
+  Object3D,
+  Texture
+} from 'three/webgpu';
 
 import type { MatchData } from './resolve.ts';
 import type { SimFiles } from './sim/sim-files.ts';
@@ -202,8 +208,9 @@ const rig = (events: Events, failing?: Failing) => {
       };
     },
     /** Fake: loadBotModel. */
-    loadBotModel: () => {
+    loadBotModel: (...args: unknown[]) => {
       events.push('+botModel');
+      botModelArgs.push(args);
 
       return failing === 'botModel'
         ? Promise.reject(new Error('bot model failed'))
@@ -324,6 +331,12 @@ const rig = (events: Events, failing?: Failing) => {
 };
 
 /** The inputs of one map's world around a fake renderer and clock. */
+/** The engine's cache stand-in: the world only hands it to the bot template's loader. */
+const GPU = { stand: 'in' };
+/** The arguments the world gave `loadBotModel`, last call. */
+const botModelArgs: unknown[][] = [];
+
+/** The inputs of one map's world around a fake renderer and clock. */
 const inputsOf = (
   map: string,
   debug: DebugParams = {},
@@ -335,6 +348,7 @@ const inputsOf = (
     debugBuild: false,
     debugPerformance: false,
     files: filesOf(map),
+    gpu: GPU,
     ktx: {},
     manifest: { lightmaps: [] },
     preset: resolve({ base: 'classic' }, {}),
@@ -351,6 +365,48 @@ const warn = spyOn(console, 'warn').mockImplementation(() => undefined);
 
 afterEach(() => {
   warn.mockClear();
+});
+
+describe('the world leases the bot template from the engine cache (T-390)', () => {
+  // spec: docs/specs/game/engine/asset-loading.md#gpu-content-caches
+  test('the bot template is loaded with the engine cache, and its lease goes back with the world', async () => {
+    const events: Events = [];
+
+    botModelArgs.length = 0;
+
+    const built = await createMatchWorld(
+      inputsOf('world_1'),
+      rig(events).parts
+    );
+
+    if (built instanceof Error) throw built;
+    expect(botModelArgs).toHaveLength(1);
+    expect(botModelArgs[0]?.[3]).toBe(GPU);
+    events.length = 0;
+    built.dispose();
+    expect(events).toContain('-botModel');
+  });
+
+  test('the foliage billboards geometry and material are freed with the world', async () => {
+    const events: Events = [];
+    const parts = rig(events).parts;
+    const mesh = new Mesh(new BoxGeometry(), new MeshBasicMaterial());
+    const freed: string[] = [];
+
+    mesh.geometry.addEventListener('dispose', () => freed.push('geometry'));
+    mesh.material.addEventListener('dispose', () => freed.push('material'));
+
+    const built = await createMatchWorld(inputsOf('world_1'), {
+      ...parts,
+      /** The foliage with a real mesh. */
+      createFoliage: () => Promise.resolve({ items: [], mesh })
+    } as never);
+
+    if (built instanceof Error) throw built;
+    expect(freed).toEqual([]);
+    built.dispose();
+    expect(freed).toEqual(['geometry', 'material']);
+  });
 });
 
 describe('the world is built in the body’s order and released last created first', () => {

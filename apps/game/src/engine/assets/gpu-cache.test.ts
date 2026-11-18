@@ -89,4 +89,102 @@ describe('createGpuContentCache', () => {
     expect(freed).toEqual(['a', 'b']);
     expect(cache.entries()).toBe(0);
   });
+
+  test('callers of one id while it loads share one build, and each holds a lease', async () => {
+    const freed: string[] = [];
+    const cache = createGpuContentCache({ budgetBytes: 100 });
+    let builds = 0;
+    /** A builder that resolves on a later tick, counting its runs. */
+    const load = () => {
+      builds += 1;
+
+      return Promise.resolve().then(builder('a', 10, freed));
+    };
+    const [first, second] = await Promise.all([
+      cache.acquireAsync(1, load),
+      cache.acquireAsync(1, load)
+    ]);
+
+    expect(first).toBe('a');
+    expect(second).toBe('a');
+    expect(builds).toBe(1);
+    expect(cache.leases(1)).toBe(2);
+    expect(cache.bytes()).toBe(10);
+
+    await cache.acquireAsync(1, load);
+    cache.release(1);
+    cache.release(1);
+    cache.release(1);
+
+    expect(builds).toBe(1);
+    expect(cache.builds()).toBe(1);
+    expect(cache.leases(1)).toBe(0);
+    expect(cache.entries()).toBe(1);
+    expect(freed).toEqual([]);
+  });
+
+  test('a load that is over budget when it lands evicts zero-lease entries, never the waiting callers', async () => {
+    const freed: string[] = [];
+    const cache = createGpuContentCache({ budgetBytes: 20 });
+
+    cache.acquire(1, builder('old', 15, freed));
+    cache.release(1);
+
+    const both = await Promise.all([
+      cache.acquireAsync(2, () => Promise.resolve(builder('new', 15, freed)())),
+      cache.acquireAsync(2, () => Promise.resolve(builder('new', 15, freed)()))
+    ]);
+
+    expect(both).toEqual(['new', 'new']);
+    expect(freed).toEqual(['old']);
+    expect(cache.leases(2)).toBe(2);
+  });
+
+  test('a load that fails leaves no entry and no lease, and the next acquire builds again', async () => {
+    const freed: string[] = [];
+    const cache = createGpuContentCache({ budgetBytes: 100 });
+
+    const failure = await cache
+      .acquireAsync(1, () => Promise.reject(new Error('no file')))
+      .catch((error: unknown) => error);
+
+    expect(failure).toEqual(new Error('no file'));
+    expect(cache.entries()).toBe(0);
+    expect(cache.leases(1)).toBe(0);
+
+    await cache.acquireAsync(1, () =>
+      Promise.resolve(builder('a', 10, freed)())
+    );
+
+    expect(cache.builds()).toBe(2);
+    expect(cache.leases(1)).toBe(1);
+  });
+
+  test('a load that lands after dispose is freed at once and rejects', async () => {
+    const freed: string[] = [];
+    const cache = createGpuContentCache({ budgetBytes: 100 });
+    const pending = cache.acquireAsync(1, () =>
+      Promise.resolve(builder('a', 10, freed)())
+    );
+
+    cache.dispose();
+
+    const failure = await pending.catch((error: unknown) => error);
+
+    expect(String(failure)).toContain('disposed');
+    expect(freed).toEqual(['a']);
+    expect(cache.entries()).toBe(0);
+    expect(cache.bytes()).toBe(0);
+  });
+
+  test('builds counts the builders that ran, not the acquires', () => {
+    const freed: string[] = [];
+    const cache = createGpuContentCache({ budgetBytes: 100 });
+
+    cache.acquire(1, builder('a', 10, freed));
+    cache.acquire(1, builder('a', 10, freed));
+    cache.acquire(2, builder('b', 10, freed));
+
+    expect(cache.builds()).toBe(2);
+  });
 });

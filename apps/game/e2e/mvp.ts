@@ -799,6 +799,10 @@ const playMatch = async (
   }
 };
 
+/** One reading of the counters: the match's resources, the live field items, the page's live handles and the GPU content cache. */
+const READING =
+  "({ ...window.botzin.resources(), items: window.botzin.match.snapshot().entities.filter((e) => e.kind === 'item').length, maxItems: window.botzin.match.maxItems ?? null, live: window.botzin.live?.counts() ?? null, gpu: window.botzin.gpu === undefined ? null : { builds: window.botzin.gpu.builds(), bytes: window.botzin.gpu.bytes(), entries: window.botzin.gpu.entries() } })";
+
 /** The page is ready and its debug handle has the resources and the live counters. */
 const READY_WITH_RESOURCES =
   "window.botzin?.resources !== undefined && window.botzin.live !== undefined && document.querySelector('[data-testid=hud-status]')?.textContent === 'ready'";
@@ -806,9 +810,25 @@ const READY_WITH_RESOURCES =
 /**
  * The counters a scene owns outright, which a scene loaded again must bring back to their first-load values (T-379,
  * engine-and-scene.md "Disposal"): the page's live timers, frames and listeners and the match's pools and scene
- * children. The renderer's GPU memory counters are the engine's device's, rebuilt by a new scene, and are recorded only.
+ * children, and (T-390) the renderer's GPU memory counters once the GPU content cache is flushed.
  */
 const SCENE_OWNED = [
+  // T-390: the renderer's GPU memory is gated too. Every template is leased from the engine's GPU content cache or freed
+  // by its scene, so after a reload and a cache flush (`window.botzin.gpu.flush()`) the counters equal the first load's, and
+  // `gpu.builds` shows that the reload built no template again.
+  'attributes',
+  'attributesSize',
+  'geometries',
+  'gpu.',
+  'indexAttributes',
+  'indexAttributesSize',
+  'renderObjects.',
+  'renderTargets',
+  'textures',
+  'texturesSize',
+  'uniformBuffers',
+  'uniformBuffersSize',
+  'uniformGroups.',
   'live.',
   'entities',
   'sceneChildren',
@@ -950,7 +970,7 @@ const measureRestarts = async (
    * `work/t-226-val/restart.log`). Now the reading is taken at a defined point (the gated counters equal for 4 readings,
    * with every item alive), and a match that never gets there fails instead of returning an unsettled reading.
    */
-  const settle = async () => {
+  const settle = async (flush = false) => {
     let previous = '';
     let equal = 0;
     let limit = 0;
@@ -960,9 +980,7 @@ const measureRestarts = async (
       await Bun.sleep(1000);
       // T-153 (orchestrator-approved, 2026-11-08): field items respawn at every turn end
       // (`script:base/server/game.cs:339`, `:1534-1540`), so their count is read beside the resources.
-      const reading = await browser.evaluate<Record<string, unknown>>(
-        "({ ...window.botzin.resources(), items: window.botzin.match.snapshot().entities.filter((e) => e.kind === 'item').length, maxItems: window.botzin.match.maxItems ?? null, live: window.botzin.live?.counts() ?? null })"
-      );
+      const reading = await browser.evaluate<Record<string, unknown>>(READING);
 
       if (reading === undefined) {
         throw new Error(
@@ -989,7 +1007,15 @@ const measureRestarts = async (
       limit = maxItems;
 
       if (equal >= 4 && items >= maxItems) {
-        return reading;
+        if (!flush) return reading;
+
+        // T-390: the cache keeps unleased templates across scenes on purpose; the baseline is read after it is flushed.
+        await browser.evaluate('window.botzin.gpu.flush()');
+        await Bun.sleep(500);
+
+        return (
+          (await browser.evaluate<Record<string, unknown>>(READING)) ?? reading
+        );
       }
     }
 
@@ -1004,7 +1030,7 @@ const measureRestarts = async (
       `${url}?match&bots=${String(BOTS_PER_PLAYER)}&debug${options.plant === true ? '&leak' : ''}`
     ]);
     await waitFor(browser, READY_WITH_RESOURCES, 'the local match');
-    const first = await settle();
+    const first = await settle(options.reload === true);
     const rounds: Record<string, unknown>[] = [];
 
     // T-170 (orchestrator-approved, 2026-11-09): three restarts, so a growth after the one-time item template upload
@@ -1031,7 +1057,7 @@ const measureRestarts = async (
         await Bun.sleep(500);
       }
 
-      rounds.push(await settle());
+      rounds.push(await settle(options.reload === true));
     }
 
     // T-170: the item model template (`loadItemModel`, `match-model.ts`) owns geometries, textures, programs and uniform
@@ -1114,14 +1140,14 @@ const measureRestarts = async (
           `${key} ${readings.map((flat) => String(flat[key])).join(' | ')}`
       );
     const ok = growth
-      // A scene reload builds its GPU resources again; their sizes are recorded, not gated, until T-390.
+      // The program text size is not gated on a reload (the new scene's shaders are generated again); every other counter is (T-390).
       .slice(0, options.reload === true ? rounds.length : undefined)
       .every((differences) => differences.length === 0);
 
     add(
       7,
       options.reload === true
-        ? 'after the match is loaded again through loadScene, the pool sizes, sceneChildren and the live timers and listeners return to the first-load values (GPU memory recorded)'
+        ? 'after the match is loaded again through loadScene and the GPU content cache is flushed, the renderer memory, the uniform groups, the pool sizes, sceneChildren and the live timers and listeners return to the first-load values, and no template is built again'
         : 'after a match restart the renderer memory, the pool sizes and the live timers and listeners return to the first-start values',
       ok,
       `counters that differ from the first start (first | restart 1 | restart 2 | restart 3): ${changed.length === 0 ? 'none' : changed.join('; ')}${ok ? '' : `; items per reading ${readings.map((flat) => String(flat.items)).join(' | ')}`}; first start [${line(first)}], restart 1 [${line(rounds[0] ?? {})}], restart 2 [${line(rounds[1] ?? {})}], restart 3 [${line(rounds[2] ?? {})}]; growth per restart ${JSON.stringify(growth.slice(0, 3))}, program text growth after restart 1 ${JSON.stringify(growth[3])}; ${String(Object.keys(comparable(first)).length)} counters compared (total is less programsSize); full first start ${JSON.stringify(first)} (local match: a match over the network has no restart, match-engine.ts reset)`

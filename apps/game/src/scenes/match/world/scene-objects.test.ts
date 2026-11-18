@@ -6,7 +6,10 @@ import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import {
   AnimationClip,
+  BoxGeometry,
+  Group,
   Mesh,
+  MeshBasicMaterial,
   Object3D,
   Vector3,
   VectorKeyframeTrack
@@ -509,5 +512,61 @@ describe('movie poses in scene axes', () => {
         expect(value).toBeCloseTo(holder.matrix.elements[index] ?? NaN, 5);
       }
     }
+  });
+
+  // spec: docs/specs/game/engine/asset-loading.md#gpu-content-caches
+  test('the loaded models are freed with the objects: the blimp, the outdoor shape and every actor', () => {
+    const freed: string[] = [];
+    /** A one-mesh model whose geometry and material report their disposal under `name`. */
+    const model = (name: string) => {
+      const root = new Group();
+      const mesh = new Mesh(new BoxGeometry(), new MeshBasicMaterial());
+
+      mesh.geometry.addEventListener('dispose', () =>
+        freed.push(name + ' geometry')
+      );
+      mesh.material.addEventListener('dispose', () =>
+        freed.push(name + ' material')
+      );
+      root.add(mesh);
+
+      return root;
+    };
+    const movie = {
+      /** A fixed pose. */
+      pose: () => ({
+        position: [0, 0, 0] as [number, number, number],
+        rotation: [1, 0, 0, 0, 1, 0, 0, 0, 1] as [
+          number,
+          number,
+          number,
+          number,
+          number,
+          number,
+          number,
+          number,
+          number
+        ]
+      })
+    };
+    const objects = createMatchSceneObjects({
+      actors: [
+        { movie, shape: { clips: [], model: model('actor') }, threads: [] }
+      ],
+      blimp: { clips: [], model: model('blimp') },
+      movie,
+      outdoor: { clips: [], model: model('outdoor') }
+    });
+
+    expect(freed).toEqual([]);
+    objects.dispose();
+    expect(freed.sort()).toEqual([
+      'actor geometry',
+      'actor material',
+      'blimp geometry',
+      'blimp material',
+      'outdoor geometry',
+      'outdoor material'
+    ]);
   });
 });

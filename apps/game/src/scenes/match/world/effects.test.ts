@@ -730,4 +730,53 @@ describe('the effects in the scene', () => {
     expect(objects.describeEffects()).toEqual({ flare: null, smoke: null });
     objects.dispose();
   });
+
+  // spec: docs/specs/game/engine/asset-loading.md#gpu-content-caches
+  test('the flare and smoke textures are freed with the objects (T-390)', () => {
+    const particles = fakeParticles();
+    const freed: string[] = [];
+    const corona = new Texture();
+    const smoke = new Texture();
+
+    corona.addEventListener('dispose', () => freed.push('corona'));
+    smoke.addEventListener('dispose', () => freed.push('smoke'));
+
+    const objects = createMatchSceneObjects({
+      blimp: { clips: [], model: blimpModel() },
+      effects: {
+        flare: {
+          lightDirection: [0, 0, -1],
+          map: corona,
+          rule: {
+            /** Test double. */
+            dispose: () => undefined,
+            /** Test double. */
+            frame: () => ({
+              colour: [0.5, 0.5, 0.5],
+              direction: [0, 1, 0],
+              localScale: 0,
+              rotationDegrees: 0,
+              size: 0.7
+            }),
+            /** Test double. */
+            reset: () => undefined
+          },
+          visibleDistance: WORLD_1_SKY.visibleDistance
+        },
+        smoke: { map: smoke, rule: particles.rule }
+      },
+      movie: {
+        /** Test double. */
+        pose: () => ({
+          position: [0, 0, 0],
+          rotation: [1, 0, 0, 0, 1, 0, 0, 0, 1]
+        })
+      },
+      outdoor: { clips: [], model: new Object3D() }
+    });
+
+    expect(freed).toEqual([]);
+    objects.dispose();
+    expect(freed.sort()).toEqual(['corona', 'smoke']);
+  });
 });

@@ -245,13 +245,14 @@ export const createDecals = (
     newest: [...newest]
   });
 
-  /** Frees the geometry and materials; the textures belong to the caller. */
+  /** Frees the geometry, the materials and the textures it was given (T-390: a match loaded again leaves none on the device). */
   const dispose = () => {
     for (const found of kinds) {
       found?.geometry.dispose();
       found?.material.dispose();
       found?.mesh.removeFromParent();
     }
+    for (const found of Object.values(textures)) found.dispose();
   };
 
   return { add, advance, dispose, group, reset, stats };

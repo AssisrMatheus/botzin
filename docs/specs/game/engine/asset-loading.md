@@ -164,9 +164,18 @@ engine never imports the render kit ([file-layout.md](file-layout.md#what-each-t
 - **Never mutated.** A scene that needs different uniforms clones the material it changes, once per scene, and owns the
   clone; it never edits the cached one ([render-kit.md](render-kit.md#materials)).
 - **Its shape** (`createGpuContentCache`): `idOf(contentHash)` gives the integer id once; `acquire(id, build)` takes a
-  lease, building the entry the first time from a builder that returns `{ value, bytes, dispose }`; `release(id)`
-  gives one back (a release with none held is ignored); `flush()` frees zero-lease entries; `dispose()` frees all.
-  The over-budget diagnostic goes to an injected `warn`, once.
+  lease, building the entry the first time from a builder that returns `{ value, bytes, dispose }`; `acquireAsync(id,
+load)` is the same for a builder that loads (callers of one id in flight share one load and each holds a lease when it
+  lands; a failed load leaves no entry; a load that lands after `dispose` is freed at once and rejects); `release(id)`
+  gives one back (a release with none held is ignored); `flush()` frees zero-lease entries; `dispose()` frees all;
+  `builds()` counts the builders run, for the debug seam. The over-budget diagnostic goes to an injected `warn`, once.
+- **What a shape caches** (T-390). The cached value of a shape is its **source** (`render-kit/shapes/shape-source.ts`):
+  the loaded glTF with its collision details dropped, the loader's own materials, the sequence table and the rig data.
+  Its key is `idOf(url)` until the dev routes give way to bundle files with a content hash (`HYPOTHESIS`: then
+  `idOf(file.sha256)`, T-392), and its bytes are the geometry attributes and index, each texture's upload and the rig's
+  typed arrays. A **scene's template** leases the source, clones it and gives the clone the scene's lighting
+  ([render-kit.md](render-kit.md#materials)), so the cache never holds one scene's lighting; the template's `dispose`
+  frees the scene's materials and gives the lease back, once.
 
 ## Tests
 
@@ -178,6 +187,8 @@ engine never imports the render kit ([file-layout.md](file-layout.md#what-each-t
 - After a scene is disposed and the grace period passes, the bundle cache's entry count returns to its baseline. The GPU
   content cache keeps zero-lease entries on purpose, so its baseline is asserted after an explicit flush
   (`gpuCache.flush()`, test and debug builds only) or after engine disposal; then GPU memory returns to the baseline.
+- A shape's lease is taken by each template and given back by its `dispose`; a second scene builds nothing (`gpu.builds`
+  is equal after `--mode restart --reload`).
 - The budget: entries with zero leases are evicted oldest first when an acquire would pass it; a leased entry never is;
   the over-budget diagnostic is logged once with the figures.
 

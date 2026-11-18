@@ -457,4 +457,115 @@ describe('createEngine', () => {
     engine.dispose();
     expect(log.filter((line) => line === 'renderer dispose')).toHaveLength(1);
   });
+
+  // spec: docs/specs/game/engine/engine-and-scene.md#disposal
+  test('every scene gets the one GPU content cache; engine disposal frees it after the scene and before the audio context and the loop', async () => {
+    const { canvas, contexts, definition, log, options, scenes } = harness();
+
+    scenes.set('match', definition('match'));
+
+    const engine = await createEngine(canvas, options);
+
+    await engine.loadScene('match', {});
+    await engine.loadScene('match', {});
+
+    const gpu = contexts[0]?.gpu;
+
+    expect(gpu).toBeDefined();
+    expect(contexts[1]?.gpu).toBe(gpu);
+
+    gpu?.acquire(1, () => ({
+      bytes: 10,
+      /** Logs the entry's release. */
+      dispose: () => {
+        log.push('gpu entry dispose');
+      },
+      value: 'a'
+    }));
+    gpu?.release(1);
+    log.length = 0;
+    engine.dispose();
+
+    expect(log).toEqual([
+      'page hide unsubscribed',
+      'match dispose',
+      'gpu entry dispose',
+      'audio dispose',
+      'loop unscheduled',
+      'ktx dispose',
+      'renderer dispose'
+    ]);
+    expect(gpu?.entries()).toBe(0);
+  });
+
+  test('the cache budget is an engine option', async () => {
+    const { canvas, contexts, definition, options, scenes } = harness();
+
+    scenes.set('match', definition('match'));
+
+    const engine = await createEngine(canvas, {
+      ...options,
+      gpuBudgetBytes: 15
+    });
+
+    await engine.loadScene('match', {});
+
+    const gpu = contexts[0]?.gpu;
+    const freed: string[] = [];
+    /** A 10-byte builder. */
+    const entry = (name: string) => () => ({
+      bytes: 10,
+      /** Records the release. */
+      dispose: () => {
+        freed.push(name);
+      },
+      value: name
+    });
+
+    gpu?.acquire(1, entry('a'));
+    gpu?.release(1);
+    gpu?.acquire(2, entry('b'));
+
+    expect(freed).toEqual(['a']);
+    engine.dispose();
+  });
+
+  test('a debug page gets the cache counters and the flush as the gpu seam', async () => {
+    const { canvas, contexts, definition, options, scenes } = harness();
+    const seams: Record<string, unknown> = {};
+
+    scenes.set('match', definition('match'));
+
+    const engine = await createEngine(canvas, {
+      ...options,
+      debug: {
+        /** Keeps the seam. */
+        expose: (name, seam) => {
+          seams[name] = seam;
+        },
+        inspector: false
+      }
+    });
+
+    await engine.loadScene('match', {});
+
+    const seam = seams.gpu as {
+      builds: () => number;
+      entries: () => number;
+      flush: () => void;
+    };
+
+    contexts[0]?.gpu.acquire(1, () => ({
+      bytes: 1,
+      /** Nothing to free. */
+      dispose: () => undefined,
+      value: 'a'
+    }));
+    contexts[0]?.gpu.release(1);
+    expect(seam.builds()).toBe(1);
+    expect(seam.entries()).toBe(1);
+    seam.flush();
+    expect(seam.entries()).toBe(0);
+    engine.dispose();
+  });
 });

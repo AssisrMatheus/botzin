@@ -37,8 +37,11 @@ what they return, and drives it from its own `frame`. The kit decides how things
 ## Shape templates and views
 
 - **Template**, built once per shape and cached by the engine ([asset-loading.md](asset-loading.md#gpu-content-caches)):
-  geometry, materials prepared for the lighting model, the detail-level table (`render-kit/shapes/shape-detail.ts`), the node
-  and bone layout, and the [animation data](animation.md#shared-per-shape-data).
+  geometry, the detail-level table (`render-kit/shapes/shape-detail.ts`), the node and bone layout, and the
+  [animation data](animation.md#shared-per-shape-data) (`shape-source.ts`, the cached **source**), with materials
+  prepared for the lighting model **per scene**: `loadBotModel`, `loadWeaponModel` and `loadItemModel` take the
+  engine's cache, lease the source, clone it and convert the clone's materials with the scene's lighting. The template's
+  `dispose` frees those materials and gives the lease back (once).
 - **View**, instantiated from a template (the Prototype pattern): its own node tree and bone matrices, sharing the
   template's geometry and materials. Instantiation allocates, so it happens on the action path: at `create`, or when a
   scene spawns something.
@@ -110,6 +113,8 @@ a part on the customisation bot. The scene owns that hierarchy; there is no gene
   placement multiplies GPU work; editing the cached one corrupts it for the next scene.
 - Per-instance differences (tint, fade, team colour) are instance attributes or uniforms the view writes, not per-view
   material clones.
+- The shape templates follow this: the cached source keeps the loader's materials and is never edited, and each
+  scene's template owns its converted copy (T-390).
 
 ## Where it lives
 

@@ -1,7 +1,25 @@
-import { describe, expect, test } from 'bun:test';
-import { BoxGeometry, Group, Mesh } from 'three/webgpu';
+import type { KTX2Loader } from 'three/addons/loaders/KTX2Loader.js';
+import type { Material, Object3D } from 'three/webgpu';
 
-import { drawAlways } from './shape-template.ts';
+import { describe, expect, test } from 'bun:test';
+import {
+  BoxGeometry,
+  DataTexture,
+  Group,
+  Mesh,
+  MeshStandardMaterial
+} from 'three/webgpu';
+
+import type { SceneLighting } from '../stack/scene-lighting.ts';
+import type { ShapeSource } from './shape-source.ts';
+
+import { createGpuContentCache } from '../../engine/assets/gpu-cache.ts';
+import {
+  drawAlways,
+  loadBotModel,
+  loadItemModel,
+  loadWeaponModel
+} from './shape-template.ts';
 
 describe('drawAlways', () => {
   test('turns frustum culling off for every mesh under the root', () => {
@@ -18,5 +36,163 @@ describe('drawAlways', () => {
 
     expect(a.frustumCulled).toBe(false);
     expect(b.frustumCulled).toBe(false);
+  });
+});
+
+// spec: docs/specs/game/engine/render-kit.md#materials
+describe('a shape template over the GPU content cache (T-390)', () => {
+  const KTX = {} as KTX2Loader;
+
+  /** A lighting stand-in: the materials only keep it. */
+  const lightingOf = (name: string) => ({ name }) as unknown as SceneLighting;
+
+  /** A source of one textured, standard-material box, with its geometry's disposal recorded. */
+  const sourceOf = (freed: string[]): ShapeSource => {
+    const geometry = new BoxGeometry();
+    const material = new MeshStandardMaterial({
+      map: new DataTexture(new Uint8Array(16), 2, 2)
+    });
+    const scene = new Group();
+
+    geometry.addEventListener('dispose', () => freed.push('geometry'));
+    scene.add(new Mesh(geometry, material));
+
+    return {
+      /** No sequences. */
+      clip: () => undefined,
+      header: undefined,
+      /** One mesh. */
+      meshCount: () => 1,
+      rig: {
+        nodeCount: 0,
+        restRotation: new Float32Array(0),
+        restTranslation: new Float32Array(0),
+        sequences: []
+      },
+      scene,
+      /** No sequences. */
+      sequenceIndex: () => -1
+    };
+  };
+
+  /** The material of the first mesh under `root`. */
+  const materialOf = (root: Object3D) => {
+    let found: Material | undefined;
+
+    root.traverse((node) => {
+      if (found === undefined && node instanceof Mesh) {
+        found = (node as Mesh).material as Material;
+      }
+    });
+
+    if (found === undefined) throw new Error('no mesh');
+
+    return found;
+  };
+
+  test('two scenes build the shape once, each with its own lighting, and never edit the cached materials', async () => {
+    const cache = createGpuContentCache({ budgetBytes: 1_000_000 });
+    const freed: string[] = [];
+    const source = sourceOf(freed);
+    let loads = 0;
+    /** Counts the loads. */
+    const load = () => {
+      loads += 1;
+
+      return Promise.resolve(source);
+    };
+    const first = await loadBotModel(
+      '/b.glb',
+      KTX,
+      lightingOf('one'),
+      cache,
+      load
+    );
+
+    first.dispose();
+
+    const second = await loadBotModel(
+      '/b.glb',
+      KTX,
+      lightingOf('two'),
+      cache,
+      load
+    );
+    const bots = [first.create(), second.create()];
+    const lightings = bots.map(
+      (bot) =>
+        (materialOf(bot.model) as unknown as { lighting: SceneLighting })
+          .lighting
+    );
+
+    expect(loads).toBe(1);
+    expect(cache.builds()).toBe(1);
+    expect(
+      lightings.map(
+        (lighting) => (lighting as unknown as { name: string }).name
+      )
+    ).toEqual(['one', 'two']);
+    expect(materialOf(source.scene)).toBeInstanceOf(MeshStandardMaterial);
+    expect(materialOf(bots[0]?.model ?? source.scene)).not.toBe(
+      materialOf(bots[1]?.model ?? source.scene)
+    );
+  });
+
+  test('dispose frees the scene materials and gives the lease back once, and the cache keeps the geometry', async () => {
+    const cache = createGpuContentCache({ budgetBytes: 1_000_000 });
+    const freed: string[] = [];
+    const other = await loadItemModel(
+      '/i.glb',
+      KTX,
+      lightingOf('x'),
+      cache,
+      () => Promise.resolve(sourceOf([]))
+    );
+    const template = await loadWeaponModel(
+      '/w.glb',
+      KTX,
+      lightingOf('x'),
+      cache,
+      () => Promise.resolve(sourceOf(freed))
+    );
+    const id = cache.idOf('/w.glb');
+    const sceneMaterial = materialOf(template.create().model);
+    let disposed = 0;
+
+    sceneMaterial.addEventListener('dispose', () => {
+      disposed += 1;
+    });
+    expect(cache.leases(id)).toBe(1);
+
+    template.dispose();
+    template.dispose();
+
+    expect(disposed).toBe(1);
+    expect(cache.leases(id)).toBe(0);
+    expect(cache.entries()).toBe(2);
+    expect(freed).toEqual([]);
+
+    cache.flush();
+    expect(freed).toEqual(['geometry']);
+    expect(cache.leases(cache.idOf('/i.glb'))).toBe(1);
+    other.dispose();
+  });
+
+  test('a second template of one shape takes its own lease; the entry stays while one is held', async () => {
+    const cache = createGpuContentCache({ budgetBytes: 1_000_000 });
+    const source = sourceOf([]);
+    /** Resolves the shared source. */
+    const load = () => Promise.resolve(source);
+    const a = await loadItemModel('/i.glb', KTX, lightingOf('a'), cache, load);
+    const b = await loadItemModel('/i.glb', KTX, lightingOf('b'), cache, load);
+    const id = cache.idOf('/i.glb');
+
+    expect(cache.leases(id)).toBe(2);
+    a.dispose();
+    cache.flush();
+    expect(cache.entries()).toBe(1);
+    b.dispose();
+    cache.flush();
+    expect(cache.entries()).toBe(0);
   });
 });

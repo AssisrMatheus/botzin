@@ -10,6 +10,7 @@ import type { DecalCommands } from '../debug/decal-commands.ts';
 import type { LiveRegistry } from '../debug/live-registry.ts';
 import type { ScenarioCommands } from '../debug/scenario-command.ts';
 import type { SimCommands } from '../debug/sim-commands.ts';
+import type { GpuSeam } from '../engine/engine.ts';
 import type { Engine } from '../renderer/engine.ts';
 import type { MatchEngine } from '../renderer/match-engine.ts';
 
@@ -31,6 +32,8 @@ type DebugHandle = (
 ) & {
   /** The footprint decal command (T-219): place a print at a position, yaw and age. */
   decals?: DecalCommands;
+  /** The engine's GPU content cache counters and its flush (T-390), read by the restart check. */
+  gpu?: GpuSeam;
   /** The lever console commands (T-137), added once the registry is installed. */
   levers?: LeverCommands;
   /** The live timer, frame and listener counts (T-220), read by the restart check. */
@@ -77,7 +80,7 @@ export const Game = () => {
     const unmounted = () => disposed;
     // What a debug session puts on `window.botzin`: the match scene's seams as it exposes them, or the demo engine.
     const matchSeams: Partial<
-      Pick<MatchEngine, 'match' | 'net' | 'resources'>
+      Pick<MatchEngine, 'match' | 'net' | 'resources'> & { gpu: GpuSeam }
     > = {};
     let matchBackend: null | string = null;
     let reloadMatch: (() => Promise<string>) | undefined;
@@ -243,7 +246,15 @@ export const Game = () => {
                 resources === undefined ||
                 matchBackend === null
                 ? undefined
-                : { backend: matchBackend, match, net, resources }
+                : {
+                    backend: matchBackend,
+                    ...(matchSeams.gpu === undefined
+                      ? {}
+                      : { gpu: matchSeams.gpu }),
+                    match,
+                    net,
+                    resources
+                  }
               : {
                   backend: demoEngine.backend,
                   probe: demoEngine.probe,

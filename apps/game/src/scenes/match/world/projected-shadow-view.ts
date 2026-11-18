@@ -710,6 +710,8 @@ export const createProjectedShadows = (options: ProjectedShadowOptions) => {
       }
 
       atlas.dispose();
+      // T-390: the supplied-bitmap texture is this view's too.
+      supplied.dispose();
       white.dispose();
       atlasMaterial.dispose();
       atlasQuad.geometry.dispose();

@@ -106,3 +106,19 @@ test('the aid keeps frame alpha while preserving its colour blend', () => {
   expect(material.blendDstAlpha).toBe(OneFactor);
   aid.dispose();
 });
+
+// spec: docs/specs/game/engine/asset-loading.md#gpu-content-caches
+test('the aid frees the two textures it was given with itself, so a match loaded again leaves none on the device (T-390)', () => {
+  const map = new Texture();
+  const spotMap = new Texture();
+  const freed: string[] = [];
+
+  map.addEventListener('dispose', () => freed.push('map'));
+  spotMap.addEventListener('dispose', () => freed.push('spot'));
+
+  const aid = createTrajectoryAid({ map, spotMap });
+
+  expect(freed).toEqual([]);
+  aid.dispose();
+  expect(freed.sort()).toEqual(['map', 'spot']);
+});

@@ -59,8 +59,8 @@ three.js stays out of the first chunk (as `engine.ts` is today).
   own ready state when it activates. An error after a scene activated is logged and never stops that scene. The first
   scene of a page load is the one the URL named, so the URL is left as it is; later navigations ask the page to write
   theirs.
-- **Disposal order:** the active scene and any pending transition (the manager), the loop, the KTX2 loader, the
-  renderer. The page's `onHide` runs it, so a closed page drops its GPU device before the browser destroys it.
+- **Disposal order:** the active scene and any pending transition (the manager), the GPU content cache (T-390), the
+  audio context (T-387), the loop, the KTX2 loader, the renderer. The page's `onHide` runs it, so a closed page drops its GPU device before the browser destroys it.
 
 ```ts
 type EngineContext = {
@@ -68,6 +68,7 @@ type EngineContext = {
   readonly canvas: HTMLCanvasElement;
   readonly debug: EngineDebug | undefined;
   readonly fetchText: (url: string, signal: AbortSignal) => Promise<string>;
+  readonly gpu: GpuContentCache;
   readonly ktx: KTX2Loader;
   readonly loop: Loop;
   readonly page: EnginePage;
@@ -77,7 +78,7 @@ type EngineContext = {
 };
 ```
 
-The viewport (`engine/viewport.ts`, T-385) and the audio context (`engine/audio-context.ts`, T-387: `context.audio`, with `context()`, `onContext(listener)` and `dispose()`; `EngineOptions.createAudio` injects it) are on the context; the pointer source, the asset runtime and GPU cache and the root disposer join it as the match's parts are cut out (T-386 to T-393). Until the dev assets index exists (T-392) a transition's
+The viewport (`engine/viewport.ts`, T-385) and the audio context (`engine/audio-context.ts`, T-387: `context.audio`, with `context()`, `onContext(listener)` and `dispose()`; `EngineOptions.createAudio` injects it) and the GPU content cache (`context.gpu`, T-390: one per engine, its budget the `gpuBudgetBytes` option, 256 MiB by default, `HYPOTHESIS`) are on the context; the pointer source, the asset runtime and the root disposer join it as the match's parts are cut out (T-386 to T-393). Until the dev assets index exists (T-392) a transition's
 asset scope holds nothing.
 
 A scene's context is the engine context plus its scope: `signal` (aborted when the transition is superseded or the
@@ -180,7 +181,10 @@ teardown early. Every teardown runs even when one throws; `dispose` then rethrow
 - After a scene is disposed, pool sizes, listener counts and the bundle cache (after its grace period) return to what
   they were before it was created (the memory rule in AGENTS.md); the tests that add a scene assert it. GPU memory
   returns to baseline after the GPU content cache is flushed, because that cache keeps unleased templates across scenes
-  on purpose ([asset-loading.md](asset-loading.md#gpu-content-caches)).
+  on purpose ([asset-loading.md](asset-loading.md#gpu-content-caches)). From T-390 the check is strict: `e2e/run.ts --mode
+restart --reload` flushes the cache (`window.botzin.gpu.flush()`, the engine's debug seam, which also reads `builds()`,
+  `bytes()` and `entries()`) and compares the renderer's memory counters, the uniform groups and `gpu.builds` with the
+  first load's.
 
 ## The React boundary
 
