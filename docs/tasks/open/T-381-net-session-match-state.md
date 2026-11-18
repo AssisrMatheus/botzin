@@ -13,6 +13,7 @@ Net session and the match state.
 
 ## Done when
 
+- [ ] The active-match record is cleared when a networked match stops (desync, sim error) and when it is over, each by a test that fails without its clear (T-366 mutants #184, #185, #187, `work/t366-a5/equivalence.md`)
 - [ ] The oracle above passes on the real GPU, each run through `tooling/run-record`
 - [ ] Tests moved beside their module; `pnpm --filter @botzin/doc-links start check` PASS
 - [ ] Moved code keeps its citations and gains `// spec:` lines; the governing spec gains its `## Covers` entry in the same commit (or `Spec-unchanged:`)

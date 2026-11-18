@@ -6,9 +6,13 @@ import {
   readdirSync,
   readFileSync
 } from 'node:fs';
+import process from 'node:process';
 import { fileURLToPath, URL } from 'node:url';
+import { loadEnv } from 'vite';
 
 const ROOT = fileURLToPath(new URL('../../', import.meta.url));
+/** This app's folder: Astro's project root, where its `.env` files live. */
+const APP = fileURLToPath(new URL('./', import.meta.url));
 const TERRAIN_WASM = `${ROOT}packages/terrain/dist/botzin_terrain.wasm`;
 // The map a match without `?map=` plays (`DEFAULT_MAP_ID`): the manifest's `match` and `terrain` checks look for its `.ter`.
 const MISSION = `${ROOT}work/assets/data/missions/world_1.ter`;
@@ -383,7 +387,56 @@ const basisAssets = () => {
   };
 };
 
+/**
+ * The Astro command this config is evaluated for (`dev`, `build`, `preview`, …), from the command line.
+ * @returns {string | undefined} the command
+ */
+const astroCommand = () =>
+  process.argv.find((argument) =>
+    ['build', 'check', 'dev', 'preview', 'sync'].includes(argument)
+  );
+
+/**
+ * The build's variables from the same sources and in the same order as `import.meta.env` (Vite's `loadEnv`: `.env`,
+ * `.env.local`, `.env.<mode>`, `.env.<mode>.local`, then the process environment). Astro evaluates this config before
+ * its env plugin copies those files into `process.env`, so reading `process.env` alone would miss a version set in
+ * `.env.local` while `BUILD_RELEASE` saw it: the page would be built at the root while declaring a version (T-366
+ * Validation 4).
+ * @returns {Record<string, string>} the `PUBLIC_` variables
+ */
+const buildVariables = () => {
+  const index = process.argv.indexOf('--mode');
+  const mode = index > 0 ? process.argv[index + 1] : 'production';
+
+  return loadEnv(mode ?? 'production', APP, 'PUBLIC_');
+};
+
+/**
+ * A release build lives at `<client base>/<version>/` (versions.md, "Serving"), so its pages and assets are built
+ * under that path; a build without a version (`dev`) stays at the root, and so does the dev server, which always
+ * declares `dev` (`build-versions.ts` `buildValue`).
+ * @returns {string} Astro's `base`
+ */
+// spec: docs/specs/release/versions.md#serving
+const releaseBase = () => {
+  if (astroCommand() === 'dev') {
+    return '/';
+  }
+
+  const variables = buildVariables();
+  const version = variables.PUBLIC_BOTZIN_CLIENT_VERSION;
+  const clientBase = (variables.PUBLIC_BOTZIN_CLIENT_BASE || '/client').replace(
+    /\/+$/u,
+    ''
+  );
+
+  return version === undefined || version === ''
+    ? '/'
+    : `${clientBase}/${version}/`;
+};
+
 export default defineConfig({
+  base: releaseBase(),
   integrations: [react()],
   vite: { plugins: [devAssets(), basisAssets()] }
 });

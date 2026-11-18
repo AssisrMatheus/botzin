@@ -52,6 +52,12 @@ import { createWaterVolume } from '../effects/water-volume.ts';
 import { readWorldEmitters } from '../effects/world-emitter-data.ts';
 import { createDisposer, type Disposer } from '../engine/disposer.ts';
 import {
+  clearActiveMatch,
+  writeActiveMatch
+} from '../engine/versions/active-match.ts';
+import { BUILD_RELEASE } from '../engine/versions/build-versions.ts';
+import { DEV } from '../engine/versions/compatibility.ts';
+import {
   type CameraMode,
   type CameraPose,
   createCameraDirector,
@@ -1193,6 +1199,8 @@ export const createMatchEngine = async ({
 
   let netDriver: ReturnType<typeof createNetDriver> | undefined;
   let netLink: ReturnType<typeof createNetLink> | undefined;
+  /** Whether this page wrote the active-match record and has not cleared it yet. */
+  let recordActive = false;
   let netStatus: 'failed' | 'left' | 'local' | 'playing' | 'waiting' =
     room.kind === 'local' ? 'local' : 'waiting';
   let localClient: null | number = null;
@@ -2211,6 +2219,13 @@ export const createMatchEngine = async ({
   /** Stops the match with the failure: the HUD shows it and nothing advances. */
   const stop = (error: Error) => {
     failure = error;
+
+    // A stopped match (a desync, a sim error) cannot be rejoined: the device no longer has an active match.
+    // spec: docs/specs/release/versions.md#carrying-the-versions
+    if (recordActive) {
+      clearActiveMatch(localStorage);
+      recordActive = false;
+    }
     log.error('simulation stopped', { message: error.message });
     bus.dispatch({
       message: error.message,
@@ -2341,6 +2356,12 @@ export const createMatchEngine = async ({
       performance.clearMarks('botzin:sim:end');
     }
     if (latest !== undefined) {
+      // The match is over: the device no longer has an active match to reopen (versions.md, "Carrying the versions").
+      if (recordActive && latest.hud.phase === 'over') {
+        clearActiveMatch(localStorage);
+        recordActive = false;
+      }
+
       alphas[alphaCount % ALPHA_TRAIL] = latest.alpha;
       alphaCount += 1;
 
@@ -2466,6 +2487,18 @@ export const createMatchEngine = async ({
 
     netSession = created;
     session = undefined;
+    // spec: docs/specs/release/versions.md#carrying-the-versions
+    // The device remembers the match, so a new tab or a reload opens the client it requires (versions.md, "Carrying
+    // the versions"): the room id and the versions, never the secret (INV-NET-003). The match runs only in a
+    // development build, whose sim is `dev`.
+    if (room.kind !== 'local') {
+      writeActiveMatch(localStorage, room.roomId, {
+        assets: BUILD_RELEASE.assets,
+        client: BUILD_RELEASE.client,
+        sim: DEV
+      });
+      recordActive = true;
+    }
     opponent = peer;
     localClient = clientId;
     netDriver = createNetDriver({
@@ -2561,6 +2594,8 @@ export const createMatchEngine = async ({
 
     netStatus = 'left';
     publishNet();
+    clearActiveMatch(localStorage);
+    recordActive = false;
   };
 
   let lastPump: number | undefined;

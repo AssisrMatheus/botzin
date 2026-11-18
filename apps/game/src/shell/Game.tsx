@@ -76,6 +76,36 @@ export const Game = () => {
     /** Boots the renderer; a failure becomes a status, never an exception into React. */
     const boot = async () => {
       try {
+        // spec: docs/specs/release/versions.md#opening-the-game-during-a-match
+        // The versions boot check runs before any scene (versions.md, "Opening the game during a match"): a record
+        // naming another client reloads the page into it (the check then never returns); a broken release stops here
+        // with an error status; otherwise the page shows the check's notice, if any, and boots on.
+        const engineModule = await import('../engine/engine.ts');
+        const versions = await engineModule.runBootCheck({
+          hash: location.hash,
+          search: location.search
+        });
+
+        if (versions instanceof Error) {
+          bus.dispatch({
+            message: versions.message,
+            status: 'error',
+            type: 'renderer/failed'
+          });
+
+          return;
+        }
+
+        if (unmounted()) {
+          return;
+        }
+
+        const notice = engineModule.bootNotice(versions);
+
+        if (notice !== undefined) {
+          bus.dispatch({ message: notice, type: 'versions/notice' });
+        }
+
         const manualClock = params.get('clock') === 'manual';
 
         // A scenario (T-164) overrides the match's start and is read before the setup is built. The match exists only in dev,

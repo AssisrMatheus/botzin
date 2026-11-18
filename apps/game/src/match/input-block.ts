@@ -4,8 +4,10 @@
 // rejects. The wire between peers stays MessagePack and is written by the module (INV-STRUCTURE-005, INV-NET-004).
 import type { ClientInput } from './tick-inputs.ts';
 
-/** The layout version the module must report (`LAYOUT_VERSION` in `input_block.rs`). */
-export const INPUT_LAYOUT_VERSION = 1;
+import { INPUT_LAYOUT } from '../engine/versions/abi.ts';
+
+/** The layout version the module must report (`LAYOUT_VERSION` in `input_block.rs`), declared once for the ABI check. */
+export const INPUT_LAYOUT_VERSION = INPUT_LAYOUT;
 
 /** Bytes of one record (`RECORD_BYTES` in `input_block.rs`). */
 export const INPUT_RECORD_BYTES = 32;

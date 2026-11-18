@@ -30,10 +30,12 @@ import type {
 
 import { SnapshotError } from '@botzin/snapshot/snapshot';
 
+import { FRAME_LAYOUT } from '../engine/versions/abi.ts';
+
 /** `BZFR` as a little-endian `u32` (`frame::MAGIC`). */
 const FRAME_MAGIC = 0x52_46_5a_42;
-/** The frame layout version this reader understands (`frame::VERSION`). */
-const FRAME_VERSION = 2;
+/** The frame layout version this reader understands (`frame::VERSION`), declared once for the ABI check. */
+const FRAME_VERSION = FRAME_LAYOUT;
 const FRAME_HEADER = 32;
 const FLAG_TAIL = 1;
 const HUD_LEN = 64;

@@ -13,6 +13,7 @@ the two T-366 deferrals and the republish. Owner Q2 answered (a dev build loads 
 
 ## Done when
 
+- [ ] The active-match record carries the match's own assets, client and sim versions, each in its field, pinned by a test that fails when two are swapped (T-366 mutant #189)
 - [ ] The oracle above passes on the real GPU, each run through `tooling/run-record`
 - [ ] Tests moved beside their module; `pnpm --filter @botzin/doc-links start check` PASS
 - [ ] Moved code keeps its citations and gains `// spec:` lines; the governing spec gains its `## Covers` entry in the same commit (or `Spec-unchanged:`)

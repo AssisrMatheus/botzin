@@ -1,0 +1,276 @@
+import { describe, expect, test } from 'bun:test';
+
+import { ACTIVE_MATCH_KEY, type RecordStorage } from './active-match.ts';
+import {
+  bootNotice,
+  bootVersions,
+  clientUrl,
+  decideBoot,
+  type PageDecision
+} from './boot.ts';
+
+const ROOM = 'a'.repeat(32);
+const SECRET = 'b'.repeat(32);
+const RECORD = {
+  format: 1 as const,
+  room: ROOM,
+  versions: { assets: '2026.11.10.1', client: '0.4.1', sim: '2026.11.17.1' }
+};
+
+/** The decision for a page on client `page` with `record`, the `published` clients and the URL parts. */
+const decide = (
+  page: string,
+  record: typeof RECORD | undefined,
+  published: string[] | undefined,
+  hash = '',
+  search = '?scene=match'
+) =>
+  decideBoot({
+    clientBase: '/client/',
+    hash,
+    page: { client: page },
+    published,
+    record,
+    search
+  });
+
+// spec: docs/specs/release/versions.md#opening-the-game-during-a-match
+describe('the boot decision', () => {
+  test('no record: load as usual', () => {
+    expect(decide('0.4.2', undefined, undefined)).toEqual({ kind: 'continue' });
+  });
+
+  test("a record naming another published client reloads into that client's URL with the query and fragment", () => {
+    const hash = `#r=${ROOM}&s=${SECRET}`;
+
+    expect(decide('0.4.2', RECORD, ['0.4.1', '0.4.2'], hash)).toEqual({
+      kind: 'reload',
+      url: `/client/0.4.1/?scene=match${hash}`
+    });
+  });
+
+  test('a record naming a client no longer published clears, with the reason', () => {
+    const decision = decide('0.4.2', RECORD, ['0.4.2']);
+
+    expect(decision.kind).toBe('cleared');
+    expect(decision.kind === 'cleared' ? decision.reason : '').toContain(
+      'no longer published'
+    );
+  });
+
+  test('a published list that could not be read keeps the record and says so, never "no longer published"', () => {
+    const decision = decide('0.4.2', RECORD, undefined);
+
+    expect(decision.kind).toBe('unavailable');
+    expect(decision.kind === 'unavailable' ? decision.reason : '').toContain(
+      'could not be read'
+    );
+  });
+
+  test("the page's own client rejoins only when the fragment carries that room's secret", () => {
+    expect(
+      decide('0.4.1', RECORD, undefined, `#r=${ROOM}&s=${SECRET}`)
+    ).toEqual({
+      kind: 'rejoin',
+      room: ROOM
+    });
+    expect(decide('0.4.1', RECORD, undefined, '')).toEqual({
+      kind: 'invite',
+      room: ROOM
+    });
+    expect(
+      decide('0.4.1', RECORD, undefined, `#r=${'c'.repeat(32)}&s=${SECRET}`)
+    ).toEqual({
+      kind: 'invite',
+      room: ROOM
+    });
+    expect(decide('0.4.1', RECORD, undefined, `#r=${ROOM}`)).toEqual({
+      kind: 'invite',
+      room: ROOM
+    });
+  });
+
+  test('the client URL joins the base without a doubled slash and escapes the version', () => {
+    expect(clientUrl('/client//', '0.4.1', '?a=1', '#x')).toBe(
+      '/client/0.4.1/?a=1#x'
+    );
+    expect(clientUrl('https://cdn.example/c', '1.0.0+b/x', '', '')).toBe(
+      'https://cdn.example/c/1.0.0%2Bb%2Fx/'
+    );
+  });
+});
+
+/** A storage holding `record` (as text), and the reloads the boot check asks for. */
+const page = (record: string | undefined, releases: unknown) => {
+  const items = new Map(
+    record === undefined ? [] : [[ACTIVE_MATCH_KEY, record]]
+  );
+  const reloads: string[] = [];
+  const storage: RecordStorage = {
+    /** Reads an item. */
+    getItem: (key) => items.get(key) ?? null,
+    /** Removes an item. */
+    removeItem: (key) => {
+      items.delete(key);
+    },
+    /** Stores an item. */
+    setItem: (key, value) => {
+      items.set(key, value);
+    }
+  };
+  let fetched = 0;
+
+  return {
+    /** How many times the published list was read. */
+    fetched: () => fetched,
+    io: {
+      clientBase: '/client',
+      /** Reads the published-client list. */
+      fetchReleases: () => {
+        fetched += 1;
+
+        return releases instanceof Error
+          ? Promise.reject(releases)
+          : Promise.resolve(releases);
+      },
+      hash: '#h',
+      /** Records the reload instead of navigating. */
+      reload: (url: string) => {
+        reloads.push(url);
+      },
+      search: '?q',
+      storage
+    },
+    items,
+    reloads
+  };
+};
+
+// spec: docs/specs/release/versions.md#opening-the-game-during-a-match
+describe('the boot check at the edge', () => {
+  test('reloads into the required client, keeps the record, and never returns to the page it replaces', async () => {
+    const run = page(JSON.stringify(RECORD), {
+      clients: ['0.4.1', '0.4.2'],
+      format: 1
+    });
+    const outcome = await Promise.race([
+      bootVersions({ client: '0.4.2' }, run.io).then(
+        (decision) => decision.kind
+      ),
+      Bun.sleep(50).then(() => 'still pending')
+    ]);
+
+    expect(outcome).toBe('still pending');
+    expect(run.reloads).toEqual(['/client/0.4.1/?q#h']);
+    expect(run.items.has(ACTIVE_MATCH_KEY)).toBe(true);
+  });
+
+  test('clears the record when the required client is not published', async () => {
+    const run = page(JSON.stringify(RECORD), {
+      clients: ['0.4.2'],
+      format: 1
+    });
+
+    expect((await bootVersions({ client: '0.4.2' }, run.io)).kind).toBe(
+      'cleared'
+    );
+    expect(run.items.has(ACTIVE_MATCH_KEY)).toBe(false);
+    expect(run.reloads).toEqual([]);
+  });
+
+  test('keeps the record when the published list is unreadable or invalid, and reloads nowhere', async () => {
+    for (const releases of [{ clients: 'x' }, new Error('offline')]) {
+      const run = page(JSON.stringify(RECORD), releases);
+
+      expect((await bootVersions({ client: '0.4.2' }, run.io)).kind).toBe(
+        'unavailable'
+      );
+      expect(run.items.has(ACTIVE_MATCH_KEY)).toBe(true);
+      expect(run.reloads).toEqual([]);
+    }
+  });
+
+  test('reads the published list only when the record names another client', async () => {
+    const same = page(JSON.stringify(RECORD), { clients: [], format: 1 });
+
+    await bootVersions({ client: '0.4.1' }, same.io);
+    expect(same.fetched()).toBe(0);
+
+    const none = page(undefined, { clients: [], format: 1 });
+
+    expect((await bootVersions({ client: '0.4.1' }, none.io)).kind).toBe(
+      'continue'
+    );
+    expect(none.fetched()).toBe(0);
+  });
+});
+
+// spec: docs/specs/release/versions.md#opening-the-game-during-a-match
+describe('the notice the page shows', () => {
+  test('a cleared record and an unreadable list show their reason; the invite request names the room', () => {
+    const notices = (
+      [
+        { kind: 'cleared', reason: 'gone' },
+        { kind: 'unavailable', reason: 'unread' },
+        { kind: 'invite', room: ROOM },
+        { kind: 'continue' },
+        { kind: 'rejoin', room: ROOM }
+      ] satisfies PageDecision[]
+    ).map((decision) => bootNotice(decision));
+
+    expect(notices).toEqual([
+      'gone',
+      'unread',
+      `You are in a match in room ${ROOM}: open your invite link to rejoin it.`,
+      undefined,
+      undefined
+    ]);
+  });
+
+  test('the notices of the boot check itself: cleared, unreadable list, invite; none with no record or on rejoin', async () => {
+    const cases: [
+      string | undefined,
+      unknown,
+      string,
+      string,
+      string | undefined
+    ][] = [
+      [
+        JSON.stringify(RECORD),
+        { clients: ['0.4.2'], format: 1 },
+        '0.4.2',
+        '',
+        'no longer published'
+      ],
+      [
+        JSON.stringify(RECORD),
+        new Error('offline'),
+        '0.4.2',
+        '',
+        'could not be read'
+      ],
+      [JSON.stringify(RECORD), undefined, '0.4.1', '', 'open your invite link'],
+      [
+        JSON.stringify(RECORD),
+        undefined,
+        '0.4.1',
+        `#r=${ROOM}&s=${SECRET}`,
+        undefined
+      ],
+      [undefined, undefined, '0.4.1', '', undefined]
+    ];
+
+    for (const [record, releases, client, hash, want] of cases) {
+      const run = page(record, releases);
+      const notice = bootNotice(
+        await bootVersions({ client }, { ...run.io, hash })
+      );
+
+      if (want === undefined) {
+        expect(notice).toBeUndefined();
+      } else {
+        expect(notice).toContain(want);
+      }
+    }
+  });
+});

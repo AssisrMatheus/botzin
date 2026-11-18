@@ -1,0 +1,93 @@
+// The versions compiled into this build (versions.md, "The three versions", "Release files"): the client version, the
+// one assets version it pins (INV-RELEASE-002) and the layouts it reads and writes. A release build takes them from
+// `PUBLIC_BOTZIN_CLIENT_VERSION` and `PUBLIC_BOTZIN_ASSETS_VERSION` (`.env.example`); a development build, or a build
+// without them, is `dev` for all three ("dev fits only dev"). `client.json` (`pages/client.json.ts`) is written from
+// the same values, so the declaration and the build cannot disagree.
+
+import type { ClientRelease } from './release-files.ts';
+
+import { FRAME_LAYOUT, INPUT_LAYOUT } from './abi.ts';
+import { DEV } from './compatibility.ts';
+
+/**
+ * A build-time version, or `dev`: always `dev` in the dev server (`devServer`), and `dev` when the build has none or an
+ * empty one (versions.md, "When versions do not fit": "A development build uses the version `dev` for all three").
+ */
+// spec: docs/specs/release/versions.md#when-versions-do-not-fit
+export const buildValue = (value: unknown, devServer: boolean): string =>
+  devServer || typeof value !== 'string' || value.length === 0 ? DEV : value;
+
+/** The build environment the declaration reads: `import.meta.env` in the app, any object of this shape in a test. */
+export type BuildEnv = {
+  /** True in the dev server (Vite's `import.meta.env.DEV`). */
+  readonly DEV: boolean;
+  /** The assets version a release build pins (`.env.example`). */
+  readonly PUBLIC_BOTZIN_ASSETS_VERSION?: unknown;
+  /** The client version a release build declares (`.env.example`). */
+  readonly PUBLIC_BOTZIN_CLIENT_VERSION?: unknown;
+};
+
+/**
+ * A build's declaration from its environment, pure: the frame and input layouts this code reads, and the client
+ * version and assets pin from `env`, both `dev` in the dev server or without them (T-366 escalation: the call site of
+ * `buildValue` is tested through this function).
+ */
+// spec: docs/specs/release/versions.md#release-files
+// spec: docs/specs/release/versions.md#when-versions-do-not-fit
+export const buildRelease = (env: BuildEnv): ClientRelease =>
+  Object.freeze({
+    abi: Object.freeze({
+      frame: Object.freeze([FRAME_LAYOUT]),
+      input: Object.freeze([INPUT_LAYOUT])
+    }),
+    assets: buildValue(env.PUBLIC_BOTZIN_ASSETS_VERSION, env.DEV),
+    client: buildValue(env.PUBLIC_BOTZIN_CLIENT_VERSION, env.DEV)
+  });
+
+/** This build's declaration: what `<client base>/<client>/client.json` holds. */
+// spec: docs/specs/release/versions.md#release-files
+export const BUILD_RELEASE: ClientRelease = buildRelease(import.meta.env);
+
+/**
+ * A base from the build configuration, or `fallback` when the build has none, an empty one (`.env.example` lists the
+ * variables empty) or a non-string: the client never hard-codes a CDN path (versions.md, "Serving").
+ */
+// spec: docs/specs/release/versions.md#serving
+export const baseValue = (value: unknown, fallback: string): string =>
+  typeof value === 'string' && value.length > 0 ? value : fallback;
+
+/**
+ * The client base every client version is served under (`<client base>/<version>/`, one origin for all of them):
+ * `PUBLIC_BOTZIN_CLIENT_BASE`, else `/client`, the local CDN's layout (`tooling/release serve`).
+ */
+// spec: docs/specs/release/versions.md#serving
+export const CLIENT_BASE = baseValue(
+  import.meta.env.PUBLIC_BOTZIN_CLIENT_BASE,
+  '/client'
+);
+
+/**
+ * Why a build's base does not fit its declaration, or `undefined` when it does: a release build is served at
+ * `<client base>/<client>/` and a development build at the root (versions.md, "Serving"). A mismatch would publish a
+ * client whose page loads its scripts from the wrong folder and never boots (T-366 Validation 4).
+ */
+// spec: docs/specs/release/versions.md#serving
+export const baseMismatch = (
+  client: string,
+  clientBase: string,
+  baseUrl: string
+): string | undefined => {
+  const expected =
+    client === DEV ? '/' : `${clientBase.replace(/\/+$/u, '')}/${client}/`;
+
+  return baseUrl === expected
+    ? undefined
+    : `client ${client} is built at ${baseUrl}, but is served at ${expected}`;
+};
+
+/** The assets base: `PUBLIC_BOTZIN_ASSETS_BASE`, else `/assets`, the local CDN's layout (`tooling/release serve`). */
+// spec: docs/specs/release/versions.md#serving
+export const ASSETS_BASE = baseValue(
+  import.meta.env.PUBLIC_BOTZIN_ASSETS_BASE,
+  '/assets'
+);

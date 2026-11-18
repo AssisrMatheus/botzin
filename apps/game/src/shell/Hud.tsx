@@ -22,6 +22,7 @@ export const Hud = ({ bus }: { readonly bus: GameBus }) => {
   const match = useGameStateWhere(bus, (state) => state.match, panelSame);
   const message = useGameState(bus, (state) => state.message);
   const net = useGameState(bus, (state) => state.net);
+  const notice = useGameState(bus, (state) => state.notice);
   const paused = useGameState(bus, (state) => state.settings.paused);
   const scale = useGameState(bus, selectHudScale);
   const status = useGameState(bus, (state) => state.status);
@@ -64,6 +65,7 @@ export const Hud = ({ bus }: { readonly bus: GameBus }) => {
         match={match}
         message={message}
         net={net}
+        notice={notice}
         onReset={onReset}
         onStepScale={onStepScale}
         onToggleLabels={onToggleLabels}

@@ -1,0 +1,109 @@
+import { describe, expect, test } from 'bun:test';
+
+import { BootCheckError, checkRelease } from './release-check.ts';
+
+const BUILD = {
+  abi: { frame: [2], input: [1] },
+  assets: '2026.11.17.1',
+  client: '0.4.2'
+};
+const INDEX = {
+  assets: '2026.11.17.1',
+  bundles: { 'maps/world_1': 'maps/world_1/manifest.json' }
+};
+
+/** A check whose reads answer from `documents` by URL (a missing URL rejects). */
+const check = (documents: Record<string, unknown>, build = BUILD) =>
+  checkRelease(build, {
+    assetsBase: '/assets/',
+    clientJsonUrl: '/client/0.4.2/client.json',
+    /** Answers from `documents` by URL; a URL it lacks rejects as a 404 would. */
+    fetchJson: (url) =>
+      url in documents
+        ? Promise.resolve(documents[url])
+        : Promise.reject(new Error(`${url}: HTTP 404`))
+  });
+
+/** The documents of a well-formed release. */
+const release = (overrides: Record<string, unknown> = {}) => ({
+  '/assets/2026.11.17.1/index.json': INDEX,
+  '/client/0.4.2/client.json': BUILD,
+  ...overrides
+});
+
+// spec: docs/specs/release/versions.md#when-versions-do-not-fit
+describe('a released build at boot', () => {
+  test('passes when its served client.json declares it and its pinned assets index exists', async () => {
+    expect(await check(release())).toBeUndefined();
+  });
+
+  test('fails when the served client.json declares another client, assets pin or ABI', async () => {
+    for (const declared of [
+      { ...BUILD, client: '0.4.1' },
+      { ...BUILD, assets: '2026.11.17.2' },
+      { ...BUILD, abi: { frame: [1], input: [1] } },
+      { ...BUILD, abi: { frame: [2], input: [2] } }
+    ]) {
+      expect(
+        await check(release({ '/client/0.4.2/client.json': declared }))
+      ).toBeInstanceOf(BootCheckError);
+    }
+  });
+
+  test('a build reading several layouts needs the same list, in the same order, served', async () => {
+    const wide = { ...BUILD, abi: { frame: [2, 3], input: [1] } };
+    /** The release with `frame` as the served frame list. */
+    const served = (frame: number[]) =>
+      release({
+        '/client/0.4.2/client.json': { ...wide, abi: { frame, input: [1] } }
+      });
+
+    expect(await check(served([2, 3]), wide)).toBeUndefined();
+
+    for (const frame of [[2], [3, 2], [2, 3, 4]]) {
+      expect(await check(served(frame), wide)).toBeInstanceOf(BootCheckError);
+    }
+  });
+
+  test('fails when client.json is not a valid declaration, or cannot be read', async () => {
+    const invalid = await check(
+      release({ '/client/0.4.2/client.json': { client: '0.4.2' } })
+    );
+
+    expect(invalid).toBeInstanceOf(BootCheckError);
+    expect(invalid?.message).toStartWith('client.json: ');
+    expect(
+      await check({ '/assets/2026.11.17.1/index.json': INDEX })
+    ).toBeInstanceOf(BootCheckError);
+  });
+
+  test('fails when the pinned assets index is missing, invalid, or names another version', async () => {
+    expect(await check({ '/client/0.4.2/client.json': BUILD })).toBeInstanceOf(
+      BootCheckError
+    );
+    const invalid = await check(
+      release({
+        '/assets/2026.11.17.1/index.json': { assets: '2026.11.17.1' }
+      })
+    );
+
+    expect(invalid).toBeInstanceOf(BootCheckError);
+    expect(invalid?.message).toStartWith('assets 2026.11.17.1 index: ');
+    expect(
+      await check(
+        release({
+          '/assets/2026.11.17.1/index.json': {
+            ...INDEX,
+            assets: '2026.11.17.2'
+          }
+        })
+      )
+    ).toBeInstanceOf(BootCheckError);
+  });
+
+  test('a development build reads nothing: the dev server serves the working tree', async () => {
+    expect(
+      await check({}, { abi: BUILD.abi, assets: 'dev', client: 'dev' })
+    ).toBeUndefined();
+  });
+});

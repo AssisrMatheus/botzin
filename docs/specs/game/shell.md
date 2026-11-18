@@ -527,6 +527,11 @@ before; it is unchanged by at most 1 LSB per channel (`work/t-091/`, below).
 - **Readback.** The match `readFrame` renders the pipeline into an 8-bit target that is not `SRGBColorSpace` (the
   `output` stage already encodes). The target is device-sized while the scene pass follows the canvas, so above the
   1.75 render DPR cap the pass is stretched to it.
+- **Boot check (T-366).** Before anything else, `Game.tsx` runs `engine/engine.ts` `runBootCheck`: a released build
+  checks its served `client.json` and its pinned assets index (an error stops the page with an error status), then the
+  active-match record decides (versions.md, "Opening the game during a match"). A reload leaves the page; a cleared
+  record, an unreadable published list or a match that needs its invite link puts a `versions/notice` on the shell bus,
+  which the HUD shows as `[data-testid=versions-notice]` without stopping the page.
 - **Overlays (T-374).** The nameplates, the wind arrow and the radar render only into their own targets, before the
   pipeline's `render`, and show them on the render stack's overlay layers (`render-kit/stack/overlay-layers.ts`,
   bottom first in that order); the `output` stage composites each over the encoded frame (`src + dst * (1 - src.a)`,

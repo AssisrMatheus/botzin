@@ -27,6 +27,7 @@ export type GameAction =
       readonly status: 'error' | 'unsupported';
       readonly type: 'renderer/failed';
     }
+  | { readonly message: string; readonly type: 'versions/notice' }
   | { readonly net: NetHud; readonly type: 'net/update' }
   | { readonly status: 'loading'; readonly type: 'renderer/loading' }
   | { readonly type: 'hud/toggle-labels' }
@@ -54,6 +55,13 @@ export type GameState = {
   readonly message: string;
   /** The rollback session's status and counters, or null outside a match played over the network. */
   readonly net: NetHud | null;
+  /**
+   * What the boot check tells the player without stopping the page, empty when nothing: an active-match record whose
+   * client is no longer published was cleared, or the match needs its invite link (versions.md, "Opening the game
+   * during a match").
+   */
+  // spec: docs/specs/release/versions.md#opening-the-game-during-a-match
+  readonly notice: string;
   /** Whether the dev-only terrain is part of the demo scene. */
   readonly sceneTerrain: boolean;
   /** HUD-owned settings the renderer obeys or the HUD itself uses. */
@@ -183,6 +191,7 @@ export const INITIAL_STATE = {
   match: null,
   message: '',
   net: null,
+  notice: '',
   sceneTerrain: false,
   settings: { labels: true, paused: false, userScale: 1 },
   status: 'booting',
@@ -256,6 +265,8 @@ export const reduce = (state: GameState, action: GameAction): GameState => {
         sceneTerrain: action.sceneTerrain,
         status: 'ready'
       };
+    case 'versions/notice':
+      return { ...state, notice: action.message };
     case 'viewport/set':
       return sameViewport(state.viewport, action.viewport)
         ? state

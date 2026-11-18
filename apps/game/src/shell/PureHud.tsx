@@ -18,6 +18,8 @@ export type PureHudProps = {
   readonly match: MatchHud | null;
   readonly message: string;
   readonly net: NetHud | null;
+  /** The boot check's notice to the player, empty when none. */
+  readonly notice?: string;
   readonly onReset: () => void;
   readonly onStepScale: (direction: -1 | 1) => void;
   readonly onToggleLabels: () => void;
@@ -416,6 +418,11 @@ export const PureHud = (props: PureHudProps) => {
       style={{ '--ui-scale': props.scale } as CSSProperties}
     >
       <DebugPanels {...props} />
+      {props.notice === undefined || props.notice === '' ? null : (
+        <p className="notice" data-testid="versions-notice" role="status">
+          {props.notice}
+        </p>
+      )}
       {overlay === undefined ? null : (
         <div className="overlay" data-testid="hud-overlay" role={overlay.role}>
           <p>

@@ -1,6 +1,7 @@
 # Sim, client and assets versions
 
-> **Status:** Partly built (the `Versions` type and `VersionMismatchError`, T-362). Page 3 of the [engine series](../game/engine/index.md). Decision:
+> **Status:** Partly built (the `Versions` type and `VersionMismatchError`, T-362; the release tool, T-365; the client's
+> boot check, record and fit rules, T-366). Page 3 of the [engine series](../game/engine/index.md). Decision:
 > [ADR 0032](../../adr/0032-sim-client-and-asset-versions.md). Rules: INV-RELEASE-001, INV-RELEASE-002, INV-RELEASE-003
 > ([`invariants/release.md`](../../invariants/release.md)).
 
@@ -217,6 +218,8 @@ match requires (INV-RELEASE-002):
    secret; otherwise the page asks the player to open their invite link. The record alone never rejoins a room.
 4. If the match's client is no longer published, the record is cleared and the page shows why, instead of loading a
    client that would draw the match differently from the other peers.
+   If the list of published clients cannot be read, the record is kept and the page says the list could not be
+   read: the client may still be published.
 
 The same reload happens when a room, invite or replay names a client other than the page's.
 
@@ -244,6 +247,13 @@ released room, and a released page never loads a `dev` sim.
 ## Covers
 
 - `apps/game/src/engine/versions/versions.ts` the `Versions` type and `VersionMismatchError`
+- `apps/game/src/engine/versions/` the client side: semantic versions and ranges (`semver.ts`), the release files
+  (`release-files.ts`), the fit of a sim and a client (`compatibility.ts`), the ABI this build reads and writes
+  (`abi.ts`), the versions compiled into the build (`build-versions.ts`), the active-match record (`active-match.ts`),
+  the boot decision (`boot.ts`) and sim-file integrity (`integrity.ts`)
+- `apps/game/src/engine/engine.ts` the boot check before the first scene
+- `apps/game/src/pages/client.json.ts` the build's `client.json`
+- `apps/game/e2e/versions.ts` the reload into a match's client against a served local CDN
 - `tooling/release/src/` — local release publication, validation and serving.
 - `packages/game-schema/schema/sim-release-v1.schema.json` — sim release schema.
 - `packages/game-schema/schema/client-release-v1.schema.json` — client release schema.
