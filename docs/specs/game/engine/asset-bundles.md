@@ -42,20 +42,20 @@ WebP or AVIF for images; Ogg for sounds; JSON for data. An original format is al
 
 ```text
 <assets base>/
-  2026.11.10.1/                  one assets version: immutable once published
+  2026-11-10-8.0.0/                  one assets version: immutable once published
     index.json                   the version's bundle list
     maps/world_1/manifest.json
     maps/world_1/…files
     bots/bot01/manifest.json
     …
-  2026.11.17.1/
+  2026-11-17-22.4.9/
     index.json                   may point unchanged bundles at an older folder or another origin
 ```
 
-- **The assets version is the folder.** The client knows only its pinned version and the base; it fetches
+- **The assets version is the folder**, a dated version (`year-month-day-hour.min.sec`, local time, no zero padding; [versions: the three versions](../../release/versions.md#the-three-versions)), ordered by its numbers, never as text. The client knows only its pinned version and the base; it fetches
   `<assets base>/<version>/index.json` once at boot.
 - **The index maps logical names to manifest URLs.** A URL is resolved against the index's own URL, so it may be
-  relative (`maps/world_1/manifest.json`), point into an older version's folder (`../2026.11.10.1/maps/world_1/manifest.json`)
+  relative (`maps/world_1/manifest.json`), point into an older version's folder (`../2026-11-10-8.0.0/maps/world_1/manifest.json`)
   for a bundle that did not change, or be absolute on another origin. This is how bundles of one assets version can sit
   in several CDN folders while the version stays one value.
 - **Everything under a version folder is immutable** (INV-RELEASE-003), cached for a year with `immutable`. Unchanged
@@ -68,10 +68,10 @@ WebP or AVIF for images; Ogg for sounds; JSON for data. An original format is al
 ```jsonc
 // index.json
 {
-  "assets": "2026.11.17.1",
+  "assets": "2026-11-17-22.4.9",
   "bundles": {
     "maps/world_1": "maps/world_1/manifest.json",
-    "bots/bot01": "../2026.11.10.1/bots/bot01/manifest.json"
+    "bots/bot01": "../2026-11-10-8.0.0/bots/bot01/manifest.json"
   }
 }
 

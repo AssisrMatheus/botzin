@@ -23,7 +23,7 @@ describe('parseAssetsIndex', () => {
   test('accepts a released version and the development build`s dev', () => {
     expect(
       parseAssetsIndex({
-        assets: '2026.11.17.1',
+        assets: '2026-11-17-22.4.9',
         bundles: { 'maps/world_1': 'maps/world_1/manifest.json' }
       })
     ).not.toBeInstanceOf(Error);

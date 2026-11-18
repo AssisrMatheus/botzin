@@ -14,7 +14,11 @@ const SECRET = 'b'.repeat(32);
 const RECORD = {
   format: 1 as const,
   room: ROOM,
-  versions: { assets: '2026.11.10.1', client: '0.4.1', sim: '2026.11.17.1' }
+  versions: {
+    assets: '2026-11-10-8.0.0',
+    client: '2026-11-17-22.5.0',
+    sim: '2026-11-17-22.4.9'
+  }
 };
 
 /** The decision for a page on client `page` with `record`, the `published` clients and the URL parts. */
@@ -37,20 +41,29 @@ const decide = (
 // spec: docs/specs/release/versions.md#opening-the-game-during-a-match
 describe('the boot decision', () => {
   test('no record: load as usual', () => {
-    expect(decide('0.4.2', undefined, undefined)).toEqual({ kind: 'continue' });
+    expect(decide('2026-11-17-22.6.0', undefined, undefined)).toEqual({
+      kind: 'continue'
+    });
   });
 
   test("a record naming another published client reloads into that client's URL with the query and fragment", () => {
     const hash = `#r=${ROOM}&s=${SECRET}`;
 
-    expect(decide('0.4.2', RECORD, ['0.4.1', '0.4.2'], hash)).toEqual({
+    expect(
+      decide(
+        '2026-11-17-22.6.0',
+        RECORD,
+        ['2026-11-17-22.5.0', '2026-11-17-22.6.0'],
+        hash
+      )
+    ).toEqual({
       kind: 'reload',
-      url: `/client/0.4.1/?scene=match${hash}`
+      url: `/client/2026-11-17-22.5.0/?scene=match${hash}`
     });
   });
 
   test('a record naming a client no longer published clears, with the reason', () => {
-    const decision = decide('0.4.2', RECORD, ['0.4.2']);
+    const decision = decide('2026-11-17-22.6.0', RECORD, ['2026-11-17-22.6.0']);
 
     expect(decision.kind).toBe('cleared');
     expect(decision.kind === 'cleared' ? decision.reason : '').toContain(
@@ -59,7 +72,7 @@ describe('the boot decision', () => {
   });
 
   test('a published list that could not be read keeps the record and says so, never "no longer published"', () => {
-    const decision = decide('0.4.2', RECORD, undefined);
+    const decision = decide('2026-11-17-22.6.0', RECORD, undefined);
 
     expect(decision.kind).toBe('unavailable');
     expect(decision.kind === 'unavailable' ? decision.reason : '').toContain(
@@ -69,30 +82,37 @@ describe('the boot decision', () => {
 
   test("the page's own client rejoins only when the fragment carries that room's secret", () => {
     expect(
-      decide('0.4.1', RECORD, undefined, `#r=${ROOM}&s=${SECRET}`)
+      decide('2026-11-17-22.5.0', RECORD, undefined, `#r=${ROOM}&s=${SECRET}`)
     ).toEqual({
       kind: 'rejoin',
       room: ROOM
     });
-    expect(decide('0.4.1', RECORD, undefined, '')).toEqual({
+    expect(decide('2026-11-17-22.5.0', RECORD, undefined, '')).toEqual({
       kind: 'invite',
       room: ROOM
     });
     expect(
-      decide('0.4.1', RECORD, undefined, `#r=${'c'.repeat(32)}&s=${SECRET}`)
+      decide(
+        '2026-11-17-22.5.0',
+        RECORD,
+        undefined,
+        `#r=${'c'.repeat(32)}&s=${SECRET}`
+      )
     ).toEqual({
       kind: 'invite',
       room: ROOM
     });
-    expect(decide('0.4.1', RECORD, undefined, `#r=${ROOM}`)).toEqual({
+    expect(
+      decide('2026-11-17-22.5.0', RECORD, undefined, `#r=${ROOM}`)
+    ).toEqual({
       kind: 'invite',
       room: ROOM
     });
   });
 
   test('the client URL joins the base without a doubled slash and escapes the version', () => {
-    expect(clientUrl('/client//', '0.4.1', '?a=1', '#x')).toBe(
-      '/client/0.4.1/?a=1#x'
+    expect(clientUrl('/client//', '2026-11-17-22.5.0', '?a=1', '#x')).toBe(
+      '/client/2026-11-17-22.5.0/?a=1#x'
     );
     expect(clientUrl('https://cdn.example/c', '1.0.0+b/x', '', '')).toBe(
       'https://cdn.example/c/1.0.0%2Bb%2Fx/'
@@ -150,30 +170,30 @@ const page = (record: string | undefined, releases: unknown) => {
 describe('the boot check at the edge', () => {
   test('reloads into the required client, keeps the record, and never returns to the page it replaces', async () => {
     const run = page(JSON.stringify(RECORD), {
-      clients: ['0.4.1', '0.4.2'],
+      clients: ['2026-11-17-22.5.0', '2026-11-17-22.6.0'],
       format: 1
     });
     const outcome = await Promise.race([
-      bootVersions({ client: '0.4.2' }, run.io).then(
+      bootVersions({ client: '2026-11-17-22.6.0' }, run.io).then(
         (decision) => decision.kind
       ),
       Bun.sleep(50).then(() => 'still pending')
     ]);
 
     expect(outcome).toBe('still pending');
-    expect(run.reloads).toEqual(['/client/0.4.1/?q#h']);
+    expect(run.reloads).toEqual(['/client/2026-11-17-22.5.0/?q#h']);
     expect(run.items.has(ACTIVE_MATCH_KEY)).toBe(true);
   });
 
   test('clears the record when the required client is not published', async () => {
     const run = page(JSON.stringify(RECORD), {
-      clients: ['0.4.2'],
+      clients: ['2026-11-17-22.6.0'],
       format: 1
     });
 
-    expect((await bootVersions({ client: '0.4.2' }, run.io)).kind).toBe(
-      'cleared'
-    );
+    expect(
+      (await bootVersions({ client: '2026-11-17-22.6.0' }, run.io)).kind
+    ).toBe('cleared');
     expect(run.items.has(ACTIVE_MATCH_KEY)).toBe(false);
     expect(run.reloads).toEqual([]);
   });
@@ -182,9 +202,9 @@ describe('the boot check at the edge', () => {
     for (const releases of [{ clients: 'x' }, new Error('offline')]) {
       const run = page(JSON.stringify(RECORD), releases);
 
-      expect((await bootVersions({ client: '0.4.2' }, run.io)).kind).toBe(
-        'unavailable'
-      );
+      expect(
+        (await bootVersions({ client: '2026-11-17-22.6.0' }, run.io)).kind
+      ).toBe('unavailable');
       expect(run.items.has(ACTIVE_MATCH_KEY)).toBe(true);
       expect(run.reloads).toEqual([]);
     }
@@ -193,14 +213,14 @@ describe('the boot check at the edge', () => {
   test('reads the published list only when the record names another client', async () => {
     const same = page(JSON.stringify(RECORD), { clients: [], format: 1 });
 
-    await bootVersions({ client: '0.4.1' }, same.io);
+    await bootVersions({ client: '2026-11-17-22.5.0' }, same.io);
     expect(same.fetched()).toBe(0);
 
     const none = page(undefined, { clients: [], format: 1 });
 
-    expect((await bootVersions({ client: '0.4.1' }, none.io)).kind).toBe(
-      'continue'
-    );
+    expect(
+      (await bootVersions({ client: '2026-11-17-22.5.0' }, none.io)).kind
+    ).toBe('continue');
     expect(none.fetched()).toBe(0);
   });
 });
@@ -237,27 +257,33 @@ describe('the notice the page shows', () => {
     ][] = [
       [
         JSON.stringify(RECORD),
-        { clients: ['0.4.2'], format: 1 },
-        '0.4.2',
+        { clients: ['2026-11-17-22.6.0'], format: 1 },
+        '2026-11-17-22.6.0',
         '',
         'no longer published'
       ],
       [
         JSON.stringify(RECORD),
         new Error('offline'),
-        '0.4.2',
+        '2026-11-17-22.6.0',
         '',
         'could not be read'
       ],
-      [JSON.stringify(RECORD), undefined, '0.4.1', '', 'open your invite link'],
       [
         JSON.stringify(RECORD),
         undefined,
-        '0.4.1',
+        '2026-11-17-22.5.0',
+        '',
+        'open your invite link'
+      ],
+      [
+        JSON.stringify(RECORD),
+        undefined,
+        '2026-11-17-22.5.0',
         `#r=${ROOM}&s=${SECRET}`,
         undefined
       ],
-      [undefined, undefined, '0.4.1', '', undefined]
+      [undefined, undefined, '2026-11-17-22.5.0', '', undefined]
     ];
 
     for (const [record, releases, client, hash, want] of cases) {

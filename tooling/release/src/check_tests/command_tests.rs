@@ -12,7 +12,7 @@ fn args(list: &[&str]) -> Vec<String> {
 fn sim_options(f: &Fixture, version: &str) -> BTreeMap<String, String> {
     BTreeMap::from([
         ("version".into(), version.into()),
-        ("client".into(), ">=0.4.0 <0.5.0".into()),
+        ("clients".into(), "2026-11-17-22.5.0".into()),
         ("frame".into(), "1".into()),
         ("input".into(), "1".into()),
         ("map".into(), "world_1".into()),
@@ -27,15 +27,15 @@ fn sim_options(f: &Fixture, version: &str) -> BTreeMap<String, String> {
     ])
 }
 
-/// Writes a client build for `0.4.3` with a page and a script beside its declaration.
+/// Writes a client build for `2026-11-17-22.6.0` with a page and a script beside its declaration.
 fn client_build(dir: &Path) -> Result<(), String> {
     write_json(
         &dir.join("client.json"),
-        &json!({"client":"0.4.3","assets":"2026.11.17.1","abi":{"frame":[1],"input":[1]}}),
+        &json!({"client":"2026-11-17-22.6.0","assets":"2026-11-17-22.4.9","abi":{"frame":[1],"input":[1]}}),
     )?;
     write(
         &dir.join("index.html"),
-        b"<!doctype html><title>0.4.3</title>",
+        b"<!doctype html><title>2026-11-17-22.6.0</title>",
     )?;
     write(&dir.join("assets/app.js"), b"export const build = 3;\n")
 }
@@ -97,14 +97,14 @@ fn client_publishes_the_build_files() -> Result<(), String> {
     let build = f.root.join("build");
     client_build(&build)?;
     let opts = BTreeMap::from([
-        ("version".into(), "0.4.3".into()),
-        ("assets".into(), "2026.11.17.1".into()),
+        ("version".into(), "2026-11-17-22.6.0".into()),
+        ("assets".into(), "2026-11-17-22.4.9".into()),
         ("frame".into(), "1".into()),
         ("input".into(), "1".into()),
         ("build".into(), build.to_string_lossy().into_owned()),
     ]);
     client(&f.root, &opts)?;
-    let published = f.root.join("client/0.4.3");
+    let published = f.root.join("client/2026-11-17-22.6.0");
     if file_set(&published)? != file_set(&build)? {
         return Err("published client files differ from the build's".into());
     }
@@ -114,7 +114,7 @@ fn client_publishes_the_build_files() -> Result<(), String> {
         }
     }
     if document(&published.join("client.json"), CLIENT_SCHEMA)?
-        != json!({"client":"0.4.3","assets":"2026.11.17.1","abi":{"frame":[1],"input":[1]}})
+        != json!({"client":"2026-11-17-22.6.0","assets":"2026-11-17-22.4.9","abi":{"frame":[1],"input":[1]}})
     {
         return Err("published client.json differs from the declaration".into());
     }
@@ -146,15 +146,15 @@ fn sim_binds_terrain_and_shapes_to_the_manifest() -> Result<(), String> {
     ] {
         write(&input.join(file), altered)?;
         rejects(
-            sim(&f.root, &sim_options(&f, "2026.11.18.1")),
+            sim(&f.root, &sim_options(&f, "2026-11-18-9.0.0")),
             "derived document hash mismatch",
         )?;
-        if f.root.join("sim/2026.11.18.1").exists() {
+        if f.root.join("sim/2026-11-18-9.0.0").exists() {
             return Err(format!("an unlisted {file} was published"));
         }
         write(&input.join(file), kept)?;
     }
-    sim(&f.root, &sim_options(&f, "2026.11.18.1"))?;
+    sim(&f.root, &sim_options(&f, "2026-11-18-9.0.0"))?;
     check(&f.root)
 }
 
@@ -163,7 +163,10 @@ fn sim_binds_terrain_and_shapes_to_the_manifest() -> Result<(), String> {
 #[test]
 fn channel_file_names_its_target() -> Result<(), String> {
     let f = Fixture::new("channel-file")?;
-    for (kind, version) in [("sim", "2026.11.17.1"), ("client", "0.4.2")] {
+    for (kind, version) in [
+        ("sim", "2026-11-17-22.4.9"),
+        ("client", "2026-11-17-22.5.0"),
+    ] {
         let opts = BTreeMap::from([
             ("kind".into(), kind.into()),
             ("name".into(), "beta".into()),
@@ -193,14 +196,14 @@ fn channel_file_names_its_target() -> Result<(), String> {
 fn serve_answers_with_cdn_headers() -> Result<(), String> {
     let f = Fixture::new("serve-loop")?;
     write(
-        &f.root.join("client/0.4.2/app.js"),
+        &f.root.join("client/2026-11-17-22.5.0/app.js"),
         b"export const answer = 42;\n",
     )?;
     let address = free_address()?;
     let (root, listen) = (f.root.clone(), address.clone());
     let _server = std::thread::spawn(move || serve(&root, &listen));
     expect(
-        &get(&address, "/client/0.4.2/app.js")?,
+        &get(&address, "/client/2026-11-17-22.5.0/app.js")?,
         &[
             "HTTP/1.1 200 OK\r\n",
             "Content-Type: text/javascript; charset=utf-8\r\n",
@@ -218,7 +221,7 @@ fn serve_answers_with_cdn_headers() -> Result<(), String> {
         "}",
     )?;
     expect(
-        &get(&address, "/client/0.4.2/missing.js")?,
+        &get(&address, "/client/2026-11-17-22.5.0/missing.js")?,
         &["HTTP/1.1 404 Not Found\r\n", "Cache-Control: no-cache\r\n"],
         "not found",
     )
@@ -231,11 +234,11 @@ fn serve_answers_with_cdn_headers() -> Result<(), String> {
 fn serve_ignores_the_query_and_answers_head() -> Result<(), String> {
     let f = Fixture::new("serve-query")?;
     write(
-        &f.root.join("client/0.4.2/index.html"),
-        b"<title>0.4.2</title>",
+        &f.root.join("client/2026-11-17-22.5.0/index.html"),
+        b"<title>2026-11-17-22.5.0</title>",
     )?;
     write(
-        &f.root.join("client/0.4.2/app.js"),
+        &f.root.join("client/2026-11-17-22.5.0/app.js"),
         b"export const v = 2;\n",
     )?;
     let address = free_address()?;
@@ -243,10 +246,10 @@ fn serve_ignores_the_query_and_answers_head() -> Result<(), String> {
     let _server = std::thread::spawn(move || serve(&root, &listen));
     let immutable = "Cache-Control: public, max-age=31536000, immutable\r\n";
     for url in [
-        "/client/0.4.2/?scene=lobby",
-        "/client/0.4.2/?room=abc",
-        "/client/0.4.2/index.html?v=1",
-        "/client/0.4.2/#fragment",
+        "/client/2026-11-17-22.5.0/?scene=lobby",
+        "/client/2026-11-17-22.5.0/?room=abc",
+        "/client/2026-11-17-22.5.0/index.html?v=1",
+        "/client/2026-11-17-22.5.0/#fragment",
     ] {
         expect(
             &get(&address, url)?,
@@ -255,7 +258,7 @@ fn serve_ignores_the_query_and_answers_head() -> Result<(), String> {
                 "Content-Type: text/html; charset=utf-8\r\n",
                 immutable,
             ],
-            "<title>0.4.2</title>",
+            "<title>2026-11-17-22.5.0</title>",
         )
         .map_err(|e| format!("{url}: {e}"))?;
     }
@@ -264,7 +267,7 @@ fn serve_ignores_the_query_and_answers_head() -> Result<(), String> {
         &["HTTP/1.1 200 OK\r\n", "Cache-Control: no-cache\r\n"],
         "}",
     )?;
-    let head = send(&address, "HEAD", "/client/0.4.2/app.js?v=2")?;
+    let head = send(&address, "HEAD", "/client/2026-11-17-22.5.0/app.js?v=2")?;
     expect(
         &head,
         &[
@@ -276,7 +279,7 @@ fn serve_ignores_the_query_and_answers_head() -> Result<(), String> {
         "\r\n\r\n",
     )?;
     expect(
-        &send(&address, "HEAD", "/client/0.4.2/missing.js")?,
+        &send(&address, "HEAD", "/client/2026-11-17-22.5.0/missing.js")?,
         &["HTTP/1.1 404 Not Found\r\n", "Content-Length: 9\r\n"],
         "\r\n\r\n",
     )
@@ -337,11 +340,14 @@ fn run_dispatches_each_command() -> Result<(), String> {
     let (base, tree) = cli_fixture("run-commands")?;
     let cwd = &base.root;
     let mut sim_args = vec!["sim".to_owned(), "--root".into(), "work/other".into()];
-    for (key, value) in sim_options(&tree, "2026.11.18.1") {
+    for (key, value) in sim_options(&tree, "2026-11-18-9.0.0") {
         sim_args.extend([format!("--{key}"), value]);
     }
     if run_in(cwd, &sim_args)? != "PASS release sim"
-        || !tree.root.join("sim/2026.11.18.1/release.json").is_file()
+        || !tree
+            .root
+            .join("sim/2026-11-18-9.0.0/release.json")
+            .is_file()
     {
         return Err("sim was not dispatched".into());
     }
@@ -353,9 +359,9 @@ fn run_dispatches_each_command() -> Result<(), String> {
         "--root",
         "work/other",
         "--version",
-        "0.4.3",
+        "2026-11-17-22.6.0",
         "--assets",
-        "2026.11.17.1",
+        "2026-11-17-22.4.9",
         "--frame",
         "1",
         "--input",
@@ -364,7 +370,10 @@ fn run_dispatches_each_command() -> Result<(), String> {
         &build,
     ];
     if run_in(cwd, &args(&client_args))? != "PASS release client"
-        || !tree.root.join("client/0.4.3/index.html").is_file()
+        || !tree
+            .root
+            .join("client/2026-11-17-22.6.0/index.html")
+            .is_file()
     {
         return Err("client was not dispatched".into());
     }
@@ -377,11 +386,11 @@ fn run_dispatches_each_command() -> Result<(), String> {
         "--name",
         "beta",
         "--version",
-        "0.4.3",
+        "2026-11-17-22.6.0",
     ];
     if run_in(cwd, &args(&channel_args))? != "PASS release channel"
         || document(&tree.root.join("client/channels/beta.json"), CHANNEL_SCHEMA)?
-            != json!({"client":"0.4.3"})
+            != json!({"client":"2026-11-17-22.6.0"})
     {
         return Err("channel was not dispatched".into());
     }
@@ -397,11 +406,11 @@ fn run_dispatches_each_command() -> Result<(), String> {
         )
     });
     expect(
-        &get(&address, "/client/0.4.3/")?,
+        &get(&address, "/client/2026-11-17-22.6.0/")?,
         &[
             "HTTP/1.1 200 OK\r\n",
             "Content-Type: text/html; charset=utf-8\r\n",
         ],
-        "<title>0.4.3</title>",
+        "<title>2026-11-17-22.6.0</title>",
     )
 }

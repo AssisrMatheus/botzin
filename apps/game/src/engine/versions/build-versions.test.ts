@@ -11,11 +11,11 @@ import {
 // spec: docs/specs/release/versions.md#when-versions-do-not-fit
 describe('a build-time version', () => {
   test('is the value a release build was given', () => {
-    expect(buildValue('0.4.2', false)).toBe('0.4.2');
+    expect(buildValue('2026-11-17-22.6.0', false)).toBe('2026-11-17-22.6.0');
   });
 
   test('is always `dev` in the dev server, whatever it was given', () => {
-    expect(buildValue('0.4.2', true)).toBe('dev');
+    expect(buildValue('2026-11-17-22.6.0', true)).toBe('dev');
   });
 
   test('is `dev` when the build has none, an empty one or a non-string', () => {
@@ -43,23 +43,23 @@ describe("a build's declaration from its environment", () => {
     expect(
       buildRelease({
         DEV: false,
-        PUBLIC_BOTZIN_ASSETS_VERSION: '2026.11.17.1',
-        PUBLIC_BOTZIN_CLIENT_VERSION: '0.4.2'
+        PUBLIC_BOTZIN_ASSETS_VERSION: '2026-11-17-22.4.9',
+        PUBLIC_BOTZIN_CLIENT_VERSION: '2026-11-17-22.6.0'
       })
     ).toEqual({
       abi: { frame: [FRAME_LAYOUT], input: [INPUT_LAYOUT] },
-      assets: '2026.11.17.1',
-      client: '0.4.2'
+      assets: '2026-11-17-22.4.9',
+      client: '2026-11-17-22.6.0'
     });
   });
 
   test('takes each version from its own variable', () => {
     const release = buildRelease({
       DEV: false,
-      PUBLIC_BOTZIN_CLIENT_VERSION: '0.4.2'
+      PUBLIC_BOTZIN_CLIENT_VERSION: '2026-11-17-22.6.0'
     });
 
-    expect(release.client).toBe('0.4.2');
+    expect(release.client).toBe('2026-11-17-22.6.0');
     expect(release.assets).toBe('dev');
   });
 });
@@ -68,12 +68,18 @@ describe("a build's declaration from its environment", () => {
 // spec: docs/specs/release/versions.md#serving
 describe("a build's base against its declaration", () => {
   test('a release build fits only <client base>/<client>/, the base trimmed of trailing slashes', () => {
-    expect(baseMismatch('0.4.2', '/client', '/client/0.4.2/')).toBeUndefined();
-    expect(baseMismatch('0.4.2', '/game//', '/game/0.4.2/')).toBeUndefined();
-    expect(baseMismatch('0.4.2', '/client', '/')).toBe(
-      'client 0.4.2 is built at /, but is served at /client/0.4.2/'
+    expect(
+      baseMismatch('2026-11-17-22.6.0', '/client', '/client/2026-11-17-22.6.0/')
+    ).toBeUndefined();
+    expect(
+      baseMismatch('2026-11-17-22.6.0', '/game//', '/game/2026-11-17-22.6.0/')
+    ).toBeUndefined();
+    expect(baseMismatch('2026-11-17-22.6.0', '/client', '/')).toBe(
+      'client 2026-11-17-22.6.0 is built at /, but is served at /client/2026-11-17-22.6.0/'
     );
-    expect(baseMismatch('0.4.2', '/client', '/client/0.4.1/')).toBeDefined();
+    expect(
+      baseMismatch('2026-11-17-22.6.0', '/client', '/client/2026-11-17-22.5.0/')
+    ).toBeDefined();
   });
 
   test('a development build fits only the root', () => {

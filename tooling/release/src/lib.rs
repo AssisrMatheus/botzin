@@ -77,58 +77,57 @@ fn read_under(root: &Path, path: &str) -> Result<Vec<u8>, String> {
     }
     read(&file)
 }
-/// Validates a dated release ID.
+/// Validates a released dated version (`year-month-day-hour.min.sec`, local time, no zero padding, `dev` refused).
+// spec: docs/specs/release/versions.md#the-three-versions
 fn release_id(id: &str) -> bool {
-    let parts: Vec<_> = id.split('.').collect();
-    let Some(year) = parts.first().and_then(|s| s.parse::<u32>().ok()) else {
-        return false;
-    };
-    let Some(month) = parts.get(1).and_then(|s| s.parse::<u8>().ok()) else {
-        return false;
-    };
-    let Some(day) = parts.get(2).and_then(|s| s.parse::<u8>().ok()) else {
-        return false;
-    };
-    let leap = year.is_multiple_of(4) && (!year.is_multiple_of(100) || year.is_multiple_of(400));
-    let max_day = match month {
-        1 | 3 | 5 | 7 | 8 | 10 | 12 => 31,
-        4 | 6 | 9 | 11 => 30,
-        2 if leap => 29,
-        2 => 28,
-        _ => 0,
-    };
-    parts.len() == 4
-        && parts
-            .first()
-            .is_some_and(|s| s.len() == 4 && s.bytes().all(|b| b.is_ascii_digit()))
-        && parts
-            .get(1)
-            .is_some_and(|s| s.len() == 2 && s.bytes().all(|b| b.is_ascii_digit()))
-        && parts
-            .get(2)
-            .is_some_and(|s| s.len() == 2 && s.bytes().all(|b| b.is_ascii_digit()))
-        && (1..=max_day).contains(&day)
-        && parts.get(3).is_some_and(|s| {
-            !s.is_empty() && !s.starts_with('0') && s.bytes().all(|b| b.is_ascii_digit())
-        })
+    asset_pack::bundles::is_dated_version(id)
 }
-/// Validates a semantic version.
-fn client_version(version: &str) -> Result<(), String> {
-    semver::Version::parse(version)
-        .map(|_| ())
-        .map_err(|e| format!("invalid client version: {e}"))
-}
-/// Validates a client range in the spec's form: comparators separated by spaces (`">=0.4.0 <0.5.0"`), the syntax
-/// npm's `semver` reads. A comma (the Rust crate's own separator) is refused, so every client can parse the range.
-// spec: docs/specs/release/versions.md#who-requires-whom
-fn range(value: &str) -> Result<(), String> {
-    if value.contains(',') {
-        return Err("invalid client range: separate comparators with spaces, not commas".into());
+/// Validates a version of any kind with an error that says what is wrong.
+// spec: docs/specs/release/versions.md#the-three-versions
+fn dated(kind: &str, version: &str) -> Result<(), String> {
+    if release_id(version) {
+        Ok(())
+    } else {
+        Err(format!(
+            "invalid {kind} version: {version} (expected year-month-day-hour.min.sec, no zero padding)"
+        ))
     }
-    let normalized = value.split_whitespace().collect::<Vec<_>>().join(", ");
-    semver::VersionReq::parse(&normalized)
-        .map(|_| ())
-        .map_err(|e| format!("invalid client range: {e}"))
+}
+/// Validates the client versions a sim accepts: at least one, each a released dated version, none twice.
+// spec: docs/specs/release/versions.md#who-requires-whom
+fn client_list(list: &[&str]) -> Result<(), String> {
+    if list.is_empty() {
+        return Err("a sim must list at least one client".into());
+    }
+    let mut seen = BTreeSet::new();
+    for client in list {
+        dated("client", client)?;
+        if !seen.insert(*client) {
+            return Err(format!("client listed twice: {client}"));
+        }
+    }
+    Ok(())
+}
+/// Reads the `clients` member of a sim release document.
+// spec: docs/specs/release/versions.md#who-requires-whom
+fn listed_clients(doc: &Value) -> Result<Vec<&str>, String> {
+    let list = doc
+        .get("clients")
+        .and_then(Value::as_array)
+        .ok_or("missing clients")?
+        .iter()
+        .map(|client| client.as_str().ok_or("clients must be strings"))
+        .collect::<Result<Vec<_>, _>>()?;
+    client_list(&list)?;
+    Ok(list)
+}
+/// Names the clients of a `--clients` value (comma separated), in numeric order.
+// spec: docs/specs/release/versions.md#who-requires-whom
+fn parse_clients(value: &str) -> Result<Vec<String>, String> {
+    let mut list: Vec<&str> = value.split(',').collect();
+    client_list(&list)?;
+    list.sort_by_key(|client| asset_pack::bundles::version_fields(client));
+    Ok(list.into_iter().map(str::to_owned).collect())
 }
 /// SHA-256 in lowercase hexadecimal.
 fn hash(bytes: &[u8]) -> String {
@@ -188,14 +187,12 @@ fn string<'a>(value: &'a Value, key: &str) -> Result<&'a str, String> {
 /// Checks a sim folder and every file hash.
 // spec: docs/specs/release/versions.md#integrity
 fn check_sim(dir: &Path, version: &str) -> Result<(), String> {
-    if !release_id(version) {
-        return Err(format!("invalid sim version: {version}"));
-    }
+    dated("sim", version)?;
     let doc = document(&dir.join("release.json"), SIM_SCHEMA)?;
     if string(&doc, "sim")? != version {
         return Err("sim folder/version mismatch".into());
     }
-    range(string(&doc, "client")?)?;
+    let _ = listed_clients(&doc)?;
     let listed = doc
         .get("files")
         .and_then(Value::as_object)
@@ -269,6 +266,18 @@ impl Drop for Stage {
         let _ = fs::remove_dir(&self.lock);
     }
 }
+/// Refuses a version that is not strictly newer than the newest dated folder already in `base`.
+// spec: docs/specs/release/versions.md#serving
+fn ensure_newer_than_root(base: &Path, version: &str) -> Result<(), String> {
+    let mut names = Vec::new();
+    for entry in fs::read_dir(base).map_err(|e| format!("{}: {e}", base.display()))? {
+        let entry = entry.map_err(|e| e.to_string())?;
+        if entry.file_type().map_err(|e| e.to_string())?.is_dir() {
+            names.push(entry.file_name().to_string_lossy().into_owned());
+        }
+    }
+    asset_pack::bundles::ensure_newer(names.iter().map(String::as_str), version)
+}
 /// Atomically publishes a new immutable folder under an exclusive claim.
 // spec: docs/specs/release/versions.md#serving
 fn publish(
@@ -281,6 +290,8 @@ fn publish(
     fs::create_dir(&lock).map_err(|e| format!("cannot claim {version}: {e}"))?;
     let stage = base.join(format!(".{version}.stage"));
     let guard = Stage { lock, stage };
+    // A stamp must be strictly newer than the newest version already published in this root.
+    ensure_newer_than_root(base, version)?;
     if base.join(version).exists() {
         return Err(format!("version already exists: {version}"));
     }
@@ -316,11 +327,8 @@ fn number(options: &BTreeMap<String, String>, key: &str) -> Result<u32, String> 
 // spec: docs/specs/release/versions.md#release-files
 fn sim(root: &Path, opt: &BTreeMap<String, String>) -> Result<(), String> {
     let version = option(opt, "version")?;
-    if !release_id(version) {
-        return Err("invalid sim release id".into());
-    }
-    let requirement = option(opt, "client")?;
-    range(requirement)?;
+    dated("sim", version)?;
+    let clients = parse_clients(option(opt, "clients")?)?;
     let map = option(opt, "map")?;
     let _ = relative(map)?;
     if map.contains('/') {
@@ -358,7 +366,7 @@ fn sim(root: &Path, opt: &BTreeMap<String, String>) -> Result<(), String> {
         }
         write_json(
             &stage.join("release.json"),
-            &json!({"sim":version,"client":requirement,"abi":{"frame":number(opt,"frame")?,"input":number(opt,"input")?},"contentVersion":content_version,"files":metadata}),
+            &json!({"sim":version,"clients":clients,"abi":{"frame":number(opt,"frame")?,"input":number(opt,"input")?},"contentVersion":content_version,"files":metadata}),
         )?;
         check_sim(stage, version)
     })
@@ -367,11 +375,9 @@ fn sim(root: &Path, opt: &BTreeMap<String, String>) -> Result<(), String> {
 // spec: docs/specs/release/versions.md#serving
 fn client(root: &Path, opt: &BTreeMap<String, String>) -> Result<(), String> {
     let version = option(opt, "version")?;
-    client_version(version)?;
+    dated("client", version)?;
     let assets = option(opt, "assets")?;
-    if !release_id(assets) {
-        return Err("invalid assets release id".into());
-    }
+    dated("assets", assets)?;
     let _ = asset_pack::bundles::check(&root.join("assets"), Some(assets))?;
     let source = Path::new(option(opt, "build")?);
     let expected = json!({"client":version,"assets":assets,"abi":{"frame":[number(opt,"frame")?],"input":[number(opt,"input")?]}});
@@ -400,12 +406,12 @@ fn update_index(base: &Path) -> Result<(), String> {
                 .file_name()
                 .into_string()
                 .map_err(|_| "non-UTF-8 folder")?;
-            if semver::Version::parse(&name).is_ok() {
+            if release_id(&name) {
                 versions.push(name);
             }
         }
     }
-    versions.sort_by_key(|s| semver::Version::parse(s).ok());
+    versions.sort_by_key(|name| asset_pack::bundles::version_fields(name));
     write_json(
         &base.join("releases.json"),
         &json!({"format":1,"clients":versions}),
@@ -427,13 +433,7 @@ fn channel(root: &Path, opt: &BTreeMap<String, String>) -> Result<(), String> {
         return Err("invalid channel name".into());
     }
     let version = option(opt, "version")?;
-    if kind == "sim" {
-        if !release_id(version) {
-            return Err("invalid sim version".into());
-        }
-    } else {
-        client_version(version)?;
-    }
+    dated(kind, version)?;
     let base = root.join(kind);
     if !base.join(version).is_dir() {
         return Err("channel target missing".into());
@@ -484,15 +484,13 @@ fn check(root: &Path) -> Result<(), String> {
             if kind == "sim" {
                 check_sim(&entry.path(), &name)?;
             } else {
-                client_version(&name)?;
+                dated("client", &name)?;
                 let doc = document(&entry.path().join("client.json"), CLIENT_SCHEMA)?;
                 if string(&doc, "client")? != name {
                     return Err("client folder/version mismatch".into());
                 }
                 let pinned = string(&doc, "assets")?;
-                if !release_id(pinned) {
-                    return Err("invalid assets pin".into());
-                }
+                dated("assets", pinned)?;
                 let _ = asset_pack::bundles::check(&assets, Some(pinned))?;
             }
             let _ = versions.insert(name);
@@ -530,9 +528,7 @@ fn cache(path: &str) -> &'static str {
     let mut parts = path.trim_start_matches('/').split('/');
     let base = parts.next().unwrap_or_default();
     let version = parts.next().unwrap_or_default();
-    if matches!(base, "sim" | "assets") && release_id(version)
-        || base == "client" && semver::Version::parse(version).is_ok()
-    {
+    if matches!(base, "sim" | "assets" | "client") && release_id(version) {
         "public, max-age=31536000, immutable"
     } else {
         "no-cache"
@@ -584,7 +580,7 @@ fn respond(root: &Path, stream: &mut std::net::TcpStream) -> Result<(), String> 
     if path.is_empty() {
         if let Ok(channel) = document(&root.join("client/channels/stable.json"), CHANNEL_SCHEMA)
             && let Ok(version) = string(&channel, "client")
-            && client_version(version).is_ok()
+            && release_id(version)
         {
             path = format!("client/{version}/index.html");
         }
@@ -681,7 +677,7 @@ fn run_in(cwd: &Path, args: &[String]) -> Result<String, String> {
         .split_first()
         .ok_or("expected sim, client, channel, check or serve")?;
     if matches!(command.as_str(), "--help" | "-h" | "help") {
-        return Ok("# release\n\nsim --version <id> --client <range> --frame <n> --input <n> --map <id> --derived <directory> --wasm <file>\nclient --version <semver> --assets <id> --frame <n> --input <n> --build <directory>\nchannel --kind <sim|client> --name <name> --version <version>\ncheck\nserve [--address 127.0.0.1:8765]\n\nAll commands accept --root <directory under work/>.\nPASS release help".into());
+        return Ok("# release\n\nsim --version <dated> --clients <dated,dated,...> --frame <n> --input <n> --map <id> --derived <directory> --wasm <file>\nclient --version <dated> --assets <dated> --frame <n> --input <n> --build <directory>\nchannel --kind <sim|client> --name <name> --version <version>\ncheck\nserve [--address 127.0.0.1:8765]\n\nAll commands accept --root <directory under work/>.\nPASS release help".into());
     }
     let mut options = BTreeMap::new();
     for pair in rest.chunks(2) {
@@ -724,29 +720,29 @@ mod tests {
         let root =
             std::env::temp_dir().join(format!("botzin-release-publish-{}", std::process::id()));
         fs::create_dir_all(&root).map_err(|e| e.to_string())?;
-        publish(&root, "2026.11.17.1", |stage| {
+        publish(&root, "2026-11-17-22.4.9", |stage| {
             write(&stage.join("test"), b"first")
         })?;
         let built_again = std::cell::Cell::new(false);
-        let error = publish(&root, "2026.11.17.1", |stage| {
+        let error = publish(&root, "2026-11-17-22.4.9", |stage| {
             built_again.set(true);
             write(&stage.join("test"), b"second")
         })
         .err()
         .ok_or("second write was accepted")?;
         if built_again.get()
-            || !error.contains("version already exists: 2026.11.17.1")
-            || read(&root.join("2026.11.17.1/test"))? != b"first"
+            || !error.contains("version already exists: 2026-11-17-22.4.9")
+            || read(&root.join("2026-11-17-22.4.9/test"))? != b"first"
         {
             return Err("a second write changed the release".into());
         }
-        let collision = publish(&root, "2026.11.18.1", |stage| {
+        let collision = publish(&root, "2026-11-18-9.0.0", |stage| {
             write(&stage.join("test"), b"stage")?;
-            write(&root.join("2026.11.18.1/test"), b"other publisher")
+            write(&root.join("2026-11-18-9.0.0/test"), b"other publisher")
         })
         .err()
         .ok_or("collision was accepted")?;
-        if !collision.contains("version already exists: 2026.11.18.1") {
+        if !collision.contains("version already exists: 2026-11-18-9.0.0") {
             return Err(collision);
         }
         fs::remove_dir_all(root).map_err(|e| e.to_string())
@@ -759,10 +755,13 @@ mod tests {
     fn server_cache_headers() -> Result<(), String> {
         use std::io::{Read, Write};
         let root = std::env::temp_dir().join(format!("botzin-release-http-{}", std::process::id()));
-        write(&root.join("sim/2026.11.17.1/release.json"), b"version")?;
+        write(&root.join("sim/2026-11-17-22.4.9/release.json"), b"version")?;
         write(&root.join("sim/channels/stable.json"), b"channel")?;
-        write(&root.join("client/0.4.2/client.json"), b"client")?;
-        write(&root.join("assets/2026.11.17.1/index.json"), b"assets")?;
+        write(
+            &root.join("client/2026-11-17-22.5.0/client.json"),
+            b"client",
+        )?;
+        write(&root.join("assets/2026-11-17-22.4.9/index.json"), b"assets")?;
         write(&root.join("client/releases.json"), b"index")?;
         let listener = std::net::TcpListener::bind("127.0.0.1:0").map_err(|e| e.to_string())?;
         let addr = listener.local_addr().map_err(|e| e.to_string())?;
@@ -776,16 +775,16 @@ mod tests {
         });
         for (path, expected) in [
             (
-                "/sim/2026.11.17.1/release.json",
+                "/sim/2026-11-17-22.4.9/release.json",
                 "public, max-age=31536000, immutable",
             ),
             ("/sim/channels/stable.json", "no-cache"),
             (
-                "/client/0.4.2/client.json",
+                "/client/2026-11-17-22.5.0/client.json",
                 "public, max-age=31536000, immutable",
             ),
             (
-                "/assets/2026.11.17.1/index.json",
+                "/assets/2026-11-17-22.4.9/index.json",
                 "public, max-age=31536000, immutable",
             ),
             ("/client/releases.json", "no-cache"),
@@ -813,16 +812,29 @@ mod tests {
         fs::remove_dir_all(root).map_err(|e| e.to_string())
     }
 
-    /// The advertised semver range is accepted, while invalid requirements fail.
+    /// A sim lists released dated clients, each once; anything else is refused.
     // spec: docs/specs/release/versions.md#who-requires-whom
     #[test]
-    fn semver_ranges() {
-        assert!(range(">=0.4.0 <0.5.0").is_ok());
-        assert!(range("not a version").is_err());
-        assert!(range(">=0.4.0").is_ok() && range("^0.4.0").is_ok());
+    fn client_lists_hold_dated_versions_once_each() {
+        assert!(client_list(&["2026-11-17-22.5.0"]).is_ok());
+        assert!(client_list(&["2026-11-17-22.5.0", "2026-11-17-22.10.0"]).is_ok());
+        assert!(client_list(&[]).is_err());
+        assert!(client_list(&["dev"]).is_err());
+        assert!(client_list(&["0.4.2"]).is_err());
+        assert!(client_list(&[">=0.4.0 <0.5.0"]).is_err());
+        assert!(client_list(&["2026-11-17-22.05.0"]).is_err());
         assert!(
-            range(">=0.4.0, <0.5.0").is_err_and(|e| e.contains("not commas")),
-            "the comma form is not the spec's range syntax"
+            client_list(&["2026-11-17-22.5.0", "2026-11-17-22.5.0"])
+                .is_err_and(|e| e.contains("twice"))
+        );
+        assert!(parse_clients("").is_err());
+        assert!(parse_clients("2026-11-17-22.5.0,").is_err());
+        assert_eq!(
+            parse_clients("2026-11-17-22.10.0,2026-11-17-22.9.0").ok(),
+            Some(vec![
+                "2026-11-17-22.9.0".to_owned(),
+                "2026-11-17-22.10.0".to_owned()
+            ])
         );
         assert!(relative("../secret").is_err());
     }
@@ -865,8 +877,8 @@ mod tests {
         let wasm = root.join("sim.wasm");
         write(&wasm, b"\0asm\x01\0\0\0")?;
         let options = BTreeMap::from([
-            ("version".into(), "2026.11.17.1".into()),
-            ("client".into(), ">=0.4.0 <0.5.0".into()),
+            ("version".into(), "2026-11-17-22.4.9".into()),
+            ("clients".into(), "2026-11-17-22.5.0".into()),
             ("frame".into(), "1".into()),
             ("input".into(), "1".into()),
             ("map".into(), "world_1".into()),
@@ -874,7 +886,7 @@ mod tests {
             ("wasm".into(), wasm.to_string_lossy().into_owned()),
         ]);
         sim(&root, &options)?;
-        let dir = root.join("sim/2026.11.17.1");
+        let dir = root.join("sim/2026-11-17-22.4.9");
         let path = "maps/world_1/terrain.ter";
         write(&dir.join(path), &originals.terrain)?;
         let mut release = document(&dir.join("release.json"), SIM_SCHEMA)?;
@@ -887,7 +899,7 @@ mod tests {
             json!({"bytes":originals.terrain.len(),"sha256":hash(&originals.terrain)}),
         );
         write_json(&dir.join("release.json"), &release)?;
-        if check_sim(&dir, "2026.11.17.1").is_ok() {
+        if check_sim(&dir, "2026-11-17-22.4.9").is_ok() {
             return Err("rehashed original was accepted".into());
         }
         fs::remove_dir_all(root).map_err(|e| e.to_string())

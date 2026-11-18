@@ -28,9 +28,9 @@ const memory = (initial: Record<string, string> = {}) => {
 };
 
 const VERSIONS = {
-  assets: '2026.11.10.1',
-  client: '0.4.2',
-  sim: '2026.11.17.1'
+  assets: '2026-11-10-8.0.0',
+  client: '2026-11-17-22.6.0',
+  sim: '2026-11-17-22.4.9'
 };
 
 // spec: docs/specs/release/versions.md#carrying-the-versions

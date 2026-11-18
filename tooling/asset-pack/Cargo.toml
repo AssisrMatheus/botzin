@@ -31,6 +31,8 @@ thiserror = "2.0.21"
 
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
 webp = { version = "0.3", default-features = false }
+# Local time for the dated release stamp (INV-PLATFORM-005: reads the OS time zone on Windows, Linux and macOS).
+jiff = { version = "0.2", default-features = false, features = ["std", "tz-system"] }
 
 [target.'cfg(target_arch = "wasm32")'.dev-dependencies]
 wasm-bindgen-test = "=0.3.80"

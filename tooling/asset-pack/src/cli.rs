@@ -23,7 +23,7 @@ synopsis: asset-pack [build|list|encoders|lighting|interior-lighting|sounds|hud|
 
 - bundle          write an immutable version under work/cdn/assets (or --out)
 - check-bundles   check the latest version (or --version) under work/cdn/assets (or --out)
-- --version <id>  assets release ID YYYY.MM.DD.N (default: today's UTC date, sequence 1)
+- --version <id>  assets release ID year-month-day-hour.min.sec, local time, no zero padding (default: now)
 
 - build           (default) resolve every asset the MVP names, convert what the renderer cannot load, check each
                   output, print the table and one PASS or FAIL line

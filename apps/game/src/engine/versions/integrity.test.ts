@@ -11,7 +11,7 @@ const RELEASE = {
       sha256: createHash('sha256').update(BYTES).digest('hex')
     }
   },
-  sim: '2026.11.17.1'
+  sim: '2026-11-17-22.4.9'
 };
 
 // spec: docs/specs/release/versions.md#integrity
@@ -35,7 +35,7 @@ describe('a sim file', () => {
 
     expect(refused).toBeInstanceOf(IntegrityError);
     expect(refused?.message).toBe(
-      'sim 2026.11.17.1 content.json: 3 bytes, the release lists 4'
+      'sim 2026-11-17-22.4.9 content.json: 3 bytes, the release lists 4'
     );
   });
 

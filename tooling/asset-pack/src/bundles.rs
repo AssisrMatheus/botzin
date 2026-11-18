@@ -51,27 +51,126 @@ fn add(bundles: &mut BTreeMap<String, Bundle>, bundle: &str, path: &str, role: &
         .insert(role.to_owned());
 }
 
-/// Today's UTC release ID, with the first daily sequence number.
+/// One number of a dated version: digits only, and no zero padding (`0` alone is the only number that starts with `0`).
+fn dated_number(text: &str) -> Option<u32> {
+    if text.is_empty()
+        || !text.bytes().all(|byte| byte.is_ascii_digit())
+        || (text.len() > 1 && text.starts_with('0'))
+    {
+        return None;
+    }
+    text.parse().ok()
+}
+
+/// The last day of a month of a year in the Gregorian calendar.
+const fn days_in_month(year: u32, month: u32) -> u32 {
+    let leap = year.is_multiple_of(4) && (!year.is_multiple_of(100) || year.is_multiple_of(400));
+    match month {
+        1 | 3 | 5 | 7 | 8 | 10 | 12 => 31,
+        4 | 6 | 9 | 11 => 30,
+        2 if leap => 29,
+        2 => 28,
+        _ => 0,
+    }
+}
+
+/// Parses a released dated version, `year-month-day-hour.min.sec` in local time with no zero padding
+/// (`2026-11-17-22.4.9` is 2026-11-17 22:04:09), into its six numbers `[year, month, day, hour, minute, second]`.
+/// Zero padding, a missing or extra field, an impossible calendar date or clock time, and `dev` give `None`.
+/// Versions compare by these numbers, never as text.
+// spec: docs/specs/release/versions.md#the-three-versions
+#[must_use]
+pub fn version_fields(version: &str) -> Option<[u32; 6]> {
+    let (date, time) = version.rsplit_once('-')?;
+    let mut parts = date.split('-').chain(time.split('.'));
+    let mut fields = [0_u32; 6];
+    for slot in &mut fields {
+        *slot = dated_number(parts.next()?)?;
+    }
+    if parts.next().is_some() || date.split('-').count() != 3 || time.split('.').count() != 3 {
+        return None;
+    }
+    let [year, month, day, hour, minute, second] = fields;
+    let valid = (1..=9999).contains(&year)
+        && (1..=12).contains(&month)
+        && (1..=days_in_month(year, month)).contains(&day)
+        && hour <= 23
+        && minute <= 59
+        && second <= 59;
+    valid.then_some(fields)
+}
+
+/// Whether `version` is a released dated version ([`version_fields`]).
+#[must_use]
+pub fn is_dated_version(version: &str) -> bool {
+    version_fields(version).is_some()
+}
+
+/// Formats six numbers as a dated version, without zero padding.
+// spec: docs/specs/release/versions.md#the-three-versions
+#[must_use]
+pub fn format_dated_version(fields: [u32; 6]) -> String {
+    let [year, month, day, hour, minute, second] = fields;
+    format!("{year}-{month}-{day}-{hour}.{minute}.{second}")
+}
+
+/// The dated version of a moment in its own time zone: each of year, month, day, hour, minute and second in its place.
+// spec: docs/specs/release/versions.md#the-three-versions
+#[cfg(not(target_arch = "wasm32"))]
+fn stamp_of(now: &jiff::Zoned) -> Result<String, String> {
+    let field = |value: i64| u32::try_from(value).map_err(|e| e.to_string());
+    Ok(format_dated_version([
+        field(i64::from(now.year()))?,
+        field(i64::from(now.month()))?,
+        field(i64::from(now.day()))?,
+        field(i64::from(now.hour()))?,
+        field(i64::from(now.minute()))?,
+        field(i64::from(now.second()))?,
+    ]))
+}
+
+/// Now, in the machine's local time, as a dated version (`year-month-day-hour.min.sec`, no zero padding).
+// spec: docs/specs/release/versions.md#the-three-versions
+#[cfg(not(target_arch = "wasm32"))]
 fn default_version() -> Result<String, String> {
-    let days = i64::try_from(
-        SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .map_err(|e| e.to_string())?
-            .as_secs()
-            / 86400,
-    )
-    .map_err(|e| e.to_string())?;
-    let z = days + 719_468;
-    let era = z / 146_097;
-    let doe = z - era * 146_097;
-    let yoe = (doe - doe / 1460 + doe / 36524 - doe / 146_096) / 365;
-    let mut year = yoe + era * 400;
-    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
-    let mp = (5 * doy + 2) / 153;
-    let day = doy - (153 * mp + 2) / 5 + 1;
-    let month = mp + if mp < 10 { 3 } else { -9 };
-    year += i64::from(month <= 2);
-    Ok(format!("{year:04}.{month:02}.{day:02}.1"))
+    let now = jiff::Zoned::now();
+    stamp_of(&now)
+}
+
+/// A publisher's stamp rule: a version must be strictly newer, by its numbers, than the newest dated version already
+/// published in the root (`published`; names that are not dated versions are ignored). This refuses a stamp equal to a
+/// published one (two releases in the same second) and one that went back (the repeated hour when daylight saving time
+/// ends), so "newest" is always the last release published.
+///
+/// # Errors
+///
+/// If `version` is not a dated version, or is not newer than the newest published one.
+// spec: docs/specs/release/versions.md#serving
+pub fn ensure_newer<'a>(
+    published: impl IntoIterator<Item = &'a str>,
+    version: &str,
+) -> Result<(), String> {
+    let candidate =
+        version_fields(version).ok_or_else(|| format!("not a dated release version: {version}"))?;
+    let newest = published
+        .into_iter()
+        .filter_map(|name| version_fields(name).map(|fields| (fields, name)))
+        .max();
+    match newest {
+        Some((fields, name)) if fields == candidate => Err(format!(
+            "version already exists: {version}: a version must be strictly newer than the newest published one ({name})"
+        )),
+        Some((fields, name)) if fields > candidate => Err(format!(
+            "version {version} is not newer than the newest published version {name}: a stamp must be strictly newer (the clock went back, or daylight saving time ended)"
+        )),
+        _ => Ok(()),
+    }
+}
+
+/// A browser or WebAssembly host has no local clock the tool may read: the version must be named.
+#[cfg(target_arch = "wasm32")]
+fn default_version() -> Result<String, String> {
+    Err("name the version with --version on this target".into())
 }
 
 /// Produces a safe relative path, rejecting URL escapes and platform-specific separators.
@@ -275,23 +374,16 @@ fn versions(base: &Path) -> Result<Vec<String>, String> {
         if entry.file_type().map_err(|e| e.to_string())?.is_dir() {
             let name = entry.file_name().to_string_lossy().into_owned();
             if name != "dev"
+                && is_dated_version(&name)
                 && validate(&json!({"assets":name,"bundles":{"x/y":"x"}}), INDEX_SCHEMA).is_ok()
             {
                 result.push(name);
             }
         }
     }
-    result.sort_by_key(|name| version_key(name));
+    result.sort_by_key(|name| version_fields(name));
     result.reverse();
     Ok(result)
-}
-
-/// Release identifiers sort by their numeric components, including the daily sequence.
-fn version_key(version: &str) -> Vec<u64> {
-    version
-        .split('.')
-        .map(|part| part.parse().unwrap_or(u64::MAX))
-        .collect()
 }
 
 /// Resolves a local manifest URL, allowing exactly one parent version folder.
@@ -301,7 +393,11 @@ fn manifest_path(version: &str, url: &str) -> Result<PathBuf, String> {
         if version == "dev" || older == "dev" {
             return Err("development and released versions cannot reference each other".into());
         }
-        if version_key(older) >= version_key(version) {
+        // A name that is not a dated version never counts as older.
+        if version_fields(older)
+            .zip(version_fields(version))
+            .is_none_or(|(older, newer)| older >= newer)
+        {
             return Err("bundle reference must point to an older version".into());
         }
         let _ = relative(older)?;
@@ -445,16 +541,13 @@ fn publish(
     Ok(result)
 }
 
-/// Writes one immutable assets version, reusing verified identical older manifests.
-///
-/// # Errors
-///
-/// If the version exists or an input, output or validation fails.
-// spec: docs/specs/game/engine/asset-bundles.md#producing-bundles
-pub fn bundle(root: &Path, base: &Path, selected: Option<&str>) -> Result<String, String> {
-    let version = selected
-        .map(str::to_owned)
-        .map_or_else(default_version, Ok)?;
+/// The version a bundle run writes: the one asked for, else the clock's stamp; never `dev`, always a real dated version.
+// spec: docs/specs/release/versions.md#the-three-versions
+fn pick_version(
+    selected: Option<&str>,
+    now: impl FnOnce() -> Result<String, String>,
+) -> Result<String, String> {
+    let version = selected.map(str::to_owned).map_or_else(now, Ok)?;
     if version == "dev" {
         return Err("dev is reserved for the development server, not releases".into());
     }
@@ -462,6 +555,20 @@ pub fn bundle(root: &Path, base: &Path, selected: Option<&str>) -> Result<String
         &json!({"assets":version,"bundles":{"x/y":"x"}}),
         INDEX_SCHEMA,
     )?;
+    if !is_dated_version(&version) {
+        return Err(format!("not a dated release version: {version}"));
+    }
+    Ok(version)
+}
+
+/// Writes one immutable assets version, reusing verified identical older manifests.
+///
+/// # Errors
+///
+/// If the version exists or is not newer than the newest published one, or an input, output or validation fails.
+// spec: docs/specs/game/engine/asset-bundles.md#producing-bundles
+pub fn bundle(root: &Path, base: &Path, selected: Option<&str>) -> Result<String, String> {
+    let version = pick_version(selected, default_version)?;
     let work = root
         .join("work")
         .canonicalize()
@@ -483,14 +590,30 @@ pub fn bundle(root: &Path, base: &Path, selected: Option<&str>) -> Result<String
             return Err("output escapes work/".into());
         }
     }
+    ensure_newer(versions(&base)?.iter().map(String::as_str), &version)?;
     let target = base.join(&version);
     if target.exists() {
         return Err(format!("version already exists: {version}"));
     }
     let bundles = plan(root)?;
-    let converted = root.join("work/converted");
+    write_version(&base, &root.join("work/converted"), &version, &bundles)
+}
+
+/// Writes the planned bundles as one new version folder under `base`, pointing each bundle that is unchanged since an
+/// older published version at that version's manifest.
+fn write_version(
+    base: &Path,
+    converted: &Path,
+    version: &str,
+    bundles: &BTreeMap<String, Bundle>,
+) -> Result<String, String> {
+    let (base, converted, version) = (
+        base.to_path_buf(),
+        converted.to_path_buf(),
+        version.to_owned(),
+    );
     let mut manifests = BTreeMap::new();
-    for (name, contents) in &bundles {
+    for (name, contents) in bundles {
         let doc = manifest(&converted, name, contents)?;
         validate(&doc, MANIFEST_SCHEMA)?;
         let _ = manifests.insert(name, doc);
@@ -501,7 +624,9 @@ pub fn bundle(root: &Path, base: &Path, selected: Option<&str>) -> Result<String
     for (name, doc) in &manifests {
         let mut found = None;
         for prior in &older {
-            if version_key(prior) >= version_key(&version) || check(&base, Some(prior)).is_err() {
+            if version_fields(prior) >= version_fields(&version)
+                || check(&base, Some(prior)).is_err()
+            {
                 continue;
             }
             let index: Value =
@@ -576,8 +701,8 @@ mod tests {
         assert!(check(&dir, Some("dev")).is_ok());
         assert_eq!(versions(&dir).unwrap(), Vec::<String>::new());
         assert!(check(&dir, None).is_err());
-        assert!(manifest_path("2026.11.17.1", "../dev/maps/world_1/manifest.json").is_err());
-        assert!(manifest_path("dev", "../2026.11.17.1/maps/world_1/manifest.json").is_err());
+        assert!(manifest_path("2026-11-17-22.4.9", "../dev/maps/world_1/manifest.json").is_err());
+        assert!(manifest_path("dev", "../2026-11-17-22.4.9/maps/world_1/manifest.json").is_err());
         assert!(bundle(&dir, &dir, Some("dev")).is_err());
         fs::remove_dir_all(dir).unwrap();
     }
@@ -588,7 +713,7 @@ mod tests {
         let dir =
             std::env::temp_dir().join(format!("botzin-bundles-atomic-{}", std::process::id()));
         fs::create_dir_all(&dir).unwrap();
-        let version = "2026.11.17.1";
+        let version = "2026-11-17-22.4.9";
         let failed = publish(&dir, version, |stage, _| {
             fs::write(stage.join("partial"), b"partial").unwrap();
             Err("injected write failure".into())
@@ -615,13 +740,122 @@ mod tests {
         fs::remove_dir_all(dir).unwrap();
     }
 
+    // spec: docs/specs/release/versions.md#the-three-versions
+    #[test]
+    fn dated_versions_parse_into_numbers_and_refuse_padding() {
+        assert_eq!(
+            version_fields("2026-11-17-22.4.9"),
+            Some([2026, 11, 17, 22, 4, 9])
+        );
+        assert_eq!(
+            version_fields("2026-1-2-0.0.0"),
+            Some([2026, 1, 2, 0, 0, 0])
+        );
+        for padded in [
+            "2026-11-17-22.04.9",
+            "2026-11-17-22.4.09",
+            "2026-11-17-02.4.9",
+            "2026-11-07-22.4.9",
+            "2026-01-17-22.4.9",
+            "2026-11-17-00.4.9",
+            "02026-11-17-22.4.9",
+        ] {
+            assert_eq!(version_fields(padded), None, "{padded}");
+        }
+        for bad in [
+            "",
+            "dev",
+            "2026.11.17.1",
+            "2026-11-17-22.4",
+            "2026-11-17-22.4.9.1",
+            "2026-11-17-22-4.9",
+            "2026-11-17.22.4.9",
+            "2026-13-17-22.4.9",
+            "2026-0-17-22.4.9",
+            "2026-11-0-22.4.9",
+            "2026-11-31-22.4.9",
+            "2026-2-29-22.4.9",
+            "2026-11-17-24.4.9",
+            "2026-11-17-22.60.9",
+            "2026-11-17-22.4.60",
+            "2026-11-17-+2.4.9",
+            "2026-11-17-22.4.9 ",
+            "10000-11-17-22.4.9",
+        ] {
+            assert_eq!(version_fields(bad), None, "{bad}");
+        }
+        assert!(is_dated_version("2024-2-29-0.0.0"));
+        assert!(is_dated_version("2000-2-29-0.0.0"));
+        assert!(!is_dated_version("1900-2-29-0.0.0"));
+        assert_eq!(
+            format_dated_version([2026, 11, 17, 22, 4, 9]),
+            "2026-11-17-22.4.9"
+        );
+    }
+
+    // spec: docs/specs/release/versions.md#the-three-versions
+    #[test]
+    fn dated_versions_compare_by_number_never_as_text() {
+        let key = |text: &str| version_fields(text);
+        assert!(key("2026-11-17-22.10.0") > key("2026-11-17-22.9.0"));
+        assert!(key("2026-11-17-10.0.0") > key("2026-11-17-9.0.0"));
+        assert!(key("2026-12-1-0.0.0") > key("2026-11-30-0.0.0"));
+        assert!(key("2027-1-1-0.0.0") > key("2026-12-31-23.59.59"));
+        assert!(key("2026-11-17-22.4.9") < key("2026-11-17-22.4.10"));
+        assert_eq!(key("2026-11-17-22.4.9"), key("2026-11-17-22.4.9"));
+    }
+
     // spec: docs/specs/game/engine/asset-bundles.md#cdn-layout
     #[test]
     fn versions_sort_numerically_and_paths_cannot_escape() {
-        assert!(version_key("2026.11.17.10") > version_key("2026.11.17.2"));
+        let dir = std::env::temp_dir().join(format!("botzin-bundles-sort-{}", std::process::id()));
+        fs::create_dir_all(&dir).unwrap();
+        for name in [
+            "2026-11-17-22.9.0",
+            "2026-11-17-22.10.0",
+            "2026-11-17-9.0.0",
+            "2026-11-17-22.04.0",
+            "2026-2-31-0.0.0",
+            "dev",
+            "not-a-version",
+        ] {
+            fs::create_dir_all(dir.join(name)).unwrap();
+        }
+        assert_eq!(
+            versions(&dir).unwrap(),
+            [
+                "2026-11-17-22.10.0",
+                "2026-11-17-22.9.0",
+                "2026-11-17-9.0.0"
+            ]
+        );
+        fs::remove_dir_all(dir).unwrap();
         assert!(relative("../secret").is_err());
         assert!(relative("a/%2e%2e/b").is_err());
-        assert!(manifest_path("2026.11.17.2", "../2026.11.17.10/a/manifest.json").is_err());
+        assert!(
+            manifest_path("2026-11-17-22.9.0", "../2026-11-17-22.10.0/a/manifest.json").is_err()
+        );
+        assert!(
+            manifest_path("2026-11-17-22.9.0", "../2026-11-17-22.9.0/a/manifest.json").is_err()
+        );
+        assert!(manifest_path("2026-11-17-22.9.0", "../nonsense/a/manifest.json").is_err());
+        assert!(
+            manifest_path("2026-11-17-22.10.0", "../2026-11-17-22.9.0/a/manifest.json").is_ok()
+        );
+    }
+
+    // spec: docs/specs/release/versions.md#the-three-versions
+    #[cfg(not(target_arch = "wasm32"))]
+    #[test]
+    fn the_default_stamp_is_a_dated_version_without_padding() {
+        let stamp = default_version().unwrap();
+        assert!(is_dated_version(&stamp), "{stamp}");
+        assert!(
+            stamp
+                .split(['-', '.'])
+                .all(|n| n == "0" || !n.starts_with('0')),
+            "{stamp}"
+        );
     }
 
     // spec: docs/specs/game/engine/asset-bundles.md#validation
@@ -629,7 +863,7 @@ mod tests {
     fn checker_rejects_tampering_and_dangling_roles() {
         let dir = std::env::temp_dir().join(format!("botzin-bundles-{}", std::process::id()));
         fs::create_dir_all(&dir).unwrap();
-        let version = "2026.11.17.1";
+        let version = "2026-11-17-22.4.9";
         let mut index = serde_json::Map::new();
         for name in REQUIRED {
             let folder = dir.join(version).join(name);
@@ -651,6 +885,172 @@ mod tests {
         )
         .unwrap();
         assert!(check(&dir, Some(version)).is_err());
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    /// A fixed moment in a fixed zone, for the injected clock.
+    #[cfg(not(target_arch = "wasm32"))]
+    fn moment(hour: i8, minute: i8, second: i8) -> jiff::Zoned {
+        jiff::civil::date(2026, 11, 18)
+            .at(hour, minute, second, 0)
+            .to_zoned(jiff::tz::TimeZone::fixed(jiff::tz::offset(-5)))
+            .unwrap()
+    }
+
+    // spec: docs/specs/release/versions.md#the-three-versions
+    #[cfg(not(target_arch = "wasm32"))]
+    #[test]
+    fn the_stamp_puts_each_field_in_place_in_the_clocks_own_zone() {
+        // 13:10:13 UTC is 8:10:13 at UTC-5: a UTC stamp, or minute and second swapped, would differ.
+        let utc = "2026-11-18T13:10:13Z".parse::<jiff::Timestamp>().unwrap();
+        let local = utc.to_zoned(jiff::tz::TimeZone::fixed(jiff::tz::offset(-5)));
+        assert_eq!(stamp_of(&local).unwrap(), "2026-11-18-8.10.13");
+        assert_eq!(stamp_of(&moment(0, 0, 0)).unwrap(), "2026-11-18-0.0.0");
+        assert_eq!(
+            stamp_of(&moment(23, 59, 58)).unwrap(),
+            "2026-11-18-23.59.58"
+        );
+    }
+
+    // spec: docs/specs/release/versions.md#the-three-versions
+    #[cfg(not(target_arch = "wasm32"))]
+    #[test]
+    fn the_default_stamp_is_the_hosts_local_time() {
+        // The host's zone is whatever it is; the stamp must read the same fields as `Zoned::now()` (a second may pass).
+        let before = stamp_of(&jiff::Zoned::now()).unwrap();
+        let stamp = default_version().unwrap();
+        let after = stamp_of(&jiff::Zoned::now()).unwrap();
+        assert!(
+            stamp == before || stamp == after,
+            "{stamp} vs {before} / {after}"
+        );
+    }
+
+    // spec: docs/specs/release/versions.md#serving
+    #[test]
+    fn a_stamp_must_be_strictly_newer_than_the_newest_published() {
+        let published = ["2026-11-1-1.45.0", "2026-11-1-1.9.0", "dev", "junk"];
+        assert!(ensure_newer(published, "2026-11-1-1.45.1").is_ok());
+        assert!(ensure_newer(published, "2026-11-1-2.0.0").is_ok());
+        assert!(ensure_newer([], "2026-11-1-0.0.0").is_ok());
+        // The same second as the newest.
+        let same = ensure_newer(published, "2026-11-1-1.45.0").unwrap_err();
+        assert!(
+            same.contains("already exists") && same.contains("newer"),
+            "{same}"
+        );
+        // Older than the newest, by number (`1.9.0` is older than `1.45.0` though it sorts after as text).
+        let back = ensure_newer(published, "2026-11-1-1.20.0").unwrap_err();
+        assert!(
+            back.contains("not newer than the newest published version 2026-11-1-1.45.0"),
+            "{back}"
+        );
+        assert!(ensure_newer(published, "2026-11-1-1.9.1").is_err());
+        assert!(ensure_newer(published, "not a version").is_err());
+    }
+
+    // spec: docs/specs/release/versions.md#serving
+    #[test]
+    fn an_injected_clock_cannot_publish_twice_in_a_second_or_go_back() {
+        let dir = std::env::temp_dir().join(format!("botzin-bundles-clock-{}", std::process::id()));
+        fs::create_dir_all(&dir).unwrap();
+        // Two publishes in the same second: the clock gives the same stamp twice.
+        let first = pick_version(None, || Ok("2026-11-1-1.45.0".into())).unwrap();
+        ensure_newer(versions(&dir).unwrap().iter().map(String::as_str), &first).unwrap();
+        fs::create_dir_all(dir.join(&first)).unwrap();
+        let second = pick_version(None, || Ok("2026-11-1-1.45.0".into())).unwrap();
+        let error =
+            ensure_newer(versions(&dir).unwrap().iter().map(String::as_str), &second).unwrap_err();
+        assert!(error.contains("newer"), "{error}");
+        // The repeated hour when daylight saving time ends: the clock reads 1:15 after 1:45.
+        let repeated = pick_version(None, || Ok("2026-11-1-1.15.0".into())).unwrap();
+        let error = ensure_newer(
+            versions(&dir).unwrap().iter().map(String::as_str),
+            &repeated,
+        )
+        .unwrap_err();
+        assert!(
+            error.contains("not newer than the newest published version"),
+            "{error}"
+        );
+        // A named version replaces the clock; the clock is not read.
+        assert_eq!(
+            pick_version(Some("2026-11-2-0.0.0"), || Err("clock read".into())).unwrap(),
+            "2026-11-2-0.0.0"
+        );
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    // spec: docs/specs/release/versions.md#the-three-versions
+    #[test]
+    fn a_bundle_version_must_be_a_real_dated_version() {
+        for bad in [
+            "2026-2-31-0.0.0",
+            "2026-11-17-22.04.9",
+            "2026.11.17.1",
+            "0.4.2",
+            "dev",
+        ] {
+            let error = pick_version(Some(bad), || Err("clock read".into())).unwrap_err();
+            assert!(!error.contains("clock read"), "{error}");
+        }
+        // Through `bundle` itself: the date is refused before any path or input is read.
+        let dir = std::env::temp_dir().join(format!("botzin-bundles-date-{}", std::process::id()));
+        fs::create_dir_all(&dir).unwrap();
+        let error = bundle(&dir, &dir, Some("2026-2-31-0.0.0")).unwrap_err();
+        assert!(error.contains("not a dated release version"), "{error}");
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    // spec: docs/specs/game/engine/asset-bundles.md#producing-bundles
+    #[test]
+    fn an_unchanged_bundle_points_at_the_older_version_and_a_changed_one_is_copied() {
+        let dir = std::env::temp_dir().join(format!("botzin-bundles-reuse-{}", std::process::id()));
+        let converted = dir.join("converted");
+        let base = dir.join("cdn");
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&base).unwrap();
+        let mut bundles = BTreeMap::new();
+        for name in REQUIRED {
+            let path = format!("{}.ogg", name.replace('/', "_"));
+            fs::create_dir_all(&converted).unwrap();
+            fs::write(converted.join(&path), b"test").unwrap();
+            add(&mut bundles, name, &path, "audio");
+        }
+        let (v1, v2, v3) = ("2026-11-17-22.4.9", "2026-11-18-9.0.0", "2026-11-18-9.0.1");
+        let _ = write_version(&base, &converted, v1, &bundles).unwrap();
+        // Every bundle is copied into the first version.
+        assert!(
+            base.join(v1)
+                .join(REQUIRED[0])
+                .join("manifest.json")
+                .is_file()
+        );
+        let _ = write_version(&base, &converted, v2, &bundles).unwrap();
+        let index: Value =
+            serde_json::from_slice(&fs::read(base.join(v2).join("index.json")).unwrap()).unwrap();
+        for name in REQUIRED {
+            assert_eq!(
+                index["bundles"][name],
+                json!(format!("../{v1}/{name}/manifest.json")),
+                "{name}"
+            );
+        }
+        assert!(!base.join(v2).join(REQUIRED[0]).exists());
+        // One changed bundle is written into the new version; the others still point at the first.
+        fs::write(converted.join("maps_world_1.ogg"), b"other").unwrap();
+        let _ = write_version(&base, &converted, v3, &bundles).unwrap();
+        let index: Value =
+            serde_json::from_slice(&fs::read(base.join(v3).join("index.json")).unwrap()).unwrap();
+        assert_eq!(
+            index["bundles"]["maps/world_1"],
+            json!("maps/world_1/manifest.json")
+        );
+        assert!(base.join(v3).join("maps/world_1/manifest.json").is_file());
+        assert_eq!(
+            index["bundles"]["bots/bot01"],
+            json!(format!("../{v1}/bots/bot01/manifest.json"))
+        );
         fs::remove_dir_all(dir).unwrap();
     }
 }

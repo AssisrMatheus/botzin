@@ -577,8 +577,8 @@ Example: `pnpm --filter @botzin/content-import start check`
 
 `bundle --out work/cdn/assets` groups the converted MVP assets into immutable logical bundles, writing their
 manifests and a release index; `check-bundles` validates schemas, dependencies, roles, sizes and hashes. Both default
-to `work/cdn/assets` and accept `--version YYYY.MM.DD.N`; bundling defaults to the current UTC date and sequence 1,
-checking defaults to the latest version. An existing version is refused, and verified unchanged bundles point to an
+to `work/cdn/assets` and accept `--version <dated>` (`year-month-day-hour.min.sec`, local time, no zero padding, e.g. `2026-11-17-22.4.9`); bundling
+defaults to the current local time, checking defaults to the newest version by its numbers (never as text). An existing version is refused, and verified unchanged bundles point to an
 older version. Releases are staged and checked before an atomic rename; `dev` is reserved for the development server
 and is never a release or a reuse source. Inputs are the asset plan and `work/converted`; run the pack first.
 

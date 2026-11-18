@@ -2,8 +2,12 @@
 // (INV-RELEASE-002; versions.md, "Opening the game during a match"), against a local CDN served exactly as a CDN would
 // be (`tooling/release serve`). Two release builds of this app (client versions `OLDER` and `NEWER`, the same assets
 // pin) are published into a CDN root of their own under work/ (published folders never change, so the shared
-// work/cdn keeps no test versions), with the assets version the builds pin copied from work/cdn.
+// work/cdn keeps no test versions), with the assets version the builds pin copied from work/cdn. Every version here
+// is the dated form `year-month-day-hour.min.sec` (T-395; versions.md, "The three versions"): the builds' client
+// versions are dated, the pinned assets version is the newest dated one in work/cdn, and the release tool refuses a
+// padded or semantic client version (case 1d).
 //
+
 //   1. both builds publish (`release client`), each folder serving its own client.json; a build with an empty version
 //      and one with none declare `dev` and are built for the site root (`astro.config.mjs` `releaseBase`)
 //   2. no record: the newer client stays where it was opened, shows no notice and boots
@@ -46,6 +50,7 @@ import {
   cpSync,
   existsSync,
   mkdirSync,
+  readdirSync,
   readFileSync,
   rmSync,
   writeFileSync
@@ -53,6 +58,13 @@ import {
 import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
+import type { DatedVersion } from '../src/engine/versions/dated-version.ts';
+
+import {
+  compareVersions,
+  parseVersion,
+  VersionError
+} from '../src/engine/versions/dated-version.ts';
 import { createBrowser } from './browser.ts';
 import { devCache } from './dev-cache.ts';
 import { enterHarness, trackProcess } from './harness-lifecycle.ts';
@@ -61,12 +73,34 @@ const APP = fileURLToPath(new URL('../', import.meta.url));
 const ROOT = resolve(APP, '../..');
 const WORK = resolve(ROOT, 'work/t-366');
 const CDN = resolve(WORK, 'cdn');
-/** The assets version both builds pin: one published in the shared local CDN. */
-const ASSETS = '2026.11.17.1';
-const OLDER = '0.4.1-t366';
-const NEWER = '0.4.2-t366';
+/**
+ * The assets version both builds pin: the newest one published in the shared local CDN, by its parsed numbers (never
+ * as text; versions.md, "The three versions"), or `none` when there is none (the check then fails with a reason).
+ */
+function latestAssets(): string {
+  const base = resolve(ROOT, 'work/cdn/assets');
+  const names = existsSync(base) ? readdirSync(base) : [];
+  let best: undefined | { name: string; version: DatedVersion };
+
+  for (const name of names) {
+    const version = parseVersion(name);
+
+    if (
+      !(version instanceof VersionError) &&
+      (best === undefined || compareVersions(version, best.version) > 0)
+    ) {
+      best = { name, version };
+    }
+  }
+
+  return best?.name ?? 'none';
+}
+
+const ASSETS = latestAssets();
+const OLDER = '2026-11-17-22.5.9';
+const NEWER = '2026-11-17-22.5.10';
 /** The client version an env file sets (case 1b), and the build mode whose `.env.<mode>.local` the build reads. */
-const ENV_CLIENT = '0.4.3-t366env';
+const ENV_CLIENT = '2026-11-17-22.5.3';
 const ENV_MODE = 't366env';
 const ADDRESS = '127.0.0.1:8766';
 /** A second CDN root holding the same client folders and no assets, served beside the first. */
@@ -82,7 +116,7 @@ const GAME_BASE = '/game';
 /** A fifth CDN root: the clients and assets, the newer client's client.json declaring another client (case 6b). */
 const MISMATCH = resolve(WORK, 'cdn-mismatch');
 const MISMATCH_ADDRESS = '127.0.0.1:8770';
-const MISDECLARED = '0.4.9-t366';
+const MISDECLARED = '2026-11-17-22.5.9';
 /**
  * A sixth root, served by this harness as a misconfigured CDN would serve it: every file, the published-client list
  * included, cacheable for an hour (case 12). The page must read the list past the HTTP cache all the same.
@@ -876,28 +910,60 @@ async function cdnChecks(launchArgs: string[]): Promise<Check[]> {
   );
 
   try {
-    const built = build('envfile', ['--mode', ENV_MODE]);
-    const declared =
-      built.code === 0
-        ? readFileSync(resolve(built.outDir, 'client.json'), 'utf8')
-        : '';
-    const page =
-      built.code === 0
-        ? readFileSync(resolve(built.outDir, 'index.html'), 'utf8')
-        : '';
+    // Both command-line forms name the mode: `--mode <m>` and `--mode=<m>` (T-366 Validation 5: only the first was read).
+    for (const [label, extra] of [
+      ['envfile', ['--mode', ENV_MODE]],
+      ['envfile-eq', [`--mode=${ENV_MODE}`]]
+    ] as const) {
+      const built = build(label, [...extra]);
+      const declared =
+        built.code === 0
+          ? readFileSync(resolve(built.outDir, 'client.json'), 'utf8')
+          : '';
+      const page =
+        built.code === 0
+          ? readFileSync(resolve(built.outDir, 'index.html'), 'utf8')
+          : '';
 
-    checks.push({
-      detail: `${declared} | base assets ${String(page.includes(`"/client/${ENV_CLIENT}/_astro/`))}`,
-      name: 'versions: versions set in an env file reach both the declaration and the base',
-      ok:
-        built.code === 0 &&
-        declared.includes(`"client":"${ENV_CLIENT}"`) &&
-        page.includes(`"/client/${ENV_CLIENT}/_astro/`) &&
-        !page.includes('"/_astro/')
-    });
-    rmSync(built.outDir, { force: true, recursive: true });
+      checks.push({
+        detail: `${declared} | base assets ${String(page.includes(`"/client/${ENV_CLIENT}/_astro/`))}`,
+        name: `versions: versions set in an env file reach both the declaration and the base (${extra.join(' ')})`,
+        ok:
+          built.code === 0 &&
+          declared.includes(`"client":"${ENV_CLIENT}"`) &&
+          page.includes(`"/client/${ENV_CLIENT}/_astro/`) &&
+          !page.includes('"/_astro/')
+      });
+      rmSync(built.outDir, { force: true, recursive: true });
+    }
   } finally {
     rmSync(envFile, { force: true });
+  }
+
+  // 1d. The release tool refuses a version with zero padding, and a semantic version, before it writes anything
+  // (versions.md, "The three versions").
+  for (const refused of ['2026-11-17-22.05.0', '0.4.2']) {
+    const published = release([
+      'client',
+      '--version',
+      refused,
+      '--assets',
+      ASSETS,
+      '--frame',
+      '2',
+      '--input',
+      '1',
+      '--build',
+      resolve(WORK, `build-${NEWER}`)
+    ]);
+
+    checks.push({
+      detail: published.output.trim().split('\n').slice(-1).join(''),
+      name: `versions: the release tool refuses the client version ${refused}`,
+      ok:
+        published.code !== 0 &&
+        published.output.includes(`invalid client version: ${refused}`)
+    });
   }
 
   // 1c. A release build whose base does not fit its declaration fails at build time, naming the mismatch, rather

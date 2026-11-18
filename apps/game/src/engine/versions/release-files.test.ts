@@ -11,12 +11,12 @@ import {
 const HASH = 'a'.repeat(64);
 const CLIENT = {
   abi: { frame: [2], input: [1] },
-  assets: '2026.11.10.1',
-  client: '0.4.2'
+  assets: '2026-11-10-8.0.0',
+  client: '2026-11-17-22.6.0'
 };
 const SIM = {
   abi: { frame: 2, input: 1 },
-  client: '>=0.4.0 <0.5.0',
+  clients: ['2026-11-17-22.5.0', '2026-11-17-22.6.0'],
   contentVersion: 'mvp-1',
   files: Object.fromEntries(
     [
@@ -26,7 +26,7 @@ const SIM = {
       'maps/world_1/shapes.blob'
     ].map((name) => [name, { bytes: 10, sha256: HASH }])
   ),
-  sim: '2026.11.17.1'
+  sim: '2026-11-17-22.4.9'
 };
 
 /** The document with one field replaced (or removed, with `undefined`). */
@@ -73,7 +73,12 @@ describe('client.json', () => {
       withField(CLIENT, ['extra'], 1),
       withField(CLIENT, ['client'], undefined),
       withField(CLIENT, ['client'], ''),
+      withField(CLIENT, ['client'], '0.4.2'),
+      withField(CLIENT, ['client'], '2026-11-17-22.06.0'),
+      withField(CLIENT, ['client'], '2026-2-30-0.0.0'),
       withField(CLIENT, ['assets'], '2026-11-10'),
+      withField(CLIENT, ['assets'], '2026.11.10.1'),
+      withField(CLIENT, ['assets'], '2026-11-10-08.0.0'),
       withField(CLIENT, ['abi'], undefined),
       withField(CLIENT, ['abi', 'frame'], []),
       withField(CLIENT, ['abi', 'frame'], [0]),
@@ -111,7 +116,18 @@ describe('release.json', () => {
     for (const bad of [
       withField(SIM, ['extra'], 1),
       withField(SIM, ['sim'], '0.4.2'),
-      withField(SIM, ['client'], ''),
+      withField(SIM, ['sim'], '2026-11-17-22.04.9'),
+      withField(SIM, ['sim'], '2026.11.17.1'),
+      withField(SIM, ['client'], '>=0.4.0 <0.5.0'),
+      withField(SIM, ['clients'], undefined),
+      withField(SIM, ['clients'], []),
+      withField(SIM, ['clients'], '2026-11-17-22.6.0'),
+      withField(SIM, ['clients'], ['2026-11-17-22.6.0', '2026-11-17-22.6.0']),
+      withField(SIM, ['clients'], ['0.4.2']),
+      withField(SIM, ['clients'], ['>=0.4.0 <0.5.0']),
+      withField(SIM, ['clients'], ['2026-11-17-22.06.0']),
+      withField(SIM, ['clients'], ['2026-2-30-0.0.0']),
+      withField(SIM, ['clients'], ['2026-11-17-22.6.0', '']),
       withField(SIM, ['contentVersion'], ''),
       withField(SIM, ['abi', 'frame'], 0),
       withField(SIM, ['abi', 'input'], 1.5),
@@ -129,34 +145,45 @@ describe('release.json', () => {
 describe('releases.json and channels', () => {
   test('the published list: format 1, distinct names', () => {
     expect(
-      parseClientReleases({ clients: ['0.4.1', '0.4.2'], format: 1 })
+      parseClientReleases({
+        clients: ['2026-11-17-22.5.0', '2026-11-17-22.6.0'],
+        format: 1
+      })
     ).toEqual({
-      clients: ['0.4.1', '0.4.2'],
+      clients: ['2026-11-17-22.5.0', '2026-11-17-22.6.0'],
       format: 1
     });
 
     for (const bad of [
-      { clients: ['0.4.1'], format: 2 },
-      { clients: ['0.4.1', '0.4.1'], format: 1 },
+      { clients: ['2026-11-17-22.5.0'], format: 2 },
+      { clients: ['2026-11-17-22.5.0', '2026-11-17-22.5.0'], format: 1 },
       { clients: [''], format: 1 },
-      { clients: ['0.4.1'] },
-      { clients: ['0.4.1'], extra: 1, format: 1 }
+      { clients: ['0.4.2'], format: 1 },
+      { clients: ['dev'], format: 1 },
+      { clients: ['2026-11-17-22.05.0'], format: 1 },
+      { clients: ['2026-11-17-22.5.0'] },
+      { clients: ['2026-11-17-22.5.0'], extra: 1, format: 1 }
     ]) {
       expect(parseClientReleases(bad)).toBeInstanceOf(ReleaseFileError);
     }
   });
 
   test('a channel names exactly one client or one released sim', () => {
-    expect(parseChannel({ client: '0.4.2' })).toEqual({ client: '0.4.2' });
-    expect(parseChannel({ sim: '2026.11.17.1' })).toEqual({
-      sim: '2026.11.17.1'
+    expect(parseChannel({ client: '2026-11-17-22.6.0' })).toEqual({
+      client: '2026-11-17-22.6.0'
+    });
+    expect(parseChannel({ sim: '2026-11-17-22.4.9' })).toEqual({
+      sim: '2026-11-17-22.4.9'
     });
 
     for (const bad of [
       {},
       { client: '' },
+      { client: 'dev' },
+      { client: '0.4.2' },
+      { sim: '2026-11-17-22.04.9' },
       { sim: 'dev' },
-      { client: '0.4.2', sim: '2026.11.17.1' },
+      { client: '2026-11-17-22.6.0', sim: '2026-11-17-22.4.9' },
       { other: 1 }
     ]) {
       expect(parseChannel(bad)).toBeInstanceOf(ReleaseFileError);

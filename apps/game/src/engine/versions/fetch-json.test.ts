@@ -26,10 +26,13 @@ const failure = (read: Promise<unknown>) =>
 // spec: docs/specs/release/versions.md#serving
 describe('reading a release document', () => {
   test('asks past the HTTP cache, once, for the URL it was given, and returns the parsed JSON', async () => {
-    const server = answering(200, '{"clients":["0.4.1"],"format":1}');
+    const server = answering(
+      200,
+      '{"clients":["2026-11-17-22.5.0"],"format":1}'
+    );
 
     expect(await fetchJson('/client/releases.json', server.fetcher)).toEqual({
-      clients: ['0.4.1'],
+      clients: ['2026-11-17-22.5.0'],
       format: 1
     });
     expect(server.seen).toEqual([

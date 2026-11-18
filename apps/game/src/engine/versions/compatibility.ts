@@ -1,18 +1,18 @@
 // Whether a sim release and a client build fit together (versions.md, "Who requires whom", "The ABI check", "When
-// versions do not fit"), and which published client a sim's range picks. Pure: no I/O.
+// versions do not fit"), and which published client a sim's list picks. Pure: no I/O.
 
+import type { DatedVersion } from './dated-version.ts';
 import type { ClientRelease, SimRelease } from './release-files.ts';
 
 import {
   compareVersions,
-  parseRange,
+  DEV,
+  listsClient,
   parseVersion,
-  satisfies,
-  SemVerError
-} from './semver.ts';
+  VersionError
+} from './dated-version.ts';
 
-/** The development build's version for all three (versions.md, "Local now, CDN later"). */
-export const DEV = 'dev';
+export { DEV };
 
 /** A sim and a client that do not fit; the message says which rule refused them. */
 export class VersionFitError extends Error {
@@ -22,15 +22,15 @@ export class VersionFitError extends Error {
 /**
  * Whether the client build `client` may run the sim release `sim`, or the error that refuses it:
  * - `dev` fits only `dev`: a development page never runs a released sim, and a released page never runs a `dev` sim;
- * - the sim's client range must accept the client version (the human promise);
+ * - the sim must list the client version in its `clients` (the human promise: the exact clients tested with it);
  * - the client must read the sim's frame layout and write its input block (the mechanical backstop), even when the
- *   range accepts it, so a wrong range fails at load instead of drawing garbage.
+ *   list names it, so a wrong list fails at load instead of drawing garbage.
  */
 // spec: docs/specs/release/versions.md#the-abi-check
 export const simFits = (
   sim: SimRelease,
   client: ClientRelease
-): SemVerError | undefined | VersionFitError => {
+): undefined | VersionError | VersionFitError => {
   const simDev = sim.sim === DEV;
   const clientDev = client.client === DEV;
 
@@ -41,15 +41,13 @@ export const simFits = (
   }
 
   if (!clientDev) {
-    const range = parseRange(sim.client);
-    const version = parseVersion(client.client);
+    const listed = listsClient(sim.clients, client.client);
 
-    if (range instanceof SemVerError) return range;
-    if (version instanceof SemVerError) return version;
+    if (listed instanceof VersionError) return listed;
 
-    if (!satisfies(version, range)) {
+    if (!listed) {
       return new VersionFitError(
-        `sim ${sim.sim} accepts clients ${sim.client}; this client is ${client.client}`
+        `sim ${sim.sim} accepts clients ${sim.clients.join(', ')}; this client is ${client.client}`
       );
     }
   }
@@ -70,37 +68,29 @@ export const simFits = (
 };
 
 /**
- * The newest published client the range accepts (`releases.json`), or undefined when none does. A name that is not a
- * semantic version is skipped, not an error: the list may hold clients this client cannot judge.
+ * The newest published client (`releases.json`) the sim lists, or undefined when none is both. "Newest" compares the
+ * parsed numbers, never the text. A published name that is not a dated version is skipped, not an error: the list may
+ * hold clients this client cannot judge. A malformed entry in the sim's own list is an error.
  */
 // spec: docs/specs/release/versions.md#when-versions-do-not-fit
 export const newestClientFor = (
-  range: string,
+  clients: readonly string[],
   published: readonly string[]
-): SemVerError | string | undefined => {
-  const parsed = parseRange(range);
-
-  if (parsed instanceof SemVerError) return parsed;
-
+): string | undefined | VersionError => {
   let best:
-    | undefined
-    | {
-        readonly name: string;
-        readonly version: ReturnType<typeof parseVersion>;
-      };
+    undefined | { readonly name: string; readonly version: DatedVersion };
 
   for (const name of published) {
     const version = parseVersion(name);
 
-    if (version instanceof SemVerError || !satisfies(version, parsed)) {
-      continue;
-    }
+    if (version instanceof VersionError) continue;
 
-    if (
-      best === undefined ||
-      best.version instanceof SemVerError ||
-      compareVersions(version, best.version) > 0
-    ) {
+    const listed = listsClient(clients, name);
+
+    if (listed instanceof VersionError) return listed;
+    if (!listed) continue;
+
+    if (best === undefined || compareVersions(version, best.version) > 0) {
       best = { name, version };
     }
   }

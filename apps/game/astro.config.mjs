@@ -397,6 +397,30 @@ const astroCommand = () =>
   );
 
 /**
+ * The `--mode` an Astro command line names, in either form (`--mode <m>` or `--mode=<m>`), or undefined for none. A
+ * build with only one form read would load another mode's `.env` files, and so build at the root while its
+ * `client.json` declares a version (T-366 Validation 5).
+ * @param {readonly string[]} argv the command line
+ * @returns {string | undefined} the mode
+ */
+// spec: docs/specs/release/versions.md#serving
+const modeFromArguments = (argv) => {
+  for (let index = 0; index < argv.length; index += 1) {
+    const argument = argv[index] ?? '';
+
+    if (argument === '--mode') {
+      return argv[index + 1];
+    }
+
+    if (argument.startsWith('--mode=')) {
+      return argument.slice('--mode='.length);
+    }
+  }
+
+  return undefined;
+};
+
+/**
  * The build's variables from the same sources and in the same order as `import.meta.env` (Vite's `loadEnv`: `.env`,
  * `.env.local`, `.env.<mode>`, `.env.<mode>.local`, then the process environment). Astro evaluates this config before
  * its env plugin copies those files into `process.env`, so reading `process.env` alone would miss a version set in
@@ -405,8 +429,7 @@ const astroCommand = () =>
  * @returns {Record<string, string>} the `PUBLIC_` variables
  */
 const buildVariables = () => {
-  const index = process.argv.indexOf('--mode');
-  const mode = index > 0 ? process.argv[index + 1] : 'production';
+  const mode = modeFromArguments(process.argv);
 
   return loadEnv(mode ?? 'production', APP, 'PUBLIC_');
 };

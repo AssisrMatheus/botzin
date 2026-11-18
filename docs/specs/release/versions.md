@@ -1,7 +1,7 @@
 # Sim, client and assets versions
 
 > **Status:** Partly built (the `Versions` type and `VersionMismatchError`, T-362; the release tool, T-365; the client's
-> boot check, record and fit rules, T-366). Page 3 of the [engine series](../game/engine/index.md). Decision:
+> boot check, record and fit rules, T-366; the dated version form and the sim's client list, T-395). Page 3 of the [engine series](../game/engine/index.md). Decision:
 > [ADR 0032](../../adr/0032-sim-client-and-asset-versions.md). Rules: INV-RELEASE-001, INV-RELEASE-002, INV-RELEASE-003
 > ([`invariants/release.md`](../../invariants/release.md)).
 
@@ -25,20 +25,29 @@ publicly for now: everything runs locally, laid out and served exactly as it wou
 
 ## The three versions
 
-| Version    | Identifies                                                                                                                                                                                   | Form                                 | Declared in                                                |
-| ---------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------ | ---------------------------------------------------------- |
-| **sim**    | One release of everything the simulation reads: the sim `.wasm`, the content pack, and the map data `tooling/sim-derive` derives for it (heights-only terrain, collision-only shapes blob)   | Release id `YYYY.MM.DD.N`            | The sim release file, `<sim base>/<sim>/release.json`      |
-| **client** | One build of the shell: `apps/game` as built, with its JavaScript and the WebAssembly helpers that are not the sim. Any image in it is made for the port, never original (INV-ORIGINALS-005) | Semantic version `MAJOR.MINOR.PATCH` | The build itself, and `<client base>/<client>/client.json` |
-| **assets** | One complete set of the renderer's assets: shapes, textures, interiors, sounds, fonts, HUD images                                                                                            | Release id `YYYY.MM.DD.N`            | The assets index, `<assets base>/<assets>/index.json`      |
+| Version    | Identifies                                                                                                                                                                                   | Form          | Declared in                                                |
+| ---------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------- | ---------------------------------------------------------- |
+| **sim**    | One release of everything the simulation reads: the sim `.wasm`, the content pack, and the map data `tooling/sim-derive` derives for it (heights-only terrain, collision-only shapes blob)   | Dated version | The sim release file, `<sim base>/<sim>/release.json`      |
+| **client** | One build of the shell: `apps/game` as built, with its JavaScript and the WebAssembly helpers that are not the sim. Any image in it is made for the port, never original (INV-ORIGINALS-005) | Dated version | The build itself, and `<client base>/<client>/client.json` |
+| **assets** | One complete set of the renderer's assets: shapes, textures, interiors, sounds, fonts, HUD images                                                                                            | Dated version | The assets index, `<assets base>/<assets>/index.json`      |
 
-- **Sim and assets versions are opaque release ids.** They are pinned exactly, never compared as ranges, so they need
-  no semantic meaning; the date form only keeps them readable and sortable. The **identity** of a sim version is the
-  SHA-256 of each file it lists, the same hashes the match start record signs
-  ([ADR 0020](../../adr/0020-match-integrity.md), decision 3.1) and the validator keeps (INV-NET-010). The release id is
-  the name for that set of hashes.
-- **The client version is semantic**, because sim releases accept a range of clients. A patch release changes nothing a
-  sim or an assets set relies on; a minor release may add what a newer sim needs; a major release drops support for
-  older sims.
+- **One form for all three: a local date and time** (owner, 2026-11-17, T-395). A version is
+  `year-month-day-hour.min.sec` in the local time of the machine that stamped it, **without zero padding**: 2026-11-17
+  22:04:09 is `2026-11-17-22.4.9`, and 02 is written 2. Every number is a plain decimal with no leading zero (`0` alone
+  is allowed), the date and the clock time are real (no month 13, no 31 November, no 29 February in a common year, hour
+  0 to 23, minute and second 0 to 59), and nothing else is accepted: no suffix, no padding, no semantic version. A
+  development build is `dev` ([below](#when-versions-do-not-fit)), never a dated version.
+- **Versions compare by their numbers, never as text.** They are parsed into `[year, month, day, hour, minute, second]`
+  and compared field by field, so `2026-11-17-22.10.0` is later than `2026-11-17-22.9.0` (as text it sorts before). Every
+  place that orders versions (the client index, the newest client a sim lists, the newest assets version, the asset
+  bundler's reuse of older manifests) does so on the parsed numbers. The release tool and the client parse the same
+  form (`tooling/asset-pack/src/bundles.rs` `version_fields`, `apps/game/src/engine/versions/dated-version.ts`).
+- **A version is a name, never a claim about compatibility.** Sim, client and assets versions are pinned exactly or
+  listed exactly, never compared as ranges, so they carry no semantic meaning; the date only makes them readable and
+  sortable. The **identity** of a sim version is the SHA-256 of each file it lists, the same hashes the match start
+  record signs ([ADR 0020](../../adr/0020-match-integrity.md), decision 3.1) and the validator keeps (INV-NET-010). The
+  version is the name for that set of hashes. Which clients a sim accepts is a list in its `release.json`
+  ([below](#who-requires-whom)), not a property of the client's number.
 - The content pack keeps its own `contentVersion` (`packages/game-schema`, ADR 0011). It is part of a sim release and
   is listed in its `release.json`; the sim version is what a match pins.
 
@@ -69,7 +78,7 @@ it serves the reasons above; a better split replaces it through a new ADR.
 ```text
 match / room / replay ──pins exactly──▶ sim version
                       └─pins exactly──▶ client version ──pins exactly──▶ assets version
-sim version ──accepts a range of──▶ client versions   (which clients may start a match on it)
+sim version ──lists exactly──▶ the client versions   (which clients may start a match on it)
 ```
 
 1. **A match pins one sim version** (INV-RELEASE-001). Every peer, host, dedicated server and the validator runs the
@@ -78,11 +87,13 @@ sim version ──accepts a range of──▶ client versions   (which clients m
    every peer draws the same thing from the same assets. The client is chosen when the match is created, from the
    clients the sim accepts (usually the newest); it is in the room's settings and the start record, and it does not
    change while the match lasts.
-3. **A sim version accepts a range of client versions**, written in its `release.json` as a semver range
-   (`">=0.4.0 <0.5.0"`). Comparators are separated by spaces, never commas, the form npm's `semver` reads, so the
-   client and the release tool read the same range. The range says which clients may create or join a match on that
-   sim; it is how a client fix ships without a new sim: new matches pick the fixed client, running matches keep theirs.
-   The range is the human promise; the [ABI check](#the-abi-check) is the mechanical backstop.
+3. **A sim version lists the client versions it accepts**, in its `release.json` as `clients`, an array of dated
+   versions: at least one, each published client written out, none twice (owner, 2026-11-17, T-395). The list says which
+   clients may create or join a match on that sim, and a client plays a sim only when it is listed (the list is compared
+   by parsing the numbers, [above](#the-three-versions)). A published version never changes (INV-RELEASE-003), so a
+   client fix that a sim should accept means a **new sim release listing it** (the same files, a new list), never an
+   edit of the old release; running matches keep their sim and client, new matches pick a listed client (usually the
+   newest). The list is the human promise; the [ABI check](#the-abi-check) is the mechanical backstop.
 4. **A client version pins exactly one assets version** (INV-RELEASE-002), baked into the build. Shipping new assets
    means shipping a client that pins them, even when its code did not change; a client never runs against an assets
    set it was not tested with, because a different texture or shape is a visual parity change. A match's assets are
@@ -91,13 +102,16 @@ sim version ──accepts a range of──▶ client versions   (which clients m
 
 Consequences for releases:
 
-| Change                                                             | New sim | New client          | New assets |
-| ------------------------------------------------------------------ | ------- | ------------------- | ---------- |
-| A HUD or renderer bug fixed, no asset touched (new matches only)   | no      | patch               | no         |
-| Assets reconverted or a texture fixed                              | no      | patch (new pin)     | yes        |
-| A rule, value or content-pack fix that changes an outcome          | yes     | no, if in range     | no         |
-| The sim's frame layout or input block changes (ADR 0024, ADR 0029) | yes     | minor or major      | no         |
-| A new map, bot or weapon                                           | yes     | minor (presents it) | yes        |
+| Change                                                             | New sim                         | New client                                   | New assets |
+| ------------------------------------------------------------------ | ------------------------------- | -------------------------------------------- | ---------- |
+| A HUD or renderer bug fixed, no asset touched (new matches only)   | a release listing it, if wanted | yes                                          | no         |
+| Assets reconverted or a texture fixed                              | a release listing it, if wanted | yes (new pin)                                | yes        |
+| A rule, value or content-pack fix that changes an outcome          | yes                             | no, if the new list names an existing client | no         |
+| The sim's frame layout or input block changes (ADR 0024, ADR 0029) | yes                             | yes (reads the new layout)                   | no         |
+| A new map, bot or weapon                                           | yes                             | yes (presents it)                            | yes        |
+
+A "release listing it" has the same files as the sim before it and a longer `clients` list: it is a new sim version,
+because the old release's list never changes (INV-RELEASE-003).
 
 ## Integrity
 
@@ -112,7 +126,7 @@ Consequences for releases:
 The client reads the sim through the fixed binary frame (ADR 0024: magic `BZFR`, a layout version) and writes inputs
 through the fixed input block (ADR 0029). A sim release lists the frame layout and input block versions it exports;
 a client build lists the ones it reads and writes. A client refuses to run a sim whose frame layout or input block it
-does not know, even if the declared range includes it. A wrong range then fails loudly at load instead of drawing
+does not know, even if the sim's list names it. A wrong list then fails loudly at load instead of drawing
 garbage.
 
 ## Release files
@@ -121,10 +135,10 @@ All three are small JSON files, validated at the boundary like any delivered JSO
 ([asset-bundles.md](../game/engine/asset-bundles.md#validation)).
 
 ```jsonc
-// <sim base>/2026.11.17.1/release.json
+// <sim base>/2026-11-17-22.4.9/release.json
 {
-  "sim": "2026.11.17.1",
-  "client": ">=0.4.0 <0.5.0",
+  "sim": "2026-11-17-22.4.9",
+  "clients": ["2026-11-17-22.5.0", "2026-11-17-22.6.0"],
   "abi": { "frame": 1, "input": 1 },
   "contentVersion": "mvp-1",
   "files": {
@@ -135,25 +149,33 @@ All three are small JSON files, validated at the boundary like any delivered JSO
   }
 }
 
-// <client base>/0.4.2/client.json   (the same values are compiled into the build)
-{ "client": "0.4.2", "assets": "2026.11.10.1", "abi": { "frame": [1], "input": [1] } }
+// <client base>/2026-11-17-22.6.0/client.json   (the same values are compiled into the build)
+{ "client": "2026-11-17-22.6.0", "assets": "2026-11-10-8.0.0", "abi": { "frame": [1], "input": [1] } }
 
-// <assets base>/2026.11.10.1/index.json   (bundle list: asset-bundles.md)
-{ "assets": "2026.11.10.1", "bundles": { "maps/world_1": "maps/world_1/manifest.json" } }
+// <assets base>/2026-11-10-8.0.0/index.json   (bundle list: asset-bundles.md)
+{ "assets": "2026-11-10-8.0.0", "bundles": { "maps/world_1": "maps/world_1/manifest.json" } }
 ```
 
 ## Serving
 
 - **Every version is an immutable folder** (INV-RELEASE-003). In local mode a version counts as published once the
-  release tool has written it; the tool refuses to write a version folder that already exists with different bytes. Once published, nothing under `<base>/<version>/`
+  release tool has written it; the tool refuses to write a version folder that already exists, whatever its bytes. Once published, nothing under `<base>/<version>/`
   changes, so it can be cached forever (`Cache-Control: public, max-age=31536000, immutable`). A fix is a new version,
   never an overwrite.
+- **A stamp is strictly newer than the newest published.** A publisher (the release tool for sim and client versions,
+  `asset-pack bundle` for assets) refuses a version that is not strictly newer, by its numbers, than the newest dated
+  version already published in that root, with an error that says so (`version … is not newer than the newest
+published version …`; for an equal stamp, `version already exists … strictly newer`). This covers two publishes in
+  the same second (the clock gives one stamp twice) and the repeated hour when daylight saving time ends (local time
+  reads 1:15 after 1:45), so the newest version in a root is always the last one published and the client index, the
+  newest-client choice and the bundler's reuse of older manifests agree. A publisher that must release in such a case
+  waits for a later stamp or names a later version with `--version`.
 - **Channels are the only mutable files**: `<client base>/channels/<name>.json` names the client version a channel
-  serves (`{ "client": "0.4.2" }`), and `<sim base>/channels/<name>.json` names the sim version new matches use. They
+  serves (`{ "client": "2026-11-17-22.6.0" }`), and `<sim base>/channels/<name>.json` names the sim version new matches use. They
   are fetched with `no-cache`.
-- **Every client version has its own URL** (`<client base>/0.4.2/`). The site's root serves the client the `stable`
+- **Every client version has its own URL** (`<client base>/2026-11-17-22.6.0/`). The site's root serves the client the `stable`
   channel names. `<client base>/releases.json` lists every published client with its version, so a page can find a
-  client that fits a sim range.
+  client a sim lists.
 - The sim and assets bases may be other origins or folders; the client gets all three from its build configuration and
   never hard-codes a CDN path. **Every client version is served from one origin**, because the active-match record
   lives in that origin's storage and every client version must read it.
@@ -166,7 +188,7 @@ original owners' grant (INV-ORIGINALS-005). The system still **behaves exactly a
 - **Local release mode.** Release tooling writes real version folders, with their `release.json`, `client.json`,
   `index.json`, manifests, `releases.json` and channel files, into a git-ignored local CDN directory (`work/cdn/sim/`,
   `work/cdn/client/`, `work/cdn/assets/`), served by a local static server with the same cache headers. The client is
-  configured with those three bases. Every rule on this page (pins, ranges, ABI check, reloads, immutability) runs
+  configured with those three bases. Every rule on this page (pins, client lists, ABI check, reloads, immutability) runs
   unchanged. Going public later is a change of the three bases and a publish step, nothing else. The local server is
   the release tool's own `serve` command (Rust, so it runs on Windows, Linux and macOS, INV-PLATFORM-005; T-365).
 - **Development mode.** The dev server serves the working tree with the version `dev` for all three: the client is the
@@ -195,8 +217,25 @@ type Versions = {
 - **The shell bus carries the active scene's `Versions`** so the HUD can show them and a bug report includes them.
 - **Every log line's context and every error report include them** (`architecture/logging.md`).
 - **The network carries them.** A peer's `hello`, the room's settings and the match start record carry all three. The
-  start record already signs the sim files' hashes (ADR 0020); it also records the sim release id and the match's
+  start record already signs the sim files' hashes (ADR 0020); it also records the sim version and the match's
   client and assets versions, which every peer must equal.
+  - **`hello`** (the transport's readiness message, `packages/transport/src/frame.ts`) carries `[assets, client, sim |
+null]` as opaque strings the transport never parses; a malformed triple drops the frame. A transport reports them
+    to its user as `peerVersions(peer)`, set before the peer is announced.
+  - **Room settings** are the host's versions: the room is created on them, and a joiner reads them from the host's
+    `hello` (until the ADR 0020 start record exists). `judgePeer` (`scenes/match/net/match-versions.ts`) compares by
+    equality only: every version equal is ok; a joiner whose client differs reloads; anything else is refused.
+  - **The gate** (`scenes/match/net/version-gate.ts`) wraps the transport: a peer is announced to the match only when it
+    is ok, so the simulation never starts for a peer that differs (before tick 0). A joiner reloads through
+    `decideBoot` (the published list, the URL with its query and `#` fragment); a peer that still differs after the
+    reload, a host facing another client, an unpublished or unlistable match client and a `hello` with no versions are
+    each refused, reported through `onConnectionFailed` and logged at error level with both sides' versions.
+  - **Replay header:** `header.versions: { sim, client, assets }`, opaque strings written by the recorder
+    (`packages/sim/src/net/replay.rs`, `ReplayVersions`). Replay format version 2 added them; the recorder refuses a
+    header with a blank version when recording starts, and the validator (`packages/validator/src/replay.rs`) refuses
+    a version-1 replay by name and a replay with a blank version as malformed, never reading either with defaults.
+    The state hash and every sim value are unchanged. The validator holds sims by build hash (INV-NET-010), so it does
+    not yet compare `versions.sim` with a release id it holds. The ADR 0020 start record does not exist yet.
 - **Replays carry them** in their header, so a replay opens with its own sim and its own client.
 - **The active match is remembered on the device.** When a match starts, the client stores an active-match record in
   local storage and clears it when the match ends or is left. The record holds the room id and the match's
@@ -225,14 +264,14 @@ The same reload happens when a room, invite or replay names a client other than 
 
 ## When versions do not fit
 
-| Situation                                                        | What happens                                                                                                                                                           |
-| ---------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| The pinned assets index is missing or names another version      | Boot fails with an error status; the page cannot draw                                                                                                                  |
-| A room, invite or replay names a client other than this page's   | The page reloads into that client's URL, keeping the query and the `#` fragment (the room secret, INV-NET-003)                                                         |
-| A new match is created on a sim whose range excludes this client | The page finds the newest client in `releases.json` the range accepts and reloads into it, as above                                                                    |
-| The required client is not published, or none accepts that sim   | The scene fails with an error the HUD shows; nothing loads                                                                                                             |
-| A joining peer runs another sim or client version                | The joiner reloads into the match's client (which runs the match's sim); a peer that still differs is refused before tick 0, as a different start-record hash is today |
-| The ABI check fails                                              | The match scene fails; the release is wrong and the error says which layout version was missing                                                                        |
+| Situation                                                              | What happens                                                                                                                                                           |
+| ---------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| The pinned assets index is missing or names another version            | Boot fails with an error status; the page cannot draw                                                                                                                  |
+| A room, invite or replay names a client other than this page's         | The page reloads into that client's URL, keeping the query and the `#` fragment (the room secret, INV-NET-003)                                                         |
+| A new match is created on a sim whose `clients` list omits this client | The page finds the newest client in `releases.json` that the list names and reloads into it, as above                                                                  |
+| The required client is not published, or none accepts that sim         | The scene fails with an error the HUD shows; nothing loads                                                                                                             |
+| A joining peer runs another sim or client version                      | The joiner reloads into the match's client (which runs the match's sim); a peer that still differs is refused before tick 0, as a different start-record hash is today |
+| The ABI check fails                                                    | The match scene fails; the release is wrong and the error says which layout version was missing                                                                        |
 
 A development build uses the version `dev` for all three. `dev` fits only `dev`: a development page never joins a
 released room, and a released page never loads a `dev` sim.
@@ -247,14 +286,24 @@ released room, and a released page never loads a `dev` sim.
 ## Covers
 
 - `apps/game/src/engine/versions/versions.ts` the `Versions` type and `VersionMismatchError`
-- `apps/game/src/engine/versions/` the client side: semantic versions and ranges (`semver.ts`), the release files
+- `apps/game/src/engine/versions/` the client side: the dated version form, its parsing and comparison and the sim's client list (`dated-version.ts`), the release files
   (`release-files.ts`), the fit of a sim and a client (`compatibility.ts`), the ABI this build reads and writes
   (`abi.ts`), the versions compiled into the build (`build-versions.ts`), the active-match record (`active-match.ts`),
   the boot decision (`boot.ts`) and sim-file integrity (`integrity.ts`)
 - `apps/game/src/engine/engine.ts` the boot check before the first scene
 - `apps/game/src/pages/client.json.ts` the build's `client.json`
+- `apps/game/astro.config.mjs` the build's base and variables, reading `--mode <m>` and `--mode=<m>`
 - `apps/game/e2e/versions.ts` the reload into a match's client against a served local CDN
+- `packages/transport/src/frame.ts`, `packages/transport/src/transport.ts` (`PeerVersions`),
+  `packages/transport/src/trystero.ts` and `packages/relay-transport/src/relay.ts` the versions in `hello`
+- `apps/game/src/scenes/match/net/match-versions.ts`, `version-gate.ts` and `select-transport.ts` the peer judgement, the
+  gate before tick 0 and the versions the page declares
+- `packages/sim/src/net/replay.rs` and `session.rs` (`ReplayVersions`, the format version, the blank-version refusal),
+  `packages/validator/src/replay.rs` (decoding them) and `tooling/sim-derive/src/{record,tamper}.rs` (the fixtures and
+  their tamper cases) the replay header's versions
+- `apps/game/e2e/net-versions.ts` two peers on a real relay with a test double on one peer's client version
 - `tooling/release/src/` — local release publication, validation and serving.
+- `tooling/asset-pack/src/bundles.rs` — the dated version form (`version_fields`), the assets publisher's stamp and ordering.
 - `packages/game-schema/schema/sim-release-v1.schema.json` — sim release schema.
 - `packages/game-schema/schema/client-release-v1.schema.json` — client release schema.
 - `packages/game-schema/schema/releases-v1.schema.json` — client release index schema.

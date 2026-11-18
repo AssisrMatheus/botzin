@@ -18,7 +18,6 @@ test = false
 [dependencies]
 serde_json = "1.0.154"
 sha2 = "0.10.9"
-semver = "1.0"
 jsonschema = { version = "0.60.2", default-features = false }
 sim_derive = { package = "botzin-sim-derive", path = "../sim-derive" }
 botzin-validator = { path = "../../packages/validator" }

@@ -4,11 +4,11 @@ import { BootCheckError, checkRelease } from './release-check.ts';
 
 const BUILD = {
   abi: { frame: [2], input: [1] },
-  assets: '2026.11.17.1',
-  client: '0.4.2'
+  assets: '2026-11-17-22.4.9',
+  client: '2026-11-17-22.6.0'
 };
 const INDEX = {
-  assets: '2026.11.17.1',
+  assets: '2026-11-17-22.4.9',
   bundles: { 'maps/world_1': 'maps/world_1/manifest.json' }
 };
 
@@ -16,7 +16,7 @@ const INDEX = {
 const check = (documents: Record<string, unknown>, build = BUILD) =>
   checkRelease(build, {
     assetsBase: '/assets/',
-    clientJsonUrl: '/client/0.4.2/client.json',
+    clientJsonUrl: '/client/2026-11-17-22.6.0/client.json',
     /** Answers from `documents` by URL; a URL it lacks rejects as a 404 would. */
     fetchJson: (url) =>
       url in documents
@@ -26,8 +26,8 @@ const check = (documents: Record<string, unknown>, build = BUILD) =>
 
 /** The documents of a well-formed release. */
 const release = (overrides: Record<string, unknown> = {}) => ({
-  '/assets/2026.11.17.1/index.json': INDEX,
-  '/client/0.4.2/client.json': BUILD,
+  '/assets/2026-11-17-22.4.9/index.json': INDEX,
+  '/client/2026-11-17-22.6.0/client.json': BUILD,
   ...overrides
 });
 
@@ -39,13 +39,15 @@ describe('a released build at boot', () => {
 
   test('fails when the served client.json declares another client, assets pin or ABI', async () => {
     for (const declared of [
-      { ...BUILD, client: '0.4.1' },
-      { ...BUILD, assets: '2026.11.17.2' },
+      { ...BUILD, client: '2026-11-17-22.5.0' },
+      { ...BUILD, assets: '2026-11-17-22.4.10' },
       { ...BUILD, abi: { frame: [1], input: [1] } },
       { ...BUILD, abi: { frame: [2], input: [2] } }
     ]) {
       expect(
-        await check(release({ '/client/0.4.2/client.json': declared }))
+        await check(
+          release({ '/client/2026-11-17-22.6.0/client.json': declared })
+        )
       ).toBeInstanceOf(BootCheckError);
     }
   });
@@ -55,7 +57,10 @@ describe('a released build at boot', () => {
     /** The release with `frame` as the served frame list. */
     const served = (frame: number[]) =>
       release({
-        '/client/0.4.2/client.json': { ...wide, abi: { frame, input: [1] } }
+        '/client/2026-11-17-22.6.0/client.json': {
+          ...wide,
+          abi: { frame, input: [1] }
+        }
       });
 
     expect(await check(served([2, 3]), wide)).toBeUndefined();
@@ -67,34 +72,36 @@ describe('a released build at boot', () => {
 
   test('fails when client.json is not a valid declaration, or cannot be read', async () => {
     const invalid = await check(
-      release({ '/client/0.4.2/client.json': { client: '0.4.2' } })
+      release({
+        '/client/2026-11-17-22.6.0/client.json': { client: '2026-11-17-22.6.0' }
+      })
     );
 
     expect(invalid).toBeInstanceOf(BootCheckError);
     expect(invalid?.message).toStartWith('client.json: ');
     expect(
-      await check({ '/assets/2026.11.17.1/index.json': INDEX })
+      await check({ '/assets/2026-11-17-22.4.9/index.json': INDEX })
     ).toBeInstanceOf(BootCheckError);
   });
 
   test('fails when the pinned assets index is missing, invalid, or names another version', async () => {
-    expect(await check({ '/client/0.4.2/client.json': BUILD })).toBeInstanceOf(
-      BootCheckError
-    );
+    expect(
+      await check({ '/client/2026-11-17-22.6.0/client.json': BUILD })
+    ).toBeInstanceOf(BootCheckError);
     const invalid = await check(
       release({
-        '/assets/2026.11.17.1/index.json': { assets: '2026.11.17.1' }
+        '/assets/2026-11-17-22.4.9/index.json': { assets: '2026-11-17-22.4.9' }
       })
     );
 
     expect(invalid).toBeInstanceOf(BootCheckError);
-    expect(invalid?.message).toStartWith('assets 2026.11.17.1 index: ');
+    expect(invalid?.message).toStartWith('assets 2026-11-17-22.4.9 index: ');
     expect(
       await check(
         release({
-          '/assets/2026.11.17.1/index.json': {
+          '/assets/2026-11-17-22.4.9/index.json': {
             ...INDEX,
-            assets: '2026.11.17.2'
+            assets: '2026-11-17-22.4.10'
           }
         })
       )

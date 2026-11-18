@@ -2,6 +2,8 @@
 // untrusted: it is checked against the shape of its schema (`packages/game-schema/schema/assets-index-v1.schema.json`
 // and `asset-bundle-v1.schema.json`, T-363) before any code reads a field, and a document that fails fails the load.
 
+import { isVersion } from '../versions/dated-version.ts';
+
 /** One assets version's index: logical bundle name to its manifest URL (relative to the index, or absolute). */
 // spec: docs/specs/game/engine/asset-bundles.md#cdn-layout
 export type AssetsIndex = {
@@ -38,8 +40,6 @@ export class ManifestError extends Error {
 
 const BUNDLE_NAME = /^[a-z0-9_]+(?:\/[a-z0-9_]+)+$/u;
 const SHA256 = /^[0-9a-f]{64}$/u;
-// A released version (`2026.11.17.1`) or the development build's `dev` (versions.md, "When versions do not fit").
-const ASSETS_VERSION = /^(?:[0-9]{4}\.[0-9]{2}\.[0-9]{2}\.[1-9][0-9]*|dev)$/u;
 const FILE_KINDS: ReadonlySet<string> = new Set([
   'audio',
   'gltf',
@@ -119,7 +119,7 @@ export const parseAssetsIndex = (
       'index'
     );
     check(
-      typeof value.assets === 'string' && ASSETS_VERSION.test(value.assets),
+      typeof value.assets === 'string' && isVersion(value.assets),
       'index.assets'
     );
     check(

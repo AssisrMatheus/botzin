@@ -3,6 +3,8 @@
 // untrusted: it is checked against the shape of its schema (`packages/game-schema/schema/*-v1.schema.json`, T-365)
 // before any code reads a field, and a document that fails is an error value, never a partial read. Pure: no I/O.
 
+import { isVersion, parseVersion, VersionError } from './dated-version.ts';
+
 /** A channel file (`<base>/channels/<name>.json`): the client or the sim it serves. */
 // spec: docs/specs/release/versions.md#serving
 export type Channel = { readonly client: string } | { readonly sim: string };
@@ -25,11 +27,11 @@ export type ClientReleases = {
   readonly format: 1;
 };
 
-/** A sim release (`<sim base>/<sim>/release.json`): its files' hashes, the clients it accepts and its ABI. */
+/** A sim release (`<sim base>/<sim>/release.json`): its files' hashes, the exact clients it accepts and its ABI. */
 // spec: docs/specs/release/versions.md#release-files
 export type SimRelease = {
   readonly abi: { readonly frame: number; readonly input: number };
-  readonly client: string;
+  readonly clients: readonly string[];
   readonly contentVersion: string;
   readonly files: Readonly<
     Record<string, { readonly bytes: number; readonly sha256: string }>
@@ -42,10 +44,13 @@ export class ReleaseFileError extends Error {
   override name = 'ReleaseFileError';
 }
 
-/** A released assets or sim id (`2026.11.17.1`), or the development build's `dev`. */
-export const RELEASE_ID =
-  /^(?:dev|[0-9]{4}\.[0-9]{2}\.[0-9]{2}\.[1-9][0-9]*)$/u;
-const RELEASED_ID = /^[0-9]{4}\.[0-9]{2}\.[0-9]{2}\.[1-9][0-9]*$/u;
+/** Whether `value` is a released dated version (`2026-11-17-22.4.9`), never `dev`. */
+const isReleased = (value: unknown): value is string =>
+  typeof value === 'string' && !(parseVersion(value) instanceof VersionError);
+
+/** Whether `value` is `dev` or a released dated version. */
+const isVersionText = (value: unknown): value is string =>
+  typeof value === 'string' && isVersion(value);
 const SHA256 = /^[0-9a-f]{64}$/u;
 
 /** Narrows to a plain object. */
@@ -107,11 +112,8 @@ export const parseClientRelease = (value: unknown) =>
       ['abi', 'assets', 'client'],
       'client.json'
     );
-    check(isText(value.client), 'client.json.client');
-    check(
-      typeof value.assets === 'string' && RELEASE_ID.test(value.assets),
-      'client.json.assets'
-    );
+    check(isVersionText(value.client), 'client.json.client');
+    check(isVersionText(value.assets), 'client.json.assets');
 
     const { abi } = value;
 
@@ -140,15 +142,21 @@ export const parseSimRelease = (value: unknown) =>
     check(isRecord(value), 'release.json');
     checkKeys(
       value,
-      ['abi', 'client', 'contentVersion', 'files', 'sim'],
-      ['abi', 'client', 'contentVersion', 'files', 'sim'],
+      ['abi', 'clients', 'contentVersion', 'files', 'sim'],
+      ['abi', 'clients', 'contentVersion', 'files', 'sim'],
       'release.json'
     );
+    check(isVersionText(value.sim), 'release.json.sim');
+
+    const { clients } = value;
+
     check(
-      typeof value.sim === 'string' && RELEASE_ID.test(value.sim),
-      'release.json.sim'
+      Array.isArray(clients) &&
+        clients.length > 0 &&
+        clients.every(isVersionText) &&
+        new Set(clients).size === clients.length,
+      'release.json.clients'
     );
-    check(isText(value.client), 'release.json.client');
     check(isText(value.contentVersion), 'release.json.contentVersion');
 
     const { abi, files } = value;
@@ -194,7 +202,7 @@ export const parseClientReleases = (value: unknown) =>
 
     check(
       Array.isArray(clients) &&
-        clients.every(isText) &&
+        clients.every(isReleased) &&
         new Set(clients).size === clients.length,
       'releases.json.clients'
     );
@@ -213,12 +221,9 @@ export const parseChannel = (value: unknown) =>
     );
 
     if ('client' in value) {
-      check(isText(value.client), 'channel.client');
+      check(isReleased(value.client), 'channel.client');
     } else {
-      check(
-        typeof value.sim === 'string' && RELEASED_ID.test(value.sim),
-        'channel.sim'
-      );
+      check(isReleased(value.sim), 'channel.sim');
     }
 
     return value as Channel;
