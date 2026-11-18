@@ -118,6 +118,11 @@ reading rule (`sim/bot-count.ts`, `difficulty.ts`, `items.ts`, `map-param.ts`). 
 the working tree's (`dev`); the scene manager adds the page's own client and assets versions. A number the URL does
 not hold as a number stays `NaN` for `resolve` to refuse.
 
+`versions.sim` is `dev` or a released dated version (`isVersion`); `null` and any other text make `resolve` return a
+`MatchInputError`. The body loads `loadSimFiles(map, data.params.versions.sim)`: a released sim is fetched, ABI-checked
+and hashed before anything runs; an `IntegrityError` fails the scene before tick 0. The body passes
+`data.params.versions` to the net session (the active-match record) and to the transport's `hello`.
+
 ## Resolve
 
 `resolve` (`scenes/match/resolve.ts`) turns untrusted input into the data the match is created from, or returns the

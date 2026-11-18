@@ -8,7 +8,7 @@ import {
   devManifest,
   loadTerrainData,
   terrainTextureUrl
-} from './dev-assets.ts';
+} from '../engine/assets/dev-assets.ts';
 
 /** `TerrainBlock.position` and grid spacing of world_1 (`world_1.mis`); the match reads them from the content. */
 const BLOCK = { origin: [-1024, -1024], squareSize: 8 } as const;

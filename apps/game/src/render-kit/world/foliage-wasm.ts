@@ -14,7 +14,7 @@ import type {
   TerrainGround
 } from './foliage-placement.ts';
 
-import { fetchDevBytes } from '../../renderer/dev-assets.ts';
+import { fetchDevBytes } from '../../engine/assets/dev-assets.ts';
 
 /** Input or output at the WebAssembly boundary was invalid. */
 export class FoliageWasmError extends Error {

@@ -32,7 +32,8 @@ import { bootVersions, clientUrl } from './versions/boot.ts';
 import {
   ASSETS_BASE,
   BUILD_RELEASE,
-  CLIENT_BASE
+  CLIENT_BASE,
+  DEV_ASSETS_BASE
 } from './versions/build-versions.ts';
 import { fetchJson } from './versions/fetch-json.ts';
 import { type BootCheckError, checkRelease } from './versions/release-check.ts';
@@ -63,6 +64,8 @@ export const runBootCheck = async (page: {
   const release = await checkRelease(BUILD_RELEASE, {
     assetsBase: ASSETS_BASE,
     clientJsonUrl: new URL('client.json', page.baseUri).href,
+    // The dev server's own assets index is checked at boot like a released one (T-392; versions.md, "Local now, CDN later").
+    devAssetsBase: DEV_ASSETS_BASE,
     fetchJson: readJson
   });
 

@@ -17,11 +17,11 @@ import type { TextureSelections } from '../../engine/ktx-textures.ts';
 import type { FogModel } from '../stack/world-fog.ts';
 import type { MapEnvironment } from './map-environment.ts';
 
+import { fetchDevText } from '../../engine/assets/dev-assets.ts';
 import {
   applyPackColorSpace,
   selectedTexture
 } from '../../engine/ktx-textures.ts';
-import { fetchDevText } from '../../renderer/dev-assets.ts';
 import { skyCloudParams } from '../stack/sky-cloud-params.ts';
 import { cloudLayerCount } from '../stack/sky-cloud-rules.ts';
 import { createSky, realFogColor } from '../stack/sky.ts';

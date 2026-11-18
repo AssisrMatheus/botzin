@@ -55,6 +55,7 @@ import type {
   Visible as VisibleExplosion
 } from './explosion-director.ts';
 
+import { fetchDevBytes } from '../../engine/assets/dev-assets.ts';
 import { createCameraShake } from '../../render-kit/effects/camera-shake.ts';
 import { createDebris } from '../../render-kit/effects/debris.ts';
 import { createEffectClips } from '../../render-kit/effects/effect-clips.ts';
@@ -82,7 +83,6 @@ import {
   type WaterPlacement
 } from '../../render-kit/effects/water-volume.ts';
 import { WORLD_1_WATER } from '../../render-kit/world/world-environment.ts';
-import { fetchDevBytes } from '../../renderer/dev-assets.ts';
 import {
   DEBRIS,
   DEBRIS_SHAPE_DIRS,

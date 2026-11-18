@@ -91,3 +91,27 @@ export const ASSETS_BASE = baseValue(
   import.meta.env.PUBLIC_BOTZIN_ASSETS_BASE,
   '/assets'
 );
+
+/** The sim base: `PUBLIC_BOTZIN_SIM_BASE`, else `/sim`, the local CDN's layout (`tooling/release serve`). */
+// spec: docs/specs/release/versions.md#serving
+export const SIM_BASE = baseValue(
+  import.meta.env.PUBLIC_BOTZIN_SIM_BASE,
+  '/sim'
+);
+
+/** Where the dev server serves its assets index: `<base>/dev/index.json` (versions.md, "Local now, CDN later"). */
+const DEV_ASSETS_ROUTE = '/__dev/assets';
+
+/**
+ * The assets base a development server checks at boot, or `undefined` outside it: the dev server serves the working
+ * tree's assets index under `/__dev/assets/dev/` (`astro.config.mjs`), so a page there checks it like a released index.
+ * A build made without versions is `dev` too but has no dev server behind it, so only Vite's `DEV` decides.
+ */
+// spec: docs/specs/release/versions.md#local-now-cdn-later
+export const devAssetsBase = (
+  env: Pick<BuildEnv, 'DEV'>
+): string | undefined => (env.DEV ? DEV_ASSETS_ROUTE : undefined);
+
+/** This page's dev assets base (`devAssetsBase` of the build's environment). */
+// spec: docs/specs/release/versions.md#local-now-cdn-later
+export const DEV_ASSETS_BASE = devAssetsBase(import.meta.env);

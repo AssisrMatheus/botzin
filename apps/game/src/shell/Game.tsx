@@ -151,9 +151,9 @@ export const Game = () => {
           return;
         }
 
-        // The match loads the original terrain and the converted bot from the dev routes, so its page exists only in
-        // dev until a build has published assets to load (T-392); the branch vanishes from production builds.
-        if (import.meta.env.DEV && url.match !== null) {
+        // The match is in every build (T-392, Q17). A production host serves no dev assets, so there the match stops at
+        // its boot with the reason; the scripted inputs, the dev camera and the lever registry stay out of production.
+        if (url.match !== null) {
           const debugSession = DEBUG_BUILD && url.debug;
           // spec: docs/specs/game/engine/engine-and-scene.md#the-engine
           // One engine per page: it owns the renderer, the loop and the scene manager; the match is a scene it loads.

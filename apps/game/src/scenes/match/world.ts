@@ -12,9 +12,9 @@ import { resolve } from '@botzin/graphics-presets/preset';
 import { createLogger } from '@botzin/log/logger';
 import { PerspectiveCamera, Scene } from 'three/webgpu';
 
+import type { DevManifest } from '../../engine/assets/dev-assets.ts';
 import type { GpuContentCache } from '../../engine/assets/gpu-cache.ts';
 import type { createToneGrade } from '../../render-kit/stack/features/tone-grade.ts';
-import type { DevManifest } from '../../renderer/dev-assets.ts';
 import type { MatchData } from './resolve.ts';
 import type { SimFiles } from './sim/sim-files.ts';
 import type { SceneView } from './world/match-scene-objects.ts';

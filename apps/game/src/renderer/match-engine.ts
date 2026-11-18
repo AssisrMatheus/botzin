@@ -31,9 +31,8 @@ import {
   renderObjectCounts,
   trackUniformGroups
 } from '../debug/uniform-groups.ts';
+import { devManifest } from '../engine/assets/dev-assets.ts';
 import { FRAME_DELTA_S, FRAME_ELAPSED_S } from '../engine/loop.ts';
-import { BUILD_RELEASE } from '../engine/versions/build-versions.ts';
-import { DEV } from '../engine/versions/compatibility.ts';
 import { createDecals } from '../render-kit/effects/decals.ts';
 import {
   createFootprints,
@@ -86,9 +85,14 @@ import {
 } from '../scenes/match/world/world-emitters.ts';
 import { chat } from '../shell/hud/chat-store.ts';
 import { cameraParams } from './camera-params.ts';
-import { devManifest } from './dev-assets.ts';
-import { DEV_CAMERA_MARKER, sceneToTorque } from './dev-camera.ts';
-import { DEV_POSE_MARKER, torqueMatrix } from './dev-pose.ts';
+import {
+  DEV_CAMERA_MARKER as CAMERA_MARKER,
+  sceneToTorque as toTorque
+} from './dev-camera.ts';
+import {
+  DEV_POSE_MARKER as POSE_MARKER,
+  torqueMatrix as toTorqueMatrix
+} from './dev-pose.ts';
 import { bindRenderer } from './renderer-binding.ts';
 
 const log = createLogger().scope('match');
@@ -123,6 +127,17 @@ const fieldItemLimit = (content: unknown) => {
 
   return typeof limit === 'number' ? limit : null;
 };
+
+// The dev camera's and dev pose's markers and conversions, behind the debug gate: the seam members that use them sit in
+// every build (the match is in production, T-392), so the production bundle keeps none of the two modules' strings.
+const DEV_CAMERA_MARKER = DEBUG_BUILD ? CAMERA_MARKER : '';
+const DEV_POSE_MARKER = DEBUG_BUILD ? POSE_MARKER : '';
+const sceneToTorque = DEBUG_BUILD
+  ? toTorque
+  : (): never => {
+      throw new Error('the dev camera seam is a debug build feature');
+    };
+const torqueMatrix = DEBUG_BUILD ? toTorqueMatrix : sceneToTorque;
 
 /** How many events the test seam keeps. */
 const EVENT_TRAIL = 500;
@@ -162,7 +177,9 @@ export const createMatchEngine = async (
   const { room, setup, transport: transportPlan } = data;
   const { map } = data.params;
   const { seed } = data.params.setup;
-  const { aim, idle, lagMs, script, shots } = data.params.debug;
+  const { aim, idle, lagMs, shots } = data.params.debug;
+  // The scripted fire exists in debug builds only: a production build holds no scripted input (T-392, Q17).
+  const script = DEBUG_BUILD && data.params.debug.script;
   const debugParams = data.params.debug;
   const manualClock = data.params.debug.clock === 'manual';
 
@@ -216,7 +233,7 @@ export const createMatchEngine = async (
   }
 
   // The content, the simulation module, the terrain and the shapes, each fetched once (`sim-files.ts`).
-  const files = await loadSimFiles(map);
+  const files = await loadSimFiles(map, data.params.versions.sim);
 
   if (files instanceof Error) return fail(files);
 
@@ -580,12 +597,8 @@ export const createMatchEngine = async (
     },
     roomId: room.kind === 'local' ? null : room.roomId,
     storage: localStorage,
-    // The match runs only in a development build, whose sim is `dev`.
-    versions: {
-      assets: BUILD_RELEASE.assets,
-      client: BUILD_RELEASE.client,
-      sim: DEV
-    }
+    // The match's own assets, client and sim versions (T-392), each in its own field.
+    versions: data.params.versions
   });
   // Chat over the net link, kill lines, the lag icon and the crosshair feeds (T-180).
   hud.wire({
@@ -1059,7 +1072,8 @@ export const createMatchEngine = async (
         transport: transportPlan.connect({
           io: gateIoOf(page),
           roomId: room.roomId,
-          secret: room.secret
+          secret: room.secret,
+          versions: data.params.versions
         })
       })
     );

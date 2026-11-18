@@ -9,7 +9,10 @@ import { CanvasTexture, NearestFilter } from 'three/webgpu';
 
 import type { GuiFontMetrics } from '../../../shell/hud/gui-font-metrics.ts';
 
-import { fetchDevBytes, fetchDevText } from '../../../renderer/dev-assets.ts';
+import {
+  fetchDevBytes,
+  fetchDevText
+} from '../../../engine/assets/dev-assets.ts';
 import { parseGuiFontMetrics } from '../../../shell/hud/gui-font-metrics.ts';
 
 /** The loaded font, shared by all glyph batches and owned by the match engine. */

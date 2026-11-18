@@ -11,11 +11,40 @@ import app from '../astro.config.mjs';
 
 const cacheDir = process.env.BOTZIN_E2E_VITE_CACHE;
 
+/**
+ * T-392 oracle: when `BOTZIN_E2E_BREAK_DEV_INDEX` is set, the dev server answers its assets index with a document that
+ * is not an index, so the dev page must stop at boot as a released one does. First in the plugin list, so it answers
+ * before the app's own dev routes.
+ * @returns {import('vite').Plugin[]} the plugin, or none
+ */
+const brokenDevIndex = () =>
+  process.env.BOTZIN_E2E_BREAK_DEV_INDEX === undefined
+    ? []
+    : [
+        {
+          /**
+           * Answers the dev assets index with a document that is not an index.
+           * @param {import('vite').ViteDevServer} server the dev server
+           */
+          configureServer(server) {
+            server.middlewares.use(
+              '/__dev/assets/dev/index.json',
+              (_request, response) => {
+                response.setHeader('content-type', 'application/json');
+                response.end('{"assets":"dev"}');
+              }
+            );
+          },
+          name: 'botzin-e2e-broken-dev-index'
+        }
+      ];
+
 export default {
   ...app,
   devToolbar: { enabled: false },
   vite: {
     ...app.vite,
+    plugins: [...brokenDevIndex(), ...(app.vite?.plugins ?? [])],
     ...(cacheDir === undefined || cacheDir === '' ? {} : { cacheDir }),
     // T-332: `watch: null` is dropped, not applied: Astro's own `server.watch` (`{ ignored: undefined }`, `astro/dist/core/create-vite.js`
     // "server") is merged with the user's `vite.server` by Vite's `mergeConfig`, whose `mergeConfigRecursively` does

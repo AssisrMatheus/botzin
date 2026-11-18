@@ -341,7 +341,8 @@ describe('createFireScript with the trajectory aid', () => {
   });
 });
 
-describe('production exclusion (INV-ORIGINALS-002)', () => {
+// spec: docs/specs/game/shell.md#the-page-url
+describe('what a production build may not contain (T-392, Q17)', () => {
   /** Every source file under `src`, tests excluded. */
   const sources = (directory: string): string[] =>
     readdirSync(directory, { withFileTypes: true }).flatMap((entry) => {
@@ -354,7 +355,7 @@ describe('production exclusion (INV-ORIGINALS-002)', () => {
           : [];
     });
 
-  test('only the match engine and the script itself import the scripted modules, and the shell loads the engine only in dev', () => {
+  test('only the match engine and the script itself import the scripted modules, and the engine builds the script only in a debug build', () => {
     const root = join(import.meta.dir, '../../..');
     const importers = sources(root)
       .filter((path) =>
@@ -369,7 +370,13 @@ describe('production exclusion (INV-ORIGINALS-002)', () => {
     ]);
     const game = readFileSync(join(root, 'shell/Game.tsx'), 'utf8');
 
-    expect(game).toContain('import.meta.env.DEV && url.match !== null');
     expect(game).not.toMatch(/^import (?!type).*match-engine/mu);
+    // The scripted fire is built only when `DEBUG_BUILD` holds, which a production build folds to false.
+    const engine = readFileSync(join(root, 'renderer/match-engine.ts'), 'utf8');
+
+    expect(engine).toContain(
+      'const script = DEBUG_BUILD && data.params.debug.script;'
+    );
+    expect(engine).not.toMatch(/\bscript\b[^;\n]*= data\.params\.debug;/u);
   });
 });

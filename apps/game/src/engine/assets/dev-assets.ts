@@ -1,6 +1,7 @@
-// Dev only: the files the dev server serves from `work/` and `packages/` under `/__dev/` (see `astro.config.mjs`).
-// Production builds never import this module (INV-ORIGINALS-002): `engine.ts` and `Game.tsx` reach it only behind
-// `import.meta.env.DEV`, so the original and converted files, and the paths that name them, stay out of the build.
+// The files the dev server serves from `work/` and `packages/` under `/__dev/` (see `astro.config.mjs`). A production
+// build holds this module (the match scene is in every build, T-392) but a production host serves no `/__dev/` route:
+// `devManifest` then reports every group missing and the match stops at its boot with the reason, never a crash. Original
+// and converted files are never in a build (INV-ORIGINALS-005); only the paths that name them are.
 import type { TerrainData } from '@botzin/terrain/terrain-wasm';
 
 import { loadTerrainWasm } from '@botzin/terrain/terrain-wasm';
@@ -34,10 +35,32 @@ export class DevAssetError extends Error {
   }
 }
 
-/** Reads the manifest; a checkout without `work/assets` reports both groups missing. */
+/** What `devManifest` reports when the server has no manifest: every group missing. */
+const NO_MANIFEST: DevManifest = {
+  environment: false,
+  lightmaps: [],
+  match: false,
+  terrain: false,
+  weapons: false
+};
+
+/**
+ * Reads the manifest; a checkout without `work/assets`, and a host with no `/__dev/` routes at all (a production
+ * build), report every group missing.
+ */
+// spec: docs/specs/game/shell.md#simulation-loop
 export const devManifest = async (): Promise<DevManifest> => {
-  const response = await fetch('/__dev/manifest.json');
-  const manifest: unknown = await response.json();
+  let manifest: unknown;
+
+  try {
+    const response = await fetch('/__dev/manifest.json');
+
+    if (!response.ok) return NO_MANIFEST;
+
+    manifest = await response.json();
+  } catch {
+    return NO_MANIFEST;
+  }
 
   return {
     environment:

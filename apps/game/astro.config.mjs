@@ -296,6 +296,31 @@ const devAssets = () => ({
               `${interior[1]}.${interior[2]}`
             ));
 
+      // T-392: the dev server's assets index (`<assets base>/dev/index.json`, versions.md "Local now, CDN later"): the
+      // asset groups found on disk, each at a route of that group; no group on disk leaves it empty, which the boot
+      // check refuses like a released index without bundles.
+      if (pathname === '/assets/dev/index.json') {
+        const groups = {
+          'dev/environment': ['/environment/sky_day.json', ENVIRONMENT],
+          'dev/match': ['/sim.wasm', [SIM_WASM, CONTENT, BOT_MODEL]],
+          'dev/terrain': ['/terrain.wasm', [TERRAIN_WASM, MISSION]]
+        };
+        const bundles = {};
+
+        for (const [name, [route, needs]] of Object.entries(groups)) {
+          const paths = Array.isArray(needs) ? needs : Object.values(needs);
+
+          if (paths.every((path) => existsSync(path))) {
+            bundles[name] = `/__dev${route}`;
+          }
+        }
+
+        response.setHeader('content-type', 'application/json');
+        response.end(JSON.stringify({ assets: 'dev', bundles }));
+
+        return;
+      }
+
       if (pathname === '/manifest.json') {
         response.setHeader('content-type', 'application/json');
         response.end(
@@ -461,5 +486,17 @@ const releaseBase = () => {
 export default defineConfig({
   base: releaseBase(),
   integrations: [react()],
-  vite: { plugins: [devAssets(), basisAssets()] }
+  vite: {
+    plugins: [devAssets(), basisAssets()],
+    // T-392: a released sim is served by `tooling/release serve` (no CORS headers), so the dev server answers `/sim/...`
+    // from it on the page's own origin: `?sim=<version>` then loads it as a CDN would serve it.
+    server: {
+      proxy: {
+        '^/sim/': {
+          changeOrigin: true,
+          target: process.env.BOTZIN_SIM_CDN || 'http://127.0.0.1:8765'
+        }
+      }
+    }
+  }
 });

@@ -147,3 +147,20 @@ The planner's proposals, adopted so the children can start; the owner may overri
 - **Q14:** `match/match-driver.ts` becomes `scenes/match/sim/tick-driver.ts`.
 - **Q15:** the rollback pump stays a `setInterval` (net I/O, not presentation).
 - **Q16:** only T-392 needs T-366; only T-383 and T-390 need T-369 closed.
+
+### Batch boundary B3 (orchestrator, 2026-11-18, session 7)
+
+- Clean scope-only worktree at `66f6d6c` (Phase C complete), real GPU (nvidia/ampere), one key
+  `66f6d6c-bf95c8bd9381ab61`; records in `work/orch-1118b/b3-*.out` and `work/runs/66f6d6c-bf95c8bd9381ab61/`.
+- **Classic 10/10. MVP 7/7. Levers PASS. `--mode restart` PASS. `--mode restart --reload` PASS** (GPU memory recorded:
+  textures 74 | 82 | 90 | 98, geometries 101 | 104 | 107 | 110, as B2's 74 | 83 | 92 | 101 and 101 | ... | 110; T-390
+  `48c6a49` makes them flat and gated).
+- **test:e2e: 232 checks pass, 2 fail**, both `[dev] allocation` (real clock 122 unaccepted sites, B2 127; manual clock
+  1, B2 2).
+- Allocation, port sites (`work/orch-1118b/body-sites.py`): the body's real-clock sites were B2 `frameCamera` 82.6,
+  `weaponModelFor` 46.8, `draw` 24.1, `stepEntity` 23.2, `frame` 10.3, `sceneView` 10.3, `onTick` 0.9 (198.2 B/frame);
+  at B3 the same code sits in `driver.ts place` 145.0, `match-engine.ts frame` 25.9, `driver.ts stepEntity` 20.7,
+  `createEntity` 0.9 (192.5). P1 (`weaponModelFor`), P4 (`draw`) and P7 (`engine/loop.ts`) sites are gone; P3's and
+  P6's coded causes are removed but `frame` (25.9) and `advanceBlock` + `stepOnce` (23.4, B2 25.1) remain. Manual
+  clock: B2 `weaponModelFor` 35.5 + `frame` 26.1 (61.6); B3 `camera-rig.ts sample` 114.4. Audio 84.4 to 25.1 (T-387).
+  All port sites 888.2 to 912.6, the growth in `shell/` React HUD code (193.2 to 339.9). Put to the owner.

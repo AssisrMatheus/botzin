@@ -38,9 +38,8 @@ export type TransportRoom = {
 };
 
 /**
- * The versions this page declares in its `hello`: its build's client and assets, and the sim the match runs, which is
- * `dev` until the match is a scene with a sim release (the same value `match-engine.ts` writes in the active-match
- * record).
+ * The versions this page declares in its `hello`: its build's client and assets, and the sim `dev`; the match passes its own
+ * versions (`room.versions`), the ones its active-match record carries too.
  */
 // spec: docs/specs/release/versions.md#carrying-the-versions
 export const localVersions = (): Versions => ({

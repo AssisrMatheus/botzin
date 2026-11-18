@@ -116,7 +116,11 @@ because the old release's list never changes (INV-RELEASE-003).
 ## Integrity
 
 - **The client checks every sim file it fetches** against the SHA-256 in `release.json`, on the action path, before
-  running it. A mismatch fails the match scene; nothing runs from unverified bytes.
+  running it: `loadSimFiles` hashes `botzin_sim.wasm`, `content.json` and the map's `terrain.ter` and `shapes.blob`
+  (`verifySimFile`) before the content is parsed, the terrain read or the sim instantiated. A hash mismatch, a size
+  mismatch, a file the release does not list and a listed file the server does not serve are each an `IntegrityError`
+  naming the file (its message starts with `IntegrityError:` because the shell shows only messages). The match scene
+  fails before tick 0 with no session; nothing runs from unverified bytes.
 - **Asset files are checked by size** against their manifest `bytes` as they arrive; a mismatch fails that bundle's
   load (a blocking bundle fails the scene, a deferred one is a diagnostic). Their `sha256` is checked by the release
   tooling, not by every client load.
@@ -128,6 +132,12 @@ through the fixed input block (ADR 0029). A sim release lists the frame layout a
 a client build lists the ones it reads and writes. A client refuses to run a sim whose frame layout or input block it
 does not know, even if the sim's list names it. A wrong list then fails loudly at load instead of drawing
 garbage.
+
+The check runs where the sim is loaded: `scenes/match/sim/sim-files.ts` reads `<sim base>/<sim>/release.json`, parses it
+(`parseSimRelease`), and fits it to this build with `simFits` before fetching any other file. A development build
+(`client` is `dev`) may run a released sim (`?sim=<version>` from the local CDN, owner answer Q2 of T-370): it checks
+both layouts but **skips the sim's `clients` list**, which names released clients only. A released client still needs
+to be listed, and never runs a `dev` sim.
 
 ## Release files
 
@@ -191,7 +201,7 @@ original owners' grant (INV-ORIGINALS-005). The system still **behaves exactly a
 - **Development mode.** The dev server serves the working tree with the version `dev` for all three: the client is the
   dev server's own page, the sim base is `/__dev/sim/dev/` and the assets base `/__dev/assets/dev/`
   ([below](#when-versions-do-not-fit)), so iterating needs no release step. The loaders, manifests and checks are the
-  same code in both modes.
+  same code in both modes. The dev server also serves the working tree's assets index at `/__dev/assets/dev/index.json`: the asset groups found on disk (`dev/environment`, `dev/match`, `dev/terrain`), each at a route of that group, and `assets: "dev"`. The boot check (`checkRelease`, given `devAssetsBase` by the engine only when Vite's `DEV` holds) parses it like a released index, so a missing, malformed, empty or other-version index stops the dev page at boot with an error status. The dev server proxies `/sim/` to the local CDN (`BOTZIN_SIM_CDN`, default `http://127.0.0.1:8765`) so a released sim loads on the page's own origin (`tooling/release serve` sends no CORS headers); `PUBLIC_BOTZIN_SIM_BASE` (default `/sim`) is the sim base.
 
 ## Carrying the versions
 
@@ -239,7 +249,7 @@ null]` as opaque strings the transport never parses; a malformed triple drops th
   `Versions`, **never the room secret**, which travels only in the URL fragment (INV-NET-003). Its format is frozen
   and versioned (`{ "format": 1, "room": "…", "versions": { … } }`), like `releases.json` and the channel files,
   because every client version reads it. An account service may keep the same record later (serverless or managed,
-  INV-PLATFORM-004); it never holds the secret either.
+  INV-PLATFORM-004); it never holds the secret either. The match's record and its `hello` carry the match's own `Versions` (`data.params.versions`: the engine's assets and client, the sim the page named), each in its own field; `writeActiveMatch` and the body's call are pinned by tests that fail when two fields are swapped.
 
 ## Opening the game during a match
 
@@ -310,3 +320,5 @@ released room, and a released page never loads a `dev` sim.
 - `packages/game-schema/schema/client-release-v1.schema.json` — client release schema.
 - `packages/game-schema/schema/releases-v1.schema.json` — client release index schema.
 - `packages/game-schema/schema/channel-v1.schema.json` — channel schema.
+- `apps/game/src/scenes/match/sim/sim-files.ts` the released sim's fetch, ABI check and file hashing (T-392)
+- `apps/game/src/engine/versions/release-check.ts` also checks the dev server's assets index (T-392)

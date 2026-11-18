@@ -13,7 +13,7 @@ import {
 
 import type { SceneLighting } from '../stack/scene-lighting.ts';
 
-import { fetchDevBytes } from '../../renderer/dev-assets.ts';
+import { fetchDevBytes } from '../../engine/assets/dev-assets.ts';
 import { convertNodeMaterials } from '../shapes/node-materials.ts';
 import {
   detailScaleInto,

@@ -39,7 +39,16 @@
 //  10. when the opponent leaves, the page that stays clears the record
 //  11. a local match writes no record
 //
-//   bun run e2e/versions.ts [--only cdn|match] [--browser PATH] [--keep] [--timeout <seconds>]
+//
+// On the dev server again, with a released sim served by `tooling/release serve` (this run's own copy of the sim folder
+// published into work/t392/, reached through the dev server's `/sim/` proxy; T-392, owner answer Q2 of T-370):
+//
+//  13. `?match&sim=<version>` plays the released sim to tick N (every file hashed against its release.json first)
+//  14. the same version with one byte of content.json changed in the copy stops at boot with an error naming
+//      IntegrityError and the file, before tick 0 (the seam has no match)
+//  15. a dev server whose assets index is broken stops the dev page at boot like a released one
+//
+//   bun run e2e/versions.ts [--only cdn|match|sim] [--browser PATH] [--keep] [--timeout <seconds>]
 import { startRelay } from '@botzin/relay-transport/test-server';
 import {
   createRoomCredentials,
@@ -791,6 +800,235 @@ const matchRecordChecks = async (launchArgs: string[]): Promise<Check[]> => {
   return checks;
 };
 
+/** The released sim this run copies: the newest sim folder of the shared local CDN, by its parsed numbers. */
+function latestSim(): string {
+  const base = resolve(ROOT, 'work/cdn/sim');
+  let best: undefined | { name: string; version: DatedVersion };
+
+  for (const name of existsSync(base) ? readdirSync(base) : []) {
+    const version = parseVersion(name);
+
+    if (
+      !(version instanceof VersionError) &&
+      (best === undefined || compareVersions(version, best.version) > 0)
+    ) {
+      best = { name, version };
+    }
+  }
+
+  return best?.name ?? 'none';
+}
+
+/** This run's own sim CDN root, its server's address, and the copy whose content.json has one byte changed. */
+const SIM_ROOT = resolve(ROOT, 'work/t392/cdn');
+const SIM_ADDRESS = '127.0.0.1:8772';
+const BAD_SIM = '2026-11-18-23.59.59';
+/** Ticks the released sim must reach (the match runs on a manual clock, the harness advances it). */
+const SIM_TICKS = 60;
+
+/**
+ * Cases 13 to 15. A copy of the newest released sim folder is published into `work/t392/cdn/sim/` beside a corrupted
+ * copy (one byte of content.json changed; its release.json names the copy but keeps the original hashes), served by the
+ * release tool; the dev server proxies `/sim/` to it. The real CDN folders are never written.
+ */
+// spec: docs/specs/release/versions.md#integrity
+async function simChecks(launchArgs: string[]): Promise<Check[]> {
+  const checks: Check[] = [];
+  /** Records one check. */
+  const add = (name: string, ok: boolean, detail: string) => {
+    checks.push({ detail, name, ok });
+  };
+  const good = latestSim();
+  const from = resolve(ROOT, 'work/cdn/sim', good);
+
+  rmSync(SIM_ROOT, { force: true, recursive: true });
+  mkdirSync(resolve(SIM_ROOT, 'sim'), { recursive: true });
+  cpSync(from, resolve(SIM_ROOT, 'sim', good), { recursive: true });
+  cpSync(from, resolve(SIM_ROOT, 'sim', BAD_SIM), { recursive: true });
+
+  const badContent = resolve(SIM_ROOT, 'sim', BAD_SIM, 'content.json');
+  const bytes = readFileSync(badContent);
+
+  bytes[bytes.length - 2] = (bytes[bytes.length - 2] ?? 0) ^ 1;
+  writeFileSync(badContent, bytes);
+
+  const badRelease = resolve(SIM_ROOT, 'sim', BAD_SIM, 'release.json');
+
+  writeFileSync(
+    badRelease,
+    readFileSync(badRelease, 'utf8').replace(good, BAD_SIM)
+  );
+
+  const cdn = serve(SIM_ROOT, SIM_ADDRESS);
+
+  await up(SIM_ADDRESS, `/sim/${good}/release.json`);
+
+  /** Starts a dev server on a fresh port whose `/sim/` proxy reaches the copy; `broken` breaks its assets index. */
+  const startDev = (broken: boolean) => {
+    const port = freePort();
+    const cache = devCache(port);
+    const server = trackProcess(
+      Bun.spawn(
+        [
+          'bun',
+          'run',
+          'dev',
+          '--host',
+          '127.0.0.1',
+          '--ignore-lock',
+          '--port',
+          String(port),
+          '--config',
+          'e2e/astro.e2e.config.mjs'
+        ],
+        {
+          cwd: APP,
+          env: {
+            ...process.env,
+            ASTRO_TELEMETRY_DISABLED: '1',
+            ...cache.env,
+            BOTZIN_SIM_CDN: `http://${SIM_ADDRESS}`,
+            ...(broken ? { BOTZIN_E2E_BREAK_DEV_INDEX: '1' } : {})
+          },
+          stderr: 'pipe',
+          stdout: 'pipe'
+        }
+      )
+    );
+
+    return { cache, port, server };
+  };
+  const opened: ReturnType<typeof createBrowser>[] = [];
+  const servers: ReturnType<typeof startDev>[] = [];
+
+  /** Opens `address` in a browser of its own and polls `expression` until it is truthy or the time is up. */
+  const visit = async (address: string, expression: string) => {
+    const browser = createBrowser({ launchArgs });
+
+    opened.push(browser);
+    await browser.run(['set', 'viewport', '960', '540']);
+    await browser.run(['open', address]);
+
+    const deadline = Date.now() + MATCH_WAIT_MS;
+
+    while (Date.now() < deadline) {
+      if (
+        (await browser.evaluate<unknown>(expression).catch(() => undefined)) ===
+        true
+      ) {
+        return { browser, reached: true };
+      }
+
+      await Bun.sleep(POLL_MS);
+    }
+
+    return { browser, reached: false };
+  };
+  /** The page's HUD status, overlay text and match tick, for a verdict's detail. */
+  const state = (browser: ReturnType<typeof createBrowser>) =>
+    browser.evaluate<unknown>(
+      `({ overlay: document.querySelector('[data-testid=hud-overlay]')?.textContent ?? '', status: document.querySelector('[data-testid=hud-status]')?.textContent ?? '', tick: window.botzin?.match?.snapshot?.().tick ?? null })`
+    );
+
+  try {
+    const dev = startDev(false);
+
+    servers.push(dev);
+
+    const url = `http://127.0.0.1:${String(dev.port)}/`;
+    const deadline = Date.now() + MATCH_WAIT_MS;
+
+    while (Date.now() < deadline) {
+      if ((await fetch(url).catch(() => undefined))?.ok === true) break;
+
+      await Bun.sleep(POLL_MS);
+    }
+
+    // 13. The released sim plays to tick N.
+    const played = await visit(
+      `${url}?match&debug&clock=manual&sim=${good}`,
+      "document.querySelector('[data-testid=hud-status]')?.textContent === 'ready' && window.botzin?.match !== undefined"
+    );
+
+    await played.browser
+      .evaluate(
+        `(() => { for (let i = 0; i < ${String(SIM_TICKS * 40)} && window.botzin.match.snapshot().tick < ${String(SIM_TICKS)}; i += 1) window.botzin.match.advance(50); })()`
+      )
+      .catch(() => undefined);
+
+    const ticked = await state(played.browser);
+
+    add(
+      `versions: the match plays the released sim ${good} from the release server to tick ${String(SIM_TICKS)}`,
+      played.reached &&
+        ((ticked as undefined | { tick: null | number })?.tick ?? 0) >=
+          SIM_TICKS,
+      JSON.stringify(ticked)
+    );
+
+    // 14. One byte of content.json changed: IntegrityError before tick 0.
+    const refused = await visit(
+      `${url}?match&debug&clock=manual&sim=${BAD_SIM}`,
+      "document.querySelector('[data-testid=hud-status]')?.textContent === 'error'"
+    );
+    const stopped = await state(refused.browser);
+    const stoppedState = stopped as { overlay: string; tick: null | number };
+
+    add(
+      'versions: a released sim with one byte of content.json changed stops with IntegrityError naming the file, before tick 0',
+      refused.reached &&
+        stoppedState.overlay.includes('IntegrityError') &&
+        stoppedState.overlay.includes('content.json') &&
+        stoppedState.tick === null,
+      JSON.stringify(stopped)
+    );
+
+    // 15. A broken dev assets index stops the dev page at boot.
+    const broken = startDev(true);
+
+    servers.push(broken);
+
+    const brokenUrl = `http://127.0.0.1:${String(broken.port)}/`;
+    const wait = Date.now() + MATCH_WAIT_MS;
+
+    while (Date.now() < wait) {
+      if ((await fetch(brokenUrl).catch(() => undefined))?.ok === true) break;
+
+      await Bun.sleep(POLL_MS);
+    }
+
+    const bootStop = await visit(
+      `${brokenUrl}?match&debug`,
+      "document.querySelector('[data-testid=hud-status]')?.textContent === 'error'"
+    );
+    const bootState = await state(bootStop.browser);
+
+    add(
+      'versions: a dev page with a broken /__dev/assets/dev/index.json stops at boot and starts no match',
+      bootStop.reached &&
+        (
+          bootState as { overlay: string; tick: null | number }
+        ).overlay.includes('dev assets index') &&
+        (bootState as { tick: null | number }).tick === null,
+      JSON.stringify(bootState)
+    );
+  } finally {
+    for (const browser of opened) {
+      await browser.run(['close']).catch(() => undefined);
+    }
+
+    for (const running of servers) {
+      running.server.kill();
+      running.cache.remove();
+    }
+
+    cdn.kill();
+    rmSync(SIM_ROOT, { force: true, recursive: true });
+  }
+
+  return checks;
+}
+
 if (import.meta.main) {
   await enterHarness('versions', 900);
 
@@ -800,8 +1038,11 @@ if (import.meta.main) {
   /** `--only cdn` runs cases 1 to 8, `--only match` cases 9 to 11; both by default. */
   const only = arg('only');
   const checks = [
-    ...(only === 'match' ? [] : await cdnChecks(launchArgs)),
-    ...(only === 'cdn' ? [] : await matchRecordChecks(launchArgs))
+    ...(only === 'match' || only === 'sim' ? [] : await cdnChecks(launchArgs)),
+    ...(only === 'cdn' || only === 'sim'
+      ? []
+      : await matchRecordChecks(launchArgs)),
+    ...(only === 'cdn' || only === 'match' ? [] : await simChecks(launchArgs))
   ];
 
   for (const check of checks) {

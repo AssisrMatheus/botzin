@@ -395,8 +395,8 @@ describe('resolveMatch: versions', () => {
     ).not.toBeInstanceOf(Error);
   });
 
-  test('a sim other than the working tree build is refused until released sims load', async () => {
-    for (const sim of ['2026-11-17-22.4.9', null]) {
+  test('a sim that is neither dev nor a dated version, or null, is refused; a released one resolves', async () => {
+    for (const sim of ['2026-11-17-22.04.9', 'latest', null]) {
       const refused = await resolveMatch(
         contextOf(),
         withPart({ versions: { ...VERSIONS, sim } })
@@ -405,6 +405,13 @@ describe('resolveMatch: versions', () => {
       expect(refused).toBeInstanceOf(MatchInputError);
       expect((refused as Error).message).toContain('versions.sim');
     }
+
+    expect(
+      await resolveMatch(
+        contextOf(),
+        withPart({ versions: { ...VERSIONS, sim: '2026-11-17-22.4.9' } })
+      )
+    ).not.toBeInstanceOf(Error);
   });
 
   test('a version mismatch is reported before the scenario is fetched', async () => {

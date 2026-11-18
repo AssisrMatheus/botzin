@@ -1,7 +1,8 @@
 // What a released build checks before anything runs (versions.md, "When versions do not fit"): the `client.json`
 // served beside the page declares this build (the same client, assets pin and ABI), and the pinned assets index exists
-// and names the pinned version; otherwise "the page cannot draw". A development build (`dev`) has neither file to check:
-// the dev server serves the working tree. The reads are passed in, so the rules are tested without a network.
+// and names the pinned version; otherwise "the page cannot draw". A development build (`dev`) has no `client.json`: its
+// dev server serves the working tree, and the one document to check is the dev assets index it serves
+// (`/__dev/assets/dev/index.json`). The reads are passed in, so the rules are tested without a network.
 
 import type { ClientRelease } from './release-files.ts';
 
@@ -15,6 +16,11 @@ export type ReleaseCheckIo = {
   readonly assetsBase: string;
   /** The URL of the `client.json` beside the page. */
   readonly clientJsonUrl: string;
+  /**
+   * The base of the dev server's own assets index (`<base>/dev/index.json`), given only by a development server: the
+   * working tree's index is checked like a released one. Undefined where no dev server serves it.
+   */
+  readonly devAssetsBase?: string | undefined;
   /** Reads a JSON document; rejects when it cannot. */
   readonly fetchJson: (url: string) => Promise<unknown>;
 };
@@ -28,6 +34,36 @@ export class BootCheckError extends Error {
 const sameList = (a: readonly number[], b: readonly number[]) =>
   a.length === b.length && a.every((value, index) => value === b[index]);
 
+/**
+ * Checks the dev server's assets index (`<base>/dev/index.json`) like a released one: it must be served, well formed
+ * and name `dev`; otherwise the dev page stops at boot as a released one does.
+ */
+// spec: docs/specs/release/versions.md#local-now-cdn-later
+const checkDevIndex = async (
+  base: string,
+  fetchJson: ReleaseCheckIo['fetchJson']
+): Promise<BootCheckError | undefined> => {
+  try {
+    const index = parseAssetsIndex(
+      await fetchJson(`${base.replace(/\/+$/u, '')}/${DEV}/index.json`)
+    );
+
+    if (index instanceof Error) {
+      return new BootCheckError(`dev assets index: ${index.message}`);
+    }
+
+    return index.assets === DEV
+      ? undefined
+      : new BootCheckError(
+          `dev assets index names ${index.assets}; the dev server serves ${DEV}`
+        );
+  } catch (error) {
+    return new BootCheckError(
+      error instanceof Error ? error.message : String(error)
+    );
+  }
+};
+
 /** Checks a released build's served declaration and its pinned assets index; undefined when both hold. */
 // spec: docs/specs/release/versions.md#when-versions-do-not-fit
 export const checkRelease = async (
@@ -35,7 +71,9 @@ export const checkRelease = async (
   io: ReleaseCheckIo
 ): Promise<BootCheckError | undefined> => {
   if (build.client === DEV) {
-    return undefined;
+    return io.devAssetsBase === undefined
+      ? undefined
+      : checkDevIndex(io.devAssetsBase, io.fetchJson);
   }
 
   try {

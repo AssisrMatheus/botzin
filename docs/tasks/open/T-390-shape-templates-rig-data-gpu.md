@@ -3,7 +3,7 @@
 - **Goal:** G1
 - **Agent:** main loop (the orchestrator session itself; [Main loop first](../../architecture/agent-loop.md#main-loop-first)); validator: re-architect
 - **Oracle:** `gpu-cache.test.ts` additions (two acquires build once; release at zero keeps the entry; flush frees); a debug-seam counter of template builds: match → match reload builds the bot template once; after the reload and a cache flush, `renderer.info.memory` and the uniform groups equal the first load's (engine-and-scene.md "Disposal", strict from here); `--mode restart`.
-- **Attempts:** 1/3 (attempt 1 running 2026-11-18: Sonnet re-analyst in `work/wt/t390/`; rules `work/t390/oracle/rules.md`)
+- **Attempts:** 1/3 (rules `work/t390/oracle/rules.md`)
 - **Depends on:** T-382, T-383, T-369 closed.
 - **Parent:** T-370
 

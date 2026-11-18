@@ -143,10 +143,10 @@ The pieces were cut out of the match (T-368); the match itself becomes a scene i
 The helpers in the five rows above the last came out of `renderer/` in T-377. Until the match's world and assets are cut
 out, the kit still reaches into `renderer/` in these places, and nowhere else:
 
-| Kit file                                                                | Imports from `renderer/`              | Until                                  |
-| ----------------------------------------------------------------------- | ------------------------------------- | -------------------------------------- |
-| `world/environment.ts`, `world/static-view.ts`, `world/foliage-wasm.ts` | `dev-assets.ts` (the `/__dev/` fetch) | the dev assets index places it (T-392) |
-| tests only                                                              | `bot-animator.ts`                     | T-383                                  |
+| Kit file                                                                | Imports from `renderer/`                                                             | Until                                                                                                                                                            |
+| ----------------------------------------------------------------------- | ------------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `world/environment.ts`, `world/static-view.ts`, `world/foliage-wasm.ts` | `engine/assets/dev-assets.ts` (the `/__dev/` fetch, moved from `renderer/` in T-392) | done: the kit imports nothing from `renderer/` (`render-kit/world/kit-imports.test.ts`); the dev assets index is `/__dev/assets/dev/index.json`, checked at boot |
+| tests only                                                              | `bot-animator.ts`                                                                    | T-383                                                                                                                                                            |
 
 (The water modules and `foliage-wasm.ts` no longer come from `renderer/`; `mission-area-wall.test.ts`'s scene-object
 case moved to `scenes/match/world/mission-wall-eye.test.ts`, and `map-environment.test.ts`'s flare pairing to

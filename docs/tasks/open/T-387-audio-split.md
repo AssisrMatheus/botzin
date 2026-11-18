@@ -3,7 +3,7 @@
 - **Goal:** G1
 - **Agent:** main loop (the orchestrator session itself; [Main loop first](../../architecture/agent-loop.md#main-loop-first)); validator: re-architect
 - **Oracle:** `match-audio.test.ts` cases moved and PASS; `audio-context.test.ts` (no context before a gesture; one context for two scenes; not closed by scene disposal); `--only dev:audio`, `--mode mission-audio`; allocation oracle (the `handleTick` 10 B/frame site no worse; A1 `AudioParam` writes unchanged).
-- **Attempts:** 1/3 (attempt 1 running 2026-11-18: Sonnet re-analyst in `work/wt/t387/`; rules `work/t387/oracle/rules.md`)
+- **Attempts:** 1/3 (rules `work/t387/oracle/rules.md`)
 - **Depends on:** T-379 (engine context), T-386 (`water-volume.ts` placement).
 - **Parent:** T-370
 

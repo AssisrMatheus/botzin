@@ -32,6 +32,10 @@ import type {
 } from '../../../render-kit/world/map-environment.ts';
 import type { MissionWall } from '../../../render-kit/world/mission-area-wall.ts';
 
+import {
+  fetchDevBytes,
+  fetchDevText
+} from '../../../engine/assets/dev-assets.ts';
 import { loadPackTexture } from '../../../engine/ktx-textures.ts';
 import { createClipSampler } from '../../../render-kit/animation/clip-sampler.ts';
 import {
@@ -57,7 +61,6 @@ import {
   WORLD_1_SKY,
   WORLD_1_SUN
 } from '../../../render-kit/world/world-environment.ts';
-import { fetchDevBytes, fetchDevText } from '../../../renderer/dev-assets.ts';
 import {
   movieJsonRoute,
   movieScriptEvents,

@@ -5,7 +5,8 @@ import {
   baseMismatch,
   baseValue,
   buildRelease,
-  buildValue
+  buildValue,
+  devAssetsBase
 } from './build-versions.ts';
 
 // spec: docs/specs/release/versions.md#when-versions-do-not-fit
@@ -96,5 +97,13 @@ describe('a base from the build configuration', () => {
     expect(baseValue(undefined, '/client')).toBe('/client');
     expect(baseValue('', '/assets')).toBe('/assets');
     expect(baseValue(5, '/assets')).toBe('/assets');
+  });
+});
+
+// spec: docs/specs/release/versions.md#local-now-cdn-later
+describe('the dev assets base', () => {
+  test("is the dev server's route in Vite's dev mode and nothing outside it", () => {
+    expect(devAssetsBase({ DEV: true })).toBe('/__dev/assets');
+    expect(devAssetsBase({ DEV: false })).toBeUndefined();
   });
 });

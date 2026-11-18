@@ -128,8 +128,9 @@ test('the seam lives only behind DEV and ?debug: one importer, which is itself d
   expect(engine).toMatch(
     /if \(debugPerformance\) \{\s*const requested = debugParams\.camera;/u
   );
-  // The match's body is reached only through its scene module, which the shell loads only in dev (T-379).
-  expect(game).toMatch(/import\.meta\.env\.DEV && url\.match !== null/u);
+  // The match is in every build (T-392, Q17): the dev camera stays out of production through `debugPerformance` above,
+  // and the shell reaches the match's body only through its scene module.
+  expect(game).not.toMatch(/import\.meta\.env\.DEV && url\.match !== null/u);
   expect(game).toMatch(/engine\.loadScene\(\s*'match',/u);
   expect(game).not.toContain("match-engine.ts')");
   expect(await read('../scenes/match/scene.ts')).toContain(

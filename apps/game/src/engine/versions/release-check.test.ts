@@ -2,6 +2,13 @@ import { describe, expect, test } from 'bun:test';
 
 import { BootCheckError, checkRelease } from './release-check.ts';
 
+const DEV_BUILD = {
+  ...{ abi: { frame: [2], input: [1] } },
+  assets: 'dev',
+  client: 'dev'
+};
+const DEV_INDEX_URL = '/__dev/assets/dev/index.json';
+
 const BUILD = {
   abi: { frame: [2], input: [1] },
   assets: '2026-11-17-22.4.9',
@@ -112,5 +119,54 @@ describe('a released build at boot', () => {
     expect(
       await check({}, { abi: BUILD.abi, assets: 'dev', client: 'dev' })
     ).toBeUndefined();
+  });
+});
+
+// spec: docs/specs/release/versions.md#local-now-cdn-later
+describe('a development server at boot', () => {
+  /** A dev check whose reads answer from `documents` by URL; the dev assets base is given unless `base` is undefined. */
+  const dev = (documents: Record<string, unknown>, base?: string) =>
+    checkRelease(DEV_BUILD, {
+      assetsBase: '/assets/',
+      clientJsonUrl: '/client.json',
+      devAssetsBase: base,
+      /** Answers from `documents`; a URL it lacks rejects as a 404 would. */
+      fetchJson: (url) =>
+        url in documents
+          ? Promise.resolve(documents[url])
+          : Promise.reject(new Error(`${url}: HTTP 404`))
+    });
+  const INDEX_DEV = {
+    assets: 'dev',
+    bundles: { 'dev/match': '/__dev/sim.wasm' }
+  };
+
+  test('passes when the dev server serves a well-formed index naming dev', async () => {
+    expect(
+      await dev({ [DEV_INDEX_URL]: INDEX_DEV }, '/__dev/assets')
+    ).toBeUndefined();
+    // A trailing slash on the base joins the same URL.
+    expect(
+      await dev({ [DEV_INDEX_URL]: INDEX_DEV }, '/__dev/assets/')
+    ).toBeUndefined();
+  });
+
+  test('stops when the index is not served, malformed, empty, or names another version', async () => {
+    for (const documents of [
+      {},
+      { [DEV_INDEX_URL]: { assets: 'dev' } },
+      { [DEV_INDEX_URL]: { assets: 'dev', bundles: {} } },
+      { [DEV_INDEX_URL]: { ...INDEX_DEV, assets: '2026-11-17-22.4.9' } },
+      { [DEV_INDEX_URL]: 'not an index' }
+    ]) {
+      const refused = await dev(documents, '/__dev/assets');
+
+      expect(refused).toBeInstanceOf(BootCheckError);
+      expect(refused?.message).toContain('dev');
+    }
+  });
+
+  test('without a dev server (no dev assets base) a dev build has nothing to check', async () => {
+    expect(await dev({}, undefined)).toBeUndefined();
   });
 });

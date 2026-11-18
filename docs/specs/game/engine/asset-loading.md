@@ -195,4 +195,5 @@ load)` is the same for a builder that loads (callers of one id in flight share o
 ## Covers
 
 - `apps/game/src/engine/assets/` the asset runtime (fetch queue, decode pool, bundle cache), the scene asset scope and
-  its state, readiness, manifest validation, the GPU content cache
+  its state, readiness, manifest validation, the GPU content cache, and the dev server's `/__dev/` fetch helpers
+  (`dev-assets.ts`, moved from `renderer/` by T-392, so the render kit imports nothing from `renderer/`)

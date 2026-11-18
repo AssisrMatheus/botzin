@@ -13,7 +13,7 @@ import type {
 import type { RoomChoice } from './net/room.ts';
 import type { MatchSetup } from './sim/match-setup.ts';
 
-import { DEV } from '../../engine/versions/compatibility.ts';
+import { isVersion } from '../../engine/versions/dated-version.ts';
 import {
   VersionMismatchError,
   type Versions
@@ -349,11 +349,11 @@ export const resolveMatch = async (
     return new VersionMismatchError(params.versions, context.versions);
   }
 
-  // The match runs the working tree's sim until a released one is fetched and checked (T-392).
-  if (params.versions.sim !== DEV) {
+  // The sim is the working tree's (`dev`) or a released dated version, whose files are checked when they load (T-392).
+  if (params.versions.sim === null || !isVersion(params.versions.sim)) {
     return new MatchInputError(
       'versions.sim',
-      `must be "${DEV}": a released sim cannot be loaded yet`
+      `must be "dev" or a dated version (year-month-day-hour.min.sec)`
     );
   }
 

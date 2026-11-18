@@ -21,8 +21,9 @@ export class VersionFitError extends Error {
 
 /**
  * Whether the client build `client` may run the sim release `sim`, or the error that refuses it:
- * - `dev` fits only `dev`: a development page never runs a released sim, and a released page never runs a `dev` sim;
- * - the sim must list the client version in its `clients` (the human promise: the exact clients tested with it);
+ * - a released page never runs a `dev` sim; a development page may run a released sim (`?sim=<version>` from the local
+ *   CDN, owner answer Q2 of T-370), the ABI checked below and the client list skipped, in a development build only;
+ * - a released client must be in the sim's `clients` (the human promise: the exact clients tested with it);
  * - the client must read the sim's frame layout and write its input block (the mechanical backstop), even when the
  *   list names it, so a wrong list fails at load instead of drawing garbage.
  */
@@ -34,9 +35,9 @@ export const simFits = (
   const simDev = sim.sim === DEV;
   const clientDev = client.client === DEV;
 
-  if (simDev !== clientDev) {
+  if (simDev && !clientDev) {
     return new VersionFitError(
-      `dev fits only dev: client ${client.client} cannot run sim ${sim.sim}`
+      `a released client never runs a dev sim: client ${client.client} cannot run sim ${sim.sim}`
     );
   }
 

@@ -64,12 +64,21 @@ describe('a sim and a client', () => {
     expect(refused?.message).toContain('input block 2');
   });
 
-  test('dev fits only dev, both ways', () => {
+  test('a released client never runs a dev sim; a dev client runs a released one without its client list', () => {
     expect(simFits(sim([DEV], 2, 1, DEV), client(DEV))).toBeUndefined();
     expect(simFits(sim([FIXED], 2, 1, DEV), client(FIXED))).toBeInstanceOf(
       VersionFitError
     );
-    expect(simFits(sim([FIXED]), client(DEV))).toBeInstanceOf(VersionFitError);
+    // Q2 of T-370: the client range is skipped in a development build only; a list that omits `dev` still fits.
+    expect(simFits(sim([OLD]), client(DEV))).toBeUndefined();
+    expect(simFits(sim([OLD]), client(LATER))).toBeInstanceOf(VersionFitError);
+  });
+
+  test("a dev client checks a released sim's layouts, the list skipped", () => {
+    expect(simFits(sim([OLD], 3), client(DEV))).toBeInstanceOf(VersionFitError);
+    expect(simFits(sim([OLD], 2, 2), client(DEV))).toBeInstanceOf(
+      VersionFitError
+    );
   });
 
   test('a dev pair still checks the layouts', () => {

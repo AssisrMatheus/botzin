@@ -3,7 +3,7 @@
 - **Goal:** G1
 - **Agent:** main loop (the orchestrator session itself; [Main loop first](../../architecture/agent-loop.md#main-loop-first)); validator: re-architect
 - **Oracle:** `integrity.test.ts` PASS; `pnpm --filter @botzin/release start check --root work/cdn` PASS on the new version; an `e2e/versions.ts` case: the match plays the released sim from `tooling/release serve` to tick N, and the same with one byte of `content.json` changed in a copy stops with an error naming `IntegrityError` before tick 0; a dev page with a broken `/__dev/assets/dev/index.json` stops at boot like a released one.
-- **Attempts:** 0/3
+- **Attempts:** 1/3 (rules `work/t392/oracle/rules.md`)
 - **Places** (T-377 Validation 1): `renderer/dev-assets.ts` (the `/__dev/` fetch helpers). `render-kit/world/environment.ts`
   and `render-kit/world/static-view.ts` import it; with the dev assets index it moves to `engine/assets/` (or the kit
   reads through the asset scope), so the kit imports nothing from `renderer/`.
@@ -53,3 +53,87 @@ gone (owner Q13).
 ## Questions
 
 ## Attempt log
+
+### Attempt 1 (re-analyst worker, Sonnet 5.5, 2026-11-18)
+
+What changed (worktree `work/wt/t392/apps/game`):
+
+- Republished the sim into `work/cdn/sim/2026-11-18-15.31.43` (`release sim --frame 2 --input 1 --map world_1`, clients
+  `2026-11-18-8.10.24`); `release check --root work/cdn` PASS. No existing folder touched.
+- `scenes/match/sim/sim-files.ts`: `loadSimFiles(map, sim, io)`; a released sim reads `release.json` from the sim base,
+  `parseSimRelease`, `simFits` (ABI) before any file fetch, then `verifySimFile` on all four listed files before the
+  content is parsed or anything instantiated; `IntegrityError` (message prefixed `IntegrityError:` since the shell shows
+  only messages) for hash, size, unlisted or unserved files.
+- `engine/versions/compatibility.ts`: a dev client may run a released sim (list skipped), a released client never a dev sim.
+- `engine/assets/dev-assets.ts` (moved from `renderer/`; `devManifest` now tolerates a host with no `/__dev/`);
+  importers updated; `render-kit/world/kit-imports.test.ts` pins that no kit file imports `renderer/`.
+- `engine/versions/release-check.ts` + `build-versions.ts` (`SIM_BASE`, `devAssetsBase`) + `engine.ts`: the dev server's
+  `/__dev/assets/dev/index.json` is checked at boot. `astro.config.mjs` serves it and proxies `/sim/` to
+  `BOTZIN_SIM_CDN` (release serve has no CORS headers). `.env.example` lists `PUBLIC_BOTZIN_SIM_BASE`.
+- `scenes/match/resolve.ts` accepts `dev` or a dated sim. `Game.tsx` DEV gate removed (Q17). `match-engine.ts` (minimal):
+  import paths; `loadSimFiles(map, data.params.versions.sim)`; the net session record and the transport `hello` take
+  `data.params.versions`; `script` built only under `DEBUG_BUILD`; dev camera/pose markers behind `DEBUG_BUILD`.
+- Tests: sim-files, compatibility, release-check, build-versions, resolve, dev-assets, `match-wiring.test.ts` (source pins
+  for each body call site, until T-393), production-exclusion tests replaced. `e2e/versions.ts` cases 13-15, `--only sim`.
+
+Body call sites (match-engine.ts), all pinned by `scenes/match/match-wiring.test.ts` as source text (not moved): the
+`loadSimFiles` argument and its order before `loadSimWasm`; `versions: data.params.versions` in `createMatchNet`; the same
+in `transportPlan.connect`; `const script = DEBUG_BUILD && ...` (also in scripted-aim.test.ts).
+
+Checks (records copied to `work/t392/runs/`):
+
+- `bun run e2e/versions.ts --only sim` PASS 3 checks: released sim to tick 60; one byte of content.json changed ->
+  `IntegrityError ... content.json` before tick 0 (seam has no match); broken dev index -> "dev assets index: invalid
+  index: missing bundles", no match. Records `601a9d5-634f0b3a8504579e` (before the last two edits) and the final one.
+- `--mode allocation` after: FAIL as at HEAD; baseline reused from the orchestrator's record
+  `work/wt/t387/work/runs/601a9d5-bf95c8bd9381ab61/t387-allocation-base.log` (copied to `work/t392/runs/base/`), not rerun.
+  Site lists in `work/t392/alloc-{base,after}-sites.txt`: no site in a file this task touched; the differences are
+  one-sample SINGLE jitter in untouched files (clip-sampler, debris, interpolation, ...). No new failing port site.
+- Production build (`astro build`): no dev camera or pose marker, no lever registry, no scripted-input string in the bundle.
+
+Mutants tried (hand-applied, each killed by the named test file): skip hash refusal; drop ABI check; always take the dev
+path; ignore a loadReleased error; skip the `release.sim` equality; skip `ReleaseFileError`; ignore a failed file;
+hard-code `world_1` terrain name (survived once, test strengthened, killed); dev-fits-dev restored; client list skipped
+for a released client; dev index name check; dev index check dropped; `devAssetsBase` always set; `isVersion` removed;
+`loadSimFiles(map, 'dev')`; record sim forced to dev; `hello` without versions; `script` ungated; engine without
+`devAssetsBase`; Game.tsx DEV gate restored; record assets/client swapped (#189); manifest `ok` check removed.
+Script: `work/t392/mutate.py`.
+
+Open / for the orchestrator:
+
+- Production has the match in the bundle but no assets: the match stops at boot with "the dev server has no match
+  assets". Dev camera/pose parse code in `camera-rig.ts` and `driver.ts` is still bundled (only the markers are gated),
+  reachable only through the debug seam. T-393 should gate them.
+- `--only sim` copies the sim folder into `work/t392/cdn` and corrupts the copy (never the real CDN); the corrupted
+  version's release.json is edited to name it.
+- Hook note: bash heredocs here expand `${...}`; code with template literals was written with the Edit tool.
+- Spec patches: `work/t392/docs/docs/specs/{release/versions,game/shell,game/scenes/match,game/engine/asset-loading}.md.patch.md`;
+  also fix `renderer/dev-assets.ts` mentions in `render-kit.md` and `asset-bundles.md`. The `allocation-sites.ts` keys
+  needed no change (no dev-assets path in it).
+
+### Follow-up for T-393 (from this attempt; orchestrator carries it into T-393's task file)
+
+- Gate the dev camera and dev pose parse code, not only their markers. `scenes/match/camera-rig.ts` (`setDevCamera`,
+  `parseDevCamera`, `applyDevCamera`), `scenes/match/driver.ts` (`parseDevPose`, `setDevPose`) and `scenes/match/world.ts`
+  import `renderer/dev-camera.ts` / `dev-pose.ts` unconditionally, so that code is in the production bundle (only
+  `botzin-dev-camera-seam` and `botzin-dev-pose-seam` are folded away, by `DEBUG_BUILD` consts in `match-engine.ts`).
+  It is reachable only through the debug seam. When the body's seam members move into modules, put those members behind
+  `DEBUG_BUILD` in one place and let the parse code leave the production bundle; then replace the source pins in
+  `scenes/match/match-wiring.test.ts` by a bundle check.
+
+### Round 2 (orchestrator review items 1-5)
+
+- Production-exclusion pins strengthened (`match-wiring.test.ts`: dev camera/pose consts and renamed imports; lever
+  registry only behind the debug gate; scripted fire in `scripted-aim.test.ts`; debug seam gate in `dev-camera.test.ts`).
+  Added mutants, all killed: markers ungated (x2), `sceneToTorque` and `torqueMatrix` ungated, lever registry gate
+  replaced by `true`, `debugPerformance` without `import.meta.env.DEV`.
+- Oracle lines in `e2e/versions.ts` (cases 14 and 15 print these as check names): "a released sim with one byte of
+  content.json changed stops with IntegrityError naming the file, before tick 0" (copy stopped, `status: error`, overlay
+  `IntegrityError: sim ... content.json: SHA-256 ...`, `tick: null`); "a dev page with a broken
+  /__dev/assets/dev/index.json stops at boot and starts no match" (overlay `dev assets index: invalid index: missing
+bundles`, `tick: null`).
+
+- **Merged by the orchestrator (2026-11-18)** on top of T-390 (`48c6a49`); one import conflict in `world.ts`. On the
+  merged main tree the whole `e2e/versions.ts` passes 26 checks, the four CDN cases included (`work/orch-1118b/t392m-versions.out`;
+  the worktree could not run them because its `work/cdn` link resolves outside its `work/`). Doc patches applied to
+  versions.md, shell.md, match.md, asset-loading.md, render-kit.md and asset-bundles.md.
