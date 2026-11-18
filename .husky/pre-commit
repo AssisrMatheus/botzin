@@ -2,5 +2,6 @@
 # repository-local paths exported by the parent Git hook.
 unset $(git rev-parse --local-env-vars)
 
-pnpm typecheck
+# lint-staged typechecks the workspaces the staged files touch (and their dependents), then lints and formats the
+# staged files (lint-staged.config.mjs). The whole-repository typecheck runs at task end, not on every commit.
 pnpm exec lint-staged

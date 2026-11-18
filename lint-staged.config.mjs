@@ -1,5 +1,5 @@
-import { lstatSync } from 'node:fs';
-import { basename, extname, relative, resolve, sep } from 'node:path';
+import { existsSync, lstatSync, readFileSync } from 'node:fs';
+import { basename, extname, join, relative, resolve, sep } from 'node:path';
 
 const lintExtensions = new Set([
   '.astro',
@@ -75,6 +75,67 @@ const isOriginal = (file) =>
   );
 
 /**
+ * Root files every workspace's typecheck reads: a staged change to one of them typechecks the whole repository.
+ */
+const globalTypecheckFiles = new Set([
+  'Cargo.lock',
+  'Cargo.toml',
+  'clippy.toml',
+  'package.json',
+  'pnpm-lock.yaml',
+  'pnpm-workspace.yaml',
+  'rust-toolchain.toml',
+  'turbo.json'
+]);
+
+/**
+ * Names the workspace (`apps/*`, `packages/*`, `tooling/*`) that owns a staged path, or reports a root file that every
+ * workspace's typecheck reads.
+ * @param {string} file - Staged file path, absolute or relative to the repository root.
+ * @returns {string | 'all' | undefined} The workspace's package name, `all`, or undefined for files no typecheck reads.
+ */
+const typecheckScope = (file) => {
+  const parts = relative(
+    import.meta.dirname,
+    resolve(import.meta.dirname, file)
+  ).split(sep);
+  if (
+    parts.length === 1 &&
+    (globalTypecheckFiles.has(parts[0]) || /^tsconfig.*\.json$/.test(parts[0]))
+  ) {
+    return 'all';
+  }
+  if (!['apps', 'packages', 'tooling'].includes(parts[0]) || parts.length < 3) {
+    return undefined;
+  }
+  const manifest = join(
+    import.meta.dirname,
+    parts[0],
+    parts[1],
+    'package.json'
+  );
+  return existsSync(manifest)
+    ? JSON.parse(readFileSync(manifest, 'utf8')).name
+    : undefined;
+};
+
+/**
+ * Typechecks only what the commit can break: the workspaces that own staged files and every workspace that depends on
+ * them (Turbo `...<name>`), or the whole repository when a shared root file is staged. The full typecheck still runs
+ * in the Stop hook, the task-completion line and the closing suites.
+ * @param {string[]} files - Staged file paths.
+ * @returns {string[]} One `turbo run typecheck` command, or none when no staged file is typechecked.
+ */
+const createTypecheck = (files) => {
+  const scopes = new Set(files.map(typecheckScope));
+  scopes.delete(undefined);
+  if (scopes.size === 0) return [];
+  if (scopes.has('all')) return ['turbo run typecheck'];
+  const filters = [...scopes].map((name) => `--filter=...${name}`).join(' ');
+  return [`turbo run typecheck ${filters}`];
+};
+
+/**
  * Formats and lints the Rust workspace when Rust files are staged, fixes
  * lintable staged files, then formats every staged text file. `bun lint`
  * runs once from the root and resolves the `eslint.config.mjs` nearest to each
@@ -112,4 +173,12 @@ const createCommitChecks = (files) => {
   return [...rustCommand, ...lintCommand, ...formatCommand];
 };
 
-export default { '*': createCommitChecks };
+export default {
+  /**
+   * Typechecks first, on the staged tree (lint-staged hides unstaged edits), then fixes and formats. One task list, so
+   * the steps run in order.
+   * @param {string[]} files - Staged file paths.
+   * @returns {string[]} The typecheck, lint and format commands, in order.
+   */
+  '*': (files) => [...createTypecheck(files), ...createCommitChecks(files)]
+};
