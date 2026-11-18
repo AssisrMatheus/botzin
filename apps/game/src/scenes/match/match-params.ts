@@ -1,0 +1,163 @@
+// The lever groups the match binds (T-391, scene-levers.md): the camera, the effects, the trajectory aid, the
+// lightning, the mission wall, the sky, the sun flare, the bloom, the tone and grade look development, and the radar. The
+// match binds them at `activate` and unbinds them through its scope's disposer, so the registry holds them only while the
+// match is the active scene. Group names and lever keys are the ones the groups always had: `?levers=` and the console
+// commands address the same keys. Pure data and calls on the injected binder: no registry module is imported, so nothing
+// of the registry reaches a production bundle (INV-LEVERS-002).
+import type { EngineLevers } from '../../engine/engine.ts';
+
+import { effectsLevers, effectsParams } from '../../effects/effects-params.ts';
+import { cell } from '../../engine/lever-cell.ts';
+import {
+  bloomLevers,
+  bloomParams
+} from '../../render-kit/stack/features/bloom-params.ts';
+import {
+  gradeLevers,
+  gradeParams,
+  toneLevers,
+  toneParams
+} from '../../render-kit/stack/features/tone-params.ts';
+import {
+  skyCloudLevers,
+  skyCloudParams
+} from '../../render-kit/stack/sky-cloud-params.ts';
+import {
+  skyBansLevers,
+  skyBansParams
+} from '../../render-kit/stack/sky-params.ts';
+import {
+  missionWallLevers,
+  missionWallParams
+} from '../../render-kit/world/mission-area-wall-params.ts';
+import { cameraLevers, cameraParams } from '../../renderer/camera-params.ts';
+import {
+  lightningLevers,
+  lightningParams
+} from '../../renderer/lightning-params.ts';
+import { radarLevers, radarParams } from '../../renderer/radar-params.ts';
+import {
+  sunFlareLevers,
+  sunFlareParams
+} from '../../renderer/sun-flare-params.ts';
+import {
+  trajectoryAidLevers,
+  trajectoryAidParams
+} from '../../renderer/trajectory-aid-params.ts';
+
+/** The groups the match binds, in binding order: what `bindMatchLevers` registers, by name. */
+// spec: docs/specs/game/engine/scene-levers.md#rules
+export const MATCH_LEVER_GROUPS: readonly string[] = [
+  cameraLevers.name,
+  effectsLevers.name,
+  trajectoryAidLevers.name,
+  lightningLevers.name,
+  missionWallLevers.name,
+  skyBansLevers.name,
+  skyCloudLevers.name,
+  sunFlareLevers.name,
+  bloomLevers.name,
+  toneLevers.name,
+  gradeLevers.name,
+  radarLevers.name
+];
+
+/** Binds every group of `MATCH_LEVER_GROUPS` on the engine's registry; returns one unbinder per group. */
+// spec: docs/specs/game/engine/scene-levers.md#rules
+export const bindMatchLevers = (binder: EngineLevers) => [
+  // T-151: the camera's distances and constants; the camera reads `cameraParams` each frame.
+  binder.bind(cameraLevers, {
+    botMaxDist: cell(cameraParams, 'botMaxDist'),
+    botMinDist: cell(cameraParams, 'botMinDist'),
+    botOrbitRotPitch: cell(cameraParams, 'botOrbitRotPitch'),
+    cameraRadius: cell(cameraParams, 'cameraRadius'),
+    cameraSpeed: cell(cameraParams, 'cameraSpeed'),
+    collisionAdjust: cell(cameraParams, 'collisionAdjust'),
+    headDecay: cell(cameraParams, 'headDecay'),
+    itemMaxDist: cell(cameraParams, 'itemMaxDist'),
+    itemMinDist: cell(cameraParams, 'itemMinDist'),
+    itemRotPitch: cell(cameraParams, 'itemRotPitch'),
+    orbitFollowIdleTicks: cell(cameraParams, 'orbitFollowIdleTicks'),
+    orbitFollowLerp: cell(cameraParams, 'orbitFollowLerp'),
+    orbitMaxDist: cell(cameraParams, 'orbitMaxDist'),
+    orbitMinDist: cell(cameraParams, 'orbitMinDist'),
+    orbitRotPitch: cell(cameraParams, 'orbitRotPitch')
+  }),
+  // T-150: SingleCannon's effects; the effects read `effectsParams` each frame.
+  binder.bind(effectsLevers, {
+    debris: cell(effectsParams, 'debris'),
+    encodedAdditive: cell(effectsParams, 'encodedAdditive'),
+    exactAdditive: cell(effectsParams, 'exactAdditive'),
+    lightGain: cell(effectsParams, 'lightGain'),
+    particles: cell(effectsParams, 'particles'),
+    shakeScale: cell(effectsParams, 'shakeScale'),
+    shapes: cell(effectsParams, 'shapes'),
+    trail: cell(effectsParams, 'trail'),
+    worldEmitters: cell(effectsParams, 'worldEmitters')
+  }),
+  // T-156: the trajectory aid; the aid reads `trajectoryAidParams` each frame.
+  binder.bind(trajectoryAidLevers, {
+    ceilingOverride: cell(trajectoryAidParams, 'ceilingOverride'),
+    halfSize: cell(trajectoryAidParams, 'halfSize'),
+    opacity: cell(trajectoryAidParams, 'opacity'),
+    show: cell(trajectoryAidParams, 'show')
+  }),
+  // T-203: the lightning bolt; `lightning.ts` reads `lightningParams` each frame.
+  binder.bind(lightningLevers, {
+    decodeColour: cell(lightningParams, 'decodeColour'),
+    intensity: cell(lightningParams, 'intensity'),
+    jitterHz: cell(lightningParams, 'jitterHz'),
+    widthScale: cell(lightningParams, 'widthScale')
+  }),
+  // T-207: the mission area wall; the wall reads `missionWallParams` each frame.
+  binder.bind(missionWallLevers, {
+    encodedBlend: cell(missionWallParams, 'encodedBlend'),
+    fadeDistance: cell(missionWallParams, 'fadeDistance')
+  }),
+  // T-245: the sky bans' blend domain; the sky reads `skyBansParams` each frame.
+  binder.bind(skyBansLevers, {
+    encodedBlend: cell(skyBansParams, 'encodedBlend')
+  }),
+  // T-231: the sky's cloud layers; the sky reads `skyCloudParams` each frame (`preview` when the environment loads).
+  binder.bind(skyCloudLevers, {
+    enabled: cell(skyCloudParams, 'enabled'),
+    encodedBlend: cell(skyCloudParams, 'encodedBlend'),
+    maxLayers: cell(skyCloudParams, 'maxLayers'),
+    preview: cell(skyCloudParams, 'preview')
+  }),
+  // T-217: the sun flare's blend domain; the flare reads `sunFlareParams` each frame.
+  binder.bind(sunFlareLevers, {
+    encodedBlend: cell(sunFlareParams, 'encodedBlend')
+  }),
+  // T-132: selective bloom; the bloom node reads `bloomParams` each frame.
+  binder.bind(bloomLevers, {
+    radius: cell(bloomParams, 'radius'),
+    strength: cell(bloomParams, 'strength'),
+    threshold: cell(bloomParams, 'threshold')
+  }),
+  // Modern look development: the tone curve and the colour grade read these each frame (`features/tone-grade.ts`).
+  binder.bind(toneLevers, {
+    contrast: cell(toneParams, 'contrast'),
+    curve: cell(toneParams, 'curve'),
+    enabled: cell(toneParams, 'enabled'),
+    exposure: cell(toneParams, 'exposure'),
+    midOut: cell(toneParams, 'midOut'),
+    saturation: cell(toneParams, 'saturation'),
+    shoulder: cell(toneParams, 'shoulder'),
+    whitePoint: cell(toneParams, 'whitePoint')
+  }),
+  binder.bind(gradeLevers, {
+    enabled: cell(gradeParams, 'enabled'),
+    lut: cell(gradeParams, 'lut'),
+    strength: cell(gradeParams, 'strength')
+  }),
+  // T-160: the radar; it reads `radarParams` each frame.
+  binder.bind(radarLevers, {
+    botPointSize: cell(radarParams, 'botPointSize'),
+    compassAlpha: cell(radarParams, 'compassAlpha'),
+    radiusScale: cell(radarParams, 'radiusScale'),
+    range: cell(radarParams, 'range'),
+    show: cell(radarParams, 'show'),
+    targetPointSize: cell(radarParams, 'targetPointSize')
+  })
+];

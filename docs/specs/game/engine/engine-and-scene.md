@@ -102,8 +102,9 @@ anything below may ask of the address bar is `EnginePage`, injected by the page:
 
 ### The debug capability record
 
-In a debug session (`?debug` in a debug build; the page decides) the page passes `EngineDebug`: `expose(name, seam)`
-and the `inspector` switch. A scene hands its test seams to `expose` in `create` (the match: `match`, `net`,
+In a debug session (`?debug` in a debug build; the page decides) the page passes `EngineDebug`: `expose(name, seam)`,
+the `inspector` switch and, when the page installed a lever registry, its binder `levers`
+([scene-levers](scene-levers.md#rules)). A scene hands its test seams to `expose` in `create` (the match: `match`, `net`,
 `resources`), and the page puts them on `window.botzin`. Outside a debug session the record is absent and a scene
 exposes nothing.
 

@@ -44,7 +44,7 @@ calls `history`: they receive params and capabilities. The app is a static build
 cannot see the query, so the read happens in the page's island (`shell/Game.tsx` calls `readPageParams` first thing),
 not on a server. Two debug tools are handed page values by the page and read nothing themselves: the console's
 scenario command (`debug/scenario-command.ts`) gets `location`, because it navigates, and the lever registry
-(`debug/levers.ts` `installLevers`) gets the query string, whose `?levers=` it applies.
+(`debug/levers.ts` `installLevers`) gets the query string, whose `?levers=` its `ready()` applies once the first scene has activated (T-391).
 
 ## Layers
 

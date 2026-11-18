@@ -44,6 +44,12 @@ The body itself still lives in `renderer/match-engine.ts` (boot fetches, world, 
 effects, HUD, warm-up, seam) and is cut into the scene's own modules by T-380 to T-393. A host shares its room through
 the page's `shareRoom`, and a version reload goes through the page's `replace`: the match reads and writes no URL.
 
+The match's lever groups (`camera`, `effects`, `trajectoryAid`, `lightning`, `missionAreaWall`, `skyBans`, `skyClouds`,
+`sunFlare`, `bloom`, `tone`, `grade`, `radar`; names and keys unchanged) are listed in `scenes/match/match-params.ts`. The
+scene binds them when it activates, before its body activates, through the binder in `context.debug.levers`, and
+registers every unbinder on the scope's disposer ([scene-levers](../engine/scene-levers.md#rules)). With no binder it
+binds nothing.
+
 ## Params
 
 `SceneParams.match` (`scenes/params.ts`) is the match's contract with whoever starts it. It is plain data
@@ -141,3 +147,4 @@ assets index (T-392) make the plan a function of the resolved map.
 
 - `apps/game/src/scenes/match/` the match scene's files (moved by T-376; the scene's composition follows in T-377 to T-393)
 - `apps/game/src/renderer/match-engine.ts` the match's body, until T-380 to T-393 cut it into the scene's modules
+- `apps/game/src/scenes/match/match-params.ts` the lever groups the match binds

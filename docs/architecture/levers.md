@@ -60,7 +60,9 @@ for levers.
   frame (or 250 ms).
 - `apps/game/src/debug/`: `debug-build.ts` (the gate), `levers.ts` (`installLevers`, called from `Game.tsx` behind
   `DEBUG_BUILD && ?debug`), `lever-panel.ts` (the one Inspector adapter) and `test-levers.ts` (the `test` group, the
-  only group until L2-L5). `?inspector` mounts the panel; without it only the console commands exist.
+  only group `installLevers` binds itself: a scene binds its own groups at `activate` through the binder the page passes
+  the engine, and `ready()` applies `?levers=` and mounts the panel after the first scene activated; T-391,
+  [scene-levers](../specs/game/engine/scene-levers.md#rules)). `?inspector` mounts the panel; without it only the console commands exist.
 - The adapter does not call `.listen()`: it starts an animation-frame loop the Inspector cannot stop. It subscribes
   to the registry and pushes each change into its control, and removes its groups on dispose. The match's Inspector
   is private to `match-engine.ts`, so the adapter catches it from the first frame it reports, as the T-124 spike did

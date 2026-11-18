@@ -1,6 +1,6 @@
 # Levers in scenes
 
-> **Status:** Planned. Page 16 of the [engine series](index.md). Depends on [`engine-and-scene.md`](engine-and-scene.md).
+> **Status:** Partly built (the match's groups bind at `activate`, T-391). Page 16 of the [engine series](index.md). Depends on [`engine-and-scene.md`](engine-and-scene.md).
 > Rules: INV-LEVERS-001, INV-LEVERS-002. How levers are built: [`architecture/levers.md`](../../../architecture/levers.md), ADR 0019.
 
 How lever groups follow the lifetime of the scenes and kits they tune. This page adds only the lifecycle; the lever
@@ -26,3 +26,23 @@ contract, the registry and the console commands are on the levers page.
   (INV-LEVERS-001).
 - **No lever changes what the simulation reads in a networked match** (INV-LEVERS-001). Sim content levers exist only in a
   local debug match scene.
+- **As built (T-391).** The page (`shell/Game.tsx`) installs the registry in a debug session before the engine
+  (`debug/levers.ts` `installLevers`, which binds only the engine's own `test` group) and passes its binder to the
+  engine as `debug.levers` (`EngineLevers`, a `Pick` of the registry's `bind`). A scene reads `context.debug?.levers`:
+  with none (no debug session, or a production build, where the registry module is never imported) it binds nothing and
+  throws nothing. The match (`scenes/match/scene.ts` `withLevers`) binds the groups of `scenes/match/match-params.ts`
+  (`bindMatchLevers`, listed by `MATCH_LEVER_GROUPS`) when it activates, just before the body activates, and registers
+  each unbinder on its scope's disposer, so after disposal the registry holds only the engine's groups and a scene loaded
+  again binds its groups again, once. `installLevers` returns `ready()`, which the page calls after the first scene has
+  activated: it applies `?levers=` and mounts the Inspector panel, so the URL's keys and the panel find the scene's
+  groups. The panel lists the groups present when it mounts: a scene loaded again after that rebinds its groups (the
+  console and `?levers=` see them) but the panel's rows are those of the first load (`HYPOTHESIS`: acceptable, a
+  reload is a debug action; no check reads the panel after one). Today the match also binds the render-kit groups it
+  drives (`skyBans`, `skyClouds`, `bloom`, `tone`, `grade`, `missionAreaWall`) because it still owns the pipeline; they
+  move to the engine's list when an engine-owned stack exists.
+
+## Covers
+
+- `apps/game/src/scenes/match/match-params.ts` the lever groups the match binds, and `bindMatchLevers`
+- `apps/game/src/engine/lever-cell.ts` the binding over one key of a params record
+- `apps/game/src/debug/levers.ts` `installLevers`: the registry, the engine's groups, `ready`

@@ -3,6 +3,7 @@
 // versions boot check that runs before the first scene. The shell reaches it by dynamic import only (file-layout.md,
 // "Import zones"), so three.js stays out of the first chunk.
 
+import type { createRegistry } from '@botzin/levers/registry';
 import type { WebGPURenderer } from 'three/webgpu';
 
 import { createLogger } from '@botzin/log/logger';
@@ -119,10 +120,16 @@ export type EngineDebug = {
   readonly expose: (name: string, seam: unknown) => void;
   /** Whether the page asked for the three.js Inspector (`?inspector`). */
   readonly inspector: boolean;
+  /** The lever registry's binder, when the page installed one: a scene binds its groups at `activate`. */
+  readonly levers?: EngineLevers;
 };
 
 /** The KTX2 loader the engine owns: one per page, bound to the one device (ADR 0016). */
 export type EngineKtx = ReturnType<typeof createKtxLoader>;
+
+/** What a scene may do with the lever registry: bind a group; the returned function unbinds it. */
+// spec: docs/specs/game/engine/scene-levers.md#rules
+export type EngineLevers = Pick<ReturnType<typeof createRegistry>, 'bind'>;
 
 /** What the page gives the engine. Everything is injected, so a test builds an engine without a GPU or a page. */
 export type EngineOptions = {

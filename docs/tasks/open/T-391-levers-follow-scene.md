@@ -1,9 +1,9 @@
 # T-391: Levers follow the scene
 
 - **Goal:** G1
-- **Agent:** main loop (the orchestrator session itself; [Main loop first](../../architecture/agent-loop.md#main-loop-first)); validator: re-architect
+- **Agent:** re-analyst (Sonnet, scope-only worktree; owner method 2026-11-18); validator: re-architect
 - **Oracle:** a unit test of bind on activate and unbind on dispose with a fake registry; `bun run e2e/run.ts --mode levers` PASS (bundle grep included: no registry in production).
-- **Attempts:** 0/3
+- **Attempts:** 1/3
 - **Depends on:** T-379.
 - **Parent:** T-370
 
@@ -37,3 +37,16 @@ gone (owner Q13).
 ## Questions
 
 ## Attempt log
+
+### Attempt 1 (re-analyst worker, 2026-11-18)
+
+- **Did:** `scenes/match/match-params.ts` (`bindMatchLevers`, `MATCH_LEVER_GROUPS`); `engine/lever-cell.ts` (the shared
+  `cell` binding); `engine/engine.ts` `EngineDebug.levers?: EngineLevers`; `scenes/match/scene.ts` `withLevers` (bind at
+  `activate`, unbinders on `context.disposer`); `debug/levers.ts` `installLevers` is now sync, binds only the `test`
+  group and returns `levers` (binder) and `ready()` (applies `?levers=`, mounts the panel after the scene activated);
+  `shell/Game.tsx` installs the registry before the engine and calls `ready()` after the scene is ready.
+  `renderer/match-engine.ts` needed no edit (it never held the registry).
+- **Test:** `scenes/match/match-params.test.ts` (rules 1 to 5 and a source check for rule 6) with a real registry over
+  the engine's `test` group.
+- **Result:** unit tests 513 PASS, typecheck and lint PASS; real GPU `--mode levers` PASS (bundle grep 0 hits), `--mode restart --reload` PASS, `--only dev:match` PASS (`work/t391/runs/`).
+- **Open:** after a scene reload the Inspector panel keeps the first load's rows (`HYPOTHESIS`); the console and `?levers=` see the rebound groups.

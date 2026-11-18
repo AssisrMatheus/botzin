@@ -127,6 +127,27 @@ export const Game = () => {
 
         stopLive = live?.uninstall;
 
+        // The lever registry loads behind the same gate (ADR 0019 Decision 4.2). The engine's groups bind here; the match
+        // binds its own at `activate` through `debug.levers` (T-391), and `ready` below applies `?levers=` after that. The
+        // gate is written out here, not read from `DEBUG_BUILD`: esbuild folds a literal condition around the `import()`
+        // before Rollup runs, while a gate imported from another module leaves the chunk in `dist/` unreferenced (T-137,
+        // found by the bundle grep).
+        const levers =
+          (import.meta.env.DEV || import.meta.env.MODE === 'debug') && url.debug
+            ? (await import('../debug/levers.ts')).installLevers({
+                inspector: url.inspector,
+                search: url.search
+              })
+            : undefined;
+
+        stopLevers = levers?.dispose;
+
+        if (unmounted()) {
+          levers?.dispose();
+
+          return;
+        }
+
         // The match loads the original terrain and the converted bot from the dev routes, so its page exists only in
         // dev until a build has published assets to load (T-392); the branch vanishes from production builds.
         if (import.meta.env.DEV && url.match !== null) {
@@ -147,7 +168,8 @@ export const Game = () => {
                         Object.assign(window.botzin, { [name]: seam });
                       }
                     },
-                    inspector: url.inspector
+                    inspector: url.inspector,
+                    ...(levers === undefined ? {} : { levers: levers.levers })
                   }
                 }
               : {}),
@@ -257,29 +279,14 @@ export const Game = () => {
             ).createDecalCommands(match);
           }
 
-          // The lever registry loads behind the same gate (ADR 0019 Decision 4.2) and joins the handle once ready. The
-          // gate is written out here, not read from `DEBUG_BUILD`: esbuild folds a literal condition around the
-          // `import()` before Rollup runs, while a gate imported from another module leaves the chunk in `dist/`
-          // unreferenced (T-137, found by the bundle grep).
-          const levers =
-            import.meta.env.DEV || import.meta.env.MODE === 'debug'
-              ? await (
-                  await import('../debug/levers.ts')
-                ).installLevers({
-                  inspector: url.inspector,
-                  search: url.search
-                })
-              : undefined;
+          // The scene has activated and bound its groups: the URL's levers apply and the panel mounts, then the console
+          // commands join the handle.
+          if (levers !== undefined) {
+            await levers.ready();
 
-          if (levers === undefined) {
-            return;
-          }
-
-          if (unmounted()) {
-            levers.dispose();
-          } else {
-            stopLevers = levers.dispose;
-            handle.levers = levers.commands;
+            if (!unmounted()) {
+              handle.levers = levers.commands;
+            }
           }
         }
       } catch (error: unknown) {

@@ -10,6 +10,7 @@ import type {
 } from '../../engine/scenes/scene-definition.ts';
 
 import { createMatchEngine } from '../../renderer/match-engine.ts';
+import { bindMatchLevers } from './match-params.ts';
 import { planMatchAssets } from './plan-assets.ts';
 import { type MatchData, planMatchTransport, resolveMatch } from './resolve.ts';
 
@@ -24,6 +25,35 @@ export type MatchSeams = {
   readonly match: unknown;
   readonly net: unknown;
   readonly resources: unknown;
+};
+
+/**
+ * The scene the loop drives, with its lever groups bound at `activate` and unbound by the scope's disposer, so the
+ * registry holds them only while the match is the active scene. Without a lever binder (no debug session, or a
+ * production build) the body's own scene is returned and nothing is bound.
+ */
+// spec: docs/specs/game/engine/scene-levers.md#rules
+const withLevers = (
+  context: SceneContext<EngineContext>,
+  scene: Scene
+): Scene => {
+  const binder = context.debug?.levers;
+
+  if (binder === undefined) {
+    return scene;
+  }
+
+  return {
+    ...scene,
+    /** Binds the match's groups, then activates the body. */
+    activate: () => {
+      for (const unbind of bindMatchLevers(binder)) {
+        context.disposer.add(unbind);
+      }
+
+      scene.activate();
+    }
+  };
 };
 
 /**
@@ -47,7 +77,7 @@ export const matchSceneOf = (
     context.debug?.expose('net', body.net);
     context.debug?.expose('resources', body.resources);
 
-    return body.scene;
+    return withLevers(context, body.scene);
   },
   exclusive: true,
   planAssets: planMatchAssets,
