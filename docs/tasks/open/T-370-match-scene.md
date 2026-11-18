@@ -82,6 +82,13 @@ is unchanged (R1); `Object.keys(window.botzin.match)` and `.net` stay the record
 (R6); path-keyed records (allocation sites, citations, Covers) follow moves in the same commit (R7); no commit while an
 e2e job runs (R12).
 
+## Validation for the children (owner, 2026-11-17)
+
+Every child follows [validation.md "Validator rounds"](../../architecture/validation.md#validator-rounds-owner-2026-11-17):
+at most two validator passes, the first fixing the mutation oracle under `work/<child>/oracle/`; children finished in
+the same batch (B1-B4) share one validator run; every run keeps its logs, frames, allocation reports and timings so a
+FAIL names its cause.
+
 ## Orchestrator defaults (2026-11-17) for the plan's questions the owner has not answered
 
 The planner's proposals, adopted so the children can start; the owner may override any of them.

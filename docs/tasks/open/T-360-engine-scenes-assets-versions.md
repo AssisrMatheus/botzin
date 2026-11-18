@@ -62,6 +62,17 @@ numbers say so, one kind at a time.
 - Write paths per child are disjoint; T-368, T-369 and T-370 all touch `apps/game/src/renderer/` and run in sequence.
 - Children that move files keep tests beside their modules and move nothing outside their stated paths.
 
+- **Covers audit (orchestrator, 2026-11-17):** engine pages with Covers: animation, asset-bundles, asset-loading,
+  engine-and-scene, file-layout, render-kit, scene-management, state; release: versions. Gaining theirs in a filed
+  child: audio (T-387), camera-rigs (T-385), effects (T-386), pools (T-384), scene-levers (T-391), shader-warm-up
+  (T-371). No code to cover in T-360: principles, elm-architecture, patterns, koota and the index (rule pages), and
+  picking (no task builds pointer hit tests). The DONE line "every engine spec page has Covers" is read as every page
+  whose code T-360 builds; the owner may say otherwise.
+
+- **Follow-up (orchestrator, 2026-11-17):** a `--fail-fast` flag for the browser harnesses (`e2e/versions.ts`,
+  `e2e/run.ts`): a mutation run needs only the first FAIL, and mutants that break the page now wait out the 600 s
+  timeout (T-366 attempt 5). Add after T-366 commits (the harness is in its oracle snapshot).
+
 ## Questions
 
 ## Attempt log
