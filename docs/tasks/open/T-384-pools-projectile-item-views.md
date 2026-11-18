@@ -1,9 +1,9 @@
 # T-384: Pools for projectile and item views
 
 - **Goal:** G1
-- **Agent:** main loop (the orchestrator session itself; [Main loop first](../../architecture/agent-loop.md#main-loop-first)); validator: re-architect
+- **Agent:** re-analyst (Sonnet, scope-only worktree; owner method 2026-11-18); validator: re-architect
 - **Oracle:** `object-pool.test.ts` (most recent first, aliasing throws, `maxRetained`, dispose frees idle and out, a stale handle misses); `--only dev:effects`, `--mode restart` (pool sizes back to baseline), allocation oracle (the `SINGLE/LATE createShapeView` line at a projectile spawn, T-368 Validation 2, gone).
-- **Attempts:** 0/3
+- **Attempts:** 1/3
 - **Depends on:** T-382.
 - **Parent:** T-370
 
@@ -38,3 +38,40 @@ gone (owner Q13).
 ## Questions
 
 ## Attempt log
+
+### Attempt 1: re-analyst (Sonnet), 2026-11-18, worktree `work/wt/t384/` on `fe97f90`
+
+- **Done.** `render-kit/pools/object-pool.ts` (`createPool({create, reset, dispose, maxRetained, size, name, log})`; handles = 20-bit
+  index plus 10-bit generation as a small integer; `reset` runs on release, once, and not on a new object, on acquire or on an object disposed beyond `maxRetained` (pools.md; the coordinator corrected rules.md rule 1 to this); most recent first; idle and vacant stacks in `Int32Array`s so a release allocates nothing; growth logged once;
+  dispose frees idle and out once) with `object-pool.test.ts` and `kit-imports.test.ts` (zone). `scenes/match/driver.ts`: a
+  projectile pool (holders wearing the ball), a shape pool (empty holders for the effects' shape, size 0 without effects) and an
+  item pool, built at `create` with `peaks` (`scenes/match/data/in-flight-data.ts`: items `fieldItems.maxItems`, `$Game::MaxItems`
+  4, `game.cs:6`; projectiles the largest `numProjectiles` of the weapons, 1 in the shipped content, `HYPOTHESIS` volley in
+  flight together; 0 when absent, growth then logs), `maxRetained` = size, `driver.pools()`, released by `clear` and
+  `dispose`. `renderer/match-engine.ts`: two lines in the driver's construction (`log`, `peaks`) plus one import.
+- **Existing helper.** No pool-like helper fits: the effects' `projectileVisuals` (`POOLS.projectiles` 4, `acquireProjectile`)
+  holds the effects' shape, not the entity holder, and stays as is; the shadow slots are the projected-shadow module's. Neither
+  migrated (a migration would touch `effects/` and `world/`, other workers' regions); named for a later task.
+- **Design note.** A first version removed the ball from a pooled holder at an effects spawn; the allocation run showed
+  `holder.remove` as a new SINGLE site, and a pooled `acquire` returning a handle above 2^30 as another (heap number). Both
+  were removed: separate shape pool, small-integer handles, typed stacks.
+- **Checks (real GPU, nvidia/ampere, records in `work/t384/runs/`, keys `fe97f90-ebe2ea5edaead849` (allocation, before the reset move) and `fe97f90-f45ac01f8fff2579` (restart, effects, match, after it)):** `object-pool.test.ts` and
+  `driver.test.ts` PASS (73 tests); `tsc --noEmit` 0 errors; eslint clean on touched files; `--only dev:effects` PASS;
+  `--only dev:match` PASS; `--mode restart` PASS; `--mode allocation` FAIL as the baseline does (the open app-wide gate, 119
+  unaccepted sites vs T-383's 143), with the `SINGLE/LATE createShapeView` line gone and no site in `object-pool.ts` or
+  `in-flight-data.ts`; the only `driver.ts` sites are `stepEntity` (the baseline's, 25 to 37 B/frame, sampling spread).
+  Earlier runs on this tree showed one-sample SINGLE sites in `driver.ts` (`scene.add`, `removeFromParent`, `place`) that came
+  and went between runs of the same code (sampling noise, 0.9 B/frame, one sample each).
+- **Rule-1 mutants redone after the correction:** no reset on release, reset on acquire instead of release, reset twice, reset also beyond `maxRetained`, oldest-first: all killed.
+- **Mutants tried (`work/t384/mutate.py`, 39, all killed but one):** oldest-first acquire, no reset, always create, generation
+  ignored, out flag ignored, generation not bumped, `maxRetained` `>=`/`>`/ignored, growth logged every time/never/early, dispose
+  skips out objects, no refusal after dispose, retire limit, vacant slot not reused, no prebuild, no give back on drop/clear,
+  pools not disposed (each), pool size 0 (each), `maxRetained` removed (each), reset steps removed (visible, position, rotation,
+  ball flags, item clear), shape pool unused, ball always, fog origin and item flag missing, peaks key wrong/min. Survivor:
+  "dispose twice" (the guard is redundant: `free` leaves the slot empty, so a second dispose frees nothing; equivalent).
+- **Specs to update with the code (patches under `work/t384/docs/`):** `pools.md` (add `## Covers`, handles, reset, the match's
+  pools), `render-kit.md` (Covers `render-kit/pools/`, appeared and disappeared), `scenes/match.md` ("The driver"; its Covers
+  already lists `driver.ts`, `match-engine.ts` and the `scenes/match/` directory). `file-layout.md` needs no row.
+- **Glossary:** none new.
+- **Rule 1 (orchestrator):** the rule list first said `reset` runs on acquire; pools.md says on release and outranks it, so the rule was corrected and the pool resets on release.
+- **Merged (orchestrator):** over T-385 and T-388 (`553e97e`): two overlaps (the driver's `plates` argument now `hud.plates`; an import).

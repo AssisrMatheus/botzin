@@ -12,6 +12,7 @@ import type { WeaponModel } from '../../render-kit/shapes/shape-template.ts';
 import type { ItemModel } from './driver.ts';
 
 import { createShapeView } from '../../render-kit/shapes/shape-view.ts';
+import { inFlightPeaks } from './data/in-flight-data.ts';
 import { createMatchDriver } from './driver.ts';
 
 type Deferred<T> = {
@@ -81,6 +82,7 @@ const setup = (
     debugLabels?: boolean;
     dev?: boolean;
     effects?: boolean;
+    peaks?: { items: number; projectiles: number };
     shadowBounds?: boolean;
     shadows?: boolean;
     weaponsAvailable?: boolean;
@@ -98,6 +100,15 @@ const setup = (
   const shadowAcquires: Group[] = [];
   const flights: number[][] = [];
   const pins: Record<string, unknown>[] = [];
+  const growthLog: string[] = [];
+  const registerStates: {
+    children: number;
+    rotationY: number;
+    visible: boolean;
+    x: number;
+    y: number;
+    z: number;
+  }[] = [];
   let itemLoads = 0;
 
   const driver = createMatchDriver({
@@ -186,7 +197,15 @@ const setup = (
     },
     lighting: {
       /** Fake. */
-      register: (_holder, registered) => {
+      register: (holder, registered) => {
+        registerStates.push({
+          children: holder.children.length,
+          rotationY: holder.rotation.y,
+          visible: holder.visible,
+          x: holder.position.x,
+          y: holder.position.y,
+          z: holder.position.z
+        });
         registrations.push({
           cast: registered.cast,
           receive: registered.receive
@@ -215,7 +234,12 @@ const setup = (
         return load.promise;
       }
     },
+    /** Fake. */
+    log: (message) => {
+      growthLog.push(message);
+    },
     maxRenderDpr: 1.5,
+    peaks: options.peaks ?? { items: 2, projectiles: 2 },
     plates: {
       /** Fake. */
       remove: (id) => {
@@ -256,12 +280,14 @@ const setup = (
     driver,
     events,
     flights,
+    growthLog,
     holders,
     itemLoad,
     /** How many item loads were started. */
     itemLoads: () => itemLoads,
     pins,
     plateSets,
+    registerStates,
     registrations,
     scene,
     shadowAcquires,
@@ -408,16 +434,22 @@ describe('views are built on first sight', () => {
     expect(driver.entities.get(1)?.shape).toBeDefined();
     expect(driver.entities.get(1)?.holder.children).toHaveLength(0);
     expect(driver.entities.get(2)?.shape).toBeUndefined();
-    expect(balls).toHaveLength(1);
+    // The balls were built with the pool, none at the spawn.
+    expect(balls).toHaveLength(2);
     expect(driver.entities.get(2)?.holder.children).toHaveLength(1);
-    expect(driver.entities.get(2)?.holder.children[0]).toBe(balls[0]);
+    expect(balls.map((ball) => ball.id)).toContain(
+      driver.entities.get(2)?.holder.children[0]?.id ?? -1
+    );
   });
 
   test('without effects every projectile is a ball', () => {
     const { balls, driver } = setup();
 
     driver.place(snapshotOf(1, [entityOf(1, 'projectile')]));
-    expect(balls).toHaveLength(1);
+    expect(balls).toHaveLength(2);
+    expect(balls.map((ball) => ball.id)).toContain(
+      driver.entities.get(1)?.holder.children[0]?.id ?? -1
+    );
   });
 });
 
@@ -1016,5 +1048,264 @@ describe('the disposer', () => {
     driver.place(snapshotOf(1, [entityOf(1, 'bot')]));
     expect(driver.entities.size).toBe(1);
     expect(holders).toHaveLength(2);
+  });
+});
+
+// spec: docs/specs/game/engine/pools.md#rules
+describe('the projectile and item view pools', () => {
+  test('the views are built with the pool, sized at the peak, and a spawn builds none', () => {
+    const { balls, driver } = setup({ peaks: { items: 3, projectiles: 2 } });
+
+    expect(balls).toHaveLength(2);
+    expect(driver.pools()).toEqual({
+      items: { idle: 3, out: 0, size: 3 },
+      projectiles: { idle: 2, out: 0, size: 2 },
+      shapes: { idle: 0, out: 0, size: 0 }
+    });
+    driver.place(
+      snapshotOf(1, [
+        entityOf(1, 'projectile'),
+        entityOf(2, 'projectile'),
+        entityOf(3, 'item')
+      ])
+    );
+    expect(balls).toHaveLength(2);
+    expect(driver.pools()).toEqual({
+      items: { idle: 2, out: 1, size: 3 },
+      projectiles: { idle: 0, out: 2, size: 2 },
+      shapes: { idle: 0, out: 0, size: 0 }
+    });
+  });
+
+  test('a view is taken when the entity appears and given back when it disappears, once', () => {
+    const { driver } = setup({ peaks: { items: 1, projectiles: 1 } });
+
+    driver.place(
+      snapshotOf(1, [entityOf(1, 'projectile'), entityOf(2, 'item')])
+    );
+    driver.place(
+      snapshotOf(2, [entityOf(1, 'projectile'), entityOf(2, 'item')])
+    );
+    expect(driver.pools().projectiles.out).toBe(1);
+    expect(driver.pools().items.out).toBe(1);
+    driver.place(snapshotOf(3, [entityOf(2, 'item')]));
+    expect(driver.pools().projectiles).toEqual({ idle: 1, out: 0, size: 1 });
+    expect(driver.pools().items.out).toBe(1);
+    driver.place(snapshotOf(4, []));
+    expect(driver.pools().items).toEqual({ idle: 1, out: 0, size: 1 });
+  });
+
+  test('the view a disappeared projectile gave back is the next one taken, and a bot takes none', () => {
+    const { driver } = setup({ peaks: { items: 1, projectiles: 2 } });
+
+    driver.place(
+      snapshotOf(1, [entityOf(1, 'projectile'), entityOf(2, 'bot')])
+    );
+    const first = driver.entities.get(1)?.holder;
+
+    driver.place(snapshotOf(2, [entityOf(2, 'bot')]));
+    driver.place(
+      snapshotOf(3, [entityOf(2, 'bot'), entityOf(3, 'projectile')])
+    );
+    expect(driver.entities.get(3)?.holder).toBe(first);
+    expect(driver.pools().projectiles).toEqual({ idle: 1, out: 1, size: 2 });
+    expect(driver.entities.get(2)?.pool).toBeUndefined();
+  });
+
+  test('a reused projectile view is a fresh one: shown, at the origin, turned to nothing, clear shadow flags, and an effects-shape view has no ball', () => {
+    const { balls, driver, registerStates } = setup({
+      effects: true,
+      peaks: { items: 1, projectiles: 1 }
+    });
+    /** The state of a fresh holder. */
+    const clean = (children: number) => ({
+      children,
+      rotationY: 0,
+      visible: true,
+      x: 0,
+      y: 0,
+      z: 0
+    });
+    const ball = balls[0];
+
+    if (ball === undefined) {
+      throw new Error('the pool built no ball');
+    }
+
+    // Each dirty use: placed away from the origin and hidden (dead); the lighting sets the shadow flags.
+    driver.place(
+      snapshotOf(1, [
+        entityOf(1, 'projectile', { defId: 'Other', life: 'dead' })
+      ])
+    );
+    ball.castShadow = true;
+    ball.receiveShadow = true;
+    driver.place(snapshotOf(2, []));
+    driver.place(
+      snapshotOf(3, [entityOf(1, 'projectile', { defId: 'Other' })])
+    );
+    expect(ball.castShadow).toBe(false);
+    expect(ball.receiveShadow).toBe(false);
+    driver.place(snapshotOf(4, []));
+    driver.place(snapshotOf(5, [entityOf(1, 'projectile', { life: 'dead' })]));
+    driver.place(snapshotOf(6, []));
+    driver.place(snapshotOf(7, [entityOf(1, 'projectile')]));
+
+    // Captured at the lighting registration, before `place` writes the entity's own state.
+    expect(registerStates).toEqual([clean(1), clean(1), clean(0), clean(0)]);
+    // The ball views and the shape views are separate pools: no ball came or went at a spawn.
+    expect(balls).toHaveLength(1);
+    expect(driver.pools().shapes).toEqual({ idle: 0, out: 1, size: 1 });
+  });
+
+  test('a reused item view is empty: the old entity model left with it', async () => {
+    const { driver, itemLoad, registerStates } = setup({
+      peaks: { items: 1, projectiles: 1 }
+    });
+
+    itemLoad.resolve({
+      /** Fake. */
+      create: () => ({
+        holder: new Group(),
+        mixer: undefined,
+        sampler: undefined
+      }),
+      /** Fake. */
+      dispose: () => undefined
+    });
+    driver.place(snapshotOf(1, [entityOf(1, 'item', { opacity: 0 })]));
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(driver.entities.get(1)?.holder.children).toHaveLength(1);
+    driver.place(snapshotOf(2, []));
+    driver.place(snapshotOf(3, [entityOf(2, 'item')]));
+    expect(registerStates[1]).toEqual({
+      children: 0,
+      rotationY: 0,
+      visible: true,
+      x: 0,
+      y: 0,
+      z: 0
+    });
+    expect(driver.entities.get(2)?.holder.children).toHaveLength(1);
+    expect(driver.entities.get(2)?.holder.userData.fieldItem).toBe(true);
+  });
+
+  test('a pool that grows past its peak logs once with its name, and returns to its size when the views are home', () => {
+    const { driver, growthLog } = setup({
+      peaks: { items: 1, projectiles: 1 }
+    });
+
+    driver.place(
+      snapshotOf(1, [
+        entityOf(1, 'projectile'),
+        entityOf(2, 'projectile'),
+        entityOf(3, 'projectile')
+      ])
+    );
+    expect(growthLog).toHaveLength(1);
+    expect(growthLog[0]).toContain('projectile views');
+    expect(driver.pools().projectiles.size).toBe(3);
+    driver.place(snapshotOf(2, []));
+    expect(driver.pools().projectiles).toEqual({ idle: 1, out: 0, size: 1 });
+  });
+
+  test('an item pool that grew returns to its size once its views are home', () => {
+    const { driver, growthLog } = setup({
+      peaks: { items: 1, projectiles: 1 }
+    });
+
+    driver.place(snapshotOf(1, [entityOf(1, 'item'), entityOf(2, 'item')]));
+    expect(growthLog).toHaveLength(1);
+    expect(growthLog[0]).toContain('item views');
+    expect(driver.pools().items.size).toBe(2);
+    driver.place(snapshotOf(2, []));
+    expect(driver.pools().items).toEqual({ idle: 1, out: 0, size: 1 });
+  });
+
+  test('every pooled holder is a fog origin, the first time and after reuse', () => {
+    const { driver } = setup({ peaks: { items: 1, projectiles: 1 } });
+
+    for (const tick of [1, 3]) {
+      driver.place(
+        snapshotOf(tick, [entityOf(1, 'projectile'), entityOf(2, 'item')])
+      );
+      expect(driver.entities.get(1)?.holder.userData.fogOrigin).toBe(true);
+      expect(driver.entities.get(2)?.holder.userData.fogOrigin).toBe(true);
+      driver.place(snapshotOf(tick + 1, []));
+    }
+  });
+
+  test('a restart (clear) puts both pools back at their baseline', () => {
+    const { driver } = setup({ peaks: { items: 2, projectiles: 2 } });
+    const baseline = driver.pools();
+
+    driver.place(
+      snapshotOf(1, [
+        entityOf(1, 'projectile'),
+        entityOf(2, 'projectile'),
+        entityOf(3, 'projectile'),
+        entityOf(4, 'item')
+      ])
+    );
+    expect(driver.pools()).not.toEqual(baseline);
+    driver.clear();
+    expect(driver.pools()).toEqual(baseline);
+    driver.place(snapshotOf(1, [entityOf(1, 'projectile')]));
+    driver.clear();
+    expect(driver.pools()).toEqual(baseline);
+  });
+
+  test('the disposer frees every view, idle and out, and the pools refuse use afterwards', () => {
+    const { driver } = setup({
+      effects: true,
+      peaks: { items: 2, projectiles: 2 }
+    });
+
+    driver.place(
+      snapshotOf(1, [entityOf(1, 'projectile'), entityOf(2, 'item')])
+    );
+    driver.dispose();
+    expect(driver.pools()).toEqual({
+      items: { idle: 0, out: 0, size: 0 },
+      projectiles: { idle: 0, out: 0, size: 0 },
+      shapes: { idle: 0, out: 0, size: 0 }
+    });
+    expect(() => {
+      driver.place(snapshotOf(2, [entityOf(3, 'projectile')]));
+    }).toThrow();
+  });
+});
+
+// spec: docs/specs/game/scenes/match.md#the-driver
+describe('inFlightPeaks', () => {
+  test('items from fieldItems.maxItems, projectiles from the largest numProjectiles, and 0 for what the content lacks', () => {
+    expect(
+      inFlightPeaks({
+        fieldItems: { maxItems: 4 },
+        weapons: {
+          A: { image: { numProjectiles: 1 } },
+          B: { image: { numProjectiles: 22 } },
+          C: { image: { numProjectiles: 2 } },
+          D: {}
+        }
+      })
+    ).toEqual({ items: 4, projectiles: 22 });
+    expect(inFlightPeaks({})).toEqual({ items: 0, projectiles: 0 });
+    expect(inFlightPeaks(null)).toEqual({ items: 0, projectiles: 0 });
+  });
+
+  test('the shipped content gives the original’s $Game::MaxItems of 4 and one shot per volley', () => {
+    const content: unknown = JSON.parse(
+      readFileSync(
+        join(
+          import.meta.dir,
+          '../../../../../packages/game-schema/fixtures/content.mvp.json'
+        ),
+        'utf8'
+      )
+    );
+
+    expect(inFlightPeaks(content)).toEqual({ items: 4, projectiles: 1 });
   });
 });

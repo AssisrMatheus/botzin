@@ -238,6 +238,7 @@ item in the snapshot one holder in the scene, its shadow slot, its projectile sh
 holds no game rule; everything it writes is read from the snapshot. The GPU-bound parts come in as capabilities (the bot
 model and its animator, the shadows, the effects' projectile, the lighting, the two shape loaders, the plates and label
 sinks, the scene), so a test drives it with fakes. The body creates one driver after the effects and disposes it with the match.
+It also takes `peaks` (`inFlightPeaks(content)`, `scenes/match/data/in-flight-data.ts`) and a growth `log`.
 
 `scenes/match/camera-rig.ts` (`createMatchRig`, T-385) is the match's camera rig (the contract of
 [camera-rigs.md](../engine/camera-rigs.md)). It owns the director, the rig target, `routeLook` (the mouse look the
@@ -260,11 +261,19 @@ is passed boxed. The match reads no window size: `activate` sets the render-scal
   last emptied. They empty when `place` sees another `snapshot.tick` (and on `clear`), so every `place` of one tick adds to
   the same lists. A list doubles its store when full (a rare growth, not a per-tick allocation).
 - **First sight.** A bot is a bot-model instance (fogged by its origin, registered with the lighting, with a projected
-  shadow slot where the bot shape has bounds, a `Bot n` label under `?debug&labels`, then its animator); a projectile of
-  the effects' weapon takes the effects' shape, any other the plain ball; an item is an empty holder dressed with the item
-  shape once it has loaded. An entity is built once: its id stays in the map until the snapshot drops it.
+  shadow slot where the bot shape has bounds, a `Bot n` label under `?debug&labels`, then its animator); a projectile takes a view from a pool (marked as a fog origin): of the effects' weapon it takes the effects' shape
+  and an empty holder from the shape pool, any other (or the shape when all are taken) a holder wearing the plain ball from the projectile pool; an item takes an empty holder from the item pool and is dressed with the item shape once it
+  has loaded. An entity is built once: its id stays in the map until the snapshot drops it.
+- **View pools** ([pools.md](../engine/pools.md#rules), T-384). The projectile, shape and item views come from three pools the
+  driver builds at `create`, each sized (and `maxRetained`) at the original's in-flight peak: items `fieldItems.maxItems`
+  (`$Game::MaxItems`, `script:base/server/game.cs:6`), projectiles the largest `numProjectiles` of the content's weapons
+  (`HYPOTHESIS`: a volley's shots are in flight together). A view is taken on first sight and given back when the entity is
+  dropped, after the lighting forgot the holder, so no view is built at a spawn. A pool asked past its size builds and logs
+  once. The ball is never added or removed at a spawn (a child-list edit allocates, so the shape holders are a pool of their own). A taken view is a fresh one (shown, at the origin, unturned, the ball's shadow flags cleared, an item holder
+  empty); `clear` (a restart) and `dispose` return and then free every view, so `pools()` reads its baseline after a
+  restart.
 - **Drop.** `dropIfGone` releases the shadow slot, the projectile shape and the holder (the lighting forgets it, its
-  meshes get a `dispose` event so the renderer frees their render objects, the scene drops it), removes the label and the
+  meshes get a `dispose` event so the renderer frees their render objects, the scene drops it) and gives the pooled view back, removes the label and the
   plate, and forgets the id. Each is released once.
 - **Shapes.** `weaponModelFor(key)` answers the weapon shape once loaded and starts one load per key on the first request
   (`startWeaponLoad(mounted, shape)`; it holds no closure over the key, so a call that asks again allocates nothing, P1 of

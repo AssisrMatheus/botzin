@@ -80,7 +80,9 @@ and builds or mounts a view for each appeared entity (waiting for its bundle if 
 [asset-loading.md](asset-loading.md#readying-a-scene-and-a-behaviour)), and releases the slot of each disappeared one.
 The frame path never creates or destroys a view; it only writes into mounted ones. Other scenes do the same from their
 own state when their elements come and go. The lists are `lists` of `scenes/match/driver.ts` (two `Int32Array`s with counts, emptied when `snapshot.tick`
-changes); the scene's own draining on the action path follows with the scene's views (T-370).
+changes). The driver builds the view of each appeared projectile or item by taking one from its pool and gives it back
+for each disappeared one, in the same pass that fills the lists ([pools.md](pools.md#rules)); the rest of the scene's own
+draining on the action path follows with the scene's views (T-370).
 
 ## Parent and child elements
 
@@ -162,4 +164,5 @@ case moved to `scenes/match/world/mission-wall-eye.test.ts`, and `map-environmen
   `world-foliage.ts`) and its assembly (`environment.ts`), the water (`water*.ts`, `underwater-filter.ts`), the foliage
   replicator (`foliage*.ts`), static, interior and mission-area-wall views, interior materials and haze
 - `apps/game/src/render-kit/effects/` the effect mechanics placed so far: the smoke trail and the translucent order (T-389)
+- `apps/game/src/render-kit/pools/` the object pool (`object-pool.ts`, T-384; its rules are [pools.md](pools.md))
 - `apps/game/src/debug/kit-frame.ts` the kit test scene, and `apps/game/e2e/kit-scene.ts` its check against the match

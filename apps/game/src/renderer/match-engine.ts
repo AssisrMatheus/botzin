@@ -59,6 +59,7 @@ import { fluidRegion } from '../render-kit/world/water-depth.ts';
 import { createBotAnimator } from '../scenes/match/animation-driver.ts';
 import { CAMERA_OFFSET, createMatchRig } from '../scenes/match/camera-rig.ts';
 import { createControls } from '../scenes/match/controls.ts';
+import { inFlightPeaks } from '../scenes/match/data/in-flight-data.ts';
 import { createMatchDriver } from '../scenes/match/driver.ts';
 import { createHud, type Hud } from '../scenes/match/hud.ts';
 import { createNetDriver } from '../scenes/match/net/net-driver.ts';
@@ -462,7 +463,12 @@ export const createMatchEngine = async (
       /** Loads a weapon's shape. */
       weapon: (url) => loadWeaponModel(url, ktx, lighting)
     },
+    /** A view pool that grew past its size says so once. */
+    log: (message) => {
+      log.warn(message);
+    },
     maxRenderDpr: preset.render.maxRenderDpr,
+    peaks: inFlightPeaks(content),
     plates: hud.plates,
     scene,
     shadowBounds: shapeBoundsOf(BOT_SHAPE_URL),

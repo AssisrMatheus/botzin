@@ -10,6 +10,7 @@ import type { AnimationMixer, Mesh, Object3D } from 'three/webgpu';
 import { Group } from 'three/webgpu';
 
 import type { ClipSampler } from '../../render-kit/animation/clip-sampler.ts';
+import type { Pool } from '../../render-kit/pools/object-pool.ts';
 import type {
   BotInstance,
   WeaponModel
@@ -18,6 +19,7 @@ import type { ShapeView } from '../../render-kit/shapes/shape-view.ts';
 import type { SceneLighting } from '../../render-kit/stack/scene-lighting.ts';
 import type { DevPose } from '../../renderer/dev-pose.ts';
 import type { createBotAnimator } from './animation-driver.ts';
+import type { InFlightPeaks } from './data/in-flight-data.ts';
 import type { PlateInput } from './hud/nameplate.ts';
 import type { ShapeBounds } from './world/projected-shadow.ts';
 
@@ -26,6 +28,7 @@ import {
   createPoseScratch,
   toScene
 } from '../../match/interpolation.ts';
+import { createPool } from '../../render-kit/pools/object-pool.ts';
 import { SHAPE_FACTS } from '../../render-kit/shapes/shape-detail.ts';
 import {
   createShapeView,
@@ -61,6 +64,8 @@ export type EntityLists = {
 /** An entity's object: its holder in the scene and everything that is released with it. */
 export type EntityObject = {
   animator?: EntityAnimator;
+  /** A pooled view's handle in `pool` (a projectile or an item), given back when the entity is dropped. */
+  handle?: number;
   holder: Group;
   /** A field item's `ambient` thread through the clip sampler (T-330) and its clock in seconds (cell 0), set with the model. */
   itemSampler?: ClipSampler;
@@ -69,6 +74,8 @@ export type EntityObject = {
   mixer?: AnimationMixer;
   /** A bot's plate id and the input its fields are written into each frame (T-158: no object per bot per frame). */
   plate?: { readonly id: string; readonly input: Mutable<PlateInput> };
+  /** The pool the entity's holder came from; a bot's holder comes from the bot model. */
+  pool?: Pool<PooledView>;
   /** The `place` pass that last saw this entity (an integer epoch; `Set.clear` allocates a new table, T-330). */
   seen?: number;
   /** A bot's projected shadow slot (T-216), released with the entity. */
@@ -115,8 +122,12 @@ export type MatchDriverDeps<Bot extends DriverBot> = Readonly<{
   labels: LabelSink;
   lighting: Pick<SceneLighting, 'register' | 'unregister'>;
   loaders: ShapeLoaders;
+  /** Logs a view pool that grew past its size (once per pool). */
+  log?: (message: string) => void;
   /** The preset's render-scale ceiling, the presentation setting the inspector may change. */
   maxRenderDpr: number;
+  /** The most projectiles and items in flight at once (`inFlightPeaks`): the sizes of the view pools, built at `create`. */
+  peaks: InFlightPeaks;
   plates: PlateSink;
   scene: { add(object: Object3D): void };
   /** The bot shape's bounds the shadow box is sized by; `undefined` leaves a bot without a shadow. */
@@ -143,6 +154,9 @@ export type PlateSink = {
   remove(id: string): void;
   set(id: string, input: PlateInput): void;
 };
+
+/** What a pool hands out: a holder and the view over it. */
+export type PooledView = { holder: Group; view: ShapeView };
 
 /** Presentation settings the dev inspector may change (none is simulation state); the defaults are the shipped look. */
 export type Presentation = {
@@ -172,6 +186,9 @@ export type ShapeLoaders = {
 /** `T` with its fields writable: a per-entity scratch record the frame refills in place. */
 type Mutable<T> = { -readonly [K in keyof T]: T[K] };
 
+/** A projectile's pooled view: its holder, the plain ball it wears when the effects give it no shape, and the view. */
+type ProjectileView = PooledView & { ball: Mesh | undefined };
+
 const LIST_CAPACITY = 64;
 
 // spec: docs/specs/game/scenes/match.md#the-driver
@@ -189,6 +206,8 @@ export const createMatchDriver = <Bot extends DriverBot>(
     labels,
     lighting,
     loaders,
+    log,
+    peaks,
     plates,
     scene,
     shadowBounds,
@@ -221,6 +240,113 @@ export const createMatchDriver = <Bot extends DriverBot>(
   let plateNameOverride: null | { id: number; text: string } = null;
   // A projectile's flight direction, refilled per projectile per frame (T-158).
   const flight: [number, number, number] = [0, 0, 0];
+  /** The view a handle just acquired names. */
+  const viewOf = <T>(pool: Pool<T>, handle: number): T => {
+    const found = pool.get(handle);
+
+    if (found === undefined) {
+      throw new Error('a pool handle that was just acquired is stale');
+    }
+
+    return found;
+  };
+
+  /** Tells the renderer the meshes under a holder are gone, so it frees their render objects (and uniform buffers). */
+  const releaseMeshes = (holder: Group) => {
+    holder.traverse((node) => {
+      if ('isMesh' in node) {
+        node.dispatchEvent({ type: 'dispose' } as never);
+      }
+    });
+  };
+
+  /** Puts a holder back as `new Group()` has it: shown, at the origin, unturned. */
+  const resetHolder = (holder: Group) => {
+    holder.visible = true;
+    holder.position.set(0, 0, 0);
+    holder.rotation.set(0, 0, 0);
+    holder.scale.set(1, 1, 1);
+    holder.matrixWorldNeedsUpdate = false;
+  };
+
+  // The views of projectiles and items, built here at `create` for the original's in-flight peak (`inFlightPeaks`), taken when
+  // an entity appears and given back when it disappears, so no view is built at a spawn. `maxRetained` is the peak, so a
+  // pool that grew goes back to its size once its views are home.
+  // spec: docs/specs/game/engine/pools.md#rules
+  /**
+   * A projectile-view pool: a holder that wears the plain ball (`withBall`) or an empty one for the effects' own shape,
+   * so a spawn never adds or removes a child (a child list edit allocates).
+   */
+  const makeProjectilePool = (name: string, withBall: boolean, size: number) =>
+    createPool<ProjectileView>({
+      /** Builds a view: its holder, the ball it wears when it has one, and the write methods. */
+      create: () => {
+        const holder = new Group();
+        const mesh = withBall ? ball() : undefined;
+
+        if (mesh !== undefined) {
+          holder.add(mesh);
+        }
+        markFogOrigin(holder);
+
+        return { ball: mesh, holder, view: createShapeView(holder) };
+      },
+      /** Frees a view: its meshes' render objects, and the holder leaves the scene. */
+      dispose: (pooled) => {
+        releaseMeshes(pooled.holder);
+        pooled.holder.removeFromParent();
+      },
+      ...(log === undefined ? {} : { log }),
+      maxRetained: size,
+      name,
+      // A reused view is a fresh one: shown, at the origin, unturned, the ball's shadow flags the lighting set cleared.
+      /** Makes an idle view as fresh as a built one. */
+      reset: (pooled) => {
+        resetHolder(pooled.holder);
+        if (pooled.ball !== undefined) {
+          pooled.ball.castShadow = false;
+          pooled.ball.receiveShadow = false;
+        }
+      },
+      size
+    });
+  const projectilePool = makeProjectilePool(
+    'projectile views',
+    true,
+    peaks.projectiles
+  );
+  // The effects' shape is only taken while they exist, so no empty holder is built without them.
+  const shapePool = makeProjectilePool(
+    'shape projectile views',
+    false,
+    effects === undefined ? 0 : peaks.projectiles
+  );
+  const itemPool = createPool<PooledView>({
+    /** Builds a view: an empty holder marked as a field item. */
+    create: () => {
+      const holder = new Group();
+
+      holder.userData.fieldItem = true;
+      markFogOrigin(holder);
+
+      return { holder, view: createShapeView(holder) };
+    },
+    /** Frees a view: its meshes' render objects, and the holder leaves the scene. */
+    dispose: (pooled) => {
+      releaseMeshes(pooled.holder);
+      pooled.holder.removeFromParent();
+    },
+    ...(log === undefined ? {} : { log }),
+    maxRetained: peaks.items,
+    name: 'item views',
+    // The item's model (its dressing) belongs to one entity, so it leaves with it: an empty holder is a fresh one.
+    /** Makes an idle view as fresh as a built one. */
+    reset: (pooled) => {
+      resetHolder(pooled.holder);
+      pooled.holder.clear();
+    },
+    size: peaks.items
+  });
   /** The ids this frame's snapshot holds, kept between frames so `place` allocates no set. */
   let placeEpoch = 0;
   /** The frame's blend fraction (`1` when interpolation is off), in a cell so no branch merges a double (a tagged phi in Maglev code, T-330). */
@@ -274,12 +400,15 @@ export const createMatchDriver = <Bot extends DriverBot>(
    */
   const releaseHolder = (holder: Group) => {
     lighting.unregister(holder);
-    holder.traverse((node) => {
-      if ('isMesh' in node) {
-        node.dispatchEvent({ type: 'dispose' } as never);
-      }
-    });
+    releaseMeshes(holder);
     holder.removeFromParent();
+  };
+
+  /** Returns a projectile's or item's view to its pool (a bot's holder comes from the bot model and has none). */
+  const givePooledViewBack = ({ handle, pool }: EntityObject) => {
+    if (handle !== undefined) {
+      pool?.release(handle);
+    }
   };
 
   /** Gives a field item its model, now or when the first load ends (a failed load leaves the holder empty). */
@@ -359,11 +488,10 @@ export const createMatchDriver = <Bot extends DriverBot>(
   /** Makes the object for an entity the snapshot introduces: a bot model with a label, a projectile ball or an item. */
   const createEntity = (entity: EntityView): EntityObject => {
     if (entity.kind === 'item') {
-      const holder = new Group();
-      const object: EntityObject = { holder, view: createShapeView(holder) };
+      const handle = itemPool.acquire();
+      const { holder, view } = viewOf(itemPool, handle);
+      const object: EntityObject = { handle, holder, pool: itemPool, view };
 
-      holder.userData.fieldItem = true;
-      markFogOrigin(holder);
       scene.add(holder);
       lighting.register(holder, { cast: true, receive: true });
       dressItem(object);
@@ -372,24 +500,23 @@ export const createMatchDriver = <Bot extends DriverBot>(
     }
 
     if (entity.kind === 'projectile') {
-      const holder = new Group();
       // SingleCannon's own shape (`projectile.dts`, T-150); another weapon, or no effects, keeps the plain ball.
       const shape =
         effects !== undefined && entity.defId === effectWeapon
           ? effects.acquireProjectile()
           : undefined;
+      const pool = shape === undefined ? projectilePool : shapePool;
+      const handle = pool.acquire();
+      const { holder, view } = viewOf(pool, handle);
 
-      if (shape === undefined) {
-        holder.add(ball());
-      }
-      // `Projectile::renderObject` fogs the shape by its origin's distance (`bin:0x4b3be0`, `world-fog-shapes.ts`).
-      markFogOrigin(holder);
+      // `Projectile::renderObject` fogs the shape by its origin's distance (`bin:0x4b3be0`, `world-fog-shapes.ts`); the
+      // pooled holder was marked when it was built.
       scene.add(holder);
       lighting.register(holder, { cast: true, receive: false });
 
-      const view = createShapeView(holder);
+      const pooled = { handle, holder, pool, view };
 
-      return shape === undefined ? { holder, view } : { holder, shape, view };
+      return shape === undefined ? pooled : { ...pooled, shape };
     }
 
     const bot = bots.create();
@@ -503,6 +630,7 @@ export const createMatchDriver = <Bot extends DriverBot>(
       object.shadow?.release();
       object.shape?.release();
       releaseHolder(object.holder);
+      givePooledViewBack(object);
       labels.remove(`bot-${String(id)}`);
       plates.remove(`bot-${String(id)}`);
       entities.delete(id);
@@ -624,10 +752,11 @@ export const createMatchDriver = <Bot extends DriverBot>(
 
   /** Releases every entity object: its shadow, its projectile shape and its holder, and empties the lists. */
   const clear = () => {
-    for (const { holder, shadow, shape } of entities.values()) {
-      shadow?.release();
-      shape?.release();
-      releaseHolder(holder);
+    for (const object of entities.values()) {
+      object.shadow?.release();
+      object.shape?.release();
+      releaseHolder(object.holder);
+      givePooledViewBack(object);
     }
 
     entities.clear();
@@ -658,6 +787,9 @@ export const createMatchDriver = <Bot extends DriverBot>(
   const dispose = () => {
     clear();
     disposed = true;
+    projectilePool.dispose();
+    shapePool.dispose();
+    itemPool.dispose();
 
     if (
       itemShape !== undefined &&
@@ -694,6 +826,24 @@ export const createMatchDriver = <Bot extends DriverBot>(
     /** The ids that appeared and disappeared this tick, in two lists emptied when the tick changes. */
     lists: lists as Readonly<EntityLists>,
     place,
+    /** The view pools' sizes (views held, out and idle), for the restart check and the seam's counters. */
+    pools: () => ({
+      items: {
+        idle: itemPool.idle(),
+        out: itemPool.out(),
+        size: itemPool.size()
+      },
+      projectiles: {
+        idle: projectilePool.idle(),
+        out: projectilePool.out(),
+        size: projectilePool.size()
+      },
+      shapes: {
+        idle: shapePool.idle(),
+        out: shapePool.out(),
+        size: shapePool.size()
+      }
+    }),
     presentation,
     /** Hides or shows every bot, for the with/without comparison. */
     setBotsVisible: (visible: boolean) => {
