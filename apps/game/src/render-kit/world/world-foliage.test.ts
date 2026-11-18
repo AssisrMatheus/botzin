@@ -7,7 +7,7 @@ import { WORLD_1_FOLIAGE } from './world-foliage.ts';
 
 const MISSION = join(
   import.meta.dir,
-  '../../../..',
+  '../../../../..',
   'work/scripts/decompiled',
   WORLD_1_MISSION
 );

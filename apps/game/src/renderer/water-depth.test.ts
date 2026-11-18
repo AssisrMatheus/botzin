@@ -1,17 +1,17 @@
 import { describe, expect, test } from 'bun:test';
 
 import {
+  TERRAIN_BLOCK_SQUARES,
+  WORLD_1_EMPTY_SQUARES,
+  WORLD_1_WATER
+} from '../render-kit/world/world-environment.ts';
+import {
   buildDepthMaps,
   DEPTH_MAP_RESOLUTION,
   emptySquareMask,
   fluidRegion,
   terrainHeightAt
 } from './water-depth.ts';
-import {
-  TERRAIN_BLOCK_SQUARES,
-  WORLD_1_EMPTY_SQUARES,
-  WORLD_1_WATER
-} from './world-environment.ts';
 
 /** A heightfield with every grid point at one raw height. */
 const flat = (raw: number) =>

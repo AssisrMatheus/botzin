@@ -20,7 +20,7 @@ import {
 
 const SHAPES = join(
   import.meta.dir,
-  '../../../..',
+  '../../../../..',
   'work/assets/data/shapes/scene'
 );
 const present = existsSync(join(SHAPES, 'ribon.dts'));

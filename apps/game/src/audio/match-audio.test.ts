@@ -11,7 +11,7 @@ import { join } from 'node:path';
 import type { TickReport } from '../scenes/match/sim/tick-driver.ts';
 
 import { createWaterVolume } from '../effects/water-volume.ts';
-import { WORLD_1_WATER } from '../renderer/world-environment.ts';
+import { WORLD_1_WATER } from '../render-kit/world/world-environment.ts';
 import { createMatchAudio } from './match-audio.ts';
 import { readMissionSounds } from './mission-audio.ts';
 import { DEFAULT_SHAPE_SOUNDS } from './water-sounds.ts';

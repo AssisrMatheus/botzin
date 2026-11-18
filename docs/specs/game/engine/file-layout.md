@@ -40,7 +40,8 @@ apps/game/src/
     disposer.ts
     store.ts              createStore, freezeInDev
     event-bus.ts          the typed per-scene bus
-    webgpu.ts             renderer creation, the WebGPU check (today renderer/webgpu.ts)
+    webgpu.ts             renderer creation, the WebGPU check (moved from renderer/ by T-377)
+    webgpu-error.ts       the refusal the shell tests for without loading three.js
     viewport.ts           applies the shell's measured size to the renderer
     pointer.ts            the coalesced pointer source
     audio-context.ts      the one AudioContext, created on the first gesture
@@ -75,7 +76,8 @@ apps/game/src/
     pools/                object pool, fixed-capacity slot buffer
   scenes/
     registry.ts           scene name -> dynamic import
-    params.ts             SceneParams: every scene's params type              (pure)
+    params.ts             SceneParams: every scene's params type, and the constants the shell
+                          needs to build them (DEFAULT_MAP_ID)                (pure)
     match/
       scene.ts            the SceneDefinition: resolve, planAssets, create
       resolve.ts
@@ -97,13 +99,13 @@ only to show where they go.
 
 ## What each top-level folder may import
 
-| Folder        | May import                                                                                                                                                            | Never imports                                                 |
-| ------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------- |
-| `shell/`      | `shell/`, `@botzin/*` data packages; `engine/engine.ts` by dynamic import only; `shell/Game.tsx` alone imports `scenes/registry.ts`, which holds only dynamic imports | `render-kit/`, any other `scenes/` file, `three` (statically) |
-| `engine/`     | `engine/`, `three/webgpu`, `@botzin/*` packages                                                                                                                       | `render-kit/`, `scenes/`, `shell/` React modules              |
-| `render-kit/` | `render-kit/`, `engine/` (types and context), `three/webgpu`, `@botzin/*`                                                                                             | `scenes/`, `shell/`                                           |
-| `scenes/<a>/` | its own folder, `scenes/params.ts`, `render-kit/`, `engine/`, `@botzin/*`                                                                                             | another scene's folder, `shell/` React modules                |
-| `debug/`      | anything                                                                                                                                                              | (it is only reached behind the debug-build gate)              |
+| Folder        | May import                                                                                                                                                                                                                                                     | Never imports                                                 |
+| ------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------- |
+| `shell/`      | `shell/`, `@botzin/*` data packages; `engine/engine.ts` by dynamic import only; `shell/Game.tsx` alone imports `scenes/registry.ts`, which holds only dynamic imports; `scenes/params.ts` (types, and the constants the shell needs to build a scene's params) | `render-kit/`, any other `scenes/` file, `three` (statically) |
+| `engine/`     | `engine/`, `three/webgpu`, `@botzin/*` packages                                                                                                                                                                                                                | `render-kit/`, `scenes/`, `shell/` React modules              |
+| `render-kit/` | `render-kit/`, `engine/` (types and context), `three/webgpu`, `@botzin/*`                                                                                                                                                                                      | `scenes/`, `shell/`                                           |
+| `scenes/<a>/` | its own folder, `scenes/params.ts`, `render-kit/`, `engine/`, `@botzin/*`                                                                                                                                                                                      | another scene's folder, `shell/` React modules                |
+| `debug/`      | anything                                                                                                                                                                                                                                                       | (it is only reached behind the debug-build gate)              |
 
 - The engine does not import the registry: the composition root (`shell/Game.tsx`) passes `scenes/registry.ts` to
   `createEngine`, so `engine/` stays free of any scene. The registry holds only dynamic imports, so this one static
@@ -194,23 +196,30 @@ it, and the code's items cite the page with `// spec: docs/specs/game/engine/<pa
 The current folders map onto the tree as the match is cut out of `renderer/match-engine.ts`. Each move happens in the
 task that cuts that piece, with its tests moving beside it; nothing moves on its own.
 
-| Today                                                                                                              | Goes to                                                                        |
-| ------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------ |
-| `renderer/engine.ts` (demo scene), `renderer/webgpu.ts`                                                            | `engine/`; the demo becomes a scene or is retired                              |
-| `renderer/match-engine.ts`                                                                                         | split: `engine/`, `render-kit/`, `scenes/match/`                               |
-| `renderer/pipeline.ts`, `renderer/features/`, `scene-lighting.ts`, `world-fog*.ts`, `sky*.ts` (every `sky` module) | `render-kit/stack/`                                                            |
-| `renderer/match-model.ts`, `match-scene-objects.ts` (shape loading), `shape-detail.ts`                             | `render-kit/shapes/`                                                           |
-| `renderer/clip-sampler.ts`, `body-animation.ts`, `thread-pose.ts`                                                  | `render-kit/animation/`                                                        |
-| `renderer/bot-animator.ts`                                                                                         | mechanics to `render-kit/animation/`, choices to `scenes/match/driver.ts`      |
-| `renderer/image-animation.ts`                                                                                      | `scenes/match/data/` (the mapping as data)                                     |
-| `renderer/match-statics.ts`, `match-interiors.ts`, `mission-area-wall.ts`                                          | `render-kit/world/`                                                            |
-| `effects/`                                                                                                         | `render-kit/effects/`; `explosion-director.ts` and its data to `scenes/match/` |
-| `audio/audio-table.ts`, `ambient-table.ts`                                                                         | `scenes/match/data/`                                                           |
-| `audio/listener.ts`, `match-audio.ts`                                                                              | split: `engine/audio-context.ts`, `render-kit/audio/`, `scenes/match/`         |
-| `match/` (sim, fixed loop, frame reader, inputs, HUD wiring)                                                       | `scenes/match/sim/`, `scenes/match/`                                           |
-| `match/camera-rig.ts`                                                                                              | `scenes/match/camera-rig.ts`                                                   |
-| `net/`, `match/net-driver.ts`                                                                                      | `scenes/match/net/` until a second scene needs a connection                    |
-| `shell/`, `debug/`, `pages/`                                                                                       | stay                                                                           |
+| Today                                                                                                                                   | Goes to                                                                        |
+| --------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------ |
+| `renderer/engine.ts` (demo scene), `renderer/webgpu.ts`                                                                                 | `engine/`; the demo becomes a scene or is retired                              |
+| `renderer/match-engine.ts`                                                                                                              | split: `engine/`, `render-kit/`, `scenes/match/`                               |
+| `renderer/pipeline.ts`, `renderer/features/`, `scene-lighting.ts`, `world-fog*.ts`, `sky*.ts` (every `sky` module)                      | `render-kit/stack/`                                                            |
+| `renderer/match-model.ts`, `match-scene-objects.ts` (shape loading), `shape-detail.ts`                                                  | `render-kit/shapes/`                                                           |
+| `renderer/clip-sampler.ts`, `body-animation.ts`, `thread-pose.ts`                                                                       | `render-kit/animation/`                                                        |
+| `renderer/bot-animator.ts`                                                                                                              | mechanics to `render-kit/animation/`, choices to `scenes/match/driver.ts`      |
+| `renderer/image-animation.ts`                                                                                                           | `scenes/match/data/` (the mapping as data)                                     |
+| `renderer/match-statics.ts`, `match-interiors.ts`, `mission-area-wall.ts`                                                               | `render-kit/world/`                                                            |
+| `renderer/webgpu-error.ts`                                                                                                              | `engine/` (T-377)                                                              |
+| `renderer/shape-light.ts`, `dts-diffuse.ts`, `terrain-detail.ts`, `interior-ambient.ts`, `scalar-uniform.ts`                            | `render-kit/stack/` (T-377)                                                    |
+| `effects/additive-pass.ts`                                                                                                              | `render-kit/stack/features/` (T-377)                                           |
+| `renderer/node-materials.ts`, `static-detail.ts`, `ktx-textures.ts`                                                                     | `render-kit/shapes/` (T-377)                                                   |
+| `renderer/torque-nodes.ts`                                                                                                              | `render-kit/animation/` (T-377)                                                |
+| `renderer/world-environment.ts`, `environment.ts`, `map-environment.ts`, `world-foliage.ts`, `interior-materials.ts`, `interior-fog.ts` | `render-kit/world/` (T-377)                                                    |
+| `renderer/dev-inspector.ts`, `uniform-groups.ts`, `frame-diff.ts`                                                                       | `debug/` (T-377)                                                               |
+| `effects/`                                                                                                                              | `render-kit/effects/`; `explosion-director.ts` and its data to `scenes/match/` |
+| `audio/audio-table.ts`, `ambient-table.ts`                                                                                              | `scenes/match/data/`                                                           |
+| `audio/listener.ts`, `match-audio.ts`                                                                                                   | split: `engine/audio-context.ts`, `render-kit/audio/`, `scenes/match/`         |
+| `match/` (sim, fixed loop, frame reader, inputs, HUD wiring)                                                                            | `scenes/match/sim/`, `scenes/match/`                                           |
+| `match/camera-rig.ts`                                                                                                                   | `scenes/match/camera-rig.ts`                                                   |
+| `net/`, `match/net-driver.ts`                                                                                                           | `scenes/match/net/` until a second scene needs a connection                    |
+| `shell/`, `debug/`, `pages/`                                                                                                            | stay                                                                           |
 
 ## Outside the app
 

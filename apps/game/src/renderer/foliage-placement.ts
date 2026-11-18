@@ -6,7 +6,7 @@
 
 import { HEIGHT_SCALE } from '@botzin/terrain-view/terrain-mesh';
 
-import type { WORLD_1_FOLIAGE } from './world-foliage.ts';
+import type { WORLD_1_FOLIAGE } from '../render-kit/world/world-foliage.ts';
 
 /** The 31-bit modulus of the engine's generator (`S32_MAX`). */
 const MODULUS = 2_147_483_647;

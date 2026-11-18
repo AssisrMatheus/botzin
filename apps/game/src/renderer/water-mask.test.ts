@@ -4,14 +4,14 @@ import { describe, expect, test } from 'bun:test';
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
-import { readMapWaters } from './map-environment.ts';
+import { readMapWaters } from '../render-kit/world/map-environment.ts';
+import { TERRAIN_BLOCK_SQUARES } from '../render-kit/world/world-environment.ts';
 import { fluidRegion } from './water-depth.ts';
 import {
   acceptsFluidSpace,
   fluidAcceptedBlocks,
   tiledCells
 } from './water-mask.ts';
-import { TERRAIN_BLOCK_SQUARES } from './world-environment.ts';
 
 const ROOT = join(import.meta.dir, '../../../..');
 const CONTENT = join(ROOT, 'packages/game-schema/fixtures/content.mvp.json');

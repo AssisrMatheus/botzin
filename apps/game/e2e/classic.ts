@@ -14,7 +14,7 @@
 //   3 pose numbers    work/t-028 `compare-numbers.py final` and `compare-poses.py fire` on fresh port captures
 //   4 shape shading   T-107 mean RGB over the bot and cannon silhouettes at the two poses, within +-10%
 //   5 nameplate       src/renderer/nameplate.test.ts
-//   6 sky, water, fog src/renderer/world-environment.test.ts and world-fog.test.ts
+//   6 sky, water, fog src/render-kit/world/world-environment.test.ts and world-fog.test.ts
 //   7 terrain         T-103 four near points against work/t-102 run-4 detail-on capture, +-10% per channel
 //   8 scene objects   src/renderer/scene-objects.test.ts
 //   9 restart memory  the T-117 step 7 check (`memoryStep` in e2e/mvp.ts)
@@ -909,7 +909,7 @@ const main = async () => {
       }
       case 6: {
         return unitRow([
-          'src/renderer/world-environment.test.ts',
+          'src/render-kit/world/world-environment.test.ts',
           'src/render-kit/stack/world-fog.test.ts'
         ]);
       }

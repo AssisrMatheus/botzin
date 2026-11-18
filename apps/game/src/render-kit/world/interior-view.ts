@@ -35,14 +35,14 @@ export type InteriorEntry = {
   readonly scale: readonly number[];
 };
 
-import type { InteriorGround } from '../../renderer/interior-ambient.ts';
+import type { InteriorGround } from '../stack/interior-ambient.ts';
 
+import { convertNodeMaterials } from '../shapes/node-materials.ts';
+import { disposeShapeResources } from '../shapes/shape-template.ts';
 import {
   convertLightmappedMaterials,
   loadLightmapAtlas
-} from '../../renderer/interior-materials.ts';
-import { convertNodeMaterials } from '../../renderer/node-materials.ts';
-import { disposeShapeResources } from '../shapes/shape-template.ts';
+} from './interior-materials.ts';
 import { placeStatic } from './static-view.ts';
 
 /** What the interiors' fog pass reads beside the scene's fog model: the terrain's height range (`mHeightOffset`, `mInvHeightRange`). */
@@ -264,7 +264,7 @@ export const createMatchInteriors = (
 };
 
 /** Loads the map's interior models, once per file, and builds its interiors; none for a map without any. */
-export const loadMatchInteriors = async (
+export const loadInteriors = async (
   content: unknown,
   mapId: string,
   ktx: KTX2Loader,

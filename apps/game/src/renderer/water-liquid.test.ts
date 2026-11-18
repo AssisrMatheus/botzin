@@ -5,7 +5,7 @@ import { describe, expect, test } from 'bun:test';
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
-import { readMapWaters } from './map-environment.ts';
+import { readMapWaters } from '../render-kit/world/map-environment.ts';
 import {
   BASE_DRIFT_PHASE_RATE,
   BASE_DRIFT_RATE,

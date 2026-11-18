@@ -8,8 +8,8 @@ import { type Object3D } from 'three/webgpu';
 
 import type { SceneLighting } from '../render-kit/stack/scene-lighting.ts';
 
+import { convertNodeMaterials } from '../render-kit/shapes/node-materials.ts';
 import { disposeShapeResources } from '../render-kit/shapes/shape-template.ts';
-import { convertNodeMaterials } from './node-materials.ts';
 import {
   createReplicatedShapes,
   type ReplicatorEntry

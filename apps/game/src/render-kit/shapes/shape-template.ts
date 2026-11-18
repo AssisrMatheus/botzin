@@ -25,12 +25,9 @@ import {
 import type { RigData } from '../animation/thread-pose.ts';
 import type { SceneLighting } from '../stack/scene-lighting.ts';
 
-import {
-  convertNodeMaterials,
-  type ShapeKind
-} from '../../renderer/node-materials.ts';
 import { createClipSampler } from '../animation/clip-sampler.ts';
 import { extractRig, skeletonNodes } from '../animation/rig-data.ts';
+import { convertNodeMaterials, type ShapeKind } from './node-materials.ts';
 import {
   createShapeDetail,
   SHAPE_OWNER_KEY,

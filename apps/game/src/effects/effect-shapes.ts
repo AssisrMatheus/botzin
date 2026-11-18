@@ -31,8 +31,8 @@ import {
 
 import type { SceneLighting } from '../render-kit/stack/scene-lighting.ts';
 
+import { convertNodeMaterials } from '../render-kit/shapes/node-materials.ts';
 import { markFogOrigin } from '../render-kit/stack/world-fog-shapes.ts';
-import { convertNodeMaterials } from '../renderer/node-materials.ts';
 
 /** The DTS flags a material carries (`extras.dts.dtsFlagNames`). */
 const flagsOf = (material: Material) => {

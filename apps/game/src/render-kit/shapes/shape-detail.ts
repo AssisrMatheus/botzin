@@ -7,7 +7,7 @@ import type { Camera, Matrix4, Object3D } from 'three/webgpu';
 
 import { LOD, PerspectiveCamera } from 'three/webgpu';
 
-import type { ShapeHeader } from '../../renderer/static-detail.ts';
+import type { ShapeHeader } from './static-detail.ts';
 
 import {
   DETAIL_VIEWPORT_WIDTH,
@@ -19,7 +19,7 @@ import {
   PIXEL_SLOTS,
   selectDetailSizeFrom,
   staticPixelSizeInto
-} from '../../renderer/static-detail.ts';
+} from './static-detail.ts';
 
 /** `userData` key a bot's holder carries: the object a mounted image takes its distance and scale from. */
 export const SHAPE_OWNER_KEY = 'shapeOwner';

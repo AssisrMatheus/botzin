@@ -18,7 +18,7 @@ import {
 import type { BloomParams } from './features/bloom.ts';
 import type { SceneLighting } from './scene-lighting.ts';
 
-import { createAdditivePass } from '../../effects/additive-pass.ts';
+import { createAdditivePass } from './features/additive-pass.ts';
 import { FEATURES } from './features/registry.ts';
 import { createOverlayLayers } from './overlay-layers.ts';
 import { createStageList, type Stage, STAGE_SLOTS } from './pipeline-stages.ts';
@@ -54,7 +54,7 @@ const TONE_MAPPING_NAMES = [
 ] as const;
 
 /** Creates the match pipeline over the renderer, the scene and the camera. */
-export const createMatchPipeline = ({
+export const createPipeline = ({
   camera,
   lighting,
   preset,
@@ -323,5 +323,5 @@ export const createMatchPipeline = ({
   };
 };
 
-/** The match pipeline: the success value of {@link createMatchPipeline}. */
-export type MatchPipeline = ReturnType<typeof createMatchPipeline>;
+/** The match pipeline: the success value of {@link createPipeline}. */
+export type Pipeline = ReturnType<typeof createPipeline>;

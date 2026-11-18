@@ -14,9 +14,9 @@ import type { Engine } from '../renderer/engine.ts';
 import type { MatchEngine } from '../renderer/match-engine.ts';
 
 import { DEBUG_BUILD } from '../debug/debug-build.ts';
+import { WebGpuUnavailableError } from '../engine/webgpu-error.ts';
 import { chooseBotsPerPlayer, parseBotsPerPlayer } from '../match/bot-count.ts';
 import { chooseDifficulty, parseDifficulty } from '../match/difficulty.ts';
-import { WebGpuUnavailableError } from '../renderer/webgpu-error.ts';
 import { createGameBus } from './game-bus.ts';
 import { Hud } from './Hud.tsx';
 import { parseMapId } from './map-param.ts';

@@ -37,6 +37,10 @@ import {
 } from 'three/webgpu';
 
 import { revealDetailLevels } from '../render-kit/shapes/shape-detail.ts';
+import {
+  DETAIL_VIEWPORT_WIDTH,
+  detailScale
+} from '../render-kit/shapes/static-detail.ts';
 import { type HazeCells } from '../render-kit/stack/world-fog-shapes.ts';
 import { lookCameraAt } from './camera-look.ts';
 // The original's projected shadows on the GPU (T-216). Stock `Shadow` (`projected-shadow.ts` holds its rules) rasterises the
@@ -77,7 +81,6 @@ import {
   shadowRadiusCell,
   type ShapeBounds
 } from './projected-shadow.ts';
-import { DETAIL_VIEWPORT_WIDTH, detailScale } from './static-detail.ts';
 
 /** Shadows the receiver and the atlas hold: the match's four bots with room to spare. */
 export const MAX_SHADOWS = 8;

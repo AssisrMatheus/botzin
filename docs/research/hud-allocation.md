@@ -51,7 +51,7 @@ The values are not used: `getDepthBuffer` only compares them with `===` against 
 the real size into `image` (`WebGPUTextureUtils.js:612-628`). So seeding the canvas depth texture's image with a number
 that no drawing buffer has (`-1`) before the first render changes no comparison result and no drawn frame.
 
-**The fix (our code, `apps/game/src/renderer/webgpu.ts`, `createWebGpuRenderer`, owned by the T-314 worker that holds
+**The fix (our code, `apps/game/src/engine/webgpu.ts`, `createWebGpuRenderer`, owned by the T-314 worker that holds
 that file):** right after `new WebGPURenderer(...)` and before `renderer.init()`, write
 `const image = renderer.getCanvasTarget().depthTexture.image; image.width = -1; image.height = -1;`, citing this page.
 Verified with a fix simulation ("Verification" below): every `Vector3` store drops from 12 B to 0. The same seed applies to any

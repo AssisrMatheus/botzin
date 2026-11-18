@@ -1,3 +1,7 @@
+import {
+  FLUID_SPACE_OFFSET,
+  WORLD_1_SQUARE_SIZE
+} from '../render-kit/world/world-environment.ts';
 // The eye under the water (T-184), after the stock fluid renderer:
 // - `fluid::RunQuadTree` (`vendor/tge14/$HWNDPARENT/engine/terrain/fluidQuadTree.cc:165-184`): the surface height at the eye
 //   is `surfaceZ + (sin(0.05 eyeX + t) + sin(0.05 eyeY + t)) * waveFactor`, and `EyeSubmerged` is "the eye is under it and the
@@ -15,10 +19,6 @@
 //   `glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA)` (`bin:0x5136d0..0x5136da`), depth mask off, when the block has no submerge
 //   texture (none of the missions sets one). The blend runs on the 8-bit encoded framebuffer.
 import { fluidRegion } from './water-depth.ts';
-import {
-  FLUID_SPACE_OFFSET,
-  WORLD_1_SQUARE_SIZE
-} from './world-environment.ts';
 
 /** How far from the eye a warped vertex is held (`fluidQuadTree.cc:856,871`). */
 export const WARP_MARGIN = 0.25;

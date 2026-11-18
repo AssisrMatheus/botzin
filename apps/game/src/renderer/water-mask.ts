@@ -9,7 +9,7 @@
 import {
   FLUID_SPACE_OFFSET,
   TERRAIN_BLOCK_SQUARES
-} from './world-environment.ts';
+} from '../render-kit/world/world-environment.ts';
 
 /** Squares per block along an axis: the level-5 mask loops 9 grid points, 8 squares (`bin:0x60a140`). */
 export const SQUARES_PER_BLOCK = 8;

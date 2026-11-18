@@ -4,7 +4,9 @@ import { describe, expect, test } from 'bun:test';
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
-import { countFogVolumes } from '../render-kit/stack/world-fog-volumes.ts';
+import { WORLD_1_VISIBLE_DISTANCE } from '../../renderer/nameplate-rules.ts';
+import { WORLD_1_SUN_FLARE } from '../../renderer/world-effects.ts';
+import { countFogVolumes } from '../stack/world-fog-volumes.ts';
 import {
   packTextureUrl,
   readMapEnvironment,
@@ -12,8 +14,6 @@ import {
   terrainMaterialPath,
   terrainRoute
 } from './map-environment.ts';
-import { WORLD_1_VISIBLE_DISTANCE } from './nameplate-rules.ts';
-import { WORLD_1_SUN_FLARE } from './world-effects.ts';
 import {
   WORLD_1_EMPTY_SQUARES,
   WORLD_1_SKY,
@@ -23,7 +23,7 @@ import {
 } from './world-environment.ts';
 import { WORLD_1_FOLIAGE } from './world-foliage.ts';
 
-const ROOT = join(import.meta.dir, '../../../..');
+const ROOT = join(import.meta.dir, '../../../../..');
 const CONTENT = join(ROOT, 'packages/game-schema/fixtures/content.mvp.json');
 const MISSIONS = join(ROOT, 'work/scripts/decompiled/base/data/missions');
 const content: unknown = JSON.parse(readFileSync(CONTENT, 'utf8'));

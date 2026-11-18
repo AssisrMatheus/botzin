@@ -3,7 +3,7 @@
 > **Status:** Partial. Parameters and the render rules are cited and ported (T-087); fog on shapes and water measured (T-105); the visual comparison with the
 > original and the points marked `HYPOTHESIS` are open.
 
-What world_1's `Sky` and `WaterBlock` are and how the port draws them. Code: `apps/game/src/renderer/world-environment.ts`
+What world_1's `Sky` and `WaterBlock` are and how the port draws them. Code: `apps/game/src/render-kit/world/world-environment.ts`
 (parameters, each cited), `sky-state.ts`, `sky.ts`, `water-depth.ts`, `water.ts`, `environment.ts`. The constants are
 re-read from the mission file by `world-environment.test.ts`, so a citation cannot drift.
 
@@ -415,7 +415,7 @@ the water phase on purpose; `match.capture(seconds)` still sets it. See `docs/ma
 ## Several blocks and the liquid looks (T-226)
 
 Every `WaterBlock` of a mission is drawn, each with its own mesh (`water:<object name>`), material, depth maps, textures and bounds, from
-its own fields (`apps/game/src/renderer/environment.ts` loops over `environment.waters`; `water-liquid.ts` decides the look; `water.ts` builds
+its own fields (`apps/game/src/render-kit/world/environment.ts` loops over `environment.waters`; `water-liquid.ts` decides the look; `water.ts` builds
 the material). The tests re-read every mission's blocks from the content fixture (`water-liquid.test.ts`).
 
 - **Two paths in `fluid::Render` (`bin:0x607e20`).** `bin:0x6080b4..0x6080d5` tests the block's `m_UseDepthMap` byte (`this+0xcc`) and the

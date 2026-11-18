@@ -137,7 +137,7 @@ fixed (T-331 attempt 5; MVP 7/7 `work/runs/dc77178-c519d130a1ee0f2f/t331-mvp-i.r
 ```ts
 {
   key: 'vite-deps/three_webgpu.js updateBefore',
-  reason: 'PassNode.updateBefore (three/src/nodes/display/PassNode.js:814) renders the additive particle pass with renderer.render at :909 (ADR 0022, src/effects/additive-pass.ts); below it Renderer._renderScene does the per-object bindings work (renderers/common/Bindings.js:146-148, :356-367), the same engine work as the render entry. Skipped while no additive particle lives',
+  reason: 'PassNode.updateBefore (three/src/nodes/display/PassNode.js:814) renders the additive particle pass with renderer.render at :909 (ADR 0022, src/render-kit/stack/features/additive-pass.ts); below it Renderer._renderScene does the per-object bindings work (renderers/common/Bindings.js:146-148, :356-367), the same engine work as the render entry. Skipped while no additive particle lives',
   requiresBelow: '_renderScene'
 }
 ```

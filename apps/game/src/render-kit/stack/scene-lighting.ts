@@ -33,9 +33,10 @@ import {
   type WebGPURenderer
 } from 'three/webgpu';
 
-import type { GroundHit } from '../../renderer/interior-ambient.ts';
+import type { GroundHit } from './interior-ambient.ts';
 
-import { dtsDiffuse } from '../../renderer/dts-diffuse.ts';
+import { WORLD_1_SUN } from '../world/world-environment.ts';
+import { dtsDiffuse } from './dts-diffuse.ts';
 import {
   groundColorAtSceneInto,
   groundColorInto,
@@ -46,12 +47,11 @@ import {
   SHAPE_LIGHT_DIFFUSE_SHARE,
   SHAPE_TEXENV_RGB_SCALE,
   terrainInReach
-} from '../../renderer/shape-light.ts';
+} from './shape-light.ts';
 import {
   terrainDetailFactor,
   type TerrainDetailInput
-} from '../../renderer/terrain-detail.ts';
-import { WORLD_1_SUN } from '../../renderer/world-environment.ts';
+} from './terrain-detail.ts';
 
 /** The lights as data: one sun and the ambient term. */
 export type LightingDesc = {

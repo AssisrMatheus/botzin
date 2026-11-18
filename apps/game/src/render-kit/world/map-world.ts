@@ -10,26 +10,23 @@ import { createLogger } from '@botzin/log/logger';
 import { createTerrainMesh } from '@botzin/terrain-view/terrain-factory';
 
 import type { Disposer } from '../../engine/disposer.ts';
-import type { TextureSelections } from '../../renderer/ktx-textures.ts';
-import type { MapEnvironment } from '../../renderer/map-environment.ts';
+import type { TextureSelections } from '../shapes/ktx-textures.ts';
 import type { RenderStack } from '../stack/render-stack.ts';
+import type { MapEnvironment } from './map-environment.ts';
 
-import { loadEnvironment } from '../../renderer/environment.ts';
+import { selectedTexture } from '../shapes/ktx-textures.ts';
+import { disposeShapeResources } from '../shapes/shape-template.ts';
+import { DETAIL_VIEWPORT_WIDTH } from '../shapes/static-detail.ts';
 import {
   createInteriorProbe,
   terrainHeightAt
-} from '../../renderer/interior-ambient.ts';
-import { terrainHeightRange } from '../../renderer/interior-fog.ts';
-import { selectedTexture } from '../../renderer/ktx-textures.ts';
-import {
-  packTextureUrl,
-  terrainMaterialPath
-} from '../../renderer/map-environment.ts';
-import { DETAIL_VIEWPORT_WIDTH } from '../../renderer/static-detail.ts';
-import { disposeShapeResources } from '../shapes/shape-template.ts';
+} from '../stack/interior-ambient.ts';
 import { neutralLightmap } from '../stack/scene-lighting.ts';
-import { loadMatchInteriors } from './interior-view.ts';
-import { loadMatchStatics } from './static-view.ts';
+import { loadEnvironment } from './environment.ts';
+import { terrainHeightRange } from './interior-fog.ts';
+import { loadInteriors } from './interior-view.ts';
+import { packTextureUrl, terrainMaterialPath } from './map-environment.ts';
+import { loadStatics } from './static-view.ts';
 
 const log = createLogger().scope('map-world');
 
@@ -38,9 +35,9 @@ export type MapWorld = Readonly<{
   /** The sky, the water, the background colour and their tuning. */
   environment: Exclude<Awaited<ReturnType<typeof loadEnvironment>>, Error>;
   /** The map's interiors (T-264). */
-  interiors: Exclude<Awaited<ReturnType<typeof loadMatchInteriors>>, Error>;
+  interiors: Exclude<Awaited<ReturnType<typeof loadInteriors>>, Error>;
   /** The map's statics (T-064). */
-  statics: Exclude<Awaited<ReturnType<typeof loadMatchStatics>>, Error>;
+  statics: Exclude<Awaited<ReturnType<typeof loadStatics>>, Error>;
   /** The terrain block. */
   terrain: Awaited<ReturnType<typeof createTerrainMesh>>;
   /** The terrain's baked light, or the neutral lumel on a map without one. */
@@ -213,7 +210,7 @@ export const loadMapWorld = async (
     environment.dispose();
   });
 
-  const statics = await loadMatchStatics(
+  const statics = await loadStatics(
     inputs.content,
     map,
     ktx,
@@ -227,7 +224,7 @@ export const loadMapWorld = async (
   });
 
   // The map's interiors (T-264: the `.glb` of each `.dif`, placed as the mission places it).
-  const interiors = await loadMatchInteriors(
+  const interiors = await loadInteriors(
     inputs.content,
     map,
     ktx,

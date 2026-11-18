@@ -11,7 +11,7 @@ import { describe, expect, test } from 'bun:test';
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
-import { WORLD_1_WATER } from '../renderer/world-environment.ts';
+import { WORLD_1_WATER } from '../render-kit/world/world-environment.ts';
 import { EMITTERS, PARTICLES, PROJECTILES } from './datablocks.ts';
 import { hypotInto } from './hypot.ts';
 import { clientLifetime } from './singlecannon-effects.ts';

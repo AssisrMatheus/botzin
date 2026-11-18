@@ -26,10 +26,14 @@ import {
 
 import type { ClipSampler } from '../render-kit/animation/clip-sampler.ts';
 import type { SceneLighting } from '../render-kit/stack/scene-lighting.ts';
+import type {
+  FlareDesc,
+  SunDesc
+} from '../render-kit/world/map-environment.ts';
 import type { MissionWall } from '../render-kit/world/mission-area-wall.ts';
-import type { FlareDesc, SunDesc } from './map-environment.ts';
 
 import { createClipSampler } from '../render-kit/animation/clip-sampler.ts';
+import { loadPackTexture } from '../render-kit/shapes/ktx-textures.ts';
 import { loadConvertedShape } from '../render-kit/shapes/shape-template.ts';
 import { markFogOrigin } from '../render-kit/stack/world-fog-shapes.ts';
 import {
@@ -37,8 +41,11 @@ import {
   loadWallTexture
 } from '../render-kit/world/mission-area-wall.ts';
 import { detailSizesOf, placeStatic } from '../render-kit/world/static-view.ts';
+import {
+  WORLD_1_SKY,
+  WORLD_1_SUN
+} from '../render-kit/world/world-environment.ts';
 import { fetchDevBytes, fetchDevText } from './dev-assets.ts';
-import { loadPackTexture } from './ktx-textures.ts';
 import {
   movieJsonRoute,
   movieScriptEvents,
@@ -62,7 +69,6 @@ import {
   MOVIE_TICK_MS,
   WORLD_1_SUN_FLARE
 } from './world-effects.ts';
-import { WORLD_1_SKY, WORLD_1_SUN } from './world-environment.ts';
 import { STATIC_SHAPE_AMBIENT } from './world-scene-objects.ts';
 
 /** One ambient actor: its shape, the Rust movie that moves it, and the threads its movie's script keys start. */

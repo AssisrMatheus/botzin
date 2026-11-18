@@ -39,6 +39,7 @@ import {
   setBodyStateCells,
   transitionBodySequence
 } from '../render-kit/animation/thread-pose.ts';
+import { torqueNodeMatrices } from '../render-kit/animation/torque-nodes.ts';
 import { MOUNT_NODE } from '../render-kit/shapes/shape-template.ts';
 import {
   bodySequences,
@@ -49,7 +50,6 @@ import {
   stepImageThreadInto,
   weaponVisible
 } from './image-animation.ts';
-import { torqueNodeMatrices } from './torque-nodes.ts';
 
 /** Slots of the animator's `lastCells`. */
 /** The cells of `syncFromCells`'s input: the look pitch and the frame's fraction of a tick (T-330: no double is passed to the call). */

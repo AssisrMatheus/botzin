@@ -3,10 +3,7 @@
 // (stock `sky.cc:58,79-80`: wind (1, 0, 0), height 0, speed `0.0001 * (1 + i)`).
 import { describe, expect, test } from 'bun:test';
 
-import {
-  type MissionObjectData,
-  readSky
-} from '../../renderer/map-environment.ts';
+import { type MissionObjectData, readSky } from '../world/map-environment.ts';
 
 const base = {
   fogColor: '0.43 0.43 0.35 1',

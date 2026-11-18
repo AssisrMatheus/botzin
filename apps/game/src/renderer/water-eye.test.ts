@@ -1,6 +1,7 @@
 // T-184: the eye under the water against `fluidQuadTree.cc:165-184` and `:845-887` and `game.cc:803`.
 import { describe, expect, test } from 'bun:test';
 
+import { WORLD_1_WATER } from '../render-kit/world/world-environment.ts';
 import {
   applyFilter,
   createEyeTest,
@@ -9,7 +10,6 @@ import {
   UNDERWATER_FILTER,
   warpedHeight
 } from './water-eye.ts';
-import { WORLD_1_WATER } from './world-environment.ts';
 
 const eye = createEyeTest({
   position: WORLD_1_WATER.position,

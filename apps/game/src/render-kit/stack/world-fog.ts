@@ -22,9 +22,9 @@ import {
   Vector3
 } from 'three/webgpu';
 
-import type { SkyDesc } from '../../renderer/map-environment.ts';
+import type { SkyDesc } from '../world/map-environment.ts';
 
-import { WORLD_1_SKY } from '../../renderer/world-environment.ts';
+import { WORLD_1_SKY } from '../world/world-environment.ts';
 import { createFogOriginNode, objectFogHaze } from './world-fog-shapes.ts';
 import {
   buildFogBandsInto,

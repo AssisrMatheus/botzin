@@ -12,7 +12,7 @@ import {
   Vector2
 } from 'three/webgpu';
 
-import { WORLD_1_SKY } from '../../renderer/world-environment.ts';
+import { WORLD_1_SKY } from '../world/world-environment.ts';
 import { skyFaces } from './sky-state.ts';
 import { createSky } from './sky.ts';
 

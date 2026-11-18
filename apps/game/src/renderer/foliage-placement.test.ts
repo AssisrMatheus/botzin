@@ -1,5 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 
+import { WORLD_1_FOLIAGE } from '../render-kit/world/world-foliage.ts';
 import {
   createRandom,
   type FoliageFields,
@@ -8,7 +9,6 @@ import {
   placeFoliage,
   terrainAt
 } from './foliage-placement.ts';
-import { WORLD_1_FOLIAGE } from './world-foliage.ts';
 
 describe('MRandomLCG (mRandom.cc)', () => {
   test('it is the minimal standard generator: seed 1 gives 16807, 282475249, 1622650073, 984943658, 1144108930', () => {

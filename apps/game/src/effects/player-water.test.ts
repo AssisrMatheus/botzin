@@ -10,7 +10,7 @@ import { join } from 'node:path';
 import type { SplashBlock } from './datablocks.ts';
 import type { Vector } from './explosion-director.ts';
 
-import { WORLD_1_WATER } from '../renderer/world-environment.ts';
+import { WORLD_1_WATER } from '../render-kit/world/world-environment.ts';
 import { EMITTERS, PARTICLES, SPLASHES } from './datablocks.ts';
 import { BOT_HEIGHT, createPlayerWater, PLAYER_WATER } from './player-water.ts';
 import { createWaterVolume } from './water-volume.ts';

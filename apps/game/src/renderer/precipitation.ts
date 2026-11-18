@@ -66,7 +66,7 @@ import {
   type WebGPURenderer
 } from 'three/webgpu';
 
-import type { PrecipitationDesc } from './map-environment.ts';
+import type { PrecipitationDesc } from '../render-kit/world/map-environment.ts';
 
 /** The engine's tick in milliseconds: `processTick` runs once per 32 ms (`TickMs`, `gameProcess.h`). */
 export const TICK_MS = 32;

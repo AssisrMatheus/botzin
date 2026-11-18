@@ -16,9 +16,9 @@ import type { Disposer } from '../../engine/disposer.ts';
 import type { LightingDesc } from './scene-lighting.ts';
 import type { FogSky } from './world-fog.ts';
 
-import { WORLD_1_SKY } from '../../renderer/world-environment.ts';
+import { WORLD_1_SKY } from '../world/world-environment.ts';
 import { FEATURES } from './features/registry.ts';
-import { createMatchPipeline } from './pipeline.ts';
+import { createPipeline } from './pipeline.ts';
 
 /** A scene's render stack. */
 // spec: docs/specs/game/engine/render-kit.md#same-preset-same-pixels
@@ -30,7 +30,7 @@ export type RenderStack = {
   /** The lighting materials are prepared for. */
   readonly lighting: ReturnType<typeof FEATURES.lighting.create>;
   /** The render pipeline (stages, features, `describe`). */
-  readonly pipeline: ReturnType<typeof createMatchPipeline>;
+  readonly pipeline: ReturnType<typeof createPipeline>;
   /**
    * Renders one frame offscreen at the current camera and reads the pixels back (the test seam; it allocates, so it is
    * never on the frame path). Only the overlay layers whose bit is set in `layers` are composited (the match's capture
@@ -112,7 +112,7 @@ export const createRenderStack = (
   });
   fog.install(scene);
 
-  const pipeline = createMatchPipeline({
+  const pipeline = createPipeline({
     camera,
     lighting,
     preset,

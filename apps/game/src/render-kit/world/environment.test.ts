@@ -6,7 +6,7 @@ import { EnvironmentError, parseSkyManifest } from './environment.ts';
 
 const PACK = join(
   import.meta.dir,
-  '../../../..',
+  '../../../../..',
   'work/converted/data/skies/sky_day.json'
 );
 

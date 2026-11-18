@@ -13,20 +13,23 @@ import {
   type Vector3Like
 } from 'three/webgpu';
 
-import type { FogModel } from '../render-kit/stack/world-fog.ts';
-import type { TextureSelections } from './ktx-textures.ts';
+import type { TextureSelections } from '../shapes/ktx-textures.ts';
+import type { FogModel } from '../stack/world-fog.ts';
 import type { MapEnvironment } from './map-environment.ts';
 
-import { skyCloudParams } from '../render-kit/stack/sky-cloud-params.ts';
-import { cloudLayerCount } from '../render-kit/stack/sky-cloud-rules.ts';
-import { createSky, realFogColor } from '../render-kit/stack/sky.ts';
-import { fetchDevText } from './dev-assets.ts';
-import { applyPackColorSpace, selectedTexture } from './ktx-textures.ts';
+import { fetchDevText } from '../../renderer/dev-assets.ts';
+import { buildDepthMaps, emptySquareMask } from '../../renderer/water-depth.ts';
+import { frameFilter } from '../../renderer/water-liquid.ts';
+import { fluidAcceptedBlocks } from '../../renderer/water-mask.ts';
+import { createWater } from '../../renderer/water.ts';
+import {
+  applyPackColorSpace,
+  selectedTexture
+} from '../shapes/ktx-textures.ts';
+import { skyCloudParams } from '../stack/sky-cloud-params.ts';
+import { cloudLayerCount } from '../stack/sky-cloud-rules.ts';
+import { createSky, realFogColor } from '../stack/sky.ts';
 import { skyManifestRoute } from './map-environment.ts';
-import { buildDepthMaps, emptySquareMask } from './water-depth.ts';
-import { frameFilter } from './water-liquid.ts';
-import { fluidAcceptedBlocks } from './water-mask.ts';
-import { createWater } from './water.ts';
 
 /** Where the dev server serves the environment textures. */
 const ENVIRONMENT_ROUTE = '/__dev/environment';

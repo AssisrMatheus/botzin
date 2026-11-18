@@ -5,7 +5,7 @@ import { describe, expect, test } from 'bun:test';
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 
 import { builtInspectorLeaks, DIST } from '../../e2e/inspector.ts';
-import { fromHex, toHex } from './inspector-colour.ts';
+import { fromHex, toHex } from '../renderer/inspector-colour.ts';
 
 /** Reads a source file beside this test. */
 const source = (name: string) =>
@@ -33,13 +33,13 @@ describe('the dev inspector reaches the page only through the dev-only match eng
       ({ file, text }) =>
         !file.endsWith('dev-inspector.ts') && text.includes('dev-inspector')
     );
-    const engine = await source('./match-engine.ts');
+    const engine = await source('../renderer/match-engine.ts');
 
     expect(importers.map(({ file }) => file.split('/').pop())).toEqual([
       'match-engine.ts'
     ]);
-    expect(engine).toContain("(await import('./dev-inspector.ts'))");
-    expect(engine).not.toMatch(/from '\.\/dev-inspector\.ts'/u);
+    expect(engine).toContain("(await import('../debug/dev-inspector.ts'))");
+    expect(engine).not.toMatch(/from '[^']*dev-inspector\.ts'/u);
     expect(engine).toMatch(
       /const debugPerformance =\s+import\.meta\.env\.DEV &&/u
     );

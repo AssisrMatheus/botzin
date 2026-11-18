@@ -198,5 +198,6 @@ Events belong to one scene, never to the engine.
 - `apps/game/src/engine/scenes/` the scene manager, its state, the transition scope, the definition contract and
   navigation
 - `apps/game/src/scenes/registry.ts` the scene registry
-- `apps/game/src/scenes/params.ts` every scene's params type
+- `apps/game/src/scenes/params.ts` every scene's params type, and the constants the shell needs to build a scene's
+  params (`DEFAULT_MAP_ID`); the shell imports this file and the registry, no other `scenes/` file
 - `apps/game/src/engine/event-bus.ts` the typed per-scene event bus

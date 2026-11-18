@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 
-import { WORLD_1_SKY } from '../../renderer/world-environment.ts';
+import { WORLD_1_SKY } from '../world/world-environment.ts';
 import {
   BAN_VERTEX_CAPACITY,
   skyBanMesh,

@@ -117,7 +117,7 @@ wrong: the original draws them and the port does since T-110 (`scene-objects.md`
 
 world_1 places one `fxFoliageReplicator` (`world_1.mis:316`), and no `fxShapeReplicator`
 (`world-foliage.test.ts` checks the only `fx*` objects are it and one `fxSunLight`). Its datablock is
-`apps/game/src/renderer/world-foliage.ts`, every value cited to a line of the mission and re-read by a test.
+`apps/game/src/render-kit/world/world-foliage.ts`, every value cited to a line of the mission and re-read by a test.
 
 - Class: stock `fxFoliageReplicator` (`vendor/tge14/$HWNDPARENT/engine/game/fx/fxFoliageReplicator.cc`). Botzin's executable has
   the class name and the same field table (`work/bin/botzin.patch.exe`, file offsets `fxFoliageReplicator` 3328842,
@@ -161,7 +161,7 @@ rule is the one above; what the water map adds:
   (82 of 82). With that margin the port's list equals the original's (1000, 1.2e-4). Code read: `TerrainBlock::onAdd` `bin:0x61b880` gives the
   block a +-1e8 box (`bin:0x61ba34..0x61ba60`), `Container::castRay` `bin:0x5fbff0` has an overflow loop and a `collideLine` bin walk without a
   global-bounds clause, `castRayI` `bin:0x6160c0` and `getNormalAndHeight` `bin:0x6173a0` tile without a limit; none stops a ray at y 1040.
-  Test: `apps/game/src/renderer/world-foliage-world3.test.ts` (positions against the memory read).
+  Test: `apps/game/src/render-kit/world/world-foliage-world3.test.ts` (positions against the memory read).
 - The candidate stream re-synchronises within a few items after a different accept/reject decision (draws are 3 per candidate
   and 2 per item), so a placement is robust to a small number of wrong decisions, and a frame fits only the decisions near it.
 - Inventory of every replicator in the 10 MissionList missions: `work/t-285/inventory.md` (world_1 and world_3 foliage,

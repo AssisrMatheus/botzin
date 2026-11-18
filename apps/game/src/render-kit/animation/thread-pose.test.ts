@@ -803,8 +803,7 @@ describe('the pose of the running bot against the original node array (T-028 pos
     expect(Object.keys(botNodes)).toHaveLength(41);
 
     // The renderer's node matrices in Torque's space come from `torque-nodes.ts`, which T-028 validated.
-    const { torqueNodeMatrices } =
-      await import('../../renderer/torque-nodes.ts');
+    const { torqueNodeMatrices } = await import('./torque-nodes.ts');
     const matrices = torqueNodeMatrices(loaded.scene);
     let worst = 0;
 

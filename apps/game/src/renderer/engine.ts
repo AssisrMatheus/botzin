@@ -5,11 +5,11 @@ import { RenderTarget, SRGBColorSpace, UnsignedByteType } from 'three/webgpu';
 
 import type { GameBus } from '../shell/game-bus.ts';
 
+import { createWebGpuRenderer } from '../engine/webgpu.ts';
 import { lapAt, positionAt } from './demo-motion.ts';
 import { createDemoScene } from './demo-scene.ts';
 import { probeFrame } from './frame-probe.ts';
 import { bindRenderer } from './renderer-binding.ts';
-import { createWebGpuRenderer } from './webgpu.ts';
 
 /** Frames a manual-clock scene keeps drawing after a change, so textures and the swap chain settle. */
 const SETTLE_FRAMES = 4;

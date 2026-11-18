@@ -52,8 +52,8 @@ import type {
 } from './explosion-director.ts';
 import type { ParticleLayer } from './particle-layer.ts';
 
+import { WORLD_1_WATER } from '../render-kit/world/world-environment.ts';
 import { fetchDevBytes } from '../renderer/dev-assets.ts';
-import { WORLD_1_WATER } from '../renderer/world-environment.ts';
 import {
   type BlowUp,
   blowUpExplosion,

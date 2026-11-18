@@ -15,7 +15,7 @@ import type {
   ParticleDataInput
 } from '@botzin/movie/movie-wasm';
 
-import type { MissionObjectData } from '../renderer/map-environment.ts';
+import type { MissionObjectData } from '../render-kit/world/map-environment.ts';
 
 import { clientLifetime } from './singlecannon-effects.ts';
 

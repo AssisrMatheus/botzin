@@ -8,7 +8,7 @@ use image::{DynamicImage, ImageFormat};
 
 /// The textures a `WaterBlock` names as its surface, shore or specular mask (`water2`, `water_green`, `water_brown`,
 /// `lavapool`). The water composes its passes in the framebuffer's encoded domain and samples these raw
-/// (`apps/game/src/renderer/environment.ts`), so they keep their values and unspecified primaries (T-226).
+/// (`apps/game/src/render-kit/world/environment.ts`), so they keep their values and unspecified primaries (T-226).
 const RAW_WATER_TEXTURES: [&str; 4] = ["water2", "water_green", "water_brown", "lavapool"];
 
 /// Whether an image is sampled raw (a water texture), by its file stem.

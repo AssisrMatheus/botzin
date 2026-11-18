@@ -113,7 +113,7 @@ but overrides them before the detail draw, as described in **Detail pass combine
 
 **Runtime follow-up (T-099 attempt 2).** The two follow-up runs rendered world_1 at 800×600 inside a 1024×768 X display; neither camera position matched the T-093 reference. Read-only six-second polling of `bin:0x939754` and the viewport found repeated scale 400 with viewport 800×600; the final GUI pass replaces it with about 84.102 and an 81×81 viewport. The square size was 8 (`bin:0x9b4f18`), and the terrain's bump exponent at `[bin:0x9ba47c]+0x30c` was 8. `bin:0x625948-0x6259a6` therefore gives detail distance 46 and bump distance 8.5 at this projection. A second run's unsynchronised stack samples found 8.5 and 46.0 separated by the same 0x58 bytes as the two locals; stale stack data cannot be excluded. Full reads, writes and limitations: `work/t-099/provenance-attempt2.md`. The earlier fitted 12-unit profile is not an established engine fade; whether the bump pass explains that profile remains unresolved. At a true 1024×768 projection with the same FOV the formula gives 60 and 12. The fitted 0.25 multiplier has been removed.
 
-**Port.** `apps/game/src/renderer/terrain-detail.ts`: pure `detailFadeDistance`, `detailWeight`, `detailBlend`,
+**Port.** `apps/game/src/render-kit/stack/terrain-detail.ts`: pure `detailFadeDistance`, `detailWeight`, `detailBlend`,
 `detailRepeatsPerUnit` (tested in `terrain-detail.test.ts`) and the TSL factor `terrainDetailFactor`, multiplied into
 the baked terrain colour after its clamp, in the encoded domain, through `createSceneLighting().applyTerrainLightmap`
 (ADR 0015, decision 5). The weight is per fragment: per vertex over the port's full-resolution grid left the nearest
@@ -341,7 +341,7 @@ game copy is `work/t-028/game/botzin.patch.exe`, SHA-256 `18a1eb2e67ffddffa8e3a7
   (`work/t-107/a2/capture.json`; later material groups of the same shape were not read). Over the bot's silhouette the port is within 2% of the original without it (below), so its
   effect is not visible at these poses.
 
-**Port** (`apps/game/src/renderer/shape-light.ts`, `scene-lighting.ts` `dynamicShapeColor`, `node-materials.ts` kind `dynamic`,
+**Port** (`apps/game/src/render-kit/stack/shape-light.ts`, `scene-lighting.ts` `dynamicShapeColor`, `node-materials.ts` kind `dynamic`,
 `match-model.ts`): bot and weapon materials read the terrain lightmap's 5-bit lumels once (`applyTerrainLightmap`, decoded image),
 take X at the object's world position per draw (`onObjectUpdate`), and light `clamp(SHAPE_TEXENV_RGB_SCALE * X * (0.2 + 0.8 max(N.L, 0)) * texel)` in the
 encoded domain. Without a lightmap the sun's vector light is used. Statics and scene shapes keep T-093's model unchanged.

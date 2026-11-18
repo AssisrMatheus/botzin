@@ -14,7 +14,7 @@ import {
 import type { SceneLighting } from '../stack/scene-lighting.ts';
 
 import { fetchDevBytes } from '../../renderer/dev-assets.ts';
-import { convertNodeMaterials } from '../../renderer/node-materials.ts';
+import { convertNodeMaterials } from '../shapes/node-materials.ts';
 import {
   detailScaleInto,
   FOG_CULL,
@@ -27,7 +27,7 @@ import {
   selectDetailSizeFrom,
   type ShapeHeader,
   staticPixelSizeInto
-} from '../../renderer/static-detail.ts';
+} from '../shapes/static-detail.ts';
 import { type HazeAt, markFogOrigin } from '../stack/world-fog-shapes.ts';
 import { worldFogHaze } from '../stack/world-fog.ts';
 
@@ -355,7 +355,7 @@ export const createMatchStatics = (
 };
 
 /** Loads the map's static models and shape headers, and builds its statics, or reports why it cannot. */
-export const loadMatchStatics = async (
+export const loadStatics = async (
   content: unknown,
   mapId: string,
   ktx: KTX2Loader,

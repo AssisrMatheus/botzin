@@ -33,10 +33,10 @@ Renderer and app (`apps/game/src`):
   `:218-245` reads `maps.world_1`'s placement (comment only; the lookup takes the setup's id); `:425` `world_1_light.webp`;
   `:435` detail texture; `:497-500` foliage; `:1004` `WORLD_1_VISIBLE_DISTANCE`; `:126,148`.
 - `renderer/dev-assets.ts:87-101` (`/world_1.ter`), `renderer/demo-terrain.ts:13` (dev demo, may stay).
-- `renderer/world-environment.ts:10-152`: `WORLD_1_SKY`, `_SUN`, `_WATER`, `_EMPTY_SQUARES`, `_SQUARE_SIZE`; its test re-reads
+- `render-kit/world/world-environment.ts:10-152`: `WORLD_1_SKY`, `_SUN`, `_WATER`, `_EMPTY_SQUARES`, `_SQUARE_SIZE`; its test re-reads
   `world_1.mis`. Users: `environment.ts:24-26,76,165-186`, `world-fog.ts:22-65`, `scene-lighting.ts:48,59`
   (`MATCH_LIGHTING`), `water-depth.ts:7,91`, `dev-inspector.ts:36,582`, `match-scene-objects.ts:47`.
-- `renderer/world-foliage.ts` (`WORLD_1_FOLIAGE`, used `foliage.ts:34,91-121`, `foliage-placement.ts:9`).
+- `render-kit/world/world-foliage.ts` (`WORLD_1_FOLIAGE`, used `foliage.ts:34,91-121`, `foliage-placement.ts:9`).
 - `renderer/world-effects.ts:8` `WORLD_1_SUN_FLARE`, `renderer/world-scene-objects.ts:7,53` (`WORLD_1_MOVIE`,
   `WORLD_1_STATIC_SHAPES`), `match-scene-objects.ts:50-51,173-331`.
 - `renderer/nameplate-rules.ts:25` `WORLD_1_VISIBLE_DISTANCE = 500` (same value in iceland, `I:29`; still map data).
@@ -104,7 +104,7 @@ The sim does not model player water drag, buoyancy or the underwater speeds (`pl
 ## Renderer environment (T-193)
 
 `?map=<stem>` (`shell/map-param.ts`, absent: `world_1`) becomes `hotSeatSetup(map, seed)`; the renderer reads the map's
-environment from the content with `readMapEnvironment` (`apps/game/src/renderer/map-environment.ts`): `environments.<map>`
+environment from the content with `readMapEnvironment` (`apps/game/src/render-kit/world/map-environment.ts`): `environments.<map>`
 for `Sky`, `Sun`, `fxSunLight`, `WaterBlock`, `fxFoliageReplicator`, and `maps.<map>` for the terrain placement and
 `terrainFile`. The `WORLD_1_*` constants stay as the cited reference: `map-environment.test.ts` checks that world_1 read
 from the content equals them field for field, and re-reads both `.mis` files for every value read. Iceland's values and
@@ -127,7 +127,7 @@ their lines (`I:`):
   without one still gets `neutralLightmap()` (`scene-lighting.ts`): one lumel of 16, the blender's unity (`bin:0x603e02`).
 - **Hooks.** `movie`, `staticShapes` (drawn since T-194, below) and `precipitation` with its `PrecipitationData` (drawn since
   T-196, below) come out of the reader. `hasWiredScenery` keeps world_1's blimp and `outdoorflash` shapes and starts iceland without them (the
-  flare still draws). The TSStatic bridges draw already: `loadMatchStatics` was generic.
+  flare still draws). The TSStatic bridges draw already: `loadStatics` was generic.
 - Audio: `createMatchAudio` gets `mission: null` for a map `ambient-table.ts` has not recorded (iceland), so no world_1
   emitters or music play there (T-187).
 - **Flare box (fixed by T-199).** On iceland's frame a lighter box lay near the sun: the remote flare's quad (`sun-flare.ts`,
@@ -139,7 +139,7 @@ their lines (`I:`):
 ## Statics and scene objects (T-194)
 
 - **Bridges.** The three `TSStatic`s (`I:376-414`: `Platform_3` `woodbridge2.dts` at `-16.3516 -187.446 67.6744`,
-  `bridge_6` and `bridge_5` `woodbridge.dts`) are drawn by `loadMatchStatics` from `maps.iceland.statics`, as on world_1
+  `bridge_6` and `bridge_5` `woodbridge.dts`) are drawn by `loadStatics` from `maps.iceland.statics`, as on world_1
   (T-097); the dev route already allowed `woodbridge|woodbridge2` and T-192 converted `woodbridge*.ktx2.glb`.
 - **Movie and shapes from data.** `readMapEnvironment` reads the `Movie` with its `MoviePivot` and its single `Actor`
   (`fileName`, `autoPlay`, pivot `position`/`rotation`/`scale`, actor `dataBlock`, `id`, `length`, `cyclic`) and every

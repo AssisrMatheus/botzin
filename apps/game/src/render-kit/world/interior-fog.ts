@@ -43,9 +43,9 @@ import {
   Vector3
 } from 'three/webgpu';
 
-import type { FogModel } from '../render-kit/stack/world-fog.ts';
+import type { FogModel } from '../stack/world-fog.ts';
 
-import { DEBUG_BUILD } from '../debug/debug-build.ts';
+import { DEBUG_BUILD } from '../../debug/debug-build.ts';
 
 /** The fog texture's side (`new GBitmap(64, 64)`, `sceneGraph.cc:223`). */
 export const FOG_TEXTURE_SIZE = 64;

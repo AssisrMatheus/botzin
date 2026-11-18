@@ -157,3 +157,5 @@ teardown early. Every teardown runs even when one throws; `dispose` then rethrow
 
 - `apps/game/src/engine/disposer.ts` the disposer
 - `apps/game/src/engine/loop.ts` the frame loop and frame metrics
+- `apps/game/src/engine/webgpu.ts` renderer creation and the WebGPU check; `apps/game/src/engine/webgpu-error.ts` the
+  refusal the shell tests for without loading three.js

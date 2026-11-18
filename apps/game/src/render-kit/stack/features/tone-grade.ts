@@ -33,7 +33,7 @@ import {
   UnsignedByteType
 } from 'three/webgpu';
 
-import type { MatchPipeline } from '../pipeline.ts';
+import type { Pipeline } from '../pipeline.ts';
 
 import {
   type GRADE_LUTS,
@@ -213,7 +213,7 @@ const createToneTransform = () => {
 };
 
 /** Creates the tone and grade controller over the match pipeline; `sync` runs once per frame before the draw. */
-export const createToneGrade = (pipeline: MatchPipeline) => {
+export const createToneGrade = (pipeline: Pipeline) => {
   const tone = createToneTransform();
   const tables = new Map(
     Object.entries(GRADES).map(

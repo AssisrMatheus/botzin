@@ -5,7 +5,7 @@ import {
   FLUID_SPACE_OFFSET,
   TERRAIN_BLOCK_SQUARES,
   WORLD_1_SQUARE_SIZE
-} from './world-environment.ts';
+} from '../render-kit/world/world-environment.ts';
 
 /** `WaterBlock::eDepthMapResolution` (`waterBlock.h:61`): both depth maps are this many texels square. */
 export const DEPTH_MAP_RESOLUTION = 512;

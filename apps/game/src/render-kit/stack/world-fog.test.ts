@@ -2,7 +2,7 @@ import { expect, test } from 'bun:test';
 import { float } from 'three/tsl';
 import { Group, type Node } from 'three/webgpu';
 
-import { WORLD_1_SKY } from '../../renderer/world-environment.ts';
+import { WORLD_1_SKY } from '../world/world-environment.ts';
 import {
   fogOriginOf,
   markFogOrigin,

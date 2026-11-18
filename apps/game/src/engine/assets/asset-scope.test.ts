@@ -297,7 +297,10 @@ describe('createAssetScope', () => {
 
     cdn.documents.set(
       `${BASE}dev/index.json`,
-      JSON.stringify({ assets: '2026.11.17.1', bundles: { 'maps/x': 'm' } })
+      JSON.stringify({
+        assets: '2026-11-17-22.4.9',
+        bundles: { 'maps/x': 'm' }
+      })
     );
 
     const { runtime } = runtimeOver(cdn);

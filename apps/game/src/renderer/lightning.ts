@@ -49,7 +49,7 @@ import {
   Vector3
 } from 'three/webgpu';
 
-import type { LightningDesc } from './map-environment.ts';
+import type { LightningDesc } from '../render-kit/world/map-environment.ts';
 
 import { lightningParams } from './lightning-params.ts';
 

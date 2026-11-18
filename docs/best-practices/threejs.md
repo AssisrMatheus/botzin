@@ -18,7 +18,7 @@ re-check the names in the release notes: the WebGPU renderer still renames thing
 
 ## Renderer setup
 
-1. **One renderer, created once.** `createWebGpuRenderer` in `src/renderer/webgpu.ts` checks for an adapter, builds
+1. **One renderer, created once.** `createWebGpuRenderer` in `src/engine/webgpu.ts` checks for an adapter, builds
    `WebGPURenderer` with `forceWebGL: false`, awaits `renderer.init()` and refuses any backend that is not WebGPU
    (INV-PLATFORM-001). Never construct another one.
 2. **Await `init()` before any synchronous call.** `render`, `clear`, `hasFeature` and `initTexture` are

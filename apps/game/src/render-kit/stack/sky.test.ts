@@ -16,7 +16,7 @@ import {
   ZeroFactor
 } from 'three/webgpu';
 
-import { WORLD_1_SKY } from '../../renderer/world-environment.ts';
+import { WORLD_1_SKY } from '../world/world-environment.ts';
 import { createSky } from './sky.ts';
 
 /** A sky over blank face textures with world_1's parameters. */

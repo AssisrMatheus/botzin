@@ -1,3 +1,4 @@
+import { FLUID_SPACE_OFFSET } from '../render-kit/world/world-environment.ts';
 // Whether a point is in the water (T-150): `ShapeBase::pointInWater` (`vendor/tge14/$HWNDPARENT/engine/game/shapeBase.cc:2842`)
 // asks every `WaterBlock` for `isPointSubmergedSimple` (`terrain/waterBlock.cc:949`): the point is at or below the block's
 // surface height and `fluid::IsFluidAtXY` holds for its x and y shifted by 1024. The fluid's footprint is the region
@@ -5,7 +6,6 @@
 // region is fluid (the engine's quad tree marks a square empty only where the terrain's `emptySquares` say, and none lies
 // under the block, `world-environment.ts`). The splash and the water explosion use it.
 import { fluidRegion } from '../renderer/water-depth.ts';
-import { FLUID_SPACE_OFFSET } from '../renderer/world-environment.ts';
 
 /** The block's placement, as `WORLD_1_WATER` holds it. */
 export type WaterPlacement = {

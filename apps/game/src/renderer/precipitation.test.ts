@@ -11,7 +11,7 @@ import { Texture } from 'three/webgpu';
 import {
   type PrecipitationDesc,
   readMapEnvironment
-} from './map-environment.ts';
+} from '../render-kit/world/map-environment.ts';
 import {
   createPrecipitation,
   dropCount,

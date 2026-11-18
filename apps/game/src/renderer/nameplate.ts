@@ -61,6 +61,7 @@ import {
 
 import type { OverlayLayer } from '../render-kit/stack/overlay-layers.ts';
 
+import { scalarUniform } from '../render-kit/stack/scalar-uniform.ts';
 import { cameraViewInverse } from './camera-view.ts';
 import { glyphLayout, glyphOf, type GuiFont } from './gui-font.ts';
 import {
@@ -74,7 +75,6 @@ import {
   textOrigin,
   WORLD_1_VISIBLE_DISTANCE
 } from './nameplate-rules.ts';
-import { scalarUniform } from './scalar-uniform.ts';
 import { createSqrtSlots, sqrtSlot } from './sqrt-slot.ts';
 
 /** The drop shadow's reach: the black copy sits one pixel right and down of the colour text (`bin:0x4e5660`). */

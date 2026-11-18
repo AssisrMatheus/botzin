@@ -38,8 +38,8 @@ import {
 
 import type { OverlayLayer } from '../render-kit/stack/overlay-layers.ts';
 
+import { scalarUniform } from '../render-kit/stack/scalar-uniform.ts';
 import { windArrowRect } from '../shell/hud/classic-layout.ts';
-import { scalarUniform } from './scalar-uniform.ts';
 import {
   WIND_ARROW_FAR,
   WIND_ARROW_NEAR,

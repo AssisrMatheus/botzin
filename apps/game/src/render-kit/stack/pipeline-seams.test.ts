@@ -14,7 +14,7 @@ test('the match engine draws and reads back through the pipeline, never renderer
 });
 
 test('the renderer sets tone mapping, exposure, output colour space and buffer type in code', async () => {
-  const text = await source('../../renderer/webgpu.ts');
+  const text = await source('../../engine/webgpu.ts');
 
   expect(text).toContain('renderer.toneMapping = OUTPUT_SETTINGS.toneMapping');
   expect(text).toContain(

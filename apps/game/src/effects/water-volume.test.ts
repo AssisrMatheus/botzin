@@ -2,7 +2,7 @@
 // 43.2075 and the fluid covers x -112..400, y -592..-80 in world coordinates).
 import { describe, expect, test } from 'bun:test';
 
-import { WORLD_1_WATER } from '../renderer/world-environment.ts';
+import { WORLD_1_WATER } from '../render-kit/world/world-environment.ts';
 import { createWaterVolume } from './water-volume.ts';
 
 const water = createWaterVolume(WORLD_1_WATER);

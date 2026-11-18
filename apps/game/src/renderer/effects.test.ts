@@ -11,6 +11,10 @@ import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { Object3D, PerspectiveCamera, Texture } from 'three/webgpu';
 
+import {
+  WORLD_1_SKY,
+  WORLD_1_SUN
+} from '../render-kit/world/world-environment.ts';
 import { createMatchSceneObjects, torqueNode } from './match-scene-objects.ts';
 import {
   createTrailDriver,
@@ -27,7 +31,6 @@ import {
   SUN_FLARE_DISTANCE_FACTOR,
   WORLD_1_SUN_FLARE
 } from './world-effects.ts';
-import { WORLD_1_SKY, WORLD_1_SUN } from './world-environment.ts';
 import { WORLD_1_MOVIE } from './world-scene-objects.ts';
 
 const ROOT = join(import.meta.dir, '../../../..');

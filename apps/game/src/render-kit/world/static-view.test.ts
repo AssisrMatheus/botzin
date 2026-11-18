@@ -9,8 +9,7 @@ import { Object3D, PerspectiveCamera, Vector3 } from 'three/webgpu';
 
 import type { HazeAt } from '../stack/world-fog-shapes.ts';
 
-import { FOG_CULL } from '../../renderer/static-detail.ts';
-import { WORLD_1_SKY } from '../../renderer/world-environment.ts';
+import { FOG_CULL } from '../shapes/static-detail.ts';
 import { createWorldFogModel } from '../stack/world-fog.ts';
 import {
   createMatchStatics,
@@ -19,6 +18,7 @@ import {
   staticModelUrl,
   type StaticShape
 } from './static-view.ts';
+import { WORLD_1_SKY } from './world-environment.ts';
 
 const ROOT = join(import.meta.dir, '../../../../..');
 const MISSION = join(

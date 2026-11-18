@@ -11,7 +11,7 @@ import {
   hazeAndFog
 } from '../render-kit/stack/world-fog-volumes.ts';
 import { fogFactorOf } from '../render-kit/stack/world-fog.ts';
-import { readMapWaters } from './map-environment.ts';
+import { readMapWaters } from '../render-kit/world/map-environment.ts';
 import { lookOf } from './water-liquid.ts';
 
 const ROOT = join(import.meta.dir, '../../../..');

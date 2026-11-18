@@ -8,6 +8,10 @@ import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { PerspectiveCamera } from 'three/webgpu';
 
+import {
+  type LightningDesc,
+  readMapEnvironment
+} from '../render-kit/world/map-environment.ts';
 import { DESCRIPTIONS, PROFILES } from '../scenes/match/data/audio-table.ts';
 import { lightningLevers, lightningParams } from './lightning-params.ts';
 import {
@@ -22,7 +26,6 @@ import {
   STOCK_LIGHTNING,
   type ThunderCue
 } from './lightning.ts';
-import { type LightningDesc, readMapEnvironment } from './map-environment.ts';
 
 const ROOT = join(import.meta.dir, '../../../..');
 const CONTENT = join(ROOT, 'packages/game-schema/fixtures/content.mvp.json');

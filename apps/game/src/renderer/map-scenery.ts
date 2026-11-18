@@ -4,7 +4,10 @@
 // cited reference: `map-scenery.test.ts` checks that world_1 read from the content equals them field for field.
 //
 // Shell only (INV-STRUCTURE-005): it turns mission objects into placements; the pose rule is the Rust movie's.
-import type { MovieDesc, StaticShapeDesc } from './map-environment.ts';
+import type {
+  MovieDesc,
+  StaticShapeDesc
+} from '../render-kit/world/map-environment.ts';
 
 import { MOVIE_TICK_MS } from './world-effects.ts';
 import {

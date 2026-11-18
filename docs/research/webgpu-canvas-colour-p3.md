@@ -31,7 +31,7 @@ red-heavy and grey; neutral and warm frames moved little, which is why only the 
 
 ## Fix (rejected, removed)
 
-`apps/game/src/renderer/webgpu.ts` `tagCanvasColorSpace`: on a display reporting `(color-gamut: p3)` the canvas is tagged
+`apps/game/src/engine/webgpu.ts` `tagCanvasColorSpace`: on a display reporting `(color-gamut: p3)` the canvas is tagged
 `display-p3`, so written numbers reach the display unchanged, as the original's raw framebuffer does; other displays keep
 `srgb` (identity). Result on the real GPU: world_3 `ship-bubbles` 189 to 5 failing cells (SwiftShader 10), `under-lava`
 153 to 0.

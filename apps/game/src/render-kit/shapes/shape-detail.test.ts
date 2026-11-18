@@ -3,12 +3,8 @@ import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { Group, Mesh, Object3D, PerspectiveCamera } from 'three/webgpu';
 
-import type { ShapeHeader } from '../../renderer/static-detail.ts';
+import type { ShapeHeader } from './static-detail.ts';
 
-import {
-  readShapeHeader,
-  staticPixelSize
-} from '../../renderer/static-detail.ts';
 import {
   createShapeDetail,
   revealDetailLevels,
@@ -17,6 +13,7 @@ import {
   SHAPE_OWNER_KEY,
   shapeFactsOf
 } from './shape-detail.ts';
+import { readShapeHeader, staticPixelSize } from './static-detail.ts';
 
 /** `Bot01Shape`'s renderable detail sizes, largest first (`player.dts` details, `work/t-108/dump-details.ts`). */
 const BOT_SIZES = [145, 80, 60, 30, 18, 12, 6, 3];

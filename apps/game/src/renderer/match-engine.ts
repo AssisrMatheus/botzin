@@ -40,7 +40,11 @@ import type { GameBus } from '../shell/game-bus.ts';
 import { createMatchAudio } from '../audio/match-audio.ts';
 import { readMissionSounds } from '../audio/mission-audio.ts';
 import { DEBUG_BUILD } from '../debug/debug-build.ts';
-import { ADDITIVE_LAYER } from '../effects/additive-pass.ts';
+import { changedPixels } from '../debug/frame-diff.ts';
+import {
+  renderObjectCounts,
+  trackUniformGroups
+} from '../debug/uniform-groups.ts';
 import {
   createFootprints,
   type DECAL_BLOCKS,
@@ -60,12 +64,19 @@ import {
 } from '../engine/versions/active-match.ts';
 import { BUILD_RELEASE } from '../engine/versions/build-versions.ts';
 import { DEV } from '../engine/versions/compatibility.ts';
+import { createWebGpuRenderer } from '../engine/webgpu.ts';
 import {
   blendPose,
   blendPoseInto,
   createPoseScratch,
   toScene
 } from '../match/interpolation.ts';
+import {
+  createKtxLoader,
+  loadPackTexture,
+  loadTextureSelections,
+  selectedTexture
+} from '../render-kit/shapes/ktx-textures.ts';
 import { SHAPE_FACTS } from '../render-kit/shapes/shape-detail.ts';
 import {
   loadBotModel,
@@ -81,9 +92,16 @@ import {
   TRANSFORM_YAW,
   TRANSFORM_Z
 } from '../render-kit/shapes/shape-view.ts';
+import { DETAIL_VIEWPORT_WIDTH } from '../render-kit/shapes/static-detail.ts';
+import { ADDITIVE_LAYER } from '../render-kit/stack/features/additive-pass.ts';
 import { createRenderStack } from '../render-kit/stack/render-stack.ts';
 import { markFogOrigin } from '../render-kit/stack/world-fog-shapes.ts';
 import { parseDevFogStart } from '../render-kit/stack/world-fog.ts';
+import {
+  type LightningDesc,
+  readMapEnvironment,
+  terrainRoute
+} from '../render-kit/world/map-environment.ts';
 import {
   loadMapWorld,
   WORLD_CANVAS_HEIGHT,
@@ -124,6 +142,7 @@ import {
   type SimSession
 } from '../scenes/match/sim/sim-wasm.ts';
 import { createMatchDriver } from '../scenes/match/sim/tick-driver.ts';
+import { DEFAULT_MAP_ID } from '../scenes/params.ts';
 import { chat } from '../shell/hud/chat-store.ts';
 import { createBotAnimator, SYNC_ALPHA, SYNC_PITCH } from './bot-animator.ts';
 import { lookCameraAt } from './camera-look.ts';
@@ -153,27 +172,14 @@ import {
   torqueMatrix
 } from './dev-pose.ts';
 import { createFoliage } from './foliage.ts';
-import { changedPixels } from './frame-diff.ts';
 import { type GuiFont, loadGuiFont } from './gui-font.ts';
 import { weaponImageOf } from './image-animation.ts';
-import {
-  createKtxLoader,
-  loadPackTexture,
-  loadTextureSelections,
-  selectedTexture
-} from './ktx-textures.ts';
 import {
   createLightning,
   type Lightning,
   RECORDS_PER_STRIKE,
   STOCK_LIGHTNING
 } from './lightning.ts';
-import {
-  DEFAULT_MAP_ID,
-  type LightningDesc,
-  readMapEnvironment,
-  terrainRoute
-} from './map-environment.ts';
 import { sceneryOf } from './map-scenery.ts';
 import { loadMatchReplicas } from './match-replicas.ts';
 import { loadMatchSceneObjects } from './match-scene-objects.ts';
@@ -191,7 +197,6 @@ import {
 import { shapeBoundsOf } from './projected-shadow.ts';
 import { createRadar, type Radar } from './radar.ts';
 import { bindRenderer } from './renderer-binding.ts';
-import { DETAIL_VIEWPORT_WIDTH } from './static-detail.ts';
 import { trajectoryAidParams } from './trajectory-aid-params.ts';
 import {
   END_FLOATS as AID_END_FLOATS,
@@ -202,10 +207,8 @@ import {
   effectiveCeiling
 } from './trajectory-aid.ts';
 import { createUnderwaterSync } from './underwater-filter.ts';
-import { renderObjectCounts, trackUniformGroups } from './uniform-groups.ts';
 import { animationSeconds } from './water-clock.ts';
 import { fluidRegion } from './water-depth.ts';
-import { createWebGpuRenderer } from './webgpu.ts';
 import { createWindArrow, type WindArrow } from './wind-arrow.ts';
 import { loadWorldEmitters, type WorldEmitterSet } from './world-emitters.ts';
 import { createWorldLabels } from './world-labels.ts';
@@ -349,7 +352,7 @@ export const createMatchEngine = async ({
   // production build never contains the module or the addon.
   const inspector =
     debugPerformance && new URL(page.href).searchParams.has('inspector')
-      ? (await import('./dev-inspector.ts')).attachInspector(renderer)
+      ? (await import('../debug/dev-inspector.ts')).attachInspector(renderer)
       : undefined;
 
   // The restart check names the group of every uniform buffer (T-220); debug and dev only.

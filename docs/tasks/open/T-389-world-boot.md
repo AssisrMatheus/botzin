@@ -26,8 +26,9 @@ orchestrator defaults in [T-370](T-370-match-scene.md)):
 - **Creates:** `scenes/match/world.ts` (lines 477-691, 812-827, 2095-2152 and the world part of `draw`: stack,
   projected shadows, map world, replicas, scenery, precipitation, mission wall, scene objects, foliage, Modern switch,
   tone grade) and `scenes/match/sim/sim-files.ts` (386-476: content, sim, terrain, shapes fetches). Places
-  `renderer/{match-scene-objects,match-replicas,map-scenery,foliage*,precipitation,projected-shadow*,underwater-filter,water-*,sun-flare*,world-emitters,world-effects,world-scene-objects,movie-pose,replicated-shapes,smoke-trail,translucent-order*}.ts`
-  (Q9). `parseDevFogStart` to `scenes/match/` or `debug/` (T-368 note).
+  `renderer/{match-scene-objects,match-replicas,map-scenery,foliage*,precipitation,projected-shadow*,underwater-filter,water,water-*,sun-flare*,world-emitters,world-effects,world-scene-objects,movie-pose,replicated-shapes,smoke-trail,translucent-order*}.ts`
+  (Q9; `water.ts` itself named by T-377's Validation 1: `render-kit/world/environment.ts` imports it and the
+  `water-*` modules until this child places them). `parseDevFogStart` to `scenes/match/` or `debug/` (T-368 note).
 - **Fixes:** **P4**: `statics.update` takes the detail height through the `WORLD_*` cells; `projectedShadows.update`
   takes milliseconds in a cell, not `clock.seconds * 1000`.
 - **Depends on:** T-379.

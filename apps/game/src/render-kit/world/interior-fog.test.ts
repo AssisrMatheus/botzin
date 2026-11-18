@@ -4,7 +4,7 @@
 import { describe, expect, test } from 'bun:test';
 import { BoxGeometry, Mesh, Object3D } from 'three/webgpu';
 
-import { createWorldFogModel } from '../render-kit/stack/world-fog.ts';
+import { createWorldFogModel } from '../stack/world-fog.ts';
 import {
   buildFogTexels,
   FOG_TEXTURE_SIZE,

@@ -9,7 +9,7 @@ import {
   Scene
 } from 'three/webgpu';
 
-import { createWebGpuRenderer } from '../../../renderer/webgpu.ts';
+import { createWebGpuRenderer } from '../../../engine/webgpu.ts';
 import { fogFeature } from './fog.ts';
 import { lightingFeature } from './lighting.ts';
 import { outputFeature } from './output.ts';

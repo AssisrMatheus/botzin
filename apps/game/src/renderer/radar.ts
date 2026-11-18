@@ -37,6 +37,10 @@ import {
 import type { OverlayLayer } from '../render-kit/stack/overlay-layers.ts';
 
 import {
+  type ScalarNode,
+  scalarUniform
+} from '../render-kit/stack/scalar-uniform.ts';
+import {
   botMarkerFrame,
   createMarkerOffset,
   createRadarFrame,
@@ -49,7 +53,6 @@ import {
   targetMarkerFrame
 } from '../shell/hud/radar-rule.ts';
 import { radarParams } from './radar-params.ts';
-import { type ScalarNode, scalarUniform } from './scalar-uniform.ts';
 
 /** The dev routes of the two bitmaps (`apps/game/astro.config.mjs` `HUD_IMAGE_URL`; local only). */
 const BASE_ROUTE = '/__dev/hud/radar_base.png';

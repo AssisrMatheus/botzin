@@ -5,12 +5,12 @@ import { describe, expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
 
 import content from '../../../../../../packages/game-schema/fixtures/content.mvp.json';
+import { readMapEnvironment } from '../../../render-kit/world/map-environment.ts';
 import {
   PARAM_FLOATS,
   RECORD_FLOATS,
   ruleBlock
 } from '../../../renderer/lightning.ts';
-import { readMapEnvironment } from '../../../renderer/map-environment.ts';
 import { loadSimWasm } from './sim-wasm.ts';
 
 const WASM = new URL(

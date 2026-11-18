@@ -26,17 +26,20 @@ import {
   type WebGPURenderer
 } from 'three/webgpu';
 
-import type { MatchPipeline } from '../render-kit/stack/pipeline.ts';
+import type { Pipeline } from '../render-kit/stack/pipeline.ts';
 import type { SceneLighting } from '../render-kit/stack/scene-lighting.ts';
 import type { FogModel } from '../render-kit/stack/world-fog.ts';
-import type { Environment } from './environment.ts';
-import type { SunDesc } from './map-environment.ts';
-import type { ProjectedShadows } from './projected-shadow-view.ts';
+import type { Environment } from '../render-kit/world/environment.ts';
+import type { SunDesc } from '../render-kit/world/map-environment.ts';
+import type { ProjectedShadows } from '../renderer/projected-shadow-view.ts';
 
 import { realFogColor } from '../render-kit/stack/sky.ts';
-import { fromHex, type Rgb, toHex } from './inspector-colour.ts';
-import { GLOBAL_SHADOW_DETAIL } from './projected-shadow.ts';
-import { sunDirectionFromAngles, WORLD_1_SUN } from './world-environment.ts';
+import {
+  sunDirectionFromAngles,
+  WORLD_1_SUN
+} from '../render-kit/world/world-environment.ts';
+import { fromHex, type Rgb, toHex } from '../renderer/inspector-colour.ts';
+import { GLOBAL_SHADOW_DETAIL } from '../renderer/projected-shadow.ts';
 
 /** The `data-testid` of the panel, and the marker the production-bundle check searches for. */
 export const DEV_INSPECTOR_MARKER = 'botzin-dev-inspector';
@@ -59,7 +62,7 @@ export type InspectorTargets = {
     readonly object: { visible: boolean };
   }[];
   readonly lighting: SceneLighting;
-  readonly pipeline: MatchPipeline;
+  readonly pipeline: Pipeline;
   readonly presentation: Presentation;
   /** The projected shadows (T-216); the levers are absent without them. */
   readonly shadows?: ProjectedShadows;

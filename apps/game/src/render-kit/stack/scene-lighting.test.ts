@@ -1,7 +1,7 @@
 import { expect, test } from 'bun:test';
 import { Group, Vector3, type WebGPURenderer } from 'three/webgpu';
 
-import type { GroundHit } from '../../renderer/interior-ambient.ts';
+import type { GroundHit } from './interior-ambient.ts';
 
 import {
   createSceneLighting,

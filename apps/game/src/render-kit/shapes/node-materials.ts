@@ -7,7 +7,7 @@ import {
   type Object3D
 } from 'three/webgpu';
 
-import type { SceneLighting } from '../render-kit/stack/scene-lighting.ts';
+import type { SceneLighting } from '../stack/scene-lighting.ts';
 
 /** `dynamic`: a player and the image it mounts (ground-lit, T-107); `static`: mission statics and scene objects (T-093). */
 export type ShapeKind = 'dynamic' | 'static';

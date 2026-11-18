@@ -103,5 +103,6 @@ mechanics are already in the kit.
 ## Covers
 
 - `apps/game/src/render-kit/animation/` the shared per-shape data (`rig-data.ts`), the pose state and its mechanics
-  (`thread-pose.ts`), the thread timing (`body-animation.ts`) and the clip player and sampler (`clip-sampler.ts`)
+  (`thread-pose.ts`), the thread timing (`body-animation.ts`), the clip player and sampler (`clip-sampler.ts`) and the
+  dev-only node matrices of a posed shape (`torque-nodes.ts`)
 - `apps/game/src/renderer/bot-animator.ts` the match's use of them until the match driver takes it over (T-370)

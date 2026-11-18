@@ -28,11 +28,11 @@ import {
   type Texture
 } from 'three/webgpu';
 
+import type { FoliageReplicator } from '../render-kit/world/map-environment.ts';
 import type { FoliageItem, TerrainGround } from './foliage-placement.ts';
-import type { FoliageReplicator } from './map-environment.ts';
 
+import { WORLD_1_FOLIAGE } from '../render-kit/world/world-foliage.ts';
 import { placeFoliageWasm } from './foliage-wasm.ts';
-import { WORLD_1_FOLIAGE } from './world-foliage.ts';
 
 /** Builds the instanced billboard mesh for placed items and the foliage texture. */
 export const createFoliageMesh = (

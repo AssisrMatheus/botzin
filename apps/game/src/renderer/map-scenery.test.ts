@@ -14,7 +14,7 @@ import {
   VectorKeyframeTrack
 } from 'three/webgpu';
 
-import { readMapEnvironment } from './map-environment.ts';
+import { readMapEnvironment } from '../render-kit/world/map-environment.ts';
 import {
   movieJsonRoute,
   movieScriptEvents,

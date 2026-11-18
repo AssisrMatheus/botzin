@@ -30,11 +30,11 @@ import {
   UnsignedByteType
 } from 'three/webgpu';
 
-import type { FogModel } from '../render-kit/stack/world-fog.ts';
+import type { FogModel } from '../stack/world-fog.ts';
 
-import { DEBUG_BUILD } from '../debug/debug-build.ts';
+import { DEBUG_BUILD } from '../../debug/debug-build.ts';
+import { SHAPE_TEXENV_RGB_SCALE } from '../stack/shape-light.ts';
 import { createInteriorFog, interiorBox } from './interior-fog.ts';
-import { SHAPE_TEXENV_RGB_SCALE } from './shape-light.ts';
 
 /** Dev and debug builds only: `?interiorhazeonly` draws interiors black under the haze (T-287 readout). */
 const HAZE_ONLY =

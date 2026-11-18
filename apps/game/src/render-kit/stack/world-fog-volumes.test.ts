@@ -5,10 +5,7 @@ import { describe, expect, test } from 'bun:test';
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
-import {
-  type MissionObjectData,
-  readSky
-} from '../../renderer/map-environment.ts';
+import { type MissionObjectData, readSky } from '../world/map-environment.ts';
 import { skyBans, skyBox } from './sky-state.ts';
 import {
   buildFogBands,

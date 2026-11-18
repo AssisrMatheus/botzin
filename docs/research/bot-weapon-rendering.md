@@ -101,7 +101,7 @@ Sequence names come from the thread's own shape: index `(sequence - [[instance+0
 horizontal FOV), bot matrix, root, arm and `look` threads, weapon, image state, sequence, position and scale, and all 41 bot node matrices (the
 original's `TSShapeInstance::mNodeTransforms`, vector at `instance+0x28`, stock `ts/tsShapeInstance.h:207`) agree to 2.3e-4 (positions 1e-4 and
 thread positions 1e-6 as in attempt 1; nodes 2e-3, the difference between the engine's normalised lerp and three.js' slerp between two keys). The
-port side of the node check is `apps/game/src/renderer/torque-nodes.ts` (a node's matrix in Torque's model space, the axis map undone). The `Moving`
+port side of the node check is `apps/game/src/render-kit/animation/torque-nodes.ts` (a node's matrix in Torque's model space, the axis map undone). The `Moving`
 image state was not in the snapshot's `ImageStateName` in attempt 2 (the pose seam takes it as a pin, `moving`, sequence `Deactivate`); T-106 added it and
 the simulation enters it now (below).
 

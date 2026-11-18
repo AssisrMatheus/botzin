@@ -4,6 +4,9 @@
 - **Agent:** main loop (the orchestrator session itself; [Main loop first](../../architecture/agent-loop.md#main-loop-first)); validator: re-architect
 - **Oracle:** `integrity.test.ts` PASS; `pnpm --filter @botzin/release start check --root work/cdn` PASS on the new version; an `e2e/versions.ts` case: the match plays the released sim from `tooling/release serve` to tick N, and the same with one byte of `content.json` changed in a copy stops with an error naming `IntegrityError` before tick 0; a dev page with a broken `/__dev/assets/dev/index.json` stops at boot like a released one.
 - **Attempts:** 0/3
+- **Places** (T-377 Validation 1): `renderer/dev-assets.ts` (the `/__dev/` fetch helpers). `render-kit/world/environment.ts`
+  and `render-kit/world/static-view.ts` import it; with the dev assets index it moves to `engine/assets/` (or the kit
+  reads through the asset scope), so the kit imports nothing from `renderer/`.
 - **Depends on:** T-366 unblocked, T-389.
 - **Parent:** T-370
 

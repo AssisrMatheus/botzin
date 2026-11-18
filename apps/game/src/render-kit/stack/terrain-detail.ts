@@ -24,9 +24,9 @@ import {
   type Texture
 } from 'three/webgpu';
 
-import type { FogModel } from '../render-kit/stack/world-fog.ts';
+import type { FogModel } from './world-fog.ts';
 
-import { applyPackColorSpace } from './ktx-textures.ts';
+import { applyPackColorSpace } from '../shapes/ktx-textures.ts';
 
 /**
  * Texture repeats across the block's 62 grid squares of the detail texture: the texture coordinate is `x * 62 / width`

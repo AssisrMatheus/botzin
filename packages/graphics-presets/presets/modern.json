@@ -8,7 +8,7 @@
     "lighting.shadows": "docs/adr/0015-renderer-pipeline-seams.md Decision 5",
     "output.toneMapping": "docs/adr/0015-renderer-pipeline-seams.md Decision 4",
     "render.maxRenderDpr": "docs/adr/0018-graphics-presets.md Owner answers 1 (2026-11-07)",
-    "render.msaaSamples": "apps/game/src/renderer/webgpu.ts antialias; three.js r186 Renderer.js constructor samples"
+    "render.msaaSamples": "apps/game/src/engine/webgpu.ts antialias; three.js r186 Renderer.js constructor samples"
   },
   "features": {
     "bloom": {

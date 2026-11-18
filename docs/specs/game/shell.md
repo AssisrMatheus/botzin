@@ -366,7 +366,7 @@ state is not the original's.
 The match renderer can run r186's three.js Inspector, dev server only, for performance work and troubleshooting. Open
 `http://localhost:4321/?match&debug&inspector` (`pnpm --filter @botzin/game dev`; add `&clock=manual` to freeze the
 simulation clock while you look). The production build ignores the flag: `match-engine.ts` imports
-`renderer/dev-inspector.ts` with a dynamic `import()` behind `import.meta.env.DEV && ?debug`, and `match-engine.ts`
+`debug/dev-inspector.ts` with a dynamic `import()` behind `import.meta.env.DEV && ?debug`, and `match-engine.ts`
 itself is only reachable in dev, so the Inspector, its add-ons and the panel never enter `dist`
 (`e2e/inspector.ts` loads the preview page with the flag, and greps every built file for the Inspector's own strings;
 `dev-inspector.test.ts` repeats the grep whenever `dist` exists). The default `?match` page is unchanged: no panel, no
@@ -562,7 +562,7 @@ bans still carry their own per-vertex alpha and do not call `factor` (T-091 left
 material audit checks that the other loaded materials receive the scene node; the pure factor test checks the cited curve. See
 [`research/sky-water.md`](../../research/sky-water.md) for the binary evidence and remaining visual comparison.
 
-The match draws world_1's `Sky` and `WaterBlock` (`renderer/environment.ts`; parameters, rules and the differences from the
+The match draws world_1's `Sky` and `WaterBlock` (`render-kit/world/environment.ts`; parameters, rules and the differences from the
 original: [`research/sky-water.md`](../../research/sky-water.md)). Both are `MeshBasicNodeMaterial`s with their own
 `three/tsl` graphs, named `sky:box`, `sky:bans` and `water:River` in the scene and in `match.materialAudit()`:
 

@@ -1,8 +1,15 @@
 // Every scene's params type, by scene name: the only thing one scene knows about another (with `context.navigate`).
 // Params are plain data with a `versions` field; each scene's own fields are that scene's contract, added with the
-// scene (T-370 adds the match). Pure: types only.
+// scene (T-370 adds the match). Pure: types, and the constants the shell needs to build a scene's params.
 
 import type { Versions } from '../engine/versions/versions.ts';
+
+/**
+ * The map a match without `?map=` plays (the port's only map before T-189). Here, not in the render kit, because the
+ * shell reads it and reaches scenes only through this file and the registry (T-377).
+ */
+// spec: docs/specs/game/engine/file-layout.md#what-each-top-level-folder-may-import
+export const DEFAULT_MAP_ID = 'world_1';
 
 /** What every scene's params carry. */
 // spec: docs/specs/game/engine/scene-management.md#scenes-and-their-params

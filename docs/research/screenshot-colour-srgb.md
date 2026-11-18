@@ -7,7 +7,7 @@ Chrome on Wayland learning the display colour space, and is avoided at launch, n
 
 - A canvas configured like the renderer's (`rgba16float`, `alphaMode: premultiplied`, `toneMapping: extended`; three.js
   r186 `WebGPUUtils.getPreferredCanvasFormat` returns `rgba16float` when `outputBufferType` is HalfFloat, and the port sets
-  HalfFloat, `renderer/webgpu.ts:35`) clearing (0.2, 0.6, 0.6): the screenshot reads (82, 151, 152) with an embedded
+  HalfFloat, `engine/webgpu.ts:35`) clearing (0.2, 0.6, 0.6): the screenshot reads (82, 151, 152) with an embedded
   "Display P3 Gamut with sRGB Transfer" profile, **and so does a plain DOM `rgb(51, 153, 153)` swatch on the same page**
   (`out/real-hdr.png`): the whole screenshot is P3-encoded, not only the canvas.
 - The same probe with the default canvas (`bgra8unorm`, opaque or premultiplied, standard tone mapping) reads exactly

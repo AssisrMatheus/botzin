@@ -187,8 +187,7 @@ describe('rawBaseTexture (T-270)', () => {
   test('is the same image as plain bytes with a mip chain, one per source, freed with it', async () => {
     const { NoColorSpace, SRGBColorSpace, Texture } =
       await import('three/webgpu');
-    const { rawBaseTexture } =
-      await import('../../renderer/interior-materials.ts');
+    const { rawBaseTexture } = await import('./interior-materials.ts');
     const image = { height: 1, width: 1 };
     const map = new Texture(image as unknown as HTMLImageElement);
 
