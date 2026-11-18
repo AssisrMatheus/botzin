@@ -18,7 +18,7 @@ _Last updated: 2026-11-18_
 
 | State   | Count |
 | ------- | ----- |
-| Open    | 93    |
+| Open    | 94    |
 | Blocked | 2     |
 | Done    | 288   |
 

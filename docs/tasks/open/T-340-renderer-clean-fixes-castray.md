@@ -8,6 +8,7 @@
   2. Classic 10/10 with no re-bless, restart plus its planted control, MVP 7/7 (run records).
 - **Attempts:** 2/3
 - **Depends on:** T-330, T-328
+- **Parent:** T-400 (owner, 2026-11-18: the app-wide allocation tasks are one optimization task of their own, outside T-360; [T-400](T-400-zero-per-frame-allocation.md))
 
 ## Objective
 

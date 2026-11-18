@@ -73,6 +73,12 @@ numbers say so, one kind at a time.
   `e2e/run.ts`): a mutation run needs only the first FAIL, and mutants that break the page now wait out the 600 s
   timeout (T-366 attempt 5). Add after T-366 commits (the harness is in its oracle snapshot).
 
+- **Closing T-360 (owner, 2026-11-18: "close 360 when it is done, you decide what is done"):** it closes when T-379 to
+  T-393 are done and the closing suites (test:e2e, Classic, MVP, levers) pass on one key, with its own allocation
+  sites gone (P1, P3, P4, P6, P7) and none added, and every engine spec page whose code it built has `## Covers`.
+  Outside it, as their own tasks: T-371, T-394, T-398 and T-400 (the app-wide zero-allocation work, merged by the
+  owner into one optimization task). The owner's URL rule (only the page reads the URL) landed with T-379.
+
 ## Questions
 
 ## Attempt log

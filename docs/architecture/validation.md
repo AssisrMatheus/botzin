@@ -117,6 +117,14 @@ the cause of any FAIL.
   line, duration and log, and passes only when every survivor is on the equivalent list
   ([`tooling/index.md`](../../tooling/index.md#mutate)); validators do not write their own runner.
 - **Group by batch.** Tasks finished together share one validator run, with one verdict per task.
+- **Batched, and the list comes first (owner, 2026-11-18).** One validator run per batch of tasks, not one per task;
+  a second pass only for a task that failed. The orchestrator draws each task's mutation list before the work starts
+  (`work/<task>/oracle/`), so the worker writes its tests against it and the batch validator runs every list once.
+- **A move-only commit needs no validator** (orchestrator decision under the same rule): typecheck, lint, the same
+  test count and one browser smoke, checked by the orchestrator; the batch validator reads the diff.
+- **Parallel work runs in scope-only worktrees, coding workers included** (owner, 2026-11-18): one worktree per task,
+  built from its write paths; the orchestrator brings each finished diff into the main tree and commits it. When
+  several tasks cut one large file, the file is split mechanically first so the write paths are disjoint.
 - **Logs and profiles for every run.** Each oracle and validator run keeps what a fix needs: its run record (log and
   result), the failing test names per mutant, for a browser run the console and network logs and a frame of the
   failing state, the allocation-site report for an allocation gate, and per-test timings or a performance trace for a

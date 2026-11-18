@@ -13,6 +13,7 @@
      to baseline, planted control still FAILs) pass. Logic, values and drawn frames unchanged.
 - **Attempts:** 2/3 (second budget from 2026-11-17; the first 3/3 is in the log)
 - **Depends on:** T-214 (the gate and the site list)
+- **Parent:** T-400 (owner, 2026-11-18: the app-wide allocation tasks are one optimization task of their own, outside T-360; [T-400](T-400-zero-per-frame-allocation.md))
 
 ## Objective
 
