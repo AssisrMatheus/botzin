@@ -3,7 +3,7 @@
 - **Goal:** G1
 - **Agent:** re-analyst (Sonnet, scope-only worktree; owner method 2026-11-18); validator: re-architect
 - **Oracle:** `object-pool.test.ts` (most recent first, aliasing throws, `maxRetained`, dispose frees idle and out, a stale handle misses); `--only dev:effects`, `--mode restart` (pool sizes back to baseline), allocation oracle (the `SINGLE/LATE createShapeView` line at a projectile spawn, T-368 Validation 2, gone).
-- **Attempts:** 1/3
+- **Attempts:** 2/3
 - **Depends on:** T-382.
 - **Parent:** T-370
 
@@ -75,3 +75,13 @@ gone (owner Q13).
 - **Glossary:** none new.
 - **Rule 1 (orchestrator):** the rule list first said `reset` runs on acquire; pools.md says on release and outranks it, so the rule was corrected and the pool resets on release.
 - **Merged (orchestrator):** over T-385 and T-388 (`553e97e`): two overlaps (the driver's `plates` argument now `hud.plates`; an import).
+
+### Validation 1 (re-architect, 2026-11-18) and fix pass 1 (validation V1 survivors D11, D22, E01, E02, E03)
+
+- **Validation 1:** FAIL, mutants 45/55 (equivalent P10, P24, D18, D19, D24); survivors D11, D22, E01-E03, all test gaps (`work/t384/oracle/run-1/`, findings `work/t384fix/findings.md`).
+
+Tests only. D11: driver.test.ts "with the effects the shape pool is built with the pool". D22: item-reuse test counts the
+dressing mesh's `dispose` event. E01-E03: `renderer/match-engine.wiring.test.ts` (source-order, pool lines only). Cosmetic: the
+pools `kit-imports.test.ts` header says "pools folder". Mutants KILLED by hand: D11, D22, E01, E02, E03.
+
+- Merged by the orchestrator on top of T-387 (`152fc8d`); second pass in batch validation V2 with T-387.

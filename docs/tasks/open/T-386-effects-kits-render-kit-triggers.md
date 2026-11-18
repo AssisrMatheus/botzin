@@ -3,7 +3,7 @@
 - **Goal:** G1
 - **Agent:** re-analyst (Sonnet, scope-only worktree; owner method 2026-11-18); validator: re-architect
 - **Oracle:** every moved test PASS with the same count; `render-kit/effects/` imports nothing from `scenes/` (lint zone); `--only dev:effects`, `--mode map-swamp` (lightning, one map); allocation oracle (no new site; T-328 tails unchanged).
-- **Attempts:** 1/3
+- **Attempts:** 2/3
 - **Depends on:** T-384.
 - **Parent:** T-370
 
@@ -52,3 +52,17 @@ gone (owner Q13).
 - Mutants killed (hand-applied, test fails, reverted): 28 of 28 after two tests were added (survivors found and fixed: `flyingList.length = kept`, x-only wind change, `tracker.endTick()`, `rayUp`). List: weapon filter, water explosion swap, flyingList trim, wind x term, launch point, `emitting`, same-pose guard, control reset, control kind, anyInWater, trail lever, crossing splash, entering/leaving, ground compare, terrain depth, ray top, tick order, advance order, reset order, steps.reset, dispose order, rules loop, steps.onTick, G2 decal, endTick, foot side, ray up, skew limit, lift.
 - **Name (orchestrator):** the task asked for `scenes/match/effects.ts`; lint treats a file of that name as a pure reducer file (state.md, purity by file name), so the module is `effect-triggers.ts` and the rule stands.
 - **Merged (orchestrator):** over T-384, T-385 and T-388 (`d052207`): two import overlaps.
+
+### Validation 1 (re-architect, 2026-11-18) and fix pass 1 (validation V1 survivors)
+
+- **Validation 1:** FAIL, mutants 56/88 (equivalent T14; K06 not counted, it survives at `d052207`); 30 survivors, all test gaps or unpinned body calls (`work/t386/oracle/run-1/`, findings `work/t384fix/findings.md`).
+
+Source change (finding 10 only): `match-engine.ts` cites `effect-triggers.ts`; the failed-start list registers
+`matchEffects.dispose` before `sound.dispose`, so `fail` frees the sound first, then the effects, as the old body
+(553e97e) did. New tests: `render-kit/effects/kit-imports.test.ts` (R01, R02); `renderer/match-engine.wiring.test.ts`
+(B01-B14); `scenes/match/singlecannon-effects.wiring.test.ts` (C01-C04); `effect-triggers.test.ts` (T10, T12, T22, T25, S03,
+S05, L12, M08, M12); `data/effects-params.test.ts` (V02). Mutants KILLED by hand: R01 R02 T10 T12 T22 T25 S03 S05 L12 M08 M12
+C01 C02 C03 C04 V02 B01-B12 B14; B13 (find text gone with the reorder) killed with its equivalent edit
+(`() => undefined` for the effects' disposer). Note: B13's find text no longer matches after the order fix.
+
+- Merged by the orchestrator on top of T-387 (`152fc8d`); second pass in batch validation V2 with T-387.

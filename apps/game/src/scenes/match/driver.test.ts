@@ -1077,6 +1077,15 @@ describe('the projectile and item view pools', () => {
     });
   });
 
+  test('with the effects the shape pool is built with the pool, sized at the projectile peak, before any projectile appears', () => {
+    const { driver } = setup({
+      effects: true,
+      peaks: { items: 1, projectiles: 2 }
+    });
+
+    expect(driver.pools().shapes).toEqual({ idle: 2, out: 0, size: 2 });
+  });
+
   test('a view is taken when the entity appears and given back when it disappears, once', () => {
     const { driver } = setup({ peaks: { items: 1, projectiles: 1 } });
 
@@ -1163,13 +1172,21 @@ describe('the projectile and item view pools', () => {
       peaks: { items: 1, projectiles: 1 }
     });
 
+    let dressingDisposed = 0;
+
     itemLoad.resolve({
-      /** Fake. */
-      create: () => ({
-        holder: new Group(),
-        mixer: undefined,
-        sampler: undefined
-      }),
+      /** Fake: a model whose one mesh counts the renderer's release. */
+      create: () => {
+        const holder = new Group();
+        const dressing = new Mesh();
+
+        dressing.addEventListener('dispose', () => {
+          dressingDisposed += 1;
+        });
+        holder.add(dressing);
+
+        return { holder, mixer: undefined, sampler: undefined };
+      },
       /** Fake. */
       dispose: () => undefined
     });
@@ -1178,6 +1195,8 @@ describe('the projectile and item view pools', () => {
     await Promise.resolve();
     expect(driver.entities.get(1)?.holder.children).toHaveLength(1);
     driver.place(snapshotOf(2, []));
+    // The meshes are released while the dressing is still on the holder, then the view is reset (empties it).
+    expect(dressingDisposed).toBe(1);
     driver.place(snapshotOf(3, [entityOf(2, 'item')]));
     expect(registerStates[1]).toEqual({
       children: 0,

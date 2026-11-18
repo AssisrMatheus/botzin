@@ -223,6 +223,28 @@ describe('the footprints', () => {
     }
   });
 
+  test('the print is at the previous pose and its yaw, not the current one', () => {
+    const { footprints, prints } = harness(ground(0));
+
+    footprints.onTick(snapshot(0, [100, 200, 0], 0));
+
+    const moved = snapshot(0.05, [100, 200, 0], 0);
+    const [bot] = moved.entities as unknown as {
+      curr: { position: number[]; yaw: number };
+    }[];
+
+    // Only the current pose differs: another place and another heading (the ground is flat, so the ray still hits).
+    if (bot !== undefined) {
+      bot.curr = { position: [300, 400, 0], yaw: Math.PI / 2 };
+    }
+    footprints.onTick(moved);
+
+    const c = prints[0]?.corners ?? [];
+
+    expect(((c[0] ?? 0) + (c[6] ?? 0)) / 2).toBeCloseTo(100.25, 5);
+    expect(((c[1] ?? 0) + (c[7] ?? 0)) / 2).toBeCloseTo(200, 5);
+  });
+
   test('a G2 bot leaves its own decal', () => {
     const { footprints, prints } = harness(ground(0));
 
@@ -253,6 +275,7 @@ describe('the footprints', () => {
 // T-386: the triggers over fakes of the kits. Each test names the rule whose line it pins; every one is checked against the
 // body's behaviour (`work/t386/base`'s `singlecannon-effects.ts` `onTick`, `match-engine.ts` lightning block and drive calls).
 import { TRAIL, TRAIL_MODE } from '@botzin/movie/movie-wasm';
+import { PerspectiveCamera } from 'three';
 
 import {
   BOT_BLOW_UPS,
@@ -333,7 +356,8 @@ const triggerHarness = () => {
           'trail',
           cells[TRAIL.mode],
           cells[TRAIL.drySlot],
-          cells[TRAIL.wetSlot]
+          cells[TRAIL.wetSlot],
+          cells[TRAIL.ms]
         ])
     },
     view,
@@ -503,6 +527,62 @@ describe('the cannon triggers read the snapshot', () => {
     expect(view.anyInWater).toBe(true);
     triggers.onTick(tickSnapshot([]), []);
     expect(view.anyInWater).toBe(false);
+  });
+
+  test('the control object is forgotten when the followed id leaves the snapshot', () => {
+    const { triggers, view } = triggerHarness();
+
+    triggers.onTick(tickSnapshot([botEntity(3, [1, 2, 3])], 3), []);
+    expect(view.control).toEqual([1, 2, 3]);
+    triggers.onTick(tickSnapshot([botEntity(4, [5, 5, 5])], 3), []);
+    expect(view.control).toBeUndefined();
+  });
+
+  test('a dry projectile after one in water leaves the water colour on, the other way round too', () => {
+    const wetFirst = triggerHarness();
+
+    wetFirst.triggers.onTick(
+      tickSnapshot([
+        shot(1, [0, 0, -2], [0, 0, -3]),
+        shot(2, [0, 0, 5], [0, 0, 6])
+      ]),
+      []
+    );
+    expect(wetFirst.view.anyInWater).toBe(true);
+
+    const dryFirst = triggerHarness();
+
+    dryFirst.triggers.onTick(
+      tickSnapshot([
+        shot(1, [0, 0, 5], [0, 0, 6]),
+        shot(2, [0, 0, -2], [0, 0, -3])
+      ]),
+      []
+    );
+    expect(dryFirst.view.anyInWater).toBe(true);
+  });
+
+  test('each trail segment carries the tick time, and each emitter starts in its own slot', () => {
+    const { calls, triggers } = triggerHarness();
+
+    triggers.onTick(tickSnapshot([shot(1, [10, 0, 5], [10, 0, 5])]), []);
+    triggers.onTick(tickSnapshot([shot(1, [10, 0, 5], [12, 0, 5])]), []);
+    triggers.onTick(tickSnapshot([shot(1, [12, 0, 5], [14, 0, 5])]), []);
+    expect(ofKind(calls, 'trail').map((call) => call[4])).toEqual([32, 32, 32]);
+
+    /** The slot `begin` gave an emitter. */
+    const slotOf = (name: string) =>
+      ofKind(calls, 'begin').find((call) => call[1] === name)?.[2];
+    const [dry, wet] = ofKind(calls, 'emit');
+
+    expect(dry?.[2]).toBe(slotOf(PROJECTILE.particleEmitter));
+    expect(wet?.[2]).toBe(slotOf(PROJECTILE.particleWaterEmitter));
+    expect(dry?.[2]).not.toBe(wet?.[2]);
+    // The trail block names the same slots (dry, wet).
+    expect(ofKind(calls, 'trail')[0]?.slice(2, 4)).toEqual([
+      dry?.[2],
+      wet?.[2]
+    ]);
   });
 
   test('a new projectile emits nothing on its first tick; its second starts the emitters at the launch point and emits the launch segment and the tick', () => {
@@ -860,6 +940,25 @@ describe('the lightning bridge and the ground ray', () => {
     expect(asked.map((call) => call[2])).toEqual([0, 1]);
   });
 
+  test('a frame draws every pool at the strike age: a strike older than its death age is gone, and the tick starts the due strikes', () => {
+    const { lightning } = lightningHarness({
+      rules: [
+        { ...STOCK_LIGHTNING, strikesPerMinute: 5 },
+        { ...STOCK_LIGHTNING, strikesPerMinute: 0 }
+      ]
+    });
+    const camera = new PerspectiveCamera();
+
+    lightning.strikeAt(1, 2, 0);
+    expect(lightning.describe()[0]?.active).toHaveLength(1);
+    lightning.update(0, 200, camera);
+    // The bridge's due strikes at tick 200 are two (`strikesByTick`); the first pool began them.
+    expect(lightning.describe()[0]?.spawned).toBe(2);
+    lightning.update(5, 200, camera);
+    expect(lightning.describe()[0]?.active).toHaveLength(0);
+    expect(lightning.describe()[1]?.active).toHaveLength(0);
+  });
+
   test('a bridge that cannot be made reports its message and builds no strike', () => {
     const messages: string[] = [];
     const lightning = createMatchLightning({
@@ -908,15 +1007,23 @@ describe('the effects as the body drives them', () => {
   /** The stand-in `driven`: it records what the code under test calls. */
   const driven = (options: { cannon?: boolean; emitters?: boolean } = {}) => {
     const log: string[] = [];
+    const args: unknown[][] = [];
     /** The stand-in `part`: it records what the code under test calls. */
     const part = (name: string) => ({
       /** The stand-in `advance`: it records what the code under test calls. */
-      advance: (deltaMs: number) =>
-        log.push(name + '.advance ' + String(deltaMs)),
+      advance: (deltaMs: number, ...rest: unknown[]) => {
+        args.push([name + '.advance', deltaMs, ...rest]);
+
+        return log.push(name + '.advance ' + String(deltaMs));
+      },
       /** The stand-in `dispose`: it records what the code under test calls. */
       dispose: () => log.push(name + '.dispose'),
       /** The stand-in `onTick`: it records what the code under test calls. */
-      onTick: () => log.push(name + '.onTick'),
+      onTick: (...given: unknown[]) => {
+        args.push([name + '.onTick', ...given]);
+
+        return log.push(name + '.onTick');
+      },
       /** The stand-in `reset`: it records what the code under test calls. */
       reset: () => log.push(name + '.reset')
     });
@@ -939,7 +1046,7 @@ describe('the effects as the body drives them', () => {
       effects.attachWorldEmitters(part('emitters'));
     }
 
-    return { effects, log };
+    return { args, effects, log };
   };
 
   test('a tick runs the lightning at the snapshot tick, then the cannon with the events, then the footprints', () => {
@@ -959,6 +1066,29 @@ describe('the effects as the body drives them', () => {
       'lightning.onTick 8',
       'cannon.onTick',
       'footprints.print'
+    ]);
+  });
+
+  test('a tick hands the cannon the snapshot and the events it was given', () => {
+    const { args, effects } = driven();
+    const events = [{ event: { kind: 'explosion' } }] as never;
+    const snap = { ...(stepTicks[0] as object), tick: 3 } as never;
+
+    effects.onTick({ events, snapshot: snap });
+    expect(args).toHaveLength(1);
+    expect(args[0]?.[1]).toBe(snap);
+    expect(args[0]?.[2]).toBe(events);
+  });
+
+  test('time advances the cannon with the latest snapshot', () => {
+    const { args, effects } = driven();
+    const snap = { tick: 9 } as never;
+
+    effects.advance(16, snap);
+    expect(args.find((entry) => entry[0] === 'cannon.advance')).toEqual([
+      'cannon.advance',
+      16,
+      snap
     ]);
   });
 

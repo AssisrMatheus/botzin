@@ -1,5 +1,5 @@
 import { Glob } from 'bun';
-// The kit's animation folder imports nothing from a scene or the renderer (T-384; `docs/specs/game/engine/file-layout.md`
+// The kit's pools folder imports nothing from a scene or the renderer (T-384; `docs/specs/game/engine/file-layout.md`
 // "Import zones": the kit decides how things look, never what a scene does).
 import { expect, test } from 'bun:test';
 import { join } from 'node:path';

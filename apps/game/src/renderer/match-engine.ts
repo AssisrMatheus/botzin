@@ -653,7 +653,7 @@ export const createMatchEngine = async (
         : createWaterVolume(mapEnvironment.waters)
   });
 
-  // The map's `Lightning`s (T-203) and the effects' drive (`scenes/match/effects.ts`, T-386): the strikes, the cannon's effects,
+  // The map's `Lightning`s (T-203) and the effects' drive (`scenes/match/effect-triggers.ts`, T-386): the strikes, the cannon's effects,
   // the world's emitters, the decals and the footprints, called in the order this body always called them.
   const lightning = createMatchLightning({
     /** The module's lightning bridge. */
@@ -739,11 +739,13 @@ export const createMatchEngine = async (
     () => {
       driver.dispose();
     },
-    () => {
-      sound.dispose();
-    },
+    // WHY: the old body freed the effects after the sound on a failed start (`fail` runs this list last built first), so the
+    // effects are registered first (T-386, `git show 553e97e:apps/game/src/renderer/match-engine.ts`).
     () => {
       matchEffects.dispose();
+    },
+    () => {
+      sound.dispose();
     }
   );
 

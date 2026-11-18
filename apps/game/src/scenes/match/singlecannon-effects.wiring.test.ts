@@ -1,0 +1,37 @@
+// The cannon assembly's hand-offs to the triggers (T-386 rule 3): the assembly loads WASM and cannot be built in a unit
+// test, so each hand-off is pinned on its source.
+// spec: docs/specs/game/scenes/match.md
+import { describe, expect, test } from 'bun:test';
+
+/** The assembly's source text with every run of whitespace squeezed to one space. */
+const source = async () =>
+  (
+    await Bun.file(new URL('./singlecannon-effects.ts', import.meta.url)).text()
+  ).replaceAll(/\s+/gu, ' ');
+
+describe("the cannon assembly's use of the triggers", () => {
+  test('the triggers share the assembly view and the assembly hands their tick on', async () => {
+    const text = await source();
+
+    expect(text).toContain('view: triggerView,');
+    expect(text).toContain('onTick: triggers.onTick,');
+  });
+
+  test('a restart resets the triggers after the pools it clears', async () => {
+    expect(await source()).toContain(
+      'shakes.clear(); triggers.reset(); for (const layer of layers.values()) {'
+    );
+  });
+
+  test('the projectile light takes the water colour when a shot is in water', async () => {
+    expect(await source()).toContain(
+      'PROJECTILE.hasWaterLight && triggerView.anyInWater ? PROJECTILE.waterLightColor : PROJECTILE.lightColor'
+    );
+  });
+
+  test('a shake needs the control object', async () => {
+    expect(await source()).toContain(
+      'shake: (block, position) => { if (triggerView.control === undefined) { return; }'
+    );
+  });
+});
