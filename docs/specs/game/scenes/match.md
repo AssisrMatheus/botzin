@@ -215,11 +215,17 @@ active-match record, the room id (null for a local match) and the versions the r
   message before the join or after the loop stopped is dropped.
 - **Leave.** While `playing`, the session is told the peer left; a failure stops the match, else `match/opponentLeft`
   (the status `left`, then the record cleared).
-- **Stops.** The session reads the loop it holds (`observe`, called where the loop reports a failure and where a frame
-  is drawn): a loop failure (a desync, a sim error) is dispatched as `match/stopped`, and a latest snapshot whose HUD
-  phase is `over` as `match/over`; each clears the record the join wrote, once (T-366 mutants #184, #185, #187).
+- **Stops.** The session reads the loop it holds itself (`observe`, private): right after each of its own failures (a
+  refused session or a first snapshot that is an error in the join, a snapshot error in a message, a failure when the
+  peer leaves) and at the end of each pump run that advanced the loop. A loop failure (a desync, a sim error) is
+  dispatched as `match/stopped`, once per distinct failure (the session keeps the last one it reported and builds no
+  action again), and a latest snapshot whose HUD phase is `over` as `match/over`; each clears the record the join
+  wrote, once (T-366 mutants #184, #185, #187). The body no longer calls it. The record clear follows the failure's log
+  line and its `renderer/failed` bus event, where the pre-cut body cleared it first (accepted by the owner,
+  2026-11-18).
 - **Pump.** Each run feeds the elapsed time (none on the first run after a join, at most `MAX_FRAME_MS`) to the loop,
-  unless halted (paused, manual clock) or before the join, and publishes the counters every `NET_HUD_MS` (250 ms).
+  unless halted (paused, manual clock) or before the join, publishes the counters every `NET_HUD_MS` (250 ms) and then
+  reports the loop's failure and phase as in "Stops". A halted pump reports nothing.
 - **Dispose.** Clears the pump, closes the link, frees the rollback session and the store; a second call does nothing.
 
 A failed connection attempt (a refused version included, which the version gate reports through the same callback)

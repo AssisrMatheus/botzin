@@ -3,7 +3,7 @@
 - **Goal:** G1
 - **Agent:** re-analyst (Sonnet, scope-only worktree; owner method 2026-11-18); validator: re-architect
 - **Oracle:** `state.test.ts` additions (waiting → playing → left; failed while waiting; `over` clears the record; no record for a local room); `net-session.test.ts` with a fake link and session; `bun run e2e/run.ts --mode relay` (one two-browser match) PASS; `e2e/versions.ts` record cases PASS.
-- **Attempts:** 1/3
+- **Attempts:** 2/3
 - **Depends on:** T-380.
 - **Parent:** T-370
 
@@ -13,16 +13,16 @@ Net session and the match state.
 
 ## Done when
 
-- [ ] The active-match record is cleared when a networked match stops (desync, sim error) and when it is over, each by a test that fails without its clear (T-366 mutants #184, #185, #187, `work/t366-a5/equivalence.md`)
-- [ ] The oracle above passes on the real GPU, each run through `tooling/run-record`
-- [ ] Tests moved beside their module; `pnpm --filter @botzin/doc-links start check` PASS
-- [ ] Moved code keeps its citations and gains `// spec:` lines; the governing spec gains its `## Covers` entry in the same commit (or `Spec-unchanged:`)
-- [ ] `apps/game/e2e/allocation-sites.ts` path keys follow any move in the same commit (D4)
+- [x] The active-match record is cleared when a networked match stops (desync, sim error) and when it is over, each by a test that fails without its clear (T-366 mutants #184, #185, #187, `work/t366-a5/equivalence.md`)
+- [x] The oracle above passes on the real GPU, each run through `tooling/run-record`
+- [x] Tests moved beside their module; `pnpm --filter @botzin/doc-links start check` PASS
+- [x] Moved code keeps its citations and gains `// spec:` lines; the governing spec gains its `## Covers` entry in the same commit (or `Spec-unchanged:`)
+- [x] `apps/game/e2e/allocation-sites.ts` path keys follow any move in the same commit (D4)
 
 ## Notes / evidence
 
 From the T-370 split plan (re-architect, 2026-11-17, `work/t-370-plan/plan.md` "T-370f"; owner answers and
-orchestrator defaults in [T-370](T-370-match-scene.md)):
+orchestrator defaults in [T-370](../open/T-370-match-scene.md)):
 
 - **Creates:** `scenes/match/net/net-session.ts` (`joined`, `received`, `left`, the pump, link setup, `publishNet`,
   lines 1200-1207, 1425-1451, 2460-2669); the reducer of T-378 drives net status, the active-match record and
@@ -83,3 +83,53 @@ gone (owner Q13).
 ### Validation 2: 2026-11-18, re-architect (batch validator, wave 2, last pass)
 
 - **Verdict:** FAIL, mutants 52/55 (equivalent N18). N13 and N14 (the two lines inside `observe()`) now die, but the body's two `matchNet.observe()` calls are pinned by nothing (N55 `showFailure`, N56 the frame): no unit test reaches the body and no browser harness ends or stops a networked match. Second finding: `observe()` builds a `match/stopped` action on every frame after a failure (per-frame allocation in new code; the reducer discards it). The message and the repeats are otherwise exact no-ops. The validator's smallest fix: the session calls `observe()` itself (end of `pumpWork`, and after each of its own `fail(...)` calls), with a last-reported guard, and the body's two calls go; the one order change is that the record clear then follows `onFail`'s log line and `renderer/failed` event instead of preceding them. **Second pass failed: awaiting owner.**
+
+### Attempt 2, fix after Validation 2: 2026-11-18, re-analyst
+
+Scope: the validator's fix (owner decision 2026-11-18, order change accepted). Worktree `work/wt/t381fix/` at `c8c03a6`.
+
+**What changed**
+
+- `scenes/match/net/net-session.ts`: `observe` is private to the session. It runs at the end of `pumpWork` (after
+  `advance` and the stats publish, inside the `driver === undefined || halted()` guard) and right after each of the
+  session's four `fail(...)` calls (`joined` twice, `received`, `left`). It is no longer on the returned surface.
+- It keeps `reported` (the last failure dispatched) and builds `{ message, type: 'match/stopped' }` only when
+  `loop.failure() !== reported`, so a stopped match allocates nothing per pump run. `over()` is guarded by
+  `selectHoldsRecord` (false once the phase is `over`) and dispatches the shared `OVER` constant: no allocation on the
+  repeat path (unchanged).
+- `renderer/match-engine.ts`: two lines of body removed and nothing else.
+  - in `showFailure`: `matchNet.observe();` (with its two comment lines: "A stopped match (a desync, a sim error) cannot
+    be rejoined..." and `// spec: docs/specs/release/versions.md#carrying-the-versions`).
+  - in the frame: `matchNet.observe();` (with its comment "The match may be over: the session clears the device's
+    record ..." and the blank line after it).
+- Accepted order change: the record clear now follows the failure's log line and the `renderer/failed` bus event (the
+  old body cleared before them).
+- `net-session.test.ts`: the fixture's `fail` no longer calls `observe` (the session does), and `onAdvance` lets a
+  test fail the loop inside `advance`. New or rewritten tests, all through fake timers and a fake loop: a failure in
+  the pump's advance (record cleared once across three runs); a failure in `joined` (refused session, and a first
+  snapshot that is an error; phase `stopped`); in `received` (cleared once, later runs add none); in `left` (cleared
+  once); `match/stopped` dispatched once per distinct failure across pump runs (an error whose `message` getter
+  counts reads: the session reads it only to build the action); a snapshot whose phase is over, seen by the pump,
+  clears once; a halted pump reports nothing; a waiting match stays `playing`; a local match starts nothing.
+
+**Mutants** (hand-applied, `bun test net-session.test.ts`, reverted each time; all KILLED)
+
+- delete `observe()` after `fail` in `joined` (refused session): killed by "a failure in joined ...".
+- delete `observe()` after `fail` in `joined` (first snapshot): killed by "a first snapshot that is an error ...".
+- delete `observe()` in `received`: killed by "a snapshot error after a message ...".
+- delete `observe()` in `left`: killed by "a session that fails on the peer leaving ...".
+- delete `observe()` at the end of `pumpWork`: killed by "a failure during the pump advance ...", the once-per-failure
+  test and "a snapshot whose phase is over ...".
+- delete the `match/stopped` dispatch: killed (first-snapshot, desync, peer-leaving tests).
+- delete the over report (`over();`): killed by "a snapshot whose phase is over ...".
+- remove the `failed !== reported` guard: killed by the once-per-failure test (message read counted over pump runs).
+- remove `reported = failed`: killed by the same test.
+
+**Checks** (from `work/wt/t381fix/apps/game`): `bun test src --path-ignore-patterns='**/loaded-world.test.ts'` 1710 pass,
+0 fail, 2 errors (the water tests that read `work/t-183/`); `bunx tsc --noEmit -p .` clean; eslint on the three files
+clean. Browser records: `work/par/t381fix/runs/` (see the report).
+
+### Closed: 2026-11-18, orchestrator (owner decision)
+
+- The owner chose the validator's fix with its order change, closed on the orchestrator's check, with no third validator pass. Check: the fixed oracle re-anchored for the fixed source (`work/t381/oracle/mutants.close.json`: five mutants re-anchored; N55 and N56 dropped because the body's two calls no longer exist; seven added on the session's own `observe()` calls and its guard): **59/60 killed, the survivor N18 is the recorded equivalent** (`work/t381/oracle/run-4/`). Unit tests 1750 pass with only the known `loaded-world.test.ts` failure; real GPU relay, `dev:match` and the networked-record cases of `e2e/versions.ts` PASS (`work/par/t381fix/runs/`), relay again on the merged tree.
+- Known difference, debug only: a halted pump reports nothing, so under the manual clock (a test knob) a networked match that ends is not reported by the pump; the opponent leaving still clears the record.

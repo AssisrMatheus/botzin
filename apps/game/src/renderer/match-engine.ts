@@ -1091,9 +1091,6 @@ export const createMatchEngine = async (
 
   /** Shows a failure that stopped the match: the HUD, the log and the device's record. */
   const showFailure = (error: Error) => {
-    // A stopped match (a desync, a sim error) cannot be rejoined: the device no longer has an active match.
-    // spec: docs/specs/release/versions.md#carrying-the-versions
-    matchNet.observe();
     log.error('simulation stopped', { message: error.message });
     bus.dispatch({
       message: error.message,
@@ -1198,9 +1195,6 @@ export const createMatchEngine = async (
     const drawn = simLoop.latest();
 
     if (drawn !== undefined) {
-      // The match may be over: the session clears the device's record (versions.md, "Carrying the versions").
-      matchNet.observe();
-
       simLoop.recordAlpha();
 
       const submitStart = debugPerformance ? performance.now() : 0;

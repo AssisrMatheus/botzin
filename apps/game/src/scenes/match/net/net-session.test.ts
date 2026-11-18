@@ -26,6 +26,8 @@ const fixture = (
     readonly createSession?: MatchNetOptions['createSession'];
     readonly driver?: Partial<MatchNetDriver>;
     readonly halted?: boolean;
+    /** Runs inside the loop's `advance`, as a sim error or a desync does. */
+    readonly onAdvance?: () => void;
     readonly roomId?: null | string;
     readonly session?: Partial<NetSession>;
   } = {}
@@ -108,12 +110,10 @@ const fixture = (
         return session;
       }),
     debugPerformance: false,
-    /** A failure that stops the match: the body shows it and the state clears the record. */
+    /** A failure that stops the match: the loop keeps it, as `SimLoop.fail` does; the session reports it itself. */
     fail: (error) => {
       failures.push(error);
       loopFailure = error;
-      // The body's `onFail` hook reports the failure to the session, as `showFailure` does.
-      net.observe();
     },
     /** Whether the pump waits. */
     halted: () => options.halted === true,
@@ -131,6 +131,7 @@ const fixture = (
       /** Counts frames fed to the driver. */
       advance: () => {
         advances += 1;
+        options.onAdvance?.();
       },
       /** The failure that stopped the loop. */
       failure: () => loopFailure,
@@ -199,7 +200,7 @@ const fixture = (
         return link;
       });
     },
-    /** The loop stops with a failure, as `SimLoop.fail` leaves it, without the report. */
+    /** The loop stops with a failure, as `SimLoop.fail` leaves it. */
     failLoop: (error: Error) => {
       loopFailure = error;
     },
@@ -226,6 +227,26 @@ const fixture = (
 };
 
 const JOIN = { clientId: 1, peer: 'peer' };
+
+/** An error that counts how often its message is read: the session reads it once per `match/stopped` it builds. */
+const countingError = (message: string) => {
+  let reads = 0;
+  const error = new Error(message);
+
+  Object.defineProperty(error, 'message', {
+    /** Counts the read. */
+    get: () => {
+      reads += 1;
+
+      return message;
+    }
+  });
+
+  return Object.assign(error, {
+    /** How many times the message was read. */
+    reads: () => reads
+  });
+};
 
 // spec: docs/specs/game/scenes/match.md#the-net-session
 describe('createMatchNet: joining', () => {
@@ -306,6 +327,7 @@ describe('createMatchNet: joining', () => {
     run.handlers()?.onJoin(JOIN);
 
     expect(run.failures).toEqual([broken]);
+    expect(run.net.state().phase).toBe('stopped');
     expect(run.storage.has(ACTIVE_MATCH_KEY)).toBe(false);
     expect(run.updates.map((update) => update.status)).toEqual(['waiting']);
     expect(run.snapshots).toEqual([]);
@@ -458,18 +480,15 @@ describe('createMatchNet: leaving and failing', () => {
     expect(run.net.state().net).toBe('playing');
   });
 
-  test('the match being over is reported only while this device holds the record: a local or waiting match stays playing', () => {
-    const local = fixture({ roomId: null });
+  test('the match being over is reported only while this device holds the record: a waiting match stays playing', () => {
     const waiting = fixture();
 
-    local.showPhase('over');
-    local.net.observe();
     waiting.showPhase('over');
     waiting.connect();
-    waiting.net.observe();
+    waiting.timers[0]?.work();
 
-    expect(local.net.state().phase).toBe('playing');
     expect(waiting.net.state().phase).toBe('playing');
+    expect(waiting.calls).not.toContain('clear');
   });
 
   test('a second leave does not tell the session again', () => {
@@ -512,19 +531,111 @@ describe('createMatchNet: leaving and failing', () => {
     expect(run.net.session()).toBeDefined();
   });
 
-  test('a stop by a sim error clears the record', () => {
-    const run = fixture();
+  test('a failure during the pump advance stops the match and clears the record once, however many runs follow', () => {
+    const state: { run?: ReturnType<typeof fixture> } = {};
+    const run = fixture({
+      /** The sim errors inside `advance`. */
+      onAdvance: () => {
+        state.run?.failLoop(new Error('sim error'));
+      }
+    });
 
+    state.run = run;
     run.connect();
     run.handlers()?.onJoin(JOIN);
-    run.failLoop(new Error('sim error'));
-    run.net.observe();
-    run.net.observe();
+    run.timers[0]?.work();
+    run.timers[0]?.work();
+    run.timers[0]?.work();
 
     expect(run.storage.has(ACTIVE_MATCH_KEY)).toBe(false);
     expect(run.calls.filter((call) => call === 'clear')).toHaveLength(1);
     expect(run.net.state().phase).toBe('stopped');
     expect(run.net.state().failure).toBe('sim error');
+  });
+
+  test('a failure is dispatched as match/stopped once across pump runs, and a different failure is dispatched again', () => {
+    const state: { run?: ReturnType<typeof fixture> } = {};
+    const first = countingError('first');
+    const second = countingError('second');
+    let next = first;
+    const run = fixture({
+      /** The sim errors inside `advance`, with whichever failure is next. */
+      onAdvance: () => {
+        state.run?.failLoop(next);
+      }
+    });
+
+    state.run = run;
+    run.connect();
+    run.handlers()?.onJoin(JOIN);
+    run.timers[0]?.work();
+    run.timers[0]?.work();
+    run.timers[0]?.work();
+
+    // The session reads `message` only to build the action it dispatches.
+    expect(first.reads()).toBe(1);
+
+    next = second;
+    run.timers[0]?.work();
+    run.timers[0]?.work();
+
+    expect(first.reads()).toBe(1);
+    expect(second.reads()).toBe(1);
+  });
+
+  test('a failure in joined clears nothing it never wrote, and stops the match once', () => {
+    const refused = new Error('no session');
+    const run = fixture({
+      /** The session is refused. */
+      createSession: () => refused
+    });
+
+    run.connect();
+    run.handlers()?.onJoin(JOIN);
+    run.timers[0]?.work();
+
+    expect(run.net.state().phase).toBe('stopped');
+    expect(run.net.state().failure).toBe('no session');
+  });
+
+  test('a failure in received stops the match and clears the record once, and later runs do not clear again', () => {
+    const desync = new Error('desync');
+    let broken = false;
+    const run = fixture({
+      driver: {
+        /** The snapshot turns into an error once `broken`. */
+        latest: () => (broken ? desync : ({ tick: 1 } as never))
+      }
+    });
+
+    run.connect();
+    run.handlers()?.onJoin(JOIN);
+    broken = true;
+    run.handlers()?.onMessage(new Uint8Array([9]));
+    run.timers[0]?.work();
+    run.timers[0]?.work();
+
+    expect(run.net.state().phase).toBe('stopped');
+    expect(run.net.state().failure).toBe('desync');
+    expect(run.calls.filter((call) => call === 'clear')).toHaveLength(1);
+  });
+
+  test('a failure in left stops the match and clears the record once; the leave itself is not shown', () => {
+    const run = fixture({
+      session: {
+        /** The module reports a failure when told the peer left. */
+        peerLeft: () => new SimStepError('step', 3)
+      }
+    });
+
+    run.connect();
+    run.handlers()?.onJoin(JOIN);
+    run.handlers()?.onLeave();
+    run.timers[0]?.work();
+
+    expect(run.net.state().phase).toBe('stopped');
+    expect(run.net.state().net).toBe('playing');
+    expect(run.calls.filter((call) => call === 'clear')).toHaveLength(1);
   });
 
   test('a loop that is still running reports no stop and no end', () => {
@@ -533,24 +644,35 @@ describe('createMatchNet: leaving and failing', () => {
     run.connect();
     run.handlers()?.onJoin(JOIN);
     run.showPhase('playing');
-    run.net.observe();
+    run.timers[0]?.work();
 
     expect(run.storage.has(ACTIVE_MATCH_KEY)).toBe(true);
     expect(run.net.state().phase).toBe('playing');
   });
 
-  test('the match being over clears the record once, and a second report does nothing', () => {
+  test('a snapshot whose phase is over, seen by the pump, clears the record once', () => {
     const run = fixture();
 
     run.connect();
     run.handlers()?.onJoin(JOIN);
     run.showPhase('over');
-    run.net.observe();
-    run.net.observe();
+    run.timers[0]?.work();
+    run.timers[0]?.work();
 
     expect(run.storage.has(ACTIVE_MATCH_KEY)).toBe(false);
     expect(run.calls.filter((call) => call === 'clear')).toHaveLength(1);
     expect(run.net.state().phase).toBe('over');
+  });
+
+  test('a halted pump does not report: the loop did not run', () => {
+    const run = fixture({ halted: true });
+
+    run.connect();
+    run.handlers()?.onJoin(JOIN);
+    run.showPhase('over');
+    run.timers[0]?.work();
+
+    expect(run.net.state().phase).toBe('playing');
   });
 
   test('a match that is over before the opponent joined writes no record', () => {
@@ -573,7 +695,6 @@ describe('createMatchNet: a local match', () => {
     run.connect();
     run.showPhase('over');
     run.failLoop(new Error('x'));
-    run.net.observe();
 
     expect(run.handlers()).toBeUndefined();
     expect(run.timers).toEqual([]);

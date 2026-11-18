@@ -222,6 +222,36 @@ export const createMatchNet = ({
     effects.length = 0;
   };
 
+  /** The failure last reported to the state: a loop failure stays set, and the same one is dispatched once. */
+  let reported: Error | undefined;
+
+  /** The match is over: the device has no active match to reopen. */
+  const over = () => {
+    if (selectHoldsRecord(store.getState())) {
+      dispatch(OVER);
+    }
+  };
+
+  /**
+   * Reports what the sim loop shows to the state: the failure that stopped the match (a desync, a sim error) and the
+   * drawn snapshot's phase when the match is over. The reducer clears the device's active-match record (the effect)
+   * when either ends a match it held. The session calls it after each of its own failures and at the end of each pump
+   * run, the only places a networked match fails or ends; it builds no action once both are reported.
+   */
+  // spec: docs/specs/game/scenes/match.md#the-net-session
+  const observe = () => {
+    const failed = loop.failure();
+
+    if (failed !== undefined && failed !== reported) {
+      reported = failed;
+      dispatch({ message: failed.message, type: 'match/stopped' });
+    }
+
+    if (loop.latest()?.hud.phase === 'over') {
+      over();
+    }
+  };
+
   /** The opponent is reachable: start the rollback session as the client the two transport ids decide. */
   const joined = ({
     clientId,
@@ -239,6 +269,7 @@ export const createMatchNet = ({
 
     if (created instanceof Error) {
       fail(created);
+      observe();
 
       return;
     }
@@ -278,6 +309,7 @@ export const createMatchNet = ({
 
     if (first instanceof Error) {
       fail(first);
+      observe();
 
       return;
     }
@@ -304,6 +336,7 @@ export const createMatchNet = ({
 
     if (current instanceof Error) {
       fail(current);
+      observe();
 
       return;
     }
@@ -323,6 +356,7 @@ export const createMatchNet = ({
 
     if (failed !== undefined) {
       fail(failed);
+      observe();
 
       return;
     }
@@ -351,6 +385,8 @@ export const createMatchNet = ({
       cells[LAST_PUBLISH] = nowMs;
       publishStats(store.getState().net);
     }
+
+    observe();
   };
 
   /** Measures the separate rollback pump only for debug sessions. */
@@ -410,13 +446,6 @@ export const createMatchNet = ({
     store.dispose();
   };
 
-  /** The match is over: the device has no active match to reopen. */
-  const over = () => {
-    if (selectHoldsRecord(store.getState())) {
-      dispatch(OVER);
-    }
-  };
-
   return {
     connect,
     dispatch,
@@ -427,24 +456,6 @@ export const createMatchNet = ({
     link: () => link,
     /** The client this device plays in the rollback match, or null before the opponent joined. */
     localClient: () => client,
-    /**
-     * Reports what the sim loop shows to the state: the failure that stopped the match (a desync, a sim error) and
-     * the drawn snapshot's phase when the match is over. The reducer clears the device's active-match record (the
-     * effect) when either ends a match it held. The body calls it where the loop reports a failure and where it
-     * draws a frame.
-     */
-    // spec: docs/specs/release/versions.md#carrying-the-versions
-    observe: () => {
-      const failed = loop.failure();
-
-      if (failed !== undefined) {
-        dispatch({ message: failed.message, type: 'match/stopped' });
-      }
-
-      if (loop.latest()?.hud.phase === 'over') {
-        over();
-      }
-    },
     /** The rollback session, once the opponent has joined. */
     session: () => session,
     /** The match's state. */
