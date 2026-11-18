@@ -14,12 +14,13 @@ draws, and [principles.md](../engine/principles.md) throughout.
 
 ## Layout
 
-| Folder               | Holds                                                                                                                                                                                                                                                                                                                                                                                                                    |
-| -------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `scenes/match/`      | the scene module (`scene.ts`), `resolve.ts`, `plan-assets.ts`, `state.ts`, the camera rig, the controls, the HUD wiring and feeds (`hud-wiring.ts`, `hud-feeds.ts`, `match-hud*`)                                                                                                                                                                                                                                        |
-| `scenes/match/sim/`  | the lobby's choices and their URL reading rules (`bot-count.ts`, `difficulty.ts`, `items.ts`, `map-param.ts`), the dev scenario (`scenario.ts`, `scenario-load.ts`), the sim's WebAssembly session and its bridges (`sim-wasm.ts`), the match setup (`match-setup.ts`), the shapes blob (`shape-blob.ts`), the fixed loop and the tick driver, the input source, the scripted inputs and aim, the frame and input blocks |
-| `scenes/match/net/`  | the room, the transport choice, the net link and driver, chat over the link                                                                                                                                                                                                                                                                                                                                              |
-| `scenes/match/data/` | the match's tables (`audio-table.ts`, `ambient-table.ts`)                                                                                                                                                                                                                                                                                                                                                                |
+| Folder                | Holds                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
+| --------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `scenes/match/`       | the scene module (`scene.ts`), `resolve.ts`, `plan-assets.ts`, `state.ts`, the camera rig, the controls, the HUD wiring and feeds (`hud-wiring.ts`, `hud-feeds.ts`, `match-hud*`), and the world (`world.ts`)                                                                                                                                                                                                                                             |
+| `scenes/match/sim/`   | the lobby's choices and their URL reading rules (`bot-count.ts`, `difficulty.ts`, `items.ts`, `map-param.ts`), the dev scenario (`scenario.ts`, `scenario-load.ts`), the sim's WebAssembly session and its bridges (`sim-wasm.ts`), the match setup (`match-setup.ts`), the shapes blob (`shape-blob.ts`), the fixed loop and the tick driver, the boot files (`sim-files.ts`), the input source, the scripted inputs and aim, the frame and input blocks |
+| `scenes/match/world/` | what only the match draws of its map: the scene objects (`match-scene-objects.ts`, `world-scene-objects.ts`, `world-effects.ts`, `movie-pose.ts`, `map-scenery.ts`), the sun flare (`sun-flare*.ts`), the replicated shapes (`match-replicas.ts`, `replicated-shapes.ts`), the precipitation, the projected shadows (`projected-shadow*.ts`) and the world's emitters (`world-emitters.ts`), each with its tests                                          |
+| `scenes/match/net/`   | the room, the transport choice, the net link and driver, chat over the link                                                                                                                                                                                                                                                                                                                                                                               |
+| `scenes/match/data/`  | the match's tables (`audio-table.ts`, `ambient-table.ts`)                                                                                                                                                                                                                                                                                                                                                                                                 |
 
 What each module does stays in the specs and research it cites today (shell.md for the match loop, ADR 0024 and ADR
 0029 for the frame and input blocks, `docs/research/camera.md` and `controls.md`); this page gains the scene's own
@@ -40,15 +41,37 @@ returns the scene the manager drives:
 - `dispose()`: detaches them and releases everything the body created. The renderer, the KTX2 loader, the loop and the
   `pagehide` handling are the engine's.
 
-The body itself still lives in `renderer/match-engine.ts` (boot fetches, world, entities, camera, sim, net, audio,
-effects, HUD, warm-up, seam) and is cut into the scene's own modules by T-380 to T-393. A host shares its room through
-the page's `shareRoom`, and a version reload goes through the page's `replace`: the match reads and writes no URL.
+The body itself still lives in `renderer/match-engine.ts` (entities, camera, sim, net, audio, effects, HUD, warm-up,
+seam) and is cut into the scene's own modules by T-380 to T-393. Its boot and its world are already out of it:
+`scenes/match/sim/sim-files.ts` and `scenes/match/world.ts` (below). A host shares its room through the page's
+`shareRoom`, and a version reload goes through the page's `replace`: the match reads and writes no URL.
 
 The match's lever groups (`camera`, `effects`, `trajectoryAid`, `lightning`, `missionAreaWall`, `skyBans`, `skyClouds`,
 `sunFlare`, `bloom`, `tone`, `grade`, `radar`; names and keys unchanged) are listed in `scenes/match/match-params.ts`. The
 scene binds them when it activates, before its body activates, through the binder in `context.debug.levers`, and
 registers every unbinder on the scope's disposer ([scene-levers](../engine/scene-levers.md#rules)). With no binder it
 binds nothing.
+
+## World and boot
+
+`loadSimFiles(map)` (`scenes/match/sim/sim-files.ts`) fetches what a match boots from: the content document, the sim
+module, the terrain, the shapes blob and the terrain module (once, instantiated once per terrain file). Each route is
+fetched once. A missing or wrong-typed part is a `SimFileError` naming its part (`content`, `sim`, `terrain`, `shapes`,
+`terrain module`, `terrain materials`) and its problem (`missing`, `wrong-type`); a terrain the module rejects is
+returned as the module reported it.
+
+`createMatchWorld` (`scenes/match/world.ts`) builds, in this order, the texture selections, the render stack, the
+projected shadows, the map world, the bot model, the replicated shapes, the scenery, the precipitation (one `Precipitation`
+per rule whose drop texture loads), the mission wall, the scene objects and the foliage (only where the map has a
+replicator), then the Modern switch, the tone grade and the planted leak (debug builds), and adds the parts to the scene.
+Every part registers its release with one disposer; `dispose` runs them last created first, and a failure part-way
+releases what was built and returns the error. A map without an optional part builds without it and draws no placeholder.
+The world's part of a frame is three calls the body makes at the places it always made them: `update` (the map world, the
+scene objects, the drops), `syncFilter` (the underwater stage) and `finish` (the tone grade, then the projected shadows).
+The map world takes its numbers through the `WORLD_*` cells of `render-kit/world/world-view-cells.ts` (the canvas height,
+the detail height, the frame's milliseconds), so no double is passed boxed: `statics.update` reads the detail height and
+`projectedShadows.update` the milliseconds from the cells. The debug switches (`fogStart`, `fullTerrain`,
+`interiorHazeOnly`, `skyCloudPreview`, `preset`) are params of the match (`readWorldSwitches`); the world reads no URL.
 
 ## Params
 
@@ -148,3 +171,6 @@ assets index (T-392) make the plan a function of the resolved map.
 - `apps/game/src/scenes/match/` the match scene's files (moved by T-376; the scene's composition follows in T-377 to T-393)
 - `apps/game/src/renderer/match-engine.ts` the match's body, until T-380 to T-393 cut it into the scene's modules
 - `apps/game/src/scenes/match/match-params.ts` the lever groups the match binds
+- `apps/game/src/scenes/match/world.ts` the match's world: its build order, disposer and the world part of a frame
+- `apps/game/src/scenes/match/world/` the match's scenery, scene objects, sun flare, replicas, precipitation, projected shadows and emitters
+- `apps/game/src/scenes/match/sim/sim-files.ts` the boot files and their named errors

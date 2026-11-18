@@ -37,13 +37,10 @@ import {
 } from '../../renderer/lightning-params.ts';
 import { radarLevers, radarParams } from '../../renderer/radar-params.ts';
 import {
-  sunFlareLevers,
-  sunFlareParams
-} from '../../renderer/sun-flare-params.ts';
-import {
   trajectoryAidLevers,
   trajectoryAidParams
 } from '../../renderer/trajectory-aid-params.ts';
+import { sunFlareLevers, sunFlareParams } from './world/sun-flare-params.ts';
 
 /** The groups the match binds, in binding order: what `bindMatchLevers` registers, by name. */
 // spec: docs/specs/game/engine/scene-levers.md#rules

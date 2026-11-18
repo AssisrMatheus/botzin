@@ -1,0 +1,627 @@
+// The match's world: the render stack, the projected shadows, the map world, the bot model, the replicated shapes, the
+// scenery, the precipitation, the mission wall, the scene objects and the foliage, built in the order the body built
+// them and released, last created first, by one disposer (a failure part-way releases what was built). It also owns the
+// Modern switch and the tone grade, and the world part of the frame: the map world's update, the scene objects, the
+// drops, the underwater filter, the tone grade and the projected shadows. It decides no rule (INV-STRUCTURE-005).
+import type { GraphicsPreset } from '@botzin/graphics-presets/preset';
+import type { RenderSnapshot } from '@botzin/snapshot/types';
+import type { KTX2Loader } from 'three/addons/loaders/KTX2Loader.js';
+import type { WebGPURenderer } from 'three/webgpu';
+
+import { resolve } from '@botzin/graphics-presets/preset';
+import { createLogger } from '@botzin/log/logger';
+import { PerspectiveCamera, Scene } from 'three/webgpu';
+
+import type { createToneGrade } from '../../render-kit/stack/features/tone-grade.ts';
+import type { DevManifest } from '../../renderer/dev-assets.ts';
+import type { MatchData } from './resolve.ts';
+import type { SimFiles } from './sim/sim-files.ts';
+import type { SceneView } from './world/match-scene-objects.ts';
+import type { Precipitation } from './world/precipitation.ts';
+
+import { DEBUG_BUILD } from '../../debug/debug-build.ts';
+import { createDisposer } from '../../engine/disposer.ts';
+import {
+  loadPackTexture,
+  loadTextureSelections,
+  selectedTexture
+} from '../../engine/ktx-textures.ts';
+import { loadBotModel } from '../../render-kit/shapes/shape-template.ts';
+import { DETAIL_VIEWPORT_WIDTH } from '../../render-kit/shapes/static-detail.ts';
+import { createRenderStack } from '../../render-kit/stack/render-stack.ts';
+import { createFoliage } from '../../render-kit/world/foliage.ts';
+import {
+  loadMapWorld,
+  type MapWorldInputs
+} from '../../render-kit/world/map-world.ts';
+import { readMissionWall } from '../../render-kit/world/mission-area-wall.ts';
+import { createUnderwaterSync } from '../../render-kit/world/underwater-filter.ts';
+import {
+  WORLD_CANVAS_HEIGHT,
+  WORLD_CLOCK_MS,
+  WORLD_CLOCK_S,
+  WORLD_DETAIL_HEIGHT,
+  WORLD_VIEW_CELLS
+} from '../../render-kit/world/world-view-cells.ts';
+import {
+  applyMatchFarPlane,
+  applyMatchFov
+} from '../../renderer/dev-camera.ts';
+import { sceneryOf } from './world/map-scenery.ts';
+import { loadMatchReplicas } from './world/match-replicas.ts';
+import { loadMatchSceneObjects } from './world/match-scene-objects.ts';
+import { createPrecipitation } from './world/precipitation.ts';
+import { createProjectedShadows } from './world/projected-shadow-view.ts';
+
+const log = createLogger().scope('match');
+
+/** The converted `Bot01Shape` the match loads. */
+export const BOT_SHAPE_URL = '/__dev/bot01.ktx2.glb';
+
+/** Which builds the debug params apply to. */
+export type WorldBuild = Readonly<{
+  /** A debug build: the interior-haze switch and the preset apply. */
+  debug: boolean;
+  /** A dev server with the `?debug` session: the fog and terrain switches apply. */
+  performance: boolean;
+}>;
+
+/** The switches a match's debug params turn, as the world reads them. */
+export type WorldSwitches = Readonly<{
+  /** The haze starts here (a dev override); `undefined` leaves the map's. */
+  devFogStart: number | undefined;
+  /** The full-resolution terrain with the per-fragment detail weight. */
+  fullTerrain: boolean;
+  /** Interiors drawn black under the haze. */
+  interiorHazeOnly: boolean;
+  /** Whether the Modern preset is asked for. */
+  modern: boolean;
+  /** Cloud layers the environment loads before the lever registry installs. */
+  previewLayers: number;
+}>;
+
+/** The kit's map world. */
+type LoadedWorld = Exclude<Awaited<ReturnType<typeof loadMapWorld>>, Error>;
+
+/** The render stack the world is built on. */
+type Stack = Exclude<ReturnType<typeof createRenderStack>, Error>;
+
+/** A tone grade that was created (the module hands back an error when it cannot be). */
+type ToneGrade = Exclude<ReturnType<typeof createToneGrade>, Error>;
+
+/** Returned when a part of the world could not be built. */
+export class MatchWorldError extends Error {
+  override name = 'MatchWorldError';
+}
+
+/**
+ * The debug switches of the world, read from the match's params: none comes from a URL (the page read its address into
+ * the params). The fog, terrain and cloud switches need the debug session, the interior haze and the preset a debug
+ * build; a production build leaves all of them off.
+ */
+// spec: docs/specs/game/scenes/match.md#params
+export const readWorldSwitches = (
+  debug: Pick<
+    MatchData['params']['debug'],
+    | 'fogStart'
+    | 'fullTerrain'
+    | 'interiorHazeOnly'
+    | 'preset'
+    | 'skyCloudPreview'
+  >,
+  build: WorldBuild
+): WorldSwitches => ({
+  devFogStart:
+    build.performance && debug.fogStart !== null ? debug.fogStart : undefined,
+  fullTerrain: build.performance && debug.fullTerrain,
+  interiorHazeOnly: build.debug && debug.interiorHazeOnly,
+  modern: build.debug && debug.preset === 'modern',
+  previewLayers: debug.skyCloudPreview
+});
+
+/** The parts of the world that need a GPU, a network or a file: the real ones by default, fakes in a test. */
+export type WorldParts = Readonly<{
+  createFoliage: typeof createFoliage;
+  createPrecipitation: typeof createPrecipitation;
+  createProjectedShadows: typeof createProjectedShadows;
+  createRenderStack: typeof createRenderStack;
+  loadBotModel: typeof loadBotModel;
+  loadMapWorld: typeof loadMapWorld;
+  loadMatchReplicas: typeof loadMatchReplicas;
+  loadMatchSceneObjects: typeof loadMatchSceneObjects;
+  loadPackTexture: typeof loadPackTexture;
+  loadTextureSelections: typeof loadTextureSelections;
+}>;
+
+/** The real parts. */
+const REAL_PARTS: WorldParts = {
+  createFoliage,
+  createPrecipitation,
+  createProjectedShadows,
+  createRenderStack,
+  loadBotModel,
+  loadMapWorld,
+  loadMatchReplicas,
+  loadMatchSceneObjects,
+  loadPackTexture,
+  loadTextureSelections
+};
+
+/** The match's world. */
+export type MatchWorld = Readonly<{
+  /** Whether the match is running the Modern preset, and which preset is active. */
+  activePresetId: () => string;
+  botModel: Exclude<Awaited<ReturnType<WorldParts['loadBotModel']>>, Error>;
+  camera: PerspectiveCamera;
+  /** Releases everything the world created, last created first. Idempotent. */
+  dispose: () => void;
+  /** The sky, the water and their tuning. */
+  environment: LoadedWorld['environment'];
+  /** The frame's last step of the world: the tone grade and the projected shadows. */
+  finish: () => void;
+  foliage:
+    | Exclude<Awaited<ReturnType<WorldParts['createFoliage']>>, Error>
+    | undefined;
+  /** The map world's inputs, kept for the kit check (`debug/kit-frame.ts`). */
+  inputs: Omit<MapWorldInputs, 'shadowReceiver'>;
+  interiors: LoadedWorld['interiors'];
+  lighting: Stack['lighting'];
+  pipeline: Stack['pipeline'];
+  /** Plants the restart check's known leak (a debug build asked for one), else does nothing. */
+  plantLeak: (target: Scene) => void;
+  precipitation: readonly Precipitation[];
+  projectedShadows: ReturnType<WorldParts['createProjectedShadows']>;
+  replicas: Exclude<
+    Awaited<ReturnType<WorldParts['loadMatchReplicas']>>,
+    Error
+  >;
+  scene: Scene;
+  sceneObjects: Exclude<
+    Awaited<ReturnType<WorldParts['loadMatchSceneObjects']>>,
+    Error
+  >;
+  /** Switches to a preset by id (`classic` or `modern`) and returns the active id; a refused switch is logged. */
+  setPreset: (id?: string) => string;
+  stack: Stack;
+  statics: LoadedWorld['statics'];
+  switches: WorldSwitches;
+  /** Keeps the underwater filter stage in step with the eye (after the water has placed it). */
+  syncFilter: () => void;
+  terrain: LoadedWorld['terrain'];
+  /** The tone grade once its module has arrived (debug builds), else `undefined`. */
+  toneGrade: () => ToneGrade | undefined;
+  /**
+   * The world's frame: the map world's update at this camera, the scene objects, and the drops in the sky's wind. Takes the
+   * view as a stable function, called after the map world has updated (where the body called it).
+   */
+  update: (
+    snapshot: RenderSnapshot,
+    sceneView: SceneViewOf,
+    viewport: WorldViewport,
+    horizontalFov: number
+  ) => void;
+  /** The map world's per-frame view cells (`WORLD_*`), refilled each frame. */
+  view: Float64Array;
+}>;
+
+/** What the world is built from. */
+export type MatchWorldInputs = Readonly<{
+  /** The animation clock the water and the scene objects read, in seconds; the match sets it once per frame. */
+  clock: { readonly seconds: number };
+  /** The match `resolve` returned. */
+  data: MatchData;
+  /** Whether this is a debug build (the Modern switch, the tone grade and the planted leak exist only there). */
+  debugBuild?: boolean;
+  /** Whether the `?debug` session is on in a dev server. */
+  debugPerformance: boolean;
+  /** The files the match boots from. */
+  files: SimFiles;
+  /** The engine's KTX2 loader. */
+  ktx: KTX2Loader;
+  /** The dev server's manifest: which maps have a baked terrain light. */
+  manifest: Pick<DevManifest, 'lightmaps'>;
+  /** The Classic preset the match starts on. */
+  preset: GraphicsPreset;
+  /** The page's one renderer. */
+  renderer: WebGPURenderer;
+}>;
+
+/** What a frame hands the world: a stable function that builds the scene view, called at the point the body called it. */
+export type SceneViewOf = (snapshot: RenderSnapshot) => SceneView;
+
+/** The size of the drawing surface, as the world reads it. */
+export type WorldViewport = Readonly<{
+  deviceHeight: number;
+  deviceWidth: number;
+}>;
+
+/**
+ * Builds the world, in the order of the body that came before it, or returns the failure that stopped it after releasing
+ * what was built (the renderer is the engine's and is never freed here).
+ */
+// spec: docs/specs/game/scenes/match.md#the-scene
+export const createMatchWorld = async (
+  inputs: MatchWorldInputs,
+  parts: WorldParts = REAL_PARTS
+): Promise<Error | MatchWorld> => {
+  const { clock, data, files, ktx, manifest, preset, renderer } = inputs;
+  const debugBuild = inputs.debugBuild ?? DEBUG_BUILD;
+  const { map } = data.params;
+  const debugParams = data.params.debug;
+  const { content, mapEnvironment, terrainData } = files;
+  const switches = readWorldSwitches(debugParams, {
+    debug: debugBuild,
+    performance: inputs.debugPerformance
+  });
+  // Everything the world creates is registered here, in creation order; `dispose` runs it last created first.
+  const scope = createDisposer();
+
+  /** Releases what was built so far and hands the failure back. */
+  const fail = (error: Error) => {
+    scope.dispose();
+
+    return error;
+  };
+
+  /** Turns a rejection into a world error. */
+  const asError = (error: unknown) =>
+    error instanceof Error ? error : new MatchWorldError(String(error));
+
+  if (debugBuild) {
+    const requested = debugParams.preset;
+
+    if (requested !== null && requested !== 'classic' && requested !== 'modern')
+      console.warn('preset parameter ignored', { requested });
+  }
+
+  const selections = await parts.loadTextureSelections().catch(asError);
+
+  if (selections instanceof Error) return fail(selections);
+
+  /** Loads a selected texture through the engine's shared loader. */
+  const loadTexture = (url: string) => parts.loadPackTexture(ktx, url);
+  // The scene holds the sky, the light, the terrain and one holder per entity; the projected shadows draw from it (T-216).
+  const scene = new Scene();
+  const camera = new PerspectiveCamera(55, 16 / 9, 0.1, 6000);
+
+  // The original's 90 degrees horizontal at every aspect (T-131, ADR 0018 Decision 7 d).
+  applyMatchFov(camera);
+  // The original's far plane is the sky's visible distance: `GameProcessCameraQuery` `bin:0x4840e0` stores [sky+0xe44]
+  // as farPlane at `0x484162`, 1000 without a sky (T-279).
+  applyMatchFarPlane(camera, mapEnvironment.sky.visibleDistance);
+
+  // The lighting, the fog model and the pipeline from the Classic preset (render-kit.md, T-368).
+  const stackDisposer = createDisposer();
+
+  scope.add(stackDisposer.dispose);
+
+  const stack = parts.createRenderStack(
+    { camera, disposer: stackDisposer, renderer, scene },
+    preset,
+    {
+      ...(switches.devFogStart === undefined
+        ? {}
+        : { fogStart: switches.devFogStart }),
+      sky: mapEnvironment.sky,
+      sun: mapEnvironment.sun
+    }
+  );
+
+  if (stack instanceof Error) return fail(stack);
+
+  const { lighting, pipeline } = stack;
+  // The original's projected shadows (T-216): the stock `Shadow` class, drawn over the terrain by the lightmap material.
+  const projectedShadows = parts.createProjectedShadows({
+    haze: stack.fog.hazeInto,
+    /** The sun's travel direction in Torque axes: the stock shadow light. */
+    lightDirection: () => lighting.sunDirection,
+    renderer,
+    scene
+  });
+
+  scope.add(projectedShadows.dispose);
+
+  // The terrain, the sky and the water, the statics and the interiors, built by the kit (render-kit.md, T-368).
+  const worldDisposer = createDisposer();
+
+  scope.add(worldDisposer.dispose);
+
+  const worldInputs = {
+    content,
+    environment: mapEnvironment,
+    fullTerrain: switches.fullTerrain,
+    interiorHazeOnly: switches.interiorHazeOnly,
+    ktx,
+    lightmap: manifest.lightmaps.includes(map),
+    loadTexture,
+    map,
+    previewLayers: switches.previewLayers,
+    selections,
+    terrainData
+  };
+  const world = await parts.loadMapWorld(stack, worldDisposer, {
+    ...worldInputs,
+    shadowReceiver: projectedShadows.receiver
+  });
+
+  if (world instanceof Error) return fail(world);
+
+  const { environment, interiors, statics, terrain } = world;
+  const botModel = await parts
+    .loadBotModel(BOT_SHAPE_URL, ktx, lighting)
+    .catch(asError);
+
+  if (botModel instanceof Error) return fail(botModel);
+  scope.add(() => {
+    botModel.dispose();
+  });
+
+  const replicas = await parts
+    .loadMatchReplicas(content, data.setup.mapId, ktx, lighting)
+    .catch(asError);
+
+  if (replicas instanceof Error) return fail(replicas);
+  scope.add(() => {
+    replicas.dispose();
+  });
+
+  // The ambient dirigible movie and the `outdoorflash` static shapes (T-110), read from the map's data (T-194), and
+  // the map's sun flare.
+  const scenery = sceneryOf(mapEnvironment);
+
+  if (scenery instanceof Error) return fail(scenery);
+
+  // The map's precipitation (T-196): iceland's `Precipitation(Rainz)` (`iceland.mis:640`), none on world_1. Its drop
+  // texture is the datablock's (`rain.webp`); a missing texture leaves the map without drops, it never stops the match.
+  const precipitation: Precipitation[] = [];
+
+  scope.add(() => {
+    for (const drops of precipitation) drops.dispose();
+  });
+  for (const { rule } of mapEnvironment.precipitation) {
+    const dropTexture = await loadTexture(
+      `/__dev/environment/${rule.dropTexture.split('/').pop() ?? ''}.webp`
+    ).catch(asError);
+
+    if (dropTexture instanceof Error) {
+      log.warn('precipitation texture unavailable', {
+        map,
+        message: dropTexture.message
+      });
+      continue;
+    }
+    if (rule.doCollision) {
+      log.warn('precipitation collision is not drawn (T-196)', { map });
+    }
+    precipitation.push(parts.createPrecipitation(rule, dropTexture));
+  }
+
+  // The mission area's wall (T-207, `bin:0x497cc0`): the selected map's `MissionArea`, not a fixed map's.
+  const missionWall = readMissionWall(content, map);
+
+  if (missionWall instanceof Error) return fail(missionWall);
+
+  const sceneObjects = await parts
+    .loadMatchSceneObjects(ktx, lighting, {
+      flare: mapEnvironment.flare,
+      ...(missionWall === undefined ? {} : { missionWall }),
+      scenery,
+      sun: mapEnvironment.sun,
+      visibleDistance: mapEnvironment.sky.visibleDistance
+    })
+    .catch(asError);
+
+  if (sceneObjects instanceof Error) return fail(sceneObjects);
+  scope.add(() => {
+    sceneObjects.dispose();
+  });
+
+  // The map's foliage replicator (T-097): billboards of `foliage3` on world_1, placed on the terrain around the statics.
+  // iceland has none (`iceland.mis:374`, an empty `SimGroup(Foliage)`).
+  const replicator = mapEnvironment.foliage;
+  const foliageFile =
+    replicator === undefined
+      ? undefined
+      : selectedTexture(selections, `${replicator.foliageFile}.webp`);
+  const foliageTexture =
+    foliageFile === undefined
+      ? undefined
+      : await loadTexture(
+          `/__dev/environment/${foliageFile.split('/').pop() ?? foliageFile}`
+        ).catch(asError);
+
+  if (foliageTexture instanceof Error) return fail(foliageTexture);
+  scope.add(() => {
+    foliageTexture?.dispose();
+  });
+
+  const foliage =
+    replicator === undefined || foliageTexture === undefined
+      ? undefined
+      : await parts.createFoliage(
+          {
+            heights: terrainData.heights,
+            origin: mapEnvironment.terrain.position,
+            squareSize: mapEnvironment.terrain.squareSize,
+            // The replicator's ray meets each water block's surface (`WaterBlock::castRay`): world_3's kelp (T-236).
+            water: mapEnvironment.waters.map((block) => ({
+              max: [
+                block.position[0] + block.scale[0],
+                block.position[1] + block.scale[1]
+              ],
+              min: [block.position[0], block.position[1]],
+              surface: block.position[2] + block.scale[2]
+            }))
+          },
+          statics.group,
+          foliageTexture,
+          replicator
+        );
+
+  if (foliage instanceof Error) return fail(foliage);
+
+  let activePreset = preset;
+
+  if (switches.modern) {
+    const next = resolve({ base: 'modern' }, {});
+
+    if (
+      !(next instanceof Error) &&
+      pipeline.setFeatures(next.features) === undefined
+    )
+      activePreset = next;
+  }
+
+  // Debug look development (`features/tone-grade.ts`): the `tone` and `grade` levers on the Modern output. Loaded only in
+  // a debug build; the match may end before the module arrives, so a closed match drops it.
+  let toneGrade: ToneGrade | undefined;
+  let toneGradeClosed = false;
+
+  scope.add(() => {
+    toneGradeClosed = true;
+    toneGrade?.dispose();
+    toneGrade = undefined;
+  });
+  if (debugBuild) {
+    void import('../../render-kit/stack/features/tone-grade.ts').then(
+      (module) => {
+        const created = module.createToneGrade(pipeline);
+
+        if (created instanceof Error) {
+          log.warn('tone and grade levers unavailable', {
+            message: created.message
+          });
+        } else if (toneGradeClosed) {
+          created.dispose();
+        } else {
+          toneGrade = created;
+        }
+      }
+    );
+  }
+
+  // The restart check's positive control (T-220): `?leak` makes each restart leak a mesh, an interval and a listener.
+  let planted: ((target: Scene) => void) | undefined;
+  const { leak } = debugParams;
+
+  if (debugBuild && leak !== null) {
+    void import('../../debug/planted-leak.ts').then((module) => {
+      planted = module.plantLeak;
+      module.plantFrameAllocation(scene, leak);
+    });
+  }
+
+  // The original clears the viewport to the fog colour before the sky box (`Sky::renderObject`, `sky.cc:619`).
+  scene.background = environment.background;
+  scene.add(
+    ...lighting.objects,
+    terrain.mesh,
+    statics.group,
+    interiors.group,
+    sceneObjects.group,
+    ...(foliage === undefined ? [] : [foliage.mesh]),
+    ...environment.objects,
+    ...precipitation.map((drops) => drops.mesh)
+  );
+  // Shadows are off (`lighting.setShadows(false)` is the state it starts in); the roles are what they will do when on.
+  lighting.register(terrain.mesh, { cast: true, receive: true });
+  lighting.register(statics.group, { cast: true, receive: true });
+
+  /** The underwater camera filter stage: the pipeline is touched only when the eye enters or leaves the water. */
+  const underwaterFilter = createUnderwaterSync(pipeline);
+  /** The sky's wind velocity this frame, Torque axes (one array for the match). */
+  const skyWind: [number, number, number] = [0, 0, 0];
+  /** The map world's view cells (`WORLD_*`), refilled each frame. */
+  const view = new Float64Array(WORLD_VIEW_CELLS);
+
+  return {
+    /** The id of the preset the pipeline runs. */
+    activePresetId: () => activePreset.id,
+    botModel,
+    camera,
+    dispose: scope.dispose,
+    environment,
+    /** The last step of the world in a frame: the tone grade, then the projected shadows at the frame clock. */
+    finish: () => {
+      toneGrade?.sync(activePreset.id === 'modern');
+      view[WORLD_CLOCK_MS] = clock.seconds * 1000;
+      projectedShadows.update(camera, view);
+    },
+    foliage,
+    inputs: worldInputs,
+    interiors,
+    lighting,
+    pipeline,
+    /** Plants the known leak when one was asked for. */
+    plantLeak: (target) => {
+      planted?.(target);
+    },
+    precipitation,
+    projectedShadows,
+    replicas,
+    scene,
+    sceneObjects,
+    /** Switches the preset by id; a refused switch is logged. */
+    setPreset: (id) => {
+      if (id !== undefined && id !== activePreset.id) {
+        const next =
+          id === 'classic' || id === 'modern'
+            ? resolve({ base: id }, {})
+            : new Error(`unknown preset ${id}`);
+        const failure =
+          next instanceof Error ? next : pipeline.setFeatures(next.features);
+
+        if (failure === undefined && !(next instanceof Error))
+          activePreset = next;
+        else console.warn('preset ignored', { requested: id });
+      }
+
+      return activePreset.id;
+    },
+    stack,
+    statics,
+    switches,
+    /** Keeps the underwater stage in step with the eye. */
+    syncFilter: () => {
+      underwaterFilter.sync(environment.eyeFilter());
+    },
+    terrain,
+    /** The tone grade once loaded. */
+    toneGrade: () => toneGrade,
+    /** The world part of a frame. */
+    update: (snapshot, sceneView, viewport, horizontalFov) => {
+      view[WORLD_CANVAS_HEIGHT] = renderer.domElement.height;
+      view[WORLD_DETAIL_HEIGHT] =
+        viewport.deviceWidth > 0
+          ? (DETAIL_VIEWPORT_WIDTH * viewport.deviceHeight) /
+            viewport.deviceWidth
+          : 600;
+      world.update(camera, clock, view);
+      view[WORLD_CLOCK_S] = clock.seconds;
+      sceneObjects.updateFrom(view, WORLD_CLOCK_S, sceneView(snapshot));
+      // The drops advance by the frame's time around this frame's eye, in the sky's wind (T-196).
+      const { windDirection, windSpeed } = snapshot.hud;
+      // One store per branch: a merged `windSpeed > 0 ? windSpeed : 0` is a double the optimised code boxes (T-330).
+      if (windSpeed > 0) {
+        skyWind[0] = windDirection[0] * windSpeed;
+        skyWind[1] = windDirection[1] * windSpeed;
+        skyWind[2] = windDirection[2] * windSpeed;
+      } else {
+        skyWind[0] = windDirection[0] * 0;
+        skyWind[1] = windDirection[1] * 0;
+        skyWind[2] = windDirection[2] * 0;
+      }
+      // eslint-disable-next-line @typescript-eslint/prefer-for-of -- a `for of` makes an iterator per call on the frame path (T-330)
+      for (let index = 0; index < precipitation.length; index += 1) {
+        precipitation[index]?.update(
+          renderer,
+          clock.seconds,
+          camera,
+          skyWind,
+          horizontalFov
+        );
+      }
+    },
+    view
+  };
+};

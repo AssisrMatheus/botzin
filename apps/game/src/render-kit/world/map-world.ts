@@ -27,6 +27,7 @@ import { terrainHeightRange } from './interior-fog.ts';
 import { loadInteriors } from './interior-view.ts';
 import { packTextureUrl, terrainMaterialPath } from './map-environment.ts';
 import { loadStatics } from './static-view.ts';
+import { WORLD_CANVAS_HEIGHT } from './world-view-cells.ts';
 
 const log = createLogger().scope('map-world');
 
@@ -45,7 +46,7 @@ export type MapWorld = Readonly<{
   /**
    * The world's per-frame work for a camera: the terrain's triangles at the original's chunk level of detail (T-112), the
    * statics' detail levels (T-108) and the sky and water around the eye at the water clock. `view` holds the
-   * `WORLD_*` cells, so no double is passed to the call (T-330). Allocates nothing.
+   * `WORLD_*` cells (`world-view-cells.ts`), so no double is passed to the call (T-330). Allocates nothing.
    */
   update: (
     camera: PerspectiveCamera,
@@ -81,13 +82,6 @@ export type MapWorldInputs = {
   /** The map's terrain heights, alpha maps and material names. */
   readonly terrainData: TerrainData;
 };
-
-/** `update`'s view cell: the canvas height in device pixels (the terrain's level of detail). */
-export const WORLD_CANVAS_HEIGHT = 0;
-/** `update`'s view cell: the original's detail viewport height, `800` wide at the canvas aspect (the statics' levels). */
-export const WORLD_DETAIL_HEIGHT = 1;
-/** The cells of `update`'s view array. */
-export const WORLD_VIEW_CELLS = 2;
 
 /** Thrown into a `MapWorld` load when a part of the world could not be built. */
 export class MapWorldError extends Error {
@@ -279,11 +273,7 @@ export const loadMapWorld = async (
         (view[WORLD_CANVAS_HEIGHT] ?? 0) /
           (2 * Math.tan((camera.fov * Math.PI) / 360))
       );
-      statics.update(
-        camera,
-        DETAIL_VIEWPORT_WIDTH,
-        view[WORLD_DETAIL_HEIGHT] ?? 0
-      );
+      statics.update(camera, DETAIL_VIEWPORT_WIDTH, view);
       environment.follow(camera.position, clock);
     }
   };

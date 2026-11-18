@@ -34,7 +34,7 @@ test('the pipeline owns the output transform, so nothing else tone-maps or encod
 });
 
 test('the water takes its haze from the fog model instead of repeating the formula', async () => {
-  const water = await source('../../renderer/water.ts');
+  const water = await source('../world/water.ts');
   const fog = await source('./world-fog.ts');
 
   // The whole haze (ramp plus fog volumes, `getHazeAndFog(dist, surfaceZ - eyeZ)`), not the ramp alone.

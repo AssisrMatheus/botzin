@@ -56,7 +56,7 @@ export const ENGINE_ENTRYPOINTS: readonly EngineEntry[] = [
   {
     key: 'vite-deps/three_webgpu.js render',
     reason:
-      'Renderer.render (three/src/renderers/common/Renderer.js:1496, calls _renderScene :1504, from radar.ts, wind-arrow.ts, nameplate.ts and projected-shadow-view.ts:194 renderBitmap), RenderPipeline.render (renderers/common/RenderPipeline.js:130, from pipeline.ts: calls _quadMesh.render :149) and QuadMesh.render (renderers/common/QuadMesh.js:112, from projected-shadow-view.ts:294 update: calls renderer.render :118). All three end in Renderer._renderScene, which the check requires below the call; inside it the per-object render list, bindings and cache-key work (Node.getCacheKey, nodes/core/Node.js:436, _getChildren :370 over Object.getOwnPropertyNames) runs every frame',
+      'Renderer.render (three/src/renderers/common/Renderer.js:1496, calls _renderScene :1504, from radar.ts, wind-arrow.ts, nameplate.ts and scenes/match/world/projected-shadow-view.ts:194 renderBitmap), RenderPipeline.render (renderers/common/RenderPipeline.js:130, from pipeline.ts: calls _quadMesh.render :149) and QuadMesh.render (renderers/common/QuadMesh.js:112, from scenes/match/world/projected-shadow-view.ts:294 update: calls renderer.render :118). All three end in Renderer._renderScene, which the check requires below the call; inside it the per-object render list, bindings and cache-key work (Node.getCacheKey, nodes/core/Node.js:436, _getChildren :370 over Object.getOwnPropertyNames) runs every frame',
     requiresBelow: '_renderScene'
   },
   {

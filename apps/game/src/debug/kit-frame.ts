@@ -14,7 +14,8 @@ import type { MapWorldInputs } from '../render-kit/world/map-world.ts';
 import { createDisposer } from '../engine/disposer.ts';
 import { createRenderStack } from '../render-kit/stack/render-stack.ts';
 import { loadMapWorld } from '../render-kit/world/map-world.ts';
-import { createProjectedShadows } from '../renderer/projected-shadow-view.ts';
+import { WORLD_CLOCK_MS } from '../render-kit/world/world-view-cells.ts';
+import { createProjectedShadows } from '../scenes/match/world/projected-shadow-view.ts';
 
 /** What the kit scene is built and posed from: the match's own inputs, camera, clock and view cells. */
 export type KitFrameInputs = {
@@ -95,7 +96,8 @@ export const readKitFrame = async (
     lighting.register(statics.group, { cast: true, receive: true });
     camera.updateMatrixWorld(true);
     world.update(camera, inputs.clock, inputs.view);
-    shadows.update(camera, inputs.clock.seconds * 1000);
+    inputs.view[WORLD_CLOCK_MS] = inputs.clock.seconds * 1000;
+    shadows.update(camera, inputs.view);
 
     return await stack.readFrame(inputs.width, inputs.height);
   } finally {

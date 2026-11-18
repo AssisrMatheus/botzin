@@ -16,7 +16,7 @@
 //   5 nameplate       src/renderer/nameplate.test.ts
 //   6 sky, water, fog src/render-kit/world/world-environment.test.ts and world-fog.test.ts
 //   7 terrain         T-103 four near points against work/t-102 run-4 detail-on capture, +-10% per channel
-//   8 scene objects   src/renderer/scene-objects.test.ts
+//   8 scene objects   src/scenes/match/world/scene-objects.test.ts
 //   9 restart memory  the T-117 step 7 check (`memoryStep` in e2e/mvp.ts)
 //  10 DPR 2           backing store `round(css x dpr x min(1, 1.75 / dpr))` and an unchanged `pipeline()`
 //
@@ -917,7 +917,7 @@ const main = async () => {
         return terrainRow(server.url);
       }
       case 8: {
-        return unitRow(['src/renderer/scene-objects.test.ts']);
+        return unitRow(['src/scenes/match/world/scene-objects.test.ts']);
       }
       case 9: {
         return memoryRow(server.url);

@@ -5,7 +5,6 @@ import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 import { WORLD_1_VISIBLE_DISTANCE } from '../../renderer/nameplate-rules.ts';
-import { WORLD_1_SUN_FLARE } from '../../renderer/world-effects.ts';
 import { countFogVolumes } from '../stack/world-fog-volumes.ts';
 import {
   packTextureUrl,
@@ -49,7 +48,7 @@ const environmentOf = (mapId: string) => {
 describe('world_1 read from the content equals its cited constants', () => {
   const world = environmentOf('world_1');
 
-  test('sky, sun, water, flare and foliage', () => {
+  test('sky, sun, water and foliage', () => {
     expect(world.sky).toEqual(WORLD_1_SKY);
     expect(world.sun).toEqual(WORLD_1_SUN);
     // The cited constants plus the fields T-226 reads: world_1's block names no environment map or specular mask (the
@@ -63,7 +62,6 @@ describe('world_1 read from the content equals its cited constants', () => {
       specularMaskTexture: '',
       surfaceOpacity: 0.75
     });
-    expect(world.flare).toEqual(WORLD_1_SUN_FLARE);
     expect(world.foliage).toEqual(WORLD_1_FOLIAGE);
     expect(world.sky.visibleDistance).toBe(WORLD_1_VISIBLE_DISTANCE);
   });

@@ -1,9 +1,9 @@
 # T-389: World and boot
 
 - **Goal:** G1
-- **Agent:** main loop (the orchestrator session itself; [Main loop first](../../architecture/agent-loop.md#main-loop-first)); validator: re-architect
+- **Agent:** re-analyst (Sonnet, scope-only worktree; owner method 2026-11-18); validator: re-architect
 - **Oracle:** `--only dev:kit` (kit parity), `--only dev:materials`, `--mode map-world_3` (water, kelp, movies); Classic `--rows` for one world_1 row and one iceland row; allocation oracle (`draw` sites of P4 gone).
-- **Attempts:** 0/3
+- **Attempts:** 1/3
 - **Depends on:** T-379.
 - **Parent:** T-370
 
@@ -45,3 +45,22 @@ gone (owner Q13).
 ## Questions
 
 ## Attempt log
+
+### Attempt 1: 2026-11-18, re-analyst (Sonnet), worktree work/wt/t389
+
+- **Tried:** (a) moved the listed `renderer/` files with their tests (water, foliage -> `render-kit/world/`; smoke-trail,
+  translucent-order -> `render-kit/effects/`; the match-only rest -> `scenes/match/world/`), import paths and the
+  allocation-site reason text rewritten; (b) `scenes/match/sim/sim-files.ts` (named `SimFileError` per part, each route
+  fetched once, terrain module fetched once); (c) `scenes/match/world.ts` (`createMatchWorld`: build order, one disposer,
+  part-way failure release, Modern switch, tone grade, planted leak, the world part of `draw` as `update`/`syncFilter`/`finish`,
+  `readWorldSwitches`); (d) P4: `WORLD_*` cells moved to `render-kit/world/world-view-cells.ts` plus `WORLD_CLOCK_MS`;
+  `statics.update(camera, width, view)` and `projectedShadows.update(camera, view)` read them. Tests: `sim-files.test.ts`
+  (17), `world.test.ts` (29), a clock-cell test in `projected-shadow-view.test.ts`, static-view tests on the view cells.
+- **Oracle:** see the run records copied to `work/t389/runs/` (kit, materials, map-world_3, Classic rows 1 and 8, mission-audio
+  as the iceland row, allocation). All PASS on the real GPU on one key `35ef19f-41db48607d5e77fd`, except `--mode allocation`, which fails only on the app-wide gate (T-400): the `draw` and `sceneView` sites of `match-engine.ts` are gone and no site is in `world.ts` or `sim-files.ts`.
+- **Learned:** `parseDevFogStart` no longer exists (T-379). No Classic row boots iceland: `--mode mission-audio` is the
+  iceland boot check. Kit tests importing `scenes/` were split (`mission-wall-eye.test.ts`, `world-effects.test.ts`) so the zone holds.
+  `loadTerrainData` fetched `/terrain.wasm` twice and the map's `.ter` twice; the new loader fetches each once.
+  Two body lines move with the world: `const clock` declaration up before `createMatchWorld` (T-380 region), and
+  `debug/levers.ts` imports `sun-flare-params.ts` from its new path (T-391 region).
+- **Next:** orchestrator applies the docs patches in `work/t389/docs/`; T-400 owns the app-wide allocation gate.

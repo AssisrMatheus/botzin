@@ -611,6 +611,6 @@ original: [`research/sky-water.md`](../../research/sky-water.md)). Both are `Mes
 - `apps/game/src/pages/_page.ts` the page's capabilities: reload, share a room, write the scene, page hide
 - `apps/game/src/renderer/world-labels.ts` world-anchored labels
 - `apps/game/src/scenes/match/sim/sim-wasm.ts` the sim's inputs: the derived documents (T-372)
-- `apps/game/src/renderer/match-engine.ts` the match's sim-input loading and terrain shape from the derived heights
+- `apps/game/src/scenes/match/sim/sim-files.ts` the match's sim-input loading and terrain shape from the derived heights
   (T-372), until the match becomes a scene (T-370)
 - `apps/game/astro.config.mjs` the dev-only `/__dev/sim/dev/` route serving the derived documents (T-372)

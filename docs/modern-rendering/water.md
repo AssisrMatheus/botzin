@@ -702,7 +702,7 @@ functions that receive the Classic nodes and return replacements; **with no hook
 the nodes it builds today**, so Classic's graph, cache key and pixels do not change (the Classic readback oracle).
 
 ```ts
-// Reference sketch, not run: the additions to apps/game/src/renderer/water.ts.
+// Reference sketch, not run: the additions to apps/game/src/render-kit/world/water.ts.
 
 /** What the Classic water hands a Modern hook. */
 export type WaterClassicNodes = {

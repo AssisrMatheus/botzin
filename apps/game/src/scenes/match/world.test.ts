@@ -1,0 +1,817 @@
+import { resolve } from '@botzin/graphics-presets/preset';
+// The match's world (`world.ts`): what it builds and in which order, how it releases it (last created first, and
+// part-way on a failure), what an optional part left out looks like, the order of the frame's world updates, the P4
+// cells, the debug switches and the preset switch. The GPU-bound parts are fakes that record their calls.
+import { afterEach, describe, expect, spyOn, test } from 'bun:test';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { Mesh, Object3D, Texture } from 'three/webgpu';
+
+import type { MatchData } from './resolve.ts';
+import type { SimFiles } from './sim/sim-files.ts';
+import type { MatchWorldInputs, WorldParts } from './world.ts';
+
+import { readMapEnvironment } from '../../render-kit/world/map-environment.ts';
+import {
+  WORLD_CANVAS_HEIGHT,
+  WORLD_CLOCK_MS,
+  WORLD_DETAIL_HEIGHT
+} from '../../render-kit/world/world-view-cells.ts';
+import { createMatchWorld, readWorldSwitches } from './world.ts';
+
+const ROOT = join(import.meta.dir, '../../../../..');
+const CONTENT: unknown = JSON.parse(
+  readFileSync(
+    join(ROOT, 'packages/game-schema/fixtures/content.mvp.json'),
+    'utf8'
+  )
+);
+
+/** The debug params a test turns; every other switch is off. */
+type DebugParams = Partial<MatchData['params']['debug']>;
+
+/** The fakes' events, in order: `+name` when a part is built, `-name` when it is released, `name.update` on a frame. */
+type Events = string[];
+
+const DEBUG_OFF: MatchData['params']['debug'] = {
+  aim: false,
+  camera: null,
+  clock: 'real',
+  fogStart: null,
+  fullTerrain: false,
+  idle: 0,
+  inspector: false,
+  interiorHazeOnly: false,
+  labels: false,
+  lagMs: 0,
+  leak: null,
+  performance: false,
+  pose: null,
+  preset: null,
+  script: false,
+  shots: 0,
+  skyCloudPreview: 0
+};
+
+/** The match data of one map: the world reads the map, the debug params and the setup's map id. */
+const dataOf = (map: string, debug: DebugParams = {}) =>
+  ({
+    params: { debug: { ...DEBUG_OFF, ...debug }, map },
+    setup: { mapId: map }
+  }) as never as MatchData;
+
+/** The files of one map: the real content and environment, with a one-sample height field. */
+const filesOf = (map: string) => {
+  const mapEnvironment = readMapEnvironment(CONTENT, map);
+
+  if (mapEnvironment instanceof Error) throw mapEnvironment;
+
+  return {
+    content: CONTENT,
+    mapEnvironment,
+    terrainData: { heights: new Uint16Array(4) }
+  } as never as SimFiles;
+};
+
+/** Which part a test makes fail: it answers with an error (or a rejection) instead of a value. */
+type Failing =
+  | 'botModel'
+  | 'foliage'
+  | 'foliageTexture'
+  | 'mapWorld'
+  | 'replicas'
+  | 'sceneObjects'
+  | 'selections'
+  | 'stack';
+
+/** A fake world builder around `events`. */
+const rig = (events: Events, failing?: Failing) => {
+  const camerasSeen: unknown[] = [];
+  const shadowViews: number[] = [];
+  const sceneSeconds: number[] = [];
+  const worldViews: Float64Array[] = [];
+  const features: unknown[] = [];
+  const refuse: { setFeatures: Error | undefined } = { setFeatures: undefined };
+  const filter = { calls: 0 };
+  const environment = {
+    background: undefined,
+    /** Fake: eyeFilter. */
+    eyeFilter: () => {
+      filter.calls += 1;
+      events.push('environment.eyeFilter');
+
+      return 'none' as const;
+    },
+    objects: [new Object3D()]
+  };
+  /** Fake: group. */
+  const group = (name: string) => {
+    const object = new Object3D();
+
+    object.name = name;
+
+    return object;
+  };
+  const parts = {
+    /** Fake: createFoliage. */
+    createFoliage: () => {
+      events.push('+foliage');
+
+      return Promise.resolve(
+        failing === 'foliage'
+          ? new Error('foliage failed')
+          : { items: [], mesh: group('foliage') }
+      );
+    },
+    /** Fake: createPrecipitation. */
+    createPrecipitation: () => {
+      events.push('+precipitation');
+
+      return {
+        /** Fake: describe. */
+        describe: () => ({}),
+        /** Fake: dispose. */
+        dispose: () => {
+          events.push('-precipitation');
+        },
+        mesh: group('drops'),
+        /** Fake: update. */
+        update: () => {
+          events.push('precipitation.update');
+        }
+      };
+    },
+    /** Fake: createProjectedShadows. */
+    createProjectedShadows: () => {
+      events.push('+shadows');
+
+      return {
+        /** Fake: dispose. */
+        dispose: () => {
+          events.push('-shadows');
+        },
+        receiver: undefined,
+        /** Fake: update. */
+        update: (_camera: unknown, view: Float64Array) => {
+          events.push('shadows.update');
+          shadowViews.push(view[WORLD_CLOCK_MS] ?? -1);
+        }
+      };
+    },
+    /** Fake: createRenderStack. */
+    createRenderStack: (context: {
+      disposer: { add: (f: () => void) => void };
+    }) => {
+      if (failing === 'stack') return new Error('stack failed');
+      events.push('+stack');
+      context.disposer.add(() => {
+        events.push('-stack');
+      });
+
+      return {
+        fog: {
+          /** Fake: hazeInto. */
+          hazeInto: () => undefined
+        },
+        lighting: {
+          objects: [group('light')],
+          /** Fake: register. */
+          register: () => undefined,
+          sunDirection: [0, 0, 1]
+        },
+        pipeline: {
+          /** Fake: setFeatures. */
+          setFeatures: (next: unknown) => {
+            features.push(next);
+
+            return refuse.setFeatures;
+          }
+        }
+      };
+    },
+    /** Fake: loadBotModel. */
+    loadBotModel: () => {
+      events.push('+botModel');
+
+      return failing === 'botModel'
+        ? Promise.reject(new Error('bot model failed'))
+        : Promise.resolve({
+            /** Fake: dispose. */
+            dispose: () => {
+              events.push('-botModel');
+            }
+          });
+    },
+    /** Fake: loadMapWorld. */
+    loadMapWorld: (
+      _stack: unknown,
+      disposer: { add: (f: () => void) => void }
+    ) => {
+      if (failing === 'mapWorld')
+        return Promise.resolve(new Error('map failed'));
+      events.push('+mapWorld');
+      disposer.add(() => {
+        events.push('-mapWorld');
+      });
+
+      return Promise.resolve({
+        environment,
+        interiors: { group: group('interiors') },
+        statics: { group: group('statics') },
+        terrain: { mesh: new Mesh() },
+        /** Fake: update. */
+        update: (camera: unknown, _clock: unknown, view: Float64Array) => {
+          events.push('mapWorld.update');
+          camerasSeen.push(camera);
+          worldViews.push(view);
+        }
+      });
+    },
+    /** Fake: loadMatchReplicas. */
+    loadMatchReplicas: () => {
+      events.push('+replicas');
+
+      return Promise.resolve(
+        failing === 'replicas'
+          ? new Error('replicas failed')
+          : {
+              /** Fake: dispose. */
+              dispose: () => {
+                events.push('-replicas');
+              }
+            }
+      );
+    },
+    /** Fake: loadMatchSceneObjects. */
+    loadMatchSceneObjects: () => {
+      events.push('+sceneObjects');
+
+      return Promise.resolve(
+        failing === 'sceneObjects'
+          ? new Error('scene objects failed')
+          : {
+              /** Fake: dispose. */
+              dispose: () => {
+                events.push('-sceneObjects');
+              },
+              group: group('sceneObjects'),
+              /** Fake: update. */
+              updateFrom: (cells: Float64Array, cell: number) => {
+                events.push('sceneObjects.update');
+                sceneSeconds.push(cells[cell] ?? -1);
+              }
+            }
+      );
+    },
+    /** Fake: loadPackTexture. */
+    loadPackTexture: (_ktx: unknown, url: string) => {
+      if (url.includes('foliage') || url.includes('foliage3')) {
+        if (failing === 'foliageTexture')
+          return Promise.reject(new Error('foliage texture failed'));
+      }
+      events.push('+texture');
+
+      const texture = new Texture();
+
+      texture.name = url;
+      /** Fake: texture. */
+      texture.dispose = () => {
+        events.push('-texture');
+      };
+
+      return Promise.resolve(texture);
+    },
+    /** Fake: loadTextureSelections. */
+    loadTextureSelections: () => {
+      events.push('+selections');
+
+      return failing === 'selections'
+        ? Promise.reject(new Error('selections failed'))
+        : Promise.resolve(
+            new Proxy(
+              {},
+              {
+                /** Fake: get. */
+                get: (_target, key) => String(key)
+              }
+            )
+          );
+    }
+  };
+
+  return {
+    camerasSeen,
+    features,
+    filter,
+    parts: parts as never as WorldParts,
+    refuse,
+    sceneSeconds,
+    shadowViews,
+    worldViews
+  };
+};
+
+/** The inputs of one map's world around a fake renderer and clock. */
+const inputsOf = (
+  map: string,
+  debug: DebugParams = {},
+  more: Partial<MatchWorldInputs> = {}
+) =>
+  ({
+    clock: { seconds: 0 },
+    data: dataOf(map, debug),
+    debugBuild: false,
+    debugPerformance: false,
+    files: filesOf(map),
+    ktx: {},
+    manifest: { lightmaps: [] },
+    preset: resolve({ base: 'classic' }, {}),
+    renderer: { domElement: { height: 720 } },
+    ...more
+  }) as never as MatchWorldInputs;
+
+/** A snapshot of the parts the world reads. */
+const SNAPSHOT = {
+  hud: { windDirection: [1, 0, 0], windSpeed: 4 }
+} as never;
+
+const warn = spyOn(console, 'warn').mockImplementation(() => undefined);
+
+afterEach(() => {
+  warn.mockClear();
+});
+
+describe('the world is built in the body’s order and released last created first', () => {
+  test('world_1 (foliage, no rain): selections, stack, shadows, map world, bot model, replicas, scene objects, foliage', async () => {
+    const events: Events = [];
+    const built = await createMatchWorld(
+      inputsOf('world_1'),
+      rig(events).parts
+    );
+
+    if (built instanceof Error) throw built;
+    expect(events).toEqual([
+      '+selections',
+      '+stack',
+      '+shadows',
+      '+mapWorld',
+      '+botModel',
+      '+replicas',
+      '+sceneObjects',
+      '+texture',
+      '+foliage'
+    ]);
+    events.length = 0;
+    built.dispose();
+    expect(events).toEqual([
+      '-texture',
+      '-sceneObjects',
+      '-replicas',
+      '-botModel',
+      '-mapWorld',
+      '-shadows',
+      '-stack'
+    ]);
+  });
+
+  test('iceland (rain, no foliage): the drops are built after the replicas and released after the scene objects', async () => {
+    const events: Events = [];
+    const built = await createMatchWorld(
+      inputsOf('iceland'),
+      rig(events).parts
+    );
+
+    if (built instanceof Error) throw built;
+    expect(events).toEqual([
+      '+selections',
+      '+stack',
+      '+shadows',
+      '+mapWorld',
+      '+botModel',
+      '+replicas',
+      '+texture',
+      '+precipitation',
+      '+sceneObjects'
+    ]);
+    expect(built.precipitation).toHaveLength(1);
+    events.length = 0;
+    built.dispose();
+    expect(events).toEqual([
+      '-sceneObjects',
+      '-precipitation',
+      '-replicas',
+      '-botModel',
+      '-mapWorld',
+      '-shadows',
+      '-stack'
+    ]);
+  });
+
+  test('releasing twice releases once', async () => {
+    const events: Events = [];
+    const built = await createMatchWorld(
+      inputsOf('world_1'),
+      rig(events).parts
+    );
+
+    if (built instanceof Error) throw built;
+    built.dispose();
+    events.length = 0;
+    built.dispose();
+    expect(events).toEqual([]);
+  });
+
+  /** What each failing part leaves built, in the order it was built. */
+  const BUILT_BEFORE: Record<Failing, string[]> = {
+    botModel: ['stack', 'shadows', 'mapWorld'],
+    foliage: [
+      'stack',
+      'shadows',
+      'mapWorld',
+      'botModel',
+      'replicas',
+      'sceneObjects',
+      'texture'
+    ],
+    foliageTexture: [
+      'stack',
+      'shadows',
+      'mapWorld',
+      'botModel',
+      'replicas',
+      'sceneObjects'
+    ],
+    mapWorld: ['stack', 'shadows'],
+    replicas: ['stack', 'shadows', 'mapWorld', 'botModel'],
+    sceneObjects: ['stack', 'shadows', 'mapWorld', 'botModel', 'replicas'],
+    selections: [],
+    stack: []
+  };
+
+  for (const failing of Object.keys(BUILT_BEFORE) as Failing[]) {
+    test(
+      'a ' +
+        failing +
+        ' that fails returns its error and releases what was built, last created first',
+      async () => {
+        const events: Events = [];
+        const built = await createMatchWorld(
+          inputsOf('world_1'),
+          rig(events, failing).parts
+        );
+
+        expect(built).toBeInstanceOf(Error);
+        expect((built as Error).message).toMatch(/failed/);
+
+        const created = events
+          .filter((event) => event.startsWith('+'))
+          .map((event) => event.slice(1))
+          .filter((name) => name !== 'selections');
+        const released = events
+          .filter((event) => event.startsWith('-'))
+          .map((event) => event.slice(1));
+
+        expect(created.filter((name) => name !== failing)).toEqual(
+          BUILT_BEFORE[failing]
+        );
+        expect(released).toEqual(BUILT_BEFORE[failing].toReversed());
+      }
+    );
+  }
+});
+
+describe('a map without an optional part builds without it', () => {
+  test('world_4 (no rain, no foliage) builds no drops and no foliage and adds no placeholder', async () => {
+    const events: Events = [];
+    const built = await createMatchWorld(
+      inputsOf('world_4'),
+      rig(events).parts
+    );
+
+    if (built instanceof Error) throw built;
+    expect(events).not.toContain('+precipitation');
+    expect(events).not.toContain('+foliage');
+    expect(events).not.toContain('+texture');
+    expect(built.precipitation).toHaveLength(0);
+    expect(built.foliage).toBeUndefined();
+    expect(built.scene.children.map((child) => child.name)).not.toContain(
+      'foliage'
+    );
+    expect(built.scene.children.map((child) => child.name)).not.toContain(
+      'drops'
+    );
+  });
+
+  test('a drop texture that cannot be loaded leaves the map without drops and does not stop it', async () => {
+    const events: Events = [];
+    const fakes = rig(events);
+    const built = await createMatchWorld(inputsOf('iceland'), {
+      ...fakes.parts,
+      /** Fake: loadPackTexture. */
+      loadPackTexture: () => Promise.reject(new Error('no texture'))
+    });
+
+    if (built instanceof Error) throw built;
+    expect(built.precipitation).toHaveLength(0);
+    expect(events).not.toContain('+precipitation');
+  });
+
+  test('a map with foliage and rain adds both to the scene, and the world adds every part the body added', async () => {
+    const built = await createMatchWorld(inputsOf('world_1'), rig([]).parts);
+
+    if (built instanceof Error) throw built;
+
+    const names = built.scene.children.map((child) => child.name);
+
+    expect(names).toContain('foliage');
+    expect(names).toContain('sceneObjects');
+    expect(names).toContain('statics');
+    expect(names).toContain('interiors');
+    expect(names).toContain('light');
+  });
+});
+
+describe('the world part of a frame', () => {
+  /** A world at `seconds` of animation clock, and the events its frame produces. */
+  const framed = async (map: string, seconds: number) => {
+    const events: Events = [];
+    const fakes = rig(events);
+    const clock = { seconds };
+    const built = await createMatchWorld(
+      inputsOf(map, {}, { clock }),
+      fakes.parts
+    );
+
+    if (built instanceof Error) throw built;
+    events.length = 0;
+
+    return { built, events, fakes };
+  };
+  /** The scene view the match builds, counted. */
+  const viewOf = (events: Events) => () => {
+    events.push('sceneView');
+
+    return {} as never;
+  };
+
+  test('calls the map world, the scene objects and the drops once each, in that order, and the view after the map world', async () => {
+    const { built, events } = await framed('iceland', 1);
+
+    built.update(
+      SNAPSHOT,
+      viewOf(events),
+      { deviceHeight: 600, deviceWidth: 800 },
+      90
+    );
+    expect(events).toEqual([
+      'mapWorld.update',
+      'sceneView',
+      'sceneObjects.update',
+      'precipitation.update'
+    ]);
+  });
+
+  test('finishes with the projected shadows, after the filter, once', async () => {
+    const { built, events } = await framed('world_1', 1);
+
+    built.syncFilter();
+    built.finish();
+    expect(events).toEqual(['environment.eyeFilter', 'shadows.update']);
+  });
+
+  test('P4: the detail height and the canvas height go to the map world through the view cells, and the shadows’ milliseconds through the clock cell', async () => {
+    const { built, events, fakes } = await framed('world_1', 2.5);
+
+    built.update(
+      SNAPSHOT,
+      viewOf(events),
+      { deviceHeight: 600, deviceWidth: 1000 },
+      90
+    );
+    built.finish();
+    expect(fakes.worldViews[0]).toBe(built.view);
+    expect(built.view[WORLD_CANVAS_HEIGHT]).toBe(720);
+    // `800 * 600 / 1000`: the original's detail viewport, 800 wide at the canvas aspect.
+    expect(built.view[WORLD_DETAIL_HEIGHT]).toBe(480);
+    expect(fakes.shadowViews).toEqual([2500]);
+    expect(fakes.sceneSeconds).toEqual([2.5]);
+  });
+
+  test('the detail height is 600 while the viewport has no width', async () => {
+    const { built, events } = await framed('world_1', 0);
+
+    built.update(
+      SNAPSHOT,
+      viewOf(events),
+      { deviceHeight: 0, deviceWidth: 0 },
+      90
+    );
+    expect(built.view[WORLD_DETAIL_HEIGHT]).toBe(600);
+  });
+});
+
+describe('the debug switches are params, none read from a URL', () => {
+  const ON = {
+    fogStart: 120,
+    fullTerrain: true,
+    interiorHazeOnly: true,
+    preset: 'modern',
+    skyCloudPreview: 3
+  };
+
+  test('a debug session in a debug build turns every switch on', () => {
+    expect(readWorldSwitches(ON, { debug: true, performance: true })).toEqual({
+      devFogStart: 120,
+      fullTerrain: true,
+      interiorHazeOnly: true,
+      modern: true,
+      previewLayers: 3
+    });
+  });
+
+  test('the fog and terrain switches need the debug session, the interior haze and the preset a debug build', () => {
+    expect(readWorldSwitches(ON, { debug: true, performance: false })).toEqual({
+      devFogStart: undefined,
+      fullTerrain: false,
+      interiorHazeOnly: true,
+      modern: true,
+      previewLayers: 3
+    });
+    expect(readWorldSwitches(ON, { debug: false, performance: true })).toEqual({
+      devFogStart: 120,
+      fullTerrain: true,
+      interiorHazeOnly: false,
+      modern: false,
+      previewLayers: 3
+    });
+  });
+
+  test('a fog start of zero is a fog start, an absent one leaves the map’s', () => {
+    expect(
+      readWorldSwitches(
+        { ...ON, fogStart: 0 },
+        { debug: true, performance: true }
+      ).devFogStart
+    ).toBe(0);
+    expect(
+      readWorldSwitches(
+        { ...ON, fogStart: null },
+        { debug: true, performance: true }
+      ).devFogStart
+    ).toBeUndefined();
+  });
+
+  test('the world reads no address: its source has no location, URLSearchParams or history', () => {
+    const source = readFileSync(join(import.meta.dir, 'world.ts'), 'utf8');
+
+    expect(source).not.toMatch(/\blocation\b|URLSearchParams|\bhistory\b/);
+  });
+
+  test('the switches reach the map world and the stack: the fog start, the full terrain, the haze readout and the cloud preview', async () => {
+    const seen: Record<string, unknown> = {};
+    const events: Events = [];
+    const fakes = rig(events);
+    const built = await createMatchWorld(
+      inputsOf(
+        'world_1',
+        { ...ON, preset: null },
+        { debugBuild: true, debugPerformance: true }
+      ),
+      {
+        ...fakes.parts,
+        createRenderStack: ((
+          context: unknown,
+          preset: unknown,
+          environment: unknown
+        ) => {
+          seen.environment = environment;
+
+          return (
+            fakes.parts.createRenderStack as never as (
+              ...args: unknown[]
+            ) => unknown
+          )(context, preset, environment);
+        }) as never,
+        loadMapWorld: ((
+          stack: unknown,
+          disposer: unknown,
+          worldInputs: unknown
+        ) => {
+          seen.world = worldInputs;
+
+          return (
+            fakes.parts.loadMapWorld as never as (...args: unknown[]) => unknown
+          )(stack, disposer, worldInputs);
+        }) as never
+      }
+    );
+
+    if (built instanceof Error) throw built;
+    expect(seen.environment).toMatchObject({ fogStart: 120 });
+    expect(seen.world).toMatchObject({
+      fullTerrain: true,
+      interiorHazeOnly: true,
+      previewLayers: 3
+    });
+    built.dispose();
+  });
+
+  test('an unknown preset param is ignored with a warning in a debug build, and not otherwise', async () => {
+    await createMatchWorld(
+      inputsOf('world_4', { preset: 'bogus' }, { debugBuild: true }),
+      rig([]).parts
+    ).then((built) => {
+      if (!(built instanceof Error)) built.dispose();
+    });
+    expect(warn).toHaveBeenCalledWith('preset parameter ignored', {
+      requested: 'bogus'
+    });
+    warn.mockClear();
+    await createMatchWorld(
+      inputsOf('world_4', { preset: 'bogus' }),
+      rig([]).parts
+    ).then((built) => {
+      if (!(built instanceof Error)) built.dispose();
+    });
+    expect(warn).not.toHaveBeenCalled();
+  });
+});
+
+describe('the Modern switch', () => {
+  /** A world on `map` with `preset` asked for in a debug build (or not). */
+  const built = async (preset: null | string, debugBuild: boolean) => {
+    const fakes = rig([]);
+    const world = await createMatchWorld(
+      inputsOf('world_4', { preset }, { debugBuild }),
+      fakes.parts
+    );
+
+    if (world instanceof Error) throw world;
+
+    return { fakes, world };
+  };
+
+  test('a debug build asked for Modern starts on it, with its features set on the pipeline', async () => {
+    const { fakes, world } = await built('modern', true);
+
+    expect(world.activePresetId()).toBe('modern');
+    expect(fakes.features).toHaveLength(1);
+  });
+
+  test('a build that was not asked, or is not a debug build, stays on Classic and sets no features', async () => {
+    for (const [preset, debugBuild] of [
+      [null, true],
+      ['classic', true],
+      ['modern', false]
+    ] as const) {
+      const { fakes, world } = await built(preset, debugBuild);
+
+      expect(world.activePresetId()).toBe('classic');
+      expect(fakes.features).toHaveLength(0);
+    }
+  });
+
+  test('a pipeline that refuses the Modern features leaves the match on Classic', async () => {
+    const fakes = rig([]);
+
+    fakes.refuse.setFeatures = new Error('refused');
+
+    const world = await createMatchWorld(
+      inputsOf('world_4', { preset: 'modern' }, { debugBuild: true }),
+      fakes.parts
+    );
+
+    if (world instanceof Error) throw world;
+    expect(world.activePresetId()).toBe('classic');
+  });
+
+  test('the seam switches by id, answers the active id, and refuses an unknown or refused preset with a warning', async () => {
+    const { fakes, world } = await built(null, false);
+
+    expect(world.setPreset()).toBe('classic');
+    expect(world.setPreset('modern')).toBe('modern');
+    expect(fakes.features).toHaveLength(1);
+    // Asking for the active preset again does nothing.
+    expect(world.setPreset('modern')).toBe('modern');
+    expect(fakes.features).toHaveLength(1);
+    expect(world.setPreset('classic')).toBe('classic');
+    expect(world.setPreset('nonsense')).toBe('classic');
+    expect(warn).toHaveBeenCalledWith('preset ignored', {
+      requested: 'nonsense'
+    });
+    warn.mockClear();
+    fakes.refuse.setFeatures = new Error('refused');
+    expect(world.setPreset('modern')).toBe('classic');
+    expect(warn).toHaveBeenCalledWith('preset ignored', {
+      requested: 'modern'
+    });
+  });
+
+  test('the tone grade is absent until its module has arrived, and a closed world drops it', async () => {
+    const { world } = await built(null, false);
+
+    expect(world.toneGrade()).toBeUndefined();
+    world.dispose();
+    expect(world.toneGrade()).toBeUndefined();
+  });
+});

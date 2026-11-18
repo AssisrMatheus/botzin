@@ -5,7 +5,7 @@
 How the original scatters shapes from a seed (`deadcolony`'s `rocks` and `LittleRocks`), what runs on the server and on the
 client, and what the port does. Code: `packages/sim/src/replicator.rs` (the rule), `packages/sim/src/statics_world.rs` (the
 server's shapes collide), `packages/sim/src/ffi.rs` (`botzin_sim_replicas_*`, the client's shapes for the shell),
-`apps/game/src/renderer/replicated-shapes.ts` (the instanced draw). Content: schema v9 `maps.<map>.replicators[]`.
+`apps/game/src/scenes/match/world/replicated-shapes.ts` (the instanced draw). Content: schema v9 `maps.<map>.replicators[]`.
 
 ## Stock or not
 
@@ -100,7 +100,7 @@ scale draws. A shape that finds nothing in `ShapeRetries` tries consumes only it
   mission `TSStatic`, and `StaticObject::from_matrix` places a shape by a computed matrix.
 - **Validator** (`tooling/sim-derive`): the replicators' shapes are in `blob_keys`, so the derived blob holds their collision
   hulls like a static's, and the server pass re-runs on the validator's documents (INV-NET-010).
-- **Draw** (`apps/game/src/renderer/replicated-shapes.ts`): one `InstancedMesh` per shape and material of the largest visual
+- **Draw** (`apps/game/src/scenes/match/world/replicated-shapes.ts`): one `InstancedMesh` per shape and material of the largest visual
   detail level, one instance per replica, matrix `P * [R S | t] * P^-1` followed by the converted models' half turn (equal to
   `placeStatic`'s composition: the test compares them).
 

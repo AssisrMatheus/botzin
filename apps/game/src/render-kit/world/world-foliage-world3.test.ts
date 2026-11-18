@@ -11,7 +11,7 @@ import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { Group } from 'three/webgpu';
 
-import { placeFoliageWasm } from '../../renderer/foliage-wasm.ts';
+import { placeFoliageWasm } from './foliage-wasm.ts';
 import { readMapEnvironment } from './map-environment.ts';
 
 const ROOT = join(import.meta.dir, '../../../../..');

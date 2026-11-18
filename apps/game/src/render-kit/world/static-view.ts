@@ -30,6 +30,7 @@ import {
 } from '../shapes/static-detail.ts';
 import { type HazeAt, markFogOrigin } from '../stack/world-fog-shapes.ts';
 import { worldFogHaze } from '../stack/world-fog.ts';
+import { WORLD_DETAIL_HEIGHT } from './world-view-cells.ts';
 
 /** `TSStatic::prepRenderImage` raises a distance under 0.01 to 0.01 before fogging it (`bin:0x4e0720`, `tsStatic.cc:172`). */
 const MIN_FOG_DISTANCE = 0.01;
@@ -245,13 +246,14 @@ export const createMatchStatics = (
   const update = (
     camera: PerspectiveCamera,
     deviceWidth: number,
-    deviceHeight: number
+    view: Float64Array
   ) => {
+    // The detail height comes through the view's cell: a double passed as an argument would be boxed (P4, T-330).
     detailScaleInto(
       pixelCells,
       PIXEL_PER_UNIT,
       deviceWidth,
-      deviceHeight,
+      view[WORLD_DETAIL_HEIGHT] ?? 0,
       camera.fov
     );
 

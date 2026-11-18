@@ -56,7 +56,7 @@ one thing screen space cannot show: hills above the top of the screen reflected 
 
 ### What the water shader gets
 
-The water material ported for Classic (`apps/game/src/renderer/water.ts`) keeps its colour, transparency and
+The water material ported for Classic (`apps/game/src/render-kit/world/water.ts`) keeps its colour, transparency and
 blending. Modern does not copy it (ADR 0018 Decision 2.2: Modern adds only through hooks, never a second copy of a
 material). The water feature therefore defines **one hook**, a reflection node, that the water material reads when
 it is set and ignores when it is not:

@@ -76,7 +76,7 @@ map has one is a `HYPOTHESIS`.
 
 ## Port
 
-`apps/game/src/renderer/projected-shadow.ts` is the rules (tables, tier choice, fade, skew, light matrices, bounds), tested against the
+`apps/game/src/scenes/match/world/projected-shadow.ts` is the rules (tables, tier choice, fade, skew, light matrices, bounds), tested against the
 capture's named values in `projected-shadow.test.ts`. `projected-shadow-view.ts` draws it on the GPU with no per-frame allocation: a
 64 by 64 target per caster rendered with an orthographic camera along the sun (white, double sided, a layer per slot), one atlas pass
 that blurs or copies or draws the disk, and a TSL multiplier the terrain's lightmap material applies to its encoded colour

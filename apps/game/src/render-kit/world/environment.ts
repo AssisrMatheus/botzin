@@ -22,14 +22,14 @@ import {
   selectedTexture
 } from '../../engine/ktx-textures.ts';
 import { fetchDevText } from '../../renderer/dev-assets.ts';
-import { buildDepthMaps, emptySquareMask } from '../../renderer/water-depth.ts';
-import { frameFilter } from '../../renderer/water-liquid.ts';
-import { fluidAcceptedBlocks } from '../../renderer/water-mask.ts';
-import { createWater } from '../../renderer/water.ts';
 import { skyCloudParams } from '../stack/sky-cloud-params.ts';
 import { cloudLayerCount } from '../stack/sky-cloud-rules.ts';
 import { createSky, realFogColor } from '../stack/sky.ts';
 import { skyManifestRoute } from './map-environment.ts';
+import { buildDepthMaps, emptySquareMask } from './water-depth.ts';
+import { frameFilter } from './water-liquid.ts';
+import { fluidAcceptedBlocks } from './water-mask.ts';
+import { createWater } from './water.ts';
 
 /** Where the dev server serves the environment textures. */
 const ENVIRONMENT_ROUTE = '/__dev/environment';

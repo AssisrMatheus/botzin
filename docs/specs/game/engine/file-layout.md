@@ -70,9 +70,9 @@ apps/game/src/
       features/           pipeline stage features (today renderer/features/)
     shapes/               shape templates, shape views, detail levels, materials
     animation/            per-shape animation data, pose state, thread mechanics, the sampler
-    world/                terrain, interior and static views
+    world/                terrain, interior and static views, the water and the foliage (T-389)
     camera/               generic rigs: turntable, fixed
-    effects/              effect kits: particle layer, debris, decals, splash, shake
+    effects/              effect kits: smoke trail, translucent order (T-389); particle layer, debris, decals, splash, shake follow
     audio/                voice pool, listener binding, emitter loops
     picking/              the picker
     pools/                object pool, fixed-capacity slot buffer
@@ -85,8 +85,10 @@ apps/game/src/
       plan-assets.ts                                                         (pure)
       state.ts            the scene's state, actions, effects, reducer, selectors (pure)
       driver.ts           sim frame -> views, once per frame
+      world.ts            the match's world: the stack, shadows, map world, models, scenery, foliage; its disposer and its part of a frame (T-389)
+      world/              what only the match draws of its map: scene objects, sun flare, replicas, precipitation, projected shadows, emitters (moved from renderer/ by T-389)
       camera-rig.ts       the match's ported camera
-      sim/                sim module, fixed tick loop, frame reader, tick inputs (moved from match/ by T-376)
+      sim/                sim module, fixed tick loop, frame reader, tick inputs, the boot files `sim-files.ts` (T-389) (moved from match/ by T-376)
       net/                rollback session wiring for this scene (moved here from net/ and match/ by T-376)
       data/               ported presentation tables: audio, weapon images, effect parameters
       match-params.ts
@@ -197,30 +199,41 @@ it, and the code's items cite the page with `// spec: docs/specs/game/engine/<pa
 The current folders map onto the tree as the match is cut out of `renderer/match-engine.ts`. Each move happens in the
 task that cuts that piece, with its tests moving beside it; nothing moves on its own.
 
-| Today                                                                                                                                   | Goes to                                                                        |
-| --------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------ |
-| `renderer/engine.ts` (demo scene), `renderer/webgpu.ts`                                                                                 | `engine/`; the demo becomes a scene or is retired                              |
-| `renderer/match-engine.ts`                                                                                                              | split: `engine/`, `render-kit/`, `scenes/match/`                               |
-| `renderer/pipeline.ts`, `renderer/features/`, `scene-lighting.ts`, `world-fog*.ts`, `sky*.ts` (every `sky` module)                      | `render-kit/stack/`                                                            |
-| `renderer/match-model.ts`, `match-scene-objects.ts` (shape loading), `shape-detail.ts`                                                  | `render-kit/shapes/`                                                           |
-| `renderer/clip-sampler.ts`, `body-animation.ts`, `thread-pose.ts`                                                                       | `render-kit/animation/`                                                        |
-| `renderer/bot-animator.ts`                                                                                                              | mechanics to `render-kit/animation/`, choices to `scenes/match/driver.ts`      |
-| `renderer/image-animation.ts`                                                                                                           | `scenes/match/data/` (the mapping as data)                                     |
-| `renderer/match-statics.ts`, `match-interiors.ts`, `mission-area-wall.ts`                                                               | `render-kit/world/`                                                            |
-| `renderer/webgpu-error.ts`                                                                                                              | `engine/` (T-377)                                                              |
-| `renderer/shape-light.ts`, `dts-diffuse.ts`, `terrain-detail.ts`, `interior-ambient.ts`, `scalar-uniform.ts`                            | `render-kit/stack/` (T-377)                                                    |
-| `effects/additive-pass.ts`                                                                                                              | `render-kit/stack/features/` (T-377)                                           |
-| `renderer/node-materials.ts`, `static-detail.ts`, `ktx-textures.ts`                                                                     | `render-kit/shapes/` (T-377)                                                   |
-| `renderer/torque-nodes.ts`                                                                                                              | `render-kit/animation/` (T-377)                                                |
-| `renderer/world-environment.ts`, `environment.ts`, `map-environment.ts`, `world-foliage.ts`, `interior-materials.ts`, `interior-fog.ts` | `render-kit/world/` (T-377)                                                    |
-| `renderer/dev-inspector.ts`, `uniform-groups.ts`, `frame-diff.ts`                                                                       | `debug/` (T-377)                                                               |
-| `effects/`                                                                                                                              | `render-kit/effects/`; `explosion-director.ts` and its data to `scenes/match/` |
-| `audio/audio-table.ts`, `ambient-table.ts`                                                                                              | `scenes/match/data/`                                                           |
-| `audio/listener.ts`, `match-audio.ts`                                                                                                   | split: `engine/audio-context.ts`, `render-kit/audio/`, `scenes/match/`         |
-| `match/` (sim, fixed loop, frame reader, inputs, HUD wiring)                                                                            | `scenes/match/sim/`, `scenes/match/`                                           |
-| `match/camera-rig.ts`                                                                                                                   | `scenes/match/camera-rig.ts`                                                   |
-| `net/`, `match/net-driver.ts`                                                                                                           | `scenes/match/net/` until a second scene needs a connection                    |
-| `shell/`, `debug/`, `pages/`                                                                                                            | stay                                                                           |
+| Today                                                                                                                                                                  | Goes to                                                                        |
+| ---------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------ |
+| `renderer/engine.ts` (demo scene), `renderer/webgpu.ts`                                                                                                                | `engine/`; the demo becomes a scene or is retired                              |
+| `renderer/match-engine.ts`                                                                                                                                             | split: `engine/`, `render-kit/`, `scenes/match/`                               |
+| `renderer/pipeline.ts`, `renderer/features/`, `scene-lighting.ts`, `world-fog*.ts`, `sky*.ts` (every `sky` module)                                                     | `render-kit/stack/`                                                            |
+| `renderer/match-model.ts`, `match-scene-objects.ts` (shape loading), `shape-detail.ts`                                                                                 | `render-kit/shapes/`                                                           |
+| `renderer/clip-sampler.ts`, `body-animation.ts`, `thread-pose.ts`                                                                                                      | `render-kit/animation/`                                                        |
+| `renderer/bot-animator.ts`                                                                                                                                             | mechanics to `render-kit/animation/`, choices to `scenes/match/driver.ts`      |
+| `renderer/image-animation.ts`                                                                                                                                          | `scenes/match/data/` (the mapping as data)                                     |
+| `renderer/match-statics.ts`, `match-interiors.ts`, `mission-area-wall.ts`                                                                                              | `render-kit/world/`                                                            |
+| `renderer/webgpu-error.ts`                                                                                                                                             | `engine/` (T-377)                                                              |
+| `renderer/shape-light.ts`, `dts-diffuse.ts`, `terrain-detail.ts`, `interior-ambient.ts`, `scalar-uniform.ts`                                                           | `render-kit/stack/` (T-377)                                                    |
+| `effects/additive-pass.ts`                                                                                                                                             | `render-kit/stack/features/` (T-377)                                           |
+| `renderer/node-materials.ts`, `static-detail.ts`, `ktx-textures.ts`                                                                                                    | `render-kit/shapes/` (T-377)                                                   |
+| `renderer/torque-nodes.ts`                                                                                                                                             | `render-kit/animation/` (T-377)                                                |
+| `renderer/world-environment.ts`, `environment.ts`, `map-environment.ts`, `world-foliage.ts`, `interior-materials.ts`, `interior-fog.ts`                                | `render-kit/world/` (T-377)                                                    |
+| `renderer/dev-inspector.ts`, `uniform-groups.ts`, `frame-diff.ts`                                                                                                      | `debug/` (T-377)                                                               |
+| `effects/`                                                                                                                                                             | `render-kit/effects/`; `explosion-director.ts` and its data to `scenes/match/` |
+| `audio/audio-table.ts`, `ambient-table.ts`                                                                                                                             | `scenes/match/data/`                                                           |
+| `audio/listener.ts`, `match-audio.ts`                                                                                                                                  | split: `engine/audio-context.ts`, `render-kit/audio/`, `scenes/match/`         |
+| `match/` (sim, fixed loop, frame reader, inputs, HUD wiring)                                                                                                           | `scenes/match/sim/`, `scenes/match/`                                           |
+| `match/camera-rig.ts`                                                                                                                                                  | `scenes/match/camera-rig.ts`                                                   |
+| `net/`, `match/net-driver.ts`                                                                                                                                          | `scenes/match/net/` until a second scene needs a connection                    |
+| `shell/`, `debug/`, `pages/`                                                                                                                                           | stay                                                                           |
+| `renderer/water.ts`, `water-clock.ts`, `water-depth.ts`, `water-eye.ts`, `water-liquid.ts`, `water-mask.ts`, `water-reflection.ts`, `underwater-filter.ts` (and tests) | `render-kit/world/` (T-389)                                                    |
+| `renderer/foliage.ts`, `foliage-placement.ts`, `foliage-wasm.ts` (and tests)                                                                                           | `render-kit/world/` (T-389)                                                    |
+| `renderer/smoke-trail.ts`, `translucent-order.ts`, `translucent-order-alloc-probe.ts` (and tests)                                                                      | `render-kit/effects/` (T-389)                                                  |
+| `renderer/match-scene-objects.ts`, `world-scene-objects.ts`, `world-effects.ts`, `movie-pose.ts`, `map-scenery.ts`, `scene-objects.test.ts`, `effects.test.ts`         | `scenes/match/world/` (T-389)                                                  |
+| `renderer/sun-flare.ts`, `sun-flare-blend.ts`, `sun-flare-params.ts` (and tests)                                                                                       | `scenes/match/world/` (T-389)                                                  |
+| `renderer/match-replicas.ts`, `replicated-shapes.ts`, `precipitation.ts`, `projected-shadow.ts`, `projected-shadow-view.ts`, `world-emitters.ts` (and tests)           | `scenes/match/world/` (T-389)                                                  |
+
+The projected shadows go to the scene, not the kit, because `projected-shadow-view.ts` draws with `renderer/camera-look.ts`
+and only the match draws them (the kit test scene `debug/kit-frame.ts` imports them from the scene, a `debug/` file may).
+The boot fetches are `scenes/match/sim/sim-files.ts` (new); `parseDevFogStart` no longer exists (T-379 made the fog
+start a param), so there is nothing to place.
 
 ## Outside the app
 

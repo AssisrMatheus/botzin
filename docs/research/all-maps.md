@@ -426,7 +426,7 @@ Key files read:
 - `tooling/content-import/src/environment.rs`
 - `tooling/content-import/src/sources.rs`
 - `apps/game/src/render-kit/world/map-environment.ts`
-- `apps/game/src/renderer/map-scenery.ts`
+- `apps/game/src/scenes/match/world/map-scenery.ts`
 - `packages/sim/src/ffi.rs`
 - `packages/sim/src/statics_world.rs`
 - `packages/sim/src/player_physics.rs`

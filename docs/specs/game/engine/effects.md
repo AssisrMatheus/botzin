@@ -46,3 +46,7 @@ holds visual effects to start, written on the frame or tick path, so it allocate
 
 Shake is an effect that writes an offset the camera rig adds after its own update. The rig owns the camera; the shake
 kit owns only its offset.
+
+## Covers
+
+- `apps/game/src/render-kit/effects/` the effect mechanics placed in the kit so far: `smoke-trail.ts` (the GPU driver of a smoke trail) and `translucent-order*.ts` (the order of translucent drawables among emitters)

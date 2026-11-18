@@ -4,7 +4,7 @@
 
 Every object `world_1.mis` places, whether the original draws it, and what the port does. Evidence order: scripts and
 the binary, then the stock source, then the owner's screenshots (`work/t-028/run/stop-6.png`) as a check only. The
-parity test is `apps/game/src/renderer/scene-objects.test.ts`.
+parity test is `apps/game/src/scenes/match/world/scene-objects.test.ts`.
 
 ## Every object, by class
 
@@ -137,7 +137,7 @@ direction from the angles (`getVectorFromAngles`, `mathUtils.cc:112`, with Torqu
 animation channels (colour, brightness, rotation, size, azimuth, elevation) with their key strings, the stock reading of
 `mGreenKeys` for blue, and the local fade. Unit tests pin the quirk, the brightness cycle at 0, 2.5, 5, 7.5 and 10 s, and the fade.
 
-**Drawing** (`apps/game/src/renderer/sun-flare.ts`): a camera-facing quad `visibleDistance * 0.999` (500 x 0.999, `fxSunLight.cc:1403`) from the camera
+**Drawing** (`apps/game/src/scenes/match/world/sun-flare.ts`): a camera-facing quad `visibleDistance * 0.999` (500 x 0.999, `fxSunLight.cc:1403`) from the camera
 toward the sun, half-size `(distance / pixelScale) / 2 * size` with `pixelScale = drawingWidth / 640` (`fxSunLight.cc:1828`, `dglMatrix.cc:120`; so the flare
 is as big in pixels at any window width: `size * 160 / tan(horizontal fov / 2)` pixels from the centre to an edge). Additive
 blend, no depth write, depth test on, no fog (the stock function sets none; the haze at 499.5 m would remove it). The texture is
@@ -215,7 +215,7 @@ one generator shared by the three emitters as the engine shares its one. The ori
 the trail does not match the original particle for particle; the distributions do. Unit tests: the generator against the published
 10000th value (1043618065), the clamps, one particle per period with the carry, the cone, the colour and size keys at 25 %, 50 %, 83 % of life, the cap, determinism.
 
-**Drawing** (`apps/game/src/renderer/smoke-trail.ts`): one `InstancedBufferGeometry` of 4096 quads (the pool; a full pool drops the oldest, a
+**Drawing** (`apps/game/src/render-kit/effects/smoke-trail.ts`): one `InstancedBufferGeometry` of 4096 quads (the pool; a full pool drops the oldest, a
 port-only rule, never reached: each emitter holds about 1000 particles at rest, 3000 in all), billboards facing the camera with half-width
 `size / 2` and the spin `spinSpeed * age`, blended `SRC_ALPHA, ONE`, no depth write, depth test on, no fog (`ParticleEmitter::renderObject`
 sets none). The engine sorts particles back to front; additive blending does not depend on the order, so the port does not sort. The frame
@@ -263,7 +263,7 @@ The decompiled scripts contain `wire.png` assignments such as `base/data/mission
 
 ## Parity tests
 
-`apps/game/src/renderer/scene-objects.test.ts` (the class list: zero missing since attempt 2), `effects.test.ts` (the flare and smoke
+`apps/game/src/scenes/match/world/scene-objects.test.ts` (the class list: zero missing since attempt 2), `effects.test.ts` (the flare and smoke
 datablocks against the decompiled mission and `fxdata.cs`; the movie keys that enable the emitters and start the sound; the engine nodes through
 the real glTF; the Rust rules through the real WebAssembly build; the scene wiring on fake rules), `match-audio.test.ts`, and the
 Rust crate's unit tests (`pnpm --filter @botzin/movie test`). The e2e material audit (`e2e/materials.ts`) lists the two effect meshes

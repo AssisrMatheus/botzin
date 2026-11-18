@@ -1,7 +1,7 @@
 # World particle emitters: `ParticleEmitterNode` (T-225)
 
 > **Status:** Built (2026-11-11). Code: `packages/movie/src/particles.rs` (`Node`, `Effects::step_nodes`), `apps/game/src/effects/world-emitter-data.ts`
-> (datablocks from the content), `apps/game/src/renderer/world-emitters.ts` (layers, order, pools), `renderer/translucent-order.ts`.
+> (datablocks from the content), `apps/game/src/scenes/match/world/world-emitters.ts` (layers, order, pools), `render-kit/effects/translucent-order.ts`.
 
 ## What a map places
 

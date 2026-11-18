@@ -148,7 +148,7 @@ for every bot datablock; a bot dropped 1.5 over it falls tick by tick by the rul
   (`0x51371b..0x513793`, `[0x71c754]` = -1.0f); a textured grid per submerge texture only if one is set (none of the 10 missions under `work/scripts` (each present twice) names `submergeTexture`). **One quad, no further underwater fog quad.**
   Check: the port's frame (one 0.3 quad) turned into the original's by `S = (port - 0.3 C) / 0.7`, `orig = 0.4 S + 0.6 C` (encoded bytes) matches `ruins-near` to a mean absolute error of 1.3 to 1.6 on terrain, wall and cliff
   (`work/t-246/predict.py`); two or three 0.3 quads (0.51, 0.657) do not (8.0, 4.6). The old fit "0.63" of T-232 was this alpha. The waterline of that shot cannot be synced (the wave phase `Sim::getCurrentTime` at the shot is unknown, T-246 attempt 1).
-- Port: `renderer/water-eye.ts` (the tests' rules), `water.ts` (`setEye`: the face, the `eyeAbove` uniform, the vertex node's warp, the filter quad), `environment.ts` `follow`
+- Port: `render-kit/world/water-eye.ts` (the tests' rules), `water.ts` (`setEye`: the face, the `eyeAbove` uniform, the vertex node's warp, the filter quad), `environment.ts` `follow`
   (the camera position each frame). The filter stage is in the encoded `display` slot, so it blends the original's way (`underwater-filter.ts`, `water-eye.ts` `applyFilter`).
 
 ## Frames (`work/t-184/frames/`, agent-browser, 960x540, `?match&debug&clock=manual&camera=...`)

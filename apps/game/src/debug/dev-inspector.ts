@@ -31,7 +31,7 @@ import type { SceneLighting } from '../render-kit/stack/scene-lighting.ts';
 import type { FogModel } from '../render-kit/stack/world-fog.ts';
 import type { Environment } from '../render-kit/world/environment.ts';
 import type { SunDesc } from '../render-kit/world/map-environment.ts';
-import type { ProjectedShadows } from '../renderer/projected-shadow-view.ts';
+import type { ProjectedShadows } from '../scenes/match/world/projected-shadow-view.ts';
 
 import { realFogColor } from '../render-kit/stack/sky.ts';
 import {
@@ -39,7 +39,7 @@ import {
   WORLD_1_SUN
 } from '../render-kit/world/world-environment.ts';
 import { fromHex, type Rgb, toHex } from '../renderer/inspector-colour.ts';
-import { GLOBAL_SHADOW_DETAIL } from '../renderer/projected-shadow.ts';
+import { GLOBAL_SHADOW_DETAIL } from '../scenes/match/world/projected-shadow.ts';
 
 /** The `data-testid` of the panel, and the marker the production-bundle check searches for. */
 export const DEV_INSPECTOR_MARKER = 'botzin-dev-inspector';

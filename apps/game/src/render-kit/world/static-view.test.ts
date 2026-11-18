@@ -19,6 +19,7 @@ import {
   type StaticShape
 } from './static-view.ts';
 import { WORLD_1_SKY } from './world-environment.ts';
+import { WORLD_DETAIL_HEIGHT, WORLD_VIEW_CELLS } from './world-view-cells.ts';
 
 const ROOT = join(import.meta.dir, '../../../../..');
 const MISSION = join(
@@ -137,6 +138,15 @@ const fakeShape = (probe: number[], sizes: number[]): StaticShape => {
     model,
     sizes: detailSizesOf(model)
   };
+};
+
+/** A view whose detail-height cell holds `height` (the statics' only input besides the camera and the width). */
+const viewOf = (height: number) => {
+  const view = new Float64Array(WORLD_VIEW_CELLS);
+
+  view[WORLD_DETAIL_HEIGHT] = height;
+
+  return view;
 };
 
 describe.skipIf(!present)('world_1 TSStatic objects against the scene', () => {
@@ -309,7 +319,7 @@ describe.skipIf(!present)('detail level at the T-089 original camera', () => {
     );
 
     camera.position.set(-142.8579, 79.2854, 260.4836);
-    statics.update(camera, 1024, 768);
+    statics.update(camera, 1024, viewOf(768));
     const ribs = statics
       .describe()
       .filter((item) => item.name?.startsWith('ribon_'));
@@ -354,7 +364,7 @@ describe('the statics cull on the full haze (TSStatic::prepRenderImage, bin:0x4e
     const camera = new PerspectiveCamera(60);
 
     camera.position.set(0, 30, 0);
-    statics.update(camera, 800, 600);
+    statics.update(camera, 800, viewOf(600));
 
     return statics.group.children.map((holder) => holder.visible);
   };

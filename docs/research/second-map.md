@@ -37,7 +37,7 @@ Renderer and app (`apps/game/src`):
   `world_1.mis`. Users: `environment.ts:24-26,76,165-186`, `world-fog.ts:22-65`, `scene-lighting.ts:48,59`
   (`MATCH_LIGHTING`), `water-depth.ts:7,91`, `dev-inspector.ts:36,582`, `match-scene-objects.ts:47`.
 - `render-kit/world/world-foliage.ts` (`WORLD_1_FOLIAGE`, used `foliage.ts:34,91-121`, `foliage-placement.ts:9`).
-- `renderer/world-effects.ts:8` `WORLD_1_SUN_FLARE`, `renderer/world-scene-objects.ts:7,53` (`WORLD_1_MOVIE`,
+- `scenes/match/world/world-effects.ts:8` `WORLD_1_SUN_FLARE`, `scenes/match/world/world-scene-objects.ts:7,53` (`WORLD_1_MOVIE`,
   `WORLD_1_STATIC_SHAPES`), `match-scene-objects.ts:50-51,173-331`.
 - `renderer/nameplate-rules.ts:25` `WORLD_1_VISIBLE_DISTANCE = 500` (same value in iceland, `I:29`; still map data).
 - `scenes/match/sim/match-setup.ts:40` takes `mapId` (good); `scenes/match/sim/shape-blob.ts:7`, `renderer/match-statics.ts:99,320` take `mapId`.
@@ -195,7 +195,7 @@ differs). The quads are 1.5 units square (`dropSize 0.75` is the half-size) and 
 units a second), so the "rain" reads as snow, as in the T-185 capture (`work/t-185/original/frames/snow_rock-real.png`).
 `doCollision 0` means no ray and no splash; `water_splash` is never drawn.
 
-**The port** (`apps/game/src/renderer/precipitation.ts`, `precipitation.test.ts`):
+**The port** (`apps/game/src/scenes/match/world/precipitation.ts`, `precipitation.test.ts`):
 
 - `readMapEnvironment` reads each `Precipitation` with its datablock into a rule (`PrecipitationDesc`); an absent field
   keeps the stock constructor's value (`:31-43`, `:115-139`). world_1 has none, so nothing is built there.
