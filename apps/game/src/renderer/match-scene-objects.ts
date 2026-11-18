@@ -32,8 +32,8 @@ import type {
 } from '../render-kit/world/map-environment.ts';
 import type { MissionWall } from '../render-kit/world/mission-area-wall.ts';
 
+import { loadPackTexture } from '../engine/ktx-textures.ts';
 import { createClipSampler } from '../render-kit/animation/clip-sampler.ts';
-import { loadPackTexture } from '../render-kit/shapes/ktx-textures.ts';
 import { loadConvertedShape } from '../render-kit/shapes/shape-template.ts';
 import { markFogOrigin } from '../render-kit/stack/world-fog-shapes.ts';
 import {

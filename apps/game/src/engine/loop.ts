@@ -13,7 +13,18 @@ export type FrameInfo = {
   readonly elapsedS: number;
   /** Frames delivered since the loop was created. */
   readonly frame: number;
+  /**
+   * The same two times as typed-array cells, `time[FRAME_DELTA_S]` and `time[FRAME_ELAPSED_S]`: a frame path reads
+   * these, because a number read through a property of this record can be boxed (one heap number per read).
+   */
+  readonly time: Float64Array;
 };
+
+/** The cell of `FrameInfo.time` that holds the seconds since the previous frame. */
+export const FRAME_DELTA_S = 0;
+
+/** The cell of `FrameInfo.time` that holds the seconds of frame time since the loop was created. */
+export const FRAME_ELAPSED_S = 1;
 
 /** A frame-metrics subscriber: main-thread time of the frame and time since the previous one, in milliseconds. */
 export type FrameMetricsListener = (cpuMs: number, intervalMs: number) => void;
@@ -55,8 +66,28 @@ export type LoopOptions = {
 export const createLoop = (options: LoopOptions): Loop => {
   const { manualClock = false, schedule } = options;
   const now = options.now ?? (() => performance.now());
-  // The one FrameInfo: mutable here, read-only to every scene.
-  const info = { deltaS: 0, elapsedS: 0, frame: 0 };
+  // The frame's numbers live in typed-array cells, so writing them every frame allocates nothing: a double stored in a
+  // plain object field or passed between functions can be boxed (T-360 allocation report, P7). The one FrameInfo reads
+  // the cells; scenes see it read-only.
+  const time = new Float64Array(2);
+  const count = new Uint32Array(1);
+  const DELTA = FRAME_DELTA_S;
+  const ELAPSED = FRAME_ELAPSED_S;
+  const info: FrameInfo = {
+    /** Seconds since the previous frame. */
+    get deltaS() {
+      return time[DELTA] ?? 0;
+    },
+    /** Seconds of frame time since the loop was created. */
+    get elapsedS() {
+      return time[ELAPSED] ?? 0;
+    },
+    /** Frames delivered since the loop was created. */
+    get frame() {
+      return count[0] ?? 0;
+    },
+    time
+  };
   const metricsListeners = new Set<FrameMetricsListener>();
   let metricsOrder: FrameMetricsListener[] | undefined;
   let active: FrameFunction | null = null;
@@ -67,11 +98,10 @@ export const createLoop = (options: LoopOptions): Loop => {
   let lastFrameAtMs = 0;
   let hasLastFrame = false;
 
-  /** Writes the reused FrameInfo, calls the active frame and publishes metrics when subscribed. */
-  const deliver = (deltaS: number) => {
-    info.deltaS = deltaS;
-    info.elapsedS += deltaS;
-    info.frame += 1;
+  /** Adds the frame's delta (already in its cell) to the elapsed time, calls the active frame and publishes metrics. */
+  const deliver = () => {
+    time[ELAPSED] = (time[ELAPSED] ?? 0) + (time[DELTA] ?? 0);
+    count[0] = (count[0] ?? 0) + 1;
 
     if (metricsListeners.size === 0) {
       active?.(info);
@@ -105,7 +135,8 @@ export const createLoop = (options: LoopOptions): Loop => {
 
     lastTimeMs = timeMs;
     seeded = true;
-    deliver(deltaMs > 0 ? deltaMs / 1000 : 0);
+    time[DELTA] = deltaMs > 0 ? deltaMs / 1000 : 0;
+    deliver();
   };
 
   /** Schedules the loop and re-seeds the clock. */
@@ -136,7 +167,8 @@ export const createLoop = (options: LoopOptions): Loop => {
       return;
     }
 
-    deliver(deltaS);
+    time[DELTA] = deltaS;
+    deliver();
   };
 
   /** Adds a metrics listener; returns its unsubscribe. */

@@ -35,6 +35,12 @@ orchestrator defaults in [T-370](T-370-match-scene.md)):
 taken at the start of the child on the same harness: no new failing port site, and the sites the child owns are
 gone (owner Q13).
 
+- **From T-379 (Validation 1):** a match loaded again through `loadScene` leaves GPU resources on the engine's device
+  that the match's `dispose` never released, because disposing the renderer used to free them: about 9 textures and 3
+  geometries per reload (the dirigible, the foliage, the checkpoint among them). `e2e/run.ts --mode restart --reload`
+  prints the renderer's memory counters without gating them; this task makes them strict (every template in the GPU
+  cache or released by its scene) and moves those keys into the gated set (`e2e/mvp.ts` `SCENE_OWNED`).
+
 ## Questions
 
 ## Attempt log

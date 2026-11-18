@@ -43,6 +43,13 @@ orchestrator defaults in [T-370](T-370-match-scene.md)):
 taken at the start of the child on the same harness: no new failing port site, and the sites the child owns are
 gone (owner Q13).
 
+- **From T-379 (Validation 1, owner Q17):** `shell/Game.tsx` still reaches the match only inside
+  `import.meta.env.DEV && url.match !== null`, because a production page has no assets to load. The registry entry is
+  in every build already. When this task gives a build published assets and a checked sim to load, remove the `DEV`
+  gate (the match must work in the development and the production build) and replace the pinned production-exclusion
+  expectations (`sim/scripted-aim.test.ts`, `renderer/dev-camera.test.ts`) by what a production build may still not
+  contain (the scripted inputs, the dev camera, the lever registry).
+
 ## Questions
 
 ## Attempt log

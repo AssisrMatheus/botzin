@@ -13,19 +13,19 @@ import {
   type Vector3Like
 } from 'three/webgpu';
 
-import type { TextureSelections } from '../shapes/ktx-textures.ts';
+import type { TextureSelections } from '../../engine/ktx-textures.ts';
 import type { FogModel } from '../stack/world-fog.ts';
 import type { MapEnvironment } from './map-environment.ts';
 
+import {
+  applyPackColorSpace,
+  selectedTexture
+} from '../../engine/ktx-textures.ts';
 import { fetchDevText } from '../../renderer/dev-assets.ts';
 import { buildDepthMaps, emptySquareMask } from '../../renderer/water-depth.ts';
 import { frameFilter } from '../../renderer/water-liquid.ts';
 import { fluidAcceptedBlocks } from '../../renderer/water-mask.ts';
 import { createWater } from '../../renderer/water.ts';
-import {
-  applyPackColorSpace,
-  selectedTexture
-} from '../shapes/ktx-textures.ts';
 import { skyCloudParams } from '../stack/sky-cloud-params.ts';
 import { cloudLayerCount } from '../stack/sky-cloud-rules.ts';
 import { createSky, realFogColor } from '../stack/sky.ts';
@@ -48,29 +48,6 @@ const PREVIEW_LAYERS = [
   { heightPer: 0.2, speed: 0.015 },
   { heightPer: 0.1, speed: 0.004 }
 ] as const;
-
-/**
- * The `skyClouds.preview` value of the page's `?levers=` JSON. The registry installs after the match is built, so the
- * layers that value asks for must be read here, where the environment loads (dev only, like the loader).
- */
-const urlPreviewLayers = () => {
-  if (typeof location === 'undefined') {
-    return 0;
-  }
-
-  try {
-    const raw = new URLSearchParams(location.search).get('levers');
-    const levers: unknown = raw === null ? null : JSON.parse(raw);
-    const value =
-      typeof levers === 'object' && levers !== null
-        ? (levers as Record<string, unknown>)['skyClouds.preview']
-        : undefined;
-
-    return typeof value === 'number' && value > 0 ? Math.floor(value) : 0;
-  } catch {
-    return 0;
-  }
-};
 
 /** Indicates that the sky material list or a texture was unusable. */
 export class EnvironmentError extends Error {
@@ -147,6 +124,7 @@ export const loadEnvironment = async ({
   fog,
   heights,
   loadTexture,
+  previewLayers: requestedPreviewLayers,
   selections,
   sunDirection
 }: {
@@ -160,6 +138,11 @@ export const loadEnvironment = async ({
   /** The terrain's raw heights (`TerrainData.heights`), which the water's depth maps read. */
   readonly heights: Uint16Array;
   readonly loadTexture: (url: string) => Promise<Texture>;
+  /**
+   * Cloud layers to load before the lever registry installs (the `skyClouds.preview` lever of a debug page, which the
+   * page read; 0 for none). The registry installs after the match is built, so the count is needed here.
+   */
+  readonly previewLayers: number;
   readonly selections: TextureSelections;
   readonly sunDirection: readonly [number, number, number];
 }) => {
@@ -191,7 +174,7 @@ export const loadEnvironment = async ({
   const previewLayers =
     manifest.cloudLayers === 0 && manifest.sixth !== ''
       ? Math.min(
-          Math.max(skyCloudParams.preview, urlPreviewLayers()),
+          Math.max(skyCloudParams.preview, requestedPreviewLayers),
           PREVIEW_LAYERS.length
         )
       : 0;

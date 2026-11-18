@@ -1,9 +1,8 @@
-// Which kind of match a page URL asks for (T-066): `?match#r=<room>&s=<secret>` joins the room, `?match&host` makes a
+// Which kind of match the page's room params ask for (T-066): `?match#r=<room>&s=<secret>` joins the room, `?match&host` makes a
 // fresh room and puts its credentials in the address bar for the player to share, and `?match` alone is the local
 // hot-seat match of T-059. The secret lives only in the fragment, which browsers never send to a server (INV-NET-003).
 import {
   createRoomCredentials,
-  formatRoomFragment,
   parseRoomFragment
 } from '@botzin/transport/room-url';
 
@@ -41,17 +40,4 @@ export const chooseRoom = ({
   }
 
   return { kind: 'local' } as const;
-};
-
-/** The page URL a host shares: the same page without `host`, with the room in the fragment. */
-export const shareUrl = (
-  href: string,
-  credentials: { readonly roomId: string; readonly secret: string }
-) => {
-  const url = new URL(href);
-
-  url.searchParams.delete('host');
-  url.hash = formatRoomFragment(credentials);
-
-  return url.toString();
 };

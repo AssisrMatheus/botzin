@@ -48,9 +48,8 @@ const sceneModules = {
 ```
 
 An unknown name is a typecheck error at call sites that pass a literal, and a returned `UnknownSceneError` for a name
-read from a URL (`loadSceneDefinition`). The registry is empty until the match is registered (T-379); until then its
-map is typed `Partial<Record<...>>`, because the match's params exist (T-378) before its definition does, and T-379
-restores the full `satisfies Record` above;
+read from a URL (`loadSceneDefinition`). The match is its first entry (T-379), in every build: what a build can load
+depends on its assets, not on the registry;
 `UnknownSceneError` lives in `engine/scenes/scene-definition.ts`, so the registry imports no manager code.
 
 ## The scene lifecycle
@@ -85,7 +84,8 @@ loadScene(name, input)
   8. events: scene:ready
 ```
 
-- **`resolve` receives `unknown`.** Input may come from a URL, another scene or storage, so `resolve` narrows it and
+- **`resolve` receives `unknown`.** Input may be params the page read from its URL, or come from another scene or
+  storage, so `resolve` narrows it and
   returns an `Error` instance on anything it cannot accept. It may fetch (a room's settings, a saved profile) through
   capabilities on its context, under the transition's abort signal.
 - **`planAssets` is pure**: a function of the resolved data, so a test checks a plan without a network.
@@ -152,11 +152,13 @@ A scene sends the player elsewhere with `context.navigate(name, params)`, the on
   lifecycle actions every scene's union includes ([state.md](state.md#actions)). `context.navigate` resolves to the
   failure (or nothing), and `runNavigateCommand` performs the command and dispatches the action.
 - A scene knows only the names and params types of the scenes it can go to, never their code.
-- The page URL follows the active scene: the shell writes the scene name and its URL-safe params into the address bar
-  (history `replaceState` or `pushState` as the scene chooses), and the first scene of a page load is resolved from the
-  URL. The `#` fragment is never rewritten, because it carries room secrets (INV-NET-003). `sceneUrl` sets
-  `scene=<name>` and the scene's `urlQuery`, keeps every other query parameter (debug flags) and copies the fragment
-  byte for byte; the manager calls an injected `writeUrl` after `scene:ready`.
+- The page URL follows the active scene: the page writes the scene name and its URL-safe params into the address bar
+  (history `replaceState` or `pushState` as the scene chooses), and the first scene of a page load comes from the
+  params the page read from its URL ([the shell](../shell.md#the-page-url)): the engine and the scenes never read it.
+  The `#` fragment is never rewritten, because it carries room secrets (INV-NET-003). `sceneUrl`
+  (`pages/_page.ts`) sets `scene=<name>` and the scene's `urlQuery`, keeps every other query parameter (debug flags)
+  and copies the fragment byte for byte; the manager calls an injected `writeUrl` after `scene:ready`, which the engine
+  passes to the page's `writeScene` for every scene but the first of a page load.
 
 ## The scene event bus
 

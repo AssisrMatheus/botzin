@@ -10,11 +10,11 @@ import { createLogger } from '@botzin/log/logger';
 import { createTerrainMesh } from '@botzin/terrain-view/terrain-factory';
 
 import type { Disposer } from '../../engine/disposer.ts';
-import type { TextureSelections } from '../shapes/ktx-textures.ts';
+import type { TextureSelections } from '../../engine/ktx-textures.ts';
 import type { RenderStack } from '../stack/render-stack.ts';
 import type { MapEnvironment } from './map-environment.ts';
 
-import { selectedTexture } from '../shapes/ktx-textures.ts';
+import { selectedTexture } from '../../engine/ktx-textures.ts';
 import { disposeShapeResources } from '../shapes/shape-template.ts';
 import { DETAIL_VIEWPORT_WIDTH } from '../shapes/static-detail.ts';
 import {
@@ -62,6 +62,8 @@ export type MapWorldInputs = {
   readonly environment: MapEnvironment;
   /** Dev only (T-112): the full-resolution terrain mesh with the per-fragment detail weight, for A/B captures. */
   readonly fullTerrain: boolean;
+  /** Debug only (T-287 readout): draw interiors black under the haze. */
+  readonly interiorHazeOnly: boolean;
   /** The engine's KTX2 loader the shapes and interiors decode through. */
   readonly ktx: KTX2Loader;
   /** Whether the pack holds a baked terrain light for this map (the dev manifest's `lightmaps`). */
@@ -70,6 +72,8 @@ export type MapWorldInputs = {
   readonly loadTexture: (url: string) => Promise<Texture>;
   /** The map's id (`world_1`). */
   readonly map: string;
+  /** Cloud layers the environment loads before the lever registry installs (a debug page's lever value; 0 for none). */
+  readonly previewLayers: number;
   /** The pack's explicit texture choices. */
   readonly selections: TextureSelections;
   /** The projected shadows' receiver node the terrain and the interiors multiply in (T-216, T-324). */
@@ -201,6 +205,7 @@ export const loadMapWorld = async (
     fog,
     heights: terrainData.heights,
     loadTexture,
+    previewLayers: inputs.previewLayers,
     selections,
     sunDirection: lighting.sunDirection
   }).catch(asError);
@@ -229,7 +234,11 @@ export const loadMapWorld = async (
     map,
     ktx,
     lighting,
-    { model: fog, terrain: terrainHeightRange(terrainData.heights) },
+    {
+      hazeOnly: inputs.interiorHazeOnly,
+      model: fog,
+      terrain: terrainHeightRange(terrainData.heights)
+    },
     inputs.shadowReceiver
   ).catch(asError);
 

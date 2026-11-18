@@ -9,23 +9,46 @@ import type { Versions } from '../engine/versions/versions.ts';
 export type BaseSceneParams = { readonly versions: Versions };
 
 /**
- * The match's test knobs, read from the page URL (`?script`, `?aim`, `?idle`, `?shots`, `?lag`, `?clock`). They change
- * how a page drives or times the match, never a rule.
+ * The match's test knobs and debug switches. The page reads them from its URL and passes them here: nothing in the
+ * match, the render kit or the engine reads the URL. They change how a page drives, times or inspects the match,
+ * never a rule.
  */
 // spec: docs/specs/game/scenes/match.md#params
 export type MatchDebugParams = {
   /** `?aim=enemy`: the script turns towards the other bot and brackets its charge. */
   readonly aim: boolean;
+  /** `?camera=`: a frozen dev camera, as the text the dev camera parses; null leaves the match's camera. */
+  readonly camera: null | string;
   /** `?clock=manual`: the page steps time itself instead of the frame loop. */
   readonly clock: 'manual' | 'real';
+  /** `?fogstart=<distance>`: where the haze starts, a dev override; null leaves the map's. */
+  readonly fogStart: null | number;
+  /** `?terrainlod=off`: draw the terrain at full detail everywhere. */
+  readonly fullTerrain: boolean;
   /** `?idle=`: own turns the script leaves to the turn clock before it fires. */
   readonly idle: number;
+  /** `?inspector`: attach the three.js Inspector. */
+  readonly inspector: boolean;
+  /** `?interiorhazeonly`: draw interiors black under the haze (a readout). */
+  readonly interiorHazeOnly: boolean;
+  /** `?labels`: show the debug labels from the start. */
+  readonly labels: boolean;
   /** `?lag=`: milliseconds every outgoing network message is held back. */
   readonly lagMs: number;
+  /** `?leak=<kind>`: plant a known leak for the restart and allocation controls; null plants none. */
+  readonly leak: null | string;
+  /** `?debug`: the debug session (performance marks, the dev camera and pose, the dev fog and terrain switches). */
+  readonly performance: boolean;
+  /** `?pose=`: a frozen dev pose, as the text the dev pose parses; null leaves the animation. */
+  readonly pose: null | string;
+  /** `?preset=`: the graphics preset the page asks for; null is the default. */
+  readonly preset: null | string;
   /** `?script=fire`: fire by script instead of waiting for the keyboard. */
   readonly script: boolean;
   /** `?shots=`: shots the script fires per client. */
   readonly shots: number;
+  /** The `skyClouds.preview` value of `?levers=`: cloud layers to load before the lever registry installs; 0 is none. */
+  readonly skyCloudPreview: number;
 };
 
 /** The match scene's params. */

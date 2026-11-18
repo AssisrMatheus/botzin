@@ -1,7 +1,7 @@
 import { InvalidRoomFragmentError } from '@botzin/transport/room-url';
 import { describe, expect, test } from 'bun:test';
 
-import { chooseRoom, shareUrl } from './room.ts';
+import { chooseRoom } from './room.ts';
 
 const ID = 'AAAAAAAAAAAAAAAAAAAAAA';
 const SECRET = 'BBBBBBBBBBBBBBBBBBBBBB';
@@ -38,21 +38,5 @@ describe('chooseRoom', () => {
     expect(first).not.toEqual(second);
     expect(chooseRoom({ hash: '', host: false })).toEqual({ kind: 'local' });
     expect(chooseRoom({ hash: '#', host: false })).toEqual({ kind: 'local' });
-  });
-});
-
-describe('shareUrl', () => {
-  test('drops the host flag and carries the credentials only in the fragment', () => {
-    const url = new URL(
-      shareUrl('http://localhost:4321/?match&host&debug', {
-        roomId: ID,
-        secret: SECRET
-      })
-    );
-
-    expect(url.searchParams.has('host')).toBe(false);
-    expect(url.searchParams.has('match')).toBe(true);
-    expect(url.search).not.toContain(SECRET);
-    expect(url.hash).toBe(`#r=${ID}&s=${SECRET}`);
   });
 });

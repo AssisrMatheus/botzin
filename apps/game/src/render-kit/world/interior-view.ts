@@ -47,6 +47,8 @@ import { placeStatic } from './static-view.ts';
 
 /** What the interiors' fog pass reads beside the scene's fog model: the terrain's height range (`mHeightOffset`, `mInvHeightRange`). */
 export type InteriorFogInputs = {
+  /** Debug only (T-287 readout): draw the interior black under the haze. */
+  readonly hazeOnly?: boolean;
   readonly model: FogModel;
   readonly terrain: {
     readonly heightOffset: number;

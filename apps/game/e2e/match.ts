@@ -13,6 +13,12 @@
 //   6. the console and the page errors are empty
 import type { Browser } from './browser.ts';
 
+import {
+  MATCH_SEAM_KEYS,
+  NET_SEAM_KEYS,
+  seamDifference
+} from './match-seam.ts';
+
 /** One check's verdict. */
 export type MatchCheck = {
   readonly detail: string;
@@ -137,6 +143,29 @@ export const matchChecks = async (browser: Browser, url: string) => {
   await browser.run(['set', 'viewport', '1280', '720']);
   await browser.run(['open', page]);
   await waitFor(browser, READY, 'the match to be ready');
+
+  // 0. The debug seam keeps the shape every harness reads through (T-379, R2).
+  const seamKeys = await browser.evaluate<{
+    match: string[];
+    net: string[];
+  }>(
+    '({ match: Object.keys(window.botzin.match).sort(), net: Object.keys(window.botzin.net).sort() })'
+  );
+  const seamGap = [
+    ['match', seamDifference(MATCH_SEAM_KEYS, seamKeys?.match ?? [])],
+    ['net', seamDifference(NET_SEAM_KEYS, seamKeys?.net ?? [])]
+  ]
+    .filter(([, difference]) => difference !== '')
+    .map(([seam, difference]) => `${String(seam)}: ${String(difference)}`)
+    .join(' | ');
+
+  add(
+    'the debug seam has the recorded shape (window.botzin.match and .net)',
+    seamKeys !== undefined && seamGap === '',
+    seamGap === ''
+      ? `${String(seamKeys?.match.length)} match keys, ${String(seamKeys?.net.length)} net keys`
+      : seamGap
+  );
 
   // 1. Backend, canvas, HUD panel.
   const backend = await browser.evaluate<string>('window.botzin.backend');

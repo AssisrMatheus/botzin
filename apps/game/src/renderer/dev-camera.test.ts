@@ -124,14 +124,17 @@ test('the seam lives only behind DEV and ?debug: one importer, which is itself d
   const engine = await read('./match-engine.ts');
   const game = await read('../shell/Game.tsx');
 
-  expect(engine).toContain(
-    "import.meta.env.DEV && new URL(href).searchParams.has('debug')"
-  );
+  expect(engine).toContain('import.meta.env.DEV && debugParams.performance');
   expect(engine).toMatch(
-    /if \(debugPerformance\) \{\s*const requested = new URL\(href\)\.searchParams\.get\('camera'\)/u
+    /if \(debugPerformance\) \{\s*const requested = debugParams\.camera;/u
   );
-  expect(game).toMatch(/import\.meta\.env\.DEV && params\.has\('match'\)/u);
-  expect(game).toContain("import('../renderer/match-engine.ts')");
+  // The match's body is reached only through its scene module, which the shell loads only in dev (T-379).
+  expect(game).toMatch(/import\.meta\.env\.DEV && url\.match !== null/u);
+  expect(game).toMatch(/engine\.loadScene\(\s*'match',/u);
+  expect(game).not.toContain("match-engine.ts')");
+  expect(await read('../scenes/match/scene.ts')).toContain(
+    "from '../../renderer/match-engine.ts'"
+  );
   expect(game).not.toContain('dev-camera');
 });
 

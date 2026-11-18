@@ -9,7 +9,7 @@ export const fogFeature = {
   apply: 'live',
   /**
    * Creates the original fog model from the map's sky (world_1's by default) and owns its scene attachment. The sky's
-   * `fogStart` is the dev override the scene parsed (`parseDevFogStart`), never read from the URL here.
+   * `fogStart` is the dev override the page read (a match param), never read from the URL here.
    */
   create: (sky?: FogSky) => {
     const model = createWorldFogModel(sky);

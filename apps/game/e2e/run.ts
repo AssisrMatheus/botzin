@@ -39,6 +39,7 @@ import { createSocket } from 'node:dgram';
 // `--mode bots` runs only the T-159 two-bots-per-player relay match (`bots.ts`); `both` includes it.
 // `--mode difficulty` runs only the T-156 room checks (`difficulty.ts`) against the dev server: the ceiling each room gives, the aid drawn up to it, and a frame per room under `work/t-156/` (or `--shot DIR`).
 // `--mode scenario` runs only the T-164 match-scenario checks (`scenario.ts`) against the dev server.
+// `--mode restart --reload` loads the match again through the engine's `loadScene` instead (T-379: pools, scene children and live counters return; GPU memory recorded).
 // `--mode restart` runs only the T-220 restart check (MVP step 7: renderer.info, pools, live timers and listeners, over three restarts); `--plant` adds `?leak`, the positive control, whose FAIL is the expected result.
 // Usage: bun run e2e/run.ts [--mode preview|debug|dev|both|net|relay|inspector|levers|mvp|restart|effects|allocation|bots|difficulty|scenario] [--browser PATH] [--shot DIR]
 import { existsSync } from 'node:fs';
@@ -1272,7 +1273,10 @@ const runRestart = async () => {
       (n, name, ok, detail) => {
         steps.push({ detail, n, name, ok });
       },
-      { plant: process.argv.includes('--plant') }
+      {
+        plant: process.argv.includes('--plant'),
+        reload: process.argv.includes('--reload')
+      }
     );
   } finally {
     server.stop();

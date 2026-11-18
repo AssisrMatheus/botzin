@@ -1,0 +1,420 @@
+import type { WebGPURenderer } from 'three/webgpu';
+
+import { describe, expect, test } from 'bun:test';
+
+import type { GameBus } from '../shell/game-bus.ts';
+import type { AnySceneDefinition, Scene } from './scenes/scene-definition.ts';
+
+import {
+  createEngine,
+  type EngineContext,
+  type EngineKtx,
+  type EngineOptions,
+  type EnginePage
+} from './engine.ts';
+import { FRAME_DELTA_S } from './loop.ts';
+import { VersionMismatchError } from './versions/versions.ts';
+import { WebGpuUnavailableError } from './webgpu-error.ts';
+
+const VERSIONS = { assets: '2026-11-18-9.0.0', client: '2026-11-18-9.0.1' };
+
+/** Everything a test engine is built from, with one shared log of what happened, in order. */
+const harness = () => {
+  const log: string[] = [];
+  let scheduled: ((timeMs: number) => void) | null = null;
+  const hideListeners = new Set<() => void>();
+  const bus = {
+    /** Records what the engine puts on the shell bus. */
+    dispatch: (action: { readonly type: string }) => {
+      log.push(`bus ${JSON.stringify(action)}`);
+    }
+  } as unknown as GameBus;
+  const page: EnginePage = {
+    hash: '#r=room&s=secret',
+    /** Records the listener; `hide()` below fires it. */
+    onHide: (listener) => {
+      hideListeners.add(listener);
+
+      return () => {
+        hideListeners.delete(listener);
+        log.push('page hide unsubscribed');
+      };
+    },
+    /** Records a reload. */
+    replace: (url) => {
+      log.push(`page replace ${url}`);
+    },
+    search: '?match&debug',
+    /** Records a shared room. */
+    shareRoom: ({ roomId }) => {
+      log.push(`page share ${roomId}`);
+    },
+    /** Records a scene URL write. */
+    writeScene: (name, query, history) => {
+      log.push(`page write ${name} ${JSON.stringify(query)} ${history}`);
+    }
+  };
+  const renderer = {
+    /** Records the release of the GPU device. */
+    dispose: () => {
+      log.push('renderer dispose');
+    },
+    /** Records the loop being scheduled or unscheduled, and keeps the callback for `tick` below. */
+    setAnimationLoop: (callback: ((timeMs: number) => void) | null) => {
+      scheduled = callback;
+      log.push(callback === null ? 'loop unscheduled' : 'loop scheduled');
+
+      return Promise.resolve();
+    }
+  } as unknown as WebGPURenderer;
+  const ktx = {
+    /** Records the loader's release. */
+    dispose: () => {
+      log.push('ktx dispose');
+    }
+  } as unknown as EngineKtx;
+
+  /** A scene definition that logs each hook; `resolveTo` replaces what `resolve` returns. */
+  const definition = (
+    name: string,
+    resolveTo?: (context: EngineContext) => unknown
+  ): AnySceneDefinition<EngineContext> => ({
+    /** Logs and returns a scene that logs. */
+    create: (context) => {
+      log.push(`${name} create`);
+
+      const scene: Scene = {
+        /** Logs the activation. */
+        activate: () => {
+          log.push(`${name} activate`);
+        },
+        /** Logs the release. */
+        dispose: () => {
+          log.push(`${name} dispose`);
+        },
+        /** Logs the frame's delta, read from the loop's cells. */
+        frame: (info) => {
+          log.push(`${name} frame ${String(info.time[FRAME_DELTA_S])}`);
+        }
+      };
+
+      contexts.push(context);
+
+      expect(context.renderer).toBe(renderer);
+      expect(context.ktx).toBe(ktx);
+      expect(context.page).toBe(page);
+
+      return Promise.resolve(scene);
+    },
+    /** Logs and plans nothing. */
+    planAssets: () => {
+      log.push(`${name} planAssets`);
+
+      return { blocking: [], deferred: [] };
+    },
+    /** Logs and returns the input, or what `resolveTo` gives. */
+    resolve: (context, input) => {
+      log.push(`${name} resolve ${JSON.stringify(input)}`);
+
+      return Promise.resolve(
+        resolveTo === undefined ? input : resolveTo(context)
+      );
+    },
+    /** The scene's URL-safe params. */
+    urlQuery: () => ({ from: name })
+  });
+
+  const scenes = new Map<string, AnySceneDefinition<EngineContext>>();
+  const contexts: EngineContext[] = [];
+  const options: EngineOptions = {
+    bus,
+    clientBase: 'https://cdn.test/client/',
+    /** The fake loader. */
+    createKtx: () => ktx,
+    /** The fake renderer. */
+    createRenderer: (_canvas, trackTimestamp) => {
+      log.push(`renderer create timestamps=${String(trackTimestamp)}`);
+
+      return Promise.resolve(renderer);
+    },
+    /** The registered fakes; an unknown name is an error value. */
+    loadDefinition: (name) =>
+      Promise.resolve(scenes.get(name) ?? new Error(`no scene ${name}`)),
+    page,
+    versions: VERSIONS
+  };
+
+  return {
+    canvas: {} as HTMLCanvasElement,
+    contexts,
+    definition,
+    /** Fires `pagehide`. */
+    hide: () => {
+      for (const listener of hideListeners) {
+        listener();
+      }
+    },
+    log,
+    options,
+    scenes,
+    /** Runs one animation frame at `timeMs`, as the renderer's loop would. */
+    tick: (timeMs: number) => {
+      scheduled?.(timeMs);
+    }
+  };
+};
+
+// spec: docs/specs/game/engine/engine-and-scene.md#the-engine
+describe('createEngine without WebGPU', () => {
+  test('sets the bus to unsupported and returns a handle of the same shape that loads nothing', async () => {
+    const { canvas, log, options } = harness();
+    const engine = await createEngine(canvas, {
+      ...options,
+      /** No adapter. */
+      createRenderer: () =>
+        Promise.resolve(new WebGpuUnavailableError('no WebGPU adapter'))
+    });
+
+    expect(log).toEqual([
+      'bus {"message":"no WebGPU adapter","status":"unsupported","type":"renderer/failed"}'
+    ]);
+    expect(engine.backend).toBeNull();
+    expect(await engine.loadScene('match', {})).toEqual({ kind: 'aborted' });
+    engine.dispose();
+    engine.dispose();
+    // Nothing was created, so nothing is scheduled, listened to or released.
+    expect(log).toHaveLength(1);
+  });
+
+  test('another renderer failure is an error status, not unsupported', async () => {
+    const { canvas, log, options } = harness();
+
+    await createEngine(canvas, {
+      ...options,
+      /** The device was lost while starting. */
+      createRenderer: () => Promise.resolve(new Error('device lost'))
+    });
+    expect(log).toEqual([
+      'bus {"message":"device lost","status":"error","type":"renderer/failed"}'
+    ]);
+  });
+});
+
+// spec: docs/specs/game/engine/engine-and-scene.md#the-engine
+describe('createEngine', () => {
+  test('creates the renderer once, starts the loop and loads a scene through its hooks in order', async () => {
+    const { canvas, definition, log, options, scenes } = harness();
+
+    scenes.set('match', definition('match'));
+
+    const engine = await createEngine(canvas, {
+      ...options,
+      trackTimestamp: true
+    });
+
+    expect(engine.backend).toBe('webgpu');
+    expect(log).toEqual(['renderer create timestamps=true', 'loop scheduled']);
+    log.length = 0;
+
+    const outcome = await engine.loadScene('match', { map: 'iceland' });
+
+    expect(outcome).toEqual({ kind: 'ready' });
+    // The manager fills the page's client and assets versions into input that has none; the sim stays unnamed.
+    expect(log).toEqual([
+      'bus {"status":"loading","type":"renderer/loading"}',
+      `match resolve ${JSON.stringify({ map: 'iceland', versions: { ...VERSIONS, sim: null } })}`,
+      'match planAssets',
+      'match create',
+      'match activate'
+    ]);
+  });
+
+  test('the loop drives the active scene: its frame runs once per animation frame, and not before it is active', async () => {
+    const { canvas, definition, log, options, scenes, tick } = harness();
+
+    scenes.set('match', definition('match'));
+
+    const engine = await createEngine(canvas, options);
+
+    tick(1000);
+    expect(log.filter((line) => line.includes('frame'))).toEqual([]);
+    await engine.loadScene('match', {});
+    tick(1016);
+    tick(1032);
+    expect(log.filter((line) => line.includes('frame'))).toEqual([
+      'match frame 0.016',
+      'match frame 0.016'
+    ]);
+    engine.dispose();
+    tick(1048);
+    expect(log.filter((line) => line.includes('frame'))).toHaveLength(2);
+  });
+
+  test('a scene receives the debug record the page passed, or none', async () => {
+    const withDebug = harness();
+    const debug = {
+      /** Unused here. */
+      expose: () => undefined,
+      inspector: true
+    };
+
+    withDebug.scenes.set('match', withDebug.definition('match'));
+    await (
+      await createEngine(withDebug.canvas, { ...withDebug.options, debug })
+    ).loadScene('match', {});
+    expect(withDebug.contexts[0]?.debug).toBe(debug);
+
+    const without = harness();
+
+    without.scenes.set('match', without.definition('match'));
+    await (
+      await createEngine(without.canvas, without.options)
+    ).loadScene('match', {});
+    expect(without.contexts[0]?.debug).toBeUndefined();
+  });
+
+  test('a scene fetches text through the engine, under the signal it passes; a failed response rejects', async () => {
+    const { canvas, contexts, definition, options, scenes } = harness();
+    const requests: { signal: AbortSignal | null | undefined; url: string }[] =
+      [];
+    const realFetch = globalThis.fetch;
+
+    globalThis.fetch = ((url: string, init?: RequestInit) => {
+      requests.push({ signal: init?.signal, url });
+
+      return Promise.resolve(
+        url.endsWith('missing')
+          ? new Response('', { status: 404 })
+          : new Response('the scenario text')
+      );
+    }) as typeof fetch;
+
+    try {
+      scenes.set('match', definition('match'));
+      await (await createEngine(canvas, options)).loadScene('match', {});
+
+      const context = contexts[0];
+      const controller = new AbortController();
+
+      expect(context).toBeDefined();
+      expect(await context?.fetchText('/scenarios/x', controller.signal)).toBe(
+        'the scenario text'
+      );
+      expect(requests).toEqual([
+        { signal: controller.signal, url: '/scenarios/x' }
+      ]);
+      expect(requests[0]?.signal).toBe(controller.signal);
+
+      const missing = await context
+        ?.fetchText('/scenarios/missing', controller.signal)
+        .catch((error: unknown) => error);
+
+      expect(missing).toBeInstanceOf(Error);
+      expect((missing as Error).message).toBe('HTTP 404');
+    } finally {
+      globalThis.fetch = realFetch;
+    }
+  });
+
+  test('timestamps are off unless asked for', async () => {
+    const { canvas, log, options } = harness();
+
+    await createEngine(canvas, options);
+    expect(log[0]).toBe('renderer create timestamps=false');
+  });
+
+  test('the first scene of a page load leaves the URL alone; a later one asks the page to write it', async () => {
+    const { canvas, definition, log, options, scenes } = harness();
+
+    scenes.set('match', definition('match'));
+    scenes.set('menu', definition('menu'));
+
+    const engine = await createEngine(canvas, options);
+
+    await engine.loadScene('match', {});
+    expect(log.filter((line) => line.startsWith('page'))).toEqual([]);
+    await engine.loadScene('menu', {}, 'push');
+    await engine.loadScene('match', {});
+    expect(log.filter((line) => line.startsWith('page'))).toEqual([
+      'page write menu {"from":"menu"} push',
+      'page write match {"from":"match"} replace'
+    ]);
+  });
+
+  test('a scene that fails is an error on the bus with its message, and the outcome says so', async () => {
+    const { canvas, definition, log, options, scenes } = harness();
+
+    scenes.set(
+      'match',
+      definition('match', () => new Error('match input: map must be a stem'))
+    );
+
+    const engine = await createEngine(canvas, options);
+    const outcome = await engine.loadScene('match', {});
+
+    expect(outcome.kind).toBe('failed');
+    expect(log.at(-1)).toBe(
+      'bus {"message":"match input: map must be a stem","status":"error","type":"renderer/failed"}'
+    );
+  });
+
+  test('a version mismatch asks the page to reload into the required client, keeping the query and the fragment', async () => {
+    const { canvas, definition, log, options, scenes } = harness();
+    const required = { ...VERSIONS, client: '2026-11-17-22.4.9', sim: 'dev' };
+
+    scenes.set(
+      'match',
+      definition(
+        'match',
+        (context) => new VersionMismatchError(required, context.versions)
+      )
+    );
+
+    const engine = await createEngine(canvas, options);
+    const outcome = await engine.loadScene('match', {});
+
+    expect(outcome).toEqual({ kind: 'reloading' });
+    expect(log.filter((line) => line.startsWith('page'))).toEqual([
+      'page replace https://cdn.test/client/2026-11-17-22.4.9/?match&debug#r=room&s=secret'
+    ]);
+  });
+
+  test('dispose releases the scene, then the loop, the KTX2 loader and the renderer, once', async () => {
+    const { canvas, definition, log, options, scenes } = harness();
+
+    scenes.set('match', definition('match'));
+
+    const engine = await createEngine(canvas, options);
+
+    await engine.loadScene('match', {});
+    log.length = 0;
+    engine.dispose();
+    expect(log).toEqual([
+      'page hide unsubscribed',
+      'match dispose',
+      'loop unscheduled',
+      'ktx dispose',
+      'renderer dispose'
+    ]);
+    engine.dispose();
+    expect(log).toHaveLength(5);
+    expect(await engine.loadScene('match', {})).toEqual({ kind: 'aborted' });
+    expect(log).toHaveLength(5);
+  });
+
+  test('a page that is hidden disposes the engine', async () => {
+    const { canvas, definition, hide, log, options, scenes } = harness();
+
+    scenes.set('match', definition('match'));
+
+    const engine = await createEngine(canvas, options);
+
+    await engine.loadScene('match', {});
+    log.length = 0;
+    hide();
+    expect(log).toContain('match dispose');
+    expect(log.at(-1)).toBe('renderer dispose');
+    engine.dispose();
+    expect(log.filter((line) => line === 'renderer dispose')).toHaveLength(1);
+  });
+});

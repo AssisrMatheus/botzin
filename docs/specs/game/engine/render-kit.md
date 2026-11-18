@@ -112,20 +112,20 @@ a part on the customisation bot. The scene owns that hierarchy; there is no gene
 
 The pieces were cut out of the match (T-368); the match itself becomes a scene in T-370.
 
-| Code                                                                                                  | Is                                                                     |
-| ----------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------- |
-| `render-kit/stack/render-stack.ts`                                                                    | the render stack                                                       |
-| `render-kit/stack/pipeline*.ts`, `features/`, `scene-lighting.ts`, `world-fog*.ts`                    | its pipeline, features, light, fog                                     |
-| `render-kit/stack/sky*.ts`                                                                            | the sky, built with the stack's fog                                    |
-| `render-kit/shapes/shape-template.ts`, `shape-view.ts`, `shape-detail.ts`                             | shape templates and views                                              |
-| `render-kit/world/map-world.ts`                                                                       | a map's world, built and updated                                       |
-| `render-kit/world/static-view.ts`, `interior-view.ts`, `mission-area-wall.ts`; `@botzin/terrain-view` | static, interior and terrain views                                     |
-| `render-kit/stack/shape-light.ts`, `dts-diffuse.ts`, `interior-ambient.ts`, `terrain-detail.ts`       | the light terms `scene-lighting.ts` builds with                        |
-| `render-kit/stack/scalar-uniform.ts`, `features/additive-pass.ts`                                     | a float uniform written without allocating; the additive particle pass |
-| `render-kit/shapes/node-materials.ts`, `static-detail.ts`, `ktx-textures.ts`                          | node-material conversion, a static's detail choice, the KTX2 loader    |
-| `render-kit/world/world-environment.ts`, `map-environment.ts`, `world-foliage.ts`, `environment.ts`   | a map's environment data and the sky and water built from it           |
-| `render-kit/world/interior-materials.ts`, `interior-fog.ts`                                           | an interior's lightmap materials and haze pass                         |
-| The placement code in `renderer/match-engine.ts` and `renderer/match-scene-objects.ts`                | the match driver (T-370)                                               |
+| Code                                                                                                  | Is                                                                                                             |
+| ----------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------- |
+| `render-kit/stack/render-stack.ts`                                                                    | the render stack                                                                                               |
+| `render-kit/stack/pipeline*.ts`, `features/`, `scene-lighting.ts`, `world-fog*.ts`                    | its pipeline, features, light, fog                                                                             |
+| `render-kit/stack/sky*.ts`                                                                            | the sky, built with the stack's fog                                                                            |
+| `render-kit/shapes/shape-template.ts`, `shape-view.ts`, `shape-detail.ts`                             | shape templates and views                                                                                      |
+| `render-kit/world/map-world.ts`                                                                       | a map's world, built and updated                                                                               |
+| `render-kit/world/static-view.ts`, `interior-view.ts`, `mission-area-wall.ts`; `@botzin/terrain-view` | static, interior and terrain views                                                                             |
+| `render-kit/stack/shape-light.ts`, `dts-diffuse.ts`, `interior-ambient.ts`, `terrain-detail.ts`       | the light terms `scene-lighting.ts` builds with                                                                |
+| `render-kit/stack/scalar-uniform.ts`, `features/additive-pass.ts`                                     | a float uniform written without allocating; the additive particle pass                                         |
+| `render-kit/shapes/node-materials.ts`, `static-detail.ts`                                             | node-material conversion, a static's detail choice (the KTX2 loader is the engine's, `engine/ktx-textures.ts`) |
+| `render-kit/world/world-environment.ts`, `map-environment.ts`, `world-foliage.ts`, `environment.ts`   | a map's environment data and the sky and water built from it                                                   |
+| `render-kit/world/interior-materials.ts`, `interior-fog.ts`                                           | an interior's lightmap materials and haze pass                                                                 |
+| The placement code in `renderer/match-engine.ts` and `renderer/match-scene-objects.ts`                | the match driver (T-370)                                                                                       |
 
 The helpers in the five rows above the last came out of `renderer/` in T-377. Until the match's world and assets are cut
 out, the kit still reaches into `renderer/` in these places, and nowhere else:
@@ -148,7 +148,7 @@ out, the kit still reaches into `renderer/` in these places, and nowhere else:
   registry and features (the additive pass among them), lighting and its terms (shape light, DTS diffuse mask, interior
   ambient, terrain detail), the fog model, the sky and the scalar uniform
 - `apps/game/src/render-kit/shapes/` shape templates, views and the detail-level table, node-material conversion, a
-  static's detail choice and the KTX2 loader
+  static's detail choice
 - `apps/game/src/render-kit/world/` the map world (`map-world.ts`: terrain, sky and water, statics, interiors), a map's
   environment data (`world-environment.ts`, `map-environment.ts`, `world-foliage.ts`) and its assembly
   (`environment.ts`), static, interior and mission-area-wall views, interior materials and haze

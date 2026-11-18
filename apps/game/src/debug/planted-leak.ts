@@ -29,8 +29,8 @@ const plantedSink: { value: unknown } = { value: undefined };
  * 16 B object (`{ a }`: map, properties, elements, one field, pointer-compressed) per call, in port code. The gate must FAIL it as
  * RECURRING on both clocks (`e2e/allocation.ts --plant`). Dev and debug builds only (INV-LEVERS-001).
  */
-export const plantFrameAllocation = (scene: Scene, href: string) => {
-  if (new URL(href).searchParams.get('leak') !== 'alloc') return;
+export const plantFrameAllocation = (scene: Scene, kind: string) => {
+  if (kind !== 'alloc') return;
 
   const mesh = new Mesh(
     new BoxGeometry(0.01, 0.01, 0.01),

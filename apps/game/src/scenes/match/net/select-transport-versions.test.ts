@@ -118,7 +118,7 @@ const pageIo = (credentials: { roomId: string; secret: string }) => {
 const settle = () => new Promise<void>((resolve) => setTimeout(resolve, 0));
 
 /** The two plans: peer to peer and relay, each with the fakes. */
-const plans = (href: string | { joining: boolean; relay: null | string }) => {
+const plans = (href: { joining: boolean; relay: null | string }) => {
   const trystero = recording();
   const relay = recording();
   const p2p = planTransport(
@@ -132,12 +132,7 @@ const plans = (href: string | { joining: boolean; relay: null | string }) => {
     trystero.factories
   );
   const viaRelay = planTransport(
-    typeof href === 'string'
-      ? href +
-          (href.includes('?') ? '&' : '?') +
-          'relay=' +
-          encodeURIComponent(RELAY)
-      : { ...href, relay: RELAY },
+    { ...href, relay: RELAY },
     '',
     RELAY,
     SIGNALING,
@@ -230,16 +225,11 @@ describe('planTransport(...).connect', () => {
     expect(announced).toEqual(['same', 'same']);
   });
 
-  test('a joining page reloads into the host client; a hosting page refuses it; whichever way the role is told', async () => {
+  test('a joining page reloads into the host client; a hosting page refuses it', async () => {
     const credentials = createRoomCredentials();
-    const joinUrl =
-      'http://localhost:4321/?match' + formatRoomFragment(credentials);
-    const hostUrl = 'http://localhost:4321/?match&host';
 
     for (const [href, joins] of [
-      [joinUrl, true],
       [{ joining: true, relay: null }, true],
-      [hostUrl, false],
       [{ joining: false, relay: null }, false]
     ] as const) {
       const { p2p, trystero } = plans(href);

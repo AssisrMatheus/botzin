@@ -32,15 +32,8 @@ import {
 
 import type { FogModel } from '../stack/world-fog.ts';
 
-import { DEBUG_BUILD } from '../../debug/debug-build.ts';
 import { SHAPE_TEXENV_RGB_SCALE } from '../stack/shape-light.ts';
 import { createInteriorFog, interiorBox } from './interior-fog.ts';
-
-/** Dev and debug builds only: `?interiorhazeonly` draws interiors black under the haze (T-287 readout). */
-const HAZE_ONLY =
-  DEBUG_BUILD &&
-  typeof location !== 'undefined' &&
-  new URLSearchParams(location.search).has('interiorhazeonly');
 
 /**
  * The original's base texture is a byte bitmap whose mip levels are averaged in bytes (stock `extrudeMipLevels`, the
@@ -88,6 +81,9 @@ class LightmappedMaterial extends MeshBasicNodeMaterial {
   /** The instance's per-vertex haze and the fog colour it blends to (`interior-fog.ts`), when the interior fogs per vertex. */
   fogging: undefined | { haze: () => Node<'float'>; model: FogModel };
 
+  /** Dev and debug builds only (T-287 readout): draw the interior black under the haze. The scene passes it; no URL is read here. */
+  hazeOnly = false;
+
   /** The instance's lightmap atlas (`TEXCOORD_1` of the converted model addresses it). */
   readonly lightmap: Texture;
 
@@ -128,7 +124,7 @@ class LightmappedMaterial extends MeshBasicNodeMaterial {
       .clamp(0, 1);
     // Dev only (`?interiorhazeonly`, T-287): black lit colour, so a pixel is the fog colour times the haze.
     const shaded = this.shadow ? litColour.mul(this.shadow) : litColour;
-    const lit = HAZE_ONLY ? (vec3(0) as Node<'vec3'>) : shaded;
+    const lit = this.hazeOnly ? (vec3(0) as Node<'vec3'>) : shaded;
     // `GL_FOG` blends the encoded colour with the fog colour by the interpolated per-vertex haze (`interior-fog.ts`).
     const fogged = this.fogging
       ? mix(lit, vec3(this.fogging.model.colorEncodedNode), this.fogging.haze())
@@ -206,6 +202,8 @@ export const convertLightmappedMaterials = (
   root: Object3D,
   lightmap: Texture,
   fogging?: {
+    /** Debug only: black lit colour, so a pixel is the fog colour times the haze. */
+    readonly hazeOnly?: boolean;
     readonly model: FogModel;
     readonly terrain: {
       readonly heightOffset: number;
@@ -230,6 +228,7 @@ export const convertLightmappedMaterials = (
       node = Object.assign(new LightmappedMaterial(lightmap), material);
       node.colorNode = materialColor;
       node.shadow = shadow;
+      node.hazeOnly = fogging?.hazeOnly === true;
 
       if (fog && interiorFog) {
         node.fogging = fog;

@@ -9,12 +9,18 @@ type InfoLike = {
   destroyUniformBuffer: (binding: never) => void;
 };
 
-/** Starts tracking the live uniform buffers of `info`; `counts` reads them as `name:byteLength` to how many exist. */
+/**
+ * Starts tracking the live uniform buffers of `info`; `counts` reads them as `name:byteLength` to how many exist.
+ * `dispose` puts `info`'s own methods back and forgets the buffers: the renderer outlives the scene that tracks it, so a
+ * tracker left in place would stack one wrapper per scene load.
+ */
 export const trackUniformGroups = (info: object) => {
   const target = info as InfoLike;
   const live = new Set<object>();
-  const create = target.createUniformBuffer.bind(target);
-  const destroy = target.destroyUniformBuffer.bind(target);
+  const originalCreate = target.createUniformBuffer;
+  const originalDestroy = target.destroyUniformBuffer;
+  const create = originalCreate.bind(target);
+  const destroy = originalDestroy.bind(target);
 
   /** Records the binding, then lets three count it. */
   target.createUniformBuffer = (binding) => {
@@ -44,6 +50,12 @@ export const trackUniformGroups = (info: object) => {
       }
 
       return counts;
+    },
+    /** Stops tracking: `info` gets its methods back, and the tracked buffers are forgotten. */
+    dispose: () => {
+      target.createUniformBuffer = originalCreate;
+      target.destroyUniformBuffer = originalDestroy;
+      live.clear();
     }
   };
 };

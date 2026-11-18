@@ -69,14 +69,6 @@ export const worldFogFactor = fogFactorOf(WORLD_1_SKY);
 export const worldFogHaze = (_cameraZ: number, distance: number) =>
   worldFogFactor(distance);
 
-/** The `?debug&fogstart=<distance>` parameter's value, or `undefined` when it is absent or not a finite number. */
-export const parseDevFogStart = (search: string) => {
-  const raw = new URLSearchParams(search).get('fogstart');
-  const value = raw === null || raw === '' ? Number.NaN : Number(raw);
-
-  return Number.isFinite(value) ? value : undefined;
-};
-
 /**
  * The one fog model (ADR 0015, decision 6). The scene's `fogNode` and the water's last pass both build their haze
  * from `factor`, so a change to the fog lands here. The model owns the formula and the colour; each consumer keeps its
@@ -90,7 +82,7 @@ export const createWorldFogModel = (sky: FogSky = WORLD_1_SKY) => {
   const linear = new Color().setRGB(...fogColor, SRGBColorSpace);
   // The distances and the encoded colour are uniforms so the dev inspector can move them without a recompile; the
   // values start as the mission's, and the shader result is the same as with constants.
-  // Dev only (T-089): `sky.fogStart` is the scene's `?debug&fogstart=<d>` (`parseDevFogStart`): the haze starts at `d`
+  // Dev only (T-089): `sky.fogStart` is the page's `?debug&fogstart=<d>`, a match param: the haze starts at `d`
   // instead of the mission's fog distance. Setting it to the visible distance (500) is the original's fog-off switch in
   // `SceneGraph::mFogDistance`, so both renderers can be captured fogged and unfogged at one camera (`work/t-089/run3/`).
   // The kit reads no URL (render-kit.md, "Rules"): the scene parses it and passes the number.

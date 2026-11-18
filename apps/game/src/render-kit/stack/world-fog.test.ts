@@ -14,7 +14,6 @@ import { waterBlockHaze, waterBlockTriangle } from './world-fog-water.ts';
 import {
   blendFogEncoded,
   createWorldFogModel,
-  parseDevFogStart,
   worldFogFactor,
   worldFogHaze
 } from './world-fog.ts';
@@ -23,13 +22,6 @@ test('world_1 haze follows the binary quadratic and its zero storm volume', () =
   expect([0, 300, 350, 400, 450, 500, 600].map(worldFogFactor)).toEqual([
     0, 0, 0.4375, 0.75, 0.9375, 1, 1
   ]);
-});
-
-test('the dev fog-off seam reads only a finite fogstart', () => {
-  expect(parseDevFogStart('?debug&fogstart=500')).toBe(500);
-  expect(parseDevFogStart('?debug&fogstart=')).toBeUndefined();
-  expect(parseDevFogStart('?debug&fogstart=far')).toBeUndefined();
-  expect(parseDevFogStart('?debug')).toBeUndefined();
 });
 
 test('fog blends the encoded values, as the original framebuffer does', () => {

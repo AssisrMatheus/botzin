@@ -187,7 +187,7 @@ describe('createSceneManager', () => {
     const drawn = frame();
 
     if (drawn !== null) {
-      drawn({ deltaS: 0, elapsedS: 0, frame: 1 });
+      drawn({ deltaS: 0, elapsedS: 0, frame: 1, time: new Float64Array(2) });
     }
 
     expect(log.at(-1)).toBe('menu.frame');

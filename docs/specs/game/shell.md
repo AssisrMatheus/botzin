@@ -24,6 +24,28 @@ the terrain WebAssembly from `work/` under `/__dev/`, from an allow-list. Origin
 build (INV-ORIGINALS-002); the terrain code is reached only behind `import.meta.env.DEV`, so production bundles do
 not contain it (checked: `dist` has no `__dev` string).
 
+## The page URL
+
+**Only the page reads the URL** (owner rule, 2026-11-18). Two modules beside the Astro page, in `apps/game/src/pages/`
+(the leading underscore keeps them out of the routes), are the only code that touches `location` and `history`:
+
+- `_page-params.ts` `readPageParams(location)` reads the query and the fragment **once**, when the page's island
+  mounts, and converts them to params: the page's own switches (`debug`, `inspector`, `manualClock`) and, for
+  `?match`, the match's params, test knobs and debug switches included
+  ([the match scene](scenes/match.md#params)). Every lobby choice keeps its own reading rule; the page holds no match
+  rule beyond reading text into values.
+- `_page.ts` `createPage(window)` is the page's capabilities, injected into the engine: `replace(url)` (a version
+  reload), `shareRoom(credentials)` (a host's room into the fragment, INV-NET-003), `writeScene(name, query, history)`
+  (the active scene into the address bar, the fragment kept byte for byte), `onHide(listener)`, and the query and
+  fragment as the page read them.
+
+Nothing in `engine/`, `scenes/`, `render-kit/`, `renderer/` or the packages reads `location`, parses a page URL or
+calls `history`: they receive params and capabilities. The app is a static build, where an Astro page's frontmatter
+cannot see the query, so the read happens in the page's island (`shell/Game.tsx` calls `readPageParams` first thing),
+not on a server. Two debug tools are handed page values by the page and read nothing themselves: the console's
+scenario command (`debug/scenario-command.ts`) gets `location`, because it navigates, and the lever registry
+(`debug/levers.ts` `installLevers`) gets the query string, whose `?levers=` it applies.
+
 ## Layers
 
 ```text
@@ -585,6 +607,8 @@ original: [`research/sky-water.md`](../../research/sky-water.md)). Both are `Mes
 ## Covers
 
 - `apps/game/src/shell/` the shell: store, bus, React HUD, viewport
+- `apps/game/src/pages/_page-params.ts` the one read of the page URL into params
+- `apps/game/src/pages/_page.ts` the page's capabilities: reload, share a room, write the scene, page hide
 - `apps/game/src/renderer/world-labels.ts` world-anchored labels
 - `apps/game/src/scenes/match/sim/sim-wasm.ts` the sim's inputs: the derived documents (T-372)
 - `apps/game/src/renderer/match-engine.ts` the match's sim-input loading and terrain shape from the derived heights

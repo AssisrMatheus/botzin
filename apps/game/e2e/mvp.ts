@@ -799,6 +799,35 @@ const playMatch = async (
   }
 };
 
+/** The page is ready and its debug handle has the resources and the live counters. */
+const READY_WITH_RESOURCES =
+  "window.botzin?.resources !== undefined && window.botzin.live !== undefined && document.querySelector('[data-testid=hud-status]')?.textContent === 'ready'";
+
+/**
+ * The counters a scene owns outright, which a scene loaded again must bring back to their first-load values (T-379,
+ * engine-and-scene.md "Disposal"): the page's live timers, frames and listeners and the match's pools and scene
+ * children. The renderer's GPU memory counters are the engine's device's, rebuilt by a new scene, and are recorded only.
+ */
+const SCENE_OWNED = [
+  'live.',
+  'entities',
+  'sceneChildren',
+  'items',
+  'registered',
+  'shadowSlots',
+  'audio.',
+  'decals.',
+  'effects.',
+  'shadows.',
+  'worldEmitters.'
+];
+
+/** Whether `key` (a flat counter name) is one the scene owns. */
+const isSceneOwned = (key: string) =>
+  SCENE_OWNED.some((owned) =>
+    owned.endsWith('.') ? key.startsWith(owned) : key === owned
+  );
+
 /** The `resources()` keys the restart check leaves out of the comparison with the first start: draw calls follow culling. */
 const UNGATED = new Set(['calls']);
 
@@ -880,7 +909,7 @@ export const memoryStep = async (
   url: string,
   launchArgs: string[],
   add: (n: number, name: string, ok: boolean, detail: string) => void,
-  options: { readonly plant?: boolean } = {}
+  options: { readonly plant?: boolean; readonly reload?: boolean } = {}
 ) => {
   // Another edit to the sources reloads the dev page and loses `window.botzin` (the same cause `mvpSteps` retries on): the
   // measurement starts again from a fresh page, up to twice more.
@@ -910,7 +939,7 @@ const measureRestarts = async (
   url: string,
   launchArgs: string[],
   add: (n: number, name: string, ok: boolean, detail: string) => void,
-  options: { readonly plant?: boolean }
+  options: { readonly plant?: boolean; readonly reload?: boolean }
 ) => {
   const browser = createBrowser({ launchArgs });
   /**
@@ -974,21 +1003,34 @@ const measureRestarts = async (
       'open',
       `${url}?match&bots=${String(BOTS_PER_PLAYER)}&debug${options.plant === true ? '&leak' : ''}`
     ]);
-    await waitFor(
-      browser,
-      "window.botzin?.resources !== undefined && window.botzin.live !== undefined && document.querySelector('[data-testid=hud-status]')?.textContent === 'ready'",
-      'the local match'
-    );
+    await waitFor(browser, READY_WITH_RESOURCES, 'the local match');
     const first = await settle();
     const rounds: Record<string, unknown>[] = [];
 
     // T-170 (orchestrator-approved, 2026-11-09): three restarts, so a growth after the one-time item template upload
     // below still shows as a difference between two later restarts.
     for (let restart = 0; restart < 3; restart += 1) {
-      await browser.evaluate(
-        "document.querySelector('[data-testid=hud-reset]').click()"
-      );
-      await Bun.sleep(500);
+      if (options.reload === true) {
+        // T-379: the whole scene again through the engine's `loadScene` (the match is exclusive: the old scene is
+        // disposed first), instead of the match's own restart.
+        const outcome = await browser.evaluate<string>(
+          'window.botzin.reloadScene()'
+        );
+
+        if (outcome !== 'ready') {
+          throw new Error(
+            `scene reload check: loadScene ended ${String(outcome)}, not ready`
+          );
+        }
+
+        await waitFor(browser, READY_WITH_RESOURCES, 'the reloaded match');
+      } else {
+        await browser.evaluate(
+          "document.querySelector('[data-testid=hud-reset]').click()"
+        );
+        await Bun.sleep(500);
+      }
+
       rounds.push(await settle());
     }
 
@@ -1001,7 +1043,9 @@ const measureRestarts = async (
     const comparable = (reading: Record<string, unknown>) =>
       Object.fromEntries(
         Object.entries(gatedCounters(reading)).filter(
-          ([key]) => key !== 'programsSize'
+          ([key]) =>
+            key !== 'programsSize' &&
+            (options.reload !== true || isSceneOwned(key))
         )
       );
     let baseline = comparable(first);
@@ -1069,11 +1113,16 @@ const measureRestarts = async (
         (key) =>
           `${key} ${readings.map((flat) => String(flat[key])).join(' | ')}`
       );
-    const ok = growth.every((differences) => differences.length === 0);
+    const ok = growth
+      // A scene reload builds its GPU resources again; their sizes are recorded, not gated, until T-390.
+      .slice(0, options.reload === true ? rounds.length : undefined)
+      .every((differences) => differences.length === 0);
 
     add(
       7,
-      'after a match restart the renderer memory, the pool sizes and the live timers and listeners return to the first-start values',
+      options.reload === true
+        ? 'after the match is loaded again through loadScene, the pool sizes, sceneChildren and the live timers and listeners return to the first-load values (GPU memory recorded)'
+        : 'after a match restart the renderer memory, the pool sizes and the live timers and listeners return to the first-start values',
       ok,
       `counters that differ from the first start (first | restart 1 | restart 2 | restart 3): ${changed.length === 0 ? 'none' : changed.join('; ')}${ok ? '' : `; items per reading ${readings.map((flat) => String(flat.items)).join(' | ')}`}; first start [${line(first)}], restart 1 [${line(rounds[0] ?? {})}], restart 2 [${line(rounds[1] ?? {})}], restart 3 [${line(rounds[2] ?? {})}]; growth per restart ${JSON.stringify(growth.slice(0, 3))}, program text growth after restart 1 ${JSON.stringify(growth[3])}; ${String(Object.keys(comparable(first)).length)} counters compared (total is less programsSize); full first start ${JSON.stringify(first)} (local match: a match over the network has no restart, match-engine.ts reset)`
     );

@@ -16,7 +16,7 @@ draws, and [principles.md](../engine/principles.md) throughout.
 
 | Folder               | Holds                                                                                                                                                                                                                                                                                                                                                                                                                    |
 | -------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `scenes/match/`      | the scene module (`scene.ts`), `resolve.ts`, the URL form of the params (`url-params.ts`), `plan-assets.ts`, `state.ts`, the camera rig, the controls, the HUD wiring and feeds (`hud-wiring.ts`, `hud-feeds.ts`, `match-hud*`)                                                                                                                                                                                          |
+| `scenes/match/`      | the scene module (`scene.ts`), `resolve.ts`, `plan-assets.ts`, `state.ts`, the camera rig, the controls, the HUD wiring and feeds (`hud-wiring.ts`, `hud-feeds.ts`, `match-hud*`)                                                                                                                                                                                                                                        |
 | `scenes/match/sim/`  | the lobby's choices and their URL reading rules (`bot-count.ts`, `difficulty.ts`, `items.ts`, `map-param.ts`), the dev scenario (`scenario.ts`, `scenario-load.ts`), the sim's WebAssembly session and its bridges (`sim-wasm.ts`), the match setup (`match-setup.ts`), the shapes blob (`shape-blob.ts`), the fixed loop and the tick driver, the input source, the scripted inputs and aim, the frame and input blocks |
 | `scenes/match/net/`  | the room, the transport choice, the net link and driver, chat over the link                                                                                                                                                                                                                                                                                                                                              |
 | `scenes/match/data/` | the match's tables (`audio-table.ts`, `ambient-table.ts`)                                                                                                                                                                                                                                                                                                                                                                |
@@ -24,6 +24,25 @@ draws, and [principles.md](../engine/principles.md) throughout.
 What each module does stays in the specs and research it cites today (shell.md for the match loop, ADR 0024 and ADR
 0029 for the frame and input blocks, `docs/research/camera.md` and `controls.md`); this page gains the scene's own
 contract below (params, `resolve`, state and assets, T-378); the registered scene follows in T-379.
+
+## The scene
+
+`scenes/match/scene.ts` exports the one definition the registry loads. It is **exclusive**: the previous scene is
+disposed before the match's assets load (ADR 0016). `create` builds the match's body on the engine's renderer and
+KTX2 loader, hands its seams (`match`, `net`, `resources`) to the debug capability record when there is one, and
+returns the scene the manager drives:
+
+- `frame(info)`: one frame of the engine's loop. The delta is the loop's, clamped to 250 ms (a longer gap is a stall,
+  not play time); the animation clock under the real clock is the loop's elapsed time. Under the manual clock the body
+  feeds its fixed loop through the seam's `advance`, as before.
+- `activate()`: attaches the bus bindings (reset, labels, pause), the viewport subscription, the key listeners and the
+  chat's gesture commands, then publishes `renderer/ready`. Nothing of the match listens or draws before it.
+- `dispose()`: detaches them and releases everything the body created. The renderer, the KTX2 loader, the loop and the
+  `pagehide` handling are the engine's.
+
+The body itself still lives in `renderer/match-engine.ts` (boot fetches, world, entities, camera, sim, net, audio,
+effects, HUD, warm-up, seam) and is cut into the scene's own modules by T-380 to T-393. A host shares its room through
+the page's `shareRoom`, and a version reload goes through the page's `replace`: the match reads and writes no URL.
 
 ## Params
 
@@ -36,27 +55,45 @@ contract below (params, `resolve`, state and assets, T-378); the registered scen
 | `map`      | the mission stem (`world_1`, `iceland`)                                                                                                                       |
 | `room`     | null for a local hot-seat match; else the page's room fragment, the `host` flag and the relay URL the page names. The fragment holds the secret (INV-NET-003) |
 | `setup`    | the lobby's choices every peer starts from: the seed pair, bots per player (1 or 2), the difficulty, the item keys, a dev scenario (JSON or a file name)      |
-| `debug`    | the test knobs: `script`, `aim`, `idle`, `shots`, `lagMs`, `clock` (`manual` or `real`). They change how a page drives or times the match, never a rule       |
+| `debug`    | the test knobs and debug switches, below. They change how a page drives, times or inspects the match, never a rule                                            |
 
-A page URL carries them as `?match&map=&seed=&seed2=&bots=&difficulty=&items=&scenario=`, the knobs
-`&script=fire&aim=enemy&idle=&shots=&lag=&clock=manual`, `&host`, `&relay=` and the `#r=<room>&s=<secret>` fragment.
-One function reads that form, `matchParamsFromUrl` (`scenes/match/url-params.ts`), with each lobby choice's own reading
-rule (`sim/bot-count.ts`, `difficulty.ts`, `items.ts`, `map-param.ts`). The shell passes the query and the fragment
-through untouched (`shell/match-input.ts`): no match rule or default lives on the shell side.
+**The page reads the URL; the match receives params** ([the shell](../shell.md#the-page-url)). A match URL is
+`?match&map=&seed=&seed2=&bots=&difficulty=&items=&scenario=&sim=`, `&host`, `&relay=` and the `#r=<room>&s=<secret>`
+fragment, plus the knobs and switches of `debug`:
 
-The other URL switches (`?debug`, `?inspector`, `?labels`, `?leak`, `?preset`, `?camera`, `?pose`) are not params yet;
-the match still reads them from the page URL until the levers follow the scene (T-391) and the debug seam moves (T-393).
+| `debug` field         | URL                             | Is                                                          |
+| --------------------- | ------------------------------- | ----------------------------------------------------------- |
+| `script`, `aim`       | `script=fire`, `aim=enemy`      | fire by script; turn towards the other bot and bracket      |
+| `idle`, `shots`       | `idle=`, `shots=`               | own turns left to the turn clock; shots the script fires    |
+| `lagMs`               | `lag=`                          | milliseconds every outgoing network message is held back    |
+| `clock`               | `clock=manual`                  | the page steps time itself                                  |
+| `performance`         | `debug`                         | the debug session: performance marks and the switches below |
+| `inspector`, `labels` | `inspector`, `labels`           | the three.js Inspector; the debug labels from the start     |
+| `camera`, `pose`      | `camera=`, `pose=`              | a frozen dev camera or pose, as the text each parser takes  |
+| `preset`              | `preset=`                       | the graphics preset the page asks for                       |
+| `leak`                | `leak=<kind>`                   | plant a known leak for the restart and allocation controls  |
+| `fogStart`            | `fogstart=<distance>`           | where the haze starts                                       |
+| `fullTerrain`         | `terrainlod=off`                | the terrain at full detail everywhere                       |
+| `interiorHazeOnly`    | `interiorhazeonly`              | interiors black under the haze (a readout)                  |
+| `skyCloudPreview`     | `levers=` (`skyClouds.preview`) | cloud layers to load before the lever registry installs     |
+
+`matchParamsFromUrl` (`pages/_page-params.ts`) is the one function that reads that form, with each lobby choice's own
+reading rule (`sim/bot-count.ts`, `difficulty.ts`, `items.ts`, `map-param.ts`). The sim is the one `?sim=` names, else
+the working tree's (`dev`); the scene manager adds the page's own client and assets versions. A number the URL does
+not hold as a number stays `NaN` for `resolve` to refuse.
 
 ## Resolve
 
 `resolve` (`scenes/match/resolve.ts`) turns untrusted input into the data the match is created from, or returns the
-`Error` that makes the input unusable. In order:
+`Error` that makes the input unusable. The input is params, whoever built them (the page from its URL, or another
+scene): `resolve` reads no URL. In order:
 
-1. **Narrow.** Input with a `url` (`search` and `hash`) is read as the URL form; any other input must already have the
-   params' shape. Either way every field is then checked by one rule: types, a map that is a plain stem, 1 or 2 bots,
-   a known difficulty, at least one item key of letters and digits, a seed of two `u32` values, whole non-negative
-   `idle` and `shots`, a finite non-negative `lagMs`. A value that fails is a `MatchInputError` naming the field; it
-   is never replaced by a default. A number the URL does not hold as a number is refused here, not at the first tick.
+1. **Narrow.** Every field is checked by one rule: types, a map that is a plain stem, 1 or 2 bots, a known
+   difficulty, at least one item key of letters and digits, a seed of two `u32` values, whole non-negative `idle`,
+   `shots` and `skyCloudPreview`, a finite non-negative `lagMs`, a finite `fogStart` or none, text or none for
+   `camera`, `pose`, `preset` and `leak`, booleans for the switches. A value that fails is a `MatchInputError` naming
+   the field; it is never replaced by a default. A number the URL did not hold as a number is refused here, not at the
+   first tick.
 2. **Versions.** A `client` or `assets` other than the page's is a `VersionMismatchError`
    ([scene-management.md](../engine/scene-management.md#versions-on-every-transition)). The sim must be `dev`: a
    released sim is fetched and checked from T-392 on.
@@ -64,14 +101,13 @@ the match still reads them from the page URL until the levers follow the scene (
    a fragment that is present but unusable is an error, never a local match. A networked match gets its transport plan
    from the `planTransport` capability (the build's configuration, the relay the params name and whether the page
    joins or hosts); a bad configuration fails here, before anything connects. A local match plans none.
-4. **Scenario.** A named scenario is fetched through the `fetchText` capability under the transition's signal and
+4. **Scenario.** A named scenario is fetched through the engine's `fetchText` under the transition's signal and
    parsed ([scenarios](../../../architecture/scenarios.md)); a refusal is the error.
 5. **Setup.** The setup document the sim starts from is built from the params alone (`sim/match-setup.ts`
    `hotSeatSetup`); no module remembers a choice between two matches.
 
-The result (`MatchData`) holds the checked params, the room choice, the setup document and the transport plan. Until
-the match is a registered scene (T-379), `renderer/match-engine.ts` calls `resolve` itself, filling the page's
-versions into a URL input as the manager will, and builds the match from the data.
+The result (`MatchData`) holds the checked params, the room choice, the setup document and the transport plan. The
+scene manager calls `resolve` through the scene's definition, which adds the transport plan as a capability.
 
 ## State
 
@@ -104,4 +140,4 @@ assets index (T-392) make the plan a function of the resolved map.
 ## Covers
 
 - `apps/game/src/scenes/match/` the match scene's files (moved by T-376; the scene's composition follows in T-377 to T-393)
-- `apps/game/src/shell/match-input.ts` the URL input the shell hands the match
+- `apps/game/src/renderer/match-engine.ts` the match's body, until T-380 to T-393 cut it into the scene's modules

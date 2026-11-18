@@ -29,13 +29,15 @@ import {
   type WebGPURenderer
 } from 'three/webgpu';
 
+import type { EngineContext } from '../engine/engine.ts';
+import type { FrameInfo } from '../engine/loop.ts';
 import type { ClipSampler } from '../render-kit/animation/clip-sampler.ts';
 import type { createToneGrade } from '../render-kit/stack/features/tone-grade.ts';
+import type { MatchData } from '../scenes/match/resolve.ts';
 import type {
   InputSource,
   TickReport
 } from '../scenes/match/sim/tick-driver.ts';
-import type { GameBus } from '../shell/game-bus.ts';
 
 import { createMatchAudio } from '../audio/match-audio.ts';
 import { readMissionSounds } from '../audio/mission-audio.ts';
@@ -59,24 +61,23 @@ import { createWaterVolume } from '../effects/water-volume.ts';
 import { readWorldEmitters } from '../effects/world-emitter-data.ts';
 import { createDisposer, type Disposer } from '../engine/disposer.ts';
 import {
+  loadPackTexture,
+  loadTextureSelections,
+  selectedTexture
+} from '../engine/ktx-textures.ts';
+import { FRAME_DELTA_S, FRAME_ELAPSED_S } from '../engine/loop.ts';
+import {
   clearActiveMatch,
   writeActiveMatch
 } from '../engine/versions/active-match.ts';
 import { BUILD_RELEASE } from '../engine/versions/build-versions.ts';
 import { DEV } from '../engine/versions/compatibility.ts';
-import { createWebGpuRenderer } from '../engine/webgpu.ts';
 import {
   blendPose,
   blendPoseInto,
   createPoseScratch,
   toScene
 } from '../match/interpolation.ts';
-import {
-  createKtxLoader,
-  loadPackTexture,
-  loadTextureSelections,
-  selectedTexture
-} from '../render-kit/shapes/ktx-textures.ts';
 import { SHAPE_FACTS } from '../render-kit/shapes/shape-detail.ts';
 import {
   loadBotModel,
@@ -96,7 +97,6 @@ import { DETAIL_VIEWPORT_WIDTH } from '../render-kit/shapes/static-detail.ts';
 import { ADDITIVE_LAYER } from '../render-kit/stack/features/additive-pass.ts';
 import { createRenderStack } from '../render-kit/stack/render-stack.ts';
 import { markFogOrigin } from '../render-kit/stack/world-fog-shapes.ts';
-import { parseDevFogStart } from '../render-kit/stack/world-fog.ts';
 import {
   type LightningDesc,
   readMapEnvironment,
@@ -130,9 +130,7 @@ import { createHudWiring } from '../scenes/match/hud-wiring.ts';
 import { createMatchHudFeed } from '../scenes/match/match-hud-feed.ts';
 import { createNetDriver } from '../scenes/match/net/net-driver.ts';
 import { createNetLink } from '../scenes/match/net/net-link.ts';
-import { shareUrl } from '../scenes/match/net/room.ts';
-import { localVersions } from '../scenes/match/net/select-transport.ts';
-import { planMatchTransport, resolveMatch } from '../scenes/match/resolve.ts';
+import { gateIoOf } from '../scenes/match/net/select-transport.ts';
 import { createTimeBlock } from '../scenes/match/sim/fixed-loop.ts';
 import { createInputSource } from '../scenes/match/sim/input-source.ts';
 import { clientIdsOf } from '../scenes/match/sim/match-setup.ts';
@@ -271,18 +269,16 @@ const NET_HUD_MS = 250;
 /** How many events the test seam keeps. */
 const EVENT_TRAIL = 500;
 
-/** What the composition root hands the match: the page's bus and canvas, and the untrusted input `resolve` narrows. */
-export type MatchOptions = {
-  readonly bus: GameBus;
-  readonly canvas: HTMLCanvasElement;
-  /**
-   * The page URL, for what is not a match param yet: the debug switches (`?debug`, `?inspector`, `?labels`, `?leak`,
-   * `?preset`, `?camera`, `?pose`) and the share URL a host writes.
-   */
-  readonly href: string;
-  /** The match's input as the scene's `resolve` takes it: the page URL's `search` and `hash`, and the versions. */
-  readonly input: unknown;
-};
+/**
+ * What the match's body takes from the engine: the page's bus and canvas, the one renderer and KTX2 loader (the body
+ * neither creates nor disposes them) and the page's capabilities (a host shares its room through them). Every debug
+ * switch is a param in the match's data: the body reads no URL.
+ */
+// spec: docs/specs/game/engine/engine-and-scene.md#the-split
+export type MatchContext = Pick<
+  EngineContext,
+  'bus' | 'canvas' | 'ktx' | 'page' | 'renderer'
+>;
 
 /** Indicates that the match could not start: missing dev assets, a refused setup or a bad model. */
 export class MatchStartError extends Error {
@@ -290,69 +286,37 @@ export class MatchStartError extends Error {
   readonly name = 'MatchStartError';
 }
 
-/** Creates the match engine; resolves to the failure when anything it needs is missing. */
-export const createMatchEngine = async ({
-  bus,
-  canvas,
-  href,
-  input
-}: MatchOptions) => {
+/**
+ * Creates the match's body from the data its `resolve` returned: everything the match draws, simulates and plays,
+ * built on the engine's renderer. Resolves to the failure when anything it needs is missing. It draws nothing by
+ * itself: the returned `scene` is driven by the engine's loop (`frame`), attaches its input and bus bindings on
+ * `activate`, and releases everything it created on `dispose`.
+ */
+// spec: docs/specs/game/scenes/match.md#the-scene
+export const createMatchEngine = async (
+  { bus, canvas, ktx, page, renderer }: MatchContext,
+  data: MatchData
+) => {
   const preset = resolve({ base: 'classic' }, {});
   if (preset instanceof Error) return preset;
   if (DEBUG_BUILD) {
-    const requested = new URL(href).searchParams.get('preset');
+    const requested = data.params.debug.preset;
     if (requested !== null && requested !== 'classic' && requested !== 'modern')
       console.warn('preset parameter ignored', { requested });
-  }
-
-  // spec: docs/specs/game/scenes/match.md#resolve
-  // The scene's `resolve` narrows the input, checks the versions and decides the room, the transport and the setup
-  // before anything is allocated; the scene manager makes this call once the match is registered (T-379).
-  const data = await resolveMatch(
-    {
-      /** Fetches a dev text file (the scenario) under the signal. */
-      fetchText: async (url, signal) => {
-        const response = await fetch(url, { signal });
-
-        if (!response.ok) {
-          throw new Error(`HTTP ${String(response.status)}`);
-        }
-
-        return response.text();
-      },
-      planTransport: planMatchTransport,
-      signal: new AbortController().signal,
-      versions: BUILD_RELEASE
-    },
-    // The manager fills the versions of an input that has none (scene-management.md, "Versions on every transition");
-    // a URL match runs this page's client and assets and the working tree's sim.
-    typeof input === 'object' && input !== null && !('versions' in input)
-      ? { ...input, versions: localVersions() }
-      : input
-  );
-
-  if (data instanceof Error) {
-    return data;
   }
 
   const { room, setup, transport: transportPlan } = data;
   const { map } = data.params;
   const { seed } = data.params.setup;
   const { aim, idle, lagMs, script, shots } = data.params.debug;
+  const debugParams = data.params.debug;
   const manualClock = data.params.debug.clock === 'manual';
 
-  const debugPerformance =
-    import.meta.env.DEV && new URL(href).searchParams.has('debug');
-  const renderer = await createWebGpuRenderer(canvas, debugPerformance);
-
-  if (renderer instanceof Error) {
-    return renderer;
-  }
-
+  const debugPerformance = import.meta.env.DEV && debugParams.performance;
   // The three.js Inspector, dev only (T-095): `?debug&inspector`. The import sits behind `import.meta.env.DEV`, so a
   // production build never contains the module or the addon.
   const inspector =
-    debugPerformance && new URL(href).searchParams.has('inspector')
+    debugPerformance && debugParams.inspector
       ? (await import('../debug/dev-inspector.ts')).attachInspector(renderer)
       : undefined;
 
@@ -360,8 +324,6 @@ export const createMatchEngine = async ({
   const uniformTracker = DEBUG_BUILD
     ? trackUniformGroups(renderer.info)
     : undefined;
-  const ktx = createKtxLoader(renderer);
-  bus.dispatch({ status: 'loading', type: 'renderer/loading' });
 
   // The GUI font (T-115) is owned here: freed by `fail` on a failed boot and by `dispose` at teardown.
   const owned: {
@@ -374,9 +336,19 @@ export const createMatchEngine = async ({
     /** The map world's teardowns (`loadMapWorld`). */
     world?: Disposer;
   } = {};
+  // What a failed boot must release besides `owned`: the renderer and its device are the engine's and outlive a match
+  // that failed to start, so nothing is freed by disposing them any more. Each resource adds its release when it is
+  // built; `fail` runs them last built first. A match that starts releases through `dispose` instead.
+  const built: (() => void)[] = [];
 
-  /** Disposes the renderer and returns the failure that stopped the boot. */
+  /** Releases what the boot created so far and returns the failure that stopped it; the renderer is the engine's. */
   const fail = (error: Error) => {
+    for (let index = built.length - 1; index >= 0; index -= 1) {
+      built[index]?.();
+    }
+
+    built.length = 0;
+    uniformTracker?.dispose();
     owned.font?.dispose();
     owned.windArrow?.dispose();
     owned.radar?.dispose();
@@ -384,8 +356,6 @@ export const createMatchEngine = async ({
     owned.world?.dispose();
     owned.projectedShadows?.dispose();
     inspector?.dispose();
-    ktx.dispose();
-    void renderer.dispose();
 
     return error;
   };
@@ -489,10 +459,10 @@ export const createMatchEngine = async ({
   // The original's far plane is the sky's visible distance: `GameProcessCameraQuery` `bin:0x4840e0` stores [sky+0xe44]
   // as farPlane at `0x484162`, 1000 without a sky (T-279).
   applyMatchFarPlane(camera, mapEnvironment.sky.visibleDistance);
-  // Dev only (T-089): `?debug&fogstart=<d>` starts the haze at `d`; the scene parses it, the kit reads no URL.
+  // Dev only (T-089): `?debug&fogstart=<d>` starts the haze at `d`; the page read it, the match and the kit read no URL.
   const devFogStart =
-    import.meta.env.DEV && new URLSearchParams(location.search).has('debug')
-      ? parseDevFogStart(location.search)
+    debugPerformance && debugParams.fogStart !== null
+      ? debugParams.fogStart
       : undefined;
   // The lighting, the fog model and the pipeline from the Classic preset (render-kit.md, T-368).
   const stackDisposer = createDisposer();
@@ -530,14 +500,13 @@ export const createMatchEngine = async ({
   const worldInputs = {
     content,
     environment: mapEnvironment,
-    fullTerrain:
-      import.meta.env.DEV &&
-      new URLSearchParams(location.search).has('debug') &&
-      new URLSearchParams(location.search).get('terrainlod') === 'off',
+    fullTerrain: debugPerformance && debugParams.fullTerrain,
+    interiorHazeOnly: DEBUG_BUILD && debugParams.interiorHazeOnly,
     ktx,
     lightmap: manifest.lightmaps.includes(map),
     loadTexture,
     map,
+    previewLayers: debugParams.skyCloudPreview,
     selections,
     terrainData
   };
@@ -553,6 +522,9 @@ export const createMatchEngine = async ({
       error instanceof Error ? error : new MatchStartError(String(error))
   );
   if (botModel instanceof Error) return fail(botModel);
+  built.push(() => {
+    botModel.dispose();
+  });
   const replicas = await loadMatchReplicas(
     content,
     setup.mapId,
@@ -566,6 +538,10 @@ export const createMatchEngine = async ({
     return fail(replicas);
   }
 
+  built.push(() => {
+    replicas.dispose();
+  });
+
   // The ambient dirigible movie and the `outdoorflash` static shapes (T-110), read from the map's data (T-194), and
   // the map's sun flare.
   const scenery = sceneryOf(mapEnvironment);
@@ -573,6 +549,9 @@ export const createMatchEngine = async ({
   // The map's precipitation (T-196): iceland's `Precipitation(Rainz)` (`iceland.mis:640`), none on world_1. Its drop
   // texture is the datablock's (`rain.webp`); a missing texture leaves the map without drops, it never stops the match.
   const precipitation: Precipitation[] = [];
+  built.push(() => {
+    for (const drops of precipitation) drops.dispose();
+  });
   for (const { rule } of mapEnvironment.precipitation) {
     const dropTexture = await loadTexture(
       `/__dev/environment/${rule.dropTexture.split('/').pop() ?? ''}.webp`
@@ -610,6 +589,10 @@ export const createMatchEngine = async ({
     return fail(sceneObjects);
   }
 
+  built.push(() => {
+    sceneObjects.dispose();
+  });
+
   // The map's foliage replicator (T-097): billboards of `foliage3` on world_1, placed on the terrain around the statics.
   // iceland has none (`iceland.mis:374`, an empty `SimGroup(Foliage)`).
   const replicator = mapEnvironment.foliage;
@@ -629,6 +612,10 @@ export const createMatchEngine = async ({
   if (foliageTexture instanceof Error) {
     return fail(foliageTexture);
   }
+
+  built.push(() => {
+    foliageTexture?.dispose();
+  });
 
   const foliage =
     replicator === undefined || foliageTexture === undefined
@@ -658,7 +645,7 @@ export const createMatchEngine = async ({
   }
 
   let activePreset = preset;
-  if (DEBUG_BUILD && new URL(href).searchParams.get('preset') === 'modern') {
+  if (DEBUG_BUILD && debugParams.preset === 'modern') {
     const next = resolve({ base: 'modern' }, {});
     if (
       !(next instanceof Error) &&
@@ -686,10 +673,11 @@ export const createMatchEngine = async ({
   }
   // The restart check's positive control (T-220): `?leak` makes each restart leak a mesh, an interval and a listener.
   let planted: ((target: Scene) => void) | undefined;
-  if (DEBUG_BUILD && new URL(href).searchParams.has('leak')) {
+  const { leak } = debugParams;
+  if (DEBUG_BUILD && leak !== null) {
     void import('../debug/planted-leak.ts').then((module) => {
       planted = module.plantLeak;
-      module.plantFrameAllocation(scene, href);
+      module.plantFrameAllocation(scene, leak);
     });
   }
   const labels = createWorldLabels();
@@ -773,8 +761,7 @@ export const createMatchEngine = async ({
     mapEnvironment.sky.visibleDistance
   );
   // The `Bot n` debug label stays only for `?debug&labels`, where it marks entity ids and teams.
-  const debugLabels =
-    debugPerformance && new URL(href).searchParams.has('labels');
+  const debugLabels = debugPerformance && debugParams.labels;
   type EntityObject = {
     animator?: ReturnType<typeof createBotAnimator>;
     holder: Group;
@@ -874,8 +861,6 @@ export const createMatchEngine = async ({
   };
   let paused = false;
   // Frame time lives in cells, not captured `let`s: a double in a closure variable is a new heap number per write (T-340).
-  const last = { ms: 0 };
-  let hasLast = false;
   /** The animation clock the water reads, in seconds: set once per frame so two draws in a test see the same water. */
   const clock = { seconds: 0 };
   /** The time block of the driver: the frame's milliseconds in, the tick fraction out (`fixed-loop.ts`). */
@@ -1545,6 +1530,35 @@ export const createMatchEngine = async ({
     return undefined;
   };
 
+  // Everything built since the GUI font, for a start that fails below.
+  built.push(
+    () => {
+      projectileGeometry.dispose();
+      projectileMaterial.dispose();
+    },
+    () => {
+      decals.dispose();
+    },
+    () => {
+      worldEmitters?.dispose();
+    },
+    () => {
+      effects?.dispose();
+    },
+    () => {
+      aid?.dispose();
+    },
+    () => {
+      hudFeeds.dispose();
+    },
+    () => {
+      sound.dispose();
+    },
+    () => {
+      for (const strikes of lightnings) strikes.dispose();
+    }
+  );
+
   const started = room.kind === 'local' ? startMatch() : undefined;
 
   if (started !== undefined) {
@@ -2038,7 +2052,7 @@ export const createMatchEngine = async ({
   };
 
   if (debugPerformance) {
-    const requested = new URL(href).searchParams.get('camera');
+    const requested = debugParams.camera;
     const refused = requested === null ? null : setDevCamera(requested);
 
     if (refused !== null) {
@@ -2066,7 +2080,7 @@ export const createMatchEngine = async ({
   };
 
   if (debugPerformance) {
-    const requested = new URL(href).searchParams.get('pose');
+    const requested = debugParams.pose;
     const refused = requested === null ? null : setDevPose(requested);
 
     if (refused !== null) {
@@ -2321,12 +2335,18 @@ export const createMatchEngine = async ({
     }
   };
 
-  /** One animation frame: real time into the fixed loop unless paused or manual, then draw. */
-  const frame = (milliseconds: number) => {
-    const delta = hasLast ? Math.min(milliseconds - last.ms, MAX_FRAME_MS) : 0;
+  /** One frame of the engine's loop: real time into the fixed loop unless paused or manual, then draw. */
+  const frame = (info: FrameInfo) => {
+    // The loop's delta, clamped as before: a longer gap is a stall, not play time. The loop runs from the engine's
+    // start, so the match's first frame gets one frame's delta (it was 0 when the match scheduled its own loop);
+    // after a stop the loop re-seeds its clock, so a pause is never handed over as one delta.
+    // Read from the loop's cells: the record's `deltaS` and `elapsedS` would box a double per read on this path.
+    const delta = Math.min(
+      (info.time[FRAME_DELTA_S] ?? 0) * 1000,
+      MAX_FRAME_MS
+    );
+    const milliseconds = (info.time[FRAME_ELAPSED_S] ?? 0) * 1000;
 
-    last.ms = milliseconds;
-    hasLast = true;
     // The chase camera eases in and out of first person at `cameraSpeed` per second (`mCameraPos`).
     rig.advance(delta / 1000, controls.view().firstPerson);
     // `stats()` builds an object: only the manual clock reads the fed time (`animationSeconds`).
@@ -2426,38 +2446,16 @@ export const createMatchEngine = async ({
     };
   };
 
-  const detach = bindRenderer(bus, {
-    /** Restarts the match from tick 0. */
-    reset: () => {
-      // A match over the network has no restart: the other peer would not follow.
-      if (room.kind !== 'local') {
-        return;
-      }
-
-      stopMatch();
-      planted?.(scene);
-
-      const restarted = startMatch();
-
-      if (restarted !== undefined) {
-        failure = restarted;
-      }
-    },
-    /** Shows or hides the debug labels and the nameplates together (the HUD's label toggle). */
-    setLabelsVisible: (visible) => {
-      labels.setVisible(visible);
-      plates.setVisible(visible);
-    },
-    /** Freezes or resumes the simulation clock. */
-    setPaused: (next) => {
-      paused = next;
-    }
-  });
-  const stopResize = bus.subscribe(() => {
-    if (bus.getState().viewport !== viewport) {
-      applyViewport();
-    }
-  });
+  // The bus bindings, the key listeners and the gestures exist only while the scene is active: `activate` attaches
+  // them, `dispose` detaches them.
+  /** Detaches the bus bindings (reset, labels, pause). */
+  let detach: () => void = () => undefined;
+  /** Stops following the viewport. */
+  let stopResize: () => void = () => undefined;
+  /** Removes the key and pointer listeners. */
+  let detachControls: () => void = () => undefined;
+  /** Stops routing the chat's gesture commands. */
+  let detachGestures: () => void = () => undefined;
 
   /** The opponent is reachable: start the rollback session as the client the two transport ids decide. */
   const joined = ({
@@ -2645,7 +2643,7 @@ export const createMatchEngine = async ({
   if (room.kind !== 'local' && transportPlan !== undefined) {
     if (room.kind === 'host') {
       // The credentials go in the address bar's fragment, which the browser never sends anywhere (INV-NET-003).
-      history.replaceState(null, '', shareUrl(href, room));
+      page.shareRoom(room);
     }
 
     netLink = createNetLink({
@@ -2662,6 +2660,7 @@ export const createMatchEngine = async ({
       onMessage: received,
       onReliable: hudFeeds.receive,
       transport: transportPlan.connect({
+        io: gateIoOf(page),
         roomId: room.roomId,
         secret: room.secret
       })
@@ -2670,17 +2669,15 @@ export const createMatchEngine = async ({
     publishNet();
   }
 
-  /** Releases the loop, the bus bindings, the key listeners, the match and the GPU device (idempotent). */
+  /** Releases the bus bindings, the key listeners and everything the match created; the renderer is the engine's. */
   const dispose = () => {
     clearInterval(pumpTimer);
     hudFeeds.dispose();
     void netLink?.dispose();
     netSession?.free();
     netSession = undefined;
-    void renderer.setAnimationLoop(null);
     detachControls();
     detachGestures();
-    window.removeEventListener('pagehide', dispose);
     stopResize();
     detach();
     stopMatch();
@@ -2725,8 +2722,8 @@ export const createMatchEngine = async ({
 
     projectileGeometry.dispose();
     projectileMaterial.dispose();
-    ktx.dispose();
-    void renderer.dispose();
+    // The renderer is the engine's and outlives this match: its `info` gets its own methods back.
+    uniformTracker?.dispose();
   };
 
   inspector?.populate({
@@ -2758,12 +2755,6 @@ export const createMatchEngine = async ({
     /** The viewport the tracker measured. */
     viewport: () => viewport
   });
-  const detachControls = controls.attach(window, canvas);
-  // `/1`..`/10` in the chat plays gesture N through the sim's `playGr` command (T-181).
-  const detachGestures = chat.onGesture(controls.gesture);
-  // A page that is closed or navigated away drops its GPU device now, instead of letting the browser destroy it
-  // under a running loop (which logs "Device Lost").
-  window.addEventListener('pagehide', dispose);
   applyViewport();
   // Warm-up before the loop and the ready signal (T-138): the first draws create every pipeline the match uses (scene
   // pass target, materials, output stage) and the awaited queue drain keeps their GPU work from landing in the first
@@ -2846,12 +2837,56 @@ export const createMatchEngine = async ({
     await gpuIdle(renderer);
   }
 
-  void renderer.setAnimationLoop(frame);
-  bus.dispatch({
-    backend: 'webgpu',
-    sceneTerrain: true,
-    type: 'renderer/ready'
-  });
+  /**
+   * The scene becomes the one the loop draws: attach the bus bindings, the viewport subscription, the key listeners and
+   * the gestures, then publish the first UI state. Nothing of the match listens or draws before this.
+   */
+  // spec: docs/specs/game/engine/scene-management.md#the-scene-lifecycle
+  const activate = () => {
+    detach = bindRenderer(bus, {
+      /** Restarts the match from tick 0. */
+      reset: () => {
+        // A match over the network has no restart: the other peer would not follow.
+        if (room.kind !== 'local') {
+          return;
+        }
+
+        stopMatch();
+        planted?.(scene);
+
+        const restarted = startMatch();
+
+        if (restarted !== undefined) {
+          failure = restarted;
+        }
+      },
+      /** Shows or hides the debug labels and the nameplates together (the HUD's label toggle). */
+      setLabelsVisible: (visible) => {
+        labels.setVisible(visible);
+        plates.setVisible(visible);
+      },
+      /** Freezes or resumes the simulation clock. */
+      setPaused: (next) => {
+        paused = next;
+      }
+    });
+    stopResize = bus.subscribe(() => {
+      if (bus.getState().viewport !== viewport) {
+        applyViewport();
+      }
+    });
+    detachControls = controls.attach(window, canvas);
+    // `/1`..`/10` in the chat plays gesture N through the sim's `playGr` command (T-181).
+    detachGestures = chat.onGesture(controls.gesture);
+    // The viewport may have changed between the warm-up and now.
+    applyViewport();
+    bus.dispatch({
+      backend: 'webgpu',
+      sceneTerrain: true,
+      type: 'renderer/ready'
+    });
+  };
+
   log.debug('match ready', {
     hasIdle: botModel.hasIdle,
     meshes: botModel.meshCount(),
@@ -2958,7 +2993,6 @@ export const createMatchEngine = async ({
 
   return {
     backend: 'webgpu',
-    dispose,
     /** Test seam behind `?debug`: drive and inspect the match. */
     match: {
       ...(DEBUG_BUILD
@@ -3552,7 +3586,9 @@ export const createMatchEngine = async ({
       uniformGroups: uniformTracker?.counts() ?? {},
       // The world's `ParticleEmitterNode`s (T-225): `null` on a map without any.
       worldEmitters: worldEmitters?.stats() ?? null
-    })
+    }),
+    /** What the scene manager drives: `frame` once per loop frame, after `activate`; `dispose` once. */
+    scene: { activate, dispose, frame }
   };
 };
 

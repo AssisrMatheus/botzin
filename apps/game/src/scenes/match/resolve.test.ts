@@ -11,7 +11,7 @@ import {
   VersionMismatchError,
   type Versions
 } from '../../engine/versions/versions.ts';
-import { configuredRelayUrl, joiningOf } from './net/select-transport.ts';
+import { configuredRelayUrl } from './net/select-transport.ts';
 import {
   type MatchCapabilities,
   type MatchData,
@@ -29,11 +29,22 @@ const VERSIONS: Versions = { assets: 'dev', client: 'dev', sim: 'dev' };
 const PARAMS: MatchParams = {
   debug: {
     aim: false,
+    camera: null,
     clock: 'real',
+    fogStart: null,
+    fullTerrain: false,
     idle: 0,
+    inspector: false,
+    interiorHazeOnly: false,
+    labels: false,
     lagMs: 0,
+    leak: null,
+    performance: false,
+    pose: null,
+    preset: null,
     script: false,
-    shots: 1
+    shots: 1,
+    skyCloudPreview: 0
   },
   map: 'world_1',
   room: null,
@@ -155,30 +166,60 @@ describe('resolveMatch: valid input', () => {
     ]);
   });
 
-  test('the URL form is read, then checked like any other input', async () => {
-    const data = await resolved({
-      url: {
-        hash: '',
-        search: '?match&map=iceland&bots=2&difficulty=advanced&seed=5&shots=2'
-      },
-      versions: VERSIONS
+  test('params the page read from a URL are checked like any other input', async () => {
+    const data = await resolved(
+      withPart({
+        debug: {
+          ...PARAMS.debug,
+          camera: '0,0,100,0,0',
+          fogStart: 500,
+          fullTerrain: true,
+          inspector: true,
+          interiorHazeOnly: true,
+          labels: true,
+          leak: 'alloc',
+          performance: true,
+          pose: 'run:0.5',
+          preset: 'modern',
+          shots: 2,
+          skyCloudPreview: 3
+        }
+      })
+    );
+
+    expect(data.params.debug).toEqual({
+      ...PARAMS.debug,
+      camera: '0,0,100,0,0',
+      fogStart: 500,
+      fullTerrain: true,
+      inspector: true,
+      interiorHazeOnly: true,
+      labels: true,
+      leak: 'alloc',
+      performance: true,
+      pose: 'run:0.5',
+      preset: 'modern',
+      shots: 2,
+      skyCloudPreview: 3
     });
 
-    expect(data.params.map).toBe('iceland');
-    expect(data.params.debug.shots).toBe(2);
-    expect(data.setup.seed).toEqual([5, 3]);
-    expect(data.setup.settings).toMatchObject({
-      missionType: 2,
-      playersPerClient: 2
-    });
+    // A number the URL did not hold as a number reaches `resolve` as NaN and is refused by its field.
+    const refused = await resolveMatch(
+      contextOf(),
+      withPart({ setup: { ...PARAMS.setup, seed: [Number.NaN, 3] } })
+    );
 
+    expect(refused).toBeInstanceOf(MatchInputError);
+    expect((refused as Error).message).toContain('setup.seed');
+  });
+
+  test('input in the URL form is not params: resolve reads no URL', async () => {
     const refused = await resolveMatch(contextOf(), {
-      url: { hash: '', search: '?match&seed=x' },
+      url: { hash: '', search: '?match' },
       versions: VERSIONS
     });
 
     expect(refused).toBeInstanceOf(MatchInputError);
-    expect((refused as Error).message).toContain('setup.seed');
   });
 
   test('a named scenario is fetched under the transition signal and put in the setup', async () => {
@@ -301,18 +342,7 @@ describe('resolveMatch: the room and the transport', () => {
 });
 
 // spec: docs/specs/game/scenes/match.md#resolve
-describe('the transport plan reads the two values in place of a page URL', () => {
-  test('joining is taken as given, and from a URL it is the fragment that says so', () => {
-    expect(joiningOf({ joining: true, relay: null })).toBe(true);
-    expect(joiningOf({ joining: false, relay: null })).toBe(false);
-    expect(
-      joiningOf(
-        `https://game.example/?match${formatRoomFragment(createRoomCredentials())}`
-      )
-    ).toBe(true);
-    expect(joiningOf('https://game.example/?match&host')).toBe(false);
-  });
-
+describe('the transport plan takes the relay the page named; it reads no URL', () => {
   test('the relay is taken as given: null and empty leave the build value', () => {
     expect(configuredRelayUrl({ joining: false, relay: null }, 'wss://b')).toBe(
       'wss://b'
@@ -537,14 +567,56 @@ describe('resolveMatch: malformed input', () => {
     ],
     ['a seed as text', withPart({ setup: { ...setup, seed: '2,3' } }), 'seed'],
     [
-      'a url whose search is not text',
-      { url: { hash: '', search: 1 }, versions: VERSIONS },
-      'map'
+      'a camera that is not text',
+      withPart({ debug: { ...debug, camera: 1 } }),
+      'debug.camera'
+    ],
+    ['a leak flag', withPart({ debug: { ...debug, leak: true } }), 'leak'],
+    ['a numeric pose', withPart({ debug: { ...debug, pose: 1 } }), 'pose'],
+    [
+      'a numeric preset',
+      withPart({ debug: { ...debug, preset: 1 } }),
+      'preset'
     ],
     [
-      'a url whose hash is not text',
-      { url: { hash: 1, search: '?match' }, versions: VERSIONS },
-      'map'
+      'a fog start that is not a number',
+      withPart({ debug: { ...debug, fogStart: 'far' } }),
+      'fogStart'
+    ],
+    [
+      'an infinite fog start',
+      withPart({ debug: { ...debug, fogStart: Number.POSITIVE_INFINITY } }),
+      'fogStart'
+    ],
+    [
+      'labels as text',
+      withPart({ debug: { ...debug, labels: 'yes' } }),
+      'debug switches'
+    ],
+    [
+      'no performance switch',
+      withPart({ debug: { ...debug, performance: undefined } }),
+      'debug switches'
+    ],
+    [
+      'inspector as a number',
+      withPart({ debug: { ...debug, inspector: 1 } }),
+      'debug switches'
+    ],
+    [
+      'the terrain switch as text',
+      withPart({ debug: { ...debug, fullTerrain: 'off' } }),
+      'debug switches'
+    ],
+    [
+      'the haze switch as text',
+      withPart({ debug: { ...debug, interiorHazeOnly: 'on' } }),
+      'debug switches'
+    ],
+    [
+      'a negative cloud preview',
+      withPart({ debug: { ...debug, skyCloudPreview: -1 } }),
+      'skyCloudPreview'
     ]
   ];
 

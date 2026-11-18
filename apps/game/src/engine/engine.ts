@@ -1,10 +1,28 @@
-// The engine's entry point (engine-and-scene.md). For now it holds the versions boot check alone (T-366); the engine
-// facade grows around it when the match becomes a scene (T-370). The shell reaches it by dynamic import only
-// (file-layout.md, "Import zones").
+// The engine's entry point (engine-and-scene.md): `createEngine`, the facade over what exists once per page (the one
+// WebGPU renderer, the KTX2 loader, the frame loop, the scene manager and the binding to the shell bus), and the
+// versions boot check that runs before the first scene. The shell reaches it by dynamic import only (file-layout.md,
+// "Import zones"), so three.js stays out of the first chunk.
 
+import type { WebGPURenderer } from 'three/webgpu';
+
+import { createLogger } from '@botzin/log/logger';
+
+import type { GameBus } from '../shell/game-bus.ts';
+import type {
+  AnySceneDefinition,
+  HistoryMode
+} from './scenes/scene-definition.ts';
+import type { ManagerEffect } from './scenes/state.ts';
 import type { PageDecision } from './versions/boot.ts';
+import type { VersionMismatchError, Versions } from './versions/versions.ts';
 
-import { bootVersions } from './versions/boot.ts';
+import { createKtxLoader } from './ktx-textures.ts';
+import { createLoop, type Loop } from './loop.ts';
+import {
+  createSceneManager,
+  type TransitionOutcome
+} from './scenes/scene-manager.ts';
+import { bootVersions, clientUrl } from './versions/boot.ts';
 import {
   ASSETS_BASE,
   BUILD_RELEASE,
@@ -12,6 +30,8 @@ import {
 } from './versions/build-versions.ts';
 import { fetchJson } from './versions/fetch-json.ts';
 import { type BootCheckError, checkRelease } from './versions/release-check.ts';
+import { WebGpuUnavailableError } from './webgpu-error.ts';
+import { createWebGpuRenderer } from './webgpu.ts';
 
 // The shell reaches the boot check's notice through this module, its one dynamic import of the engine.
 export { bootNotice } from './versions/boot.ts';
@@ -26,12 +46,16 @@ const readJson = (url: string) => fetchJson(url, fetch);
  */
 // spec: docs/specs/release/versions.md#opening-the-game-during-a-match
 export const runBootCheck = async (page: {
+  /** The page's base URL (`document.baseURI`), where this build's `client.json` sits. */
+  readonly baseUri: string;
   readonly hash: string;
+  /** Replaces the page with the required client. */
+  readonly replace: (url: string) => void;
   readonly search: string;
 }): Promise<BootCheckError | PageDecision> => {
   const release = await checkRelease(BUILD_RELEASE, {
     assetsBase: ASSETS_BASE,
-    clientJsonUrl: new URL('client.json', document.baseURI).href,
+    clientJsonUrl: new URL('client.json', page.baseUri).href,
     fetchJson: readJson
   });
 
@@ -45,11 +69,266 @@ export const runBootCheck = async (page: {
     fetchReleases: () =>
       readJson(`${CLIENT_BASE.replace(/\/+$/u, '')}/releases.json`),
     hash: page.hash,
-    /** Replaces the page with the required client. */
-    reload: (url) => {
-      location.replace(url);
-    },
+    reload: page.replace,
     search: page.search,
     storage: localStorage
   });
+};
+
+const log = createLogger().scope('engine');
+
+/** The engine's handle: a facade. Everything else is reached through the bus or through a scene. */
+// spec: docs/specs/game/engine/engine-and-scene.md#the-engine
+export type Engine = {
+  /** The three.js backend's name, or null when the page has no WebGPU. */
+  readonly backend: null | string;
+  /** Disposes the active scene and any pending transition, then the loop, the KTX2 loader and the renderer. Idempotent. */
+  readonly dispose: () => void;
+  /** Loads a scene by name with untrusted input; never rejects. Without WebGPU it resolves and does nothing. */
+  readonly loadScene: (
+    name: string,
+    input: unknown,
+    history?: HistoryMode
+  ) => Promise<TransitionOutcome>;
+};
+
+/** What exists once per page, as every scene's `resolve` and `create` receive it. */
+// spec: docs/specs/game/engine/engine-and-scene.md#the-engine
+export type EngineContext = {
+  readonly bus: GameBus;
+  readonly canvas: HTMLCanvasElement;
+  /** The debug capability record, or undefined outside a debug session. */
+  readonly debug: EngineDebug | undefined;
+  /** Fetches a text file under a transition's signal; rejects on a failed response. */
+  readonly fetchText: (url: string, signal: AbortSignal) => Promise<string>;
+  readonly ktx: EngineKtx;
+  readonly loop: Loop;
+  /** What a scene may ask of the page: the page injects it, nothing below reads or writes the URL itself. */
+  readonly page: EnginePage;
+  readonly renderer: WebGPURenderer;
+  readonly versions: Pick<Versions, 'assets' | 'client'>;
+};
+
+/**
+ * The debug capability record: present only in debug builds behind `?debug` (the composition root decides). A scene
+ * hands its test seams to `expose`; nothing else reaches into a scene from outside.
+ */
+// spec: docs/specs/game/engine/engine-and-scene.md#the-engine
+export type EngineDebug = {
+  /** Publishes a scene's seam under `name` (for the match: `match`, `net`, `resources`). */
+  readonly expose: (name: string, seam: unknown) => void;
+  /** Whether the page asked for the three.js Inspector (`?inspector`). */
+  readonly inspector: boolean;
+};
+
+/** The KTX2 loader the engine owns: one per page, bound to the one device (ADR 0016). */
+export type EngineKtx = ReturnType<typeof createKtxLoader>;
+
+/** What the page gives the engine. Everything is injected, so a test builds an engine without a GPU or a page. */
+export type EngineOptions = {
+  readonly bus: GameBus;
+  /** The client base a version reload goes to (versions.md, "When versions do not fit"). */
+  readonly clientBase?: string;
+  /** Creates the KTX2 loader on the renderer; the real one by default. */
+  readonly createKtx?: (renderer: WebGPURenderer) => EngineKtx;
+  /** Creates the renderer, or returns the refusal; the real one by default. */
+  readonly createRenderer?: (
+    canvas: HTMLCanvasElement,
+    trackTimestamp: boolean
+  ) => Promise<Error | WebGPURenderer>;
+  /** The debug capability record (debug builds behind `?debug` only). */
+  readonly debug?: EngineDebug;
+  /** Loads a scene definition by name: `scenes/registry.ts` `loadSceneDefinition`. */
+  readonly loadDefinition: (
+    name: string
+  ) => Promise<AnySceneDefinition<EngineContext> | Error>;
+  /** The page's capabilities (`pages/_page.ts` `createPage` on a real page, a fake in a test). */
+  readonly page: EnginePage;
+  /** Whether the renderer tracks GPU timestamps (the debug performance panel). */
+  readonly trackTimestamp?: boolean;
+  /** This build's client and assets versions. */
+  readonly versions?: Pick<Versions, 'assets' | 'client'>;
+};
+
+/**
+ * The page's capabilities, injected by the page (owner rule, 2026-11-18): the engine, the scenes and the net code
+ * never read `location` or call `history`. The query and the fragment are the strings the page read once; the
+ * functions are the only ways anything below changes the address bar or leaves the page.
+ */
+// spec: docs/specs/game/engine/engine-and-scene.md#the-page
+export type EnginePage = {
+  /** The page's fragment as the page read it: the room's secret, which only ever goes back into a URL fragment. */
+  readonly hash: string;
+  /** Calls `listener` when the page is closed or navigated away; returns the unsubscribe. */
+  readonly onHide: (listener: () => void) => () => void;
+  /** Replaces the page with another URL (a version reload). */
+  readonly replace: (url: string) => void;
+  /** The page's query as the page read it. */
+  readonly search: string;
+  /** A host puts its fresh room into the address bar's fragment, for the player to share (INV-NET-003). */
+  readonly shareRoom: (credentials: {
+    readonly roomId: string;
+    readonly secret: string;
+  }) => void;
+  /** Writes the active scene and its URL-safe params into the address bar, keeping the fragment byte for byte. */
+  readonly writeScene: (
+    name: string,
+    query: Readonly<Record<string, string>>,
+    history: HistoryMode
+  ) => void;
+};
+
+/** Fetches text under a signal; a failed response rejects with its status. */
+const fetchText = async (url: string, signal: AbortSignal) => {
+  const response = await fetch(url, { signal });
+
+  if (!response.ok) {
+    throw new Error(`HTTP ${String(response.status)}`);
+  }
+
+  return response.text();
+};
+
+/** The handle of a page without WebGPU: the same shape, and `loadScene` resolves without doing anything. */
+const INERT_ENGINE: Engine = {
+  backend: null,
+  /** Nothing to release. */
+  dispose: () => undefined,
+  /** No renderer: no scene loads, and no call site has to branch on availability. */
+  loadScene: () => Promise.resolve({ kind: 'aborted' })
+};
+
+/**
+ * Creates the page's engine on `canvas`: the one renderer (so one GPU device), the KTX2 loader, the frame loop on the
+ * renderer's animation loop and the scene manager. Without WebGPU it sets the bus status to `unsupported` and returns a
+ * handle of the same shape that loads nothing (INV-PLATFORM-001, ADR 0002).
+ */
+// spec: docs/specs/game/engine/engine-and-scene.md#the-engine
+export const createEngine = async (
+  canvas: HTMLCanvasElement,
+  options: EngineOptions
+): Promise<Engine> => {
+  const { bus, debug } = options;
+  const { page } = options;
+  const versions = options.versions ?? BUILD_RELEASE;
+  const renderer = await (options.createRenderer ?? createWebGpuRenderer)(
+    canvas,
+    options.trackTimestamp === true
+  );
+
+  if (renderer instanceof Error) {
+    bus.dispatch({
+      message: renderer.message,
+      status:
+        renderer instanceof WebGpuUnavailableError ? 'unsupported' : 'error',
+      type: 'renderer/failed'
+    });
+
+    return INERT_ENGINE;
+  }
+
+  const ktx = (options.createKtx ?? createKtxLoader)(renderer);
+  const loop = createLoop({
+    /** The renderer's animation loop drives the page's one frame loop. */
+    schedule: (callback) => {
+      void renderer.setAnimationLoop(callback);
+    }
+  });
+  const context: EngineContext = {
+    bus,
+    canvas,
+    debug,
+    fetchText,
+    ktx,
+    loop,
+    page,
+    renderer,
+    versions
+  };
+  // The first scene of a page load is the one its URL names, so the URL is already right and is left byte for byte;
+  // later navigations write theirs.
+  let urlIsCurrent = true;
+  const manager = createSceneManager<EngineContext>({
+    /**
+     * No bundle exists to lease while scenes read the dev routes (asset-bundles.md): a scope that holds nothing, until
+     * the asset runtime is wired with the dev assets index (T-392).
+     */
+    createAssets: () => ({
+      /** Nothing leased. */
+      dispose: () => undefined,
+      /** Nothing to wait for. */
+      load: () => Promise.resolve(undefined)
+    }),
+    engine: context,
+    loadDefinition: options.loadDefinition,
+    /** The shell shows loading and failures; a scene publishes its own ready state when it activates. */
+    publishStatus: (effect: ManagerEffect) => {
+      if (effect.status === 'loading') {
+        bus.dispatch({ status: 'loading', type: 'renderer/loading' });
+      } else if (effect.status === 'error') {
+        bus.dispatch({
+          message: effect.message ?? `scene ${effect.name} failed`,
+          status: 'error',
+          type: 'renderer/failed'
+        });
+      }
+    },
+    /** An error after a scene activated never stops that scene: it is logged. */
+    reportError: (error) => {
+      log.error('scene transition', { message: error.message });
+    },
+    /** Reloads into the client the input requires, keeping the query and the fragment (the room secret). */
+    requestReload: (error: VersionMismatchError) => {
+      page.replace(
+        clientUrl(
+          options.clientBase ?? CLIENT_BASE,
+          error.required.client,
+          page.search,
+          page.hash
+        )
+      );
+    },
+    setFrame: loop.setActive,
+    versions,
+    /** The page writes the active scene into its URL; the first scene of a page load came from that URL already. */
+    writeUrl: (name, query, history) => {
+      if (urlIsCurrent) {
+        urlIsCurrent = false;
+
+        return;
+      }
+
+      page.writeScene(name, query, history);
+    }
+  });
+  let disposed = false;
+
+  /** Releases the scene, the manager, the loop, the KTX2 loader and the GPU device, in that order. */
+  const dispose = () => {
+    if (disposed) {
+      return;
+    }
+
+    disposed = true;
+    stopHide();
+    manager.dispose();
+    loop.dispose();
+    ktx.dispose();
+    void renderer.dispose();
+  };
+
+  // A page that is closed or navigated away drops its GPU device now, instead of letting the browser destroy it under
+  // a running loop (which logs "Device Lost").
+  const stopHide = page.onHide(dispose);
+  loop.start();
+
+  return {
+    backend: 'webgpu',
+    dispose,
+    /** Loads a scene through the manager; nothing after `dispose`. */
+    loadScene: (name, input, history) =>
+      disposed
+        ? Promise.resolve({ kind: 'aborted' })
+        : manager.loadScene(name, input, history)
+  };
 };

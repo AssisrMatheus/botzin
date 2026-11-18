@@ -17,7 +17,6 @@ import {
 } from '../../../engine/versions/build-versions.ts';
 import { DEV } from '../../../engine/versions/compatibility.ts';
 import { fetchJson } from '../../../engine/versions/fetch-json.ts';
-import { chooseRoom } from './room.ts';
 import { type GateIo, gateVersions } from './version-gate.ts';
 
 /** What `net.info()` reports about the choice, so a test can see which transport ran. */
@@ -30,8 +29,8 @@ export type TransportInfo = {
 
 /** The room a transport joins; both fields come from the URL fragment (`chooseRoom`). */
 export type TransportRoom = {
-  /** The page's I/O for a reload into the match's client; defaults to the page's (a test seam). */
-  readonly io?: GateIo;
+  /** The page's I/O for a reload into the match's client: `gateIoOf` of the page's capabilities, or a fake in a test. */
+  readonly io: GateIo;
   readonly roomId: string;
   readonly secret: string;
   /** The versions this page declares; defaults to this build's (a test seam). */
@@ -50,57 +49,48 @@ export const localVersions = (): Versions => ({
   sim: DEV
 });
 
-/** The page's own I/O for a reload: `location`, `fetch` and the client base the build configures. */
-const pageIo = (): GateIo => ({
+/** The part of the page a reload into the match's client needs: what the page read from its URL, and its `replace`. */
+export type GatePage = {
+  /** The page's fragment as the page read it (the room's secret: it only ever goes back into a URL fragment). */
+  readonly hash: string;
+  /** Replaces the page with another URL. */
+  readonly replace: (url: string) => void;
+  /** The page's query as the page read it. */
+  readonly search: string;
+};
+
+/**
+ * The gate's I/O over the page's capabilities: the client base the build configures, the published-client list, and
+ * the page's query, fragment and `replace`. Nothing here reads `location`: the page hands these in.
+ */
+// spec: docs/specs/release/versions.md#when-versions-do-not-fit
+export const gateIoOf = (page: GatePage): GateIo => ({
   clientBase: CLIENT_BASE,
   /** Reads the published-client list (no HTTP cache). */
   fetchReleases: () =>
     fetchJson(`${CLIENT_BASE.replace(/\/+$/u, '')}/releases.json`, fetch),
-  hash: location.hash,
-  /** Replaces the page with the match's client. */
-  reload: (url) => {
-    location.replace(url);
-  },
-  search: location.search
+  hash: page.hash,
+  reload: page.replace,
+  search: page.search
 });
 
-/** Whether the page URL joins an existing room (a fragment names it) rather than creating one, as `chooseRoom` decides. */
-const isJoining = (href: string) => {
-  const url = new URL(href);
-  const choice = chooseRoom({
-    hash: url.hash,
-    host: url.searchParams.has('host')
-  });
-
-  return 'kind' in choice && choice.kind === 'join';
+/**
+ * What the plan takes from the page, already read from its URL by the page (the match's params carry both): the relay
+ * it names and whether it joins a room.
+ */
+export type RelaySource = {
+  /** Whether the page joins an existing room rather than creating one. */
+  readonly joining: boolean;
+  /** The relay URL the page names, or null for the build's choice. */
+  readonly relay: null | string;
 };
 
-/**
- * What the plan reads of the page: its URL (`?relay=`, and whether it joins a room), or those two values already read
- * from it (the match's params carry them, T-378).
- */
-export type RelaySource =
-  | string
-  | {
-      /** Whether the page joins an existing room rather than creating one. */
-      readonly joining: boolean;
-      /** The relay URL the page names, or null for the build's choice. */
-      readonly relay: null | string;
-    };
-
-/** Whether the page joins an existing room: read from its URL, or the value already read from it. */
-export const joiningOf = (href: RelaySource): boolean =>
-  typeof href === 'string' ? isJoining(href) : href.joining;
-
-/** The relay URL named by the page URL or the build, or undefined for peer-to-peer. The query parameter wins. */
+/** The relay URL the page names, else the build's, or undefined for peer-to-peer. The page's choice wins. */
 export const configuredRelayUrl = (
-  href: RelaySource,
+  source: RelaySource,
   buildValue: unknown = import.meta.env.PUBLIC_BOTZIN_RELAY_URL
 ) => {
-  const fromQuery =
-    typeof href === 'string'
-      ? new URL(href).searchParams.get('relay')
-      : href.relay;
+  const fromQuery = source.relay;
 
   if (fromQuery !== null && fromQuery !== '') {
     return fromQuery;
@@ -133,7 +123,7 @@ const DEFAULT_FACTORIES: TransportFactories = {
  * joining so a bad configuration fails before the match allocates anything.
  */
 export const planTransport = (
-  href: RelaySource,
+  source: RelaySource,
   buildValue: unknown = import.meta.env.PUBLIC_BOTZIN_RELAY_URL,
   allowlistValue: unknown = import.meta.env.PUBLIC_BOTZIN_RELAY_ALLOWLIST,
   signalingValue: unknown = import.meta.env.PUBLIC_BOTZIN_SIGNALING_URLS,
@@ -142,10 +132,10 @@ export const planTransport = (
   iceModeValue: unknown = import.meta.env.PUBLIC_BOTZIN_ICE_MODE,
   factories: TransportFactories = DEFAULT_FACTORIES
 ) => {
-  const relayUrl = configuredRelayUrl(href, buildValue);
+  const relayUrl = configuredRelayUrl(source, buildValue);
   // Decided now, while the URL still says whether this page created the room: `?host` is replaced by the fragment
   // once the match starts. Only the joiner may reload into the host's client (the room's settings are the host's).
-  const joining = joiningOf(href);
+  const { joining } = source;
 
   /** Declares our versions and holds back any peer whose versions differ (versions.md, "When versions do not fit"). */
   const withVersions = (
@@ -155,7 +145,7 @@ export const planTransport = (
     const versions = room.versions ?? localVersions();
 
     return gateVersions(make(versions), {
-      io: room.io ?? pageIo(),
+      io: room.io,
       joining,
       local: versions,
       room: room.roomId

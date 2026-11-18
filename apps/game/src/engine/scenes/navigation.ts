@@ -36,29 +36,3 @@ export const runNavigateCommand = async (
     });
   }
 };
-
-/** The query parameter that names the active scene. */
-export const SCENE_QUERY_KEY = 'scene';
-
-/**
- * The page URL for the active scene: `href` with `scene=<name>` and the scene's URL-safe params set, every other
- * query parameter (debug flags) kept, and the `#` fragment kept byte for byte.
- */
-// spec: docs/specs/game/engine/scene-management.md#navigation
-export const sceneUrl = (
-  href: string,
-  name: string,
-  query: Readonly<Record<string, string>>
-): string => {
-  const hashAt = href.indexOf('#');
-  const fragment = hashAt === -1 ? '' : href.slice(hashAt);
-  const url = new URL(hashAt === -1 ? href : href.slice(0, hashAt));
-
-  url.searchParams.set(SCENE_QUERY_KEY, name);
-
-  for (const [key, value] of Object.entries(query)) {
-    url.searchParams.set(key, value);
-  }
-
-  return `${url.origin}${url.pathname}${url.search}${fragment}`;
-};

@@ -15,9 +15,11 @@ import type { MatchEngine } from '../renderer/match-engine.ts';
 
 import { DEBUG_BUILD } from '../debug/debug-build.ts';
 import { WebGpuUnavailableError } from '../engine/webgpu-error.ts';
+import { readPageParams } from '../pages/_page-params.ts';
+import { createPage } from '../pages/_page.ts';
+import { loadSceneDefinition } from '../scenes/registry.ts';
 import { createGameBus } from './game-bus.ts';
 import { Hud } from './Hud.tsx';
-import { matchInputOf } from './match-input.ts';
 import { trackViewport } from './viewport.ts';
 
 const log = createLogger().scope('game');
@@ -33,6 +35,8 @@ type DebugHandle = (
   levers?: LeverCommands;
   /** The live timer, frame and listener counts (T-220), read by the restart check. */
   live?: LiveRegistry;
+  /** On a match page: loads the match again through the engine's `loadScene` (T-379); resolves to how it ended. */
+  reloadScene?: () => Promise<string>;
   /** The scenario console command (T-164), on a match page. */
   scenario?: ScenarioCommands;
   /** The simulation debug commands (T-183): place a bot, spawn an item, kill or destroy a bot. */
@@ -60,7 +64,10 @@ export const Game = () => {
       return;
     }
 
-    const params = new URLSearchParams(location.search);
+    // spec: docs/specs/game/shell.md#the-page-url
+    // The page's URL is read once, here, into params; `page` is what anything below may ask of the address bar.
+    const url = readPageParams(location);
+    const page = createPage(window);
     const stopTracking = trackViewport(stageElement, bus);
     let disposed = false;
     let stopEngine: (() => void) | undefined;
@@ -68,6 +75,13 @@ export const Game = () => {
     let stopLive: (() => void) | undefined;
     /** Reads `disposed` afresh: after an await, TypeScript cannot see that cleanup ran meanwhile. */
     const unmounted = () => disposed;
+    // What a debug session puts on `window.botzin`: the match scene's seams as it exposes them, or the demo engine.
+    const matchSeams: Partial<
+      Pick<MatchEngine, 'match' | 'net' | 'resources'>
+    > = {};
+    let matchBackend: null | string = null;
+    let reloadMatch: (() => Promise<string>) | undefined;
+    let demoEngine: Engine | undefined;
 
     /** Boots the renderer; a failure becomes a status, never an exception into React. */
     const boot = async () => {
@@ -78,8 +92,10 @@ export const Game = () => {
         // with an error status; otherwise the page shows the check's notice, if any, and boots on.
         const engineModule = await import('../engine/engine.ts');
         const versions = await engineModule.runBootCheck({
-          hash: location.hash,
-          search: location.search
+          baseUri: document.baseURI,
+          hash: url.hash,
+          replace: page.replace,
+          search: url.search
         });
 
         if (versions instanceof Error) {
@@ -102,75 +118,125 @@ export const Game = () => {
           bus.dispatch({ message: notice, type: 'versions/notice' });
         }
 
-        const manualClock = params.get('clock') === 'manual';
-
         // The live timer and listener counts (T-220) wrap the page's registrations before the engine makes any, so they
         // count every one. Same literal gate as the lever registry below (T-137).
         const live =
-          (import.meta.env.DEV || import.meta.env.MODE === 'debug') &&
-          params.has('debug')
+          (import.meta.env.DEV || import.meta.env.MODE === 'debug') && url.debug
             ? (await import('../debug/live-registry.ts')).installLiveRegistry()
             : undefined;
 
         stopLive = live?.uninstall;
 
-        // The match loads the original terrain and the converted bot, so it exists only in dev (INV-ORIGINALS-002);
-        // the branch and its imports vanish from production builds.
-        const engine =
-          import.meta.env.DEV && params.has('match')
-            ? await (
-                await import('../renderer/match-engine.ts')
-              ).createMatchEngine({
-                bus,
-                canvas: canvasElement,
-                href: location.href,
-                // spec: docs/specs/game/scenes/match.md#params
-                // The match reads and checks its own params (the scene's `resolve`); a refusal, a scenario that
-                // cannot be read included, comes back as the failure shown below.
-                input: matchInputOf(location)
-              })
-            : await (
-                await import('../renderer/engine.ts')
-              ).createEngine({ bus, canvas: canvasElement, manualClock });
+        // The match loads the original terrain and the converted bot from the dev routes, so its page exists only in
+        // dev until a build has published assets to load (T-392); the branch vanishes from production builds.
+        if (import.meta.env.DEV && url.match !== null) {
+          const debugSession = DEBUG_BUILD && url.debug;
+          // spec: docs/specs/game/engine/engine-and-scene.md#the-engine
+          // One engine per page: it owns the renderer, the loop and the scene manager; the match is a scene it loads.
+          const engine = await engineModule.createEngine(canvasElement, {
+            bus,
+            ...(debugSession
+              ? {
+                  debug: {
+                    /** Keeps a scene's seam for `window.botzin` (the match exposes `match`, `net`, `resources`). */
+                    expose: (name: string, seam: unknown) => {
+                      Object.assign(matchSeams, { [name]: seam });
 
-        if (engine instanceof Error) {
-          bus.dispatch({
-            message: engine.message,
-            status:
-              engine instanceof WebGpuUnavailableError
-                ? 'unsupported'
-                : 'error',
-            type: 'renderer/failed'
+                      // A scene loaded again exposes its new seams: the handle follows.
+                      if (window.botzin !== undefined) {
+                        Object.assign(window.botzin, { [name]: seam });
+                      }
+                    },
+                    inspector: url.inspector
+                  }
+                }
+              : {}),
+            loadDefinition: loadSceneDefinition,
+            page,
+            trackTimestamp: url.debug
           });
 
-          return;
+          // Unmounted while booting: the engine would outlive its mount and keep the GPU device.
+          if (unmounted()) {
+            engine.dispose();
+
+            return;
+          }
+
+          stopEngine = engine.dispose;
+
+          // spec: docs/specs/game/scenes/match.md#params
+          // The match gets the params the page read from its URL and checks them itself (the scene's `resolve`). A
+          // refusal, a scenario that cannot be read included, and a page without WebGPU are already on the bus when
+          // this resolves.
+          const outcome = await engine.loadScene('match', url.match);
+
+          if (outcome.kind !== 'ready' || unmounted()) {
+            return;
+          }
+
+          matchBackend = engine.backend;
+          /** Debug only: loads the match again through the scene manager, with the params the page read. */
+          reloadMatch = async () =>
+            (await engine.loadScene('match', url.match)).kind;
+        } else {
+          const demo = await (
+            await import('../renderer/engine.ts')
+          ).createEngine({
+            bus,
+            canvas: canvasElement,
+            manualClock: url.manualClock
+          });
+
+          if (demo instanceof Error) {
+            bus.dispatch({
+              message: demo.message,
+              status:
+                demo instanceof WebGpuUnavailableError
+                  ? 'unsupported'
+                  : 'error',
+              type: 'renderer/failed'
+            });
+
+            return;
+          }
+
+          // Unmounted while booting: the engine would outlive its mount and keep the GPU device.
+          if (unmounted()) {
+            demo.dispose();
+
+            return;
+          }
+
+          stopEngine = demo.dispose;
+          demoEngine = demo;
         }
 
-        // Unmounted while booting: the engine would outlive its mount and keep the GPU device.
-        if (disposed) {
-          engine.dispose();
-
-          return;
-        }
-
-        stopEngine = engine.dispose;
-
-        if (DEBUG_BUILD && params.has('debug')) {
-          const handle: DebugHandle =
-            'match' in engine
-              ? {
-                  backend: engine.backend,
-                  match: engine.match,
-                  net: engine.net,
-                  resources: engine.resources
-                }
+        if (DEBUG_BUILD && url.debug) {
+          const { match, net, resources } = matchSeams;
+          const handle: DebugHandle | undefined =
+            demoEngine === undefined
+              ? match === undefined ||
+                net === undefined ||
+                resources === undefined ||
+                matchBackend === null
+                ? undefined
+                : { backend: matchBackend, match, net, resources }
               : {
-                  backend: engine.backend,
-                  probe: engine.probe,
-                  setTime: engine.setTime
+                  backend: demoEngine.backend,
+                  probe: demoEngine.probe,
+                  setTime: demoEngine.setTime
                 };
 
+          if (handle === undefined) {
+            return;
+          }
+
           window.botzin = handle;
+
+          if (reloadMatch !== undefined) {
+            handle.reloadScene = reloadMatch;
+          }
 
           if (live !== undefined) {
             handle.live = live;
@@ -178,17 +244,17 @@ export const Game = () => {
 
           if (
             (import.meta.env.DEV || import.meta.env.MODE === 'debug') &&
-            'match' in engine
+            match !== undefined
           ) {
             handle.scenario = (
               await import('../debug/scenario-command.ts')
             ).createScenarioCommands(location);
             handle.sim = (
               await import('../debug/sim-commands.ts')
-            ).createSimCommands(engine.match);
+            ).createSimCommands(match);
             handle.decals = (
               await import('../debug/decal-commands.ts')
-            ).createDecalCommands(engine.match);
+            ).createDecalCommands(match);
           }
 
           // The lever registry loads behind the same gate (ADR 0019 Decision 4.2) and joins the handle once ready. The
@@ -200,8 +266,8 @@ export const Game = () => {
               ? await (
                   await import('../debug/levers.ts')
                 ).installLevers({
-                  inspector: params.has('inspector'),
-                  search: location.search
+                  inspector: url.inspector,
+                  search: url.search
                 })
               : undefined;
 

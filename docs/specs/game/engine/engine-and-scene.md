@@ -1,6 +1,6 @@
 # Engine level and scene level
 
-> **Status:** Partly built (the disposer and the frame loop, T-361). Page 4 of the [engine series](index.md). Depends on [`state.md`](state.md) and
+> **Status:** Partly built (the disposer and the frame loop, T-361; the facade, the page capabilities and the first scene on it, T-379; the viewport, pointer, asset runtime and audio are not on the context yet). Page 4 of the [engine series](index.md). Depends on [`state.md`](state.md) and
 > [`../../release/versions.md`](../../release/versions.md). Decision: [ADR 0031](../../../adr/0031-engine-and-scene-architecture.md).
 
 What exists once per page (the **engine**) and what exists once per scene (the **scene**), the context each receives,
@@ -41,32 +41,44 @@ Scenes are separate scene graphs drawn by one renderer, not separate renderers.
 `createEngine(canvas, options)` is the only entry point. It is imported dynamically after the React island mounts, so
 three.js stays out of the first chunk (as `engine.ts` is today).
 
-- **Options are injected capabilities**: the shell bus, the three CDN bases (client, sim, assets), the build's
-  `Versions`, and in tests a manual clock. The engine performs no navigation of the page except the version reload
-  ([versions](../../release/versions.md#when-versions-do-not-fit)), and no backend I/O of its own.
+- **Options are injected capabilities**: the shell bus, the page's capabilities (below), the registry's
+  `loadDefinition`, the build's `Versions`, and in a debug session the debug capability record. In tests the renderer
+  and KTX2 loader factories are injected too, so an engine is built without a GPU or a page. The engine performs no
+  navigation of the page except the version reload
+  ([versions](../../release/versions.md#when-versions-do-not-fit)), which it asks of the page, and no backend I/O of
+  its own.
 - **WebGPU or an accessible refusal** (INV-PLATFORM-001, ADR 0002). When no adapter is found or the backend is not
   WebGPU, the engine sets the bus status to `unsupported` and returns a handle with the same shape whose `loadScene`
   resolves and does nothing. Call sites never branch on availability.
-- **Before the first scene**, the engine checks the device's active-match record and reloads into the match's client
-  when it differs from its own (INV-RELEASE-002, [versions](../../release/versions.md#opening-the-game-during-a-match)).
-- **The handle is a facade**: `loadScene(name, params)` and `dispose()`. Everything else is reached through the bus or
-  through a scene.
+- **Before the first scene**, the page runs the engine's boot check (`runBootCheck`): the device's active-match record
+  may reload into the match's client when it differs from the page's (INV-RELEASE-002,
+  [versions](../../release/versions.md#opening-the-game-during-a-match)).
+- **The handle is a facade**: `loadScene(name, params)`, `dispose()` and the backend's name. Everything else is
+  reached through the bus or through a scene.
+- **The manager is wired to the page and the bus.** Loading and failures go to the shell bus; a scene publishes its
+  own ready state when it activates. An error after a scene activated is logged and never stops that scene. The first
+  scene of a page load is the one the URL named, so the URL is left as it is; later navigations ask the page to write
+  theirs.
+- **Disposal order:** the active scene and any pending transition (the manager), the loop, the KTX2 loader, the
+  renderer. The page's `onHide` runs it, so a closed page drops its GPU device before the browser destroys it.
 
 ```ts
 type EngineContext = {
-  readonly canvas: HTMLCanvasElement;
-  readonly renderer: WebGPURenderer;
-  readonly loop: Loop;
-  readonly viewport: Viewport;
-  readonly pointer: PointerSource;
-  readonly assets: AssetRuntime;
-  readonly gpuCache: GpuContentCache;
-  readonly audio: EngineAudio;
   readonly bus: GameBus;
+  readonly canvas: HTMLCanvasElement;
+  readonly debug: EngineDebug | undefined;
+  readonly fetchText: (url: string, signal: AbortSignal) => Promise<string>;
+  readonly ktx: KTX2Loader;
+  readonly loop: Loop;
+  readonly page: EnginePage;
+  readonly renderer: WebGPURenderer;
   readonly versions: Pick<Versions, 'assets' | 'client'>;
-  readonly disposer: Disposer;
 };
 ```
+
+The viewport, the pointer source, the asset runtime and GPU cache, the audio context and the root disposer join the
+context as the match's parts are cut out (T-380 to T-393); until the dev assets index exists (T-392) a transition's
+asset scope holds nothing.
 
 A scene's context is the engine context plus its scope: `signal` (aborted when the transition is superseded or the
 scene is disposed), `disposer`, `assets` (its [asset scope](asset-loading.md#the-scene-asset-scope)), `events` (its
@@ -74,11 +86,35 @@ scene is disposed), `disposer`, `assets` (its [asset scope](asset-loading.md#the
 returned, the second argument of `create`, rather than as a context field: `resolve` may add what it fetched, and one
 value is simpler than two that could disagree (T-362, `engine/scenes/scene-definition.ts`).
 
+### The page
+
+**Nothing in the engine, a scene, the render kit or the net code reads the page URL** (owner rule, 2026-11-18;
+[the shell](../shell.md#the-page-url)). The page reads its URL once into params and passes them to `loadScene`; what
+anything below may ask of the address bar is `EnginePage`, injected by the page:
+
+| Capability                         | Is                                                                                 |
+| ---------------------------------- | ---------------------------------------------------------------------------------- |
+| `search`, `hash`                   | the query and the fragment as the page read them, for a reload that must keep them |
+| `replace(url)`                     | leaves the page for another URL: the version reload                                |
+| `shareRoom(credentials)`           | a host puts its room into the address bar's fragment (INV-NET-003)                 |
+| `writeScene(name, query, history)` | writes the active scene into the address bar, the fragment kept byte for byte      |
+| `onHide(listener)`                 | the page is closed or navigated away                                               |
+
+### The debug capability record
+
+In a debug session (`?debug` in a debug build; the page decides) the page passes `EngineDebug`: `expose(name, seam)`
+and the `inspector` switch. A scene hands its test seams to `expose` in `create` (the match: `match`, `net`,
+`resources`), and the page puts them on `window.botzin`. Outside a debug session the record is absent and a scene
+exposes nothing.
+
 ## The frame loop
 
 One loop per page, on the renderer's animation loop (`renderer.setAnimationLoop`).
 
-- Each frame builds one `FrameInfo` (`deltaS`, `elapsedS`, `frame`), reused, never allocated per frame.
+- Each frame builds one `FrameInfo` (`deltaS`, `elapsedS`, `frame`), reused, never allocated per frame: its numbers
+  live in typed-array cells, so writing them boxes no double, and the record carries the cells themselves
+  (`time[FRAME_DELTA_S]`, `time[FRAME_ELAPSED_S]`): a scene's frame path reads those, because a number read through
+  a property of the record can be boxed per read (T-379, measured at B2).
 - **The loop calls exactly one function per frame: the active scene's `frame(info)`.** The scene decides what runs
   inside it and in which order (sim step, drivers, animation, camera, effects, audio, render). There is no list of
   per-object update callbacks; a scene with fifty bots runs one loop over fifty bots.
@@ -157,5 +193,7 @@ teardown early. Every teardown runs even when one throws; `dispose` then rethrow
 
 - `apps/game/src/engine/disposer.ts` the disposer
 - `apps/game/src/engine/loop.ts` the frame loop and frame metrics
+- `apps/game/src/engine/engine.ts` `createEngine`: the facade, the page capabilities, the debug record, the boot check
+- `apps/game/src/engine/ktx-textures.ts` the one KTX2 loader and the pack's texture selections
 - `apps/game/src/engine/webgpu.ts` renderer creation and the WebGPU check; `apps/game/src/engine/webgpu-error.ts` the
   refusal the shell tests for without loading three.js

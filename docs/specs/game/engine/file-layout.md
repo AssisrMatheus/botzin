@@ -32,7 +32,8 @@ what the series needs.
 
 ```text
 apps/game/src/
-  pages/                  Astro routes (exists)
+  pages/                  Astro routes, and beside them the only code that reads or writes the page URL:
+                          _page-params.ts (the URL into params) and _page.ts (the page's capabilities)
   shell/                  React HUD, the shell bus, viewport tracking: the DOM side (exists)
   engine/                 one per page: no scene content, no game rules
     engine.ts             createEngine, the facade
@@ -42,6 +43,7 @@ apps/game/src/
     event-bus.ts          the typed per-scene bus
     webgpu.ts             renderer creation, the WebGPU check (moved from renderer/ by T-377)
     webgpu-error.ts       the refusal the shell tests for without loading three.js
+    ktx-textures.ts       the one KTX2 loader and the pack's texture selections (moved from render-kit/shapes/ by T-379)
     viewport.ts           applies the shell's measured size to the renderer
     pointer.ts            the coalesced pointer source
     audio-context.ts      the one AudioContext, created on the first gesture

@@ -369,7 +369,7 @@ describe('production exclusion (INV-ORIGINALS-002)', () => {
     ]);
     const game = readFileSync(join(root, 'shell/Game.tsx'), 'utf8');
 
-    expect(game).toContain("import.meta.env.DEV && params.has('match')");
+    expect(game).toContain('import.meta.env.DEV && url.match !== null');
     expect(game).not.toMatch(/^import (?!type).*match-engine/mu);
   });
 });

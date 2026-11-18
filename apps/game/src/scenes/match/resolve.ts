@@ -1,4 +1,4 @@
-// The match's `resolve`: untrusted input (a page URL, or params another scene passes) becomes the checked data the
+// The match's `resolve`: untrusted input (the params the page built from its URL, or another scene passes) becomes the checked data the
 // scene is created from. It narrows every field, compares the versions with this page's, chooses the room and the
 // transport, loads the dev scenario and builds the setup document, and returns an `Error` for anything it cannot
 // accept. Nothing here starts a connection, a simulation or a renderer.
@@ -23,7 +23,6 @@ import { planTransport } from './net/select-transport.ts';
 import { DIFFICULTIES, missionTypeOf } from './sim/difficulty.ts';
 import { hotSeatSetup } from './sim/match-setup.ts';
 import { loadScenario } from './sim/scenario-load.ts';
-import { matchParamsFromUrl } from './url-params.ts';
 
 /** What the match's `resolve` needs from the engine. */
 export type MatchCapabilities = {
@@ -104,18 +103,45 @@ const readVersions = (value: unknown): MatchInputError | Versions => {
   return { assets: value.assets, client: value.client, sim: value.sim };
 };
 
-/** Narrows the test knobs. */
+/** Whether `value` is text or null. */
+const isTextOrNull = (value: unknown): value is null | string =>
+  value === null || typeof value === 'string';
+
+/** Narrows the test knobs and debug switches. */
 const readDebug = (value: unknown): MatchDebugParams | MatchInputError => {
   if (!isRecord(value)) {
     return new MatchInputError('debug', 'must be an object');
   }
 
-  const { aim, clock, idle, lagMs, script, shots } = value;
+  const { aim, fullTerrain, inspector, interiorHazeOnly, labels, script } =
+    value;
+  const { camera, leak, pose, preset } = value;
+  const { clock, fogStart, idle, lagMs, shots, skyCloudPreview } = value;
 
-  if (typeof aim !== 'boolean' || typeof script !== 'boolean') {
+  if (
+    typeof aim !== 'boolean' ||
+    typeof script !== 'boolean' ||
+    typeof fullTerrain !== 'boolean' ||
+    typeof inspector !== 'boolean' ||
+    typeof interiorHazeOnly !== 'boolean' ||
+    typeof labels !== 'boolean' ||
+    typeof value.performance !== 'boolean'
+  ) {
     return new MatchInputError(
-      'debug.aim and debug.script',
+      'debug switches (aim, script, fullTerrain, inspector, interiorHazeOnly, labels, performance)',
       'must be booleans'
+    );
+  }
+
+  if (
+    !isTextOrNull(camera) ||
+    !isTextOrNull(leak) ||
+    !isTextOrNull(pose) ||
+    !isTextOrNull(preset)
+  ) {
+    return new MatchInputError(
+      'debug.camera, debug.leak, debug.pose and debug.preset',
+      'must be text or null'
     );
   }
 
@@ -123,9 +149,20 @@ const readDebug = (value: unknown): MatchDebugParams | MatchInputError => {
     return new MatchInputError('debug.clock', 'must be "manual" or "real"');
   }
 
-  if (!isIntegerIn(idle, 0, U32_MAX) || !isIntegerIn(shots, 0, U32_MAX)) {
+  if (
+    fogStart !== null &&
+    (typeof fogStart !== 'number' || !Number.isFinite(fogStart))
+  ) {
+    return new MatchInputError('debug.fogStart', 'must be a distance or null');
+  }
+
+  if (
+    !isIntegerIn(idle, 0, U32_MAX) ||
+    !isIntegerIn(shots, 0, U32_MAX) ||
+    !isIntegerIn(skyCloudPreview, 0, U32_MAX)
+  ) {
     return new MatchInputError(
-      'debug.idle and debug.shots',
+      'debug.idle, debug.shots and debug.skyCloudPreview',
       'must be whole numbers, 0 or more'
     );
   }
@@ -134,7 +171,25 @@ const readDebug = (value: unknown): MatchDebugParams | MatchInputError => {
     return new MatchInputError('debug.lagMs', 'must be 0 or more milliseconds');
   }
 
-  return { aim, clock, idle, lagMs, script, shots };
+  return {
+    aim,
+    camera,
+    clock,
+    fogStart,
+    fullTerrain,
+    idle,
+    inspector,
+    interiorHazeOnly,
+    labels,
+    lagMs,
+    leak,
+    performance: value.performance,
+    pose,
+    preset,
+    script,
+    shots,
+    skyCloudPreview
+  };
 };
 
 /** Narrows the room request; null is the local match. */
@@ -220,8 +275,8 @@ const readSetup = (value: unknown): MatchInputError | MatchSetupParams => {
 };
 
 /**
- * Narrows untrusted input into the match's params. Input that carries a `url` (the page's `search` and `hash`) is read
- * as the URL form first; either way every field is then checked, so a URL value and a passed value meet one rule.
+ * Narrows untrusted input into the match's params: every field is checked, and a value that fails is an error naming
+ * it. The input is params, whoever built them (the page from its URL, or another scene); nothing here reads a URL.
  */
 // spec: docs/specs/game/scenes/match.md#resolve
 export const readMatchParams = (
@@ -237,45 +292,33 @@ export const readMatchParams = (
     return versions;
   }
 
-  const { url } = input;
-  const candidate: unknown =
-    isRecord(url) &&
-    typeof url.search === 'string' &&
-    typeof url.hash === 'string'
-      ? matchParamsFromUrl({ hash: url.hash, search: url.search }, versions)
-      : input;
-
-  if (!isRecord(candidate)) {
-    return new MatchInputError('input', 'must be an object');
-  }
-
   // A map is a plain mission stem; one the content does not describe is refused when the match loads its content.
-  if (typeof candidate.map !== 'string' || !/^\w+$/u.test(candidate.map)) {
+  if (typeof input.map !== 'string' || !/^\w+$/u.test(input.map)) {
     return new MatchInputError(
       'map',
       'must be a mission stem of letters, digits and _'
     );
   }
 
-  const debug = readDebug(candidate.debug);
+  const debug = readDebug(input.debug);
 
   if (debug instanceof Error) {
     return debug;
   }
 
-  const room = readRoom(candidate.room);
+  const room = readRoom(input.room);
 
   if (room instanceof Error) {
     return room;
   }
 
-  const setup = readSetup(candidate.setup);
+  const setup = readSetup(input.setup);
 
   if (setup instanceof Error) {
     return setup;
   }
 
-  return { debug, map: candidate.map, room, setup, versions };
+  return { debug, map: input.map, room, setup, versions };
 };
 
 /** The transport plan of this build for the relay the params name: the capability a page gives `resolve`. */

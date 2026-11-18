@@ -43,9 +43,7 @@ describe('the dev inspector reaches the page only through the dev-only match eng
     expect(engine).toMatch(
       /const debugPerformance =\s+import\.meta\.env\.DEV &&/u
     );
-    expect(engine).toMatch(
-      /debugPerformance &&\s+new URL\(href\)\.searchParams\.has\('inspector'\)/u
-    );
+    expect(engine).toMatch(/debugPerformance && debugParams\.inspector/u);
   });
 
   test('no other file imports the three.js Inspector add-on', () => {
