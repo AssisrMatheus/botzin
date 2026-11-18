@@ -88,7 +88,7 @@ const COVERAGE = {
   },
   AudioEmitter: {
     evidence:
-      'stock `AudioEmitter::prepRenderImage` draws only while editing (`vendor/tge14/$HWNDPARENT/engine/game/audioEmitter.cc:357 "gEditingMission"`); sound is `apps/game/src/audio`',
+      'stock `AudioEmitter::prepRenderImage` draws only while editing (`vendor/tge14/$HWNDPARENT/engine/game/audioEmitter.cc:357 "gEditingMission"`); sound is `apps/game/src/scenes/match/audio.ts`',
     port: 'not drawn'
   },
   fxFoliageReplicator: {

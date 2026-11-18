@@ -1,6 +1,6 @@
 // A bot's footprints (T-185). Stock `Player::updateActionThread` (`vendor/tge14/$HWNDPARENT/engine/game/player.cc:2062-2142`,
 // read, nothing copied) runs on the client only. When the action thread passes a foot trigger (`getTriggerState(1)` the left
-// foot, else `(2)` the right; the bookkeeping is `audio/footsteps.ts`), the foot is at `offset = -decalOffset` (left) or
+// foot, else `(2)` the right; the bookkeeping is `scenes/match/audio/footsteps.ts`), the foot is at `offset = -decalOffset` (left) or
 // `+decalOffset` (right) along the bot's right axis (`mat.mulP(Point3F(offset, 0, 0))` of `getRenderTransform()`, `:2084-2086`);
 // a ray from 0.01 above it to 2 below it is cast against terrain, interiors and vehicles (`:2087-2089`); only a terrain hit leaves
 // a print (`:2092`, `:2138`): `addDecal(hit point, forward axis, hit normal, getScale(), decalData)`.

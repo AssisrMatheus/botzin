@@ -59,7 +59,7 @@ export const TICK_SECONDS = 0.032;
 /**
  * `updateSplash`'s test (`player.cc:4082`, `bin:0x4b0970`): whether a bot that moved from `last` to `current` at
  * `velocity` (length `speed`) splashes into the water, and where (the surface point, written into `crossing`). The
- * bot's water sounds (T-187, `audio/water-sounds.ts`) take `createSplash`'s sound from the same decision.
+ * bot's water sounds (T-187, `scenes/match/audio/water-sounds.ts`) take `createSplash`'s sound from the same decision.
  */
 export const splashesInto = (
   water: WaterVolume,

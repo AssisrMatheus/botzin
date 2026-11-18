@@ -61,6 +61,13 @@ makes no heap number); a slot whose generation reaches 1024 is retired (its obje
   fresh one has (shown, at the origin, unturned, wearing its ball, the ball's shadow flags cleared, an item holder
   empty). The sizes are `driver.pools()`.
 
+- **The audio voice pool** (T-387): `render-kit/audio/voice-pool.ts` is a `createPool` of `{ gain, panner }` nodes kept
+  wired to the destination, 16 built up front, cap 64 voices out at once (a start past it is logged and dropped), a
+  source node made per start and detached when it ends; disposing the sound player stops and disconnects every voice.
+  `createMatchAudio(...).voices()` gives `{ idle, size }` for the restart check: after disposal both are 0, and a second
+  match builds no more voices than the first.
+
 ## Covers
 
 - `apps/game/src/render-kit/pools/object-pool.ts` the object pool: handles with generations, `maxRetained`, growth log, disposer (T-384)
+- `apps/game/src/render-kit/audio/voice-pool.ts` the audio voice pool (T-387; also listed in audio.md)

@@ -262,7 +262,7 @@ The original has two separate sets of threads, and the port keeps them apart:
 
 ## Audio
 
-T-079. `src/audio/` (`audio-table.ts`, `listener.ts`, `match-audio.ts`), wired at one point: `match-engine.ts` `onTick` calls
+T-079; split by T-387 into the engine's context, the render kit's player and the match's module ([engine/audio.md](engine/audio.md#today)): `match-engine.ts` `onTick` calls
 `sound.handleTick(report)` with the same tick report the HUD gets (and `dispose` closes it). Dev only, like the match: the sounds come
 from `/__dev/sound/<dir>/<name>.ogg` (allow-listed in `astro.config.mjs`; the converted Ogg of `work/converted/data/sound`, else the
 original of `work/assets/data/sound`), so no sound file is in the build (INV-ORIGINALS-002). The player holds no rule
@@ -293,7 +293,7 @@ so there is no loop. Channel volume: `$SimAudioType` is channel 2, `$pref::Audio
   explosion is heard from where the shell was.
 - Autoplay: a context created before a user gesture logs a console warning, so it is created on the first `keydown` or `pointerdown`
   (the match starts with the space bar) and the sounds are decoded then. Events before the gesture are not heard.
-- Mission audio (T-080): `src/scenes/match/data/ambient-table.ts` holds the cited data and `match-audio.ts` plays it on the same first gesture
+- Mission audio (T-080): `src/scenes/match/data/ambient-table.ts` holds the cited data and `scenes/match/audio.ts` plays it on the same first gesture
   (`createMatchAudio({ mission })`, default `'world_1'`, `null` for none). The emitters are the 8 `AudioEmitter` objects of
   `world_1.mis` (`:911-1128`): `SND_BG` (`SFX_WindLow`, `lowwind_loop.ogg`, volume 0.05, `is3D 0`, so a 2D loop and its position is unused),
   2 `SND_Wind` (`SFX_Wind`, `wind_loop.ogg`, 0.3, ref 3, max 100), 3 `SND_Water` (`SFX_River`, `river_loop.ogg`, 0.5, ref 3, max 50) and
@@ -314,7 +314,7 @@ so there is no loop. Channel volume: `$SimAudioType` is channel 2, `$pref::Audio
 - Not done: footfalls, weapon switch and pickups (they need movement and items); the clock
   warning is not stopped when the turn clock reaches 0 early (`client/game.cs:6-12`); `gr*` gesture sounds (`player.cs:1401-1412`,
   a player command, not a match event). `gui/timeout.ogg` is not in the T-060 asset pack (it is an original Ogg, served from `work/assets`).
-- Test: `src/audio/*.test.ts` (the table and a fake `AudioContext`: gating on a gesture, graph, distances, cull, delay, 2D) and
+- Test: `src/scenes/match/audio*.test.ts`, `src/scenes/match/audio/*.test.ts` and `src/render-kit/audio/*.test.ts` (the table and a fake `AudioContext`: gating on a gesture, graph, distances, cull, delay, 2D) and
   `e2e/audio.ts` in `test:e2e`: a Web Audio spy records every `AudioBufferSourceNode.start()` with its buffer and downstream graph;
   the test decodes the expected files itself and matches length, channels and a sample checksum. Run 2026-10-30: 1 `shotFired`,
   1 `explosion`, 1 `clockWarning`, 3 starts for 3 sounding events (and `turnStarted` and `damaged` started nothing), console empty.

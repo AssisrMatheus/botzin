@@ -86,6 +86,17 @@ const harness = () => {
       return Promise.resolve();
     }
   } as unknown as WebGPURenderer;
+  /** The fake audio: it logs its disposal and never closes anything real. */
+  const audio = {
+    /** No gesture in a test. */
+    context: () => undefined,
+    /** Records the context's release. */
+    dispose: () => {
+      log.push('audio dispose');
+    },
+    /** Nothing to wait for. */
+    onContext: () => () => undefined
+  };
   const ktx = {
     /** Records the loader's release. */
     dispose: () => {
@@ -121,6 +132,7 @@ const harness = () => {
 
       expect(context.renderer).toBe(renderer);
       expect(context.ktx).toBe(ktx);
+      expect(context.audio).toBe(audio);
       expect(context.page).toBe(page);
 
       return Promise.resolve(scene);
@@ -148,6 +160,8 @@ const harness = () => {
   const options: EngineOptions = {
     bus,
     clientBase: 'https://cdn.test/client/',
+    /** The fake audio. */
+    createAudio: () => audio,
     /** The fake loader. */
     createKtx: () => ktx,
     /** The fake renderer. */
@@ -399,7 +413,7 @@ describe('createEngine', () => {
     ]);
   });
 
-  test('dispose releases the scene, then the loop, the KTX2 loader and the renderer, once', async () => {
+  test('dispose releases the scene, then the audio context, the loop, the KTX2 loader and the renderer, once', async () => {
     const { busListeners, canvas, contexts, definition, log, options, scenes } =
       harness();
 
@@ -415,6 +429,7 @@ describe('createEngine', () => {
     expect(log).toEqual([
       'page hide unsubscribed',
       'match dispose',
+      'audio dispose',
       'loop unscheduled',
       'ktx dispose',
       'renderer dispose'
@@ -422,9 +437,9 @@ describe('createEngine', () => {
     // The engine's viewport follows the bus for the page's life and lets go with the engine.
     expect(busListeners.size).toBe(0);
     engine.dispose();
-    expect(log).toHaveLength(5);
+    expect(log).toHaveLength(6);
     expect(await engine.loadScene('match', {})).toEqual({ kind: 'aborted' });
-    expect(log).toHaveLength(5);
+    expect(log).toHaveLength(6);
   });
 
   test('a page that is hidden disposes the engine', async () => {

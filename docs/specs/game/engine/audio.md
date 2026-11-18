@@ -1,6 +1,8 @@
 # Audio
 
-> **Status:** Planned. Page 14 of the [engine series](index.md). Depends on [`engine-and-scene.md`](engine-and-scene.md),
+> **Status:** Partly built (T-387: the engine's context, the render kit's voice pool, listener binding and loops, and
+> the match's audio module; the sound trigger queue and the decoding before the gesture are not, T-394). Page 14 of the
+> [engine series](index.md). Depends on [`engine-and-scene.md`](engine-and-scene.md),
 > [`asset-loading.md`](asset-loading.md) and [`pools.md`](pools.md). What the original plays for each event, and the
 > distance model, as ported today: [`../shell.md`](../shell.md#audio).
 
@@ -40,11 +42,41 @@ blocking sounds be ready at `scene:ready`; whether that is warning-free in Chrom
 
 ## Today
 
-`apps/game/src/audio/` (`audio-table.ts`, `ambient-table.ts`, `listener.ts`, `match-audio.ts`) is the match's audio,
-wired at one point in `match-engine.ts`. The tables (what the original plays) stay as data; `match-audio.ts` splits
-into the engine's context and the match scene's listener, voices and loops.
+Built by T-387 from `apps/game/src/audio/`, which is gone:
+
+- `engine/audio-context.ts`: `createAudioContextSource`, the page's one context. `EngineContext.audio` offers
+  `context()`, `onContext(listener)` (now when the context exists, else on the first `keydown` or `pointerdown`; it
+  returns the unsubscribe) and `dispose()`, which only `createEngine`'s disposal calls, after the active scene and
+  before the loop. The master and channel volumes are not nodes of their own: each sound's one gain node carries
+  `volume * CHANNEL_VOLUME[channel] * MASTER_VOLUME` (`scenes/match/audio.ts` `soundOf`), as the match always played it,
+  so no gain node is shared between scenes and the product to the destination is unchanged. Moving to shared master
+  and channel nodes is a later change that must keep that product.
+- `render-kit/audio/`: `voice-pool.ts` (a gain and a panner kept wired `panner -> gain -> destination`, 16 built up
+  front, cap `VOICE_CAP` 64, a start past the cap is dropped with a log line; a source node is one-shot and made per
+  start), `listener.ts` (the movable listener, `isBeyondMaxAt`, the pose write that only writes changes) and
+  `sound-player.ts` (decode once per file, start through a voice, the fixed 3D loops silenced at their maximum distance,
+  the tracked loops, disposal that stops and disconnects every voice). It takes a `Sound` (final volume, looping,
+  distances) and positions in Torque coordinates, and imports nothing from `scenes/` or the snapshot.
+- `scenes/match/audio.ts` (`createMatchAudio`): the choice of cue for each event in `handleTick` from
+  `data/audio-table.ts`, the thunder (`playOneShot`), the blimp loop (the `blimp` option), the mission's emitters and music
+  (`audio/mission-audio.ts`, read from the content), and the bots' footsteps and water sounds (`audio/footsteps.ts`,
+  `audio/water-sounds.ts`, which read the snapshot). `audio/listener.ts` writes the followed entity's pose into the kit's
+  listener. A match started after the page's first gesture finds the context and starts everything at once.
+
+One change of behaviour that the shared context makes necessary: a listener binding writes all six pose params on its
+first pose (the context outlives a scene and keeps the previous scene's pose), where the match's own binding wrote
+only the non-zero ones; later writes are unchanged.
 
 ## Open
 
 1. Is decoding with an `OfflineAudioContext` before the first gesture warning-free in Chrome, and are its buffers
    playable in the later realtime context? To be measured before relying on it.
+
+## Covers
+
+- `apps/game/src/engine/audio-context.ts` the page's one `AudioContext`, created on the first gesture, closed by the engine's disposal (T-387)
+- `apps/game/src/render-kit/audio/voice-pool.ts` the voice pool: reused gain and panner nodes, the cap (T-387)
+- `apps/game/src/render-kit/audio/listener.ts` the listener binding and the maximum-distance test (T-387)
+- `apps/game/src/render-kit/audio/sound-player.ts` decoding, starts through voices, fixed and tracked loops, disposal (T-387)
+- `apps/game/src/scenes/match/audio.ts` the match's audio: cues from the tables per tick, thunder, blimp loop, mission sounds (T-387)
+- `apps/game/src/scenes/match/audio/` the part that reads the sim: footsteps, water sounds, mission audio, the listener's follow rule (T-387)

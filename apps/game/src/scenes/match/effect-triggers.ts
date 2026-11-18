@@ -33,7 +33,6 @@ import type { createExplosionDirector, Vector } from './explosion-director.ts';
 import type { TerrainCast } from './sim/sim-loop.ts';
 import type { SimSession } from './sim/sim-wasm.ts';
 
-import { createFootstepTracker } from '../../audio/footsteps.ts';
 import {
   type BlowUp,
   blowUpExplosion,
@@ -47,6 +46,7 @@ import {
   RECORDS_PER_STRIKE,
   STOCK_LIGHTNING
 } from '../../renderer/lightning.ts';
+import { createFootstepTracker } from './audio/footsteps.ts';
 import { PROJECTILES } from './data/datablocks.ts';
 import { effectsParams } from './data/effects-params.ts';
 
@@ -459,7 +459,7 @@ export const SHAPE_FOOTPRINTS: Readonly<Record<string, FootprintShape>> = {
  * The bots' footprint trigger (T-185, `player.cc:2062-2142`; the kit half is `render-kit/effects/footprints.ts`): one
  * simulation tick, the bots whose action thread passed a foot trigger leave a print at the pose they were drawn at when the
  * tick ran (`getRenderTransform()` in `processTick` is the last frame's, the state of the previous tick: `prev`, `HYPOTHESIS`;
- * a print is static once placed). The foot bookkeeping is `audio/footsteps.ts`.
+ * a print is static once placed). The foot bookkeeping is `scenes/match/audio/footsteps.ts`.
  */
 export const createFootprintSteps = ({
   print

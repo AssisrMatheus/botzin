@@ -24,16 +24,16 @@
 // Presentation only (INV-STRUCTURE-005): it reads the snapshot and changes nothing.
 import type { EntityView } from '@botzin/snapshot/types';
 
-import type { WaterVolume } from '../render-kit/effects/water-volume.ts';
-import type { PROFILES } from '../scenes/match/data/audio-table.ts';
-import type { Vector } from '../scenes/match/explosion-director.ts';
+import type { WaterVolume } from '../../../render-kit/effects/water-volume.ts';
+import type { PROFILES } from '../data/audio-table.ts';
+import type { Vector } from '../explosion-director.ts';
 import type { Foot } from './footsteps.ts';
 
 import {
   BOT_HEIGHT,
   splashesInto,
   TICK_SECONDS
-} from '../render-kit/effects/player-water.ts';
+} from '../../../render-kit/effects/player-water.ts';
 
 /** The two underwater loops of `updateWaterSounds`. */
 export type LoopSlot = 'moveBubbles' | 'waterBreath';

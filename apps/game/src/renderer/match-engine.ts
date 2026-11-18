@@ -25,8 +25,6 @@ import type { LightningDesc } from '../render-kit/world/map-environment.ts';
 import type { MatchData } from '../scenes/match/resolve.ts';
 import type { TickReport } from '../scenes/match/sim/tick-driver.ts';
 
-import { createMatchAudio } from '../audio/match-audio.ts';
-import { readMissionSounds } from '../audio/mission-audio.ts';
 import { DEBUG_BUILD } from '../debug/debug-build.ts';
 import { changedPixels } from '../debug/frame-diff.ts';
 import {
@@ -52,6 +50,7 @@ import { ADDITIVE_LAYER } from '../render-kit/stack/features/additive-pass.ts';
 import { animationSeconds } from '../render-kit/world/water-clock.ts';
 import { fluidRegion } from '../render-kit/world/water-depth.ts';
 import { createBotAnimator } from '../scenes/match/animation-driver.ts';
+import { createMatchAudio } from '../scenes/match/audio.ts';
 import { CAMERA_OFFSET, createMatchRig } from '../scenes/match/camera-rig.ts';
 import { createControls } from '../scenes/match/controls.ts';
 import { inFlightPeaks } from '../scenes/match/data/in-flight-data.ts';
@@ -139,7 +138,7 @@ const EVENT_TRAIL = 500;
 // spec: docs/specs/game/engine/engine-and-scene.md#the-split
 export type MatchContext = Pick<
   EngineContext,
-  'bus' | 'canvas' | 'ktx' | 'page' | 'renderer' | 'viewport'
+  'audio' | 'bus' | 'canvas' | 'ktx' | 'page' | 'renderer' | 'viewport'
 > & { readonly disposer: Disposer };
 
 /** Indicates that the match could not start: missing dev assets, a refused setup or a bad model. */
@@ -630,17 +629,23 @@ export const createMatchEngine = async (
     tick: number;
   }[] = [];
 
-  /** The match's sound (T-079): starts the sounds of the snapshot's events; the dev route serves the files. */
-  // The mission's emitters and music come from its own data (`environments.<map>`, T-221), for every map.
-  const missionSounds = readMissionSounds(content, map);
-
-  if (missionSounds instanceof Error) {
-    // A mission whose sound data cannot be read plays silently (owner, 2026-11-11); the match still starts.
-    log.warn('mission sounds unreadable', { message: missionSounds.message });
-  }
-
+  /**
+   * The match's sound (T-079) on the engine's audio context: starts the sounds of the snapshot's events, the mission's
+   * emitters and music (read from the content, T-221) and the blimp's engine loop (the movie's `PlayAudio` key, T-110,
+   * T-194); the dev route serves the files.
+   */
   const sound = createMatchAudio({
-    mission: missionSounds instanceof Error ? null : missionSounds,
+    audio: context.audio,
+    blimp:
+      sceneObjects.engineSoundDelayMs === undefined
+        ? undefined
+        : {
+            delayMs: sceneObjects.engineSoundDelayMs,
+            /** The blimp's place now, which the engine loop follows. */
+            position: () => sceneObjects.blimpPosition()
+          },
+    content,
+    map,
     // The bots' water sounds test the map's own `WaterBlock`s (T-224); a map with none has no water to be in.
     water:
       mapEnvironment.waters.length === 0
@@ -678,17 +683,6 @@ export const createMatchEngine = async (
   });
 
   matchEffects.attachWorldEmitters(worldEmitters);
-
-  // The blimp's engine loop: the movie's `PlayAudio(0, SFX_Dirigible)` key (tick 4 of `dirigible2.mv`, tick 1 of
-  // `dirigible8.mv`), a 3D sound that follows the actor (`script:base/server/audioProfiles.cs:132`, T-110, T-194).
-  if (sceneObjects.engineSoundDelayMs !== undefined) {
-    sound.trackLoop({
-      delayMs: sceneObjects.engineSoundDelayMs,
-      /** The blimp's place now, which the engine loop follows. */
-      position: () => sceneObjects.blimpPosition(),
-      profile: 'SFX_Dirigible'
-    });
-  }
 
   /** Sends a tick's report to the HUD through the bus, and its events to the log and the test seam. */
   const onTick = (report: TickReport) => {

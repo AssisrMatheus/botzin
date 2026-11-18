@@ -2,7 +2,7 @@ import { describe, expect, test } from 'bun:test';
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
-import { BOT01_SEQUENCES } from '../render-kit/animation/body-animation.ts';
+import { BOT01_SEQUENCES } from '../../../render-kit/animation/body-animation.ts';
 import {
   createFootstepTracker,
   FOOT_TRIGGERS,
@@ -124,7 +124,7 @@ describe('footstep triggers of Bot01 (tge:ts/tsThread.cc activateTriggers)', () 
 
 const GLB = join(
   import.meta.dir,
-  '../../../../work/converted/data/shapes/player/bot01/player.glb'
+  '../../../../../../work/converted/data/shapes/player/bot01/player.glb'
 );
 
 describe.skipIf(!existsSync(GLB))(

@@ -8,33 +8,27 @@ import { describe, expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
-import type { TickReport } from '../scenes/match/sim/tick-driver.ts';
+import type { TickReport } from './sim/tick-driver.ts';
 
-import { createWaterVolume } from '../render-kit/effects/water-volume.ts';
-import { WORLD_1_WATER } from '../render-kit/world/world-environment.ts';
-import { createMatchAudio } from './match-audio.ts';
-import { readMissionSounds } from './mission-audio.ts';
-import { DEFAULT_SHAPE_SOUNDS } from './water-sounds.ts';
+import { createAudioContextSource } from '../../engine/audio-context.ts';
+import { createWaterVolume } from '../../render-kit/effects/water-volume.ts';
+import { WORLD_1_WATER } from '../../render-kit/world/world-environment.ts';
+import { createMatchAudio, soundOf } from './audio.ts';
+import { DEFAULT_SHAPE_SOUNDS } from './audio/water-sounds.ts';
+import { CHANNEL_VOLUME, MASTER_VOLUME } from './data/audio-table.ts';
 
-/** `world_1`'s sounds, read from the content pack as the match does (T-221). */
-const WORLD_1 = (() => {
-  const content: unknown = JSON.parse(
-    readFileSync(
-      join(
-        import.meta.dir,
-        '../../../../packages/game-schema/fixtures/content.mvp.json'
-      ),
-      'utf8'
-    )
-  );
-  const sounds = readMissionSounds(content, 'world_1');
-
-  if (sounds instanceof Error) {
-    throw sounds;
-  }
-
-  return sounds;
-})();
+/** The content pack the match reads its mission's sounds from (T-221). */
+const CONTENT: unknown = JSON.parse(
+  readFileSync(
+    join(
+      import.meta.dir,
+      '../../../../../packages/game-schema/fixtures/content.mvp.json'
+    ),
+    'utf8'
+  )
+);
+/** The options that give a match `world_1`'s emitters and music. */
+const WORLD_1 = { content: CONTENT, map: 'world_1' } as const;
 
 type Param = { value: number };
 type Started = {
@@ -236,31 +230,36 @@ const report = (
   }) satisfies TickReport;
 
 /** Builds the player over the fake context and a fake gesture target. */
-const setup = (options: Parameters<typeof createMatchAudio>[0] = {}) => {
+const setup = (
+  options: Omit<Parameters<typeof createMatchAudio>[0], 'audio'> = {}
+) => {
   const fake = fakeContext();
   const target = new EventTarget();
   const fetched: string[] = [];
-  const audio = createMatchAudio({
-    baseUrl: '/s/',
-    mission: null,
-    ...options,
+  const source = createAudioContextSource({
     /** Test double: createContext. */
     createContext: () => fake.context as unknown as AudioContext,
+    target
+  });
+  const audio = createMatchAudio({
+    audio: source,
+    baseUrl: '/s/',
+    ...options,
     /** Test double: fetchSound. */
     fetchSound: (url) => {
       fetched.push(url);
 
       return Promise.resolve(new ArrayBuffer(url.length));
-    },
-    target
+    }
   });
 
   /** Lets the fetch and decode promises settle. */
   const settle = () => Bun.sleep(5);
 
-  return { audio, fake, fetched, settle, target };
+  return { audio, fake, fetched, settle, source, target };
 };
 
+// spec: docs/specs/game/engine/audio.md#scene
 describe('createMatchAudio', () => {
   test('nothing plays before a user gesture; the first gesture creates the context and decodes every sound once', async () => {
     const { audio, fake, fetched, settle, target } = setup();
@@ -375,12 +374,13 @@ describe('createMatchAudio', () => {
     const fake = fakeContext();
     const target = new EventTarget();
     const audio = createMatchAudio({
-      /** Test double: createContext. */
-      createContext: () => fake.context as unknown as AudioContext,
+      audio: createAudioContextSource({
+        /** Test double: createContext. */
+        createContext: () => fake.context as unknown as AudioContext,
+        target
+      }),
       /** Test double: fetchSound. */
-      fetchSound: () => Promise.resolve(new Error('404')),
-      mission: null,
-      target
+      fetchSound: () => Promise.resolve(new Error('404'))
     });
 
     target.dispatchEvent(new Event('keydown'));
@@ -431,8 +431,8 @@ describe('createMatchAudio', () => {
     });
   });
 
-  test('dispose closes the context and drops sounds still loading', async () => {
-    const { audio, fake, settle, target } = setup();
+  test('dispose drops sounds still loading and leaves the context to the engine, which closes it once', async () => {
+    const { audio, fake, settle, source, target } = setup();
 
     target.dispatchEvent(new Event('keydown'));
     audio.handleTick(
@@ -440,13 +440,15 @@ describe('createMatchAudio', () => {
     );
     audio.dispose();
     await settle();
-    expect(fake.state.closed).toBe(true);
+    expect(fake.state.closed).toBe(false);
     expect(fake.started).toHaveLength(0);
+    source.dispose();
+    expect(fake.state.closed).toBe(true);
   });
 
   test('world_1 starts its 8 ambient emitters at once: a 2D SND_BG and 7 looping 3D ones at the mission positions with their own volumes and distances', async () => {
     const { audio, fake, fetched, settle, target } = setup({
-      mission: WORLD_1
+      ...WORLD_1
     });
 
     target.dispatchEvent(new Event('keydown'));
@@ -475,7 +477,7 @@ describe('createMatchAudio', () => {
   });
 
   test('a listener inside an emitter maximum distance hears it at the emitter volume; each tick silences or restores it', async () => {
-    const { audio, fake, settle, target } = setup({ mission: WORLD_1 });
+    const { audio, fake, settle, target } = setup(WORLD_1);
 
     audio.handleTick(report([], 1, [bot(1, [98.535, -319.468, 101.53])]));
     target.dispatchEvent(new Event('keydown'));
@@ -500,7 +502,7 @@ describe('createMatchAudio', () => {
   test('the mission track starts 3 s after the player is created, as a looping 2D sound on the music channel (volume 0.6)', async () => {
     let clock = 1000;
     const { audio, fake, fetched, settle, target } = setup({
-      mission: WORLD_1,
+      ...WORLD_1,
       /** Test double: now. */
       now: () => clock
     });
@@ -613,6 +615,7 @@ describe('T-142: footsteps and the booby trap', () => {
     expect(fetched).toContain('/s/player/footfall.ogg');
     expect(fake.started).toHaveLength(1);
     expect(fake.started[0]).toMatchObject({
+      at: 10,
       gain: 1,
       loop: false,
       panner: {
@@ -718,10 +721,21 @@ describe('T-187: water sounds', () => {
     expect(fake.started).toHaveLength(1);
     expect(fake.started[0]).toMatchObject({
       loop: true,
-      panner: { maxDistance: 100, refDistance: 50 }
+      panner: {
+        maxDistance: 100,
+        position: [deep[0], deep[2], -deep[1]],
+        refDistance: 50
+      }
     });
+    expect(audio.stats()).toEqual({ botLoops: 1, emitters: 0, tracked: 1 });
     audio.handleTick(report([], 1, [{ ...bot(1, deep), life: 'dead' }]));
     expect(fake.state.stops).toBe(1);
+    expect(audio.stats()).toEqual({ botLoops: 0, emitters: 0, tracked: 0 });
+    audio.handleTick(report([], 1, [bot(1, deep)]));
+    await settle();
+    expect(audio.stats().botLoops).toBe(1);
+    audio.dispose();
+    expect(audio.stats().botLoops).toBe(0);
   });
 
   test("the original's slots: a bot under water starts no loop", async () => {
@@ -732,5 +746,226 @@ describe('T-187: water sounds', () => {
     audio.handleTick(report([], 1, [bot(1, deep)]));
     await settle();
     expect(fake.started).toHaveLength(0);
+  });
+});
+
+// spec: docs/specs/game/engine/audio.md#engine
+describe('soundOf: the gain a sound reaches the destination with', () => {
+  test('a description volume times its channel times the master, with its distances kept', () => {
+    expect(
+      soundOf({
+        channel: 'music',
+        cite: 'test',
+        isLooping: true,
+        maxDistance: 40,
+        positional: true,
+        referenceDistance: 7,
+        volume: 0.5
+      })
+    ).toEqual({
+      isLooping: true,
+      maxDistance: 40,
+      positional: true,
+      referenceDistance: 7,
+      volume: 0.5 * CHANNEL_VOLUME.music * MASTER_VOLUME
+    });
+    expect(
+      soundOf({
+        channel: 'sim',
+        cite: 'test',
+        isLooping: false,
+        positional: false,
+        volume: 0.25
+      })
+    ).toEqual({
+      isLooping: false,
+      positional: false,
+      volume: 0.25 * CHANNEL_VOLUME.sim * MASTER_VOLUME
+    });
+    // The music channel is 0.6 in the original (`defaults.cs:52`): the product is not the description's own volume.
+    expect(CHANNEL_VOLUME.music).toBe(0.6);
+  });
+});
+
+// spec: docs/specs/game/scenes/match.md#audio
+describe('the match on the engine audio (T-387)', () => {
+  /** A match over an engine audio source that may already have its context. */
+  const onSource = (
+    fake: ReturnType<typeof fakeContext>,
+    target: EventTarget,
+    options: Omit<Parameters<typeof createMatchAudio>[0], 'audio'> = {}
+  ) => {
+    const source = createAudioContextSource({
+      /** Test double. */
+      createContext: () => fake.context as unknown as AudioContext,
+      target
+    });
+    /** Test double. */
+    const open = () =>
+      createMatchAudio({
+        audio: source,
+        baseUrl: '/s/',
+        /** Test double. */
+        fetchSound: (url) => Promise.resolve(new ArrayBuffer(url.length)),
+        ...options
+      });
+
+    return { open, source };
+  };
+
+  test('a context that a gesture created before the match exists starts the mission at once', async () => {
+    const fake = fakeContext();
+    const target = new EventTarget();
+    const { open } = onSource(fake, target, WORLD_1);
+
+    target.dispatchEvent(new Event('pointerdown'));
+
+    const audio = open();
+
+    await Bun.sleep(5);
+    expect(fake.started.length).toBeGreaterThanOrEqual(8);
+    audio.dispose();
+  });
+
+  test('two matches in a row share one context: leaving the first closes nothing and the second plays', async () => {
+    const fake = fakeContext();
+    const target = new EventTarget();
+    const { open, source } = onSource(fake, target);
+
+    target.dispatchEvent(new Event('keydown'));
+
+    const first = open();
+
+    first.handleTick(
+      report([{ kind: 'clockWarning' }], 1, [bot(1, [0, 0, 0])])
+    );
+    await Bun.sleep(5);
+    expect(fake.started).toHaveLength(1);
+    first.dispose();
+    expect(fake.state.closed).toBe(false);
+
+    const second = open();
+
+    second.handleTick(
+      report([{ kind: 'clockWarning' }], 1, [bot(1, [0, 0, 0])])
+    );
+    await Bun.sleep(5);
+    expect(fake.started).toHaveLength(2);
+    second.dispose();
+    expect(fake.state.closed).toBe(false);
+    source.dispose();
+    expect(fake.state.closed).toBe(true);
+  });
+
+  test('a match started and disposed again builds no more voices than the first, and every voice is released', async () => {
+    const fake = fakeContext();
+    const target = new EventTarget();
+    const { open } = onSource(fake, target, WORLD_1);
+    const sizes: number[] = [];
+
+    target.dispatchEvent(new Event('keydown'));
+
+    for (let round = 0; round < 2; round += 1) {
+      const audio = open();
+
+      await Bun.sleep(5);
+      audio.handleTick(
+        report([{ kind: 'clockWarning' }], 1, [bot(1, [0, 0, 0])])
+      );
+      await Bun.sleep(5);
+      sizes.push(audio.voices().size);
+      expect(audio.stats().emitters).toBe(7);
+      audio.dispose();
+      expect(audio.voices()).toEqual({ idle: 0, size: 0 });
+      expect(audio.stats()).toEqual({ botLoops: 0, emitters: 0, tracked: 0 });
+    }
+
+    expect(sizes[1]).toBe(sizes[0] ?? -1);
+  });
+
+  test('the blimp loop and the mission wait for the gesture together and start once it comes', async () => {
+    const fake = fakeContext();
+    const target = new EventTarget();
+    const { open } = onSource(fake, target, {
+      ...WORLD_1,
+      blimp: {
+        delayMs: 0,
+        /** The blimp stands still at one place. */
+        position: () => [1, 2, 3]
+      }
+    });
+    const audio = open();
+
+    await Bun.sleep(5);
+    expect(fake.started).toHaveLength(0);
+    target.dispatchEvent(new Event('keydown'));
+    await Bun.sleep(5);
+    expect(fake.started.filter((start) => start.loop).length).toBe(10);
+    expect(audio.stats().tracked).toBe(1);
+    audio.dispose();
+  });
+
+  test('disposal before the gesture leaves nothing to start or fetch when it comes', async () => {
+    const fake = fakeContext();
+    const target = new EventTarget();
+    const fetched: string[] = [];
+    const { open } = onSource(fake, target, {
+      ...WORLD_1,
+      /** Test double. */
+      fetchSound: (url) => {
+        fetched.push(url);
+
+        return Promise.resolve(new ArrayBuffer(1));
+      }
+    });
+    const audio = open();
+
+    audio.dispose();
+    target.dispatchEvent(new Event('keydown'));
+    await Bun.sleep(5);
+    expect(fake.started).toHaveLength(0);
+    expect(fetched).toHaveLength(0);
+  });
+
+  test('the blimp loop starts after its movie delay on the context clock', async () => {
+    const fake = fakeContext();
+    const target = new EventTarget();
+    const { open } = onSource(fake, target, {
+      blimp: {
+        delayMs: 500,
+        /** The blimp stands still at one place. */
+        position: () => [1, 2, 3]
+      }
+    });
+    const audio = open();
+
+    target.dispatchEvent(new Event('keydown'));
+    await Bun.sleep(5);
+    expect(fake.started).toHaveLength(1);
+    expect(fake.started[0]?.at).toBe(10.5);
+    audio.dispose();
+  });
+
+  test('the thunder plays its profile at the strike after its delay; an unknown name, a disposed match and a missing context play nothing', async () => {
+    const fake = fakeContext();
+    const target = new EventTarget();
+    const { open } = onSource(fake, target);
+    const audio = open();
+
+    audio.playOneShot('ThunderCrash1Sound', 1, [10, 20, 0]);
+    await Bun.sleep(5);
+    expect(fake.started).toHaveLength(0);
+
+    target.dispatchEvent(new Event('keydown'));
+    audio.playOneShot('ThunderCrash1Sound', 2, [10, 20, 0]);
+    audio.playOneShot('NoSuchSound', 0, [10, 20, 0]);
+    audio.playOneShot('ThunderCrash1Sound', -3, [10, 20, 0]);
+    await Bun.sleep(5);
+    expect(fake.started.map((start) => start.at)).toEqual([12, 10]);
+    expect(fake.started[0]?.panner?.position).toEqual([10, 0, -20]);
+    audio.dispose();
+    audio.playOneShot('ThunderCrash1Sound', 0, [10, 20, 0]);
+    await Bun.sleep(5);
+    expect(fake.started).toHaveLength(2);
   });
 });

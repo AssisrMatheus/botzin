@@ -7,7 +7,7 @@ What an asset bundle is, what it contains, how bundles of one assets version sit
 names them. This page owns the delivered shape; [`asset-loading.md`](asset-loading.md) owns how the client consumes it.
 
 Today the port has no bundles: the match fetches each file on its own from `/__dev/` routes (`renderer/dev-assets.ts`,
-`ktx-textures.ts`, `match-scene-objects.ts`, `audio/match-audio.ts`), and `tooling/asset-pack` converts files into
+`ktx-textures.ts`, `match-scene-objects.ts`, `render-kit/audio/sound-player.ts`), and `tooling/asset-pack` converts files into
 `work/converted` without grouping them.
 
 ## What a bundle is

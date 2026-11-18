@@ -1,6 +1,6 @@
 # Engine level and scene level
 
-> **Status:** Partly built (the disposer and the frame loop, T-361; the facade, the page capabilities and the first scene on it, T-379; the viewport, T-385; the pointer, asset runtime and audio are not on the context yet). Page 4 of the [engine series](index.md). Depends on [`state.md`](state.md) and
+> **Status:** Partly built (the disposer and the frame loop, T-361; the facade, the page capabilities and the first scene on it, T-379; the viewport, T-385; the audio context, T-387; the pointer and asset runtime are not on the context yet). Page 4 of the [engine series](index.md). Depends on [`state.md`](state.md) and
 > [`../../release/versions.md`](../../release/versions.md). Decision: [ADR 0031](../../../adr/0031-engine-and-scene-architecture.md).
 
 What exists once per page (the **engine**) and what exists once per scene (the **scene**), the context each receives,
@@ -77,7 +77,7 @@ type EngineContext = {
 };
 ```
 
-The viewport (`engine/viewport.ts`, T-385) is on the context; the pointer source, the asset runtime and GPU cache, the audio context and the root disposer join it as the match's parts are cut out (T-386 to T-393). Until the dev assets index exists (T-392) a transition's
+The viewport (`engine/viewport.ts`, T-385) and the audio context (`engine/audio-context.ts`, T-387: `context.audio`, with `context()`, `onContext(listener)` and `dispose()`; `EngineOptions.createAudio` injects it) are on the context; the pointer source, the asset runtime and GPU cache and the root disposer join it as the match's parts are cut out (T-386 to T-393). Until the dev assets index exists (T-392) a transition's
 asset scope holds nothing.
 
 A scene's context is the engine context plus its scope: `signal` (aborted when the transition is superseded or the
@@ -205,3 +205,4 @@ teardown early. Every teardown runs even when one throws; `dispose` then rethrow
 - `apps/game/src/engine/webgpu.ts` renderer creation and the WebGPU check; `apps/game/src/engine/webgpu-error.ts` the
   refusal the shell tests for without loading three.js
 - `apps/game/src/engine/viewport.ts` the viewport: the renderer's size, the render-scale cap, the subscribers
+- `apps/game/src/engine/audio-context.ts` the page's one `AudioContext`; engine disposal closes it after the scene manager and before the loop (T-387; audio.md)

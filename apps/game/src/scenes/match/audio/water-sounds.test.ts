@@ -14,9 +14,9 @@ import type {
   WaterSoundSink
 } from './water-sounds.ts';
 
-import { createWaterVolume } from '../render-kit/effects/water-volume.ts';
-import { WORLD_1_WATER } from '../render-kit/world/world-environment.ts';
-import { PROFILES } from '../scenes/match/data/audio-table.ts';
+import { createWaterVolume } from '../../../render-kit/effects/water-volume.ts';
+import { WORLD_1_WATER } from '../../../render-kit/world/world-environment.ts';
+import { PROFILES } from '../data/audio-table.ts';
 import {
   createWaterSounds,
   DEFAULT_SHAPE_SOUNDS,
@@ -27,7 +27,7 @@ import {
   waterCoverage
 } from './water-sounds.ts';
 
-const ROOT = join(import.meta.dir, '../../../..');
+const ROOT = join(import.meta.dir, '../../../../../..');
 const SCRIPTS = join(ROOT, 'work/scripts/decompiled');
 const PLAYER = join(SCRIPTS, 'base/server/player.cs');
 const AUDIO = join(SCRIPTS, 'base/server/audioProfiles.cs');

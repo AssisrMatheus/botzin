@@ -41,10 +41,10 @@ returns the scene the manager drives:
 - `dispose()`: detaches them and releases everything the body created. The renderer, the KTX2 loader, the loop and the
   `pagehide` handling are the engine's.
 
-The body itself still lives in `renderer/match-engine.ts` (camera, net, audio, effects, HUD, warm-up,
+The body itself still lives in `renderer/match-engine.ts` (camera, net, effects, HUD, warm-up,
 seam) and is cut into the scene's own modules by T-387 to T-393. Its boot and its world are already out of it:
 `scenes/match/sim/sim-files.ts` and `scenes/match/world.ts` (below), and so are its sim loop and its entities
-(`scenes/match/sim/sim-loop.ts`, `scenes/match/driver.ts`). A host shares its room through the page's
+(`scenes/match/sim/sim-loop.ts`, `scenes/match/driver.ts`), and its audio (`scenes/match/audio.ts`, below). A host shares its room through the page's
 `shareRoom`, and a version reload goes through the page's `replace`: the match reads and writes no URL.
 
 The effects left the body (T-386): `match-engine.ts` builds the decals, the footprint kit and the cannon's effects, then hands
@@ -327,6 +327,22 @@ imports them for the atlas.
 - **Parts.** `createHud` takes its GPU- and dev-server-bound parts as a second argument (`HudParts`), the real ones by
   default; `hud.test.ts` drives it with fakes that record their calls.
 
+## Audio
+
+`scenes/match/audio.ts` (`createMatchAudio`, T-387) is the match's sound on the engine's context
+([audio.md](../engine/audio.md)); `renderer/match-engine.ts` makes it once with `audio: context.audio`, the content and
+map (it reads the mission's emitters and music itself, `audio/mission-audio.ts`; unreadable data plays silently), the
+`blimp` loop (`sceneObjects.engineSoundDelayMs` and `blimpPosition`) and the map's water volume. Its calls from the body
+are four, pinned by `audio-wiring.test.ts` until the body is deleted (T-393): `handleTick(report)` before the effects'
+`onTick`, `playOneShot` from the lightning's `onThunder`, `dispose()` from the scope's disposer and the body's own
+disposal, and `stats()` in the debug seam's `resources.audio` (shape unchanged: `botLoops`, `emitters`, `tracked`; the
+voice counts are `voices()`, outside the seam).
+
+`handleTick` writes the listener from the followed entity, runs the footstep and water bookkeeping for every bot
+(heard or not), updates the kit's loops and then starts the cue of each event once, on the tick it arrives. Disposal
+stops waiting for the context, stops every loop and releases every voice; the context stays the engine's, so a second
+match in the same page uses it.
+
 ## Covers
 
 - `apps/game/src/scenes/match/` the match scene's files (moved by T-376; the scene's composition follows in T-377 to T-393)
@@ -348,4 +364,5 @@ imports them for the atlas.
 - `apps/game/src/scenes/match/camera-rig.ts` the camera's rules and the match rig (`createMatchRig`, T-385)
 - `apps/game/src/scenes/match/hud.ts` the match's HUD: its build order, disposer, the overlay part of a frame, the aid upload, the wiring and the chat gestures (T-388)
 - `apps/game/src/scenes/match/hud/` the HUD's overlays: GUI font atlas, nameplates and their rules, radar, wind arrow, trajectory aid, world labels, and their params (placed by T-388)
+- `apps/game/src/scenes/match/audio.ts` and `apps/game/src/scenes/match/audio/` the match's audio module and the footsteps, water sounds, mission audio and listener rule it reads the sim through (T-387)
 - `apps/game/src/shell/hud/gui-font-metrics.ts` the GUI font's pure metrics and layout, shared by the canvas overlays and the DOM HUD (split from `renderer/gui-font.ts` by T-388)

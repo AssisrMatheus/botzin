@@ -17,6 +17,7 @@ import type { ManagerEffect } from './scenes/state.ts';
 import type { PageDecision } from './versions/boot.ts';
 import type { VersionMismatchError, Versions } from './versions/versions.ts';
 
+import { createAudioContextSource, type EngineAudio } from './audio-context.ts';
 import { createKtxLoader } from './ktx-textures.ts';
 import { createLoop, type Loop } from './loop.ts';
 import {
@@ -97,6 +98,8 @@ export type Engine = {
 /** What exists once per page, as every scene's `resolve` and `create` receive it. */
 // spec: docs/specs/game/engine/engine-and-scene.md#the-engine
 export type EngineContext = {
+  /** The page's one audio context, created on the first gesture and closed by the engine's disposal only (audio.md). */
+  readonly audio: EngineAudio;
   readonly bus: GameBus;
   readonly canvas: HTMLCanvasElement;
   /** The debug capability record, or undefined outside a debug session. */
@@ -139,6 +142,8 @@ export type EngineOptions = {
   readonly bus: GameBus;
   /** The client base a version reload goes to (versions.md, "When versions do not fit"). */
   readonly clientBase?: string;
+  /** Creates the audio source; the real one (gestures on `globalThis`) by default. */
+  readonly createAudio?: () => EngineAudio;
   /** Creates the KTX2 loader on the renderer; the real one by default. */
   readonly createKtx?: (renderer: WebGPURenderer) => EngineKtx;
   /** Creates the renderer, or returns the refusal; the real one by default. */
@@ -245,7 +250,9 @@ export const createEngine = async (
     }
   });
   const viewport = createViewport({ bus, renderer });
+  const audio = (options.createAudio ?? createAudioContextSource)();
   const context: EngineContext = {
+    audio,
     bus,
     canvas,
     debug,
@@ -315,7 +322,7 @@ export const createEngine = async (
   });
   let disposed = false;
 
-  /** Releases the scene, the manager, the loop, the KTX2 loader and the GPU device, in that order. */
+  /** Releases the scene, the manager, the audio context, the loop, the KTX2 loader and the GPU device, in that order. */
   const dispose = () => {
     if (disposed) {
       return;
@@ -324,6 +331,7 @@ export const createEngine = async (
     disposed = true;
     stopHide();
     manager.dispose();
+    audio.dispose();
     loop.dispose();
     viewport.dispose();
     ktx.dispose();

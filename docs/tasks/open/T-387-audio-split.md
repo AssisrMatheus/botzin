@@ -3,7 +3,7 @@
 - **Goal:** G1
 - **Agent:** main loop (the orchestrator session itself; [Main loop first](../../architecture/agent-loop.md#main-loop-first)); validator: re-architect
 - **Oracle:** `match-audio.test.ts` cases moved and PASS; `audio-context.test.ts` (no context before a gesture; one context for two scenes; not closed by scene disposal); `--only dev:audio`, `--mode mission-audio`; allocation oracle (the `handleTick` 10 B/frame site no worse; A1 `AudioParam` writes unchanged).
-- **Attempts:** 0/3
+- **Attempts:** 1/3 (attempt 1 running 2026-11-18: Sonnet re-analyst in `work/wt/t387/`; rules `work/t387/oracle/rules.md`)
 - **Depends on:** T-379 (engine context), T-386 (`water-volume.ts` placement).
 - **Parent:** T-370
 
@@ -41,3 +41,74 @@ gone (owner Q13).
 ## Questions
 
 ## Attempt log
+
+### Attempt 1 (worker, Sonnet, 2026-11-18)
+
+**Result:** READY FOR VALIDATION (oracle runs below; the final-source records are in `work/t387/runs/`).
+
+**What moved**
+
+- `apps/game/src/audio/` is gone. `engine/audio-context.ts` (`createAudioContextSource`, `EngineContext.audio`, option
+  `createAudio`; `createEngine` disposes it after the manager and before the loop, pinned in `engine.test.ts`);
+  `render-kit/audio/{voice-pool,listener,sound-player}.ts`; `scenes/match/audio.ts` (`createMatchAudio`, `soundOf`);
+  `scenes/match/audio/{footsteps,water-sounds,mission-audio,listener}.ts` with their tests.
+- Master and channel volume stay folded in each sound's own gain (`soundOf`: volume * channel * master), so no
+  gain node is shared between scenes and the product to the destination is unchanged (rule 3).
+- Voice pool: `createPool` of `{gain, panner}` wired once to the destination, 16 up front, cap 64, a start past it logged
+  and dropped, a source per start. Fixed loops and tracked loops go through voices too.
+- Behaviour change forced by the shared context (documented in audio.md "Today"): a listener binding writes all six pose
+  params on its first pose; later writes unchanged.
+- `stats()` keeps the seam shape (`botLoops`, `emitters`, `tracked`); voice counts are `voices()`.
+
+**Body call sites** (`renderer/match-engine.ts`)
+
+- Moved into the module (nothing left for a mutant to delete): `readMissionSounds` and its warning, the blimp's
+  `trackLoop` (option `blimp`), the context creation and the gesture listeners.
+- Pinned by a source-order test `scenes/match/audio-wiring.test.ts` (until T-393): `createMatchAudio({audio: context.audio,
+content, map, blimp...})`, `sound.playOneShot` inside `onThunder`, `sound.handleTick(report)` before
+  `matchEffects.onTick(report)`, both `sound.dispose()` calls, `audio: sound.stats()` in the seam.
+
+**Checks** (records in `work/t387/runs/`)
+
+- `t387-dev-audio` (`--mode dev --only dev:audio`) PASS; `t387-mission-audio` (`--mode mission-audio`) PASS.
+- Allocation: baseline `t387-allocation-base` (HEAD 601a9d5) FAIL as at HEAD; after: `t387-allocation-after`. The audio sites
+  were `match-audio.ts` handleTick 35.3, placeListener 2.6, playProfile 0.9, start 0.9 B/frame (39.7 total); after:
+  `sound-player.ts` update 27.5, `listener.ts` place 3.4, `sound-player.ts` start 1.8 (32.7 total), no site in
+  `scenes/match/audio.ts`. The other sites differ by noise only (sites that come and go among shell/render-kit/scenes
+  files this change does not touch). The `AudioParam` writes per tick are the same code moved.
+- Unit: `bun test src/render-kit src/scenes src/engine` all pass (two files error before running for lack of
+  `work/t-183/botzin.patch.exe` in the worktree, as at HEAD).
+
+**Mutants tried (hand-applied, one at a time, restored; 66 drawn, all killed unless listed)**
+
+- R1: context at construction; listeners kept after creation; no pointerdown; no keydown; second context per gesture
+  (was SURVIVED, test added: a target that keeps delivering); no resume.
+- R2: dispose does not close; closes twice; scene dispose closes; engine does not dispose audio; audio disposed after the
+  loop; audio disposed before the scene; `EngineContext.audio` not the engine's.
+- R3: drop master factor (was invisible, master is 1: `audio-master.test.ts` stands in 0.5); drop channel; drop volume;
+  wrong reference distance; start gain 1 not product; tracked gain 1.
+- R4: kit imports scenes; kit imports the snapshot.
+- R5: not released on end; no reuse; cap never; cap off by one; cap 8; drop not logged; dispose without stop; dispose
+  without disconnect; voice not wired to destination; panner not wired to gain; source not detached.
+- R6: no cue; delay dropped; anchors swapped (two); cues twice; update skipped; listener not moved; blimp never,
+  wrong profile, delay dropped (was SURVIVED, test added); thunder unknown profile, delay ignored (were SURVIVED, test
+  added); mission not started; music delay ignored; no music; no emitters; no preload; waiting loops not flushed.
+- R7: footstep without position; footstep delayed (was SURVIVED, `at: 10` added); bot loop never starts; never
+  stops; follows wrong place (was SURVIVED, panner position asserted); water bookkeeping skipped.
+- R8: dispose keeps player; keeps waiting (was SURVIVED, fetch asserted); keeps bot loops (was SURVIVED, stats asserted);
+  keeps loops list; keeps tracked list; keeps voices; disposed player still starts; stopped tracked loop not stopped;
+  not released; tracked and fixed loops not gated; listener not placed.
+- Equivalent, not killed: handleTick's `if (audio.context() === undefined) return` and playOneShot's context check
+  (the player's own context check makes the output the same); `seen.delete` of a departed bot (only a record is kept,
+  nothing audible).
+- Lesson: a mutation run that times out leaves its mutant applied; two such residues were found and repaired by
+  checking every mutant's pattern is present again. Run mutation scripts in the background.
+
+**Specs whose `## Covers` names a file touched:** `docs/specs/game/scenes/match.md` (`scenes/match/`,
+`renderer/match-engine.ts`), `docs/specs/game/engine/engine-and-scene.md` (`engine/engine.ts`),
+`docs/specs/game/engine/render-kit.md` and `effects.md` (`render-kit/effects/`: only a comment path in `footprints.ts` and
+`player-water.ts`). New Covers: `audio.md` gets a `## Covers` for the six new paths (patch in `work/t387/docs/`).
+
+**Open:** none.
+
+- **Merged by the orchestrator (2026-11-18):** doc patches applied to audio.md, match.md, file-layout.md, engine-and-scene.md, pools.md, glossary.md, shell.md and asset-bundles.md. Accepted behaviour change: the listener binding writes all six pose params on its first pose because the context outlives a scene (audio.md "Today"). Sent to batch validation V2 with T-384 and T-386 (second pass).
