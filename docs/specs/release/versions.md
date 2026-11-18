@@ -162,14 +162,11 @@ All three are small JSON files, validated at the boundary like any delivered JSO
   release tool has written it; the tool refuses to write a version folder that already exists, whatever its bytes. Once published, nothing under `<base>/<version>/`
   changes, so it can be cached forever (`Cache-Control: public, max-age=31536000, immutable`). A fix is a new version,
   never an overwrite.
-- **A stamp is strictly newer than the newest published.** A publisher (the release tool for sim and client versions,
-  `asset-pack bundle` for assets) refuses a version that is not strictly newer, by its numbers, than the newest dated
-  version already published in that root, with an error that says so (`version … is not newer than the newest
-published version …`; for an equal stamp, `version already exists … strictly newer`). This covers two publishes in
-  the same second (the clock gives one stamp twice) and the repeated hour when daylight saving time ends (local time
-  reads 1:15 after 1:45), so the newest version in a root is always the last one published and the client index, the
-  newest-client choice and the bundler's reuse of older manifests agree. A publisher that must release in such a case
-  waits for a later stamp or names a later version with `--version`.
+- **A publisher only stamps the local time** (owner, 2026-11-18). The release tool (sim and client versions) and
+  `asset-pack bundle` (assets) take the machine's local date and time, or the version named with `--version`, and
+  check nothing about order against the versions already published. Two publishes in the same second get the same
+  stamp and meet the existing-folder refusal above; a stamp older than the newest published one (the repeated hour
+  when daylight saving time ends) is published as it is. Whether a version is accepted is for whoever consumes it.
 - **Channels are the only mutable files**: `<client base>/channels/<name>.json` names the client version a channel
   serves (`{ "client": "2026-11-17-22.6.0" }`), and `<sim base>/channels/<name>.json` names the sim version new matches use. They
   are fetched with `no-cache`.

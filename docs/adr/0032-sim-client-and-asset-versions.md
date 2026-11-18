@@ -94,19 +94,17 @@ semver range in decisions 1 and 2, and the "semantic versions" row of [Why](#why
    unchanged). A published release never changes (INV-RELEASE-003), so a client fix that a sim should accept means a new
    sim release listing the fixed client.
 
-| Alternative                                          | Why it lost                                                                                                                                                                                              |
-| ---------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Keep semantic client versions and the range          | The owner chose dated versions for everything; a range promised compatibility with clients nobody had tested against that sim                                                                            |
-| Dated versions with zero padding (`22.04.09`)        | Two spellings of one number invite text comparison and mismatches between tools; the owner asked for the unpadded form                                                                                   |
-| UTC instead of local time                            | The owner chose local time; the stamp is a name, not a clock reading anyone converts, and the tool's order is by the numbers it holds                                                                    |
-| Stamps taken from the clock with no ordering check   | Two releases in one second collide, and the repeated hour of a daylight-saving change gives a later release a smaller version; refusing a stamp that is not newer is cheap and keeps "newest" meaningful |
-| A sim release that names the client range and a list | Two sources of truth; the list is the stricter and the simpler rule to check mechanically                                                                                                                |
+| Alternative                                          | Why it lost                                                                                                                           |
+| ---------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------- |
+| Keep semantic client versions and the range          | The owner chose dated versions for everything; a range promised compatibility with clients nobody had tested against that sim         |
+| Dated versions with zero padding (`22.04.09`)        | Two spellings of one number invite text comparison and mismatches between tools; the owner asked for the unpadded form                |
+| UTC instead of local time                            | The owner chose local time; the stamp is a name, not a clock reading anyone converts, and the tool's order is by the numbers it holds |
+| A sim release that names the client range and a list | Two sources of truth; the list is the stricter and the simpler rule to check mechanically                                             |
 
-4. **Stamps only go forward** (orchestrator decision, recorded as an owner question, 2026-11-18). A publisher (release tool:
-   sim and client; asset-pack: assets) refuses a version that is not strictly newer, by its numbers, than the newest
-   version already published in that root, with a named error. Local time can repeat an hour when daylight saving
-   time ends, and two publishes can land in one second; without this rule a later release could get an equal or smaller
-   version and lose "newest".
+4. **A publisher only stamps the local time** (owner, 2026-11-18; replaces a stamp-order refusal the orchestrator had
+   added). Publishing writes the machine's local date and time, or the version named with `--version`, and checks no
+   order against the versions already published. Two publishes in the same second meet the existing-folder
+   refusal (INV-RELEASE-003); whether a version is accepted is for whoever consumes it.
 
 Consequences: the release tool (`--clients`), the client's version module (`dated-version.ts`), the release, sim,
 assets, client and channel schemas, the asset bundler's stamp and the local CDN (`work/cdn`, republished under dated

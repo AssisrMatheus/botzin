@@ -266,18 +266,6 @@ impl Drop for Stage {
         let _ = fs::remove_dir(&self.lock);
     }
 }
-/// Refuses a version that is not strictly newer than the newest dated folder already in `base`.
-// spec: docs/specs/release/versions.md#serving
-fn ensure_newer_than_root(base: &Path, version: &str) -> Result<(), String> {
-    let mut names = Vec::new();
-    for entry in fs::read_dir(base).map_err(|e| format!("{}: {e}", base.display()))? {
-        let entry = entry.map_err(|e| e.to_string())?;
-        if entry.file_type().map_err(|e| e.to_string())?.is_dir() {
-            names.push(entry.file_name().to_string_lossy().into_owned());
-        }
-    }
-    asset_pack::bundles::ensure_newer(names.iter().map(String::as_str), version)
-}
 /// Atomically publishes a new immutable folder under an exclusive claim.
 // spec: docs/specs/release/versions.md#serving
 fn publish(
@@ -290,8 +278,6 @@ fn publish(
     fs::create_dir(&lock).map_err(|e| format!("cannot claim {version}: {e}"))?;
     let stage = base.join(format!(".{version}.stage"));
     let guard = Stage { lock, stage };
-    // A stamp must be strictly newer than the newest version already published in this root.
-    ensure_newer_than_root(base, version)?;
     if base.join(version).exists() {
         return Err(format!("version already exists: {version}"));
     }

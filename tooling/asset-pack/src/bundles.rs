@@ -137,36 +137,6 @@ fn default_version() -> Result<String, String> {
     stamp_of(&now)
 }
 
-/// A publisher's stamp rule: a version must be strictly newer, by its numbers, than the newest dated version already
-/// published in the root (`published`; names that are not dated versions are ignored). This refuses a stamp equal to a
-/// published one (two releases in the same second) and one that went back (the repeated hour when daylight saving time
-/// ends), so "newest" is always the last release published.
-///
-/// # Errors
-///
-/// If `version` is not a dated version, or is not newer than the newest published one.
-// spec: docs/specs/release/versions.md#serving
-pub fn ensure_newer<'a>(
-    published: impl IntoIterator<Item = &'a str>,
-    version: &str,
-) -> Result<(), String> {
-    let candidate =
-        version_fields(version).ok_or_else(|| format!("not a dated release version: {version}"))?;
-    let newest = published
-        .into_iter()
-        .filter_map(|name| version_fields(name).map(|fields| (fields, name)))
-        .max();
-    match newest {
-        Some((fields, name)) if fields == candidate => Err(format!(
-            "version already exists: {version}: a version must be strictly newer than the newest published one ({name})"
-        )),
-        Some((fields, name)) if fields > candidate => Err(format!(
-            "version {version} is not newer than the newest published version {name}: a stamp must be strictly newer (the clock went back, or daylight saving time ended)"
-        )),
-        _ => Ok(()),
-    }
-}
-
 /// A browser or WebAssembly host has no local clock the tool may read: the version must be named.
 #[cfg(target_arch = "wasm32")]
 fn default_version() -> Result<String, String> {
@@ -565,7 +535,7 @@ fn pick_version(
 ///
 /// # Errors
 ///
-/// If the version exists or is not newer than the newest published one, or an input, output or validation fails.
+/// If the version exists, or an input, output or validation fails.
 // spec: docs/specs/game/engine/asset-bundles.md#producing-bundles
 pub fn bundle(root: &Path, base: &Path, selected: Option<&str>) -> Result<String, String> {
     let version = pick_version(selected, default_version)?;
@@ -590,7 +560,6 @@ pub fn bundle(root: &Path, base: &Path, selected: Option<&str>) -> Result<String
             return Err("output escapes work/".into());
         }
     }
-    ensure_newer(versions(&base)?.iter().map(String::as_str), &version)?;
     let target = base.join(&version);
     if target.exists() {
         return Err(format!("version already exists: {version}"));
@@ -928,57 +897,16 @@ mod tests {
 
     // spec: docs/specs/release/versions.md#serving
     #[test]
-    fn a_stamp_must_be_strictly_newer_than_the_newest_published() {
-        let published = ["2026-11-1-1.45.0", "2026-11-1-1.9.0", "dev", "junk"];
-        assert!(ensure_newer(published, "2026-11-1-1.45.1").is_ok());
-        assert!(ensure_newer(published, "2026-11-1-2.0.0").is_ok());
-        assert!(ensure_newer([], "2026-11-1-0.0.0").is_ok());
-        // The same second as the newest.
-        let same = ensure_newer(published, "2026-11-1-1.45.0").unwrap_err();
-        assert!(
-            same.contains("already exists") && same.contains("newer"),
-            "{same}"
-        );
-        // Older than the newest, by number (`1.9.0` is older than `1.45.0` though it sorts after as text).
-        let back = ensure_newer(published, "2026-11-1-1.20.0").unwrap_err();
-        assert!(
-            back.contains("not newer than the newest published version 2026-11-1-1.45.0"),
-            "{back}"
-        );
-        assert!(ensure_newer(published, "2026-11-1-1.9.1").is_err());
-        assert!(ensure_newer(published, "not a version").is_err());
-    }
-
-    // spec: docs/specs/release/versions.md#serving
-    #[test]
-    fn an_injected_clock_cannot_publish_twice_in_a_second_or_go_back() {
-        let dir = std::env::temp_dir().join(format!("botzin-bundles-clock-{}", std::process::id()));
-        fs::create_dir_all(&dir).unwrap();
-        // Two publishes in the same second: the clock gives the same stamp twice.
-        let first = pick_version(None, || Ok("2026-11-1-1.45.0".into())).unwrap();
-        ensure_newer(versions(&dir).unwrap().iter().map(String::as_str), &first).unwrap();
-        fs::create_dir_all(dir.join(&first)).unwrap();
-        let second = pick_version(None, || Ok("2026-11-1-1.45.0".into())).unwrap();
-        let error =
-            ensure_newer(versions(&dir).unwrap().iter().map(String::as_str), &second).unwrap_err();
-        assert!(error.contains("newer"), "{error}");
-        // The repeated hour when daylight saving time ends: the clock reads 1:15 after 1:45.
-        let repeated = pick_version(None, || Ok("2026-11-1-1.15.0".into())).unwrap();
-        let error = ensure_newer(
-            versions(&dir).unwrap().iter().map(String::as_str),
-            &repeated,
-        )
-        .unwrap_err();
-        assert!(
-            error.contains("not newer than the newest published version"),
-            "{error}"
-        );
+    fn the_clock_stamp_is_taken_as_read_and_a_named_version_replaces_it() {
+        // No ordering check: the stamp is the clock's, even when it repeats or goes back.
+        for stamp in ["2026-11-1-1.45.0", "2026-11-1-1.45.0", "2026-11-1-1.15.0"] {
+            assert_eq!(pick_version(None, || Ok(stamp.into())).unwrap(), stamp);
+        }
         // A named version replaces the clock; the clock is not read.
         assert_eq!(
             pick_version(Some("2026-11-2-0.0.0"), || Err("clock read".into())).unwrap(),
             "2026-11-2-0.0.0"
         );
-        fs::remove_dir_all(dir).unwrap();
     }
 
     // spec: docs/specs/release/versions.md#the-three-versions

@@ -753,13 +753,13 @@ fn sim_command_lists_clients() -> Result<(), String> {
     check(&f.root)
 }
 
-/// A publisher refuses a stamp that is not strictly newer than the newest version in its root: the same second (the
-/// clock gives one stamp twice) and a clock that went back (the repeated hour when daylight saving time ends).
+/// A publisher takes the stamp as given: a stamp older than the newest published one is published, and one that
+/// names an existing folder is refused, never overwritten (INV-RELEASE-003).
 // spec: docs/specs/release/versions.md#serving
 #[test]
-fn publishers_refuse_a_stamp_that_is_not_newer() -> Result<(), String> {
-    let f = Fixture::new("stamp-order")?;
-    // The fixture's sim is 2026-11-17-22.4.9 and its client 2026-11-17-22.5.0.
+fn publishers_stamp_without_an_order_check_and_never_overwrite() -> Result<(), String> {
+    let f = Fixture::new("stamp-only")?;
+    // The fixture's sim is 2026-11-17-22.4.9.
     let mut opts = BTreeMap::from([
         ("version".into(), "2026-11-17-22.4.9".into()),
         ("clients".into(), "2026-11-17-22.5.0".into()),
@@ -775,46 +775,12 @@ fn publishers_refuse_a_stamp_that_is_not_newer() -> Result<(), String> {
             f.root.join("input.wasm").to_string_lossy().into_owned(),
         ),
     ]);
-    for (stamp, expected) in [
-        ("2026-11-17-22.4.9", "strictly newer"),
-        (
-            "2026-11-17-22.4.8",
-            "not newer than the newest published version 2026-11-17-22.4.9",
-        ),
-        (
-            "2026-11-17-9.0.0",
-            "not newer than the newest published version",
-        ),
-    ] {
-        let _ = opts.insert("version".into(), stamp.into());
-        rejects(sim(&f.root, &opts), expected)?;
-        if f.root.join("sim").join(stamp).exists() && stamp != "2026-11-17-22.4.9" {
-            return Err(format!("sim {stamp} was published"));
-        }
-    }
-    let _ = opts.insert("version".into(), "2026-11-17-22.4.10".into());
+    rejects(sim(&f.root, &opts), "version already exists")?;
+    // Older than the newest published: published all the same.
+    let _ = opts.insert("version".into(), "2026-11-17-22.4.8".into());
     sim(&f.root, &opts)?;
-    // Clients: the build declares the version it is published as.
-    let build = f.root.join("build");
-    for (stamp, expected) in [
-        ("2026-11-17-22.5.0", "strictly newer"),
-        (
-            "2026-11-17-22.4.59",
-            "not newer than the newest published version 2026-11-17-22.5.0",
-        ),
-    ] {
-        write_json(
-            &build.join("client.json"),
-            &json!({"client":stamp,"assets":"2026-11-17-22.4.9","abi":{"frame":[1],"input":[1]}}),
-        )?;
-        let client_options = BTreeMap::from([
-            ("version".into(), stamp.into()),
-            ("assets".into(), "2026-11-17-22.4.9".into()),
-            ("frame".into(), "1".into()),
-            ("input".into(), "1".into()),
-            ("build".into(), build.to_string_lossy().into_owned()),
-        ]);
-        rejects(client(&f.root, &client_options), expected)?;
+    if !f.root.join("sim/2026-11-17-22.4.8").exists() {
+        return Err("the older sim stamp was not published".into());
     }
     check(&f.root)
 }
