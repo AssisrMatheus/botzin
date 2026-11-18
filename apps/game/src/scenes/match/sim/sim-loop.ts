@@ -13,13 +13,13 @@ import type {
   SimSession
 } from './sim-wasm.ts';
 import type {
-  createMatchDriver as createDriver,
+  createTickDriver as createDriver,
   InputSource,
   TickReport
 } from './tick-driver.ts';
 
 import { createTimeBlock } from './fixed-loop.ts';
-import { createMatchDriver } from './tick-driver.ts';
+import { createTickDriver } from './tick-driver.ts';
 
 // spec: docs/specs/game/scenes/match.md#the-sim-loop
 /**
@@ -84,7 +84,7 @@ type Caster = Pick<
 // spec: docs/specs/game/scenes/match.md#the-sim-loop
 /** Creates the loop. Nothing runs until `start`. */
 export const createSimLoop = ({
-  createDriver = createMatchDriver,
+  createDriver = createTickDriver,
   files,
   inputs,
   keys,

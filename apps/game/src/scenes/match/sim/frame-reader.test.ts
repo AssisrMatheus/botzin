@@ -21,7 +21,7 @@ const WASM = new URL(
 );
 const CELLS = 256 * 256;
 const SETUP = hotSeatSetup('world_1', [1, 2]);
-// The synthetic terrain is at zero, so the test spawns start at ground level too (as in `match-driver.test.ts`).
+// The synthetic terrain is at zero, so the test spawns start at ground level too (as in `tick-driver.test.ts`).
 const CONTENT = JSON.stringify({
   ...content,
   maps: {

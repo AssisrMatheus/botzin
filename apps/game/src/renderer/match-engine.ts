@@ -2,18 +2,12 @@
 // frame draws the latest snapshot interpolated between its last two ticks. It decides no rule: positions, phases
 // and health come out of the WebAssembly simulation, and reach the HUD only through the bus (INV-STRUCTURE-005,
 // INV-DATA-001). Dev only: it loads the original terrain and the converted bot from `work/` (INV-ORIGINALS-002).
-import type {
-  EntityView,
-  GameEvent,
-  RenderSnapshot
-} from '@botzin/snapshot/types';
+import type { GameEvent, RenderSnapshot } from '@botzin/snapshot/types';
 
 import { resolve } from '@botzin/graphics-presets/preset';
 import { createLogger } from '@botzin/log/logger';
 import { materialColor } from 'three/tsl';
 import {
-  type AnimationMixer,
-  Group,
   Mesh,
   MeshBasicNodeMaterial,
   type Object3D,
@@ -27,7 +21,6 @@ import {
 
 import type { EngineContext } from '../engine/engine.ts';
 import type { FrameInfo } from '../engine/loop.ts';
-import type { ClipSampler } from '../render-kit/animation/clip-sampler.ts';
 import type { LightningDesc } from '../render-kit/world/map-environment.ts';
 import type { MatchData } from '../scenes/match/resolve.ts';
 import type { TickReport } from '../scenes/match/sim/tick-driver.ts';
@@ -55,28 +48,12 @@ import { readWorldEmitters } from '../effects/world-emitter-data.ts';
 import { FRAME_DELTA_S, FRAME_ELAPSED_S } from '../engine/loop.ts';
 import { BUILD_RELEASE } from '../engine/versions/build-versions.ts';
 import { DEV } from '../engine/versions/compatibility.ts';
-import {
-  blendPose,
-  blendPoseInto,
-  createPoseScratch,
-  toScene
-} from '../match/interpolation.ts';
-import { SHAPE_FACTS } from '../render-kit/shapes/shape-detail.ts';
+import { blendPose, toScene } from '../match/interpolation.ts';
 import {
   loadItemModel,
   loadWeaponModel
 } from '../render-kit/shapes/shape-template.ts';
-import {
-  createShapeView,
-  type ShapeView,
-  TRANSFORM_STRIDE,
-  TRANSFORM_X,
-  TRANSFORM_Y,
-  TRANSFORM_YAW,
-  TRANSFORM_Z
-} from '../render-kit/shapes/shape-view.ts';
 import { ADDITIVE_LAYER } from '../render-kit/stack/features/additive-pass.ts';
-import { markFogOrigin } from '../render-kit/stack/world-fog-shapes.ts';
 import { animationSeconds } from '../render-kit/world/water-clock.ts';
 import { fluidRegion } from '../render-kit/world/water-depth.ts';
 import {
@@ -95,6 +72,7 @@ import {
   type Vec3
 } from '../scenes/match/camera-rig.ts';
 import { createControls } from '../scenes/match/controls.ts';
+import { createMatchDriver } from '../scenes/match/driver.ts';
 import { createHudWiring } from '../scenes/match/hud-wiring.ts';
 import { createMatchHudFeed } from '../scenes/match/match-hud-feed.ts';
 import { createNetDriver } from '../scenes/match/net/net-driver.ts';
@@ -112,14 +90,13 @@ import {
   createMatchWorld,
   type MatchWorld
 } from '../scenes/match/world.ts';
-import { type ProjectedShadows } from '../scenes/match/world/projected-shadow-view.ts';
 import { shapeBoundsOf } from '../scenes/match/world/projected-shadow.ts';
 import {
   loadWorldEmitters,
   type WorldEmitterSet
 } from '../scenes/match/world/world-emitters.ts';
 import { chat } from '../shell/hud/chat-store.ts';
-import { createBotAnimator, SYNC_ALPHA, SYNC_PITCH } from './bot-animator.ts';
+import { createBotAnimator } from './bot-animator.ts';
 import { lookCameraAt } from './camera-look.ts';
 import { cameraParams } from './camera-params.ts';
 import { createDecals } from './decals.ts';
@@ -134,26 +111,16 @@ import {
   sceneToTorque,
   verticalFov
 } from './dev-camera.ts';
-import {
-  DEV_POSE_MARKER,
-  type DevPose,
-  parseDevPose,
-  torqueMatrix
-} from './dev-pose.ts';
+import { DEV_POSE_MARKER, torqueMatrix } from './dev-pose.ts';
 import { type GuiFont, loadGuiFont } from './gui-font.ts';
-import { weaponImageOf } from './image-animation.ts';
 import {
   createLightning,
   type Lightning,
   RECORDS_PER_STRIKE,
   STOCK_LIGHTNING
 } from './lightning.ts';
-import {
-  plateFields,
-  plateFieldsInto,
-  terrainBlocks
-} from './nameplate-rules.ts';
-import { createNameplates, type PlateInput } from './nameplate.ts';
+import { terrainBlocks } from './nameplate-rules.ts';
+import { createNameplates } from './nameplate.ts';
 import { createRadar, type Radar } from './radar.ts';
 import { bindRenderer } from './renderer-binding.ts';
 import { trajectoryAidParams } from './trajectory-aid-params.ts';
@@ -169,9 +136,6 @@ import { createWindArrow, type WindArrow } from './wind-arrow.ts';
 import { createWorldLabels } from './world-labels.ts';
 
 const log = createLogger().scope('match');
-
-/** `T` with its fields writable: a per-entity scratch record the frame refills in place. */
-type Mutable<T> = { -readonly [K in keyof T]: T[K] };
 
 const PROJECTILE_COLOUR = 0xff7a00;
 
@@ -455,58 +419,15 @@ export const createMatchEngine = async (
   );
   // The `Bot n` debug label stays only for `?debug&labels`, where it marks entity ids and teams.
   const debugLabels = debugPerformance && debugParams.labels;
-  type EntityObject = {
-    animator?: ReturnType<typeof createBotAnimator>;
-    holder: Group;
-    /** A field item's `ambient` thread through the clip sampler (T-330) and its clock in seconds (cell 0), set with the model. */
-    itemSampler?: ClipSampler;
-    itemTime?: Float64Array;
-    /** A field item's `ambient` thread (T-145), set once its shape has loaded. */
-    mixer?: AnimationMixer;
-    /** A bot's plate id and the input its fields are written into each frame (T-158: no object per bot per frame). */
-    plate?: { readonly id: string; readonly input: Mutable<PlateInput> };
-    /** The `place` pass that last saw this entity (an integer epoch; `Set.clear` allocates a new table, T-330). */
-    seen?: number;
-    /** A bot's projected shadow slot (T-216), released with the entity. */
-    shadow?: NonNullable<ReturnType<ProjectedShadows['acquire']>>;
-    /** A projectile's shape from the effects (T-150), released with the entity. */
-    shape?: NonNullable<ReturnType<SingleCannonEffects['acquireProjectile']>>;
-    /** The holder's write methods: where the entity is and whether it is drawn (render-kit.md, "Shape templates and views"). */
-    view: ShapeView;
-  };
-  const entities = new Map<number, EntityObject>();
-  // The field-item shape (T-145), loaded on the first item: a model, or null once the dev server had no file for it.
-  let itemShape:
-    | Awaited<ReturnType<typeof loadItemModel>>
-    | null
-    | Promise<void>
-    | undefined;
-  // Weapon shapes, loaded on first use: a model, or null once the dev server had no file for it.
-  const weaponModels = new Map<
-    string,
-    Awaited<ReturnType<typeof loadWeaponModel>> | null | Promise<void>
-  >();
   const projectileGeometry = new SphereGeometry(0.5, 12, 8);
   const projectileMaterial = new MeshBasicNodeMaterial({
     color: PROJECTILE_COLOUR
   });
   projectileMaterial.colorNode = materialColor;
 
-  // Presentation settings the dev inspector may change (none is simulation state); the defaults are the shipped look.
-  const presentation = {
-    alpha: 0,
-    interpolate: true,
-    maxRenderDpr: preset.render.maxRenderDpr
-  };
-
-  /** Hides or shows every bot's holder, for the with/without comparison. */
-  let botsVisible = true;
   let focus: null | number = null;
-  let plateNameOverride: null | { id: number; text: string } = null;
   /** The camera `?debug&camera=` or `match.camera()` froze (T-096), in Torque coordinates; `null` follows the match. */
   let devCamera: DevCamera | null = null;
-  /** The bot pose `?debug&pose=` or `match.pose()` holds (T-028), in Torque coordinates; `null` follows the match. */
-  let devPose: DevPose | null = null;
   let viewport = bus.getState().viewport;
   /** The original's keyboard and mouse bindings (T-140). */
   const controls = createControls();
@@ -526,8 +447,6 @@ export const createMatchEngine = async (
   /** The point the camera looks at, refilled by `placeCamera`. */
   const lookTarget = new Vector3();
   const centerTorque: Vec3 = [0, 0, 0];
-  // A projectile's flight direction, refilled per projectile per frame (T-158).
-  const flight: Vec3 = [0, 0, 0];
   // The rig inputs, refilled each frame (T-158).
   const chaseInput = { elevation: 0, eye: eyeTorque, pos: 0, yaw: 0 };
   const orbitInput = {
@@ -538,10 +457,6 @@ export const createMatchEngine = async (
   };
   let paused = false;
   // Frame time lives in cells, not captured `let`s: a double in a closure variable is a new heap number per write (T-340).
-  /** Entities by id, as the debug seam and the camera need them. */
-  const holderOf = (id: number): Object3D | undefined =>
-    entities.get(id)?.holder;
-
   // The match: a session, its driver and the input source (`sim-loop.ts`). `restart` builds new ones. The closures name
   // `routeLook` and `onTick`, defined below: they are first called by the start, after both exist.
   const simLoop = createSimLoop({
@@ -659,6 +574,37 @@ export const createMatchEngine = async (
   } else {
     scene.add(loadedEffects.group);
   }
+
+  // The entity objects and where they are each frame (`scenes/match/driver.ts`); it owns the item and weapon shapes.
+  const driver = createMatchDriver({
+    /** The plain ball a projectile with no shape of its own is drawn as. */
+    ball: () => new Mesh(projectileGeometry, projectileMaterial),
+    bots: {
+      /** Makes a bot's animator over its model and the content. */
+      animate: (bot) => createBotAnimator(bot, content),
+      /** Makes a bot from the match's bot model. */
+      create: () => botModel.create()
+    },
+    debugLabels,
+    dev: import.meta.env.DEV,
+    effects,
+    effectWeapon: EFFECT_WEAPON,
+    labels,
+    lighting,
+    loaders: {
+      /** Loads the field item's shape. */
+      item: (url) => loadItemModel(url, ktx, lighting),
+      /** Loads a weapon's shape. */
+      weapon: (url) => loadWeaponModel(url, ktx, lighting)
+    },
+    maxRenderDpr: preset.render.maxRenderDpr,
+    plates,
+    scene,
+    shadowBounds: shapeBoundsOf(BOT_SHAPE_URL),
+    shadows: projectedShadows,
+    weaponsAvailable: manifest.weapons
+  });
+  const { holderOf, place, presentation } = driver;
 
   // The mission's `ParticleEmitterNode`s (T-225), drawn from the datablocks in the content. Optional like the effects: a
   // missing particle texture or module leaves the map without them.
@@ -1106,31 +1052,9 @@ export const createMatchEngine = async (
     }
   };
 
-  /**
-   * Takes an entity's holder out of the match: the lighting forgets it, the renderer frees the render objects (and their
-   * uniform buffers) of its meshes, and the scene drops it. A discarded mesh never gets a `dispose` of its own, and
-   * `renderer.dispose()` is the only other thing that frees them (T-220: +12 uniform buffers per restart, and one set per
-   * projectile and item that left the snapshot). Shared geometry, materials and textures stay: the templates own them.
-   */
-  const releaseHolder = (holder: Group) => {
-    lighting.unregister(holder);
-    holder.traverse((node) => {
-      if ('isMesh' in node) {
-        node.dispatchEvent({ type: 'dispose' } as never);
-      }
-    });
-    holder.removeFromParent();
-  };
-
   /** Releases every entity object and what is drawn of the match. */
   const clearMatch = () => {
-    for (const { holder, shadow, shape } of entities.values()) {
-      shadow?.release();
-      shape?.release();
-      releaseHolder(holder);
-    }
-
-    entities.clear();
+    driver.clear();
     effects?.reset();
     worldEmitters?.reset();
     decals.reset();
@@ -1150,6 +1074,9 @@ export const createMatchEngine = async (
     () => {
       projectileGeometry.dispose();
       projectileMaterial.dispose();
+    },
+    () => {
+      driver.dispose();
     },
     () => {
       decals.dispose();
@@ -1179,320 +1106,6 @@ export const createMatchEngine = async (
   if (started !== undefined) {
     return fail(started);
   }
-
-  /** Gives a field item its model, now or when the first load ends (a failed load leaves the holder empty). */
-  const dressItem = (object: {
-    holder: Group;
-    itemSampler?: ClipSampler;
-    itemTime?: Float64Array;
-    mixer?: AnimationMixer;
-  }) => {
-    if (itemShape === undefined) {
-      itemShape = loadItemModel(
-        '/__dev/itempack_g2.ktx2.glb',
-        ktx,
-        lighting
-      ).then(
-        (model) => {
-          itemShape = model;
-
-          for (const found of entities.values()) {
-            if (found.holder.userData.fieldItem === true) {
-              dressItem(found);
-            }
-          }
-        },
-        () => {
-          itemShape = null;
-        }
-      );
-    }
-
-    if (
-      itemShape === null ||
-      itemShape instanceof Promise ||
-      object.itemTime !== undefined
-    ) {
-      return;
-    }
-
-    const made = itemShape.create();
-
-    object.holder.add(made.holder);
-    object.mixer = made.mixer;
-    object.itemSampler = made.sampler;
-    object.itemTime = new Float64Array(1);
-  };
-
-  /** Makes the object for an entity the snapshot introduces: a bot model with a label, a projectile ball or an item. */
-  const createEntity = (entity: EntityView): EntityObject => {
-    if (entity.kind === 'item') {
-      const holder = new Group();
-      const object: EntityObject = { holder, view: createShapeView(holder) };
-
-      holder.userData.fieldItem = true;
-      markFogOrigin(holder);
-      scene.add(holder);
-      lighting.register(holder, { cast: true, receive: true });
-      dressItem(object);
-
-      return object;
-    }
-
-    if (entity.kind === 'projectile') {
-      const holder = new Group();
-      // SingleCannon's own shape (`projectile.dts`, T-150); another weapon, or no effects, keeps the plain ball.
-      const shape =
-        effects !== undefined && entity.defId === EFFECT_WEAPON
-          ? effects.acquireProjectile()
-          : undefined;
-
-      if (shape === undefined) {
-        holder.add(new Mesh(projectileGeometry, projectileMaterial));
-      }
-      // `Projectile::renderObject` fogs the shape by its origin's distance (`bin:0x4b3be0`, `world-fog-shapes.ts`).
-      markFogOrigin(holder);
-      scene.add(holder);
-      lighting.register(holder, { cast: true, receive: false });
-
-      const view = createShapeView(holder);
-
-      return shape === undefined ? { holder, view } : { holder, shape, view };
-    }
-
-    const bot = botModel.create();
-    const { holder } = bot;
-
-    // `Player::renderObject` and `renderMountedImage` fog the player and its weapon by the player origin's distance
-    // (`bin:0x4a77b0`, `bin:0x4a7250`, `world-fog-shapes.ts`).
-    markFogOrigin(holder);
-    scene.add(holder);
-    lighting.register(holder, { cast: true, receive: true });
-
-    // `Player` casts the stock projected shadow (`mGenerateShadow`, `bin:0x4a30b0`); its mounted weapon is drawn into the
-    // same bitmap (`shapeBase.cc:2577-2590`).
-    const shadow =
-      botShadowBounds === undefined
-        ? undefined
-        : projectedShadows.acquire(holder, {
-            bounds: botShadowBounds,
-            nodeOffset: shadowNodeOffset(bot),
-            radius: SHAPE_FACTS.bot01.radius,
-            smallestVisibleSize: SHAPE_FACTS.bot01.smallestVisibleSize
-          });
-
-    if (debugLabels) {
-      labels.add(
-        `bot-${String(entity.id)}`,
-        `Bot ${String(entity.team ?? '?')}`,
-        holder
-      );
-    }
-
-    return {
-      animator: createBotAnimator(bot, content),
-      holder,
-      ...(shadow === undefined ? {} : { shadow }),
-      view: bot.view
-    };
-  };
-
-  // The bounds of `Bot01Shape` the shadow box is sized by (`Shadow::setRadius`, T-216).
-  const botShadowBounds = shapeBoundsOf(BOT_SHAPE_URL);
-
-  /**
-   * The travel of the player's `shadowNode`, `Bip01 Pelvis` (`player.cc:327`), in the ground plane, against its default
-   * translation (`shapeBase.cc:2551-2562`): the shadow's centre follows the pelvis as the body moves. `HYPOTHESIS`: the
-   * bones carry the node's local translation in Torque axes, as the animator writes it, and the pelvis' parent adds none.
-   */
-  const shadowNodeOffset = (bot: ReturnType<typeof botModel.create>) => {
-    const index = bot.bones.findIndex(
-      (node) => node !== undefined && /^Bip01[ _]Pelvis$/u.test(node.name)
-    );
-    const pelvis = bot.bones[index];
-    const rest = bot.rig?.restTranslation;
-
-    // The animator writes each bone's `matrix` only (T-329: `position` is an accessor over `matrix.elements[12..14]`), so the
-    // translation is read from the elements: the same numbers without an accessor call.
-    return (out: [number, number]) => {
-      if (pelvis === undefined || rest === undefined) {
-        out[0] = 0;
-        out[1] = 0;
-
-        return;
-      }
-
-      out[0] = pelvis.matrix.elements[12] - (rest[index * 3] ?? 0);
-      out[1] = pelvis.matrix.elements[13] - (rest[index * 3 + 1] ?? 0);
-    };
-  };
-
-  /** The weapon shape of a mounted-weapon key once it is loaded; the first request starts the load. */
-  const weaponModelFor = (mounted: null | string) => {
-    const image = weaponImageOf(mounted);
-
-    if (!manifest.weapons || mounted === null || image === undefined) {
-      return undefined;
-    }
-
-    const known = weaponModels.get(mounted);
-
-    if (known === undefined) {
-      weaponModels.set(
-        mounted,
-        loadWeaponModel(
-          `/__dev/${image.shape}/weapon.ktx2.glb`,
-          ktx,
-          lighting
-        ).then(
-          (model) => {
-            weaponModels.set(mounted, model);
-          },
-          () => {
-            weaponModels.set(mounted, null);
-          }
-        )
-      );
-    }
-
-    return known instanceof Promise || known === null ? undefined : known;
-  };
-
-  /** The weapon shape an entity mounts once it is loaded; the first request starts the load. */
-  const weaponModelOf = (entity: EntityView) =>
-    weaponModelFor(entity.mountedWeapon);
-
-  /** The ids this frame's snapshot holds, kept between frames so `place` allocates no set. */
-  let placeEpoch = 0;
-  /** The frame's blend fraction (`1` when interpolation is off), in a cell so no branch merges a double (a tagged phi in Maglev code, T-330). */
-  const blendCell = new Float64Array(1);
-  /** The look pitch and tick fraction `animator.syncFromCells` reads, so no double is passed to the call (T-330). */
-  const syncInputs = new Float64Array(2);
-  const poseScratch = createPoseScratch();
-  /** The interpolated transform `place` hands each entity's view (`TRANSFORM_*` slots, Torque axes). */
-  const transformCells = new Float64Array(TRANSFORM_STRIDE);
-  /** Drops the entity object of an id the latest snapshot no longer holds (`place`'s second pass). */
-  const dropIfGone = (object: EntityObject, id: number) => {
-    if (object.seen !== placeEpoch) {
-      object.shadow?.release();
-      object.shape?.release();
-      releaseHolder(object.holder);
-      labels.remove(`bot-${String(id)}`);
-      plates.remove(`bot-${String(id)}`);
-      entities.delete(id);
-    }
-  };
-  /** Moves every entity object to `lerp(prev, curr, alpha)` of the snapshot, and drops the ones that left it. */
-  const place = (snapshot: RenderSnapshot) => {
-    placeEpoch += 1;
-    blendCell[0] = snapshot.alpha;
-    if (!presentation.interpolate) {
-      blendCell[0] = 1;
-    }
-
-    const list = snapshot.entities;
-
-    // eslint-disable-next-line @typescript-eslint/prefer-for-of -- a `for of` makes an iterator per call on the frame path (T-330)
-    for (let index = 0; index < list.length; index += 1) {
-      const entity = list[index];
-
-      if (entity === undefined) {
-        continue;
-      }
-
-      const object = entities.get(entity.id) ?? createEntity(entity);
-
-      entities.set(entity.id, object);
-      object.seen = placeEpoch;
-
-      presentation.alpha = snapshot.alpha;
-
-      poseScratch.alpha = blendCell[0];
-
-      const pose = blendPoseInto(poseScratch, entity.prev, entity.curr);
-      transformCells[TRANSFORM_X] = pose.position[0];
-      transformCells[TRANSFORM_Y] = pose.position[1];
-      transformCells[TRANSFORM_Z] = pose.position[2];
-      transformCells[TRANSFORM_YAW] = pose.yaw;
-      object.view.setTransform(transformCells, 0);
-      if (object.shape !== undefined) {
-        // `createOrientFromDir(velocity)`: the shape flies nose first (`Projectile::interpolateTick`).
-        const flat = Math.cos(pose.pitch);
-
-        flight[0] = -Math.sin(pose.yaw) * flat;
-        flight[1] = Math.cos(pose.yaw) * flat;
-        flight[2] = Math.sin(pose.pitch);
-        object.shape.place(pose.position, flight);
-      }
-      syncInputs[SYNC_PITCH] = pose.pitch;
-      syncInputs[SYNC_ALPHA] = blendCell[0];
-      object.animator?.syncFromCells(entity, syncInputs, weaponModelOf(entity));
-
-      if (devPose?.bot === entity.id) {
-        applyDevPose(object, devPose);
-      } else {
-        object.animator?.pin(undefined);
-      }
-
-      // A field item is drawn once its fade-in has begun (`startFade`, T-145); the fade itself is not drawn.
-      // A bot is drawn until `Destroyed` (`renderWhenDestroyed = 0`, `player.cs:753`); a dead one keeps its body action.
-      object.view.setVisible(
-        (entity.life === 'alive' ||
-          (entity.kind === 'bot' && entity.life === 'dead')) &&
-          (entity.kind === 'bot'
-            ? botsVisible
-            : entity.kind === 'item'
-              ? entity.opacity > 0
-              : true)
-      );
-
-      if (entity.kind === 'bot') {
-        // The plate text is the snapshot's shape name (T-114), not a renderer constant. The id and the input are the
-        // entity's own, refilled in place (T-158).
-        object.plate ??= {
-          id: `bot-${String(entity.id)}`,
-          input: { anchor: object.holder, ...plateFields(entity) }
-        };
-        const { input } = object.plate;
-
-        plateFieldsInto(input, entity);
-        input.anchor = object.holder;
-        if (import.meta.env.DEV && plateNameOverride?.id === entity.id) {
-          input.text = plateNameOverride.text;
-        }
-        plates.set(object.plate.id, input);
-      }
-    }
-
-    // `forEach` with a callback made once: a `for of` over the map makes an iterator and an entry array per entity.
-    entities.forEach(dropIfGone);
-  };
-
-  /** Holds a bot at a dev pose: its place, its heading and the positions of its root and image threads (T-028). */
-  const applyDevPose = (
-    object: { animator?: ReturnType<typeof createBotAnimator>; holder: Group },
-    placed: DevPose
-  ) => {
-    const [x, y, z] = toScene(placed.position);
-
-    object.holder.position.set(x, y, z);
-    object.holder.rotation.y = placed.yaw;
-    object.animator?.pin({
-      imagePosition: placed.imagePosition,
-      ...(placed.imageScale === undefined
-        ? {}
-        : { imageScale: placed.imageScale }),
-      ...(placed.imageSequence === undefined
-        ? {}
-        : { imageSequence: placed.imageSequence }),
-      ...(placed.imageState === undefined
-        ? {}
-        : { imageState: placed.imageState }),
-      ...(placed.pitch === undefined ? {} : { pitch: placed.pitch }),
-      rootPosition: placed.rootPosition,
-      rootSequence: placed.rootSequence
-    });
-  };
 
   /** Puts the three.js camera at a Torque pose. */
   const placeCamera = (pose: CameraPose) => {
@@ -1675,28 +1288,9 @@ export const createMatchEngine = async (
     }
   }
 
-  /** Sets or clears the held bot pose from its parameter text; a bad text is returned and changes nothing. */
-  const setDevPose = (value: null | string) => {
-    if (value === null) {
-      devPose = null;
-
-      return null;
-    }
-
-    const parsed = parseDevPose(value);
-
-    if (parsed instanceof Error) {
-      return parsed;
-    }
-
-    devPose = parsed;
-
-    return null;
-  };
-
   if (debugPerformance) {
     const requested = debugParams.pose;
-    const refused = requested === null ? null : setDevPose(requested);
+    const refused = requested === null ? null : driver.setDevPose(requested);
 
     if (refused !== null) {
       log.warn('pose parameter ignored', { reason: refused.message });
@@ -1874,23 +1468,6 @@ export const createMatchEngine = async (
     }
   };
 
-  /** The seconds the frame's entity step advances by, read by `stepEntity` (a callback made once, not per frame). */
-  const step = { seconds: 0 };
-  /** Advances one entity's animator and mixer by `stepSeconds`. */
-  const stepEntity = ({
-    animator,
-    itemSampler,
-    itemTime,
-    mixer
-  }: EntityObject) => {
-    animator?.update(step.seconds);
-    mixer?.update(step.seconds);
-    if (itemSampler !== undefined && itemTime !== undefined) {
-      itemTime[0] = (itemTime[0] ?? 0) + step.seconds;
-      itemSampler.apply(itemTime);
-    }
-  };
-
   /** One frame of the engine's loop: real time into the fixed loop unless paused or manual, then draw. */
   const frame = (info: FrameInfo) => {
     // The loop's delta, clamped as before: a longer gap is a stall, not play time. The loop runs from the engine's
@@ -1920,8 +1497,8 @@ export const createMatchEngine = async (
         simLoop.advance();
       }
 
-      step.seconds = delta / 1000;
-      entities.forEach(stepEntity);
+      driver.stepTime.seconds = delta / 1000;
+      driver.step();
 
       effects?.advance(delta, simLoop.latest());
       worldEmitters?.advance(delta);
@@ -2047,13 +1624,7 @@ export const createMatchEngine = async (
     detach();
     stopMatch();
 
-    if (
-      itemShape !== undefined &&
-      itemShape !== null &&
-      !(itemShape instanceof Promise)
-    ) {
-      itemShape.dispose();
-    }
+    driver.dispose();
 
     guiFont.dispose();
     windArrow?.dispose();
@@ -2065,12 +1636,6 @@ export const createMatchEngine = async (
     worldEmitters?.dispose();
     decals.dispose();
     aid?.dispose();
-
-    for (const model of weaponModels.values()) {
-      if (model !== null && !(model instanceof Promise)) {
-        model.dispose();
-      }
-    }
 
     // The world last, as it was created first: the stack, the shadow targets and atlas, the terrain and the statics, the
     // loaded shape templates, the replicas, the drops and the scene objects (T-220).
@@ -2120,9 +1685,9 @@ export const createMatchEngine = async (
   if (warmed !== undefined && !manualClock) {
     // The weapon shape loads when a bot first mounts it, which is the turn's start, seconds in. Loading the match's
     // weapon here, and drawing one clone, puts its materials in the warm-up frames (T-158).
-    weaponModelFor(EFFECT_WEAPON);
+    driver.weaponModelFor(EFFECT_WEAPON);
 
-    const weaponLoad = weaponModels.get(EFFECT_WEAPON);
+    const weaponLoad = driver.weaponShape(EFFECT_WEAPON);
 
     if (weaponLoad instanceof Promise) {
       await weaponLoad;
@@ -2131,7 +1696,7 @@ export const createMatchEngine = async (
     draw(warmed);
     draw(warmed);
     // The projectile, explosion, debris and particle materials are not in a frame until the first shot (T-158).
-    const loadedWeapon = weaponModels.get(EFFECT_WEAPON);
+    const loadedWeapon = driver.weaponShape(EFFECT_WEAPON);
     const warmWeapon =
       loadedWeapon instanceof Promise || loadedWeapon === undefined
         ? undefined
@@ -2281,12 +1846,12 @@ export const createMatchEngine = async (
 
     const withBots = await readFrame();
 
-    botsVisible = false;
+    driver.setBotsVisible(false);
     draw(snapshot);
 
     const withoutBots = await readFrame();
 
-    botsVisible = true;
+    driver.setBotsVisible(true);
     draw(snapshot);
     camera.updateMatrixWorld();
 
@@ -2490,7 +2055,7 @@ export const createMatchEngine = async (
             maxItems: fieldItemLimit(content),
             /** Overrides a plate label for captures without changing the simulation. */
             plateName: (id: number, text: null | string) => {
-              plateNameOverride = text === null ? null : { id, text };
+              driver.setPlateName(id, text);
             }
           }
         : {}),
@@ -2592,7 +2157,7 @@ export const createMatchEngine = async (
           place(snapshot);
         }
 
-        return [...entities]
+        return [...driver.entities]
           .filter(([, object]) => object.animator !== undefined)
           .map(([id, object]) => ({ id, ...object.animator?.active() }));
       },
@@ -2765,14 +2330,15 @@ export const createMatchEngine = async (
        * Holds one bot at `bot;x,y,z;yaw;sequence;rootPos;imagePos` in Torque coordinates, with its root and image
        * threads at fixed positions (T-028), or releases it with `null`. Returns the refusal message, or `null`.
        */
-      pose: (value: null | string) => setDevPose(value)?.message ?? null,
+      pose: (value: null | string) => driver.setDevPose(value)?.message ?? null,
       /**
        * The bot the pose holds (or the one given), as Torque would print it: entity id, its world matrix, the position
        * and heading, and the clips and positions of its threads; `null` when no such bot is drawn (T-028).
        */
       poseState: (id?: number) => {
-        const target = id ?? devPose?.bot;
-        const object = target === undefined ? undefined : entities.get(target);
+        const target = id ?? driver.devPose()?.bot;
+        const object =
+          target === undefined ? undefined : driver.entities.get(target);
 
         if (target === undefined || object === undefined) {
           return null;
@@ -2795,7 +2361,7 @@ export const createMatchEngine = async (
               ? null
               : head.getWorldPosition(new Vector3()).y -
                 object.holder.position.y,
-          held: devPose?.bot === target,
+          held: driver.devPose()?.bot === target,
           id: target,
           marker: DEV_POSE_MARKER,
           matrixTorque: torqueMatrix(torque, yaw),
@@ -2918,7 +2484,7 @@ export const createMatchEngine = async (
       calls: renderer.info.render.drawCalls,
       decals: decals.stats(),
       effects: effects?.stats() ?? null,
-      entities: entities.size,
+      entities: driver.entities.size,
       features: pipeline.ownedResources(),
       // The roots the lighting holds: a holder that left the match and stayed here is a leak (T-220).
       registered: lighting.describe().registered,

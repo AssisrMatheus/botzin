@@ -16,7 +16,7 @@ draws, and [principles.md](../engine/principles.md) throughout.
 
 | Folder                | Holds                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
 | --------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `scenes/match/`       | the scene module (`scene.ts`), `resolve.ts`, `plan-assets.ts`, `state.ts`, the camera rig, the controls, the HUD wiring and feeds (`hud-wiring.ts`, `hud-feeds.ts`, `match-hud*`), and the world (`world.ts`)                                                                                                                                                                                                                                                                           |
+| `scenes/match/`       | the scene module (`scene.ts`), `resolve.ts`, `plan-assets.ts`, `state.ts`, the driver (`driver.ts`), the camera rig, the controls, the HUD wiring and feeds (`hud-wiring.ts`, `hud-feeds.ts`, `match-hud*`), and the world (`world.ts`)                                                                                                                                                                                                                                                 |
 | `scenes/match/sim/`   | the lobby's choices and their URL reading rules (`bot-count.ts`, `difficulty.ts`, `items.ts`, `map-param.ts`), the dev scenario (`scenario.ts`, `scenario-load.ts`), the sim's WebAssembly session and its bridges (`sim-wasm.ts`), the match setup (`match-setup.ts`), the shapes blob (`shape-blob.ts`), the fixed loop and the tick driver, the sim loop (`sim-loop.ts`), the boot files (`sim-files.ts`), the input source, the scripted inputs and aim, the frame and input blocks |
 | `scenes/match/world/` | what only the match draws of its map: the scene objects (`match-scene-objects.ts`, `world-scene-objects.ts`, `world-effects.ts`, `movie-pose.ts`, `map-scenery.ts`), the sun flare (`sun-flare*.ts`), the replicated shapes (`match-replicas.ts`, `replicated-shapes.ts`), the precipitation, the projected shadows (`projected-shadow*.ts`) and the world's emitters (`world-emitters.ts`), each with its tests                                                                        |
 | `scenes/match/net/`   | the room, the transport choice, the net link and driver, chat over the link                                                                                                                                                                                                                                                                                                                                                                                                             |
@@ -41,9 +41,10 @@ returns the scene the manager drives:
 - `dispose()`: detaches them and releases everything the body created. The renderer, the KTX2 loader, the loop and the
   `pagehide` handling are the engine's.
 
-The body itself still lives in `renderer/match-engine.ts` (entities, camera, sim, net, audio, effects, HUD, warm-up,
-seam) and is cut into the scene's own modules by T-382 to T-393. Its boot and its world are already out of it:
-`scenes/match/sim/sim-files.ts` and `scenes/match/world.ts` (below). A host shares its room through the page's
+The body itself still lives in `renderer/match-engine.ts` (camera, net, audio, effects, HUD, warm-up,
+seam) and is cut into the scene's own modules by T-383 to T-393. Its boot and its world are already out of it:
+`scenes/match/sim/sim-files.ts` and `scenes/match/world.ts` (below), and so are its sim loop and its entities
+(`scenes/match/sim/sim-loop.ts`, `scenes/match/driver.ts`). A host shares its room through the page's
 `shareRoom`, and a version reload goes through the page's `replace`: the match reads and writes no URL.
 
 The match's lever groups (`camera`, `effects`, `trajectoryAid`, `lightning`, `missionAreaWall`, `skyBans`, `skyClouds`,
@@ -223,13 +224,53 @@ active-match record, the room id (null for a local match) and the versions the r
 A failed connection attempt (a refused version included, which the version gate reports through the same callback)
 shows `failed` only while waiting; the link and the pump keep running, as before, so a later join still starts the match.
 
+## The driver
+
+`scenes/match/driver.ts` (`createMatchDriver`, T-382) owns the match's entity objects: for each bot, projectile and field
+item in the snapshot one holder in the scene, its shadow slot, its projectile shape, its animator and its plate. It
+holds no game rule; everything it writes is read from the snapshot. The GPU-bound parts come in as capabilities (the bot
+model and its animator, the shadows, the effects' projectile, the lighting, the two shape loaders, the plates and label
+sinks, the scene), so a test drives it with fakes. The body creates one driver after the effects and disposes it with the match.
+
+- **Place.** `place(snapshot)` runs once per draw. For each entity of the snapshot, in order: build its object on first
+  sight (below), write its position and heading at `lerp(prev, curr, alpha)` (alpha is 1 when `presentation.interpolate`
+  is off) through the view's `TRANSFORM_*` cells, place a projectile's shape nose first, sync the bot's animator (look pitch
+  and blend in the `SYNC_*` cells, the weapon model once loaded), hold the bot at the dev pose or release its pin, set
+  visibility (alive or, for a bot, dead; a bot only while bots are shown; an item once its fade has begun) and write the
+  bot's plate input into the plate sink (`bot-<id>`, refilled in place, once per frame). Then every entity the snapshot no
+  longer holds is dropped.
+- **Appeared and disappeared** ([render-kit.md](../engine/render-kit.md#appeared-and-disappeared)). `lists` holds two
+  preallocated `Int32Array` lists with their counts: the ids built on first sight and the ids dropped, since the lists were
+  last emptied. They empty when `place` sees another `snapshot.tick` (and on `clear`), so every `place` of one tick adds to
+  the same lists. A list doubles its store when full (a rare growth, not a per-tick allocation).
+- **First sight.** A bot is a bot-model instance (fogged by its origin, registered with the lighting, with a projected
+  shadow slot where the bot shape has bounds, a `Bot n` label under `?debug&labels`, then its animator); a projectile of
+  the effects' weapon takes the effects' shape, any other the plain ball; an item is an empty holder dressed with the item
+  shape once it has loaded. An entity is built once: its id stays in the map until the snapshot drops it.
+- **Drop.** `dropIfGone` releases the shadow slot, the projectile shape and the holder (the lighting forgets it, its
+  meshes get a `dispose` event so the renderer frees their render objects, the scene drops it), removes the label and the
+  plate, and forgets the id. Each is released once.
+- **Shapes.** `weaponModelFor(key)` answers the weapon shape once loaded and starts one load per key on the first request
+  (`startWeaponLoad(mounted, shape)`; it holds no closure over the key, so a call that asks again allocates nothing, P1 of
+  T-360). A failed load is remembered as `null` and not retried. The item shape loads on the first item.
+- **Dev pose.** `setDevPose(text)` holds one bot at a Torque pose (the `pose` param's text, parsed by `parseDevPose`);
+  `place` applies it to that bot only, and `null` releases it. A bad text is returned and changes nothing.
+- **Dispose.** `clear` (a restart) releases every entity object. `dispose` clears, frees the item shape and every weapon
+  shape, and marks the driver so a load still running frees its model when it arrives instead of keeping it.
+- **Step.** `step()` advances every animator, mixer and item sampler once by `stepCell[0]` seconds, the cell the body
+  writes each frame.
+- **Debug.** `entities` (read-only), `holderOf`, `devPose`, `setBotsVisible`, `setPlateName` (applies only when the body
+  says it is a development build) and `weaponShape` serve the camera, the debug seam and the warm-up.
+
 ## Covers
 
 - `apps/game/src/scenes/match/` the match scene's files (moved by T-376; the scene's composition follows in T-377 to T-393)
-- `apps/game/src/renderer/match-engine.ts` the match's body, until T-382 to T-393 cut it into the scene's modules
+- `apps/game/src/renderer/match-engine.ts` the match's body, until T-383 to T-393 cut it into the scene's modules
 - `apps/game/src/scenes/match/match-params.ts` the lever groups the match binds
 - `apps/game/src/scenes/match/world.ts` the match's world: its build order, disposer and the world part of a frame
 - `apps/game/src/scenes/match/world/` the match's scenery, scene objects, sun flare, replicas, precipitation, projected shadows and emitters
 - `apps/game/src/scenes/match/sim/sim-files.ts` the boot files and their named errors
 - `apps/game/src/scenes/match/sim/sim-loop.ts` the match's sim loop: session, driver, failure, time block, alpha ring and rays (T-380)
 - `apps/game/src/scenes/match/net/net-session.ts` the match's net session: join, message and leave handling, the rollback pump, the link and the state store with its effect runner (T-381)
+- `apps/game/src/scenes/match/driver.ts` the match's entity driver: views on first sight, placement, the appeared and disappeared lists, the dev pose and the shape loads (T-382)
+- `apps/game/src/scenes/match/sim/tick-driver.ts` the fixed-tick driver (`createTickDriver`, renamed from `createMatchDriver` in T-382)

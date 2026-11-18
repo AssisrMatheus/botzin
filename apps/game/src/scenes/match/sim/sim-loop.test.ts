@@ -20,7 +20,7 @@ import {
   type SimSession,
   SimStepError
 } from './sim-wasm.ts';
-import { createMatchDriver } from './tick-driver.ts';
+import { createTickDriver } from './tick-driver.ts';
 
 // Built by `pnpm build` of `@botzin/sim` (`rust-gate build-wasm`); the app's `test` task depends on `^build`.
 const WASM = new URL(
@@ -196,7 +196,7 @@ describe('start', () => {
     const { loop, spy } = await makeLoop({
       /** A driver whose first snapshot is a failure. */
       createDriver: (options) => ({
-        ...createMatchDriver(options),
+        ...createTickDriver(options),
         /** Reports a failed first snapshot. */
         latest: () => broken
       })
@@ -216,7 +216,7 @@ describe('advance', () => {
     const { loop } = await makeLoop({
       /** A driver that records the milliseconds it is fed. */
       createDriver: (options) => {
-        const real = createMatchDriver(options);
+        const real = createTickDriver(options);
 
         return {
           ...real,
@@ -448,7 +448,7 @@ describe('the fed time', () => {
     const { loop } = await makeLoop({
       /** A driver that counts its `stats()` calls. */
       createDriver: (options) => {
-        const real = createMatchDriver(options);
+        const real = createTickDriver(options);
 
         return {
           ...real,

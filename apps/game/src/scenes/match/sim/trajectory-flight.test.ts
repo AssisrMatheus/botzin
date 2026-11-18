@@ -21,7 +21,7 @@ import {
   PATH_SAMPLE_FLOATS,
   type SimSession
 } from './sim-wasm.ts';
-import { createMatchDriver } from './tick-driver.ts';
+import { createTickDriver } from './tick-driver.ts';
 
 const WASM = new URL(
   '../../../../../../packages/sim/dist/botzin_sim.wasm',
@@ -29,7 +29,7 @@ const WASM = new URL(
 );
 const CELLS = 256 * 256;
 const TICK_MS = 32;
-// The synthetic terrain is at zero, so the test spawns start at ground level too (as `match-driver.test.ts`).
+// The synthetic terrain is at zero, so the test spawns start at ground level too (as `tick-driver.test.ts`).
 const CONTENT = JSON.stringify({
   ...content,
   maps: {
@@ -86,7 +86,7 @@ const shoot = (session: SimSession, holdTicks = 50) => {
     script: createFireScript({ holdTicks, shots: 1 })
   });
   let activeTicks = 0;
-  const driver = createMatchDriver({
+  const driver = createTickDriver({
     /**
      * The script's inputs with a small upward pitch every tick, except after the 40th tick of the active phase: the aim is then
      * the same whether the trigger is held 50 or 51 ticks.

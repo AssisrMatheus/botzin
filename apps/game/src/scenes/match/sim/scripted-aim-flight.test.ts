@@ -12,7 +12,7 @@ import { createInputSource } from './input-source.ts';
 import { hotSeatSetup } from './match-setup.ts';
 import { createFireScript } from './scripted-inputs.ts';
 import { loadSimWasm } from './sim-wasm.ts';
-import { createMatchDriver } from './tick-driver.ts';
+import { createTickDriver } from './tick-driver.ts';
 
 const WASM = new URL(
   '../../../../../../packages/sim/dist/botzin_sim.wasm',
@@ -90,7 +90,7 @@ describe('the aid-guided fire script in the simulation', () => {
     const enemyHits = new Set<number>();
     let lastShooter: null | number = null;
     let deaths = 0;
-    const driver = createMatchDriver({
+    const driver = createTickDriver({
       /** Each client's input from its own script, as each page of a relay match sends its own. */
       inputs: (snapshot: RenderSnapshot, nextTick: number) =>
         sources.flatMap((source) => source(snapshot, nextTick)),

@@ -31,7 +31,7 @@ export type TickReport = {
 };
 
 /** Creates the driver over a session, the content keys of its snapshot reader and an input source. */
-export const createMatchDriver = ({
+export const createTickDriver = ({
   inputs,
   keys,
   onTick,

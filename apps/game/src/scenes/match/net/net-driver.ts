@@ -1,5 +1,5 @@
 // The match driver for a rollback match (T-066): the fixed-tick loop around one rollback session. Like
-// `match-driver.ts` it turns wall-clock time into ticks and reads each snapshot back through the frame reader (T-165); in
+// `tick-driver.ts` it turns wall-clock time into ticks and reads each snapshot back through the frame reader (T-165); in
 // addition it moves bytes: the local input in, the peer's messages in, the message to send out. Prediction, rollback,
 // input delay and the confirmed hashes are all inside the module, so no game rule is here (INV-STRUCTURE-005).
 import type { ContentKeys } from '@botzin/snapshot/snapshot';

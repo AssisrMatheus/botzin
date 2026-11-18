@@ -8,7 +8,7 @@ import { createInputSource } from './input-source.ts';
 import { clientIdsOf, hotSeatSetup } from './match-setup.ts';
 import { createFireScript } from './scripted-inputs.ts';
 import { loadSimWasm, SimCreateError, type SimSession } from './sim-wasm.ts';
-import { createMatchDriver, type TickReport } from './tick-driver.ts';
+import { createTickDriver, type TickReport } from './tick-driver.ts';
 
 // Built by `pnpm build` of `@botzin/sim` (`rust-gate build-wasm`); the app's `test` task depends on `^build`.
 const WASM = new URL(
@@ -88,7 +88,7 @@ const drive = (session: SimSession, shots: number) => {
   /** Aims above the flat ground so the shot does not land beside its shooter (T-152: negative `Move` pitch looks up). */
   const inputs = (snapshot: RenderSnapshot, nextTick: number) =>
     source(snapshot, nextTick).map((input) => ({ ...input, pitch: -0.01 }));
-  const driver = createMatchDriver({
+  const driver = createTickDriver({
     inputs,
     keys: contentKeys(content),
     onTick: record,
