@@ -13,15 +13,15 @@ HUD and overlays.
 
 ## Done when
 
-- [ ] The oracle above passes on the real GPU, each run through `tooling/run-record`
-- [ ] Tests moved beside their module; `pnpm --filter @botzin/doc-links start check` PASS
-- [ ] Moved code keeps its citations and gains `// spec:` lines; the governing spec gains its `## Covers` entry in the same commit (or `Spec-unchanged:`)
-- [ ] `apps/game/e2e/allocation-sites.ts` path keys follow any move in the same commit (D4)
+- [x] The oracle above passes on the real GPU, each run through `tooling/run-record`
+- [x] Tests moved beside their module; `pnpm --filter @botzin/doc-links start check` PASS
+- [x] Moved code keeps its citations and gains `// spec:` lines; the governing spec gains its `## Covers` entry in the same commit (or `Spec-unchanged:`)
+- [x] `apps/game/e2e/allocation-sites.ts` path keys follow any move in the same commit (D4)
 
 ## Notes / evidence
 
 From the T-370 split plan (re-architect, 2026-11-17, `work/t-370-plan/plan.md` "T-370m"; owner answers and
-orchestrator defaults in [T-370](T-370-match-scene.md)):
+orchestrator defaults in [T-370](../open/T-370-match-scene.md)):
 
 - **Creates:** `scenes/match/hud.ts`: labels, GUI font, nameplates and their field, wind arrow, radar, trajectory aid,
   `createHudWiring`, the HUD feed, chat gestures (lines 692-774, 1066-1097, 1208-1258, the aid upload in `onTick`, the
@@ -81,3 +81,7 @@ gone (owner Q13).
 - Finding 9: new `hud/radar-params.test.ts` (defaults 400 and 0.9 and the rest against their citations; N05, N06), two `shell/hud/gui-font-metrics.test.ts` cases (astral character: xs `[0, 6, 6]`; non-array `chars` returns an Error; G02, G05).
 - Kill evidence: H10, H19, H34, N05, N06, G02, G05 applied by hand from `work/t388/oracle/mutants.json`, KILLED 7/7, reverted. N03, G01 stay equivalent.
 - No production change for T-388. Runs: none needed beyond the T-385 records (no production code touched).
+
+### Validation 2: 2026-11-18, re-architect (batch validator, wave 3 first batch, last pass)
+
+- **Verdict:** PASS, mutants 49/51 (equivalent N03, G01); every pass-1 survivor dies in the test named after its finding (`work/t388/oracle/run-2.log`).
