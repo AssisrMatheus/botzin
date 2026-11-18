@@ -13,15 +13,15 @@ The match camera rig.
 
 ## Done when
 
-- [ ] The oracle above passes on the real GPU, each run through `tooling/run-record`
-- [ ] Tests moved beside their module; `pnpm --filter @botzin/doc-links start check` PASS
-- [ ] Moved code keeps its citations and gains `// spec:` lines; the governing spec gains its `## Covers` entry in the same commit (or `Spec-unchanged:`)
-- [ ] `apps/game/e2e/allocation-sites.ts` path keys follow any move in the same commit (D4)
+- [x] The oracle above passes on the real GPU, each run through `tooling/run-record`
+- [x] Tests moved beside their module; `pnpm --filter @botzin/doc-links start check` PASS
+- [x] Moved code keeps its citations and gains `// spec:` lines; the governing spec gains its `## Covers` entry in the same commit (or `Spec-unchanged:`)
+- [x] `apps/game/e2e/allocation-sites.ts` path keys follow any move in the same commit (D4)
 
 ## Notes / evidence
 
 From the T-370 split plan (re-architect, 2026-11-17, `work/t-370-plan/plan.md` "T-370j"; owner answers and
-orchestrator defaults in [T-370](T-370-match-scene.md)):
+orchestrator defaults in [T-370](../open/T-370-match-scene.md)):
 
 - **Creates:** the match rig in `scenes/match/camera-rig.ts` with the camera-rigs.md contract (`camera`,
   `update(info)`, `cut`, `onCameraChange`, `dispose`), absorbing lines 840-871, 1099-1199, 1866-2093: director, rig
@@ -96,3 +96,8 @@ gone (owner Q13).
 ### Validation 2: 2026-11-18, re-architect (batch validator, wave 3 first batch, last pass)
 
 - **Verdict:** FAIL, mutants 69/75 (equivalent R14, V14; M02 pinned by Classic row 10: PASS on `be46cff`, FAIL with the mutant). The fix behaves exactly like the old body (same sizes at the same moments, the cap read live, one restore) and all five mutants of `render-scale-cap.ts` die. What fails: three of the body's call sites to the cap module are pinned by no test or record (M01 `renderScaleCap.apply()` in `applyViewport`; M03 `applyViewport()` at `activate`; M04 the scope's disposer passed to `holdRenderScaleCap`). The validator's smallest fix: one source-order test beside `debug/dev-inspector.test.ts`, which already reads `match-engine.ts`. Minor: `render-scale-cap.test.ts` should cite `engine-and-scene.md#viewport`. For the owner: Q10 says the scene sets the cap on `activate`; exact behaviour needs it at create while the warm-up runs inside the body (Q7, until T-393). **Second pass failed: awaiting owner.**
+
+### Closed: 2026-11-18, orchestrator (owner decisions)
+
+- The owner chose the validator's source-order test, closed on the orchestrator's check, with no third validator pass. `render-scale-cap.test.ts` gains three cases that read `renderer/match-engine.ts` (the cap held on the scope's disposer before the first `applyViewport`; `applyViewport` re-applying the live cap first; `activate` taking the size again) and cites `engine-and-scene.md#viewport`. Check: the fixed oracle unchanged, `work/t385/oracle/run-3/`: every mutant dies except R14 and V14, the two recorded equivalents (M01, M03, M04 and M02 now die in the unit run).
+- The owner also decided the cap's timing: at create until T-393, because the warm-up runs inside the body; the spec says it departs from Q10's wording, and T-393 carries the follow-up.

@@ -40,6 +40,8 @@ gone (owner Q13).
 
 **Batch boundary B4: this child closes the batch with the T-370 oracle.**
 
+- **From T-385 (owner, 2026-11-18):** the match sets its render-scale cap at create only because the warm-up runs inside the body; when the warm-up moves to the manager, decide again between create and `activate` (owner Q10 says `activate`) and keep the sizes the warm-up renders at. The body's three uses of `scenes/match/render-scale-cap.ts` are pinned by a source-order test in `render-scale-cap.test.ts`; when the body is deleted, that wiring moves into the scene and is unit-tested there, and the source test goes.
+
 ## Questions
 
 ## Attempt log

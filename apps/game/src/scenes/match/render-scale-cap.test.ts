@@ -1,4 +1,5 @@
 // The match's render-scale cap holder (T-385): the restore is registered at creation, once.
+// spec: docs/specs/game/engine/engine-and-scene.md#viewport
 import { describe, expect, test } from 'bun:test';
 
 import type { GameBus, Viewport } from '../../shell/game-bus.ts';
@@ -93,5 +94,39 @@ describe('holdRenderScaleCap', () => {
     held.apply();
 
     expect(sizes).toEqual(['1680x945']);
+  });
+});
+
+// The body (`renderer/match-engine.ts`) cannot be built in a unit test, so its three uses of the holder are pinned on
+// its source until T-393 moves this wiring into the scene (T-385, Validation 2: mutants M01, M03, M04).
+describe("the body's wiring of the render-scale cap", () => {
+  /** The body's source text. */
+  const body = () =>
+    Bun.file(new URL('../../renderer/match-engine.ts', import.meta.url)).text();
+
+  test('the cap is held on the scope disposer before the first applyViewport', async () => {
+    const text = await body();
+    const held = text.search(
+      /holdRenderScaleCap\(\s*context\.viewport,\s*\(\) => presentation\.maxRenderDpr,\s*disposer\s*\)/u
+    );
+    const firstApply = text.search(/\n {2}applyViewport\(\);/u);
+
+    expect(held).toBeGreaterThan(-1);
+    expect(firstApply).toBeGreaterThan(held);
+  });
+
+  test('applyViewport re-applies the live cap first', async () => {
+    expect(await body()).toMatch(
+      /const applyViewport = \(\) => \{\s*renderScaleCap\.apply\(\);/u
+    );
+  });
+
+  test('activate takes the size again', async () => {
+    const text = await body();
+    const start = text.indexOf('const activate = () => {');
+    const end = text.indexOf('\n  };', start);
+
+    expect(start).toBeGreaterThan(-1);
+    expect(text.slice(start, end)).toMatch(/\n {4}applyViewport\(\);/u);
   });
 });
