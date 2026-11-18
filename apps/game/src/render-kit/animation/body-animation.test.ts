@@ -20,7 +20,7 @@ import {
 
 /** The converted Bot01 shape under `work/` (git-ignored); the test that reads it is skipped, visibly, without it. */
 const PLAYER_GLB = new URL(
-  '../../../../work/converted/data/shapes/player/bot01/player.glb',
+  '../../../../../work/converted/data/shapes/player/bot01/player.glb',
   import.meta.url
 ).pathname;
 
@@ -56,6 +56,32 @@ describe('the snapshot body sequence selects the Bot01 clip (T-149)', () => {
       false,
       false,
       false
+    ]);
+  });
+
+  // The null action (`0x1ff`, a new action thread before its first action) is not the root action: `updateLookAnimation`
+  // tests `Player+0x8a8 == 0` (`bin:0x4a41d8 cmp dword [esi+0x8a8],0; jne 0x4a4203`), so the arm holds 0.5.
+  // spec: docs/research/bot-weapon-rendering.md#the-look-thread-attempt-2
+  test('the null action is not a root pose: the arm does not follow the pitch', () => {
+    expect(isRootSequence(null)).toBe(false);
+  });
+
+  // The arm thread follows the pitch only during the root action (`Player+0x8a8 == 0`, `bin:0x4a41d8`). The root action
+  // plays `root` with no weapon and `shot<item>root` with one (`setItemAnim`; the original's root thread on
+  // `shotrifleroot` with action 0, `docs/research/bot-weapon-rendering.md`), which are sequences 0, 10, 12, 14 and 16
+  // (`script:base/data/shapes/player/bot01/player.cs:2-28`); every other sequence belongs to another action.
+  // spec: docs/research/bot-weapon-rendering.md#the-look-thread-attempt-2
+  test('the root poses are root, rifle, backpack, pistol and launcher roots, and no other sequence', () => {
+    const roots = BOT01_SEQUENCES.flatMap((name, index) =>
+      isRootSequence(index) ? [name] : []
+    );
+
+    expect(roots).toEqual([
+      'root',
+      'shotrifleroot',
+      'shotbackpackroot',
+      'shotpistolroot',
+      'shotlauncherroot'
     ]);
   });
 

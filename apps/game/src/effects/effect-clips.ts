@@ -1,6 +1,6 @@
 // Plays an effect shape's clips without `AnimationMixer` (T-328). The mixer's `update` allocates every call (its bindings
 // and interpolants store results in object fields, boxed by the browser: 44 to 54 B per frame for the projectile clips and
-// 11 to 13 for the shockwave in `work/t-328/gate-a.out`). `renderer/clip-sampler.ts` plays the linear tracks over typed
+// 11 to 13 for the shockwave in `work/t-328/gate-a.out`). `render-kit/animation/clip-sampler.ts` plays the linear tracks over typed
 // arrays; the converted effect clips also carry step (discrete) `scale` tracks on the visual mesh, which the sampler
 // refuses. This wrapper keeps those few tracks and applies them itself:
 //
@@ -18,7 +18,7 @@ import {
   PropertyBinding
 } from 'three/webgpu';
 
-import { createClipPlayer } from '../renderer/clip-sampler.ts';
+import { createClipPlayer } from '../render-kit/animation/clip-sampler.ts';
 
 /** What {@link createEffectClips} makes. */
 export type EffectClips = {

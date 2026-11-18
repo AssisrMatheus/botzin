@@ -45,11 +45,14 @@ export const TICK_SECONDS = 0.032;
 export const bodySequenceName = (index: null | number): string | undefined =>
   index === null ? undefined : BOT01_SEQUENCES[index];
 
-/** Whether the thread plays a root pose, the action during which the arm thread follows the pitch (`Player+0x8a8 == 0`). */
+/**
+ * Whether the thread plays a root pose, the action during which the arm thread follows the pitch (`Player+0x8a8 == 0`,
+ * `bin:0x4a41d8`). A `null` sequence is the null action (`0x1ff`, a new action thread before its first action,
+ * `docs/research/physics.md` T-101), which is not 0: the arm holds 0.5 and `look` follows the pitch.
+ */
 export const isRootSequence = (index: null | number) =>
-  index === null ||
   index === 0 ||
-  (index >= 10 && index <= 16 && index % 2 === 0);
+  (index !== null && index >= 10 && index <= 16 && index % 2 === 0);
 
 /**
  * Where inside its clip to draw the thread, 0 to 1: the sim's position at its latest tick plus the fraction of the next

@@ -210,7 +210,7 @@ with the time the loop was fed, not with the wall clock.
 
 ## Animation
 
-T-065. `renderer/image-animation.ts` (the mapping, as data), `bot-animator.ts` (the three.js mixers) and `render-kit/shapes/shape-template.ts`
+T-065. `renderer/image-animation.ts` (the mapping, as data), `bot-animator.ts` (drives the kit's pose state and clip player, `render-kit/animation/`, with no `AnimationMixer`, T-369) and `render-kit/shapes/shape-template.ts`
 (shape loading). The simulation decides the image state; the shell only names the clip it selects (INV-STRUCTURE-005).
 The original has two separate sets of threads, and the port keeps them apart:
 

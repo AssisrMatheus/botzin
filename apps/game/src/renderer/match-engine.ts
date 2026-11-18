@@ -30,9 +30,9 @@ import {
 } from 'three/webgpu';
 
 import type { InputSource, TickReport } from '../match/match-driver.ts';
+import type { ClipSampler } from '../render-kit/animation/clip-sampler.ts';
 import type { createToneGrade } from '../render-kit/stack/features/tone-grade.ts';
 import type { GameBus } from '../shell/game-bus.ts';
-import type { ClipSampler } from './clip-sampler.ts';
 
 import { createMatchAudio } from '../audio/match-audio.ts';
 import { readMissionSounds } from '../audio/mission-audio.ts';

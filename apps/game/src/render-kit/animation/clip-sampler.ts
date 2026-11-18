@@ -1,5 +1,6 @@
-// Plays a looping glTF clip of linear position, quaternion and scale tracks onto the nodes of a shape without
-// `AnimationMixer` (T-329). The mixer evaluates every track through megamorphic `Interpolant.evaluate` calls and stores
+// spec: docs/specs/game/engine/animation.md#mechanics
+// Plays a looping glTF clip of linear or step (`InterpolateDiscrete`, T-369) position, quaternion and scale tracks onto
+// the nodes of a shape without `AnimationMixer` (T-329). The mixer evaluates every track through megamorphic `Interpolant.evaluate` calls and stores
 // each result in object fields, which the browser boxes: 0.5 KB per frame for the world's two `outdoorflash` shapes and
 // the whales (`work/t-329/r4.out`). This sampler does the same arithmetic over typed arrays and writes each node's local
 // `matrix` (the way `bot-animator.ts` `poseBoneMatrix` does a bone), so a frame allocates nothing.
@@ -13,6 +14,7 @@
 
 import {
   AnimationClip,
+  InterpolateDiscrete,
   InterpolateLinear,
   Object3D,
   PropertyBinding,
@@ -42,6 +44,12 @@ type Node = {
 type Track = {
   /** The base of the node's component in {@link Node.state}: 0 position, 3 quaternion, 7 scale. */
   readonly at: number;
+  /**
+   * A step track (`InterpolateDiscrete`): it holds the key at or before the time, as `DiscreteInterpolant` does
+   * (`math/interpolants/DiscreteInterpolant.js`, `copySampleValue_(i1 - 1)`); the guided missile's `fire`, `deactivate`
+   * and `reload` (T-369).
+   */
+  readonly discrete: boolean;
   node: number;
   readonly object: Object3D;
   readonly times: Float32Array;
@@ -173,10 +181,19 @@ const sampleTrack = (track: Track, nodes: readonly Node[]) => {
     }
   }
 
+  const from = low * width;
+
+  if (track.discrete) {
+    for (let i = 0; i < width; i += 1) {
+      state[at + i] = values[from + i] ?? 0;
+    }
+
+    return;
+  }
+
   const t0 = times[low] ?? 0;
   const t1 = times[high] ?? 0;
   const alpha = (time - t0) / (t1 - t0);
-  const from = low * width;
   const to = high * width;
 
   if (width === 3) {
@@ -248,8 +265,8 @@ const sampleTrack = (track: Track, nodes: readonly Node[]) => {
 /** The clips of one shape that play without `AnimationMixer`, over the nodes they animate (see {@link createClipPlayer}). */
 export type ClipPlayer = {
   /**
-   * Registers `clip` and returns its index, or -1 when a track is not a linear position, quaternion or scale track of a node
-   * that exists (the caller keeps the mixer for that clip). Nodes the clip is the first to animate join the player with their
+   * Registers `clip` and returns its index, or -1 when a track is not a linear or step position, quaternion or scale track
+   * of a node that exists (the caller leaves that clip's thread at rest). Nodes the clip is the first to animate join the player with their
    * transform at this moment, so register a clip before another one has posed its nodes.
    */
   readonly add: (clip: AnimationClip) => number;
@@ -272,7 +289,7 @@ export type ClipPlayer = {
 type Entry = { readonly duration: number; readonly tracks: Track[] };
 
 /**
- * Makes the player of the clips of a shape: linear position, quaternion and scale tracks over typed arrays, writing each
+ * Makes the player of the clips of a shape: linear or step position, quaternion and scale tracks over typed arrays, writing each
  * node's local matrix. The nodes' `matrixAutoUpdate` goes off the first time a clip animates them: their `position`,
  * `quaternion` and `scale` are accessors over the player's state, no longer fields the mixer would write.
  */
@@ -310,7 +327,8 @@ export const createClipPlayer = (root: Object3D): ClipPlayer => {
           object === undefined ||
           extra.propertyIndex !== undefined ||
           extra.objectName !== undefined ||
-          track.getInterpolation() !== InterpolateLinear ||
+          (track.getInterpolation() !== InterpolateLinear &&
+            track.getInterpolation() !== InterpolateDiscrete) ||
           track.getValueSize() !== layout.width ||
           track.times.length === 0
         ) {
@@ -323,6 +341,7 @@ export const createClipPlayer = (root: Object3D): ClipPlayer => {
 
         tracks.push({
           at: layout.at,
+          discrete: track.getInterpolation() === InterpolateDiscrete,
           node: -1,
           object,
           times: Float32Array.from(track.times),

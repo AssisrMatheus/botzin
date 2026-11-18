@@ -24,11 +24,12 @@ import {
   Vector3
 } from 'three/webgpu';
 
+import type { ClipSampler } from '../render-kit/animation/clip-sampler.ts';
 import type { SceneLighting } from '../render-kit/stack/scene-lighting.ts';
 import type { MissionWall } from '../render-kit/world/mission-area-wall.ts';
-import type { ClipSampler } from './clip-sampler.ts';
 import type { FlareDesc, SunDesc } from './map-environment.ts';
 
+import { createClipSampler } from '../render-kit/animation/clip-sampler.ts';
 import { loadConvertedShape } from '../render-kit/shapes/shape-template.ts';
 import { markFogOrigin } from '../render-kit/stack/world-fog-shapes.ts';
 import {
@@ -36,7 +37,6 @@ import {
   loadWallTexture
 } from '../render-kit/world/mission-area-wall.ts';
 import { detailSizesOf, placeStatic } from '../render-kit/world/static-view.ts';
-import { createClipSampler } from './clip-sampler.ts';
 import { fetchDevBytes, fetchDevText } from './dev-assets.ts';
 import { loadPackTexture } from './ktx-textures.ts';
 import {

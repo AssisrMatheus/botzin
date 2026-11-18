@@ -22,15 +22,15 @@ import {
   Texture
 } from 'three/webgpu';
 
-import type { RigData } from '../../renderer/thread-pose.ts';
+import type { RigData } from '../animation/thread-pose.ts';
 import type { SceneLighting } from '../stack/scene-lighting.ts';
 
-import { createClipSampler } from '../../renderer/clip-sampler.ts';
 import {
   convertNodeMaterials,
   type ShapeKind
 } from '../../renderer/node-materials.ts';
-import { extractRig, skeletonNodes } from '../../renderer/rig-data.ts';
+import { createClipSampler } from '../animation/clip-sampler.ts';
+import { extractRig, skeletonNodes } from '../animation/rig-data.ts';
 import {
   createShapeDetail,
   SHAPE_OWNER_KEY,
@@ -191,12 +191,11 @@ export const loadBotModel = async (
 ) => {
   const shape = await loadShape(url, ktx, lighting);
 
-  /** Makes one bot: a holder the shell moves and turns, around a turned copy of the model with its mixer. */
+  /** Makes one bot: a holder the shell moves and turns, around a turned copy of the model (its pose: `render-kit/animation/`). */
   const create = () => {
     const holder = new Group();
     const pivot = new Group();
     const model = clone(shape.scene);
-    const mixer = new AnimationMixer(model);
 
     pivot.rotation.y = Math.PI;
     pivot.add(model);
@@ -219,7 +218,6 @@ export const loadBotModel = async (
       clip: shape.clip,
       detail,
       holder,
-      mixer,
       model,
       mount: model.getObjectByName(MOUNT_NODE),
       rig: shape.rig as RigData | undefined,
@@ -239,7 +237,7 @@ export const loadBotModel = async (
   };
 };
 
-/** Loads a weapon shape: a template cloned per mounted weapon, with its own mixer for the image thread. */
+/** Loads a weapon shape: a template cloned per mounted weapon; its image thread plays through the clip player. */
 export const loadWeaponModel = async (
   url: string,
   ktx: KTX2Loader,
@@ -248,7 +246,7 @@ export const loadWeaponModel = async (
   const shape = await loadShape(url, ktx, lighting);
 
   /**
-   * Makes one mounted weapon: the model and the mixer that plays its state sequences.
+   * Makes one mounted weapon: the model its state sequences play on (through the clip player, `bot-animator.ts`).
    *
    * The weapon's own root nodes carry the converter's axis map (`animation.ts:145`, `gltf.ts` root nodes), and the bot's
    * `Mount0` node already has it in its world transform, so mounted as it is the weapon is turned twice (T-028: the
@@ -280,7 +278,6 @@ export const loadWeaponModel = async (
     return {
       clip: shape.clip,
       detail,
-      mixer: new AnimationMixer(model),
       model,
       root,
       view: createShapeView(root, model, detail)

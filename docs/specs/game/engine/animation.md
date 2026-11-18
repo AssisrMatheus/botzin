@@ -1,6 +1,7 @@
 # Animation and skeletons
 
-> **Status:** Planned. Page 9 of the [engine series](index.md). Depends on [`render-kit.md`](render-kit.md) and
+> **Status:** Partly built (the pose state, mechanics and clip player in `render-kit/animation/`, T-369; the match
+> driver that chooses the sequences, T-370). Page 9 of the [engine series](index.md). Depends on [`render-kit.md`](render-kit.md) and
 > [`asset-loading.md`](asset-loading.md). Torque thread rules as ported today: [`../shell.md`](../shell.md#animation).
 > Frame-rate motion: INV-PLATFORM-007.
 
@@ -39,27 +40,37 @@ uses indices only.
 
 ## Mechanics
 
-Plain functions, no closures per instance:
+Plain functions over the pose state, no closures per instance (`render-kit/animation/thread-pose.ts`, T-369):
 
-- `setThreadSequence(pose, thread, sequenceIndex, { transitionS, timeScale })`: starts a transition from the current
-  pose. A sequence the shape lacks leaves the thread as it was, as the original does (`Player::setArmThread` returning
-  false, [`../shell.md`](../shell.md#animation)).
-- `setThreadPosition(pose, thread, position)`: for threads the driver positions directly (the arm's `look` thread from
-  the pitch).
-- `advanceThreads(pose, data, deltaS)`: advances looping and one-shot threads by the frame's time.
-- `samplePose(pose, data, out)`: samples every thread with linear vector lerp and quaternion slerp over the typed
-  arrays, applies blend threads additively, and writes each node's local matrix.
+- `createPoseState(rig)`: the per-instance state over the shape's shared data, built with the view.
+- `setBodySequence(pose, sequence, cells, at)`: puts the action thread on a sequence with no transition (the first
+  sequence a bot is seen on, a cut, the dev pose).
+- `transitionBodySequence(pose, sequence, cells, at)`: starts a transition from the pose shown now
+  (`TSShapeInstance::transitionToSequence`); a transition started during another keeps the old one's nodes.
+- `setBodyStateCells(pose, cells, running)`: places the action thread at the position the driver took from the
+  simulation, with the transition's progress, and ends the transition when the sim's has ended.
+- `setBlendThreads(pose, threads)`: the blend threads in the order they apply; the driver writes each one's position
+  into its cell (the arm's `look` thread from the pitch).
+- `samplePose(pose)`: samples the action thread (linear vector lerp, normalised quaternion lerp, as
+  `TSTransform::interpolate`), lerps its transition, then post-multiplies each blend thread's per-node delta, into the
+  pose's `rotation` and `translation`.
 
-These are the sampler that exists today as `renderer/clip-sampler.ts` (no `AnimationMixer`, nothing allocated per
-frame), extended to transitions and blends so the mixers in `renderer/bot-animator.ts` can go. A clip the sampler
-cannot play keeps the three.js mixer until the sampler learns it, as `clip-sampler.ts` already does.
+There is no `advanceThreads`: the action thread's position comes from the simulation each frame (frame-rate motion,
+below), or from real time where the sim does not drive it, which the driver computes (`body-animation.ts`
+`bodyThreadPositionFrom`); positions are passed in typed cells, so no double is boxed for a call (T-329).
+
+The image thread of a mounted shape (a weapon's state sequences) plays through the clip player
+(`render-kit/animation/clip-sampler.ts` `createClipPlayer`: no `AnimationMixer`, nothing allocated per frame), which
+reproduces linear and step (`InterpolateDiscrete`) keys as three.js's mixer does; every clip of the converted weapon and
+player shapes plays through it (`clip-sampler.test.ts`). A clip it cannot play leaves the thread at rest and is logged,
+rather than bringing a mixer back.
 
 ## Frame-rate motion
 
 Everything drawn moves at the frame rate (INV-PLATFORM-007). Threads advance by the frame's `deltaS`. When the driver
 takes a thread's state from the simulation (a sequence the sim chose, a position at a tick), it places the thread at
 the sim's latest tick plus the fraction of the next tick elapsed (`alpha`) at the thread's time scale, wrapped for a
-cyclic sequence and clamped otherwise, as `renderer/body-animation.ts` does for the body thread today
+cyclic sequence and clamped otherwise, as `render-kit/animation/body-animation.ts` does for the body thread today
 (`bodyThreadPosition`). A cut (a respawn, a new sequence the original snaps to) sets the state without blending.
 
 ## Drivers decide what plays
@@ -70,8 +81,9 @@ cyclic sequence and clamped otherwise, as `renderer/body-animation.ts` does for 
 | Customisation | Its reducer state: idle, a weapon's pose, a preview of a fire sequence on demand                                                                                             |
 | Menu          | A fixed idle loop                                                                                                                                                            |
 
-`bot-animator.ts` today mixes the match's choice with the mechanics: it reads the snapshot entity and drives mixers.
-The choice moves into the match driver; the mechanics move into the kit.
+`renderer/bot-animator.ts` still makes the match's choice: it reads the snapshot entity, picks the sequences and drives
+the kit's pose state and clip player (no `AnimationMixer`). The choice moves into the match driver (T-370); the
+mechanics are already in the kit.
 
 ## Skeletons and instances
 
@@ -87,3 +99,9 @@ The choice moves into the match driver; the mechanics move into the kit.
 - The sampler against `AnimationMixer` on the same clips (as `clip-sampler.ts`'s tests do): same matrices.
 - Transitions and blends against the values the port's current animation produces.
 - An allocation test: a frame of sampling for every bot of a match allocates nothing (T-214's harness).
+
+## Covers
+
+- `apps/game/src/render-kit/animation/` the shared per-shape data (`rig-data.ts`), the pose state and its mechanics
+  (`thread-pose.ts`), the thread timing (`body-animation.ts`) and the clip player and sampler (`clip-sampler.ts`)
+- `apps/game/src/renderer/bot-animator.ts` the match's use of them until the match driver takes it over (T-370)

@@ -18,9 +18,9 @@ _Last updated: 2026-11-17_
 
 | State   | Count |
 | ------- | ----- |
-| Open    | 79    |
-| Blocked | 2     |
-| Done    | 277   |
+| Open    | 78    |
+| Blocked | 3     |
+| Done    | 278   |
 
 ## Queued
 
@@ -196,17 +196,20 @@ _Last updated: 2026-11-17_
 
 Engine refactor T-360 (2026-11-17, orchestrator loop; spec set committed `c184f2b`):
 
-| Task  | State                                                    | Who                                        |
-| ----- | -------------------------------------------------------- | ------------------------------------------ |
-| T-361 | done (validator PASS, 2nd attempt)                       | main loop                                  |
-| T-362 | done (validator PASS, 3rd attempt)                       | main loop                                  |
-| T-364 | done (validator PASS, 2nd attempt)                       | main loop                                  |
-| T-363 | done (validator PASS, 2nd attempt)                       | Codex re-analyst `t-363-bundles`           |
-| T-372 | done (validator PASS)                                    | Codex re-analyst `t-372-sim-derived`       |
-| T-365 | done `3b07796` (Validation 5 PASS after escalation)      | Codex re-analyst `t-365-release`           |
-| T-368 | done `21ceb76` (Validation 2 PASS)                       | main loop                                  |
-| T-374 | open: r187 upgrade, then overlays on change (owner, now) | main loop                                  |
-| alloc | done: no reorg delta; sites routed; owner answered       | re-architect, `work/t-360/alloc/report.md` |
+| Task  | State                                                                                    | Who                                  |
+| ----- | ---------------------------------------------------------------------------------------- | ------------------------------------ |
+| T-361 | done (validator PASS, 2nd attempt)                                                       | main loop                            |
+| T-362 | done (validator PASS, 3rd attempt)                                                       | main loop                            |
+| T-364 | done (validator PASS, 2nd attempt)                                                       | main loop                            |
+| T-363 | done (validator PASS, 2nd attempt)                                                       | Codex re-analyst `t-363-bundles`     |
+| T-372 | done (validator PASS)                                                                    | Codex re-analyst `t-372-sim-derived` |
+| T-365 | done `3b07796` (Validation 5 PASS after escalation)                                      | Codex re-analyst `t-365-release`     |
+| T-368 | done `21ceb76` (Validation 2 PASS)                                                       | main loop                            |
+| T-366 | attempt 5 (owner: main loop finishes gaps): unit 140/144, rest equivalent; e2e half next | main loop                            |
+| T-369 | done (Validation 4 PASS); V65 null-action port fix                                       | main loop + re-architect             |
+| T-370 | children T-376..T-393 filed (+ T-394 trigger queues); T-376 next                         | main loop                            |
+| T-374 | r187 `b7eb461`, overlays `7178a46` `e0ca1e9`, uploads `385a51c`; E3, E5 left             | main loop                            |
+| T-375 | done `5d9cb67` (Validation 1 PASS)                                                       | Sonnet re-analyst                    |
 
 Earlier: nothing running. Open from the allocation session (T-314 stays open; the allocation gate still fails, ~900 B/frame across
 ~110 small sites, `work/t-314-final/residue.md`):

@@ -36,10 +36,10 @@ export type EngineEntry = AcceptedSite & {
 export const ACCEPTED_SITES: readonly AcceptedSite[] = [
   // T-329, validated 2026-11-17 (work/t-314-final/residue.md "Verdict on the proposed entries").
   {
-    key: 'src/renderer/thread-pose.ts transitionBodyAt => src/renderer/thread-pose.ts transitionBodyAt',
+    key: 'src/render-kit/animation/thread-pose.ts transitionBodySequence => src/render-kit/animation/thread-pose.ts transitionBodySequence',
     kind: 'warm-up',
     reason:
-      "The body action-change path (bot-animator.ts syncBodyThread -> composer.transitionBodyAt) runs only when the sim's body sequence changes, so its first calls after the settle run cold. Absent from the 120 s settle record work/runs/dc77178-f43977252bde6b67/t329-warm120h.result; 2 frames in the window's first half in 2 of 3 runs (work/runs/dc77178-2ec7cc94d8f4eff9/val-gate-{2,3}.log)",
+      "The body action-change path (bot-animator.ts syncBodyThread -> transitionBodySequence) runs only when the sim's body sequence changes, so its first calls after the settle run cold. Absent from the 120 s settle record work/runs/dc77178-f43977252bde6b67/t329-warm120h.result; 2 frames in the window's first half in 2 of 3 runs (work/runs/dc77178-2ec7cc94d8f4eff9/val-gate-{2,3}.log)",
     trigger:
       'src/renderer/bot-animator.ts syncBodyThread (body sequence change)'
   }

@@ -2,7 +2,7 @@ import { describe, expect, test } from 'bun:test';
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
-import { BOT01_SEQUENCES } from '../renderer/body-animation.ts';
+import { BOT01_SEQUENCES } from '../render-kit/animation/body-animation.ts';
 import {
   createFootstepTracker,
   FOOT_TRIGGERS,

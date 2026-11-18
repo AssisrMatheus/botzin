@@ -87,6 +87,16 @@ const FIRE_HOLD_MS = 600;
 const MARK_BYTES_ESTIMATE = 8216;
 /** `--reload-mid-window`: reloads the page halfway through each window, the live proof that a spoiled window ends INVALID. */
 const reloadMidWindow = process.argv.includes('--reload-mid-window');
+/**
+ * `--bots <n>`: bots per player in the measured match (`?bots=`), so a run can measure a fuller match (T-369's oracle:
+ * four bots, two players of two). Absent, the match's default.
+ */
+const botsQuery = (() => {
+  const index = process.argv.indexOf('--bots');
+  const value = index > 0 ? Number(process.argv[index + 1]) : Number.NaN;
+
+  return Number.isInteger(value) && value > 0 ? `&bots=${String(value)}` : '';
+})();
 /** Exit code of a run whose window was invalid (rule v2 part B). */
 export const INVALID_EXIT_CODE = 3;
 
@@ -598,7 +608,7 @@ export const allocationChecks = async (
     ['real-clock', 'match'],
     ['manual-clock', 'match&clock=manual']
   ] as const) {
-    const full = plant ? `${query}&leak=alloc` : query;
+    const full = `${plant ? `${query}&leak=alloc` : query}${botsQuery}`;
     let windowMs = WINDOW_MS;
     let window = await measure(
       browser,
