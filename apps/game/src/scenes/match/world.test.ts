@@ -953,8 +953,9 @@ describe('the Modern switch', () => {
 });
 
 const TONE_GRADE = '../../render-kit/stack/features/tone-grade.ts';
-const realToneGrade =
-  await import('../../render-kit/stack/features/tone-grade.ts');
+const realToneGrade = {
+  ...(await import('../../render-kit/stack/features/tone-grade.ts'))
+};
 
 /** What the stand-in tone grade saw. */
 type GradeLog = { disposed: number; synced: boolean[] };

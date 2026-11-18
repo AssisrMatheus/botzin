@@ -14,10 +14,12 @@ const ENVIRONMENT = './environment.ts';
 const STATICS = './static-view.ts';
 const INTERIORS = './interior-view.ts';
 
-const realFactory = await import('@botzin/terrain-view/terrain-factory');
-const realEnvironment = await import('./environment.ts');
-const realStatics = await import('./static-view.ts');
-const realInteriors = await import('./interior-view.ts');
+const realFactory = {
+  ...(await import('@botzin/terrain-view/terrain-factory'))
+};
+const realEnvironment = { ...(await import('./environment.ts')) };
+const realStatics = { ...(await import('./static-view.ts')) };
+const realInteriors = { ...(await import('./interior-view.ts')) };
 
 /** What the stand-in parts saw. */
 const seen = {

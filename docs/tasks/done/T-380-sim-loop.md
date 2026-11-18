@@ -13,15 +13,15 @@ The sim loop.
 
 ## Done when
 
-- [ ] The oracle above passes on the real GPU, each run through `tooling/run-record`
-- [ ] Tests moved beside their module; `pnpm --filter @botzin/doc-links start check` PASS
-- [ ] Moved code keeps its citations and gains `// spec:` lines; the governing spec gains its `## Covers` entry in the same commit (or `Spec-unchanged:`)
-- [ ] `apps/game/e2e/allocation-sites.ts` path keys follow any move in the same commit (D4)
+- [x] The oracle above passes on the real GPU, each run through `tooling/run-record`
+- [x] Tests moved beside their module; `pnpm --filter @botzin/doc-links start check` PASS
+- [x] Moved code keeps its citations and gains `// spec:` lines; the governing spec gains its `## Covers` entry in the same commit (or `Spec-unchanged:`)
+- [x] `apps/game/e2e/allocation-sites.ts` path keys follow any move in the same commit (D4)
 
 ## Notes / evidence
 
 From the T-370 split plan (re-architect, 2026-11-17, `work/t-370-plan/plan.md` "T-370e"; owner answers and
-orchestrator defaults in [T-370](T-370-match-scene.md)):
+orchestrator defaults in [T-370](../open/T-370-match-scene.md)):
 
 - **Creates:** `scenes/match/sim/sim-loop.ts` `createSimLoop({ sim, files, setup, keys, onTick, inputs })`: session
   start, stop, restart (lines 1464-1550), `advance` and `stop(error)` (2220-2252), the time block and alpha ring
@@ -74,3 +74,7 @@ the last good snapshot, not an Error. Finding 2, S19: "dispose alone" asserts on
 Finding 4, S40, S41: a new "rollback hand-over" describe hands a stand-in driver to `useDriver` (advance feeds it, keeps
 its snapshot) and a snapshot to `setLatest` (`latest()` returns it). All five KILLED by their test; no production change.
 `bun test src` (minus loaded-world) 1633 pass, tsc and eslint clean.
+
+### Validation 2: 2026-11-18, re-architect (batch validator, wave 1, last pass)
+
+- **Verdict:** PASS, mutants 39/42 (equivalent S24, S28, S39); the new tests assert behaviour and each kills the mutant its finding named (`work/t380/oracle/run-2.log`).

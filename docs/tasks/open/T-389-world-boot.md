@@ -82,3 +82,7 @@ frame's view cells and `DETAIL_VIEWPORT_WIDTH`, the sky the clock, the terrain t
 `world.test.ts`, tone-grade module stood in by `mock.module`, restored): no warning for `preset: 'modern'`; a world
 closed before the module resolves frees the grade at once; dispose after arrival frees it once; `sync(false)` on
 Classic, `sync(true)` on Modern. All 13 KILLED. Not changed: finding 14 (recorded, not a defect).
+
+### Validation 2: 2026-11-18, re-architect (batch validator, wave 1, last pass)
+
+- **Verdict:** FAIL, on test isolation only. Mutants 59/61, both survivors equivalent (W15, W20). The `mock.module` stand-ins of `map-world.test.ts` and `world.test.ts` were never restored: each file kept the module itself, which Bun patches in place, so the `afterAll` restore put the fakes back (probe `work/par/val-w1/leak-probe.test.ts`). No test failed because of it. Fix prepared by the orchestrator (the captures are copies of the exports; the probe then sees the real modules). **Second pass failed: awaiting owner** on how T-389 closes.

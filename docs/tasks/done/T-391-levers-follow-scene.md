@@ -13,15 +13,15 @@ Levers follow the scene.
 
 ## Done when
 
-- [ ] The oracle above passes on the real GPU, each run through `tooling/run-record`
-- [ ] Tests moved beside their module; `pnpm --filter @botzin/doc-links start check` PASS
-- [ ] Moved code keeps its citations and gains `// spec:` lines; the governing spec gains its `## Covers` entry in the same commit (or `Spec-unchanged:`)
-- [ ] `apps/game/e2e/allocation-sites.ts` path keys follow any move in the same commit (D4)
+- [x] The oracle above passes on the real GPU, each run through `tooling/run-record`
+- [x] Tests moved beside their module; `pnpm --filter @botzin/doc-links start check` PASS
+- [x] Moved code keeps its citations and gains `// spec:` lines; the governing spec gains its `## Covers` entry in the same commit (or `Spec-unchanged:`)
+- [x] `apps/game/e2e/allocation-sites.ts` path keys follow any move in the same commit (D4)
 
 ## Notes / evidence
 
 From the T-370 split plan (re-architect, 2026-11-17, `work/t-370-plan/plan.md` "T-370p"; owner answers and
-orchestrator defaults in [T-370](T-370-match-scene.md)):
+orchestrator defaults in [T-370](../open/T-370-match-scene.md)):
 
 - **Creates:** `scenes/match/match-params.ts` (Q1 on the name) listing the groups the match binds; the engine owns the
   registry in debug builds and the match binds its groups at `activate`, unbinds through its disposer (scene-levers.md);
@@ -61,3 +61,7 @@ Tests only, in `scenes/match/match-params.test.ts`. L12, L13, L14, L15 (finding 
 sets each to a value different from both its params key and its reading, then every `<group>Params[<key>]` must equal the
 value written (60 levers; params restored afterwards). Finding 12, L03 (also killed): the body's `activate` logs
 `groupsOf(registry)`, and the test expects every match group bound at that moment. All five KILLED.
+
+### Validation 2: 2026-11-18, re-architect (batch validator, wave 1, last pass)
+
+- **Verdict:** PASS, mutants 19/22 (equivalent L09; L17 and L23 pinned by the browser record `t391-levers`); a lever bound to the wrong params key now fails (`work/t391/oracle/run-2.log`).
