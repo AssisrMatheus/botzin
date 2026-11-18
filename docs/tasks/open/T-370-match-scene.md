@@ -63,6 +63,19 @@
 - A first run of both suites failed for a setup reason only (the worktree had no `work/` inputs: an unsplit link list);
   it is not a result.
 
+### Batch boundary B2: 2026-11-18, orchestrator (after T-378 and T-379, on `343e833`)
+
+- Clean scope-only worktree at `343e833`, real GPU, one key `343e833-bf95c8bd9381ab61`; records in `work/t-360/b2/`.
+- **Classic 10/10. MVP 7/7. Levers PASS. `--mode restart` PASS. `--mode restart --reload` PASS** (the match loaded
+  three times through `loadScene`: the counters a scene owns return; GPU memory is recorded until T-390).
+- **test:e2e: 232 checks pass, 2 fail**, both `[dev] allocation`: real clock 127 unaccepted sites, manual clock 2, the
+  level of the tree before the refactor (123 and 2), with no site under `src/engine/`, `src/pages/` or
+  `src/scenes/match/scene.ts`; P7 is gone. The gate is T-400's (owner, 2026-11-18).
+- A first take on the uncommitted tree (`work/t-360/b2-first/`) found the one thing B2 was for: the frame loop's
+  `deltaS` and `elapsedS` getters were two new allocation sites; fixed in T-379 before it was committed.
+- Phase C is prepared, not started (owner): `work/par/phase-c-brief.md` and the rule lists under
+  `work/{t380,t389,t391}/oracle/`.
+
 ## Owner answers (2026-11-17, on the split plan `work/t-370-plan/plan.md`)
 
 - **Q2, released sim:** a dev build may load `?sim=<version>` from the local CDN, ABI-checked and every file hashed
