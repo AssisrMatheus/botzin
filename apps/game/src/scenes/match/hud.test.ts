@@ -25,6 +25,9 @@ type Options = {
   windError?: Error;
 };
 
+/** The fake wiring's own `onTick`: the match feed must be handed this very function. */
+const wiringTick = () => ({ crosshair: undefined, lagging: false });
+
 /** Builds the parts that record into `events`. */
 const partsOf = (events: Events, options: Options = {}) => {
   const layers = ['plate', 'wind', 'radar'].map((name) => ({
@@ -45,8 +48,7 @@ const partsOf = (events: Events, options: Options = {}) => {
       return {
         /** Records the `dispose` call. */
         dispose: () => events.push('-wiring'),
-        /** Records the `onTick` call. */
-        onTick: () => ({ crosshair: undefined, lagging: false }),
+        onTick: wiringTick,
         /** Records the `receive` call. */
         receive: (bytes: Uint8Array) =>
           events.push('receive:' + String(bytes.length)),
@@ -281,6 +283,49 @@ const wireOf = (
 const report = (maxTrajectory = 20) =>
   ({ events: [], snapshot: { hud: { maxTrajectory } } }) as never;
 
+/** Creates the HUD over `heights` (a 10-unit grid at the origin) and returns the plates' occlusion test it passed down. */
+const occlusionOver = async (heights: Uint16Array) => {
+  const events: Events = [];
+  const { layers, parts } = partsOf(events);
+  let occlusion: ((from: number[], to: number[]) => boolean) | undefined;
+  const real = parts.createNameplates;
+  const wrapped = ((font: never, test: never, distance: never) => {
+    occlusion = test;
+
+    return (real as never as (...a: unknown[]) => unknown)(
+      font,
+      test,
+      distance
+    );
+  }) as never as HudParts['createNameplates'];
+  const hud = await createHud(
+    {
+      camera: new PerspectiveCamera(),
+      chat: {} as never,
+      field: {
+        heights,
+        origin: [0, 0],
+        squareSize: 10
+      },
+      layers: layers as never,
+      renderer: {} as never,
+      scene: {
+        /** Records the `add` call. */
+        add: () => undefined
+      },
+      /** Records the `viewport` call. */
+      viewport: () => ({}) as never,
+      visibleDistance: 500
+    },
+    { ...parts, createNameplates: wrapped }
+  );
+
+  expect(hud).not.toBeInstanceOf(Error);
+  expect(occlusion).toBeDefined();
+
+  return occlusion as (from: number[], to: number[]) => boolean;
+};
+
 describe('the build order and the release', () => {
   test('builds the labels, the font, the wind arrow, the radar and the plates, in that order', async () => {
     const { events } = await build();
@@ -411,14 +456,14 @@ describe('the frame', () => {
     const snapshot = {
       camera: { follow: 7 },
       entities: [{}, {}],
-      hud: { windDirection: [1, 0, 0.5], windSpeed: 4 }
+      hud: { windDirection: [1, 0.25, 0.5], windSpeed: 4 }
     } as never;
 
     events.length = 0;
     hud.render(snapshot);
     expect(events).toEqual([
       'plates.render:0:320x200',
-      'wind.render:1:4,0,2',
+      'wind.render:1:4,1,2',
       'radar.render:2:2:7'
     ]);
   });
@@ -500,45 +545,26 @@ describe('the frame', () => {
   });
 
   test("the plates' occlusion test reads the match's own height field", async () => {
-    const events: Events = [];
-    const { layers, parts } = partsOf(events);
-    let occlusion: ((from: number[], to: number[]) => boolean) | undefined;
-    const real = parts.createNameplates;
-    const wrapped = ((font: never, test: never, distance: never) => {
-      occlusion = test;
-
-      return (real as never as (...a: unknown[]) => unknown)(
-        font,
-        test,
-        distance
-      );
-    }) as never as HudParts['createNameplates'];
-    // A 2 x 2 height field, one square of 10 units, every height 100: a segment under it is blocked, one over it is not.
-    const hud = await createHud(
-      {
-        camera: new PerspectiveCamera(),
-        chat: {} as never,
-        field: {
-          heights: new Uint16Array([100, 100, 100, 100]),
-          origin: [0, 0],
-          squareSize: 10
-        },
-        layers: layers as never,
-        renderer: {} as never,
-        scene: {
-          /** Records the `add` call. */
-          add: () => undefined
-        },
-        /** Records the `viewport` call. */
-        viewport: () => ({}) as never,
-        visibleDistance: 500
-      },
-      { ...parts, createNameplates: wrapped }
+    // One square of 10 units, every height 100: a segment under it is blocked, one over it is not.
+    const occlusion = await occlusionOver(
+      new Uint16Array([100, 100, 100, 100])
     );
 
-    expect(hud).not.toBeInstanceOf(Error);
-    expect(occlusion?.([1, 1, 1], [9, 9, 1])).toBe(true);
-    expect(occlusion?.([1, 1, 500], [9, 9, 500])).toBe(false);
+    expect(occlusion([1, 1, 1], [9, 9, 1])).toBe(true);
+    expect(occlusion([1, 1, 500], [9, 9, 500])).toBe(false);
+  });
+
+  test("the plates' occlusion ray runs from the camera to the plate: it skips the last metre at the plate's end only", async () => {
+    // A 100 m spike at the grid's origin that falls to zero over one square: 85 m at x 1.5, 55 at 4.5, 45 at 5.5, 15 at 8.5.
+    const heights = new Uint16Array(256 * 256);
+
+    heights[0] = 3200;
+
+    const occlusion = await occlusionOver(heights);
+
+    // The march samples x 4.5 and 8.5 forward, and 5.5 and 1.5 back: only the way back meets the spike above 70 m.
+    expect(occlusion([0.5, 0, 70], [9.5, 0, 70])).toBe(false);
+    expect(occlusion([9.5, 0, 70], [0.5, 0, 70])).toBe(true);
   });
 });
 
@@ -564,7 +590,7 @@ describe('the tick, the wiring and the feed', () => {
     hud.onTick(report());
     expect(events).toEqual(['feed.tick:true']);
     expect(fed).toHaveLength(1);
-    expect(typeof fed[0]).toBe('function');
+    expect(fed[0]).toBe(wiringTick);
   });
 
   test("the wiring's camera ray is the camera's in Torque axes with the map's visible distance", async () => {

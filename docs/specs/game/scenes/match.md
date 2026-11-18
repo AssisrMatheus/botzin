@@ -246,8 +246,7 @@ input sources call each tick), `frameCamera` (as `rig.frame(snapshot)`), `placeC
 debug focus, and the FOV and aspect. It reads entities through the driver's `holderOf`, shakes through the effects'
 `applyShake` and follows the engine's viewport through the scene context. `rig.update(info)` reads the frame delta from
 the loop's cell and eases the third-person fraction; the body calls it where `rig.advance(delta / 1000)` was, so no double
-is passed boxed. The match reads no window size: `activate` sets the render-scale cap on the context's viewport
-(`engine/viewport.ts`) and takes the size from it.
+is passed boxed. The match reads no window size: the body sets the render-scale cap on the context's viewport (`engine/viewport.ts`) when it is created, through `scenes/match/render-scale-cap.ts`, whose one restore sits on the scope's disposer; `activate` applies the size at that cap and takes it from the viewport.
 
 - **Place.** `place(snapshot)` runs once per draw. For each entity of the snapshot, in order: build its object on first
   sight (below), write its position and heading at `lerp(prev, curr, alpha)` (alpha is 1 when `presentation.interpolate`

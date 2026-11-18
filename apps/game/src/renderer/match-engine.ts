@@ -66,6 +66,7 @@ import { createNetDriver } from '../scenes/match/net/net-driver.ts';
 import { createNetLink } from '../scenes/match/net/net-link.ts';
 import { createMatchNet, NET_HUD_MS } from '../scenes/match/net/net-session.ts';
 import { gateIoOf } from '../scenes/match/net/select-transport.ts';
+import { holdRenderScaleCap } from '../scenes/match/render-scale-cap.ts';
 import { createInputSource } from '../scenes/match/sim/input-source.ts';
 import { clientIdsOf } from '../scenes/match/sim/match-setup.ts';
 import { createFireScript } from '../scenes/match/sim/scripted-inputs.ts';
@@ -848,9 +849,16 @@ export const createMatchEngine = async (
     }
   }
 
+  // The match's render-scale cap on the engine's viewport, restored by the scope's disposer from here on.
+  const renderScaleCap = holdRenderScaleCap(
+    context.viewport,
+    () => presentation.maxRenderDpr,
+    disposer
+  );
+
   /** Applies the pixel-ratio cap to the engine's viewport, then takes the size it measured (the rig and the labels follow). */
   const applyViewport = () => {
-    context.viewport.setRenderScaleCap(presentation.maxRenderDpr);
+    renderScaleCap.apply();
     viewport = context.viewport.current();
 
     if (viewport.deviceWidth === 0 || viewport.deviceHeight === 0) {
@@ -1301,9 +1309,7 @@ export const createMatchEngine = async (
     detachControls = controls.attach(window, canvas);
     // `/1`..`/10` in the chat plays gesture N through the sim's `playGr` command (T-181).
     hud.activate();
-    // The match's render-scale cap (the engine's viewport holds it while this scene is active), and the size the
-    // viewport may have changed to between the warm-up and now.
-    disposer.add(context.viewport.setRenderScaleCap(presentation.maxRenderDpr));
+    // The size the viewport may have changed to between the warm-up and now, at the match's render-scale cap.
     applyViewport();
     bus.dispatch({
       backend: 'webgpu',

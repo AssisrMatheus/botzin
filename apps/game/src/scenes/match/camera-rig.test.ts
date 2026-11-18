@@ -2,7 +2,7 @@
 import type { RenderSnapshot } from '@botzin/snapshot/types';
 
 import { describe, expect, test } from 'bun:test';
-import { Object3D, PerspectiveCamera } from 'three/webgpu';
+import { Object3D, PerspectiveCamera, Vector3 } from 'three/webgpu';
 
 import type { FrameInfo } from '../../engine/loop.ts';
 
@@ -630,6 +630,9 @@ describe('rig.sample (T-331)', () => {
 
 // spec: docs/specs/game/engine/camera-rigs.md#the-contract
 describe('the match rig (T-385)', () => {
+  /** The local client of a networked match. */
+  const twoIsLocal = () => 2;
+
   type Size = {
     deviceHeight: number;
     deviceWidth: number;
@@ -637,7 +640,11 @@ describe('the match rig (T-385)', () => {
 
   /** Everything a rig reads, with the calls it makes recorded. */
   const build = (
-    overrides: { firstPerson?: boolean; params?: CameraParams } = {}
+    overrides: {
+      firstPerson?: boolean;
+      localClient?: () => null | number;
+      params?: CameraParams;
+    } = {}
   ) => {
     const camera = new PerspectiveCamera(60, 1, 0.1, 500);
     const view = {
@@ -663,8 +670,8 @@ describe('the match rig (T-385)', () => {
 
         return holders.get(id);
       },
-      /** A local match. */
-      localClient: () => null,
+      /** A local match unless a test names its client. */
+      localClient: overrides.localClient ?? (() => null),
       maxFrameMs: 250,
       params: overrides.params ?? params,
       rayCast: open,
@@ -742,13 +749,14 @@ describe('the match rig (T-385)', () => {
     follow: null | number,
     entities: unknown[],
     phase = 'starting',
-    alpha = 1
+    alpha = 1,
+    turnClient: null | number = null
   ) =>
     ({
       alpha,
       camera: { follow },
       entities,
-      hud: { phase, turnClient: null }
+      hud: { phase, turnClient }
     }) as unknown as RenderSnapshot;
   const bot = {
     curr: { pitch: 0.3, position: [0, 0, 0], yaw: 0.5 },
@@ -984,6 +992,30 @@ describe('the match rig (T-385)', () => {
     expect(camera.position.z).toBeCloseTo(-20 - scene[2] * reach, 9);
   });
 
+  test('a client that does not hold the turn orbits the acting bot and never zooms (T-178)', () => {
+    const { holders, rig, view } = build({ localClient: twoIsLocal });
+
+    holders.set(1, botHolder());
+    view.firstPerson = true;
+    view.fov = 45;
+    rig.frame(snapshotOf(1, [bot], 'starting', 1, 1));
+
+    expect(rig.readout.mode()).toBe('botOrbit');
+    expect(rig.applied.horizontal).toBe(90);
+  });
+
+  test('a client that holds the turn chases its bot and zooms with first person held', () => {
+    const { holders, rig, view } = build({ localClient: twoIsLocal });
+
+    holders.set(1, botHolder());
+    view.firstPerson = true;
+    view.fov = 45;
+    rig.frame(snapshotOf(1, [bot], 'starting', 1, 2));
+
+    expect(rig.readout.mode()).toBe('bot');
+    expect(rig.applied.horizontal).toBe(45);
+  });
+
   test('the shake applies in first person only', () => {
     const { camera, holders, rig, shaken, view } = build();
 
@@ -1036,6 +1068,28 @@ describe('the match rig (T-385)', () => {
     expect(camera.position.y).toBeCloseTo(6 - scene[1] * reach, 9);
   });
 
+  test('the orbit on the item endTurn spawned sits the item distance from its centre', () => {
+    const { camera, holders, rig } = build();
+    const item = {
+      curr: { pitch: 0.4, position: [5, -7, 6], yaw: 1 },
+      id: 9,
+      kind: 'item'
+    };
+    const holder = new Object3D();
+
+    holder.position.set(5, 6, 7);
+    holders.set(9, holder);
+
+    const ending = snapshotOf(9, [item], 'ending');
+
+    rig.routeLook(ending, { pitch: 0, yaw: 0 });
+    rig.frame(ending);
+    expect(rig.readout.mode()).toBe('item');
+
+    // itemMaxDist 8 - itemMinDist 0.2 = 7.8, against 16 for a projectile and 4.8 for a bot.
+    expect(camera.position.distanceTo(holder.position)).toBeCloseTo(7.8, 9);
+  });
+
   test('without a dev camera or focus the camera is left alone when nothing is followed', () => {
     const { camera, rig } = build();
 
@@ -1078,6 +1132,16 @@ describe('the match rig (T-385)', () => {
     expect(camera.fov).toBe(60);
   });
 
+  test('a bad dev camera text leaves a frozen camera frozen', () => {
+    const { camera, rig } = build();
+
+    expect(rig.setDevCamera('1,2,3;1,12,3;70v')).toBeNull();
+    expect(rig.setDevCamera('nonsense')).toBeInstanceOf(Error);
+    expect(rig.devCameraFrozen()).toBe(true);
+    rig.frame(snapshotOf(null, []));
+    expect(camera.position.toArray()).toEqual([1, 3, -2]);
+  });
+
   test('the focus keeps its fixed offset from the entity, until cleared', () => {
     const { camera, holders, rig } = build();
     const holder = botHolder();
@@ -1090,6 +1154,14 @@ describe('the match rig (T-385)', () => {
       holder.position.y + CAMERA_OFFSET.y,
       holder.position.z + CAMERA_OFFSET.z
     ]);
+
+    // The camera looks at one metre above the entity's feet (`LOOK_HEIGHT`), from the fixed offset.
+    const aim = new Vector3(0, 1, 0).sub(CAMERA_OFFSET).normalize();
+    const looked = camera.getWorldDirection(new Vector3());
+
+    expect(looked.x).toBeCloseTo(aim.x, 9);
+    expect(looked.y).toBeCloseTo(aim.y, 9);
+    expect(looked.z).toBeCloseTo(aim.z, 9);
 
     rig.setFocus(null);
     camera.position.set(0, 0, 0);

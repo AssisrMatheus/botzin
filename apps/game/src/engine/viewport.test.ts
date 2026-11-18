@@ -130,6 +130,31 @@ describe('createViewport', () => {
     expect(sizes.at(-1)).toBe('1920x1080 style=false');
   });
 
+  test('a size that does not divide evenly is rounded to the nearest pixel, up or down', () => {
+    // 1921 * 0.875 = 1680.875 and 1081 * 0.875 = 945.875 round up; 1085 * 0.875 = 949.375 rounds down.
+    const { change, module, sizes } = harness();
+
+    module.setRenderScaleCap(1.75);
+    change({ ...SIZE, deviceHeight: 1081, deviceWidth: 1921 });
+    change({ ...SIZE, deviceHeight: 1085, deviceWidth: 1921 });
+
+    expect(sizes).toEqual(['1681x946 style=false', '1681x949 style=false']);
+    expect(module.renderWidth()).toBe(1681);
+  });
+
+  test('a measured width with no height yet is neither applied nor announced', () => {
+    const { change, module, sizes } = harness();
+    let calls = 0;
+
+    module.subscribe(() => {
+      calls += 1;
+    });
+    change({ ...SIZE, deviceHeight: 0 });
+
+    expect(sizes).toEqual([]);
+    expect(calls).toBe(0);
+  });
+
   test('the cap holds for later changes, and the function it returns takes it away', () => {
     const { change, module, sizes } = harness();
     const release = module.setRenderScaleCap(1);

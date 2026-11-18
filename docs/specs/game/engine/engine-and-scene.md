@@ -161,8 +161,7 @@ unaffected, and notifying would rebuild pipelines while the device is already st
 `createViewport({ bus, renderer })` (created by `createEngine`, `context.viewport`, released by the engine's dispose)
 follows the bus: on a change of the measured size it applies `round(device size * min(1, cap / dpr))` to the renderer,
 then calls the subscribers; a size not measured yet (zero) is neither applied nor announced. The render-scale cap is the
-active scene's: it calls `setRenderScaleCap(cap)` at `activate` (owner Q10 of T-370), which applies the size now and
-notifies nobody; the function it returns restores "no cap" and goes on the scene's disposer. `current()` is the last measured
+active scene's: it calls `setRenderScaleCap(cap)` when its body is created (`holdRenderScaleCap`, owner Q10 of T-370) and puts the function it returns, which restores "no cap", on the scope's disposer at once, so a scene created but never activated, or whose transition is aborted, hands the cap back; the call applies the size now and notifies nobody. `current()` is the last measured
 size and `renderWidth()` the width the backing store was sized to. A scene reads the size from here and never from the window.
 
 ## Disposal

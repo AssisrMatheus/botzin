@@ -70,3 +70,14 @@ gone (owner Q13).
 
 - **Merged (orchestrator):** over T-383, T-385 and the T-381 fix (`0a4a8bf`): three overlaps in `match-engine.ts` (the viewport fit, the frame's `hud.updateAid()` before `matchRig.frame`, `hud.activate()` beside the render-scale cap) and the driver's import paths. The `driver.ts place` allocation site is checked on the merged tree by the orchestrator.
 - **The `place` site, on the merged tree (orchestrator, key `0a4a8bf` plus this merge, `work/t-360/alloc/wave3-merged-allocation.out`):** `driver.ts place` shows at 162.9 B/frame and the camera's `frameCamera`/`camera-rig.ts frame` site (82 to 87 B/frame in every earlier run) is gone. Every sample is the profiler's 516 B sampling unit, not an object of that size. The body's real-clock sites sum to the same total before and after the whole of Phase C so far: B2 had `frameCamera` 82.6 + `weaponModelFor` 46.8 + `draw` 24.1 + `stepEntity` 23.2 + `frame` 10.3 + `sceneView` 10.3 = 197 B/frame; the merged tree has `place` 162.9 + `stepEntity` 29.3 + `frame` 7.8 = 200 B/frame. So the same roughly 200 B/frame of small allocations is attributed to whichever port function the samples land in, and it moves between siblings when the code around them changes; T-388 did not add it, and the site keys that "went" in T-382 and T-385 moved rather than vanished. `HYPOTHESIS`: double temporaries boxed below the optimising tier in the frame's entity and camera arithmetic. For the owner at B3 and for T-400.
+
+### Validation 1: 2026-11-18, re-architect (batch validator, wave 3 first batch)
+
+- **Verdict:** FAIL on test strength, mutants 42/51 (equivalent N03, G01; survivors H10, H19, H34 in `hud.ts`; N05, N06, G02, G05 in moved files, not counted). Build order, overlay calls, the aid upload and the gestures match the old body; no allocation site in `hud.ts`. Findings: `work/par/val-w3/findings.md`; fixed oracle: `work/t388/oracle/`.
+
+### Attempt 1, fixes after Validation 1: 2026-11-18, re-analyst
+
+- `hud.test.ts`: H10 (occlusion ray direction: a 100 m spike at the grid origin, rays at 70 m between x 0.5 and 9.5; forward is clear, back is blocked, as the last-metre skip gives), H19 (`windDirection [1, 0.25, 0.5]`, speed 4 expects `wind.render:1:4,1,2`), H34 (`fed[0]` is the fake wiring's own `onTick`, a shared `wiringTick`). The occlusion setup became the helper `occlusionOver`.
+- Finding 9: new `hud/radar-params.test.ts` (defaults 400 and 0.9 and the rest against their citations; N05, N06), two `shell/hud/gui-font-metrics.test.ts` cases (astral character: xs `[0, 6, 6]`; non-array `chars` returns an Error; G02, G05).
+- Kill evidence: H10, H19, H34, N05, N06, G02, G05 applied by hand from `work/t388/oracle/mutants.json`, KILLED 7/7, reverted. N03, G01 stay equivalent.
+- No production change for T-388. Runs: none needed beyond the T-385 records (no production code touched).

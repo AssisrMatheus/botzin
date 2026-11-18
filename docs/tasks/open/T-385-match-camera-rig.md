@@ -73,3 +73,22 @@ gone (owner Q13).
   where the baseline attributed it to `frameCamera` (inlining moved); not attributed further. NOT shown reduced enough: Open.
 - **Merged (orchestrator):** over T-383 (`fe97f90`): two import overlaps in `match-engine.ts` (the animator's new path; `lookCameraAt` left with the rig).
 - **Allocation (orchestrator):** the rig's `rig.advance(delta / 1000)` boxing (rest of P3) is gone: the delta travels in a cell. The camera sites that remain (`camera-rig.ts frame` 82 B/frame, was `match-engine.ts frameCamera` 87; manual-clock `camera-rig.ts sample`) are the pre-existing camera work moved with its code, the app-wide gate's (T-400).
+
+### Validation 1: 2026-11-18, re-architect (batch validator, wave 3 first batch)
+
+- **Verdict:** FAIL, mutants 56/66 (equivalent R14, V14; survivors R20, R21, R27, R45, R47, V02, V03, V05, loose tests) and one real defect: the render-scale cap was set at create but its restore registered only at `activate`, so an aborted transition left the cap on the engine. The camera and the viewport order match the old body. Findings: `work/par/val-w3/findings.md`; fixed oracle: `work/t385/oracle/`.
+
+### Attempt 1, fixes after Validation 1: 2026-11-18, re-analyst
+
+- Finding 4 (real defect). New `scenes/match/render-scale-cap.ts` (`holdRenderScaleCap(viewport, cap: () => number, disposer)`): sets the cap and registers its one restore on the scope's disposer when called; `apply()` sets the cap again at its live value (the Inspector's `maxRenderDpr` lever calls `applyViewport`) without a second registration. `match-engine.ts` edits only these lines:
+  - OLD (activate, ~l.1300): `disposer.add(context.viewport.setRenderScaleCap(presentation.maxRenderDpr));` followed by `applyViewport();`; OLD in `applyViewport` (~l.847): `context.viewport.setRenderScaleCap(presentation.maxRenderDpr);` (restore dropped).
+  - NEW (create, before `applyViewport`, ~l.846): `const renderScaleCap = holdRenderScaleCap(context.viewport, () => presentation.maxRenderDpr, disposer);`; NEW in `applyViewport`: `renderScaleCap.apply();`; activate keeps only `applyViewport();`; plus the import.
+  - Sizes: same cap and size at create and at every later `applyViewport`; create now does one extra identical `setSize` (hold, then `applyViewport`), activate one fewer.
+  - Test `render-scale-cap.test.ts`: created and disposed without activate runs the restore; one restore however often `apply` runs; `apply` reads the live cap. Removing `disposer.add(` in the helper: 2 of 4 fail.
+- Tests: `camera-rig.test.ts` (F1 R20, R21: client 2 with turnClient 1 orbits and does not zoom, turnClient 2 chases and zooms; F2 R27: item orbit 7.8 from centre; F3 R45: bad text leaves a frozen camera frozen; R47: focus forward points at holder.y + 1), `viewport.test.ts` (F5 V02, V03: 1921x1081 and 1921x1085 at cap 1.75, dpr 2 give 1681x946 and 1681x949; F6 V05: width with zero height does nothing).
+- Kill evidence: each of R20, R21, R27, R45, R47, V02, V03, V05 applied by hand from `work/t385/oracle/mutants.json` (script `work/par/w3fix/mut.py`), test file run, KILLED, reverted: 8/8. R14, V14 stay equivalent.
+- Runs (real GPU, `work/par/w3fix/runs/`): w3fix-dev-match PASS, w3fix-dev-camera PASS, w3fix-restart PASS (`--mode restart --reload`, three reloads).
+- Spec sentences made wrong, with replacements:
+  - `docs/specs/game/engine/engine-and-scene.md` "Viewport": "it calls `setRenderScaleCap(cap)` at `activate` (owner Q10 of T-370), which applies the size now and notifies nobody; the function it returns restores "no cap" and goes on the scene's disposer." becomes "it calls `setRenderScaleCap(cap)` when its body is created (`holdRenderScaleCap`, owner Q10 of T-370) and puts the function it returns, which restores "no cap", on the scope's disposer at once, so a scene created but never activated, or whose transition is aborted, hands the cap back; the call applies the size now and notifies nobody."
+  - `docs/specs/game/scenes/match.md` (~l.248): "`activate` sets the render-scale cap on the context's viewport (`engine/viewport.ts`) and takes the size from it." becomes "the body sets the render-scale cap on the context's viewport (`engine/viewport.ts`) when it is created, through `scenes/match/render-scale-cap.ts`, whose one restore sits on the scope's disposer; `activate` applies the size at that cap and takes it from the viewport."
+  - Covers: `apps/game/src/scenes/match/` already covers the new file.

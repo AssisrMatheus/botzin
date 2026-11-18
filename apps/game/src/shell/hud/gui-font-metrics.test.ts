@@ -44,6 +44,31 @@ test('malformed metrics are an error value', () => {
   expect(parseGuiFontMetrics('{}')).toBeInstanceOf(Error);
 });
 
+test('metrics whose `chars` is not an array are an error value, not a throw', () => {
+  const text = JSON.stringify({
+    baseline: 11,
+    chars: { length: 0 },
+    height: 14,
+    remap: []
+  });
+
+  expect(parseGuiFontMetrics(text)).toBeInstanceOf(Error);
+});
+
+test('an astral character is one code point: one pen position, no advance without a glyph', () => {
+  const metrics = parseGuiFontMetrics(SYNTHETIC);
+
+  if (metrics instanceof Error) {
+    throw metrics;
+  }
+
+  // U+1F600 is two UTF-16 units; walking it by unit would add a pen position for its low surrogate.
+  expect(glyphLayout(metrics, 'A\u{1F600}A')).toEqual({
+    width: 12,
+    xs: [0, 6, 6]
+  });
+});
+
 test.skipIf(!existsSync(CONVERTED))(
   'Arial_14: `Player (1)` is 47 px wide and the P is 8 rows (T-109)',
   () => {
