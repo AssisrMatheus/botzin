@@ -66,3 +66,9 @@ C01 C02 C03 C04 V02 B01-B12 B14; B13 (find text gone with the reorder) killed wi
 (`() => undefined` for the effects' disposer). Note: B13's find text no longer matches after the order fix.
 
 - Merged by the orchestrator on top of T-387 (`152fc8d`); second pass in batch validation V2 with T-387.
+
+### Validation 2 (re-architect V2, 2026-11-18, stopped by the owner's pause before its verdict)
+
+- The fixed oracle of pass 1 reran on a pinned root at `66f6d6c` (B13 rewritten to the restored order): 86 KILLED,
+  survivors K06 (not counted, survives at `d052207`) and T14 (equivalent), `PASS mutate: every survivor is on the
+equivalent list` (`work/t386/oracle/run-2.log`). No verdict line yet; the next session reruns V2 for it.

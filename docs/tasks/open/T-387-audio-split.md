@@ -112,3 +112,10 @@ content, map, blimp...})`, `sound.playOneShot` inside `onThunder`, `sound.handle
 **Open:** none.
 
 - **Merged by the orchestrator (2026-11-18):** doc patches applied to audio.md, match.md, file-layout.md, engine-and-scene.md, pools.md, glossary.md, shell.md and asset-bundles.md. Accepted behaviour change: the listener binding writes all six pose params on its first pose because the context outlives a scene (audio.md "Today"). Sent to batch validation V2 with T-384 and T-386 (second pass).
+
+### Validation 1 (re-architect V2, 2026-11-18, partial: stopped by the owner's pause)
+
+- 126 mutants drawn (`work/t387/oracle/mutants.json`); 120 ran on a pinned root at `66f6d6c`: 98 KILLED, 22
+  SURVIVED, not yet judged for equivalence: A12 V08 P18 C19 C21 C22 W07 W08 W09 W10 W12 W13 D05 D06 D12 D14 D15 D21
+  L01 L06 L08 B05 (`work/t387/oracle/run-1.log`, `run-1/results.txt`). Expect a FAIL on test strength: the next
+  validator finishes the six unrun mutants, judges the survivors and gives the verdict; then one fix worker.

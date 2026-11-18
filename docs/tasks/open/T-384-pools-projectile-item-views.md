@@ -85,3 +85,10 @@ dressing mesh's `dispose` event. E01-E03: `renderer/match-engine.wiring.test.ts`
 pools `kit-imports.test.ts` header says "pools folder". Mutants KILLED by hand: D11, D22, E01, E02, E03.
 
 - Merged by the orchestrator on top of T-387 (`152fc8d`); second pass in batch validation V2 with T-387.
+
+### Validation 2 (re-architect V2, 2026-11-18, stopped by the owner's pause before its verdict)
+
+- The fixed oracle of pass 1 reran unchanged on a pinned root at `66f6d6c`: 50 KILLED, 5 survivors all on the
+  equivalent list (P10, P24, D18, D19, D24), `PASS mutate: every survivor is on the equivalent list`
+  (`work/t384/oracle/run-2.log`). The validator's diff review and verdict line were not written; the next session
+  reruns V2 for its verdict (the mutant result can be reused on the same pinned commit).
