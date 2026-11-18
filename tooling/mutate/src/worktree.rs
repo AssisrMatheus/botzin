@@ -420,12 +420,6 @@ fn symlink(from: &Path, to: &Path) -> io::Result<()> {
     }
 }
 
-/// The directory name of a shard's worktree: the run's id, then the shard index.
-#[must_use]
-pub fn shard_dir_name(run_id: &str, index: usize) -> String {
-    format!("mut-{run_id}-{index}")
-}
-
 /// A fresh id for one run: the process id and eight hex digits hashed from the time, a counter and the process id.
 #[must_use]
 pub fn run_id() -> String {
@@ -465,6 +459,39 @@ mod tests {
         assert!(problems.iter().any(|p| p.starts_with("gone:")));
     }
 
+    /// Where a symlink is refused the read-only input is copied (a directory or a file); where it works it is linked.
+    #[test]
+    fn link_falls_back_to_a_copy() {
+        let base = std::env::temp_dir().join(format!("mutate-link-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&base);
+        fs::create_dir_all(base.join("src/dir/sub")).unwrap();
+        fs::write(base.join("src/dir/sub/a.txt"), "a").unwrap();
+        fs::write(base.join("src/one.txt"), "one").unwrap();
+        let refuse = |_: &Path, _: &Path| Err(io::Error::from(io::ErrorKind::PermissionDenied));
+        link_or_copy(&base.join("src/dir"), &base.join("t/dir"), &refuse).unwrap();
+        link_or_copy(&base.join("src/one.txt"), &base.join("t/one.txt"), &refuse).unwrap();
+        assert_eq!(
+            fs::read_to_string(base.join("t/dir/sub/a.txt")).unwrap(),
+            "a"
+        );
+        assert_eq!(fs::read_to_string(base.join("t/one.txt")).unwrap(), "one");
+        assert!(
+            !fs::symlink_metadata(base.join("t/dir"))
+                .unwrap()
+                .file_type()
+                .is_symlink()
+        );
+        link(&base.join("src/dir"), &base.join("u/dir")).unwrap();
+        assert!(base.join("u/dir/sub/a.txt").is_file());
+    }
+
+    /// Run ids differ between calls, so two runs never share a worktree name.
+    #[test]
+    fn run_ids_are_unique() {
+        let ids: std::collections::HashSet<String> = (0..50).map(|_| run_id()).collect();
+        assert_eq!(ids.len(), 50);
+    }
+
     /// The archive keeps logs and results, skips `orig` and other extensions, and keeps the layout.
     #[test]
     fn archive_copies_evidence() {
@@ -483,5 +510,29 @@ mod tests {
         assert!(archive.join("runs/k/s.result").is_file());
         assert!(!archive.join("runs/k/big.bin").exists());
         assert!(!archive.join("orig/x.txt").exists());
+    }
+
+    /// A worktree path that already exists is refused untouched: the run did not make it.
+    #[test]
+    fn create_refuses_an_existing_path() {
+        let base = std::env::temp_dir().join(format!("mutate-exists-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&base);
+        let tree = base.join("wt");
+        fs::create_dir_all(&tree).unwrap();
+        fs::write(tree.join("live.txt"), "another run's file").unwrap();
+        let err = create(
+            &base,
+            &tree,
+            &WorktreeSpec::default(),
+            &Mutex::new(()),
+            &[],
+            &base.join("d.txt"),
+        )
+        .unwrap_err();
+        assert!(matches!(err, Error::WorktreeExists(_)), "{err}");
+        assert_eq!(
+            fs::read_to_string(tree.join("live.txt")).unwrap(),
+            "another run's file"
+        );
     }
 }

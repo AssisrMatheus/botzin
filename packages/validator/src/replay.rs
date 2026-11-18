@@ -6,7 +6,7 @@
 
 use botzin_codec_rs::{Value, decode};
 use botzin_game_schema::input::ClientInput;
-use botzin_sim::net::replay::{FORMAT, VERSION};
+use botzin_sim::net::replay::{FORMAT, ReplayVersions, VERSION};
 use rmpv::Value as Wire;
 
 /// One input change: the input a client has from `tick` on.
@@ -42,6 +42,8 @@ pub struct Replay {
     pub terrain: String,
     /// `SHA-256` of the shape blob.
     pub shapes: String,
+    /// The sim release, client and assets versions the match ran on (opaque ids; versions.md).
+    pub versions: ReplayVersions,
     /// The setup document the match started from.
     pub setup: String,
     /// The seed the header claims.
@@ -220,10 +222,29 @@ pub fn decode_replay(bytes: &[u8]) -> Result<Replay, &'static str> {
         "root",
     )?;
 
-    if text(format, "format")? != FORMAT || uint(version, "version")? != u64::from(VERSION) {
-        return Err("format or version");
+    if text(format, "format")? != FORMAT {
+        return Err("format");
     }
-    let [build, start, end] = fields(header, ["build", "start", "end"], "header")?;
+    // A replay of another version is refused by name, never read with defaults for the fields it lacks.
+    // spec: docs/specs/release/versions.md#carrying-the-versions
+    if uint(version, "version")? != u64::from(VERSION) {
+        return Err(
+            "replay version is not the current one: old replays carry no versions and are refused",
+        );
+    }
+    let [build, versions, start, end] =
+        fields(header, ["build", "versions", "start", "end"], "header")?;
+    let [version_sim, version_client, version_assets] =
+        fields(versions, ["sim", "client", "assets"], "versions")?;
+    let versions = ReplayVersions {
+        sim_release: text(version_sim, "sim version")?.to_owned(),
+        client: text(version_client, "client version")?.to_owned(),
+        assets: text(version_assets, "assets version")?.to_owned(),
+    };
+
+    if !versions.complete() {
+        return Err("versions: a replay must name its sim, client and assets");
+    }
     let [sim, content, terrain, shapes] =
         fields(build, ["sim", "content", "terrain", "shapes"], "build")?;
     let [setup, seed, tick_ms, clients] =
@@ -251,6 +272,7 @@ pub fn decode_replay(bytes: &[u8]) -> Result<Replay, &'static str> {
         content: text(content, "content hash")?.to_owned(),
         terrain: text(terrain, "terrain hash")?.to_owned(),
         shapes: text(shapes, "shapes hash")?.to_owned(),
+        versions,
         setup: text(setup, "setup")?.to_owned(),
         seed: [small(seed_a, "seed")?, small(seed_b, "seed")?],
         tick_ms: small(tick_ms, "tickMs")?,

@@ -35,7 +35,7 @@ run options:
 - --in-place     run in the main tree instead (one worker; the live mutant is in the main tree's files)
 - --scope        sparse-checkout directories of a worktree (default apps packages tooling)
 - --paths        paths whose uncommitted changes and untracked files go into a worktree (default: the scope)
-- --link / --copy  path under the root linked or copied into every worktree; repeatable
+- --link / --copy  path under the root linked (copied where symlinks are not permitted) or copied into every worktree; repeatable
 - --port         <file>=<port>[,<port>...]: those literals shift by shard index x --port-step (default 10); repeatable
 - --clean        worktrees from HEAD alone: no uncommitted change, untracked file or lockfile is carried (use when the
                  main tree is mid-edit; the targets must still equal the main tree's)
@@ -463,6 +463,8 @@ struct Shard<'a> {
     stop: &'a AtomicBool,
     /// Shared output.
     out: &'a Out,
+    /// The main tree's changed files carried into the worktree.
+    carried: &'a [PathBuf],
 }
 
 /// `run`.
@@ -487,10 +489,13 @@ fn run(args: &RunArgs, stop: &Arc<AtomicBool>, out: &Out) -> Result<u8, Error> {
         )]));
     }
     fs::write(&manifest_path, main.manifest()).map_err(|e| Error::io(&manifest_path, e))?;
-    let run_record = args
-        .run_record
-        .clone()
-        .unwrap_or_else(|| args.root.join("target").join("debug").join("run-record"));
+    let run_record = args.run_record.clone().unwrap_or_else(|| {
+        // WHY: the binary is `run-record.exe` on Windows (INV-PLATFORM-005).
+        args.root
+            .join("target")
+            .join("debug")
+            .join(format!("run-record{}", std::env::consts::EXE_SUFFIX))
+    });
     if args.suite.is_some() && !run_record.is_file() {
         return Err(Error::Usage(format!(
             "{} not found; build it (cargo build -p botzin-run-record) or pass --run-record",
@@ -592,10 +597,9 @@ fn sharded(
         Err(e) => return vec![Err(e)],
     };
     let git_lock = Mutex::new(());
-    let stamp = args
-        .out
-        .file_name()
-        .map_or_else(String::new, |n| n.to_string_lossy().into_owned());
+    // WHY: a worktree name is unique per run (process id, time, counter), never derived from `--out`, so two runs
+    // can never share one and a run only ever removes what it made itself.
+    let stamp = worktree::run_id();
     thread::scope(|scope| {
         let handles: Vec<_> = split
             .iter()
@@ -611,10 +615,11 @@ fn sharded(
                     plan,
                     stop,
                     out,
+                    carried: &carried,
                 };
-                let (git_lock, carried, stamp) = (&git_lock, &carried, &stamp);
+                let (git_lock, stamp) = (&git_lock, &stamp);
                 scope.spawn(move || {
-                    let result = run_shard(&shard, git_lock, carried, stamp);
+                    let result = run_shard(&shard, git_lock, stamp);
                     if result.is_err() {
                         shard.stop.store(true, Ordering::SeqCst);
                     }
@@ -633,12 +638,7 @@ fn sharded(
 }
 
 /// One shard: make the worktree, check it against the main tree, run, archive and remove.
-fn run_shard(
-    shard: &Shard<'_>,
-    git_lock: &Mutex<()>,
-    carried: &[PathBuf],
-    stamp: &str,
-) -> Result<Run, Error> {
+fn run_shard(shard: &Shard<'_>, git_lock: &Mutex<()>, stamp: &str) -> Result<Run, Error> {
     let args = shard.args;
     let label = format!("shard-{}", shard.index);
     let out_dir = args.out.join(&label);
@@ -652,7 +652,19 @@ fn run_shard(
         shard.out,
         &format!("[{label}] creating worktree {}", tree.display()),
     );
-    let result = shard_body(shard, &tree, &out_dir, git_lock, carried);
+    let created = worktree::create(
+        &args.root,
+        &tree,
+        &args.worktree,
+        git_lock,
+        shard.carried,
+        &out_dir.join("worktree.txt"),
+    );
+    // A path that already existed is not this run's: it is neither run in nor archived nor removed.
+    if let Err(error @ Error::WorktreeExists(_)) = created {
+        return Err(error);
+    }
+    let result = created.and_then(|()| shard_body(shard, &tree, &out_dir));
     if args.keep {
         say(
             shard.out,
@@ -680,26 +692,12 @@ fn run_shard(
 }
 
 /// The part of a shard that runs inside its worktree.
-fn shard_body(
-    shard: &Shard<'_>,
-    tree: &Path,
-    out_dir: &Path,
-    git_lock: &Mutex<()>,
-    carried: &[PathBuf],
-) -> Result<Run, Error> {
+fn shard_body(shard: &Shard<'_>, tree: &Path, out_dir: &Path) -> Result<Run, Error> {
     let args = shard.args;
     let label = format!("shard-{}", shard.index);
-    worktree::create(
-        &args.root,
-        tree,
-        &args.worktree,
-        git_lock,
-        carried,
-        &out_dir.join("worktree.txt"),
-    )?;
     // Every carried file and every target must be the main tree's bytes before any mutant runs.
     let target_files = targets(&shard.mutants);
-    let mut check: Vec<PathBuf> = carried.to_vec();
+    let mut check: Vec<PathBuf> = shard.carried.to_vec();
     check.extend(target_files.iter().cloned());
     let problems = worktree::verify_matches(&args.root, tree, &check);
     if !problems.is_empty() {

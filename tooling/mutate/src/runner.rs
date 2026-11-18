@@ -142,6 +142,10 @@ impl TimeoutMode {
     }
 }
 
+/// The least backstop, in seconds, of the tool's own limit when `run-record` derives an `auto` limit from history:
+/// longer than any limit the hooks allow a check (1800 s).
+pub const AUTO_BACKSTOP_SECS: u64 = 3600;
+
 /// The check command of a run.
 #[derive(Clone, Debug)]
 pub struct CheckPlan {
@@ -229,11 +233,18 @@ impl CommandChecker {
         }
         argv.push("--".into());
         argv.extend(check);
-        // WHY: run-record enforces the limit itself and records it; the tool's own limit is only a backstop.
+        // WHY: run-record enforces the limit itself and records it; the tool's own limit is only a backstop. Its `auto`
+        // limit comes from the recorded history (p99 x factor), which may exceed the baseline-derived one, so the
+        // backstop never starts below `AUTO_BACKSTOP_SECS` there: it must never end a check before run-record does.
+        let backstop = if matches!(self.plan.timeout, TimeoutMode::Auto(_)) {
+            limit.map(|l| l.max(AUTO_BACKSTOP_SECS))
+        } else {
+            limit
+        };
         CheckSpec {
             argv,
             cwd,
-            timeout: limit.map(|l| Duration::from_secs(l + 120)),
+            timeout: backstop.map(|l| Duration::from_secs(l + 120)),
             log,
         }
     }
@@ -279,6 +290,31 @@ pub fn split_command(line: &str) -> Vec<String> {
     parts
 }
 
+/// Runs one check; a run that was ended from outside ([`CheckResult::invalid`]) is run once more with the mutant still
+/// live, and a second one is [`Error::Invalid`]: it is never reported as a kill.
+fn run_valid(
+    checker: &dyn Checker,
+    what: &str,
+    mutant: Option<&Mutant>,
+    log: &Path,
+    stop: &AtomicBool,
+) -> Result<CheckResult, Error> {
+    let first = checker.run(mutant, log.to_path_buf(), stop)?;
+    if !first.invalid() {
+        return Ok(first);
+    }
+    // The first attempt's log is evidence; keep it beside the second.
+    let _ = std::fs::rename(log, log.with_extension("invalid.log"));
+    let second = checker.run(mutant, log.to_path_buf(), stop)?;
+    if second.invalid() {
+        return Err(Error::Invalid {
+            what: what.to_string(),
+            log: log.to_path_buf(),
+        });
+    }
+    Ok(second)
+}
+
 /// Runs the baseline (no mutant); it must pass, or no mutant result means anything.
 ///
 /// Returns the check's duration, or `None` when the run was stopped.
@@ -292,7 +328,7 @@ pub fn baseline(
     stop: &AtomicBool,
 ) -> Result<Option<Duration>, Error> {
     let log = out.join(format!("{label}-baseline.log"));
-    let result = checker.run(None, log.clone(), stop)?;
+    let result = run_valid(checker, "baseline", None, &log, stop)?;
     match result.end {
         End::Stopped => Ok(None),
         End::Exited(0) => Ok(Some(result.duration)),
@@ -341,7 +377,7 @@ pub fn run_mutants(
         let mutated = apply(&snapshot.text(&mutant.file)?, mutant)?;
         let live = snapshot.apply_live(&mutant.file, &mutated)?;
         let log = out.join(format!("{}.log", mutant.id));
-        let result = checker.run(Some(mutant), log.clone(), stop);
+        let result = run_valid(checker, &mutant.id, Some(mutant), &log, stop);
         // The file goes back before anything else, error or not.
         live.restore()?;
         let problems = snapshot.verify();
@@ -598,7 +634,99 @@ mod tests {
             "/rr run --suite mut --root /tree --timeout auto --timeout-fallback 60 -- bun test"
         );
         assert_eq!(spec.cwd, PathBuf::from("/tree/apps/game"));
-        assert_eq!(spec.timeout, Some(Duration::from_secs(180)));
+        // `auto` through run-record: the backstop never starts below AUTO_BACKSTOP_SECS (run-record's history may
+        // give a longer limit than the baseline's).
+        assert_eq!(
+            spec.timeout,
+            Some(Duration::from_secs(AUTO_BACKSTOP_SECS + 120))
+        );
+        let fixed = CheckPlan {
+            timeout: TimeoutMode::Secs(90),
+            ..checker.plan.clone()
+        };
+        let spec =
+            CommandChecker::new(fixed, PathBuf::from("/tree")).spec(None, PathBuf::from("/log"));
+        assert_eq!(spec.timeout, Some(Duration::from_secs(210)));
+    }
+
+    /// A checker whose first `bad` runs report run-record's `status: killed`, then pass.
+    struct Flaky {
+        bad: AtomicU64,
+        runs: AtomicU64,
+    }
+
+    impl Checker for Flaky {
+        fn run(
+            &self,
+            _: Option<&Mutant>,
+            log: PathBuf,
+            _: &AtomicBool,
+        ) -> Result<CheckResult, Error> {
+            let _ = self.runs.fetch_add(1, Ordering::SeqCst);
+            let killed = self
+                .bad
+                .try_update(Ordering::SeqCst, Ordering::SeqCst, |n| n.checked_sub(1))
+                .is_ok();
+            if let Some(dir) = log.parent() {
+                fs::create_dir_all(dir).map_err(|e| Error::io(dir, e))?;
+            }
+            fs::write(&log, "x").map_err(|e| Error::io(&log, e))?;
+            Ok(CheckResult {
+                end: End::Exited(i32::from(killed)),
+                duration: Duration::ZERO,
+                text: if killed {
+                    "exit: 137\nstatus: killed\n".into()
+                } else {
+                    String::new()
+                },
+            })
+        }
+    }
+
+    /// A check recorded as `status: killed` is never a kill: one rerun, then an error (FAIL 3 of validation 1).
+    #[test]
+    fn a_killed_check_is_invalid_not_a_kill() {
+        let (dir, snap, list) = setup("invalid");
+        let stop = AtomicBool::new(false);
+        let once = Flaky {
+            bad: AtomicU64::new(1),
+            runs: AtomicU64::new(0),
+        };
+        let run = run_mutants(
+            &snap,
+            &list[1..2],
+            &once,
+            &dir.join("out"),
+            &stop,
+            &mut |_| {},
+        )
+        .unwrap();
+        assert_eq!(run.outcomes[0].status, Status::Survived, "rerun passed");
+        assert_eq!(once.runs.load(Ordering::SeqCst), 2);
+        assert!(dir.join("out/B.invalid.log").is_file());
+        let twice = Flaky {
+            bad: AtomicU64::new(2),
+            runs: AtomicU64::new(0),
+        };
+        let err = run_mutants(
+            &snap,
+            &list[1..2],
+            &twice,
+            &dir.join("out"),
+            &stop,
+            &mut |_| {},
+        )
+        .unwrap_err();
+        assert!(matches!(err, Error::Invalid { .. }), "{err}");
+        assert_eq!(snap.verify().len(), 0, "restored before the error");
+        let base = Flaky {
+            bad: AtomicU64::new(2),
+            runs: AtomicU64::new(0),
+        };
+        assert!(matches!(
+            baseline(&base, &dir, "t", &stop).unwrap_err(),
+            Error::Invalid { .. }
+        ));
     }
 
     /// Command lines split with quotes.
@@ -609,5 +737,125 @@ mod tests {
             ["bun", "test", "a b", "c d", "e"]
         );
         assert_eq!(split_command("x ''"), ["x", ""]);
+    }
+
+    /// `auto` rounds the limit up to whole seconds.
+    #[test]
+    fn auto_rounds_up() {
+        let auto = TimeoutMode::Auto(3.0);
+        assert_eq!(
+            auto.limit_secs(Some(Duration::from_millis(10_500))),
+            Some(32)
+        );
+    }
+
+    /// Every outcome that was caught counts as killed, a survivor does not.
+    #[test]
+    fn killed_covers_timeouts() {
+        assert!(Status::Killed.killed() && Status::KilledTimeout.killed());
+        assert!(!Status::Survived.killed());
+    }
+
+    /// A mutant's own `check` replaces the run's command.
+    #[test]
+    fn a_mutant_check_overrides_the_run() {
+        let plan = CheckPlan {
+            argv: vec!["bun".into(), "test".into()],
+            cwd: PathBuf::new(),
+            suite: None,
+            run_record: PathBuf::new(),
+            timeout: TimeoutMode::Secs(5),
+        };
+        let checker = CommandChecker::new(plan, PathBuf::from("/t"));
+        let own = Mutant {
+            id: "A".into(),
+            file: "f".into(),
+            find: "a".into(),
+            repl: "b".into(),
+            occ: None,
+            desc: String::new(),
+            check: Some("cargo test 'a b'".into()),
+        };
+        assert_eq!(
+            checker.spec(Some(&own), PathBuf::from("/l")).argv,
+            ["cargo", "test", "a b"]
+        );
+        assert_eq!(
+            checker.spec(None, PathBuf::from("/l")).argv,
+            ["bun", "test"]
+        );
+    }
+
+    /// A failing baseline is an error, whatever its exit code.
+    #[test]
+    fn a_failing_baseline_is_an_error() {
+        struct Fails;
+        impl Checker for Fails {
+            fn run(
+                &self,
+                _: Option<&Mutant>,
+                _: PathBuf,
+                _: &AtomicBool,
+            ) -> Result<CheckResult, Error> {
+                Ok(CheckResult {
+                    end: End::Exited(3),
+                    duration: Duration::ZERO,
+                    text: "boom".into(),
+                })
+            }
+        }
+        let dir = std::env::temp_dir();
+        let err = baseline(&Fails, &dir, "t", &AtomicBool::new(false)).unwrap_err();
+        assert!(matches!(err, Error::Baseline { .. }), "{err}");
+    }
+
+    /// A checker that damages a second target file while the mutant is live.
+    struct Damages {
+        other: PathBuf,
+        runs: AtomicU64,
+    }
+
+    impl Checker for Damages {
+        fn run(
+            &self,
+            _: Option<&Mutant>,
+            _: PathBuf,
+            _: &AtomicBool,
+        ) -> Result<CheckResult, Error> {
+            let _ = self.runs.fetch_add(1, Ordering::SeqCst);
+            fs::write(&self.other, "damaged").map_err(|e| Error::io(&self.other, e))?;
+            Ok(CheckResult {
+                end: End::Exited(0),
+                duration: Duration::ZERO,
+                text: String::new(),
+            })
+        }
+    }
+
+    /// The files are verified after each mutant: damage stops the run at that mutant, not at the end.
+    #[test]
+    fn damage_is_caught_after_each_mutant() {
+        let (dir, _, list) = setup("damage");
+        fs::write(dir.join("g.ts"), "other").unwrap();
+        let snap = Snapshot::take(&dir, &[PathBuf::from("f.ts"), PathBuf::from("g.ts")]).unwrap();
+        let checker = Damages {
+            other: dir.join("g.ts"),
+            runs: AtomicU64::new(0),
+        };
+        let err = run_mutants(
+            &snap,
+            &list,
+            &checker,
+            &dir.join("out"),
+            &AtomicBool::new(false),
+            &mut |_| {},
+        )
+        .unwrap_err();
+        assert!(matches!(err, Error::Snapshot(_)), "{err}");
+        assert_eq!(
+            checker.runs.load(Ordering::SeqCst),
+            1,
+            "stopped at the first damaged mutant"
+        );
     }
 }

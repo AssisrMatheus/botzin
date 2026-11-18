@@ -6,7 +6,7 @@
   sharding, a stop mid-mutant restores the file); a run of T-369's fixed oracle (`work/t369-validate2/scripts/mutants.json`
   and `work/t369-close/mutants-v3.json`) through the tool gives the same KILLED and SURVIVED sets as
   `work/t369-validate4/` (114 and 25); `pnpm --filter @botzin/mutate lint|typecheck|test` PASS
-- **Attempts:** 1/3
+- **Attempts:** 2/3
 - **Depends on:** T-396
 - **Parent:** T-360
 
@@ -17,19 +17,19 @@ evidence each FAIL needs, so no validator writes its own runner again.
 
 ## Done when
 
-- [ ] `tooling/mutate` (Rust, INV-STRUCTURE-006): reads a mutant list (JSON: id, file, find, replace, occurrence,
+- [x] `tooling/mutate` (Rust, INV-STRUCTURE-006): reads a mutant list (JSON: id, file, find, replace, occurrence,
       check), refuses a list whose anchors do not each match the tree once, snapshots every target file with its
       sha256, applies one mutant at a time, runs its check through `run-record` with `--timeout auto` (T-396), restores
       byte-identically and verifies the sha256 after each mutant and at the end
-- [ ] A stop (signal, timeout) restores the live mutant before exiting; the check runs as a child so the runner stays
+- [x] A stop (signal, timeout) restores the live mutant before exiting; the check runs as a child so the runner stays
       responsive (the scratch runners' `spawnSync` loop ignored SIGTERM, T-366 attempt 5)
-- [ ] `--shards <n>` runs the list across scope-only worktrees (`work/par/worktree.py` behaviour: sparse cone, the
+- [x] `--shards <n>` runs the list across scope-only worktrees (`work/par/worktree.py` behaviour: sparse cone, the
       main tree's uncommitted changes, every file checked against the snapshot before running, fixed ports shifted per
       shard), archives every log before removing a worktree, and merges the results
-- [ ] Output per mutant: KILLED or SURVIVED, the first failing test or check line, the duration and the log path;
+- [x] Output per mutant: KILLED or SURVIVED, the first failing test or check line, the duration and the log path;
       a summary with the survivors and an equivalence list check (`--equivalent <file>`: PASS only when every survivor
       is listed there with a reason or a named deferral)
-- [ ] `tooling/index.md` documents it; validation.md "Validator rounds" names it as the way to run a fixed oracle
+- [x] `tooling/index.md` documents it; validation.md "Validator rounds" names it as the way to run a fixed oracle
 
 ## Notes / evidence
 
@@ -91,3 +91,45 @@ test -p botzin-mutate`, with a binary copy built from the unmutated tree), `equi
 - Open: on Windows `--link` needs symlink rights (`worktree.rs:389-394`), with no copy fallback; the tool's backstop
   (`runner.rs:236`, baseline limit + 120 s) can end a check before run-record's own `auto` limit when run-record's
   history gives a larger p99, which then reads as `KILLED(timeout)`.
+
+### Attempt 2: 2026-11-18, re-analyst (Sonnet)
+
+- FAIL 1: `worktree::create` makes the path with `create_dir` (atomic, refuses an existing path with `WorktreeExists`); `run_shard` returns at once on that error, so it never archives or removes a worktree it did not make. The name is `mut-<pid>-<8 hex>-<shard>` (`worktree::run_id`, pid + time + counter), never from `--out`. FAIL 2: default run-record path uses `EXE_SUFFIX`. FAIL 3: `CheckResult::invalid()` (`status: killed` line); `runner::run_valid` reruns once with the mutant live (first log kept as `<id>.invalid.log`), then `Error::Invalid` (exit 2); baseline too. Open items: `--link` copies when the symlink is refused (`link_or_copy`); backstop under `--suite` + `auto` is at least 3600 s + 120 s (`AUTO_BACKSTOP_SECS`).
+- Tests: `tooling/mutate/tests/cli.rs` (16 integration tests on a temp git repo, `git grep` checks, signals on unix) plus unit tests for R04 R05 R09 R14 R20 E03 E06 E07 S05 P07 and the new code. `cargo test -p botzin-mutate`: 59 passed; clippy `--all-targets -D warnings`, `pnpm --filter @botzin/mutate lint|typecheck|test` exit 0 (`work/t397/oracle/gate2-*.log`).
+- Oracle: `work/t397/oracle/run-2.log`, `run-2/`: 66 mutants, 65 killed (E04 E05 M01 by timeout), 1 survivor S08 (listed equivalent), equivalence PASS; `sha256sum -c run-2/orig.sha256` all OK. `collision-check-2.log`: the other run's worktree intact, its live file unchanged. `signal-check-2.log`: 6/6 exit 130, restored, no leftover process. No anchor moved (C10 keeps `stamp`, now the run id); nothing to re-anchor.
+- Not rerun: the T-369 proof run (`--clean --shards 2`); the sharding path changed only in naming and create order.
+
+### Validation 2 (closing): 2026-11-18, re-architect (black box): PASS
+
+- **Oracle (1).** `run-2` was not reused: its `orig.sha256` covers `src/` only (not `lib.rs`, `tests/cli.rs`), and
+  its binary's build could not be traced. Fresh copy `work/t397/oracle/bin/mutate-v2` (sha256 `724cdb18…`, built
+  after the last source write, cargo up to date). `command.txt` with `--out work/t397/oracle/run-3`
+  (`work/t397/validate2/run-3.log`): 66 mutants, 65 killed (E04 E05 M01 by timeout), 1 survivor S08 (in
+  `equivalent.md`), `PASS mutate`, exit 0. `sha256sum -c` of `src/*.rs`, `tests/cli.rs`, `Cargo.toml`: all OK afterwards.
+- **Oracle (2).** `signal-check.sh` 6/6 (TERM, INT, HUP x in place, shard): exit 130, live file restored, 0 leftover
+  processes, 1 worktree (`validate2/signal-check.log`). `collision-check.sh`: the run made its own
+  `mut-<pid>-<hex>-0` and the other run's `work/wt/mut-run-0` stayed intact, live file `value = 2` and its log
+  unchanged (`validate2/collision-check.log`; exit 1 because the check `true` lets A1 survive, as designed).
+- **Oracle (3).** `cargo test -p botzin-mutate`: 43 + 16 passed, 2 ignored (the exec tests' child-process helpers);
+  `pnpm --filter @botzin/mutate lint|typecheck|test` exit 0 (`validate2/cargo-test.log`, `gate-*.log`).
+- **Oracle (4).** T-369 proof rerun with `mutate-v2` (`--clean --shards 2`, the ten `--link` inputs, both lists, five
+  `--file` keys, `--cwd apps/game`, `validate2/proof-run.log`): 139 mutants, 114 killed (V39 by timeout), 25 survivors
+  identical to `work/t369-validate4/results.txt`, equivalence PASS, main-tree targets equal `orig.sha256`, both
+  worktrees removed, logs under `shard-*/archive/`.
+- **Validation 1 FAILs, by reading.** (1) `worktree::create` makes the path with `create_dir` and maps `AlreadyExists`
+  to `WorktreeExists`; `run_shard` returns on that error before archive or removal (`cli.rs` around 655-667); names
+  come from `worktree::run_id()` (pid + time + counter hash), never `--out`. (2) `cli.rs:492-498` default
+  `run-record{EXE_SUFFIX}`. (3) `CheckResult::invalid()` reads run-record's own `status: killed` line (run-record prints
+  the record after `RAN`, `run-record/src/main.rs:108-110`); `runner::run_valid` reruns once (first log kept as
+  `.invalid.log`), then `Error::Invalid`, exit 2 (`cli.rs:389-391`); the file is restored before the error. Open:
+  `link_or_copy` copies a directory or file when the symlink is refused (tested with a refusing linker).
+- **Citations.** `doc-links check`: `FAIL doc-links check: 3512 citations in 762 files, 55 Covers entries, 17 broken`;
+  all 17 are in other workers' files (`docs/specs/game/scenes/match.md#resolve|#params` anchors,
+  `docs/architecture/scenarios.md:87`), none in `tooling/mutate` or `tooling/index.md`. The code cites T-397 and
+  INV-PLATFORM-005; `validation.md:115-118` names the tool; `tooling/index.md` documents every change.
+- **Note (not blocking, follow-up).** The backstop under `--suite` + `auto` is `max(limit, 3600) + 120` s
+  (`runner.rs:236-245`), but run-record's `auto` (`run-record/src/stats.rs:300-301`, p99 x factor, floor 30 s) has no
+  ceiling: a history p99 above 1240 s at factor 3 still gives a run-record limit beyond the backstop, so
+  `tooling/index.md`'s "never ends a check before run-record does" holds only up to 3720 s. Realistic mutant checks are
+  far below it; a later fix could read the limit run-record prints or pass it a fixed one.
+- **Verdict.** PASS.

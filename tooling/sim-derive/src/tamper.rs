@@ -320,6 +320,47 @@ pub fn tamper_set(replay: &[u8]) -> Option<Vec<Case>> {
             code: Reason::SignaturesUnverifiable.code(),
             tick: 0,
         },
+        // A replay of the previous format carries no versions: refused by its version, never read with defaults.
+        // spec: docs/specs/release/versions.md#carrying-the-versions
+        Case {
+            name: "format-version-old",
+            replay: edit(
+                replay,
+                set_header(&["version"], Value::Plain(Wire::from(1_u64))),
+            )?,
+            corruption: None,
+            code: Reason::Malformed("").code(),
+            tick: 0,
+        },
+        // A header that names no client version cannot be opened with its own client.
+        // spec: docs/specs/release/versions.md#carrying-the-versions
+        Case {
+            name: "header-client-version-blank",
+            replay: edit(
+                replay,
+                set_header(&["header", "versions", "client"], text("")),
+            )?,
+            corruption: None,
+            code: Reason::Malformed("").code(),
+            tick: 0,
+        },
+        Case {
+            name: "header-sim-version-blank",
+            replay: edit(replay, set_header(&["header", "versions", "sim"], text("")))?,
+            corruption: None,
+            code: Reason::Malformed("").code(),
+            tick: 0,
+        },
+        Case {
+            name: "header-assets-version-blank",
+            replay: edit(
+                replay,
+                set_header(&["header", "versions", "assets"], text("")),
+            )?,
+            corruption: None,
+            code: Reason::Malformed("").code(),
+            tick: 0,
+        },
         Case {
             name: "truncated",
             replay: replay.get(..replay.len() / 2)?.to_vec(),

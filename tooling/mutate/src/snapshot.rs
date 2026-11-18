@@ -258,4 +258,17 @@ mod tests {
         snap.restore_all().unwrap();
         assert_eq!(snap.verify().len(), 0);
     }
+
+    /// A target that was deleted is a difference, not a pass.
+    #[test]
+    fn verify_names_a_deleted_target() {
+        let dir = temp("deleted");
+        fs::write(dir.join("f.txt"), "x").unwrap();
+        let snap = Snapshot::take(&dir, &[PathBuf::from("f.txt")]).unwrap();
+        assert_eq!(snap.verify().len(), 0);
+        fs::remove_file(dir.join("f.txt")).unwrap();
+        let problems = snap.verify();
+        assert_eq!(problems.len(), 1, "{problems:?}");
+        assert!(problems[0].starts_with("f.txt:"), "{problems:?}");
+    }
 }

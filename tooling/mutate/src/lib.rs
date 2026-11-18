@@ -54,6 +54,15 @@ pub enum Error {
         /// The first failing line and the log.
         detail: String,
     },
+    /// A check was ended from outside (`run-record` recorded `status: killed`, a SIGKILL or the memory kill), so its
+    /// verdict would be false.
+    #[error("{what}: the check was killed from outside twice (run-record status: killed, a memory kill?); the result is invalid, run it again (log {})", .log.display())]
+    Invalid {
+        /// The mutant id or `baseline`.
+        what: String,
+        /// The log of the second attempt.
+        log: PathBuf,
+    },
     /// The worktree path already exists, so this run did not create it and must not remove it.
     #[error("{} exists and was not created by this run; it is left alone", .0.display())]
     WorktreeExists(PathBuf),

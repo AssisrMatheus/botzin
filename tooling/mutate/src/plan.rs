@@ -203,4 +203,11 @@ mod tests {
         assert!(PortSpec::parse("nofile").is_err());
         assert!(PortSpec::parse("f=abc").is_err());
     }
+
+    /// A port at the very end of the text moves too (the last digit run is flushed).
+    #[test]
+    fn a_trailing_port_is_shifted() {
+        assert_eq!(shift_ports("port 4321", &[4321], 10), "port 4331");
+        assert_eq!(shift_ports("4321", &[4321], 5), "4326");
+    }
 }

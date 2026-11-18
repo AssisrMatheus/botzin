@@ -58,6 +58,15 @@ impl CheckResult {
     }
 }
 
+impl CheckResult {
+    /// Whether the check was ended from outside: `run-record` recorded `status: killed` (a SIGKILL, such as the
+    /// memory kill of `botzin.slice`; AGENTS.md "Jobs"). Such a run is invalid, never a kill of the mutant.
+    #[must_use]
+    pub fn invalid(&self) -> bool {
+        self.end != End::Stopped && self.text.lines().any(|l| l.trim() == "status: killed")
+    }
+}
+
 /// Runs `spec`, polling `stop` so a signal ends the child and returns [`End::Stopped`].
 ///
 /// # Errors
@@ -295,5 +304,103 @@ mod tests {
             text: "summary: x\nstatus: timeout\n".into(),
         };
         assert!(result.timed_out());
+    }
+
+    /// A shell child that starts a background loop appending to `beat` (about `ticks` tenths of a second).
+    #[cfg(unix)]
+    fn loop_spec(name: &str, lead: &str, ticks: u32) -> (CheckSpec, PathBuf) {
+        let mut spec = spec(name, &[], None);
+        let beat = spec.cwd.join("beat");
+        let script = format!(
+            "{lead}( i=0; while [ $i -lt {ticks} ]; do echo x >> '{}'; i=$((i+1)); sleep 0.1; done ) & wait",
+            beat.display()
+        );
+        spec.argv = vec!["sh".into(), "-c".into(), script];
+        (spec, beat)
+    }
+
+    /// Runs `spec`, stops it after 400 ms and reports the heartbeat file's size right away and 700 ms later.
+    #[cfg(unix)]
+    fn stop_and_watch(spec: &CheckSpec, beat: &std::path::Path) -> (CheckResult, u64, u64) {
+        let stop = AtomicBool::new(false);
+        let result = thread::scope(|scope| {
+            let handle = scope.spawn(|| run_check(spec, &stop));
+            thread::sleep(Duration::from_millis(400));
+            stop.store(true, Ordering::SeqCst);
+            handle.join().unwrap()
+        })
+        .unwrap();
+        let size = || fs::metadata(beat).map_or(0, |m| m.len());
+        let at_end = size();
+        thread::sleep(Duration::from_millis(700));
+        (result, at_end, size())
+    }
+
+    /// A stop ends the whole process group: a grandchild started by the check does not outlive it.
+    #[cfg(unix)]
+    #[test]
+    fn a_stop_ends_grandchildren() {
+        let (spec, beat) = loop_spec("group", "", 100);
+        let (result, at_end, later) = stop_and_watch(&spec, &beat);
+        assert_eq!(result.end, End::Stopped);
+        assert!(at_end > 0, "the grandchild ran");
+        assert_eq!(
+            at_end, later,
+            "the grandchild was still running after the stop"
+        );
+    }
+
+    /// A child that ignores the terminate request is killed with its group after the grace period.
+    #[cfg(unix)]
+    #[test]
+    fn a_kill_ends_what_ignores_terminate() {
+        let (spec, beat) = loop_spec("ignore", "trap '' TERM; ", 150);
+        let (result, at_end, later) = stop_and_watch(&spec, &beat);
+        assert_eq!(result.end, End::Stopped);
+        assert!(
+            result.duration >= Duration::from_secs(4),
+            "{:?}",
+            result.duration
+        );
+        assert_eq!(at_end, later, "the group was not killed");
+    }
+
+    /// A child that obeys the terminate request ends at once, not after the five seconds' grace.
+    #[cfg(unix)]
+    #[test]
+    fn terminate_is_tried_before_the_kill() {
+        let mut spec = spec("term", &[], None);
+        spec.argv = vec!["sh".into(), "-c".into(), "sleep 30 & wait".into()];
+        let stop = AtomicBool::new(false);
+        let result = thread::scope(|scope| {
+            let handle = scope.spawn(|| run_check(&spec, &stop));
+            thread::sleep(Duration::from_millis(300));
+            stop.store(true, Ordering::SeqCst);
+            handle.join().unwrap()
+        })
+        .unwrap();
+        assert!(
+            result.duration < Duration::from_secs(3),
+            "{:?}",
+            result.duration
+        );
+    }
+
+    /// `status: killed` marks a check ended from outside; a stop does not.
+    #[test]
+    fn run_record_killed_line_is_invalid() {
+        let killed = |end| CheckResult {
+            end,
+            duration: Duration::ZERO,
+            text: "exit: 137\nstatus: killed\n".into(),
+        };
+        assert!(killed(End::Exited(1)).invalid());
+        assert!(!killed(End::Stopped).invalid());
+        let plain = CheckResult {
+            end: End::Exited(1),
+            duration: Duration::ZERO,
+            text: "status: exited\n".into(),
+        };
+        assert!(!plain.invalid());
     }
 }
