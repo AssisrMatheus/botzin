@@ -1,9 +1,9 @@
 # T-380: The sim loop
 
 - **Goal:** G1
-- **Agent:** main loop (the orchestrator session itself; [Main loop first](../../architecture/agent-loop.md#main-loop-first)); validator: re-architect
+- **Agent:** re-analyst (Sonnet, scope-only worktree; owner method 2026-11-18); validator: re-architect
 - **Oracle:** `sim-loop.test.ts` with a fake `SimSession` (start returns the first snapshot; `advance` with 250 ms feeds at most `MAX_TICKS_PER_FRAME`; a session error stops and reports once; restart frees the old session); `match-driver.test.ts` PASS; `--only dev:match`, `--mode scenario`, `--mode restart`, allocation oracle (P3 stats and P6 gone).
-- **Attempts:** 0/3
+- **Attempts:** 1/3
 - **Depends on:** T-379.
 - **Parent:** T-370
 
@@ -42,3 +42,22 @@ gone (owner Q13).
 ## Questions
 
 ## Attempt log
+
+### Attempt 1: 2026-11-18, re-analyst (Sonnet), worktree `work/wt/t380/`
+
+- **Tried:** cut `createSimLoop` (`scenes/match/sim/sim-loop.ts`) out of `renderer/match-engine.ts`: start, stop,
+  restart, reset, `advance`, `fail`, the time block, the alpha ring, `rayCast`/`rayT`/`terrainCast`; the net session
+  and its driver are handed over with `useNet`/`useDriver`. P6: `tick-driver.ts` keeps `fed` in a one-element number cell
+  (`fedMs`); P3: the frame reads `simLoop.fedMs()?.[0]` instead of `driver.stats().fedMs`; the net wrapper keeps its own
+  fed cell. Rule 1's deferred item: a failing start (replicas refused, first snapshot failed) frees the session.
+  `reset` goes through `simLoop.reset`, which does nothing when the match is not local.
+- **Choices to review:** `stop()` frees the session and `fail(error)` reports a failure (the brief's `stop(error)`), so rule
+  5's "stop frees once" and rule 3's "reported once" each have one function; the 250 ms clamp is also applied inside
+  `advance` (a no-op for the frame, pump and seam, which already clamp) so the loop owns rule 2; a restart does not
+  clear an earlier failure (as the original reset never did).
+- **Oracle (final source, key `35ef19f-c6614e09d38480a0`, real GPU, `work/t380/runs/t380-*.result`):** unit/tsc/eslint PASS (200 pass); `--only dev:match` PASS; `--mode scenario` PASS; `--mode restart` 1/1 PASS; `--mode allocation` app-wide gate FAIL (T-400). Manual clock: P3 `frame` site (26.1 B/frame) GONE, no site in touched files. Real clock vs B2: `sceneView` (10.3) and the logger `onTick` (1.7) sites gone; `frame` 13.8 (B2 10.3), `advanceBlock` 12.9 (13.8), `stepOnce` 9.6 (11.3) remain; `onTick` 0.9 unchanged; `createEntity` 0.9 appears (one-off spawn, not on the frame path of T-380).
+- **Cause of the residual sites (evidence):** heap-profile sites name functions, not lines (the `frame (...:1589)` line is the function's own start line for caller and leaf alike). Bisect on the real clock (`work/t380/exp-2.out`, `exp-3.out`, source reverted): stubbing `rig.advance(delta / 1000, ...)` and `effects/worldEmitters/decals.advance(delta)` made the `frame` site vanish (also `frameCamera`): the double arguments to non-inlined callees are boxed in the lower tiers; owners T-385 (rig) and the effects/decals modules. Stubbing the fed accumulation and the rig's `look` route left `stepOnce` at 12.2 and took `advanceBlock` from 12.9 to 6.9: `fed[0] += Math.max(0, block.deltaMs)` is double arithmetic that boxes in Ignition/Sparkplug before tier-up (about 6 B/frame), and cannot be removed because `e2e/match.ts` reads `frames().fedMs` on the real clock; `stepOnce` residue is outside the fed path (inlined `inputs`/`onTick` fan-out, T-400). A Node microbench of the optimised driver (`session.step`, `frame`, `freshEvents`, `advanceBlock`) allocates 0 to 2.4 B per tick, so the sites are tier warm-up of double arithmetic, not a data structure.
+- **Fed cell:** a `[number]` tuple (accepted by the orchestrator); comment in `tick-driver.ts` says why. **Restart and failure:** a restart does not clear an earlier failure, exactly as the body's reset did (it only set `failure` on a failed start).
+- **Learned:** the sim loop must exist before `loadSingleCannonEffects` (it takes `rayCast`), so it is built where the rays were, with closures over `onTick` and `routeLook` that are first called by `start`.
+- **Merged (orchestrator):** over T-389's `match-engine.ts` (`cd6a435`): the imports joined, the time block and alpha ring removed from the body (T-389 had moved `const clock` above the world), `reset` plants the leak through `matchWorld.plantLeak`.
+- **For the owner at B3:** P6's named cause (`fed.ms` on a shared map) is replaced by a cell and P3's `stats()` object is gone, but the real-clock sites keyed `advanceBlock` (12.9 B/frame) and `stepOnce` (9.6) remain at the B2 level: double arithmetic boxed before tier-up, the kind T-400 owns.

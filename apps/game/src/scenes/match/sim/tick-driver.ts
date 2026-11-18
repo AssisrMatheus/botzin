@@ -47,8 +47,11 @@ export const createMatchDriver = ({
   const reader = createFrameReader(keys);
   let lastEventId = 0;
   let latest: Error | RenderSnapshot = new SnapshotError('no snapshot yet');
-  // A typed-array cell, not a captured `let`: a double in a closure variable is a new heap number per write (T-331).
-  const fed = { ms: 0 };
+  // A one-element number tuple, not a captured `let` and not a typed array: a double in a closure variable is a new heap
+  // number per write (T-331), and a typed-array read needs `?? 0` (noUncheckedIndexedAccess), which boxes the double in
+  // the lower tiers (T-340, `fixed-loop.ts`); a packed-double array element is written in place and read as a plain number.
+  // It is also what the manual clock reads as the fed time, so no `stats()` object is built per frame (T-380).
+  const fed: [number] = [0];
   let framesDrawn = 0;
   let ticksRun = 0;
   /**
@@ -122,7 +125,7 @@ export const createMatchDriver = ({
    * left. Returns the snapshot to draw, or the failure that stopped the match.
    */
   const advanceBlock = (block: TimeBlock) => {
-    fed.ms += Math.max(0, block.deltaMs);
+    fed[0] += Math.max(0, block.deltaMs);
 
     const ticks = loop.advanceBlock(block);
 
@@ -161,11 +164,13 @@ export const createMatchDriver = ({
   const current = () => latest;
 
   /** Counters for the browser test. */
-  const stats = () => ({ fedMs: fed.ms, framesDrawn, ticksRun });
+  const stats = () => ({ fedMs: fed[0], framesDrawn, ticksRun });
 
   return {
     advance,
     advanceBlock,
+    /** The milliseconds fed so far, as a cell. */
+    fedMs: fed,
     latest: current,
     stats
   };

@@ -30,10 +30,7 @@ import type { FrameInfo } from '../engine/loop.ts';
 import type { ClipSampler } from '../render-kit/animation/clip-sampler.ts';
 import type { LightningDesc } from '../render-kit/world/map-environment.ts';
 import type { MatchData } from '../scenes/match/resolve.ts';
-import type {
-  InputSource,
-  TickReport
-} from '../scenes/match/sim/tick-driver.ts';
+import type { TickReport } from '../scenes/match/sim/tick-driver.ts';
 
 import { createMatchAudio } from '../audio/match-audio.ts';
 import { readMissionSounds } from '../audio/mission-audio.ts';
@@ -93,7 +90,6 @@ import {
   createCameraRig,
   createModeReadout,
   orbitPose,
-  type RayCast,
   SAMPLE_EYE_ELEVATION,
   SAMPLE_HEAD_YAW,
   SAMPLE_ORBIT_ELEVATION,
@@ -108,17 +104,12 @@ import { createMatchHudFeed } from '../scenes/match/match-hud-feed.ts';
 import { createNetDriver } from '../scenes/match/net/net-driver.ts';
 import { createNetLink } from '../scenes/match/net/net-link.ts';
 import { gateIoOf } from '../scenes/match/net/select-transport.ts';
-import { createTimeBlock } from '../scenes/match/sim/fixed-loop.ts';
 import { createInputSource } from '../scenes/match/sim/input-source.ts';
 import { clientIdsOf } from '../scenes/match/sim/match-setup.ts';
 import { createFireScript } from '../scenes/match/sim/scripted-inputs.ts';
 import { loadSimFiles } from '../scenes/match/sim/sim-files.ts';
-import {
-  loadSimWasm,
-  type NetSession,
-  type SimSession
-} from '../scenes/match/sim/sim-wasm.ts';
-import { createMatchDriver } from '../scenes/match/sim/tick-driver.ts';
+import { createSimLoop, MAX_FRAME_MS } from '../scenes/match/sim/sim-loop.ts';
+import { loadSimWasm, type NetSession } from '../scenes/match/sim/sim-wasm.ts';
 import {
   BOT_SHAPE_URL,
   createMatchWorld,
@@ -195,8 +186,6 @@ const CAMERA_OFFSET = new Vector3(0, 5, 14);
 const LOOK_HEIGHT = 1;
 /** Half the size, in device pixels, of the window around a bot where the with/without comparison counts. */
 const INSPECT_HALF = 70;
-/** How many recent frame alphas the debug seam keeps. */
-const ALPHA_TRAIL = 64;
 /** Resolves when the GPU has finished the work submitted so far (no-op where the backend has no WebGPU queue). */
 const gpuIdle = async (renderer: WebGPURenderer) => {
   const device = (
@@ -224,8 +213,6 @@ const fieldItemLimit = (content: unknown) => {
   return typeof limit === 'number' ? limit : null;
 };
 
-/** The most wall-clock time one frame feeds the loop, in milliseconds; a longer gap is a stall, not play time. */
-const MAX_FRAME_MS = 250;
 /**
  * How often a rollback match runs its loop and moves its messages, in milliseconds. The loop is not tied to the draw
  * rate: a slow frame must not delay inputs the other peer is waiting for (ADR 0006).
@@ -561,91 +548,64 @@ export const createMatchEngine = async (
   };
   let paused = false;
   // Frame time lives in cells, not captured `let`s: a double in a closure variable is a new heap number per write (T-340).
-  /** The time block of the driver: the frame's milliseconds in, the tick fraction out (`fixed-loop.ts`). */
-  const timeBlock = createTimeBlock();
-  /** The latest frame alphas as a ring, so a frame pushes no array growth (T-330). */
-  const alphas = new Float64Array(ALPHA_TRAIL);
-  let alphaCount = 0;
-
-  /** The recent frame alphas, oldest first (the debug seam only). */
-  const recentAlphas = () => {
-    const kept = Math.min(alphaCount, ALPHA_TRAIL);
-
-    return Array.from(
-      { length: kept },
-      (_unused, index) => alphas[(alphaCount - kept + index) % ALPHA_TRAIL] ?? 0
-    );
-  };
-
   /** Entities by id, as the debug seam and the camera need them. */
   const holderOf = (id: number): Object3D | undefined =>
     entities.get(id)?.holder;
 
-  // The match: a session, its driver and the input source. `restart` builds new ones.
-  let session: SimSession | undefined;
-  let driver:
-    | Pick<
-        ReturnType<typeof createMatchDriver>,
-        'advanceBlock' | 'latest' | 'stats'
-      >
-    | undefined;
-  let latest: RenderSnapshot | undefined;
-  let failure: Error | undefined;
-  // A match over the network: the rollback session and its driver exist once the opponent has joined.
-  let netSession: NetSession | undefined;
+  // The match: a session, its driver and the input source (`sim-loop.ts`). `restart` builds new ones. The closures name
+  // `routeLook` and `onTick`, defined below: they are first called by the start, after both exist.
+  const simLoop = createSimLoop({
+    files: { content: contentText, shapes: shapeBlob, terrain: terrainFile },
+    /** Builds the input source of each start over the match's controls, look and script. */
+    inputs: (trajectory) =>
+      createInputSource({
+        clientIds: clientIdsOf(setup),
+        controls,
+        look: routeLook,
+        script: script
+          ? createFireScript({
+              aim,
+              holdTicks: 10,
+              idleTurns: idle,
+              shots,
+              /** T-153: the aim reads the trajectory aid's path of the bot it charges. */
+              trajectory
+            })
+          : undefined
+      }),
+    keys,
+    local: room.kind === 'local',
+    /** Shows the failure and clears the device's record. */
+    onFail: (error) => {
+      showFailure(error);
+    },
+    /** Draws the replicated shapes of a new session. */
+    onSession: (created) => {
+      // The replicated shapes (T-264): placed by the simulation's rule, the same on every start, so drawn once.
+      if (replicas.any) {
+        const drawn = replicas.draw(created.replicas());
 
-  /** The pull-in ray over the running session's terrain and statics (`botzin_sim_cast_ray`). */
-  const rayCast: RayCast = {
-    /** The fraction at the first surface and its unit normal, written into `out` (`-1` and zeros for a miss). */
-    into: (from, to, out) => {
-      const active = session ?? netSession;
+        if (drawn instanceof Error) {
+          return drawn;
+        }
 
-      if (active === undefined) {
-        out[0] = -1;
-        out[1] = 0;
-        out[2] = 0;
-        out[3] = 0;
-
-        return;
+        if (drawn?.group.parent === null) {
+          scene.add(drawn.group);
+        }
       }
 
-      active.castRayInto(from, to, out);
-    }
-  };
-
-  /** The result cells of the calls below that read only the fraction: `t`, then the normal. */
-  const rayOut = new Float64Array(4);
-  /** The fraction of `from -> to` at the first terrain or static surface, `-1` for none (events and tests only). */
-  const rayT = (from: Vec3, to: Vec3) => {
-    rayCast.into(from, to, rayOut);
-
-    return rayOut[0] ?? -1;
-  };
-
-  /** The footprint's ray over the running session's terrain alone (`botzin_sim_cast_terrain_ray`, T-185). */
-  const terrainCast = {
-    /** One component of the hit surface's normal. */
-    normal: (from: Vec3, to: Vec3, axis: number) =>
-      (session ?? netSession)?.castTerrainRayNormal(
-        from[0],
-        from[1],
-        from[2],
-        to[0],
-        to[1],
-        to[2],
-        axis
-      ) ?? 0,
-    /** The fraction of the segment at the terrain, `-1` for a miss. */
-    t: (from: Vec3, to: Vec3) =>
-      (session ?? netSession)?.castTerrainRay(
-        from[0],
-        from[1],
-        from[2],
-        to[0],
-        to[1],
-        to[2]
-      ) ?? -1
-  };
+      return undefined;
+    },
+    /** Hands each tick to the body's fan-out. */
+    onTick: (report) => {
+      onTick(report);
+    },
+    setup,
+    sim
+  });
+  const { rayCast, rayT, terrainCast } = simLoop;
+  // A match over the network: the rollback session and its driver exist once the opponent has joined.
+  let netSession: NetSession | undefined;
 
   // The bots' footprints (T-185): the original's `footprint*.png` come from the dev server only (INV-ORIGINALS-002), so a
   // production build or a checkout without the converted images leaves none.
@@ -1025,7 +985,7 @@ export const createMatchEngine = async (
       seed,
       /** The bot the strike ends on, read from the session's state on the tick that fires it (T-235). */
       target: (index, out) =>
-        (session ?? netSession)?.lightningTarget(
+        (simLoop.session() ?? netSession)?.lightningTarget(
           bridge.ruleBuffer,
           seed,
           index,
@@ -1063,7 +1023,7 @@ export const createMatchEngine = async (
     effects?.onTick(report.snapshot, report.events);
     footprints.onTick(report.snapshot);
     if (aid !== undefined) {
-      const active = session ?? netSession;
+      const active = simLoop.session() ?? netSession;
       const dots = active?.trajectory(aidPath) ?? 0;
 
       active?.trajectoryEnd(aidEnd);
@@ -1146,12 +1106,8 @@ export const createMatchEngine = async (
     holder.removeFromParent();
   };
 
-  /** Frees the previous session and every entity object. */
-  const stopMatch = () => {
-    session?.free();
-    session = undefined;
-    driver = undefined;
-
+  /** Releases every entity object and what is drawn of the match. */
+  const clearMatch = () => {
     for (const { holder, shadow, shape } of entities.values()) {
       shadow?.release();
       shape?.release();
@@ -1167,65 +1123,10 @@ export const createMatchEngine = async (
     plates.dispose();
   };
 
-  /** Starts a match: a new session over the same content, a driver, and the first snapshot. */
-  const startMatch = () => {
-    const created = sim.createSession({
-      content: contentText,
-      setup: JSON.stringify(setup),
-      shapes: shapeBlob,
-      terrain: terrainFile
-    });
-
-    if (created instanceof Error) {
-      return created;
-    }
-
-    session = created;
-    // The replicated shapes (T-264): placed by the simulation's rule, the same on every start, so drawn once.
-    if (replicas.any) {
-      const drawn = replicas.draw(created.replicas());
-
-      if (drawn instanceof Error) {
-        return drawn;
-      }
-
-      if (drawn?.group.parent === null) {
-        scene.add(drawn.group);
-      }
-    }
-
-    const inputs: InputSource = createInputSource({
-      clientIds: clientIdsOf(setup),
-      controls,
-      look: routeLook,
-      script: script
-        ? createFireScript({
-            aim,
-            holdTicks: 10,
-            idleTurns: idle,
-            shots,
-            /** T-153: the aim reads the trajectory aid's path of the bot it charges. */
-            trajectory: (buffer) => session?.trajectory(buffer) ?? 0
-          })
-        : undefined
-    });
-
-    driver = createMatchDriver({
-      inputs,
-      keys,
-      onTick,
-      session: created
-    });
-
-    const first = driver.latest();
-
-    if (first instanceof Error) {
-      return first;
-    }
-
-    latest = first;
-
-    return undefined;
+  /** Frees the previous session and every entity object. */
+  const stopMatch = () => {
+    simLoop.stop();
+    clearMatch();
   };
 
   // Everything built since the GUI font, for a start that fails below.
@@ -1257,7 +1158,7 @@ export const createMatchEngine = async (
     }
   );
 
-  const started = room.kind === 'local' ? startMatch() : undefined;
+  const started = room.kind === 'local' ? simLoop.start() : undefined;
 
   if (started !== undefined) {
     return fail(started);
@@ -1820,11 +1721,7 @@ export const createMatchEngine = async (
     drawingWidth: 0,
     eye: undefined,
     /** `fxSunLight::TestLOS` (`bin:0x5001a0`): the eye-to-sun ray over terrain and statics is clear when it hits nothing (T-289). */
-    lineOfSight: (from, to) => {
-      rayCast.into(from, to, rayOut);
-
-      return (rayOut[0] ?? -1) < 0;
-    }
+    lineOfSight: (from, to) => rayT(from, to) < 0
   };
   /** The control object's eye in scene axes, refilled each frame for the mission wall (T-207). */
   const controlEye = new Vector3();
@@ -1898,10 +1795,8 @@ export const createMatchEngine = async (
     pipeline.render();
   };
 
-  /** Stops the match with the failure: the HUD shows it and nothing advances. */
-  const stop = (error: Error) => {
-    failure = error;
-
+  /** Shows a failure that stopped the match: the HUD, the log and the device's record. */
+  const showFailure = (error: Error) => {
     // A stopped match (a desync, a sim error) cannot be rejoined: the device no longer has an active match.
     // spec: docs/specs/release/versions.md#carrying-the-versions
     if (recordActive) {
@@ -1916,21 +1811,9 @@ export const createMatchEngine = async (
     });
   };
 
-  /** Feeds wall-clock time to the driver and keeps the snapshot it returns. */
-  const advance = () => {
-    if (driver === undefined || failure !== undefined) {
-      return;
-    }
-
-    const result = driver.advanceBlock(timeBlock);
-
-    if (result instanceof Error) {
-      stop(result);
-
-      return;
-    }
-
-    latest = result;
+  /** Stops the match with the failure: the HUD shows it and nothing advances. */
+  const stop = (error: Error) => {
+    simLoop.fail(error);
   };
 
   const timestamps: { frame: number; value: number }[] = [];
@@ -2014,9 +1897,9 @@ export const createMatchEngine = async (
 
     // The chase camera eases in and out of first person at `cameraSpeed` per second (`mCameraPos`).
     rig.advance(delta / 1000, controls.view().firstPerson);
-    // `stats()` builds an object: only the manual clock reads the fed time (`animationSeconds`).
+    // Only the manual clock reads the fed time (`animationSeconds`), from the driver's cell: `stats()` builds an object.
     clock.seconds = animationSeconds(
-      manualClock ? (driver?.stats().fedMs ?? 0) : 0,
+      manualClock ? (simLoop.fedMs()?.[0] ?? 0) : 0,
       manualClock,
       milliseconds
     );
@@ -2025,14 +1908,14 @@ export const createMatchEngine = async (
     if (!manualClock && !paused) {
       // A rollback match runs on its own timer (`pump`), not on the draw rate.
       if (room.kind === 'local') {
-        timeBlock.deltaMs = delta;
-        advance();
+        simLoop.time.deltaMs = delta;
+        simLoop.advance();
       }
 
       step.seconds = delta / 1000;
       entities.forEach(stepEntity);
 
-      effects?.advance(delta, latest);
+      effects?.advance(delta, simLoop.latest());
       worldEmitters?.advance(delta);
       decals.advance(delta);
     }
@@ -2043,19 +1926,20 @@ export const createMatchEngine = async (
       performance.clearMarks('botzin:sim:start');
       performance.clearMarks('botzin:sim:end');
     }
-    if (latest !== undefined) {
+    const drawn = simLoop.latest();
+
+    if (drawn !== undefined) {
       // The match is over: the device no longer has an active match to reopen (versions.md, "Carrying the versions").
-      if (recordActive && latest.hud.phase === 'over') {
+      if (recordActive && drawn.hud.phase === 'over') {
         clearActiveMatch(localStorage);
         recordActive = false;
       }
 
-      alphas[alphaCount % ALPHA_TRAIL] = latest.alpha;
-      alphaCount += 1;
+      simLoop.recordAlpha();
 
       const submitStart = debugPerformance ? performance.now() : 0;
       if (debugPerformance) performance.mark('botzin:render:start');
-      draw(latest);
+      draw(drawn);
       if (debugPerformance) {
         performance.mark('botzin:render:end');
         performance.measure(
@@ -2093,7 +1977,8 @@ export const createMatchEngine = async (
     const stats = netSession === undefined ? undefined : lastNetStats;
 
     return {
-      confirmedTick: stats?.confirmedTick ?? latest?.confirmedTick ?? 0,
+      confirmedTick:
+        stats?.confirmedTick ?? simLoop.latest()?.confirmedTick ?? 0,
       inputDelay: stats?.delay ?? 0,
       maxInputDelay: stats?.maxDelay ?? 0,
       maxRollbackDepth: stats?.maxDepth ?? 0,
@@ -2103,11 +1988,11 @@ export const createMatchEngine = async (
       rollbacks: stats?.rollbacks ?? 0,
       rttConfiguredMs: lagMs * 2,
       // T-165: the fixed binary frame the shell reads each tick (`packages/sim/src/frame.rs`), read in place.
-      snapshotBytes: (session ?? netSession)?.frameBytes() ?? 0,
-      snapshotEntities: latest?.entities.length ?? 0,
-      snapshotEvents: latest?.events.length ?? 0,
-      tick: latest?.tick ?? 0,
-      ticksRun: driver?.stats().ticksRun ?? 0
+      snapshotBytes: (simLoop.session() ?? netSession)?.frameBytes() ?? 0,
+      snapshotEntities: simLoop.latest()?.entities.length ?? 0,
+      snapshotEvents: simLoop.latest()?.events.length ?? 0,
+      tick: simLoop.latest()?.tick ?? 0,
+      ticksRun: simLoop.driver()?.stats().ticksRun ?? 0
     };
   };
 
@@ -2152,7 +2037,7 @@ export const createMatchEngine = async (
     }
 
     netSession = created;
-    session = undefined;
+    simLoop.useNet(created);
     // spec: docs/specs/release/versions.md#carrying-the-versions
     // The device remembers the match, so a new tab or a reload opens the client it requires (versions.md, "Carrying
     // the versions"): the room id and the versions, never the secret (INV-NET-003). The match runs only in a
@@ -2197,12 +2082,20 @@ export const createMatchEngine = async (
     // The net driver takes the milliseconds as a number (a rollback match runs on its own timer, not on the draw rate).
     const net = netDriver;
 
-    driver = {
+    // The fed time as a cell, as the local driver keeps it (`net.stats()` builds an object).
+    const netFed: [number] = [0];
+
+    simLoop.useDriver({
       /** Feeds the frame's milliseconds to the rollback driver, which takes them as a number. */
-      advanceBlock: (block) => net.advance(block.deltaMs),
+      advanceBlock: (block) => {
+        netFed[0] += Math.max(0, block.deltaMs);
+
+        return net.advance(block.deltaMs);
+      },
+      fedMs: netFed,
       latest: net.latest,
       stats: net.stats
-    };
+    });
 
     const first = netDriver.latest();
 
@@ -2212,7 +2105,7 @@ export const createMatchEngine = async (
       return;
     }
 
-    latest = first;
+    simLoop.setLatest(first);
     lastPump = undefined;
     netStatus = 'playing';
     publishNet();
@@ -2221,7 +2114,7 @@ export const createMatchEngine = async (
 
   /** The opponent's frames go straight to the module; a rollback they cause shows in the next draw. */
   const received = (bytes: Uint8Array) => {
-    if (netDriver === undefined || failure !== undefined) {
+    if (netDriver === undefined || simLoop.failure() !== undefined) {
       return;
     }
 
@@ -2239,7 +2132,7 @@ export const createMatchEngine = async (
       return;
     }
 
-    latest = current;
+    simLoop.setLatest(current);
   };
 
   /** The opponent left: its missing inputs are neutral from now on. */
@@ -2280,8 +2173,8 @@ export const createMatchEngine = async (
       return;
     }
 
-    timeBlock.deltaMs = delta;
-    advance();
+    simLoop.time.deltaMs = delta;
+    simLoop.advance();
 
     if (nowMs - lastNetPublish >= NET_HUD_MS) {
       lastNetPublish = nowMs;
@@ -2339,6 +2232,7 @@ export const createMatchEngine = async (
     clearInterval(pumpTimer);
     hudFeeds.dispose();
     void netLink?.dispose();
+    simLoop.dispose();
     netSession?.free();
     netSession = undefined;
     detachControls();
@@ -2415,7 +2309,9 @@ export const createMatchEngine = async (
   // Warm-up before the loop and the ready signal (T-138): the first draws create every pipeline the match uses (scene
   // pass target, materials, output stage) and the awaited queue drain keeps their GPU work from landing in the first
   // seconds of play, where a frame over MAX_FRAME_MS would drop fed time. Nothing here changes the match state.
-  if (latest !== undefined && !manualClock) {
+  const warmed = simLoop.latest();
+
+  if (warmed !== undefined && !manualClock) {
     // The weapon shape loads when a bot first mounts it, which is the turn's start, seconds in. Loading the match's
     // weapon here, and drawing one clone, puts its materials in the warm-up frames (T-158).
     weaponModelFor(EFFECT_WEAPON);
@@ -2426,8 +2322,8 @@ export const createMatchEngine = async (
       await weaponLoad;
     }
 
-    draw(latest);
-    draw(latest);
+    draw(warmed);
+    draw(warmed);
     // The projectile, explosion, debris and particle materials are not in a frame until the first shot (T-158).
     const loadedWeapon = weaponModels.get(EFFECT_WEAPON);
     const warmWeapon =
@@ -2502,19 +2398,11 @@ export const createMatchEngine = async (
     detach = bindRenderer(bus, {
       /** Restarts the match from tick 0. */
       reset: () => {
-        // A match over the network has no restart: the other peer would not follow.
-        if (room.kind !== 'local') {
-          return;
-        }
-
-        stopMatch();
-        matchWorld.plantLeak(scene);
-
-        const restarted = startMatch();
-
-        if (restarted !== undefined) {
-          failure = restarted;
-        }
+        // A match over the network has no restart: the other peer would not follow (`simLoop.reset` does nothing).
+        simLoop.reset(() => {
+          clearMatch();
+          matchWorld.plantLeak(scene);
+        });
       },
       /** Shows or hides the debug labels and the nameplates together (the HUD's label toggle). */
       setLabelsVisible: (visible) => {
@@ -2546,7 +2434,7 @@ export const createMatchEngine = async (
   log.debug('match ready', {
     hasIdle: botModel.hasIdle,
     meshes: botModel.meshCount(),
-    tickMs: session?.tickMs
+    tickMs: simLoop.session()?.tickMs
   });
 
   /**
@@ -2577,11 +2465,11 @@ export const createMatchEngine = async (
    * hidden (proof that the converted model is drawn there).
    */
   const inspect = async () => {
-    if (latest === undefined) {
+    const snapshot = simLoop.latest();
+
+    if (snapshot === undefined) {
       return [];
     }
-
-    const snapshot = latest;
 
     draw(snapshot);
 
@@ -2683,9 +2571,9 @@ export const createMatchEngine = async (
              * match against a peer refuses it.
              */
             simDebug: (command: string) =>
-              session === undefined
+              simLoop.session() === undefined
                 ? 'no local match: debug commands run only in a local match'
-                : session.debug(command)?.message
+                : simLoop.session()?.debug(command)?.message
           }
         : {}),
       ...(import.meta.env.DEV
@@ -2698,13 +2586,15 @@ export const createMatchEngine = async (
              * would pass otherwise).
              */
             kitFrames: async (seconds: number, bound = 13) => {
-              if (latest === undefined) {
+              const snapshot = simLoop.latest();
+
+              if (snapshot === undefined) {
                 return { error: 'no snapshot yet' };
               }
 
               startNodeFrame();
               clock.seconds = seconds;
-              draw(latest, false);
+              draw(snapshot, false);
 
               const shown = new Set<Object3D>([
                 ...lighting.objects,
@@ -2802,10 +2692,10 @@ export const createMatchEngine = async (
       advance: (milliseconds: number) => {
         // In slices the loop accepts, as that many frames would: one frame never runs more than a few ticks.
         for (let left = milliseconds; left > 0; left -= MAX_FRAME_MS) {
-          timeBlock.deltaMs = Math.min(left, MAX_FRAME_MS);
-          advance();
+          simLoop.time.deltaMs = Math.min(left, MAX_FRAME_MS);
+          simLoop.advance();
           // The effects age with the same slices, as a frame would age them (T-150).
-          effects?.advance(Math.min(left, MAX_FRAME_MS), latest);
+          effects?.advance(Math.min(left, MAX_FRAME_MS), simLoop.latest());
           worldEmitters?.advance(Math.min(left, MAX_FRAME_MS));
           decals.advance(Math.min(left, MAX_FRAME_MS));
         }
@@ -2813,8 +2703,8 @@ export const createMatchEngine = async (
         // No draw here: the animation loop draws the latest snapshot on the next frame (a test that steps thousands of
         // ticks would otherwise queue thousands of renders on the GPU).
         return {
-          failure: failure?.message ?? null,
-          ticks: driver?.stats().ticksRun ?? 0
+          failure: simLoop.failure()?.message ?? null,
+          ticks: simLoop.driver()?.stats().ticksRun ?? 0
         };
       },
       /**
@@ -2865,7 +2755,9 @@ export const createMatchEngine = async (
        * same pixels, so two captures compare. Returns the frame size and its RGBA bytes.
        */
       capture: async (seconds: number) => {
-        if (latest === undefined) {
+        const snapshot = simLoop.latest();
+
+        if (snapshot === undefined) {
           return undefined;
         }
 
@@ -2875,7 +2767,7 @@ export const createMatchEngine = async (
         // of frame timing (T-274).
         startNodeFrame();
         clock.seconds = seconds;
-        draw(latest, false);
+        draw(snapshot, false);
 
         return {
           height: viewport.deviceHeight,
@@ -2888,8 +2780,10 @@ export const createMatchEngine = async (
        * mounted weapon and the image thread's sequence and clip.
        */
       clips: () => {
-        if (latest !== undefined) {
-          place(latest);
+        const snapshot = simLoop.latest();
+
+        if (snapshot !== undefined) {
+          place(snapshot);
         }
 
         return [...entities]
@@ -2913,7 +2807,10 @@ export const createMatchEngine = async (
           item.flipped
         ]),
       /** Recent frame alphas (real-time mode) and counters of the loop. */
-      frames: () => ({ ...driver?.stats(), alphas: recentAlphas() }),
+      frames: () => ({
+        ...simLoop.driver()?.stats(),
+        alphas: simLoop.recentAlphas()
+      }),
       inspect,
       /** The mission interiors as the scene built them: file and placement (T-264). */
       interiors: () => interiors.describe(),
@@ -3144,8 +3041,7 @@ export const createMatchEngine = async (
        * them each tick (`frame-reader.ts`, T-331), and a test that steps ticks keeps what it reads (`e2e/audio.ts` keeps
        * each bot's `curr.position`), so the handle hands out a detached copy. Dev and debug only; never on the frame path.
        */
-      snapshot: () =>
-        latest === undefined ? undefined : structuredClone(latest),
+      snapshot: () => structuredClone(simLoop.latest()),
       /** The mission statics as the scene built them: shape, placement and the detail level drawn now (T-097). */
       statics: () => statics.describe(),
       /**

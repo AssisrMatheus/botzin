@@ -14,13 +14,13 @@ draws, and [principles.md](../engine/principles.md) throughout.
 
 ## Layout
 
-| Folder                | Holds                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
-| --------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `scenes/match/`       | the scene module (`scene.ts`), `resolve.ts`, `plan-assets.ts`, `state.ts`, the camera rig, the controls, the HUD wiring and feeds (`hud-wiring.ts`, `hud-feeds.ts`, `match-hud*`), and the world (`world.ts`)                                                                                                                                                                                                                                             |
-| `scenes/match/sim/`   | the lobby's choices and their URL reading rules (`bot-count.ts`, `difficulty.ts`, `items.ts`, `map-param.ts`), the dev scenario (`scenario.ts`, `scenario-load.ts`), the sim's WebAssembly session and its bridges (`sim-wasm.ts`), the match setup (`match-setup.ts`), the shapes blob (`shape-blob.ts`), the fixed loop and the tick driver, the boot files (`sim-files.ts`), the input source, the scripted inputs and aim, the frame and input blocks |
-| `scenes/match/world/` | what only the match draws of its map: the scene objects (`match-scene-objects.ts`, `world-scene-objects.ts`, `world-effects.ts`, `movie-pose.ts`, `map-scenery.ts`), the sun flare (`sun-flare*.ts`), the replicated shapes (`match-replicas.ts`, `replicated-shapes.ts`), the precipitation, the projected shadows (`projected-shadow*.ts`) and the world's emitters (`world-emitters.ts`), each with its tests                                          |
-| `scenes/match/net/`   | the room, the transport choice, the net link and driver, chat over the link                                                                                                                                                                                                                                                                                                                                                                               |
-| `scenes/match/data/`  | the match's tables (`audio-table.ts`, `ambient-table.ts`)                                                                                                                                                                                                                                                                                                                                                                                                 |
+| Folder                | Holds                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
+| --------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `scenes/match/`       | the scene module (`scene.ts`), `resolve.ts`, `plan-assets.ts`, `state.ts`, the camera rig, the controls, the HUD wiring and feeds (`hud-wiring.ts`, `hud-feeds.ts`, `match-hud*`), and the world (`world.ts`)                                                                                                                                                                                                                                                                           |
+| `scenes/match/sim/`   | the lobby's choices and their URL reading rules (`bot-count.ts`, `difficulty.ts`, `items.ts`, `map-param.ts`), the dev scenario (`scenario.ts`, `scenario-load.ts`), the sim's WebAssembly session and its bridges (`sim-wasm.ts`), the match setup (`match-setup.ts`), the shapes blob (`shape-blob.ts`), the fixed loop and the tick driver, the sim loop (`sim-loop.ts`), the boot files (`sim-files.ts`), the input source, the scripted inputs and aim, the frame and input blocks |
+| `scenes/match/world/` | what only the match draws of its map: the scene objects (`match-scene-objects.ts`, `world-scene-objects.ts`, `world-effects.ts`, `movie-pose.ts`, `map-scenery.ts`), the sun flare (`sun-flare*.ts`), the replicated shapes (`match-replicas.ts`, `replicated-shapes.ts`), the precipitation, the projected shadows (`projected-shadow*.ts`) and the world's emitters (`world-emitters.ts`), each with its tests                                                                        |
+| `scenes/match/net/`   | the room, the transport choice, the net link and driver, chat over the link                                                                                                                                                                                                                                                                                                                                                                                                             |
+| `scenes/match/data/`  | the match's tables (`audio-table.ts`, `ambient-table.ts`)                                                                                                                                                                                                                                                                                                                                                                                                                               |
 
 What each module does stays in the specs and research it cites today (shell.md for the match loop, ADR 0024 and ADR
 0029 for the frame and input blocks, `docs/research/camera.md` and `controls.md`); this page gains the scene's own
@@ -42,7 +42,7 @@ returns the scene the manager drives:
   `pagehide` handling are the engine's.
 
 The body itself still lives in `renderer/match-engine.ts` (entities, camera, sim, net, audio, effects, HUD, warm-up,
-seam) and is cut into the scene's own modules by T-380 to T-393. Its boot and its world are already out of it:
+seam) and is cut into the scene's own modules by T-381 to T-393. Its boot and its world are already out of it:
 `scenes/match/sim/sim-files.ts` and `scenes/match/world.ts` (below). A host shares its room through the page's
 `shareRoom`, and a version reload goes through the page's `replace`: the match reads and writes no URL.
 
@@ -166,11 +166,40 @@ The rules are the ones `renderer/match-engine.ts` applies today in its own varia
 the dev server's `/__dev/` routes ([asset-bundles.md](../engine/asset-bundles.md)); the world boot (T-389) and the dev
 assets index (T-392) make the plan a function of the resolved map.
 
+## The sim loop
+
+`scenes/match/sim/sim-loop.ts` (`createSimLoop`, T-380) owns the local match's one simulation session and what
+surrounds it: the driver that turns frame time into ticks, the latest snapshot, the failure that stops the match, the
+time block and alpha ring, and the rays over the running session. It holds no game rule. The body gives it the
+documents (`files`), the setup, the content keys, an input-source factory, `onTick` and `onFail`, and whether the match is
+local; net, the `onTick` fan-out and everything drawn stay in the body.
+
+- **Start.** `start` creates the session from the files and `JSON.stringify(setup)`, lets `onSession` refuse it (the
+  replicated shapes are drawn there), builds the driver and keeps the first snapshot. A failing start returns the error
+  and frees the session first: nothing is left running, the first start included.
+- **Advance.** The body writes the frame's milliseconds into `time.deltaMs` and calls `advance`. The loop feeds at most
+  `MAX_FRAME_MS` (250) of it, so one call runs at most `MAX_TICKS_PER_FRAME` ticks; a longer stall is dropped, never
+  replayed. `time.alpha` is the fraction of a tick left after the step (below 1), which the snapshot carries and
+  `recordAlpha` keeps in a ring of `ALPHA_TRAIL` values.
+- **Failure.** A session error stops the loop: `failure()` holds it, `onFail` reports it once, and `advance` does
+  nothing after it. `fail(error)` is the same stop for a failure from outside (a desync). A restart does not clear it.
+- **Restart and reset.** `restart(between)` frees the old session, runs `between` (the body drops what it drew of the
+  old match), then starts a new session over the same documents and setup, from tick 0. A failed restart sets the failure
+  without reporting it. `reset` is the HUD's reset: `restart` for a local match, nothing for a networked one (the other
+  peer would not follow).
+- **Stop and dispose.** `stop` frees the session and drops the driver; `dispose` does the same and forgets the rollback
+  session. Each frees a session once; a second call does nothing.
+- **Fed time.** The driver's fed time is a one-element number cell (`fedMs()`, a `[number]`: no indexed-read `?? 0`), which the manual clock reads; no `stats()`
+  object is built on the frame path (T-380, allocation findings P3 and P6 of T-360).
+- **Rays.** `rayCast`, `rayT` and `terrainCast` read the local session, else the rollback one the body hands over with
+  `useNet`, and return the no-hit value (`-1`, normal zeros) when there is none.
+
 ## Covers
 
 - `apps/game/src/scenes/match/` the match scene's files (moved by T-376; the scene's composition follows in T-377 to T-393)
-- `apps/game/src/renderer/match-engine.ts` the match's body, until T-380 to T-393 cut it into the scene's modules
+- `apps/game/src/renderer/match-engine.ts` the match's body, until T-381 to T-393 cut it into the scene's modules
 - `apps/game/src/scenes/match/match-params.ts` the lever groups the match binds
 - `apps/game/src/scenes/match/world.ts` the match's world: its build order, disposer and the world part of a frame
 - `apps/game/src/scenes/match/world/` the match's scenery, scene objects, sun flare, replicas, precipitation, projected shadows and emitters
 - `apps/game/src/scenes/match/sim/sim-files.ts` the boot files and their named errors
+- `apps/game/src/scenes/match/sim/sim-loop.ts` the match's sim loop: session, driver, failure, time block, alpha ring and rays (T-380)
