@@ -120,11 +120,15 @@ export const isPortPath = (path: string) =>
     /^(?:src|@fs)\//.test(path) ||
     path.startsWith('src/'));
 
-/** The owning module of a port path: the directory below `src`, or the package name, or `glue` for built WASM glue. */
+/**
+ * The owning module of a port path: the directory below `src` (a scene's folder for `scenes/<name>/`, so each scene's
+ * sites stay apart, file-layout.md), or the package name, or `glue` for built WASM glue.
+ */
 export const moduleOf = (path: string) => {
-  const below = /^(?:apps|packages)\/(?<pkg>[^/]+)\/src\/(?<dir>[^/]+)/.exec(
-    path
-  );
+  const below =
+    /^(?:apps|packages)\/(?<pkg>[^/]+)\/src\/(?<dir>scenes\/[^/.]+(?=\/)|[^/]+)/.exec(
+      path
+    );
 
   if (below?.groups !== undefined) {
     const dir = below.groups.dir ?? '';
@@ -134,7 +138,8 @@ export const moduleOf = (path: string) => {
       : `${below.groups.pkg ?? ''}/${dir}`;
   }
 
-  const vite = /^src\/(?<dir>[^/]+)/.exec(path)?.groups?.dir;
+  const vite = /^src\/(?<dir>scenes\/[^/.]+(?=\/)|[^/]+)/.exec(path)?.groups
+    ?.dir;
 
   if (vite !== undefined) return vite.includes('.') ? 'game' : `game/${vite}`;
 

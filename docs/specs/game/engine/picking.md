@@ -34,5 +34,5 @@ presses are delivered as they happen. A scene subscribes through its context, an
 ## Not here
 
 - Picking never feeds the simulation. A match input (aim, fire) goes through the input path to the sim
-  (`match/input-source.ts`, the fixed input block of ADR 0029), not through the picker.
+  (`scenes/match/sim/input-source.ts`, the fixed input block of ADR 0029), not through the picker.
 - Accurate ray tests against static geometry for baking use the static BVH (ADR 0027), which is bake-time only.

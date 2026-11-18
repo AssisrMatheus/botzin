@@ -872,7 +872,7 @@ fn the_ruins_and_ships_collide_where_the_mission_places_them() -> Check<()> {
 }
 
 /// Two clients on opposite teams, as the shell's hot-seat setup names them (`hotSeatSetup`,
-/// `apps/game/src/match/match-setup.ts`).
+/// `apps/game/src/scenes/match/sim/match-setup.ts`).
 fn clients() -> Vec<ClientSetup> {
     [(0_u8, 1_u8, true), (1, 2, false)]
         .into_iter()

@@ -169,7 +169,7 @@ fixed (T-331 attempt 5; MVP 7/7 `work/runs/dc77178-c519d130a1ee0f2f/t331-mvp-i.r
   - `src/effects/random.ts` `randIn`
   - `src/audio/match-audio.ts` `playProfile`, `placeListener`
   - `src/audio/footsteps.ts` `activate`
-  - `src/match/frame-reader.ts` `eventAt`
+  - `src/scenes/match/sim/frame-reader.ts` `eventAt`
   - `src/match/interpolation.ts` `toScene`
 - `perEvent: 8`: `src/effects/singlecannon-effects.ts emitTrail`, trigger `singlecannon-effects.ts:731` (one call per
   projectile tick), reason "absent after a 120 s settle (`work/t-327/exp/out/T331c4.heapprofile`)".

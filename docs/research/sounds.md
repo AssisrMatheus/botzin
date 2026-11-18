@@ -110,7 +110,7 @@ a web format, so the files are copied unchanged. The dev route `/__dev/sound/<di
 
 ## Checks
 
-- `apps/game/src/audio/audio-table.test.ts`: every event kind maps to its profile, description, anchor and delay, or to the cited reason it is
+- `apps/game/src/scenes/match/data/audio-table.test.ts`: every event kind maps to its profile, description, anchor and delay, or to the cited reason it is
   silent; `footsteps.test.ts`: the trigger table against the glb, the step ticks of a run loop, wrap and sequence change, the
   two-bit order; `match-audio.test.ts`: footsteps, the booby trap and the water sounds through the Web Audio fake; `water-sounds.test.ts`:
   the bot's water sound slots against `player.cs` and the stock rules (T-187).

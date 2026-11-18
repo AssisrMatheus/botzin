@@ -38,8 +38,8 @@ import {
   Vector3
 } from 'three/webgpu';
 
-import type { RayCast } from '../match/camera-rig.ts';
 import type { SceneLighting } from '../render-kit/stack/scene-lighting.ts';
+import type { RayCast } from '../scenes/match/camera-rig.ts';
 import type {
   DebrisBlock,
   ProjectileBlock,

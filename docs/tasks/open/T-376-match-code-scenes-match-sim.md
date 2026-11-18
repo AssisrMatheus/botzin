@@ -52,3 +52,86 @@ gone (owner Q13).
 ## Questions
 
 ## Attempt log
+
+### Preparation: 2026-11-17, orchestrator
+
+- Move step ready, not run (T-366's uncommitted edits sit in `frame-reader.ts` and `input-block.ts`; run after T-366
+  commits): `python3 work/t-360/t368-move.py scene-match` (dry run: 51 moves, 43 files rewritten). It follows the plan's
+  list and Q14's default (`match/match-driver.ts` becomes `scenes/match/sim/tick-driver.ts`).
+- To check after the run: `effects/singlecannon-effects.ts` imports `camera-rig.ts` for `RayCast` (move the type to
+  `render-kit/` or keep a type-only import until T-386); `audio/match-audio.ts` imports `audio-table.ts`, now under
+  `scenes/match/data/` (an import-zone question for T-387); path keys in `e2e/allocation-sites.ts` (D4); `shell.md`
+  Covers (`match/sim-wasm.ts`); the match scene spec skeleton `docs/specs/game/scenes/match.md` (Q1).
+
+### Attempt 1: 2026-11-17, main loop
+
+- **Moves:** `work/t-360/t368-move.py scene-match`: 51 files (the plan's list; `match/match-driver.ts` became
+  `scenes/match/sim/tick-driver.ts`, Q14 default) into `scenes/match/{,sim/,net/,data/}`, 43 files' imports rewritten;
+  `src/net/` removed (empty). The script's relative paths to `packages/sim/dist/*.wasm` and `work/scripts/` gained the
+  two levels the move added (checked file by file against HEAD).
+- **Tests changed (named):**
+  - `scenes/match/net/endpoints.test.ts`: its scan roots were relative to the old folder (`'../'` meant `src/`); they
+    now reach `src/` and the two packages from the new folder, with the trailing slashes the script had dropped.
+  - `scenes/match/sim/scripted-aim.test.ts` "production exclusion": the root and the expected importer list follow
+    the move (`scenes/match/sim/scripted-inputs.ts`, sorted after `renderer/match-engine.ts`); the rule is unchanged.
+  - The F2 player-list toggle test moved from `shell/hud/player-list.test.ts` into `scenes/match/controls.test.ts`
+    (it pins `createControls`; the shell may not import scenes, import zone).
+- **Kept for later children (plan):** `effects/singlecannon-effects.ts` keeps a type-only import of `RayCast` from
+  `scenes/match/camera-rig.ts` (T-386); `audio/*` import the tables now in `scenes/match/data/` (T-387 places them).
+- **Docs:** the match scene spec `docs/specs/game/scenes/match.md` (Q1 default) with `Covers` for `scenes/match/`,
+  indexed in `docs/specs/game/index.md`; living docs follow the paths (glossary, 10 research pages, `shell.md`
+  Covers); historical records (ADRs, mail, task logs) keep theirs.
+- **Checks:** `tsc` clean; ESLint clean on the 66 moved and rewritten files; the moved tests: 165 before
+  (`work/runs/*/t376-before.result`), 166 after (165 plus the F2 test; `t376-after.result`); doc-links PASS (48 Covers).
+
+### Validation 1: 2026-11-17, re-architect (black box): FAIL
+
+- PASS: the 51 moves match the plan exactly (`work/t376-validate/moves.txt`; `match/match-driver.ts` →
+  `scenes/match/sim/tick-driver.ts`); inside the moved files only import specifiers, relative paths and import order
+  changed, plus the three named test edits, which keep their rules (`work/t376-validate/diffs.txt`: endpoints scan roots
+  still reach `src/` and the two packages; the production-exclusion importer list follows the move; the F2 test moved
+  verbatim); `tsc --noEmit -p .` exit 0 (`work/t376-validate/tsc.log`); ESLint on the 51 moved and 15 modified files
+  exit 0 (`work/t376-validate/eslint.log`); `bun test src/scenes/match` 166 pass, 0 fail
+  (`work/runs/06c2527-fdb9d8d15a3749a2/t376-validate-tests.result`; before 165, `t376-before.result`);
+  `e2e/run.ts --only dev:match` PASS on `[real] nvidia/ampere`
+  (`work/runs/06c2527-fdb9d8d15a3749a2/t376-validate-dev-match.result`, rerun on the current tree); doc-links
+  `PASS doc-links check: 3422 citations in 748 files, 48 Covers entries, 0 broken`
+  (`work/t376-validate/doc-links.log`); `scenes/match.md` has its `Covers`, `shell.md` Covers follows `sim-wasm.ts`;
+  `e2e/allocation-sites.ts` holds no moved path (D4 needs nothing).
+- FAIL 1: `apps/game/e2e/allocation-profile.test.ts:47` and `:59` now fail. The edit changed the input path to
+  `src/scenes/match/match-hud.ts` but kept the expectation `game/match`; `moduleOf` (`e2e/allocation-profile.ts:124-139`)
+  groups by the first folder under `src/`, so it returns `game/scenes`. The HEAD version of the test passes both
+  assertions against the same code (`work/t376-validate/allocation-profile-head-test.log`: only the `:161`
+  `game/render-kit` failure, which predates this task); the current file fails 3
+  (`work/t376-validate/allocation-profile-test.log`). Either the expectation follows the move (`game/scenes`) or
+  `moduleOf` learns `scenes/<name>`, decided with the allocation gate's module keys in mind.
+- FAIL 2: living docs and code comments still name the old paths, 32 lines in 25 files
+  (`work/t376-validate/stale-paths.txt`). Among them the governing spec `docs/specs/game/shell.md:190,196,309,320,323`
+  (`match/fixed-loop.ts`, `match/input-source.ts`, `match/room.ts`, `match/net-link.ts`, `match/net-driver.ts`),
+  `docs/research/play-gui.md:343,500,503`, `docs/research/second-map.md:43`, the engine specs (`camera-rigs.md:38`,
+  `picking.md:37`, `render-kit.md:60`, `engine-and-scene.md:95,102`), `.agents/skills/botzin-architecture/SKILL.md:45`,
+  `apps/game/src/renderer/trajectory-aid.ts:44`, `renderer/match-engine.ts:846`, and Rust docs citing full paths that
+  no longer exist (`packages/sim/src/ffi.rs:1`, `packages/sim/src/frame.rs:6`, `tooling/sim-derive/src/{docs.rs:152,record.rs:26}`,
+  eight `packages/sim/tests/*.rs` `match-setup.ts` lines). The move script rewrote only `src/<old path>` forms inside
+  `apps/game`, so bare `match/x.ts` forms and files outside the app were missed.
+- Open: the moved files gain no `// spec:` line yet (Done-when item 3; the folder entry in `scenes/match.md` Covers
+  carries them, and a move-only diff keeps them out); `scenes/match.md` "Layout" omits `match-setup`, `input-source`,
+  `scripted-*` and `shape-blob` from the `sim/` row.
+
+### Attempt 2: 2026-11-17, main loop (Validation 1's two FAILs)
+
+- **FAIL 1 fixed; gate change named:** `e2e/allocation-profile.ts` `moduleOf` groups a scene's files as
+  `game/scenes/<name>` (any file under `scenes/<name>/`, `sim/` and `net/` included), so each scene's allocation sites
+  stay apart as more scenes arrive; other folders keep `game/<dir>`. `allocation-profile.test.ts` expects
+  `game/scenes/match` and adds the cases (`scenes/match/sim/…`, `scenes/registry.ts` → `game/scenes`, the
+  `apps/game/src/…` form). Its older `game/renderer` expectation at the end was T-368's leftover (the lighting file
+  moved into `render-kit/stack/`): it now expects `game/render-kit`. 17 pass (`work/runs/*/t376-alloc-profile.result`);
+  no other code keys on `game/match`.
+- **FAIL 2 fixed:** `work/t-360/t376-stale-paths.py` rewrote both forms (`apps/game/src/match/<f>.ts` and bare
+  `match/<f>.ts`, moved files only) in specs (shell.md, camera-rigs, picking, render-kit, engine-and-scene), research
+  (play-gui, second-map), the architecture skill, two code comments and the Rust docs (`packages/sim/src/{ffi,frame}.rs`,
+  eight `packages/sim/tests/*.rs`, `tooling/sim-derive/src/{docs,record}.rs`). file-layout.md's moves table keeps its
+  source column (it records the move); its tree note says the move is done. `docs/modern-rendering/` is another
+  session's uncommitted work and keeps its text (two old paths there). A recheck finds no other stale form.
+- **Open item done:** `scenes/match.md` "Layout" lists every `sim/` module.
+- Checks: `cargo check -p botzin-sim -p botzin-sim-derive` clean; doc-links PASS (48 Covers); Prettier on the docs.

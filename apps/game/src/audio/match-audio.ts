@@ -14,8 +14,8 @@ import type { EntityView, Vec3 } from '@botzin/snapshot/types';
 import { createLogger } from '@botzin/log/logger';
 
 import type { WaterVolume } from '../effects/water-volume.ts';
-import type { TickReport } from '../match/match-driver.ts';
-import type { Cue, Description } from './audio-table.ts';
+import type { Cue, Description } from '../scenes/match/data/audio-table.ts';
+import type { TickReport } from '../scenes/match/sim/tick-driver.ts';
 import type { MissionSounds } from './mission-audio.ts';
 import type {
   LoopSlot,
@@ -31,7 +31,7 @@ import {
   DESCRIPTIONS,
   MASTER_VOLUME,
   PROFILES
-} from './audio-table.ts';
+} from '../scenes/match/data/audio-table.ts';
 import { createFootstepTracker } from './footsteps.ts';
 import { createListener, isBeyondMaxAt, moveListener } from './listener.ts';
 import { createWaterSounds } from './water-sounds.ts';

@@ -9,9 +9,9 @@
 // rule reads it.
 import type { Vec3 } from '@botzin/snapshot/types';
 
-import type { Channel, Description } from './audio-table.ts';
+import type { Channel, Description } from '../scenes/match/data/audio-table.ts';
 
-import { AUDIO_MUSIC } from './ambient-table.ts';
+import { AUDIO_MUSIC } from '../scenes/match/data/ambient-table.ts';
 
 /** One `AudioEmitter` of a mission, read from its fields. */
 export type MissionEmitter = {

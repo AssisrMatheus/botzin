@@ -26,7 +26,7 @@ import type { EntityView } from '@botzin/snapshot/types';
 
 import type { Vector } from '../effects/explosion-director.ts';
 import type { WaterVolume } from '../effects/water-volume.ts';
-import type { PROFILES } from './audio-table.ts';
+import type { PROFILES } from '../scenes/match/data/audio-table.ts';
 import type { Foot } from './footsteps.ts';
 
 import {

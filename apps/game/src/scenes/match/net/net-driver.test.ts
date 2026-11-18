@@ -1,0 +1,223 @@
+import { contentKeys } from '@botzin/snapshot/snapshot';
+import { describe, expect, test } from 'bun:test';
+
+import type { TickReport } from '../sim/tick-driver.ts';
+
+import content from '../../../../../../packages/game-schema/fixtures/content.mvp.json';
+import { createInputSource } from '../sim/input-source.ts';
+import { hotSeatSetup } from '../sim/match-setup.ts';
+import { createFireScript } from '../sim/scripted-inputs.ts';
+import { loadSimWasm, type NetSession } from '../sim/sim-wasm.ts';
+import { createNetDriver } from './net-driver.ts';
+
+// Built by `pnpm build` of `@botzin/sim` (`rust-gate build-wasm`); the app's `test` task depends on `^build`.
+const WASM = new URL(
+  '../../../../../../packages/sim/dist/botzin_sim.wasm',
+  import.meta.url
+);
+const CELLS = 256 * 256;
+const CONTENT = JSON.stringify(content);
+const TICK_MS = 32;
+
+/** A flat `.ter` v3 file: every height 0, one material (the same synthetic file as the Rust tests). */
+const flatTerrain = () => {
+  const bytes = new Uint8Array(1 + CELLS * 2 + CELLS + 11 + CELLS + 8);
+
+  bytes[0] = 3;
+  bytes.fill(0x80, 1 + CELLS * 2, 1 + CELLS * 3);
+  bytes.set([3, 114, 111, 99], 1 + CELLS * 3);
+  bytes.fill(255, 1 + CELLS * 3 + 11, 1 + CELLS * 4 + 11);
+
+  return bytes;
+};
+
+/** One peer: a rollback session, its driver and the messages it has sent. */
+const peer = async (client: number) => {
+  const module = await loadSimWasm(await Bun.file(WASM).arrayBuffer());
+
+  if (module instanceof Error) {
+    throw module;
+  }
+
+  const session = module.createNetSession(
+    {
+      content: CONTENT,
+      setup: JSON.stringify(hotSeatSetup('world_1', [1, 2])),
+      terrain: flatTerrain()
+    },
+    client
+  );
+
+  if (session instanceof Error) {
+    throw session;
+  }
+
+  return { client, session };
+};
+
+/** Two peers wired through an in-memory link that delivers `delayRounds` rounds later. */
+const pair = async (delayRounds: number) => {
+  const peers = [await peer(0), await peer(1)] as const;
+  const clock = { now: 0 };
+  const reports: TickReport[][] = [[], []];
+  const inbox: { at: number; bytes: Uint8Array; to: number }[] = [];
+  const drivers = peers.map(({ client, session }, index) =>
+    createNetDriver({
+      inputs: createInputSource({
+        clientIds: [client],
+        /** The test never holds the keyboard trigger. */
+        fireHeld: () => false,
+        script: createFireScript({ client, holdTicks: 10, shots: 1 })
+      }),
+      keys: contentKeys(content),
+      /** The test clock. */
+      now: () => clock.now,
+      /** Records each tick report of this peer. */
+      onTick: (report) => {
+        reports[index]?.push(report);
+      },
+      /** Puts the message on the link, due after the delay. */
+      send: (bytes) => {
+        inbox.push({
+          at: clock.now + delayRounds * TICK_MS,
+          bytes,
+          to: 1 - index
+        });
+      },
+      session
+    })
+  );
+  let round = 0;
+
+  /** Runs `rounds` frames of 32 ms on both peers, delivering what is due before each. */
+  const run = (rounds: number) => {
+    for (let count = 0; count < rounds; count += 1) {
+      round += 1;
+      clock.now = round * TICK_MS;
+
+      for (const message of inbox.splice(0)) {
+        if (message.at <= clock.now) {
+          drivers[message.to]?.receive(message.bytes);
+        } else {
+          inbox.push(message);
+        }
+      }
+
+      for (const driver of drivers) {
+        driver.advance(TICK_MS);
+      }
+    }
+  };
+
+  return { drivers, inbox, peers, reports, run };
+};
+
+/** The session of peer `index`. */
+const sessionOf = (
+  link: Awaited<ReturnType<typeof pair>>,
+  index: number
+): NetSession => {
+  const found = link.peers[index]?.session;
+
+  if (found === undefined) {
+    throw new Error('no such peer');
+  }
+
+  return found;
+};
+
+describe('createNetDriver', () => {
+  test('two peers agree on every confirmed tick through the module, over a two-tick link', async () => {
+    const link = await pair(2);
+
+    link.run(900);
+
+    const a = sessionOf(link, 0);
+    const b = sessionOf(link, 1);
+    const hashesA = a.hashes();
+    const hashesB = b.hashes();
+    const common = Math.min(hashesA.length, hashesB.length);
+
+    expect(common).toBeGreaterThan(700);
+    expect(hashesA.slice(0, common)).toEqual(hashesB.slice(0, common));
+    expect(hashesA.map(({ tick }) => tick)).toEqual(
+      hashesA.map((_, index) => index + 1)
+    );
+    expect(a.stats().desyncTick).toBe(0);
+    expect(b.stats().desyncTick).toBe(0);
+    expect(a.stats().rollbacks + b.stats().rollbacks).toBeGreaterThan(0);
+    expect(a.stats().maxDepth).toBeLessThanOrEqual(8);
+  });
+
+  test('each peer plays its own turn: both shots happen and both peers saw them', async () => {
+    const link = await pair(1);
+
+    link.run(1500);
+
+    const shotsSeenBy = link.reports.map(
+      (reports) =>
+        new Set(
+          reports.flatMap(({ events }) =>
+            events
+              .filter(({ event }) => event.kind === 'shotFired')
+              .map(({ event }) => ('botId' in event ? event.botId : -1))
+          )
+        )
+    );
+
+    expect(shotsSeenBy.map((shots) => shots.size)).toEqual([2, 2]);
+    expect(shotsSeenBy[0]).toEqual(shotsSeenBy[1]);
+  });
+
+  test('without any message a peer stalls at the window instead of running away', async () => {
+    const link = await pair(1_000_000);
+
+    link.run(60);
+
+    const stats = sessionOf(link, 0).stats();
+    const driver = link.drivers[0];
+
+    expect(stats.tick).toBe(8);
+    expect(stats.confirmedTick).toBe(0);
+    expect(stats.stalls).toBeGreaterThan(0);
+    expect(driver?.stats().stalledFrames).toBeGreaterThan(0);
+    expect(driver?.stats().ticksRun).toBe(8);
+    expect(driver?.latest()).not.toBeInstanceOf(Error);
+  });
+
+  test('a damaged message is dropped and returned, and the match goes on', async () => {
+    const link = await pair(0);
+
+    link.run(5);
+
+    const dropped = link.drivers[0]?.receive(Uint8Array.of(1, 2, 3));
+
+    expect(dropped).toBeInstanceOf(Error);
+    expect(link.drivers[0]?.latest()).not.toBeInstanceOf(Error);
+    link.run(20);
+    expect(sessionOf(link, 0).stats().tick).toBeGreaterThan(5);
+  });
+
+  test('the snapshot tail follows a rollback: the HUD of a corrected tick is not stale', async () => {
+    const link = await pair(3);
+
+    link.run(400);
+
+    /** The snapshot of peer `index`, or undefined after a failure. */
+    const latest = (index: number) => {
+      const snapshot = link.drivers[index]?.latest();
+
+      return snapshot instanceof Error ? undefined : snapshot;
+    };
+    const a = latest(0);
+    const b = latest(1);
+
+    if (a === undefined || b === undefined) {
+      throw new Error('a peer has no snapshot');
+    }
+
+    // Same confirmed history, so the phase and turn the simulation reports agree to within the prediction window.
+    expect(a.hud.turnNum).toBe(b.hud.turnNum);
+    expect(Math.abs(a.tick - b.tick)).toBeLessThanOrEqual(8);
+  });
+});

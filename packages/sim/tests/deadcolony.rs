@@ -744,7 +744,7 @@ fn a_match_starts_on_deadcolony_deterministically() -> Check<()> {
 }
 
 /// Two clients on opposite teams, as the shell's hot-seat setup names them (`hotSeatSetup`,
-/// `apps/game/src/match/match-setup.ts`).
+/// `apps/game/src/scenes/match/sim/match-setup.ts`).
 fn clients() -> Vec<ClientSetup> {
     [(0_u8, 1_u8, true), (1, 2, false)]
         .into_iter()

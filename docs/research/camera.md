@@ -4,7 +4,7 @@ Sources: the unpacked executable `work/unpacked/botzin.patch.exe` (SHA-256 `18a1
 objdump listing `work/t-049/full.dis`), the decompiled scripts under `work/scripts/decompiled`, and stock Torque
 (`vendor/Torque-Marble-Blast-Gold/engine/game/camera.cc` and `vendor/tge14/*/engine/game/{shapeBase,player,camera,gameConnection}.cc`,
 read as references, no code copied). No Proton launch was made for this task; every `bin:` row is static. Implementation:
-`apps/game/src/match/camera-rig.ts` (formulas), `apps/game/src/renderer/match-engine.ts` (`frameCamera`),
+`apps/game/src/scenes/match/camera-rig.ts` (formulas), `apps/game/src/renderer/match-engine.ts` (`frameCamera`),
 `apps/game/src/renderer/camera-params.ts` (lever group `camera`), `packages/sim/src/ffi.rs` (`botzin_sim_cast_ray`).
 
 ## Verdict per function
@@ -104,7 +104,7 @@ From the same capture (`work/t-169/live-notes.md`, frames `work/t-169/frames/`, 
 
 ### Port (T-167)
 
-`createCameraDirector` (`apps/game/src/match/camera-rig.ts`) picks the mode from the snapshot alone, so both peers agree: `object` while `camera.follow` is a projectile, `point` once it is gone and the turn phase is `flying` or `ending` (the sim's phases between the shot and `nextTurn`, `packages/sim/src/turn.rs:237`, `:160`), `bot` otherwise (phase `starting` is `nextTurn`). The hold's length is the sim's own `endTurnTime + turnEnd`, so no timing lever exists; the orbit's start pitch is the lever `orbitRotPitch`. Tests: `camera-rig.test.ts` "the camera over one shot". The 800 ms focus on the bot after `StartFire` is still the chase camera (listed above).
+`createCameraDirector` (`apps/game/src/scenes/match/camera-rig.ts`) picks the mode from the snapshot alone, so both peers agree: `object` while `camera.follow` is a projectile, `point` once it is gone and the turn phase is `flying` or `ending` (the sim's phases between the shot and `nextTurn`, `packages/sim/src/turn.rs:237`, `:160`), `bot` otherwise (phase `starting` is `nextTurn`). The hold's length is the sim's own `endTurnTime + turnEnd`, so no timing lever exists; the orbit's start pitch is the lever `orbitRotPitch`. Tests: `camera-rig.test.ts` "the camera over one shot". The 800 ms focus on the bot after `StartFire` is still the chase camera (listed above).
 
 ## First person, blimp and zoom
 
@@ -129,5 +129,5 @@ Group `camera` (`camera-params.ts`, bound in debug builds by `debug/levers.ts`):
 
 ## Tests
 
-`apps/game/src/match/camera-rig.test.ts` (chase offset and pull-in, orbit pull-in, the head rules, routing and signs), `controls.test.ts` (FOV rule, pointer lock, routed look),
+`apps/game/src/scenes/match/camera-rig.test.ts` (chase offset and pull-in, orbit pull-in, the head rules, routing and signs), `controls.test.ts` (FOV rule, pointer lock, routed look),
 cargo `tests::ffi::the_cast_ray_export_hits_the_terrain_and_misses_the_sky`, and the browser check `apps/game/e2e/camera-follow.ts`.

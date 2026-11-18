@@ -42,7 +42,7 @@ Owner pages are under `docs/` unless they name another folder.
 | ---------------------------------------- | -------------------------------------------------------- | -------------------------------------------------------------- |
 | Match rules, turns, physics, items       | `packages/sim`                                           | ADR 0011, `research/game-rules.md`, `research/physics.md`      |
 | Shell: canvas, HUD, store and bus        | `apps/game/src/shell`, `apps/game/src/match`             | `docs/specs/game/shell.md`, ADR 0023 (Classic HUD scale)       |
-| WASM ↔ shell frame                       | `apps/game/src/match/frame-reader.ts`, `packages/snapshot` | ADR 0024                                                     |
+| WASM ↔ shell frame                       | `apps/game/src/scenes/match/sim/frame-reader.ts`, `packages/snapshot` | ADR 0024                                                     |
 | Renderer, pipeline stages, presets       | `apps/game/src/renderer`, `packages/graphics-presets`    | ADR 0015, ADR 0018, `best-practices/threejs.md`                |
 | Effects, particles, decals               | `apps/game/src/effects`, `packages/movie`                | ADR 0021/0022, `research/world-emitters.md`                    |
 | Audio                                    | `apps/game/src/audio`                                    | `research/sounds.md`                                           |

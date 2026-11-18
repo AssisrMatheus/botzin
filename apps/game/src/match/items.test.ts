@@ -1,13 +1,13 @@
 // T-213: the `?items=` choice of a dev match.
 import { expect, test } from 'bun:test';
 
+import { hotSeatSetup } from '../scenes/match/sim/match-setup.ts';
 import {
   chooseItems,
   chosenItems,
   DEFAULT_ITEMS,
   parseItems
 } from './items.ts';
-import { hotSeatSetup } from './match-setup.ts';
 
 test('absent or unusable items give SingleCannon only', () => {
   expect(parseItems(null)).toEqual(DEFAULT_ITEMS);

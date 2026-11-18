@@ -33,11 +33,11 @@ rig.dispose();
 
 ## Rigs
 
-| Rig       | Used by                                                      | Today                                                       |
-| --------- | ------------------------------------------------------------ | ----------------------------------------------------------- |
-| Match     | The match: follow, orbit, the original's camera modes        | `match/camera-rig.ts`, the camera code in `match-engine.ts` |
-| Turntable | Customisation: a fixed distance around one bot, drag to turn | none                                                        |
-| Fixed     | Menus: a placed camera with an optional slow drift           | none                                                        |
+| Rig       | Used by                                                      | Today                                                              |
+| --------- | ------------------------------------------------------------ | ------------------------------------------------------------------ |
+| Match     | The match: follow, orbit, the original's camera modes        | `scenes/match/camera-rig.ts`, the camera code in `match-engine.ts` |
+| Turntable | Customisation: a fixed distance around one bot, drag to turn | none                                                               |
+| Fixed     | Menus: a placed camera with an optional slow drift           | none                                                               |
 
 The match rig is ported behaviour: its rules come from the original (camera follow chosen by the simulation, the
 original's distances) and stay cited as they are now. The other rigs are presentation the port designs.

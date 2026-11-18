@@ -41,7 +41,7 @@ import {
 
 import { trajectoryAidParams } from './trajectory-aid-params.ts';
 
-/** The floats of the aid's end record: `hit, x, y, z, nx, ny, nz, 0` (`PATH_END_FLOATS` of `match/sim-wasm.ts`). */
+/** The floats of the aid's end record: `hit, x, y, z, nx, ny, nz, 0` (`PATH_END_FLOATS` of `scenes/match/sim/sim-wasm.ts`). */
 export const END_FLOATS = 8;
 
 /** The spot's half-extent in world units (`0x71c7cc`, the float `0x40000000`). */

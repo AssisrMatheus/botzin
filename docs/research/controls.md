@@ -3,7 +3,7 @@
 Source: `work/scripts/decompiled/base/client/default.bind.cs` (`moveMap.bind`, lines 580-619; handlers above), defaults in
 `client/defaults.cs:10,25-26`. How script globals become a `Move` is stock `GameConnection::getNextMove`
 (`vendor/tge14/*/engine/game/gameConnectionMoves.cc:183-208`); `HYPOTHESIS` that Botzin's binary matches stock (the lattice
-part is verified, `move-clamp.md`). Implementation: `apps/game/src/match/controls.ts`.
+part is verified, `move-clamp.md`). Implementation: `apps/game/src/scenes/match/controls.ts`.
 
 | Binding                                     | Handler (`default.bind.cs`)                                                             | Effect                                                                                                             | Shell output    |
 | ------------------------------------------- | --------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------ | --------------- |
@@ -32,5 +32,5 @@ Notes
 - Lattice: the shell quantises like `Move::clamp` (`quantiseAxis`, `quantiseAngle`, same constants as
   `packages/sim/src/input_legality.rs`), the sim reduces again (INV-NET-008). Sim support already exists for every input
   (`player_physics.rs:83` look, `image.rs` fire, `action.rs:244` equip); no sim code was added, no golden changed.
-- Camera (T-151): mouse look is routed by `CameraRig.route` (`apps/game/src/match/camera-rig.ts`): the sim gets the deltas in its own signs (negated), none while `z` is held or an orbit camera runs; the mouse amount uses `$cameraFov` (zoom only counts in first person); the canvas takes pointer lock on a click and Escape releases it. Evidence and open points: [`camera.md`](camera.md).
-- Tests: `apps/game/src/match/controls.test.ts` (per binding), `packages/sim/src/tests/movement/controls.rs` (bot effect).
+- Camera (T-151): mouse look is routed by `CameraRig.route` (`apps/game/src/scenes/match/camera-rig.ts`): the sim gets the deltas in its own signs (negated), none while `z` is held or an orbit camera runs; the mouse amount uses `$cameraFov` (zoom only counts in first person); the canvas takes pointer lock on a click and Escape releases it. Evidence and open points: [`camera.md`](camera.md).
+- Tests: `apps/game/src/scenes/match/controls.test.ts` (per binding), `packages/sim/src/tests/movement/controls.rs` (bot effect).

@@ -1,5 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 
+import { hotSeatSetup } from '../scenes/match/sim/match-setup.ts';
 import {
   chooseDifficulty,
   chosenMissionType,
@@ -8,7 +9,6 @@ import {
   missionTypeOf,
   parseDifficulty
 } from './difficulty.ts';
-import { hotSeatSetup } from './match-setup.ts';
 
 describe('parseDifficulty', () => {
   test('absent is NOVICE, the owner default', () => {

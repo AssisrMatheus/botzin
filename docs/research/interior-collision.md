@@ -93,6 +93,6 @@ the matching point (`position.z + scale * z`).
 - Polygon order across interiors and statics (the working list's order in the original) is not modelled; only ties in
   `faceDot` could show it.
 - `world_2` (`spacemap.dif`) is interior-only; `content-import` refuses it until T-239 makes the terrain optional.
-- The shell's blob builder (`apps/game/src/match/shape-blob.ts`, `staticShapeKeys`) does not yet add a map's interior
+- The shell's blob builder (`apps/game/src/scenes/match/sim/shape-blob.ts`, `staticShapeKeys`) does not yet add a map's interior
   keys; `sim-derive` does (`blob_keys`). Until the shell does, a map with interiors loaded with a non-empty blob fails
   with the statics error (`ffi.rs` `STATICS`: `MissingInterior`), and with an empty blob it has no interiors.

@@ -92,14 +92,14 @@ One loop per page, on the renderer's animation loop (`renderer.setAnimationLoop`
 
 ### The simulation's tick inside a scene's frame
 
-- A scene with a simulation feeds `FrameInfo.deltaS` to its fixed-tick loop (`match/fixed-loop.ts` today) inside its
+- A scene with a simulation feeds `FrameInfo.deltaS` to its fixed-tick loop (`scenes/match/sim/fixed-loop.ts` today) inside its
   own `frame`. The fixed loop keeps its own rules: at most 250 ms fed per frame and at most `MAX_TICKS_PER_FRAME` (10)
   ticks run, a longer stall dropped, not replayed.
 - `FrameInfo` carries no interpolation fraction. The scene takes `alpha` from its fixed loop after stepping it and
   passes it to its driver.
 - Because `start()` re-seeds the clock, a stopped loop never hands the fixed loop the whole pause as one delta.
 - In a networked match, the tick schedule and catching up after a hidden tab belong to the net session (the rollback
-  session and `match/net-driver.ts` today), not to the frame loop.
+  session and `scenes/match/net/net-driver.ts` today), not to the frame loop.
 - With a manual clock (`?clock=manual`, debug builds) the loop advances only when a test steps it, as today:
   `step(deltaS)` runs one frame with that delta, and scheduled frames still run with a zero delta so a held scene keeps
   drawing.

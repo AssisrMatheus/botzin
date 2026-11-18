@@ -33,18 +33,25 @@ const node = (
   selfSize
 });
 
-const hud = 'http://127.0.0.1:4321/src/match/match-hud.ts';
+const hud = 'http://127.0.0.1:4321/src/scenes/match/match-hud.ts';
 const three =
   'http://127.0.0.1:4321/node_modules/.vite-e2e-1/deps/three_webgpu.js';
 
 describe('allocation sites', () => {
   test('maps urls to repository paths without the per-run cache directory', () => {
-    expect(sourcePath(hud)).toBe('src/match/match-hud.ts');
+    expect(sourcePath(hud)).toBe('src/scenes/match/match-hud.ts');
     expect(sourcePath(three)).toBe('vite-deps/three_webgpu.js');
     expect(sourcePath('file:///x/botzin/packages/sim/src/a/b.ts')).toBe(
       'packages/sim/src/a/b.ts'
     );
-    expect(moduleOf('src/match/match-hud.ts')).toBe('game/match');
+    expect(moduleOf('src/scenes/match/match-hud.ts')).toBe('game/scenes/match');
+    expect(moduleOf('src/scenes/match/sim/tick-driver.ts')).toBe(
+      'game/scenes/match'
+    );
+    expect(moduleOf('src/scenes/registry.ts')).toBe('game/scenes');
+    expect(moduleOf('apps/game/src/scenes/match/sim/sim-wasm.ts')).toBe(
+      'game/scenes/match'
+    );
   });
 
   test('lists sites with a port frame and ignores the rest', () => {
@@ -58,8 +65,8 @@ describe('allocation sites', () => {
 
     expect(sites.map((site) => [site.module, site.bytes, site.origin])).toEqual(
       [
-        ['game/match', 100, 'port'],
-        ['game/match', 40, 'browser']
+        ['game/scenes/match', 100, 'port'],
+        ['game/scenes/match', 40, 'browser']
       ]
     );
     expect(unacceptedSites(sites)).toHaveLength(2);
@@ -158,7 +165,7 @@ describe('allocation sites', () => {
 
     expect(sites).toHaveLength(1);
     expect(sites[0]?.origin).toBe('port');
-    expect(sites[0]?.module).toBe('game/renderer');
+    expect(sites[0]?.module).toBe('game/render-kit');
     expect(unacceptedSites(sites)).toHaveLength(1);
   });
 });

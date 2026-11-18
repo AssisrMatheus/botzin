@@ -29,9 +29,12 @@ import {
   type WebGPURenderer
 } from 'three/webgpu';
 
-import type { InputSource, TickReport } from '../match/match-driver.ts';
 import type { ClipSampler } from '../render-kit/animation/clip-sampler.ts';
 import type { createToneGrade } from '../render-kit/stack/features/tone-grade.ts';
+import type {
+  InputSource,
+  TickReport
+} from '../scenes/match/sim/tick-driver.ts';
 import type { GameBus } from '../shell/game-bus.ts';
 
 import { createMatchAudio } from '../audio/match-audio.ts';
@@ -58,44 +61,11 @@ import {
 import { BUILD_RELEASE } from '../engine/versions/build-versions.ts';
 import { DEV } from '../engine/versions/compatibility.ts';
 import {
-  type CameraMode,
-  type CameraPose,
-  createCameraDirector,
-  createCameraRig,
-  createModeReadout,
-  orbitPose,
-  type RayCast,
-  SAMPLE_EYE_ELEVATION,
-  SAMPLE_HEAD_YAW,
-  SAMPLE_ORBIT_ELEVATION,
-  SAMPLE_ORBIT_YAW,
-  SAMPLE_POS,
-  thirdPersonPose,
-  type Vec3
-} from '../match/camera-rig.ts';
-import { createControls } from '../match/controls.ts';
-import { createTimeBlock } from '../match/fixed-loop.ts';
-import { createHudWiring } from '../match/hud-wiring.ts';
-import { createInputSource } from '../match/input-source.ts';
-import {
   blendPose,
   blendPoseInto,
   createPoseScratch,
   toScene
 } from '../match/interpolation.ts';
-import { createMatchDriver } from '../match/match-driver.ts';
-import { createMatchHudFeed } from '../match/match-hud-feed.ts';
-import { clientIdsOf, hotSeatSetup } from '../match/match-setup.ts';
-import { createNetDriver } from '../match/net-driver.ts';
-import { createNetLink } from '../match/net-link.ts';
-import { chooseRoom, shareUrl } from '../match/room.ts';
-import { createFireScript } from '../match/scripted-inputs.ts';
-import {
-  loadSimWasm,
-  type NetSession,
-  type SimSession
-} from '../match/sim-wasm.ts';
-import { planTransport } from '../net/select-transport.ts';
 import { SHAPE_FACTS } from '../render-kit/shapes/shape-detail.ts';
 import {
   loadBotModel,
@@ -121,6 +91,39 @@ import {
   WORLD_VIEW_CELLS
 } from '../render-kit/world/map-world.ts';
 import { readMissionWall } from '../render-kit/world/mission-area-wall.ts';
+import {
+  type CameraMode,
+  type CameraPose,
+  createCameraDirector,
+  createCameraRig,
+  createModeReadout,
+  orbitPose,
+  type RayCast,
+  SAMPLE_EYE_ELEVATION,
+  SAMPLE_HEAD_YAW,
+  SAMPLE_ORBIT_ELEVATION,
+  SAMPLE_ORBIT_YAW,
+  SAMPLE_POS,
+  thirdPersonPose,
+  type Vec3
+} from '../scenes/match/camera-rig.ts';
+import { createControls } from '../scenes/match/controls.ts';
+import { createHudWiring } from '../scenes/match/hud-wiring.ts';
+import { createMatchHudFeed } from '../scenes/match/match-hud-feed.ts';
+import { createNetDriver } from '../scenes/match/net/net-driver.ts';
+import { createNetLink } from '../scenes/match/net/net-link.ts';
+import { chooseRoom, shareUrl } from '../scenes/match/net/room.ts';
+import { planTransport } from '../scenes/match/net/select-transport.ts';
+import { createTimeBlock } from '../scenes/match/sim/fixed-loop.ts';
+import { createInputSource } from '../scenes/match/sim/input-source.ts';
+import { clientIdsOf, hotSeatSetup } from '../scenes/match/sim/match-setup.ts';
+import { createFireScript } from '../scenes/match/sim/scripted-inputs.ts';
+import {
+  loadSimWasm,
+  type NetSession,
+  type SimSession
+} from '../scenes/match/sim/sim-wasm.ts';
+import { createMatchDriver } from '../scenes/match/sim/tick-driver.ts';
 import { chat } from '../shell/hud/chat-store.ts';
 import { createBotAnimator, SYNC_ALPHA, SYNC_PITCH } from './bot-animator.ts';
 import { lookCameraAt } from './camera-look.ts';
@@ -843,7 +846,7 @@ export const createMatchEngine = async ({
   let viewport = bus.getState().viewport;
   /** The original's keyboard and mouse bindings (T-140). */
   const controls = createControls();
-  /** The camera's head, orbit and third-person state (T-151, `match/camera-rig.ts`). */
+  /** The camera's head, orbit and third-person state (T-151, `scenes/match/camera-rig.ts`). */
   const rig = createCameraRig(cameraParams);
   rig.advance(1, false);
   const cameraPose: CameraPose = { forward: [0, 0, 0], position: [0, 0, 0] };

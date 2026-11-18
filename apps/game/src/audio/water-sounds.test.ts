@@ -16,7 +16,7 @@ import type {
 
 import { createWaterVolume } from '../effects/water-volume.ts';
 import { WORLD_1_WATER } from '../renderer/world-environment.ts';
-import { PROFILES } from './audio-table.ts';
+import { PROFILES } from '../scenes/match/data/audio-table.ts';
 import {
   createWaterSounds,
   DEFAULT_SHAPE_SOUNDS,

@@ -149,7 +149,7 @@ pub fn blob_keys(content: &[u8], map_id: &str) -> Result<Vec<String>, DeriveErro
     Ok(keys)
 }
 
-/// Encodes shapes as the shell does (`apps/game/src/match/shape-blob.ts`): a `MessagePack` map of string keys to
+/// Encodes shapes as the shell does (`apps/game/src/scenes/match/sim/shape-blob.ts`): a `MessagePack` map of string keys to
 /// `bin 32` values, in the order given.
 #[must_use]
 pub fn encode_blob(shapes: &[(String, Vec<u8>)]) -> Vec<u8> {

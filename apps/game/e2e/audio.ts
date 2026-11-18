@@ -20,7 +20,7 @@
 // T-080 adds the mission's own sounds. The expected values are parsed by the test from the original's scripts
 // (`work/scripts/decompiled/base/data/missions/world_1.mis`: every `AudioEmitter`'s position, profile, volume,
 // reference and maximum distance, `is3D`, `isLooping`, and `MissionInfo.track`; `base/server/audioProfiles.cs`: the
-// profile's file), never from `src/audio/ambient-table.ts`:
+// profile's file), never from `src/scenes/match/data/ambient-table.ts`:
 //   * each emitter starts its profile's file as a looping source at the emitter's position (the scene mapping), through
 //     a PannerNode with the emitter's own distances when `is3D`, or with no panner when it is 2D, at the emitter's volume
 //     (the sim channel is 1.0), or at 0 when the listener at the start is at or beyond its maximum distance

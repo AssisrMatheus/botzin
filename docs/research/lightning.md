@@ -4,7 +4,7 @@
 
 Botzin's `Lightning` and `LightningData` against stock Torque, what a strike does to the game, the rules the port runs, and
 the evidence. Port code: `packages/sim/src/lightning.rs` (rules, tests), `apps/game/src/renderer/lightning.ts` (drawing),
-`apps/game/src/match/sim-wasm.ts` (`createLightningBridge`). Binary: `work/t-183/botzin.patch.exe`, disassembled with
+`apps/game/src/scenes/match/sim/sim-wasm.ts` (`createLightningBridge`). Binary: `work/t-183/botzin.patch.exe`, disassembled with
 `objdump -d -M intel` (`work/t-203/dis.txt`; addresses are virtual, `bin:0x...`). `strs.py` and `consts.py` in `work/t-203/`
 resolve string addresses and the float constants a range loads.
 

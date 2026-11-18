@@ -1,0 +1,174 @@
+import type { RenderSnapshot } from '@botzin/snapshot/types';
+
+import { contentKeys } from '@botzin/snapshot/snapshot';
+import { describe, expect, test } from 'bun:test';
+
+import content from '../../../../../../packages/game-schema/fixtures/content.mvp.json';
+import { createInputSource } from './input-source.ts';
+import { clientIdsOf, hotSeatSetup } from './match-setup.ts';
+import { createFireScript } from './scripted-inputs.ts';
+import { loadSimWasm, SimCreateError, type SimSession } from './sim-wasm.ts';
+import { createMatchDriver, type TickReport } from './tick-driver.ts';
+
+// Built by `pnpm build` of `@botzin/sim` (`rust-gate build-wasm`); the app's `test` task depends on `^build`.
+const WASM = new URL(
+  '../../../../../../packages/sim/dist/botzin_sim.wasm',
+  import.meta.url
+);
+const CELLS = 256 * 256;
+// The synthetic terrain is at zero, so its test spawns must start at ground level too.
+const CONTENT = JSON.stringify({
+  ...content,
+  maps: {
+    ...content.maps,
+    world_1: {
+      ...content.maps.world_1,
+      spawns: content.maps.world_1.spawns.map((spawn) => ({
+        ...spawn,
+        position: [spawn.position[0], spawn.position[1], 0]
+      }))
+    }
+  }
+});
+const TICK_MS = 32;
+
+/** A flat `.ter` v3 file: every height 0, one material (the same synthetic file as the Rust tests). */
+const flatTerrain = () => {
+  const bytes = new Uint8Array(1 + CELLS * 2 + CELLS + 11 + CELLS + 8);
+
+  bytes[0] = 3;
+  bytes.fill(0x80, 1 + CELLS * 2, 1 + CELLS * 3);
+  bytes.set([3, 114, 111, 99], 1 + CELLS * 3);
+  bytes.fill(255, 1 + CELLS * 3 + 11, 1 + CELLS * 4 + 11);
+
+  return bytes;
+};
+
+/** Loads the module, failing the test with the error value on a bad module. */
+const load = async () => {
+  const module = await loadSimWasm(await Bun.file(WASM).arrayBuffer());
+
+  if (module instanceof Error) {
+    throw module;
+  }
+
+  return module;
+};
+
+/** A session of the hot-seat setup on the flat terrain. */
+const start = async () => {
+  const session = (await load()).createSession({
+    content: CONTENT,
+    setup: JSON.stringify(hotSeatSetup('world_1', [1, 2])),
+    terrain: flatTerrain()
+  });
+
+  if (session instanceof Error) {
+    throw session;
+  }
+
+  return session;
+};
+
+/** A driver over `session` that records every tick's report, with the given scripted trigger. */
+const drive = (session: SimSession, shots: number) => {
+  const reports: TickReport[] = [];
+  /** The keyboard trigger is never down in these tests. */
+  const released = () => false;
+  /** Keeps every tick's report. */
+  const record = (report: TickReport) => {
+    // The driver reuses one report object (T-331): keep a copy of its two fields.
+    reports.push({ events: report.events, snapshot: report.snapshot });
+  };
+  const source = createInputSource({
+    clientIds: clientIdsOf(hotSeatSetup('world_1', [1, 2])),
+    fireHeld: released,
+    script: createFireScript({ holdTicks: 10, shots })
+  });
+  /** Aims above the flat ground so the shot does not land beside its shooter (T-152: negative `Move` pitch looks up). */
+  const inputs = (snapshot: RenderSnapshot, nextTick: number) =>
+    source(snapshot, nextTick).map((input) => ({ ...input, pitch: -0.01 }));
+  const driver = createMatchDriver({
+    inputs,
+    keys: contentKeys(content),
+    onTick: record,
+    session
+  });
+
+  return { driver, reports };
+};
+
+describe('the match driver over the WebAssembly simulation', () => {
+  test('frame time becomes whole ticks and the snapshot carries alpha, prev and curr', async () => {
+    const { driver, reports } = drive(await start(), 0);
+    const first = driver.advance(16);
+
+    expect(first).not.toBeInstanceOf(Error);
+    expect(reports.map((report) => report.snapshot.tick)).toEqual([0]);
+    expect((first as RenderSnapshot).alpha).toBeCloseTo(0.5, 5);
+
+    const second = driver.advance(48) as RenderSnapshot;
+
+    // 16 + 48 = 64 ms: two ticks at 32 ms, no remainder.
+    expect(reports.at(-1)?.snapshot.tick).toBe(2);
+    expect(second.tick).toBe(2);
+    expect(second.alpha).toBe(0);
+    expect(second.simMs).toBe(2 * TICK_MS);
+    expect(second.entities).toHaveLength(2);
+  });
+
+  test('one scripted shot advances the turn: pending, starting, active, releasing, flying, ending, starting', async () => {
+    const { driver, reports } = drive(await start(), 1);
+    const phases: string[] = [];
+
+    for (let frame = 0; frame < 2000 && phases.length < 7; frame += 1) {
+      const snapshot = driver.advance(TICK_MS);
+
+      if (snapshot instanceof Error) {
+        throw snapshot;
+      }
+
+      if (phases.at(-1) !== snapshot.hud.phase) {
+        phases.push(snapshot.hud.phase);
+      }
+    }
+
+    expect(phases).toEqual([
+      'pending',
+      'starting',
+      'active',
+      'releasing',
+      'flying',
+      'ending',
+      'starting'
+    ]);
+
+    const started = reports
+      .flatMap((report) => report.events)
+      .filter((event) => event.event.kind === 'turnStarted');
+
+    // Each event is reported once although the tail of an unchanged snapshot repeats it.
+    expect(new Set(started.map((event) => event.id)).size).toBe(started.length);
+    expect(started.length).toBeGreaterThanOrEqual(1);
+    // T-166: this asserted full health, which held only while the pitch sent before the first turn bent the aim
+    // into a miss; no bot is controlled then (`script:base/server/game.cs:526`), so the shot now lands.
+    expect(
+      reports
+        .at(-1)
+        ?.snapshot.entities.filter((entity) => entity.kind === 'bot')
+        .every((bot) => bot.health > 0 && bot.health <= bot.maxHealth)
+    ).toBe(true);
+  });
+
+  test('a refused setup is reported as a value with its code', async () => {
+    const module = await load();
+    const failed = module.createSession({
+      content: CONTENT,
+      setup: JSON.stringify(hotSeatSetup('nowhere', [1, 2])),
+      terrain: flatTerrain()
+    });
+
+    expect(failed).toBeInstanceOf(SimCreateError);
+    expect((failed as SimCreateError).reason).toBe(5);
+  });
+});

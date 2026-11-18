@@ -23,7 +23,7 @@ use botzin_validator::docs::sha256_hex;
 use crate::docs::{Originals, encode_blob};
 
 /// The setup document the browser builds on map `map_id` (`hotSeatSetup(mapId, seed)`,
-/// `apps/game/src/match/match-setup.ts`). For `world_1` it is byte for byte the document of the replays recorded before
+/// `apps/game/src/scenes/match/sim/match-setup.ts`). For `world_1` it is byte for byte the document of the replays recorded before
 /// the map became an argument (T-191).
 #[must_use]
 pub fn setup_json(map_id: &str, seed: [u32; 2]) -> String {

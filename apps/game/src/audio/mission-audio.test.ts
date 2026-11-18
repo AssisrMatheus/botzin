@@ -5,7 +5,10 @@ import { describe, expect, test } from 'bun:test';
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
-import { EMITTER_PROFILES, MISSIONS } from './ambient-table.ts';
+import {
+  EMITTER_PROFILES,
+  MISSIONS
+} from '../scenes/match/data/ambient-table.ts';
 import { readMissionSounds } from './mission-audio.ts';
 
 const ROOT = join(import.meta.dir, '../../../..');

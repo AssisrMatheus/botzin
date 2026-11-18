@@ -1,4 +1,4 @@
-//! C-ABI exports of the simulation, read by the TypeScript shell (`apps/game/src/match/sim-wasm.ts`).
+//! C-ABI exports of the simulation, read by the TypeScript shell (`apps/game/src/scenes/match/sim/sim-wasm.ts`).
 //!
 //! The shell hands the module three byte buffers (made with [`botzin_sim_alloc`]): the content pack as JSON, the
 //! terrain as a `.ter` file and the match setup as JSON. [`botzin_sim_create`] returns an opaque session handle

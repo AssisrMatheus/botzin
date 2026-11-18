@@ -8,7 +8,7 @@ import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { PerspectiveCamera } from 'three/webgpu';
 
-import { DESCRIPTIONS, PROFILES } from '../audio/audio-table.ts';
+import { DESCRIPTIONS, PROFILES } from '../scenes/match/data/audio-table.ts';
 import { lightningLevers, lightningParams } from './lightning-params.ts';
 import {
   CAPACITY,

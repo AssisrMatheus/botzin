@@ -78,7 +78,7 @@ removal then puts the camera in point mode through the same `onDeleteNotify`.
 
 ## 4. Port gap
 
-The port builds one camera mode from the snapshot alone (`createCameraDirector`, `apps/game/src/match/camera-rig.ts:225-290`;
+The port builds one camera mode from the snapshot alone (`createCameraDirector`, `apps/game/src/scenes/match/camera-rig.ts:225-290`;
 `rigTarget`, `apps/game/src/renderer/match-engine.ts:835-900`), and the sim names the **acting bot** as `camera.follow`
 (`packages/sim/src/render.rs:196-214`). Neither takes the local client into account (the engine's `localClient` is read only
 for the network panel, `match-engine.ts:1002`, `:2582`). So a waiting player gets the **own-turn chase camera** on the

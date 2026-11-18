@@ -55,11 +55,11 @@ what they return, and drives it from its own `frame`. The kit decides how things
 
 Behaviour is in **drivers**, and drivers are scene code (the Strategy pattern: the same views, different behaviour).
 
-| Scene         | Driver reads                                                             | Driver writes                                          |
-| ------------- | ------------------------------------------------------------------------ | ------------------------------------------------------ |
-| Match         | The sim frame (`match/frame-reader.ts`), interpolated (INV-PLATFORM-007) | Bot, projectile, item and effect views; the camera rig |
-| Customisation | Its reducer state: chosen parts, the turntable angle                     | One bot view, its weapon view, a fixed rig             |
-| Menu          | Its reducer state and the frame clock                                    | A backdrop: a map view, an idle bot                    |
+| Scene         | Driver reads                                                                        | Driver writes                                          |
+| ------------- | ----------------------------------------------------------------------------------- | ------------------------------------------------------ |
+| Match         | The sim frame (`scenes/match/sim/frame-reader.ts`), interpolated (INV-PLATFORM-007) | Bot, projectile, item and effect views; the camera rig |
+| Customisation | Its reducer state: chosen parts, the turntable angle                                | One bot view, its weapon view, a fixed rig             |
+| Menu          | Its reducer state and the frame clock                                               | A backdrop: a map view, an idle bot                    |
 
 A driver is one function the scene's `frame` calls, looping over flat arrays of views. There is no update callback per
 view and no event between a driver and its views.

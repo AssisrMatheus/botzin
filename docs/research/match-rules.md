@@ -148,7 +148,7 @@ PlayersPerClient` (`:217`, DeathMatch).
 - Wire: the input has one command byte per tick (`equip_slot`). Value 255 is `TabPlayers` (`TAB_PLAYERS_SLOT` in
   `packages/sim/src/players.rs`, `tabPlayersSlot` in `controls.ts`); tray slots are 0 to 9. The sim ignores out-of-turn
   `EquipItem` but not the tab command, so the hot-seat shell sends it only to the turn client
-  (`apps/game/src/match/input-source.ts`).
+  (`apps/game/src/scenes/match/sim/input-source.ts`).
 - Quirk kept: when the dying `Player` belongs to the firing client, `tabPlayers` refuses and `Player` keeps pointing at the
   parked bot (test `a_removed_player_of_the_firing_client_stays_the_players_pointer`); a later `addPlayer` with `numPlayers == 0`
   resets it.
@@ -184,7 +184,7 @@ the query desyncs, which the state hash reports (the same limit as `?bots=`).
   `player` or the slot (render camera and HUD, equip, trigger, move).
 - The sim mounted the first weapon at spawn (`HYPOTHESIS` of T-005). The trace evidence of `sim-core.md` (a) says nothing is
   mounted until `EquipItem`, so spawn leaves the bot unarmed; the shell must press the tray key (`1` to `0`, wheel).
-  `apps/game/src/match/scripted-inputs.ts` presses slot 0 once per turn for the browser test script.
+  `apps/game/src/scenes/match/sim/scripted-inputs.ts` presses slot 0 once per turn for the browser test script.
 - Lava: only types 4 to 6 of the engine's liquid table hurt, and `Acid` is not in that table (strings of `botzin.patch.exe`
   next to `Quicksand`, `CrustyLava`, `HotLava`, `Lava`), so the `Acid` test of `isPointValid` (`game.cs:596`) never matches.
   200 exceeds `maxDamage` 100, so one hit kills unless `HT` is huge; the 50 ms chain is kept for that case. `HYPOTHESIS`:

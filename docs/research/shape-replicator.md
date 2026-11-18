@@ -122,6 +122,6 @@ synthetic ground), plus the retries, the surface flags, the slope limit, `FixSha
 - x87 extended intermediates: the port rounds to `f32` where the binary stores and computes in `f64` between, so results can
   differ in the last bit of an `f32` from the original's; no capture of the original's shape list exists (the project forbids
   launching it for this task), so the positions are pinned against the rule, not against a run of the original.
-- The shell's shape blob builder (`apps/game/src/match/shape-blob.ts`) and the dev asset routes still know only the statics'
+- The shell's shape blob builder (`apps/game/src/scenes/match/sim/shape-blob.ts`) and the dev asset routes still know only the statics'
   `scene/` shapes and, per T-228's open item, no interiors; the replicators' shapes (`Rocks/Rock1/rock1.dts`, a case that
   differs from the unpacked directory `rocks/`) need the same wiring when `deadcolony` is wired (T-238).

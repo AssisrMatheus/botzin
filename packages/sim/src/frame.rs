@@ -3,7 +3,7 @@
 //! The layout-v5 snapshot (`botzin-snapshot`) carries the entity table in fixed records but the HUD, the events and the
 //! cancellations as a `MessagePack` tail, which the shell decodes into fresh objects once per tick. The frame keeps the
 //! v5 header and entity table as they are and replaces that tail with fixed records, so the shell's reader
-//! (`apps/game/src/match/frame-reader.ts`) needs no decoder and allocates nothing per tick. The values are the same
+//! (`apps/game/src/scenes/match/sim/frame-reader.ts`) needs no decoder and allocates nothing per tick. The values are the same
 //! [`RenderSnapshot`] the v5 writer gets: nothing here computes a game value.
 //!
 //! All integers and floats are little-endian.

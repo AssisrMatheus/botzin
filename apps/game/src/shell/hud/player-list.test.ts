@@ -4,7 +4,6 @@ import { describe, expect, test } from 'bun:test';
 
 import type { PlayerListClient } from './player-list.ts';
 
-import { createControls } from '../../match/controls.ts';
 import {
   borderPieces,
   playerListRows,
@@ -125,19 +124,6 @@ describe('player list change detection', () => {
       playerListSame(hud(base), hud([base[0], { ...base[1], numPlayers: 1 }]))
     ).toBe(false);
     expect(playerListSame(hud(base), hud(base, false))).toBe(false);
-  });
-});
-
-describe('F2', () => {
-  test('the list starts open and F2 toggles it on the press (`playGui.cs:31`, `togglePlayerList` `default.bind.cs:42-46`)', () => {
-    const controls = createControls();
-
-    expect(controls.view().playerList).toBe(true);
-    controls.key('F2', true);
-    controls.key('F2', false);
-    expect(controls.view().playerList).toBe(false);
-    controls.key('F2', true);
-    expect(controls.view().playerList).toBe(true);
   });
 });
 

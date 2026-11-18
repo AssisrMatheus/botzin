@@ -40,7 +40,7 @@ Renderer and app (`apps/game/src`):
 - `renderer/world-effects.ts:8` `WORLD_1_SUN_FLARE`, `renderer/world-scene-objects.ts:7,53` (`WORLD_1_MOVIE`,
   `WORLD_1_STATIC_SHAPES`), `match-scene-objects.ts:50-51,173-331`.
 - `renderer/nameplate-rules.ts:25` `WORLD_1_VISIBLE_DISTANCE = 500` (same value in iceland, `I:29`; still map data).
-- `match/match-setup.ts:40` takes `mapId` (good); `match/shape-blob.ts:7`, `renderer/match-statics.ts:99,320` take `mapId`.
+- `scenes/match/sim/match-setup.ts:40` takes `mapId` (good); `scenes/match/sim/shape-blob.ts:7`, `renderer/match-statics.ts:99,320` take `mapId`.
 - No `?map=` exists; `shell/Game.tsx:58` already parses `bots` and `difficulty` params (add `map` there).
 
 ## What `iceland.mis` needs
@@ -356,7 +356,7 @@ Order: a, c in parallel; then b, d, e; f when the `.ml` exists; g, h last. DIF/T
 ## Mission audio from data (T-221)
 
 - The music track and the `AudioEmitter` objects come from the content pack for every map, not from
-  `apps/game/src/audio/ambient-table.ts` (kept as the cited reference of what `world_1` plays; its test
+  `apps/game/src/scenes/match/data/ambient-table.ts` (kept as the cited reference of what `world_1` plays; its test
   `mission-audio.test.ts` pins the pack-read values to it).
 - Schema v5: `environments.<map>.track` is `MissionInfo.track` (`iceland.mis:7`, `world_1.mis:7`: both
   `base/data/sound/bgm/world_1.ogg`); `environments.<map>.datablocks` also holds the `AudioProfile`s the emitters name

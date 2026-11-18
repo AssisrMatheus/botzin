@@ -1,0 +1,387 @@
+// The original's in-match controls as shell I/O (T-140). Sources: `work/scripts/decompiled/base/client/default.bind.cs`
+// (`moveMap.bind` lines 580-619, the handler functions above them) and, for how script variables become a `Move`,
+// stock `GameConnection::getNextMove` (`vendor/tge14/.../gameConnectionMoves.cc:183-208`; HYPOTHESIS that Botzin's
+// binary matches stock, `docs/research/controls.md`). This module only maps devices to input values and quantises
+// them like `Move::clamp` does before the send; every rule (turn gate, pitch limits, jump, trigger) stays in the Rust
+// sim (INV-STRUCTURE-005, INV-NET-008).
+import type { ClientInput } from './sim/tick-inputs.ts';
+
+/** The input fields a device produces; the client id is added per client. */
+export type ControlSample = Omit<ClientInput, 'clientId'>;
+
+/** Camera and HUD toggles the bindings drive; none of them is a sim input. */
+export type ViewState = {
+  /** `blimp` hold (`setCameraBlimp`, mouse button 2 or `q`). */
+  readonly blimp: boolean;
+  /** `setFirstPerson` hold (mouse button 1 or `e`). */
+  readonly firstPerson: boolean;
+  /** `$pref::Player::CurrentFOV`, changed by `toggleZoomFOV` (`r`). */
+  readonly fov: number;
+  /** `toggleFreeLook` hold (`z`). */
+  readonly freeLook: boolean;
+  /** `togglePlayerList` UI state (`F2`). `tab` is `tabPlayers`, a sim command, not UI. */
+  readonly playerList: boolean;
+  /** `$pref::TrajectoryMode` 0..2, `toggleTrajectoryHud` (`t`). */
+  readonly trajectoryMode: 0 | 1 | 2;
+};
+
+/** `Move::clamp` axis packing: 5 bits, `(x + 1) * 16` truncated (`docs/research/move-clamp.md`). */
+export const quantiseAxis = (value: number) => {
+  if (Number.isNaN(value)) {
+    return 0;
+  }
+  const packed = Math.trunc((Math.min(1, Math.max(-1, value)) + 1) * 16);
+
+  return Math.fround((packed - 16) / 16) + 0;
+};
+
+/** `Move::clamp` angle packing: low 16 bits of `trunc(angle * 10430.378350470453)`, signed (`move-clamp.md`). */
+export const quantiseAngle = (value: number) => {
+  const scaled = Math.trunc(value * 10_430.378_350_470_453);
+  if (!Number.isFinite(scaled) || Math.abs(scaled) >= 2 ** 31) {
+    return 0;
+  }
+  const signed = ((scaled & 0xff_ff) << 16) >> 16;
+
+  return Math.fround(signed * 0.000_095_873_799_242_852_57) + 0;
+};
+
+/** The preferences the bindings read. */
+export type ControlPrefs = {
+  readonly defaultFov: number;
+  readonly keyboardTurnSpeed: number;
+  readonly mouseSensitivity: number;
+};
+
+/** `defaults.cs:25-26,10`. */
+export const defaultControlPrefs: ControlPrefs = {
+  defaultFov: 90,
+  keyboardTurnSpeed: 0.1,
+  mouseSensitivity: 1
+};
+
+/** Which `KeyboardEvent.code` triggers which `keyboard` binding of `default.bind.cs:580-619`. */
+const trayCodes = [
+  'Digit1',
+  'Digit2',
+  'Digit3',
+  'Digit4',
+  'Digit5',
+  'Digit6',
+  'Digit7',
+  'Digit8',
+  'Digit9',
+  'Digit0'
+];
+
+/** `equipSlot` value that is the `TabPlayers` command, not a tray slot (`TAB_PLAYERS_SLOT` in `packages/sim/src/players.rs`). */
+export const tabPlayersSlot = 255;
+
+/**
+ * `equipSlot` base of `commandToServer('playGr', "<nn>")` (`GESTURE_SLOT_BASE` in `packages/sim/src/players.rs`): gesture
+ * `n` (1 to 10) travels as `gestureSlotBase + n`. The original's `ctrl 1`..`ctrl 0` binds (`default.bind.cs:609-618`) are replaced by
+ * the chat commands `/1`..`/10` (T-181, owner decision 2026-11-09), which call `gesture`.
+ */
+export const gestureSlotBase = 234;
+
+/** The physical key code; synthetic events (remote automation) may leave it empty, so the key text stands in. */
+const codeOf = (event: KeyboardEvent) => {
+  if (event.code !== '') {
+    return event.code;
+  }
+  if (/^[a-z]$/iu.test(event.key)) {
+    return `Key${event.key.toUpperCase()}`;
+  }
+  if (/^\d$/u.test(event.key)) {
+    return `Digit${event.key}`;
+  }
+
+  return event.key === ' ' ? 'Space' : event.key;
+};
+
+/** Creates the controller for one keyboard and mouse. */
+export const createControls = ({
+  mouseSensitivity = defaultControlPrefs.mouseSensitivity,
+  prefs = defaultControlPrefs,
+  trayCount = 1
+}: {
+  readonly mouseSensitivity?: number;
+  readonly prefs?: ControlPrefs;
+  /** Number of tray entries `changeWeapon` cycles (`ClientInv.getCount()`). */
+  readonly trayCount?: number;
+} = {}) => {
+  // Script globals, same names as `default.bind.cs`.
+  let left = 0;
+  let right = 0;
+  let forward = 0;
+  let backward = 0;
+  // The doubles live in a typed-array cell: a captured `let` holding a double is a new heap number per write (T-331).
+  // Slot 0 is the accumulated yaw, 1 the pitch, 2 the field of view.
+  const cell = new Float64Array([0, 0, prefs.defaultFov]);
+  let jumpCount = 0;
+  let prevJumpCount = 0;
+  let fireCount = 0;
+  let prevFireCount = 0;
+  let firstPersonKey = false;
+  let firstPersonMouse = false;
+  let blimpKey = false;
+  let blimpMouse = false;
+  let freeLook = false;
+  let trajectoryMode: 0 | 1 | 2 = 0;
+  // `PlayGui::onWake` pushes `PlayerListGui` (`playGui.cs:31`): the list starts open.
+  let playerList = true;
+  let mounted = 0;
+  let pendingEquip: null | number = null;
+
+  /** Plays gesture `n` (1 to 10): `commandToServer('playGr', n)` (`game.cs:1175`); other numbers are ignored. */
+  const gesture = (n: number) => {
+    if (Number.isInteger(n) && n >= 1 && n <= 10) {
+      pendingEquip = gestureSlotBase + n;
+    }
+  };
+
+  /** `getTriggerValue` rule of `getNextMove`: odd count is held, an even change after an even count is a tap. */
+  const trigger = (count: number, previous: number) =>
+    (count & 1) === 1 || ((previous & 1) === 0 && previous !== count);
+
+  /**
+   * `getMouseAdjustAmount`. `$cameraFov` is the FOV last given to `setFov`: the zoomed `CurrentFOV` while first person
+   * is held, else the default (`setFirstPerson`, `default.bind.cs:253-264`; `toggleZoomFOV` only calls `setFov` in
+   * first person, `:310-325`).
+   */
+  const mouseAmount = (value: number) =>
+    value *
+    ((firstPersonKey || firstPersonMouse ? (cell[2] ?? 0) : prefs.defaultFov) /
+      90) *
+    (firstPersonKey || firstPersonMouse ? 0.002 : 0.005) *
+    mouseSensitivity;
+
+  /** `equipItem(slot)` (`default.bind.cs` `bindCmd` 1..0). */
+  const equip = (slot: number) => {
+    mounted = slot;
+    pendingEquip = slot;
+  };
+
+  /** `changeWeapon(%val)` wrap rule (`default.bind.cs` `changeWeapon`). */
+  const changeWeapon = (delta: number) => {
+    if (delta > 0) {
+      equip(mounted + 1 > trayCount - 1 ? 0 : mounted + 1);
+    } else {
+      equip(mounted - 1 < 0 ? trayCount - 1 : mounted - 1);
+    }
+  };
+
+  /** Key handler; returns true when the binding consumed the key. */
+  const key = (code: string, down: boolean, ctrl = false) => {
+    const value = down ? 1 : 0;
+    switch (code) {
+      case 'F2':
+        // `togglePlayerList` (`default.bind.cs:42,596`): a toggle on the press.
+        if (down) {
+          playerList = !playerList;
+        }
+        return true;
+      case 'KeyA':
+        left = value;
+        return true;
+      case 'KeyD':
+        right = value;
+        return true;
+      case 'KeyE':
+        firstPersonKey = down;
+        return true;
+      case 'KeyQ':
+        blimpKey = down;
+        return true;
+      case 'KeyR':
+        if (down) {
+          const zoom = cell[2] ?? 0;
+          const halved =
+            zoom === prefs.defaultFov / 2 ? prefs.defaultFov / 5 : zoom / 2;
+
+          cell[2] = halved < 4 ? prefs.defaultFov : halved;
+        }
+        return true;
+      case 'KeyS':
+        backward = value;
+        return true;
+      case 'KeyT':
+        if (down) {
+          trajectoryMode = ((trajectoryMode + 1) % 3) as 0 | 1 | 2;
+        }
+        return true;
+      case 'KeyW':
+        forward = value;
+        return true;
+      case 'KeyZ':
+        freeLook = down;
+        return true;
+      case 'Space':
+        jumpCount += 1;
+        return true;
+      case 'Tab':
+        // `tabPlayers` (`default.bind.cs:54,597`): `commandToServer('TabPlayers')` on the press. The input wire has one
+        // command byte per tick, so the command travels as the reserved slot 255 (`packages/sim/src/players.rs`).
+        if (down) {
+          pendingEquip = tabPlayersSlot;
+        }
+        return true;
+      default: {
+        const slot = trayCodes.indexOf(code);
+        if (slot < 0) {
+          return false;
+        }
+        // Ctrl+digit is not bound: the browser reserves it, and gestures are the chat commands `/1`..`/10` (T-181).
+        if (ctrl) {
+          return false;
+        }
+        if (down) {
+          equip(slot);
+        }
+        return true;
+      }
+    }
+  };
+
+  /** Mouse buttons: 0 trigger, 1 first person, 2 blimp (`default.bind.cs:587-589`). */
+  const button = (index: number, down: boolean) => {
+    if (index === 0) {
+      fireCount += 1;
+    } else if (index === 1) {
+      firstPersonMouse = down;
+    } else if (index === 2) {
+      blimpMouse = down;
+    }
+  };
+
+  /** Relative mouse motion (`yaw`, `pitch`: accumulate until the next move is built). */
+  const mouseMove = (dx: number, dy: number) => {
+    cell[0] = (cell[0] ?? 0) + mouseAmount(dx);
+    cell[1] = (cell[1] ?? 0) + mouseAmount(dy);
+  };
+
+  /** Wheel (`mouse zaxis` -> `changeWeapon`); the DOM sign is inverted (wheel up is negative `deltaY`). */
+  const wheel = (deltaY: number) => {
+    if (deltaY !== 0) {
+      changeWeapon(deltaY < 0 ? 1 : -1);
+    }
+  };
+
+  /** The sample and the view, one object each, rewritten by every call (the callers read them at once). */
+  const sampled = {
+    axes: [0, 0, 0] as [number, number, number],
+    equipSlot: null as null | number,
+    fire: false,
+    jump: false,
+    pitch: 0,
+    yaw: 0
+  };
+  const shown = {
+    blimp: false,
+    firstPerson: false,
+    fov: 0,
+    freeLook: false,
+    playerList: true,
+    trajectoryMode: 0 as 0 | 1 | 2
+  };
+
+  /** Builds the next move like `getNextMove` and clears the accumulators it clears. */
+  const sample = (): ControlSample => {
+    sampled.axes[0] = quantiseAxis(right - left);
+    sampled.axes[1] = quantiseAxis(forward - backward);
+    sampled.axes[2] = 0;
+    sampled.yaw = quantiseAngle(cell[0] ?? 0);
+    sampled.pitch = quantiseAngle(cell[1] ?? 0);
+    cell[0] = 0;
+    cell[1] = 0;
+    sampled.jump = trigger(jumpCount, prevJumpCount);
+    sampled.fire = trigger(fireCount, prevFireCount);
+    prevJumpCount = jumpCount;
+    prevFireCount = fireCount;
+    sampled.equipSlot = pendingEquip;
+    pendingEquip = null;
+
+    return sampled;
+  };
+
+  /** The camera and HUD toggles. */
+  const view = (): ViewState => {
+    shown.blimp = blimpKey || blimpMouse;
+    shown.firstPerson = firstPersonKey || firstPersonMouse;
+    shown.fov = cell[2] ?? 0;
+    shown.freeLook = freeLook;
+    shown.playerList = playerList;
+    shown.trajectoryMode = trajectoryMode;
+
+    return shown;
+  };
+
+  /**
+   * Wires DOM events; returns the detach function. The browser's wheel and key defaults are suppressed when bound.
+   * With `pointer`, a click on it requests pointer lock, so the mouse keeps turning at the screen edge, and Escape
+   * releases it (T-151). The lock is the browser's: `movementX` and `movementY` keep arriving while it is held.
+   */
+  const attach = (
+    target: HTMLElement | Window = window,
+    pointer?: HTMLElement
+  ) => {
+    /** The key event handler: keydown and keyup of a bound key. */
+    const onKey = (event: Event) => {
+      const keyEvent = event as KeyboardEvent;
+      if (keyEvent.code === 'Escape' && event.type === 'keydown') {
+        // The browser releases the lock on Escape itself; this makes it explicit and also covers synthetic keys.
+        if (document.pointerLockElement !== null) {
+          document.exitPointerLock();
+        }
+
+        return;
+      }
+      if (
+        !keyEvent.repeat &&
+        key(codeOf(keyEvent), event.type === 'keydown', keyEvent.ctrlKey)
+      ) {
+        keyEvent.preventDefault();
+      }
+    };
+    /** The relative mouse motion handler. */
+    const onMove = (event: Event) => {
+      const mouse = event as MouseEvent;
+      mouseMove(mouse.movementX, mouse.movementY);
+    };
+    /** The mouse button handler. */
+    const onButton = (event: Event) => {
+      const mouse = event as MouseEvent;
+      button(mouse.button, event.type === 'mousedown');
+    };
+    /** The wheel handler. */
+    const onWheel = (event: Event) => {
+      wheel((event as WheelEvent).deltaY);
+    };
+    /** A click on the pointer element takes the lock (a user gesture); the click still counts as a button press. */
+    const onLock = () => {
+      if (pointer !== undefined && document.pointerLockElement !== pointer) {
+        // A refusal (no gesture, a headless browser) is not an error: the mouse then works unlocked as before.
+        void Promise.resolve(pointer.requestPointerLock()).catch(() => 0);
+      }
+    };
+    pointer?.addEventListener('mousedown', onLock);
+    target.addEventListener('keydown', onKey);
+    target.addEventListener('keyup', onKey);
+    target.addEventListener('mousemove', onMove);
+    target.addEventListener('mousedown', onButton);
+    target.addEventListener('mouseup', onButton);
+    target.addEventListener('wheel', onWheel);
+
+    return () => {
+      pointer?.removeEventListener('mousedown', onLock);
+      target.removeEventListener('keydown', onKey);
+      target.removeEventListener('keyup', onKey);
+      target.removeEventListener('mousemove', onMove);
+      target.removeEventListener('mousedown', onButton);
+      target.removeEventListener('mouseup', onButton);
+      target.removeEventListener('wheel', onWheel);
+    };
+  };
+
+  return { attach, button, gesture, key, mouseMove, sample, view, wheel };
+};

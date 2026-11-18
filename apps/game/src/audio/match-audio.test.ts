@@ -8,7 +8,7 @@ import { describe, expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
-import type { TickReport } from '../match/match-driver.ts';
+import type { TickReport } from '../scenes/match/sim/tick-driver.ts';
 
 import { createWaterVolume } from '../effects/water-volume.ts';
 import { WORLD_1_WATER } from '../renderer/world-environment.ts';

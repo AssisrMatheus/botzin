@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 
 import { createScenarioCommands } from '../debug/scenario-command.ts';
-import { hotSeatSetup } from './match-setup.ts';
+import { hotSeatSetup } from '../scenes/match/sim/match-setup.ts';
 import { loadScenario } from './scenario-load.ts';
 import {
   chooseScenario,
