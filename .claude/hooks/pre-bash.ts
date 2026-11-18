@@ -5,7 +5,13 @@
 // compact form (`git status` to `rtk git status`); this is the only hook that rewrites Bash commands, so the rtk form
 // and the slice wrapper compose instead of racing.
 import { rtkHook } from './agent-tools.ts';
-import { block, readEvent, reply, ROOT } from './lib.ts';
+import {
+  block,
+  closingSuitesRunning,
+  readEvent,
+  reply,
+  ROOT
+} from './lib.ts';
 
 /** A refused pattern and what the agent should do instead. */
 type Rule = { reason: string; test: (command: string) => boolean };
@@ -32,6 +38,13 @@ const RULES: Rule[] = [
     /** True when the command matches this rule. */
     test: (command) =>
       /\bgit\b[^|;&]*\bcommit\b[^|;&]*(--no-verify|\s-n\b)/.test(command)
+  },
+  {
+    reason:
+      'The closing suites are running (closing-suites.ts): a commit now makes lint-staged rewrite files and reloads the page under the harness. Keep working and commit when they report, or stop them with `systemctl --user stop "bz-run-record-*"`.',
+    /** True for a commit while a closing-suites run is in progress. */
+    test: (command) =>
+      /\bgit\b[^|;&]*\bcommit\b/.test(command) && closingSuitesRunning()
   },
   {
     reason:

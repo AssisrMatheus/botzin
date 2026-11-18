@@ -143,6 +143,9 @@ the end-of-work checks yourself. Each failure reaches you as exit 2 with what to
   timeout or memory kill exits 2.
 - Every Agent call: a `model` argument for a project agent is refused (the agent file pins it).
 - A task marked completed: the tests beside the files you edited, then the edited crates' `cargo test`.
+- A commit that finishes a whole task or section (a parent task, a task without a parent, or a parent's last open
+  child moved to `docs/tasks/done/`): the closing suites, in the background through `run-record`; you are woken with
+  the summary, and commits are refused until it ends. Commits themselves typecheck only the workspaces they touch.
 - Stop and a subagent's stop: `bun lint` (the ESLint configs) on the files you edited, Rust lint, then typecheck and
   tests of the edited workspaces and their dependents (Turbo, cached). Nothing runs when your files have not changed
   since the last pass.

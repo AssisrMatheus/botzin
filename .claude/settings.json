@@ -10,9 +10,14 @@
       }
     }
   },
-  "enabledMcpjsonServers": ["graphify"],
+  "enabledMcpjsonServers": [
+    "graphify"
+  ],
   "permissions": {
-    "allow": ["Bash(.claude/scripts/codex-agent.sh:*)", "mcp__graphify"]
+    "allow": [
+      "Bash(.claude/scripts/codex-agent.sh:*)",
+      "mcp__graphify"
+    ]
   },
   "hooks": {
     "SessionStart": [
@@ -106,6 +111,17 @@
             "type": "command",
             "command": "bun \"${CLAUDE_PROJECT_DIR}/.claude/hooks/post-tool.ts\"",
             "timeout": 10
+          }
+        ]
+      },
+      {
+        "matcher": "Bash",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "bun \"${CLAUDE_PROJECT_DIR}/.claude/hooks/closing-suites.ts\"",
+            "timeout": 14400,
+            "asyncRewake": true
           }
         ]
       }

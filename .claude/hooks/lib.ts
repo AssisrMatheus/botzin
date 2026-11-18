@@ -222,3 +222,40 @@ export const run = (
 /** The last `count` lines of a command's output. */
 export const tail = (output: string, count: number) =>
   output.trimEnd().split('\n').slice(-count).join('\n');
+
+/** Holds the pid of a closing-suites run in progress (`closing-suites.ts`); `pre-bash.ts` refuses commits meanwhile. */
+export const CLOSING_RUN =
+  process.env.BOTZIN_CLOSING_RUN ??
+  join(ROOT, 'work', '.claude-hooks', 'closing-suites.run');
+
+/** True while a process with this pid is alive. */
+export const alive = (pid: number) => {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch {
+    return false;
+  }
+};
+
+/** True while a closing-suites run is in progress. */
+export const closingSuitesRunning = () =>
+  existsSync(CLOSING_RUN) && alive(Number(readFileSync(CLOSING_RUN, 'utf8')));
+
+/**
+ * Why finishing the task file `rel` (text `text`) closes a unit of work, given the texts of every task still open or
+ * blocked; undefined when its parent still has an open or blocked child. A parent (`## Children`, or `children:` on
+ * its Agent line) and a task with no parent close their unit; a child closes its parent's section when it is the last.
+ */
+export const closesUnit = (rel: string, text: string, pending: string[]) => {
+  const id = /T-\d+/.exec(rel)?.[0] ?? rel;
+  if (/^## Children\b/m.test(text) || text.includes('(children:'))
+    return `${id} (parent) is done`;
+  // Both forms in use: `- **Parent:** T-360` and `Parent: [T-223](T-223-all-missions.md)`.
+  const parent = /Parent:\**\s*\[?(T-\d+)\b/.exec(text)?.[1];
+  if (parent === undefined) return `${id} is done`;
+  const siblings = new RegExp(`Parent:\\**\\s*\\[?${parent}\\b`);
+  return pending.some((other) => siblings.test(other))
+    ? undefined
+    : `${id} was the last open child of ${parent}`;
+};
