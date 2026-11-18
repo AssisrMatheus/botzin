@@ -30,6 +30,11 @@ pub struct RunRequest {
     pub lock_wait: Duration,
     /// Stop the command after this long.
     pub timeout: Option<Duration>,
+    /// How `timeout` was chosen, written to the record (T-396).
+    pub limit_note: Option<String>,
+    /// The command to execute when it differs from `command`, the recorded and compared template, because
+    /// `{timeout}` was substituted (T-396).
+    pub exec_command: Option<Vec<String>>,
 }
 
 /// What happened.
@@ -81,8 +86,9 @@ fn execute(
     log_path: &Path,
     tee: Box<dyn Write + Send>,
 ) -> Result<(Status, Option<i32>), Error> {
-    let (program, args) = request.command.split_first().ok_or(Error::EmptyCommand)?;
-    let label = request.command.join(" ");
+    let command = request.exec_command.as_ref().unwrap_or(&request.command);
+    let (program, args) = command.split_first().ok_or(Error::EmptyCommand)?;
+    let label = command.join(" ");
     let log = File::create(log_path).map_err(|e| Error::io(log_path, e))?;
     let mut child = Command::new(program)
         .args(args)
@@ -147,6 +153,15 @@ fn acquire(lock: &File, path: &Path, wait: Duration) -> Result<(), Error> {
     }
 }
 
+/// The exit code a command uses when it stopped itself at its own time limit (`timeout(1)`, and `harness-lifecycle.ts`).
+pub const SELF_TIMEOUT_EXIT: i32 = 124;
+
+/// Whether the command stopped itself at the limit it was given through `{timeout}`: exit 124, or a summary line
+/// containing `TIMED OUT` (T-396). Such a run is recorded as timed out, so it is invalid and never reused or sampled.
+fn stopped_itself_on_timeout(exit_code: Option<i32>, summary: Option<&str>) -> bool {
+    exit_code == Some(SELF_TIMEOUT_EXIT) || summary.is_some_and(|s| s.contains("TIMED OUT"))
+}
+
 /// Holds `<suite>.lock`, then uses the valid `<suite>.result` or runs the command and writes log and result.
 ///
 /// The lock is released when this returns, so a second caller for the same key and suite waits here and then reads
@@ -200,16 +215,24 @@ pub fn use_record_else_run(
     let (status, exit_code) = execute(request, &log_path, tee)?;
     let ended = now_secs();
     let log = fs::read(&log_path).map_err(|e| Error::io(&log_path, e))?;
+    let summary = find_summary(&String::from_utf8_lossy(&log), request.summary.as_deref());
+    let status =
+        if status == Status::Exited && stopped_itself_on_timeout(exit_code, summary.as_deref()) {
+            Status::TimedOut
+        } else {
+            status
+        };
     let record = Record {
         key: request.key.clone(),
         suite: request.suite.clone(),
-        summary: find_summary(&String::from_utf8_lossy(&log), request.summary.as_deref()),
+        summary,
         command: request.command.clone(),
         exit_code,
         status,
         timing: request.timing,
         started: iso_utc(started),
         ended: iso_utc(ended),
+        limit: request.limit_note.clone(),
     };
     fs::write(&result_path, record.render()).map_err(|e| Error::io(&result_path, e))?;
     Ok(Outcome {
@@ -244,6 +267,8 @@ mod tests {
             timing: false,
             lock_wait: Duration::from_secs(30),
             timeout: None,
+            limit_note: None,
+            exec_command: None,
         }
     }
 
@@ -363,6 +388,32 @@ mod tests {
         assert_eq!(again.rejected, Some(Invalid::TimedOut));
     }
 
+    /// A command that exits 124 is recorded as timed out and never reused (T-396).
+    #[cfg(unix)]
+    #[test]
+    fn exit_124_is_timed_out() {
+        let dir = Scratch::new();
+        let mut req = request(&dir, "PASS demo");
+        req.command = sh("echo PASS x; exit 124");
+        let first = go(&req);
+        assert_eq!(first.record.status, Status::TimedOut);
+        assert_eq!(first.record.exit_code, Some(124));
+        assert_eq!(go(&req).rejected, Some(Invalid::TimedOut));
+    }
+
+    /// A summary line with `TIMED OUT` is recorded as timed out, whatever the exit code (T-396).
+    #[cfg(unix)]
+    #[test]
+    fn timed_out_summary_is_timed_out() {
+        let dir = Scratch::new();
+        let mut req = request(&dir, "PASS demo");
+        req.command = sh("echo 'FAIL game e2e TIMED OUT after 5 s'; exit 1");
+        req.summary = Some("TIMED OUT".into());
+        let first = go(&req);
+        assert_eq!(first.record.status, Status::TimedOut);
+        assert_eq!(go(&req).rejected, Some(Invalid::TimedOut));
+    }
+
     /// A process killed by a signal is recorded as killed and never reused.
     #[cfg(unix)]
     #[test]
@@ -429,5 +480,32 @@ mod tests {
         assert!(
             Record::parse(&fs::read_to_string(req.dir.join("s.result")).expect("read")).is_ok()
         );
+    }
+
+    /// The substituted command runs, the record keeps the `{timeout}` template, and the `limit:` line is written (T-396).
+    #[cfg(unix)]
+    #[test]
+    fn substituted_command_runs_and_record_keeps_template() {
+        let dir = Scratch::new();
+        let mut req = request(&dir, "PASS demo");
+        req.command = sh("echo \"PASS got $0\"");
+        req.command.push("{timeout}".into());
+        let mut exec = req.command.clone();
+        let _ = exec.pop();
+        exec.push("77".into());
+        req.exec_command = Some(exec);
+        req.limit_note = Some("77 s (test limit)".into());
+        let outcome = go(&req);
+        let log = fs::read_to_string(req.dir.join("s.log")).expect("log");
+        assert!(log.contains("PASS got 77"), "{log}");
+        assert_eq!(
+            outcome.record.command.last().map(String::as_str),
+            Some("{timeout}")
+        );
+        assert_eq!(outcome.record.limit.as_deref(), Some("77 s (test limit)"));
+        let result = fs::read_to_string(req.dir.join("s.result")).expect("result");
+        assert!(result.contains("\nlimit: 77 s (test limit)\n"), "{result}");
+        // The template, not the substituted command, is what a later call compares.
+        assert!(go(&req).used);
     }
 }

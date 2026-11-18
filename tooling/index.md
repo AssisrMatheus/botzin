@@ -388,7 +388,8 @@ when it is newer than its sources (about 0.1 s) and falls back to `cargo run`. G
 ### run-record
 
 `pnpm --filter @botzin/run-record start key [--root <dir>] [--adapter <name>] [--input <path>]...`
-`pnpm --filter @botzin/run-record start run --suite <name> [--adapter <name>] [--input <path>]... [--timing] [--timeout <secs>] [--wait <secs>] [--summary <text>] -- <command> [args]...`
+`pnpm --filter @botzin/run-record start run --suite <name> [--adapter <name>] [--input <path>]... [--timing] [--timeout <secs>|auto[:<factor>]] [--timeout-fallback <secs>] [--command-prefix <text>] [--wait <secs>] [--summary <text>] -- <command> [args]...`
+`pnpm --filter @botzin/run-record start stats --suite <name> [--command-prefix <text>] [--root <dir>]`
 
 Implements AGENTS.md "Jobs", "Speed". `key` prints `key: <short HEAD>-<16 hex>` and the digest of each input
 (diff, untracked, lockfiles, wasm, browser, adapter, work-inputs), so a changed key shows which input moved. `run` holds
@@ -406,7 +407,28 @@ into it with `systemd-run --user --scope` (unit `bz-run-record-<pid>`, `RuntimeM
 default `--timeout` 1800 s); skipped on Windows and macOS, inside the slice, with `BOTZIN_NO_SLICE=1`, or when
 `systemd-run --user` or the slice is missing. The Claude Code hook also classes any `run-record run|key` call, by
 any path or `pnpm --filter @botzin/run-record start`, as a heavy job. Gates:
-`pnpm --filter @botzin/run-record lint|typecheck|test`.
+`pnpm --filter @botzin/run-record lint|typecheck|test`. The argument parser and the run planning (`src/cli.rs`) and the
+statistics (`src/stats.rs`) live in the library, so `cargo test` covers them; `src/main.rs` only calls them and does I/O.
+
+Dynamic time limits (T-396). `stats` prints the count, min, p1, p50, mean, p90, p99 and max (seconds) of the passing
+runs of a suite (exit 0, status `exited`) found in `work/runs/*/<suite>.result` under any key; `--command-prefix` keeps
+the runs whose command line (arguments joined by spaces) starts with the text. Percentiles are nearest-rank:
+the sorted value at rank `ceil(p/100 * n)`, so each is one of the measured durations. Durations come from the record's
+`started` and `ended` (whole seconds). `run --timeout auto[:<factor>]` sets the limit to the p99 of those runs times
+the factor (default 3; up to three decimals), rounded up, never below 30 s. The samples are the runs whose command
+starts with `--command-prefix` (when given), else the runs with exactly the same command (with `{timeout}` unsubstituted);
+there is no whole-suite tier, because commands of one suite differ in weight (`--only cdn` against a full run) and a
+limit from the light ones would cut a valid heavy run. The first set with at least 5 runs is used, and with none
+`--timeout-fallback <secs>` (default 1800) is the limit. The
+limit and its derivation (samples, p99, factor or fallback) are printed as a `timeout:` line and written to the
+`limit:` line of `<suite>.result`. A command argument exactly `{timeout}` is replaced by the limit in seconds, for a
+harness's own `--timeout` (a number or `auto` both work; `{timeout}` without `--timeout` is a usage error); the record
+keeps the `{timeout}` form, so a different limit never makes a record look like another command. When the command has a
+`{timeout}` argument, run-record's own kill waits a grace of 30 s past the limit, so the harness stops its servers and
+browsers itself (exit 124, `TIMED OUT` in its summary, as `apps/game/e2e/harness-lifecycle.ts` does); a run that exits
+124 or whose summary line contains `TIMED OUT` is recorded with the timed-out status (invalid, never reused, no sample),
+the same as run-record's own kill. `auto` is resolved before the slice relaunch, so `RuntimeMaxSec` follows the kill
+time (limit plus grace). A run cut by the limit stays a timed-out (invalid) record and is no sample. A fixed `--timeout <secs>` or none behaves as before.
 
 Example: `pnpm --filter @botzin/run-record start run --suite unit-sim --adapter rtx3070 -- cargo test -p botzin-sim`
 

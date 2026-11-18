@@ -5,11 +5,13 @@
 //! [`gather`] reads that data from the repository, [`record`] formats and judges `<suite>.result`, and [`runner`]
 //! runs a command under `<suite>.lock`.
 
+pub mod cli;
 pub mod gather;
 pub mod key;
 pub mod record;
 pub mod runner;
 pub mod slice;
+pub mod stats;
 
 use std::io;
 use std::path::PathBuf;

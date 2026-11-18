@@ -58,6 +58,8 @@ pub struct Record {
     pub started: String,
     /// End time, UTC, ISO 8601.
     pub ended: String,
+    /// The time limit the run used and how it was derived (T-396), when `--timeout` was given.
+    pub limit: Option<String>,
 }
 
 /// Why a record cannot be used.
@@ -108,8 +110,13 @@ impl Record {
         let exit = self
             .exit_code
             .map_or_else(|| "none".to_owned(), |code| code.to_string());
+        // T-396: the optional `limit:` line comes last, so older readers and older records are unaffected.
+        let limit = self
+            .limit
+            .as_ref()
+            .map_or_else(String::new, |l| format!("limit: {l}\n"));
         format!(
-            "summary: {}\nkey: {}\nsuite: {}\ncommand: {command}\nexit: {exit}\nstatus: {}\ntiming: {}\nstarted: {}\nended: {}\n",
+            "summary: {}\nkey: {}\nsuite: {}\ncommand: {command}\nexit: {exit}\nstatus: {}\ntiming: {}\nstarted: {}\nended: {}\n{limit}",
             self.summary.as_deref().unwrap_or(""),
             self.key,
             self.suite,
@@ -150,6 +157,7 @@ impl Record {
             timing: field("timing")? == "true",
             started: field("started")?.to_owned(),
             ended: field("ended")?.to_owned(),
+            limit: field("limit").ok().map(str::to_owned),
         })
     }
 
@@ -290,9 +298,63 @@ pub fn iso_utc(unix_secs: u64) -> String {
     )
 }
 
+/// Parses `YYYY-MM-DDTHH:MM:SSZ` (what [`iso_utc`] writes) into Unix seconds; `None` when malformed (T-396).
+#[must_use]
+pub fn parse_iso_utc(text: &str) -> Option<u64> {
+    let (date, time) = text.trim().strip_suffix('Z')?.split_once('T')?;
+    let mut date_parts = date.split('-').map(|n| n.parse::<i64>().ok());
+    let (year, month, day) = (
+        date_parts.next()??,
+        date_parts.next()??,
+        date_parts.next()??,
+    );
+    let mut time_parts = time.split(':').map(|n| n.parse::<u64>().ok());
+    let (hour, minute, second) = (
+        time_parts.next()??,
+        time_parts.next()??,
+        time_parts.next()??,
+    );
+    if !(1..=12).contains(&month)
+        || !(1..=31).contains(&day)
+        || hour > 23
+        || minute > 59
+        || second > 60
+    {
+        return None;
+    }
+    // Days-from-civil (Howard Hinnant's algorithm), the inverse of `iso_utc`.
+    let y = year - i64::from(month <= 2);
+    let era = y.div_euclid(400);
+    let yoe = y.rem_euclid(400);
+    let mp = if month > 2 { month - 3 } else { month + 9 };
+    let doy = (153 * mp + 2) / 5 + day - 1;
+    let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
+    let days = u64::try_from(era * 146_097 + doe - 719_468).ok()?;
+    Some(days * 86_400 + hour * 3_600 + minute * 60 + second)
+}
+
 #[cfg(test)]
 mod tests {
-    use super::{Invalid, Record, Status, find_summary, iso_utc};
+    use super::{Invalid, Record, Status, find_summary, iso_utc, parse_iso_utc};
+
+    /// `parse_iso_utc` inverts `iso_utc` and rejects junk (T-396).
+    #[test]
+    fn iso_parse_round_trip() {
+        for secs in [0, 86_399, 1_700_000_000, 1_795_000_379, 951_782_400] {
+            assert_eq!(parse_iso_utc(&iso_utc(secs)), Some(secs));
+        }
+        assert_eq!(parse_iso_utc("nope"), None);
+        assert_eq!(parse_iso_utc("2026-13-01T00:00:00Z"), None);
+    }
+
+    /// The optional `limit:` line round-trips, and a record without it parses with `None` (T-396).
+    #[test]
+    fn limit_line_is_optional() {
+        let mut record = base();
+        assert_eq!(Record::parse(&record.render()).map(|r| r.limit), Ok(None));
+        record.limit = Some("90 s (auto)".into());
+        assert_eq!(Record::parse(&record.render()), Ok(record));
+    }
 
     /// A valid baseline record.
     fn base() -> Record {
@@ -306,6 +368,7 @@ mod tests {
             timing: false,
             started: "2026-11-12T00:00:00Z".into(),
             ended: "2026-11-12T00:00:01Z".into(),
+            limit: None,
         }
     }
 
