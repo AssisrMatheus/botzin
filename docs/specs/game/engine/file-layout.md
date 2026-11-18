@@ -83,7 +83,7 @@ apps/game/src/
       state.ts            the scene's state, actions, effects, reducer, selectors (pure)
       driver.ts           sim frame -> views, once per frame
       camera-rig.ts       the match's ported camera
-      sim/                sim module, fixed tick loop, frame reader, tick inputs (today match/)
+      sim/                sim module, fixed tick loop, frame reader, tick inputs (moved from match/ by T-376)
       net/                rollback session wiring for this scene (moved here from net/ and match/ by T-376)
       data/               ported presentation tables: audio, weapon images, effect parameters
       match-params.ts

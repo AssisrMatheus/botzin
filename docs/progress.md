@@ -4,7 +4,7 @@
 
 Update this file whenever a task changes state. Figures come from `tasks/`, never from estimates.
 
-_Last updated: 2026-11-17_
+_Last updated: 2026-11-18_
 
 | Goal                          | Status                                                                                                                                                                | Tasks                                    |
 | ----------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------- |
@@ -18,9 +18,9 @@ _Last updated: 2026-11-17_
 
 | State   | Count |
 | ------- | ----- |
-| Open    | 78    |
-| Blocked | 3     |
-| Done    | 278   |
+| Open    | 97    |
+| Blocked | 2     |
+| Done    | 282   |
 
 ## Queued
 
@@ -196,23 +196,24 @@ _Last updated: 2026-11-17_
 
 Engine refactor T-360 (2026-11-17, orchestrator loop; spec set committed `c184f2b`):
 
-| Task  | State                                                                              | Who                                  |
-| ----- | ---------------------------------------------------------------------------------- | ------------------------------------ |
-| T-361 | done (validator PASS, 2nd attempt)                                                 | main loop                            |
-| T-362 | done (validator PASS, 3rd attempt)                                                 | main loop                            |
-| T-364 | done (validator PASS, 2nd attempt)                                                 | main loop                            |
-| T-363 | done (validator PASS, 2nd attempt)                                                 | Codex re-analyst `t-363-bundles`     |
-| T-372 | done (validator PASS)                                                              | Codex re-analyst `t-372-sim-derived` |
-| T-365 | done `3b07796` (Validation 5 PASS after escalation)                                | Codex re-analyst `t-365-release`     |
-| T-368 | done `21ceb76` (Validation 2 PASS)                                                 | main loop                            |
-| T-366 | done (Validation 5 PASS after escalation and attempts 5-6)                         | main loop                            |
-| T-369 | done `0a84352` (Validation 4 PASS); V65 null-action port fix                       | main loop + re-architect             |
-| T-395 | stopped (owner): no code yet; scope widened; next: Sonnet re-analyst               | —                                    |
-| T-396 | done (Validation 2 PASS, 55/55 mutants); dynamic timeouts                          | Sonnet re-analyst                    |
-| T-397 | stopped (owner) mid attempt 2; Validation 1 FAIL, oracle fixed `work/t397/oracle/` | —                                    |
-| T-370 | T-376 attempt 2 done, closing validation not run (stopped); T-377 next             | main loop                            |
-| T-374 | r187 `b7eb461`, overlays `7178a46` `e0ca1e9`, uploads `385a51c`; E3, E5 left       | main loop                            |
-| T-375 | done `5d9cb67` (Validation 1 PASS)                                                 | Sonnet re-analyst                    |
+| Task  | State                                                                        | Who                                  |
+| ----- | ---------------------------------------------------------------------------- | ------------------------------------ |
+| T-361 | done (validator PASS, 2nd attempt)                                           | main loop                            |
+| T-362 | done (validator PASS, 3rd attempt)                                           | main loop                            |
+| T-364 | done (validator PASS, 2nd attempt)                                           | main loop                            |
+| T-363 | done (validator PASS, 2nd attempt)                                           | Codex re-analyst `t-363-bundles`     |
+| T-372 | done (validator PASS)                                                        | Codex re-analyst `t-372-sim-derived` |
+| T-365 | done `3b07796` (Validation 5 PASS after escalation)                          | Codex re-analyst `t-365-release`     |
+| T-368 | done `21ceb76` (Validation 2 PASS)                                           | main loop                            |
+| T-366 | done (Validation 5 PASS after escalation and attempts 5-6)                   | main loop                            |
+| T-369 | done `0a84352` (Validation 4 PASS); V65 null-action port fix                 | main loop + re-architect             |
+| T-395 | running (attempt 2, 2026-11-18)                                              | Sonnet re-analyst                    |
+| T-396 | done (Validation 2 PASS, 55/55 mutants); dynamic timeouts                    | Sonnet re-analyst                    |
+| T-397 | running (attempt 2 resumed 2026-11-18); oracle fixed `work/t397/oracle/`     | Sonnet re-analyst                    |
+| T-370 | T-376 done `2b37f9d` (Validation 2 PASS); T-377 running                      | main loop                            |
+| T-367 | running (attempt 1, 2026-11-18)                                              | Sonnet re-analyst                    |
+| T-374 | r187 `b7eb461`, overlays `7178a46` `e0ca1e9`, uploads `385a51c`; E3, E5 left | main loop                            |
+| T-375 | done `5d9cb67` (Validation 1 PASS)                                           | Sonnet re-analyst                    |
 
 Earlier: nothing running. Open from the allocation session (T-314 stays open; the allocation gate still fails, ~900 B/frame across
 ~110 small sites, `work/t-314-final/residue.md`):

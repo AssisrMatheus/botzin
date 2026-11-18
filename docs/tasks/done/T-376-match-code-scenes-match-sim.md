@@ -3,7 +3,7 @@
 - **Goal:** G1
 - **Agent:** main loop (the orchestrator session itself; [Main loop first](../../architecture/agent-loop.md#main-loop-first)); validator: re-architect
 - **Oracle:** `tsc` and ESLint clean over `apps/game`; `bun test apps/game/src/scenes/match` PASS with the same test count as before the move (record both counts); `bun run e2e/run.ts --only dev:match` PASS; doc-links PASS.
-- **Attempts:** 0/3
+- **Attempts:** 2/3
 - **Depends on:** T-368 (done); nothing new (T-369 may be open: no file it writes moves here)
 - **Parent:** T-370
 
@@ -13,10 +13,10 @@ the match's non-renderer files sit where file-layout.md puts them; imports rewri
 
 ## Done when
 
-- [ ] The oracle above passes on the real GPU, each run through `tooling/run-record`
-- [ ] Tests moved beside their module; `pnpm --filter @botzin/doc-links start check` PASS
-- [ ] Moved code keeps its citations and gains `// spec:` lines; the governing spec gains its `## Covers` entry in the same commit (or `Spec-unchanged:`)
-- [ ] `apps/game/e2e/allocation-sites.ts` path keys follow any move in the same commit (D4)
+- [x] The oracle above passes on the real GPU, each run through `tooling/run-record`
+- [x] Tests moved beside their module; `pnpm --filter @botzin/doc-links start check` PASS
+- [x] Moved code keeps its citations and gains `// spec:` lines; the governing spec gains its `## Covers` entry in the same commit (or `Spec-unchanged:`)
+- [x] `apps/game/e2e/allocation-sites.ts` path keys follow any move in the same commit (D4)
 
 ## Notes / evidence
 
@@ -135,3 +135,28 @@ gone (owner Q13).
   session's uncommitted work and keeps its text (two old paths there). A recheck finds no other stale form.
 - **Open item done:** `scenes/match.md` "Layout" lists every `sim/` module.
 - Checks: `cargo check -p botzin-sim -p botzin-sim-derive` clean; doc-links PASS (48 Covers); Prettier on the docs.
+
+### Validation 2 (closing): 2026-11-18, re-architect (black box): PASS
+
+- **Citations.** `pnpm --filter @botzin/doc-links start check` (main tree, read-only):
+  `PASS doc-links check: 3423 citations in 748 files, 48 Covers entries, 0 broken` (`work/t376-close/doc-links.log`).
+  `scenes/match.md` `## Covers` lists `apps/game/src/scenes/match/` (`refs …/hud-wiring.ts` resolves to it); "Layout"
+  now names every `sim/` module (Open item closed).
+- **Oracle.** Run in a clean worktree of HEAD afb148b (`git status` empty; records copied to `work/t376-close/`):
+  `t376-close-tsc` (`npx tsc --noEmit -p .`) exit 0; `t376-close-eslint` (`npx eslint .` over `apps/game`) exit 0;
+  `t376-close-tests` `166 pass`, 0 fail (165 before + the moved F2 test, as Attempt 1 recorded);
+  `t376-close-alloc` `17 pass` (key `afb148b-97ee5c7d1f2375d4`); `t376-close-dev-match` `PASS game e2e` on
+  `ADAPTER [real] … nvidia/ampere` (key `afb148b-43b4b16f1ec84533`). All valid for HEAD.
+- **FAIL 1 closed.** `moduleOf` (`e2e/allocation-profile.ts:123-143`) keys `src/scenes/<name>/…` as
+  `game/scenes/<name>`, other folders unchanged; the test pins the scene, nested `sim/`, `scenes/registry.ts` and
+  `apps/game/src/…` forms. The `game/renderer` → `game/render-kit` expectation fixes T-368's pre-existing failure; no
+  other e2e code keys on `game/match`.
+- **FAIL 2 closed.** Recheck of HEAD (`work/t376-close/stale-recheck.txt`, both `src/match/<moved>.ts` and bare
+  `match/<moved>.ts` forms, ADRs, mail, tasks, handoffs and `docs/modern-rendering/` excluded): only file-layout.md's
+  moves-table source column remains (by design). Every line of `work/t376-validate/stale-paths.txt` outside the
+  exemptions now names the new path.
+- **Frames.** None compared (dev:match is a pass/fail page check).
+- **Diff.** None against invariants. Notes, not gaps: file-layout.md's tree still says `sim/ … (today match/)`
+  (line 86), now out of date; Done-when item 3's `// spec:` lines are carried by the folder `Covers` entry, as
+  Validation 1 reasoned for a move-only diff, so the orchestrator may tick it or reword it.
+- **Verdict.** PASS.
