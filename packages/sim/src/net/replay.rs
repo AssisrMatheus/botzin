@@ -17,6 +17,7 @@
 //! ```text
 //! { format, version,
 //!   header: { build: { sim, content, terrain, shapes },
+//!             versions: { sim, client, assets },   // opaque release ids (versions.md, "Carrying the versions")
 //!             start: { setup, seed: [a, b], tickMs, clients: [id, id] },
 //!             end: { tick, reason, capped } },
 //!   signatures: nil,                    // row E (ADR 0020) fills this
@@ -36,10 +37,34 @@ use super::session::HASH_EVERY;
 
 /// The replay format name.
 pub const FORMAT: &str = "botzin-replay";
-/// The replay format version.
-pub const VERSION: u32 = 1;
+/// The replay format version. Version 2 added `header.versions`; version 1 replays are refused, never read with a
+/// default (versions.md, "Carrying the versions").
+// spec: docs/specs/release/versions.md#carrying-the-versions
+pub const VERSION: u32 = 2;
 /// Confirmed ticks per chunk (the checkpoint interval of ADR 0006).
 pub const CHUNK_TICKS: u32 = HASH_EVERY;
+
+/// The sim release, client and assets versions the match ran on (versions.md, "The three versions"). Opaque strings:
+/// they are carried and compared for equality, never parsed, so their form can change without a format change.
+// spec: docs/specs/release/versions.md#carrying-the-versions
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ReplayVersions {
+    /// The sim release id the match was played on.
+    pub sim_release: String,
+    /// The client version every peer ran.
+    pub client: String,
+    /// The assets version that client pins.
+    pub assets: String,
+}
+
+impl ReplayVersions {
+    /// Whether all three versions are named: a replay that names no sim, client or assets cannot be opened with its
+    /// own sim and client (versions.md, "Carrying the versions").
+    #[must_use]
+    pub const fn complete(&self) -> bool {
+        !self.sim_release.is_empty() && !self.client.is_empty() && !self.assets.is_empty()
+    }
+}
 
 /// The facts about the match a validator needs and the session cannot know: which build and documents played it.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -52,6 +77,8 @@ pub struct ReplayHeader {
     pub terrain_sha256: String,
     /// `SHA-256` of the shape blob.
     pub shapes_sha256: String,
+    /// The versions the match ran on.
+    pub versions: ReplayVersions,
     /// The match setup document, as the peers started it.
     pub setup: String,
     /// The match seed, which is also inside `setup`.
@@ -262,6 +289,14 @@ impl Recorder {
                     (key("content"), text(&header.content_sha256)),
                     (key("terrain"), text(&header.terrain_sha256)),
                     (key("shapes"), text(&header.shapes_sha256)),
+                ]),
+            ),
+            (
+                key("versions"),
+                Value::Object(vec![
+                    (key("sim"), text(&header.versions.sim_release)),
+                    (key("client"), text(&header.versions.client)),
+                    (key("assets"), text(&header.versions.assets)),
                 ]),
             ),
             (

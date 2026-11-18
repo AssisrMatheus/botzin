@@ -491,7 +491,8 @@ impl NetSession {
     ///
     /// # Errors
     ///
-    /// [`NetError::Setup`] when a tick is already confirmed.
+    /// [`NetError::Setup`] when a tick is already confirmed, or when the header does not name all three versions.
+    // spec: docs/specs/release/versions.md#carrying-the-versions
     pub fn start_recording(
         &mut self,
         header: ReplayHeader,
@@ -500,6 +501,11 @@ impl NetSession {
         if !self.hash_log.is_empty() {
             return Err(NetError::Setup(
                 "recording must start before a tick is confirmed",
+            ));
+        }
+        if !header.versions.complete() {
+            return Err(NetError::Setup(
+                "a replay header must name its sim, client and assets versions",
             ));
         }
         self.recorder = Some(Recorder::new(header, self.order, limits));

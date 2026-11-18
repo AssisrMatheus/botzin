@@ -16,7 +16,7 @@ use botzin_game_schema::state::TurnPhase;
 use botzin_input_codec::encode_tick_inputs;
 use botzin_sim::ffi::Session;
 use botzin_sim::net::message::decode_message;
-use botzin_sim::net::replay::{ReplayHeader, ReplayLimits, neutral};
+use botzin_sim::net::replay::{ReplayHeader, ReplayLimits, ReplayVersions, neutral};
 use botzin_sim::tick::active_client;
 use botzin_validator::docs::sha256_hex;
 
@@ -346,6 +346,18 @@ fn play<P: Peer>(peers: &mut [P; 2], ticks: u32) -> Result<Played, String> {
     })
 }
 
+/// The versions the fixture replays name: a development build uses `dev` for all three (versions.md, "When versions do
+/// not fit"), and these replays are made by the tool, not by a released client.
+// spec: docs/specs/release/versions.md#when-versions-do-not-fit
+#[must_use]
+pub fn fixture_versions() -> ReplayVersions {
+    ReplayVersions {
+        sim_release: "dev".to_owned(),
+        client: "dev".to_owned(),
+        assets: "dev".to_owned(),
+    }
+}
+
 /// The header both recorders write.
 fn header(
     originals: &Originals,
@@ -359,6 +371,7 @@ fn header(
         content_sha256: sha256_hex(&originals.content),
         terrain_sha256: sha256_hex(&originals.terrain),
         shapes_sha256: sha256_hex(&encode_blob(&originals.shapes)),
+        versions: fixture_versions(),
         setup: setup_json(map_id, seed),
         seed,
         tick_ms,

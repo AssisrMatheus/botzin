@@ -72,6 +72,41 @@ describe('relay transport', () => {
     await Promise.all([honest.close(), wrong.close()]);
   });
 
+  test('each peer reads the versions the other declared in its hello before it is announced', async () => {
+    const credentials = createRoomCredentials();
+    const first = createRelayTransport({
+      ...credentials,
+      url: relay.url,
+      versions: { assets: 'a1', client: 'c1', sim: 's1' }
+    });
+    const second = createRelayTransport({
+      ...credentials,
+      url: relay.url,
+      versions: { assets: 'a2', client: 'c2', sim: null }
+    });
+    const seen: [unknown, unknown] = [undefined, undefined];
+
+    first.onPeerJoin((peer) => {
+      seen[0] = first.peerVersions(peer);
+    });
+    second.onPeerJoin((peer) => {
+      seen[1] = second.peerVersions(peer);
+    });
+
+    const deadline = Date.now() + 10_000;
+
+    while (
+      (seen[0] === undefined || seen[1] === undefined) &&
+      Date.now() < deadline
+    ) {
+      await Bun.sleep(10);
+    }
+
+    expect(seen[0]).toEqual({ assets: 'a2', client: 'c2', sim: null });
+    expect(seen[1]).toEqual({ assets: 'a1', client: 'c1', sim: 's1' });
+    await Promise.all([first.close(), second.close()]);
+  }, 30_000);
+
   test('a third and fourth peer in the room each see the others', async () => {
     const credentials = createRoomCredentials();
     const peers = [1, 2, 3].map(() =>

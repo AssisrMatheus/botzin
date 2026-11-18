@@ -18,9 +18,9 @@ _Last updated: 2026-11-18_
 
 | State   | Count |
 | ------- | ----- |
-| Open    | 94    |
+| Open    | 93    |
 | Blocked | 2     |
-| Done    | 285   |
+| Done    | 286   |
 
 ## Queued
 
@@ -211,7 +211,7 @@ Engine refactor T-360 (2026-11-17, orchestrator loop; spec set committed `c184f2
 | T-396 | done (Validation 2 PASS, 55/55 mutants); dynamic timeouts                       | Sonnet re-analyst                    |
 | T-397 | done (Validation 2 PASS, 65/66 mutants, S08 equivalent); `tooling/mutate`       | Sonnet re-analyst                    |
 | T-370 | T-376, T-377 done (Validation 2 PASS each); T-378 running; B1 next              | main loop                            |
-| T-367 | running (attempt 1, 2026-11-18)                                                 | Sonnet re-analyst                    |
+| T-367 | done (Validation 2 PASS, 54/55 mutants, T15 equivalent); versions on the wire   | Sonnet re-analyst                    |
 | T-374 | r187 `b7eb461`, overlays `7178a46` `e0ca1e9`, uploads `385a51c`; E3, E5 left    | main loop                            |
 | T-375 | done `5d9cb67` (Validation 1 PASS)                                              | Sonnet re-analyst                    |
 

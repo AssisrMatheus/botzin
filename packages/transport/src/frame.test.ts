@@ -69,4 +69,49 @@ describe('wire framing', () => {
       encodeData('unreliable', new Uint8Array(MAX_FRAME_BYTES.unreliable - 1))
     ).toHaveProperty('ok', true);
   });
+
+  test('a hello carries the sender versions as opaque strings, and a hello without them still decodes', () => {
+    const versions = { assets: 'a-1', client: 'c-2', sim: 's-3' };
+
+    expect(decodeWire(encodeControl('hello', versions), 'reliable')).toEqual({
+      kind: 'hello',
+      ok: true,
+      versions
+    });
+    expect(
+      decodeWire(
+        encodeControl('hello', { assets: 'a', client: 'c', sim: null }),
+        'reliable'
+      )
+    ).toEqual({
+      kind: 'hello',
+      ok: true,
+      versions: { assets: 'a', client: 'c', sim: null }
+    });
+    expect(decodeWire(encodeControl('hello'), 'reliable')).toEqual({
+      kind: 'hello',
+      ok: true,
+      versions: undefined
+    });
+  });
+
+  test('a hello with malformed versions, or an ack carrying versions, is rejected', () => {
+    /** Wraps a control body in the control tag. */
+    const control = (body: unknown) => Uint8Array.of(0, ...encode(body));
+
+    for (const bad of [
+      [0, ['a', 'c']],
+      [0, ['a', 'c', 's', 'x']],
+      [0, ['a', 1, 's']],
+      [0, [1, 'c', 's']],
+      [0, ['a', 'c', 7]],
+      [0, 'a,c,s'],
+      [0, ['a', 'c', 's'], 'extra'],
+      [1, ['a', 'c', 's']]
+    ]) {
+      expect(decodeWire(control(bad), 'reliable')).toBeInstanceOf(
+        InvalidFrameError
+      );
+    }
+  });
 });

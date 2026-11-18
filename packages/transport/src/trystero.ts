@@ -9,6 +9,7 @@ import {
   BackpressureError,
   type Channel,
   ChannelNotOpenError,
+  type PeerVersions,
   type Transport
 } from './transport.ts';
 
@@ -36,6 +37,8 @@ export type TrysteroTransportOptions = {
   readonly appId?: string;
   /** `relay-only` hides IPs behind TURN. Defaults to `relay-only` when `turnServers` is set, else `direct` (INV-NET-003). */
   readonly iceMode?: 'direct' | 'relay-only';
+  /** Joins the Trystero room (a test seam: a test passes a fake room; defaults to Trystero's `joinRoom`). */
+  readonly joinRoom?: typeof joinRoom;
   /** Nostr relay URLs. */
   readonly relayUrls?: readonly string[];
   readonly roomId: string;
@@ -48,6 +51,8 @@ export type TrysteroTransportOptions = {
     readonly urls: string | string[];
     readonly username?: string;
   }[];
+  /** The versions this peer declares in its `hello` (opaque strings; versions.md, "Carrying the versions"). */
+  readonly versions?: PeerVersions;
 };
 
 /**
@@ -68,7 +73,7 @@ export const createTrysteroTransport = (options: TrysteroTransportOptions) => {
   const links = new Map<string, ReturnType<typeof createLink>>();
   let closed = false;
 
-  const room = joinRoom(
+  const room = (options.joinRoom ?? joinRoom)(
     {
       appId,
       password: secret,
@@ -113,6 +118,11 @@ export const createTrysteroTransport = (options: TrysteroTransportOptions) => {
     } satisfies Record<Channel, RTCDataChannel>;
     const pending: [Channel, Uint8Array][] = [];
     let ready = false;
+    // A peer is announced once it has acknowledged our hello and its own hello has arrived, so its versions are known
+    // when `onPeerJoin` fires (versions.md, "When versions do not fit").
+    let acked = false;
+    let helloSeen = false;
+    let peerVersions: PeerVersions | undefined;
     let helloTimer: ReturnType<typeof setInterval> | undefined;
     let attempts = 0;
 
@@ -122,7 +132,7 @@ export const createTrysteroTransport = (options: TrysteroTransportOptions) => {
     /** Writes a control frame on the reliable channel if it is open. */
     const writeControl = (kind: 'ack' | 'hello') => {
       if (channels.reliable.readyState === 'open') {
-        channels.reliable.send(encodeControl(kind));
+        channels.reliable.send(encodeControl(kind, options.versions));
       }
     };
 
@@ -134,7 +144,7 @@ export const createTrysteroTransport = (options: TrysteroTransportOptions) => {
 
     /** Announces the peer and flushes frames that arrived early. */
     const markReady = () => {
-      if (ready) {
+      if (ready || !acked || !helloSeen) {
         return;
       }
 
@@ -175,8 +185,12 @@ export const createTrysteroTransport = (options: TrysteroTransportOptions) => {
           pending.push([channel, frame.frame]);
         }
       } else if (frame.kind === 'hello') {
+        helloSeen = true;
+        peerVersions = frame.versions;
         writeControl('ack');
+        markReady();
       } else {
+        acked = true;
         markReady();
       }
     };
@@ -245,7 +259,13 @@ export const createTrysteroTransport = (options: TrysteroTransportOptions) => {
     /** Reports whether the peer has been announced. */
     const isReady = () => ready;
 
-    return { dispose, isReady, write };
+    return {
+      dispose,
+      isReady,
+      /** The versions the peer declared in its hello. */
+      versions: () => peerVersions,
+      write
+    };
   };
 
   /** Starts a link, with its channels and readiness exchange, when Trystero admits a peer. */
@@ -311,6 +331,11 @@ export const createTrysteroTransport = (options: TrysteroTransportOptions) => {
     /** Lists the peers whose channels are ready. */
     peers: () =>
       [...links].filter(([, link]) => link.isReady()).map(([peer]) => peer),
+    /** The versions a joined peer declared in its `hello`. */
+    peerVersions: (peer: string) =>
+      links.get(peer)?.isReady() === true
+        ? links.get(peer)?.versions()
+        : undefined,
     send: senders.send,
     /** Reports the frame counters. */
     stats: () => ({ ...counters })

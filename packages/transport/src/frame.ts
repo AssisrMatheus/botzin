@@ -3,7 +3,8 @@ import { decode, encode } from '@botzin/codec/msgpack';
 import {
   type Channel,
   FrameTooLargeError,
-  MAX_FRAME_BYTES
+  MAX_FRAME_BYTES,
+  type PeerVersions
 } from './transport.ts';
 
 /** First byte of every wire frame: what follows is a codec-encoded control message, or opaque game bytes. */
@@ -26,9 +27,20 @@ export class InvalidFrameError extends Error {
   }
 }
 
-/** Encodes a transport control message (the readiness handshake) with the shared codec. */
-export const encodeControl = (kind: keyof typeof CONTROL_CODES) => {
-  const body = encode([CONTROL_CODES[kind]]);
+/**
+ * Encodes a transport control message (the readiness handshake) with the shared codec. A `hello` may carry the
+ * sender's three versions as a second element `[assets, client, sim | null]`.
+ */
+// spec: docs/specs/release/versions.md#carrying-the-versions
+export const encodeControl = (
+  kind: keyof typeof CONTROL_CODES,
+  versions?: PeerVersions
+) => {
+  const body = encode(
+    kind === 'hello' && versions !== undefined
+      ? [CONTROL_CODES[kind], [versions.assets, versions.client, versions.sim]]
+      : [CONTROL_CODES[kind]]
+  );
   const wire = new Uint8Array(1 + body.byteLength);
 
   wire[0] = TAG.control;
@@ -52,6 +64,28 @@ export const encodeData = (channel: Channel, frame: Uint8Array) => {
   wire.set(frame, 1);
 
   return { ok: true as const, wire };
+};
+
+/** A decoded control message; `versions` is set only on a `hello` that carried them. */
+type ControlFrame = {
+  readonly kind: (typeof CONTROL_BY_CODE)[number];
+  readonly ok: true;
+  readonly versions?: PeerVersions;
+};
+
+/** Validates the `[assets, client, sim | null]` triple of a `hello`; any other shape is undefined. */
+const readVersions = (value: unknown): PeerVersions | undefined => {
+  if (!Array.isArray(value) || value.length !== 3) {
+    return undefined;
+  }
+
+  const [assets, client, sim] = value as unknown[];
+
+  return typeof assets === 'string' &&
+    typeof client === 'string' &&
+    (typeof sim === 'string' || sim === null)
+    ? { assets, client, sim }
+    : undefined;
 };
 
 /**
@@ -86,12 +120,33 @@ export const decodeWire = (input: unknown, channel: Channel) => {
     return new InvalidFrameError('codec rejected the control message', decoded);
   }
 
-  const message = decoded.value;
-  const code: unknown =
-    Array.isArray(message) && message.length === 1 ? message[0] : undefined;
+  const message: unknown = decoded.value;
+
+  if (!Array.isArray(message) || message.length < 1 || message.length > 2) {
+    return new InvalidFrameError('unknown control message');
+  }
+
+  const code: unknown = message[0];
   const kind = typeof code === 'number' ? CONTROL_BY_CODE[code] : undefined;
 
-  return kind === undefined
-    ? new InvalidFrameError('unknown control message')
-    : { kind, ok: true as const };
+  if (kind === undefined) {
+    return new InvalidFrameError('unknown control message');
+  }
+
+  if (message.length === 1) {
+    const control: ControlFrame = { kind, ok: true };
+
+    return control;
+  }
+
+  // Only a `hello` carries a payload, and it is hostile input until it is exactly three strings (the last may be null).
+  const versions = kind === 'hello' ? readVersions(message[1]) : undefined;
+
+  if (versions === undefined) {
+    return new InvalidFrameError('malformed versions in a control message');
+  }
+
+  const control: ControlFrame = { kind, ok: true, versions };
+
+  return control;
 };

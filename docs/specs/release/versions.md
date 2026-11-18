@@ -229,7 +229,7 @@ null]` as opaque strings the transport never parses; a malformed triple drops th
     is ok, so the simulation never starts for a peer that differs (before tick 0). A joiner reloads through
     `decideBoot` (the published list, the URL with its query and `#` fragment); a peer that still differs after the
     reload, a host facing another client, an unpublished or unlistable match client and a `hello` with no versions are
-    each refused, reported through `onConnectionFailed` and logged at error level with both sides' versions.
+    each refused, reported through `onConnectionFailed` and logged at error level with both sides' versions. The reload is logged with the URL up to its fragment, never the room secret (INV-NET-003).
   - **Replay header:** `header.versions: { sim, client, assets }`, opaque strings written by the recorder
     (`packages/sim/src/net/replay.rs`, `ReplayVersions`). Replay format version 2 added them; the recorder refuses a
     header with a blank version when recording starts, and the validator (`packages/validator/src/replay.rs`) refuses
@@ -294,13 +294,18 @@ released room, and a released page never loads a `dev` sim.
 - `apps/game/src/pages/client.json.ts` the build's `client.json`
 - `apps/game/astro.config.mjs` the build's base and variables, reading `--mode <m>` and `--mode=<m>`
 - `apps/game/e2e/versions.ts` the reload into a match's client against a served local CDN
-- `packages/transport/src/frame.ts`, `packages/transport/src/transport.ts` (`PeerVersions`),
-  `packages/transport/src/trystero.ts` and `packages/relay-transport/src/relay.ts` the versions in `hello`
-- `apps/game/src/scenes/match/net/match-versions.ts`, `version-gate.ts` and `select-transport.ts` the peer judgement, the
-  gate before tick 0 and the versions the page declares
-- `packages/sim/src/net/replay.rs` and `session.rs` (`ReplayVersions`, the format version, the blank-version refusal),
-  `packages/validator/src/replay.rs` (decoding them) and `tooling/sim-derive/src/{record,tamper}.rs` (the fixtures and
-  their tamper cases) the replay header's versions
+- `packages/transport/src/frame.ts` the `hello` that carries the three versions and refuses a malformed one
+- `packages/transport/src/transport.ts` `PeerVersions` and `Transport.peerVersions`
+- `packages/transport/src/trystero.ts` the versions on the peer-to-peer transport: announced after the peer's `hello`
+- `packages/relay-transport/src/relay.ts` the versions on the relay transport
+- `apps/game/src/scenes/match/net/match-versions.ts` the peer judgement, by equality only
+- `apps/game/src/scenes/match/net/version-gate.ts` the gate that holds a peer back before tick 0, or reloads the joiner
+- `apps/game/src/scenes/match/net/select-transport.ts` the versions the page declares and the gate around its transport
+- `packages/sim/src/net/replay.rs` `ReplayVersions` and the replay format version
+- `packages/sim/src/net/session.rs` the blank-version refusal when recording starts
+- `packages/validator/src/replay.rs` decoding the replay header's versions, refusing the old format
+- `tooling/sim-derive/src/record.rs` the fixture replays' versions
+- `tooling/sim-derive/src/tamper.rs` the tamper cases for the replay header's versions
 - `apps/game/e2e/net-versions.ts` two peers on a real relay with a test double on one peer's client version
 - `tooling/release/src/` — local release publication, validation and serving.
 - `tooling/asset-pack/src/bundles.rs` — the dated version form (`version_fields`), the assets publisher's stamp and ordering.

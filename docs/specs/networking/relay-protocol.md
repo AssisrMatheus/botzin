@@ -49,6 +49,9 @@ reliable stream or holds unbounded memory. `--origin` (repeatable) pins the brow
 - Admission: on `welcome` and `peer-join` each side sends a sealed `hello` control frame to the peer. A peer is
   reported joined (`onPeerJoin`, `peers()`) only after its `hello` opens under the secret. A frame from a peer that is
   not yet announced is rejected.
+- The `hello` carries the sender's sim, client and assets versions as opaque strings, sealed like every frame
+  (`peerVersions(peer)` returns them once the peer has joined). What a match does with a peer whose versions differ is
+  [versions.md](../release/versions.md#when-versions-do-not-fit), not this protocol's.
 - The secret is never sent. The relay sees: a hash of the room id, the auth token, peer ids, sizes and timing.
 
 ## Operation

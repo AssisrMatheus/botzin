@@ -2,6 +2,18 @@
 export type Channel = 'reliable' | 'unreliable';
 
 /**
+ * The three versions a peer declares in its `hello` (versions.md, "Carrying the versions"): the assets and client of
+ * its build and the sim release it runs, or null for a scene with no sim. Opaque strings: the transport carries them
+ * and never parses or compares them. Structurally the game's `Versions`, so the app passes its own value.
+ */
+// spec: docs/specs/release/versions.md#carrying-the-versions
+export type PeerVersions = {
+  readonly assets: string;
+  readonly client: string;
+  readonly sim: null | string;
+};
+
+/**
  * Largest codec-encoded frame each channel carries. The unreliable cap keeps a frame inside a few SCTP fragments,
  * because losing one fragment loses the whole frame. The reliable cap is under every browser's
  * `RTCSctpTransport.maxMessageSize` (256 KiB is the smallest, Chromium).
@@ -58,6 +70,11 @@ export type Transport = {
   readonly onPeerJoin: (handler: (peer: string) => void) => Unsubscribe;
   readonly onPeerLeave: (handler: (peer: string) => void) => Unsubscribe;
   readonly peers: () => readonly string[];
+  /**
+   * The versions a joined peer declared in its `hello`, or undefined when it declared none (or is not joined). Set
+   * before the peer is announced, so an `onPeerJoin` handler can read it.
+   */
+  readonly peerVersions?: (peer: string) => PeerVersions | undefined;
   readonly send: (
     peer: string,
     channel: Channel,

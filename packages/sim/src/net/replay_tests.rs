@@ -8,7 +8,7 @@ use botzin_game_schema::state::{MatchState, TurnPhase};
 use rmpv::Value as Wire;
 use sha2::{Digest, Sha256};
 
-use super::replay::{CHUNK_TICKS, ReplayHeader, digest_input, neutral};
+use super::replay::{CHUNK_TICKS, ReplayHeader, ReplayVersions, digest_input, neutral};
 use super::tests::{FLIGHT, Fixture, TICK_MS, Wire as Link, fixture, run_with};
 use crate::hash::state_hash;
 use crate::tests::tick_with_compat as tick_with;
@@ -21,6 +21,11 @@ pub(super) fn header() -> ReplayHeader {
         content_sha256: "c".repeat(64),
         terrain_sha256: "t".repeat(64),
         shapes_sha256: "s".repeat(64),
+        versions: ReplayVersions {
+            sim_release: "sim-rel".to_owned(),
+            client: "client-1".to_owned(),
+            assets: "assets-1".to_owned(),
+        },
         setup: "{}".to_owned(),
         seed: [2, 3],
         tick_ms: TICK_MS,
@@ -375,4 +380,50 @@ fn recording_a_tick_allocates_nothing() {
         *field(field(field(&root, "header"), "end"), "capped"),
         Value::Plain(Wire::Boolean(true))
     );
+}
+
+/// The versions in the export header, and the format version that introduced them.
+// spec: docs/specs/release/versions.md#carrying-the-versions
+#[test]
+fn the_header_carries_the_three_versions_as_the_caller_named_them() {
+    let fixture = fixture();
+    let mut link = Link::new(0, 0, 0);
+    let run = run_with(&fixture, &mut link, 60, [0, 1], &mut |_, client, _| {
+        neutral(client)
+    });
+    let root = decode(&run.peers[0].export_replay(60, "limit").unwrap()).unwrap();
+    let versions = field(field(&root, "header"), "versions");
+    let text = |name: &str| field(versions, name).clone();
+
+    assert_eq!(text("sim"), Value::Plain(Wire::from("sim-rel")));
+    assert_eq!(text("client"), Value::Plain(Wire::from("client-1")));
+    assert_eq!(text("assets"), Value::Plain(Wire::from("assets-1")));
+    assert_eq!(*field(&root, "version"), Value::Plain(Wire::from(2_u64)));
+    assert_eq!(super::replay::VERSION, 2);
+}
+
+/// A header that leaves any of the three versions empty is refused when recording starts.
+// spec: docs/specs/release/versions.md#carrying-the-versions
+#[test]
+fn recording_refuses_a_header_that_names_no_version() {
+    let fixture = fixture();
+    let limits = super::replay::ReplayLimits {
+        max_ticks: 10,
+        max_runs: 10,
+    };
+
+    for blank in 0..3 {
+        let mut header = header();
+        let field = match blank {
+            0 => &mut header.versions.sim_release,
+            1 => &mut header.versions.client,
+            _ => &mut header.versions.assets,
+        };
+
+        field.clear();
+        let mut peer = super::session::NetSession::new(&fixture.initial, 0, TICK_MS).unwrap();
+
+        assert!(peer.start_recording(header, limits).is_err(), "{blank}");
+        assert!(peer.recorder().is_none());
+    }
 }

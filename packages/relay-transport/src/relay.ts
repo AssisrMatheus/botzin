@@ -6,6 +6,7 @@ import {
   BackpressureError,
   type Channel,
   ChannelNotOpenError,
+  type PeerVersions,
   type Transport
 } from '@botzin/transport/transport';
 
@@ -35,6 +36,8 @@ export type RelayTransportOptions = {
   readonly secret: string;
   /** The relay, `wss://` (or `ws://` to a loopback host, for development). */
   readonly url: string;
+  /** The versions this peer declares in its `hello` (opaque strings; versions.md, "Carrying the versions"). */
+  readonly versions?: PeerVersions;
 };
 
 /** Reports a relay URL that would send traffic unencrypted over a network (INV-NET-003) or is not a URL. */
@@ -101,6 +104,8 @@ export const createRelayTransport = (options: RelayTransportOptions) => {
       readonly key: Promise<CryptoKey>;
       readonly last: Record<Channel, number>;
       ready: boolean;
+      /** What the peer declared in its `hello`. */
+      versions?: PeerVersions;
     }
   >();
   const nextCounter: Record<Channel, number> = { reliable: 0, unreliable: 0 };
@@ -150,7 +155,7 @@ export const createRelayTransport = (options: RelayTransportOptions) => {
 
   /** Introduces ourselves to a peer; it announces us once this opens under the secret. */
   const sayHello = (peer: string) => {
-    transmit(peer, 'reliable', encodeControl('hello'));
+    transmit(peer, 'reliable', encodeControl('hello', options.versions));
   };
 
   /** Starts tracking a peer the relay announced. */
@@ -214,6 +219,7 @@ export const createRelayTransport = (options: RelayTransportOptions) => {
 
     if (frame.kind === 'hello' && !link.ready && !closing) {
       link.ready = true;
+      link.versions = frame.versions;
       log.info('peer ready', { peer: message.from });
       joinEmitter.emit(message.from);
     } else if (frame.kind === 'data' && link.ready && !closing) {
@@ -358,6 +364,9 @@ export const createRelayTransport = (options: RelayTransportOptions) => {
     onPeerLeave: leaveEmitter.subscribe,
     /** Lists the peers whose `hello` has opened. */
     peers: readyPeers,
+    /** The versions a joined peer declared in its `hello`. */
+    peerVersions: (peer: string) =>
+      links.get(peer)?.ready === true ? links.get(peer)?.versions : undefined,
     send: senders.send,
     /** Reports the frame counters. */
     stats: () => ({ ...counters })
