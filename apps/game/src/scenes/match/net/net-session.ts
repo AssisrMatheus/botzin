@@ -92,7 +92,13 @@ export type NetLinkHandlers = {
 /** The sim loop's part the session uses. */
 export type NetLoop = Pick<
   ReturnType<typeof createSimLoop>,
-  'advance' | 'failure' | 'setLatest' | 'time' | 'useDriver' | 'useNet'
+  | 'advance'
+  | 'failure'
+  | 'latest'
+  | 'setLatest'
+  | 'time'
+  | 'useDriver'
+  | 'useNet'
 >;
 
 /** What the panel is told: the same record as the bus's `net/update`. */
@@ -404,6 +410,13 @@ export const createMatchNet = ({
     store.dispose();
   };
 
+  /** The match is over: the device has no active match to reopen. */
+  const over = () => {
+    if (selectHoldsRecord(store.getState())) {
+      dispatch(OVER);
+    }
+  };
+
   return {
     connect,
     dispatch,
@@ -414,10 +427,22 @@ export const createMatchNet = ({
     link: () => link,
     /** The client this device plays in the rollback match, or null before the opponent joined. */
     localClient: () => client,
-    /** The match is over: the device has no active match to reopen. */
-    over: () => {
-      if (selectHoldsRecord(store.getState())) {
-        dispatch(OVER);
+    /**
+     * Reports what the sim loop shows to the state: the failure that stopped the match (a desync, a sim error) and
+     * the drawn snapshot's phase when the match is over. The reducer clears the device's active-match record (the
+     * effect) when either ends a match it held. The body calls it where the loop reports a failure and where it
+     * draws a frame.
+     */
+    // spec: docs/specs/release/versions.md#carrying-the-versions
+    observe: () => {
+      const failed = loop.failure();
+
+      if (failed !== undefined) {
+        dispatch({ message: failed.message, type: 'match/stopped' });
+      }
+
+      if (loop.latest()?.hud.phase === 'over') {
+        over();
       }
     },
     /** The rollback session, once the opponent has joined. */

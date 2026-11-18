@@ -50,3 +50,32 @@ gone (owner Q13).
 - Hand mutants (39, each applied alone to `net-session.ts` or `state.ts`, both test files run, then reverted; sources diffed identical after): KILLED 36. Killed include: the three record clears (reducer clear removed, stop without clear, over without clear), local guard in `connect`, single start, dispose clears pump / closes link / frees session, second dispose, message dropped after a stop, effect queue not cleared, effects reversed, write and clear effects removed, join/useNet/useDriver/setLatest removed, pump halted, interval, delta clamp, first delta zero, restart at join, publish fields. Survivors first run: "over only when holding", "left needs playing", pump period 8 -> 9; each got a test (local/waiting over keeps phase playing; second leave tells the session once; PUMP_MS pinned to 8) and now dies.
 - Three survivors left, all equivalent: `publishStats` local guard (no path reaches it with `local`: a local match never connects and the reducer emits no publish), the reducer's `roomId === null` join guard (a local match is `net: 'local'`, so the next check already returns), and a no-op replacement of mine in `stopped`.
 - **Rule 8 (orchestrator):** the rule list first asked a failed link to close the link and stop the pump; the body keeps both running and a later join still starts the match, so the rule was reworded to that behaviour before validation (`work/t381/oracle/rules.md`).
+
+### Validation 1: 2026-11-18, re-architect (batch validator, wave 2)
+
+- **Verdict:** FAIL, mutants 50/53 (equivalent N18; survivors N13, N14: the body's two reports of a stop and of the match being over to the net session were reached by no test, T-366 #185 and #187). The order of effects matches the body at `0475bda`. Findings: `work/par/val-w2/findings.md`; fixed oracle: `work/t381/oracle/`.
+
+### Attempt 1, fixes after Validation 1: 2026-11-18, re-analyst
+
+- Finding 1 (N13, N14). The two reports moved from the body into the session: `net-session.ts` gains `observe()`, which
+  reads the loop it holds (`NetLoop` now also picks `latest`): a loop failure dispatches `match/stopped` with its message
+  (old `renderer/match-engine.ts` `showFailure`, `matchNet.dispatch({ message: error.message, type: 'match/stopped' })`),
+  and a latest snapshot whose `hud.phase` is `over` runs the old `over()` (now a private function; the public `over` is
+  gone). The body keeps two call sites: `showFailure` calls `matchNet.observe()` (was the `match/stopped` dispatch, same
+  moment: `loop.fail` sets the failure before it calls `onFail`) and the frame calls `matchNet.observe()` where it had
+  `if (drawn.hud.phase === 'over') { matchNet.over(); }`. The reducer already ignores a repeated stop of the same message
+  and a second over, so each clear stays once. One difference: `observe` also dispatches `stopped` at the frame site
+  when the loop has failed, and the `over` check now also runs in `showFailure`; both are no-ops in the reducer (the phase
+  is already `stopped`, or `over` needs a held record and a `playing` phase).
+- Tests (`net-session.test.ts`): the fixture's `fail` no longer dispatches; it only sets the loop's failure and calls
+  `net.observe()` as the body's `onFail` does. New fixture handles `failLoop`, `showPhase`. "a stop by a sim error clears
+  the record" (fake loop failure, observe twice: one clear, phase `stopped`, message kept), "the match being over clears
+  the record once" (fake snapshot phase `over`), "a loop that is still running reports no stop and no end", the local
+  and waiting cases now through `observe`.
+- Kill evidence: deleting the `stopped` dispatch in `observe` (N13) fails 3 tests; deleting `over()` in `observe` (N14)
+  fails "the match being over clears the record once..." (by hand, `work/par/w2fix/kill2.py`).
+- Records: `work/par/w2fix/runs/` (relay, dev:match, restart; see the report).
+- Spec (`docs/specs/game/scenes/match.md`, "The net session" > "Stops") replacement:
+  "- **Stops.** The session reads the loop it holds (`observe`, called where the loop reports a failure and where a frame
+  is drawn): a loop failure (a desync, a sim error) is dispatched as `match/stopped`, and a latest snapshot whose HUD phase
+  is `over` as `match/over`; each clears the record the join wrote, once (T-366 mutants #184, #185, #187; N13, N14)."

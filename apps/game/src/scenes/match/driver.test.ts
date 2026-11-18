@@ -81,6 +81,7 @@ const setup = (
     debugLabels?: boolean;
     dev?: boolean;
     effects?: boolean;
+    shadowBounds?: boolean;
     shadows?: boolean;
     weaponsAvailable?: boolean;
   } = {}
@@ -93,6 +94,11 @@ const setup = (
   const plateSets: { id: string; input: { text: string } }[] = [];
   const balls: Mesh[] = [];
   const holders: Group[] = [];
+  const registrations: { cast: boolean; receive: boolean }[] = [];
+  const shadowAcquires: Group[] = [];
+  const flights: number[][] = [];
+  const pins: Record<string, unknown>[] = [];
+  let itemLoads = 0;
 
   const driver = createMatchDriver({
     /** Fake. */
@@ -115,6 +121,10 @@ const setup = (
           animatorCalls.push(
             `pin:${threads === undefined ? 'none' : threads.rootSequence}`
           );
+
+          if (threads !== undefined) {
+            pins.push({ ...threads });
+          }
         },
         /** Fake. */
         syncFromCells: (_entity, inputs, model) => {
@@ -152,8 +162,9 @@ const setup = (
             /** Fake. */
             acquireProjectile: () => ({
               /** Fake. */
-              place: (position) => {
+              place: (position, flight) => {
                 events.push(`shape.place:${position.join(',')}`);
+                flights.push([...flight]);
               },
               /** Fake. */
               release: () => {
@@ -175,7 +186,11 @@ const setup = (
     },
     lighting: {
       /** Fake. */
-      register: () => {
+      register: (_holder, registered) => {
+        registrations.push({
+          cast: registered.cast,
+          receive: registered.receive
+        });
         events.push('lighting.register');
       },
       /** Fake. */
@@ -185,7 +200,11 @@ const setup = (
     },
     loaders: {
       /** Fake. */
-      item: () => itemLoad.promise,
+      item: () => {
+        itemLoads += 1;
+
+        return itemLoad.promise;
+      },
       /** Fake. */
       weapon: (url) => {
         const load = deferred<WeaponModel>();
@@ -209,7 +228,7 @@ const setup = (
     },
     scene,
     shadowBounds:
-      options.shadows === false
+      options.shadows === false || options.shadowBounds === false
         ? undefined
         : { center: [0, 0, 1], max: [1, 1, 2], min: [-1, -1, 0] },
     shadows:
@@ -217,12 +236,16 @@ const setup = (
         ? undefined
         : {
             /** Fake. */
-            acquire: () => ({
-              /** Fake. */
-              release: () => {
-                events.push('shadow.release');
-              }
-            })
+            acquire: (holder) => {
+              shadowAcquires.push(holder);
+
+              return {
+                /** Fake. */
+                release: () => {
+                  events.push('shadow.release');
+                }
+              };
+            }
           },
     weaponsAvailable: options.weaponsAvailable ?? true
   });
@@ -232,10 +255,16 @@ const setup = (
     balls,
     driver,
     events,
+    flights,
     holders,
     itemLoad,
+    /** How many item loads were started. */
+    itemLoads: () => itemLoads,
+    pins,
     plateSets,
+    registrations,
     scene,
+    shadowAcquires,
     weaponLoads
   };
 };
@@ -288,10 +317,14 @@ describe('appeared and disappeared lists', () => {
 
     driver.place(snapshotOf(1, many));
     expect(lists.appearedCount).toBe(200);
-    expect(lists.appeared[199]).toBe(200);
+    expect(idsOf(lists.appeared, 200)).toEqual(
+      Array.from({ length: 200 }, (_, index) => index + 1)
+    );
     driver.place(snapshotOf(2, []));
     expect(lists.disappearedCount).toBe(200);
-    expect(lists.disappeared[199]).toBe(200);
+    expect(idsOf(lists.disappeared, 200)).toEqual(
+      Array.from({ length: 200 }, (_, index) => index + 1)
+    );
   });
 
   test('clear empties the lists', () => {
@@ -331,6 +364,36 @@ describe('views are built on first sight', () => {
     driver.place(snapshotOf(1, [entityOf(7, 'bot')]));
     expect(events.some((name) => name.startsWith('label.add'))).toBe(false);
     expect(driver.entities.get(7)?.shadow).toBeUndefined();
+  });
+
+  test('a bot with shadows present but no bounds gets no shadow', () => {
+    const { driver, shadowAcquires } = setup({ shadowBounds: false });
+
+    driver.place(snapshotOf(1, [entityOf(7, 'bot')]));
+    expect(shadowAcquires).toHaveLength(0);
+    expect(driver.entities.get(7)?.shadow).toBeUndefined();
+
+    const bounded = setup();
+
+    bounded.driver.place(snapshotOf(1, [entityOf(7, 'bot')]));
+    expect(bounded.shadowAcquires).toHaveLength(1);
+  });
+
+  test('an item is registered with the lighting casting and receiving, a projectile casting only, each once', () => {
+    const { driver, registrations } = setup();
+
+    driver.place(snapshotOf(1, [entityOf(1, 'item')]));
+    expect(registrations).toEqual([{ cast: true, receive: true }]);
+    driver.place(
+      snapshotOf(2, [entityOf(1, 'item'), entityOf(2, 'projectile')])
+    );
+    driver.place(
+      snapshotOf(3, [entityOf(1, 'item'), entityOf(2, 'projectile')])
+    );
+    expect(registrations).toEqual([
+      { cast: true, receive: true },
+      { cast: true, receive: false }
+    ]);
   });
 
   test('a projectile of the effects weapon takes the effects shape, another weapon the ball', () => {
@@ -451,9 +514,9 @@ describe('weaponModelFor', () => {
     expect(driver.weaponModelFor(KEY)).toBe(model);
     expect(requested(events)).toHaveLength(1);
     expect(requested(events)[0]).toBe(`load:${url ?? ''}`);
-    expect(url?.startsWith('/__dev/')).toBe(true);
-    expect(url?.endsWith('/weapon.ktx2.glb')).toBe(true);
-    expect(URL.endsWith('/weapon.ktx2.glb')).toBe(true);
+    // The url is built from the image's shape, not from the mounted-weapon key.
+    expect(url).toBe(URL);
+    expect(url).not.toContain(KEY);
   });
 
   test('a failed load answers nothing and is not tried again', async () => {
@@ -554,12 +617,20 @@ describe('place', () => {
   });
 
   test('a projectile shape is placed at the blended position, flying nose first', () => {
-    const { driver, events } = setup({ effects: true });
+    const { driver, events, flights } = setup({ effects: true });
 
     driver.place(snapshotOf(1, [entityOf(1, 'projectile')], 0.5));
     expect(events.filter((name) => name.startsWith('shape.place'))).toEqual([
       'shape.place:3,6,8'
     ]);
+    // The yaw is half way from 0 to 1 and the pitch half way from 0 to 0.5.
+    const yaw = 0.5;
+    const pitch = 0.25;
+
+    expect(flights).toHaveLength(1);
+    expect(flights[0]?.[0]).toBeCloseTo(-Math.sin(yaw) * Math.cos(pitch));
+    expect(flights[0]?.[1]).toBeCloseTo(Math.cos(yaw) * Math.cos(pitch));
+    expect(flights[0]?.[2]).toBeCloseTo(Math.sin(pitch));
   });
 
   test('a bot is drawn alive or dead, an item once its fade has begun, a projectile whenever alive', () => {
@@ -706,7 +777,7 @@ describe('dressItem and holderOf', () => {
   });
 
   test('a failed item load leaves the holder empty and is not tried again', async () => {
-    const { driver, itemLoad } = setup();
+    const { driver, itemLoad, itemLoads } = setup();
 
     driver.place(snapshotOf(1, [entityOf(1, 'item')]));
     itemLoad.reject();
@@ -715,6 +786,15 @@ describe('dressItem and holderOf', () => {
     driver.place(snapshotOf(2, [entityOf(1, 'item'), entityOf(2, 'item')]));
     expect(driver.holderOf(1)?.children).toHaveLength(0);
     expect(driver.holderOf(2)?.children).toHaveLength(0);
+    driver.place(
+      snapshotOf(3, [
+        entityOf(1, 'item'),
+        entityOf(2, 'item'),
+        entityOf(3, 'item')
+      ])
+    );
+    expect(driver.holderOf(3)?.children).toHaveLength(0);
+    expect(itemLoads()).toBe(1);
   });
 
   test('the holder is the entity of the id: a held bot, a dropped item, and nothing for an id that left', () => {
@@ -746,7 +826,7 @@ describe('the dev pose', () => {
   });
 
   test('a pose holds its bot at the param place and heading, and no other bot', () => {
-    const { animatorCalls, driver, holders } = setup();
+    const { animatorCalls, driver, holders, pins } = setup();
 
     expect(driver.setDevPose(POSE)).toBeNull();
     expect(driver.devPose()?.bot).toBe(1);
@@ -756,6 +836,9 @@ describe('the dev pose', () => {
     expect(holders[0]?.rotation.y).toBe(0.75);
     expect(holders[1]?.position.x).toBeCloseTo(3);
     expect(animatorCalls.filter((call) => call === 'pin:root')).toHaveLength(1);
+    expect(pins).toHaveLength(1);
+    expect(pins[0]?.rootPosition).toBeCloseTo(0.2);
+    expect(pins[0]?.imagePosition).toBeCloseTo(0.3);
     expect(animatorCalls.filter((call) => call === 'pin:none')).toHaveLength(1);
   });
 

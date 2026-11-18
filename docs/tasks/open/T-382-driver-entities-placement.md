@@ -64,3 +64,21 @@ gone (owner Q13).
 - Checks: tsc, eslint (touched files + sim/), `bun test src/scenes/match` PASS; real GPU (nvidia/ampere) run records in work/t382/runs/.
 - Docs patches: work/t382/docs/ (match.md "The driver" section + Covers, glossary, render-kit.md).
 - **Merged (orchestrator):** over T-381 (`a6b3fcb`): one overlap in `match-engine.ts`, where `releaseHolder` (now the driver's) and `publishNet` (now the net session's) had both left the body.
+
+### Validation 1: 2026-11-18, re-architect (batch validator, wave 2)
+
+- **Verdict:** FAIL on test strength, mutants 71/83 (equivalent D47, D54; survivors D05, D06, D08, D16, D17, D18, D34, D42, D58, D64). The cut matches the body line by line; the rename changed only names; `place` and `weaponModelFor` (P1) are gone from the allocation record. Findings: `work/par/val-w2/findings.md`; fixed oracle: `work/t382/oracle/`.
+
+### Attempt 1, fixes after Validation 1: 2026-11-18, re-analyst
+
+- Tests only (`driver.test.ts`); `driver.ts` unchanged. The fakes now record: lighting `register` options, shadow
+  `acquire` calls, the projectile shape's `flight` argument, the animator's pin threads, item loads started.
+- Pins by finding: 2 (D05, D06, D08) all 200 ids of both lists compared against 1..200; 3 (D16, D17) an item is
+  registered `{cast, receive}` = `{true, true}`, a projectile `{true, false}`, each once over three places; 4 (D18) new
+  case `shadowBounds` undefined with `shadows` present: no acquire (and one acquire with bounds); 5 (D34) `url` equals
+  the full expected url and does not contain the key; 6 (D42) `flight` = `[-sin(yaw)cos(pitch), cos(yaw)cos(pitch),
+sin(pitch)]` at yaw 0.5, pitch 0.25; 7 (D58) a failed item load, three places with new items, one load started (the
+  body before the cut, `0475bda` match-engine.ts:1188-1191, left `itemShape = null` and never retried: `driver.ts` does
+  the same); 8 (D64) pin carries `rootPosition` 0.2 and `imagePosition` 0.3.
+- Kill evidence: each of D05 D06 D08 D16 D17 D18 D34 D42 D58 D64 applied by hand to `driver.ts` fails a test
+  (`work/par/w2fix/kill.py`); all 10 killed, none claimed equivalent.

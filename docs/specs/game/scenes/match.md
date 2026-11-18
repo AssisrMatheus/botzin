@@ -215,8 +215,9 @@ active-match record, the room id (null for a local match) and the versions the r
   message before the join or after the loop stopped is dropped.
 - **Leave.** While `playing`, the session is told the peer left; a failure stops the match, else `match/opponentLeft`
   (the status `left`, then the record cleared).
-- **Stops.** A failure that stops the match (a desync, a sim error) is dispatched as `match/stopped`, and the sim
-  reporting the match over as `match/over`; each clears the record the join wrote, once (T-366 mutants #184, #185, #187).
+- **Stops.** The session reads the loop it holds (`observe`, called where the loop reports a failure and where a frame
+  is drawn): a loop failure (a desync, a sim error) is dispatched as `match/stopped`, and a latest snapshot whose HUD
+  phase is `over` as `match/over`; each clears the record the join wrote, once (T-366 mutants #184, #185, #187).
 - **Pump.** Each run feeds the elapsed time (none on the first run after a join, at most `MAX_FRAME_MS`) to the loop,
   unless halted (paused, manual clock) or before the join, and publishes the counters every `NET_HUD_MS` (250 ms).
 - **Dispose.** Clears the pump, closes the link, frees the rollback session and the store; a second call does nothing.

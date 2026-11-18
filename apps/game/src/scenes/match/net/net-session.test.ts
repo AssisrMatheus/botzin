@@ -41,6 +41,7 @@ const fixture = (
   const time = { alpha: 0, deltaMs: 0 };
   let advances = 0;
   let loopFailure: Error | undefined;
+  let loopLatest: unknown;
   let handlers: NetLinkHandlers | undefined;
   let linkDisposed = 0;
   let freed = 0;
@@ -111,7 +112,8 @@ const fixture = (
     fail: (error) => {
       failures.push(error);
       loopFailure = error;
-      net.dispatch({ message: error.message, type: 'match/stopped' });
+      // The body's `onFail` hook reports the failure to the session, as `showFailure` does.
+      net.observe();
     },
     /** Whether the pump waits. */
     halted: () => options.halted === true,
@@ -132,6 +134,8 @@ const fixture = (
       },
       /** The failure that stopped the loop. */
       failure: () => loopFailure,
+      /** The snapshot the loop holds. */
+      latest: () => loopLatest as ReturnType<MatchNetOptions['loop']['latest']>,
       /** Keeps the latest snapshot. */
       setLatest: (snapshot) => {
         snapshots.push(snapshot);
@@ -195,6 +199,10 @@ const fixture = (
         return link;
       });
     },
+    /** The loop stops with a failure, as `SimLoop.fail` leaves it, without the report. */
+    failLoop: (error: Error) => {
+      loopFailure = error;
+    },
     failures,
     /** How many times the session was freed. */
     freed: () => freed,
@@ -205,6 +213,10 @@ const fixture = (
     logs,
     net,
     sent,
+    /** The loop's latest snapshot has this HUD phase. */
+    showPhase: (phase: string) => {
+      loopLatest = { hud: { phase } };
+    },
     snapshots,
     storage,
     time,
@@ -450,9 +462,11 @@ describe('createMatchNet: leaving and failing', () => {
     const local = fixture({ roomId: null });
     const waiting = fixture();
 
-    local.net.over();
+    local.showPhase('over');
+    local.net.observe();
+    waiting.showPhase('over');
     waiting.connect();
-    waiting.net.over();
+    waiting.net.observe();
 
     expect(local.net.state().phase).toBe('playing');
     expect(waiting.net.state().phase).toBe('playing');
@@ -503,10 +517,26 @@ describe('createMatchNet: leaving and failing', () => {
 
     run.connect();
     run.handlers()?.onJoin(JOIN);
-    run.net.dispatch({ message: 'sim error', type: 'match/stopped' });
+    run.failLoop(new Error('sim error'));
+    run.net.observe();
+    run.net.observe();
 
     expect(run.storage.has(ACTIVE_MATCH_KEY)).toBe(false);
     expect(run.calls.filter((call) => call === 'clear')).toHaveLength(1);
+    expect(run.net.state().phase).toBe('stopped');
+    expect(run.net.state().failure).toBe('sim error');
+  });
+
+  test('a loop that is still running reports no stop and no end', () => {
+    const run = fixture();
+
+    run.connect();
+    run.handlers()?.onJoin(JOIN);
+    run.showPhase('playing');
+    run.net.observe();
+
+    expect(run.storage.has(ACTIVE_MATCH_KEY)).toBe(true);
+    expect(run.net.state().phase).toBe('playing');
   });
 
   test('the match being over clears the record once, and a second report does nothing', () => {
@@ -514,8 +544,9 @@ describe('createMatchNet: leaving and failing', () => {
 
     run.connect();
     run.handlers()?.onJoin(JOIN);
-    run.net.over();
-    run.net.over();
+    run.showPhase('over');
+    run.net.observe();
+    run.net.observe();
 
     expect(run.storage.has(ACTIVE_MATCH_KEY)).toBe(false);
     expect(run.calls.filter((call) => call === 'clear')).toHaveLength(1);
@@ -540,8 +571,9 @@ describe('createMatchNet: a local match', () => {
     const run = fixture({ roomId: null });
 
     run.connect();
-    run.net.over();
-    run.net.dispatch({ message: 'x', type: 'match/stopped' });
+    run.showPhase('over');
+    run.failLoop(new Error('x'));
+    run.net.observe();
 
     expect(run.handlers()).toBeUndefined();
     expect(run.timers).toEqual([]);
