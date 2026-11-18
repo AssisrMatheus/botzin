@@ -31,13 +31,20 @@ rig.dispose();
 - **Motion follows INV-PLATFORM-007**: centres and angles move at the frame rate; a cut (new target, respawn, mode
   change) snaps.
 
+The match rig's methods, beyond the contract: `frame(snapshot)` places the camera for a snapshot (the body calls it from
+`draw`, so a read-back at another snapshot gets its camera too), `routeLook(snapshot, look)` is the mouse look a tick
+hands the sim, `fit()` takes the viewport's size now, `setDevCamera`, `setFocus` and `readout` are the debug seam's. `cut()`
+makes the next draw show the state with no blend from the tick before and puts the third-person fraction at its goal.
+`onCameraChange` fires once when the projection (fov or aspect) differs from what listeners last heard: a viewport
+change, the zoomed FOV of first person, a dev camera released; never when nothing changed.
+
 ## Rigs
 
-| Rig       | Used by                                                      | Today                                                              |
-| --------- | ------------------------------------------------------------ | ------------------------------------------------------------------ |
-| Match     | The match: follow, orbit, the original's camera modes        | `scenes/match/camera-rig.ts`, the camera code in `match-engine.ts` |
-| Turntable | Customisation: a fixed distance around one bot, drag to turn | none                                                               |
-| Fixed     | Menus: a placed camera with an optional slow drift           | none                                                               |
+| Rig       | Used by                                                      | Today                                                        |
+| --------- | ------------------------------------------------------------ | ------------------------------------------------------------ |
+| Match     | The match: follow, orbit, the original's camera modes        | `scenes/match/camera-rig.ts` (`createMatchRig`, built T-385) |
+| Turntable | Customisation: a fixed distance around one bot, drag to turn | none                                                         |
+| Fixed     | Menus: a placed camera with an optional slow drift           | none                                                         |
 
 The match rig is ported behaviour: its rules come from the original (camera follow chosen by the simulation, the
 original's distances) and stay cited as they are now. The other rigs are presentation the port designs.
@@ -46,3 +53,8 @@ original's distances) and stay cited as they are now. The other rigs are present
 
 The match rig keeps today's `camera` group (`renderer/camera-params.ts`); a rig made for one scene alone uses a
 prefixed group (`customize.turntable`). Groups follow the active scene ([scene-levers.md](scene-levers.md)).
+
+## Covers
+
+- `apps/game/src/scenes/match/camera-rig.ts` the match rig and the camera's rules
+- `apps/game/src/renderer/camera-look.ts` `lookCameraAt`, the rig's allocation-free `lookAt`

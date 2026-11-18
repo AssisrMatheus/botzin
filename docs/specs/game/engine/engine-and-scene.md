@@ -1,6 +1,6 @@
 # Engine level and scene level
 
-> **Status:** Partly built (the disposer and the frame loop, T-361; the facade, the page capabilities and the first scene on it, T-379; the viewport, pointer, asset runtime and audio are not on the context yet). Page 4 of the [engine series](index.md). Depends on [`state.md`](state.md) and
+> **Status:** Partly built (the disposer and the frame loop, T-361; the facade, the page capabilities and the first scene on it, T-379; the viewport, T-385; the pointer, asset runtime and audio are not on the context yet). Page 4 of the [engine series](index.md). Depends on [`state.md`](state.md) and
 > [`../../release/versions.md`](../../release/versions.md). Decision: [ADR 0031](../../../adr/0031-engine-and-scene-architecture.md).
 
 What exists once per page (the **engine**) and what exists once per scene (the **scene**), the context each receives,
@@ -73,11 +73,11 @@ type EngineContext = {
   readonly page: EnginePage;
   readonly renderer: WebGPURenderer;
   readonly versions: Pick<Versions, 'assets' | 'client'>;
+  readonly viewport: EngineViewport;
 };
 ```
 
-The viewport, the pointer source, the asset runtime and GPU cache, the audio context and the root disposer join the
-context as the match's parts are cut out (T-380 to T-393); until the dev assets index exists (T-392) a transition's
+The viewport (`engine/viewport.ts`, T-385) is on the context; the pointer source, the asset runtime and GPU cache, the audio context and the root disposer join it as the match's parts are cut out (T-386 to T-393). Until the dev assets index exists (T-392) a transition's
 asset scope holds nothing.
 
 A scene's context is the engine context plus its scope: `signal` (aborted when the transition is superseded or the
@@ -158,6 +158,13 @@ always reads an up-to-date renderer. A scene subscribes through its context, and
 subscription. A change of render scale does not notify subscribers: the canvas keeps its CSS size, so projections are
 unaffected, and notifying would rebuild pipelines while the device is already struggling.
 
+`createViewport({ bus, renderer })` (created by `createEngine`, `context.viewport`, released by the engine's dispose)
+follows the bus: on a change of the measured size it applies `round(device size * min(1, cap / dpr))` to the renderer,
+then calls the subscribers; a size not measured yet (zero) is neither applied nor announced. The render-scale cap is the
+active scene's: it calls `setRenderScaleCap(cap)` at `activate` (owner Q10 of T-370), which applies the size now and
+notifies nobody; the function it returns restores "no cap" and goes on the scene's disposer. `current()` is the last measured
+size and `renderWidth()` the width the backing store was sized to. A scene reads the size from here and never from the window.
+
 ## Disposal
 
 `createDisposer()` returns `{ add(teardown), dispose() }`: teardowns run in reverse order of registration, `dispose`
@@ -198,3 +205,4 @@ teardown early. Every teardown runs even when one throws; `dispose` then rethrow
 - `apps/game/src/engine/ktx-textures.ts` the one KTX2 loader and the pack's texture selections
 - `apps/game/src/engine/webgpu.ts` renderer creation and the WebGPU check; `apps/game/src/engine/webgpu-error.ts` the
   refusal the shell tests for without loading three.js
+- `apps/game/src/engine/viewport.ts` the viewport: the renderer's size, the render-scale cap, the subscribers

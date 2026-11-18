@@ -233,6 +233,15 @@ holds no game rule; everything it writes is read from the snapshot. The GPU-boun
 model and its animator, the shadows, the effects' projectile, the lighting, the two shape loaders, the plates and label
 sinks, the scene), so a test drives it with fakes. The body creates one driver after the effects and disposes it with the match.
 
+`scenes/match/camera-rig.ts` (`createMatchRig`, T-385) is the match's camera rig (the contract of
+[camera-rigs.md](../engine/camera-rigs.md)). It owns the director, the rig target, `routeLook` (the mouse look the
+input sources call each tick), `frameCamera` (as `rig.frame(snapshot)`), `placeCamera`, `eyeOf`, the dev camera and the
+debug focus, and the FOV and aspect. It reads entities through the driver's `holderOf`, shakes through the effects'
+`applyShake` and follows the engine's viewport through the scene context. `rig.update(info)` reads the frame delta from
+the loop's cell and eases the third-person fraction; the body calls it where `rig.advance(delta / 1000)` was, so no double
+is passed boxed. The match reads no window size: `activate` sets the render-scale cap on the context's viewport
+(`engine/viewport.ts`) and takes the size from it.
+
 - **Place.** `place(snapshot)` runs once per draw. For each entity of the snapshot, in order: build its object on first
   sight (below), write its position and heading at `lerp(prev, curr, alpha)` (alpha is 1 when `presentation.interpolate`
   is off) through the view's `TRANSFORM_*` cells, place a projectile's shape nose first, sync the bot's animator (look pitch
@@ -283,3 +292,4 @@ and is not restarted while the state holds; a weapon or state the table does not
 - `apps/game/src/scenes/match/sim/tick-driver.ts` the fixed-tick driver (`createTickDriver`, renamed from `createMatchDriver` in T-382)
 - `apps/game/src/scenes/match/animation-driver.ts` the animation choices (T-383)
 - `apps/game/src/scenes/match/data/image-animation-table.ts` the image-state mapping (T-383)
+- `apps/game/src/scenes/match/camera-rig.ts` the camera's rules and the match rig (`createMatchRig`, T-385)

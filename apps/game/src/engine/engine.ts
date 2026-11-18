@@ -31,6 +31,7 @@ import {
 } from './versions/build-versions.ts';
 import { fetchJson } from './versions/fetch-json.ts';
 import { type BootCheckError, checkRelease } from './versions/release-check.ts';
+import { createViewport, type EngineViewport } from './viewport.ts';
 import { WebGpuUnavailableError } from './webgpu-error.ts';
 import { createWebGpuRenderer } from './webgpu.ts';
 
@@ -108,6 +109,8 @@ export type EngineContext = {
   readonly page: EnginePage;
   readonly renderer: WebGPURenderer;
   readonly versions: Pick<Versions, 'assets' | 'client'>;
+  /** The canvas size and the render-scale cap (`viewport.ts`): the engine sizes the renderer, scenes read and subscribe. */
+  readonly viewport: EngineViewport;
 };
 
 /**
@@ -241,6 +244,7 @@ export const createEngine = async (
       void renderer.setAnimationLoop(callback);
     }
   });
+  const viewport = createViewport({ bus, renderer });
   const context: EngineContext = {
     bus,
     canvas,
@@ -250,7 +254,8 @@ export const createEngine = async (
     loop,
     page,
     renderer,
-    versions
+    versions,
+    viewport
   };
   // The first scene of a page load is the one its URL names, so the URL is already right and is left byte for byte;
   // later navigations write theirs.
@@ -320,6 +325,7 @@ export const createEngine = async (
     stopHide();
     manager.dispose();
     loop.dispose();
+    viewport.dispose();
     ktx.dispose();
     void renderer.dispose();
   };

@@ -1,12 +1,21 @@
 // T-151: the camera's formulas against the rules cited in `camera-rig.ts` (`docs/research/camera.md`).
-import { describe, expect, test } from 'bun:test';
+import type { RenderSnapshot } from '@botzin/snapshot/types';
 
+import { describe, expect, test } from 'bun:test';
+import { Object3D, PerspectiveCamera } from 'three/webgpu';
+
+import type { FrameInfo } from '../../engine/loop.ts';
+
+import { verticalFov } from '../../renderer/dev-camera.ts';
 import {
+  CAMERA_OFFSET,
   type CameraParams,
   type CameraPose,
   createCameraDirector,
   createCameraRig,
+  createMatchRig,
   createModeReadout,
+  forwardOf,
   LOOK_LIMIT,
   MAX_FREELOOK,
   orbitPose,
@@ -616,5 +625,494 @@ describe('rig.sample (T-331)', () => {
     expect(cells[SAMPLE_ORBIT_ELEVATION]).toBe(rig.orbitElevation(0.4));
     expect(cells[SAMPLE_ORBIT_YAW]).toBe(rig.orbitYaw(0.4));
     expect(cells[SAMPLE_POS]).toBe(rig.pos());
+  });
+});
+
+// spec: docs/specs/game/engine/camera-rigs.md#the-contract
+describe('the match rig (T-385)', () => {
+  type Size = {
+    deviceHeight: number;
+    deviceWidth: number;
+  };
+
+  /** Everything a rig reads, with the calls it makes recorded. */
+  const build = (
+    overrides: { firstPerson?: boolean; params?: CameraParams } = {}
+  ) => {
+    const camera = new PerspectiveCamera(60, 1, 0.1, 500);
+    const view = {
+      firstPerson: overrides.firstPerson ?? false,
+      fov: 60,
+      freeLook: false
+    };
+    const size: Size = { deviceHeight: 540, deviceWidth: 960 };
+    const viewportListeners = new Set<() => void>();
+    const holders = new Map<number, Object3D>();
+    const asked: number[] = [];
+    const shaken: PerspectiveCamera[] = [];
+    let unsubscribed = 0;
+    const rig = createMatchRig({
+      camera,
+      controls: {
+        /** The key and mouse view. */
+        view: () => view
+      },
+      /** The driver's holder of an id, recording the asks. */
+      holderOf: (id) => {
+        asked.push(id);
+
+        return holders.get(id);
+      },
+      /** A local match. */
+      localClient: () => null,
+      maxFrameMs: 250,
+      params: overrides.params ?? params,
+      rayCast: open,
+      /** Records the shake. */
+      shake: (shaking) => {
+        shaken.push(shaking);
+      },
+      viewport: {
+        /** The measured size. */
+        current: () => ({ ...size, cssHeight: 0, cssWidth: 0, dpr: 1 }),
+        /** Keeps the listener, counts the removals. */
+        subscribe: (listener) => {
+          viewportListeners.add(listener);
+
+          return () => {
+            unsubscribed += 1;
+            viewportListeners.delete(listener);
+          };
+        }
+      }
+    });
+
+    return {
+      asked,
+      camera,
+      holders,
+      rig,
+      shaken,
+      size,
+      /** How many times the viewport subscription was removed. */
+      unsubscribed: () => unsubscribed,
+      view,
+      /** The viewport notifies. */
+      viewportChanged: () => {
+        for (const listener of [...viewportListeners]) listener();
+      },
+      viewportListeners
+    };
+  };
+
+  /** A frame whose `deltaS` throws: the rig must read the loop's cell. */
+  const frameOf = (seconds: number): FrameInfo => {
+    const time = new Float64Array(2);
+
+    time[0] = seconds;
+
+    return {
+      /** Must not be read. */
+      get deltaS(): number {
+        throw new Error('read deltaS instead of the cell');
+      },
+      elapsedS: 0,
+      frame: 0,
+      time
+    };
+  };
+
+  /** A bot holder with an `Eye` node, at a scene place. */
+  const botHolder = () => {
+    const holder = new Object3D();
+    const eye = new Object3D();
+
+    eye.name = 'Eye';
+    eye.position.set(0, 1.5, 0);
+    holder.add(eye);
+    holder.position.set(10, 2, -20);
+    holder.rotation.y = 0.5;
+    holder.updateMatrixWorld(true);
+
+    return holder;
+  };
+
+  /** A snapshot following one entity. */
+  const snapshotOf = (
+    follow: null | number,
+    entities: unknown[],
+    phase = 'starting',
+    alpha = 1
+  ) =>
+    ({
+      alpha,
+      camera: { follow },
+      entities,
+      hud: { phase, turnClient: null }
+    }) as unknown as RenderSnapshot;
+  const bot = {
+    curr: { pitch: 0.3, position: [0, 0, 0], yaw: 0.5 },
+    id: 1,
+    kind: 'bot'
+  };
+  /** A Torque forward vector in scene axes. */
+  const sceneForward = (forward: Vec3): Vec3 => [
+    forward[0],
+    forward[2],
+    -forward[1]
+  ];
+
+  test('has the contract: camera, update, cut, onCameraChange, dispose', () => {
+    const { camera, rig } = build();
+
+    expect(rig.camera).toBe(camera);
+    expect(typeof rig.update).toBe('function');
+    expect(typeof rig.cut).toBe('function');
+    expect(typeof rig.onCameraChange).toBe('function');
+    expect(typeof rig.dispose).toBe('function');
+  });
+
+  test('update reads the frame delta from the loop cell and clamps it as the sim does', () => {
+    const { rig, view } = build({ params: { ...params, cameraSpeed: 1 } });
+
+    view.firstPerson = true;
+    rig.cut();
+    expect(rig.state.pos()).toBe(0);
+    view.firstPerson = false;
+    rig.update(frameOf(0.1));
+    expect(rig.state.pos()).toBeCloseTo(0.1, 12);
+    // Ten seconds is a stall: only `maxFrameMs` of it counts.
+    rig.update(frameOf(10));
+    expect(rig.state.pos()).toBeCloseTo(0.35, 12);
+    view.firstPerson = true;
+    rig.update(frameOf(0.05));
+    expect(rig.state.pos()).toBeCloseTo(0.3, 12);
+  });
+
+  test('a cut snaps: the next draw shows the state, with no blend from the old pose', () => {
+    const { rig, view } = build();
+    const snapshot = snapshotOf(1, [bot], 'starting', 0.5);
+
+    rig.routeLook(snapshot, { pitch: 0, yaw: 0 });
+    view.freeLook = true;
+    rig.routeLook(snapshot, { pitch: 0.2, yaw: 0.4 });
+    rig.routeLook(snapshot, { pitch: 0.2, yaw: 0.4 });
+    rig.update(frameOf(0.01));
+    expect(rig.state.headYaw(0.5)).not.toBe(rig.state.headYaw(1));
+    expect(rig.state.pos()).toBeCloseTo(1, 12);
+
+    view.firstPerson = true;
+    rig.cut();
+
+    expect(rig.state.headYaw(0.5)).toBe(rig.state.headYaw(1));
+    expect(rig.state.eyeElevation(0.5)).toBe(rig.state.eyeElevation(1));
+    expect(rig.state.orbitYaw(0.5)).toBe(rig.state.orbitYaw(1));
+    expect(rig.state.pos()).toBe(0);
+
+    view.firstPerson = false;
+    rig.cut();
+    expect(rig.state.pos()).toBe(1);
+  });
+
+  test('a cut snaps the orbit angles too', () => {
+    const { rig } = build();
+    const projectile = {
+      curr: { pitch: 0.2, position: [0, 0, 0], yaw: 1 },
+      id: 7,
+      kind: 'projectile'
+    };
+    const snapshot = snapshotOf(7, [projectile], 'flying');
+
+    rig.routeLook(snapshot, { pitch: 0, yaw: 0 });
+    rig.routeLook(snapshot, { pitch: 0.1, yaw: 0.3 });
+    expect(rig.state.orbitYaw(0.5)).not.toBe(rig.state.orbitYaw(1));
+    rig.cut();
+    expect(rig.state.orbitYaw(0.5)).toBe(rig.state.orbitYaw(1));
+    expect(rig.state.orbitElevation(0.5)).toBe(rig.state.orbitElevation(1));
+  });
+
+  test('aspect and FOV follow a viewport change, and onCameraChange fires once per change', () => {
+    const { camera, rig, size, viewportChanged } = build();
+    let changes = 0;
+
+    rig.onCameraChange(() => {
+      changes += 1;
+    });
+    size.deviceHeight = 1000;
+    size.deviceWidth = 2000;
+    viewportChanged();
+
+    expect(camera.aspect).toBe(2);
+    expect(camera.fov).toBe(verticalFov(90, 2));
+    expect(rig.applied.horizontal).toBe(90);
+    expect(changes).toBe(1);
+
+    // The same size again: nothing changed, nobody is told.
+    viewportChanged();
+    expect(changes).toBe(1);
+
+    size.deviceWidth = 1000;
+    viewportChanged();
+    expect(camera.aspect).toBe(1);
+    expect(changes).toBe(2);
+  });
+
+  test('a size not measured yet leaves the projection alone', () => {
+    const { camera, rig, size, viewportChanged } = build();
+    let changes = 0;
+
+    rig.onCameraChange(() => {
+      changes += 1;
+    });
+    size.deviceWidth = 0;
+    viewportChanged();
+
+    expect(camera.aspect).toBe(1);
+    expect(changes).toBe(0);
+  });
+
+  test('an unsubscribed camera listener is not told', () => {
+    const { rig, size, viewportChanged } = build();
+    let changes = 0;
+    const stop = rig.onCameraChange(() => {
+      changes += 1;
+    });
+
+    stop();
+    size.deviceWidth = 100;
+    viewportChanged();
+    expect(changes).toBe(0);
+  });
+
+  test('the zoomed FOV of first person is applied once and announced once', () => {
+    const { camera, holders, rig, view } = build();
+    const holder = botHolder();
+    let changes = 0;
+
+    holders.set(1, holder);
+    rig.onCameraChange(() => {
+      changes += 1;
+    });
+    const snapshot = snapshotOf(1, [bot]);
+
+    rig.frame(snapshot);
+    expect(changes).toBe(0);
+    view.firstPerson = true;
+    view.fov = 45;
+    rig.frame(snapshot);
+    expect(camera.fov).toBe(verticalFov(45, camera.aspect));
+    expect(rig.applied.horizontal).toBe(45);
+    expect(changes).toBe(1);
+    rig.frame(snapshot);
+    expect(changes).toBe(1);
+  });
+
+  test('the chase camera sits behind the eye along the aim, the first-person camera on it, read through holderOf', () => {
+    const { asked, camera, holders, rig, view } = build();
+    const holder = botHolder();
+
+    holders.set(1, holder);
+
+    const snapshot = snapshotOf(1, [bot]);
+
+    rig.routeLook(snapshot, { pitch: 0, yaw: 0 });
+    rig.frame(snapshot);
+    expect(asked).toContain(1);
+
+    const forward = forwardOf(0.5, 0.3, [0, 0, 0]);
+    const eye: Vec3 = [10, 3.5, -20];
+    const scene = sceneForward(forward);
+    const behind = (params.botMaxDist - params.botMinDist) * 1;
+
+    expect(camera.position.x).toBeCloseTo(eye[0] - scene[0] * behind, 9);
+    expect(camera.position.y).toBeCloseTo(eye[1] - scene[1] * behind, 9);
+    expect(camera.position.z).toBeCloseTo(eye[2] - scene[2] * behind, 9);
+    const looked = camera.getWorldDirection(new PerspectiveCamera().position);
+
+    expect(looked.x).toBeCloseTo(scene[0], 9);
+    expect(looked.y).toBeCloseTo(scene[1], 9);
+    expect(looked.z).toBeCloseTo(scene[2], 9);
+    expect(holder.visible).toBe(true);
+
+    view.firstPerson = true;
+    rig.cut();
+    rig.frame(snapshot);
+    expect(camera.position.x).toBeCloseTo(eye[0], 9);
+    expect(camera.position.y).toBeCloseTo(eye[1], 9);
+    expect(camera.position.z).toBeCloseTo(eye[2], 9);
+    // `renderFirstPerson = "0"`: the controlled bot is not drawn from its own eye.
+    expect(holder.visible).toBe(false);
+  });
+
+  test('the chase camera aims along the body heading plus the head turn of free look', () => {
+    const { camera, holders, rig, view } = build();
+
+    holders.set(1, botHolder());
+
+    const snapshot = snapshotOf(1, [bot]);
+
+    rig.routeLook(snapshot, { pitch: 0, yaw: 0 });
+    view.freeLook = true;
+    rig.routeLook(snapshot, { pitch: 0, yaw: 0.4 });
+    rig.frame(snapshot);
+
+    const scene = sceneForward(forwardOf(0.5 - 0.4, 0.3, [0, 0, 0]));
+    const looked = camera.getWorldDirection(new PerspectiveCamera().position);
+
+    expect(looked.x).toBeCloseTo(scene[0], 9);
+    expect(looked.z).toBeCloseTo(scene[2], 9);
+  });
+
+  test('the orbit on the firing bot sits the bot distance behind its eye', () => {
+    const { camera, holders, rig } = build();
+
+    holders.set(1, botHolder());
+
+    const snapshot = snapshotOf(1, [bot], 'releasing');
+
+    rig.routeLook(snapshot, { pitch: 0, yaw: 0 });
+    rig.frame(snapshot);
+    expect(rig.readout.mode()).toBe('botOrbit');
+
+    const scene = sceneForward(
+      forwardOf(0.5, 0.3 - params.botOrbitRotPitch, [0, 0, 0])
+    );
+    const reach = params.botMaxDist - params.botMinDist;
+
+    expect(camera.position.x).toBeCloseTo(10 - scene[0] * reach, 9);
+    expect(camera.position.y).toBeCloseTo(3.5 - scene[1] * reach, 9);
+    expect(camera.position.z).toBeCloseTo(-20 - scene[2] * reach, 9);
+  });
+
+  test('the shake applies in first person only', () => {
+    const { camera, holders, rig, shaken, view } = build();
+
+    holders.set(1, botHolder());
+
+    const snapshot = snapshotOf(1, [bot]);
+
+    rig.routeLook(snapshot, { pitch: 0, yaw: 0 });
+    rig.frame(snapshot);
+    expect(shaken).toHaveLength(0);
+    view.firstPerson = true;
+    rig.cut();
+    rig.frame(snapshot);
+    expect(shaken).toEqual([camera]);
+  });
+
+  test('the orbit camera follows a projectile at the orbit distance, and holds the point once it is gone', () => {
+    const { camera, holders, rig } = build();
+    const projectile = {
+      curr: { pitch: 0.4, position: [5, -7, 6], yaw: 1 },
+      id: 7,
+      kind: 'projectile'
+    };
+    const holder = new Object3D();
+
+    holder.position.set(5, 6, 7);
+    holders.set(7, holder);
+
+    const flying = snapshotOf(7, [projectile], 'flying');
+
+    rig.routeLook(flying, { pitch: 0, yaw: 0 });
+    rig.frame(flying);
+    expect(rig.readout.mode()).toBe('object');
+
+    const yaw = 1;
+    const elevation = 0.4 - params.orbitRotPitch;
+    const scene = sceneForward(forwardOf(yaw, elevation, [0, 0, 0]));
+    const reach = params.orbitMaxDist - params.orbitMinDist;
+
+    expect(camera.position.x).toBeCloseTo(5 - scene[0] * reach, 9);
+    expect(camera.position.y).toBeCloseTo(6 - scene[1] * reach, 9);
+    expect(camera.position.z).toBeCloseTo(7 - scene[2] * reach, 9);
+
+    // The projectile is removed: the camera holds its last simulated place (Torque `(5, -7, 6)`), the point mode.
+    holders.clear();
+    camera.position.set(0, 0, 0);
+    rig.frame(snapshotOf(null, [], 'flying'));
+    expect(rig.readout.mode()).toBe('point');
+    expect(camera.position.x).toBeCloseTo(5 - scene[0] * reach, 9);
+    expect(camera.position.y).toBeCloseTo(6 - scene[1] * reach, 9);
+  });
+
+  test('without a dev camera or focus the camera is left alone when nothing is followed', () => {
+    const { camera, rig } = build();
+
+    camera.position.set(1, 2, 3);
+    rig.frame(snapshotOf(null, []));
+    expect(camera.position.toArray()).toEqual([1, 2, 3]);
+    expect(rig.devCameraFrozen()).toBe(false);
+  });
+
+  test('the dev camera freezes the pose its parameter gives, and releasing it restores the match FOV', () => {
+    const { asked, camera, holders, rig } = build();
+    let changes = 0;
+
+    holders.set(1, botHolder());
+    rig.onCameraChange(() => {
+      changes += 1;
+    });
+
+    expect(rig.setDevCamera('1,2,3;1,12,3;70v')).toBeNull();
+    expect(rig.devCameraFrozen()).toBe(true);
+    rig.frame(snapshotOf(1, [bot]));
+    rig.frame(snapshotOf(null, []));
+    // Torque `(1, 2, 3)` is scene `(1, 3, -2)`.
+    expect(camera.position.toArray()).toEqual([1, 3, -2]);
+    expect(camera.fov).toBe(70);
+    expect(asked).toEqual([]);
+    expect(changes).toBe(1);
+
+    rig.setDevCamera(null);
+    expect(rig.devCameraFrozen()).toBe(false);
+    expect(camera.fov).toBe(verticalFov(90, camera.aspect));
+    expect(changes).toBe(2);
+  });
+
+  test('a bad dev camera text is refused and changes nothing', () => {
+    const { camera, rig } = build();
+
+    expect(rig.setDevCamera('nonsense')).toBeInstanceOf(Error);
+    expect(rig.devCameraFrozen()).toBe(false);
+    expect(camera.fov).toBe(60);
+  });
+
+  test('the focus keeps its fixed offset from the entity, until cleared', () => {
+    const { camera, holders, rig } = build();
+    const holder = botHolder();
+
+    holders.set(1, holder);
+    rig.setFocus(1);
+    rig.frame(snapshotOf(null, []));
+    expect(camera.position.toArray()).toEqual([
+      holder.position.x + CAMERA_OFFSET.x,
+      holder.position.y + CAMERA_OFFSET.y,
+      holder.position.z + CAMERA_OFFSET.z
+    ]);
+
+    rig.setFocus(null);
+    camera.position.set(0, 0, 0);
+    rig.frame(snapshotOf(null, []));
+    expect(camera.position.toArray()).toEqual([0, 0, 0]);
+  });
+
+  test('dispose removes the viewport subscription and the listeners; a second call does nothing', () => {
+    const { camera, rig, size, unsubscribed, viewportListeners } = build();
+    let changes = 0;
+
+    rig.onCameraChange(() => {
+      changes += 1;
+    });
+    expect(viewportListeners.size).toBe(1);
+    rig.dispose();
+    rig.dispose();
+    expect(unsubscribed()).toBe(1);
+    expect(viewportListeners.size).toBe(0);
+
+    size.deviceWidth = 100;
+    rig.fit();
+    expect(camera.aspect).not.toBe(1);
+    expect(changes).toBe(0);
   });
 });

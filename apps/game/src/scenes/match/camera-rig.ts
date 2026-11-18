@@ -8,7 +8,24 @@
 // stock `m_matF_set_euler`, `mMath_C.cc:203-262`, same code at `bin:0x5a6520`). Since T-152 the simulation takes the
 // `Move` in those signs (`player_physics.rs` `look`), so `route` hands it the mouse deltas as they are.
 
+import type { RenderSnapshot } from '@botzin/snapshot/types';
+import type { Object3D, PerspectiveCamera } from 'three/webgpu';
+
+import { Vector3 } from 'three/webgpu';
+
+import type { EngineViewport } from '../../engine/viewport.ts';
+
 import { hypot3 } from '../../effects/hypot.ts';
+import { FRAME_DELTA_S, type FrameInfo } from '../../engine/loop.ts';
+import { lookCameraAt } from '../../renderer/camera-look.ts';
+import {
+  applyDevCamera,
+  applyMatchFov,
+  type DevCamera,
+  MATCH_HORIZONTAL_FOV,
+  parseDevCamera,
+  verticalFov
+} from '../../renderer/dev-camera.ts';
 
 /** The camera values (the lever group `camera`, `renderer/camera-params.ts`). */
 export type CameraParams = {
@@ -386,7 +403,17 @@ export const createCameraRig = (params: CameraParams) => {
   /** The cells {@link sample} writes, one array per rig. */
   const sampleCells = new Float64Array(SAMPLE_CELLS);
   /** The tick fraction {@link sample} reads, written by the caller: a field, not an argument, which would be boxed (T-340). */
-  const sampleInput = { alpha: 0 };
+  const alphaCell = new Float64Array(1);
+  const sampleInput = {
+    /** The tick fraction, held in {@link alphaCell}. */
+    get alpha() {
+      return alphaCell[0] ?? 0;
+    },
+    /** Writes the tick fraction into the cell. */
+    set alpha(value: number) {
+      alphaCell[0] = value;
+    }
+  };
 
   /**
    * Applies one tick of mouse look and returns what the simulation gets (`yaw`, `pitch` in the original's `Move` signs: right and down are positive).
@@ -481,12 +508,33 @@ export const createCameraRig = (params: CameraParams) => {
     return pos.value;
   };
 
+  /** {@link advance} with the seconds in `seconds[0]`: no double crosses the call (T-340, rest of P3). */
+  const advanceCell = (seconds: Float64Array, firstPerson: boolean) => {
+    const current = pos.value;
+
+    pos.value = firstPerson
+      ? Math.max(0, current - params.cameraSpeed * (seconds[0] ?? 0))
+      : Math.min(1, current + params.cameraSpeed * (seconds[0] ?? 0));
+  };
+
+  /**
+   * A cut (a new target, a respawn, a mode change): what the next draw shows is the state itself, with no blend from the
+   * poses of the tick before and no ramp from the old third-person fraction (INV-PLATFORM-007).
+   */
+  const snap = (firstPerson: boolean) => {
+    head.prevYaw = head.yaw;
+    head.prevElevation = head.elevation;
+    orbitPrev.yaw = orbit.yaw;
+    orbitPrev.elevation = orbit.elevation;
+    pos.value = firstPerson ? 0 : 1;
+  };
+
   /**
    * The five tick-fraction readouts in one call, written into {@link RigSample} cells: the getters below return doubles,
    * which are heap numbers when the call is not inlined into the draw loop (T-331). Same formulas, same values.
    */
   const sample = () => {
-    const { alpha } = sampleInput;
+    const alpha = alphaCell[0] ?? 0;
 
     sampleCells[SAMPLE_EYE_ELEVATION] =
       head.prevElevation + (head.elevation - head.prevElevation) * alpha;
@@ -503,6 +551,9 @@ export const createCameraRig = (params: CameraParams) => {
 
   return {
     advance,
+    advanceCell,
+    /** The cell holding the tick fraction {@link sample} reads: a write of a double into it allocates nothing (T-340). */
+    alphaCell,
     /** The eye's elevation at tick fraction `alpha`. */
     eyeElevation: (alpha: number) =>
       head.prevElevation + (head.elevation - head.prevElevation) * alpha,
@@ -526,9 +577,445 @@ export const createCameraRig = (params: CameraParams) => {
     sample,
     sampleCells,
     /** The tick fraction {@link sample} reads (`alpha`). */
-    sampleInput
+    sampleInput,
+    snap
   };
 };
 
 /** The rig type, for modules that hold one. */
 export type CameraRig = ReturnType<typeof createCameraRig>;
+
+/**
+ * The fixed offset of the debug `focus` view, in scene units: behind (+Z), above, and the point it looks at. The match
+ * camera is the original's chase and orbit camera (`frameCamera`, T-151).
+ */
+export const CAMERA_OFFSET = new Vector3(0, 5, 14);
+const LOOK_HEIGHT = 1;
+
+/** What the match rig reads from the match around it. */
+export type MatchRigDeps = {
+  /** The match's one camera (the world creates it); stable for the rig's life. */
+  readonly camera: PerspectiveCamera;
+  /** The original's key and mouse bindings: first person, the zoomed FOV. */
+  readonly controls: {
+    readonly view: () => {
+      readonly firstPerson: boolean;
+      readonly fov: number;
+      readonly freeLook: boolean;
+    };
+  };
+  /** The entity driver's holder of an entity id (`driver.holderOf`). */
+  readonly holderOf: (id: number) => Object3D | undefined;
+  /** The client of this peer in a networked match, `null` locally. */
+  readonly localClient: () => null | number;
+  /** The longest frame the match counts as play time, in milliseconds (a longer gap is a stall). */
+  readonly maxFrameMs: number;
+  /** The camera values (lever group `camera`). */
+  readonly params: CameraParams;
+  /** The pull-in ray (`botzin_sim_cast_ray`). */
+  readonly rayCast: RayCast;
+  /** Shakes the camera for an explosion (the effects' `applyShake`); a no-op while the effects are not built. */
+  readonly shake: (camera: PerspectiveCamera) => void;
+  /** The engine's viewport, through the scene's context. */
+  readonly viewport: Pick<EngineViewport, 'current' | 'subscribe'>;
+};
+
+/**
+ * The match camera rig (camera-rigs.md): the camera, its projection, the director and the chase and orbit poses, over the
+ * head, orbit and third-person state of {@link createCameraRig}. It is the body's former `frameCamera` and the code around
+ * it (T-385); every rule keeps the citation it had.
+ */
+// spec: docs/specs/game/engine/camera-rigs.md#the-contract
+export const createMatchRig = (deps: MatchRigDeps) => {
+  const { camera, controls, holderOf, maxFrameMs, params, rayCast, viewport } =
+    deps;
+  /** The camera's head, orbit and third-person state (T-151). */
+  const state = createCameraRig(params);
+
+  state.advance(1, false);
+
+  const director = createCameraDirector();
+  /** The mode with the turn of the snapshot it was computed from, read as one (T-188). */
+  const readout = createModeReadout();
+  /** What the rig reads of a snapshot, refilled in place. */
+  const rigState = {
+    follow: false,
+    id: null as null | number,
+    kind: 'bot' as 'bot' | 'other',
+    mode: 'bot' as CameraMode,
+    pitch: 0,
+    start: { elevation: 0, yaw: 0 }
+  };
+  const cameraPose: CameraPose = { forward: [0, 0, 0], position: [0, 0, 0] };
+  const cameraScratch = {
+    end: [0, 0, 0] as Vec3,
+    far: [0, 0, 0] as Vec3,
+    vec: [0, 0, 0] as Vec3
+  };
+  /** The horizontal FOV last given to the camera, in degrees. */
+  const applied = { horizontal: MATCH_HORIZONTAL_FOV };
+  const eyeTorque: Vec3 = [0, 0, 0];
+  const eyeScene = new Vector3();
+  /** The point the camera looks at, refilled by `placeCamera`. */
+  const lookTarget = new Vector3();
+  const centerTorque: Vec3 = [0, 0, 0];
+  // The rig inputs, refilled each frame (T-158).
+  const chaseInput = { elevation: 0, eye: eyeTorque, pos: 0, yaw: 0 };
+  const orbitInput = {
+    center: centerTorque,
+    distance: 0,
+    elevation: 0,
+    yaw: 0
+  };
+  /** The frame's seconds, clamped as the sim's delta: a cell, so no double crosses the call to `advanceCell` (rest of P3). */
+  const stepCell = new Float64Array(1);
+  /** The fov and aspect the listeners were last told about. */
+  const announced = new Float64Array(2);
+  let listeners: (() => void)[] = [];
+  let focus: null | number = null;
+  /** The camera `?debug&camera=` or `match.camera()` froze (T-096), in Torque coordinates; `null` follows the match. */
+  let devCamera: DevCamera | null = null;
+  let disposed = false;
+
+  announced[0] = camera.fov;
+  announced[1] = camera.aspect;
+
+  /** Tells the listeners once when the projection (fov or aspect) differs from what they last heard. */
+  const announce = () => {
+    if (announced[0] === camera.fov && announced[1] === camera.aspect) {
+      return;
+    }
+
+    announced[0] = camera.fov;
+    announced[1] = camera.aspect;
+
+    for (const listener of [...listeners]) {
+      listener();
+    }
+  };
+
+  /** Follows the canvas: the aspect of the measured size, and the FOV that keeps the original's horizontal one. */
+  const fit = () => {
+    const size = viewport.current();
+
+    if (size.deviceWidth === 0 || size.deviceHeight === 0) {
+      return;
+    }
+
+    camera.aspect = size.deviceWidth / size.deviceHeight;
+    applyMatchFov(camera);
+    applied.horizontal = MATCH_HORIZONTAL_FOV;
+    announce();
+  };
+
+  const stopViewport = viewport.subscribe(fit);
+
+  /** A networked client that does not hold the turn: its camera orbits the acting bot (T-178). */
+  const waitingClient = (snapshot: RenderSnapshot) =>
+    deps.localClient() !== null &&
+    snapshot.hud.turnClient !== null &&
+    snapshot.hud.turnClient !== deps.localClient();
+
+  /** The snapshot's entity with `id`, found by index so no closure or iterator is made per call (T-330). */
+  const entityById = (snapshot: RenderSnapshot, id: number) => {
+    const { entities: list } = snapshot;
+
+    // eslint-disable-next-line @typescript-eslint/prefer-for-of -- a `for of` makes an iterator per call on the frame path (T-330)
+    for (let index = 0; index < list.length; index += 1) {
+      const candidate = list[index];
+
+      if (candidate?.id === id) {
+        return candidate;
+      }
+    }
+
+    return undefined;
+  };
+
+  /**
+   * What the rig reads of a snapshot: the followed entity and, for a bot, its aim elevation. A projectile starts the
+   * orbit along its own orientation, pitched by `cameraRotOffset` (`bin:0x47a473`); after its removal the camera holds
+   * that point until the next turn (`createCameraDirector`).
+   */
+  const rigTarget = (snapshot: RenderSnapshot) => {
+    const id = snapshot.camera.follow;
+    const entity = id === null ? undefined : entityById(snapshot, id);
+    const projectile = entity?.kind === 'projectile';
+
+    if (entity !== undefined && projectile) {
+      director.markSim(
+        entity.curr.position[0],
+        entity.curr.position[1],
+        entity.curr.position[2]
+      );
+    }
+
+    // The sim names the item `endTurn` spawned as the followed entity until `nextTurn` (`camera.follow`, T-170).
+    const mode = director.update(
+      projectile && id !== null ? id : -1,
+      snapshot.hud.phase,
+      entity?.kind === 'item' && id !== null ? id : -1,
+      waitingClient(snapshot)
+    );
+
+    rigState.mode = mode;
+    // Recorded with the mode so a readout never pairs it with a newer snapshot's turn (T-188: `received` replaces
+    // `latest` between draws).
+    readout.record(mode, snapshot.hud.phase, snapshot.hud.turnClient);
+
+    if (mode === 'bot') {
+      rigState.id = id;
+      rigState.kind = 'bot';
+      rigState.pitch = entity?.curr.pitch ?? 0;
+
+      return rigState;
+    }
+
+    rigState.id = mode === 'botOrbit' ? id : director.heldId();
+    rigState.follow = mode !== 'point';
+    rigState.kind = 'other';
+    rigState.pitch = 0;
+
+    if (entity !== undefined && mode === 'botOrbit' && entity.kind === 'bot') {
+      // The bot's eye rotation plus its `cameraRotOffset` (`player.cs:736`): measured `mRot.x` -0.2499 = -aim 0.35 + 0.1.
+      rigState.start.yaw = entity.curr.yaw;
+      rigState.start.elevation = entity.curr.pitch - params.botOrbitRotPitch;
+    } else if (entity !== undefined && mode === 'item') {
+      rigState.start.yaw = entity.curr.yaw;
+      rigState.start.elevation = entity.curr.pitch - params.itemRotPitch;
+    } else if (entity !== undefined && projectile) {
+      rigState.start.yaw = entity.curr.yaw;
+      rigState.start.elevation = entity.curr.pitch - params.orbitRotPitch;
+    }
+
+    return rigState;
+  };
+
+  /** Mouse look of one tick: the head, the orbit angles, and what the simulation gets (`CameraRig.route`). */
+  const routeLook = (
+    snapshot: RenderSnapshot,
+    sample: { readonly pitch: number; readonly yaw: number }
+  ) => state.route(rigTarget(snapshot), sample, controls.view().freeLook);
+
+  /** Puts the three.js camera at a Torque pose. */
+  const placeCamera = (pose: CameraPose) => {
+    // Torque `(x, y, z)` to scene `(x, z, -y)`, as `toScene`, without its array.
+    const px = pose.position[0];
+    const py = pose.position[2];
+    const pz = -pose.position[1];
+
+    // WHY: field stores and `lookAt(Vector3)`, not `set(a, b, c)`/`lookAt(a, b, c)`: a call that is not inlined boxes each double (T-330).
+    camera.up.set(0, 1, 0);
+    camera.position.x = px;
+    camera.position.y = py;
+    camera.position.z = pz;
+    lookTarget.x = px + pose.forward[0];
+    lookTarget.y = py + pose.forward[2];
+    lookTarget.z = pz - pose.forward[1];
+    // `camera.lookAt` on numbers: three's call boxes doubles per frame (`camera-look.ts`, bit-identical).
+    lookCameraAt(camera, lookTarget);
+  };
+
+  /** Writes the world position of a bot holder's `Eye` node (its render eye transform) into `eyeTorque`. */
+  const eyeOf = (holder: Object3D) => {
+    const eye = holder.getObjectByName('Eye') ?? holder;
+
+    // The caller has updated the holder's matrices (`updateMatrixWorld(true)`), so the world position is the matrix's.
+    eyeScene.setFromMatrixPosition(eye.matrixWorld);
+    // `sceneToTorque` without its arrays: scene `(x, y, z)` is Torque `(x, -z, y)`.
+    eyeTorque[0] = eyeScene.x;
+    eyeTorque[1] = -eyeScene.z;
+    eyeTorque[2] = eyeScene.y;
+  };
+
+  /**
+   * The match camera. A bot is followed by the own-turn chase camera (`ShapeBase::getCameraTransform`, `bin:0x4bcc30`):
+   * behind the eye along the eye's aim, pulled in by a ray, or the eye itself in first person. A projectile is followed
+   * by the orbit camera. The debug `focus` keeps its fixed offset. The horizontal FOV is 90 degrees, or the zoomed
+   * `CurrentFOV` while first person is held (`setFirstPerson`, `default.bind.cs:253`).
+   */
+  const frame = (snapshot: RenderSnapshot) => {
+    if (devCamera !== null) {
+      applyDevCamera(camera, devCamera);
+      announce();
+
+      return;
+    }
+
+    const target = focus === null ? rigTarget(snapshot) : undefined;
+    const holder =
+      target?.mode === 'point'
+        ? undefined
+        : holderOf(focus ?? snapshot.camera.follow ?? -1);
+
+    // An item that vanished (picked up) keeps its last centre until `nextTurn`, like the point.
+    if (
+      holder === undefined &&
+      target?.mode !== 'point' &&
+      target?.mode !== 'item'
+    ) {
+      return;
+    }
+
+    const view = controls.view();
+    // `e` does nothing for a waiting client (T-178, `HYPOTHESIS` for the zoom: no bot is controlled).
+    const horizontal =
+      view.firstPerson && !waitingClient(snapshot)
+        ? view.fov
+        : MATCH_HORIZONTAL_FOV;
+
+    // Set on a change only, so the Inspector's camera field (a dev tool) keeps a value it sets.
+    if (horizontal !== applied.horizontal) {
+      applied.horizontal = horizontal;
+      camera.fov = verticalFov(horizontal, camera.aspect);
+      camera.updateProjectionMatrix();
+      announce();
+    }
+
+    if (focus !== null && holder !== undefined) {
+      camera.position.copy(holder.position).add(CAMERA_OFFSET);
+      camera.lookAt(
+        holder.position.x,
+        holder.position.y + LOOK_HEIGHT,
+        holder.position.z
+      );
+
+      return;
+    }
+
+    if (target === undefined) {
+      return;
+    }
+
+    if (target.kind === 'bot' && holder !== undefined) {
+      holder.updateMatrixWorld(true);
+      eyeOf(holder);
+      // spec: docs/research/hud-allocation.md (T-331 `rig.sample`: the readouts in one Float64Array, no boxed returns)
+      state.alphaCell[0] = snapshot.alpha;
+
+      const cells = state.sample();
+
+      chaseInput.elevation = cells[SAMPLE_EYE_ELEVATION] ?? 0;
+      chaseInput.pos = cells[SAMPLE_POS] ?? 0;
+      chaseInput.yaw = holder.rotation.y + (cells[SAMPLE_HEAD_YAW] ?? 0);
+      thirdPersonPose(params, rayCast, cameraScratch, chaseInput, cameraPose);
+      // `renderFirstPerson = "0"` (`player.cs:582`): the controlled bot is not drawn from its own eye.
+      holder.visible &&= cells[SAMPLE_POS] !== 0;
+    } else {
+      if (holder !== undefined) {
+        // `Camera::processTick`: the centre is the orbited object's render eye transform (stock `camera.cc:198`).
+        if (target.mode === 'botOrbit') {
+          holder.updateMatrixWorld(true);
+          eyeOf(holder);
+          director.remember(eyeTorque[0], eyeTorque[1], eyeTorque[2]);
+        } else if (target.mode === 'object' || target.mode === 'item') {
+          director.remember(
+            holder.position.x,
+            -holder.position.z,
+            holder.position.y
+          );
+        }
+      }
+
+      centerTorque[0] = director.center[0];
+      centerTorque[1] = director.center[1];
+      centerTorque[2] = director.center[2];
+      state.alphaCell[0] = snapshot.alpha;
+
+      const cells = state.sample();
+
+      orbitInput.elevation = cells[SAMPLE_ORBIT_ELEVATION] ?? 0;
+      orbitInput.yaw = cells[SAMPLE_ORBIT_YAW] ?? 0;
+      // `max - min` of the orbited object's datablock: the bot (player.cs:586), an item (item.cs:182), the projectile.
+      orbitInput.distance =
+        target.mode === 'botOrbit'
+          ? params.botMaxDist - params.botMinDist
+          : target.mode === 'item'
+            ? params.itemMaxDist - params.itemMinDist
+            : params.orbitMaxDist - params.orbitMinDist;
+      orbitPose(params, rayCast, cameraScratch, orbitInput, cameraPose);
+    }
+
+    placeCamera(cameraPose);
+
+    // An explosion shakes the control object's render transform only in first person (`Player::interpolateTick`,
+    // `player.cc:1176`: `connection->isFirstPerson()`, `mCameraPos == 0`), so a chase camera does not shake.
+    if (target.kind === 'bot' && state.pos() === 0) {
+      deps.shake(camera);
+    }
+  };
+
+  return {
+    /** The horizontal FOV last given to the camera, in degrees (a field, read in place). */
+    applied,
+    /** The match's camera. */
+    camera,
+    /** Cuts: the next draw shows the state with no blend from the old pose (INV-PLATFORM-007). */
+    cut: () => {
+      state.snap(controls.view().firstPerson);
+    },
+    /** Whether `?camera=` or `match.camera()` froze the camera. */
+    devCameraFrozen: () => devCamera !== null,
+    /** Stops following the viewport and drops the listeners; a second call does nothing. */
+    dispose: () => {
+      if (disposed) {
+        return;
+      }
+
+      disposed = true;
+      stopViewport();
+      listeners = [];
+    },
+    /** Takes the canvas size now (the first fit of a scene, after its warm-up). */
+    fit,
+    /** Places the camera for `snapshot`: the chase, orbit or point camera, the dev camera, or the debug focus. */
+    frame,
+    /** Calls `listener` once each time the camera's projection changes; returns the unsubscribe. */
+    onCameraChange: (listener: () => void) => {
+      listeners.push(listener);
+
+      return () => {
+        listeners = listeners.filter((entry) => entry !== listener);
+      };
+    },
+    /** The director's mode with the turn of the snapshot it came from. */
+    readout,
+    routeLook,
+    /** Sets or clears the frozen dev camera from its parameter text; a bad text is returned and changes nothing. */
+    setDevCamera: (value: null | string) => {
+      if (value === null) {
+        devCamera = null;
+        applyMatchFov(camera);
+        announce();
+
+        return null;
+      }
+
+      const parsed = parseDevCamera(value);
+
+      if (parsed instanceof Error) {
+        return parsed;
+      }
+
+      devCamera = parsed;
+
+      return null;
+    },
+    /** Points the camera at one entity until cleared with `null` (debug). */
+    setFocus: (id: null | number) => {
+      focus = id;
+    },
+    /** The head, orbit and third-person state, for the debug seam. */
+    state,
+    /** Once per frame, before the sim: the chase camera eases in and out of first person (`mCameraPos`). */
+    update: (info: FrameInfo) => {
+      // The loop's delta clamped as the sim's: a longer gap is a stall, not play time. Read from the loop's cell.
+      stepCell[0] =
+        Math.min((info.time[FRAME_DELTA_S] ?? 0) * 1000, maxFrameMs) / 1000;
+      state.advanceCell(stepCell, controls.view().firstPerson);
+    }
+  };
+};
+
+/** The match rig, for modules that hold one. */
+export type MatchRig = ReturnType<typeof createMatchRig>;

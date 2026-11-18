@@ -23,10 +23,29 @@ const harness = () => {
   const log: string[] = [];
   let scheduled: ((timeMs: number) => void) | null = null;
   const hideListeners = new Set<() => void>();
+  const busListeners = new Set<() => void>();
   const bus = {
     /** Records what the engine puts on the shell bus. */
     dispatch: (action: { readonly type: string }) => {
       log.push(`bus ${JSON.stringify(action)}`);
+    },
+    /** The viewport the engine's viewport module reads: nothing measured yet. */
+    getState: () => ({
+      viewport: {
+        cssHeight: 0,
+        cssWidth: 0,
+        deviceHeight: 0,
+        deviceWidth: 0,
+        dpr: 1
+      }
+    }),
+    /** Keeps the engine's viewport subscription, so a test sees it removed. */
+    subscribe: (listener: () => void) => {
+      busListeners.add(listener);
+
+      return () => {
+        busListeners.delete(listener);
+      };
     }
   } as unknown as GameBus;
   const page: EnginePage = {
@@ -145,6 +164,7 @@ const harness = () => {
   };
 
   return {
+    busListeners,
     canvas: {} as HTMLCanvasElement,
     contexts,
     definition,
@@ -380,13 +400,16 @@ describe('createEngine', () => {
   });
 
   test('dispose releases the scene, then the loop, the KTX2 loader and the renderer, once', async () => {
-    const { canvas, definition, log, options, scenes } = harness();
+    const { busListeners, canvas, contexts, definition, log, options, scenes } =
+      harness();
 
     scenes.set('match', definition('match'));
 
     const engine = await createEngine(canvas, options);
 
     await engine.loadScene('match', {});
+    expect(busListeners.size).toBe(1);
+    expect(contexts[0]?.viewport.current().dpr).toBe(1);
     log.length = 0;
     engine.dispose();
     expect(log).toEqual([
@@ -396,6 +419,8 @@ describe('createEngine', () => {
       'ktx dispose',
       'renderer dispose'
     ]);
+    // The engine's viewport follows the bus for the page's life and lets go with the engine.
+    expect(busListeners.size).toBe(0);
     engine.dispose();
     expect(log).toHaveLength(5);
     expect(await engine.loadScene('match', {})).toEqual({ kind: 'aborted' });
