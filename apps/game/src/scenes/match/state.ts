@@ -1,7 +1,7 @@
 // The match scene's discrete state: its phase, the network status the panel shows, the failure that stopped it, the
 // room's public id and the versions it was loaded with; whether this device holds the active-match record is derived.
-// Pure: no three.js, no clock, no I/O. The scene's effect runner writes the record and publishes the status (T-381
-// wires it; until then `renderer/match-engine.ts` keeps the same rules in its own variables).
+// Pure: no three.js, no clock, no I/O. The net session's effect runner (`net/net-session.ts`, T-381) writes the record
+// and publishes the status.
 
 import type { SceneLifecycleAction } from '../../engine/scenes/scene-definition.ts';
 import type { Versions } from '../../engine/versions/versions.ts';

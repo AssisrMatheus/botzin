@@ -42,7 +42,7 @@ returns the scene the manager drives:
   `pagehide` handling are the engine's.
 
 The body itself still lives in `renderer/match-engine.ts` (entities, camera, sim, net, audio, effects, HUD, warm-up,
-seam) and is cut into the scene's own modules by T-381 to T-393. Its boot and its world are already out of it:
+seam) and is cut into the scene's own modules by T-382 to T-393. Its boot and its world are already out of it:
 `scenes/match/sim/sim-files.ts` and `scenes/match/world.ts` (below). A host shares its room through the page's
 `shareRoom`, and a version reload goes through the page's `replace`: the match reads and writes no URL.
 
@@ -146,8 +146,8 @@ panel shows (`local`, or `waiting`, `failed`, `playing`, `left`), the failure me
 `Versions` it was loaded with. Whether this device holds the match's active-match record is derived
 (`selectHoldsRecord`: the status is `playing` and the phase is `playing`), so it is not a field.
 
-The rules are the ones `renderer/match-engine.ts` applies today in its own variables (`netStatus`, `recordActive`,
-`joined`, `left`, `stop`), which the reducer replaces when the net session is cut out (T-381):
+The reducer is the one home of these rules: the body's `netStatus` and `recordActive` variables are gone, and the net
+session ([below](#the-net-session)) drives it:
 
 - **Join.** The opponent's first join (from `waiting` or `failed`) shows `playing` and, while the match still runs,
   writes the record: the room id and the versions, never the secret (INV-NET-003,
@@ -194,12 +194,42 @@ local; net, the `onTick` fan-out and everything drawn stay in the body.
 - **Rays.** `rayCast`, `rayT` and `terrainCast` read the local session, else the rollback one the body hands over with
   `useNet`, and return the no-hit value (`-1`, normal zeros) when there is none.
 
+## The net session
+
+`scenes/match/net/net-session.ts` (`createMatchNet`, T-381) owns what happens when the opponent joins, sends, leaves
+or never comes, and the match's state store (`state.ts`). It holds no game rule: rollback, prediction and the desync
+check are inside the module. The body gives it the rollback session and driver factories, the sim loop's hand-over
+methods (`useNet`, `useDriver`, `setLatest`, `advance`, `failure`, `fail`), the panel's `publish`, the storage of the
+active-match record, the room id (null for a local match) and the versions the record carries.
+
+- **Effects.** `dispatch(action)` folds the action through `matchReducer`, then runs each effect it returned once, in
+  the order returned: `writeActiveMatch`, `publishNet`, `clearActiveMatch`. The reducer performs none.
+- **Connect.** `connect(makeLink)` builds the link around the session's handlers, starts the pump on
+  `setInterval(PUMP_MS)` (8 ms, ADR 0006) once and publishes the status. A local match, a second call and a disposed
+  session do nothing.
+- **Join.** The first join creates the rollback session, hands it and its driver to the loop, takes the first snapshot
+  and only then dispatches `match/opponentJoined` (the record, then the status `playing`). A refused session or a first
+  snapshot that is an error stops the match with that error and writes no record. A later join does nothing.
+- **Message.** The driver applies it and the loop keeps the latest snapshot; one that is an error stops the match. A
+  message before the join or after the loop stopped is dropped.
+- **Leave.** While `playing`, the session is told the peer left; a failure stops the match, else `match/opponentLeft`
+  (the status `left`, then the record cleared).
+- **Stops.** A failure that stops the match (a desync, a sim error) is dispatched as `match/stopped`, and the sim
+  reporting the match over as `match/over`; each clears the record the join wrote, once (T-366 mutants #184, #185, #187).
+- **Pump.** Each run feeds the elapsed time (none on the first run after a join, at most `MAX_FRAME_MS`) to the loop,
+  unless halted (paused, manual clock) or before the join, and publishes the counters every `NET_HUD_MS` (250 ms).
+- **Dispose.** Clears the pump, closes the link, frees the rollback session and the store; a second call does nothing.
+
+A failed connection attempt (a refused version included, which the version gate reports through the same callback)
+shows `failed` only while waiting; the link and the pump keep running, as before, so a later join still starts the match.
+
 ## Covers
 
 - `apps/game/src/scenes/match/` the match scene's files (moved by T-376; the scene's composition follows in T-377 to T-393)
-- `apps/game/src/renderer/match-engine.ts` the match's body, until T-381 to T-393 cut it into the scene's modules
+- `apps/game/src/renderer/match-engine.ts` the match's body, until T-382 to T-393 cut it into the scene's modules
 - `apps/game/src/scenes/match/match-params.ts` the lever groups the match binds
 - `apps/game/src/scenes/match/world.ts` the match's world: its build order, disposer and the world part of a frame
 - `apps/game/src/scenes/match/world/` the match's scenery, scene objects, sun flare, replicas, precipitation, projected shadows and emitters
 - `apps/game/src/scenes/match/sim/sim-files.ts` the boot files and their named errors
 - `apps/game/src/scenes/match/sim/sim-loop.ts` the match's sim loop: session, driver, failure, time block, alpha ring and rays (T-380)
+- `apps/game/src/scenes/match/net/net-session.ts` the match's net session: join, message and leave handling, the rollback pump, the link and the state store with its effect runner (T-381)

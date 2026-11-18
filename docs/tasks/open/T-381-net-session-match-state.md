@@ -1,9 +1,9 @@
 # T-381: Net session and the match state
 
 - **Goal:** G1
-- **Agent:** main loop (the orchestrator session itself; [Main loop first](../../architecture/agent-loop.md#main-loop-first)); validator: re-architect
+- **Agent:** re-analyst (Sonnet, scope-only worktree; owner method 2026-11-18); validator: re-architect
 - **Oracle:** `state.test.ts` additions (waiting → playing → left; failed while waiting; `over` clears the record; no record for a local room); `net-session.test.ts` with a fake link and session; `bun run e2e/run.ts --mode relay` (one two-browser match) PASS; `e2e/versions.ts` record cases PASS.
-- **Attempts:** 0/3
+- **Attempts:** 1/3
 - **Depends on:** T-380.
 - **Parent:** T-370
 
@@ -40,3 +40,13 @@ gone (owner Q13).
 ## Questions
 
 ## Attempt log
+
+### Attempt 1 (re-analyst worker, 2026-11-18)
+
+- Created `scenes/match/net/net-session.ts` (`createMatchNet`) and `net-session.test.ts` (25 tests, fake link, session, driver and timer); the reducer (`state.ts`) now drives the net status, the record and stop through the session's store and effect runner; `recordActive`, `netStatus`, `localClient`, `opponent`, `netLink`, `netDriver`, `netSession`, `joined`, `received`, `left`, the pump and `publishNet` are gone from `match-engine.ts`. `state.test.ts` gained 5 lifecycle and purity tests.
+- Checks: relay PASS (runs/57825d0-84a7e314a56a56f9/t381-relay), dev:match PASS on a second run (runs/57825d0-5b3a6d6db46777ca; the first FAIL was a wall-clock tick check while three browser jobs ran together), versions: record cases 9-11 PASS; cases 1 and 1d FAIL "CDN root escapes work/" because the worktree's work/ is a link (environment, not code; rerun in the main tree).
+- Not done as rule 8 words it: a failed link or version refusal sets `failed` but does not close the link, as the body always did (a later join must still start the match; reducer test "a join after a failed connection attempt"). Closing it would change behaviour.
+- Follow-up (same attempt): rule 8 reworded to the body's behaviour; pinned by `net-session.test.ts` ("a failed connection ends in the failed state, leaves the link and the pump running, and a later join still starts the match"; the failed status with its reason is the gate's log line, the state holds `failed`).
+- Hand mutants (39, each applied alone to `net-session.ts` or `state.ts`, both test files run, then reverted; sources diffed identical after): KILLED 36. Killed include: the three record clears (reducer clear removed, stop without clear, over without clear), local guard in `connect`, single start, dispose clears pump / closes link / frees session, second dispose, message dropped after a stop, effect queue not cleared, effects reversed, write and clear effects removed, join/useNet/useDriver/setLatest removed, pump halted, interval, delta clamp, first delta zero, restart at join, publish fields. Survivors first run: "over only when holding", "left needs playing", pump period 8 -> 9; each got a test (local/waiting over keeps phase playing; second leave tells the session once; PUMP_MS pinned to 8) and now dies.
+- Three survivors left, all equivalent: `publishStats` local guard (no path reaches it with `local`: a local match never connects and the reducer emits no publish), the reducer's `roomId === null` join guard (a local match is `net: 'local'`, so the next check already returns), and a no-op replacement of mine in `stopped`.
+- **Rule 8 (orchestrator):** the rule list first asked a failed link to close the link and stop the pump; the body keeps both running and a later join still starts the match, so the rule was reworded to that behaviour before validation (`work/t381/oracle/rules.md`).

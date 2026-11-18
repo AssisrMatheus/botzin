@@ -53,10 +53,6 @@ import {
 import { createWaterVolume } from '../effects/water-volume.ts';
 import { readWorldEmitters } from '../effects/world-emitter-data.ts';
 import { FRAME_DELTA_S, FRAME_ELAPSED_S } from '../engine/loop.ts';
-import {
-  clearActiveMatch,
-  writeActiveMatch
-} from '../engine/versions/active-match.ts';
 import { BUILD_RELEASE } from '../engine/versions/build-versions.ts';
 import { DEV } from '../engine/versions/compatibility.ts';
 import {
@@ -103,6 +99,7 @@ import { createHudWiring } from '../scenes/match/hud-wiring.ts';
 import { createMatchHudFeed } from '../scenes/match/match-hud-feed.ts';
 import { createNetDriver } from '../scenes/match/net/net-driver.ts';
 import { createNetLink } from '../scenes/match/net/net-link.ts';
+import { createMatchNet, NET_HUD_MS } from '../scenes/match/net/net-session.ts';
 import { gateIoOf } from '../scenes/match/net/select-transport.ts';
 import { createInputSource } from '../scenes/match/sim/input-source.ts';
 import { clientIdsOf } from '../scenes/match/sim/match-setup.ts';
@@ -213,13 +210,6 @@ const fieldItemLimit = (content: unknown) => {
   return typeof limit === 'number' ? limit : null;
 };
 
-/**
- * How often a rollback match runs its loop and moves its messages, in milliseconds. The loop is not tied to the draw
- * rate: a slow frame must not delay inputs the other peer is waiting for (ADR 0006).
- */
-const PUMP_MS = 8;
-/** How often the network panel is refreshed from the module's counters. */
-const NET_HUD_MS = 250;
 /** How many events the test seam keeps. */
 const EVENT_TRAIL = 500;
 
@@ -604,8 +594,6 @@ export const createMatchEngine = async (
     sim
   });
   const { rayCast, rayT, terrainCast } = simLoop;
-  // A match over the network: the rollback session and its driver exist once the opponent has joined.
-  let netSession: NetSession | undefined;
 
   // The bots' footprints (T-185): the original's `footprint*.png` come from the dev server only (INV-ORIGINALS-002), so a
   // production build or a checkout without the converted images leaves none.
@@ -757,9 +745,9 @@ export const createMatchEngine = async (
 
   /** A networked client that does not hold the turn: its camera orbits the acting bot (T-178). */
   const waitingClient = (snapshot: RenderSnapshot) =>
-    localClient !== null &&
+    matchNet.localClient() !== null &&
     snapshot.hud.turnClient !== null &&
-    snapshot.hud.turnClient !== localClient;
+    snapshot.hud.turnClient !== matchNet.localClient();
 
   /** The snapshot's entity with `id`, found by index so no closure or iterator is made per call (T-330). */
   const entityById = (snapshot: RenderSnapshot, id: number) => {
@@ -843,14 +831,65 @@ export const createMatchEngine = async (
     sample: { readonly pitch: number; readonly yaw: number }
   ) => rig.route(rigTarget(snapshot), sample, controls.view().freeLook);
 
-  let netDriver: ReturnType<typeof createNetDriver> | undefined;
-  let netLink: ReturnType<typeof createNetLink> | undefined;
-  /** Whether this page wrote the active-match record and has not cleared it yet. */
-  let recordActive = false;
-  let netStatus: 'failed' | 'left' | 'local' | 'playing' | 'waiting' =
-    room.kind === 'local' ? 'local' : 'waiting';
-  let localClient: null | number = null;
-  let opponent: string | undefined;
+  // The net session (T-381): the rollback session and its driver exist once the opponent has joined; it owns the
+  // match's state (the network status, the active-match record, the failure that stopped it) and the link.
+  const matchNet = createMatchNet({
+    /** Builds the rollback driver of the opponent that joined. */
+    createDriver: ({ clientId, send, session }) =>
+      createNetDriver({
+        inputs: createInputSource({
+          clientIds: [clientId],
+          controls,
+          look: routeLook,
+          script: script
+            ? createFireScript({
+                aim,
+                client: clientId,
+                holdTicks: 10,
+                idleTurns: idle,
+                shots,
+                /** T-153: the aim reads the trajectory aid's path of the bot it charges. */
+                trajectory: (buffer) => session.trajectory(buffer)
+              })
+            : undefined
+        }),
+        keys,
+        /** The monotonic clock the delay controller reads. */
+        now: () => performance.now(),
+        onTick,
+        send,
+        session
+      }),
+    /** Creates the rollback session as the client the two transport ids decide. */
+    createSession: (clientId) =>
+      sim.createNetSession(
+        {
+          content: contentText,
+          setup: JSON.stringify(setup),
+          shapes: shapeBlob,
+          terrain: terrainFile
+        },
+        clientId
+      ),
+    debugPerformance,
+    fail: simLoop.fail,
+    /** A rollback match runs on its own timer, which waits while paused or on the manual clock. */
+    halted: () => manualClock || paused,
+    log,
+    loop: simLoop,
+    /** Tells the network panel. */
+    publish: (net) => {
+      bus.dispatch({ net, type: 'net/update' });
+    },
+    roomId: room.kind === 'local' ? null : room.roomId,
+    storage: localStorage,
+    // The match runs only in a development build, whose sim is `dev`.
+    versions: {
+      assets: BUILD_RELEASE.assets,
+      client: BUILD_RELEASE.client,
+      sim: DEV
+    }
+  });
   // Chat over the net link, kill lines, the lag icon and the crosshair feeds (T-180).
   const camDir = new Vector3();
   const hudFeeds = createHudWiring({
@@ -879,15 +918,15 @@ export const createMatchEngine = async (
     controls: () => controls.view(),
     local: room.kind === 'local',
     /** Supplies local client to the match layer. */
-    localClient: () => localClient,
+    localClient: () => matchNet.localClient(),
     /** Supplies now to the match layer. */
     now: () => performance.now(),
     /** Supplies random to the match layer. */
     random: () => Math.random() * 100,
     /** Supplies send reliable to the match layer. */
-    sendReliable: (bytes) => netLink?.sendReliable(bytes) ?? false,
+    sendReliable: (bytes) => matchNet.link()?.sendReliable(bytes) ?? false,
     /** Supplies since last received ms to the match layer. */
-    sinceLastReceivedMs: () => netLink?.sinceLastReceivedMs() ?? null,
+    sinceLastReceivedMs: () => matchNet.link()?.sinceLastReceivedMs() ?? null,
     /** The session's terrain and static ray cast. */
     terrainT: (from, to) =>
       rayT(from as [number, number, number], to as [number, number, number])
@@ -985,7 +1024,7 @@ export const createMatchEngine = async (
       seed,
       /** The bot the strike ends on, read from the session's state on the tick that fires it (T-235). */
       target: (index, out) =>
-        (simLoop.session() ?? netSession)?.lightningTarget(
+        (simLoop.session() ?? matchNet.session())?.lightningTarget(
           bridge.ruleBuffer,
           seed,
           index,
@@ -1023,7 +1062,7 @@ export const createMatchEngine = async (
     effects?.onTick(report.snapshot, report.events);
     footprints.onTick(report.snapshot);
     if (aid !== undefined) {
-      const active = simLoop.session() ?? netSession;
+      const active = simLoop.session() ?? matchNet.session();
       const dots = active?.trajectory(aidPath) ?? 0;
 
       active?.trajectoryEnd(aidEnd);
@@ -1065,29 +1104,6 @@ export const createMatchEngine = async (
         netEvents.shift();
       }
     }
-  };
-
-  /** Publishes the rollback session's status and counters to the network panel. */
-  const publishNet = () => {
-    if (netStatus === 'local') {
-      return;
-    }
-
-    const stats = netSession?.stats();
-
-    bus.dispatch({
-      net: {
-        client: localClient,
-        confirmedTick: stats?.confirmedTick ?? 0,
-        delay: stats?.delay ?? 0,
-        desync: (stats?.desyncTick ?? 0) > 0,
-        predicted: stats?.predicted ?? 0,
-        rollbacks: stats?.rollbacks ?? 0,
-        stalls: stats?.stalls ?? 0,
-        status: netStatus
-      },
-      type: 'net/update'
-    });
   };
 
   /**
@@ -1799,21 +1815,13 @@ export const createMatchEngine = async (
   const showFailure = (error: Error) => {
     // A stopped match (a desync, a sim error) cannot be rejoined: the device no longer has an active match.
     // spec: docs/specs/release/versions.md#carrying-the-versions
-    if (recordActive) {
-      clearActiveMatch(localStorage);
-      recordActive = false;
-    }
+    matchNet.dispatch({ message: error.message, type: 'match/stopped' });
     log.error('simulation stopped', { message: error.message });
     bus.dispatch({
       message: error.message,
       status: 'error',
       type: 'renderer/failed'
     });
-  };
-
-  /** Stops the match with the failure: the HUD shows it and nothing advances. */
-  const stop = (error: Error) => {
-    simLoop.fail(error);
   };
 
   const timestamps: { frame: number; value: number }[] = [];
@@ -1930,9 +1938,8 @@ export const createMatchEngine = async (
 
     if (drawn !== undefined) {
       // The match is over: the device no longer has an active match to reopen (versions.md, "Carrying the versions").
-      if (recordActive && drawn.hud.phase === 'over') {
-        clearActiveMatch(localStorage);
-        recordActive = false;
+      if (drawn.hud.phase === 'over') {
+        matchNet.over();
       }
 
       simLoop.recordAlpha();
@@ -1969,6 +1976,8 @@ export const createMatchEngine = async (
     const nowMs = performance.now();
 
     // The module's counters are read at most four times a second, like the network panel.
+    const netSession = matchNet.session();
+
     if (netSession !== undefined && nowMs - lastNetStatsAt >= NET_HUD_MS) {
       lastNetStatsAt = nowMs;
       lastNetStats = netSession.stats();
@@ -1982,7 +1991,7 @@ export const createMatchEngine = async (
       inputDelay: stats?.delay ?? 0,
       maxInputDelay: stats?.maxDelay ?? 0,
       maxRollbackDepth: stats?.maxDepth ?? 0,
-      netStatus,
+      netStatus: matchNet.state().net,
       rollbackDepth:
         stats === undefined ? 0 : Math.max(0, stats.tick - stats.confirmedTick),
       rollbacks: stats?.rollbacks ?? 0,
@@ -2007,234 +2016,31 @@ export const createMatchEngine = async (
   /** Stops routing the chat's gesture commands. */
   let detachGestures: () => void = () => undefined;
 
-  /** The opponent is reachable: start the rollback session as the client the two transport ids decide. */
-  const joined = ({
-    clientId,
-    peer
-  }: {
-    readonly clientId: number;
-    readonly peer: string;
-  }) => {
-    // A peer that leaves and comes back does not restart the match.
-    if (netSession !== undefined) {
-      return;
-    }
-
-    const created = sim.createNetSession(
-      {
-        content: contentText,
-        setup: JSON.stringify(setup),
-        shapes: shapeBlob,
-        terrain: terrainFile
-      },
-      clientId
-    );
-
-    if (created instanceof Error) {
-      stop(created);
-
-      return;
-    }
-
-    netSession = created;
-    simLoop.useNet(created);
-    // spec: docs/specs/release/versions.md#carrying-the-versions
-    // The device remembers the match, so a new tab or a reload opens the client it requires (versions.md, "Carrying
-    // the versions"): the room id and the versions, never the secret (INV-NET-003). The match runs only in a
-    // development build, whose sim is `dev`.
-    if (room.kind !== 'local') {
-      writeActiveMatch(localStorage, room.roomId, {
-        assets: BUILD_RELEASE.assets,
-        client: BUILD_RELEASE.client,
-        sim: DEV
-      });
-      recordActive = true;
-    }
-    opponent = peer;
-    localClient = clientId;
-    netDriver = createNetDriver({
-      inputs: createInputSource({
-        clientIds: [clientId],
-        controls,
-        look: routeLook,
-        script: script
-          ? createFireScript({
-              aim,
-              client: clientId,
-              holdTicks: 10,
-              idleTurns: idle,
-              shots,
-              /** T-153: the aim reads the trajectory aid's path of the bot it charges. */
-              trajectory: (buffer) => netSession?.trajectory(buffer) ?? 0
-            })
-          : undefined
-      }),
-      keys,
-      /** The monotonic clock the delay controller reads. */
-      now: () => performance.now(),
-      onTick,
-      /** Moves one message to the opponent. */
-      send: (bytes) => {
-        netLink?.send(bytes);
-      },
-      session: created
-    });
-    // The net driver takes the milliseconds as a number (a rollback match runs on its own timer, not on the draw rate).
-    const net = netDriver;
-
-    // The fed time as a cell, as the local driver keeps it (`net.stats()` builds an object).
-    const netFed: [number] = [0];
-
-    simLoop.useDriver({
-      /** Feeds the frame's milliseconds to the rollback driver, which takes them as a number. */
-      advanceBlock: (block) => {
-        netFed[0] += Math.max(0, block.deltaMs);
-
-        return net.advance(block.deltaMs);
-      },
-      fedMs: netFed,
-      latest: net.latest,
-      stats: net.stats
-    });
-
-    const first = netDriver.latest();
-
-    if (first instanceof Error) {
-      stop(first);
-
-      return;
-    }
-
-    simLoop.setLatest(first);
-    lastPump = undefined;
-    netStatus = 'playing';
-    publishNet();
-    log.debug('opponent joined', { client: clientId });
-  };
-
-  /** The opponent's frames go straight to the module; a rollback they cause shows in the next draw. */
-  const received = (bytes: Uint8Array) => {
-    if (netDriver === undefined || simLoop.failure() !== undefined) {
-      return;
-    }
-
-    const dropped = netDriver.receive(bytes);
-
-    if (dropped !== undefined) {
-      log.warn('peer message dropped', { message: dropped.message });
-    }
-
-    const current = netDriver.latest();
-
-    if (current instanceof Error) {
-      stop(current);
-
-      return;
-    }
-
-    simLoop.setLatest(current);
-  };
-
-  /** The opponent left: its missing inputs are neutral from now on. */
-  const left = () => {
-    opponent = undefined;
-
-    if (netSession === undefined || netStatus !== 'playing') {
-      return;
-    }
-
-    const failed = netSession.peerLeft();
-
-    if (failed !== undefined) {
-      stop(failed);
-
-      return;
-    }
-
-    netStatus = 'left';
-    publishNet();
-    clearActiveMatch(localStorage);
-    recordActive = false;
-  };
-
-  let lastPump: number | undefined;
-  let lastNetPublish = 0;
-  let pumpTimer: ReturnType<typeof setInterval> | undefined;
-
-  /** The rollback match's loop: real time into the fixed loop, messages out, counters to the panel. */
-  const pumpWork = () => {
-    const nowMs = performance.now();
-    const delta =
-      lastPump === undefined ? 0 : Math.min(nowMs - lastPump, MAX_FRAME_MS);
-
-    lastPump = nowMs;
-
-    if (netDriver === undefined || manualClock || paused) {
-      return;
-    }
-
-    simLoop.time.deltaMs = delta;
-    simLoop.advance();
-
-    if (nowMs - lastNetPublish >= NET_HUD_MS) {
-      lastNetPublish = nowMs;
-      publishNet();
-    }
-  };
-
-  /** Measures the separate rollback pump only for debug sessions. */
-  const pump = () => {
-    if (debugPerformance) performance.mark('botzin:sim:pump:start');
-    pumpWork();
-    if (debugPerformance) {
-      performance.mark('botzin:sim:pump:end');
-      performance.measure(
-        'botzin:sim',
-        'botzin:sim:pump:start',
-        'botzin:sim:pump:end'
-      );
-      performance.clearMarks('botzin:sim:pump:start');
-      performance.clearMarks('botzin:sim:pump:end');
-    }
-  };
-
   if (room.kind !== 'local' && transportPlan !== undefined) {
     if (room.kind === 'host') {
       // The credentials go in the address bar's fragment, which the browser never sends anywhere (INV-NET-003).
       page.shareRoom(room);
     }
 
-    netLink = createNetLink({
-      lagMs,
-      /** Publishes an unsuccessful connection attempt while still waiting for an opponent. */
-      onFailure: () => {
-        if (netStatus === 'waiting') {
-          netStatus = 'failed';
-          publishNet();
-        }
-      },
-      onJoin: joined,
-      onLeave: left,
-      onMessage: received,
-      onReliable: hudFeeds.receive,
-      transport: transportPlan.connect({
-        io: gateIoOf(page),
-        roomId: room.roomId,
-        secret: room.secret
+    matchNet.connect((handlers) =>
+      createNetLink({
+        ...handlers,
+        lagMs,
+        onReliable: hudFeeds.receive,
+        transport: transportPlan.connect({
+          io: gateIoOf(page),
+          roomId: room.roomId,
+          secret: room.secret
+        })
       })
-    });
-    pumpTimer = setInterval(pump, PUMP_MS);
-    publishNet();
+    );
   }
 
   /** Releases the bus bindings, the key listeners and everything the match created; the renderer is the engine's. */
   const dispose = () => {
-    clearInterval(pumpTimer);
+    matchNet.dispose();
     hudFeeds.dispose();
-    void netLink?.dispose();
     simLoop.dispose();
-    netSession?.free();
-    netSession = undefined;
     detachControls();
     detachGestures();
     stopResize();
@@ -3085,22 +2891,22 @@ export const createMatchEngine = async (
       /** Events the module reported (confirmed ticks only), oldest first. */
       events: () => [...netEvents],
       /** The state hash of every confirmed tick from `fromTick` on. */
-      hashes: (fromTick = 0) => netSession?.hashes(fromTick) ?? [],
+      hashes: (fromTick = 0) => matchNet.session()?.hashes(fromTick) ?? [],
       /** What the page configured, so a test can see which transport ran and that no TURN server was used. */
       info: () => ({
-        client: localClient,
+        client: matchNet.localClient(),
         ...transportPlan?.info,
-        opponent: opponent !== undefined,
-        ...netLink?.stats()
+        opponent: matchNet.hasOpponent(),
+        ...matchNet.link()?.stats()
       }),
       /** Stops the module from simulating beyond `tick` (0 lifts the limit). */
       limit: (tick: number) => {
-        netSession?.limit(tick);
+        matchNet.session()?.limit(tick);
       },
       /** The module's counters, or undefined before the opponent joined. */
-      stats: () => netSession?.stats(),
+      stats: () => matchNet.session()?.stats(),
       /** `local`, `waiting`, `playing` or `left`. */
-      status: () => netStatus
+      status: () => matchNet.state().net
     },
     /**
      * Test seam behind `?debug` (T-117): the renderer's memory counters and the sizes of the pools this engine keeps,

@@ -304,3 +304,73 @@ describe('matchReducer: phases and the network status', () => {
     }
   });
 });
+
+// spec: docs/specs/game/scenes/match.md#state
+describe('matchReducer: the net status lifecycle (T-381)', () => {
+  test('waiting, then playing at the join, then left at the leave, with each effect in its order', () => {
+    const { effects, state } = play('room-1', [
+      { type: 'match/opponentJoined' },
+      { type: 'match/opponentLeft' }
+    ]);
+
+    expect(state.net).toBe('left');
+    expect(effects).toEqual([
+      { roomId: 'room-1', type: 'writeActiveMatch', versions: VERSIONS },
+      { status: 'playing', type: 'publishNet' },
+      { status: 'left', type: 'publishNet' },
+      { type: 'clearActiveMatch' }
+    ]);
+  });
+
+  test('failed while waiting publishes once and holds no record', () => {
+    const { effects, state } = play('room-1', [
+      { type: 'match/connectionFailed' },
+      { type: 'match/connectionFailed' }
+    ]);
+
+    expect(state.net).toBe('failed');
+    expect(effects).toEqual([{ status: 'failed', type: 'publishNet' }]);
+    expect(selectHoldsRecord(state)).toBe(false);
+  });
+
+  test('over clears the record the join wrote, and nothing more', () => {
+    const { effects, state } = play('room-1', [
+      { type: 'match/opponentJoined' },
+      { type: 'match/over' }
+    ]);
+
+    expect(state.phase).toBe('over');
+    expect(effects.map((effect) => effect.type)).toEqual([
+      'writeActiveMatch',
+      'publishNet',
+      'clearActiveMatch'
+    ]);
+  });
+
+  test('a local room writes no record and publishes no status through any action', () => {
+    const { effects } = play(null, [
+      { type: 'match/opponentJoined' },
+      { type: 'match/connectionFailed' },
+      { type: 'match/opponentLeft' },
+      { type: 'match/over' },
+      { message: 'x', type: 'match/stopped' }
+    ]);
+
+    expect(effects).toEqual([]);
+  });
+
+  test('the reducer is pure: equal state and action give equal results and the input is untouched', () => {
+    const start = initialMatchState('room-1', VERSIONS);
+    const snapshot = JSON.stringify(start);
+    const first: MatchEffect[] = [];
+    const second: MatchEffect[] = [];
+    const action: MatchAction = { type: 'match/opponentJoined' };
+
+    const one = matchReducer(start, action, (effect) => first.push(effect));
+    const two = matchReducer(start, action, (effect) => second.push(effect));
+
+    expect(one).toEqual(two);
+    expect(first).toEqual(second);
+    expect(JSON.stringify(start)).toBe(snapshot);
+  });
+});
