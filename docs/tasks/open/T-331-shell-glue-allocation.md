@@ -51,6 +51,12 @@ with the app; per-frame allocation in port code may not).
 
 - **Allocation investigation (T-360, 2026-11-17, [`work/t-360/alloc/report.md`](../../../work/t-360/alloc/report.md)):** H1 `hud-same.ts` re-renders the Classic HUD on power/pitch/yaw tenths (~470 B/frame), H2 `Chat.tsx` not memoised (~90 B), H3 dev panel (~180 B), H4 `CenterPrint` (~31 B), S one-sample texts.
 
+- **Parked (owner, 2026-11-19, session 9):** "Park the HUD task for now, there will be another HUD update after the entire
+  architecture refactor is finished." The React HUD's remaining allocation sites (a React commit on each shot-driven value
+  change; `work/t400/proposal-shell.md`) wait for that HUD update. Session 9's partial work (charge bar written live,
+  `classicWithoutChargeSame`, `keepWhileSame`, `Chat` memo; shell sites 76 to 68 on `c847aaa-96c0810d723c8dc5`) is kept
+  unmerged as `work/t400/shell/t400-shell.patch` plus `work/t400/shell/new/`, with its records in `work/t400/shell/runs/`.
+
 ## Accepted sites (proposed)
 
 Rule v2 `steady` entries (attempt 6, 2026-11-17; the earlier proposals are replaced). `maxFrames` is the most distinct frames a site was

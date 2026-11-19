@@ -44,6 +44,12 @@ No port code allocates on the frame or tick path anywhere in the app.
 - Work it after the match body is split (T-380 to T-393): the split moves most of these sites, and some go with it
   (T-380 `advanceBlock`, T-382 `place`, T-389 `draw`).
 
+- **Parked (owner, 2026-11-19, session 9):** "Park the HUD task for now, there will be another HUD update after the entire
+  architecture refactor is finished." T-400 closes without the shell area (T-331): the React HUD's remaining allocation sites (a React commit on each shot-driven value
+  change; `work/t400/proposal-shell.md`) wait for that HUD update. Session 9's partial work (charge bar written live,
+  `classicWithoutChargeSame`, `keepWhileSame`, `Chat` memo; shell sites 76 to 68 on `c847aaa-96c0810d723c8dc5`) is kept
+  unmerged as `work/t400/shell/t400-shell.patch` plus `work/t400/shell/new/`, with its records in `work/t400/shell/runs/`.
+
 ## Questions
 
 ## Attempt log

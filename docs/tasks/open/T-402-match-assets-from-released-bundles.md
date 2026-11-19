@@ -29,6 +29,9 @@ version names, so a production page plays a match from the CDN.
   from the dev server's `/__dev/` routes (`plan-assets.ts` returns empty lanes; `scenes/match/driver.ts`,
   `singlecannon-effects.ts`, `hud.ts`, `audio.ts`, `render-kit/world/environment.ts`), so a production host stops at
   boot (owner answer Q17, T-370). Released bundles with per-file sha256 exist under `work/cdn/assets/<version>/`.
+- **Reference (owner, 2026-11-19):** read how `../odinlite-game` loads its assets from a CDN, the CDN it is hosted on
+  (`ssh server:~/dev/rag-assets`) and that CDN's nginx (`ssh server:~/dev/docker`) before designing the loader and the
+  serving headers. Read-only references: copy no code; cite what you take as a pattern.
 - Outside the session-9 job; recorded in `docs/research/open-questions.md`.
 
 ## Questions

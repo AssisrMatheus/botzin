@@ -20,7 +20,7 @@ Scenes compile their pipelines before activating, and the two open measurements 
 ## Notes / evidence
 
 - Spec: [`shader-warm-up.md`](../../specs/game/engine/shader-warm-up.md), [`audio.md`](../../specs/game/engine/audio.md). Decisions: ADR 0031, ADR 0032. Rules: INV-STRUCTURE-005, INV-RELEASE-001 to 003 where versions are involved.
-- Writes only: `apps/game/src/engine/scenes/` (warm-up step), `apps/game/src/render-kit/stack/`, `apps/game/src/engine/audio-context.ts`.
+- Writes only: `apps/game/src/engine/scenes/` (warm-up step), `apps/game/src/render-kit/stack/`, `apps/game/src/engine/audio-context.ts`. Widened by the orchestrator (session 9): also `apps/game/src/engine/engine.ts`, `apps/game/src/pages/_page-params.ts` (the page reads the switch), `apps/game/e2e/warm-up-measurement.ts`, and the tests beside them.
 - Principles: [`principles.md`](../../specs/game/engine/principles.md): performance first, purely functional, decouple for reuse.
 
 ## Questions
@@ -51,3 +51,10 @@ Scenes compile their pipelines before activating, and the two open measurements 
 - Hand-mutated each: R1-02, R1-03, R1-04, R1-05, R2-06, R6-01, R6-04 each fail 1-3 tests; restored. Full `bun test src` 2087 pass 0 fail (agent-browser on PATH), tsc and `bun lint --no-script` clean.
 - 2: harness `audio` mode reads Chrome's log over CDP with a realtime positive control in the same run (seen: true; 0 warnings from the offline decode). 6: `bundle` mode runs `bun run build` first. 7, 8: patches above.
 - Records (copied to `work/t371/runs/v2/`): key `195b13d-debe205cb82c86a8`: on 13.0 ms, off 143.7 ms, audio PASS, pipelines 39 then 40 (one re-created output pipeline). Key `195b13d-e77d2eec4d3afb29`: preview, bundle, restart --strict 1/1, Classic 10/10.
+
+### Validation: V9 (Opus re-architect), second pass, 2026-11-19 - PASS
+
+`T-371: PASS - mutants 28/30 (R2-05, W4-01) - none` (`work/par/val-v9/verdict.md`). Pass 1 (V8) FAILed 21/30 on test
+gaps (`work/par/val-v8/verdict.md`); attempt 2 killed every unit survivor. Re-measured on `79f54ce`: worst of the first
+60 frames 15.0 ms with the warm-up, 148.5 ms without (key `79f54ce-22060032f901fc39`). Non-blocking follow-ups: require
+exactly one autoplay entry after the control; time the one late pipeline after `activate`.

@@ -7,8 +7,8 @@
 
 - [x] 1. Leak fix landed (`195b13d`, T-374); worktrees `bisp-7178a46`, `bisp-e0ca1e9`, `t374leak` removed
 - [x] 2. Why e2e ran at 4 fps (below)
-- [ ] 3. Close T-360: closing suites on one key (`195b13d-3fa94df04a91c130`), clean worktrees `cl-a`, `cl-b`
-- [ ] 4. Wave 1: T-394, T-398, T-401, T-371 (rule lists in `work/<task>/oracle/rules.md`), batch validator, commits
+- [x] 3. T-360 done (`004ebf2`): closing suites on one key `195b13d-621d61a1fa6992ea`, records copied to `work/runs/`
+- [ ] 4. Wave 1: T-398 (`c847aaa`, `7838e5a`), T-401 (`092d937`), T-371 (`79f54ce`), T-394 (`c385659`) committed; validation in progress
 - [ ] 5. Wave 2: T-400, zero per-frame allocation
 - [ ] 6. Final boundary, handoff, progress, push
 
@@ -49,3 +49,20 @@ passes Bun's 5 s default (fixed on main in `4a491f9`; the boundary run builds th
   died at 12:18 UTC when the Codex workspace ran out of credits, each with partial work in its worktree. All four
   continue as Sonnet re-analysts in the same worktrees (briefs `work/<task>/brief.md`, `work/t400/brief-shell.md`).
 - T-400's shell area started early (it shares no path with wave 1); its other areas wait for T-394's merge.
+
+## Validations (first pass)
+
+| Task  | Validator | Verdict | Mutants | Cause                                                                                                                 |
+| ----- | --------- | ------- | ------- | --------------------------------------------------------------------------------------------------------------------- |
+| T-398 | V7 (Opus) | FAIL    | 17/28   | CLI release loading untested; prefix names; new verdict codes and printed reason unpinned                             |
+| T-401 | V7 (Opus) | FAIL    | 21/29   | dev shape manifest untested; dev-or-released default; which detail level a headerless template keeps                  |
+| T-371 | V8 (Opus) | FAIL    | 21/30   | `match-wiring.test.ts` broken by the `engine.ts` edit; loop subscription leak unpinned; autoplay-warning reader blind |
+
+Each went to one fix worker (Sonnet): T-371 to its own agent, T-398 and T-401 to new agents in `work/wt/t398fix`,
+`t401fix` at `e571469`. Verdicts: `work/par/val-v7/verdict.md`, `work/par/val-v8/verdict.md`.
+
+- `e571469` `tooling/mutate`: an equivalent list keeps a dashed id (`R2-05`), from V8's side note.
+- T-394: the worker's first report put a new `startTrigger` site up for acceptance; the cause is `slot[i] ?? 0` on the
+  queue's `Float64Array` slots (`research/hud-allocation.md`), so the slots become plain records; back with its worker.
+- **Owner, 2026-11-19: HUD work parked** until the HUD update after the refactor. T-331's partial diff is kept unmerged
+  (`work/t400/shell/t400-shell.patch`); T-400 closes without the shell area.
