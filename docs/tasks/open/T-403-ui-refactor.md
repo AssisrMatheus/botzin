@@ -212,6 +212,10 @@ Orchestrator readings of the brief (2026-11-19; a phase that finds one wrong wri
   `top.png` that spans several components is split by component. The original's bitmaps are evidence to measure
   from, never assets the UI loads.
 
+- **Owner, 2026-11-19 (pictorial art):** pictorial art such as icons may use the original's images, served from
+  atlases grouped by context (all general icons in one atlas, all weapon icons in another, and so on). Surfaces,
+  frames and labels stay real DOM.
+
 ## Attempt log
 
 Append one entry per attempt ([`../architecture/agent-loop.md`](../architecture/agent-loop.md#attempt-log-entry)).
