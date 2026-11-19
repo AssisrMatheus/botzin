@@ -56,6 +56,8 @@ struct Job {
     releases: Vec<Release>,
     /// Selected release index.
     selected: Option<usize>,
+    /// The replay names a release the sim directory does not hold: it is refused before any engine is picked.
+    refused: bool,
 }
 
 /// Reads a file, naming it in the error.
@@ -108,41 +110,101 @@ fn options(args: &[&str], cwd: &Path) -> Option<Options> {
     })
 }
 
+/// Which sim module a run uses.
+#[derive(Debug, Eq, PartialEq)]
+enum ModulePath {
+    /// The module file to compile.
+    Path(PathBuf),
+    /// The linked sim (`--native`).
+    Linked,
+    /// The replay names a release that is not held: no engine is picked, the validator refuses it.
+    Refused,
+}
+
+/// What the sim directory holds for one replay.
+#[derive(Debug)]
+struct Selection {
+    /// Every release read from the directory entries.
+    releases: Vec<Release>,
+    /// The release whose own `sim` equals the replay's, by exact string equality.
+    selected: Option<usize>,
+    /// The module to run.
+    module: ModulePath,
+}
+
+/// Chooses the sim for a replay from `(folder, release.json bytes)` entries; no file is read.
+///
+/// A `dev` replay reads no release document and takes `<build>.wasm`; a released replay takes the module of the
+/// release whose document names it, and no module when none does.
+// spec: docs/specs/release/versions.md#carrying-the-versions
+fn select_sim(
+    sim_release: &str,
+    build: &str,
+    sim_dir: Option<&Path>,
+    entries: &[(PathBuf, Option<Vec<u8>>)],
+) -> Result<Selection, String> {
+    let mut releases = Vec::new();
+    let mut folders = Vec::new();
+    if sim_release != "dev" && sim_dir.is_some() {
+        for (folder, bytes) in entries {
+            if let Some(bytes) = bytes {
+                releases.push(Release::parse(bytes)?);
+                folders.push(folder);
+            }
+        }
+    }
+    let selected = releases
+        .iter()
+        .position(|release| release.sim == sim_release);
+    let module = match sim_dir {
+        None => ModulePath::Linked,
+        Some(_) if sim_release != "dev" && selected.is_none() => ModulePath::Refused,
+        Some(dir) => ModulePath::Path(selected.and_then(|index| folders.get(index)).map_or_else(
+            || dir.join(format!("{build}.wasm")),
+            |folder| folder.join("botzin_sim.wasm"),
+        )),
+    };
+    Ok(Selection {
+        releases,
+        selected,
+        module,
+    })
+}
+
 /// Loads everything a run needs.
 // spec: docs/specs/release/versions.md#carrying-the-versions
 fn load(options: &Options) -> Result<Job, String> {
     let replay = read(&options.replay)?;
     let header = decode_replay(&replay).map_err(|part| format!("not a replay: {part}"))?;
     let manifest = Manifest::parse(&read(&options.docs.join("manifest.json"))?)?;
-    let mut releases = Vec::new();
-    let mut release_paths = Vec::new();
+    let mut entries = Vec::new();
     if header.versions.sim_release != "dev"
         && let Some(dir) = &options.sim_dir
     {
         for entry in fs::read_dir(dir).map_err(|error| error.to_string())? {
             let entry = entry.map_err(|error| error.to_string())?;
             let path = entry.path().join("release.json");
-            if path.is_file() {
-                releases.push(Release::parse(&read(&path)?)?);
-                release_paths.push(entry.path());
-            }
+            let bytes = if path.is_file() {
+                Some(read(&path)?)
+            } else {
+                None
+            };
+            entries.push((entry.path(), bytes));
         }
     }
-    let selected = releases
-        .iter()
-        .position(|release| release.sim == header.versions.sim_release);
-    let sim = match &options.sim_dir {
-        Some(_) if header.versions.sim_release != "dev" && selected.is_none() => None,
-        Some(dir) => {
-            let path = selected
-                .and_then(|index| release_paths.get(index))
-                .map_or_else(
-                    || dir.join(format!("{}.wasm", header.sim_build)),
-                    |path| path.join("botzin_sim.wasm"),
-                );
-            Some(WasmModule::compile(&read(&path)?)?)
-        }
-        None => None,
+    let Selection {
+        releases,
+        selected,
+        module,
+    } = select_sim(
+        &header.versions.sim_release,
+        &header.sim_build,
+        options.sim_dir.as_deref(),
+        &entries,
+    )?;
+    let sim = match &module {
+        ModulePath::Path(path) => Some(WasmModule::compile(&read(path)?)?),
+        ModulePath::Linked | ModulePath::Refused => None,
     };
 
     Ok(Job {
@@ -155,6 +217,7 @@ fn load(options: &Options) -> Result<Job, String> {
         build: header.sim_build,
         releases,
         selected,
+        refused: module == ModulePath::Refused,
     })
 }
 
@@ -297,7 +360,9 @@ fn bench(options: &Options, out: &mut impl Write) -> io::Result<ExitCode> {
 
 /// The engine's name for reports.
 fn engine_name(job: &Job) -> &'static str {
-    if job.sim.is_some() {
+    if job.refused {
+        "none (the replay's sim release is not held; refused before any tick)"
+    } else if job.sim.is_some() {
         "wasmtime over the shipped sim .wasm (named and re-hashed by the replay's build id)"
     } else {
         "linked sim (native)"
@@ -345,5 +410,100 @@ pub const fn reason_of(verdict: &Verdict) -> Option<&Reason> {
     match verdict {
         Verdict::Invalid { reason, .. } => Some(reason),
         Verdict::Valid(_) => None,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A release document naming `sim` with module digest `build`.
+    fn json(sim: &str, build: &str) -> Vec<u8> {
+        format!(r#"{{"sim":"{sim}","files":{{"botzin_sim.wasm":{{"sha256":"{build}"}}}}}}"#)
+            .into_bytes()
+    }
+
+    /// Two held releases whose folders are named for neither release.
+    fn entries() -> Vec<(PathBuf, Option<Vec<u8>>)> {
+        vec![
+            (
+                PathBuf::from("d/2026-11-17-2.0.0"),
+                Some(json("2026-11-17-1.0.0", "h1")),
+            ),
+            (
+                PathBuf::from("d/other"),
+                Some(json("2026-11-17-2.0.0", "h2")),
+            ),
+            (PathBuf::from("d/plain"), None),
+        ]
+    }
+
+    #[test]
+    /// The release is chosen by the name in its own document, and its module sits in that release's folder.
+    // spec: docs/specs/release/versions.md#carrying-the-versions
+    fn release_comes_from_the_document_not_the_folder() {
+        let got = select_sim("2026-11-17-1.0.0", "h1", Some(Path::new("d")), &entries()).unwrap();
+        assert_eq!(got.selected, Some(0));
+        assert_eq!(got.releases.len(), 2);
+        assert_eq!(
+            got.module,
+            ModulePath::Path(PathBuf::from("d/2026-11-17-2.0.0/botzin_sim.wasm"))
+        );
+    }
+
+    #[test]
+    /// A held release runs its own `botzin_sim.wasm`, never `<build>.wasm`.
+    // spec: docs/specs/release/versions.md#carrying-the-versions
+    fn held_release_uses_its_module_file() {
+        let got = select_sim("2026-11-17-2.0.0", "h2", Some(Path::new("d")), &entries()).unwrap();
+        assert_eq!(
+            got.module,
+            ModulePath::Path(PathBuf::from("d/other/botzin_sim.wasm"))
+        );
+    }
+
+    #[test]
+    /// A release the directory does not hold selects nothing and is refused, not an I/O error.
+    // spec: docs/specs/release/versions.md#carrying-the-versions
+    fn unheld_release_is_refused_without_a_module() {
+        let got = select_sim("2026-11-17-3.0.0", "h1", Some(Path::new("d")), &entries()).unwrap();
+        assert_eq!(got.selected, None);
+        assert_eq!(got.module, ModulePath::Refused);
+        let empty = select_sim("2026-11-17-1.0.0", "h1", Some(Path::new("d")), &[]).unwrap();
+        assert_eq!(empty.module, ModulePath::Refused);
+    }
+
+    #[test]
+    /// A dev replay reads no release document (a malformed one is ignored) and takes the hash-named module.
+    // spec: docs/specs/release/versions.md#carrying-the-versions
+    fn dev_replay_reads_no_release_files() {
+        let broken = vec![(PathBuf::from("d/x"), Some(b"not json".to_vec()))];
+        let got = select_sim("dev", "abc", Some(Path::new("d")), &broken).unwrap();
+        assert!(got.releases.is_empty());
+        assert_eq!(got.selected, None);
+        assert_eq!(got.module, ModulePath::Path(PathBuf::from("d/abc.wasm")));
+        let released = select_sim("2026-11-17-1.0.0", "h1", Some(Path::new("d")), &broken);
+        assert!(released.is_err());
+    }
+
+    #[test]
+    /// The release name is matched exactly: a prefix of a held name selects nothing.
+    // spec: docs/specs/release/versions.md#carrying-the-versions
+    fn release_selection_is_exact() {
+        let got = select_sim("2026-11-17-1.0", "h1", Some(Path::new("d")), &entries()).unwrap();
+        assert_eq!(got.selected, None);
+        assert_eq!(got.module, ModulePath::Refused);
+        let longer =
+            select_sim("2026-11-17-1.0.00", "h1", Some(Path::new("d")), &entries()).unwrap();
+        assert_eq!(longer.selected, None);
+    }
+
+    #[test]
+    /// `--native` holds no releases and links the sim.
+    // spec: docs/specs/release/versions.md#carrying-the-versions
+    fn native_links_the_sim() {
+        let got = select_sim("2026-11-17-1.0.0", "h1", None, &entries()).unwrap();
+        assert!(got.releases.is_empty());
+        assert_eq!(got.module, ModulePath::Linked);
     }
 }

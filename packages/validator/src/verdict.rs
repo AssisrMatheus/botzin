@@ -75,7 +75,7 @@ pub enum Reason {
 
 impl Reason {
     /// A stable number for the WebAssembly entry: 1 malformed, 2 capped, 3 signatures, 4 sim build, 5 unknown
-    /// document, 6 corrupt document, 7 header, 8 start refused, 9 tick refused, 10 digest, 11 hash.
+    /// document, 6 corrupt document, 7 header, 8 start refused, 9 tick refused, 10 digest, 11 hash, 13 unknown sim release, 14 sim release mismatch.
     #[must_use]
     pub const fn code(&self) -> u32 {
         match self {
@@ -196,5 +196,50 @@ impl fmt::Display for Verdict {
             }
             Self::Invalid { tick, reason } => write!(out, "INVALID tick={tick} {reason}"),
         }
+    }
+}
+
+#[cfg(test)]
+mod code_tests {
+    use super::*;
+
+    #[test]
+    /// Every reason has its own code (13 and 14 for the release refusals), and the mismatch names both releases.
+    // spec: docs/specs/release/versions.md#carrying-the-versions
+    fn codes_are_distinct_and_mismatch_prints_both() {
+        let unknown = Reason::UnknownSimRelease("a".into());
+        let mismatch = Reason::SimReleaseMismatch {
+            replay: "rep".into(),
+            selected: "sel".into(),
+        };
+        let all = [
+            Reason::Malformed(""),
+            Reason::Capped,
+            Reason::SignaturesUnverifiable,
+            Reason::UnknownSimBuild,
+            unknown,
+            mismatch,
+            Reason::HeaderMismatch("x"),
+            Reason::StartRefused(0),
+            Reason::TickRefused(0),
+            Reason::DigestMismatch { client: 0 },
+            Reason::HashMismatch {
+                recorded: 0,
+                simulated: 0,
+            },
+        ];
+        let mut codes: Vec<u32> = all.iter().map(Reason::code).collect();
+        codes.sort_unstable();
+        codes.dedup();
+        assert_eq!(codes.len(), all.len());
+        assert_eq!(Reason::UnknownSimRelease("a".into()).code(), 13);
+        assert_eq!(all[5].code(), 14);
+        let text = all[5].to_string();
+        assert!(text.contains("rep") && text.contains("sel"), "{text}");
+        assert!(
+            Reason::UnknownSimRelease("zz".into())
+                .to_string()
+                .contains("zz")
+        );
     }
 }

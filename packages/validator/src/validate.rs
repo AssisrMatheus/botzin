@@ -335,6 +335,23 @@ mod release_tests {
             Err(Reason::UnknownSimBuild)
         );
         assert_eq!(check_release("dev", "anything", &[], None), Ok(()));
+        // A name that is a proper prefix of a held name is neither held nor selected.
+        let long = [release("2026-11-17-22.4.59", "same")];
+        assert_eq!(
+            check_release("2026-11-17-22.4.5", "same", &long, Some(&long[0])),
+            Err(Reason::UnknownSimRelease("2026-11-17-22.4.5".into()))
+        );
+        let both = [
+            release("2026-11-17-22.4.5", "same"),
+            release("2026-11-17-22.4.59", "same"),
+        ];
+        assert_eq!(
+            check_release("2026-11-17-22.4.5", "same", &both, Some(&both[1])),
+            Err(Reason::SimReleaseMismatch {
+                replay: "2026-11-17-22.4.5".into(),
+                selected: "2026-11-17-22.4.59".into()
+            })
+        );
     }
     /// An engine that counts every call which could run the match.
     struct Counter {
