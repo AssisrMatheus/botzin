@@ -92,3 +92,8 @@ pools `kit-imports.test.ts` header says "pools folder". Mutants KILLED by hand: 
   equivalent list (P10, P24, D18, D19, D24), `PASS mutate: every survivor is on the equivalent list`
   (`work/t384/oracle/run-2.log`). The validator's diff review and verdict line were not written; the next session
   reruns V2 for its verdict (the mutant result can be reused on the same pinned commit).
+
+### Validation 2 verdict (re-architect V2 resumed, 2026-11-18, session 8)
+
+- **PASS.** Mutants 50/55, the five survivors equivalent (P10, P24, D18, D19, D24; reasons in
+  `work/t384/oracle/equivalent.md`, still true at `66f6d6c`). Diff review of `66f6d6c`: no finding.

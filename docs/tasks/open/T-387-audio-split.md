@@ -119,3 +119,11 @@ content, map, blimp...})`, `sound.playOneShot` inside `onThunder`, `sound.handle
   SURVIVED, not yet judged for equivalence: A12 V08 P18 C19 C21 C22 W07 W08 W09 W10 W12 W13 D05 D06 D12 D14 D15 D21
   L01 L06 L08 B05 (`work/t387/oracle/run-1.log`, `run-1/results.txt`). Expect a FAIL on test strength: the next
   validator finishes the six unrun mutants, judges the survivors and gives the verdict; then one fix worker.
+
+### Validation 1 verdict (re-architect V2 resumed, 2026-11-18, session 8)
+
+- **FAIL, test gaps.** Mutants 103/126; P18, C19, C22, W09 equivalent (`work/t387/oracle/equivalent.md`); 19 survivors
+  are test gaps, listed with their smallest fixes in `work/par/val-v2/t387-verdict.md` (findings 2 to 13). Diff review:
+  no tick-path allocation, no URL reads, no new class, engine disposal order right, `audio.md` Covers complete. Finding
+  13 (`audio-wiring.test.ts` checks only that `blimp:` and `water:` appear) goes to T-393, which replaces that
+  source-order test; findings 2 to 12 go to one fix worker.

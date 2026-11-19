@@ -72,3 +72,12 @@ C01 C02 C03 C04 V02 B01-B12 B14; B13 (find text gone with the reorder) killed wi
 - The fixed oracle of pass 1 reran on a pinned root at `66f6d6c` (B13 rewritten to the restored order): 86 KILLED,
   survivors K06 (not counted, survives at `d052207`) and T14 (equivalent), `PASS mutate: every survivor is on the
 equivalent list` (`work/t386/oracle/run-2.log`). No verdict line yet; the next session reruns V2 for it.
+
+### Validation 2 verdict (re-architect V2 resumed, 2026-11-18, session 8)
+
+- **FAIL on test honesty only.** Mutants 86/88: T14 equivalent; K06 deferred as a gap that predates T-386
+  (`git diff -M d052207 1cc010b`); B13 rewritten to the `66f6d6c` text and killed. Finding: the test at
+  `renderer/match-engine.wiring.test.ts:94` is named "a failed start frees the effects before the sound is freed" but
+  pins the reverse (the effects are registered first, so `fail` frees the sound first, as the old body did). Smallest
+  fix: rename it "a failed start frees the sound before the effects (the effects are registered first)". That file is
+  deleted by T-393, so the T-393 worker carries the corrected name into the scene test that replaces it.
