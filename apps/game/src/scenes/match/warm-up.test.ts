@@ -228,7 +228,7 @@ describe('the warm-up frames', () => {
     expect(calls.at(-1)).toBe('idle');
   });
 
-  test('presents nothing: it never calls the HUD render, only the stack render', async () => {
+  test('the reveal frame is one stack render with no HUD render of its own (the two draws before it are frames the match presents)', async () => {
     const { calls, deps, signal } = make();
 
     await warmUpMatch(deps, signal);

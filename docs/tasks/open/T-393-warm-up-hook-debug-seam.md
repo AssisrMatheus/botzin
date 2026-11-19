@@ -3,7 +3,7 @@
 - **Goal:** G1
 - **Agent:** main loop (the orchestrator session itself; [Main loop first](../../architecture/agent-loop.md#main-loop-first)); validator: re-architect
 - **Oracle:** the T-370 oracle: `test:e2e`, Classic, MVP, levers PASS on one key, each its own job on the real GPU; the allocation gate shows zero per-frame port allocation for T-370's sites (R8); `--mode restart` back to baseline; seam shape unchanged; doc-links PASS; `git grep match-engine apps/game` empty.
-- **Attempts:** 1/3
+- **Attempts:** 2/3
 - **Depends on:** every child above.
 - **Parent:** T-370
 
@@ -135,3 +135,32 @@ lines 68 and 77 (the Inspector is private to `scenes/match/scene.ts`; `tone-grad
   `engine/index.md:12` still names `match-engine.ts`, and `Game.tsx` casts the seam from `unknown`. Order of effects
   against `2574738` kept; rule 8 met (`frame.ts frame` 21.5 to 24.1 B/frame, no T-370 site grew, no new frame-path
   site). Fix pass: the same worker, attempt 2. Reply: `work/par/val-v5/verdict.md`.
+
+### Attempt 2, re-analyst (Sonnet), 2026-11-19, worktree `work/wt/t393fix/` at `b64623d`
+
+**Findings 1 to 5 (29 surviving wiring mutants in `scene.ts`): closed.** `scene.compose.test.ts` now records what the
+fake scene receives (`add`), runs the loaded emitters, replicas and debug parts through fakes, and calls every closure
+the scene hands its modules: the trajectory aid load, the cannon additive state and `setEnabled`, the emitters' `exact`,
+`drawable`, `area` and `surfaceZ`, the footprint `hooks.add`, `shake`, the sim loop's `onTick`, `onFail` message,
+`inputs` and `look`, the rollback driver's `onTick`, keys, session and input source, `halted` (paused and manual
+clock), `publish`, `onReliable`, the driver's `labels` and `plates`, `sendReliable` with and without a link, the
+restart order (`ticks.clear` is recorded: sim reset, clear, leak), the warm-up's `latest` and `worldEmitters`
+identities, `stopMatch`, the ball's release (geometry and material `dispose` events), and, with a debug session, the
+Inspector and tracker identity in the dispose parts, the seam's inputs, the parser hand-over and `populateInspector`
+before the first `applyViewport`. To make the debug parts testable without the build gate, the scene's four debug-only
+loads moved into `loadDebugParts` (still `import.meta.env.DEV` and `DEBUG_BUILD` gated, still dynamic imports) and
+`readWorldEmitters` joined `matchModules`; the source-text gate tests were repointed to the new place.
+
+**Finding 8:** the seam's `match` object goes through `checkedMatchSeam<Seam extends DecalDebugSeam & SimDebugSeam>`
+(a generic identity: `satisfies` refuses the seam's extra members), and `Game.tsx`'s local `MatchSeams.match` has that
+type, so the `as` casts are gone.
+
+**Finding 6:** `warm-up.test.ts` "presents nothing" renamed to "the reveal frame is one stack render with no HUD render
+of its own (the two draws before it are frames the match presents)"; the `shader-warm-up.md` paragraph is in
+`attempt-2-specs.md`. **Finding 7:** patch for `engine/index.md:12` in the same file.
+
+**Proof.** `tooling/mutate` on the 29 survivors (all of them except the R8-01..03 allocation mutants), root
+`work/wt/t393fix`, 4 shards, `work/t393fix/mutate-1/`: killed 29, survived 0, "PASS mutate: every mutant killed".
+Final tree: `bun test src` 2076 pass, 1 fail (`renderer/loaded-world.test.ts`, needs `agent-browser` on PATH, as in attempt 1),
+`bunx tsc --noEmit -p .` clean, `bun lint --no-script src e2e` clean, `git grep match-engine apps/game` empty,
+`--mode restart --reload` (record under `work/t393fix/runs/`).

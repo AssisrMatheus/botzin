@@ -9,6 +9,7 @@ import type { SceneContext } from '../../engine/scenes/scene-definition.ts';
 import type { MatchData } from './resolve.ts';
 
 import { createDisposer } from '../../engine/disposer.ts';
+import { fluidRegion } from '../../render-kit/world/water-depth.ts';
 import { inFlightPeaks } from './data/in-flight-data.ts';
 import { composeMatch, type MatchModules, matchModules } from './scene.ts';
 
@@ -32,9 +33,17 @@ const CONTENT = {
   weapons: { SingleCannon: { image: { numProjectiles: 3 } } }
 };
 
+/** The newest snapshot the fake sim loop holds. */
+const SNAPSHOT_FAKE = { snapshot: true };
+
 type Options = {
   readonly blimpDelay?: number;
+  readonly debug?: boolean;
+  readonly emitters?: boolean;
   readonly host?: boolean;
+  readonly link?: boolean;
+  readonly manualClock?: boolean;
+  readonly replicas?: boolean;
   readonly startFails?: boolean;
   readonly waters?: readonly { position: number[]; scale: number[] }[];
 };
@@ -75,7 +84,31 @@ const bed = (options: Options = {}) => {
       order.push(`dispose ${name}`);
     }
   });
-  const sceneGroup = { /** The add of this fake. */ add: () => undefined };
+  /** What the scene added to the scene graph, in order. */
+  const added: unknown[] = [];
+  const sceneGroup = {
+    /** Records what is added. */
+    add: (...objects: unknown[]) => {
+      added.push(...objects);
+    }
+  };
+  const decalsGroup = { group: 'decals' };
+  const effectsGroup = { group: 'effects' };
+  const emittersGroup = { group: 'emitters' };
+  const replicasGroup = { parent: null };
+  const waterMeshes = waters.map((_water, index) => ({
+    mesh: `water-${String(index)}`
+  }));
+  const bus = {
+    /** Records the event. */
+    dispatch: (event: unknown) => {
+      note('bus.dispatch', event);
+    },
+    /** The measured viewport. */
+    getState: () => ({
+      viewport: { deviceHeight: 1, deviceWidth: 1, dpr: 1 }
+    })
+  };
   const world = {
     ...releasable('world'),
     botModel: {
@@ -86,12 +119,14 @@ const bed = (options: Options = {}) => {
       meshCount: () => 0
     },
     camera: { camera: true },
-    environment: { tuning: { waters: [] } },
+    environment: { tuning: { waters: waterMeshes } },
     lighting: { lighting: true },
     pipeline: {
       overlays: { layers: [] },
       /** The set additive active handler of this fake or option. */
-      setAdditiveActive: () => undefined,
+      setAdditiveActive: (active: boolean) => {
+        note('setAdditiveActive', active);
+      },
       /** The set exact additive handler of this fake or option. */
       setExactAdditive: () => undefined
     },
@@ -100,7 +135,15 @@ const bed = (options: Options = {}) => {
       order.push('plantLeak');
     },
     projectedShadows: { shadows: true },
-    replicas: { any: false },
+    replicas: {
+      any: options.replicas === true,
+      /** Draws the replicated shapes. */
+      draw: (shapes: unknown) => {
+        note('replicas.draw', shapes);
+
+        return { group: replicasGroup };
+      }
+    },
     scene: sceneGroup,
     sceneObjects: {
       /** The blimp position handler of this fake or option. */
@@ -114,7 +157,11 @@ const bed = (options: Options = {}) => {
     ...releasable('hud'),
     labels: 'labels',
     /** The load aid handler of this fake or option. */
-    loadAid: () => Promise.resolve(),
+    loadAid: () => {
+      order.push('hud.loadAid');
+
+      return Promise.resolve();
+    },
     plates: 'plates',
     /** The receive handler of this fake or option. */
     receive: () => undefined,
@@ -127,6 +174,8 @@ const bed = (options: Options = {}) => {
     ...releasable('simLoop'),
     /** The fail handler of this fake or option. */
     fail: () => undefined,
+    /** The newest snapshot. */
+    latest: () => SNAPSHOT_FAKE,
     rayCast: 'ray-cast',
     /** The ray t handler of this fake or option. */
     rayT: () => 1,
@@ -170,6 +219,8 @@ const bed = (options: Options = {}) => {
       order.push('matchNet.connect');
       connect({ handlers: true });
     },
+    /** The match's net link, when one is up. */
+    link: () => (options.link === true ? link : undefined),
     /** The local client handler of this fake or option. */
     localClient: () => 1,
     /** The session handler of this fake or option. */
@@ -186,9 +237,37 @@ const bed = (options: Options = {}) => {
   };
   const effects = {
     ...releasable('effects'),
-    group: {},
+    /** The cannon's shake, recorded. */
+    applyShake: (shaken: unknown) => {
+      note('applyShake', shaken);
+    },
+    /** The exact additive state. */
+    exactAdditive: () => true,
+    group: effectsGroup,
     /** The warm handler of this fake or option. */
     warm: () => undefined
+  };
+  const decals = {
+    /** The decal add hook. */
+    add: () => undefined,
+    group: decalsGroup,
+    /** The stats handler of this fake or option. */
+    stats: () => ({})
+  };
+  const emitterSet = {
+    /** Whether an emitter is alive. */
+    additiveAlive: () => false,
+    group: emittersGroup,
+    /** The warm handler of this fake or option. */
+    warm: () => undefined
+  };
+  const link = {
+    /** Records the chat bytes. */
+    sendReliable: (bytes: unknown) => {
+      note('link.sendReliable', bytes);
+
+      return true;
+    }
   };
   const matchEffects = {
     ...releasable('matchEffects'),
@@ -208,12 +287,18 @@ const bed = (options: Options = {}) => {
     detach: () => undefined
   };
   const ticks = {
-    /** The clear handler of this fake or option. */
-    clear: () => undefined,
-    /** The on tick handler of this fake or option. */
-    onTick: () => undefined,
-    /** The stop handler of this fake or option. */
-    stop: () => undefined
+    /** Logs the clear. */
+    clear: () => {
+      order.push('ticks.clear');
+    },
+    /** Records the report. */
+    onTick: (report: unknown) => {
+      note('ticks.onTick', report);
+    },
+    /** Logs the stop. */
+    stop: () => {
+      order.push('ticks.stop');
+    }
   };
   /** The const handler of this fake or option. */
   const frame = () => undefined;
@@ -228,17 +313,12 @@ const bed = (options: Options = {}) => {
   const fakes = {
     ...matchModules,
     bindRenderer: fake('bindRenderer', () => undefined),
+    clientIdsOf: fake('clientIdsOf', ['c0']),
     createActivation: fake('createActivation', activation),
     createControls: fake('createControls', {
       /** The attach of this fake. */ attach: () => () => undefined
     }),
-    createDecals: fake('createDecals', {
-      /** The add handler of this fake or option. */
-      add: () => undefined,
-      group: {},
-      /** The stats handler of this fake or option. */
-      stats: () => ({})
-    }),
+    createDecals: fake('createDecals', decals),
     createDispose: fake('createDispose', () => undefined),
     createFootprints: fake('createFootprints', {
       /** The place of this fake. */ place: () => true
@@ -263,6 +343,7 @@ const bed = (options: Options = {}) => {
 
       return Promise.resolve(world);
     },
+    createNetDriver: fake('createNetDriver', 'net-driver'),
     createNetLink: fake('createNetLink', 'link'),
     createShapeLoaders: fake('createShapeLoaders', 'loaders'),
     createSimLoop: fake('createSimLoop', simLoop),
@@ -282,6 +363,14 @@ const bed = (options: Options = {}) => {
       note('holdRenderScaleCap', held);
 
       return { /** The apply of this fake. */ apply: () => undefined };
+    },
+    /** The debug-only parts: none unless the test asks for them. */
+    loadDebugParts: () => {
+      order.push('loadDebugParts');
+
+      return Promise.resolve(
+        options.debug === true ? debugParts : noDebugParts
+      );
     },
     /** The load footprint textures handler of this fake or option. */
     loadFootprintTextures: () => Promise.resolve({}),
@@ -309,7 +398,16 @@ const bed = (options: Options = {}) => {
       return Promise.resolve(effects);
     },
     /** The load world emitters handler of this fake or option. */
-    loadWorldEmitters: () => Promise.resolve(new Error('no emitters')),
+    loadWorldEmitters: (first: unknown) => {
+      note('loadWorldEmitters', first);
+
+      return Promise.resolve(
+        options.emitters === true ? emitterSet : new Error('no emitters')
+      );
+    },
+    /** The mission's emitter nodes: one, or a refusal. */
+    readWorldEmitters: () =>
+      options.emitters === true ? { nodes: [1] } : new Error('no emitters'),
     /** The warm up match handler of this fake or option. */
     warmUpMatch: (...warmed: unknown[]) => {
       note('warmUpMatch', warmed);
@@ -317,6 +415,38 @@ const bed = (options: Options = {}) => {
       return Promise.resolve();
     }
   } as unknown as MatchModules;
+  const noDebugParts = {
+    inspector: undefined,
+    seamModule: undefined,
+    timing: undefined,
+    uniformTracker: undefined
+  };
+  const debugInspector = { inspector: true };
+  const debugTracker = { tracker: true };
+  const debugSeamModule = {
+    /** Records the seam's inputs. */
+    createDebugSeam: (seamDeps: unknown) => {
+      note('createDebugSeam', seamDeps);
+
+      return {
+        match: 'seam-match',
+        net: 'seam-net',
+        /** The populate inspector of this fake. */ populateInspector: () => {
+          order.push('populateInspector');
+        },
+        resources: 'seam-resources'
+      };
+    },
+    /** The parse dev camera of this fake. */ parseDevCamera: () =>
+      'parse-camera',
+    /** The parse dev pose of this fake. */ parseDevPose: () => 'parse-pose'
+  };
+  const debugParts = {
+    inspector: debugInspector,
+    seamModule: debugSeamModule,
+    timing: undefined,
+    uniformTracker: debugTracker
+  };
   const disposer = createDisposer();
   const renderer = { backend: {}, info: {} };
   const viewport = {
@@ -329,14 +459,7 @@ const bed = (options: Options = {}) => {
   };
   const context = {
     audio: 'audio',
-    bus: {
-      /** The dispatch handler of this fake or option. */
-      dispatch: () => undefined,
-      /** The get state handler of this fake or option. */
-      getState: () => ({
-        viewport: { deviceHeight: 1, deviceWidth: 1, dpr: 1 }
-      })
-    },
+    bus,
     canvas: 'canvas',
     debug: undefined,
     disposer,
@@ -355,7 +478,7 @@ const bed = (options: Options = {}) => {
     debug: {
       aim: false,
       camera: null,
-      clock: 'real',
+      clock: options.manualClock === true ? 'manual' : 'real',
       inspector: false,
       labels: false,
       lagMs: 40,
@@ -390,24 +513,38 @@ const bed = (options: Options = {}) => {
   } as unknown as MatchData;
 
   return {
+    added,
     args,
+    bus,
     context,
     data,
+    debugInspector,
+    debugSeamModule,
+    debugTracker,
+    decals,
+    decalsGroup,
     disposer,
     driver,
     effects,
+    effectsGroup,
+    emitterSet,
+    emittersGroup,
     fakes,
     files,
     hud,
+    link,
     mapEnvironment,
     matchEffects,
     matchNet,
     order,
     renderer,
+    replicasGroup,
     rig,
     sceneGroup,
     simLoop,
     sound,
+    ticks,
+    waterMeshes,
     world
   };
 };
@@ -747,7 +884,11 @@ describe('the scene the loop drives', () => {
 
     activation.reset();
 
-    expect(order.slice(-2)).toEqual(['simLoop.reset', 'plantLeak']);
+    expect(order.slice(-3)).toEqual([
+      'simLoop.reset',
+      'ticks.clear',
+      'plantLeak'
+    ]);
   });
 });
 
@@ -758,6 +899,422 @@ describe('the scope disposer', () => {
     expect(disposer.size()).toBe(1);
     disposer.dispose();
     expect(order).toContain('dispose rig');
+  });
+});
+
+/** The first call's argument, as the shape of the closures a test calls on it. */
+// eslint-disable-next-line @typescript-eslint/no-unnecessary-type-parameters -- the type parameter names the shape a test calls on the record
+const argsOf = <Shape>(args: Record<string, unknown[]>, name: string) =>
+  first(args, name) as unknown as Shape;
+
+/** What the tests call on the cannon effects' options. */
+type CannonArgs = {
+  additive: { setActive: (alive: boolean) => void; setEnabled: unknown };
+};
+/** What the tests call on the dispose parts. */
+type DisposeArgs = {
+  inspector: unknown;
+  projectile: { dispose: () => void };
+  stopMatch: () => void;
+  uniformTracker: unknown;
+};
+/** What the tests read of the driver's options. */
+type DriverArgs = {
+  ball: () => {
+    geometry: {
+      addEventListener: (type: string, listener: () => void) => void;
+    };
+    material: {
+      addEventListener: (type: string, listener: () => void) => void;
+    };
+  };
+  labels: unknown;
+  parseDevPose: unknown;
+  plates: unknown;
+};
+/** What the tests read of the world emitters' options. */
+type EmitterArgs = {
+  exact: () => boolean;
+  wasm: unknown;
+  waters: { area: number; drawable: unknown; surfaceZ: number }[];
+};
+/** What the tests read of the input source's options. */
+type InputArgs = { clientIds: unknown; look: unknown; script: unknown };
+/** What the tests call on the net session's options. */
+type NetArgs = {
+  createDriver: (made: {
+    clientId: number;
+    send: () => void;
+    session: unknown;
+  }) => unknown;
+  createSession: (clientId: number) => unknown;
+  halted: () => boolean;
+  publish: (net: unknown) => void;
+};
+/** What the tests read of the rollback driver's options. */
+type NetDriverArgs = {
+  keys: unknown;
+  now: () => number;
+  onTick: unknown;
+  send: unknown;
+  session: unknown;
+};
+/** What the tests read of the rig's options. */
+type RigArgs = {
+  holderOf: unknown;
+  localClient: () => unknown;
+  parseDevCamera: unknown;
+  shake: (shaken: unknown) => void;
+};
+/** What the tests call on the sim loop's options. */
+type SimLoopArgs = {
+  inputs: (trajectory: unknown) => unknown;
+  onFail: (error: Error) => void;
+  onSession: (created: { replicas: () => unknown }) => unknown;
+  onTick: (report: unknown) => void;
+};
+/** What the tests call on the HUD wiring. */
+type WireArgs = { sendReliable: (bytes: Uint8Array) => boolean };
+
+describe('what the scene adds to the scene graph', () => {
+  test('the decals and the cannon effects are in the scene', async () => {
+    const { added, decalsGroup, effectsGroup } = await compose();
+
+    expect(added).toContain(decalsGroup);
+    expect(added).toContain(effectsGroup);
+  });
+
+  test('the loaded world emitters are in the scene, handed to the effects and to the warm-up', async () => {
+    const { added, args, composed, emitterSet, emittersGroup } = await compose({
+      emitters: true
+    });
+
+    expect(added).toContain(emittersGroup);
+    expect(args['matchEffects.attachWorldEmitters']?.[0]).toBe(emitterSet);
+    await composed.scene.warmUp?.(new AbortController().signal);
+    const deps = (args.warmUpMatch?.[0] as [Record<string, () => unknown>])[0];
+
+    expect(deps.worldEmitters?.()).toBe(emitterSet);
+  });
+
+  test('a map without emitters adds none', async () => {
+    const { added, emittersGroup } = await compose();
+
+    expect(added).not.toContain(emittersGroup);
+  });
+
+  test('the replicated shapes of a new session are drawn once and added', async () => {
+    const { added, args, replicasGroup } = await compose({ replicas: true });
+    const loop = argsOf<SimLoopArgs>(args, 'createSimLoop');
+    const shapes = ['shape'];
+
+    expect(
+      loop.onSession({
+        /** The replicas of this fake. */ replicas: () => shapes
+      })
+    ).toBeUndefined();
+    expect(args['replicas.draw']?.[0]).toBe(shapes);
+    expect(added).toContain(replicasGroup);
+  });
+
+  test('a session on a map without replicated shapes draws none', async () => {
+    const { args } = await compose();
+    const loop = argsOf<SimLoopArgs>(args, 'createSimLoop');
+
+    loop.onSession({
+      /** The replicas of this fake. */ replicas: () => ['shape']
+    });
+
+    expect(args['replicas.draw']).toBeUndefined();
+  });
+});
+
+describe('the closures the scene hands its modules', () => {
+  test('the trajectory aid loads before the net session is built', async () => {
+    const { order } = await compose();
+
+    expect(order).toContain('hud.loadAid');
+    expect(order.indexOf('hud.loadAid')).toBeLessThan(
+      order.indexOf('createMatchNet')
+    );
+  });
+
+  test('the cannon additive state is kept, and the pass runs when it or an emitter is alive', async () => {
+    const { args, world } = await compose();
+    const cannon = argsOf<CannonArgs>(args, 'loadSingleCannonEffects');
+    const cells = argsOf<{
+      cells: { cannonAdditive: boolean; paused: boolean };
+    }>(args, 'createMatchFrame').cells;
+
+    cannon.additive.setActive(true);
+
+    expect(cells.cannonAdditive).toBe(true);
+    expect(args.setAdditiveActive?.at(-1)).toBe(true);
+    cannon.additive.setActive(false);
+    expect(cells.cannonAdditive).toBe(false);
+    expect(args.setAdditiveActive?.at(-1)).toBe(false);
+    expect(cannon.additive.setEnabled).toBe(world.pipeline.setExactAdditive);
+  });
+
+  test('the world emitters see the exact additive switch, their water blocks and the loaded layers', async () => {
+    const { args, waterMeshes } = await compose({
+      emitters: true,
+      waters: [{ position: [0, 0, 0], scale: [2, 3, 1] }]
+    });
+    const emitters = argsOf<EmitterArgs>(args, 'loadWorldEmitters');
+    const [water] = emitters.waters as {
+      area: number;
+      drawable: unknown;
+      surfaceZ: number;
+    }[];
+
+    expect(emitters.exact()).toBe(true);
+    expect(emitters.wasm).toBe('wasm');
+    expect(water?.drawable).toBe(waterMeshes[0]?.mesh);
+    expect(water?.area).toBe(6);
+    expect(water?.surfaceZ).toBe(fluidRegion([0, 0, 0], [2, 3, 1]).surfaceZ);
+  });
+
+  test('the footprints become decals through the decal queue', async () => {
+    const { args, decals } = await compose();
+
+    expect(
+      argsOf<{ cast: unknown; hooks: { add: unknown } }>(
+        args,
+        'createFootprints'
+      ).hooks.add
+    ).toBe(decals.add);
+    expect(
+      argsOf<{ cast: unknown; hooks: { add: unknown } }>(
+        args,
+        'createFootprints'
+      ).cast
+    ).toBe('terrain-cast');
+  });
+
+  test('the effects shake the camera the rig hands them', async () => {
+    const { args } = await compose();
+    const shaken = { shaken: true };
+
+    argsOf<RigArgs>(args, 'createMatchRig').shake(shaken);
+
+    expect(args.applyShake?.[0]).toBe(shaken);
+  });
+
+  test('the rig reads the driver holders, the local client and the viewport', async () => {
+    const { args, driver } = await compose();
+    const rig = argsOf<RigArgs>(args, 'createMatchRig');
+
+    expect(rig.holderOf).toBe(driver.holderOf);
+    expect(rig.localClient()).toBe(1);
+  });
+
+  test('a tick of the sim loop reaches the fan-out, and a failure is shown with its message', async () => {
+    const { args, bus } = await compose();
+    const loop = argsOf<SimLoopArgs>(args, 'createSimLoop');
+    const report = { events: [] };
+
+    loop.onTick(report);
+    loop.onFail(new Error('boom'));
+
+    expect(args['ticks.onTick']?.[0]).toBe(report);
+    expect(args['bus.dispatch']).toContainEqual({
+      message: 'boom',
+      status: 'error',
+      type: 'renderer/failed'
+    });
+    expect(bus).toBeDefined();
+  });
+
+  test('the local input source reads the mouse look of the rig and the clients of the setup', async () => {
+    const { args, data } = await compose();
+    const loop = argsOf<SimLoopArgs>(args, 'createSimLoop');
+
+    expect(loop.inputs('trajectory')).toBe('inputs');
+    const inputs = argsOf<InputArgs>(args, 'createInputSource');
+
+    expect(args.clientIdsOf?.[0]).toBe(data.setup);
+    expect(inputs.clientIds).toEqual(['c0']);
+    expect(inputs.look).toBe('look');
+    expect(inputs.script).toBeUndefined();
+  });
+
+  test('the rollback driver is built over its own input source, the delay clock, the tick fan-out and the session', async () => {
+    const { args, ticks } = await compose({ host: true });
+    const net = argsOf<NetArgs>(args, 'createMatchNet');
+    const session = {
+      /** The trajectory of this fake. */ trajectory: () => undefined
+    };
+    /** The const of this fake. */ const send = () => undefined;
+
+    expect(net.createDriver({ clientId: 5, send, session })).toBe('net-driver');
+    const inputs = args.createInputSource?.at(-1) as Record<string, unknown>;
+    const driver = argsOf<NetDriverArgs>(args, 'createNetDriver');
+
+    expect(inputs.clientIds).toEqual([5]);
+    expect(inputs.look).toBe('look');
+    expect(driver.onTick).toBe(ticks.onTick);
+    expect(driver.send).toBe(send);
+    expect(driver.session).toBe(session);
+    expect(driver.keys).toBe('keys');
+    expect(typeof driver.now()).toBe('number');
+  });
+
+  test('the rollback session is created over the files of the match as the client the transport decided', async () => {
+    const { args } = await compose({ host: true });
+    const net = argsOf<NetArgs>(args, 'createMatchNet');
+
+    expect(net.createSession(2)).toBe('net-session');
+  });
+
+  test('a rollback match waits while paused or on the manual clock, and a local one is never halted by neither', async () => {
+    const live = await compose({ host: true });
+    const cells = argsOf<{
+      cells: { cannonAdditive: boolean; paused: boolean };
+    }>(live.args, 'createMatchFrame').cells as {
+      paused: boolean;
+    };
+    const net = argsOf<NetArgs>(live.args, 'createMatchNet');
+
+    expect(net.halted()).toBe(false);
+    cells.paused = true;
+    expect(net.halted()).toBe(true);
+    const manual = await compose({ host: true, manualClock: true });
+
+    expect(argsOf<NetArgs>(manual.args, 'createMatchNet').halted()).toBe(true);
+  });
+
+  test('the network panel is told through the bus, and the net link hands reliable frames to the HUD', async () => {
+    const { args, hud } = await compose({ host: true });
+    const net = argsOf<NetArgs>(args, 'createMatchNet');
+
+    net.publish({ status: 'x' });
+
+    expect(args['bus.dispatch']).toContainEqual({
+      net: { status: 'x' },
+      type: 'net/update'
+    });
+    expect(
+      argsOf<{ onReliable: unknown }>(args, 'createNetLink').onReliable
+    ).toBe(hud.receive);
+  });
+
+  test('the driver draws the labels and the nameplates of the HUD', async () => {
+    const { args, hud } = await compose();
+    const driver = argsOf<DriverArgs>(args, 'createMatchDriver');
+
+    expect(driver.labels).toBe(hud.labels);
+    expect(driver.plates).toBe(hud.plates);
+  });
+
+  test('chat goes out over the net link, and without one it goes nowhere', async () => {
+    const without = await compose();
+    const wired = argsOf<WireArgs>(without.args, 'hud.wire');
+    const bytes = new Uint8Array(2);
+
+    expect(wired.sendReliable(bytes)).toBe(false);
+    const linked = await compose({ link: true });
+
+    expect(argsOf<WireArgs>(linked.args, 'hud.wire').sendReliable(bytes)).toBe(
+      true
+    );
+    expect(linked.args['link.sendReliable']?.[0]).toBe(bytes);
+  });
+});
+
+describe('the warm-up wiring', () => {
+  test('it reads the sim loop snapshot and the match pieces', async () => {
+    const { args, composed, driver, hud, world } = await compose();
+
+    await composed.scene.warmUp?.(new AbortController().signal);
+    const deps = (args.warmUpMatch?.[0] as [Record<string, unknown>])[0] as {
+      driver: unknown;
+      hud: unknown;
+      latest: () => unknown;
+      pipeline: unknown;
+      sceneObjects: unknown;
+      statics: unknown;
+    };
+
+    expect(deps.latest()).toBe(SNAPSHOT_FAKE);
+    expect(deps.driver).toBe(driver);
+    expect(deps.hud).toBe(hud);
+    expect(deps.pipeline).toBe(world.pipeline);
+    expect(deps.sceneObjects).toBe(world.sceneObjects);
+    expect(deps.statics).toBe(world.statics);
+  });
+});
+
+describe('the dispose parts', () => {
+  test('stopping the match goes through the fan-out, and the ball is freed with its geometry and material', async () => {
+    const { args, order } = await compose();
+    const parts = argsOf<DisposeArgs>(args, 'createDispose') as unknown as {
+      projectile: { dispose: () => void };
+      stopMatch: () => void;
+    };
+    const ball = argsOf<DriverArgs>(args, 'createMatchDriver').ball();
+    const freed: string[] = [];
+
+    ball.geometry.addEventListener('dispose', () => freed.push('geometry'));
+    ball.material.addEventListener('dispose', () => freed.push('material'));
+    parts.stopMatch();
+    parts.projectile.dispose();
+
+    expect(order).toContain('ticks.stop');
+    expect(freed.toSorted()).toEqual(['geometry', 'material']);
+  });
+
+  test('the Inspector and the uniform tracker of a debug session are released with the match, and the seam gets them', async () => {
+    const {
+      args,
+      composed,
+      debugInspector,
+      debugSeamModule,
+      debugTracker,
+      order
+    } = await compose({ debug: true });
+    const parts = argsOf<DisposeArgs>(args, 'createDispose');
+    const seam = argsOf<{ inspector: unknown; uniformTracker: unknown }>(
+      args,
+      'createDebugSeam'
+    );
+
+    expect(parts.inspector).toBe(debugInspector);
+    expect(parts.uniformTracker).toBe(debugTracker);
+    expect(seam.inspector).toBe(debugInspector);
+    expect(seam.uniformTracker).toBe(debugTracker);
+    expect(composed.match).toBe('seam-match');
+    expect(composed.net).toBe('seam-net');
+    expect(composed.resources).toBe('seam-resources');
+    expect(argsOf<RigArgs>(args, 'createMatchRig').parseDevCamera).toBe(
+      debugSeamModule.parseDevCamera
+    );
+    expect(argsOf<DriverArgs>(args, 'createMatchDriver').parseDevPose).toBe(
+      debugSeamModule.parseDevPose
+    );
+    expect(order.indexOf('populateInspector')).toBeLessThan(
+      order.indexOf('applyViewport')
+    );
+  });
+
+  test('a failed start of a debug session releases the tracker and the Inspector too', async () => {
+    const setup = bed({ debug: true, startFails: true });
+    const failures: string[] = [];
+
+    for (const part of [setup.debugInspector, setup.debugTracker]) {
+      Object.assign(part, {
+        /** Records which part was released. */
+        dispose: () => {
+          failures.push(JSON.stringify(part));
+        }
+      });
+    }
+    await composeMatch(setup.context, setup.data, {
+      ...setup.fakes,
+      createFailBoot: matchModules.createFailBoot
+    });
+
+    expect(failures).toEqual(['{"tracker":true}', '{"inspector":true}']);
   });
 });
 
@@ -789,8 +1346,8 @@ describe('the debug seam and the dev switches', () => {
   test('the debug seam is imported dynamically, only behind the debug build gate', async () => {
     const text = await scene();
 
-    expect(text).not.toMatch(/^import [^\n]*debug-seam/mu);
-    expect(text).not.toMatch(/^import [^\n]*gpu-timing/mu);
+    expect(text).not.toMatch(/^import (?!type)[^\n]*debug-seam/mu);
+    expect(text).not.toMatch(/^import (?!type)[^\n]*gpu-timing/mu);
     expect(text).toMatch(
       /DEBUG_BUILD &&\s*\(context\.debug !== undefined \|\| debugPerformance\)\s*\? await import\('\.\/debug-seam\.ts'\)/u
     );

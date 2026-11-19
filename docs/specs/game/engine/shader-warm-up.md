@@ -35,10 +35,20 @@ The step runs under the transition's abort signal; a superseded transition stops
 `warmUp(signal)`; the engine's manager option awaits it. The match's stops without drawing when the signal is aborted
 after the weapon load (the one await before its frames).
 
+**What the match keeps (T-393, behaviour exact).** The match's warm-up (`scenes/match/warm-up.ts`) is the old body's
+warm-up moved, not the warm-up group of step 1 above: it loads the match's weapon shape and awaits it, draws the
+latest snapshot twice through the match's own `draw` (these two frames do present: the HUD's GUI render and the stack
+render run, so they are frames of the match), then adds the plain ball and one clone of the weapon to the match's
+scene itself (culling off) and renders the stack once with the cannon effects' layers, the world emitters, the
+statics and the scene objects revealed for that frame, removes the ball and the weapon, and awaits the GPU queue.
+Nothing of it changes the match state, and `activate` follows only after the queue drained, so the first frame the
+player sees is unchanged. Whether the two presented frames should become one discarded offscreen frame is a change
+of behaviour, left to a task of its own. `warm-up.test.ts` pins the order of the calls, the reveal frame's single
+stack render and the removal of the ball and the weapon.
+
 ## Rules
 
-- The warm-up never changes what the first frame shows: the warm-up group is removed and the discarded frame is never
-  presented.
+- The warm-up never changes what the first visible frame shows: nothing it adds to the scene stays in it.
 - Its time is part of the loading phase: the loading overlay stays until `activate`.
 - A scene that is shown with a background frame still rendering (a non-exclusive transition) warms up while the
   previous scene keeps drawing.

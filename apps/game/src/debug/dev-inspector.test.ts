@@ -41,11 +41,11 @@ describe('the dev inspector reaches the page only through the dev-only match sce
       'scene.ts'
     ]);
     expect(engine).toContain("(await import('../../debug/dev-inspector.ts'))");
-    expect(engine).not.toMatch(/from '[^']*dev-inspector\.ts'/u);
+    expect(engine).not.toMatch(/^import (?!type)[^\n]*dev-inspector\.ts'/mu);
     expect(engine).toMatch(
       /const debugPerformance =\s+import\.meta\.env\.DEV &&/u
     );
-    expect(engine).toMatch(/debugPerformance && debugParams\.inspector/u);
+    expect(engine).toMatch(/debugPerformance && wantInspector/u);
   });
 
   test('no other file imports the three.js Inspector add-on', () => {

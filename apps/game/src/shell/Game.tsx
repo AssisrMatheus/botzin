@@ -47,7 +47,7 @@ type DebugHandle = (
 
 /** The seams the match scene exposes, as the debug record keeps them: its own module types them, the shell does not import it. */
 type MatchSeams = {
-  match: unknown;
+  match: DecalDebugSeam & SimDebugSeam;
   net: unknown;
   resources: unknown;
 };
@@ -290,10 +290,10 @@ export const Game = () => {
             ).createScenarioCommands(location);
             handle.sim = (
               await import('../debug/sim-commands.ts')
-            ).createSimCommands(match as SimDebugSeam);
+            ).createSimCommands(match);
             handle.decals = (
               await import('../debug/decal-commands.ts')
-            ).createDecalCommands(match as DecalDebugSeam);
+            ).createDecalCommands(match);
           }
 
           // The scene has activated and bound its groups: the URL's levers apply and the panel mounts, then the console

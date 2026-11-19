@@ -9,8 +9,9 @@ How the browser game is organised around three.js once it has more than one scre
 manage themselves, the state, events and asset lifecycle a scene is built from, and the rendering code every scene
 reuses so that a menu, a character customisation screen and a match draw the same way.
 
-The match today is one factory, `createMatchEngine` in `apps/game/src/renderer/match-engine.ts`, that creates the
-renderer, the scene, the pipeline, the objects and its own animation loop. These pages describe what it is cut into.
+The match was one factory, `createMatchEngine` in `renderer/match-engine.ts`, that created the renderer, the scene,
+the pipeline, the objects and its own animation loop; T-393 deleted it, and `scenes/match/scene.ts` now composes the
+modules it was cut into. These pages describe that split.
 They do not schedule that work; tasks do.
 
 ## Reading order

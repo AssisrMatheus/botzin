@@ -13,7 +13,9 @@ import {
   type WebGPURenderer
 } from 'three/webgpu';
 
+import type { DecalDebugSeam } from '../../debug/decal-commands.ts';
 import type { attachInspector } from '../../debug/dev-inspector.ts';
+import type { SimDebugSeam } from '../../debug/sim-commands.ts';
 import type { trackUniformGroups } from '../../debug/uniform-groups.ts';
 import type { createDecals } from '../../render-kit/effects/decals.ts';
 import type {
@@ -72,6 +74,14 @@ const fieldItemLimit = (content: unknown) => {
 
   return typeof limit === 'number' ? limit : null;
 };
+
+/**
+ * Checks at compile time that the `match` object has the members the shell's commands read (`debug/sim-commands.ts`,
+ * `debug/decal-commands.ts`); the shell receives it untyped through the debug record.
+ */
+const checkedMatchSeam = <Seam extends DecalDebugSeam & SimDebugSeam>(
+  seam: Seam
+) => seam;
 
 /** What the seam reads and drives: the match's pieces. */
 export type DebugSeamDeps = Readonly<{
@@ -340,7 +350,7 @@ export const createDebugSeam = (deps: DebugSeamDeps) => {
       viewport: () => cells.viewport
     });
   };
-  const match = {
+  const match = checkedMatchSeam({
     ...(DEBUG_BUILD
       ? {
           /**
@@ -856,7 +866,7 @@ export const createDebugSeam = (deps: DebugSeamDeps) => {
             z: [...last.axes.z]
           };
     }
-  };
+  });
   const net = {
     /** Events the module reported (confirmed ticks only), oldest first. */
     events: () => ticks.events(),

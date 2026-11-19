@@ -10,13 +10,16 @@ import { createLogger } from '@botzin/log/logger';
 import { materialColor } from 'three/tsl';
 import { Mesh, MeshBasicNodeMaterial, SphereGeometry } from 'three/webgpu';
 
+import type { attachInspector } from '../../debug/dev-inspector.ts';
 import type { EngineContext } from '../../engine/engine.ts';
 import type {
   Scene,
   SceneContext,
   SceneDefinition
 } from '../../engine/scenes/scene-definition.ts';
+import type * as DebugSeamModule from './debug-seam.ts';
 import type { MatchCells } from './frame.ts';
+import type { createGpuTiming } from './gpu-timing.ts';
 import type { MatchData } from './resolve.ts';
 import type { SingleCannonEffects } from './singlecannon-effects.ts';
 
@@ -80,6 +83,14 @@ export type CreateMatchBody = (
   data: MatchData
 ) => Promise<Error | (MatchSeams & { readonly scene: Scene })>;
 
+/** The parts only a debug build holds: what `loadDebugParts` returns. */
+export type DebugParts = {
+  readonly inspector: ReturnType<typeof attachInspector> | undefined;
+  readonly seamModule: typeof DebugSeamModule | undefined;
+  readonly timing: ReturnType<typeof createGpuTiming> | undefined;
+  readonly uniformTracker: ReturnType<typeof trackUniformGroups> | undefined;
+};
+
 /** The seams a match's body hands to the debug capability record, by the name each is exposed under. */
 export type MatchSeams = {
   readonly match: unknown;
@@ -92,6 +103,47 @@ export class MatchStartError extends Error {
   readonly code = 'match-start' as const;
   readonly name = 'MatchStartError';
 }
+
+/**
+ * Loads the debug-only parts: each import sits behind its build gate, so a production build contains none of the modules
+ * nor what they name (INV-LEVERS-002). The order is the old body's: the Inspector, the timing, the seam, the tracker.
+ * @param context - The scene's context (its renderer; `debug` says whether a debug session runs).
+ * @param debugPerformance - `?debug&performance` in a dev build.
+ * @param wantInspector - `?debug&inspector`.
+ * @returns The parts, each `undefined` outside its gate.
+ */
+// spec: docs/specs/game/engine/scene-levers.md#rules
+export const loadDebugParts = async (
+  context: SceneContext<EngineContext>,
+  debugPerformance: boolean,
+  wantInspector: boolean
+): Promise<DebugParts> => {
+  const { renderer } = context;
+  // The three.js Inspector, dev only (T-095): `?debug&inspector`. The import sits behind `import.meta.env.DEV`, so a
+  // production build never contains the module or the addon.
+  const inspector =
+    debugPerformance && wantInspector
+      ? (await import('../../debug/dev-inspector.ts')).attachInspector(renderer)
+      : undefined;
+  // The GPU timing and the debug seam, debug builds only (T-393): dynamic imports behind the build gate, so a production
+  // build contains neither module nor what they name.
+  const timing = debugPerformance
+    ? (await import('./gpu-timing.ts')).createGpuTiming(
+        renderer,
+        inspector !== undefined
+      )
+    : undefined;
+  const seamModule =
+    DEBUG_BUILD && (context.debug !== undefined || debugPerformance)
+      ? await import('./debug-seam.ts')
+      : undefined;
+  // The restart check names the group of every uniform buffer (T-220); debug and dev only.
+  const uniformTracker = DEBUG_BUILD
+    ? trackUniformGroups(renderer.info)
+    : undefined;
+
+  return { inspector, seamModule, timing, uniformTracker };
+};
 
 /**
  * What the match is composed of: every module the scene builds and calls. The real ones by default; a test hands its
@@ -127,11 +179,13 @@ export const matchModules = {
   devManifest,
   gpuIdle,
   holdRenderScaleCap,
+  loadDebugParts,
   loadFootprintTextures,
   loadSimFiles,
   loadSimWasm,
   loadSingleCannonEffects,
   loadWorldEmitters,
+  readWorldEmitters,
   warmUpMatch
 };
 
@@ -164,29 +218,13 @@ export const composeMatch = async (
   const manualClock = data.params.debug.clock === 'manual';
 
   const debugPerformance = import.meta.env.DEV && debugParams.performance;
-  // The three.js Inspector, dev only (T-095): `?debug&inspector`. The import sits behind `import.meta.env.DEV`, so a
-  // production build never contains the module or the addon.
-  const inspector =
-    debugPerformance && debugParams.inspector
-      ? (await import('../../debug/dev-inspector.ts')).attachInspector(renderer)
-      : undefined;
-  // The GPU timing and the debug seam, debug builds only (T-393): dynamic imports behind the build gate, so a production
-  // build contains neither module nor what they name.
-  const timing = debugPerformance
-    ? (await import('./gpu-timing.ts')).createGpuTiming(
-        renderer,
-        inspector !== undefined
-      )
-    : undefined;
-  const seamModule =
-    DEBUG_BUILD && (context.debug !== undefined || debugPerformance)
-      ? await import('./debug-seam.ts')
-      : undefined;
-
-  // The restart check names the group of every uniform buffer (T-220); debug and dev only.
-  const uniformTracker = DEBUG_BUILD
-    ? trackUniformGroups(renderer.info)
-    : undefined;
+  // The Inspector, the GPU timing, the debug seam and the uniform tracker: debug builds only (`loadDebugParts`).
+  const { inspector, seamModule, timing, uniformTracker } =
+    await modules.loadDebugParts(
+      context,
+      debugPerformance,
+      debugParams.inspector
+    );
 
   // The HUD (`scenes/match/hud.ts`) and the world are owned here: freed by `fail` on a failed boot and by `dispose` at teardown.
   // What a failed boot must release besides `owned`: the renderer and its device are the engine's and outlive a match
@@ -471,7 +509,7 @@ export const composeMatch = async (
 
   // The mission's `ParticleEmitterNode`s (T-225), drawn from the datablocks in the content. Optional like the effects: a
   // missing particle texture or module leaves the map without them.
-  const emitterData = readWorldEmitters(content, map);
+  const emitterData = modules.readWorldEmitters(content, map);
 
   if (emitterData instanceof Error) {
     log.warn('world emitters not read', { message: emitterData.message });
