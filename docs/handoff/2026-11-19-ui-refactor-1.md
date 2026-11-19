@@ -1,6 +1,6 @@
 # Handoff 2026-11-19: UI refactor (T-403), session 1
 
-> **Status:** Session note, paused by the owner mid-milestone. Follows
+> **Status:** Session note, final: paused by the owner mid-milestone. Follows
 > [`2026-11-19-engine-refactor-9.md`](2026-11-19-engine-refactor-9.md). Orchestrator loop on the UI refactor milestone:
 > parent [`T-403`](../tasks/open/T-403-ui-refactor.md), one Opus agent per phase, in order.
 
@@ -35,14 +35,28 @@ phases). All tasks stay in `tasks/open/` until T-415. ADRs 0033 to 0038 are Prop
 
 ## Uncommitted tree
 
-T-412 was stopped from Remote Control once, then restarted on a fresh agent at the owner's request; that agent may
-still be running when this is read, or may have been stopped with the session. Its work is uncommitted:
-`packages/ui-testing/` (new), tests and edits under `packages/ui`, test wiring in `packages/ui-behaviours`,
-`apps/game` and `apps/storybook`, and `pnpm-lock.yaml`. No `T-412` task file may exist yet. Next session: check
-`git status`, read the task file's Attempt log if it exists, and either review and commit what passes the phase
-oracle or brief a new agent to finish it (the brief is in this session's transcript; its scope is item list 1 to 5:
-shared test package, colocated rendering tests for every `@botzin/ui` component, stories as a Bun test source,
-script wiring, `docs/specs/ui/testing.md`).
+T-412 was stopped twice: once from Remote Control, then, after a fresh agent had picked the work up, by the owner's
+"stop worker and hand off". The second agent was stopped as it began writing the spec, so most of the phase's code is
+in the tree, **uncommitted and unverified by the orchestrator** (no test, lint or typecheck was run on it after the
+stop):
+
+- `packages/ui-testing/` (new): the shared Bun preload, the Solid compile plugin and the test helpers.
+- `packages/ui`: 13 colocated `*.test.tsx` rendering tests among 28 new files under `src/`, a `bunfig.toml`, and a
+  `package.json` edit.
+- `apps/storybook`: `bunfig.toml`, new files under `src/` (the story-driven test), `package.json`.
+- `apps/game`: `test/solid-preload.ts` deleted (moved to the shared package), `bunfig.toml` and `package.json` edited.
+- `packages/ui-behaviours`: `bunfig.toml`, `package.json`. And `pnpm-lock.yaml`.
+
+Missing: the `T-412` task file with its Attempt log, `docs/specs/ui/testing.md`, the turbo and docs wiring (items 4
+and 5 of the phase), and any proof that the oracle passes. No background job or server was left running.
+
+Next session: run the phase oracle on the tree as it is (`bun test` through the package scripts in `packages/ui`,
+`packages/ui-behaviours`, `packages/design-system`, `apps/storybook` and the shell and page tests of `apps/game`,
+then lint and typecheck). Brief a new Opus agent to finish from there: read `git status` and `git diff`, keep what is
+sound, write the task file and the spec, wire the scripts. The phase's scope: (1) the shared test package, (2) a
+colocated rendering test for every `@botzin/ui` component, (3) the stories as a Bun test source with no browser
+driver, (4) `test` scripts and `turbo.json`, (5) `docs/specs/ui/testing.md`. Never discard this work without the
+owner's word.
 
 ## Owner decisions this session (all recorded in T-403)
 
