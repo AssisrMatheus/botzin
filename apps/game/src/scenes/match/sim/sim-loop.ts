@@ -195,7 +195,10 @@ export const createSimLoop = ({
       return;
     }
 
-    time.deltaMs = Math.min(time.deltaMs, MAX_FRAME_MS);
+    // `Math.min(x, MAX)` as a comparison, the same result for a finite `x`: the builtin boxes its arguments in Maglev code (T-400).
+    if (time.deltaMs > MAX_FRAME_MS) {
+      time.deltaMs = MAX_FRAME_MS;
+    }
 
     const result = driver.advanceBlock(time);
 

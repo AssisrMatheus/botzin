@@ -125,7 +125,10 @@ export const createTickDriver = ({
    * left. Returns the snapshot to draw, or the failure that stopped the match.
    */
   const advanceBlock = (block: TimeBlock) => {
-    fed[0] += Math.max(0, block.deltaMs);
+    // `Math.max(0, x)` as a comparison (the builtin boxes its arguments in Maglev code, T-400).
+    if (block.deltaMs > 0) {
+      fed[0] += block.deltaMs;
+    }
 
     const ticks = loop.advanceBlock(block);
 

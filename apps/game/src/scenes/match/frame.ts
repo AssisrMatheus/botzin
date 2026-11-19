@@ -23,7 +23,6 @@ import type { MatchWorld } from './world.ts';
 import type { WorldEmitterSet } from './world/world-emitters.ts';
 
 import { FRAME_DELTA_S, FRAME_ELAPSED_S } from '../../engine/loop.ts';
-import { animationSeconds } from '../../render-kit/world/water-clock.ts';
 import { MAX_FRAME_MS } from './sim/sim-loop.ts';
 
 /** What a frame is made of. */
@@ -208,12 +207,14 @@ export const createMatchFrame = (deps: FrameDeps): MatchFrame => {
 
     // The chase camera eases in and out of first person at `cameraSpeed` per second (`mCameraPos`).
     rig.update(info);
-    // Only the manual clock reads the fed time (`animationSeconds`), from the driver's cell: `stats()` builds an object.
-    cells.clock.seconds = animationSeconds(
-      manualClock ? (simLoop.fedMs()?.[0] ?? 0) : 0,
-      manualClock,
-      milliseconds
-    );
+    // The animation clock (`animationSeconds`, `water-clock.ts`) written inline as two stores: a call with double arguments
+    // boxes each one and its result (T-400). Only the manual clock reads the fed time, from the driver's cell: `stats()`
+    // builds an object.
+    if (manualClock) {
+      cells.clock.seconds = (simLoop.fedMs()?.[0] ?? 0) / 1000;
+    } else {
+      cells.clock.seconds = milliseconds / 1000;
+    }
 
     profile?.simStart();
     if (!manualClock && !cells.paused) {

@@ -37,10 +37,18 @@ export const createFixedLoop = (
    * left into `block.alpha`. No double crosses the call (T-340).
    */
   const advanceBlock = (block: TimeBlock) => {
-    const held = Math.min(
-      cell.left + Math.max(0, block.deltaMs),
-      maxTicks * tickMs
-    );
+    // `Math.max(0, x)` and `Math.min(x, cap)` as comparisons, the same results for every finite input: the builtin calls box
+    // their arguments and results in Maglev code (T-400).
+    const wall = block.deltaMs;
+    let held = cell.left;
+
+    if (wall > 0) {
+      held += wall;
+    }
+
+    if (held > maxTicks * tickMs) {
+      held = maxTicks * tickMs;
+    }
 
     // `| 0`: a whole number as an int32 is a small integer when returned, not a heap number (T-340).
     const ticks = Math.floor(held / tickMs) | 0;

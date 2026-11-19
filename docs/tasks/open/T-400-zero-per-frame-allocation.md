@@ -53,3 +53,44 @@ No port code allocates on the frame or tick path anywhere in the app.
 ## Questions
 
 ## Attempt log
+
+### Render area, attempt 1 (re-analyst, Claude Sonnet, 2026-11-19, worktree `work/wt/t400-render/` at c385659): PARTIAL
+
+- **Method.** Two things the earlier attempts lacked: `work/t400/render/exp/probe2.ts` (the real match with V8 natives, a
+  global bitmask that stubs one statement per window, one heap profile per window; with the gate's frame marker running,
+  without it the probe is blind) and a literal probe (`probe3.ts`). Result: every port frame function runs in Maglev (status
+  25), and the boxes are (a) a double field read passed to a call that is not inlined (the wasm export, `animator.update`,
+  `lightning.update`, `world.update`, `matchEffects.advance`) and (b) a store of a double into some object literals' fields
+  (`Presentation { alpha, interpolate, maxRenderDpr }` and `PoseScratch { alpha, pitch, position, yaw }` box 12 B per
+  store, `{ interpolate, alpha, maxRenderDpr }` does not; literal probe `out/l2.json`, `l4.json`), and (c) a `let`
+  holding a double merged by a conditional (`let delta` boxed 11 to 14 B/frame on the manual clock: undone).
+- **Fixed** (B/frame, real clock, baseline `work/t400/base-1.out` and `base-2.out` against `f1`/`f2`):
+  `driver.ts place` 147/155 -> 11 to 15 in steady windows (`presentation.alpha` is a getter over a cell; the blend fraction
+  is written straight into `poseScratch.alpha` by two stores, `1` when interpolation is off); `stepEntity` 20/23 -> gone
+  (`animator.updateFrom(stepTime)`, the seconds in a field); manual-clock `camera-rig.ts sample` 111/114 -> gone
+  (`rig.sampleInput` a plain `{ alpha }`, read without `?? 0`); `Math.max`/`Math.min` of the frame, the fixed loop, the
+  tick driver and the sim loop written as comparisons (same results for finite inputs; they measured 0 gain alone but
+  keep the code free of the builtin call). Manual clock: no unaccepted site in this area in `f1`/`f2`.
+- **Not fixed, with the measured reason** (`work/t400/proposal-render.md`): `advanceBlock` 12 to 15 (alpha into the wasm
+  export: needs a `packages/sim` linear-memory export), `frame` 18 to 27 (double arguments into `effect-triggers.ts` and
+  `world.ts` calls), `stepOnce` 4 to 6, shadow `update`/`prepareSlot` 5 and 2, terrain LOD under 2, single-sample sites at
+  events, `additive-pass` 3800 to 3900 (the accepted entry's key names the `three_webgpu` chunk, the dev server now serves
+  it from the `three.tsl` chunk: the entry must be keyed for it; I may not edit `allocation-sites.ts`).
+- **Which test pins which fix** (hand-mutated with `work/t400/render/exp/mutate.py`, every mutant KILLED):
+  `camera-rig.test.ts` "rig.sample (T-331) > writes the same values as the getters" (the alpha `sample` reads);
+  `driver.test.ts` "interpolation off takes the latest tick whole" (`poseScratch.alpha = 1`), "writes the position and heading
+  ... at the blend" (`presentationAlpha`, `syncInputs[SYNC_ALPHA]`), "step > advances each animator, mixer and item sampler
+  once per call by the step cell" (`updateFrom`); `animation-driver.test.ts` "plays the mounted image clip with real time"
+  (the seconds `updateFrom` reads); `fixed-loop.test.ts` "a long stall is capped" and "negative time is ignored";
+  `tick-driver.test.ts` "a negative frame time feeds no time and runs no tick" (new); `sim-loop.test.ts` "feeds the driver at most
+  one frame of 250 ms"; `frame.test.ts` "clamps a stall" and "the manual clock ... reads the fed time". The fake animator in
+  `driver.test.ts` implements `updateFrom` (records the same `update:<seconds>` line).
+- **Records** (real GPU, `work/t400/render/runs/`): gate twice on one key `c385659-18d61fcf343ec4b0` (`f1`, `f2`), both FAIL on the
+  proposal's sites; Classic, restart strict, planted control, `--reload --strict`, MVP: see below.
+- Specs: `docs/specs/game/scenes/match.md`, `engine/animation.md`, `engine/camera-rigs.md`, `engine/render-kit.md` cover touched
+  files; no sentence of them changes meaning (the animator gains `updateFrom`, `update(seconds)` stays): `Spec-unchanged: values,
+order and frames are as before, only the call shapes changed`.
+- **Final records** (all key `c385659-18d61fcf343ec4b0`, files in `work/t400/render/runs/c385659-18d61fcf343ec4b0/`): `t400-render-f1`/`f2` gate FAIL
+  (sites in `work/t400/proposal-render.md`), `t400-render-classic` 10/10 PASS (no re-bless), `t400-render-restart` 1/1 PASS,
+  `t400-render-restart-plant` FAIL as expected, `t400-render-restart-reload` 1/1 PASS, `t400-render-mvp` 7/7 PASS.
+  Diff: `work/t400/render/t400-render.patch` (9 files under `apps/game/src/scenes/match/`).

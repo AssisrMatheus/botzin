@@ -148,8 +148,8 @@ const setup = (
           );
         },
         /** Fake. */
-        update: (seconds: number) => {
-          animatorCalls.push(`update:${String(seconds)}`);
+        updateFrom: (step) => {
+          animatorCalls.push(`update:${String(step.seconds)}`);
         }
       }),
       /** Fake. */

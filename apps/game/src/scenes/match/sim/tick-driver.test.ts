@@ -117,6 +117,16 @@ describe('the match driver over the WebAssembly simulation', () => {
     expect(second.entities).toHaveLength(2);
   });
 
+  // T-400: the `if (block.deltaMs > 0)` form of `Math.max(0, deltaMs)` must keep ignoring a negative frame time.
+  test('a negative frame time feeds no time and runs no tick', async () => {
+    const { driver, reports } = drive(await start(), 0);
+
+    driver.advance(16);
+    driver.advance(-5);
+    expect(driver.fedMs[0]).toBe(16);
+    expect(reports.map((report) => report.snapshot.tick)).toEqual([0]);
+  });
+
   test('one scripted shot advances the turn: pending, starting, active, releasing, flying, ending, starting', async () => {
     const { driver, reports } = drive(await start(), 1);
     const phases: string[] = [];

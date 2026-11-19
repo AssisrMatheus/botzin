@@ -49,7 +49,7 @@ export type DriverBot = Pick<BotInstance, 'bones' | 'holder' | 'rig' | 'view'>;
 /** The bot's animator as the driver uses it. */
 export type EntityAnimator = Pick<
   ReturnType<typeof createBotAnimator>,
-  'active' | 'nodes' | 'pin' | 'syncFromCells' | 'update'
+  'active' | 'nodes' | 'pin' | 'syncFromCells' | 'updateFrom'
 >;
 
 /** The ids that appeared and disappeared since the tick the lists were last emptied, in the order they did. */
@@ -219,8 +219,13 @@ export const createMatchDriver = <Bot extends DriverBot>(
     weaponsAvailable
   } = deps;
   const entities = new Map<number, EntityObject>();
+  /** The snapshot's tick fraction `presentation.alpha` shows: a cell, as a store of a double into a field of the `Presentation` literal boxes it (T-400). */
+  const presentationAlpha = new Float64Array(1);
   const presentation: Presentation = {
-    alpha: 0,
+    /** The latest placed snapshot's tick fraction. */
+    get alpha() {
+      return presentationAlpha[0] ?? 0;
+    },
     interpolate: true,
     maxRenderDpr: deps.maxRenderDpr
   };
@@ -353,8 +358,6 @@ export const createMatchDriver = <Bot extends DriverBot>(
   });
   /** The ids this frame's snapshot holds, kept between frames so `place` allocates no set. */
   let placeEpoch = 0;
-  /** The frame's blend fraction (`1` when interpolation is off), in a cell so no branch merges a double (a tagged phi in Maglev code, T-330). */
-  const blendCell = new Float64Array(1);
   /** The look pitch and tick fraction `animator.syncFromCells` reads, so no double is passed to the call (T-330). */
   const syncInputs = new Float64Array(2);
   const poseScratch = createPoseScratch();
@@ -651,9 +654,10 @@ export const createMatchDriver = <Bot extends DriverBot>(
     }
 
     placeEpoch += 1;
-    blendCell[0] = snapshot.alpha;
+    // WHY two stores, not `interpolate ? alpha : 1`: a branch that merges a double with a constant is a tagged phi in Maglev code.
+    poseScratch.alpha = snapshot.alpha;
     if (!presentation.interpolate) {
-      blendCell[0] = 1;
+      poseScratch.alpha = 1;
     }
 
     const list = snapshot.entities;
@@ -676,9 +680,7 @@ export const createMatchDriver = <Bot extends DriverBot>(
       entities.set(entity.id, object);
       object.seen = placeEpoch;
 
-      presentation.alpha = snapshot.alpha;
-
-      poseScratch.alpha = blendCell[0];
+      presentationAlpha[0] = snapshot.alpha;
 
       const pose = blendPoseInto(poseScratch, entity.prev, entity.curr);
       transformCells[TRANSFORM_X] = pose.position[0];
@@ -696,7 +698,7 @@ export const createMatchDriver = <Bot extends DriverBot>(
         object.shape.place(pose.position, flight);
       }
       syncInputs[SYNC_PITCH] = pose.pitch;
-      syncInputs[SYNC_ALPHA] = blendCell[0];
+      syncInputs[SYNC_ALPHA] = poseScratch.alpha;
       object.animator?.syncFromCells(entity, syncInputs, weaponModelOf(entity));
 
       if (devPose?.bot === entity.id) {
@@ -746,7 +748,7 @@ export const createMatchDriver = <Bot extends DriverBot>(
     itemTime,
     mixer
   }: EntityObject) => {
-    animator?.update(stepTime.seconds);
+    animator?.updateFrom(stepTime);
     mixer?.update(stepTime.seconds);
     if (itemSampler !== undefined && itemTime !== undefined) {
       itemTime[0] = (itemTime[0] ?? 0) + stepTime.seconds;

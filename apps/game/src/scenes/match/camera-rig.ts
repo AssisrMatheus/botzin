@@ -401,18 +401,8 @@ export const createCameraRig = (params: CameraParams) => {
   const pos = { value: 0 };
   /** The cells {@link sample} writes, one array per rig. */
   const sampleCells = new Float64Array(SAMPLE_CELLS);
-  /** The tick fraction {@link sample} reads, written by the caller: a field, not an argument, which would be boxed (T-340). */
-  const alphaCell = new Float64Array(1);
-  const sampleInput = {
-    /** The tick fraction, held in {@link alphaCell}. */
-    get alpha() {
-      return alphaCell[0] ?? 0;
-    },
-    /** Writes the tick fraction into the cell. */
-    set alpha(value: number) {
-      alphaCell[0] = value;
-    }
-  };
+  /** The tick fraction {@link sample} reads, written by the caller: a plain number field (no argument, which would be boxed, and no typed-array read, whose `?? 0` boxes in Maglev; T-340, T-400). */
+  const sampleInput = { alpha: 0 };
 
   /**
    * Applies one tick of mouse look and returns what the simulation gets (`yaw`, `pitch` in the original's `Move` signs: right and down are positive).
@@ -533,7 +523,7 @@ export const createCameraRig = (params: CameraParams) => {
    * which are heap numbers when the call is not inlined into the draw loop (T-331). Same formulas, same values.
    */
   const sample = () => {
-    const alpha = alphaCell[0] ?? 0;
+    const { alpha } = sampleInput;
 
     sampleCells[SAMPLE_EYE_ELEVATION] =
       head.prevElevation + (head.elevation - head.prevElevation) * alpha;
@@ -551,8 +541,6 @@ export const createCameraRig = (params: CameraParams) => {
   return {
     advance,
     advanceCell,
-    /** The cell holding the tick fraction {@link sample} reads: a write of a double into it allocates nothing (T-340). */
-    alphaCell,
     /** The eye's elevation at tick fraction `alpha`. */
     eyeElevation: (alpha: number) =>
       head.prevElevation + (head.elevation - head.prevElevation) * alpha,
@@ -895,7 +883,7 @@ export const createMatchRig = (deps: MatchRigDeps) => {
       holder.updateMatrixWorld(true);
       eyeOf(holder);
       // spec: docs/research/hud-allocation.md (T-331 `rig.sample`: the readouts in one Float64Array, no boxed returns)
-      state.alphaCell[0] = snapshot.alpha;
+      state.sampleInput.alpha = snapshot.alpha;
 
       const cells = state.sample();
 
@@ -924,7 +912,7 @@ export const createMatchRig = (deps: MatchRigDeps) => {
       centerTorque[0] = director.center[0];
       centerTorque[1] = director.center[1];
       centerTorque[2] = director.center[2];
-      state.alphaCell[0] = snapshot.alpha;
+      state.sampleInput.alpha = snapshot.alpha;
 
       const cells = state.sample();
 

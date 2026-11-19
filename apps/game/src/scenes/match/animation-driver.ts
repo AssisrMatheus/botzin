@@ -538,11 +538,16 @@ export const createBotAnimator = (
     syncFromCells(entity, syncInputs, model);
   };
 
-  /** Advances the playing threads by real time; a pinned bot stays where it is held. */
-  const update = (seconds: number) => {
+  /**
+   * Advances the playing threads by the real time in `step.seconds`; a pinned bot stays where it is held. The seconds come in
+   * a field, not an argument: a double passed to a call that is not inlined is a heap number per call (T-400).
+   */
+  const updateFrom = (step: { readonly seconds: number }) => {
     if (pinned !== undefined) {
       return;
     }
+
+    const { seconds } = step;
 
     const sequence =
       bodyPose === undefined ? undefined : bot.rig?.sequences[rootIndex];
@@ -575,6 +580,14 @@ export const createBotAnimator = (
     }
   };
 
+  /** The step {@link update} hands to {@link updateFrom}. */
+  const ownStep = { seconds: 0 };
+  /** {@link updateFrom} with the seconds as a number (tests and the dev pose). */
+  const update = (seconds: number) => {
+    ownStep.seconds = seconds;
+    updateFrom(ownStep);
+  };
+
   /** The clips the threads are on, for the log and the test seam. */
   const active = () => ({
     armClip: armName ?? null,
@@ -605,5 +618,5 @@ export const createBotAnimator = (
     weapon: weapon === undefined ? null : torqueNodeMatrices(weapon.model)
   });
 
-  return { active, nodes, pin, sync, syncFromCells, update };
+  return { active, nodes, pin, sync, syncFromCells, update, updateFrom };
 };
