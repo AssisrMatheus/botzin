@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { PerspectiveCamera } from 'three/webgpu';
+import { Matrix4, PerspectiveCamera, Vector3 } from 'three/webgpu';
 
 import {
   type Axes,
@@ -11,6 +11,7 @@ import {
   INITIAL_WIND_DIRECTION,
   orientFromDir,
   poseWindArrow,
+  setBasis,
   torqueAxesOfCamera,
   type Vec3
 } from './wind-arrow-pose.ts';
@@ -172,5 +173,114 @@ describe('the arrow view (processCameraQuery, bin:0x4e8dd0)', () => {
     near(view.axes.x, [0, -1, 0]);
     near(view.axes.y, [1, 0, 0]);
     near(view.position, [-1, 0, 0]);
+  });
+});
+
+/** `toScene` of `wind-arrow.ts`: Torque `(x, y, z)` to the scene's `(x, z, -y)`. */
+const toScene = (v: Vec3) => new Vector3(v[0], v[2], -v[1]);
+
+describe('the arrow basis (T-400)', () => {
+  test('setBasis writes the elements Matrix4.makeBasis gives for the columns S i, S k, -S j', () => {
+    for (const [yaw, pitch, windBearing] of [
+      [0, 0, 0],
+      [0.7, 0.3, 1.9],
+      [-2.2, 0.4, -0.5],
+      [3, -0.3, 2.2]
+    ] as const) {
+      const pose = createWindArrowPose();
+
+      poseWindArrow(
+        cameraAxes(yaw, pitch),
+        [Math.sin(windBearing) * 3, Math.cos(windBearing) * 3, 0.4],
+        pose
+      );
+
+      const { x, y, z } = pose.axes;
+      const expected = new Matrix4().makeBasis(
+        toScene(x),
+        toScene(z),
+        toScene(y).negate()
+      );
+      const actual = setBasis(new Matrix4(), x, y, z);
+
+      expect(Array.from(actual.elements)).toEqual(
+        Array.from(expected.elements)
+      );
+    }
+  });
+
+  test('setBasis keeps the zero entries of a plain axis and the sign of the negated column', () => {
+    const matrix = setBasis(new Matrix4(), [1, 0, 0], [0, 1, 0], [0, 0, 1]);
+
+    expect(Array.from(matrix.elements)).toEqual([
+      1, 0, -0, 0, 0, 1, -0, 0, -0, -0, 1, 0, 0, 0, 0, 1
+    ]);
+  });
+});
+
+describe('the pose is bit-for-bit the reference rule (T-400)', () => {
+  /** The rule written plainly with `Math.sqrt`: wind in the camera frame, Z zeroed, normalised, `createOrientFromDir`. */
+  const reference = (camera: Axes, wind: Vec3): Axes => {
+    let vx =
+      camera.x[0] * wind[0] + camera.x[1] * wind[1] + camera.x[2] * wind[2];
+    let vy =
+      camera.y[0] * wind[0] + camera.y[1] * wind[1] + camera.y[2] * wind[2];
+    let vz = 0;
+    const squared = vx * vx + vy * vy;
+
+    if (squared === 0) {
+      vx = 0;
+      vy = 0;
+      vz = 1;
+    } else {
+      const factor = 1 / Math.sqrt(squared);
+
+      vx *= factor;
+      vy *= factor;
+    }
+
+    let ix = vy;
+    let iy = -vx;
+    let length = Math.sqrt(ix * ix + iy * iy);
+
+    if (length === 0) {
+      ix = 0;
+      iy = -1;
+      length = 1;
+    }
+
+    ix /= length;
+    iy /= length;
+
+    return {
+      x: [ix, iy, 0],
+      y: [vx, vy, vz],
+      z: [iy * vz - 0 * vy, 0 * vx - ix * vz, ix * vy - iy * vx]
+    };
+  };
+
+  test('poseWindArrow and orientFromDir give the same doubles as Math.sqrt would, and an unusable wind keeps the last one', () => {
+    for (const yaw of [-2.9, -1, 0, 0.4, 2.2, 3.1]) {
+      for (const pitch of [0, 0.35]) {
+        for (const wind of [
+          [3, 0, 0],
+          [-1.5, 2.25, 0.5],
+          [0.07, -0.03, 0],
+          [0, 0, 4],
+          [0, 0, 0]
+        ] as const) {
+          const pose = createWindArrowPose();
+          const camera = cameraAxes(yaw, pitch);
+          const used = wind[0] ** 2 + wind[1] ** 2 + wind[2] ** 2 >= 1e-4;
+          const expected = reference(
+            camera,
+            used ? wind : INITIAL_WIND_DIRECTION
+          );
+
+          poseWindArrow(camera, wind, pose);
+          expect(pose.axes).toEqual(expected);
+        }
+      }
+    }
   });
 });

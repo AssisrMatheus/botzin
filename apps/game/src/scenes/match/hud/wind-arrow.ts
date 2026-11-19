@@ -19,7 +19,8 @@ import {
   type BufferGeometry,
   Color,
   Group,
-  type Matrix4,
+  Matrix4,
+  type Matrix4Tuple,
   Mesh,
   MeshBasicNodeMaterial,
   NearestFilter,
@@ -51,6 +52,7 @@ import {
   createWindArrowPose,
   hudCamera,
   poseWindArrow,
+  setBasis,
   torqueAxesOfCamera,
   type Vec3
 } from './wind-arrow-pose.ts';
@@ -61,9 +63,6 @@ const SHAPE_ROUTE = '/__dev/windarrow.glb';
 /** Samples of the arrow's own target (the canvas has four; this keeps the edges as smooth as the 3D view's). */
 const SAMPLES = 4;
 
-/** The camera matrix elements `torqueAxesOfCamera` reads (`wind-arrow-pose.ts`). */
-const POSE_ELEMENTS = [0, 1, 2, 4, 5, 6, 8, 9, 10] as const;
-
 /** Converts a Torque vector to the scene's axes: `(x, y, z)` to `(x, z, -y)` (`render-kit/interpolation.ts` `toScene`). */
 const toScene = (v: Vec3, out: Vector3) => {
   // Field stores, not `Vector3.set(...)`: a double passed to a call V8 does not inline is boxed (docs/research/hud-allocation.md).
@@ -72,49 +71,6 @@ const toScene = (v: Vec3, out: Vector3) => {
   out.z = -v[1];
 
   return out;
-};
-
-/** The Torque rotation `(i, j, k)` as a three.js basis: columns `S i`, `S k`, `-S j` (the same map on both sides). */
-const setBasis = (
-  matrix: Matrix4,
-  x: Vec3,
-  y: Vec3,
-  z: Vec3,
-  scratch: readonly [Vector3, Vector3, Vector3]
-) => {
-  const sx = scratch[0];
-  const sy = scratch[1];
-  const sz = scratch[2];
-
-  toScene(x, sx);
-  toScene(z, sy);
-  toScene(y, sz);
-  sz.x = -sz.x;
-  sz.y = -sz.y;
-  sz.z = -sz.z;
-
-  // `Matrix4.makeBasis` written out: its 16-argument `set` boxes every double when V8 does not inline it
-  // (docs/research/hud-allocation.md); the elements are the same.
-  const e = matrix.elements;
-
-  e[0] = sx.x;
-  e[1] = sx.y;
-  e[2] = sx.z;
-  e[3] = 0;
-  e[4] = sy.x;
-  e[5] = sy.y;
-  e[6] = sy.z;
-  e[7] = 0;
-  e[8] = sz.x;
-  e[9] = sz.y;
-  e[10] = sz.z;
-  e[11] = 0;
-  e[12] = 0;
-  e[13] = 0;
-  e[14] = 0;
-  e[15] = 1;
-
-  return matrix;
 };
 
 /** Creates the wind arrow, or the error that stopped loading the shape. */
@@ -204,7 +160,6 @@ export const createWindArrow = async () => {
   const control = createAxes();
   const view = createHudCamera();
   const eye = new Vector3();
-  const scratch = [new Vector3(), new Vector3(), new Vector3()] as const;
   const drawingSize = new Vector2();
   const clearColour = new Color();
   // The lever values the camera and the light were last built from (`NaN` forces the first build): both depend only on
@@ -218,13 +173,9 @@ export const createWindArrow = async () => {
     lightY: Number.NaN,
     lightZ: Number.NaN
   };
-  // The camera elements and wind the pose was last built from (`NaN`: none yet).
-  const lastElements = new Float64Array(POSE_ELEMENTS.length).fill(Number.NaN);
-  const lastWind: [number, number, number] = [
-    Number.NaN,
-    Number.NaN,
-    Number.NaN
-  ];
+  // The matrix the pose just gave, compared with the arrow's own; whether the arrow has been posed yet.
+  const next = new Matrix4();
+  let posed = false;
   // The control's rectangle in CSS pixels, recomputed only when the stage size changes.
   let css = windArrowRect(1, 1);
   let stageWidth = 0;
@@ -236,7 +187,7 @@ export const createWindArrow = async () => {
   let disposed = false;
 
   /** Poses the camera and the arrow, and loads the light, for this frame's camera and wind. */
-  const pose3d = (cameraElements: ArrayLike<number>, wind: Vec3) => {
+  const pose3d = (cameraElements: Readonly<Matrix4Tuple>, wind: Vec3) => {
     const params = windArrowParams;
     // Whether anything the drawing reads changed: the HUD camera, the arrow's pose, the light (T-374 gates the render).
     let changed = false;
@@ -256,8 +207,7 @@ export const createWindArrow = async () => {
         camera.matrix,
         view.axes.x,
         view.axes.y,
-        view.axes.z,
-        scratch
+        view.axes.z
       ).setPosition(toScene(view.position, eye));
       camera.matrixWorld.copy(camera.matrix);
       camera.matrixWorldInverse.copy(camera.matrix).invert();
@@ -266,34 +216,27 @@ export const createWindArrow = async () => {
       changed = true;
     }
 
-    // The arrow's pose is a pure function of the camera's rotation (the elements `torqueAxesOfCamera` reads) and the
-    // wind, so a frame where neither moved keeps the matrices it has.
-    let moved = false;
+    // The arrow's pose is a pure function of the camera's rotation and the wind. It is computed every frame on purpose:
+    // run only on a change, these functions stay in V8's baseline tiers, where every double is boxed (about 70 boxes per
+    // call, T-400); called every frame they reach optimised code within the gate's settle. The render and the matrix
+    // update still happen only when the matrix differs from the one the arrow has.
+    torqueAxesOfCamera(cameraElements, control);
+    poseWindArrow(control, wind, pose);
+    setBasis(next, pose.axes.x, pose.axes.y, pose.axes.z);
 
-    for (let index = 0; index < POSE_ELEMENTS.length; index += 1) {
-      const element = cameraElements[POSE_ELEMENTS[index] ?? 0] ?? 0;
+    const have = orient.matrix.elements;
+    const want = next.elements;
+    let moved = !posed;
 
-      if (element !== lastElements[index]) {
-        lastElements[index] = element;
+    for (let index = 0; index < 16; index += 1) {
+      if (want[index] !== have[index]) {
         moved = true;
       }
     }
 
-    if (
-      wind[0] !== lastWind[0] ||
-      wind[1] !== lastWind[1] ||
-      wind[2] !== lastWind[2]
-    ) {
-      lastWind[0] = wind[0];
-      lastWind[1] = wind[1];
-      lastWind[2] = wind[2];
-      moved = true;
-    }
-
     if (moved) {
-      torqueAxesOfCamera(cameraElements, control);
-      poseWindArrow(control, wind, pose);
-      setBasis(orient.matrix, pose.axes.x, pose.axes.y, pose.axes.z, scratch);
+      posed = true;
+      setBasis(orient.matrix, pose.axes.x, pose.axes.y, pose.axes.z);
       orient.matrixWorldNeedsUpdate = true;
       orient.updateMatrixWorld(true);
       changed = true;
@@ -340,7 +283,7 @@ export const createWindArrow = async () => {
   const render = (
     renderer: WebGPURenderer,
     layer: OverlayLayer,
-    cameraElements: ArrayLike<number>,
+    cameraElements: Readonly<Matrix4Tuple>,
     wind: Vec3,
     stage: { readonly cssHeight: number; readonly cssWidth: number }
   ) => {

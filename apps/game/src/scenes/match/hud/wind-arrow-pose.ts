@@ -18,10 +18,20 @@
 // So the arrow is neither world-fixed nor camera-fixed: it shows where the wind goes as seen from the camera, and turns
 // as the camera turns. All of it is Torque space (+X right, +Y forward, +Z up). Pure and allocation-free after creation.
 
-import { createSqrtSlots, sqrtSlot } from '../../../renderer/sqrt-slot.ts';
+import type { Matrix4Tuple } from 'three/webgpu';
 
-/** The slots of this module's square roots (`sqrt-slot.ts`: `Math.sqrt` boxes in the baseline tiers). */
-const rootSlots = createSqrtSlots();
+import {
+  createSqrtSlots,
+  sqrtSlot,
+  type SqrtSlots
+} from '../../../renderer/sqrt-slot.ts';
+
+/**
+ * The slots of this module's square roots (`sqrt-slot.ts`: `Math.sqrt` boxes in the baseline tiers). Typed as a pair so a
+ * read needs no `?? 0`: that fallback makes the loaded double a tagged value, and V8's Maglev and Sparkplug code boxes it
+ * (docs/research/hud-allocation.md, "Two more cases"; T-400).
+ */
+const rootSlots = createSqrtSlots() as [number, number] & SqrtSlots;
 
 /** The axes of a rotation matrix, as its three columns (`getColumn(0..2)`). */
 export type Axes = {
@@ -117,7 +127,7 @@ export const orientFromDir = (direction: Vec3, out: Axes) => {
   rootSlots[0] = ix * ix + iy * iy + iz * iz;
   sqrtSlot(rootSlots);
 
-  let length = rootSlots[1] ?? 0;
+  let length = rootSlots[1];
 
   if (length === 0) {
     ix = 0;
@@ -175,7 +185,7 @@ export const poseWindArrow = (
   rootSlots[0] = wind[0] * wind[0] + wind[1] * wind[1] + wind[2] * wind[2];
   sqrtSlot(rootSlots);
 
-  if ((rootSlots[1] ?? 0) >= WIND_MIN_LENGTH) {
+  if (rootSlots[1] >= WIND_MIN_LENGTH) {
     remembered[0] = wind[0];
     remembered[1] = wind[1];
     remembered[2] = wind[2];
@@ -197,7 +207,7 @@ export const poseWindArrow = (
     rootSlots[0] = squared;
     sqrtSlot(rootSlots);
 
-    const factor = 1 / (rootSlots[1] ?? 1);
+    const factor = 1 / rootSlots[1];
 
     vx *= factor;
     vy *= factor;
@@ -216,17 +226,54 @@ export const poseWindArrow = (
  * `Object3D.matrixWorld.elements`). The scene maps Torque `(x, y, z)` to three `(x, z, -y)`; a three camera looks along its
  * local -Z with +Y up and +X right, so Torque's `x` is the camera's right, `y` (forward) its negated back axis, `z` its up.
  */
-export const torqueAxesOfCamera = (elements: ArrayLike<number>, out: Axes) => {
+export const torqueAxesOfCamera = (
+  elements: Readonly<Matrix4Tuple>,
+  out: Axes
+) => {
   // three column 0 = right, column 1 = up, column 2 = back; Torque (tx, ty, tz) = (sx, -sz, sy).
-  out.x[0] = elements[0] ?? 0;
-  out.x[1] = -(elements[2] ?? 0);
-  out.x[2] = elements[1] ?? 0;
-  out.y[0] = -(elements[8] ?? 0);
-  out.y[1] = elements[10] ?? 0;
-  out.y[2] = -(elements[9] ?? 0);
-  out.z[0] = elements[4] ?? 0;
-  out.z[1] = -(elements[6] ?? 0);
-  out.z[2] = elements[5] ?? 0;
+  // WHY: `Matrix4Tuple` has no `undefined` element, so a read needs no `?? 0` (which boxes the double, T-400).
+  out.x[0] = elements[0];
+  out.x[1] = -elements[2];
+  out.x[2] = elements[1];
+  out.y[0] = -elements[8];
+  out.y[1] = elements[10];
+  out.y[2] = -elements[9];
+  out.z[0] = elements[4];
+  out.z[1] = -elements[6];
+  out.z[2] = elements[5];
 
   return out;
+};
+
+/**
+ * The Torque rotation `(i, j, k)` as a three.js basis: columns `S i`, `S k`, `-S j`, `S (x, y, z) = (x, z, -y)` (the same
+ * map on both sides, as `toScene` in `wind-arrow.ts`). Written straight into the elements `Matrix4.makeBasis` would set: no scratch vectors
+ * and no call, so no double is boxed crossing one in the baseline tiers (docs/research/hud-allocation.md; T-400).
+ */
+export const setBasis = <T extends { readonly elements: Matrix4Tuple }>(
+  matrix: T,
+  x: Vec3,
+  y: Vec3,
+  z: Vec3
+) => {
+  const e = matrix.elements;
+
+  e[0] = x[0];
+  e[1] = x[2];
+  e[2] = -x[1];
+  e[3] = 0;
+  e[4] = z[0];
+  e[5] = z[2];
+  e[6] = -z[1];
+  e[7] = 0;
+  e[8] = -y[0];
+  e[9] = -y[2];
+  e[10] = y[1];
+  e[11] = 0;
+  e[12] = 0;
+  e[13] = 0;
+  e[14] = 0;
+  e[15] = 1;
+
+  return matrix;
 };
