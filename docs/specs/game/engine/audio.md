@@ -21,7 +21,7 @@ Sound split between the engine and the scenes: one audio context for the page, e
 Sound files are fetched by the asset runtime like any file. Decoding to `AudioBuffer` needs a context: it runs when the
 engine's context exists, for every sound bundle already loaded and for each one that arrives later. An `AudioBuffer`
 does not belong to the context that decoded it, so decoding before the gesture with an `OfflineAudioContext` would let
-blocking sounds be ready at `scene:ready`; whether that is warning-free in Chrome is open (below).
+blocking sounds be ready at `scene:ready`; in Chrome it is warning-free and plays after the gesture (answered below, T-371).
 
 ## Scene
 
@@ -69,8 +69,7 @@ only the non-zero ones; later writes are unchanged.
 
 ## Open
 
-1. Is decoding with an `OfflineAudioContext` before the first gesture warning-free in Chrome, and are its buffers
-   playable in the later realtime context? To be measured before relying on it.
+1. **Answered for Chrome (2026-11-19).** In a muted headed agent-browser on the RTX 3070, 21 distinct files from the match's `PROFILES` decoded with `OfflineAudioContext` before any user gesture (`navigator.userActivation.hasBeenActive` false). Chrome's own log (CDP `Log.entryAdded`, not the page console, which cannot see the intervention) held no autoplay warning for the decode; a realtime `AudioContext` started on the same page before the gesture then put "The AudioContext was not allowed to start..." in the same log, so the reader does see it. After a keypress all 21 buffer sources ended in a running realtime `AudioContext` with a nonzero signal (peak 2.87). Record: `work/t371/runs/v2/195b13d-debe205cb82c86a8/t371-audio-v2.result`. An experiment only; the match's realtime decode path is unchanged.
 
 ## Covers
 
@@ -81,3 +80,4 @@ only the non-zero ones; later writes are unchanged.
 - `apps/game/src/scenes/match/audio.ts` the match's audio: cues from the tables per tick, thunder, blimp loop, mission sounds (T-387)
 - `apps/game/src/scenes/match/audio/` the part that reads the sim: footsteps, water sounds, mission audio, the listener's follow rule (T-387)
 - `apps/game/src/scenes/match/tick-fanout.ts` the tick's order: sound, effects, HUD (T-393)
+- `apps/game/e2e/warm-up-measurement.ts` the offline decode before the gesture and the realtime playback after it, measured (T-371)

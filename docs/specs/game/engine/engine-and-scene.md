@@ -109,6 +109,10 @@ the `inspector` switch and, when the page installed a lever registry, its binder
 `resources`), and the page puts them on `window.botzin`. Outside a debug session the record is absent and a scene
 exposes nothing.
 
+In development and debug builds the engine loads the shader warm-up measurement behind a build-time gate (T-371). It
+times the scene's existing warm-up and starts a scoped frame-metrics subscription after `scene:ready`; production folds
+the measurement module out.
+
 ## The frame loop
 
 One loop per page, on the renderer's animation loop (`renderer.setAnimationLoop`).

@@ -136,6 +136,10 @@ export const matchParamsFromUrl = ({
   const query = new URLSearchParams(search);
 
   return {
+    // spec: docs/specs/game/engine/shader-warm-up.md#rules
+    ...(import.meta.env.MODE !== 'production' && query.has('skipwarmup')
+      ? { skipWarmUp: true }
+      : {}),
     debug: debugOf(query),
     map: parseMapId(query.get('map')),
     room: roomOf(query, hash),

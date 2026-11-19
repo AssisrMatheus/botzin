@@ -1,6 +1,6 @@
 # Shader warm-up
 
-> **Status:** Partly built (the match's warm-up, T-393; the other scenes have none yet). Page 10 of the [engine series](index.md). Depends on [`scene-management.md`](scene-management.md)
+> **Status:** Partly built (the match's warm-up, T-393; its time and first-frame cost are measured and logged in development builds, T-371; the other scenes have none yet). Page 10 of the [engine series](index.md). Depends on [`scene-management.md`](scene-management.md)
 > and [`render-kit.md`](render-kit.md).
 
 Compiling a scene's GPU pipelines after it is built and before it is shown, so the first visible frames do not stall.
@@ -55,7 +55,13 @@ stack render and the removal of the ball and the weapon.
 - Measured: the warm-up's time and the first frames' `cpuMs` after `activate` are logged in development, so a missing
   warm-up shows up as a spike.
 
+The engine times its one existing `Scene.warmUp` call in development and debug builds. After `scene:ready`, it records the next 60 frame-loop `cpuMs` values in a preallocated array and logs them together, then removes its metrics subscription. The transition disposer removes an unfinished subscription. `?skipwarmup` is read by the page and skips that call only in development and debug builds; both the switch and measurement module are folded out of production.
+
 ## Open
+
+**Match measurement (2026-11-19).** On the RTX 3070 (`nvidia/ampere`, muted headed agent-browser), key `195b13d-debe205cb82c86a8`, the maximum of the first 60 post-ready `cpuMs` samples was **13.0 ms with warm-up** (it took 481 ms) and **143.7 ms with it skipped**. Records: `work/t371/runs/v2/195b13d-debe205cb82c86a8/t371-on-v2.result` and `t371-off-v2.result`. (The first pass gave 15.1 ms and 164.0 ms, key `195b13d-9c886a9268064aaf`.) One match scene only; the cross-scene question stays open.
+
+**Pipelines after `activate` (2026-11-19).** A dev run (`t371-pipelines-v2.result`) counted WebGPU pipeline creations: 39 when the warm-up ended, 40 after the first post-ready frame, 40 after frames 2 to 8. The one late pipeline is a `QuadMesh` output-stage pipeline (`renderPipeline_RenderPipeline_18`, created from `pipeline.render` in `frame.ts` draw) whose descriptor (formats, depth, multisample, primitive) equals one the warm-up already compiled. It is a re-creation of a pipeline the warm-up covered, not a material the warm-up missed, so the step adds nothing. Why the cache misses after `activate` is a `HYPOTHESIS` (a render-context change when `activate` applies the viewport); the first frame's cost beyond this one pipeline is not attributed.
 
 1. Whether compiling the same pipelines once is enough across scenes that share the one renderer, or whether a scene
    with different render targets recompiles. To be measured on the real GPU when the second scene exists.
@@ -64,3 +70,10 @@ stack render and the removal of the ball and the weapon.
 
 - `apps/game/src/scenes/match/warm-up.ts` the match's warm-up frames, run through `Scene.warmUp` under the transition signal (T-393)
 - `apps/game/src/engine/scenes/scene-definition.ts` `Scene.warmUp` and `apps/game/src/engine/engine.ts` the manager's `warmUp` option that calls it (T-393)
+- `apps/game/src/engine/scenes/warm-up-metrics.ts` the scoped development warm-up timing and first 60 frame metrics (T-371)
+- `apps/game/src/engine/scenes/warm-up-metrics.test.ts` the warm-up, switch, frame count, samples and disposal checks (T-371)
+- `apps/game/src/pages/_page-params.ts` the development-only measurement switch read from the URL (T-371)
+- `apps/game/e2e/warm-up-measurement.ts` real-GPU measurements, the offline audio experiment and the production bundle check (T-371)
+- `apps/game/src/engine/engine.ts` the production-folded measurement import, timing and ready observer wiring (T-371)
+- `apps/game/src/engine/engine.test.ts` the warm-up switch, signal and ready-frame wiring (T-371)
+- `apps/game/src/pages/_page-params.test.ts` the page's comparison switch (T-371)

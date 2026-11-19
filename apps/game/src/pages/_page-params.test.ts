@@ -33,6 +33,10 @@ const of = (search: string) => matchParamsFromUrl({ hash: '', search });
 
 // spec: docs/specs/game/scenes/match.md#params
 describe('matchParamsFromUrl', () => {
+  test('development warm-up switch is passed only when requested', () => {
+    expect(of('?match&skipwarmup')).toHaveProperty('skipWarmUp', true);
+    expect(of('?match')).not.toHaveProperty('skipWarmUp');
+  });
   test('a bare ?match is the local hot-seat match with the lobby defaults on the working tree sim', () => {
     expect(of('?match')).toEqual({
       debug: DEBUG_OFF,

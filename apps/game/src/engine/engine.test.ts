@@ -236,6 +236,205 @@ describe('createEngine without WebGPU', () => {
 
 // spec: docs/specs/game/engine/engine-and-scene.md#the-engine
 describe('createEngine', () => {
+  // spec: docs/specs/game/engine/shader-warm-up.md#rules
+  test('the parsed switch reaches the scene warm-up and ready frames are logged', async () => {
+    const { canvas, definition, options, scenes, tick } = harness();
+    const original = definition('match');
+    let warmed = 0;
+    const lines: unknown[][] = [];
+    const old = console.info;
+    /** Capture the dev measurements. */
+    console.info = (...args: unknown[]) => {
+      lines.push(args);
+    };
+    scenes.set('match', {
+      ...original,
+      /** Add a warm-up to the fake scene. */
+      create: async (context, data) => {
+        const scene = await original.create(context, data);
+        if (scene instanceof Error) return scene;
+        context.events.on('scene:ready', () => {
+          tick(0);
+        });
+        return {
+          ...scene,
+          /** Counts calls to the scene warm-up. */
+          warmUp: (signal) => {
+            expect(signal).toBe(context.signal);
+            warmed += 1;
+            return Promise.resolve();
+          }
+        };
+      }
+    });
+    try {
+      const engine = await createEngine(canvas, options);
+      await engine.loadScene('match', { skipWarmUp: true });
+      expect(warmed).toBe(0);
+      for (let i = 1; i < 60; i += 1) tick(i * 16);
+      await Promise.resolve();
+      expect(lines.some((line) => line[0] === 'first 60 frame cpuMs')).toBe(
+        false
+      );
+      tick(60 * 16);
+      await Promise.resolve();
+      expect(lines.some((line) => line[0] === 'first 60 frame cpuMs')).toBe(
+        true
+      );
+      await engine.loadScene('match', {});
+      expect(warmed).toBe(1);
+      engine.dispose();
+    } finally {
+      console.info = old;
+    }
+  });
+  // spec: docs/specs/game/engine/shader-warm-up.md#rules
+  describe('the warm-up step', () => {
+    /** Registers `match` with a warm-up that stays pending until `release` runs; logs its start and end. */
+    const pending = (h: ReturnType<typeof harness>) => {
+      const original = h.definition('match');
+      /** Replaced by the real release below. */
+      let release: () => void = () => undefined;
+      let calls = 0;
+
+      h.scenes.set('match', {
+        ...original,
+        /** Adds the deferred warm-up to the fake scene. */
+        create: async (context, data) => {
+          const scene = await original.create(context, data);
+
+          if (scene instanceof Error) return scene;
+
+          return {
+            ...scene,
+            /** Pending until released. */
+            warmUp: (signal) => {
+              expect(signal).toBe(context.signal);
+              calls += 1;
+              h.log.push('match warmUp start');
+
+              return new Promise<void>((resolve) => {
+                /** Records the release. */
+                release = () => {
+                  h.log.push('match warmUp end');
+                  resolve();
+                };
+              });
+            }
+          };
+        }
+      });
+
+      return {
+        /** How often the warm-up was called. */
+        calls: () => calls,
+        /** Ends the pending warm-up. */
+        release: () => {
+          release();
+        }
+      };
+    };
+    /** Runs the pending warm-up scenario and returns the log and what was printed. */
+    const run = async (input: unknown) => {
+      const h = harness();
+      const warm = pending(h);
+      const lines: unknown[][] = [];
+      const old = console.info;
+
+      /** Captures dev measurements. */
+      console.info = (...args: unknown[]) => {
+        lines.push(args);
+      };
+
+      try {
+        const engine = await createEngine(h.canvas, h.options);
+        const loading = engine.loadScene('match', input);
+
+        for (let i = 0; i < 20; i += 1) await Promise.resolve();
+        expect(h.log).toContain('match warmUp start');
+        expect(h.log).not.toContain('match activate');
+        warm.release();
+        await loading;
+        engine.dispose();
+
+        const start = h.log.indexOf('match warmUp start');
+        const end = h.log.indexOf('match warmUp end');
+        const activate = h.log.indexOf('match activate');
+
+        expect(warm.calls()).toBe(1);
+        expect(start).toBeGreaterThan(h.log.indexOf('match create'));
+        expect(end).toBeGreaterThan(start);
+        expect(activate).toBeGreaterThan(end);
+
+        return lines;
+      } finally {
+        console.info = old;
+      }
+    };
+
+    test('activate waits for the scene warm-up in a development build', async () => {
+      await run({});
+    });
+
+    test('a production build still awaits the warm-up once, ignores the switch and logs nothing', async () => {
+      const mode = import.meta.env.MODE;
+
+      import.meta.env.MODE = 'production';
+
+      try {
+        expect(await run({ skipWarmUp: true })).toEqual([]);
+      } finally {
+        import.meta.env.MODE = mode;
+      }
+    });
+
+    test('a scene replaced before its 60th frame drops its frame measurement', async () => {
+      const h = harness();
+      const original = h.definition('match');
+      const lines: unknown[][] = [];
+      const old = console.info;
+
+      h.scenes.set('match', {
+        ...original,
+        /** Seeds the loop once the scene is ready, as the first test does. */
+        create: async (context, data) => {
+          const scene = await original.create(context, data);
+
+          if (scene instanceof Error) return scene;
+          context.events.on('scene:ready', () => {
+            h.tick(0);
+          });
+
+          return scene;
+        }
+      });
+      /** Captures dev measurements. */
+      console.info = (...args: unknown[]) => {
+        lines.push(args);
+      };
+
+      try {
+        const engine = await createEngine(h.canvas, h.options);
+        /** Counts the 60-frame reports. */
+        const reports = () =>
+          lines.filter((line) => line[0] === 'first 60 frame cpuMs').length;
+
+        await engine.loadScene('match', {});
+        for (let i = 1; i <= 10; i += 1) h.tick(i * 16);
+        await engine.loadScene('match', {});
+        // A leaked first subscription would reach 60 samples after 50 more frames.
+        for (let i = 1; i <= 59; i += 1) h.tick((100 + i) * 16);
+        await Promise.resolve();
+        expect(reports()).toBe(0);
+        h.tick(160 * 16);
+        await Promise.resolve();
+        expect(reports()).toBe(1);
+        engine.dispose();
+      } finally {
+        console.info = old;
+      }
+    });
+  });
   test('creates the renderer once, starts the loop and loads a scene through its hooks in order', async () => {
     const { canvas, definition, log, options, scenes } = harness();
 

@@ -18,7 +18,7 @@ describe('the shell and the engine', () => {
 
   test('the engine runs the scene warm-up between create and activate', async () => {
     expect(await read('engine/engine.ts')).toMatch(
-      /warmUp: async \(created, signal\) => \{\s*await created\.warmUp\?\.\(signal\);/u
+      /warmUp: async \(created, signal, input\) => \{\s*if \(measurement === undefined\) \{\s*await created\.warmUp\?\.\(signal\);/u
     );
   });
 

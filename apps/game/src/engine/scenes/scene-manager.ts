@@ -3,6 +3,7 @@
 // cleans up then reports failures, and answers a version mismatch with a reload. Built from injected dependencies, so
 // every rule is tested with fake scenes and no GPU.
 
+import type { Disposer } from '../disposer.ts';
 import type { FrameFunction } from '../loop.ts';
 
 import { createStore } from '../store.ts';
@@ -58,6 +59,8 @@ export type SceneManagerOptions<Engine> = {
   readonly loadDefinition: (
     name: string
   ) => Promise<AnySceneDefinition<Engine> | Error>;
+  /** Called after the ready event, with the live scene scope. */
+  readonly onReady?: (disposer: Disposer) => void;
   /** Publishes status, scene name and versions to the shell bus. */
   readonly publishStatus: (effect: ManagerEffect) => void;
   /** Receives an error thrown after a scene activated (disposing the previous scene, writing the URL, a ready listener). */
@@ -69,7 +72,11 @@ export type SceneManagerOptions<Engine> = {
   /** The engine's own versions, filled into input that has none. */
   readonly versions: Pick<Versions, 'assets' | 'client'>;
   /** Compiles a created scene's pipelines before its first visible frame; nothing by default. */
-  readonly warmUp?: (scene: Scene, signal: AbortSignal) => Promise<void>;
+  readonly warmUp?: (
+    scene: Scene,
+    signal: AbortSignal,
+    input: unknown
+  ) => Promise<void>;
   /** Writes the active scene into the page URL, keeping the `#` fragment; nothing by default. */
   readonly writeUrl?: (
     name: string,
@@ -313,7 +320,7 @@ export const createSceneManager = <Engine extends object>(
       if (!isCurrent()) return abort();
 
       reach('warming');
-      await options.warmUp?.(scene, scope.signal);
+      await options.warmUp?.(scene, scope.signal, input);
 
       if (!isCurrent()) return abort();
 
@@ -345,6 +352,9 @@ export const createSceneManager = <Engine extends object>(
       });
       guard(() => {
         scope.events.emit({ type: 'scene:ready' });
+      });
+      guard(() => {
+        options.onReady?.(scope.disposer);
       });
 
       return { kind: 'ready' };

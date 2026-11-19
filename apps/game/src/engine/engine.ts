@@ -278,6 +278,11 @@ export const createEngine = async (
       void renderer.setAnimationLoop(callback);
     }
   });
+  // spec: docs/specs/game/engine/shader-warm-up.md#rules
+  const measurement =
+    import.meta.env.MODE !== 'production'
+      ? await import('./scenes/warm-up-metrics.ts')
+      : undefined;
   const viewport = createViewport({ bus, renderer });
   const audio = (options.createAudio ?? createAudioContextSource)();
   const context: EngineContext = {
@@ -310,6 +315,11 @@ export const createEngine = async (
     }),
     engine: context,
     loadDefinition: options.loadDefinition,
+    // spec: docs/specs/game/engine/shader-warm-up.md#rules
+    /** Records the first frames after the ready event. */
+    onReady: (disposer) => {
+      measurement?.measureReadyFrames(loop, disposer);
+    },
     /** The shell shows loading and failures; a scene publishes its own ready state when it activates. */
     publishStatus: (effect: ManagerEffect) => {
       if (effect.status === 'loading') {
@@ -340,8 +350,12 @@ export const createEngine = async (
     setFrame: loop.setActive,
     versions,
     /** The scene's own warm-up runs between `create` and `activate` (shader-warm-up.md); a scene with none is not waited for. */
-    warmUp: async (created, signal) => {
-      await created.warmUp?.(signal);
+    warmUp: async (created, signal, input) => {
+      if (measurement === undefined) {
+        await created.warmUp?.(signal);
+      } else {
+        await measurement.measureWarmUp(created, signal, input);
+      }
     },
     /** The page writes the active scene into its URL; the first scene of a page load came from that URL already. */
     writeUrl: (name, query, history) => {

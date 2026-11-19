@@ -102,6 +102,10 @@ loadScene(name, input)
 - **`loadScene` never rejects.** It resolves with the outcome: `ready`, `aborted` (superseded or disposed), `failed`
   (with the error) or `reloading` (a version mismatch).
 
+- After `scene:ready` is delivered the manager invokes its optional `onReady` observer with the live transition's
+  disposer (T-371). The development frame measurement registers its metrics subscription with that disposer. The
+  page's development-only comparison switch reaches the engine's warm-up callback and can bypass that one step.
+
 ## Transitions
 
 - **One scope per transition.** Each `loadScene` creates a new scope ([engine-and-scene.md](engine-and-scene.md)):
