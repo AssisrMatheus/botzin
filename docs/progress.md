@@ -259,3 +259,6 @@ Earlier: nothing running. Open from the allocation session (T-314 stays open; th
 - 2026-11-19: **UI refactor milestone filed (owner): parent T-403**, phases T-404 to T-415, one Opus agent per phase in
   order; INV-UI-001 added (`invariants/ui.md`). It overrides the parked HUD tasks (T-331, T-327). Running: T-404
   (Astro latest v7).
+- 2026-11-19 UI refactor session 1 (paused by the owner): T-404 to T-411, T-416 and T-417 built and committed, none
+  validated yet; T-412 (UI testing) in progress and uncommitted; T-413 to T-415 not started. Handoff:
+  `handoff/2026-11-19-ui-refactor-1.md`.
