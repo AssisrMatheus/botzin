@@ -79,7 +79,7 @@ allocation that repeats per frame or per tick in port code fails, so MB/s and KB
 gate. **Owner, 2026-11-19 (T-400):** avoid per-frame allocation, but a minimal amount is inevitable and accepted;
 the gate is a profiling tool, not a target of absolute zero. Re-profile after each big milestone and refactor what
 makes sense; accept a measured residue by name (`apps/game/e2e/allocation-sites.ts`) rather than contort the code.
-A site with at most two samples in the window (`MINIMAL_SAMPLES`, under 1 B/frame: an event's allocation) passes
+A site with at most four samples in the window (`MINIMAL_SAMPLES`, under 2 B/frame: an event's allocation) passes
 as minimal residue. The rule covers the three.js canvas
 path only, the three.js HUD overlay layer included (radar, wind compass, drawn before the React UI): sites in the
 React and JavaScript UI (`src/shell/`, `src/pages/`) are reported, never judged
