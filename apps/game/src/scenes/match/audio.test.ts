@@ -632,6 +632,25 @@ describe('T-142: footsteps and the booby trap', () => {
     expect(fake.started).toHaveLength(2);
   });
 
+  // T-387
+  test('a departed bot loses its footstep history before its id is reused', async () => {
+    const { audio, fake, settle, target } = setup();
+    /** Test double. */
+    const running = (position: number) => ({
+      ...bot(1, [0, 0, 0]),
+      bodyPosition: position,
+      bodySequence: 2
+    });
+    target.dispatchEvent(new Event('keydown'));
+    audio.handleTick(report([], 1, [running(0.05)]));
+    await settle();
+    expect(fake.started).toHaveLength(1);
+    audio.handleTick(report([], 1, []));
+    audio.handleTick(report([], 1, [running(0.05)]));
+    await settle();
+    expect(fake.started).toHaveLength(2);
+  });
+
   test('a bot at rest, falling or removed makes no step', async () => {
     const { audio, fake, settle, target } = setup();
 
@@ -736,6 +755,23 @@ describe('T-187: water sounds', () => {
     expect(audio.stats().botLoops).toBe(1);
     audio.dispose();
     expect(audio.stats().botLoops).toBe(0);
+  });
+
+  // T-387
+  test('a departed underwater bot stops its breath loop', async () => {
+    const { audio, fake, settle, target } = setup({
+      shapeSounds: {
+        Bot01Shape: { ...DEFAULT_SHAPE_SOUNDS, waterBreath: 'SFX_Dirigible' }
+      },
+      water
+    });
+    target.dispatchEvent(new Event('keydown'));
+    audio.handleTick(report([], 1, [bot(1, deep)]));
+    await settle();
+    expect(audio.stats().tracked).toBe(1);
+    audio.handleTick(report([], 1, []));
+    expect(fake.state.stops).toBe(1);
+    expect(audio.stats().tracked).toBe(0);
   });
 
   test("the original's slots: a bot under water starts no loop", async () => {
@@ -927,7 +963,8 @@ describe('the match on the engine audio (T-387)', () => {
     expect(fetched).toHaveLength(0);
   });
 
-  test('the blimp loop starts after its movie delay on the context clock', async () => {
+  // T-387
+  test('the blimp loop starts after its movie delay at the blimp position', async () => {
     const fake = fakeContext();
     const target = new EventTarget();
     const { open } = onSource(fake, target, {
@@ -943,6 +980,7 @@ describe('the match on the engine audio (T-387)', () => {
     await Bun.sleep(5);
     expect(fake.started).toHaveLength(1);
     expect(fake.started[0]?.at).toBe(10.5);
+    expect(fake.started[0]?.panner?.position).toEqual([1, 3, -2]);
     audio.dispose();
   });
 

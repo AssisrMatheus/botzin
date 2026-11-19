@@ -48,6 +48,8 @@ const fake = () => {
     stops: number;
   }[] = [];
   const made = { gains: 0, panners: 0, sources: 0 };
+  const gains: Param[] = [];
+  const panners: { positionY: Param }[] = [];
   const listener = Object.fromEntries(
     [
       'positionX',
@@ -147,13 +149,15 @@ const fake = () => {
     createGain: () => {
       made.gains += 1;
 
-      return { ...node(), gain: param() };
+      const gain = param();
+      gains.push(gain);
+      return { ...node(), gain };
     },
     /** Test double. */
     createPanner: () => {
       made.panners += 1;
 
-      return {
+      const panner = {
         ...node(),
         distanceModel: '',
         maxDistance: 0,
@@ -164,6 +168,8 @@ const fake = () => {
         refDistance: 0,
         rolloffFactor: 0
       };
+      panners.push(panner);
+      return panner;
     },
     currentTime: 10,
     /** Test double. */
@@ -172,7 +178,7 @@ const fake = () => {
     listener
   } as unknown as AudioContext;
 
-  return { context, listener, made, sources, started };
+  return { context, gains, listener, made, panners, sources, started };
 };
 
 const FLAT: Sound = { isLooping: false, positional: false, volume: 0.5 };
@@ -335,6 +341,119 @@ describe('createSoundPlayer', () => {
     expect(sources[0]?.disconnects).toBe(1);
     expect(player.stats().tracked).toBe(0);
     expect(player.stats().idleVoices).toBe(player.stats().voices);
+  });
+
+  // T-387
+  test('a fixed loop follows the listener across its maximum distance', async () => {
+    const { gains, player, settle } = setup();
+
+    player.play('fixed.ogg', LOOP, 0, [0, 0, 0]);
+    await settle();
+    player.listener.position[0] = 30;
+    player.update();
+    expect(gains.at(-1)?.value).toBe(0);
+    player.listener.position[0] = 0;
+    player.update();
+    expect(gains.at(-1)?.value).toBe(0.8);
+  });
+
+  // T-387
+  test('a tracked loop silences with no position, restores its volume, and follows height', async () => {
+    const { gains, panners, player, settle } = setup();
+    let position: [number, number, number] | undefined = [1, 2, 3];
+    player.trackLoop({
+      delayMs: 0,
+      file: 'tracked.ogg',
+      name: 'x',
+      /** Test double. */
+      position: () => position,
+      sound: LOOP
+    });
+    await settle();
+    player.update();
+    position = undefined;
+    player.update();
+    expect(gains.at(-1)?.value).toBe(0);
+    position = [4, 5, 6];
+    player.update();
+    expect(gains.at(-1)?.value).toBe(0.8);
+    expect(panners.at(-1)?.positionY.value).toBe(6);
+  });
+
+  // T-387
+  test('a tracked loop still decoding on disposal never starts', async () => {
+    const { made, player, settle } = setup();
+    player.trackLoop({
+      delayMs: 0,
+      file: 'pending.ogg',
+      name: 'x',
+      /** Test double. */
+      position: () => [0, 0, 0],
+      sound: LOOP
+    });
+    player.dispose();
+    await settle();
+    expect(made.sources).toBe(0);
+  });
+
+  // T-387
+  test('disposal clears tracked loops from its statistics', async () => {
+    const { player, settle } = setup();
+    player.trackLoop({
+      delayMs: 0,
+      file: 'tracked.ogg',
+      name: 'x',
+      /** Test double. */
+      position: () => [0, 0, 0],
+      sound: LOOP
+    });
+    await settle();
+    expect(player.stats().tracked).toBe(1);
+    player.dispose();
+    expect(player.stats().tracked).toBe(0);
+  });
+
+  // T-387
+  test('a positional start writes the listener pose before any update', async () => {
+    const { listener, player, settle } = setup();
+    player.listener.position[0] = 12;
+    player.play('positional.ogg', NEAR, 0, [0, 0, 0]);
+    await settle();
+    expect(listener.positionX?.value).toBe(12);
+  });
+
+  // T-387
+  test('disposal forgets loops waiting for a context', async () => {
+    const audio = fake();
+    const current: { context: AudioContext | undefined } = {
+      context: undefined
+    };
+    const fetched: string[] = [];
+    const player = createSoundPlayer({
+      baseUrl: '/',
+      /** Test double. */
+      fetchSound: (url) => {
+        fetched.push(url);
+        return Promise.resolve(new ArrayBuffer(1));
+      },
+      source: {
+        /** Test double. */
+        context: () => current.context
+      }
+    });
+    player.trackLoop({
+      delayMs: 0,
+      file: 'waiting.ogg',
+      name: 'x',
+      /** Test double. */
+      position: () => [0, 0, 0],
+      sound: LOOP
+    });
+    player.dispose();
+    current.context = audio.context;
+    player.flushWaiting();
+    await Bun.sleep(5);
+    expect(fetched).toEqual([]);
   });
 
   test('a loop stopped before its file decodes never starts', async () => {

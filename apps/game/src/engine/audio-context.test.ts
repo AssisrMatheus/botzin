@@ -136,6 +136,18 @@ describe('createAudioContextSource', () => {
     expect(made).toHaveLength(1);
   });
 
+  // T-387
+  test('a scene subscribing after engine disposal is not called even when a context existed', () => {
+    const { source, target } = harness();
+    target.dispatchEvent(new Event('keydown'));
+    source.dispose();
+    let calls = 0;
+    source.onContext(() => {
+      calls += 1;
+    });
+    expect(calls).toBe(0);
+  });
+
   test('disposed before any gesture, it never creates a context and stops listening', () => {
     const { listeners, made, source, target } = harness();
 

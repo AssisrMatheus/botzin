@@ -127,3 +127,14 @@ content, map, blimp...})`, `sound.playOneShot` inside `onThunder`, `sound.handle
   no tick-path allocation, no URL reads, no new class, engine disposal order right, `audio.md` Covers complete. Finding
   13 (`audio-wiring.test.ts` checks only that `blimp:` and `water:` appear) goes to T-393, which replaces that
   source-order test; findings 2 to 12 go to one fix worker.
+
+### Attempt 2: 2026-11-18, Codex re-analyst
+
+- **Tried:** Closed findings 2–12 with tests for disposed-context subscriptions; loop gating, gain, position and cleanup; listener writes and direction; departed bots' footstep and water-loop cleanup; blimp position; and mission warnings. The warning test uses a child Bun process to configure logging without leaking a module mock. No product source changed.
+- **Oracle:** Individual, manually specified substitutions, each applied and reverted sequentially, all produced the expected focused-test failure: A12, D12, L08, V08, D14, D15, D21, D05, D06, L06, L01, W10, W12, W13, W07, W08, C21. Evidence: `work/t387fix/hand-<id>.log`. The substitutions were applied by a small inline script rather than edited interactively.
+- **Oracle:** `target/debug/mutate run --root /home/assisr/Developer/botzin/work/wt/t387fix --run-record /home/assisr/Developer/botzin/target/debug/run-record --shards 4 --suite t387-mut-v2 --timeout auto --list /home/assisr/Developer/botzin/work/t387/oracle/mutants.json $(cat work/t387/oracle/files.args) --paths apps/game $(cat work/t387/oracle/links.args) --cwd apps/game --equivalent /home/assisr/Developer/botzin/work/t387/oracle/equivalent.md --only A12 --only D12 --only L08 --only V08 --only D14 --only D15 --only D21 --only D05 --only D06 --only L06 --only L01 --only W10 --only W12 --only W13 --only W07 --only W08 --only C21 --out /home/assisr/Developer/botzin/work/t387fix/mutate-1 -- bun test src --path-ignore-patterns='**/loaded-world.test.ts'` -> see `work/t387fix/mutate-final.log` and `work/t387fix/mutate-1/results.txt`.
+- **Checks:** Six touched files together: `bun test` -> 56 pass (`work/t387fix/tests.log`); `bunx tsc --noEmit -p .` -> PASS (`work/t387fix/tsc.log`); `bun lint --no-script <six files>` -> PASS (`work/t387fix/lint.log`). All from the worktree's `apps/game`.
+- **Learned:** `work/par/val-v2/t387-verdict.md` contains the survivor list but not the detailed findings attributed to it. Added the missing ignored `work/t-183` input link in the worktree for the full-suite baseline. `audio.md` and the scene spec still hold; tests strengthen coverage only.
+- **Next:** READY FOR VALIDATION, subject to the final mutation log above.
+
+- Merged by the orchestrator (main loop); the 91 audio tests pass on the merged tree. Second pass: validator V4.
