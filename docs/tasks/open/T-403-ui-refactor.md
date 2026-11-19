@@ -216,6 +216,14 @@ Orchestrator readings of the brief (2026-11-19; a phase that finds one wrong wri
   atlases grouped by context (all general icons in one atlas, all weapon icons in another, and so on). Surfaces,
   frames and labels stay real DOM.
 
+- **Owner, 2026-11-19 (visual snapshots):** visual snapshots serve two jobs. (1) Parity: each new component, Classic
+  preset, is compared against the original's rendering of it (the per-component crop of the original's frame or
+  image). (2) Visual testing and regression: each story's snapshot is compared with its blessed baseline. T-409
+  records the per-component reference crops; T-411 (Storybook) and T-412 (testing) build the snapshot runs; T-413
+  passes them per component; T-415 runs them all. Parity threshold and tooling follow
+  `architecture/validation.md` (95% look rule, `tooling/frame-compare`), baselines are per adapter and re-blessed
+  only with the owner's approval.
+
 ## Attempt log
 
 Append one entry per attempt ([`../architecture/agent-loop.md`](../architecture/agent-loop.md#attempt-log-entry)).
