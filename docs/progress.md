@@ -18,9 +18,9 @@ _Last updated: 2026-11-19_
 
 | State   | Count |
 | ------- | ----- |
-| Open    | 79    |
+| Open    | 76    |
 | Blocked | 2     |
-| Done    | 305   |
+| Done    | 308   |
 
 ## Queued
 
@@ -246,3 +246,6 @@ Earlier: nothing running. Open from the allocation session (T-314 stays open; th
   `195b13d-621d61a1fa6992ea` (every suite PASS, test:e2e failing only on T-400's two allocation checks, the released sim
   from the local CDN); released assets filed as T-402 (Q-T360-cdn). Running: T-394, T-401, T-371, T-400 (shell).
   Handoff: `handoff/2026-11-19-engine-refactor-9.md`.
+- 2026-11-19 session 9, wave 1: T-371 (`79f54ce`, `e1ae805`; V9 PASS), T-398 (`c847aaa`, `7838e5a`; V10 PASS),
+  T-401 (`092d937`, `83df83b`; V10 PASS) done; T-394 (`c385659`) back with a fix worker after V10's first-pass FAIL.
+  The owner parked the HUD allocation work (T-331, T-327) until the HUD update after the refactor.

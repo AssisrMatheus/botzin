@@ -60,3 +60,7 @@ Fixes the batch validator's V7 findings 1-4 (work/par/val-v7/verdict.md). Behavi
 botzin-validator -p botzin-sim-derive`, exit 0, includes the sim-derive tamper test).
   Spec: versions.md `## Covers` already lists cli.rs, validate.rs and verdict.rs; its text still holds (no behaviour
   change). `Spec-unchanged: select_sim moves the CLI's release selection without changing it`.
+
+### Validation: V10 (Opus re-architect), second pass, 2026-11-19 - PASS
+
+`T-398: PASS - mutants 26/28 (R5b, R6b) - none` (`work/par/val-v10/verdict.md`). Pass 1 (V7) FAILed 17/28 on test gaps (`work/par/val-v7/verdict.md`); attempt 2 (`7838e5a`) pinned the CLI's release selection, prefix names and reason codes.

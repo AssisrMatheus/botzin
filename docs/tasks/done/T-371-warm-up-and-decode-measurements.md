@@ -58,3 +58,7 @@ Scenes compile their pipelines before activating, and the two open measurements 
 gaps (`work/par/val-v8/verdict.md`); attempt 2 killed every unit survivor. Re-measured on `79f54ce`: worst of the first
 60 frames 15.0 ms with the warm-up, 148.5 ms without (key `79f54ce-22060032f901fc39`). Non-blocking follow-ups: require
 exactly one autoplay entry after the control; time the one late pipeline after `activate`.
+
+- **After V9 (orchestrator, main loop, `e1ae805`):** the two dev `console.info` lines failed the e2e checks that require an
+  empty console (`dev:effects`, `dev:audio`; found by the T-400 effects worker and V10 finding 8). The measurement now logs
+  only when the page passes `?warmupmetrics`; both rows pass again and the harness measures 12.5 ms with the warm-up.

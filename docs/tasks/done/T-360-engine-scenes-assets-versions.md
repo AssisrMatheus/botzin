@@ -16,20 +16,20 @@ local CDN directory, and the match as the first scene. Owner request, 2026-11-17
 
 ## Children
 
-| Task                                                      | What                                                                              | Depends on                        |
-| --------------------------------------------------------- | --------------------------------------------------------------------------------- | --------------------------------- |
-| [T-361](T-361-engine-core.md)                             | Engine core: store, disposer, event bus, frame loop                               | none                              |
-| [T-362](T-362-scene-manager.md)                           | Scene manager, registry, params and navigation                                    | T-361                             |
-| [T-363](T-363-asset-bundles-pack.md)                      | Asset bundles: schemas, manifests and an assets index from asset-pack             | none                              |
-| [T-364](T-364-asset-runtime-scope.md)                     | Asset runtime and scene asset scope                                               | T-361, T-363                      |
-| [T-365](T-365-release-tool-local-cdn.md)                  | Release files and the local CDN                                                   | T-363                             |
-| [T-366](T-366-client-versions.md)                         | Versions in the client: pins, ABI check, active-match record, reload              | T-362, T-365                      |
-| [T-367](T-367-versions-on-the-wire.md)                    | Versions on the wire: hello, room settings, start record, replay header           | T-366                             |
-| [T-368](T-368-render-kit-extraction.md)                   | Render kit: render stack, shape templates and views, world views                  | T-364                             |
-| [T-369](T-369-animation-kit.md)                           | Animation kit: shared shape data, pose state, sampler with transitions and blends | T-368                             |
-| [T-370](../done/T-370-match-scene.md)                     | The match as a scene                                                              | T-362, T-364, T-366, T-368, T-369 |
-| [T-371](../open/T-371-warm-up-and-decode-measurements.md) | Shader warm-up and audio decode before the first gesture, measured                | T-370                             |
-| [T-372](T-372-sim-from-derived-documents.md)              | The match feeds the sim the derived documents, never the original files           | none                              |
+| Task                                              | What                                                                              | Depends on                        |
+| ------------------------------------------------- | --------------------------------------------------------------------------------- | --------------------------------- |
+| [T-361](T-361-engine-core.md)                     | Engine core: store, disposer, event bus, frame loop                               | none                              |
+| [T-362](T-362-scene-manager.md)                   | Scene manager, registry, params and navigation                                    | T-361                             |
+| [T-363](T-363-asset-bundles-pack.md)              | Asset bundles: schemas, manifests and an assets index from asset-pack             | none                              |
+| [T-364](T-364-asset-runtime-scope.md)             | Asset runtime and scene asset scope                                               | T-361, T-363                      |
+| [T-365](T-365-release-tool-local-cdn.md)          | Release files and the local CDN                                                   | T-363                             |
+| [T-366](T-366-client-versions.md)                 | Versions in the client: pins, ABI check, active-match record, reload              | T-362, T-365                      |
+| [T-367](T-367-versions-on-the-wire.md)            | Versions on the wire: hello, room settings, start record, replay header           | T-366                             |
+| [T-368](T-368-render-kit-extraction.md)           | Render kit: render stack, shape templates and views, world views                  | T-364                             |
+| [T-369](T-369-animation-kit.md)                   | Animation kit: shared shape data, pose state, sampler with transitions and blends | T-368                             |
+| [T-370](../done/T-370-match-scene.md)             | The match as a scene                                                              | T-362, T-364, T-366, T-368, T-369 |
+| [T-371](T-371-warm-up-and-decode-measurements.md) | Shader warm-up and audio decode before the first gesture, measured                | T-370                             |
+| [T-372](T-372-sim-from-derived-documents.md)      | The match feeds the sim the derived documents, never the original files           | none                              |
 
 Not filed yet: the customisation and menu scenes. Each needs its own scene spec (its params, state and driver) first.
 

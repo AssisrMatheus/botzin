@@ -81,3 +81,7 @@ The GPU content cache keys shape sources by the asset bundle's content hash inst
 - **Run records (real GPU, on the final files, key e571469-30273a8e9a682c07):**
   `work/wt/t401fix/work/runs/e571469-30273a8e9a682c07/t401fix-restart.result` (1/1 PASS) and `t401fix-classic.result` (10/10 PASS).
 - **Spec patches:** `work/t401fix/docs/docs/specs/game/engine/asset-bundles.md.patch.md` and `asset-loading.md.patch.md` (Covers).
+
+### Validation: V10 (Opus re-architect), second pass, 2026-11-19 - PASS
+
+`T-401: PASS - mutants 27/28 (E1) - none` (`work/par/val-v10/verdict.md`). Pass 1 (V7) FAILed 21/29 on test gaps (`work/par/val-v7/verdict.md`); attempt 2 (`83df83b`) moved the dev shape manifest into a tested module and pinned the hash source and the kept detail level.
