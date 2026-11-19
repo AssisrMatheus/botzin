@@ -1,6 +1,6 @@
 # Handoff 2026-11-19: engine refactor (T-360), session 9
 
-> **Status:** Session note. Follows [`2026-11-18-engine-refactor-8.md`](2026-11-18-engine-refactor-8.md).
+> **Status:** Session note, final. Follows [`2026-11-18-engine-refactor-8.md`](2026-11-18-engine-refactor-8.md).
 > Orchestrator loop: close T-360, then T-394, T-398, T-401, T-371 (wave 1) and T-400 (wave 2).
 
 ## Checklist
@@ -11,7 +11,7 @@
 - [x] 4. Wave 1 validated: T-371 V9 PASS, T-398 and T-401 V10 PASS (done in `a090ae9`); T-394 V11 PASS (closes with the
       wave-2 merge)
 - [x] 5. Wave 2: T-394 done; T-400 done (V13, V14 PASS; owner's allocation rule; gate PASS twice on `13578bd`)
-- [x] 6. Final boundary on `8bdd169-22c36367338c4c5c` (below), handoff, progress, push
+- [x] 6. Final boundary on `2b60f89-22c36367338c4c5c`, test:e2e fully green (below); handoff, progress, push
 
 ## Why the closing e2e ran at 4 fps (session 8's last runs)
 
@@ -110,25 +110,25 @@ Shared baseline on `c385659`, key `c385659-3f6dff573f9f9996` (`work/t400/t400-ba
 
 ## Final boundary (step 6)
 
-Key `8bdd169-2102bae7e627adca` at first, then `8bdd169-22c36367338c4c5c`: the commit hook's own `pnpm test` rebuilt the
-main tree's WASMs (its validator dist was a stale copy from 2026-11-18), and an uncommitted docs edit of mine moved the
-key once more, so the suites that ran on the other keys were run again. Every suite below is on
-**`8bdd169-22c36367338c4c5c`**, real GPU (`ADAPTER [real] nvidia/ampere`), records in
-`work/runs/8bdd169-22c36367338c4c5c/` (the hook's `closing-*` from the main tree, the `f10-*` from clean worktrees with
-the main tree's WASMs copied in):
+Every suite on one key, **`2b60f89-22c36367338c4c5c`** (the commit that closes T-400; later commits are this note
+only), real GPU (`ADAPTER [real] nvidia/ampere`), records in `work/runs/2b60f89-22c36367338c4c5c/` (the hook's
+`closing-*` from the main tree, the `f11-*` from a clean worktree with the main tree's WASMs and the `docs/` cone):
 
-| Suite                                             | Result                                                                                                   |
-| ------------------------------------------------- | -------------------------------------------------------------------------------------------------------- |
-| `pnpm test --concurrency=1`                       | exit 0, 58/58 turbo tasks                                                                                |
-| Classic                                           | 10/10                                                                                                    |
-| MVP                                               | 7/7                                                                                                      |
-| levers, presets, waiting camera, `--mode preview` | PASS                                                                                                     |
-| `--mode restart --strict`; its planted control    | 1/1 PASS; FAIL as expected                                                                               |
-| `--mode restart --reload --strict`                | 1/1 PASS                                                                                                 |
-| `e2e/versions.ts --only sim`                      | 3/3 PASS                                                                                                 |
-| test:e2e                                          | 233 ok; FAIL only on the real-clock `[dev] allocation` check (the manual-clock check passes since T-400) |
+| Suite                                                       | Result                                                                     |
+| ----------------------------------------------------------- | -------------------------------------------------------------------------- |
+| `pnpm test` (hook; and `--concurrency=1` in the clean tree) | exit 0, 58/58 turbo tasks                                                  |
+| lint, format-check, typecheck                               | exit 0                                                                     |
+| Classic                                                     | 10/10                                                                      |
+| MVP                                                         | 7/7                                                                        |
+| levers, presets, waiting camera, `--mode preview`           | PASS                                                                       |
+| `--mode restart --strict`; its planted control              | 1/1 PASS; FAIL as expected                                                 |
+| `--mode restart --reload --strict`                          | 1/1 PASS                                                                   |
+| `e2e/versions.ts --only sim`                                | 3/3 PASS                                                                   |
+| test:e2e                                                    | **PASS: 234 ok, 0 FAIL** (both `[dev] allocation` checks pass since T-400) |
 
-Lint, format-check and typecheck passed on the first key (the same commit). Later commits are this note and docs only.
+An earlier boundary on `8bdd169-22c36367338c4c5c` passed the same set with test:e2e failing only the real-clock
+allocation check (T-400 open then). Lesson from it: the hook's own `pnpm test` rebuilt stale WASMs in the main tree and
+an uncommitted docs edit moved the key, so never edit the main tree while the closing suites run.
 
 ## What landed (session 9)
 
@@ -146,7 +146,11 @@ Lint, format-check and typecheck passed on the first key (the same commit). Late
 
 ## Test and oracle changes, and why
 
-- No golden, tolerance, sim value, invariant or `allocation-sites.ts` entry changed.
+- No golden, tolerance, sim value or invariant changed. `apps/game/e2e/allocation-sites.ts` gained the sites the owner
+  approved in this session (Q-T400-accept: groups B to F, E as-is), and the gate's rule changed on the owner's word:
+  the React and JavaScript UI is reported, never judged (`UI_MODULES`); a single sample and up to four samples a window
+  pass as minimal residue (`MINIMAL_SAMPLES`); keys drop a chunk hash and the checkout directory (`keyPath`).
+  `transitionBodySequence` moved from a warm-up entry to a steady event entry.
 - `apps/game/e2e/warm-up-measurement.ts` passes `?warmupmetrics` (the measurement logs only when asked).
 - Snapshot tests that run `cargo run` get a 120 s limit (build-lock wait under load).
 - `tooling/mutate` keeps a dashed mutant id in an equivalent list.
@@ -164,6 +168,11 @@ First-pass validation: 0 of 5 tasks passed first time (all on test gaps); every 
 
 ## What to do differently
 
+- **Don't edit the main tree while the closing suites run.** A docs edit and the hook's own WASM rebuild moved the
+  run-record key twice; the suites then had to run again on one key.
+- **An allocation floor set by samples moves the tail.** Two samples left 3-sample event sites; the owner's "minimal
+  amount" is four 512 B samples a window, and steady sites sit far above it.
+
 - **A dev-only log needs the e2e console rows.** T-371's checks ran Classic, preview and restart but not test:e2e, and
   two `console.info` lines failed `dev:effects`/`dev:audio` until `e1ae805`.
 - **A new sim export needs a fallback or a republish.** `bind` throws on a missing export, so an older released sim
@@ -179,13 +188,13 @@ Nothing: no agent, no `bz-*` scope started by this session, no worktree under `w
 
 ## Owner's open questions
 
-- BLOCKED ON OWNER: Q-T400-accept (`work/t400/proposal.md`, `docs/research/open-questions.md`).
+- None blocking. Q-T400-accept was answered (T-400 done).
 - Q-T360-cdn: T-360 closed on its closing note plus the released sim; released assets are T-402 (reopen T-360 if not).
 - Whether "the HUD task" parked T-327 (3D HUD overlays) as well as T-331 (read as both).
 
 ## Next
 
-1. The owner's answer on Q-T400-accept; then re-key the `additive-pass` entry and file the follow-ups it names.
+1. Re-profile allocation after the next big milestone (owner's rule, `AGENTS.md`).
 2. T-402: the match loads its assets from released bundles (references: `../odinlite-game`, `server:~/dev/rag-assets`,
    `server:~/dev/docker`).
 3. The HUD update after the refactor (T-331 partial diff kept in `work/t400/shell/`).
