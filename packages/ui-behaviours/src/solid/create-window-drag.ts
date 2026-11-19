@@ -22,7 +22,8 @@ import {
   dragThreshold,
   movedRect
 } from '../drag/delta.ts';
-import { measureLayerRect, measureScale } from '../drag/measure.ts';
+import { measureLayerRect } from '../drag/measure.ts';
+import { readUiScale, type UiScaleSource } from '../scale/source.ts';
 import { nudgeOf, nudgePlacement } from '../window/keyboard.ts';
 import { type WindowLayout } from '../window/layout.ts';
 
@@ -49,10 +50,10 @@ export type WindowDragOptions = {
   /** Commit a placement (the end of a drag, a nudge). The reducer still refuses a locked window or a cycle. */
   readonly onPlace: (id: string, placement: Placement) => void;
   /**
-   * Screen pixels per layer unit. Defaults to the layer's measured accumulated scale at the start of each drag, so
-   * a CSS `zoom` on the layer is handled without being passed in (the scaling behaviours plug in here).
+   * The scale seam: screen pixels per layer unit, read at the start of each drag. Defaults to `readUiScale(layer)`,
+   * so a CSS `zoom` on the layer is handled without being passed in.
    */
-  readonly scale?: () => number;
+  readonly scale?: UiScaleSource;
   readonly snapThreshold?: number;
 };
 
@@ -191,7 +192,7 @@ export const createWindowDrag = (
 
     clear();
 
-    const scale = options.scale?.() ?? measureScale(layer);
+    const scale = options.scale?.() ?? readUiScale(layer);
     const start = { x: event.clientX, y: event.clientY };
     const startRect = measureLayerRect(target, layer, scale);
     const targets = collectTargets(layer, id, layout, scale);

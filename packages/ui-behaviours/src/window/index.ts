@@ -17,6 +17,7 @@ export {
   type WindowRecord
 } from './layout.ts';
 export {
+  maxOffsetFor,
   parsePlacement,
   parseWindowLayout,
   serializeWindowLayout,

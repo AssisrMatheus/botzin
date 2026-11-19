@@ -1,0 +1,20 @@
+/*
+ * spec: docs/specs/ui/behaviours.md#output-of-the-scale
+ * The optional scale stylesheet of @botzin/ui-behaviours (T-408), in the `ui-behaviours` layer so the app's styles
+ * win. It turns `--ui-scale` on a scale layer into `zoom` (layout-time scaling, which anchor positioning and container
+ * queries follow; never `transform: scale`, odinlite scaling.md section 13), supplies viewport units divided by the
+ * scale, and keeps the layer hidden until its scale is known, so the first painted frame is already scaled.
+ */
+@layer ui-behaviours {
+  [data-ui-scale-layer] {
+    --vh: calc(1dvh / var(--ui-scale, 1));
+    --vw: calc(1dvw / var(--ui-scale, 1));
+
+    container-type: inline-size;
+    zoom: var(--ui-scale, 1);
+  }
+
+  [data-ui-scale-layer]:not([data-ui-scaled]) {
+    visibility: hidden;
+  }
+}

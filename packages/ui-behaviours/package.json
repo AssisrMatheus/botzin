@@ -1,5 +1,5 @@
 {
-  "description": "Framework-neutral UI behaviours (anchoring, dragging, windows) with a thin Solid 2 binding, as source the consuming app compiles (T-407)",
+  "description": "Framework-neutral UI behaviours (anchoring, dragging, windows, scaling) with a thin Solid 2 binding, as source the consuming app compiles (T-407, T-408)",
   "devDependencies": {
     "@botzin/eslint-config": "workspace:*",
     "@types/bun": "^1.3.14",
@@ -17,6 +17,11 @@
       "import": "./src/drag/index.ts",
       "types": "./src/drag/index.ts"
     },
+    "./scale": {
+      "import": "./src/scale/index.ts",
+      "types": "./src/scale/index.ts"
+    },
+    "./scale.css": "./src/scale.css",
     "./solid": {
       "import": "./src/solid/index.ts",
       "types": "./src/solid/index.ts"

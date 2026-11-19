@@ -50,19 +50,6 @@ export type ClientRect = {
 };
 
 // spec: docs/specs/ui/behaviours.md#scaling
-/**
- * The scale accumulated on a layer, from its rendered width (`getBoundingClientRect().width`, scaled) over its layout
- * width (`offsetWidth`, unscaled). An unmeasured layer (zero width) counts as 1.
- */
-export const accumulatedScale = (
-  renderedWidth: number,
-  layoutWidth: number
-): number =>
-  layoutWidth === 0 || !Number.isFinite(renderedWidth / layoutWidth)
-    ? 1
-    : renderedWidth / layoutWidth;
-
-// spec: docs/specs/ui/behaviours.md#scaling
 /** Converts a measured box into the layer's local coordinates and units. */
 export const toLayerRect = (
   rect: ClientRect,

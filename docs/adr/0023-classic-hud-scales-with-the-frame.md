@@ -2,6 +2,7 @@
 
 - **Status:** Accepted (T-175 attempt 1, 2026-11-09, on the owner's answer of the same day); amends [0018](0018-graphics-presets.md) Decision 4.2 (the "fonts and fixed-size elements are unscaled" paragraph and the rejection of a scaled 800x600 design)
 - **Date:** 2026-11-09
+- **See also:** [0035](0035-ui-scale-dpi-zoom-and-the-classic-frame.md) (Proposed): the DOM UI scale model and how this rule composes with it
 
 ## Context
 

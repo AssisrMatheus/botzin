@@ -7,7 +7,6 @@ export {
   type DragSample
 } from './bind-drag.ts';
 export {
-  accumulatedScale,
   dragDeclarations,
   dragDelta,
   dragThreshold,
@@ -16,4 +15,4 @@ export {
   toLayerRect,
   type ClientRect
 } from './delta.ts';
-export { measureLayerRect, measureScale } from './measure.ts';
+export { measureLayerRect } from './measure.ts';

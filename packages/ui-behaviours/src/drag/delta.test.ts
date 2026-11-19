@@ -1,8 +1,8 @@
 // spec: docs/specs/ui/behaviours.md#dragging
 import { describe, expect, test } from 'bun:test';
 
+import { accumulatedScale } from '../scale/model.ts';
 import {
-  accumulatedScale,
   dragDeclarations,
   dragDelta,
   dragThreshold,

@@ -1,14 +1,17 @@
 # UI behaviours
 
-> **Status:** Built (T-407). `packages/ui-behaviours` (`@botzin/ui-behaviours`), checked by the colocated `bun test`
-> files beside the pure modules. No component uses it yet: the HUD wires it in T-413. Scaling arrives in T-408.
+> **Status:** Built (T-407, T-408). `packages/ui-behaviours` (`@botzin/ui-behaviours`), checked by the colocated
+> `bun test` files beside the pure modules. No component uses it yet: the HUD wires it in T-413. How the Classic HUD's
+> scale treats the zoom keys waits on the owner ([ADR 0035](../../adr/0035-ui-scale-dpi-zoom-and-the-classic-frame.md)
+> Decision 4).
 
 Shareable behaviours for the shell's DOM UI: anchoring an element to the anchor layer (the window) or to another
-element, dragging it, and windowing (stacking, focus, lock, collapse, close, persistence). The behaviours are copied
-from `../odinlite-game` (`docs/specs/game/ui/windows-and-anchors.md`, `packages/react-game/src/hudLayout/`,
+element, dragging it, windowing (stacking, focus, lock, collapse, close, persistence) and scaling (DPI, browser zoom,
+a user multiplier, the Classic 4:3 frame). The behaviours are copied from `../odinlite-game`
+(`docs/specs/game/ui/windows-and-anchors.md`, `scaling.md`, `packages/react-game/src/hudLayout/`,
 `packages/react-game/src/HudWindow/`) and built the way vercel-labs/ui (`@ui-sdk/core`, `@ui-sdk/solid`) builds its own
 shareable behaviours. No code is copied from either. The rules as read from odinlite, and what this phase left out,
-are in T-407's notes.
+are in T-407's and T-408's notes.
 
 ## The vercel-labs/ui pattern
 
@@ -45,17 +48,20 @@ dependency on `@ui-sdk/core`: the drag and anchor maths here are odinlite's, whi
 
 ```text
 packages/ui-behaviours/
-  package.json        exports: ./anchor ./drag ./window ./solid ./anchor.css; sideEffects ["*.css"]; no build
+  package.json        exports: ./anchor ./drag ./scale ./window ./solid ./anchor.css ./scale.css; sideEffects ["*.css"]
   src/anchor/         pure: sites, placements, geometry, pairings, resolution, hysteresis, tree, style, clamps, reify
   src/drag/           bindDrag (DOM, used from handlers only), pure deltas and screen-to-layer conversions, measure
+  src/scale/          pure: scale model, frame fit, snapping, zoom chords, layer attributes; DOM: watchStage, readUiScale
   src/window/         pure: layout reducer, z-order, keyboard chords, persistence parsing, frame attributes
-  src/solid/          the binding: createWindowLayout, createWindowDrag (peer dependency solid-js, as apps/game)
-  src/anchor.css      optional stylesheet, in the `ui-behaviours` cascade layer
+  src/solid/          the binding: createWindowLayout, createWindowDrag, createUiScale (peer solid-js, as apps/game)
+  src/anchor.css      optional stylesheets, in the `ui-behaviours` cascade layer
+  src/scale.css
 ```
 
 The package is source only: no `dist`, no build step; the consuming app's Vite compiles it. No module touches the DOM
 at import time, so every entry is safe to import on a server. Exports are named, never default. Each folder's
-`index.ts` is its entry point. T-408 adds the scaling behaviours as another folder and entry point.
+`index.ts` is its entry point. The binding follows [`best-practices/solidjs.md`](../../best-practices/solidjs.md):
+setup and teardown in `onSettled`, `onCleanup` only inside a primitive, reducers exposed as named transitions.
 
 ## Anchoring
 
@@ -180,19 +186,95 @@ movement is a `translate`: a drag frame changes no layout property; the insets c
 
 ## The Solid binding
 
-`createWindowLayout(initial)` returns `[layout, dispatch]`: a Solid signal driven by the reducer.
+`createWindowLayout(initial)` returns `[layout, actions]`: a Solid signal driven by the reducer, with one named
+transition per case (`open`, `close`, `focus`, `place`, `lock`, `collapse`, `hydrate`), as the Solid practices page asks
+instead of a `dispatch`.
 `createWindowDrag({ id, layer, layout, onFocus, onPlace, scale? })` returns `{ onPointerDown, onKeyDown }` for the
-frame. At a press on the handle it measures once (the layer's scale, the frame and the other open windows, descendants
+frame. At a press on the handle it measures once (the layer's scale through the [seam](#the-scale-seam), the frame and
+the other open windows, descendants
 removed), then resolves on every coalesced move, previews with the tracker and commits through `onPlace` on release;
 the running gesture and its listeners end with the owner (`onCleanup`). It keeps no Solid state of its own.
 
+`createUiScale({ stage, user, base?, snapUnit?, range?, zoomKeys? })` returns `{ scale, metrics, attrs }`: the
+effective scale (undefined until measured), the stage's last metrics, and the attributes to spread on the scale
+layer. It starts `watchStage` in `onSettled` and returns its cleanup; with `zoomKeys` it also takes the zoom chords
+from the window and hands their step to the caller (off by default, [Browser zoom](#browser-zoom)).
+
 ## Scaling
 
-All geometry is in the layer's own units. Screen space is crossed only at the pointer boundary: pointer deltas and
-measured boxes are divided by the layer's scale, `accumulatedScale(renderedWidth, layoutWidth)`, which `measureScale`
-reads as `getBoundingClientRect().width / offsetWidth` at the start of each gesture, so a CSS `zoom` on the layer works
-without being passed in. Thresholds are in layer units, so snapping feels the same at every scale. Never anchor across a
-zoom boundary. T-408 adds the DPI and zoom behaviours (the `scale` option is where they plug in).
+All geometry is in the layer's own units; screen space is crossed only at the pointer boundary, where pointer deltas
+and measured boxes are divided by the layer's scale (`dragDelta`, `toLayerRect`). Thresholds are in layer units, so
+snapping feels the same at every scale. Never anchor across a zoom boundary. The decision behind this section is
+[ADR 0035](../../adr/0035-ui-scale-dpi-zoom-and-the-classic-frame.md); odinlite's rules as read are in T-408's notes.
+
+### The scale model
+
+Effective scale = `clamp(base x user, 0.5, 3)` (`uiScale`, `scaleRange`), in CSS pixels per layer unit.
+
+| Input  | Meaning                                                                                                      |
+| ------ | ------------------------------------------------------------------------------------------------------------ |
+| `base` | Per layer: 1 for CSS-pixel UI (Modern, menus, shell); `frameFit(stage).scale` for the Classic HUD            |
+| `user` | The multiplier, 0.5 to 2 by 0.25 (`userScaleRange`, `clampUserScale`, `stepUserScale` up, down or back to 1) |
+| DPI    | No term: a CSS pixel already carries `devicePixelRatio`, so a CSS-pixel UI has one physical size everywhere  |
+
+The multiplier is the seam a UI-scale setting will drive; the app persists it (never the effective scale) and passes
+it as `user`. A base or multiplier that is not positive and finite counts as 1.
+
+### Browser zoom
+
+Ctrl/Cmd + and - are browser zoom: they divide the CSS viewport by the zoom and multiply `devicePixelRatio` by it. A
+base-1 layer grows with them and needs no handler; the package never intercepts them by default, as odinlite. A fitted
+base cancels them (the Classic frame, pinned by `scale/model.test.ts` "a fitted base cancels browser zoom"); for that
+layer the binding can take the chords instead (`zoomKeys`: `zoomStepOfKey` for Ctrl or Cmd with `+`, `=`, `-`, `_`,
+`0`; `zoomStepOfWheel` for Ctrl with the wheel, which is also how a trackpad pinch arrives) and step the multiplier.
+Whether the Classic HUD does so is ADR 0035 Decision 4, waiting on the owner.
+
+### Pixel snapping
+
+`snapScale(scale, dpr, unit)` moves a scale so one unit of `unit` CSS pixels covers a whole number of device pixels
+(never fewer than one): 8 px at 1.6 and DPR 1 is 12.8 device pixels, snapped to 13, scale 1.625. Opt-in per layer
+(`snapUnit`); the Classic layer does not snap, so it fills its box exactly.
+
+### The Classic frame
+
+`frameFit(stageWidth, stageHeight, frame = classicFrame)` is the largest centred box of the frame's aspect ratio
+(800x600, `script:base/client/ui/playGui.gui:8`) and its scale, box / 800 (ADR 0023). The Classic scale layer fills
+that box; `layerUnits(box, scale)` is its size in units: the authored 800x600 at multiplier 1, so a control anchored at
+any site lands exactly where ADR 0023's scaled frame puts it, and fewer units at a larger multiplier, so controls grow
+and keep their anchor sites. The mechanism is `zoom` on the layer, where ADR 0023's frame used `transform: scale`; the
+two draw the same at multiplier 1.
+
+### Output of the scale
+
+`scaleAttrs(scale, user)` gives the layer `data-ui-scale-layer`, and once the scale is known `data-ui-scaled`,
+`--ui-scale` and `--ui-user-scale`. `scale.css` (layer `ui-behaviours`) turns them into `zoom: var(--ui-scale)`,
+`--vw`/`--vh` (one viewport unit divided by the scale; raw viewport units inside a layer are bugs) and
+`container-type: inline-size` (container queries replace media queries inside a layer). A layer without
+`data-ui-scaled` is `visibility: hidden`: it takes its space but never paints at the wrong scale. Scale changes are not
+animated.
+
+### Watching the stage
+
+`watchStage(stage, onChange)` reports `{ cssWidth, cssHeight, dpr }` now and on every change: a `ResizeObserver` on
+the stage (callbacks after layout, before paint), the window's `resize`, a `(resolution: <dpr>dppx)` query re-armed at
+each ratio (browser zoom, another monitor) and the visual viewport's `resize`; equal metrics are reported once. It
+returns the function that removes every listener. No frame callback and no polling: nothing runs between changes.
+The first measurement happens in the binding's `onSettled`, before the first paint, so the HUD never paints unscaled.
+
+### The scale seam
+
+Every behaviour that needs the scale reads it one way: `readUiScale(layer)`, the layer's rendered width over its
+layout width (`accumulatedScale`), which counts every `zoom` and transform on and above it. Options take it as a
+`UiScaleSource` (`() => number`): `createWindowDrag`'s `scale` defaults to `readUiScale(layer)`. Anchoring needs no
+scale (anchor positioning and percentages resolve inside the layer); window persistence bounds offsets with
+`maxOffsetFor(cssWidth, cssHeight, scale)`, the stage's longer side in layer units.
+
+### The canvas HUD seam
+
+The canvas HUD (radar, wind compass, player plates) is drawn by the renderer, outside every scale layer. To draw at
+the DOM UI's size it reads **`readUiScale(layer)`** on the HUD's scale layer (or the binding's `scale()`, or the
+layer's `--ui-scale`), and multiplies by its own pixel ratio: `devicePixelsPerUnit(scale, dpr)` device pixels per
+layer unit. This package does not change the canvas code.
 
 ## Tests
 
@@ -200,8 +282,11 @@ zoom boundary. T-408 adds the DPI and zoom behaviours (the `scale` option is whe
 top re-expression for every site), `anchor/resolve.test.ts` (resolution at every layer site with and without snap,
 docking halo, the twelve pairings, hysteresis), `anchor/tree.test.ts` (tree, DOM order, style per site, clamps,
 reification), `drag/delta.test.ts` (deltas, scale, threshold, conversions), `window/layout.test.ts` (z-order, reducer,
-attributes, keyboard, persistence). `bindDrag` and the Solid binding run in a browser only; T-412 adds their tests.
+attributes, keyboard, persistence), `scale/model.test.ts` (the multiplier, the effective scale and its clamps, DPR
+steps, browser zoom on a base-1 and a fitted layer, snapping, the 4:3 frame and its composition with anchoring and
+the multiplier, zoom chords, outputs). `bindDrag`, `watchStage` and the Solid binding run in a browser only; T-412 adds
+their tests.
 
 ## Covers
 
-- `packages/ui-behaviours/` the package: core behaviours, the Solid binding and the stylesheet
+- `packages/ui-behaviours/` the package: core behaviours (anchor, drag, window, scale), the Solid binding and the stylesheets

@@ -205,3 +205,16 @@ export const serializeWindowLayout = (
   ...layout,
   version: windowLayoutVersion
 });
+
+// spec: docs/specs/ui/behaviours.md#the-scale-seam
+/**
+ * The hydration bound for a stage, in layer units: the stage's longer side (odinlite: `max(innerWidth, innerHeight)`)
+ * divided by the UI scale, so a larger scale keeps the same share of the screen reachable.
+ */
+export const maxOffsetFor = (
+  cssWidth: number,
+  cssHeight: number,
+  scale: number
+): number =>
+  Math.max(cssWidth, cssHeight, 0) /
+  (Number.isFinite(scale) && scale > 0 ? scale : 1);
