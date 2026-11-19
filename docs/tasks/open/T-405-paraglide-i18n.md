@@ -6,7 +6,7 @@
   rule's unit tests pass (`bun test src/pages/_locale.test.ts` in `apps/game`), plus `bun test` in `packages/i18n`
   and `pnpm --filter @botzin/doc-links start check`. Strong for the redirect rule (pure function, every branch pinned);
   the browser behaviour (redirect, `before-hydration` locale) is a `HYPOTHESIS` until T-412/T-415 run a browser.
-- **Attempts:** 2/3
+- **Attempts:** 3/3
 - **Depends on:** T-404
 
 ## Objective
@@ -67,6 +67,9 @@ en-us pt-br` (the image folders) prints nothing. The installed game ships only `
   Strings also live in the original binary and in image files, not only in the `.lng` files. Find the Portuguese (and
   English) wording there. For now cover only the UI elements the port has, not every UI element of the original.
 
+- **Owner answer, 2026-11-19 (no Portuguese source found in the held files):** the owner has no Portuguese files; the
+  wording "should be reverse engineered from the original game". Our own translations are not approved.
+
 ## Attempt log
 
 Append one entry per attempt ([`../architecture/agent-loop.md`](../architecture/agent-loop.md#attempt-log-entry)).
@@ -108,3 +111,25 @@ Append one entry per attempt ([`../architecture/agent-loop.md`](../architecture/
 - **Files:** `docs/research/languages.md`, `docs/research/index.md`, `docs/specs/game/i18n.md`, this file.
 - **Status:** NEEDS OWNER. A real Portuguese source (the server-downloaded `pt-br.lng` and `lang/pt-br/` images, or
   another install) is needed to replace the English `pt-BR` wording; otherwise the owner approves ours.
+
+### Attempt 3 (2026-11-19, re-architect/Opus): reverse-engineering the Portuguese source, match UI only
+
+- **Did:** images first (owner): inventoried every image in 30 roots (installed game, `Install/patch_install`,
+  `originals/game`, 27 `work/t-*/game` copies, `work/lang`, `work/assets`; `work/t-405/images.json`) by relative path
+  and md5, and viewed the match UI's images. Then REA (Hopper; Ghidra refused: 12.2 installed, REA accepts 12.1.x) on
+  `work/bin/botzin.patch.exe`: `loadLanguage` (`bin:0x70424e` registers it, handler `bin:0x440560`) and
+  `ResManager::loadLanguage` (`bin:0x45c8f1`). Byte search for Portuguese words (Latin-1 and UTF-8) over the game copy,
+  `Install/`, the embedded `.dso` files and the unpacked images; OpenMASE; `botzin.gau` and `botzin.exe` (packed); the
+  Inno uninstall log; listed every file under `Install/`.
+- **Result:** the mechanism is a single file: `loadLanguage` reads `[info]` (`path`, `name`) and `[strings]` into
+  `$Str::<Key>`, with no built-in table, fallback or packed payload; the language folder's images override `base/`
+  ones. No copy holds a Portuguese `.lng`; no match-UI image differs between languages or copies, and only
+  `menu/hud/top.png` and `bottom.png` carry text (English). No Portuguese wording found for any message; messages
+  unchanged (`packages/i18n` `bun test` 3 pass). A run under `-lang pt-br` would load the English `pt-br.lng`, so a
+  launch would not answer it. `botzin_en-us.exe` (Inno Setup 5.1.10) stays unextracted: `innoextract` is needed and
+  not on this host. Findings: `docs/research/languages.md` (two new sections), spec updated.
+- **Files:** `docs/research/languages.md`, `docs/specs/game/i18n.md`, this file, `work/t-405/images.json`,
+  `work/t-405/installer/` (copy of the installer).
+- **Status:** NEEDS OWNER (3/3 attempts): a copy that holds the Portuguese text (an official Portuguese install or
+  updater download, or permission to install `innoextract` to open `botzin_en-us.exe`), or a decision on the
+  `pt-BR` wording.

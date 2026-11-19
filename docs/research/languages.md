@@ -1,7 +1,8 @@
 # The original's languages: where its English and Portuguese text lives
 
-> **Status:** Built (T-405 attempt 2, 2026-11-19). Read-only search of the copies under `work/`; the original was not
-> launched.
+> **Status:** Built (T-405 attempts 2 and 3, 2026-11-19). Read-only analysis of copies under `work/` (REA with Hopper on
+> `work/bin/botzin.patch.exe`; Ghidra was unavailable, see below); the original was not launched. Scope since attempt
+> 3: the match UI only (owner, 2026-11-19).
 
 Scope: the wording of the UI strings the port shows today (the messages in `packages/i18n/messages/`), not every
 string of the original. The port's message table and its sources: `docs/specs/game/i18n.md#messages`.
@@ -41,6 +42,54 @@ string of the original. The port's message table and its sources: `docs/specs/ga
   HUD's.
 - **The installer** `Install/botzin_en-us.exe` (copy `work/t-405/installer/`) is Inno Setup 5.1.10 for `en-us`; no
   extractor is installed here, so its contents were not listed (`HYPOTHESIS`: English only, as its name says).
+
+## How `loadLanguage` and `$Str::` work (attempt 3)
+
+REA (Hopper, `work/bin/botzin.patch.exe`, sha256 `18a1eb2e…`; Ghidra 12.2 is installed and REA accepts only 12.1.x, so
+Hopper was used and Ghidra's output is not cited). Addresses are virtual addresses in that image.
+
+- `bin:0x70424e` registers the console function `loadLanguage` with handler `bin:0x440560`, which takes the file name.
+- `bin:0x440560` opens the named file and reads it line by line (512-byte lines): it skips to `[info]`; there
+  `path=<dir>` calls `bin:0x40f0e2` (sets the resource manager's language folder) and `name=<text>` sets
+  `$LanguageName`; then it skips to `[strings]`, and each `Key=Value` line not starting with `;` becomes
+  `Con::setVariable("$Str::" @ Key, Value)` (prefix `$Str::` at `bin:0x71d520`) after `bin:0x40c84c` processes the
+  value. Nothing else: no built-in table, no fallback file, no resource, no decoding. A missing file sets nothing.
+- `bin:0x45c8f1` (`ResManager::loadLanguage`, message at `bin:0x7200c0`) lists every file under the language folder
+  and registers each as a resource under the path without the `lang/<code>/` prefix, so a language folder's image
+  replaces the `base/` image of the same path.
+- So every `$Str::` text, the HUD's included, comes from the one `.lng` file `-lang` names, and every per-language
+  image from its `path=` folder. The server sends `Server_*` with the host's `$Str::` values
+  (`script:base/server/clientConnection.cs:178`, `:181`, `script:base/server/gamelobby.cs:369`).
+
+## Bounded searches that found no Portuguese match-UI text (attempt 3)
+
+- **Images (owner lead).** Every image in 30 roots: the installed game, `Install/patch_install`, `originals/game`, the
+  27 game copies under `work/t-*/game`, `work/lang` and `work/assets` (30,654 files, 1,742 relative paths; inventory
+  `work/t-405/images.json`). No relative path has two different contents in any copy; no file is an image under
+  another extension; no `_br`, `_pt` or `pt-br` name outside `lang/`; all 238 `lang/pt-br/` images equal their
+  `lang/en-us/` twins. The match UI's images (`playGui.gui`, `chatHud.gui`, `playerList.gui`, the profiles in
+  `customProfiles.cs` and the tray's `weapons/<item>_n|_d|_ch`, `playGui.cs:70`, `:87`) were viewed: only
+  `menu/hud/top.png` and `bottom.png` carry text (table below); `hudfill.png`, `radar_base.png`, `powerbar.png`,
+  `equilibrioprogress.png`, `singlecannon_n.png` and `_d.png` carry none.
+- **Bytes.** Case-insensitive search for `equipe`, `vermelh`, `branco`, `rodada`, `prepare`, `todos`, `canhão` (Latin-1
+  and UTF-8), `jogador`, `entrou`, `bem-vind`, `começou`, `iniciou`, `pontos`, `fim de jogo`, `vez de`, `turno` in every
+  file of the game copy, `Install/`, `originals/scripts` (the embedded `.dso` files' string tables included),
+  `work/t-001` and `work/unpacked`: only `Fim de jogo` (`game.cs.dso`), `Nome do Jogador` (`InfoGui.gui.dso`), a
+  credits name and `news.txt`. The packed `botzin.gll`, `botzin.exe` and `botzin.gau` are compressed (entropy about
+  7.9, unnamed sections); `botzin.patch.exe` is the unpacked `botzin.gll` (`engine-version.md`).
+- **Server.** `vendor/Botzin.OpenMASE` holds no UI text or language file; the in-match server is the host's own game.
+- **Updater and installer.** `botzin.gau` is packed (no readable strings). The Inno Setup uninstall log
+  (`unins000.dat` in the installed game) lists the installed files: `lang/en-us/…`, `lang.bin`, no `pt-br`. `Install/`
+  holds `botzin_en-us.exe` (Inno Setup 5.1.10, not extracted: `innoextract` is needed and is not on this host; 7-Zip
+  cannot open it) and `patch_install/` (`botzin.patch.exe`, `base/hostServer.cs`, `base/joinServer.cs`,
+  `lang/en-us.lng`, `lang/pt-br.lng`, 238 images in each `lang/` folder, `play-mase.bat`, an empty `console.log`).
+
+## What a run would answer
+
+A run of the original under `-lang pt-br` loads `lang/pt-br.lng`, which in every copy is the English text, so it would
+show the same English HUD: a launch cannot yield wording the files do not hold. Only a different copy can: an
+official Portuguese install, the updater's downloads from the game's server, or the `botzin_en-us.exe` payload once
+extracted (`HYPOTHESIS`: English only, as its uninstall log suggests).
 
 ## What this means for the port's messages
 
