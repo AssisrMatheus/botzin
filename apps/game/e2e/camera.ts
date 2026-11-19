@@ -222,10 +222,12 @@ export const cameraProductionChecks = async (browser: Browser, url: string) => {
     'open',
     `${url}?match&debug&clock=manual&camera=${encodeURIComponent('0,0,100;0,100,100;55')}`
   ]);
+  // T-392 (owner Q17 of T-370): the match is in every build; a production host serves no dev assets, so the page
+  // settles on the match's boot stop ("error" with its reason) rather than "ready".
   await waitFor(
     browser,
-    "document.querySelector('[data-testid=hud-status]')?.textContent === 'ready'",
-    'the renderer to be ready'
+    "['ready', 'error'].includes(document.querySelector('[data-testid=hud-status]')?.textContent ?? '')",
+    'the page to settle'
   );
   const seam = await browser.evaluate<{ camera: boolean; match: boolean }>(
     `({ camera: window.botzin?.match?.camera !== undefined, match: window.botzin?.match !== undefined })`

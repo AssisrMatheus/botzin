@@ -718,31 +718,51 @@ const productionPageChecks = async (
   ];
 };
 
-/** The production build ignores `?match`: no match panel, no simulation seam, the flat demo scene (INV-ORIGINALS-002). */
+/** The page has settled: the demo scene is ready, or the boot stopped with its reason on the HUD. */
+const SETTLED_NO_HANDLE =
+  "['ready', 'error'].includes(document.querySelector('[data-testid=hud-status]')?.textContent ?? '')";
+
+// spec: docs/specs/release/versions.md#local-now-cdn-later
+// T-392 (owner Q17 of T-370): the match is in every build, but a production host serves no dev assets, so `?match`
+// stops at the match's boot with the reason on the HUD, no match panel and no simulation seam, and no original or
+// converted file is reachable (INV-ORIGINALS-005: originals are never published; nothing under `/__dev/` answers).
+/** The production build's `?match` stops at boot: an error with its reason, no seam, no panel, no dev asset served. */
 const productionGateCheck = async (
   browser: Browser,
   url: string
 ): Promise<Check> => {
   const name =
-    'production build ignores ?match (no original or converted file can be reached)';
+    'production build ?match stops at boot (no original or converted file can be reached)';
 
   await browser.run(['open', `${url}?match&debug&clock=manual`]);
-  await waitFor(browser, READY_NO_HANDLE, 'the renderer to be ready');
+  await waitFor(browser, SETTLED_NO_HANDLE, 'the page to settle');
 
   const seen = await browser.evaluate<{
+    devServed: string[];
     match: boolean;
+    message: boolean;
     panel: boolean;
-    terrain: string;
+    status: string;
   }>(`({
+    devServed: performance
+      .getEntriesByType('resource')
+      .filter((entry) => new URL(entry.name).pathname.startsWith('/__dev/') && entry.responseStatus === 200)
+      .map((entry) => entry.name),
     match: window.botzin?.match !== undefined,
+    message: document.body.innerText.includes('The game could not start.'),
     panel: document.querySelector('[data-testid=hud-match]') !== null,
-    terrain: document.querySelector('[data-testid=hud-terrain]').textContent
+    status: document.querySelector('[data-testid=hud-status]').textContent
   })`);
 
   return {
     detail: JSON.stringify(seen),
     name,
-    ok: seen?.match === false && !seen.panel && seen.terrain === 'flat'
+    ok:
+      seen?.status === 'error' &&
+      seen.message &&
+      !seen.match &&
+      !seen.panel &&
+      seen.devServed.length === 0
   };
 };
 

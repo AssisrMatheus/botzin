@@ -121,6 +121,19 @@ export const loadDebugParts = async (
   const { renderer } = context;
   // The three.js Inspector, dev only (T-095): `?debug&inspector`. The import sits behind `import.meta.env.DEV`, so a
   // production build never contains the module or the addon.
+  // A production build replaces `import.meta.env.MODE` statically, so this return makes every import below dead code
+  // there and the bundle holds none of their chunks. The runtime gates alone (`debugPerformance`, `DEBUG_BUILD` across
+  // modules) do not fold, and the seam, the GPU timing and the Inspector shipped once the match was in every build
+  // (T-392, owner Q17; INV-LEVERS-001; B4 preview, 2026-11-18). Tests leave MODE unset.
+  if (import.meta.env.MODE === 'production') {
+    return {
+      inspector: undefined,
+      seamModule: undefined,
+      timing: undefined,
+      uniformTracker: undefined
+    };
+  }
+
   const inspector =
     debugPerformance && wantInspector
       ? (await import('../../debug/dev-inspector.ts')).attachInspector(renderer)

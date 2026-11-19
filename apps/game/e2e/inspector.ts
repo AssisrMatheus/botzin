@@ -712,10 +712,12 @@ export const inspectorProductionChecks = async (
   url: string
 ) => {
   await browser.run(['open', `${url}?match&debug&inspector&clock=manual`]);
+  // T-392 (owner Q17 of T-370): the match is in every build; a production host serves no dev assets, so the page
+  // settles on the match's boot stop ("error" with its reason) rather than "ready".
   await waitFor(
     browser,
-    "document.querySelector('[data-testid=hud-status]')?.textContent === 'ready'",
-    'the renderer to be ready'
+    "['ready', 'error'].includes(document.querySelector('[data-testid=hud-status]')?.textContent ?? '')",
+    'the page to settle'
   );
 
   const seen = await browser.evaluate<{ match: boolean; panel: boolean }>(
