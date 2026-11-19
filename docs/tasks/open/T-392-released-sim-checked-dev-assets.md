@@ -137,3 +137,10 @@ bundles`, `tick: null`).
   merged main tree the whole `e2e/versions.ts` passes 26 checks, the four CDN cases included (`work/orch-1118b/t392m-versions.out`;
   the worktree could not run them because its `work/cdn` link resolves outside its `work/`). Doc patches applied to
   versions.md, shell.md, match.md, asset-loading.md, render-kit.md and asset-bundles.md.
+
+### Validation 1 verdict (re-architect V3, 2026-11-18, session 8)
+
+- **FAIL, one test gap.** Mutants 36/40 (`work/t392/oracle/run-v3-2.log`): S03 equivalent; P13 pinned in the browser
+  by `e2e/versions.ts` (record `work/orch-1118b/t392m-versions.out`); T03 out of scope. P11 survives: the sim base's
+  trailing-slash trim in `sim-files.ts` is untested (`PUBLIC_BOTZIN_SIM_BASE=https://cdn/sim/` would fetch
+  `.../sim//<v>/release.json` without it). Release check of `work/cdn` PASS. Fix worker: Codex `t-390-fix`.

@@ -120,3 +120,13 @@ models, SingleCannon shapes) are still built per scene and freed by their scene,
 - **Merged by the orchestrator (2026-11-18)** on top of T-387: `engine.ts` disposes the GPU content cache, then the audio
   context, then the loop (engine-and-scene.md "Disposal"), pinned in `engine.test.ts`; `MatchContext` takes both `audio`
   and `gpu`. Doc patches applied to engine-and-scene.md, asset-loading.md, render-kit.md and match.md.
+
+### Validation 1 verdict (re-architect V3, 2026-11-18, session 8)
+
+- **FAIL, test gaps.** Mutants 60/66 on a pinned root at `e8c6b88` (`work/t390/oracle/run-v3-2.log`); C11 and C12
+  out of scope (moved unchanged from `66f6d6c` `loadShape`, untested before and after). Survivors: D08 (the bot
+  template's `dispose` can give no lease back; even the gated reload run misses it), D06 (the error path's release),
+  A03 (the sync `acquire`'s lease on a cache hit), D03 (`'dynamic'` lighting kind). Diff review clean: body calls
+  pinned, rule 5 holds against `66f6d6c`, no URL reads, no frame-path allocation, Covers present, doc-links PASS. The
+  URL cache key meets rule 3's mechanics; the content-hash switch had no owner and is filed as T-401. Fix worker:
+  Codex `t-390-fix` (tests only, with T-392's gap).
