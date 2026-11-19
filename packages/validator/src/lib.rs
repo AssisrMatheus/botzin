@@ -20,6 +20,7 @@ pub mod engine;
 pub mod entry;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod host;
+pub mod releases;
 pub mod replay;
 pub mod validate;
 pub mod verdict;

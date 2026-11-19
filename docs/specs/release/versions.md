@@ -241,8 +241,7 @@ null]` as opaque strings the transport never parses; a malformed triple drops th
     (`packages/sim/src/net/replay.rs`, `ReplayVersions`). Replay format version 2 added them; the recorder refuses a
     header with a blank version when recording starts, and the validator (`packages/validator/src/replay.rs`) refuses
     a version-1 replay by name and a replay with a blank version as malformed, never reading either with defaults.
-    The state hash and every sim value are unchanged. The validator holds sims by build hash (INV-NET-010), so it does
-    not yet compare `versions.sim` with a release id it holds. The ADR 0020 start record does not exist yet.
+    The validator reads held release names and sim module hashes from their own `release.json` files. Before creating a match or computing a state hash, it refuses an unknown release by name and refuses a known release that differs from the selected release, naming both. It requires the selected release's sim module hash to equal the engine's build hash. Comparisons are exact. A `dev` replay skips release lookup and retains the build-hash check (T-398). The state hash and every sim value are unchanged. The ADR 0020 start record does not exist yet.
 - **Replays carry them** in their header, so a replay opens with its own sim and its own client.
 - **The active match is remembered on the device.** When a match starts, the client stores an active-match record in
   local storage and clears it when the match ends or is left. The record holds the room id and the match's
@@ -322,3 +321,7 @@ released room, and a released page never loads a `dev` sim.
 - `packages/game-schema/schema/channel-v1.schema.json` — channel schema.
 - `apps/game/src/scenes/match/sim/sim-files.ts` the released sim's fetch, ABI check and file hashing (T-392)
 - `apps/game/src/engine/versions/release-check.ts` also checks the dev server's assets index (T-392)
+- `packages/validator/src/releases.rs` release names and module hashes read from release files (T-398)
+- `packages/validator/src/validate.rs` the pre-tick release identity and build checks (T-398)
+- `packages/validator/src/cli.rs` loading held release files for validation (T-398)
+- `packages/validator/src/verdict.rs` named release refusal reasons (T-398)

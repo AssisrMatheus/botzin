@@ -287,6 +287,17 @@ pub fn tamper_set(replay: &[u8]) -> Option<Vec<Case>> {
             code: Reason::UnknownDocument(DocKind::Terrain).code(),
             tick: 0,
         },
+        // spec: docs/specs/release/versions.md#carrying-the-versions
+        Case {
+            name: "header-sim-release-changed",
+            replay: edit(
+                replay,
+                set_header(&["header", "versions", "sim"], text("2026-11-17-1.0.0")),
+            )?,
+            corruption: None,
+            code: Reason::UnknownSimRelease(String::new()).code(),
+            tick: 0,
+        },
         Case {
             name: "header-sim-build-changed",
             replay: edit(

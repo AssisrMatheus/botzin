@@ -193,6 +193,14 @@ fn row_c_rejects_the_tamper_set_with_the_exact_verdict_and_tick() {
             .iter()
             .any(|case| case.name == "tail-input-added")
     );
+    assert!(
+        world
+            .cases
+            .iter()
+            .any(|case| case.name == "header-sim-release-changed"
+                && case.code == Reason::UnknownSimRelease(String::new()).code()
+                && case.tick == 0)
+    );
     assert!(world.cases.len() >= 13);
     for case in &world.cases {
         let held = held_documents(&world.derived, case);

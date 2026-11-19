@@ -40,6 +40,15 @@ pub enum Reason {
     SignaturesUnverifiable,
     /// The replay names a sim build other than the one this engine is.
     UnknownSimBuild,
+    /// The replay names a release the validator does not hold.
+    UnknownSimRelease(String),
+    /// The selected release differs from the replay.
+    SimReleaseMismatch {
+        /// The replay release.
+        replay: String,
+        /// The selected release.
+        selected: String,
+    },
     /// The replay names a document hash the validator holds no derived document for.
     UnknownDocument(DocKind),
     /// The derived document the validator holds does not match its own manifest hash.
@@ -74,6 +83,8 @@ impl Reason {
             Self::Capped => 2,
             Self::SignaturesUnverifiable => 3,
             Self::UnknownSimBuild => 4,
+            Self::UnknownSimRelease(_) => 13,
+            Self::SimReleaseMismatch { .. } => 14,
             Self::UnknownDocument(_) => 5,
             Self::CorruptDocument(_) => 6,
             Self::HeaderMismatch(_) => 7,
@@ -93,6 +104,11 @@ impl fmt::Display for Reason {
             Self::Capped => write!(out, "replay hit a recording cap"),
             Self::SignaturesUnverifiable => write!(out, "replay carries signatures (unverifiable)"),
             Self::UnknownSimBuild => write!(out, "unknown sim build"),
+            Self::UnknownSimRelease(name) => write!(out, "unknown sim release: {name}"),
+            Self::SimReleaseMismatch { replay, selected } => write!(
+                out,
+                "sim release mismatch: replay {replay}, selected {selected}"
+            ),
             Self::UnknownDocument(kind) => write!(out, "unknown {} document", kind.name()),
             Self::CorruptDocument(kind) => write!(out, "corrupt {} document", kind.name()),
             Self::HeaderMismatch(field) => write!(out, "header disagrees with the match: {field}"),

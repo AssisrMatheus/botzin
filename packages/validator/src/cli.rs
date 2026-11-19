@@ -2,8 +2,8 @@
 //!
 //! The documents directory holds what [`crate::docs`] describes: `manifest.json`, `content.json`, `terrain.ter`
 //! and `shapes.blob`. The sim directory holds shipped sim modules named by their hash, `<sha256>.wasm`; the one a
-//! replay names is loaded and its bytes are hashed again, so a module that is not what its name says fails as an
-//! unknown sim build.
+//! replay names is loaded and its bytes are hashed again. Released sims are loaded from their release folder;
+//! the release name and module digest come from its release.json.
 
 use std::fs;
 use std::io::{self, Write};
@@ -16,8 +16,9 @@ use botzin_log::logger;
 use crate::docs::{Documents, Manifest};
 use crate::engine::NativeEngine;
 use crate::host::{WasmEngine, WasmModule};
+use crate::releases::Release;
 use crate::replay::decode_replay;
-use crate::validate::validate;
+use crate::validate::validate_with_releases;
 use crate::verdict::{Reason, Verdict};
 
 /// Usage text for `--help` and after an argument error.
@@ -30,7 +31,8 @@ synopsis:
   botzin-validate bench <replay> --docs <dir> (--sim-dir <dir> | --native) [--runs <n>]   time the re-simulation
 
 <dir> for --docs holds manifest.json, content.json, terrain.ter, shapes.blob (derived data only; see
-`sim-derive`). <dir> for --sim-dir holds <sha256>.wasm files.
+`sim-derive`). <dir> for --sim-dir holds <sha256>.wasm files for dev, and release folders
+containing release.json and botzin_sim.wasm for released replays.
 Last line: PASS (valid) or FAIL (invalid, with the tick and reason). Exit code 0 valid, 1 invalid, 2 usage or I/O.
 ";
 
@@ -50,6 +52,10 @@ struct Job {
     sim: Option<WasmModule>,
     /// The build id the replay names.
     build: String,
+    /// Release documents held under the sim directory.
+    releases: Vec<Release>,
+    /// Selected release index.
+    selected: Option<usize>,
 }
 
 /// Reads a file, naming it in the error.
@@ -103,14 +109,39 @@ fn options(args: &[&str], cwd: &Path) -> Option<Options> {
 }
 
 /// Loads everything a run needs.
+// spec: docs/specs/release/versions.md#carrying-the-versions
 fn load(options: &Options) -> Result<Job, String> {
     let replay = read(&options.replay)?;
     let header = decode_replay(&replay).map_err(|part| format!("not a replay: {part}"))?;
     let manifest = Manifest::parse(&read(&options.docs.join("manifest.json"))?)?;
+    let mut releases = Vec::new();
+    let mut release_paths = Vec::new();
+    if header.versions.sim_release != "dev"
+        && let Some(dir) = &options.sim_dir
+    {
+        for entry in fs::read_dir(dir).map_err(|error| error.to_string())? {
+            let entry = entry.map_err(|error| error.to_string())?;
+            let path = entry.path().join("release.json");
+            if path.is_file() {
+                releases.push(Release::parse(&read(&path)?)?);
+                release_paths.push(entry.path());
+            }
+        }
+    }
+    let selected = releases
+        .iter()
+        .position(|release| release.sim == header.versions.sim_release);
     let sim = match &options.sim_dir {
-        Some(dir) => Some(WasmModule::compile(&read(
-            &dir.join(format!("{}.wasm", header.sim_build)),
-        )?)?),
+        Some(_) if header.versions.sim_release != "dev" && selected.is_none() => None,
+        Some(dir) => {
+            let path = selected
+                .and_then(|index| release_paths.get(index))
+                .map_or_else(
+                    || dir.join(format!("{}.wasm", header.sim_build)),
+                    |path| path.join("botzin_sim.wasm"),
+                );
+            Some(WasmModule::compile(&read(&path)?)?)
+        }
         None => None,
     };
 
@@ -122,6 +153,8 @@ fn load(options: &Options) -> Result<Job, String> {
         replay,
         sim,
         build: header.sim_build,
+        releases,
+        selected,
     })
 }
 
@@ -136,11 +169,25 @@ fn run_once(job: &Job) -> Result<Verdict, String> {
     if let Some(module) = &job.sim {
         let mut engine = WasmEngine::instantiate(module)?;
 
-        Ok(validate(&mut engine, &job.manifest, &docs, &job.replay))
+        Ok(validate_with_releases(
+            &mut engine,
+            &job.manifest,
+            &docs,
+            &job.replay,
+            &job.releases,
+            job.selected.and_then(|index| job.releases.get(index)),
+        ))
     } else {
         let mut engine = NativeEngine::new(&job.build);
 
-        Ok(validate(&mut engine, &job.manifest, &docs, &job.replay))
+        Ok(validate_with_releases(
+            &mut engine,
+            &job.manifest,
+            &docs,
+            &job.replay,
+            &job.releases,
+            job.selected.and_then(|index| job.releases.get(index)),
+        ))
     }
 }
 

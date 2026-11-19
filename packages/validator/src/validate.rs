@@ -22,6 +22,7 @@ use sha2::{Digest, Sha256};
 
 use crate::docs::{Documents, Manifest, sha256_hex};
 use crate::engine::Engine;
+use crate::releases::Release;
 use crate::replay::{Replay, Run, decode_replay};
 use crate::verdict::{DocKind, Reason, Verdict};
 
@@ -222,11 +223,32 @@ pub fn validate<E: Engine>(
     docs: &Documents<'_>,
     replay_bytes: &[u8],
 ) -> Verdict {
+    validate_with_releases(engine, manifest, docs, replay_bytes, &[], None)
+}
+
+/// Validates with held release documents and the release selected for this engine.
+// spec: docs/specs/release/versions.md#carrying-the-versions
+pub fn validate_with_releases<E: Engine>(
+    engine: &mut E,
+    manifest: &Manifest,
+    docs: &Documents<'_>,
+    replay_bytes: &[u8],
+    releases: &[Release],
+    selected: Option<&Release>,
+) -> Verdict {
     let replay = match decode_replay(replay_bytes) {
         Ok(replay) => replay,
         Err(part) => return invalid(0, Reason::Malformed(part)),
     };
 
+    if let Err(reason) = check_release(
+        &replay.versions.sim_release,
+        engine.build_id(),
+        releases,
+        selected,
+    ) {
+        return invalid(0, reason);
+    }
     if let Err(reason) = pre_checks(engine, manifest, docs, &replay) {
         return invalid(0, reason);
     }
@@ -242,5 +264,229 @@ pub fn validate<E: Engine>(
     match resimulate(engine, &replay) {
         Ok(()) => Verdict::Valid(engine.outcome(replay.end_tick)),
         Err(verdict) => verdict,
+    }
+}
+
+/// Checks a replay's release identity before creating or stepping the engine.
+// spec: docs/specs/release/versions.md#carrying-the-versions
+fn check_release(
+    name: &str,
+    build: &str,
+    releases: &[Release],
+    selected: Option<&Release>,
+) -> Result<(), Reason> {
+    if name == "dev" {
+        return Ok(());
+    }
+    if !releases.iter().any(|release| release.sim == name) {
+        return Err(Reason::UnknownSimRelease(name.to_owned()));
+    }
+    let selected = selected.ok_or_else(|| Reason::UnknownSimRelease(name.to_owned()))?;
+    if selected.sim != name {
+        return Err(Reason::SimReleaseMismatch {
+            replay: name.to_owned(),
+            selected: selected.sim.clone(),
+        });
+    }
+    if selected.build() != Some(build) {
+        return Err(Reason::UnknownSimBuild);
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod release_tests {
+    use super::*;
+
+    /// Reads an identity from a release document, not from its path.
+    fn release(name: &str, build: &str) -> Release {
+        Release::parse(
+            format!(r#"{{"sim":"{name}","files":{{"botzin_sim.wasm":{{"sha256":"{build}"}}}}}}"#)
+                .as_bytes(),
+        )
+        .unwrap()
+    }
+
+    #[test]
+    /// Known, mismatched and unknown release names are distinct, with exact equality.
+    // spec: docs/specs/release/versions.md#carrying-the-versions
+    fn release_identity_is_exact() {
+        let held = [
+            release("2026-11-17-1.0.0", "same"),
+            release("2026-11-17-2.0.0", "same"),
+        ];
+        assert_eq!(
+            check_release(&held[0].sim, "same", &held, Some(&held[0])),
+            Ok(())
+        );
+        assert_eq!(
+            check_release(&held[0].sim, "same", &held, Some(&held[1])),
+            Err(Reason::SimReleaseMismatch {
+                replay: held[0].sim.clone(),
+                selected: held[1].sim.clone()
+            })
+        );
+        assert_eq!(
+            check_release("2026-11-17-1.0.0 ", "same", &held, Some(&held[0])),
+            Err(Reason::UnknownSimRelease("2026-11-17-1.0.0 ".into()))
+        );
+        assert_eq!(
+            check_release(&held[0].sim, "wrong", &held, Some(&held[0])),
+            Err(Reason::UnknownSimBuild)
+        );
+        assert_eq!(check_release("dev", "anything", &[], None), Ok(()));
+    }
+    /// An engine that counts every call which could run the match.
+    struct Counter {
+        /// Number of calls.
+        calls: u32,
+        /// The engine build.
+        build: String,
+    }
+    impl Engine for Counter {
+        fn build_id(&self) -> &str {
+            &self.build
+        }
+        fn create(&mut self, _: &Documents<'_>, _: &[u8]) -> Result<(), u32> {
+            self.calls += 1;
+            Ok(())
+        }
+        fn tick_ms(&mut self) -> u32 {
+            32
+        }
+        fn step(&mut self, _: u32, _: &[ClientInput; 2]) -> Result<(), u32> {
+            self.calls += 1;
+            Ok(())
+        }
+        fn state_hash(&mut self) -> u64 {
+            self.calls += 1;
+            123
+        }
+        fn outcome(&mut self, ticks: u32) -> crate::verdict::Outcome {
+            crate::verdict::Outcome {
+                ticks,
+                final_hash: 123,
+                winner_team: None,
+                scores: vec![],
+            }
+        }
+    }
+
+    #[test]
+    /// Unknown and mismatched releases cannot create, step or hash; matching releases replay the same tick.
+    // spec: docs/specs/release/versions.md#carrying-the-versions
+    #[expect(
+        clippy::too_many_lines,
+        reason = "the full replay and all pre-tick assertions form one scenario"
+    )]
+    fn release_gate_precedes_simulation() {
+        use crate::docs::{Entry, sha256_hex};
+        use botzin_sim::net::replay::{
+            Recorder, ReplayHeader, ReplayLimits, ReplayVersions, neutral,
+        };
+        let doc = b"x";
+        let entry = Entry {
+            source_sha256: sha256_hex(doc),
+            sha256: sha256_hex(doc),
+        };
+        let manifest = Manifest::new(entry.clone(), entry.clone(), entry.clone());
+        let docs = Documents {
+            content: doc,
+            terrain: doc,
+            shapes: doc,
+        };
+        let held = [
+            release("2026-11-17-1.0.0", "same"),
+            release("2026-11-17-2.0.0", "same"),
+        ];
+        let header = ReplayHeader {
+            sim_build: "same".into(),
+            content_sha256: entry.sha256.clone(),
+            terrain_sha256: entry.sha256.clone(),
+            shapes_sha256: entry.sha256,
+            versions: ReplayVersions {
+                sim_release: held[0].sim.clone(),
+                client: "dev".into(),
+                assets: "dev".into(),
+            },
+            setup: r#"{"seed":[2,3],"clients":[{"id":0},{"id":1}]}"#.into(),
+            seed: [2, 3],
+            tick_ms: 32,
+        };
+        let mut recorder = Recorder::new(
+            header,
+            [0, 1],
+            ReplayLimits {
+                max_ticks: 1,
+                max_runs: 2,
+            },
+        );
+        recorder.record(1, 123, &[neutral(0), neutral(1)]);
+        let replay = recorder.export(1, "end").unwrap();
+        let mut engine = Counter {
+            calls: 0,
+            build: "same".into(),
+        };
+        let verdict = validate_with_releases(
+            &mut engine,
+            &manifest,
+            &docs,
+            &replay,
+            &held,
+            Some(&held[1]),
+        );
+        assert_eq!(
+            verdict,
+            Verdict::Invalid {
+                tick: 0,
+                reason: Reason::SimReleaseMismatch {
+                    replay: held[0].sim.clone(),
+                    selected: held[1].sim.clone()
+                }
+            }
+        );
+        assert_eq!(engine.calls, 0);
+        let verdict = validate_with_releases(&mut engine, &manifest, &docs, &replay, &[], None);
+        assert_eq!(
+            verdict,
+            Verdict::Invalid {
+                tick: 0,
+                reason: Reason::UnknownSimRelease(held[0].sim.clone())
+            }
+        );
+        assert_eq!(engine.calls, 0);
+        let verdict = validate_with_releases(
+            &mut engine,
+            &manifest,
+            &docs,
+            &replay,
+            &held[1..],
+            Some(&held[1]),
+        );
+        assert_eq!(
+            verdict,
+            Verdict::Invalid {
+                tick: 0,
+                reason: Reason::UnknownSimRelease(held[0].sim.clone())
+            }
+        );
+        assert_eq!(engine.calls, 0);
+        let verdict = validate_with_releases(
+            &mut engine,
+            &manifest,
+            &docs,
+            &replay,
+            &held,
+            Some(&held[0]),
+        );
+        assert!(matches!(
+            verdict,
+            Verdict::Valid(crate::verdict::Outcome {
+                ticks: 1,
+                final_hash: 123,
+                ..
+            })
+        ));
+        assert_eq!(engine.calls, 3);
     }
 }
