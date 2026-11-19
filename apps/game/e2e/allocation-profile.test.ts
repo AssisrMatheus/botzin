@@ -3,6 +3,7 @@ import { describe, expect, test } from 'bun:test';
 
 import {
   acceptedFor,
+  citesRecordedRun,
   classOf,
   frameMarks,
   invalidLine,
@@ -19,6 +20,7 @@ import {
   unacceptedSites,
   verdictOf
 } from './allocation-profile.ts';
+import { ACCEPTED_SITES, ENGINE_ENTRYPOINTS } from './allocation-sites.ts';
 
 /** A call-tree node. */
 const node = (
@@ -148,6 +150,37 @@ describe('allocation sites', () => {
       [true, 900]
     ]);
     expect(unacceptedSites(sites)).toHaveLength(1);
+  });
+
+  // V14 G16, G18, G19 (T-400 group B): the three.tsl chunk's updateBefore, hashed in its URL, is the listed engine
+  // entry only with `_renderScene` below it.
+  test('a call into the hashed three.tsl updateBefore is the engine with _renderScene below it, and judged without', () => {
+    const tsl =
+      'http://127.0.0.1:4321/node_modules/.vite-e2e-1/deps/three.tsl-C8SLHuoe.js';
+    const pass =
+      'http://127.0.0.1:4321/src/render-kit/stack/features/additive-pass.ts';
+    const withRender = portSites({
+      head: node(1, '', '(root)', 0, [
+        node(2, pass, 'particlePass.updateBefore', 0, [
+          node(3, tsl, 'updateBefore', 0, [node(4, three, '_renderScene', 900)])
+        ])
+      ])
+    });
+    const without = portSites({
+      head: node(1, '', '(root)', 0, [
+        node(2, pass, 'particlePass.updateBefore', 0, [
+          node(3, tsl, 'updateBefore', 900)
+        ])
+      ])
+    });
+
+    expect(withRender.map((site) => site.engine)).toEqual([true]);
+    expect(withRender[0]?.calleeKey).toBe(
+      'vite-deps/three.tsl.js updateBefore'
+    );
+    expect(unacceptedSites(withRender)).toHaveLength(0);
+    expect(without.map((site) => site.engine)).toEqual([false]);
+    expect(unacceptedSites(without)).toHaveLength(1);
   });
 
   test('keeps a port callback below an engine render a port site', () => {
@@ -296,6 +329,22 @@ describe('allocation rule v2 (T-333)', () => {
     expect(classOf(five)).toBe('RECURRING');
     expect(verdictOf(five).fail).toBe(true);
     expect(verdictOf(five).why).toBe('unaccepted RECURRING');
+  });
+
+  // V14 G12: the minimal floor counts samples, not frames.
+  test('five samples in two frames fail; the floor counts samples, not frames', () => {
+    const site = only(
+      profileOf(
+        [siteNode(20)],
+        [...marks(50), at(20, 7), at(20, 7), at(20, 7), at(20, 8), at(20, 8)]
+      )
+    );
+
+    expect(site.frames).toBe(2);
+    expect(verdictOf(site)).toEqual({
+      fail: true,
+      why: 'unaccepted RECURRING'
+    });
   });
 
   test('notes a RECURRING site that decays or starts late, and the verdict stays', () => {
@@ -454,6 +503,9 @@ describe('keyPath (owner, 2026-11-19, T-400)', () => {
     expect(keyPath('vite-deps/three_webgpu.js')).toBe(
       'vite-deps/three_webgpu.js'
     );
+    expect(keyPath('vite-deps/three-mesh-bvh.js')).toBe(
+      'vite-deps/three-mesh-bvh.js'
+    );
     expect(
       keyPath(
         'home/user/botzin/work/wt/gate400/packages/terrain-view/src/terrain-factory.ts'
@@ -465,5 +517,48 @@ describe('keyPath (owner, 2026-11-19, T-400)', () => {
     expect(keyPath('src/scenes/match/driver.ts')).toBe(
       'src/scenes/match/driver.ts'
     );
+  });
+});
+
+// V14 G20, G21 (T-400): every accepted entry is well formed, whether or not a run shows its site.
+describe('the accepted list', () => {
+  /** A key with each part's path in its `keyPath` form. */
+  const normal = (key: string) =>
+    key
+      .split(' => ')
+      .map((part) => {
+        const space = part.lastIndexOf(' ');
+
+        return keyPath(part.slice(0, space)) + part.slice(space);
+      })
+      .join(' => ');
+
+  test('every entry has a bound and a trigger, or a recorded warm-up run; keys are unique and normal', () => {
+    for (const entry of ACCEPTED_SITES) {
+      if (entry.kind === 'warm-up') {
+        expect(citesRecordedRun(entry)).toBe(true);
+      } else {
+        expect(entry.maxFrames ?? 0).toBeGreaterThan(0);
+        expect(entry.trigger ?? '').not.toBe('');
+      }
+      expect(entry.reason).not.toBe('');
+      expect(normal(entry.key)).toBe(entry.key);
+    }
+    for (const entry of ENGINE_ENTRYPOINTS)
+      expect(normal(entry.key)).toBe(entry.key);
+
+    const keys = [...ACCEPTED_SITES, ...ENGINE_ENTRYPOINTS].map(
+      (entry) => entry.key
+    );
+
+    expect(new Set(keys).size).toBe(keys.length);
+  });
+
+  test('the three.tsl engine entry keeps its _renderScene condition', () => {
+    expect(
+      ENGINE_ENTRYPOINTS.find(
+        (entry) => entry.key === 'vite-deps/three.tsl.js updateBefore'
+      )?.requiresBelow
+    ).toBe('_renderScene');
   });
 });

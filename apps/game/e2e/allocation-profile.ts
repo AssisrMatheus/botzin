@@ -157,12 +157,16 @@ const describeFrame = (node: ProfileNode) => {
 
 /**
  * The path part of a key, the same on every checkout and dependency build (owner, 2026-11-19, T-400): a pre-bundled
- * chunk's content hash is dropped (`vite-deps/three.tsl-C8SLHuoe.js` -> `vite-deps/three.tsl.js`), and a package file
+ * chunk's content hash (8 characters with an uppercase letter or a digit, so `three-mesh-bvh.js` keeps its name) is
+ * dropped (`vite-deps/three.tsl-C8SLHuoe.js` -> `vite-deps/three.tsl.js`), and a package file
  * served by absolute path is cut back to `packages/<name>/...` (the checkout's directory never enters a key).
  */
 export const keyPath = (path: string) =>
   path
-    .replace(/^(vite-deps\/[^/]+?)-[A-Za-z0-9_-]{8}\.js$/, '$1.js')
+    .replace(
+      /^(vite-deps\/[^/]+?)-(?=[^.]*[A-Z0-9])[A-Za-z0-9_-]{8}\.js$/,
+      '$1.js'
+    )
     .replace(/^(?:.*\/)?(packages\/[^/]+\/(?:src|dist)\/)/, '$1');
 
 /** The accepted-list key of one frame: the file and function, never the line (lines move with edits). */

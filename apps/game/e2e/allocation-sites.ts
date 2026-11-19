@@ -38,10 +38,10 @@ export const ACCEPTED_SITES: readonly AcceptedSite[] = [
   {
     key: 'src/render-kit/animation/thread-pose.ts transitionBodySequence => src/render-kit/animation/thread-pose.ts transitionBodySequence',
     // Owner, 2026-11-19 (T-400): an event site (a body action change), no longer warm-up: the gate saw it late in the
-    // window in two runs on d29e096 (work/t400/wind). Bound: the action changes a 10 s window can hold, doubled.
+    // window in the gate runs on d29e096 (work/par/archive/t400-wind/t400/wind/). Bound: the action changes a 10 s window can hold, doubled.
     maxFrames: 16,
     reason:
-      "The body action-change path (animation-driver.ts syncBodyThread -> transitionBodySequence) runs only when the sim's body sequence changes, so its first calls after the settle run cold. Absent from the 120 s settle record work/runs/dc77178-f43977252bde6b67/t329-warm120h.result; 2 frames in the window's first half in 2 of 3 runs (work/runs/dc77178-2ec7cc94d8f4eff9/val-gate-{2,3}.log)",
+      "The body action-change path (animation-driver.ts syncBodyThread -> transitionBodySequence) allocates when the sim's body sequence changes: an event site, seen late in the window in the wind-compass gate runs on d29e096 (work/par/archive/t400-wind/t400/wind/gate1.out, gate2.out, gate3.out), so no longer accepted as warm-up (owner's minimal-residue rule, 2026-11-19)",
     trigger:
       'src/scenes/match/animation-driver.ts syncBodyThread (body sequence change)'
   },
@@ -100,7 +100,7 @@ export const ACCEPTED_SITES: readonly AcceptedSite[] = [
     key: 'src/render-kit/effects/random.ts randIn => src/render-kit/effects/random.ts randIn',
     maxFrames: 6,
     reason:
-      'per-event helper that stays in Sparkplug (%GetOptimizationStatus after a 50 s settle with shots: work/t400/effects/probe/out/tier1.json); runs per shot or per live effect. Records: work/t400/t400-final-1.log, work/t400/t400-final-2.log.',
+      "random.ts randIn: event tail: 1-5 samples a window, at shots and splashes (work/t400/proposal-effects.md, last table row; work/t400/t400-final-1.log, t400-final-2.log), accepted under the owner's minimal-residue rule of 2026-11-19",
     trigger: 'src/render-kit/effects/random.ts randIn'
   },
   // T-400 group D, owner 2026-11-19; most frames seen 13 (run 1 on f8f4389-22c36367338c4c5c), doubled.
@@ -116,7 +116,7 @@ export const ACCEPTED_SITES: readonly AcceptedSite[] = [
     key: 'src/render-kit/shapes/shape-source.ts clip => (native) toLowerCase',
     maxFrames: 4,
     reason:
-      'steady site with a partial cause, accepted as-is by the owner (work/t400/proposal.md group E). Records: work/t400/t400-final-1.log, work/t400/t400-final-2.log.',
+      "shape-source.ts clip: a toLowerCase in the clip lookup, 2 frames and 0.9 B/frame in the final runs (work/t400/t400-final-1.log, t400-final-2.log); not in work/t400/proposal.md (found after it), accepted under the owner's minimal-residue rule of 2026-11-19",
     trigger: 'src/render-kit/shapes/shape-source.ts clip'
   },
   // T-400 group E, owner 2026-11-19; most frames seen 3 (two runs on 572a7d1-06a2727c4c449fb7), doubled.
@@ -132,7 +132,7 @@ export const ACCEPTED_SITES: readonly AcceptedSite[] = [
     key: 'src/scenes/match/audio/footsteps.ts activate => src/scenes/match/audio/footsteps.ts activate',
     maxFrames: 4,
     reason:
-      'per-event helper that stays in Sparkplug (%GetOptimizationStatus after a 50 s settle with shots: work/t400/effects/probe/out/tier1.json); runs per shot or per live effect. Records: work/t400/t400-final-1.log, work/t400/t400-final-2.log.',
+      "footsteps.ts activate: event tail: 1-5 samples a window, at shots and splashes (work/t400/proposal-effects.md, last table row; work/t400/t400-final-1.log, t400-final-2.log), accepted under the owner's minimal-residue rule of 2026-11-19",
     trigger: 'src/scenes/match/audio/footsteps.ts activate'
   },
   // T-400 group D, owner 2026-11-19; most frames seen 3 (two runs on 572a7d1-06a2727c4c449fb7), doubled.
@@ -140,7 +140,7 @@ export const ACCEPTED_SITES: readonly AcceptedSite[] = [
     key: 'src/scenes/match/audio/water-sounds.ts coverageInto => src/scenes/match/audio/water-sounds.ts coverageInto',
     maxFrames: 6,
     reason:
-      'per-event helper that stays in Sparkplug (%GetOptimizationStatus after a 50 s settle with shots: work/t400/effects/probe/out/tier1.json); runs per shot or per live effect. Records: work/t400/t400-final-1.log, work/t400/t400-final-2.log.',
+      "water-sounds.ts coverageInto: event tail: 1-5 samples a window, at shots and splashes (work/t400/proposal-effects.md, last table row; work/t400/t400-final-1.log, t400-final-2.log), accepted under the owner's minimal-residue rule of 2026-11-19",
     trigger: 'src/scenes/match/audio/water-sounds.ts coverageInto'
   },
   // T-400 group E, owner 2026-11-19; most frames seen 75 (two runs on 572a7d1-06a2727c4c449fb7), doubled.
@@ -204,7 +204,7 @@ export const ACCEPTED_SITES: readonly AcceptedSite[] = [
     key: 'src/scenes/match/singlecannon-effects.ts place => src/scenes/match/singlecannon-effects.ts place',
     maxFrames: 10,
     reason:
-      'per-event helper that stays in Sparkplug (%GetOptimizationStatus after a 50 s settle with shots: work/t400/effects/probe/out/tier1.json); runs per shot or per live effect. Records: work/t400/t400-final-1.log, work/t400/t400-final-2.log.',
+      "singlecannon-effects.ts place: event tail: 1-5 samples a window, at shots and splashes (work/t400/proposal-effects.md, last table row; work/t400/t400-final-1.log, t400-final-2.log), accepted under the owner's minimal-residue rule of 2026-11-19",
     trigger: 'src/scenes/match/singlecannon-effects.ts place'
   },
   // T-400 group D, owner 2026-11-19; most frames seen 6 (two runs on 572a7d1-06a2727c4c449fb7), doubled.
