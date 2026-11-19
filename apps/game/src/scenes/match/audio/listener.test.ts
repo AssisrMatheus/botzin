@@ -5,6 +5,7 @@ import { expect, test } from 'bun:test';
 import { createListener } from '../../../render-kit/audio/listener.ts';
 import { moveListener } from './listener.ts';
 
+// spec: docs/specs/game/engine/audio.md#scene
 // T-387
 test('a followed bot sets yaw and a projectile retains it while moving', () => {
   const listener = createListener();

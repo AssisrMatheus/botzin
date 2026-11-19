@@ -2,10 +2,24 @@ import { expect, test } from 'bun:test';
 
 import { createListenerBinding } from './listener.ts';
 
+// spec: docs/specs/game/engine/audio.md#scene
 // T-387
 test('the listener sets the up vector once and remembers an unchanged forward Y', () => {
   let value = 0;
   let writes = 0;
+  let up = 0;
+  let upWrites = 0;
+  const upY = {
+    /** Test double. */
+    get value() {
+      return up;
+    },
+    /** Test double. */
+    set value(next: number) {
+      up = next;
+      upWrites += 1;
+    }
+  };
   const forwardY = {
     /** Test double. */
     get value() {
@@ -27,7 +41,7 @@ test('the listener sets the up vector once and remembers an unchanged forward Y'
     positionY: param(),
     positionZ: param(),
     upX: param(),
-    upY: param(),
+    upY,
     upZ: param()
   };
   const audio = { listener } as unknown as AudioContext;
@@ -35,5 +49,6 @@ test('the listener sets the up vector once and remembers an unchanged forward Y'
   binding.place(audio);
   binding.place(audio);
   expect(listener.upY.value).toBe(1);
+  expect(upWrites).toBe(1);
   expect(writes).toBe(1);
 });

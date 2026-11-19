@@ -1,5 +1,8 @@
 import { expect, test } from 'bun:test';
 
+const audioModule = new URL('../audio.ts', import.meta.url).href;
+
+// spec: docs/specs/game/engine/audio.md#today
 // T-387
 test('an unreadable mission emits a warning with the error', async () => {
   const child = Bun.spawn({
@@ -7,7 +10,7 @@ test('an unreadable mission emits a warning with the error', async () => {
       process.execPath,
       '-e',
       `
-      import { createMatchAudio } from './src/scenes/match/audio.ts';
+      import { createMatchAudio } from '${audioModule}';
       createMatchAudio({
         audio: { context: () => undefined, onContext: () => () => {}, dispose: () => {} },
         content: { environments: { broken: { objects: [{ class: 'AudioEmitter', fields: {} }], datablocks: [] } } },

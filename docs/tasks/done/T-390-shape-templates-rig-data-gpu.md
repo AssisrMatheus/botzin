@@ -139,3 +139,8 @@ models, SingleCannon shapes) are still built per scene and freed by their scene,
 - Final-tree checks from `apps/game`: three touched test files 44 pass (`work/t390fix/tests-f2.log`); `bunx tsc --noEmit -p .` PASS (`work/t390fix/tsc-f2.log`); `bun lint --no-script` on the three files PASS (`work/t390fix/lint-f2.log`). No oracle, production, or golden changes. Open: none.
 
 - Merged by the orchestrator (main loop); the 44 tests pass on the merged tree. Second pass: validator V4.
+
+### Validation 2 verdict (re-architect V4, 2026-11-18, session 8)
+
+- **PASS.** Mutants 64/66: C11, C12 out of scope (pass 1). A03, D03, D06, D08 killed by the fix tests. Pinned root `2a1dcfa`, fixed oracle rerun unchanged (`work/t390/oracle/run-2.log`). Full reply:
+  `work/par/val-v4/verdict.md`.

@@ -138,3 +138,8 @@ content, map, blimp...})`, `sound.playOneShot` inside `onThunder`, `sound.handle
 - **Next:** READY FOR VALIDATION, subject to the final mutation log above.
 
 - Merged by the orchestrator (main loop); the 91 audio tests pass on the merged tree. Second pass: validator V4.
+
+### Validation 2 verdict (re-architect V4, 2026-11-18, session 8)
+
+- **PASS.** Mutants 120/126: P18, C19, C22, W09 equivalent; B05 and B12 are finding 13, which T-393 closes (its validator reruns `--only B05 B12`); A15 rewritten for T-390's `gpu.dispose()` line, same meaning, killed. V4's three test findings (a cwd-dependent child process, the up vector's write count, missing spec citations) fixed by the orchestrator in the main loop. Pinned root `2a1dcfa`, fixed oracle rerun unchanged (`work/t387/oracle/run-2.log`). Full reply:
+  `work/par/val-v4/verdict.md`.
