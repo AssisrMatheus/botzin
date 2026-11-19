@@ -121,3 +121,9 @@ No attempt counted (docs only). All `/r186/` GitHub links moved to `/r187/` (eve
   Allocation per frame barely moves (real 40.4 to 39.4 KB, manual 22.2 to 21.9): the gain is GPU upload bandwidth.
 - **Left in this task:** E5 (projected shadows render a slot only when it changed) and E3 (measure a bundle or merged
   draws for the static world).
+- **Leak fix (worker in `work/wt/t374leak`, reviewed and committed by the main loop, 2026-11-19):** the T-360 closing
+  presets run on `324310e` leaked one screen-sized texture (about 12 MB) per Classic to Modern to Classic switch,
+  bisected to `7178a46`. `scene-pass.ts` spliced the emissive attachment out of `target.textures` before
+  `target.dispose()`, and three destroys only the textures listed when the dispose event fires. The target is now
+  disposed first when emissive turns off; `features.test.ts` pins it (seen to fail without the fix). Presets and reload
+  passed in the worker's worktree.

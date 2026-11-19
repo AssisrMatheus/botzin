@@ -43,6 +43,11 @@ export const scenePassFeature = {
         scenePass.getTexture('emissive');
       } else {
         scenePass.setMRT(null);
+        // spec: docs/specs/game/engine/render-kit.md#same-preset-same-pixels
+        // WHY (T-374): `Textures.updateRenderTarget` keeps the target's own `textures` array as the list its dispose
+        // event destroys, so the event must fire while `emissive` is still in it. Spliced out first, the attachment
+        // stayed a live screen-sized GPU texture on every Modern to Classic switch.
+        target.dispose();
         // `PassNode` keeps its attachments in `_textures` and pushes each onto the target; it has no remove call.
         const held = scenePass as unknown as {
           _textures: Record<string, Texture | undefined>;
@@ -55,7 +60,7 @@ export const scenePassFeature = {
         }
       }
       // The target's GPU attachments are rebuilt for the new count; the additive pass listens for this event.
-      target.dispose();
+      if (on) target.dispose();
     };
     /**
      * Releases the render objects, bindings and programs three built for the MRT `emissive` context, and only those (ADR

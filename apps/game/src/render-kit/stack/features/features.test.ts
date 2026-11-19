@@ -36,6 +36,29 @@ describe('Classic pipeline feature lifecycle', () => {
       expect(releases).toBe(1);
     }
   });
+  // spec: docs/specs/game/engine/render-kit.md#same-preset-same-pixels
+  // T-374: three destroys a target's GPU textures from `target.textures` when its dispose event fires, so the emissive
+  // attachment must still be listed then; spliced out first it stays a live screen-sized texture after each switch.
+  test('turning emissive off fires the target dispose while the attachment is still listed', () => {
+    const feature = scenePassFeature.create(
+      { camera: new PerspectiveCamera(), scene: new Scene() },
+      { emissive: true, msaaSamples: 4 }
+    );
+    const { renderTarget } = feature.scenePass;
+    const emissive = renderTarget.textures[1];
+    const listed: boolean[] = [];
+
+    expect(emissive).toBeDefined();
+    renderTarget.addEventListener('dispose', () => {
+      listed.push(
+        emissive !== undefined && renderTarget.textures.includes(emissive)
+      );
+    });
+    feature.setEmissive(false);
+    expect(listed).toEqual([true]);
+    expect(renderTarget.textures).not.toContain(emissive);
+    feature.dispose();
+  });
   test('fog releases only the node it installed', () => {
     const feature = fogFeature.create();
     const scene = new Scene();
