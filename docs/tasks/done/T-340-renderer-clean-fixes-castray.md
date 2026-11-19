@@ -82,3 +82,5 @@ The owner merged this task into T-400 (2026-11-18) and, closing it, replaced the
 re-profile after each big milestone; the React and JavaScript UI is outside the rule. Its sites are fixed (`2610e94`, `e891e2e`, `3f2ea45`, `572a7d1`) or accepted as measured (group E). T-400's rounds were
 validated by V13 and V14 (`work/par/val-v13/verdict.md`, `work/par/val-v14/verdict.md`); its gate passes twice on
 `13578bd-22c36367338c4c5c` (`work/t400/t400-close4-1.log`, `-2.log`).
+
+- **Owner, 2026-11-19 (session 9):** "Close with T-400": T-400's validator verdicts (V13, V14) count for this task.

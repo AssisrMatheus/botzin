@@ -316,3 +316,5 @@ The owner merged this task into T-400 (2026-11-18) and, closing it, replaced the
 re-profile after each big milestone; the React and JavaScript UI is outside the rule. The wind compass is fixed (`b2eb55a`, `5d47f9a`, `c6cca5b`); the radar and nameplates render through the accepted engine `render` entry. T-400's rounds were
 validated by V13 and V14 (`work/par/val-v13/verdict.md`, `work/par/val-v14/verdict.md`); its gate passes twice on
 `13578bd-22c36367338c4c5c` (`work/t400/t400-close4-1.log`, `-2.log`).
+
+- **Owner, 2026-11-19 (session 9):** "Close with T-400": T-400's validator verdicts (V13, V14) count for this task.

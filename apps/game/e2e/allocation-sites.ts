@@ -111,14 +111,6 @@ export const ACCEPTED_SITES: readonly AcceptedSite[] = [
       'per-event helper that stays in Sparkplug (%GetOptimizationStatus after a 50 s settle with shots: work/t400/effects/probe/out/tier1.json); runs per shot or per live effect. Records: work/t400/t400-final-1.log, work/t400/t400-final-2.log.',
     trigger: 'src/render-kit/effects/water-volume.ts containsAt'
   },
-  // T-400 group E, owner 2026-11-19; most frames seen 2 (two runs on 572a7d1-06a2727c4c449fb7), doubled.
-  {
-    key: 'src/render-kit/shapes/shape-source.ts clip => (native) toLowerCase',
-    maxFrames: 4,
-    reason:
-      "shape-source.ts clip: a toLowerCase in the clip lookup, 2 frames and 0.9 B/frame in the final runs (work/t400/t400-final-1.log, t400-final-2.log); not in work/t400/proposal.md (found after it), accepted under the owner's minimal-residue rule of 2026-11-19",
-    trigger: 'src/render-kit/shapes/shape-source.ts clip'
-  },
   // T-400 group E, owner 2026-11-19; most frames seen 3 (two runs on 572a7d1-06a2727c4c449fb7), doubled.
   {
     key: 'src/render-kit/world/map-world.ts update => packages/terrain-view/src/terrain-factory.ts update',
