@@ -230,6 +230,16 @@ Orchestrator readings of the brief (2026-11-19; a phase that finds one wrong wri
   "Jobs"), compared with `tooling/frame-compare`. No Playwright scripts, and no Storybook test tooling that needs
   Playwright to drive a browser.
 
+- **Owner, 2026-11-19 (snapshot tooling, refined; replaces the entry above where they differ):** "Use native storybook
+  if available and only fall back for one offs or if native storybook is paid." Order: (1) Storybook's own free,
+  local visual-snapshot tooling when it exists for the Solid/Vite framework; (2) agent-browser screenshots plus
+  `tooling/frame-compare` for one-offs, for the comparison against the original, and whenever the native route is
+  paid or cloud-only. Orchestrator reading, to be confirmed by T-411's findings: a cloud service (Chromatic) is out
+  both as paid and because it would upload original art to an outside service (INV-ORIGINALS-005); a browser that
+  Storybook's own test tooling drives internally is Storybook's tooling, not automation the project writes, so it
+  does not break INV-PLATFORM-006, while any browser script the project writes itself stays on agent-browser. T-411
+  reports which driver the native route needs before adopting it.
+
 ## Attempt log
 
 Append one entry per attempt ([`../architecture/agent-loop.md`](../architecture/agent-loop.md#attempt-log-entry)).
