@@ -1,0 +1,27 @@
+/*
+ * The stories' global stylesheet: the same imports, in the same order, as the game's
+ * (`apps/game/src/styles/global.css`, ADR 0037), so a story draws a component exactly as the game does. The first three
+ * lines are ui-sdk's own setup for a Tailwind app, verbatim (owner, T-403). The game's last layer (`legacy-shell`) is
+ * left out: it only protects the game's legacy shell, which Storybook does not have.
+ *
+ * spec: docs/specs/ui/storybook.md#how-it-builds
+ */
+@layer ui-sdk;
+@import 'tailwindcss';
+@import '@ui-sdk/core/web.css' layer(components);
+@import '@botzin/ui/styles.css';
+@import '@botzin/design-system/index.css';
+@import '@botzin/design-system/theme.css';
+@import '@botzin/ui-behaviours/anchor.css';
+@import '@botzin/ui-behaviours/scale.css';
+
+@plugin '@tailwindcss/typography';
+/* `class`: only `form-*` classes style a field; no base rule restyles every input on the page. */
+@plugin '@tailwindcss/forms' {
+  strategy: 'class';
+}
+
+/* The components are source in workspace packages, outside this app's folder: scan them, and the stories. */
+@source '../../../../packages/ui/src';
+@source '../stories';
+@source '../preview';

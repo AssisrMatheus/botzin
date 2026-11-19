@@ -1,0 +1,50 @@
+{
+  "dependencies": {
+    "@botzin/design-system": "workspace:*",
+    "@botzin/i18n": "workspace:*",
+    "@botzin/ui": "workspace:*",
+    "@botzin/ui-behaviours": "workspace:*",
+    "@solidjs/web": "2.0.3",
+    "@ui-sdk/core": "0.1.0-beta.10",
+    "solid-js": "2.0.3"
+  },
+  "description": "Storybook for the pure UI components of @botzin/ui (T-411): stories in CSF Next, docgen controls, the components manifest for agents, and the story snapshot runner",
+  "devDependencies": {
+    "@botzin/eslint-config": "workspace:*",
+    "@inlang/paraglide-js": "3.2.2",
+    "@solidjs/vite-plugin": "3.0.1",
+    "@storybook/addon-a11y": "10.6.7",
+    "@storybook/addon-docs": "10.6.7",
+    "@storybook/addon-mcp": "10.6.7",
+    "@tailwindcss/forms": "0.5.11",
+    "@tailwindcss/typography": "0.5.20",
+    "@tailwindcss/vite": "4.3.5",
+    "@types/bun": "^1.4.4",
+    "agent-browser": "0.41.0",
+    "eslint": "^9.39.5",
+    "storybook": "10.6.7",
+    "storybook-solidjs-vite": "10.7.4",
+    "tailwindcss": "4.3.5",
+    "typescript": "^5.9.3",
+    "vite": "8.3.8"
+  },
+  "imports": {
+    "#storybook/preview": "./.storybook/preview.tsx"
+  },
+  "name": "@botzin/storybook",
+  "private": true,
+  "scripts": {
+    "build": "storybook build --output-dir dist --disable-telemetry --quiet",
+    "dev": "storybook dev --port 6006 --host 127.0.0.1 --no-open --disable-telemetry --no-version-updates",
+    "generate": "bun ./i18n.ts",
+    "lint": "bun lint --no-script --max-warnings 0",
+    "lint:fix": "bun lint --no-script --fix --max-warnings 0",
+    "snapshots": "bun src/snapshots/cli.ts compare",
+    "snapshots:bless": "bun src/snapshots/cli.ts bless",
+    "snapshots:parity": "bun src/snapshots/cli.ts parity",
+    "test": "bun test src",
+    "typecheck": "tsc --noEmit"
+  },
+  "type": "module",
+  "version": "0.1.0"
+}

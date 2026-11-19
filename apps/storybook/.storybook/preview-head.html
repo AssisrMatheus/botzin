@@ -1,0 +1,10 @@
+<!--
+  spec: docs/specs/ui/storybook.md#visual-snapshots
+  The backgrounds addon fades the preview's background over 0.3 s; a snapshot taken during the fade would catch a
+  colour between two states. The background is set at once instead.
+-->
+<style>
+  .sb-show-main {
+    transition: none !important;
+  }
+</style>

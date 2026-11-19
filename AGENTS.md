@@ -22,7 +22,7 @@ CDN/serverless hosting. Full detail: [`docs/requirements.md`](docs/requirements.
 
 | Path | Owns | Kind |
 | --- | --- | --- |
-| `apps/*` | Deployable apps: the Astro host that serves the game; later any serverless service (signaling, accounts) | `@botzin/<dir>` |
+| `apps/*` | Deployable apps: the Astro host that serves the game, the Storybook of the UI components (`apps/storybook`); later any serverless service (signaling, accounts) | `@botzin/<dir>` |
 | `packages/*` | Reusable code, including ported game modules (`sim`, `dif`, `terrain`, `codec`, `eslint-config`, …) | `@botzin/<name>` |
 | `tooling/*` | Scripts, CLIs, mini apps and automation for the process (re-exporters, extractors, Ghidra helpers). Never deployed | `@botzin/<name>` |
 | `vendor/` | External sources, git-ignored: `Botzin!!!` (Wine prefix with the original game), `Botzin.OpenMASE` (server emulator, GPL-3.0), `Torque-Marble-Blast-Gold` (closest TGE source, 1.2 base) and `tge14` (stock TGE 1.4 SDK), both unlicensed and read-only references; `Torque Engine DTS Unwrap parser` (closed-source Ultimate Unwrap3D DTS/DSQ plugin, a format reference that may be reverse-engineered) | Not a workspace |
@@ -46,6 +46,7 @@ pnpm typecheck
 pnpm test          # Bun
 pnpm format
 pnpm --filter @botzin/<dir> <script>   # one workspace
+pnpm --filter @botzin/storybook dev|build|snapshots   # UI stories; snapshots compare the built stories with their baselines
 ```
 
 **Task-completion line:** `pnpm lint && pnpm format && pnpm typecheck && pnpm test`. In Claude Code the hooks run the
@@ -58,6 +59,7 @@ done.
 | --- | --- | --- |
 | 4321 (TCP) | Astro dev server (`@botzin/game`, `astro dev`) | localhost |
 | 8787 (TCP) | Room relay (`@botzin/relay`, `botzin-relay --port`) | 127.0.0.1 |
+| 6006 (TCP) | Storybook dev server (`@botzin/storybook`, `storybook dev`, MCP at `/mcp`) | 127.0.0.1 |
 
 The browser needs a secure context for WebGPU, and the relay client accepts `ws://` only to loopback
 (`packages/relay-transport/src/relay.ts`), so a plain `http://<lan-ip>:4321` page has no `navigator.gpu` and cannot use
@@ -276,6 +278,12 @@ ADR 0037, [`docs/specs/ui/components.md`](docs/specs/ui/components.md)). Before 
 if it is installed, and read `node_modules/@ui-sdk/solid/docs/llms.txt`. To build a new component, also search
 `node_modules/@ui-sdk/solid/docs/core.md` by heading, and read `rendering.md` next to it. Where the skill's habits differ
 from this repository's (it drops JSDoc on app code and tests with Vitest), the repository's rules win.
+
+Every component of `packages/ui` has a story in `apps/storybook` (ADR 0038, [`docs/specs/ui/storybook.md`](docs/specs/ui/storybook.md)),
+at the path that mirrors its source, titled `<Group>/<Component>`; the app's coverage test fails without it. Agents read
+the components through Storybook's MCP server (`http://127.0.0.1:6006/mcp` while `storybook dev` runs: `docs-list`,
+`docs-show`) or `apps/storybook/dist/manifests/components.json` after a build. Story snapshots are agent-browser
+screenshots compared with per-adapter baselines under `work/storybook/`; re-blessing a baseline needs the owner.
 
 ## TypeGPU references
 

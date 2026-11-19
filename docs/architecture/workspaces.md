@@ -173,3 +173,10 @@ lockfile, `AGENTS.md` or `CLAUDE.md`. These fail silently when nested. Workspace
   `typecheck` or `test` script and no `tsconfig.json`; `lint` covers its manifest, README and ESLint config. It exists
   before a second user because the owner asked for the fonts in a committed place (`vendor/` and `binaries/` are
   git-ignored). Contents and licences: [`fonts/sources.md`](../fonts/sources.md).
+
+- **`apps/storybook`** (`@botzin/storybook`, T-411, ADR 0038): the Storybook of `@botzin/ui`, a static site that can
+  be hosted on its own but is a development tool, never part of the game bundle. Its configuration lives in
+  `.storybook/` (Storybook's convention) beside `src/`, both in its `tsconfig.json`; `build` writes `dist/` (the root
+  Turbo output); like `apps/game` it compiles `@botzin/i18n` in a `generate` task its `build`, `lint`, `typecheck` and
+  `test` depend on (`turbo.json`). Its browser script (`src/snapshots/`) lives in the app rather than `tooling/`
+  because it drives the app's own build. Spec: [`specs/ui/storybook.md`](../specs/ui/storybook.md).

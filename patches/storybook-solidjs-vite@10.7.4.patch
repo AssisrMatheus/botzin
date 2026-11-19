@@ -1,0 +1,67 @@
+diff --git a/dist/subcomponents-Bu6XU_Oq.js b/dist/subcomponents-Bu6XU_Oq.js
+index b13025ead121b66b6af77b488fe90bb37a628696..09a1b8070ac849b4355b4a8c85a19028f7218b29 100644
+--- a/dist/subcomponents-Bu6XU_Oq.js
++++ b/dist/subcomponents-Bu6XU_Oq.js
+@@ -1,6 +1,6 @@
+ import { dirname, join, resolve } from "node:path";
+ import { types } from "storybook/internal/babel";
+-import { accessSync } from "node:fs";
++import { accessSync, readFileSync } from "node:fs";
+ //#region src/internal/componentManifest/getComponents.ts
+ function importedName(specifier) {
+ 	if (types.isIdentifier(specifier.imported)) return specifier.imported.name;
+@@ -42,6 +42,45 @@ function resolvePackageComponentPath(storyFilePath, importId) {
+ 		dir = parent;
+ 	}
+ }
++/**
++* Botzin patch (T-411, ADR 0038): resolve a package subpath through the package's `exports` map
++* (`@botzin/ui/panel` -> `./src/panel/index.ts`), which the lookup above, `node_modules/<id>/index`, misses.
++* Handles exact subpaths and one `*` pattern; a conditions object picks `import`, then `default`, then `types`.
++*/
++function resolvePackageExportPath(storyFilePath, importId) {
++	const parts = importId.split("/");
++	const nameLength = importId.startsWith("@") ? 2 : 1;
++	const packageName = parts.slice(0, nameLength).join("/");
++	const subpath = [".", ...parts.slice(nameLength)].join("/");
++	const pick = (target) => target && typeof target === "object" && !Array.isArray(target) ? target.import ?? target.default ?? target.types : target;
++	let dir = dirname(resolve(storyFilePath));
++	while (true) {
++		const packageDir = join(dir, "node_modules", packageName);
++		let manifest;
++		try {
++			manifest = JSON.parse(readFileSync(join(packageDir, "package.json"), "utf8"));
++		} catch {}
++		if (manifest) {
++			const exportsMap = manifest.exports;
++			if (!exportsMap || typeof exportsMap !== "object") return;
++			let target = pick(exportsMap[subpath]);
++			if (target === void 0) for (const [key, value] of Object.entries(exportsMap)) {
++				const star = key.indexOf("*");
++				if (star === -1) continue;
++				const prefix = key.slice(0, star);
++				const suffix = key.slice(star + 1);
++				if (!subpath.startsWith(prefix) || !subpath.endsWith(suffix) || subpath.length < key.length - 1) continue;
++				const picked = pick(value);
++				if (typeof picked === "string") target = picked.replace("*", subpath.slice(prefix.length, subpath.length - suffix.length));
++				break;
++			}
++			return typeof target === "string" ? findExistingModulePath([resolve(packageDir, target)]) : void 0;
++		}
++		const parent = dirname(dir);
++		if (parent === dir) return;
++		dir = parent;
++	}
++}
+ async function getComponents({ csf, storyFilePath, additionalComponentNames = [] }) {
+ 	const program = csf._file.path;
+ 	const componentSet = /* @__PURE__ */ new Set();
+@@ -150,7 +189,7 @@ async function getComponents({ csf, storyFilePath, additionalComponentNames = []
+ 		}
+ 		if (component.importId) {
+ 			const isPackage = !component.importId.startsWith(".");
+-			const componentPath = isPackage ? resolvePackageComponentPath(storyFilePath, component.importId) : resolveRelativeComponentPath(storyFilePath, component.importId);
++			const componentPath = isPackage ? resolvePackageComponentPath(storyFilePath, component.importId) ?? resolvePackageExportPath(storyFilePath, component.importId) : resolveRelativeComponentPath(storyFilePath, component.importId);
+ 			if (componentPath) return {
+ 				...component,
+ 				path: componentPath,

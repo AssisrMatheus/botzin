@@ -9,3 +9,4 @@ Contracts for the shell's shared DOM UI packages (T-403).
 | [`behaviours.md`](behaviours.md)       | `@botzin/ui-behaviours`: anchoring, dragging and windowing, and the vercel-labs/ui pattern                                                            |
 | [`design-system.md`](design-system.md) | `@botzin/design-system`: three-tier `game` tokens, the Tailwind bridge, the per-component map and snapshot references, icon atlases, fonts, DESIGN.md |
 | [`components.md`](components.md)       | `@botzin/ui`: pure components on ui-sdk and cva, variants, tokens, localized text, animation, the app's global stylesheet                             |
+| [`storybook.md`](storybook.md)         | `@botzin/storybook`: Storybook for the components, CSF Next stories, globals, the manifest for agents, story snapshots                                |

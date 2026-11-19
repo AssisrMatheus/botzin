@@ -191,11 +191,15 @@ only that leaf may be wrapped in `clientOnly`. The game page still mounts the sh
 
 `src/styles.css`, imported by the app after `web.css`: inside a game root, every ui-sdk part (`[data-slot]`) and every
 element `web.css` styles by tag (`a`, `button`, `code`, `hr`, `input`, `kbd`, `label`, `select`, `summary`, `textarea`)
-rolls back the `components` layer with `all: revert-layer`. `web.css` sits in `components.ui-sdk`, and a declaration
-directly in `components` outranks its sub-layer whatever the specificity, so the game look is drawn only by the recipes'
-utilities from the tokens, never mixed with ui-sdk's default look (its `min-width: 12rem` on a meter, its button height,
-its `light-dark()` colours). Tailwind's base styles and ui-sdk's behaviour CSS (the top-level `ui-sdk` layer, which
-hides closed parts) still apply. Outside a game root, `web.css` is ui-sdk's default look as installed.
+rolls back the layer `web.css` sits in, `components.ui-sdk`, with `all: revert-layer`. The rule sits in that same layer,
+after `web.css`: `revert-layer` rolls back only the layer its own declaration is in, so the same rule directly in
+`components` (T-410) rolled back to `components.ui-sdk` and left ui-sdk's look in place (T-411 measured a meter at
+`min-width: 192px` and a button 24 px high in the story preview). Inside the layer it must beat every `web.css`
+selector, which are classes and attributes only, so `:not(#\#)` adds one id of specificity. The game look is then
+drawn only by the recipes' utilities from the tokens, never mixed with ui-sdk's default look (its `min-width: 12rem`
+on a meter, its button height, its `light-dark()` colours). Tailwind's base styles and ui-sdk's behaviour CSS (the
+top-level `ui-sdk` layer, which hides closed parts) still apply; pseudo-elements `web.css` styles keep their rules.
+Outside a game root, `web.css` is ui-sdk's default look as installed (ADR 0037, amended by ADR 0038).
 
 ## The app's global stylesheet
 
@@ -258,7 +262,7 @@ stylesheet wired in.
 - `src/recipes.test.ts`: every recipe takes every preset and theme; no recipe reads a primitive; each block's states;
   the gauge fraction; `stepValue`.
 
-Rendering, interaction and visual snapshot tests come with T-411 and T-412.
+Stories and story snapshots: [`storybook.md`](storybook.md) (T-411); rendering and interaction tests come with T-412.
 
 ## Covers
 

@@ -8,8 +8,11 @@ import type { PresetThemeProps } from '../lib/variants.ts';
 
 import { textRecipe } from './text.recipe.ts';
 
-/** Props of `Text`. */
-export type TextProps = ElementProps<'span'> &
+/**
+ * Props of `Text`. The element's own ARIA `role` is left out: `role` here is the typography role, which the component
+ * never writes to the DOM (T-411: intersected with the ARIA attribute's type, it only accepted `heading`).
+ */
+export type TextProps = Omit<ElementProps<'span'>, 'role'> &
   PresetThemeProps & {
     /** The element: `span` (default), `p` or `div`. */
     readonly as?: 'div' | 'p' | 'span';

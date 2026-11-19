@@ -13,12 +13,15 @@ shellEmulator: true
 # (ERR_PNPM_IGNORED_BUILDS).
 # - agent-browser: its postinstall downloads the native binary only when the package does not ship one for the
 #   platform; browser automation needs it (INV-PLATFORM-006).
+# - esbuild (Storybook's bundler, T-411): its postinstall only swaps the JavaScript launcher for the platform binary
+#   of its optional dependency, which it finds without the script.
 # - bun: its postinstall links the platform binary from its optional dependency; `bun lint` and `bun fmt` run from it.
 # - msgpackr-extract: an optional native speed-up; msgpackr falls back to its JavaScript decoder without it.
 # - unrs-resolver ships prebuilt binaries; its script is only a fallback.
 allowBuilds:
   agent-browser: true
   bun: true
+  esbuild: false
   msgpackr-extract: false
   unrs-resolver: false
 
@@ -46,3 +49,6 @@ minimumReleaseAgeExclude:
   - '@solidjs/compiler-wasm32-wasi@2.0.2'
   - '@solidjs/compiler-win32-x64-msvc@2.0.2'
   - '@solidjs/compiler@2.0.2'
+
+patchedDependencies:
+  storybook-solidjs-vite@10.7.4: patches/storybook-solidjs-vite@10.7.4.patch
