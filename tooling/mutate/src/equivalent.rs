@@ -21,6 +21,24 @@ impl Verdict {
     }
 }
 
+/// The id at the start of `text`: letters, digits and `_`, plus a `-` between digits once a digit was read (`R2-05`),
+/// so a dash that starts the reason (`R01 - why`, `R01-` at a line end) stays out of the id.
+fn id_prefix(text: &str) -> String {
+    let chars: Vec<char> = text.chars().collect();
+    let mut id = String::new();
+    for (i, &c) in chars.iter().enumerate() {
+        let dash_in_id = c == '-'
+            && id.chars().any(|d| d.is_ascii_digit())
+            && chars.get(i + 1).is_some_and(char::is_ascii_digit);
+        if c.is_ascii_alphanumeric() || c == '_' || dash_in_id {
+            id.push(c);
+        } else {
+            break;
+        }
+    }
+    id
+}
+
 /// Reads the list: a text or Markdown file where a line (or table row) starts with a mutant id followed by its
 /// reason, for example `- V16: reason`, `V16 reason` or `| V16 | yes | reason |`. Returns id to reason; an id with
 /// nothing after it maps to an empty reason.
@@ -29,10 +47,7 @@ pub fn parse(text: &str) -> BTreeMap<String, String> {
     let mut map = BTreeMap::new();
     for line in text.lines() {
         let trimmed = line.trim_start_matches(|c: char| c.is_whitespace() || "-*|>`".contains(c));
-        let id: String = trimmed
-            .chars()
-            .take_while(|c| c.is_ascii_alphanumeric() || *c == '_')
-            .collect();
+        let id = id_prefix(trimmed);
         // An id is a letter prefix and digits (T04, V65i, R01), which keeps words such as `Each` out.
         let looks_like_id = id.chars().next().is_some_and(|c| c.is_ascii_uppercase())
             && id.chars().any(|c| c.is_ascii_digit());
@@ -101,6 +116,16 @@ mod tests {
             Some("same control flow")
         );
         assert_eq!(map.get("N02").map(String::as_str), Some(""));
+        // V8 (session 9): a dashed id keeps its dash; a dash after the id starts the reason.
+        let dashed = parse("- R2-05: equal after the clamp\nR01 - a dash after the id\n");
+        assert_eq!(
+            dashed.get("R2-05").map(String::as_str),
+            Some("equal after the clamp")
+        );
+        assert_eq!(
+            dashed.get("R01").map(String::as_str),
+            Some("a dash after the id")
+        );
         assert_eq!(
             map.get("R01").map(String::as_str),
             Some("deferred: a later task adds the case")
