@@ -202,6 +202,10 @@ Orchestrator readings of the brief (2026-11-19; a phase that finds one wrong wri
 - **Owner, 2026-11-19 (design system, T-409):** the design system may draw on screenshots of the other screens too
   (starting screen, room screen and the rest), not only the match screen, and on the bitmaps the original uses today.
 
+- **Owner, 2026-11-19 (baked text):** the port never bakes text into a bitmap, unlike the original. Every label the
+  original draws inside an image (`red team`, `white team`, `team balance`, `CHAT`, `angle`, `direction`, scales) is
+  live, localized text from `packages/i18n` over a text-free plate.
+
 ## Attempt log
 
 Append one entry per attempt ([`../architecture/agent-loop.md`](../architecture/agent-loop.md#attempt-log-entry)).
