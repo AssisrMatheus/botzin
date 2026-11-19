@@ -1,0 +1,26 @@
+{
+  "description": "Localized messages (en, pt-BR) as source: an inlang project that each consuming app compiles with Paraglide JS (T-405, ADR 0033)",
+  "devDependencies": {
+    "@botzin/eslint-config": "workspace:*",
+    "@inlang/plugin-message-format": "4.6.0",
+    "@types/bun": "^1.3.14",
+    "eslint": "^9.39.5",
+    "typescript": "^5.9.3"
+  },
+  "exports": {
+    "./*": {
+      "import": "./src/*.ts",
+      "types": "./src/*.ts"
+    }
+  },
+  "name": "@botzin/i18n",
+  "private": true,
+  "scripts": {
+    "lint": "bun lint --no-script --max-warnings 0",
+    "lint:fix": "bun lint --no-script --fix --max-warnings 0",
+    "test": "bun test",
+    "typecheck": "tsc --noEmit"
+  },
+  "sideEffects": false,
+  "type": "module"
+}

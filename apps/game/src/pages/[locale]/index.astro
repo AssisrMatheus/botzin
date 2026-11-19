@@ -1,0 +1,48 @@
+---
+// spec: docs/specs/game/i18n.md#routes
+// The game page, once per locale (`/en/`, `/br/`). The route's segment is read here, at build time, and nowhere else:
+// it sets the messages' locale for this render and the page's `<html lang>`, which the browser half
+// (`_page-locale.ts`) reads back before the island hydrates.
+import { m } from '../../../__generated__/paraglide/messages.js';
+import { setLocale } from '../../../__generated__/paraglide/runtime.js';
+import { Game } from '../../shell/Game.tsx';
+import { LOCALE_ROUTES, localeOfSegment } from '../_locale.ts';
+import '../../shell/shell.css';
+
+/**
+ * One page per locale, at its segment.
+ * @returns the pages' params
+ */
+export const getStaticPaths = () =>
+  LOCALE_ROUTES.map(({ segment }) => ({ params: { locale: segment } }));
+
+const locale = localeOfSegment(Astro.params.locale);
+
+if (locale === undefined) {
+  throw new Error(
+    `No locale has the URL segment ${String(Astro.params.locale)}`
+  );
+}
+
+void setLocale(locale, { reload: false });
+---
+
+<!doctype html>
+<html lang={locale}>
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <!--
+      The build's folder stays the document's base, as when the game was `/`: `client.json` and every other relative
+      URL the engine resolves against `document.baseURI` is the release's, not this locale's folder's.
+    -->
+    <base href={import.meta.env.BASE_URL} />
+    <!-- An empty icon stops the browser requesting /favicon.ico, which would log a 404. -->
+    <link rel="icon" href="data:," />
+    <title>{m.port_page_title()}</title>
+  </head>
+  <body>
+    <noscript>{m.port_page_noscript()}</noscript>
+    <Game client:only="react" />
+  </body>
+</html>

@@ -1,4 +1,5 @@
 import react from '@astrojs/react';
+import { paraglideVitePlugin } from '@inlang/paraglide-js';
 import { defineConfig } from 'astro/config';
 import {
   createReadStream,
@@ -10,6 +11,7 @@ import process from 'node:process';
 import { fileURLToPath, URL } from 'node:url';
 import { loadEnv } from 'vite';
 
+import { paraglideOptions } from './i18n.mjs';
 import { createDevShapeManifest } from './src/engine/assets/dev-shape-manifest.ts';
 
 const ROOT = fileURLToPath(new URL('../../', import.meta.url));
@@ -502,11 +504,43 @@ const releaseBase = () => {
     : `${clientBase}/${version}/`;
 };
 
+/**
+ * Sets the messages' locale in the browser before any island hydrates: Astro imports `_page-locale.ts` ahead of every
+ * island's component, so the page's `<html lang>` is the locale of the first message an island renders.
+ * @returns {import('astro').AstroIntegration} the integration
+ */
+// spec: docs/specs/game/i18n.md#the-page-locale-in-the-browser
+const pageLocale = () => ({
+  hooks: {
+    /**
+     * Injects the page-locale module as a `before-hydration` script.
+     * @param {{ injectScript: (stage: string, content: string) => void }} options Astro's setup options
+     */
+    'astro:config:setup': ({ injectScript }) => {
+      injectScript('before-hydration', "import '/src/pages/_page-locale.ts';");
+    }
+  },
+  name: 'botzin-page-locale'
+});
+
 export default defineConfig({
   base: releaseBase(),
-  integrations: [react()],
+  // spec: docs/specs/game/i18n.md#routes
+  // Every page but `/` has a locale prefix (`/en/`, `/br/`); `/` is our own page (`src/pages/index.astro`), which picks
+  // the visitor's language in the browser, so Astro's own redirect of `/` to the default locale stays off.
+  i18n: {
+    defaultLocale: 'en',
+    locales: ['en', { codes: ['pt-BR'], path: 'br' }],
+    routing: { prefixDefaultLocale: true, redirectToDefaultLocale: false }
+  },
+  integrations: [react(), pageLocale()],
   vite: {
-    plugins: [devAssets(), basisAssets()],
+    // spec: docs/specs/game/i18n.md#compiling-the-messages
+    plugins: [
+      devAssets(),
+      basisAssets(),
+      paraglideVitePlugin(paraglideOptions)
+    ],
     // T-392: a released sim is served by `tooling/release serve` (no CORS headers), so the dev server answers `/sim/...`
     // from it on the page's own origin: `?sim=<version>` then loads it as a CDN would serve it.
     server: {

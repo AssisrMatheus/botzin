@@ -8,6 +8,7 @@ import { PROFILES } from '../src/scenes/match/data/audio-table.ts';
 import { createBrowser } from './browser.ts';
 import { devCache } from './dev-cache.ts';
 import { enterHarness, trackProcess } from './harness-lifecycle.ts';
+import { gamePageUrl } from './page-url.ts';
 
 /**
  * Reads Chrome's own log (CDP `Log.entryAdded`), which carries browser interventions such as the autoplay warning and
@@ -127,7 +128,7 @@ const server = trackProcess(
     }
   )
 );
-const url = `http://127.0.0.1:${String(port)}/`;
+const url = gamePageUrl(port);
 // WHY: rule 1 asks whether a pipeline is still compiled after `activate`. An init script counts every WebGPU pipeline
 // creation and stamps the count at the warm-up log line and around the first rAF callbacks after it.
 const PIPELINE_COUNTER = `

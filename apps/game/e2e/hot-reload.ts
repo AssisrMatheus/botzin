@@ -20,6 +20,7 @@ import type { Browser } from './browser.ts';
 import { createBrowser } from './browser.ts';
 import { devCache } from './dev-cache.ts';
 import { enterHarness, trackProcess } from './harness-lifecycle.ts';
+import { gamePageUrl } from './page-url.ts';
 
 const APP = fileURLToPath(new URL('../', import.meta.url));
 const BOOT_TIMEOUT_MS = 90_000;
@@ -92,7 +93,7 @@ const startServer = async (config: string) => {
       }
     )
   );
-  const url = `http://127.0.0.1:${String(port)}/`;
+  const url = gamePageUrl(port);
   const deadline = Date.now() + BOOT_TIMEOUT_MS;
 
   while (Date.now() < deadline) {

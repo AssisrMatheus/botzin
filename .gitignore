@@ -33,3 +33,9 @@ apps/*/work/
 
 # Machine-local Claude Code settings (BOTZIN_HOOK_ALLOW_MODES and personal permissions)
 .claude/settings.local.json
+
+# Generated code (Paraglide JS messages and runtime, T-405): written by each workspace's `generate` task, never committed.
+**/__generated__/
+
+# inlang project cache (Paraglide compiler), regenerated on every compile
+**/project.inlang/cache/

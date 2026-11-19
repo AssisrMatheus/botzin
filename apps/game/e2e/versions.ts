@@ -77,6 +77,7 @@ import {
 import { createBrowser } from './browser.ts';
 import { devCache } from './dev-cache.ts';
 import { enterHarness, trackProcess } from './harness-lifecycle.ts';
+import { GAME_PAGE, gamePageUrl } from './page-url.ts';
 
 const APP = fileURLToPath(new URL('../', import.meta.url));
 const ROOT = resolve(APP, '../..');
@@ -382,7 +383,7 @@ const versionChecks = async (launchArgs: string[]): Promise<Check[]> => {
     suffix: string,
     origin = base
   ) => {
-    await browser.run(['open', `${origin}/client/${NEWER}/`]);
+    await browser.run(['open', `${origin}/client/${NEWER}/${GAME_PAGE}`]);
     // The setup page runs its own boot check: let it settle before the record is written, or under load it reads the
     // new record itself, clears it and shows the notice on the setup page, and the page under test finds no record
     // (case 12 failed so once with five runs side by side, T-366 attempt 6).
@@ -392,7 +393,10 @@ const versionChecks = async (launchArgs: string[]): Promise<Check[]> => {
         ? `localStorage.removeItem(${JSON.stringify(RECORD_KEY)})`
         : `localStorage.setItem(${JSON.stringify(RECORD_KEY)}, ${JSON.stringify(stored)})`
     );
-    await browser.run(['open', `${origin}/client/${NEWER}/${suffix}`]);
+    await browser.run([
+      'open',
+      `${origin}/client/${NEWER}/${GAME_PAGE}${suffix}`
+    ]);
   };
 
   /** Waits for the boot check to have settled on the page: a notice, a ready or failed status, or a reload. */
@@ -410,7 +414,7 @@ const versionChecks = async (launchArgs: string[]): Promise<Check[]> => {
 
     add(
       'versions: with no record the newer client stays where it was opened, shows no notice and boots',
-      plain?.path === `/client/${NEWER}/` &&
+      plain?.path === `/client/${NEWER}/${GAME_PAGE}` &&
         plain.client === NEWER &&
         plain.notice === '' &&
         plain.status === 'ready',
@@ -423,7 +427,7 @@ const versionChecks = async (launchArgs: string[]): Promise<Check[]> => {
     await openWith(record(OLDER), suffix);
 
     const landed = await waitFor(
-      `location.pathname === ${JSON.stringify(`/client/${OLDER}/`)}`
+      `location.pathname === ${JSON.stringify(`/client/${OLDER}/${GAME_PAGE}`)}`
     );
 
     await waitFor(settled);
@@ -454,7 +458,7 @@ const versionChecks = async (launchArgs: string[]): Promise<Check[]> => {
 
     add(
       'versions: a record for an unpublished client is cleared and the page says why, staying on its own client',
-      cleared?.path === `/client/${NEWER}/` &&
+      cleared?.path === `/client/${NEWER}/${GAME_PAGE}` &&
         cleared.record === null &&
         cleared.notice.includes('0.3.0-t366'),
       JSON.stringify(cleared)
@@ -468,14 +472,17 @@ const versionChecks = async (launchArgs: string[]): Promise<Check[]> => {
 
     add(
       "versions: a record for the page's own client without the room in the fragment asks for the invite link",
-      invite?.path === `/client/${NEWER}/` &&
+      invite?.path === `/client/${NEWER}/${GAME_PAGE}` &&
         invite.record === record(NEWER) &&
         invite.notice.includes('invite link'),
       JSON.stringify(invite)
     );
 
     // 6. The newer client served without its pinned assets index (another origin: its own storage, no record).
-    await browser.run(['open', `http://${BARE_ADDRESS}/client/${NEWER}/`]);
+    await browser.run([
+      'open',
+      `http://${BARE_ADDRESS}/client/${NEWER}/${GAME_PAGE}`
+    ]);
     await waitFor(settled);
 
     const broken = await browser.evaluate<{ overlay: string; status: string }>(
@@ -490,7 +497,10 @@ const versionChecks = async (launchArgs: string[]): Promise<Check[]> => {
 
     // 6b. The newer client whose served client.json declares another client, with the assets present: the boot check
     // stops the page, which then stays stopped (a page that booted on would reach `ready` with these assets).
-    await browser.run(['open', `http://${MISMATCH_ADDRESS}/client/${NEWER}/`]);
+    await browser.run([
+      'open',
+      `http://${MISMATCH_ADDRESS}/client/${NEWER}/${GAME_PAGE}`
+    ]);
     await waitFor(settled);
 
     const refused = await browser.evaluate<{ overlay: string; status: string }>(
@@ -519,7 +529,7 @@ const versionChecks = async (launchArgs: string[]): Promise<Check[]> => {
 
     add(
       'versions: a record for the older client while the published list cannot be read keeps the newer page and the record, and says the list could not be read',
-      unlisted?.path === `/client/${NEWER}/` &&
+      unlisted?.path === `/client/${NEWER}/${GAME_PAGE}` &&
         unlisted.client === NEWER &&
         unlisted.search === '?scene=match' &&
         unlisted.hash === `#r=${ROOM}&s=${SECRET}` &&
@@ -532,14 +542,20 @@ const versionChecks = async (launchArgs: string[]): Promise<Check[]> => {
     // 8. Another client base: a build for `/game` (a fourth origin) reads the list and reloads under its own base.
     const gameOrigin = `http://${GAME_ADDRESS}`;
 
-    await browser.run(['open', `${gameOrigin}${GAME_BASE}/${NEWER}/`]);
+    await browser.run([
+      'open',
+      `${gameOrigin}${GAME_BASE}/${NEWER}/${GAME_PAGE}`
+    ]);
     await browser.evaluate(
       `localStorage.setItem(${JSON.stringify(RECORD_KEY)}, ${JSON.stringify(record(OLDER))})`
     );
-    await browser.run(['open', `${gameOrigin}${GAME_BASE}/${NEWER}/${suffix}`]);
+    await browser.run([
+      'open',
+      `${gameOrigin}${GAME_BASE}/${NEWER}/${GAME_PAGE}${suffix}`
+    ]);
 
     const based = await waitFor(
-      `location.pathname === ${JSON.stringify(`${GAME_BASE}/${OLDER}/`)}`
+      `location.pathname === ${JSON.stringify(`${GAME_BASE}/${OLDER}/${GAME_PAGE}`)}`
     );
     const moved = await observe();
 
@@ -572,7 +588,7 @@ const versionChecks = async (launchArgs: string[]): Promise<Check[]> => {
     await openWith(record(OLDER), suffix, cachedOrigin);
 
     const fresh = await waitFor(
-      `location.pathname === ${JSON.stringify(`/client/${OLDER}/`)}`
+      `location.pathname === ${JSON.stringify(`/client/${OLDER}/${GAME_PAGE}`)}`
     );
     const after = await observe();
 
@@ -667,7 +683,7 @@ const matchRecordChecks = async (launchArgs: string[]): Promise<Check[]> => {
       }
     )
   );
-  const url = `http://127.0.0.1:${String(port)}/`;
+  const url = gamePageUrl(port);
   const opened: ReturnType<typeof createBrowser>[] = [];
 
   /** Opens a page in a browser of its own (its own storage). */
@@ -935,7 +951,7 @@ async function simChecks(launchArgs: string[]): Promise<Check[]> {
 
     servers.push(dev);
 
-    const url = `http://127.0.0.1:${String(dev.port)}/`;
+    const url = gamePageUrl(dev.port);
     const deadline = Date.now() + MATCH_WAIT_MS;
 
     while (Date.now() < deadline) {
@@ -988,7 +1004,7 @@ async function simChecks(launchArgs: string[]): Promise<Check[]> {
 
     servers.push(broken);
 
-    const brokenUrl = `http://127.0.0.1:${String(broken.port)}/`;
+    const brokenUrl = gamePageUrl(broken.port);
     const wait = Date.now() + MATCH_WAIT_MS;
 
     while (Date.now() < wait) {

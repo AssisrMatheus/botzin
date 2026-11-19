@@ -1,6 +1,7 @@
 // T-078: Chrome mid-tier CPU throttle and a landscape mobile viewport; see shell.md for limitations.
 import { createBrowser } from './browser.ts';
 import { enterHarness, trackProcess } from './harness-lifecycle.ts';
+import { gamePageUrl } from './page-url.ts';
 import { collectClocks } from './perf-clocks.ts';
 import {
   TEXTURE_UPLOAD_PROBE,
@@ -30,7 +31,7 @@ const reservation = Bun.serve({
 });
 const { port } = reservation;
 void reservation.stop(true);
-const base = `http://127.0.0.1:${String(port)}/`;
+const base = gamePageUrl(port);
 const page = `${base}?match&debug`;
 const server = trackProcess(
   Bun.spawn(

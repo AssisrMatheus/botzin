@@ -13,7 +13,8 @@ and `renderer/engine-and-scenes.md`). No code is copied. Where this page differs
 
 ## Host
 
-Astro, as planned (`../../architecture/index.md`). The game is one route, `/`, whose only content is one React
+Astro, as planned (`../../architecture/index.md`). The game is one page per locale, `/en/` and `/br/`, while `/` only
+sends the visitor to one of them ([localization](i18n.md#routes), T-405); the page's only content is one React
 island (`client:only="react"`, because WebGPU and the canvas exist only in a browser). The page builds to static
 files for a CDN (INV-PLATFORM-004). The reasons to keep it are that its output is plain static HTML plus one island, that the repository's Prettier and ESLint
 already integrate with it, and that the island boundary is where the shell wants it. No web comparison against another
@@ -38,6 +39,9 @@ not contain it (checked: `dist` has no `__dev` string).
   reload), `shareRoom(credentials)` (a host's room into the fragment, INV-NET-003), `writeScene(name, query, history)`
   (the active scene into the address bar, the fragment kept byte for byte), `onHide(listener)`, and the query and
   fragment as the page read them.
+
+The page's language is read by the page too, from its route at build time ([localization](i18n.md#routes)); the
+URL's path is otherwise not read.
 
 Nothing in `engine/`, `scenes/`, `render-kit/`, `renderer/` or the packages reads `location`, parses a page URL or
 calls `history`: they receive params and capabilities. The app is a static build, where an Astro page's frontmatter

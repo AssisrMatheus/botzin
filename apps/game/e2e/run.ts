@@ -81,6 +81,7 @@ import { materialChecks } from './materials.ts';
 import { missionAudioChecks } from './mission-audio.ts';
 import { memoryStep, mvpSteps } from './mvp.ts';
 import { netChecks } from './net.ts';
+import { gamePageUrl } from './page-url.ts';
 import { jobsFromArguments, runJobs } from './pool.ts';
 import { poseChecks, poseProductionChecks } from './pose.ts';
 import { relayChecks } from './relay.ts';
@@ -243,7 +244,7 @@ const startServer = async (
       }
     )
   );
-  const url = `http://127.0.0.1:${String(port)}/`;
+  const url = gamePageUrl(port);
   const deadline = Date.now() + BOOT_TIMEOUT_MS;
 
   while (Date.now() < deadline) {
@@ -300,7 +301,7 @@ const startDebugServer = () => {
     stop: () => {
       void server.stop(true);
     },
-    url: `http://127.0.0.1:${String(server.port)}/`
+    url: gamePageUrl(server.port)
   };
 };
 

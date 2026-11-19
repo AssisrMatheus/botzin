@@ -39,6 +39,7 @@ import { devCache } from './dev-cache.ts';
 import { enterHarness, trackProcess } from './harness-lifecycle.ts';
 import { materialChecks } from './materials.ts';
 import { memoryStep } from './mvp.ts';
+import { gamePageUrl } from './page-url.ts';
 import { jobsFromArguments, runJobs } from './pool.ts';
 import { assertNoProfile } from './srgb-capture.ts';
 import { timingReport } from './timing.ts';
@@ -134,7 +135,7 @@ const startServer = async () => {
       }
     )
   );
-  const url = `http://127.0.0.1:${String(port)}/`;
+  const url = gamePageUrl(port);
   const deadline = Date.now() + BOOT_TIMEOUT_MS;
 
   while (Date.now() < deadline) {

@@ -1,0 +1,87 @@
+# T-405: Paraglide JS localization (en, pt-BR) and Astro i18n routing
+
+- **Goal:** G1
+- **Agent:** re-architect (Opus, phase worker of T-403)
+- **Oracle:** `pnpm --filter @botzin/game build` and `pnpm --filter @botzin/game typecheck` exit 0, and the redirect
+  rule's unit tests pass (`bun test src/pages/_locale.test.ts` in `apps/game`), plus `bun test` in `packages/i18n`
+  and `pnpm --filter @botzin/doc-links start check`. Strong for the redirect rule (pure function, every branch pinned);
+  the browser behaviour (redirect, `before-hydration` locale) is a `HYPOTHESIS` until T-412/T-415 run a browser.
+- **Attempts:** 1/3
+- **Depends on:** T-404
+
+## Objective
+
+Messages for every string the shell HUD shows, in English and Brazilian Portuguese, in a source-only package the app
+compiles with Paraglide JS; the game served at `/en/` and `/br/`; `/` sends the visitor to their language and remembers
+the choice.
+
+## Done when
+
+- [x] `packages/i18n` holds the inlang project and `en`/`pt-BR` messages for the shell HUD's strings, each original
+      one cited (`docs/specs/game/i18n.md#messages`)
+- [x] `apps/game` compiles them through Vite and a `generate` task; `build` and `typecheck` exit 0
+- [x] `/en/` and `/br/` build with `<html lang="en">` / `<html lang="pt-BR">` and a localized visible string
+      (`<noscript>`); `/` redirects by the rule, query and fragment kept
+- [x] The redirect rule's unit tests pass
+- [x] ADR 0033 (proposed) and the spec `docs/specs/game/i18n.md` with `## Covers`; doc-links check passes
+
+## Notes / evidence
+
+- **Write paths:** `packages/i18n/`, `apps/game/{i18n.mjs,astro.config.mjs,package.json,turbo.json}`,
+  `apps/game/src/pages/`, `apps/game/e2e/page-url.ts` and the harness URL lines that use it, `.gitignore`
+  (`**/__generated__/`), `pnpm-lock.yaml`, `docs/adr/0033-…`, `docs/specs/game/{i18n,index,shell}.md`,
+  `docs/glossary.md`.
+- **The original's language packs.** `vendor/Botzin!!!/Install/patch_install/lang/pt-br.lng` (copy:
+  `work/t-005/game/lang/pt-br.lng`) differs from `en-us.lng` only in `path=lang/pt-br` (`diff`), and `diff -rq
+en-us pt-br` (the image folders) prints nothing. The installed game ships only `en-us.lng` (`originals/game/lang/`;
+  `lang.bin` = `en-us`). The original's only Portuguese text: `script:base/server/game.cs:1309` (`"Fim de jogo"`) and
+  `script:base/client/ui/InfoGui.gui:35` (`"Nome do Jogador"`, not a HUD string). So the original's messages carry the
+  same wording in both locales; the message sources are tabled in the spec.
+- **Strings seeded.** Original: `MsgGameMsgAll`, `MsgGameMsgTeam`, `Server_Welcome`, `Server_PlayerJoin`,
+  `Server_GameStarted`, `MsgGameGetReadyMsg`, `MsgGameRoundMsg`, `MsgGameRoundOfMsg`, `MsgPlayerListMsg`,
+  `MsgPlayerName`, `ItemDesc_SingleCannon`, `literal_game_over`. Ours (`port_*`, both languages ours): status overlays,
+  accessible names, the debug panels' labels and buttons, the page title, noscript and language names.
+  `apps/game/src/scenes/match/hud/` draws no text of its own beyond names and digits.
+- **Why `<base href>`:** the engine resolves `client.json` against `document.baseURI` (`engine/engine.ts:66`); on
+  `/client/<v>/en/` it would have read `/client/<v>/en/client.json` (404) and a release would not draw.
+- **e2e:** every harness page URL now comes from `e2e/page-url.ts` (`GAME_PAGE = 'en/'`, `gamePageUrl(port)`);
+  `versions.ts` expects `/client/<v>/en/` paths, reached after the reload passes through `/client/<v>/`'s redirect,
+  which follows the `en` choice the first page stored. Docs that show `http://…:4321/?match…`
+  (`docs/architecture/scenarios.md`, the `botzin-browser` skill) still work through the redirect; T-414 may update
+  them.
+- **Dev check (not an oracle):** `astro dev` on port 4391: `/`, `/en/`, `/br/`, `/br/?match&map=iceland`,
+  `/client.json` 200, `/pt-BR/` 404; `/br/` served `<html lang="pt-BR">`, `<base href="/">`, the Portuguese
+  `<noscript>` and a `before-hydration-url`.
+
+## Questions
+
+- **2026-11-19, for the owner:** the original's `pt-br.lng` is its English file (above), so "the same terms" gives a
+  Brazilian player an English HUD (`ALL:`, `Get Ready`, `Row 1 of 3`, `G1 SINGLE CANNON`), and `Fim de jogo` in
+  Portuguese for everyone. Keep that parity, or translate the original's strings for `pt-BR` (and `Fim de jogo` for
+  `en`), labelled as ours?
+- **2026-11-19:** the `/` choice is remembered as the last `/[lang]/` page opened, including a page reached by the
+  redirect itself. If the owner wants only an explicit choice remembered (a language switch), that switch comes with
+  the UI components (T-410/T-413) and writes the same key.
+
+## Attempt log
+
+Append one entry per attempt ([`../architecture/agent-loop.md`](../architecture/agent-loop.md#attempt-log-entry)).
+
+### Attempt 1 (2026-11-19, re-architect/Opus)
+
+- **Did:** read Paraglide 3.2.2 (README, `docs/monorepo.md`, `static-site-generation.md`, `strategy.md`,
+  `configuration.md`, `examples/astro`), Astro 7 i18n routing and integration docs, and
+  `../odinlite-game/packages/localization`; created `packages/i18n` and the app's compile path; split the game page
+  into `src/pages/[locale]/index.astro` with `/` as the redirect page; wrote ADR 0033 and the spec.
+- **Result:** `pnpm build` exit 0, pages `/en/index.html`, `/br/index.html`, `/index.html` (`work/t-405/build2.log`);
+  `tsc --noEmit` exit 0; `bun test src/pages` 39 pass (13 in `_locale.test.ts`); `packages/i18n` `bun test` 3 pass,
+  `tsc` and lint clean; lint clean on the edited `apps/game` files; `doc-links check` PASS (4063 citations, 0 broken).
+- **Files:** as in Notes, "Write paths".
+- **Not run:** e2e, Classic, MVP (owner: deferred to T-412/T-415).
+- **Status:** READY FOR VALIDATION (one owner question open, not blocking).
+- **Stop-hook fix (same attempt):** the turbo `typecheck` failed with TS6053 (per-message `.d.ts` missing): the dev
+  check's Vite plugin had rewritten the output folder in its development default layout (`virtual-modules`). Pinned
+  `outputStructure: 'message-modules'` (dev log then reads "Compilation complete (message-modules)"). The `test` task
+  then failed `endpoints.test.ts`, which scans `src/` for URLs and found Paraglide's doc links in the generated
+  files, so the output moved out of `src/` to `apps/game/__generated__/paraglide/`. After both, the hook's Turbo `typecheck` and `test` run over `@botzin/i18n`, `@botzin/game` and their dependents: 9/9 successful; `pnpm build` exit 0 (3 pages,
+  `work/t-405/build3.log`); lint clean; doc-links PASS.

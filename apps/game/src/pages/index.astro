@@ -1,6 +1,17 @@
 ---
-import { Game } from '../shell/Game.tsx';
-import '../shell/shell.css';
+// spec: docs/specs/game/i18n.md#the-redirect-rule
+// `/`: no game here, only the way to one. `_root-redirect.ts` sends the visitor to a `/[lang]/` page in the browser;
+// the links are for a browser without JavaScript and name each language in its own words.
+import { m } from '../../__generated__/paraglide/messages.js';
+import { LOCALE_ROUTES } from './_locale.ts';
+
+const base = import.meta.env.BASE_URL.endsWith('/')
+  ? import.meta.env.BASE_URL
+  : `${import.meta.env.BASE_URL}/`;
+const choices = LOCALE_ROUTES.map(({ locale, segment }) => ({
+  href: `${base}${segment}/`,
+  locale
+}));
 ---
 
 <!doctype html>
@@ -8,11 +19,28 @@ import '../shell/shell.css';
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <!-- An empty icon stops the browser requesting /favicon.ico, which would log a 404. -->
     <link rel="icon" href="data:," />
+    {
+      choices.map(({ href, locale }) => (
+        <link rel="alternate" hreflang={locale} href={href} />
+      ))
+    }
     <title>Botzin</title>
+    <script src="./_root-redirect.ts"></script>
   </head>
   <body>
-    <Game client:only="react" />
+    <nav aria-label={m.port_language_choose({}, { locale: 'en' })}>
+      <ul>
+        {
+          choices.map(({ href, locale }) => (
+            <li lang={locale}>
+              <a href={href} hreflang={locale}>
+                {m.port_language_name({}, { locale })}
+              </a>
+            </li>
+          ))
+        }
+      </ul>
+    </nav>
   </body>
 </html>

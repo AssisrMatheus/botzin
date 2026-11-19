@@ -2,8 +2,23 @@
   "$schema": "https://turborepo.com/schema.json",
   "extends": ["//"],
   "tasks": {
+    "build": {
+      "dependsOn": ["$TURBO_EXTENDS$", "generate"]
+    },
+    "generate": {
+      "inputs": [
+        "i18n.mjs",
+        "$TURBO_ROOT$/packages/i18n/messages/**",
+        "$TURBO_ROOT$/packages/i18n/project.inlang/**",
+        "$TURBO_ROOT$/packages/i18n/src/project.ts"
+      ],
+      "outputs": ["__generated__/**"]
+    },
+    "lint": {
+      "dependsOn": ["$TURBO_EXTENDS$", "generate"]
+    },
     "test": {
-      "dependsOn": ["$TURBO_EXTENDS$", "^build"],
+      "dependsOn": ["$TURBO_EXTENDS$", "^build", "generate"],
       "inputs": [
         "$TURBO_DEFAULT$",
         "$TURBO_ROOT$/packages/game-schema/fixtures/**",
@@ -17,6 +32,9 @@
         "WAYLAND_DISPLAY",
         "XDG_RUNTIME_DIR"
       ]
+    },
+    "typecheck": {
+      "dependsOn": ["$TURBO_EXTENDS$", "generate"]
     }
   }
 }
