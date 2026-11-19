@@ -121,12 +121,14 @@ describe('T-050 snapshot reader', () => {
     );
   });
 
+  // These two tests run `cargo run` for the native writer, which waits on cargo's build-directory lock while another
+  // cargo job builds (closing run at 195b13d: both hit Bun's 5 s default), so they get a limit of their own.
   test('decodes the fixture from bytes the native Rust writer produced', async () => {
     const snapshot = readSnapshot(await nativeBytes(), KEYS);
 
     expect(snapshot).not.toBeInstanceOf(SnapshotError);
     expect(equalAsF32(snapshot, EXPECTED)).toBe(true);
-  });
+  }, 120_000);
 
   test('decodes the fixture from bytes written inside WebAssembly', async () => {
     const snapshot = readSnapshot(await wasmBytes(), KEYS);
@@ -135,10 +137,11 @@ describe('T-050 snapshot reader', () => {
     expect(equalAsF32(snapshot, EXPECTED)).toBe(true);
   });
 
+  // Runs `cargo run` twice: the same build-lock wait as above.
   test('WebAssembly and native Rust write identical bytes', async () => {
     expect(await wasmBytes()).toEqual(await nativeBytes());
     expect(await wasmBytes(true)).toEqual(await nativeBytes('--skip-tail'));
-  });
+  }, 120_000);
 
   test('v2 carries each bot’s mounted weapon and image state', async () => {
     const snapshot = readSnapshot(await wasmBytes(), KEYS);
