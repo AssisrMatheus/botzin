@@ -125,3 +125,13 @@ FAIL (`game e2e`) in both, as the accepted list does not cover these sites.
 lines 68 and 77 (the Inspector is private to `scenes/match/scene.ts`; `tone-grade.ts` loads behind `DEBUG_BUILD` in
 `scenes/match/debug-seam.ts`), `docs/best-practices/threejs.md:382` (`recordGpu` now in `scenes/match/gpu-timing.ts`),
 `docs/mail/*` and `docs/tasks/done/*` (history).
+
+### Validation 1 verdict (re-architect V5, 2026-11-18, session 8)
+
+- **FAIL, test gaps.** Mutants 50/82 (`work/t393/oracle/run-1.log`): 29 wiring mutants of `scenes/match/scene.ts`
+  survive (`scene.add` of decals, cannon effects, world emitters and replicas; closures handed to modules; the restart
+  order; the warm-up's `latest`/`worldEmitters`; four dispose parts); R8-01..03 are browser-only allocation mutants.
+  Also: `shader-warm-up.md` describes a warm-up group the match does not use (the old body's warm-up is kept exactly),
+  `engine/index.md:12` still names `match-engine.ts`, and `Game.tsx` casts the seam from `unknown`. Order of effects
+  against `2574738` kept; rule 8 met (`frame.ts frame` 21.5 to 24.1 B/frame, no T-370 site grew, no new frame-path
+  site). Fix pass: the same worker, attempt 2. Reply: `work/par/val-v5/verdict.md`.

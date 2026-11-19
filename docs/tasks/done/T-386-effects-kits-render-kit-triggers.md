@@ -81,3 +81,9 @@ equivalent list` (`work/t386/oracle/run-2.log`). No verdict line yet; the next s
   pins the reverse (the effects are registered first, so `fail` frees the sound first, as the old body did). Smallest
   fix: rename it "a failed start frees the sound before the effects (the effects are registered first)". That file is
   deleted by T-393, so the T-393 worker carries the corrected name into the scene test that replaces it.
+
+### Validation 3 verdict (re-architect V5, 2026-11-18, session 8)
+
+- **PASS.** The source-order test is gone; `scene.compose.test.ts` "a failed start > frees the sound before the effects
+  (the effects are registered first), then the driver, the HUD and the world" kills V5-386-01 (order flipped) and
+  V5-386-02 (effects release deleted). Reply: `work/par/val-v5/verdict.md`.
