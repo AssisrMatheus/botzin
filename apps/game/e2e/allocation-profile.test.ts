@@ -503,6 +503,11 @@ describe('keyPath (owner, 2026-11-19, T-400)', () => {
     expect(keyPath('vite-deps/three_webgpu.js')).toBe(
       'vite-deps/three_webgpu.js'
     );
+    // V14 G13: only an 8-character hash goes; `react-dom` keeps its name (a real chunk of this app).
+    expect(keyPath('vite-deps/react-dom-BoPXwvc5.js')).toBe(
+      'vite-deps/react-dom.js'
+    );
+    expect(keyPath('vite-deps/react-By4OHlVS.js')).toBe('vite-deps/react.js');
     expect(keyPath('vite-deps/three-mesh-bvh.js')).toBe(
       'vite-deps/three-mesh-bvh.js'
     );
