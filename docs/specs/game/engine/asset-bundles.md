@@ -135,3 +135,4 @@ That change is its own task.
 - `tooling/asset-pack/src/cli.rs` — bundle command dispatch.
 - `packages/game-schema/schema/assets-index-v1.schema.json` — index schema.
 - `packages/game-schema/schema/asset-bundle-v1.schema.json` — manifest schema.
+- `apps/game/astro.config.mjs` the dev shape manifest, with each served shape file's SHA-256 (T-401)

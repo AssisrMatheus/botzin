@@ -15,11 +15,11 @@ import type {
 } from '../../engine/assets/gpu-cache.ts';
 import type { RigData } from '../animation/thread-pose.ts';
 
+import { createFileHashLookup } from '../../engine/assets/file-hashes.ts';
 import { extractRig } from '../animation/rig-data.ts';
-import { shapeFactsOf } from './shape-detail.ts';
 
 /** The converter writes the DTS facts of each node into glTF `extras`; three.js keeps them in `userData`. */
-const detailOf = (node: Object3D) => {
+export const detailOf = (node: Object3D) => {
   const { dtsDetailSize, dtsObject, role } = node.userData as Record<
     string,
     unknown
@@ -135,8 +135,6 @@ export const shapeBytes = (root: Object3D, rig: RigData) => {
 export type ShapeSource = {
   /** The clip of a sequence name, or `undefined` when the shape has no such sequence. */
   readonly clip: (name: string) => AnimationClip | undefined;
-  /** The shape's header facts, when known (`shape-detail.ts`). */
-  readonly header: ReturnType<typeof shapeFactsOf>;
   /** The number of meshes the shape is drawn with, for the log and the test. */
   readonly meshCount: () => number;
   /** The default pose and the sequences, in the same first-wins order as `clip`. */
@@ -148,41 +146,17 @@ export type ShapeSource = {
 };
 
 /**
- * Loads one shape. A shape with known header facts keeps every visual detail level (the level choice shows one per
- * frame); any other keeps, for every DTS object, only its largest level.
+ * Loads the URL-independent source with every visual detail level. Each template chooses its levels after cloning.
  */
 export const loadShapeSource = async (
   url: string,
   ktx: KTX2Loader
 ): Promise<ShapeSource> => {
   const gltf = await new GLTFLoader().setKTX2Loader(ktx).loadAsync(url);
-  const header = shapeFactsOf(url);
-  const largest = new Map<number, number>();
-
-  gltf.scene.traverse((node) => {
-    const detail = detailOf(node);
-
-    if (detail !== undefined) {
-      largest.set(
-        detail.object,
-        Math.max(largest.get(detail.object) ?? 0, detail.size)
-      );
-    }
-  });
 
   const dropped: Object3D[] = [];
 
   gltf.scene.traverse((node) => {
-    const detail = detailOf(node);
-
-    if (
-      header === undefined &&
-      detail !== undefined &&
-      detail.size !== largest.get(detail.object)
-    ) {
-      dropped.push(node);
-    }
-
     if (node instanceof SkinnedMesh) {
       // The bind-pose bounds do not follow the animated skeleton.
       node.frustumCulled = false;
@@ -222,7 +196,6 @@ export const loadShapeSource = async (
   return {
     /** The clip of a sequence name, first one wins. */
     clip: (name) => clips.get(name.toLowerCase()),
-    header,
     /** Counts the meshes. */
     meshCount: () => {
       let count = 0;
@@ -245,17 +218,19 @@ export type ShapeLoad = (url: string, ktx: KTX2Loader) => Promise<ShapeSource>;
 
 /**
  * Leases the shape at `url` from the engine's GPU content cache, building its source the first time (the cache keeps it
- * across scenes, so a match loaded again builds nothing). The cache key is the shape's url until the dev routes give way
- * to bundle files with a content hash (`HYPOTHESIS`: then `idOf(file.sha256)`, T-392).
+ * across scenes, so a match loaded again builds nothing). T-401 uses the bundle file's content hash as its key.
  */
 // spec: docs/specs/game/engine/asset-loading.md#gpu-content-caches
-export const acquireShapeSource = (
+export const acquireShapeSource = async (
   cache: GpuContentCache,
   url: string,
   ktx: KTX2Loader,
-  load: ShapeLoad = loadShapeSource
+  load: ShapeLoad = loadShapeSource,
+  hashOf: (url: string) => Promise<string | undefined> = shapeHash
 ): Promise<{ readonly release: () => void; readonly source: ShapeSource }> => {
-  const id = cache.idOf(url);
+  const hash = await hashOf(url);
+  // A dev file absent from the manifest falls back to its URL.
+  const id = cache.idOf(hash ?? url);
 
   return cache
     .acquireAsync(id, async (): Promise<GpuBuild<ShapeSource>> => {
@@ -285,3 +260,9 @@ export const acquireShapeSource = (
       source
     }));
 };
+
+/** A test without a browser has no dev index; the running app reads the pinned assets manifests. */
+const shapeHash =
+  typeof window === 'undefined'
+    ? () => Promise.resolve(undefined)
+    : createFileHashLookup();

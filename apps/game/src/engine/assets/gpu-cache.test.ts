@@ -12,6 +12,15 @@ const builder = (name: string, bytes: number, freed: string[]) => () => ({
 
 // spec: docs/specs/game/engine/asset-loading.md#gpu-content-caches
 describe('createGpuContentCache', () => {
+  test('the generic engine cache does not depend on render-kit', async () => {
+    const source = await Bun.file(
+      new URL('./gpu-cache.ts', import.meta.url)
+    ).text();
+    expect(source).not.toMatch(
+      /(?:from\s+|import\s*\()['"](?:[^'"]*\/)?render-kit\//u
+    );
+  });
+
   test('maps a content hash to one small integer id', () => {
     const cache = createGpuContentCache({ budgetBytes: 100 });
 

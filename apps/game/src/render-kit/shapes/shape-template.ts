@@ -25,11 +25,16 @@ import type { RigData } from '../animation/thread-pose.ts';
 import type { SceneLighting } from '../stack/scene-lighting.ts';
 
 import { createClipSampler } from '../animation/clip-sampler.ts';
-import { skeletonNodes } from '../animation/rig-data.ts';
+import { extractRig, skeletonNodes } from '../animation/rig-data.ts';
 import { convertNodeMaterials, type ShapeKind } from './node-materials.ts';
-import { createShapeDetail, SHAPE_OWNER_KEY } from './shape-detail.ts';
+import {
+  createShapeDetail,
+  SHAPE_OWNER_KEY,
+  shapeFactsOf
+} from './shape-detail.ts';
 import {
   acquireShapeSource,
+  detailOf,
   loadShapeSource,
   type ShapeLoad
 } from './shape-source.ts';
@@ -60,11 +65,37 @@ const leaseShape = async (
   load: ShapeLoad
 ) => {
   const { release, source } = await acquireShapeSource(cache, url, ktx, load);
+  const header = shapeFactsOf(url);
   let scene: Object3D;
   let materials: Material[];
+  let rig: RigData;
 
   try {
     scene = clone(source.scene);
+    if (header === undefined) {
+      const largest = new Map<number, number>();
+      scene.traverse((node) => {
+        const detail = detailOf(node);
+        if (detail !== undefined)
+          largest.set(
+            detail.object,
+            Math.max(largest.get(detail.object) ?? 0, detail.size)
+          );
+      });
+      const dropped: Object3D[] = [];
+      scene.traverse((node) => {
+        const detail = detailOf(node);
+        if (detail !== undefined && detail.size !== largest.get(detail.object))
+          dropped.push(node);
+      });
+      for (const node of dropped) node.removeFromParent();
+    }
+    rig = extractRig(
+      scene,
+      source.rig.sequences
+        .map((sequence) => source.clip(sequence.name))
+        .filter((clip) => clip !== undefined)
+    );
     materials = convertNodeMaterials(scene, lighting, 'dynamic');
   } catch (error) {
     release();
@@ -86,9 +117,16 @@ const leaseShape = async (
 
       release();
     },
-    header: source.header,
-    meshCount: source.meshCount,
-    rig: source.rig,
+    header,
+    /** Counts this URL's retained meshes. */
+    meshCount: () => {
+      let count = 0;
+      scene.traverse((node) => {
+        if (node instanceof Mesh) count += 1;
+      });
+      return count;
+    },
+    rig,
     scene,
     sequenceIndex: source.sequenceIndex
   };

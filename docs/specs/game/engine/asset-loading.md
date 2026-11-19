@@ -169,13 +169,15 @@ load)` is the same for a builder that loads (callers of one id in flight share o
   lands; a failed load leaves no entry; a load that lands after `dispose` is freed at once and rejects); `release(id)`
   gives one back (a release with none held is ignored); `flush()` frees zero-lease entries; `dispose()` frees all;
   `builds()` counts the builders run, for the debug seam. The over-budget diagnostic goes to an injected `warn`, once.
-- **What a shape caches** (T-390). The cached value of a shape is its **source** (`render-kit/shapes/shape-source.ts`):
-  the loaded glTF with its collision details dropped, the loader's own materials, the sequence table and the rig data.
-  Its key is `idOf(url)` until the dev routes give way to bundle files with a content hash (`HYPOTHESIS`: then
-  `idOf(file.sha256)`, T-392), and its bytes are the geometry attributes and index, each texture's upload and the rig's
-  typed arrays. A **scene's template** leases the source, clones it and gives the clone the scene's lighting
-  ([render-kit.md](render-kit.md#materials)), so the cache never holds one scene's lighting; the template's `dispose`
-  frees the scene's materials and gives the lease back, once.
+- **What a shape caches** (T-390, T-401). The cached value of a shape is its **source**
+  (`render-kit/shapes/shape-source.ts`): the loaded glTF with its collision details dropped, the loader's own
+  materials, the sequence table and the rig data. Its key is `idOf(file.sha256)` from the pinned assets index and
+  bundle manifests (`engine/assets/file-hashes.ts`). A dev URL absent from the dev manifest falls back to `idOf(url)`;
+  a released URL absent from its manifest fails. Its bytes are the geometry attributes and index, each texture's upload
+  and the rig's typed arrays. A **scene's template** leases the source, clones it, applies its own URL's detail
+  selection and the scene's lighting ([render-kit.md](render-kit.md#materials)), so the cache never holds one scene's
+  lighting or one alias's detail choice; the template's `dispose` frees the scene's materials and gives the lease back,
+  once.
 
 ## Tests
 
@@ -197,3 +199,5 @@ load)` is the same for a builder that loads (callers of one id in flight share o
 - `apps/game/src/engine/assets/` the asset runtime (fetch queue, decode pool, bundle cache), the scene asset scope and
   its state, readiness, manifest validation, the GPU content cache, and the dev server's `/__dev/` fetch helpers
   (`dev-assets.ts`, moved from `renderer/` by T-392, so the render kit imports nothing from `renderer/`)
+- `apps/game/src/engine/assets/file-hashes.ts` a pinned manifest's file URL to its content hash (T-401)
+- `apps/game/src/render-kit/shapes/shape-source.ts` shape source leases keyed by the file's content hash (T-401)

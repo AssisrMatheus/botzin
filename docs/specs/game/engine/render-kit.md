@@ -54,6 +54,9 @@ what they return, and drives it from its own `frame`. The kit decides how things
 - Repeated static geometry uses instancing (ADR 0026) inside the view factory; a scene asks for "the statics of this
   map", not for instanced meshes.
 
+The GPU cache shares a source by its file's content hash (T-401). The scene template derives the detail header from its
+own URL and selects its own visual detail nodes after cloning, so aliases cannot change one another's detail choice.
+
 ## Views and drivers
 
 Behaviour is in **drivers**, and drivers are scene code (the Strategy pattern: the same views, different behaviour).

@@ -203,6 +203,9 @@ original owners' grant (INV-ORIGINALS-005). The system still **behaves exactly a
   ([below](#when-versions-do-not-fit)), so iterating needs no release step. The loaders, manifests and checks are the
   same code in both modes. The dev server also serves the working tree's assets index at `/__dev/assets/dev/index.json`: the asset groups found on disk (`dev/environment`, `dev/match`, `dev/terrain`), each at a route of that group, and `assets: "dev"`. The boot check (`checkRelease`, given `devAssetsBase` by the engine only when Vite's `DEV` holds) parses it like a released index, so a missing, malformed, empty or other-version index stops the dev page at boot with an error status. The dev server proxies `/sim/` to the local CDN (`BOTZIN_SIM_CDN`, default `http://127.0.0.1:8765`) so a released sim loads on the page's own origin (`tooling/release serve` sends no CORS headers); `PUBLIC_BOTZIN_SIM_BASE` (default `/sim`) is the sim base.
 
+The dev assets index lists `dev/shapes`, a manifest whose file entries map the served dev shape URLs to their SHA-256
+hashes (T-401). A source missing from that dev manifest keeps the URL fallback.
+
 ## Carrying the versions
 
 One value type, built once at boot and frozen:

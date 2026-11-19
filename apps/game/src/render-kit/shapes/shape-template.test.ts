@@ -60,7 +60,6 @@ describe('a shape template over the GPU content cache (T-390)', () => {
     return {
       /** No sequences. */
       clip: () => undefined,
-      header: undefined,
       /** One mesh. */
       meshCount: () => 1,
       rig: {
@@ -143,6 +142,41 @@ describe('a shape template over the GPU content cache (T-390)', () => {
     expect(materialOf(bots[0]?.model ?? source.scene)).not.toBe(
       materialOf(bots[1]?.model ?? source.scene)
     );
+  });
+
+  // spec: docs/specs/game/engine/render-kit.md#shape-templates-and-views
+  test('each template chooses detail levels for its own URL without changing the source', async () => {
+    const cache = createGpuContentCache({ budgetBytes: 1_000_000 });
+    const source = sourceOf([]);
+    const high = new Mesh(new BoxGeometry());
+    const low = new Mesh(new BoxGeometry());
+    high.userData = { dtsDetailSize: 128, dtsObject: 7, role: 'visual' };
+    low.userData = { dtsDetailSize: 2, dtsObject: 7, role: 'visual' };
+    source.scene.add(high, low);
+    /** Returns the same source for both URLs. */
+    const load = () => Promise.resolve(source);
+    const known = await loadBotModel(
+      '/__dev/bot01.ktx2.glb',
+      KTX,
+      lightingOf('one'),
+      cache,
+      load
+    );
+    const unknown = await loadBotModel(
+      '/other.glb',
+      KTX,
+      lightingOf('two'),
+      cache,
+      load
+    );
+    expect(known.meshCount()).toBe(3);
+    expect(unknown.meshCount()).toBe(2);
+    expect(known.create().detail).toBeDefined();
+    expect(unknown.create().detail).toBeUndefined();
+    expect(source.scene.children).toHaveLength(3);
+    known.dispose();
+    unknown.dispose();
+    cache.dispose();
   });
 
   // T-390: a bot template releases its own cache lease on disposal.

@@ -63,7 +63,6 @@ const makeSource = (freed: string[]) => {
   const source: ShapeSource = {
     /** No sequences. */
     clip: () => undefined,
-    header: undefined,
     /** Two meshes. */
     meshCount: () => 2,
     rig: RIG,
@@ -92,6 +91,53 @@ describe('shapeBytes', () => {
 });
 
 describe('acquireShapeSource', () => {
+  test('the content-keyed lease cites its governing spec', async () => {
+    const text = await Bun.file(
+      new URL('./shape-source.ts', import.meta.url)
+    ).text();
+    expect(text).toContain(
+      '// spec: docs/specs/game/engine/asset-loading.md#gpu-content-caches\nexport const acquireShapeSource'
+    );
+    expect(text).toContain('T-401 uses the bundle file');
+  });
+
+  // spec: docs/specs/game/engine/asset-loading.md#gpu-content-caches
+  test('equal hashes share one build across URLs, and a changed hash builds another source', async () => {
+    const cache = createGpuContentCache({ budgetBytes: 1_000_000 });
+    let hash = 'a'.repeat(64);
+    let loads = 0;
+    let lookups = 0;
+    /** Returns the current manifest hash. */
+    const hashOf = () => {
+      lookups += 1;
+      return Promise.resolve(hash);
+    };
+    /** Counts the source uploads. */
+    const load = () => {
+      loads += 1;
+      return Promise.resolve(makeSource([]).source);
+    };
+    const first = await acquireShapeSource(cache, '/a.glb', KTX, load, hashOf);
+    const second = await acquireShapeSource(cache, '/b.glb', KTX, load, hashOf);
+    expect(first.source).toBe(second.source);
+    expect(cache.builds()).toBe(1);
+    expect(loads).toBe(1);
+    expect(cache.leases(cache.idOf(hash))).toBe(2);
+    hash = 'b'.repeat(64);
+    const third = await acquireShapeSource(cache, '/a.glb', KTX, load, hashOf);
+    expect(third.source).not.toBe(first.source);
+    expect(cache.builds()).toBe(2);
+    expect(cache.entries()).toBe(2);
+    expect(lookups).toBe(3);
+    first.release();
+    first.release();
+    expect(cache.leases(cache.idOf('a'.repeat(64)))).toBe(1);
+    second.release();
+    third.release();
+    expect(cache.leases(cache.idOf(hash))).toBe(0);
+    cache.dispose();
+  });
+
   test('two leases of one url load it once; the last release keeps the shape cached', async () => {
     const cache = createGpuContentCache({ budgetBytes: 1_000_000 });
     const freed: string[] = [];
