@@ -219,6 +219,8 @@ describe.skipIf(!hasAssets)('all nine original .ter files', () => {
     expect(files.length).toBe(9);
   });
 
+  // Nine original .ter files through the WebAssembly decoder: 0.4 s alone, over Bun's 5 s default when the closing
+  // suites share the machine (closing run at 324310e), so it gets a limit of its own.
   test('WebAssembly output equals the native digest', async () => {
     const { loadTerrain } = await load();
     const paths = files.map((name) => `work/assets/data/missions/${name}`);
@@ -270,7 +272,7 @@ describe.skipIf(!hasAssets)('all nine original .ter files', () => {
         names: terrain.materials.join(',')
       }).toEqual({ alphas, flags, heights, high, low, names });
     }
-  });
+  }, 30_000);
 
   test('range and materials equal what @botzin/asset-headers prints', async () => {
     const { loadTerrain } = await load();
