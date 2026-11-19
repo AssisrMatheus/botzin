@@ -11,7 +11,7 @@
 - [x] 4. Wave 1 validated: T-371 V9 PASS, T-398 and T-401 V10 PASS (done in `a090ae9`); T-394 V11 PASS (closes with the
       wave-2 merge)
 - [x] 5. Wave 2: T-394 done; T-400 done (V13, V14 PASS; owner's allocation rule; gate PASS twice on `13578bd`)
-- [x] 6. Final boundary on `2b60f89-22c36367338c4c5c`, test:e2e fully green (below); handoff, progress, push
+- [x] 6. Final boundary on `351a8d8-22c36367338c4c5c`, test:e2e fully green, allocation gate twice (below); push
 
 ## Why the closing e2e ran at 4 fps (session 8's last runs)
 
@@ -110,9 +110,9 @@ Shared baseline on `c385659`, key `c385659-3f6dff573f9f9996` (`work/t400/t400-ba
 
 ## Final boundary (step 6)
 
-Every suite on one key, **`2b60f89-22c36367338c4c5c`** (the commit that closes T-400; later commits are this note
-only), real GPU (`ADAPTER [real] nvidia/ampere`), records in `work/runs/2b60f89-22c36367338c4c5c/` (the hook's
-`closing-*` from the main tree, the `f11-*` from a clean worktree with the main tree's WASMs and the `docs/` cone):
+Every suite on one key, **`351a8d8-22c36367338c4c5c`** (the last commit that changes code or tests: the `shape-source`
+acceptance dropped, the owner's approval to close T-400's children recorded; later commits are this note only), real GPU (`ADAPTER [real] nvidia/ampere`), records in `work/runs/351a8d8-22c36367338c4c5c/` (`f12-*`, from two clean worktrees with the main tree's WASMs and
+the `docs/` cone; the same set passed earlier on `2b60f89-22c36367338c4c5c` through the commit hook):
 
 | Suite                                                       | Result                                                                     |
 | ----------------------------------------------------------- | -------------------------------------------------------------------------- |
