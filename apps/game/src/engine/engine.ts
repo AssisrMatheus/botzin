@@ -302,6 +302,9 @@ export const createEngine = async (
   // The first scene of a page load is the one its URL names, so the URL is already right and is left byte for byte;
   // later navigations write theirs.
   let urlIsCurrent = true;
+  // spec: docs/specs/game/engine/shader-warm-up.md#rules
+  // The page asked for the development measurement on the transition being warmed up (`?warmupmetrics`).
+  let readyMetrics = false;
   const manager = createSceneManager<EngineContext>({
     /**
      * No bundle exists to lease while scenes read the dev routes (asset-bundles.md): a scope that holds nothing, until
@@ -318,7 +321,7 @@ export const createEngine = async (
     // spec: docs/specs/game/engine/shader-warm-up.md#rules
     /** Records the first frames after the ready event. */
     onReady: (disposer) => {
-      measurement?.measureReadyFrames(loop, disposer);
+      if (readyMetrics) measurement?.measureReadyFrames(loop, disposer);
     },
     /** The shell shows loading and failures; a scene publishes its own ready state when it activates. */
     publishStatus: (effect: ManagerEffect) => {
@@ -354,7 +357,7 @@ export const createEngine = async (
       if (measurement === undefined) {
         await created.warmUp?.(signal);
       } else {
-        await measurement.measureWarmUp(created, signal, input);
+        readyMetrics = await measurement.measureWarmUp(created, signal, input);
       }
     },
     /** The page writes the active scene into its URL; the first scene of a page load came from that URL already. */

@@ -171,7 +171,7 @@ try {
   }
   await browser.run([
     'open',
-    `${url}?match&debug${mode === 'off' ? '&skipwarmup' : ''}`
+    `${url}?match&debug&warmupmetrics${mode === 'off' ? '&skipwarmup' : ''}`
   ]);
   if (mode !== 'audio') {
     let output = '';

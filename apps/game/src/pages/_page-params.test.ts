@@ -36,6 +36,8 @@ describe('matchParamsFromUrl', () => {
   test('development warm-up switch is passed only when requested', () => {
     expect(of('?match&skipwarmup')).toHaveProperty('skipWarmUp', true);
     expect(of('?match')).not.toHaveProperty('skipWarmUp');
+    expect(of('?match&warmupmetrics')).toHaveProperty('warmUpMetrics', true);
+    expect(of('?match')).not.toHaveProperty('warmUpMetrics');
   });
   test('a bare ?match is the local hot-seat match with the lobby defaults on the working tree sim', () => {
     expect(of('?match')).toEqual({

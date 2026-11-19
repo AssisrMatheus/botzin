@@ -52,10 +52,12 @@ stack render and the removal of the ball and the weapon.
 - Its time is part of the loading phase: the loading overlay stays until `activate`.
 - A scene that is shown with a background frame still rendering (a non-exclusive transition) warms up while the
   previous scene keeps drawing.
-- Measured: the warm-up's time and the first frames' `cpuMs` after `activate` are logged in development, so a missing
+- Measured: the warm-up's time and the first frames' `cpuMs` after `activate` are logged in development when the page
+  asks (`?warmupmetrics`; without it a dev page's console stays empty for the e2e checks), so a missing
   warm-up shows up as a spike.
 
-The engine times its one existing `Scene.warmUp` call in development and debug builds. After `scene:ready`, it records the next 60 frame-loop `cpuMs` values in a preallocated array and logs them together, then removes its metrics subscription. The transition disposer removes an unfinished subscription. `?skipwarmup` is read by the page and skips that call only in development and debug builds; both the switch and measurement module are folded out of production.
+The engine times its one existing `Scene.warmUp` call in development and debug builds. When the page passed
+`?warmupmetrics` (`warmUpMetrics` in the scene input) it logs that time and, after `scene:ready`, records the next 60 frame-loop `cpuMs` values in a preallocated array and logs them together, then removes its metrics subscription. The transition disposer removes an unfinished subscription. `?skipwarmup` is read by the page and skips that call only in development and debug builds; both switches and the measurement module are folded out of production. Without `?warmupmetrics` nothing is logged and no frame subscription starts, so the e2e checks that require an empty console hold on a dev page.
 
 ## Open
 

@@ -31,9 +31,19 @@ describe('warm-up measurements', () => {
       lines.push(args);
     };
     try {
-      await measureWarmUp(scene, signal, {});
-      await measureWarmUp(scene, signal, { skipWarmUp: true });
-      expect(calls).toEqual([signal]);
+      // Without the page's `?warmupmetrics` nothing is logged (an empty dev console), and the warm-up still runs.
+      expect(await measureWarmUp(scene, signal, {})).toBe(false);
+      expect(lines).toHaveLength(0);
+      expect(await measureWarmUp(scene, signal, { warmUpMetrics: true })).toBe(
+        true
+      );
+      expect(
+        await measureWarmUp(scene, signal, {
+          skipWarmUp: true,
+          warmUpMetrics: true
+        })
+      ).toBe(true);
+      expect(calls).toEqual([signal, signal]);
       expect(lines).toHaveLength(2);
       expect(lines[0]?.[0]).toBe('warm-up ms');
       expect(typeof lines[0]?.[1]).toBe('number');

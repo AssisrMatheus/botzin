@@ -2,7 +2,18 @@ import type { Disposer } from '../disposer.ts';
 import type { Loop } from '../loop.ts';
 import type { Scene } from './scene-definition.ts';
 
-/** Times the existing lifecycle hook, unless the page requested the development comparison. */
+/**
+ * Whether the page asked for the development measurement (`?warmupmetrics`). Without it nothing is logged, so a dev page
+ * keeps an empty console (the e2e console checks) and runs no frame subscription.
+ */
+// spec: docs/specs/game/engine/shader-warm-up.md#rules
+export const wantsWarmUpMetrics = (input: unknown) =>
+  typeof input === 'object' &&
+  input !== null &&
+  'warmUpMetrics' in input &&
+  input.warmUpMetrics === true;
+
+/** Times the existing lifecycle hook, unless the page requested the development comparison; true when it logged. */
 // spec: docs/specs/game/engine/shader-warm-up.md#rules
 export const measureWarmUp = async (
   scene: Scene,
@@ -14,9 +25,12 @@ export const measureWarmUp = async (
     input !== null &&
     'skipWarmUp' in input &&
     input.skipWarmUp === true;
+  const wanted = wantsWarmUpMetrics(input);
   const start = performance.now();
   if (!skip) await scene.warmUp?.(signal);
-  console.info('warm-up ms', performance.now() - start, 'skipped', skip);
+  if (wanted)
+    console.info('warm-up ms', performance.now() - start, 'skipped', skip);
+  return wanted;
 };
 
 /** Records precisely the first 60 delivered frames of the ready scene. */

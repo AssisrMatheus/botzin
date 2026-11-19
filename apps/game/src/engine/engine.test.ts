@@ -269,7 +269,10 @@ describe('createEngine', () => {
     });
     try {
       const engine = await createEngine(canvas, options);
-      await engine.loadScene('match', { skipWarmUp: true });
+      await engine.loadScene('match', {
+        skipWarmUp: true,
+        warmUpMetrics: true
+      });
       expect(warmed).toBe(0);
       for (let i = 1; i < 60; i += 1) tick(i * 16);
       await Promise.resolve();
@@ -382,9 +385,49 @@ describe('createEngine', () => {
       import.meta.env.MODE = 'production';
 
       try {
-        expect(await run({ skipWarmUp: true })).toEqual([]);
+        expect(await run({ skipWarmUp: true, warmUpMetrics: true })).toEqual(
+          []
+        );
       } finally {
         import.meta.env.MODE = mode;
+      }
+    });
+
+    test('a development page without ?warmupmetrics logs nothing and measures no frames', async () => {
+      const h = harness();
+      const original = h.definition('match');
+      const lines: unknown[][] = [];
+      const old = console.info;
+
+      h.scenes.set('match', {
+        ...original,
+        /** Seeds the loop once the scene is ready. */
+        create: async (context, data) => {
+          const scene = await original.create(context, data);
+
+          if (scene instanceof Error) return scene;
+          context.events.on('scene:ready', () => {
+            h.tick(0);
+          });
+
+          return scene;
+        }
+      });
+      /** Captures dev measurements. */
+      console.info = (...args: unknown[]) => {
+        lines.push(args);
+      };
+
+      try {
+        const engine = await createEngine(h.canvas, h.options);
+
+        await engine.loadScene('match', {});
+        for (let i = 1; i <= 70; i += 1) h.tick(i * 16);
+        await Promise.resolve();
+        expect(lines).toEqual([]);
+        engine.dispose();
+      } finally {
+        console.info = old;
       }
     });
 
@@ -419,9 +462,9 @@ describe('createEngine', () => {
         const reports = () =>
           lines.filter((line) => line[0] === 'first 60 frame cpuMs').length;
 
-        await engine.loadScene('match', {});
+        await engine.loadScene('match', { warmUpMetrics: true });
         for (let i = 1; i <= 10; i += 1) h.tick(i * 16);
-        await engine.loadScene('match', {});
+        await engine.loadScene('match', { warmUpMetrics: true });
         // A leaked first subscription would reach 60 samples after 50 more frames.
         for (let i = 1; i <= 59; i += 1) h.tick((100 + i) * 16);
         await Promise.resolve();

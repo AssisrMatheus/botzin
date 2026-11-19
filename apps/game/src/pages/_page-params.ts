@@ -140,6 +140,9 @@ export const matchParamsFromUrl = ({
     ...(import.meta.env.MODE !== 'production' && query.has('skipwarmup')
       ? { skipWarmUp: true }
       : {}),
+    ...(import.meta.env.MODE !== 'production' && query.has('warmupmetrics')
+      ? { warmUpMetrics: true }
+      : {}),
     debug: debugOf(query),
     map: parseMapId(query.get('map')),
     room: roomOf(query, hash),
