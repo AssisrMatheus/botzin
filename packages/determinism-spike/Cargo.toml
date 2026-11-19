@@ -13,4 +13,4 @@ crate-type = ["staticlib", "rlib"]
 workspace = true
 
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
-wasmtime = { version = "=50.0.1", default-features = false, features = ["cranelift", "runtime", "std"] }
+wasmtime = { version = "=50.0.2", default-features = false, features = ["cranelift", "runtime", "std"] }
