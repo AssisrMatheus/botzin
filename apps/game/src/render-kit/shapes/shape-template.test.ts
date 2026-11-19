@@ -125,6 +125,13 @@ describe('a shape template over the GPU content cache (T-390)', () => {
           .lighting
     );
 
+    // T-390: every scene's converted shape uses dynamic lighting.
+    for (const bot of bots) {
+      const material = materialOf(bot.model);
+
+      expect(material.constructor.name).toBe('ShapeMaterial');
+      expect(material).toHaveProperty('kind', 'dynamic');
+    }
     expect(loads).toBe(1);
     expect(cache.builds()).toBe(1);
     expect(
@@ -136,6 +143,41 @@ describe('a shape template over the GPU content cache (T-390)', () => {
     expect(materialOf(bots[0]?.model ?? source.scene)).not.toBe(
       materialOf(bots[1]?.model ?? source.scene)
     );
+  });
+
+  // T-390: a bot template releases its own cache lease on disposal.
+  test('disposing a bot template releases its lease', async () => {
+    const cache = createGpuContentCache({ budgetBytes: 1_000_000 });
+    const url = '/bot.glb';
+    const template = await loadBotModel(url, KTX, lightingOf('x'), cache, () =>
+      Promise.resolve(sourceOf([]))
+    );
+    const id = cache.idOf(url);
+
+    expect(cache.leases(id)).toBe(1);
+    template.dispose();
+    expect(cache.leases(id)).toBe(0);
+  });
+
+  // T-390: failure to clone a source returns the acquired lease.
+  test('a clone failure releases the source lease', async () => {
+    const cache = createGpuContentCache({ budgetBytes: 1_000_000 });
+    const source = sourceOf([]);
+    const url = '/broken.glb';
+    const failure = new Error('clone failed');
+
+    /** Simulates a clone failure after leasing the source. */
+    source.scene.clone = () => {
+      throw failure;
+    };
+    const pending = loadBotModel(url, KTX, lightingOf('x'), cache, () =>
+      Promise.resolve(source)
+    );
+
+    const rejected = await pending.catch((error: unknown) => error);
+
+    expect(rejected).toBe(failure);
+    expect(cache.leases(cache.idOf(url))).toBe(0);
   });
 
   test('dispose frees the scene materials and gives the lease back once, and the cache keeps the geometry', async () => {

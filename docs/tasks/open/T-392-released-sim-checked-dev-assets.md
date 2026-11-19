@@ -144,3 +144,12 @@ bundles`, `tick: null`).
   by `e2e/versions.ts` (record `work/orch-1118b/t392m-versions.out`); T03 out of scope. P11 survives: the sim base's
   trailing-slash trim in `sim-files.ts` is untested (`PUBLIC_BOTZIN_SIM_BASE=https://cdn/sim/` would fetch
   `.../sim//<v>/release.json` without it). Release check of `work/cdn` PASS. Fix worker: Codex `t-390-fix`.
+
+### Attempt 2 (Codex re-analyst, 2026-11-18): READY FOR VALIDATION
+
+- Tests only: `sim-files.test.ts` checks that a `/sim/` base fetches `release.json` and every listed file under `/sim/<version>/`. Spec unchanged; no production changes.
+- Hand-applied and reverted P11; the trailing-slash test failed on the malformed release URL (`work/t390fix/hand-t392-P11.log`).
+- Final-tree mutation oracle: P11 KILLED (`work/t390fix/mutate-t392-f2.log`, `work/t390fix/mutate-t392-f2/results.txt`).
+- Final-tree checks from `apps/game`: three touched test files 44 pass (`work/t390fix/tests-f2.log`); `bunx tsc --noEmit -p .` PASS (`work/t390fix/tsc-f2.log`); `bun lint --no-script` on the three files PASS (`work/t390fix/lint-f2.log`). No oracle, production, or golden changes. Open: none.
+
+- Merged by the orchestrator (main loop); the 44 tests pass on the merged tree. Second pass: validator V4.

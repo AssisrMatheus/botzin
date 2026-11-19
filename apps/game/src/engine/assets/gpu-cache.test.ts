@@ -42,6 +42,21 @@ describe('createGpuContentCache', () => {
     expect(freed).toEqual([]);
   });
 
+  // T-390: a synchronous cache hit takes a separate lease.
+  test('a sync cache hit keeps the entry leased after one release and flush', () => {
+    const cache = createGpuContentCache({ budgetBytes: 100 });
+    const freed: string[] = [];
+    const id = cache.idOf('shared');
+
+    cache.acquire(id, builder('shared', 10, freed));
+    cache.acquire(id, builder('shared', 10, freed));
+    expect(cache.leases(id)).toBe(2);
+    cache.release(id);
+    cache.flush();
+    expect(cache.entries()).toBe(1);
+    expect(freed).toEqual([]);
+  });
+
   test('over budget, evicts zero-lease entries oldest release first and never a leased one', () => {
     const freed: string[] = [];
     const warnings: string[] = [];

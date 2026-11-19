@@ -130,3 +130,12 @@ models, SingleCannon shapes) are still built per scene and freed by their scene,
   pinned, rule 5 holds against `66f6d6c`, no URL reads, no frame-path allocation, Covers present, doc-links PASS. The
   URL cache key meets rule 3's mechanics; the content-hash switch had no owner and is filed as T-401. Fix worker:
   Codex `t-390-fix` (tests only, with T-392's gap).
+
+### Attempt 2 (Codex re-analyst, 2026-11-18): READY FOR VALIDATION
+
+- Tests only: `shape-template.test.ts` pins bot disposal, lease return after clone failure, and dynamic `ShapeMaterial` for both scene lightings. `gpu-cache.test.ts` pins a synchronous hit taking its own lease and surviving a flush after one release. Specs unchanged; no production changes.
+- Hand-applied and reverted D08, D06, D03, A03; each failed its named test. Logs: `work/t390fix/hand-t390-{D08,D06,D03,A03}.log`.
+- Final-tree mutation oracle: D08, D06, D03, A03 KILLED; `work/t390fix/mutate-t390-f2.log` and `work/t390fix/mutate-t390-f2/results.txt`.
+- Final-tree checks from `apps/game`: three touched test files 44 pass (`work/t390fix/tests-f2.log`); `bunx tsc --noEmit -p .` PASS (`work/t390fix/tsc-f2.log`); `bun lint --no-script` on the three files PASS (`work/t390fix/lint-f2.log`). No oracle, production, or golden changes. Open: none.
+
+- Merged by the orchestrator (main loop); the 44 tests pass on the merged tree. Second pass: validator V4.

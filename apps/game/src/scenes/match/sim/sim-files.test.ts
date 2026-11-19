@@ -320,6 +320,23 @@ describe('the boot files of a released sim', () => {
     expect(files.shapeBlob).toEqual(new Uint8Array([7, 8]));
   });
 
+  // T-392: a trailing slash on the sim base does not change release or file URLs.
+  test('trims the sim base trailing slash for the release and every file', async () => {
+    const { asked, io } = await released();
+    const files = await loadSimFiles('world_1', SIM, {
+      ...io,
+      simBase: '/sim/'
+    });
+
+    if (files instanceof Error) throw files;
+    expect(asked.toSorted()).toEqual(
+      [
+        BASE + '/release.json',
+        ...NAMES.map((name) => BASE + '/' + name)
+      ].toSorted()
+    );
+  });
+
   test('a byte changed in any listed file is an IntegrityError naming the file, and nothing is parsed or instantiated', async () => {
     for (const name of NAMES) {
       const { io } = await released({
