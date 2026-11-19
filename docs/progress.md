@@ -18,9 +18,9 @@ _Last updated: 2026-11-19_
 
 | State   | Count |
 | ------- | ----- |
-| Open    | 76    |
+| Open    | 75    |
 | Blocked | 2     |
-| Done    | 308   |
+| Done    | 309   |
 
 ## Queued
 
@@ -249,3 +249,6 @@ Earlier: nothing running. Open from the allocation session (T-314 stays open; th
 - 2026-11-19 session 9, wave 1: T-371 (`79f54ce`, `e1ae805`; V9 PASS), T-398 (`c847aaa`, `7838e5a`; V10 PASS),
   T-401 (`092d937`, `83df83b`; V10 PASS) done; T-394 (`c385659`) back with a fix worker after V10's first-pass FAIL.
   The owner parked the HUD allocation work (T-331, T-327) until the HUD update after the refactor.
+- 2026-11-19 session 9, wave 2: T-394 done (V11 PASS). T-400: the driver, rig, tick loop, sim frame export, shadow
+  and frame arguments stop boxing per frame (`2610e94`, `97e3e44`, `e891e2e`, `3f2ea45`, `572a7d1`, `d4899ed`; V13 PASS);
+  manual clock clean; the real-clock remainder is the owner's question Q-T400-accept (`work/t400/proposal.md`).

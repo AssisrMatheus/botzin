@@ -10,7 +10,7 @@
 - [x] 3. T-360 done (`004ebf2`): closing suites on one key `195b13d-621d61a1fa6992ea`, records copied to `work/runs/`
 - [x] 4. Wave 1 validated: T-371 V9 PASS, T-398 and T-401 V10 PASS (done in `a090ae9`); T-394 V11 PASS (closes with the
       wave-2 merge)
-- [ ] 5. Wave 2: T-400, zero per-frame allocation
+- [x] 5. Wave 2: T-400's code validated (V13 PASS); its remainder is BLOCKED ON OWNER (Q-T400-accept); T-394 done
 - [ ] 6. Final boundary, handoff, progress, push
 
 ## Why the closing e2e ran at 4 fps (session 8's last runs)
@@ -92,3 +92,18 @@ Shared baseline on `c385659`, key `c385659-3f6dff573f9f9996` (`work/t400/t400-ba
   double passed to the native `AudioParam` setter (stubbing the writes removes them; both already write only on change);
   the per-event helpers stay in Sparkplug (`%GetOptimizationStatus` after a 50 s settle). Cheap rewrites removed nothing
   and were not merged (`work/t400/effects/t400-effects.patch`). Proposal: `work/t400/proposal-effects.md`.
+
+- Renderer, driver and camera, round 1 (Sonnet, `2610e94`): `driver.ts place` 147-155 to 11-52 B/frame, `stepEntity`
+  and the manual clock's `camera-rig sample` gone (a double read from a field and passed to a call that is not inlined,
+  or stored into some object literals' fields, is a heap number in Maglev). V12 FAILed it on seven test gaps (24/36);
+  the gaps are pinned in `97e3e44`.
+- Owner, 2026-11-19: "parallelize, as many agents as needed, up to 22 GB in botzin.slice, scoped worktrees". The rest
+  of T-400 split four ways, each in a sparse worktree (`apps`, `packages`, `tooling` only):
+  - sim export (`e891e2e`): `botzin_sim_frame_at` reads the tick fraction from a memory cell; `advanceBlock` and
+    `frameAt` leave the gate; a sim released before it keeps the by-value path (the orchestrator added that fallback
+    after seeing `bind` throw on an older release; `e2e/versions.ts --only sim` PASS).
+  - round-1 test gaps (`97e3e44`).
+  - shadow inputs as plain-object fields (`3f2ea45`): `prepareSlot` gone; `update` 6-8 B/frame left.
+  - `frame`'s call arguments (`572a7d1`): `frame` gone; `stepOnce` attributed but not isolated.
+- V13 (Opus): round 1 PASS 31/36 (its second pass); shadow PASS 14/17; sim export and frame FAIL on one test each, pinned
+  in `d4899ed`, then PASS 11/12 and 19/19. Final gate on `572a7d1-06a2727c4c449fb7`, twice: manual clock 0 sites.

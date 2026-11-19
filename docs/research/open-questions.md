@@ -81,3 +81,11 @@ in `engine-version.md`. Q4 (no scripts beyond the 160 embedded DSOs) is in `scri
   at boot (Q17). No T-360 child built released-asset loading. Orchestrator decision under the owner's "you decide what
   is done" (2026-11-18): T-360 closes on its closing note plus the released sim; released assets are T-402. The owner
   may reopen T-360 instead.
+- **Q-T400-accept (orchestrator, 2026-11-19, session 9): BLOCKED ON OWNER.** After T-400's rounds the gate's manual
+  clock has no unaccepted site; the real clock keeps the sites in `work/t400/proposal.md`
+  (two runs on `572a7d1-06a2727c4c449fb7`). The owner's answer is needed on each group: B, add the `three.tsl` chunk key
+  to the accepted `additive-pass` entry (three.js's own pass, 3.8 KB/frame); C, a "native setter boundary" kind for the
+  audio `AudioParam` writes (12-15 B/frame); D, a "per-event, Sparkplug" kind for the effect helpers, or move them into
+  the movie WASM; E, a follow-up task for `driver.ts place`, shadow `update`, `stepOnce` and `map-world update`
+  (recommended over acceptance); F, single-sample event sites as a kind. The HUD (A) is parked by the owner.
+  Recommendation: B yes; C yes; D a follow-up task (movie WASM) and no acceptance meanwhile; E a follow-up task; F yes.

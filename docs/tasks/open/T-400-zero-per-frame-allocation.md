@@ -52,6 +52,15 @@ No port code allocates on the frame or tick path anywhere in the app.
 
 ## Questions
 
+- **Q-T400-accept (orchestrator, 2026-11-19, session 9): BLOCKED ON OWNER.** After T-400's rounds the gate's manual
+  clock has no unaccepted site; the real clock keeps the sites in `work/t400/proposal.md`
+  (two runs on `572a7d1-06a2727c4c449fb7`). The owner's answer is needed on each group: B, add the `three.tsl` chunk key
+  to the accepted `additive-pass` entry (three.js's own pass, 3.8 KB/frame); C, a "native setter boundary" kind for the
+  audio `AudioParam` writes (12-15 B/frame); D, a "per-event, Sparkplug" kind for the effect helpers, or move them into
+  the movie WASM; E, a follow-up task for `driver.ts place`, shadow `update`, `stepOnce` and `map-world update`
+  (recommended over acceptance); F, single-sample event sites as a kind. The HUD (A) is parked by the owner.
+  Recommendation: B yes; C yes; D a follow-up task (movie WASM) and no acceptance meanwhile; E a follow-up task; F yes.
+
 ## Attempt log
 
 ### Render area, attempt 1 (re-analyst, Claude Sonnet, 2026-11-19, worktree `work/wt/t400-render/` at c385659): PARTIAL
@@ -94,3 +103,16 @@ order and frames are as before, only the call shapes changed`.
   (sites in `work/t400/proposal-render.md`), `t400-render-classic` 10/10 PASS (no re-bless), `t400-render-restart` 1/1 PASS,
   `t400-render-restart-plant` FAIL as expected, `t400-render-restart-reload` 1/1 PASS, `t400-render-mvp` 7/7 PASS.
   Diff: `work/t400/render/t400-render.patch` (9 files under `apps/game/src/scenes/match/`).
+
+### Session 9 rounds and validations (orchestrator, 2026-11-19)
+
+- Shell (T-331): parked by the owner; partial diff unmerged (`work/t400/shell/t400-shell.patch`).
+- Effects and audio (Sonnet): no site removed; measured reasons in `work/t400/proposal-effects.md`; cheap rewrites
+  unmerged (`work/t400/effects/t400-effects.patch`).
+- Renderer, driver and camera round 1 (Sonnet, `2610e94`, test gaps `97e3e44`): V12 FAIL 24/36, then V13 PASS 31/36.
+- Sim frame export (Sonnet, `e891e2e`, fallback for older releases by the orchestrator, test `d4899ed`): V13 FAIL 10/12
+  (SW3), then V13 pass 2 PASS 11/12 (SW2 equivalent).
+- Shadow fields (Sonnet, `3f2ea45`): V13 PASS 14/17.
+- Frame arguments (Sonnet, `572a7d1`, test `d4899ed`): V13 FAIL 18/19 (FR3), then V13 pass 2 PASS 19/19.
+- Final gate, two runs on `572a7d1-06a2727c4c449fb7`: manual clock 0 unaccepted sites; real clock as listed in
+  `work/t400/proposal.md`. T-400 stays open on Q-T400-accept.
