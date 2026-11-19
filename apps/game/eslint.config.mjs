@@ -110,6 +110,25 @@ export default defineConfig([
     ],
     rules: { 'import/no-cycle': 'error' }
   },
+  // spec: docs/specs/game/engine/effects.md#kits-and-triggers
+  // Effects and audio kits receive presentation inputs, never the simulation snapshot.
+  {
+    files: ['src/render-kit/effects/**/*.ts', 'src/render-kit/audio/**/*.ts'],
+    rules: {
+      '@typescript-eslint/no-restricted-imports': [
+        'error',
+        {
+          patterns: [
+            {
+              group: ['@botzin/snapshot', '@botzin/snapshot/*'],
+              message:
+                'Render kits receive plain values from the scene, not simulation snapshots.'
+            }
+          ]
+        }
+      ]
+    }
+  },
   // spec: docs/specs/game/engine/state.md#purity-by-file-name
   // Pure files: no three.js, engine, asset runtime or audio values, no clock, no randomness, no timers (T-361).
   {

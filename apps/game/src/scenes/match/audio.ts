@@ -41,6 +41,7 @@ import {
   MASTER_VOLUME,
   PROFILES
 } from './data/audio-table.ts';
+import { createTriggerQueue } from './trigger-queue.ts';
 
 const log = createLogger().scope('audio');
 
@@ -154,6 +155,31 @@ export const createMatchAudio = ({
    */
   const seen = new Map<number, { bot: EntityView; mark: number }>();
   const seenList: { bot: EntityView; mark: number }[] = [];
+  const profiles = Object.keys(PROFILES) as ProfileName[];
+  const profileIndices = new Map(
+    profiles.map((profile, index) => [profile, index])
+  );
+  const triggerPosition: [number, number, number] = [0, 0, 0];
+  const soundTriggers = createTriggerQueue(
+    4096,
+    () => {
+      if (import.meta.env.DEV) log.warn('sound trigger queue full');
+    },
+    (slot) => {
+      const profile = profiles[slot.index];
+      if (profile === undefined) return;
+      triggerPosition[0] = slot.x;
+      triggerPosition[1] = slot.y;
+      triggerPosition[2] = slot.z;
+      player.play(
+        PROFILES[profile].file,
+        profileSound(profile),
+        slot.a,
+        slot.b === 1 ? triggerPosition : undefined,
+        profile
+      );
+    }
+  );
   // A mission whose sound data cannot be read plays silently (owner, 2026-11-11); the match still starts. The mission's
   // emitters and music come from its own data (`environments.<map>`, T-221), for every map.
   const read = content === null ? null : readMissionSounds(content, map);
@@ -183,13 +209,17 @@ export const createMatchAudio = ({
     delayMs: number,
     position: undefined | Vec3
   ) => {
-    player.play(
-      PROFILES[profile].file,
-      profileSound(profile),
-      delayMs,
-      position,
-      profile
-    );
+    if (audio.context() === undefined || disposed) return;
+    const slot = soundTriggers.reserve();
+    if (slot === undefined) return;
+    slot.kind = 0;
+    slot.index = profileIndices.get(profile) ?? -1;
+    slot.x = position?.[0] ?? 0;
+    slot.y = position?.[1] ?? 0;
+    slot.z = position?.[2] ?? 0;
+    slot.a = delayMs;
+    slot.b = position === undefined ? 0 : 1;
+    slot.c = 0;
   };
 
   /** Starts the mission's emitters and music; the music waits out what is left of the original's 3 s delay. */
@@ -360,6 +390,7 @@ export const createMatchAudio = ({
   /** Stops waiting for the context, stops every loop and releases every voice; the context is the engine's. */
   const dispose = () => {
     disposed = true;
+    soundTriggers.dispose();
     stopWaiting();
     player.dispose();
     botLoops.clear();
@@ -383,5 +414,13 @@ export const createMatchAudio = ({
     return { idle: held.idleVoices, size: held.voices };
   };
 
-  return { dispose, handleTick, playOneShot, stats, trackLoop, voices };
+  return {
+    dispose,
+    drain: soundTriggers.drain,
+    handleTick,
+    playOneShot,
+    stats,
+    trackLoop,
+    voices
+  };
 };

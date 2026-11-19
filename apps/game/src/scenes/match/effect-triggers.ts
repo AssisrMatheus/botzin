@@ -36,7 +36,6 @@ import type { SimSession } from './sim/sim-wasm.ts';
 import {
   type BlowUp,
   blowUpExplosion,
-  blowUpPoint,
   BOT_BLOW_UPS,
   ITEM_BLOW_UPS
 } from '../../render-kit/effects/blow-up.ts';
@@ -47,8 +46,10 @@ import {
   STOCK_LIGHTNING
 } from '../../renderer/lightning.ts';
 import { createFootstepTracker } from './audio/footsteps.ts';
+import { blowUpPoint } from './blow-up-point.ts';
 import { PROJECTILES } from './data/datablocks.ts';
 import { effectsParams } from './data/effects-params.ts';
+import { createTriggerQueue, type TriggerSlot } from './trigger-queue.ts';
 
 /** The weapon these effects are for; the owner scoped T-150 to SingleCannon. */
 export const EFFECT_WEAPON = 'SingleCannon';
@@ -67,6 +68,14 @@ export type CannonTriggerDeps = {
   readonly dryTrailHandle: number;
   readonly layerList: readonly ParticleLayer[];
   readonly layerOf: (name: string) => ParticleLayer | undefined;
+  /** Queues the projectile's explosion. */
+  readonly queueExplosion?: (
+    name: string,
+    position: Vec3,
+    normal: Vec3
+  ) => void;
+  /** Queues a water-crossing splash before emitting its trail. */
+  readonly queueSplash?: (position: Vec3) => void;
   readonly splashes: ReturnType<typeof createSplashes>;
   readonly trail: ReturnType<MovieWasm['createTrail']>;
   readonly view: TriggerView;
@@ -105,6 +114,8 @@ export const createCannonTriggers = ({
   dryTrailHandle,
   layerList,
   layerOf,
+  queueExplosion,
+  queueSplash,
   splashes,
   trail,
   view,
@@ -125,7 +136,11 @@ export const createCannonTriggers = ({
       ? PROJECTILE.underwaterExplosion
       : PROJECTILE.explosion;
 
-    director.spawn(name, position as Vector, normal as Vector, 1);
+    if (queueExplosion === undefined) {
+      director.spawn(name, position as Vector, normal as Vector, 1);
+    } else {
+      queueExplosion(name, position, normal);
+    }
   };
 
   /** The point a blow-up is drawn at (scratch: no per-event allocation). */
@@ -148,12 +163,12 @@ export const createCannonTriggers = ({
     }
 
     blowUpPoint(snapshot, entityId, position, blowUpAt);
-    director.spawn(
-      blowUpExplosion(entry, water.containsAt(blowUpAt)),
-      blowUpAt,
-      BLOW_UP_NORMAL,
-      1
-    );
+    const name = blowUpExplosion(entry, water.containsAt(blowUpAt));
+    if (queueExplosion === undefined) {
+      director.spawn(name, blowUpAt, BLOW_UP_NORMAL, 1);
+    } else {
+      queueExplosion(name, blowUpAt, BLOW_UP_NORMAL);
+    }
   };
 
   /**
@@ -183,7 +198,8 @@ export const createCannonTriggers = ({
       mode = TRAIL_MODE.wet;
     } else if (water.surfaceCrossing(from, to, crossing)) {
       // Entering or leaving: a splash at the surface point, and each emitter takes its part of the segment.
-      splashes.spawn(crossing);
+      if (queueSplash === undefined) splashes.spawn(crossing);
+      else queueSplash(crossing);
       mode = fromWater ? TRAIL_MODE.leaving : TRAIL_MODE.entering;
     }
 
@@ -666,6 +682,9 @@ export const createMatchLightning = ({
   };
 };
 
+/** The scene-owned trigger queue handed to the cannon after it loads. */
+export type EffectTriggerQueue = ReturnType<typeof createTriggerQueue>;
+
 /** What the match's effects call on each of its parts (structural: the parts are built where their inputs are). */
 type Part = { readonly dispose: () => void; readonly reset: () => void };
 
@@ -684,7 +703,9 @@ export const createMatchEffects = ({
   readonly cannon:
     | (Part & {
         readonly advance: (deltaMs: number, snapshot?: RenderSnapshot) => void;
+        readonly bindTriggerQueue?: (queue: EffectTriggerQueue) => void;
         readonly onTick: (snapshot: RenderSnapshot, events: TickEvents) => void;
+        readonly startTrigger?: (slot: TriggerSlot) => void;
       })
     | undefined;
   readonly decals: Part & { readonly advance: (deltaMs: number) => void };
@@ -694,13 +715,61 @@ export const createMatchEffects = ({
     'dispose' | 'onTick'
   >;
 }) => {
-  const steps = createFootprintSteps(footprints);
+  const footprintShapes = [
+    DEFAULT_SHAPE,
+    SHAPE_FOOTPRINTS.BotG201Shape,
+    SHAPE_FOOTPRINTS.BotG202Shape
+  ];
+  const shapeIndices = new Map(
+    footprintShapes.map((shape, index) => [shape, index])
+  );
+  const footprintPosition: [number, number, number] = [0, 0, 0];
+  const effectQueue = createTriggerQueue(
+    4096,
+    () => {
+      if (import.meta.env.DEV) console.warn('effect trigger queue full');
+    },
+    (slot) => {
+      if (slot.kind >= 2) {
+        cannon?.startTrigger?.(slot);
+        return;
+      }
+      const shape = footprintShapes[slot.index];
+      if (shape === undefined) return;
+      footprintPosition[0] = slot.x;
+      footprintPosition[1] = slot.y;
+      footprintPosition[2] = slot.z;
+      footprints.print(
+        slot.kind === 0 ? 'left' : 'right',
+        shape,
+        footprintPosition,
+        slot.a
+      );
+    }
+  );
+  cannon?.bindTriggerQueue?.(effectQueue);
+  const steps = createFootprintSteps({
+    /** Queues the footprint's pose while the snapshot still belongs to this tick. */
+    print: (foot, shape, position, yaw) => {
+      const slot = effectQueue.reserve();
+      if (slot === undefined) return;
+      slot.kind = foot === 'left' ? 0 : 1;
+      slot.index = shapeIndices.get(shape) ?? 0;
+      slot.x = position[0];
+      slot.y = position[1];
+      slot.z = position[2];
+      slot.a = yaw;
+      slot.b = 0;
+      slot.c = 0;
+    }
+  });
   let worldEmitters:
     (Part & { readonly advance: (deltaMs: number) => void }) | undefined;
 
   return {
     /** Frame time: the cannon's effects (with the latest snapshot), the world's emitters, the decals. */
     advance: (deltaMs: number, snapshot?: RenderSnapshot) => {
+      effectQueue.drain();
       cannon?.advance(deltaMs, snapshot);
       worldEmitters?.advance(deltaMs);
       decals.advance(deltaMs);
@@ -711,6 +780,7 @@ export const createMatchEffects = ({
     },
     /** Frees every part. */
     dispose: () => {
+      effectQueue.dispose();
       lightning.dispose();
       cannon?.dispose();
       worldEmitters?.dispose();
@@ -721,12 +791,17 @@ export const createMatchEffects = ({
       readonly events: TickEvents;
       readonly snapshot: RenderSnapshot;
     }) => {
+      // A later tick may emit particles before this frame's advance. Start the previous tick's effects first.
+      effectQueue.drain();
       lightning.onTick(report.snapshot.tick);
       cannon?.onTick(report.snapshot, report.events);
+      // The snapshot's pooled positions can be overwritten by the next tick; start its effects while they are current.
+      effectQueue.drain();
       steps.onTick(report.snapshot);
     },
     /** A match restart: every pool back to its baseline. */
     reset: () => {
+      effectQueue.clear();
       cannon?.reset();
       worldEmitters?.reset();
       decals.reset();

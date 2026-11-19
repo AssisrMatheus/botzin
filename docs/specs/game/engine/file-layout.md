@@ -137,6 +137,9 @@ only to show where they go.
   config reads the folders under `scenes/` from disk and adds one zone per scene, so a new scene is covered when its
   folder appears. A glob zone (`shell/**/*.tsx`, the React modules) cannot share a zone with plain paths, so it has
   its own. The shell's dynamic `import()` of the engine is allowed: no zone stops `shell/` from reaching `engine/`.
+- `render-kit/effects/` and `render-kit/audio/` import nothing from `@botzin/snapshot`, types included: a kit only drains
+  the trigger queue the scene fills, so it reads no sim ([effects.md](effects.md#kits-and-triggers), T-394). A
+  `no-restricted-imports` block in `apps/game/eslint.config.mjs` enforces it.
 
 ## Naming
 

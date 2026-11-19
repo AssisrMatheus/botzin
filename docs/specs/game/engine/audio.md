@@ -1,7 +1,7 @@
 # Audio
 
 > **Status:** Built (T-393: the scene makes the player in `scene.ts`, the tick fan-out calls `handleTick` first; T-387: the engine's context, the render kit's voice pool, listener binding and loops, and
-> the match's audio module; the sound trigger queue and the decoding before the gesture are not, T-394). Page 14 of the
+> the match's audio module; T-394: the sound trigger queue (`scenes/match/trigger-queue.ts`, owned by `createMatchAudio`)). Page 14 of the
 > [engine series](index.md). Depends on [`engine-and-scene.md`](engine-and-scene.md),
 > [`asset-loading.md`](asset-loading.md) and [`pools.md`](pools.md). What the original plays for each event, and the
 > distance model, as ported today: [`../shell.md`](../shell.md#audio).
@@ -39,6 +39,15 @@ blocking sounds be ready at `scene:ready`; in Chrome it is warning-free and play
 - **Loops** (mission emitters, music) start when the scene activates and stop when it is disposed; their distance
   gating is checked per tick or per frame by the scene, as today.
 - **Disposal** stops every voice and loop and disconnects every node the scene created.
+
+The match's sound cues (`handleTick`'s choice, the footsteps, the water sounds, thunder, `playOneShot`) write a trigger
+into the sound queue (4096 slots: kind, profile index resolved at load, position, delay, a has-position flag) and do not
+start a voice themselves (T-394). `frame.ts` `draw` drains it once per frame after the world and before the HUD and
+render, in FIFO order; `player.play` then starts the voice with the delay against the frame's clock, so a scheduled sound
+is still state checked against the frame clock (no timer). A sound starts in the same frame as the tick that chose it,
+after the frame's ticks. A full queue drops the trigger and logs once (development); a trigger written once the scene is
+disposing is dropped. The voice cap stays `VOICE_CAP` and its drop is still logged. Loops start at activate and stop at
+dispose as before.
 
 ## Today
 
@@ -81,3 +90,4 @@ only the non-zero ones; later writes are unchanged.
 - `apps/game/src/scenes/match/audio/` the part that reads the sim: footsteps, water sounds, mission audio, the listener's follow rule (T-387)
 - `apps/game/src/scenes/match/tick-fanout.ts` the tick's order: sound, effects, HUD (T-393)
 - `apps/game/e2e/warm-up-measurement.ts` the offline decode before the gesture and the realtime playback after it, measured (T-371)
+- `apps/game/src/scenes/match/trigger-queue.ts` the sound queue (and the effect queue, effects.md) (T-394)

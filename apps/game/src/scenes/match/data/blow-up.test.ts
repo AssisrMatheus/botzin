@@ -9,11 +9,11 @@ import type { Hooks, Vector } from '../explosion-director.ts';
 
 import {
   blowUpExplosion,
-  blowUpPoint,
   BOT_BLOW_UPS,
   ITEM_BLOW_UPS
 } from '../../../render-kit/effects/blow-up.ts';
 import { createRandom } from '../../../render-kit/effects/random.ts';
+import { blowUpPoint } from '../blow-up-point.ts';
 import { createExplosionDirector, TICK_MS } from '../explosion-director.ts';
 import { DEBRIS, EXPLOSIONS } from './datablocks.ts';
 

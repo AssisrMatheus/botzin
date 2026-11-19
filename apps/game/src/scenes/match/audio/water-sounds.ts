@@ -29,11 +29,7 @@ import type { PROFILES } from '../data/audio-table.ts';
 import type { Vector } from '../explosion-director.ts';
 import type { Foot } from './footsteps.ts';
 
-import {
-  BOT_HEIGHT,
-  splashesInto,
-  TICK_SECONDS
-} from '../../../render-kit/effects/player-water.ts';
+import { BOT_HEIGHT, splashesInto, TICK_SECONDS } from '../player-water.ts';
 
 /** The two underwater loops of `updateWaterSounds`. */
 export type LoopSlot = 'moveBubbles' | 'waterBreath';

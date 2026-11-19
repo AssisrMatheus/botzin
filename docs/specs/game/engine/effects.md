@@ -1,6 +1,6 @@
 # Effects
 
-> **Status:** Built (T-386: the kits in `render-kit/effects/`; the match's triggers and the drive order in `scenes/match/`; T-393: the tick fan-out and the stepped path age them in `tick-fanout.ts`, the frame draws them in `frame.ts`). Page 13 of the [engine series](index.md). Depends on [`render-kit.md`](render-kit.md),
+> **Status:** Built (T-386: the kits in `render-kit/effects/`; the match's triggers and the drive order in `scenes/match/`; T-393: the tick fan-out and the stepped path age them in `tick-fanout.ts`, the frame draws them in `frame.ts`; T-394: the effect trigger queue in `scenes/match/trigger-queue.ts`, the sim reads out of the kits). Page 13 of the [engine series](index.md). Depends on [`render-kit.md`](render-kit.md),
 > [`asset-loading.md`](asset-loading.md) and [`pools.md`](pools.md).
 
 Particles, explosions, debris, splashes, decals, footprints and camera shake as **kits without decisions**: they know
@@ -11,7 +11,7 @@ how an effect looks and moves once started; the scene decides when one starts.
 - An effect kit is a factory the scene calls in `create` (`createParticleLayer`, `createDebris`, `createDecals`,
   `createSplash`, `createCameraShake`, the pieces in `apps/game/src/render-kit/effects/`:
   `particle-layer`, `debris`, `splash`, `camera-shake`, `blow-up`, `decal-queue`, `decals`, `footprints` (the ray, the corners and the
-  print hook), `player-water`, `water-volume`, `effect-shapes`, `effect-clips`, `hypot`, `random` (T-386)). It owns its buffers or pool, its
+  print hook), `water-volume`, `effect-shapes`, `effect-clips`, `hypot`, `random` (T-386)). It owns its buffers or pool, its
   materials and its draws, and returns `start(slot)` (reading one trigger slot), `update(info)` and `dispose`.
 - **The trigger is the scene's.** In the match, the driver reads the sim frame's events (`shotFired`, `explosion`,
   `killed`) and starts effects; in the customisation scene, a button previews a weapon's muzzle effect. A kit never
@@ -27,7 +27,13 @@ how an effect looks and moves once started; the scene decides when one starts.
   the kits' effects once, in that order; `createMatchLightning` wires the map's strikes (the bridge, the ground ray); and
   `createMatchEffects` drives the parts in the body's order (a tick: lightning, cannon, footprints; time: cannon, world
   emitters, decals; a restart: cannon, emitters, decals, footprints; the end: lightning, cannon, emitters, decals). The effect trigger
-  queue below is not built yet (T-394): the triggers call the kits at the point they read the event.
+  queue below is built (T-394): `createMatchEffects` makes it (`scenes/match/trigger-queue.ts`, 4096 slot records of
+  eight number fields, `kind`, `index`, `x`, `y`, `z`, `a`, `b`, `c`, never read with `??`) and hands it to the cannon's
+  effects, which write explosions, splashes and the projectile emitters' `begin` into it by an index resolved at load (the
+  explosion's position in its datablock list, the emitter's position in the layer names); the footprint steps write their
+  prints into it too. The sim reads moved with the triggers: `blow-up-point.ts` (the entity lookup of a blow-up's point)
+  and `player-water.ts` (the bot's water rules over `EntityView`) live in `scenes/match/`, and `render-kit/effects/`
+  imports nothing from `@botzin/snapshot` (a lint zone in `apps/game/eslint.config.mjs`, types included).
 
 ## The trigger queue, drained once per frame
 
@@ -45,6 +51,20 @@ holds visual effects to start, written on the frame or tick path, so it allocate
 - **Effects are droppable.** A trigger whose kit's bundle is not ready, whose pool is full past its cap, or whose scene
   is disposing is dropped and, in development, counted.
 
+- **Where it drains, and why that keeps the ages.** A frame runs its ticks first (`simLoop.advance`) and then ages the effects
+  once by the frame's milliseconds (`matchEffects.advance`); an effect started on any tick of the frame is therefore aged by the
+  same frame time whichever tick started it. What the original's order fixes is the start order: the particle engine's shared
+  random sequence is drawn by the trail emissions, splashes and explosions in the order the ticks run, and a splash must be
+  started before the trail segment that follows it, and a projectile's emitter slot is needed by the trail in the same
+  tick. So the queue drains at three points that all precede the frame's render: before a splash's or an emitter's start is
+  followed by the emission that needs it (that write drains at once), after the cannon's triggers of each tick, and at the head
+  of the frame's time advance (`createMatchEffects.advance`), which is the once-per-frame fixed point; footprints, which draw
+  nothing random, wait for it. A second drain finds nothing. The queue is FIFO, so the order within each drain is the order the
+  triggers were written. (Sounds drain once per frame, in `frame.ts` `draw`, after the world and before the HUD and render.)
+- **Parity test.** `effect-triggers.test.ts` runs a two-tick frame (a shot crossing the water on the first tick with an
+  explosion, a trail emission on the second) through the real triggers and `createMatchEffects` and compares the order of
+  starts and trail emissions with the direct-call path.
+
 ## Time and randomness
 
 - Effects that follow sim state are drawn between the last two ticks at the frame's fraction; presentation-only motion
@@ -61,9 +81,11 @@ kit owns only its offset.
 
 ## Covers
 
-- `apps/game/src/render-kit/effects/` the effect mechanics: the smoke trail and the translucent order (T-389); the particle layer, debris, splash, camera shake, blow-up, decal queue and decals, footprints, player water, water volume, effect shapes and clips, `hypot`, `random` and `effect-blocks` (T-386)
+- `apps/game/src/render-kit/effects/` the effect mechanics: the smoke trail and the translucent order (T-389); the particle layer, debris, splash, camera shake, blow-up, decal queue and decals, footprints, water volume, effect shapes and clips, `hypot`, `random` and `effect-blocks` (T-386)
 - `apps/game/src/render-kit/interpolation.ts` `lerp`, `blendPose` and `toScene`, the frame's blend of two states (moved from `match/` by T-386, owner Q9)
 - `apps/game/src/scenes/match/effect-triggers.ts` the match's effect triggers: the cannon's, the footprint steps, the lightning wiring and the drive of the parts (T-386)
 - `apps/game/src/scenes/match/singlecannon-effects.ts` the match's cannon effects, built from the kits and the match's datablocks (T-386)
 - `apps/game/src/scenes/match/explosion-director.ts` the match's explosion rules over its datablocks (T-386)
 - `apps/game/src/scenes/match/tick-fanout.ts`, `frame.ts` the tick fan-out and the frame that age and draw the effects (T-393)
+- `apps/game/src/scenes/match/trigger-queue.ts` the preallocated trigger queue: fixed slot records written in place, FIFO drain, drop on full logged once, disposal (T-394)
+- `apps/game/src/scenes/match/blow-up-point.ts`, `apps/game/src/scenes/match/player-water.ts` the sim reads that moved out of the effect kits (T-394)

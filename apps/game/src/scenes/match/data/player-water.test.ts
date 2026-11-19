@@ -10,13 +10,13 @@ import { join } from 'node:path';
 import type { Vector } from '../explosion-director.ts';
 import type { SplashBlock } from './datablocks.ts';
 
+import { createWaterVolume } from '../../../render-kit/effects/water-volume.ts';
+import { WORLD_1_WATER } from '../../../render-kit/world/world-environment.ts';
 import {
   BOT_HEIGHT,
   createPlayerWater,
   PLAYER_WATER
-} from '../../../render-kit/effects/player-water.ts';
-import { createWaterVolume } from '../../../render-kit/effects/water-volume.ts';
-import { WORLD_1_WATER } from '../../../render-kit/world/world-environment.ts';
+} from '../player-water.ts';
 import { EMITTERS, PARTICLES, SPLASHES } from './datablocks.ts';
 
 const ROOT = join(import.meta.dir, '../../../../../..');

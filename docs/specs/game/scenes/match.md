@@ -358,6 +358,13 @@ voice counts are `voices()`, outside the seam).
 stops waiting for the context, stops every loop and releases every voice; the context stays the engine's, so a second
 match in the same page uses it.
 
+**Trigger queues (T-394).** `handleTick` and the other cues start no voice: they write into the sound trigger queue
+(`scenes/match/trigger-queue.ts`) that `frame.ts` `draw` drains once per frame, after the world and before the HUD and
+render ([audio.md](../engine/audio.md#scene)). The cannon's effects and the footprint steps write into the effect
+trigger queue `createMatchEffects` owns, drained after each tick's cannon triggers, at a splash or emitter start and at
+the head of the frame's time advance ([effects.md](../engine/effects.md#the-trigger-queue-drained-once-per-frame)).
+The sim reads the kits used to make live in the scene: `blow-up-point.ts` and `player-water.ts`.
+
 ## The warm-up and the render-scale cap
 
 `create` returns the scene with a `warmUp(signal)` hook; the engine passes it to the manager's `warmUp` option, which

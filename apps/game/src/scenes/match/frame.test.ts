@@ -140,6 +140,7 @@ const make = (options: Options = {}) => {
       recordAlpha: log('sim.recordAlpha'),
       time
     },
+    sound: { drain: log('sound.drain') },
     world: {
       finish: log('world.finish'),
       syncFilter: log('world.syncFilter'),
@@ -182,6 +183,7 @@ const drawn = (seconds: number) => [
   'world.syncFilter',
   'hud.update',
   'world.finish',
+  'sound.drain',
   'hud.render',
   'pipeline.render'
 ];
@@ -201,7 +203,7 @@ describe('draw', () => {
 
     built.draw(SNAPSHOT as never, false);
 
-    expect(calls).toEqual(DRAWN.slice(0, -2));
+    expect(calls).toEqual(DRAWN.slice(0, -3));
   });
 
   test('the world emitters draw with the wind of the snapshot after the strikes, then the additive pass follows', () => {

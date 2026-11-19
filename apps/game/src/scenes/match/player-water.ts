@@ -17,10 +17,10 @@
 // frame's alpha, for the frame's milliseconds (`getRenderPosition()`, `dt`).
 import type { EntityView } from '@botzin/snapshot/types';
 
-import type { Vector } from './effect-blocks.ts';
-import type { WaterVolume } from './water-volume.ts';
+import type { Vector } from '../../render-kit/effects/effect-blocks.ts';
+import type { WaterVolume } from '../../render-kit/effects/water-volume.ts';
 
-import { hypot3 } from './hypot.ts';
+import { hypot3 } from '../../render-kit/effects/hypot.ts';
 
 /**
  * `PlayerData` of `DefaultShape` (`script:base/server/player.cs:581`; every `BotNNShape` inherits it): the water fields.
@@ -119,6 +119,7 @@ type BotWater = {
   slots: [number, number, number];
 };
 
+// spec: docs/specs/game/engine/effects.md#kits-and-triggers
 /** The rules for every bot. */
 export const createPlayerWater = ({
   hooks,

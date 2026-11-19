@@ -254,13 +254,42 @@ const setup = (
   });
 
   /** Lets the fetch and decode promises settle. */
-  const settle = () => Bun.sleep(5);
+  const settle = () => {
+    audio.drain();
+    return Bun.sleep(5);
+  };
 
   return { audio, fake, fetched, settle, source, target };
 };
 
 // spec: docs/specs/game/engine/audio.md#scene
 describe('createMatchAudio', () => {
+  test('sound triggers retain their positions until the frame drains them', async () => {
+    const { audio, fake, target } = setup();
+    target.dispatchEvent(new Event('keydown'));
+    const position: [number, number, number] = [3, 4, 5];
+    audio.playOneShot('ThunderCrash1Sound', 0, position);
+    position[0] = 99;
+    await Bun.sleep(5);
+    expect(fake.started).toHaveLength(0);
+    audio.drain();
+    await Bun.sleep(5);
+    expect(fake.started[0]?.panner?.position).toEqual([3, 5, -4]);
+    audio.drain();
+    await Bun.sleep(5);
+    expect(fake.started).toHaveLength(1);
+    audio.dispose();
+  });
+  // spec: docs/specs/game/engine/audio.md#scene
+  test('a sound written before the scene disposes is dropped, never started', async () => {
+    const { audio, fake, target } = setup();
+    target.dispatchEvent(new Event('keydown'));
+    audio.playOneShot('ThunderCrash1Sound', 0, [1, 2, 3]);
+    audio.dispose();
+    audio.drain();
+    await Bun.sleep(5);
+    expect(fake.started).toHaveLength(0);
+  });
   test('nothing plays before a user gesture; the first gesture creates the context and decodes every sound once', async () => {
     const { audio, fake, fetched, settle, target } = setup();
     const shot = report(
@@ -875,6 +904,7 @@ describe('the match on the engine audio (T-387)', () => {
     first.handleTick(
       report([{ kind: 'clockWarning' }], 1, [bot(1, [0, 0, 0])])
     );
+    first.drain();
     await Bun.sleep(5);
     expect(fake.started).toHaveLength(1);
     first.dispose();
@@ -885,6 +915,7 @@ describe('the match on the engine audio (T-387)', () => {
     second.handleTick(
       report([{ kind: 'clockWarning' }], 1, [bot(1, [0, 0, 0])])
     );
+    second.drain();
     await Bun.sleep(5);
     expect(fake.started).toHaveLength(2);
     second.dispose();
@@ -998,6 +1029,7 @@ describe('the match on the engine audio (T-387)', () => {
     audio.playOneShot('ThunderCrash1Sound', 2, [10, 20, 0]);
     audio.playOneShot('NoSuchSound', 0, [10, 20, 0]);
     audio.playOneShot('ThunderCrash1Sound', -3, [10, 20, 0]);
+    audio.drain();
     await Bun.sleep(5);
     expect(fake.started.map((start) => start.at)).toEqual([12, 10]);
     expect(fake.started[0]?.panner?.position).toEqual([10, 0, -20]);

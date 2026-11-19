@@ -810,6 +810,7 @@ export const composeMatch = async (
     renderWidth: () => context.viewport.renderWidth(),
     rig: matchRig,
     simLoop,
+    sound,
     world: matchWorld
   });
   const debugSeam = seamModule?.createDebugSeam({

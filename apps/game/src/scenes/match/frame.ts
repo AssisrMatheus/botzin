@@ -58,6 +58,8 @@ export type FrameDeps = Readonly<{
     ReturnType<typeof createSimLoop>,
     'advance' | 'fedMs' | 'latest' | 'recordAlpha' | 'time'
   >;
+  /** Starts sounds collected by the drivers and lightning. */
+  sound: { readonly drain: () => void };
   world: Pick<MatchWorld, 'finish' | 'syncFilter' | 'update'>;
 }>;
 
@@ -186,6 +188,7 @@ export const createMatchFrame = (deps: FrameDeps): MatchFrame => {
       return;
     }
 
+    deps.sound.drain();
     // The GUI goes over the encoded frame, as the original draws its GUI after the 3D view (T-115).
     hud.render(snapshot);
     pipeline.render();

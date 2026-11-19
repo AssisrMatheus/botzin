@@ -277,6 +277,8 @@ describe('the footprints', () => {
 import { TRAIL, TRAIL_MODE } from '@botzin/movie/movie-wasm';
 import { PerspectiveCamera } from 'three';
 
+import type { TriggerSlot } from './trigger-queue.ts';
+
 import {
   BOT_BLOW_UPS,
   ITEM_BLOW_UPS
@@ -292,6 +294,7 @@ import {
   createMatchEffects,
   createMatchLightning,
   EFFECT_WEAPON,
+  type EffectTriggerQueue,
   type TriggerView
 } from './effect-triggers.ts';
 
@@ -300,7 +303,7 @@ const PROJECTILE = PROJECTILES.SingleCannonProjectile.data;
 type Call = readonly [string, ...unknown[]];
 
 /** A cannon-trigger harness: the kit objects are recorders. Water is everything below z = 0. */
-const triggerHarness = () => {
+const triggerHarness = (extra: Partial<CannonTriggerDeps> = {}) => {
   const calls: Call[] = [];
   const cells = new Float64Array(64);
   const view: TriggerView = { anyInWater: false, control: undefined };
@@ -383,7 +386,10 @@ const triggerHarness = () => {
   return {
     calls,
     cells,
-    triggers: createCannonTriggers(deps as unknown as CannonTriggerDeps),
+    triggers: createCannonTriggers({
+      ...deps,
+      ...extra
+    } as unknown as CannonTriggerDeps),
     view
   };
 };
@@ -1001,6 +1007,199 @@ describe('the lightning bridge and the ground ray', () => {
 });
 
 describe('the effects as the body drives them', () => {
+  // spec: docs/specs/game/engine/effects.md#the-trigger-queue-drained-once-per-frame
+  test('an effect trigger written after the effects dispose is dropped, never started', () => {
+    const { effects, log } = driven();
+    const [first, second] = stepTicks;
+
+    effects.onTick({
+      events: [],
+      snapshot: { ...(first as object), tick: 7 } as never
+    });
+    effects.onTick({
+      events: [],
+      snapshot: { ...(second as object), tick: 8 } as never
+    });
+    effects.dispose();
+    effects.advance(16);
+    expect(log).not.toContain('footprints.print');
+  });
+
+  // spec: docs/specs/game/engine/effects.md#the-trigger-queue-drained-once-per-frame
+  test('a two-tick frame through the effect queue starts the same effects in the same order as the direct path', () => {
+    const events = [
+      {
+        event: {
+          kind: 'explosion',
+          normal: [0, 0, 1],
+          position: [1, 2, 3],
+          weaponId: EFFECT_WEAPON
+        }
+      }
+    ];
+    // Tick 1: a shot crosses the water surface and an explosion arrives; tick 2: the shot emits its trail again.
+    const ticks = [
+      {
+        events,
+        snapshot: tickSnapshot([shot(1, [0, 0, 5], [4, 0, -5])])
+      },
+      {
+        events: [],
+        snapshot: tickSnapshot([shot(1, [4, 0, -5], [8, 0, -6])])
+      }
+    ];
+    const direct = triggerHarness();
+
+    for (const tick of ticks)
+      direct.triggers.onTick(tick.snapshot, tick.events as never);
+
+    let queue: EffectTriggerQueue | undefined;
+    // The queued path's recorder shares the direct harness's call shape, so one comparison covers value and order.
+    const queued = triggerHarness({
+      /** A stand-in the test records through. */
+      queueExplosion: (name, position, normal) => {
+        queue?.push(
+          2,
+          0,
+          position[0],
+          position[1],
+          position[2],
+          normal[0],
+          normal[1],
+          normal[2]
+        );
+        pendingNames.push(name);
+      },
+      /** A stand-in the test records through. */
+      queueSplash: (position) => {
+        queue?.push(3, 0, position[0], position[1], position[2], 0, 0, 0);
+        queue?.drain();
+      }
+    });
+    const pendingNames: string[] = [];
+    const part = {
+      /** Advances the fake. */
+      advance: () => undefined,
+      /** Releases the fake. */
+      dispose: () => undefined,
+      /** Resets the fake. */
+      reset: () => undefined
+    };
+    const effects = createMatchEffects({
+      cannon: {
+        /** A stand-in the test records through. */
+        advance: () => undefined,
+        /** Takes the scene's queue. */
+        bindTriggerQueue: (value: EffectTriggerQueue) => {
+          queue = value;
+        },
+        /** A stand-in the test records through. */
+        dispose: () => undefined,
+        onTick: queued.triggers.onTick,
+        /** A stand-in the test records through. */
+        reset: () => undefined,
+        /** Records what the queued slot starts. */
+        startTrigger: (slot: TriggerSlot) => {
+          queued.calls.push(
+            slot.kind === 2
+              ? [
+                  'spawn',
+                  pendingNames.shift(),
+                  [slot.x, slot.y, slot.z],
+                  [slot.a, slot.b, slot.c],
+                  1
+                ]
+              : ['splash', [slot.x, slot.y, slot.z]]
+          );
+        }
+      },
+      decals: part,
+      footprints: {
+        /** A stand-in the test records through. */
+        print: () => undefined
+      },
+      lightning: {
+        /** A stand-in the test records through. */
+        dispose: () => undefined,
+        /** A stand-in the test records through. */
+        onTick: () => undefined
+      }
+    });
+
+    for (const tick of ticks)
+      effects.onTick({ events: tick.events as never, snapshot: tick.snapshot });
+    effects.advance(32);
+
+    /** A stand-in the test records through. */
+    const order = (calls: Call[]) =>
+      calls.filter(
+        (call) =>
+          call[0] === 'spawn' || call[0] === 'splash' || call[0] === 'trail'
+      );
+
+    expect(order(direct.calls).length).toBeGreaterThan(3);
+    expect(order(queued.calls)).toEqual(order(direct.calls));
+  });
+
+  test('an effect from the first of two ticks has the direct path age and order', () => {
+    const actual: string[] = [];
+    let age = -1;
+    let queue: EffectTriggerQueue | undefined;
+    const cannon = {
+      /** Ages the started effect. */
+      advance: (ms: number) => {
+        if (age >= 0) age += ms;
+      },
+      /** Receives the scene queue. */
+      bindTriggerQueue: (value: EffectTriggerQueue) => {
+        queue = value;
+      },
+      /** Releases the fake. */
+      dispose: () => undefined,
+      /** Records a trigger on the first tick and work on the second. */
+      onTick: (snapshot: { tick: number }) => {
+        if (snapshot.tick === 1) queue?.push(2, 0, 1, 2, 3, 0, 0, 1);
+        else actual.push('second tick');
+      },
+      /** Resets the fake. */
+      reset: () => undefined,
+      /** Starts the queued effect. */
+      startTrigger: () => {
+        age = 0;
+        actual.push('start');
+      }
+    };
+    const part = {
+      /** Advances the fake. */
+      advance: () => undefined,
+      /** Releases the fake. */
+      dispose: () => undefined,
+      /** Resets the fake. */
+      reset: () => undefined
+    };
+    const effects = createMatchEffects({
+      cannon: cannon,
+      decals: part,
+      footprints: {
+        /** Records no footprint. */
+        print: () => undefined
+      },
+      lightning: {
+        /** Releases the fake. */
+        dispose: () => undefined,
+        /** Advances the fake. */
+        onTick: () => undefined
+      }
+    });
+    const snap = snapshot(0, [0, 0, 0], 0);
+    effects.onTick({ events: [], snapshot: { ...snap, tick: 1 } });
+    expect(actual).toEqual(['start']);
+    effects.onTick({ events: [], snapshot: { ...snap, tick: 2 } });
+    effects.advance(32);
+    const direct = { age: 0, order: ['start', 'second tick'] };
+    direct.age += 32;
+    expect({ age, order: actual }).toEqual(direct);
+  });
   /** A footprint-stepping bot snapshot: the first tick at 0, the second past the right foot's trigger. */
   const stepTicks = [snapshot(0, [0, 0, 0], 0), snapshot(0.05, [0, 0, 0], 0)];
 
@@ -1049,7 +1248,7 @@ describe('the effects as the body drives them', () => {
     return { args, effects, log };
   };
 
-  test('a tick runs the lightning at the snapshot tick, then the cannon with the events, then the footprints', () => {
+  test('a tick queues footprints after lightning and cannon, then advances them on the frame', () => {
     const { effects, log } = driven();
     const [first, second] = stepTicks;
 
@@ -1062,10 +1261,15 @@ describe('the effects as the body drives them', () => {
       events: [],
       snapshot: { ...(second as object), tick: 8 } as never
     });
+    expect(log).toEqual(['lightning.onTick 8', 'cannon.onTick']);
+    effects.advance(16);
     expect(log).toEqual([
       'lightning.onTick 8',
       'cannon.onTick',
-      'footprints.print'
+      'footprints.print',
+      'cannon.advance 16',
+      'emitters.advance 16',
+      'decals.advance 16'
     ]);
   });
 
@@ -1111,6 +1315,7 @@ describe('the effects as the body drives them', () => {
       events: [],
       snapshot: { ...(second as object), tick: 1 } as never
     });
+    effects.advance(16);
     expect(log.filter((entry) => entry === 'footprints.print')).toHaveLength(1);
     log.length = 0;
     effects.reset();
@@ -1119,6 +1324,7 @@ describe('the effects as the body drives them', () => {
       events: [],
       snapshot: { ...(second as object), tick: 2 } as never
     });
+    effects.advance(16);
     expect(log.filter((entry) => entry === 'footprints.print')).toHaveLength(1);
   });
 
