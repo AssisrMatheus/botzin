@@ -277,3 +277,67 @@ export const setBasis = <T extends { readonly elements: Matrix4Tuple }>(
 
   return matrix;
 };
+
+/** What {@link poseArrowIfMoved} keeps between frames: the matrix the pose just gave, and whether the arrow was posed yet. */
+export type ArrowPoseState = {
+  readonly next: { readonly elements: Matrix4Tuple };
+  posed: boolean;
+};
+
+/** Creates the state around a scratch matrix (`new Matrix4()`). */
+export const createArrowPoseState = (next: {
+  readonly elements: Matrix4Tuple;
+}): ArrowPoseState => ({ next, posed: false });
+
+/** The arrow's object: its matrix, and the world-matrix update `Object3D` gives. */
+export type ArrowObject = {
+  readonly matrix: { readonly elements: Matrix4Tuple };
+  matrixWorldNeedsUpdate: boolean;
+  updateMatrixWorld: (force?: boolean) => void;
+};
+
+/**
+ * One frame of the arrow's pose (the original poses it every `renderWorld`, `bin:0x4e8f60`): the camera's Torque axes, the
+ * pose, the matrix it gives, compared with the arrow's own. When any of the 16 elements differs (or the arrow was never
+ * posed) the arrow takes the matrix and its world matrix is updated, and the result is `true`: the drawing is stale.
+ * Otherwise nothing is touched. The pose runs every frame on purpose (see `wind-arrow.ts`); no allocation.
+ */
+export const poseArrowIfMoved = (
+  cameraElements: Readonly<Matrix4Tuple>,
+  wind: Vec3,
+  control: Axes,
+  pose: WindArrowPose,
+  state: ArrowPoseState,
+  orient: ArrowObject
+) => {
+  torqueAxesOfCamera(cameraElements, control);
+  poseWindArrow(control, wind, pose);
+  setBasis(state.next, pose.axes.x, pose.axes.y, pose.axes.z);
+
+  const have = orient.matrix.elements;
+  const want = state.next.elements;
+  let moved = !state.posed;
+
+  for (let index = 0; index < 16; index += 1) {
+    if (want[index] !== have[index]) {
+      moved = true;
+    }
+  }
+
+  if (moved) {
+    state.posed = true;
+    setBasis(orient.matrix, pose.axes.x, pose.axes.y, pose.axes.z);
+    orient.matrixWorldNeedsUpdate = true;
+    orient.updateMatrixWorld(true);
+  }
+
+  return moved;
+};
+
+/** The HUD camera's matrix rotation: the camera's Torque axes through {@link setBasis} (`processCameraQuery`). */
+export const setHudCameraBasis = <
+  T extends { readonly elements: Matrix4Tuple }
+>(
+  matrix: T,
+  view: HudCamera
+) => setBasis(matrix, view.axes.x, view.axes.y, view.axes.z);

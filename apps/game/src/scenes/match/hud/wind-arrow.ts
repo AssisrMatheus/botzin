@@ -47,13 +47,13 @@ import {
   windArrowParams
 } from './wind-arrow-params.ts';
 import {
+  createArrowPoseState,
   createAxes,
   createHudCamera,
   createWindArrowPose,
   hudCamera,
-  poseWindArrow,
-  setBasis,
-  torqueAxesOfCamera,
+  poseArrowIfMoved,
+  setHudCameraBasis,
   type Vec3
 } from './wind-arrow-pose.ts';
 
@@ -174,8 +174,7 @@ export const createWindArrow = async () => {
     lightZ: Number.NaN
   };
   // The matrix the pose just gave, compared with the arrow's own; whether the arrow has been posed yet.
-  const next = new Matrix4();
-  let posed = false;
+  const poseState = createArrowPoseState(new Matrix4());
   // The control's rectangle in CSS pixels, recomputed only when the stage size changes.
   let css = windArrowRect(1, 1);
   let stageWidth = 0;
@@ -203,12 +202,9 @@ export const createWindArrow = async () => {
       built.cameraDist = params.cameraDist;
       built.fov = params.fov;
       hudCamera(params.cameraPitch, params.cameraRoll, params.cameraDist, view);
-      setBasis(
-        camera.matrix,
-        view.axes.x,
-        view.axes.y,
-        view.axes.z
-      ).setPosition(toScene(view.position, eye));
+      setHudCameraBasis(camera.matrix, view).setPosition(
+        toScene(view.position, eye)
+      );
       camera.matrixWorld.copy(camera.matrix);
       camera.matrixWorldInverse.copy(camera.matrix).invert();
       camera.fov = (params.fov * 180) / Math.PI;
@@ -220,25 +216,9 @@ export const createWindArrow = async () => {
     // run only on a change, these functions stay in V8's baseline tiers, where every double is boxed (about 70 boxes per
     // call, T-400); called every frame they reach optimised code within the gate's settle. The render and the matrix
     // update still happen only when the matrix differs from the one the arrow has.
-    torqueAxesOfCamera(cameraElements, control);
-    poseWindArrow(control, wind, pose);
-    setBasis(next, pose.axes.x, pose.axes.y, pose.axes.z);
-
-    const have = orient.matrix.elements;
-    const want = next.elements;
-    let moved = !posed;
-
-    for (let index = 0; index < 16; index += 1) {
-      if (want[index] !== have[index]) {
-        moved = true;
-      }
-    }
-
-    if (moved) {
-      posed = true;
-      setBasis(orient.matrix, pose.axes.x, pose.axes.y, pose.axes.z);
-      orient.matrixWorldNeedsUpdate = true;
-      orient.updateMatrixWorld(true);
+    if (
+      poseArrowIfMoved(cameraElements, wind, control, pose, poseState, orient)
+    ) {
       changed = true;
     }
 

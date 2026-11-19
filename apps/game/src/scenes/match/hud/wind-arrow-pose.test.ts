@@ -1,8 +1,9 @@
 import { describe, expect, test } from 'bun:test';
-import { Matrix4, PerspectiveCamera, Vector3 } from 'three/webgpu';
+import { Group, Matrix4, PerspectiveCamera, Vector3 } from 'three/webgpu';
 
 import {
   type Axes,
+  createArrowPoseState,
   createAxes,
   createHudCamera,
   createWindArrowPose,
@@ -10,8 +11,10 @@ import {
   hudCamera,
   INITIAL_WIND_DIRECTION,
   orientFromDir,
+  poseArrowIfMoved,
   poseWindArrow,
   setBasis,
+  setHudCameraBasis,
   torqueAxesOfCamera,
   type Vec3
 } from './wind-arrow-pose.ts';
@@ -282,5 +285,123 @@ describe('the pose is bit-for-bit the reference rule (T-400)', () => {
         }
       }
     }
+  });
+});
+
+describe('the arrow is re-posed only when its matrix changes (T-400)', () => {
+  /** A fresh arrow, as `createWindArrow` builds it. */
+  const arrow = () => {
+    const orient = new Group();
+
+    orient.matrixAutoUpdate = false;
+
+    return {
+      control: createAxes(),
+      orient,
+      pose: createWindArrowPose(),
+      state: createArrowPoseState(new Matrix4())
+    };
+  };
+
+  /** A camera world matrix looking along bearing `yaw`: three's X right, Y up, Z back. */
+  const camera = (yaw: number) => new Matrix4().makeRotationY(-yaw).elements;
+
+  /** One frame for `a`. */
+  const step = (
+    a: ReturnType<typeof arrow>,
+    elements: Matrix4['elements'],
+    wind: Vec3
+  ) => poseArrowIfMoved(elements, wind, a.control, a.pose, a.state, a.orient);
+
+  test('the first call poses; the same inputs do not', () => {
+    const a = arrow();
+    const elements = camera(0.4);
+
+    expect(step(a, elements, [3, 1, 0])).toBe(true);
+    expect(step(a, elements, [3, 1, 0])).toBe(false);
+    expect(step(a, elements, [3, 1, 0])).toBe(false);
+  });
+
+  test("the first call poses even when the matrix equals the arrow's own", () => {
+    // The wind along the camera's forward axis gives the identity-like basis only after the pose; check the flag alone.
+    const a = arrow();
+
+    step(a, camera(0), [0, 3, 0]);
+    expect(a.state.posed).toBe(true);
+  });
+
+  test('a wind or a camera change poses again', () => {
+    const a = arrow();
+
+    step(a, camera(0.4), [3, 1, 0]);
+    expect(step(a, camera(0.4), [1, 3, 0])).toBe(true);
+    expect(step(a, camera(0.9), [1, 3, 0])).toBe(true);
+    expect(step(a, camera(0.9), [1, 3, 0])).toBe(false);
+  });
+
+  test('the arrow takes setBasis of the pose, and its world matrix follows', () => {
+    const a = arrow();
+
+    step(a, camera(0.7), [2, -1, 0.5]);
+
+    const want = setBasis(
+      new Matrix4(),
+      a.pose.axes.x,
+      a.pose.axes.y,
+      a.pose.axes.z
+    );
+
+    expect([...a.orient.matrix.elements]).toEqual([...want.elements]);
+    expect([...a.orient.matrixWorld.elements]).toEqual([...want.elements]);
+    expect([...a.state.next.elements]).toEqual([...want.elements]);
+  });
+
+  test('the camera rotation reaches the pose', () => {
+    const a = arrow();
+    const b = arrow();
+
+    step(a, camera(0), [3, 1, 0]);
+    step(b, camera(1), [3, 1, 0]);
+    expect(b.pose.direction).not.toEqual(a.pose.direction);
+  });
+
+  test('a change that leaves element 0 alone still poses', () => {
+    // Wind (1,1) then (-1,1): i = (jy, -jx) / |.| keeps its x (e[0]) while j changes sign in x.
+    const a = arrow();
+    const identity = new Matrix4().elements;
+
+    step(a, identity, [1, 1, 0]);
+
+    const before = a.orient.matrix.elements[0];
+
+    expect(step(a, identity, [-1, 1, 0])).toBe(true);
+    expect(a.orient.matrix.elements[0]).toBe(before);
+    expect(step(a, identity, [-1, 1, 0])).toBe(false);
+  });
+
+  test('a change in the last element compared still poses (all 16 are read)', () => {
+    const a = arrow();
+    const elements = camera(0.3);
+
+    step(a, elements, [3, 1, 0]);
+    a.orient.matrix.elements[15] = 7;
+    expect(step(a, elements, [3, 1, 0])).toBe(true);
+    expect(a.orient.matrix.elements[15]).toBe(1);
+  });
+});
+
+describe('the HUD camera basis', () => {
+  test('maps the HUD camera axes i, j, k to columns S i, S k, -S j', () => {
+    const view = createHudCamera();
+
+    hudCamera(0.5, 0.8, 3, view);
+
+    const matrix = setHudCameraBasis(new Matrix4(), view);
+    const e = matrix.elements;
+    const { x, y, z } = view.axes;
+
+    expect([e[0], e[1], e[2]]).toEqual([x[0], x[2], -x[1]]);
+    expect([e[4], e[5], e[6]]).toEqual([z[0], z[2], -z[1]]);
+    expect([e[8], e[9], e[10]]).toEqual([-y[0], -y[2], y[1]]);
   });
 });
