@@ -259,6 +259,20 @@ describe('frame', () => {
     ]);
   });
 
+  // spec: docs/specs/game/engine/effects.md#time-and-randomness
+  // T-400 (V13 FR3): `cells.clock.deltaMs` is written every frame before the effects read it, not only once.
+  test('hands the effects each frame its own milliseconds, frame after frame', () => {
+    const { built, calls } = make();
+
+    built.frame(info(16, 1000));
+    built.frame(info(40, 1040));
+
+    expect(calls.filter((call) => call.startsWith('effects.advance'))).toEqual([
+      'effects.advance 16 true',
+      'effects.advance 40 true'
+    ]);
+  });
+
   test('hands the entity step the delta in seconds', () => {
     const { built, stepTime } = make();
 

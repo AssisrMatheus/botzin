@@ -70,6 +70,35 @@ const compare = async (bytes: ArrayBuffer) => {
     expect(b).toEqual(a);
   }
 
+  // T-400 (V13 SW3): after linear memory grows, the old fraction view is detached; frameAt must write through a new
+  // view, or it frames at a stale fraction. Grow memory by opening sessions until a frame reads a new buffer.
+  let first: ArrayBufferLike | undefined;
+  const memoryState = { grown: false };
+  const extra = [];
+  /** Records the memory a frame was read from. */
+  const seen = (memory: ArrayBufferLike, pointer: number, length: number) => {
+    first ??= memory;
+    memoryState.grown ||= memory !== first;
+
+    return copy(memory, pointer, length);
+  };
+
+  byCell.frameAt(block, seen);
+  for (let i = 0; i < 200 && !memoryState.grown; i += 1) {
+    extra.push(make());
+    byCell.frameAt(block, seen);
+  }
+  expect(memoryState.grown).toBe(true);
+  block.alpha = 0.75;
+
+  const late = byValue.frame(0.75, copy);
+  const lateCell = byCell.frameAt(block, copy);
+
+  if (late instanceof Error) throw late;
+  if (lateCell instanceof Error) throw lateCell;
+  expect(lateCell).toEqual(late);
+
+  for (const session of extra) session.free();
   byValue.free();
   byCell.free();
 };
