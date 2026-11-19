@@ -1,0 +1,74 @@
+// spec: docs/specs/ui/design-system.md#shared-surfaces
+// Gauge: a track and the fill that covers a fraction of it. `stripes` is the team balance gauge: team-white stripes
+// (5 on, 2 off) under team-red ones, each shaded across and darker on its top rows (`top.png` 170..307 x 15..32,
+// `equilibrioprogress.png`). `meter` is the power meter: the striped meter face with two tick rows, and the charge
+// ramp masked to 2-on 1-off stripes (`bottom.png` 113..439 x 24..63, tick rows 27-28 and 59-60, `powerbar.png`).
+//
+// The fill never stretches its paint: the window translates left by the uncovered fraction and the paint translates
+// back, so the ramp and the stripes stay where the track has them, and only `translate` changes (a compositor
+// property) when the value does. The fraction is `--gui-gauge-fraction` (0 to 1) on the window.
+import { cva } from '../lib/cva.ts';
+import { baseVariants } from '../lib/variants.ts';
+
+/** The gauge root's classes (ui-sdk Meter). */
+export const gaugeRecipe = cva({
+  base: 'relative box-border block',
+  defaultVariants: { preset: 'classic', theme: 'original' },
+  variants: baseVariants
+});
+
+/** The track's classes (ui-sdk MeterTrack). */
+export const gaugeTrackRecipe = cva({
+  base: 'relative box-border block h-full w-full overflow-hidden',
+  defaultVariants: { pattern: 'stripes', preset: 'classic', theme: 'original' },
+  variants: {
+    ...baseVariants,
+    pattern: {
+      meter:
+        'bg-game-display-face-meter [background-image:var(--game-pattern-meter-ticks),var(--game-pattern-meter-ticks),var(--game-pattern-meter-face)] [background-position:0_calc(3*var(--game-space-unit)),left_0_bottom_calc(2*var(--game-space-unit)),0_0] [background-repeat:repeat-x,repeat-x,repeat] [background-size:auto_calc(2*var(--game-space-unit)),auto_calc(2*var(--game-space-unit)),auto]',
+      stripes:
+        'bg-(--gui-gauge-track) [background-image:var(--game-pattern-gauge-top-shade),var(--game-pattern-gauge-shade)] [mask-image:var(--game-mask-gauge-stripes)] [--gui-gauge-track:var(--game-color-team-2)]'
+    }
+  }
+});
+
+/** The fill window's classes (ui-sdk MeterIndicator): it slides; its overflow hides the uncovered part. */
+export const gaugeFillRecipe = cva({
+  base: 'absolute inset-0 block overflow-hidden translate-x-[calc((var(--gui-gauge-fraction)_-_1)_*_100%)]',
+  defaultVariants: { preset: 'classic', theme: 'original' },
+  variants: baseVariants
+});
+
+/** The fill paint's classes: it slides back by the same amount, so its pattern stays put. */
+export const gaugeFillPaintRecipe = cva({
+  base: 'absolute inset-0 block translate-x-[calc((1_-_var(--gui-gauge-fraction))_*_100%)]',
+  defaultVariants: { pattern: 'stripes', preset: 'classic', theme: 'original' },
+  variants: {
+    ...baseVariants,
+    pattern: {
+      meter:
+        'bg-(image:--game-gradient-charge) [mask-image:var(--game-mask-meter-stripes)]',
+      stripes:
+        'bg-(--gui-gauge-fill) [background-image:var(--game-pattern-gauge-top-shade),var(--game-pattern-gauge-shade)] [--gui-gauge-fill:var(--game-color-team-1)]'
+    }
+  }
+});
+
+/** A gauge's look: the team balance stripes or the power meter. */
+export type GaugePattern = 'meter' | 'stripes';
+
+/**
+ * The covered fraction of a gauge, clamped to [0, 1]; an empty or inverted range reads as empty.
+ * @param value the reading
+ * @param min the lowest value
+ * @param max the highest value
+ * @returns the fraction of the track the fill covers
+ */
+export const gaugeFraction = (
+  value: number,
+  min: number,
+  max: number
+): number => {
+  if (!(max > min) || Number.isNaN(value)) return 0;
+  return Math.min(1, Math.max(0, (value - min) / (max - min)));
+};

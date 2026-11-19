@@ -1,0 +1,112 @@
+{
+  "dependencies": {
+    "@botzin/design-system": "workspace:*",
+    "@ui-sdk/core": "0.1.0-beta.10",
+    "@ui-sdk/solid": "0.1.0-beta.10",
+    "animejs": "4.5.0",
+    "cva": "1.0.0-beta.12",
+    "tailwind-merge": "3.7.0"
+  },
+  "description": "Pure, presentational Solid 2 UI components on ui-sdk, cva and the game design tokens, as source the consuming app compiles (T-410)",
+  "devDependencies": {
+    "@botzin/eslint-config": "workspace:*",
+    "@botzin/i18n": "workspace:*",
+    "@solidjs/web": "2.0.3",
+    "@types/bun": "^1.4.4",
+    "eslint": "^9.39.5",
+    "solid-js": "2.0.3",
+    "tailwindcss": "4.3.5",
+    "typescript": "^5.9.3"
+  },
+  "exports": {
+    "./bar": {
+      "import": "./src/bar/index.ts",
+      "types": "./src/bar/index.ts"
+    },
+    "./button": {
+      "import": "./src/button/index.ts",
+      "types": "./src/button/index.ts"
+    },
+    "./cn": {
+      "import": "./src/lib/cva.ts",
+      "types": "./src/lib/cva.ts"
+    },
+    "./display": {
+      "import": "./src/display/index.ts",
+      "types": "./src/display/index.ts"
+    },
+    "./divider": {
+      "import": "./src/divider/index.ts",
+      "types": "./src/divider/index.ts"
+    },
+    "./example": {
+      "import": "./src/example/index.ts",
+      "types": "./src/example/index.ts"
+    },
+    "./frame": {
+      "import": "./src/frame/index.ts",
+      "types": "./src/frame/index.ts"
+    },
+    "./gauge": {
+      "import": "./src/gauge/index.ts",
+      "types": "./src/gauge/index.ts"
+    },
+    "./icon": {
+      "import": "./src/icon/index.ts",
+      "types": "./src/icon/index.ts"
+    },
+    "./messages": {
+      "import": "./src/lib/messages.ts",
+      "types": "./src/lib/messages.ts"
+    },
+    "./motion": {
+      "import": "./src/motion/index.ts",
+      "types": "./src/motion/index.ts"
+    },
+    "./panel": {
+      "import": "./src/panel/index.ts",
+      "types": "./src/panel/index.ts"
+    },
+    "./root": {
+      "import": "./src/root/index.ts",
+      "types": "./src/root/index.ts"
+    },
+    "./slot": {
+      "import": "./src/slot/index.ts",
+      "types": "./src/slot/index.ts"
+    },
+    "./styles.css": "./src/styles.css",
+    "./text": {
+      "import": "./src/text/index.ts",
+      "types": "./src/text/index.ts"
+    },
+    "./trough": {
+      "import": "./src/trough/index.ts",
+      "types": "./src/trough/index.ts"
+    },
+    "./typography": {
+      "import": "./src/lib/typography.ts",
+      "types": "./src/lib/typography.ts"
+    },
+    "./variants": {
+      "import": "./src/lib/variants.ts",
+      "types": "./src/lib/variants.ts"
+    }
+  },
+  "name": "@botzin/ui",
+  "peerDependencies": {
+    "@solidjs/web": "2.0.3",
+    "solid-js": "2.0.3"
+  },
+  "private": true,
+  "scripts": {
+    "lint": "bun lint --no-script --max-warnings 0",
+    "lint:fix": "bun lint --no-script --fix --max-warnings 0",
+    "test": "bun test",
+    "typecheck": "tsc --noEmit"
+  },
+  "sideEffects": [
+    "*.css"
+  ],
+  "type": "module"
+}

@@ -6,6 +6,9 @@
 import { m } from '../../../__generated__/paraglide/messages.js';
 import { setLocale } from '../../../__generated__/paraglide/runtime.js';
 import { LOCALE_ROUTES, localeOfSegment } from '../_locale.ts';
+// spec: docs/specs/ui/components.md#the-apps-global-stylesheet
+// The global stylesheet comes first, so its `@layer ui-sdk` statement is the page's first layer (T-410).
+import '../../styles/global.css';
 import '../../shell/shell.css';
 
 /**

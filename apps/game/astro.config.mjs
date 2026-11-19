@@ -1,5 +1,6 @@
 import { paraglideVitePlugin } from '@inlang/paraglide-js';
 import solid from '@solidjs/vite-plugin';
+import tailwindcss from '@tailwindcss/vite';
 import { defineConfig } from 'astro/config';
 import {
   createReadStream,
@@ -515,6 +516,9 @@ export default defineConfig({
     routing: { prefixDefaultLocale: true, redirectToDefaultLocale: false }
   },
   vite: {
+    // spec: docs/specs/ui/components.md#the-apps-global-stylesheet
+    // ui-sdk's install step: the app and `@ui-sdk/solid` share one copy of `@ui-sdk/core` in development.
+    optimizeDeps: { exclude: ['@ui-sdk/core'] },
     // spec: docs/specs/game/i18n.md#compiling-the-messages
     // spec: docs/specs/game/shell.md#solid
     // Solid 2 is wired through Vite as its own setup guide does (ADR 0034): `@astrojs/solid-js` 7 supports Solid 1 only.
@@ -523,7 +527,10 @@ export default defineConfig({
       devAssets(),
       basisAssets(),
       paraglideVitePlugin(paraglideOptions),
-      solid()
+      solid(),
+      // spec: docs/specs/ui/components.md#the-apps-global-stylesheet
+      // Tailwind v4 through its Vite plugin builds `src/styles/global.css` and scans `@botzin/ui`'s source (T-410).
+      tailwindcss()
     ],
     // T-392: a released sim is served by `tooling/release serve` (no CORS headers), so the dev server answers `/sim/...`
     // from it on the page's own origin: `?sim=<version>` then loads it as a CDN would serve it.

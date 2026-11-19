@@ -1,0 +1,30 @@
+/*
+ * The package's one stylesheet, imported by the app's global stylesheet after `@ui-sdk/core/web.css`
+ * (`@import "@botzin/ui/styles.css";`).
+ *
+ * Inside a game root (`GameRoot`, `[data-game-ui]`) the game look replaces ui-sdk's default look: every ui-sdk part
+ * there, and every element `web.css` styles by tag, rolls back the `components` layer, where `web.css` sits as `components.ui-sdk`, to the layers below it
+ * (Tailwind's base styles and ui-sdk's behaviour CSS in the top-level `ui-sdk` layer), and the recipes' utilities draw
+ * it from the `game` tokens. A declaration directly in `components` outranks its `ui-sdk` sub-layer whatever the
+ * specificity, so this one rule is enough; custom properties (`--meter-value`) and inline styles are untouched.
+ *
+ * spec: docs/specs/ui/components.md#styles
+ */
+@layer components {
+  :where([data-game-ui])
+    :is(
+      [data-slot],
+      a,
+      button,
+      code,
+      hr,
+      input,
+      kbd,
+      label,
+      select,
+      summary,
+      textarea
+    ) {
+    all: revert-layer;
+  }
+}

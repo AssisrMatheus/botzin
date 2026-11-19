@@ -1,0 +1,41 @@
+/*
+ * The app's global stylesheet (T-410): Tailwind, ui-sdk's default look, the game design system and the UI behaviours,
+ * for the components of `@botzin/ui`. The first three lines are ui-sdk's own setup for a Tailwind app, kept verbatim
+ * (owner, T-403): the `ui-sdk` layer first, so ui-sdk's behaviour CSS loses to everything; `web.css` in `components`,
+ * above Tailwind's base styles and below its utilities.
+ *
+ * spec: docs/specs/ui/components.md#the-apps-global-stylesheet
+ */
+@layer ui-sdk;
+@import 'tailwindcss';
+@import '@ui-sdk/core/web.css' layer(components);
+@import '@botzin/ui/styles.css';
+@import '@botzin/design-system/index.css';
+@import '@botzin/design-system/theme.css';
+@import '@botzin/ui-behaviours/anchor.css';
+@import '@botzin/ui-behaviours/scale.css';
+
+@plugin '@tailwindcss/typography';
+/* `class`: only `form-*` classes style a field; no base rule restyles every input on the page. */
+@plugin '@tailwindcss/forms' {
+  strategy: 'class';
+}
+
+/* The components are source in a workspace package, outside this app's folder: scan it. */
+@source '../../../../packages/ui/src';
+
+/*
+ * spec: docs/specs/ui/components.md#keeping-the-legacy-shell-as-it-is
+ * Until T-413 replaces it, the shell under `src/shell/` (`shell.css`, unlayered) and the canvas must look as they did
+ * before this stylesheet existed. Every rule above sits in a cascade layer; this last layer reverts all of them, back to
+ * the browser's own styles, on every element outside a game root (`[data-game-ui]`): the page, `#game`, the shell, the
+ * canvas and the three.js Inspector. Unlayered rules (`shell.css`, the Inspector's own `<style>`) still win over it, as
+ * before, and custom properties (the tokens) are not touched by `all`. Removed with the legacy shell in T-413.
+ */
+@layer legacy-shell {
+  :where(html, body, #game, #game *):not(
+    :where([data-game-ui], [data-game-ui] *)
+  ) {
+    all: revert;
+  }
+}

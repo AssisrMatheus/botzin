@@ -3,8 +3,8 @@
 > **Status:** Built (T-409). `packages/design-system` (`@botzin/design-system`): three tiers of `game` tokens as CSS
 > custom properties, a Tailwind v4 bridge, a typed per-component map with its reference manifest, the icon atlas specs,
 > the font map and `DESIGN.md`, checked by the colocated `bun test` files and by the DESIGN.md linter
-> (`@google/design.md` 0.4.0, `pnpm --filter @botzin/design-system lint:design`). No component uses it yet: T-410
-> builds the components on it, T-411 and T-412 the stories and visual snapshots. Measurements:
+> (`@google/design.md` 0.4.0, `pnpm --filter @botzin/design-system lint:design`). T-410's `@botzin/ui`
+> builds the shared surfaces on it ([`components.md`](components.md)); T-411 and T-412 the stories and visual snapshots. Measurements:
 > [`../../research/ui-look.md`](../../research/ui-look.md). Decision record: [ADR 0036](../../adr/0036-game-design-tokens.md).
 
 The look of the original's interface, written down so the port can rebuild it in DOM and CSS. Written for the

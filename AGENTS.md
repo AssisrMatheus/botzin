@@ -269,6 +269,14 @@ A task that adds a tunable value adds it to its module's lever group; use the le
 Inspector instead of editing and reloading, then write the chosen value back into source. Build levers with the three.js Inspector's own parameter and settings panels; a
 third-party panel only where ADR 0019 names a need the Inspector cannot meet (owner rule).
 
+## ui-sdk references
+
+`packages/ui` builds its components on [ui-sdk](https://ui-sdk.dev/docs/solid) (`@ui-sdk/solid`, `@ui-sdk/core`;
+ADR 0037, [`docs/specs/ui/components.md`](docs/specs/ui/components.md)). Before using ui-sdk, follow the `ui-sdk` skill
+if it is installed, and read `node_modules/@ui-sdk/solid/docs/llms.txt`. To build a new component, also search
+`node_modules/@ui-sdk/solid/docs/core.md` by heading, and read `rendering.md` next to it. Where the skill's habits differ
+from this repository's (it drops JSDoc on app code and tests with Vitest), the repository's rules win.
+
 ## TypeGPU references
 
 **three.js comes first (owner rule, 2026-11-07).** For GPU compute and GPU timing, use three.js (TSL compute nodes,
@@ -413,7 +421,8 @@ Project skills live in `.agents/skills/<name>/` (Codex reads them there); `.clau
 A new skill gets its symlink in the same commit. They hold procedure and link to the docs for facts:
 `botzin-orchestrator` (the loop, briefs, commits, suites, owner review), `botzin-validation` (roles, oracles, the
 validator pass, run records, frames), `botzin-docs` (tasks, ADRs, specs, research, invariants, handoffs),
-`botzin-mail` (inboxes, Attempt log, replies), `graphify` (third-party: the code graph and its LLM pass over docs), `botzin-browser` (real-GPU agent-browser behind other windows),
+`botzin-mail` (inboxes, Attempt log, replies), `graphify` (third-party: the code graph and its LLM pass over docs), `ui-sdk`
+(third-party, vercel-labs/ui: building with `@ui-sdk/solid` and `@ui-sdk/core`), `botzin-browser` (real-GPU agent-browser behind other windows),
 `botzin-best-practices`, `botzin-architecture` and `botzin-reverse-engineering`.
 
 ## Documentation
