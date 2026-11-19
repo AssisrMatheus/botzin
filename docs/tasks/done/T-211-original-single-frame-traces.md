@@ -39,7 +39,7 @@ Modern preset.
   frame. A trace of the whole frame buffer, the shaders used, the timings, the rendering order, and the elements that
   were rendered", like the WoW single-frame captures in this repo; apitrace chosen over a 32-bit RenderDoc build.
   Windowed, never fullscreen; 800x600 is fine.
-- **From T-210** ([blocked](../blocked/T-210-iceland-recapture-synced-camera.md), `work/t-210/`): the frame-sync stop
+- **From T-210** ([blocked](T-210-iceland-recapture-synced-camera.md), `work/t-210/`): the frame-sync stop
   sequence and `run.py` (attempt 3: sync held in all 12 shots); the windowed prefs (`fullScreen "0"`, `resolution
 "800 600 32"`); the turn-clock fix (`TurnTime`); hiding `MainChatHud`'s children; the wall shots' placement.
 - **apitrace 14.0** (`work/t-210/tools/apitrace-dl/`, digests checked): the win32 `opengl32.dll` wrapper next to the

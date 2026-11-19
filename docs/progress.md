@@ -18,9 +18,9 @@ _Last updated: 2026-11-19_
 
 | State   | Count |
 | ------- | ----- |
-| Open    | 70    |
-| Blocked | 1     |
-| Done    | 315   |
+| Open    | 69    |
+| Blocked | 0     |
+| Done    | 317   |
 
 ## Queued
 
@@ -255,3 +255,4 @@ Earlier: nothing running. Open from the allocation session (T-314 stays open; th
 - 2026-11-19 session 9, close: **T-400 done** (V13, V14 PASS) with T-327, T-328, T-330, T-331, T-340. Owner rule: avoid
   per-frame allocation in the three.js canvas path, a minimal measured residue is accepted, re-profile after each big
   milestone, the React UI is outside the rule (`AGENTS.md`); the gate passes twice on `13578bd-22c36367338c4c5c`.
+- 2026-11-19 session 9: T-210 and T-314 closed as superseded (owner); inventory of the rest in the session 9 handoff.

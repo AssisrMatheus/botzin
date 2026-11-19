@@ -240,3 +240,8 @@ ENABLE_VULKAN_RENDERDOC_CAPTURE=1`, captures under `work/t-210/original/rdc/`), 
   object to a Camera unless `TurnTime` is raised (`game.cs:86-93`); 32-bit RenderDoc is not installed, so no `.rdc`.
 - Owner (2026-11-10): one frame per shot, like the WoW references in `vendor/render-captures/` (framebuffer, render
   order, draws, state, timings), with apitrace. Continued as [T-211](../done/T-211-original-single-frame-traces.md).
+
+### Closed as superseded (owner, 2026-11-19, session 9)
+
+The owner approved closing this task as superseded by T-211 (done: one-frame traces of the original at 12 shots), as
+the orchestrator close note above already recorded on 2026-11-10.

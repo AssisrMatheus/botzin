@@ -62,3 +62,10 @@ T-333's validator ran `--mode levers` on the shared tree (`work/runs/0b22109-6b4
 lists 64 game levers). No earlier `levers` run record exists, so whether HEAD passes is unknown. The batch validator
 of T-327 to T-331 runs `--mode levers` on HEAD (git export under work/) and on the tree, and attributes a difference
 to the child that registered levers at that page (INV-LEVERS-001).
+
+### Closed as superseded (owner, 2026-11-19, session 9)
+
+The owner approved closing this task as superseded: its children T-327 to T-331 are done, T-400 took over its
+scope and is done (V13, V14 PASS), and the owner's 2026-11-19 allocation rule (`AGENTS.md`, "Avoid per-frame and
+per-tick allocation") retires its zero-allocation target. The allocation gate passes on both clocks on the final tree
+(`work/runs/351a8d8-22c36367338c4c5c/f12-alloc1.result`, `f12-alloc2.result`).

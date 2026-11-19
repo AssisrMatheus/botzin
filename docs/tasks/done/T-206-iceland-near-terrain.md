@@ -63,7 +63,7 @@ All from T-197 attempt 2 ([T-197](T-197-iceland-frame-compare.md) Notes, propose
   frame's moment from evidence. (c) Re-scope the frame check to regions the camera offset does not reach.
   Details: `docs/research/second-map.md`, "Near terrain (T-206)".
 - **Answer (owner, 2026-11-10):** (a). A Proton recapture with the camera read in the saved frame is filed as
-  [T-210](../blocked/T-210-iceland-recapture-synced-camera.md), continued as
+  [T-210](T-210-iceland-recapture-synced-camera.md), continued as
   [T-211](../done/T-211-original-single-frame-traces.md) (one apitrace frame per shot, windowed 800x600); T-206 is re-scored on its frames.
 
 ## Attempt log

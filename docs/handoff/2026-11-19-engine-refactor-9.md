@@ -11,7 +11,7 @@
 - [x] 4. Wave 1 validated: T-371 V9 PASS, T-398 and T-401 V10 PASS (done in `a090ae9`); T-394 V11 PASS (closes with the
       wave-2 merge)
 - [x] 5. Wave 2: T-394 done; T-400 done (V13, V14 PASS; owner's allocation rule; gate PASS twice on `13578bd`)
-- [x] 6. Final boundary on `351a8d8-22c36367338c4c5c`, test:e2e fully green, allocation gate twice (below); push
+- [x] 6. Final boundary on `a677794-22c36367338c4c5c` (and `351a8d8`), test:e2e fully green, allocation gate twice; push
 
 ## Why the closing e2e ran at 4 fps (session 8's last runs)
 
@@ -199,3 +199,11 @@ Nothing: no agent, no `bz-*` scope started by this session, no worktree under `w
 2. T-402: the match loads its assets from released bundles (references: `../odinlite-game`, `server:~/dev/rag-assets`,
    `server:~/dev/docker`).
 3. The HUD update after the refactor (T-331 partial diff kept in `work/t400/shell/`).
+
+## Task inventory (end of session 9)
+
+An explorer read every open and blocked task (`work/orch-1119/closable-tasks.md`): 71 files. Closed now as superseded
+with the owner's OK: T-210 (by T-211) and T-314 (by T-400 and the owner's allocation rule). Look complete but have no
+validator PASS (the owner chose not to validate them now): T-290 (cargo-spawning tests' limits, fixed in `4a491f9`,
+`dbe74a0`), T-282 (e2e on the real GPU; box 3 waits on T-303), T-303 (restart counter step). The other 66 have work
+left; T-223 (all missions) is the one parent with open children.
