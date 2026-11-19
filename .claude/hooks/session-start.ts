@@ -47,7 +47,7 @@ if (process.platform === 'linux') {
     const gigabytes =
       Number(readFileSync(`${slice}/memory.current`, 'utf8')) / 2 ** 30;
     lines.push(
-      `- botzin.slice now uses ${gigabytes.toFixed(1)} GB of 20 GB; running jobs: ${jobs === '' ? 'none' : String(jobs.split('\n').length)}.`
+      `- botzin.slice now uses ${gigabytes.toFixed(1)} GB of 22 GB; running jobs: ${jobs === '' ? 'none' : String(jobs.split('\n').length)}.`
     );
   }
 }

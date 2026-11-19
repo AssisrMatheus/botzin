@@ -120,7 +120,7 @@ child.on('exit', (code, signal) => {
   }
   if (oomKills() > oomBefore && code !== 0) {
     fail(
-      'KILLED FOR MEMORY: botzin.slice (18 GB soft, 20 GB hard) ran out. The run is invalid, not a FAIL: run it again when fewer jobs are running, or narrow it.'
+      'KILLED FOR MEMORY: botzin.slice (20 GB soft, 22 GB hard) ran out. The run is invalid, not a FAIL: run it again when fewer jobs are running, or narrow it.'
     );
   }
   if (code !== 0)
