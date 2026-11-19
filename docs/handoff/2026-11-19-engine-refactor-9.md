@@ -8,7 +8,8 @@
 - [x] 1. Leak fix landed (`195b13d`, T-374); worktrees `bisp-7178a46`, `bisp-e0ca1e9`, `t374leak` removed
 - [x] 2. Why e2e ran at 4 fps (below)
 - [x] 3. T-360 done (`004ebf2`): closing suites on one key `195b13d-621d61a1fa6992ea`, records copied to `work/runs/`
-- [ ] 4. Wave 1: T-398 (`c847aaa`, `7838e5a`), T-401 (`092d937`), T-371 (`79f54ce`), T-394 (`c385659`) committed; validation in progress
+- [x] 4. Wave 1 validated: T-371 V9 PASS, T-398 and T-401 V10 PASS (done in `a090ae9`); T-394 V11 PASS (closes with the
+      wave-2 merge)
 - [ ] 5. Wave 2: T-400, zero per-frame allocation
 - [ ] 6. Final boundary, handoff, progress, push
 
@@ -66,3 +67,28 @@ Each went to one fix worker (Sonnet): T-371 to its own agent, T-398 and T-401 to
   queue's `Float64Array` slots (`research/hud-allocation.md`), so the slots become plain records; back with its worker.
 - **Owner, 2026-11-19: HUD work parked** until the HUD update after the refactor. T-331's partial diff is kept unmerged
   (`work/t400/shell/t400-shell.patch`); T-400 closes without the shell area.
+
+## Validations (second pass)
+
+| Task  | Validator  | Verdict | Mutants                         | Commits                          |
+| ----- | ---------- | ------- | ------------------------------- | -------------------------------- |
+| T-371 | V9 (Opus)  | PASS    | 28/30 (R2-05, W4-01 equivalent) | `79f54ce`, console fix `e1ae805` |
+| T-398 | V10 (Opus) | PASS    | 26/28 (R5b, R6b)                | `c847aaa`, `7838e5a`             |
+| T-401 | V10 (Opus) | PASS    | 27/28 (E1)                      | `092d937`, `83df83b`             |
+| T-394 | V11 (Opus) | PASS    | 45/47 (Q3f, Q9b)                | `c385659`, `08594ee`             |
+
+- `e1ae805`: T-371's two dev `console.info` lines failed the e2e "console empty" rows (`dev:effects`, `dev:audio`); the
+  measurement now logs only with `?warmupmetrics`. Missed because T-371's checks ran Classic, preview and restart but not
+  test:e2e: a change that logs in dev needs the e2e console rows.
+- Closing suites at `004ebf2` and `a090ae9` (hook): every suite PASS but test:e2e, which fails only on the two
+  `[dev] allocation` checks.
+
+## T-400 (wave 2)
+
+Shared baseline on `c385659`, key `c385659-3f6dff573f9f9996` (`work/t400/t400-base-1.log`, `t400-base-2.log`): 126 and
+134 unaccepted lines, 72 and 80 of them shell (parked), 5 and 6 HUD overlays (parked), 2 on the manual clock.
+
+- Effects and audio (Sonnet): no site removed. Measured: `sound-player.ts update` and `listener.ts place` box the changed
+  double passed to the native `AudioParam` setter (stubbing the writes removes them; both already write only on change);
+  the per-event helpers stay in Sparkplug (`%GetOptimizationStatus` after a 50 s settle). Cheap rewrites removed nothing
+  and were not merged (`work/t400/effects/t400-effects.patch`). Proposal: `work/t400/proposal-effects.md`.

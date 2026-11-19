@@ -90,3 +90,10 @@ Which test kills which survivor (hand-mutated with work/t394fix/mut.py, every on
 Docs patches: effects.md (line 46 reworded, parity bullet, Covers + `effect-starts.ts`), audio.md (line 47 reworded, voice order of loops vs one-shots stated). Finding 8 is the orchestrator's.
 
 Runs (real GPU, final files): see the reply.
+
+### Validation: V11 (Opus re-architect), second pass, 2026-11-19 - PASS
+
+`T-394: PASS - mutants 45/47 (Q3f, Q9b) - none` (`work/par/val-v11/verdict.md`). Pass 1 (V10) FAILed 30/47 on test
+gaps (`work/par/val-v10/verdict.md`); attempt 2 (`08594ee`) runs the real starts (`effect-starts.ts`) through the
+parity test and pins the values each write carries. `--only dev:effects` 7/7 and `--only dev:audio` 11/11 on the root,
+console rows empty. The rule-3 deviation (effects drain at several fixed points before render) keeps rule 5 (V10).
