@@ -199,6 +199,9 @@ Orchestrator readings of the brief (2026-11-19; a phase that finds one wrong wri
   localized text or per-locale assets, never hard-coded. Supplying Portuguese is then an edit of `pt-BR.json` (and
   per-locale images, if any) and nothing else.
 
+- **Owner, 2026-11-19 (design system, T-409):** the design system may draw on screenshots of the other screens too
+  (starting screen, room screen and the rest), not only the match screen, and on the bitmaps the original uses today.
+
 ## Attempt log
 
 Append one entry per attempt ([`../architecture/agent-loop.md`](../architecture/agent-loop.md#attempt-log-entry)).
