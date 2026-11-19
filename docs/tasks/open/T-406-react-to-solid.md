@@ -65,6 +65,9 @@ attributes and `shell.css`, and no React package is left in the repository.
   and `@solidjs/compiler` at 2.0.1, which the policy admits; typecheck, build and `bun test src/shell src/pages`
   (169 pass) on those. Move to the newest 2.0.x when it is old enough.
 
+- 2026-11-19, owner: "You may use solid .3 from today". Solid 2.0.3 and compiler 2.0.2 restored with their
+  `minimumReleaseAgeExclude` entries; typecheck, build and the shell and page tests pass on them.
+
 ## Attempt log
 
 Append one entry per attempt ([`../architecture/agent-loop.md`](../architecture/agent-loop.md#attempt-log-entry)).

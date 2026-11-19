@@ -56,6 +56,7 @@ export const requiredTypescriptJsdocRules = {
 export default defineConfig([
   globalIgnores([
     '**/__generated__/',
+    '**/project.inlang/cache/',
     'node_modules/',
     '**/node_modules/**',
     'dist/',

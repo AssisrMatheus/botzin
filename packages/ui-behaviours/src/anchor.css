@@ -1,0 +1,50 @@
+/*
+ * spec: docs/specs/ui/behaviours.md#output-attributes-and-custom-properties
+ * The optional stylesheet of @botzin/ui-behaviours (T-407): it turns the attributes and custom properties the
+ * behaviours write into position. Import it once from the app, or write the same rules in the app's own CSS.
+ * Unlayered rules are avoided: everything sits in the `ui-behaviours` layer, so the app's styles win.
+ */
+@layer ui-behaviours {
+  /* The anchor layer: the containing block of every anchored element inside it. */
+  [data-anchor-layer] {
+    position: relative;
+  }
+
+  /*
+   * An anchored element: both insets of each axis come from one target site, which collapses the containing block to
+   * that point; justify-self and align-self pick which of the element's own sites lands on it. The live drag offset
+   * is a translate, so a drag frame touches no layout property.
+   */
+  [data-anchored] {
+    align-self: var(--anchor-align, start);
+    anchor-name: var(--anchor-name, none);
+    bottom: var(--anchor-inset-bottom, auto);
+    height: max-content;
+    justify-self: var(--anchor-justify, left);
+    left: var(--anchor-inset-left, auto);
+    position: absolute;
+    right: var(--anchor-inset-right, auto);
+    top: var(--anchor-inset-top, auto);
+    width: max-content;
+    z-index: var(--window-z, auto);
+  }
+
+  [data-window-handle] {
+    cursor: grab;
+    touch-action: none;
+    user-select: none;
+  }
+
+  [data-dragging] [data-window-handle] {
+    cursor: grabbing;
+  }
+
+  /* A locked window advertises no drag it will not perform. */
+  [data-locked] [data-window-handle] {
+    cursor: auto;
+  }
+
+  [data-dragging] {
+    will-change: translate;
+  }
+}

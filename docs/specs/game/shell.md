@@ -89,7 +89,7 @@ props and returns markup, so it renders from a literal props object.
 
 ## Solid
 
-The shell's components are Solid 2 (`solid-js` and `@solidjs/web` 2.0.1, T-406), wired through Vite as Solid's own
+The shell's components are Solid 2 (`solid-js` and `@solidjs/web` 2.0.3, T-406), wired through Vite as Solid's own
 setup guide does, because `@astrojs/solid-js` 7 supports Solid 1 only ([ADR 0034](../../adr/0034-solid-2-through-vite.md)):
 
 - `astro.config.mjs` adds `@solidjs/vite-plugin` to Vite's plugins without `ssr`, so the client's JSX compiles to

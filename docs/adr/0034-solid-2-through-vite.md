@@ -29,7 +29,7 @@
 
 ## Decision
 
-1. **Solid 2.0.1** (`solid-js`, `@solidjs/web`; the newest 2.0 the release-age policy admits on 2026-11-19, `@solidjs/compiler` 2.0.1) is the shell's UI library; React, `react-dom`, `@astrojs/react` and
+1. **Solid 2.0.3** (`solid-js`, `@solidjs/web`; `@solidjs/compiler` 2.0.2) is the shell's UI library; React, `react-dom`, `@astrojs/react` and
    `@types/react*` are removed.
 2. **Compile through Vite with Solid's own plugin.** `apps/game/astro.config.mjs` adds `@solidjs/vite-plugin` 3.0.1
    (`solid()`, no `ssr`) to `vite.plugins`; client JSX compiles to non-hydratable DOM code. No Astro integration and
@@ -72,5 +72,6 @@
 - Inline styles are objects keyed by CSS property names with explicit units; boolean ARIA states are written as the
   strings `"true"` and `"false"`.
 - Until `@astrojs/solid-js` 8, no component renders on the server; the follow-up in Decision 7 is filed under T-403.
-- The release-age policy stays whole: 2.0.3 (published 2026-11-19) and compiler 2.0.2 were younger than it, so the
-  orchestrator pinned 2.0.1 instead of excluding them. Move to the newest 2.0.x once it is old enough.
+- `pnpm-workspace.yaml` `minimumReleaseAgeExclude` lists `solid-js`, `@solidjs/web`, `@solidjs/signals` 2.0.3 and
+  `@solidjs/compiler` 2.0.2 with its native packages: published 2026-11-19, younger than the release-age policy,
+  allowed by the owner the same day.

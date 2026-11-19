@@ -11,3 +11,4 @@ that pin it. A spec lists the code it governs in `## Covers` once that code exis
 | [`game/`](game/index.md)             | The browser game: the app shell, and the engine, scenes and assets series |
 | [`networking/`](networking/index.md) | The relay protocol and the NAT verification harness                       |
 | [`release/`](release/index.md)       | The sim, client and assets versions                                       |
+| [`ui/`](ui/index.md)                 | Shared DOM UI packages: behaviours (anchoring, dragging, windowing)       |

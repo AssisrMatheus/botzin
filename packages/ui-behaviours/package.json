@@ -1,0 +1,49 @@
+{
+  "description": "Framework-neutral UI behaviours (anchoring, dragging, windows) with a thin Solid 2 binding, as source the consuming app compiles (T-407)",
+  "devDependencies": {
+    "@botzin/eslint-config": "workspace:*",
+    "@types/bun": "^1.3.14",
+    "eslint": "^9.39.5",
+    "solid-js": "2.0.3",
+    "typescript": "^5.9.3"
+  },
+  "exports": {
+    "./anchor": {
+      "import": "./src/anchor/index.ts",
+      "types": "./src/anchor/index.ts"
+    },
+    "./anchor.css": "./src/anchor.css",
+    "./drag": {
+      "import": "./src/drag/index.ts",
+      "types": "./src/drag/index.ts"
+    },
+    "./solid": {
+      "import": "./src/solid/index.ts",
+      "types": "./src/solid/index.ts"
+    },
+    "./window": {
+      "import": "./src/window/index.ts",
+      "types": "./src/window/index.ts"
+    }
+  },
+  "name": "@botzin/ui-behaviours",
+  "peerDependencies": {
+    "solid-js": "2.0.3"
+  },
+  "peerDependenciesMeta": {
+    "solid-js": {
+      "optional": true
+    }
+  },
+  "private": true,
+  "scripts": {
+    "lint": "bun lint --no-script --max-warnings 0",
+    "lint:fix": "bun lint --no-script --fix --max-warnings 0",
+    "test": "bun test",
+    "typecheck": "tsc --noEmit"
+  },
+  "sideEffects": [
+    "*.css"
+  ],
+  "type": "module"
+}
