@@ -31,3 +31,4 @@ and only the owner changes them.
 | [`platform.md`](platform.md)     | Renderer, runtime, hosting; Windows/Linux/macOS; agent-browser; frame-rate motion                                                 |
 | [`release.md`](release.md)       | Sim, client and assets versions: one sim per match, a client pins its assets, a match its client, published versions never change |
 | [`structure.md`](structure.md)   | Modularity, languages (TS shell, Rust/WASM core), where code lives                                                                |
+| [`ui.md`](ui.md)                 | Web/shell UI: data-driven, deterministic, pure; interpolated animation                                                            |

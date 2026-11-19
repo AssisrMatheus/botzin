@@ -1,0 +1,192 @@
+# T-403: UI refactor (milestone, parent)
+
+- **Goal:** G1
+- **Agent:** re-architect (one Opus agent per phase, one phase at a time; orchestrator: main loop)
+- **Oracle:** every phase's own oracle, then the closing phase T-415 (completion line, e2e, Classic, MVP, Storybook
+  build, one Opus validator over the whole milestone)
+- **Attempts:** 0/3
+- **Depends on:** T-360 (done)
+
+## Objective
+
+Replace the React shell HUD with a localized, scalable, event-driven Solid UI built from pure components in
+`packages/`, fed by container components in `apps/game`, with a design system taken from the original game.
+
+## Scope
+
+- Only the web/shell HUD. World-space HUD (player plates) and HUD that must update every frame (wind compass, radar)
+  stay in the three.js canvas and keep working with scaling.
+- This milestone **overrides and should solve the other open HUD tasks** (T-331, T-327 and any other HUD task: each
+  phase that makes one obsolete says so in that task and the closing phase moves it).
+
+## Phases (children, in order; each depends on the one before)
+
+| Task  | Phase                                                                            |
+| ----- | -------------------------------------------------------------------------------- |
+| T-404 | Astro at the latest v7                                                           |
+| T-405 | Paraglide JS localization (en, pt-BR) and Astro i18n routing (`/`, `/en`, `/br`) |
+| T-406 | React removed in favour of Solid 2.0                                             |
+| T-407 | `packages/ui-behaviours`: anchoring and dragging/windowing                       |
+| T-408 | `packages/ui-behaviours`: DPI-aware scaling and zoom-aware UI                    |
+| T-409 | Design system and `DESIGN.md` from the original UI; three-tier `game` tokens     |
+| T-410 | UI components package (pure components; ui-sdk, Tailwind, cva)                   |
+| T-411 | Storybook app, a story for every UI element                                      |
+| T-412 | UI testing (Testing Library and Storybook on Bun test, colocated)                |
+| T-413 | The HUD elements, pure components plus containers, on the event bus              |
+| T-414 | `docs/best-practices/ui.md`, AGENTS.md, skills and specs brought in line         |
+| T-415 | Closing: all tests, suites, e2e, validation; superseded HUD tasks closed         |
+
+Each phase agent files its own child task file from `template.md` (id above), works only its phase, appends its
+Attempt log, and leaves the tree for the orchestrator to review and commit. **No tests, validation or e2e runs before
+T-412 at the earliest; full suites only in T-415** (owner: the work is unrelated to the canvas). The hooks still
+lint, typecheck and test edited workspaces on stop: fix what they report, do not go looking for more.
+
+## Owner brief (2026-11-19, verbatim; the source for every phase)
+
+May write: any specs, invariants, tasks, docs and code as needed, AGENTS.md included.
+
+- Packages import each other, apps import packages.
+- Use Vite wherever needed.
+- Use the `gh api` CLI to explore documentation and fetch GitHub content as raw text.
+- It's all TypeScript and Bun.
+- Tooling/linter settings and rules are reusable packages too, which the other packages and apps import and re-use.
+
+Required languages: English and Brazilian Portuguese. The original assets already contain these, and we use exactly
+the same terms when implementing an existing UI.
+
+Phases:
+
+- Update Astro to latest v7.
+- Install https://github.com/generaltranslation/paraglide-js for localization; every UI component MUST be localized.
+  Set up Astro internationalization: `/` redirects to the user's language or English as fallback. `/br` or `/en` is
+  required. The user might override this or manually type the other `/[lang]`, and if they do, we should not keep
+  re-redirecting them.
+- Remove React in favour of Solid 2.0: https://docs.solidjs.com/llms.txt;
+  https://docs.astro.build/en/guides/integrations-guide/solid-js/
+- Create a functional-pattern `./packages/ui-behaviours` package that copies `../odinlite-game` anchoring and
+  dragging/windowing behaviours. Its implementation should be the same as how https://github.com/vercel-labs/ui
+  implements its own shareable behaviours. Explore its repository and code and implement it similarly.
+- Same package: copy `../odinlite-game` scaling behaviours for DPI-aware/scaling and zoom-aware UI, implemented the
+  same way vercel-labs/ui implements its shareable behaviours.
+- Generate a design system and https://github.com/google-labs-code/design.md from the original game UI: fonts,
+  colours, style, texture, taste. Use UI elements extracted from the original game files and read screenshots taken
+  from the Proton game. The design system MUST FOLLOW a three-tier token system with primitive + semantic + synthetic
+  tokens:
+  https://github.com/perimetre/framework/blob/main/packages/ui/src/docs/DesignTokens.stories.mdx and
+  https://github.com/perimetre/framework/blob/main/packages/ui/src/docs/TokenNamingConventions.stories.mdx, but
+  **WITHOUT BRANDING**; the prefix is `game`. Team colours are the same red-white as the original BUT the user will
+  be able to customize/override those.
+- Create a new UI-components-only package in `./packages`. It holds all the UI components; every component here is a
+  pure component. Storybook is not here. It strictly uses: https://ui-sdk.dev/docs/core; https://ui-sdk.dev/docs/solid;
+  https://github.com/vercel-labs/ui/tree/main/apps/docs/app/sink. Install `@ui-sdk/solid` and `@ui-sdk/core` with
+  pnpm. Add `optimizeDeps: { exclude: ["@ui-sdk/core"] }` to `vite.config.ts`, so the app and `@ui-sdk/solid` share
+  one copy of the core in development. It uses Tailwind CSS (https://tailwindcss.com/docs/installation/using-vite).
+  Import the default styles once at the app's entry: `import "@ui-sdk/core/web.css"`. If the app uses Tailwind CSS,
+  start its global stylesheet with these lines instead, in place of its own `@import "tailwindcss"`, so Tailwind's
+  base styles don't reset them: `@layer ui-sdk; @import "tailwindcss"; @import "@ui-sdk/core/web.css" layer(components);`.
+  Add a note to AGENTS.md: before using ui-sdk, follow the ui-sdk skill if it's installed, and read
+  `node_modules/@ui-sdk/solid/docs/llms.txt`. To build a new component, also search
+  `node_modules/@ui-sdk/solid/docs/core.md` by heading, and read `rendering.md` next to it. Run:
+  `npx skills@latest add vercel-labs/ui --skill ui-sdk`.
+- Set up Storybook in `./apps` (instead of Ladle like odinlite): https://storybook.js.org/docs/ai/best-practices;
+  https://storybook.js.org/docs/ai/setup; https://storybook.js.org/docs/writing-stories/typescript;
+  https://storybook.js.org/addons/storybook-solidjs-vite#docgen. Automatic controls from props and docs; components
+  manifest for AI agents; set up addons; CSF Next. A story for every single UI element.
+- UI testing comes from Testing Library and Storybook; uses Bun test; tests are colocated where applicable.
+- Break down the UI elements, from left/right, top to bottom: Score, TeamBalance, MOTDArea, RoundTimer,
+  GameLeaderboard, ChatWindow, ChatInput, AimDirection, PowerBar, Inventory + InventorySlot. (Radar and compass are
+  not part of this: they come from the three.js canvas.)
+- Write `docs/best-practices/ui.md` if it does not exist yet.
+
+Rules:
+
+- Invariant: UI is data-driven, deterministic, pure, while animations are tweened/interpolated between states, never
+  extrapolated. Leaf UI elements may use their own non-deterministic time, state and counters, because nothing reads
+  them back. (Filed as INV-UI-001.)
+- Components, when not using the Vercel ui-sdk, use `cva@beta` (https://cva.style/beta/getting-started/whats-new/;
+  https://github.com/joe-bell/cva/blob/main/examples/beta/astro-with-tailwindcss/src/components/button.astro;
+  https://cva.style/beta/examples/other-use-cases/), with tailwind-merge and cva's own `clsx`.
+- CSS variables control unknowns and variables.
+- Animations, tweens and easing use https://animejs.com/documentation throughout. We follow the original game's
+  easing and timings: if it is linear, so be it. Use this tween table:
+
+```css
+@theme inline {
+  /* These custom curves are made by Benjamin De Cock */
+  /* REF: https://animations.dev/learn/easing-curves */
+  --ease-pui-in-quad: cubic-bezier(0.55, 0.085, 0.68, 0.53);
+  --ease-pui-in-cubic: cubic-bezier(0.55, 0.055, 0.675, 0.19);
+  --ease-pui-in-quart: cubic-bezier(0.895, 0.03, 0.685, 0.22);
+  --ease-pui-in-quint: cubic-bezier(0.755, 0.05, 0.855, 0.06);
+  --ease-pui-in-expo: cubic-bezier(0.95, 0.05, 0.795, 0.035);
+  --ease-pui-in-circ: cubic-bezier(0.6, 0.04, 0.98, 0.335);
+
+  --ease-pui-out-quad: cubic-bezier(0.25, 0.46, 0.45, 0.94);
+  --ease-pui-out-cubic: cubic-bezier(0.215, 0.61, 0.355, 1);
+  --ease-pui-out-quart: cubic-bezier(0.165, 0.84, 0.44, 1);
+  --ease-pui-out-quint: cubic-bezier(0.23, 1, 0.32, 1);
+  --ease-pui-out-expo: cubic-bezier(0.19, 1, 0.22, 1);
+  --ease-pui-out-circ: cubic-bezier(0.075, 0.82, 0.165, 1);
+
+  --ease-pui-in-out-quad: cubic-bezier(0.455, 0.03, 0.515, 0.955);
+  --ease-pui-in-out-cubic: cubic-bezier(0.645, 0.045, 0.355, 1);
+  --ease-pui-in-out-quart: cubic-bezier(0.77, 0, 0.175, 1);
+  --ease-pui-in-out-quint: cubic-bezier(0.86, 0, 0.07, 1);
+  --ease-pui-in-out-expo: cubic-bezier(1, 0, 0, 1);
+  --ease-pui-in-out-circ: cubic-bezier(0.785, 0.135, 0.15, 0.86);
+}
+```
+
+- Three-tier token system (primitive + semantic + synthetic), links above, **without branding**, prefix `game`.
+- Uses Tailwind; create any Tailwind plugin as needed, made as "UI behaviours" in the vercel-labs/ui manner. Also
+  use https://github.com/tailwindlabs/tailwindcss-typography and https://github.com/tailwindlabs/tailwindcss-forms.
+- `./packages` are "dumb": for Tailwind-built elements, library `dist` files, built files and so on, the consumer
+  (mostly an app in `./apps`) is what actually builds whatever is needed. It never imports a `dist`, only the source.
+- Must be DPI-scalable. Users will also be able to change UI scaling through a setting; for now they press
+  Ctrl+/Cmd+ to scale up/down, like `../odinlite-game`.
+- UI elements are NEVER updated every frame FROM THE SIM; they are event-based. Example: the power bar charges while
+  the user holds the mouse button. The sim tells the UI something like `{ event: 'powerCharging:start' }` and
+  `{ event: 'powerCharging:end' }` (examples; find better names or actions), and the UI uses anime.js to tween the
+  frames with the same timing, speed and easing (here linear) the sim expects; ping-pong style.
+- UI elements emit and listen to events on the event bus the three.js game also emits to and listens on.
+- Complex UI state uses the reducer-like pattern implemented in `../odinlite-game`, but SolidJS best practices matter
+  more. Simple state is local state.
+- A pure component may hold local state to control itself or its children.
+- Uncontrolled components are heavily preferred over controlled ones; prefer attributes + CSS classes + Tailwind
+  utilities over handling things in JS, unless the feature requires it or it is cleaner.
+- Not every UI is anchored (to the window or to other elements), but the in-game match UI is.
+- MOST components have two base variants besides those their requirements define: `preset="classic"` and
+  `preset="modern"`. For now only `preset="classic"` is implemented.
+- ALL components also have a `theme` variant. For now only `theme="original"`.
+- Components must be RSC-compatible: a client-only component only at the closest leaf of the tree that needs it; and
+  they must avoid CLS.
+- Performance matters; favour hardware-accelerated UI updates (https://motion.dev/docs/performance;
+  https://reactz2h.com/chapter_13_animation_and_advanced_ui/series_01_framer_motion_fundamentals/performance_optimization).
+- Only the LATEST main browsers: Safari, Firefox, Chrome (and Chromium variants) and Edge.
+- Components split into presentational (pure, in `./packages`) and, in each app, a container component that feeds
+  the pure component. A container may compose several pure components.
+- Event listeners are always disposed/unsubscribed.
+- Elements and packages are tree-shakeable.
+
+References: `../odinlite-game` UI implementation, heavily (it has many of these patterns, with React + Ladle instead
+of Solid + Storybook); https://github.com/vercel-labs/ui/tree/main/apps/docs/app/sink.
+
+## Notes / evidence
+
+Orchestrator readings of the brief (2026-11-19; a phase that finds one wrong writes it under Questions):
+
+- Astro is already 7.4.4 (`apps/game/package.json`); T-404 moves it and its integrations to the newest 7.x.
+- `solid-js` `latest` is 2.0.3 on npm (2026-11-19).
+- "React-testing-library" with React removed is read as Testing Library for Solid (`@solidjs/testing-library`).
+- "RSC-compatible" in Solid/Astro is read as: server-renderable with no client JS, hydrated (`client:*`) only at the
+  closest leaf that needs it.
+- Storybook "in `./app`" is read as a new app `apps/storybook` (`@botzin/storybook`).
+- ADR 0023 (Classic HUD scales in a centred 4:3 box by box/800) meets the new scaling behaviours in T-408: that phase
+  writes the ADR that amends or supersedes it.
+- Phase agents run on Opus (`re-architect`), by the owner's instruction for this milestone.
+
+## Questions
+
+## Attempt log
+
+Append one entry per attempt ([`../architecture/agent-loop.md`](../architecture/agent-loop.md#attempt-log-entry)).

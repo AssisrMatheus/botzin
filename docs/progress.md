@@ -256,3 +256,6 @@ Earlier: nothing running. Open from the allocation session (T-314 stays open; th
   per-frame allocation in the three.js canvas path, a minimal measured residue is accepted, re-profile after each big
   milestone, the React UI is outside the rule (`AGENTS.md`); the gate passes twice on `13578bd-22c36367338c4c5c`.
 - 2026-11-19 session 9: T-210 and T-314 closed as superseded (owner); inventory of the rest in the session 9 handoff.
+- 2026-11-19: **UI refactor milestone filed (owner): parent T-403**, phases T-404 to T-415, one Opus agent per phase in
+  order; INV-UI-001 added (`invariants/ui.md`). It overrides the parked HUD tasks (T-331, T-327). Running: T-404
+  (Astro latest v7).
