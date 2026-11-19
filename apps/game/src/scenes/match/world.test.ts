@@ -107,6 +107,7 @@ const rig = (events: Events, failing?: Failing) => {
   const camerasSeen: unknown[] = [];
   const shadowViews: number[] = [];
   const sceneSeconds: number[] = [];
+  const dropFovs: number[] = [];
   const worldViews: Float64Array[] = [];
   const features: unknown[] = [];
   const refuse: { setFeatures: Error | undefined } = { setFeatures: undefined };
@@ -154,7 +155,14 @@ const rig = (events: Events, failing?: Failing) => {
         },
         mesh: group('drops'),
         /** Fake: update. */
-        update: () => {
+        update: (
+          _renderer: unknown,
+          _seconds: number,
+          _camera: unknown,
+          _wind: unknown,
+          horizontalFov: number
+        ) => {
+          dropFovs.push(horizontalFov);
           events.push('precipitation.update');
         }
       };
@@ -320,6 +328,7 @@ const rig = (events: Events, failing?: Failing) => {
 
   return {
     camerasSeen,
+    dropFovs,
     features,
     filter,
     parts: parts as never as WorldParts,
@@ -767,6 +776,22 @@ describe('the world part of a frame', () => {
     expect(built.view[WORLD_DETAIL_HEIGHT]).toBe(480);
     expect(fakes.shadowViews).toEqual([2500]);
     expect(fakes.sceneSeconds).toEqual([2.5]);
+  });
+
+  // spec: docs/specs/game/scenes/match.md#the-scene
+  test('T-400: updateFrom reads the field of view from the applied rig and does what update does for the same value', async () => {
+    const direct = await framed('iceland', 1);
+    const fromField = await framed('iceland', 1);
+    const view = { deviceHeight: 600, deviceWidth: 1000 };
+
+    direct.built.update(SNAPSHOT, viewOf(direct.events), view, 77.25);
+    fromField.built.updateFrom(SNAPSHOT, viewOf(fromField.events), view, {
+      horizontal: 77.25
+    });
+    expect(fromField.events).toEqual(direct.events);
+    expect(fromField.fakes.dropFovs).toEqual([77.25]);
+    expect(direct.fakes.dropFovs).toEqual([77.25]);
+    expect([...fromField.built.view]).toEqual([...direct.built.view]);
   });
 
   test('the detail height is 600 while the viewport has no width', async () => {

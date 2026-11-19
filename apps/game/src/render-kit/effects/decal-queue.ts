@@ -38,12 +38,23 @@ export const createDecalQueue = (capacity = MAX_DECALS) => {
   let head = 0;
   let count = 0;
 
-  /** Frees every decal older than the timeout; they are the oldest, so they are at the head (`prepRenderImage`). */
-  const purge = (now: number) => {
-    while (count > 0 && now - (born[head] ?? 0) > DECAL_TIMEOUT_MS) {
+  /**
+   * Frees every decal older than the timeout, the time read from `clock.ms`; they are the oldest, so they are at the head
+   * (`prepRenderImage`). A double read from a field and passed to a call that is not inlined is a new heap number every frame
+   * (T-400).
+   */
+  const purgeFrom = (clock: { readonly ms: number }) => {
+    while (count > 0 && clock.ms - (born[head] ?? 0) > DECAL_TIMEOUT_MS) {
       head = (head + 1) % capacity;
       count -= 1;
     }
+  };
+  /** The clock {@link purge} hands to {@link purgeFrom}: one object, rewritten per call. */
+  const pace = { ms: 0 };
+  /** {@link purgeFrom} with the time as an argument. */
+  const purge = (now: number) => {
+    pace.ms = now;
+    purgeFrom(pace);
   };
 
   /**
@@ -78,6 +89,7 @@ export const createDecalQueue = (capacity = MAX_DECALS) => {
     capacity,
     clear,
     purge,
+    purgeFrom,
     /** The decals the queue holds. */
     size: () => count
   };

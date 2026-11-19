@@ -693,14 +693,18 @@ export const loadSingleCannonEffects = async ({
   });
 
   /**
-   * The frame's whole milliseconds (`(U32)(dt * 1000)`). `snapshot` is the latest one, at this frame's alpha: the bots' water
+   * The frame's whole milliseconds (`(U32)(dt * 1000)`), read from `clock.deltaMs`: a double read from a field and passed to a
+   * call that is not inlined is a new heap number every frame (T-400). `snapshot` is the latest one, at this frame's alpha: the bots' water
    * rules (T-184) emit at the positions it interpolates.
    */
-  const advance = (deltaMs: number, snapshot?: RenderSnapshot) => {
+  const advanceFrom = (
+    clock: { readonly deltaMs: number },
+    snapshot?: RenderSnapshot
+  ) => {
     applyExact(effectsParams.exactAdditive);
     // The exact accumulation sums the encoded colours as they are; the approximation follows its own lever.
     encodedAdditive.value = exactOn || effectsParams.encodedAdditive ? 1 : 0;
-    const ms = Math.max(0, Math.trunc(deltaMs));
+    const ms = Math.max(0, Math.trunc(clock.deltaMs));
 
     if (ms === 0) {
       return;
@@ -1317,9 +1321,18 @@ export const loadSingleCannonEffects = async ({
     group.removeFromParent();
   };
 
+  /** The clock {@link advance} hands to {@link advanceFrom}: one object, rewritten per call. */
+  const pace = { deltaMs: 0 };
+  /** {@link advanceFrom} with the milliseconds as an argument (tests, the debug advance). */
+  const advance = (deltaMs: number, snapshot?: RenderSnapshot) => {
+    pace.deltaMs = deltaMs;
+    advanceFrom(pace, snapshot);
+  };
+
   return {
     acquireProjectile,
     advance,
+    advanceFrom,
     applyShake,
     /** Binds the scene-owned queue before the first tick. */
     bindTriggerQueue: (queue: EffectTriggerQueue) => {

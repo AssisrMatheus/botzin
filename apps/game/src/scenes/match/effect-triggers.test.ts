@@ -965,6 +965,27 @@ describe('the lightning bridge and the ground ray', () => {
     expect(lightning.describe()[1]?.active).toHaveLength(0);
   });
 
+  // spec: docs/specs/game/scenes/match.md#the-scene
+  test('T-400: updateFrom draws every pool at the clock.seconds like update at those seconds', () => {
+    const rules = [
+      { ...STOCK_LIGHTNING, strikesPerMinute: 5 },
+      { ...STOCK_LIGHTNING, strikesPerMinute: 0 }
+    ];
+    const direct = lightningHarness({ rules });
+    const fromClock = lightningHarness({ rules });
+    const camera = new PerspectiveCamera();
+
+    for (const lightning of [direct.lightning, fromClock.lightning]) {
+      lightning.strikeAt(1, 2, 0);
+    }
+    direct.lightning.update(0.75, 200, camera);
+    fromClock.lightning.updateFrom({ seconds: 0.75 }, 200, camera);
+    expect(fromClock.lightning.describe()).toEqual(direct.lightning.describe());
+    expect(fromClock.lightning.describe()[0]?.spawned).toBe(2);
+    fromClock.lightning.updateFrom({ seconds: 5 }, 200, camera);
+    expect(fromClock.lightning.describe()[0]?.active).toHaveLength(0);
+  });
+
   test('a bridge that cannot be made reports its message and builds no strike', () => {
     const messages: string[] = [];
     const lightning = createMatchLightning({
@@ -1090,6 +1111,8 @@ describe('the effects as the body drives them', () => {
     const part = {
       /** Advances the fake. */
       advance: () => undefined,
+      /** Ages nothing, from the clock. */
+      advanceFrom: () => undefined,
       /** Releases the fake. */
       dispose: () => undefined,
       /** Resets the fake. */
@@ -1098,7 +1121,8 @@ describe('the effects as the body drives them', () => {
     const effects = createMatchEffects({
       cannon: {
         /** Nothing ages here. */
-        advance: () => undefined,
+        /** Ages nothing, from the clock. */
+        advanceFrom: () => undefined,
         /** Takes the scene's queue. */
         bindTriggerQueue: starts.bind,
         /** Releases the fake. */
@@ -1145,8 +1169,8 @@ describe('the effects as the body drives them', () => {
     let queue: EffectTriggerQueue | undefined;
     const cannon = {
       /** Ages the started effect. */
-      advance: (ms: number) => {
-        if (age >= 0) age += ms;
+      advanceFrom: (clock: { readonly deltaMs: number }) => {
+        if (age >= 0) age += clock.deltaMs;
       },
       /** Receives the scene queue. */
       bindTriggerQueue: (value: EffectTriggerQueue) => {
@@ -1170,6 +1194,8 @@ describe('the effects as the body drives them', () => {
     const part = {
       /** Advances the fake. */
       advance: () => undefined,
+      /** Ages nothing, from the clock. */
+      advanceFrom: () => undefined,
       /** Releases the fake. */
       dispose: () => undefined,
       /** Resets the fake. */
@@ -1212,6 +1238,15 @@ describe('the effects as the body drives them', () => {
         args.push([name + '.advance', deltaMs, ...rest]);
 
         return log.push(name + '.advance ' + String(deltaMs));
+      },
+      /** The stand-in `advanceFrom`: it records what `advance` records, from the clock. */
+      advanceFrom: (
+        clock: { readonly deltaMs: number },
+        ...rest: unknown[]
+      ) => {
+        args.push([name + '.advance', clock.deltaMs, ...rest]);
+
+        return log.push(name + '.advance ' + String(clock.deltaMs));
       },
       /** The stand-in `dispose`: it records what the code under test calls. */
       dispose: () => log.push(name + '.dispose'),
@@ -1294,6 +1329,20 @@ describe('the effects as the body drives them', () => {
     ]);
   });
 
+  // spec: docs/specs/game/engine/effects.md#the-trigger-queue-drained-once-per-frame
+  test('T-400: advanceFrom reads the frame time from the clock and advances the same parts in the same order as advance', () => {
+    const fromArgument = driven();
+    const fromClock = driven();
+    const snap = { tick: 9 } as never;
+
+    fromArgument.effects.advance(16.5, snap);
+    fromClock.effects.advanceFrom({ deltaMs: 16.5 }, snap);
+    expect(fromClock.log).toEqual(fromArgument.log);
+    expect(fromClock.args).toEqual(fromArgument.args);
+    expect(fromClock.log).toContain('cannon.advance 16.5');
+    expect(fromClock.log).toContain('decals.advance 16.5');
+  });
+
   test('time advances the cannon, the world emitters, then the decals, with the frame time', () => {
     const { effects, log } = driven();
 
@@ -1346,7 +1395,8 @@ describe('the effects as the body drives them', () => {
       cannon: undefined,
       decals: {
         /** Ages nothing. */
-        advance: () => undefined,
+        /** Ages nothing, from the clock. */
+        advanceFrom: () => undefined,
         /** Frees nothing. */
         dispose: () => undefined,
         /** Resets nothing. */

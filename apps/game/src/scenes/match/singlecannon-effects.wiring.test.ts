@@ -50,4 +50,17 @@ describe("the cannon assembly's use of the triggers", () => {
     expect(text).toContain('starts.bind(queue);');
     expect(text).toContain('startTrigger: starts.startTrigger,');
   });
+
+  // spec: docs/specs/game/engine/effects.md#the-trigger-queue-drained-once-per-frame
+  test('T-400: the frame time reaches the pools through the clock field, and advance only fills it', async () => {
+    const text = await source();
+
+    expect(text).toContain(
+      'const ms = Math.max(0, Math.trunc(clock.deltaMs));'
+    );
+    expect(text).toContain(
+      'const advance = (deltaMs: number, snapshot?: RenderSnapshot) => { pace.deltaMs = deltaMs; advanceFrom(pace, snapshot); };'
+    );
+    expect(text).toContain('advanceFrom, applyShake,');
+  });
 });

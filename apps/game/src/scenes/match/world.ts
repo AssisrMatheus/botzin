@@ -204,6 +204,16 @@ export type MatchWorld = Readonly<{
     viewport: WorldViewport,
     horizontalFov: number
   ) => void;
+  /**
+   * {@link update} with the horizontal field of view read from `applied.horizontal` instead of an argument: a double read
+   * from a field and passed to a call that is not inlined is a new heap number every frame (T-400). The same writes.
+   */
+  updateFrom: (
+    snapshot: RenderSnapshot,
+    sceneView: SceneViewOf,
+    viewport: WorldViewport,
+    applied: { readonly horizontal: number }
+  ) => void;
   /** The map world's per-frame view cells (`WORLD_*`), refilled each frame. */
   view: Float64Array;
 }>;
@@ -550,6 +560,47 @@ export const createMatchWorld = async (
   /** The map world's view cells (`WORLD_*`), refilled each frame. */
   const view = new Float64Array(WORLD_VIEW_CELLS);
 
+  /** The horizontal field of view {@link MatchWorld.update} hands to {@link updateFrom}: one object, rewritten per call. */
+  const fov = { horizontal: 0 };
+  /** The world part of a frame, the field of view read from `applied` (T-400). */
+  const updateFrom: MatchWorld['updateFrom'] = (
+    snapshot,
+    sceneView,
+    viewport,
+    applied
+  ) => {
+    view[WORLD_CANVAS_HEIGHT] = renderer.domElement.height;
+    view[WORLD_DETAIL_HEIGHT] =
+      viewport.deviceWidth > 0
+        ? (DETAIL_VIEWPORT_WIDTH * viewport.deviceHeight) / viewport.deviceWidth
+        : 600;
+    world.update(camera, clock, view);
+    view[WORLD_CLOCK_S] = clock.seconds;
+    sceneObjects.updateFrom(view, WORLD_CLOCK_S, sceneView(snapshot));
+    // The drops advance by the frame's time around this frame's eye, in the sky's wind (T-196).
+    const { windDirection, windSpeed } = snapshot.hud;
+    // One store per branch: a merged `windSpeed > 0 ? windSpeed : 0` is a double the optimised code boxes (T-330).
+    if (windSpeed > 0) {
+      skyWind[0] = windDirection[0] * windSpeed;
+      skyWind[1] = windDirection[1] * windSpeed;
+      skyWind[2] = windDirection[2] * windSpeed;
+    } else {
+      skyWind[0] = windDirection[0] * 0;
+      skyWind[1] = windDirection[1] * 0;
+      skyWind[2] = windDirection[2] * 0;
+    }
+    // eslint-disable-next-line @typescript-eslint/prefer-for-of -- a `for of` makes an iterator per call on the frame path (T-330)
+    for (let index = 0; index < precipitation.length; index += 1) {
+      precipitation[index]?.update(
+        renderer,
+        clock.seconds,
+        camera,
+        skyWind,
+        applied.horizontal
+      );
+    }
+  };
+
   return {
     /** The id of the preset the pipeline runs. */
     activePresetId: () => activePreset.id,
@@ -606,38 +657,10 @@ export const createMatchWorld = async (
     toneGrade: () => toneGrade,
     /** The world part of a frame. */
     update: (snapshot, sceneView, viewport, horizontalFov) => {
-      view[WORLD_CANVAS_HEIGHT] = renderer.domElement.height;
-      view[WORLD_DETAIL_HEIGHT] =
-        viewport.deviceWidth > 0
-          ? (DETAIL_VIEWPORT_WIDTH * viewport.deviceHeight) /
-            viewport.deviceWidth
-          : 600;
-      world.update(camera, clock, view);
-      view[WORLD_CLOCK_S] = clock.seconds;
-      sceneObjects.updateFrom(view, WORLD_CLOCK_S, sceneView(snapshot));
-      // The drops advance by the frame's time around this frame's eye, in the sky's wind (T-196).
-      const { windDirection, windSpeed } = snapshot.hud;
-      // One store per branch: a merged `windSpeed > 0 ? windSpeed : 0` is a double the optimised code boxes (T-330).
-      if (windSpeed > 0) {
-        skyWind[0] = windDirection[0] * windSpeed;
-        skyWind[1] = windDirection[1] * windSpeed;
-        skyWind[2] = windDirection[2] * windSpeed;
-      } else {
-        skyWind[0] = windDirection[0] * 0;
-        skyWind[1] = windDirection[1] * 0;
-        skyWind[2] = windDirection[2] * 0;
-      }
-      // eslint-disable-next-line @typescript-eslint/prefer-for-of -- a `for of` makes an iterator per call on the frame path (T-330)
-      for (let index = 0; index < precipitation.length; index += 1) {
-        precipitation[index]?.update(
-          renderer,
-          clock.seconds,
-          camera,
-          skyWind,
-          horizontalFov
-        );
-      }
+      fov.horizontal = horizontalFov;
+      updateFrom(snapshot, sceneView, viewport, fov);
     },
+    updateFrom,
     view
   };
 };

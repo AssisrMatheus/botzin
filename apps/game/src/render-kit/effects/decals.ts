@@ -217,10 +217,24 @@ export const createDecals = (
     found.birth.needsUpdate = true;
   };
 
-  /** Ages every decal by the frame's milliseconds (the clock is a uniform: no buffer is touched). */
+  /** The decals' clock in milliseconds, the field {@link advanceFrom} hands the queue. */
+  const age = { ms: 0 };
+
+  /**
+   * Ages every decal by the frame's milliseconds, read from `clock.deltaMs` (the clock is a uniform: no buffer is touched); a
+   * double read from a field and passed to a call that is not inlined is a new heap number every frame (T-400).
+   */
+  const advanceFrom = (clock: { readonly deltaMs: number }) => {
+    clockVector.x += clock.deltaMs;
+    age.ms = clockVector.x;
+    queue.purgeFrom(age);
+  };
+  /** The clock {@link advance} hands to {@link advanceFrom}: one object, rewritten per call. */
+  const pace = { deltaMs: 0 };
+  /** {@link advanceFrom} with the milliseconds as an argument. */
   const advance = (deltaMs: number) => {
-    clockVector.x += deltaMs;
-    queue.purge(clockVector.x);
+    pace.deltaMs = deltaMs;
+    advanceFrom(pace);
   };
 
   /** Forgets every decal (a match restart): the pool goes back to baseline. */
@@ -255,5 +269,5 @@ export const createDecals = (
     for (const found of Object.values(textures)) found.dispose();
   };
 
-  return { add, advance, dispose, group, reset, stats };
+  return { add, advance, advanceFrom, dispose, group, reset, stats };
 };

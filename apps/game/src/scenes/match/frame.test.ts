@@ -37,7 +37,7 @@ const make = (options: Options = {}) => {
   const winds: number[][] = [];
   const cells = {
     cannonAdditive: options.cannonAdditive === true,
-    clock: { seconds: -1 },
+    clock: { deltaMs: -1, seconds: -1 },
     paused: options.paused === true,
     viewport: { viewport: true },
     worldEmitters:
@@ -81,9 +81,13 @@ const make = (options: Options = {}) => {
     },
     lightning: {
       /** Logs the clock, the tick and the camera it is drawn at. */
-      update: (seconds: number, tick: number, camera: unknown) => {
+      updateFrom: (
+        clock: { readonly seconds: number },
+        tick: number,
+        camera: unknown
+      ) => {
         calls.push(
-          `lightning ${String(seconds)} ${String(tick)} ${typeof camera}`
+          `lightning ${String(clock.seconds)} ${String(tick)} ${typeof camera}`
         );
       }
     },
@@ -91,9 +95,9 @@ const make = (options: Options = {}) => {
     manualClock: options.manualClock === true,
     matchEffects: {
       /** Logs the slice and whether it got the latest snapshot. */
-      advance: (slice: number, snapshot: unknown) => {
+      advanceFrom: (clock: { readonly deltaMs: number }, snapshot: unknown) => {
         calls.push(
-          `effects.advance ${String(slice)} ${String(snapshot === SNAPSHOT)}`
+          `effects.advance ${String(clock.deltaMs)} ${String(snapshot === SNAPSHOT)}`
         );
       }
     },
@@ -147,14 +151,14 @@ const make = (options: Options = {}) => {
       finish: log('world.finish'),
       syncFilter: log('world.syncFilter'),
       /** Logs the viewport and the horizontal field of view it got. */
-      update: (
+      updateFrom: (
         _snapshot: unknown,
         _view: unknown,
         viewport: unknown,
-        fov: number
+        applied: { readonly horizontal: number }
       ) => {
         calls.push(
-          `world.update ${String(viewport === cells.viewport)} ${String(fov)}`
+          `world.update ${String(viewport === cells.viewport)} ${String(applied.horizontal)}`
         );
       }
     }

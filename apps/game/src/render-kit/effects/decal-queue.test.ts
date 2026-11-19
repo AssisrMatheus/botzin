@@ -54,6 +54,22 @@ describe('the decal queue', () => {
     expect(queue.size()).toBe(0);
   });
 
+  test('T-400: purgeFrom frees what purge frees, the time read from the clock', () => {
+    const queue = createDecalQueue();
+    const clock = { ms: 5000 };
+
+    queue.add(0);
+    queue.add(1000);
+    queue.purgeFrom(clock);
+    expect(queue.size()).toBe(2);
+    clock.ms = 5001;
+    queue.purgeFrom(clock);
+    expect(queue.size()).toBe(1);
+    clock.ms = 6001;
+    queue.purgeFrom(clock);
+    expect(queue.size()).toBe(0);
+  });
+
   test('an add frees the expired decals before it takes a slot, so a full queue of old decals evicts none', () => {
     const queue = createDecalQueue(4);
 

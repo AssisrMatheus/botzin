@@ -33,11 +33,11 @@ export type FrameDeps = Readonly<{
   driver: Pick<MatchDriver, 'holderOf' | 'place' | 'step' | 'stepTime'>;
   effects: Pick<SingleCannonEffects, 'render'> | undefined;
   hud: Pick<Hud, 'render' | 'update' | 'updateAid'>;
-  lightning: Pick<ReturnType<typeof createMatchLightning>, 'update'>;
+  lightning: Pick<ReturnType<typeof createMatchLightning>, 'updateFrom'>;
   /** Whether the match is local (a rollback match runs on its own timer). */
   local: boolean;
   manualClock: boolean;
-  matchEffects: Pick<ReturnType<typeof createMatchEffects>, 'advance'>;
+  matchEffects: Pick<ReturnType<typeof createMatchEffects>, 'advanceFrom'>;
   /** The render stack. */
   pipeline: {
     render: () => void;
@@ -59,7 +59,7 @@ export type FrameDeps = Readonly<{
   >;
   /** Starts sounds collected by the drivers and lightning. */
   sound: { readonly drain: () => void };
-  world: Pick<MatchWorld, 'finish' | 'syncFilter' | 'update'>;
+  world: Pick<MatchWorld, 'finish' | 'syncFilter' | 'updateFrom'>;
 }>;
 
 /**
@@ -69,8 +69,12 @@ export type FrameDeps = Readonly<{
 export type MatchCells = {
   /** The cannon's additive particles are alive (the pass runs when this or a world emitter is). */
   cannonAdditive: boolean;
-  /** The animation clock the water reads, in seconds: set once per frame so two draws in a test see the same water. */
-  readonly clock: { seconds: number };
+  /**
+   * The animation clock the water reads, in seconds, set once per frame so two draws in a test see the same water; and the
+   * frame's clamped time in milliseconds the effects advance by. Callees read both from here rather than take a double
+   * argument, which would box one per call (T-400).
+   */
+  readonly clock: { deltaMs: number; seconds: number };
   /** The simulation clock is frozen by the HUD's pause. */
   paused: boolean;
   /** The viewport the tracker measured, read at each use. */
@@ -163,10 +167,10 @@ export const createMatchFrame = (deps: FrameDeps): MatchFrame => {
     effects?.render();
     hud.updateAid();
     rig.frame(snapshot);
-    world.update(snapshot, sceneView, cells.viewport, rig.applied.horizontal);
+    world.updateFrom(snapshot, sceneView, cells.viewport, rig.applied);
     const { windDirection, windSpeed } = snapshot.hud;
     // The strikes the sim tick has reached, drawn at their age (T-203).
-    lightning.update(cells.clock.seconds, snapshot.tick, camera);
+    lightning.updateFrom(cells.clock, snapshot.tick, camera);
     const { worldEmitters } = cells;
 
     if (worldEmitters !== undefined) {
@@ -227,7 +231,8 @@ export const createMatchFrame = (deps: FrameDeps): MatchFrame => {
       driver.stepTime.seconds = delta / 1000;
       driver.step();
 
-      matchEffects.advance(delta, simLoop.latest());
+      cells.clock.deltaMs = delta;
+      matchEffects.advanceFrom(cells.clock, simLoop.latest());
     }
 
     profile?.simEnd();

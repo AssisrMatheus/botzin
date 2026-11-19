@@ -295,7 +295,7 @@ export const composeMatch = async (
   // in a closure variable is a new heap number per write (T-340).
   const cells: MatchCells = {
     cannonAdditive: false,
-    clock: { seconds: 0 },
+    clock: { deltaMs: 0, seconds: 0 },
     paused: false,
     viewport: bus.getState().viewport,
     worldEmitters: undefined

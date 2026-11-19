@@ -641,6 +641,20 @@ export const createMatchLightning = ({
     make(rule);
   }
 
+  /** The clock {@link update} hands to {@link updateFrom}: one object, rewritten per call. */
+  const pace = { seconds: 0 };
+  /** Draws every strike at `clock.seconds` (T-203, T-400). */
+  const updateFrom = (
+    clock: { readonly seconds: number },
+    tick: number,
+    camera: PerspectiveCamera
+  ) => {
+    // eslint-disable-next-line @typescript-eslint/prefer-for-of -- a `for of` makes an iterator per call on the frame path (T-330)
+    for (let index = 0; index < lightnings.length; index += 1) {
+      lightnings[index]?.update(clock.seconds, tick, camera);
+    }
+  };
+
   return {
     /** The strikes' states, for the debug seam. */
     describe: () => lightnings.map((strikes) => strikes.describe()),
@@ -674,11 +688,14 @@ export const createMatchLightning = ({
     },
     /** The strikes the sim tick has reached, drawn at their age (T-203). */
     update: (seconds: number, tick: number, camera: PerspectiveCamera) => {
-      // eslint-disable-next-line @typescript-eslint/prefer-for-of -- a `for of` makes an iterator per call on the frame path (T-330)
-      for (let index = 0; index < lightnings.length; index += 1) {
-        lightnings[index]?.update(seconds, tick, camera);
-      }
-    }
+      pace.seconds = seconds;
+      updateFrom(pace, tick, camera);
+    },
+    /**
+     * {@link update} with the animation clock read from `clock.seconds` instead of an argument: a double read from a field
+     * and passed to a call that is not inlined is a new heap number every frame (T-400). The same draws.
+     */
+    updateFrom
   };
 };
 
@@ -702,13 +719,18 @@ export const createMatchEffects = ({
 }: {
   readonly cannon:
     | (Part & {
-        readonly advance: (deltaMs: number, snapshot?: RenderSnapshot) => void;
+        readonly advanceFrom: (
+          clock: { readonly deltaMs: number },
+          snapshot?: RenderSnapshot
+        ) => void;
         readonly bindTriggerQueue?: (queue: EffectTriggerQueue) => void;
         readonly onTick: (snapshot: RenderSnapshot, events: TickEvents) => void;
         readonly startTrigger?: (slot: TriggerSlot) => void;
       })
     | undefined;
-  readonly decals: Part & { readonly advance: (deltaMs: number) => void };
+  readonly decals: Part & {
+    readonly advanceFrom: (clock: { readonly deltaMs: number }) => void;
+  };
   readonly footprints: Parameters<typeof createFootprintSteps>[0];
   readonly lightning: Pick<
     ReturnType<typeof createMatchLightning>,
@@ -765,15 +787,30 @@ export const createMatchEffects = ({
   });
   let worldEmitters:
     (Part & { readonly advance: (deltaMs: number) => void }) | undefined;
+  /** The clock {@link advance} hands to {@link advanceFrom}: one object, rewritten per call. */
+  const pace = { deltaMs: 0 };
+  /** Frame time: the cannon's effects (with the latest snapshot), the world's emitters, the decals (T-400). */
+  const advanceFrom = (
+    clock: { readonly deltaMs: number },
+    snapshot?: RenderSnapshot
+  ) => {
+    effectQueue.drain();
+    cannon?.advanceFrom(clock, snapshot);
+    worldEmitters?.advance(clock.deltaMs);
+    decals.advanceFrom(clock);
+  };
 
   return {
     /** Frame time: the cannon's effects (with the latest snapshot), the world's emitters, the decals. */
     advance: (deltaMs: number, snapshot?: RenderSnapshot) => {
-      effectQueue.drain();
-      cannon?.advance(deltaMs, snapshot);
-      worldEmitters?.advance(deltaMs);
-      decals.advance(deltaMs);
+      pace.deltaMs = deltaMs;
+      advanceFrom(pace, snapshot);
     },
+    /**
+     * {@link advance} with the frame time read from `clock.deltaMs` instead of an argument: a double read from a field and
+     * passed to a call that is not inlined is a new heap number every frame (T-400). The same writes.
+     */
+    advanceFrom,
     /** Hands over the world's emitters once they are loaded (they load after the cannon's effects). */
     attachWorldEmitters: (set: typeof worldEmitters) => {
       worldEmitters = set;

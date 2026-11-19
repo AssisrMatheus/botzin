@@ -23,4 +23,24 @@ describe('createDecals', () => {
     decals.dispose();
     expect(freed.sort()).toEqual(['footprint', 'footprint_g2_01']);
   });
+
+  // spec: docs/specs/game/engine/effects.md#the-trigger-queue-drained-once-per-frame
+  test('T-400: advanceFrom ages the decals by clock.deltaMs like advance by its argument', () => {
+    const corners = new Float32Array(12);
+    /** One pool over a texture. */
+    const make = () => createDecals({ footprint: new Texture() });
+    const byArgument = make();
+    const byClock = make();
+
+    byArgument.add('footprint', corners);
+    byClock.add('footprint', corners);
+    byArgument.advance(5000);
+    byClock.advanceFrom({ deltaMs: 5000 });
+    expect(byClock.stats().live).toBe(1);
+    expect(byArgument.stats().live).toBe(1);
+    byArgument.advance(1);
+    byClock.advanceFrom({ deltaMs: 1 });
+    expect(byClock.stats().live).toBe(0);
+    expect(byArgument.stats().live).toBe(0);
+  });
 });
