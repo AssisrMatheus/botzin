@@ -150,7 +150,8 @@ an uncommitted docs edit moved the key, so never edit the main tree while the cl
   approved in this session (Q-T400-accept: groups B to F, E as-is), and the gate's rule changed on the owner's word:
   the React and JavaScript UI is reported, never judged (`UI_MODULES`); a single sample and up to four samples a window
   pass as minimal residue (`MINIMAL_SAMPLES`); keys drop a chunk hash and the checkout directory (`keyPath`).
-  `transitionBodySequence` moved from a warm-up entry to a steady event entry.
+  `transitionBodySequence` moved from a warm-up entry to a steady event entry. The owner approved these gate edits in
+  writing (2026-11-19, "Approve all four"), and closing T-327, T-328, T-330, T-331 and T-340 with T-400.
 - `apps/game/e2e/warm-up-measurement.ts` passes `?warmupmetrics` (the measurement logs only when asked).
 - Snapshot tests that run `cargo run` get a 120 s limit (build-lock wait under load).
 - `tooling/mutate` keeps a dashed mutant id in an equivalent list.

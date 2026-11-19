@@ -142,3 +142,5 @@ order and frames are as before, only the call shapes changed`.
 - **Children:** T-328 (effects), T-340 and T-330 (renderer) are resolved by this task's rounds and the owner's
   acceptance; T-331 (React HUD) is outside the rule now (UI); T-327 (HUD overlays) is covered by the wind-compass fix
   and the radar's accepted engine `render` entry.
+
+- **Owner, 2026-11-19 (session 9), written approval of the gate edits made under the minimal-residue rule:** `MINIMAL_SAMPLES` 2 to 4; the 2-sample event sites `audio.ts handleTick`, `effect-starts.ts startTrigger`, `singlecannon-effects.ts cast` (maxFrames 4); `explosionScale` and `water-volume containsAt` bounds 26; `transitionBodySequence` from warm-up to a steady event entry (maxFrames 16). "Approve all four".
