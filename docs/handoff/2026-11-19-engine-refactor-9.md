@@ -1,0 +1,51 @@
+# Handoff 2026-11-19: engine refactor (T-360), session 9
+
+> **Status:** Session note, in progress. Follows [`2026-11-18-engine-refactor-8.md`](2026-11-18-engine-refactor-8.md).
+> Orchestrator loop: close T-360, then T-394, T-398, T-401, T-371 (wave 1) and T-400 (wave 2).
+
+## Checklist
+
+- [x] 1. Leak fix landed (`195b13d`, T-374); worktrees `bisp-7178a46`, `bisp-e0ca1e9`, `t374leak` removed
+- [x] 2. Why e2e ran at 4 fps (below)
+- [ ] 3. Close T-360: closing suites on one key (`195b13d-3fa94df04a91c130`), clean worktrees `cl-a`, `cl-b`
+- [ ] 4. Wave 1: T-394, T-398, T-401, T-371 (rule lists in `work/<task>/oracle/rules.md`), batch validator, commits
+- [ ] 5. Wave 2: T-400, zero per-frame allocation
+- [ ] 6. Final boundary, handoff, progress, push
+
+## Why the closing e2e ran at 4 fps (session 8's last runs)
+
+Not GPU load and not the adapter. B4's e2e at 22:06 EST drew 60 fps (603 frames in 10 s; Inspector Idle 7 ms per
+frame). Every closing run from 22:14 EST on drew 4 to 5 fps, with CPU plus GPU about 3 ms per frame and Inspector
+"Miscellaneous & Idle" about 450 ms: the page was idle, waiting for frames the compositor did not give. The host was
+rebooted before this session, so the journal of that night is gone; the cause is `HYPOTHESIS`: the session was locked
+or the display off (powerdevil turns the display off 120 s after a lock). Those runs are invalid, not FAILs.
+Guard: `work/orch-1119/cl-chain.sh` checks before every suite that the screensaver is inactive and an output's DPMS is
+on, and skips the suite otherwise.
+
+## Closing suites for T-360 (step 3)
+
+Clean worktrees `work/wt/cl-a` and `cl-b` at `195b13d`, real GPU (RTX 3070), `work/orch-1119/cl-chain.sh`; records
+under each worktree's own `work/runs/`. `pnpm test` in `cl-a` rebuilt the three spike WASMs `cl-b` lacked, which moved
+the key from `195b13d-3fa94df04a91c130` to `195b13d-621d61a1fa6992ea` (the game's WASMs were byte-identical); the
+spikes were copied into `cl-b`, and every suite that ran on the first key is rerun on the second.
+
+Results on `195b13d-621d61a1fa6992ea` so far: levers PASS, `--mode preview` PASS, `--mode restart --reload --strict`
+1/1 PASS, test:e2e 232 ok with FAIL only on the two `[dev] allocation` checks (adapter `[real] nvidia/ampere`).
+On the first key (identical game WASMs, rerun on the second): Classic 10/10, presets PASS, waiting camera PASS.
+`pnpm test` in the sparse worktree failed twice for worktree reasons: `game-schema` reads `docs/research/` (now in the
+sparse cone), and two snapshot tests run `cargo run` of the native writer, whose first compile in a fresh worktree
+passes Bun's 5 s default (fixed on main in `4a491f9`; the boundary run builds the example first, no code change).
+
+## Landed outside the plan
+
+- `2dc306d` wasmtime 50.0.1 to 50.0.2: `cargo deny` failed every Rust commit on RUSTSEC-2026-0566 to 0573, all fixed
+  in the patch release; the four crates' tests pass on it.
+- `4a491f9` the snapshot tests that run cargo get a 120 s limit.
+- `c847aaa` T-398 (validator checks the replay's sim release), awaiting the batch validator.
+
+## Workers
+
+- Wave 1 started on Codex (coin flips): T-398 finished (`c847aaa`); T-394, T-401, T-371 and the T-400 shell worker
+  died at 12:18 UTC when the Codex workspace ran out of credits, each with partial work in its worktree. All four
+  continue as Sonnet re-analysts in the same worktrees (briefs `work/<task>/brief.md`, `work/t400/brief-shell.md`).
+- T-400's shell area started early (it shares no path with wave 1); its other areas wait for T-394's merge.

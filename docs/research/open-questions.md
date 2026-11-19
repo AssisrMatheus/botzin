@@ -75,3 +75,9 @@ in `engine-version.md`. Q4 (no scripts beyond the 160 embedded DSOs) is in `scri
   - **Owner, 2026-11-17:** maybe; try to avoid it without a big rewrite or workaround. The gate keeps waiving three.js
     internals for now; the cheap reductions are T-374 (r187 upgrade, overlays and shadows only on change, a measured
     bundle or merge for the static world).
+- **Q-T360-cdn. (2026-11-19) T-360's "match from the local CDN with released versions" clause.** The released sim plays
+  from the release server (`e2e/versions.ts` case 13 PASS on `195b13d-621d61a1fa6992ea`), but every asset the match
+  draws or plays still comes from `/__dev/` (`scenes/match/plan-assets.ts` has empty lanes), so a production page stops
+  at boot (Q17). No T-360 child built released-asset loading. Orchestrator decision under the owner's "you decide what
+  is done" (2026-11-18): T-360 closes on its closing note plus the released sim; released assets are T-402. The owner
+  may reopen T-360 instead.

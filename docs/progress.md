@@ -4,7 +4,7 @@
 
 Update this file whenever a task changes state. Figures come from `tasks/`, never from estimates.
 
-_Last updated: 2026-11-18_
+_Last updated: 2026-11-19_
 
 | Goal                          | Status                                                                                                                                                                | Tasks                                    |
 | ----------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------- |
@@ -18,9 +18,9 @@ _Last updated: 2026-11-18_
 
 | State   | Count |
 | ------- | ----- |
-| Open    | 87    |
+| Open    | 79    |
 | Blocked | 2     |
-| Done    | 296   |
+| Done    | 305   |
 
 ## Queued
 
@@ -241,3 +241,8 @@ Earlier: nothing running. Open from the allocation session (T-314 stays open; th
 - [x] One DTS shape rendered in three.js WebGPU (T-009; visual parity with the original is T-028)
 - [ ] Torque engine builds to WASM
 - [x] One match playable in the browser between two peers (T-066: rollback over the transport, equal hashes; physics still partly stubbed)
+- 2026-11-19 engine refactor session 9: T-374 leak fix (`195b13d`); wasmtime 50.0.2 for RUSTSEC-2026-0566 to 0573
+  (`2dc306d`); T-398 committed (`c847aaa`), awaiting validation. **T-360 done**: closing boundary on
+  `195b13d-621d61a1fa6992ea` (every suite PASS, test:e2e failing only on T-400's two allocation checks, the released sim
+  from the local CDN); released assets filed as T-402 (Q-T360-cdn). Running: T-394, T-401, T-371, T-400 (shell).
+  Handoff: `handoff/2026-11-19-engine-refactor-9.md`.
