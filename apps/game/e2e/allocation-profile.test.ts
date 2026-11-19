@@ -253,7 +253,7 @@ describe('allocation rule v2 (T-333)', () => {
   // Owner, 2026-11-19 (T-400): the allocation rule covers the three.js canvas only.
   test('a recurring site in the React UI passes as ui; the same site in the canvas code fails', () => {
     const site = only(
-      profileOf([siteNode(20)], [...marks(50), at(20, 7), at(20, 8)])
+      profileOf([siteNode(20)], [...marks(50), at(20, 7), at(20, 8), at(20, 9)])
     );
 
     expect(classOf(site)).toBe('RECURRING');
@@ -265,14 +265,22 @@ describe('allocation rule v2 (T-333)', () => {
     expect(verdictOf({ ...site, module: 'game/render-kit' }).fail).toBe(true);
   });
 
-  test('RECURRING: two distinct frames fail, with no sample-count floor', () => {
-    const site = only(
+  // Owner, 2026-11-19 (T-400): a minimal amount is accepted; MINIMAL_SAMPLES (2) samples pass, a third fails.
+  test('RECURRING: two samples in two frames pass as minimal; three fail', () => {
+    const two = only(
       profileOf([siteNode(20)], [...marks(50), at(20, 7), at(20, 8)])
     );
 
-    expect(classOf(site)).toBe('RECURRING');
-    expect(verdictOf(site).fail).toBe(true);
-    expect(verdictOf(site).why).toBe('unaccepted RECURRING');
+    expect(classOf(two)).toBe('RECURRING');
+    expect(verdictOf(two)).toEqual({ fail: false, why: 'minimal' });
+
+    const three = only(
+      profileOf([siteNode(20)], [...marks(50), at(20, 7), at(20, 8), at(20, 9)])
+    );
+
+    expect(classOf(three)).toBe('RECURRING');
+    expect(verdictOf(three).fail).toBe(true);
+    expect(verdictOf(three).why).toBe('unaccepted RECURRING');
   });
 
   test('notes a RECURRING site that decays or starts late, and the verdict stays', () => {
@@ -283,7 +291,10 @@ describe('allocation rule v2 (T-333)', () => {
       )
     );
     const late = only(
-      profileOf([siteNode(20)], [...marks(100), at(20, 70), at(20, 90)])
+      profileOf(
+        [siteNode(20)],
+        [...marks(100), at(20, 70), at(20, 80), at(20, 90)]
+      )
     );
 
     expect(noteOf(early)).toBe('DECAYING');

@@ -482,6 +482,9 @@ export const noteOf = (site: Site) => {
 export const citesRecordedRun = (entry: AcceptedSite) =>
   /(?:^|[\s(])work\/[^\s)]+/.test(entry.reason);
 
+/** The most samples an unaccepted site may hold in one window and still pass as minimal residue (owner, 2026-11-19). */
+export const MINIMAL_SAMPLES = 2;
+
 /** The page's React and JavaScript UI (`src/shell/`, `src/pages/`): outside the allocation rule (owner, 2026-11-19). */
 export const UI_MODULES: ReadonlySet<string> = new Set([
   'game/pages',
@@ -516,6 +519,12 @@ export const verdictOf = (
     // Owner, 2026-11-19 (T-400): a single sample in one frame is an event's allocation, accepted as a kind; a minimal
     // amount of allocation is accepted, and the gate keeps failing what recurs.
     if (kind === 'SINGLE') return { fail: false, why: 'single' };
+
+    // Owner, 2026-11-19: a minimal amount is accepted. A site with at most MINIMAL_SAMPLES samples in the window (two
+    // 512 B samples in 10 s, under 1 B/frame) is the sampler catching an event's allocation; the gate fails what recurs
+    // more than that.
+    if (site.samples > 0 && site.samples <= MINIMAL_SAMPLES)
+      return { fail: false, why: 'minimal' };
 
     return kind === 'ONE-OFF'
       ? { fail: false, why: 'one-off' }

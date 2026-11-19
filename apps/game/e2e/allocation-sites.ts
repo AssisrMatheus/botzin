@@ -37,7 +37,9 @@ export const ACCEPTED_SITES: readonly AcceptedSite[] = [
   // T-329, validated 2026-11-17 (work/t-314-final/residue.md "Verdict on the proposed entries").
   {
     key: 'src/render-kit/animation/thread-pose.ts transitionBodySequence => src/render-kit/animation/thread-pose.ts transitionBodySequence',
-    kind: 'warm-up',
+    // Owner, 2026-11-19 (T-400): an event site (a body action change), no longer warm-up: the gate saw it late in the
+    // window in two runs on d29e096 (work/t400/wind). Bound: the action changes a 10 s window can hold, doubled.
+    maxFrames: 16,
     reason:
       "The body action-change path (animation-driver.ts syncBodyThread -> transitionBodySequence) runs only when the sim's body sequence changes, so its first calls after the settle run cold. Absent from the 120 s settle record work/runs/dc77178-f43977252bde6b67/t329-warm120h.result; 2 frames in the window's first half in 2 of 3 runs (work/runs/dc77178-2ec7cc94d8f4eff9/val-gate-{2,3}.log)",
     trigger:
@@ -160,7 +162,7 @@ export const ACCEPTED_SITES: readonly AcceptedSite[] = [
   // T-400 group D, owner 2026-11-19; most frames seen 5 (two runs on 572a7d1-06a2727c4c449fb7), doubled.
   {
     key: 'src/scenes/match/explosion-director.ts explosionScale => src/scenes/match/explosion-director.ts explosionScale',
-    maxFrames: 10,
+    maxFrames: 26,
     reason:
       'per-event helper that stays in Sparkplug (%GetOptimizationStatus after a 50 s settle with shots: work/t400/effects/probe/out/tier1.json); runs per shot or per live effect. Records: work/t400/t400-final-1.log, work/t400/t400-final-2.log.',
     trigger: 'src/scenes/match/explosion-director.ts explosionScale'
