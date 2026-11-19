@@ -164,3 +164,14 @@ of its own (the two draws before it are frames the match presents)"; the `shader
 Final tree: `bun test src` 2076 pass, 1 fail (`renderer/loaded-world.test.ts`, needs `agent-browser` on PATH, as in attempt 1),
 `bunx tsc --noEmit -p .` clean, `bun lint --no-script src e2e` clean, `git grep match-engine apps/game` empty,
 `--mode restart --reload` (record under `work/t393fix/runs/`).
+
+### Validation 2 verdict (re-architect V6, 2026-11-18, session 8)
+
+- **PASS.** Pinned root `2c0ff07`, fixed oracle rerun unchanged: 85/88 (`work/t393/oracle/run-2/results.txt`); all 29
+  run-1 test-gap survivors KILLED; R8-01..03 browser-only allocation mutants; V6-01/02 (the orchestrator's production
+  `MODE` return deleted or inverted) survive unit tests and are KILLED by the production-bundle check
+  (`work/t393/oracle/run-2-bundle.log`: 23 files, 9 hits). `checkedMatchSeam` is a real compile-time check (V6-T1/T2
+  fail `tsc`). Rule 8: no T-370 site grew beyond sampling noise, the scene adds no frame-path site
+  (`work/par/val-v6/alloc-cmp.txt`). Three non-blocking findings (the warm-up header comment, `scene-levers.md` Covers
+  for `loadDebugParts`, the dev-inspector import regex) fixed by the orchestrator in the main loop. Reply:
+  `work/par/val-v6/verdict.md`.

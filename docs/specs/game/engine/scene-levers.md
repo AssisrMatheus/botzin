@@ -47,3 +47,5 @@ contract, the registry and the console commands are on the levers page.
 - `apps/game/src/engine/lever-cell.ts` the binding over one key of a params record
 - `apps/game/src/debug/levers.ts` `installLevers`: the registry, the engine's groups, `ready`
 - `apps/game/src/scenes/match/debug-seam.ts`, `gpu-timing.ts` the debug-only seam and GPU timing behind `DEBUG_BUILD` (T-393)
+- `apps/game/src/scenes/match/scene.ts` `loadDebugParts`: the debug-only loads, and the return that keeps them out of a
+  production build

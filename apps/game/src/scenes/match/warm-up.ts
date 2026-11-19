@@ -2,7 +2,8 @@
 // scene draws the frames that create every pipeline the match uses (the scene pass target, the materials, the output
 // stage), with one instance of each object that first appears later in view, and awaits the GPU queue so that work does
 // not land in the first seconds of play, where a frame over MAX_FRAME_MS would drop fed time. Nothing here changes the
-// match state, and no frame of it is presented before `activate`.
+// match state; the two draws present frames of the match behind the loading overlay, and nothing the reveal frame
+// adds stays in the scene.
 import type { RenderSnapshot } from '@botzin/snapshot/types';
 import type {
   BufferGeometry,
