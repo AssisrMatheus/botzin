@@ -206,6 +206,12 @@ Orchestrator readings of the brief (2026-11-19; a phase that finds one wrong wri
   original draws inside an image (`red team`, `white team`, `team balance`, `CHAT`, `angle`, `direction`, scales) is
   live, localized text from `packages/i18n` over a text-free plate.
 
+- **Owner, 2026-11-19 (no bitmaps):** the UI uses no bitmaps at all. Every UI element is built from real DOM elements,
+  styled (CSS, tokens) to look exactly like the original. The look is mapped per UI component (Score, TeamBalance,
+  RoundTimer, ChatWindow, PowerBar, InventorySlot…), not per existing bitmap of the original: a bitmap such as
+  `top.png` that spans several components is split by component. The original's bitmaps are evidence to measure
+  from, never assets the UI loads.
+
 ## Attempt log
 
 Append one entry per attempt ([`../architecture/agent-loop.md`](../architecture/agent-loop.md#attempt-log-entry)).
