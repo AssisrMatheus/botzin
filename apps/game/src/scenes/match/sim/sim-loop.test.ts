@@ -234,9 +234,11 @@ describe('advance', () => {
     loop.start();
     loop.time.deltaMs = 1000;
     loop.advance();
+    loop.time.deltaMs = 300;
+    loop.advance();
     loop.time.deltaMs = 100;
     loop.advance();
-    expect(seen).toEqual([250, 100]);
+    expect(seen).toEqual([250, 250, 100]);
   });
 
   test('a long stall runs at most MAX_TICKS_PER_FRAME ticks and is dropped, not replayed', async () => {

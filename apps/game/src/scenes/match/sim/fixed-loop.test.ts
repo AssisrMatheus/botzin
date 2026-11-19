@@ -32,6 +32,10 @@ describe('createFixedLoop', () => {
     expect(MAX_TICKS_PER_FRAME * 32).toBeGreaterThan(250 + 32);
   });
 
+  test('a frame between the cap and twice the cap is capped too', () => {
+    expect(createFixedLoop(32, 8).advance(300)).toEqual({ alpha: 0, ticks: 8 });
+  });
+
   test('negative time is ignored', () => {
     expect(createFixedLoop(32).advance(-5)).toEqual({ alpha: 0, ticks: 0 });
   });

@@ -17,6 +17,8 @@ type Options = {
   readonly emitters?: boolean;
   readonly local?: boolean;
   readonly manualClock?: boolean;
+  /** Whether the sim loop has no driver yet, so no fed-time cell. */
+  readonly noFedCell?: boolean;
   readonly paused?: boolean;
   readonly profile?: boolean;
   readonly snapshot?: boolean;
@@ -134,7 +136,7 @@ const make = (options: Options = {}) => {
         calls.push(`sim.advance ${String(time.deltaMs)}`);
       },
       /** The fed ms handler of this fake or option. */
-      fedMs: () => fedMs,
+      fedMs: () => (options.noFedCell === true ? undefined : fedMs),
       /** The latest snapshot, when the test has one. */
       latest: () => (options.snapshot === false ? undefined : SNAPSHOT),
       recordAlpha: log('sim.recordAlpha'),
@@ -286,6 +288,14 @@ describe('frame', () => {
 
     expect(calls).toEqual(['rig.update', 'sim.recordAlpha', ...drawn(4)]);
     expect(cells.clock.seconds).toBe(animationSeconds(4000, true, 1000));
+  });
+
+  test('the manual clock reads 0 s while the sim loop has no driver', () => {
+    const { built, cells } = make({ manualClock: true, noFedCell: true });
+
+    built.frame(info(16, 1000));
+
+    expect(cells.clock.seconds).toBe(0);
   });
 
   test('a networked match leaves the fixed loop to its own timer but still steps the entities and the effects', () => {

@@ -164,7 +164,7 @@ export type PooledView = { holder: Group; view: ShapeView };
 
 /** Presentation settings the dev inspector may change (none is simulation state); the defaults are the shipped look. */
 export type Presentation = {
-  alpha: number;
+  readonly alpha: number;
   interpolate: boolean;
   maxRenderDpr: number;
 };

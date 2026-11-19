@@ -649,6 +649,8 @@ describe('place', () => {
     driver.place(snapshotOf(1, [entityOf(1, 'bot')], 0.25));
     expect(holders[0]?.position.x).toBeCloseTo(4);
     expect(animatorCalls[0]).toBe('sync:0.5:1:no-model:4');
+    // The snapshot's own fraction stays on show; only the blend uses 1.
+    expect(driver.presentation.alpha).toBe(0.25);
   });
 
   test('a projectile shape is placed at the blended position, flying nose first', () => {

@@ -973,6 +973,49 @@ describe('the match rig (T-385)', () => {
     expect(looked.z).toBeCloseTo(scene[2], 9);
   });
 
+  test('the chase camera aims with the head turn blended at the snapshot fraction', () => {
+    const { camera, holders, rig, view } = build();
+
+    holders.set(1, botHolder());
+
+    const rest = snapshotOf(1, [bot], 'starting', 0.25);
+
+    rig.routeLook(rest, { pitch: 0, yaw: 0 });
+    // One free-look tick turns the head from 0 to -0.4: a quarter of the way is -0.1.
+    view.freeLook = true;
+    rig.routeLook(rest, { pitch: 0, yaw: 0.4 });
+    rig.frame(rest);
+
+    const scene = sceneForward(forwardOf(0.5 - 0.1, 0.3, [0, 0, 0]));
+    const looked = camera.getWorldDirection(new PerspectiveCamera().position);
+
+    expect(looked.x).toBeCloseTo(scene[0], 9);
+    expect(looked.z).toBeCloseTo(scene[2], 9);
+  });
+
+  test('the orbit blends its turn at the snapshot fraction', () => {
+    const { camera, holders, rig } = build();
+
+    holders.set(1, botHolder());
+
+    const snapshot = snapshotOf(1, [bot], 'releasing', 0.25);
+
+    rig.routeLook(snapshot, { pitch: 0, yaw: 0 });
+    // One tick of mouse look turns the orbit by -0.4 (prev 0.5, now 0.1): a quarter of the way is 0.4.
+    rig.routeLook(snapshot, { pitch: 0, yaw: 0.4 });
+    rig.frame(snapshot);
+    expect(rig.readout.mode()).toBe('botOrbit');
+
+    const scene = sceneForward(
+      forwardOf(0.5 - 0.1, 0.3 - params.botOrbitRotPitch, [0, 0, 0])
+    );
+    const looked = camera.getWorldDirection(new PerspectiveCamera().position);
+
+    expect(looked.x).toBeCloseTo(scene[0], 9);
+    expect(looked.y).toBeCloseTo(scene[1], 9);
+    expect(looked.z).toBeCloseTo(scene[2], 9);
+  });
+
   test('the orbit on the firing bot sits the bot distance behind its eye', () => {
     const { camera, holders, rig } = build();
 

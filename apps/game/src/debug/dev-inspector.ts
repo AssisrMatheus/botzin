@@ -79,7 +79,7 @@ export type InspectorTargets = {
 /** The presentation settings the match engine owns and the panel may change (none is simulation state). */
 export type Presentation = {
   /** The newest snapshot alpha the frame drew with. */
-  alpha: number;
+  readonly alpha: number;
   /** Whether entities are drawn blended between their last two ticks; off draws the latest tick's pose. */
   interpolate: boolean;
   /** The cap on the backing-store pixel ratio. */
