@@ -187,6 +187,12 @@ Orchestrator readings of the brief (2026-11-19; a phase that finds one wrong wri
 
 ## Questions
 
+- **Owner, 2026-11-19 (localization sources):** both English and Portuguese equivalents exist in the original for
+  certain; strings may be in the binary and in image files as well as the language files. Only the UI elements the
+  port has are in scope for now, not every UI element of the original.
+- **Owner, 2026-11-19 (Solid):** Solid 2.0 is mandatory. Astro uses Vite, so follow Solid 2.0's own documentation for
+  its Vite setup when the Astro integration does not support 2.x.
+
 ## Attempt log
 
 Append one entry per attempt ([`../architecture/agent-loop.md`](../architecture/agent-loop.md#attempt-log-entry)).

@@ -6,7 +6,7 @@
   rule's unit tests pass (`bun test src/pages/_locale.test.ts` in `apps/game`), plus `bun test` in `packages/i18n`
   and `pnpm --filter @botzin/doc-links start check`. Strong for the redirect rule (pure function, every branch pinned);
   the browser behaviour (redirect, `before-hydration` locale) is a `HYPOTHESIS` until T-412/T-415 run a browser.
-- **Attempts:** 1/3
+- **Attempts:** 2/3
 - **Depends on:** T-404
 
 ## Objective
@@ -63,6 +63,10 @@ en-us pt-br` (the image folders) prints nothing. The installed game ships only `
   redirect itself. If the owner wants only an explicit choice remembered (a language switch), that switch comes with
   the UI components (T-410/T-413) and writes the same key.
 
+- **Owner answer, 2026-11-19 (to the pt-BR question):** equivalents exist for both English and Portuguese, for certain.
+  Strings also live in the original binary and in image files, not only in the `.lng` files. Find the Portuguese (and
+  English) wording there. For now cover only the UI elements the port has, not every UI element of the original.
+
 ## Attempt log
 
 Append one entry per attempt ([`../architecture/agent-loop.md`](../architecture/agent-loop.md#attempt-log-entry)).
@@ -85,3 +89,22 @@ Append one entry per attempt ([`../architecture/agent-loop.md`](../architecture/
   then failed `endpoints.test.ts`, which scans `src/` for URLs and found Paraglide's doc links in the generated
   files, so the output moved out of `src/` to `apps/game/__generated__/paraglide/`. After both, the hook's Turbo `typecheck` and `test` run over `@botzin/i18n`, `@botzin/game` and their dependents: 9/9 successful; `pnpm build` exit 0 (3 pages,
   `work/t-405/build3.log`); lint clean; doc-links PASS.
+
+### Attempt 2 (2026-11-19, re-architect/Opus): the original's Portuguese, after the owner's answer
+
+- **Did:** searched, without launching the original: `strings` (ASCII and UTF-16) over `work/bin/botzin.patch.exe`
+  and `work/t-001/unpacked_static.bin`; the md5 of every `.lng` under `work/` and `originals/`; the Wine prefix and the
+  patch folder for other language files; the decompiled scripts' GUI `text =` literals and the language loader
+  (`main.cs:6`, `:51-55`, `:186`); `diff` and md5 of the `lang/en-us` and `lang/pt-br` image folders; viewed the HUD
+  images `menu/hud/top.png` and `bottom.png`; identified the installer as Inno Setup 5.1.10 (no extractor here).
+- **Result:** no Portuguese wording for any original-sourced message the port has, and no English for `Fim de jogo`:
+  the only `pt-br.lng` is the English file, the `pt-br` images are the same bytes, and the binary's Portuguese is
+  `Fim de jogo`, a start-up alert and menu labels the port lacks. Messages unchanged (`packages/i18n` `bun test` 3
+  pass). Findings: `docs/research/languages.md` (new, indexed); the spec's
+  `#without-an-original-portuguese-source` lists every message without an original Portuguese source, each labelled.
+  Baked HUD text (`red team`, `white team`, `team balance`, `CHAT`, `angle`, `direction`) noted there for T-409.
+  `doc-links check`: my files clean; its 8 broken links (`shell.md#solid`, `ADR 0034`) are in the Solid port's
+  in-progress `apps/game` files, not this task's.
+- **Files:** `docs/research/languages.md`, `docs/research/index.md`, `docs/specs/game/i18n.md`, this file.
+- **Status:** NEEDS OWNER. A real Portuguese source (the server-downloaded `pt-br.lng` and `lang/pt-br/` images, or
+  another install) is needed to replace the English `pt-BR` wording; otherwise the owner approves ours.
