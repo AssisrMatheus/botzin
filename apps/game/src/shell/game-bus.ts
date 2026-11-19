@@ -1,4 +1,4 @@
-// The one store and event bus between the React HUD and the renderer (INV-DATA-001: state is plain data). It is
+// The one store and event bus between the Solid HUD and the renderer (INV-DATA-001: state is plain data). It is
 // the only channel across that boundary (docs/specs/game/shell.md, "One bus"): the HUD writes settings, the
 // renderer and the viewport tracker write what they observe, and one-shot happenings are events.
 import type { TrayView, TurnPhase } from '@botzin/snapshot/types';
@@ -47,7 +47,7 @@ export type GameState = {
    * Share of the loading scene's blocking bundles that has arrived, 0 to 1, or null when nothing is loading. It only
    * moves forward: a manifest that raises the byte total never lowers the shown share.
    */
-  // spec: docs/specs/game/engine/engine-and-scene.md#the-react-boundary
+  // spec: docs/specs/game/engine/engine-and-scene.md#the-ui-boundary
   readonly loading: null | number;
   /** The match HUD values, or null outside a match (the demo scene). */
   readonly match: MatchHud | null;
@@ -216,7 +216,7 @@ export const selectHudScale = (state: GameState) =>
 export const reduce = (state: GameState, action: GameAction): GameState => {
   switch (action.type) {
     case 'assets/progress': {
-      // spec: docs/specs/game/engine/engine-and-scene.md#the-react-boundary
+      // spec: docs/specs/game/engine/engine-and-scene.md#the-ui-boundary
       const share =
         action.total > 0 ? Math.min(1, action.loaded / action.total) : 0;
       const loading = Math.max(state.loading ?? 0, share);
@@ -373,7 +373,7 @@ export const createGameBus = (initial: GameState = INITIAL_STATE) => {
     };
   };
 
-  /** Subscribes to state changes; the shape `useSyncExternalStore` expects. */
+  /** Subscribes to state changes; returns the unsubscribe function (`bus-signals.ts` feeds a signal from it). */
   const subscribe = (listener: () => void) => {
     stateListeners.add(listener);
     stateOrder = undefined;

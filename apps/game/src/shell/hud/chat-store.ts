@@ -1,5 +1,5 @@
 // The chat log and the message line's state (T-176), as a small external store so the Classic HUD reads it through
-// `useSyncExternalStore` and the shell's key handler writes it. A message goes to `send`; today every sent message is
+// a signal (`ClassicHud.tsx` `createChatLog`) and the shell's key handler writes it. A message goes to `send`; today every sent message is
 // delivered to the local log only (the server's `chatMessageAll` delivers to every client including the sender,
 // `script:base/server/message.cs:60-65`), and a transport channel will add `onSend` listeners that carry it to the other
 // peer (follow-up in `work/t-176/followup.md`). Nothing is allocated per tick: the log changes on a message.

@@ -38,7 +38,7 @@ Scenes are separate scene graphs drawn by one renderer, not separate renderers.
 
 ## The engine
 
-`createEngine(canvas, options)` is the only entry point. It is imported dynamically after the React island mounts, so
+`createEngine(canvas, options)` is the only entry point. It is imported dynamically after the Solid shell mounts, so
 three.js stays out of the first chunk (as `engine.ts` is today).
 
 - **Options are injected capabilities**: the shell bus, the page's capabilities (below), the registry's
@@ -190,10 +190,10 @@ restart --reload` flushes the cache (`window.botzin.gpu.flush()`, the engine's d
   `bytes()` and `entries()`) and compares the renderer's memory counters, the uniform groups and `gpu.builds` with the
   first load's.
 
-## The React boundary
+## The UI boundary
 
-- React imports only the bus and the shell modules eagerly. The engine and every scene are dynamic imports.
-- The engine talks to React **only through the shell bus**: status, the active scene's name and `Versions`, loading
+- The Solid shell imports only the bus and the shell modules eagerly. The engine and every scene are dynamic imports.
+- The engine talks to the UI **only through the shell bus**: status, the active scene's name and `Versions`, loading
   progress, asset integrity diagnostics, and whatever UI-boundary state a scene publishes. Per-frame values never cross.
 - Loading progress published to the bus only moves forward; a recalculation that would move it backwards is clamped.
   The bus action is `assets/progress` (`loaded`, `total` bytes); its state `loading` is the share, set to 0 by

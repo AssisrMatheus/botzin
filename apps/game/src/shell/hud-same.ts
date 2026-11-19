@@ -1,6 +1,7 @@
 // "Did anything this HUD shows change?" for the per-tick match values (T-158). The match changes every simulation tick,
-// and a React render of a HUD that shows the same text is garbage the frame loop must not make (AGENTS.md: nothing is
-// allocated per frame or tick). The container keeps the previous object while these return true.
+// and updating the HUD's bindings for a match that shows the same text is work the frame loop must not do (AGENTS.md:
+// avoid per-frame and per-tick allocation). The container keeps the previous object while these return true
+// (`bus-signals.ts` `createBusSignalWhere`).
 import type { MatchHud } from './game-bus.ts';
 
 import { botControlled, degrees } from './hud/classic-text.ts';

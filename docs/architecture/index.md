@@ -17,7 +17,7 @@
 | [`scenarios.md`](scenarios.md)                     | Match scenarios: set spawns, facing, wind and starting round to reproduce a situation (T-164)       |
 | [`logging.md`](logging.md)                         | Log levels, line format, colours, redaction and filter, in TS, Rust and C++                         |
 | [`doc-links.md`](doc-links.md)                     | Links between code, tests and docs: citation forms, `Covers` sections, the commit gate, graph edges |
-| [`../specs/game/shell.md`](../specs/game/shell.md) | The game app shell: Astro host, WebGPU canvas, React HUD, one bus, world labels                     |
+| [`../specs/game/shell.md`](../specs/game/shell.md) | The game app shell: Astro host, WebGPU canvas, Solid HUD, one bus, world labels                     |
 
 ## Repository layout
 

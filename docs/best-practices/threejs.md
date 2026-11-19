@@ -59,7 +59,7 @@ nothing.
    subscription has an owner and a cleanup path for despawn, match end and teardown. Shared resources (a material used by many meshes, a texture from the
    asset cache) are disposed by their owner, once, when the last user is gone. Never traverse a subtree and dispose
    everything you find: that destroys shared resources.
-4. **Dispose on every exit path.** That includes match end, hot reload, route change, a failed load and React
+4. **Dispose on every exit path.** That includes match end, hot reload, route change, a failed load and the UI's
    unmount. Prefer `using` / `Symbol.dispose` where a resource has a clear scope.
 5. **Pool short-lived objects.** Projectiles, explosions, decals, damage numbers and particles are taken from a
    fixed-size pool and returned to it, never created and dropped per event. A pool preallocates its meshes (or
@@ -81,8 +81,8 @@ the gate is a profiling tool, not a target of absolute zero. Re-profile after ea
 makes sense; accept a measured residue by name (`apps/game/e2e/allocation-sites.ts`) rather than contort the code.
 A site with at most four samples in the window (`MINIMAL_SAMPLES`, under 2 B/frame: an event's allocation) passes
 as minimal residue. The rule covers the three.js canvas
-path only, the three.js HUD overlay layer included (radar, wind compass, drawn before the React UI): sites in the
-React and JavaScript UI (`src/shell/`, `src/pages/`) are reported, never judged
+path only, the three.js HUD overlay layer included (radar, wind compass, drawn before the Solid UI): sites in the
+Solid and JavaScript UI (`src/shell/`, `src/pages/`) are reported, never judged
 (`UI_MODULES`). Rule v2 (`work/t-314-gate/proposal.md` section 5):
 
 - **Frames.** A harness marker (`__allocFrameMark`, one 8 KB array per drawn frame) gives each sample a frame index; its
@@ -154,7 +154,7 @@ ported) or gameplay state: no tween may drive anything the simulation reads. For
 [Jolt rules](game-loop.md#libraries-and-physics).
 
 **Prefer pmndrs (owner rule, 2026-11-07).** When a library is warranted, a [pmndrs](https://github.com/pmndrs)
-package that fits is highly recommended (for example zustand for the store between React and the renderer, or
+package that fits is highly recommended (for example zustand for the store between the UI and the renderer, or
 pmndrs text/uikit for world-space text). It is the first candidate in the ADR; choose another only for a stated reason,
 such as no WebGPURenderer/TSL support at the installed three.js tag or a conflict with an invariant.
 

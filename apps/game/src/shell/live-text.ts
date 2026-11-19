@@ -1,7 +1,7 @@
-// The match panel's per-tick values (clock, power, tick) as text written straight into the DOM instead of through a
-// React render. The match changes every simulation tick; a render of the panel makes about forty elements, and in
-// development each one captures a stack (T-331, `docs/research/frame-stalls-allocation.md`). The panel renders the
-// structure; these fields subscribe to the bus and replace their own text node.
+// The match panel's per-tick values (clock, power, tick) as cached text read from the bus's live values, not from the
+// match object the bus rebuilds every tick (T-331, `docs/research/frame-stalls-allocation.md`). The panel renders the
+// structure once; these fields subscribe to the live values, and a cached string that did not change leaves the DOM
+// alone (the tick counter writes constant one-character strings into its digit spans).
 import type { GameBus } from './game-bus.ts';
 
 /** The panel values written live. */

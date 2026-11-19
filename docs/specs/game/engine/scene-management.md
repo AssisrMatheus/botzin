@@ -126,7 +126,7 @@ loadScene(name, input)
   scope, sets the bus status to `error`, and publishes `scene:error` with the cause, only if the transition is still
   the current one. The failed scope's bus is gone by then, so `scene:error` goes to the previous scene's bus, which,
   if still alive, keeps running.
-- **Only meaningful UI state crosses to React**: the bus gets `status`, the scene name, its `Versions` and the loading
+- **Only meaningful UI state crosses to the UI**: the bus gets `status`, the scene name, its `Versions` and the loading
   progress of the blocking lane.
 
 ## Versions on every transition
@@ -191,7 +191,7 @@ Events belong to one scene, never to the engine.
 - **Events never cross scenes and never carry per-frame values.** A discrete event that changes what the scene shows
   is dispatched as a scene action, so it is in the scene's state and its log.
 - The shell bus ([`../shell.md`](../shell.md#one-bus)) is separate: it lives for the whole page and is the only channel
-  to React. A scene writes to it through effects; it never hands its own event bus to React.
+  to the UI. A scene writes to it through effects; it never hands its own event bus to the UI.
 
 ## Tests
 

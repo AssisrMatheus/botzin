@@ -8,7 +8,7 @@ boundary, workers, profiling and mobile. Renderer rules (three.js, WebGPU, TSL, 
 
 The split is fixed by ADR 0003, ADR 0011 and INV-STRUCTURE-005: the Rust simulation in WASM owns every rule and
 advances in fixed ticks; TypeScript is the shell that reads input, steps the simulation, draws its snapshots and runs
-the React HUD. The target is 60 fps on a mid-range phone (ADR 0012).
+the Solid HUD. The target is 60 fps on a mid-range phone (ADR 0012).
 
 ## The frame loop
 

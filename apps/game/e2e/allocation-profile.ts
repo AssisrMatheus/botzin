@@ -489,7 +489,7 @@ export const citesRecordedRun = (entry: AcceptedSite) =>
 /** The most samples an unaccepted site may hold in one window and still pass as minimal residue (owner, 2026-11-19). */
 export const MINIMAL_SAMPLES = 4;
 
-/** The page's React and JavaScript UI (`src/shell/`, `src/pages/`): outside the allocation rule (owner, 2026-11-19). */
+/** The page's Solid and JavaScript UI (`src/shell/`, `src/pages/`): outside the allocation rule (owner, 2026-11-19). */
 export const UI_MODULES: ReadonlySet<string> = new Set([
   'game/pages',
   'game/shell'
@@ -507,7 +507,7 @@ export const verdictOf = (
   site: Site,
   accepted: readonly AcceptedSite[] = ACCEPTED_SITES
 ): Verdict => {
-  // Owner, 2026-11-19 (T-400): the allocation rule covers the three.js canvas only; the React and JavaScript UI is
+  // Owner, 2026-11-19 (T-400): the allocation rule covers the three.js canvas only; the Solid and JavaScript UI is
   // reported but never judged.
   if (UI_MODULES.has(site.module)) return { fail: false, why: 'ui' };
 

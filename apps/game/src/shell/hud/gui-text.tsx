@@ -1,11 +1,17 @@
 // Text drawn from the original's bitmap fonts (`.gft`, converted by `tooling/gft-convert`), in the DOM: one masked
 // span per glyph, placed as `dglDrawText` does it (T-115, `shell/hud/gui-font-metrics.ts`). Dev only: the sheets come from
 // the dev server (INV-ORIGINALS-002), so a production build shows nothing visual and keeps the text for readers.
-import { memo, useEffect, useState } from 'react';
+import {
+  type Accessor,
+  createEffect,
+  createMemo,
+  createSignal,
+  For
+} from 'solid-js';
 
 import type { GuiFontMetrics } from './gui-font-metrics.ts';
 
-import { justifiedOrigin, type Justify } from './classic-layout.ts';
+import { justifiedOrigin, type Justify, px } from './classic-layout.ts';
 import {
   glyphLayout,
   glyphOf,
@@ -41,28 +47,30 @@ const loadFont = async (name: string) => {
       } satisfies LoadedFont);
 };
 
-/** The font for a stem such as `Ozone_24`, or undefined until it loads (and always outside the dev server). */
-export const useGuiFont = (name: string) => {
-  const [font, setFont] = useState<LoadedFont | undefined>();
+/**
+ * The font for a stem such as `Ozone_24`, as a signal: undefined until it loads (and always outside the dev server). A
+ * new stem starts its own request; a request that lands after the stem changed or the owner was disposed is dropped.
+ */
+export const createGuiFont = (name: Accessor<string>) => {
+  const [font, setFont] = createSignal<LoadedFont | undefined>();
 
-  useEffect(() => {
-    if (!import.meta.env.DEV) {
-      return;
-    }
-    let cancelled = false;
-    const pending = FONTS.get(name) ?? loadFont(name).catch(() => undefined);
+  if (import.meta.env.DEV) {
+    createEffect(name, (stem) => {
+      let cancelled = false;
+      const pending = FONTS.get(stem) ?? loadFont(stem).catch(() => undefined);
 
-    FONTS.set(name, pending);
-    void pending.then((loaded) => {
-      if (!cancelled) {
-        setFont(loaded);
-      }
+      FONTS.set(stem, pending);
+      void pending.then((loaded) => {
+        if (!cancelled) {
+          setFont(loaded);
+        }
+      });
+
+      return () => {
+        cancelled = true;
+      };
     });
-
-    return () => {
-      cancelled = true;
-    };
-  }, [name]);
+  }
 
   return font;
 };
@@ -81,76 +89,74 @@ export type GuiTextProps = {
 };
 
 /** Draws the string as glyph spans; the plain text stays in the DOM for readers and tests. */
-const GuiTextView = (props: GuiTextProps) => {
-  const font = useGuiFont(props.font);
-  const layout =
-    font === undefined ? undefined : glyphLayout(font.metrics, props.text);
-  const origin =
-    font === undefined || layout === undefined
-      ? { left: 0, top: 0 }
-      : justifiedOrigin(
-          props,
-          layout.width,
-          font.metrics.height,
-          props.justify
-        );
-  const glyphs =
-    font === undefined || layout === undefined
-      ? []
-      : // eslint-disable-next-line @typescript-eslint/no-misused-spread -- code points are what `glyphLayout` iterates too
-        [...props.text].flatMap((character, index) => {
-          const glyph = glyphOf(font.metrics, character.codePointAt(0) ?? 0);
-          const sheet =
-            glyph === undefined ? undefined : font.sheets[glyph.sheet];
+export const GuiText = (props: GuiTextProps) => {
+  const font = createGuiFont(() => props.font);
+  // The glyphs of the text in the loaded font, placed in the rectangle: made again when the text, the font or the
+  // rectangle changes, never on another value of the HUD.
+  const glyphs = createMemo(() => {
+    const loaded = font();
 
-          return glyph === undefined || sheet === undefined || glyph.width === 0
-            ? []
-            : [
-                {
-                  glyph,
-                  key: index,
-                  left: (layout.xs[index] ?? 0) + glyph.xOrigin,
-                  sheet,
-                  top: font.metrics.baseline - glyph.yOrigin
-                }
-              ];
-        });
+    if (loaded === undefined) {
+      return [];
+    }
+
+    const layout = glyphLayout(loaded.metrics, props.text);
+    const origin = justifiedOrigin(
+      { height: props.height, width: props.width },
+      layout.width,
+      loaded.metrics.height,
+      props.justify
+    );
+
+    // eslint-disable-next-line @typescript-eslint/no-misused-spread -- code points are what `glyphLayout` iterates too
+    return [...props.text].flatMap((character, index) => {
+      const glyph = glyphOf(loaded.metrics, character.codePointAt(0) ?? 0);
+      const sheet =
+        glyph === undefined ? undefined : loaded.sheets[glyph.sheet];
+
+      return glyph === undefined || sheet === undefined || glyph.width === 0
+        ? []
+        : [
+            {
+              glyph,
+              left: origin.left + (layout.xs[index] ?? 0) + glyph.xOrigin,
+              sheet,
+              top: origin.top + loaded.metrics.baseline - glyph.yOrigin
+            }
+          ];
+    });
+  });
 
   return (
     <div
-      className="gui-text"
+      class="gui-text"
       data-testid={props.testId}
       style={{
-        height: props.height,
-        left: props.left,
-        top: props.top,
-        width: props.width
+        height: px(props.height),
+        left: px(props.left),
+        top: px(props.top),
+        width: px(props.width)
       }}
     >
-      <span className="gui-text-plain">{props.text}</span>
-      {glyphs.map(({ glyph, key, left, sheet, top }) => (
-        <span
-          aria-hidden="true"
-          className="gui-glyph"
-          key={key}
-          style={{
-            backgroundColor: props.color,
-            height: glyph.height,
-            imageRendering: 'inherit',
-            left: origin.left + left,
-            maskImage: `url(/__dev/gui-font/${sheet})`,
-            maskPosition: `-${String(glyph.x)}px -${String(glyph.y)}px`,
-            top: origin.top + top,
-            width: glyph.width
-          }}
-        />
-      ))}
+      <span class="gui-text-plain">{props.text}</span>
+      <For each={glyphs()} keyed={false}>
+        {(placed) => (
+          <span
+            aria-hidden="true"
+            class="gui-glyph"
+            style={{
+              'background-color': props.color,
+              height: px(placed().glyph.height),
+              'image-rendering': 'inherit',
+              left: px(placed().left),
+              'mask-image': `url(/__dev/gui-font/${placed().sheet})`,
+              'mask-position': `-${String(placed().glyph.x)}px -${String(placed().glyph.y)}px`,
+              top: px(placed().top),
+              width: px(placed().glyph.width)
+            }}
+          />
+        )}
+      </For>
     </div>
   );
 };
-
-/**
- * The control, skipped while its props are equal (all primitives): the Classic HUD re-renders every tick, and only
- * the clock, the angles and the counters change (T-158).
- */
-export const GuiText = memo(GuiTextView);

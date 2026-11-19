@@ -33,8 +33,9 @@ what the series needs.
 ```text
 apps/game/src/
   pages/                  Astro routes, and beside them the only code that reads or writes the page URL:
-                          _page-params.ts (the URL into params) and _page.ts (the page's capabilities)
-  shell/                  React HUD, the shell bus, viewport tracking: the DOM side (exists)
+                          _page-params.ts (the URL into params) and _page.ts (the page's capabilities);
+                          _game-mount.ts mounts the shell (T-406)
+  shell/                  Solid HUD, the shell bus, viewport tracking: the DOM side (exists)
   engine/                 one per page: no scene content, no game rules
     engine.ts             createEngine, the facade
     loop.ts               the frame loop and frame metrics
@@ -118,9 +119,9 @@ only to show where they go.
 | Folder        | May import                                                                                                                                                                                             | Never imports                                                 |
 | ------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------- |
 | `shell/`      | `shell/`, `@botzin/*` data packages; `engine/engine.ts` by dynamic import only; `shell/Game.tsx` alone imports `scenes/registry.ts`, which holds only dynamic imports; `scenes/params.ts` (types only) | `render-kit/`, any other `scenes/` file, `three` (statically) |
-| `engine/`     | `engine/`, `three/webgpu`, `@botzin/*` packages                                                                                                                                                        | `render-kit/`, `scenes/`, `shell/` React modules              |
+| `engine/`     | `engine/`, `three/webgpu`, `@botzin/*` packages                                                                                                                                                        | `render-kit/`, `scenes/`, `shell/` Solid components           |
 | `render-kit/` | `render-kit/`, `engine/` (types and context), `three/webgpu`, `@botzin/*`                                                                                                                              | `scenes/`, `shell/`                                           |
-| `scenes/<a>/` | its own folder, `scenes/params.ts`, `render-kit/`, `engine/`, `@botzin/*`                                                                                                                              | another scene's folder, `shell/` React modules                |
+| `scenes/<a>/` | its own folder, `scenes/params.ts`, `render-kit/`, `engine/`, `@botzin/*`                                                                                                                              | another scene's folder, `shell/` Solid components             |
 | `debug/`      | anything                                                                                                                                                                                               | (it is only reached behind the debug-build gate)              |
 
 - The engine does not import the registry: the composition root (`shell/Game.tsx`) passes `scenes/registry.ts` to
@@ -135,7 +136,7 @@ only to show where they go.
   in `apps/game/eslint.config.mjs`, beside the purity zone of [`state.md`](state.md#purity-by-file-name) (T-361). The
   plugin is `eslint-plugin-import` under its own `import` name, as the shared config loads it, not `import-x`. The
   config reads the folders under `scenes/` from disk and adds one zone per scene, so a new scene is covered when its
-  folder appears. A glob zone (`shell/**/*.tsx`, the React modules) cannot share a zone with plain paths, so it has
+  folder appears. A glob zone (`shell/**/*.tsx`, the Solid components) cannot share a zone with plain paths, so it has
   its own. The shell's dynamic `import()` of the engine is allowed: no zone stops `shell/` from reaching `engine/`.
 - `render-kit/effects/` and `render-kit/audio/` import nothing from `@botzin/snapshot`, types included: a kit only drains
   the trigger queue the scene fills, so it reads no sim ([effects.md](effects.md#kits-and-triggers), T-394). A
@@ -163,7 +164,7 @@ only to show where they go.
 | A scene's definition          | `scene.ts`                                                                                      | `scenes/customize/scene.ts`                                         |
 | A scene's driver              | `driver.ts`, or `<what>-driver.ts` when a scene has several                                     | `scenes/match/driver.ts`, `scenes/match/animation-driver.ts`        |
 | A ported data table           | `<what>-table.ts` or `<what>-data.ts`, cited, in `data/`                                        | `scenes/match/data/audio-table.ts`                                  |
-| A React component             | PascalCase `.tsx`, only under `shell/`                                                          | `CenterPrint.tsx`                                                   |
+| A Solid component             | PascalCase `.tsx`, only under `shell/`                                                          | `CenterPrint.tsx`                                                   |
 | A registry                    | `registry.ts`, never `index.ts`                                                                 | `scenes/registry.ts`                                                |
 
 - **No `index.ts`** in new folders: it hides which module a file imports and tends to grow into a barrel.

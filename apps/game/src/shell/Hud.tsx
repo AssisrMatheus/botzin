@@ -1,79 +1,75 @@
+// spec: docs/specs/game/shell.md#layers
 // HUD container: reads what the HUD shows from the bus and turns clicks into bus actions and events. It holds no
-// markup decisions; those live in `PureHud`.
-import { useCallback, useMemo } from 'react';
+// markup decisions; those live in `PureHud`. The component runs once: every value below is a signal, and the callbacks
+// are plain functions made once per mount.
+import { createMemo, untrack } from 'solid-js';
 
 import type { GameBus } from './game-bus.ts';
 
+import {
+  createBusSignal,
+  createBusSignalWhere,
+  createEventCount
+} from './bus-signals.ts';
 import { selectHudScale } from './game-bus.ts';
 import { panelSame } from './hud-same.ts';
 import { ClassicHud } from './hud/ClassicHud.tsx';
 import { createLiveText } from './live-text.ts';
 import { PureHud } from './PureHud.tsx';
-import {
-  useEventCount,
-  useGameState,
-  useGameStateWhere
-} from './use-game-state.ts';
 
 /** Mounts the HUD for one bus. */
-export const Hud = ({ bus }: { readonly bus: GameBus }) => {
-  const backend = useGameState(bus, (state) => state.backend);
-  const labels = useGameState(bus, (state) => state.settings.labels);
-  const match = useGameStateWhere(bus, (state) => state.match, panelSame);
-  const message = useGameState(bus, (state) => state.message);
-  const net = useGameState(bus, (state) => state.net);
-  const notice = useGameState(bus, (state) => state.notice);
-  const paused = useGameState(bus, (state) => state.settings.paused);
-  const scale = useGameState(bus, selectHudScale);
-  const status = useGameState(bus, (state) => state.status);
-  const terrain = useGameState(bus, (state) => state.sceneTerrain);
-  const viewport = useGameState(bus, (state) => state.viewport);
-  // The text is made when the viewport changes, not on every bus read (T-331).
-  const device = useMemo(
-    () =>
-      `${String(viewport.deviceWidth)}x${String(viewport.deviceHeight)} @${String(viewport.dpr)}x`,
-    [viewport]
-  );
-  // The clock, power and tick write their own text per tick, so a tick renders nothing here (T-331).
-  const live = useMemo(() => createLiveText(bus), [bus]);
-  const laps = useEventCount(bus, 'object/lap');
-  // Stable callbacks keep the shell panel's memo valid across the per-tick re-render (T-158).
-  const onReset = useCallback(() => {
-    bus.emit({ type: 'scene/reset' });
-  }, [bus]);
-  const onStepScale = useCallback(
-    (direction: -1 | 1) => {
-      bus.dispatch({ direction, type: 'hud/step-scale' });
-    },
-    [bus]
-  );
-  const onToggleLabels = useCallback(() => {
-    bus.dispatch({ type: 'hud/toggle-labels' });
-  }, [bus]);
-  const onTogglePaused = useCallback(() => {
-    bus.dispatch({ type: 'hud/toggle-paused' });
-  }, [bus]);
+export const Hud = (props: { readonly bus: GameBus }) => {
+  // The bus is created once per mount by `Game` and never replaced, so reading it once here is the whole story.
+  const bus = untrack(() => props.bus);
+  const backend = createBusSignal(bus, (state) => state.backend);
+  const labels = createBusSignal(bus, (state) => state.settings.labels);
+  const match = createBusSignalWhere(bus, (state) => state.match, panelSame);
+  const message = createBusSignal(bus, (state) => state.message);
+  const net = createBusSignal(bus, (state) => state.net);
+  const notice = createBusSignal(bus, (state) => state.notice);
+  const paused = createBusSignal(bus, (state) => state.settings.paused);
+  const scale = createBusSignal(bus, selectHudScale);
+  const status = createBusSignal(bus, (state) => state.status);
+  const terrain = createBusSignal(bus, (state) => state.sceneTerrain);
+  const viewport = createBusSignal(bus, (state) => state.viewport);
+  // The text is made when the viewport changes, not on every bus change (T-331).
+  const device = createMemo(() => {
+    const { deviceHeight, deviceWidth, dpr } = viewport();
+
+    return `${String(deviceWidth)}x${String(deviceHeight)} @${String(dpr)}x`;
+  });
+  // The clock, power and tick write their own text per tick, so a tick updates only those three fields (T-331).
+  const live = createLiveText(bus);
+  const laps = createEventCount(bus, 'object/lap');
 
   return (
     <>
       <PureHud
-        backend={backend}
-        device={device}
-        labels={labels}
-        laps={laps}
+        backend={backend()}
+        device={device()}
+        labels={labels()}
+        laps={laps()}
         live={live}
-        match={match}
-        message={message}
-        net={net}
-        notice={notice}
-        onReset={onReset}
-        onStepScale={onStepScale}
-        onToggleLabels={onToggleLabels}
-        onTogglePaused={onTogglePaused}
-        paused={paused}
-        scale={scale}
-        status={status}
-        terrain={terrain}
+        match={match()}
+        message={message()}
+        net={net()}
+        notice={notice()}
+        onReset={() => {
+          bus.emit({ type: 'scene/reset' });
+        }}
+        onStepScale={(direction) => {
+          bus.dispatch({ direction, type: 'hud/step-scale' });
+        }}
+        onToggleLabels={() => {
+          bus.dispatch({ type: 'hud/toggle-labels' });
+        }}
+        onTogglePaused={() => {
+          bus.dispatch({ type: 'hud/toggle-paused' });
+        }}
+        paused={paused()}
+        scale={scale()}
+        status={status()}
+        terrain={terrain()}
       />
       <ClassicHud bus={bus} />
     </>

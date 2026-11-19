@@ -2,9 +2,10 @@
 // drawn in Impact Bold Italic 80 (`CenterPrintTextProfile`, `customProfiles.cs:82-86`), the `.fnf` bitmap font whose
 // sheets carry their own yellow-to-orange colour (white modulation, `fontColor 255 255 255`). Dev only, like the other
 // original fonts (INV-ORIGINALS-002): production keeps the text for readers and draws no glyphs.
-import { memo, useEffect, useState } from 'react';
+import { createMemo, createSignal, For, Show } from 'solid-js';
 
 import { lineOrigin, type Print, printRect } from './center-print.ts';
+import { placeStyle, px } from './classic-layout.ts';
 import { type FnfFont, fnfSheetName, parseFnf } from './fnf-font.ts';
 import { glyphLayout, glyphOf } from './gui-font-metrics.ts';
 
@@ -26,97 +27,98 @@ const loadFont = async () => {
   return font instanceof Error ? undefined : font;
 };
 
-/** The loaded font, or undefined until it loads (and always outside the dev server). */
-const usePrintFont = () => {
-  const [font, setFont] = useState<FnfFont | undefined>();
+/** The loaded font as a signal: undefined until it loads (and always outside the dev server). */
+const createPrintFont = () => {
+  const [font, setFont] = createSignal<FnfFont | undefined>();
 
-  useEffect(() => {
-    if (!import.meta.env.DEV) {
-      return;
-    }
-    let cancelled = false;
-
+  if (import.meta.env.DEV) {
     loading ??= loadFont().catch(() => undefined);
     void loading.then((loaded) => {
-      if (!cancelled) {
-        setFont(loaded);
-      }
+      // A write after the HUD is gone changes a signal nothing reads any more.
+      setFont(loaded);
     });
-
-    return () => {
-      cancelled = true;
-    };
-  }, []);
+  }
 
   return font;
 };
 
 /** One dialog: a rectangle holding the message's lines, each centred in the text control (`<just:center>`). */
-const Dialog = ({
-  box,
-  font,
-  kind,
-  print
-}: {
+const Dialog = (props: {
   readonly box: { readonly height: number; readonly width: number };
   readonly font: FnfFont | undefined;
   readonly kind: 'bottom' | 'center';
   readonly print: Print;
 }) => {
-  const rect = printRect(kind, print.lines, box);
-  const lines = print.text.split('\n');
+  // Every glyph of every line, placed: made again when the message, the box or the font changes.
+  const glyphs = createMemo(() => {
+    const { font } = props;
+
+    if (font === undefined) {
+      return [];
+    }
+
+    return props.print.text.split('\n').flatMap((line, row) => {
+      const { xs } = glyphLayout(font.metrics, line);
+      // `GuiMLTextCtrl::splitAtomListEmit`: `mCurX += (width - totalWidth) >> 1`, `totalWidth` precise.
+      const origin = lineOrigin(font.metrics, line);
+
+      // eslint-disable-next-line @typescript-eslint/no-misused-spread -- code points are what `glyphLayout` iterates too
+      return [...line].flatMap((character, index) => {
+        const glyph = glyphOf(font.metrics, character.codePointAt(0) ?? 0);
+
+        return glyph === undefined || glyph.width === 0
+          ? []
+          : [
+              {
+                glyph,
+                left: origin + (xs[index] ?? 0) + glyph.xOrigin,
+                sheet: fnfSheetName(font.face, glyph.sheet),
+                // Each line is `font height` tall (`emitNewLine`: `l->height = baseLine + descent`).
+                top: row * font.metrics.height
+              }
+            ];
+      });
+    });
+  });
 
   return (
     <div
-      data-testid={`hud-${kind}-print`}
-      style={{ ...rect, position: 'absolute' }}
+      data-testid={`hud-${props.kind}-print`}
+      style={{
+        ...placeStyle(printRect(props.kind, props.print.lines, props.box)),
+        position: 'absolute'
+      }}
     >
       <span
-        data-testid={`hud-${kind}-print-text`}
+        data-testid={`hud-${props.kind}-print-text`}
         style={{
-          clipPath: 'inset(50%)',
-          height: 1,
+          'clip-path': 'inset(50%)',
+          height: px(1),
           overflow: 'hidden',
           position: 'absolute',
-          whiteSpace: 'pre',
-          width: 1
+          'white-space': 'pre',
+          width: px(1)
         }}
       >
-        {print.text}
+        {props.print.text}
       </span>
-      {font === undefined
-        ? null
-        : lines.map((line, row) => {
-            const { xs } = glyphLayout(font.metrics, line);
-            // `GuiMLTextCtrl::splitAtomListEmit`: `mCurX += (width - totalWidth) >> 1`, `totalWidth` precise.
-            const origin = lineOrigin(font.metrics, line);
-
-            // eslint-disable-next-line @typescript-eslint/no-misused-spread -- code points are what `glyphLayout` iterates too
-            return [...line].map((character, index) => {
-              const glyph = glyphOf(
-                font.metrics,
-                character.codePointAt(0) ?? 0
-              );
-
-              return glyph === undefined || glyph.width === 0 ? null : (
-                <span
-                  aria-hidden="true"
-                  key={`${String(row)}-${String(index)}`}
-                  style={{
-                    backgroundImage: `url(/__dev/gui-font/${fnfSheetName(font.face, glyph.sheet)})`,
-                    backgroundPosition: `-${String(glyph.x)}px -${String(glyph.y)}px`,
-                    height: glyph.height,
-                    imageRendering: 'inherit',
-                    left: origin + (xs[index] ?? 0) + glyph.xOrigin,
-                    position: 'absolute',
-                    // Each line is `font height` tall (`emitNewLine`: `l->height = baseLine + descent`).
-                    top: row * font.metrics.height,
-                    width: glyph.width
-                  }}
-                />
-              );
-            });
-          })}
+      <For each={glyphs()} keyed={false}>
+        {(placed) => (
+          <span
+            aria-hidden="true"
+            style={{
+              'background-image': `url(/__dev/gui-font/${placed().sheet})`,
+              'background-position': `-${String(placed().glyph.x)}px -${String(placed().glyph.y)}px`,
+              height: px(placed().glyph.height),
+              'image-rendering': 'inherit',
+              left: px(placed().left),
+              position: 'absolute',
+              top: px(placed().top),
+              width: px(placed().glyph.width)
+            }}
+          />
+        )}
+      </For>
     </div>
   );
 };
@@ -128,20 +130,45 @@ export type CenterPrintProps = {
   readonly center: null | Print;
 };
 
+/** One dialog while it has a message. */
+const ShownDialog = (props: {
+  readonly box: CenterPrintProps['box'];
+  readonly font: FnfFont | undefined;
+  readonly kind: 'bottom' | 'center';
+  readonly print: null | Print;
+}) => (
+  <Show when={props.print}>
+    {(print) => (
+      <Dialog
+        box={props.box}
+        font={props.font}
+        kind={props.kind}
+        print={print()}
+      />
+    )}
+  </Show>
+);
+
 /** The two dialogs, the center one first as `playGui.gui` lists them (later controls draw over). */
-export const CenterPrint = memo(({ bottom, box, center }: CenterPrintProps) => {
-  const font = usePrintFont();
+export const CenterPrint = (props: CenterPrintProps) => {
+  const font = createPrintFont();
 
   // Laid out in the authored 800x600 frame, which the HUD scales to the screen like the original's window (ADR 0023);
   // the glyphs inherit the frame's image filter (smooth when scaled).
   return (
     <>
-      {center === null ? null : (
-        <Dialog box={box} font={font} kind="center" print={center} />
-      )}
-      {bottom === null ? null : (
-        <Dialog box={box} font={font} kind="bottom" print={bottom} />
-      )}
+      <ShownDialog
+        box={props.box}
+        font={font()}
+        kind="center"
+        print={props.center}
+      />
+      <ShownDialog
+        box={props.box}
+        font={font()}
+        kind="bottom"
+        print={props.bottom}
+      />
     </>
   );
-});
+};

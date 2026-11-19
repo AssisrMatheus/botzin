@@ -4,7 +4,7 @@ import type { LeverCommands } from '@botzin/levers/registry';
 // creates the bus once per mount, owns the canvas element, starts the viewport tracker and the engine, and
 // tears all of it down on unmount. The canvas is a sibling of the HUD, never its child.
 import { createLogger } from '@botzin/log/logger';
-import { useEffect, useRef, useState } from 'react';
+import { onSettled } from 'solid-js';
 
 import type { DecalCommands, DecalDebugSeam } from '../debug/decal-commands.ts';
 import type { LiveRegistry } from '../debug/live-registry.ts';
@@ -61,16 +61,18 @@ declare global {
 
 /** Mounts the canvas and the HUD and runs the engine between mount and unmount. */
 export const Game = () => {
-  const [bus] = useState(createGameBus);
-  const stage = useRef<HTMLDivElement>(null);
-  const canvas = useRef<HTMLCanvasElement>(null);
+  // The component runs once per mount, so this is the bus of this mount.
+  const bus = createGameBus();
+  let stage: HTMLElement | undefined;
+  let canvas: HTMLCanvasElement | undefined;
 
-  useEffect(() => {
-    const stageElement = stage.current;
-    const canvasElement = canvas.current;
+  // Once the elements are in the page: start everything; the returned cleanup runs when the mount is disposed.
+  onSettled(() => {
+    const stageElement = stage;
+    const canvasElement = canvas;
 
-    if (stageElement === null || canvasElement === null) {
-      return;
+    if (stageElement === undefined || canvasElement === undefined) {
+      return undefined;
     }
 
     // spec: docs/specs/game/shell.md#the-page-url
@@ -92,7 +94,7 @@ export const Game = () => {
     let reloadMatch: (() => Promise<string>) | undefined;
     let demoEngine: Engine | undefined;
 
-    /** Boots the renderer; a failure becomes a status, never an exception into React. */
+    /** Boots the renderer; a failure becomes a status, never an exception into the UI. */
     const boot = async () => {
       try {
         // spec: docs/specs/release/versions.md#opening-the-game-during-a-match
@@ -326,14 +328,21 @@ export const Game = () => {
         delete window.botzin;
       }
     };
-  }, [bus]);
+  });
 
   return (
-    <main className="stage" ref={stage}>
+    <main
+      class="stage"
+      ref={(element) => {
+        stage = element;
+      }}
+    >
       <canvas
         aria-label="Game view"
-        className="canvas"
-        ref={canvas}
+        class="canvas"
+        ref={(element) => {
+          canvas = element;
+        }}
         role="img"
       />
       <Hud bus={bus} />

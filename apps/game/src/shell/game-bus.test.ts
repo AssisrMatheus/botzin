@@ -1,5 +1,5 @@
+import { renderToString } from '@solidjs/web';
 import { describe, expect, test } from 'bun:test';
-import { renderToStaticMarkup } from 'react-dom/server';
 
 import {
   bindRenderer,
@@ -118,7 +118,7 @@ describe('PureHud', () => {
     const { PureHud } = await import('./PureHud.tsx');
     /** Ignores a HUD intent. */
     const noop = () => undefined;
-    const html = renderToStaticMarkup(
+    const html = renderToString(() =>
       PureHud({
         backend: 'WebGPUBackend',
         device: '',
@@ -153,7 +153,7 @@ describe('PureHud', () => {
     const { PureHud } = await import('./PureHud.tsx');
     /** Ignores an intent. */
     const noop = () => undefined;
-    const html = renderToStaticMarkup(
+    const html = renderToString(() =>
       PureHud({
         backend: 'WebGPUBackend',
         device: '2560x1440 @2x',
@@ -226,7 +226,7 @@ describe('PureHud', () => {
     });
     /** Ignores an intent. */
     const noop = () => undefined;
-    const html = renderToStaticMarkup(
+    const html = renderToString(() =>
       PureHud({
         backend: 'webgpu',
         device: '',
@@ -289,7 +289,7 @@ describe('PureHud', () => {
     const { PureHud } = await import('./PureHud.tsx');
     /** Ignores an intent. */
     const noop = () => undefined;
-    const html = renderToStaticMarkup(
+    const html = renderToString(() =>
       PureHud({
         backend: null,
         device: '',
@@ -314,7 +314,7 @@ describe('PureHud', () => {
   });
 });
 
-// spec: docs/specs/game/engine/engine-and-scene.md#the-react-boundary
+// spec: docs/specs/game/engine/engine-and-scene.md#the-ui-boundary
 describe('loading progress', () => {
   test('only moves forward, starts at 0 on loading and clears on ready (T-364)', () => {
     const loading = reduce(INITIAL_STATE, {

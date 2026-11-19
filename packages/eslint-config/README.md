@@ -1,6 +1,6 @@
 # `@botzin/eslint-config`
 
-Shared flat ESLint configurations. Entry points: `@botzin/eslint-config/base`, `/astro` and `/simulation` (determinism rules for simulation code). Root `.mjs` modules are
+Shared flat ESLint configurations. Entry points: `@botzin/eslint-config/base`, `/astro`, `/solid` (Solid 2 rules for JSX modules, ADR 0034) and `/simulation` (determinism rules for simulation code). Root `.mjs` modules are
 exposed through a wildcard subpath export, so a new configuration module needs no `package.json` entry.
 
 The quality rules these configurations enforce are written down in

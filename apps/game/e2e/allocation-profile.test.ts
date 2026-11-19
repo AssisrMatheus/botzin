@@ -284,7 +284,7 @@ describe('allocation rule v2 (T-333)', () => {
   });
 
   // Owner, 2026-11-19 (T-400): the allocation rule covers the three.js canvas only.
-  test('a recurring site in the React UI passes as ui; the same site in the canvas code fails', () => {
+  test('a recurring site in the Solid UI passes as ui; the same site in the canvas code fails', () => {
     const site = only(
       profileOf(
         [siteNode(20)],
@@ -503,11 +503,13 @@ describe('keyPath (owner, 2026-11-19, T-400)', () => {
     expect(keyPath('vite-deps/three_webgpu.js')).toBe(
       'vite-deps/three_webgpu.js'
     );
-    // V14 G13: only an 8-character hash goes; `react-dom` keeps its name (a real chunk of this app).
-    expect(keyPath('vite-deps/react-dom-BoPXwvc5.js')).toBe(
-      'vite-deps/react-dom.js'
+    // V14 G13: only an 8-character hash goes; `solid-js` keeps its name (a real chunk of this app).
+    expect(keyPath('vite-deps/solid-js-BoPXwvc5.js')).toBe(
+      'vite-deps/solid-js.js'
     );
-    expect(keyPath('vite-deps/react-By4OHlVS.js')).toBe('vite-deps/react.js');
+    expect(keyPath('vite-deps/@solidjs_web-By4OHlVS.js')).toBe(
+      'vite-deps/@solidjs_web.js'
+    );
     expect(keyPath('vite-deps/three-mesh-bvh.js')).toBe(
       'vite-deps/three-mesh-bvh.js'
     );

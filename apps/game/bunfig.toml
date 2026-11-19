@@ -1,0 +1,4 @@
+# spec: docs/specs/game/shell.md#solid
+# `bun test` compiles the shell's Solid JSX with Solid's own compiler before Bun loads it (ADR 0034).
+[test]
+preload = ["./test/solid-preload.ts"]

@@ -1,6 +1,16 @@
+// spec: docs/specs/game/shell.md#layers
 // Presentational HUD: props in, markup and intent callbacks out. It never touches the bus, so the markup can be
 // rendered from a literal props object. All lengths come from `--unit` (rem) so `zoom` scales them as a whole.
-import { type CSSProperties, memo, useEffect, useRef, useState } from 'react';
+import {
+  createMemo,
+  createSignal,
+  For,
+  onCleanup,
+  onSettled,
+  Repeat,
+  Show,
+  untrack
+} from 'solid-js';
 
 import type { GameStatus, MatchHud, NetHud } from './game-bus.ts';
 import type { LiveKey, LiveText } from './live-text.ts';
@@ -13,7 +23,7 @@ export type PureHudProps = {
   readonly device: string;
   readonly labels: boolean;
   readonly laps: number;
-  /** Writes the clock, power and tick text straight into the DOM; absent, the panel shows the `match` values it was rendered with. */
+  /** Writes the clock, power and tick text from the live values; absent, the panel shows the `match` values it was given. */
   readonly live?: LiveText | undefined;
   readonly match: MatchHud | null;
   readonly message: string;
@@ -46,315 +56,295 @@ const OVERLAYS = {
 >;
 
 /**
- * A value that changes every tick: rendered once with `value`, then its text is replaced from `live` after each bus
- * change, so a tick makes no React render (T-331).
+ * A value that changes every tick (T-331): with `live`, its text follows the live values, whose cached strings leave the
+ * text node alone while the number behind them has not moved; without, it shows `value`.
  */
-const LiveField = memo(
-  ({
-    label,
-    live,
-    liveKey,
-    testId,
-    value
-  }: {
-    readonly label: string;
-    readonly live: LiveText | undefined;
-    readonly liveKey: LiveKey;
-    readonly testId: string;
-    readonly value: string;
-  }) => {
-    const node = useRef<HTMLElement | null>(null);
+const LiveField = (props: {
+  readonly label: string;
+  readonly live: LiveText | undefined;
+  readonly liveKey: LiveKey;
+  readonly testId: string;
+  readonly value: string;
+}) => {
+  // The live text is a source of its own, fixed for the panel's life (the container makes it once per bus).
+  const { live, liveKey } = untrack(() => ({
+    live: props.live,
+    liveKey: props.liveKey
+  }));
+  const [text, setText] = createSignal(live?.read(liveKey) ?? '');
 
-    useEffect(() => {
-      if (live === undefined) {
-        return undefined;
-      }
-
-      /** Replaces the text when it differs from what the element shows (a render may have set a newer one). */
-      const write = () => {
-        const text = live.read(liveKey);
-
-        if (node.current !== null && node.current.textContent !== text) {
-          node.current.textContent = text;
-        }
-      };
-
-      write();
-
-      return live.subscribe(write);
-    }, [live, liveKey]);
-
-    return (
-      <>
-        <dt>{label}</dt>
-        <dd data-testid={testId} ref={node}>
-          {value}
-        </dd>
-      </>
+  if (live !== undefined) {
+    onCleanup(
+      live.subscribe(() => {
+        setText(live.read(liveKey));
+      })
     );
   }
-);
+
+  return (
+    <>
+      <dt>{props.label}</dt>
+      <dd data-testid={props.testId}>
+        {live === undefined ? props.value : text()}
+      </dd>
+    </>
+  );
+};
 
 /**
  * The tick counter: ten digit spans written from `live.tick()` after each bus change, with constant one-character strings
- * (`writeDigits`), so a tick builds no string. The `dd`'s `textContent` is the number, as the single text node's was.
+ * (`writeDigits`), so a tick builds no string. The `dd`'s `textContent` is the number, as a single text node's would be.
+ * The spans hold no Solid content: only `writeDigits` writes them.
  */
-const LiveDigits = memo(
-  ({
-    label,
-    live,
-    testId
-  }: {
-    readonly label: string;
-    readonly live: LiveText | undefined;
-    readonly testId: string;
-  }) => {
-    const spans = useRef<(HTMLElement | null)[]>([]);
+const LiveDigits = (props: {
+  readonly label: string;
+  readonly live: LiveText | undefined;
+  readonly testId: string;
+}) => {
+  const live = untrack(() => props.live);
+  const spans: (HTMLElement | null)[] = Array.from(
+    { length: TICK_DIGITS },
+    () => null
+  );
 
-    useEffect(() => {
-      if (live === undefined) {
-        return undefined;
-      }
+  // After the spans exist: write the current tick, then every change; the subscription ends with the panel.
+  onSettled(() => {
+    if (live === undefined) {
+      return undefined;
+    }
 
-      const shown = new Uint8Array(TICK_DIGITS).fill(255);
-      /** Writes the current tick into the spans. */
-      const write = () => {
-        writeDigits(spans.current, shown, live.tick());
-      };
+    const shown = new Uint8Array(TICK_DIGITS).fill(255);
+    /** Writes the current tick into the spans. */
+    const write = () => {
+      writeDigits(spans, shown, live.tick());
+    };
 
-      write();
+    write();
 
-      return live.subscribe(write);
-    }, [live]);
+    return live.subscribe(write);
+  });
 
-    return (
-      <>
-        <dt>{label}</dt>
-        <dd data-testid={testId}>
-          {Array.from({ length: TICK_DIGITS }, (_, index) => (
+  return (
+    <>
+      <dt>{props.label}</dt>
+      <dd data-testid={props.testId}>
+        <Repeat count={TICK_DIGITS}>
+          {(index) => (
             <span
-              key={index}
               ref={(node) => {
-                spans.current[index] = node;
+                spans[index] = node;
               }}
             />
-          ))}
-        </dd>
-      </>
-    );
-  }
-);
-
-/** One label and value of a panel; skipped while the value is unchanged (T-158: the HUD re-renders every tick). */
-const Field = memo(
-  ({
-    label,
-    testId,
-    value
-  }: {
-    readonly label: string;
-    readonly testId: string;
-    readonly value: number | string;
-  }) => (
-    <>
-      <dt>{label}</dt>
-      <dd data-testid={testId}>{value}</dd>
+          )}
+        </Repeat>
+      </dd>
     </>
-  )
+  );
+};
+
+/** One label and value of a panel. */
+const Field = (props: {
+  readonly label: string;
+  readonly testId: string;
+  readonly value: number | string;
+}) => (
+  <>
+    <dt>{props.label}</dt>
+    <dd data-testid={props.testId}>{props.value}</dd>
+  </>
 );
 
 /** One bot's health row. */
-const HealthRow = memo(
-  ({
-    botId,
-    max,
-    remaining
-  }: {
-    readonly botId: number;
-    readonly max: number;
-    readonly remaining: number;
-  }) => (
-    <div className="row">
-      <dt>HP {botId}</dt>
-      <dd data-testid={`hud-hp-${String(botId)}`}>
-        {remaining}/{max}
-      </dd>
-    </div>
-  )
+const HealthRow = (props: {
+  readonly botId: number;
+  readonly max: number;
+  readonly remaining: number;
+}) => (
+  <div class="row">
+    <dt>HP {props.botId}</dt>
+    <dd data-testid={`hud-hp-${String(props.botId)}`}>
+      {props.remaining}/{props.max}
+    </dd>
+  </div>
 );
 
 /** The match panel: the turn phase and clock, each bot's health, and the active bot's charge and ammunition. */
-const MatchPanel = memo(
-  ({
-    live,
-    match
-  }: {
-    readonly live: LiveText | undefined;
-    readonly match: MatchHud;
-  }) => (
-    <section aria-label="Match" className="panel match" data-testid="hud-match">
-      <h2>Match</h2>
-      <dl>
-        <Field label="Phase" testId="hud-phase" value={match.phase} />
-        <Field label="Turn" testId="hud-turn" value={match.turnNum} />
-        <Field
-          label="Active"
-          testId="hud-turn-client"
-          value={match.turnClient ?? '-'}
-        />
-        <LiveField
-          label="Clock"
-          live={live}
-          liveKey="clock"
-          testId="hud-clock"
-          value={clockText(match.clockRemainingMs)}
-        />
-        {match.health.map((bot) => (
-          <HealthRow
-            botId={bot.botId}
-            key={bot.botId}
-            max={bot.max}
-            remaining={bot.remaining}
-          />
-        ))}
-        <Field label="Ammo" testId="hud-ammo" value={match.ammo ?? '-'} />
-        <LiveField
-          label="Power"
-          live={live}
-          liveKey="power"
-          testId="hud-power"
-          value={powerText(match.power)}
-        />
-        <LiveDigits label="Tick" live={live} testId="hud-tick" />
-        <Field
-          label="Event"
-          testId="hud-last-event"
-          value={match.lastEvent ?? '-'}
-        />
-      </dl>
-    </section>
-  )
-);
-
-/** The network panel of a rollback match: the module's status and counters. */
-const NetPanel = ({ net }: { readonly net: NetHud }) => (
-  <section aria-label="Network" className="panel net" data-testid="hud-net">
-    <h2>Network</h2>
+const MatchPanel = (props: {
+  readonly live: LiveText | undefined;
+  readonly match: MatchHud;
+}) => (
+  <section aria-label="Match" class="panel match" data-testid="hud-match">
+    <h2>Match</h2>
     <dl>
-      <dt>Link</dt>
-      <dd data-testid="hud-net-status">
-        {net.status === 'failed' ? 'Connection failed' : net.status}
-      </dd>
-      <dt>Client</dt>
-      <dd data-testid="hud-net-client">{net.client ?? '-'}</dd>
-      <dt>Delay</dt>
-      <dd data-testid="hud-net-delay">{net.delay}</dd>
-      <dt>Confirmed</dt>
-      <dd data-testid="hud-net-confirmed">{net.confirmedTick}</dd>
-      <dt>Rollbacks</dt>
-      <dd data-testid="hud-net-rollbacks">{net.rollbacks}</dd>
-      <dt>Stalls</dt>
-      <dd data-testid="hud-net-stalls">{net.stalls}</dd>
-      <dt>Predicted</dt>
-      <dd data-testid="hud-net-predicted">{net.predicted}</dd>
-      <dt>Desync</dt>
-      <dd data-testid="hud-net-desync">{net.desync ? 'yes' : 'no'}</dd>
+      <Field label="Phase" testId="hud-phase" value={props.match.phase} />
+      <Field label="Turn" testId="hud-turn" value={props.match.turnNum} />
+      <Field
+        label="Active"
+        testId="hud-turn-client"
+        value={props.match.turnClient ?? '-'}
+      />
+      <LiveField
+        label="Clock"
+        live={props.live}
+        liveKey="clock"
+        testId="hud-clock"
+        value={clockText(props.match.clockRemainingMs)}
+      />
+      <For each={props.match.health} keyed={(bot) => bot.botId}>
+        {(bot) => (
+          <HealthRow
+            botId={bot().botId}
+            max={bot().max}
+            remaining={bot().remaining}
+          />
+        )}
+      </For>
+      <Field label="Ammo" testId="hud-ammo" value={props.match.ammo ?? '-'} />
+      <LiveField
+        label="Power"
+        live={props.live}
+        liveKey="power"
+        testId="hud-power"
+        value={powerText(props.match.power)}
+      />
+      <LiveDigits label="Tick" live={props.live} testId="hud-tick" />
+      <Field
+        label="Event"
+        testId="hud-last-event"
+        value={props.match.lastEvent ?? '-'}
+      />
     </dl>
   </section>
 );
 
-/** The shell panel: nothing in it changes with a tick, so it is skipped while its props are equal (T-158). */
-const ShellPanel = memo(
-  (
-    props: Pick<
-      PureHudProps,
-      | 'backend'
-      | 'device'
-      | 'labels'
-      | 'laps'
-      | 'onReset'
-      | 'onStepScale'
-      | 'onToggleLabels'
-      | 'onTogglePaused'
-      | 'paused'
-      | 'scale'
-      | 'status'
-      | 'terrain'
-    >
-  ) => (
-    <section aria-label="Shell panel" className="panel" data-testid="hud-panel">
-      <h1>Botzin shell</h1>
-      <dl>
-        <dt>Status</dt>
-        <dd data-testid="hud-status">{props.status}</dd>
-        <dt>Backend</dt>
-        <dd data-testid="hud-backend">{props.backend ?? 'none'}</dd>
-        <dt>Canvas</dt>
-        <dd data-testid="hud-device">{props.device}</dd>
-        <dt>HUD scale</dt>
-        <dd data-testid="hud-scale">{props.scale}</dd>
-        <dt>Terrain</dt>
-        <dd data-testid="hud-terrain">
-          {props.terrain ? 'dev terrain' : 'flat'}
-        </dd>
-        <dt>Laps</dt>
-        <dd data-testid="hud-laps">{props.laps}</dd>
-      </dl>
-      <div className="buttons">
-        <button
-          aria-pressed={props.labels}
-          data-testid="hud-labels"
-          onClick={props.onToggleLabels}
-          type="button"
-        >
-          Labels
-        </button>
-        <button
-          aria-pressed={props.paused}
-          data-testid="hud-pause"
-          onClick={props.onTogglePaused}
-          type="button"
-        >
-          Pause
-        </button>
-        <button data-testid="hud-reset" onClick={props.onReset} type="button">
-          Reset
-        </button>
-        <button
-          aria-label="Smaller HUD"
-          data-testid="hud-smaller"
-          onClick={() => {
-            props.onStepScale(-1);
-          }}
-          type="button"
-        >
-          A-
-        </button>
-        <button
-          aria-label="Larger HUD"
-          data-testid="hud-larger"
-          onClick={() => {
-            props.onStepScale(1);
-          }}
-          type="button"
-        >
-          A+
-        </button>
-      </div>
-    </section>
-  )
+/** The network panel of a rollback match: the module's status and counters. */
+const NetPanel = (props: { readonly net: NetHud }) => (
+  <section aria-label="Network" class="panel net" data-testid="hud-net">
+    <h2>Network</h2>
+    <dl>
+      <dt>Link</dt>
+      <dd data-testid="hud-net-status">
+        {props.net.status === 'failed' ? 'Connection failed' : props.net.status}
+      </dd>
+      <dt>Client</dt>
+      <dd data-testid="hud-net-client">{props.net.client ?? '-'}</dd>
+      <dt>Delay</dt>
+      <dd data-testid="hud-net-delay">{props.net.delay}</dd>
+      <dt>Confirmed</dt>
+      <dd data-testid="hud-net-confirmed">{props.net.confirmedTick}</dd>
+      <dt>Rollbacks</dt>
+      <dd data-testid="hud-net-rollbacks">{props.net.rollbacks}</dd>
+      <dt>Stalls</dt>
+      <dd data-testid="hud-net-stalls">{props.net.stalls}</dd>
+      <dt>Predicted</dt>
+      <dd data-testid="hud-net-predicted">{props.net.predicted}</dd>
+      <dt>Desync</dt>
+      <dd data-testid="hud-net-desync">{props.net.desync ? 'yes' : 'no'}</dd>
+    </dl>
+  </section>
+);
+
+/** The shell panel: the page's status, the canvas size, the HUD scale and the debug buttons. */
+const ShellPanel = (
+  props: Pick<
+    PureHudProps,
+    | 'backend'
+    | 'device'
+    | 'labels'
+    | 'laps'
+    | 'onReset'
+    | 'onStepScale'
+    | 'onToggleLabels'
+    | 'onTogglePaused'
+    | 'paused'
+    | 'scale'
+    | 'status'
+    | 'terrain'
+  >
+) => (
+  <section aria-label="Shell panel" class="panel" data-testid="hud-panel">
+    <h1>Botzin shell</h1>
+    <dl>
+      <dt>Status</dt>
+      <dd data-testid="hud-status">{props.status}</dd>
+      <dt>Backend</dt>
+      <dd data-testid="hud-backend">{props.backend ?? 'none'}</dd>
+      <dt>Canvas</dt>
+      <dd data-testid="hud-device">{props.device}</dd>
+      <dt>HUD scale</dt>
+      <dd data-testid="hud-scale">{props.scale}</dd>
+      <dt>Terrain</dt>
+      <dd data-testid="hud-terrain">
+        {props.terrain ? 'dev terrain' : 'flat'}
+      </dd>
+      <dt>Laps</dt>
+      <dd data-testid="hud-laps">{props.laps}</dd>
+    </dl>
+    <div class="buttons">
+      {/* `aria-pressed` is an enumerated attribute: Solid writes a boolean as presence, so the value is its text. */}
+      <button
+        aria-pressed={props.labels ? 'true' : 'false'}
+        data-testid="hud-labels"
+        onClick={() => {
+          props.onToggleLabels();
+        }}
+        type="button"
+      >
+        Labels
+      </button>
+      <button
+        aria-pressed={props.paused ? 'true' : 'false'}
+        data-testid="hud-pause"
+        onClick={() => {
+          props.onTogglePaused();
+        }}
+        type="button"
+      >
+        Pause
+      </button>
+      <button
+        data-testid="hud-reset"
+        onClick={() => {
+          props.onReset();
+        }}
+        type="button"
+      >
+        Reset
+      </button>
+      <button
+        aria-label="Smaller HUD"
+        data-testid="hud-smaller"
+        onClick={() => {
+          props.onStepScale(-1);
+        }}
+        type="button"
+      >
+        A-
+      </button>
+      <button
+        aria-label="Larger HUD"
+        data-testid="hud-larger"
+        onClick={() => {
+          props.onStepScale(1);
+        }}
+        type="button"
+      >
+        A+
+      </button>
+    </div>
+  </section>
 );
 
 /**
  * The debug panels. In a match they start collapsed (the markup stays in the DOM, hidden by CSS) so they never cover
  * the original's HUD or the game view; the tab or F9 opens them (owner request 2026-11-08, T-161). Outside a match
- * they are always shown.
+ * they are always shown. The open state is the panels' own: nothing reads it back (INV-UI-001).
  */
 const DebugPanels = (props: PureHudProps) => {
-  const [open, setOpen] = useState(false);
-  const inMatch = props.match !== null;
+  const [open, setOpen] = createSignal(false);
 
-  useEffect(() => {
+  // F9 toggles the panels; the listener goes with the panels.
+  onSettled(() => {
     /** F9 toggles the panels. */
     const onKey = (event: KeyboardEvent) => {
       if (event.code === 'F9') {
@@ -367,10 +357,10 @@ const DebugPanels = (props: PureHudProps) => {
     return () => {
       window.removeEventListener('keydown', onKey);
     };
-  }, []);
+  });
 
   return (
-    <div className={open ? 'debug open' : 'debug'}>
+    <div class={open() ? 'debug open' : 'debug'}>
       <ShellPanel
         backend={props.backend}
         device={props.device}
@@ -385,10 +375,10 @@ const DebugPanels = (props: PureHudProps) => {
         status={props.status}
         terrain={props.terrain}
       />
-      {inMatch ? (
+      <Show when={props.match !== null}>
         <button
-          aria-expanded={open}
-          className="debug-tab"
+          aria-expanded={open() ? 'true' : 'false'}
+          class="debug-tab"
           data-testid="hud-debug-toggle"
           onClick={() => {
             setOpen((value) => !value);
@@ -397,41 +387,43 @@ const DebugPanels = (props: PureHudProps) => {
         >
           Debug
         </button>
-      ) : null}
-      {props.match === null ? null : (
-        <MatchPanel live={props.live} match={props.match} />
-      )}
-      {props.net === null ? null : <NetPanel net={props.net} />}
+      </Show>
+      <Show when={props.match}>
+        {(match) => <MatchPanel live={props.live} match={match()} />}
+      </Show>
+      <Show when={props.net}>{(net) => <NetPanel net={net()} />}</Show>
     </div>
   );
 };
 
 /** The HUD root: a scaled subtree over the canvas, with a panel and the status overlay. */
 export const PureHud = (props: PureHudProps) => {
-  const overlay = OVERLAYS[props.status];
+  const overlay = createMemo(() => OVERLAYS[props.status]);
 
   return (
     <div
-      className={props.match === null ? 'hud' : 'hud in-match'}
+      class={props.match === null ? 'hud' : 'hud in-match'}
       data-scale={props.scale}
       data-testid="hud"
-      style={{ '--ui-scale': props.scale } as CSSProperties}
+      style={{ '--ui-scale': props.scale }}
     >
       <DebugPanels {...props} />
-      {props.notice === undefined || props.notice === '' ? null : (
-        <p className="notice" data-testid="versions-notice" role="status">
+      <Show when={props.notice !== undefined && props.notice !== ''}>
+        <p class="notice" data-testid="versions-notice" role="status">
           {props.notice}
         </p>
-      )}
-      {overlay === undefined ? null : (
-        <div className="overlay" data-testid="hud-overlay" role={overlay.role}>
-          <p>
-            {props.status === 'error'
-              ? `${overlay.text} ${props.message}`
-              : overlay.text}
-          </p>
-        </div>
-      )}
+      </Show>
+      <Show when={overlay()}>
+        {(shown) => (
+          <div class="overlay" data-testid="hud-overlay" role={shown().role}>
+            <p>
+              {props.status === 'error'
+                ? `${shown().text} ${props.message}`
+                : shown().text}
+            </p>
+          </div>
+        )}
+      </Show>
     </div>
   );
 };

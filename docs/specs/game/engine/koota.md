@@ -51,7 +51,7 @@ README says nothing (for example how much `updateEach` allocates), the claim is 
 | Relations with targets and `autoDestroy` (koota)                                 | Parent and child elements are the scene's own: a parent column and the disposer's order ([render-kit.md](render-kit.md#parent-and-child-elements)) |
 | `onAdd`, `onRemove`, `onChange` callbacks (koota)                                | Appeared and disappeared lists, drained once per tick; no callback per element                                                                     |
 | Actions bound to the world (koota `createActions`)                               | Commands and the owner's effect runner ([state.md](state.md#commands))                                                                             |
-| React hooks read the world (koota `useTrait`, `useQuery`)                        | React reads only the shell bus ([`../shell.md`](../shell.md#one-bus))                                                                              |
+| React hooks read the world (koota `useTrait`, `useQuery`)                        | The Solid HUD reads only the shell bus ([`../shell.md`](../shell.md#one-bus))                                                                      |
 
 ## Not taken
 

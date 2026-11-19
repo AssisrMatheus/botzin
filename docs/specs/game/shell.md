@@ -3,7 +3,7 @@
 > **Status:** Built (T-057, T-059). `apps/game`, checked by `apps/game/e2e/run.ts` (the shell checks and, in dev, the
 > match checks of `e2e/match.ts`) and the unit tests beside the code.
 
-The shell of the browser game: the page that hosts it, the WebGPU canvas, the React HUD over the canvas, the
+The shell of the browser game: the page that hosts it, the WebGPU canvas, the Solid HUD over the canvas, the
 world-anchored labels the renderer draws, and the one store and event bus between them. The shell is TypeScript
 because it is the shell (INV-STRUCTURE-005): rendering, DOM UI and I/O. Rules, simulation and snapshots arrive as
 data from WebAssembly later; today a demo scene stands in for them.
@@ -14,10 +14,11 @@ and `renderer/engine-and-scenes.md`). No code is copied. Where this page differs
 ## Host
 
 Astro, as planned (`../../architecture/index.md`). The game is one page per locale, `/en/` and `/br/`, while `/` only
-sends the visitor to one of them ([localization](i18n.md#routes), T-405); the page's only content is one React
-island (`client:only="react"`, because WebGPU and the canvas exist only in a browser). The page builds to static
-files for a CDN (INV-PLATFORM-004). The reasons to keep it are that its output is plain static HTML plus one island, that the repository's Prettier and ESLint
-already integrate with it, and that the island boundary is where the shell wants it. No web comparison against another
+sends the visitor to one of them ([localization](i18n.md#routes), T-405); the page's only content is one mount
+element that the Solid shell renders into in the browser ([Solid](#solid), because WebGPU and the canvas exist only in
+a browser). The page builds to static files for a CDN (INV-PLATFORM-004). The reasons to keep it are that its output
+is plain static HTML plus one client script, that the repository's Prettier and ESLint already integrate with it, and
+that the page boundary is where the shell wants it. No web comparison against another
 host was run in T-057, so no ADR is added. No ADR changes.
 
 Dev only, `astro.config.mjs` adds a Vite plugin (`apply: 'serve'`) that serves `world_1.ter`, its texture PNGs and
@@ -30,7 +31,7 @@ not contain it (checked: `dist` has no `__dev` string).
 **Only the page reads the URL** (owner rule, 2026-11-18). Two modules beside the Astro page, in `apps/game/src/pages/`
 (the leading underscore keeps them out of the routes), are the only code that touches `location` and `history`:
 
-- `_page-params.ts` `readPageParams(location)` reads the query and the fragment **once**, when the page's island
+- `_page-params.ts` `readPageParams(location)` reads the query and the fragment **once**, when the page's shell
   mounts, and converts them to params: the page's own switches (`debug`, `inspector`, `manualClock`) and, for
   `?match`, the match's params, test knobs and debug switches included
   ([the match scene](scenes/match.md#params)). Every lobby choice keeps its own reading rule; the page holds no match
@@ -45,7 +46,7 @@ URL's path is otherwise not read.
 
 Nothing in `engine/`, `scenes/`, `render-kit/`, `renderer/` or the packages reads `location`, parses a page URL or
 calls `history`: they receive params and capabilities. The app is a static build, where an Astro page's frontmatter
-cannot see the query, so the read happens in the page's island (`shell/Game.tsx` calls `readPageParams` first thing),
+cannot see the query, so the read happens in the page's shell (`shell/Game.tsx` calls `readPageParams` first thing),
 not on a server. Two debug tools are handed page values by the page and read nothing themselves: the console's
 scenario command (`debug/scenario-command.ts`) gets `location`, because it navigates, and the lever registry
 (`debug/levers.ts` `installLevers`) gets the query string, whose `?levers=` its `ready()` applies once the first scene has activated (T-391).
@@ -64,12 +65,12 @@ parser.
     <div class="overlay">       status: loading, unsupported, error
 ```
 
-The canvas is a sibling of the HUD. React never draws into it, and the renderer never draws a control. World-anchored
+The canvas is a sibling of the HUD. The Solid HUD never draws into it, and the renderer never draws a control. World-anchored
 things (labels, later bars and damage numbers) belong to the renderer and are drawn into the canvas.
 
 ## One bus
 
-`src/shell/game-bus.ts` is the single channel between React and the renderer (INV-DATA-001). It is created once per
+`src/shell/game-bus.ts` is the single channel between the Solid HUD and the renderer (INV-DATA-001). It is created once per
 mount in the composition root `Game.tsx`, never at module level, so two shells never share state.
 
 | Part     | Rule                                                                                                                                                                                                                                                                                                                                                                                                        |
@@ -77,7 +78,7 @@ mount in the composition root `Game.tsx`, never at module level, so two shells n
 | State    | Plain data (`GameState`). Replaced, never mutated. Anything derivable (the HUD scale) is a selector, not a field.                                                                                                                                                                                                                                                                                           |
 | Actions  | `dispatch(action)` runs a pure, exhaustive reducer. The HUD writes settings (`hud/toggle-labels`, `hud/toggle-paused`, `hud/step-scale`). The viewport tracker writes `viewport/set`. The engine writes `renderer/loading`, `renderer/ready`, `renderer/failed`, and `assets/progress` (the loading scene's blocking-lane bytes; state `loading` holds the share, 0 to 1, which only moves forward, T-364). |
 | Events   | `emit(event)` / `onEvent` for one-shots: `scene/reset` (HUD to renderer), `object/lap` (renderer to HUD).                                                                                                                                                                                                                                                                                                   |
-| React    | `useGameState(bus, selector)` over `useSyncExternalStore`. This is the only way state reaches components. No ref read in render, no `window` global.                                                                                                                                                                                                                                                        |
+| Solid    | `createBusSignal(bus, selector)` (`bus-signals.ts`): one signal per selected value, fed by one bus subscription that ends with its owner. This is the only way state reaches components. No `window` global.                                                                                                                                                                                                |
 | Renderer | `renderer-binding.ts` subscribes to the bus and calls a small `RendererPort` (`setLabelsVisible`, `setPaused`, `reset`). It imports no three.js.                                                                                                                                                                                                                                                            |
 
 Per-frame values never cross the bus. Only UI-boundary state does (status, backend, viewport, settings). The `?debug`
@@ -85,6 +86,26 @@ test seam (`window.botzin`) is not a second channel: it is read by the browser t
 
 The HUD is container and presentational: `Hud.tsx` reads the bus and turns clicks into actions, `PureHud.tsx` takes
 props and returns markup, so it renders from a literal props object.
+
+## Solid
+
+The shell's components are Solid 2 (`solid-js` and `@solidjs/web` 2.0.1, T-406), wired through Vite as Solid's own
+setup guide does, because `@astrojs/solid-js` 7 supports Solid 1 only ([ADR 0034](../../adr/0034-solid-2-through-vite.md)):
+
+- `astro.config.mjs` adds `@solidjs/vite-plugin` to Vite's plugins without `ssr`, so the client's JSX compiles to
+  non-hydratable DOM code. TypeScript keeps JSX for Solid (`jsx: "preserve"`, `jsxImportSource: "@solidjs/web"`).
+- The game page renders `<div id="game">` and loads `src/pages/_game-mount.ts` with a `<script src>`. That module
+  imports `_page-locale.ts` first ([localization](i18n.md#the-page-locale-in-the-browser)), then calls
+  `render(() => createComponent(Game, {}), root)`. Nothing of the shell is rendered on the server.
+- A component runs once. State reaches it as signals (`bus-signals.ts`, [One bus](#one-bus)); setup that needs the
+  elements (the engine, the viewport tracker, window key listeners, focus) runs in `onSettled` and returns its cleanup;
+  a subscription made in a primitive ends with `onCleanup`. Inline styles are objects keyed by CSS property names with
+  their units (`classic-layout.ts` `px`, `placeStyle`); `aria-pressed` and `aria-expanded` are written as `"true"` or
+  `"false"`, because Solid writes a boolean attribute as presence.
+- `bun test` compiles `.tsx` with `@solidjs/compiler` in a preload (`apps/game/bunfig.toml`, `test/solid-preload.ts`).
+  Tests run under Bun's `node` export condition, which picks Solid's server builds, so the preload compiles for that
+  renderer (`generate: "ssr"`, no hydration markers) and a markup test calls `renderToString`.
+- Lint: `@botzin/eslint-config/solid`, `eslint-plugin-solid`'s `v2` preset over `*.tsx`.
 
 ## Canvas sizing
 
@@ -620,7 +641,9 @@ original: [`research/sky-water.md`](../../research/sky-water.md)). Both are `Mes
 
 ## Covers
 
-- `apps/game/src/shell/` the shell: store, bus, React HUD, viewport
+- `apps/game/src/shell/` the shell: store, bus, Solid HUD, viewport
+- `apps/game/src/pages/_game-mount.ts` mounts the shell into the game page (T-406)
+- `apps/game/bunfig.toml` and `apps/game/test/solid-preload.ts` Solid's compiler for `bun test` (T-406)
 - `apps/game/src/pages/_page-params.ts` the one read of the page URL into params
 - `apps/game/src/pages/_page.ts` the page's capabilities: reload, share a room, write the scene, page hide
 - `apps/game/src/scenes/match/hud/world-labels.ts` world-anchored labels (moved by T-388)

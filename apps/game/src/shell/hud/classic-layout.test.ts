@@ -75,10 +75,10 @@ describe('the Classic frame layout', () => {
 
   test('the frame is the authored 800x600 scaled by box / 800 from its corner', () => {
     expect(frameStyle(classicBox(1366, 768))).toMatchObject({
-      height: 600,
+      height: '600px',
       transform: 'scale(1.28)',
-      transformOrigin: '0 0',
-      width: 800
+      'transform-origin': '0 0',
+      width: '800px'
     });
     expect(frameStyle(classicBox(800, 600)).transform).toBe('scale(1)');
   });

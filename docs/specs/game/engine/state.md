@@ -8,7 +8,7 @@ the Elm architecture under Redux names, deliberately cut down so it never costs 
 from Elm and what it leaves is on [elm-architecture.md](elm-architecture.md).
 
 The pattern is not tied to scenes. Any owner of discrete, action-rate state may use it, and should, unless it has a
-reason recorded beside its code. The shell bus between React and the renderer already does
+reason recorded beside its code. The shell bus between the UI and the renderer already does
 ([`../shell.md`](../shell.md#one-bus), `apps/game/src/shell/game-bus.ts`).
 
 ## When to use it

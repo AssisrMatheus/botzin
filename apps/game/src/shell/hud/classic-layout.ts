@@ -31,6 +31,18 @@ export const classicBox = (stageWidth: number, stageHeight: number) => {
   } satisfies ClassicBox;
 };
 
+/** A length in CSS pixels as a style value: Solid writes style numbers as they are, with no unit (ADR 0034). */
+export const px = (length: number) => `${String(length)}px`;
+
+/** The inline style that places a rectangle: its edges and size in CSS pixels. */
+export const placeStyle = ({ height, left, top, width }: Rect) =>
+  ({
+    height: px(height),
+    left: px(left),
+    top: px(top),
+    width: px(width)
+  }) as const;
+
 /**
  * The style of the 800x600 frame inside the box: the authored size, scaled by `box / 800` from its top-left corner. The
  * browser rasterises the scaled markup at device resolution, so the scale is in CSS pixels and `devicePixelRatio` adds
@@ -38,13 +50,13 @@ export const classicBox = (stageWidth: number, stageHeight: number) => {
  */
 export const frameStyle = (box: Pick<ClassicBox, 'scale'>) =>
   ({
-    height: GUI_SIZE.height,
-    left: 0,
+    height: px(GUI_SIZE.height),
+    left: px(0),
     position: 'absolute',
-    top: 0,
+    top: px(0),
     transform: `scale(${String(box.scale)})`,
-    transformOrigin: '0 0',
-    width: GUI_SIZE.width
+    'transform-origin': '0 0',
+    width: px(GUI_SIZE.width)
   }) as const;
 
 /** Device pixels one authored GUI pixel covers: the box scale times the pixel ratio (T-175 oracle item 4). */

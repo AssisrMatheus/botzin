@@ -1,6 +1,6 @@
 // T-213: the Classic HUD draws one slot per tray (`script:base/client/playGui.cs:53-96`).
+import { renderToString } from '@solidjs/web';
 import { expect, test } from 'bun:test';
-import { renderToStaticMarkup } from 'react-dom/server';
 
 import type { MatchHud } from '../game-bus.ts';
 
@@ -102,14 +102,14 @@ const match = (list: ReturnType<typeof tray>) =>
   }) satisfies MatchHud;
 
 test('the Classic HUD markup holds one slot per tray, the mounted one keeps its test ids', () => {
-  const html = renderToStaticMarkup(
+  const html = renderToString(() => (
     <PureClassicHud
       match={match(
         tray(['AssaultRifle', false, 100], ['SingleCannon', true, 4])
       )}
       stage={{ height: 600, width: 800 }}
     />
-  );
+  ));
 
   expect(html.match(/class="classic-slot"/g)).toHaveLength(2);
   expect(html.match(/data-testid="hud-weapon"/g)).toHaveLength(1);
@@ -123,9 +123,9 @@ test('the Classic HUD draws no slot while the client does not control the bot', 
     ...match(tray(['SingleCannon', true, 5])),
     phase: 'flying'
   } as const;
-  const html = renderToStaticMarkup(
+  const html = renderToString(() => (
     <PureClassicHud match={hidden} stage={{ height: 600, width: 800 }} />
-  );
+  ));
 
   expect(html).not.toContain('classic-slot');
 });

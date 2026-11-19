@@ -1,5 +1,6 @@
 import astroConfig from '@botzin/eslint-config/astro';
 import baseConfig from '@botzin/eslint-config/base';
+import solidConfig from '@botzin/eslint-config/solid';
 import { defineConfig } from 'eslint/config';
 import { existsSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
@@ -31,7 +32,7 @@ const sceneZones = SCENE_NAMES.map((name) => ({
     'A scene reaches another scene only through scenes/params.ts and context.navigate.',
   target: `./src/scenes/${name}`
 }));
-const SHELL_REACT = './src/shell/**/*.tsx';
+const SHELL_COMPONENTS = './src/shell/**/*.tsx';
 
 /** ESLint configuration for this workspace. */
 export default defineConfig([
@@ -39,6 +40,7 @@ export default defineConfig([
   { ignores: ['dist-debug/'] },
   ...baseConfig,
   ...astroConfig,
+  ...solidConfig,
   {
     languageOptions: {
       parserOptions: {
@@ -66,9 +68,9 @@ export default defineConfig([
             },
             {
               // A glob `from` cannot share a zone with plain paths.
-              from: SHELL_REACT,
+              from: SHELL_COMPONENTS,
               message:
-                'engine/ never imports React modules; it talks to React only through the shell bus.',
+                'engine/ never imports the shell components; it talks to the UI only through the shell bus.',
               target: './src/engine'
             },
             {
@@ -78,9 +80,9 @@ export default defineConfig([
               target: './src/render-kit'
             },
             {
-              from: SHELL_REACT,
+              from: SHELL_COMPONENTS,
               message:
-                'A scene never imports React modules; it writes to the shell bus through effects.',
+                'A scene never imports the shell components; it writes to the shell bus through effects.',
               target: './src/scenes'
             },
             {

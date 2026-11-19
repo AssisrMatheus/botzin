@@ -1,5 +1,5 @@
-import react from '@astrojs/react';
 import { paraglideVitePlugin } from '@inlang/paraglide-js';
+import solid from '@solidjs/vite-plugin';
 import { defineConfig } from 'astro/config';
 import {
   createReadStream,
@@ -504,25 +504,6 @@ const releaseBase = () => {
     : `${clientBase}/${version}/`;
 };
 
-/**
- * Sets the messages' locale in the browser before any island hydrates: Astro imports `_page-locale.ts` ahead of every
- * island's component, so the page's `<html lang>` is the locale of the first message an island renders.
- * @returns {import('astro').AstroIntegration} the integration
- */
-// spec: docs/specs/game/i18n.md#the-page-locale-in-the-browser
-const pageLocale = () => ({
-  hooks: {
-    /**
-     * Injects the page-locale module as a `before-hydration` script.
-     * @param {{ injectScript: (stage: string, content: string) => void }} options Astro's setup options
-     */
-    'astro:config:setup': ({ injectScript }) => {
-      injectScript('before-hydration', "import '/src/pages/_page-locale.ts';");
-    }
-  },
-  name: 'botzin-page-locale'
-});
-
 export default defineConfig({
   base: releaseBase(),
   // spec: docs/specs/game/i18n.md#routes
@@ -533,13 +514,16 @@ export default defineConfig({
     locales: ['en', { codes: ['pt-BR'], path: 'br' }],
     routing: { prefixDefaultLocale: true, redirectToDefaultLocale: false }
   },
-  integrations: [react(), pageLocale()],
   vite: {
     // spec: docs/specs/game/i18n.md#compiling-the-messages
+    // spec: docs/specs/game/shell.md#solid
+    // Solid 2 is wired through Vite as its own setup guide does (ADR 0034): `@astrojs/solid-js` 7 supports Solid 1 only.
+    // Without `ssr`, the plugin compiles the client's JSX to non-hydratable DOM code; the page mounts the shell itself.
     plugins: [
       devAssets(),
       basisAssets(),
-      paraglideVitePlugin(paraglideOptions)
+      paraglideVitePlugin(paraglideOptions),
+      solid()
     ],
     // T-392: a released sim is served by `tooling/release serve` (no CORS headers), so the dev server answers `/sim/...`
     // from it on the page's own origin: `?sim=<version>` then loads it as a CDN would serve it.
