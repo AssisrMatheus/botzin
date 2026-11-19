@@ -7,6 +7,7 @@ import {
   frameMarks,
   invalidLine,
   invalidReasons,
+  keyPath,
   moduleOf,
   noteOf,
   portSites,
@@ -235,16 +236,33 @@ describe('allocation rule v2 (T-333)', () => {
     expect(unacceptedSites([site])).toHaveLength(0);
   });
 
-  test('SINGLE: one sample fails unless accepted', () => {
+  // Owner, 2026-11-19 (T-400): a single sample is an event's allocation, accepted as a kind.
+  test('SINGLE: one sample passes as its own kind, and an accepted entry still applies', () => {
     const site = only(profileOf([siteNode(20)], [...marks(50), at(20, 7)]));
 
     expect(classOf(site)).toBe('SINGLE');
-    expect(verdictOf(site).fail).toBe(true);
+    expect(verdictOf(site)).toEqual({ fail: false, why: 'single' });
+    expect(unacceptedSites([site])).toHaveLength(0);
     expect(
       verdictOf(site, [
         { key: site.key, maxFrames: 1, reason: 'lazy init', trigger: 'a.ts:1' }
       ]).fail
     ).toBe(false);
+  });
+
+  // Owner, 2026-11-19 (T-400): the allocation rule covers the three.js canvas only.
+  test('a recurring site in the React UI passes as ui; the same site in the canvas code fails', () => {
+    const site = only(
+      profileOf([siteNode(20)], [...marks(50), at(20, 7), at(20, 8)])
+    );
+
+    expect(classOf(site)).toBe('RECURRING');
+    expect(verdictOf({ ...site, module: 'game/shell' })).toEqual({
+      fail: false,
+      why: 'ui'
+    });
+    expect(verdictOf({ ...site, module: 'game/pages' }).fail).toBe(false);
+    expect(verdictOf({ ...site, module: 'game/render-kit' }).fail).toBe(true);
   });
 
   test('RECURRING: two distinct frames fail, with no sample-count floor', () => {
@@ -392,5 +410,27 @@ describe('allocation rule v2 (T-333)', () => {
     // The run ended INVALID: the valid window's FAIL check is not reported, so run.ts prints no `FAIL [dev] ...` line.
     expect(reportedChecks(failing, true)).toEqual([]);
     expect(reportedChecks(failing, false)).toEqual(failing);
+  });
+});
+
+describe('keyPath (owner, 2026-11-19, T-400)', () => {
+  test('drops a pre-bundled chunk hash and the checkout directory of a package file', () => {
+    expect(keyPath('vite-deps/three.tsl-C8SLHuoe.js')).toBe(
+      'vite-deps/three.tsl.js'
+    );
+    expect(keyPath('vite-deps/three_webgpu.js')).toBe(
+      'vite-deps/three_webgpu.js'
+    );
+    expect(
+      keyPath(
+        'home/user/botzin/work/wt/gate400/packages/terrain-view/src/terrain-factory.ts'
+      )
+    ).toBe('packages/terrain-view/src/terrain-factory.ts');
+    expect(keyPath('packages/terrain/src/terrain-wasm.ts')).toBe(
+      'packages/terrain/src/terrain-wasm.ts'
+    );
+    expect(keyPath('src/scenes/match/driver.ts')).toBe(
+      'src/scenes/match/driver.ts'
+    );
   });
 });

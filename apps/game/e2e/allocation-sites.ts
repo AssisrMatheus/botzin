@@ -42,6 +42,192 @@ export const ACCEPTED_SITES: readonly AcceptedSite[] = [
       "The body action-change path (animation-driver.ts syncBodyThread -> transitionBodySequence) runs only when the sim's body sequence changes, so its first calls after the settle run cold. Absent from the 120 s settle record work/runs/dc77178-f43977252bde6b67/t329-warm120h.result; 2 frames in the window's first half in 2 of 3 runs (work/runs/dc77178-2ec7cc94d8f4eff9/val-gate-{2,3}.log)",
     trigger:
       'src/scenes/match/animation-driver.ts syncBodyThread (body sequence change)'
+  },
+  // T-400, owner 2026-11-19 ("a minimal amount is inevitable and accepted"; groups in work/t400/proposal.md): the sites
+  // left after T-400's rounds, accepted as measured. The HUD's sites stay out (parked by the owner).
+  // T-400 group C, owner 2026-11-19; most frames seen 6 (two runs on 572a7d1-06a2727c4c449fb7), doubled.
+  {
+    key: 'src/render-kit/audio/listener.ts place => src/render-kit/audio/listener.ts place',
+    maxFrames: 12,
+    reason:
+      'render-kit/audio/listener.ts place: the changed double passed to the native AudioParam.value setter is boxed by the binding (stubbing the writes removes it: work/t400/effects/stub-audio.out); written only on change. Records: work/t400/t400-final-1.log, work/t400/t400-final-2.log.',
+    trigger: 'src/render-kit/audio/listener.ts place'
+  },
+  // T-400 group C, owner 2026-11-19; most frames seen 33 (two runs on 572a7d1-06a2727c4c449fb7), doubled.
+  {
+    key: 'src/render-kit/audio/sound-player.ts update => src/render-kit/audio/sound-player.ts update',
+    maxFrames: 66,
+    reason:
+      'render-kit/audio/sound-player.ts update: same native AudioParam.value setter boxing (work/t400/effects/stub-audio.out); written only on change. Records: work/t400/t400-final-1.log, work/t400/t400-final-2.log.',
+    trigger: 'src/render-kit/audio/sound-player.ts update'
+  },
+  // T-400 group D, owner 2026-11-19; most frames seen 3 (two runs on 572a7d1-06a2727c4c449fb7), doubled.
+  {
+    key: 'src/render-kit/effects/effect-shapes.ts clipOpacity => (native) max',
+    maxFrames: 6,
+    reason:
+      'per-event helper that stays in Sparkplug (%GetOptimizationStatus after a 50 s settle with shots: work/t400/effects/probe/out/tier1.json); runs per shot or per live effect. Records: work/t400/t400-final-1.log, work/t400/t400-final-2.log.',
+    trigger: 'src/render-kit/effects/effect-shapes.ts clipOpacity'
+  },
+  // T-400 group D, owner 2026-11-19; most frames seen 4 (two runs on 572a7d1-06a2727c4c449fb7), doubled.
+  {
+    key: 'src/render-kit/effects/effect-shapes.ts clipOpacity => (native) min',
+    maxFrames: 8,
+    reason:
+      'per-event helper that stays in Sparkplug (%GetOptimizationStatus after a 50 s settle with shots: work/t400/effects/probe/out/tier1.json); runs per shot or per live effect. Records: work/t400/t400-final-1.log, work/t400/t400-final-2.log.',
+    trigger: 'src/render-kit/effects/effect-shapes.ts clipOpacity'
+  },
+  // T-400 group D, owner 2026-11-19; most frames seen 18 (two runs on 572a7d1-06a2727c4c449fb7), doubled.
+  {
+    key: 'src/render-kit/effects/effect-shapes.ts clipOpacity => src/render-kit/effects/effect-shapes.ts clipOpacity',
+    maxFrames: 36,
+    reason:
+      'per-event helper that stays in Sparkplug (%GetOptimizationStatus after a 50 s settle with shots: work/t400/effects/probe/out/tier1.json); runs per shot or per live effect. Records: work/t400/t400-final-1.log, work/t400/t400-final-2.log.',
+    trigger: 'src/render-kit/effects/effect-shapes.ts clipOpacity'
+  },
+  // T-400 group D, owner 2026-11-19; most frames seen 3 (two runs on 572a7d1-06a2727c4c449fb7), doubled.
+  {
+    key: 'src/render-kit/effects/random.ts randI => src/render-kit/effects/random.ts randI',
+    maxFrames: 6,
+    reason:
+      'per-event helper that stays in Sparkplug (%GetOptimizationStatus after a 50 s settle with shots: work/t400/effects/probe/out/tier1.json); runs per shot or per live effect. Records: work/t400/t400-final-1.log, work/t400/t400-final-2.log.',
+    trigger: 'src/render-kit/effects/random.ts randI'
+  },
+  // T-400 group D, owner 2026-11-19; most frames seen 3 (two runs on 572a7d1-06a2727c4c449fb7), doubled.
+  {
+    key: 'src/render-kit/effects/random.ts randIn => src/render-kit/effects/random.ts randIn',
+    maxFrames: 6,
+    reason:
+      'per-event helper that stays in Sparkplug (%GetOptimizationStatus after a 50 s settle with shots: work/t400/effects/probe/out/tier1.json); runs per shot or per live effect. Records: work/t400/t400-final-1.log, work/t400/t400-final-2.log.',
+    trigger: 'src/render-kit/effects/random.ts randIn'
+  },
+  // T-400 group D, owner 2026-11-19; most frames seen 5 (two runs on 572a7d1-06a2727c4c449fb7), doubled.
+  {
+    key: 'src/render-kit/effects/water-volume.ts containsAt => src/render-kit/effects/water-volume.ts containsAt',
+    maxFrames: 10,
+    reason:
+      'per-event helper that stays in Sparkplug (%GetOptimizationStatus after a 50 s settle with shots: work/t400/effects/probe/out/tier1.json); runs per shot or per live effect. Records: work/t400/t400-final-1.log, work/t400/t400-final-2.log.',
+    trigger: 'src/render-kit/effects/water-volume.ts containsAt'
+  },
+  // T-400 group E, owner 2026-11-19; most frames seen 2 (two runs on 572a7d1-06a2727c4c449fb7), doubled.
+  {
+    key: 'src/render-kit/shapes/shape-source.ts clip => (native) toLowerCase',
+    maxFrames: 4,
+    reason:
+      'steady site with a partial cause, accepted as-is by the owner (work/t400/proposal.md group E). Records: work/t400/t400-final-1.log, work/t400/t400-final-2.log.',
+    trigger: 'src/render-kit/shapes/shape-source.ts clip'
+  },
+  // T-400 group E, owner 2026-11-19; most frames seen 3 (two runs on 572a7d1-06a2727c4c449fb7), doubled.
+  {
+    key: 'src/render-kit/world/map-world.ts update => packages/terrain-view/src/terrain-factory.ts update',
+    maxFrames: 6,
+    reason:
+      'steady site with a partial cause, accepted as-is by the owner (work/t400/proposal.md group E). Records: work/t400/t400-final-1.log, work/t400/t400-final-2.log.',
+    trigger: 'src/render-kit/world/map-world.ts update'
+  },
+  // T-400 group D, owner 2026-11-19; most frames seen 2 (two runs on 572a7d1-06a2727c4c449fb7), doubled.
+  {
+    key: 'src/scenes/match/audio/footsteps.ts activate => src/scenes/match/audio/footsteps.ts activate',
+    maxFrames: 4,
+    reason:
+      'per-event helper that stays in Sparkplug (%GetOptimizationStatus after a 50 s settle with shots: work/t400/effects/probe/out/tier1.json); runs per shot or per live effect. Records: work/t400/t400-final-1.log, work/t400/t400-final-2.log.',
+    trigger: 'src/scenes/match/audio/footsteps.ts activate'
+  },
+  // T-400 group D, owner 2026-11-19; most frames seen 3 (two runs on 572a7d1-06a2727c4c449fb7), doubled.
+  {
+    key: 'src/scenes/match/audio/water-sounds.ts coverageInto => src/scenes/match/audio/water-sounds.ts coverageInto',
+    maxFrames: 6,
+    reason:
+      'per-event helper that stays in Sparkplug (%GetOptimizationStatus after a 50 s settle with shots: work/t400/effects/probe/out/tier1.json); runs per shot or per live effect. Records: work/t400/t400-final-1.log, work/t400/t400-final-2.log.',
+    trigger: 'src/scenes/match/audio/water-sounds.ts coverageInto'
+  },
+  // T-400 group E, owner 2026-11-19; most frames seen 75 (two runs on 572a7d1-06a2727c4c449fb7), doubled.
+  {
+    key: 'src/scenes/match/driver.ts place => src/scenes/match/driver.ts place',
+    maxFrames: 150,
+    reason:
+      'steady site with a partial cause, accepted as-is by the owner (work/t400/proposal.md group E). Records: work/t400/t400-final-1.log, work/t400/t400-final-2.log.',
+    trigger: 'src/scenes/match/driver.ts place'
+  },
+  // T-400 group D, owner 2026-11-19; most frames seen 8 (two runs on 572a7d1-06a2727c4c449fb7), doubled.
+  {
+    key: 'src/scenes/match/effect-triggers.ts emitTrail => src/scenes/match/effect-triggers.ts emitTrail',
+    maxFrames: 16,
+    reason:
+      'per-event helper that stays in Sparkplug (%GetOptimizationStatus after a 50 s settle with shots: work/t400/effects/probe/out/tier1.json); runs per shot or per live effect. Records: work/t400/t400-final-1.log, work/t400/t400-final-2.log.',
+    trigger: 'src/scenes/match/effect-triggers.ts emitTrail'
+  },
+  // T-400 group D, owner 2026-11-19; most frames seen 5 (two runs on 572a7d1-06a2727c4c449fb7), doubled.
+  {
+    key: 'src/scenes/match/explosion-director.ts explosionScale => src/scenes/match/explosion-director.ts explosionScale',
+    maxFrames: 10,
+    reason:
+      'per-event helper that stays in Sparkplug (%GetOptimizationStatus after a 50 s settle with shots: work/t400/effects/probe/out/tier1.json); runs per shot or per live effect. Records: work/t400/t400-final-1.log, work/t400/t400-final-2.log.',
+    trigger: 'src/scenes/match/explosion-director.ts explosionScale'
+  },
+  // T-400 group D, owner 2026-11-19; most frames seen 3 (two runs on 572a7d1-06a2727c4c449fb7), doubled.
+  {
+    key: 'src/scenes/match/explosion-director.ts spawn => src/scenes/match/explosion-director.ts spawn',
+    maxFrames: 6,
+    reason:
+      'per-event helper that stays in Sparkplug (%GetOptimizationStatus after a 50 s settle with shots: work/t400/effects/probe/out/tier1.json); runs per shot or per live effect. Records: work/t400/t400-final-1.log, work/t400/t400-final-2.log.',
+    trigger: 'src/scenes/match/explosion-director.ts spawn'
+  },
+  // T-400 group E, owner 2026-11-19; most frames seen 2 (two runs on 572a7d1-06a2727c4c449fb7), doubled.
+  {
+    key: 'src/scenes/match/kill-lines.ts killLines => (native) next',
+    maxFrames: 4,
+    reason:
+      'steady site with a partial cause, accepted as-is by the owner (work/t400/proposal.md group E). Records: work/t400/t400-final-1.log, work/t400/t400-final-2.log.',
+    trigger: 'src/scenes/match/kill-lines.ts killLines'
+  },
+  // T-400 group E, owner 2026-11-19; most frames seen 2 (two runs on 572a7d1-06a2727c4c449fb7), doubled.
+  {
+    key: 'src/scenes/match/sim/frame-reader.ts readTail => src/scenes/match/sim/frame-reader.ts readTail',
+    maxFrames: 4,
+    reason:
+      'steady site with a partial cause, accepted as-is by the owner (work/t400/proposal.md group E). Records: work/t400/t400-final-1.log, work/t400/t400-final-2.log.',
+    trigger: 'src/scenes/match/sim/frame-reader.ts readTail'
+  },
+  // T-400 group E, owner 2026-11-19; most frames seen 16 (two runs on 572a7d1-06a2727c4c449fb7), doubled.
+  {
+    key: 'src/scenes/match/sim/tick-driver.ts stepOnce => src/scenes/match/sim/tick-driver.ts stepOnce',
+    maxFrames: 32,
+    reason:
+      'steady site with a partial cause, accepted as-is by the owner (work/t400/proposal.md group E). Records: work/t400/t400-final-1.log, work/t400/t400-final-2.log.',
+    trigger: 'src/scenes/match/sim/tick-driver.ts stepOnce'
+  },
+  // T-400 group D, owner 2026-11-19; most frames seen 5 (two runs on 572a7d1-06a2727c4c449fb7), doubled.
+  {
+    key: 'src/scenes/match/singlecannon-effects.ts place => src/scenes/match/singlecannon-effects.ts place',
+    maxFrames: 10,
+    reason:
+      'per-event helper that stays in Sparkplug (%GetOptimizationStatus after a 50 s settle with shots: work/t400/effects/probe/out/tier1.json); runs per shot or per live effect. Records: work/t400/t400-final-1.log, work/t400/t400-final-2.log.',
+    trigger: 'src/scenes/match/singlecannon-effects.ts place'
+  },
+  // T-400 group D, owner 2026-11-19; most frames seen 6 (two runs on 572a7d1-06a2727c4c449fb7), doubled.
+  {
+    key: 'src/scenes/match/singlecannon-effects.ts placeShockwave => (native) min',
+    maxFrames: 12,
+    reason:
+      'per-event helper that stays in Sparkplug (%GetOptimizationStatus after a 50 s settle with shots: work/t400/effects/probe/out/tier1.json); runs per shot or per live effect. Records: work/t400/t400-final-1.log, work/t400/t400-final-2.log.',
+    trigger: 'src/scenes/match/singlecannon-effects.ts placeShockwave'
+  },
+  // T-400 group D, owner 2026-11-19; most frames seen 10 (two runs on 572a7d1-06a2727c4c449fb7), doubled.
+  {
+    key: 'src/scenes/match/singlecannon-effects.ts placeShockwave => src/scenes/match/singlecannon-effects.ts placeShockwave',
+    maxFrames: 20,
+    reason:
+      'per-event helper that stays in Sparkplug (%GetOptimizationStatus after a 50 s settle with shots: work/t400/effects/probe/out/tier1.json); runs per shot or per live effect. Records: work/t400/t400-final-1.log, work/t400/t400-final-2.log.',
+    trigger: 'src/scenes/match/singlecannon-effects.ts placeShockwave'
+  },
+  // T-400 group E, owner 2026-11-19; most frames seen 18 (two runs on 572a7d1-06a2727c4c449fb7), doubled.
+  {
+    key: 'src/scenes/match/world/projected-shadow-view.ts update => src/scenes/match/world/projected-shadow-view.ts update',
+    maxFrames: 36,
+    reason:
+      'steady site with a partial cause, accepted as-is by the owner (work/t400/proposal.md group E). Records: work/t400/t400-final-1.log, work/t400/t400-final-2.log.',
+    trigger: 'src/scenes/match/world/projected-shadow-view.ts update'
   }
 ];
 
@@ -67,6 +253,14 @@ export const ENGINE_ENTRYPOINTS: readonly EngineEntry[] = [
   // Owner approval 2026-11-17 (rule v3, docs/research/allocation-gate-rule-v3.md section 4; T-328 attempt 3).
   {
     key: 'vite-deps/three_webgpu.js updateBefore',
+    reason:
+      'PassNode.updateBefore (three/src/nodes/display/PassNode.js:814) renders the additive particle pass with renderer.render at :909 (ADR 0022, src/render-kit/stack/features/additive-pass.ts); below it Renderer._renderScene does the per-object bindings work (renderers/common/Bindings.js:146-148, :356-367), the same engine work as the render entry. Skipped while no additive particle lives',
+    requiresBelow: '_renderScene'
+  },
+  // T-400 group B, owner 2026-11-19: the same PassNode.updateBefore, which the dev server now pre-bundles into the
+  // `three.tsl` chunk (`keyPath` drops the chunk's hash).
+  {
+    key: 'vite-deps/three.tsl.js updateBefore',
     reason:
       'PassNode.updateBefore (three/src/nodes/display/PassNode.js:814) renders the additive particle pass with renderer.render at :909 (ADR 0022, src/render-kit/stack/features/additive-pass.ts); below it Renderer._renderScene does the per-object bindings work (renderers/common/Bindings.js:146-148, :356-367), the same engine work as the render entry. Skipped while no additive particle lives',
     requiresBelow: '_renderScene'

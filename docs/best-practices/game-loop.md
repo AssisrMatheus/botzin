@@ -138,8 +138,10 @@ for any C++). JoltPhysics.js is only for renderer-side effects that never feed b
 
 A garbage-collection pause of a few milliseconds is a dropped frame on a phone.
 
-- **No allocation per frame or per tick:** no object or array literals, closures, spread, `map`/`filter` chains,
-  template strings or `.clone()` in the loop. Reuse scratch objects and preallocated arrays.
+- **Avoid allocation per frame or per tick:** no object or array literals, closures, spread, `map`/`filter` chains,
+  template strings or `.clone()` in the loop. Reuse scratch objects and preallocated arrays. A minimal measured
+  residue is accepted (owner, 2026-11-19): profile again after each big milestone and refactor what makes sense, never
+  chase absolute zero at the cost of time or maintainability ([threejs.md](threejs.md#memory-leaks-and-object-pools)).
 - **Pools with caps** for reusable objects created by gameplay events. Each pool, geometry, material, texture, render
   target, listener and subscription has an owner that releases or disposes it on despawn, match end and teardown.
   A task adding pooled or GPU objects names the cleanup path and adds a check that `renderer.info` memory counts and

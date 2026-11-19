@@ -155,11 +155,21 @@ const describeFrame = (node: ProfileNode) => {
   return `${sourcePath(url)}:${String(lineNumber + 1)} ${functionName === '' ? '(anonymous)' : functionName}`;
 };
 
+/**
+ * The path part of a key, the same on every checkout and dependency build (owner, 2026-11-19, T-400): a pre-bundled
+ * chunk's content hash is dropped (`vite-deps/three.tsl-C8SLHuoe.js` -> `vite-deps/three.tsl.js`), and a package file
+ * served by absolute path is cut back to `packages/<name>/...` (the checkout's directory never enters a key).
+ */
+export const keyPath = (path: string) =>
+  path
+    .replace(/^(vite-deps\/[^/]+?)-[A-Za-z0-9_-]{8}\.js$/, '$1.js')
+    .replace(/^(?:.*\/)?(packages\/[^/]+\/(?:src|dist)\/)/, '$1');
+
 /** The accepted-list key of one frame: the file and function, never the line (lines move with edits). */
 const keyOf = (node: ProfileNode) => {
   const { functionName, url } = node.callFrame;
 
-  return `${sourcePath(url)} ${functionName === '' ? '(anonymous)' : functionName}`;
+  return `${keyPath(sourcePath(url))} ${functionName === '' ? '(anonymous)' : functionName}`;
 };
 
 /** Origin of a leaf outside the port: three.js frames in `node_modules/three`, else the browser or runtime. */
@@ -472,6 +482,12 @@ export const noteOf = (site: Site) => {
 export const citesRecordedRun = (entry: AcceptedSite) =>
   /(?:^|[\s(])work\/[^\s)]+/.test(entry.reason);
 
+/** The page's React and JavaScript UI (`src/shell/`, `src/pages/`): outside the allocation rule (owner, 2026-11-19). */
+export const UI_MODULES: ReadonlySet<string> = new Set([
+  'game/pages',
+  'game/shell'
+]);
+
 /** The gate's verdict on one site and why. */
 export type Verdict = {
   readonly fail: boolean;
@@ -484,6 +500,10 @@ export const verdictOf = (
   site: Site,
   accepted: readonly AcceptedSite[] = ACCEPTED_SITES
 ): Verdict => {
+  // Owner, 2026-11-19 (T-400): the allocation rule covers the three.js canvas only; the React and JavaScript UI is
+  // reported but never judged.
+  if (UI_MODULES.has(site.module)) return { fail: false, why: 'ui' };
+
   const entry = acceptedFor(site, accepted);
 
   if (entry !== undefined && site.engine) {
@@ -492,6 +512,10 @@ export const verdictOf = (
 
   if (entry === undefined) {
     const kind = classOf(site);
+
+    // Owner, 2026-11-19 (T-400): a single sample in one frame is an event's allocation, accepted as a kind; a minimal
+    // amount of allocation is accepted, and the gate keeps failing what recurs.
+    if (kind === 'SINGLE') return { fail: false, why: 'single' };
 
     return kind === 'ONE-OFF'
       ? { fail: false, why: 'one-off' }
@@ -529,7 +553,7 @@ export const verdictOf = (
     : { fail: false, why: 'accepted' };
 };
 
-/** Sites the gate fails: no accepted entry covers them and they are SINGLE or RECURRING, or an accepted bound is broken. */
+/** Sites the gate fails: no accepted entry covers them and they are RECURRING, or an accepted bound is broken. */
 export const unacceptedSites = (
   sites: readonly Site[],
   accepted: readonly AcceptedSite[] = ACCEPTED_SITES
