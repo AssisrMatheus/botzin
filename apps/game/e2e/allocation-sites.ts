@@ -101,10 +101,10 @@ export const ACCEPTED_SITES: readonly AcceptedSite[] = [
       'per-event helper that stays in Sparkplug (%GetOptimizationStatus after a 50 s settle with shots: work/t400/effects/probe/out/tier1.json); runs per shot or per live effect. Records: work/t400/t400-final-1.log, work/t400/t400-final-2.log.',
     trigger: 'src/render-kit/effects/random.ts randIn'
   },
-  // T-400 group D, owner 2026-11-19; most frames seen 5 (two runs on 572a7d1-06a2727c4c449fb7), doubled.
+  // T-400 group D, owner 2026-11-19; most frames seen 13 (run 1 on f8f4389-22c36367338c4c5c), doubled.
   {
     key: 'src/render-kit/effects/water-volume.ts containsAt => src/render-kit/effects/water-volume.ts containsAt',
-    maxFrames: 10,
+    maxFrames: 26,
     reason:
       'per-event helper that stays in Sparkplug (%GetOptimizationStatus after a 50 s settle with shots: work/t400/effects/probe/out/tier1.json); runs per shot or per live effect. Records: work/t400/t400-final-1.log, work/t400/t400-final-2.log.',
     trigger: 'src/render-kit/effects/water-volume.ts containsAt'
@@ -228,6 +228,32 @@ export const ACCEPTED_SITES: readonly AcceptedSite[] = [
     reason:
       'steady site with a partial cause, accepted as-is by the owner (work/t400/proposal.md group E). Records: work/t400/t400-final-1.log, work/t400/t400-final-2.log.',
     trigger: 'src/scenes/match/world/projected-shadow-view.ts update'
+  },
+  // T-400, owner 2026-11-19 (minimal residue); most frames seen 2 (run 1 on f8f4389-22c36367338c4c5c), doubled.
+  {
+    key: 'src/scenes/match/audio.ts handleTick => src/scenes/match/audio.ts handleTick',
+    maxFrames: 4,
+    reason:
+      "2-sample event site (2 frames in one 10 s window, about 1 B/frame), accepted under the owner's rule of 2026-11-19 (a minimal amount is accepted; re-profile after milestones). Record: work/t400/t400-accepted-1.log.",
+    trigger: 'src/scenes/match/audio.ts handleTick (a sounding event)'
+  },
+  // T-400, owner 2026-11-19 (minimal residue); most frames seen 2 (run 1 on f8f4389-22c36367338c4c5c), doubled.
+  {
+    key: 'src/scenes/match/effect-starts.ts startTrigger => src/scenes/match/effect-starts.ts startTrigger',
+    maxFrames: 4,
+    reason:
+      "2-sample event site (2 frames in one 10 s window, about 1 B/frame), accepted under the owner's rule of 2026-11-19 (a minimal amount is accepted; re-profile after milestones). Record: work/t400/t400-accepted-1.log.",
+    trigger:
+      'src/scenes/match/effect-starts.ts startTrigger (a queued effect start)'
+  },
+  // T-400, owner 2026-11-19 (minimal residue); most frames seen 2 (run 1 on f8f4389-22c36367338c4c5c), doubled.
+  {
+    key: 'src/scenes/match/singlecannon-effects.ts cast => src/scenes/match/singlecannon-effects.ts cast',
+    maxFrames: 4,
+    reason:
+      "2-sample event site (2 frames in one 10 s window, about 1 B/frame), accepted under the owner's rule of 2026-11-19 (a minimal amount is accepted; re-profile after milestones). Record: work/t400/t400-accepted-1.log.",
+    trigger:
+      'src/scenes/match/singlecannon-effects.ts cast (a debris or splash ray)'
   }
 ];
 

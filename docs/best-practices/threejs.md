@@ -80,7 +80,8 @@ gate. **Owner, 2026-11-19 (T-400):** avoid per-frame allocation, but a minimal a
 the gate is a profiling tool, not a target of absolute zero. Re-profile after each big milestone and refactor what
 makes sense; accept a measured residue by name (`apps/game/e2e/allocation-sites.ts`) rather than contort the code.
 A single sample in one frame (an event's allocation) passes as its own kind. The rule covers the three.js canvas
-path only: sites in the React and JavaScript UI (`src/shell/`, `src/pages/`) are reported, never judged
+path only, the three.js HUD overlay layer included (radar, wind compass, drawn before the React UI): sites in the
+React and JavaScript UI (`src/shell/`, `src/pages/`) are reported, never judged
 (`UI_MODULES`). Rule v2 (`work/t-314-gate/proposal.md` section 5):
 
 - **Frames.** A harness marker (`__allocFrameMark`, one 8 KB array per drawn frame) gives each sample a frame index; its

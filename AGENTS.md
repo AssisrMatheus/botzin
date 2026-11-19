@@ -253,7 +253,8 @@ and per-frame CPU loops. A CPU path needs a measured reason ([`docs/best-practic
 - JoltPhysics gameplay physics belongs in the deterministic Rust/WASM simulation; JoltPhysics.js is renderer-side
   effects only ([game-loop practices](docs/best-practices/game-loop.md#libraries-and-physics)).
 - **Avoid per-frame and per-tick allocation in the three.js canvas path; a minimal amount is accepted (owner,
-  2026-11-19).** The rule and every allocation profile cover the canvas only (renderer, scenes, kits, sim glue), never the
+  2026-11-19).** The rule and every allocation profile cover the canvas only (renderer, scenes, kits, sim glue, and the three.js
+  HUD overlay layer drawn before the React UI: radar, wind compass), never the
   React and JavaScript UI (`src/shell/`, `src/pages/`), which the gate reports but does not judge. Take performance into
   account in every change and never add allocation to the frame or tick path without need, but do not chase absolute
   zero or an old target: they were set while the game and its architecture were young, and chasing them costs time and
