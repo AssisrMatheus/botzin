@@ -1,0 +1,148 @@
+// The match's shader warm-up (T-138, T-158; T-393 moved it out of the old body): between `create` and `activate` the
+// scene draws the frames that create every pipeline the match uses (the scene pass target, the materials, the output
+// stage), with one instance of each object that first appears later in view, and awaits the GPU queue so that work does
+// not land in the first seconds of play, where a frame over MAX_FRAME_MS would drop fed time. Nothing here changes the
+// match state, and no frame of it is presented before `activate`.
+import type { RenderSnapshot } from '@botzin/snapshot/types';
+import type {
+  BufferGeometry,
+  Material,
+  Object3D,
+  WebGPURenderer
+} from 'three/webgpu';
+
+import { Mesh } from 'three/webgpu';
+
+import type { MatchDriver } from './driver.ts';
+import type { Hud } from './hud.ts';
+import type { SingleCannonEffects } from './singlecannon-effects.ts';
+import type { WorldEmitterSet } from './world/world-emitters.ts';
+
+import { EFFECT_WEAPON } from './effect-triggers.ts';
+
+/** Resolves when the GPU has finished the work submitted so far (no-op where the backend has no WebGPU queue). */
+export const gpuIdle = async (renderer: WebGPURenderer) => {
+  const device = (
+    renderer.backend as {
+      device?: { queue?: { onSubmittedWorkDone?: () => Promise<void> } };
+    }
+  ).device;
+
+  await device?.queue?.onSubmittedWorkDone?.();
+};
+
+/** What the warm-up draws with and over. */
+export type WarmUpDeps = Readonly<{
+  /** Draws the snapshot as a frame does, presenting it. */
+  draw: (snapshot: RenderSnapshot) => void;
+  /** The entity driver, which loads the weapon shape. */
+  driver: Pick<MatchDriver, 'weaponModelFor' | 'weaponShape'>;
+  /** SingleCannon's effects, when they loaded. */
+  effects: Pick<SingleCannonEffects, 'warm'> | undefined;
+  /** The HUD, whose overlays are drawn once. */
+  hud: Pick<Hud, 'warm'>;
+  /** Waits for the GPU queue to drain. */
+  idle: () => Promise<void>;
+  /** The newest snapshot, or undefined before the first tick. */
+  latest: () => RenderSnapshot | undefined;
+  /** The manual clock draws nothing before the test feeds it. */
+  manualClock: boolean;
+  /** Renders the render stack's frame. */
+  pipeline: { render: () => void };
+  /** The plain ball a projectile of another weapon is drawn as. */
+  projectile: Readonly<{ geometry: BufferGeometry; material: Material }>;
+  /** The scene the frame draws. */
+  scene: Pick<Object3D, 'add'>;
+  /** The scene objects (the dirigible, the outdoor flashes), revealed for one frame. */
+  sceneObjects: { warm: (draw: () => void) => void };
+  /** The mission statics, revealed for one frame. */
+  statics: { warm: (draw: () => void) => void };
+  /** The world's particle emitters, read now (they load while the body builds). */
+  worldEmitters: () => Pick<WorldEmitterSet, 'warm'> | undefined;
+}>;
+
+/**
+ * Runs the warm-up. Stops without drawing the rest once `signal` aborts (a superseded transition).
+ * @param deps - What the warm-up draws with.
+ * @param signal - The transition's abort signal.
+ */
+// spec: docs/specs/game/engine/shader-warm-up.md#the-step
+export const warmUpMatch = async (
+  deps: WarmUpDeps,
+  signal: AbortSignal
+): Promise<void> => {
+  const { driver, effects, hud, scene, sceneObjects, statics } = deps;
+  const warmed = deps.latest();
+
+  if (warmed === undefined || deps.manualClock) {
+    return;
+  }
+
+  // The weapon shape loads when a bot first mounts it, which is the turn's start, seconds in. Loading the match's
+  // weapon here, and drawing one clone, puts its materials in the warm-up frames (T-158).
+  driver.weaponModelFor(EFFECT_WEAPON);
+
+  const weaponLoad = driver.weaponShape(EFFECT_WEAPON);
+
+  if (weaponLoad instanceof Promise) {
+    await weaponLoad;
+  }
+
+  if (signal.aborted) {
+    return;
+  }
+
+  deps.draw(warmed);
+  deps.draw(warmed);
+  // The projectile, explosion, debris and particle materials are not in a frame until the first shot (T-158).
+  const loadedWeapon = driver.weaponShape(EFFECT_WEAPON);
+  const warmWeapon =
+    loadedWeapon instanceof Promise ||
+    loadedWeapon === undefined ||
+    loadedWeapon === null
+      ? undefined
+      : loadedWeapon.create();
+  // The plain ball a projectile of another weapon is drawn as.
+  const warmBall = new Mesh(deps.projectile.geometry, deps.projectile.material);
+
+  warmBall.frustumCulled = false;
+
+  /** One frame with every object the warm-up reveals in view. */
+  const drawWarm = () => {
+    statics.warm(() => {
+      sceneObjects.warm(() => {
+        scene.add(warmBall);
+        if (warmWeapon !== undefined) {
+          warmWeapon.root.traverse((node) => {
+            node.frustumCulled = false;
+          });
+          scene.add(warmWeapon.root);
+        }
+
+        hud.warm();
+        deps.pipeline.render();
+        warmWeapon?.root.removeFromParent();
+        warmBall.removeFromParent();
+      });
+    });
+  };
+
+  /** The cannon's layers and the world emitters' are all in the warm-up frame. */
+  const drawAll = () => {
+    const emitters = deps.worldEmitters();
+
+    if (emitters === undefined) {
+      drawWarm();
+    } else {
+      emitters.warm(drawWarm);
+    }
+  };
+
+  if (effects === undefined) {
+    drawAll();
+  } else {
+    effects.warm(drawAll);
+  }
+
+  await deps.idle();
+};

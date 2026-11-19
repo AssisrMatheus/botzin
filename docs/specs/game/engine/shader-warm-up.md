@@ -1,6 +1,6 @@
 # Shader warm-up
 
-> **Status:** Planned. Page 10 of the [engine series](index.md). Depends on [`scene-management.md`](scene-management.md)
+> **Status:** Partly built (the match's warm-up, T-393; the other scenes have none yet). Page 10 of the [engine series](index.md). Depends on [`scene-management.md`](scene-management.md)
 > and [`render-kit.md`](render-kit.md).
 
 Compiling a scene's GPU pipelines after it is built and before it is shown, so the first visible frames do not stall.
@@ -31,7 +31,9 @@ Step 5 of the [lifecycle](scene-management.md#the-scene-lifecycle), between `cre
 The warm-up group is removed after step 2. Deferred bundles are compiled when they arrive, on the action path, by the
 same offscreen frame with their new view present, before it is mounted where the player can see it.
 
-The step runs under the transition's abort signal; a superseded transition stops waiting.
+The step runs under the transition's abort signal; a superseded transition stops waiting. A scene exposes the step as
+`warmUp(signal)`; the engine's manager option awaits it. The match's stops without drawing when the signal is aborted
+after the weapon load (the one await before its frames).
 
 ## Rules
 
@@ -47,3 +49,8 @@ The step runs under the transition's abort signal; a superseded transition stops
 
 1. Whether compiling the same pipelines once is enough across scenes that share the one renderer, or whether a scene
    with different render targets recompiles. To be measured on the real GPU when the second scene exists.
+
+## Covers
+
+- `apps/game/src/scenes/match/warm-up.ts` the match's warm-up frames, run through `Scene.warmUp` under the transition signal (T-393)
+- `apps/game/src/engine/scenes/scene-definition.ts` `Scene.warmUp` and `apps/game/src/engine/engine.ts` the manager's `warmUp` option that calls it (T-393)

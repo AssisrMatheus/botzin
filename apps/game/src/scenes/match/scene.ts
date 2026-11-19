@@ -1,6 +1,14 @@
 // The match scene's module: the one definition the registry loads. `resolve` and `planAssets` are the scene's own
-// (T-378); `create` builds the match's body on the engine's renderer. The body still lives in
-// `renderer/match-engine.ts` and is cut into the scene's own modules by T-380 to T-393.
+// (T-378); `create` composes the match from the scene's own modules on the engine's renderer (T-393 deleted the old
+// one-file body): the world, the HUD, the sim loop, the entity driver, the camera rig, the effects,
+// the net session, the sound, the frame and the activation. It decides no rule: positions, phases and health come out of
+// the WebAssembly simulation, and reach the HUD only through the bus (INV-STRUCTURE-005, INV-DATA-001). Dev only: it
+// loads the original terrain and the converted bot from `work/` (INV-ORIGINALS-002).
+
+import { resolve } from '@botzin/graphics-presets/preset';
+import { createLogger } from '@botzin/log/logger';
+import { materialColor } from 'three/tsl';
+import { Mesh, MeshBasicNodeMaterial, SphereGeometry } from 'three/webgpu';
 
 import type { EngineContext } from '../../engine/engine.ts';
 import type {
@@ -8,11 +16,63 @@ import type {
   SceneContext,
   SceneDefinition
 } from '../../engine/scenes/scene-definition.ts';
+import type { MatchCells } from './frame.ts';
+import type { MatchData } from './resolve.ts';
+import type { SingleCannonEffects } from './singlecannon-effects.ts';
 
-import { createMatchEngine } from '../../renderer/match-engine.ts';
+import { DEBUG_BUILD } from '../../debug/debug-build.ts';
+import { trackUniformGroups } from '../../debug/uniform-groups.ts';
+import { devManifest } from '../../engine/assets/dev-assets.ts';
+import { createDecals } from '../../render-kit/effects/decals.ts';
+import { createFootprints } from '../../render-kit/effects/footprints.ts';
+import { createWaterVolume } from '../../render-kit/effects/water-volume.ts';
+import { ADDITIVE_LAYER } from '../../render-kit/stack/features/additive-pass.ts';
+import { fluidRegion } from '../../render-kit/world/water-depth.ts';
+import { cameraParams } from '../../renderer/camera-params.ts';
+import { bindRenderer } from '../../renderer/renderer-binding.ts';
+import { chat } from '../../shell/hud/chat-store.ts';
+import { createActivation } from './activation.ts';
+import { createBotAnimator } from './animation-driver.ts';
+import { createMatchAudio } from './audio.ts';
+import { createMatchRig } from './camera-rig.ts';
+import { createControls } from './controls.ts';
+import { inFlightPeaks } from './data/in-flight-data.ts';
+import { readWorldEmitters } from './data/world-emitter-data.ts';
+import { createMatchDriver } from './driver.ts';
+import {
+  createMatchEffects,
+  createMatchLightning,
+  EFFECT_WEAPON
+} from './effect-triggers.ts';
+import { loadFootprintTextures } from './footprint-textures.ts';
+import { createMatchFrame } from './frame.ts';
+import { createHud } from './hud.ts';
 import { bindMatchLevers } from './match-params.ts';
+import { createNetDriver } from './net/net-driver.ts';
+import { createNetLink } from './net/net-link.ts';
+import { createMatchNet } from './net/net-session.ts';
+import { gateIoOf } from './net/select-transport.ts';
 import { planMatchAssets } from './plan-assets.ts';
-import { type MatchData, planMatchTransport, resolveMatch } from './resolve.ts';
+import { holdRenderScaleCap } from './render-scale-cap.ts';
+import { planMatchTransport, resolveMatch } from './resolve.ts';
+import { createShapeLoaders } from './shape-loaders.ts';
+import { createInputSource } from './sim/input-source.ts';
+import { clientIdsOf } from './sim/match-setup.ts';
+import { createFireScript } from './sim/scripted-inputs.ts';
+import { loadSimFiles } from './sim/sim-files.ts';
+import { createSimLoop, MAX_FRAME_MS } from './sim/sim-loop.ts';
+import { loadSimWasm } from './sim/sim-wasm.ts';
+import { loadSingleCannonEffects } from './singlecannon-effects.ts';
+import { createDispose, createFailBoot } from './teardown.ts';
+import { createTickFanout } from './tick-fanout.ts';
+import { gpuIdle, warmUpMatch } from './warm-up.ts';
+import { BOT_SHAPE_URL, createMatchWorld } from './world.ts';
+import { shapeBoundsOf } from './world/projected-shadow.ts';
+import { loadWorldEmitters } from './world/world-emitters.ts';
+
+const log = createLogger().scope('match');
+
+const PROJECTILE_COLOUR = 0xff7a00;
 
 /** Builds a match's body: its scene handle and its debug seams, or the failure that stopped the boot. */
 export type CreateMatchBody = (
@@ -25,6 +85,798 @@ export type MatchSeams = {
   readonly match: unknown;
   readonly net: unknown;
   readonly resources: unknown;
+};
+
+/** Indicates that the match could not start: missing dev assets, a refused setup or a bad model. */
+export class MatchStartError extends Error {
+  readonly code = 'match-start' as const;
+  readonly name = 'MatchStartError';
+}
+
+/**
+ * What the match is composed of: every module the scene builds and calls. The real ones by default; a test hands its
+ * own, so the order and the arguments of the scene's wiring are unit-tested without a renderer.
+ */
+export const matchModules = {
+  bindRenderer,
+  clientIdsOf,
+  createActivation,
+  createBotAnimator,
+  createControls,
+  createDecals,
+  createDispose,
+  createFailBoot,
+  createFireScript,
+  createFootprints,
+  createHud,
+  createInputSource,
+  createMatchAudio,
+  createMatchDriver,
+  createMatchEffects,
+  createMatchFrame,
+  createMatchLightning,
+  createMatchNet,
+  createMatchRig,
+  createMatchWorld,
+  createNetDriver,
+  createNetLink,
+  createShapeLoaders,
+  createSimLoop,
+  createTickFanout,
+  createWaterVolume,
+  devManifest,
+  gpuIdle,
+  holdRenderScaleCap,
+  loadFootprintTextures,
+  loadSimFiles,
+  loadSimWasm,
+  loadSingleCannonEffects,
+  loadWorldEmitters,
+  warmUpMatch
+};
+
+/** The modules the match is composed of. */
+export type MatchModules = typeof matchModules;
+
+/**
+ * Composes the match from the data its `resolve` returned: everything the match draws, simulates and plays, built on the
+ * engine's renderer. Resolves to the failure when anything it needs is missing. It draws nothing by itself: the returned
+ * `scene` is driven by the engine's loop (`frame`), warms its pipelines in `warmUp`, attaches its input and bus bindings
+ * on `activate`, and releases everything it created on `dispose`.
+ */
+// spec: docs/specs/game/scenes/match.md#the-scene
+export const composeMatch = async (
+  context: SceneContext<EngineContext>,
+  data: MatchData,
+  modules: MatchModules = matchModules
+): Promise<Error | (MatchSeams & { readonly scene: Scene })> => {
+  const { bus, canvas, disposer, ktx, page, renderer } = context;
+  const preset = resolve({ base: 'classic' }, {});
+  if (preset instanceof Error) return preset;
+
+  const { room, setup, transport: transportPlan } = data;
+  const { map } = data.params;
+  const { seed } = data.params.setup;
+  const { aim, idle, lagMs, shots } = data.params.debug;
+  // The scripted fire exists in debug builds only: a production build holds no scripted input (T-392, Q17).
+  const script = DEBUG_BUILD && data.params.debug.script;
+  const debugParams = data.params.debug;
+  const manualClock = data.params.debug.clock === 'manual';
+
+  const debugPerformance = import.meta.env.DEV && debugParams.performance;
+  // The three.js Inspector, dev only (T-095): `?debug&inspector`. The import sits behind `import.meta.env.DEV`, so a
+  // production build never contains the module or the addon.
+  const inspector =
+    debugPerformance && debugParams.inspector
+      ? (await import('../../debug/dev-inspector.ts')).attachInspector(renderer)
+      : undefined;
+  // The GPU timing and the debug seam, debug builds only (T-393): dynamic imports behind the build gate, so a production
+  // build contains neither module nor what they name.
+  const timing = debugPerformance
+    ? (await import('./gpu-timing.ts')).createGpuTiming(
+        renderer,
+        inspector !== undefined
+      )
+    : undefined;
+  const seamModule =
+    DEBUG_BUILD && (context.debug !== undefined || debugPerformance)
+      ? await import('./debug-seam.ts')
+      : undefined;
+
+  // The restart check names the group of every uniform buffer (T-220); debug and dev only.
+  const uniformTracker = DEBUG_BUILD
+    ? trackUniformGroups(renderer.info)
+    : undefined;
+
+  // The HUD (`scenes/match/hud.ts`) and the world are owned here: freed by `fail` on a failed boot and by `dispose` at teardown.
+  // What a failed boot must release besides `owned`: the renderer and its device are the engine's and outlive a match
+  // that failed to start, so nothing is freed by disposing them any more. Each resource adds its release when it is
+  // built; `fail` runs them last built first. A match that starts releases through `dispose` instead.
+  const built: (() => void)[] = [];
+  const owned: Parameters<typeof modules.createFailBoot>[0] = {
+    built,
+    inspector,
+    uniformTracker
+  };
+  const fail = modules.createFailBoot(owned);
+
+  const manifest = await modules.devManifest();
+
+  if (!manifest.match || !manifest.environment) {
+    return fail(
+      new MatchStartError(
+        'the dev server has no match assets (work/assets, work/converted incl. the sky and water textures, packages/sim/dist); run pnpm --filter @botzin/asset-pack and pnpm --filter @botzin/sim build'
+      )
+    );
+  }
+
+  // The content, the simulation module, the terrain and the shapes, each fetched once (`sim-files.ts`).
+  const files = await modules.loadSimFiles(map, data.params.versions.sim);
+
+  if (files instanceof Error) return fail(files);
+
+  const {
+    content,
+    contentText,
+    keys,
+    mapEnvironment,
+    shapeBlob,
+    simBytes,
+    terrainData,
+    terrainFile
+  } = files;
+  const placement = {
+    position: [
+      mapEnvironment.terrain.position[0],
+      mapEnvironment.terrain.position[1]
+    ] as [number, number],
+    squareSize: mapEnvironment.terrain.squareSize
+  };
+
+  const sim = await modules.loadSimWasm(simBytes);
+
+  if (sim instanceof Error) {
+    return fail(sim);
+  }
+
+  // The match's shared cells: what changes after the pieces are built. The animation clock the water reads, in seconds, is
+  // set once per frame so two draws in a test see the same water. Frame time lives in cells, not captured `let`s: a double
+  // in a closure variable is a new heap number per write (T-340).
+  const cells: MatchCells = {
+    cannonAdditive: false,
+    clock: { seconds: 0 },
+    paused: false,
+    viewport: bus.getState().viewport,
+    worldEmitters: undefined
+  };
+  // The stack, the shadows, the map world, the bot model, the replicas, the scenery and the foliage (`scenes/match/world.ts`).
+  const matchWorld = await modules.createMatchWorld({
+    clock: cells.clock,
+    data,
+    debugPerformance,
+    files,
+    gpu: context.gpu,
+    ktx,
+    manifest,
+    preset,
+    renderer
+  });
+
+  if (matchWorld instanceof Error) return fail(matchWorld);
+  owned.world = matchWorld;
+
+  const {
+    botModel,
+    camera,
+    environment,
+    lighting,
+    pipeline,
+    projectedShadows,
+    replicas,
+    scene,
+    sceneObjects,
+    statics
+  } = matchWorld;
+  // The HUD (`scenes/match/hud.ts`): the labels, the GUI font, the wind arrow, the radar and the nameplates (T-109, T-157,
+  // T-160); the overlay layers are the output stage's, bottom first (T-374). The terrain the camera's line of sight can
+  // hit is the plates' height field.
+  const hud = await modules.createHud({
+    camera,
+    chat,
+    field: {
+      heights: terrainData.heights,
+      origin: placement.position,
+      squareSize: placement.squareSize
+    },
+    layers: pipeline.overlays.layers,
+    renderer,
+    scene,
+    /** The viewport the tracker measured, read at each use. */
+    viewport: () => cells.viewport,
+    visibleDistance: mapEnvironment.sky.visibleDistance
+  });
+
+  if (hud instanceof Error) {
+    return fail(hud);
+  }
+
+  owned.hud = hud;
+
+  // The `Bot n` debug label stays only for `?debug&labels`, where it marks entity ids and teams.
+  const debugLabels = debugPerformance && debugParams.labels;
+  const projectileGeometry = new SphereGeometry(0.5, 12, 8);
+  const projectileMaterial = new MeshBasicNodeMaterial({
+    color: PROJECTILE_COLOUR
+  });
+  projectileMaterial.colorNode = materialColor;
+
+  /** The original's keyboard and mouse bindings (T-140). */
+  const controls = modules.createControls();
+  // The match: a session, its driver and the input source (`sim-loop.ts`). `restart` builds new ones. The closures name
+  // `matchRig` and `ticks`, defined below: they are first called by the start, after both exist.
+  const simLoop = modules.createSimLoop({
+    files: { content: contentText, shapes: shapeBlob, terrain: terrainFile },
+    /** Builds the input source of each start over the match's controls, look and script. */
+    inputs: (trajectory) =>
+      modules.createInputSource({
+        clientIds: modules.clientIdsOf(setup),
+        controls,
+        look: matchRig.routeLook,
+        script: script
+          ? modules.createFireScript({
+              aim,
+              holdTicks: 10,
+              idleTurns: idle,
+              shots,
+              /** T-153: the aim reads the trajectory aid's path of the bot it charges. */
+              trajectory
+            })
+          : undefined
+      }),
+    keys,
+    local: room.kind === 'local',
+    /** Shows the failure and clears the device's record. */
+    onFail: (error) => {
+      log.error('simulation stopped', { message: error.message });
+      bus.dispatch({
+        message: error.message,
+        status: 'error',
+        type: 'renderer/failed'
+      });
+    },
+    /** Draws the replicated shapes of a new session. */
+    onSession: (created) => {
+      // The replicated shapes (T-264): placed by the simulation's rule, the same on every start, so drawn once.
+      if (replicas.any) {
+        const drawn = replicas.draw(created.replicas());
+
+        if (drawn instanceof Error) {
+          return drawn;
+        }
+
+        if (drawn?.group.parent === null) {
+          scene.add(drawn.group);
+        }
+      }
+
+      return undefined;
+    },
+    /** Hands each tick to the fan-out. */
+    onTick: (report) => {
+      ticks.onTick(report);
+    },
+    setup,
+    sim
+  });
+  const { rayCast, rayT, terrainCast } = simLoop;
+
+  // The bots' footprints (T-185), when the dev server has the converted images.
+  const decals = modules.createDecals(await modules.loadFootprintTextures());
+  const footprints = modules.createFootprints({
+    cast: terrainCast,
+    hooks: { add: decals.add }
+  });
+
+  scene.add(decals.group);
+
+  // The additive pass is shared by SingleCannon's particles and the world's emitters: each reports whether it has an additive
+  // particle alive, and the pass runs when either does (T-225).
+  // SingleCannon's projectile, explosion, debris, splash and shake (T-150). Optional: a checkout without the converted
+  // shapes and particle textures keeps the plain projectile ball and no explosion.
+  const loadedEffects = await modules
+    .loadSingleCannonEffects({
+      additive: {
+        layer: ADDITIVE_LAYER,
+        /** Remembers the cannon's state and runs the pass when either source has additive particles. */
+        setActive: (alive: boolean) => {
+          cells.cannonAdditive = alive;
+          pipeline.setAdditiveActive(
+            alive || (cells.worldEmitters?.additiveAlive() ?? false)
+          );
+        },
+        setEnabled: pipeline.setExactAdditive
+      },
+      castRay: rayCast,
+      ktx,
+      lighting,
+      wasm: sceneObjects.wasm,
+      water: mapEnvironment.waters
+    })
+    .catch((error: unknown) =>
+      error instanceof Error ? error : new MatchStartError(String(error))
+    );
+  const effects: SingleCannonEffects | undefined =
+    loadedEffects instanceof Error ? undefined : loadedEffects;
+
+  if (loadedEffects instanceof Error) {
+    log.warn('SingleCannon effects not loaded', {
+      message: loadedEffects.message
+    });
+  } else {
+    scene.add(loadedEffects.group);
+  }
+
+  // The entity objects and where they are each frame (`scenes/match/driver.ts`); it owns the item and weapon shapes.
+  const driver = modules.createMatchDriver({
+    /** The plain ball a projectile with no shape of its own is drawn as. */
+    ball: () => new Mesh(projectileGeometry, projectileMaterial),
+    bots: {
+      /** Makes a bot's animator over its model and the content. */
+      animate: (bot) => modules.createBotAnimator(bot, content),
+      /** Makes a bot from the match's bot model. */
+      create: () => botModel.create()
+    },
+    debugLabels,
+    dev: import.meta.env.DEV,
+    effects,
+    effectWeapon: EFFECT_WEAPON,
+    labels: hud.labels,
+    lighting,
+    // The item and weapon templates lease from the engine's GPU content cache (T-390).
+    loaders: modules.createShapeLoaders({ gpu: context.gpu, ktx, lighting }),
+    /** A view pool that grew past its size says so once. */
+    log: (message) => {
+      log.warn(message);
+    },
+    maxRenderDpr: preset.render.maxRenderDpr,
+    // The dev pose's parser exists in debug builds only (T-393).
+    parseDevPose: seamModule?.parseDevPose,
+    peaks: inFlightPeaks(content),
+    plates: hud.plates,
+    scene,
+    shadowBounds: shapeBoundsOf(BOT_SHAPE_URL),
+    shadows: projectedShadows,
+    weaponsAvailable: manifest.weapons
+  });
+  const { presentation } = driver;
+  // The match camera (T-385): the director, the chase and orbit poses, the FOV and aspect, over the driver's holders.
+  const matchRig = modules.createMatchRig({
+    camera,
+    controls,
+    holderOf: driver.holderOf,
+    /** The client of this peer in a networked match. */
+    localClient: () => matchNet.localClient(),
+    maxFrameMs: MAX_FRAME_MS,
+    params: cameraParams,
+    // The dev camera's parser exists in debug builds only (T-393).
+    parseDevCamera: seamModule?.parseDevCamera,
+    rayCast,
+    /** The effects' shake, once they are built. */
+    shake: (shaken) => {
+      effects?.applyShake(shaken);
+    },
+    viewport: context.viewport
+  });
+  disposer.add(matchRig.dispose);
+
+  // The mission's `ParticleEmitterNode`s (T-225), drawn from the datablocks in the content. Optional like the effects: a
+  // missing particle texture or module leaves the map without them.
+  const emitterData = readWorldEmitters(content, map);
+
+  if (emitterData instanceof Error) {
+    log.warn('world emitters not read', { message: emitterData.message });
+  } else if (emitterData.nodes.length > 0) {
+    const loadedEmitters = await modules
+      .loadWorldEmitters({
+        additive: { layer: ADDITIVE_LAYER },
+        data: emitterData,
+        /** Whether the exact additive accumulation is on. */
+        exact: () => effects?.exactAdditive() ?? false,
+        wasm: sceneObjects.wasm,
+        waters: mapEnvironment.waters.map(({ position, scale }, index) => ({
+          area: scale[0] * scale[1],
+          /** The block's mesh, so the frame orders it among the emitters (`environment.tuning.waters` is in the same order). */
+          drawable: environment.tuning.waters[index]?.mesh,
+          surfaceZ: fluidRegion(position, scale).surfaceZ
+        }))
+      })
+      .catch((error: unknown) =>
+        error instanceof Error ? error : new MatchStartError(String(error))
+      );
+
+    if (loadedEmitters instanceof Error) {
+      log.warn('world emitters not loaded', {
+        message: loadedEmitters.message
+      });
+    } else {
+      cells.worldEmitters = loadedEmitters;
+      scene.add(loadedEmitters.group);
+    }
+  }
+
+  // The trajectory aid (`GuiTrajectoryHud`, T-156): the dots along the turn client's predicted shot, up to the room's ceiling.
+  // Optional: the original's `reticle.png` comes from the dev server only (INV-ORIGINALS-002), so a production build or a
+  // checkout without the converted HUD images draws none.
+  await hud.loadAid();
+
+  // The net session (T-381): the rollback session and its driver exist once the opponent has joined; it owns the
+  // match's state (the network status, the active-match record, the failure that stopped it) and the link.
+  const matchNet = modules.createMatchNet({
+    /** Builds the rollback driver of the opponent that joined. */
+    createDriver: ({ clientId, send, session }) =>
+      modules.createNetDriver({
+        inputs: modules.createInputSource({
+          clientIds: [clientId],
+          controls,
+          look: matchRig.routeLook,
+          script: script
+            ? modules.createFireScript({
+                aim,
+                client: clientId,
+                holdTicks: 10,
+                idleTurns: idle,
+                shots,
+                /** T-153: the aim reads the trajectory aid's path of the bot it charges. */
+                trajectory: (buffer) => session.trajectory(buffer)
+              })
+            : undefined
+        }),
+        keys,
+        /** The monotonic clock the delay controller reads. */
+        now: () => performance.now(),
+        onTick: ticks.onTick,
+        send,
+        session
+      }),
+    /** Creates the rollback session as the client the two transport ids decide. */
+    createSession: (clientId) =>
+      sim.createNetSession(
+        {
+          content: contentText,
+          setup: JSON.stringify(setup),
+          shapes: shapeBlob,
+          terrain: terrainFile
+        },
+        clientId
+      ),
+    debugPerformance,
+    fail: simLoop.fail,
+    /** A rollback match runs on its own timer, which waits while paused or on the manual clock. */
+    halted: () => manualClock || cells.paused,
+    log,
+    loop: simLoop,
+    /** Tells the network panel. */
+    publish: (net) => {
+      bus.dispatch({ net, type: 'net/update' });
+    },
+    roomId: room.kind === 'local' ? null : room.roomId,
+    storage: localStorage,
+    // The match's own assets, client and sim versions (T-392), each in its own field.
+    versions: data.params.versions
+  });
+  // Chat over the net link, kill lines, the lag icon and the crosshair feeds (T-180).
+  hud.wire({
+    /** The bot datablock's collision box (`armor.boundingBox` of the content). */
+    boundingBox: (defId) =>
+      (
+        content as {
+          bots: Record<
+            string,
+            { armor?: { boundingBox?: [number, number, number] } }
+          >;
+        }
+      ).bots[defId]?.armor?.boundingBox,
+    bus,
+    /** The original's keyboard and mouse bindings. */
+    controls,
+    local: room.kind === 'local',
+    /** Supplies local client to the match layer. */
+    localClient: () => matchNet.localClient(),
+    /** Supplies send reliable to the match layer. */
+    sendReliable: (bytes) => matchNet.link()?.sendReliable(bytes) ?? false,
+    /** The running session, for the aid's path. */
+    session: () => simLoop.session() ?? matchNet.session(),
+    /** Supplies since last received ms to the match layer. */
+    sinceLastReceivedMs: () => matchNet.link()?.sinceLastReceivedMs() ?? null,
+    /** The session's terrain and static ray cast. */
+    terrainT: (from, to) =>
+      rayT(from as [number, number, number], to as [number, number, number])
+  });
+
+  /**
+   * The match's sound (T-079) on the engine's audio context: starts the sounds of the snapshot's events, the mission's
+   * emitters and music (read from the content, T-221) and the blimp's engine loop (the movie's `PlayAudio` key, T-110,
+   * T-194); the dev route serves the files.
+   */
+  const sound = modules.createMatchAudio({
+    audio: context.audio,
+    blimp:
+      sceneObjects.engineSoundDelayMs === undefined
+        ? undefined
+        : {
+            delayMs: sceneObjects.engineSoundDelayMs,
+            /** The blimp's place now, which the engine loop follows. */
+            position: () => sceneObjects.blimpPosition()
+          },
+    content,
+    map,
+    // The bots' water sounds test the map's own `WaterBlock`s (T-224); a map with none has no water to be in.
+    water:
+      mapEnvironment.waters.length === 0
+        ? null
+        : modules.createWaterVolume(mapEnvironment.waters)
+  });
+
+  // The map's `Lightning`s (T-203) and the effects' drive (`scenes/match/effect-triggers.ts`, T-386): the strikes, the cannon's effects,
+  // the world's emitters, the decals and the footprints, called in the order this scene always called them.
+  const lightning = modules.createMatchLightning({
+    /** The module's lightning bridge. */
+    createBridge: (capacity) => sim.createLightningBridge(capacity),
+    /** The thunder through the match's audio, at the strike's place (`bin:0x502690`). */
+    onThunder: (cue) => {
+      sound.playOneShot(cue.profile, cue.delaySeconds, cue.position);
+    },
+    /** Logs the module's message. */
+    onUnavailable: (message) => {
+      log.warn('lightning unavailable', { map, message });
+    },
+    rayT,
+    rules: mapEnvironment.lightning,
+    scene,
+    seed,
+    /** The session a strike asks for its bot target (the local one, or the rollback one). */
+    session: () => simLoop.session() ?? matchNet.session(),
+    terrainCast,
+    waters: mapEnvironment.waters
+  });
+  const matchEffects = modules.createMatchEffects({
+    cannon: effects,
+    decals,
+    footprints,
+    lightning
+  });
+
+  matchEffects.attachWorldEmitters(cells.worldEmitters);
+
+  // The tick fan-out (`scenes/match/tick-fanout.ts`): the sound, the effects, the HUD, the log and the seam's trail.
+  const ticks = modules.createTickFanout({
+    driver,
+    hud,
+    inspector,
+    log,
+    matchEffects,
+    simLoop,
+    sound
+  });
+
+  // Everything built since the GUI font, for a start that fails below.
+  built.push(
+    () => {
+      projectileGeometry.dispose();
+      projectileMaterial.dispose();
+    },
+    () => {
+      driver.dispose();
+    },
+    // WHY: the old body freed the effects after the sound on a failed start (`fail` runs this list last built first), so the
+    // effects are registered first (T-386).
+    () => {
+      matchEffects.dispose();
+    },
+    () => {
+      sound.dispose();
+    }
+  );
+
+  const started = room.kind === 'local' ? simLoop.start() : undefined;
+
+  if (started !== undefined) {
+    return fail(started);
+  }
+
+  if (debugPerformance) {
+    const requested = debugParams.camera;
+    const refused =
+      requested === null ? null : matchRig.setDevCamera(requested);
+
+    if (refused !== null) {
+      log.warn('camera parameter ignored', { reason: refused.message });
+    }
+  }
+
+  if (debugPerformance) {
+    const requested = debugParams.pose;
+    const refused = requested === null ? null : driver.setDevPose(requested);
+
+    if (refused !== null) {
+      log.warn('pose parameter ignored', { reason: refused.message });
+    }
+  }
+
+  // The match's render-scale cap on the engine's viewport, restored by the scope's disposer from here on. It is held
+  // before the warm-up, so the warm-up renders at the capped size (T-393: moving it to `activate` would change those sizes
+  // wherever the device pixel ratio is above the cap).
+  const renderScaleCap = modules.holdRenderScaleCap(
+    context.viewport,
+    () => presentation.maxRenderDpr,
+    disposer
+  );
+  const activation = modules.createActivation({
+    /** The bind handler of this fake or option. */
+    bind: (port) => modules.bindRenderer(bus, port),
+    cap: renderScaleCap,
+    cells,
+    controls: {
+      /** Attaches the key and pointer listeners to the window and the canvas. */
+      attach: () => controls.attach(window, canvas)
+    },
+    /** Tells the shell the renderer is ready. */
+    dispatchReady: () => {
+      bus.dispatch({
+        backend: 'webgpu',
+        sceneTerrain: true,
+        type: 'renderer/ready'
+      });
+    },
+    hud,
+    /** The size the engine's viewport measured. */
+    measure: () => context.viewport.current(),
+    /** Restarts the match from tick 0. */
+    reset: () => {
+      // A match over the network has no restart: the other peer would not follow (`simLoop.reset` does nothing).
+      simLoop.reset(() => {
+        ticks.clear();
+        matchWorld.plantLeak(scene);
+      });
+    },
+    rig: matchRig,
+    subscribe: context.viewport.subscribe
+  });
+  const { draw, frame } = modules.createMatchFrame({
+    camera,
+    cells,
+    driver,
+    effects,
+    hud,
+    lightning,
+    local: room.kind === 'local',
+    manualClock,
+    matchEffects,
+    pipeline,
+    profile: timing?.profile,
+    rayT,
+    /** The render width handler of this fake or option. */
+    renderWidth: () => context.viewport.renderWidth(),
+    rig: matchRig,
+    simLoop,
+    world: matchWorld
+  });
+  const debugSeam = seamModule?.createDebugSeam({
+    applyViewport: activation.applyViewport,
+    cells,
+    content,
+    decals,
+    draw,
+    driver,
+    effects,
+    footprints,
+    hud,
+    inspector,
+    lagMs,
+    lightning,
+    mapEnvironment,
+    matchNet,
+    matchRig,
+    matchWorld,
+    preset,
+    renderer,
+    simLoop,
+    sound,
+    ticks,
+    timing,
+    transportPlan,
+    uniformTracker
+  });
+
+  if (room.kind !== 'local' && transportPlan !== undefined) {
+    if (room.kind === 'host') {
+      // The credentials go in the address bar's fragment, which the browser never sends anywhere (INV-NET-003).
+      page.shareRoom(room);
+    }
+
+    matchNet.connect((handlers) =>
+      modules.createNetLink({
+        ...handlers,
+        lagMs,
+        onReliable: hud.receive,
+        transport: transportPlan.connect({
+          io: gateIoOf(page),
+          roomId: room.roomId,
+          secret: room.secret,
+          versions: data.params.versions
+        })
+      })
+    );
+  }
+
+  const dispose = modules.createDispose({
+    detach: activation.detach,
+    driver,
+    hud,
+    inspector,
+    matchEffects,
+    matchNet,
+    projectile: {
+      /** Frees the plain ball's geometry and material. */
+      dispose: () => {
+        projectileGeometry.dispose();
+        projectileMaterial.dispose();
+      }
+    },
+    rig: matchRig,
+    simLoop,
+    sound,
+    stopMatch: ticks.stop,
+    uniformTracker,
+    world: matchWorld
+  });
+
+  debugSeam?.populateInspector();
+  activation.applyViewport();
+
+  log.debug('match ready', {
+    hasIdle: botModel.hasIdle,
+    meshes: botModel.meshCount(),
+    tickMs: simLoop.session()?.tickMs
+  });
+
+  return {
+    match: debugSeam?.match,
+    net: debugSeam?.net,
+    resources: debugSeam?.resources,
+    /** What the scene manager drives: `warmUp` between `create` and `activate`, `frame` once per loop frame after it, `dispose` once. */
+    scene: {
+      activate: activation.activate,
+      dispose,
+      frame,
+      /** Compiles the match's pipelines before its first visible frame. */
+      warmUp: (signal) =>
+        modules.warmUpMatch(
+          {
+            draw,
+            driver,
+            effects,
+            hud,
+            /** The idle handler of this fake or option. */
+            idle: () => modules.gpuIdle(renderer),
+            /** The latest handler of this fake or option. */
+            latest: () => simLoop.latest(),
+            manualClock,
+            pipeline,
+            projectile: {
+              geometry: projectileGeometry,
+              material: projectileMaterial
+            },
+            scene,
+            sceneObjects,
+            statics,
+            /** The world emitters handler of this fake or option. */
+            worldEmitters: () => cells.worldEmitters
+          },
+          signal
+        )
+    }
+  };
 };
 
 /**
@@ -88,4 +940,6 @@ export const matchSceneOf = (
 
 /** The match scene. */
 // spec: docs/specs/game/engine/scene-management.md#the-registry
-export const scene = matchSceneOf(createMatchEngine);
+export const scene = matchSceneOf((context, data) =>
+  composeMatch(context, data)
+);

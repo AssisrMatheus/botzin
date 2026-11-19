@@ -1,6 +1,6 @@
 # Pools
 
-> **Status:** Partly built (T-384: the object pool and the match's projectile and item view pools). Page 12 of the [engine series](index.md). Depends on [`engine-and-scene.md`](engine-and-scene.md).
+> **Status:** Built (T-384: the object pool and the match's projectile and item view pools). Page 12 of the [engine series](index.md). Depends on [`engine-and-scene.md`](engine-and-scene.md).
 > Memory rules: AGENTS.md "Allocate nothing per frame or tick", [`best-practices/threejs.md`](../../../best-practices/threejs.md#memory-leaks-and-object-pools).
 
 How short-lived things (projectile views, debris, decals, audio voices, damage text) are reused instead of created and

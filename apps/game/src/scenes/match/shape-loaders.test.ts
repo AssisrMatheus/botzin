@@ -59,31 +59,3 @@ describe('createShapeLoaders', () => {
     expect(calls[1]?.[4]).toBe(gpu);
   });
 });
-
-// The body (`renderer/match-engine.ts`) cannot be built in a unit test, so its calls into the GPU content cache wiring are
-// pinned on its source until T-393 moves them into the scene (T-390).
-// spec: docs/specs/game/engine/asset-loading.md#gpu-content-caches
-describe("the body's wiring of the GPU content cache", () => {
-  /** The body's source text. */
-  const body = () =>
-    Bun.file(new URL('../../renderer/match-engine.ts', import.meta.url)).text();
-
-  test('the driver gets the loaders over the engine cache, the loader and the match lighting', async () => {
-    expect(await body()).toMatch(
-      /loaders: createShapeLoaders\(\{\s*gpu: context\.gpu,\s*ktx,\s*lighting\s*\}\)/u
-    );
-  });
-
-  test('the world is built with the engine cache before the driver is created', async () => {
-    const text = await body();
-    const world = text.search(/createMatchWorld\(\{[^}]*gpu: context\.gpu,/u);
-    const driver = text.search(/createMatchDriver\(/u);
-
-    expect(world).toBeGreaterThan(-1);
-    expect(driver).toBeGreaterThan(world);
-  });
-
-  test('the body takes the cache from the engine context', async () => {
-    expect(await body()).toMatch(/'canvas' \| 'gpu' \| 'ktx'/u);
-  });
-});

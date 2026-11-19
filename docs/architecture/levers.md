@@ -65,7 +65,7 @@ for levers.
   [scene-levers](../specs/game/engine/scene-levers.md#rules)). `?inspector` mounts the panel; without it only the console commands exist.
 - The adapter does not call `.listen()`: it starts an animation-frame loop the Inspector cannot stop. It subscribes
   to the registry and pushes each change into its control, and removes its groups on dispose. The match's Inspector
-  is private to `match-engine.ts`, so the adapter catches it from the first frame it reports, as the T-124 spike did
+  is private to `scenes/match/scene.ts`, so the adapter catches it from the first frame it reports, as the T-124 spike did
   (`HYPOTHESIS`-free but fragile: a `MatchEngine.inspector` getter would replace it).
 - Oracle: `bun run e2e/run.ts --mode levers` (`apps/game/e2e/levers.ts`), Bun tests in `packages/levers/src`.
 
@@ -74,7 +74,7 @@ for levers.
 Two lever groups try a tone curve and a colour grade on the **Modern** preset before ADR B decides the Modern output
 (ADR 0015 Decision 4 keeps the shipped output at identity). Both are off by default; Classic never builds them, even
 with the levers on. Schema: `apps/game/src/render-kit/stack/features/tone-params.ts`; the nodes:
-`apps/game/src/render-kit/stack/features/tone-grade.ts`, loaded by `await import()` behind `DEBUG_BUILD` in `match-engine.ts`.
+`apps/game/src/render-kit/stack/features/tone-grade.ts`, loaded by `await import()` behind `DEBUG_BUILD` in the match scene (`scenes/match/`).
 
 | Lever                                                              | Values                                                                | What it does                                                                                      |
 | ------------------------------------------------------------------ | --------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------- |

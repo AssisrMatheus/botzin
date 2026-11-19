@@ -95,38 +95,17 @@ describe('holdRenderScaleCap', () => {
 
     expect(sizes).toEqual(['1680x945']);
   });
-});
 
-// The body (`renderer/match-engine.ts`) cannot be built in a unit test, so its three uses of the holder are pinned on
-// its source until T-393 moves this wiring into the scene (T-385, Validation 2: mutants M01, M03, M04).
-describe("the body's wiring of the render-scale cap", () => {
-  /** The body's source text. */
-  const body = () =>
-    Bun.file(new URL('../../renderer/match-engine.ts', import.meta.url)).text();
+  test("the warm-up's render size: with the cap held before it the renderer is sized at the cap, held after it at the device size", () => {
+    const before = make();
 
-  test('the cap is held on the scope disposer before the first applyViewport', async () => {
-    const text = await body();
-    const held = text.search(
-      /holdRenderScaleCap\(\s*context\.viewport,\s*\(\) => presentation\.maxRenderDpr,\s*disposer\s*\)/u
-    );
-    const firstApply = text.search(/\n {2}applyViewport\(\);/u);
+    holdRenderScaleCap(before.viewport, () => 1.75, createDisposer());
+    const after = make();
 
-    expect(held).toBeGreaterThan(-1);
-    expect(firstApply).toBeGreaterThan(held);
-  });
-
-  test('applyViewport re-applies the live cap first', async () => {
-    expect(await body()).toMatch(
-      /const applyViewport = \(\) => \{\s*renderScaleCap\.apply\(\);/u
-    );
-  });
-
-  test('activate takes the size again', async () => {
-    const text = await body();
-    const start = text.indexOf('const activate = () => {');
-    const end = text.indexOf('\n  };', start);
-
-    expect(start).toBeGreaterThan(-1);
-    expect(text.slice(start, end)).toMatch(/\n {4}applyViewport\(\);/u);
+    // `after`: the warm-up draws now, the cap is held only at `activate`.
+    expect(before.sizes.at(-1)).toBe('1680x945');
+    expect(after.sizes).toEqual([]);
+    after.viewport.setRenderScaleCap(Number.POSITIVE_INFINITY);
+    expect(after.sizes.at(-1)).toBe('1920x1080');
   });
 });

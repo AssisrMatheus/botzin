@@ -202,7 +202,7 @@ export const populate = (host: PanelHost, registry: Registry) => {
 };
 
 /**
- * Finds the match's Inspector. `match-engine.ts` creates it and keeps it private, so the panel waits for the first
+ * Finds the match's Inspector. `scenes/match/scene.ts` creates it and keeps it private, so the panel waits for the first
  * frame the renderer reports to it, as the T-124 spike did. Resolves with `undefined` after the timeout. Cancelling or
  * resolving restores the prototype.
  */

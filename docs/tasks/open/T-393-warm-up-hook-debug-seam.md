@@ -3,7 +3,7 @@
 - **Goal:** G1
 - **Agent:** main loop (the orchestrator session itself; [Main loop first](../../architecture/agent-loop.md#main-loop-first)); validator: re-architect
 - **Oracle:** the T-370 oracle: `test:e2e`, Classic, MVP, levers PASS on one key, each its own job on the real GPU; the allocation gate shows zero per-frame port allocation for T-370's sites (R8); `--mode restart` back to baseline; seam shape unchanged; doc-links PASS; `git grep match-engine apps/game` empty.
-- **Attempts:** 0/3
+- **Attempts:** 1/3
 - **Depends on:** every child above.
 - **Parent:** T-370
 
@@ -53,4 +53,75 @@ gone (owner Q13).
   clock `camera-rig.ts sample` 114.4) is T-400's. T-393's rule 8 checks only that no T-370-owned site grows and the
   scene adds no new site.
 
+**Q-A (render-scale cap, rule 4): keep the cap in `create`, before the warm-up, or move it to `activate` (Q10)?**
+Measured from `engine/viewport.ts` (`scale = min(1, cap / dpr)`, `renderer.setSize(cssWidth * scale ...)`) and the
+existing viewport test (`render-scale-cap.test.ts`: dpr 2 on 960x540 css, cap 1.75 gives 1680x945, none gives 1920x1080):
+
+| dpr                            | cap in `create` (warm-up renders at) | cap in `activate` (warm-up renders at) |
+| ------------------------------ | ------------------------------------ | -------------------------------------- |
+| 1.0 or any dpr at most the cap | 960x540                              | 960x540 (equal)                        |
+| 2.0                            | 1680x945 (0.875)                     | 1920x1080 (1.0)                        |
+
+The sizes are equal only where dpr is at most the cap. Worker's choice, per the brief ("move only if equal"): the cap
+stays in `create`, before the warm-up; its restore is on the scope's disposer from the moment it is held (rule 4 holds).
+If the owner prefers `activate`, the warm-up must render at the capped size by another means (the warm-up would apply
+the cap itself and `activate` keep it), which is the same line moved.
+
+**Owner answer to Q-A (2026-11-18, session 8):** keep the cap in `create`, before the warm-up; behaviour stays
+exact, Q10 is amended for the match, the restore stays on the scope's disposer. Rule 4 is met as built.
+
 ## Attempt log
+
+### Attempt 1, re-analyst (Sonnet), 2026-11-18
+
+**Did.** Deleted `renderer/match-engine.ts` (1,943 lines) and composed its remains in `scenes/match/`:
+`scene.ts` (`composeMatch` over an injectable `matchModules` record), `frame.ts` (frame and draw, `MatchCells`),
+`tick-fanout.ts`, `activation.ts` (activation and viewport sync), `teardown.ts` (`createDispose`, `createFailBoot`),
+`warm-up.ts`, `footprint-textures.ts`; `gpu-timing.ts` and `debug-seam.ts` are dynamic imports behind `DEBUG_BUILD`
+(the timing behind `import.meta.env.DEV`). `Scene.warmUp(signal)` is new and `engine.ts` passes it to the manager's `warmUp`
+option (Q7). `camera-rig.ts` and `driver.ts` take the dev camera's and dev pose's parsers as deps, handed over by
+`debug-seam.ts` only; a production build holds no parser. The shell's debug handle types its seams locally (the zone
+rule forbids importing the scene).
+
+**Render-scale cap (rule 4): left before the warm-up.** The cap sets the renderer to `min(1, cap / dpr)` of the device
+size; moving it to `activate` would render the warm-up at the full device size wherever dpr is above the cap (dpr 2,
+cap 1.75: 1680x945 against 1920x1080; `render-scale-cap.test.ts`, last test, measures both). At dpr at most the cap the
+sizes are equal (the harness runs at DPR 1). Not equal in general, so it stays in `create`; the restore is on the
+scope's disposer from the moment it is held. Question for the owner in `questions.md`.
+
+**Tests.** Source-order tests of the deleted body are gone (`renderer/match-engine.wiring.test.ts`,
+`scenes/match/audio-wiring.test.ts`, the source blocks of `render-scale-cap.test.ts` and `shape-loaders.test.ts`; the
+other readers of the file were repointed). New: `scene.compose.test.ts` (29: boot order, pools, cap, effects, sound,
+net, HUD, failed start frees the sound before the effects, scope disposer), `frame.test.ts`, `tick-fanout.test.ts`,
+`activation.test.ts`, `teardown.test.ts`, `warm-up.test.ts`, `debug-seam.test.ts` (production exclusion included),
+plus gate tests in `camera-rig.test.ts` and `driver.test.ts`. `bun test src`: 2036 pass, 1 fail:
+`renderer/loaded-world.test.ts`, which needs `agent-browser` on PATH (unrelated to the change).
+
+**Hand mutants** (`/tmp/t393/mut.py`, 51 run, each reverted; killed unless noted): warm-up: one of the two draws
+removed, ball and weapon culling, ball and weapon removal, HUD warm, idle await, abort check, manual clock, stack render,
+weapon load; engine hook and scene hook removed, signal replaced; cap: disposer, first applyViewport, the cap re-apply in
+`applyViewport`; activation: HUD activate, ready, detach of bus, resize and controls; teardown: world, HUD, sound,
+effects, tracker releases and the built list cleared; tick: sound, effects, reset, stepped effects; frame: effects age,
+lightning, aid, sync filter, rig update, driver step, delta clamp; scene wiring: peaks, lightning rules, attach
+emitters, audio water, blimp inverted, net versions, seam gate, parser hand-over, rig parser, script gate, thunder,
+loaders lighting. One survivor on the first pass, `disposer.add(matchRig.dispose)` removed; fixed with the test "holds the
+camera rig's release" in `scene.compose.test.ts`.
+
+**Checks (final tree, real GPU, `work/t393/runs/`):** `--mode restart --reload` PASS, `--mode restart` PASS, Classic
+`--rows 1` PASS, `bun lint --no-script` clean, `tsc --noEmit` clean, `git grep match-engine apps/game` empty.
+`e2e/versions.ts`: 15 checks, FAIL on the five release-tool cases that print "CDN root escapes work/" (the worktree's
+`work/` is a link, so the tool's `work/` containment check fails); the match checks (record, sim integrity, dev index) pass.
+Re-run `versions.ts` in the main tree.
+
+**Allocation (rule 8; owner: the ~190 B/frame residue is T-400's).** Baseline `t393-alloc-base` and after
+`t393-alloc-after`, same harness: the body's `frame` (`match-engine.ts:689`, 25.0 B/frame) is now `frame.ts:83 frame`
+(21.5 B/frame); `scene.ts` has no site; the driver's and rig's sites are the T-400 residue and did not grow
+(`driver.ts place` 153.2 to 136.0, `stepEntity` 25.8 to 20.7, `camera-rig.ts frame` 78.3 to 80.0, `sample` 110.3 to 115.3).
+The other differences in the lists are sub-1 B to 13 B sites of other modules that move between runs. The run reports
+FAIL (`game e2e`) in both, as the accepted list does not cover these sites.
+
+**Doc mentions of `match-engine` left outside `apps/game`** (historical prose, not edited by this patch except the specs in
+`spec-patches.md`): ADRs 0015, 0017, 0018, 0019, 0021, 0031 (their "port today" snapshots), `docs/architecture/levers.md`
+lines 68 and 77 (the Inspector is private to `scenes/match/scene.ts`; `tone-grade.ts` loads behind `DEBUG_BUILD` in
+`scenes/match/debug-seam.ts`), `docs/best-practices/threejs.md:382` (`recordGpu` now in `scenes/match/gpu-timing.ts`),
+`docs/mail/*` and `docs/tasks/done/*` (history).

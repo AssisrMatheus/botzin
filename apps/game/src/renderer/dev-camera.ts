@@ -1,5 +1,5 @@
 // Dev only (T-096): the `?debug&camera=<x,y,z>;<tx,ty,tz>;<fov>` seam that places and freezes the match camera in
-// Torque world coordinates. `match-engine.ts` imports this module and is itself imported only behind
+// Torque world coordinates. `scenes/match/debug-seam.ts` and `scenes/match/camera-rig.ts` import this module and is itself imported only behind
 // `import.meta.env.DEV` (`Game.tsx`), so production builds never contain it (`e2e/camera.ts` greps the build for
 // `DEV_CAMERA_MARKER`).
 import type { PerspectiveCamera } from 'three/webgpu';

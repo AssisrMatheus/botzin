@@ -1,0 +1,243 @@
+// The match's frame (T-059, T-393 moved it out of the old body): one function the engine's loop calls, and the draw it
+// ends with. A frame feeds real time into the fixed loop unless paused or on the manual clock, steps the entity objects,
+// ages the effects, then draws the latest snapshot: place the objects, frame the camera, update the world, the strikes
+// and the emitters, scale the labels, render. It decides no rule; every value comes out of the simulation's snapshot.
+import type { RenderSnapshot } from '@botzin/snapshot/types';
+import type { PerspectiveCamera } from 'three/webgpu';
+
+import { Vector3 } from 'three/webgpu';
+
+import type { FrameInfo } from '../../engine/loop.ts';
+import type { Viewport } from '../../shell/game-bus.ts';
+import type { MatchRig } from './camera-rig.ts';
+import type { MatchDriver } from './driver.ts';
+import type {
+  createMatchEffects,
+  createMatchLightning
+} from './effect-triggers.ts';
+import type { FrameProfile } from './gpu-timing.ts';
+import type { Hud } from './hud.ts';
+import type { createSimLoop } from './sim/sim-loop.ts';
+import type { SingleCannonEffects } from './singlecannon-effects.ts';
+import type { MatchWorld } from './world.ts';
+import type { WorldEmitterSet } from './world/world-emitters.ts';
+
+import { FRAME_DELTA_S, FRAME_ELAPSED_S } from '../../engine/loop.ts';
+import { animationSeconds } from '../../render-kit/world/water-clock.ts';
+import { MAX_FRAME_MS } from './sim/sim-loop.ts';
+
+/** What a frame is made of. */
+export type FrameDeps = Readonly<{
+  camera: PerspectiveCamera;
+  cells: MatchCells;
+  /** Torque's `ParticleEngine::windVelocity` and the cannon's view of the camera. */
+  driver: Pick<MatchDriver, 'holderOf' | 'place' | 'step' | 'stepTime'>;
+  effects: Pick<SingleCannonEffects, 'render'> | undefined;
+  hud: Pick<Hud, 'render' | 'update' | 'updateAid'>;
+  lightning: Pick<ReturnType<typeof createMatchLightning>, 'update'>;
+  /** Whether the match is local (a rollback match runs on its own timer). */
+  local: boolean;
+  manualClock: boolean;
+  matchEffects: Pick<ReturnType<typeof createMatchEffects>, 'advance'>;
+  /** The render stack. */
+  pipeline: {
+    render: () => void;
+    setAdditiveActive: (active: boolean) => void;
+  };
+  /** The profile marks and the GPU timing, present only with `?debug&performance` (dev). */
+  profile: FrameProfile | undefined;
+  /** The sim's terrain and static ray cast, the sun's line of sight. */
+  rayT: (
+    from: [number, number, number],
+    to: [number, number, number]
+  ) => number;
+  /** The engine viewport's drawing width. */
+  renderWidth: () => number;
+  rig: Pick<MatchRig, 'applied' | 'frame' | 'update'>;
+  simLoop: Pick<
+    ReturnType<typeof createSimLoop>,
+    'advance' | 'fedMs' | 'latest' | 'recordAlpha' | 'time'
+  >;
+  world: Pick<MatchWorld, 'finish' | 'syncFilter' | 'update'>;
+}>;
+
+/**
+ * The cells the match's pieces share: what changes after the pieces are built. Plain fields, so a read allocates
+ * nothing; frame time lives in `clock`, never in a captured `let` (T-340).
+ */
+export type MatchCells = {
+  /** The cannon's additive particles are alive (the pass runs when this or a world emitter is). */
+  cannonAdditive: boolean;
+  /** The animation clock the water reads, in seconds: set once per frame so two draws in a test see the same water. */
+  readonly clock: { seconds: number };
+  /** The simulation clock is frozen by the HUD's pause. */
+  paused: boolean;
+  /** The viewport the tracker measured, read at each use. */
+  viewport: Viewport;
+  /** The world's particle emitters, once they loaded. */
+  worldEmitters: undefined | WorldEmitterSet;
+};
+
+/** The frame and the draw the seam's captures call. */
+export type MatchFrame = Readonly<{
+  /** Draws the latest snapshot; `present` false stops before the render (a read-back's capture renders into its own target). */
+  draw: (snapshot: RenderSnapshot, present?: boolean) => void;
+  /** One frame of the engine's loop. */
+  frame: (info: FrameInfo) => void;
+}>;
+
+/**
+ * Builds the frame and the draw over the match's pieces.
+ * @param deps - The pieces.
+ * @returns The frame the loop calls and the draw the seam's captures use.
+ */
+// spec: docs/specs/game/scenes/match.md#the-scene
+export const createMatchFrame = (deps: FrameDeps): MatchFrame => {
+  const {
+    camera,
+    cells,
+    driver,
+    effects,
+    hud,
+    lightning,
+    manualClock,
+    matchEffects,
+    pipeline,
+    profile,
+    rayT,
+    rig,
+    simLoop,
+    world
+  } = deps;
+  /** The wind the world emitters last drew with, Torque axes. */
+  const emitterWind: [number, number, number] = [0, 0, 0];
+  /** `worldEmitters.render`'s argument, refilled in place each frame (T-330). */
+  const emitterFrame = { camera, wind: emitterWind };
+  /** The camera and drawing width the scene objects' sun flare is sized from (`dglGetPixelScale`, T-110). */
+  const flareView: {
+    camera: typeof camera;
+    drawingWidth: number;
+    eye: undefined | Vector3;
+    lineOfSight: (
+      from: [number, number, number],
+      to: [number, number, number]
+    ) => boolean;
+  } = {
+    camera,
+    drawingWidth: 0,
+    eye: undefined,
+    /** `fxSunLight::TestLOS` (`bin:0x5001a0`): the eye-to-sun ray over terrain and statics is clear when it hits nothing (T-289). */
+    lineOfSight: (from, to) => rayT(from, to) < 0
+  };
+  /** The control object's eye in scene axes, refilled each frame for the mission wall (T-207). */
+  const controlEye = new Vector3();
+  /** {@link flareView} refilled for this frame (T-158: one object for the match). */
+  const sceneView = (snapshot: RenderSnapshot) => {
+    // The mission wall measures from the control object's eye (`bin:0x4085f3`: `getCameraTransform` with no `pos`), not
+    // from the render camera. The control object is the followed bot; with none (a projectile or point camera) the
+    // wall falls back to the camera (`HYPOTHESIS`: a projectile's eye is its own position).
+    const holder = driver.holderOf(snapshot.camera.follow ?? -1);
+
+    if (holder === undefined) {
+      flareView.eye = undefined;
+    } else {
+      holder.updateMatrixWorld(true);
+      controlEye.setFromMatrixPosition(
+        (holder.getObjectByName('Eye') ?? holder).matrixWorld
+      );
+      flareView.eye = controlEye;
+    }
+
+    flareView.drawingWidth = deps.renderWidth();
+
+    return flareView;
+  };
+
+  /**
+   * Draws the latest snapshot: place the objects, frame the camera, scale the labels, render. `present` false stops before
+   * the render (a read-back's capture renders into its own target).
+   */
+  const draw = (snapshot: RenderSnapshot, present = true) => {
+    driver.place(snapshot);
+    effects?.render();
+    hud.updateAid();
+    rig.frame(snapshot);
+    world.update(snapshot, sceneView, cells.viewport, rig.applied.horizontal);
+    const { windDirection, windSpeed } = snapshot.hud;
+    // The strikes the sim tick has reached, drawn at their age (T-203).
+    lightning.update(cells.clock.seconds, snapshot.tick, camera);
+    const { worldEmitters } = cells;
+
+    if (worldEmitters !== undefined) {
+      // `ParticleEngine::windVelocity` as the cannon's particles take it (`scenes/match/effect-triggers.ts` `onTick`).
+      emitterWind[0] = windDirection[0] * windSpeed;
+      emitterWind[1] = windDirection[1] * windSpeed;
+      emitterWind[2] = windDirection[2] * windSpeed;
+      worldEmitters.render(emitterFrame);
+      pipeline.setAdditiveActive(
+        cells.cannonAdditive || worldEmitters.additiveAlive()
+      );
+    }
+    world.syncFilter();
+    hud.update();
+    world.finish();
+
+    if (!present) {
+      return;
+    }
+
+    // The GUI goes over the encoded frame, as the original draws its GUI after the 3D view (T-115).
+    hud.render(snapshot);
+    pipeline.render();
+  };
+
+  /** One frame of the engine's loop: real time into the fixed loop unless paused or manual, then draw. */
+  const frame = (info: FrameInfo) => {
+    // The loop's delta, clamped as before: a longer gap is a stall, not play time. The loop runs from the engine's
+    // start, so the match's first frame gets one frame's delta (it was 0 when the match scheduled its own loop);
+    // after a stop the loop re-seeds its clock, so a pause is never handed over as one delta.
+    // Read from the loop's cells: the record's `deltaS` and `elapsedS` would box a double per read on this path.
+    const delta = Math.min(
+      (info.time[FRAME_DELTA_S] ?? 0) * 1000,
+      MAX_FRAME_MS
+    );
+    const milliseconds = (info.time[FRAME_ELAPSED_S] ?? 0) * 1000;
+
+    // The chase camera eases in and out of first person at `cameraSpeed` per second (`mCameraPos`).
+    rig.update(info);
+    // Only the manual clock reads the fed time (`animationSeconds`), from the driver's cell: `stats()` builds an object.
+    cells.clock.seconds = animationSeconds(
+      manualClock ? (simLoop.fedMs()?.[0] ?? 0) : 0,
+      manualClock,
+      milliseconds
+    );
+
+    profile?.simStart();
+    if (!manualClock && !cells.paused) {
+      // A rollback match runs on its own timer (`pump`), not on the draw rate.
+      if (deps.local) {
+        simLoop.time.deltaMs = delta;
+        simLoop.advance();
+      }
+
+      driver.stepTime.seconds = delta / 1000;
+      driver.step();
+
+      matchEffects.advance(delta, simLoop.latest());
+    }
+
+    profile?.simEnd();
+    const drawn = simLoop.latest();
+
+    if (drawn !== undefined) {
+      simLoop.recordAlpha();
+
+      const submitStart = profile?.renderStart() ?? 0;
+
+      draw(drawn);
+      profile?.renderEnd(submitStart);
+    }
+  };
+
+  return { draw, frame };
+};

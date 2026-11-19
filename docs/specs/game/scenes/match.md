@@ -1,7 +1,6 @@
 # The match scene
 
-> **Status:** Partly built. The match's files sit in `scenes/match/` (T-376); the scene itself, its state, driver,
-> camera rig, sim loop, net session, audio and effects are cut out of `renderer/match-engine.ts` by T-377 to T-393
+> **Status:** Built (T-393 deleted `renderer/match-engine.ts`): the scene composes its own modules
 > ([T-370](../../../tasks/open/T-370-match-scene.md)). Written per [file-layout.md](../engine/file-layout.md):
 > "`scenes/<name>/`: that scene's own spec, written when the scene is specified".
 
@@ -41,13 +40,18 @@ returns the scene the manager drives:
 - `dispose()`: detaches them and releases everything the body created. The renderer, the KTX2 loader, the loop and the
   `pagehide` handling are the engine's.
 
-The body itself still lives in `renderer/match-engine.ts` (camera, net, effects, HUD, warm-up,
-seam) and is cut into the scene's own modules by T-387 to T-393. Its boot and its world are already out of it:
-`scenes/match/sim/sim-files.ts` and `scenes/match/world.ts` (below), and so are its sim loop and its entities
-(`scenes/match/sim/sim-loop.ts`, `scenes/match/driver.ts`), and its audio (`scenes/match/audio.ts`, below). A host shares its room through the page's
+The one-file body is gone (T-393). `create` composes the match in `scenes/match/scene.ts` (`composeMatch`, over an
+injectable `matchModules` record so a unit test checks the order and arguments of the wiring without a renderer): the
+boot files and world (`sim/sim-files.ts`, `world.ts`), the sim loop and entities (`sim/sim-loop.ts`, `driver.ts`), the
+audio (`audio.ts`, below), the effects, the net session, the tick fan-out (`tick-fanout.ts`), the frame and draw
+(`frame.ts`), the activation and viewport sync (`activation.ts`), the two teardowns (`teardown.ts`) and the warm-up
+(`warm-up.ts`). The GPU timing (`gpu-timing.ts`) and the debug seam (`debug-seam.ts`: `match`, `net`, `resources` and
+the Inspector's panels) are dynamic imports behind `DEBUG_BUILD`; a production build contains none of them, nor the dev
+camera's and dev pose's parsers, which the scene hands to the rig and the driver from the seam module only.
+A host shares its room through the page's
 `shareRoom`, and a version reload goes through the page's `replace`: the match reads and writes no URL.
 
-The effects left the body (T-386): `match-engine.ts` builds the decals, the footprint kit and the cannon's effects, then hands
+The effects left the body (T-386): `scenes/match/scene.ts` builds the decals, the footprint kit and the cannon's effects, then hands
 them with the lightning to `createMatchEffects` and calls `onTick`, `advance`, `reset` and `dispose` on it; the kits are in
 `render-kit/effects/`.
 
@@ -341,7 +345,7 @@ imports them for the atlas.
 ## Audio
 
 `scenes/match/audio.ts` (`createMatchAudio`, T-387) is the match's sound on the engine's context
-([audio.md](../engine/audio.md)); `renderer/match-engine.ts` makes it once with `audio: context.audio`, the content and
+([audio.md](../engine/audio.md)); `scenes/match/scene.ts` makes it once with `audio: context.audio`, the content and
 map (it reads the mission's emitters and music itself, `audio/mission-audio.ts`; unreadable data plays silently), the
 `blimp` loop (`sceneObjects.engineSoundDelayMs` and `blimpPosition`) and the map's water volume. Its calls from the body
 are four, pinned by `audio-wiring.test.ts` until the body is deleted (T-393): `handleTick(report)` before the effects'
@@ -354,10 +358,23 @@ voice counts are `voices()`, outside the seam).
 stops waiting for the context, stops every loop and releases every voice; the context stays the engine's, so a second
 match in the same page uses it.
 
+## The warm-up and the render-scale cap
+
+`create` returns the scene with a `warmUp(signal)` hook; the engine passes it to the manager's `warmUp` option, which
+awaits it between `create` and `activate` ([shader-warm-up.md](../engine/shader-warm-up.md#the-step)). The match holds
+its render-scale cap in `create`, before the warm-up (Q10 asked for `activate`; the owner kept `create` on 2026-11-18, T-393 Q-A): the warm-up renders at
+`min(1, cap / dpr)` of the device size (`engine/viewport.ts`), so moving the cap would render it at the full device
+size wherever dpr is above the cap (dpr 2, cap 1.75: 0.875 against 1.0). The restore is on the scope's disposer from
+the moment it is held. See the task's Questions.
+
+## The debug seam
+
+`scenes/match/debug-seam.ts` builds the members the browser tests read (the shape of `apps/game/e2e/match-seam.ts` is
+unchanged) from the match's pieces; it decides no rule.
+
 ## Covers
 
 - `apps/game/src/scenes/match/` the match scene's files (moved by T-376; the scene's composition follows in T-377 to T-393)
-- `apps/game/src/renderer/match-engine.ts` the match's body, until T-387 to T-393 cut it into the scene's modules
 - `apps/game/src/scenes/match/match-params.ts` the lever groups the match binds
 - `apps/game/src/scenes/match/world.ts` the match's world: its build order, disposer and the world part of a frame
 - `apps/game/src/scenes/match/world/` the match's scenery, scene objects, sun flare, replicas, precipitation, projected shadows and emitters
@@ -378,3 +395,8 @@ match in the same page uses it.
 - `apps/game/src/scenes/match/audio.ts` and `apps/game/src/scenes/match/audio/` the match's audio module and the footsteps, water sounds, mission audio and listener rule it reads the sim through (T-387)
 - `apps/game/src/scenes/match/shape-loaders.ts` the driver's item and weapon template loaders over the GPU content cache (T-390)
 - `apps/game/src/shell/hud/gui-font-metrics.ts` the GUI font's pure metrics and layout, shared by the canvas overlays and the DOM HUD (split from `renderer/gui-font.ts` by T-388)
+- `apps/game/src/scenes/match/scene.ts` the match's composition (`composeMatch`, `matchModules`) and `footprint-textures.ts` its footprint textures (T-393)
+- `apps/game/src/scenes/match/frame.ts` the match's frame and draw; `tick-fanout.ts` its tick fan-out (T-393)
+- `apps/game/src/scenes/match/activation.ts` the activation and viewport sync; `teardown.ts` the two teardowns (T-393)
+- `apps/game/src/scenes/match/warm-up.ts` the match's warm-up frames (T-393)
+- `apps/game/src/scenes/match/gpu-timing.ts`, `debug-seam.ts` the debug-only GPU timing and seam, dynamic imports behind `DEBUG_BUILD` (T-393)

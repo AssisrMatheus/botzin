@@ -3,7 +3,7 @@
 // Parameters) and the `tsl-graph` and `color-grading` extensions, and fills the Parameters tab with an imgui-like panel,
 // grouped by system. Every control is typed and live; the simulation group is read-only (INV-DATA-001): its controls are
 // disabled and their setters are no-ops, so nothing the panel does reaches the simulation (INV-STRUCTURE-005: this is
-// shell code, and it owns no rule). Only `match-engine.ts` imports this file, behind `import.meta.env.DEV`, so a
+// shell code, and it owns no rule). Only `scenes/match/scene.ts` imports this file, behind `import.meta.env.DEV`, so a
 // production build holds none of it (`e2e/inspector.ts` greps the built files for `DEV_INSPECTOR_MARKER` and the
 // Inspector's own strings).
 import type { ParametersGroup } from 'three/addons/inspector/tabs/Parameters.js';

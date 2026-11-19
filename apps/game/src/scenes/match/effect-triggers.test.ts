@@ -273,7 +273,7 @@ describe('the footprints', () => {
 });
 
 // T-386: the triggers over fakes of the kits. Each test names the rule whose line it pins; every one is checked against the
-// body's behaviour (`work/t386/base`'s `singlecannon-effects.ts` `onTick`, `match-engine.ts` lightning block and drive calls).
+// body's behaviour (`work/t386/base`'s `singlecannon-effects.ts` `onTick`, `scenes/match/scene.ts` lightning block and drive calls).
 import { TRAIL, TRAIL_MODE } from '@botzin/movie/movie-wasm';
 import { PerspectiveCamera } from 'three';
 

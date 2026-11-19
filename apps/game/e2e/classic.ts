@@ -50,7 +50,7 @@ const POSE_DIR = `${OUT}pose/`;
 const T028 = `${ROOT}work/t-028/`;
 const BOOT_TIMEOUT_MS = 60_000;
 const POLL_MS = 150;
-/** Classic's `maxRenderDpr` (`match-engine.ts` `MAX_RENDER_DPR`, ADR 0018 Decision 3, "Resolution"). */
+/** Classic's `maxRenderDpr` (`preset.render.maxRenderDpr`, read by `scenes/match/scene.ts`, ADR 0018 Decision 3, "Resolution"). */
 const MAX_RENDER_DPR = 1.75;
 const MATCH_READY =
   "window.botzin?.match !== undefined && document.querySelector('[data-testid=hud-status]')?.textContent === 'ready'";
@@ -578,7 +578,7 @@ const capturePose = async (
 
   // `final` waits for the held pose's root time scale: `rootScale` reads 0 while the body thread is scrubbed by the sim's
   // body sequence, and the animator leaves that state only on the frame after the pin (`sync` runs before `pin` in the
-  // match engine's frame, `scenes/match/animation-driver.ts` `syncBodyThread`, `match-engine.ts` `applyDevPose`), so a loaded host that
+  // match engine's frame, `scenes/match/animation-driver.ts` `syncBodyThread`, `scenes/match/driver.ts` `applyDevPose`), so a loaded host that
   // drew one frame in 2.5 s read it scrubbed (T-247).
   /** Whether the held pose shows the state the check compares. */
   const settled = async () =>

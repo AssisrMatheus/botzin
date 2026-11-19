@@ -6,13 +6,12 @@ import type { LeverCommands } from '@botzin/levers/registry';
 import { createLogger } from '@botzin/log/logger';
 import { useEffect, useRef, useState } from 'react';
 
-import type { DecalCommands } from '../debug/decal-commands.ts';
+import type { DecalCommands, DecalDebugSeam } from '../debug/decal-commands.ts';
 import type { LiveRegistry } from '../debug/live-registry.ts';
 import type { ScenarioCommands } from '../debug/scenario-command.ts';
-import type { SimCommands } from '../debug/sim-commands.ts';
+import type { SimCommands, SimDebugSeam } from '../debug/sim-commands.ts';
 import type { GpuSeam } from '../engine/engine.ts';
 import type { Engine } from '../renderer/engine.ts';
-import type { MatchEngine } from '../renderer/match-engine.ts';
 
 import { DEBUG_BUILD } from '../debug/debug-build.ts';
 import { WebGpuUnavailableError } from '../engine/webgpu-error.ts';
@@ -28,7 +27,7 @@ const log = createLogger().scope('game');
 /** What `?debug` exposes on `window.botzin` for the browser test: the demo scene's seam, or the match's. */
 type DebugHandle = (
   | Pick<Engine, 'backend' | 'probe' | 'setTime'>
-  | Pick<MatchEngine, 'backend' | 'match' | 'net' | 'resources'>
+  | (Pick<MatchSeams, 'match' | 'net' | 'resources'> & { backend: string })
 ) & {
   /** The footprint decal command (T-219): place a print at a position, yaw and age. */
   decals?: DecalCommands;
@@ -44,6 +43,13 @@ type DebugHandle = (
   scenario?: ScenarioCommands;
   /** The simulation debug commands (T-183): place a bot, spawn an item, kill or destroy a bot. */
   sim?: SimCommands;
+};
+
+/** The seams the match scene exposes, as the debug record keeps them: its own module types them, the shell does not import it. */
+type MatchSeams = {
+  match: unknown;
+  net: unknown;
+  resources: unknown;
 };
 
 declare global {
@@ -80,7 +86,7 @@ export const Game = () => {
     const unmounted = () => disposed;
     // What a debug session puts on `window.botzin`: the match scene's seams as it exposes them, or the demo engine.
     const matchSeams: Partial<
-      Pick<MatchEngine, 'match' | 'net' | 'resources'> & { gpu: GpuSeam }
+      Pick<MatchSeams, 'match' | 'net' | 'resources'> & { gpu: GpuSeam }
     > = {};
     let matchBackend: null | string = null;
     let reloadMatch: (() => Promise<string>) | undefined;
@@ -284,10 +290,10 @@ export const Game = () => {
             ).createScenarioCommands(location);
             handle.sim = (
               await import('../debug/sim-commands.ts')
-            ).createSimCommands(match);
+            ).createSimCommands(match as SimDebugSeam);
             handle.decals = (
               await import('../debug/decal-commands.ts')
-            ).createDecalCommands(match);
+            ).createDecalCommands(match as DecalDebugSeam);
           }
 
           // The scene has activated and bound its groups: the URL's levers apply and the panel mounts, then the console

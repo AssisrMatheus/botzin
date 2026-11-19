@@ -157,12 +157,12 @@ The shell's viewport tracker (`apps/game/src/shell/viewport.ts`, [`../shell.md`]
 the stage. The engine applies the size to the renderer once per change, before notifying subscribers, so a dependent
 always reads an up-to-date renderer. A scene subscribes through its context, and its disposer removes the
 subscription. A change of render scale does not notify subscribers: the canvas keeps its CSS size, so projections are
-unaffected, and notifying would rebuild pipelines while the device is already struggling.
+unaffected, and notifying would rebuild pipelines while the device is already struggling. The match holds its cap in `create` and not at `activate`: its warm-up renders before `activate`, and a cap set later would change the warm-up's render size wherever dpr exceeds the cap (see [match.md](../scenes/match.md#the-warm-up-and-the-render-scale-cap)).
 
 `createViewport({ bus, renderer })` (created by `createEngine`, `context.viewport`, released by the engine's dispose)
 follows the bus: on a change of the measured size it applies `round(device size * min(1, cap / dpr))` to the renderer,
 then calls the subscribers; a size not measured yet (zero) is neither applied nor announced. The render-scale cap is the
-active scene's: it calls `setRenderScaleCap(cap)` when its body is created (`holdRenderScaleCap`; owner Q10 of T-370 says "on `activate`", and the owner accepted create on 2026-11-18 for as long as the warm-up runs inside the match's body, Q7: the old body sized the renderer to the cap before its warm-up; T-393 revisits it when the warm-up moves to the manager) and puts the function it returns, which restores "no cap", on the scope's disposer at once, so a scene created but never activated, or whose transition is aborted, hands the cap back; the call applies the size now and notifies nobody. `current()` is the last measured
+active scene's: it calls `setRenderScaleCap(cap)` when its body is created (`holdRenderScaleCap`; owner Q10 of T-370 says "on `activate`", and the owner accepted create on 2026-11-18 for as long as the warm-up runs inside the match's body, Q7: the old body sized the renderer to the cap before its warm-up; T-393 revisited it when the warm-up moved to the manager, and the owner kept `create` on 2026-11-18: a cap set at `activate` would change the warm-up's render size wherever dpr exceeds the cap) and puts the function it returns, which restores "no cap", on the scope's disposer at once, so a scene created but never activated, or whose transition is aborted, hands the cap back; the call applies the size now and notifies nobody. `current()` is the last measured
 size and `renderWidth()` the width the backing store was sized to. A scene reads the size from here and never from the window.
 
 ## Disposal

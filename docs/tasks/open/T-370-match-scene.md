@@ -145,7 +145,9 @@ The planner's proposals, adopted so the children can start; the owner may overri
 - **Q7:** the warm-up stays inside the match until T-393, which wires it through the manager's `warmUp` option.
 - **Q9:** the placements in T-377, T-386, T-388 and T-389 are proposals; file-layout.md's moves table gains each file
   in the child that moves it.
-- **Q10:** `engine/viewport.ts` takes a render-scale cap the active scene sets on `activate`.
+- **Q10:** `engine/viewport.ts` takes a render-scale cap the active scene sets on `activate`. Amended by the owner
+  (2026-11-18, T-393 Q-A): the match keeps setting it in `create`, before the warm-up, so the warm-up renders at the
+  capped size.
 - **Q11:** the chat store is injected into the match as a capability (no scene → shell import).
 - **Q12:** `ktx` joins `EngineContext`.
 - **Q14:** `match/match-driver.ts` becomes `scenes/match/sim/tick-driver.ts`.

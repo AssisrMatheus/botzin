@@ -12,6 +12,7 @@ import type { WeaponModel } from '../../render-kit/shapes/shape-template.ts';
 import type { ItemModel } from './driver.ts';
 
 import { createShapeView } from '../../render-kit/shapes/shape-view.ts';
+import { parseDevPose } from '../../renderer/dev-pose.ts';
 import { inFlightPeaks } from './data/in-flight-data.ts';
 import { createMatchDriver } from './driver.ts';
 
@@ -82,6 +83,7 @@ const setup = (
     debugLabels?: boolean;
     dev?: boolean;
     effects?: boolean;
+    noPoseParser?: boolean;
     peaks?: { items: number; projectiles: number };
     shadowBounds?: boolean;
     shadows?: boolean;
@@ -239,6 +241,7 @@ const setup = (
       growthLog.push(message);
     },
     maxRenderDpr: 1.5,
+    parseDevPose: options.noPoseParser === true ? undefined : parseDevPose,
     peaks: options.peaks ?? { items: 2, projectiles: 2 },
     plates: {
       /** Fake. */
@@ -872,6 +875,13 @@ describe('the dev pose', () => {
     expect(pins[0]?.rootPosition).toBeCloseTo(0.2);
     expect(pins[0]?.imagePosition).toBeCloseTo(0.3);
     expect(animatorCalls.filter((call) => call === 'pin:none')).toHaveLength(1);
+  });
+
+  test('a production build hands no parser: a pose is refused and nothing is held', () => {
+    const { driver } = setup({ noPoseParser: true });
+
+    expect(driver.setDevPose(POSE)).toBeInstanceOf(Error);
+    expect(driver.devPose()).toBeNull();
   });
 
   test('a bad text changes nothing and is returned; null releases', () => {

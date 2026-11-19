@@ -30,7 +30,7 @@ const READY =
 const TOUCHED = [
   'src/shell/Hud.tsx',
   'src/shell/PureHud.tsx',
-  'src/renderer/match-engine.ts',
+  'src/scenes/match/scene.ts',
   'src/render-kit/effects/splash.ts'
 ];
 const TOUCH_INTERVAL_MS = 500;

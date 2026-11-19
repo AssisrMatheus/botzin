@@ -121,7 +121,7 @@ test('the seam lives only behind DEV and ?debug: one importer, which is itself d
   /** Reads a source file next to this test. */
   const read = (name: string) =>
     Bun.file(new URL(name, import.meta.url)).text();
-  const engine = await read('./match-engine.ts');
+  const engine = await read('../scenes/match/scene.ts');
   const game = await read('../shell/Game.tsx');
 
   expect(engine).toContain('import.meta.env.DEV && debugParams.performance');
@@ -132,10 +132,8 @@ test('the seam lives only behind DEV and ?debug: one importer, which is itself d
   // and the shell reaches the match's body only through its scene module.
   expect(game).not.toMatch(/import\.meta\.env\.DEV && url\.match !== null/u);
   expect(game).toMatch(/engine\.loadScene\(\s*'match',/u);
-  expect(game).not.toContain("match-engine.ts')");
-  expect(await read('../scenes/match/scene.ts')).toContain(
-    "from '../../renderer/match-engine.ts'"
-  );
+  expect(game).not.toMatch(/^import (?!type).*scenes\/match\/scene/mu);
+  expect(engine).not.toMatch(/^import [^\n]*dev-camera/mu);
   expect(game).not.toContain('dev-camera');
 });
 

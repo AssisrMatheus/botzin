@@ -3,7 +3,7 @@ import { loadTerrainWasm } from '@botzin/terrain/terrain-wasm';
 // 1000 items, `AllowOnTerrain 0`, `AllowOnWater 1`, `AllowWaterSurface 0`, `AllowedTerrainSlope 20`) is placed by the Rust
 // generator over the real `world_3.ter` and the mission's water block. The expected positions are the 1000 items read from the
 // running original's memory at the end of `CreateFoliage` (`bin:0x4f3336`, `work/t-285/run.py`, `work/t-285/orig/foliage.json`).
-// Statics are left out here: the generator takes them (`match-engine.ts`), and with them the port's list equals the original's
+// Statics are left out here: the generator takes them (`scenes/match/world.ts`), and with them the port's list equals the original's
 // to 1.3e-4 (`work/t-285/port-items-new.json`, taken from the running port); without them the one item the original puts on a
 // column top (-313.4, 379.9, 160) and the seven items its absence shifts differ, nothing else.
 import { describe, expect, test } from 'bun:test';

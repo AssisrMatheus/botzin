@@ -1,6 +1,6 @@
 # Levers in scenes
 
-> **Status:** Partly built (the match's groups bind at `activate`, T-391). Page 16 of the [engine series](index.md). Depends on [`engine-and-scene.md`](engine-and-scene.md).
+> **Status:** Built (T-391: the groups bind at `activate`; T-393: `DEBUG_BUILD` gates the seam, the GPU timing and the dev parsers). Page 16 of the [engine series](index.md). Depends on [`engine-and-scene.md`](engine-and-scene.md).
 > Rules: INV-LEVERS-001, INV-LEVERS-002. How levers are built: [`architecture/levers.md`](../../../architecture/levers.md), ADR 0019.
 
 How lever groups follow the lifetime of the scenes and kits they tune. This page adds only the lifecycle; the lever
@@ -46,3 +46,4 @@ contract, the registry and the console commands are on the levers page.
 - `apps/game/src/scenes/match/match-params.ts` the lever groups the match binds, and `bindMatchLevers`
 - `apps/game/src/engine/lever-cell.ts` the binding over one key of a params record
 - `apps/game/src/debug/levers.ts` `installLevers`: the registry, the engine's groups, `ready`
+- `apps/game/src/scenes/match/debug-seam.ts`, `gpu-timing.ts` the debug-only seam and GPU timing behind `DEBUG_BUILD` (T-393)

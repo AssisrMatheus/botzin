@@ -23,7 +23,6 @@ import {
   applyMatchFov,
   type DevCamera,
   MATCH_HORIZONTAL_FOV,
-  parseDevCamera,
   verticalFov
 } from '../../renderer/dev-camera.ts';
 
@@ -612,6 +611,11 @@ export type MatchRigDeps = {
   readonly maxFrameMs: number;
   /** The camera values (lever group `camera`). */
   readonly params: CameraParams;
+  /**
+   * The dev camera's parameter parser (`renderer/dev-camera.ts`), handed over by the debug seam in debug builds only:
+   * a production build holds no parser, and `setDevCamera` refuses.
+   */
+  readonly parseDevCamera?: (text: string) => DevCamera | Error;
   /** The pull-in ray (`botzin_sim_cast_ray`). */
   readonly rayCast: RayCast;
   /** Shakes the camera for an explosion (the effects' `applyShake`); a no-op while the effects are not built. */
@@ -991,7 +995,9 @@ export const createMatchRig = (deps: MatchRigDeps) => {
         return null;
       }
 
-      const parsed = parseDevCamera(value);
+      const parsed =
+        deps.parseDevCamera?.(value) ??
+        new Error('the dev camera is a debug build feature');
 
       if (parsed instanceof Error) {
         return parsed;

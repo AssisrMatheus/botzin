@@ -355,7 +355,7 @@ describe('what a production build may not contain (T-392, Q17)', () => {
           : [];
     });
 
-  test('only the match engine and the script itself import the scripted modules, and the engine builds the script only in a debug build', () => {
+  test('only the match scene and the script itself import the scripted modules, and the engine builds the script only in a debug build', () => {
     const root = join(import.meta.dir, '../../..');
     const importers = sources(root)
       .filter((path) =>
@@ -365,14 +365,14 @@ describe('what a production build may not contain (T-392, Q17)', () => {
       .toSorted();
 
     expect(importers).toEqual([
-      'renderer/match-engine.ts',
+      'scenes/match/scene.ts',
       'scenes/match/sim/scripted-inputs.ts'
     ]);
     const game = readFileSync(join(root, 'shell/Game.tsx'), 'utf8');
 
-    expect(game).not.toMatch(/^import (?!type).*match-engine/mu);
+    expect(game).not.toMatch(/^import (?!type).*scenes\/match\/scene/mu);
     // The scripted fire is built only when `DEBUG_BUILD` holds, which a production build folds to false.
-    const engine = readFileSync(join(root, 'renderer/match-engine.ts'), 'utf8');
+    const engine = readFileSync(join(root, 'scenes/match/scene.ts'), 'utf8');
 
     expect(engine).toContain(
       'const script = DEBUG_BUILD && data.params.debug.script;'

@@ -42,7 +42,7 @@ const REGISTRY_MARKER = 'botzin-levers-registry';
 const DECAL_MARKER = 'botzin-decal-commands';
 /**
  * The string only the live timer and listener registry holds (T-220): a third positive control. The planted leak
- * (`botzin-planted-leak`) is reached only through `match-engine.ts`, which exists in dev only (INV-ORIGINALS-002), so a debug
+ * (`botzin-planted-leak`) is reached only through `scenes/match/world.ts`, which exists in dev only (INV-ORIGINALS-002), so a debug
  * build has none of it and only the production grep above covers it.
  */
 const LIVE_MARKER = 'botzin-live-registry';

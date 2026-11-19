@@ -1,6 +1,6 @@
 # Audio
 
-> **Status:** Partly built (T-387: the engine's context, the render kit's voice pool, listener binding and loops, and
+> **Status:** Built (T-393: the scene makes the player in `scene.ts`, the tick fan-out calls `handleTick` first; T-387: the engine's context, the render kit's voice pool, listener binding and loops, and
 > the match's audio module; the sound trigger queue and the decoding before the gesture are not, T-394). Page 14 of the
 > [engine series](index.md). Depends on [`engine-and-scene.md`](engine-and-scene.md),
 > [`asset-loading.md`](asset-loading.md) and [`pools.md`](pools.md). What the original plays for each event, and the
@@ -80,3 +80,4 @@ only the non-zero ones; later writes are unchanged.
 - `apps/game/src/render-kit/audio/sound-player.ts` decoding, starts through voices, fixed and tracked loops, disposal (T-387)
 - `apps/game/src/scenes/match/audio.ts` the match's audio: cues from the tables per tick, thunder, blimp loop, mission sounds (T-387)
 - `apps/game/src/scenes/match/audio/` the part that reads the sim: footsteps, water sounds, mission audio, the listener's follow rule (T-387)
+- `apps/game/src/scenes/match/tick-fanout.ts` the tick's order: sound, effects, HUD (T-393)

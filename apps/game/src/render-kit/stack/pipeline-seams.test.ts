@@ -6,8 +6,14 @@ import { expect, test } from 'bun:test';
 const source = (name: string) =>
   Bun.file(new URL(name, import.meta.url)).text();
 
-test('the match engine draws and reads back through the pipeline, never renderer.render', async () => {
-  const text = await source('../../renderer/match-engine.ts');
+test('the match draws and reads back through the pipeline, never renderer.render', async () => {
+  const files = [
+    '../../scenes/match/scene.ts',
+    '../../scenes/match/frame.ts',
+    '../../scenes/match/warm-up.ts',
+    '../../scenes/match/debug-seam.ts'
+  ];
+  const text = (await Promise.all(files.map(source))).join('\n');
 
   expect(text).not.toMatch(/renderer\.render\(/);
   expect(text.match(/pipeline\.render\(\)/g)?.length).toBeGreaterThanOrEqual(2);
@@ -44,7 +50,7 @@ test('the water takes its haze from the fog model instead of repeating the formu
 });
 
 test('the lights live in one object: no other file makes a light', async () => {
-  const text = await source('../../renderer/match-engine.ts');
+  const text = await source('../../scenes/match/scene.ts');
 
   expect(text).not.toMatch(/new (Directional|Hemisphere|Ambient|Point)Light/);
   expect(await source('./scene-lighting.ts')).toContain(

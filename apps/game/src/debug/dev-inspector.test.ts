@@ -1,5 +1,5 @@
 // T-095 seams that a source scan and the built files can hold without a GPU (the live ones are `e2e/inspector.ts`): the
-// Inspector is reachable only from the dev-only match engine, the simulation group is read-only, and a production
+// Inspector is reachable only from the dev-only match scene, the simulation group is read-only, and a production
 // build holds no Inspector code.
 import { describe, expect, test } from 'bun:test';
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
@@ -27,18 +27,20 @@ const sources = () => {
     .map((file) => ({ file, text: readFileSync(file, 'utf8') }));
 };
 
-describe('the dev inspector reaches the page only through the dev-only match engine', () => {
-  test('only match-engine.ts imports it, dynamically, behind the dev-only debug flag', async () => {
+describe('the dev inspector reaches the page only through the dev-only match scene', () => {
+  test('only the match scene imports it, dynamically, behind the dev-only debug flag', async () => {
+    // A type-only import (the debug seam names the Inspector's shape) is erased from every build.
     const importers = sources().filter(
       ({ file, text }) =>
-        !file.endsWith('dev-inspector.ts') && text.includes('dev-inspector')
+        !file.endsWith('dev-inspector.ts') &&
+        text.replaceAll(/^import type [^;]*;/gmu, '').includes('dev-inspector')
     );
-    const engine = await source('../renderer/match-engine.ts');
+    const engine = await source('../scenes/match/scene.ts');
 
     expect(importers.map(({ file }) => file.split('/').pop())).toEqual([
-      'match-engine.ts'
+      'scene.ts'
     ]);
-    expect(engine).toContain("(await import('../debug/dev-inspector.ts'))");
+    expect(engine).toContain("(await import('../../debug/dev-inspector.ts'))");
     expect(engine).not.toMatch(/from '[^']*dev-inspector\.ts'/u);
     expect(engine).toMatch(
       /const debugPerformance =\s+import\.meta\.env\.DEV &&/u

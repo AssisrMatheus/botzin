@@ -83,7 +83,7 @@ export const readKitFrame = async (
 
     const { environment, interiors, statics, terrain } = world;
 
-    // As the match adds its world (`match-engine.ts`), in the same order.
+    // As the match adds its world (`scenes/match/world.ts`), in the same order.
     scene.background = environment.background;
     scene.add(
       ...lighting.objects,

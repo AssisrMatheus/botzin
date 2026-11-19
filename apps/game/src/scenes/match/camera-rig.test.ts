@@ -6,7 +6,7 @@ import { Object3D, PerspectiveCamera, Vector3 } from 'three/webgpu';
 
 import type { FrameInfo } from '../../engine/loop.ts';
 
-import { verticalFov } from '../../renderer/dev-camera.ts';
+import { parseDevCamera, verticalFov } from '../../renderer/dev-camera.ts';
 import {
   CAMERA_OFFSET,
   type CameraParams,
@@ -643,6 +643,7 @@ describe('the match rig (T-385)', () => {
     overrides: {
       firstPerson?: boolean;
       localClient?: () => null | number;
+      noParser?: boolean;
       params?: CameraParams;
     } = {}
   ) => {
@@ -674,6 +675,7 @@ describe('the match rig (T-385)', () => {
       localClient: overrides.localClient ?? (() => null),
       maxFrameMs: 250,
       params: overrides.params ?? params,
+      parseDevCamera: overrides.noParser === true ? undefined : parseDevCamera,
       rayCast: open,
       /** Records the shake. */
       shake: (shaking) => {
@@ -1122,6 +1124,14 @@ describe('the match rig (T-385)', () => {
     expect(rig.devCameraFrozen()).toBe(false);
     expect(camera.fov).toBe(verticalFov(90, camera.aspect));
     expect(changes).toBe(2);
+  });
+
+  test('a production build hands no parser: a dev camera is refused and nothing freezes', () => {
+    const { camera, rig } = build({ noParser: true });
+
+    expect(rig.setDevCamera('1,2,3;1,12,3;70v')).toBeInstanceOf(Error);
+    expect(rig.devCameraFrozen()).toBe(false);
+    expect(camera.fov).toBe(60);
   });
 
   test('a bad dev camera text is refused and changes nothing', () => {

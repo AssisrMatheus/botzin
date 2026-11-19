@@ -339,6 +339,10 @@ export const createEngine = async (
     },
     setFrame: loop.setActive,
     versions,
+    /** The scene's own warm-up runs between `create` and `activate` (shader-warm-up.md); a scene with none is not waited for. */
+    warmUp: async (created, signal) => {
+      await created.warmUp?.(signal);
+    },
     /** The page writes the active scene into its URL; the first scene of a page load came from that URL already. */
     writeUrl: (name, query, history) => {
       if (urlIsCurrent) {

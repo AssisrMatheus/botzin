@@ -12,7 +12,7 @@ export type DevManifest = {
   readonly environment: boolean;
   /**
    * The maps whose baked terrain light the pack holds (`<map>_light.webp`, `asset-pack lighting`: world_1 T-093,
-   * iceland T-195); a map without one draws the neutral lumel (`neutralLightmap`, `match-engine.ts`).
+   * iceland T-195); a map without one draws the neutral lumel (`neutralLightmap`, `scenes/match/world.ts`).
    */
   readonly lightmaps: readonly string[];
   readonly match: boolean;

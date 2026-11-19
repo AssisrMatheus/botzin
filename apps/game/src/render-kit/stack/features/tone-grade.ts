@@ -1,7 +1,7 @@
 // Look development for the Modern output (debug builds only): a tone curve inside the `output` stage, before the
 // encode, and a colour grade (a 3D lookup table) in the `display` slot, after the encode. Both follow the `tone` and
 // `grade` lever groups (`tone-params.ts`) and run only while the Modern preset is active, so Classic's graph never
-// holds them. Reached by `await import()` behind `DEBUG_BUILD` in `match-engine.ts`; no production bundle carries it.
+// holds them. Reached by `await import()` behind `DEBUG_BUILD` in `scenes/match/debug-seam.ts`; no production bundle carries it.
 //
 // Why the grade sits after the encode: a LUT is authored on displayed images (a graded screenshot, a .cube from an
 // editor) and indexes display-referred 0-1 values, which is also where the reference grades, after its tone curve

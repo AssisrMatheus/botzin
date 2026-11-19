@@ -1,6 +1,6 @@
 # Render kit
 
-> **Status:** Partly built (the stack, shape templates and world views, T-368; the drivers, T-370). Page 8 of the [engine series](index.md). Depends on [`engine-and-scene.md`](engine-and-scene.md)
+> **Status:** Partly built (the stack, shape templates and world views, T-368; the drivers, T-370; the match's frame and draw in `scenes/match/frame.ts` over the kit's stack, T-393). Page 8 of the [engine series](index.md). Depends on [`engine-and-scene.md`](engine-and-scene.md)
 > and [`asset-loading.md`](asset-loading.md). Pipeline: ADR 0015. Presets: ADR 0018. Textures: ADR 0016. Instancing:
 > ADR 0026.
 
@@ -175,3 +175,4 @@ tests in `scenes/match/effect-triggers.test.ts`.
 - `apps/game/src/render-kit/effects/` the effect mechanics (smoke trail, translucent order, particle layer, debris, splash, shake, blow-up, decals and their queue, footprints, player water, water volume, shapes and clips) and `apps/game/src/render-kit/interpolation.ts`
 - `apps/game/src/render-kit/pools/` the object pool (`object-pool.ts`, T-384; its rules are [pools.md](pools.md))
 - `apps/game/src/debug/kit-frame.ts` the kit test scene, and `apps/game/e2e/kit-scene.ts` its check against the match
+- `apps/game/src/scenes/match/frame.ts` the match's frame and draw over the stack (T-393)

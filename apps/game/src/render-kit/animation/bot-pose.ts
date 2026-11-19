@@ -11,7 +11,7 @@ import { BODY_PROGRESS, samplePose, setBodyStateCells } from './thread-pose.ts';
 /**
  * Takes over a bone's local transform: from now on {@link poseBoneMatrix} writes its `matrix` and the bone's
  * `matrixAutoUpdate` is off, so the world matrix is built from that matrix. `position.x/y/z` read the matrix's translation
- * (the shadow follows the pelvis, `match-engine.ts` `shadowNodeOffset`), and `quaternion` and `rotation` are no longer kept:
+ * (the shadow follows the pelvis, `scenes/match/driver.ts` `shadowNodeOffset`), and `quaternion` and `rotation` are no longer kept:
  * their setters run the bone's change callbacks (an Euler solve), and a three.js vector or quaternion stores each component
  * in a field, which the browser boxes per store when the field has gone generic (T-329: the 1.9 KB per frame of `pose`).
  */

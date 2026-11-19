@@ -1,6 +1,6 @@
 # Camera rigs
 
-> **Status:** Planned. Page 11 of the [engine series](index.md). Depends on [`engine-and-scene.md`](engine-and-scene.md).
+> **Status:** Built (T-385: `scenes/match/camera-rig.ts`; T-393: the dev camera's parser is a dep of the rig, handed over by the debug seam in debug builds only). Page 11 of the [engine series](index.md). Depends on [`engine-and-scene.md`](engine-and-scene.md).
 > Frame-rate motion: INV-PLATFORM-007.
 
 A **rig** is a camera controller a scene creates and owns: the camera, its projection, how it follows or orbits, and

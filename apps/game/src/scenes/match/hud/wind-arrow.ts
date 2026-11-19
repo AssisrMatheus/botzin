@@ -64,7 +64,7 @@ const SAMPLES = 4;
 /** The camera matrix elements `torqueAxesOfCamera` reads (`wind-arrow-pose.ts`). */
 const POSE_ELEMENTS = [0, 1, 2, 4, 5, 6, 8, 9, 10] as const;
 
-/** Converts a Torque vector to the scene's axes: `(x, y, z)` to `(x, z, -y)` (`match-engine.ts` `toScene`). */
+/** Converts a Torque vector to the scene's axes: `(x, y, z)` to `(x, z, -y)` (`render-kit/interpolation.ts` `toScene`). */
 const toScene = (v: Vec3, out: Vector3) => {
   // Field stores, not `Vector3.set(...)`: a double passed to a call V8 does not inline is boxed (docs/research/hud-allocation.md).
   out.x = v[0];

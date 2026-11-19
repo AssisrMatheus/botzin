@@ -39,7 +39,6 @@ import {
   TRANSFORM_Z
 } from '../../render-kit/shapes/shape-view.ts';
 import { markFogOrigin } from '../../render-kit/stack/world-fog-shapes.ts';
-import { parseDevPose } from '../../renderer/dev-pose.ts';
 import { SYNC_ALPHA, SYNC_PITCH } from './animation-driver.ts';
 import { weaponImageOf } from './data/image-animation-table.ts';
 import { plateFields, plateFieldsInto } from './hud/nameplate-rules.ts';
@@ -126,6 +125,11 @@ export type MatchDriverDeps<Bot extends DriverBot> = Readonly<{
   log?: (message: string) => void;
   /** The preset's render-scale ceiling, the presentation setting the inspector may change. */
   maxRenderDpr: number;
+  /**
+   * The dev pose's parameter parser (`renderer/dev-pose.ts`), handed over by the debug seam in debug builds only: a
+   * production build holds no parser, and `setDevPose` refuses.
+   */
+  parseDevPose?: (text: string) => DevPose | Error;
   /** The most projectiles and items in flight at once (`inFlightPeaks`): the sizes of the view pools, built at `create`. */
   peaks: InFlightPeaks;
   plates: PlateSink;
@@ -772,7 +776,9 @@ export const createMatchDriver = <Bot extends DriverBot>(
       return null;
     }
 
-    const parsed = parseDevPose(value);
+    const parsed =
+      deps.parseDevPose?.(value) ??
+      new Error('the dev pose is a debug build feature');
 
     if (parsed instanceof Error) {
       return parsed;

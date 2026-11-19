@@ -38,6 +38,11 @@ export type Scene = {
   readonly dispose: () => void;
   /** The scene's per-frame function: sim step, drivers, animation, camera, effects, audio, render. */
   readonly frame: (info: FrameInfo) => void;
+  /**
+   * Compiles the scene's GPU pipelines before its first visible frame (shader-warm-up.md): the manager awaits it between
+   * `create` and `activate` and stops waiting when `signal` aborts. Draws nothing the player sees.
+   */
+  readonly warmUp?: (signal: AbortSignal) => Promise<void>;
 };
 
 /** What `create` receives: the engine's shared capabilities plus the transition's scope. */

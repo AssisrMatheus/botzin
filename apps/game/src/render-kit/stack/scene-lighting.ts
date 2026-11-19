@@ -293,7 +293,7 @@ export const createSceneLighting = (
         return;
       }
 
-      // The scene is (x, z, -y) of Torque (`match-engine.ts` `toScene`).
+      // The scene is (x, z, -y) of Torque (`render-kit/interpolation.ts` `toScene`).
       // `matrixWorld` is current inside a render (the scene's update ran), so no `updateWorldMatrix` is needed (T-330).
       // Field stores from the matrix, not `setFromMatrixPosition`: no call that could box the doubles (T-360, P2).
       const world = object.matrixWorld.elements;

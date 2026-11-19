@@ -1,7 +1,7 @@
 // Dev only (T-028): the `?debug&pose=<bot>;<x,y,z>;<yaw>;<sequence>;<rootPos>;<imagePos>[;<pitch>[;<state>[;<imageSequence>[;<imageScale>]]]]`
 // seam that places one bot, turns
 // it, and holds its animation threads at fixed positions, so a capture of the port can match a read of the original's
-// ghost bot (`work/t-028/run`). `match-engine.ts` imports this module and is itself imported only behind
+// ghost bot (`work/t-028/run`). `scenes/match/debug-seam.ts` and `scenes/match/driver.ts` import this module and is itself imported only behind
 // `import.meta.env.DEV` (`Game.tsx`); the production build never contains it (`e2e/pose.ts` greps the build for
 // `DEV_POSE_MARKER`).
 import type { ImageStateName } from '@botzin/snapshot/types';

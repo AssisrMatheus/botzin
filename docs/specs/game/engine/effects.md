@@ -1,6 +1,6 @@
 # Effects
 
-> **Status:** Planned. Page 13 of the [engine series](index.md). Depends on [`render-kit.md`](render-kit.md),
+> **Status:** Built (T-386: the kits in `render-kit/effects/`; the match's triggers and the drive order in `scenes/match/`; T-393: the tick fan-out and the stepped path age them in `tick-fanout.ts`, the frame draws them in `frame.ts`). Page 13 of the [engine series](index.md). Depends on [`render-kit.md`](render-kit.md),
 > [`asset-loading.md`](asset-loading.md) and [`pools.md`](pools.md).
 
 Particles, explosions, debris, splashes, decals, footprints and camera shake as **kits without decisions**: they know
@@ -66,3 +66,4 @@ kit owns only its offset.
 - `apps/game/src/scenes/match/effect-triggers.ts` the match's effect triggers: the cannon's, the footprint steps, the lightning wiring and the drive of the parts (T-386)
 - `apps/game/src/scenes/match/singlecannon-effects.ts` the match's cannon effects, built from the kits and the match's datablocks (T-386)
 - `apps/game/src/scenes/match/explosion-director.ts` the match's explosion rules over its datablocks (T-386)
+- `apps/game/src/scenes/match/tick-fanout.ts`, `frame.ts` the tick fan-out and the frame that age and draw the effects (T-393)

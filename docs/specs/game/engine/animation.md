@@ -1,6 +1,6 @@
 # Animation and skeletons
 
-> **Status:** Partly built (the pose state, mechanics and clip player in `render-kit/animation/`, T-369; the match's
+> **Status:** Built (the driver's dev pose is behind the debug seam, T-393; the pose state, mechanics and clip player in `render-kit/animation/`, T-369; the match's
 > animation driver, T-383). Page 9 of the [engine series](index.md). Depends on [`render-kit.md`](render-kit.md) and
 > [`asset-loading.md`](asset-loading.md). Torque thread rules as ported today: [`../shell.md`](../shell.md#animation).
 > Frame-rate motion: INV-PLATFORM-007.
@@ -113,3 +113,4 @@ drives the kit's pose state and clip player (no `AnimationMixer`). The kit holds
 - `apps/game/src/render-kit/animation/bot-pose.ts` the bone mechanics: taking a bone over, its local matrix, the pinned body position (T-383)
 - `apps/game/src/scenes/match/animation-driver.ts` the match's choice of root, arm and image sequences and the use of the kit's pose state and clip player (T-383)
 - `apps/game/src/scenes/match/data/image-animation-table.ts` the mapping from weapon and image state to sequences, as data (T-383)
+- `apps/game/src/scenes/match/driver.ts` the dev pose's parser is a dep handed over by the debug seam (T-393)

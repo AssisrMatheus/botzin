@@ -67,6 +67,7 @@ type SceneDefinition<Data> = {
 
 type Scene = {
   frame: (info: FrameInfo) => void;
+  warmUp?: (signal: AbortSignal) => Promise<void>;
   activate: () => void;
   dispose: () => void;
 };
