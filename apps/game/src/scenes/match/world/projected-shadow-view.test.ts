@@ -9,6 +9,7 @@ import type { WebGPURenderer } from 'three/webgpu';
 import { describe, expect, spyOn, test } from 'bun:test';
 import { Object3D, PerspectiveCamera, Scene, Texture } from 'three/webgpu';
 
+import { detailScale } from '../../../render-kit/shapes/static-detail.ts';
 import { SHAPE_FOG_CUTOFF } from '../../../render-kit/stack/world-fog-shapes.ts';
 import {
   WORLD_CLOCK_MS,
@@ -154,6 +155,140 @@ describe('the projected shadow takes the raw haze (shadowFogAmount), not the sha
 });
 
 // spec: docs/specs/game/engine/asset-loading.md#gpu-content-caches
+// T-400: the projection scale reaches the slot through record fields; the slot's pixel size is the engine's formula.
+describe('the projected shadow sizes its slot by the detail scale of the camera (T-400)', () => {
+  /** Runs one frame at a camera and reads the slot's pixel size. */
+  const pixelSizeFor = (aspect: number, fov: number) => {
+    const system = createProjectedShadows({
+      haze: hazeOf,
+      lightDirection: lightDown,
+      renderer: stubRenderer(),
+      scene: new Scene()
+    });
+    const holder = new Object3D();
+    const camera = new PerspectiveCamera(fov, aspect, 0.1, 1000);
+
+    state.amount = 0;
+    holder.position.set(0, 0, -10);
+    holder.updateMatrixWorld();
+    camera.position.set(0, 0, 0);
+    camera.updateMatrixWorld();
+
+    const handle = system.acquire(holder, {
+      bounds: { center: [0, 0, 1], max: [1, 1, 2], min: [-1, -1, 0] },
+      radius: 1.5,
+      smallestVisibleSize: 0
+    });
+
+    system.update(camera, new Float64Array(WORLD_VIEW_CELLS));
+
+    const size = handle?.readout().pixelSize;
+
+    handle?.release();
+    system.dispose();
+
+    return size;
+  };
+
+  test('the pixel size is radius over distance times detailScale(800, 800 / aspect, fov), for each camera', () => {
+    for (const [aspect, fov] of [
+      [1, 90],
+      [16 / 9, 60],
+      [0.75, 37.5]
+    ] as const) {
+      expect(pixelSizeFor(aspect, fov)).toBe(
+        (1.5 / 10) * detailScale(800, 800 / aspect, fov)
+      );
+    }
+  });
+});
+
+// T-400: `update` computes the scale only when the camera's aspect or fov changed, and restores the clear alpha it found.
+describe('the projected shadow keeps its state in fields across frames (T-400)', () => {
+  /** Frames over one system: each camera in turn, and the clear alphas and bitmap radii the renderer saw. */
+  const run = (cameras: readonly [number, number][], alpha: number) => {
+    const alphas: number[] = [];
+    const radii: number[] = [];
+    /** The alpha the renderer reports. */
+    const getClearAlpha = () => alpha;
+    /** Records the alpha `update` restores. */
+    const setClearColor = (_colour: unknown, restored?: number) => {
+      alphas.push(restored ?? Number.NaN);
+    };
+    /** Records the radius of each camera that draws. */
+    const draw = (_scene?: unknown, camera?: unknown) => {
+      radii.push((camera as { right: number }).right);
+    };
+    const renderer = Object.assign(stubRenderer(draw), {
+      getClearAlpha,
+      setClearColor
+    });
+    const scene = new Scene();
+    const system = createProjectedShadows({
+      haze: hazeOf,
+      lightDirection: lightDown,
+      renderer,
+      scene
+    });
+    const holder = new Object3D();
+
+    scene.add(holder);
+    const camera = new PerspectiveCamera(90, 1, 0.1, 1000);
+
+    state.amount = 0;
+    holder.position.set(0, 0, -10);
+    holder.updateMatrixWorld();
+    camera.position.set(0, 0, 0);
+    camera.updateMatrixWorld();
+
+    const handle = system.acquire(holder, {
+      bounds: { center: [0, 0, 1], max: [1, 1, 2], min: [-1, -1, 0] },
+      radius: 1.5,
+      smallestVisibleSize: 0
+    });
+    const sizes = cameras.map(([aspect, fov]) => {
+      camera.aspect = aspect;
+      camera.fov = fov;
+      system.update(camera, new Float64Array(WORLD_VIEW_CELLS));
+
+      return handle?.readout().pixelSize;
+    });
+    const radius = handle?.readout().radius;
+
+    system.dispose();
+
+    return { alphas, radii, radius, sizes };
+  };
+
+  test('a camera whose fov or aspect changes between frames gets its own scale, an unchanged one keeps it', () => {
+    const cameras: [number, number][] = [
+      [1, 90],
+      [1, 60],
+      [2, 60],
+      [2, 60]
+    ];
+    const { sizes } = run(cameras, 1);
+
+    cameras.forEach(([aspect, fov], index) => {
+      expect(sizes[index]).toBe(
+        (1.5 / 10) * detailScale(800, 800 / aspect, fov)
+      );
+    });
+  });
+
+  test('the clear alpha found is the one restored, alpha 1 and any other', () => {
+    expect(run([[1, 90]], 1).alphas.at(-1)).toBe(1);
+    expect(run([[1, 90]], 0.25).alphas.at(-1)).toBe(0.25);
+  });
+
+  test('the silhouette pass draws at the radius it was set for: the caster radius at the warm-up, then the prepared one', () => {
+    const { radii, radius } = run([[1, 90]], 1);
+
+    expect(radii[0]).toBe(1.5);
+    expect(radii[1]).toBe(radius);
+  });
+});
+
 describe('the projected shadows free their textures (T-390)', () => {
   test('dispose frees the supplied-bitmap texture, so a match loaded again leaves none on the device', () => {
     const disposed: string[] = [];

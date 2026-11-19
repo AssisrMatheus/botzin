@@ -38,8 +38,9 @@ import {
 
 import { revealDetailLevels } from '../../../render-kit/shapes/shape-detail.ts';
 import {
+  createDetailScale,
   DETAIL_VIEWPORT_WIDTH,
-  detailScale
+  detailScaleOf
 } from '../../../render-kit/shapes/static-detail.ts';
 import { type HazeCells } from '../../../render-kit/stack/world-fog-shapes.ts';
 import { WORLD_CLOCK_MS } from '../../../render-kit/world/world-view-cells.ts';
@@ -373,12 +374,16 @@ export const createProjectedShadows = (options: ProjectedShadowOptions) => {
   const eye = new Vector3();
   const clear = new Color();
   const scratchPosition = new Vector3();
+  const scaleRecord = createDetailScale();
+  // The camera the scale was computed for and the clear alpha `update` restores, in fields so no double lives in a
+  // local across the slot loop or crosses a call as an argument (a heap number per frame; T-400).
+  const frameState = { alpha: 0.5, aspect: 0.5, fov: 0.5 };
   const prepareInput = {
     detail: GLOBAL_SHADOW_DETAIL,
     dist: 0,
     fogAmount: 0,
     lightDir: light,
-    pixelsPerUnit: 0,
+    pixelsPerUnit: 0.5,
     radius: 0,
     scale: 1,
     shadowRadius: 0,
@@ -397,9 +402,13 @@ export const createProjectedShadows = (options: ProjectedShadowOptions) => {
   };
   const layerCallbacks = slots.map((slot) => enableLayer(slot));
 
-  /** Draws the caster's silhouette into the slot's target from its light camera. */
-  const renderBitmap = (slot: Slot, holder: Object3D, radius: number) => {
+  /** The radius `renderBitmap` draws at, set by its caller: a double argument would be a heap number (T-400). */
+  const bitmapInput = { radius: 0.5 };
+
+  /** Draws the caster's silhouette into the slot's target from its light camera, at `bitmapInput.radius`. */
+  const renderBitmap = (slot: Slot, holder: Object3D) => {
     const { camera, centre, layer } = slot;
+    const { radius } = bitmapInput;
 
     holder.traverse(
       layerCallbacks[layer - SHADOW_LAYER_BASE] ?? enableLayer(slot)
@@ -430,8 +439,7 @@ export const createProjectedShadows = (options: ProjectedShadowOptions) => {
   const prepareSlot = (
     slot: Slot,
     camera: PerspectiveCamera,
-    view: Float64Array,
-    pixelsPerUnit: number
+    view: Float64Array
   ) => {
     const { caster, holder, offset, prepared, uniforms } = slot;
     // The frame's milliseconds come through the view's cell, not an argument that would be boxed (P4, T-330).
@@ -482,7 +490,6 @@ export const createProjectedShadows = (options: ProjectedShadowOptions) => {
     HAZE_CELLS[2] = -dy;
     haze(HAZE_CELLS);
     prepareInput.fogAmount = HAZE_CELLS[3] ?? 0;
-    prepareInput.pixelsPerUnit = pixelsPerUnit;
     prepareInput.radius = caster.radius;
     shadowRadiusCell(caster.bounds);
     prepareInput.shadowRadius = HYPOT_CELLS[0];
@@ -557,7 +564,8 @@ export const createProjectedShadows = (options: ProjectedShadowOptions) => {
       slot.lastBitmap = now;
       slot.bmpDim = prepared.bmpDim;
       slot.blur = prepared.blur;
-      renderBitmap(slot, holder, prepared.radius);
+      bitmapInput.radius = prepared.radius;
+      renderBitmap(slot, holder);
       atlasDirty = true;
     }
 
@@ -582,18 +590,24 @@ export const createProjectedShadows = (options: ProjectedShadowOptions) => {
    * original's, `detailScale(800, 800 / aspect, fov)`; `view[WORLD_CLOCK_MS]` is the frame's clock in milliseconds.
    */
   const update = (camera: PerspectiveCamera, view: Float64Array) => {
-    const pixelsPerUnit = detailScale(
-      DETAIL_VIEWPORT_WIDTH,
-      DETAIL_VIEWPORT_WIDTH / camera.aspect,
-      camera.fov
-    );
+    // T-400: the scale travels in record fields and `prepareInput`, never as a double argument.
+    if (camera.aspect !== frameState.aspect || camera.fov !== frameState.fov) {
+      frameState.aspect = camera.aspect;
+      frameState.fov = camera.fov;
+      scaleRecord.width = DETAIL_VIEWPORT_WIDTH;
+      scaleRecord.height = DETAIL_VIEWPORT_WIDTH / camera.aspect;
+      scaleRecord.fov = camera.fov;
+      detailScaleOf(scaleRecord);
+      prepareInput.pixelsPerUnit = scaleRecord.scale;
+    }
+
     let any = false;
     const previousTarget = renderer.getRenderTarget();
     const previousBackground = scene.background;
     const previousOverride = scene.overrideMaterial;
 
     renderer.getClearColor(clear);
-    const previousAlpha = renderer.getClearAlpha();
+    frameState.alpha = renderer.getClearAlpha();
 
     // eslint-disable-next-line @typescript-eslint/prefer-for-of -- a `for of` makes an iterator per call on the frame path (T-330)
     for (let index = 0; index < slots.length; index += 1) {
@@ -617,7 +631,8 @@ export const createProjectedShadows = (options: ProjectedShadowOptions) => {
         const restore = revealDetailLevels(slot.holder);
 
         try {
-          renderBitmap(slot, slot.holder, slot.caster.radius);
+          bitmapInput.radius = slot.caster.radius;
+          renderBitmap(slot, slot.holder);
         } finally {
           restore();
         }
@@ -625,7 +640,7 @@ export const createProjectedShadows = (options: ProjectedShadowOptions) => {
         slot.warmed = true;
       }
 
-      const drawn = prepareSlot(slot, camera, view, pixelsPerUnit);
+      const drawn = prepareSlot(slot, camera, view);
 
       any ||= drawn;
 
@@ -644,7 +659,12 @@ export const createProjectedShadows = (options: ProjectedShadowOptions) => {
 
     scene.overrideMaterial = previousOverride;
     scene.background = previousBackground;
-    renderer.setClearColor(clear, previousAlpha);
+    // WHY: a double argument to a call that is not inlined is a heap number; the common alpha 1 goes as the literal (T-400).
+    if (frameState.alpha === 1) {
+      renderer.setClearColor(clear, 1);
+    } else {
+      renderer.setClearColor(clear, frameState.alpha);
+    }
     renderer.setRenderTarget(previousTarget);
   };
 

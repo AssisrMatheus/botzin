@@ -3,8 +3,10 @@ import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 import {
+  createDetailScale,
   detailScale,
   detailScaleInto,
+  detailScaleOf,
   PIXEL_DISTANCE,
   PIXEL_LARGEST_SCALE,
   PIXEL_PER_UNIT,
@@ -126,6 +128,23 @@ describe('the typed-cell forms (T-329)', () => {
           ).toBe(selectDetailSize([128, 64, 32, -1], expected));
         }
       }
+    }
+  });
+
+  test('detailScaleOf writes, bit for bit, what detailScale returns for the same inputs (T-400)', () => {
+    const record = createDetailScale();
+
+    for (const [width, height, fov] of [
+      [800, 600, 60],
+      [800, 800 / 1.7777777777777777, 75.5],
+      [1024, 768, 90],
+      [800, 800 / 0.3, 12.25]
+    ] as const) {
+      record.width = width;
+      record.height = height;
+      record.fov = fov;
+      detailScaleOf(record);
+      expect(record.scale).toBe(detailScale(width, height, fov));
     }
   });
 

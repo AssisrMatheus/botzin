@@ -104,6 +104,41 @@ export const detailScaleInto = (
   out[at] = worldToScreen * (deviceWidth / REFERENCE_WIDTH) * DETAIL_ADJUST;
 };
 
+/**
+ * The inputs and result of {@link detailScaleOf}, in plain-object fields so no double crosses a call (T-400; a double
+ * argument or return of a function Maglev does not inline is a heap number). Create it with {@link createDetailScale}.
+ */
+export type DetailScaleRecord = {
+  /** Vertical field of view in degrees (input). */
+  fov: number;
+  /** Viewport height in pixels (input). */
+  height: number;
+  /** {@link detailScaleInto}'s number (result). */
+  scale: number;
+  /** Viewport width in pixels (input). */
+  width: number;
+};
+
+/** A record whose fields start as doubles, so they stay unboxed double fields. */
+export const createDetailScale = (): DetailScaleRecord => ({
+  fov: 0.5,
+  height: 0.5,
+  scale: 0.5,
+  width: 0.5
+});
+
+/**
+ * {@link detailScaleInto} on a record: reads `width`, `height` and `fov`, writes `scale`, with the same expression so
+ * the result is bit-identical.
+ */
+export const detailScaleOf = (record: DetailScaleRecord) => {
+  const worldToScreen =
+    record.height / 2 / Math.tan((record.fov * Math.PI) / 360);
+
+  record.scale =
+    worldToScreen * (record.width / REFERENCE_WIDTH) * DETAIL_ADJUST;
+};
+
 /** The cell of {@link detailScale}. */
 const scaleCell = new Float64Array(1);
 
