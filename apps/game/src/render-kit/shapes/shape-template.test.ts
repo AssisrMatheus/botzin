@@ -173,7 +173,18 @@ describe('a shape template over the GPU content cache (T-390)', () => {
     expect(unknown.meshCount()).toBe(2);
     expect(known.create().detail).toBeDefined();
     expect(unknown.create().detail).toBeUndefined();
+    // A headerless template keeps each object's largest detail and drops the smaller ones.
+    /** The detail sizes of a model's direct children. */
+    const sizes = (root: Object3D) =>
+      root.children.map(
+        (node) => (node.userData as { dtsDetailSize?: number }).dtsDetailSize
+      );
+    expect(sizes(unknown.create().model)).toEqual([undefined, 128]);
+    expect(sizes(known.create().model)).toEqual([undefined, 128, 2]);
     expect(source.scene.children).toHaveLength(3);
+    // The rig is the cached source's, not extracted again per template.
+    expect(known.create().rig).toBe(source.rig);
+    expect(unknown.create().rig).toBe(source.rig);
     known.dispose();
     unknown.dispose();
     cache.dispose();

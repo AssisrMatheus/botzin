@@ -1,6 +1,10 @@
 import { describe, expect, test } from 'bun:test';
 
-import { createFileHashLookup, fileHashesFromIndex } from './file-hashes.ts';
+import {
+  assetsSource,
+  createFileHashLookup,
+  fileHashesFromIndex
+} from './file-hashes.ts';
 
 const HASH = 'a'.repeat(64);
 const OTHER = 'b'.repeat(64);
@@ -140,6 +144,8 @@ describe('createFileHashLookup', () => {
               }
         );
       },
+      /** Selects the shape bundle. */
+      select: (name) => name === 'dev/shapes',
       version: 'dev'
     });
     expect(await lookup('/__dev/bot.glb')).toBe(HASH);
@@ -172,5 +178,79 @@ describe('createFileHashLookup', () => {
     expect((error as Error).message).toContain(
       'absent from the pinned manifests'
     );
+  });
+});
+
+// spec: docs/specs/game/engine/asset-loading.md#gpu-content-caches
+describe('assetsSource', () => {
+  test('only the dev version with a dev base reads the dev index', () => {
+    expect(assetsSource('dev', '/__dev/assets', '/assets')).toEqual({
+      base: '/__dev/assets',
+      dev: true
+    });
+    expect(assetsSource('dev', undefined, '/assets')).toEqual({
+      base: '/assets',
+      dev: false
+    });
+  });
+
+  test('a released build reads the pinned base even when a dev base exists', () => {
+    expect(
+      assetsSource('2026-11-18-8.10.13', '/__dev/assets', '/assets')
+    ).toEqual({ base: '/assets', dev: false });
+    expect(assetsSource('2026-11-18-8.10.13', undefined, '/assets')).toEqual({
+      base: '/assets',
+      dev: false
+    });
+  });
+});
+
+// spec: docs/specs/game/engine/asset-loading.md#gpu-content-caches
+describe('a released lookup', () => {
+  test('fetches the index and each manifest once across lookups', async () => {
+    const requests: string[] = [];
+    const lookup = createFileHashLookup({
+      base: '/assets',
+      dev: false,
+      /** Counts every fetch. */
+      fetchJson: (url) => {
+        requests.push(url);
+        return Promise.resolve(
+          url.endsWith('/index.json')
+            ? {
+                assets: '2026-11-18-8.10.13',
+                bundles: { 'bots/one': 'bots/manifest.json' }
+              }
+            : manifest(HASH)
+        );
+      },
+      version: '2026-11-18-8.10.13'
+    });
+    const url = '/assets/2026-11-18-8.10.13/bots/bot.glb';
+
+    expect(await lookup(url)).toBe(HASH);
+    expect(await lookup(url)).toBe(HASH);
+    expect(requests).toHaveLength(2);
+  });
+
+  test('a dev lookup reads every bundle unless the caller selects', async () => {
+    const requests: string[] = [];
+    const lookup = createFileHashLookup({
+      base: '/__dev/assets',
+      dev: true,
+      /** Records each fetch. */
+      fetchJson: (url) => {
+        requests.push(url);
+        return Promise.resolve(
+          url.endsWith('/index.json')
+            ? { assets: 'dev', bundles: { 'bots/one': '/__dev/s.json' } }
+            : manifest(HASH)
+        );
+      },
+      version: 'dev'
+    });
+
+    await lookup('/__dev/x.glb');
+    expect(requests).toContain('/__dev/s.json');
   });
 });

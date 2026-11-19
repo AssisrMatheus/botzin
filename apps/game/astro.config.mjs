@@ -1,16 +1,16 @@
 import react from '@astrojs/react';
 import { defineConfig } from 'astro/config';
-import { createHash } from 'node:crypto';
 import {
   createReadStream,
   existsSync,
   readdirSync,
-  readFileSync,
-  statSync
+  readFileSync
 } from 'node:fs';
 import process from 'node:process';
 import { fileURLToPath, URL } from 'node:url';
 import { loadEnv } from 'vite';
+
+import { createDevShapeManifest } from './src/engine/assets/dev-shape-manifest.ts';
 
 const ROOT = fileURLToPath(new URL('../../', import.meta.url));
 /** This app's folder: Astro's project root, where its `.env` files live. */
@@ -190,65 +190,15 @@ const SCENARIO_DIR = `${ROOT}apps/game/scenarios`;
 const SCENARIO_URL = /^\/scenarios\/([\w-]+)\.json$/;
 const TEXTURES = `${ROOT}work/converted/data/terrains`;
 const TEXTURE_URL = /^\/textures\/(\w+)\.(ktx2|webp|png|bin)$/;
-const devShapeHashes = new Map();
-
-/**
- * Collects converted shapes and their public dev routes, with the same root precedence as the dev server.
- * @returns {object} the shape manifest
- */
 // spec: docs/specs/game/engine/asset-bundles.md#cdn-layout
-const devShapeManifest = () => {
-  const routes = new Map();
-  /**
-   * Walks one shape directory.
-   * @param {string} root the disk root
-   * @param {string} prefix the public route prefix
-   * @param {string} relative the directory under root
-   */
-  const walk = (root, prefix, relative = '') => {
-    const dir = relative === '' ? root : `${root}/${relative}`;
-    if (!existsSync(dir)) return;
-    for (const entry of readdirSync(dir, { withFileTypes: true })) {
-      const path = relative === '' ? entry.name : `${relative}/${entry.name}`;
-      if (entry.isDirectory()) walk(root, prefix, path);
-      else if (entry.isFile() && path.endsWith('.glb')) {
-        const route = `/__dev/${prefix}${path}`;
-        if (!routes.has(route)) routes.set(route, `${root}/${path}`);
-      }
-    }
-  };
-  walk(STATIC_MODELS, '');
-  walk(CONVERTED_SHAPES, '');
-  walk(WEAPON_MODELS, 'weapons/');
-  walk(PARTICLE_DIR, 'particles/');
-  if (existsSync(BOT_MODEL)) routes.set('/__dev/bot01.ktx2.glb', BOT_MODEL);
-  if (existsSync(WIND_ARROW_MODEL))
-    routes.set('/__dev/windarrow.glb', WIND_ARROW_MODEL);
-  const files = {};
-  for (const [route, path] of routes) {
-    const stat = statSync(path);
-    let record = devShapeHashes.get(path);
-    if (
-      record === undefined ||
-      record.mtime !== stat.mtimeMs ||
-      record.size !== stat.size
-    ) {
-      record = {
-        mtime: stat.mtimeMs,
-        sha256: createHash('sha256').update(readFileSync(path)).digest('hex'),
-        size: stat.size
-      };
-      devShapeHashes.set(path, record);
-    }
-    files[route] = { bytes: record.size, kind: 'gltf', sha256: record.sha256 };
-  }
-  return {
-    bundle: 'dev/shapes',
-    dependencies: [],
-    files,
-    roles: { shapes: Object.keys(files) }
-  };
-};
+const devShapeManifest = createDevShapeManifest({
+  bot: BOT_MODEL,
+  converted: CONVERTED_SHAPES,
+  particles: PARTICLE_DIR,
+  scene: STATIC_MODELS,
+  weapons: WEAPON_MODELS,
+  windArrow: WIND_ARROW_MODEL
+});
 
 /**
  * Serves the demo scene's and the match's inputs from `work/` and the built packages, in the dev server only. Original and

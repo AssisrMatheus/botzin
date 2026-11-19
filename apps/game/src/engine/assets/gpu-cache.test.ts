@@ -16,9 +16,18 @@ describe('createGpuContentCache', () => {
     const source = await Bun.file(
       new URL('./gpu-cache.ts', import.meta.url)
     ).text();
-    expect(source).not.toMatch(
-      /(?:from\s+|import\s*\()['"](?:[^'"]*\/)?render-kit\//u
-    );
+    const importsRenderKit =
+      /(?:\bfrom\s+|\bimport\s*\(\s*|\bimport\s+)['"](?:[^'"]*\/)?render-kit\//u;
+
+    // The pattern sees every import form: named, dynamic and bare.
+    for (const line of [
+      "import { a } from '../../render-kit/x.ts';",
+      "const m = await import('../render-kit/x.ts');",
+      "import '../../render-kit/x.ts';"
+    ])
+      expect(importsRenderKit.test(line)).toBe(true);
+    expect(importsRenderKit.test("import { a } from './y.ts';")).toBe(false);
+    expect(source).not.toMatch(importsRenderKit);
   });
 
   test('maps a content hash to one small integer id', () => {

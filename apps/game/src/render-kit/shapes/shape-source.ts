@@ -265,4 +265,8 @@ export const acquireShapeSource = async (
 const shapeHash =
   typeof window === 'undefined'
     ? () => Promise.resolve(undefined)
-    : createFileHashLookup();
+    : createFileHashLookup({
+        // The dev index lists other bundles; only the shape bundle holds shape files.
+        /** Selects the shape bundle. */
+        select: (name) => name === 'dev/shapes'
+      });

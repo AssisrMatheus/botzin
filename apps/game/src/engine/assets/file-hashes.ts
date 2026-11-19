@@ -56,7 +56,24 @@ export type FileHashLookupOptions = {
   readonly base: string;
   readonly dev: boolean;
   readonly fetchJson: FetchAssetJson;
+  /** The dev index's bundles to read, by name; the caller names what it needs. A released index reads every bundle. */
+  readonly select: (name: string) => boolean;
   readonly version: string;
+};
+
+/**
+ * Whether this build reads the dev assets index (the dev version with a dev base), and the base it reads from.
+ * A released build reads the pinned CDN base and fails on a file its manifests do not list (rule 3).
+ */
+// spec: docs/specs/game/engine/asset-loading.md#gpu-content-caches
+export const assetsSource = (
+  release: string,
+  devBase: string | undefined,
+  releasedBase: string
+) => {
+  const dev = release === 'dev' && devBase !== undefined;
+
+  return { base: dev ? devBase : releasedBase, dev };
 };
 
 /** Fetches a validated index or manifest. */
@@ -69,13 +86,18 @@ const fetchJson: FetchAssetJson = async (url) => {
 
 /** Resolves a URL against the pinned index. A file URL resolves relative paths without reading the page URL. */
 // spec: docs/specs/game/engine/asset-loading.md#gpu-content-caches
-export const createFileHashLookup = (options?: FileHashLookupOptions) => {
+export const createFileHashLookup = (
+  options?: Partial<FileHashLookupOptions>
+) => {
   const pending = new Map<string, Promise<ReadonlyMap<string, string>>>();
-  const dev =
-    options?.dev ??
-    (BUILD_RELEASE.assets === 'dev' && DEV_ASSETS_BASE !== undefined);
-  const base =
-    options?.base ?? (dev ? (DEV_ASSETS_BASE ?? ASSETS_BASE) : ASSETS_BASE);
+  const source = assetsSource(
+    BUILD_RELEASE.assets,
+    DEV_ASSETS_BASE,
+    ASSETS_BASE
+  );
+  const dev = options?.dev ?? source.dev;
+  const base = options?.base ?? source.base;
+  const select = options?.select ?? (() => true);
   const version = options?.version ?? BUILD_RELEASE.assets;
   const read = options?.fetchJson ?? fetchJson;
   /** Converts a synthetic file URL to a same-origin request. */
@@ -93,7 +115,7 @@ export const createFileHashLookup = (options?: FileHashLookupOptions) => {
         index,
         version,
         readJson,
-        (name) => !dev || name === 'dev/shapes'
+        (name) => !dev || select(name)
       );
       pending.set(index, current);
     }

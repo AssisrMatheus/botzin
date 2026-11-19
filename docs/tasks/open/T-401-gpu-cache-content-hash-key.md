@@ -5,7 +5,7 @@
 - **Oracle:** unit tests of `engine/assets/gpu-cache.ts` and `render-kit/shapes/shape-template.ts` show two URLs with
   the same content hash share one cache entry and one upload, and one URL whose bundle hash changes gets a new entry;
   `e2e/run.ts --mode restart --reload` keeps T-390's GPU counters flat (real GPU, through `run-record`).
-- **Attempts:** 1/3
+- **Attempts:** 2/3
 - **Depends on:** T-390 (cache), asset bundles with content hashes (`specs/game/engine/asset-bundles.md`)
 
 ## Objective
@@ -62,3 +62,22 @@ The GPU content cache keys shape sources by the asset bundle's content hash inst
   lease test; 6 `gpu-cache.test.ts`; 7 citation test (mutation log `work/t401/mutations.log`, 8/8 killed).
 - **Runs on final files:** 91 unit tests PASS, tsc and lint PASS; `t401-restart` (`--mode restart --reload --strict`) 1/1 PASS;
   `t401-classic` exit 0. Records copied to `work/t401/runs/`.
+
+### Attempt 2: 2026-11-19, re-analyst (Sonnet), worktree work/wt/t401fix at e571469
+
+- **Tried:** fixed the validator V7 test gaps (verdict findings 5-10). The dev shape manifest's walk and hashing moved
+  from `astro.config.mjs` into `engine/assets/dev-shape-manifest.ts` (`createDevShapeManifest(roots)`, imported by the
+  config); `assetsSource(release, devBase, releasedBase)` is the pure dev-or-released default; `createFileHashLookup`
+  takes a `select` from its caller (`shape-source.ts` passes `dev/shapes`), so the engine names no bundle; the template
+  uses `rig: source.rig` (no per-scene `extractRig`); `gpu-cache.test.ts`'s regex also matches bare imports. Behaviour unchanged.
+- **Pins (hand-mutated, all killed):** A1g (path hashed) `dev-shape-manifest.test.ts` "hashes the bytes"; A1h (weapons
+  prefix) "serves exactly the dev server routes"; A2b (size, mtime, or whole recompute check removed) "a rewritten
+  file gets a new hash"; A3c (dev forced true) `file-hashes.test.ts` `assetsSource` tests; B2 (smallest detail kept)
+  and finding 8 (rig re-extracted/copied) `shape-template.test.ts` "each template chooses detail levels" (high 128 kept,
+  low 2 dropped; `rig` is `source.rig`); A4b (released manifest refetched) "fetches the index and each manifest once";
+  finding 9: bare `import '../render-kit/..'` added to gpu-cache.ts fails the regex test.
+- **Checks:** `bun test src/engine/assets src/render-kit/shapes` 100 pass; tsc, `bun lint --no-script` PASS. Full
+  `bun test src` has one failure, `loaded-world.test.ts`, "agent-browser not on PATH" in the worktree (environment, not this change).
+- **Run records (real GPU, on the final files, key e571469-30273a8e9a682c07):**
+  `work/wt/t401fix/work/runs/e571469-30273a8e9a682c07/t401fix-restart.result` (1/1 PASS) and `t401fix-classic.result` (10/10 PASS).
+- **Spec patches:** `work/t401fix/docs/docs/specs/game/engine/asset-bundles.md.patch.md` and `asset-loading.md.patch.md` (Covers).

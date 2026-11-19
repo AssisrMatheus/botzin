@@ -172,10 +172,11 @@ load)` is the same for a builder that loads (callers of one id in flight share o
 - **What a shape caches** (T-390, T-401). The cached value of a shape is its **source**
   (`render-kit/shapes/shape-source.ts`): the loaded glTF with its collision details dropped, the loader's own
   materials, the sequence table and the rig data. Its key is `idOf(file.sha256)` from the pinned assets index and
-  bundle manifests (`engine/assets/file-hashes.ts`). A dev URL absent from the dev manifest falls back to `idOf(url)`;
+  bundle manifests (`engine/assets/file-hashes.ts`; the caller passes the dev bundle it reads, `select`, so the engine
+  lookup names no bundle). A dev URL absent from the dev manifest falls back to `idOf(url)`;
   a released URL absent from its manifest fails. Its bytes are the geometry attributes and index, each texture's upload
   and the rig's typed arrays. A **scene's template** leases the source, clones it, applies its own URL's detail
-  selection and the scene's lighting ([render-kit.md](render-kit.md#materials)), so the cache never holds one scene's
+  selection and the scene's lighting, and takes `rig` from the cached source ([render-kit.md](render-kit.md#materials)), so the cache never holds one scene's
   lighting or one alias's detail choice; the template's `dispose` frees the scene's materials and gives the lease back,
   once.
 
@@ -200,4 +201,5 @@ load)` is the same for a builder that loads (callers of one id in flight share o
   its state, readiness, manifest validation, the GPU content cache, and the dev server's `/__dev/` fetch helpers
   (`dev-assets.ts`, moved from `renderer/` by T-392, so the render kit imports nothing from `renderer/`)
 - `apps/game/src/engine/assets/file-hashes.ts` a pinned manifest's file URL to its content hash (T-401)
+- `apps/game/src/engine/assets/dev-shape-manifest.ts` the dev server's shape manifest, the source of dev content hashes (T-401)
 - `apps/game/src/render-kit/shapes/shape-source.ts` shape source leases keyed by the file's content hash (T-401)

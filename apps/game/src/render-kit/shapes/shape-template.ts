@@ -25,7 +25,7 @@ import type { RigData } from '../animation/thread-pose.ts';
 import type { SceneLighting } from '../stack/scene-lighting.ts';
 
 import { createClipSampler } from '../animation/clip-sampler.ts';
-import { extractRig, skeletonNodes } from '../animation/rig-data.ts';
+import { skeletonNodes } from '../animation/rig-data.ts';
 import { convertNodeMaterials, type ShapeKind } from './node-materials.ts';
 import {
   createShapeDetail,
@@ -90,12 +90,8 @@ const leaseShape = async (
       });
       for (const node of dropped) node.removeFromParent();
     }
-    rig = extractRig(
-      scene,
-      source.rig.sequences
-        .map((sequence) => source.clip(sequence.name))
-        .filter((clip) => clip !== undefined)
-    );
+    // The rig indexes skeleton nodes, which pruning (detail meshes only) never removes, so the source's rig holds.
+    rig = source.rig;
     materials = convertNodeMaterials(scene, lighting, 'dynamic');
   } catch (error) {
     release();
