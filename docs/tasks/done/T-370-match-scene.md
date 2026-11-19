@@ -14,22 +14,22 @@
 
 ## Done when
 
-- [ ] `scenes/match/` with `scene.ts`, `state.ts`, `driver.ts`, `camera-rig.ts`, `sim/`, `net/`, `data/`, `match.levers.ts`
-- [ ] The engine's loop calls the match scene's `frame` only
-- [ ] Audio split into the engine context, the kit and the scene
-- [ ] `renderer/match-engine.ts` deleted
-- [ ] The match plays a released sim from `work/cdn` and checks each sim file against its `release.json` before
+- [x] `scenes/match/` with `scene.ts`, `state.ts`, `driver.ts`, `camera-rig.ts`, `sim/`, `net/`, `data/`, `match.levers.ts`
+- [x] The engine's loop calls the match scene's `frame` only
+- [x] Audio split into the engine context, the kit and the scene
+- [x] `renderer/match-engine.ts` deleted
+- [x] The match plays a released sim from `work/cdn` and checks each sim file against its `release.json` before
       running it (`engine/versions/integrity.ts` `verifySimFile`, T-366; versions.md "Integrity"); the local CDN's sim
       release is republished as a new sim version declaring frame layout 2 (the published `2026.11.17.1` declares 1)
-- [ ] The dev server serves the working tree's assets index at `/__dev/assets/dev/index.json`, and a `dev` build's boot
+- [x] The dev server serves the working tree's assets index at `/__dev/assets/dev/index.json`, and a `dev` build's boot
       check validates it like a released one (T-366 skips it until then; versions.md "Local now, CDN later")
-- [ ] The shape templates (and their shared animation data, `render-kit/animation/rig-data.ts`) live in the engine's GPU
+- [x] The shape templates (and their shared animation data, `render-kit/animation/rig-data.ts`) live in the engine's GPU
       content cache (`engine/assets/gpu-cache.ts`), built once per shape for every scene (animation.md "Shared per-shape
       data"; deferred from T-369)
-- [ ] The sequence choice (`renderer/bot-animator.ts`: which root, arm and image sequence each thread plays) moves into
+- [x] The sequence choice (`renderer/bot-animator.ts`: which root, arm and image sequence each thread plays) moves into
       `scenes/match/driver.ts`; the kit keeps the mechanics (animation.md "Drivers decide what plays"; deferred from
       T-369)
-- [ ] The governing spec gains its `## Covers` entry for the new code, and the code cites it (`// spec: …`)
+- [x] The governing spec gains its `## Covers` entry for the new code, and the code cites it (`// spec: …`)
 
 ## Notes / evidence
 
@@ -170,3 +170,10 @@ The planner's proposals, adopted so the children can start; the owner may overri
   P6's coded causes are removed but `frame` (25.9) and `advanceBlock` + `stepOnce` (23.4, B2 25.1) remain. Manual
   clock: B2 `weaponModelFor` 35.5 + `frame` 26.1 (61.6); B3 `camera-rig.ts sample` 114.4. Audio 84.4 to 25.1 (T-387).
   All port sites 888.2 to 912.6, the growth in `shell/` React HUD code (193.2 to 339.9). Put to the owner.
+
+### Closed (orchestrator, 2026-11-18, session 8)
+
+- Every child done: T-376 to T-393 (T-380 to T-393 validated by batch validators V1 to V6). The match is a scene:
+  `scenes/match/scene.ts` composes its modules, `renderer/match-engine.ts` is deleted, the levers bind through
+  `match-params.ts` (the `-params.ts` name scene-levers.md records over ADR 0019's `*.levers.ts`).
+- The T-370 oracle: B4 on `2c0ff07` (key `2c0ff07-bf95c8bd9381ab61`, real GPU, `work/orch-1118c/b4-*.out`): Classic 10/10, MVP 7/7, levers PASS, `--mode restart --strict` PASS, `--mode restart --reload --strict` PASS, test:e2e 232 ok with only the two `[dev] allocation` checks failing (the residue the owner put on T-400 at B3). Allocation (owner Q13 and the B3 answer): no T-370 site grew and the scene adds none.

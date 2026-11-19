@@ -21,7 +21,7 @@ Levers follow the scene.
 ## Notes / evidence
 
 From the T-370 split plan (re-architect, 2026-11-17, `work/t-370-plan/plan.md` "T-370p"; owner answers and
-orchestrator defaults in [T-370](../open/T-370-match-scene.md)):
+orchestrator defaults in [T-370](T-370-match-scene.md)):
 
 - **Creates:** `scenes/match/match-params.ts` (Q1 on the name) listing the groups the match binds; the engine owns the
   registry in debug builds and the match binds its groups at `activate`, unbinds through its disposer (scene-levers.md);

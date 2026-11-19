@@ -21,7 +21,7 @@ World and boot.
 ## Notes / evidence
 
 From the T-370 split plan (re-architect, 2026-11-17, `work/t-370-plan/plan.md` "T-370n"; owner answers and
-orchestrator defaults in [T-370](../open/T-370-match-scene.md)):
+orchestrator defaults in [T-370](T-370-match-scene.md)):
 
 - **Creates:** `scenes/match/world.ts` (lines 477-691, 812-827, 2095-2152 and the world part of `draw`: stack,
   projected shadows, map world, replicas, scenery, precipitation, mission wall, scene objects, foliage, Modern switch,

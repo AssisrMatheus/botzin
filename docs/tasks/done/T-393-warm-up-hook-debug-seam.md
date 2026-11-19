@@ -13,10 +13,10 @@ Warm-up hook, debug seam module, `match-engine.ts` deleted.
 
 ## Done when
 
-- [ ] The oracle above passes on the real GPU, each run through `tooling/run-record`
-- [ ] Tests moved beside their module; `pnpm --filter @botzin/doc-links start check` PASS
-- [ ] Moved code keeps its citations and gains `// spec:` lines; the governing spec gains its `## Covers` entry in the same commit (or `Spec-unchanged:`)
-- [ ] `apps/game/e2e/allocation-sites.ts` path keys follow any move in the same commit (D4)
+- [x] The oracle above passes on the real GPU, each run through `tooling/run-record`
+- [x] Tests moved beside their module; `pnpm --filter @botzin/doc-links start check` PASS
+- [x] Moved code keeps its citations and gains `// spec:` lines; the governing spec gains its `## Covers` entry in the same commit (or `Spec-unchanged:`)
+- [x] `apps/game/e2e/allocation-sites.ts` path keys follow any move in the same commit (D4)
 
 ## Notes / evidence
 
@@ -175,3 +175,10 @@ Final tree: `bun test src` 2076 pass, 1 fail (`renderer/loaded-world.test.ts`, n
   (`work/par/val-v6/alloc-cmp.txt`). Three non-blocking findings (the warm-up header comment, `scene-levers.md` Covers
   for `loadDebugParts`, the dev-inspector import regex) fixed by the orchestrator in the main loop. Reply:
   `work/par/val-v6/verdict.md`.
+
+### Closed (orchestrator, 2026-11-18, session 8)
+
+- Validation 2 PASS (V6). B4 on `2c0ff07` (key `2c0ff07-bf95c8bd9381ab61`, real GPU, `work/orch-1118c/b4-*.out`): Classic 10/10, MVP 7/7, levers PASS, `--mode restart --strict` PASS, `--mode restart --reload --strict` PASS, test:e2e 232 ok with only the two `[dev] allocation` checks failing (the residue the owner put on T-400 at B3). `git grep match-engine apps/game` empty; doc-links PASS (128 Covers entries).
+- Found on the way and fixed in the main loop: `world.ts` and `loadDebugParts` shipped debug-only chunks in production
+  once the match was in every build (`b64623d`, `2c0ff07`); the production `?match` checks now expect the boot stop
+  (owner Q17).

@@ -21,7 +21,7 @@ The driver: entities and placement.
 ## Notes / evidence
 
 From the T-370 split plan (re-architect, 2026-11-17, `work/t-370-plan/plan.md` "T-370g"; owner answers and
-orchestrator defaults in [T-370](../open/T-370-match-scene.md)):
+orchestrator defaults in [T-370](T-370-match-scene.md)):
 
 - **Creates:** `scenes/match/driver.ts` `createMatchDriver(…)` (name clash with `sim/match-driver.ts`: rename that one
   `sim/tick-driver.ts` here): `EntityObject`, `createEntity`, `dressItem`, `weaponModelFor` (**P1**: one

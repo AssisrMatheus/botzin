@@ -1,7 +1,7 @@
 # The match scene
 
 > **Status:** Built (T-393 deleted `renderer/match-engine.ts`): the scene composes its own modules
-> ([T-370](../../../tasks/open/T-370-match-scene.md)). Written per [file-layout.md](../engine/file-layout.md):
+> ([T-370](../../../tasks/done/T-370-match-scene.md)). Written per [file-layout.md](../engine/file-layout.md):
 > "`scenes/<name>/`: that scene's own spec, written when the scene is specified".
 
 The match is the scene that plays one game: it loads a map and its content, runs the simulation (local, or networked

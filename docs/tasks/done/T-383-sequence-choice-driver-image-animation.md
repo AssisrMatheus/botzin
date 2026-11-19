@@ -21,7 +21,7 @@ the T-369 deferral: which root, arm and image sequence each thread plays leaves 
 ## Notes / evidence
 
 From the T-370 split plan (re-architect, 2026-11-17, `work/t-370-plan/plan.md` "T-370h"; owner answers and
-orchestrator defaults in [T-370](../open/T-370-match-scene.md)):
+orchestrator defaults in [T-370](T-370-match-scene.md)):
 
 - **Goal:** the T-369 deferral: which root, arm and image sequence each thread plays leaves `renderer/bot-animator.ts`
   for `scenes/match/driver.ts`; the mechanics left in `bot-animator.ts` go to `render-kit/animation/`.

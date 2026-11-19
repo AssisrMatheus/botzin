@@ -21,7 +21,7 @@ HUD and overlays.
 ## Notes / evidence
 
 From the T-370 split plan (re-architect, 2026-11-17, `work/t-370-plan/plan.md` "T-370m"; owner answers and
-orchestrator defaults in [T-370](../open/T-370-match-scene.md)):
+orchestrator defaults in [T-370](T-370-match-scene.md)):
 
 - **Creates:** `scenes/match/hud.ts`: labels, GUI font, nameplates and their field, wind arrow, radar, trajectory aid,
   `createHudWiring`, the HUD feed, chat gestures (lines 692-774, 1066-1097, 1208-1258, the aid upload in `onTick`, the

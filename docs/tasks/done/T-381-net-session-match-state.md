@@ -22,7 +22,7 @@ Net session and the match state.
 ## Notes / evidence
 
 From the T-370 split plan (re-architect, 2026-11-17, `work/t-370-plan/plan.md` "T-370f"; owner answers and
-orchestrator defaults in [T-370](../open/T-370-match-scene.md)):
+orchestrator defaults in [T-370](T-370-match-scene.md)):
 
 - **Creates:** `scenes/match/net/net-session.ts` (`joined`, `received`, `left`, the pump, link setup, `publishNet`,
   lines 1200-1207, 1425-1451, 2460-2669); the reducer of T-378 drives net status, the active-match record and

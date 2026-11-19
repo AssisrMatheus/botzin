@@ -27,7 +27,7 @@ local CDN directory, and the match as the first scene. Owner request, 2026-11-17
 | [T-367](T-367-versions-on-the-wire.md)            | Versions on the wire: hello, room settings, start record, replay header           | T-366                             |
 | [T-368](T-368-render-kit-extraction.md)           | Render kit: render stack, shape templates and views, world views                  | T-364                             |
 | [T-369](T-369-animation-kit.md)                   | Animation kit: shared shape data, pose state, sampler with transitions and blends | T-368                             |
-| [T-370](T-370-match-scene.md)                     | The match as a scene                                                              | T-362, T-364, T-366, T-368, T-369 |
+| [T-370](../done/T-370-match-scene.md)             | The match as a scene                                                              | T-362, T-364, T-366, T-368, T-369 |
 | [T-371](T-371-warm-up-and-decode-measurements.md) | Shader warm-up and audio decode before the first gesture, measured                | T-370                             |
 | [T-372](T-372-sim-from-derived-documents.md)      | The match feeds the sim the derived documents, never the original files           | none                              |
 

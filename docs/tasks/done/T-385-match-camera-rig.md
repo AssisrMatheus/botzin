@@ -21,7 +21,7 @@ The match camera rig.
 ## Notes / evidence
 
 From the T-370 split plan (re-architect, 2026-11-17, `work/t-370-plan/plan.md` "T-370j"; owner answers and
-orchestrator defaults in [T-370](../open/T-370-match-scene.md)):
+orchestrator defaults in [T-370](T-370-match-scene.md)):
 
 - **Creates:** the match rig in `scenes/match/camera-rig.ts` with the camera-rigs.md contract (`camera`,
   `update(info)`, `cut`, `onCameraChange`, `dispose`), absorbing lines 840-871, 1099-1199, 1866-2093: director, rig
