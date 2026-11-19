@@ -240,6 +240,10 @@ Orchestrator readings of the brief (2026-11-19; a phase that finds one wrong wri
   does not break INV-PLATFORM-006, while any browser script the project writes itself stays on agent-browser. T-411
   reports which driver the native route needs before adopting it.
 
+- **Owner, 2026-11-19 (scope of native Storybook snapshots):** native Storybook tooling is only for the visual
+  snapshots of UI components in their stories. It never covers the app or the game: game e2e, Classic, MVP, oracles
+  and captures stay on agent-browser (INV-PLATFORM-006), unchanged.
+
 ## Attempt log
 
 Append one entry per attempt ([`../architecture/agent-loop.md`](../architecture/agent-loop.md#attempt-log-entry)).
