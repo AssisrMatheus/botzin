@@ -1,6 +1,6 @@
 # Handoff 2026-11-19: engine refactor (T-360), session 9
 
-> **Status:** Session note, in progress. Follows [`2026-11-18-engine-refactor-8.md`](2026-11-18-engine-refactor-8.md).
+> **Status:** Session note. Follows [`2026-11-18-engine-refactor-8.md`](2026-11-18-engine-refactor-8.md).
 > Orchestrator loop: close T-360, then T-394, T-398, T-401, T-371 (wave 1) and T-400 (wave 2).
 
 ## Checklist
@@ -11,7 +11,7 @@
 - [x] 4. Wave 1 validated: T-371 V9 PASS, T-398 and T-401 V10 PASS (done in `a090ae9`); T-394 V11 PASS (closes with the
       wave-2 merge)
 - [x] 5. Wave 2: T-400's code validated (V13 PASS); its remainder is BLOCKED ON OWNER (Q-T400-accept); T-394 done
-- [ ] 6. Final boundary, handoff, progress, push
+- [x] 6. Final boundary on `8bdd169-22c36367338c4c5c` (below), handoff, progress, push
 
 ## Why the closing e2e ran at 4 fps (session 8's last runs)
 
@@ -107,3 +107,85 @@ Shared baseline on `c385659`, key `c385659-3f6dff573f9f9996` (`work/t400/t400-ba
   - `frame`'s call arguments (`572a7d1`): `frame` gone; `stepOnce` attributed but not isolated.
 - V13 (Opus): round 1 PASS 31/36 (its second pass); shadow PASS 14/17; sim export and frame FAIL on one test each, pinned
   in `d4899ed`, then PASS 11/12 and 19/19. Final gate on `572a7d1-06a2727c4c449fb7`, twice: manual clock 0 sites.
+
+## Final boundary (step 6)
+
+Key `8bdd169-2102bae7e627adca` at first, then `8bdd169-22c36367338c4c5c`: the commit hook's own `pnpm test` rebuilt the
+main tree's WASMs (its validator dist was a stale copy from 2026-11-18), and an uncommitted docs edit of mine moved the
+key once more, so the suites that ran on the other keys were run again. Every suite below is on
+**`8bdd169-22c36367338c4c5c`**, real GPU (`ADAPTER [real] nvidia/ampere`), records in
+`work/runs/8bdd169-22c36367338c4c5c/` (the hook's `closing-*` from the main tree, the `f10-*` from clean worktrees with
+the main tree's WASMs copied in):
+
+| Suite                                             | Result                                                                                                   |
+| ------------------------------------------------- | -------------------------------------------------------------------------------------------------------- |
+| `pnpm test --concurrency=1`                       | exit 0, 58/58 turbo tasks                                                                                |
+| Classic                                           | 10/10                                                                                                    |
+| MVP                                               | 7/7                                                                                                      |
+| levers, presets, waiting camera, `--mode preview` | PASS                                                                                                     |
+| `--mode restart --strict`; its planted control    | 1/1 PASS; FAIL as expected                                                                               |
+| `--mode restart --reload --strict`                | 1/1 PASS                                                                                                 |
+| `e2e/versions.ts --only sim`                      | 3/3 PASS                                                                                                 |
+| test:e2e                                          | 233 ok; FAIL only on the real-clock `[dev] allocation` check (the manual-clock check passes since T-400) |
+
+Lint, format-check and typecheck passed on the first key (the same commit). Later commits are this note and docs only.
+
+## What landed (session 9)
+
+| Commit                                                           | What                                                                                          |
+| ---------------------------------------------------------------- | --------------------------------------------------------------------------------------------- |
+| `195b13d`                                                        | T-374 emissive leak fix                                                                       |
+| `2dc306d`, `4a491f9`, `e571469`                                  | wasmtime 50.0.2 (RUSTSEC-2026-0566 to 0573); snapshot tests' 120 s limit; `mutate` dashed ids |
+| `004ebf2`                                                        | T-360 done; T-402 filed (released assets for the match)                                       |
+| `c847aaa`, `7838e5a`                                             | T-398                                                                                         |
+| `092d937`, `83df83b`                                             | T-401                                                                                         |
+| `79f54ce`, `e1ae805`                                             | T-371 and its console fix                                                                     |
+| `c385659`, `08594ee`                                             | T-394                                                                                         |
+| `2610e94`, `97e3e44`, `e891e2e`, `3f2ea45`, `572a7d1`, `d4899ed` | T-400 rounds                                                                                  |
+| `a090ae9`, `8bdd169`                                             | T-371, T-398, T-401 done; T-394 done                                                          |
+
+## Test and oracle changes, and why
+
+- No golden, tolerance, sim value, invariant or `allocation-sites.ts` entry changed.
+- `apps/game/e2e/warm-up-measurement.ts` passes `?warmupmetrics` (the measurement logs only when asked).
+- Snapshot tests that run `cargo run` get a 120 s limit (build-lock wait under load).
+- `tooling/mutate` keeps a dashed mutant id in an equivalent list.
+
+## Main loop versus delegated
+
+| Work                                                                                                                                                                                                | Who                                                                                             |
+| --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------- |
+| Leak fix commit, 4 fps diagnosis, T-360 boundary, CDN question, merges, all docs patches, wasmtime bump, snapshot limit, mutate fix, T-371 console fix, the T-400 sim fallback, V13's two test gaps | main loop                                                                                       |
+| T-394, T-398, T-401, T-371 attempt 1                                                                                                                                                                | Codex (died out of credits mid-run at 12:18 UTC), then Sonnet re-analysts in the same worktrees |
+| Fix workers after first-pass FAILs (T-398, T-401, T-371, T-394), T-400 areas (shell, effects, render rounds 1-2, sim, shadow, tests)                                                                | Sonnet re-analysts                                                                              |
+| Validators V7 to V13                                                                                                                                                                                | Opus re-architect, pinned roots                                                                 |
+
+First-pass validation: 0 of 5 tasks passed first time (all on test gaps); every second pass passed.
+
+## What to do differently
+
+- **A dev-only log needs the e2e console rows.** T-371's checks ran Classic, preview and restart but not test:e2e, and
+  two `console.info` lines failed `dev:effects`/`dev:audio` until `e1ae805`.
+- **A new sim export needs a fallback or a republish.** `bind` throws on a missing export, so an older released sim
+  stopped loading until the by-value fallback (`e891e2e`).
+- **Keep the baseline worktree until every worker has read its profiles** (`bl400` was removed early).
+- **A clean worktree lacks the spike WASMs**; copy them in before keying a boundary, and give `pnpm test` the `docs/`
+  cone (the game-schema test reads `docs/research/`).
+- **Codex credits can run out mid-wave**; the worktrees kept the partial work and Sonnet continued it.
+
+## Running
+
+Nothing: no agent, no `bz-*` scope started by this session, no worktree under `work/wt/`.
+
+## Owner's open questions
+
+- BLOCKED ON OWNER: Q-T400-accept (`work/t400/proposal.md`, `docs/research/open-questions.md`).
+- Q-T360-cdn: T-360 closed on its closing note plus the released sim; released assets are T-402 (reopen T-360 if not).
+- Whether "the HUD task" parked T-327 (3D HUD overlays) as well as T-331 (read as both).
+
+## Next
+
+1. The owner's answer on Q-T400-accept; then re-key the `additive-pass` entry and file the follow-ups it names.
+2. T-402: the match loads its assets from released bundles (references: `../odinlite-game`, `server:~/dev/rag-assets`,
+   `server:~/dev/docker`).
+3. The HUD update after the refactor (T-331 partial diff kept in `work/t400/shell/`).
