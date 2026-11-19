@@ -6,7 +6,7 @@
   `render-kit/effects/` and `render-kit/audio/` import nothing that reads the sim snapshot (lint zone);
   `bun run e2e/run.ts --only dev:effects`, `--only dev:audio`, `--mode mission-audio` PASS; allocation oracle: no new
   site
-- **Attempts:** 1/3
+- **Attempts:** 2/3
 - **Depends on:** T-386, T-387, T-393
 - **Parent:** T-360
 
@@ -65,3 +65,28 @@ final sites in files I touched: frame, sound-player update, placeShockwave, emit
 water-sounds coverageInto are all also in the baseline; `startTrigger`, `queueExplosion`, footsteps activate, acquireProjectile
 are gone. Not in the baseline: single-sample (0.4 B/frame, 1 sample, LATE) `tick-fanout onTick`, `effect-triggers onTick:146`
 and `sound-player play`, which appear and vanish between runs (earlier runs had other single-sample sites).
+
+### Attempt 2 (re-analyst, Sonnet; worktree work/wt/t394fix), 2026-11-19
+
+Validator V10 findings 1-4, 6, 7. Changes (all under apps/game/src/scenes/match/): new `effect-starts.ts`
+(`createEffectStarts`: `queueExplosion`, `queueSplash`, `queuePlayerSplash`, `queueBegin`, `startTrigger`, `explodeDebris`,
+`bind`, moved out of `singlecannon-effects.ts` unchanged in logic; `splashes` is now built before `debris` so the debris hook
+can take the starts, nothing draws at construction); `singlecannon-effects.ts` calls the factory; `trigger-queue.ts` stale
+JSDoc removed (finding 6). `frame.ts` not touched (finding 7 is stated in audio.md instead: loops are not queued, so at the
+voice cap a one-shot is the one dropped). Behaviour is exact: same values, same drain points, same order.
+
+Which test kills which survivor (hand-mutated with work/t394fix/mut.py, every one KILLED, output work/t394fix/mut.out):
+
+- Q2c `effect-starts.test.ts` "an emitter begin starts at its write, in its own layer's name" and the parity test (its begin rows).
+- Q2d, Q5i, Q5j `effect-triggers.test.ts` "a G2 bot's feet through the queue print the same foot, shape, place and yaw as the direct print".
+- Q3h, Q3i `effect-starts.test.ts` "a splash starts at its write..." and the parity test (now runs the real starts).
+- Q3j, Q5d `effect-starts.test.ts` "a debris' explosion starts at once, upward, ...".
+- Q5a, Q5c `effect-starts.test.ts` "an explosion waits in the queue, then starts ... unswizzled", and the parity test.
+- Q5b, Q5e `effect-starts.test.ts` "a bot's water splash is the player splash datablock" and "a splash starts at its write".
+- Q5e at its wiring (`singlecannon-effects.ts` `splash: starts.queuePlayerSplash`) and the debris `explode` hook, `begin`, `bind`, `startTrigger`: `singlecannon-effects.wiring.test.ts` (source pin; the assembly loads WASM). The validator must re-anchor Q2c, Q3h-j, Q5a-e to `effect-starts.ts` (queue renamed `queue`; `triggerQueue` and `begunSlot` moved with the functions).
+- Q5g `audio.test.ts` "a positional cue whose bot left the snapshot starts nothing...".
+- Q9e `effect-triggers.test.ts` "a footprint written by a tick before a restart is never printed after it".
+
+Docs patches: effects.md (line 46 reworded, parity bullet, Covers + `effect-starts.ts`), audio.md (line 47 reworded, voice order of loops vs one-shots stated). Finding 8 is the orchestrator's.
+
+Runs (real GPU, final files): see the reply.

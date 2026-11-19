@@ -277,8 +277,6 @@ describe('the footprints', () => {
 import { TRAIL, TRAIL_MODE } from '@botzin/movie/movie-wasm';
 import { PerspectiveCamera } from 'three';
 
-import type { TriggerSlot } from './trigger-queue.ts';
-
 import {
   BOT_BLOW_UPS,
   ITEM_BLOW_UPS
@@ -286,8 +284,9 @@ import {
 import { createWaterVolume } from '../../render-kit/effects/water-volume.ts';
 import { WORLD_1_WATER } from '../../render-kit/world/world-environment.ts';
 import { STOCK_LIGHTNING } from '../../renderer/lightning.ts';
-import { PROJECTILES } from './data/datablocks.ts';
+import { PROJECTILES, SPLASHES } from './data/datablocks.ts';
 import { effectsParams } from './data/effects-params.ts';
+import { createEffectStarts } from './effect-starts.ts';
 import {
   type CannonTriggerDeps,
   createCannonTriggers,
@@ -299,6 +298,7 @@ import {
 } from './effect-triggers.ts';
 
 const PROJECTILE = PROJECTILES.SingleCannonProjectile.data;
+const PLAYER_SPLASH = SPLASHES.PlayerSplash.data;
 
 type Call = readonly [string, ...unknown[]];
 
@@ -1053,30 +1053,40 @@ describe('the effects as the body drives them', () => {
     for (const tick of ticks)
       direct.triggers.onTick(tick.snapshot, tick.events as never);
 
-    let queue: EffectTriggerQueue | undefined;
-    // The queued path's recorder shares the direct harness's call shape, so one comparison covers value and order.
-    const queued = triggerHarness({
-      /** A stand-in the test records through. */
-      queueExplosion: (name, position, normal) => {
-        queue?.push(
-          2,
-          0,
-          position[0],
-          position[1],
-          position[2],
-          normal[0],
-          normal[1],
-          normal[2]
-        );
-        pendingNames.push(name);
+    // The queued path runs the real starts (`effect-starts.ts`) over recorders that share the direct harness's call shape,
+    // so one comparison covers value and order.
+    let record: Call[] = [];
+    let begun = 0;
+    const starts = createEffectStarts({
+      /** Records an emitter begin the way the direct harness does. */
+      begin: (name) => {
+        begun += 1;
+        record.push(['begin', name, begun]);
+
+        return begun;
       },
-      /** A stand-in the test records through. */
-      queueSplash: (position) => {
-        queue?.push(3, 0, position[0], position[1], position[2], 0, 0, 0);
-        queue?.drain();
+      director: {
+        /** Records a spawn the way the direct harness does. */
+        spawn: (name, position, normal, scale) =>
+          record.push(['spawn', name, [...position], [...normal], scale])
+      },
+      emitterNames: [
+        PROJECTILE.particleEmitter,
+        PROJECTILE.particleWaterEmitter
+      ],
+      explosionNames: [PROJECTILE.explosion, PROJECTILE.underwaterExplosion],
+      playerSplash: PLAYER_SPLASH,
+      splashes: {
+        /** Records a splash the way the direct harness does. */
+        spawn: (point) => record.push(['splash', [...point]])
       }
     });
-    const pendingNames: string[] = [];
+    const queued = triggerHarness({
+      begin: starts.queueBegin,
+      queueExplosion: starts.queueExplosion,
+      queueSplash: starts.queueSplash
+    });
+    record = queued.calls;
     const part = {
       /** Advances the fake. */
       advance: () => undefined,
@@ -1087,31 +1097,16 @@ describe('the effects as the body drives them', () => {
     };
     const effects = createMatchEffects({
       cannon: {
-        /** A stand-in the test records through. */
+        /** Nothing ages here. */
         advance: () => undefined,
         /** Takes the scene's queue. */
-        bindTriggerQueue: (value: EffectTriggerQueue) => {
-          queue = value;
-        },
-        /** A stand-in the test records through. */
+        bindTriggerQueue: starts.bind,
+        /** Releases the fake. */
         dispose: () => undefined,
         onTick: queued.triggers.onTick,
-        /** A stand-in the test records through. */
+        /** Resets the fake. */
         reset: () => undefined,
-        /** Records what the queued slot starts. */
-        startTrigger: (slot: TriggerSlot) => {
-          queued.calls.push(
-            slot.kind === 2
-              ? [
-                  'spawn',
-                  pendingNames.shift(),
-                  [slot.x, slot.y, slot.z],
-                  [slot.a, slot.b, slot.c],
-                  1
-                ]
-              : ['splash', [slot.x, slot.y, slot.z]]
-          );
-        }
+        startTrigger: starts.startTrigger
       },
       decals: part,
       footprints: {
@@ -1134,7 +1129,10 @@ describe('the effects as the body drives them', () => {
     const order = (calls: Call[]) =>
       calls.filter(
         (call) =>
-          call[0] === 'spawn' || call[0] === 'splash' || call[0] === 'trail'
+          call[0] === 'begin' ||
+          call[0] === 'spawn' ||
+          call[0] === 'splash' ||
+          call[0] === 'trail'
       );
 
     expect(order(direct.calls).length).toBeGreaterThan(3);
@@ -1326,6 +1324,72 @@ describe('the effects as the body drives them', () => {
     });
     effects.advance(16);
     expect(log.filter((entry) => entry === 'footprints.print')).toHaveLength(1);
+  });
+
+  // spec: docs/specs/game/engine/effects.md#the-trigger-queue-drained-once-per-frame
+  test("a G2 bot's feet through the queue print the same foot, shape, place and yaw as the direct print", () => {
+    const place: [number, number, number] = [3, 7, 2];
+    const ticks = [
+      snapshot(0, place, 0.7, 'BotG202Shape'),
+      snapshot(0.05, place, 0.7, 'BotG202Shape'),
+      snapshot(0.6, place, 0.7, 'BotG202Shape')
+    ];
+    type Print = readonly [string, unknown, number[], number];
+    const direct: Print[] = [];
+    const steps = createFootprintSteps({
+      /** Records the direct print. */
+      print: (foot, shape, position, yaw) =>
+        direct.push([foot, shape, [...position], yaw])
+    });
+    const queued: Print[] = [];
+    const effects = createMatchEffects({
+      cannon: undefined,
+      decals: {
+        /** Ages nothing. */
+        advance: () => undefined,
+        /** Frees nothing. */
+        dispose: () => undefined,
+        /** Resets nothing. */
+        reset: () => undefined
+      },
+      footprints: {
+        /** Records the queued print. */
+        print: (foot, shape, position, yaw) =>
+          queued.push([foot, shape, [...position], yaw])
+      },
+      lightning: {
+        /** Frees nothing. */
+        dispose: () => undefined,
+        /** Runs nothing. */
+        onTick: () => undefined
+      }
+    });
+
+    for (const tick of ticks) {
+      steps.onTick(tick);
+      effects.onTick({ events: [], snapshot: tick });
+    }
+    effects.advance(16);
+
+    expect(direct.map(([foot]) => foot)).toEqual(['right', 'left']);
+    expect(direct[0]?.[1]).toBe(SHAPE_FOOTPRINTS.BotG202Shape);
+    expect(queued).toEqual(direct);
+    expect(queued[0]?.[1]).toBe(direct[0]?.[1]);
+    expect(queued[1]?.[1]).toBe(direct[1]?.[1]);
+  });
+
+  // spec: docs/specs/game/engine/effects.md#the-trigger-queue-drained-once-per-frame
+  test('a footprint written by a tick before a restart is never printed after it', () => {
+    const { effects, log } = driven();
+    const [, second] = stepTicks;
+
+    effects.onTick({
+      events: [],
+      snapshot: { ...(second as object), tick: 1 } as never
+    });
+    effects.reset();
+    effects.advance(16);
+    expect(log).not.toContain('footprints.print');
   });
 
   test('the end frees the lightning, the cannon, the emitters, then the decals', () => {

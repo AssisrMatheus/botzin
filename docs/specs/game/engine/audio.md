@@ -44,8 +44,13 @@ The match's sound cues (`handleTick`'s choice, the footsteps, the water sounds, 
 into the sound queue (4096 slots: kind, profile index resolved at load, position, delay, a has-position flag) and do not
 start a voice themselves (T-394). `frame.ts` `draw` drains it once per frame after the world and before the HUD and
 render, in FIFO order; `player.play` then starts the voice with the delay against the frame's clock, so a scheduled sound
-is still state checked against the frame clock (no timer). A sound starts in the same frame as the tick that chose it,
-after the frame's ticks. A full queue drops the trigger and logs once (development); a trigger written once the scene is
+is still state checked against the frame clock (no timer). A sound starts in the frame whose `draw` drains it: the frame after a tick that the rollback pump ran on its timer
+between frames, and not at all in a capture draw (`present` false returns before the drain; the cue waits for the next
+presented frame). A positional cue whose position was not written (a bot-anchored cue whose bot left the snapshot)
+starts nothing, as before. A loop a tick starts (`sink.startLoop`, `player.trackLoop`) is not queued and takes its voice
+at once, so a one-shot the same tick wrote takes its voice later, in the frame's drain; below `VOICE_CAP` nothing
+differs, and at the cap it is the one-shot that is dropped and logged, where the direct path dropped whichever sound came
+last. A full queue drops the trigger and logs once (development); a trigger written once the scene is
 disposing is dropped. The voice cap stays `VOICE_CAP` and its drop is still logged. Loops start at activate and stop at
 dispose as before.
 

@@ -34,4 +34,20 @@ describe("the cannon assembly's use of the triggers", () => {
       'shake: (block, position) => { if (triggerView.control === undefined) { return; }'
     );
   });
+
+  // spec: docs/specs/game/engine/effects.md#the-trigger-queue-drained-once-per-frame
+  test("the effect starts are the one path of a bot's splash, a debris' explosion, an emitter begin and the queue", async () => {
+    const text = await source();
+
+    expect(text).toContain(
+      'splash: (point) => { starts.queuePlayerSplash(point); }'
+    );
+    expect(text).toContain(
+      'explode: (name, position) => { starts.explodeDebris(name, position); }'
+    );
+    expect(text).toContain('begin: starts.queueBegin,');
+    expect(text).toContain('playerSplash: PLAYER_SPLASH,');
+    expect(text).toContain('starts.bind(queue);');
+    expect(text).toContain('startTrigger: starts.startTrigger,');
+  });
 });

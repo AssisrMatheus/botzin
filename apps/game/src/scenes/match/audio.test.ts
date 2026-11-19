@@ -281,6 +281,26 @@ describe('createMatchAudio', () => {
     audio.dispose();
   });
   // spec: docs/specs/game/engine/audio.md#scene
+  test('a positional cue whose bot left the snapshot starts nothing, where one with its bot starts at the bot', async () => {
+    const { audio, fake, settle, target } = setup();
+
+    target.dispatchEvent(new Event('keydown'));
+    audio.handleTick(
+      report([{ botId: 1, kind: 'shotFired', weaponId: 'SingleCannon' }], 1, [])
+    );
+    await settle();
+    expect(fake.started).toHaveLength(0);
+    audio.handleTick(
+      report([{ botId: 1, kind: 'shotFired', weaponId: 'SingleCannon' }], 1, [
+        bot(1, [3, 4, 5])
+      ])
+    );
+    await settle();
+    expect(fake.started).toHaveLength(1);
+    expect(fake.started[0]?.panner?.position).toEqual([3, 5, -4]);
+    audio.dispose();
+  });
+  // spec: docs/specs/game/engine/audio.md#scene
   test('a sound written before the scene disposes is dropped, never started', async () => {
     const { audio, fake, target } = setup();
     target.dispatchEvent(new Event('keydown'));

@@ -43,9 +43,9 @@ holds visual effects to start, written on the frame or tick path, so it allocate
 - **Preallocated slots.** The queue is a fixed capacity of trigger records created with the scene (typed arrays, or
   records reused in place), plus a count. A trigger writes its fields into the next slot (kind, position, an index into
   the effect's variants resolved at load, never a path) and bumps the count. No object literal is created per trigger.
-- The scene drains the queue **once per frame at a fixed point**, after the drivers and before render, then sets the
-  count to 0. Draining together lets a kit decide globally (merge two explosions on the same spot, cap the count)
-  instead of first come, first served.
+- The scene drains the queue at fixed points that all precede the frame's render, never mid-way through an emission; the
+  drain points are listed under "Where it drains, and why that keeps the ages" below. Draining together lets a kit decide
+  globally (merge two explosions on the same spot, cap the count) instead of first come, first served.
 - **Full is a drop.** A trigger that finds the queue full is dropped and, in development, counted; the capacity is sized
   for the scene's expected peak ([pools.md](pools.md#rules)).
 - **Effects are droppable.** A trigger whose kit's bundle is not ready, whose pool is full past its cap, or whose scene
@@ -63,7 +63,9 @@ holds visual effects to start, written on the frame or tick path, so it allocate
   triggers were written. (Sounds drain once per frame, in `frame.ts` `draw`, after the world and before the HUD and render.)
 - **Parity test.** `effect-triggers.test.ts` runs a two-tick frame (a shot crossing the water on the first tick with an
   explosion, a trail emission on the second) through the real triggers and `createMatchEffects` and compares the order of
-  starts and trail emissions with the direct-call path.
+  starts and trail emissions with the direct-call path. The queued path runs the real starts (`effect-starts.ts`: explosion, splash, emitter begin, debris
+  explosion) over recording kits, and further tests pin the values each write carries (a G2 bot's footprint through the
+  queue against the direct print, a restart dropping pending footprints).
 
 ## Time and randomness
 
@@ -83,6 +85,7 @@ kit owns only its offset.
 
 - `apps/game/src/render-kit/effects/` the effect mechanics: the smoke trail and the translucent order (T-389); the particle layer, debris, splash, camera shake, blow-up, decal queue and decals, footprints, water volume, effect shapes and clips, `hypot`, `random` and `effect-blocks` (T-386)
 - `apps/game/src/render-kit/interpolation.ts` `lerp`, `blendPose` and `toScene`, the frame's blend of two states (moved from `match/` by T-386, owner Q9)
+- `apps/game/src/scenes/match/effect-starts.ts` the write and start sides of the cannon's explosion, splash, emitter-begin and debris-explosion triggers (T-394)
 - `apps/game/src/scenes/match/effect-triggers.ts` the match's effect triggers: the cannon's, the footprint steps, the lightning wiring and the drive of the parts (T-386)
 - `apps/game/src/scenes/match/singlecannon-effects.ts` the match's cannon effects, built from the kits and the match's datablocks (T-386)
 - `apps/game/src/scenes/match/explosion-director.ts` the match's explosion rules over its datablocks (T-386)

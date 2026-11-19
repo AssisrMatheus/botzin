@@ -35,7 +35,6 @@ export const createTriggerQueue = (
   let dropped = 0;
   let disposed = false;
 
-  /** Writes a trigger in place; a full or disposed queue drops it. */
   /**
    * Takes the next slot for the caller to fill in place (every field), or `undefined` when the queue is full or disposed. Stores
    * into the slot box nothing, where passing eight doubles to a call does (T-331).

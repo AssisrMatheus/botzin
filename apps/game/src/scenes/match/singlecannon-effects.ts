@@ -54,7 +54,6 @@ import type {
   Vector,
   Visible as VisibleExplosion
 } from './explosion-director.ts';
-import type { TriggerSlot } from './trigger-queue.ts';
 
 import { fetchDevBytes } from '../../engine/assets/dev-assets.ts';
 import { createCameraShake } from '../../render-kit/effects/camera-shake.ts';
@@ -93,6 +92,7 @@ import {
   SPLASHES
 } from './data/datablocks.ts';
 import { effectsParams } from './data/effects-params.ts';
+import { createEffectStarts } from './effect-starts.ts';
 import {
   createCannonTriggers,
   type EffectTriggerQueue,
@@ -426,41 +426,28 @@ export const loadSingleCannonEffects = async ({
     random
   });
 
-  const explosionNames = Object.keys(EXPLOSIONS);
-  const explosionIndices = new Map(
-    explosionNames.map((name, index) => [name, index])
-  );
-  const emitterIndices = new Map(names.map((name, index) => [name, index]));
-  let triggerQueue: EffectTriggerQueue | undefined;
-  let begunSlot = -1;
-  // NOTE: started as doubles, so the arrays are already of the double elements kind and a trigger's first non-integer write
-  // allocates no transition (the allocation gate's warm-up).
-  const triggerPoint: Vector = [0.5, 0.5, 0.5];
-  const triggerNormal: Vector = [0.5, 0.5, 0.5];
+  const splashes = createSplashes({
+    block: SPLASH,
+    hooks: {
+      begin,
+      /** Emits at the splash point along +z. */
+      emit: (name, slot, point, ms) => {
+        const layer = layerOf(name);
 
-  // spec: docs/specs/game/engine/effects.md#the-trigger-queue-drained-once-per-frame
-  /** Records an explosion with its resolved datablock and copies its vectors. */
-  const queueExplosion = (
-    name: string,
-    position: readonly [number, number, number],
-    normal: readonly [number, number, number]
-  ) => {
-    if (triggerQueue === undefined) {
-      director.spawn(name, position as Vector, normal as Vector, 1);
-      return;
+        layer?.wake();
+        layer?.rule.emit(slot, point, UP, ZERO, ms);
+      }
     }
-    const slot = triggerQueue.reserve();
-    if (slot === undefined) return;
-    slot.kind = 2;
-    slot.index = explosionIndices.get(name) ?? -1;
-    slot.x = position[0];
-    slot.y = position[1];
-    slot.z = position[2];
-    slot.a = normal[0];
-    slot.b = normal[1];
-    slot.c = normal[2];
-  };
+  });
 
+  const starts = createEffectStarts({
+    begin,
+    director,
+    emitterNames: names,
+    explosionNames: Object.keys(EXPLOSIONS),
+    playerSplash: PLAYER_SPLASH,
+    splashes
+  });
   /** The ray's result cells for `debrisHooks.cast`: `t`, then the normal (T-340). */
   const castCells = new Float64Array(4);
   /** What every debris system asks of the world (the same for each datablock). */
@@ -491,8 +478,7 @@ export const loadSingleCannonEffects = async ({
     },
     /** Starts the debris' own explosion. */
     explode: (name, position) => {
-      queueExplosion(name, position, UP);
-      triggerQueue?.drain();
+      starts.explodeDebris(name, position);
     }
   };
   const debris = createDebris({
@@ -508,82 +494,6 @@ export const loadSingleCannonEffects = async ({
     hooks: debrisHooks,
     random
   });
-
-  const splashes = createSplashes({
-    block: SPLASH,
-    hooks: {
-      begin,
-      /** Emits at the splash point along +z. */
-      emit: (name, slot, point, ms) => {
-        const layer = layerOf(name);
-
-        layer?.wake();
-        layer?.rule.emit(slot, point, UP, ZERO, ms);
-      }
-    }
-  });
-
-  // spec: docs/specs/game/engine/effects.md#the-trigger-queue-drained-once-per-frame
-  /** Starts a splash before the next particle emission, preserving its random sequence. */
-  const queueSplash = (
-    position: readonly [number, number, number],
-    player = false
-  ) => {
-    if (triggerQueue === undefined) {
-      splashes.spawn(position as Vector, player ? PLAYER_SPLASH : undefined);
-      return;
-    }
-    const slot = triggerQueue.reserve();
-    if (slot !== undefined) {
-      slot.kind = player ? 4 : 3;
-      slot.index = 0;
-      slot.x = position[0];
-      slot.y = position[1];
-      slot.z = position[2];
-      slot.a = 0;
-      slot.b = 0;
-      slot.c = 0;
-    }
-    triggerQueue.drain();
-  };
-
-  /** Starts one copied effect trigger from the scene's queue. */
-  const startTrigger = (slot: TriggerSlot) => {
-    triggerPoint[0] = slot.x;
-    triggerPoint[1] = slot.y;
-    triggerPoint[2] = slot.z;
-    if (slot.kind === 2) {
-      const name = explosionNames[slot.index];
-      if (name === undefined) return;
-      triggerNormal[0] = slot.a;
-      triggerNormal[1] = slot.b;
-      triggerNormal[2] = slot.c;
-      director.spawn(name, triggerPoint, triggerNormal, 1);
-    } else if (slot.kind === 3 || slot.kind === 4) {
-      splashes.spawn(triggerPoint, slot.kind === 4 ? PLAYER_SPLASH : undefined);
-    } else if (slot.kind === 5) {
-      const name = names[slot.index];
-      begunSlot = name === undefined ? -1 : begin(name);
-    }
-  };
-
-  /** Reserves the projectile emitter at its exact point in the tick's effect order. */
-  const queueBegin = (name: string) => {
-    if (triggerQueue === undefined) return begin(name);
-    begunSlot = -1;
-    triggerQueue.push(
-      5,
-      emitterIndices.get(name as keyof typeof LAYER_POOLS) ?? -1,
-      0,
-      0,
-      0,
-      0,
-      0,
-      0
-    );
-    triggerQueue.drain();
-    return begunSlot;
-  };
 
   /** A bot's water rules (T-184): its splash, foam, droplets and bubbles. */
   const playerWater = createPlayerWater({
@@ -602,7 +512,7 @@ export const loadSingleCannonEffects = async ({
       },
       /** `createSplash`: a `PlayerSplash` at the surface. */
       splash: (point) => {
-        queueSplash(point, true);
+        starts.queuePlayerSplash(point);
       }
     },
     water
@@ -768,13 +678,13 @@ export const loadSingleCannonEffects = async ({
 
   /** The triggers of the snapshot's projectiles and events (`effect-triggers.ts`): they start these kits' effects, once per tick. */
   const triggers = createCannonTriggers({
-    begin: queueBegin,
+    begin: starts.queueBegin,
     director,
     dryTrailHandle,
     layerList,
     layerOf,
-    queueExplosion,
-    queueSplash,
+    queueExplosion: starts.queueExplosion,
+    queueSplash: starts.queueSplash,
     splashes,
     trail,
     view: triggerView,
@@ -1413,7 +1323,7 @@ export const loadSingleCannonEffects = async ({
     applyShake,
     /** Binds the scene-owned queue before the first tick. */
     bindTriggerQueue: (queue: EffectTriggerQueue) => {
-      triggerQueue = queue;
+      starts.bind(queue);
     },
     describe,
     dispose,
@@ -1424,7 +1334,7 @@ export const loadSingleCannonEffects = async ({
     render,
     reset,
     shake: shakes,
-    startTrigger,
+    startTrigger: starts.startTrigger,
     stats,
     warm,
     water
