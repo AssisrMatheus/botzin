@@ -158,3 +158,11 @@ bundles`, `tick: null`).
 
 - **PASS.** Mutants 37/40: P13, S03, T03 as in pass 1. P11 killed. Pinned root `2a1dcfa`, fixed oracle rerun unchanged (`work/t392/oracle/run-2.log`). Full reply:
   `work/par/val-v4/verdict.md`.
+
+### After close: B4 levers (orchestrator, main loop, 2026-11-18, session 8)
+
+- B4's levers suite failed on `6039689`: the production bundle held `_astro/planted-leak.*.js`
+  (`botzin-planted-leak`). Cause: since T-389, `scenes/match/world.ts` gates its debug-only dynamic imports on
+  `inputs.debugBuild ?? DEBUG_BUILD`, which does not fold to `false` at build time; it shipped once this task made
+  `Game.tsx` reach the match in every build (Q17), and no levers run was in this task's merged-tree checks. Fixed in
+  the main loop by folding on `import.meta.env.MODE !== 'production'` first (`work/orch-1118c/fix-levers.out`).

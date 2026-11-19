@@ -251,7 +251,11 @@ export const createMatchWorld = async (
   parts: WorldParts = REAL_PARTS
 ): Promise<Error | MatchWorld> => {
   const { clock, data, files, gpu, ktx, manifest, preset, renderer } = inputs;
-  const debugBuild = inputs.debugBuild ?? DEBUG_BUILD;
+  // A production build replaces `import.meta.env.MODE` statically, so this folds to `false` there and the minifier
+  // drops the debug-only dynamic imports below (the tone grade, the planted leak); `inputs.debugBuild ?? DEBUG_BUILD`
+  // alone does not fold, and their chunks shipped (INV-LEVERS-001; B4 levers, 2026-11-18). Tests leave MODE unset.
+  const debugBuild =
+    import.meta.env.MODE !== 'production' && (inputs.debugBuild ?? DEBUG_BUILD);
   const { map } = data.params;
   const debugParams = data.params.debug;
   const { content, mapEnvironment, terrainData } = files;
