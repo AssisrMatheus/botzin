@@ -224,6 +224,12 @@ Orchestrator readings of the brief (2026-11-19; a phase that finds one wrong wri
   `architecture/validation.md` (95% look rule, `tooling/frame-compare`), baselines are per adapter and re-blessed
   only with the owner's approval.
 
+- **Owner, 2026-11-19 (snapshot tooling):** no paid snapshot service (Chromatic and the like). The owner first
+  preferred open-source Playwright, then, shown that INV-PLATFORM-006 forbids new Playwright automation, chose to keep
+  the invariant: Storybook visual snapshots are agent-browser screenshots of each story (real GPU, muted, AGENTS.md
+  "Jobs"), compared with `tooling/frame-compare`. No Playwright scripts, and no Storybook test tooling that needs
+  Playwright to drive a browser.
+
 ## Attempt log
 
 Append one entry per attempt ([`../architecture/agent-loop.md`](../architecture/agent-loop.md#attempt-log-entry)).
