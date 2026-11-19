@@ -1,0 +1,399 @@
+/*
+ * The Tailwind v4 bridge: `@theme inline` maps theme variables to the semantic and synthetic tiers, so utilities such
+ * as `bg-game-display-face`, `text-game-team-1`, `font-game-hud-clock` or `shadow-game-display` read the token at use
+ * time and a run-time override (team colours) reaches them. Primitives are never bridged. Recipes that are not a
+ * single colour (gradients, patterns, masks, clip paths) are used through arbitrary values, `bg-(--game-score-bg)`.
+ *
+ * spec: docs/specs/ui/design-system.md#the-tailwind-bridge
+ */
+@theme inline {
+  /* These custom curves are made by Benjamin De Cock */
+  /* REF: https://animations.dev/learn/easing-curves */
+  --ease-pui-in-quad: cubic-bezier(0.55, 0.085, 0.68, 0.53);
+  --ease-pui-in-cubic: cubic-bezier(0.55, 0.055, 0.675, 0.19);
+  --ease-pui-in-quart: cubic-bezier(0.895, 0.03, 0.685, 0.22);
+  --ease-pui-in-quint: cubic-bezier(0.755, 0.05, 0.855, 0.06);
+  --ease-pui-in-expo: cubic-bezier(0.95, 0.05, 0.795, 0.035);
+  --ease-pui-in-circ: cubic-bezier(0.6, 0.04, 0.98, 0.335);
+
+  --ease-pui-out-quad: cubic-bezier(0.25, 0.46, 0.45, 0.94);
+  --ease-pui-out-cubic: cubic-bezier(0.215, 0.61, 0.355, 1);
+  --ease-pui-out-quart: cubic-bezier(0.165, 0.84, 0.44, 1);
+  --ease-pui-out-quint: cubic-bezier(0.23, 1, 0.32, 1);
+  --ease-pui-out-expo: cubic-bezier(0.19, 1, 0.22, 1);
+  --ease-pui-out-circ: cubic-bezier(0.075, 0.82, 0.165, 1);
+
+  --ease-pui-in-out-quad: cubic-bezier(0.455, 0.03, 0.515, 0.955);
+  --ease-pui-in-out-cubic: cubic-bezier(0.645, 0.045, 0.355, 1);
+  --ease-pui-in-out-quart: cubic-bezier(0.77, 0, 0.175, 1);
+  --ease-pui-in-out-quint: cubic-bezier(0.86, 0, 0.07, 1);
+  --ease-pui-in-out-expo: cubic-bezier(1, 0, 0, 1);
+  --ease-pui-in-out-circ: cubic-bezier(0.785, 0.135, 0.15, 0.86);
+
+  /* The original's own motion: instant state swaps and linear timing */
+  --ease-game-state: var(--game-ease-state);
+  --ease-game-linear: var(--game-ease-linear);
+
+  /* Semantic colours */
+  --color-game-bg-backdrop: var(--game-color-bg-backdrop);
+  --color-game-bg-backdrop-deep: var(--game-color-bg-backdrop-deep);
+  --color-game-bg-scrim: var(--game-color-bg-scrim);
+  --color-game-metal-lit: var(--game-color-metal-lit);
+  --color-game-metal-lit-soft: var(--game-color-metal-lit-soft);
+  --color-game-metal: var(--game-color-metal);
+  --color-game-metal-shaded-soft: var(--game-color-metal-shaded-soft);
+  --color-game-metal-shaded: var(--game-color-metal-shaded);
+  --color-game-metal-shadow: var(--game-color-metal-shadow);
+  --color-game-metal-low: var(--game-color-metal-low);
+  --color-game-metal-low-shaded: var(--game-color-metal-low-shaded);
+  --color-game-metal-low-shadow: var(--game-color-metal-low-shadow);
+  --color-game-metal-streak: var(--game-color-metal-streak);
+  --color-game-metal-edge: var(--game-color-metal-edge);
+  --color-game-divider: var(--game-color-divider);
+  --color-game-rule: var(--game-color-rule);
+  --color-game-trough: var(--game-color-trough);
+  --color-game-trough-shadow-1: var(--game-color-trough-shadow-1);
+  --color-game-trough-shadow-2: var(--game-color-trough-shadow-2);
+  --color-game-trough-shadow-3: var(--game-color-trough-shadow-3);
+  --color-game-display-face: var(--game-color-display-face);
+  --color-game-display-face-bright: var(--game-color-display-face-bright);
+  --color-game-display-face-light: var(--game-color-display-face-light);
+  --color-game-display-face-soft: var(--game-color-display-face-soft);
+  --color-game-display-face-tab: var(--game-color-display-face-tab);
+  --color-game-display-face-deep: var(--game-color-display-face-deep);
+  --color-game-display-face-meter: var(--game-color-display-face-meter);
+  --color-game-display-face-meter-light: var(
+    --game-color-display-face-meter-light
+  );
+  --color-game-display-face-lobby: var(--game-color-display-face-lobby);
+  --color-game-display-face-input: var(--game-color-display-face-input);
+  --color-game-display-face-active: var(--game-color-display-face-active);
+  --color-game-display-ring-top-1: var(--game-color-display-ring-top-1);
+  --color-game-display-ring-top-2: var(--game-color-display-ring-top-2);
+  --color-game-display-ring-top-3: var(--game-color-display-ring-top-3);
+  --color-game-display-ring-left-1: var(--game-color-display-ring-left-1);
+  --color-game-display-ring-left-2: var(--game-color-display-ring-left-2);
+  --color-game-display-ring-left-3: var(--game-color-display-ring-left-3);
+  --color-game-display-ring-right-1: var(--game-color-display-ring-right-1);
+  --color-game-display-ring-right-2: var(--game-color-display-ring-right-2);
+  --color-game-display-ring-right-3: var(--game-color-display-ring-right-3);
+  --color-game-display-ring-bottom-1: var(--game-color-display-ring-bottom-1);
+  --color-game-display-ring-bottom-2: var(--game-color-display-ring-bottom-2);
+  --color-game-display-ring-bottom-3: var(--game-color-display-ring-bottom-3);
+  --color-game-display-ring-active-top-1: var(
+    --game-color-display-ring-active-top-1
+  );
+  --color-game-display-ring-active-top-2: var(
+    --game-color-display-ring-active-top-2
+  );
+  --color-game-display-ring-active-top-3: var(
+    --game-color-display-ring-active-top-3
+  );
+  --color-game-display-ring-active-bottom-1: var(
+    --game-color-display-ring-active-bottom-1
+  );
+  --color-game-display-ring-active-bottom-2: var(
+    --game-color-display-ring-active-bottom-2
+  );
+  --color-game-display-ring-active-bottom-3: var(
+    --game-color-display-ring-active-bottom-3
+  );
+  --color-game-display-glow: var(--game-color-display-glow);
+  --color-game-display-rim: var(--game-color-display-rim);
+  --color-game-display-tick: var(--game-color-display-tick);
+  --color-game-frame-line: var(--game-color-frame-line);
+  --color-game-slot: var(--game-color-slot);
+  --color-game-button-face-top: var(--game-color-button-face-top);
+  --color-game-button-face: var(--game-color-button-face);
+  --color-game-button-face-mid: var(--game-color-button-face-mid);
+  --color-game-button-face-low: var(--game-color-button-face-low);
+  --color-game-button-edge-low: var(--game-color-button-edge-low);
+  --color-game-fg-default: var(--game-color-fg-default);
+  --color-game-fg-inverse: var(--game-color-fg-inverse);
+  --color-game-fg-muted: var(--game-color-fg-muted);
+  --color-game-fg-display: var(--game-color-fg-display);
+  --color-game-fg-display-dim: var(--game-color-fg-display-dim);
+  --color-game-fg-label: var(--game-color-fg-label);
+  --color-game-fg-accent: var(--game-color-fg-accent);
+  --color-game-fg-accent-strong: var(--game-color-fg-accent-strong);
+  --color-game-fg-accent-soft: var(--game-color-fg-accent-soft);
+  --color-game-fg-chat: var(--game-color-fg-chat);
+  --color-game-fg-chat-highlight: var(--game-color-fg-chat-highlight);
+  --color-game-fg-chat-selected: var(--game-color-fg-chat-selected);
+  --color-game-fg-message: var(--game-color-fg-message);
+  --color-game-fg-message-1: var(--game-color-fg-message-1);
+  --color-game-fg-message-2: var(--game-color-fg-message-2);
+  --color-game-fg-message-3: var(--game-color-fg-message-3);
+  --color-game-fg-message-4: var(--game-color-fg-message-4);
+  --color-game-fg-message-5: var(--game-color-fg-message-5);
+  --color-game-fg-message-6: var(--game-color-fg-message-6);
+  --color-game-fg-interactive-hover: var(--game-color-fg-interactive-hover);
+  --color-game-fg-interactive-inactive: var(
+    --game-color-fg-interactive-inactive
+  );
+  --color-game-team-1: var(--game-color-team-1);
+  --color-game-team-2: var(--game-color-team-2);
+  --color-game-charge-low: var(--game-color-charge-low);
+  --color-game-charge-mid: var(--game-color-charge-mid);
+  --color-game-charge-high: var(--game-color-charge-high);
+
+  /* Component colours (synthetic tokens that hold one colour) */
+  --color-game-score-display-bg: var(--game-score-display-bg);
+  --color-game-score-team-1-fg: var(--game-score-team-1-fg);
+  --color-game-score-team-2-fg: var(--game-score-team-2-fg);
+  --color-game-score-label-team-1-fg: var(--game-score-label-team-1-fg);
+  --color-game-score-label-team-2-fg: var(--game-score-label-team-2-fg);
+  --color-game-score-divider: var(--game-score-divider);
+  --color-game-team-balance-display-bg: var(--game-team-balance-display-bg);
+  --color-game-team-balance-fill: var(--game-team-balance-fill);
+  --color-game-team-balance-track: var(--game-team-balance-track);
+  --color-game-team-balance-label-fg: var(--game-team-balance-label-fg);
+  --color-game-team-balance-divider: var(--game-team-balance-divider);
+  --color-game-motd-display-bg: var(--game-motd-display-bg);
+  --color-game-motd-fg: var(--game-motd-fg);
+  --color-game-motd-divider: var(--game-motd-divider);
+  --color-game-round-timer-display-bg: var(--game-round-timer-display-bg);
+  --color-game-round-timer-fg: var(--game-round-timer-fg);
+  --color-game-round-timer-unit-fg: var(--game-round-timer-unit-fg);
+  --color-game-round-timer-edge: var(--game-round-timer-edge);
+  --color-game-leaderboard-bg: var(--game-leaderboard-bg);
+  --color-game-leaderboard-frame: var(--game-leaderboard-frame);
+  --color-game-leaderboard-header-fg: var(--game-leaderboard-header-fg);
+  --color-game-leaderboard-row-team-1-fg: var(--game-leaderboard-row-team-1-fg);
+  --color-game-leaderboard-row-team-2-fg: var(--game-leaderboard-row-team-2-fg);
+  --color-game-chat-bg: var(--game-chat-bg);
+  --color-game-chat-fg: var(--game-chat-fg);
+  --color-game-chat-input-label-fg: var(--game-chat-input-label-fg);
+  --color-game-chat-input-bg: var(--game-chat-input-bg);
+  --color-game-chat-input-fg: var(--game-chat-input-fg);
+  --color-game-chat-input-caret: var(--game-chat-input-caret);
+  --color-game-chat-input-rule: var(--game-chat-input-rule);
+  --color-game-aim-display-bg: var(--game-aim-display-bg);
+  --color-game-aim-fg: var(--game-aim-fg);
+  --color-game-aim-label-fg: var(--game-aim-label-fg);
+  --color-game-aim-degree: var(--game-aim-degree);
+  --color-game-aim-rule: var(--game-aim-rule);
+  --color-game-power-bar-scale-fg: var(--game-power-bar-scale-fg);
+  --color-game-power-bar-rule: var(--game-power-bar-rule);
+  --color-game-inventory-weapon-name-fg: var(--game-inventory-weapon-name-fg);
+  --color-game-inventory-rule: var(--game-inventory-rule);
+  --color-game-inventory-slot-field-bg: var(--game-inventory-slot-field-bg);
+  --color-game-inventory-slot-tab-bg: var(--game-inventory-slot-tab-bg);
+  --color-game-inventory-slot-tab-bg-mounted: var(
+    --game-inventory-slot-tab-bg-mounted
+  );
+  --color-game-inventory-slot-number-fg: var(--game-inventory-slot-number-fg);
+  --color-game-inventory-slot-ammo-fg: var(--game-inventory-slot-ammo-fg);
+
+  /* Typography roles */
+  --font-game-body: var(--game-typo-body-family);
+  --text-game-body: var(--game-typo-body-size);
+  --font-game-chat: var(--game-typo-chat-family);
+  --text-game-chat: var(--game-typo-chat-size);
+  --font-game-digital: var(--game-typo-digital-family);
+  --text-game-digital: var(--game-typo-digital-size);
+  --font-game-heading: var(--game-typo-heading-family);
+  --text-game-heading: var(--game-typo-heading-size);
+  --font-game-hud-clock: var(--game-typo-hud-clock-family);
+  --text-game-hud-clock: var(--game-typo-hud-clock-size);
+  --font-game-hud-clock-unit: var(--game-typo-hud-clock-unit-family);
+  --text-game-hud-clock-unit: var(--game-typo-hud-clock-unit-size);
+  --font-game-hud-label: var(--game-typo-hud-label-family);
+  --text-game-hud-label: var(--game-typo-hud-label-size);
+  --font-game-hud-label-strong: var(--game-typo-hud-label-strong-family);
+  --text-game-hud-label-strong: var(--game-typo-hud-label-strong-size);
+  --font-game-hud-score: var(--game-typo-hud-score-family);
+  --text-game-hud-score: var(--game-typo-hud-score-size);
+  --font-game-hud-value: var(--game-typo-hud-value-family);
+  --text-game-hud-value: var(--game-typo-hud-value-size);
+  --font-game-hud-weapon-name: var(--game-typo-hud-weapon-name-family);
+  --text-game-hud-weapon-name: var(--game-typo-hud-weapon-name-size);
+  --font-game-hud-wind: var(--game-typo-hud-wind-family);
+  --text-game-hud-wind: var(--game-typo-hud-wind-size);
+  --font-game-hud-wind-unit: var(--game-typo-hud-wind-unit-family);
+  --text-game-hud-wind-unit: var(--game-typo-hud-wind-unit-size);
+  --font-game-menu-value: var(--game-typo-menu-value-family);
+  --text-game-menu-value: var(--game-typo-menu-value-size);
+  --font-game-menu-value-lg: var(--game-typo-menu-value-lg-family);
+  --text-game-menu-value-lg: var(--game-typo-menu-value-lg-size);
+  --font-game-motd: var(--game-typo-motd-family);
+  --text-game-motd: var(--game-typo-motd-size);
+  --font-game-print: var(--game-typo-print-family);
+  --text-game-print: var(--game-typo-print-size);
+
+  /* Shapes and elevation */
+  --shadow-game-display-rings: var(--game-shadow-display-rings);
+  --shadow-game-display-glow: var(--game-shadow-display-glow);
+  --shadow-game-display: var(--game-shadow-display);
+  --shadow-game-display-active: var(--game-shadow-display-active);
+  --shadow-game-trough: var(--game-shadow-trough);
+  --shadow-game-bevel-raised: var(--game-shadow-bevel-raised);
+  --radius-game-none: var(--game-radius-none);
+  --radius-game-panel: var(--game-radius-panel);
+  --radius-game-notch: var(--game-radius-notch);
+  --radius-game-round: var(--game-radius-round);
+}
+
+/* Variants: the theme and the preset are data attributes on a root (ADR 0036). Only `original` and `classic` are
+   implemented; `modern` is reserved here so components can carry its classes before it exists. */
+@custom-variant game-theme-original (&:where([data-game-theme='original'], [data-game-theme='original'] *));
+@custom-variant game-preset-classic (&:where([data-game-preset='classic'], [data-game-preset='classic'] *));
+@custom-variant game-preset-modern (&:where([data-game-preset='modern'], [data-game-preset='modern'] *));
+
+/* Inside a Classic layer one spacing step is one authored pixel: `game-grid p-4` is 4 units of the 800x600 frame. */
+@utility game-grid {
+  --spacing: var(--game-space-unit);
+}
+
+@utility typo-body {
+  font-family: var(--game-typo-body-family);
+  font-size: var(--game-typo-body-size);
+  font-weight: var(--game-typo-body-weight);
+  font-style: var(--game-typo-body-style);
+  line-height: var(--game-typo-body-leading);
+  letter-spacing: var(--game-typo-body-tracking);
+}
+
+@utility typo-chat {
+  font-family: var(--game-typo-chat-family);
+  font-size: var(--game-typo-chat-size);
+  font-weight: var(--game-typo-chat-weight);
+  font-style: var(--game-typo-chat-style);
+  line-height: var(--game-typo-chat-leading);
+  letter-spacing: var(--game-typo-chat-tracking);
+}
+
+@utility typo-digital {
+  font-family: var(--game-typo-digital-family);
+  font-size: var(--game-typo-digital-size);
+  font-weight: var(--game-typo-digital-weight);
+  font-style: var(--game-typo-digital-style);
+  line-height: var(--game-typo-digital-leading);
+  letter-spacing: var(--game-typo-digital-tracking);
+}
+
+@utility typo-heading {
+  font-family: var(--game-typo-heading-family);
+  font-size: var(--game-typo-heading-size);
+  font-weight: var(--game-typo-heading-weight);
+  font-style: var(--game-typo-heading-style);
+  line-height: var(--game-typo-heading-leading);
+  letter-spacing: var(--game-typo-heading-tracking);
+}
+
+@utility typo-hud-clock {
+  font-family: var(--game-typo-hud-clock-family);
+  font-size: var(--game-typo-hud-clock-size);
+  font-weight: var(--game-typo-hud-clock-weight);
+  font-style: var(--game-typo-hud-clock-style);
+  line-height: var(--game-typo-hud-clock-leading);
+  letter-spacing: var(--game-typo-hud-clock-tracking);
+}
+
+@utility typo-hud-clock-unit {
+  font-family: var(--game-typo-hud-clock-unit-family);
+  font-size: var(--game-typo-hud-clock-unit-size);
+  font-weight: var(--game-typo-hud-clock-unit-weight);
+  font-style: var(--game-typo-hud-clock-unit-style);
+  line-height: var(--game-typo-hud-clock-unit-leading);
+  letter-spacing: var(--game-typo-hud-clock-unit-tracking);
+}
+
+@utility typo-hud-label {
+  font-family: var(--game-typo-hud-label-family);
+  font-size: var(--game-typo-hud-label-size);
+  font-weight: var(--game-typo-hud-label-weight);
+  font-style: var(--game-typo-hud-label-style);
+  line-height: var(--game-typo-hud-label-leading);
+  letter-spacing: var(--game-typo-hud-label-tracking);
+}
+
+@utility typo-hud-label-strong {
+  font-family: var(--game-typo-hud-label-strong-family);
+  font-size: var(--game-typo-hud-label-strong-size);
+  font-weight: var(--game-typo-hud-label-strong-weight);
+  font-style: var(--game-typo-hud-label-strong-style);
+  line-height: var(--game-typo-hud-label-strong-leading);
+  letter-spacing: var(--game-typo-hud-label-strong-tracking);
+}
+
+@utility typo-hud-score {
+  font-family: var(--game-typo-hud-score-family);
+  font-size: var(--game-typo-hud-score-size);
+  font-weight: var(--game-typo-hud-score-weight);
+  font-style: var(--game-typo-hud-score-style);
+  line-height: var(--game-typo-hud-score-leading);
+  letter-spacing: var(--game-typo-hud-score-tracking);
+}
+
+@utility typo-hud-value {
+  font-family: var(--game-typo-hud-value-family);
+  font-size: var(--game-typo-hud-value-size);
+  font-weight: var(--game-typo-hud-value-weight);
+  font-style: var(--game-typo-hud-value-style);
+  line-height: var(--game-typo-hud-value-leading);
+  letter-spacing: var(--game-typo-hud-value-tracking);
+}
+
+@utility typo-hud-weapon-name {
+  font-family: var(--game-typo-hud-weapon-name-family);
+  font-size: var(--game-typo-hud-weapon-name-size);
+  font-weight: var(--game-typo-hud-weapon-name-weight);
+  font-style: var(--game-typo-hud-weapon-name-style);
+  line-height: var(--game-typo-hud-weapon-name-leading);
+  letter-spacing: var(--game-typo-hud-weapon-name-tracking);
+}
+
+@utility typo-hud-wind {
+  font-family: var(--game-typo-hud-wind-family);
+  font-size: var(--game-typo-hud-wind-size);
+  font-weight: var(--game-typo-hud-wind-weight);
+  font-style: var(--game-typo-hud-wind-style);
+  line-height: var(--game-typo-hud-wind-leading);
+  letter-spacing: var(--game-typo-hud-wind-tracking);
+}
+
+@utility typo-hud-wind-unit {
+  font-family: var(--game-typo-hud-wind-unit-family);
+  font-size: var(--game-typo-hud-wind-unit-size);
+  font-weight: var(--game-typo-hud-wind-unit-weight);
+  font-style: var(--game-typo-hud-wind-unit-style);
+  line-height: var(--game-typo-hud-wind-unit-leading);
+  letter-spacing: var(--game-typo-hud-wind-unit-tracking);
+}
+
+@utility typo-menu-value {
+  font-family: var(--game-typo-menu-value-family);
+  font-size: var(--game-typo-menu-value-size);
+  font-weight: var(--game-typo-menu-value-weight);
+  font-style: var(--game-typo-menu-value-style);
+  line-height: var(--game-typo-menu-value-leading);
+  letter-spacing: var(--game-typo-menu-value-tracking);
+}
+
+@utility typo-menu-value-lg {
+  font-family: var(--game-typo-menu-value-lg-family);
+  font-size: var(--game-typo-menu-value-lg-size);
+  font-weight: var(--game-typo-menu-value-lg-weight);
+  font-style: var(--game-typo-menu-value-lg-style);
+  line-height: var(--game-typo-menu-value-lg-leading);
+  letter-spacing: var(--game-typo-menu-value-lg-tracking);
+}
+
+@utility typo-motd {
+  font-family: var(--game-typo-motd-family);
+  font-size: var(--game-typo-motd-size);
+  font-weight: var(--game-typo-motd-weight);
+  font-style: var(--game-typo-motd-style);
+  line-height: var(--game-typo-motd-leading);
+  letter-spacing: var(--game-typo-motd-tracking);
+}
+
+@utility typo-print {
+  font-family: var(--game-typo-print-family);
+  font-size: var(--game-typo-print-size);
+  font-weight: var(--game-typo-print-weight);
+  font-style: var(--game-typo-print-style);
+  line-height: var(--game-typo-print-leading);
+  letter-spacing: var(--game-typo-print-tracking);
+}

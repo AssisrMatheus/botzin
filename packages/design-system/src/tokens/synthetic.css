@@ -1,0 +1,157 @@
+/*
+ * Tier 3: synthetic (component) tokens. One group per T-403 HUD component, each a surface recipe that resolves
+ * through the semantic tier: a value refers to semantic or synthetic tokens only, never to a primitive (the tests
+ * check it). Team colours reach a component only from here, through `--game-color-team-1` and `-2`.
+ * Boxes, parts and measuring crops per component: src/components.ts.
+ *
+ * spec: docs/specs/ui/design-system.md#tier-3-synthetic-component-tokens
+ */
+@layer game.synthetic {
+  :where(:root, [data-game-theme], [data-game-preset]) {
+    /* Score: top bar 0..159 (top.png 0,0 160x40) */
+    --game-score-bg:
+      var(--game-pattern-brushed),
+      linear-gradient(
+        to right,
+        var(--game-color-metal-lit),
+        var(--game-color-metal)
+      );
+    --game-score-display-bg: var(--game-color-display-face);
+    --game-score-display-shadow: var(--game-shadow-display);
+    --game-score-team-1-fg: var(--game-color-team-1);
+    --game-score-team-2-fg: var(--game-color-team-2);
+    --game-score-label-team-1-fg: var(--game-color-team-1);
+    --game-score-label-team-2-fg: var(--game-color-team-2);
+    --game-score-divider: var(--game-color-divider);
+
+    /* TeamBalance: top bar 161..317 */
+    --game-team-balance-bg:
+      var(--game-pattern-brushed),
+      linear-gradient(
+        to right,
+        var(--game-color-metal-lit-soft),
+        var(--game-color-metal-shaded)
+      );
+    --game-team-balance-display-bg: var(--game-color-display-face-soft);
+    --game-team-balance-display-shadow: var(--game-shadow-display);
+    --game-team-balance-fill: var(--game-color-team-1);
+    --game-team-balance-track: var(--game-color-team-2);
+    --game-team-balance-stripe-mask: var(--game-mask-gauge-stripes);
+    --game-team-balance-stripe-shade: var(--game-pattern-gauge-shade);
+    --game-team-balance-top-shade: var(--game-pattern-gauge-top-shade);
+    --game-team-balance-label-fg: var(--game-color-fg-default);
+    --game-team-balance-label-shadow: var(--game-text-shadow-emboss);
+    --game-team-balance-divider: var(--game-color-divider);
+
+    /* MOTDArea: top bar 319..684 */
+    --game-motd-bg:
+      var(--game-pattern-brushed),
+      linear-gradient(
+        to right,
+        var(--game-color-metal-shaded-soft),
+        var(--game-color-metal-shadow)
+      );
+    --game-motd-display-bg: var(--game-color-display-face-light);
+    --game-motd-display-shadow: var(--game-shadow-display);
+    --game-motd-fg: var(--game-color-fg-default);
+    --game-motd-divider: var(--game-color-divider);
+
+    /* RoundTimer: top bar 686..799; the display has a notch at its top left for the stopwatch icon */
+    --game-round-timer-bg:
+      var(--game-pattern-brushed),
+      linear-gradient(
+        var(--game-color-metal-shadow),
+        var(--game-color-metal-shadow)
+      );
+    --game-round-timer-display-bg: var(--game-color-display-face-bright);
+    --game-round-timer-display-shadow: var(--game-shadow-display);
+    --game-round-timer-notch-radius: var(--game-radius-notch);
+    --game-round-timer-fg: var(--game-color-fg-display);
+    --game-round-timer-unit-fg: var(--game-color-fg-display-dim);
+    --game-round-timer-edge: var(--game-color-metal-edge);
+
+    /* GameLeaderboard: the player list at 0,39 160x190 */
+    --game-leaderboard-bg: var(--game-color-bg-scrim);
+    --game-leaderboard-frame: var(--game-color-frame-line);
+    --game-leaderboard-frame-width: var(--game-border-width-hairline);
+    --game-leaderboard-foot-bg: var(--game-gradient-frame-foot);
+    --game-leaderboard-foot-height: var(--game-border-width-frame-foot);
+    --game-leaderboard-clip: var(--game-clip-chamfer-bottom-right);
+    --game-leaderboard-header-fg: var(--game-color-fg-chat);
+    --game-leaderboard-row-team-1-fg: var(--game-color-team-1);
+    --game-leaderboard-row-team-2-fg: var(--game-color-team-2);
+    --game-leaderboard-cell-inset: var(--game-space-list-cell-inset);
+    --game-leaderboard-row-gap: var(--game-space-list-row-gap);
+
+    /* ChatWindow: 19,445 435x80 */
+    --game-chat-bg: var(--game-color-bg-scrim);
+    --game-chat-inset: var(--game-space-panel-inset);
+    --game-chat-fg: var(--game-color-fg-message);
+
+    /* ChatInput: bottom bar strip 0..799 x 529..545, the CHAT header on the left, the trough on the right */
+    --game-chat-input-label-bg:
+      var(--game-pattern-brushed),
+      linear-gradient(var(--game-color-metal-low), var(--game-color-metal-low));
+    --game-chat-input-label-fg: var(--game-color-fg-label);
+    --game-chat-input-bg: var(--game-color-trough);
+    --game-chat-input-shadow: var(--game-shadow-trough);
+    --game-chat-input-fg: var(--game-color-fg-chat);
+    --game-chat-input-caret: var(--game-color-fg-default);
+    --game-chat-input-rule: var(--game-color-rule);
+
+    /* AimDirection: bottom bar 0..104 */
+    --game-aim-bg:
+      var(--game-pattern-brushed),
+      linear-gradient(var(--game-color-metal-low), var(--game-color-metal-low));
+    --game-aim-display-bg: var(--game-color-display-face-deep);
+    --game-aim-display-shadow: var(--game-shadow-display);
+    --game-aim-fg: var(--game-color-fg-display);
+    --game-aim-label-fg: var(--game-color-fg-default);
+    --game-aim-label-shadow: var(--game-text-shadow-emboss);
+    --game-aim-degree: var(--game-color-fg-display);
+    --game-aim-degree-radius: var(--game-radius-round);
+    --game-aim-rule: var(--game-color-rule);
+
+    /* PowerBar: bottom bar 106..446 */
+    --game-power-bar-bg:
+      var(--game-pattern-brushed),
+      linear-gradient(
+        to right,
+        var(--game-color-metal-low-shaded),
+        var(--game-color-metal-low-shadow)
+      );
+    --game-power-bar-display-bg: var(--game-pattern-meter-face);
+    --game-power-bar-display-shadow: var(--game-shadow-display);
+    --game-power-bar-ticks: var(--game-pattern-meter-ticks);
+    --game-power-bar-fill: var(--game-gradient-charge);
+    --game-power-bar-fill-mask: var(--game-mask-meter-stripes);
+    --game-power-bar-scale-fg: var(--game-color-fg-inverse);
+    --game-power-bar-rule: var(--game-color-rule);
+
+    /* Inventory: bottom bar 448..799, and the mounted weapon's name above it */
+    --game-inventory-bg:
+      var(--game-pattern-brushed),
+      linear-gradient(
+        var(--game-color-metal-low-shadow),
+        var(--game-color-metal-low-shadow)
+      );
+    --game-inventory-weapon-name-fg: var(--game-color-fg-accent);
+    --game-inventory-rule: var(--game-color-rule);
+
+    /* InventorySlot: one tray cell (34 units pitch): a tab and a field, blue and black, or lime when mounted */
+    --game-inventory-slot-pitch: var(--game-size-slot-pitch);
+    --game-inventory-slot-field-bg: var(--game-color-slot);
+    --game-inventory-slot-field-bg-mounted: var(
+      --game-color-display-face-active
+    );
+    --game-inventory-slot-field-shadow-mounted: var(
+      --game-shadow-display-active
+    );
+    --game-inventory-slot-tab-bg: var(--game-color-display-face-tab);
+    --game-inventory-slot-tab-shadow: var(--game-shadow-display-rings);
+    --game-inventory-slot-tab-bg-mounted: var(--game-color-display-face-active);
+    --game-inventory-slot-tab-shadow-mounted: var(--game-shadow-display-active);
+    --game-inventory-slot-number-fg: var(--game-color-fg-inverse);
+    --game-inventory-slot-ammo-fg: var(--game-color-fg-default);
+  }
+}

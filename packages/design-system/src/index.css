@@ -1,0 +1,13 @@
+/*
+ * Every token tier in cascade order. Import once in the app's global stylesheet, after Tailwind and ui-sdk:
+ *   @layer ui-sdk; @import "tailwindcss"; @import "@ui-sdk/core/web.css" layer(components);
+ *   @import "@botzin/design-system/index.css";
+ *   @import "@botzin/design-system/theme.css";
+ *
+ * spec: docs/specs/ui/design-system.md#layout-of-the-package
+ */
+@layer game.primitive, game.semantic, game.synthetic;
+
+@import './tokens/primitive.css';
+@import './tokens/semantic.css';
+@import './tokens/synthetic.css';

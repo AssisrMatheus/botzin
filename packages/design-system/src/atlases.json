@@ -1,0 +1,96 @@
+{
+  "$comment": "Icon atlases (T-409, spec docs/specs/ui/design-system.md#icon-atlases). The data the asset pipeline reads to crop and pack the original's pictorial art; nothing here is built yet. Paths are relative to the install root (originals/game). Rects are [x, y, width, height] in source pixels.",
+  "atlases": {
+    "general": {
+      "members": [
+        {
+          "keyOut": "#6f727e",
+          "name": "stopwatch",
+          "rect": [693, 2, 15, 17],
+          "source": "lang/en-us/base/client/ui/menu/hud/top.png",
+          "usedBy": "RoundTimer"
+        },
+        {
+          "keyOut": "#8e919b",
+          "name": "score-separator",
+          "rect": [72, 16, 14, 14],
+          "source": "lang/en-us/base/client/ui/menu/hud/top.png",
+          "usedBy": "Score"
+        },
+        {
+          "keyOut": "#686b76",
+          "name": "angle",
+          "rect": [5, 30, 7, 7],
+          "source": "lang/en-us/base/client/ui/menu/hud/bottom.png",
+          "usedBy": "AimDirection"
+        },
+        {
+          "keyOut": "#686b76",
+          "name": "direction",
+          "rect": [5, 52, 7, 7],
+          "source": "lang/en-us/base/client/ui/menu/hud/bottom.png",
+          "usedBy": "AimDirection"
+        },
+        {
+          "keyOut": null,
+          "name": "lag",
+          "rect": [0, 0, 32, 32],
+          "source": "base/client/ui/lagIcon.png",
+          "usedBy": "HUD overlay (LagIcon, playGui.gui:117-130)"
+        }
+      ]
+    },
+    "weapons": {
+      "items": {
+        "assaultpistol": ["idle", "mounted", "crosshair"],
+        "assaultrifle": ["idle", "mounted", "crosshair"],
+        "cyclonepistol": ["idle", "mounted"],
+        "decoyproducer": ["idle", "mounted", "crosshair"],
+        "dualcannon": ["idle", "mounted", "crosshair"],
+        "dualcannong2": ["idle", "mounted", "crosshair"],
+        "flakcannon": ["idle", "mounted", "crosshair"],
+        "gluepistol": ["idle", "mounted", "crosshair"],
+        "grenadelauncher": ["idle", "mounted", "crosshair"],
+        "guidedmissile": ["idle", "mounted", "crosshair"],
+        "guidedteleport": ["idle", "mounted", "crosshair"],
+        "lightdualcannon": ["idle", "mounted"],
+        "lightdualcannong2": ["idle", "mounted", "crosshair"],
+        "lightflakcannon": ["idle", "mounted"],
+        "lightrocketlauncher": ["idle", "mounted"],
+        "lightrollinggrenade": ["idle", "mounted"],
+        "lightsniperrifle": ["idle", "mounted"],
+        "lightsubflakcannon": ["idle", "mounted", "crosshair"],
+        "lightvulcangun": ["idle", "mounted"],
+        "machinegun": ["idle", "mounted", "crosshair"],
+        "novagun": ["idle", "mounted"],
+        "rocketlauncher": ["idle", "mounted"],
+        "rocktelauncher": ["crosshair"],
+        "rollinggrenade": ["idle", "mounted"],
+        "singlecannon": ["idle", "mounted", "crosshair"],
+        "sniperrifle": ["idle", "mounted", "crosshair"],
+        "subflakcannon": ["idle", "mounted", "crosshair"],
+        "teleportgun": ["idle", "mounted", "crosshair"],
+        "vulcangun": ["idle", "mounted"],
+        "wallpistol": ["idle", "mounted", "crosshair"]
+      },
+      "pattern": {
+        "crosshair": {
+          "keyOut": null,
+          "rect": [0, 0, 32, 32],
+          "source": "base/client/ui/weapons/{item}_ch.png"
+        },
+        "idle": {
+          "keyOut": null,
+          "rect": [0, 14, 33, 27],
+          "source": "base/client/ui/weapons/{item}_n.png"
+        },
+        "mounted": {
+          "keyOut": null,
+          "rect": [0, 14, 33, 27],
+          "source": "base/client/ui/weapons/{item}_d.png"
+        }
+      },
+      "usedBy": "InventorySlot (idle, mounted), the crosshair overlay (crosshair)"
+    }
+  }
+}

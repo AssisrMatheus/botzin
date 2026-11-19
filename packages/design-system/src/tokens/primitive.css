@@ -1,0 +1,202 @@
+/*
+ * Tier 1: primitives. Raw values named by what they are, never by what they do. Only the semantic tier
+ * (semantic.css) reads them; components never do. Every value is a literal.
+ *
+ * spec: docs/specs/ui/design-system.md#tier-1-primitives
+ * Evidence: docs/research/ui-look.md. The original's bitmaps are measuring evidence only: the port draws every
+ * surface in DOM and CSS and loads none of them (owner, T-403). Colours are pixels read with Pillow (T-409) or
+ * `GuiControlProfile` fields. Short names, all under `originals/game/`:
+ *   top.png, bottom.png  lang/en-us/base/client/ui/menu/hud/{top,bottom}.png (800x40 at 0,0; 800x72 at 0,529)
+ *   bg_lobby.png         lang/en-us/base/client/ui/menu/lobby/bg_lobby.png
+ *   bg_login.png         lang/en-us/base/client/ui/menu/login/bg_login.png
+ *   b01_n.png, b01_h.png lang/en-us/base/client/ui/menu/common/b01_{n,h}.png (button states)
+ *   lobby/b01_i.png      lang/en-us/base/client/ui/menu/lobby/b01_i.png (inactive state)
+ *   powerbar.png, playerlistHudBorderArray.png, hudfill.png, weapons/<item>_d.png   base/client/ui/
+ *   profiles             work/scripts/decompiled/base/client/ui/customProfiles.cs:<line>
+ * Steps run lightest (1) to darkest by relative luminance (tokens.test.ts checks it); they are the sampled values,
+ * so a family has exactly the steps the original uses.
+ *
+ * Base theme and preset: declared on any root at zero specificity, so a later `[data-game-theme="…"]` or
+ * `[data-game-preset="…"]` block overrides only what differs (ADR 0036).
+ */
+@layer game.primitive {
+  :where(:root, [data-game-theme], [data-game-preset]) {
+    /* Steel: brushed metal. */
+    --game-primitive-color-steel-1: #e7e4ea; /* b01_n.png 0,0: button bevel highlight */
+    --game-primitive-color-steel-2: #dedae1; /* b01_n.png 2,1: button face */
+    --game-primitive-color-steel-3: #cccccc; /* playerlistHudBorderArray.png 0,1: leaderboard frame line */
+    --game-primitive-color-steel-4: #aeb0b8; /* top.png 30,5: light streak on the top bar */
+    --game-primitive-color-steel-5: #8e919b; /* top.png 0,22: Score section metal, left */
+    --game-primitive-color-steel-6: #868995; /* top.png 161,25: TeamBalance section metal, left */
+    --game-primitive-color-steel-7: #838692; /* top.png 159,24: Score section metal, right */
+    --game-primitive-color-steel-8: #7d808c; /* top.png 319,20: MOTD section metal, left */
+    --game-primitive-color-steel-9: #7f7f7f; /* bottom.png 109,0: chat input strip face */
+    --game-primitive-color-steel-10: #767a8c; /* top.png 317,25: TeamBalance section metal, right */
+    --game-primitive-color-steel-11: #787878; /* bottom.png 108,8: chat strip inner shadow, step 3 */
+    --game-primitive-color-steel-12: #6f727e; /* top.png 684,20: MOTD section metal, right; RoundTimer metal */
+    --game-primitive-color-steel-13: #6e6f76; /* top.png 30,39: top bar bottom edge */
+    --game-primitive-color-steel-14: #686b76; /* bottom.png 50,6: CHAT header and AimDirection metal */
+    --game-primitive-color-steel-15: #656873; /* bottom.png 106,45: PowerBar section metal, left */
+    --game-primitive-color-steel-16: #686868; /* bottom.png 107,8: chat strip inner shadow, step 2 */
+    --game-primitive-color-steel-17: #5e616b; /* bottom.png 446,45: PowerBar metal, right; Inventory metal */
+    --game-primitive-color-steel-18: #525252; /* bottom.png 106,8: chat strip inner shadow, step 1 */
+    --game-primitive-color-steel-19: #545054; /* b01_n.png 2,21: button bottom bevel */
+    --game-primitive-color-steel-20: #404040; /* top.png 160,20: section divider */
+    --game-primitive-color-steel-21: #2f3444; /* bg_login.png 506,1: dark brushed backdrop */
+    --game-primitive-color-steel-22: #292a2f; /* bottom.png 69,4: the CHAT label */
+    --game-primitive-color-steel-23: #181c28; /* bg_login.png 799,25: darkest backdrop */
+
+    /* Azure: the blue displays set into the metal, their faces and their three edge rings. */
+    --game-primitive-color-azure-1: #00bdff; /* bg_lobby.png 30,425: lobby chat input bar */
+    --game-primitive-color-azure-2: #819cb5; /* top.png 125,13: display top edge, ring 1 (highlight) */
+    --game-primitive-color-azure-3: #2d96f4; /* top.png 740,10: RoundTimer display face */
+    --game-primitive-color-azure-4: #2d92ee; /* top.png 500,10: MOTD display face */
+    --game-primitive-color-azure-5: #008feb; /* bg_lobby.png 764,12: lobby display face */
+    --game-primitive-color-azure-6: #2b8de4; /* top.png 176,25: TeamBalance display face */
+    --game-primitive-color-azure-7: #2b8be1; /* top.png 125,24: Score display face */
+    --game-primitive-color-azure-8: #588ab7; /* top.png 125,14: display top edge, ring 2 */
+    --game-primitive-color-azure-9: #2a86da; /* bottom.png 478,30: InventorySlot tab face */
+    --game-primitive-color-azure-10: #2986d9; /* top.png 151,24: display right edge, ring 3 */
+    --game-primitive-color-azure-11: #2881d1; /* top.png 125,33: display bottom edge, ring 3 */
+    --game-primitive-color-azure-12: #2a80d0; /* bottom.png 121,30: PowerBar display face, light column */
+    --game-primitive-color-azure-13: #3380c6; /* top.png 125,15: display top edge, ring 3 */
+    --game-primitive-color-azure-14: #2a7fcd; /* bottom.png 75,30: AimDirection display face */
+    --game-primitive-color-azure-15: #2b7cc6; /* top.png 98,24: display left edge, ring 3 */
+    --game-primitive-color-azure-16: #3b76ad; /* top.png 97,24: display left edge, ring 2 */
+    --game-primitive-color-azure-17: #487093; /* top.png 96,24: display left edge, ring 1 */
+    --game-primitive-color-azure-18: #246db2; /* bottom.png 120,30: PowerBar display face, dark column */
+    --game-primitive-color-azure-19: #2168aa; /* top.png 152,24: display right edge, ring 2 */
+    --game-primitive-color-azure-20: #1b5a92; /* top.png 125,34: display bottom edge, ring 2 */
+    --game-primitive-color-azure-21: #154571; /* top.png 153,24: display right edge, ring 1 */
+    --game-primitive-color-azure-22: #0d2c48; /* top.png 125,35: display bottom edge, ring 1 */
+    --game-primitive-color-azure-23: #0b2034; /* bottom.png 120,27: PowerBar tick dots */
+
+    /* Indigo: the glow around displays and the lobby panel rims. */
+    --game-primitive-color-indigo-1: #5e6db8; /* top.png 95,24: display glow next to the edge */
+    --game-primitive-color-indigo-2: #3c458e; /* bg_lobby.png 438,100: lobby display rim */
+
+    /* Slate: the leaderboard frame's foot (playerlistHudBorderArray.png column 10, rows 5 to 10). */
+    --game-primitive-color-slate-1: #4a5962; /* row 5 */
+    --game-primitive-color-slate-2: #2e3f49; /* row 6 */
+    --game-primitive-color-slate-3: #0e212d; /* rows 7 and 8 */
+    --game-primitive-color-slate-4: #0c1c26; /* row 9 */
+    --game-primitive-color-slate-5: #0a1720; /* row 10 */
+
+    /* Pewter: the button face's lower half (b01_n.png column 34). */
+    --game-primitive-color-pewter-1: #b4b1b7; /* row 11 */
+    --game-primitive-color-pewter-2: #9d989d; /* row 18 */
+
+    /* Lime face: the mounted tray slot (weapons/singlecannon_d.png column 25). */
+    --game-primitive-color-lime-face-1: #a1da2b; /* row 6: tab and field face */
+    --game-primitive-color-lime-face-2: #95ca28; /* row 11: bottom edge, ring 3 */
+    --game-primitive-color-lime-face-3: #91bf33; /* row 3: top edge, ring 3 */
+    --game-primitive-color-lime-face-4: #a3b381; /* row 1: top edge, ring 1 */
+    --game-primitive-color-lime-face-5: #97b558; /* row 2: top edge, ring 2 */
+    --game-primitive-color-lime-face-6: #658a1b; /* row 12: bottom edge, ring 2 */
+    --game-primitive-color-lime-face-7: #32440d; /* row 13: bottom edge, ring 1 */
+
+    /* Text and gauge colours (profiles and pixels). */
+    --game-primitive-color-lime-1: #c8ff00; /* profiles:222 GuiGLHudWindText "200 255 0" */
+    --game-primitive-color-lime-2: #b5ff02; /* profiles:153 GuiGLTextProfile, :465 MountedName "181 255 2" */
+    --game-primitive-color-lime-3: #b1fb06; /* profiles:286 GuiGL01GreenTextProfile "177 251 6" */
+    --game-primitive-color-yellow-1: #fffc00; /* powerbar.png 1,14: charge start */
+    --game-primitive-color-yellow-2: #fff513; /* profiles:8, :24 chat text "255 245 19" */
+    --game-primitive-color-yellow-3: #e1e700; /* profiles:9 ChatHudEditProfile fontColorHL "225 231 0" */
+    --game-primitive-color-orange: #ff7a00; /* powerbar.png 160,14: charge middle */
+    --game-primitive-color-red-1: #ff6464; /* profiles:42 ChatHudMessageProfile fontColors[6] "255 100 100" */
+    --game-primitive-color-red-2: #ff0000; /* top.png 29,3 "red team"; profiles:238; powerbar.png 316,14 */
+    --game-primitive-color-cyan-1: #28e7f0; /* profiles:25 ChatHudTextProfile fontColorHL "40 231 240" */
+    --game-primitive-color-cyan-2: #2cacb5; /* profiles:36 ChatHudMessageProfile fontColor "44 172 181" */
+    --game-primitive-color-green-1: #4dfd5f; /* profiles:39 fontColors[3] "77 253 95" */
+    --game-primitive-color-green-2: #04eb69; /* profiles:37 fontColors[1] "4 235 105" */
+    --game-primitive-color-sand: #dbc880; /* profiles:38 fontColors[2] "219 200 128" */
+    --game-primitive-color-olive: rgb(
+      200 200 50 / 0.7843
+    ); /* profiles:41 fontColors[5] "200 200 50 200" */
+    --game-primitive-color-blue: #0000ff; /* b01_h.png 21,7: hover label */
+    --game-primitive-color-navy: #071929; /* top.png 777,20: the clock's "s", darkest dot */
+    --game-primitive-color-grey-1: #a6a6a6; /* lobby/b01_i.png 10,7: inactive label */
+    --game-primitive-color-grey-2: #808080; /* profiles:10 fontColorNA "128 128 128" */
+    --game-primitive-color-white: #ffffff; /* top.png 109,3 "white team"; profiles:246 */
+    --game-primitive-color-black: #000000; /* profiles:206 GuiGLHudTimerText "0 0 0"; bottom.png 50,17 rule */
+    --game-primitive-color-black-alpha-100: rgb(
+      0 0 0 / 0.3922
+    ); /* hudfill.png: every pixel 0 0 0, alpha 100 */
+    /* Gauge stripe shading: the stripes of top.png 170..174,25 and equilibrioprogress.png 0..4,9 darken the
+       team colour by the same factors (white e3 ee f9 ff f9, red e3 ee f9 ff f9), drawn as black at these alphas. */
+    /* Brushed-metal streaks: a light and a dark row a few levels off the metal (top.png 66..94, rows 0..12). */
+    --game-primitive-color-sheen-2: rgb(255 255 255 / 0.016);
+    --game-primitive-color-shade-11: rgb(0 0 0 / 0.11); /* 0xe3 / 0xff = 0.89 */
+    --game-primitive-color-shade-7: rgb(
+      0 0 0 / 0.067
+    ); /* 0xee / 0xff = 0.933 */
+    --game-primitive-color-shade-2: rgb(
+      0 0 0 / 0.024
+    ); /* 0xf9 / 0xff = 0.976 */
+    --game-primitive-color-shade-18: rgb(
+      0 0 0 / 0.18
+    ); /* top rows: 0xd1 / 0xff = 0.82 (top.png 172,15) */
+    --game-primitive-color-shade-14: rgb(
+      0 0 0 / 0.14
+    ); /* 0xdc / 0xff = 0.86 (top.png 172,16) */
+
+    /* Font families: the profile's `fontType`, then the open-licence alternative (docs/fonts/sources.md). */
+    --game-primitive-font-ozone: 'Ozone', 'Doto', monospace;
+    --game-primitive-font-pixel-ex: 'Pixel Ex New', 'Pixelify Sans', monospace;
+    --game-primitive-font-04b-03: '04b03', 'Tiny5', monospace;
+    --game-primitive-font-fff-galaxy: 'FFF Galaxy', 'Silkscreen', monospace;
+    --game-primitive-font-ds-digital: 'DS-Digital', 'DSEG7 Classic', monospace;
+    --game-primitive-font-impact: 'Impact', 'Anton', 'Oswald', sans-serif;
+    --game-primitive-font-arial: 'Arial', 'Arimo', sans-serif;
+    --game-primitive-font-tahoma: 'Tahoma', sans-serif;
+
+    /* Font sizes the profiles name, in authored pixels. */
+    --game-primitive-font-size-8: 8px;
+    --game-primitive-font-size-10: 10px;
+    --game-primitive-font-size-12: 12px;
+    --game-primitive-font-size-14: 14px;
+    --game-primitive-font-size-16: 16px;
+    --game-primitive-font-size-18: 18px;
+    --game-primitive-font-size-19: 19px;
+    --game-primitive-font-size-24: 24px;
+    --game-primitive-font-size-26: 26px;
+    --game-primitive-font-size-38: 38px;
+    --game-primitive-font-size-80: 80px;
+    --game-primitive-font-weight-regular: 400;
+    --game-primitive-font-weight-bold: 700;
+    --game-primitive-font-style-normal: normal;
+    --game-primitive-font-style-italic: italic;
+    /* A Torque text cell is the font height (gft `mFontHeight`, docs/research/gft-fonts.md#layout). */
+    --game-primitive-leading-cell: 1;
+    --game-primitive-tracking-0: 0px;
+
+    /* One authored pixel of the 800x600 frame: one layer unit inside a scale layer (ADR 0035). */
+    --game-primitive-unit: 1px;
+    --game-primitive-radius-0: 0px;
+    --game-primitive-radius-4: 4px; /* bg_lobby.png 5,1: lobby panel corner */
+    --game-primitive-radius-6: 6px; /* top.png 707..713,19..24: the RoundTimer notch's rounded corner */
+    --game-primitive-radius-full: 50%; /* bottom.png 91,27 4x4: the degree ring */
+
+    /* How pictorial art is resampled: the original draws its GUI bitmaps unfiltered at 800x600 (HYPOTHESIS until the
+       visual snapshots decide between this and smooth scaling). */
+    --game-primitive-rendering-pixelated: pixelated;
+    --game-primitive-text-shadow-none: none;
+
+    /* Durations the scripts and engine give. */
+    --game-primitive-duration-0: 0ms; /* stock GuiBitmapButtonCtrl draws the new state at once */
+    --game-primitive-duration-32: 32ms; /* one sim tick (docs/research/sim-core.md, bin:0x48e01b) */
+    --game-primitive-duration-100: 100ms; /* loadingGui.gui:84 autoTick */
+    --game-primitive-duration-2000: 2000ms; /* playGui.cs:92 MountedName hides after 2 s */
+    --game-primitive-duration-50000: 50000ms; /* creditsMenuGui.gui:153 credits scroll */
+    --game-primitive-ease-linear: linear; /* creditsMenuGui.gui:136-138 linear mix; the charge adds a fixed step */
+    --game-primitive-ease-step: steps(1, end); /* state swaps with no tween */
+
+    /* Stacking steps (the original's draw order: docs/specs/ui/design-system.md#z-layers). */
+    --game-primitive-layer-0: 0;
+    --game-primitive-layer-1: 10;
+    --game-primitive-layer-2: 20;
+    --game-primitive-layer-3: 30;
+    --game-primitive-layer-4: 40;
+    --game-primitive-layer-5: 50;
+  }
+}

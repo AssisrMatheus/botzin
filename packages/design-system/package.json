@@ -1,0 +1,45 @@
+{
+  "description": "The game's design system as source: three-tier `game` tokens (primitive, semantic, synthetic) in CSS custom properties with a Tailwind v4 bridge, a typed map of the original's UI images and fonts, and DESIGN.md (T-409)",
+  "devDependencies": {
+    "@botzin/eslint-config": "workspace:*",
+    "@google/design.md": "0.4.0",
+    "@types/bun": "^1.4.4",
+    "eslint": "^9.39.5",
+    "tailwindcss": "4.3.5",
+    "typescript": "^5.9.3"
+  },
+  "exports": {
+    "./DESIGN.md": "./DESIGN.md",
+    "./atlases": {
+      "import": "./src/atlases.ts",
+      "types": "./src/atlases.ts"
+    },
+    "./atlases.json": "./src/atlases.json",
+    "./components": {
+      "import": "./src/components.ts",
+      "types": "./src/components.ts"
+    },
+    "./fonts": {
+      "import": "./src/fonts.ts",
+      "types": "./src/fonts.ts"
+    },
+    "./index.css": "./src/index.css",
+    "./primitive.css": "./src/tokens/primitive.css",
+    "./semantic.css": "./src/tokens/semantic.css",
+    "./synthetic.css": "./src/tokens/synthetic.css",
+    "./theme.css": "./src/theme.css"
+  },
+  "name": "@botzin/design-system",
+  "private": true,
+  "scripts": {
+    "lint": "bun lint --no-script --max-warnings 0 && bun run lint:design",
+    "lint:design": "designmd lint DESIGN.md",
+    "lint:fix": "bun lint --no-script --fix --max-warnings 0",
+    "test": "bun test",
+    "typecheck": "tsc --noEmit"
+  },
+  "sideEffects": [
+    "*.css"
+  ],
+  "type": "module"
+}

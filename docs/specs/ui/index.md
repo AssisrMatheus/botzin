@@ -4,6 +4,7 @@
 
 Contracts for the shell's shared DOM UI packages (T-403).
 
-| Page                             | Covers                                                                                     |
-| -------------------------------- | ------------------------------------------------------------------------------------------ |
-| [`behaviours.md`](behaviours.md) | `@botzin/ui-behaviours`: anchoring, dragging and windowing, and the vercel-labs/ui pattern |
+| Page                                   | Covers                                                                                                                                                |
+| -------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------- |
+| [`behaviours.md`](behaviours.md)       | `@botzin/ui-behaviours`: anchoring, dragging and windowing, and the vercel-labs/ui pattern                                                            |
+| [`design-system.md`](design-system.md) | `@botzin/design-system`: three-tier `game` tokens, the Tailwind bridge, the per-component map and snapshot references, icon atlases, fonts, DESIGN.md |

@@ -1,0 +1,504 @@
+/*
+ * Tier 2: semantic tokens. Named by purpose: the shared vocabulary every component is built from (metal, display,
+ * trough, gauge, frame, slot, button, text roles). A value refers to primitives or other semantic tokens only. One
+ * input may appear as `var()` with a fallback, and nothing in this package defines it:
+ *   --game-override-<semantic path>  a user override (team colours), set on any ancestor of the theme root
+ *
+ * spec: docs/specs/ui/design-system.md#tier-2-semantic-tokens
+ */
+@layer game.semantic {
+  :where(:root, [data-game-theme], [data-game-preset]) {
+    /* Backgrounds */
+    --game-color-bg-backdrop: var(--game-primitive-color-steel-21);
+    --game-color-bg-backdrop-deep: var(--game-primitive-color-steel-23);
+    --game-color-bg-scrim: var(--game-primitive-color-black-alpha-100);
+
+    /* Metal: brushed steel, from where the light falls (lit) to where it does not (shadow); `low` is the bottom bar */
+    --game-color-metal-lit: var(--game-primitive-color-steel-5);
+    --game-color-metal-lit-soft: var(--game-primitive-color-steel-6);
+    --game-color-metal: var(--game-primitive-color-steel-7);
+    --game-color-metal-shaded-soft: var(--game-primitive-color-steel-8);
+    --game-color-metal-shaded: var(--game-primitive-color-steel-10);
+    --game-color-metal-shadow: var(--game-primitive-color-steel-12);
+    --game-color-metal-low: var(--game-primitive-color-steel-14);
+    --game-color-metal-low-shaded: var(--game-primitive-color-steel-15);
+    --game-color-metal-low-shadow: var(--game-primitive-color-steel-17);
+    --game-color-metal-streak: var(--game-primitive-color-steel-4);
+    --game-color-metal-edge: var(--game-primitive-color-steel-13);
+    --game-color-divider: var(--game-primitive-color-steel-20);
+    --game-color-rule: var(--game-primitive-color-black);
+
+    /* Trough: the chat input strip, a flat face with a 3 px inner shadow on the left and bottom */
+    --game-color-trough: var(--game-primitive-color-steel-9);
+    --game-color-trough-shadow-1: var(--game-primitive-color-steel-18);
+    --game-color-trough-shadow-2: var(--game-primitive-color-steel-16);
+    --game-color-trough-shadow-3: var(--game-primitive-color-steel-11);
+
+    /* Display: the blue screens set into the metal; one face per variant, three edge rings, a glow outside */
+    --game-color-display-face: var(--game-primitive-color-azure-7);
+    --game-color-display-face-bright: var(--game-primitive-color-azure-3);
+    --game-color-display-face-light: var(--game-primitive-color-azure-4);
+    --game-color-display-face-soft: var(--game-primitive-color-azure-6);
+    --game-color-display-face-tab: var(--game-primitive-color-azure-9);
+    --game-color-display-face-deep: var(--game-primitive-color-azure-14);
+    --game-color-display-face-meter: var(--game-primitive-color-azure-18);
+    --game-color-display-face-meter-light: var(--game-primitive-color-azure-12);
+    --game-color-display-face-lobby: var(--game-primitive-color-azure-5);
+    --game-color-display-face-input: var(--game-primitive-color-azure-1);
+    --game-color-display-face-active: var(--game-primitive-color-lime-face-1);
+    --game-color-display-ring-top-1: var(--game-primitive-color-azure-2);
+    --game-color-display-ring-top-2: var(--game-primitive-color-azure-8);
+    --game-color-display-ring-top-3: var(--game-primitive-color-azure-13);
+    --game-color-display-ring-left-1: var(--game-primitive-color-azure-17);
+    --game-color-display-ring-left-2: var(--game-primitive-color-azure-16);
+    --game-color-display-ring-left-3: var(--game-primitive-color-azure-15);
+    --game-color-display-ring-right-1: var(--game-primitive-color-azure-21);
+    --game-color-display-ring-right-2: var(--game-primitive-color-azure-19);
+    --game-color-display-ring-right-3: var(--game-primitive-color-azure-10);
+    --game-color-display-ring-bottom-1: var(--game-primitive-color-azure-22);
+    --game-color-display-ring-bottom-2: var(--game-primitive-color-azure-20);
+    --game-color-display-ring-bottom-3: var(--game-primitive-color-azure-11);
+    --game-color-display-ring-active-top-1: var(
+      --game-primitive-color-lime-face-4
+    );
+    --game-color-display-ring-active-top-2: var(
+      --game-primitive-color-lime-face-5
+    );
+    --game-color-display-ring-active-top-3: var(
+      --game-primitive-color-lime-face-3
+    );
+    --game-color-display-ring-active-bottom-1: var(
+      --game-primitive-color-lime-face-7
+    );
+    --game-color-display-ring-active-bottom-2: var(
+      --game-primitive-color-lime-face-6
+    );
+    --game-color-display-ring-active-bottom-3: var(
+      --game-primitive-color-lime-face-2
+    );
+    --game-color-display-glow: var(--game-primitive-color-indigo-1);
+    --game-color-display-rim: var(--game-primitive-color-indigo-2);
+    --game-color-display-tick: var(--game-primitive-color-azure-23);
+
+    /* Frame: the leaderboard outline and its foot */
+    --game-color-frame-line: var(--game-primitive-color-steel-3);
+
+    /* Slot: an empty tray field */
+    --game-color-slot: var(--game-primitive-color-black);
+
+    /* Button (menus): a vertical silver ramp with a 1 px bevel */
+    --game-color-button-face-top: var(--game-primitive-color-steel-1);
+    --game-color-button-face: var(--game-primitive-color-steel-2);
+    --game-color-button-face-mid: var(--game-primitive-color-pewter-1);
+    --game-color-button-face-low: var(--game-primitive-color-pewter-2);
+    --game-color-button-edge-low: var(--game-primitive-color-steel-19);
+
+    /* Foreground: text and glyphs */
+    --game-color-fg-default: var(--game-primitive-color-black);
+    --game-color-fg-inverse: var(--game-primitive-color-white);
+    --game-color-fg-muted: var(--game-primitive-color-grey-2);
+    --game-color-fg-display: var(--game-primitive-color-black);
+    --game-color-fg-display-dim: var(--game-primitive-color-navy);
+    --game-color-fg-label: var(--game-primitive-color-steel-22);
+    --game-color-fg-accent: var(--game-primitive-color-lime-2);
+    --game-color-fg-accent-strong: var(--game-primitive-color-lime-1);
+    --game-color-fg-accent-soft: var(--game-primitive-color-lime-3);
+    --game-color-fg-chat: var(--game-primitive-color-yellow-2);
+    --game-color-fg-chat-highlight: var(--game-primitive-color-cyan-1);
+    --game-color-fg-chat-selected: var(--game-primitive-color-yellow-3);
+    --game-color-fg-message: var(--game-primitive-color-cyan-2);
+    /* The chat's colour codes 1 to 6 (ChatHudMessageProfile fontColors[1..6]) */
+    --game-color-fg-message-1: var(--game-primitive-color-green-2);
+    --game-color-fg-message-2: var(--game-primitive-color-sand);
+    --game-color-fg-message-3: var(--game-primitive-color-green-1);
+    --game-color-fg-message-4: var(--game-primitive-color-yellow-2);
+    --game-color-fg-message-5: var(--game-primitive-color-olive);
+    --game-color-fg-message-6: var(--game-primitive-color-red-1);
+    --game-color-fg-interactive-hover: var(--game-primitive-color-blue);
+    --game-color-fg-interactive-inactive: var(--game-primitive-color-grey-1);
+
+    /* Teams: the override contract (docs/specs/ui/design-system.md#team-colours). Team 1 is red, team 2 white. */
+    --game-color-team-1: var(
+      --game-override-color-team-1,
+      var(--game-primitive-color-red-2)
+    );
+    --game-color-team-2: var(
+      --game-override-color-team-2,
+      var(--game-primitive-color-white)
+    );
+
+    /* Charge: the power bar's ramp (powerbar.png 1, 160 and 316 on row 14) */
+    --game-color-charge-low: var(--game-primitive-color-yellow-1);
+    --game-color-charge-mid: var(--game-primitive-color-orange);
+    --game-color-charge-high: var(--game-primitive-color-red-2);
+
+    /* Gradients, patterns and masks (CSS only; the port loads no bitmap for a surface) */
+    --game-gradient-charge: linear-gradient(
+      to right,
+      var(--game-primitive-color-yellow-1) 0%,
+      var(--game-primitive-color-orange) 50%,
+      var(--game-primitive-color-red-2) 100%
+    );
+    --game-gradient-frame-foot: linear-gradient(
+      to bottom,
+      var(--game-primitive-color-slate-1) 0 calc(1 * var(--game-primitive-unit)),
+      var(--game-primitive-color-slate-2) calc(1 * var(--game-primitive-unit))
+        calc(2 * var(--game-primitive-unit)),
+      var(--game-primitive-color-slate-3) calc(2 * var(--game-primitive-unit))
+        calc(4 * var(--game-primitive-unit)),
+      var(--game-primitive-color-slate-4) calc(4 * var(--game-primitive-unit))
+        calc(5 * var(--game-primitive-unit)),
+      var(--game-primitive-color-slate-5) calc(5 * var(--game-primitive-unit))
+        100%
+    );
+    --game-gradient-button-face: linear-gradient(
+      to bottom,
+      var(--game-primitive-color-steel-1) 0 calc(1 * var(--game-primitive-unit)),
+      var(--game-primitive-color-steel-2) calc(1 * var(--game-primitive-unit))
+        calc(3 * var(--game-primitive-unit)),
+      var(--game-primitive-color-pewter-1) 50%,
+      var(--game-primitive-color-pewter-2)
+        calc(100% - 3 * var(--game-primitive-unit)),
+      var(--game-primitive-color-steel-19)
+        calc(100% - 1 * var(--game-primitive-unit))
+    );
+    /* Brushed metal: rows differ by up to 4 levels of 255 with a 1 to 3 px period (top.png 66..94, rows 0..12);
+       a faint repeating streak over the metal colour. HYPOTHESIS until the visual snapshot comparison. */
+    --game-pattern-brushed: repeating-linear-gradient(
+      to bottom,
+      var(--game-primitive-color-sheen-2) 0 calc(1 * var(--game-primitive-unit)),
+      transparent calc(1 * var(--game-primitive-unit))
+        calc(3 * var(--game-primitive-unit)),
+      var(--game-primitive-color-shade-2) calc(3 * var(--game-primitive-unit))
+        calc(4 * var(--game-primitive-unit)),
+      transparent calc(4 * var(--game-primitive-unit))
+        calc(6 * var(--game-primitive-unit))
+    );
+    /* Meter face: 2 px dark, 1 px light columns (bottom.png 120..143, row 30) */
+    --game-pattern-meter-face: repeating-linear-gradient(
+      to right,
+      var(--game-primitive-color-azure-18) 0
+        calc(2 * var(--game-primitive-unit)),
+      var(--game-primitive-color-azure-12) calc(2 * var(--game-primitive-unit))
+        calc(3 * var(--game-primitive-unit))
+    );
+    /* Meter ticks: two rows of 2 px dots, 1 px apart (bottom.png rows 27-28 and 59-60) */
+    --game-pattern-meter-ticks: repeating-linear-gradient(
+      to right,
+      var(--game-primitive-color-azure-23) 0
+        calc(2 * var(--game-primitive-unit)),
+      transparent calc(2 * var(--game-primitive-unit))
+        calc(3 * var(--game-primitive-unit))
+    );
+    /* Meter fill stripes: 2 px painted, 1 px gap (powerbar.png row 14) */
+    --game-mask-meter-stripes: repeating-linear-gradient(
+      to right,
+      var(--game-primitive-color-black) 0 calc(2 * var(--game-primitive-unit)),
+      transparent calc(2 * var(--game-primitive-unit))
+        calc(3 * var(--game-primitive-unit))
+    );
+    /* Gauge stripes: 5 px painted, 2 px gap (top.png 170..183, row 25) */
+    --game-mask-gauge-stripes: repeating-linear-gradient(
+      to right,
+      var(--game-primitive-color-black) 0 calc(5 * var(--game-primitive-unit)),
+      transparent calc(5 * var(--game-primitive-unit))
+        calc(7 * var(--game-primitive-unit))
+    );
+    /* Gauge stripe shading, laid over the team colour: 0.89, 0.933, 0.976, 1, 0.976 across each stripe */
+    --game-pattern-gauge-shade: repeating-linear-gradient(
+      to right,
+      var(--game-primitive-color-shade-11) 0
+        calc(1 * var(--game-primitive-unit)),
+      var(--game-primitive-color-shade-7) calc(1 * var(--game-primitive-unit))
+        calc(2 * var(--game-primitive-unit)),
+      var(--game-primitive-color-shade-2) calc(2 * var(--game-primitive-unit))
+        calc(3 * var(--game-primitive-unit)),
+      transparent calc(3 * var(--game-primitive-unit))
+        calc(4 * var(--game-primitive-unit)),
+      var(--game-primitive-color-shade-2) calc(4 * var(--game-primitive-unit))
+        calc(5 * var(--game-primitive-unit)),
+      transparent calc(5 * var(--game-primitive-unit))
+        calc(7 * var(--game-primitive-unit))
+    );
+    /* The top four rows of the gauge are darker: 0.82, 0.86, 0.933, 0.976 */
+    --game-pattern-gauge-top-shade: linear-gradient(
+      to bottom,
+      var(--game-primitive-color-shade-18) 0
+        calc(1 * var(--game-primitive-unit)),
+      var(--game-primitive-color-shade-14) calc(1 * var(--game-primitive-unit))
+        calc(2 * var(--game-primitive-unit)),
+      var(--game-primitive-color-shade-7) calc(2 * var(--game-primitive-unit))
+        calc(3 * var(--game-primitive-unit)),
+      var(--game-primitive-color-shade-2) calc(3 * var(--game-primitive-unit))
+        calc(4 * var(--game-primitive-unit)),
+      transparent calc(4 * var(--game-primitive-unit))
+    );
+    /* The leaderboard frame's bottom-right corner is cut at 45 degrees over 8 px (the border array's BR piece) */
+    --game-clip-chamfer-bottom-right: polygon(
+      0 0,
+      100% 0,
+      100% calc(100% - 8 * var(--game-primitive-unit)),
+      calc(100% - 8 * var(--game-primitive-unit)) 100%,
+      0 100%
+    );
+
+    /* Elevation */
+    --game-shadow-display-rings:
+      inset 0 calc(1 * var(--game-primitive-unit)) 0
+        var(--game-primitive-color-azure-2),
+      inset calc(1 * var(--game-primitive-unit)) 0 0
+        var(--game-primitive-color-azure-17),
+      inset calc(-1 * var(--game-primitive-unit)) 0 0
+        var(--game-primitive-color-azure-21),
+      inset 0 calc(-1 * var(--game-primitive-unit)) 0
+        var(--game-primitive-color-azure-22),
+      inset 0 calc(2 * var(--game-primitive-unit)) 0
+        var(--game-primitive-color-azure-8),
+      inset calc(2 * var(--game-primitive-unit)) 0 0
+        var(--game-primitive-color-azure-16),
+      inset calc(-2 * var(--game-primitive-unit)) 0 0
+        var(--game-primitive-color-azure-19),
+      inset 0 calc(-2 * var(--game-primitive-unit)) 0
+        var(--game-primitive-color-azure-20),
+      inset 0 calc(3 * var(--game-primitive-unit)) 0
+        var(--game-primitive-color-azure-13),
+      inset calc(3 * var(--game-primitive-unit)) 0 0
+        var(--game-primitive-color-azure-15),
+      inset calc(-3 * var(--game-primitive-unit)) 0 0
+        var(--game-primitive-color-azure-10),
+      inset 0 calc(-3 * var(--game-primitive-unit)) 0
+        var(--game-primitive-color-azure-11);
+    /* top.png row 24, x 92..95: the glow ramps from the metal to indigo over 4 px outside the edge */
+    --game-shadow-display-glow: 0 0 calc(4 * var(--game-primitive-unit))
+      calc(1 * var(--game-primitive-unit)) var(--game-primitive-color-indigo-1);
+    --game-shadow-display:
+      var(--game-shadow-display-rings), var(--game-shadow-display-glow);
+    --game-shadow-display-active:
+      inset 0 calc(1 * var(--game-primitive-unit)) 0
+        var(--game-primitive-color-lime-face-4),
+      inset 0 calc(-1 * var(--game-primitive-unit)) 0
+        var(--game-primitive-color-lime-face-7),
+      inset 0 calc(2 * var(--game-primitive-unit)) 0
+        var(--game-primitive-color-lime-face-5),
+      inset 0 calc(-2 * var(--game-primitive-unit)) 0
+        var(--game-primitive-color-lime-face-6),
+      inset 0 calc(3 * var(--game-primitive-unit)) 0
+        var(--game-primitive-color-lime-face-3),
+      inset 0 calc(-3 * var(--game-primitive-unit)) 0
+        var(--game-primitive-color-lime-face-2);
+    /* bottom.png 106..108 and rows 14..16: the trough's shadow on the left and bottom only */
+    --game-shadow-trough:
+      inset calc(1 * var(--game-primitive-unit))
+        calc(-1 * var(--game-primitive-unit)) 0
+        var(--game-primitive-color-steel-18),
+      inset calc(2 * var(--game-primitive-unit))
+        calc(-2 * var(--game-primitive-unit)) 0
+        var(--game-primitive-color-steel-16),
+      inset calc(3 * var(--game-primitive-unit))
+        calc(-3 * var(--game-primitive-unit)) 0
+        var(--game-primitive-color-steel-11);
+    --game-shadow-bevel-raised:
+      inset calc(1 * var(--game-primitive-unit))
+        calc(1 * var(--game-primitive-unit)) 0
+        var(--game-primitive-color-steel-1),
+      inset calc(-1 * var(--game-primitive-unit))
+        calc(-1 * var(--game-primitive-unit)) 0
+        var(--game-primitive-color-steel-19);
+
+    /* Text effects. The original draws the black copy first, then the colour copy 1 px up and left (bin:0x4e5660,
+       docs/research/gft-fonts.md#drawing-stock-dgldrawtext): a hard drop shadow at +1,+1, for `fontShadow`
+       profiles. The engraved labels on metal carry a light pixel under each stroke (observation,
+       work/t-409/sheets/labels.png; HYPOTHESIS for the exact offset). */
+    --game-text-shadow-drop: calc(1 * var(--game-primitive-unit))
+      calc(1 * var(--game-primitive-unit)) 0 var(--game-primitive-color-black);
+    --game-text-shadow-emboss: 0 calc(1 * var(--game-primitive-unit)) 0
+      var(--game-primitive-color-steel-4);
+    --game-text-shadow-none: var(--game-primitive-text-shadow-none);
+
+    /* Typography roles: one bundle per role (family, size, weight, style, leading, tracking) */
+    --game-typo-hud-clock-family: var(--game-primitive-font-ozone);
+    --game-typo-hud-clock-size: var(--game-primitive-font-size-38);
+    --game-typo-hud-clock-weight: var(--game-primitive-font-weight-regular);
+    --game-typo-hud-clock-style: var(--game-primitive-font-style-normal);
+    --game-typo-hud-clock-leading: var(--game-primitive-leading-cell);
+    --game-typo-hud-clock-tracking: var(--game-primitive-tracking-0);
+
+    --game-typo-hud-clock-unit-family: var(--game-primitive-font-ozone);
+    --game-typo-hud-clock-unit-size: var(--game-primitive-font-size-26);
+    --game-typo-hud-clock-unit-weight: var(
+      --game-primitive-font-weight-regular
+    );
+    --game-typo-hud-clock-unit-style: var(--game-primitive-font-style-normal);
+    --game-typo-hud-clock-unit-leading: var(--game-primitive-leading-cell);
+    --game-typo-hud-clock-unit-tracking: var(--game-primitive-tracking-0);
+
+    --game-typo-hud-score-family: var(--game-primitive-font-ozone);
+    --game-typo-hud-score-size: var(--game-primitive-font-size-24);
+    --game-typo-hud-score-weight: var(--game-primitive-font-weight-regular);
+    --game-typo-hud-score-style: var(--game-primitive-font-style-normal);
+    --game-typo-hud-score-leading: var(--game-primitive-leading-cell);
+    --game-typo-hud-score-tracking: var(--game-primitive-tracking-0);
+
+    --game-typo-hud-value-family: var(--game-primitive-font-ozone);
+    --game-typo-hud-value-size: var(--game-primitive-font-size-14);
+    --game-typo-hud-value-weight: var(--game-primitive-font-weight-regular);
+    --game-typo-hud-value-style: var(--game-primitive-font-style-normal);
+    --game-typo-hud-value-leading: var(--game-primitive-leading-cell);
+    --game-typo-hud-value-tracking: var(--game-primitive-tracking-0);
+
+    --game-typo-hud-wind-family: var(--game-primitive-font-pixel-ex);
+    --game-typo-hud-wind-size: var(--game-primitive-font-size-19);
+    --game-typo-hud-wind-weight: var(--game-primitive-font-weight-regular);
+    --game-typo-hud-wind-style: var(--game-primitive-font-style-normal);
+    --game-typo-hud-wind-leading: var(--game-primitive-leading-cell);
+    --game-typo-hud-wind-tracking: var(--game-primitive-tracking-0);
+
+    --game-typo-hud-wind-unit-family: var(--game-primitive-font-pixel-ex);
+    --game-typo-hud-wind-unit-size: var(--game-primitive-font-size-10);
+    --game-typo-hud-wind-unit-weight: var(--game-primitive-font-weight-regular);
+    --game-typo-hud-wind-unit-style: var(--game-primitive-font-style-normal);
+    --game-typo-hud-wind-unit-leading: var(--game-primitive-leading-cell);
+    --game-typo-hud-wind-unit-tracking: var(--game-primitive-tracking-0);
+
+    --game-typo-hud-label-family: var(--game-primitive-font-04b-03);
+    --game-typo-hud-label-size: var(--game-primitive-font-size-8);
+    --game-typo-hud-label-weight: var(--game-primitive-font-weight-regular);
+    --game-typo-hud-label-style: var(--game-primitive-font-style-normal);
+    --game-typo-hud-label-leading: var(--game-primitive-leading-cell);
+    --game-typo-hud-label-tracking: var(--game-primitive-tracking-0);
+
+    --game-typo-hud-label-strong-family: var(--game-primitive-font-pixel-ex);
+    --game-typo-hud-label-strong-size: var(--game-primitive-font-size-10);
+    --game-typo-hud-label-strong-weight: var(--game-primitive-font-weight-bold);
+    --game-typo-hud-label-strong-style: var(--game-primitive-font-style-normal);
+    --game-typo-hud-label-strong-leading: var(--game-primitive-leading-cell);
+    --game-typo-hud-label-strong-tracking: var(--game-primitive-tracking-0);
+
+    --game-typo-hud-weapon-name-family: var(--game-primitive-font-fff-galaxy);
+    --game-typo-hud-weapon-name-size: var(--game-primitive-font-size-12);
+    --game-typo-hud-weapon-name-weight: var(--game-primitive-font-weight-bold);
+    --game-typo-hud-weapon-name-style: var(--game-primitive-font-style-normal);
+    --game-typo-hud-weapon-name-leading: var(--game-primitive-leading-cell);
+    --game-typo-hud-weapon-name-tracking: var(--game-primitive-tracking-0);
+
+    --game-typo-body-family: var(--game-primitive-font-arial);
+    --game-typo-body-size: var(--game-primitive-font-size-14);
+    --game-typo-body-weight: var(--game-primitive-font-weight-regular);
+    --game-typo-body-style: var(--game-primitive-font-style-normal);
+    --game-typo-body-leading: var(--game-primitive-leading-cell);
+    --game-typo-body-tracking: var(--game-primitive-tracking-0);
+
+    --game-typo-chat-family: var(--game-primitive-font-arial);
+    --game-typo-chat-size: var(--game-primitive-font-size-16);
+    --game-typo-chat-weight: var(--game-primitive-font-weight-regular);
+    --game-typo-chat-style: var(--game-primitive-font-style-normal);
+    --game-typo-chat-leading: var(--game-primitive-leading-cell);
+    --game-typo-chat-tracking: var(--game-primitive-tracking-0);
+
+    --game-typo-motd-family: var(--game-primitive-font-tahoma);
+    --game-typo-motd-size: var(--game-primitive-font-size-14);
+    --game-typo-motd-weight: var(--game-primitive-font-weight-regular);
+    --game-typo-motd-style: var(--game-primitive-font-style-normal);
+    --game-typo-motd-leading: var(--game-primitive-leading-cell);
+    --game-typo-motd-tracking: var(--game-primitive-tracking-0);
+
+    --game-typo-heading-family: var(--game-primitive-font-tahoma);
+    --game-typo-heading-size: var(--game-primitive-font-size-14);
+    --game-typo-heading-weight: var(--game-primitive-font-weight-bold);
+    --game-typo-heading-style: var(--game-primitive-font-style-normal);
+    --game-typo-heading-leading: var(--game-primitive-leading-cell);
+    --game-typo-heading-tracking: var(--game-primitive-tracking-0);
+
+    --game-typo-menu-value-family: var(--game-primitive-font-ozone);
+    --game-typo-menu-value-size: var(--game-primitive-font-size-12);
+    --game-typo-menu-value-weight: var(--game-primitive-font-weight-regular);
+    --game-typo-menu-value-style: var(--game-primitive-font-style-normal);
+    --game-typo-menu-value-leading: var(--game-primitive-leading-cell);
+    --game-typo-menu-value-tracking: var(--game-primitive-tracking-0);
+
+    --game-typo-menu-value-lg-family: var(--game-primitive-font-ozone);
+    --game-typo-menu-value-lg-size: var(--game-primitive-font-size-18);
+    --game-typo-menu-value-lg-weight: var(--game-primitive-font-weight-regular);
+    --game-typo-menu-value-lg-style: var(--game-primitive-font-style-normal);
+    --game-typo-menu-value-lg-leading: var(--game-primitive-leading-cell);
+    --game-typo-menu-value-lg-tracking: var(--game-primitive-tracking-0);
+
+    --game-typo-digital-family: var(--game-primitive-font-ds-digital);
+    --game-typo-digital-size: var(--game-primitive-font-size-14);
+    --game-typo-digital-weight: var(--game-primitive-font-weight-regular);
+    --game-typo-digital-style: var(--game-primitive-font-style-normal);
+    --game-typo-digital-leading: var(--game-primitive-leading-cell);
+    --game-typo-digital-tracking: var(--game-primitive-tracking-0);
+
+    --game-typo-print-family: var(--game-primitive-font-impact);
+    --game-typo-print-size: var(--game-primitive-font-size-80);
+    --game-typo-print-weight: var(--game-primitive-font-weight-bold);
+    --game-typo-print-style: var(--game-primitive-font-style-italic);
+    --game-typo-print-leading: var(--game-primitive-leading-cell);
+    --game-typo-print-tracking: var(--game-primitive-tracking-0);
+
+    /* Spacing and sizes, in authored pixels (one unit = one pixel of the 800x600 frame, ADR 0035) */
+    --game-space-unit: var(--game-primitive-unit);
+    --game-space-list-cell-inset: calc(
+      4 * var(--game-primitive-unit)
+    ); /* stock guiTextListCtrl, 4 px in */
+    --game-space-list-row-gap: calc(
+      2 * var(--game-primitive-unit)
+    ); /* a list cell is font height + 2 */
+    --game-space-input-text-y: calc(
+      2 * var(--game-primitive-unit)
+    ); /* profiles:11 textOffset "0 2" */
+    --game-space-panel-inset: calc(
+      1 * var(--game-primitive-unit)
+    ); /* chatHud.gui:68 fill at 1,1 */
+    --game-size-frame-width: calc(
+      800 * var(--game-primitive-unit)
+    ); /* playGui.gui:7 extent "800 600" */
+    --game-size-frame-height: calc(600 * var(--game-primitive-unit));
+    --game-size-bar-top: calc(
+      40 * var(--game-primitive-unit)
+    ); /* playGui.gui:155 top 800x40 */
+    --game-size-bar-bottom: calc(
+      72 * var(--game-primitive-unit)
+    ); /* playGui.gui:168 bottom 800x72 */
+    --game-size-slot-pitch: calc(
+      34 * var(--game-primitive-unit)
+    ); /* playGui.cs: item i at 1 + i x 34 */
+    --game-size-button-height: calc(
+      22 * var(--game-primitive-unit)
+    ); /* common/b01_n.png 69x22 */
+    --game-size-button-height-sm: calc(
+      19 * var(--game-primitive-unit)
+    ); /* common/b00_n.png 67x19 */
+    --game-border-width-hairline: calc(1 * var(--game-primitive-unit));
+    --game-border-width-frame-foot: calc(
+      8 * var(--game-primitive-unit)
+    ); /* the border array's B piece, 8 rows */
+
+    /* Shapes */
+    --game-radius-none: var(--game-primitive-radius-0);
+    --game-radius-panel: var(--game-primitive-radius-4);
+    --game-radius-notch: var(--game-primitive-radius-6);
+    --game-radius-round: var(--game-primitive-radius-full);
+
+    /* Icons from an atlas (atlases.ts `atlasIconStyle`) */
+    --game-rendering-icon: var(--game-primitive-rendering-pixelated);
+
+    /* Motion: the original does not tween its UI; state swaps are instant and timed things are linear */
+    --game-duration-state: var(--game-primitive-duration-0);
+    --game-duration-tick: var(--game-primitive-duration-32);
+    --game-duration-progress-tick: var(--game-primitive-duration-100);
+    --game-duration-notice-hold: var(--game-primitive-duration-2000);
+    --game-duration-credits-scroll: var(--game-primitive-duration-50000);
+    --game-ease-state: var(--game-primitive-ease-step);
+    --game-ease-linear: var(--game-primitive-ease-linear);
+
+    /* Z-layers: the original's draw order (later controls and pushed dialogs draw on top) */
+    --game-z-world: var(--game-primitive-layer-0);
+    --game-z-hud-overlay: var(--game-primitive-layer-1);
+    --game-z-hud-bar: var(--game-primitive-layer-2);
+    --game-z-hud-dialog: var(--game-primitive-layer-3);
+    --game-z-menu: var(--game-primitive-layer-4);
+    --game-z-popup: var(--game-primitive-layer-5);
+  }
+}
