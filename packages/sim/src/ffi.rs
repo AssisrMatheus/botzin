@@ -162,6 +162,9 @@ struct Run {
     /// The ray block of [`botzin_sim_cast_ray_into`]: the segment (6 floats) the shell writes, then `t` and the normal (4
     /// floats) the cast writes. It lives in the boxed run, so its address is stable.
     cast_block: [f32; CAST_BLOCK_FLOATS],
+    /// The tick fraction cell of [`botzin_sim_frame_at`]: the shell writes the fraction as an `f64` here, so no double
+    /// crosses the call (T-400). It lives in the boxed run, so its address is stable.
+    frame_alpha: [f64; 1],
     /// Debug commands queued for the next tick (T-183): a local match only.
     debug_pending: Vec<botzin_game_schema::input::DebugCommand>,
     /// Every debug command applied, with the tick it followed: the log a replay re-applies (T-183).
@@ -309,6 +312,7 @@ fn build(content: &[u8], terrain: &[u8], setup: &[u8], shapes: &[u8]) -> Result<
         path: Vec::with_capacity(crate::trajectory::MAX_SAMPLES * crate::trajectory::SAMPLE_FLOATS),
         path_end: [0.0; crate::trajectory::END_FLOATS],
         cast_block: [0.0; CAST_BLOCK_FLOATS],
+        frame_alpha: [0.0],
         debug_pending: Vec::new(),
         debug_log: Vec::new(),
         input_block: vec![0_u8; crate::input_block::BLOCK_BYTES].into_boxed_slice(),
@@ -1025,6 +1029,28 @@ impl Session {
             .map_or(NO_SESSION, |run| run.write_frame(alpha))
     }
 
+    /// The address of the tick fraction cell ([`botzin_sim_frame_alpha_ptr`]), or null for a failed session.
+    #[must_use]
+    pub fn frame_alpha_ptr(&mut self) -> *mut f64 {
+        self.run
+            .as_mut()
+            .map_or(core::ptr::null_mut(), |run| run.frame_alpha.as_mut_ptr())
+    }
+
+    /// Writes the frame with the fraction in the cell ([`botzin_sim_frame_at`]); the same bytes as [`Self::frame`] with
+    /// that value rounded to `f32` (the rounding a double argument gets at the wasm call).
+    pub fn frame_at_cell(&mut self) -> u32 {
+        self.run.as_mut().map_or(NO_SESSION, |run| {
+            #[expect(
+                clippy::cast_possible_truncation,
+                reason = "the cell holds a double the way the shell's number is; `as f32` rounds to nearest as the wasm call does"
+            )]
+            let alpha = run.frame_alpha[0] as f32;
+
+            run.write_frame(alpha)
+        })
+    }
+
     /// The last frame bytes.
     #[must_use]
     pub fn frame_bytes(&self) -> &[u8] {
@@ -1534,6 +1560,36 @@ pub unsafe extern "C" fn botzin_sim_snapshot_len(handle: *mut c_void) -> usize {
 pub unsafe extern "C" fn botzin_sim_frame(handle: *mut c_void, alpha: f32) -> u32 {
     // SAFETY: forwarded from this function's contract.
     unsafe { session(handle) }.map_or(NO_SESSION, |active| active.frame(alpha))
+}
+
+/// Returns the address of the tick fraction cell (one `f64`) of [`botzin_sim_frame_at`], or null for a null handle or a
+/// failed session. Valid until the session is freed (T-400: no double crosses the call).
+///
+/// # Safety
+/// `handle` must be null or a live handle from [`botzin_sim_create`] or [`botzin_net_create`].
+#[expect(
+    unsafe_code,
+    reason = "`no_mangle` keeps the export name stable for the shell (FFI boundary)"
+)]
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn botzin_sim_frame_alpha_ptr(handle: *mut c_void) -> *mut f64 {
+    // SAFETY: forwarded from this function's contract.
+    unsafe { session(handle) }.map_or(core::ptr::null_mut(), Session::frame_alpha_ptr)
+}
+
+/// [`botzin_sim_frame`] with the tick fraction read from the cell at [`botzin_sim_frame_alpha_ptr`] (an `f64` rounded to
+/// `f32`): the same frame bytes for the same tick and fraction. Returns 0, or 8 write, 9 no session.
+///
+/// # Safety
+/// `handle` must be null or a live handle from [`botzin_sim_create`] or [`botzin_net_create`].
+#[expect(
+    unsafe_code,
+    reason = "`no_mangle` keeps the export name stable for the shell (FFI boundary)"
+)]
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn botzin_sim_frame_at(handle: *mut c_void) -> u32 {
+    // SAFETY: forwarded from this function's contract.
+    unsafe { session(handle) }.map_or(NO_SESSION, Session::frame_at_cell)
 }
 
 /// Returns the address of the last frame's bytes, or null for a null handle.

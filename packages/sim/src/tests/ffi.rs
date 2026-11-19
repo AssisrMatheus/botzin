@@ -819,3 +819,73 @@ fn the_shell_tick_allocates_nothing_once_warm() {
     );
     assert_eq!(wrapper, 0);
 }
+
+#[test]
+#[expect(
+    unsafe_code,
+    reason = "the test drives the unsafe C ABI the way the shell does"
+)]
+/// T-400: `botzin_sim_frame_at` (the fraction through its cell) writes the same frame bytes as `botzin_sim_frame` for the
+/// same tick and fraction, 0 and just below 1 included, and refuses a null handle.
+fn the_frame_at_cell_matches_the_by_value_frame() {
+    use crate::ffi::{botzin_sim_frame, botzin_sim_frame_alpha_ptr, botzin_sim_frame_at};
+
+    let mut by_value = session();
+    let mut by_cell = session();
+
+    for tick in 1..=3 {
+        let bytes = encode_tick_inputs(&TickInputs {
+            tick,
+            inputs: Vec::new(),
+        })
+        .unwrap();
+
+        assert_eq!(by_value.step(&bytes), 0);
+        assert_eq!(by_cell.step(&bytes), 0);
+    }
+
+    let by_cell = Box::into_raw(Box::new(by_cell)).cast::<core::ffi::c_void>();
+    let by_value = Box::into_raw(Box::new(by_value)).cast::<core::ffi::c_void>();
+    // SAFETY: `by_cell` is a live session made above and freed once below.
+    let cell = unsafe { botzin_sim_frame_alpha_ptr(by_cell) };
+    assert!(!cell.is_null());
+    // SAFETY: a null handle is allowed.
+    assert!(unsafe { botzin_sim_frame_alpha_ptr(core::ptr::null_mut()) }.is_null());
+    // SAFETY: a null handle is allowed.
+    assert_eq!(unsafe { botzin_sim_frame_at(core::ptr::null_mut()) }, 9);
+
+    for alpha in [
+        0.0_f64,
+        0.25,
+        1.0 / 3.0,
+        0.5,
+        0.999_999_9,
+        0.999_999_999_999,
+    ] {
+        // SAFETY: `cell` points at one double of the live session's run.
+        unsafe { cell.write(alpha) };
+        #[expect(clippy::cast_possible_truncation, reason = "the export takes an f32")]
+        let single = alpha as f32;
+        // SAFETY: the live session.
+        let code_value = unsafe { botzin_sim_frame(by_value, single) };
+        // SAFETY: the live session.
+        let code_cell = unsafe { botzin_sim_frame_at(by_cell) };
+
+        assert_eq!((code_value, code_cell), (0, 0), "alpha {alpha}");
+        // SAFETY: the session is live; the reference ends with this statement.
+        let a = unsafe { &*by_value.cast::<Session>() }
+            .frame_bytes()
+            .to_vec();
+        // SAFETY: the session is live; the reference ends with this statement.
+        let b = unsafe { &*by_cell.cast::<Session>() }
+            .frame_bytes()
+            .to_vec();
+
+        assert_ne!(a.len(), 0);
+        assert_eq!(a, b, "frame bytes at alpha {alpha}");
+    }
+    // SAFETY: the handle came from `Box::into_raw` above and is not used afterwards.
+    drop(unsafe { Box::from_raw(by_value.cast::<Session>()) });
+    // SAFETY: the handle came from `Box::into_raw` above and is not used afterwards.
+    drop(unsafe { Box::from_raw(by_cell.cast::<Session>()) });
+}

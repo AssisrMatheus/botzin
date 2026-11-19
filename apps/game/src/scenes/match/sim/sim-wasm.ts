@@ -304,6 +304,16 @@ export const loadSimWasm = async (bytes: BufferSource) => {
     // The ray block: 6 floats of segment the shell writes, then `t` and the normal (`botzin_sim_cast_block_ptr`).
     const castBlock = must('botzin_sim_cast_block_ptr', handle);
     let castView: Float32Array | undefined;
+    // The tick fraction cell (`botzin_sim_frame_alpha_ptr`, T-400): one double `botzin_sim_frame_at` reads, so no double is
+    // boxed for the call.
+    // A sim released before T-400 has no cell export: `frameAt` then passes the fraction by value, as it did before.
+    const cellExport = exports.botzin_sim_frame_at;
+    const frameAtExport = isWasmFunction(cellExport) ? cellExport : undefined;
+    const alphaCell =
+      frameAtExport === undefined
+        ? 0
+        : must('botzin_sim_frame_alpha_ptr', handle);
+    let alphaView: Float64Array | undefined;
 
     /** The latest simulated tick. */
     const tick = () => number('botzin_sim_tick', tickExport(handle));
@@ -337,17 +347,31 @@ export const loadSimWasm = async (bytes: BufferSource) => {
       readFrame(number('botzin_sim_frame', frameExport(handle, alpha)), read);
 
     /**
-     * {@link frame} with the tick fraction in `block.alpha` instead of an argument, so the double is not boxed for the call
-     * (T-340). The same export and the same `f32` rounding.
+     * {@link frame} with the tick fraction in `block.alpha` written into the module's fraction cell instead of passed as
+     * an argument, so the double is not boxed for the call (T-400). The same frame bytes and the same `f32` rounding.
      */
     const frameAt = <T>(
       block: { readonly alpha: number },
       read: (memory: ArrayBufferLike, pointer: number, length: number) => T
-    ): SimStepError | T =>
-      readFrame(
-        number('botzin_sim_frame', frameExport(handle, block.alpha)),
+    ): SimStepError | T => {
+      if (frameAtExport === undefined) {
+        return readFrame(
+          number('botzin_sim_frame', frameExport(handle, block.alpha)),
+          read
+        );
+      }
+
+      if (alphaView?.buffer !== memory.buffer) {
+        alphaView = new Float64Array(memory.buffer, alphaCell, 1);
+      }
+
+      alphaView[0] = block.alpha;
+
+      return readFrame(
+        number('botzin_sim_frame_at', frameAtExport(handle)),
         read
       );
+    };
 
     /** What both frame calls do after the export ran: the failure, or the frame read in place. */
     const readFrame = <T>(
