@@ -261,12 +261,15 @@ the asset pipeline reads; `src/atlases.ts` types it.
 - **Density.** One 1x atlas per context: the originals exist only at 1x. The layer zoom upscales;
   `--game-rendering-icon` (`pixelated`, `HYPOTHESIS` until the T-412 snapshots choose between it and smooth) sets
   `image-rendering`.
-- **Pipeline.** The atlas step belongs in `tooling/asset-pack` beside its `hud` step: read the members from
-  `atlases.json` and the install copy (`work/assets`, `work/lang/en-us`), crop, key out, pack, and write
-  `client/ui/atlas/<name>.webp` (lossless WebP, INV-ASSETS-001) and `<name>.json` under `work/converted/`, never
-  committed (INV-ORIGINALS-005). The dev server serves them like `/__dev/hud/` (`apps/game/astro.config.mjs`); release
-  builds put them in a `ui/atlases` bundle ([`../game/engine/asset-bundles.md`](../game/engine/asset-bundles.md)).
-  Proposed as its own task (T-416 if free when filed); nothing is built in T-409.
+- **Pipeline (built, T-416).** `asset-pack atlas` (`tooling/asset-pack/src/atlas.rs`) reads the members from
+  `atlases.json`, finds each source in `work/lang/en-us`, then `work/assets`, crops, keys out (exact colour to
+  `0, 0, 0, 0`), packs by shelf (tallest first, then name, 1 px transparent gutter, power-of-two width) and writes
+  `client/ui/atlas/<name>.webp` (lossless, INV-ASSETS-001) and `<name>.json` under `work/converted/`, never
+  committed (INV-ORIGINALS-005). Same inputs give the same bytes. The step decodes each atlas and compares every
+  cell with its crop; a member with no source image, or a crop outside its image, fails by name. The dev server
+  serves the folder like `/__dev/hud/` (`apps/game/astro.config.mjs`, app-side, not yet wired); release builds put
+  it in a `ui/atlases` bundle ([`../game/engine/asset-bundles.md`](../game/engine/asset-bundles.md)). The weapon
+  field question (T-409 Questions) changes only `keyOut` in `atlases.json`.
 
 ## Reference manifest
 

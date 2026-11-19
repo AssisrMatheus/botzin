@@ -39,6 +39,14 @@ names the script and the text that names it, and the tool fails if the text is n
 The bars `top.png` and `bottom.png` exist only in the install's `lang/en-us/base/...` folder, so the tool reads a copy of
 that folder under `work/lang/en-us` first (INV-ORIGINALS-001: a copy, never the install), then `work/assets`.
 
+## Icon atlases (T-416)
+
+`asset-pack atlas` packs the UI's pictorial art, one atlas per context (`general`, `weapons`), from the members listed in
+`packages/design-system/src/atlases.json` into `work/converted/client/ui/atlas/<name>.webp` (lossless, `exact`) and
+`<name>.json` (`{ "size": [w, h], "cells": { "<name>": [x, y, w, h] } }`). Sources come from `work/lang/en-us` first, then
+`work/assets`; each cell is decoded back from the written WebP and compared with its crop. Rule: `atlas.rs`,
+[`docs/specs/ui/design-system.md#icon-atlases`](../../docs/specs/ui/design-system.md#icon-atlases).
+
 ## How the list is made
 
 1. **Roots.** `world_1.mis` (every property of every object), and the datablocks `Bot01Shape` and `SingleCannon`.
@@ -116,5 +124,6 @@ avifenc 1.4.2 with aom, libwebp 1.5 via the `webp` crate, `image` 0.25 with `ima
 | `encode_ktx2.rs`, `ktx_pack.rs` | Native only: KTX-Software encoding, GLB conversion, quality and repeatability checks            |
 | `check.rs`                      | Image comparison, Ogg decoding, glTF structure (also built for WebAssembly)                     |
 | `hud.rs`                        | The HUD's PNGs (T-142): cited by script line, copied from `work/lang` or `work/assets`, decoded |
+| `atlas.rs`                      | Native only: the UI icon atlases (T-416): crop, key out, shelf-pack, lossless WebP and manifest |
 | `report.rs`, `outcome.rs`       | The table and the verdict line                                                                  |
 | `compare.rs`                    | The `encoders` tables                                                                           |

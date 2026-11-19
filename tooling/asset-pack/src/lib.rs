@@ -6,6 +6,8 @@
 //! `produce` (native only) converts what a renderer cannot load into the formats of INV-ASSETS-001 under
 //! `work/converted` and checks each output; [`report`] prints the verdict.
 
+#[cfg(not(target_arch = "wasm32"))]
+pub mod atlas;
 pub mod bundles;
 pub mod check;
 #[cfg(not(target_arch = "wasm32"))]

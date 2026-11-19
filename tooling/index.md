@@ -573,7 +573,7 @@ Example: `pnpm --filter @botzin/content-import start check`
 
 ### asset-pack
 
-`pnpm --filter @botzin/asset-pack start [build|list|encoders|lighting|interior-lighting|sounds|hud|bundle|check-bundles] [--root <repo>] [--out <dir>] [--version <id>] [--lang <dir>] [--ktx <path>] [--mission <stem>]...`
+`pnpm --filter @botzin/asset-pack start [build|list|encoders|lighting|interior-lighting|sounds|hud|atlas|bundle|check-bundles] [--root <repo>] [--out <dir>] [--version <id>] [--lang <dir>] [--ktx <path>] [--mission <stem>]...`
 
 `bundle --out work/cdn/assets` groups the converted MVP assets into immutable logical bundles, writing their
 manifests and a release index; `check-bundles` validates schemas, dependencies, roles, sizes and hashes. Both default
@@ -581,6 +581,8 @@ to `work/cdn/assets` and accept `--version <dated>` (`year-month-day-hour.min.se
 defaults to the current local time, checking defaults to the newest version by its numbers (never as text). An existing version is refused, and verified unchanged bundles point to an
 older version. Releases are staged and checked before an atomic rename; `dev` is reserved for the development server
 and is never a release or a reuse source. Inputs are the asset plan and `work/converted`; run the pack first.
+
+`pnpm --filter @botzin/asset-pack start atlas [--out <dir>]` (T-416) builds the UI icon atlases: reads `packages/design-system/src/atlases.json`, crops each member from its original image (language copy `work/lang/en-us`, then `work/assets`), turns a member's `keyOut` colour transparent, shelf-packs with a 1 px gutter (tallest first, then name: same inputs, same bytes) and writes `client/ui/atlas/<atlas>.webp` (lossless) and `<atlas>.json` (`{ size, cells }`) under `work/converted`. It decodes each atlas back and compares every cell pixel for pixel; a missing source or a crop outside its image fails naming the member. Output lines: one per atlas, then `PASS asset-pack atlas: ...`.
 
 `pnpm --filter @botzin/asset-pack start lighting --input <cache.ml> --out <work/output.webp>` decodes a
 version 16 cache (one mission chunk, one terrain chunk whose PNG is ended by its `IEND`, then zero or more interior

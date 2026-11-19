@@ -53,3 +53,28 @@ pub fn encode_webp_at(source: &[u8], lossless: bool, quality: f32) -> Result<Vec
         Ok(encoder.encode(quality).to_vec())
     }
 }
+
+/// Encodes raw RGBA pixels as lossless WebP with `exact` set, so every pixel, a transparent one's colour included,
+/// decodes back unchanged. The same settings as the lossless branch of [`encode_webp_at`].
+///
+/// # Errors
+///
+/// If `pixels` is not `width * height * 4` bytes or libwebp refuses the image.
+// spec: docs/specs/ui/design-system.md#icon-atlases
+pub fn encode_rgba_lossless(pixels: &[u8], width: u32, height: u32) -> Result<Vec<u8>, String> {
+    if pixels.len() as u64 != u64::from(width) * u64::from(height) * 4 {
+        return Err(format!(
+            "{} bytes is not {width}x{height} RGBA",
+            pixels.len()
+        ));
+    }
+    let mut config = WebPConfig::new().map_err(|()| "libwebp config".to_owned())?;
+    config.lossless = 1;
+    config.quality = 100.0;
+    config.method = 6;
+    config.exact = 1;
+    let memory = Encoder::from_rgba(pixels, width, height)
+        .encode_advanced(&config)
+        .map_err(|e| format!("libwebp: {e:?}"))?;
+    Ok(memory.to_vec())
+}

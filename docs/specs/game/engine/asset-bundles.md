@@ -38,6 +38,12 @@ A **bundle** is the unit the client loads, caches and releases: everything neede
 INV-ASSETS-001 decides formats: glTF (`.glb`) for shapes, interiors and clips; KTX2 (Basis Universal, ADR 0016),
 WebP or AVIF for images; Ogg for sounds; JSON for data. An original format is allowed where a loader for it works.
 
+## UI icon atlases (T-416)
+
+`asset-pack atlas` writes the UI's icon atlases (`general`, `weapons`) to `client/ui/atlas/<name>.webp` and `<name>.json` under
+the pack output, deterministic and git-ignored. They are part of the `ui/atlases` bundle of a release; the bundle step
+does not include them yet. Format and rule: [design-system.md](../../ui/design-system.md#icon-atlases).
+
 ## CDN layout
 
 ```text
@@ -133,6 +139,7 @@ That change is its own task.
 
 - `tooling/asset-pack/src/bundles.rs` — bundle construction, immutable release writing and checks.
 - `tooling/asset-pack/src/cli.rs` — bundle command dispatch.
+- `tooling/asset-pack/src/atlas.rs` — the UI icon atlas build step.
 - `packages/game-schema/schema/assets-index-v1.schema.json` — index schema.
 - `packages/game-schema/schema/asset-bundle-v1.schema.json` — manifest schema.
 - `apps/game/astro.config.mjs` serves the dev shape manifest (T-401)

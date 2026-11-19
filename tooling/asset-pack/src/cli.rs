@@ -6,6 +6,7 @@ use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
+use asset_pack::atlas::produce_atlases;
 use asset_pack::hud::produce_hud;
 use asset_pack::outcome::{Entry, Outcome};
 use asset_pack::paths::Kind;
@@ -19,7 +20,7 @@ use botzin_log::{Value, logger};
 const HELP: &str = "\
 # asset-pack: the MVP asset pack (T-060)
 
-synopsis: asset-pack [build|list|encoders|lighting|interior-lighting|sounds|hud|bundle|check-bundles] [--root <repo>] [--out <path>] [--version <id>] [--lang <dir>] [--input <file>] [--ktx <path>] [--mission <stem>]...
+synopsis: asset-pack [build|list|encoders|lighting|interior-lighting|sounds|hud|atlas|bundle|check-bundles] [--root <repo>] [--out <path>] [--version <id>] [--lang <dir>] [--input <file>] [--ktx <path>] [--mission <stem>]...
 
 - bundle          write an immutable version under work/cdn/assets (or --out)
 - check-bundles   check the latest version (or --version) under work/cdn/assets (or --out)
@@ -34,6 +35,8 @@ synopsis: asset-pack [build|list|encoders|lighting|interior-lighting|sounds|hud|
 - hud             copy the in-match HUD's PNGs to client/ui/hud/ after checking the script line that names each
                   (build runs it too when the language copy exists); reads --lang (default: work/lang/en-us, a copy of
                   the install's lang/en-us folder) before work/assets
+- atlas           pack the icon atlases (packages/design-system/src/atlases.json) into client/ui/atlas/<name>.webp
+                  (lossless) and <name>.json (size and cell rectangles) under --out; sources as for hud (T-416)
 - lighting        decode a mission-lighting cache's 5-bit terrain PNG (mission chunk, terrain chunk, then any
                   interior chunks, skipped by size and not decoded; other layouts are refused); requires --input and --out
 - interior-lighting  rebuild each placed interior's lightmaps from the interior chunks of a mission-lighting cache
@@ -112,7 +115,7 @@ fn parse_args(args: impl Iterator<Item = String>) -> Result<Request, String> {
                 missions.push(stem);
             }
             "build" | "list" | "encoders" | "lighting" | "interior-lighting" | "sounds" | "hud"
-            | "bundle" | "check-bundles"
+            | "atlas" | "bundle" | "check-bundles"
                 if command.is_none() =>
             {
                 command = Some(arg);
@@ -222,6 +225,9 @@ fn run() -> io::Result<ExitCode> {
     }
     if command == "hud" {
         return hud(&mut out, &layout);
+    }
+    if command == "atlas" {
+        return atlas(&mut out, &layout);
     }
     if command == "sounds" {
         return sounds(&mut out, &layout, &resolved);
@@ -504,6 +510,32 @@ fn hud(out: &mut impl Write, layout: &Layout) -> io::Result<ExitCode> {
         }
         Err(error) => {
             writeln!(out, "FAIL asset-pack hud: {error}")?;
+            Ok(ExitCode::FAILURE)
+        }
+    }
+}
+
+/// Packs the icon atlases and prints one line per atlas and the verdict.
+fn atlas(out: &mut impl Write, layout: &Layout) -> io::Result<ExitCode> {
+    match produce_atlases(layout) {
+        Ok(entries) => {
+            for entry in &entries {
+                writeln!(
+                    out,
+                    "- {} {}x{} {} icons {} bytes",
+                    entry.output, entry.width, entry.height, entry.members, entry.bytes
+                )?;
+            }
+            writeln!(
+                out,
+                "PASS asset-pack atlas: {} atlases, {} icons, every member decoded back identical",
+                entries.len(),
+                entries.iter().map(|e| e.members).sum::<usize>()
+            )?;
+            Ok(ExitCode::SUCCESS)
+        }
+        Err(error) => {
+            writeln!(out, "FAIL asset-pack atlas: {error}")?;
             Ok(ExitCode::FAILURE)
         }
     }

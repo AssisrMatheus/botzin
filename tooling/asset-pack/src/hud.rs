@@ -121,7 +121,7 @@ fn line_of(text: &str, token: &str) -> Option<usize> {
 }
 
 /// The real path of `install` (a `base/...` path): the language copy first, then `work/assets`.
-fn locate_source(
+pub(crate) fn locate_source(
     layout: &Layout,
     install: &str,
 ) -> Result<Option<(std::path::PathBuf, String)>, PackError> {
