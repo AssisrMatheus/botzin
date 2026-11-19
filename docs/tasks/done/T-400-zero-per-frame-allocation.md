@@ -37,7 +37,7 @@ No port code allocates on the frame or tick path anywhere in the app.
     glue, audio and codec.
   - [T-340](T-340-renderer-clean-fixes-castray.md): `place`, `draw`, `frame`, `environment follow`; the manual-clock
     `scene-lighting` and `weaponModelFor` sites; a cell-based ray cast.
-  - [T-330](../blocked/T-330-renderer-core-allocation.md) (blocked): renderer core, shadows, lighting, sky, water and
+  - [T-330](T-330-renderer-core-allocation.md) (blocked): renderer core, shadows, lighting, sky, water and
     terrain; closes with T-340's residue.
 - **State at batch boundary B1** (`776c74f`, `work/t-360/b1/`): real clock 166 unaccepted sites, manual clock 3; the
   tree before the refactor's moves 123 and 2 (real-clock counts vary with the events a match happens to play).
@@ -52,7 +52,7 @@ No port code allocates on the frame or tick path anywhere in the app.
 
 ## Questions
 
-BLOCKED ON OWNER: Q-T400-accept (orchestrator, 2026-11-19, session 9). After T-400's rounds the gate's manual
+Answered by the owner (2026-11-19, below): Q-T400-accept (orchestrator, 2026-11-19, session 9). After T-400's rounds the gate's manual
 clock has no unaccepted site; the real clock keeps the sites in `work/t400/proposal.md`
 (two runs on `572a7d1-06a2727c4c449fb7`). The owner's answer is needed on each group: B, add the `three.tsl` chunk key
 to the accepted `additive-pass` entry (three.js's own pass, 3.8 KB/frame); C, a "native setter boundary" kind for the
@@ -116,3 +116,29 @@ order and frames are as before, only the call shapes changed`.
 - Frame arguments (Sonnet, `572a7d1`, test `d4899ed`): V13 FAIL 18/19 (FR3), then V13 pass 2 PASS 19/19.
 - Final gate, two runs on `572a7d1-06a2727c4c449fb7`: manual clock 0 unaccepted sites; real clock as listed in
   `work/t400/proposal.md`. T-400 stays open on Q-T400-accept.
+
+### Close: owner answers and the final gate (orchestrator, main loop, 2026-11-19)
+
+- **Owner answers to Q-T400-accept (2026-11-19, in session 9):** E accepted as-is; B, C, D and F approved. New rule,
+  in the owner's words: "We should focus on avoiding per-frame allocation but a minimal amount is inevitable and
+  accepted ... after big milestones, profile again and try to figure out what could be refactored and also what makes
+  sense to be refactored, but not blindly trying to reach a target of ABSOLUTELY NO FRAMES or the old target", and
+  "any allocation profiling should be done ignoring the react/javascript UI. The allocation rule (even the new one) is
+  related only to the three.js canvas"; the three.js HUD overlay layer (radar, wind compass) drawn before the React UI
+  is canvas and stays under the rule. The owner asked for the wind compass to be fixed rather than accepted.
+- **Rule in the docs and the gate:** `AGENTS.md`, `docs/best-practices/threejs.md`, `game-loop.md` (`f8f4389`,
+  `d29e096`); the gate ignores `src/shell/` and `src/pages/` (`UI_MODULES`), passes a single sample and up to
+  `MINIMAL_SAMPLES` (4) samples a window as minimal, and keys drop a chunk hash and the checkout directory
+  (`f8f4389`, `b8be213`, `13578bd`, tests `7ef8544`); the approved sites are listed in
+  `apps/game/e2e/allocation-sites.ts`.
+- **Wind compass (Sonnet, `b2eb55a`, tests `5d47f9a`):** its four sites (90-110 B/frame) ran only on a change and
+  stayed in V8's baseline tiers; the pose now runs every frame into a scratch matrix and the redraw stays
+  change-only. Pose bit-identical over 200 000 random cameras and winds (V14).
+- **Oracle:** `bun run e2e/run.ts --mode allocation` through run-record, twice on `13578bd-22c36367338c4c5c`, real GPU:
+  "a real-clock match has no unaccepted allocation site with a port-code frame" ok and "a manual-clock match ..." ok in
+  both runs (`work/t400/t400-close4-1.log`, `-2.log`).
+- **Validation:** V13 PASS on the render, sim, shadow and frame rounds; V14 on the wind compass and the gate rule
+  (`work/par/val-v14/verdict.md`).
+- **Children:** T-328 (effects), T-340 and T-330 (renderer) are resolved by this task's rounds and the owner's
+  acceptance; T-331 (React HUD) is outside the rule now (UI); T-327 (HUD overlays) is covered by the wind-compass fix
+  and the radar's accepted engine `render` entry.

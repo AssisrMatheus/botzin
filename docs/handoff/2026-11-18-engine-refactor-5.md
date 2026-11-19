@@ -67,7 +67,7 @@ a replay's sim version), T-400 (app-wide zero allocation, merging T-327, T-328, 
    is a static build, where Astro frontmatter cannot see the query, so the page's island calls the reader; say so if
    server-side Astro is wanted instead.
 2. **Versions:** stamp the local time and nothing more (T-399).
-3. **Allocation:** one optimization task of its own, [T-400](../tasks/open/T-400-zero-per-frame-allocation.md), outside
+3. **Allocation:** one optimization task of its own, [T-400](../tasks/done/T-400-zero-per-frame-allocation.md), outside
    T-360.
 4. **T-360 is done when the orchestrator says so.** It closes when T-380 to T-393 are done and the closing suites pass
    on one key, with its own allocation sites gone and none added, and every engine spec page whose code it built has

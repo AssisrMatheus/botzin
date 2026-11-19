@@ -244,3 +244,11 @@ Orchestrator direction (INV-STRUCTURE-005, performance first): the per-tick segm
 - **Frames.** Viewed this run's Classic frames `work/t-130/evidence/2026-11-17T16-58-59-462Z/final.png` and `fire.png`: bot, terrain, sky, HUD and the plate `Player.1 (1)` with its bar, as before.
 - **Diff.** none against invariants. The movie trail export, the WASM rebuild and the cells keep values (tests above). Oracle files: `git diff HEAD --stat -- apps/game/e2e` lists only `allocation-sites.ts` (orchestrator, the approved additive-pass engine entry), `allocation.ts` and `levers.ts` (T-336, validated) and `browser.ts` (`BOTZIN_JS_FLAGS`, owner-accepted); no worker edited its oracle.
 - **Verdict.** FAIL on item 1: the per-tick `emitTrail`/`onTick` residue and the per-event tails that recur through the window. Name the boxed value in `onTick`'s projectile and event loops (the a5 bisect), or move those loops to WASM as the trail was. Per-event tails need fixes; the owner did not approve a per-event kind.
+
+### Closed with T-400 (orchestrator, 2026-11-19, session 9)
+
+The owner merged this task into T-400 (2026-11-18) and, closing it, replaced the zero-allocation target
+(2026-11-19): avoid per-frame allocation in the three.js canvas path, accept a minimal measured residue by name,
+re-profile after each big milestone; the React and JavaScript UI is outside the rule. Its remaining sites are accepted by the owner as measured (groups C and D of `work/t400/proposal.md`). T-400's rounds were
+validated by V13 and V14 (`work/par/val-v13/verdict.md`, `work/par/val-v14/verdict.md`); its gate passes twice on
+`13578bd-22c36367338c4c5c` (`work/t400/t400-close4-1.log`, `-2.log`).

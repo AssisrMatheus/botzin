@@ -220,3 +220,11 @@ records initialised as doubles and never set to `null`, or `Float64Array` cells;
 - Cause: not the audio code. `e2e/audio.ts` keeps `e.curr.position` of `window.botzin.match.snapshot()` across ticks; the pooled frame-reader records (valid one tick, `frame-reader.ts` header) rewrite those arrays in place, so the expected shooter and runner positions were the last tick's, not the cue's (`botPosition` stale; `atBots: 0`). The panner positions were right.
 - Fix: `match-engine.ts` handle `snapshot: () => structuredClone(latest)` (dev and debug handle only, not on the frame path); frame reader and audio untouched, allocation work kept.
 - Records: `work/runs/55cd22d-7d8c06c1d072cabb/fix-audio.result` (dev:audio all ok, PASS), `.../fix-restart.result`.
+
+### Closed with T-400 (orchestrator, 2026-11-19, session 9)
+
+The owner merged this task into T-400 (2026-11-18) and, closing it, replaced the zero-allocation target
+(2026-11-19): avoid per-frame allocation in the three.js canvas path, accept a minimal measured residue by name,
+re-profile after each big milestone; the React and JavaScript UI is outside the rule. Its sites are in the React UI, which the rule no longer covers (`UI_MODULES`); the partial work stays in `work/t400/shell/t400-shell.patch` for the HUD update. T-400's rounds were
+validated by V13 and V14 (`work/par/val-v13/verdict.md`, `work/par/val-v14/verdict.md`); its gate passes twice on
+`13578bd-22c36367338c4c5c` (`work/t400/t400-close4-1.log`, `-2.log`).

@@ -13,7 +13,7 @@
      to baseline, planted control still FAILs) pass. Logic, values and drawn frames unchanged.
 - **Attempts:** 3/3 (second budget from 2026-11-17; the first 3/3 is in the log)
 - **Depends on:** T-214 (the gate and the site list)
-- **Parent:** T-400 (owner, 2026-11-18: the app-wide allocation tasks are one optimization task of their own, outside T-360; [T-400](../open/T-400-zero-per-frame-allocation.md))
+- **Parent:** T-400 (owner, 2026-11-18: the app-wide allocation tasks are one optimization task of their own, outside T-360; [T-400](T-400-zero-per-frame-allocation.md))
 
 ## Objective
 
@@ -226,3 +226,11 @@ The clean fixes left in Attempt 7's (a) list and the shared cell-based `castRayI
 - **Frames.** Viewed this run's Classic frames `work/t-130/evidence/2026-11-17T16-58-59-462Z/final.png` and `fire.png`: bot, terrain, sky, HUD and the plate `Player.1 (1)` with its bar, as before.
 - **Diff.** none against invariants. Oracle files: `git diff HEAD --stat -- apps/game/e2e` lists only `allocation-sites.ts` (orchestrator, the approved additive-pass engine entry), `allocation.ts` and `levers.ts` (T-336, validated) and `browser.ts` (`BOTZIN_JS_FLAGS`, owner-accepted); no worker edited its oracle.
 - **Verdict.** FAIL on item 1; it stays blocked. The remaining work is T-340's; this closes with it.
+
+### Closed with T-400 (orchestrator, 2026-11-19, session 9)
+
+The owner merged this task into T-400 (2026-11-18) and, closing it, replaced the zero-allocation target
+(2026-11-19): avoid per-frame allocation in the three.js canvas path, accept a minimal measured residue by name,
+re-profile after each big milestone; the React and JavaScript UI is outside the rule. Its residue was taken by T-340 and T-400 and is fixed or accepted as measured. T-400's rounds were
+validated by V13 and V14 (`work/par/val-v13/verdict.md`, `work/par/val-v14/verdict.md`); its gate passes twice on
+`13578bd-22c36367338c4c5c` (`work/t400/t400-close4-1.log`, `-2.log`).

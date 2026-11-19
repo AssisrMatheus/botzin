@@ -18,9 +18,9 @@ _Last updated: 2026-11-19_
 
 | State   | Count |
 | ------- | ----- |
-| Open    | 75    |
-| Blocked | 2     |
-| Done    | 309   |
+| Open    | 70    |
+| Blocked | 1     |
+| Done    | 315   |
 
 ## Queued
 
@@ -252,3 +252,6 @@ Earlier: nothing running. Open from the allocation session (T-314 stays open; th
 - 2026-11-19 session 9, wave 2: T-394 done (V11 PASS). T-400: the driver, rig, tick loop, sim frame export, shadow
   and frame arguments stop boxing per frame (`2610e94`, `97e3e44`, `e891e2e`, `3f2ea45`, `572a7d1`, `d4899ed`; V13 PASS);
   manual clock clean; the real-clock remainder is the owner's question Q-T400-accept (`work/t400/proposal.md`).
+- 2026-11-19 session 9, close: **T-400 done** (V13, V14 PASS) with T-327, T-328, T-330, T-331, T-340. Owner rule: avoid
+  per-frame allocation in the three.js canvas path, a minimal measured residue is accepted, re-profile after each big
+  milestone, the React UI is outside the rule (`AGENTS.md`); the gate passes twice on `13578bd-22c36367338c4c5c`.

@@ -10,7 +10,7 @@
 - [x] 3. T-360 done (`004ebf2`): closing suites on one key `195b13d-621d61a1fa6992ea`, records copied to `work/runs/`
 - [x] 4. Wave 1 validated: T-371 V9 PASS, T-398 and T-401 V10 PASS (done in `a090ae9`); T-394 V11 PASS (closes with the
       wave-2 merge)
-- [x] 5. Wave 2: T-400's code validated (V13 PASS); its remainder is BLOCKED ON OWNER (Q-T400-accept); T-394 done
+- [x] 5. Wave 2: T-394 done; T-400 done (V13, V14 PASS; owner's allocation rule; gate PASS twice on `13578bd`)
 - [x] 6. Final boundary on `8bdd169-22c36367338c4c5c` (below), handoff, progress, push
 
 ## Why the closing e2e ran at 4 fps (session 8's last runs)

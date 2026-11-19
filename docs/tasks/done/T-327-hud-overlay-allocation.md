@@ -308,3 +308,11 @@ should be gone; any `{ x, y }` literal goes to `Float64Array` cells). Owner acce
 - Cause: not the T-327 edits. Reverting `world-labels.ts` to dc77178 and removing the Vector3 depth seed changed nothing; probes showed the sprite state correct but the label canvas all zeros (`fillRect` then `getImageData` gave `[0,0,0,0]`, also on a bare `data:` page). An accelerated 2D canvas is blank on this Chrome 156 real-GPU harness; `willReadFrequently: true` canvases work.
 - Fix: `world-labels.ts` `drawLabel` uses `getContext('2d', { willReadFrequently: true })` (software canvas, as `gui-font.ts`). No allocation change.
 - Records: `work/runs/55cd22d-d040c7e2d928f0e2/fix-labels-e2e.result` (all 7 label checks ok; remaining FAILs are the same audio and allocation checks as the earlier `close-e2e` record), `fix-labels-classic.result` (rows 1,2,3,4,5,8: 6/6 PASS, no re-bless).
+
+### Closed with T-400 (orchestrator, 2026-11-19, session 9)
+
+The owner merged this task into T-400 (2026-11-18) and, closing it, replaced the zero-allocation target
+(2026-11-19): avoid per-frame allocation in the three.js canvas path, accept a minimal measured residue by name,
+re-profile after each big milestone; the React and JavaScript UI is outside the rule. The wind compass is fixed (`b2eb55a`, `5d47f9a`, `c6cca5b`); the radar and nameplates render through the accepted engine `render` entry. T-400's rounds were
+validated by V13 and V14 (`work/par/val-v13/verdict.md`, `work/par/val-v14/verdict.md`); its gate passes twice on
+`13578bd-22c36367338c4c5c` (`work/t400/t400-close4-1.log`, `-2.log`).

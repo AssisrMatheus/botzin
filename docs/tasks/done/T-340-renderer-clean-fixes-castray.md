@@ -74,3 +74,11 @@ Land the clean fixes T-330 attempt 7 listed as (a) and one cell-based ray cast s
 - **Verdict.** FAIL on item 1: the per-frame `place`, `draw`, `frame`, `environment follow`, `scene-lighting` callback and `weaponModelFor` sites, plus `prepareSlot`, `sky follow` and `updateBlock` (cause unnamed). Bisect `place`/`draw` callee by callee, as attempt 2's Next says.
 
 - Lint fix (re-analyst, 2026-11-17): clippy `indexing_slicing` in `packages/terrain/src/ffi.rs` (slice pattern `let &[..] = block else { return 0 }`) and `multiple_unsafe_ops_per_block` in test code of `packages/sim/src/tests/ffi.rs` and `packages/movie/src/ffi.rs` (one unsafe op per block); no behaviour change; `cargo clippy --workspace --all-targets` clean, `cargo test -p botzin-terrain -p botzin-sim -p botzin-movie` pass.
+
+### Closed with T-400 (orchestrator, 2026-11-19, session 9)
+
+The owner merged this task into T-400 (2026-11-18) and, closing it, replaced the zero-allocation target
+(2026-11-19): avoid per-frame allocation in the three.js canvas path, accept a minimal measured residue by name,
+re-profile after each big milestone; the React and JavaScript UI is outside the rule. Its sites are fixed (`2610e94`, `e891e2e`, `3f2ea45`, `572a7d1`) or accepted as measured (group E). T-400's rounds were
+validated by V13 and V14 (`work/par/val-v13/verdict.md`, `work/par/val-v14/verdict.md`); its gate passes twice on
+`13578bd-22c36367338c4c5c` (`work/t400/t400-close4-1.log`, `-2.log`).
