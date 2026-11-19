@@ -1,6 +1,6 @@
 {
   "dependencies": {
-    "@astrojs/react": "^7.1.2",
+    "@astrojs/react": "^7.1.9",
     "@botzin/codec": "workspace:*",
     "@botzin/graphics-presets": "workspace:*",
     "@botzin/levers": "workspace:*",
@@ -11,7 +11,7 @@
     "@botzin/terrain": "workspace:*",
     "@botzin/terrain-view": "workspace:*",
     "@botzin/transport": "workspace:*",
-    "astro": "^7.4.4",
+    "astro": "^7.4.13",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
     "three": "^0.187.0"
@@ -29,7 +29,7 @@
     "eslint": "^9.39.5",
     "node-turn": "0.0.6",
     "typescript": "^5.9.3",
-    "vite": "8.3.5"
+    "vite": "8.3.8"
   },
   "name": "@botzin/game",
   "private": true,
