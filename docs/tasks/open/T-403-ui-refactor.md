@@ -193,6 +193,12 @@ Orchestrator readings of the brief (2026-11-19; a phase that finds one wrong wri
 - **Owner, 2026-11-19 (Solid):** Solid 2.0 is mandatory. Astro uses Vite, so follow Solid 2.0's own documentation for
   its Vite setup when the Astro integration does not support 2.x.
 
+- **Owner, 2026-11-19 (Portuguese wording):** left pending for now. The architecture must be complete so that it works
+  the moment the wording arrives: every UI string goes through a message in `packages/i18n`, `pt-BR` has an entry for
+  every key (the English wording until then), `/br` builds and runs, and text baked into bitmaps is replaced by
+  localized text or per-locale assets, never hard-coded. Supplying Portuguese is then an edit of `pt-BR.json` (and
+  per-locale images, if any) and nothing else.
+
 ## Attempt log
 
 Append one entry per attempt ([`../architecture/agent-loop.md`](../architecture/agent-loop.md#attempt-log-entry)).

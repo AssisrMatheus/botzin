@@ -70,6 +70,12 @@ en-us pt-br` (the image folders) prints nothing. The installed game ships only `
 - **Owner answer, 2026-11-19 (no Portuguese source found in the held files):** the owner has no Portuguese files; the
   wording "should be reverse engineered from the original game". Our own translations are not approved.
 
+- **Owner, 2026-11-19 (Portuguese wording):** left pending for now. The architecture must be complete so that it works
+  the moment the wording arrives: every UI string goes through a message in `packages/i18n`, `pt-BR` has an entry for
+  every key (the English wording until then), `/br` builds and runs, and text baked into bitmaps is replaced by
+  localized text or per-locale assets, never hard-coded. Supplying Portuguese is then an edit of `pt-BR.json` (and
+  per-locale images, if any) and nothing else.
+
 ## Attempt log
 
 Append one entry per attempt ([`../architecture/agent-loop.md`](../architecture/agent-loop.md#attempt-log-entry)).
