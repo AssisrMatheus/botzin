@@ -429,6 +429,7 @@ validator pass, run records, frames), `botzin-docs` (tasks, ADRs, specs, researc
 | Changing Turbo tasks, lint, format, hooks or tests | `docs/architecture/tooling.md` |
 | Writing or reviewing TypeScript | `docs/best-practices/typescript.md` |
 | Writing or reviewing three.js renderer code | `docs/best-practices/threejs.md` |
+| Writing or reviewing Solid UI code (Solid 2, not 1.x or React habits) | `docs/best-practices/solidjs.md` |
 | Writing GPU compute or GPU timing code | "TypeGPU references" above, ADR 0017 |
 | Writing the game loop, input, timing or profiling code | `docs/best-practices/game-loop.md` |
 | Running a repeatable command, or writing a tool | `tooling/index.md`, `docs/best-practices/tooling-scripts.md` |
