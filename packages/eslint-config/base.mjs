@@ -6,6 +6,7 @@ import importPlugin from 'eslint-plugin-import';
 import jsdocPlugin from 'eslint-plugin-jsdoc';
 import eslintPluginJsonc from 'eslint-plugin-jsonc';
 import { configs as perfectionistConfigs } from 'eslint-plugin-perfectionist';
+import { Alphabet } from 'eslint-plugin-perfectionist/alphabet';
 import { defineConfig, globalIgnores } from 'eslint/config';
 import { configs as tseslintConfigs } from 'typescript-eslint';
 
@@ -31,6 +32,11 @@ const REQUIRE_JSDOC = [
     }
   }
 ];
+
+/** Characters in character-code order, the order TypeScript's organize-imports sorts export names by. */
+const ORDINAL_ALPHABET = Alphabet.generateRecommendedAlphabet()
+  .sortByCharCodeAt()
+  .getCharacters();
 
 export const requiredJavascriptJsdocRules = {
   ...jsdocPlugin.configs['flat/recommended'].rules,
@@ -105,6 +111,17 @@ export default defineConfig([
       'perfectionist/sort-intersection-types': 'error',
       'perfectionist/sort-jsx-props': 'off',
       'perfectionist/sort-modules': 'error',
+      // Prettier's organize-imports plugin (TypeScript's own sorter) rewrites export lists on every format: values
+      // first, then types, each by character code. This rule states the same order, so the two never undo each other.
+      'perfectionist/sort-named-exports': [
+        'error',
+        {
+          alphabet: ORDINAL_ALPHABET,
+          groups: ['value-export', 'type-export'],
+          ignoreCase: false,
+          type: 'custom'
+        }
+      ],
       'perfectionist/sort-object-types': 'error',
       'perfectionist/sort-union-types': 'error',
       'perfectionist/sort-variable-declarations': 'error'
