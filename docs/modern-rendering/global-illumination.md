@@ -628,6 +628,137 @@ per channel ([`ambient-occlusion.md`](ambient-occlusion.md#as-built-t-458)); a T
 (the method form is `mixElement`), so the port writes `mix( a, b, t )`; `three-mesh-bvh` 0.9.18's `.d.ts` omits
 `rayStruct` and `wgslTagFn`, which its `webgpu` entry exports.
 
+## Probe GI as built (T-464)
+
+Built by T-464 on GI quality `high` and `ultra` ([ADR 0054](../adr/0054-probe-gi-storage-and-gather.md): SH9 irradiance on
+both, an 8x8 octahedral visibility tile on Ultra, the port's own gather). Like the rest of the ambient it exists only
+under the real-time lighting model with a sky ambient: `probeSetupOf` returns `null` unless `gi.kind` is `probes` with
+every size set, and `ambientSetupOf` builds nothing on a baked mix, so all-classic and every level below `high` draw
+exactly what they drew before. The probes ride on the ambient controller (`features/ambient.ts`): with probes the static
+BVH is built **shaded** (per-vertex `albedo` and `emissive`, `bake-geometry.ts`: the material colour times
+`gi.texturedAlbedo` for a textured material, `userData.giAlbedo` and `userData.giEmissive` when set), and `getGI` mixes
+the probe irradiance over the sky ambient.
+
+| Piece            | Where                                    | What                                                                                                                                                                    |
+| ---------------- | ---------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Layout and twins | `features/probe-grid.ts`                 | The grid, the ray set, SH projection, the probe sky's radiance coefficients, the octahedral map, the cell lookup, memory: CPU twins of every kernel formula, Bun-tested |
+| Setup, levers    | `features/probe-gi-params.ts`            | `probeSetupOf` (what a level asks), the `gi` lever group, `GI_EFFECT` (what writing each lever does)                                                                    |
+| Kernels          | `features/probe-gi-bakes.ts`             | Buffers, relocation, the Ultra visibility tile, trace and project per bounce, keep and blend, the `skySH` sky kernel, the gather WGSL                                   |
+| Controller       | `features/probe-gi.ts`                   | Build over a shaded BVH, the load bake, entry 13, the load fade, the material gather node, read-back and description                                                    |
+| Frame check      | `scenes/match/validation/features/gi.ts` | `?feature=gi` and its check (below)                                                                                                                                     |
+
+**Layout.** A square of side `gi.extent` (512 m) centred on the static world (`StaticWorld.probeCentre`, else the static
+roots' centre), one column per `gi.probeSpacing` (8 m on `high`, 4 m on `ultra`: 64 or 128 columns a side), each at the
+terrain height of its centre (the exact triangulated surface), `gi.probeLayers` layers at heights spaced geometrically
+from `gi.layerBottom` (1 m) to `gi.layerTop` (12 m): 1, 3.46 and 12 m with three layers. 12,288 probes on `high`,
+49,152 on `ultra`. The gather finds a fragment's layer from its height above the interpolated column ground on the same
+log scale, so a probe is never inside the terrain.
+
+**Relocation** (geometry-only, at build, one dispatch over every probe). 32 rays from the probe's rotated sphere set,
+first hit within `gi.rayRange`: if more than `gi.backfaceRatio` (0.25) of them hit a back face (`hit.side < 0`), the
+probe moves by half a spacing toward the mean of its open directions (misses, and front hits weighted by their distance
+over the move), then is tested once more from there; still inside, it is switched off (`w` 0 in the layout buffer).
+Every kernel that calls the closest-hit query in a loop resets `hit.didHit` and `hit.dist` before each ray:
+three-mesh-bvh 0.9.18's `bvh_RaycastFirstHit` prunes by the result it is given (`rayIntersectsBounds`,
+`intersectRange`), so a result left from the previous ray turned every farther hit into a miss. That was T-464's open
+bug: a probe at the centre of the closed test box counted one back face of 32 and stayed on with zero light, darkening
+the ground around every object a probe column passes through (`work/t-464/frames/relocation-*-before-after.png`).
+
+**Visibility tile** (Ultra, geometry-only, at build). Per probe 8x8 octahedral texels, four jittered rays each, the mean
+and mean square of the first-hit distance (`gi.rayRange` on a miss), two texels per `vec4` in the display buffer's
+tail.
+
+**Bake** (entry 13 of [`lighting-rebakes.md`](lighting-rebakes.md#probe-gi-as-built-t-464)). `gi.bounces` passes (2 on
+`high`, 3 on `ultra`), each in blocks of 256 probes: `trace` (one invocation per probe ray) takes the first hit; a back
+face writes a negative distance and no light; a front face gets `albedo / pi x ( sun x N.L x any-hit visibility toward
+the sun + the previous pass gathered at the hit, faded to the sky ambient outside the grid ) + emissive x
+gi.emissiveScale`; a miss takes the sky from nine radiance coefficients in the ray buffer's tail. `project` (one
+invocation per probe) sums the rays onto folded SH9, **leaving the back-face rays out and renormalising over the rest**,
+so the few back faces an active probe sees do not darken it; the last pass writes the target copy. The sky
+coefficients come from the ambient's own anchored target (the Classic source, uploaded from the CPU) or, while Clouds
+quality draws the Modern sky, from `skySH` by a one-thread kernel anchored to the same up irradiance: a probe in the
+open sees exactly the sky ambient. The sun is the scene sun's colour times its intensity times
+`gi.cloudTransmittance` (1 until the clouds publish a mean transmittance). Ray directions depend on the probe index
+only, so equal inputs give bitwise-equal bakes (checked below).
+
+**Blend and load.** The load bake runs every chunk at once (`scheduler.runNow`) and shows the result with no blend; the
+probe share then rises from 0 to 1 over `rebake.blendMs`, so the frame moves from the sky ambient to the probes without a
+pop. A later lighting change (the sun's direction, colour or intensity, the mission ambient, a `gi` rebake lever) runs
+entry 13 under `rebake.frameBudgetMs` and blends the display copy from the previous one. A whole bake costs about 87
+GPU ms on `high` (96 chunks) and 223 ms on `ultra` (576 chunks); at the default 1 ms a frame that is longer than
+`rebake.maxLatencyMs` (2 s) allows, so the scheduler raises the budget to meet it: about 1 ms a frame on `high` and
+2.6 ms on `ultra` at 60 fps, for the frames of a rebake only. Whether Ultra may spend that is T-466's call with the
+all-max budget.
+
+**Gather** (per fragment, every lit opaque material). The eight probes around `p + n x gi.normalBias` in (x, z,
+log-height above the ground), trilinear weights, times DDGI's smooth back-face term `( ( dir . n + 1 ) / 2 )^2 + 0.2`,
+times on Ultra the Chebyshev visibility weight cubed from the probe's tile; switched-off probes take no weight and the
+rest are renormalised. The result fades to the sky ambient over one spacing outside the grid and above the top layer,
+and is scaled by `gi.intensity`; `gi.share` (debug A/B, 1 by default) times the load fade mixes it over the sky ambient.
+AO and sky visibility still multiply the whole indirect term.
+
+**Measured** (T-464, `?feature=gi` `overview`, 2560x1440, RTX 3070 `nvidia/ampere`, Shadow quality `medium`, AO `high`,
+anti-aliasing `high`; `work/t-464/perf1/feature-gi/perf.<mix>.json`, 240 frames a mix; load numbers from
+`describe().probes.timings`, GPU wall time to `onSubmittedWorkDone`):
+
+| Level (GI quality)          | Frame GPU p50 | Scene pass p50 | Per-frame passes it adds (p50)      | Probes | Memory  | Load: relocation (+ tile) / bake, GPU wall | Bake chunks, GPU ms a chunk |
+| --------------------------- | ------------- | -------------- | ----------------------------------- | ------ | ------- | ------------------------------------------ | --------------------------- |
+| `classic`                   | 0.779         | 0.272          | none                                | 0      | 0       | none                                       | none                        |
+| `low`                       | 1.227         | 0.399          | GTAO 0.301 (AO `high`), pre-pass    | 0      | 0       | none                                       | none                        |
+| `medium`                    | 1.245         | 0.411          | as `low`                            | 0      | 0       | none                                       | none                        |
+| `high`                      | 1.574         | 0.737          | gather +0.33 in the scene pass      | 12,288 | 6.0 MB  | 49 ms / 87 ms                              | 96, 0.91                    |
+| `ultra`                     | 1.795         | 0.960          | gather +0.55 in the scene pass      | 49,152 | 54.3 MB | 95 ms (tile 31 ms) / 223 ms                | 576, 0.39                   |
+| `ultra` + `gi.bounce` (0.5) | 2.129         | 0.961          | SSGI 0.630 in place of GTAO's 0.301 | 49,152 | 54.3 MB | as `ultra`                                 | as `ultra`                  |
+| `ultra` + `gi.bounce` (1.0) | 4.243         | 1.001          | SSGI 2.670 in place of GTAO's 0.301 | 49,152 | 54.3 MB | as `ultra`                                 | as `ultra`                  |
+
+Every mix on Shadow quality `medium`, AO quality `high` (GTAO 16), TAAU; the feature scene runs at the vsync cap (120
+fps), so the GPU is not at full clocks and the numbers are indicative (T-466 measures the all-max frame). The probe
+gather costs 0.33 ms on `high` and 0.55 ms on `ultra` against this page's 0.3 and 0.6 ms proposals. Memory on `ultra`:
+three irradiance copies 16.5 MB, two bounce scratch copies 11.0 MB, the visibility tiles 25.2 MB, layout and rays
+1.6 MB. The bounce at full resolution costs four times its 0.5 scale and is visibly noisier (edge measure 0.55 against
+0.21), so 0.5 is the lever's default. Frames: `work/t-464/perf2/feature-gi/overview.<mix>.png`.
+
+**The frame check** (`validation/features/gi.ts`, T-464 oracle 4; passes at `high` and `ultra`, `work/t-464/smoke6-*`):
+relocation (every probe whose nominal position is inside the closed test box is off or outside it), determinism (the
+target copy of the load bake, of a second one-frame bake and of a chunked rebake at `rebake.frameBudgetMs` 0.25 are
+bitwise equal), colour bleed (this page's oracle 6: a grey witness wall 4 m off the red block's sun-lit face; the
+red-over-green ratio of its shaded face over the same ratio on the test box's like-facing face rises by at least 0.02
+with probes against `gi.share` 0), no leak (the ground under the slab stays under 0.8 of open ground and the probes lift
+it by less than 30 % over the sky ambient alone), no pop (after a `sky.sunIntensity` change no frame carries more than
+40 % of the change under the slab). The first bleed design measured sunlit ground 1.5 m off the face: the direct sun
+dominates there and the point lies inside one probe spacing, the near field the screen-space bounce covers; it moved
+0.007 at `high`.
+
+**Not built:** static and event lights at the hits (entry 16, the local-lights phase's light list), the clouds' mean
+transmittance, the transparents' per-vertex read (section 3 "Transparents": water and particles take the sky ambient),
+the moon, a "near the camera at 4 m, beyond at 8 m" Ultra layout, and a geometry-only rebake path: a `gi.backfaceRatio`
+or layout lever rebuilds the probes and runs the load bake again.
+
+## Screen-space bounce as built (T-464)
+
+Section 4, built as the `gi.bounce` lever over the probes, not as a level ([`quality-tiers.md`](quality-tiers.md):
+"`probes+ssgi` is a T-464 lever, not a level, until it is measured inside the all-max budget"). The ambient builds r187's
+`SSGINode` (`ssgi( beauty, depth, normal, camera )`) when the lever is on and probe GI is built (GI quality `high` or
+`ultra`), from the pre-pass depth and normal and the scene pass's previous-frame colour
+(`PassNode.getPreviousTextureNode( 'output' )`, through the ambient context's `sceneHistory`). Without the probes, the
+pre-pass, `rg11b10ufloat-renderable` or the scene history it builds nothing and `describe().bounce.refused` says which.
+
+- **Into the lighting.** Its AO replaces the AO setting's node in `getAO` (the two never both run; sky visibility still
+  multiplies); its light is added to the irradiance as `pi x gi / occlusion`: r187's example composites
+  `diffuse x gi`, the lighting model gives `irradiance x diffuse / pi`, and the division keeps `getAO` from occluding
+  the bounce a second time (`builtinGIContext`, `ContextNode.js:285`). Transparent materials take neither.
+- **Levers** (`gi` group, live): `bounceSlices` 2 and `bounceSteps` 8 (r187's temporal preset 2x8),
+  `bounceRadius` 8 m, `bounceIntensity` 10 (r187's default), `bounceScale` 0.5 (`resolutionScale`, r187
+  `SSGINode.js:94`, present in r187 though section 4 says r186 lacked it).
+- **Temporal.** `useTemporalFiltering` is on, as GTAO here: it relies on the temporal resolve to accumulate its slices.
+  Under a non-temporal anti-aliasing level the bounce is noisy; no rule refuses it yet (a lever, not a level).
+- **History memory.** Asking the scene pass for its previous texture keeps a second colour target and a swap per frame
+  for the pass's life, even after the lever goes off (r187 `PassNode.toggleTexture`).
+- **Cost** at 2560x1440 (the measured table above): 0.63 GPU ms at scale 0.5, replacing GTAO's 0.30 (frame +0.33 ms
+  over `ultra`), inside section 4's "up to 1 ms"; 2.67 ms at scale 1. At the default intensity 10 the bounce adds a
+  faint near-field tint (the red block's lit face on the ground beside it); at 40 it is plain and slightly noisy
+  (`work/t-464/frames/bounce-redblock-off-on-i40.png`: off, 10, 40).
+
 ## Parameters
 
 | Parameter                  | Meaning                                                                   | Range           | Apply                                      |
@@ -766,3 +897,8 @@ Beyond the shared oracles in [`frame.md`](frame.md) and [`lighting-rebakes.md`](
 - `apps/game/src/render-kit/stack/graphics-settings.ts` applying the ambient after the sun shadow
 - `apps/game/src/render-kit/stack/scene-lighting.ts` `missionAmbient`, `setRealtimeHemisphere`
 - `apps/game/src/scenes/match/validation/features/ambient.ts` the feature scene and its frame check
+- `apps/game/src/render-kit/stack/features/probe-grid.ts` the probe layout and the CPU twins of the probe kernels
+- `apps/game/src/render-kit/stack/features/probe-gi-params.ts` what a GI level asks of the probes and the `gi` levers
+- `apps/game/src/render-kit/stack/features/probe-gi-bakes.ts` the probe buffers, bake kernels and gather
+- `apps/game/src/render-kit/stack/features/probe-gi.ts` the probe GI controller
+- `apps/game/src/scenes/match/validation/features/gi.ts` the probe GI feature scene and its frame check

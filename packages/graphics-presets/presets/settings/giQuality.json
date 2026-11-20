@@ -1,12 +1,12 @@
 {
   "$schema": "../../schema/setting.schema.json",
-  "built": ["classic", "low", "medium"],
+  "built": ["classic", "low", "medium", "high", "ultra"],
   "cite": {
     "classic": "The mission Sun's flat ambient and the baked lightmap: docs/research/world-lighting.md T-093",
-    "high": "docs/modern-rendering/quality-tiers.md; proposal until its phase measures it. Sky ambient and sky visibility (resolution 2) are built by T-458; probe GI (gi.*) is T-464",
+    "high": "docs/modern-rendering/global-illumination.md#probe-gi-as-built-t-464; T-464 measured (feature:gi overview, 2560x1440, RTX 3070, Shadow quality medium, AO high, TAAU, work/t-464/perf2): probe gather +0.33 ms in the scene pass (frame p50 1.574 against medium's 1.245); 12,288 probes, 6.0 MB; load: relocation 49 GPU ms, bake 87 ms (96 chunks, 2 bounces x 64 rays); plus sky ambient and sky visibility (resolution 2) as T-458",
     "low": "docs/modern-rendering/global-illumination.md#ambient-as-built-t-458; T-458 measured (feature:ambient overview, 2560x1440, RTX 3070, Shadow quality medium and TAAU, work/t-458/perf): hemisphere sky ambient, sky visibility 1 texel/square 16 rays, static sun shadow: scene pass p50 +0.094 ms, frame p50 +0.04 ms over Shadow quality medium alone; load: BVH 0.21 s (132k triangles), static sun bake 16.8 GPU ms once; sky visibility baked over 16 frames",
     "medium": "docs/modern-rendering/global-illumination.md#ambient-as-built-t-458; T-458 measured (feature:ambient overview, 2560x1440, RTX 3070, Shadow quality medium and TAAU, work/t-458/perf): SH9 sky ambient, sky visibility 1 texel/square 32 rays with bend 0.5: scene pass p50 +0.155 ms, frame p50 +0.16 ms over Shadow quality medium alone; load as low, sky visibility about twice the rays",
-    "ultra": "docs/modern-rendering/quality-tiers.md; proposal until its phase measures it. Sky ambient and sky visibility (resolution 2, 64 rays) are built by T-458; probe GI (gi.*) is T-464"
+    "ultra": "docs/modern-rendering/global-illumination.md#probe-gi-as-built-t-464; T-464 measured (feature:gi overview, 2560x1440, RTX 3070, Shadow quality medium, AO high, TAAU, work/t-464/perf2): probe gather with the 8x8 visibility tile (ADR 0054; gi.storage octahedral) +0.55 ms in the scene pass (frame p50 1.795); 49,152 probes, 54.3 MB; load: relocation and visibility tile 95 GPU ms, bake 223 ms (576 chunks, 3 bounces x 128 rays); the gi.bounce lever (SSGI, scale 0.5) adds 0.63 ms in place of GTAO's 0.30"
   },
   "control": "dropdown",
   "id": "giQuality",

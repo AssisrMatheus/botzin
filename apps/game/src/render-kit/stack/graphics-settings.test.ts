@@ -167,12 +167,14 @@ describe('the graphics lever group and console commands', () => {
       createGraphicsSettings({ target: fakeTarget() })
     );
 
-    // GI high over Classic baked lighting: reported not built, and its probes adapted off by the rule.
-    expect(commands.set('giQuality', 'high')).toContainEqual({
-      kind: 'not-built',
-      setting: 'giQuality',
-      value: 'high'
-    });
+    // GI high over Classic baked lighting: built since T-464, so its probes are reported adapted off by the rule.
+    expect(commands.set('giQuality', 'high')).toContainEqual(
+      expect.objectContaining({
+        kind: 'adapted',
+        param: 'gi.kind',
+        rule: 'gi-probes-need-realtime-sun'
+      })
+    );
     expect(commands.params()['gi.kind']).toBeNull();
     expect(commands.get('giQuality')).toBe('high');
     expect(commands.set('giQuality', 'epic')).toHaveProperty('error');

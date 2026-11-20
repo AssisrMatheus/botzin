@@ -9,9 +9,16 @@
 // The pipeline owns one controller: `set` applies a resolved mix at a frame boundary (nothing in all-classic), `frame`
 // runs once before each render (change polling, the scheduler, the geometry bake), and `dispose` frees everything with
 // the match. A level change disposes what it replaces after a frame has drawn without it (ADR 0018 Decision 5).
+// On GI quality `high` and `ultra` it also owns the probe GI (T-464, `probe-gi.ts`): the BVH then carries albedo and
+// emissive, the probes bake through the same scheduler (entry 13), and `getGI` blends the probe irradiance over the sky
+// ambient where the grid has probes. Over the probes, the `gi.bounce` lever adds the screen-space bounce (r187
+// `SSGINode`, global-illumination.md section 4): its AO takes the AO setting's place and its near-field light is added
+// to the irradiance.
 // spec: docs/modern-rendering/global-illumination.md#ambient-as-built-t-458
+// spec: docs/modern-rendering/global-illumination.md#probe-gi-as-built-t-464
 import { ao as gtao } from 'three/addons/tsl/display/GTAONode.js';
 import { ssao } from 'three/addons/tsl/display/SSAONode.js';
+import { ssgi } from 'three/addons/tsl/display/SSGINode.js';
 import {
   clamp,
   diffuseColor,
@@ -30,9 +37,11 @@ import {
   vec4
 } from 'three/tsl';
 import {
+  Box3,
   type Camera,
   type Node,
   type Object3D,
+  type PerspectiveCamera,
   Vector3,
   type WebGPURenderer
 } from 'three/webgpu';
@@ -40,6 +49,7 @@ import {
 import type { LightingContribution } from '../lighting-contributions.ts';
 import type { SceneLighting } from '../scene-lighting.ts';
 import type * as BakesModule from './ambient-bakes.ts';
+import type * as ProbeBakesModule from './probe-gi-bakes.ts';
 import type * as BvhModule from './static-bvh.ts';
 
 import { createAmbientGrid, type TerrainBlock } from './ambient-grid.ts';
@@ -60,6 +70,9 @@ import {
   type RebakeEntry,
   type RebakeTuning
 } from './lighting-rebake.ts';
+import { GI_EFFECT, type GiTuning, sameProbeBuild } from './probe-gi-params.ts';
+import { createProbeGi } from './probe-gi.ts';
+import { type ProbeArea } from './probe-grid.ts';
 import {
   anchorScaleInto,
   type ClassicSkyInputs,
@@ -75,6 +88,7 @@ import {
 type BvhModules = {
   readonly bakes: typeof BakesModule;
   readonly bvh: typeof BvhModule;
+  readonly probes: typeof ProbeBakesModule;
 };
 
 /** Loads the BVH modules once. */
@@ -84,8 +98,9 @@ let bvhModules: Promise<BvhModules> | undefined;
 const loadBvhModules = () => {
   bvhModules ??= Promise.all([
     import('./ambient-bakes.ts'),
-    import('./static-bvh.ts')
-  ]).then(([bakes, bvh]) => ({ bakes, bvh }));
+    import('./static-bvh.ts'),
+    import('./probe-gi-bakes.ts')
+  ]).then(([bakes, bvh, probes]) => ({ bakes, bvh, probes }));
 
   return bvhModules;
 };
@@ -107,12 +122,22 @@ export type AmbientContext = {
   ) => void;
   readonly removeLighting: (id: string) => Error | undefined;
   readonly renderer: WebGPURenderer;
+  /**
+   * The scene pass's previous-frame lit colour (r187 `PassNode.getPreviousTextureNode( 'output' )`), made on first
+   * call: the screen-space bounce reads last frame's light, because this frame's is not shaded yet (T-464).
+   */
+  readonly sceneHistory?: () => Node;
 };
 
 /** The static world a match registers: the terrain block and the roots of every static mesh (statics, interiors). */
 export type StaticWorld = {
   /** The mission's fog colour, linear: the Classic sky source's horizon. */
   readonly horizon: readonly [number, number, number];
+  /**
+   * Where the probe grid sits (T-464): its centre (Torque x, y); the size is the `gi.extent` lever. Default: the
+   * centre of the static roots' bounds, else the terrain block's centre.
+   */
+  readonly probeCentre?: readonly [number, number];
   readonly roots: readonly Object3D[];
   readonly terrain?: TerrainBlock;
 };
@@ -142,6 +167,37 @@ const placementOf = (grid: BakesModule.GridBuffers): GridPlacement => ({
   texel: grid.grid.texel
 });
 
+/** Where a static world's probe grid sits: its own centre, else the static roots' bounds, else the terrain block's. */
+const probeAreaOf = (world: StaticWorld): ProbeArea => {
+  if (world.probeCentre !== undefined)
+    return { centre: world.probeCentre, size: 0 };
+
+  const bounds = new Box3();
+
+  for (const root of world.roots) bounds.expandByObject(root);
+  if (!bounds.isEmpty()) {
+    // Scene (x, z) to Torque (x, -z).
+    return {
+      centre: [
+        (bounds.min.x + bounds.max.x) / 2,
+        -(bounds.min.z + bounds.max.z) / 2
+      ],
+      size: 0
+    };
+  }
+
+  const terrain = world.terrain;
+  const half = terrain === undefined ? 0 : terrain.squareSize * 128;
+
+  return {
+    centre: [
+      (terrain?.origin[0] ?? 0) + half,
+      (terrain?.origin[1] ?? 0) + half
+    ],
+    size: 0
+  };
+};
+
 /** Creates the controller; it builds nothing until `set` is given a setup. */
 // spec: docs/modern-rendering/global-illumination.md#ambient-as-built-t-458
 export const createAmbient = (context: AmbientContext) => {
@@ -163,6 +219,8 @@ export const createAmbient = (context: AmbientContext) => {
   /** Bumped whenever a build is started or the BVH is dropped, so a stale async build is discarded. */
   let bvhGeneration = 0;
   let building = false;
+  /** Whether the running build carries the shading attributes probe GI reads (T-464). */
+  let buildingShaded = false;
   let disposed = false;
   /** Freed after the next two frames (the frame that drew without them has then finished). */
   let retired: { dispose: () => void; frames: number }[] = [];
@@ -199,11 +257,39 @@ export const createAmbient = (context: AmbientContext) => {
     toSun: [0, 1, 0]
   };
   let source: SkyRadianceSource = classicSkySource(skyInputs);
+  /** The target's hemisphere colours (the probe sky's anchor), reused. */
+  const targetHemisphere = new Float64Array(6);
+  // Probe GI (T-464): built over a shaded BVH when the level asks; bakes through the same scheduler (entry 13).
+  const probes = createProbeGi({
+    ...(context.log === undefined ? {} : { log: context.log }),
+    renderer,
+    scheduler,
+    /** The sky the probe rays see on a miss: the ambient's target, or the Modern sky's `skySH` anchored to it. */
+    sky: () => {
+      const skySh = context.input('skySH');
+
+      hemisphereInto(targetHemisphere, shTarget);
+
+      return {
+        folded: shTarget,
+        intensity: tuning.intensity,
+        skySh: skySh instanceof Error ? undefined : skySh,
+        upTarget: [
+          targetHemisphere[0] ?? 0,
+          targetHemisphere[1] ?? 0,
+          targetHemisphere[2] ?? 0
+        ]
+      };
+    },
+    sun: lighting.sun
+  });
   /** The last lighting seen, to turn a lever's change into an event (6 compares a frame, nothing allocated). */
   const seen = {
     ambient: new Vector3(-1, -1, -1),
     sun: new Vector3(),
-    sunColor: new Vector3(-1, -1, -1)
+    sunColor: new Vector3(-1, -1, -1),
+    /** The sun light's intensity: the probe bake reads it (T-464), so a change is a `Sun` event. */
+    sunIntensity: -1
   };
   const toSun = new Vector3();
 
@@ -223,6 +309,10 @@ export const createAmbient = (context: AmbientContext) => {
   // Screen-space AO.
   let aoNode: ReturnType<typeof gtao> | ReturnType<typeof ssao> | undefined;
   let aoBuilt: AmbientSetup['ao'] = null;
+  // The screen-space bounce (T-464, `gi.bounce`): built only over the probes, its AO replaces `aoNode`'s.
+  let bounceNode: ReturnType<typeof ssgi> | undefined;
+  /** Why the bounce is not built while the lever asks for it, or `null`. */
+  let bounceRefused: null | string = null;
 
   /** The contributions now in the pipeline, by id. */
   const added = new Set<string>();
@@ -457,10 +547,13 @@ export const createAmbient = (context: AmbientContext) => {
   const aoValue = (
     terms: ReturnType<typeof skyTerms>
   ): Node<'float'> | undefined => {
+    // The bounce's AO takes the AO setting's place: the two never both run (global-illumination.md section 4).
     const screen =
-      aoNode === undefined
-        ? undefined
-        : (aoNode.getTextureNode().sample(screenUV) as Node<'vec4'>).r;
+      bounceNode !== undefined
+        ? (bounceNode.getAONode().sample(screenUV) as unknown as Node<'vec4'>).r
+        : aoNode === undefined
+          ? undefined
+          : (aoNode.getTextureNode().sample(screenUV) as Node<'vec4'>).r;
     const visibility =
       terms === undefined
         ? screen
@@ -519,9 +612,29 @@ export const createAmbient = (context: AmbientContext) => {
 
     if (setup === undefined) return;
 
+    applyBounce();
+
     const terms = skyTerms();
-    const irradiance = irradianceNode(terms);
+    const sky = irradianceNode(terms);
+    // Probe GI (T-464): the probes' irradiance where the grid has probes, the sky ambient outside it and before the
+    // load bake shows (`weight` carries the grid's edge fade, `gi.share` and the load fade).
+    const probe =
+      modules === undefined
+        ? undefined
+        : probes.gatherNode(modules.probes, positionWorld, normalWorld);
     const occlusion = aoValue(terms);
+    // The screen-space bounce, added once: r187's example composites `diffuse x gi`, the lighting model gives
+    // `irradiance x diffuse / pi`, so the irradiance takes `pi x gi`; divided by the occlusion so `getAO` does not
+    // occlude it a second time (`builtinGIContext`, r187 `ContextNode.js:285`).
+    const bounce =
+      bounceNode === undefined
+        ? undefined
+        : (bounceNode.getGINode().sample(screenUV) as Node<'vec3'>).rgb
+            .mul(Math.PI)
+            .div(max(occlusion ?? float(1), float(1e-3)));
+    const probed =
+      probe === undefined ? sky : mix(sky, probe.irradiance, probe.weight);
+    const irradiance = bounce === undefined ? probed : probed.add(bounce);
     const sunTerm = staticSunNode();
     const sun = lighting.sun;
     const contributions: LightingContribution[] = [
@@ -598,6 +711,7 @@ export const createAmbient = (context: AmbientContext) => {
 
   /** Drops the bakes (and the static sun entry), retiring their buffers. */
   const dropBakes = () => {
+    probes.drop();
     removeSunEntry?.();
     removeSunEntry = undefined;
     retire(skyBake);
@@ -678,6 +792,18 @@ export const createAmbient = (context: AmbientContext) => {
           scheduler.setChunkMs(AMBIENT_IDS.shadow, total / chunks);
         });
     }
+
+    if (setup.probes !== null && probes.describe()?.ready !== true) {
+      const failure = probes.build(
+        modules.probes,
+        bvh,
+        world.terrain,
+        probeAreaOf(world)
+      );
+
+      if (failure !== undefined)
+        context.log?.('probe GI not built', { message: failure.message });
+    }
   };
 
   /** Starts the BVH build when a level needs it and the world is known. */
@@ -690,6 +816,7 @@ export const createAmbient = (context: AmbientContext) => {
     )
       return;
     building = true;
+    buildingShaded = setup?.probes != null;
     bvhError = undefined;
 
     const generation = bvhGeneration;
@@ -697,6 +824,15 @@ export const createAmbient = (context: AmbientContext) => {
     const { contents, geometry } = collectBakeGeometry({
       cutouts: tuning.cutouts,
       roots: world.roots,
+      // Probe GI's rays read albedo and emissive at a hit (T-464); the other levels keep the position-only copy.
+      ...(setup?.probes === null || setup === undefined
+        ? {}
+        : {
+            shading: {
+              groundAlbedo: tuning.groundAlbedo,
+              texturedAlbedo: probes.tuning().texturedAlbedo
+            }
+          }),
       ...(world.terrain === undefined ? {} : { terrain: world.terrain })
     });
 
@@ -780,6 +916,95 @@ export const createAmbient = (context: AmbientContext) => {
     return undefined;
   };
 
+  /** Writes the `gi.bounce*` levers into the built bounce (uniforms; the scale is read at its next `setSize`). */
+  const writeBounceTuning = () => {
+    if (bounceNode === undefined) return;
+
+    const gi = probes.tuning();
+
+    bounceNode.sliceCount.value = gi.bounceSlices;
+    bounceNode.stepCount.value = gi.bounceSteps;
+    bounceNode.radius.value = gi.bounceRadius;
+    bounceNode.giIntensity.value = gi.bounceIntensity;
+    bounceNode.resolutionScale = gi.bounceScale;
+  };
+
+  /**
+   * r187's scene pass puts its context (this controller's `getGI` and `getAO` among the lighting contributions) on the
+   * renderer for the length of its render (`PassNode.js:929-954`), and the bounce renders its quad from inside that
+   * render (its `updateBefore` runs when a lit material reads it). The quad was therefore built under `getAO`, which
+   * samples the bounce's own AO target: WebGPU refused every frame of it (T-464, measured: `GPUValidationError`
+   * "[Texture "SSGI.AO"] usage (TextureBinding|RenderAttachment) includes writable usage and another usage in the same
+   * synchronization scope"; AO and GI read back all zero, the indirect term black, the frame rate halved). The quad
+   * reads only its own inputs, so it renders under the renderer's own context, the one it had before any pass.
+   */
+  // spec: docs/modern-rendering/global-illumination.md#screen-space-bounce-as-built-t-464
+  const rendererContext = renderer.contextNode;
+  /** Wraps the bounce's `updateBefore` so its quad renders under `rendererContext`. */
+  const isolateBounceRender = (node: ReturnType<typeof ssgi>) => {
+    const inner = node as unknown as {
+      updateBefore: (frame: unknown) => unknown;
+    };
+    const updateOf = inner.updateBefore.bind(node);
+
+    /** Renders the bounce under the renderer's own context, then puts the pass's back. */
+    inner.updateBefore = (frame: unknown) => {
+      const passContext = renderer.contextNode;
+
+      renderer.contextNode = rendererContext;
+      try {
+        return updateOf(frame);
+      } finally {
+        renderer.contextNode = passContext;
+      }
+    };
+  };
+
+  /**
+   * Builds or drops the screen-space bounce for the `gi.bounce` lever (global-illumination.md section 4). It sits over
+   * the probes only (GI quality `high` and `ultra`), and needs the pre-pass, the `rg11b10ufloat-renderable` feature
+   * (`SSGINode.js` `setup`) and the scene history; a missing one is reported by `describe` and builds nothing. The
+   * node accumulates its slices through the temporal resolve (`useTemporalFiltering`, as GTAO here).
+   */
+  // spec: docs/modern-rendering/global-illumination.md#screen-space-bounce-as-built-t-464
+  const applyBounce = () => {
+    const asked = probes.tuning().bounce;
+    const wanted = asked && setup?.probes !== null && setup !== undefined;
+
+    if (!wanted) {
+      bounceRefused = asked
+        ? 'needs probe GI (GI quality high or ultra)'
+        : null;
+      retire(bounceNode);
+      bounceNode = undefined;
+
+      return;
+    }
+    if (bounceNode !== undefined) return;
+
+    const depth = context.input('prePassDepth');
+    const normal = context.input('prePassNormal');
+
+    if (depth instanceof Error || normal instanceof Error) {
+      bounceRefused = 'needs the pre-pass';
+    } else if (!renderer.hasFeature('rg11b10ufloat-renderable')) {
+      bounceRefused = 'needs the rg11b10ufloat-renderable device feature';
+    } else if (context.sceneHistory === undefined) {
+      bounceRefused = 'needs the scene history';
+    } else {
+      bounceNode = ssgi(
+        context.sceneHistory(),
+        depth,
+        normal,
+        camera as PerspectiveCamera
+      );
+      bounceNode.useTemporalFiltering = true;
+      isolateBounceRender(bounceNode);
+      bounceRefused = null;
+      writeBounceTuning();
+    }
+  };
+
   /** Writes the live AO values into the built node. */
   const writeAoTuning = () => {
     if (aoNode === undefined) return;
@@ -805,7 +1030,8 @@ export const createAmbient = (context: AmbientContext) => {
       sun.z !== seen.sun.z ||
       colour.r !== seen.sunColor.x ||
       colour.g !== seen.sunColor.y ||
-      colour.b !== seen.sunColor.z
+      colour.b !== seen.sunColor.z ||
+      lighting.sun.intensity !== seen.sunIntensity
     ) {
       mask |= LightingInput.Sun;
     }
@@ -820,6 +1046,7 @@ export const createAmbient = (context: AmbientContext) => {
 
     seen.sun.copy(sun);
     seen.sunColor.set(colour.r, colour.g, colour.b);
+    seen.sunIntensity = lighting.sun.intensity;
     seen.ambient.set(ambient.r, ambient.g, ambient.b);
 
     return mask;
@@ -829,9 +1056,21 @@ export const createAmbient = (context: AmbientContext) => {
     /** What a test reads: the setup, the built pieces, the BVH, the scheduler and the measured times. */
     describe: () => ({
       ao: aoBuilt,
+      bounce:
+        bounceNode === undefined
+          ? bounceRefused === null
+            ? null
+            : { refused: bounceRefused }
+          : {
+              radius: bounceNode.radius.value,
+              scale: bounceNode.resolutionScale,
+              slices: bounceNode.sliceCount.value,
+              steps: bounceNode.stepCount.value
+            },
       bvh: bvh?.describe() ?? (building ? 'building' : (bvhError ?? null)),
       contributions: [...added],
       model: setup?.model ?? null,
+      probes: probes.describe(),
       scheduler: scheduler.describe(),
       skyVisibility:
         skyGrid === undefined || skyBake === undefined
@@ -873,8 +1112,11 @@ export const createAmbient = (context: AmbientContext) => {
       added.clear();
       lighting.setRealtimeHemisphere(true);
       dropBvh();
+      probes.dispose();
       retire(aoNode);
       aoNode = undefined;
+      retire(bounceNode);
+      bounceNode = undefined;
       for (const item of retired) item.dispose();
       retired = [];
     },
@@ -889,6 +1131,8 @@ export const createAmbient = (context: AmbientContext) => {
           for (const item of due) item.dispose();
         }
       }
+
+      probes.frame(rebakeTuning.blendMs);
 
       if (setup === undefined) return;
 
@@ -913,12 +1157,18 @@ export const createAmbient = (context: AmbientContext) => {
 
       scheduler.frame();
     },
+    /** The `gi` levers' live record. */
+    giTuning: (): Readonly<GiTuning> => probes.tuning(),
     /** Live GPU resources this controller owns (ADR 0018 Decision 5). */
     ownedResources: () =>
       (bvh === undefined ? 0 : 1) +
       (skyBake === undefined ? 0 : 3) +
       (sunBake === undefined ? 0 : 5) +
-      (aoNode === undefined ? 0 : 1),
+      (aoNode === undefined ? 0 : 1) +
+      (bounceNode === undefined ? 0 : 1) +
+      probes.ownedResources(),
+    /** The probe GI controller (T-464): its check and description read it. */
+    probes,
     /** Development and debug builds: reads a bake's result back (the frame check). */
     read: async (which: 'sky' | 'sun' | 'sunTarget') => {
       const attribute =
@@ -953,12 +1203,15 @@ export const createAmbient = (context: AmbientContext) => {
       if (next === undefined) {
         if (setup === undefined) return undefined;
         setup = undefined;
+        probes.setSetup(null);
         for (const id of added) context.removeLighting(id);
         added.clear();
         dropBvh();
         retire(aoNode);
         aoNode = undefined;
         aoBuilt = null;
+        retire(bounceNode);
+        bounceNode = undefined;
         lighting.setRealtimeHemisphere(true);
 
         return undefined;
@@ -990,6 +1243,16 @@ export const createAmbient = (context: AmbientContext) => {
         dropBakes();
       }
 
+      // Probe GI (T-464): a new build drops the probes; a BVH without (or with needless) shading attributes rebuilds.
+      probes.setSetup(next.probes);
+      if (!sameProbeBuild(previous?.probes ?? null, next.probes)) probes.drop();
+      if (
+        (bvh !== undefined && bvh.shaded !== (next.probes !== null)) ||
+        (building && buildingShaded !== (next.probes !== null))
+      ) {
+        dropBvh();
+      }
+
       if (!needsBvh(next)) dropBvh();
       else if (skyBake !== undefined && next.skyVisibility !== null) {
         skyBake.values.rays.value = next.skyVisibility.rays;
@@ -1000,6 +1263,27 @@ export const createAmbient = (context: AmbientContext) => {
       refreshContributions();
 
       return undefined;
+    },
+    /** Writes `gi` lever values (T-464); each key does what `GI_EFFECT` says. */
+    setGiTuning: (values: Partial<GiTuning>) => {
+      const effects = new Set(
+        Object.keys(values).map((key) => GI_EFFECT[key as keyof GiTuning])
+      );
+
+      probes.setTuning(values);
+      if (effects.has('screen')) writeBounceTuning();
+      if (effects.has('bounce')) refreshContributions();
+      if (effects.has('bvh') && bvh?.shaded === true) {
+        dropBvh();
+        ensureBvh();
+        refreshContributions();
+      } else if (effects.has('layout') || effects.has('geometry')) {
+        probes.drop();
+        buildBakes();
+        refreshContributions();
+      } else if (effects.has('rebake')) {
+        scheduler.event(LightingInput.GiLook);
+      }
     },
     /** Writes `rebake` lever values into the scheduler's live record. */
     setRebakeTuning: (values: Partial<RebakeTuning>) => {

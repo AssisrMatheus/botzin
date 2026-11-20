@@ -32,6 +32,7 @@ import {
   type ReflectionTuning,
   reflectionTuning
 } from './features/reflection-params.ts';
+import { giLevers, type GiTuning } from './features/probe-gi-params.ts';
 import { DEFAULT_TUNABLES } from './features/resolve.ts';
 import {
   shadowLevers,
@@ -358,6 +359,28 @@ export const bindGraphicsLevers = (
             ])
           ) as Parameters<typeof binder.bind<typeof ambientLevers.spec>>[1]
         );
+  // The `gi` group (T-464): probe GI's look and bake values.
+  const unbindGi =
+    ambient === undefined
+      ? undefined
+      : binder.bind(
+          giLevers,
+          Object.fromEntries(
+            Object.keys(giLevers.spec).map((key) => [
+              key,
+              {
+                /** The value now. */
+                read: () => ambient.giTuning()[key as keyof GiTuning],
+                /** Writes the value; the controller applies it (a uniform, a rebake, a relayout or a BVH rebuild). */
+                write: (value: unknown) => {
+                  ambient.setGiTuning({
+                    [key]: typeof value === 'boolean' ? value : Number(value)
+                  });
+                }
+              }
+            ])
+          ) as Parameters<typeof binder.bind<typeof giLevers.spec>>[1]
+        );
   const unbindRebake =
     ambient === undefined
       ? undefined
@@ -403,6 +426,7 @@ export const bindGraphicsLevers = (
     unbindReflections();
     unbindLiquids();
     unbindAmbient?.();
+    unbindGi?.();
     unbindRebake?.();
     unbindResolve();
     unbindGraphics();
