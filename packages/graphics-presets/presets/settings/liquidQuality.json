@@ -1,6 +1,12 @@
 {
   "$schema": "../../schema/setting.schema.json",
-  "built": ["classic"],
+  "built": [
+    "classic",
+    "low",
+    "medium",
+    "high",
+    "ultra"
+  ],
   "cite": {
     "classic": "The original's water, acid and lava: docs/research/sky-water.md; apps/game/src/render-kit/world/water.ts",
     "high": "docs/modern-rendering/quality-tiers.md; proposal until its phase measures it",

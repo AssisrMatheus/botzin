@@ -33,6 +33,10 @@ import {
   cloudsParamsOf
 } from './features/clouds/clouds-params.ts';
 import {
+  type LiquidSetup,
+  liquidSetupOf
+} from './features/liquids/liquid-params.ts';
+import {
   type ReflectionSetup,
   reflectionSetupOf
 } from './features/reflection-params.ts';
@@ -74,6 +78,8 @@ export type GraphicsTarget = {
   readonly setFrameView?: (view: FrameViewChoice) => Error | undefined;
   /** The output transform and the lens stages (T-457, lens-effects.md), applied after the frame they read. */
   readonly setLens?: (lens: LensSetup) => Error | undefined;
+  /** The water, acid and lava of the resolved Liquid quality (T-461), where the target has them. */
+  readonly setLiquids?: (setup: LiquidSetup) => Error | undefined;
   /** The water and material reflections of the resolved Reflection quality (T-459), where the target has them. */
   readonly setReflections?: (setup: ReflectionSetup) => Error | undefined;
   /** The resolve and render scale (T-456), where the target has them. */
@@ -186,6 +192,11 @@ export const createGraphicsSettings = ({
        */
       apply: ({ params }) => target.setReflections?.(reflectionSetupOf(params)),
       id: 'reflections'
+    },
+    {
+      /** The Modern liquids (T-461): after the frame (the pre-pass depth their refraction reads); the reflection hook composes inside them. */
+      apply: ({ params }) => target.setLiquids?.(liquidSetupOf(params)),
+      id: 'liquids'
     },
     {
       /** The Modern fog. */

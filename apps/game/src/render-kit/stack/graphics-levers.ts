@@ -23,6 +23,11 @@ import { cloudsLevers, cloudsTuning } from './features/clouds/clouds-params.ts';
 import { FRAME_VIEWS, isFrameView } from './features/frame-view.ts';
 import { rebakeLevers, type RebakeTuning } from './features/lighting-rebake.ts';
 import {
+  liquidLevers,
+  type LiquidTuning,
+  liquidTuning
+} from './features/liquids/liquid-params.ts';
+import {
   reflectionLevers,
   type ReflectionTuning,
   reflectionTuning
@@ -305,6 +310,31 @@ export const bindGraphicsLevers = (
     ) as Parameters<typeof binder.bind<typeof reflectionLevers.spec>>[1]
   );
 
+  // The `liquids` group (T-461): the water, acid and lava look values, read once a frame by the built level (a spectrum
+  // key rebuilds the waves' h0).
+  const unbindLiquids = binder.bind(
+    liquidLevers,
+    Object.fromEntries(
+      Object.keys(liquidLevers.spec).map((key) => [
+        key,
+        {
+          /** The value now. */
+          read: () => liquidTuning[key as keyof LiquidTuning],
+          /** Writes the value; the next frame reads it. */
+          write: (value: unknown) => {
+            const tuning = liquidTuning as Record<string, number | string>;
+
+            tuning[key] =
+              typeof liquidLevers.defaults[key as keyof LiquidTuning] ===
+              'string'
+                ? String(value)
+                : Number(value);
+          }
+        }
+      ])
+    ) as Parameters<typeof binder.bind<typeof liquidLevers.spec>>[1]
+  );
+
   // The `ambient` and `rebake` groups (T-458): the Modern ambient's look and bake values and the scheduler's.
   const ambient = settings.ambient();
   const unbindAmbient =
@@ -371,6 +401,7 @@ export const bindGraphicsLevers = (
 
   return () => {
     unbindReflections();
+    unbindLiquids();
     unbindAmbient?.();
     unbindRebake?.();
     unbindResolve();

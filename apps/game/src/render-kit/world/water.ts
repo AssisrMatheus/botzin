@@ -65,11 +65,18 @@ import {
   liquidReflects,
   type ReflectiveSurface
 } from './liquid-reflection.ts';
+import type {
+  LiquidClassicNodes,
+  LiquidHook,
+  LiquidKind,
+  LiquidSurface
+} from './liquid-surface.ts';
 import { DEPTH_MAP_RESOLUTION, fluidRegion } from './water-depth.ts';
 import { createEyeTest, WARP_MARGIN } from './water-eye.ts';
 import {
   baseDriftOf,
   flowDriftOf,
+  isLavaLiquid,
   lookOf,
   SECOND_LAYER_DEGREES,
   TEXGEN_SCALE
@@ -123,6 +130,11 @@ const reflectionMath: ReflectionMath<Node<'float'>> = {
 
 /** What the water is built from. */
 export type WaterOptions = {
+  /**
+   * The terrain height under a fluid-space point, for the Modern liquids' metric depth texture (T-461); unset takes the
+   * block as `shoreDepth` deep. Classic never reads it.
+   */
+  readonly bedHeight?: (x: number, y: number) => number | undefined;
   /** The blocks the original draws: the fluid's accept mask (`water-mask.ts`); the mesh holds only their triangles. */
   readonly blocks: AcceptedBlocks;
   /** The depth maps of a `UseDepthMask 1` block; `undefined` for the single-texture path, which builds none. */
@@ -132,6 +144,8 @@ export type WaterOptions = {
         readonly shore: Uint8Array;
         readonly surface: Uint8Array;
       };
+  /** The Modern model the block takes (T-461, `liquidKindOf`); unset: lava by type, water otherwise. */
+  readonly kind?: LiquidKind;
   readonly params: WaterParams;
   /** How far past the terrain's period the surface is drawn: the sky's visible distance (`tiledCells`). */
   readonly reach: number;
@@ -230,8 +244,10 @@ const over = (
 
 /** Creates the water mesh and its per-frame update. */
 export const createWater = ({
+  bedHeight,
   blocks,
   depthMaps,
+  kind: kindOption,
   params,
   reach,
   scene,
@@ -241,6 +257,8 @@ export const createWater = ({
   surface
 }: WaterOptions) => {
   const region = fluidRegion(params.position, params.scale);
+  const kind: LiquidKind =
+    kindOption ?? (isLavaLiquid(params.liquidType) ? 'lava' : 'water');
   // SetTerrain precedes SetInfo (`bin:0x6296c0`, `0x60a7d0`, `0x628d00`, `0x60a410`). The binary sets
   // step[1] to twice the mission square and step[4] to eight times it (`bin:0x60a682..0x60a6ca`).
   const step = squareSize * 2;
@@ -422,6 +440,8 @@ export const createWater = ({
   const classicColour = vec4(premultiplied, coverage);
 
   material.colorNode = classicColour;
+  /** The fog colour in linear light, for the Modern hooks' re-fog (T-461). */
+  const fogLinear = sRGBTransferEOTF(scene.fog.colorEncodedNode) as Node<'vec3'>;
   // The colour is already multiplied by the coverage: `ONE, ONE_MINUS_SRC_ALPHA` puts what is behind at `1 - coverage`.
   material.blending = CustomBlending;
   material.blendSrc = OneFactor;
@@ -484,11 +504,58 @@ export const createWater = ({
   );
   const warped = waveZ.mul(warpFactor.oneMinus()).add(warpZ.mul(warpFactor));
 
-  material.positionNode = vec3(
+  // The Classic position node: kept, so clearing the Modern liquid hook puts this very node back (T-461).
+  const classicPosition = vec3(
     positionLocal.x,
     select(crosses.and(eyeDistance.lessThan(warpRange)), warped, waveZ),
     positionLocal.z
   );
+
+  material.positionNode = classicPosition;
+
+  /** What a Modern liquid hook builds on (T-461, water.md section 7). */
+  const classicNodes: LiquidClassicNodes = {
+    coverage,
+    eyeAbove,
+    fogLinear,
+    haze,
+    position: classicPosition,
+    premultiplied
+  };
+  let reflectionHook: LiquidReflection | undefined;
+  let liquidHook: LiquidHook | undefined;
+
+  /**
+   * Puts the nodes of the hooks set now on the material: the Modern liquid's (with the reflection inside it), else the
+   * Classic colour with the reflection added, else the Classic nodes exactly (the same objects, so the Classic program and
+   * cache key do not change).
+   */
+  // spec: docs/modern-rendering/water.md#7-material-hooks-on-the-classic-water-material
+  const applyHooks = () => {
+    const colour =
+      liquidHook === undefined
+        ? reflectionHook === undefined
+          ? classicColour
+          : withReflection(reflectionHook)
+        : liquidHook.colour(classicNodes, reflectionHook);
+    const position = liquidHook?.position?.(classicNodes) ?? classicPosition;
+    const emissive = liquidHook?.emissive?.(classicNodes);
+    // r187 `NodeMaterial.setupLighting` adds `emissiveNode` for every node material; the basic material's type omits it.
+    const emissiveView = material as unknown as {
+      emissiveNode?: Node | undefined;
+    };
+
+    if (
+      colour !== material.colorNode ||
+      position !== material.positionNode ||
+      emissive !== emissiveView.emissiveNode
+    ) {
+      material.colorNode = colour;
+      material.positionNode = position;
+      emissiveView.emissiveNode = emissive;
+      material.needsUpdate = true;
+    }
+  };
 
   // The block in scene coordinates: Torque x, y, z at (x, z, -y), baked into the geometry so local equals world. The grid
   // holds the accepted blocks of the nine terrain periods around the eye, cut to the visible distance (`tiledCells`); a
@@ -588,14 +655,33 @@ export const createWater = ({
       reflects: liquidReflects(params.liquidType),
       /** Puts the hook's colour node on the material, or the Classic one back. */
       setReflection: (hook: LiquidReflection | undefined) => {
-        const next = hook === undefined ? classicColour : withReflection(hook);
-
-        if (next !== material.colorNode) {
-          material.colorNode = next;
-          material.needsUpdate = true;
-        }
+        if (hook === reflectionHook) return;
+        reflectionHook = hook;
+        applyHooks();
       }
     } satisfies ReflectiveSurface,
+    /** The Modern liquid hook's surface (T-461): `setLiquid( undefined )` is the Classic material exactly. */
+    liquid: {
+      bedHeight,
+      flow,
+      kind,
+      name: params.name,
+      region: {
+        sizeX: region.sizeX,
+        sizeY: region.sizeY,
+        x0: region.x0,
+        y0: region.y0
+      },
+      /** Puts the hook's nodes on the material, or the Classic ones back. */
+      setLiquid: (hook: LiquidHook | undefined) => {
+        if (hook === liquidHook) return;
+        liquidHook = hook;
+        applyHooks();
+      },
+      shoreDepth: params.shoreDepth,
+      surfaceY: region.surfaceZ,
+      wrapsPeriod
+    } satisfies LiquidSurface,
     /**
      * Places the eye (scene coordinates): `EyeSubmerged` (`fluidQuadTree.cc:184`) picks the surface's face (`fluidRender.cc:133`),
      * the surface near the eye is flattened to the side it is on, and the camera filter shows while submerged. Returns whether
